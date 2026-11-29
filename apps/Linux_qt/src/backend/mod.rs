@@ -359,3 +359,44 @@ fn qobject_variant(object: *const std::ffi::c_void) -> QVariant {
         })
     }
 }
+
+/// 测试用：`variant` 里包的 QObject 是否存在且类名等于 `expected`。
+///
+/// Issue #1072：编译通过不代表 QML 拿得到对象——`QVariant::fromValue(QObject*)`
+/// 写错时运行期只会得到 null。这里把注入用的 QVariant 反查回 QObject 和类名，
+/// 确认注入路径在运行时真的成立。
+#[cfg(any(test, feature = "test-helpers"))]
+fn qobject_variant_class_is(variant: &QVariant, expected: &str) -> bool {
+    use std::ffi::CString;
+    let expected = CString::new(expected).expect("类名不含 NUL");
+    let expected_ptr = expected.as_ptr();
+    unsafe {
+        cpp!([variant as "const QVariant *", expected_ptr as "const char *"] -> bool as "bool" {
+            QObject* object = variant->value<QObject*>();
+            if (object == nullptr) {
+                return false;
+            }
+            return QString::fromLatin1(object->metaObject()->className()) ==
+                QString::fromLatin1(expected_ptr);
+        })
+    }
+}
+
+/// 测试用：已迁到 CXX-Qt 的两个后端，其注入用 QVariant 是否仍然是原类型。
+#[cfg(any(test, feature = "test-helpers"))]
+impl BackendRuntime {
+    pub fn search_backend_variant_is_search_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.search_backend.as_ptr().cast()),
+            "SearchBackend",
+        )
+    }
+
+    pub fn agent_cli_backend_variant_is_agent_cli_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.agent_cli_backend.as_ptr().cast()),
+            "AgentCliBackend",
+        )
+    }
+}
+

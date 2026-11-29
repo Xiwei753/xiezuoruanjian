@@ -72,3 +72,9 @@ required-features = ["test-helpers"]
 [[test]]
 name = "qt_runtime_theme_cursor"
 required-features = ["test-helpers"]
+
+# Issue #1072：CXX-Qt 迁移后的后端必须在 QML root context 里真实可见，
+# 同样是 test-helpers 才构造 BackendRuntime。
+[[test]]
+name = "qt_runtime_qml_context_properties"
+required-features = ["test-helpers"]
