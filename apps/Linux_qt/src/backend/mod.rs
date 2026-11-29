@@ -443,6 +443,70 @@ pub fn context_methods_present(
         .collect()
 }
 
+/// 测试用：`variant` 里包的 QObject 是否有名为 `name` 的 Q_PROPERTY。
+#[cfg(any(test, feature = "test-helpers"))]
+fn qobject_variant_has_property(variant: &QVariant, name: &str) -> bool {
+    use std::ffi::CString;
+    let name = CString::new(name).expect("属性名不含 NUL");
+    let name_ptr = name.as_ptr();
+    unsafe {
+        cpp!([variant as "const QVariant *", name_ptr as "const char *"] -> bool as "bool" {
+            QObject* object = variant->value<QObject*>();
+            if (object == nullptr) {
+                return false;
+            }
+            return object->metaObject()->indexOfProperty(name_ptr) != -1;
+        })
+    }
+}
+
+/// 测试用：`variant` 里包的 QObject 是否有签名匹配的信号（传 `name()` 形式）。
+#[cfg(any(test, feature = "test-helpers"))]
+fn qobject_variant_has_signal(variant: &QVariant, signature: &str) -> bool {
+    use std::ffi::CString;
+    let signature = CString::new(signature).expect("信号签名不含 NUL");
+    let signature_ptr = signature.as_ptr();
+    unsafe {
+        cpp!([variant as "const QVariant *", signature_ptr as "const char *"] -> bool as "bool" {
+            QObject* object = variant->value<QObject*>();
+            if (object == nullptr) {
+                return false;
+            }
+            return object->metaObject()->indexOfSignal(signature_ptr) != -1;
+        })
+    }
+}
+
+/// 测试用：一次检查方法 / 属性 / 信号（Issue #1072 评论 E14）。
+///
+/// 返回缺失成员的描述；空 Vec 表示全部存在。信号传 `name()` 形式。
+#[cfg(any(test, feature = "test-helpers"))]
+pub fn context_surface_problems(
+    object: *const std::ffi::c_void,
+    methods: &[&str],
+    properties: &[&str],
+    signals: &[&str],
+) -> Vec<String> {
+    let variant = qobject_variant(object);
+    let mut missing = Vec::new();
+    for name in methods {
+        if !qobject_variant_has_method(&variant, name) {
+            missing.push(format!("方法 {name}"));
+        }
+    }
+    for name in properties {
+        if !qobject_variant_has_property(&variant, name) {
+            missing.push(format!("属性 {name}"));
+        }
+    }
+    for signature in signals {
+        if !qobject_variant_has_signal(&variant, signature) {
+            missing.push(format!("信号 {signature}"));
+        }
+    }
+    missing
+}
+
 /// 测试用：已迁到 CXX-Qt 的后端在注入前的原始 QObject 指针。
 #[cfg(any(test, feature = "test-helpers"))]
 impl BackendRuntime {

@@ -13,7 +13,7 @@
 mod qt_runtime;
 
 use qt_runtime::run_on_qt_thread;
-use sujian_linux_qt::backend::{context_methods_present, BackendRuntime};
+use sujian_linux_qt::backend::{context_methods_present, context_surface_problems, BackendRuntime};
 
 #[test]
 fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
@@ -141,6 +141,76 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             assert!(
                 missing.is_empty(),
                 "{object_name} 的 QMetaObject 缺少 Q_INVOKABLE: {missing:?}"
+            );
+        }
+
+        // Issue #1072 评论 E14：QML 不只用方法，属性绑定和 Connections 同样依赖
+        // QMetaObject 里真实存在的 Q_PROPERTY / 信号。属性和信号名写错时编译
+        // 一样通过，只有 QML 里静默失效，这里按 QMetaObject 逐个点名。
+        let surface: [(&str, *const std::ffi::c_void, &[&str], &[&str]); 4] = [
+            (
+                "agentCliBackend",
+                backend.agent_cli_backend_ptr(),
+                &[
+                    "inventory_json",
+                    "scanning",
+                    "selected_agent_id",
+                    "selected_launch_path",
+                    "last_error",
+                ],
+                &[
+                    "inventory_changed()",
+                    "scanning_changed()",
+                    "selected_agent_changed()",
+                    "last_error_changed()",
+                ],
+            ),
+            (
+                "workspaceBackend",
+                backend.workspace_backend_ptr(),
+                &[
+                    "workspace_path",
+                    "has_workspace",
+                    "workspace_generation_value",
+                ],
+                &[
+                    "workspace_opened()",
+                    "workspace_content_changed()",
+                    "workspace_state_changed()",
+                ],
+            ),
+            (
+                "settingsBackend",
+                backend.settings_backend_ptr(),
+                &["setting_font_size", "setting_line_spacing", "ai_available"],
+                &[
+                    "settings_changed()",
+                    "theme_data_changed()",
+                    "save_requested()",
+                    "ai_enabled_changed()",
+                    "ai_available_changed()",
+                ],
+            ),
+            (
+                "themeController",
+                backend.theme_controller_ptr(),
+                &[
+                    "theme_state_json",
+                    "resolved_scheme_json",
+                    "is_dark",
+                    "color_source",
+                    "selected_builtin_theme_id",
+                    "appearance_mode",
+                    "system_is_dark",
+                ],
+                &["scheme_changed()"],
+            ),
+        ];
+        for (object_name, ptr, properties, signals) in surface {
+            let missing = context_surface_problems(ptr, &[], properties, signals);
+            assert!(
+                missing.is_empty(),
+                "{object_name} 的 QMetaObject 缺少属性/信号: {missing:?}"
             );
         }
     });
