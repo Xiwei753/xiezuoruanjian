@@ -70,7 +70,10 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
   的 `CxxQtBuilder::files([...])`（漏登记只在链接期报 undefined symbol）。
   运行期还有 `tests/qt_runtime_qml_context_properties.rs`：注入后按
   `QMetaObject::indexOfMethod/indexOfProperty/indexOfSignal` 逐个点名方法、
-  属性与信号（属性名/信号名写错同样只在 QML 里静默失效）。
+  属性与信号（属性名/信号名写错同样只在 QML 里静默失效）；再用真实
+  `QQmlEngine` 按上下文名建组件，把 `qml/` 里实际用到的成员逐个绑定，
+  缺失成员会读回 `missing`（`Component.onCompleted` 在测试线程没有事件
+  循环，不能用）。
 
 
 ## 环境
