@@ -39,8 +39,21 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 （Agent CLI 清单与选择）、`backend/project_backend.rs`（作品/分卷/章节）、
 `backend/annotation_backend.rs`（标注/标签/链接，含跨线程 worker 回包）、
 `backend/starmap_backend.rs`（88 个 invokable + 预览 worker 回包）。
-其余 `backend/*.rs` 仍是 `qmetaobject`；其中属性是 live getter 的（workspace、
-theme、settings、sync 等）需要先决定“缓存 + 发布”策略再迁。
+
+其余域仍走 `qmetaobject`，原因不是工作量，而是能力缺口：
+
+- `workspace_backend` / `linux_theme_controller` / `settings_backend` /
+  `sync_backend` / `agent_runtime_backend` / `editor_backend` 的属性是 live
+  getter（每次实时读 `AppBackend`）。`#[qproperty]` 只能存字段，1:1 迁移会把
+  实时读变成缓存；要迁必须先定“缓存 + 发布”或“QML 显式刷新”的策略。
+- `starmap_tree_model` / `starmap_library_model` 是 `QAbstractItemModel`
+  子类，cxx-qt-lib 0.10 只提供 `QModelIndex` / `QPersistentModelIndex`，
+  没有模型基类封装。
+- 桥接方法写进 `impl qobject::X` 但漏写 `extern "RustQt"` 声明时 Rust 仍能
+  编译，只在 QML 运行期报 “is not a function”；
+  `tests/qt_runtime_qml_context_properties.rs` 用 QMetaObject 抽查每个已迁移域
+  的 QML 入口，新增域时把入口方法名加进那张表。
+
 
 ## 环境
 
