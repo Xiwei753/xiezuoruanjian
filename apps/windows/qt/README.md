@@ -24,7 +24,7 @@ Kirigami/KirigamiAddons 运行时提供，Windows 不再保留手写替身组件
 - `src/agent_runtime/`：Windows 专属工作目录与 MCP 启动；其余 Agent 运行时复用
   共享实现。
 - `build.rs`：生成 QRC 清单（Linux 通用 QML 顶层文件 + 完整共享 `main.qml`）、
-  探测 Windows Qt6（>= 6.11）、校验 `.qsb` 的 HLSL 变体并编译 Windows 平台
+  探测 Windows Qt6（>= 6.10）、校验 `.qsb` 的 HLSL 变体并编译 Windows 平台
   C++。构建时还会把 `apps/Linux_qt/src` 镜像到 `src/shared/`（已忽略），并用
   `src/windows_overrides/` 覆盖平台差异文件。
 - `scripts/build.ps1`、`scripts/deploy.ps1`：MSVC 构建与 `windeployqt` +
@@ -34,7 +34,7 @@ Kirigami/KirigamiAddons 运行时提供，Windows 不再保留手写替身组件
 
 | 组件 | 用途 | 来源 |
 | --- | --- | --- |
-| Qt 6.11+（Core/Gui/Widgets/Qml/Quick/QuickControls2/ShaderTools/Tools） | 构建、QSB 着色器、lrelease | KDE Craft `qt6/qtshadertools`、`qt6/qttools`（Qt 与 KDE 组件同一 ABI 来源） |
+| Qt 6.10+（Core/Gui/Widgets/Qml/Quick/QuickControls2/ShaderTools/Tools） | 构建、QSB 着色器、lrelease | KDE Craft `qt6/qtshadertools`、`qt6/qttools`（Qt 与 KDE 组件同一 ABI 来源） |
 | org.kde.kirigami | 共享 QML 的 Kirigami.ApplicationWindow、Icon、Heading、Theme、Units 等 | Craft `kde/kirigami` |
 | org.kde.kirigamiaddons（formcard/delegates/dateandtime） | 共享设置页的 FormCard、delegates、DatePopup | Craft `kde/kirigami-addons` |
 | org.kde.desktop QQC2 样式 | 全部 Qt Quick Controls 的桌面控件外观 | Craft `kde/qqc2-desktop-style` |
@@ -50,7 +50,7 @@ DLL）、`qml/QtQuick/Controls/org.kde.desktop`、`bin/lib*.dll`（KF6 运行库
 ## 构建
 
 前置：Windows 10/11 x64、MSVC、Rust `x86_64-pc-windows-msvc`、Python 3，
-以及 KDE Craft 安装的 Qt 6.11+ MSVC x64 与上述 KDE 组件（qmake.exe 在
+以及 KDE Craft 安装的 Qt 6.10+ MSVC x64 与上述 KDE 组件（qmake.exe 在
 `PATH`，或设置 `QMAKE` / `QT_ROOT`）。
 
 ```powershell

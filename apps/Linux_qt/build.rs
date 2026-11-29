@@ -86,10 +86,11 @@ fn qmake_query(qmake: &Path, key: &str) -> Option<String> {
     }
 }
 
-/// Check whether a Qt version string meets the minimum required version (6.7.0).
+/// Check whether a Qt version string meets the minimum required version (6.10.0).
 ///
-/// Qt 6.7 is required because `QSGTextNode` became public API only in Qt 6.7.
-/// The version string may be a short form (`"6.7"`) or carry a pre-release/build
+/// QSGTextNode 从 Qt 6.7 起才是公开 API；Issue #1072 把最低版本统一提高到 6.10，
+/// 与 Qt Bridge for Rust / CXX-Qt 的最低要求一致。
+/// The version string may be a short form (`"6.10"`) or carry a pre-release/build
 /// suffix (e.g. `"6.11.2-fedora"`); only the leading numeric dotted prefix is
 /// parsed, and missing components are padded with `0`.
 fn qt_version_meets_minimum(version: &str) -> bool {
@@ -99,7 +100,7 @@ fn qt_version_meets_minimum(version: &str) -> bool {
     let major: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let minor: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let patch: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    Version::new(major, minor, patch) >= Version::new(6, 7, 0)
+    Version::new(major, minor, patch) >= Version::new(6, 10, 0)
 }
 
 /// Issue #912: 定位 KF6 ColorScheme 头文件目录（KColorSchemeManager 等）。
@@ -202,7 +203,7 @@ fn detect_qt6_from_pkg_config() -> Option<Qt6BuildInfo> {
     let mut library_paths = Vec::new();
     for module in QT6_MODULES {
         let lib = format!("Qt6{}", module);
-        match pkg_config::Config::new().atleast_version("6.7").probe(&lib) {
+        match pkg_config::Config::new().atleast_version("6.10").probe(&lib) {
             Ok(library) => {
                 version.get_or_insert(library.version);
                 for path in library.include_paths {
@@ -224,7 +225,7 @@ fn detect_qt6_from_pkg_config() -> Option<Qt6BuildInfo> {
     }
     found_all.then_some(Qt6BuildInfo {
         source: "pkg-config",
-        version: version.unwrap_or_else(|| "6.7".to_string()),
+        version: version.unwrap_or_else(|| "6.10".to_string()),
         include_paths,
         library_paths,
     })
@@ -280,9 +281,9 @@ fn detect_qt6_from_env() -> Option<Qt6BuildInfo> {
     let parsed = version
         .parse::<Version>()
         .unwrap_or_else(|_| panic!("Unable to parse Qt version from QT_INCLUDE_PATH: {version}"));
-    if parsed < Version::new(6, 7, 0) {
+    if parsed < Version::new(6, 10, 0) {
         panic!(
-            "Linux Qt binary requires Qt 6.7 or later; QSGTextNode public API needs Qt 6.7+. \
+            "Linux Qt binary requires Qt 6.10 or later (Issue #1072). \
              QT_INCLUDE_PATH points to Qt {version}."
         );
     }
@@ -344,9 +345,9 @@ fn select_qt6_build_info() -> Qt6BuildInfo {
     }
 
     panic!(
-        "Qt 6.7+ development files were not found. QSGTextNode public API requires Qt 6.7+. \
+        "Qt 6.10+ development files were not found (Issue #1072). \
          Install qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel \
-         and gcc-c++ on Fedora (Fedora 40+ provides Qt 6.7+)."
+         and gcc-c++ on Fedora."
     );
 }
 

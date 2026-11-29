@@ -177,7 +177,7 @@ jobs:
     name: Linux Qt Clippy
     runs-on: ubuntu-24.04
     container:
-      image: fedora:43
+      image: fedora:44
     defaults:
       run:
         shell: bash

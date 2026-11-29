@@ -26,10 +26,10 @@ env:
 
 jobs:
   deb:
-    name: Build Debian 13 DEB
+    name: Build Debian 14 DEB
     runs-on: ubuntu-24.04
     container:
-      image: debian:trixie
+      image: debian:forky
     defaults:
       run:
         shell: bash
@@ -51,7 +51,7 @@ jobs:
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: linux-deb-trixie
+          shared-key: linux-deb-forky
           workspaces: ". -> target/deb-cargo"
           cache-workspace-crates: true
           cache-on-failure: true

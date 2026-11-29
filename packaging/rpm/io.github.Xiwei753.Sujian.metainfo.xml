@@ -12,7 +12,7 @@
 
   <description>
     <p>
-      素笺写作是一款跨平台写作软件，Linux 端基于 Qt 6.7+ Quick 和自研文本渲染。
+      素笺写作是一款跨平台写作软件，Linux 端基于 Qt 6.10+ Quick 和自研文本渲染。
       核心业务逻辑使用 Rust 实现，通过 UniFFI 暴露稳定接口，保证多平台行为一致。
     </p>
   </description>

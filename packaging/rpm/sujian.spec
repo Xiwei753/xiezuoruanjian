@@ -1,6 +1,6 @@
 # sujian.spec — 素笺写作 RPM 打包规范
 #
-# 依赖系统 Qt 6.7+，不捆绑 Qt / QML runtime。
+# 依赖系统 Qt 6.10+，不捆绑 Qt / QML runtime。
 # 这些运行时依赖由 Fedora/RPM 包管理器通过 Requires 解决。
 #
 # 构建方式：见同目录 build-rpm.sh
@@ -19,13 +19,13 @@ License:        GPL-3.0-only
 URL:            https://github.com/Xiwei753/xiezuoruanjian
 Source0:        %{name}-%{version}.tar.gz
 
-# 构建依赖：Qt 6.7+ 开发包 + Rust 工具链 + 基础构建工具
-BuildRequires:  qt6-qtbase-devel >= 6.7
+# 构建依赖：Qt 6.10+ 开发包 + Rust 工具链 + 基础构建工具
+BuildRequires:  qt6-qtbase-devel >= 6.10
 # QtQuick/Controls 由 qt6-qtdeclarative 提供，
 # Fedora 没有独立的 qt6-qtquickcontrols2(-devel) 包，不要写这条。
 # Issue #900：界面迁移到 KDE Kirigami 6 + Breeze + Kirigami Addons，
 # QML 模块属于运行时资源，无需额外 BuildRequires，见下方 Requires。
-BuildRequires:  qt6-qtdeclarative-devel >= 6.7
+BuildRequires:  qt6-qtdeclarative-devel >= 6.10
 BuildRequires:  qt6-qttools-devel
 # Issue #912：KDE 应用配色方案切换桥（KColorSchemeManager）需要 KF6 ColorScheme
 # 头文件与链接库，该包不提供 pkg-config，构建脚本按头文件目录探测。
@@ -38,11 +38,11 @@ BuildRequires:  make
 BuildRequires:  openssl-devel
 BuildRequires:  pkgconf-pkg-config
 
-# 运行时依赖：系统 Qt 6.7+ 运行库
+# 运行时依赖：系统 Qt 6.10+ 运行库
 # Issue #1016：侧载 Agent 统一在 bubblewrap 只读作品视图中运行。
 Requires:       bubblewrap
-Requires:       qt6-qtbase >= 6.7
-Requires:       qt6-qtdeclarative >= 6.7
+Requires:       qt6-qtbase >= 6.10
+Requires:       qt6-qtdeclarative >= 6.10
 # Issue #729 评论 5762596831 第 1 部分：收口到原生 Wayland 运行环境
 # qt6-qtwayland 提供 Wayland QPA 插件，避免回退到 xcb/XWayland；
 # fcitx5-qt6 提供 fcitx5 Qt6 输入法插件，供中文输入法在 Wayland 下工作。
@@ -66,7 +66,7 @@ Requires:       qqc2-breeze-style
 Requires:       breeze-icon-theme
 
 %description
-素笺写作是一款跨平台写作软件，Linux 端基于 Qt 6.7+ Quick 和自研文本渲染。
+素笺写作是一款跨平台写作软件，Linux 端基于 Qt 6.10+ Quick 和自研文本渲染。
 核心业务逻辑使用 Rust 实现，通过 UniFFI 暴露稳定接口，保证多平台行为一致。
 本包不捆绑 Qt 或 QML runtime，这些由系统包管理器通过依赖解决。
 

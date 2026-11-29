@@ -41,7 +41,7 @@ fn main() {
 
     let qt = detect_qt6().unwrap_or_else(|| {
         panic!(
-            "未找到 Qt6（>= 6.11）。请设置 QMAKE 或 QT_ROOT，或把 qmake.exe 加入 PATH。\
+            "未找到 Qt6（>= 6.10）。请设置 QMAKE 或 QT_ROOT，或把 qmake.exe 加入 PATH。\
              需要 MSVC x64 版 Qt6 与 Rust x86_64-pc-windows-msvc。"
         )
     });
@@ -493,13 +493,16 @@ fn qmake_query(qmake: &Path, key: &str) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
+/// 最低 Qt 版本 6.10（更高版本同样满足）。
+///
+/// Issue #1072：与 Linux 端统一，Qt Bridge for Rust / CXX-Qt 最低要求 6.10。
 fn qt_version_meets_minimum(version: &str) -> bool {
     let numeric = version.split(['-', '+']).next().unwrap_or(version);
     let mut parts = numeric.split('.');
     let major: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let minor: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let patch: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    Version::new(major, minor, patch) >= Version::new(6, 11, 0)
+    Version::new(major, minor, patch) >= Version::new(6, 10, 0)
 }
 
 fn qmetaobject_include_dir() -> PathBuf {

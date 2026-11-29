@@ -31,7 +31,7 @@ g++ -std=c++17 --version
 
 | 症状 | 缺什么 |
 | --- | --- |
-| `apps/Linux_qt/build.rs` panic `Qt 6.7+ development files were not found` | 四个 `qt6-*-devel` 包 |
+| `apps/Linux_qt/build.rs` panic `Qt 6.10+ development files were not found` | 四个 `qt6-*-devel` 包 |
 | `rust-lld: error: unable to find library -lz` | `zlib-devel` |
 | `cc` crate 报 `failed to find tool "c++"` | `gcc-c++` |
 | `openssl-sys` 报 `openssl.pc` 缺失 | `openssl-devel` |
@@ -45,8 +45,16 @@ g++ -std=c++17 --version
 **不要用 `ln -s gcc g++` 之类的软链糊弄**，那是个假解法。判断依据是 `cc1plus`
 文件在不在，不是有没有 `g++` 这个名字。
 
-**Qt 版本必须 >= 6.7。** 代码用到 `QSGTextNode` 的公开 API，`build.rs` 会显式
-拒绝更低的版本。当前验证过的版本是 6.11.2。
+**Qt 版本必须 >= 6.10。** 代码用到 `QSGTextNode` 的公开 API，`build.rs` 会显式
+拒绝更低的版本。Issue #1072：鸿蒙与桌面两端最低 Qt 统一为 6.10；发行版/Windows
+用更新的稳定版本同样满足。当前验证过的版本是 6.11.2。
+
+这条门槛也决定了发行包的系统基线：RPM 构建/运行在 Fedora 44+（Qt 6.11），
+DEB 构建/运行在 Debian 14 (forky, Qt 6.11) 及以上。**Fedora 43（Qt 6.9）、
+Debian 13 (trixie, Qt 6.8) 达不到 6.10**，这些系统的用户走 AppImage
+（`packaging/linux/build-appimage.sh`，随包部署 Qt/KF6）。CI 的 `fedora:44`、
+`debian:forky` 镜像与这里的最低版本必须一起升级，否则构建脚本会在探测阶段
+直接 panic。
 
 ## 常用命令
 
