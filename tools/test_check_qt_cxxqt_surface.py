@@ -35,9 +35,6 @@ pub mod qobject {
         #[qinvokable]
         fn declared_one(self: Pin<&mut FakeBackend>);
 
-        #[qproperty(bool, has_thing, NOTIFY = thing_changed)]
-        type HasThing;
-
         #[qsignal]
         fn thing_changed(self: Pin<&mut FakeBackend>);
     }
@@ -51,7 +48,10 @@ impl qobject::FakeBackend {
 QML_CLEAN = """Item {
     function go() {
         fakeBackendRef.declared_one()
-        return fakeBackendRef.has_thing
+    }
+    Connections {
+        target: fakeBackendRef
+        function onThing_changed() { console.log("changed") }
     }
 }
 """
@@ -112,6 +112,15 @@ class QtCxxQtSurfaceGuardTests(unittest.TestCase):
         problems = MODULE.check(self.root)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("apps/windows/qt/build.rs", problems[0])
+
+    def test_flags_stale_connections_handler(self) -> None:
+        """信号被改名后 QML 的 handler 仍监听旧名（Issue #1072 评论 B6 的坑）。"""
+        (self.root / "apps/Linux_qt/qml/Page.qml").write_text(
+            QML_CLEAN.replace("onThing_changed", "onRenamed_changed"), encoding="utf-8"
+        )
+        problems = MODULE.check(self.root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("renamed_changed", problems[0])
 
     def test_flags_qml_member_missing_entirely(self) -> None:
         (self.root / "apps/Linux_qt/qml/Page.qml").write_text(
