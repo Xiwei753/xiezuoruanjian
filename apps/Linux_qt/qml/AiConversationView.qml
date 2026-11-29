@@ -442,8 +442,9 @@ Item {
 
     Connections {
         target: root.agentCliBackendRef
-        function onSelected_agent_changed() { root.syncAgentSelection() }
-        function onInventory_changed() {
+        function onSelected_agent_idChanged() { root.syncAgentSelection() }
+        function onSelected_launch_pathChanged() { root.syncAgentSelection() }
+        function onInventory_jsonChanged() {
             root.syncAgentCatalog()
             root.syncAgentSelection()
         }

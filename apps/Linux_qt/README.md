@@ -22,10 +22,16 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
   `QVariant::fromValue(QObject*)` 注入。
 - QML 调用点不改：Q_INVOKABLE 名字与原 `qt_method!` 一致；signal 在 C++ 侧是
   snake_case，`Connections` 里写 `function onResults_ready(...)`。
+- 属性用 `#[qproperty(T, name)]` 声明，QML 侧属性名保持原来的 snake_case；通知
+  信号由生成器定名 `<属性名>Changed`（如 `inventory_jsonChanged`），所以 QML 的
+  `Connections` 要写成 `onInventory_jsonChanged` / `onLast_errorChanged`。
 - 跨线程发射用 `impl cxx_qt::Threading for X {}` + `qt_thread.queue(...)`，
   不再用 `qmetaobject::queued_callback` + `QPointer`。
 - `apps/windows/qt` 把本目录 `src/` 镜像到 `src/shared` 后重新编译，
   `apps/windows/qt/build.rs` 的 `build_cxx_qt` 必须维护同一份文件清单。
+
+已迁移：`backend/search_backend.rs`（全局搜索）、`backend/agent_cli_backend.rs`
+（Agent CLI 清单与选择）。其余 `backend/*.rs` 仍是 `qmetaobject`。
 
 ## 环境
 

@@ -109,7 +109,10 @@ fn build_cxx_qt(qt: &Qt6BuildInfo) {
     // cxx-qt-build 通过 QMAKE 环境变量定位 Qt；复用本脚本已经探测到的路径。
     std::env::set_var("QMAKE", qt.bin_dir.join("qmake.exe"));
     cxx_qt_build::CxxQtBuilder::new()
-        .file("src/shared/backend/search_backend.rs")
+        .files([
+            "src/shared/backend/search_backend.rs",
+            "src/shared/backend/agent_cli_backend.rs",
+        ])
         .build();
 }
 

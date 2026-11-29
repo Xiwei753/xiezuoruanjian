@@ -541,7 +541,10 @@ fn main() {
     // 它的源文件加进 files()；尚未迁移的域继续走 qmetaobject，两套绑定可以同时
     // 存在于同一个二进制里。CxxQtBuilder 自动处理 Qt 头文件/链接与 moc。
     cxx_qt_build::CxxQtBuilder::new()
-        .files(["src/backend/search_backend.rs"])
+        .files([
+            "src/backend/search_backend.rs",
+            "src/backend/agent_cli_backend.rs",
+        ])
         .build();
 
     // Compile .ts → .qm translation files
