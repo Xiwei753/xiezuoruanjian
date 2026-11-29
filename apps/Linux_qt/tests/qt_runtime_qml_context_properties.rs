@@ -43,6 +43,10 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             "starmapBackend 注入用的 QVariant 没能还原成 StarMapBackend QObject"
         );
         assert!(
+            backend.workspace_backend_variant_is_workspace_backend(),
+            "workspaceBackend 注入用的 QVariant 没能还原成 WorkspaceBackend QObject"
+        );
+        assert!(
             backend.theme_controller_variant_is_theme_controller(),
             "themeController 注入用的 QVariant 没能还原成 LinuxThemeController QObject"
         );
@@ -50,7 +54,7 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
         // 桥接方法必须真的进 QMetaObject：只在 impl 里实现、漏写进 bridge 的
         // `extern "RustQt"` 时 Rust 编译照样通过，QML 调用才会在运行期报
         // “is not a function”。这里抽查每个已迁移域的 QML 入口。
-        let expected: [(&str, *const std::ffi::c_void, &[&str]); 6] = [
+        let expected: [(&str, *const std::ffi::c_void, &[&str]); 7] = [
             (
                 "searchBackend",
                 backend.search_backend_ptr(),
@@ -92,6 +96,17 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
                     "invalidate_starmap_preview",
                     "create_starmap_node",
                     "sync_starmap_scene",
+                ],
+            ),
+            (
+                "workspaceBackend",
+                backend.workspace_backend_ptr(),
+                &[
+                    "open_existing_workspace",
+                    "create_new_workspace",
+                    "get_last_navigation_state",
+                    "save_chapter_view_state",
+                    "close_workspace",
                 ],
             ),
             (

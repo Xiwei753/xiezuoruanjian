@@ -7,3 +7,4 @@ backend/project_backend.rs
 backend/annotation_backend.rs
 backend/starmap_backend.rs
 backend/linux_theme_controller.rs
+backend/workspace_backend.rs

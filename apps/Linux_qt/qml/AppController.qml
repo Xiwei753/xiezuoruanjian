@@ -137,7 +137,7 @@ QtObject {
 
         // 恢复上次导航状态
         if (workspaceApi.has_workspace) {
-            var navState = workspaceApi.get_last_navigation_state();
+            var navState = JSON.parse(workspaceApi.get_last_navigation_state());
             if (navState && navState.route) {
                 var route = navState.route;
                 if (route === "writing" && navState.projectId) {
@@ -261,9 +261,9 @@ QtObject {
         if (!workspaceApi) return;
         var res = null;
         if (openExisting) {
-            res = workspaceApi.open_existing_workspace();
+            res = JSON.parse(workspaceApi.open_existing_workspace());
         } else {
-            res = workspaceApi.create_new_workspace();
+            res = JSON.parse(workspaceApi.create_new_workspace());
         }
         if (!res) { 
             refreshStateImmediate(qsTr("解析结果失败")); 
@@ -284,9 +284,9 @@ QtObject {
         if (!workspaceApi) return;
         var res = null;
         if (openExisting) {
-            res = workspaceApi.open_workspace_with_path(path);
+            res = JSON.parse(workspaceApi.open_workspace_with_path(path));
         } else {
-            res = workspaceApi.create_workspace_with_path(path);
+            res = JSON.parse(workspaceApi.create_workspace_with_path(path));
         }
         if (!res) { 
             refreshStateImmediate(qsTr("解析结果失败")); 

@@ -247,7 +247,7 @@ impl Default for AppRef {
 /// (which hold AppRef clones pointing into app) are dropped first.
 /// See <https://doc.rust-lang.org/reference/destructors.html>.
 pub struct BackendRuntime {
-    workspace_backend: QObjectBox<WorkspaceBackend>,
+    workspace_backend: cxx::UniquePtr<app_backend::workspace_backend::qobject::WorkspaceBackend>,
     project_backend: cxx::UniquePtr<ProjectBackend>,
     editor_backend: QObjectBox<EditorBackend>,
     settings_backend: QObjectBox<SettingsBackend>,
@@ -289,7 +289,7 @@ impl BackendRuntime {
         );
 
         Self {
-            workspace_backend: QObjectBox::new(WorkspaceBackend::new(app_ref.clone())),
+            workspace_backend: app_backend::workspace_backend::new_backend(app_ref.clone()),
             project_backend: app_backend::project_backend::new_backend(app_ref.clone()),
             editor_backend: QObjectBox::new(EditorBackend::new(app_ref.clone())),
             settings_backend: QObjectBox::new(SettingsBackend::new(app_ref.clone())),
@@ -318,7 +318,10 @@ impl BackendRuntime {
         let pinned: qmetaobject::QObjectPinned<AppBackend> =
             unsafe { qmetaobject::QObjectPinned::new(&self.app) };
         engine.set_object_property("appBackend".into(), pinned);
-        engine.set_object_property("workspaceBackend".into(), self.workspace_backend.pinned());
+        engine.set_property(
+            "workspaceBackend".into(),
+            qobject_variant(self.workspace_backend.as_ptr().cast()),
+        );
         engine.set_property(
             "projectBackend".into(),
             qobject_variant(self.project_backend.as_ptr().cast()),
@@ -463,6 +466,10 @@ impl BackendRuntime {
     pub fn theme_controller_ptr(&self) -> *const std::ffi::c_void {
         self.theme_controller.as_ptr().cast()
     }
+
+    pub fn workspace_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.workspace_backend.as_ptr().cast()
+    }
 }
 
 /// 测试用：已迁到 CXX-Qt 的两个后端，其注入用 QVariant 是否仍然是原类型。
@@ -507,6 +514,13 @@ impl BackendRuntime {
         qobject_variant_class_is(
             &qobject_variant(self.theme_controller.as_ptr().cast()),
             "LinuxThemeController",
+        )
+    }
+
+    pub fn workspace_backend_variant_is_workspace_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.workspace_backend.as_ptr().cast()),
+            "WorkspaceBackend",
         )
     }
 }
