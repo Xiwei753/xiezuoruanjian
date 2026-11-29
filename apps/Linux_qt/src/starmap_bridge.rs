@@ -60,6 +60,19 @@ fn envelope<T: serde::Serialize>(result: Result<T, WriterError>) -> String {
     }
 }
 
+/// 包装 Core 的 `*_json` API：这些函数返回的是**已经序列化好的 JSON 文本**
+/// （对象或数组），直接放进 `ResultEnvelope.data` 会变成「字符串里再套一层
+/// JSON」，QML 与 Rust 模型读 `data.get("folders")` / `Array.isArray(data)`
+/// 全部落空。这里先把文本还原成 `serde_json::Value` 再包 envelope，`data`
+/// 才真的是对象/数组。
+fn envelope_json(result: Result<String, WriterError>) -> String {
+    let result = result.and_then(|text| {
+        serde_json::from_str::<serde_json::Value>(&text)
+            .map_err(|error| WriterError::Other(error.to_string()))
+    });
+    envelope(result)
+}
+
 fn envelope_err_str(msg: &str) -> String {
     envelope::<serde_json::Value>(Err(WriterError::Other(msg.to_string())))
 }
@@ -69,7 +82,7 @@ pub fn list_starmaps(api: &WriterCoreApi) -> String {
 }
 
 pub fn list_starmap_library(api: &WriterCoreApi, scope_json: &str) -> String {
-    envelope(api.list_starmap_library_json(scope_json))
+    envelope_json(api.list_starmap_library_json(scope_json))
 }
 
 pub fn create_starmap_library_folder(
@@ -78,7 +91,7 @@ pub fn create_starmap_library_folder(
     parent_folder_id: Option<&str>,
     name: &str,
 ) -> String {
-    envelope(api.create_starmap_library_folder_json(
+    envelope_json(api.create_starmap_library_folder_json(
         scope_json,
         parent_folder_id.map(ToOwned::to_owned),
         name,
@@ -91,7 +104,7 @@ pub fn move_starmap_library_entry(
     scope_json: &str,
     parent_folder_id: Option<&str>,
 ) -> String {
-    envelope(api.move_starmap_library_entry_json(
+    envelope_json(api.move_starmap_library_entry_json(
         entry_id,
         scope_json,
         parent_folder_id.map(ToOwned::to_owned),
@@ -124,7 +137,7 @@ pub fn copy_starmap_library_asset(
     scope_json: &str,
     title: Option<&str>,
 ) -> String {
-    envelope(api.copy_starmap_library_asset_json(
+    envelope_json(api.copy_starmap_library_asset_json(
         target_json,
         scope_json,
         title.map(ToOwned::to_owned),
@@ -132,7 +145,7 @@ pub fn copy_starmap_library_asset(
 }
 
 pub fn list_starmap_asset_references(api: &WriterCoreApi, target_json: &str) -> String {
-    envelope(api.list_starmap_asset_references_json(target_json))
+    envelope_json(api.list_starmap_asset_references_json(target_json))
 }
 
 pub fn delete_starmap_library_asset(api: &WriterCoreApi, target_json: &str) -> String {
@@ -668,4 +681,36 @@ pub fn list_starmap_links(api: &WriterCoreApi, starmap_id: &str) -> String {
 /// 列出根星图，envelope 格式。
 pub fn list_root_starmaps_json(api: &WriterCoreApi) -> String {
     envelope(api.list_root_starmaps())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Issue #1072：Core 的 `*_json` API 返回已序列化文本，桥接层必须把它还原
+    /// 成对象/数组再放进 `data`，否则 QML 与素材库模型读字段全部落空。
+    #[test]
+    fn envelope_json_unwraps_pre_serialized_payload() {
+        let object = envelope_json(Ok(
+            "{\"scope\":{\"kind\":\"global\"},\"entries\":[],\"folders\":[]}".to_string(),
+        ));
+        let value: serde_json::Value = serde_json::from_str(&object).expect("envelope 是 JSON");
+        assert_eq!(value["success"], serde_json::Value::Bool(true));
+        assert!(value["data"].is_object(), "data 必须是对象: {value}");
+        assert!(value["data"]["folders"].is_array());
+        assert!(value["data"]["entries"].is_array());
+
+        let array = envelope_json(Ok("[]".to_string()));
+        let value: serde_json::Value = serde_json::from_str(&array).expect("envelope 是 JSON");
+        assert!(value["data"].is_array(), "data 必须是数组: {value}");
+    }
+
+    /// 文本本身不是合法 JSON 时不能把原文当 data 传下去。
+    #[test]
+    fn envelope_json_reports_parse_failure_as_error() {
+        let broken = envelope_json(Ok("{not json".to_string()));
+        let value: serde_json::Value = serde_json::from_str(&broken).expect("envelope 是 JSON");
+        assert_eq!(value["success"], serde_json::Value::Bool(false));
+        assert!(value.get("data").is_none() || value["data"].is_null());
+    }
 }
