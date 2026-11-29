@@ -459,6 +459,10 @@ impl BackendRuntime {
     pub fn starmap_backend_ptr(&self) -> *const std::ffi::c_void {
         self.starmap_backend.as_ptr().cast()
     }
+
+    pub fn theme_controller_ptr(&self) -> *const std::ffi::c_void {
+        self.theme_controller.as_ptr().cast()
+    }
 }
 
 /// 测试用：已迁到 CXX-Qt 的两个后端，其注入用 QVariant 是否仍然是原类型。
@@ -496,6 +500,13 @@ impl BackendRuntime {
         qobject_variant_class_is(
             &qobject_variant(self.starmap_backend.as_ptr().cast()),
             "StarMapBackend",
+        )
+    }
+
+    pub fn theme_controller_variant_is_theme_controller(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.theme_controller.as_ptr().cast()),
+            "LinuxThemeController",
         )
     }
 }

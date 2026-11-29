@@ -39,7 +39,12 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 已迁移：`backend/search_backend.rs`（全局搜索）、`backend/agent_cli_backend.rs`
 （Agent CLI 清单与选择）、`backend/project_backend.rs`（作品/分卷/章节）、
 `backend/annotation_backend.rs`（标注/标签/链接，含跨线程 worker 回包）、
-`backend/starmap_backend.rs`（88 个 invokable + 预览 worker 回包）。
+`backend/starmap_backend.rs`（88 个 invokable + 预览 worker 回包）、
+`backend/linux_theme_controller.rs`（7 个自定义 READ 属性共用 `scheme_changed`）。
+
+迁移一个域的做法（已跑通两遍）：业务逻辑留在 `XxxRust` 结构体上，QObject 包装层
+只做「Pin 上调用业务方法 → 需要时发一次通知」；业务方法拿不到 Pin 时用
+`*_pending: Cell<bool>` 记账，包装层调用返回后 `flush_*()` 发信号。
 
 其余域仍走 `qmetaobject`。Issue #1072 修订后的迁移路线（能力已从 `cxx-qt-gen
 0.10` 源码核实，不再是缺口）：
