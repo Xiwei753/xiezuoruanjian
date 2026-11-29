@@ -34,5 +34,9 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             backend.project_backend_variant_is_project_backend(),
             "projectBackend 注入用的 QVariant 没能还原成 ProjectBackend QObject"
         );
+        assert!(
+            backend.annotation_backend_variant_is_annotation_backend(),
+            "annotationBackend 注入用的 QVariant 没能还原成 AnnotationBackend QObject"
+        );
     });
 }

@@ -251,7 +251,7 @@ pub struct BackendRuntime {
     settings_backend: QObjectBox<SettingsBackend>,
     sync_backend: QObjectBox<SyncBackend>,
     starmap_backend: QObjectBox<StarMapBackend>,
-    annotation_backend: QObjectBox<AnnotationBackend>,
+    annotation_backend: cxx::UniquePtr<AnnotationBackend>,
     // Issue #1072：全局搜索后端已迁到 CXX-Qt，QObject 由 C++ 侧拥有，
     // Rust 只持有 UniquePtr 保证生命周期（不再使用 qmetaobject 的 QObjectBox）。
     search_backend: cxx::UniquePtr<search_backend::qobject::SearchBackend>,
@@ -293,7 +293,7 @@ impl BackendRuntime {
             settings_backend: QObjectBox::new(SettingsBackend::new(app_ref.clone())),
             sync_backend: QObjectBox::new(SyncBackend::new(app_ref.clone())),
             starmap_backend: QObjectBox::new(StarMapBackend::new(app_ref.clone())),
-            annotation_backend: QObjectBox::new(AnnotationBackend::new(app_ref.clone())),
+            annotation_backend: annotation_backend::new_backend(app_ref.clone()),
             search_backend: search_backend::new_backend(search_bridge),
             theme_controller: QObjectBox::new(LinuxThemeController::new(app_ref)),
             agent_cli_backend: agent_cli_backend::new_backend(),
@@ -325,7 +325,10 @@ impl BackendRuntime {
         engine.set_object_property("settingsBackend".into(), self.settings_backend.pinned());
         engine.set_object_property("syncBackend".into(), self.sync_backend.pinned());
         engine.set_object_property("starmapBackend".into(), self.starmap_backend.pinned());
-        engine.set_object_property("annotationBackend".into(), self.annotation_backend.pinned());
+        engine.set_property(
+            "annotationBackend".into(),
+            qobject_variant(self.annotation_backend.as_ptr().cast()),
+        );
         // Issue #982：只给主窗口的全局搜索 overlay 使用。
         // Issue #1072：已迁到 CXX-Qt 的后端不再是 qmetaobject 的 QObjectBox，
         // 这里把它们的 QObject* 包成 QVariant 注入 root context —— 语义与
@@ -406,6 +409,13 @@ impl BackendRuntime {
         qobject_variant_class_is(
             &qobject_variant(self.project_backend.as_ptr().cast()),
             "ProjectBackend",
+        )
+    }
+
+    pub fn annotation_backend_variant_is_annotation_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.annotation_backend.as_ptr().cast()),
+            "AnnotationBackend",
         )
     }
 }

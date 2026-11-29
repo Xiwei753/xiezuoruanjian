@@ -36,7 +36,8 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
   `apps/windows/qt/build.rs` 的 `build_cxx_qt` 必须维护同一份文件清单。
 
 已迁移：`backend/search_backend.rs`（全局搜索）、`backend/agent_cli_backend.rs`
-（Agent CLI 清单与选择）、`backend/project_backend.rs`（作品/分卷/章节）。
+（Agent CLI 清单与选择）、`backend/project_backend.rs`（作品/分卷/章节）、
+`backend/annotation_backend.rs`（标注/标签/链接，含跨线程 worker 回包）。
 其余 `backend/*.rs` 仍是 `qmetaobject`；其中属性是 live getter 的（workspace、
 theme、settings、sync 等）需要先决定“缓存 + 发布”策略再迁。
 
