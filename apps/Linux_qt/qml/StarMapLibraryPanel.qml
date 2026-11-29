@@ -84,6 +84,15 @@ Rectangle {
         libraryModel.refresh()
     }
 
+    // Issue #1072 复审：素材库读取失败时保留当前行，只把真实错误文本提示出来。
+    Connections {
+        target: libraryModel
+        function onLoad_failed(message) {
+            messageDialog.text = String(message || qsTr("素材库读取失败"))
+            messageDialog.open()
+        }
+    }
+
     Component.onCompleted: reload()
 
     onScopeJsonChanged: reload()

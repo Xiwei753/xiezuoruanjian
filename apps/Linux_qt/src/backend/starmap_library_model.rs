@@ -71,6 +71,9 @@ pub mod qobject {
         #[cxx_name = "roleNames"]
         fn role_names(self: &StarmapLibraryModel) -> QHash_i32_QByteArray;
 
+        #[qsignal]
+        fn load_failed(self: Pin<&mut StarmapLibraryModel>, message: QString);
+
         #[qinvokable]
         fn set_backend_ref(self: Pin<&mut StarmapLibraryModel>, backend: &QVariant);
         #[qinvokable]
@@ -167,6 +170,22 @@ impl StarmapLibraryModelRust {
         Some(result.to_string())
     }
 
+    fn envelope_error_message(raw: &str) -> String {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+            let text = raw.trim();
+            return if text.is_empty() {
+                "素材库读取失败".to_string()
+            } else {
+                text.to_string()
+            };
+        };
+        ["rawError", "message", "errorCode"]
+            .iter()
+            .find_map(|key| value.get(*key).and_then(serde_json::Value::as_str))
+            .map(str::to_string)
+            .unwrap_or_else(|| "素材库读取失败".to_string())
+    }
+
     fn envelope_data(raw: &str) -> Option<serde_json::Value> {
         let value: serde_json::Value = serde_json::from_str(raw).ok()?;
         if value.get("success").and_then(serde_json::Value::as_bool) != Some(true) {
@@ -175,13 +194,12 @@ impl StarmapLibraryModelRust {
         value.get("data").cloned()
     }
 
-    pub(crate) fn compute_rows(&self) -> Vec<LibraryRow> {
+    pub(crate) fn compute_rows(&self) -> Result<Vec<LibraryRow>, String> {
         let scope_json = self.state.borrow().scope_json.clone();
-        let data = self
+        let raw = self
             .call_backend_json("list_starmap_library_json", &scope_json)
-            .as_deref()
-            .and_then(Self::envelope_data)
-            .unwrap_or(serde_json::Value::Null);
+            .ok_or_else(|| "素材库后端不可用".to_string())?;
+        let data = Self::envelope_data(&raw).ok_or_else(|| Self::envelope_error_message(&raw))?;
         let folders = data
             .get("folders")
             .and_then(serde_json::Value::as_array)
@@ -205,7 +223,7 @@ impl StarmapLibraryModelRust {
             &mut rows,
         );
 
-        rows
+        Ok(rows)
     }
 
     fn replace_rows(&self, rows: Vec<LibraryRow>) {
@@ -330,15 +348,13 @@ impl StarmapLibraryModelRust {
     }
 
     fn row_for_index(&self, index: &QModelIndex) -> Option<usize> {
-        if !index.is_valid() {
+        // 基类是 QAbstractListModel：Qt 默认的 index() 走 `createIndex(row, column)`，
+        // 没有独立 internalId（永远是 0），行定位只能用 row()。
+        if !index.is_valid() || index.column() != 0 {
             return None;
         }
-        let row = index.internal_id();
+        let row = usize::try_from(index.row()).ok()?;
         self.state.borrow().rows.get(row).map(|_| row)
-    }
-
-    pub(crate) fn refresh_rows(&self) -> Vec<LibraryRow> {
-        self.compute_rows()
     }
 
     pub(crate) fn toggle_folder(&self, folder_id: &str) {
@@ -352,7 +368,11 @@ impl StarmapLibraryModelRust {
 }
 
 impl qobject::StarmapLibraryModel {
-    fn row_count(self: &Self, _parent: &QModelIndex) -> i32 {
+    fn row_count(self: &Self, parent: &QModelIndex) -> i32 {
+        // Qt 扁平模型契约：有效父索引下没有子行。
+        if parent.is_valid() {
+            return 0;
+        }
         self.rust().state.borrow().rows.len() as i32
     }
 
@@ -411,18 +431,27 @@ impl qobject::StarmapLibraryModel {
     }
 
     fn refresh(mut self: Pin<&mut Self>) {
-        let rows = self.as_mut().rust().compute_rows();
-        self.as_mut().begin_reset_model();
-        self.as_mut().rust_mut().replace_rows(rows);
-        self.as_mut().end_reset_model();
+        match self.as_mut().rust().compute_rows() {
+            Ok(rows) => {
+                self.as_mut().begin_reset_model();
+                self.as_mut().rust_mut().replace_rows(rows);
+                self.as_mut().end_reset_model();
+            }
+            // 读取失败时保留已显示的行，只把真实错误文本抛给 QML。
+            Err(message) => self.as_mut().load_failed(message.into()),
+        }
     }
 
     fn toggle_folder(mut self: Pin<&mut Self>, folder_id: &QString) {
         let id: String = folder_id.into();
         self.as_mut().rust_mut().toggle_folder(&id);
-        let rows = self.as_mut().rust().compute_rows();
-        self.as_mut().begin_reset_model();
-        self.as_mut().rust_mut().replace_rows(rows);
-        self.as_mut().end_reset_model();
+        match self.as_mut().rust().compute_rows() {
+            Ok(rows) => {
+                self.as_mut().begin_reset_model();
+                self.as_mut().rust_mut().replace_rows(rows);
+                self.as_mut().end_reset_model();
+            }
+            Err(message) => self.as_mut().load_failed(message.into()),
+        }
     }
 }
