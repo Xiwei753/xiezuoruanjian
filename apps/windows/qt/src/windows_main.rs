@@ -446,12 +446,6 @@ pub fn run() {
 
     fail_if_not_qt6();
     qml_resources();
-    qmetaobject::qml_register_type::<backend::starmap_tree_model::StarmapTreeModel>(
-        c"SujianApp",
-        1,
-        0,
-        c"StarmapTreeModel",
-    );
     qmetaobject::qml_register_type::<sujian_editor_item::SujianEditorItem>(
         c"Sujian",
         1,

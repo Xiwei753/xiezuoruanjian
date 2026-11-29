@@ -14,3 +14,4 @@ backend/sync_backend.rs
 backend/editor_backend.rs
 backend/app_backend.rs
 backend/starmap_library_model.rs
+backend/starmap_tree_model.rs

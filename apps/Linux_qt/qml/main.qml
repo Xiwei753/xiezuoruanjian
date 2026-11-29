@@ -1854,6 +1854,7 @@ Kirigami.ApplicationWindow {
                 starmapBackendRef: starmapBackend
                 globalLibraryModelRef: starmapGlobalLibraryModel
                 projectLibraryModelRef: starmapProjectLibraryModel
+                treeBackendRef: starmapTreeBackend
                 annotationBackendRef: annotationBackend
                 searchBackendRef: searchBackend
                 aiAvailable: settingsBackend.ai_available

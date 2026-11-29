@@ -263,6 +263,7 @@ pub struct BackendRuntime {
         cxx::UniquePtr<starmap_library_model::qobject::StarmapLibraryModel>,
     project_library_model:
         cxx::UniquePtr<starmap_library_model::qobject::StarmapLibraryModel>,
+    tree_backend: cxx::UniquePtr<starmap_tree_model::qobject::StarmapTreeModel>,
     agent_cli_backend: cxx::UniquePtr<agent_cli_backend::qobject::AgentCliBackend>,
     agent_runtime_backend: cxx::UniquePtr<agent_runtime_backend::qobject::AgentRuntimeBackend>,
     app: std::rc::Rc<std::cell::RefCell<AppBackend>>,
@@ -305,6 +306,7 @@ impl BackendRuntime {
                 starmap_library_model::StarmapLibraryModelRust::new_backend(app_ref.clone()),
             project_library_model:
                 starmap_library_model::StarmapLibraryModelRust::new_backend(app_ref.clone()),
+            tree_backend: starmap_tree_model::StarmapTreeModelRust::new_backend(app_ref.clone()),
             theme_controller: linux_theme_controller::new_backend(app_ref),
             agent_cli_backend: agent_cli_backend::new_backend(),
             agent_runtime_backend,
@@ -373,6 +375,12 @@ impl BackendRuntime {
         engine.set_property(
             "starmapProjectLibraryModel".into(),
             qobject_variant(self.project_library_model.as_ptr().cast()),
+        );
+        // Issue #1072：星图导航树是普通 CXX-Qt QObject（QML 用扁平行 JSON 渲染），
+        // 同样改 context property 注入。
+        engine.set_property(
+            "starmapTreeBackend".into(),
+            qobject_variant(self.tree_backend.as_ptr().cast()),
         );
         engine.set_property(
             "themeController".into(),
@@ -696,6 +704,10 @@ impl BackendRuntime {
 
     pub fn starmap_project_library_model_ptr(&self) -> *const std::ffi::c_void {
         self.project_library_model.as_ptr().cast()
+    }
+
+    pub fn starmap_tree_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.tree_backend.as_ptr().cast()
     }
 
     pub fn workspace_backend_ptr(&self) -> *const std::ffi::c_void {
