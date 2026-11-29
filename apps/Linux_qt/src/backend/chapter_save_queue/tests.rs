@@ -139,7 +139,9 @@ fn prune_rotates_past_undelivered_head_and_reclaims_delivered_entries() {
             entry.delivered = true;
         }
     }
-    assert!(store.entries.len() < MAX_RETAINED_RESULTS);
+    // prune_store 在插入前回收（`len >= MAX` 时淘汰），插入后稳态正好是
+    // MAX；这里断言稳态上界即可，关键是老条目确实被换出。
+    assert!(store.entries.len() <= MAX_RETAINED_RESULTS);
     assert!(store.entries.contains_key(&1));
     assert!(store
         .entries

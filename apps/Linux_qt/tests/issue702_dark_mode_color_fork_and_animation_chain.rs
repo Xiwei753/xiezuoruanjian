@@ -74,15 +74,28 @@ fn issue702_design_tokens_consumes_single_theme_state_json() {
 #[test]
 fn issue702_theme_controller_publishes_unified_theme_state_json() {
     let src = read_src("src/backend/linux_theme_controller.rs");
+    // Issue #1072：主题控制器已迁到 CXX-Qt，属性声明从 qt_property! 宏
+    // 变成 bridge 里的 #[qproperty(TYPE, name, READ = ...)]；这里只校验
+    // 属性仍然作为 QML 可见属性发布（真实 QRuntime 属性由
+    // tests/qt_runtime_qml_context_properties.rs 检查）。
     assert!(
-        src.contains("theme_state_json: qt_property!"),
+        src.contains("#[qproperty(QString, theme_state_json")
+            || src.contains("theme_state_json: qt_property!"),
         "应发布 theme_state_json"
     );
+    // 键名不再手写在 json! 里，而是由 ResolvedThemeUiSnapshot 序列化决定；
+    // 校验 payload 仍带 is_dark 与最终颜色集（#727 起 scheme 被预先解析成
+    // colors，QML 不再自己 fallback）。
     assert!(
-        src.contains("\"is_dark\""),
-        "theme_state_json 应包含 is_dark"
+        src.contains("serde_json::to_string(&snapshot)"),
+        "theme_state_json 应序列化统一快照"
     );
-    assert!(src.contains("\"scheme\""), "theme_state_json 应包含 scheme");
+    let snapshot = read_src("src/backend/resolved_theme_snapshot.rs");
+    assert!(
+        snapshot.contains("pub is_dark: bool"),
+        "快照应包含 is_dark"
+    );
+    assert!(snapshot.contains("pub colors:"), "快照应包含最终颜色集");
 }
 
 // =========================================================================
