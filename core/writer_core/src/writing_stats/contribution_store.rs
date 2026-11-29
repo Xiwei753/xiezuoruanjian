@@ -519,7 +519,7 @@ impl ContributionStore {
             }
         }
         let dir = self.events_root().join(origin);
-        let mut identities = HashMap::new();
+        let mut identities: HashMap<String, PersistedEventIdentity> = HashMap::new();
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

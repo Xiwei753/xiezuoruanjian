@@ -161,9 +161,12 @@ where
     F: for<'a> Fn(&'a T) -> &'a str,
     I: Fn(&T) -> Result<u64>,
 {
-    let Some(mut file) = open_for_read(path)? else {
+    let Some(file) = open_for_read(path)? else {
         return Ok(HashMap::new());
     };
+    // File 只实现 Read；按行读（read_until）需要 BufRead，这里在本地包一层
+    // BufReader，语义仍是「逐行读到未完成的尾行就停」。
+    let mut file = BufReader::new(file);
     let mut identities = HashMap::new();
     let mut buffer = Vec::new();
     let mut line_number = 0usize;

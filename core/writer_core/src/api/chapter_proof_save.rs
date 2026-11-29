@@ -231,7 +231,7 @@ impl WriterCoreApi {
         // 读取 manifest 后直接覆盖。空 ID 列表也要取锁并走同一收口路径。
         let workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
             .map_err(WriterError::from)?;
-        let acknowledged = crate::chapter::commit::mark_chapter_commit_draft_acks(
+        let (acknowledged, _finished) = crate::chapter::commit::mark_chapter_commit_draft_acks(
             &project_root,
             &workspace_lock,
             &key,

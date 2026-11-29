@@ -116,20 +116,22 @@ pub fn mark_chapter_commit_draft_ack(
 
 /// 一次确认同一事务的多个平台草稿 ack，只读一次 manifest、只写一次。
 ///
-/// 返回本次真实清除的 eventId 数量。同一调用里多个 ID 共用同一次读取和写回，
-/// 不会为每个 ID 各做一遍 read-modify-write。传入空列表时不清除任何 ID，
-/// 但照样执行一次收口（清空后的 journal 会被 Finished/清理），返回 0。
+/// 返回 `(本次真实清除的 eventId 数量, journal 是否已 Finished)`。同一调用里
+/// 多个 ID 共用同一次读取和写回，不会为每个 ID 各做一遍 read-modify-write。
+/// 传入空列表时不清除任何 ID，但照样执行一次收口（清空后的 journal 会被
+/// Finished/清理），返回 `(0, finished)`。
 pub fn mark_chapter_commit_draft_acks(
     project_root: &Path,
     _guard: &crate::storage::WorkspaceWriteLock,
     key: &ChapterKey,
     transaction_id: &str,
     projection_ids: &[&str],
-) -> Result<u32> {
+) -> Result<(u32, bool)> {
     let tx_dir = chapter_transaction_dir(project_root, key, transaction_id);
     let manifest_path = tx_dir.join("manifest.json");
     if !manifest_path.exists() {
-        return Ok(0);
+        // 没有 manifest 说明事务目录已不存在，本次调用没有收口任何东西。
+        return Ok((0, false));
     }
     let mut manifest: ChapterCommitManifest =
         serde_json::from_str(&fs::read_to_string(&manifest_path)?)?;
@@ -138,8 +140,8 @@ pub fn mark_chapter_commit_draft_acks(
         .draft_ack_projections
         .retain(|id| !projection_ids.contains(&id.as_str()));
     let acknowledged = before.saturating_sub(manifest.draft_ack_projections.len());
-    settle_manifest_acks(project_root, &tx_dir, &mut manifest)?;
-    Ok(u32::try_from(acknowledged).unwrap_or(u32::MAX))
+    let finished = settle_manifest_acks(project_root, &tx_dir, &mut manifest)?;
+    Ok((u32::try_from(acknowledged).unwrap_or(u32::MAX), finished))
 }
 
 /// 所有 ack 清空后的统一收口：Decided 先在同一 guard 内发布 live 投影，
