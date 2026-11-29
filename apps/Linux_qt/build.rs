@@ -547,6 +547,7 @@ fn main() {
             "src/backend/project_backend.rs",
             "src/backend/annotation_backend.rs",
             "src/backend/starmap_backend.rs",
+            "src/backend/linux_theme_controller.rs",
         ])
         .build();
 

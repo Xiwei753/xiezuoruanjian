@@ -115,6 +115,7 @@ fn build_cxx_qt(qt: &Qt6BuildInfo) {
             "src/shared/backend/project_backend.rs",
             "src/shared/backend/annotation_backend.rs",
             "src/shared/backend/starmap_backend.rs",
+            "src/shared/backend/linux_theme_controller.rs",
         ])
         .build();
 }

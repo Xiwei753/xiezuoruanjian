@@ -1,3 +1,6 @@
+use core::pin::Pin;
+use cxx_qt::CxxQtType;
+
 use super::*;
 use crate::backend::resolved_theme_snapshot::{ResolvedThemeUiColors, ResolvedThemeUiSnapshot};
 use crate::backend::AppRef;
@@ -25,52 +28,75 @@ use crate::backend::DomainSnapshot;
 /// Issue #714: 所有颜色属性改为 `*_hex: QString`，不再暴露 QColor。
 /// QML 侧直接用 "#RRGGBB" 字符串绑定 `color` 属性，形成 QString → QML color
 /// 单一链，消除 QColor 直接暴露导致的深色模式颜色失真。
-#[allow(non_snake_case)] // Qt QML naming convention
-#[derive(QObject, Default)]
-pub struct LinuxThemeController {
-    #[allow(dead_code)]
-    base: qt_base_class!(trait QObject),
-    /// Issue #702: 主题完整状态一次性发布。JSON 结构：
-    /// `{"appearance_mode": str, "system_is_dark": bool, "is_dark": bool,
-    ///   "color_source": str, "selected_builtin_theme_id": str,
-    ///   "scheme": <ThemeColorScheme object or null>}`。
-    /// QML 侧（DesignTokens）只绑定这一个属性，从同一份 JSON 解析
-    /// `is_dark` 和 `scheme`，彻底消除 isDark 与 scheme 不同步的中间状态。
-    /// Issue #709 评论 issue-body-709: scheme 为 null 时 QML 侧 fallback 到
-    /// isDark 派生的固定色。
-    #[allow(dead_code)]
-    theme_state_json: qt_property!(QString; READ theme_state_json NOTIFY scheme_changed),
-    #[allow(dead_code)]
-    resolved_scheme_json: qt_property!(QString; READ resolved_scheme_json NOTIFY scheme_changed),
-    #[allow(dead_code)]
-    is_dark: qt_property!(bool; READ is_dark NOTIFY scheme_changed),
-    #[allow(dead_code)]
-    color_source: qt_property!(QString; READ color_source NOTIFY scheme_changed),
-    #[allow(dead_code)]
-    selected_builtin_theme_id: qt_property!(QString; READ selected_builtin_theme_id NOTIFY scheme_changed),
-    #[allow(dead_code)]
-    appearance_mode: qt_property!(QString; READ appearance_mode NOTIFY scheme_changed),
-    #[allow(dead_code)]
-    system_is_dark: qt_property!(bool; READ system_is_dark NOTIFY scheme_changed),
-    // Issue #727 评论 5757225958 问题4: 删除全套 *_hex qt_property 和 getter。
-    // 主题颜色唯一通道为 theme_state_json -> ResolvedThemeUiSnapshot -> QML Qt.color(value)。
-    // *_hex getter 是第三条颜色通道，已无消费者（QML 侧已改读 resolvedTheme），
-    // 删除以避免主题继续有第三条状态通道。
-    #[allow(dead_code)]
-    scheme_changed: qt_signal!(),
-    #[allow(dead_code)]
-    reload: qt_method!(fn(&mut self)),
-    /// Issue #724 评论 5750911834 问题 3: 只在主题输入真的变化时才重新 resolve。
-    /// 比较 ThemeInputKey（appearance_mode + system_is_dark +
-    /// selected_builtin_theme_id），避免重复 resolve。
-    #[allow(dead_code)]
-    reload_from_backend_if_changed: qt_method!(fn(&mut self)),
-    #[allow(dead_code)]
-    set_appearance_mode: qt_method!(fn(&mut self, val: QString)),
-    #[allow(dead_code)]
-    set_selected_builtin_theme_id: qt_method!(fn(&mut self, val: QString)),
-    #[allow(dead_code)]
-    set_system_is_dark: qt_method!(fn(&mut self, val: bool)),
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "linux_theme_controller_new"]
+        fn make_unique() -> UniquePtr<LinuxThemeController>;
+    }
+
+    extern "RustQt" {
+        // Issue #1072 评论 B5：8 个只读属性全部由缓存实时计算，显式 READ
+        // 指向 impl 里的 getter；它们共用同一个 scheme_changed 通知（评论 B6），
+        // 信号名保持迁移前的 snake_case，QML 的 onScheme_changed 不变。
+        #[qobject]
+        #[qproperty(QString, theme_state_json, READ = theme_state_json, NOTIFY = scheme_changed)]
+        #[qproperty(QString, resolved_scheme_json, READ = resolved_scheme_json, NOTIFY = scheme_changed)]
+        #[qproperty(bool, is_dark, READ = is_dark, NOTIFY = scheme_changed)]
+        #[qproperty(QString, color_source, READ = color_source, NOTIFY = scheme_changed)]
+        #[qproperty(QString, selected_builtin_theme_id, READ = selected_builtin_theme_id, NOTIFY = scheme_changed)]
+        #[qproperty(QString, appearance_mode, READ = appearance_mode, NOTIFY = scheme_changed)]
+        #[qproperty(bool, system_is_dark, READ = system_is_dark, NOTIFY = scheme_changed)]
+        type LinuxThemeController = super::LinuxThemeControllerRust;
+
+        fn theme_state_json(self: &LinuxThemeController) -> QString;
+
+        fn resolved_scheme_json(self: &LinuxThemeController) -> QString;
+
+        fn is_dark(self: &LinuxThemeController) -> bool;
+
+        fn color_source(self: &LinuxThemeController) -> QString;
+
+        fn selected_builtin_theme_id(self: &LinuxThemeController) -> QString;
+
+        fn appearance_mode(self: &LinuxThemeController) -> QString;
+
+        fn system_is_dark(self: &LinuxThemeController) -> bool;
+
+        #[qsignal]
+        fn scheme_changed(self: Pin<&mut LinuxThemeController>);
+
+        #[qinvokable]
+        fn reload(self: Pin<&mut LinuxThemeController>);
+
+        #[qinvokable]
+        fn reload_from_backend_if_changed(self: Pin<&mut LinuxThemeController>);
+
+        #[qinvokable]
+        fn set_appearance_mode(self: Pin<&mut LinuxThemeController>, val: QString);
+
+        #[qinvokable]
+        fn set_selected_builtin_theme_id(self: Pin<&mut LinuxThemeController>, val: QString);
+
+        #[qinvokable]
+        fn set_system_is_dark(self: Pin<&mut LinuxThemeController>, val: bool);
+    }
+}
+
+/// QML 可见的主题控制器在 Rust 侧的状态（Issue #1072：CXX-Qt 迁移）。
+///
+/// 业务方法与缓存仍在本结构体上；`qobject::LinuxThemeController` 只做
+/// 「调用业务方法 → 需要时发一次 scheme_changed」的薄包装。
+#[derive(Default)]
+pub struct LinuxThemeControllerRust {
     app: AppRef,
     /// Issue #701 评论 5702214893: resolved theme state 缓存。
     ///
@@ -89,9 +115,12 @@ pub struct LinuxThemeController {
     /// （"system" / "dark" / "light"）。只在有效模式变化时调用原生
     /// KColorSchemeManager 桥，避免每次 resolve 都重复切换应用配色。
     last_kde_scheme_mode: std::cell::RefCell<Option<String>>,
+    /// Issue #1072：业务方法不能直接发 Qt 信号（拿不到 Pin），
+    /// 先记下「属性需要通知」，由 QObject 包装层在调用返回后统一发一次。
+    scheme_changed_pending: std::cell::Cell<bool>,
 }
 
-impl LinuxThemeController {
+impl LinuxThemeControllerRust {
     pub fn new(app: AppRef) -> Self {
         Self {
             app,
@@ -553,7 +582,7 @@ impl LinuxThemeController {
         );
         // Issue #912: 壳层深浅跟随外观模式切换 KDE 应用配色方案。
         self.sync_kde_color_scheme(&state.appearance_mode);
-        self.scheme_changed();
+        self.mark_scheme_changed();
     }
 
     /// Issue #724 评论 5750911834 问题 3: 从 ResolvedThemeState 计算主题输入指纹。
@@ -601,7 +630,7 @@ impl LinuxThemeController {
         );
         // Issue #912: 输入变化后同步 KDE 应用配色方案。
         self.sync_kde_color_scheme(&state.appearance_mode);
-        self.scheme_changed();
+        self.mark_scheme_changed();
     }
 
     /// Issue #707 评论 5723616999: 改 `pub` 让集成测试能直接调用。
@@ -630,7 +659,7 @@ impl LinuxThemeController {
             );
             // Issue #912: 用户切换外观模式后同步 KDE 应用配色方案。
             self.sync_kde_color_scheme(&state.appearance_mode);
-            self.scheme_changed();
+            self.mark_scheme_changed();
         }
     }
 
@@ -650,7 +679,7 @@ impl LinuxThemeController {
                 writer_diagnostics::DiagnosticOrigin::User,
                 &state,
             );
-            self.scheme_changed();
+            self.mark_scheme_changed();
         }
     }
 
@@ -689,7 +718,7 @@ impl LinuxThemeController {
                 &state,
             );
             if should_emit {
-                self.scheme_changed();
+                self.mark_scheme_changed();
             }
         }
     }
@@ -727,4 +756,90 @@ pub struct ResolvedThemeState {
     /// Issue #709 评论 5728916561: 实际选择的 scheme 类型 — "dark_scheme"、"light_scheme" 或 "none"。
     /// 确认 is_dark=true 时确实选了 dark_scheme，is_dark=false 时确实选了 light_scheme。
     pub resolved_scheme_kind: String,
+}
+
+impl LinuxThemeControllerRust {
+    /// 记下「属性需要通知」，由 QObject 包装层在业务方法返回后统一发。
+    fn mark_scheme_changed(&self) {
+        self.scheme_changed_pending.set(true);
+    }
+
+    fn take_scheme_changed(&self) -> bool {
+        self.scheme_changed_pending.replace(false)
+    }
+}
+
+/// 构造 QML 上下文属性用的主题控制器，并注入 AppBackend 引用。
+pub fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::LinuxThemeController> {
+    let mut backend = qobject::linux_theme_controller_new();
+    backend.pin_mut().rust_mut().app = app;
+    backend
+}
+
+impl qobject::LinuxThemeController {
+    fn flush_scheme_changed(mut self: Pin<&mut Self>) {
+        if self.rust().take_scheme_changed() {
+            self.as_mut().scheme_changed();
+        }
+    }
+
+    fn theme_state_json(&self) -> qobject::QString {
+        let text: String = self.rust().theme_state_json().into();
+        text.into()
+    }
+
+    fn resolved_scheme_json(&self) -> qobject::QString {
+        let text: String = self.rust().resolved_scheme_json().into();
+        text.into()
+    }
+
+    fn is_dark(&self) -> bool {
+        self.rust().is_dark()
+    }
+
+    fn color_source(&self) -> qobject::QString {
+        let text: String = self.rust().color_source().into();
+        text.into()
+    }
+
+    fn selected_builtin_theme_id(&self) -> qobject::QString {
+        let text: String = self.rust().selected_builtin_theme_id().into();
+        text.into()
+    }
+
+    fn appearance_mode(&self) -> qobject::QString {
+        let text: String = self.rust().appearance_mode().into();
+        text.into()
+    }
+
+    fn system_is_dark(&self) -> bool {
+        self.rust().system_is_dark()
+    }
+
+    fn reload(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().reload();
+        self.as_mut().flush_scheme_changed();
+    }
+
+    fn reload_from_backend_if_changed(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().reload_from_backend_if_changed();
+        self.as_mut().flush_scheme_changed();
+    }
+
+    fn set_appearance_mode(mut self: Pin<&mut Self>, val: qobject::QString) {
+        let val: qmetaobject::QString = String::from(&val).into();
+        self.as_mut().rust_mut().set_appearance_mode(val);
+        self.as_mut().flush_scheme_changed();
+    }
+
+    fn set_selected_builtin_theme_id(mut self: Pin<&mut Self>, val: qobject::QString) {
+        let val: qmetaobject::QString = String::from(&val).into();
+        self.as_mut().rust_mut().set_selected_builtin_theme_id(val);
+        self.as_mut().flush_scheme_changed();
+    }
+
+    fn set_system_is_dark(mut self: Pin<&mut Self>, val: bool) {
+        self.as_mut().rust_mut().set_system_is_dark(val);
+        self.as_mut().flush_scheme_changed();
+    }
 }
