@@ -30,6 +30,15 @@ pub(crate) mod stats_writer;
 use cpp::cpp;
 use qmetaobject::prelude::*;
 
+cpp! {{
+    // Issue #1072：qjson_object_to_cxxqt / qjson_array_to_cxxqt 要把 qmetaobject 的
+    // JSON 值序列化后再交给 cxx-qt-lib，这里补上 JSON 类型与文档头。
+    #include <QtCore/QJsonArray>
+    #include <QtCore/QJsonDocument>
+    #include <QtCore/QJsonObject>
+    #include <QtCore/QJsonValue>
+}}
+
 pub use annotation_backend::AnnotationBackend;
 pub use app_backend::{
     AppBackend, EditorBackend, ProjectBackend, SettingsBackend, StarMapBackend, SyncBackend,
@@ -250,7 +259,7 @@ pub struct BackendRuntime {
     editor_backend: QObjectBox<EditorBackend>,
     settings_backend: QObjectBox<SettingsBackend>,
     sync_backend: QObjectBox<SyncBackend>,
-    starmap_backend: QObjectBox<StarMapBackend>,
+    starmap_backend: cxx::UniquePtr<StarMapBackend>,
     annotation_backend: cxx::UniquePtr<AnnotationBackend>,
     // Issue #1072：全局搜索后端已迁到 CXX-Qt，QObject 由 C++ 侧拥有，
     // Rust 只持有 UniquePtr 保证生命周期（不再使用 qmetaobject 的 QObjectBox）。
@@ -292,7 +301,7 @@ impl BackendRuntime {
             editor_backend: QObjectBox::new(EditorBackend::new(app_ref.clone())),
             settings_backend: QObjectBox::new(SettingsBackend::new(app_ref.clone())),
             sync_backend: QObjectBox::new(SyncBackend::new(app_ref.clone())),
-            starmap_backend: QObjectBox::new(StarMapBackend::new(app_ref.clone())),
+            starmap_backend: app_backend::starmap_backend::new_backend(app_ref.clone()),
             annotation_backend: annotation_backend::new_backend(app_ref.clone()),
             search_backend: search_backend::new_backend(search_bridge),
             theme_controller: QObjectBox::new(LinuxThemeController::new(app_ref)),
@@ -324,7 +333,10 @@ impl BackendRuntime {
         engine.set_object_property("editorBackend".into(), self.editor_backend.pinned());
         engine.set_object_property("settingsBackend".into(), self.settings_backend.pinned());
         engine.set_object_property("syncBackend".into(), self.sync_backend.pinned());
-        engine.set_object_property("starmapBackend".into(), self.starmap_backend.pinned());
+        engine.set_property(
+            "starmapBackend".into(),
+            qobject_variant(self.starmap_backend.as_ptr().cast()),
+        );
         engine.set_property(
             "annotationBackend".into(),
             qobject_variant(self.annotation_backend.as_ptr().cast()),
@@ -353,7 +365,6 @@ impl BackendRuntime {
 
 /// 把 CXX-Qt 生成的 QObject 指针包成 QVariant，供 `QmlEngine::set_property`
 /// 注入 root context。空指针给空 QVariant（QML 侧为 null）。
-///
 /// Issue #1072：已迁到 CXX-Qt 的后端不再有 `QObjectPinned`，只能按 QObject*
 /// 注入；`QVariant::fromValue(QObject*)` 与 `setContextProperty` 的
 /// QObject* 重载等价，QML 仍按 `property var` 绑定并使用全部属性和信号。
@@ -418,5 +429,45 @@ impl BackendRuntime {
             "AnnotationBackend",
         )
     }
+
+    pub fn starmap_backend_variant_is_starmap_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.starmap_backend.as_ptr().cast()),
+            "StarMapBackend",
+        )
+    }
 }
+
+/// qmetaobject 的 QJsonObject → CXX-Qt 的 QJsonObject（Issue #1072）。
+///
+/// 两个 Rust 包装指向同一个 C++ 类型；cxx-qt-lib 没有“从 JSON 文本构造”的
+/// 入口，所以统一走一次 JSON 文本 + `cxxqt_json_bridge` 的 C++ 垫片。
+///
+/// 放在本文件是因为 `cpp!` 只能出现在 cpp_build 扫描到的源文件里：
+/// `starmap_backend.rs` 是以 `#[path]` 声明的模块，cpp_build 不跟进去。
+pub(crate) fn qjson_object_to_cxxqt(
+    value: qmetaobject::QJsonObject,
+) -> app_backend::starmap_backend::qobject::QJsonObject {
+    let text: String = unsafe {
+        cpp!([value as "QJsonObject"] -> QString as "QString" {
+            return QString::fromUtf8(QJsonDocument(value).toJson(QJsonDocument::Compact));
+        })
+    }
+    .into();
+    app_backend::project_backend::parse_json_object_text(&text)
+}
+
+/// qmetaobject 的 QJsonArray → CXX-Qt 的 QJsonArray（Issue #1072）。
+pub(crate) fn qjson_array_to_cxxqt(
+    value: qmetaobject::QJsonArray,
+) -> app_backend::starmap_backend::qobject::QJsonArray {
+    let text: String = unsafe {
+        cpp!([value as "QJsonArray"] -> QString as "QString" {
+            return QString::fromUtf8(QJsonDocument(value).toJson(QJsonDocument::Compact));
+        })
+    }
+    .into();
+    app_backend::project_backend::parse_json_array_text(&text)
+}
+
 

@@ -37,7 +37,8 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 
 已迁移：`backend/search_backend.rs`（全局搜索）、`backend/agent_cli_backend.rs`
 （Agent CLI 清单与选择）、`backend/project_backend.rs`（作品/分卷/章节）、
-`backend/annotation_backend.rs`（标注/标签/链接，含跨线程 worker 回包）。
+`backend/annotation_backend.rs`（标注/标签/链接，含跨线程 worker 回包）、
+`backend/starmap_backend.rs`（88 个 invokable + 预览 worker 回包）。
 其余 `backend/*.rs` 仍是 `qmetaobject`；其中属性是 live getter 的（workspace、
 theme、settings、sync 等）需要先决定“缓存 + 发布”策略再迁。
 

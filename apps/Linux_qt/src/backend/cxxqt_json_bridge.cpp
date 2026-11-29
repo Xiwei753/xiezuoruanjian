@@ -14,3 +14,12 @@ QJsonObject sujian_cxxqt_json_parse_object(const std::string& json) {
         QByteArray(json.data(), static_cast<qsizetype>(json.size())));
     return document.isObject() ? document.object() : QJsonObject();
 }
+
+QJsonArray sujian_cxxqt_json_parse_array(const std::string& json) {
+    if (json.empty()) {
+        return QJsonArray();
+    }
+    const QJsonDocument document = QJsonDocument::fromJson(
+        QByteArray(json.data(), static_cast<qsizetype>(json.size())));
+    return document.isArray() ? document.array() : QJsonArray();
+}

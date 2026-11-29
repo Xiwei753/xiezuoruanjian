@@ -38,5 +38,9 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             backend.annotation_backend_variant_is_annotation_backend(),
             "annotationBackend 注入用的 QVariant 没能还原成 AnnotationBackend QObject"
         );
+        assert!(
+            backend.starmap_backend_variant_is_starmap_backend(),
+            "starmapBackend 注入用的 QVariant 没能还原成 StarMapBackend QObject"
+        );
     });
 }

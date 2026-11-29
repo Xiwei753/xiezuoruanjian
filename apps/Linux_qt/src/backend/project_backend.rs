@@ -19,16 +19,23 @@ mod project_operations;
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
+        include!("cxx-qt-lib/qjsonarray.h");
         include!("cxx-qt-lib/qjsonobject.h");
         include!("cxx-qt-lib/qstring.h");
         include!("src/backend/cxxqt_json_bridge.h");
 
         type QString = cxx_qt_lib::QString;
         type QJsonObject = cxx_qt_lib::QJsonObject;
+        type QJsonArray = cxx_qt_lib::QJsonArray;
 
-        /// JSON 文本 → QJsonObject；空串或非法 JSON 返回空对象。
+        /// JSON 文本 → QJsonObject / QJsonArray；空串或非法 JSON 返回空值。
+        ///
+        /// Issue #1072：这两行 C++ 垫片只在本 bridge 里声明一次，其它迁移域的
+        /// bridge 复用这里的 Rust 包装（同一 crate 内重复声明会产生重复符号）。
         #[rust_name = "parse_json_object"]
         fn sujian_cxxqt_json_parse_object(json: &CxxString) -> QJsonObject;
+        #[rust_name = "parse_json_array"]
+        fn sujian_cxxqt_json_parse_array(json: &CxxString) -> QJsonArray;
     }
 
     #[namespace = "rust::cxxqtlib1"]
@@ -267,8 +274,19 @@ pub use qobject::ProjectBackend;
 /// JSON 文本 → QJsonObject。空串/非法 JSON 得到空对象，与
 /// `json_utils::qjson_object_from_json` 的容错语义一致。
 fn parse_json(json: &str) -> qobject::QJsonObject {
+    parse_json_object_text(json)
+}
+
+/// JSON 文本 → QJsonObject（供其它迁移域复用，避免重复声明 C++ 垫片）。
+pub(crate) fn parse_json_object_text(json: &str) -> qobject::QJsonObject {
     cxx::let_cxx_string!(raw = json);
     qobject::parse_json_object(&raw)
+}
+
+/// JSON 文本 → QJsonArray（同上）。
+pub(crate) fn parse_json_array_text(json: &str) -> qobject::QJsonArray {
+    cxx::let_cxx_string!(raw = json);
+    qobject::parse_json_array(&raw)
 }
 
 /// 把 AppBackend 返回的 JSON 字符串（或借用冲突错误）转成返回值。

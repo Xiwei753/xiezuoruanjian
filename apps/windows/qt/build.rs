@@ -114,6 +114,7 @@ fn build_cxx_qt(qt: &Qt6BuildInfo) {
             "src/shared/backend/agent_cli_backend.rs",
             "src/shared/backend/project_backend.rs",
             "src/shared/backend/annotation_backend.rs",
+            "src/shared/backend/starmap_backend.rs",
         ])
         // Issue #1072：JSON 返回值沿用 QJsonObject 契约；cxx-qt-lib 没有
         // “字符串 → QJsonObject”的构造入口，共用 Linux 端那份 C++ 垫片。
