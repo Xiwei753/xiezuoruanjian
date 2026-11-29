@@ -250,7 +250,7 @@ pub struct BackendRuntime {
     workspace_backend: cxx::UniquePtr<app_backend::workspace_backend::qobject::WorkspaceBackend>,
     project_backend: cxx::UniquePtr<ProjectBackend>,
     editor_backend: QObjectBox<EditorBackend>,
-    settings_backend: QObjectBox<SettingsBackend>,
+    settings_backend: cxx::UniquePtr<app_backend::settings_backend::qobject::SettingsBackend>,
     sync_backend: QObjectBox<SyncBackend>,
     starmap_backend: cxx::UniquePtr<StarMapBackend>,
     annotation_backend: cxx::UniquePtr<AnnotationBackend>,
@@ -292,7 +292,7 @@ impl BackendRuntime {
             workspace_backend: app_backend::workspace_backend::new_backend(app_ref.clone()),
             project_backend: app_backend::project_backend::new_backend(app_ref.clone()),
             editor_backend: QObjectBox::new(EditorBackend::new(app_ref.clone())),
-            settings_backend: QObjectBox::new(SettingsBackend::new(app_ref.clone())),
+            settings_backend: app_backend::settings_backend::new_backend(app_ref.clone()),
             sync_backend: QObjectBox::new(SyncBackend::new(app_ref.clone())),
             starmap_backend: app_backend::starmap_backend::new_backend(app_ref.clone()),
             annotation_backend: annotation_backend::new_backend(app_ref.clone()),
@@ -327,7 +327,10 @@ impl BackendRuntime {
             qobject_variant(self.project_backend.as_ptr().cast()),
         );
         engine.set_object_property("editorBackend".into(), self.editor_backend.pinned());
-        engine.set_object_property("settingsBackend".into(), self.settings_backend.pinned());
+        engine.set_property(
+            "settingsBackend".into(),
+            qobject_variant(self.settings_backend.as_ptr().cast()),
+        );
         engine.set_object_property("syncBackend".into(), self.sync_backend.pinned());
         engine.set_property(
             "starmapBackend".into(),
@@ -470,6 +473,10 @@ impl BackendRuntime {
     pub fn workspace_backend_ptr(&self) -> *const std::ffi::c_void {
         self.workspace_backend.as_ptr().cast()
     }
+
+    pub fn settings_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.settings_backend.as_ptr().cast()
+    }
 }
 
 /// 测试用：已迁到 CXX-Qt 的两个后端，其注入用 QVariant 是否仍然是原类型。
@@ -521,6 +528,13 @@ impl BackendRuntime {
         qobject_variant_class_is(
             &qobject_variant(self.workspace_backend.as_ptr().cast()),
             "WorkspaceBackend",
+        )
+    }
+
+    pub fn settings_backend_variant_is_settings_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.settings_backend.as_ptr().cast()),
+            "SettingsBackend",
         )
     }
 }

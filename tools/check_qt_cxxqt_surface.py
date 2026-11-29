@@ -84,6 +84,12 @@ def parse_bridge(path: Path) -> tuple[str, set[str], set[str]]:
     return type_name, declared, impl_methods
 
 
+def strip_qml_comments(text: str) -> str:
+    """去掉 // 行注释与 /* */ 块注释：注释里举例写的 `xxxBackend.foo` 不是调用点。"""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
 def lower_camel(name: str) -> str:
     return name[:1].lower() + name[1:] if name else name
 
@@ -92,7 +98,7 @@ def qml_members(root: Path) -> dict[str, dict[str, set[str]]]:
     """{QObject 小驼峰名: {成员名: {qml 文件}}}"""
     usage: dict[str, dict[str, set[str]]] = {}
     for qml in (root / "apps/Linux_qt/qml").rglob("*.qml"):
-        text = qml.read_text(encoding="utf-8")
+        text = strip_qml_comments(qml.read_text(encoding="utf-8"))
         # 引用名形如 `starmapBackendRef` / `starmapBackend`，都归到小驼峰后端名
         for match in re.finditer(r"\b([a-z]\w*?)(?i:Backend)(Ref)?\s*\.\s*(\w+)", text):
             base = lower_camel(match.group(1)) + "Backend"
@@ -186,7 +192,7 @@ def check(root: Path) -> list[str]:
     problems: list[str] = []
     all_handlers: dict[str, set[str]] = {}
     for qml in (root / "apps/Linux_qt/qml").rglob("*.qml"):
-        for ref, names in qml_signal_handlers(qml.read_text(encoding="utf-8")).items():
+        for ref, names in qml_signal_handlers(strip_qml_comments(qml.read_text(encoding="utf-8"))).items():
             all_handlers.setdefault(ref, set()).update(names)
     bridges: dict[str, Path] = {}
     for path in sorted((root / "apps/Linux_qt").glob("src/**/*.rs")):

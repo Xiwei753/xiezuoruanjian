@@ -15,6 +15,9 @@
 // - 被 apps/Linux_qt/src/backend/mod.rs 引用，用于实例化设置后端并绑定为 QML 全局上下文属性。
 // =============================================================================
 
+use core::pin::Pin;
+use cxx_qt::CxxQtType;
+
 use super::*;
 use crate::backend::AppRef;
 use crate::backend::DomainSnapshot;
@@ -34,114 +37,1399 @@ fn setting_upserts(group: &str, json: &str) -> Vec<writer_core::search::SearchIn
 }
 use crate::platform::linux_qt::desktop_settings;
 
-#[allow(non_snake_case)] // Qt QML naming convention
-#[derive(QObject, Default)]
-pub struct SettingsBackend {
-    #[allow(dead_code)]
-    base: qt_base_class!(trait QObject),
-    #[allow(dead_code)]
-    setting_font_size: qt_property!(f32; READ setting_font_size WRITE set_setting_font_size NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_line_spacing: qt_property!(f32; READ setting_line_spacing WRITE set_setting_line_spacing NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_auto_save_enabled: qt_property!(bool; READ setting_auto_save_enabled WRITE set_setting_auto_save_enabled NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_auto_save_delay_ms: qt_property!(u32; READ setting_auto_save_delay_ms WRITE set_setting_auto_save_delay_ms NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_auto_indent_enabled: qt_property!(bool; READ setting_auto_indent_enabled WRITE set_setting_auto_indent_enabled NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_auto_indent_width: qt_property!(f32; READ setting_auto_indent_width WRITE set_setting_auto_indent_width NOTIFY settings_changed),
-    // Issue #705: setting_theme_mode QML 属性已删除。运行时主题状态只通过
-    // LinuxThemeController.theme_state_json 发布,不再有第二套 QML 出口。
-    #[allow(dead_code)]
-    setting_appearance_mode: qt_property!(QString; READ setting_appearance_mode WRITE set_setting_appearance_mode NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_selected_builtin_theme_id: qt_property!(QString; READ setting_selected_builtin_theme_id WRITE set_setting_selected_builtin_theme_id NOTIFY settings_changed),
-    // Issue #701 评论 5699565102: 删除 resolved_theme_palette_json /
-    // resolved_builtin_themes_json / resolved_palette_records_json /
-    // resolved_appearance_mode / resolved_color_source 这类给运行时 UI
-    // 再解析主题用的重复出口。运行时主题状态统一由 LinuxThemeController
-    // 发布，SettingsBackend 只负责持久化。设置页列出内置主题选项
-    // 用 list_builtin_themes_json method。
-    // Issue #1005: Android 设备配色只在 Android 本地使用，Qt 不再读取或展示。
-    #[allow(dead_code)]
-    setting_typing_animation_enabled: qt_property!(bool; READ setting_typing_animation_enabled WRITE set_setting_typing_animation_enabled NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_smooth_cursor_enabled: qt_property!(bool; READ setting_smooth_cursor_enabled WRITE set_setting_smooth_cursor_enabled NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_typing_animation_duration_ms: qt_property!(u32; READ setting_typing_animation_duration_ms WRITE set_setting_typing_animation_duration_ms NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_smooth_cursor_duration_ms: qt_property!(u32; READ setting_smooth_cursor_duration_ms WRITE set_setting_smooth_cursor_duration_ms NOTIFY settings_changed),
-    /// Issue #756: 协同动画（吞字/吐字）显式模式开关。
-    /// true 时文字与光标绑死，共用 setting_typing_animation_duration_ms 作为 timeline 时长，
-    /// 要求有效 caret motion 否则文字动画也不启动；
-    /// false 时 typing_animation_enabled 只决定文字动画，smooth_cursor_enabled 只决定光标动画。
-    #[allow(dead_code)]
-    setting_coordinated_text_cursor_animation_enabled: qt_property!(bool; READ setting_coordinated_text_cursor_animation_enabled WRITE set_setting_coordinated_text_cursor_animation_enabled NOTIFY settings_changed),
-    #[allow(dead_code)]
-    ai_available: qt_property!(bool; READ ai_available NOTIFY ai_available_changed),
-    #[allow(dead_code)]
-    ai_enabled: qt_property!(bool; READ ai_enabled WRITE set_ai_enabled NOTIFY ai_enabled_changed),
-    #[allow(dead_code)]
-    setting_desktop_sidebar_width: qt_property!(f64; READ setting_desktop_sidebar_width WRITE set_setting_desktop_sidebar_width NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_desktop_tool_pane_width: qt_property!(f64; READ setting_desktop_tool_pane_width WRITE set_setting_desktop_tool_pane_width NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_desktop_editor_width: qt_property!(f64; READ setting_desktop_editor_width WRITE set_setting_desktop_editor_width NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_diagnostics_enabled: qt_property!(bool; READ setting_diagnostics_enabled WRITE set_setting_diagnostics_enabled NOTIFY settings_changed),
-    #[allow(dead_code)]
-    setting_diagnostics_verbose: qt_property!(bool; READ setting_diagnostics_verbose WRITE set_setting_diagnostics_verbose NOTIFY settings_changed),
-    #[allow(dead_code)]
-    settings_changed: qt_signal!(),
-    #[allow(dead_code)]
-    theme_data_changed: qt_signal!(),
-    #[allow(dead_code)]
-    save_requested: qt_signal!(),
-    #[allow(dead_code)]
-    ai_enabled_changed: qt_signal!(),
-    #[allow(dead_code)]
-    ai_available_changed: qt_signal!(),
-    #[allow(dead_code)]
-    load_local_settings: qt_method!(fn(&mut self)),
-    #[allow(dead_code)]
-    save_local_settings: qt_method!(fn(&mut self) -> bool),
-    /// 标记设置已变更，需要保存。QML 层用 Timer 延迟调用 do_save_local_settings()
-    #[allow(dead_code)]
-    debounced_save_local_settings: qt_method!(fn(&mut self)),
-    /// 实际执行保存（由 QML Timer 触发或应用关闭时调用）
-    #[allow(dead_code)]
-    do_save_local_settings: qt_method!(fn(&mut self) -> bool),
-    /// 应用关闭前 flush pending save
-    #[allow(dead_code)]
-    flush_pending_settings_save: qt_method!(fn(&mut self) -> bool),
-    /// Issue #1014：读取页面级栏宽 / 折叠状态（JSON）。
-    #[allow(dead_code)]
-    desktop_layout_json: qt_method!(fn(&self) -> QString),
-    /// Issue #1014：记录某页面某一侧的手动拖动宽度。
-    #[allow(dead_code)]
-    set_desktop_pane_width: qt_method!(fn(&mut self, page_key: QString, side: QString, value: f64)),
-    /// Issue #1014：记录某页面某一部分的折叠状态。
-    #[allow(dead_code)]
-    set_desktop_pane_collapsed:
-        qt_method!(fn(&mut self, page_key: QString, part: QString, collapsed: bool)),
-    #[allow(dead_code)]
-    export_diagnostics_pack: qt_method!(fn(&self) -> QString),
-    #[allow(dead_code)]
-    clear_logs: qt_method!(fn(&self) -> QString),
-    #[allow(dead_code)]
-    copy_device_info: qt_method!(fn(&self) -> QString),
-    #[allow(dead_code)]
-    open_log_directory: qt_method!(fn(&self) -> QString),
-    #[allow(dead_code)]
-    copy_text_to_clipboard: qt_method!(fn(&mut self, text: QString) -> QString),
-    #[allow(dead_code)]
-    list_builtin_themes_json: qt_method!(fn(&self) -> QString),
-    #[allow(dead_code)]
-    refresh_theme_data: qt_method!(fn(&mut self)),
-    /// 标记是否有待保存的设置
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "settings_backend_new"]
+        fn make_unique() -> UniquePtr<SettingsBackend>;
+    }
+
+    extern "RustQt" {
+        // Issue #1072 评论 B5：属性全部自定义 READ/WRITE（实时读/写 AppBackend 设置），
+        // 通知信号沿用迁移前的名字，QML 的 onSettings_changed 等不用改。
+        #[qobject]
+        #[qproperty(f32, setting_font_size, READ = setting_font_size, WRITE = set_setting_font_size, NOTIFY = settings_changed)]
+        #[qproperty(f32, setting_line_spacing, READ = setting_line_spacing, WRITE = set_setting_line_spacing, NOTIFY = settings_changed)]
+        #[qproperty(bool, setting_auto_save_enabled, READ = setting_auto_save_enabled, WRITE = set_setting_auto_save_enabled, NOTIFY = settings_changed)]
+        #[qproperty(u32, setting_auto_save_delay_ms, READ = setting_auto_save_delay_ms, WRITE = set_setting_auto_save_delay_ms, NOTIFY = settings_changed)]
+        #[qproperty(bool, setting_auto_indent_enabled, READ = setting_auto_indent_enabled, WRITE = set_setting_auto_indent_enabled, NOTIFY = settings_changed)]
+        #[qproperty(f32, setting_auto_indent_width, READ = setting_auto_indent_width, WRITE = set_setting_auto_indent_width, NOTIFY = settings_changed)]
+        #[qproperty(QString, setting_appearance_mode, READ = setting_appearance_mode, WRITE = set_setting_appearance_mode, NOTIFY = settings_changed)]
+        #[qproperty(QString, setting_selected_builtin_theme_id, READ = setting_selected_builtin_theme_id, WRITE = set_setting_selected_builtin_theme_id, NOTIFY = settings_changed)]
+        #[qproperty(bool, setting_typing_animation_enabled, READ = setting_typing_animation_enabled, WRITE = set_setting_typing_animation_enabled, NOTIFY = settings_changed)]
+        #[qproperty(bool, setting_smooth_cursor_enabled, READ = setting_smooth_cursor_enabled, WRITE = set_setting_smooth_cursor_enabled, NOTIFY = settings_changed)]
+        #[qproperty(u32, setting_typing_animation_duration_ms, READ = setting_typing_animation_duration_ms, WRITE = set_setting_typing_animation_duration_ms, NOTIFY = settings_changed)]
+        #[qproperty(u32, setting_smooth_cursor_duration_ms, READ = setting_smooth_cursor_duration_ms, WRITE = set_setting_smooth_cursor_duration_ms, NOTIFY = settings_changed)]
+        #[qproperty(bool, setting_coordinated_text_cursor_animation_enabled, READ = setting_coordinated_text_cursor_animation_enabled, WRITE = set_setting_coordinated_text_cursor_animation_enabled, NOTIFY = settings_changed)]
+        #[qproperty(bool, ai_available, READ = ai_available, NOTIFY = ai_available_changed)]
+        #[qproperty(bool, ai_enabled, READ = ai_enabled, WRITE = set_ai_enabled, NOTIFY = ai_enabled_changed)]
+        #[qproperty(f64, setting_desktop_sidebar_width, READ = setting_desktop_sidebar_width, WRITE = set_setting_desktop_sidebar_width, NOTIFY = settings_changed)]
+        #[qproperty(f64, setting_desktop_tool_pane_width, READ = setting_desktop_tool_pane_width, WRITE = set_setting_desktop_tool_pane_width, NOTIFY = settings_changed)]
+        #[qproperty(f64, setting_desktop_editor_width, READ = setting_desktop_editor_width, WRITE = set_setting_desktop_editor_width, NOTIFY = settings_changed)]
+        #[qproperty(bool, setting_diagnostics_enabled, READ = setting_diagnostics_enabled, WRITE = set_setting_diagnostics_enabled, NOTIFY = settings_changed)]
+        #[qproperty(bool, setting_diagnostics_verbose, READ = setting_diagnostics_verbose, WRITE = set_setting_diagnostics_verbose, NOTIFY = settings_changed)]
+        type SettingsBackend = super::SettingsBackendRust;
+
+        fn setting_font_size(self: &SettingsBackend) -> f32;
+
+        fn setting_line_spacing(self: &SettingsBackend) -> f32;
+
+        fn setting_auto_save_enabled(self: &SettingsBackend) -> bool;
+
+        fn setting_auto_save_delay_ms(self: &SettingsBackend) -> u32;
+
+        fn setting_auto_indent_enabled(self: &SettingsBackend) -> bool;
+
+        fn setting_auto_indent_width(self: &SettingsBackend) -> f32;
+
+        fn setting_appearance_mode(self: &SettingsBackend) -> QString;
+
+        fn setting_selected_builtin_theme_id(self: &SettingsBackend) -> QString;
+
+        fn setting_typing_animation_enabled(self: &SettingsBackend) -> bool;
+
+        fn setting_smooth_cursor_enabled(self: &SettingsBackend) -> bool;
+
+        fn setting_typing_animation_duration_ms(self: &SettingsBackend) -> u32;
+
+        fn setting_smooth_cursor_duration_ms(self: &SettingsBackend) -> u32;
+
+        fn setting_coordinated_text_cursor_animation_enabled(self: &SettingsBackend) -> bool;
+
+        fn ai_available(self: &SettingsBackend) -> bool;
+
+        fn ai_enabled(self: &SettingsBackend) -> bool;
+
+        fn setting_desktop_sidebar_width(self: &SettingsBackend) -> f64;
+
+        fn setting_desktop_tool_pane_width(self: &SettingsBackend) -> f64;
+
+        fn setting_desktop_editor_width(self: &SettingsBackend) -> f64;
+
+        fn setting_diagnostics_enabled(self: &SettingsBackend) -> bool;
+
+        fn setting_diagnostics_verbose(self: &SettingsBackend) -> bool;
+
+        fn set_setting_font_size(self: Pin<&mut SettingsBackend>, value: f32);
+
+        fn set_setting_line_spacing(self: Pin<&mut SettingsBackend>, value: f32);
+
+        fn set_setting_auto_save_enabled(self: Pin<&mut SettingsBackend>, value: bool);
+
+        fn set_setting_auto_save_delay_ms(self: Pin<&mut SettingsBackend>, value: u32);
+
+        fn set_setting_auto_indent_enabled(self: Pin<&mut SettingsBackend>, value: bool);
+
+        fn set_setting_auto_indent_width(self: Pin<&mut SettingsBackend>, value: f32);
+
+        fn set_setting_appearance_mode(self: Pin<&mut SettingsBackend>, value: QString);
+
+        fn set_setting_selected_builtin_theme_id(self: Pin<&mut SettingsBackend>, value: QString);
+
+        fn set_setting_typing_animation_enabled(self: Pin<&mut SettingsBackend>, value: bool);
+
+        fn set_setting_smooth_cursor_enabled(self: Pin<&mut SettingsBackend>, value: bool);
+
+        fn set_setting_typing_animation_duration_ms(self: Pin<&mut SettingsBackend>, value: u32);
+
+        fn set_setting_smooth_cursor_duration_ms(self: Pin<&mut SettingsBackend>, value: u32);
+
+        fn set_setting_coordinated_text_cursor_animation_enabled(self: Pin<&mut SettingsBackend>, value: bool);
+
+        fn set_ai_enabled(self: Pin<&mut SettingsBackend>, value: bool);
+
+        fn set_setting_desktop_sidebar_width(self: Pin<&mut SettingsBackend>, value: f64);
+
+        fn set_setting_desktop_tool_pane_width(self: Pin<&mut SettingsBackend>, value: f64);
+
+        fn set_setting_desktop_editor_width(self: Pin<&mut SettingsBackend>, value: f64);
+
+        fn set_setting_diagnostics_enabled(self: Pin<&mut SettingsBackend>, value: bool);
+
+        fn set_setting_diagnostics_verbose(self: Pin<&mut SettingsBackend>, value: bool);
+
+        #[qsignal]
+        fn settings_changed(self: Pin<&mut SettingsBackend>);
+
+        #[qsignal]
+        fn theme_data_changed(self: Pin<&mut SettingsBackend>);
+
+        #[qsignal]
+        fn save_requested(self: Pin<&mut SettingsBackend>);
+
+        #[qsignal]
+        fn ai_enabled_changed(self: Pin<&mut SettingsBackend>);
+
+        #[qsignal]
+        fn ai_available_changed(self: Pin<&mut SettingsBackend>);
+
+        #[qinvokable]
+        fn load_local_settings(self: Pin<&mut SettingsBackend>);
+
+        #[qinvokable]
+        fn save_local_settings(self: Pin<&mut SettingsBackend>) -> bool;
+
+        #[qinvokable]
+        fn debounced_save_local_settings(self: Pin<&mut SettingsBackend>);
+
+        #[qinvokable]
+        fn do_save_local_settings(self: Pin<&mut SettingsBackend>) -> bool;
+
+        #[qinvokable]
+        fn flush_pending_settings_save(self: Pin<&mut SettingsBackend>) -> bool;
+
+        #[qinvokable]
+        fn desktop_layout_json(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn set_desktop_pane_width(self: Pin<&mut SettingsBackend>, page_key: QString, side: QString, value: f64);
+
+        #[qinvokable]
+        fn set_desktop_pane_collapsed(self: Pin<&mut SettingsBackend>, page_key: QString, part: QString, collapsed: bool);
+
+        #[qinvokable]
+        fn export_diagnostics_pack(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn clear_logs(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn copy_device_info(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn open_log_directory(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn copy_text_to_clipboard(self: Pin<&mut SettingsBackend>, text: QString) -> QString;
+
+        #[qinvokable]
+        fn list_builtin_themes_json(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn refresh_theme_data(self: Pin<&mut SettingsBackend>);
+
+    }
+}
+
+/// QML 可见的设置后端在 Rust 侧的状态（Issue #1072：CXX-Qt 迁移）。
+///
+/// 业务读写仍在本结构体上（实时读写 AppBackend 设置）；QObject 包装层负责
+/// Pin 上的调用与信号发送。业务方法拿不到 Pin，通知先记在 pending 上。
+#[derive(Default)]
+pub struct SettingsBackendRust {
     pending_save: bool,
     app: AppRef,
+    settings_changed_pending: std::cell::Cell<bool>,
+    theme_data_changed_pending: std::cell::Cell<bool>,
+    save_requested_pending: std::cell::Cell<bool>,
+    ai_enabled_changed_pending: std::cell::Cell<bool>,
+    ai_available_changed_pending: std::cell::Cell<bool>,
+}
+
+impl SettingsBackendRust {
+    pub fn new(app: AppRef) -> Self {
+        Self {
+            app,
+            ..Default::default()
+        }
+    }
+
+    fn with_app<R>(
+        &self,
+        f: impl FnOnce(&AppBackend) -> R,
+    ) -> Result<R, crate::backend::AppBorrowError> {
+        self.app.with_app(f)
+    }
+
+    fn with_app_mut<R>(
+        &self,
+        f: impl FnOnce(&mut AppBackend) -> R,
+    ) -> Result<R, crate::backend::AppBorrowError> {
+        self.app.with_app_mut(f)
+    }
+
+    fn snap(&self) -> std::cell::Ref<'_, DomainSnapshot> {
+        self.app.snapshot().borrow()
+    }
+
+    fn setting_font_size(&self) -> f32 {
+        self.snap().setting_font_size
+    }
+    fn set_setting_font_size(&mut self, val: f32) {
+        if self
+            .with_app_mut(|app| app.set_setting_font_size(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_line_spacing(&self) -> f32 {
+        self.snap().setting_line_spacing
+    }
+    fn set_setting_line_spacing(&mut self, val: f32) {
+        if self
+            .with_app_mut(|app| app.set_setting_line_spacing(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_auto_save_enabled(&self) -> bool {
+        self.snap().setting_auto_save_enabled
+    }
+    fn set_setting_auto_save_enabled(&mut self, val: bool) {
+        if self
+            .with_app_mut(|app| app.set_setting_auto_save_enabled(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_auto_save_delay_ms(&self) -> u32 {
+        self.snap().setting_auto_save_delay_ms
+    }
+    fn set_setting_auto_save_delay_ms(&mut self, val: u32) {
+        if self
+            .with_app_mut(|app| app.set_setting_auto_save_delay_ms(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_auto_indent_enabled(&self) -> bool {
+        self.snap().setting_auto_indent_enabled
+    }
+    fn set_setting_auto_indent_enabled(&mut self, val: bool) {
+        if self
+            .with_app_mut(|app| app.set_setting_auto_indent_enabled(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_auto_indent_width(&self) -> f32 {
+        self.snap().setting_auto_indent_width
+    }
+    fn set_setting_auto_indent_width(&mut self, val: f32) {
+        if self
+            .with_app_mut(|app| app.set_setting_auto_indent_width(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    // Issue #705: SettingsBackend::setting_theme_mode 已删除。
+    // 运行时主题状态只通过 LinuxThemeController.theme_state_json 发布。
+    fn setting_appearance_mode(&self) -> QString {
+        self.with_app(|app| app.setting_appearance_mode())
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
+    }
+    fn set_setting_appearance_mode(&mut self, val: QString) {
+        if self
+            .with_app_mut(|app| app.set_setting_appearance_mode(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_selected_builtin_theme_id(&self) -> QString {
+        self.with_app(|app| app.setting_selected_builtin_theme_id())
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
+    }
+    fn set_setting_selected_builtin_theme_id(&mut self, val: QString) {
+        if self
+            .with_app_mut(|app| app.set_setting_selected_builtin_theme_id(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    // Issue #701 评论 5699565102: resolved_theme_palette_json /
+    // resolved_builtin_themes_json / resolved_palette_records_json /
+    // resolved_appearance_mode / resolved_color_source 已删除。
+    // 运行时主题解析统一由 LinuxThemeController 负责。
+    fn setting_typing_animation_enabled(&self) -> bool {
+        self.snap().setting_typing_animation_enabled
+    }
+    fn set_setting_typing_animation_enabled(&mut self, val: bool) {
+        if self
+            .with_app_mut(|app| app.set_setting_typing_animation_enabled(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_smooth_cursor_enabled(&self) -> bool {
+        self.snap().setting_smooth_cursor_enabled
+    }
+    fn set_setting_smooth_cursor_enabled(&mut self, val: bool) {
+        if self
+            .with_app_mut(|app| app.set_setting_smooth_cursor_enabled(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_typing_animation_duration_ms(&self) -> u32 {
+        self.snap().setting_typing_animation_duration_ms
+    }
+    fn set_setting_typing_animation_duration_ms(&mut self, val: u32) {
+        if self
+            .with_app_mut(|app| app.set_setting_typing_animation_duration_ms(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_smooth_cursor_duration_ms(&self) -> u32 {
+        self.snap().setting_smooth_cursor_duration_ms
+    }
+    fn set_setting_smooth_cursor_duration_ms(&mut self, val: u32) {
+        if self
+            .with_app_mut(|app| app.set_setting_smooth_cursor_duration_ms(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    // Issue #756: 协同动画显式模式开关 getter/setter。
+    fn setting_coordinated_text_cursor_animation_enabled(&self) -> bool {
+        self.snap()
+            .setting_coordinated_text_cursor_animation_enabled
+    }
+    fn set_setting_coordinated_text_cursor_animation_enabled(&mut self, val: bool) {
+        if self
+            .with_app_mut(|app| app.set_setting_coordinated_text_cursor_animation_enabled(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn ai_available(&self) -> bool {
+        self.snap().ai_available
+    }
+    fn ai_enabled(&self) -> bool {
+        self.snap().ai_enabled
+    }
+    fn set_ai_enabled(&mut self, val: bool) {
+        if self.with_app_mut(|app| app.set_ai_enabled(val)).is_ok() {
+            self.ai_enabled_changed_pending.set(true);
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_desktop_sidebar_width(&self) -> f64 {
+        self.snap().setting_desktop_sidebar_width
+    }
+    fn set_setting_desktop_sidebar_width(&mut self, val: f64) {
+        if self
+            .with_app_mut(|app| app.set_setting_desktop_sidebar_width(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_desktop_tool_pane_width(&self) -> f64 {
+        self.snap().setting_desktop_tool_pane_width
+    }
+    fn set_setting_desktop_tool_pane_width(&mut self, val: f64) {
+        if self
+            .with_app_mut(|app| app.set_setting_desktop_tool_pane_width(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_desktop_editor_width(&self) -> f64 {
+        self.snap().setting_desktop_editor_width
+    }
+    fn set_setting_desktop_editor_width(&mut self, val: f64) {
+        if self
+            .with_app_mut(|app| app.set_setting_desktop_editor_width(val))
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_diagnostics_enabled(&self) -> bool {
+        self.snap().setting_diagnostics_enabled
+    }
+    fn set_setting_diagnostics_enabled(&mut self, val: bool) {
+        if self
+            .with_app_mut(|app| app.set_setting_diagnostics_enabled(val))
+            .is_ok()
+        {
+            // 配置事实来源是 Core LocalSettings；此处只同步到共享 Rust 诊断后端。
+            let verbose = self.setting_diagnostics_verbose();
+            writer_diagnostics::set_config(val, verbose);
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn setting_diagnostics_verbose(&self) -> bool {
+        self.snap().setting_diagnostics_verbose
+    }
+    fn set_setting_diagnostics_verbose(&mut self, val: bool) {
+        if self
+            .with_app_mut(|app| app.set_setting_diagnostics_verbose(val))
+            .is_ok()
+        {
+            // 配置事实来源是 Core LocalSettings；此处只同步到共享 Rust 诊断后端。
+            let enabled = self.setting_diagnostics_enabled();
+            writer_diagnostics::set_config(enabled, val);
+            self.settings_changed_pending.set(true);
+        }
+    }
+    fn load_local_settings(&mut self) {
+        if self.with_app_mut(|app| app.load_local_settings()).is_err() {
+            crate::backend::app_backend::debug_error_static(
+                "settings_backend",
+                "BORROW_CONFLICT",
+                "load_local_settings skipped due to borrow conflict",
+            );
+        }
+        // 配置事实来源是 Core LocalSettings；同步到共享 Rust 诊断后端。
+        let enabled = self.setting_diagnostics_enabled();
+        let verbose = self.setting_diagnostics_verbose();
+        writer_diagnostics::set_config(enabled, verbose);
+        self.settings_changed_pending.set(true);
+        self.theme_data_changed_pending.set(true);
+    }
+    fn save_local_settings(&mut self) -> bool {
+        let saved = match self.with_app_mut(|app| app.save_local_settings()) {
+            Ok(result) => result,
+            Err(_) => {
+                crate::backend::app_backend::debug_error_static(
+                    "settings_backend",
+                    "BORROW_CONFLICT",
+                    "save_local_settings skipped due to borrow conflict",
+                );
+                false
+            }
+        };
+        // Issue #1069：只有确认保存成功才清除待保存标记；失败保留 true，
+        // 让下一次 flush_pending_settings_save / do_save_local_settings 真正重试。
+        if saved {
+            self.pending_save = false;
+        }
+        saved
+    }
+
+    /// 标记设置已变更，需要延迟保存。
+    /// QML 层用 Timer 监听 save_requested 信号，延迟 300ms 后调用 do_save_local_settings()。
+    fn debounced_save_local_settings(&mut self) {
+        self.pending_save = true;
+        self.save_requested_pending.set(true);
+    }
+
+    /// 实际执行保存（由 QML Timer 触发）
+    fn do_save_local_settings(&mut self) -> bool {
+        if !self.pending_save {
+            return true; // 没有待保存的设置
+        }
+        self.save_local_settings()
+    }
+
+    /// 应用关闭前 flush pending save
+    fn flush_pending_settings_save(&mut self) -> bool {
+        if self.pending_save {
+            self.save_local_settings()
+        } else {
+            true
+        }
+    }
+
+    /// Issue #1014：页面级栏宽 / 折叠状态以 `DesktopSettings` 为唯一事实来源。
+    fn desktop_layout_json(&self) -> QString {
+        self.with_app(|app| {
+            serde_json::to_string(&app.current_desktop_layout).unwrap_or_else(|_| "{}".to_string())
+        })
+        .map(Into::into)
+        .unwrap_or_else(|_| "{}".into())
+    }
+
+    fn set_desktop_pane_width(&mut self, page_key: QString, side: QString, value: f64) {
+        let page_key = page_key.to_string();
+        let side = side.to_string();
+        let ok = self
+            .with_app_mut(|app| {
+                let entry = app
+                    .current_desktop_layout
+                    .page_pane_overrides
+                    .entry(page_key.clone())
+                    .or_default();
+                if side == "left" {
+                    entry.left = Some(value);
+                } else {
+                    entry.right = Some(value);
+                }
+                // 旧字段只作为兼容镜像，右栏旧语义不含 56vp 工具轨。
+                if page_key == "writing" {
+                    if side == "left" {
+                        app.current_setting_desktop_sidebar_width = value;
+                        app.current_desktop_layout.desktop_sidebar_width = value;
+                    } else {
+                        let drawer = (value - 56.0).max(0.0);
+                        app.current_setting_desktop_tool_pane_width = drawer;
+                        app.current_desktop_layout.desktop_tool_pane_width = drawer;
+                    }
+                }
+            })
+            .is_ok();
+        if ok {
+            self.debounced_save_local_settings();
+        }
+    }
+
+    fn set_desktop_pane_collapsed(&mut self, page_key: QString, part: QString, collapsed: bool) {
+        let page_key = page_key.to_string();
+        let part = part.to_string();
+        let ok = self
+            .with_app_mut(|app| {
+                let entry = app
+                    .current_desktop_layout
+                    .page_collapsed
+                    .entry(page_key)
+                    .or_default();
+                match part.as_str() {
+                    "left" => entry.left = collapsed,
+                    "right" => entry.right = collapsed,
+                    "topBar" => entry.top_bar = collapsed,
+                    _ => {}
+                }
+            })
+            .is_ok();
+        if ok {
+            self.debounced_save_local_settings();
+        }
+    }
+
+    fn export_diagnostics_pack(&self) -> QString {
+        self.with_app(|app| {
+            let app_data_root = std::path::PathBuf::from(&app.current_data_root);
+
+            // 确定导出目录：优先 workspace/app-meta/diagnostics，不可写则回退到平台标准目录。
+            let export_dir = determine_export_dir(&app_data_root);
+            if let Err(e) = std::fs::create_dir_all(&export_dir) {
+                eprintln!(
+                    "[SettingsBackend] export_diagnostics_pack: create export dir failed: {}",
+                    e
+                );
+                let envelope = serde_json::json!({
+                    "success": false,
+                    "error": format!("create export dir failed: {e}")
+                });
+                return envelope.to_string().into();
+            }
+
+            // 清理上一次导出的 zip 包（保留目录）。
+            if let Ok(entries) = std::fs::read_dir(&export_dir) {
+                for entry in entries.filter_map(|e| e.ok()) {
+                    let path = entry.path();
+                    if path.extension().is_some_and(|ext| ext == "zip") {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+            }
+
+            // 构造平台附件：runtime_info.json、system_info.json、device_info.json、
+            // app_settings_sanitized.json、sync_operation_state.json、full_sync_state.json、
+            // sync_conflicts.json、sync_runtime.json。附件内容由平台采集器提供，脱敏和打包由
+            // writer_diagnostics::export 接管。
+            let attachments = build_export_attachments(app, &app_data_root);
+
+            // 调用共享 Rust exporter 生成 zip 包。
+            match writer_diagnostics::export(&export_dir, &attachments) {
+                Ok(path) => {
+                    let path_str = path.to_string_lossy().to_string();
+                    let export_dir_str = export_dir.to_string_lossy().to_string();
+                    // Construct file:// URL for QML consumption.
+                    // Normalize path separators for QML file:// URL consumption.
+                    let dir_url_path = export_dir_str.replace('\\', "/");
+                    let export_dir_url = if dir_url_path.starts_with('/') {
+                        format!("file://{}", dir_url_path)
+                    } else {
+                        format!("file:///{}", dir_url_path)
+                    };
+                    let open_result = if !export_dir.as_os_str().is_empty() {
+                        crate::platform_utils::open_directory(&export_dir_str)
+                    } else {
+                        Err("导出目录为空".to_string())
+                    };
+                    let envelope = serde_json::json!({
+                        "success": true,
+                        "path": path_str,
+                        "nativePath": path_str,
+                        "zipPath": path_str,
+                        "nativeZipPath": path_str,
+                        "exportDir": export_dir_str,
+                        "nativeExportDir": export_dir_str,
+                        "exportDirUrl": export_dir_url,
+                        "openedExportDir": open_result.is_ok(),
+                        "openExportDirError": open_result.err()
+                    });
+                    envelope.to_string().into()
+                }
+                Err(e) => {
+                    eprintln!("[SettingsBackend] export_diagnostics_pack failed: {}", e);
+                    let envelope = serde_json::json!({
+                        "success": false,
+                        "error": e
+                    });
+                    envelope.to_string().into()
+                }
+            }
+        })
+        .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
+    }
+
+    fn clear_logs(&self) -> QString {
+        // 调用共享 Rust 诊断后端清空日志文件。
+        if writer_diagnostics::clear() {
+            "ok".into()
+        } else {
+            eprintln!(
+                "[SettingsBackend] clear_logs failed: writer_diagnostics::clear returned false"
+            );
+            QString::from("clear failed: writer timeout or error")
+        }
+    }
+
+    fn copy_device_info(&self) -> QString {
+        // 构造设备信息 JSON（平台采集器，不脱敏；脱敏由 Rust 后端在导出时接管）。
+        device_info_json().into()
+    }
+
+    fn open_log_directory(&self) -> QString {
+        // Issue #803: 打开诊断根目录 ~/.sujianxiezuo/diagnostics/，这样用户能看到
+        // startup/runtime/crash/exports 全部子目录，而不是只看到 runtime 子目录。
+        let diag_dir = writer_platform_linux::diagnostics_dir();
+        if let Err(e) = std::fs::create_dir_all(&diag_dir) {
+            eprintln!(
+                "[SettingsBackend] open_log_directory: create diag dir failed: {}",
+                e
+            );
+        }
+        match crate::platform_utils::open_directory(&diag_dir.to_string_lossy()) {
+            Ok(()) => "ok".into(),
+            Err(e) => {
+                eprintln!("[SettingsBackend] open_log_directory failed: {}", e);
+                e.into()
+            }
+        }
+    }
+
+    fn copy_text_to_clipboard(&mut self, text: QString) -> QString {
+        self.with_app_mut(|app| app.copy_text_to_clipboard(text))
+            .unwrap_or_else(|_| {
+                QString::from(crate::backend::json_utils::borrow_conflict_error_json())
+            })
+    }
+
+    fn list_builtin_themes_json(&self) -> QString {
+        self.with_app(|app| {
+            if let Some(core) = app.core_api() {
+                let themes = core.list_builtin_themes();
+                QString::from(serde_json::to_string(&themes).unwrap_or_else(|_| "[]".to_string()))
+            } else {
+                QString::from(crate::backend::json_utils::borrow_conflict_error_json())
+            }
+        })
+        .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
+    }
+
+    fn refresh_theme_data(&mut self) {
+        self.theme_data_changed_pending.set(true);
+    }
+}
+
+impl AppBackend {
+    // Included inside impl AppBackend from app_backend.rs.
+    // Deprecated compatibility methods for this Linux backend domain.
+
+    // AppBackend::set_setting_font_size
+    // NOTE: No longer calls save_local_settings() immediately.
+    // Saving is debounced at the QML layer (debouncedSave/flushSave).
+    pub(crate) fn set_setting_font_size(&mut self, val: f32) {
+        self.current_setting_font_size = val;
+    }
+
+    // AppBackend::set_setting_line_spacing
+    pub(crate) fn set_setting_line_spacing(&mut self, val: f32) {
+        self.current_setting_line_spacing = val;
+    }
+
+    // AppBackend::set_setting_auto_save_enabled
+    pub(crate) fn set_setting_auto_save_enabled(&mut self, val: bool) {
+        self.current_setting_auto_save_enabled = val;
+    }
+
+    // AppBackend::set_setting_auto_save_delay_ms
+    pub(crate) fn set_setting_auto_save_delay_ms(&mut self, val: u32) {
+        self.current_setting_auto_save_delay_ms = val;
+    }
+
+    // AppBackend::set_setting_auto_indent_enabled
+    pub(crate) fn set_setting_auto_indent_enabled(&mut self, val: bool) {
+        self.current_setting_auto_indent_enabled = val;
+    }
+
+    // AppBackend::set_setting_auto_indent_width
+    pub(crate) fn set_setting_auto_indent_width(&mut self, val: f32) {
+        self.current_setting_auto_indent_width = val;
+    }
+
+    // Issue #705: AppBackend::setting_theme_mode 已删除。运行时只认
+    // current_setting_appearance_mode。app_state_json 的 themeMode 字段
+    // 改读 current_setting_appearance_mode(诊断日志用)。
+
+    pub(crate) fn setting_appearance_mode(&self) -> QString {
+        self.current_setting_appearance_mode.clone().into()
+    }
+
+    pub(crate) fn set_setting_appearance_mode(&mut self, val: QString) {
+        // Issue #705 评论 5716919024: 运行时只允许 system/light/dark,
+        // 非法值归一成 system,避免 LinuxThemeController 把未知值默默当 system。
+        let s = val.to_string();
+        self.current_setting_appearance_mode = match s.as_str() {
+            "system" | "light" | "dark" => s,
+            _ => "system".to_string(),
+        };
+    }
+
+    pub(crate) fn setting_selected_builtin_theme_id(&self) -> QString {
+        self.current_setting_selected_builtin_theme_id
+            .clone()
+            .into()
+    }
+
+    pub(crate) fn set_setting_selected_builtin_theme_id(&mut self, val: QString) {
+        self.current_setting_selected_builtin_theme_id = val.to_string();
+    }
+
+    // AppBackend::set_setting_typing_animation_enabled
+    pub(crate) fn set_setting_typing_animation_enabled(&mut self, val: bool) {
+        self.current_setting_typing_animation_enabled = val;
+    }
+
+    // AppBackend::set_setting_smooth_cursor_enabled
+    pub(crate) fn set_setting_smooth_cursor_enabled(&mut self, val: bool) {
+        self.current_setting_smooth_cursor_enabled = val;
+    }
+
+    // AppBackend::set_setting_typing_animation_duration_ms
+    pub(crate) fn set_setting_typing_animation_duration_ms(&mut self, val: u32) {
+        self.current_setting_typing_animation_duration_ms = val;
+    }
+
+    // AppBackend::set_setting_smooth_cursor_duration_ms
+    pub(crate) fn set_setting_smooth_cursor_duration_ms(&mut self, val: u32) {
+        self.current_setting_smooth_cursor_duration_ms = val;
+    }
+
+    // Issue #756: AppBackend::set_setting_coordinated_text_cursor_animation_enabled
+    pub(crate) fn set_setting_coordinated_text_cursor_animation_enabled(&mut self, val: bool) {
+        self.current_setting_coordinated_text_cursor_animation_enabled = val;
+    }
+
+    // AppBackend::set_setting_diagnostics_enabled
+    pub(crate) fn set_setting_diagnostics_enabled(&mut self, val: bool) {
+        self.current_setting_diagnostics_enabled = val;
+    }
+
+    // AppBackend::set_setting_diagnostics_verbose
+    pub(crate) fn set_setting_diagnostics_verbose(&mut self, val: bool) {
+        self.current_setting_diagnostics_verbose = val;
+    }
+
+    // AppBackend::set_setting_desktop_sidebar_width
+    pub(crate) fn set_setting_desktop_sidebar_width(&mut self, val: f64) {
+        self.current_setting_desktop_sidebar_width = val;
+    }
+
+    // AppBackend::set_setting_desktop_tool_pane_width
+    pub(crate) fn set_setting_desktop_tool_pane_width(&mut self, val: f64) {
+        self.current_setting_desktop_tool_pane_width = val;
+    }
+
+    // AppBackend::set_setting_desktop_editor_width
+    pub(crate) fn set_setting_desktop_editor_width(&mut self, val: f64) {
+        self.current_setting_desktop_editor_width = val;
+    }
+
+    // AppBackend::load_app_theme_mode
+    pub(crate) fn load_app_theme_mode(&mut self) {
+        // Load theme mode from app_config (when no workspace is open)
+        // Default to "system"
+        // Issue #705: current_setting_theme_mode 已删除,只认 appearance_mode。
+        // Issue #1005: Android 设备配色不进入 Qt 运行时状态。
+        self.current_setting_appearance_mode = "system".to_string();
+    }
+
+    /// 平台桌面设置迁移用的数据根目录：已打开工作区时取 `current_data_root`；
+    /// 否则为空路径（此时只读平台新文件，不做旧设置迁移）。
+    fn desktop_settings_data_root(&self) -> std::path::PathBuf {
+        if self.current_has_data_root && !self.current_data_root.is_empty() {
+            std::path::PathBuf::from(&self.current_data_root)
+        } else {
+            std::path::PathBuf::new()
+        }
+    }
+
+    // AppBackend::load_local_settings
+    pub(crate) fn load_local_settings(&mut self) {
+        self.debug_log("settings", "load_local_settings_start", "");
+        // Issue #920：窗口几何 / 侧栏 / 编辑器宽度是 Qt 平台本地状态，
+        // 从平台层加载，不再存在于 Core LocalSettings。
+        // 旧 Core `settings.local.json` 在用户数据根目录（不一定等于 XDG 配置目录），
+        // 迁移必须传入真实数据根，否则自定义数据目录的用户会掉到默认栏宽。
+        let desktop = desktop_settings::load(&self.desktop_settings_data_root());
+        self.current_desktop_layout = desktop.clone();
+        self.current_setting_desktop_sidebar_width = desktop.desktop_sidebar_width;
+        self.current_setting_desktop_tool_pane_width = desktop.desktop_tool_pane_width;
+        self.current_setting_desktop_editor_width = desktop.desktop_editor_width;
+        if let Some(core) = self.core_api() {
+            let local_load = core.load_local_settings();
+            self.debug_log(
+                "settings",
+                "load_local_settings_result",
+                &format!("success={}", local_load.is_ok()),
+            );
+            if let Ok(settings) = local_load {
+                self.current_setting_line_spacing = settings.editor_line_spacing_multiplier;
+                self.current_setting_auto_save_enabled = settings.auto_save_enabled;
+                self.current_setting_auto_save_delay_ms = settings.auto_save_delay_ms as u32;
+                self.current_setting_auto_indent_enabled = settings.auto_indent_enabled;
+                self.current_setting_auto_indent_width = settings.auto_indent_width;
+                self.current_setting_typing_animation_enabled =
+                    settings.editor_typing_animation_enabled;
+                self.current_setting_smooth_cursor_enabled = settings.editor_smooth_cursor_enabled;
+                self.current_setting_typing_animation_duration_ms =
+                    settings.editor_typing_animation_duration_ms as u32;
+                self.current_setting_smooth_cursor_duration_ms =
+                    settings.editor_smooth_cursor_duration_ms as u32;
+                // Issue #756: 从 Core 读入协同动画显式模式开关。
+                self.current_setting_coordinated_text_cursor_animation_enabled =
+                    settings.editor_coordinated_text_cursor_animation_enabled;
+                self.current_ai_enabled = settings.ai_enabled;
+                self.current_setting_diagnostics_enabled = settings.diagnostics_enabled;
+                self.current_setting_diagnostics_verbose = settings.diagnostics_verbose;
+            }
+
+            let syncable_load = core.load_syncable_settings();
+            self.debug_log(
+                "settings",
+                "load_syncable_settings_result",
+                &format!("success={}", syncable_load.is_ok()),
+            );
+            if let Ok(sync_settings) = syncable_load {
+                self.current_setting_font_size = sync_settings.font_size as f32;
+                if self.current_setting_font_size <= 0.0 {
+                    if let Ok(local) = core.load_local_settings() {
+                        self.current_setting_font_size = local.editor_font_size;
+                    }
+                    if self.current_setting_font_size <= 0.0 {
+                        self.current_setting_font_size = 16.0;
+                    }
+                }
+                if let Ok(local) = core.load_local_settings() {
+                    // Issue #705: current_setting_theme_mode 已删除。
+                    // 运行时只认 current_setting_appearance_mode。
+                    // Issue #1005: 不再读取 color_source/saved_palette；Android
+                    // 设备配色不会进入 Qt 主题解析。
+                    self.current_setting_appearance_mode = local.appearance_mode.clone();
+                    if self.current_setting_appearance_mode.is_empty() {
+                        self.current_setting_appearance_mode = "system".to_string();
+                    }
+                    self.current_setting_selected_builtin_theme_id =
+                        local.selected_builtin_theme_id.clone();
+                }
+            } else {
+                self.current_setting_appearance_mode = "system".to_string();
+                self.current_setting_selected_builtin_theme_id = String::new();
+                if let Ok(local) = core.load_local_settings() {
+                    self.current_setting_font_size = local.editor_font_size;
+                }
+                if self.current_setting_font_size <= 0.0 {
+                    self.current_setting_font_size = 16.0;
+                }
+                // Issue #705: current_setting_theme_mode 已删除。
+            }
+
+            self.debug_log(
+                "settings",
+                "load_local_settings_success",
+                &format!(
+                    "fontSize={}, appearanceMode={}",
+                    self.current_setting_font_size, self.current_setting_appearance_mode
+                ),
+            );
+        } else {
+            self.debug_warn(
+                "settings",
+                "load_local_settings_failed",
+                "core_not_initialized",
+            );
+        }
+    }
+
+    // AppBackend::save_local_settings
+    pub(crate) fn save_local_settings(&mut self) -> bool {
+        self.debug_log("settings", "save_local_settings_start", "");
+        let mut error_msg: Option<String> = None;
+        let mut settings_updates: Vec<writer_core::search::SearchIndexUpdate> = Vec::new();
+        // Issue #920：窗口 / 栏宽是 Qt 平台本地状态，写入平台层 JSON，
+        // 不再写 Core LocalSettings（Core 已删除这些字段）。
+        let sidebar_width = self.current_setting_desktop_sidebar_width;
+        let tool_pane_width = self.current_setting_desktop_tool_pane_width;
+        let editor_width = self.current_setting_desktop_editor_width;
+        let mut desktop_layout = self.current_desktop_layout.clone();
+        desktop_layout.desktop_sidebar_width = sidebar_width;
+        desktop_layout.desktop_tool_pane_width = tool_pane_width;
+        desktop_layout.desktop_editor_width = editor_width;
+        if let Err(e) = desktop_settings::update(&self.desktop_settings_data_root(), |settings| {
+            *settings = desktop_layout.clone();
+        }) {
+            error_msg = Some(format!("desktop settings save failed: {e}"));
+        }
+        if let Some(core) = self.core_api() {
+            let mut local = core.load_local_settings().unwrap_or_else(|_| {
+                writer_core::api::types::LocalSettingsDto::from(
+                    writer_core::settings::LocalSettings::default(),
+                )
+            });
+            local.editor_font_size = self.current_setting_font_size;
+            local.editor_line_spacing_multiplier = self.current_setting_line_spacing;
+            local.auto_save_enabled = self.current_setting_auto_save_enabled;
+            local.auto_save_delay_ms = u64::from(self.current_setting_auto_save_delay_ms);
+            local.auto_indent_enabled = self.current_setting_auto_indent_enabled;
+            local.auto_indent_width = self.current_setting_auto_indent_width;
+            local.editor_typing_animation_enabled = self.current_setting_typing_animation_enabled;
+            local.editor_smooth_cursor_enabled = self.current_setting_smooth_cursor_enabled;
+            local.editor_typing_animation_duration_ms =
+                u64::from(self.current_setting_typing_animation_duration_ms);
+            local.editor_smooth_cursor_duration_ms =
+                u64::from(self.current_setting_smooth_cursor_duration_ms);
+            // Issue #756: 把协同动画显式模式开关写回 Core。
+            local.editor_coordinated_text_cursor_animation_enabled =
+                self.current_setting_coordinated_text_cursor_animation_enabled;
+            local.ai_enabled = self.current_ai_enabled;
+            local.diagnostics_enabled = self.current_setting_diagnostics_enabled;
+            local.diagnostics_verbose = self.current_setting_diagnostics_verbose;
+            // Issue #1005: 保留 color_source/dynamic_color_enabled/selected_palette_id
+            // 的既有值，Qt 不再读写设备配色字段。
+            local.appearance_mode = self.current_setting_appearance_mode.clone();
+            local.selected_builtin_theme_id =
+                self.current_setting_selected_builtin_theme_id.clone();
+
+            let local_result = core.save_local_settings(local.clone());
+            let local_envelope = match local_result {
+                Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
+                    data,
+                    vec!["settings.local.json".to_string()],
+                    vec![writer_core::api::ChangedEntityDto {
+                        entity_type: "SettingsSaved".to_string(),
+                        entity_id: None,
+                    }],
+                ),
+                Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
+            };
+            self.debug_log(
+                "settings",
+                "save_local_settings_result",
+                &format!("success={}", local_envelope.success),
+            );
+            if !local_envelope.success {
+                let error_code = local_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
+                let message_key = local_envelope.message_key.as_deref().unwrap_or("");
+                let resolved_key = if !message_key.is_empty() {
+                    crate::backend::message_key_mapper::resolve_message_key(message_key).to_string()
+                } else {
+                    "error.other".to_string()
+                };
+                error_msg = Some(format!("{} ({})", resolved_key, error_code));
+            } else {
+                settings_updates.extend(setting_upserts(
+                    "local",
+                    &serde_json::to_string(&local).unwrap_or_default(),
+                ));
+            }
+
+            let mut syncable = core.load_syncable_settings().unwrap_or_else(|_| {
+                writer_core::api::types::SyncableSettingsDto::from(
+                    writer_core::settings::SyncableSettings::default(),
+                )
+            });
+            syncable.font_size = f64::from(self.current_setting_font_size);
+
+            let syncable_result = core.save_syncable_settings(syncable.clone());
+            let syncable_envelope = match syncable_result {
+                Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
+                    data,
+                    vec!["settings.sync.json".to_string()],
+                    vec![writer_core::api::ChangedEntityDto {
+                        entity_type: "SettingsSaved".to_string(),
+                        entity_id: None,
+                    }],
+                ),
+                Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
+            };
+            self.debug_log(
+                "settings",
+                "save_syncable_settings_result",
+                &format!("success={}", syncable_envelope.success),
+            );
+            if !syncable_envelope.success {
+                let error_code = syncable_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
+                let message_key = syncable_envelope.message_key.as_deref().unwrap_or("");
+                let resolved_key = if !message_key.is_empty() {
+                    crate::backend::message_key_mapper::resolve_message_key(message_key).to_string()
+                } else {
+                    "error.other".to_string()
+                };
+                error_msg = Some(format!("{} ({})", resolved_key, error_code));
+            } else {
+                settings_updates.extend(setting_upserts(
+                    "sync",
+                    &serde_json::to_string(&syncable).unwrap_or_default(),
+                ));
+            }
+        } else {
+            error_msg = Some("Core 未初始化".to_string());
+        }
+
+        if let Some(msg) = error_msg {
+            self.set_error(&msg);
+            self.debug_error("settings", "save_local_settings_failed", &msg);
+            false
+        } else {
+            self.debug_log("settings", "save_local_settings_success", "");
+            // 设置也是全局搜索的数据源；只提交设置条目的增量更新，
+            // 让常驻搜索 worker 的索引立即反映保存后的名称/描述。
+            if !settings_updates.is_empty() {
+                self.search_bridge().apply_updates(settings_updates);
+            }
+            true
+        }
+    }
+}
+
+impl SettingsBackendRust {
+    /// 取走并清空五个 pending 通知（包装层每轮调用后 flush 一次）。
+    fn take_pending(&self) -> (bool, bool, bool, bool, bool) {
+        (
+            self.settings_changed_pending.replace(false),
+            self.theme_data_changed_pending.replace(false),
+            self.save_requested_pending.replace(false),
+            self.ai_enabled_changed_pending.replace(false),
+            self.ai_available_changed_pending.replace(false),
+        )
+    }
+}
+
+/// 构造 QML 上下文属性用的设置后端，并注入 AppBackend 引用。
+pub fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::SettingsBackend> {
+    let mut backend = qobject::settings_backend_new();
+    backend.pin_mut().rust_mut().app = app;
+    backend
+}
+
+impl qobject::SettingsBackend {
+    fn flush_pending(mut self: Pin<&mut Self>) {
+        let (settings, theme, save, ai_enabled, ai_available) = self.rust().take_pending();
+        if settings {
+            self.as_mut().settings_changed();
+        }
+        if theme {
+            self.as_mut().theme_data_changed();
+        }
+        if save {
+            self.as_mut().save_requested();
+        }
+        if ai_enabled {
+            self.as_mut().ai_enabled_changed();
+        }
+        if ai_available {
+            self.as_mut().ai_available_changed();
+        }
+    }
+}
+
+pub use qobject::SettingsBackend;
+
+impl qobject::SettingsBackend {
+    fn load_local_settings(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().load_local_settings();
+        self.as_mut().flush_pending();
+    }
+
+    fn save_local_settings(mut self: Pin<&mut Self>) -> bool {
+        let result = self.as_mut().rust_mut().save_local_settings();
+        self.as_mut().flush_pending();
+        result
+    }
+
+    fn debounced_save_local_settings(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().debounced_save_local_settings();
+        self.as_mut().flush_pending();
+    }
+
+    fn do_save_local_settings(mut self: Pin<&mut Self>) -> bool {
+        let result = self.as_mut().rust_mut().do_save_local_settings();
+        self.as_mut().flush_pending();
+        result
+    }
+
+    fn flush_pending_settings_save(mut self: Pin<&mut Self>) -> bool {
+        let result = self.as_mut().rust_mut().flush_pending_settings_save();
+        self.as_mut().flush_pending();
+        result
+    }
+
+    fn desktop_layout_json(&self) -> qobject::QString {
+        let text: String = self.rust().desktop_layout_json().into();
+        text.into()
+    }
+
+    fn set_desktop_pane_width(mut self: Pin<&mut Self>, page_key: qobject::QString, side: qobject::QString, value: f64) {
+        let page_key: qmetaobject::QString = String::from(&page_key).into();
+        let side: qmetaobject::QString = String::from(&side).into();
+        self.as_mut().rust_mut().set_desktop_pane_width(page_key, side, value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_desktop_pane_collapsed(mut self: Pin<&mut Self>, page_key: qobject::QString, part: qobject::QString, collapsed: bool) {
+        let page_key: qmetaobject::QString = String::from(&page_key).into();
+        let part: qmetaobject::QString = String::from(&part).into();
+        self.as_mut().rust_mut().set_desktop_pane_collapsed(page_key, part, collapsed);
+        self.as_mut().flush_pending();
+    }
+
+    fn export_diagnostics_pack(&self) -> qobject::QString {
+        let text: String = self.rust().export_diagnostics_pack().into();
+        text.into()
+    }
+
+    fn clear_logs(&self) -> qobject::QString {
+        let text: String = self.rust().clear_logs().into();
+        text.into()
+    }
+
+    fn copy_device_info(&self) -> qobject::QString {
+        let text: String = self.rust().copy_device_info().into();
+        text.into()
+    }
+
+    fn open_log_directory(&self) -> qobject::QString {
+        let text: String = self.rust().open_log_directory().into();
+        text.into()
+    }
+
+    fn copy_text_to_clipboard(mut self: Pin<&mut Self>, text: qobject::QString) -> qobject::QString {
+        let text: qmetaobject::QString = String::from(&text).into();
+        let result = self.as_mut().rust_mut().copy_text_to_clipboard(text);
+        self.as_mut().flush_pending();
+        let result_text: String = result.into();
+        result_text.into()
+    }
+
+    fn list_builtin_themes_json(&self) -> qobject::QString {
+        let text: String = self.rust().list_builtin_themes_json().into();
+        text.into()
+    }
+
+    fn refresh_theme_data(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().refresh_theme_data();
+        self.as_mut().flush_pending();
+    }
+
+}
+
+// Issue #1072：属性 getter/setter 的 QObject 侧包装（业务实现仍在 SettingsBackendRust）。
+impl qobject::SettingsBackend {
+    fn setting_font_size(&self) -> f32 {
+        self.rust().setting_font_size()
+    }
+
+    fn setting_line_spacing(&self) -> f32 {
+        self.rust().setting_line_spacing()
+    }
+
+    fn setting_auto_save_enabled(&self) -> bool {
+        self.rust().setting_auto_save_enabled()
+    }
+
+    fn setting_auto_save_delay_ms(&self) -> u32 {
+        self.rust().setting_auto_save_delay_ms()
+    }
+
+    fn setting_auto_indent_enabled(&self) -> bool {
+        self.rust().setting_auto_indent_enabled()
+    }
+
+    fn setting_auto_indent_width(&self) -> f32 {
+        self.rust().setting_auto_indent_width()
+    }
+
+    fn setting_appearance_mode(&self) -> qobject::QString {
+        let text: String = self.rust().setting_appearance_mode().into();
+        text.into()
+    }
+
+    fn setting_selected_builtin_theme_id(&self) -> qobject::QString {
+        let text: String = self.rust().setting_selected_builtin_theme_id().into();
+        text.into()
+    }
+
+    fn setting_typing_animation_enabled(&self) -> bool {
+        self.rust().setting_typing_animation_enabled()
+    }
+
+    fn setting_smooth_cursor_enabled(&self) -> bool {
+        self.rust().setting_smooth_cursor_enabled()
+    }
+
+    fn setting_typing_animation_duration_ms(&self) -> u32 {
+        self.rust().setting_typing_animation_duration_ms()
+    }
+
+    fn setting_smooth_cursor_duration_ms(&self) -> u32 {
+        self.rust().setting_smooth_cursor_duration_ms()
+    }
+
+    fn setting_coordinated_text_cursor_animation_enabled(&self) -> bool {
+        self.rust().setting_coordinated_text_cursor_animation_enabled()
+    }
+
+    fn ai_available(&self) -> bool {
+        self.rust().ai_available()
+    }
+
+    fn ai_enabled(&self) -> bool {
+        self.rust().ai_enabled()
+    }
+
+    fn setting_desktop_sidebar_width(&self) -> f64 {
+        self.rust().setting_desktop_sidebar_width()
+    }
+
+    fn setting_desktop_tool_pane_width(&self) -> f64 {
+        self.rust().setting_desktop_tool_pane_width()
+    }
+
+    fn setting_desktop_editor_width(&self) -> f64 {
+        self.rust().setting_desktop_editor_width()
+    }
+
+    fn setting_diagnostics_enabled(&self) -> bool {
+        self.rust().setting_diagnostics_enabled()
+    }
+
+    fn setting_diagnostics_verbose(&self) -> bool {
+        self.rust().setting_diagnostics_verbose()
+    }
+
+    fn set_setting_font_size(mut self: Pin<&mut Self>, value: f32) {
+        self.as_mut().rust_mut().set_setting_font_size(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_line_spacing(mut self: Pin<&mut Self>, value: f32) {
+        self.as_mut().rust_mut().set_setting_line_spacing(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_auto_save_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_setting_auto_save_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_auto_save_delay_ms(mut self: Pin<&mut Self>, value: u32) {
+        self.as_mut().rust_mut().set_setting_auto_save_delay_ms(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_auto_indent_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_setting_auto_indent_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_auto_indent_width(mut self: Pin<&mut Self>, value: f32) {
+        self.as_mut().rust_mut().set_setting_auto_indent_width(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_appearance_mode(mut self: Pin<&mut Self>, value: qobject::QString) {
+        self.as_mut().rust_mut().set_setting_appearance_mode(String::from(&value).into());
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_selected_builtin_theme_id(mut self: Pin<&mut Self>, value: qobject::QString) {
+        self.as_mut().rust_mut().set_setting_selected_builtin_theme_id(String::from(&value).into());
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_typing_animation_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_setting_typing_animation_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_smooth_cursor_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_setting_smooth_cursor_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_typing_animation_duration_ms(mut self: Pin<&mut Self>, value: u32) {
+        self.as_mut().rust_mut().set_setting_typing_animation_duration_ms(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_smooth_cursor_duration_ms(mut self: Pin<&mut Self>, value: u32) {
+        self.as_mut().rust_mut().set_setting_smooth_cursor_duration_ms(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_coordinated_text_cursor_animation_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_setting_coordinated_text_cursor_animation_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_ai_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_ai_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_desktop_sidebar_width(mut self: Pin<&mut Self>, value: f64) {
+        self.as_mut().rust_mut().set_setting_desktop_sidebar_width(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_desktop_tool_pane_width(mut self: Pin<&mut Self>, value: f64) {
+        self.as_mut().rust_mut().set_setting_desktop_tool_pane_width(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_desktop_editor_width(mut self: Pin<&mut Self>, value: f64) {
+        self.as_mut().rust_mut().set_setting_desktop_editor_width(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_diagnostics_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_setting_diagnostics_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_setting_diagnostics_verbose(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_setting_diagnostics_verbose(value);
+        self.as_mut().flush_pending();
+    }
+
 }
 
 /// 确定诊断包导出目录
@@ -539,890 +1827,4 @@ fn device_info_json() -> String {
     });
 
     serde_json::to_string_pretty(&info).unwrap_or_else(|_| "{}".to_string())
-}
-
-impl SettingsBackend {
-    pub fn new(app: AppRef) -> Self {
-        Self {
-            app,
-            ..Default::default()
-        }
-    }
-
-    fn with_app<R>(
-        &self,
-        f: impl FnOnce(&AppBackend) -> R,
-    ) -> Result<R, crate::backend::AppBorrowError> {
-        self.app.with_app(f)
-    }
-
-    fn with_app_mut<R>(
-        &self,
-        f: impl FnOnce(&mut AppBackend) -> R,
-    ) -> Result<R, crate::backend::AppBorrowError> {
-        self.app.with_app_mut(f)
-    }
-
-    fn snap(&self) -> std::cell::Ref<'_, DomainSnapshot> {
-        self.app.snapshot().borrow()
-    }
-
-    fn setting_font_size(&self) -> f32 {
-        self.snap().setting_font_size
-    }
-    fn set_setting_font_size(&mut self, val: f32) {
-        if self
-            .with_app_mut(|app| app.set_setting_font_size(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_line_spacing(&self) -> f32 {
-        self.snap().setting_line_spacing
-    }
-    fn set_setting_line_spacing(&mut self, val: f32) {
-        if self
-            .with_app_mut(|app| app.set_setting_line_spacing(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_auto_save_enabled(&self) -> bool {
-        self.snap().setting_auto_save_enabled
-    }
-    fn set_setting_auto_save_enabled(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_auto_save_enabled(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_auto_save_delay_ms(&self) -> u32 {
-        self.snap().setting_auto_save_delay_ms
-    }
-    fn set_setting_auto_save_delay_ms(&mut self, val: u32) {
-        if self
-            .with_app_mut(|app| app.set_setting_auto_save_delay_ms(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_auto_indent_enabled(&self) -> bool {
-        self.snap().setting_auto_indent_enabled
-    }
-    fn set_setting_auto_indent_enabled(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_auto_indent_enabled(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_auto_indent_width(&self) -> f32 {
-        self.snap().setting_auto_indent_width
-    }
-    fn set_setting_auto_indent_width(&mut self, val: f32) {
-        if self
-            .with_app_mut(|app| app.set_setting_auto_indent_width(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    // Issue #705: SettingsBackend::setting_theme_mode 已删除。
-    // 运行时主题状态只通过 LinuxThemeController.theme_state_json 发布。
-    fn setting_appearance_mode(&self) -> QString {
-        self.with_app(|app| app.setting_appearance_mode())
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn set_setting_appearance_mode(&mut self, val: QString) {
-        if self
-            .with_app_mut(|app| app.set_setting_appearance_mode(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_selected_builtin_theme_id(&self) -> QString {
-        self.with_app(|app| app.setting_selected_builtin_theme_id())
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn set_setting_selected_builtin_theme_id(&mut self, val: QString) {
-        if self
-            .with_app_mut(|app| app.set_setting_selected_builtin_theme_id(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    // Issue #701 评论 5699565102: resolved_theme_palette_json /
-    // resolved_builtin_themes_json / resolved_palette_records_json /
-    // resolved_appearance_mode / resolved_color_source 已删除。
-    // 运行时主题解析统一由 LinuxThemeController 负责。
-    fn setting_typing_animation_enabled(&self) -> bool {
-        self.snap().setting_typing_animation_enabled
-    }
-    fn set_setting_typing_animation_enabled(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_typing_animation_enabled(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_smooth_cursor_enabled(&self) -> bool {
-        self.snap().setting_smooth_cursor_enabled
-    }
-    fn set_setting_smooth_cursor_enabled(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_smooth_cursor_enabled(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_typing_animation_duration_ms(&self) -> u32 {
-        self.snap().setting_typing_animation_duration_ms
-    }
-    fn set_setting_typing_animation_duration_ms(&mut self, val: u32) {
-        if self
-            .with_app_mut(|app| app.set_setting_typing_animation_duration_ms(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_smooth_cursor_duration_ms(&self) -> u32 {
-        self.snap().setting_smooth_cursor_duration_ms
-    }
-    fn set_setting_smooth_cursor_duration_ms(&mut self, val: u32) {
-        if self
-            .with_app_mut(|app| app.set_setting_smooth_cursor_duration_ms(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    // Issue #756: 协同动画显式模式开关 getter/setter。
-    fn setting_coordinated_text_cursor_animation_enabled(&self) -> bool {
-        self.snap()
-            .setting_coordinated_text_cursor_animation_enabled
-    }
-    fn set_setting_coordinated_text_cursor_animation_enabled(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_coordinated_text_cursor_animation_enabled(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn ai_available(&self) -> bool {
-        self.snap().ai_available
-    }
-    fn ai_enabled(&self) -> bool {
-        self.snap().ai_enabled
-    }
-    fn set_ai_enabled(&mut self, val: bool) {
-        if self.with_app_mut(|app| app.set_ai_enabled(val)).is_ok() {
-            self.ai_enabled_changed();
-            self.settings_changed();
-        }
-    }
-    fn setting_desktop_sidebar_width(&self) -> f64 {
-        self.snap().setting_desktop_sidebar_width
-    }
-    fn set_setting_desktop_sidebar_width(&mut self, val: f64) {
-        if self
-            .with_app_mut(|app| app.set_setting_desktop_sidebar_width(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_desktop_tool_pane_width(&self) -> f64 {
-        self.snap().setting_desktop_tool_pane_width
-    }
-    fn set_setting_desktop_tool_pane_width(&mut self, val: f64) {
-        if self
-            .with_app_mut(|app| app.set_setting_desktop_tool_pane_width(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_desktop_editor_width(&self) -> f64 {
-        self.snap().setting_desktop_editor_width
-    }
-    fn set_setting_desktop_editor_width(&mut self, val: f64) {
-        if self
-            .with_app_mut(|app| app.set_setting_desktop_editor_width(val))
-            .is_ok()
-        {
-            self.settings_changed();
-        }
-    }
-    fn setting_diagnostics_enabled(&self) -> bool {
-        self.snap().setting_diagnostics_enabled
-    }
-    fn set_setting_diagnostics_enabled(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_diagnostics_enabled(val))
-            .is_ok()
-        {
-            // 配置事实来源是 Core LocalSettings；此处只同步到共享 Rust 诊断后端。
-            let verbose = self.setting_diagnostics_verbose();
-            writer_diagnostics::set_config(val, verbose);
-            self.settings_changed();
-        }
-    }
-    fn setting_diagnostics_verbose(&self) -> bool {
-        self.snap().setting_diagnostics_verbose
-    }
-    fn set_setting_diagnostics_verbose(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_diagnostics_verbose(val))
-            .is_ok()
-        {
-            // 配置事实来源是 Core LocalSettings；此处只同步到共享 Rust 诊断后端。
-            let enabled = self.setting_diagnostics_enabled();
-            writer_diagnostics::set_config(enabled, val);
-            self.settings_changed();
-        }
-    }
-    fn load_local_settings(&mut self) {
-        if self.with_app_mut(|app| app.load_local_settings()).is_err() {
-            crate::backend::app_backend::debug_error_static(
-                "settings_backend",
-                "BORROW_CONFLICT",
-                "load_local_settings skipped due to borrow conflict",
-            );
-        }
-        // 配置事实来源是 Core LocalSettings；同步到共享 Rust 诊断后端。
-        let enabled = self.setting_diagnostics_enabled();
-        let verbose = self.setting_diagnostics_verbose();
-        writer_diagnostics::set_config(enabled, verbose);
-        self.settings_changed();
-        self.theme_data_changed();
-    }
-    fn save_local_settings(&mut self) -> bool {
-        let saved = match self.with_app_mut(|app| app.save_local_settings()) {
-            Ok(result) => result,
-            Err(_) => {
-                crate::backend::app_backend::debug_error_static(
-                    "settings_backend",
-                    "BORROW_CONFLICT",
-                    "save_local_settings skipped due to borrow conflict",
-                );
-                false
-            }
-        };
-        // Issue #1069：只有确认保存成功才清除待保存标记；失败保留 true，
-        // 让下一次 flush_pending_settings_save / do_save_local_settings 真正重试。
-        if saved {
-            self.pending_save = false;
-        }
-        saved
-    }
-
-    /// 标记设置已变更，需要延迟保存。
-    /// QML 层用 Timer 监听 save_requested 信号，延迟 300ms 后调用 do_save_local_settings()。
-    fn debounced_save_local_settings(&mut self) {
-        self.pending_save = true;
-        self.save_requested();
-    }
-
-    /// 实际执行保存（由 QML Timer 触发）
-    fn do_save_local_settings(&mut self) -> bool {
-        if !self.pending_save {
-            return true; // 没有待保存的设置
-        }
-        self.save_local_settings()
-    }
-
-    /// 应用关闭前 flush pending save
-    fn flush_pending_settings_save(&mut self) -> bool {
-        if self.pending_save {
-            self.save_local_settings()
-        } else {
-            true
-        }
-    }
-
-    /// Issue #1014：页面级栏宽 / 折叠状态以 `DesktopSettings` 为唯一事实来源。
-    fn desktop_layout_json(&self) -> QString {
-        self.with_app(|app| {
-            serde_json::to_string(&app.current_desktop_layout).unwrap_or_else(|_| "{}".to_string())
-        })
-        .map(Into::into)
-        .unwrap_or_else(|_| "{}".into())
-    }
-
-    fn set_desktop_pane_width(&mut self, page_key: QString, side: QString, value: f64) {
-        let page_key = page_key.to_string();
-        let side = side.to_string();
-        let ok = self
-            .with_app_mut(|app| {
-                let entry = app
-                    .current_desktop_layout
-                    .page_pane_overrides
-                    .entry(page_key.clone())
-                    .or_default();
-                if side == "left" {
-                    entry.left = Some(value);
-                } else {
-                    entry.right = Some(value);
-                }
-                // 旧字段只作为兼容镜像，右栏旧语义不含 56vp 工具轨。
-                if page_key == "writing" {
-                    if side == "left" {
-                        app.current_setting_desktop_sidebar_width = value;
-                        app.current_desktop_layout.desktop_sidebar_width = value;
-                    } else {
-                        let drawer = (value - 56.0).max(0.0);
-                        app.current_setting_desktop_tool_pane_width = drawer;
-                        app.current_desktop_layout.desktop_tool_pane_width = drawer;
-                    }
-                }
-            })
-            .is_ok();
-        if ok {
-            self.debounced_save_local_settings();
-        }
-    }
-
-    fn set_desktop_pane_collapsed(&mut self, page_key: QString, part: QString, collapsed: bool) {
-        let page_key = page_key.to_string();
-        let part = part.to_string();
-        let ok = self
-            .with_app_mut(|app| {
-                let entry = app
-                    .current_desktop_layout
-                    .page_collapsed
-                    .entry(page_key)
-                    .or_default();
-                match part.as_str() {
-                    "left" => entry.left = collapsed,
-                    "right" => entry.right = collapsed,
-                    "topBar" => entry.top_bar = collapsed,
-                    _ => {}
-                }
-            })
-            .is_ok();
-        if ok {
-            self.debounced_save_local_settings();
-        }
-    }
-
-    fn export_diagnostics_pack(&self) -> QString {
-        self.with_app(|app| {
-            let app_data_root = std::path::PathBuf::from(&app.current_data_root);
-
-            // 确定导出目录：优先 workspace/app-meta/diagnostics，不可写则回退到平台标准目录。
-            let export_dir = determine_export_dir(&app_data_root);
-            if let Err(e) = std::fs::create_dir_all(&export_dir) {
-                eprintln!(
-                    "[SettingsBackend] export_diagnostics_pack: create export dir failed: {}",
-                    e
-                );
-                let envelope = serde_json::json!({
-                    "success": false,
-                    "error": format!("create export dir failed: {e}")
-                });
-                return envelope.to_string().into();
-            }
-
-            // 清理上一次导出的 zip 包（保留目录）。
-            if let Ok(entries) = std::fs::read_dir(&export_dir) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let path = entry.path();
-                    if path.extension().is_some_and(|ext| ext == "zip") {
-                        let _ = std::fs::remove_file(&path);
-                    }
-                }
-            }
-
-            // 构造平台附件：runtime_info.json、system_info.json、device_info.json、
-            // app_settings_sanitized.json、sync_operation_state.json、full_sync_state.json、
-            // sync_conflicts.json、sync_runtime.json。附件内容由平台采集器提供，脱敏和打包由
-            // writer_diagnostics::export 接管。
-            let attachments = build_export_attachments(app, &app_data_root);
-
-            // 调用共享 Rust exporter 生成 zip 包。
-            match writer_diagnostics::export(&export_dir, &attachments) {
-                Ok(path) => {
-                    let path_str = path.to_string_lossy().to_string();
-                    let export_dir_str = export_dir.to_string_lossy().to_string();
-                    // Construct file:// URL for QML consumption.
-                    // Normalize path separators for QML file:// URL consumption.
-                    let dir_url_path = export_dir_str.replace('\\', "/");
-                    let export_dir_url = if dir_url_path.starts_with('/') {
-                        format!("file://{}", dir_url_path)
-                    } else {
-                        format!("file:///{}", dir_url_path)
-                    };
-                    let open_result = if !export_dir.as_os_str().is_empty() {
-                        crate::platform_utils::open_directory(&export_dir_str)
-                    } else {
-                        Err("导出目录为空".to_string())
-                    };
-                    let envelope = serde_json::json!({
-                        "success": true,
-                        "path": path_str,
-                        "nativePath": path_str,
-                        "zipPath": path_str,
-                        "nativeZipPath": path_str,
-                        "exportDir": export_dir_str,
-                        "nativeExportDir": export_dir_str,
-                        "exportDirUrl": export_dir_url,
-                        "openedExportDir": open_result.is_ok(),
-                        "openExportDirError": open_result.err()
-                    });
-                    envelope.to_string().into()
-                }
-                Err(e) => {
-                    eprintln!("[SettingsBackend] export_diagnostics_pack failed: {}", e);
-                    let envelope = serde_json::json!({
-                        "success": false,
-                        "error": e
-                    });
-                    envelope.to_string().into()
-                }
-            }
-        })
-        .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
-    }
-
-    fn clear_logs(&self) -> QString {
-        // 调用共享 Rust 诊断后端清空日志文件。
-        if writer_diagnostics::clear() {
-            "ok".into()
-        } else {
-            eprintln!(
-                "[SettingsBackend] clear_logs failed: writer_diagnostics::clear returned false"
-            );
-            QString::from("clear failed: writer timeout or error")
-        }
-    }
-
-    fn copy_device_info(&self) -> QString {
-        // 构造设备信息 JSON（平台采集器，不脱敏；脱敏由 Rust 后端在导出时接管）。
-        device_info_json().into()
-    }
-
-    fn open_log_directory(&self) -> QString {
-        // Issue #803: 打开诊断根目录 ~/.sujianxiezuo/diagnostics/，这样用户能看到
-        // startup/runtime/crash/exports 全部子目录，而不是只看到 runtime 子目录。
-        let diag_dir = writer_platform_linux::diagnostics_dir();
-        if let Err(e) = std::fs::create_dir_all(&diag_dir) {
-            eprintln!(
-                "[SettingsBackend] open_log_directory: create diag dir failed: {}",
-                e
-            );
-        }
-        match crate::platform_utils::open_directory(&diag_dir.to_string_lossy()) {
-            Ok(()) => "ok".into(),
-            Err(e) => {
-                eprintln!("[SettingsBackend] open_log_directory failed: {}", e);
-                e.into()
-            }
-        }
-    }
-
-    fn copy_text_to_clipboard(&mut self, text: QString) -> QString {
-        self.with_app_mut(|app| app.copy_text_to_clipboard(text))
-            .unwrap_or_else(|_| {
-                QString::from(crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
-
-    fn list_builtin_themes_json(&self) -> QString {
-        self.with_app(|app| {
-            if let Some(core) = app.core_api() {
-                let themes = core.list_builtin_themes();
-                QString::from(serde_json::to_string(&themes).unwrap_or_else(|_| "[]".to_string()))
-            } else {
-                QString::from(crate::backend::json_utils::borrow_conflict_error_json())
-            }
-        })
-        .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-
-    fn refresh_theme_data(&mut self) {
-        self.theme_data_changed();
-    }
-}
-
-impl AppBackend {
-    // Included inside impl AppBackend from app_backend.rs.
-    // Deprecated compatibility methods for this Linux backend domain.
-
-    // AppBackend::set_setting_font_size
-    // NOTE: No longer calls save_local_settings() immediately.
-    // Saving is debounced at the QML layer (debouncedSave/flushSave).
-    pub(crate) fn set_setting_font_size(&mut self, val: f32) {
-        self.current_setting_font_size = val;
-    }
-
-    // AppBackend::set_setting_line_spacing
-    pub(crate) fn set_setting_line_spacing(&mut self, val: f32) {
-        self.current_setting_line_spacing = val;
-    }
-
-    // AppBackend::set_setting_auto_save_enabled
-    pub(crate) fn set_setting_auto_save_enabled(&mut self, val: bool) {
-        self.current_setting_auto_save_enabled = val;
-    }
-
-    // AppBackend::set_setting_auto_save_delay_ms
-    pub(crate) fn set_setting_auto_save_delay_ms(&mut self, val: u32) {
-        self.current_setting_auto_save_delay_ms = val;
-    }
-
-    // AppBackend::set_setting_auto_indent_enabled
-    pub(crate) fn set_setting_auto_indent_enabled(&mut self, val: bool) {
-        self.current_setting_auto_indent_enabled = val;
-    }
-
-    // AppBackend::set_setting_auto_indent_width
-    pub(crate) fn set_setting_auto_indent_width(&mut self, val: f32) {
-        self.current_setting_auto_indent_width = val;
-    }
-
-    // Issue #705: AppBackend::setting_theme_mode 已删除。运行时只认
-    // current_setting_appearance_mode。app_state_json 的 themeMode 字段
-    // 改读 current_setting_appearance_mode(诊断日志用)。
-
-    pub(crate) fn setting_appearance_mode(&self) -> QString {
-        self.current_setting_appearance_mode.clone().into()
-    }
-
-    pub(crate) fn set_setting_appearance_mode(&mut self, val: QString) {
-        // Issue #705 评论 5716919024: 运行时只允许 system/light/dark,
-        // 非法值归一成 system,避免 LinuxThemeController 把未知值默默当 system。
-        let s = val.to_string();
-        self.current_setting_appearance_mode = match s.as_str() {
-            "system" | "light" | "dark" => s,
-            _ => "system".to_string(),
-        };
-    }
-
-    pub(crate) fn setting_selected_builtin_theme_id(&self) -> QString {
-        self.current_setting_selected_builtin_theme_id
-            .clone()
-            .into()
-    }
-
-    pub(crate) fn set_setting_selected_builtin_theme_id(&mut self, val: QString) {
-        self.current_setting_selected_builtin_theme_id = val.to_string();
-    }
-
-    // AppBackend::set_setting_typing_animation_enabled
-    pub(crate) fn set_setting_typing_animation_enabled(&mut self, val: bool) {
-        self.current_setting_typing_animation_enabled = val;
-    }
-
-    // AppBackend::set_setting_smooth_cursor_enabled
-    pub(crate) fn set_setting_smooth_cursor_enabled(&mut self, val: bool) {
-        self.current_setting_smooth_cursor_enabled = val;
-    }
-
-    // AppBackend::set_setting_typing_animation_duration_ms
-    pub(crate) fn set_setting_typing_animation_duration_ms(&mut self, val: u32) {
-        self.current_setting_typing_animation_duration_ms = val;
-    }
-
-    // AppBackend::set_setting_smooth_cursor_duration_ms
-    pub(crate) fn set_setting_smooth_cursor_duration_ms(&mut self, val: u32) {
-        self.current_setting_smooth_cursor_duration_ms = val;
-    }
-
-    // Issue #756: AppBackend::set_setting_coordinated_text_cursor_animation_enabled
-    pub(crate) fn set_setting_coordinated_text_cursor_animation_enabled(&mut self, val: bool) {
-        self.current_setting_coordinated_text_cursor_animation_enabled = val;
-    }
-
-    // AppBackend::set_setting_diagnostics_enabled
-    pub(crate) fn set_setting_diagnostics_enabled(&mut self, val: bool) {
-        self.current_setting_diagnostics_enabled = val;
-    }
-
-    // AppBackend::set_setting_diagnostics_verbose
-    pub(crate) fn set_setting_diagnostics_verbose(&mut self, val: bool) {
-        self.current_setting_diagnostics_verbose = val;
-    }
-
-    // AppBackend::set_setting_desktop_sidebar_width
-    pub(crate) fn set_setting_desktop_sidebar_width(&mut self, val: f64) {
-        self.current_setting_desktop_sidebar_width = val;
-    }
-
-    // AppBackend::set_setting_desktop_tool_pane_width
-    pub(crate) fn set_setting_desktop_tool_pane_width(&mut self, val: f64) {
-        self.current_setting_desktop_tool_pane_width = val;
-    }
-
-    // AppBackend::set_setting_desktop_editor_width
-    pub(crate) fn set_setting_desktop_editor_width(&mut self, val: f64) {
-        self.current_setting_desktop_editor_width = val;
-    }
-
-    // AppBackend::load_app_theme_mode
-    pub(crate) fn load_app_theme_mode(&mut self) {
-        // Load theme mode from app_config (when no workspace is open)
-        // Default to "system"
-        // Issue #705: current_setting_theme_mode 已删除,只认 appearance_mode。
-        // Issue #1005: Android 设备配色不进入 Qt 运行时状态。
-        self.current_setting_appearance_mode = "system".to_string();
-    }
-
-    /// 平台桌面设置迁移用的数据根目录：已打开工作区时取 `current_data_root`；
-    /// 否则为空路径（此时只读平台新文件，不做旧设置迁移）。
-    fn desktop_settings_data_root(&self) -> std::path::PathBuf {
-        if self.current_has_data_root && !self.current_data_root.is_empty() {
-            std::path::PathBuf::from(&self.current_data_root)
-        } else {
-            std::path::PathBuf::new()
-        }
-    }
-
-    // AppBackend::load_local_settings
-    pub(crate) fn load_local_settings(&mut self) {
-        self.debug_log("settings", "load_local_settings_start", "");
-        // Issue #920：窗口几何 / 侧栏 / 编辑器宽度是 Qt 平台本地状态，
-        // 从平台层加载，不再存在于 Core LocalSettings。
-        // 旧 Core `settings.local.json` 在用户数据根目录（不一定等于 XDG 配置目录），
-        // 迁移必须传入真实数据根，否则自定义数据目录的用户会掉到默认栏宽。
-        let desktop = desktop_settings::load(&self.desktop_settings_data_root());
-        self.current_desktop_layout = desktop.clone();
-        self.current_setting_desktop_sidebar_width = desktop.desktop_sidebar_width;
-        self.current_setting_desktop_tool_pane_width = desktop.desktop_tool_pane_width;
-        self.current_setting_desktop_editor_width = desktop.desktop_editor_width;
-        if let Some(core) = self.core_api() {
-            let local_load = core.load_local_settings();
-            self.debug_log(
-                "settings",
-                "load_local_settings_result",
-                &format!("success={}", local_load.is_ok()),
-            );
-            if let Ok(settings) = local_load {
-                self.current_setting_line_spacing = settings.editor_line_spacing_multiplier;
-                self.current_setting_auto_save_enabled = settings.auto_save_enabled;
-                self.current_setting_auto_save_delay_ms = settings.auto_save_delay_ms as u32;
-                self.current_setting_auto_indent_enabled = settings.auto_indent_enabled;
-                self.current_setting_auto_indent_width = settings.auto_indent_width;
-                self.current_setting_typing_animation_enabled =
-                    settings.editor_typing_animation_enabled;
-                self.current_setting_smooth_cursor_enabled = settings.editor_smooth_cursor_enabled;
-                self.current_setting_typing_animation_duration_ms =
-                    settings.editor_typing_animation_duration_ms as u32;
-                self.current_setting_smooth_cursor_duration_ms =
-                    settings.editor_smooth_cursor_duration_ms as u32;
-                // Issue #756: 从 Core 读入协同动画显式模式开关。
-                self.current_setting_coordinated_text_cursor_animation_enabled =
-                    settings.editor_coordinated_text_cursor_animation_enabled;
-                self.current_ai_enabled = settings.ai_enabled;
-                self.current_setting_diagnostics_enabled = settings.diagnostics_enabled;
-                self.current_setting_diagnostics_verbose = settings.diagnostics_verbose;
-            }
-
-            let syncable_load = core.load_syncable_settings();
-            self.debug_log(
-                "settings",
-                "load_syncable_settings_result",
-                &format!("success={}", syncable_load.is_ok()),
-            );
-            if let Ok(sync_settings) = syncable_load {
-                self.current_setting_font_size = sync_settings.font_size as f32;
-                if self.current_setting_font_size <= 0.0 {
-                    if let Ok(local) = core.load_local_settings() {
-                        self.current_setting_font_size = local.editor_font_size;
-                    }
-                    if self.current_setting_font_size <= 0.0 {
-                        self.current_setting_font_size = 16.0;
-                    }
-                }
-                if let Ok(local) = core.load_local_settings() {
-                    // Issue #705: current_setting_theme_mode 已删除。
-                    // 运行时只认 current_setting_appearance_mode。
-                    // Issue #1005: 不再读取 color_source/saved_palette；Android
-                    // 设备配色不会进入 Qt 主题解析。
-                    self.current_setting_appearance_mode = local.appearance_mode.clone();
-                    if self.current_setting_appearance_mode.is_empty() {
-                        self.current_setting_appearance_mode = "system".to_string();
-                    }
-                    self.current_setting_selected_builtin_theme_id =
-                        local.selected_builtin_theme_id.clone();
-                }
-            } else {
-                self.current_setting_appearance_mode = "system".to_string();
-                self.current_setting_selected_builtin_theme_id = String::new();
-                if let Ok(local) = core.load_local_settings() {
-                    self.current_setting_font_size = local.editor_font_size;
-                }
-                if self.current_setting_font_size <= 0.0 {
-                    self.current_setting_font_size = 16.0;
-                }
-                // Issue #705: current_setting_theme_mode 已删除。
-            }
-
-            self.debug_log(
-                "settings",
-                "load_local_settings_success",
-                &format!(
-                    "fontSize={}, appearanceMode={}",
-                    self.current_setting_font_size, self.current_setting_appearance_mode
-                ),
-            );
-        } else {
-            self.debug_warn(
-                "settings",
-                "load_local_settings_failed",
-                "core_not_initialized",
-            );
-        }
-    }
-
-    // AppBackend::save_local_settings
-    pub(crate) fn save_local_settings(&mut self) -> bool {
-        self.debug_log("settings", "save_local_settings_start", "");
-        let mut error_msg: Option<String> = None;
-        let mut settings_updates: Vec<writer_core::search::SearchIndexUpdate> = Vec::new();
-        // Issue #920：窗口 / 栏宽是 Qt 平台本地状态，写入平台层 JSON，
-        // 不再写 Core LocalSettings（Core 已删除这些字段）。
-        let sidebar_width = self.current_setting_desktop_sidebar_width;
-        let tool_pane_width = self.current_setting_desktop_tool_pane_width;
-        let editor_width = self.current_setting_desktop_editor_width;
-        let mut desktop_layout = self.current_desktop_layout.clone();
-        desktop_layout.desktop_sidebar_width = sidebar_width;
-        desktop_layout.desktop_tool_pane_width = tool_pane_width;
-        desktop_layout.desktop_editor_width = editor_width;
-        if let Err(e) = desktop_settings::update(&self.desktop_settings_data_root(), |settings| {
-            *settings = desktop_layout.clone();
-        }) {
-            error_msg = Some(format!("desktop settings save failed: {e}"));
-        }
-        if let Some(core) = self.core_api() {
-            let mut local = core.load_local_settings().unwrap_or_else(|_| {
-                writer_core::api::types::LocalSettingsDto::from(
-                    writer_core::settings::LocalSettings::default(),
-                )
-            });
-            local.editor_font_size = self.current_setting_font_size;
-            local.editor_line_spacing_multiplier = self.current_setting_line_spacing;
-            local.auto_save_enabled = self.current_setting_auto_save_enabled;
-            local.auto_save_delay_ms = u64::from(self.current_setting_auto_save_delay_ms);
-            local.auto_indent_enabled = self.current_setting_auto_indent_enabled;
-            local.auto_indent_width = self.current_setting_auto_indent_width;
-            local.editor_typing_animation_enabled = self.current_setting_typing_animation_enabled;
-            local.editor_smooth_cursor_enabled = self.current_setting_smooth_cursor_enabled;
-            local.editor_typing_animation_duration_ms =
-                u64::from(self.current_setting_typing_animation_duration_ms);
-            local.editor_smooth_cursor_duration_ms =
-                u64::from(self.current_setting_smooth_cursor_duration_ms);
-            // Issue #756: 把协同动画显式模式开关写回 Core。
-            local.editor_coordinated_text_cursor_animation_enabled =
-                self.current_setting_coordinated_text_cursor_animation_enabled;
-            local.ai_enabled = self.current_ai_enabled;
-            local.diagnostics_enabled = self.current_setting_diagnostics_enabled;
-            local.diagnostics_verbose = self.current_setting_diagnostics_verbose;
-            // Issue #1005: 保留 color_source/dynamic_color_enabled/selected_palette_id
-            // 的既有值，Qt 不再读写设备配色字段。
-            local.appearance_mode = self.current_setting_appearance_mode.clone();
-            local.selected_builtin_theme_id =
-                self.current_setting_selected_builtin_theme_id.clone();
-
-            let local_result = core.save_local_settings(local.clone());
-            let local_envelope = match local_result {
-                Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
-                    data,
-                    vec!["settings.local.json".to_string()],
-                    vec![writer_core::api::ChangedEntityDto {
-                        entity_type: "SettingsSaved".to_string(),
-                        entity_id: None,
-                    }],
-                ),
-                Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
-            };
-            self.debug_log(
-                "settings",
-                "save_local_settings_result",
-                &format!("success={}", local_envelope.success),
-            );
-            if !local_envelope.success {
-                let error_code = local_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
-                let message_key = local_envelope.message_key.as_deref().unwrap_or("");
-                let resolved_key = if !message_key.is_empty() {
-                    crate::backend::message_key_mapper::resolve_message_key(message_key).to_string()
-                } else {
-                    "error.other".to_string()
-                };
-                error_msg = Some(format!("{} ({})", resolved_key, error_code));
-            } else {
-                settings_updates.extend(setting_upserts(
-                    "local",
-                    &serde_json::to_string(&local).unwrap_or_default(),
-                ));
-            }
-
-            let mut syncable = core.load_syncable_settings().unwrap_or_else(|_| {
-                writer_core::api::types::SyncableSettingsDto::from(
-                    writer_core::settings::SyncableSettings::default(),
-                )
-            });
-            syncable.font_size = f64::from(self.current_setting_font_size);
-
-            let syncable_result = core.save_syncable_settings(syncable.clone());
-            let syncable_envelope = match syncable_result {
-                Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
-                    data,
-                    vec!["settings.sync.json".to_string()],
-                    vec![writer_core::api::ChangedEntityDto {
-                        entity_type: "SettingsSaved".to_string(),
-                        entity_id: None,
-                    }],
-                ),
-                Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
-            };
-            self.debug_log(
-                "settings",
-                "save_syncable_settings_result",
-                &format!("success={}", syncable_envelope.success),
-            );
-            if !syncable_envelope.success {
-                let error_code = syncable_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
-                let message_key = syncable_envelope.message_key.as_deref().unwrap_or("");
-                let resolved_key = if !message_key.is_empty() {
-                    crate::backend::message_key_mapper::resolve_message_key(message_key).to_string()
-                } else {
-                    "error.other".to_string()
-                };
-                error_msg = Some(format!("{} ({})", resolved_key, error_code));
-            } else {
-                settings_updates.extend(setting_upserts(
-                    "sync",
-                    &serde_json::to_string(&syncable).unwrap_or_default(),
-                ));
-            }
-        } else {
-            error_msg = Some("Core 未初始化".to_string());
-        }
-
-        if let Some(msg) = error_msg {
-            self.set_error(&msg);
-            self.debug_error("settings", "save_local_settings_failed", &msg);
-            false
-        } else {
-            self.debug_log("settings", "save_local_settings_success", "");
-            // 设置也是全局搜索的数据源；只提交设置条目的增量更新，
-            // 让常驻搜索 worker 的索引立即反映保存后的名称/描述。
-            if !settings_updates.is_empty() {
-                self.search_bridge().apply_updates(settings_updates);
-            }
-            true
-        }
-    }
 }
