@@ -170,6 +170,14 @@ jobs:
       - name: Check HarmonyOS native bridge consistency
         run: python3 tools/check_harmony_native_bridge.py
 
+      # Issue #1072：迁到 CXX-Qt 的 QObject 有两类只在运行期/链接期才暴露的坑
+      # （漏 #[qinvokable]、漏登记 CxxQtBuilder::files），先用静态守卫拦住。
+      - name: Test Qt CXX-Qt surface guard
+        run: python3 tools/test_check_qt_cxxqt_surface.py
+
+      - name: Check Qt CXX-Qt migration surface
+        run: python3 tools/check_qt_cxxqt_surface.py
+
       - name: Android workflow contract tests
         run: python3 tools/test_android_workflow_contracts.py
 
