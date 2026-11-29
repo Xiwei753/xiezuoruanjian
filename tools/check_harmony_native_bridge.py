@@ -304,19 +304,17 @@ def check_napi_vs_arkts(harmony_root: str) -> List[Tuple[bool, str]]:
     results: List[Tuple[bool, str]] = []
 
     # 6a: 提取所有 napi_*.cpp 中注册的函数名
-    # #629 迁移后：napi_*.cpp 从 cpp/ 移到 cpp/corebridge/napi/，并新增 napi_editor_session.cpp。
-    # Issue #958：补上 napi_correction.cpp，否则校对域新函数完全不在守卫内。
+    # #629 迁移后：napi_*.cpp 从 cpp/ 移到 cpp/corebridge/napi/。
+    # Issue #958：补上 napi_correction.cpp，否则校对域函数完全不在守卫内。
+    # Issue #1072 之后：普通函数的 handler 与注册表由 tools/bridge_codegen 生成，
+    # 手写文件只剩生命周期/诊断（napi_lifecycle.cpp）与中文校对（napi_correction.cpp）。
+    # 注册名可能出现在生成文件或手写文件里，两处都要扫描。
     napi_files = [
         "napi_init.cpp",
-        "napi_app_state.cpp",
-        "napi_project.cpp",
-        "napi_chapter.cpp",
-        "napi_settings.cpp",
-        "napi_sync.cpp",
-        "napi_stats.cpp",
-        "napi_starmap.cpp",
-        "napi_editor_session.cpp",
+        "napi_lifecycle.cpp",
         "napi_correction.cpp",
+        "generated/napi_core_methods.inc",
+        "generated/napi_core_descriptors.inc",
     ]
     cpp_napi_dir = "entry/src/main/cpp/corebridge/napi"
     napi_content = ""
@@ -482,6 +480,45 @@ def check_c_header_vs_rust_ffi(harmony_root: str, core_root: str) -> List[Tuple[
 
 
 # ---------------------------------------------------------------------------
+# 检查 10: ArkTS 声明 vs 生成注册表（同一份生成结果的两个视图）
+# ---------------------------------------------------------------------------
+
+def check_generated_declarations_vs_registry(harmony_root: str) -> List[Tuple[bool, str]]:
+    """比较 NativeCoreExports.generated.ets 与 napi_core_descriptors.inc。
+
+    两者都由 tools/bridge_codegen 生成：注册表决定运行时可调用的方法名，
+    ArkTS 声明决定编译期可调用的方法名。任何一边手工改动都会让两边漂移，
+    因此这里要求集合完全相等（不是包含关系）。
+    """
+    results: List[Tuple[bool, str]] = []
+    descriptors_path = os.path.join(
+        harmony_root, "entry/src/main/cpp/corebridge/napi/generated/napi_core_descriptors.inc")
+    declarations_path = os.path.join(
+        harmony_root, "entry/src/main/ets/corebridge/native/NativeCoreExports.generated.ets")
+
+    descriptors = read_file(descriptors_path)
+    declarations = read_file(declarations_path)
+    if descriptors is None:
+        results.append((False, f"文件不存在: {descriptors_path}"))
+        return results
+    if declarations is None:
+        results.append((False, f"文件不存在: {declarations_path}"))
+        return results
+
+    registered = set(re.findall(r'\{"(native\w+)"', descriptors))
+    declared = set(re.findall(r"^\s+(native\w+)\s*\(", declarations, re.MULTILINE))
+
+    ok = registered == declared
+    if ok:
+        detail = f"注册表与 ArkTS 声明各 {len(registered)} 个方法，完全一致"
+    else:
+        detail = ("注册表有但声明缺失: {missing}; 声明有但注册表缺失: {extra}").format(
+            missing=sorted(registered - declared), extra=sorted(declared - registered))
+    results.append((ok, f"生成注册表与生成的 ArkTS 声明一致 — {detail}"))
+    return results
+
+
+# ---------------------------------------------------------------------------
 # 检查 8: README 不能写未接入 Rust Core / mock-only
 # ---------------------------------------------------------------------------
 
@@ -625,6 +662,7 @@ def main():
         ("7. C header vs Rust FFI", lambda hr: check_c_header_vs_rust_ffi(hr, core_root), harmony_root),
         ("8. README 不含 mock 声明", check_readme_no_mock_claims, harmony_root),
         ("9. ArkTS 相对 import 路径可解析", check_arkts_relative_imports_resolvable, harmony_root),
+        ("10. 生成注册表 vs 生成的 ArkTS 声明", check_generated_declarations_vs_registry, harmony_root),
     ]
 
     for title, check_fn, root in checks:

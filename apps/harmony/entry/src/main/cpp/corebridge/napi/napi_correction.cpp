@@ -775,25 +775,3 @@ static napi_value NativeCorrectionApply(napi_env env, napi_callback_info info) {
     }
     return correction_queue(env, call);
 }
-
-napi_property_descriptor* getCorrectionDescriptors(size_t* count) {
-    static const napi_property_descriptor kDesc[] = {
-        {"nativeCorrectionSetModelPath", nullptr, NativeCorrectionSetModelPath, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionGetResourceStatus", nullptr, NativeCorrectionGetResourceStatus, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionGetModelPathStatus", nullptr, NativeCorrectionGetModelPathStatus, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionCheckSegment", nullptr, NativeCorrectionCheckSegment, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionCheckEdits", nullptr, NativeCorrectionCheckEdits, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionApplyEdits", nullptr, NativeCorrectionApplyEdits, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionScanPending", nullptr, NativeCorrectionScanPending, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionCheckChapter", nullptr, NativeCorrectionCheckChapter, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionGetChapterSnapshot", nullptr, NativeCorrectionGetChapterSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionIgnore", nullptr, NativeCorrectionIgnore, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionAddDictionaryEntry", nullptr, NativeCorrectionAddDictionaryEntry, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionApply", nullptr, NativeCorrectionApply, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeCorrectionPrepareBundledModel", nullptr, NativeCorrectionPrepareBundledModel, nullptr, nullptr, nullptr, napi_default, nullptr},
-    };
-    *count = sizeof(kDesc) / sizeof(kDesc[0]);
-    napi_property_descriptor* out = new napi_property_descriptor[*count];
-    memcpy(out, kDesc, *count * sizeof(napi_property_descriptor));
-    return out;
-}

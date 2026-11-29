@@ -21,6 +21,19 @@ $PrebuiltDir = Join-Path $WorkspaceRoot "apps\harmony\entry\src\main\prebuilt\ar
 Write-Host "=== Sujian HarmonyOS FFI Build (Windows) ===" -ForegroundColor Cyan
 Write-Host ""
 
+# Issue #1072: Rust C ABI 导出签名是唯一来源，C header / 普通 NAPI handler /
+# 注册表 / ArkTS 声明由 tools/bridge_codegen 生成并在编译前重跑，
+# 避免手抄的三份声明与 Rust 接口漂移。
+Write-Host "Generating Harmony bridge declarations (tools/bridge_codegen)..."
+cargo run --quiet `
+    --manifest-path (Join-Path $WorkspaceRoot "tools\bridge_codegen\Cargo.toml") `
+    --target-dir (Join-Path $WorkspaceRoot "target\bridge_codegen") `
+    -- --repo $WorkspaceRoot
+if ($LASTEXITCODE -ne 0) {
+    throw "bridge_codegen failed with exit code $LASTEXITCODE"
+}
+Write-Host ""
+
 # Find OHOS NDK
 $NdkHome = $env:OHOS_NDK_HOME
 if (-not $NdkHome) {

@@ -1,6 +1,7 @@
 import nativeModule from 'libwriter_core.so'
 import { ResultEnvelope, ChangedEntity } from '../dto/ResultEnvelope'
 import { DecodeResult } from '../codec/CoreWireDecoders'
+import { NativeCoreExports } from './NativeCoreExports.generated'
 
 // Core `core/writer_core/src/api/envelope.rs` 的 ResultEnvelope 实际发出的 JSON 字段。
 // Core 使用 camelCase 序列化，包含 messageKey/messageArgs/rawError/warnings/changedPaths/changedEntities。
@@ -46,7 +47,7 @@ export class NativeCoreModule {
   private firstLoadFailureStage: string = ''
   private firstLoadFailureCause: string = ''
 
-  getNativeModule(): Record<string, Function> {
+  getNativeModule(): NativeCoreExports {
     if (!this.nativeModuleAvailable) {
       const detail = this.firstLoadFailureStage.length > 0
         ? `${this.firstLoadFailureStage}: ${this.firstLoadFailureCause}`
@@ -57,7 +58,7 @@ export class NativeCoreModule {
       this.markNativeUnavailable('import', 'nativeModule is null or undefined')
       throw new Error(`Native module is not available (import: nativeModule is null or undefined)`)
     }
-    return nativeModule as Record<string, Function>
+    return nativeModule as NativeCoreExports
   }
 
   /**

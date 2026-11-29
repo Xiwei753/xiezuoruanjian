@@ -44,6 +44,20 @@ echo "=== 素笺写作 HarmonyOS FFI 构建脚本 ==="
 echo ""
 
 # -----------------------------------------------------------------------------
+# 0. 生成桥接声明（C header / NAPI handler / 注册表 / ArkTS 声明，Issue #1072）
+# -----------------------------------------------------------------------------
+# `writer_core_*` 的 Rust C ABI 导出签名是唯一来源；普通 handler、注册表、
+# C 原型与 ArkTS 声明全部由 tools/bridge_codegen 生成，仓库里不再手抄。
+# 生成结果是入库产物（CI 静态守卫与干净检出都依赖它存在），这里在编译前重跑
+# 一次，保证 Rust 接口改动不会以「忘记同步三份声明」的形式漏到运行时。
+echo "生成鸿蒙桥接声明（tools/bridge_codegen）..."
+cargo run --quiet \
+    --manifest-path "$WORKSPACE_ROOT/tools/bridge_codegen/Cargo.toml" \
+    --target-dir "$WORKSPACE_ROOT/target/bridge_codegen" \
+    -- --repo "$WORKSPACE_ROOT"
+echo ""
+
+# -----------------------------------------------------------------------------
 # 1. 定位 HarmonyOS Native SDK 目录
 # -----------------------------------------------------------------------------
 detect_native_dir() {

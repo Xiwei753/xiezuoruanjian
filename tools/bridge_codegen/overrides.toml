@@ -1,0 +1,385 @@
+# 鸿蒙桥接生成器配置（Issue #1072）。
+#
+# 这里只登记「例外」，不登记全量函数清单：
+# - Rust 导出（`#[no_mangle] pub extern "C" fn writer_core_*`）默认自动生成为
+#   `nativeFooBar` 普通同步 handler + 注册项 + ArkTS 声明；
+# - 只有需要自定义 NAPI 生命周期、异步线程、资源回调，或历史 API 名称与机械
+#   映射不一致的函数才写进 `[[function]]`；
+# - 只有 C++ 实现、没有同名 Rust 导出的 native 方法写进 `[[cxx_only]]`。
+#
+# 生成物：
+#   apps/harmony/entry/src/main/cpp/corebridge/writer_core_bridge.h
+#   apps/harmony/entry/src/main/cpp/corebridge/napi/generated/napi_core_methods.inc
+#   apps/harmony/entry/src/main/cpp/corebridge/napi/generated/napi_core_descriptors.inc
+#   apps/harmony/entry/src/main/ets/corebridge/native/NativeCoreExports.generated.ets
+#
+# 重新生成：
+#   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+
+# ── 不暴露给 ArkTS 的 Rust 导出 ──
+#
+# 这些标识符仍保留在 C ABI 与生成的 header 里（平台内部入口 / 所有权辅助 /
+# 由其它导出取代的旧入口），只是不对 ArkTS 注册 native 方法。
+exclude = [
+  # 桌面初始化入口；鸿蒙走 writer_core_init_harmony。
+  "writer_core_init",
+  # 所有权辅助：生成的 handler 内部调用，不能暴露给 ArkTS。
+  "writer_core_free_string",
+  # 全量搜索旧入口与索引维护：ArkTS 只用 writer_core_global_search_page。
+  "writer_core_global_search",
+  "writer_core_rebuild_search_index",
+  "writer_core_enqueue_search_update",
+  "writer_core_get_search_index_status",
+  # 设备信息读写由 Core 内部完成，平台不直接调。
+  "writer_core_ensure_device_info",
+  "writer_core_load_device_info",
+  "writer_core_save_device_info",
+  # 星图导航/连接/批量 flush：鸿蒙端不经过 NAPI。
+  "writer_core_create_cross_canvas_edge",
+  "writer_core_enter_starmap_embed",
+  "writer_core_enter_starmap_portal",
+  "writer_core_exit_starmap_canvas",
+  "writer_core_jump_starmap_ancestor",
+  "writer_core_resolve_starmap_navigation",
+  "writer_core_list_starmap_connections",
+  "writer_core_flush_starmap_store",
+  "writer_core_flush_all_starmap_stores",
+  "writer_core_update_starmap_node",
+  # 校对词典查询与带 kind 的写入由 nativeCorrectionAddDictionaryEntry 覆盖。
+  "writer_core_get_correction_dictionary_entries",
+  "writer_core_add_correction_dictionary_entry_with_kind",
+  # 证明检查点列表：鸿蒙端由章节/星图证明包接口覆盖。
+  "writer_core_list_proof_checkpoints_json",
+  "writer_core_list_starmap_proof_checkpoints_json",
+  # 旧的分步同步入口被 perform_full_sync_with_options 取代。
+  "writer_core_perform_full_sync",
+  # 7 参数版清空入口：鸿蒙端一直用 save_chapter_versioned_json 的 clear 分支
+  # （见 [[aliases]]），这里不重复暴露第二个入口。
+  "writer_core_clear_chapter_versioned",
+  # 9 参数版保存由 JSON 版（nativeSaveChapterVersioned）取代，避免同名冲突。
+  "writer_core_save_chapter_versioned",
+]
+
+# ── 命名规则 ──
+#
+# `writer_core_` 前缀去掉后按 `_` 切词，词首字母大写直接拼接成 `nativeFooBar`；
+# 末尾的 `_json` 是传输细节，不进方法名。需要整词改写时写进 [name_words]。
+[name_words]
+starmap = "StarMap"
+starmaps = "StarMaps"
+
+# ── 自定义 handler（手写 C++，注册项与 ArkTS 声明仍自动生成）──
+#
+# 初始化/诊断/HiLog 涉及进程级资源、线程与回调；校对涉及 ONNX 模型资源与
+# 长任务线程池。它们的 ArkTS 方法声明与注册项和其它函数一样来自同一份生成结果，
+# 只是 handler 函数体保留在 napi_init.cpp / napi_correction.cpp。
+
+[[functions]]
+rust = "writer_core_init_harmony"
+napi = "nativeInit"
+custom = true
+handler = "NativeInit"
+
+[[functions]]
+rust = "writer_core_init_diagnostics"
+custom = true
+handler = "NativeInitDiagnostics"
+
+[[functions]]
+rust = "writer_core_set_diagnostics_config"
+custom = true
+handler = "NativeSetDiagnosticsConfig"
+
+[[functions]]
+rust = "writer_core_flush_diagnostics"
+custom = true
+handler = "NativeFlushDiagnostics"
+
+[[functions]]
+rust = "writer_core_clear_diagnostics"
+custom = true
+handler = "NativeClearDiagnostics"
+
+[[functions]]
+rust = "writer_core_export_diagnostics"
+custom = true
+handler = "NativeExportDiagnostics"
+
+[[functions]]
+rust = "writer_core_record_diagnostic_event_json"
+custom = true
+handler = "NativeRecordDiagnosticEvent"
+
+[[functions]]
+rust = "writer_core_get_load_status"
+custom = true
+handler = "NativeGetLoadStatus"
+
+[[functions]]
+rust = "writer_core_get_last_error"
+custom = true
+handler = "NativeGetLastError"
+
+[[functions]]
+rust = "writer_core_calculate_word_count"
+custom = true
+handler = "NativeCalculateWordCount"
+
+[[functions]]
+rust = "writer_core_update_network_state"
+custom = true
+handler = "NativeUpdateNetworkState"
+
+[[functions]]
+rust = "writer_core_is_ai_available"
+custom = true
+handler = "NativeIsAiAvailable"
+
+# 中文校对域：handler 在 napi_correction.cpp（ONNX 线程池 + rawfile 资源）。
+[[functions]]
+rust = "writer_core_set_correction_model_path"
+napi = "nativeCorrectionSetModelPath"
+custom = true
+handler = "NativeCorrectionSetModelPath"
+async = true
+
+[[functions]]
+rust = "writer_core_get_correction_resource_status"
+napi = "nativeCorrectionGetResourceStatus"
+custom = true
+handler = "NativeCorrectionGetResourceStatus"
+async = true
+
+[[functions]]
+rust = "writer_core_get_correction_model_path_status"
+napi = "nativeCorrectionGetModelPathStatus"
+custom = true
+handler = "NativeCorrectionGetModelPathStatus"
+async = true
+
+[[functions]]
+rust = "writer_core_check_correction_segment"
+napi = "nativeCorrectionCheckSegment"
+custom = true
+handler = "NativeCorrectionCheckSegment"
+async = true
+
+[[functions]]
+rust = "writer_core_check_correction_edits"
+napi = "nativeCorrectionCheckEdits"
+custom = true
+handler = "NativeCorrectionCheckEdits"
+async = true
+
+[[functions]]
+rust = "writer_core_apply_correction_edits"
+napi = "nativeCorrectionApplyEdits"
+custom = true
+handler = "NativeCorrectionApplyEdits"
+async = true
+
+[[functions]]
+rust = "writer_core_scan_correction_pending"
+napi = "nativeCorrectionScanPending"
+custom = true
+handler = "NativeCorrectionScanPending"
+async = true
+
+[[functions]]
+rust = "writer_core_check_correction_chapter"
+napi = "nativeCorrectionCheckChapter"
+custom = true
+handler = "NativeCorrectionCheckChapter"
+async = true
+
+[[functions]]
+rust = "writer_core_get_correction_chapter_snapshot"
+napi = "nativeCorrectionGetChapterSnapshot"
+custom = true
+handler = "NativeCorrectionGetChapterSnapshot"
+async = true
+
+[[functions]]
+rust = "writer_core_ignore_correction"
+napi = "nativeCorrectionIgnore"
+custom = true
+handler = "NativeCorrectionIgnore"
+async = true
+
+[[functions]]
+rust = "writer_core_add_correction_dictionary_entry"
+napi = "nativeCorrectionAddDictionaryEntry"
+custom = true
+handler = "NativeCorrectionAddDictionaryEntry"
+async = true
+
+[[functions]]
+rust = "writer_core_apply_correction"
+napi = "nativeCorrectionApply"
+custom = true
+handler = "NativeCorrectionApply"
+async = true
+
+# ── 走 Node-API async work 的函数 ──
+#
+# 生成的 handler 在 JS 线程读完参数、把 C ABI 调用排到线程池，返回 Promise。
+# JSON 返回型 resolve ResultEnvelope 字符串；bool 返回型 resolve true / reject。
+
+# 设置：本地/可同步设置读写要落盘。
+[[functions]]
+rust = "writer_core_load_local_settings"
+async = true
+
+[[functions]]
+rust = "writer_core_save_local_settings"
+async = true
+
+[[functions]]
+rust = "writer_core_load_syncable_settings"
+async = true
+
+[[functions]]
+rust = "writer_core_save_syncable_settings"
+async = true
+
+# 同步：配置/凭据/状态读写与整轮同步都不在 ArkUI 线程跑。
+[[functions]]
+rust = "writer_core_load_sync_config"
+async = true
+
+[[functions]]
+rust = "writer_core_save_sync_config"
+async = true
+
+[[functions]]
+rust = "writer_core_full_sync_dry_run"
+napi = "nativeSyncDryRun"
+async = true
+
+[[functions]]
+rust = "writer_core_full_sync_diagnostics"
+napi = "nativeSyncDiagnostics"
+async = true
+
+[[functions]]
+rust = "writer_core_perform_full_sync_with_options"
+napi = "nativePerformSync"
+async = true
+
+[[functions]]
+rust = "writer_core_load_app_sync_state"
+async = true
+
+[[functions]]
+rust = "writer_core_save_app_sync_state"
+async = true
+
+[[functions]]
+rust = "writer_core_load_sync_secrets"
+async = true
+
+[[functions]]
+rust = "writer_core_save_sync_secrets"
+async = true
+
+[[functions]]
+rust = "writer_core_load_full_sync_state"
+async = true
+
+[[functions]]
+rust = "writer_core_sync_has_pending_mutations"
+async = true
+
+[[functions]]
+rust = "writer_core_load_latest_full_sync_report"
+async = true
+
+[[functions]]
+rust = "writer_core_list_all_sync_conflicts"
+async = true
+
+[[functions]]
+rust = "writer_core_load_sync_conflict_preview"
+async = true
+
+[[functions]]
+rust = "writer_core_resolve_sync_conflict"
+async = true
+
+# 章节：版本 CAS 保存与冲突材料写入包含磁盘 I/O。
+[[functions]]
+rust = "writer_core_save_chapter_versioned_json"
+napi = "nativeSaveChapterVersioned"
+async = true
+
+[[functions]]
+rust = "writer_core_write_editor_conflict_material_json"
+napi = "nativeWriteEditorConflictMaterial"
+async = true
+
+# 统计：聚合/记录都要读合并后的事件库。
+[[functions]]
+rust = "writer_core_get_writing_stats_explorer"
+async = true
+
+[[functions]]
+rust = "writer_core_get_writing_stats_heatmap"
+async = true
+
+[[functions]]
+rust = "writer_core_record_editor_change_stats"
+async = true
+
+[[functions]]
+rust = "writer_core_build_editor_proof_batch_json"
+async = true
+
+[[functions]]
+rust = "writer_core_record_writing_activity_segment"
+async = true
+
+# 搜索：全库扫描放线程池。
+[[functions]]
+rust = "writer_core_global_search_page"
+async = true
+
+# ── 历史 API 别名（同一 Rust 入口，多个 ArkTS 方法名）──
+#
+# ArkTS 方法名保持当前契约：nativeClearChapterVersioned 一直传带 `clear: true`
+# 的 payload，由 Core 的 save_chapter_versioned_json 内部走清空分支。
+[[aliases]]
+rust = "writer_core_save_chapter_versioned_json"
+napi = "nativeClearChapterVersioned"
+async = true
+
+# ── 只有 C++ 实现、没有 Rust 导出的 native 方法 ──
+
+[[cxx_only]]
+napi = "nativeGetHilogSnapshot"
+handler = "NativeGetHilogSnapshot"
+returns = "string"
+
+[[cxx_only]]
+napi = "nativeClearHilogSnapshot"
+handler = "NativeClearHilogSnapshot"
+returns = "number"
+
+[[cxx_only]]
+napi = "nativeGetHilogCaptureStats"
+handler = "NativeGetHilogCaptureStats"
+returns = "string"
+
+# 内置纠错模型：rawfile → 沙箱分块拷贝 + SHA-256 校验，资源管理器句柄由
+# JS 线程创建/释放（Issue #985/#958），只能在 C++ 侧实现。
+[[cxx_only]]
+napi = "nativeCorrectionPrepareBundledModel"
+handler = "NativeCorrectionPrepareBundledModel"
+async = true
+returns = "string"
+params = [
+  { name = "resourceManager", ty = "Object" },
+  { name = "rawFileName", ty = "string" },
+  { name = "destinationPath", ty = "string" },
+  { name = "expectedSize", ty = "number" },
+  { name = "expectedSha256", ty = "string" },
+]

@@ -1,0 +1,22 @@
+[package]
+name = "bridge_codegen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "素笺桥接生成器：以 Rust C ABI 导出签名为唯一来源，生成鸿蒙 C header、普通 NAPI handler/注册表与 ArkTS 原生声明"
+
+# Issue #1072：这是仓库本地工具，不进 cargo workspace —— 保持主干 Cargo.lock
+# 不受生成器依赖影响，独立解析自己的依赖。运行方式：
+#   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+[workspace]
+
+[[bin]]
+name = "bridge_codegen"
+path = "src/main.rs"
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+serde = { version = "1", features = ["derive"] }
+syn = { version = "2", features = ["full"] }
+toml = "0.8"

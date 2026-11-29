@@ -1,0 +1,676 @@
+// ── Core 生命周期 / 诊断 / HiLog 采集 NAPI handlers ──
+//
+// 由 napi_init.cpp include。这些 handler 管的是进程级资源与回调，不属于「普通
+// 参数搬运」，因此保留手写实现（overrides.toml 里登记为 custom）：
+//
+// - 初始化：writer_core_init_harmony，注入 PlatformServices；
+// - 诊断：日志目录、配置、导出、结构化事件；
+// - HiLog 采集：进程级 callback + 有界记录队列 + 统计快照；
+// - ONNX Runtime 动态库路径探测（dladdr）。
+//
+// 普通函数（作品/章节/星图/同步/统计/编辑 session 等）的 handler 由
+// tools/bridge_codegen 生成，注册项统一在 generated/napi_core_descriptors.inc。
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <dlfcn.h>
+#include <mutex>
+#include <string>
+#include <unistd.h>
+
+#include <hilog/log.h>
+#include <napi/native_api.h>
+
+#include "writer_core_bridge.h"
+#include "napi_args.h"
+
+// ── HiLog 有界记录队列 + Callback ──
+//
+// 通过 OH_LOG_SetCallback 注册回调，将进程内所有 HiLog 日志按「整条记录」写入有界队列。
+// NativeGetHilogSnapshot 返回队列内容，供诊断导出使用。
+// 队列按记录字节总量上限 256KB，满时整条淘汰最旧记录（不切半条/半字符），防止内存无限增长。
+//
+// 每条记录携带采集时刻的墙钟毫秒（captureTimeMs，是回调收到该条日志的时间，
+// 不是内核 HiLog 原始时间戳）、pid/tid、level、type、domain、tag 与 message，
+// 以及是否被截断的标记。回调内只做内存写入：不做文件 IO、不调用 Rust、
+// 不再调用 HiLog（否则会递归回到自身）。
+
+static constexpr size_t HILOG_BUFFER_SIZE = 256 * 1024;
+// 单条记录格式化上限：超出时按上限截断并标记 truncated。
+static constexpr size_t HILOG_LINE_SIZE = 4096;
+// 截断标记（含换行，替换行尾，保证记录仍以换行结束）。
+static constexpr const char* HILOG_TRUNCATION_MARKER = " [truncated]\n";
+
+static std::deque<std::string> hilog_records;  // 有界记录队列，按整条记录淘汰
+static size_t hilog_retained_bytes = 0;        // 队列中记录的总字节数
+static bool hilog_callback_registered = false;
+static std::mutex hilog_mutex;
+
+// HiLog 采集统计（全部在 hilog_mutex 保护下读写）。
+static uint64_t hilog_captured_records = 0;     // 已追加的记录数
+static uint64_t hilog_overwritten_records = 0;  // 因回绕被覆盖的记录数
+static uint64_t hilog_truncated_records = 0;    // 被截断的记录数
+static uint64_t hilog_capture_start_ms = 0;     // 首条采集记录的墙钟毫秒（0 = 未采集）
+static uint64_t hilog_capture_end_ms = 0;       // 末条采集记录的墙钟毫秒（0 = 未采集）
+
+// 当前墙钟毫秒（CLOCK_REALTIME）。回调内不抛异常，失败时返回 0。
+static uint64_t HilogNowMs() {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) {
+        return 0;
+    }
+    return static_cast<uint64_t>(ts.tv_sec) * 1000ULL
+        + static_cast<uint64_t>(ts.tv_nsec) / 1000000ULL;
+}
+
+// 把长度回退到最后一个完整 UTF-8 序列边界，避免截断留下半个字符。
+// 只做内存扫描，不分配。
+static size_t HilogUtf8SafeLen(const char* s, size_t len) {
+    if (len == 0) {
+        return 0;
+    }
+    size_t back = 0;
+    while (back < 3 && back < len
+           && (static_cast<unsigned char>(s[len - 1 - back]) & 0xC0) == 0x80) {
+        ++back;
+    }
+    if (back >= len) {
+        return len;  // 全是续字节，无法定位首字节，保守返回原长度
+    }
+    unsigned char lead = static_cast<unsigned char>(s[len - 1 - back]);
+    size_t seq_len = 0;
+    if (lead < 0x80) {
+        seq_len = 1;
+    } else if ((lead & 0xE0) == 0xC0) {
+        seq_len = 2;
+    } else if ((lead & 0xF0) == 0xE0) {
+        seq_len = 3;
+    } else if ((lead & 0xF8) == 0xF0) {
+        seq_len = 4;
+    }
+    if (seq_len == 0) {
+        return len;  // 非法首字节，交给上层处理
+    }
+    size_t seen = back + 1;  // 首字节 + 已观察到的续字节
+    if (seen >= seq_len) {
+        return len;  // 序列完整
+    }
+    return len - seen;  // 不完整，回退整段
+}
+
+// HiLog callback — 接收进程内所有 HiLog 日志，格式化后写入环形缓冲区。
+// LogCallback 签名: void(const LogType, const LogLevel, const unsigned int, const char*, const char*)
+static void HilogCallback(const LogType type, const LogLevel level, const unsigned int domain,
+                          const char *tag, const char *msg) {
+    std::lock_guard<std::mutex> lock(hilog_mutex);
+
+    const uint64_t capture_time_ms = HilogNowMs();
+
+    const char *level_str;
+    switch (level) {
+        case LOG_DEBUG: level_str = "D"; break;
+        case LOG_INFO:  level_str = "I"; break;
+        case LOG_WARN:  level_str = "W"; break;
+        case LOG_ERROR: level_str = "E"; break;
+        case LOG_FATAL: level_str = "F"; break;
+        default:        level_str = "U"; break;
+    }
+
+    char line[HILOG_LINE_SIZE];
+    // snprintf 截断时返回"本该写入的长度"，据此判断是否截断。
+    int needed = snprintf(line, sizeof(line),
+                          "[%llu %s type=%d 0x%04X %s pid=%d tid=%d] %s\n",
+                          static_cast<unsigned long long>(capture_time_ms),
+                          level_str,
+                          static_cast<int>(type),
+                          domain,
+                          tag ? tag : "",
+                          static_cast<int>(getpid()),
+                          static_cast<int>(gettid()),
+                          msg ? msg : "");
+    if (needed < 0) {
+        return;
+    }
+
+    const bool truncated = static_cast<size_t>(needed) >= sizeof(line);
+    size_t write_len = truncated ? sizeof(line) - 1 : static_cast<size_t>(needed);
+
+    if (truncated) {
+        const size_t marker_len = strlen(HILOG_TRUNCATION_MARKER);
+        // 为标记预留空间，并把正文回退到 UTF-8 边界
+        write_len = std::min(write_len, sizeof(line) - marker_len);
+        write_len = HilogUtf8SafeLen(line, write_len);
+        memcpy(line + write_len, HILOG_TRUNCATION_MARKER, marker_len);
+        write_len += marker_len;
+    }
+    if (write_len == 0) {
+        return;
+    }
+    std::string record(line, write_len);
+    // 缓冲满时按整条记录淘汰最旧记录，保证快照永远从完整日志行开始。
+    while (hilog_retained_bytes + record.size() > HILOG_BUFFER_SIZE && !hilog_records.empty()) {
+        hilog_retained_bytes -= hilog_records.front().size();
+        hilog_records.pop_front();
+        hilog_overwritten_records += 1;
+    }
+    hilog_retained_bytes += record.size();
+    hilog_records.push_back(std::move(record));
+
+    // 统计：时间窗以"采集时刻"为准
+    if (hilog_capture_start_ms == 0) {
+        hilog_capture_start_ms = capture_time_ms;
+    }
+    hilog_capture_end_ms = capture_time_ms;
+    hilog_captured_records += 1;
+    if (truncated) {
+        hilog_truncated_records += 1;
+    }
+}
+
+// 注册 HiLog callback — 幂等，多次调用不重复注册。
+static void RegisterHilogCallback() {
+    if (hilog_callback_registered) {
+        return;
+    }
+    OH_LOG_SetCallback(HilogCallback);
+    hilog_callback_registered = true;
+}
+
+// ── Core lifecycle ──
+
+// NativeInit: Initialize core with Harmony-specific PlatformServices injection.
+//   Accepts 9 arguments: app_data_root, files_dir, cache_dir, device_id, app_version,
+//   locale, timezone, is_connected, is_metered. 只传第 1 个参数时其余按
+//   null/0 传入，由 Rust 侧套默认值。
+//   Returns int32 status code:
+//     0 = success
+//     -1 = app_data_root is null
+//     -2 = invalid UTF-8
+//     -4 = bootstrap failed
+//   字符串参数非法（非字符串/内嵌 NUL/分配失败）抛 INVALID_ARGUMENT，不伪造状态码。
+static napi_value NativeInit(napi_env env, napi_callback_info info) {
+    size_t argc = 9;
+    napi_value args[9] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    if (argc < 1) {
+        OH_LOG_ERROR(LOG_APP, "NativeInit: expected at least 1 argument (app_data_root), got %{public}zu", argc);
+        return napi_arg_throw_invalid(env, "Expected at least 1 argument: app_data_root");
+    }
+
+    // 路径/设备信息按实际长度读取，不再往固定 2048/256 缓冲里复制后截断；
+    // 任一字符串参数类型不符/含内嵌 NUL/分配失败都直接失败。
+    char* app_data_root = nullptr;
+    char* files_dir = nullptr;
+    char* cache_dir = nullptr;
+    char* device_id = nullptr;
+    char* app_version = nullptr;
+    char* locale = nullptr;
+    char* timezone = nullptr;
+
+    const bool args_ok =
+        napi_arg_get_string(env, args[0], &app_data_root)
+        && (argc < 2 || napi_arg_get_string(env, args[1], &files_dir))
+        && (argc < 3 || napi_arg_get_string(env, args[2], &cache_dir))
+        && (argc < 4 || napi_arg_get_string(env, args[3], &device_id))
+        && (argc < 5 || napi_arg_get_string(env, args[4], &app_version))
+        && (argc < 6 || napi_arg_get_string(env, args[5], &locale))
+        && (argc < 7 || napi_arg_get_string(env, args[6], &timezone));
+    if (!args_ok || app_data_root == nullptr) {
+        delete[] app_data_root;
+        delete[] files_dir;
+        delete[] cache_dir;
+        delete[] device_id;
+        delete[] app_version;
+        delete[] locale;
+        delete[] timezone;
+        return napi_arg_throw_invalid(env, "Invalid string argument for nativeInit");
+    }
+
+    // Optional non-string arguments keep their default; a non-number is treated as
+    // "unknown" (-1), not as a fabricated online state.
+    int32_t is_connected = -1;  // 未知（未提供时不得伪造成在线）
+    int32_t is_metered = -1;    // 未知
+    if (argc >= 8) {
+        napi_get_value_int32(env, args[7], &is_connected);
+    }
+    if (argc >= 9) {
+        napi_get_value_int32(env, args[8], &is_metered);
+    }
+
+    OH_LOG_INFO(LOG_APP, "NativeInit: calling writer_core_init_harmony with app_data_root='%{public}s' (argc=%{public}zu, is_connected=%{public}d, is_metered=%{public}d)",
+                app_data_root, argc, is_connected, is_metered);
+    int32_t result = writer_core_init_harmony(app_data_root, files_dir, cache_dir,
+                                               device_id, app_version, locale, timezone,
+                                               is_connected, is_metered);
+    OH_LOG_INFO(LOG_APP, "NativeInit: writer_core_init_harmony returned %{public}d", result);
+
+    if (result != 0) {
+        OH_LOG_ERROR(LOG_APP, "NativeInit: FAILED with code %{public}d (app_data_root='%{public}s')", result, app_data_root);
+    }
+
+    delete[] app_data_root;
+    delete[] files_dir;
+    delete[] cache_dir;
+    delete[] device_id;
+    delete[] app_version;
+    delete[] locale;
+    delete[] timezone;
+
+    napi_value ret;
+    napi_create_int32(env, result, &ret);
+    return ret;
+}
+
+// NativeUpdateNetworkState: Update the Core's cached network state from the platform's
+//   current query result. Three-state ints: 1 = yes, 0 = no, -1 = unknown (clears the
+//   cached state, never fabricates online). Returns the Core status code (0 on success).
+static napi_value NativeUpdateNetworkState(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    int32_t is_connected = -1;
+    int32_t is_metered = -1;
+    if (argc >= 1) {
+        napi_get_value_int32(env, args[0], &is_connected);
+    }
+    if (argc >= 2) {
+        napi_get_value_int32(env, args[1], &is_metered);
+    }
+
+    int32_t result = writer_core_update_network_state(is_connected, is_metered);
+    OH_LOG_INFO(LOG_APP,
+                "NativeUpdateNetworkState: is_connected=%{public}d is_metered=%{public}d returned %{public}d",
+                is_connected, is_metered, result);
+
+    napi_value ret;
+    napi_create_int32(env, result, &ret);
+    return ret;
+}
+
+// NativeGetLoadStatus: Returns current core load status as JSON string, or null on failure.
+static napi_value NativeGetLoadStatus(napi_env env, napi_callback_info /*info*/) {
+    char* status_json = writer_core_get_load_status();
+    if (status_json == nullptr) {
+        napi_value null_val;
+        napi_get_null(env, &null_val);
+        return null_val;
+    }
+
+    napi_value result;
+    napi_status create_status = napi_create_string_utf8(env, status_json, strlen(status_json), &result);
+    writer_core_free_string(status_json);
+    if (create_status != napi_ok) {
+        return ThrowNapiStringError(env, "Failed to create load status JSON string");
+    }
+    return result;
+}
+
+// NativeInitDiagnostics: Initialize diagnostics backend. Returns int32 status code:
+//   0 = success
+//   -1 = any argument is null
+//   -2 = any argument contains invalid UTF-8
+//   -3 = local settings could not be read/parsed
+//   字符串参数非法（非字符串/内嵌 NUL/分配失败）抛 INVALID_ARGUMENT。
+// Arguments: logDir, appDataRoot, deviceId, appVersion, buildKey, locale, timezone (all strings).
+// session_id is generated inside Rust; enabled/verbose are read from the Core LocalSettings
+// under appDataRoot (settings.local.json), not hardcoded.
+static napi_value NativeInitDiagnostics(napi_env env, napi_callback_info info) {
+    size_t argc = 7;
+    napi_value args[7] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    if (argc < 7) {
+        OH_LOG_ERROR(LOG_APP, "NativeInitDiagnostics: expected 7 arguments, got %{public}zu", argc);
+        return napi_arg_throw_invalid(env,
+            "Expected 7 arguments: logDir, appDataRoot, deviceId, appVersion, buildKey, locale, timezone");
+    }
+
+    // 全部字符串按实际长度读取；app_data_root 是设置文件所在的数据根路径，
+    // 绝不能把截断路径或空路径交给 Rust 去读 settings.local.json。
+    char* log_dir = nullptr;
+    char* app_data_root = nullptr;
+    char* device_id = nullptr;
+    char* app_version = nullptr;
+    char* build_key = nullptr;
+    char* locale = nullptr;
+    char* timezone = nullptr;
+    const bool args_ok =
+        napi_arg_get_string(env, args[0], &log_dir)
+        && napi_arg_get_string(env, args[1], &app_data_root)
+        && napi_arg_get_string(env, args[2], &device_id)
+        && napi_arg_get_string(env, args[3], &app_version)
+        && napi_arg_get_string(env, args[4], &build_key)
+        && napi_arg_get_string(env, args[5], &locale)
+        && napi_arg_get_string(env, args[6], &timezone);
+    if (!args_ok || app_data_root == nullptr || app_data_root[0] == '\0') {
+        OH_LOG_ERROR(LOG_APP, "NativeInitDiagnostics: invalid string argument or empty appDataRoot");
+        delete[] log_dir;
+        delete[] app_data_root;
+        delete[] device_id;
+        delete[] app_version;
+        delete[] build_key;
+        delete[] locale;
+        delete[] timezone;
+        return napi_arg_throw_invalid(env, "Invalid string argument for nativeInitDiagnostics");
+    }
+
+    // RegisterHilogCallback() 已移至 NAPI Init() 开头，在模块加载时完成注册，
+    // 此处不再重复调用。
+
+    OH_LOG_INFO(LOG_APP, "NativeInitDiagnostics: calling writer_core_init_diagnostics with logDir='%{public}s' appDataRoot='%{public}s'", log_dir, app_data_root);
+    int32_t result = writer_core_init_diagnostics(log_dir, app_data_root, device_id, app_version, build_key, locale, timezone);
+    OH_LOG_INFO(LOG_APP, "NativeInitDiagnostics: writer_core_init_diagnostics returned %{public}d", result);
+
+    if (result != 0) {
+        OH_LOG_ERROR(LOG_APP, "NativeInitDiagnostics: FAILED with code %{public}d", result);
+    }
+
+    delete[] log_dir;
+    delete[] app_data_root;
+    delete[] device_id;
+    delete[] app_version;
+    delete[] build_key;
+    delete[] locale;
+    delete[] timezone;
+
+    napi_value ret;
+    napi_create_int32(env, result, &ret);
+    return ret;
+}
+
+// NativeSetDiagnosticsConfig: Update diagnostics config at runtime. Returns int32 status code:
+//   0 = success
+// Arguments: enabled (int32, non-zero = true), verbose (int32, non-zero = true).
+static napi_value NativeSetDiagnosticsConfig(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    if (argc < 2) {
+        OH_LOG_ERROR(LOG_APP, "NativeSetDiagnosticsConfig: expected 2 arguments, got %{public}zu", argc);
+        return napi_arg_throw_invalid(env, "Expected 2 arguments: enabled, verbose");
+    }
+
+    int32_t enabled = 0;
+    int32_t verbose = 0;
+    napi_get_value_int32(env, args[0], &enabled);
+    napi_get_value_int32(env, args[1], &verbose);
+
+    int32_t result = writer_core_set_diagnostics_config(enabled, verbose);
+
+    napi_value ret;
+    napi_create_int32(env, result, &ret);
+    return ret;
+}
+
+// NativeFlushDiagnostics: Flush diagnostics logs to disk. Returns int32 status code:
+//   0 = success, -1 = flush failed.
+static napi_value NativeFlushDiagnostics(napi_env env, napi_callback_info /*info*/) {
+    int32_t result = writer_core_flush_diagnostics();
+
+    napi_value ret;
+    napi_create_int32(env, result, &ret);
+    return ret;
+}
+
+// NativeClearDiagnostics: Clear diagnostics log files. Returns int32 status code:
+//   0 = success, -1 = clear failed.
+static napi_value NativeClearDiagnostics(napi_env env, napi_callback_info /*info*/) {
+    int32_t result = writer_core_clear_diagnostics();
+
+    napi_value ret;
+    napi_create_int32(env, result, &ret);
+    return ret;
+}
+
+// NativeRecordDiagnosticEvent: Record one structured diagnostic event.
+//   Returns int32 status code:
+//     0 = success, -1 = null pointer, -2 = invalid UTF-8, -3 = JSON parse failure,
+//     -4 = core record failure.
+// Arguments: payload_json (string, JSON object
+//   { level, origin, event, target, message?, fields:[{key,value}] }).
+//
+// 注意：这里刻意不调用 OH_LOG_* 记录事件内容，避免诊断事件被 HiLog callback
+// 再次捕获形成回环，也避免每条事件都产生一条 HiLog 垃圾。
+static napi_value NativeRecordDiagnosticEvent(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    if (argc < 1) {
+        OH_LOG_ERROR(LOG_APP, "NativeRecordDiagnosticEvent: expected 1 argument, got %{public}zu", argc);
+        return napi_arg_throw_invalid(env, "Expected 1 argument: payload_json");
+    }
+
+    // 诊断事件 JSON 同样走统一长度读取；非字符串/内嵌 NUL/分配失败直接失败，
+    // 不能把空 payload 当成合法 JSON 继续记录。
+    char* payload = nullptr;
+    if (!napi_arg_get_string(env, args[0], &payload) || payload == nullptr) {
+        delete[] payload;
+        OH_LOG_ERROR(LOG_APP, "NativeRecordDiagnosticEvent: invalid payload_json argument");
+        return napi_arg_throw_invalid(env, "Invalid payload_json argument");
+    }
+
+    int32_t result = writer_core_record_diagnostic_event_json(payload);
+    delete[] payload;
+
+    napi_value ret;
+    napi_create_int32(env, result, &ret);
+    return ret;
+}
+
+// NativeExportDiagnostics: Export diagnostics to a zip file. Returns string:
+//   - On success: the zip file path
+//   - On failure: a JSON error envelope string
+// Arguments: output_dir (string), attachments_json (string, JSON array of
+//   { relative_path: string, content: string (base64) }).
+static napi_value NativeExportDiagnostics(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    if (argc < 2) {
+        OH_LOG_ERROR(LOG_APP, "NativeExportDiagnostics: expected 2 arguments, got %{public}zu", argc);
+        // 该 handler 的返回值是字符串路径或 JSON 错误信封，参数错误也返回信封。
+        return napi_arg_invalid_result(env);
+    }
+
+    // 目录与 attachments JSON 走统一长度读取，失败直接 INVALID_ARGUMENT，
+    // 不再按固定/未校验的读取继续导出。
+    char* output_dir = nullptr;
+    char* attachments_json = nullptr;
+    if (!napi_arg_get_string(env, args[0], &output_dir)
+        || !napi_arg_get_string(env, args[1], &attachments_json)
+        || output_dir == nullptr
+        || attachments_json == nullptr) {
+        delete[] output_dir;
+        delete[] attachments_json;
+        OH_LOG_ERROR(LOG_APP, "NativeExportDiagnostics: invalid string argument");
+        return napi_arg_invalid_result(env);
+    }
+
+    char* zip_path = writer_core_export_diagnostics(output_dir, attachments_json);
+
+    delete[] output_dir;
+    delete[] attachments_json;
+
+    if (zip_path == nullptr) {
+        // Return error JSON envelope
+        napi_value err;
+        if (napi_create_string_utf8(env, "{\"success\":false,\"errorCode\":\"EXPORT_FAILED\"}",
+                                    NAPI_AUTO_LENGTH, &err) != napi_ok) {
+            return ThrowNapiStringError(env, "Failed to create export error JSON string");
+        }
+        return err;
+    }
+
+    // Return zip path string, then free the core-allocated char*
+    napi_value result;
+    napi_status create_status = napi_create_string_utf8(env, zip_path, strlen(zip_path), &result);
+    writer_core_free_string(zip_path);
+    if (create_status != napi_ok) {
+        return ThrowNapiStringError(env, "Failed to create export path string");
+    }
+    return result;
+}
+
+// NativeGetLastError: Returns last error message, or empty string if none.
+static napi_value NativeGetLastError(napi_env env, napi_callback_info /*info*/) {
+    char* err = writer_core_get_last_error();
+    if (err == nullptr) {
+        napi_value empty;
+        if (napi_create_string_utf8(env, "", NAPI_AUTO_LENGTH, &empty) != napi_ok) {
+            return ThrowNapiStringError(env, "Failed to create empty string");
+        }
+        return empty;
+    }
+
+    napi_value result;
+    napi_status create_status = napi_create_string_utf8(env, err, strlen(err), &result);
+    writer_core_free_string(err);
+    if (create_status != napi_ok) {
+        return ThrowNapiStringError(env, "Failed to create last error string");
+    }
+    return result;
+}
+
+// NativeCalculateWordCount: Returns word count for the given text (int32).
+static napi_value NativeCalculateWordCount(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+
+    if (argc < 1) {
+        return napi_arg_throw_invalid(env, "Expected 1 argument: text");
+    }
+
+    // 正文同样走统一长度读取，避免把截断文本当完整正文计数。
+    char* text = nullptr;
+    if (!napi_arg_get_string(env, args[0], &text) || text == nullptr) {
+        delete[] text;
+        return napi_arg_throw_invalid(env, "Invalid text argument");
+    }
+
+    int32_t count = writer_core_calculate_word_count(text);
+    delete[] text;
+
+    napi_value result;
+    napi_create_int32(env, count, &result);
+    return result;
+}
+
+// NativeGetHilogSnapshot: 返回当前有界记录队列中的 HiLog 内容字符串。
+//   如果 callback 未注册或队列为空，返回空字符串。
+static napi_value NativeGetHilogSnapshot(napi_env env, napi_callback_info /*info*/) {
+    std::lock_guard<std::mutex> lock(hilog_mutex);
+
+    napi_value result;
+    if (hilog_records.empty()) {
+        if (napi_create_string_utf8(env, "", NAPI_AUTO_LENGTH, &result) != napi_ok) {
+            return ThrowNapiStringError(env, "Failed to create empty hilog snapshot");
+        }
+        return result;
+    }
+
+    std::string snapshot;
+    snapshot.reserve(hilog_retained_bytes);
+    for (const std::string& record : hilog_records) {
+        snapshot += record;
+    }
+    if (napi_create_string_utf8(env, snapshot.c_str(), snapshot.size(), &result) != napi_ok) {
+        return ThrowNapiStringError(env, "Failed to create hilog snapshot string");
+    }
+    return result;
+}
+
+// NativeClearHilogSnapshot: 清空 HiLog 有界记录队列。返回 int32 状态码：
+//   0 = 成功
+// 同时重置采集统计与时间窗（registered 保持不变，代表 callback 注册状态而非内容）。
+static napi_value NativeClearHilogSnapshot(napi_env env, napi_callback_info /*info*/) {
+    std::lock_guard<std::mutex> lock(hilog_mutex);
+    hilog_records.clear();
+    hilog_retained_bytes = 0;
+    hilog_captured_records = 0;
+    hilog_overwritten_records = 0;
+    hilog_truncated_records = 0;
+    hilog_capture_start_ms = 0;
+    hilog_capture_end_ms = 0;
+
+    napi_value ret;
+    napi_create_int32(env, 0, &ret);
+    return ret;
+}
+
+// NativeGetHilogCaptureStats: 返回 HiLog 采集统计的 JSON 字符串。
+//   {"registered":bool,"capturedRecords":N,"overwrittenRecords":N,
+//    "truncatedRecords":N,"capturedStartMs":N,"capturedEndMs":N}
+//   用于解释 hilog.txt 为空的原因（callback 未注册 / 确实无日志 / 已被 clear）。
+static napi_value NativeGetHilogCaptureStats(napi_env env, napi_callback_info /*info*/) {
+    std::lock_guard<std::mutex> lock(hilog_mutex);
+
+    char json[256];
+    int len = snprintf(json, sizeof(json),
+        "{\"registered\":%s,\"capturedRecords\":%llu,\"overwrittenRecords\":%llu,"
+        "\"truncatedRecords\":%llu,\"capturedStartMs\":%llu,\"capturedEndMs\":%llu}",
+        hilog_callback_registered ? "true" : "false",
+        static_cast<unsigned long long>(hilog_captured_records),
+        static_cast<unsigned long long>(hilog_overwritten_records),
+        static_cast<unsigned long long>(hilog_truncated_records),
+        static_cast<unsigned long long>(hilog_capture_start_ms),
+        static_cast<unsigned long long>(hilog_capture_end_ms));
+    if (len < 0) {
+        len = 0;
+    }
+    size_t json_len = std::min(static_cast<size_t>(len), sizeof(json) - 1);
+
+    napi_value result;
+    if (napi_create_string_utf8(env, json, json_len, &result) != napi_ok) {
+        return ThrowNapiStringError(env, "Failed to create hilog capture stats JSON string");
+    }
+    return result;
+}
+
+// ── Misc ──
+
+static napi_value NativeIsAiAvailable(napi_env env, napi_callback_info /*info*/) {
+    int32_t available = writer_core_is_ai_available();
+    napi_value result;
+    napi_create_int32(env, available, &result);
+    return result;
+}
+
+// 将随 HAP 交付的 libonnxruntime.so 绝对路径交给 Rust 的 load-dynamic 初始化。
+// libwriter_core.so 与 libonnxruntime.so 位于同一 native 库目录；用 dladdr
+// 取得本模块所在目录，避免依赖进程当前目录或设备上的系统安装路径。
+static void ConfigureOnnxRuntimePath() {
+    static bool configured = false;
+    if (configured) {
+        return;
+    }
+    configured = true;
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<void*>(&NativeIsAiAvailable), &info) == 0 ||
+        info.dli_fname == nullptr) {
+        OH_LOG_WARN(LOG_APP, "ConfigureOnnxRuntimePath: dladdr failed, cannot locate module path");
+        return;
+    }
+    std::string library(info.dli_fname);
+    const size_t slash = library.rfind('/');
+    if (slash == std::string::npos) {
+        OH_LOG_WARN(LOG_APP, "ConfigureOnnxRuntimePath: no slash in module path '%{public}s'", library.c_str());
+        return;
+    }
+    library.resize(slash + 1);
+    library += "libonnxruntime.so";
+    if (access(library.c_str(), R_OK) == 0) {
+        setenv("SUJIAN_ONNXRUNTIME_LIB", library.c_str(), 0);
+        OH_LOG_INFO(LOG_APP, "ConfigureOnnxRuntimePath: set SUJIAN_ONNXRUNTIME_LIB=%{public}s", library.c_str());
+    } else {
+        OH_LOG_ERROR(LOG_APP, "ConfigureOnnxRuntimePath: libonnxruntime.so not found at %{public}s", library.c_str());
+    }
+}

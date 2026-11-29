@@ -4,9 +4,13 @@
 # =============================================================================
 #
 # 检查 Harmony 桥接链路一致性：
-#   ArkTS 调用的 nativeXXX 必须在 napi_*.cpp 注册
-#   napi_*.cpp 调用的 writer_core_xxx 必须在 writer_core_bridge.h 声明
+#   ArkTS 调用的 nativeXXX 必须已注册（手写 napi_*.cpp + 生成的 *.inc）
+#   handler 调用的 writer_core_xxx 必须在 writer_core_bridge.h 声明
 #   writer_core_bridge.h 声明的函数必须在 Rust FFI 存在
+#
+# Issue #1072 之后 header、普通 handler、注册表与 ArkTS 声明都由
+# tools/bridge_codegen 从 Rust 导出签名生成；这里只做「生成结果 ↔ Rust ↔ 调用方」
+# 的一致性巡边，不再把三份手写文件当三个并列事实源。
 #
 # 用法: bash scripts/check_harmony_bridge_consistency.sh
 # =============================================================================
@@ -17,7 +21,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 HARMONY_CPP="$PROJECT_ROOT/apps/harmony/entry/src/main/cpp"
-NAPI_SOURCES=("$HARMONY_CPP"/corebridge/napi/napi_*.cpp)
+# 手写 handler（生命周期/诊断/校对）+ 生成的方法与注册表在同一个翻译单元里，
+# 注册名可能出现在任意一处，扫描范围必须同时覆盖。
+NAPI_SOURCES=(
+    "$HARMONY_CPP"/corebridge/napi/napi_*.cpp
+    "$HARMONY_CPP"/corebridge/napi/generated/*.inc
+)
 BRIDGE_H="$HARMONY_CPP/corebridge/writer_core_bridge.h"
 FFI_DIR="$PROJECT_ROOT/core/writer_core/src/ffi"
 
@@ -33,7 +42,7 @@ echo "=== Harmony Bridge Consistency Check ==="
 echo ""
 
 # ── Step 1: Extract native function names from napi_*.cpp registration ──
-echo "Step 1: Extracting native function names from napi_*.cpp..."
+echo "Step 1: Extracting native function names from napi_*.cpp + generated *.inc..."
 napi_registered=()
 for napi_source in "${NAPI_SOURCES[@]}"; do
     [[ -f "$napi_source" ]] || continue
@@ -160,7 +169,7 @@ if [[ -d "$arkts_ets_dir" ]]; then
                     fi
                 done
                 if ! $found; then
-                    echo -e "  ${RED}ERROR${NC}: ${ets_file##*/} calls '${arkts_call}' but it's NOT registered in napi_*.cpp"
+                    echo -e "  ${RED}ERROR${NC}: ${ets_file##*/} calls '${arkts_call}' but it's NOT registered"
                     errors=$((errors + 1))
                 fi
             fi

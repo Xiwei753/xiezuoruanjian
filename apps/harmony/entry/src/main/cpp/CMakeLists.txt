@@ -16,6 +16,19 @@ set_target_properties(writer_core_ffi PROPERTIES
 )
 message(STATUS "Found prebuilt libwriter_core_ffi.so: ${PREBUILT_SO}")
 
+# Issue #1072：writer_core_bridge.h、普通 NAPI handler 与注册表由
+# tools/bridge_codegen 从 Rust C ABI 导出签名生成，随仓库一起入库；清理过生成
+# 目录的检出在这里就报出可执行的修复命令，而不是让编译器抛一堆未知符号。
+set(GENERATED_NAPI_INC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/corebridge/napi/generated")
+foreach(generated_inc napi_core_methods.inc napi_core_descriptors.inc)
+    if(NOT EXISTS "${GENERATED_NAPI_INC_DIR}/${generated_inc}")
+        message(FATAL_ERROR
+            "Missing generated bridge file ${GENERATED_NAPI_INC_DIR}/${generated_inc}. "
+            "Run: cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo . "
+            "(tools/build_harmony.sh does this automatically).")
+    endif()
+endforeach()
+
 # 鸿蒙目标必须随 HAP 交付 ONNX Runtime 供纠错功能按需加载，而不是借用
 # Android/Linux 的 .so。tools/build_harmony.sh 从固定 OHOS 产物获取并写入
 # prebuilt/arm64-v8a；它不能成为写作 NAPI 模块的启动时链接依赖。
@@ -38,8 +51,8 @@ set_target_properties(cxx_shared PROPERTIES
 )
 message(STATUS "Found required libc++_shared.so: ${CXX_SHARED_SO}")
 
-# napi_init.cpp 通过 #include "napi/napi_xxx.cpp" 内联各域实现，
-# 故只需编译 napi_init.cpp 一个翻译单元（与历史结构一致）。
+# napi_init.cpp 通过 #include 内联手写 handler（生命周期/诊断/校对）与生成的
+# handler/注册表，故只需编译 napi_init.cpp 一个翻译单元（与历史结构一致）。
 add_library(writer_core_napi SHARED
     corebridge/napi/napi_init.cpp
 )
