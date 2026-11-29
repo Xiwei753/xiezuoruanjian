@@ -124,30 +124,6 @@ static napi_value NativeRenameStarMap(napi_env env, napi_callback_info info) {
     return result;
 }
 
-static napi_value NativeUpdateStarMapNode(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value args[3];
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-    char* starmap_id = nullptr;
-    char* node_id = nullptr;
-    char* json = nullptr;
-    if (argc < 3 || !napi_arg_get_string(env, args[0], &starmap_id)
-        || !napi_arg_get_string(env, args[1], &node_id)
-        || !napi_arg_get_string(env, args[2], &json)) {
-        delete[] starmap_id;
-        delete[] node_id;
-        delete[] json;
-        return napi_arg_invalid_result(env);
-    }
-
-    napi_value result = ReturnJsonString(env, writer_core_update_starmap_node(starmap_id, node_id, json));
-    delete[] starmap_id;
-    delete[] node_id;
-    delete[] json;
-    return result;
-}
-
 // Issue #1060：只改共享素材本体（标题/正文/样式/portal/anchors），
 // expectedDefinitionRevision 在 patch_json 内；不带 position。
 static napi_value NativeUpdateStarMapNodeDefinition(napi_env env, napi_callback_info info) {
@@ -565,7 +541,6 @@ napi_property_descriptor* getStarMapDescriptors(size_t* count) {
         {"nativeGetStarMap", nullptr, NativeGetStarMap, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeGetStarMapGraph", nullptr, NativeGetStarMapGraph, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeCloseStarMapStore", nullptr, NativeCloseStarMapStore, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeUpdateStarMapNode", nullptr, NativeUpdateStarMapNode, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeUpdateStarMapNodeDefinition", nullptr, NativeUpdateStarMapNodeDefinition, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeMoveStarMapNode", nullptr, NativeMoveStarMapNode, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeAddStarMapEdge", nullptr, NativeAddStarMapEdge, nullptr, nullptr, nullptr, napi_default, nullptr},

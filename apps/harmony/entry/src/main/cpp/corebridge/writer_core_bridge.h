@@ -141,7 +141,6 @@ char*  writer_core_close_starmap_store(const char* starmap_id);
 char*  writer_core_create_starmap(const char* title, const char* description);
 char*  writer_core_delete_starmap(const char* starmap_id);
 char*  writer_core_rename_starmap(const char* starmap_id, const char* new_title);
-char*  writer_core_update_starmap_node(const char* starmap_id, const char* node_id, const char* patch_json);
 // Issue #1060：节点命令拆成"共享内容编辑"与"画布实例移动"。
 // - update_starmap_node_definition：patch_json 是 StarMapNodePatchInputDto，
 //   expectedDefinitionRevision 在 JSON 内；不能带 position。
