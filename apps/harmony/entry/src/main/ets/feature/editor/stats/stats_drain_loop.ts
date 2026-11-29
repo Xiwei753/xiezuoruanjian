@@ -20,8 +20,9 @@
 //    drainPromise 只覆盖「当前这一条」，barrier 一到就能立刻返回。仍然严格串行，
 //    也不会增加 Native 调用次数。
 // 3. flushThrough(barrier) 只等 barrier 及之前的事件，并重试其中失败的项；只有全部成功才返回 true。
-//    它只服务统计读取与页面关闭，**不是正文保存的前置条件**（Issue #1069）：正文证明事实
-//    由 EditorStatsQueue 单独冻结并保留到回执确认，这里的丢弃/失败不影响正文落盘。
+//    它只服务统计读取与页面关闭时的立即刷新，**不是正文保存的前置条件**（Issue #1069）：
+//    正文证明事实由 EditorStatsQueue 单独冻结并保留到回执确认，这里的丢弃/失败不影响正文落盘。
+//    本层实例归进程级统计 actor 所有，failed 记录不随 WritingScreen 销毁（#7250901967）。
 //
 // 运行测试：node --experimental-strip-types __tests__/editor_stats_drain.test.mjs
 
@@ -136,7 +137,8 @@ export class SerialStatsDrain<T extends SequencedPayload> {
    * 返回 false 表示 barrier 以内仍有**可重试**的事件没写进 Core（重试后仍失败）。
    * 被积压上限丢弃的条目是已确定缺口：完成水位已推进，不再阻塞返回；缺口通过
    * {@link takeStatsGap} 作为一次不完整事实上报。
-   * 失败项保留原命令与稳定 eventId，下一次查询/关闭会继续重试。
+   * 失败项保留原命令与稳定 eventId，下一次查询/刷新会继续重试；它们由进程级统计
+   * actor 持有，不依赖创建它的 WritingScreen 存活（Issue #1069 复审 #7250901967）。
    */
   async flushThrough(barrier: number): Promise<boolean> {
     // 把此前失败、且属于本次查询范围的项交给同一个 drain 执行器优先处理。

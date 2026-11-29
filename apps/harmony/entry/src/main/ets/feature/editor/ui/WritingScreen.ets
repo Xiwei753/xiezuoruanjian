@@ -303,7 +303,9 @@ export struct WritingScreen {
   // 已移除，RichEditor 自行处理 IME/选区/输入。
   // Share 生命周期服务（Issue #629 评论 5 第 7 节）：碰一碰/隔空传送由页面拥有生命周期。
   private shareService: HarmonyShareService = HarmonyShareService.getInstance()
-  // Issue #829 评论 #5995146525：写作统计上报队列（串行、异步、与编辑事务同源）。
+  // Issue #829 评论 #5995146525：本页编辑会话的统计入口。正文证明事实按会话持有；
+  // 实际统计写入由 EditorStatsQueue 内的进程级 actor 串行执行，不随页面销毁
+  // （Issue #1069 复审 #7250901967）。
   private editorStatsQueue: EditorStatsQueue = new EditorStatsQueue(this.bridge, 'harmony')
   // Issue #981：真实前台写作计时；与编辑字数事件共用同一条进程级串行统计队列。
   private writingSessionTracker: WritingSessionTracker = new WritingSessionTracker(this.editorStatsQueue, 'harmony')
@@ -652,18 +654,16 @@ export struct WritingScreen {
       this.syncRunUnsubscribe()
       this.syncRunUnsubscribe = null
     }
-    // Issue #981 复核：片段已进入与字数事件共用的队列。关闭时把队列刷到当前序号，
-    // 尽量把尾部片段落盘；Issue #1069 复审 P2：页面销毁后不再保留页面级 flusher，
-    // 无论尾部是否干净都解除屏障，残留缺口已由 flushThrough 记为一次性不完整事实。
+    // Issue #981 复核：片段已进入进程级统计 actor。关闭时刷到当前序号只是一次立即
+    // 重试；未写成功的事件和稳定 eventId 留在共享 actor，下一次页面进入、统计页查询
+    // 或关闭刷新会继续重试（Issue #1069 复审 #7250901967），页面销毁不解除统计屏障。
     const statsBarrier: number = this.editorStatsQueue.currentSeq()
     void this.editorStatsQueue.flushThrough(statsBarrier).then((clean: boolean): void => {
       if (!clean) {
-        console.warn('[WritingScreen] 关闭正文时仍有写作统计数据未落盘，缺口已记录；解除页面级统计屏障')
+        console.warn('[WritingScreen] 关闭正文时仍有写作统计数据未写成功，已保留在共享统计队列等待重试')
       }
-      this.editorStatsQueue.releaseWriteBarrier()
     }).catch((): void => {
-      console.warn('[WritingScreen] 关闭正文时统计队列刷新失败，解除页面级统计屏障')
-      this.editorStatsQueue.releaseWriteBarrier()
+      console.warn('[WritingScreen] 关闭正文时统计队列刷新失败，事件已保留在共享统计队列')
     })
     // Issue #923：精确注销自身的活跃会话 token（不影响切章时新页面已完成的注册）。
     if (this.activeSessionToken !== null) {

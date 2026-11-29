@@ -1,17 +1,19 @@
 // EditorStatsQueue.ets — 写作统计上报队列（Issue #829 评论 #5995146525 第 5 项起）。
 //
-// 这一层做两件事，它们各自有独立生命周期：
-// 1. 统计发送：把编辑字数事件和实测写作片段组装成强类型写入命令，交给
-//    SerialStatsDrain 串行送出；统计条目有界（积压时丢最旧一条，记成一次有界
-//    缺口事实，不再永久阻塞后续统计查询）。
+// 这一层做两件事，它们各有独立生命周期：
+// 1. 统计发送：编辑字数事件和实测写作片段交给进程级 `StatsWriteActor`（本模块内的
+//    单例）串行送出；统计条目有界（积压时丢最旧一条，记成一次有界缺口事实，不再
+//    永久阻塞后续统计查询）。发送失败的原事件与稳定 eventId 只保留在这份 actor 的
+//    `failed` 里，不归任何 WritingScreen 所有（Issue #1069 复审 #7250901967）。
 // 2. 正文证明事实：带逐字 changes 的编辑事务原始事实按 eventId + revision 有序保留，
 //    保存时整批冻结交给 Core 生成证明批次，随正文一次提交；只有正文回执确认（ack）
 //    才释放对应事实。统计发送失败/积压/丢弃都不影响这批事实，也不决定正文是否落盘。
 //    带 changes 的统计与证明由 journal 决议后一次写入；没有 changes 的事件没有
-//    可回放证明，统计在编辑当场写入。
+//    可回放证明，统计作为真实统计事件进入共享 actor。
 //
-// Issue #981 复核：两类事实必须共用同一条进程级队列，不能各自维护提交链，
-// 否则统计页可能在字数事件之后、计时片段之前读到半套数据。
+// Issue #981 复核：两类事实必须共用同一条进程级统计写入链，不能各自维护提交链，
+// 否则统计页可能在字数事件之后、计时片段之前读到半套数据。页面销毁只结束自己的
+// 编辑会话与证明事实，不能销毁统计 actor 的失败记录与重试入口。
 //
 // 平台端只透传编辑事实（cause + contentDelta），source 分类（HumanTyped / Pasted /
 // Deleted / Unknown）由 Core 的 record_editor_change_stats 决定，这里不猜也不拼 source 字符串。
@@ -70,19 +72,27 @@ interface PendingProofFact {
   input: EditorChangeStatsInput
 }
 
-export class EditorStatsQueue {
-  private readonly platform: string
+/**
+ * 进程级统计写入 actor。
+ *
+ * `SerialStatsDrain` 的 pending/failed/重试任务必须跨 WritingScreen 实例存活：
+ * 一次短暂 Core 写入失败后，原命令与稳定 eventId 留在这里，下一次页面进入、
+ * 统计页查询或关闭刷新继续重试；页面销毁不能带走任何待写统计
+ * （Issue #1069 复审 #7250901967）。
+ */
+class StatsWriteActor {
+  private static instance: StatsWriteActor | null = null
   private readonly drain: SerialStatsDrain<QueuedStatsWrite>
   private readonly barrierFlusher: () => Promise<boolean>
-  // 待提交的正文证明事实：只有正文回执确认过的 eventId 才从这里移除。
-  // 与统计队列的有界积压/失败完全解耦，保存路径也不读统计屏障。
-  private pendingProofFacts: PendingProofFact[] = []
-  // 独立的证明序号：只给保存路径当 proofBarrier，不与统计 drain 的完成水位合并，
-  // 否则给证明事件借统计 seq 会让 completedSeq 越过尚未写完的较早统计事件。
-  private proofSeq: number = 0
 
-  constructor(bridge: IWriterCoreBridge, platform: string) {
-    this.platform = platform
+  static getInstance(bridge: IWriterCoreBridge): StatsWriteActor {
+    if (StatsWriteActor.instance === null) {
+      StatsWriteActor.instance = new StatsWriteActor(bridge)
+    }
+    return StatsWriteActor.instance
+  }
+
+  private constructor(bridge: IWriterCoreBridge) {
     this.barrierFlusher = (): Promise<boolean> => this.flushThrough(this.currentSeq())
     this.drain = new SerialStatsDrain<QueuedStatsWrite>(
       (item: QueuedStatsWrite): Promise<boolean> => {
@@ -104,7 +114,75 @@ export class EditorStatsQueue {
         return bridge.recordEditorChangeStats(input).then((res) => res.success)
       }
     )
+    // 只注册一次全局 flusher：统计页查询等待这份 actor；页面生命周期不解除它。
     StatsWriteBarrierRegistry.getInstance().register(this.barrierFlusher)
+  }
+
+  enqueueEditorChange(input: EditorChangeStatsInput, projectId: string, volumeId: string,
+    chapterId: string, eventId: string): void {
+    this.drain.enqueue({
+      seq: 0, // 占位：入队时由调度层从账本分配并覆盖
+      kind: QueuedStatsKind.EditorChange,
+      projectId: projectId,
+      volumeId: volumeId,
+      chapterId: chapterId,
+      eventId: eventId,
+      editorInput: input,
+      segment: null
+    })
+  }
+
+  enqueueActivitySegment(segment: WritingActivitySegmentInput): void {
+    this.drain.enqueue({
+      seq: 0,
+      kind: QueuedStatsKind.ActivitySegment,
+      projectId: segment.projectId,
+      volumeId: segment.volumeId,
+      chapterId: segment.chapterId,
+      eventId: segment.eventId,
+      editorInput: null,
+      segment: segment
+    })
+  }
+
+  currentSeq(): number {
+    return this.drain.currentSeq()
+  }
+
+  async flushThrough(barrier: number): Promise<boolean> {
+    const clean: boolean = await this.drain.flushThrough(barrier)
+    const gap = this.drain.takeStatsGap()
+    if (gap !== null) {
+      console.warn(`[EditorStatsQueue] 统计缺口：${gap.count} 条事件因积压未写入`
+        + `（seq ${gap.firstSeq}-${gap.lastSeq}），本次查询只覆盖 Core 已持久化数据`)
+    }
+    return clean
+  }
+
+  dropped(): number {
+    return this.drain.dropped()
+  }
+}
+
+export class EditorStatsQueue {
+  private readonly platform: string
+  // 统计写入 actor 是进程级单例；本对象只持有编辑会话自己的证明事实。
+  private readonly statsWriter: StatsWriteActor
+  // 待提交的正文证明事实：只有正文回执确认过的 eventId 才从这里移除。
+  // 与统计队列的有界积压/失败完全解耦，保存路径也不读统计屏障。
+  private pendingProofFacts: PendingProofFact[] = []
+  // 独立的证明序号：只给保存路径当 proofBarrier，不与统计 drain 的完成水位合并，
+  // 否则给证明事件借统计 seq 会让 completedSeq 越过尚未写完的较早统计事件。
+  private proofSeq: number = 0
+
+  constructor(bridge: IWriterCoreBridge, platform: string) {
+    this.platform = platform
+    this.statsWriter = StatsWriteActor.getInstance(bridge)
+    // 编辑页重新进入时主动重试共享 actor 里此前失败的事件；稳定 eventId 由 Core
+    // 幂等去重，失败项仍留在 actor，不依赖上一页对象存活（#7250901967）。
+    void this.statsWriter.flushThrough(this.statsWriter.currentSeq()).catch((): void => {
+      console.warn('[EditorStatsQueue] 重试共享统计队列失败，事件仍保留在 actor')
+    })
   }
 
   /**
@@ -167,16 +245,7 @@ export class EditorStatsQueue {
       return
     }
     // 没有 changes 的老格式编辑事件没有可回放证明，仍作为真实统计事件入队。
-    this.drain.enqueue({
-      seq: 0, // 占位：入队时由调度层从账本分配并覆盖
-      kind: QueuedStatsKind.EditorChange,
-      projectId: projectId,
-      volumeId: volumeId,
-      chapterId: chapterId,
-      eventId: eventId,
-      editorInput: input,
-      segment: null
-    })
+    this.statsWriter.enqueueEditorChange(input, projectId, volumeId, chapterId, eventId)
   }
 
   /** Issue #981：实测写作片段与编辑字数事件进入同一串行队列，稳定 eventId 由平台预先固定。 */
@@ -184,16 +253,7 @@ export class EditorStatsQueue {
     if (segment.sessionId.length === 0 || segment.chapterId.length === 0) {
       return
     }
-    this.drain.enqueue({
-      seq: 0,
-      kind: QueuedStatsKind.ActivitySegment,
-      projectId: segment.projectId,
-      volumeId: segment.volumeId,
-      chapterId: segment.chapterId,
-      eventId: segment.eventId,
-      editorInput: null,
-      segment: segment
-    })
+    this.statsWriter.enqueueActivitySegment(segment)
   }
 
   /**
@@ -203,7 +263,7 @@ export class EditorStatsQueue {
    * {@link proofCurrentSeq}，两者水位独立（Issue #1069 评论 #7250757624）。
    */
   currentSeq(): number {
-    return this.drain.currentSeq()
+    return this.statsWriter.currentSeq()
   }
 
   /**
@@ -290,22 +350,7 @@ export class EditorStatsQueue {
    * 读取 Core 已有真实数据。
    */
   async flushThrough(barrier: number): Promise<boolean> {
-    const clean: boolean = await this.drain.flushThrough(barrier)
-    const gap = this.drain.takeStatsGap()
-    if (gap !== null) {
-      console.warn(`[EditorStatsQueue] 统计缺口：${gap.count} 条事件因积压未写入`
-        + `（seq ${gap.firstSeq}-${gap.lastSeq}），本次查询只覆盖 Core 已持久化数据`)
-    }
-    return clean
-  }
-
-  /**
-   * 解除页面级查询屏障。页面销毁时无论尾部是否完全落盘都要解除：队列和 flusher
-   * 属于该页面，页面销毁后不可能再重试；残留缺口已由 flushThrough 记为一次性事实，
-   * 不能通过永远保留已销毁页面来维持重试（Issue #1069 复审 P2）。
-   */
-  releaseWriteBarrier(): void {
-    StatsWriteBarrierRegistry.getInstance().release(this.barrierFlusher)
+    return this.statsWriter.flushThrough(barrier)
   }
 
   /**
@@ -313,6 +358,6 @@ export class EditorStatsQueue {
    * 丢弃的只是统计条目，证明事实仍保留到正文回执确认。
    */
   dropped(): number {
-    return this.drain.dropped()
+    return this.statsWriter.dropped()
   }
 }
