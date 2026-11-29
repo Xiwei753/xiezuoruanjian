@@ -46,13 +46,17 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 `backend/agent_runtime_backend.rs`（13 个只读属性 / 10 个信号 / 17 个方法；
 后台结果经 `AgentRuntimeDispatcher` 用 `CxxQtThread::queue` 回主线程）、
 `backend/sync_backend.rs`（19 个属性 / 5 个信号 / 19 个方法；后台同步结果经
-`SyncUiNotifier` 回投，`QPointer<SyncBackend>` 已从整个同步执行链移除）。
+`SyncUiNotifier` 回投，`QPointer<SyncBackend>` 已从整个同步执行链移除）、
+`backend/editor_backend.rs`（65 个 invokable / 15 个信号 / 3 个自定义 READ 属性；
+10 个异步回包经 `CxxQtThread::queue` 回到 GUI 线程，业务层 `EditorBackendRust`
+不再依赖 QObject，信号以 `EditorEvent` 入队后由包装层统一发出）。
 
 迁移一个域的做法（已跑通两遍）：业务逻辑留在 `XxxRust` 结构体上，QObject 包装层
 只做「Pin 上调用业务方法 → 需要时发一次通知」；业务方法拿不到 Pin 时用
 `*_pending: Cell<bool>` 记账，包装层调用返回后 `flush_*()` 发信号。
 
-其余域仍走 `qmetaobject`。Issue #1072 修订后的迁移路线（能力已从 `cxx-qt-gen
+其余域仍走 `qmetaobject`：`backend/app_backend.rs` 与两个星图模型
+（`starmap_library_model.rs` / `starmap_tree_model.rs`）。Issue #1072 修订后的迁移路线（能力已从 `cxx-qt-gen
 0.10` 源码核实，不再是缺口）：
 
 - **计算属性**：`#[qproperty(T, name, READ = getter, WRITE = setter, NOTIFY =

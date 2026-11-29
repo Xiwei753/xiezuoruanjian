@@ -17,6 +17,9 @@
 // - 被 apps/Linux_qt/src/backend/mod.rs 引用，用于实例化编辑器后端并绑定为 QML 全局上下文属性。
 // =============================================================================
 
+use core::pin::Pin;
+use cxx_qt::{CxxQtType, Threading};
+
 use super::*;
 use crate::backend::chapter_save_queue;
 use crate::backend::AppRef;
@@ -48,99 +51,145 @@ mod chapter_operations;
 #[path = "writing_stats.rs"]
 pub(crate) mod writing_stats;
 
-/// 编辑器 QML 后端——桥接 QML 前端与 Core API。
-///
-/// 所有 QML 可调用方法均通过 `#[allow(non_snake_case)]` 保持 Qt 命名惯例。
-/// 必须在 GUI 线程创建和使用——QObject 不可跨线程。
-/// 内部通过 `AppRef` 访问全局 `AppBackend`，后者持有 `WriterCoreApi` 实例。
-#[allow(non_snake_case)] // Qt QML naming convention (e.g. projectsReloaded)
-#[derive(QObject, Default)]
-pub struct EditorBackend {
-    #[allow(dead_code)]
-    base: qt_base_class!(trait QObject),
-    #[allow(dead_code)]
-    save_status: qt_property!(QString; READ save_status WRITE set_save_status NOTIFY save_status_changed),
-    #[allow(dead_code)]
-    word_count: qt_property!(i32; READ word_count WRITE set_word_count NOTIFY word_count_changed),
-    #[allow(dead_code)]
-    error_message: qt_property!(QString; READ error_message NOTIFY error_occurred),
-    #[allow(dead_code)]
-    save_status_changed: qt_signal!(),
-    #[allow(dead_code)]
-    word_count_changed: qt_signal!(),
-    #[allow(dead_code)]
-    error_occurred: qt_signal!(),
-    #[allow(dead_code)]
-    clear_editor: qt_signal!(),
-    /// Issue #935：统计面板快照异步查询完成。`request_id` 用于区分迟到的结果。
-    #[allow(dead_code)]
-    writing_stats_dashboard_ready: qt_signal!(request_id: u32, snapshot: QString),
-    #[allow(dead_code)]
-    writing_stats_dashboard_failed: qt_signal!(request_id: u32, message: QString),
-    /// Issue #946：统计页 Explorer 快照异步查询完成（生涯 + 四时段卡 + 选中时段详情）。
-    #[allow(dead_code)]
-    writing_stats_explorer_ready: qt_signal!(request_id: u32, snapshot: QString),
-    #[allow(dead_code)]
-    writing_stats_explorer_failed: qt_signal!(request_id: u32, message: QString),
-    /// Issue #960：统计页每日码字日历异步查询完成（指定公历年的逐日快照）。
-    #[allow(dead_code)]
-    writing_stats_calendar_ready: qt_signal!(request_id: u32, snapshot: QString),
-    #[allow(dead_code)]
-    writing_stats_calendar_failed: qt_signal!(request_id: u32, message: QString),
-    /// Issue #935：实时速度 + 今日汇总异步查询完成。
-    #[allow(dead_code)]
-    writing_status_ready: qt_signal!(request_id: u32, status: QString),
-    #[allow(dead_code)]
-    writing_status_failed: qt_signal!(request_id: u32, message: QString),
-    /// Issue #943/#954：校对后台任务完成；结果仅含建议和 byte/Qt 坐标标注。
-    /// #954 起第三个参数是整章快照 JSON（textRevision/suggestions/checkedRanges）。
-    #[allow(dead_code)]
-    correction_check_ready: qt_signal!(request_id: u32, text_revision: u64, snapshot_json: QString),
-    #[allow(dead_code)]
-    correction_check_failed: qt_signal!(request_id: u32, text_revision: u64, message: QString),
-    /// Issue #1032：异步 patch 映射完成，携带章节 + revision 让 QML 只接受
-    /// 当前章节/版本的结果。
-    #[allow(dead_code)]
-    correction_edits_applied: qt_signal!(
-        request_id: u32,
-        project_id: QString,
-        chapter_id: QString,
-        text_revision: u64,
-        success: bool,
-        message: QString
-    ),
-    #[allow(dead_code)]
-    calculate_word_count: qt_method!(fn(&mut self, text: QString)),
-    /// Issue #920：正文段落格式化规则归 Core，Qt 只触发此操作。
-    #[allow(dead_code)]
-    format_plain_text: qt_method!(fn(&self, text: QString) -> QString),
-    #[allow(dead_code)]
-    open_chapter_json: qt_method!(
-        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QString
-    ),
-    #[allow(dead_code)]
-    open_chapter: qt_method!(
-        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QString
-    ),
-    #[allow(dead_code)]
-    get_chapter_content: qt_method!(
-        fn(&self, project_id: QString, volume_id: QString, chapter_id: QString) -> QString
-    ),
-    #[allow(dead_code)]
-    save_chapter: qt_method!(
-        fn(
-            &mut self,
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "editor_backend_new"]
+        fn make_unique() -> UniquePtr<EditorBackend>;
+    }
+
+    extern "RustQt" {
+        // Issue #1072 评论 B5：属性自定义 READ/WRITE，通知信号沿用迁移前的名字。
+        #[qobject]
+        #[qproperty(QString, save_status, READ = save_status, WRITE = set_save_status, NOTIFY = save_status_changed)]
+        #[qproperty(i32, word_count, READ = word_count, WRITE = set_word_count, NOTIFY = word_count_changed)]
+        #[qproperty(QString, error_message, READ = error_message, NOTIFY = error_occurred)]
+        type EditorBackend = super::EditorBackendRust;
+
+        fn save_status(self: &EditorBackend) -> QString;
+        fn set_save_status(self: Pin<&mut EditorBackend>, value: QString);
+        fn word_count(self: &EditorBackend) -> i32;
+        fn set_word_count(self: Pin<&mut EditorBackend>, value: i32);
+        fn error_message(self: &EditorBackend) -> QString;
+
+        #[qsignal]
+        fn save_status_changed(self: Pin<&mut EditorBackend>);
+        #[qsignal]
+        fn word_count_changed(self: Pin<&mut EditorBackend>);
+        #[qsignal]
+        fn error_occurred(self: Pin<&mut EditorBackend>);
+        #[qsignal]
+        fn clear_editor(self: Pin<&mut EditorBackend>);
+        #[qsignal]
+        fn writing_stats_dashboard_ready(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            snapshot: QString,
+        );
+        #[qsignal]
+        fn writing_stats_dashboard_failed(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            message: QString,
+        );
+        #[qsignal]
+        fn writing_stats_explorer_ready(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            snapshot: QString,
+        );
+        #[qsignal]
+        fn writing_stats_explorer_failed(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            message: QString,
+        );
+        #[qsignal]
+        fn writing_stats_calendar_ready(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            snapshot: QString,
+        );
+        #[qsignal]
+        fn writing_stats_calendar_failed(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            message: QString,
+        );
+        #[qsignal]
+        fn writing_status_ready(self: Pin<&mut EditorBackend>, request_id: u32, status: QString);
+        #[qsignal]
+        fn writing_status_failed(self: Pin<&mut EditorBackend>, request_id: u32, message: QString);
+        #[qsignal]
+        fn correction_check_ready(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            text_revision: u64,
+            snapshot_json: QString,
+        );
+        #[qsignal]
+        fn correction_check_failed(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            text_revision: u64,
+            message: QString,
+        );
+        #[qsignal]
+        fn correction_edits_applied(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            project_id: QString,
+            chapter_id: QString,
+            text_revision: u64,
+            success: bool,
+            message: QString,
+        );
+
+        #[qinvokable]
+        fn calculate_word_count(self: Pin<&mut EditorBackend>, text: QString);
+        #[qinvokable]
+        fn format_plain_text(self: Pin<&mut EditorBackend>, text: QString) -> QString;
+        #[qinvokable]
+        fn open_chapter_json(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            volume_id: QString,
+            chapter_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn open_chapter(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            volume_id: QString,
+            chapter_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_chapter_content(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            volume_id: QString,
+            chapter_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn save_chapter(
+            self: Pin<&mut EditorBackend>,
             project_id: QString,
             volume_id: QString,
             chapter_id: QString,
             content: QString,
             allow_empty_overwrite: bool,
-        ) -> QString
-    ),
-    #[allow(dead_code)]
-    save_chapter_versioned: qt_method!(
-        fn(
-            &mut self,
+        ) -> QString;
+        #[qinvokable]
+        fn save_chapter_versioned(
+            self: Pin<&mut EditorBackend>,
             project_id: QString,
             volume_id: QString,
             chapter_id: QString,
@@ -150,57 +199,52 @@ pub struct EditorBackend {
             expected_revision: i64,
             expected_content_sha256: QString,
             base_content: QString,
-        ) -> QString
-    ),
-    /// Issue #1059：把不可变保存快照交给后台有序提交队列，立即返回 request id。
-    ///
-    /// `snapshot_meta_json` 只含章节身份 / base 版本 / allow_empty / 快照
-    /// revision+sha256；正文与 base 正文单独传。QML 不再同步调用 Core 写盘。
-    /// 返回 0 表示快照元数据不可解析（调用方按明确的入队失败处理）。
-    #[allow(dead_code)]
-    enqueue_chapter_save_versioned: qt_method!(
-        fn(&mut self, snapshot_meta_json: QString, content: QString, base_content: QString) -> u32
-    ),
-    /// Issue #1059：轮询后台保存回执（pending / ok / error）。
-    #[allow(dead_code)]
-    poll_chapter_save_result: qt_method!(
-        fn(
-            &mut self,
+        ) -> QString;
+        #[qinvokable]
+        fn enqueue_chapter_save_versioned(
+            self: Pin<&mut EditorBackend>,
+            snapshot_meta_json: QString,
+            content: QString,
+            base_content: QString,
+        ) -> u32;
+        #[qinvokable]
+        fn poll_chapter_save_result(
+            self: Pin<&mut EditorBackend>,
             request_id: u32,
             current_project_id: QString,
             current_volume_id: QString,
             current_chapter_id: QString,
             current_session_id: u64,
-        ) -> QString
-    ),
-    /// Issue #1059：切章 / 同步前等待指定保存请求落盘（仅边界使用）。
-    #[allow(dead_code)]
-    wait_chapter_save_result: qt_method!(
-        fn(
-            &mut self,
+        ) -> QString;
+        #[qinvokable]
+        fn wait_chapter_save_result(
+            self: Pin<&mut EditorBackend>,
             request_id: u32,
             timeout_ms: u32,
             current_project_id: QString,
             current_volume_id: QString,
             current_chapter_id: QString,
             current_session_id: u64,
-        ) -> QString
-    ),
-    /// Issue #1069：UI 放弃旧 chapterSaveSession 的结果订阅（不取消已开始的写盘）。
-    #[allow(dead_code)]
-    abandon_chapter_save_session: qt_method!(fn(&mut self, session_id: u64)),
-    #[allow(dead_code)]
-    read_chapter_version: qt_method!(
-        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QString
-    ),
-    #[allow(dead_code)]
-    clear_chapter_content: qt_method!(
-        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QString
-    ),
-    #[allow(dead_code)]
-    record_editor_change_stats: qt_method!(
-        fn(
-            &mut self,
+        ) -> QString;
+        #[qinvokable]
+        fn abandon_chapter_save_session(self: Pin<&mut EditorBackend>, session_id: u64);
+        #[qinvokable]
+        fn read_chapter_version(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            volume_id: QString,
+            chapter_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn clear_chapter_content(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            volume_id: QString,
+            chapter_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn record_editor_change_stats(
+            self: Pin<&mut EditorBackend>,
             project_id: QString,
             volume_id: QString,
             chapter_id: QString,
@@ -222,13 +266,10 @@ pub struct EditorBackend {
             base_generation: QString,
             base_chapter_revision: u64,
             base_chapter_sha256: QString,
-        ) -> QString
-    ),
-    /// Issue #1062 1.3：编辑器正文变化交给章节 actor 更新可恢复草稿。
-    #[allow(dead_code)]
-    update_chapter_draft_text: qt_method!(
-        fn(
-            &mut self,
+        ) -> QString;
+        #[qinvokable]
+        fn update_chapter_draft_text(
+            self: Pin<&mut EditorBackend>,
             project_id: QString,
             volume_id: QString,
             chapter_id: QString,
@@ -241,118 +282,144 @@ pub struct EditorBackend {
             base_sha256: QString,
             editor_base_revision: u64,
             force: bool,
-        )
-    ),
-    /// Issue #1062 1.3：项目进入时重放未完成草稿，返回待处理数量。
-    #[allow(dead_code)]
-    restore_project_chapter_drafts: qt_method!(fn(&mut self, project_id: QString) -> u32),
-    /// Issue #1062 1.3：草稿恢复状态（QML 轮询）。
-    #[allow(dead_code)]
-    chapter_draft_restore_status: qt_method!(fn(&mut self, project_id: QString) -> QString),
-    /// Issue #1062 1.3：当前章节草稿快照（只读诊断/恢复提示）。
-    #[allow(dead_code)]
-    chapter_draft_snapshot:
-        qt_method!(fn(&mut self, project_id: QString, chapter_id: QString) -> QString),
-    #[allow(dead_code)]
-    get_writing_stats_summary:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
-    #[allow(dead_code)]
-    get_writing_stats_summary_object:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
-    /// 手写证明：按章节回放。请求为 Core `ProofReplayRequest` JSON，返回同帧 JSON。
-    #[allow(dead_code)]
-    replay_chapter_proof_object: qt_method!(fn(&self, request_json: QString) -> QString),
-    /// 手写证明：导出离线证明包 JSON（含历史正文摘要与逐次事件）。
-    #[allow(dead_code)]
-    export_chapter_proof_object:
-        qt_method!(fn(&self, chapter_id: QString, device_id: QString) -> QString),
-    /// 「今天」的写作汇总。今天是哪一天由 Core 的本地日历口径决定。
-    #[allow(dead_code)]
-    get_today_writing_stats_summary_object: qt_method!(fn(&self) -> QString),
-    #[allow(dead_code)]
-    get_writing_stats_by_project:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
-    #[allow(dead_code)]
-    get_writing_stats_by_project_object:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
-    #[allow(dead_code)]
-    get_writing_stats_by_chapter:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
-    #[allow(dead_code)]
-    get_writing_stats_by_chapter_object:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
-    #[allow(dead_code)]
-    get_writing_stats_by_device:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
-    #[allow(dead_code)]
-    get_writing_stats_by_device_object:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
-    #[allow(dead_code)]
-    get_writing_speed_curve: qt_method!(
-        fn(&self, start_date: QString, end_date: QString, bucket_minutes: u32) -> QString
-    ),
-    #[allow(dead_code)]
-    get_writing_speed_curve_object: qt_method!(
-        fn(&self, start_date: QString, end_date: QString, bucket_minutes: u32) -> QString
-    ),
-    /// 实时写作速度（最近 N 秒）。状态栏左段「N 字/时」走这里，不读速度曲线。
-    #[allow(dead_code)]
-    get_current_writing_speed: qt_method!(fn(&self, window_seconds: u32) -> QString),
-    /// Issue #935：异步请求统计面板快照。
-    ///
-    /// 立即返回；worker 生成结果后经 `writing_stats_dashboard_ready` /
-    /// `writing_stats_dashboard_failed` 携 `request_id` 发回。
-    #[allow(dead_code)]
-    request_writing_stats_dashboard: qt_method!(fn(&mut self, request_id: u32)),
-    /// Issue #946：异步请求统计页 Explorer 快照。
-    ///
-    /// `preset` 为 `last7Days` / `last30Days` / `last6Months` / `lifetime` /
-    /// `custom`；自选区间必须带两个 `YYYY-MM-DD` 日期，其余预设两端传空字符串。
-    /// 立即返回；结果经 `writing_stats_explorer_ready` /
-    /// `writing_stats_explorer_failed` 携 `request_id` 发回。
-    #[allow(dead_code)]
-    request_writing_stats_explorer: qt_method!(
-        fn(&mut self, request_id: u32, preset: QString, start_date: QString, end_date: QString)
-    ),
-    /// Issue #960：异步请求每日码字日历（指定公历年）。
-    ///
-    /// 立即返回；结果经 `writing_stats_calendar_ready` /
-    /// `writing_stats_calendar_failed` 携 `request_id` 发回。
-    #[allow(dead_code)]
-    request_writing_stats_calendar: qt_method!(fn(&mut self, request_id: u32, year: i32)),
-    /// Issue #935：异步请求「实时速度 + 今日汇总」。
-    #[allow(dead_code)]
-    request_writing_status: qt_method!(fn(&mut self, request_id: u32, window_seconds: u32)),
-    /// Issue #985：存储用户提供的本地 ONNX 模型资源目录；Core 负责懒加载与错误返回。
-    #[allow(dead_code)]
-    set_correction_model_path: qt_method!(fn(&self, path: QString) -> QString),
-    /// Issue #985：选择包含 model.onnx、vocab.txt 与 tokenizer.json 的模型资源目录。
-    #[allow(dead_code)]
-    pick_correction_model_path: qt_method!(fn(&self) -> QString),
-    /// Issue #943：选择并导入固定命名的共享校对词库文件。
-    #[allow(dead_code)]
-    import_correction_dictionary: qt_method!(fn(&self) -> QString),
-    /// Issue #943：返回 Core app_data_root 下共享词库文件的就绪状态。
-    #[allow(dead_code)]
-    correction_dictionary_status: qt_method!(fn(&self) -> QString),
-    /// Issue #943：对当前章节快照做后台检查，不在 GUI 线程扫描正文或加载模型。
-    #[allow(dead_code)]
-    request_correction_chapter: qt_method!(
-        fn(
-            &mut self,
+        );
+        #[qinvokable]
+        fn restore_project_chapter_drafts(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+        ) -> u32;
+        #[qinvokable]
+        fn chapter_draft_restore_status(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn chapter_draft_snapshot(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            chapter_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_stats_summary(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_stats_summary_object(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn replay_chapter_proof_object(
+            self: Pin<&mut EditorBackend>,
+            request_json: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn export_chapter_proof_object(
+            self: Pin<&mut EditorBackend>,
+            chapter_id: QString,
+            device_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_today_writing_stats_summary_object(self: Pin<&mut EditorBackend>) -> QString;
+        #[qinvokable]
+        fn get_writing_stats_by_project(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_stats_by_project_object(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_stats_by_chapter(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_stats_by_chapter_object(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_stats_by_device(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_stats_by_device_object(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_speed_curve(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+            bucket_minutes: u32,
+        ) -> QString;
+        #[qinvokable]
+        fn get_writing_speed_curve_object(
+            self: Pin<&mut EditorBackend>,
+            start_date: QString,
+            end_date: QString,
+            bucket_minutes: u32,
+        ) -> QString;
+        #[qinvokable]
+        fn get_current_writing_speed(self: Pin<&mut EditorBackend>, window_seconds: u32)
+            -> QString;
+        #[qinvokable]
+        fn request_writing_stats_dashboard(self: Pin<&mut EditorBackend>, request_id: u32);
+        #[qinvokable]
+        fn request_writing_stats_explorer(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            preset: QString,
+            start_date: QString,
+            end_date: QString,
+        );
+        #[qinvokable]
+        fn request_writing_stats_calendar(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            year: i32,
+        );
+        #[qinvokable]
+        fn request_writing_status(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            window_seconds: u32,
+        );
+        #[qinvokable]
+        fn set_correction_model_path(self: Pin<&mut EditorBackend>, path: QString) -> QString;
+        #[qinvokable]
+        fn pick_correction_model_path(self: Pin<&mut EditorBackend>) -> QString;
+        #[qinvokable]
+        fn import_correction_dictionary(self: Pin<&mut EditorBackend>) -> QString;
+        #[qinvokable]
+        fn correction_dictionary_status(self: Pin<&mut EditorBackend>) -> QString;
+        #[qinvokable]
+        fn request_correction_chapter(
+            self: Pin<&mut EditorBackend>,
             request_id: u32,
             project_id: QString,
             chapter_id: QString,
             session_id: u64,
             text_revision: u64,
             text: QString,
-        )
-    ),
-    /// Issue #943：对正文快照中的 UTF-8 byte 半开范围做后台增量检查。
-    #[allow(dead_code)]
-    request_correction_segment: qt_method!(
-        fn(
-            &mut self,
+        );
+        #[qinvokable]
+        fn request_correction_segment(
+            self: Pin<&mut EditorBackend>,
             request_id: u32,
             project_id: QString,
             chapter_id: QString,
@@ -361,26 +428,20 @@ pub struct EditorBackend {
             text: QString,
             start_byte: u32,
             end_byte: u32,
-        )
-    ),
-    /// Issue #954：读取 Core 已缓存且仍有效的校对结果，不触发模型扫描。
-    #[allow(dead_code)]
-    request_correction_snapshot: qt_method!(
-        fn(
-            &mut self,
+        );
+        #[qinvokable]
+        fn request_correction_snapshot(
+            self: Pin<&mut EditorBackend>,
             request_id: u32,
             project_id: QString,
             chapter_id: QString,
             session_id: u64,
             text_revision: u64,
             text: QString,
-        )
-    ),
-    /// Issue #954：按编辑事务的真实 patch 范围增量更新并只扫描脏段。
-    #[allow(dead_code)]
-    request_correction_edits: qt_method!(
-        fn(
-            &mut self,
+        );
+        #[qinvokable]
+        fn request_correction_edits(
+            self: Pin<&mut EditorBackend>,
             request_id: u32,
             project_id: QString,
             chapter_id: QString,
@@ -389,14 +450,10 @@ pub struct EditorBackend {
             base_revision: u64,
             edits_json: QString,
             text: QString,
-        )
-    ),
-    /// Issue #1032：编辑事务的第一阶段改为后台 FIFO 任务；QML 通过
-    /// `correction_edits_applied` 接收带章节/revision 的完成结果。
-    #[allow(dead_code)]
-    apply_correction_edits: qt_method!(
-        fn(
-            &mut self,
+        );
+        #[qinvokable]
+        fn apply_correction_edits(
+            self: Pin<&mut EditorBackend>,
             request_id: u32,
             project_id: QString,
             chapter_id: QString,
@@ -404,28 +461,26 @@ pub struct EditorBackend {
             text_revision: u64,
             base_revision: u64,
             edits_json: QString,
-        )
-    ),
-    /// Issue #954：章节关闭/切换后释放共享校对队列中的章节记录。
-    #[allow(dead_code)]
-    release_correction_session: qt_method!(fn(&self, project_id: QString, chapter_id: QString)),
-    /// Issue #954：编辑事务的第二阶段，只扫描已记录的脏段。
-    #[allow(dead_code)]
-    request_correction_pending: qt_method!(
-        fn(
-            &mut self,
+        );
+        #[qinvokable]
+        fn release_correction_session(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            chapter_id: QString,
+        );
+        #[qinvokable]
+        fn request_correction_pending(
+            self: Pin<&mut EditorBackend>,
             request_id: u32,
             project_id: QString,
             chapter_id: QString,
             session_id: u64,
             text_revision: u64,
             text: QString,
-        )
-    ),
-    #[allow(dead_code)]
-    ignore_correction: qt_method!(
-        fn(
-            &self,
+        );
+        #[qinvokable]
+        fn ignore_correction(
+            self: Pin<&mut EditorBackend>,
             project_id: QString,
             chapter_id: QString,
             rule_id: QString,
@@ -434,58 +489,99 @@ pub struct EditorBackend {
             text_revision: u64,
             start_byte: u32,
             end_byte: u32,
-        ) -> QString
-    ),
-    #[allow(dead_code)]
-    add_correction_dictionary_entry:
-        qt_method!(fn(&self, project_id: QString, entry: QString) -> QString),
-    #[allow(dead_code)]
-    add_correction_dictionary_entry_with_kind:
-        qt_method!(fn(&self, project_id: QString, entry: QString, kind: QString) -> QString),
-    /// Issue #964：登记人物/地点的别名或明确错误写法。
-    #[allow(dead_code)]
-    add_correction_entity_name: qt_method!(
-        fn(&self, project_id: QString, canonical: QString, name: QString, kind: QString) -> QString
-    ),
-    /// Issue #964：列出当前作品已登记的人物/地点名称对应关系。
-    #[allow(dead_code)]
-    get_correction_entity_names: qt_method!(fn(&self, project_id: QString) -> QString),
-    /// Issue #964：删除一条人物/地点名称对应关系。
-    #[allow(dead_code)]
-    remove_correction_entity_name:
-        qt_method!(fn(&self, project_id: QString, canonical: QString, name: QString) -> QString),
-    #[allow(dead_code)]
-    flush_recent_edits: qt_method!(fn(&self)),
-    /// Issue #981：前台写作计时心跳 / 暂停 / 恢复 / 结束。
-    #[allow(dead_code)]
-    writing_session_heartbeat: qt_method!(fn(&self)),
-    #[allow(dead_code)]
-    pause_writing_session: qt_method!(fn(&self, reason: QString)),
-    #[allow(dead_code)]
-    resume_writing_session: qt_method!(fn(&self)),
-    #[allow(dead_code)]
-    close_writing_session: qt_method!(fn(&self, reason: QString)),
-    /// Issue #981：关闭会话并等统计 writer 落盘，供正常退出路径使用。
-    #[allow(dead_code)]
-    close_writing_session_and_wait: qt_method!(fn(&self, reason: QString) -> QString),
-    #[allow(dead_code)]
-    has_selected_chapter: qt_method!(fn(&self) -> bool),
-    #[allow(dead_code)]
-    selected_chapter_exists: qt_method!(fn(&self) -> bool),
-    #[allow(dead_code)]
-    clear_editor_state: qt_method!(fn(&mut self)),
-    #[allow(dead_code)]
-    log_qml:
-        qt_method!(fn(&self, level: QString, module: QString, event: QString, message: QString)),
-    #[allow(dead_code)]
-    list_registered_actions: qt_method!(fn(&mut self) -> QString),
-    #[allow(dead_code)]
-    execute_action: qt_method!(
-        fn(&mut self, action_id: QString, args_json: QString, context_json: QString) -> QString
-    ),
-    rust: EditorBackendRust,
+        ) -> QString;
+        #[qinvokable]
+        fn add_correction_dictionary_entry(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            entry: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn add_correction_dictionary_entry_with_kind(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            entry: QString,
+            kind: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn add_correction_entity_name(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            canonical: QString,
+            name: QString,
+            kind: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn get_correction_entity_names(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn remove_correction_entity_name(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            canonical: QString,
+            name: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn flush_recent_edits(self: Pin<&mut EditorBackend>);
+        #[qinvokable]
+        fn writing_session_heartbeat(self: Pin<&mut EditorBackend>);
+        #[qinvokable]
+        fn pause_writing_session(self: Pin<&mut EditorBackend>, reason: QString);
+        #[qinvokable]
+        fn resume_writing_session(self: Pin<&mut EditorBackend>);
+        #[qinvokable]
+        fn close_writing_session(self: Pin<&mut EditorBackend>, reason: QString);
+        #[qinvokable]
+        fn close_writing_session_and_wait(
+            self: Pin<&mut EditorBackend>,
+            reason: QString,
+        ) -> QString;
+        #[qinvokable]
+        fn has_selected_chapter(self: Pin<&mut EditorBackend>) -> bool;
+        #[qinvokable]
+        fn selected_chapter_exists(self: Pin<&mut EditorBackend>) -> bool;
+        #[qinvokable]
+        fn clear_editor_state(self: Pin<&mut EditorBackend>);
+        #[qinvokable]
+        fn log_qml(
+            self: Pin<&mut EditorBackend>,
+            level: QString,
+            module: QString,
+            event: QString,
+            message: QString,
+        );
+        #[qinvokable]
+        fn list_registered_actions(self: Pin<&mut EditorBackend>) -> QString;
+        #[qinvokable]
+        fn execute_action(
+            self: Pin<&mut EditorBackend>,
+            action_id: QString,
+            args_json: QString,
+            context_json: QString,
+        ) -> QString;
+    }
+
+    impl cxx_qt::Threading for EditorBackend {}
 }
 
+pub use qobject::EditorBackend;
+
+/// Issue #1072：从 Rust 侧构造编辑器后端（QML 里 `editorBackend` 上下文属性）。
+pub fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::EditorBackend> {
+    let mut backend = qobject::editor_backend_new();
+    backend.pin_mut().rust_mut().app = app;
+    backend
+}
+
+fn to_qstring(value: &cxx_qt_lib::QString) -> QString {
+    String::from(value).as_str().into()
+}
+
+fn from_qstring(value: QString) -> cxx_qt_lib::QString {
+    value.to_string().into()
+}
 /// 编辑器业务层的事件，由 QML 包装层统一转成 QObject 信号。
 ///
 /// 业务层不再是 QObject，不能直接发信号；信号改成事件入队，包装层在一次
@@ -2276,37 +2372,29 @@ impl EditorBackendRust {
         QString::from(formatted.as_str())
     }
 }
-
-impl EditorBackend {
-    pub fn new(app: AppRef) -> Self {
-        Self {
-            rust: EditorBackendRust::new(app),
-            ..Default::default()
-        }
-    }
-
-    fn flush_events(&self) {
-        for event in self.rust.drain_events() {
+impl qobject::EditorBackend {
+    fn flush_events(mut self: Pin<&mut Self>) {
+        for event in self.rust().drain_events() {
             match event {
-                EditorEvent::SaveStatusChanged => self.save_status_changed(),
-                EditorEvent::WordCountChanged => self.word_count_changed(),
-                EditorEvent::ErrorOccurred => self.error_occurred(),
-                EditorEvent::ClearEditor => self.clear_editor(),
-                EditorEvent::WritingStatsDashboardFailed(request_id, message) => {
-                    self.writing_stats_dashboard_failed(request_id, message.into())
-                }
-                EditorEvent::WritingStatsExplorerFailed(request_id, message) => {
-                    self.writing_stats_explorer_failed(request_id, message.into())
-                }
-                EditorEvent::WritingStatsCalendarFailed(request_id, message) => {
-                    self.writing_stats_calendar_failed(request_id, message.into())
-                }
-                EditorEvent::WritingStatusFailed(request_id, message) => {
-                    self.writing_status_failed(request_id, message.into())
-                }
-                EditorEvent::CorrectionCheckFailed(request_id, text_revision, message) => {
-                    self.correction_check_failed(request_id, text_revision, message.into())
-                }
+                EditorEvent::SaveStatusChanged => self.as_mut().save_status_changed(),
+                EditorEvent::WordCountChanged => self.as_mut().word_count_changed(),
+                EditorEvent::ErrorOccurred => self.as_mut().error_occurred(),
+                EditorEvent::ClearEditor => self.as_mut().clear_editor(),
+                EditorEvent::WritingStatsDashboardFailed(request_id, message) => self
+                    .as_mut()
+                    .writing_stats_dashboard_failed(request_id, message.into()),
+                EditorEvent::WritingStatsExplorerFailed(request_id, message) => self
+                    .as_mut()
+                    .writing_stats_explorer_failed(request_id, message.into()),
+                EditorEvent::WritingStatsCalendarFailed(request_id, message) => self
+                    .as_mut()
+                    .writing_stats_calendar_failed(request_id, message.into()),
+                EditorEvent::WritingStatusFailed(request_id, message) => self
+                    .as_mut()
+                    .writing_status_failed(request_id, message.into()),
+                EditorEvent::CorrectionCheckFailed(request_id, text_revision, message) => self
+                    .as_mut()
+                    .correction_check_failed(request_id, text_revision, message.into()),
                 EditorEvent::CorrectionEditsApplied(
                     request_id,
                     project_id,
@@ -2314,7 +2402,7 @@ impl EditorBackend {
                     text_revision,
                     success,
                     message,
-                ) => self.correction_edits_applied(
+                ) => self.as_mut().correction_edits_applied(
                     request_id,
                     project_id.into(),
                     chapter_id.into(),
@@ -2325,921 +2413,1050 @@ impl EditorBackend {
             }
         }
     }
-
-    fn calculate_word_count(&mut self, text: QString) {
-        self.rust.calculate_word_count(text);
-        self.flush_events();
+    fn save_status(&self) -> qobject::QString {
+        from_qstring(self.rust().save_status())
     }
-    fn format_plain_text(&self, text: QString) -> QString {
-        let value = self.rust.format_plain_text(text);
-        self.flush_events();
-        value
+    fn set_save_status(mut self: Pin<&mut Self>, value: qobject::QString) {
+        self.as_mut().rust_mut().set_save_status(to_qstring(&value));
+        self.as_mut().flush_events();
+    }
+    fn word_count(&self) -> i32 {
+        self.rust().word_count()
+    }
+    fn set_word_count(mut self: Pin<&mut Self>, value: i32) {
+        self.as_mut().rust_mut().set_word_count(value);
+        self.as_mut().flush_events();
+    }
+    fn error_message(&self) -> qobject::QString {
+        from_qstring(self.rust().error_message())
+    }
+    fn calculate_word_count(mut self: Pin<&mut Self>, text: qobject::QString) {
+        self.as_mut()
+            .rust_mut()
+            .calculate_word_count(to_qstring(&text));
+        self.as_mut().flush_events();
+    }
+    fn format_plain_text(mut self: Pin<&mut Self>, text: qobject::QString) -> qobject::QString {
+        let value = self.rust().format_plain_text(to_qstring(&text));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn open_chapter_json(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-    ) -> QString {
-        let value = self
-            .rust
-            .open_chapter_json(project_id, volume_id, chapter_id);
-        self.flush_events();
-        value
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().open_chapter_json(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn open_chapter(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-    ) -> QString {
-        let value = self.rust.open_chapter(project_id, volume_id, chapter_id);
-        self.flush_events();
-        value
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().open_chapter(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn get_chapter_content(
-        &self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-    ) -> QString {
-        let value = self
-            .rust
-            .get_chapter_content(project_id, volume_id, chapter_id);
-        self.flush_events();
-        value
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.rust().get_chapter_content(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn save_chapter(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-        content: QString,
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+        content: qobject::QString,
         allow_empty_overwrite: bool,
-    ) -> QString {
-        let value = self.rust.save_chapter(
-            project_id,
-            volume_id,
-            chapter_id,
-            content,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().save_chapter(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+            to_qstring(&content),
             allow_empty_overwrite,
         );
-        self.flush_events();
-        value
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn save_chapter_versioned(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-        content: QString,
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+        content: qobject::QString,
         allow_empty_overwrite: bool,
-        expected_generation: QString,
+        expected_generation: qobject::QString,
         expected_revision: i64,
-        expected_content_sha256: QString,
-        base_content: QString,
-    ) -> QString {
-        let value = self.rust.save_chapter_versioned(
-            project_id,
-            volume_id,
-            chapter_id,
-            content,
+        expected_content_sha256: qobject::QString,
+        base_content: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().save_chapter_versioned(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+            to_qstring(&content),
             allow_empty_overwrite,
-            expected_generation,
+            to_qstring(&expected_generation),
             expected_revision,
-            expected_content_sha256,
-            base_content,
+            to_qstring(&expected_content_sha256),
+            to_qstring(&base_content),
         );
-        self.flush_events();
-        value
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn enqueue_chapter_save_versioned(
-        &mut self,
-        snapshot_meta_json: QString,
-        content: QString,
-        base_content: QString,
+        mut self: Pin<&mut Self>,
+        snapshot_meta_json: qobject::QString,
+        content: qobject::QString,
+        base_content: qobject::QString,
     ) -> u32 {
-        let value =
-            self.rust
-                .enqueue_chapter_save_versioned(snapshot_meta_json, content, base_content);
-        self.flush_events();
+        let value = self.as_mut().rust_mut().enqueue_chapter_save_versioned(
+            to_qstring(&snapshot_meta_json),
+            to_qstring(&content),
+            to_qstring(&base_content),
+        );
+        self.as_mut().flush_events();
         value
     }
     fn poll_chapter_save_result(
-        &mut self,
+        mut self: Pin<&mut Self>,
         request_id: u32,
-        current_project_id: QString,
-        current_volume_id: QString,
-        current_chapter_id: QString,
+        current_project_id: qobject::QString,
+        current_volume_id: qobject::QString,
+        current_chapter_id: qobject::QString,
         current_session_id: u64,
-    ) -> QString {
-        let value = self.rust.poll_chapter_save_result(
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().poll_chapter_save_result(
             request_id,
-            current_project_id,
-            current_volume_id,
-            current_chapter_id,
+            to_qstring(&current_project_id),
+            to_qstring(&current_volume_id),
+            to_qstring(&current_chapter_id),
             current_session_id,
         );
-        self.flush_events();
-        value
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn wait_chapter_save_result(
-        &mut self,
+        mut self: Pin<&mut Self>,
         request_id: u32,
         timeout_ms: u32,
-        current_project_id: QString,
-        current_volume_id: QString,
-        current_chapter_id: QString,
+        current_project_id: qobject::QString,
+        current_volume_id: qobject::QString,
+        current_chapter_id: qobject::QString,
         current_session_id: u64,
-    ) -> QString {
-        let value = self.rust.wait_chapter_save_result(
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().wait_chapter_save_result(
             request_id,
             timeout_ms,
-            current_project_id,
-            current_volume_id,
-            current_chapter_id,
+            to_qstring(&current_project_id),
+            to_qstring(&current_volume_id),
+            to_qstring(&current_chapter_id),
             current_session_id,
         );
-        self.flush_events();
-        value
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
-    fn abandon_chapter_save_session(&mut self, session_id: u64) {
-        self.rust.abandon_chapter_save_session(session_id);
-        self.flush_events();
+    fn abandon_chapter_save_session(mut self: Pin<&mut Self>, session_id: u64) {
+        self.as_mut()
+            .rust_mut()
+            .abandon_chapter_save_session(session_id);
+        self.as_mut().flush_events();
     }
     fn read_chapter_version(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-    ) -> QString {
-        let value = self
-            .rust
-            .read_chapter_version(project_id, volume_id, chapter_id);
-        self.flush_events();
-        value
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().read_chapter_version(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn clear_chapter_content(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-    ) -> QString {
-        let value = self
-            .rust
-            .clear_chapter_content(project_id, volume_id, chapter_id);
-        self.flush_events();
-        value
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().clear_chapter_content(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn record_editor_change_stats(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-        cause: QString,
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+        cause: qobject::QString,
         inserted_chars: u32,
         deleted_chars: u32,
-        changes_json: QString,
+        changes_json: qobject::QString,
         base_revision: u64,
         new_revision: u64,
         old_selection_anchor: u64,
         old_selection_head: u64,
         new_selection_anchor: u64,
         new_selection_head: u64,
-        baseline_text: QString,
+        baseline_text: qobject::QString,
         baseline_provided: bool,
-        before_text_sha256: QString,
-        after_text_sha256: QString,
+        before_text_sha256: qobject::QString,
+        after_text_sha256: qobject::QString,
         editor_session_id: u64,
-        base_generation: QString,
+        base_generation: qobject::QString,
         base_chapter_revision: u64,
-        base_chapter_sha256: QString,
-    ) -> QString {
-        let value = self.rust.record_editor_change_stats(
-            project_id,
-            volume_id,
-            chapter_id,
-            cause,
+        base_chapter_sha256: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().record_editor_change_stats(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+            to_qstring(&cause),
             inserted_chars,
             deleted_chars,
-            changes_json,
+            to_qstring(&changes_json),
             base_revision,
             new_revision,
             old_selection_anchor,
             old_selection_head,
             new_selection_anchor,
             new_selection_head,
-            baseline_text,
+            to_qstring(&baseline_text),
             baseline_provided,
-            before_text_sha256,
-            after_text_sha256,
+            to_qstring(&before_text_sha256),
+            to_qstring(&after_text_sha256),
             editor_session_id,
-            base_generation,
+            to_qstring(&base_generation),
             base_chapter_revision,
-            base_chapter_sha256,
+            to_qstring(&base_chapter_sha256),
         );
-        self.flush_events();
-        value
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn update_chapter_draft_text(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
         session_id: u64,
-        text: QString,
+        text: qobject::QString,
         revision: u64,
-        sha256: QString,
-        base_generation: QString,
+        sha256: qobject::QString,
+        base_generation: qobject::QString,
         base_revision: u64,
-        base_sha256: QString,
+        base_sha256: qobject::QString,
         editor_base_revision: u64,
         force: bool,
     ) {
-        self.rust.update_chapter_draft_text(
-            project_id,
-            volume_id,
-            chapter_id,
+        self.as_mut().rust_mut().update_chapter_draft_text(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
             session_id,
-            text,
+            to_qstring(&text),
             revision,
-            sha256,
-            base_generation,
+            to_qstring(&sha256),
+            to_qstring(&base_generation),
             base_revision,
-            base_sha256,
+            to_qstring(&base_sha256),
             editor_base_revision,
             force,
         );
-        self.flush_events();
+        self.as_mut().flush_events();
     }
-    fn restore_project_chapter_drafts(&mut self, project_id: QString) -> u32 {
-        let value = self.rust.restore_project_chapter_drafts(project_id);
-        self.flush_events();
-        value
-    }
-    fn chapter_draft_restore_status(&mut self, project_id: QString) -> QString {
-        let value = self.rust.chapter_draft_restore_status(project_id);
-        self.flush_events();
-        value
-    }
-    fn chapter_draft_snapshot(&mut self, project_id: QString, chapter_id: QString) -> QString {
-        let value = self.rust.chapter_draft_snapshot(project_id, chapter_id);
-        self.flush_events();
-        value
-    }
-    fn get_writing_stats_summary(&self, start_date: QString, end_date: QString) -> QString {
-        let value = self.rust.get_writing_stats_summary(start_date, end_date);
-        self.flush_events();
-        value
-    }
-    fn get_writing_stats_summary_object(&self, start_date: QString, end_date: QString) -> QString {
+    fn restore_project_chapter_drafts(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+    ) -> u32 {
         let value = self
-            .rust
-            .get_writing_stats_summary_object(start_date, end_date);
-        self.flush_events();
+            .as_mut()
+            .rust_mut()
+            .restore_project_chapter_drafts(to_qstring(&project_id));
+        self.as_mut().flush_events();
         value
     }
-    fn replay_chapter_proof_object(&self, request_json: QString) -> QString {
-        let value = self.rust.replay_chapter_proof_object(request_json);
-        self.flush_events();
-        value
+    fn chapter_draft_restore_status(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .as_mut()
+            .rust_mut()
+            .chapter_draft_restore_status(to_qstring(&project_id));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
-    fn export_chapter_proof_object(&self, chapter_id: QString, device_id: QString) -> QString {
-        let value = self.rust.export_chapter_proof_object(chapter_id, device_id);
-        self.flush_events();
-        value
+    fn chapter_draft_snapshot(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .as_mut()
+            .rust_mut()
+            .chapter_draft_snapshot(to_qstring(&project_id), to_qstring(&chapter_id));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
-    fn get_today_writing_stats_summary_object(&self) -> QString {
-        let value = self.rust.get_today_writing_stats_summary_object();
-        self.flush_events();
-        value
+    fn get_writing_stats_summary(
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .rust()
+            .get_writing_stats_summary(to_qstring(&start_date), to_qstring(&end_date));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
-    fn get_writing_stats_by_project(&self, start_date: QString, end_date: QString) -> QString {
-        let value = self.rust.get_writing_stats_by_project(start_date, end_date);
-        self.flush_events();
-        value
+    fn get_writing_stats_summary_object(
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .rust()
+            .get_writing_stats_summary_object(to_qstring(&start_date), to_qstring(&end_date));
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn replay_chapter_proof_object(
+        mut self: Pin<&mut Self>,
+        request_json: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .rust()
+            .replay_chapter_proof_object(to_qstring(&request_json));
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn export_chapter_proof_object(
+        mut self: Pin<&mut Self>,
+        chapter_id: qobject::QString,
+        device_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .rust()
+            .export_chapter_proof_object(to_qstring(&chapter_id), to_qstring(&device_id));
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn get_today_writing_stats_summary_object(mut self: Pin<&mut Self>) -> qobject::QString {
+        let value = self.rust().get_today_writing_stats_summary_object();
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn get_writing_stats_by_project(
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .rust()
+            .get_writing_stats_by_project(to_qstring(&start_date), to_qstring(&end_date));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn get_writing_stats_by_project_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
         let value = self
-            .rust
-            .get_writing_stats_by_project_object(start_date, end_date);
-        self.flush_events();
-        value
+            .rust()
+            .get_writing_stats_by_project_object(to_qstring(&start_date), to_qstring(&end_date));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
-    fn get_writing_stats_by_chapter(&self, start_date: QString, end_date: QString) -> QString {
-        let value = self.rust.get_writing_stats_by_chapter(start_date, end_date);
-        self.flush_events();
-        value
+    fn get_writing_stats_by_chapter(
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .rust()
+            .get_writing_stats_by_chapter(to_qstring(&start_date), to_qstring(&end_date));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn get_writing_stats_by_chapter_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
         let value = self
-            .rust
-            .get_writing_stats_by_chapter_object(start_date, end_date);
-        self.flush_events();
-        value
+            .rust()
+            .get_writing_stats_by_chapter_object(to_qstring(&start_date), to_qstring(&end_date));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
-    fn get_writing_stats_by_device(&self, start_date: QString, end_date: QString) -> QString {
-        let value = self.rust.get_writing_stats_by_device(start_date, end_date);
-        self.flush_events();
-        value
+    fn get_writing_stats_by_device(
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .rust()
+            .get_writing_stats_by_device(to_qstring(&start_date), to_qstring(&end_date));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn get_writing_stats_by_device_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
         let value = self
-            .rust
-            .get_writing_stats_by_device_object(start_date, end_date);
-        self.flush_events();
-        value
+            .rust()
+            .get_writing_stats_by_device_object(to_qstring(&start_date), to_qstring(&end_date));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn get_writing_speed_curve(
-        &self,
-        start_date: QString,
-        end_date: QString,
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
         bucket_minutes: u32,
-    ) -> QString {
-        let value = self
-            .rust
-            .get_writing_speed_curve(start_date, end_date, bucket_minutes);
-        self.flush_events();
-        value
+    ) -> qobject::QString {
+        let value = self.rust().get_writing_speed_curve(
+            to_qstring(&start_date),
+            to_qstring(&end_date),
+            bucket_minutes,
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn get_writing_speed_curve_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
+        mut self: Pin<&mut Self>,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
         bucket_minutes: u32,
-    ) -> QString {
+    ) -> qobject::QString {
+        let value = self.rust().get_writing_speed_curve_object(
+            to_qstring(&start_date),
+            to_qstring(&end_date),
+            bucket_minutes,
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn get_current_writing_speed(
+        mut self: Pin<&mut Self>,
+        window_seconds: u32,
+    ) -> qobject::QString {
+        let value = self.rust().get_current_writing_speed(window_seconds);
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn set_correction_model_path(
+        mut self: Pin<&mut Self>,
+        path: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.rust().set_correction_model_path(to_qstring(&path));
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn pick_correction_model_path(mut self: Pin<&mut Self>) -> qobject::QString {
+        let value = self.rust().pick_correction_model_path();
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn import_correction_dictionary(mut self: Pin<&mut Self>) -> qobject::QString {
+        let value = self.rust().import_correction_dictionary();
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn correction_dictionary_status(mut self: Pin<&mut Self>) -> qobject::QString {
+        let value = self.rust().correction_dictionary_status();
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn release_correction_session(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) {
+        self.rust()
+            .release_correction_session(to_qstring(&project_id), to_qstring(&chapter_id));
+        self.as_mut().flush_events();
+    }
+    fn ignore_correction(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        rule_id: qobject::QString,
+        original: qobject::QString,
+        scope: qobject::QString,
+        text_revision: u64,
+        start_byte: u32,
+        end_byte: u32,
+    ) -> qobject::QString {
+        let value = self.rust().ignore_correction(
+            to_qstring(&project_id),
+            to_qstring(&chapter_id),
+            to_qstring(&rule_id),
+            to_qstring(&original),
+            to_qstring(&scope),
+            text_revision,
+            start_byte,
+            end_byte,
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn add_correction_dictionary_entry(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        entry: qobject::QString,
+    ) -> qobject::QString {
         let value = self
-            .rust
-            .get_writing_speed_curve_object(start_date, end_date, bucket_minutes);
-        self.flush_events();
-        value
-    }
-    fn get_current_writing_speed(&self, window_seconds: u32) -> QString {
-        let value = self.rust.get_current_writing_speed(window_seconds);
-        self.flush_events();
-        value
-    }
-    fn set_correction_model_path(&self, path: QString) -> QString {
-        let value = self.rust.set_correction_model_path(path);
-        self.flush_events();
-        value
-    }
-    fn pick_correction_model_path(&self) -> QString {
-        let value = self.rust.pick_correction_model_path();
-        self.flush_events();
-        value
-    }
-    fn import_correction_dictionary(&self) -> QString {
-        let value = self.rust.import_correction_dictionary();
-        self.flush_events();
-        value
-    }
-    fn correction_dictionary_status(&self) -> QString {
-        let value = self.rust.correction_dictionary_status();
-        self.flush_events();
-        value
-    }
-
-    fn release_correction_session(&self, project_id: QString, chapter_id: QString) {
-        self.rust.release_correction_session(project_id, chapter_id);
-        self.flush_events();
-    }
-
-    fn add_correction_dictionary_entry(&self, project_id: QString, entry: QString) -> QString {
-        let value = self.rust.add_correction_dictionary_entry(project_id, entry);
-        self.flush_events();
-        value
+            .rust()
+            .add_correction_dictionary_entry(to_qstring(&project_id), to_qstring(&entry));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn add_correction_dictionary_entry_with_kind(
-        &self,
-        project_id: QString,
-        entry: QString,
-        kind: QString,
-    ) -> QString {
-        let value = self
-            .rust
-            .add_correction_dictionary_entry_with_kind(project_id, entry, kind);
-        self.flush_events();
-        value
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        entry: qobject::QString,
+        kind: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.rust().add_correction_dictionary_entry_with_kind(
+            to_qstring(&project_id),
+            to_qstring(&entry),
+            to_qstring(&kind),
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn add_correction_entity_name(
-        &self,
-        project_id: QString,
-        canonical: QString,
-        name: QString,
-        kind: QString,
-    ) -> QString {
-        let value = self
-            .rust
-            .add_correction_entity_name(project_id, canonical, name, kind);
-        self.flush_events();
-        value
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        canonical: qobject::QString,
+        name: qobject::QString,
+        kind: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.rust().add_correction_entity_name(
+            to_qstring(&project_id),
+            to_qstring(&canonical),
+            to_qstring(&name),
+            to_qstring(&kind),
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
-    fn get_correction_entity_names(&self, project_id: QString) -> QString {
-        let value = self.rust.get_correction_entity_names(project_id);
-        self.flush_events();
-        value
+    fn get_correction_entity_names(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+    ) -> qobject::QString {
+        let value = self
+            .rust()
+            .get_correction_entity_names(to_qstring(&project_id));
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn remove_correction_entity_name(
-        &self,
-        project_id: QString,
-        canonical: QString,
-        name: QString,
-    ) -> QString {
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        canonical: qobject::QString,
+        name: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.rust().remove_correction_entity_name(
+            to_qstring(&project_id),
+            to_qstring(&canonical),
+            to_qstring(&name),
+        );
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn flush_recent_edits(mut self: Pin<&mut Self>) {
+        self.rust().flush_recent_edits();
+        self.as_mut().flush_events();
+    }
+    fn writing_session_heartbeat(mut self: Pin<&mut Self>) {
+        self.rust().writing_session_heartbeat();
+        self.as_mut().flush_events();
+    }
+    fn pause_writing_session(mut self: Pin<&mut Self>, reason: qobject::QString) {
+        self.rust().pause_writing_session(to_qstring(&reason));
+        self.as_mut().flush_events();
+    }
+    fn resume_writing_session(mut self: Pin<&mut Self>) {
+        self.rust().resume_writing_session();
+        self.as_mut().flush_events();
+    }
+    fn close_writing_session(mut self: Pin<&mut Self>, reason: qobject::QString) {
+        self.rust().close_writing_session(to_qstring(&reason));
+        self.as_mut().flush_events();
+    }
+    fn close_writing_session_and_wait(
+        mut self: Pin<&mut Self>,
+        reason: qobject::QString,
+    ) -> qobject::QString {
         let value = self
-            .rust
-            .remove_correction_entity_name(project_id, canonical, name);
-        self.flush_events();
+            .rust()
+            .close_writing_session_and_wait(to_qstring(&reason));
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn has_selected_chapter(mut self: Pin<&mut Self>) -> bool {
+        let value = self.rust().has_selected_chapter();
+        self.as_mut().flush_events();
         value
     }
-    fn flush_recent_edits(&self) {
-        self.rust.flush_recent_edits();
-        self.flush_events();
-    }
-    fn writing_session_heartbeat(&self) {
-        self.rust.writing_session_heartbeat();
-        self.flush_events();
-    }
-    fn pause_writing_session(&self, reason: QString) {
-        self.rust.pause_writing_session(reason);
-        self.flush_events();
-    }
-    fn resume_writing_session(&self) {
-        self.rust.resume_writing_session();
-        self.flush_events();
-    }
-    fn close_writing_session(&self, reason: QString) {
-        self.rust.close_writing_session(reason);
-        self.flush_events();
-    }
-    fn close_writing_session_and_wait(&self, reason: QString) -> QString {
-        let value = self.rust.close_writing_session_and_wait(reason);
-        self.flush_events();
+    fn selected_chapter_exists(mut self: Pin<&mut Self>) -> bool {
+        let value = self.rust().selected_chapter_exists();
+        self.as_mut().flush_events();
         value
     }
-    fn has_selected_chapter(&self) -> bool {
-        let value = self.rust.has_selected_chapter();
-        self.flush_events();
-        value
+    fn clear_editor_state(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().clear_editor_state();
+        self.as_mut().flush_events();
     }
-    fn selected_chapter_exists(&self) -> bool {
-        let value = self.rust.selected_chapter_exists();
-        self.flush_events();
-        value
+    fn log_qml(
+        mut self: Pin<&mut Self>,
+        level: qobject::QString,
+        module: qobject::QString,
+        event: qobject::QString,
+        message: qobject::QString,
+    ) {
+        self.rust().log_qml(
+            to_qstring(&level),
+            to_qstring(&module),
+            to_qstring(&event),
+            to_qstring(&message),
+        );
+        self.as_mut().flush_events();
     }
-    fn clear_editor_state(&mut self) {
-        self.rust.clear_editor_state();
-        self.flush_events();
-    }
-    fn log_qml(&self, level: QString, module: QString, event: QString, message: QString) {
-        self.rust.log_qml(level, module, event, message);
-        self.flush_events();
-    }
-    fn list_registered_actions(&mut self) -> QString {
-        let value = self.rust.list_registered_actions();
-        self.flush_events();
-        value
+    fn list_registered_actions(mut self: Pin<&mut Self>) -> qobject::QString {
+        let value = self.as_mut().rust_mut().list_registered_actions();
+        self.as_mut().flush_events();
+        from_qstring(value)
     }
     fn execute_action(
-        &mut self,
-        action_id: QString,
-        args_json: QString,
-        context_json: QString,
-    ) -> QString {
-        let value = self.rust.execute_action(action_id, args_json, context_json);
-        self.flush_events();
-        value
-    }
-    fn request_writing_stats_dashboard(&mut self, request_id: u32) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, result): (u32, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => this.writing_stats_dashboard_ready(request_id, json.into()),
-                        Err(message) => {
-                            this.writing_stats_dashboard_failed(request_id, message.into());
-                        }
-                    }
-                }
-            },
+        mut self: Pin<&mut Self>,
+        action_id: qobject::QString,
+        args_json: qobject::QString,
+        context_json: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().execute_action(
+            to_qstring(&action_id),
+            to_qstring(&args_json),
+            to_qstring(&context_json),
         );
+        self.as_mut().flush_events();
+        from_qstring(value)
+    }
+    fn request_writing_stats_dashboard(mut self: Pin<&mut Self>, request_id: u32) {
+        let thread = self.as_mut().qt_thread();
         let completion: crate::backend::stats_writer::StatsQueryCallback =
-            Box::new(move |request_id: u32, result: Result<String, String>| {
-                callback((request_id, result));
+            Box::new(move |request_id, result| {
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object
+                            .as_mut()
+                            .writing_stats_dashboard_ready(request_id, json.into()),
+                        Err(message) => object
+                            .as_mut()
+                            .writing_stats_dashboard_failed(request_id, message.into()),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 统计面板回投失败：{error}");
+                }
             });
-        self.rust
+        self.as_mut()
+            .rust_mut()
             .request_writing_stats_dashboard(request_id, completion);
-        self.flush_events();
+        self.as_mut().flush_events();
     }
 
     fn request_writing_stats_explorer(
-        &mut self,
+        mut self: Pin<&mut Self>,
         request_id: u32,
-        preset: QString,
-        start_date: QString,
-        end_date: QString,
+        preset: qobject::QString,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
     ) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, result): (u32, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => this.writing_stats_explorer_ready(request_id, json.into()),
-                        Err(message) => {
-                            this.writing_stats_explorer_failed(request_id, message.into());
-                        }
-                    }
-                }
-            },
-        );
+        let thread = self.as_mut().qt_thread();
         let completion: crate::backend::stats_writer::StatsQueryCallback =
-            Box::new(move |request_id: u32, result: Result<String, String>| {
-                callback((request_id, result));
+            Box::new(move |request_id, result| {
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object
+                            .as_mut()
+                            .writing_stats_explorer_ready(request_id, json.into()),
+                        Err(message) => object
+                            .as_mut()
+                            .writing_stats_explorer_failed(request_id, message.into()),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 统计 Explorer 回投失败：{error}");
+                }
             });
-        self.rust
-            .request_writing_stats_explorer(request_id, preset, start_date, end_date, completion);
-        self.flush_events();
+        self.as_mut().rust_mut().request_writing_stats_explorer(
+            request_id,
+            to_qstring(&preset),
+            to_qstring(&start_date),
+            to_qstring(&end_date),
+            completion,
+        );
+        self.as_mut().flush_events();
     }
 
-    fn request_writing_stats_calendar(&mut self, request_id: u32, year: i32) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, result): (u32, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => this.writing_stats_calendar_ready(request_id, json.into()),
-                        Err(message) => {
-                            this.writing_stats_calendar_failed(request_id, message.into());
-                        }
-                    }
-                }
-            },
-        );
+    fn request_writing_stats_calendar(mut self: Pin<&mut Self>, request_id: u32, year: i32) {
+        let thread = self.as_mut().qt_thread();
         let completion: crate::backend::stats_writer::StatsQueryCallback =
-            Box::new(move |request_id: u32, result: Result<String, String>| {
-                callback((request_id, result));
+            Box::new(move |request_id, result| {
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object
+                            .as_mut()
+                            .writing_stats_calendar_ready(request_id, json.into()),
+                        Err(message) => object
+                            .as_mut()
+                            .writing_stats_calendar_failed(request_id, message.into()),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 统计日历回投失败：{error}");
+                }
             });
-        self.rust
+        self.as_mut()
+            .rust_mut()
             .request_writing_stats_calendar(request_id, year, completion);
-        self.flush_events();
+        self.as_mut().flush_events();
     }
 
-    fn request_writing_status(&mut self, request_id: u32, window_seconds: u32) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, result): (u32, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => {
-                            this.writing_status_ready(request_id, json.into());
-                        }
-                        Err(message) => {
-                            this.writing_status_failed(request_id, message.into());
-                        }
-                    }
-                }
-            },
-        );
+    fn request_writing_status(mut self: Pin<&mut Self>, request_id: u32, window_seconds: u32) {
+        let thread = self.as_mut().qt_thread();
         let completion: crate::backend::stats_writer::StatsQueryCallback =
-            Box::new(move |request_id: u32, result: Result<String, String>| {
-                callback((request_id, result));
+            Box::new(move |request_id, result| {
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object
+                            .as_mut()
+                            .writing_status_ready(request_id, json.into()),
+                        Err(message) => object
+                            .as_mut()
+                            .writing_status_failed(request_id, message.into()),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 写作状态回投失败：{error}");
+                }
             });
-        self.rust
+        self.as_mut()
+            .rust_mut()
             .request_writing_status(request_id, window_seconds, completion);
-        self.flush_events();
+        self.as_mut().flush_events();
     }
 
     fn request_correction_chapter(
-        &mut self,
+        mut self: Pin<&mut Self>,
         request_id: u32,
-        project_id: QString,
-        chapter_id: QString,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
         session_id: u64,
         text_revision: u64,
-        text: QString,
+        text: qobject::QString,
     ) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, text_revision, result): (u32, u64, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => {
-                            this.correction_check_ready(request_id, text_revision, json.into())
-                        }
-                        Err(message) => {
-                            this.correction_check_failed(request_id, text_revision, message.into())
-                        }
-                    }
-                }
-            },
-        );
+        let thread = self.as_mut().qt_thread();
         let completion: super::correction_operations::CorrectionQueryCallback =
             Box::new(move |request_id, text_revision, result| {
-                callback((request_id, text_revision, result));
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object.as_mut().correction_check_ready(
+                            request_id,
+                            text_revision,
+                            json.into(),
+                        ),
+                        Err(message) => object.as_mut().correction_check_failed(
+                            request_id,
+                            text_revision,
+                            message.into(),
+                        ),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 纠错结果回投失败：{error}");
+                }
             });
-        self.rust.request_correction_chapter(
+        self.as_mut().rust_mut().request_correction_chapter(
             request_id,
-            project_id,
-            chapter_id,
+            to_qstring(&project_id),
+            to_qstring(&chapter_id),
             session_id,
             text_revision,
-            text,
+            to_qstring(&text),
             completion,
         );
-        self.flush_events();
+        self.as_mut().flush_events();
     }
 
     fn request_correction_segment(
-        &mut self,
+        mut self: Pin<&mut Self>,
         request_id: u32,
-        project_id: QString,
-        chapter_id: QString,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
         session_id: u64,
         text_revision: u64,
-        text: QString,
+        text: qobject::QString,
         start_byte: u32,
         end_byte: u32,
     ) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, text_revision, result): (u32, u64, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => {
-                            this.correction_check_ready(request_id, text_revision, json.into())
-                        }
-                        Err(message) => {
-                            this.correction_check_failed(request_id, text_revision, message.into())
-                        }
-                    }
-                }
-            },
-        );
+        let thread = self.as_mut().qt_thread();
         let completion: super::correction_operations::CorrectionQueryCallback =
             Box::new(move |request_id, text_revision, result| {
-                callback((request_id, text_revision, result));
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object.as_mut().correction_check_ready(
+                            request_id,
+                            text_revision,
+                            json.into(),
+                        ),
+                        Err(message) => object.as_mut().correction_check_failed(
+                            request_id,
+                            text_revision,
+                            message.into(),
+                        ),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 纠错结果回投失败：{error}");
+                }
             });
-        self.rust.request_correction_segment(
+        self.as_mut().rust_mut().request_correction_segment(
             request_id,
-            project_id,
-            chapter_id,
+            to_qstring(&project_id),
+            to_qstring(&chapter_id),
             session_id,
             text_revision,
-            text,
+            to_qstring(&text),
             start_byte,
             end_byte,
             completion,
         );
-        self.flush_events();
+        self.as_mut().flush_events();
     }
 
     fn request_correction_snapshot(
-        &mut self,
+        mut self: Pin<&mut Self>,
         request_id: u32,
-        project_id: QString,
-        chapter_id: QString,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
         session_id: u64,
         text_revision: u64,
-        text: QString,
+        text: qobject::QString,
     ) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, text_revision, result): (u32, u64, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => {
-                            this.correction_check_ready(request_id, text_revision, json.into())
-                        }
-                        Err(message) => {
-                            this.correction_check_failed(request_id, text_revision, message.into())
-                        }
-                    }
-                }
-            },
-        );
+        let thread = self.as_mut().qt_thread();
         let completion: super::correction_operations::CorrectionQueryCallback =
             Box::new(move |request_id, text_revision, result| {
-                callback((request_id, text_revision, result));
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object.as_mut().correction_check_ready(
+                            request_id,
+                            text_revision,
+                            json.into(),
+                        ),
+                        Err(message) => object.as_mut().correction_check_failed(
+                            request_id,
+                            text_revision,
+                            message.into(),
+                        ),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 纠错结果回投失败：{error}");
+                }
             });
-        self.rust.request_correction_snapshot(
+        self.as_mut().rust_mut().request_correction_snapshot(
             request_id,
-            project_id,
-            chapter_id,
+            to_qstring(&project_id),
+            to_qstring(&chapter_id),
             session_id,
             text_revision,
-            text,
+            to_qstring(&text),
             completion,
         );
-        self.flush_events();
+        self.as_mut().flush_events();
     }
 
     fn request_correction_edits(
-        &mut self,
+        mut self: Pin<&mut Self>,
         request_id: u32,
-        project_id: QString,
-        chapter_id: QString,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
         session_id: u64,
         text_revision: u64,
         base_revision: u64,
-        edits_json: QString,
-        text: QString,
+        edits_json: qobject::QString,
+        text: qobject::QString,
     ) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, text_revision, result): (u32, u64, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => {
-                            this.correction_check_ready(request_id, text_revision, json.into())
-                        }
-                        Err(message) => {
-                            this.correction_check_failed(request_id, text_revision, message.into())
-                        }
-                    }
-                }
-            },
-        );
+        let thread = self.as_mut().qt_thread();
         let completion: super::correction_operations::CorrectionQueryCallback =
             Box::new(move |request_id, text_revision, result| {
-                callback((request_id, text_revision, result));
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object.as_mut().correction_check_ready(
+                            request_id,
+                            text_revision,
+                            json.into(),
+                        ),
+                        Err(message) => object.as_mut().correction_check_failed(
+                            request_id,
+                            text_revision,
+                            message.into(),
+                        ),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 纠错结果回投失败：{error}");
+                }
             });
-        self.rust.request_correction_edits(
+        self.as_mut().rust_mut().request_correction_edits(
             request_id,
-            project_id,
-            chapter_id,
+            to_qstring(&project_id),
+            to_qstring(&chapter_id),
             session_id,
             text_revision,
             base_revision,
-            edits_json,
-            text,
+            to_qstring(&edits_json),
+            to_qstring(&text),
             completion,
         );
-        self.flush_events();
-    }
-
-    fn apply_correction_edits(
-        &mut self,
-        request_id: u32,
-        project_id: QString,
-        chapter_id: QString,
-        session_id: u64,
-        text_revision: u64,
-        base_revision: u64,
-        edits_json: QString,
-    ) {
-        let project = project_id.to_string();
-        let chapter = chapter_id.to_string();
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, text_revision, result): (u32, u64, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(_) => this.correction_edits_applied(
-                            request_id,
-                            QString::from(project.clone()),
-                            QString::from(chapter.clone()),
-                            text_revision,
-                            true,
-                            QString::from(""),
-                        ),
-                        Err(message) => this.correction_edits_applied(
-                            request_id,
-                            QString::from(project.clone()),
-                            QString::from(chapter.clone()),
-                            text_revision,
-                            false,
-                            QString::from(message),
-                        ),
-                    }
-                }
-            },
-        );
-        let completion: super::correction_operations::CorrectionQueryCallback =
-            Box::new(move |request_id, text_revision, result| {
-                callback((request_id, text_revision, result));
-            });
-        self.rust.apply_correction_edits(
-            request_id,
-            project_id,
-            chapter_id,
-            session_id,
-            text_revision,
-            base_revision,
-            edits_json,
-            completion,
-        );
-        self.flush_events();
+        self.as_mut().flush_events();
     }
 
     fn request_correction_pending(
-        &mut self,
+        mut self: Pin<&mut Self>,
         request_id: u32,
-        project_id: QString,
-        chapter_id: QString,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
         session_id: u64,
         text_revision: u64,
-        text: QString,
+        text: qobject::QString,
     ) {
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(request_id, text_revision, result): (u32, u64, Result<String, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let this = pinned.borrow_mut();
-                    match result {
-                        Ok(json) => {
-                            this.correction_check_ready(request_id, text_revision, json.into())
-                        }
-                        Err(message) => {
-                            this.correction_check_failed(request_id, text_revision, message.into())
-                        }
-                    }
-                }
-            },
-        );
+        let thread = self.as_mut().qt_thread();
         let completion: super::correction_operations::CorrectionQueryCallback =
             Box::new(move |request_id, text_revision, result| {
-                callback((request_id, text_revision, result));
+                let queued = thread.queue(move |mut object| {
+                    match result {
+                        Ok(json) => object.as_mut().correction_check_ready(
+                            request_id,
+                            text_revision,
+                            json.into(),
+                        ),
+                        Err(message) => object.as_mut().correction_check_failed(
+                            request_id,
+                            text_revision,
+                            message.into(),
+                        ),
+                    }
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 纠错结果回投失败：{error}");
+                }
             });
-        self.rust.request_correction_pending(
+        self.as_mut().rust_mut().request_correction_pending(
             request_id,
-            project_id,
-            chapter_id,
+            to_qstring(&project_id),
+            to_qstring(&chapter_id),
             session_id,
             text_revision,
-            text,
+            to_qstring(&text),
             completion,
         );
-        self.flush_events();
+        self.as_mut().flush_events();
     }
 
-    fn save_status(&self) -> QString {
-        let value = self.rust.save_status();
-        self.flush_events();
-        value
-    }
-    fn set_save_status(&mut self, val: QString) {
-        self.rust.set_save_status(val);
-        self.flush_events();
-    }
-    fn word_count(&self) -> i32 {
-        let value = self.rust.word_count();
-        self.flush_events();
-        value
-    }
-    fn set_word_count(&mut self, val: i32) {
-        self.rust.set_word_count(val);
-        self.flush_events();
-    }
-    fn error_message(&self) -> QString {
-        let value = self.rust.error_message();
-        self.flush_events();
-        value
-    }
-    fn ignore_correction(
-        &self,
-        project_id: QString,
-        chapter_id: QString,
-        rule_id: QString,
-        original: QString,
-        scope: QString,
+    fn apply_correction_edits(
+        mut self: Pin<&mut Self>,
+        request_id: u32,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        session_id: u64,
         text_revision: u64,
-        start_byte: u32,
-        end_byte: u32,
-    ) -> QString {
-        let value = self.rust.ignore_correction(
-            project_id,
-            chapter_id,
-            rule_id,
-            original,
-            scope,
+        base_revision: u64,
+        edits_json: qobject::QString,
+    ) {
+        let thread = self.as_mut().qt_thread();
+        let project = project_id.clone();
+        let chapter = chapter_id.clone();
+        let completion: super::correction_operations::CorrectionQueryCallback =
+            Box::new(move |request_id, text_revision, result| {
+                let project = project.clone();
+                let chapter = chapter.clone();
+                let queued = thread.queue(move |mut object| {
+                    let (success, message) = match result {
+                        Ok(json) => (true, json),
+                        Err(message) => (false, message),
+                    };
+                    object.as_mut().correction_edits_applied(
+                        request_id,
+                        project.clone(),
+                        chapter.clone(),
+                        text_revision,
+                        success,
+                        message.into(),
+                    );
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 纠错应用回投失败：{error}");
+                }
+            });
+        self.as_mut().rust_mut().apply_correction_edits(
+            request_id,
+            to_qstring(&project_id),
+            to_qstring(&chapter_id),
+            session_id,
             text_revision,
-            start_byte,
-            end_byte,
+            base_revision,
+            to_qstring(&edits_json),
+            completion,
         );
-        self.flush_events();
-        value
+        self.as_mut().flush_events();
     }
 }
 

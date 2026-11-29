@@ -11,3 +11,4 @@ backend/workspace_backend.rs
 backend/settings_backend.rs
 backend/agent_runtime_backend.rs
 backend/sync_backend.rs
+backend/editor_backend.rs

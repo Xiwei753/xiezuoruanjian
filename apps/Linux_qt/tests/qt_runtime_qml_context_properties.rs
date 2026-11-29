@@ -59,6 +59,10 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             "agentRuntimeBackend 注入用的 QVariant 没能还原成 AgentRuntimeBackend QObject"
         );
         assert!(
+            backend.editor_backend_variant_is_editor_backend(),
+            "editorBackend 注入用的 QVariant 没能还原成 EditorBackend QObject"
+        );
+        assert!(
             backend.sync_backend_variant_is_sync_backend(),
             "syncBackend 注入用的 QVariant 没能还原成 SyncBackend QObject"
         );
@@ -66,7 +70,7 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
         // 桥接方法必须真的进 QMetaObject：只在 impl 里实现、漏写进 bridge 的
         // `extern "RustQt"` 时 Rust 编译照样通过，QML 调用才会在运行期报
         // “is not a function”。这里抽查每个已迁移域的 QML 入口。
-        let expected: [(&str, *const std::ffi::c_void, &[&str]); 8] = [
+        let expected: [(&str, *const std::ffi::c_void, &[&str]); 9] = [
             (
                 "searchBackend",
                 backend.search_backend_ptr(),
@@ -133,6 +137,17 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
                 ],
             ),
             (
+                "editorBackend",
+                backend.editor_backend_ptr(),
+                &[
+                    "open_chapter",
+                    "save_chapter_versioned",
+                    "enqueue_chapter_save_versioned",
+                    "format_plain_text",
+                    "request_correction_chapter",
+                ],
+            ),
+            (
                 "themeController",
                 backend.theme_controller_ptr(),
                 &[
@@ -155,7 +170,7 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
         // Issue #1072 评论 E14：QML 不只用方法，属性绑定和 Connections 同样依赖
         // QMetaObject 里真实存在的 Q_PROPERTY / 信号。属性和信号名写错时编译
         // 一样通过，只有 QML 里静默失效，这里按 QMetaObject 逐个点名。
-        let surface: [(&str, *const std::ffi::c_void, &[&str], &[&str]); 6] = [
+        let surface: [(&str, *const std::ffi::c_void, &[&str], &[&str]); 7] = [
             ("searchBackend", backend.search_backend_ptr(), &[], &[]),
             (
                 "agentCliBackend",
@@ -213,6 +228,19 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
                     "system_is_dark",
                 ],
                 &["scheme_changed()"],
+            ),
+            (
+                "editorBackend",
+                backend.editor_backend_ptr(),
+                &["save_status", "word_count", "error_message"],
+                &[
+                    "save_status_changed()",
+                    "word_count_changed()",
+                    "error_occurred()",
+                    "clear_editor()",
+                    "writing_stats_dashboard_ready(unsigned int,QString)",
+                    "correction_edits_applied(unsigned int,QString,QString,qulonglong,bool,QString)",
+                ],
             ),
             (
                 "syncBackend",

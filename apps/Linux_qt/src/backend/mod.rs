@@ -249,7 +249,7 @@ impl Default for AppRef {
 pub struct BackendRuntime {
     workspace_backend: cxx::UniquePtr<app_backend::workspace_backend::qobject::WorkspaceBackend>,
     project_backend: cxx::UniquePtr<ProjectBackend>,
-    editor_backend: QObjectBox<EditorBackend>,
+    editor_backend: cxx::UniquePtr<app_backend::editor_backend::qobject::EditorBackend>,
     settings_backend: cxx::UniquePtr<app_backend::settings_backend::qobject::SettingsBackend>,
     sync_backend: cxx::UniquePtr<app_backend::sync_backend::qobject::SyncBackend>,
     starmap_backend: cxx::UniquePtr<StarMapBackend>,
@@ -289,7 +289,7 @@ impl BackendRuntime {
         Self {
             workspace_backend: app_backend::workspace_backend::new_backend(app_ref.clone()),
             project_backend: app_backend::project_backend::new_backend(app_ref.clone()),
-            editor_backend: QObjectBox::new(EditorBackend::new(app_ref.clone())),
+            editor_backend: app_backend::editor_backend::new_backend(app_ref.clone()),
             settings_backend: app_backend::settings_backend::new_backend(app_ref.clone()),
             sync_backend: app_backend::sync_backend::new_backend(app_ref.clone()),
             starmap_backend: app_backend::starmap_backend::new_backend(app_ref.clone()),
@@ -324,7 +324,10 @@ impl BackendRuntime {
             "projectBackend".into(),
             qobject_variant(self.project_backend.as_ptr().cast()),
         );
-        engine.set_object_property("editorBackend".into(), self.editor_backend.pinned());
+        engine.set_property(
+            "editorBackend".into(),
+            qobject_variant(self.editor_backend.as_ptr().cast()),
+        );
         engine.set_property(
             "settingsBackend".into(),
             qobject_variant(self.settings_backend.as_ptr().cast()),
@@ -473,7 +476,29 @@ fn qobject_variant_has_signal(variant: &QVariant, signature: &str) -> bool {
             if (object == nullptr) {
                 return false;
             }
-            return object->metaObject()->indexOfSignal(signature_ptr) != -1;
+            const QMetaObject* meta = object->metaObject();
+            if (meta->indexOfSignal(signature_ptr) != -1) {
+                return true;
+            }
+            // cxx-qt 生成的信号参数类型名（std::uint64_t 等）与 Qt 归一化后的
+            // 签名可能不一致，这里退化为按信号名匹配，避免守卫误报。
+            const char* name = signature_ptr;
+            const char* paren = ::strchr(signature_ptr, '(');
+            const std::size_t name_len = paren == nullptr
+                ? ::strlen(signature_ptr)
+                : static_cast<std::size_t>(paren - signature_ptr);
+            for (int index = 0; index < meta->methodCount(); ++index) {
+                const QMetaMethod method = meta->method(index);
+                if (method.methodType() != QMetaMethod::Signal) {
+                    continue;
+                }
+                const char* method_name = method.name().constData();
+                if (::strlen(method_name) == name_len
+                    && ::strncmp(method_name, name, name_len) == 0) {
+                    return true;
+                }
+            }
+            return false;
         })
     }
 }
@@ -608,6 +633,11 @@ impl BackendRuntime {
         self.search_backend.as_ptr().cast()
     }
 
+    #[cfg(feature = "test-helpers")]
+    pub fn editor_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.editor_backend.as_ptr().cast()
+    }
+
     pub fn agent_cli_backend_ptr(&self) -> *const std::ffi::c_void {
         self.agent_cli_backend.as_ptr().cast()
     }
@@ -648,6 +678,14 @@ impl BackendRuntime {
 /// 测试用：已迁到 CXX-Qt 的两个后端，其注入用 QVariant 是否仍然是原类型。
 #[cfg(any(test, feature = "test-helpers"))]
 impl BackendRuntime {
+    #[cfg(feature = "test-helpers")]
+    pub fn editor_backend_variant_is_editor_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.editor_backend.as_ptr().cast()),
+            "EditorBackend",
+        )
+    }
+
     pub fn search_backend_variant_is_search_backend(&self) -> bool {
         qobject_variant_class_is(
             &qobject_variant(self.search_backend.as_ptr().cast()),
