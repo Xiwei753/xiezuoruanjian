@@ -12,7 +12,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import SujianApp 1.0
 import org.kde.kirigami as Kirigami
 
 Rectangle {

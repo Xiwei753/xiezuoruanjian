@@ -4,9 +4,10 @@
 //
 // 层级：Linux_qt UI 层
 // 职责：星图工作区左侧的唯一层级导航。Issue #1048 起不再使用
-//   TreeView + TreeViewDelegate：Rust 的 StarmapTreeModel 仍作为唯一数据源，
-//   通过 visible_rows_json() 输出按展开状态深度优先展开的扁平行快照，
-//   本文件用 ListView + 手绘 StarMapTreeRow 渲染静态行。
+//   TreeView + TreeViewDelegate：Rust 侧 `starmapTreeBackend`（普通 CXX-Qt
+//   QObject）通过 visible_rows_json() 输出按展开状态深度优先展开的扁平行快照，
+//   本文件用 ListView + 手绘 StarMapTreeRow 渲染静态行；模型实例由
+//   main.qml → StarMapWorkspace 逐层传入，本组件不再实例化 QML 模型类型。
 //
 // 身份：树行不是“文件系统目录”，而是 rootStarmapId + 完整 route segments。
 //   可导航行用 routeKey；普通节点没有可进入画布，用 objectKey 区分并定位。
@@ -31,7 +32,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import SujianApp 1.0
 import org.kde.kirigami as Kirigami
 
 Rectangle {
