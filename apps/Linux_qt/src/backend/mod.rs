@@ -259,7 +259,7 @@ pub struct BackendRuntime {
     search_backend: cxx::UniquePtr<search_backend::qobject::SearchBackend>,
     theme_controller: cxx::UniquePtr<linux_theme_controller::qobject::LinuxThemeController>,
     agent_cli_backend: cxx::UniquePtr<agent_cli_backend::qobject::AgentCliBackend>,
-    agent_runtime_backend: QObjectBox<agent_runtime_backend::AgentRuntimeBackend>,
+    agent_runtime_backend: cxx::UniquePtr<agent_runtime_backend::qobject::AgentRuntimeBackend>,
     app: std::rc::Rc<std::cell::RefCell<AppBackend>>,
 }
 
@@ -284,9 +284,7 @@ impl BackendRuntime {
         let app_ref = AppRef::new(app.clone());
         app_ref.init_snapshot();
         let search_bridge = app.borrow().search_bridge();
-        let agent_runtime_backend = QObjectBox::new(
-            agent_runtime_backend::AgentRuntimeBackend::new(app_ref.clone()),
-        );
+        let agent_runtime_backend = agent_runtime_backend::new_backend(app_ref.clone());
 
         Self {
             workspace_backend: app_backend::workspace_backend::new_backend(app_ref.clone()),
@@ -358,9 +356,9 @@ impl BackendRuntime {
             qobject_variant(self.agent_cli_backend.as_ptr().cast()),
         );
         // Issue #1016：写作与星图共用同一个 AI 会话运行时。
-        engine.set_object_property(
+        engine.set_property(
             "agentRuntimeBackend".into(),
-            self.agent_runtime_backend.pinned(),
+            qobject_variant(self.agent_runtime_backend.as_ptr().cast()),
         );
     }
 }
@@ -611,6 +609,10 @@ impl BackendRuntime {
         self.agent_cli_backend.as_ptr().cast()
     }
 
+    pub fn agent_runtime_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.agent_runtime_backend.as_ptr().cast()
+    }
+
     pub fn project_backend_ptr(&self) -> *const std::ffi::c_void {
         self.project_backend.as_ptr().cast()
     }
@@ -692,6 +694,13 @@ impl BackendRuntime {
         qobject_variant_class_is(
             &qobject_variant(self.settings_backend.as_ptr().cast()),
             "SettingsBackend",
+        )
+    }
+
+    pub fn agent_runtime_backend_variant_is_agent_runtime_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.agent_runtime_backend.as_ptr().cast()),
+            "AgentRuntimeBackend",
         )
     }
 }

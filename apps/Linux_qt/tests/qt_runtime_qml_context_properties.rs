@@ -54,6 +54,10 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             backend.theme_controller_variant_is_theme_controller(),
             "themeController 注入用的 QVariant 没能还原成 LinuxThemeController QObject"
         );
+        assert!(
+            backend.agent_runtime_backend_variant_is_agent_runtime_backend(),
+            "agentRuntimeBackend 注入用的 QVariant 没能还原成 AgentRuntimeBackend QObject"
+        );
 
         // 桥接方法必须真的进 QMetaObject：只在 impl 里实现、漏写进 bridge 的
         // `extern "RustQt"` 时 Rust 编译照样通过，QML 调用才会在运行期报
@@ -147,7 +151,7 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
         // Issue #1072 评论 E14：QML 不只用方法，属性绑定和 Connections 同样依赖
         // QMetaObject 里真实存在的 Q_PROPERTY / 信号。属性和信号名写错时编译
         // 一样通过，只有 QML 里静默失效，这里按 QMetaObject 逐个点名。
-        let surface: [(&str, *const std::ffi::c_void, &[&str], &[&str]); 4] = [
+        let surface: [(&str, *const std::ffi::c_void, &[&str], &[&str]); 5] = [
             (
                 "agentCliBackend",
                 backend.agent_cli_backend_ptr(),
@@ -204,6 +208,37 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
                     "system_is_dark",
                 ],
                 &["scheme_changed()"],
+            ),
+            (
+                "agentRuntimeBackend",
+                backend.agent_runtime_backend_ptr(),
+                &[
+                    "conversation_json",
+                    "conversations_json",
+                    "current_conversation_id",
+                    "current_agent_id",
+                    "current_model",
+                    "models_json",
+                    "models_state",
+                    "models_error",
+                    "running",
+                    "status_text",
+                    "last_error",
+                    "permission_json",
+                    "mcp_status_json",
+                ],
+                &[
+                    "conversation_changed()",
+                    "conversations_changed()",
+                    "conversation_opened()",
+                    "agent_changed()",
+                    "models_changed()",
+                    "running_changed()",
+                    "status_changed()",
+                    "last_error_changed()",
+                    "permission_changed()",
+                    "mcp_status_changed()",
+                ],
             ),
         ];
         for (object_name, ptr, properties, signals) in surface {
@@ -314,7 +349,7 @@ fn check_real_qml_engine(backend: &BackendRuntime) {
     {
         let backend = backend;
         let qml_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
-        let surfaces: [(&str, &str, *const std::ffi::c_void); 8] = [
+        let surfaces: [(&str, &str, *const std::ffi::c_void); 9] = [
             ("searchBackend", "searchBackend", backend.search_backend_ptr()),
             (
                 "agentCliBackend",
@@ -350,6 +385,11 @@ fn check_real_qml_engine(backend: &BackendRuntime) {
                 "themeController",
                 "themeController",
                 backend.theme_controller_ptr(),
+            ),
+            (
+                "agentRuntimeBackend",
+                "agentRuntimeBackend",
+                backend.agent_runtime_backend_ptr(),
             ),
         ];
         for (context_name, ref_name, pointer) in surfaces {

@@ -9,3 +9,4 @@ backend/starmap_backend.rs
 backend/linux_theme_controller.rs
 backend/workspace_backend.rs
 backend/settings_backend.rs
+backend/agent_runtime_backend.rs
