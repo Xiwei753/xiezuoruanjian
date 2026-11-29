@@ -13,7 +13,7 @@
 mod qt_runtime;
 
 use qt_runtime::run_on_qt_thread;
-use sujian_linux_qt::backend::BackendRuntime;
+use sujian_linux_qt::backend::{context_methods_present, BackendRuntime};
 
 #[test]
 fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
@@ -42,5 +42,61 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             backend.starmap_backend_variant_is_starmap_backend(),
             "starmapBackend 注入用的 QVariant 没能还原成 StarMapBackend QObject"
         );
+
+        // 桥接方法必须真的进 QMetaObject：只在 impl 里实现、漏写进 bridge 的
+        // `extern "RustQt"` 时 Rust 编译照样通过，QML 调用才会在运行期报
+        // “is not a function”。这里抽查每个已迁移域的 QML 入口。
+        let expected: [(&str, *const std::ffi::c_void, &[&str]); 5] = [
+            (
+                "searchBackend",
+                backend.search_backend_ptr(),
+                &["search"],
+            ),
+            (
+                "agentCliBackend",
+                backend.agent_cli_backend_ptr(),
+                &[
+                    "refresh_inventory",
+                    "select_agent",
+                    "add_custom_executable",
+                    "open_terminal",
+                    "open_agent_docs",
+                    "open_agent_login",
+                ],
+            ),
+            (
+                "projectBackend",
+                backend.project_backend_ptr(),
+                &["select_chapter", "get_app_state", "create_project", "reorder_volumes"],
+            ),
+            (
+                "annotationBackend",
+                backend.annotation_backend_ptr(),
+                &[
+                    "list_tags_json",
+                    "request_chapter_annotations",
+                    "queue_annotation_edits",
+                    "begin_annotation_document_session",
+                ],
+            ),
+            (
+                "starmapBackend",
+                backend.starmap_backend_ptr(),
+                &[
+                    "request_starmap_preview",
+                    "finalize_starmap_preview",
+                    "invalidate_starmap_preview",
+                    "create_starmap_node",
+                    "sync_starmap_scene",
+                ],
+            ),
+        ];
+        for (object_name, ptr, methods) in expected {
+            let missing = context_methods_present(ptr, methods);
+            assert!(
+                missing.is_empty(),
+                "{object_name} 的 QMetaObject 缺少 Q_INVOKABLE: {missing:?}"
+            );
+        }
     });
 }

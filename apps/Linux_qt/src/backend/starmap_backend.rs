@@ -339,6 +339,32 @@ pub mod qobject {
         #[qinvokable]
         fn record_interaction(&self, event: QString, scene_path_key: QString, starmap_id: QString, item_kind: QString, item_id: QString, fields_json: QString);
 
+        /// Issue #1032：子星图预览由后台共享服务构建，三个入口都在 QObject 侧
+        /// 把后台事件排队回 Qt 线程再发信号。
+        #[qinvokable]
+        fn request_starmap_preview(
+            self: Pin<&mut StarMapBackend>,
+            request_id: u32,
+            starmap_id: QString,
+        );
+
+        #[qinvokable]
+        fn finalize_starmap_preview(
+            self: Pin<&mut StarMapBackend>,
+            request_id: u32,
+            starmap_id: QString,
+            graph_revision: QString,
+            layouts_json: QString,
+        );
+
+        #[qinvokable]
+        fn invalidate_starmap_preview(
+            self: Pin<&mut StarMapBackend>,
+            starmap_id: QString,
+            revision: u64,
+            event_key: QString,
+        );
+
     }
 
     impl cxx_qt::Threading for StarMapBackend {}

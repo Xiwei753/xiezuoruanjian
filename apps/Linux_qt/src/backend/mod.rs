@@ -399,6 +399,72 @@ fn qobject_variant_class_is(variant: &QVariant, expected: &str) -> bool {
     }
 }
 
+/// 测试用：`variant` 里包的 QObject 是否有名为 `method` 的方法/slot。
+///
+/// Issue #1072：桥接方法只在 `impl qobject::X` 里实现、忘了写进 bridge 的
+/// `extern "RustQt"` 时，Rust 编译照样通过，但 QML 调用会报 “is not a function”。
+/// 这里直接查 QMetaObject，把这类漏声明拦在测试里。
+#[cfg(any(test, feature = "test-helpers"))]
+fn qobject_variant_has_method(variant: &QVariant, method: &str) -> bool {
+    use std::ffi::CString;
+    let method = CString::new(method).expect("方法名不含 NUL");
+    let method_ptr = method.as_ptr();
+    unsafe {
+        cpp!([variant as "const QVariant *", method_ptr as "const char *"] -> bool as "bool" {
+            QObject* object = variant->value<QObject*>();
+            if (object == nullptr) {
+                return false;
+            }
+            const QMetaObject* meta = object->metaObject();
+            for (int index = 0; index < meta->methodCount(); ++index) {
+                if (QString::fromLatin1(meta->method(index).name()) ==
+                    QString::fromLatin1(method_ptr)) {
+                    return true;
+                }
+            }
+            return false;
+        })
+    }
+}
+
+/// 测试用：迁移后的后端是否暴露了这些 Q_INVOKABLE。
+#[cfg(any(test, feature = "test-helpers"))]
+pub fn context_methods_present(
+    object: *const std::ffi::c_void,
+    methods: &[&str],
+) -> Vec<String> {
+    let variant = qobject_variant(object);
+    methods
+        .iter()
+        .filter(|name| !qobject_variant_has_method(&variant, name))
+        .map(|name| (*name).to_string())
+        .collect()
+}
+
+/// 测试用：已迁到 CXX-Qt 的后端在注入前的原始 QObject 指针。
+#[cfg(any(test, feature = "test-helpers"))]
+impl BackendRuntime {
+    pub fn search_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.search_backend.as_ptr().cast()
+    }
+
+    pub fn agent_cli_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.agent_cli_backend.as_ptr().cast()
+    }
+
+    pub fn project_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.project_backend.as_ptr().cast()
+    }
+
+    pub fn annotation_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.annotation_backend.as_ptr().cast()
+    }
+
+    pub fn starmap_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.starmap_backend.as_ptr().cast()
+    }
+}
+
 /// 测试用：已迁到 CXX-Qt 的两个后端，其注入用 QVariant 是否仍然是原类型。
 #[cfg(any(test, feature = "test-helpers"))]
 impl BackendRuntime {
