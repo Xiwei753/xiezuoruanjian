@@ -42,6 +42,11 @@ writer_platform_linux = { package = "writer-platform-windows", path = "../../../
 arboard = "3.4.1"
 rfd = "0.14.1"
 qmetaobject = "0.2.10"
+# Issue #1072：Qt 绑定现代化的目标框架。Windows 端镜像 Linux 源文件，
+# 迁移到 CXX-Qt 的域（如 SearchBackend）同样需要这组依赖。
+cxx = "1.0.176"
+cxx-qt = "0.10"
+cxx-qt-lib = "0.10"
 serde_json = "1.0.149"
 serde = { version = "1.0", features = ["derive"] }
 uuid = { version = "1.8", features = ["v4"] }
@@ -63,5 +68,6 @@ windows = { version = "0.58", features = [
 
 [build-dependencies]
 cpp_build = "0.5.11"
+cxx-qt-build = "0.10"
 qmetaobject = "0.2.10"
 semver = "1"

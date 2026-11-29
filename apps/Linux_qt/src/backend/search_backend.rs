@@ -11,10 +11,11 @@
 //   - QML 只拿结果 JSON，不接触整章正文。
 // =============================================================================
 
+use core::pin::Pin;
+use cxx_qt::CxxQtType;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
-use qmetaobject::prelude::*;
 use writer_core::api::WriterCoreApi;
 use writer_core::search::{SearchContext, SearchIndexUpdate};
 use writer_core::storage::git_repo_layout::GitRepoLayout;
@@ -239,72 +240,107 @@ fn search_worker_loop(rx: Receiver<SearchCommand>) {
     }
 }
 
-/// QML 可见的搜索后端。查询始终走 worker，不阻塞 UI 线程。
-#[allow(non_snake_case)]
-#[derive(QObject)]
-pub struct SearchBackend {
-    base: qt_base_class!(trait QObject),
-    search: qt_method!(fn(
-        &mut self,
-        query: QString,
-        scope: QString,
-        limit: u32,
-        cursor: QString,
-        context_json: QString,
-        append: bool
-    ) -> QString),
-    results_ready:
-        qt_signal!(request_id: QString, page_json: QString, append: bool, error: QString),
+// ── CXX-Qt QObject（Issue #1072：域级迁移的第一个对象）──
+//
+// 这个对象只暴露一个 invokable 和一个跨线程 signal，用来验证三件事：
+//   1. `cxx_qt_build` 生成 C++ 并与既有 cpp_build 共存；
+//   2. QML 通过 `rootContext()->setContextProperty` 拿到的是 CXX-Qt 生成的
+//      QObject（不再经过 qmetaobject 的 QObjectBox）；
+//   3. worker 线程通过 CxxQtThread 把结果排队回 Qt 线程再发射 signal，
+//      替代原先的 `qmetaobject::queued_callback` + QPointer。
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "search_backend_new"]
+        fn make_unique() -> UniquePtr<SearchBackend>;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        type SearchBackend = super::SearchBackendRust;
+
+        /// 提交一次全局搜索；返回本次请求的 request_id，结果通过
+        /// `results_ready` 异步回传。
+        #[qinvokable]
+        fn search(
+            self: Pin<&mut SearchBackend>,
+            query: QString,
+            scope: QString,
+            limit: u32,
+            cursor: QString,
+            context_json: QString,
+            append: bool,
+        ) -> QString;
+
+        /// 一页搜索结果（或错误）就绪。由 worker 线程排队到 Qt 线程后发射。
+        #[qsignal]
+        fn results_ready(
+            self: Pin<&mut SearchBackend>,
+            request_id: QString,
+            page_json: QString,
+            append: bool,
+            error: QString,
+        );
+    }
+
+    impl cxx_qt::Threading for SearchBackend {}
+}
+
+/// CXX-Qt QObject 的 Rust 内部状态。字段只在这里保存，QML 只看到 invokable/signal。
+#[derive(Default)]
+pub struct SearchBackendRust {
     bridge: Arc<SearchBridge>,
     next_request_id: u64,
 }
 
-impl SearchBackend {
-    pub(crate) fn new(bridge: Arc<SearchBridge>) -> Self {
-        Self {
-            base: Default::default(),
-            search: Default::default(),
-            results_ready: Default::default(),
-            bridge,
-            next_request_id: 0,
-        }
-    }
+/// 构造 QML 上下文属性用的后端实例，并注入 AppBackend 持有的 search bridge。
+pub(crate) fn new_backend(bridge: Arc<SearchBridge>) -> cxx::UniquePtr<qobject::SearchBackend> {
+    let mut backend = qobject::search_backend_new();
+    backend.pin_mut().rust_mut().bridge = bridge;
+    backend
+}
 
+impl qobject::SearchBackend {
+    /// 查询始终走 worker：这里只做参数搬运与 request_id 分配，不阻塞 UI 线程。
     fn search(
-        &mut self,
-        query: QString,
-        scope: QString,
+        self: Pin<&mut Self>,
+        query: qobject::QString,
+        scope: qobject::QString,
         limit: u32,
-        cursor: QString,
-        context_json: QString,
+        cursor: qobject::QString,
+        context_json: qobject::QString,
         append: bool,
-    ) -> QString {
-        self.next_request_id = self.next_request_id.wrapping_add(1);
-        let request_id = format!("search-{}", self.next_request_id);
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(move |reply: SearchReply| {
-            if let Some(pinned) = qptr.as_pinned() {
-                let this = pinned.borrow();
-                let _ = this.results_ready(
+    ) -> qobject::QString {
+        let qt_thread = cxx_qt::Threading::qt_thread(&*self);
+        let mut rust = self.rust_mut();
+        rust.next_request_id = rust.next_request_id.wrapping_add(1);
+        let request_id = format!("search-{}", rust.next_request_id);
+        let cursor = String::from(cursor);
+        let callback = move |reply: SearchReply| {
+            // queue() 在 QObject 已销毁时返回错误；丢弃即可，不必 panic。
+            let _ = qt_thread.queue(move |obj| {
+                obj.results_ready(
                     reply.request_id.into(),
                     reply.page_json.into(),
                     reply.append,
                     reply.error.into(),
                 );
-            }
-        });
-        let cursor = cursor.to_string();
-        self.bridge.query(
+            });
+        };
+        rust.bridge.query(
             request_id.clone(),
-            query.to_string(),
-            scope.to_string(),
+            String::from(query),
+            String::from(scope),
             limit,
-            if cursor.is_empty() {
-                None
-            } else {
-                Some(cursor)
-            },
-            context_json.to_string(),
+            if cursor.is_empty() { None } else { Some(cursor) },
+            String::from(context_json),
             append,
             Box::new(callback),
         );

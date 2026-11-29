@@ -27,6 +27,7 @@ pub mod starmap_tree_model;
 /// Issue #843：异步串行统计写入器，避免统计 I/O 阻塞 UI 线程。
 pub(crate) mod stats_writer;
 
+use cpp::cpp;
 use qmetaobject::prelude::*;
 
 pub use annotation_backend::AnnotationBackend;
@@ -251,7 +252,9 @@ pub struct BackendRuntime {
     sync_backend: QObjectBox<SyncBackend>,
     starmap_backend: QObjectBox<StarMapBackend>,
     annotation_backend: QObjectBox<AnnotationBackend>,
-    search_backend: QObjectBox<search_backend::SearchBackend>,
+    // Issue #1072：全局搜索后端已迁到 CXX-Qt，QObject 由 C++ 侧拥有，
+    // Rust 只持有 UniquePtr 保证生命周期（不再使用 qmetaobject 的 QObjectBox）。
+    search_backend: cxx::UniquePtr<search_backend::qobject::SearchBackend>,
     theme_controller: QObjectBox<LinuxThemeController>,
     agent_cli_backend: QObjectBox<agent_cli_backend::AgentCliBackend>,
     agent_runtime_backend: QObjectBox<agent_runtime_backend::AgentRuntimeBackend>,
@@ -291,7 +294,7 @@ impl BackendRuntime {
             sync_backend: QObjectBox::new(SyncBackend::new(app_ref.clone())),
             starmap_backend: QObjectBox::new(StarMapBackend::new(app_ref.clone())),
             annotation_backend: QObjectBox::new(AnnotationBackend::new(app_ref.clone())),
-            search_backend: QObjectBox::new(search_backend::SearchBackend::new(search_bridge)),
+            search_backend: search_backend::new_backend(search_bridge),
             theme_controller: QObjectBox::new(LinuxThemeController::new(app_ref)),
             agent_cli_backend: QObjectBox::new(agent_cli_backend::AgentCliBackend::new()),
             agent_runtime_backend,
@@ -321,7 +324,21 @@ impl BackendRuntime {
         engine.set_object_property("starmapBackend".into(), self.starmap_backend.pinned());
         engine.set_object_property("annotationBackend".into(), self.annotation_backend.pinned());
         // Issue #982：只给主窗口的全局搜索 overlay 使用。
-        engine.set_object_property("searchBackend".into(), self.search_backend.pinned());
+        // Issue #1072：SearchBackend 是 CXX-Qt 生成的 QObject，这里把它的
+        // QObject* 包成 QVariant 注入 root context —— 语义与 setContextProperty
+        // 的 QObject* 重载一致，但不经过 qmetaobject 的 QObjectBox。
+        let search_backend_ptr: *mut std::ffi::c_void = self
+            .search_backend
+            .as_ptr()
+            .cast_mut()
+            .cast::<std::ffi::c_void>();
+        let search_backend_variant = unsafe {
+            cpp!([search_backend_ptr as "void *"] -> QVariant as "QVariant" {
+                auto* object = static_cast<QObject*>(search_backend_ptr);
+                return object != nullptr ? QVariant::fromValue(object) : QVariant();
+            })
+        };
+        engine.set_property("searchBackend".into(), search_backend_variant);
         engine.set_object_property("themeController".into(), self.theme_controller.pinned());
         // Issue #1014：AI 工具面板与设置页共享同一份 Agent CLI 清单/选择。
         engine.set_object_property("agentCliBackend".into(), self.agent_cli_backend.pinned());

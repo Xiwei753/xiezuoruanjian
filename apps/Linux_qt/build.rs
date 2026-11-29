@@ -537,6 +537,13 @@ fn compile_translations() -> Vec<PathBuf> {
 fn main() {
     let qt_info = select_qt6_build_info();
 
+    // Issue #1072：CXX-Qt 生成 QObject 的 C++ 侧（逐域迁移）。每迁移一个域就把
+    // 它的源文件加进 files()；尚未迁移的域继续走 qmetaobject，两套绑定可以同时
+    // 存在于同一个二进制里。CxxQtBuilder 自动处理 Qt 头文件/链接与 moc。
+    cxx_qt_build::CxxQtBuilder::new()
+        .files(["src/backend/search_backend.rs"])
+        .build();
+
     // Compile .ts → .qm translation files
     let _qm_files = compile_translations();
 

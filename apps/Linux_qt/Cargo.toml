@@ -32,6 +32,11 @@ writer-platform-linux = { path = "../../platform/rust/linux" }
 arboard = "3.4.1"
 rfd = "0.14.1"
 qmetaobject = "0.2.10"
+# Issue #1072：Qt 绑定现代化的目标框架。迁移按域推进，尚未迁移的域继续用
+# qmetaobject；迁移完一个域就删掉该域的 qt_base_class!/qt_method! 声明。
+cxx = "1.0.176"
+cxx-qt = "0.10"
+cxx-qt-lib = "0.10"
 serde_json = "1.0.149"
 serde = { version = "1.0", features = ["derive"] }
 uuid = { version = "1.8", features = ["v4"] }
@@ -42,8 +47,14 @@ bitflags = "2"
 
 [build-dependencies]
 cpp_build = "0.5.11"
+cxx-qt-build = "0.10"
 pkg-config = "0.3.33"
 qmetaobject = "0.2.10"
+# Issue #1072：Qt 绑定现代化的目标框架。迁移按域推进，尚未迁移的域继续用
+# qmetaobject；迁移完一个域就删掉该域的 qt_base_class!/qt_method! 声明。
+cxx = "1.0.176"
+cxx-qt = "0.10"
+cxx-qt-lib = "0.10"
 semver = "1"
 
 [dev-dependencies]

@@ -9,6 +9,24 @@
 - 不在 QML 或平台适配层复制业务规则和磁盘格式。
 - Qt 对象只在所属线程访问，后台任务通过消息或 queued callback 返回结果。
 
+## Qt 绑定
+
+Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套绑定在迁移
+期间共存于同一个二进制，尚未迁移的域继续用 `qt_base_class!` / `qt_method!`。
+
+- 被迁移的源文件在 `build.rs` 的 `CxxQtBuilder::new().files([...])` 里登记；
+  漏登记只会丢掉 C++ 侧实现，不会被 Rust 类型检查拦住。
+- 迁移完成一个域的判据：该文件不再出现 `qt_base_class!` / `qt_method!` /
+  `qt_signal!` / `qt_property!`；`BackendRuntime` 改用
+  `cxx::UniquePtr<qobject::X>` 持有；QML 上下文属性用
+  `QVariant::fromValue(QObject*)` 注入。
+- QML 调用点不改：Q_INVOKABLE 名字与原 `qt_method!` 一致；signal 在 C++ 侧是
+  snake_case，`Connections` 里写 `function onResults_ready(...)`。
+- 跨线程发射用 `impl cxx_qt::Threading for X {}` + `qt_thread.queue(...)`，
+  不再用 `qmetaobject::queued_callback` + `QPointer`。
+- `apps/windows/qt` 把本目录 `src/` 镜像到 `src/shared` 后重新编译，
+  `apps/windows/qt/build.rs` 的 `build_cxx_qt` 必须维护同一份文件清单。
+
 ## 环境
 
 需要：
