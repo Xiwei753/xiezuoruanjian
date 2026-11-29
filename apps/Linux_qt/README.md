@@ -40,7 +40,9 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 （Agent CLI 清单与选择）、`backend/project_backend.rs`（作品/分卷/章节）、
 `backend/annotation_backend.rs`（标注/标签/链接，含跨线程 worker 回包）、
 `backend/starmap_backend.rs`（88 个 invokable + 预览 worker 回包）、
-`backend/linux_theme_controller.rs`（7 个自定义 READ 属性共用 `scheme_changed`）。
+`backend/linux_theme_controller.rs`（7 个自定义 READ 属性共用 `scheme_changed`）、
+`backend/workspace_backend.rs`（3 属性，两个共用 `workspace_state_changed`）、
+`backend/settings_backend.rs`（20 个 READ/WRITE 属性 + 5 个通知信号）。
 
 迁移一个域的做法（已跑通两遍）：业务逻辑留在 `XxxRust` 结构体上，QObject 包装层
 只做「Pin 上调用业务方法 → 需要时发一次通知」；业务方法拿不到 Pin 时用
@@ -66,7 +68,9 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
   只在 QML 运行期报 “is not a function”；`tools/check_qt_cxxqt_surface.py`
   比对 QML 调用面与 bridge 声明，并检查迁移文件是否同时登记进 Linux/Windows
   的 `CxxQtBuilder::files([...])`（漏登记只在链接期报 undefined symbol）。
-  运行期还有 `tests/qt_runtime_qml_context_properties.rs` 的 QMetaObject 抽查。
+  运行期还有 `tests/qt_runtime_qml_context_properties.rs`：注入后按
+  `QMetaObject::indexOfMethod/indexOfProperty/indexOfSignal` 逐个点名方法、
+  属性与信号（属性名/信号名写错同样只在 QML 里静默失效）。
 
 
 ## 环境
