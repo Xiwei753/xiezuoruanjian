@@ -544,7 +544,11 @@ fn main() {
         .files([
             "src/backend/search_backend.rs",
             "src/backend/agent_cli_backend.rs",
+            "src/backend/project_backend.rs",
         ])
+        // Issue #1072：JSON 返回值仍然沿用 QJsonObject 的 QML 契约，cxx-qt-lib
+        // 没有“字符串 → QJsonObject”的构造入口，用这个最小 C++ 垫片补上。
+        .cpp_file("src/backend/cxxqt_json_bridge.cpp")
         .build();
 
     // Compile .ts → .qm translation files

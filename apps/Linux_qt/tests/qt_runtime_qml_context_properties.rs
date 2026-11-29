@@ -30,5 +30,9 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             backend.agent_cli_backend_variant_is_agent_cli_backend(),
             "agentCliBackend 注入用的 QVariant 没能还原成 AgentCliBackend QObject"
         );
+        assert!(
+            backend.project_backend_variant_is_project_backend(),
+            "projectBackend 注入用的 QVariant 没能还原成 ProjectBackend QObject"
+        );
     });
 }

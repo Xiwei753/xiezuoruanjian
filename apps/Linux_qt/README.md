@@ -27,11 +27,18 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
   `Connections` 要写成 `onInventory_jsonChanged` / `onLast_errorChanged`。
 - 跨线程发射用 `impl cxx_qt::Threading for X {}` + `qt_thread.queue(...)`，
   不再用 `qmetaobject::queued_callback` + `QPointer`。
+- 返回值仍是 `QJsonObject` 的方法：cxx-qt-lib 没有“JSON 文本 → QJsonObject”的
+  构造入口，用 `src/backend/cxxqt_json_bridge.{h,cpp}` 的垫片解析，别为此改 QML
+  契约。垫片不是 `.rs`，Windows 端由 `build.rs` 显式镜像。
+- 参数/返回值的 `QString` 两边不同类型（`qmetaobject` 与 `cxx-qt-lib`），
+  用迁移文件里的 `from_qstring` / `to_qstring` 转换，不要直接 `.into()`。
 - `apps/windows/qt` 把本目录 `src/` 镜像到 `src/shared` 后重新编译，
   `apps/windows/qt/build.rs` 的 `build_cxx_qt` 必须维护同一份文件清单。
 
 已迁移：`backend/search_backend.rs`（全局搜索）、`backend/agent_cli_backend.rs`
-（Agent CLI 清单与选择）。其余 `backend/*.rs` 仍是 `qmetaobject`。
+（Agent CLI 清单与选择）、`backend/project_backend.rs`（作品/分卷/章节）。
+其余 `backend/*.rs` 仍是 `qmetaobject`；其中属性是 live getter 的（workspace、
+theme、settings、sync 等）需要先决定“缓存 + 发布”策略再迁。
 
 ## 环境
 

@@ -246,7 +246,7 @@ impl Default for AppRef {
 /// See <https://doc.rust-lang.org/reference/destructors.html>.
 pub struct BackendRuntime {
     workspace_backend: QObjectBox<WorkspaceBackend>,
-    project_backend: QObjectBox<ProjectBackend>,
+    project_backend: cxx::UniquePtr<ProjectBackend>,
     editor_backend: QObjectBox<EditorBackend>,
     settings_backend: QObjectBox<SettingsBackend>,
     sync_backend: QObjectBox<SyncBackend>,
@@ -288,7 +288,7 @@ impl BackendRuntime {
 
         Self {
             workspace_backend: QObjectBox::new(WorkspaceBackend::new(app_ref.clone())),
-            project_backend: QObjectBox::new(ProjectBackend::new(app_ref.clone())),
+            project_backend: app_backend::project_backend::new_backend(app_ref.clone()),
             editor_backend: QObjectBox::new(EditorBackend::new(app_ref.clone())),
             settings_backend: QObjectBox::new(SettingsBackend::new(app_ref.clone())),
             sync_backend: QObjectBox::new(SyncBackend::new(app_ref.clone())),
@@ -317,7 +317,10 @@ impl BackendRuntime {
             unsafe { qmetaobject::QObjectPinned::new(&self.app) };
         engine.set_object_property("appBackend".into(), pinned);
         engine.set_object_property("workspaceBackend".into(), self.workspace_backend.pinned());
-        engine.set_object_property("projectBackend".into(), self.project_backend.pinned());
+        engine.set_property(
+            "projectBackend".into(),
+            qobject_variant(self.project_backend.as_ptr().cast()),
+        );
         engine.set_object_property("editorBackend".into(), self.editor_backend.pinned());
         engine.set_object_property("settingsBackend".into(), self.settings_backend.pinned());
         engine.set_object_property("syncBackend".into(), self.sync_backend.pinned());
@@ -396,6 +399,13 @@ impl BackendRuntime {
         qobject_variant_class_is(
             &qobject_variant(self.agent_cli_backend.as_ptr().cast()),
             "AgentCliBackend",
+        )
+    }
+
+    pub fn project_backend_variant_is_project_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.project_backend.as_ptr().cast()),
+            "ProjectBackend",
         )
     }
 }
