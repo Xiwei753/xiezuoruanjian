@@ -86,17 +86,19 @@ impl ChapterSaveWorkerState {
         }
     }
 
-    /// 最近一次 Core 已确认的版本（同一 workspace/项目/章节/会话）。
+    /// 最近一次 Core 已确认的版本及其提交正文（同一 workspace/项目/章节/会话）。
     ///
     /// Issue #1069：草稿新建时 QML 的 `committedChapter*` 可能还没应用回执；
-    /// worker 用已确认回执作为新草稿基线，避免把新事实建到旧版本上。
+    /// worker 用已确认回执作为新草稿基线。正文必须与回执一起返回：编辑事实的
+    /// `before_text_sha256` 是证明格式摘要（`content-v1:` / `sha256:v1:`），
+    /// 不能直接和版本里的普通 SHA-256 比较，必须用这份正文重新生成。
     pub(super) fn chain_receipt_for(
         &self,
         context: &ChapterSaveContext,
         project_id: &str,
         chapter_id: &str,
         session_id: u64,
-    ) -> Option<ChapterVersionDto> {
+    ) -> Option<(ChapterVersionDto, Arc<str>)> {
         let key = format!(
             "{}\u{1f}{}\u{1f}{}\u{1f}{}",
             context.key(),
@@ -104,9 +106,12 @@ impl ChapterSaveWorkerState {
             chapter_id,
             session_id
         );
-        self.chains
-            .get(&key)
-            .and_then(|chain| chain.receipt.clone())
+        self.chains.get(&key).and_then(|chain| {
+            chain
+                .receipt
+                .clone()
+                .map(|version| (version, Arc::clone(&chain.text)))
+        })
     }
 }
 

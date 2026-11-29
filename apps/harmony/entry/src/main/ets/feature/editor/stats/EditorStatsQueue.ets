@@ -2,7 +2,8 @@
 //
 // 这一层做两件事，它们各自有独立生命周期：
 // 1. 统计发送：把编辑字数事件和实测写作片段组装成强类型写入命令，交给
-//    SerialStatsDrain 串行送出；统计条目有界（积压时丢最旧一条并记脏）。
+//    SerialStatsDrain 串行送出；统计条目有界（积压时丢最旧一条，记成一次有界
+//    缺口事实，不再永久阻塞后续统计查询）。
 // 2. 正文证明事实：带逐字 changes 的编辑事务原始事实按 eventId + revision 有序保留，
 //    保存时整批冻结交给 Core 生成证明批次，随正文一次提交；只有正文回执确认（ack）
 //    才释放对应事实。统计发送失败/积压/丢弃都不影响这批事实，也不决定正文是否落盘。
@@ -269,12 +270,26 @@ export class EditorStatsQueue {
    * 只服务统计读取（统计页/回放前的写入屏障）与页面关闭时的尾部刷新；
    * **正文保存不依赖它**：证明事实由 {@link freezeProofBatchThrough} 单独冻结，
    * 统计失败或积压不影响正文落盘。语义见 SerialStatsDrain.flushThrough。
+   *
+   * Issue #1069 复审 P2：积压丢弃是终态缺口，不再让所有查询永久 STATS_WRITE_PENDING。
+   * 这里在第一次看到新缺口时记录一次“统计不完整”事实（范围/数量），之后查询照常
+   * 读取 Core 已有真实数据。
    */
   async flushThrough(barrier: number): Promise<boolean> {
-    return this.drain.flushThrough(barrier)
+    const clean: boolean = await this.drain.flushThrough(barrier)
+    const gap = this.drain.takeStatsGap()
+    if (gap !== null) {
+      console.warn(`[EditorStatsQueue] 统计缺口：${gap.count} 条事件因积压未写入`
+        + `（seq ${gap.firstSeq}-${gap.lastSeq}），本次查询只覆盖 Core 已持久化数据`)
+    }
+    return clean
   }
 
-  /** 页面关闭并确认尾部写入后解除查询屏障，避免已销毁页面的队列常驻。 */
+  /**
+   * 解除页面级查询屏障。页面销毁时无论尾部是否完全落盘都要解除：队列和 flusher
+   * 属于该页面，页面销毁后不可能再重试；残留缺口已由 flushThrough 记为一次性事实，
+   * 不能通过永远保留已销毁页面来维持重试（Issue #1069 复审 P2）。
+   */
   releaseWriteBarrier(): void {
     StatsWriteBarrierRegistry.getInstance().release(this.barrierFlusher)
   }

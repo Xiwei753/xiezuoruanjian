@@ -6,12 +6,14 @@
 //      （这正是上一版 flushFailures 在 flush 开头清零导致的漏报。）
 //   3. barrier 之后的失败不影响更早的 barrier：第 2 条失败，flushThrough(1) 仍返回 true。
 //      （保存只该关心自己那份正文对应的统计。）
-//   4. 丢弃按不干净记账：dropped(seq) 之后 flushThrough 越过它返回 false。
+//   4. 丢弃是已确定缺口：dropped(seq) 不再计入脏序号，后续条目正常推进完成水位后
+//      isCleanThrough 恢复 true；缺口由 takeNewGap() 作为一次有界事实上报（Issue #1069 复审 P2）。
 //   5. 完成序号单调推进，失败也推进 —— 否则 flushThrough 会等一条永远等不到的 barrier。
 //      完成序号是单调的（串行 drain 保证按序处理），所以越早的 barrier 一定被更晚的覆盖。
 //   6. 反例：seq2 失败、seq5 又失败，isCleanThrough(4) 必须是 false
 //      （#5997254152 第 1 项：用「最大失败序号」判会把更早的失败洗掉）。
-//   7. 反例：seq5 丢弃、seq2 失败，isCleanThrough(2) 仍是 false（失败与丢弃同口径取最早）。
+//   7. 丢弃不再否决更晚的 barrier：seq5 丢弃不影响完成水位，但 seq2 仍失败时
+//      isCleanThrough(2) / (5) 都仍是 false（失败仍按最早序号记账）。
 //
 // 运行：node --experimental-strip-types editor_stats_barrier.test.mjs
 
@@ -61,14 +63,27 @@ test('barrier 之后的失败不影响更早的 barrier', () => {
   assert.equal(l.isCleanThrough(s2), false)
 })
 
-test('丢弃按不干净记账', () => {
+test('丢弃是已完成缺口，不阻塞后续 barrier，并只上报一次', () => {
   const l = new StatsBarrierLedger()
   const s1 = l.nextSeq()
   const s2 = l.nextSeq()
+  const s3 = l.nextSeq()
   l.complete(s1, true)
   l.dropped(s2)
+  // 已完成序号不会被丢弃直接跳过；FIFO 保证 s3 排在 s2 之后处理并推进水位。
+  assert.equal(l.isCompleteThrough(s1), true)
   assert.equal(l.isCleanThrough(s1), true)
-  assert.equal(l.isCleanThrough(s2), false)
+  l.complete(s3, true)
+  assert.equal(l.isCompleteThrough(s3), true)
+  // 丢弃不再让后续 barrier 永久不干净（否则一次溢出会永久 STATS_WRITE_PENDING）。
+  assert.equal(l.isCleanThrough(s3), true)
+  const gap = l.takeNewGap()
+  assert.notEqual(gap, null)
+  assert.equal(gap.count, 1)
+  assert.equal(gap.firstSeq, s2)
+  assert.equal(gap.lastSeq, s2)
+  // 同一批缺口只上报一次，之后的查询不再重复报告。
+  assert.equal(l.takeNewGap(), null)
 })
 
 test('完成序号单调推进，失败也推进', () => {
@@ -111,7 +126,7 @@ test('反例：更晚的失败不能洗掉更早的失败（#5997254152 第 1 �
   assert.equal(l.isCleanThrough(5), false)
 })
 
-test('反例：丢弃与失败取最早的脏序号（#5997254152 第 1 项）', () => {
+test('丢弃不再否决更晚 barrier；失败仍按最早序号记账', () => {
   const l = new StatsBarrierLedger()
   const s1 = l.nextSeq()
   const s2 = l.nextSeq()
@@ -119,8 +134,13 @@ test('反例：丢弃与失败取最早的脏序号（#5997254152 第 1 项）',
   l.complete(s1, true)
   l.complete(s2, false)
   l.dropped(s5)
-  assert.equal(l.isCleanThrough(2), false, 'seq=2 失败，seq=5 丢弃，最早脏序号是 2')
+  assert.equal(l.isCleanThrough(2), false, 'seq=2 仍失败，barrier=2 必须不干净')
   assert.equal(l.isCleanThrough(1), true)
+  // seq=5 的丢弃本身不再造成脏序号；这里仍不干净是因为 seq=2 的失败在范围内。
+  assert.equal(l.isCleanThrough(5), false, 'seq=2 的失败仍在 5 的范围内')
+  const gap = l.takeNewGap()
+  assert.notEqual(gap, null)
+  assert.equal(gap.firstSeq, s5)
 })
 
 console.log('---')

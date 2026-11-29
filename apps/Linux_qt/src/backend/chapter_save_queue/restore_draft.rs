@@ -847,12 +847,15 @@ fn restore_draft_decision(
     let base_known = !plan.base_generation.is_empty() || plan.base_revision > 0;
     let base_matches = base_matches_plan(&plan, &opened.version);
     // Issue #1069：同机保存回执可能已推进磁盘版本，而草稿 meta 的 base 还是
-    // QML 未应用回执时的旧版本。只有当第一条事实的 before 摘要正好等于当前
-    // 磁盘正文摘要时，才能证明草稿事实接在已提交正文之后，属于本机回执造成
+    // QML 未应用回执时的旧版本。只有当第一条事实的 before 摘要按证明格式对应
+    // 当前磁盘正文时，才能证明草稿事实接在已提交正文之后，属于本机回执造成
     // 的旧 base，而不是外部改写；否则仍按外部冲突保留草稿。
+    // 注意两套摘要不同源：事实里是 `content-v1:` / `sha256:v1:`，磁盘版本的
+    // content_sha256 是普通十六进制 SHA-256，必须用正文重新生成证明摘要比较。
     let draft_starts_at_disk = plan.facts.first().is_some_and(|fact| {
-        proof_before_text_sha256(&fact.projection_json)
-            .is_some_and(|digest| digest == writer_core::chapter::content_sha256(&opened.content))
+        proof_before_text_sha256(&fact.projection_json).is_some_and(|digest| {
+            writer_core::writing_stats::proof::text_summary_matches(&digest, &opened.content)
+        })
     });
     if !base_matches && draft_starts_at_disk {
         log::info!(

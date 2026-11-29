@@ -1988,6 +1988,45 @@ fn publish_manifest(
     })
 }
 
+/// 由一份已发布决议的真实状态决定 target 结果。
+///
+/// superseded 表示本地状态已取代决议中的对象（无法完整落地）；pending 表示
+/// 决议仍 durable、恢复入口可继续发布；全部 applied 才是 Ok。三种情况都必须
+/// 携带同一份决议里的 applied 身份，供平台 reconcile。
+fn publish_result_from_decision(
+    run_id: &str,
+    published: &PublishedDecision,
+) -> TargetCommitResult {
+    if !published.superseded.is_empty() {
+        let pending_note = if published.pending.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; {} object(s) also remain pending",
+                published.pending.len()
+            )
+        };
+        TargetCommitResult::Failed(format!(
+            "sync commit decision {} applied {} object(s); {} object(s) were superseded by newer local state: {}{}",
+            run_id,
+            published.applied_paths.len(),
+            published.superseded.len(),
+            published.superseded.join(", "),
+            pending_note
+        ))
+    } else if !published.pending.is_empty() {
+        TargetCommitResult::RecoveryPending(format!(
+            "sync commit decision {} applied {} object(s); {} object(s) still await recovery: {}",
+            run_id,
+            published.applied_paths.len(),
+            published.pending.len(),
+            published.pending.join(", ")
+        ))
+    } else {
+        TargetCommitResult::Ok
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 提交入口
 // ---------------------------------------------------------------------------
@@ -2014,12 +2053,24 @@ pub(crate) struct TargetCommitOutcome {
 
 impl TargetCommitOutcome {
     fn failure(message: String) -> Self {
+        Self::failure_with(message, Vec::new(), Vec::new(), Vec::new(), None)
+    }
+
+    /// 失败/待恢复结果携带真实已发布对象：本轮先补发了上一轮残留决议，
+    /// 之后的规划失败不能把这些回执清空（Issue #1069 复审）。
+    fn failure_with(
+        message: String,
+        committed_paths: Vec<CommittedPath>,
+        chapter_receipts: Vec<ChapterSyncCommitReceipt>,
+        chapter_changes: Vec<ChapterChangeReceipt>,
+        conflicts: Option<Vec<SyncConflict>>,
+    ) -> Self {
         Self {
             result: TargetCommitResult::Failed(message),
-            conflicts: None,
-            committed_paths: Vec::new(),
-            chapter_changes: Vec::new(),
-            chapter_receipts: Vec::new(),
+            conflicts,
+            committed_paths,
+            chapter_changes,
+            chapter_receipts,
             publish: PublishBatch::default(),
         }
     }
@@ -2149,35 +2200,59 @@ fn commit_object_plan(
     // manifest 是唯一 Decided 点：材料先 durable，manifest 写成功后才发布。
     write_manifest(&dir, &manifest)?;
 
-    let published = publish_manifest(&dir, &manifest, guard)?;
-    let result = if !published.superseded.is_empty() {
-        let pending_note = if published.pending.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "; {} object(s) also remain pending",
-                published.pending.len()
-            )
-        };
-        TargetCommitResult::Failed(format!(
-            "sync commit decision {} applied {} object(s); {} object(s) were superseded by newer local state: {}{}",
-            run.run_id(),
-            published.applied_paths.len(),
-            published.superseded.len(),
-            published.superseded.join(", "),
-            pending_note
-        ))
-    } else if !published.pending.is_empty() {
-        TargetCommitResult::RecoveryPending(format!(
-            "sync commit decision {} applied {} object(s); {} object(s) still await recovery: {}",
-            run.run_id(),
-            published.applied_paths.len(),
-            published.pending.len(),
-            published.pending.join(", ")
-        ))
-    } else {
-        TargetCommitResult::Ok
+    let published = match publish_manifest(&dir, &manifest, guard) {
+        Ok(published) => published,
+        Err(error) => {
+            // 决议已 durable，首轮发布却在读材料/读目标时失败。必须按同一份
+            // 决议再尝试一次并把它真实应用/待恢复的对象身份带回去，不能返回
+            // 空失败让平台以为什么都没发生。
+            let recovered =
+                recover_decision_for_target(live_root, target, run.app_group(), guard);
+            match recovered {
+                Ok(Some(recovered)) => {
+                    let result = publish_result_from_decision(
+                        run.run_id(),
+                        &recovered,
+                    );
+                    return Ok(CommitPublication {
+                        result,
+                        applied_paths: recovered.applied_paths,
+                        chapter_receipts: recovered.chapter_receipts,
+                        chapter_changes: recovered.chapter_changes,
+                        conflicts: recovered.conflicts,
+                    });
+                }
+                Ok(None) => {
+                    // 决议已被恢复入口收尾（Completed）或已不存在：没有可上报对象。
+                    return Ok(CommitPublication {
+                        result: TargetCommitResult::RecoveryPending(format!(
+                            "publish sync commit decision {} failed: {error}; \
+                             the durable decision was already settled",
+                            run.run_id()
+                        )),
+                        applied_paths: Vec::new(),
+                        chapter_receipts: Vec::new(),
+                        chapter_changes: Vec::new(),
+                        conflicts: None,
+                    });
+                }
+                Err(recover_error) => {
+                    return Ok(CommitPublication {
+                        result: TargetCommitResult::RecoveryPending(format!(
+                            "publish sync commit decision {} failed: {error}; \
+                             recovery re-read failed: {recover_error}",
+                            run.run_id()
+                        )),
+                        applied_paths: Vec::new(),
+                        chapter_receipts: Vec::new(),
+                        chapter_changes: Vec::new(),
+                        conflicts: None,
+                    });
+                }
+            }
+        }
     };
+    let result = publish_result_from_decision(run.run_id(), &published);
 
     Ok(CommitPublication {
         result,
@@ -2327,7 +2402,15 @@ pub(crate) fn commit_single_target_staging(
                 Err(error) => {
                     let msg = format!("read mutation ledger failed: {error}");
                     log::warn!("Staging commit: {} for run {}", msg, run.run_id());
-                    return TargetCommitOutcome::failure(msg);
+                    // 上一轮决议可能已经补发成功；规划失败不能把这些已发布对象
+                    // 藏进空回执，否则平台无法 reconcile 已变化的章节。
+                    return TargetCommitOutcome::failure_with(
+                        msg,
+                        committed_paths,
+                        chapter_receipts,
+                        chapter_changes,
+                        recovered_conflicts,
+                    );
                 }
             };
             let plan = match run.compute_commit_plan(live_root, &ledger) {
@@ -2335,7 +2418,13 @@ pub(crate) fn commit_single_target_staging(
                 Err(error) => {
                     let msg = format!("compute_commit_plan failed: {}", error);
                     log::warn!("Staging commit: {} for run {}", msg, run.run_id());
-                    return TargetCommitOutcome::failure(msg);
+                    return TargetCommitOutcome::failure_with(
+                        msg,
+                        committed_paths,
+                        chapter_receipts,
+                        chapter_changes,
+                        recovered_conflicts,
+                    );
                 }
             };
             let actions = plan.content_actions.clone();
@@ -2351,7 +2440,13 @@ pub(crate) fn commit_single_target_staging(
                 Err(error) => {
                     let msg = format!("commit_object_plan failed: {}", error);
                     log::warn!("Staging commit: {} for run {}", msg, run.run_id());
-                    return TargetCommitOutcome::failure(msg);
+                    return TargetCommitOutcome::failure_with(
+                        msg,
+                        committed_paths,
+                        chapter_receipts,
+                        chapter_changes,
+                        recovered_conflicts,
+                    );
                 }
             };
 

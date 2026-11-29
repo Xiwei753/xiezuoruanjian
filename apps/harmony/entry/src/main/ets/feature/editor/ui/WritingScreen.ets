@@ -653,18 +653,17 @@ export struct WritingScreen {
       this.syncRunUnsubscribe = null
     }
     // Issue #981 复核：片段已进入与字数事件共用的队列。关闭时把队列刷到当前序号，
-    // 确认尾部片段落盘后再解除统计读取屏障，避免统计页读到半套数据。
+    // 尽量把尾部片段落盘；Issue #1069 复审 P2：页面销毁后不再保留页面级 flusher，
+    // 无论尾部是否干净都解除屏障，残留缺口已由 flushThrough 记为一次性不完整事实。
     const statsBarrier: number = this.editorStatsQueue.currentSeq()
     void this.editorStatsQueue.flushThrough(statsBarrier).then((clean: boolean): void => {
-      if (clean) {
-        this.editorStatsQueue.releaseWriteBarrier()
-      } else {
-        // 失败项仍保留在进程级队列/屏障里，后续统计读取会重试同一 eventId；
-        // 不能因页面销毁就注销屏障，否则失败会被悄悄丢掉。
-        console.warn('[WritingScreen] 关闭正文时仍有写作统计数据未落盘，保留队列待重试')
+      if (!clean) {
+        console.warn('[WritingScreen] 关闭正文时仍有写作统计数据未落盘，缺口已记录；解除页面级统计屏障')
       }
+      this.editorStatsQueue.releaseWriteBarrier()
     }).catch((): void => {
-      console.warn('[WritingScreen] 关闭正文时统计队列刷新失败，保留队列待重试')
+      console.warn('[WritingScreen] 关闭正文时统计队列刷新失败，解除页面级统计屏障')
+      this.editorStatsQueue.releaseWriteBarrier()
     })
     // Issue #923：精确注销自身的活跃会话 token（不影响切章时新页面已完成的注册）。
     if (this.activeSessionToken !== null) {

@@ -125,10 +125,6 @@ interface SaveRequest {
   // 与快照同一次结算冻结的证明事实上界：这份正文定型前入队的最后一条事件 seq。
   // 只用于冻结证明事实，不等待统计发送完成。
   proofBarrier: number
-  // Core 生成的显式证明批次（`ChapterProofProjection` JSON 数组字符串，每项
-  // `{event, baselineText}`）。正文与这批证明一次提交；空串只用于确实没有编辑事实的保存。
-  // 保存失败时队列里的冻结事实保留，重试时重取同一批。
-  proofBatchJson: string
   // 直接前序本地保存请求 ID；-1 表示这条请求没有可继承的回执。
   predecessorId: number
 }
@@ -392,16 +388,16 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       a.revision === b.revision && a.contentSha256 === b.contentSha256
   }
 
-  // 可复用的保存请求必须连冻结基线、证明批次和显示语义都完全一致；
+  // 可复用的保存请求必须连冻结基线和显示语义都完全一致；
   // 只比较文本会让“同文本但基线已前进”的请求共用一次旧写入。
+  // 证明批次不再随请求冻结：同一请求重试时由执行阶段按 proofBarrier 重建。
   private sameSaveRequest(a: SaveRequest, b: SaveRequest): boolean {
     return a.projectId === b.projectId && a.volumeId === b.volumeId &&
       a.chapterId === b.chapterId && a.sessionId === b.sessionId &&
       a.sessionEpoch === b.sessionEpoch && a.revision === b.revision &&
       a.text === b.text && a.allowEmptyOverwrite === b.allowEmptyOverwrite &&
       a.isAutoSave === b.isAutoSave && this.sameVersion(a.baseVersion, b.baseVersion) &&
-      a.baseContent === b.baseContent && a.proofBarrier === b.proofBarrier &&
-      a.proofBatchJson === b.proofBatchJson
+      a.baseContent === b.baseContent && a.proofBarrier === b.proofBarrier
   }
 
   // 从调用方已结算的 Core 快照冻结保存身份；session 必须仍属于同一编辑会话。
@@ -705,7 +701,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   // ── 保存 ──
 
   // Issue #1059 保存 actor（单一队列，串行 drain）：
-  //   ensureSnapshotSaved 冻结合成 SaveRequest（身份/正文/基线/证明批次）→ 入队；
+  //   ensureSnapshotSaved 冻结合成 SaveRequest（身份/正文/基线/证明上界）→ 入队；
   //   drainSaveQueue 一次只取队首 → executeSaveRequest 落盘 → 回执身份校验 → 结算；
   //   只有成功回执能经由 advanceSuccessors 推进“直接后继”的冻结 base。
   // 等待者共享请求自己的 promise，不再有第二个保存入口能覆盖在飞请求。
@@ -713,7 +709,8 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   // Issue #1069：正文与证明一次提交。
   // 版本化正文保存接受 Core 生成的显式证明批次（`ChapterProofProjection` JSON）；
   // 保存前不再 flush 统计队列 —— 统计发送失败或积压只影响统计页读数，不会让正文
-  // 不落盘。正文提交失败时队列里的冻结事实原样保留，重试时重取同一批 eventId。
+  // 不落盘。批次在请求真正执行、前驱回执已推进 base 之后才生成：冻结队列会扣掉
+  // 前驱已 ack 的事件，重试时按同一上界重取（eventId 稳定）。
   // 只有确实没有编辑事实的保存才允许传空批次。
 
   // Issue #629 评论 5308748920 问题3：手动/自动保存入口。
@@ -733,9 +730,9 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   // Issue #1054 复审：入队时把章节/session/revision/文本/空覆盖授权冻结成不可变请求；
   // 等待旧保存期间即使正文继续前进，也不会重新解释旧请求的删除意图。
   // Issue #1059：调用方只负责把已结算快照放进单一 actor 队列，绝不在等待后重写 base。
-  // Issue #1069：入队前冻结本批证明事实并让 Core 生成显式批次；生成失败只失败本次
-  // 保存，队列事实保留，重试时重取同一批（eventId 稳定）。
-  async ensureSnapshotSaved(targetText: string, isAutoSave: boolean,
+  // Issue #1069：入队时只冻结证明事实上界（proofBarrier）；证明批次在请求真正执行、
+  // 前驱回执已推进 base 之后再生成，避免把前驱已 ack 的事件重复放进后继批次。
+  ensureSnapshotSaved(targetText: string, isAutoSave: boolean,
     allowEmptyOverwrite: boolean = false, source: SaveSnapshotSource | null = null): Promise<boolean> {
     const projectId: string = this.projectId
     const volumeId: string = this.volumeId
@@ -747,24 +744,6 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       : (this.editorCoordinator.getSnapshot()?.revision ?? -1)
     // 证明事实上界必须与快照同批冻结；缺省时用入队瞬间的上界。
     const proofBarrier: number = source !== null ? source.proofBarrier : this.statsQueue.currentSeq()
-    const proofInputs: EditorChangeStatsInput[] = this.statsQueue.freezeProofBatchThrough(
-      proofBarrier, projectId, volumeId, chapterId)
-    const proofBatchJson: string | null = await this.buildProofBatch(proofInputs)
-    if (proofBatchJson === null) {
-      // 批次生成失败：本次保存不提交正文，冻结事实保留，下次保存重取同一批。
-      this.lastSaveFailed = true
-      this.saveMessage = this.textProvider(WritingTextKey.SaveError)
-      this.emit(null, null)
-      return false
-    }
-    if (this.projectId !== projectId || this.volumeId !== volumeId ||
-      this.chapterId !== chapterId || this.sessionEpoch !== sessionEpoch) {
-      // 生成批次期间切章/删章/同步回填：这份请求已不属于当前章节，不入队；
-      // 冻结事实仍留在队列里供新会话自己的保存使用。
-      hilog.warn(0x0000, 'WritingWorkflowCoordinator',
-        `drop save request built across session boundary chapter=${chapterId}`)
-      return false
-    }
     const predecessorId: number = this.resolvePredecessorId(
       projectId, volumeId, chapterId, sessionId, sessionEpoch)
     const request: SaveRequest = {
@@ -782,7 +761,6 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       baseVersion: this.lastSavedVersion,
       baseContent: this.lastSavedContent,
       proofBarrier: proofBarrier,
-      proofBatchJson: proofBatchJson,
       predecessorId: predecessorId
     }
     this.nextSaveRequestId += 1
@@ -922,7 +900,9 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   }
 
   // 真实持久化：只接受已冻结的请求。
-  // - 正文与冻结证明批次一次提交；统计发送失败/积压不参与这里的成败判定（Issue #1069）；
+  // - 证明批次在请求真正执行时按冻结 proofBarrier 重建：前驱回执已经 ack 的
+  //   事件由冻结队列扣除，本次只提交尚未确认的 suffix；统计发送失败/积压不参与
+  //   这里的成败判定（Issue #1069）；
   // - 回执必须对应本请求的章节路径/版本基线与正文长度，否则不得据此推进状态；
   // - 只有仍属于当前 session/epoch/chapter 的回执才能写 lastSavedVersion/content。
   private async executeSaveRequest(request: SaveRequest): Promise<boolean> {
@@ -938,6 +918,27 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       this.emit(null, null)
       return false
     }
+    // Issue #1069 复审：批次必须在执行时生成。入队时预生成的批次会包含前驱
+    // 已经提交并 ack 的事件，而 baseContent 已推进到前驱回执，Core 的批次校验
+    // 会判成 PROOF_BATCH_MISMATCH。这里冻结“上界之前的未确认事实”，重试时
+    // 重取同一批（eventId 稳定），成功后只 ack 本次实际提交的 eventId。
+    const proofInputs: EditorChangeStatsInput[] = this.statsQueue.freezeProofBatchThrough(
+      request.proofBarrier, request.projectId, request.volumeId, request.chapterId)
+    const proofBatchJson: string | null = await this.buildProofBatch(proofInputs)
+    if (proofBatchJson === null) {
+      // 批次生成失败：本次保存不提交正文，冻结事实保留，下次保存重取同一批。
+      if (this.isRequestCurrent(request)) {
+        this.lastSaveFailed = true
+        this.saveMessage = this.textProvider(WritingTextKey.SaveError)
+      }
+      return false
+    }
+    // 生成批次期间可能切章/重载：这份请求已不属于当前章节，不能再写盘。
+    if (!this.isRequestCurrent(request)) {
+      hilog.warn(0x0000, 'WritingWorkflowCoordinator',
+        `drop save request=${request.requestId} built across session boundary chapter=${request.chapterId}`)
+      return false
+    }
     this.saveMessage = ''
     this.emit(null, null)
 
@@ -947,10 +948,10 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       const result = request.allowEmptyOverwrite
         ? await this.bridge.clearChapterVersioned(
             request.chapterId, request.baseVersion, request.baseContent,
-            request.revision, request.proofBatchJson)
+            request.revision, proofBatchJson)
         : await this.bridge.saveChapterVersioned(
             request.chapterId, request.text, request.baseVersion, request.baseContent, false,
-            request.revision, request.proofBatchJson)
+            request.revision, proofBatchJson)
       if (!result.success || !result.data) {
         if (this.isRequestCurrent(request)) {
           this.lastSaveFailed = true
@@ -984,9 +985,9 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       if (receipt.transactionId.length > 0) {
         emitter.emit({ eventId: SYNC_DURABLE_COMMIT_EVENT_ID })
       }
-      // 正文已 durable：只释放本次批次实际提交的证明事实；不能按累计 revision
-      // 清空，否则并发新编辑会丢失。
-      this.statsQueue.acknowledgeProofEvents(this.proofEventIdsOfBatch(request.proofBatchJson))
+      // 正文已 durable：只释放本次执行时实际提交的证明事实；不能按累计 revision
+      // 清空，否则并发新编辑会丢失，也不能把前驱已确认的事件重复带走。
+      this.statsQueue.acknowledgeProofEvents(this.proofEventIdsOfBatch(proofBatchJson))
       // 只有这次回执能推进直接后继的冻结 base；外部同步/切章/删除不会走到这里。
       this.advanceSuccessors(request, receipt.version)
       return true
