@@ -259,8 +259,8 @@ fn main() {
         die("没有找到任何 writer_core_* 的 C ABI 导出，检查 --repo 是否指向素笺仓库根目录");
     }
 
-    let (planned, cxx_only) = plan(defs, &overrides);
-    let outputs = render_all(&repo, &planned, &cxx_only, &overrides);
+    let (planned, cxx_only, header_only) = plan(defs, &overrides);
+    let outputs = render_all(&repo, &planned, &cxx_only, &header_only, &overrides);
 
     if check_only {
         let mut stale = Vec::new();
@@ -476,7 +476,10 @@ fn parse_ty(ty: &syn::Type, source: &str, function: &str) -> RustTy {
 // 规划：解析结果 + overrides → 待生成清单
 // ---------------------------------------------------------------------------
 
-fn plan(defs: Vec<FunctionDef>, overrides: &Overrides) -> (Vec<Planned>, Vec<PlannedCxxOnly>) {
+fn plan(
+    defs: Vec<FunctionDef>,
+    overrides: &Overrides,
+) -> (Vec<Planned>, Vec<PlannedCxxOnly>, Vec<FunctionDef>) {
     let excluded: BTreeSet<&str> = overrides.exclude.iter().map(String::as_str).collect();
     let mut by_rust: BTreeMap<String, FnOverride> = BTreeMap::new();
     for item in &overrides.functions {
@@ -493,11 +496,15 @@ fn plan(defs: Vec<FunctionDef>, overrides: &Overrides) -> (Vec<Planned>, Vec<Pla
         defs.iter().map(|def| (def.rust.clone(), def.clone())).collect();
 
     let mut planned = Vec::new();
+    let mut header_only = Vec::new();
     let mut seen_napi: BTreeMap<String, String> = BTreeMap::new();
     let mut seen_rust: BTreeSet<String> = BTreeSet::new();
 
     for def in defs {
         if excluded.contains(def.rust.as_str()) {
+            // 不生成 NAPI 方法，但 C ABI 本身仍要出现在 header 里：
+            // 其中所有权辅助（如 writer_core_free_string）由生成的 handler 直接调用。
+            header_only.push(def);
             continue;
         }
         if !seen_rust.insert(def.rust.clone()) {
@@ -588,8 +595,13 @@ fn plan(defs: Vec<FunctionDef>, overrides: &Overrides) -> (Vec<Planned>, Vec<Pla
         });
     }
     cxx_only.sort_by(|a, b| a.napi.cmp(&b.napi));
+    header_only.sort_by(|a, b| {
+        a.source_rank
+            .cmp(&b.source_rank)
+            .then_with(|| a.rust.cmp(&b.rust))
+    });
 
-    (planned, cxx_only)
+    (planned, cxx_only, header_only)
 }
 
 /// `writer_core_foo_bar` → `nativeFooBar`。
@@ -644,7 +656,7 @@ fn snake_to_camel(ident: &str) -> String {
 const GENERATED_BANNER: &str =
     "由 tools/bridge_codegen 从 Rust C ABI 导出签名生成；不要手工修改。";
 
-fn render_header(planned: &[Planned]) -> String {
+fn render_header(defs: &[FunctionDef]) -> String {
     let mut out = String::new();
     out.push_str("// 素笺 Core C ABI —— HarmonyOS 桥接声明。\n");
     out.push_str(&format!("// {GENERATED_BANNER}\n"));
@@ -656,25 +668,26 @@ fn render_header(planned: &[Planned]) -> String {
     out.push_str("#include <cstdint>\n\n");
     out.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n");
 
-    let mut ordered: Vec<&Planned> = planned.iter().collect();
+    let mut ordered: Vec<&FunctionDef> = defs.iter().collect();
     ordered.sort_by(|a, b| {
-        a.def
-            .source_rank
-            .cmp(&b.def.source_rank)
-            .then_with(|| a.def.rust.cmp(&b.def.rust))
+        a.source_rank
+            .cmp(&b.source_rank)
+            .then_with(|| a.rust.cmp(&b.rust))
     });
+    // 历史别名会让同一个 Rust 导出出现多次，header 里只声明一次。
+    ordered.dedup_by(|a, b| a.rust == b.rust);
 
     let mut current_source = String::new();
     for item in ordered {
-        if item.def.source != current_source {
+        if item.source != current_source {
             if !current_source.is_empty() {
                 out.push('\n');
             }
-            current_source = item.def.source.clone();
+            current_source = item.source.clone();
             let _ = writeln!(out, "// ── {current_source} ──");
         }
-        if !item.def.docs.is_empty() {
-            for line in &item.def.docs {
+        if !item.docs.is_empty() {
+            for line in &item.docs {
                 if line.is_empty() {
                     out.push_str("//\n");
                 } else if line.starts_with('#') {
@@ -686,7 +699,7 @@ fn render_header(planned: &[Planned]) -> String {
                 }
             }
         }
-        let _ = writeln!(out, "{};", c_declaration(&item.def));
+        let _ = writeln!(out, "{};", c_declaration(item));
     }
 
     out.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif  // WRITER_CORE_BRIDGE_H\n");
@@ -1124,12 +1137,15 @@ fn render_all(
     repo: &Path,
     planned: &[Planned],
     cxx_only: &[PlannedCxxOnly],
+    header_only: &[FunctionDef],
     _overrides: &Overrides,
 ) -> Vec<(PathBuf, String)> {
+    let mut header_defs: Vec<FunctionDef> = planned.iter().map(|item| item.def.clone()).collect();
+    header_defs.extend(header_only.iter().cloned());
     vec![
         (
             repo.join("apps/harmony/entry/src/main/cpp/corebridge/writer_core_bridge.h"),
-            render_header(planned),
+            render_header(&header_defs),
         ),
         (
             repo.join(

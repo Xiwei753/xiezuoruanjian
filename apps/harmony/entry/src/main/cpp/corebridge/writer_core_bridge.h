@@ -140,6 +140,10 @@ int32_t writer_core_set_diagnostics_config(int32_t enabled, int32_t verbose);
 // Returns a caller-owned JSON C string; free it with `writer_core_free_string`.
 char* writer_core_add_correction_dictionary_entry(const char* project_id, const char* entry);
 // Safety:
+// `project_id`, `entry`, and `kind` must be valid null-terminated UTF-8 C
+// strings. Returns a caller-owned JSON C string.
+char* writer_core_add_correction_dictionary_entry_with_kind(const char* project_id, const char* entry, const char* kind);
+// Safety:
 // `project_id`, `chapter_id`, `original`, and `replacement` must be valid
 // null-terminated UTF-8 C strings. Returns a caller-owned JSON C string; free
 // it with `writer_core_free_string`.
@@ -168,6 +172,10 @@ char* writer_core_check_correction_segment(uint64_t session_id, const char* proj
 // `project_id` and `chapter_id` must be valid null-terminated UTF-8 C strings.
 // Returns a caller-owned JSON C string; free it with `writer_core_free_string`.
 char* writer_core_get_correction_chapter_snapshot(uint64_t session_id, const char* project_id, const char* chapter_id, uint64_t text_revision);
+// Safety:
+// `project_id` must be a valid null-terminated UTF-8 C string.
+// Returns a caller-owned JSON C string.
+char* writer_core_get_correction_dictionary_entries(const char* project_id);
 // Safety:
 // `path` must be a valid null-terminated UTF-8 C string.
 // Returns a caller-owned JSON C string; free it with `writer_core_free_string`.
@@ -369,12 +377,25 @@ char* writer_core_editor_session_update_composition(uint64_t session_id, uint64_
 // not initialized.
 int32_t writer_core_calculate_word_count(const char* text);
 // Safety:
+// `ptr` must have been returned by a `writer_core_*` function that returns `*mut c_char`.
+void writer_core_free_string(char* ptr);
+// Safety:
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 // Thread-safe: only touches the dedicated `LAST_ERROR` mutex.
 char* writer_core_get_last_error(void);
 // Safety:
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_get_load_status(void);
+// Safety:
+// `path` must be a valid null-terminated UTF-8 C string.
+//
+// Return codes:
+// 0  = success
+// -1  = null pointer
+// -2  = invalid UTF-8
+// -3  = mutex poisoned
+// -4  = bootstrap failed
+int32_t writer_core_init(const char* path);
 // Safety:
 // Thread-safe: reads the shared `WriterAppService`; no global lock is taken.
 // Returns 1 if AI is available, 0 if unavailable or on error.
@@ -400,6 +421,11 @@ int32_t writer_core_update_network_state(int32_t is_connected, int32_t is_metere
 // `project_id`, `volume_id`, and `chapter_id` must be valid null-terminated UTF-8 C strings.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_clear_chapter(const char* project_id, const char* volume_id, const char* chapter_id);
+// 完整版本 CAS 的章节清空。
+//
+// Safety:
+// All string arguments must be valid null-terminated UTF-8 C strings.
+char* writer_core_clear_chapter_versioned(const char* project_id, const char* volume_id, const char* chapter_id, const char* expected_generation, int64_t expected_revision, const char* expected_sha256, const char* base_content);
 // Safety:
 // `project_id`, `volume_id`, and `name` must be valid null-terminated UTF-8 C strings.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
@@ -473,16 +499,14 @@ char* writer_core_reorder_volumes(const char* project_id, const char* ordered_id
 // `project_id`, `volume_id`, `chapter_id`, and `content` must be valid null-terminated UTF-8 C strings.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_save_chapter(const char* project_id, const char* volume_id, const char* chapter_id, const char* content);
-// JSON 入口：把多个字符串参数打包成一次异步 NAPI 调用，避免 ArkTS 主线程
-// 直接执行 Rust I/O。字段：projectId/volumeId/chapterId/content/generation/
-// revision/sha256/baseContent/allowEmptyOverwrite/clear，
-// 以及证明批次二选一：`proofEventIds`（旧全局 pending map 路径）或
-// `proofBatchJson`（Issue #1069：平台随快照冻结的 `ChapterProofProjection` 数组，
-// 非空时正文与证明一次提交，且不产生需要平台确认的 draft ack）。
+// 完整版本 CAS 的章节保存（Harmony/Windows 共用）。
+//
+// `expected_generation`、`expected_revision`、`expected_sha256` 必须来自
+// 最近一次 open/save receipt；任一为空/负数都会被 Core 拒绝。
 //
 // Safety:
-// `payload` must be a valid null-terminated UTF-8 JSON string.
-char* writer_core_save_chapter_versioned_json(const char* payload);
+// All string arguments must be valid null-terminated UTF-8 C strings.
+char* writer_core_save_chapter_versioned(const char* project_id, const char* volume_id, const char* chapter_id, const char* content, const char* expected_generation, int64_t expected_revision, const char* expected_sha256, const char* base_content, bool allow_empty_overwrite);
 // JSON 入口：把多个字符串参数打包成一次异步 NAPI 调用，避免 ArkTS 主线程
 // 直接执行 Rust I/O。字段：projectId/volumeId/chapterId/content/generation/
 // revision/sha256/baseContent/allowEmptyOverwrite/clear，
@@ -506,10 +530,25 @@ char* writer_core_save_chapter_with_options(const char* project_id, const char* 
 
 // ── core/writer_core/src/ffi/search_ops.rs ──
 // Safety:
+// `action`, `object_id`, `scope`, `title`, `body` must be valid null-terminated UTF-8 C strings.
+// Returns 1 on success, 0 on error.
+int32_t writer_core_enqueue_search_update(const char* action, const char* object_id, const char* scope, const char* title, const char* body);
+// Safety:
+// Returns a caller-owned C string. Free with `writer_core_free_string`.
+char* writer_core_get_search_index_status(void);
+// Safety:
+// `query` and `scope` must be valid null-terminated UTF-8 C strings.
+// Returns a caller-owned C string. Free with `writer_core_free_string`.
+char* writer_core_global_search(const char* query, const char* scope, uint32_t limit, const char* cursor);
+// Safety:
 // `query`, `scope`, optional `cursor` and optional `context_json` must be valid
 // null-terminated UTF-8 C strings. Returns a caller-owned C string. Free with
 // `writer_core_free_string`.
 char* writer_core_global_search_page(const char* query, const char* scope, uint32_t limit, const char* cursor, const char* context_json);
+// Safety:
+// `project_id` may be null (rebuild all) or a valid null-terminated UTF-8 C string.
+// Returns a caller-owned C string. Free with `writer_core_free_string`.
+char* writer_core_rebuild_search_index(const char* project_id);
 
 // ── core/writer_core/src/ffi/settings_ops.rs ──
 // Safety:
@@ -570,6 +609,11 @@ char* writer_core_close_starmap_store(const char* starmap_id_ptr);
 char* writer_core_copy_starmap_library_asset_json(const char* target_json, const char* scope_json, const char* title);
 // Safety:
 //
+// The caller must ensure `json` points to a valid, null-terminated C string.
+// Passing a null pointer or an invalid pointer is undefined behavior.
+char* writer_core_create_cross_canvas_edge(const char* json);
+// Safety:
+//
 // The caller must ensure `title` and `description` point to valid, null-terminated C strings.
 // Passing null pointers or invalid pointers is undefined behavior.
 char* writer_core_create_starmap(const char* title, const char* description);
@@ -594,6 +638,31 @@ char* writer_core_delete_starmap(const char* starmap_id);
 char* writer_core_delete_starmap_library_asset_json(const char* target_json);
 // Safety:
 //
+// The caller must ensure `json` points to a valid, null-terminated C string.
+// Passing a null pointer or an invalid pointer is undefined behavior.
+char* writer_core_enter_starmap_embed(const char* json);
+// Safety:
+//
+// The caller must ensure `json` points to a valid, null-terminated C string.
+// Passing a null pointer or an invalid pointer is undefined behavior.
+char* writer_core_enter_starmap_portal(const char* json);
+// Safety:
+//
+// The caller must ensure `json` points to a valid, null-terminated C string.
+// Passing a null pointer or an invalid pointer is undefined behavior.
+char* writer_core_exit_starmap_canvas(const char* json);
+// Safety:
+//
+// This function does not take any pointer arguments, so there are no additional
+// safety requirements beyond those inherent to FFI boundary calls.
+char* writer_core_flush_all_starmap_stores(void);
+// Safety:
+//
+// The caller must ensure `starmap_id_ptr` points to a valid, null-terminated C string.
+// Passing a null pointer or an invalid pointer is undefined behavior.
+char* writer_core_flush_starmap_store(const char* starmap_id_ptr);
+// Safety:
+//
 // The caller must ensure `starmap_id` points to a valid, null-terminated C string.
 // Passing a null pointer or an invalid pointer is undefined behavior.
 char* writer_core_get_starmap(const char* starmap_id);
@@ -604,6 +673,11 @@ char* writer_core_get_starmap(const char* starmap_id);
 char* writer_core_get_starmap_graph(const char* starmap_id);
 // Safety:
 //
+// The caller must ensure `json` points to a valid, null-terminated C string.
+// Passing a null pointer or an invalid pointer is undefined behavior.
+char* writer_core_jump_starmap_ancestor(const char* json);
+// Safety:
+//
 // This function does not take any pointer arguments, so there are no additional
 // safety requirements beyond those inherent to FFI boundary calls.
 char* writer_core_list_root_starmaps(void);
@@ -611,6 +685,11 @@ char* writer_core_list_root_starmaps(void);
 //
 // The caller must ensure `target_json` points to a valid, null-terminated C string.
 char* writer_core_list_starmap_asset_references_json(const char* target_json);
+// Safety:
+//
+// The caller must ensure `json` points to a valid, null-terminated C string.
+// Passing a null pointer or an invalid pointer is undefined behavior.
+char* writer_core_list_starmap_connections(const char* json);
 // Safety:
 //
 // The caller must ensure `scope_json` points to a valid, null-terminated C string.
@@ -652,6 +731,11 @@ char* writer_core_remove_starmap_instance(const char* starmap_id, const char* in
 char* writer_core_rename_starmap(const char* starmap_id, const char* new_title);
 // Safety:
 //
+// The caller must ensure `json` points to a valid, null-terminated C string.
+// Passing a null pointer or an invalid pointer is undefined behavior.
+char* writer_core_resolve_starmap_navigation(const char* json);
+// Safety:
+//
 // The caller must ensure `root_starmap_id` and `segments_json` both point to valid,
 // null-terminated C strings. Passing null pointers or invalid pointers is
 // undefined behavior.
@@ -667,9 +751,18 @@ char* writer_core_update_starmap_embed(const char* starmap_id, const char* insta
 // The caller must ensure `starmap_id`, `node_id`, and `patch_json` all point to
 // valid, null-terminated C strings. Passing null pointers or invalid pointers is
 // undefined behavior.
+char* writer_core_update_starmap_node(const char* starmap_id, const char* node_id, const char* patch_json);
+// Safety:
+//
+// The caller must ensure `starmap_id`, `node_id`, and `patch_json` all point to
+// valid, null-terminated C strings. Passing null pointers or invalid pointers is
+// undefined behavior.
 char* writer_core_update_starmap_node_definition(const char* starmap_id, const char* node_id, const char* patch_json);
 
 // ── core/writer_core/src/ffi/sync_ops.rs ──
+// Safety:
+// `platform` and `device_class` must be valid null-terminated UTF-8 C strings.
+char* writer_core_ensure_device_info(const char* platform, const char* device_class);
 // 全量同步诊断 C ABI— 只测一次仓库、分支、token。
 //
 // 改走 `with_app_service` 唯一 pipeline。
@@ -701,6 +794,9 @@ char* writer_core_list_all_sync_conflicts(void);
 // Safety:
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_load_app_sync_state(void);
+// Safety:
+// `platform` and `device_class` must be valid null-terminated UTF-8 C strings.
+char* writer_core_load_device_info(void);
 // 加载全量同步持久状态（`<app_data_root>/app-meta/sync/full_state.local.json`）。
 //
 // 与 per-target `state.local.json` 分层：这里只返回"最近一次全量同步事务"的
@@ -732,6 +828,18 @@ char* writer_core_load_sync_conflict_preview(const char* target_kind, const char
 // Safety:
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_load_sync_secrets(void);
+// 全量同步 C ABI— 先 App target，再所有 Project target。
+//
+// 改走 `with_app_service` 唯一 pipeline，
+// 经 `WriterAppService::perform_full_sync` →
+// `WriterCoreApi::perform_full_sync`（Prepare → Seed → Transfer → Commit）。
+// 旧 facade `with_app_service(|svc| svc.perform_full_sync(...))` 不加载
+// pending deleted targets，已删除作品的远端前缀不会被清理；且不走
+// 三段式 staging + workspace history，是第二套并行 pipeline。删除。
+//
+// Safety:
+// Returns a caller-owned C string. Free with `writer_core_free_string`.
+char* writer_core_perform_full_sync(void);
 // 全量同步 C ABI（带触发原因与周期防抖旁路）。
 //
 // `trigger` 是调用方报告的触发原因（`manual` / `auto_timer` / `startup` /
@@ -761,6 +869,9 @@ char* writer_core_resolve_sync_conflict(const char* target_kind, const char* pro
 // `state_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_save_app_sync_state(const char* state_json);
+// Safety:
+// `device_info_json` must be a valid null-terminated UTF-8 C string.
+char* writer_core_save_device_info(const char* device_info_json);
 // Safety:
 // `config_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
@@ -865,6 +976,17 @@ char* writer_core_get_writing_stats_heatmap(int32_t year);
 // `start_date` / `end_date` 必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串。
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_get_writing_stats_summary(const char* start_date, const char* end_date);
+// 列出某设备/章节的完整正文检查点。
+//
+// Safety:
+// `device_id` / `chapter_id` 必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串。
+// Returns a caller-owned C string. Free with `writer_core_free_string`.
+char* writer_core_list_proof_checkpoints_json(const char* device_id, const char* chapter_id);
+// 列出某设备/星图分支的回放检查点。
+//
+// Safety:
+// `device_id` / `starmap_id` 必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串。
+char* writer_core_list_starmap_proof_checkpoints_json(const char* device_id, const char* starmap_id);
 // 按编辑事务上报写作统计。
 //
 // 平台端在编辑事务发生时调本函数，把编辑事实（cause + contentDelta）原样送进来，
