@@ -91,7 +91,7 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
    `qml/StarMapNavigationTree.qml:68`），且各只有一处、各调一次
    `set_backend_ref(root.starmapBackendRef)`；cxx-qt 下没有 `qml_register_type`
    的等价物，走上下文属性最省事：`mod.rs` 建模型 + `engine.set_property`，
-   QML 用 `property var libraryModel: starmapLibraryModel` 顶替 `id`，
+   QML 侧 `StarMapLibraryPanel` 改成 `required property var libraryModel`，
    再删 `main.rs:728-740` 的两处注册。
 
 `qmetaobject` 的 `QString`/`QJson*` 与 `QmlEngine`
