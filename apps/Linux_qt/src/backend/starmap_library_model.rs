@@ -28,13 +28,13 @@ use std::pin::Pin;
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
-        include!(<QtCore/QAbstractItemModel>);
+        include!(<QtCore/QAbstractListModel>);
         include!("cxx-qt-lib/qmodelindex.h");
         include!("cxx-qt-lib/qstring.h");
         include!("cxx-qt-lib/qvariant.h");
         include!("cxx-qt-lib/qhash_i32_QByteArray.h");
 
-        type QAbstractItemModel;
+        type QAbstractListModel;
         type QModelIndex = cxx_qt_lib::QModelIndex;
         type QString = cxx_qt_lib::QString;
         type QVariant = cxx_qt_lib::QVariant;
@@ -55,36 +55,16 @@ pub mod qobject {
         #[inherit]
         #[cxx_name = "endResetModel"]
         fn end_reset_model(self: Pin<&mut StarmapLibraryModel>);
-        #[inherit]
-        #[cxx_name = "createIndex"]
-        fn create_index(
-            self: &StarmapLibraryModel,
-            row: i32,
-            column: i32,
-            id: usize,
-        ) -> QModelIndex;
     }
 
     extern "RustQt" {
         #[qobject]
-        #[base = QAbstractItemModel]
+        #[base = QAbstractListModel]
         type StarmapLibraryModel = super::StarmapLibraryModelRust;
 
         #[cxx_override]
-        fn index(
-            self: &StarmapLibraryModel,
-            row: i32,
-            column: i32,
-            parent: &QModelIndex,
-        ) -> QModelIndex;
-        #[cxx_override]
-        fn parent(self: &StarmapLibraryModel, index: &QModelIndex) -> QModelIndex;
-        #[cxx_override]
         #[cxx_name = "rowCount"]
         fn row_count(self: &StarmapLibraryModel, parent: &QModelIndex) -> i32;
-        #[cxx_override]
-        #[cxx_name = "columnCount"]
-        fn column_count(self: &StarmapLibraryModel, parent: &QModelIndex) -> i32;
         #[cxx_override]
         fn data(self: &StarmapLibraryModel, index: &QModelIndex, role: i32) -> QVariant;
         #[cxx_override]
@@ -368,31 +348,12 @@ impl StarmapLibraryModelRust {
                 state.expanded_folders.insert(folder_id.to_string());
             }
         }
-        self.compute_rows();
     }
 }
 
 impl qobject::StarmapLibraryModel {
-    fn index(self: &Self, row: i32, column: i32, _parent: &QModelIndex) -> QModelIndex {
-        if row < 0 || column < 0 {
-            return QModelIndex::default();
-        }
-        if row as usize >= self.rust().state.borrow().rows.len() {
-            return QModelIndex::default();
-        }
-        self.create_index(row, column, row as usize)
-    }
-
-    fn parent(self: &Self, _index: &QModelIndex) -> QModelIndex {
-        QModelIndex::default()
-    }
-
     fn row_count(self: &Self, _parent: &QModelIndex) -> i32 {
         self.rust().state.borrow().rows.len() as i32
-    }
-
-    fn column_count(self: &Self, _parent: &QModelIndex) -> i32 {
-        1
     }
 
     fn data(self: &Self, index: &QModelIndex, role: i32) -> QVariant {

@@ -80,10 +80,11 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 4. 库模型里的 `backend_ptr: usize` + `cpp!` 的 `QMetaObject::invokeMethod`
    （`starmap_library_model.rs:90-111`）应改成直接持有 `AppRef` 调
    `list_starmap_library_json`，否则 A4「迁移域删 `cpp!`」不成立。
-   素材库模型就是这么做的：`#[base = QAbstractItemModel]` + 六个
-   `#[cxx_override]` + `unsafe extern "RustQt"` 里的 `#[inherit]`
-   `beginResetModel`/`endResetModel`/`createIndex`，`QHash<i32, QByteArray>`
-   用 `QHashPair_i32_QByteArray`。
+   素材库模型是扁平列表，基类用 `QAbstractListModel`、只覆写
+   `rowCount`/`data`/`roleNames`（`index`/`parent`/`columnCount` 交给基类，
+   有效父索引下 `rowCount` 自然返回 0，符合 Qt 扁平模型契约）；reset 通知用
+   `unsafe extern "RustQt"` 里的 `#[inherit]` `beginResetModel`/`endResetModel`，
+   `QHash<i32, QByteArray>` 用 `QHashPair_i32_QByteArray`。
 5. QML 侧两个模型都是直接实例化（`qml/StarMapLibraryPanel.qml:50`、
    `qml/StarMapNavigationTree.qml:68`），且各只有一处、各调一次
    `set_backend_ref(root.starmapBackendRef)`；cxx-qt 下没有 `qml_register_type`
