@@ -51,13 +51,15 @@ interface QueuedStatsWrite {
   volumeId: string
   chapterId: string
   eventId: string
-  // 编辑字数事件：统计发送与证明批次共用的同一份冻结输入，不再各留一份。
+  // 只有不带逐字 changes 的老格式编辑事件才走统计 drain；带 changes 的事件
+  // 统计与证明都由正文 journal 提交，不再生成空统计任务。
   editorInput: EditorChangeStatsInput | null
   segment: WritingActivitySegmentInput | null
 }
 
 // 正文证明事实：按 eventId + revision 有序保留到正文回执确认。
 // 与统计条目分开存放 —— 统计队列有界且会丢最旧一条，证明事实不能跟着丢。
+// seq 是独立的证明序号，与统计 drain 的 seq 不共享水位。
 interface PendingProofFact {
   seq: number
   eventId: string
@@ -75,6 +77,9 @@ export class EditorStatsQueue {
   // 待提交的正文证明事实：只有正文回执确认过的 eventId 才从这里移除。
   // 与统计队列的有界积压/失败完全解耦，保存路径也不读统计屏障。
   private pendingProofFacts: PendingProofFact[] = []
+  // 独立的证明序号：只给保存路径当 proofBarrier，不与统计 drain 的完成水位合并，
+  // 否则给证明事件借统计 seq 会让 completedSeq 越过尚未写完的较早统计事件。
+  private proofSeq: number = 0
 
   constructor(bridge: IWriterCoreBridge, platform: string) {
     this.platform = platform
@@ -94,10 +99,9 @@ export class EditorStatsQueue {
         }
         // 这里 await 的 Promise 背后是 Node-API async work：Rust 调用跑在线程池，
         // 磁盘 I/O 不在 ArkUI 主线程上。串行保证同时只有一条在飞。
-        // Issue #1069：走不写 pending 证明的变体 —— 本事件的证明由保存请求的
-        // proofBatchJson 一次性提交，Core 不再为同一事件保留第二条 pending 生命周期；
-        // 带 changes 时统计也随该批次由 journal 写入（避免同一 eventId 两份业务事实）。
-        return bridge.recordEditorChangeStatsWithoutProof(input).then((res) => res.success)
+        // 只有不带 changes 的老格式编辑事件会到这里；带 changes 的统计与证明
+        // 由正文 journal 一次写入，不会再为同一 eventId 保留第二条统计事实。
+        return bridge.recordEditorChangeStats(input).then((res) => res.success)
       }
     )
     StatsWriteBarrierRegistry.getInstance().register(this.barrierFlusher)
@@ -124,7 +128,8 @@ export class EditorStatsQueue {
       return
     }
 
-    // 同一份输入既是统计发送内容，也是证明批次的来源：只构造一份。
+    // 同一份输入只构造一份：带 changes 时它是证明批次来源；不带 changes 时
+    // 它是真正的统计事件。
     const input: EditorChangeStatsInput = {
       platform: this.platform,
       projectId: projectId,
@@ -147,7 +152,22 @@ export class EditorStatsQueue {
       beforeTextSha256: beforeTextSha256,
       afterTextSha256: afterTextSha256
     }
-    const item: QueuedStatsWrite = {
+    // 带逐字 changes 的正常编辑：证明随正文 journal 提交，统计也由同一批次写入，
+    // 不再生成一条会被 Core 直接丢弃的空统计任务（Issue #1069 评论 #7250757624）。
+    if (changes.length > 0) {
+      this.proofSeq += 1
+      this.pendingProofFacts.push({
+        seq: this.proofSeq,
+        eventId: eventId,
+        projectId: projectId,
+        volumeId: volumeId,
+        chapterId: chapterId,
+        input: input
+      })
+      return
+    }
+    // 没有 changes 的老格式编辑事件没有可回放证明，仍作为真实统计事件入队。
+    this.drain.enqueue({
       seq: 0, // 占位：入队时由调度层从账本分配并覆盖
       kind: QueuedStatsKind.EditorChange,
       projectId: projectId,
@@ -156,22 +176,6 @@ export class EditorStatsQueue {
       eventId: eventId,
       editorInput: input,
       segment: null
-    }
-    this.drain.enqueue(item)
-    // 只有带逐字 changes 的编辑事务才可能回放成证明；没有 changes 的事件
-    // 走 `record_editor_change_stats_without_proof` 立即写统计，不产生证明事实。
-    if (changes.length === 0) {
-      return
-    }
-    // 入队后 item.seq 已由调度层分配；证明事实按这个 seq 冻结，与统计条目共享输入。
-    // 统计条目可能被积压上限丢弃，但这里的事实保留到正文回执确认。
-    this.pendingProofFacts.push({
-      seq: item.seq,
-      eventId: eventId,
-      projectId: projectId,
-      volumeId: volumeId,
-      chapterId: chapterId,
-      input: input
     })
   }
 
@@ -193,20 +197,30 @@ export class EditorStatsQueue {
   }
 
   /**
-   * 当前入队过的最后一个序号。
+   * 当前统计 drain 入队过的最后一个序号。
    *
-   * 保存流程拿它当证明事实的冻结上界：这一刻之前入队的编辑事实就是这份正文
-   * 随带的证明批次，之后的新输入 seq 更大，留给下一次保存。
+   * 只用于统计读取与页面关闭时的统计 flush；正文保存的证明上界是
+   * {@link proofCurrentSeq}，两者水位独立（Issue #1069 评论 #7250757624）。
    */
   currentSeq(): number {
     return this.drain.currentSeq()
   }
 
   /**
-   * 冻结到 barrier 为止、属于该章节的正文证明事实（按入队顺序，即 revision 递增顺序）。
+   * 当前证明事实的最后一个序号（保存路径的 proofBarrier 上界）。
+   *
+   * 带 changes 的编辑事务不进入统计 drain，因此证明序号必须独立维护；
+   * 否则借用统计 seq 会让统计 completedSeq 越过尚未写完的较早统计事件。
+   */
+  proofCurrentSeq(): number {
+    return this.proofSeq
+  }
+
+  /**
+   * 冻结到 barrier 为止、属于该章节的正文证明事实（按证明序号，即入队顺序）。
    *
    * 只包含带逐字 changes、可回放成证明的编辑事务；没有 changes 的事件没有证明，
-   * 统计已在编辑当场写入。保存请求把这份冻结输入交给 Core 生成
+   * 其统计走普通统计 drain。保存请求把这份冻结输入交给 Core 生成
    * `ChapterProofProjection` 批次，再随正文一起提交。冻结不会移除事实：
    * 保存失败/重试时重取同一批，只有正文回执确认之后才由
    * {@link acknowledgeProofEvents} 释放。

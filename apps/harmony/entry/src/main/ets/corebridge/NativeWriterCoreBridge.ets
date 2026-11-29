@@ -493,12 +493,6 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.statsBridge.recordEditorChangeStats(input)
   }
 
-  // Issue #1069：不写 Core pending 证明的统计入口（统计与证明随正文批次一次写入）。
-  async recordEditorChangeStatsWithoutProof(
-    input: EditorChangeStatsInput): Promise<ResultEnvelope<boolean>> {
-    return this.statsBridge.recordEditorChangeStatsWithoutProof(input)
-  }
-
   // Issue #1069：Core 生成证明批次（`ChapterProofProjection` JSON 数组字符串）。
   async buildEditorProofBatch(inputs: EditorChangeStatsInput[]): Promise<ResultEnvelope<string>> {
     return this.statsBridge.buildEditorProofBatch(inputs)

@@ -134,21 +134,6 @@ impl super::WriterAppService {
         serde_json::to_string(&projections).map_err(|error| WriterError::Json(error.to_string()))
     }
 
-    /// 编辑事务的统计上报，但不写 Core 全局 pending 证明（Issue #1069）。
-    ///
-    /// Harmony 的证明随正文作为显式批次提交；有 `changes` 的编辑事务统计与
-    /// 证明由 journal 一次写入，没有 `changes` 的仍立即写统计。同一事件不再
-    /// 同时存在于 pending map 和显式批次里。
-    pub fn record_editor_change_stats_without_proof(
-        &self,
-        input: EditorChangeStatsInputDto,
-    ) -> Result<(), WriterError> {
-        self.api
-            .core_write()
-            .record_editor_change_stats_without_proof(&input)
-            .map_err(WriterError::from)
-    }
-
     /// 从未提交草稿的原始证明批次 replay 出最终正文（Issue #1062 1.1）。
     pub fn replay_editor_proof_batch(
         &self,
@@ -218,24 +203,6 @@ impl super::WriterAppService {
         input: WritingActivitySegmentInputDto,
     ) -> Result<(), WriterError> {
         self.api.record_writing_activity_segment(input)
-    }
-
-    /// 正文保存 + 未确认统计事件一次提交（正文保存事务的统计对齐入口）。
-    pub fn save_chapter_with_editor_stats(
-        &self,
-        project_id: String,
-        volume_id: String,
-        chapter_id: String,
-        content: String,
-        events: Vec<EditorChangeStatsInputDto>,
-    ) -> Result<crate::api::types::ChapterSaveReceiptDto, WriterError> {
-        self.api.save_chapter_with_editor_stats(
-            &project_id,
-            &volume_id,
-            &chapter_id,
-            &content,
-            events,
-        )
     }
 
     pub fn calculate_word_count(&self, text: String) -> u32 {

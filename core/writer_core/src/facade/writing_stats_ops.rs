@@ -381,33 +381,6 @@ impl super::WriterCore {
         Ok(projections)
     }
 
-    /// 编辑事务的统计上报，但不为证明缓存 pending 投影（Issue #1069）。
-    ///
-    /// - `changes` 为空：没有可回放的证明，按旧口径直接写统计事件；
-    /// - `changes` 非空：证明随正文作为显式批次提交，统计与证明由 journal
-    ///   决议后一次写入。这里既不写统计也不写 pending —— 若先落一条无 proof
-    ///   的统计事件，之后同一 `event_id` 的有 proof 事件会被 Core 判成
-    ///   “不同业务事实”而拒绝，证明链就永远补不齐。
-    pub fn record_editor_change_stats_without_proof(
-        &self,
-        input: &crate::api::EditorChangeStatsInputDto,
-    ) -> Result<()> {
-        if !input.changes.is_empty() {
-            return Ok(());
-        }
-        self.record_editor_change_stats(
-            &input.platform,
-            &input.project_id,
-            &input.volume_id,
-            &input.chapter_id,
-            input.cause.into(),
-            input.inserted_chars,
-            input.deleted_chars,
-            &input.event_id,
-            input.occurred_at_ms,
-        )
-    }
-
     /// 由编辑事实构造证明投影；不写 pending map，供显式批次保存直接使用。
     fn build_editor_proof_projection(
         &self,

@@ -291,8 +291,6 @@ static napi_value NativeGetCurrentWritingSpeed(napi_env env, napi_callback_info 
 struct StatsRecordWork {
     // 事件 JSON 的堆拷贝，execute 回调在线程池里读它。
     char* json = nullptr;
-    // Issue #1069：true 时走不写 pending 证明的统计入口（证明随正文显式批次提交）。
-    bool without_proof = false;
     // create_promise 给的 deferred。complete 回调用它 resolve/reject，
     // 放在载荷里而不是 instance data：instance data 是 env 全局的，
     // 两条调用重叠会互相覆盖对方的 deferred，第一个 Promise 永远不落地。
@@ -306,16 +304,12 @@ struct StatsRecordWork {
 
 // Execute 回调 — 运行在线程池线程，可以安全调用 Rust（含文件 I/O）。
 // 这里不碰任何 napi_value：NAPI 的 JS 侧对象只能在主线程用。
-// Issue #1069：不写 Core pending 证明的统计入口。带 changes 的编辑事务统计与
-// 证明由 journal 随正文显式批次一次写入；没有 changes 的仍立即写统计。
+// 只有不带逐字 changes 的老格式编辑事件会走到这里；带 changes 的统计与证明
+// 由正文 journal 随保存批次一次写入，不再空跑一笔必被 Core 丢弃的统计调用。
 static void StatsRecordExecute(napi_env env, void* data) {
     (void)env;
     auto* work = static_cast<StatsRecordWork*>(data);
-    // Issue #1069：Harmony 的证明由 buildEditorProofBatch 随正文显式提交，
-    // 统计这条链不能再用会把投影留进 Core pending map 的旧入口。
-    work->ok = work->without_proof
-        ? writer_core_record_editor_change_stats_without_proof(work->json)
-        : writer_core_record_editor_change_stats(work->json);
+    work->ok = writer_core_record_editor_change_stats(work->json);
 }
 
 // Complete 回调 — 回到主线程，把结果 resolve/reject 成 Promise，然后释放 work。
@@ -347,8 +341,7 @@ static void StatsRecordComplete(napi_env env, napi_status status, void* data) {
     delete work;
 }
 
-static napi_value RecordEditorChangeStatsImpl(napi_env env, napi_callback_info info,
-                                              bool without_proof) {
+static napi_value RecordEditorChangeStatsImpl(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
@@ -358,7 +351,6 @@ static napi_value RecordEditorChangeStatsImpl(napi_env env, napi_callback_info i
 
     auto* work = new StatsRecordWork();
     work->json = json;
-    work->without_proof = without_proof;
 
     napi_value promise = nullptr;
     if (napi_create_promise(env, &work->deferred, &promise) != napi_ok) {
@@ -369,10 +361,8 @@ static napi_value RecordEditorChangeStatsImpl(napi_env env, napi_callback_info i
     }
 
     napi_value resource_name = nullptr;
-    const char* name = without_proof
-        ? "WriterCoreRecordEditorChangeStatsWithoutProof"
-        : "WriterCoreRecordEditorChangeStats";
-    napi_create_string_utf8(env, name, NAPI_AUTO_LENGTH, &resource_name);
+    napi_create_string_utf8(env, "WriterCoreRecordEditorChangeStats", NAPI_AUTO_LENGTH,
+                            &resource_name);
 
     napi_async_work async_work = nullptr;
     if (napi_create_async_work(env, nullptr, resource_name, StatsRecordExecute,
@@ -397,13 +387,7 @@ static napi_value RecordEditorChangeStatsImpl(napi_env env, napi_callback_info i
 }
 
 static napi_value NativeRecordEditorChangeStats(napi_env env, napi_callback_info info) {
-    return RecordEditorChangeStatsImpl(env, info, false);
-}
-
-// Issue #1069：不写 Core pending 证明的统计入口。带 changes 的编辑事务
-// 统计与证明随正文显式批次一次提交，同一事件不能有两条证明生命周期。
-static napi_value NativeRecordEditorChangeStatsWithoutProof(napi_env env, napi_callback_info info) {
-    return RecordEditorChangeStatsImpl(env, info, true);
+    return RecordEditorChangeStatsImpl(env, info);
 }
 
 // Issue #1069：证明批次投影。入参是冻结编辑事实（[EditorChangeStatsInputDto] JSON），
@@ -649,7 +633,6 @@ napi_property_descriptor* getStatsDescriptors(size_t* count) {
         {"nativeGetWritingSpeedCurve", nullptr, NativeGetWritingSpeedCurve, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeGetCurrentWritingSpeed", nullptr, NativeGetCurrentWritingSpeed, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeRecordEditorChangeStats", nullptr, NativeRecordEditorChangeStats, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"nativeRecordEditorChangeStatsWithoutProof", nullptr, NativeRecordEditorChangeStatsWithoutProof, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeBuildEditorProofBatch", nullptr, NativeBuildEditorProofBatch, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeRecordWritingActivitySegment", nullptr, NativeRecordWritingActivitySegment, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"nativeReplayChapterProof", nullptr, NativeReplayChapterProof, nullptr, nullptr, nullptr, napi_default, nullptr},

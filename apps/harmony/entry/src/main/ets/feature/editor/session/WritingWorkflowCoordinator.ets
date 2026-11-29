@@ -130,7 +130,7 @@ interface SaveRequest {
 }
 
 // 调用方已结算的快照身份。缺省时只用于非空保存；空保存必须带精确来源。
-// proofBarrier 必须与 snapshot 一起固定，不能等到真正写盘时才读 currentSeq。
+// proofBarrier 必须与 snapshot 一起固定，不能等到真正写盘时才读证明上界。
 interface SaveSnapshotSource {
   sessionId: number
   revision: number
@@ -401,8 +401,8 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   }
 
   // 从调用方已结算的 Core 快照冻结保存身份；session 必须仍属于同一编辑会话。
-  // 证明事实的冻结上界与这份快照在同一次结算里固定，避免保存前才读 currentSeq
-  // 把后到的输入算进本批。
+  // 证明事实的冻结上界与这份快照在同一次结算里固定，避免保存前才读
+  // proofCurrentSeq 把后到的输入算进本批。
   private snapshotSaveSource(snap: EditorSessionSnapshot | null): SaveSnapshotSource | null {
     const sessionId = this.editorCoordinator.getSessionId()
     if (snap === null || sessionId === null) {
@@ -411,7 +411,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     return {
       sessionId: sessionId,
       revision: snap.revision,
-      proofBarrier: this.statsQueue.currentSeq()
+      proofBarrier: this.statsQueue.proofCurrentSeq()
     }
   }
 
@@ -742,8 +742,9 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       : (this.editorCoordinator.getSessionId() ?? -1)
     const revision: number = source !== null ? source.revision
       : (this.editorCoordinator.getSnapshot()?.revision ?? -1)
-    // 证明事实上界必须与快照同批冻结；缺省时用入队瞬间的上界。
-    const proofBarrier: number = source !== null ? source.proofBarrier : this.statsQueue.currentSeq()
+    // 证明事实上界必须与快照同批冻结；缺省时用入队瞬间的证明上界（与统计水位无关）。
+    const proofBarrier: number = source !== null ? source.proofBarrier
+      : this.statsQueue.proofCurrentSeq()
     const predecessorId: number = this.resolvePredecessorId(
       projectId, volumeId, chapterId, sessionId, sessionEpoch)
     const request: SaveRequest = {

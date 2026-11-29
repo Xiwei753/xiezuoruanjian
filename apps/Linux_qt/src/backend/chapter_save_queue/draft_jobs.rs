@@ -15,9 +15,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use writer_core::api::types::ChapterVersionDto;
 use writer_core::api::WriterCoreApi;
 
+use super::worker::ChainReceipt;
 use super::{
     take_draft_text_snapshot, worker_sender, ChapterSaveContext, ChapterSaveJob,
     ChapterSaveWorkerState,
@@ -27,33 +27,31 @@ use super::{
 /// （Issue #1069 评论 2），避免两条路径对新草稿基线给出不同答案。
 ///
 /// 只有 worker 已确认的回执才可能成为新草稿 base：
-/// - 传入 `before` 摘要（含空摘要）时，回执必须携带与版本一致的已提交正文
-///   （普通 SHA-256 对齐），且这份正文按证明格式生成的摘要与 before 完全一致；
-///   空摘要不会匹配任何正文，即“没有可校验的输入事实”不会被当成重基线依据；
+/// - 传入 `before` 摘要（含空摘要）时，它必须与回执对应的已提交正文摘要
+///   （`content-v1:` 或旧格式 `sha256:v1:`）完全一致；摘要缓存随回执在保存
+///   成功时算一次，这里只做比较，不再对整章正文重算摘要；
 /// - 传 `None`（正文快照没有 before 摘要）时，只接受同一 generation 且确实
 ///   前进的回执，不能把“未知世代”的正文重基线；
 /// - 都不满足时保留调用方记录的本地 base，交给恢复链按真实外部冲突处理，
 ///   不在这里推测重基线。
 fn new_draft_base(
-    receipt: Option<(&ChapterVersionDto, &str)>,
+    receipt: Option<&ChainReceipt>,
     before_text_sha256: Option<&str>,
     local: (&str, u64, &str),
 ) -> (String, u64, String) {
-    if let Some((receipt, text)) = receipt {
+    if let Some(receipt) = receipt {
         let accepted = match before_text_sha256 {
-            // 事实摘要（content-v1/sha256:v1）与版本里的普通 SHA-256 不同源：
-            // 必须用同一份已提交正文重新生成证明摘要再比较。
-            Some(before) => {
-                writer_core::chapter::content_sha256(text) == receipt.content_sha256
-                    && writer_core::writing_stats::proof::text_summary_matches(before, text)
+            Some(before) => receipt.matches_before(before),
+            None => {
+                receipt.version.object_generation == local.0
+                    && receipt.version.revision > local.1
             }
-            None => receipt.object_generation == local.0 && receipt.revision > local.1,
         };
         if accepted {
             return (
-                receipt.object_generation.clone(),
-                receipt.revision,
-                receipt.content_sha256.clone(),
+                receipt.version.object_generation.clone(),
+                receipt.version.revision,
+                receipt.version.content_sha256.clone(),
             );
         }
     }
@@ -259,9 +257,8 @@ pub(super) fn handle_record_fact(state: &mut ChapterSaveWorkerState, command: Ch
         session_id,
     );
     // Issue #1069：链被淘汰或新会话时，只在“即将新建草稿”时读取一次 Core
-    // 已提交版本；用它按证明格式重新生成 before 摘要对照，不能拿普通 SHA-256
-    // 和事实摘要直接比较。
-    let fallback_receipt: Option<(ChapterVersionDto, String)> = if chain_receipt.is_none()
+    // 已提交正文，按证明格式生成一次摘要缓存供 base 校验；已有草稿基线不重读。
+    let fallback_receipt: Option<ChainReceipt> = if chain_receipt.is_none()
         && !super::super::chapter_draft::draft_state_initialized(
             &projects_root,
             &command.project_id,
@@ -274,27 +271,13 @@ pub(super) fn handle_record_fact(state: &mut ChapterSaveWorkerState, command: Ch
             &command.volume_id,
             &command.chapter_id,
         ) {
-            Ok(opened)
-                if writer_core::writing_stats::proof::text_summary_matches(
-                    command.input.before_text_sha256.as_str(),
-                    &opened.content,
-                ) =>
-            {
-                Some((opened.version, opened.content))
-            }
-            _ => None,
+            Ok(opened) => Some(ChainReceipt::from_committed(opened.version, &opened.content)),
+            Err(_) => None,
         }
     } else {
         None
     };
-    let receipt_for_base = chain_receipt
-        .as_ref()
-        .map(|(version, text)| (version, text.as_ref()))
-        .or_else(|| {
-            fallback_receipt
-                .as_ref()
-                .map(|(version, text)| (version, text.as_str()))
-        });
+    let receipt_for_base = chain_receipt.as_ref().or(fallback_receipt.as_ref());
     let effective_base = new_draft_base(
         receipt_for_base,
         Some(command.input.before_text_sha256.as_str()),
@@ -510,9 +493,7 @@ pub(super) fn handle_draft_text(
             snapshot.session_id,
         );
         let effective_base = new_draft_base(
-            chain_receipt
-                .as_ref()
-                .map(|(version, text)| (version, text.as_ref())),
+            chain_receipt.as_ref(),
             None,
             (
                 snapshot.base_generation.as_str(),

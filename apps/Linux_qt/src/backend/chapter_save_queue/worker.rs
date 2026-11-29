@@ -19,11 +19,42 @@ pub(super) struct ChapterSaveChain {
     receipt: Option<ChapterVersionDto>,
     /// 与 receipt 对应的正文，作为冲突材料的 base。
     text: Arc<str>,
+    /// 与 receipt 对应的正文摘要缓存：`content-v1:` 增量根摘要与旧格式
+    /// `sha256:v1:` 摘要。保存成功时算一次；新建草稿 base 校验直接比较，
+    /// 不在每条编辑事实的热路径上对整章正文重算摘要（Issue #1069 评论 #7250757624）。
+    proof_digest: Arc<str>,
+    legacy_digest: Arc<str>,
     /// 已排队/完成请求中最大的编辑器快照 revision。旧快照不得借用新版本。
     snapshot_revision: u64,
     /// 链上出现失败/外部更新后失效，后续请求只能重新对齐磁盘版本。
     invalid: bool,
     last_used: Instant,
+}
+
+/// 保存回执的正文摘要缓存，供新建草稿时校验事实 before 是否属于该回执正文。
+#[derive(Clone)]
+pub(super) struct ChainReceipt {
+    pub version: ChapterVersionDto,
+    pub proof_digest: Arc<str>,
+    pub legacy_digest: Arc<str>,
+}
+
+impl ChainReceipt {
+    /// 保存成功时按已提交正文计算一次摘要。
+    pub(super) fn from_committed(version: ChapterVersionDto, text: &str) -> Self {
+        Self {
+            version,
+            proof_digest: Arc::from(
+                writer_core::writing_stats::proof::content_digest_of_text(text),
+            ),
+            legacy_digest: Arc::from(writer_core::writing_stats::proof::text_sha256(text)),
+        }
+    }
+
+    /// 事实 before 摘要是否指向这份回执正文（新事件 content-v1 / 旧事件 sha256:v1）。
+    pub(super) fn matches_before(&self, before: &str) -> bool {
+        before == &*self.proof_digest || before == &*self.legacy_digest
+    }
 }
 
 pub(crate) struct ChapterSaveWorkerState {
@@ -98,7 +129,7 @@ impl ChapterSaveWorkerState {
         project_id: &str,
         chapter_id: &str,
         session_id: u64,
-    ) -> Option<(ChapterVersionDto, Arc<str>)> {
+    ) -> Option<ChainReceipt> {
         let key = format!(
             "{}\u{1f}{}\u{1f}{}\u{1f}{}",
             context.key(),
@@ -107,10 +138,11 @@ impl ChapterSaveWorkerState {
             session_id
         );
         self.chains.get(&key).and_then(|chain| {
-            chain
-                .receipt
-                .clone()
-                .map(|version| (version, Arc::clone(&chain.text)))
+            chain.receipt.clone().map(|version| ChainReceipt {
+                version,
+                proof_digest: Arc::clone(&chain.proof_digest),
+                legacy_digest: Arc::clone(&chain.legacy_digest),
+            })
         })
     }
 }
@@ -283,6 +315,8 @@ fn handle_chapter_save(state: &mut ChapterSaveWorkerState, request_id: u32) {
                 expected: effective_expected.clone(),
                 receipt: None,
                 text: Arc::from(""),
+                proof_digest: Arc::from(""),
+                legacy_digest: Arc::from(""),
                 snapshot_revision: request.identity.snapshot_revision,
                 invalid: false,
                 last_used: Instant::now(),
@@ -540,6 +574,12 @@ fn handle_chapter_save(state: &mut ChapterSaveWorkerState, request_id: u32) {
                 }
             }
             if let Some(chain) = state.chains.get_mut(&chain_key) {
+                // 保存成功时按实际提交正文算一次摘要，热路径只比较缓存。
+                chain.proof_digest = Arc::from(
+                    writer_core::writing_stats::proof::content_digest_of_text(&request.content),
+                );
+                chain.legacy_digest =
+                    Arc::from(writer_core::writing_stats::proof::text_sha256(&request.content));
                 chain.receipt = Some(receipt.version.clone());
                 chain.text = Arc::clone(&request.content);
                 chain.snapshot_revision = chain

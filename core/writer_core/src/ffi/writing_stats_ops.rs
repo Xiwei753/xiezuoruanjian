@@ -135,9 +135,9 @@ pub unsafe extern "C" fn writer_core_get_current_writing_speed(window_seconds: u
 /// 平台端在编辑事务发生时调本函数，把编辑事实（cause + contentDelta）原样送进来，
 /// `cause → EventSource` 和各计数字段的映射由 Core 决定，端侧不猜 source。
 ///
-/// 带 `changes` 的事件会同时把证明投影留在 Core 全局 pending map，供旧的
-/// event-id 批次保存消费。Harmony 新链路用 [`writer_core_record_editor_change_stats_without_proof`]：
-/// 证明随正文作为显式批次提交，不能再留一份 pending 生命周期。
+/// 只用于没有逐字 `changes` 的老格式事件；带 `changes` 的编辑事务由平台把冻结
+/// 事实交给 [`writer_core_build_editor_proof_batch_json`] 生成显式批次，统计与
+/// 证明随正文一次提交，不再空跑一笔必被 Core 丢弃的统计调用（Issue #1069）。
 ///
 /// # Safety
 /// `event_json` 必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串，内容为
@@ -152,35 +152,6 @@ pub unsafe extern "C" fn writer_core_record_editor_change_stats(event_json: *con
         let input: crate::api::EditorChangeStatsInputDto =
             serde_json::from_str(&json_str).map_err(|e| format!("invalid stats input: {}", e))?;
         svc.record_editor_change_stats(input)
-            .map_err(|e| format!("{}", e))
-    })
-    .is_ok()
-}
-
-/// 按编辑事务上报写作统计，但不把证明投影写进全局 pending map（Issue #1069）。
-///
-/// 入参与 [`writer_core_record_editor_change_stats`] 完全相同，区别在证明与统计的
-/// 生命周期：带 `changes` 的事务由平台把同一份冻结事实交给
-/// [`writer_core_build_editor_proof_batch_json`] 生成显式批次，随正文一次提交，
-/// 统计与证明都由 journal 决议后写入（这里立即返回，不写统计、不留 pending）；
-/// 没有 `changes` 的事务没有可回放证明，仍按旧口径立即写统计事件。
-/// 这样同一 `event_id` 不会出现「先无 proof 统计、后有 proof 事件」两份业务事实。
-///
-/// # Safety
-/// `event_json` 必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串，内容为
-/// [`crate::api::EditorChangeStatsInputDto`] 的 JSON。返回 false 表示解析或落盘失败。
-#[no_mangle]
-pub unsafe extern "C" fn writer_core_record_editor_change_stats_without_proof(
-    event_json: *const c_char,
-) -> bool {
-    let json_str = match c_str_to_rust(event_json) {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-    with_app_service(|svc| {
-        let input: crate::api::EditorChangeStatsInputDto =
-            serde_json::from_str(&json_str).map_err(|e| format!("invalid stats input: {}", e))?;
-        svc.record_editor_change_stats_without_proof(input)
             .map_err(|e| format!("{}", e))
     })
     .is_ok()
@@ -454,82 +425,6 @@ pub unsafe extern "C" fn writer_core_get_project_writing_lifetime_stats(
     };
     match with_app_service(|svc| {
         svc.get_project_writing_lifetime_stats(project_id)
-            .map_err(|e| format!("{}", e))
-    }) {
-        Ok(data) => ok_json(data),
-        Err(e) => err_json("UNKNOWN_ERROR", &e),
-    }
-}
-
-/// 正文保存 + 未确认统计事件一次提交。
-///
-/// 平台端把「这次保存的正文快照」和「该正文版本之前未确认的统计事件」一起送来。
-/// Core 先走既有正文保存事务，成功后按稳定 `event_id` 幂等记录事件：
-/// 正文保存失败一条事件都不记；重复提交同一事件只落一次、只计一次字数。
-///
-/// # Safety
-/// 前四个参数必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串；`content` 可为空串。
-/// `events_json` 可为 NULL 或空串（没有要附带提交的事件），否则必须是
-/// `[EditorChangeStatsInputDto]` 的 JSON 数组。
-/// Returns a caller-owned C string. Free with `writer_core_free_string`.
-#[no_mangle]
-pub unsafe extern "C" fn writer_core_save_chapter_with_stats(
-    project_id: *const c_char,
-    volume_id: *const c_char,
-    chapter_id: *const c_char,
-    content: *const c_char,
-    events_json: *const c_char,
-) -> *mut c_char {
-    let project_id = match c_str_to_rust(project_id) {
-        Ok(id) if !id.is_empty() => id,
-        _ => {
-            return err_json(
-                "INVALID_ARGUMENT",
-                "project_id must be a non-empty UTF-8 string",
-            )
-        }
-    };
-    let volume_id = match c_str_to_rust(volume_id) {
-        Ok(id) if !id.is_empty() => id,
-        _ => {
-            return err_json(
-                "INVALID_ARGUMENT",
-                "volume_id must be a non-empty UTF-8 string",
-            )
-        }
-    };
-    let chapter_id = match c_str_to_rust(chapter_id) {
-        Ok(id) if !id.is_empty() => id,
-        _ => {
-            return err_json(
-                "INVALID_ARGUMENT",
-                "chapter_id must be a non-empty UTF-8 string",
-            )
-        }
-    };
-    let content = match c_str_to_rust(content) {
-        Ok(text) => text,
-        Err(_) => return err_json("INVALID_ARGUMENT", "content must be a UTF-8 string"),
-    };
-    // NULL 与空串都表示「没有附带事件」，无效 UTF-8 才报错。
-    let events_json = if events_json.is_null() {
-        String::new()
-    } else {
-        match c_str_to_rust(events_json) {
-            Ok(json) => json,
-            Err(_) => return err_json("INVALID_ARGUMENT", "events_json must be a UTF-8 string"),
-        }
-    };
-    let events: Vec<crate::api::EditorChangeStatsInputDto> = if events_json.trim().is_empty() {
-        Vec::new()
-    } else {
-        match serde_json::from_str(&events_json) {
-            Ok(events) => events,
-            Err(e) => return err_json("INVALID_ARGUMENT", &format!("invalid stats events: {}", e)),
-        }
-    };
-    match with_app_service(|svc| {
-        svc.save_chapter_with_editor_stats(project_id, volume_id, chapter_id, content, events)
             .map_err(|e| format!("{}", e))
     }) {
         Ok(data) => ok_json(data),
