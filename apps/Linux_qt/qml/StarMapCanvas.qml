@@ -280,8 +280,8 @@ Item {
             emitRouteChanged(normalized)
             return
         }
-        var res = starmapBackendRef.resolve_starmap_navigation(
-                    normalized.rootStarmapId, JSON.stringify(normalized.segments))
+        var res = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+                    normalized.rootStarmapId, JSON.stringify(normalized.segments)))
         if (res && res.success === true && res.data && res.data.currentStarmapId) {
             routeError = ""
             currentStarmapId = res.data.currentStarmapId
@@ -456,8 +456,8 @@ Item {
         if (expectedRouteKey && String(expectedRouteKey) !== targetKey)
             return false
         if (starmapBackendRef) {
-            var resolved = starmapBackendRef.resolve_starmap_navigation(
-                        route.rootStarmapId, JSON.stringify(route.segments))
+            var resolved = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+                        route.rootStarmapId, JSON.stringify(route.segments)))
             if (!resolved || resolved.success !== true || !resolved.data
                     || !resolved.data.currentStarmapId) {
                 routeError = qsTr("解析星图导航路由失败")
@@ -1323,10 +1323,10 @@ Item {
             bounds: info.bounds,
             fitScale: info.fitScale
         }
-        var res = starmapBackendRef.enter_starmap_embed(
+        var res = JSON.parse(starmapBackendRef.enter_starmap_embed(
                     currentRoute.rootStarmapId,
                     JSON.stringify(currentRoute.segments),
-                    instanceId)
+                    instanceId))
         if (!res || res.success !== true || !res.data || !res.data.route
                 || !res.data.location || !res.data.location.currentStarmapId) {
             routeError = qsTr("进入子星图失败")
@@ -1437,7 +1437,7 @@ Item {
         var childPendingZoom = _zoomTargetLevel
         var pendingAnchorX = _zoomAnchorX
         var pendingAnchorY = _zoomAnchorY
-        var res = starmapBackendRef.exit_starmap_canvas(JSON.stringify(currentRoute))
+        var res = JSON.parse(starmapBackendRef.exit_starmap_canvas(JSON.stringify(currentRoute)))
         if (!res || res.success !== true || !res.data || !res.data.rootStarmapId) {
             routeError = qsTr("返回父星图失败")
                     + ((res && res.errorCode) ? " (" + res.errorCode + ")" : "")

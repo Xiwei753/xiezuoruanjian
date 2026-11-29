@@ -30,15 +30,6 @@ pub(crate) mod stats_writer;
 use cpp::cpp;
 use qmetaobject::prelude::*;
 
-cpp! {{
-    // Issue #1072：qjson_object_to_cxxqt / qjson_array_to_cxxqt 要把 qmetaobject 的
-    // JSON 值序列化后再交给 cxx-qt-lib，这里补上 JSON 类型与文档头。
-    #include <QtCore/QJsonArray>
-    #include <QtCore/QJsonDocument>
-    #include <QtCore/QJsonObject>
-    #include <QtCore/QJsonValue>
-}}
-
 pub use annotation_backend::AnnotationBackend;
 pub use app_backend::{
     AppBackend, EditorBackend, ProjectBackend, SettingsBackend, StarMapBackend, SyncBackend,
@@ -503,37 +494,3 @@ impl BackendRuntime {
         )
     }
 }
-
-/// qmetaobject 的 QJsonObject → CXX-Qt 的 QJsonObject（Issue #1072）。
-///
-/// 两个 Rust 包装指向同一个 C++ 类型；cxx-qt-lib 没有“从 JSON 文本构造”的
-/// 入口，所以统一走一次 JSON 文本 + `cxxqt_json_bridge` 的 C++ 垫片。
-///
-/// 放在本文件是因为 `cpp!` 只能出现在 cpp_build 扫描到的源文件里：
-/// `starmap_backend.rs` 是以 `#[path]` 声明的模块，cpp_build 不跟进去。
-pub(crate) fn qjson_object_to_cxxqt(
-    value: qmetaobject::QJsonObject,
-) -> app_backend::starmap_backend::qobject::QJsonObject {
-    let text: String = unsafe {
-        cpp!([value as "QJsonObject"] -> QString as "QString" {
-            return QString::fromUtf8(QJsonDocument(value).toJson(QJsonDocument::Compact));
-        })
-    }
-    .into();
-    app_backend::project_backend::parse_json_object_text(&text)
-}
-
-/// qmetaobject 的 QJsonArray → CXX-Qt 的 QJsonArray（Issue #1072）。
-pub(crate) fn qjson_array_to_cxxqt(
-    value: qmetaobject::QJsonArray,
-) -> app_backend::starmap_backend::qobject::QJsonArray {
-    let text: String = unsafe {
-        cpp!([value as "QJsonArray"] -> QString as "QString" {
-            return QString::fromUtf8(QJsonDocument(value).toJson(QJsonDocument::Compact));
-        })
-    }
-    .into();
-    app_backend::project_backend::parse_json_array_text(&text)
-}
-
-

@@ -3,9 +3,9 @@
 // =============================================================================
 //
 // Issue #1072：本对象已迁到 CXX-Qt。它没有属性，只有 4 个信号和一批
-// invokable；返回值仍保持原来的 QJsonObject 契约，QML 调用点不用改。
-// QJsonObject 由 src/backend/cxxqt_json_bridge.cpp 的解析垫片构造
-// （cxx-qt-lib 没有“JSON 文本 → QJsonObject”的入口）。
+// invokable；返回 QML 的业务结果统一是 QString JSON envelope（成功是
+// ResultEnvelope，失败是字母短的错误 envelope），QML 在调用边界做一次
+// JSON.parse，不再为 Qt JSON 对象维护 C++ 解析垫片。
 
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
@@ -19,23 +19,9 @@ mod project_operations;
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
-        include!("cxx-qt-lib/qjsonarray.h");
-        include!("cxx-qt-lib/qjsonobject.h");
         include!("cxx-qt-lib/qstring.h");
-        include!("src/backend/cxxqt_json_bridge.h");
 
         type QString = cxx_qt_lib::QString;
-        type QJsonObject = cxx_qt_lib::QJsonObject;
-        type QJsonArray = cxx_qt_lib::QJsonArray;
-
-        /// JSON 文本 → QJsonObject / QJsonArray；空串或非法 JSON 返回空值。
-        ///
-        /// Issue #1072：这两行 C++ 垫片只在本 bridge 里声明一次，其它迁移域的
-        /// bridge 复用这里的 Rust 包装（同一 crate 内重复声明会产生重复符号）。
-        #[rust_name = "parse_json_object"]
-        fn sujian_cxxqt_json_parse_object(json: &CxxString) -> QJsonObject;
-        #[rust_name = "parse_json_array"]
-        fn sujian_cxxqt_json_parse_array(json: &CxxString) -> QJsonArray;
     }
 
     #[namespace = "rust::cxxqtlib1"]
@@ -59,19 +45,13 @@ pub mod qobject {
         fn workspace_content_changed(self: Pin<&mut ProjectBackend>);
 
         #[qinvokable]
-        fn refresh_app_state(self: Pin<&mut ProjectBackend>) -> QJsonObject;
-
-        #[qinvokable]
-        fn get_app_state(self: Pin<&mut ProjectBackend>) -> QJsonObject;
+        fn get_app_state(self: Pin<&mut ProjectBackend>) -> QString;
 
         #[qinvokable]
         fn refresh_tree_model_json(self: Pin<&mut ProjectBackend>) -> QString;
 
         #[qinvokable]
         fn get_tree_model_json(self: Pin<&mut ProjectBackend>) -> QString;
-
-        #[qinvokable]
-        fn get_tree_model(self: Pin<&mut ProjectBackend>) -> QJsonObject;
 
         #[qinvokable]
         fn get_project_summaries_json(self: Pin<&mut ProjectBackend>) -> QString;
@@ -81,7 +61,7 @@ pub mod qobject {
             self: Pin<&mut ProjectBackend>,
             title: QString,
             action_id: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn create_volume(
@@ -89,7 +69,7 @@ pub mod qobject {
             project_id: QString,
             title: QString,
             action_id: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn create_chapter(
@@ -98,24 +78,14 @@ pub mod qobject {
             volume_id: QString,
             title: QString,
             action_id: QString,
-        ) -> QJsonObject;
-
-        #[qinvokable]
-        fn select_tree_item(
-            self: Pin<&mut ProjectBackend>,
-            item_type: QString,
-            project_id: QString,
-            volume_id: QString,
-            chapter_id: QString,
-            action_id: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn delete_project_result(
             self: Pin<&mut ProjectBackend>,
             project_id: QString,
             action_id: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn delete_volume_result(
@@ -123,7 +93,7 @@ pub mod qobject {
             project_id: QString,
             volume_id: QString,
             action_id: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn delete_chapter_result(
@@ -132,7 +102,7 @@ pub mod qobject {
             volume_id: QString,
             chapter_id: QString,
             action_id: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn create_new_volume(
@@ -154,7 +124,7 @@ pub mod qobject {
             self: Pin<&mut ProjectBackend>,
             project_id: QString,
             new_title: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn delete_project(self: Pin<&mut ProjectBackend>, project_id: QString);
@@ -168,7 +138,7 @@ pub mod qobject {
             project_id: QString,
             volume_id: QString,
             new_title: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn delete_volume(
@@ -182,7 +152,7 @@ pub mod qobject {
             self: Pin<&mut ProjectBackend>,
             project_id: QString,
             ordered_ids_joined: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn rename_chapter(
@@ -191,7 +161,7 @@ pub mod qobject {
             volume_id: QString,
             chapter_id: QString,
             new_title: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn delete_chapter(
@@ -207,7 +177,7 @@ pub mod qobject {
             project_id: QString,
             volume_id: QString,
             ordered_ids_joined: QString,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn move_chapter_to_volume(
@@ -217,7 +187,7 @@ pub mod qobject {
             target_volume_id: QString,
             chapter_id: QString,
             target_index: u32,
-        ) -> QJsonObject;
+        ) -> QString;
 
         #[qinvokable]
         fn select_project(self: Pin<&mut ProjectBackend>, project_id: QString);
@@ -270,35 +240,6 @@ pub fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::ProjectBackend> {
 
 // 迁移前这个名字由 backend::app_backend 与 backend 模块重新导出，保留通路。
 pub use qobject::ProjectBackend;
-
-/// JSON 文本 → QJsonObject。空串/非法 JSON 得到空对象，与
-/// `json_utils::qjson_object_from_json` 的容错语义一致。
-fn parse_json(json: &str) -> qobject::QJsonObject {
-    parse_json_object_text(json)
-}
-
-/// JSON 文本 → QJsonObject（供其它迁移域复用，避免重复声明 C++ 垫片）。
-pub(crate) fn parse_json_object_text(json: &str) -> qobject::QJsonObject {
-    cxx::let_cxx_string!(raw = json);
-    qobject::parse_json_object(&raw)
-}
-
-/// JSON 文本 → QJsonArray（同上）。
-pub(crate) fn parse_json_array_text(json: &str) -> qobject::QJsonArray {
-    cxx::let_cxx_string!(raw = json);
-    qobject::parse_json_array(&raw)
-}
-
-/// 把 AppBackend 返回的 JSON 字符串（或借用冲突错误）转成返回值。
-fn success_json_or_borrow_error(
-    result: Result<qmetaobject::QString, crate::backend::AppBorrowError>,
-) -> qobject::QJsonObject {
-    match result {
-        Ok(json) => parse_json(&json.to_string()),
-        Err(_) => parse_json(&crate::backend::json_utils::borrow_conflict_error_json()),
-    }
-}
-
 /// qmetaobject 的 QString（AppBackend 侧）→ CXX-Qt 的 QString（QML 侧）。
 fn to_qstring(value: qmetaobject::QString) -> qobject::QString {
     let text: String = value.into();
@@ -326,16 +267,10 @@ impl qobject::ProjectBackend {
         self.as_mut().selected_item_changed();
         self.as_mut().workspace_content_changed();
     }
-
-    fn refresh_app_state(mut self: Pin<&mut Self>) -> qobject::QJsonObject {
-        let state = self.rust().with_app_mut(|app| app.refresh_app_state_json());
-        success_json_or_borrow_error(state)
-    }
-
     // Issue #765：只读 snapshot — 不调用 reload_tree，直接序列化 cached_tree_json。
-    fn get_app_state(mut self: Pin<&mut Self>) -> qobject::QJsonObject {
+    fn get_app_state(mut self: Pin<&mut Self>) -> qobject::QString {
         let state = self.rust().with_app(|app| app.get_app_state_json());
-        success_json_or_borrow_error(state)
+        json_string_or_borrow_error(state)
     }
 
     fn refresh_tree_model_json(mut self: Pin<&mut Self>) -> qobject::QString {
@@ -349,14 +284,6 @@ impl qobject::ProjectBackend {
     fn get_tree_model_json(mut self: Pin<&mut Self>) -> qobject::QString {
         json_string_or_borrow_error(self.rust().with_app(|app| app.get_tree_model_json()))
     }
-
-    fn get_tree_model(mut self: Pin<&mut Self>) -> qobject::QJsonObject {
-        match self.rust().with_app(|app| app.get_tree_model_json()) {
-            Ok(json) => parse_json(&json.to_string()),
-            Err(_) => parse_json(&crate::backend::json_utils::borrow_conflict_error_json()),
-        }
-    }
-
     fn get_project_summaries_json(mut self: Pin<&mut Self>) -> qobject::QString {
         json_string_or_borrow_error(
             self.rust().with_app(|app| app.get_project_summaries_json()),
@@ -367,14 +294,14 @@ impl qobject::ProjectBackend {
         mut self: Pin<&mut Self>,
         title: qobject::QString,
         action_id: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self
             .rust()
             .with_app_mut(|app| app.create_project_json(from_qstring(title), from_qstring(action_id)));
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
 
     fn create_volume(
@@ -382,14 +309,14 @@ impl qobject::ProjectBackend {
         project_id: qobject::QString,
         title: qobject::QString,
         action_id: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.create_volume_json(from_qstring(project_id), from_qstring(title), from_qstring(action_id))
         });
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
 
     fn create_chapter(
@@ -398,7 +325,7 @@ impl qobject::ProjectBackend {
         volume_id: qobject::QString,
         title: qobject::QString,
         action_id: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.create_chapter_json(
                 from_qstring(project_id),
@@ -410,51 +337,20 @@ impl qobject::ProjectBackend {
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
-
-    fn select_tree_item(
-        mut self: Pin<&mut Self>,
-        item_type: qobject::QString,
-        project_id: qobject::QString,
-        volume_id: qobject::QString,
-        chapter_id: qobject::QString,
-        _action_id: qobject::QString,
-    ) -> qobject::QJsonObject {
-        let item_type = String::from(item_type);
-        let result = match item_type.as_str() {
-            "project" => self
-                .rust()
-                .with_app_mut(|app| app.select_project(from_qstring(project_id))),
-            "volume" => self
-                .rust()
-                .with_app_mut(|app| app.select_volume(from_qstring(project_id), from_qstring(volume_id))),
-            "chapter" => self.rust().with_app_mut(|app| {
-                app.select_chapter(from_qstring(project_id), from_qstring(volume_id), from_qstring(chapter_id))
-            }),
-            _ => Ok(()),
-        };
-        if result.is_ok() {
-            self.as_mut().selected_item_changed();
-            let envelope = writer_core::api::ResultEnvelope::success(serde_json::json!({}));
-            parse_json(&envelope.to_json_string())
-        } else {
-            parse_json(&crate::backend::json_utils::borrow_conflict_error_json())
-        }
-    }
-
     fn delete_project_result(
         mut self: Pin<&mut Self>,
         project_id: qobject::QString,
         action_id: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self
             .rust()
             .with_app_mut(|app| app.delete_project_json(from_qstring(project_id), from_qstring(action_id)));
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
 
     fn delete_volume_result(
@@ -462,14 +358,14 @@ impl qobject::ProjectBackend {
         project_id: qobject::QString,
         volume_id: qobject::QString,
         action_id: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.delete_volume_json(from_qstring(project_id), from_qstring(volume_id), from_qstring(action_id))
         });
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
 
     fn delete_chapter_result(
@@ -478,7 +374,7 @@ impl qobject::ProjectBackend {
         volume_id: qobject::QString,
         chapter_id: qobject::QString,
         action_id: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.delete_chapter_json(
                 from_qstring(project_id),
@@ -490,7 +386,7 @@ impl qobject::ProjectBackend {
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
 
     fn create_new_volume(
@@ -536,14 +432,14 @@ impl qobject::ProjectBackend {
         mut self: Pin<&mut Self>,
         project_id: qobject::QString,
         new_title: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self
             .rust()
             .with_app_mut(|app| app.rename_project_json(from_qstring(project_id), from_qstring(new_title)));
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
 
     fn delete_project(mut self: Pin<&mut Self>, project_id: qobject::QString) {
@@ -575,14 +471,14 @@ impl qobject::ProjectBackend {
         project_id: qobject::QString,
         volume_id: qobject::QString,
         new_title: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.rename_volume_json(from_qstring(project_id), from_qstring(volume_id), from_qstring(new_title))
         });
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
 
     fn delete_volume(mut self: Pin<&mut Self>, project_id: qobject::QString, volume_id: qobject::QString) {
@@ -605,7 +501,7 @@ impl qobject::ProjectBackend {
         mut self: Pin<&mut Self>,
         project_id: qobject::QString,
         ordered_ids_joined: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.reorder_volumes_json(from_qstring(project_id), from_qstring(ordered_ids_joined))
         });
@@ -614,9 +510,9 @@ impl qobject::ProjectBackend {
                 if success {
                     self.as_mut().emit_changed();
                 }
-                parse_json(&json.to_string())
+                to_qstring(json)
             }
-            Err(_) => parse_json(&crate::backend::json_utils::borrow_conflict_error_json()),
+            Err(_) => crate::backend::json_utils::borrow_conflict_error_json().into(),
         }
     }
 
@@ -626,7 +522,7 @@ impl qobject::ProjectBackend {
         volume_id: qobject::QString,
         chapter_id: qobject::QString,
         new_title: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.rename_chapter_json(
                 from_qstring(project_id),
@@ -638,7 +534,7 @@ impl qobject::ProjectBackend {
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
-        success_json_or_borrow_error(result)
+        json_string_or_borrow_error(result)
     }
 
     fn delete_chapter(
@@ -668,7 +564,7 @@ impl qobject::ProjectBackend {
         project_id: qobject::QString,
         volume_id: qobject::QString,
         ordered_ids_joined: qobject::QString,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.reorder_chapters_json(
                 from_qstring(project_id),
@@ -681,9 +577,9 @@ impl qobject::ProjectBackend {
                 if success {
                     self.as_mut().emit_changed();
                 }
-                parse_json(&json.to_string())
+                to_qstring(json)
             }
-            Err(_) => parse_json(&crate::backend::json_utils::borrow_conflict_error_json()),
+            Err(_) => crate::backend::json_utils::borrow_conflict_error_json().into(),
         }
     }
 
@@ -695,7 +591,7 @@ impl qobject::ProjectBackend {
         target_volume_id: qobject::QString,
         chapter_id: qobject::QString,
         target_index: u32,
-    ) -> qobject::QJsonObject {
+    ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
             app.move_chapter_to_volume_json(
                 from_qstring(project_id),
@@ -710,9 +606,9 @@ impl qobject::ProjectBackend {
                 if success {
                     self.as_mut().emit_changed();
                 }
-                parse_json(&json.to_string())
+                to_qstring(json)
             }
-            Err(_) => parse_json(&crate::backend::json_utils::borrow_conflict_error_json()),
+            Err(_) => crate::backend::json_utils::borrow_conflict_error_json().into(),
         }
     }
 

@@ -812,8 +812,8 @@ Rectangle {
     // 才迁移身份；history 未补记不算移动失败，journal 会在下次启动补齐。
     function completeChapterMove(pId, sourceVolumeId, targetVolumeId, cId,
                                  targetIndex, movingActiveChapter) {
-        var moved = root.projectBackendRef.move_chapter_to_volume(
-                    pId, sourceVolumeId, targetVolumeId, cId, targetIndex)
+        var moved = JSON.parse(root.projectBackendRef.move_chapter_to_volume(
+                    pId, sourceVolumeId, targetVolumeId, cId, targetIndex))
         var outcome = (moved && moved.data) ? moved.data : null
         if (!moved || moved.success !== true || !outcome || outcome.moved !== true)
             return false

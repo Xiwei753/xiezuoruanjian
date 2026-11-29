@@ -60,7 +60,7 @@ QtObject {
             var projectApi = projectBackendRef;
             if (!projectApi) return;
             // Issue #765：debounced refresh 只读 cached snapshot，不触发全量 Core 树扫描。
-            var state = projectApi.get_app_state();
+            var state = JSON.parse(projectApi.get_app_state());
             if (state) applyState(state);
         }
     }

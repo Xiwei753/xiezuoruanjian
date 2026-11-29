@@ -322,7 +322,7 @@ Rectangle {
             // 目标插入位置与原位置相同，顺序没变，不写盘。
             if (targetAt === from) return
             ids.splice(targetAt, 0, sourceId)
-            root.projectBackendRef.reorder_volumes(root.workspaceProjectId, ids.join(","))
+            JSON.parse(root.projectBackendRef.reorder_volumes(root.workspaceProjectId, ids.join(",")))
             return
         }
 
@@ -346,9 +346,9 @@ Rectangle {
             }
             if (chapterAt === chapterFrom) return
             chapterIds.splice(chapterAt, 0, sourceId)
-            root.projectBackendRef.reorder_chapters(root.workspaceProjectId,
-                                                    sourceVolumeId,
-                                                    chapterIds.join(","))
+            JSON.parse(root.projectBackendRef.reorder_chapters(root.workspaceProjectId,
+                                                               sourceVolumeId,
+                                                               chapterIds.join(",")))
             return
         }
 

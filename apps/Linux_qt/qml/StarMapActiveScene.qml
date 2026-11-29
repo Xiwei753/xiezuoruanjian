@@ -931,8 +931,8 @@ Item {
     function planCrossLayerConnection(fromPath, toPath) {
         if (!starmapBackendRef || !fromPath || !toPath)
             return null
-        var res = starmapBackendRef.plan_cross_layer_connection(
-                    JSON.stringify(fromPath), JSON.stringify(toPath))
+        var res = JSON.parse(starmapBackendRef.plan_cross_layer_connection(
+                    JSON.stringify(fromPath), JSON.stringify(toPath)))
         if (!res || res.success !== true || !res.data)
             return null
         return res.data

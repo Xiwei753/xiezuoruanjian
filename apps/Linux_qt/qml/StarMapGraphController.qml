@@ -263,7 +263,16 @@ QtObject {
     }
 
     function normalizeBackendResult(raw, fallbackMessage) {
-        if (raw && raw.success !== undefined) return raw;
+        // Issue #1072：后端统一返回 QString JSON envelope，在调用边界解析一次。
+        var value = raw
+        if (typeof raw === "string") {
+            try {
+                value = JSON.parse(raw)
+            } catch (e) {
+                value = null
+            }
+        }
+        if (value && value.success !== undefined) return value;
         setError(fallbackMessage);
         return { success: false };
     }

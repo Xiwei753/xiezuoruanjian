@@ -116,9 +116,6 @@ fn build_cxx_qt(qt: &Qt6BuildInfo) {
             "src/shared/backend/annotation_backend.rs",
             "src/shared/backend/starmap_backend.rs",
         ])
-        // Issue #1072：JSON 返回值沿用 QJsonObject 契约；cxx-qt-lib 没有
-        // “字符串 → QJsonObject”的构造入口，共用 Linux 端那份 C++ 垫片。
-        .cpp_file("src/shared/backend/cxxqt_json_bridge.cpp")
         .build();
 }
 
@@ -131,30 +128,6 @@ fn prepare_shared_sources() {
     println!("cargo:rerun-if-changed=src/windows_overrides");
     let _ = fs::remove_dir_all(dst);
     copy_rs_tree(&linux_src, dst).unwrap_or_else(|e| panic!("镜像 Linux 源码失败：{e}"));
-
-    // Issue #1072：CXX-Qt 的 JSON 垫片不是 .rs，copy_rs_tree 不会镜像它。
-    // 头文件同时放 src/backend/（与 Linux 端相同的 crate 相对路径，共享源码里的
-    // include! 两边才都能成立）与 src/shared/backend/（.cpp 同目录引用）。
-    for (from, to) in [
-        (
-            "src/backend/cxxqt_json_bridge.h",
-            "src/backend/cxxqt_json_bridge.h",
-        ),
-        (
-            "src/backend/cxxqt_json_bridge.h",
-            "src/shared/backend/cxxqt_json_bridge.h",
-        ),
-        (
-            "src/backend/cxxqt_json_bridge.cpp",
-            "src/shared/backend/cxxqt_json_bridge.cpp",
-        ),
-    ] {
-        if let Some(parent) = Path::new(to).parent() {
-            fs::create_dir_all(parent).expect("创建 CXX-Qt 垫片目录失败");
-        }
-        fs::copy(Path::new(LINUX_QT_DIR).join(from), to)
-            .unwrap_or_else(|e| panic!("镜像 {from} → {to} 失败：{e}"));
-    }
 
     for (from, to) in [
         ("src/windows_overrides/shared_mod.rs", "src/shared/mod.rs"),

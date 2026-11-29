@@ -22,22 +22,12 @@ use crate::backend::AppRef;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 
-cpp! {{
-    #include <QtCore/QJsonArray>
-    #include <QtCore/QJsonDocument>
-    #include <QtCore/QJsonObject>
-}}
-
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
-        include!("cxx-qt-lib/qjsonarray.h");
-        include!("cxx-qt-lib/qjsonobject.h");
         include!("cxx-qt-lib/qstring.h");
 
         type QString = cxx_qt_lib::QString;
-        type QJsonObject = cxx_qt_lib::QJsonObject;
-        type QJsonArray = cxx_qt_lib::QJsonArray;
     }
 
     #[namespace = "rust::cxxqtlib1"]
@@ -88,13 +78,13 @@ pub mod qobject {
         fn list_starmaps_json(&self) -> QString;
 
         #[qinvokable]
-        fn list_starmaps(&self) -> QJsonArray;
+        fn list_starmaps(&self) -> QString;
 
         #[qinvokable]
         fn list_root_starmaps_json(&self) -> QString;
 
         #[qinvokable]
-        fn list_root_starmaps(&self) -> QJsonArray;
+        fn list_root_starmaps(&self) -> QString;
 
         #[qinvokable]
         fn list_starmaps_for_project_json(&self, project_id: QString) -> QString;
@@ -106,7 +96,7 @@ pub mod qobject {
         fn create_starmap_json(self: Pin<&mut StarMapBackend>, title: QString, description: QString, accent_color: QString) -> QString;
 
         #[qinvokable]
-        fn create_starmap(self: Pin<&mut StarMapBackend>, title: QString, description: QString, accent_color: QString) -> QJsonObject;
+        fn create_starmap(self: Pin<&mut StarMapBackend>, title: QString, description: QString, accent_color: QString) -> QString;
 
         #[qinvokable]
         fn rename_starmap_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, new_title: QString) -> QString;
@@ -115,7 +105,7 @@ pub mod qobject {
         fn delete_starmap_json(self: Pin<&mut StarMapBackend>, starmap_id: QString) -> QString;
 
         #[qinvokable]
-        fn delete_starmap(self: Pin<&mut StarMapBackend>, starmap_id: QString) -> QJsonObject;
+        fn delete_starmap(self: Pin<&mut StarMapBackend>, starmap_id: QString) -> QString;
 
         #[qinvokable]
         fn bind_starmap_to_project_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, project_id: QString) -> QString;
@@ -163,160 +153,160 @@ pub mod qobject {
         fn workspace_changes_since_json(&self, offset: u64) -> QString;
 
         #[qinvokable]
-        fn get_starmap_graph(&self, starmap_id: QString) -> QJsonObject;
+        fn get_starmap_graph(&self, starmap_id: QString) -> QString;
 
         #[qinvokable]
         fn resolve_starmap_path_json(&self, root_starmap_id: QString, segments_json: QString) -> QString;
 
         #[qinvokable]
-        fn resolve_starmap_path(&self, root_starmap_id: QString, segments_json: QString) -> QJsonObject;
+        fn resolve_starmap_path(&self, root_starmap_id: QString, segments_json: QString) -> QString;
 
         #[qinvokable]
         fn resolve_starmap_navigation_json(&self, root_starmap_id: QString, segments_json: QString) -> QString;
 
         #[qinvokable]
-        fn resolve_starmap_navigation(&self, root_starmap_id: QString, segments_json: QString) -> QJsonObject;
+        fn resolve_starmap_navigation(&self, root_starmap_id: QString, segments_json: QString) -> QString;
 
         #[qinvokable]
         fn enter_starmap_embed_json(&self, root_starmap_id: QString, segments_json: QString, instance_id: QString) -> QString;
 
         #[qinvokable]
-        fn enter_starmap_embed(&self, root_starmap_id: QString, segments_json: QString, instance_id: QString) -> QJsonObject;
+        fn enter_starmap_embed(&self, root_starmap_id: QString, segments_json: QString, instance_id: QString) -> QString;
 
         #[qinvokable]
         fn exit_starmap_canvas_json(&self, route_json: QString) -> QString;
 
         #[qinvokable]
-        fn exit_starmap_canvas(&self, route_json: QString) -> QJsonObject;
+        fn exit_starmap_canvas(&self, route_json: QString) -> QString;
 
         #[qinvokable]
         fn plan_cross_layer_connection_json(&self, from_path_json: QString, to_path_json: QString) -> QString;
 
         #[qinvokable]
-        fn plan_cross_layer_connection(&self, from_path_json: QString, to_path_json: QString) -> QJsonObject;
+        fn plan_cross_layer_connection(&self, from_path_json: QString, to_path_json: QString) -> QString;
 
         #[qinvokable]
         fn note_starmap_operation(&self, starmap_id: QString);
 
         #[qinvokable]
-        fn replay_starmap_proof_object(&self, request_json: QString) -> QJsonObject;
+        fn replay_starmap_proof_object(&self, request_json: QString) -> QString;
 
         #[qinvokable]
-        fn export_starmap_proof_object(&self, starmap_id: QString, device_id: QString) -> QJsonObject;
+        fn export_starmap_proof_object(&self, starmap_id: QString, device_id: QString) -> QString;
 
         #[qinvokable]
         fn create_starmap_node_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, title: QString, kind: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
-        fn create_starmap_node(self: Pin<&mut StarMapBackend>, starmap_id: QString, title: QString, kind: QString, x: f64, y: f64) -> QJsonObject;
+        fn create_starmap_node(self: Pin<&mut StarMapBackend>, starmap_id: QString, title: QString, kind: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
         fn update_starmap_node_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, node_id: QString, patch_json: QString) -> QString;
 
         #[qinvokable]
-        fn update_starmap_node(self: Pin<&mut StarMapBackend>, starmap_id: QString, node_id: QString, patch_json: QString) -> QJsonObject;
+        fn update_starmap_node(self: Pin<&mut StarMapBackend>, starmap_id: QString, node_id: QString, patch_json: QString) -> QString;
 
         #[qinvokable]
         fn delete_starmap_node_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, node_id: QString, expected_revision: u64) -> QString;
 
         #[qinvokable]
-        fn delete_starmap_node(self: Pin<&mut StarMapBackend>, starmap_id: QString, node_id: QString, expected_revision: u64) -> QJsonObject;
+        fn delete_starmap_node(self: Pin<&mut StarMapBackend>, starmap_id: QString, node_id: QString, expected_revision: u64) -> QString;
 
         #[qinvokable]
         fn create_starmap_edge_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_node_id: QString, to_node_id: QString, kind: QString, label: QString) -> QString;
 
         #[qinvokable]
-        fn create_starmap_edge(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_node_id: QString, to_node_id: QString, kind: QString, label: QString) -> QJsonObject;
+        fn create_starmap_edge(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_node_id: QString, to_node_id: QString, kind: QString, label: QString) -> QString;
 
         #[qinvokable]
         fn create_starmap_edge_with_paths_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_path_json: QString, to_path_json: QString, kind: QString, label: QString) -> QString;
 
         #[qinvokable]
-        fn create_starmap_edge_with_paths(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_path_json: QString, to_path_json: QString, kind: QString, label: QString) -> QJsonObject;
+        fn create_starmap_edge_with_paths(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_path_json: QString, to_path_json: QString, kind: QString, label: QString) -> QString;
 
         #[qinvokable]
         fn update_starmap_edge_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, edge_id: QString, patch_json: QString) -> QString;
 
         #[qinvokable]
-        fn update_starmap_edge(self: Pin<&mut StarMapBackend>, starmap_id: QString, edge_id: QString, patch_json: QString) -> QJsonObject;
+        fn update_starmap_edge(self: Pin<&mut StarMapBackend>, starmap_id: QString, edge_id: QString, patch_json: QString) -> QString;
 
         #[qinvokable]
         fn delete_starmap_edge_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, edge_id: QString, expected_revision: u64) -> QString;
 
         #[qinvokable]
-        fn delete_starmap_edge(self: Pin<&mut StarMapBackend>, starmap_id: QString, edge_id: QString, expected_revision: u64) -> QJsonObject;
+        fn delete_starmap_edge(self: Pin<&mut StarMapBackend>, starmap_id: QString, edge_id: QString, expected_revision: u64) -> QString;
 
         #[qinvokable]
         fn create_starmap_embed_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, target_starmap_id: QString, label: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
-        fn create_starmap_embed(self: Pin<&mut StarMapBackend>, starmap_id: QString, target_starmap_id: QString, label: QString, x: f64, y: f64) -> QJsonObject;
+        fn create_starmap_embed(self: Pin<&mut StarMapBackend>, starmap_id: QString, target_starmap_id: QString, label: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
         fn embed_existing_starmap_json(self: Pin<&mut StarMapBackend>, host_starmap_id: QString, child_starmap_id: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
-        fn embed_existing_starmap(self: Pin<&mut StarMapBackend>, host_starmap_id: QString, child_starmap_id: QString, x: f64, y: f64) -> QJsonObject;
+        fn embed_existing_starmap(self: Pin<&mut StarMapBackend>, host_starmap_id: QString, child_starmap_id: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
         fn create_starmap_child_embed_json(self: Pin<&mut StarMapBackend>, host_starmap_id: QString, title: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
-        fn create_starmap_child_embed(self: Pin<&mut StarMapBackend>, host_starmap_id: QString, title: QString, x: f64, y: f64) -> QJsonObject;
+        fn create_starmap_child_embed(self: Pin<&mut StarMapBackend>, host_starmap_id: QString, title: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
         fn update_starmap_embed_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, instance_id: QString, patch_json: QString) -> QString;
 
         #[qinvokable]
-        fn update_starmap_embed(self: Pin<&mut StarMapBackend>, starmap_id: QString, instance_id: QString, patch_json: QString) -> QJsonObject;
+        fn update_starmap_embed(self: Pin<&mut StarMapBackend>, starmap_id: QString, instance_id: QString, patch_json: QString) -> QString;
 
         #[qinvokable]
         fn delete_starmap_embed_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, instance_id: QString, expected_revision: u64) -> QString;
 
         #[qinvokable]
-        fn delete_starmap_embed(self: Pin<&mut StarMapBackend>, starmap_id: QString, instance_id: QString, expected_revision: u64) -> QJsonObject;
+        fn delete_starmap_embed(self: Pin<&mut StarMapBackend>, starmap_id: QString, instance_id: QString, expected_revision: u64) -> QString;
 
         #[qinvokable]
         fn compute_edge_renders_json(&self, graph_json: QString, nodes_json: QString, embeds_json: QString) -> QString;
 
         #[qinvokable]
-        fn compute_edge_renders(&self, graph_json: QString, nodes_json: QString, embeds_json: QString) -> QJsonObject;
+        fn compute_edge_renders(&self, graph_json: QString, nodes_json: QString, embeds_json: QString) -> QString;
 
         #[qinvokable]
         fn compute_prospective_edge_render_json(&self, graph_json: QString, nodes_json: QString, embeds_json: QString, from_path_json: QString, to_path_json: QString) -> QString;
 
         #[qinvokable]
-        fn compute_prospective_edge_render(&self, graph_json: QString, nodes_json: QString, embeds_json: QString, from_path_json: QString, to_path_json: QString) -> QJsonObject;
+        fn compute_prospective_edge_render(&self, graph_json: QString, nodes_json: QString, embeds_json: QString, from_path_json: QString, to_path_json: QString) -> QString;
 
         #[qinvokable]
         fn hit_test_edge_renders_json(&self, renders_json: QString, x: f64, y: f64, threshold: f64) -> QString;
 
         #[qinvokable]
-        fn hit_test_edge_renders(&self, renders_json: QString, x: f64, y: f64, threshold: f64) -> QJsonObject;
+        fn hit_test_edge_renders(&self, renders_json: QString, x: f64, y: f64, threshold: f64) -> QString;
 
         #[qinvokable]
         fn hit_test_nodes_json(&self, nodes_json: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
-        fn hit_test_nodes(&self, nodes_json: QString, x: f64, y: f64) -> QJsonObject;
+        fn hit_test_nodes(&self, nodes_json: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
-        fn sync_starmap_scene(&self, scene_key: QString, graph_json: QString, nodes_json: QString, embeds_json: QString) -> QJsonObject;
+        fn sync_starmap_scene(&self, scene_key: QString, graph_json: QString, nodes_json: QString, embeds_json: QString) -> QString;
 
         #[qinvokable]
-        fn compute_scene_edge_renders(&self, scene_key: QString, move_kind: QString, move_id: QString, move_x: f64, move_y: f64, has_override: bool) -> QJsonObject;
+        fn compute_scene_edge_renders(&self, scene_key: QString, move_kind: QString, move_id: QString, move_x: f64, move_y: f64, has_override: bool) -> QString;
 
         #[qinvokable]
-        fn compute_scene_prospective_edge_render(&self, scene_key: QString, from_path_json: QString, to_path_json: QString) -> QJsonObject;
+        fn compute_scene_prospective_edge_render(&self, scene_key: QString, from_path_json: QString, to_path_json: QString) -> QString;
 
         #[qinvokable]
-        fn hit_test_scene_node(&self, scene_key: QString, x: f64, y: f64) -> QJsonObject;
+        fn hit_test_scene_node(&self, scene_key: QString, x: f64, y: f64) -> QString;
 
         #[qinvokable]
-        fn hit_test_scene_edge(&self, scene_key: QString, x: f64, y: f64, threshold: f64) -> QJsonObject;
+        fn hit_test_scene_edge(&self, scene_key: QString, x: f64, y: f64, threshold: f64) -> QString;
 
         #[qinvokable]
-        fn hit_test_scene_edge_screen(&self, scene_key: QString, x: f64, y: f64, zoom: f64, pan_x: f64, pan_y: f64, threshold_px: f64) -> QJsonObject;
+        fn hit_test_scene_edge_screen(&self, scene_key: QString, x: f64, y: f64, zoom: f64, pan_x: f64, pan_y: f64, threshold_px: f64) -> QString;
 
         #[qinvokable]
         fn release_scene_cache(&self, scene_key: QString) -> bool;
@@ -325,16 +315,16 @@ pub mod qobject {
         fn create_scene_instance_id(&self) -> QString;
 
         #[qinvokable]
-        fn add_starmap_link(self: Pin<&mut StarMapBackend>, starmap_id: QString, link_json: QString) -> QJsonObject;
+        fn add_starmap_link(self: Pin<&mut StarMapBackend>, starmap_id: QString, link_json: QString) -> QString;
 
         #[qinvokable]
-        fn update_starmap_link(self: Pin<&mut StarMapBackend>, starmap_id: QString, link_id: QString, patch_json: QString) -> QJsonObject;
+        fn update_starmap_link(self: Pin<&mut StarMapBackend>, starmap_id: QString, link_id: QString, patch_json: QString) -> QString;
 
         #[qinvokable]
-        fn delete_starmap_link(self: Pin<&mut StarMapBackend>, starmap_id: QString, link_id: QString, expected_revision: u64) -> QJsonObject;
+        fn delete_starmap_link(self: Pin<&mut StarMapBackend>, starmap_id: QString, link_id: QString, expected_revision: u64) -> QString;
 
         #[qinvokable]
-        fn list_starmap_links(&self, starmap_id: QString) -> QJsonObject;
+        fn list_starmap_links(&self, starmap_id: QString) -> QString;
 
         #[qinvokable]
         fn record_interaction(&self, event: QString, scene_path_key: QString, starmap_id: QString, item_kind: QString, item_id: QString, fields_json: QString);
@@ -459,27 +449,9 @@ impl StarMapBackendRust {
         self.with_app(|app| app.list_starmaps_json())
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn list_starmaps(&self) -> QJsonArray {
-        match self.with_app(|app| app.list_starmaps()) {
-            Ok(arr) => arr,
-            Err(_) => crate::backend::json_utils::serde_to_qjson_array(
-                serde_json::from_str(&crate::backend::json_utils::borrow_conflict_error_json())
-                    .unwrap_or(serde_json::json!([])),
-            ),
-        }
-    }
     fn list_root_starmaps_json(&self) -> QString {
         self.with_app(|app| app.list_root_starmaps_json())
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn list_root_starmaps(&self) -> QJsonArray {
-        match self.with_app(|app| app.list_root_starmaps()) {
-            Ok(arr) => arr,
-            Err(_) => crate::backend::json_utils::serde_to_qjson_array(
-                serde_json::from_str(&crate::backend::json_utils::borrow_conflict_error_json())
-                    .unwrap_or(serde_json::json!([])),
-            ),
-        }
     }
     fn list_starmaps_for_project_json(&self, project_id: QString) -> QString {
         self.with_app(|app| app.list_starmaps_for_project_json(project_id))
@@ -500,20 +472,6 @@ impl StarMapBackendRust {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
-    fn create_starmap(
-        &mut self,
-        title: QString,
-        description: QString,
-        accent_color: QString,
-    ) -> QJsonObject {
-        self.with_app_mut(|app| app.create_starmap(title, description, accent_color))
-            .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
-            })
-    }
-
     fn rename_starmap_json(&mut self, starmap_id: QString, new_title: QString) -> QString {
         self.with_app_mut(|app| app.rename_starmap_json(starmap_id, new_title))
             .unwrap_or_else(|_| {
@@ -525,10 +483,6 @@ impl StarMapBackendRust {
             .unwrap_or_else(|_| {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
-    }
-    fn delete_starmap(&mut self, starmap_id: QString) -> QJsonObject {
-        let raw = self.delete_starmap_json(starmap_id).to_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
     }
     fn bind_starmap_to_project_json(
         &mut self,
@@ -716,59 +670,13 @@ impl StarMapBackendRust {
         let nj = nodes_json.to_string();
         crate::starmap_view::bridge::hit_test_nodes_json(&nj, x as f32, y as f32).into()
     }
-    fn compute_edge_renders(
-        &self,
-        graph_json: QString,
-        nodes_json: QString,
-        embeds_json: QString,
-    ) -> QJsonObject {
-        let raw = self
-            .compute_edge_renders_json(graph_json, nodes_json, embeds_json)
-            .to_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
-    fn compute_prospective_edge_render(
-        &self,
-        graph_json: QString,
-        nodes_json: QString,
-        embeds_json: QString,
-        from_path_json: QString,
-        to_path_json: QString,
-    ) -> QJsonObject {
-        let raw = self
-            .compute_prospective_edge_render_json(
-                graph_json,
-                nodes_json,
-                embeds_json,
-                from_path_json,
-                to_path_json,
-            )
-            .to_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
-    fn hit_test_edge_renders(
-        &self,
-        renders_json: QString,
-        x: f64,
-        y: f64,
-        threshold: f64,
-    ) -> QJsonObject {
-        let raw = self
-            .hit_test_edge_renders_json(renders_json, x, y, threshold)
-            .to_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
-    fn hit_test_nodes(&self, nodes_json: QString, x: f64, y: f64) -> QJsonObject {
-        let raw = self.hit_test_nodes_json(nodes_json, x, y).to_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
     fn sync_starmap_scene(
         &self,
         scene_key: QString,
         graph_json: QString,
         nodes_json: QString,
         embeds_json: QString,
-    ) -> QJsonObject {
+    ) -> QString {
         let mut caches = self.scene_caches.borrow_mut();
         let cache = caches.entry(scene_key.to_string()).or_default();
         let result = cache.sync(
@@ -785,7 +693,7 @@ impl StarMapBackendRust {
                 writer_core::api::WriterError::Other(msg),
             ),
         };
-        crate::backend::json_utils::qjson_object_from_json(&raw)
+        raw.into()
     }
     fn compute_scene_edge_renders(
         &self,
@@ -795,7 +703,7 @@ impl StarMapBackendRust {
         move_x: f64,
         move_y: f64,
         has_override: bool,
-    ) -> QJsonObject {
+    ) -> QString {
         let mut caches = self.scene_caches.borrow_mut();
         let cache = caches.entry(scene_key.to_string()).or_default();
         if !cache.is_ready() {
@@ -804,7 +712,7 @@ impl StarMapBackendRust {
                     "Star map scene cache is not initialized".to_string(),
                 ),
             );
-            return crate::backend::json_utils::qjson_object_from_json(&raw);
+            return raw.into();
         }
         let move_override = if has_override {
             let id = move_id.to_string();
@@ -826,14 +734,14 @@ impl StarMapBackendRust {
         };
         let renders = cache.edge_renders(move_override.as_ref());
         let raw = writer_core::api::ResultEnvelope::success(renders).to_json_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
+        raw.into()
     }
     fn compute_scene_prospective_edge_render(
         &self,
         scene_key: QString,
         from_path_json: QString,
         to_path_json: QString,
-    ) -> QJsonObject {
+    ) -> QString {
         let mut caches = self.scene_caches.borrow_mut();
         let cache = caches.entry(scene_key.to_string()).or_default();
         let raw = match cache
@@ -844,14 +752,14 @@ impl StarMapBackendRust {
                 writer_core::api::WriterError::Other(msg),
             ),
         };
-        crate::backend::json_utils::qjson_object_from_json(&raw)
+        raw.into()
     }
-    fn hit_test_scene_node(&self, scene_key: QString, x: f64, y: f64) -> QJsonObject {
+    fn hit_test_scene_node(&self, scene_key: QString, x: f64, y: f64) -> QString {
         let mut caches = self.scene_caches.borrow_mut();
         let cache = caches.entry(scene_key.to_string()).or_default();
         let raw = writer_core::api::ResultEnvelope::success(cache.hit_node(x as f32, y as f32))
             .to_json_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
+        raw.into()
     }
     fn hit_test_scene_edge(
         &self,
@@ -859,7 +767,7 @@ impl StarMapBackendRust {
         x: f64,
         y: f64,
         threshold: f64,
-    ) -> QJsonObject {
+    ) -> QString {
         let mut caches = self.scene_caches.borrow_mut();
         let cache = caches.entry(scene_key.to_string()).or_default();
         let raw = writer_core::api::ResultEnvelope::success(cache.hit_edge(
@@ -868,7 +776,7 @@ impl StarMapBackendRust {
             threshold as f32,
         ))
         .to_json_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
+        raw.into()
     }
     fn hit_test_scene_edge_screen(
         &self,
@@ -879,7 +787,7 @@ impl StarMapBackendRust {
         pan_x: f64,
         pan_y: f64,
         threshold_px: f64,
-    ) -> QJsonObject {
+    ) -> QString {
         let mut caches = self.scene_caches.borrow_mut();
         let cache = caches.entry(scene_key.to_string()).or_default();
         let raw = writer_core::api::ResultEnvelope::success(cache.hit_edge_screen(
@@ -891,7 +799,7 @@ impl StarMapBackendRust {
             threshold_px,
         ))
         .to_json_string();
-        crate::backend::json_utils::qjson_object_from_json(&raw)
+        raw.into()
     }
     fn release_scene_cache(&self, scene_key: QString) -> bool {
         // 只释放正在销毁的 StarMapActiveScene 对应缓存；另一个仍在过渡中的
@@ -916,15 +824,6 @@ impl StarMapBackendRust {
         self.with_app(|app| app.workspace_changes_since_json(offset))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn get_starmap_graph(&self, starmap_id: QString) -> QJsonObject {
-        self.with_app(|app| app.get_starmap_graph(starmap_id))
-            .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
-            })
-    }
-
     fn resolve_starmap_path_json(
         &self,
         root_starmap_id: QString,
@@ -932,18 +831,6 @@ impl StarMapBackendRust {
     ) -> QString {
         self.with_app(|app| app.resolve_starmap_path_json(root_starmap_id, segments_json))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn resolve_starmap_path(
-        &self,
-        root_starmap_id: QString,
-        segments_json: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.resolve_starmap_path(root_starmap_id, segments_json))
-            .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
-            })
     }
     // Issue #929：独立画布导航桥（Core 保存路由，平台只做投影与渲染）。
     fn resolve_starmap_navigation_json(
@@ -953,18 +840,6 @@ impl StarMapBackendRust {
     ) -> QString {
         self.with_app(|app| app.resolve_starmap_navigation_json(root_starmap_id, segments_json))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn resolve_starmap_navigation(
-        &self,
-        root_starmap_id: QString,
-        segments_json: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.resolve_starmap_navigation(root_starmap_id, segments_json))
-            .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
-            })
     }
     fn enter_starmap_embed_json(
         &self,
@@ -977,30 +852,9 @@ impl StarMapBackendRust {
         })
         .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn enter_starmap_embed(
-        &self,
-        root_starmap_id: QString,
-        segments_json: QString,
-        instance_id: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.enter_starmap_embed(root_starmap_id, segments_json, instance_id))
-            .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
-            })
-    }
     fn exit_starmap_canvas_json(&self, route_json: QString) -> QString {
         self.with_app(|app| app.exit_starmap_canvas_json(route_json))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn exit_starmap_canvas(&self, route_json: QString) -> QJsonObject {
-        self.with_app(|app| app.exit_starmap_canvas(route_json))
-            .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
-            })
     }
     fn plan_cross_layer_connection_json(
         &self,
@@ -1010,36 +864,20 @@ impl StarMapBackendRust {
         self.with_app(|app| app.plan_cross_layer_connection_json(from_path_json, to_path_json))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn plan_cross_layer_connection(
-        &self,
-        from_path_json: QString,
-        to_path_json: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.plan_cross_layer_connection(from_path_json, to_path_json))
-            .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
-            })
-    }
     fn note_starmap_operation(&self, starmap_id: QString) {
         let starmap_id = starmap_id.to_string();
         let _ = self.with_app(|app| app.note_human_starmap_operation(&starmap_id));
     }
-    fn replay_starmap_proof_object(&self, request_json: QString) -> QJsonObject {
-        self.with_app(|app| app.replay_starmap_proof_object(request_json))
+    fn replay_starmap_proof_object(&self, request_json: QString) -> QString {
+        self.with_app(|app| app.replay_starmap_proof_object_json(request_json))
             .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
+                crate::backend::json_utils::borrow_conflict_error_json().into()
             })
     }
-    fn export_starmap_proof_object(&self, starmap_id: QString, device_id: QString) -> QJsonObject {
-        self.with_app(|app| app.export_starmap_proof_object(starmap_id, device_id))
+    fn export_starmap_proof_object(&self, starmap_id: QString, device_id: QString) -> QString {
+        self.with_app(|app| app.export_starmap_proof_object_json(starmap_id, device_id))
             .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
+                crate::backend::json_utils::borrow_conflict_error_json().into()
             })
     }
     fn create_starmap_node_json(
@@ -1055,21 +893,6 @@ impl StarMapBackendRust {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
-    fn create_starmap_node(
-        &mut self,
-        starmap_id: QString,
-        title: QString,
-        kind: QString,
-        x: f64,
-        y: f64,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let raw = self
-            .create_starmap_node_json(starmap_id, title, kind, x, y)
-            .to_string();
-        Self::log_starmap_envelope("create_starmap_node", &sid, "", &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
     fn update_starmap_node_json(
         &mut self,
         starmap_id: QString,
@@ -1081,20 +904,6 @@ impl StarMapBackendRust {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
-    fn update_starmap_node(
-        &mut self,
-        starmap_id: QString,
-        node_id: QString,
-        patch_json: QString,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let nid = node_id.to_string();
-        let raw = self
-            .update_starmap_node_json(starmap_id, node_id, patch_json)
-            .to_string();
-        Self::log_starmap_envelope("update_starmap_node", &sid, &nid, &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
     fn delete_starmap_node_json(
         &mut self,
         starmap_id: QString,
@@ -1105,20 +914,6 @@ impl StarMapBackendRust {
             app.delete_starmap_node_json(starmap_id, node_id, expected_revision)
         })
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
-    }
-    fn delete_starmap_node(
-        &mut self,
-        starmap_id: QString,
-        node_id: QString,
-        expected_revision: u64,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let nid = node_id.to_string();
-        let raw = self
-            .delete_starmap_node_json(starmap_id, node_id, expected_revision)
-            .to_string();
-        Self::log_starmap_envelope("delete_starmap_node", &sid, &nid, &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
     }
     fn create_starmap_edge_json(
         &mut self,
@@ -1132,21 +927,6 @@ impl StarMapBackendRust {
             app.create_starmap_edge_json(starmap_id, from_node_id, to_node_id, kind, label)
         })
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
-    }
-    fn create_starmap_edge(
-        &mut self,
-        starmap_id: QString,
-        from_node_id: QString,
-        to_node_id: QString,
-        kind: QString,
-        label: QString,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let raw = self
-            .create_starmap_edge_json(starmap_id, from_node_id, to_node_id, kind, label)
-            .to_string();
-        Self::log_starmap_envelope("create_starmap_edge", &sid, "", &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
     }
     fn create_starmap_edge_with_paths_json(
         &mut self,
@@ -1167,27 +947,6 @@ impl StarMapBackendRust {
         })
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
     }
-    fn create_starmap_edge_with_paths(
-        &mut self,
-        starmap_id: QString,
-        from_path_json: QString,
-        to_path_json: QString,
-        kind: QString,
-        label: QString,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let raw = self
-            .create_starmap_edge_with_paths_json(
-                starmap_id,
-                from_path_json,
-                to_path_json,
-                kind,
-                label,
-            )
-            .to_string();
-        Self::log_starmap_envelope("create_starmap_edge_with_paths", &sid, "", &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
     fn update_starmap_edge_json(
         &mut self,
         starmap_id: QString,
@@ -1199,20 +958,6 @@ impl StarMapBackendRust {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
-    fn update_starmap_edge(
-        &mut self,
-        starmap_id: QString,
-        edge_id: QString,
-        patch_json: QString,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let eid = edge_id.to_string();
-        let raw = self
-            .update_starmap_edge_json(starmap_id, edge_id, patch_json)
-            .to_string();
-        Self::log_starmap_envelope("update_starmap_edge", &sid, &eid, &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
     fn delete_starmap_edge_json(
         &mut self,
         starmap_id: QString,
@@ -1223,20 +968,6 @@ impl StarMapBackendRust {
             app.delete_starmap_edge_json(starmap_id, edge_id, expected_revision)
         })
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
-    }
-    fn delete_starmap_edge(
-        &mut self,
-        starmap_id: QString,
-        edge_id: QString,
-        expected_revision: u64,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let eid = edge_id.to_string();
-        let raw = self
-            .delete_starmap_edge_json(starmap_id, edge_id, expected_revision)
-            .to_string();
-        Self::log_starmap_envelope("delete_starmap_edge", &sid, &eid, &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
     }
     fn create_starmap_embed_json(
         &mut self,
@@ -1251,21 +982,6 @@ impl StarMapBackendRust {
         })
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
     }
-    fn create_starmap_embed(
-        &mut self,
-        starmap_id: QString,
-        target_starmap_id: QString,
-        label: QString,
-        x: f64,
-        y: f64,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let raw = self
-            .create_starmap_embed_json(starmap_id, target_starmap_id, label, x, y)
-            .to_string();
-        Self::log_starmap_envelope("create_starmap_embed", &sid, "", &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
     fn embed_existing_starmap_json(
         &mut self,
         host_starmap_id: QString,
@@ -1277,20 +993,6 @@ impl StarMapBackendRust {
             app.embed_existing_starmap_json(host_starmap_id, child_starmap_id, x, y)
         })
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
-    }
-    fn embed_existing_starmap(
-        &mut self,
-        host_starmap_id: QString,
-        child_starmap_id: QString,
-        x: f64,
-        y: f64,
-    ) -> QJsonObject {
-        let hid = host_starmap_id.to_string();
-        let raw = self
-            .embed_existing_starmap_json(host_starmap_id, child_starmap_id, x, y)
-            .to_string();
-        Self::log_starmap_envelope("embed_existing_starmap", &hid, "", &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
     }
     fn create_starmap_child_embed_json(
         &mut self,
@@ -1304,20 +1006,6 @@ impl StarMapBackendRust {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
-    fn create_starmap_child_embed(
-        &mut self,
-        host_starmap_id: QString,
-        title: QString,
-        x: f64,
-        y: f64,
-    ) -> QJsonObject {
-        let hid = host_starmap_id.to_string();
-        let raw = self
-            .create_starmap_child_embed_json(host_starmap_id, title, x, y)
-            .to_string();
-        Self::log_starmap_envelope("create_starmap_child_embed", &hid, "", &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
     fn update_starmap_embed_json(
         &mut self,
         starmap_id: QString,
@@ -1328,20 +1016,6 @@ impl StarMapBackendRust {
             .unwrap_or_else(|_| {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
-    }
-    fn update_starmap_embed(
-        &mut self,
-        starmap_id: QString,
-        instance_id: QString,
-        patch_json: QString,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let iid = instance_id.to_string();
-        let raw = self
-            .update_starmap_embed_json(starmap_id, instance_id, patch_json)
-            .to_string();
-        Self::log_starmap_envelope("update_starmap_embed", &sid, &iid, &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
     }
     fn delete_starmap_embed_json(
         &mut self,
@@ -1354,26 +1028,10 @@ impl StarMapBackendRust {
         })
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
     }
-    fn delete_starmap_embed(
-        &mut self,
-        starmap_id: QString,
-        instance_id: QString,
-        expected_revision: u64,
-    ) -> QJsonObject {
-        let sid = starmap_id.to_string();
-        let iid = instance_id.to_string();
-        let raw = self
-            .delete_starmap_embed_json(starmap_id, instance_id, expected_revision)
-            .to_string();
-        Self::log_starmap_envelope("delete_starmap_embed", &sid, &iid, &raw);
-        crate::backend::json_utils::qjson_object_from_json(&raw)
-    }
-    fn add_starmap_link(&mut self, starmap_id: QString, link_json: QString) -> QJsonObject {
-        self.with_app_mut(|app| app.add_starmap_link(starmap_id, link_json))
+    fn add_starmap_link(&mut self, starmap_id: QString, link_json: QString) -> QString {
+        self.with_app_mut(|app| app.add_starmap_link_json(starmap_id, link_json))
             .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
+                crate::backend::json_utils::borrow_conflict_error_json().into()
             })
     }
     fn update_starmap_link(
@@ -1381,12 +1039,10 @@ impl StarMapBackendRust {
         starmap_id: QString,
         link_id: QString,
         patch_json: QString,
-    ) -> QJsonObject {
-        self.with_app_mut(|app| app.update_starmap_link(starmap_id, link_id, patch_json))
+    ) -> QString {
+        self.with_app_mut(|app| app.update_starmap_link_json(starmap_id, link_id, patch_json))
             .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
+                crate::backend::json_utils::borrow_conflict_error_json().into()
             })
     }
     fn delete_starmap_link(
@@ -1394,20 +1050,16 @@ impl StarMapBackendRust {
         starmap_id: QString,
         link_id: QString,
         expected_revision: u64,
-    ) -> QJsonObject {
-        self.with_app_mut(|app| app.delete_starmap_link(starmap_id, link_id, expected_revision))
+    ) -> QString {
+        self.with_app_mut(|app| app.delete_starmap_link_json(starmap_id, link_id, expected_revision))
             .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
+                crate::backend::json_utils::borrow_conflict_error_json().into()
             })
     }
-    fn list_starmap_links(&self, starmap_id: QString) -> QJsonObject {
-        self.with_app(|app| app.list_starmap_links(starmap_id))
+    fn list_starmap_links(&self, starmap_id: QString) -> QString {
+        self.with_app(|app| app.list_starmap_links_json(starmap_id))
             .unwrap_or_else(|_| {
-                crate::backend::json_utils::qjson_object_from_json(
-                    &crate::backend::json_utils::borrow_conflict_error_json(),
-                )
+                crate::backend::json_utils::borrow_conflict_error_json().into()
             })
     }
 
@@ -1652,16 +1304,16 @@ impl qobject::StarMapBackend {
         to_qstring(self.rust().list_starmaps_json())
     }
 
-    fn list_starmaps(&self) -> qobject::QJsonArray {
-        crate::backend::qjson_array_to_cxxqt(self.rust().list_starmaps())
+    fn list_starmaps(&self) -> qobject::QString {
+        to_qstring(self.rust().list_starmaps_json())
     }
 
     fn list_root_starmaps_json(&self) -> qobject::QString {
         to_qstring(self.rust().list_root_starmaps_json())
     }
 
-    fn list_root_starmaps(&self) -> qobject::QJsonArray {
-        crate::backend::qjson_array_to_cxxqt(self.rust().list_root_starmaps())
+    fn list_root_starmaps(&self) -> qobject::QString {
+        to_qstring(self.rust().list_root_starmaps_json())
     }
 
     fn list_starmaps_for_project_json(&self, project_id: qobject::QString) -> qobject::QString {
@@ -1676,8 +1328,8 @@ impl qobject::StarMapBackend {
         to_qstring(self.rust_mut().create_starmap_json(from_qstring(title), from_qstring(description), from_qstring(accent_color)))
     }
 
-    fn create_starmap(mut self: Pin<&mut Self>, title: qobject::QString, description: qobject::QString, accent_color: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().create_starmap(from_qstring(title), from_qstring(description), from_qstring(accent_color)))
+    fn create_starmap(mut self: Pin<&mut Self>, title: qobject::QString, description: qobject::QString, accent_color: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().create_starmap_json(from_qstring(title), from_qstring(description), from_qstring(accent_color)))
     }
 
     fn rename_starmap_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, new_title: qobject::QString) -> qobject::QString {
@@ -1688,8 +1340,8 @@ impl qobject::StarMapBackend {
         to_qstring(self.rust_mut().delete_starmap_json(from_qstring(starmap_id)))
     }
 
-    fn delete_starmap(mut self: Pin<&mut Self>, starmap_id: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().delete_starmap(from_qstring(starmap_id)))
+    fn delete_starmap(mut self: Pin<&mut Self>, starmap_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().delete_starmap_json(from_qstring(starmap_id)))
     }
 
     fn bind_starmap_to_project_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, project_id: qobject::QString) -> qobject::QString {
@@ -1752,212 +1404,212 @@ impl qobject::StarMapBackend {
         to_qstring(self.rust().workspace_changes_since_json(offset))
     }
 
-    fn get_starmap_graph(&self, starmap_id: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().get_starmap_graph(from_qstring(starmap_id)))
+    fn get_starmap_graph(&self, starmap_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().get_starmap_graph_json(from_qstring(starmap_id)))
     }
 
     fn resolve_starmap_path_json(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust().resolve_starmap_path_json(from_qstring(root_starmap_id), from_qstring(segments_json)))
     }
 
-    fn resolve_starmap_path(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().resolve_starmap_path(from_qstring(root_starmap_id), from_qstring(segments_json)))
+    fn resolve_starmap_path(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().resolve_starmap_path_json(from_qstring(root_starmap_id), from_qstring(segments_json)))
     }
 
     fn resolve_starmap_navigation_json(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust().resolve_starmap_navigation_json(from_qstring(root_starmap_id), from_qstring(segments_json)))
     }
 
-    fn resolve_starmap_navigation(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().resolve_starmap_navigation(from_qstring(root_starmap_id), from_qstring(segments_json)))
+    fn resolve_starmap_navigation(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().resolve_starmap_navigation_json(from_qstring(root_starmap_id), from_qstring(segments_json)))
     }
 
     fn enter_starmap_embed_json(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString, instance_id: qobject::QString) -> qobject::QString {
         to_qstring(self.rust().enter_starmap_embed_json(from_qstring(root_starmap_id), from_qstring(segments_json), from_qstring(instance_id)))
     }
 
-    fn enter_starmap_embed(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString, instance_id: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().enter_starmap_embed(from_qstring(root_starmap_id), from_qstring(segments_json), from_qstring(instance_id)))
+    fn enter_starmap_embed(&self, root_starmap_id: qobject::QString, segments_json: qobject::QString, instance_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().enter_starmap_embed_json(from_qstring(root_starmap_id), from_qstring(segments_json), from_qstring(instance_id)))
     }
 
     fn exit_starmap_canvas_json(&self, route_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust().exit_starmap_canvas_json(from_qstring(route_json)))
     }
 
-    fn exit_starmap_canvas(&self, route_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().exit_starmap_canvas(from_qstring(route_json)))
+    fn exit_starmap_canvas(&self, route_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().exit_starmap_canvas_json(from_qstring(route_json)))
     }
 
     fn plan_cross_layer_connection_json(&self, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust().plan_cross_layer_connection_json(from_qstring(from_path_json), from_qstring(to_path_json)))
     }
 
-    fn plan_cross_layer_connection(&self, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().plan_cross_layer_connection(from_qstring(from_path_json), from_qstring(to_path_json)))
+    fn plan_cross_layer_connection(&self, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().plan_cross_layer_connection_json(from_qstring(from_path_json), from_qstring(to_path_json)))
     }
 
     fn note_starmap_operation(&self, starmap_id: qobject::QString) {
         self.rust().note_starmap_operation(from_qstring(starmap_id));
     }
 
-    fn replay_starmap_proof_object(&self, request_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().replay_starmap_proof_object(from_qstring(request_json)))
+    fn replay_starmap_proof_object(&self, request_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().replay_starmap_proof_object(from_qstring(request_json)))
     }
 
-    fn export_starmap_proof_object(&self, starmap_id: qobject::QString, device_id: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().export_starmap_proof_object(from_qstring(starmap_id), from_qstring(device_id)))
+    fn export_starmap_proof_object(&self, starmap_id: qobject::QString, device_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().export_starmap_proof_object(from_qstring(starmap_id), from_qstring(device_id)))
     }
 
     fn create_starmap_node_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, title: qobject::QString, kind: qobject::QString, x: f64, y: f64) -> qobject::QString {
         to_qstring(self.rust_mut().create_starmap_node_json(from_qstring(starmap_id), from_qstring(title), from_qstring(kind), x, y))
     }
 
-    fn create_starmap_node(mut self: Pin<&mut Self>, starmap_id: qobject::QString, title: qobject::QString, kind: qobject::QString, x: f64, y: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().create_starmap_node(from_qstring(starmap_id), from_qstring(title), from_qstring(kind), x, y))
+    fn create_starmap_node(mut self: Pin<&mut Self>, starmap_id: qobject::QString, title: qobject::QString, kind: qobject::QString, x: f64, y: f64) -> qobject::QString {
+        to_qstring(self.rust_mut().create_starmap_node_json(from_qstring(starmap_id), from_qstring(title), from_qstring(kind), x, y))
     }
 
     fn update_starmap_node_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, node_id: qobject::QString, patch_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust_mut().update_starmap_node_json(from_qstring(starmap_id), from_qstring(node_id), from_qstring(patch_json)))
     }
 
-    fn update_starmap_node(mut self: Pin<&mut Self>, starmap_id: qobject::QString, node_id: qobject::QString, patch_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().update_starmap_node(from_qstring(starmap_id), from_qstring(node_id), from_qstring(patch_json)))
+    fn update_starmap_node(mut self: Pin<&mut Self>, starmap_id: qobject::QString, node_id: qobject::QString, patch_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().update_starmap_node_json(from_qstring(starmap_id), from_qstring(node_id), from_qstring(patch_json)))
     }
 
     fn delete_starmap_node_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, node_id: qobject::QString, expected_revision: u64) -> qobject::QString {
         to_qstring(self.rust_mut().delete_starmap_node_json(from_qstring(starmap_id), from_qstring(node_id), expected_revision))
     }
 
-    fn delete_starmap_node(mut self: Pin<&mut Self>, starmap_id: qobject::QString, node_id: qobject::QString, expected_revision: u64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().delete_starmap_node(from_qstring(starmap_id), from_qstring(node_id), expected_revision))
+    fn delete_starmap_node(mut self: Pin<&mut Self>, starmap_id: qobject::QString, node_id: qobject::QString, expected_revision: u64) -> qobject::QString {
+        to_qstring(self.rust_mut().delete_starmap_node_json(from_qstring(starmap_id), from_qstring(node_id), expected_revision))
     }
 
     fn create_starmap_edge_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_node_id: qobject::QString, to_node_id: qobject::QString, kind: qobject::QString, label: qobject::QString) -> qobject::QString {
         to_qstring(self.rust_mut().create_starmap_edge_json(from_qstring(starmap_id), from_qstring(from_node_id), from_qstring(to_node_id), from_qstring(kind), from_qstring(label)))
     }
 
-    fn create_starmap_edge(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_node_id: qobject::QString, to_node_id: qobject::QString, kind: qobject::QString, label: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().create_starmap_edge(from_qstring(starmap_id), from_qstring(from_node_id), from_qstring(to_node_id), from_qstring(kind), from_qstring(label)))
+    fn create_starmap_edge(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_node_id: qobject::QString, to_node_id: qobject::QString, kind: qobject::QString, label: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().create_starmap_edge_json(from_qstring(starmap_id), from_qstring(from_node_id), from_qstring(to_node_id), from_qstring(kind), from_qstring(label)))
     }
 
     fn create_starmap_edge_with_paths_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString, kind: qobject::QString, label: qobject::QString) -> qobject::QString {
         to_qstring(self.rust_mut().create_starmap_edge_with_paths_json(from_qstring(starmap_id), from_qstring(from_path_json), from_qstring(to_path_json), from_qstring(kind), from_qstring(label)))
     }
 
-    fn create_starmap_edge_with_paths(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString, kind: qobject::QString, label: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().create_starmap_edge_with_paths(from_qstring(starmap_id), from_qstring(from_path_json), from_qstring(to_path_json), from_qstring(kind), from_qstring(label)))
+    fn create_starmap_edge_with_paths(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString, kind: qobject::QString, label: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().create_starmap_edge_with_paths_json(from_qstring(starmap_id), from_qstring(from_path_json), from_qstring(to_path_json), from_qstring(kind), from_qstring(label)))
     }
 
     fn update_starmap_edge_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, edge_id: qobject::QString, patch_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust_mut().update_starmap_edge_json(from_qstring(starmap_id), from_qstring(edge_id), from_qstring(patch_json)))
     }
 
-    fn update_starmap_edge(mut self: Pin<&mut Self>, starmap_id: qobject::QString, edge_id: qobject::QString, patch_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().update_starmap_edge(from_qstring(starmap_id), from_qstring(edge_id), from_qstring(patch_json)))
+    fn update_starmap_edge(mut self: Pin<&mut Self>, starmap_id: qobject::QString, edge_id: qobject::QString, patch_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().update_starmap_edge_json(from_qstring(starmap_id), from_qstring(edge_id), from_qstring(patch_json)))
     }
 
     fn delete_starmap_edge_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, edge_id: qobject::QString, expected_revision: u64) -> qobject::QString {
         to_qstring(self.rust_mut().delete_starmap_edge_json(from_qstring(starmap_id), from_qstring(edge_id), expected_revision))
     }
 
-    fn delete_starmap_edge(mut self: Pin<&mut Self>, starmap_id: qobject::QString, edge_id: qobject::QString, expected_revision: u64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().delete_starmap_edge(from_qstring(starmap_id), from_qstring(edge_id), expected_revision))
+    fn delete_starmap_edge(mut self: Pin<&mut Self>, starmap_id: qobject::QString, edge_id: qobject::QString, expected_revision: u64) -> qobject::QString {
+        to_qstring(self.rust_mut().delete_starmap_edge_json(from_qstring(starmap_id), from_qstring(edge_id), expected_revision))
     }
 
     fn create_starmap_embed_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, target_starmap_id: qobject::QString, label: qobject::QString, x: f64, y: f64) -> qobject::QString {
         to_qstring(self.rust_mut().create_starmap_embed_json(from_qstring(starmap_id), from_qstring(target_starmap_id), from_qstring(label), x, y))
     }
 
-    fn create_starmap_embed(mut self: Pin<&mut Self>, starmap_id: qobject::QString, target_starmap_id: qobject::QString, label: qobject::QString, x: f64, y: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().create_starmap_embed(from_qstring(starmap_id), from_qstring(target_starmap_id), from_qstring(label), x, y))
+    fn create_starmap_embed(mut self: Pin<&mut Self>, starmap_id: qobject::QString, target_starmap_id: qobject::QString, label: qobject::QString, x: f64, y: f64) -> qobject::QString {
+        to_qstring(self.rust_mut().create_starmap_embed_json(from_qstring(starmap_id), from_qstring(target_starmap_id), from_qstring(label), x, y))
     }
 
     fn embed_existing_starmap_json(mut self: Pin<&mut Self>, host_starmap_id: qobject::QString, child_starmap_id: qobject::QString, x: f64, y: f64) -> qobject::QString {
         to_qstring(self.rust_mut().embed_existing_starmap_json(from_qstring(host_starmap_id), from_qstring(child_starmap_id), x, y))
     }
 
-    fn embed_existing_starmap(mut self: Pin<&mut Self>, host_starmap_id: qobject::QString, child_starmap_id: qobject::QString, x: f64, y: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().embed_existing_starmap(from_qstring(host_starmap_id), from_qstring(child_starmap_id), x, y))
+    fn embed_existing_starmap(mut self: Pin<&mut Self>, host_starmap_id: qobject::QString, child_starmap_id: qobject::QString, x: f64, y: f64) -> qobject::QString {
+        to_qstring(self.rust_mut().embed_existing_starmap_json(from_qstring(host_starmap_id), from_qstring(child_starmap_id), x, y))
     }
 
     fn create_starmap_child_embed_json(mut self: Pin<&mut Self>, host_starmap_id: qobject::QString, title: qobject::QString, x: f64, y: f64) -> qobject::QString {
         to_qstring(self.rust_mut().create_starmap_child_embed_json(from_qstring(host_starmap_id), from_qstring(title), x, y))
     }
 
-    fn create_starmap_child_embed(mut self: Pin<&mut Self>, host_starmap_id: qobject::QString, title: qobject::QString, x: f64, y: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().create_starmap_child_embed(from_qstring(host_starmap_id), from_qstring(title), x, y))
+    fn create_starmap_child_embed(mut self: Pin<&mut Self>, host_starmap_id: qobject::QString, title: qobject::QString, x: f64, y: f64) -> qobject::QString {
+        to_qstring(self.rust_mut().create_starmap_child_embed_json(from_qstring(host_starmap_id), from_qstring(title), x, y))
     }
 
     fn update_starmap_embed_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, instance_id: qobject::QString, patch_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust_mut().update_starmap_embed_json(from_qstring(starmap_id), from_qstring(instance_id), from_qstring(patch_json)))
     }
 
-    fn update_starmap_embed(mut self: Pin<&mut Self>, starmap_id: qobject::QString, instance_id: qobject::QString, patch_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().update_starmap_embed(from_qstring(starmap_id), from_qstring(instance_id), from_qstring(patch_json)))
+    fn update_starmap_embed(mut self: Pin<&mut Self>, starmap_id: qobject::QString, instance_id: qobject::QString, patch_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().update_starmap_embed_json(from_qstring(starmap_id), from_qstring(instance_id), from_qstring(patch_json)))
     }
 
     fn delete_starmap_embed_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, instance_id: qobject::QString, expected_revision: u64) -> qobject::QString {
         to_qstring(self.rust_mut().delete_starmap_embed_json(from_qstring(starmap_id), from_qstring(instance_id), expected_revision))
     }
 
-    fn delete_starmap_embed(mut self: Pin<&mut Self>, starmap_id: qobject::QString, instance_id: qobject::QString, expected_revision: u64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().delete_starmap_embed(from_qstring(starmap_id), from_qstring(instance_id), expected_revision))
+    fn delete_starmap_embed(mut self: Pin<&mut Self>, starmap_id: qobject::QString, instance_id: qobject::QString, expected_revision: u64) -> qobject::QString {
+        to_qstring(self.rust_mut().delete_starmap_embed_json(from_qstring(starmap_id), from_qstring(instance_id), expected_revision))
     }
 
     fn compute_edge_renders_json(&self, graph_json: qobject::QString, nodes_json: qobject::QString, embeds_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust().compute_edge_renders_json(from_qstring(graph_json), from_qstring(nodes_json), from_qstring(embeds_json)))
     }
 
-    fn compute_edge_renders(&self, graph_json: qobject::QString, nodes_json: qobject::QString, embeds_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().compute_edge_renders(from_qstring(graph_json), from_qstring(nodes_json), from_qstring(embeds_json)))
+    fn compute_edge_renders(&self, graph_json: qobject::QString, nodes_json: qobject::QString, embeds_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().compute_edge_renders_json(from_qstring(graph_json), from_qstring(nodes_json), from_qstring(embeds_json)))
     }
 
     fn compute_prospective_edge_render_json(&self, graph_json: qobject::QString, nodes_json: qobject::QString, embeds_json: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust().compute_prospective_edge_render_json(from_qstring(graph_json), from_qstring(nodes_json), from_qstring(embeds_json), from_qstring(from_path_json), from_qstring(to_path_json)))
     }
 
-    fn compute_prospective_edge_render(&self, graph_json: qobject::QString, nodes_json: qobject::QString, embeds_json: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().compute_prospective_edge_render(from_qstring(graph_json), from_qstring(nodes_json), from_qstring(embeds_json), from_qstring(from_path_json), from_qstring(to_path_json)))
+    fn compute_prospective_edge_render(&self, graph_json: qobject::QString, nodes_json: qobject::QString, embeds_json: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().compute_prospective_edge_render_json(from_qstring(graph_json), from_qstring(nodes_json), from_qstring(embeds_json), from_qstring(from_path_json), from_qstring(to_path_json)))
     }
 
     fn hit_test_edge_renders_json(&self, renders_json: qobject::QString, x: f64, y: f64, threshold: f64) -> qobject::QString {
         to_qstring(self.rust().hit_test_edge_renders_json(from_qstring(renders_json), x, y, threshold))
     }
 
-    fn hit_test_edge_renders(&self, renders_json: qobject::QString, x: f64, y: f64, threshold: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().hit_test_edge_renders(from_qstring(renders_json), x, y, threshold))
+    fn hit_test_edge_renders(&self, renders_json: qobject::QString, x: f64, y: f64, threshold: f64) -> qobject::QString {
+        to_qstring(self.rust().hit_test_edge_renders_json(from_qstring(renders_json), x, y, threshold))
     }
 
     fn hit_test_nodes_json(&self, nodes_json: qobject::QString, x: f64, y: f64) -> qobject::QString {
         to_qstring(self.rust().hit_test_nodes_json(from_qstring(nodes_json), x, y))
     }
 
-    fn hit_test_nodes(&self, nodes_json: qobject::QString, x: f64, y: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().hit_test_nodes(from_qstring(nodes_json), x, y))
+    fn hit_test_nodes(&self, nodes_json: qobject::QString, x: f64, y: f64) -> qobject::QString {
+        to_qstring(self.rust().hit_test_nodes_json(from_qstring(nodes_json), x, y))
     }
 
-    fn sync_starmap_scene(&self, scene_key: qobject::QString, graph_json: qobject::QString, nodes_json: qobject::QString, embeds_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().sync_starmap_scene(from_qstring(scene_key), from_qstring(graph_json), from_qstring(nodes_json), from_qstring(embeds_json)))
+    fn sync_starmap_scene(&self, scene_key: qobject::QString, graph_json: qobject::QString, nodes_json: qobject::QString, embeds_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().sync_starmap_scene(from_qstring(scene_key), from_qstring(graph_json), from_qstring(nodes_json), from_qstring(embeds_json)))
     }
 
-    fn compute_scene_edge_renders(&self, scene_key: qobject::QString, move_kind: qobject::QString, move_id: qobject::QString, move_x: f64, move_y: f64, has_override: bool) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().compute_scene_edge_renders(from_qstring(scene_key), from_qstring(move_kind), from_qstring(move_id), move_x, move_y, has_override))
+    fn compute_scene_edge_renders(&self, scene_key: qobject::QString, move_kind: qobject::QString, move_id: qobject::QString, move_x: f64, move_y: f64, has_override: bool) -> qobject::QString {
+        to_qstring(self.rust().compute_scene_edge_renders(from_qstring(scene_key), from_qstring(move_kind), from_qstring(move_id), move_x, move_y, has_override))
     }
 
-    fn compute_scene_prospective_edge_render(&self, scene_key: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().compute_scene_prospective_edge_render(from_qstring(scene_key), from_qstring(from_path_json), from_qstring(to_path_json)))
+    fn compute_scene_prospective_edge_render(&self, scene_key: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().compute_scene_prospective_edge_render(from_qstring(scene_key), from_qstring(from_path_json), from_qstring(to_path_json)))
     }
 
-    fn hit_test_scene_node(&self, scene_key: qobject::QString, x: f64, y: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().hit_test_scene_node(from_qstring(scene_key), x, y))
+    fn hit_test_scene_node(&self, scene_key: qobject::QString, x: f64, y: f64) -> qobject::QString {
+        to_qstring(self.rust().hit_test_scene_node(from_qstring(scene_key), x, y))
     }
 
-    fn hit_test_scene_edge(&self, scene_key: qobject::QString, x: f64, y: f64, threshold: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().hit_test_scene_edge(from_qstring(scene_key), x, y, threshold))
+    fn hit_test_scene_edge(&self, scene_key: qobject::QString, x: f64, y: f64, threshold: f64) -> qobject::QString {
+        to_qstring(self.rust().hit_test_scene_edge(from_qstring(scene_key), x, y, threshold))
     }
 
-    fn hit_test_scene_edge_screen(&self, scene_key: qobject::QString, x: f64, y: f64, zoom: f64, pan_x: f64, pan_y: f64, threshold_px: f64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().hit_test_scene_edge_screen(from_qstring(scene_key), x, y, zoom, pan_x, pan_y, threshold_px))
+    fn hit_test_scene_edge_screen(&self, scene_key: qobject::QString, x: f64, y: f64, zoom: f64, pan_x: f64, pan_y: f64, threshold_px: f64) -> qobject::QString {
+        to_qstring(self.rust().hit_test_scene_edge_screen(from_qstring(scene_key), x, y, zoom, pan_x, pan_y, threshold_px))
     }
 
     fn release_scene_cache(&self, scene_key: qobject::QString) -> bool {
@@ -1968,20 +1620,20 @@ impl qobject::StarMapBackend {
         to_qstring(self.rust().create_scene_instance_id())
     }
 
-    fn add_starmap_link(mut self: Pin<&mut Self>, starmap_id: qobject::QString, link_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().add_starmap_link(from_qstring(starmap_id), from_qstring(link_json)))
+    fn add_starmap_link(mut self: Pin<&mut Self>, starmap_id: qobject::QString, link_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().add_starmap_link(from_qstring(starmap_id), from_qstring(link_json)))
     }
 
-    fn update_starmap_link(mut self: Pin<&mut Self>, starmap_id: qobject::QString, link_id: qobject::QString, patch_json: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().update_starmap_link(from_qstring(starmap_id), from_qstring(link_id), from_qstring(patch_json)))
+    fn update_starmap_link(mut self: Pin<&mut Self>, starmap_id: qobject::QString, link_id: qobject::QString, patch_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().update_starmap_link(from_qstring(starmap_id), from_qstring(link_id), from_qstring(patch_json)))
     }
 
-    fn delete_starmap_link(mut self: Pin<&mut Self>, starmap_id: qobject::QString, link_id: qobject::QString, expected_revision: u64) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust_mut().delete_starmap_link(from_qstring(starmap_id), from_qstring(link_id), expected_revision))
+    fn delete_starmap_link(mut self: Pin<&mut Self>, starmap_id: qobject::QString, link_id: qobject::QString, expected_revision: u64) -> qobject::QString {
+        to_qstring(self.rust_mut().delete_starmap_link(from_qstring(starmap_id), from_qstring(link_id), expected_revision))
     }
 
-    fn list_starmap_links(&self, starmap_id: qobject::QString) -> qobject::QJsonObject {
-        crate::backend::qjson_object_to_cxxqt(self.rust().list_starmap_links(from_qstring(starmap_id)))
+    fn list_starmap_links(&self, starmap_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().list_starmap_links(from_qstring(starmap_id)))
     }
 
     fn record_interaction(&self, event: qobject::QString, scene_path_key: qobject::QString, starmap_id: qobject::QString, item_kind: qobject::QString, item_id: qobject::QString, fields_json: qobject::QString) {

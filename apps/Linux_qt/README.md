@@ -27,11 +27,12 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
   `Connections` 要写成 `onInventory_jsonChanged` / `onLast_errorChanged`。
 - 跨线程发射用 `impl cxx_qt::Threading for X {}` + `qt_thread.queue(...)`，
   不再用 `qmetaobject::queued_callback` + `QPointer`。
-- 返回值仍是 `QJsonObject` 的方法：cxx-qt-lib 没有“JSON 文本 → QJsonObject”的
-  构造入口，用 `src/backend/cxxqt_json_bridge.{h,cpp}` 的垫片解析，别为此改 QML
-  契约。垫片不是 `.rs`，Windows 端由 `build.rs` 显式镜像。
+- 业务返回值统一是 `QString` JSON envelope（成功是 `ResultEnvelope`，失败是错误
+  envelope）：Rust 侧不构造 `QJsonObject`/`QJsonArray`，QML 在调用边界做一次
+  `JSON.parse`。原 `src/backend/cxxqt_json_bridge.{h,cpp}` 解析垫片已删除。
 - 参数/返回值的 `QString` 两边不同类型（`qmetaobject` 与 `cxx-qt-lib`），
-  用迁移文件里的 `from_qstring` / `to_qstring` 转换，不要直接 `.into()`。
+  用迁移文件里的 `from_qstring` / `to_qstring` 转换，不要直接 `.into()`；
+  这类中转只应存在于尚未迁移的 `AppBackend` 边界，AppBackend 迁完后删除。
 - `apps/windows/qt` 把本目录 `src/` 镜像到 `src/shared` 后重新编译，
   `apps/windows/qt/build.rs` 的 `build_cxx_qt` 必须维护同一份文件清单。
 
@@ -40,19 +41,27 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 `backend/annotation_backend.rs`（标注/标签/链接，含跨线程 worker 回包）、
 `backend/starmap_backend.rs`（88 个 invokable + 预览 worker 回包）。
 
-其余域仍走 `qmetaobject`，原因不是工作量，而是能力缺口：
+其余域仍走 `qmetaobject`。Issue #1072 修订后的迁移路线（能力已从 `cxx-qt-gen
+0.10` 源码核实，不再是缺口）：
 
-- `workspace_backend` / `linux_theme_controller` / `settings_backend` /
-  `sync_backend` / `agent_runtime_backend` / `editor_backend` 的属性是 live
-  getter（每次实时读 `AppBackend`）。`#[qproperty]` 只能存字段，1:1 迁移会把
-  实时读变成缓存；要迁必须先定“缓存 + 发布”或“QML 显式刷新”的策略。
-- `starmap_tree_model` / `starmap_library_model` 是 `QAbstractItemModel`
-  子类，cxx-qt-lib 0.10 只提供 `QModelIndex` / `QPersistentModelIndex`，
-  没有模型基类封装。
-- 桥接方法写进 `impl qobject::X` 但漏写 `extern "RustQt"` 声明时 Rust 仍能
-  编译，只在 QML 运行期报 “is not a function”；
-  `tests/qt_runtime_qml_context_properties.rs` 用 QMetaObject 抽查每个已迁移域
-  的 QML 入口，新增域时把入口方法名加进那张表。
+- **计算属性**：`#[qproperty(T, name, READ = getter, WRITE = setter, NOTIFY =
+  signal, cxx_name = "旧QML名")]`。getter/setter/signal 都在 `extern "RustQt"`
+  里声明、在 `impl qobject::X` 里实现，getter 每次从 `AppRef`/`DomainSnapshot`
+  实时计算，所以 live getter 语义能原样保留，不必先改成缓存再发布。
+- **共享通知**：同一个 `#[qsignal]` 可以同时作为多个属性的 NOTIFY；配合
+  `cxx_name` 固定 Qt 侧信号名，QML 的 `Connections` / `onXxxChanged` 不用改。
+- **可变 receiver**：只读方法用 `self: &X`，写方法用 `self: Pin<&mut X>`。
+  旧 QML 函数名用 `#[cxx_name = "旧名"]` 固定。
+- **模型**：cxx-qt-lib 只提供 `QModelIndex` / `QPersistentModelIndex`，基类
+  要在 bridge 里声明 Qt 自己的头（`include!(<QtCore/QAbstractItemModel>)`）后
+  用 `#[base = QAbstractItemModel]` + `#[cxx_override]` 实现虚函数；
+  `#[inherit]` 生成的是**生成类的成员包装**，因此能调用 protected 的
+  `createIndex` / `beginResetModel` / `dataChanged`，不需要额外 C++ shim。
+- **静态守卫**：方法写进 `impl qobject::X` 却漏写 bridge 声明时 Rust 仍能编译，
+  只在 QML 运行期报 “is not a function”；`tools/check_qt_cxxqt_surface.py`
+  比对 QML 调用面与 bridge 声明，并检查迁移文件是否同时登记进 Linux/Windows
+  的 `CxxQtBuilder::files([...])`（漏登记只在链接期报 undefined symbol）。
+  运行期还有 `tests/qt_runtime_qml_context_properties.rs` 的 QMetaObject 抽查。
 
 
 ## 环境
