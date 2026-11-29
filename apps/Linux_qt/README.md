@@ -58,9 +58,11 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 只做「Pin 上调用业务方法 → 需要时发一次通知」；业务方法拿不到 Pin 时用
 `*_pending: Cell<bool>` 记账，包装层调用返回后 `flush_*()` 发信号。
 
-其余仍有 `qmetaobject` 的只有星图导航树模型（`starmap_tree_model.rs`）；素材库
-模型（`starmap_library_model.rs`）已迁完，可作为基类迁移的样板。它们的迁移清单
-（API 已从 crate 源码核实）：
+所有业务 QObject（含两个星图模型与导航树）都已迁到 CXX-Qt；只剩
+`src/native/` 下以 `QQuickItem` 为基类的自绘原生项（`starmap_circle_clip` /
+`starmap_edge_layer` / `starmap_grid_item` / 编辑器 item）仍用 `qmetaobject`，
+它们属于「原生 QSG 渲染项」这条后续支线。模型迁移的清单（API 已从 crate
+源码核实，两个模型都按它落地）：
 
 1. bridge 里声明 Qt 基类：`unsafe extern "C++" { include!(<QtCore/QAbstractItemModel>);
    type QAbstractItemModel; }`，模型写成
