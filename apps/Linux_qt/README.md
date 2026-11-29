@@ -77,9 +77,11 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
    protected 成员：用 `#[inherit]` 在 bridge 里声明即可调用
    （`cxx-qt-gen-0.10.0/src/parser/cxxqtdata.rs` 的 `ParsedInheritedMethod`），
    不需要额外 C++ shim；原来 qmeta 的 `index.id()` 换成 `QModelIndex::internal_id()`。
-4. 库模型里的 `backend_ptr: usize` + `cpp!` 的 `QMetaObject::invokeMethod`
-   （`starmap_library_model.rs:90-111`）应改成直接持有 `AppRef` 调
-   `list_starmap_library_json`，否则 A4「迁移域删 `cpp!`」不成立。
+4. 库模型直接持有 `AppRef` 调 `list_starmap_library_json`，不再经
+   `backend_ptr` + `cpp!` + `QMetaObject::invokeMethod` 反射；全局库与作品库
+   各一个实例（`starmapGlobalLibraryModel` / `starmapProjectLibraryModel`），
+   由 `main.qml` 显式传给 `StarMapWorkspace`，再分发给两个
+   `StarMapLibraryPanel`——rows 与 expanded_folders 是界面状态，不能共享。
    素材库模型是扁平列表，基类用 `QAbstractListModel`、只覆写
    `rowCount`/`data`/`roleNames`（`index`/`parent`/`columnCount` 交给基类，
    有效父索引下 `rowCount` 自然返回 0，符合 Qt 扁平模型契约）；reset 通知用

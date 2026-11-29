@@ -1852,6 +1852,8 @@ Kirigami.ApplicationWindow {
                 layoutState: desktopLayout
                 pageKey: "starmap.workspace"
                 starmapBackendRef: starmapBackend
+                globalLibraryModelRef: starmapGlobalLibraryModel
+                projectLibraryModelRef: starmapProjectLibraryModel
                 annotationBackendRef: annotationBackend
                 searchBackendRef: searchBackend
                 aiAvailable: settingsBackend.ai_available

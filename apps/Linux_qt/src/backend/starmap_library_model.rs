@@ -16,13 +16,11 @@
 // =============================================================================
 
 use super::*;
-use cpp::cpp;
+use crate::backend::AppRef;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::ffi::c_void;
-use std::ffi::CString;
 use std::pin::Pin;
 
 #[cxx_qt::bridge]
@@ -75,8 +73,6 @@ pub mod qobject {
         fn load_failed(self: Pin<&mut StarmapLibraryModel>, message: QString);
 
         #[qinvokable]
-        fn set_backend_ref(self: Pin<&mut StarmapLibraryModel>, backend: &QVariant);
-        #[qinvokable]
         fn set_scope_json(self: Pin<&mut StarmapLibraryModel>, scope_json: &QString);
         #[qinvokable]
         fn refresh(self: Pin<&mut StarmapLibraryModel>);
@@ -84,12 +80,6 @@ pub mod qobject {
         fn toggle_folder(self: Pin<&mut StarmapLibraryModel>, folder_id: &QString);
     }
 }
-
-cpp! {{
-    #include <QtCore/QMetaObject>
-    #include <QtCore/QObject>
-    #include <QtCore/QVariant>
-}}
 
 const ROLE_TITLE: i32 = 300;
 const ROLE_SUBTITLE: i32 = 301;
@@ -129,45 +119,19 @@ struct LibraryState {
 
 #[derive(Default)]
 pub struct StarmapLibraryModelRust {
-    backend_ptr: usize,
+    app: AppRef,
     state: RefCell<LibraryState>,
 }
 
 impl StarmapLibraryModelRust {
-    pub(crate) fn new_backend() -> cxx::UniquePtr<qobject::StarmapLibraryModel> {
-        qobject::starmap_library_model_new()
-    }
-    fn set_backend_ref(&mut self, backend: &QVariant) {
-        let ptr = cpp!(unsafe [backend as "const QVariant *"] -> *mut c_void as "QObject*" {
-            return backend->value<QObject*>();
-        });
-        self.backend_ptr = ptr as usize;
+    pub(crate) fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::StarmapLibraryModel> {
+        let mut backend = qobject::starmap_library_model_new();
+        backend.pin_mut().rust_mut().app = app;
+        backend
     }
 
     pub(crate) fn set_scope_json(&mut self, scope_json: &str) {
         self.state.borrow_mut().scope_json = scope_json.to_string();
-    }
-
-    fn call_backend_json(&self, method: &str, arg: &str) -> Option<String> {
-        if self.backend_ptr == 0 {
-            return None;
-        }
-        let obj = self.backend_ptr as *mut c_void;
-        let method_name = CString::new(method).ok()?;
-        let method_ptr = method_name.as_ptr();
-        let arg_value = QString::from(arg);
-        let result: QString = cpp!(unsafe [
-            obj as "QObject*",
-            method_ptr as "const char*",
-            arg_value as "QString"
-        ] -> QString as "QString" {
-            QString out;
-            bool ok = QMetaObject::invokeMethod(
-                obj, method_ptr, Qt::DirectConnection,
-                Q_RETURN_ARG(QString, out), Q_ARG(QString, arg_value));
-            return ok ? out : QString();
-        });
-        Some(result.to_string())
     }
 
     fn envelope_error_message(raw: &str) -> String {
@@ -197,8 +161,12 @@ impl StarmapLibraryModelRust {
     pub(crate) fn compute_rows(&self) -> Result<Vec<LibraryRow>, String> {
         let scope_json = self.state.borrow().scope_json.clone();
         let raw = self
-            .call_backend_json("list_starmap_library_json", &scope_json)
-            .ok_or_else(|| "素材库后端不可用".to_string())?;
+            .app
+            .with_app(|app| {
+                app.list_starmap_library_json(qmetaobject::QString::from(scope_json.as_str()))
+            })
+            .map_err(|_| "素材库后端不可用".to_string())?
+            .to_string();
         let data = Self::envelope_data(&raw).ok_or_else(|| Self::envelope_error_message(&raw))?;
         let folders = data
             .get("folders")
@@ -421,10 +389,6 @@ impl qobject::StarmapLibraryModel {
         names
     }
 
-    fn set_backend_ref(mut self: Pin<&mut Self>, backend: &QVariant) {
-        self.as_mut().rust_mut().set_backend_ref(backend);
-    }
-
     fn set_scope_json(mut self: Pin<&mut Self>, scope_json: &QString) {
         let text: String = scope_json.into();
         self.as_mut().rust_mut().set_scope_json(&text);
@@ -453,5 +417,31 @@ impl qobject::StarmapLibraryModel {
             }
             Err(message) => self.as_mut().load_failed(message.into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Issue #1072：全局素材库与作品素材库各用一份模型实例，
+    /// 作用域与展开状态互不影响（同屏两个 ListView）。
+    #[test]
+    fn library_models_keep_scope_and_expansion_independent() {
+        let mut global = StarmapLibraryModelRust::default();
+        let mut project = StarmapLibraryModelRust::default();
+        global.set_scope_json("{\"kind\":\"global\"}");
+        project.set_scope_json("{\"kind\":\"project\",\"projectId\":\"p1\"}");
+        global.toggle_folder("folder-a");
+
+        assert_eq!(global.state.borrow().scope_json, "{\"kind\":\"global\"}");
+        assert_eq!(
+            project.state.borrow().scope_json,
+            "{\"kind\":\"project\",\"projectId\":\"p1\"}"
+        );
+        assert!(global.state.borrow().expanded_folders.contains("folder-a"));
+        assert!(project.state.borrow().expanded_folders.is_empty());
+        assert!(global.state.borrow().rows.is_empty());
+        assert!(project.state.borrow().rows.is_empty());
     }
 }

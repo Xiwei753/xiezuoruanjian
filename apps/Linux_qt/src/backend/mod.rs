@@ -259,7 +259,9 @@ pub struct BackendRuntime {
     // Rust 只持有 UniquePtr 保证生命周期（不再使用 qmetaobject 的 QObjectBox）。
     search_backend: cxx::UniquePtr<search_backend::qobject::SearchBackend>,
     theme_controller: cxx::UniquePtr<linux_theme_controller::qobject::LinuxThemeController>,
-    starmap_library_model:
+    global_library_model:
+        cxx::UniquePtr<starmap_library_model::qobject::StarmapLibraryModel>,
+    project_library_model:
         cxx::UniquePtr<starmap_library_model::qobject::StarmapLibraryModel>,
     agent_cli_backend: cxx::UniquePtr<agent_cli_backend::qobject::AgentCliBackend>,
     agent_runtime_backend: cxx::UniquePtr<agent_runtime_backend::qobject::AgentRuntimeBackend>,
@@ -299,8 +301,11 @@ impl BackendRuntime {
             starmap_backend: app_backend::starmap_backend::new_backend(app_ref.clone()),
             annotation_backend: annotation_backend::new_backend(app_ref.clone()),
             search_backend: search_backend::new_backend(search_bridge),
+            global_library_model:
+                starmap_library_model::StarmapLibraryModelRust::new_backend(app_ref.clone()),
+            project_library_model:
+                starmap_library_model::StarmapLibraryModelRust::new_backend(app_ref.clone()),
             theme_controller: linux_theme_controller::new_backend(app_ref),
-            starmap_library_model: starmap_library_model::StarmapLibraryModelRust::new_backend(),
             agent_cli_backend: agent_cli_backend::new_backend(),
             agent_runtime_backend,
             app,
@@ -359,10 +364,15 @@ impl BackendRuntime {
             qobject_variant(self.search_backend.as_ptr().cast()),
         );
         // Issue #1072 B7：星图素材库模型不再是 qmetaobject 注册的 QML 类型，
-        // 改为 context property 注入，QML 用同名属性引用同一个实例。
+        // 改为 context property 注入；全局库与作品库是同屏两套作用域，
+        // 各自一份实例（rows / expanded_folders 是界面状态，不能共享）。
         engine.set_property(
-            "starmapLibraryModel".into(),
-            qobject_variant(self.starmap_library_model.as_ptr().cast()),
+            "starmapGlobalLibraryModel".into(),
+            qobject_variant(self.global_library_model.as_ptr().cast()),
+        );
+        engine.set_property(
+            "starmapProjectLibraryModel".into(),
+            qobject_variant(self.project_library_model.as_ptr().cast()),
         );
         engine.set_property(
             "themeController".into(),
@@ -680,8 +690,12 @@ impl BackendRuntime {
         self.theme_controller.as_ptr().cast()
     }
 
-    pub fn starmap_library_model_ptr(&self) -> *const std::ffi::c_void {
-        self.starmap_library_model.as_ptr().cast()
+    pub fn starmap_global_library_model_ptr(&self) -> *const std::ffi::c_void {
+        self.global_library_model.as_ptr().cast()
+    }
+
+    pub fn starmap_project_library_model_ptr(&self) -> *const std::ffi::c_void {
+        self.project_library_model.as_ptr().cast()
     }
 
     pub fn workspace_backend_ptr(&self) -> *const std::ffi::c_void {
