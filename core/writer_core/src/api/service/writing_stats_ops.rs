@@ -96,54 +96,6 @@ impl WriterCoreApi {
             .map_err(WriterError::from)
     }
 
-    /// 正文保存 + 未确认统计事件一次提交（按正文保存事务对齐）。
-    ///
-    /// 顺序：**先保存正文**（沿用既有的空覆盖保护、搜索索引与变更集逻辑），
-    /// 成功后再逐条幂等记录事件。正文保存失败直接返回错误、事件一条不记；
-    /// 事件记录只可能因磁盘错误失败，此时调用方保留原事件重发（同
-    /// `event_id` 再次提交只补落缺失的事件，不会重复计字）。
-    pub fn save_chapter_with_editor_stats(
-        &self,
-        project_id: &str,
-        volume_id: &str,
-        chapter_id: &str,
-        content: &str,
-        events: Vec<crate::api::EditorChangeStatsInputDto>,
-    ) -> ApiResult<crate::api::types::ChapterSaveReceiptDto> {
-        // 先把本批事件 ID 固定到正文 commit journal，正文 durable 后逐条补投影；
-        // 崩溃或磁盘错误时 journal 保留 pending ID，重发同一批事件即可补齐。
-        let projection_ids: Vec<String> = events
-            .iter()
-            .map(|event| event.event_id.clone())
-            .filter(|event_id| !event_id.is_empty())
-            .collect();
-        let (receipt, core_receipt) = self.save_chapter_with_projection_ids(
-            project_id,
-            volume_id,
-            chapter_id,
-            content,
-            projection_ids.clone(),
-        )?;
-        let project_root = self.projects_root.join(project_id);
-        for event in events {
-            let event_id = event.event_id.clone();
-            self.record_editor_change_stats(event)?;
-            if !event_id.is_empty() && !core_receipt.transaction_id.is_empty() {
-                crate::chapter::commit::mark_chapter_commit_projection(
-                    &project_root,
-                    &crate::chapter::ChapterKey::new(project_id, volume_id, chapter_id),
-                    &core_receipt.transaction_id,
-                    &event_id,
-                )?;
-            }
-        }
-        // 正文保存事务完成后再写检查点：checkpoint 是事件流的加速索引，
-        // 失败不影响正文与已确认事件，但会明确返回错误供上层重试。
-        self.core_write()
-            .record_chapter_checkpoint(project_id, volume_id, chapter_id, content, "")?;
-        Ok(receipt)
-    }
-
     /// 「今天」的写作汇总。日历日由 Core 本地时区口径决定，平台端不传日期。
     pub fn get_today_writing_stats_summary(
         &self,

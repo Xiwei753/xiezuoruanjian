@@ -21,12 +21,29 @@
 // 失败事件会保留原命令和稳定 eventId，后续 barrier/查询会重试；重试成功后必须把
 // 对应序号从失败集合里移除，否则一次短暂失败会让统计永远读不到。
 //
+// **这套账本只判统计**（Issue #1069）：`isCleanThrough` 只决定统计读取与页面关闭
+// 时的刷新是否干净，**不参与正文保存判定**。正文保存依赖随快照冻结的证明事实批次
+// （EditorStatsQueue.pendingProofFacts），统计失败、积压丢弃都不会让正文不落盘。
+//
+// **丢弃是已确定缺口，不是永久 pending**（Issue #1069 复审 P2）：积压上限丢弃的事件
+// 不会再重试，不能让 `firstDroppedSeq` 永远否决之后所有 barrier（否则一次溢出会让
+// 进程内所有统计查询永久 STATS_WRITE_PENDING）。丢弃不再计入脏序号，完成水位由 FIFO
+// 后续条目正常推进；「丢了多少条、范围是多少」记成一次有界的不完整事实，由队列在
+// 下次干净 flush 时上报一次；之后查询照常读 Core 已有真实数据。
+//
 // 生产代码：feature/editor/stats/EditorStatsQueue.ets。
 // 运行测试：node --experimental-strip-types editor_stats_barrier.test.mjs
 
 /** 队列里一条待写事件（只带账本需要的 seq，业务字段由队列自己持有）。 */
 export interface SequencedStatsEvent {
   seq: number
+}
+
+/** 一次有界的统计缺口事实：被积压上限丢弃、不会重试的条目。 */
+export interface StatsDropGap {
+  count: number
+  firstSeq: number
+  lastSeq: number
 }
 
 export class StatsBarrierLedger {
@@ -36,9 +53,13 @@ export class StatsBarrierLedger {
   private completedSeq: number = 0
   // 仍未成功写入的失败序号。重试成功后移除；只有全部清除才恢复「干净」。
   private failedSeqs: number[] = []
-  // 被丢弃（没写进 Core）事件里**最早**的序号。0 表示至今没有丢弃。
-  // 丢弃也是一种「这条统计没进 Core」，与失败同口径。
-  private firstDroppedSeq: number = 0
+  // 已确定永久缺失的统计条目（积压丢弃）：丢弃是终态，不再阻塞后续 barrier。
+  // 这里只保留有界的“不完整事实”，供下一次干净 flush 上报一次。
+  private droppedCount: number = 0
+  private droppedFirstSeq: number = 0
+  private droppedLastSeq: number = 0
+  // 尚未上报的缺口事实。
+  private gapPending: boolean = false
 
   /** 给下一条事件分配序号并记录为「已入队」。返回该序号。 */
   nextSeq(): number {
@@ -46,7 +67,7 @@ export class StatsBarrierLedger {
     return this.lastEnqueuedSeq
   }
 
-  /** 当前入队过的最后一个序号（保存流程拿它当 barrier）。 */
+  /** 当前入队过的最后一个序号（保存流程拿它当证明事实的冻结上界）。 */
   currentSeq(): number {
     return this.lastEnqueuedSeq
   }
@@ -68,11 +89,17 @@ export class StatsBarrierLedger {
   }
 
   /**
-   * 一条事件被丢弃（积压上限等）而没写进 Core。
-   * 调用方 flushThrough 越过它时应当看到「不干净」。
+   * 一条统计事件被丢弃（积压上限等）而没写进 Core。
+   *
+   * 丢弃是终态：不再重试，也不再计入脏序号。完成水位不在这里硬推——FIFO 保证
+   * 被丢的是最旧的待处理项，后面一定还有新入队项会正常完成并推进水位，这样不会
+   * 跳过仍在飞的那一条。缺口范围记成一次有界事实，由下一次干净 flush 上报。
    */
   dropped(seq: number): void {
-    this.firstDroppedSeq = keepEarliest(this.firstDroppedSeq, seq)
+    this.droppedCount++
+    this.droppedFirstSeq = keepEarliest(this.droppedFirstSeq, seq)
+    this.droppedLastSeq = Math.max(this.droppedLastSeq, seq)
+    this.gapPending = true
   }
 
   /** barrier 及之前是否全部处理完。 */
@@ -81,15 +108,34 @@ export class StatsBarrierLedger {
   }
 
   /**
-   * barrier 及之前是否全部成功写进 Core（丢弃也算不干净）。
+   * barrier 及之前的**统计**是否全部处理完且没有仍可重试的失败。
    *
-   * 判据是「1..=barrier 区间内是否仍有失败/丢弃」：失败重试成功会从集合移除，
-   * 因此一次短暂失败不会永久污染统计；丢弃仍按最早序号记脏。
+   * 判据只剩「已完成到 barrier 且 1..=barrier 区间内没有失败序号」：失败重试成功
+   * 会从集合移除，因此一次短暂失败不会永久污染统计；积压丢弃已不再计入脏序号，
+   * 只作为有界缺口事实另行上报，不否决之后的 barrier（Issue #1069 复审 P2）。
+   * 只用于统计读取/页面关闭刷新，不能拿它决定正文是否落盘。
    */
   isCleanThrough(barrier: number): boolean {
-    const hasFailedInRange: boolean = this.failedSeqs.some((seq: number): boolean => seq <= barrier)
-    const hasDroppedInRange: boolean = this.firstDroppedSeq !== 0 && this.firstDroppedSeq <= barrier
-    return !hasFailedInRange && !hasDroppedInRange
+    if (this.completedSeq < barrier) {
+      return false
+    }
+    return !this.failedSeqs.some((seq: number): boolean => seq <= barrier)
+  }
+
+  /**
+   * 取走尚未上报的缺口事实（没有则返回 null）。丢弃是终态，因此同一批缺口
+   * 只上报一次；之后的查询照常进行，只在结果旁注明统计不完整。
+   */
+  takeNewGap(): StatsDropGap | null {
+    if (!this.gapPending) {
+      return null
+    }
+    this.gapPending = false
+    return {
+      count: this.droppedCount,
+      firstSeq: this.droppedFirstSeq,
+      lastSeq: this.droppedLastSeq
+    }
   }
 }
 

@@ -20,6 +20,8 @@
 //    drainPromise 只覆盖「当前这一条」，barrier 一到就能立刻返回。仍然严格串行，
 //    也不会增加 Native 调用次数。
 // 3. flushThrough(barrier) 只等 barrier 及之前的事件，并重试其中失败的项；只有全部成功才返回 true。
+//    它只服务统计读取与页面关闭，**不是正文保存的前置条件**（Issue #1069）：正文证明事实
+//    由 EditorStatsQueue 单独冻结并保留到回执确认，这里的丢弃/失败不影响正文落盘。
 //
 // 运行测试：node --experimental-strip-types __tests__/editor_stats_drain.test.mjs
 
@@ -30,7 +32,9 @@ export interface SequencedPayload {
   seq: number
 }
 
-/** 积压上限。超过就丢最旧的一条，并按 seq 记一笔「脏」，调用方 flushThrough 时能看到。 */
+/** 积压上限。超过就丢最旧的一条，并记成一次有界缺口；丢弃是终态，不再重试，
+ *  也不会永久否决之后的统计 barrier（Issue #1069 复审 P2）。
+ *  只影响统计条目：正文证明事实不在本层，不会被这里的 shift() 丢掉（Issue #1069）。 */
 const MAX_QUEUE_SIZE: number = 512
 
 /** 单条写入失败后的重发次数（Issue #981：eventId 稳定，重发由 Core 幂等去重）。 */
@@ -85,7 +89,17 @@ export class SerialStatsDrain<T extends SequencedPayload> {
     return this.droppedCount
   }
 
-  /** 当前入队过的最后一个序号（保存流程拿它当 barrier）。 */
+  /**
+   * 取走尚未上报的统计缺口事实。丢弃是终态，同一批缺口只上报一次；之后查询
+   * 照常读 Core 已有数据，只在结果旁注明统计不完整。
+   * 返回类型内联，避免 .ts 在 Node strip-types 下导入纯类型（Barrier 里的
+   * `StatsDropGap` 只是编译期接口，运行时不存在）。
+   */
+  takeStatsGap(): { count: number; firstSeq: number; lastSeq: number } | null {
+    return this.ledger.takeNewGap()
+  }
+
+  /** 当前入队过的最后一个序号（保存流程拿它当证明事实的冻结上界）。 */
   currentSeq(): number {
     return this.ledger.currentSeq()
   }
@@ -100,8 +114,8 @@ export class SerialStatsDrain<T extends SequencedPayload> {
   enqueue(item: T): void {
     if (this.pending.length >= MAX_QUEUE_SIZE) {
       const dropped: T | undefined = this.pending.shift()
-      // 被丢弃的这条也按 seq 记一笔：调用方 flushThrough 到它之后时应当看到不干净，
-      // 而不是以为「统计都写进去了」。丢弃不重试。
+      // 被丢弃的这条记入账本：丢弃是终态（不再重试、不再计入脏序号），同时留下
+      // 有界缺口事实；完成水位由 FIFO 后续条目正常推进。正文证明事实由队列外壳另行保留。
       if (dropped !== undefined) {
         this.droppedCount++
         this.ledger.dropped(dropped.seq)
@@ -119,8 +133,10 @@ export class SerialStatsDrain<T extends SequencedPayload> {
    * 重新看 barrier —— 队列在 await 期间被新事件填满也不影响返回，barrier 之前的那批
    * 处理完就 resolve，不会追着后面的 seq 跑。
    *
-   * 返回 false 表示 barrier 以内仍有事件没写进 Core（重试后仍失败，或被积压上限
-   * 丢弃）。失败项保留原命令与稳定 eventId，下一次查询/关闭会继续重试。
+   * 返回 false 表示 barrier 以内仍有**可重试**的事件没写进 Core（重试后仍失败）。
+   * 被积压上限丢弃的条目是已确定缺口：完成水位已推进，不再阻塞返回；缺口通过
+   * {@link takeStatsGap} 作为一次不完整事实上报。
+   * 失败项保留原命令与稳定 eventId，下一次查询/关闭会继续重试。
    */
   async flushThrough(barrier: number): Promise<boolean> {
     // 把此前失败、且属于本次查询范围的项交给同一个 drain 执行器优先处理。
@@ -132,8 +148,8 @@ export class SerialStatsDrain<T extends SequencedPayload> {
     }
     while (!this.ledger.isCompleteThrough(barrier)) {
       if (this.drainPromise === null) {
-        // 没有 drain 在跑但 barrier 还没完成：说明剩余的都是被丢弃的（不推进完成序号）
-        // 或者入队后异常中断。为避免死等，这里认为已经尽力了，交给上面的判据报不干净。
+        // 没有 drain 在跑但 barrier 还没完成：说明入队后异常中断。为避免死等，
+        // 这里认为已经尽力了，交给 isCleanThrough（含完成水位）报不干净。
         break
       }
       await this.drainPromise

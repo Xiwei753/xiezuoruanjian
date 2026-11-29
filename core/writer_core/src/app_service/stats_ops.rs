@@ -115,6 +115,25 @@ impl super::WriterAppService {
         self.api.record_editor_proof_fact(input)
     }
 
+    /// 把平台冻结的编辑事实批次投影成 Core 定义的证明批次（Issue #1069）。
+    ///
+    /// 入参是 `[EditorChangeStatsInputDto]` 的 JSON，返回值是
+    /// `[ChapterProofProjection]` 的 JSON（直接作为正文保存请求的
+    /// `proofBatchJson`）。设备身份与投影都由 Core 生成，平台不手拼。
+    pub fn build_editor_proof_batch_json(
+        &self,
+        events_json: String,
+    ) -> Result<String, WriterError> {
+        let inputs: Vec<EditorChangeStatsInputDto> =
+            serde_json::from_str(&events_json).map_err(WriterError::from)?;
+        let projections = self
+            .api
+            .core_write()
+            .build_editor_proof_batch(&inputs)
+            .map_err(WriterError::from)?;
+        serde_json::to_string(&projections).map_err(|error| WriterError::Json(error.to_string()))
+    }
+
     /// 从未提交草稿的原始证明批次 replay 出最终正文（Issue #1062 1.1）。
     pub fn replay_editor_proof_batch(
         &self,
@@ -184,24 +203,6 @@ impl super::WriterAppService {
         input: WritingActivitySegmentInputDto,
     ) -> Result<(), WriterError> {
         self.api.record_writing_activity_segment(input)
-    }
-
-    /// 正文保存 + 未确认统计事件一次提交（正文保存事务的统计对齐入口）。
-    pub fn save_chapter_with_editor_stats(
-        &self,
-        project_id: String,
-        volume_id: String,
-        chapter_id: String,
-        content: String,
-        events: Vec<EditorChangeStatsInputDto>,
-    ) -> Result<crate::api::types::ChapterSaveReceiptDto, WriterError> {
-        self.api.save_chapter_with_editor_stats(
-            &project_id,
-            &volume_id,
-            &chapter_id,
-            &content,
-            events,
-        )
     }
 
     pub fn calculate_word_count(&self, text: String) -> u32 {

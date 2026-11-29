@@ -358,6 +358,29 @@ impl super::WriterCore {
         Ok(serde_json::to_string(&projection)?)
     }
 
+    /// 把一批编辑事实构造成显式证明批次（Issue #1069）。
+    ///
+    /// Harmony 端把随快照冻结的编辑事实整批送来，设备身份、source 分类与投影
+    /// 全部由 Core 生成，平台不手拼 `ChapterProofProjection`。基线正文只放在
+    /// 批次第一项（与 [`Self::enqueue_pending_editor_proof`] 一致），避免每条
+    /// 编辑都把整章正文复制一次；没有可回放事实的输入直接跳过。
+    pub fn build_editor_proof_batch(
+        &self,
+        inputs: &[crate::api::EditorChangeStatsInputDto],
+    ) -> Result<Vec<crate::chapter::ChapterProofProjection>> {
+        let mut projections: Vec<crate::chapter::ChapterProofProjection> = Vec::new();
+        for input in inputs {
+            let Some(mut projection) = self.build_editor_proof_projection(input)? else {
+                continue;
+            };
+            if !projections.is_empty() {
+                projection.baseline_text = None;
+            }
+            projections.push(projection);
+        }
+        Ok(projections)
+    }
+
     /// 由编辑事实构造证明投影；不写 pending map，供显式批次保存直接使用。
     fn build_editor_proof_projection(
         &self,

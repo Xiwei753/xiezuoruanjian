@@ -1,7 +1,15 @@
 // EditorStatsQueue.ets — 写作统计上报队列（Issue #829 评论 #5995146525 第 5 项起）。
 //
-// 这一层只做一件事：
-// 把编辑字数事件和实测写作片段组装成强类型写入命令，交给 SerialStatsDrain 串行送出。
+// 这一层做两件事，它们各自有独立生命周期：
+// 1. 统计发送：把编辑字数事件和实测写作片段组装成强类型写入命令，交给
+//    SerialStatsDrain 串行送出；统计条目有界（积压时丢最旧一条，记成一次有界
+//    缺口事实，不再永久阻塞后续统计查询）。
+// 2. 正文证明事实：带逐字 changes 的编辑事务原始事实按 eventId + revision 有序保留，
+//    保存时整批冻结交给 Core 生成证明批次，随正文一次提交；只有正文回执确认（ack）
+//    才释放对应事实。统计发送失败/积压/丢弃都不影响这批事实，也不决定正文是否落盘。
+//    带 changes 的统计与证明由 journal 决议后一次写入；没有 changes 的事件没有
+//    可回放证明，统计在编辑当场写入。
+//
 // Issue #981 复核：两类事实必须共用同一条进程级队列，不能各自维护提交链，
 // 否则统计页可能在字数事件之后、计时片段之前读到半套数据。
 //
@@ -19,8 +27,10 @@
 // - 只在保存时拿整章 old/new 文本比一次：默认自动保存 30 秒，这 30 秒内真实敲的字不形成
 //   任何实时事件；而且 Core 的旧启发式「净增 > 20 就当 paste」会把连续敲 30 个字误判成粘贴。
 // - flush 等「整轮队列清空」：保存期间用户继续输入，一次自动保存可能永远等不到。
-//   现在保存只 flushThrough(自己的 barrier)。
+//   现在保存只冻结自己的 proof barrier，不 await 统计成功。
 // - drain 一次吃完整个队列：barrier 早就完成了也还在等后面的 seq（#5997254152 第 2 项）。
+// - 证明事件跟着统计队列一起被 MAX_QUEUE_SIZE 丢弃（Issue #1069 之前的语义）：
+//   统计失败本来就不该阻止正文落盘，证明事实必须保留到正文回执确认。
 
 import { EditorChange, EditorChangeStatsInput, EditorTransactionCause } from '../../../corebridge/dto/EditorDtos'
 import { WritingActivitySegmentInput } from '../../../corebridge/dto/StatsDtos'
@@ -40,41 +50,36 @@ interface QueuedStatsWrite {
   projectId: string
   volumeId: string
   chapterId: string
-  cause: EditorTransactionCause | null
-  insertedChars: number
-  deletedChars: number
   eventId: string
-  occurredAtMs: number
-  changes: EditorChange[]
-  sessionId: string
-  baselineText: string
-  baseRevision: number
-  newRevision: number
-  oldSelectionAnchor: number
-  oldSelectionHead: number
-  newSelectionAnchor: number
-  newSelectionHead: number
-  beforeTextSha256: string
-  afterTextSha256: string
+  // 只有不带逐字 changes 的老格式编辑事件才走统计 drain；带 changes 的事件
+  // 统计与证明都由正文 journal 提交，不再生成空统计任务。
+  editorInput: EditorChangeStatsInput | null
   segment: WritingActivitySegmentInput | null
 }
 
-interface ProofBatchRef {
+// 正文证明事实：按 eventId + revision 有序保留到正文回执确认。
+// 与统计条目分开存放 —— 统计队列有界且会丢最旧一条，证明事实不能跟着丢。
+// seq 是独立的证明序号，与统计 drain 的 seq 不共享水位。
+interface PendingProofFact {
   seq: number
   eventId: string
   projectId: string
   volumeId: string
   chapterId: string
+  // 与统计发送共用同一份输入对象：同一事件只有一份待提交事实。
+  input: EditorChangeStatsInput
 }
 
 export class EditorStatsQueue {
   private readonly platform: string
   private readonly drain: SerialStatsDrain<QueuedStatsWrite>
   private readonly barrierFlusher: () => Promise<boolean>
-  // 最近入队的编辑事件 ID，供保存快照冻结显式证明批次。
-  // 只保留有界窗口；缺失时保存会返回 PROOF_BATCH_INCOMPLETE 并要求重试，
-  // 不会静默按正文摘要猜归属。
-  private recentProofRefs: ProofBatchRef[] = []
+  // 待提交的正文证明事实：只有正文回执确认过的 eventId 才从这里移除。
+  // 与统计队列的有界积压/失败完全解耦，保存路径也不读统计屏障。
+  private pendingProofFacts: PendingProofFact[] = []
+  // 独立的证明序号：只给保存路径当 proofBarrier，不与统计 drain 的完成水位合并，
+  // 否则给证明事件借统计 seq 会让 completedSeq 越过尚未写完的较早统计事件。
+  private proofSeq: number = 0
 
   constructor(bridge: IWriterCoreBridge, platform: string) {
     this.platform = platform
@@ -88,34 +93,14 @@ export class EditorStatsQueue {
           }
           return bridge.recordWritingActivitySegment(segment).then((res) => res.success)
         }
-        const cause = item.cause
-        if (cause === null) {
+        const input = item.editorInput
+        if (input === null) {
           return Promise.resolve(false)
-        }
-        const input: EditorChangeStatsInput = {
-          platform: this.platform,
-          projectId: item.projectId,
-          volumeId: item.volumeId,
-          chapterId: item.chapterId,
-          cause: cause,
-          insertedChars: item.insertedChars,
-          deletedChars: item.deletedChars,
-          eventId: item.eventId,
-          occurredAtMs: item.occurredAtMs,
-          changes: item.changes,
-          sessionId: item.sessionId,
-          baselineText: item.baselineText,
-          baseRevision: item.baseRevision,
-          newRevision: item.newRevision,
-          oldSelectionAnchor: item.oldSelectionAnchor,
-          oldSelectionHead: item.oldSelectionHead,
-          newSelectionAnchor: item.newSelectionAnchor,
-          newSelectionHead: item.newSelectionHead,
-          beforeTextSha256: item.beforeTextSha256,
-          afterTextSha256: item.afterTextSha256
         }
         // 这里 await 的 Promise 背后是 Node-API async work：Rust 调用跑在线程池，
         // 磁盘 I/O 不在 ArkUI 主线程上。串行保证同时只有一条在飞。
+        // 只有不带 changes 的老格式编辑事件会到这里；带 changes 的统计与证明
+        // 由正文 journal 一次写入，不会再为同一 eventId 保留第二条统计事实。
         return bridge.recordEditorChangeStats(input).then((res) => res.success)
       }
     )
@@ -143,9 +128,10 @@ export class EditorStatsQueue {
       return
     }
 
-    const item: QueuedStatsWrite = {
-      seq: 0, // 占位：入队时由调度层从账本分配并覆盖
-      kind: QueuedStatsKind.EditorChange,
+    // 同一份输入只构造一份：带 changes 时它是证明批次来源；不带 changes 时
+    // 它是真正的统计事件。
+    const input: EditorChangeStatsInput = {
+      platform: this.platform,
       projectId: projectId,
       volumeId: volumeId,
       chapterId: chapterId,
@@ -164,16 +150,32 @@ export class EditorStatsQueue {
       newSelectionAnchor: newSelectionAnchor,
       newSelectionHead: newSelectionHead,
       beforeTextSha256: beforeTextSha256,
-      afterTextSha256: afterTextSha256,
-      segment: null
+      afterTextSha256: afterTextSha256
     }
-    this.drain.enqueue(item)
-    this.recentProofRefs.push({
-      seq: item.seq,
-      eventId: eventId,
+    // 带逐字 changes 的正常编辑：证明随正文 journal 提交，统计也由同一批次写入，
+    // 不再生成一条会被 Core 直接丢弃的空统计任务（Issue #1069 评论 #7250757624）。
+    if (changes.length > 0) {
+      this.proofSeq += 1
+      this.pendingProofFacts.push({
+        seq: this.proofSeq,
+        eventId: eventId,
+        projectId: projectId,
+        volumeId: volumeId,
+        chapterId: chapterId,
+        input: input
+      })
+      return
+    }
+    // 没有 changes 的老格式编辑事件没有可回放证明，仍作为真实统计事件入队。
+    this.drain.enqueue({
+      seq: 0, // 占位：入队时由调度层从账本分配并覆盖
+      kind: QueuedStatsKind.EditorChange,
       projectId: projectId,
       volumeId: volumeId,
-      chapterId: chapterId
+      chapterId: chapterId,
+      eventId: eventId,
+      editorInput: input,
+      segment: null
     })
   }
 
@@ -188,56 +190,58 @@ export class EditorStatsQueue {
       projectId: segment.projectId,
       volumeId: segment.volumeId,
       chapterId: segment.chapterId,
-      cause: null,
-      insertedChars: 0,
-      deletedChars: 0,
       eventId: segment.eventId,
-      occurredAtMs: segment.startAtMs,
-      changes: [],
-      sessionId: segment.sessionId,
-      baselineText: '',
-      baseRevision: 0,
-      newRevision: 0,
-      oldSelectionAnchor: 0,
-      oldSelectionHead: 0,
-      newSelectionAnchor: 0,
-      newSelectionHead: 0,
-      beforeTextSha256: '',
-      afterTextSha256: '',
+      editorInput: null,
       segment: segment
     })
   }
 
   /**
-   * 当前入队过的最后一个序号。
+   * 当前统计 drain 入队过的最后一个序号。
    *
-   * 保存流程拿它当 barrier：保存这一刻之前入队的统计就是这份正文的统计，
-   * 保存后 `flushThrough(barrier)` 只等这些。之后的新输入 seq 更大，与这次保存无关，
-   * 不会让这次保存一直等下去。
+   * 只用于统计读取与页面关闭时的统计 flush；正文保存的证明上界是
+   * {@link proofCurrentSeq}，两者水位独立（Issue #1069 评论 #7250757624）。
    */
   currentSeq(): number {
     return this.drain.currentSeq()
   }
 
   /**
-   * 冻结到 barrier 为止的编辑事件 ID。保存请求把这份列表随正文一起提交，
-   * Core 只认这些 ID，不再按正文摘要猜批次。
+   * 当前证明事实的最后一个序号（保存路径的 proofBarrier 上界）。
+   *
+   * 带 changes 的编辑事务不进入统计 drain，因此证明序号必须独立维护；
+   * 否则借用统计 seq 会让统计 completedSeq 越过尚未写完的较早统计事件。
    */
-  proofEventIdsThrough(barrier: number, projectId: string, volumeId: string,
-    chapterId: string): string[] {
-    const ids: string[] = []
-    for (let i = 0; i < this.recentProofRefs.length; i++) {
-      const ref = this.recentProofRefs[i]
-      if (ref.seq <= barrier && ref.projectId === projectId
-        && ref.volumeId === volumeId && ref.chapterId === chapterId) {
-        ids.push(ref.eventId)
-      }
-    }
-    return ids
+  proofCurrentSeq(): number {
+    return this.proofSeq
   }
 
   /**
-   * 正文 durable 回执确认后，只移除这次请求实际携带的 event ID。
+   * 冻结到 barrier 为止、属于该章节的正文证明事实（按证明序号，即入队顺序）。
+   *
+   * 只包含带逐字 changes、可回放成证明的编辑事务；没有 changes 的事件没有证明，
+   * 其统计走普通统计 drain。保存请求把这份冻结输入交给 Core 生成
+   * `ChapterProofProjection` 批次，再随正文一起提交。冻结不会移除事实：
+   * 保存失败/重试时重取同一批，只有正文回执确认之后才由
+   * {@link acknowledgeProofEvents} 释放。
+   *
+   * 统计发送失败、积压丢弃或有界队列的 `shift()` 都不会让这里少一条事实。
+   */
+  freezeProofBatchThrough(barrier: number, projectId: string, volumeId: string,
+    chapterId: string): EditorChangeStatsInput[] {
+    const inputs: EditorChangeStatsInput[] = []
+    for (let i = 0; i < this.pendingProofFacts.length; i++) {
+      const fact = this.pendingProofFacts[i]
+      if (fact.seq <= barrier && fact.projectId === projectId
+        && fact.volumeId === volumeId && fact.chapterId === chapterId) {
+        inputs.push(fact.input)
+      }
+    }
+    return inputs
+  }
+
+  /**
+   * 正文 durable 回执确认后，只移除这次请求实际提交的 event ID 及其输入副本。
    * 未确认事件继续保留；旧会话/其他章节的 ID 不受影响。
    */
   acknowledgeProofEvents(eventIds: string[]): void {
@@ -248,30 +252,66 @@ export class EditorStatsQueue {
     for (let i = 0; i < eventIds.length; i++) {
       acknowledged.add(eventIds[i])
     }
-    const remaining: ProofBatchRef[] = []
-    for (let i = 0; i < this.recentProofRefs.length; i++) {
-      const ref = this.recentProofRefs[i]
-      if (!acknowledged.has(ref.eventId)) {
-        remaining.push(ref)
+    const remaining: PendingProofFact[] = []
+    for (let i = 0; i < this.pendingProofFacts.length; i++) {
+      const fact = this.pendingProofFacts[i]
+      if (!acknowledged.has(fact.eventId)) {
+        remaining.push(fact)
       }
     }
-    this.recentProofRefs = remaining
+    this.pendingProofFacts = remaining
+  }
+
+  /**
+   * 章节已被 Core 删除：丢弃该章节再也不会被提交的证明事实。
+   * 只按精确路径丢弃，别的章节（含同卷兄弟章节）的事实原样保留。
+   */
+  discardProofFacts(projectId: string, volumeId: string, chapterId: string): void {
+    const remaining: PendingProofFact[] = []
+    for (let i = 0; i < this.pendingProofFacts.length; i++) {
+      const fact = this.pendingProofFacts[i]
+      if (fact.projectId !== projectId || fact.volumeId !== volumeId
+        || fact.chapterId !== chapterId) {
+        remaining.push(fact)
+      }
+    }
+    this.pendingProofFacts = remaining
   }
 
   /**
    * 等到 barrier（含）之前入队的统计都已被 Core 处理完。
-   * 语义见 SerialStatsDrain.flushThrough。
+   *
+   * 只服务统计读取（统计页/回放前的写入屏障）与页面关闭时的尾部刷新；
+   * **正文保存不依赖它**：证明事实由 {@link freezeProofBatchThrough} 单独冻结，
+   * 统计失败或积压不影响正文落盘。语义见 SerialStatsDrain.flushThrough。
+   *
+   * Issue #1069 复审 P2：积压丢弃是终态缺口，不再让所有查询永久 STATS_WRITE_PENDING。
+   * 这里在第一次看到新缺口时记录一次“统计不完整”事实（范围/数量），之后查询照常
+   * 读取 Core 已有真实数据。
    */
   async flushThrough(barrier: number): Promise<boolean> {
-    return this.drain.flushThrough(barrier)
+    const clean: boolean = await this.drain.flushThrough(barrier)
+    const gap = this.drain.takeStatsGap()
+    if (gap !== null) {
+      console.warn(`[EditorStatsQueue] 统计缺口：${gap.count} 条事件因积压未写入`
+        + `（seq ${gap.firstSeq}-${gap.lastSeq}），本次查询只覆盖 Core 已持久化数据`)
+    }
+    return clean
   }
 
-  /** 页面关闭并确认尾部写入后解除查询屏障，避免已销毁页面的队列常驻。 */
+  /**
+   * 解除页面级查询屏障。页面销毁时无论尾部是否完全落盘都要解除：队列和 flusher
+   * 属于该页面，页面销毁后不可能再重试；残留缺口已由 flushThrough 记为一次性事实，
+   * 不能通过永远保留已销毁页面来维持重试（Issue #1069 复审 P2）。
+   */
   releaseWriteBarrier(): void {
     StatsWriteBarrierRegistry.getInstance().release(this.barrierFlusher)
   }
 
-  /** 因积压上限丢弃过多少条。正常应恒为 0，非 0 说明 Core 侧持续写失败。 */
+  /**
+   * 因积压上限丢弃过多少条统计。正常应恒为 0，非 0 说明 Core 侧持续写失败。
+   * 丢弃的只是统计条目，证明事实仍保留到正文回执确认。
+   */
   dropped(): number {
     return this.drain.dropped()
   }

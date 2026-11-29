@@ -140,6 +140,17 @@ pub fn text_digest_matches(value: &str, text: &str, digest: &ContentDigest) -> b
     }
 }
 
+/// 只按完整正文校验摘要：格式化平台用它判断“这份已提交正文是否就是事件的
+/// before 文本”，格式规则与 [`text_digest_matches`] 相同（新事件 `content-v1:`，
+/// 旧事件 `sha256:v1:`），但不需要调用方先构建增量摘要。
+pub fn text_summary_matches(summary: &str, text: &str) -> bool {
+    if summary.starts_with(CONTENT_DIGEST_VERSION) {
+        summary == content_digest_of_text(text)
+    } else {
+        summary == text_sha256(text)
+    }
+}
+
 /// 规范化 SHA-256 文本摘要。
 pub fn text_sha256(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());

@@ -15,13 +15,48 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use writer_core::api::types::ChapterVersionDto;
 use writer_core::api::WriterCoreApi;
 
+use super::worker::ChainReceipt;
 use super::{
     take_draft_text_snapshot, worker_sender, ChapterSaveContext, ChapterSaveJob,
     ChapterSaveWorkerState,
 };
+
+/// 新草稿的 base 计算——`handle_draft_text` 与 `handle_record_fact` 共用这一处
+/// （Issue #1069 评论 2），避免两条路径对新草稿基线给出不同答案。
+///
+/// 只有 worker 已确认的回执才可能成为新草稿 base：
+/// - 传入 `before` 摘要（含空摘要）时，它必须与回执对应的已提交正文摘要
+///   （`content-v1:` 或旧格式 `sha256:v1:`）完全一致；摘要缓存随回执在保存
+///   成功时算一次，这里只做比较，不再对整章正文重算摘要；
+/// - 传 `None`（正文快照没有 before 摘要）时，只接受同一 generation 且确实
+///   前进的回执，不能把“未知世代”的正文重基线；
+/// - 都不满足时保留调用方记录的本地 base，交给恢复链按真实外部冲突处理，
+///   不在这里推测重基线。
+fn new_draft_base(
+    receipt: Option<&ChainReceipt>,
+    before_text_sha256: Option<&str>,
+    local: (&str, u64, &str),
+) -> (String, u64, String) {
+    if let Some(receipt) = receipt {
+        let accepted = match before_text_sha256 {
+            Some(before) => receipt.matches_before(before),
+            None => {
+                receipt.version.object_generation == local.0
+                    && receipt.version.revision > local.1
+            }
+        };
+        if accepted {
+            return (
+                receipt.version.object_generation.clone(),
+                receipt.version.revision,
+                receipt.version.content_sha256.clone(),
+            );
+        }
+    }
+    (local.0.to_string(), local.1, local.2.to_string())
+}
 
 /// 一条待持久化的编辑事实。
 pub(crate) struct ChapterFactCommand {
@@ -212,10 +247,45 @@ pub(super) fn handle_record_fact(state: &mut ChapterSaveWorkerState, command: Ch
             return;
         }
     };
-    let base = (
-        command.base_generation.as_str(),
-        command.base_revision,
-        command.base_sha256.as_str(),
+    // Issue #1069：新建草稿的 base 由 `new_draft_base` 统一计算（与
+    // `handle_draft_text` 同一处）：已确认回执只有和事实 before 摘要对应时才
+    // 生效，否则保留 QML 记录的旧 base，由恢复链按真实外部冲突处理。
+    let chain_receipt = state.chain_receipt_for(
+        &command.context,
+        &command.project_id,
+        &command.chapter_id,
+        session_id,
+    );
+    // Issue #1069：链被淘汰或新会话时，只在“即将新建草稿”时读取一次 Core
+    // 已提交正文，按证明格式生成一次摘要缓存供 base 校验；已有草稿基线不重读。
+    let fallback_receipt: Option<ChainReceipt> = if chain_receipt.is_none()
+        && !super::super::chapter_draft::draft_state_initialized(
+            &projects_root,
+            &command.project_id,
+            &command.chapter_id,
+        )
+        && !command.input.before_text_sha256.is_empty()
+    {
+        match state.api_for(&command.context).open_chapter(
+            &command.project_id,
+            &command.volume_id,
+            &command.chapter_id,
+        ) {
+            Ok(opened) => Some(ChainReceipt::from_committed(opened.version, &opened.content)),
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+    let receipt_for_base = chain_receipt.as_ref().or(fallback_receipt.as_ref());
+    let effective_base = new_draft_base(
+        receipt_for_base,
+        Some(command.input.before_text_sha256.as_str()),
+        (
+            command.base_generation.as_str(),
+            command.base_revision,
+            command.base_sha256.as_str(),
+        ),
     );
     if let Err(error) = super::super::chapter_draft::spool_failed_input(
         &projects_root,
@@ -227,10 +297,11 @@ pub(super) fn handle_record_fact(state: &mut ChapterSaveWorkerState, command: Ch
         revision,
         &event_id,
         &input_json,
-        base,
+        (&effective_base.0, effective_base.1, effective_base.2.as_str()),
     ) {
-        // spool 失败时仍尝试投影 + 事实文件；真正写盘失败会进入内存失败集合
-        // 并阻塞冻结，不会静默通过保存。
+        // Issue #1069：原始事实没有落盘就不能继续投影——一旦投影被写成
+        // 事实文件，它就成了不可从 spool 恢复的唯一副本。立即停止，并把
+        // 该 eventId/revision 记入内存失败集合；冻结会拒绝越过它的保存。
         crate::backend::app_backend::debug_error_static(
             "chapter_draft",
             "record_editor_proof_fact_spool_failed",
@@ -239,6 +310,14 @@ pub(super) fn handle_record_fact(state: &mut ChapterSaveWorkerState, command: Ch
                 command.project_id, command.chapter_id
             ),
         );
+        super::super::chapter_draft::note_failed_input_in_memory(
+            &projects_root,
+            &command.project_id,
+            &command.chapter_id,
+            &event_id,
+            revision,
+        );
+        return;
     }
     let api = state.api_for(&command.context);
     let projection_json = match api.record_editor_proof_fact(command.input) {
@@ -393,13 +472,35 @@ pub(super) fn retry_pending_inputs(
 /// Issue #1062 评论 7191076411 第 2 项：正文不再由 GUI 线程直接改 registry。
 /// 命令按 actor 顺序到达，快照始终是该章最新一份；没有快照（已被更早命令
 /// 取走）时只做一次节流落盘。
-pub(super) fn handle_draft_text(command: ChapterDraftTextCommand) {
+pub(super) fn handle_draft_text(
+    state: &mut ChapterSaveWorkerState,
+    command: ChapterDraftTextCommand,
+) {
     let projects_root = Path::new(&command.context.projects_root);
     let mut force = command.force;
     if let Some(snapshot) =
         take_draft_text_snapshot(&command.context, &command.project_id, &command.chapter_id)
     {
         force |= snapshot.force;
+        // Issue #1069：新草稿的 base 由 `new_draft_base` 统一计算（与
+        // `handle_record_fact` 同一处）。QML 在回执到达前仍会带旧
+        // committedChapter*；同一 generation 且回执确实前进时，编辑器正文就是
+        // 那次保存的续写，不能把新草稿建到旧版本上；否则保留快照里的本地 base。
+        let chain_receipt = state.chain_receipt_for(
+            &command.context,
+            &command.project_id,
+            &command.chapter_id,
+            snapshot.session_id,
+        );
+        let effective_base = new_draft_base(
+            chain_receipt.as_ref(),
+            None,
+            (
+                snapshot.base_generation.as_str(),
+                snapshot.base_revision,
+                snapshot.base_sha256.as_str(),
+            ),
+        );
         // base 只在草稿状态未初始化时生效；之后由 Core durable receipt /
         // pending-ack 推进（见 chapter_draft::note_text）。
         super::super::chapter_draft::note_text(
@@ -412,11 +513,7 @@ pub(super) fn handle_draft_text(command: ChapterDraftTextCommand) {
             snapshot.text.clone(),
             snapshot.revision,
             &snapshot.sha256,
-            (
-                &snapshot.base_generation,
-                snapshot.base_revision,
-                &snapshot.base_sha256,
-            ),
+            (&effective_base.0, effective_base.1, effective_base.2.as_str()),
             snapshot.editor_base_revision,
         );
         log::debug!(
