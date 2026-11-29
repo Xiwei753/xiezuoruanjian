@@ -23,6 +23,9 @@ Rectangle {
     property string scopeJson: "{\"kind\":\"global\"}"
     property string otherScopeJson: ""
     property string header: qsTr("素材库")
+    // Issue #1072 B7：模型改由 Rust 侧注入 context property，
+    // 这里用同名属性承接，下面的模型访问写法保持不变。
+    property var libraryModel: starmapLibraryModel
     property string emptyText: qsTr("暂无素材")
     property string newFolderParentId: ""
 
@@ -46,10 +49,6 @@ Rectangle {
 
     implicitHeight: contentColumn.implicitHeight
     color: "transparent"
-
-    StarmapLibraryModel {
-        id: libraryModel
-    }
 
     // 拖拽可视代理：只有它跟随鼠标，且只在按住拖动时存在。
     Rectangle {

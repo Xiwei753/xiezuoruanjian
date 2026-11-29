@@ -391,7 +391,7 @@ fn check_real_qml_engine(backend: &BackendRuntime) {
     {
         let backend = backend;
         let qml_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
-        let surfaces: [(&str, &str, *const std::ffi::c_void); 11] = [
+        let surfaces: [(&str, &str, *const std::ffi::c_void); 12] = [
             ("searchBackend", "searchBackend", backend.search_backend_ptr()),
             (
                 "agentCliBackend",
@@ -442,6 +442,11 @@ fn check_real_qml_engine(backend: &BackendRuntime) {
                 "projectBackend",
                 "projectBackendRef",
                 backend.project_backend_ptr(),
+            ),
+            (
+                "starmapLibraryModel",
+                "libraryModel",
+                backend.starmap_library_model_ptr(),
             ),
         ];
         for (context_name, ref_name, pointer) in surfaces {

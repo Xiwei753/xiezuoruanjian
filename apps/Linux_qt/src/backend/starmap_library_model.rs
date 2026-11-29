@@ -11,14 +11,96 @@
 //   - 模型只读 Core；新建文件夹、移动归属、复制、插入画布与删除本体仍由
 //     QML 调 starmapBackend，成功后 refresh()。
 //   - 行身份是 entryId / folderId；assetId 只用于创建实例引用和定位全部引用。
+//   - CXX-Qt 侧基类直接用 Qt 的 QAbstractItemModel；业务状态在
+//     `StarmapLibraryModelRust` 上，override 只做类型转换与基类通知。
 // =============================================================================
 
 use super::*;
 use cpp::cpp;
-use qmetaobject::{QAbstractItemModel, QModelIndex};
+use cxx_qt::CxxQtType;
+use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
+use std::ffi::CString;
+use std::pin::Pin;
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!(<QtCore/QAbstractItemModel>);
+        include!("cxx-qt-lib/qmodelindex.h");
+        include!("cxx-qt-lib/qstring.h");
+        include!("cxx-qt-lib/qvariant.h");
+        include!("cxx-qt-lib/qhash_i32_QByteArray.h");
+
+        type QAbstractItemModel;
+        type QModelIndex = cxx_qt_lib::QModelIndex;
+        type QString = cxx_qt_lib::QString;
+        type QVariant = cxx_qt_lib::QVariant;
+        type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "starmap_library_model_new"]
+        fn make_unique() -> UniquePtr<StarmapLibraryModel>;
+    }
+
+    unsafe extern "RustQt" {
+        #[inherit]
+        #[cxx_name = "beginResetModel"]
+        fn begin_reset_model(self: Pin<&mut StarmapLibraryModel>);
+        #[inherit]
+        #[cxx_name = "endResetModel"]
+        fn end_reset_model(self: Pin<&mut StarmapLibraryModel>);
+        #[inherit]
+        #[cxx_name = "createIndex"]
+        fn create_index(
+            self: &StarmapLibraryModel,
+            row: i32,
+            column: i32,
+            id: usize,
+        ) -> QModelIndex;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[base = QAbstractItemModel]
+        type StarmapLibraryModel = super::StarmapLibraryModelRust;
+
+        #[cxx_override]
+        fn index(
+            self: &StarmapLibraryModel,
+            row: i32,
+            column: i32,
+            parent: &QModelIndex,
+        ) -> QModelIndex;
+        #[cxx_override]
+        fn parent(self: &StarmapLibraryModel, index: &QModelIndex) -> QModelIndex;
+        #[cxx_override]
+        #[cxx_name = "rowCount"]
+        fn row_count(self: &StarmapLibraryModel, parent: &QModelIndex) -> i32;
+        #[cxx_override]
+        #[cxx_name = "columnCount"]
+        fn column_count(self: &StarmapLibraryModel, parent: &QModelIndex) -> i32;
+        #[cxx_override]
+        fn data(self: &StarmapLibraryModel, index: &QModelIndex, role: i32) -> QVariant;
+        #[cxx_override]
+        #[cxx_name = "roleNames"]
+        fn role_names(self: &StarmapLibraryModel) -> QHash_i32_QByteArray;
+
+        #[qinvokable]
+        fn set_backend_ref(self: Pin<&mut StarmapLibraryModel>, backend: &QVariant);
+        #[qinvokable]
+        fn set_scope_json(self: Pin<&mut StarmapLibraryModel>, scope_json: &QString);
+        #[qinvokable]
+        fn refresh(self: Pin<&mut StarmapLibraryModel>);
+        #[qinvokable]
+        fn toggle_folder(self: Pin<&mut StarmapLibraryModel>, folder_id: &QString);
+    }
+}
 
 cpp! {{
     #include <QtCore/QMetaObject>
@@ -62,29 +144,24 @@ struct LibraryState {
     expanded_folders: HashSet<String>,
 }
 
-#[allow(non_snake_case)]
-#[derive(QObject, Default)]
-pub struct StarmapLibraryModel {
-    base: qt_base_class!(trait QAbstractItemModel),
-
-    set_backend_ref: qt_method!(fn(&mut self, backend: QVariant)),
-    set_scope_json: qt_method!(fn(&mut self, scope_json: QString)),
-    refresh: qt_method!(fn(&self)),
-    toggle_folder: qt_method!(fn(&self, folder_id: QString)),
-
+#[derive(Default)]
+pub struct StarmapLibraryModelRust {
     backend_ptr: usize,
     state: RefCell<LibraryState>,
 }
 
-impl StarmapLibraryModel {
-    fn set_backend_ref(&mut self, backend: QVariant) {
-        let ptr = cpp!(unsafe [backend as "QVariant"] -> *mut c_void as "QObject*" {
-            return backend.value<QObject*>();
+impl StarmapLibraryModelRust {
+    pub(crate) fn new_backend() -> cxx::UniquePtr<qobject::StarmapLibraryModel> {
+        qobject::starmap_library_model_new()
+    }
+    fn set_backend_ref(&mut self, backend: &QVariant) {
+        let ptr = cpp!(unsafe [backend as "const QVariant *"] -> *mut c_void as "QObject*" {
+            return backend->value<QObject*>();
         });
         self.backend_ptr = ptr as usize;
     }
 
-    fn set_scope_json(&mut self, scope_json: QString) {
+    pub(crate) fn set_scope_json(&mut self, scope_json: &str) {
         self.state.borrow_mut().scope_json = scope_json.to_string();
     }
 
@@ -118,7 +195,7 @@ impl StarmapLibraryModel {
         value.get("data").cloned()
     }
 
-    fn refresh_internal(&self) {
+    pub(crate) fn compute_rows(&self) -> Vec<LibraryRow> {
         let scope_json = self.state.borrow().scope_json.clone();
         let data = self
             .call_backend_json("list_starmap_library_json", &scope_json)
@@ -148,9 +225,11 @@ impl StarmapLibraryModel {
             &mut rows,
         );
 
-        self.begin_reset_model();
+        rows
+    }
+
+    fn replace_rows(&self, rows: Vec<LibraryRow>) {
         self.state.borrow_mut().rows = rows;
-        self.end_reset_model();
     }
 
     fn push_folder_children(
@@ -270,91 +349,119 @@ impl StarmapLibraryModel {
         }
     }
 
-    fn row_for_index(&self, index: QModelIndex) -> Option<usize> {
+    fn row_for_index(&self, index: &QModelIndex) -> Option<usize> {
         if !index.is_valid() {
             return None;
         }
-        let row = index.id();
+        let row = index.internal_id();
         self.state.borrow().rows.get(row).map(|_| row)
     }
 
-    fn refresh(&self) {
-        self.refresh_internal();
+    pub(crate) fn refresh_rows(&self) -> Vec<LibraryRow> {
+        self.compute_rows()
     }
 
-    fn toggle_folder(&self, folder_id: QString) {
-        let folder_id = folder_id.to_string();
+    pub(crate) fn toggle_folder(&self, folder_id: &str) {
         {
             let mut state = self.state.borrow_mut();
-            if !state.expanded_folders.remove(&folder_id) {
-                state.expanded_folders.insert(folder_id);
+            if !state.expanded_folders.remove(folder_id) {
+                state.expanded_folders.insert(folder_id.to_string());
             }
         }
-        self.refresh_internal();
+        self.compute_rows();
     }
 }
 
-impl QAbstractItemModel for StarmapLibraryModel {
-    fn index(&self, row: i32, column: i32, _parent: QModelIndex) -> QModelIndex {
+impl qobject::StarmapLibraryModel {
+    fn index(self: &Self, row: i32, column: i32, _parent: &QModelIndex) -> QModelIndex {
         if row < 0 || column < 0 {
             return QModelIndex::default();
         }
-        if row as usize >= self.state.borrow().rows.len() {
+        if row as usize >= self.rust().state.borrow().rows.len() {
             return QModelIndex::default();
         }
         self.create_index(row, column, row as usize)
     }
 
-    fn parent(&self, _index: QModelIndex) -> QModelIndex {
+    fn parent(self: &Self, _index: &QModelIndex) -> QModelIndex {
         QModelIndex::default()
     }
 
-    fn row_count(&self, _parent: QModelIndex) -> i32 {
-        self.state.borrow().rows.len() as i32
+    fn row_count(self: &Self, _parent: &QModelIndex) -> i32 {
+        self.rust().state.borrow().rows.len() as i32
     }
 
-    fn column_count(&self, _parent: QModelIndex) -> i32 {
+    fn column_count(self: &Self, _parent: &QModelIndex) -> i32 {
         1
     }
 
-    fn data(&self, index: QModelIndex, role: i32) -> QVariant {
-        let Some(row_index) = self.row_for_index(index) else {
+    fn data(self: &Self, index: &QModelIndex, role: i32) -> QVariant {
+        let rust = self.rust();
+        let Some(row_index) = rust.row_for_index(index) else {
             return QVariant::default();
         };
-        let state = self.state.borrow();
+        let state = rust.state.borrow();
         let Some(row) = state.rows.get(row_index) else {
             return QVariant::default();
         };
         match role {
-            QT_DISPLAY_ROLE => QVariant::from(QString::from(row.title.as_str())),
-            ROLE_TITLE => QVariant::from(QString::from(row.title.as_str())),
-            ROLE_SUBTITLE => QVariant::from(QString::from(row.subtitle.as_str())),
-            ROLE_ROW_KIND => QVariant::from(QString::from(row.row_kind.as_str())),
-            ROLE_ASSET_ID => QVariant::from(QString::from(row.asset_id.as_str())),
-            ROLE_ENTRY_ID => QVariant::from(QString::from(row.entry_id.as_str())),
-            ROLE_FOLDER_ID => QVariant::from(QString::from(row.folder_id.as_str())),
-            ROLE_SCOPE_JSON => QVariant::from(QString::from(row.scope_json.as_str())),
-            ROLE_TARGET_JSON => QVariant::from(QString::from(row.target_json.as_str())),
-            ROLE_DEPTH => QVariant::from(row.depth),
-            ROLE_EXPANDED => QVariant::from(row.expanded),
-            ROLE_HAS_CHILDREN => QVariant::from(row.has_children),
+            QT_DISPLAY_ROLE => QVariant::from(&QString::from(row.title.as_str())),
+            ROLE_TITLE => QVariant::from(&QString::from(row.title.as_str())),
+            ROLE_SUBTITLE => QVariant::from(&QString::from(row.subtitle.as_str())),
+            ROLE_ROW_KIND => QVariant::from(&QString::from(row.row_kind.as_str())),
+            ROLE_ASSET_ID => QVariant::from(&QString::from(row.asset_id.as_str())),
+            ROLE_ENTRY_ID => QVariant::from(&QString::from(row.entry_id.as_str())),
+            ROLE_FOLDER_ID => QVariant::from(&QString::from(row.folder_id.as_str())),
+            ROLE_SCOPE_JSON => QVariant::from(&QString::from(row.scope_json.as_str())),
+            ROLE_TARGET_JSON => QVariant::from(&QString::from(row.target_json.as_str())),
+            ROLE_DEPTH => QVariant::from(&row.depth),
+            ROLE_EXPANDED => QVariant::from(&row.expanded),
+            ROLE_HAS_CHILDREN => QVariant::from(&row.has_children),
             _ => QVariant::default(),
         }
     }
 
-    fn role_names(&self) -> HashMap<i32, QByteArray> {
-        let mut names = HashMap::new();
-        names.insert(ROLE_TITLE, QByteArray::from("title"));
-        names.insert(ROLE_SUBTITLE, QByteArray::from("subtitle"));
-        names.insert(ROLE_ROW_KIND, QByteArray::from("rowKind"));
-        names.insert(ROLE_ASSET_ID, QByteArray::from("assetId"));
-        names.insert(ROLE_ENTRY_ID, QByteArray::from("entryId"));
-        names.insert(ROLE_FOLDER_ID, QByteArray::from("folderId"));
-        names.insert(ROLE_SCOPE_JSON, QByteArray::from("scopeJson"));
-        names.insert(ROLE_TARGET_JSON, QByteArray::from("targetJson"));
-        names.insert(ROLE_DEPTH, QByteArray::from("depth"));
-        names.insert(ROLE_EXPANDED, QByteArray::from("expanded"));
-        names.insert(ROLE_HAS_CHILDREN, QByteArray::from("hasChildren"));
+    fn role_names(self: &Self) -> QHash<QHashPair_i32_QByteArray> {
+        let mut names = QHash::<QHashPair_i32_QByteArray>::default();
+        names.insert(ROLE_TITLE, cxx_qt_lib::QByteArray::from("title"));
+        names.insert(ROLE_SUBTITLE, cxx_qt_lib::QByteArray::from("subtitle"));
+        names.insert(ROLE_ROW_KIND, cxx_qt_lib::QByteArray::from("rowKind"));
+        names.insert(ROLE_ASSET_ID, cxx_qt_lib::QByteArray::from("assetId"));
+        names.insert(ROLE_ENTRY_ID, cxx_qt_lib::QByteArray::from("entryId"));
+        names.insert(ROLE_FOLDER_ID, cxx_qt_lib::QByteArray::from("folderId"));
+        names.insert(ROLE_SCOPE_JSON, cxx_qt_lib::QByteArray::from("scopeJson"));
+        names.insert(ROLE_TARGET_JSON, cxx_qt_lib::QByteArray::from("targetJson"));
+        names.insert(ROLE_DEPTH, cxx_qt_lib::QByteArray::from("depth"));
+        names.insert(ROLE_EXPANDED, cxx_qt_lib::QByteArray::from("expanded"));
+        names.insert(
+            ROLE_HAS_CHILDREN,
+            cxx_qt_lib::QByteArray::from("hasChildren"),
+        );
         names
+    }
+
+    fn set_backend_ref(mut self: Pin<&mut Self>, backend: &QVariant) {
+        self.as_mut().rust_mut().set_backend_ref(backend);
+    }
+
+    fn set_scope_json(mut self: Pin<&mut Self>, scope_json: &QString) {
+        let text: String = scope_json.into();
+        self.as_mut().rust_mut().set_scope_json(&text);
+    }
+
+    fn refresh(mut self: Pin<&mut Self>) {
+        let rows = self.as_mut().rust().compute_rows();
+        self.as_mut().begin_reset_model();
+        self.as_mut().rust_mut().replace_rows(rows);
+        self.as_mut().end_reset_model();
+    }
+
+    fn toggle_folder(mut self: Pin<&mut Self>, folder_id: &QString) {
+        let id: String = folder_id.into();
+        self.as_mut().rust_mut().toggle_folder(&id);
+        let rows = self.as_mut().rust().compute_rows();
+        self.as_mut().begin_reset_model();
+        self.as_mut().rust_mut().replace_rows(rows);
+        self.as_mut().end_reset_model();
     }
 }

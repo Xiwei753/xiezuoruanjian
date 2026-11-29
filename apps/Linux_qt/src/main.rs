@@ -731,12 +731,6 @@ fn main() {
         0,
         c"StarmapTreeModel",
     );
-    qmetaobject::qml_register_type::<backend::starmap_library_model::StarmapLibraryModel>(
-        c"SujianApp",
-        1,
-        0,
-        c"StarmapLibraryModel",
-    );
     qmetaobject::qml_register_type::<sujian_editor_item::SujianEditorItem>(
         c"Sujian",
         1,
