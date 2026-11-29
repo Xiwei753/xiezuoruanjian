@@ -262,10 +262,9 @@ ColumnLayout {
 
     Connections {
         target: root.backendRef
-        function onInventory_jsonChanged() { root.reload() }
-        function onSelected_agent_idChanged() { root.reload() }
-        function onSelected_launch_pathChanged() { root.reload() }
-        function onLast_errorChanged() { root.reload() }
+        function onInventory_changed() { root.reload() }
+        function onSelected_agent_changed() { root.reload() }
+        function onLast_error_changed() { root.reload() }
     }
 
     Component.onCompleted: {

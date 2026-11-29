@@ -156,12 +156,51 @@ pub mod qobject {
 
     extern "RustQt" {
         #[qobject]
-        #[qproperty(QString, inventory_json)]
-        #[qproperty(bool, scanning)]
-        #[qproperty(QString, selected_agent_id)]
-        #[qproperty(QString, selected_launch_path)]
-        #[qproperty(QString, last_error)]
+        // Issue #1072 评论 B6：通知信号固定成迁移前的名字，QML 的
+        // `onInventory_changed` 等 handler 保持原样。自定义 READ/NOTIFY 时
+        // 必须同时声明 READ 函数，getter 直接返回属性字段。
+        #[qproperty(QString, inventory_json, READ = inventory_json, WRITE = set_inventory_json, NOTIFY = inventory_changed)]
+        #[qproperty(bool, scanning, READ = scanning, WRITE = set_scanning, NOTIFY = scanning_changed)]
+        #[qproperty(QString, selected_agent_id, READ = selected_agent_id, WRITE = set_selected_agent_id, NOTIFY = selected_agent_changed)]
+        #[qproperty(QString, selected_launch_path, READ = selected_launch_path, WRITE = set_selected_launch_path, NOTIFY = selected_agent_changed)]
+        #[qproperty(QString, last_error, READ = last_error, WRITE = set_last_error, NOTIFY = last_error_changed)]
         type AgentCliBackend = super::AgentCliBackendRust;
+
+        fn inventory_json(self: &AgentCliBackend) -> QString;
+
+        fn scanning(self: &AgentCliBackend) -> bool;
+
+        fn selected_agent_id(self: &AgentCliBackend) -> QString;
+
+        fn selected_launch_path(self: &AgentCliBackend) -> QString;
+
+        fn last_error(self: &AgentCliBackend) -> QString;
+
+        fn set_inventory_json(self: Pin<&mut AgentCliBackend>, value: QString);
+
+        fn set_scanning(self: Pin<&mut AgentCliBackend>, value: bool);
+
+        fn set_selected_agent_id(self: Pin<&mut AgentCliBackend>, value: QString);
+
+        fn set_selected_launch_path(self: Pin<&mut AgentCliBackend>, value: QString);
+
+        fn set_last_error(self: Pin<&mut AgentCliBackend>, value: QString);
+
+        #[qsignal]
+        #[cxx_name = "inventory_changed"]
+        fn inventory_changed(self: Pin<&mut AgentCliBackend>);
+
+        #[qsignal]
+        #[cxx_name = "scanning_changed"]
+        fn scanning_changed(self: Pin<&mut AgentCliBackend>);
+
+        #[qsignal]
+        #[cxx_name = "selected_agent_changed"]
+        fn selected_agent_changed(self: Pin<&mut AgentCliBackend>);
+
+        #[qsignal]
+        #[cxx_name = "last_error_changed"]
+        fn last_error_changed(self: Pin<&mut AgentCliBackend>);
 
         #[qinvokable]
         fn refresh_inventory(self: Pin<&mut AgentCliBackend>);
@@ -228,6 +267,55 @@ pub(crate) fn new_backend() -> cxx::UniquePtr<qobject::AgentCliBackend> {
 }
 
 impl qobject::AgentCliBackend {
+    // Issue #1072 评论 B6：属性的 READ 直读字段，属性值仍由生成的 setter
+    // 写入并发 old-name 通知信号。
+    fn inventory_json(&self) -> qobject::QString {
+        self.rust().inventory_json.clone()
+    }
+
+    fn scanning(&self) -> bool {
+        self.rust().scanning
+    }
+
+    fn selected_agent_id(&self) -> qobject::QString {
+        self.rust().selected_agent_id.clone()
+    }
+
+    fn selected_launch_path(&self) -> qobject::QString {
+        self.rust().selected_launch_path.clone()
+    }
+
+    fn last_error(&self) -> qobject::QString {
+        self.rust().last_error.clone()
+    }
+
+    /// 属性的 WRITE 端：写字段后发 old-name 通知信号（自定义 WRITE 时
+    /// cxx-qt 不生成 setter，通知要自己发）。
+    fn set_inventory_json(mut self: Pin<&mut Self>, value: qobject::QString) {
+        self.as_mut().rust_mut().inventory_json = value;
+        self.as_mut().inventory_changed();
+    }
+
+    fn set_scanning(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().scanning = value;
+        self.as_mut().scanning_changed();
+    }
+
+    fn set_selected_agent_id(mut self: Pin<&mut Self>, value: qobject::QString) {
+        self.as_mut().rust_mut().selected_agent_id = value;
+        self.as_mut().selected_agent_changed();
+    }
+
+    fn set_selected_launch_path(mut self: Pin<&mut Self>, value: qobject::QString) {
+        self.as_mut().rust_mut().selected_launch_path = value;
+        self.as_mut().selected_agent_changed();
+    }
+
+    fn set_last_error(mut self: Pin<&mut Self>, value: qobject::QString) {
+        self.as_mut().rust_mut().last_error = value;
+        self.as_mut().last_error_changed();
+    }
+
     /// 改 last_error 属性；空串与相同值不重复发通知。
     fn update_last_error(mut self: Pin<&mut Self>, message: String) {
         if String::from(self.rust().last_error.clone()) == message {
