@@ -369,8 +369,8 @@ pub(super) fn flush_reconciled_acks(
         match acknowledge_one(
                         api,
                         project_id,
-                        &ack.volume_id,
-                        &ack.chapter_id,
+                        volume_id,
+                        chapter_id,
                         &ack.transaction_id,
                         &ack.event_ids,
                     ) {

@@ -151,6 +151,34 @@ impl crate::facade::WriterCore {
         )
     }
 
+    /// 用平台注入的传输工厂创建同步传输。
+    ///
+    /// 失败统一走 `transport_init_failure_error`：返回给调用方与持久化
+    /// `FullSyncState` 必须是同一类错误，不能一边 Fatal 一边 Io。
+    #[cfg(feature = "github-api")]
+    fn init_sync_transport_from_factory(
+        factory: Option<&writer_platform_api::SyncTransportFactory>,
+    ) -> crate::error::Result<std::sync::Arc<dyn writer_platform_api::SyncTransport>> {
+        let factory = factory.ok_or_else(|| {
+            crate::sync::full_sync::transport_init_failure_error(
+                "network",
+                "platform does not provide a sync transport factory",
+            )
+        })?;
+        let transport = factory().map_err(|error| {
+            crate::sync::full_sync::transport_init_failure_error(&error.category, &error.message)
+        })?;
+        Ok(std::sync::Arc::from(transport))
+    }
+
+    /// 用 Core 持有的工厂初始化 sync transport。
+    #[cfg(feature = "github-api")]
+    fn init_sync_transport(
+        &self,
+    ) -> crate::error::Result<std::sync::Arc<dyn writer_platform_api::SyncTransport>> {
+        Self::init_sync_transport_from_factory(self.sync_transport.as_ref())
+    }
+
     /// 初始化 sync transport；失败时持久化 preflight 失败状态（用户同步路径）。
     #[cfg(feature = "github-api")]
     fn init_sync_transport_with_persist(
