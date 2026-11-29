@@ -251,7 +251,7 @@ pub struct BackendRuntime {
     project_backend: cxx::UniquePtr<ProjectBackend>,
     editor_backend: QObjectBox<EditorBackend>,
     settings_backend: cxx::UniquePtr<app_backend::settings_backend::qobject::SettingsBackend>,
-    sync_backend: QObjectBox<SyncBackend>,
+    sync_backend: cxx::UniquePtr<app_backend::sync_backend::qobject::SyncBackend>,
     starmap_backend: cxx::UniquePtr<StarMapBackend>,
     annotation_backend: cxx::UniquePtr<AnnotationBackend>,
     // Issue #1072：全局搜索后端已迁到 CXX-Qt，QObject 由 C++ 侧拥有，
@@ -291,7 +291,7 @@ impl BackendRuntime {
             project_backend: app_backend::project_backend::new_backend(app_ref.clone()),
             editor_backend: QObjectBox::new(EditorBackend::new(app_ref.clone())),
             settings_backend: app_backend::settings_backend::new_backend(app_ref.clone()),
-            sync_backend: QObjectBox::new(SyncBackend::new(app_ref.clone())),
+            sync_backend: app_backend::sync_backend::new_backend(app_ref.clone()),
             starmap_backend: app_backend::starmap_backend::new_backend(app_ref.clone()),
             annotation_backend: annotation_backend::new_backend(app_ref.clone()),
             search_backend: search_backend::new_backend(search_bridge),
@@ -329,7 +329,10 @@ impl BackendRuntime {
             "settingsBackend".into(),
             qobject_variant(self.settings_backend.as_ptr().cast()),
         );
-        engine.set_object_property("syncBackend".into(), self.sync_backend.pinned());
+        engine.set_property(
+            "syncBackend".into(),
+            qobject_variant(self.sync_backend.as_ptr().cast()),
+        );
         engine.set_property(
             "starmapBackend".into(),
             qobject_variant(self.starmap_backend.as_ptr().cast()),
@@ -613,6 +616,10 @@ impl BackendRuntime {
         self.agent_runtime_backend.as_ptr().cast()
     }
 
+    pub fn sync_backend_ptr(&self) -> *const std::ffi::c_void {
+        self.sync_backend.as_ptr().cast()
+    }
+
     pub fn project_backend_ptr(&self) -> *const std::ffi::c_void {
         self.project_backend.as_ptr().cast()
     }
@@ -694,6 +701,13 @@ impl BackendRuntime {
         qobject_variant_class_is(
             &qobject_variant(self.settings_backend.as_ptr().cast()),
             "SettingsBackend",
+        )
+    }
+
+    pub fn sync_backend_variant_is_sync_backend(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.sync_backend.as_ptr().cast()),
+            "SyncBackend",
         )
     }
 

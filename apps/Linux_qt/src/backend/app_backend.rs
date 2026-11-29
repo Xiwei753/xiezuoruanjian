@@ -871,7 +871,7 @@ pub use editor_backend::EditorBackend;
 pub use project_backend::ProjectBackend;
 pub use settings_backend::SettingsBackend;
 pub use starmap_backend::StarMapBackend;
-pub use sync_backend::SyncBackend;
+pub use sync_backend::{qobject as sync_backend_qobject, SyncBackendRust as SyncBackend};
 pub use workspace_backend::WorkspaceBackend;
 
 #[cfg(test)]

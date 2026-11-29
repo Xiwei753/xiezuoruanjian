@@ -8,7 +8,7 @@ use super::*;
 impl AppBackend {
     pub(crate) fn perform_sync_dry_run(
         &mut self,
-        sync_qptr: Option<QPointer<SyncBackend>>,
+        sync_ui: Option<SyncUiRef>,
     ) -> QString {
         let data_root = self.current_data_root.clone();
         let projects_root = self.current_projects_root.clone();
@@ -161,7 +161,7 @@ impl AppBackend {
         let data_root_capture = data_root.clone();
 
         let app_qptr = QPointer::from(&*self);
-        let callback = make_outcome_callback(app_qptr, sync_qptr);
+        let callback = make_outcome_callback(app_qptr, sync_ui);
 
         let op_id_capture = op_id.clone();
         thread::spawn(move || {

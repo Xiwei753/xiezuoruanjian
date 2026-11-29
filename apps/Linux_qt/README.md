@@ -44,7 +44,9 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 `backend/workspace_backend.rs`（3 属性，两个共用 `workspace_state_changed`）、
 `backend/settings_backend.rs`（20 个 READ/WRITE 属性 + 5 个通知信号）、
 `backend/agent_runtime_backend.rs`（13 个只读属性 / 10 个信号 / 17 个方法；
-后台结果经 `AgentRuntimeDispatcher` 用 `CxxQtThread::queue` 回主线程）。
+后台结果经 `AgentRuntimeDispatcher` 用 `CxxQtThread::queue` 回主线程）、
+`backend/sync_backend.rs`（19 个属性 / 5 个信号 / 19 个方法；后台同步结果经
+`SyncUiNotifier` 回投，`QPointer<SyncBackend>` 已从整个同步执行链移除）。
 
 迁移一个域的做法（已跑通两遍）：业务逻辑留在 `XxxRust` 结构体上，QObject 包装层
 只做「Pin 上调用业务方法 → 需要时发一次通知」；业务方法拿不到 Pin 时用

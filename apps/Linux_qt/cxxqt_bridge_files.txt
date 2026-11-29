@@ -10,3 +10,4 @@ backend/linux_theme_controller.rs
 backend/workspace_backend.rs
 backend/settings_backend.rs
 backend/agent_runtime_backend.rs
+backend/sync_backend.rs
