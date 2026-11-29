@@ -122,6 +122,16 @@ class QtCxxQtSurfaceGuardTests(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("renamed_changed", problems[0])
 
+    def test_flags_legacy_binding_in_migrated_file(self) -> None:
+        """迁到 CXX-Qt 的文件里又出现 qt_method! 时守卫必须报错。"""
+        bridge = self.root / "apps/Linux_qt/src/backend/fake_backend.rs"
+        bridge.write_text(
+            BRIDGE + "\nfn legacy_marker() { qt_method!(fn(&mut self)); }\n",
+            encoding="utf-8",
+        )
+        problems = MODULE.check(self.root)
+        self.assertTrue(any("旧绑定" in problem for problem in problems), problems)
+
     def test_flags_qml_member_missing_entirely(self) -> None:
         (self.root / "apps/Linux_qt/qml/Page.qml").write_text(
             QML_GHOST.replace("hidden_two", "no_such_member"), encoding="utf-8"

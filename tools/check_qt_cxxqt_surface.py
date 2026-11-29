@@ -84,6 +84,12 @@ def parse_bridge(path: Path) -> tuple[str, set[str], set[str]]:
     return type_name, declared, impl_methods
 
 
+def strip_rust_comments(text: str) -> str:
+    """去掉 Rust 的 // 与 /* */ 注释：注释里提到旧绑定不算回退。"""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
 def strip_qml_comments(text: str) -> str:
     """去掉 // 行注释与 /* */ 块注释：注释里举例写的 `xxxBackend.foo` 不是调用点。"""
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
@@ -224,6 +230,23 @@ def check(root: Path) -> list[str]:
                     f"{path.relative_to(root)}: QML 调用的 {member} 在 "
                     f"{type_name} 上不存在（调用点：{', '.join(sorted(files))}）"
                 )
+
+    # 检查 3：已迁到 CXX-Qt 的文件不得再出现旧绑定（防止回退）。
+    legacy_markers = [
+        "qt_base_class!",
+        "qt_property!",
+        "qt_signal!",
+        "qt_method!",
+        "QPointer",
+        "queued_callback",
+    ]
+    for path in bridges.values():
+        text = strip_rust_comments(path.read_text(encoding="utf-8"))
+        leftovers = [marker for marker in legacy_markers if marker in text]
+        if leftovers:
+            problems.append(
+                f"{path.relative_to(root)}: 已迁 CXX-Qt 的文件仍含旧绑定 {leftovers}"
+            )
 
     linux_files = parse_cxxqt_files(root / "apps/Linux_qt/build.rs", root, "src/")
     windows_files = parse_cxxqt_files(root / "apps/windows/qt/build.rs", root, "src/shared/")
