@@ -17,7 +17,9 @@
 // - 被 apps/Linux_qt/src/main.rs 注册为 QML 内命名空间 "SujianApp" 下的 "AppBackend"。
 // =============================================================================
 
+use core::pin::Pin;
 use cpp::cpp;
+use cxx_qt::CxxQtType;
 use qmetaobject::prelude::*;
 use qmetaobject::{QJsonArray, QJsonObject, QString};
 use rfd::FileDialog;
@@ -344,32 +346,8 @@ pub(crate) fn record_struct_event(
 #[path = "system_utils.rs"]
 mod system_utils;
 
-#[allow(non_snake_case)]
-#[derive(QObject, Default)]
+#[derive(Default)]
 pub struct AppBackend {
-    #[allow(dead_code)]
-    base: qt_base_class!(trait QObject),
-
-    #[allow(dead_code)]
-    system_color_scheme: qt_property!(QString; READ system_color_scheme NOTIFY system_color_scheme_changed),
-    #[allow(dead_code)]
-    system_color_scheme_changed: qt_signal!(),
-
-    #[allow(dead_code)]
-    query_system_color_scheme: qt_method!(fn(&mut self)),
-    #[allow(dead_code)]
-    apply_window_dark_mode: qt_method!(fn(&mut self, is_dark: bool)),
-    #[allow(dead_code)]
-    copy_text_to_clipboard: qt_method!(fn(&mut self, text: QString) -> QString),
-    #[allow(dead_code)]
-    available_screen_geometry_json: qt_method!(fn(&self) -> QString),
-    #[allow(dead_code)]
-    debug_qml_enabled: qt_property!(bool; READ debug_qml_enabled),
-    #[allow(dead_code)]
-    debug_module_enabled_qml: qt_method!(fn(&self, module: QString) -> bool),
-    log_qml:
-        qt_method!(fn(&self, level: QString, module: QString, event: QString, message: QString)),
-
     current_data_root: String,
     current_projects_root: String,
     current_has_data_root: bool,
@@ -677,11 +655,11 @@ impl AppBackend {
         get_debug_config().qml_enabled
     }
 
-    fn debug_module_enabled_qml(&self, module: QString) -> bool {
-        debug_module_enabled(&module.to_string())
+    pub(crate) fn debug_module_enabled_qml(&self, module: &str) -> bool {
+        debug_module_enabled(module)
     }
 
-    fn log_qml(&self, level: QString, module: QString, event: QString, message: QString) {
+    pub(crate) fn log_qml(&self, level: &str, module: &str, event: &str, message: &str) {
         let lvl = level.to_string();
         let m = module.to_string();
         let ev = event.to_string();
@@ -783,10 +761,10 @@ impl AppBackend {
         self.current_ai_enabled = val;
     }
 
-    fn query_system_color_scheme(&mut self) {
+    /// 重新探测系统配色；QML 包装层在调用后发 `system_color_scheme_changed`。
+    pub(crate) fn query_system_color_scheme(&mut self) {
         let scheme = system_utils::detect_system_theme_from_platform();
         self.current_system_color_scheme = scheme;
-        self.system_color_scheme_changed();
     }
 
     fn apply_window_dark_mode(&mut self, _is_dark: bool) {
@@ -805,9 +783,9 @@ impl AppBackend {
         crate::platform::linux_qt::screen_geometry::available_screen_geometry_json()
     }
 
-    fn copy_text_to_clipboard(&mut self, text: QString) -> QString {
-        let result = system_utils::copy_text_to_clipboard_impl(&text.to_string());
-        result.to_json().to_string().into()
+    pub(crate) fn copy_text_to_clipboard_json(&self, text: &str) -> String {
+        let result = system_utils::copy_text_to_clipboard_impl(text);
+        result.to_json().to_string()
     }
 
     fn workspace_path(&self) -> QString {
@@ -871,11 +849,14 @@ pub use editor_backend::EditorBackend;
 pub use project_backend::ProjectBackend;
 pub use settings_backend::SettingsBackend;
 pub use starmap_backend::StarMapBackend;
-pub use sync_backend::SyncBackend;
+pub use sync_backend::{qobject as sync_backend_qobject, SyncBackendRust as SyncBackend};
 pub use workspace_backend::WorkspaceBackend;
 
 #[cfg(test)]
 mod tests {
+    use core::pin::Pin;
+    use cxx_qt::CxxQtType;
+
     use super::*;
     use crate::sync_bridge::SyncTaskOutcome;
     use tempfile::tempdir;
@@ -1273,5 +1254,175 @@ mod workspace_flow_tests {
             app.has_workspace(),
             "AppBackend must have data root after reopening"
         );
+    }
+}
+
+// =============================================================================
+// Issue #1072 B5-5：AppBackend 的 QML 门面（CXX-Qt）
+// =============================================================================
+//
+// `AppBackend` 本体已不再是 QObject（它被 `AppRef` 以 `Rc<RefCell<..>>` 共享，
+// 所有域后端都直接调它的业务方法）。QML 只用到很少几个平台能力，这里用一个
+// 薄 QObject 门面转发，名字仍是 `appBackend`。
+
+#[cxx_qt::bridge]
+pub mod app_backend_qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "app_backend_object_new"]
+        fn make_unique() -> UniquePtr<AppBackendObject>;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qproperty(QString, system_color_scheme, READ = system_color_scheme, NOTIFY = system_color_scheme_changed)]
+        #[qproperty(bool, debug_qml_enabled, READ = debug_qml_enabled)]
+        type AppBackendObject = super::AppBackendObjectRust;
+
+        fn system_color_scheme(self: &AppBackendObject) -> QString;
+        fn debug_qml_enabled(self: &AppBackendObject) -> bool;
+
+        #[qsignal]
+        fn system_color_scheme_changed(self: Pin<&mut AppBackendObject>);
+
+        #[qinvokable]
+        fn query_system_color_scheme(self: Pin<&mut AppBackendObject>);
+        #[qinvokable]
+        fn apply_window_dark_mode(self: Pin<&mut AppBackendObject>, is_dark: bool);
+        #[qinvokable]
+        fn copy_text_to_clipboard(self: Pin<&mut AppBackendObject>, text: QString) -> QString;
+        #[qinvokable]
+        fn available_screen_geometry_json(self: Pin<&mut AppBackendObject>) -> QString;
+        #[qinvokable]
+        fn debug_module_enabled_qml(self: Pin<&mut AppBackendObject>, module: QString) -> bool;
+        #[qinvokable]
+        fn log_qml(
+            self: Pin<&mut AppBackendObject>,
+            level: QString,
+            module: QString,
+            event: QString,
+            message: QString,
+        );
+    }
+}
+
+/// QML 门面持有的业务引用。
+#[derive(Default)]
+pub struct AppBackendObjectRust {
+    pub(crate) app: crate::backend::AppRef,
+}
+
+/// 构造 QML 用的 `appBackend` 对象。
+pub fn new_app_backend_object(
+    app: crate::backend::AppRef,
+) -> cxx::UniquePtr<app_backend_qobject::AppBackendObject> {
+    let mut backend = app_backend_qobject::app_backend_object_new();
+    backend.pin_mut().rust_mut().app = app;
+    backend
+}
+
+fn to_qstring(value: &cxx_qt_lib::QString) -> QString {
+    let text = String::from(value);
+    text.as_str().into()
+}
+
+fn from_qstring(value: QString) -> cxx_qt_lib::QString {
+    value.to_string().into()
+}
+
+impl app_backend_qobject::AppBackendObject {
+    fn system_color_scheme(&self) -> cxx_qt_lib::QString {
+        let value = self
+            .rust()
+            .app
+            .with_app(|app| app.system_color_scheme())
+            .unwrap_or_default();
+        from_qstring(value)
+    }
+
+    fn debug_qml_enabled(&self) -> bool {
+        self.rust()
+            .app
+            .with_app(|app| app.debug_qml_enabled())
+            .unwrap_or(false)
+    }
+
+    fn query_system_color_scheme(mut self: std::pin::Pin<&mut Self>) {
+        let result = self
+            .as_mut()
+            .rust_mut()
+            .app
+            .with_app_mut(|app| app.query_system_color_scheme());
+        if result.is_ok() {
+            self.as_mut().system_color_scheme_changed();
+        }
+    }
+
+    fn apply_window_dark_mode(mut self: std::pin::Pin<&mut Self>, is_dark: bool) {
+        let _ = self
+            .as_mut()
+            .rust_mut()
+            .app
+            .with_app_mut(|app| app.apply_window_dark_mode(is_dark));
+    }
+
+    fn copy_text_to_clipboard(
+        mut self: std::pin::Pin<&mut Self>,
+        text: cxx_qt_lib::QString,
+    ) -> cxx_qt_lib::QString {
+        let text = String::from(&text);
+        self.as_mut()
+            .rust_mut()
+            .app
+            .with_app(|app| app.copy_text_to_clipboard_json(&text))
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json())
+            .into()
+    }
+
+    fn available_screen_geometry_json(mut self: std::pin::Pin<&mut Self>) -> cxx_qt_lib::QString {
+        let value = self
+            .as_mut()
+            .rust_mut()
+            .app
+            .with_app(|app| app.available_screen_geometry_json())
+            .unwrap_or_default();
+        from_qstring(value)
+    }
+
+    fn debug_module_enabled_qml(
+        mut self: std::pin::Pin<&mut Self>,
+        module: cxx_qt_lib::QString,
+    ) -> bool {
+        let module = String::from(&module);
+        self.as_mut()
+            .rust_mut()
+            .app
+            .with_app(|app| app.debug_module_enabled_qml(&module))
+            .unwrap_or(false)
+    }
+
+    fn log_qml(
+        mut self: std::pin::Pin<&mut Self>,
+        level: cxx_qt_lib::QString,
+        module: cxx_qt_lib::QString,
+        event: cxx_qt_lib::QString,
+        message: cxx_qt_lib::QString,
+    ) {
+        let level = String::from(&level);
+        let module = String::from(&module);
+        let event = String::from(&event);
+        let message = String::from(&message);
+        let _ = self
+            .as_mut()
+            .rust_mut()
+            .app
+            .with_app(|app| app.log_qml(&level, &module, &event, &message));
     }
 }

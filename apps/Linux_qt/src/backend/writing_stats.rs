@@ -401,39 +401,43 @@ impl AppBackend {
     }
 
     /// 星图手写证明回放：按 starmapId + deviceId + position 取 Core 历史图状态。
-    pub(crate) fn replay_starmap_proof_object(&self, request_json: QString) -> QJsonObject {
+    ///
+    /// Issue #1072：返回 JSON 文本（QML 侧一次 JSON.parse），不再解析成 Qt JSON 对象。
+    pub(crate) fn replay_starmap_proof_object_json(&self, request_json: QString) -> QString {
         let Some(core) = self.core_api() else {
-            return QJsonObject::default();
+            return "{}".into();
         };
         match core.replay_starmap_proof_json(&request_json.to_string()) {
-            Ok(value) => qjson_object_from_json(&value),
+            Ok(value) => value.into(),
             Err(error) => {
                 self.debug_error("stats", "replay_starmap_proof_failed", &error.to_string());
-                qjson_object_from_json(&format!(
+                format!(
                     "{{\"valid\":false,\"errors\":[\"{}\"]}}",
                     error.to_string().replace('\\', "\\\\").replace('"', "\\\"")
-                ))
+                )
+                .into()
             }
         }
     }
 
     /// 导出星图证明包；包含历史图结构，UI 必须先提示用户。
-    pub(crate) fn export_starmap_proof_object(
+    pub(crate) fn export_starmap_proof_object_json(
         &self,
         starmap_id: QString,
         device_id: QString,
-    ) -> QJsonObject {
+    ) -> QString {
         let Some(core) = self.core_api() else {
-            return QJsonObject::default();
+            return "{}".into();
         };
         match core.export_starmap_proof_json(&starmap_id.to_string(), &device_id.to_string()) {
-            Ok(value) => qjson_object_from_json(&value),
+            Ok(value) => value.into(),
             Err(error) => {
                 self.debug_error("stats", "export_starmap_proof_failed", &error.to_string());
-                qjson_object_from_json(&format!(
+                format!(
                     "{{\"error\":\"{}\"}}",
                     error.to_string().replace('\\', "\\\\").replace('"', "\\\"")
-                ))
+                )
+                .into()
             }
         }
     }

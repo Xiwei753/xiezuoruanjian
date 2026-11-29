@@ -515,27 +515,108 @@ fn parse_annotation_ranges(value: &str) -> Result<Vec<AnnotationEditDto>, String
 
 use super::{AppBackend, AppRef};
 
-#[allow(non_snake_case)]
-#[derive(QObject, Default)]
-pub struct AnnotationBackend {
-    base: qt_base_class!(trait QObject),
-    list_tags_json: qt_method!(fn(&self, project_id: QString) -> QString),
-    list_named_entries_json: qt_method!(fn(&self, project_id: QString) -> QString),
-    create_tag_json:
-        qt_method!(fn(&self, project_id: QString, name: QString, color_json: QString) -> QString),
-    rename_tag_json:
-        qt_method!(fn(&self, project_id: QString, tag_id: QString, name: QString) -> QString),
-    delete_tag_json: qt_method!(fn(&self, project_id: QString, tag_id: QString) -> QString),
-    merge_tags_json: qt_method!(
-        fn(&self, project_id: QString, source_tag_id: QString, target_tag_id: QString) -> QString
-    ),
-    set_tag_bindings_json: qt_method!(
-        fn(&self, project_id: QString, target_json: QString, tag_ids_json: QString) -> QString
-    ),
-    list_bindings_for_target_json:
-        qt_method!(fn(&self, project_id: QString, target_json: QString) -> QString),
-    create_text_anchor_json: qt_method!(
-        fn(
+
+use core::pin::Pin;
+use cxx_qt::{CxxQtType, Threading};
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "annotation_backend_new"]
+        fn make_unique() -> UniquePtr<AnnotationBackend>;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        type AnnotationBackend = super::AnnotationBackendRust;
+
+        #[qsignal]
+        fn annotation_chapter_ready(
+            self: Pin<&mut AnnotationBackend>,
+            request_id: u32,
+            document_session_id: u64,
+            project_id: QString,
+            chapter_id: QString,
+            text_revision: u64,
+            snapshot_json: QString,
+        );
+
+        #[qsignal]
+        fn annotation_chapter_failed(
+            self: Pin<&mut AnnotationBackend>,
+            request_id: u32,
+            document_session_id: u64,
+            project_id: QString,
+            chapter_id: QString,
+            text_revision: u64,
+            message: QString,
+        );
+
+        #[qsignal]
+        fn annotation_edits_applied(
+            self: Pin<&mut AnnotationBackend>,
+            request_id: u32,
+            document_session_id: u64,
+            project_id: QString,
+            chapter_id: QString,
+            base_revision: u64,
+            text_revision: u64,
+            success: bool,
+            message: QString,
+        );
+
+        #[qinvokable]
+        fn list_tags_json(&self, project_id: QString) -> QString;
+
+        #[qinvokable]
+        fn list_named_entries_json(&self, project_id: QString) -> QString;
+
+        #[qinvokable]
+        fn create_tag_json(
+            &self,
+            project_id: QString,
+            name: QString,
+            color_json: QString,
+        ) -> QString;
+
+        #[qinvokable]
+        fn rename_tag_json(&self, project_id: QString, tag_id: QString, name: QString) -> QString;
+
+        #[qinvokable]
+        fn delete_tag_json(&self, project_id: QString, tag_id: QString) -> QString;
+
+        #[qinvokable]
+        fn merge_tags_json(
+            &self,
+            project_id: QString,
+            source_tag_id: QString,
+            target_tag_id: QString,
+        ) -> QString;
+
+        #[qinvokable]
+        fn set_tag_bindings_json(
+            &self,
+            project_id: QString,
+            target_json: QString,
+            tag_ids_json: QString,
+        ) -> QString;
+
+        #[qinvokable]
+        fn list_bindings_for_target_json(
+            &self,
+            project_id: QString,
+            target_json: QString,
+        ) -> QString;
+
+        #[qinvokable]
+        fn create_text_anchor_json(
             &self,
             project_id: QString,
             chapter_id: QString,
@@ -543,20 +624,20 @@ pub struct AnnotationBackend {
             end_byte: u32,
             text_revision: u64,
             text: QString,
-        ) -> QString
-    ),
-    create_named_entry_json: qt_method!(
-        fn(
+        ) -> QString;
+
+        #[qinvokable]
+        fn create_named_entry_json(
             &self,
             project_id: QString,
             canonical_name: QString,
             aliases_json: QString,
             misspellings_json: QString,
             auto_link_enabled: bool,
-        ) -> QString
-    ),
-    update_named_entry_json: qt_method!(
-        fn(
+        ) -> QString;
+
+        #[qinvokable]
+        fn update_named_entry_json(
             &self,
             project_id: QString,
             entry_id: QString,
@@ -564,37 +645,50 @@ pub struct AnnotationBackend {
             aliases_json: QString,
             misspellings_json: QString,
             auto_link_enabled: bool,
-        ) -> QString
-    ),
-    delete_named_entry_json:
-        qt_method!(fn(&self, project_id: QString, entry_id: QString) -> QString),
-    create_link_json: qt_method!(fn(&self, source_json: QString, target_json: QString) -> QString),
-    update_link_json: qt_method!(
-        fn(
+        ) -> QString;
+
+        #[qinvokable]
+        fn delete_named_entry_json(&self, project_id: QString, entry_id: QString) -> QString;
+
+        #[qinvokable]
+        fn create_link_json(&self, source_json: QString, target_json: QString) -> QString;
+
+        #[qinvokable]
+        fn update_link_json(
             &self,
             project_id: QString,
             link_id: QString,
             source_json: QString,
             target_json: QString,
-        ) -> QString
-    ),
-    delete_link_json: qt_method!(fn(&self, project_id: QString, link_id: QString) -> QString),
-    resolve_link_json: qt_method!(fn(&self, target_json: QString) -> QString),
-    find_backlinks_json: qt_method!(fn(&self, target_json: QString) -> QString),
-    list_links_for_source_json: qt_method!(fn(&self, source_json: QString) -> QString),
-    get_text_anchor_json: qt_method!(fn(&self, project_id: QString, anchor_id: QString) -> QString),
-    get_chapter_annotations_json: qt_method!(
-        fn(
+        ) -> QString;
+
+        #[qinvokable]
+        fn delete_link_json(&self, project_id: QString, link_id: QString) -> QString;
+
+        #[qinvokable]
+        fn resolve_link_json(&self, target_json: QString) -> QString;
+
+        #[qinvokable]
+        fn find_backlinks_json(&self, target_json: QString) -> QString;
+
+        #[qinvokable]
+        fn list_links_for_source_json(&self, source_json: QString) -> QString;
+
+        #[qinvokable]
+        fn get_text_anchor_json(&self, project_id: QString, anchor_id: QString) -> QString;
+
+        #[qinvokable]
+        fn get_chapter_annotations_json(
             &self,
             project_id: QString,
             chapter_id: QString,
             text_revision: u64,
             text: QString,
             baseline_id: QString,
-        ) -> QString
-    ),
-    apply_annotation_edits_json: qt_method!(
-        fn(
+        ) -> QString;
+
+        #[qinvokable]
+        fn apply_annotation_edits_json(
             &self,
             project_id: QString,
             chapter_id: QString,
@@ -603,23 +697,25 @@ pub struct AnnotationBackend {
             text_revision: u64,
             cause: QString,
             edits_json: QString,
-        ) -> QString
-    ),
-    begin_annotation_document_session: qt_method!(fn(&self) -> u64),
-    request_chapter_annotations: qt_method!(
-        fn(
-            &self,
+        ) -> QString;
+
+        #[qinvokable]
+        fn begin_annotation_document_session(&self) -> u64;
+
+        #[qinvokable]
+        fn request_chapter_annotations(
+            self: Pin<&mut AnnotationBackend>,
             request_id: u32,
             document_session_id: u64,
             project_id: QString,
             chapter_id: QString,
             text_revision: u64,
             text: QString,
-        )
-    ),
-    queue_annotation_edits: qt_method!(
-        fn(
-            &self,
+        );
+
+        #[qinvokable]
+        fn queue_annotation_edits(
+            self: Pin<&mut AnnotationBackend>,
             request_id: u32,
             document_session_id: u64,
             project_id: QString,
@@ -628,54 +724,50 @@ pub struct AnnotationBackend {
             text_revision: u64,
             cause: QString,
             ranges_json: QString,
-        )
-    ),
-    find_auto_name_links_json: qt_method!(
-        fn(
+        );
+
+        #[qinvokable]
+        fn find_auto_name_links_json(
             &self,
             project_id: QString,
             chapter_id: QString,
             text_revision: u64,
             text: QString,
-        ) -> QString
-    ),
-    annotation_chapter_ready: qt_signal!(
-        request_id: u32,
-        document_session_id: u64,
-        project_id: QString,
-        chapter_id: QString,
-        text_revision: u64,
-        snapshot_json: QString
-    ),
-    annotation_chapter_failed: qt_signal!(
-        request_id: u32,
-        document_session_id: u64,
-        project_id: QString,
-        chapter_id: QString,
-        text_revision: u64,
-        message: QString
-    ),
-    annotation_edits_applied: qt_signal!(
-        request_id: u32,
-        document_session_id: u64,
-        project_id: QString,
-        chapter_id: QString,
-        base_revision: u64,
-        text_revision: u64,
-        success: bool,
-        message: QString
-    ),
+        ) -> QString;
+    }
+
+    impl cxx_qt::Threading for AnnotationBackend {}
+}
+
+/// QML 可见的标注后端在 Rust 侧的状态。
+#[derive(Default)]
+pub struct AnnotationBackendRust {
     app: AppRef,
 }
 
-impl AnnotationBackend {
-    pub fn new(app: AppRef) -> Self {
-        Self {
-            app,
-            ..Default::default()
-        }
-    }
+/// 构造 QML 上下文属性用的后端实例，并注入 AppBackend 引用。
+pub fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::AnnotationBackend> {
+    let mut backend = qobject::annotation_backend_new();
+    backend.pin_mut().rust_mut().app = app;
+    backend
+}
 
+// 迁移前这个名字由 backend 模块重新导出，保留通路。
+pub use qobject::AnnotationBackend;
+
+/// qmetaobject 的 QString → CXX-Qt 的 QString。
+fn to_qstring(value: QString) -> qobject::QString {
+    let text: String = value.into();
+    text.into()
+}
+
+/// CXX-Qt 的 QString → qmetaobject 的 QString。
+fn from_qstring(value: qobject::QString) -> QString {
+    let text = String::from(&value);
+    text.into()
+}
+
+impl AnnotationBackendRust {
     fn with_app<R>(
         &self,
         f: impl FnOnce(&AppBackend) -> R,
@@ -1062,208 +1154,6 @@ impl AnnotationBackend {
         next_annotation_document_session_id()
     }
 
-    fn request_chapter_annotations(
-        &self,
-        request_id: u32,
-        document_session_id: u64,
-        project_id: QString,
-        chapter_id: QString,
-        text_revision: u64,
-        text: QString,
-    ) {
-        let context = match self.with_app(|app| app.annotation_task_context()) {
-            Ok(Some(context)) => context,
-            Ok(None) => {
-                self.annotation_chapter_failed(
-                    request_id,
-                    document_session_id,
-                    project_id,
-                    chapter_id,
-                    text_revision,
-                    QString::from("工作区尚未打开"),
-                );
-                return;
-            }
-            Err(error) => {
-                self.annotation_chapter_failed(
-                    request_id,
-                    document_session_id,
-                    project_id,
-                    chapter_id,
-                    text_revision,
-                    QString::from(error.to_string()),
-                );
-                return;
-            }
-        };
-        let (data_root, projects_root, layout) = context;
-        let annotation_context = AnnotationContext::new(&data_root, &projects_root, &layout);
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(move |event: AnnotationWorkerEvent| {
-            if let Some(pinned) = qptr.as_pinned() {
-                let this = pinned.borrow_mut();
-                match event {
-                    AnnotationWorkerEvent::Snapshot {
-                        request_id,
-                        document_session_id,
-                        project_id,
-                        chapter_id,
-                        text_revision,
-                        result,
-                    } => match result {
-                        Ok(snapshot_json) => this.annotation_chapter_ready(
-                            request_id,
-                            document_session_id,
-                            QString::from(project_id),
-                            QString::from(chapter_id),
-                            text_revision,
-                            QString::from(snapshot_json),
-                        ),
-                        Err(message) => this.annotation_chapter_failed(
-                            request_id,
-                            document_session_id,
-                            QString::from(project_id),
-                            QString::from(chapter_id),
-                            text_revision,
-                            QString::from(message),
-                        ),
-                    },
-                    AnnotationWorkerEvent::Edits { .. } => {}
-                }
-            }
-        });
-        let fail_project = project_id.clone();
-        let fail_chapter = chapter_id.clone();
-        let job = AnnotationRefreshJob {
-            request_id,
-            document_session_id,
-            project_id: project_id.to_string(),
-            chapter_id: chapter_id.to_string(),
-            text_revision,
-            text: text.to_string(),
-            context: annotation_context,
-            callback: Box::new(move |event| callback(event)),
-        };
-        if let Err(error) = annotation_worker().send(AnnotationJob::Refresh(job)) {
-            self.annotation_chapter_failed(
-                request_id,
-                document_session_id,
-                fail_project,
-                fail_chapter,
-                text_revision,
-                QString::from(error.to_string()),
-            );
-        }
-    }
-
-    fn queue_annotation_edits(
-        &self,
-        request_id: u32,
-        document_session_id: u64,
-        project_id: QString,
-        chapter_id: QString,
-        base_revision: u64,
-        text_revision: u64,
-        cause: QString,
-        ranges_json: QString,
-    ) {
-        let context = match self.with_app(|app| app.annotation_task_context()) {
-            Ok(Some(context)) => context,
-            Ok(None) => {
-                self.annotation_edits_applied(
-                    request_id,
-                    document_session_id,
-                    project_id,
-                    chapter_id,
-                    base_revision,
-                    text_revision,
-                    false,
-                    QString::from("工作区尚未打开"),
-                );
-                return;
-            }
-            Err(error) => {
-                self.annotation_edits_applied(
-                    request_id,
-                    document_session_id,
-                    project_id,
-                    chapter_id,
-                    base_revision,
-                    text_revision,
-                    false,
-                    QString::from(error.to_string()),
-                );
-                return;
-            }
-        };
-        let (data_root, projects_root, layout) = context;
-        let annotation_context = AnnotationContext::new(&data_root, &projects_root, &layout);
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(move |event: AnnotationWorkerEvent| {
-            if let Some(pinned) = qptr.as_pinned() {
-                let this = pinned.borrow_mut();
-                if let AnnotationWorkerEvent::Edits {
-                    request_id,
-                    document_session_id,
-                    project_id,
-                    chapter_id,
-                    base_revision,
-                    result,
-                } = event
-                {
-                    match result {
-                        Ok(text_revision) => this.annotation_edits_applied(
-                            request_id,
-                            document_session_id,
-                            QString::from(project_id),
-                            QString::from(chapter_id),
-                            base_revision,
-                            text_revision,
-                            true,
-                            QString::from(""),
-                        ),
-                        Err(message) => this.annotation_edits_applied(
-                            request_id,
-                            document_session_id,
-                            QString::from(project_id),
-                            QString::from(chapter_id),
-                            base_revision,
-                            base_revision,
-                            false,
-                            QString::from(message),
-                        ),
-                    }
-                }
-            }
-        });
-        let fail_project = project_id.clone();
-        let fail_chapter = chapter_id.clone();
-        let job = AnnotationApplyJob {
-            request_id,
-            document_session_id,
-            project_id: project_id.to_string(),
-            chapter_id: chapter_id.to_string(),
-            base_revision,
-            text_revision,
-            cause: cause.to_string(),
-            ranges_json: ranges_json.to_string(),
-            context: annotation_context,
-            callback: Box::new(move |event| callback(event)),
-        };
-        if let Err(error) = annotation_worker().send(AnnotationJob::Apply(job)) {
-            self.annotation_edits_applied(
-                request_id,
-                document_session_id,
-                fail_project,
-                fail_chapter,
-                base_revision,
-                base_revision,
-                false,
-                QString::from(error.to_string()),
-            );
-        }
-    }
-
     fn find_auto_name_links_json(
         &self,
         project_id: QString,
@@ -1284,5 +1174,524 @@ impl AnnotationBackend {
                 text.clone(),
             )
         })
+    }
+}
+
+impl qobject::AnnotationBackend {
+    /// 工作区不可用时直接失败：保留原逻辑里的“立即回一个 failed 信号”。
+    fn chapter_failed(
+        mut self: Pin<&mut Self>,
+        request_id: u32,
+        document_session_id: u64,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        text_revision: u64,
+        message: &str,
+    ) {
+        self.as_mut().annotation_chapter_failed(
+            request_id,
+            document_session_id,
+            project_id,
+            chapter_id,
+            text_revision,
+            message.into(),
+        );
+    }
+
+    /// 编辑任务立即失败时的统一出口。
+    fn edits_failed(
+        mut self: Pin<&mut Self>,
+        request_id: u32,
+        document_session_id: u64,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        base_revision: u64,
+        message: &str,
+    ) {
+        self.as_mut().annotation_edits_applied(
+            request_id,
+            document_session_id,
+            project_id,
+            chapter_id,
+            base_revision,
+            base_revision,
+            false,
+            message.into(),
+        );
+    }
+
+    /// worker 线程的事件排队回到 Qt 线程后，在这里发射对应信号。
+    fn dispatch_worker_event(mut self: Pin<&mut Self>, event: AnnotationWorkerEvent) {
+        match event {
+            AnnotationWorkerEvent::Snapshot {
+                request_id,
+                document_session_id,
+                project_id,
+                chapter_id,
+                text_revision,
+                result,
+            } => match result {
+                Ok(snapshot_json) => self.as_mut().annotation_chapter_ready(
+                    request_id,
+                    document_session_id,
+                    project_id.into(),
+                    chapter_id.into(),
+                    text_revision,
+                    snapshot_json.into(),
+                ),
+                Err(message) => self.as_mut().annotation_chapter_failed(
+                    request_id,
+                    document_session_id,
+                    project_id.into(),
+                    chapter_id.into(),
+                    text_revision,
+                    message.into(),
+                ),
+            },
+            AnnotationWorkerEvent::Edits {
+                request_id,
+                document_session_id,
+                project_id,
+                chapter_id,
+                base_revision,
+                result,
+            } => match result {
+                Ok(text_revision) => self.as_mut().annotation_edits_applied(
+                    request_id,
+                    document_session_id,
+                    project_id.into(),
+                    chapter_id.into(),
+                    base_revision,
+                    text_revision,
+                    true,
+                    "".into(),
+                ),
+                Err(message) => self.as_mut().annotation_edits_applied(
+                    request_id,
+                    document_session_id,
+                    project_id.into(),
+                    chapter_id.into(),
+                    base_revision,
+                    base_revision,
+                    false,
+                    message.into(),
+                ),
+            },
+        }
+    }
+
+    fn request_chapter_annotations(
+        mut self: Pin<&mut Self>,
+        request_id: u32,
+        document_session_id: u64,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        text_revision: u64,
+        text: qobject::QString,
+    ) {
+        let context = match self.rust().with_app(|app| app.annotation_task_context()) {
+            Ok(Some(context)) => context,
+            Ok(None) => {
+                self.as_mut().chapter_failed(
+                    request_id,
+                    document_session_id,
+                    project_id,
+                    chapter_id,
+                    text_revision,
+                    "工作区尚未打开",
+                );
+                return;
+            }
+            Err(error) => {
+                self.as_mut().chapter_failed(
+                    request_id,
+                    document_session_id,
+                    project_id,
+                    chapter_id,
+                    text_revision,
+                    &error.to_string(),
+                );
+                return;
+            }
+        };
+        let (data_root, projects_root, layout) = context;
+        let annotation_context = AnnotationContext::new(&data_root, &projects_root, &layout);
+        let qt_thread = self.qt_thread();
+        let callback: AnnotationWorkerCallback = Box::new(move |event| {
+            // QObject 已销毁时 queue() 返回错误，直接丢弃。
+            // Issue #1072 评论 C9：queue() 只在 QObject 已销毁时返回 Err，
+            // 不 unwrap（先 is_destroyed 再 unwrap 有析构竞态），显式记录后丢弃。
+            if qt_thread
+                .queue(move |mut obj| obj.dispatch_worker_event(event))
+                .is_err()
+            {
+                log::debug!("annotation worker event dropped: QObject already destroyed");
+            }
+        });
+        let fail_project = project_id.clone();
+        let fail_chapter = chapter_id.clone();
+        let job = AnnotationRefreshJob {
+            request_id,
+            document_session_id,
+            project_id: from_qstring(project_id).to_string(),
+            chapter_id: from_qstring(chapter_id).to_string(),
+            text_revision,
+            text: from_qstring(text).to_string(),
+            context: annotation_context,
+            callback,
+        };
+        if let Err(error) = annotation_worker().send(AnnotationJob::Refresh(job)) {
+            self.as_mut().chapter_failed(
+                request_id,
+                document_session_id,
+                fail_project,
+                fail_chapter,
+                text_revision,
+                &error.to_string(),
+            );
+        }
+    }
+
+    fn queue_annotation_edits(
+        mut self: Pin<&mut Self>,
+        request_id: u32,
+        document_session_id: u64,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        base_revision: u64,
+        text_revision: u64,
+        cause: qobject::QString,
+        ranges_json: qobject::QString,
+    ) {
+        let context = match self.rust().with_app(|app| app.annotation_task_context()) {
+            Ok(Some(context)) => context,
+            Ok(None) => {
+                self.as_mut().edits_failed(
+                    request_id,
+                    document_session_id,
+                    project_id,
+                    chapter_id,
+                    base_revision,
+                    "工作区尚未打开",
+                );
+                return;
+            }
+            Err(error) => {
+                self.as_mut().edits_failed(
+                    request_id,
+                    document_session_id,
+                    project_id,
+                    chapter_id,
+                    base_revision,
+                    &error.to_string(),
+                );
+                return;
+            }
+        };
+        let (data_root, projects_root, layout) = context;
+        let annotation_context = AnnotationContext::new(&data_root, &projects_root, &layout);
+        let qt_thread = self.qt_thread();
+        let callback: AnnotationWorkerCallback = Box::new(move |event| {
+            // Issue #1072 评论 C9：queue() 只在 QObject 已销毁时返回 Err，
+            // 不 unwrap（先 is_destroyed 再 unwrap 有析构竞态），显式记录后丢弃。
+            if qt_thread
+                .queue(move |mut obj| obj.dispatch_worker_event(event))
+                .is_err()
+            {
+                log::debug!("annotation worker event dropped: QObject already destroyed");
+            }
+        });
+        let fail_project = project_id.clone();
+        let fail_chapter = chapter_id.clone();
+        let job = AnnotationApplyJob {
+            request_id,
+            document_session_id,
+            project_id: from_qstring(project_id).to_string(),
+            chapter_id: from_qstring(chapter_id).to_string(),
+            base_revision,
+            text_revision,
+            cause: from_qstring(cause).to_string(),
+            ranges_json: from_qstring(ranges_json).to_string(),
+            context: annotation_context,
+            callback,
+        };
+        if let Err(error) = annotation_worker().send(AnnotationJob::Apply(job)) {
+            self.as_mut().edits_failed(
+                request_id,
+                document_session_id,
+                fail_project,
+                fail_chapter,
+                base_revision,
+                &error.to_string(),
+            );
+        }
+    }
+
+    fn list_tags_json(&self, project_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().list_tags_json(from_qstring(project_id)))
+    }
+
+    fn list_named_entries_json(&self, project_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().list_named_entries_json(from_qstring(project_id)))
+    }
+
+    fn create_tag_json(
+        &self,
+        project_id: qobject::QString,
+        name: qobject::QString,
+        color_json: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().create_tag_json(
+            from_qstring(project_id),
+            from_qstring(name),
+            from_qstring(color_json),
+        ))
+    }
+
+    fn rename_tag_json(
+        &self,
+        project_id: qobject::QString,
+        tag_id: qobject::QString,
+        name: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().rename_tag_json(
+            from_qstring(project_id),
+            from_qstring(tag_id),
+            from_qstring(name),
+        ))
+    }
+
+    fn delete_tag_json(
+        &self,
+        project_id: qobject::QString,
+        tag_id: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(
+            self.rust()
+                .delete_tag_json(from_qstring(project_id), from_qstring(tag_id)),
+        )
+    }
+
+    fn merge_tags_json(
+        &self,
+        project_id: qobject::QString,
+        source_tag_id: qobject::QString,
+        target_tag_id: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().merge_tags_json(
+            from_qstring(project_id),
+            from_qstring(source_tag_id),
+            from_qstring(target_tag_id),
+        ))
+    }
+
+    fn set_tag_bindings_json(
+        &self,
+        project_id: qobject::QString,
+        target_json: qobject::QString,
+        tag_ids_json: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().set_tag_bindings_json(
+            from_qstring(project_id),
+            from_qstring(target_json),
+            from_qstring(tag_ids_json),
+        ))
+    }
+
+    fn list_bindings_for_target_json(
+        &self,
+        project_id: qobject::QString,
+        target_json: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().list_bindings_for_target_json(
+            from_qstring(project_id),
+            from_qstring(target_json),
+        ))
+    }
+
+    fn create_text_anchor_json(
+        &self,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        start_byte: u32,
+        end_byte: u32,
+        text_revision: u64,
+        text: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().create_text_anchor_json(
+            from_qstring(project_id),
+            from_qstring(chapter_id),
+            start_byte,
+            end_byte,
+            text_revision,
+            from_qstring(text),
+        ))
+    }
+
+    fn create_named_entry_json(
+        &self,
+        project_id: qobject::QString,
+        canonical_name: qobject::QString,
+        aliases_json: qobject::QString,
+        misspellings_json: qobject::QString,
+        auto_link_enabled: bool,
+    ) -> qobject::QString {
+        to_qstring(self.rust().create_named_entry_json(
+            from_qstring(project_id),
+            from_qstring(canonical_name),
+            from_qstring(aliases_json),
+            from_qstring(misspellings_json),
+            auto_link_enabled,
+        ))
+    }
+
+    fn update_named_entry_json(
+        &self,
+        project_id: qobject::QString,
+        entry_id: qobject::QString,
+        canonical_name: qobject::QString,
+        aliases_json: qobject::QString,
+        misspellings_json: qobject::QString,
+        auto_link_enabled: bool,
+    ) -> qobject::QString {
+        to_qstring(self.rust().update_named_entry_json(
+            from_qstring(project_id),
+            from_qstring(entry_id),
+            from_qstring(canonical_name),
+            from_qstring(aliases_json),
+            from_qstring(misspellings_json),
+            auto_link_enabled,
+        ))
+    }
+
+    fn delete_named_entry_json(
+        &self,
+        project_id: qobject::QString,
+        entry_id: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(
+            self.rust()
+                .delete_named_entry_json(from_qstring(project_id), from_qstring(entry_id)),
+        )
+    }
+
+    fn create_link_json(
+        &self,
+        source_json: qobject::QString,
+        target_json: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().create_link_json(
+            from_qstring(source_json),
+            from_qstring(target_json),
+        ))
+    }
+
+    fn update_link_json(
+        &self,
+        project_id: qobject::QString,
+        link_id: qobject::QString,
+        source_json: qobject::QString,
+        target_json: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().update_link_json(
+            from_qstring(project_id),
+            from_qstring(link_id),
+            from_qstring(source_json),
+            from_qstring(target_json),
+        ))
+    }
+
+    fn delete_link_json(
+        &self,
+        project_id: qobject::QString,
+        link_id: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(
+            self.rust()
+                .delete_link_json(from_qstring(project_id), from_qstring(link_id)),
+        )
+    }
+
+    fn resolve_link_json(&self, target_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().resolve_link_json(from_qstring(target_json)))
+    }
+
+    fn find_backlinks_json(&self, target_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().find_backlinks_json(from_qstring(target_json)))
+    }
+
+    fn list_links_for_source_json(&self, source_json: qobject::QString) -> qobject::QString {
+        to_qstring(
+            self.rust()
+                .list_links_for_source_json(from_qstring(source_json)),
+        )
+    }
+
+    fn get_text_anchor_json(
+        &self,
+        project_id: qobject::QString,
+        anchor_id: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(
+            self.rust()
+                .get_text_anchor_json(from_qstring(project_id), from_qstring(anchor_id)),
+        )
+    }
+
+    fn get_chapter_annotations_json(
+        &self,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        text_revision: u64,
+        text: qobject::QString,
+        baseline_id: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().get_chapter_annotations_json(
+            from_qstring(project_id),
+            from_qstring(chapter_id),
+            text_revision,
+            from_qstring(text),
+            from_qstring(baseline_id),
+        ))
+    }
+
+    fn apply_annotation_edits_json(
+        &self,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        baseline_id: qobject::QString,
+        base_revision: u64,
+        text_revision: u64,
+        cause: qobject::QString,
+        edits_json: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().apply_annotation_edits_json(
+            from_qstring(project_id),
+            from_qstring(chapter_id),
+            from_qstring(baseline_id),
+            base_revision,
+            text_revision,
+            from_qstring(cause),
+            from_qstring(edits_json),
+        ))
+    }
+
+    fn begin_annotation_document_session(&self) -> u64 {
+        self.rust().begin_annotation_document_session()
+    }
+
+    fn find_auto_name_links_json(
+        &self,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        text_revision: u64,
+        text: qobject::QString,
+    ) -> qobject::QString {
+        to_qstring(self.rust().find_auto_name_links_json(
+            from_qstring(project_id),
+            from_qstring(chapter_id),
+            text_revision,
+            from_qstring(text),
+        ))
     }
 }

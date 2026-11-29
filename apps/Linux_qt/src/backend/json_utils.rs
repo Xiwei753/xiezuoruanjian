@@ -1,3 +1,4 @@
+use cpp::cpp;
 use qmetaobject::{QJsonArray, QJsonObject, QJsonValue, QString};
 
 /// 将 Core WriterError 包装为 ResultEnvelope 错误 JSON 字符串。
@@ -115,5 +116,19 @@ pub(crate) fn qjson_array_data_from_json(raw: &str) -> QJsonArray {
                 .unwrap_or(serde_json::Value::Array(vec![])),
         ),
         Err(_) => QJsonArray::default(),
+    }
+}
+
+/// 把 `QJsonObject` 序列化成紧凑 JSON 文本。
+///
+/// Issue #1072 A2：CXX-Qt 的 QML 边界只能传 `QString`（cxx-qt-lib 没有
+/// QJsonObject），返回给 QML 的结构化数据统一走 JSON 文本。
+pub(crate) fn qjson_object_to_json(object: &qmetaobject::QJsonObject) -> String {
+    unsafe {
+        cpp!([object as "const QJsonObject *"] -> QString as "QString" {
+            return QString::fromUtf8(
+                QJsonDocument(*object).toJson(QJsonDocument::Compact));
+        })
+        .to_string()
     }
 }

@@ -49,6 +49,10 @@ Item {
     property string starmapTitle: qsTr("星图")
     required property var dt
     property var starmapBackendRef: null
+    // Issue #1072：全局库 / 作品库各一个模型实例，状态互不覆盖。
+    required property var globalLibraryModelRef
+    required property var projectLibraryModelRef
+    required property var treeBackendRef
     // Issue #790 评论 5875963057: 公共入口收口后的应用状态。
     property var appState: ({})
     property var annotationBackendRef: null
@@ -567,6 +571,7 @@ Item {
                         Layout.fillWidth: true
                         dt: root.dt
                         starmapBackendRef: root.starmapBackendRef
+                        libraryModel: root.globalLibraryModelRef
                         header: qsTr("全局素材库")
                         emptyText: qsTr("全局库暂无素材")
                         scopeJson: root.globalLibraryScopeJson
@@ -598,6 +603,7 @@ Item {
                         Layout.fillWidth: true
                         dt: root.dt
                         starmapBackendRef: root.starmapBackendRef
+                        libraryModel: root.projectLibraryModelRef
                         header: qsTr("当前作品素材库")
                         emptyText: root.libraryProjectId !== ""
                                    ? qsTr("作品库暂无素材")
@@ -642,6 +648,7 @@ Item {
                         Layout.fillHeight: true
                         dt: root.dt
                         starmapBackendRef: root.starmapBackendRef
+                        treeBackendRef: root.treeBackendRef
                         workspaceRootStarmapId: canvas.currentRoute.rootStarmapId || root.starmapId
                         onRouteActivated: function(rootStarmapId, segmentsJson, routeKey) {
                             root.activateTreeRoute(rootStarmapId, segmentsJson, routeKey)

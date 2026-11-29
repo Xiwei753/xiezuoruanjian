@@ -50,7 +50,7 @@ Dialog {
         }
         if (position !== null && position !== undefined && position >= 0)
             request.targetIndex = position
-        var next = editorBackendRef.replay_chapter_proof_object(JSON.stringify(request))
+        var next = JSON.parse(editorBackendRef.replay_chapter_proof_object(JSON.stringify(request)))
         if (!next || next.valid === undefined) {
             errorLabel.text = qsTr("无法读取回放数据")
             return
@@ -229,8 +229,8 @@ Dialog {
                 text: qsTr("导出证明包")
                 enabled: !!root.editorBackendRef && root.chapterId.length > 0
                 onClicked: {
-                    var exported = root.editorBackendRef.export_chapter_proof_object(
-                                root.chapterId, root.selectedDeviceId)
+                    var exported = JSON.parse(root.editorBackendRef.export_chapter_proof_object(
+                                root.chapterId, root.selectedDeviceId))
                     if (!exported || exported.containsHistoricalText === undefined) {
                         errorLabel.text = qsTr("导出失败")
                         return

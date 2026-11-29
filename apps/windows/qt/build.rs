@@ -51,6 +51,7 @@ fn main() {
     );
 
     prepare_shared_sources();
+    build_cxx_qt(&qt);
     let translation = compile_translations(&qt);
     generate_qrc_resources(&translation);
     emit_qsb_rerun(&qt);
@@ -97,6 +98,27 @@ fn main() {
     config.file("src/windows_overrides/windows_appearance.cpp");
     println!("cargo:rustc-link-lib=imm32");
     config.build("src/lib.rs");
+}
+
+/// 编译镜像过来的 CXX-Qt 桥（Issue #1072）。
+///
+/// Linux 与 Windows 共用同一份 `src/backend/search_backend.rs`；镜像到
+/// `src/shared` 之后必须在这里生成并编译对应的 C++，否则 Windows 端只有
+/// Rust 侧的 QObject 声明而没有 moc/QMetaObject 实现。
+fn build_cxx_qt(qt: &Qt6BuildInfo) {
+    // cxx-qt-build 通过 QMAKE 环境变量定位 Qt；复用本脚本已经探测到的路径。
+    std::env::set_var("QMAKE", qt.bin_dir.join("qmake.exe"));
+    // Issue #1072 评论 D11：与 Linux 端共用同一份清单，只换镜像后的前缀。
+    let bridge_files: Vec<String> = include_str!("../../Linux_qt/cxxqt_bridge_files.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| format!("src/shared/{line}"))
+        .collect();
+    println!("cargo:rerun-if-changed=../../Linux_qt/cxxqt_bridge_files.txt");
+    cxx_qt_build::CxxQtBuilder::new()
+        .files(&bridge_files)
+        .build();
 }
 
 /// 把 `apps/Linux_qt/src` 镜像到 `src/shared`，再用 Windows 覆盖文件替换

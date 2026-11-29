@@ -363,8 +363,15 @@ Rectangle {
 
     Connections {
         target: root.editorBackendRef
-        function onWriting_status_ready(requestId, status) {
+        // Issue #1072：状态快照改为 JSON 文本，QML 侧解析一次。
+        function onWriting_status_ready(requestId, statusJson) {
             if (requestId !== root.pendingStatusRequestId) return
+            var status = null
+            try {
+                status = JSON.parse(statusJson)
+            } catch (e) {
+                status = null
+            }
             if (status && status.currentSpeed && status.currentSpeed.charsPerMinute !== undefined) {
                 root.latestCharsPerMinute = Math.round(status.currentSpeed.charsPerMinute)
             }
@@ -731,7 +738,7 @@ Rectangle {
     function readProjectLastChapter(pId) {
         if (!pId || !root.workspaceBackendRef)
             return null
-        var raw = root.workspaceBackendRef.get_project_last_chapter(pId)
+        var raw = JSON.parse(root.workspaceBackendRef.get_project_last_chapter(pId))
         if (!raw || raw.found !== true || !String(raw.chapterId || ""))
             return null
         return {
@@ -744,7 +751,7 @@ Rectangle {
     function rememberProjectChapter(pId, vId, cId) {
         if (!pId || !cId || !root.workspaceBackendRef)
             return
-        var raw = root.workspaceBackendRef.save_project_last_chapter(pId, vId || "", cId)
+        var raw = JSON.parse(root.workspaceBackendRef.save_project_last_chapter(pId, vId || "", cId))
         if (raw && raw.success !== true)
             console.warn("save_project_last_chapter failed:", String(raw.rawError || ""))
     }
@@ -755,10 +762,10 @@ Rectangle {
         root.lastViewProjectId = pId
         root.lastViewChapterId = cId
         root.lastViewState = state
-        var raw = root.workspaceBackendRef.save_chapter_view_state(
+        var raw = JSON.parse(root.workspaceBackendRef.save_chapter_view_state(
                     pId, cId,
                     Math.max(0, Math.floor(Number(state.cursorCharIndex || 0))),
-                    Math.max(0, Number(state.scrollY || 0)))
+                    Math.max(0, Number(state.scrollY || 0))))
         if (raw && raw.success !== true)
             console.warn("save_chapter_view_state failed:", String(raw.rawError || ""))
     }
@@ -812,8 +819,8 @@ Rectangle {
     // 才迁移身份；history 未补记不算移动失败，journal 会在下次启动补齐。
     function completeChapterMove(pId, sourceVolumeId, targetVolumeId, cId,
                                  targetIndex, movingActiveChapter) {
-        var moved = root.projectBackendRef.move_chapter_to_volume(
-                    pId, sourceVolumeId, targetVolumeId, cId, targetIndex)
+        var moved = JSON.parse(root.projectBackendRef.move_chapter_to_volume(
+                    pId, sourceVolumeId, targetVolumeId, cId, targetIndex))
         var outcome = (moved && moved.data) ? moved.data : null
         if (!moved || moved.success !== true || !outcome || outcome.moved !== true)
             return false
@@ -904,8 +911,8 @@ Rectangle {
         // Issue #1047：恢复该章节上次的阅读位置；没有记录才回顶部。
         // 旧行为是切章后无条件 resetScroll()，会丢掉每章独立书签。
         var savedView = root.workspaceBackendRef
-                ? root.workspaceBackendRef.get_chapter_view_state(
-                      editorController.projectId, editorController.chapterId)
+                ? JSON.parse(root.workspaceBackendRef.get_chapter_view_state(
+                      editorController.projectId, editorController.chapterId))
                 : null
         if (savedView && savedView.found === true) {
             editorViewport.restoreViewState({

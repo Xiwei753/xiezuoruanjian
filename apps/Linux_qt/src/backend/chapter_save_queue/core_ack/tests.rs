@@ -1,11 +1,19 @@
 use super::*;
 
-use super::*;
-
 /// 写入一笔已 durable、等待平台草稿确认的 Core journal 事务。
+///
+/// 手写而不是走 Core 公开提交 API 的原因：`save_chapter_content_versioned_with_proof_batch`
+/// 会校验 proof batch（事件必须带 proof payload、前后摘要、变更链、revision
+/// 递增），这里造的是「Core 已 durable、平台还没 ack」的中间态，没有现成的
+/// 公开入口；journal 写入函数是 `pub(super)`。字段与目录布局按
+/// `core/writer_core/src/chapter/commit/journal/manifest.rs` 当前定义维护：
+/// - 目录是 `chapter-commits/chapters/<volume>/<chapter>/<transaction>/`；
+/// - `syncProjectionDone` 必须为 true，否则 journal 永远进不了 Finished。
 fn write_pending_journal(project_root: &Path, transaction_id: &str) -> std::path::PathBuf {
     let tx_dir = project_root
-        .join("app-meta/chapter-commits")
+        .join("app-meta/chapter-commits/chapters")
+        .join("v1")
+        .join("c1")
         .join(transaction_id);
     std::fs::create_dir_all(&tx_dir).unwrap();
     let manifest = serde_json::json!({
@@ -32,7 +40,10 @@ fn write_pending_journal(project_root: &Path, transaction_id: &str) -> std::path
         "additionalFiles": [],
         "phase": "applied",
         "pendingProjections": [],
-        "draftAckProjections": ["evt-1"]
+        "draftAckProjections": ["evt-1"],
+        // 普通正文提交不投影同步账本；缺少这个字段时 journal 永远收不了口。
+        "syncProjectionDone": true,
+        "syncMutations": []
     });
     std::fs::write(
         tx_dir.join("manifest.json"),
@@ -104,10 +115,33 @@ fn reconcile_failure_blocks_before_freeze() {
         message.contains("c1"),
         "error must name the chapter: {message}"
     );
-    assert_eq!(error.failures().len(), 1, "{:?}", error.failures());
-    assert_eq!(error.failures()[0].transaction_id, "tx-1");
-    assert_eq!(error.failures()[0].volume_id, "v1");
-    assert_eq!(error.failures()[0].chapter_id, "c1");
+    // Core 现在先读草稿归属再枚举本地 ack：章节目录被文件占用时，
+    // 归属读取失败记到具体事务上，枚举失败记到章节上，两者都要报告；
+    // 关键是笔数归位、journal 不丢。
+    assert_eq!(error.failures().len(), 2, "{:?}", error.failures());
+    let ownership = error
+        .failures()
+        .iter()
+        .find(|failure| failure.transaction_id == "tx-1")
+        .expect("ownership failure must name the transaction");
+    assert_eq!(ownership.volume_id, "v1");
+    assert_eq!(ownership.chapter_id, "c1");
+    assert!(
+        ownership.reason.contains("ownership"),
+        "{}",
+        ownership.reason
+    );
+    let enumerate = error
+        .failures()
+        .iter()
+        .find(|failure| failure.transaction_id.is_empty())
+        .expect("pending-acks enumeration failure must be reported");
+    assert_eq!(enumerate.chapter_id, "c1");
+    assert!(
+        enumerate.reason.contains("pending-acks"),
+        "{}",
+        enumerate.reason
+    );
     assert!(
         tx_dir.exists(),
         "Core journal must stay until the local ack is recorded"

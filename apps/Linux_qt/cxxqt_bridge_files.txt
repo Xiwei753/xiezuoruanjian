@@ -1,0 +1,17 @@
+# Issue #1072 评论 D11：含 #[cxx_qt::bridge] 的源文件只在这里登记一次。
+# 路径相对各自 crate 的 src/（Linux 是 src/，Windows 是镜像后的 src/shared/），
+# 由 apps/Linux_qt/build.rs 与 apps/windows/qt/build.rs 共同读取。
+backend/search_backend.rs
+backend/agent_cli_backend.rs
+backend/project_backend.rs
+backend/annotation_backend.rs
+backend/starmap_backend.rs
+backend/linux_theme_controller.rs
+backend/workspace_backend.rs
+backend/settings_backend.rs
+backend/agent_runtime_backend.rs
+backend/sync_backend.rs
+backend/editor_backend.rs
+backend/app_backend.rs
+backend/starmap_library_model.rs
+backend/starmap_tree_model.rs

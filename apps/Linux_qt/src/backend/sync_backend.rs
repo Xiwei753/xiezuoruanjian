@@ -18,7 +18,10 @@
 
 mod sync_operations;
 
-use self::sync_operations::AutoSyncTrigger;
+use self::sync_operations::{AutoSyncTrigger, SyncUiNotifier as _, SyncUiRef};
+
+use core::pin::Pin;
+use cxx_qt::CxxQtType;
 use super::*;
 use crate::backend::AppRef;
 use crate::backend::DomainSnapshot;
@@ -84,137 +87,149 @@ pub(crate) fn prepare_sync_profile(
     Ok(config)
 }
 
-#[allow(non_snake_case)] // Qt QML naming convention
-#[derive(QObject, Default)]
-pub struct SyncBackend {
-    #[allow(dead_code)]
-    base: qt_base_class!(trait QObject),
-    #[allow(dead_code)]
-    sync_enabled: qt_property!(bool; READ sync_enabled WRITE set_sync_enabled NOTIFY sync_config_changed),
-    #[allow(dead_code)]
-    sync_backend_type: qt_property!(QString; READ sync_backend_type WRITE set_sync_backend_type NOTIFY sync_config_changed),
-    #[allow(dead_code)]
-    sync_remote_url: qt_property!(QString; READ sync_remote_url WRITE set_sync_remote_url NOTIFY sync_config_changed),
-    #[allow(dead_code)]
-    sync_branch: qt_property!(QString; READ sync_branch WRITE set_sync_branch NOTIFY sync_config_changed),
-    #[allow(dead_code)]
-    sync_auto_sync: qt_property!(bool; READ sync_auto_sync WRITE set_sync_auto_sync NOTIFY sync_config_changed),
-    #[allow(dead_code)]
-    sync_interval: qt_property!(u32; READ sync_interval WRITE set_sync_interval NOTIFY sync_config_changed),
-    #[allow(dead_code)]
-    sync_username: qt_property!(QString; READ sync_username WRITE set_sync_username NOTIFY sync_config_changed),
-    #[allow(dead_code)]
-    has_sync_token: qt_property!(bool; READ has_sync_token NOTIFY sync_config_changed),
-    #[allow(dead_code)]
-    sync_operation_state: qt_property!(QString; READ sync_operation_state NOTIFY sync_action_completed),
-    #[allow(dead_code)]
-    last_sync_report: qt_property!(QString; READ last_sync_report NOTIFY sync_status_changed),
-    // Issue #948：Core 持久化的最近一次全量同步历史状态（FullSyncStateDto JSON，只读）。
-    // 与 last_sync_report 相互独立：旧格式失败可能没有分组报告。无历史时为空串。
-    // 这是"持久化的最近一次历史结果"，不是"本轮刚失败"。
-    #[allow(dead_code)]
-    last_full_sync_state: qt_property!(QString; READ last_full_sync_state NOTIFY sync_status_changed),
-    #[allow(dead_code)]
-    sync_status: qt_property!(QString; READ sync_status WRITE set_sync_status NOTIFY sync_status_changed),
-    #[allow(dead_code)]
-    sync_in_progress: qt_property!(bool; READ sync_in_progress NOTIFY sync_status_changed),
-    #[allow(dead_code)]
-    sync_can_run: qt_property!(bool; READ sync_can_run NOTIFY sync_status_changed),
-    manual_sync_pending: qt_property!(bool; READ manual_sync_pending NOTIFY sync_status_changed),
-    /// 本轮手动同步请求摘要（JSON）。用于界面区分“本次请求”与持久历史结果。
-    last_manual_sync_request: qt_property!(QString; READ last_manual_sync_request NOTIFY sync_status_changed),
-    #[allow(dead_code)]
-    sync_block_reason: qt_property!(QString; READ sync_block_reason NOTIFY sync_status_changed),
-    #[allow(dead_code)]
-    sync_config_changed: qt_signal!(),
-    #[allow(dead_code)]
-    sync_action_completed: qt_signal!(),
-    /// 本轮同步真正变化的章节正文回执（JSON 数组）。QML 用 receipt 逐章
-    /// 协调编辑器，不再靠 global bool 无条件重载。
-    #[allow(dead_code)]
-    sync_chapter_changes_json: qt_property!(QString; READ sync_chapter_changes_json NOTIFY sync_action_completed),
-    #[allow(dead_code)]
-    sync_status_changed: qt_signal!(),
-    // Issue #754 评论 5814866116 改动2: 同步真正应用到当前工作区内容时发出，
-    // 由 QML onSync_content_applied 刷新正文/树。只表示"真实同步已应用"，
-    // 不承载 workspace 状态属性。
-    #[allow(dead_code)]
-    sync_content_applied: qt_signal!(),
-    // Issue #762 评论 5826175490：全局冲突数 + 通知 signal。
-    // sync_conflict_count 是持久状态（跨所有作品的未解决冲突数），
-    // 与"当前有没有正在跑一轮同步"是两回事。不依赖 sync_operation_state 的最终 status。
-    #[allow(dead_code)]
-    sync_conflict_count: qt_property!(u32; READ sync_conflict_count NOTIFY sync_conflicts_changed),
-    #[allow(dead_code)]
-    sync_conflicts_changed: qt_signal!(),
-    #[allow(dead_code)]
-    set_sync_token: qt_method!(fn(&mut self, token: QString)),
-    #[allow(dead_code)]
-    load_sync_config: qt_method!(fn(&mut self)),
-    #[allow(dead_code)]
-    save_sync_config: qt_method!(fn(&mut self) -> bool),
-    #[allow(dead_code)]
-    perform_sync_dry_run: qt_method!(fn(&mut self) -> QString),
-    #[allow(dead_code)]
-    record_manual_sync_request: qt_method!(fn(&mut self, source: QString) -> QString),
-    #[allow(dead_code)]
-    perform_sync: qt_method!(fn(&mut self, source: QString, request_id: QString) -> QString),
-    // Issue #983：自动同步的 QML 边界。QML 只负责定时唤醒；到期判定、工作区身份
-    // 校验和真正启动都在 AppBackend 内完成，不把自动触发冒充成手动请求。
-    // Issue #1058：QML 传入触发原因（timer / startup / handoff），due 与 start
-    // 使用同一个原因字符串，由 AppBackend 统一解析；startup / handoff 只绕过
-    // 间隔条件，配置、工作区与 single-flight 判断保持不变。
-    #[allow(dead_code)]
-    auto_sync_due: qt_method!(fn(&mut self, trigger: QString) -> bool),
-    // Issue #1065：只读 Core mutation 账本，判断到期唤醒是否需要保存屏障。
-    #[allow(dead_code)]
-    has_pending_sync_mutations: qt_method!(fn(&self) -> bool),
-    #[allow(dead_code)]
-    start_auto_sync: qt_method!(fn(&mut self, trigger: QString) -> QString),
-    // Issue #1058 复审：QML 在 sync_action_completed 里取一次待处理交接请求；
-    // 返回 true 表示同步运行期间收到过 startup/handoff，需要重新走保存屏障再发起。
-    #[allow(dead_code)]
-    take_pending_handoff: qt_method!(fn(&mut self) -> bool),
-    #[allow(dead_code)]
-    perform_sync_diagnostics: qt_method!(fn(&mut self) -> QString),
-    #[allow(dead_code)]
-    open_workspace_dir: qt_method!(fn(&mut self)),
-    #[allow(dead_code)]
-    copy_text_to_clipboard: qt_method!(fn(&mut self, text: QString) -> QString),
-    // Issue #757 评论 5818193510 第 4 点：冲突列表/预览/解决动作暴露给 QML。
-    // 全部返回结构化 JSON envelope（ResultEnvelope<serde_json::Value>），
-    // QML 端 JSON.parse 后按 success 分支取 data.conflicts / data.preview / data.resolved。
-    #[allow(dead_code)]
-    list_sync_conflicts:
-        qt_method!(fn(&mut self, target_kind: QString, project_id: QString) -> QString),
-    // Issue #762 评论 5826175490：跨作品全局冲突列表入口。
-    #[allow(dead_code)]
-    list_all_sync_conflicts: qt_method!(fn(&mut self) -> QString),
-    #[allow(dead_code)]
-    load_sync_conflict_preview: qt_method!(
-        fn(&mut self, target_kind: QString, project_id: QString, path: QString) -> QString
-    ),
-    #[allow(dead_code)]
-    resolve_conflict_keep_local: qt_method!(
-        fn(&mut self, target_kind: QString, project_id: QString, path: QString) -> QString
-    ),
-    #[allow(dead_code)]
-    resolve_conflict_take_remote: qt_method!(
-        fn(&mut self, target_kind: QString, project_id: QString, path: QString) -> QString
-    ),
-    #[allow(dead_code)]
-    resolve_conflict_mark_merged: qt_method!(
-        fn(&mut self, target_kind: QString, project_id: QString, path: QString) -> QString
-    ),
-    // Issue #762 评论 5826175490：全局冲突数缓存，u32 Default 为 0，符合 #[derive(Default)]。
-    current_sync_conflict_count: u32,
-    // Issue #762 评论 5828791004：冲突列表 fingerprint 缓存。
-    // count 不变但列表内容变了（如 A 冲突解决、B 新产生冲突）时也能检测到变化并通知 UI。
-    current_sync_conflict_fingerprint: String,
-    app: AppRef,
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "sync_backend_new"]
+        fn make_unique() -> UniquePtr<SyncBackend>;
+    }
+
+    extern "RustQt" {
+        // Issue #1072：19 个属性全部显式声明 READ/WRITE/NOTIFY，属性名与
+        // 信号名沿用迁移前的 snake_case，QML 侧不用改。
+        #[qobject]
+        #[qproperty(bool, sync_enabled, READ = sync_enabled, WRITE = set_sync_enabled, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_backend_type, READ = sync_backend_type, WRITE = set_sync_backend_type, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_remote_url, READ = sync_remote_url, WRITE = set_sync_remote_url, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_branch, READ = sync_branch, WRITE = set_sync_branch, NOTIFY = sync_config_changed)]
+        #[qproperty(bool, sync_auto_sync, READ = sync_auto_sync, WRITE = set_sync_auto_sync, NOTIFY = sync_config_changed)]
+        #[qproperty(u32, sync_interval, READ = sync_interval, WRITE = set_sync_interval, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_username, READ = sync_username, WRITE = set_sync_username, NOTIFY = sync_config_changed)]
+        #[qproperty(bool, has_sync_token, READ = has_sync_token, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_operation_state, READ = sync_operation_state, NOTIFY = sync_action_completed)]
+        #[qproperty(QString, last_sync_report, READ = last_sync_report, NOTIFY = sync_status_changed)]
+        #[qproperty(QString, last_full_sync_state, READ = last_full_sync_state, NOTIFY = sync_status_changed)]
+        #[qproperty(QString, sync_status, READ = sync_status, WRITE = set_sync_status, NOTIFY = sync_status_changed)]
+        #[qproperty(bool, sync_in_progress, READ = sync_in_progress, NOTIFY = sync_status_changed)]
+        #[qproperty(bool, sync_can_run, READ = sync_can_run, NOTIFY = sync_status_changed)]
+        #[qproperty(bool, manual_sync_pending, READ = manual_sync_pending, NOTIFY = sync_status_changed)]
+        #[qproperty(QString, last_manual_sync_request, READ = last_manual_sync_request, NOTIFY = sync_status_changed)]
+        #[qproperty(QString, sync_block_reason, READ = sync_block_reason, NOTIFY = sync_status_changed)]
+        #[qproperty(QString, sync_chapter_changes_json, READ = sync_chapter_changes_json, NOTIFY = sync_action_completed)]
+        #[qproperty(u32, sync_conflict_count, READ = sync_conflict_count, NOTIFY = sync_conflicts_changed)]
+        type SyncBackend = super::SyncBackendRust;
+
+        fn sync_enabled(self: &SyncBackend) -> bool;
+        fn sync_backend_type(self: &SyncBackend) -> QString;
+        fn sync_remote_url(self: &SyncBackend) -> QString;
+        fn sync_branch(self: &SyncBackend) -> QString;
+        fn sync_auto_sync(self: &SyncBackend) -> bool;
+        fn sync_interval(self: &SyncBackend) -> u32;
+        fn sync_username(self: &SyncBackend) -> QString;
+        fn has_sync_token(self: &SyncBackend) -> bool;
+        fn sync_operation_state(self: &SyncBackend) -> QString;
+        fn last_sync_report(self: &SyncBackend) -> QString;
+        fn last_full_sync_state(self: &SyncBackend) -> QString;
+        fn sync_status(self: &SyncBackend) -> QString;
+        fn sync_in_progress(self: &SyncBackend) -> bool;
+        fn sync_can_run(self: &SyncBackend) -> bool;
+        fn manual_sync_pending(self: &SyncBackend) -> bool;
+        fn last_manual_sync_request(self: &SyncBackend) -> QString;
+        fn sync_block_reason(self: &SyncBackend) -> QString;
+        fn sync_chapter_changes_json(self: &SyncBackend) -> QString;
+        fn sync_conflict_count(self: &SyncBackend) -> u32;
+
+        // WRITE 属性对应的 setter 也必须在 bridge 里声明，CXX-Qt 才会生成
+        // 可写的 Q_PROPERTY；实现里转发给业务层的同名方法。
+        fn set_sync_enabled(self: Pin<&mut SyncBackend>, value: bool);
+        fn set_sync_backend_type(self: Pin<&mut SyncBackend>, value: QString);
+        fn set_sync_remote_url(self: Pin<&mut SyncBackend>, value: QString);
+        fn set_sync_branch(self: Pin<&mut SyncBackend>, value: QString);
+        fn set_sync_auto_sync(self: Pin<&mut SyncBackend>, value: bool);
+        fn set_sync_interval(self: Pin<&mut SyncBackend>, value: u32);
+        fn set_sync_username(self: Pin<&mut SyncBackend>, value: QString);
+        fn set_sync_status(self: Pin<&mut SyncBackend>, value: QString);
+
+        #[qsignal]
+        fn sync_config_changed(self: Pin<&mut SyncBackend>);
+        #[qsignal]
+        fn sync_action_completed(self: Pin<&mut SyncBackend>);
+        #[qsignal]
+        fn sync_status_changed(self: Pin<&mut SyncBackend>);
+        #[qsignal]
+        fn sync_content_applied(self: Pin<&mut SyncBackend>);
+        #[qsignal]
+        fn sync_conflicts_changed(self: Pin<&mut SyncBackend>);
+
+        #[qinvokable]
+        fn set_sync_token(self: Pin<&mut SyncBackend>, token: QString);
+        #[qinvokable]
+        fn load_sync_config(self: Pin<&mut SyncBackend>);
+        #[qinvokable]
+        fn save_sync_config(self: Pin<&mut SyncBackend>) -> bool;
+        #[qinvokable]
+        fn perform_sync_dry_run(self: Pin<&mut SyncBackend>) -> QString;
+        #[qinvokable]
+        fn record_manual_sync_request(self: Pin<&mut SyncBackend>, source: QString) -> QString;
+        #[qinvokable]
+        fn perform_sync(self: Pin<&mut SyncBackend>, source: QString, request_id: QString) -> QString;
+        #[qinvokable]
+        fn auto_sync_due(self: Pin<&mut SyncBackend>, trigger: QString) -> bool;
+        #[qinvokable]
+        fn has_pending_sync_mutations(self: &SyncBackend) -> bool;
+        #[qinvokable]
+        fn start_auto_sync(self: Pin<&mut SyncBackend>, trigger: QString) -> QString;
+        #[qinvokable]
+        fn take_pending_handoff(self: Pin<&mut SyncBackend>) -> bool;
+        #[qinvokable]
+        fn perform_sync_diagnostics(self: Pin<&mut SyncBackend>) -> QString;
+        #[qinvokable]
+        fn open_workspace_dir(self: Pin<&mut SyncBackend>);
+        #[qinvokable]
+        fn copy_text_to_clipboard(self: Pin<&mut SyncBackend>, text: QString) -> QString;
+        #[qinvokable]
+        fn list_sync_conflicts(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString) -> QString;
+        #[qinvokable]
+        fn list_all_sync_conflicts(self: Pin<&mut SyncBackend>) -> QString;
+        #[qinvokable]
+        fn load_sync_conflict_preview(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString, path: QString) -> QString;
+        #[qinvokable]
+        fn resolve_conflict_keep_local(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString, path: QString) -> QString;
+        #[qinvokable]
+        fn resolve_conflict_take_remote(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString, path: QString) -> QString;
+        #[qinvokable]
+        fn resolve_conflict_mark_merged(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString, path: QString) -> QString;
+    }
+
+    impl cxx_qt::Threading for SyncBackend {}
 }
 
-impl SyncBackend {
+/// 业务状态。QObject 层只做属性/方法转发，读写的都是 AppBackend。
+#[derive(Default)]
+pub struct SyncBackendRust {
+    app: AppRef,
+    /// Issue #762：全局冲突数缓存（u32 Default 为 0）。
+    current_sync_conflict_count: u32,
+    /// Issue #762 评论 5828791004：冲突列表 fingerprint 缓存。
+    current_sync_conflict_fingerprint: String,
+    /// Qt 主线程回投口；单元测试等没有 Qt 线程时为 None。
+    sync_ui: Option<sync_operations::SyncUiRef>,
+    sync_config_changed_pending: std::cell::Cell<bool>,
+    sync_action_completed_pending: std::cell::Cell<bool>,
+    sync_status_changed_pending: std::cell::Cell<bool>,
+    sync_content_applied_pending: std::cell::Cell<bool>,
+    sync_conflicts_changed_pending: std::cell::Cell<bool>,
+}
+
+impl SyncBackendRust {
     pub fn new(app: AppRef) -> Self {
         Self {
             app,
@@ -227,19 +242,18 @@ impl SyncBackend {
             .with_app_mut(|app| app.mark_sync_core_attempt_started(operation_id))
             .is_ok()
         {
-            self.sync_action_completed();
+            self.sync_action_completed_pending.set(true);
         }
     }
 
     /// 异步同步结果的统一处理入口。
     ///
-    /// 后台线程的 queued callback 通过 QPointer<SyncBackend> 进入此方法，
-    /// 而不是直接 QPointer<AppBackend> borrow_mut。这样：
+    /// 后台线程经 `SyncUiNotifier` 排队回主线程后进入此方法，
+    /// 而不是直接碰 AppBackend。这样：
     /// 1. with_app_mut 在 mutation 完成后自动刷新 DomainSnapshot；
     /// 2. SyncBackend 自己发 sync_status_changed / sync_action_completed，
     ///    QML 监听的 SyncBackend signal 能正确触发。
     pub(crate) fn handle_outcome(&mut self, outcome: SyncTaskOutcome) {
-        let qptr = QPointer::from(&*self);
         // Issue #948 第 3 点：终态快照在 move 进 AppBackend 前留下，结束后核对
         // Core 是否真的产出了最新 FullSyncReport。
         let outcome_status = outcome.sync_status.clone();
@@ -255,7 +269,7 @@ impl SyncBackend {
         // StatusOnly 只表示 outcome 已成功进入 AppBackend 并完成处理、但无工作区内容变化，
         // 不能拿来表示基础设施失败。这与 main 原行为一致（仅 is_ok() 才发信号），
         // 避免把"handle_sync_outcome 根本没执行 / DomainSnapshot 没刷新"伪装成同步完成。
-        let effect = match self.with_app_mut(|app| app.handle_sync_outcome(outcome, Some(qptr))) {
+        let effect = match self.with_app_mut(|app| app.handle_sync_outcome(outcome, self.sync_ui.clone())) {
             Ok(effect) => effect,
             Err(_) => {
                 crate::backend::app_backend::debug_error_static(
@@ -269,15 +283,15 @@ impl SyncBackend {
         // Issue #948 第 3 点：完成时只发通知，QML 的 getter（sync_operation_state /
         // last_sync_report / last_full_sync_state）重新直读 Core。运行终态与持久历史
         // 只有一个状态源，不在 Qt 侧另存一套同步历史。
-        self.sync_status_changed();
-        self.sync_action_completed();
+        self.sync_status_changed_pending.set(true);
+        self.sync_action_completed_pending.set(true);
         self.log_sync_operation_terminal(
             &outcome_operation_id,
             &outcome_source,
             &outcome_action_result,
         );
         if effect == sync_operations::SyncOutcomeEffect::ContentChanged {
-            self.sync_content_applied();
+            self.sync_content_applied_pending.set(true);
         }
         // Issue #762 评论 5826175490 / 5828791004：同步结束后刷新全局冲突状态。
         // 冲突是持久状态，无论同步成功还是冲突都需刷新。
@@ -368,7 +382,7 @@ impl SyncBackend {
     }
     fn set_sync_enabled(&mut self, val: bool) {
         if self.with_app_mut(|app| app.set_sync_enabled(val)).is_ok() {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
     }
 
@@ -462,7 +476,7 @@ impl SyncBackend {
             .with_app_mut(|app| app.set_sync_backend_type(val))
             .is_ok()
         {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
     }
     fn sync_remote_url(&self) -> QString {
@@ -474,7 +488,7 @@ impl SyncBackend {
             .with_app_mut(|app| app.set_sync_remote_url(val))
             .is_ok()
         {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
     }
     fn sync_branch(&self) -> QString {
@@ -483,7 +497,7 @@ impl SyncBackend {
     }
     fn set_sync_branch(&mut self, val: QString) {
         if self.with_app_mut(|app| app.set_sync_branch(val)).is_ok() {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
     }
     fn sync_auto_sync(&self) -> bool {
@@ -491,7 +505,7 @@ impl SyncBackend {
     }
     fn set_sync_auto_sync(&mut self, val: bool) {
         if self.with_app_mut(|app| app.set_sync_auto_sync(val)).is_ok() {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
     }
     fn sync_interval(&self) -> u32 {
@@ -499,7 +513,7 @@ impl SyncBackend {
     }
     fn set_sync_interval(&mut self, val: u32) {
         if self.with_app_mut(|app| app.set_sync_interval(val)).is_ok() {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
     }
     fn sync_username(&self) -> QString {
@@ -508,7 +522,7 @@ impl SyncBackend {
     }
     fn set_sync_username(&mut self, val: QString) {
         if self.with_app_mut(|app| app.set_sync_username(val)).is_ok() {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
     }
     fn has_sync_token(&self) -> bool {
@@ -545,7 +559,7 @@ impl SyncBackend {
     }
     fn set_sync_status(&mut self, val: QString) {
         if self.with_app_mut(|app| app.set_sync_status(val)).is_ok() {
-            self.sync_status_changed();
+            self.sync_status_changed_pending.set(true);
         }
     }
     fn sync_can_run(&self) -> bool {
@@ -565,7 +579,7 @@ impl SyncBackend {
     }
     fn set_sync_token(&mut self, token: QString) {
         if self.with_app_mut(|app| app.set_sync_token(token)).is_ok() {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
     }
     fn load_sync_config(&mut self) {
@@ -576,12 +590,12 @@ impl SyncBackend {
             .with_app(|app| app.sync_status().to_string())
             .unwrap_or_default();
         if self.with_app_mut(|app| app.load_sync_config()).is_ok() {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
             let new_status = self
                 .with_app(|app| app.sync_status().to_string())
                 .unwrap_or_default();
             if new_status != prev_status {
-                self.sync_status_changed();
+                self.sync_status_changed_pending.set(true);
             }
         }
         // Issue #762 评论 5828791004：工作区打开 / load sync config 后也刷新一次冲突状态，
@@ -591,7 +605,7 @@ impl SyncBackend {
     fn save_sync_config(&mut self) -> bool {
         let result = self.with_app_mut(|app| app.save_sync_config());
         if result.is_ok() {
-            self.sync_config_changed();
+            self.sync_config_changed_pending.set(true);
         }
         match result {
             Ok(r) => r,
@@ -606,11 +620,11 @@ impl SyncBackend {
         }
     }
     fn perform_sync_dry_run(&mut self) -> QString {
-        let qptr = QPointer::from(&*self);
-        let result = self.with_app_mut(|app| app.perform_sync_dry_run(Some(qptr)));
+        let sync_ui = self.sync_ui.clone();
+        let result = self.with_app_mut(|app| app.perform_sync_dry_run(sync_ui));
         if result.is_ok() {
-            self.sync_status_changed();
-            self.sync_action_completed();
+            self.sync_status_changed_pending.set(true);
+            self.sync_action_completed_pending.set(true);
         }
         result.unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
@@ -639,7 +653,7 @@ impl SyncBackend {
             );
         } else {
             // 请求摘要是本轮状态，不依赖后续 Core 历史结果通知。
-            self.sync_status_changed();
+            self.sync_status_changed_pending.set(true);
         }
         request_id.into()
     }
@@ -650,14 +664,13 @@ impl SyncBackend {
         self.refresh_sync_conflict_state();
         let source = normalize_manual_sync_source(&source.to_string());
         let request_id = request_id.to_string();
-        let qptr = QPointer::from(&*self);
         crate::backend::app_backend::debug_log_static(
             "sync",
             "perform_sync_request_received",
             &format!("request_id={}, source={}", request_id, source),
         );
         let result =
-            self.with_app_mut(|app| app.perform_sync_for_request(Some(qptr), &source, &request_id));
+            self.with_app_mut(|app| app.perform_sync_for_request(self.sync_ui.clone(), &source, &request_id));
         match result {
             Ok((operation_id, started, queued, status)) => {
                 crate::backend::app_backend::debug_log_static(
@@ -668,11 +681,11 @@ impl SyncBackend {
                         request_id, operation_id, source, started, queued, status
                     ),
                 );
-                self.sync_status_changed();
+                self.sync_status_changed_pending.set(true);
                 if !started && !queued {
                     // Preflight failures update the operation state synchronously and need an
                     // immediate notification; active operations notify on their terminal callback.
-                    self.sync_action_completed();
+                    self.sync_action_completed_pending.set(true);
                 }
                 operation_id
             }
@@ -685,8 +698,8 @@ impl SyncBackend {
                         request_id, source
                     ),
                 );
-                self.sync_status_changed();
-                self.sync_action_completed();
+                self.sync_status_changed_pending.set(true);
+                self.sync_action_completed_pending.set(true);
                 crate::backend::json_utils::borrow_conflict_error_json().into()
             }
         }
@@ -722,15 +735,14 @@ impl SyncBackend {
 
     fn start_auto_sync(&mut self, trigger: QString) -> QString {
         let trigger = AutoSyncTrigger::parse(&trigger.to_string());
-        let qptr = QPointer::from(&*self);
-        match self.with_app_mut(|app| app.start_auto_sync(trigger, Some(qptr))) {
+        match self.with_app_mut(|app| app.start_auto_sync(trigger, self.sync_ui.clone())) {
             Ok((operation_id, started)) => {
                 if started {
-                    self.sync_status_changed();
+                    self.sync_status_changed_pending.set(true);
                 } else if !operation_id.is_empty() {
                     // 到期检查通过但真正启动被前置条件拒绝：同步更新操作终态。
-                    self.sync_status_changed();
-                    self.sync_action_completed();
+                    self.sync_status_changed_pending.set(true);
+                    self.sync_action_completed_pending.set(true);
                 }
                 operation_id.into()
             }
@@ -749,11 +761,10 @@ impl SyncBackend {
     }
 
     fn perform_sync_diagnostics(&mut self) -> QString {
-        let qptr = QPointer::from(&*self);
-        let result = self.with_app_mut(|app| app.perform_sync_diagnostics(Some(qptr)));
+        let result = self.with_app_mut(|app| app.perform_sync_diagnostics(self.sync_ui.clone()));
         if result.is_ok() {
-            self.sync_status_changed();
-            self.sync_action_completed();
+            self.sync_status_changed_pending.set(true);
+            self.sync_action_completed_pending.set(true);
         }
         result.unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
@@ -767,8 +778,9 @@ impl SyncBackend {
         }
     }
     fn copy_text_to_clipboard(&mut self, text: QString) -> QString {
-        self.with_app_mut(|app| app.copy_text_to_clipboard(text))
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
+        self.with_app(|app| app.copy_text_to_clipboard_json(&text.to_string()))
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json())
+            .into()
     }
 
     // ── Issue #757 评论 5818193510 第 4 点：冲突列表/预览/解决动作 ──
@@ -928,8 +940,8 @@ impl SyncBackend {
         };
         let json: QString = envelope.to_json_string().into();
         if envelope.success {
-            self.sync_status_changed();
-            self.sync_action_completed();
+            self.sync_status_changed_pending.set(true);
+            self.sync_action_completed_pending.set(true);
             // Issue #762 评论 5826175490 / 5828791004：resolve 成功后冲突状态变化，刷新全局冲突状态。
             self.refresh_sync_conflict_state();
             // Issue #757 评论 5819894306 第 2 点：take_remote 的 BothChanged 原子替换
@@ -938,7 +950,7 @@ impl SyncBackend {
             // 链路重载。keep_local / mark_merged 不替换/删除 live 正文，不需要此信号。
             // 只在 take_remote 且 applied_live=true 时发（#757 评论 5820327136 第 1 点）。
             if action == "take_remote" && applied_live {
-                self.sync_content_applied();
+                self.sync_content_applied_pending.set(true);
             }
         }
         json
@@ -1005,7 +1017,7 @@ impl SyncBackend {
             self.current_sync_conflict_fingerprint = new_fingerprint;
         }
         if count_changed || fingerprint_changed {
-            self.sync_conflicts_changed();
+            self.sync_conflicts_changed_pending.set(true);
         }
     }
 
@@ -1214,7 +1226,7 @@ impl AppBackend {
     // AppBackend::perform_sync_diagnostics
     pub(crate) fn perform_sync_diagnostics(
         &mut self,
-        sync_qptr: Option<QPointer<SyncBackend>>,
+        sync_ui: Option<SyncUiRef>,
     ) -> QString {
         self.debug_log("sync", "perform_sync_diagnostics_start", "");
         let data_root = self.current_data_root.clone();
@@ -1323,8 +1335,7 @@ impl AppBackend {
         // Issue #729 评论 5763441474：捕获 data_root 用于回调身份校验。
         let data_root_capture = data_root.clone();
 
-        let app_qptr = QPointer::from(&*self);
-        let callback = sync_operations::make_outcome_callback(app_qptr, sync_qptr);
+        let callback = sync_operations::make_outcome_callback(sync_ui);
 
         let op_id_capture = op_id.clone();
         thread::spawn(move || {
@@ -1824,4 +1835,347 @@ mod sync_conflict_fingerprint_tests {
             ""
         );
     }
+}
+
+
+impl qobject::SyncBackend {
+    /// 把业务层记账的 pending 信号一次性发出去。
+    fn flush_pending(mut self: Pin<&mut Self>) {
+        let rust = self.rust();
+        let config = rust.sync_config_changed_pending.replace(false);
+        let action = rust.sync_action_completed_pending.replace(false);
+        let status = rust.sync_status_changed_pending.replace(false);
+        let content = rust.sync_content_applied_pending.replace(false);
+        let conflicts = rust.sync_conflicts_changed_pending.replace(false);
+        if config {
+            self.as_mut().sync_config_changed();
+        }
+        if action {
+            self.as_mut().sync_action_completed();
+        }
+        if status {
+            self.as_mut().sync_status_changed();
+        }
+        if content {
+            self.as_mut().sync_content_applied();
+        }
+        if conflicts {
+            self.as_mut().sync_conflicts_changed();
+        }
+    }
+
+    fn sync_enabled(&self) -> bool {
+        self.rust().sync_enabled()
+    }
+
+    fn sync_backend_type(&self) -> qobject::QString {
+        let text: String = self.rust().sync_backend_type().into();
+        text.into()
+    }
+
+    fn sync_remote_url(&self) -> qobject::QString {
+        let text: String = self.rust().sync_remote_url().into();
+        text.into()
+    }
+
+    fn sync_branch(&self) -> qobject::QString {
+        let text: String = self.rust().sync_branch().into();
+        text.into()
+    }
+
+    fn sync_auto_sync(&self) -> bool {
+        self.rust().sync_auto_sync()
+    }
+
+    fn sync_interval(&self) -> u32 {
+        self.rust().sync_interval()
+    }
+
+    fn sync_username(&self) -> qobject::QString {
+        let text: String = self.rust().sync_username().into();
+        text.into()
+    }
+
+    fn has_sync_token(&self) -> bool {
+        self.rust().has_sync_token()
+    }
+
+    fn sync_operation_state(&self) -> qobject::QString {
+        let text: String = self.rust().sync_operation_state().into();
+        text.into()
+    }
+
+    fn last_sync_report(&self) -> qobject::QString {
+        let text: String = self.rust().last_sync_report().into();
+        text.into()
+    }
+
+    fn last_full_sync_state(&self) -> qobject::QString {
+        let text: String = self.rust().last_full_sync_state().into();
+        text.into()
+    }
+
+    fn sync_status(&self) -> qobject::QString {
+        let text: String = self.rust().sync_status().into();
+        text.into()
+    }
+
+    fn sync_in_progress(&self) -> bool {
+        self.rust().sync_in_progress()
+    }
+
+    fn sync_can_run(&self) -> bool {
+        self.rust().sync_can_run()
+    }
+
+    fn manual_sync_pending(&self) -> bool {
+        self.rust().manual_sync_pending()
+    }
+
+    fn last_manual_sync_request(&self) -> qobject::QString {
+        let text: String = self.rust().last_manual_sync_request().into();
+        text.into()
+    }
+
+    fn sync_block_reason(&self) -> qobject::QString {
+        let text: String = self.rust().sync_block_reason().into();
+        text.into()
+    }
+
+    fn sync_chapter_changes_json(&self) -> qobject::QString {
+        let text: String = self.rust().sync_chapter_changes_json().into();
+        text.into()
+    }
+
+    fn sync_conflict_count(&self) -> u32 {
+        self.rust().sync_conflict_count()
+    }
+
+    fn set_sync_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_sync_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_sync_backend_type(mut self: Pin<&mut Self>, value: qobject::QString) {
+        let value: String = value.into();
+        self.as_mut().rust_mut().set_sync_backend_type(QString::from(value.as_str()));
+        self.as_mut().flush_pending();
+    }
+
+    fn set_sync_remote_url(mut self: Pin<&mut Self>, value: qobject::QString) {
+        let value: String = value.into();
+        self.as_mut().rust_mut().set_sync_remote_url(QString::from(value.as_str()));
+        self.as_mut().flush_pending();
+    }
+
+    fn set_sync_branch(mut self: Pin<&mut Self>, value: qobject::QString) {
+        let value: String = value.into();
+        self.as_mut().rust_mut().set_sync_branch(QString::from(value.as_str()));
+        self.as_mut().flush_pending();
+    }
+
+    fn set_sync_auto_sync(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_sync_auto_sync(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_sync_interval(mut self: Pin<&mut Self>, value: u32) {
+        self.as_mut().rust_mut().set_sync_interval(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_sync_username(mut self: Pin<&mut Self>, value: qobject::QString) {
+        let value: String = value.into();
+        self.as_mut().rust_mut().set_sync_username(QString::from(value.as_str()));
+        self.as_mut().flush_pending();
+    }
+
+    fn set_sync_status(mut self: Pin<&mut Self>, value: qobject::QString) {
+        let value: String = value.into();
+        self.as_mut().rust_mut().set_sync_status(QString::from(value.as_str()));
+        self.as_mut().flush_pending();
+    }
+
+    fn set_sync_token(mut self: Pin<&mut Self>, token: qobject::QString) {
+        let token: String = token.into();
+        self.as_mut().rust_mut().set_sync_token(QString::from(token.as_str()));
+        self.as_mut().flush_pending();
+    }
+
+    fn load_sync_config(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().load_sync_config();
+        self.as_mut().flush_pending();
+    }
+
+    fn save_sync_config(mut self: Pin<&mut Self>) -> bool {
+        let result = self.as_mut().rust_mut().save_sync_config();
+        self.as_mut().flush_pending();
+        result
+    }
+
+    fn perform_sync_dry_run(mut self: Pin<&mut Self>) -> qobject::QString {
+        let text: String = self.as_mut().rust_mut().perform_sync_dry_run().into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn record_manual_sync_request(mut self: Pin<&mut Self>, source: qobject::QString) -> qobject::QString {
+        let source: String = source.into();
+        let text: String = self.as_mut().rust_mut().record_manual_sync_request(QString::from(source.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn perform_sync(mut self: Pin<&mut Self>, source: qobject::QString, request_id: qobject::QString) -> qobject::QString {
+        let source: String = source.into();
+        let request_id: String = request_id.into();
+        let text: String = self.as_mut().rust_mut().perform_sync(QString::from(source.as_str()), QString::from(request_id.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn auto_sync_due(mut self: Pin<&mut Self>, trigger: qobject::QString) -> bool {
+        let trigger: String = trigger.into();
+        let result = self.as_mut().rust_mut().auto_sync_due(QString::from(trigger.as_str()));
+        self.as_mut().flush_pending();
+        result
+    }
+
+    fn has_pending_sync_mutations(&self) -> bool {
+        let result = self.rust().has_pending_sync_mutations();
+        result
+    }
+
+    fn start_auto_sync(mut self: Pin<&mut Self>, trigger: qobject::QString) -> qobject::QString {
+        let trigger: String = trigger.into();
+        let text: String = self.as_mut().rust_mut().start_auto_sync(QString::from(trigger.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn take_pending_handoff(mut self: Pin<&mut Self>) -> bool {
+        let result = self.as_mut().rust_mut().take_pending_handoff();
+        self.as_mut().flush_pending();
+        result
+    }
+
+    fn perform_sync_diagnostics(mut self: Pin<&mut Self>) -> qobject::QString {
+        let text: String = self.as_mut().rust_mut().perform_sync_diagnostics().into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn open_workspace_dir(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().open_workspace_dir();
+        self.as_mut().flush_pending();
+    }
+
+    fn copy_text_to_clipboard(mut self: Pin<&mut Self>, text: qobject::QString) -> qobject::QString {
+        let text: String = text.into();
+        let text: String = self.as_mut().rust_mut().copy_text_to_clipboard(QString::from(text.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn list_sync_conflicts(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString) -> qobject::QString {
+        let target_kind: String = target_kind.into();
+        let project_id: String = project_id.into();
+        let text: String = self.as_mut().rust_mut().list_sync_conflicts(QString::from(target_kind.as_str()), QString::from(project_id.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn list_all_sync_conflicts(mut self: Pin<&mut Self>) -> qobject::QString {
+        let text: String = self.as_mut().rust_mut().list_all_sync_conflicts().into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn load_sync_conflict_preview(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString, path: qobject::QString) -> qobject::QString {
+        let target_kind: String = target_kind.into();
+        let project_id: String = project_id.into();
+        let path: String = path.into();
+        let text: String = self.as_mut().rust_mut().load_sync_conflict_preview(QString::from(target_kind.as_str()), QString::from(project_id.as_str()), QString::from(path.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn resolve_conflict_keep_local(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString, path: qobject::QString) -> qobject::QString {
+        let target_kind: String = target_kind.into();
+        let project_id: String = project_id.into();
+        let path: String = path.into();
+        let text: String = self.as_mut().rust_mut().resolve_conflict_keep_local(QString::from(target_kind.as_str()), QString::from(project_id.as_str()), QString::from(path.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn resolve_conflict_take_remote(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString, path: qobject::QString) -> qobject::QString {
+        let target_kind: String = target_kind.into();
+        let project_id: String = project_id.into();
+        let path: String = path.into();
+        let text: String = self.as_mut().rust_mut().resolve_conflict_take_remote(QString::from(target_kind.as_str()), QString::from(project_id.as_str()), QString::from(path.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn resolve_conflict_mark_merged(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString, path: qobject::QString) -> qobject::QString {
+        let target_kind: String = target_kind.into();
+        let project_id: String = project_id.into();
+        let path: String = path.into();
+        let text: String = self.as_mut().rust_mut().resolve_conflict_mark_merged(QString::from(target_kind.as_str()), QString::from(project_id.as_str()), QString::from(path.as_str())).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+}
+
+/// Qt 侧同步回投口：把后台结果排队回主线程。
+struct QtSyncUiNotifier {
+    thread: cxx_qt::CxxQtThread<qobject::SyncBackend>,
+}
+
+impl sync_operations::SyncUiNotifier for QtSyncUiNotifier {
+    fn target_progress(&self) {
+        if let Err(error) = self.thread.queue(move |mut object| {
+            object.as_mut().rust_mut().handle_sync_target_progress();
+            object.as_mut().flush_pending();
+        }) {
+            log::debug!("[sync] 进度回投失败：{error}");
+        }
+    }
+
+    fn core_attempt_started(&self, operation_id: &str) {
+        let operation_id = operation_id.to_string();
+        if let Err(error) = self.thread.queue(move |mut object| {
+            object
+                .as_mut()
+                .rust_mut()
+                .mark_core_attempt_started(&operation_id);
+            object.as_mut().flush_pending();
+        }) {
+            log::debug!("[sync] Core 尝试开始回投失败：{error}");
+        }
+    }
+
+    fn outcome(&self, outcome: SyncTaskOutcome) {
+        if let Err(error) = self.thread.queue(move |mut object| {
+            object.as_mut().rust_mut().handle_outcome(outcome);
+            object.as_mut().flush_pending();
+        }) {
+            log::debug!("[sync] 终态回投失败：{error}");
+        }
+    }
+}
+
+/// 从 Rust 侧创建 QObject 并接上 Qt 线程回投口。
+pub(crate) fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::SyncBackend> {
+    let mut backend = qobject::sync_backend_new();
+    {
+        let mut pin = backend.pin_mut();
+        let thread = cxx_qt::Threading::qt_thread(&*pin);
+        pin.as_mut().rust_mut().app = app;
+        pin.as_mut().rust_mut().sync_ui =
+            Some(std::sync::Arc::new(QtSyncUiNotifier { thread }));
+    }
+    backend
 }

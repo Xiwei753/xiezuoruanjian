@@ -9,17 +9,17 @@ impl AppBackend {
         &mut self,
         trigger: &str,
         silent_success: bool,
-        sync_qptr: Option<QPointer<SyncBackend>>,
+        sync_ui: Option<SyncUiRef>,
         force_sync: bool,
     ) -> QString {
-        self.perform_sync_internal_with_id(trigger, silent_success, sync_qptr, None, force_sync)
+        self.perform_sync_internal_with_id(trigger, silent_success, sync_ui, None, force_sync)
     }
 
     pub(super) fn perform_sync_internal_with_id(
         &mut self,
         trigger: &str,
         silent_success: bool,
-        sync_qptr: Option<QPointer<SyncBackend>>,
+        sync_ui: Option<SyncUiRef>,
         operation_id: Option<String>,
         force_sync: bool,
     ) -> QString {
@@ -299,45 +299,26 @@ impl AppBackend {
         // Issue #729 评论 5763441474：捕获 data_root 用于回调身份校验。
         let data_root_capture = data_root.clone();
 
-        let app_qptr = QPointer::from(&*self);
         // Issue #762 评论 5826175490 第 5 点：target progress 回调通道。
         // 通道主体在 sync_bridge（SyncTargetProgressOutcome + make_target_progress_callback），
         // 这里只提供"回到主线程做什么"：queued_callback 包 QPointer<SyncBackend>，
         // 每个 target 完成后投递回主线程调 handle_sync_target_progress 刷新全局冲突数。
         // 平台同步线程不再等最终 FullSyncResult 才刷新冲突。
-        let progress_qptr = sync_qptr.clone();
         let progress_callback: Option<writer_core::sync::full_sync::SyncProgressCallback> =
-            progress_qptr.as_ref().map(|sq| {
-                let sq = sq.clone();
-                let main_thread_cb = qmetaobject::queued_callback(move |_progress| {
-                    sq.as_pinned().map(|this| {
-                        let mut this = this.borrow_mut();
-                        this.handle_sync_target_progress();
-                    });
-                });
-                crate::sync_bridge::make_target_progress_callback(move |progress| {
-                    main_thread_cb(progress);
+            sync_ui.as_ref().map(|ui| {
+                let ui = ui.clone();
+                crate::sync_bridge::make_target_progress_callback(move |_progress| {
+                    ui.target_progress();
                 })
             });
         let core_attempt_op_id = op_id.clone();
-        let core_attempt_callback: Box<dyn Fn(()) + Send> =
-            if let Some(sync_qptr) = sync_qptr.clone() {
-                Box::new(qmetaobject::queued_callback(move |_result: ()| {
-                    sync_qptr.as_pinned().map(|this| {
-                        let mut this = this.borrow_mut();
-                        this.mark_core_attempt_started(&core_attempt_op_id);
-                    });
-                }))
-            } else {
-                let app_qptr = app_qptr.clone();
-                Box::new(qmetaobject::queued_callback(move |_result: ()| {
-                    app_qptr.as_pinned().map(|this| {
-                        let mut this = this.borrow_mut();
-                        this.mark_sync_core_attempt_started(&core_attempt_op_id);
-                    });
-                }))
-            };
-        let callback = make_outcome_callback(app_qptr, sync_qptr);
+        let core_attempt_callback: Box<dyn Fn(()) + Send> = match sync_ui.clone() {
+            Some(ui) => Box::new(move |_result: ()| ui.core_attempt_started(&core_attempt_op_id)),
+            None => Box::new(move |_result: ()| {
+                log::debug!("[sync] 无 UI 通道，忽略 core attempt 事件");
+            }),
+        };
+        let callback = make_outcome_callback(sync_ui);
 
         let op_id_capture = op_id.clone();
         thread::spawn(move || {

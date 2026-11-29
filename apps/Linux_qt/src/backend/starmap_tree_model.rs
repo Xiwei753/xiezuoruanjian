@@ -1,9 +1,9 @@
 // =============================================================================
-// starmap_tree_model.rs — 星图导航树 QAbstractItemModel
+// starmap_tree_model.rs — 星图导航树数据源
 // =============================================================================
 //
 // 层级：Linux_qt 平台端（Rust ↔ Qt 桥接层）
-// 职责：给 StarMapNavigationTree.qml 的 Qt 6.8 原生 TreeView 提供树模型：
+// 职责：给 StarMapNavigationTree.qml 提供导航树数据：
 //   - 根层只来自当前工作区传入的 rootStarmapId，不再混入其它独立星图；
 //   - 子层在该星图第一次展开时调用 `get_starmap_graph_json()`，把 Embed /
 //     旧 Portal 实例和普通节点都转成子行；
@@ -12,23 +12,64 @@
 //
 // 边界：
 //   - 模型只读 Core 数据，不缓存第二套星图业务状态；新建 / 重命名 / 删除仍由
-//     Workspace 调 starmapBackend 完成，成功后调用 refresh()/set_starmap_title()。
+//     Workspace 调 starmapBackend 完成，成功后调用 refresh()。
 //   - 层级不设人为上限；每次展开只懒加载当前分支的下一层。
+//   - QML 自己用 `visible_rows_json()` 的扁平数组喂 ListView，不使用 Qt 模型
+//     基类；这里只保留普通 QObject 的六个业务方法。
 // =============================================================================
 
 use super::*;
-use cpp::cpp;
-use qmetaobject::{QAbstractItemModel, QModelIndex};
+use crate::backend::AppRef;
+use cxx_qt::CxxQtType;
+use cxx_qt_lib::QString;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_void, CString};
+use std::pin::Pin;
 use writer_core::api::types::{StarMapGraphDto, StarMapMetaDto};
 
-cpp! {{
-    #include <QtCore/QMetaObject>
-    #include <QtCore/QObject>
-    #include <QtCore/QVariant>
-}}
+fn qstring(value: &str) -> qmetaobject::QString {
+    qmetaobject::QString::from(value)
+}
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "starmap_tree_model_new"]
+        fn make_unique() -> UniquePtr<StarmapTreeModel>;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        type StarmapTreeModel = super::StarmapTreeModelRust;
+
+        #[qsignal]
+        fn load_failed(self: Pin<&mut StarmapTreeModel>, message: QString);
+
+        /// 设置当前工作区根星图。切到另一个根会丢弃旧根的行与展开状态。
+        #[qinvokable]
+        fn set_root_starmap_id(self: Pin<&mut StarmapTreeModel>, root_starmap_id: &QString);
+        /// 重新读取根星图；成功返回 true，失败发 `load_failed` 并保留当前树。
+        #[qinvokable]
+        fn refresh(self: Pin<&mut StarmapTreeModel>) -> bool;
+        #[qinvokable]
+        fn ensure_children_loaded(self: &StarmapTreeModel, route_key: &QString) -> bool;
+        /// 当前已展开的可导航 routeKey 列表（JSON 数组），刷新后恢复分支使用。
+        #[qinvokable]
+        fn expanded_keys_json(self: &StarmapTreeModel) -> QString;
+        /// 按当前展开状态深度优先展开的扁平行快照（JSON 数组）。
+        #[qinvokable]
+        fn visible_rows_json(self: &StarmapTreeModel) -> QString;
+        #[qinvokable]
+        fn set_expanded(self: &StarmapTreeModel, route_key: &QString, expanded: bool);
+    }
+}
 
 const ROLE_TITLE: i32 = 257;
 const ROLE_STARMAP_ID: i32 = 258;
@@ -131,7 +172,6 @@ impl RowKind {
 }
 
 struct TreeRow {
-    parent: Option<usize>,
     title: String,
     /// 打开这一行后实际进入的星图 ID。
     starmap_id: String,
@@ -181,8 +221,6 @@ struct TreeState {
     root_ids: Vec<usize>,
     /// 只索引可导航画布（root / embed / portal），普通节点不能进入。
     index_by_route: HashMap<String, usize>,
-    /// 所有行（含普通节点）的对象键索引，用于选中恢复。
-    index_by_object: HashMap<String, usize>,
     titles: HashMap<String, String>,
     /// 当前工作区唯一的根星图 ID。
     root_starmap_id: String,
@@ -198,80 +236,49 @@ struct ChildSpec {
     revision: u64,
 }
 
-#[allow(non_snake_case)]
-#[derive(QObject, Default)]
-pub struct StarmapTreeModel {
-    base: qt_base_class!(trait QAbstractItemModel),
-
-    set_backend_ref: qt_method!(fn(&mut self, backend: QVariant)),
-    /// 设置当前工作区根星图。只构造这一棵根树，不混入其它独立根。
-    set_root_starmap_id: qt_method!(fn(&mut self, root_starmap_id: QString)),
-    refresh: qt_method!(fn(&self)),
-    ensure_children_loaded: qt_method!(fn(&self, route_key: QString) -> bool),
-    index_for_route:
-        qt_method!(fn(&self, root_starmap_id: QString, segments_json: QString) -> QModelIndex),
-    /// 用完整 routeKey 找回行并懒加载路径；刷新后恢复展开状态使用。
-    index_for_key: qt_method!(fn(&self, route_key: QString) -> QModelIndex),
-    /// 用 objectKey 找回行（含普通节点），刷新后恢复选中对象使用。
-    index_for_object_key: qt_method!(fn(&self, object_key: QString) -> QModelIndex),
-    route_key_of: qt_method!(fn(&self, index: QModelIndex) -> QString),
-    object_key_of: qt_method!(fn(&self, index: QModelIndex) -> QString),
-    /// 当前已展开的可导航 routeKey 列表（JSON 数组），刷新后恢复分支使用。
-    expanded_keys_json: qt_method!(fn(&self) -> QString),
-    /// 按当前展开状态深度优先展开的扁平行快照（JSON 数组）。
-    /// QML 左栏据此手绘静态目录，不再用 TreeView 的 delegate 几何。
-    visible_rows_json: qt_method!(fn(&self) -> QString),
-    set_expanded: qt_method!(fn(&self, route_key: QString, expanded: bool)),
-    set_starmap_title: qt_method!(fn(&self, starmap_id: QString, title: QString)),
-    remove_starmap: qt_method!(fn(&self, starmap_id: QString)),
-
-    /// StarMapBackend 的 QObject 指针。QML 在组件完成时注入；为空时模型只是空树。
-    backend_ptr: usize,
+/// 星图导航树业务状态：不再依赖 Qt 模型基类，QML 用扁平 JSON 渲染。
+#[derive(Default)]
+pub struct StarmapTreeModelRust {
+    app: AppRef,
     state: RefCell<TreeState>,
 }
 
-impl StarmapTreeModel {
-    fn set_backend_ref(&mut self, backend: QVariant) {
-        let ptr = cpp!(unsafe [backend as "QVariant"] -> *mut c_void as "QObject*" {
-            return backend.value<QObject*>();
-        });
-        self.backend_ptr = ptr as usize;
+impl StarmapTreeModelRust {
+    pub(crate) fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::StarmapTreeModel> {
+        let mut backend = qobject::starmap_tree_model_new();
+        backend.pin_mut().rust_mut().app = app;
+        backend
     }
 
-    fn call_backend_json(&self, method: &str, arg: Option<&str>) -> Option<String> {
-        if self.backend_ptr == 0 {
-            return None;
-        }
-        let obj = self.backend_ptr as *mut c_void;
-        let method_name = CString::new(method).ok()?;
-        let method_ptr = method_name.as_ptr();
-        let result: QString = match arg {
-            Some(value) => {
-                let arg_value = QString::from(value);
-                cpp!(unsafe [
-                    obj as "QObject*",
-                    method_ptr as "const char*",
-                    arg_value as "QString"
-                ] -> QString as "QString" {
-                    QString out;
-                    bool ok = QMetaObject::invokeMethod(
-                        obj, method_ptr, Qt::DirectConnection,
-                        Q_RETURN_ARG(QString, out), Q_ARG(QString, arg_value));
-                    return ok ? out : QString();
-                })
-            }
-            None => cpp!(unsafe [
-                obj as "QObject*",
-                method_ptr as "const char*"
-            ] -> QString as "QString" {
-                QString out;
-                bool ok = QMetaObject::invokeMethod(
-                    obj, method_ptr, Qt::DirectConnection,
-                    Q_RETURN_ARG(QString, out));
-                return ok ? out : QString();
-            }),
+    /// 读取星图元信息 / 图内容的统一入口：把 `AppBorrowError` 转成可展示的错误。
+    fn starmap_json(&self, starmap_id: &str) -> Result<String, String> {
+        self.app
+            .with_app(|app| app.get_starmap_json(qstring(starmap_id)))
+            .map(|value| value.to_string())
+            .map_err(|_| "星图后端不可用".to_string())
+    }
+
+    fn starmap_graph_json(&self, starmap_id: &str) -> Result<String, String> {
+        self.app
+            .with_app(|app| app.get_starmap_graph_json(qstring(starmap_id)))
+            .map(|value| value.to_string())
+            .map_err(|_| "星图后端不可用".to_string())
+    }
+
+    fn envelope_error_message(raw: &str) -> String {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+            let text = raw.trim();
+            return if text.is_empty() {
+                "星图读取失败".to_string()
+            } else {
+                text.to_string()
+            };
         };
-        Some(result.to_string())
+        ["rawError", "message", "errorCode"]
+            .iter()
+            .find_map(|key| value.get(*key).and_then(serde_json::Value::as_str))
+            .map(str::to_string)
+            .unwrap_or_else(|| "星图读取失败".to_string())
     }
 
     fn envelope_data(raw: &str) -> Option<serde_json::Value> {
@@ -286,7 +293,7 @@ impl StarmapTreeModel {
         if let Some(title) = self.state.borrow().titles.get(starmap_id) {
             return Some(title.clone());
         }
-        let raw = self.call_backend_json("get_starmap_json", Some(starmap_id))?;
+        let raw = self.starmap_json(starmap_id).ok()?;
         let data = Self::envelope_data(&raw)?;
         let meta: StarMapMetaDto = serde_json::from_value(data).ok()?;
         let title = meta.title;
@@ -297,129 +304,25 @@ impl StarmapTreeModel {
         Some(title)
     }
 
-    fn index_for_node(&self, node_id: usize) -> QModelIndex {
-        let row_index = {
-            let state = self.state.borrow();
-            let Some(row) = state.rows.get(node_id) else {
-                return QModelIndex::default();
-            };
-            match row.parent {
-                Some(parent_id) => state
-                    .rows
-                    .get(parent_id)
-                    .and_then(|parent| parent.children.iter().position(|id| *id == node_id))
-                    .map_or(-1, |row| row as i32),
-                None => state
-                    .root_ids
-                    .iter()
-                    .position(|id| *id == node_id)
-                    .map_or(-1, |row| row as i32),
-            }
-        };
-        if row_index < 0 {
-            return QModelIndex::default();
-        }
-        // QModelIndex 不保存父指针；父子关系由 model->parent() 反查。
-        self.create_index(row_index, 0, node_id)
-    }
-
     fn node_at_route(&self, key: &str) -> Option<usize> {
         self.state.borrow().index_by_route.get(key).copied()
     }
 
     /// 准确的三态判断。未探测时读取一次真实 graph，只缓存“有/无子项”，
     /// 不插入子行；子行仍在用户展开时懒加载。普通节点永远不可展开。
-    fn row_has_children(&self, node_id: usize) -> bool {
-        let (state, starmap_id, kind) = {
-            let state = self.state.borrow();
-            let Some(row) = state.rows.get(node_id) else {
-                return false;
-            };
-            (row.children_state, row.starmap_id.clone(), row.kind)
-        };
-        if kind == RowKind::Node {
-            return false;
-        }
-        match state {
-            ChildrenState::Present => true,
-            ChildrenState::Empty => false,
-            ChildrenState::Unknown => {
-                let Some(specs) = self.load_child_specs(&starmap_id) else {
-                    // 读取失败时保留 Unknown 并临时显示箭头，允许用户重试；
-                    // 不能把一次后端失败缓存成“确定为空”。
-                    return true;
-                };
-                let present = !specs.is_empty();
-                if let Ok(mut state) = self.state.try_borrow_mut() {
-                    if let Some(row) = state.rows.get_mut(node_id) {
-                        row.children_state = if present {
-                            ChildrenState::Present
-                        } else {
-                            ChildrenState::Empty
-                        };
-                    }
-                }
-                present
-            }
-        }
-    }
-
-    fn row_for_index(&self, index: QModelIndex) -> Option<usize> {
-        if !index.is_valid() {
-            return None;
-        }
-        let node_id = index.id();
-        self.state.borrow().rows.get(node_id).map(|_| node_id)
-    }
-
-    fn refresh_internal(&self) {
+    /// 重新读取当前根星图。成功才替换整棵树；同一根读取失败保留现有树并把
+    /// 错误抛给 `load_failed`，避免一次读取失败就把目录清空。
+    fn refresh_internal(&self) -> Result<(), String> {
         let root_id = self.state.borrow().root_starmap_id.clone();
-        let root_meta: Option<StarMapMetaDto> = if root_id.is_empty() {
-            None
-        } else {
-            self.call_backend_json("get_starmap_json", Some(&root_id))
-                .as_deref()
-                .and_then(Self::envelope_data)
-                .and_then(|data| serde_json::from_value(data).ok())
-        };
-
-        self.begin_reset_model();
-        {
-            let mut state = self.state.borrow_mut();
-            state.rows.clear();
-            state.root_ids.clear();
-            state.index_by_route.clear();
-            state.index_by_object.clear();
-            state.titles.clear();
-            if let Some(meta) = root_meta {
-                let node_id = state.rows.len();
-                let root_id = meta.starmap_id;
-                let root_route_key = route_key(&root_id, &[]);
-                let root_object_key = object_key(&root_route_key, RowKind::Root, &root_id);
-                state.titles.insert(root_id.clone(), meta.title.clone());
-                state.rows.push(TreeRow {
-                    parent: None,
-                    title: meta.title,
-                    starmap_id: root_id.clone(),
-                    root_starmap_id: root_id.clone(),
-                    segments: Vec::new(),
-                    parent_starmap_id: String::new(),
-                    kind: RowKind::Root,
-                    object_id: root_id.clone(),
-                    asset_id: root_id.clone(),
-                    object_key: root_object_key.clone(),
-                    revision: meta.updated_at,
-                    depth: 0,
-                    children: Vec::new(),
-                    children_state: ChildrenState::Unknown,
-                    expanded: false,
-                });
-                state.root_ids.push(node_id);
-                state.index_by_route.insert(root_route_key, node_id);
-                state.index_by_object.insert(root_object_key, node_id);
-            }
+        if root_id.is_empty() {
+            self.reset_tree(None);
+            return Ok(());
         }
-        self.end_reset_model();
+        let raw = self.starmap_json(&root_id)?;
+        let data = Self::envelope_data(&raw).ok_or_else(|| Self::envelope_error_message(&raw))?;
+        let meta: StarMapMetaDto =
+            serde_json::from_value(data).map_err(|error| format!("星图元信息解析失败：{error}"))?;
+        self.reset_tree(Some(meta));
 
         // 打开当前根星图后直接展开根行并插入真实子项；普通节点也在这时
         // 出现在左栏，而不是等到用户先点一次展开箭头。
@@ -433,13 +336,48 @@ impl StarmapTreeModel {
         if !root_key.is_empty() {
             self.ensure_children_loaded_internal(&root_key);
         }
+        Ok(())
+    }
+
+    fn reset_tree(&self, root_meta: Option<StarMapMetaDto>) {
+        let mut state = self.state.borrow_mut();
+        state.rows.clear();
+        state.root_ids.clear();
+        state.index_by_route.clear();
+        state.titles.clear();
+        let Some(meta) = root_meta else {
+            return;
+        };
+        let node_id = state.rows.len();
+        let root_id = meta.starmap_id;
+        let root_route_key = route_key(&root_id, &[]);
+        let root_object_key = object_key(&root_route_key, RowKind::Root, &root_id);
+        state.titles.insert(root_id.clone(), meta.title.clone());
+        state.rows.push(TreeRow {
+            title: meta.title,
+            starmap_id: root_id.clone(),
+            root_starmap_id: root_id.clone(),
+            segments: Vec::new(),
+            parent_starmap_id: String::new(),
+            kind: RowKind::Root,
+            object_id: root_id.clone(),
+            asset_id: root_id.clone(),
+            object_key: root_object_key,
+            revision: meta.updated_at,
+            depth: 0,
+            children: Vec::new(),
+            children_state: ChildrenState::Unknown,
+            expanded: false,
+        });
+        state.root_ids.push(node_id);
+        state.index_by_route.insert(root_route_key, node_id);
     }
 
     fn load_child_specs(&self, starmap_id: &str) -> Option<Vec<ChildSpec>> {
         let container_starmap_id = starmap_id.to_string();
-        self.call_backend_json("get_starmap_graph_json", Some(starmap_id))
-            .as_deref()
-            .and_then(Self::envelope_data)
+        let raw = self.starmap_graph_json(starmap_id).ok()?;
+        Self::envelope_data(&raw)
+            .as_ref()
             .and_then(|data| data.get("graph").cloned())
             .and_then(|graph| serde_json::from_value::<StarMapGraphDto>(graph).ok())
             .map(|graph| {
@@ -565,15 +503,10 @@ impl StarmapTreeModel {
                 row.children_state = ChildrenState::Empty;
             }
             drop(state);
-            let index = self.index_for_node(node_id);
-            self.data_changed(index, index);
             return true;
         }
 
         let parent_route_key = route_key(&root_starmap_id, &segments);
-        let parent_index = self.index_for_node(node_id);
-        let child_count = specs.len() as i32;
-        self.begin_insert_rows(parent_index, 0, child_count - 1);
         {
             let mut state = self.state.borrow_mut();
             let mut child_ids = Vec::with_capacity(specs.len());
@@ -586,7 +519,6 @@ impl StarmapTreeModel {
                 let child_route_key = route_key(&root_starmap_id, &child_segments);
                 let child_object_key = object_key(&parent_route_key, spec.kind, &spec.object_id);
                 state.rows.push(TreeRow {
-                    parent: Some(node_id),
                     title: spec.title,
                     starmap_id: spec.starmap_id,
                     root_starmap_id: root_starmap_id.clone(),
@@ -609,7 +541,6 @@ impl StarmapTreeModel {
                 if spec.kind.is_navigable() {
                     state.index_by_route.insert(child_route_key, child_id);
                 }
-                state.index_by_object.insert(child_object_key, child_id);
                 child_ids.push(child_id);
             }
             if let Some(row) = state.rows.get_mut(node_id) {
@@ -619,311 +550,36 @@ impl StarmapTreeModel {
                 // 该行；展开状态必须由 QML 的 expand/collapse 动作显式同步。
             }
         }
-        self.end_insert_rows();
-        let index = self.index_for_node(node_id);
-        self.data_changed(index, index);
         true
     }
 }
 
-impl QAbstractItemModel for StarmapTreeModel {
-    fn index(&self, row: i32, column: i32, parent: QModelIndex) -> QModelIndex {
-        if row < 0 || column < 0 {
-            return QModelIndex::default();
-        }
-        let node_id = if parent.is_valid() {
-            let parent_id = parent.id();
-            let state = self.state.borrow();
-            let Some(parent_row) = state.rows.get(parent_id) else {
-                return QModelIndex::default();
-            };
-            parent_row.children.get(row as usize).copied()
-        } else {
-            self.state.borrow().root_ids.get(row as usize).copied()
-        };
-        match node_id {
-            Some(id) => self.create_index(row, column, id),
-            None => QModelIndex::default(),
-        }
-    }
-
-    fn parent(&self, index: QModelIndex) -> QModelIndex {
-        let Some(node_id) = self.row_for_index(index) else {
-            return QModelIndex::default();
-        };
-        let parent_id = {
-            let state = self.state.borrow();
-            state.rows.get(node_id).and_then(|row| row.parent)
-        };
-        match parent_id {
-            Some(parent_id) => self.index_for_node(parent_id),
-            None => QModelIndex::default(),
-        }
-    }
-
-    fn row_count(&self, parent: QModelIndex) -> i32 {
-        if !parent.is_valid() {
-            return self.state.borrow().root_ids.len() as i32;
-        }
-        let parent_id = parent.id();
-        self.state
-            .borrow()
-            .rows
-            .get(parent_id)
-            .map_or(0, |row| row.children.len() as i32)
-    }
-
-    fn column_count(&self, _parent: QModelIndex) -> i32 {
-        1
-    }
-
-    fn data(&self, index: QModelIndex, role: i32) -> QVariant {
-        let Some(node_id) = self.row_for_index(index) else {
-            return QVariant::default();
-        };
-        if role == ROLE_HAS_CHILDREN {
-            return QVariant::from(self.row_has_children(node_id));
-        }
-        let state = self.state.borrow();
-        let Some(row) = state.rows.get(node_id) else {
-            return QVariant::default();
-        };
-        match role {
-            QT_DISPLAY_ROLE | QT_EDIT_ROLE => QVariant::from(QString::from(row.title.as_str())),
-            ROLE_TITLE => QVariant::from(QString::from(row.title.as_str())),
-            ROLE_STARMAP_ID => QVariant::from(QString::from(row.starmap_id.as_str())),
-            ROLE_ROOT_STARMAP_ID => QVariant::from(QString::from(row.root_starmap_id.as_str())),
-            ROLE_ROUTE_SEGMENTS => QVariant::from(QString::from(segments_json(&row.segments))),
-            ROLE_ROUTE_KEY => QVariant::from(QString::from(row.route_key())),
-            ROLE_EXPANDED => QVariant::from(row.expanded),
-            ROLE_ROW_KIND => QVariant::from(QString::from(row.kind.as_str())),
-            ROLE_PARENT_STARMAP_ID => QVariant::from(QString::from(row.parent_starmap_id.as_str())),
-            ROLE_INSTANCE_ID => QVariant::from(QString::from(row.instance_id())),
-            ROLE_NODE_ID => QVariant::from(QString::from(row.node_id())),
-            ROLE_REVISION => QVariant::from(row.revision),
-            ROLE_DEPTH => QVariant::from(row.depth),
-            ROLE_OBJECT_KEY => QVariant::from(QString::from(row.object_key.as_str())),
-            ROLE_OBJECT_ID => QVariant::from(QString::from(row.object_id.as_str())),
-            ROLE_ASSET_ID => QVariant::from(QString::from(row.asset_id.as_str())),
-            _ => QVariant::default(),
-        }
-    }
-
-    fn role_names(&self) -> HashMap<i32, QByteArray> {
-        let mut names = HashMap::new();
-        names.insert(ROLE_TITLE, QByteArray::from("title"));
-        names.insert(ROLE_STARMAP_ID, QByteArray::from("starmapId"));
-        names.insert(ROLE_ROOT_STARMAP_ID, QByteArray::from("rootStarmapId"));
-        names.insert(ROLE_ROUTE_SEGMENTS, QByteArray::from("routeSegments"));
-        names.insert(ROLE_ROUTE_KEY, QByteArray::from("routeKey"));
-        names.insert(ROLE_HAS_CHILDREN, QByteArray::from("hasChildren"));
-        names.insert(ROLE_EXPANDED, QByteArray::from("expanded"));
-        names.insert(ROLE_ROW_KIND, QByteArray::from("rowKind"));
-        names.insert(ROLE_PARENT_STARMAP_ID, QByteArray::from("parentStarmapId"));
-        names.insert(ROLE_INSTANCE_ID, QByteArray::from("instanceId"));
-        names.insert(ROLE_NODE_ID, QByteArray::from("nodeId"));
-        names.insert(ROLE_REVISION, QByteArray::from("revision"));
-        names.insert(ROLE_DEPTH, QByteArray::from("depth"));
-        names.insert(ROLE_OBJECT_KEY, QByteArray::from("objectKey"));
-        names.insert(ROLE_OBJECT_ID, QByteArray::from("objectId"));
-        names.insert(ROLE_ASSET_ID, QByteArray::from("assetId"));
-        names
-    }
-}
-
-impl StarmapTreeModel {
-    fn set_root_starmap_id(&mut self, root_starmap_id: QString) {
-        self.state.borrow_mut().root_starmap_id = root_starmap_id.to_string();
-    }
-
-    fn refresh(&self) {
-        self.refresh_internal();
-    }
-
-    fn ensure_children_loaded(&self, route_key: QString) -> bool {
-        self.ensure_children_loaded_internal(&route_key.to_string())
-    }
-
-    fn index_for_route(&self, root_starmap_id: QString, segments_json: QString) -> QModelIndex {
-        let root_id = root_starmap_id.to_string();
-        let raw_segments: Vec<serde_json::Value> =
-            serde_json::from_str(&segments_json.to_string()).unwrap_or_default();
-        let mut segments: Vec<RouteSegment> = Vec::new();
-        for raw in raw_segments {
-            let kind = raw
-                .get("type")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default();
-            match kind {
-                "enterEmbed" => {
-                    let Some(instance_id) = raw
-                        .get("instanceId")
-                        .and_then(serde_json::Value::as_str)
-                        .filter(|value| !value.is_empty())
-                    else {
-                        return QModelIndex::default();
-                    };
-                    segments.push(RouteSegment::Embed {
-                        instance_id: instance_id.to_string(),
-                    });
-                }
-                "enterPortal" => {
-                    let Some(node_id) = raw
-                        .get("nodeId")
-                        .and_then(serde_json::Value::as_str)
-                        .filter(|value| !value.is_empty())
-                    else {
-                        return QModelIndex::default();
-                    };
-                    segments.push(RouteSegment::Portal {
-                        node_id: node_id.to_string(),
-                    });
-                }
-                _ => return QModelIndex::default(),
+impl StarmapTreeModelRust {
+    /// 切换根星图：换根时旧根的行、展开状态与路由索引都属于上一棵树，
+    /// 必须在读取新根之前丢掉，否则读新根失败时会显示旧根的目录。
+    pub(crate) fn set_root_starmap_id(&mut self, root_starmap_id: &str) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.root_starmap_id == root_starmap_id {
+                return;
             }
+            state.root_starmap_id = root_starmap_id.to_string();
+            state.rows.clear();
+            state.root_ids.clear();
+            state.index_by_route.clear();
+            state.titles.clear();
         }
-
-        self.index_for_segments(&root_id, &segments)
     }
 
-    fn index_for_segments(&self, root_id: &str, segments: &[RouteSegment]) -> QModelIndex {
-        let Some(mut node_id) = self.node_at_route(&route_key(root_id, &[])) else {
-            return QModelIndex::default();
-        };
-        let mut walked: Vec<RouteSegment> = Vec::new();
-        for segment in segments {
-            let parent_key = route_key(root_id, &walked);
-            if !self.ensure_children_loaded_internal(&parent_key) {
-                return QModelIndex::default();
-            }
-            let next = {
-                let state = self.state.borrow();
-                let Some(parent) = state.rows.get(node_id) else {
-                    return QModelIndex::default();
-                };
-                parent
-                    .children
-                    .iter()
-                    .find(|child_id| {
-                        state
-                            .rows
-                            .get(**child_id)
-                            .and_then(|child| child.segments.last())
-                            .is_some_and(|last| last == segment)
-                    })
-                    .copied()
-            };
-            let Some(next_id) = next else {
-                return QModelIndex::default();
-            };
-            walked.push(segment.clone());
-            node_id = next_id;
-        }
-        self.index_for_node(node_id)
+    pub(crate) fn refresh(&self) -> Result<(), String> {
+        self.refresh_internal()
     }
 
-    fn index_for_key(&self, key: QString) -> QModelIndex {
-        let key = key.to_string();
-        let Some((root_id, rest)) = key.split_once('|') else {
-            return QModelIndex::default();
-        };
-        if rest.is_empty() {
-            return self.index_for_segments(root_id, &[]);
-        }
-        let mut segments = Vec::new();
-        for part in rest.split('/') {
-            if let Some(instance_id) = part.strip_prefix("enterEmbed:") {
-                if instance_id.is_empty() {
-                    return QModelIndex::default();
-                }
-                segments.push(RouteSegment::Embed {
-                    instance_id: instance_id.to_string(),
-                });
-            } else if let Some(node_id) = part.strip_prefix("enterPortal:") {
-                if node_id.is_empty() {
-                    return QModelIndex::default();
-                }
-                segments.push(RouteSegment::Portal {
-                    node_id: node_id.to_string(),
-                });
-            } else {
-                return QModelIndex::default();
-            }
-        }
-        self.index_for_segments(root_id, &segments)
+    pub(crate) fn ensure_children_loaded(&self, route_key: &str) -> bool {
+        self.ensure_children_loaded_internal(route_key)
     }
 
-    fn index_for_object_key(&self, object_key: QString) -> QModelIndex {
-        let key = object_key.to_string();
-        if key.is_empty() {
-            return QModelIndex::default();
-        }
-        // 根行直接命中。
-        if let Some(node_id) = self.state.borrow().index_by_object.get(&key).copied() {
-            let is_root = self
-                .state
-                .borrow()
-                .rows
-                .get(node_id)
-                .is_some_and(|row| row.parent.is_none());
-            if is_root {
-                return self.index_for_node(node_id);
-            }
-        }
-        let Some((container_key, _)) = key.rsplit_once('|') else {
-            return QModelIndex::default();
-        };
-        let parent_index = self.index_for_key(QString::from(container_key));
-        if !parent_index.is_valid() {
-            return QModelIndex::default();
-        }
-        let parent_id = parent_index.id();
-        let child_id = {
-            let state = self.state.borrow();
-            let Some(parent) = state.rows.get(parent_id) else {
-                return QModelIndex::default();
-            };
-            if parent.object_key == key {
-                Some(parent_id)
-            } else {
-                parent.children.iter().copied().find(|child_id| {
-                    state
-                        .rows
-                        .get(*child_id)
-                        .is_some_and(|child| child.object_key == key)
-                })
-            }
-        };
-        child_id.map_or_else(QModelIndex::default, |id| self.index_for_node(id))
-    }
-
-    fn route_key_of(&self, index: QModelIndex) -> QString {
-        let Some(node_id) = self.row_for_index(index) else {
-            return QString::default();
-        };
-        let key = self
-            .state
-            .borrow()
-            .rows
-            .get(node_id)
-            .map_or_else(String::new, TreeRow::route_key);
-        QString::from(key)
-    }
-
-    fn object_key_of(&self, index: QModelIndex) -> QString {
-        let Some(node_id) = self.row_for_index(index) else {
-            return QString::default();
-        };
-        let key = self
-            .state
-            .borrow()
-            .rows
-            .get(node_id)
-            .map_or_else(String::new, |row| row.object_key.clone());
-        QString::from(key)
-    }
-
-    fn expanded_keys_json(&self) -> QString {
+    pub(crate) fn expanded_keys_json(&self) -> String {
         let keys: Vec<String> = self
             .state
             .borrow()
@@ -932,10 +588,10 @@ impl StarmapTreeModel {
             .filter(|row| row.expanded && row.kind.is_navigable() && !row.children.is_empty())
             .map(TreeRow::route_key)
             .collect();
-        QString::from(serde_json::to_string(&keys).unwrap_or_else(|_| "[]".to_string()))
+        serde_json::to_string(&keys).unwrap_or_else(|_| "[]".to_string())
     }
 
-    fn visible_rows_json(&self) -> QString {
+    pub(crate) fn visible_rows_json(&self) -> String {
         fn push_row(state: &TreeState, node_id: usize, out: &mut Vec<serde_json::Value>) {
             let Some(row) = state.rows.get(node_id) else {
                 return;
@@ -973,54 +629,52 @@ impl StarmapTreeModel {
         for root_id in &state.root_ids {
             push_row(&state, *root_id, &mut rows);
         }
-        QString::from(serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_string()))
+        serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_string())
     }
 
-    fn set_expanded(&self, route_key: QString, expanded: bool) {
-        let Some(node_id) = self.node_at_route(&route_key.to_string()) else {
+    pub(crate) fn set_expanded(&self, route_key: &str, expanded: bool) {
+        let Some(node_id) = self.node_at_route(route_key) else {
             return;
         };
-        {
-            let mut state = self.state.borrow_mut();
-            if let Some(row) = state.rows.get_mut(node_id) {
-                row.expanded = expanded;
+        let mut state = self.state.borrow_mut();
+        if let Some(row) = state.rows.get_mut(node_id) {
+            row.expanded = expanded;
+        }
+    }
+}
+
+impl qobject::StarmapTreeModel {
+    fn set_root_starmap_id(mut self: Pin<&mut Self>, root_starmap_id: &QString) {
+        let text: String = root_starmap_id.into();
+        self.as_mut().rust_mut().set_root_starmap_id(&text);
+    }
+
+    fn refresh(mut self: Pin<&mut Self>) -> bool {
+        match self.as_mut().rust().refresh() {
+            Ok(()) => true,
+            // 同一根读取失败：保留当前树，把真实错误交给 QML 提示。
+            Err(message) => {
+                self.as_mut().load_failed(message.into());
+                false
             }
         }
-        let index = self.index_for_node(node_id);
-        self.data_changed(index, index);
     }
 
-    fn set_starmap_title(&self, starmap_id: QString, title: QString) {
-        let starmap_id = starmap_id.to_string();
-        let title = title.to_string();
-        let changed: Vec<usize> = {
-            let mut state = self.state.borrow_mut();
-            state.titles.insert(starmap_id.clone(), title.clone());
-            state
-                .rows
-                .iter_mut()
-                .enumerate()
-                .filter_map(|(node_id, row)| {
-                    // 普通节点行的 starmap_id 只是“所在星图”，标题是节点
-                    // 自己的标题，不能跟着星图改名一起被覆盖。
-                    if row.kind != RowKind::Node && row.starmap_id == starmap_id {
-                        row.title = title.clone();
-                        Some(node_id)
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        };
-        for node_id in changed {
-            let index = self.index_for_node(node_id);
-            self.data_changed(index, index);
-        }
+    fn ensure_children_loaded(self: &Self, route_key: &QString) -> bool {
+        let key: String = route_key.into();
+        self.rust().ensure_children_loaded(&key)
     }
 
-    fn remove_starmap(&self, _starmap_id: QString) {
-        // 删除后的层级关系由 Core 重新计算；整棵树重读，避免本地拼一份
-        // 可能与 Core 不一致的“孤儿行”状态。
-        self.refresh_internal();
+    fn expanded_keys_json(self: &Self) -> QString {
+        self.rust().expanded_keys_json().into()
+    }
+
+    fn visible_rows_json(self: &Self) -> QString {
+        self.rust().visible_rows_json().into()
+    }
+
+    fn set_expanded(self: &Self, route_key: &QString, expanded: bool) {
+        let key: String = route_key.into();
+        self.rust().set_expanded(&key, expanded);
     }
 }

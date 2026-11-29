@@ -4,9 +4,10 @@
 //
 // 层级：Linux_qt UI 层
 // 职责：星图工作区左侧的唯一层级导航。Issue #1048 起不再使用
-//   TreeView + TreeViewDelegate：Rust 的 StarmapTreeModel 仍作为唯一数据源，
-//   通过 visible_rows_json() 输出按展开状态深度优先展开的扁平行快照，
-//   本文件用 ListView + 手绘 StarMapTreeRow 渲染静态行。
+//   TreeView + TreeViewDelegate：Rust 侧 `starmapTreeBackend`（普通 CXX-Qt
+//   QObject）通过 visible_rows_json() 输出按展开状态深度优先展开的扁平行快照，
+//   本文件用 ListView + 手绘 StarMapTreeRow 渲染静态行；模型实例由
+//   main.qml → StarMapWorkspace 逐层传入，本组件不再实例化 QML 模型类型。
 //
 // 身份：树行不是“文件系统目录”，而是 rootStarmapId + 完整 route segments。
 //   可导航行用 routeKey；普通节点没有可进入画布，用 objectKey 区分并定位。
@@ -31,7 +32,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import SujianApp 1.0
 import org.kde.kirigami as Kirigami
 
 Rectangle {
@@ -55,6 +55,15 @@ Rectangle {
     property string loadedRootStarmapId: ""
     // 模型按展开状态输出的扁平行快照。
     property var rows: []
+    // 读取当前根失败时的真实错误；成功刷新会清空。
+    property string loadError: ""
+
+    Connections {
+        target: treeBackendRef
+        function onLoad_failed(message) {
+            root.loadError = String(message || qsTr("星图读取失败"))
+        }
+    }
 
     signal routeActivated(string rootStarmapId, string segmentsJson, string routeKey)
     signal objectActivated(string rootStarmapId, string segmentsJson,
@@ -65,9 +74,9 @@ Rectangle {
 
     color: Kirigami.Theme.alternateBackgroundColor
 
-    StarmapTreeModel {
-        id: treeModel
-    }
+    // Issue #1072：模型由 Rust 侧注入并显式传入，不再在 QML 里实例化。
+    required property var treeBackendRef
+    property var starmapTreeModel: treeBackendRef
 
     function rowInfoOf(model) {
         if (!model)
@@ -92,10 +101,10 @@ Rectangle {
 
     function expandedRouteKeys() {
         var keys = []
-        if (!treeModel)
+        if (!starmapTreeModel)
             return keys
         try {
-            var parsed = JSON.parse(String(treeModel.expanded_keys_json() || "[]"))
+            var parsed = JSON.parse(String(starmapTreeModel.expanded_keys_json() || "[]"))
             if (Array.isArray(parsed))
                 keys = parsed.map(function(key) { return String(key) })
         } catch (e) {
@@ -105,12 +114,12 @@ Rectangle {
     }
 
     function reloadRows() {
-        if (!treeModel) {
+        if (!starmapTreeModel) {
             rows = []
             return
         }
         try {
-            var parsed = JSON.parse(String(treeModel.visible_rows_json() || "[]"))
+            var parsed = JSON.parse(String(starmapTreeModel.visible_rows_json() || "[]"))
             rows = Array.isArray(parsed) ? parsed : []
         } catch (e) {
             rows = []
@@ -168,41 +177,43 @@ Rectangle {
         // 目标是根行时展开根；否则展开目标的全部祖先，目标本身保持原状。
         var lastAncestor = keys.length === 1 ? 0 : keys.length - 2
         for (var i = 0; i <= lastAncestor; ++i) {
-            treeModel.ensure_children_loaded(keys[i])
-            treeModel.set_expanded(keys[i], true)
+            starmapTreeModel.ensure_children_loaded(keys[i])
+            starmapTreeModel.set_expanded(keys[i], true)
         }
     }
 
     // 按给定根重建目录：设置模型根 + 加载根行 + 恢复展开键。顺序固定：
     // Issue #1057 换根时先由 syncRoute 重建新根，再展开当前活动路径。
     function loadTree(rootStarmapId, expandedKeys, forceRootExpanded) {
-        if (!treeModel)
+        if (!starmapTreeModel)
             return
         var rootId = String(rootStarmapId || "")
         var keys = Array.isArray(expandedKeys) ? expandedKeys : []
-        treeModel.set_backend_ref(root.starmapBackendRef)
-        treeModel.set_root_starmap_id(rootId)
-        treeModel.refresh()
+        starmapTreeModel.set_root_starmap_id(rootId)
+        var refreshed = starmapTreeModel.refresh()
+        root.loadError = refreshed ? "" : root.loadError
+        if (!refreshed)
+            return
+        root.loadedRootStarmapId = rootId
 
         var rootKey = rootId + "|"
         if (rootId !== "")
-            treeModel.ensure_children_loaded(rootKey)
-        root.loadedRootStarmapId = rootId
+            starmapTreeModel.ensure_children_loaded(rootKey)
         if (rootId !== ""
                 && (forceRootExpanded || keys.indexOf(rootKey) >= 0))
-            treeModel.set_expanded(rootKey, true)
+            starmapTreeModel.set_expanded(rootKey, true)
 
         for (var i = 0; i < keys.length; ++i) {
             var key = keys[i]
             if (key === rootKey)
                 continue
-            treeModel.ensure_children_loaded(key)
-            treeModel.set_expanded(key, true)
+            starmapTreeModel.ensure_children_loaded(key)
+            starmapTreeModel.set_expanded(key, true)
         }
     }
 
     function reload(forceRootExpanded) {
-        if (!treeModel)
+        if (!starmapTreeModel)
             return
         if (forceRootExpanded === undefined)
             forceRootExpanded = root.workspaceRootStarmapId !== ""
@@ -235,14 +246,14 @@ Rectangle {
         root.currentRootStarmapId = nextRoot
         root.currentSegmentsJson = String(segmentsJson || "[]")
         root.currentRouteKey = String(routeKey || "")
-        if (!treeModel)
+        if (!starmapTreeModel)
             return
         // Issue #1057：换根必须先重建新根目录，再展开新根下的活动路径；
         // 这里不能调用 reload()，否则 reload → syncRoute 递归。
         if (nextRoot !== "" && nextRoot !== String(root.loadedRootStarmapId || "")) {
             var oldKeys = expandedRouteKeys()
             for (var i = 0; i < oldKeys.length; ++i)
-                treeModel.set_expanded(oldKeys[i], false)
+                starmapTreeModel.set_expanded(oldKeys[i], false)
             root.currentObjectKey = ""
             loadTree(nextRoot, [], true)
         }
@@ -300,9 +311,9 @@ Rectangle {
             // Issue #1016：收起父行要一并收起后代，避免下次展开时把旧子树
             // 整段弹回来。当前 rows 快照仍包含这些后代，先收集再逐行复位。
             collapseDescendants(key)
-            treeModel.set_expanded(key, false)
-        } else if (treeModel.ensure_children_loaded(key)) {
-            treeModel.set_expanded(key, true)
+            starmapTreeModel.set_expanded(key, false)
+        } else if (starmapTreeModel.ensure_children_loaded(key)) {
+            starmapTreeModel.set_expanded(key, true)
         }
         reloadRows()
     }
@@ -319,7 +330,7 @@ Rectangle {
                 descendants.push(key)
         }
         for (var j = 0; j < descendants.length; ++j)
-            treeModel.set_expanded(descendants[j], false)
+            starmapTreeModel.set_expanded(descendants[j], false)
     }
 
     onStarmapBackendRefChanged: reload()
@@ -382,6 +393,16 @@ Rectangle {
             Layout.preferredHeight: 1
             color: Kirigami.Theme.disabledTextColor
             opacity: 0.35
+        }
+
+        Text {
+            visible: root.loadError !== ""
+            Layout.fillWidth: true
+            Layout.margins: 8
+            text: root.loadError
+            wrapMode: Text.Wrap
+            color: Kirigami.Theme.negativeTextColor
+            font.pixelSize: 11
         }
 
         ListView {

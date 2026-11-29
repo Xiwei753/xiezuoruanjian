@@ -1505,7 +1505,7 @@ QtObject {
             return false;
         }
         if (!editorBackendRef || !editorBackendRef.ignore_correction) return false;
-        var result = editorBackendRef.ignore_correction(
+        var result = JSON.parse(editorBackendRef.ignore_correction(
             projectId,
             chapterId,
             suggestion.ruleId,
@@ -1513,7 +1513,7 @@ QtObject {
             scope,
             suggestion.textRevision,
             suggestion.startByte,
-            suggestion.endByte);
+            suggestion.endByte));
         if (!result || !result.success) {
             correctionError = result && result.rawError ? result.rawError : qsTr("忽略建议失败。");
             return false;
@@ -1557,7 +1557,7 @@ QtObject {
             correctionEntityNames = [];
             return;
         }
-        var result = editorBackendRef.get_correction_entity_names(targetProjectId);
+        var result = JSON.parse(editorBackendRef.get_correction_entity_names(targetProjectId));
         if (!result || !result.success) {
             correctionEntityNames = [];
             return;
@@ -1571,8 +1571,8 @@ QtObject {
         var writtenForm = String(name || "").trim();
         if (!canonicalName || !writtenForm) return false;
         if (!editorBackendRef || !editorBackendRef.remove_correction_entity_name) return false;
-        var result = editorBackendRef.remove_correction_entity_name(
-            projectId, canonicalName, writtenForm);
+        var result = JSON.parse(editorBackendRef.remove_correction_entity_name(
+            projectId, canonicalName, writtenForm));
         if (!result || !result.success) {
             correctionDictionaryError = result && result.rawError
                     ? result.rawError : qsTr("删除名称对应失败。");
@@ -1594,8 +1594,8 @@ QtObject {
             return false;
         }
         if (!editorBackendRef || !editorBackendRef.add_correction_entity_name) return false;
-        var result = editorBackendRef.add_correction_entity_name(
-            projectId, canonicalName, writtenForm, String(kind || "misspelling"));
+        var result = JSON.parse(editorBackendRef.add_correction_entity_name(
+            projectId, canonicalName, writtenForm, String(kind || "misspelling")));
         if (!result || !result.success) {
             correctionError = result && result.rawError ? result.rawError : qsTr("登记名称对应失败。");
             return false;
@@ -1620,10 +1620,10 @@ QtObject {
         var entryKind = String(kind || "term");
         var result;
         if (editorBackendRef.add_correction_dictionary_entry_with_kind) {
-            result = editorBackendRef.add_correction_dictionary_entry_with_kind(
-                projectId, fullEntry, entryKind);
+            result = JSON.parse(editorBackendRef.add_correction_dictionary_entry_with_kind(
+                projectId, fullEntry, entryKind));
         } else if (editorBackendRef.add_correction_dictionary_entry) {
-            result = editorBackendRef.add_correction_dictionary_entry(projectId, fullEntry);
+            result = JSON.parse(editorBackendRef.add_correction_dictionary_entry(projectId, fullEntry));
         } else {
             return false;
         }
@@ -1649,7 +1649,7 @@ QtObject {
             correctionError = qsTr("当前版本不支持配置校对模型。");
             return false;
         }
-        var result = editorBackendRef.set_correction_model_path(path);
+        var result = JSON.parse(editorBackendRef.set_correction_model_path(path));
         if (!result || !result.success) {
             correctionError = result && result.rawError ? result.rawError : qsTr("模型路径设置失败。");
             return false;
@@ -1666,7 +1666,7 @@ QtObject {
             correctionError = qsTr("当前版本不支持选择校对模型。");
             return "";
         }
-        var result = editorBackendRef.pick_correction_model_path();
+        var result = JSON.parse(editorBackendRef.pick_correction_model_path());
         if (!result || result.cancelled) return "";
         if (!result.success) {
             correctionError = result.rawError || qsTr("读取所选模型路径失败。");
@@ -1685,7 +1685,7 @@ QtObject {
             correctionDictionaryError = qsTr("当前版本不支持读取词库状态。");
             return false;
         }
-        var result = editorBackendRef.correction_dictionary_status();
+        var result = JSON.parse(editorBackendRef.correction_dictionary_status());
         if (!result || !result.success) {
             correctionDictionaryError = result && result.rawError
                     ? result.rawError : qsTr("读取词库状态失败。");
@@ -1701,7 +1701,7 @@ QtObject {
             correctionDictionaryError = qsTr("当前版本不支持导入词库。");
             return false;
         }
-        var result = editorBackendRef.import_correction_dictionary();
+        var result = JSON.parse(editorBackendRef.import_correction_dictionary());
         if (!result || result.cancelled) return false;
         if (!result.success) {
             correctionDictionaryError = result.rawError || qsTr("导入词库失败。");
@@ -2428,8 +2428,8 @@ QtObject {
                 });
                 continue;
             }
-            var result = editorBackendRef.poll_chapter_save_result(
-                requestId, projectId, volumeId, chapterId, chapterSaveSession);
+            var result = JSON.parse(editorBackendRef.poll_chapter_save_result(
+                requestId, projectId, volumeId, chapterId, chapterSaveSession));
             if (!result) continue;
             var status = String(result.status || "");
             if (status === "pending" || result.timedOut === true) {
@@ -2544,7 +2544,7 @@ QtObject {
         var read = readEditorPlainText();
         var currentText = read ? String(read.text || "") : "";
         if (currentText !== lastSavedEditorText) return false;
-        var result = editorBackendRef.read_chapter_version(projectId, volumeId, chapterId);
+        var result = JSON.parse(editorBackendRef.read_chapter_version(projectId, volumeId, chapterId));
         if (!result || !result.success || !result.data || !result.data.version) return false;
         if (committedChapterVersionMatches(result.data.version)) return false;
         return loadChapterContentWithIds(projectId, volumeId, chapterId) !== null;
@@ -2736,7 +2736,7 @@ QtObject {
         committedChapterSha256 = "";
         chapterVersionInstalled = false;
 
-        var result = editorBackendRef.open_chapter(pId, vId, cId);
+        var result = JSON.parse(editorBackendRef.open_chapter(pId, vId, cId));
 
         if (!result.success) {
             console.error("[SujianDebug] Failed to open chapter:", result.errorCode || result.rawError);

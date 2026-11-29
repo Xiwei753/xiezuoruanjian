@@ -22,7 +22,7 @@ use crate::sujian_editor_item;
 
 use backend::app_backend::{debug_error_static, debug_log_static, debug_warn_static};
 use backend::diagnostics;
-use backend::{AppBackend, BackendRuntime};
+use backend::BackendRuntime;
 
 include!(concat!(env!("OUT_DIR"), "/qrc_resources.rs"));
 
@@ -446,19 +446,6 @@ pub fn run() {
 
     fail_if_not_qt6();
     qml_resources();
-    qmetaobject::qml_register_type::<AppBackend>(c"SujianApp", 1, 0, c"AppBackend");
-    qmetaobject::qml_register_type::<backend::starmap_tree_model::StarmapTreeModel>(
-        c"SujianApp",
-        1,
-        0,
-        c"StarmapTreeModel",
-    );
-    qmetaobject::qml_register_type::<backend::starmap_library_model::StarmapLibraryModel>(
-        c"SujianApp",
-        1,
-        0,
-        c"StarmapLibraryModel",
-    );
     qmetaobject::qml_register_type::<sujian_editor_item::SujianEditorItem>(
         c"Sujian",
         1,

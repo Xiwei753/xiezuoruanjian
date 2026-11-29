@@ -16,9 +16,23 @@
 // - 被 apps/Linux_qt/src/backend/app_backend/sync_backend.rs 中的 SyncBackend QObject 间接调用。
 // =============================================================================
 
-use super::SyncBackend;
 use super::*;
 use crate::sync_bridge::{mask_sync_error, sync_error_category_from_code, SyncTaskOutcome};
+
+/// Issue #1072 C9：同步后台线程回投 Qt 主线程的出口。
+///
+/// 迁移前这里传的是 `QPointer<SyncBackend>`（CXX-Qt 下没有）。业务层只依赖
+/// 这个 trait；Qt 侧实现用 `CxxQtThread::queue` 排队回主线程。
+pub(crate) trait SyncUiNotifier: Send + Sync {
+    /// 每个 target 完成后的进度通知（刷新全局冲突数）。
+    fn target_progress(&self);
+    /// Core 真正开始尝试写入时的通知（区分“排队”与“执行”）。
+    fn core_attempt_started(&self, operation_id: &str);
+    /// 一轮同步的终态。
+    fn outcome(&self, outcome: SyncTaskOutcome);
+}
+
+pub(crate) type SyncUiRef = std::sync::Arc<dyn SyncUiNotifier>;
 
 /// 同步结果对当前工作区内容的影响。
 ///
@@ -36,32 +50,18 @@ pub(crate) enum SyncOutcomeEffect {
 
 /// 构造异步同步结果的 callback。
 ///
-/// 如果提供 `sync_qptr`（来自 SyncBackend），callback 通过 SyncBackend::handle_outcome
-/// 进入，走 with_app_mut 刷新 DomainSnapshot 并发 SyncBackend signal。
-/// 否则（测试场景）回退到 QPointer<AppBackend> 直接 handle_sync_outcome。
+/// Issue #1072：AppBackend 迁到 CXX-Qt 后不再是 QObject，原来「没有 SyncBackend
+/// 就用 `QPointer<AppBackend>` 回投」的兜底不可用；现在同步结果只走
+/// `SyncUiRef`（由 SyncBackend 提供）。没有 UI 通道时（单元测试）直接丢弃终态。
 pub(super) fn make_outcome_callback(
-    app_qptr: QPointer<AppBackend>,
-    sync_qptr: Option<QPointer<SyncBackend>>,
+    sync_ui: Option<SyncUiRef>,
 ) -> Box<dyn FnOnce(SyncTaskOutcome) + Send> {
-    if let Some(sq) = sync_qptr {
-        Box::new(qmetaobject::queued_callback(
-            move |outcome: SyncTaskOutcome| {
-                sq.as_pinned().map(|this| {
-                    let mut this = this.borrow_mut();
-                    this.handle_outcome(outcome);
-                });
-            },
-        ))
-    } else {
-        Box::new(qmetaobject::queued_callback(
-            move |outcome: SyncTaskOutcome| {
-                app_qptr.as_pinned().map(|this| {
-                    let mut this = this.borrow_mut();
-                    // 测试回退路径：无 SyncBackend，effect 无消费者，忽略返回值。
-                    let _ = this.handle_sync_outcome(outcome, None);
-                });
-            },
-        ))
+    match sync_ui {
+        Some(ui) => Box::new(move |outcome: SyncTaskOutcome| ui.outcome(outcome)),
+        None => Box::new(|outcome: SyncTaskOutcome| {
+            log::debug!("[sync] 无 UI 通道，忽略同步终态");
+            let _ = outcome;
+        }),
     }
 }
 
@@ -127,7 +127,7 @@ impl AppBackend {
     pub(crate) fn handle_sync_outcome(
         &mut self,
         outcome: SyncTaskOutcome,
-        sync_qptr: Option<QPointer<SyncBackend>>,
+        sync_ui: Option<SyncUiRef>,
     ) -> SyncOutcomeEffect {
         if outcome.operation_id != self.current_sync_operation_id {
             self.debug_log(
@@ -236,13 +236,7 @@ impl AppBackend {
                     queued_operation_id.as_deref().unwrap_or("")
                 ),
             );
-            self.perform_sync_internal_with_id(
-                "manual",
-                false,
-                sync_qptr,
-                queued_operation_id,
-                true,
-            );
+            self.perform_sync_internal_with_id("manual", false, sync_ui, queued_operation_id, true);
         }
         effect
     }
@@ -260,8 +254,8 @@ impl AppBackend {
 
         self.debug_log("sync", "sync_refresh_applied", "tree_reloaded=true");
     }
-    pub(crate) fn perform_sync(&mut self, sync_qptr: Option<QPointer<SyncBackend>>) -> QString {
-        self.perform_sync_internal("manual", false, sync_qptr, true)
+    pub(crate) fn perform_sync(&mut self, sync_ui: Option<SyncUiRef>) -> QString {
+        self.perform_sync_internal("manual", false, sync_ui, true)
     }
 
     /// Issue #983：读取 Core 持久化的真实同步配置。自动调度必须按用户已保存的配置
@@ -457,7 +451,7 @@ impl AppBackend {
     pub(crate) fn start_auto_sync(
         &mut self,
         trigger: AutoSyncTrigger,
-        sync_qptr: Option<QPointer<SyncBackend>>,
+        sync_ui: Option<SyncUiRef>,
     ) -> (String, bool) {
         let now = Self::now_epoch_seconds();
         self.last_auto_sync_decision_at = now;
@@ -503,7 +497,7 @@ impl AppBackend {
         // Issue #1058：启动/交接触发已按间隔绕过判定；对应地把 force_sync 传给
         // Core，否则 Core 自己的周期防抖会静默跳过这次主动检查（返回空成功）。
         let operation_id = self
-            .perform_sync_internal("auto", true, sync_qptr, bypass.is_some())
+            .perform_sync_internal("auto", true, sync_ui, bypass.is_some())
             .to_string();
         let started = !operation_id.is_empty()
             && self.current_sync_in_progress
@@ -555,7 +549,7 @@ impl AppBackend {
     /// 提供与该 ID 对应的排队、启动或前置失败状态。
     pub(crate) fn perform_sync_for_request(
         &mut self,
-        sync_qptr: Option<QPointer<SyncBackend>>,
+        sync_ui: Option<SyncUiRef>,
         source: &str,
         request_id: &str,
     ) -> (QString, bool, bool, String) {
@@ -568,7 +562,7 @@ impl AppBackend {
         } else {
             self.current_sync_source = source.to_string();
         }
-        let operation_id = self.perform_sync_internal("manual", false, sync_qptr, true);
+        let operation_id = self.perform_sync_internal("manual", false, sync_ui, true);
         let operation_id = operation_id.to_string();
         let state = serde_json::from_str::<serde_json::Value>(&self.current_sync_operation_state)
             .unwrap_or(serde_json::Value::Null);

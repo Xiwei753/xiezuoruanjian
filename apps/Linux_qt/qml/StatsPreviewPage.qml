@@ -281,9 +281,15 @@ Rectangle {
     Connections {
         target: root.editorBackendRef
 
-        function onWriting_stats_explorer_ready(requestId, snapshot) {
+        // Issue #1072：信号参数统一成 JSON 文本（QJsonObject 无法跨
+        // CXX-Qt 的 C++ 边界），QML 在这里解析一次。
+        function onWriting_stats_explorer_ready(requestId, snapshotJson) {
             if (requestId !== root.activeRequestId) return
-            root.explorer = snapshot
+            try {
+                root.explorer = JSON.parse(snapshotJson)
+            } catch (e) {
+                root.explorer = null
+            }
             root.statsError = ""
         }
 

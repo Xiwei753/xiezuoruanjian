@@ -537,6 +537,21 @@ fn compile_translations() -> Vec<PathBuf> {
 fn main() {
     let qt_info = select_qt6_build_info();
 
+    // Issue #1072：CXX-Qt 生成 QObject 的 C++ 侧（逐域迁移）。每迁移一个域就把
+    // 它的源文件加进 files()；尚未迁移的域继续走 qmetaobject，两套绑定可以同时
+    // 存在于同一个二进制里。CxxQtBuilder 自动处理 Qt 头文件/链接与 moc。
+    // Issue #1072 评论 D11：文件清单只维护在 cxxqt_bridge_files.txt 一份。
+    let bridge_files: Vec<String> = include_str!("cxxqt_bridge_files.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| format!("src/{line}"))
+        .collect();
+    println!("cargo:rerun-if-changed=cxxqt_bridge_files.txt");
+    cxx_qt_build::CxxQtBuilder::new()
+        .files(&bridge_files)
+        .build();
+
     // Compile .ts → .qm translation files
     let _qm_files = compile_translations();
 
@@ -681,6 +696,23 @@ fn main() {
 
     let mut config = cpp_build::Config::new();
     configure_cpp_standard(&mut config);
+    // Issue #1072 E14：真实 QQmlEngine 的换行守卫测试需要 QML 头文件。
+    // cpp! 的「原样包含」块会被拼进 `namespace rustcpp` 内部，包含后的 Qt
+    // 类型会被限定成 rustcpp::QQmlEngine；用编译器 -include 才能落在所有
+    // 声明之前的文件作用域。
+    for header in [
+        "QByteArray",
+        "QMessageLogContext",
+        "QQmlComponent",
+        "QQmlContext",
+        "QQmlEngine",
+        "QQmlError",
+        "QStringList",
+        "QUrl",
+    ] {
+        config.flag("-include");
+        config.flag(header);
+    }
     println!("cargo:rerun-if-env-changed=CARGO_HOME");
     let qmetaobject_dir = qmetaobject_include_dir();
     println!(

@@ -723,21 +723,6 @@ fn main() {
     fail_if_not_qt6();
     qml_resources();
     probe_hub_header_resource();
-    qmetaobject::qml_register_type::<AppBackend>(c"SujianApp", 1, 0, c"AppBackend");
-    // Issue #1014：星图导航树的树模型类型；实例由 StarMapNavigationTree.qml 创建，
-    // 后端 QObject 指针在组件完成时注入。
-    qmetaobject::qml_register_type::<backend::starmap_tree_model::StarmapTreeModel>(
-        c"SujianApp",
-        1,
-        0,
-        c"StarmapTreeModel",
-    );
-    qmetaobject::qml_register_type::<backend::starmap_library_model::StarmapLibraryModel>(
-        c"SujianApp",
-        1,
-        0,
-        c"StarmapLibraryModel",
-    );
     qmetaobject::qml_register_type::<sujian_editor_item::SujianEditorItem>(
         c"Sujian",
         1,

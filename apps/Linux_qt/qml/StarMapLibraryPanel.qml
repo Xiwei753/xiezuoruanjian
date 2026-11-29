@@ -12,7 +12,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import SujianApp 1.0
 import org.kde.kirigami as Kirigami
 
 Rectangle {
@@ -23,6 +22,8 @@ Rectangle {
     property string scopeJson: "{\"kind\":\"global\"}"
     property string otherScopeJson: ""
     property string header: qsTr("素材库")
+    // Issue #1072：模型由调用方按作用域传入（全局库 / 作品库各一个实例）。
+    required property var libraryModel
     property string emptyText: qsTr("暂无素材")
     property string newFolderParentId: ""
 
@@ -46,10 +47,6 @@ Rectangle {
 
     implicitHeight: contentColumn.implicitHeight
     color: "transparent"
-
-    StarmapLibraryModel {
-        id: libraryModel
-    }
 
     // 拖拽可视代理：只有它跟随鼠标，且只在按住拖动时存在。
     Rectangle {
@@ -80,9 +77,17 @@ Rectangle {
     }
 
     function reload() {
-        libraryModel.set_backend_ref(root.starmapBackendRef)
         libraryModel.set_scope_json(root.scopeJson)
         libraryModel.refresh()
+    }
+
+    // Issue #1072 复审：素材库读取失败时保留当前行，只把真实错误文本提示出来。
+    Connections {
+        target: libraryModel
+        function onLoad_failed(message) {
+            messageDialog.text = String(message || qsTr("素材库读取失败"))
+            messageDialog.open()
+        }
     }
 
     Component.onCompleted: reload()

@@ -59,7 +59,7 @@ Dialog {
             targetPosition: Math.max(0, Math.floor(pos)),
             includeTrajectory: true
         })
-        var res = root.starmapBackendRef.replay_starmap_proof_object(request)
+        var res = JSON.parse(root.starmapBackendRef.replay_starmap_proof_object(request))
         if (!res || res.error) {
             root.errorText = res && res.error ? String(res.error) : qsTr("无法读取星图创作记录")
             return

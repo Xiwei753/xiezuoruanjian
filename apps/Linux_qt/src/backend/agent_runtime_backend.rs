@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use qmetaobject::prelude::*;
+use core::pin::Pin;
+use cxx_qt::CxxQtType;
 
 use crate::agent_cli::{AgentInstallation, AgentInventory};
 use crate::agent_runtime::events::executor_identity;
@@ -80,46 +81,83 @@ fn history_messages(
     messages
 }
 
-#[allow(non_snake_case)]
-#[derive(QObject)]
-pub struct AgentRuntimeBackend {
-    base: qt_base_class!(trait QObject),
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
 
-    conversation_json: qt_property!(QString; READ conversation_json NOTIFY conversation_changed),
-    conversations_json: qt_property!(QString; READ conversations_json NOTIFY conversations_changed),
-    current_conversation_id: qt_property!(QString; READ current_conversation_id NOTIFY conversation_changed),
-    current_agent_id: qt_property!(QString; READ current_agent_id NOTIFY agent_changed),
-    /// 当前 Agent 的显式模型选择；新会话尚未写入 conversation.model 时也有效。
-    current_model: qt_property!(QString; READ current_model NOTIFY models_changed),
-    /// 真实可选模型列表。只由 Agent 协议返回，不伪造静态表。
-    models_json: qt_property!(QString; READ models_json NOTIFY models_changed),
-    /// `none` / `loading` / `ready` / `default` / `unsupported` / `error`。
-    models_state: qt_property!(QString; READ models_state NOTIFY models_changed),
-    /// 模型目录探测或模型切换的真实失败原因；成功时为空。
-    models_error: qt_property!(QString; READ models_error NOTIFY models_changed),
-    running: qt_property!(bool; READ running NOTIFY running_changed),
-    status_text: qt_property!(QString; READ status_text NOTIFY status_changed),
-    last_error: qt_property!(QString; READ last_error NOTIFY last_error_changed),
-    permission_json: qt_property!(QString; READ permission_json NOTIFY permission_changed),
-    mcp_status_json: qt_property!(QString; READ mcp_status_json NOTIFY mcp_status_changed),
+        type QString = cxx_qt_lib::QString;
+    }
 
-    conversation_changed: qt_signal!(),
-    conversations_changed: qt_signal!(),
-    /// 用户显式打开历史会话后发出；界面只在这时把 CLI 选择同步为会话
-    /// 最后执行者，日常切换 CLI 不得被反向拉回。
-    conversation_opened: qt_signal!(),
-    agent_changed: qt_signal!(),
-    models_changed: qt_signal!(),
-    running_changed: qt_signal!(),
-    status_changed: qt_signal!(),
-    last_error_changed: qt_signal!(),
-    permission_changed: qt_signal!(),
-    mcp_status_changed: qt_signal!(),
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "agent_runtime_backend_new"]
+        fn make_unique() -> UniquePtr<AgentRuntimeBackend>;
+    }
 
-    set_project: qt_method!(fn(&mut self, project_id: QString, project_title: QString)),
-    set_scope: qt_method!(
-        fn(
-            &mut self,
+    extern "RustQt" {
+        // Issue #1072：13 个属性全部只读（QML 不写），用自定义 READ 直接从
+        // 业务状态算，不再缓存一份 _value；信号名沿用迁移前的 snake_case。
+        #[qobject]
+        #[qproperty(QString, conversation_json, READ = conversation_json, NOTIFY = conversation_changed)]
+        #[qproperty(QString, conversations_json, READ = conversations_json, NOTIFY = conversations_changed)]
+        #[qproperty(QString, current_conversation_id, READ = current_conversation_id, NOTIFY = conversation_changed)]
+        #[qproperty(QString, current_agent_id, READ = current_agent_id, NOTIFY = agent_changed)]
+        #[qproperty(QString, current_model, READ = current_model, NOTIFY = models_changed)]
+        #[qproperty(QString, models_json, READ = models_json, NOTIFY = models_changed)]
+        #[qproperty(QString, models_state, READ = models_state, NOTIFY = models_changed)]
+        #[qproperty(QString, models_error, READ = models_error, NOTIFY = models_changed)]
+        #[qproperty(bool, running, READ = running, NOTIFY = running_changed)]
+        #[qproperty(QString, status_text, READ = status_text, NOTIFY = status_changed)]
+        #[qproperty(QString, last_error, READ = last_error, NOTIFY = last_error_changed)]
+        #[qproperty(QString, permission_json, READ = permission_json, NOTIFY = permission_changed)]
+        #[qproperty(QString, mcp_status_json, READ = mcp_status_json, NOTIFY = mcp_status_changed)]
+        type AgentRuntimeBackend = super::AgentRuntimeBackendRust;
+
+        fn conversation_json(self: &AgentRuntimeBackend) -> QString;
+        fn conversations_json(self: &AgentRuntimeBackend) -> QString;
+        fn current_conversation_id(self: &AgentRuntimeBackend) -> QString;
+        fn current_agent_id(self: &AgentRuntimeBackend) -> QString;
+        fn current_model(self: &AgentRuntimeBackend) -> QString;
+        fn models_json(self: &AgentRuntimeBackend) -> QString;
+        fn models_state(self: &AgentRuntimeBackend) -> QString;
+        fn models_error(self: &AgentRuntimeBackend) -> QString;
+        fn running(self: &AgentRuntimeBackend) -> bool;
+        fn status_text(self: &AgentRuntimeBackend) -> QString;
+        fn last_error(self: &AgentRuntimeBackend) -> QString;
+        fn permission_json(self: &AgentRuntimeBackend) -> QString;
+        fn mcp_status_json(self: &AgentRuntimeBackend) -> QString;
+
+        #[qsignal]
+        fn conversation_changed(self: Pin<&mut AgentRuntimeBackend>);
+        #[qsignal]
+        fn conversations_changed(self: Pin<&mut AgentRuntimeBackend>);
+        /// 用户显式打开历史会话后发出；界面只在这时把 CLI 选择同步为会话
+        /// 最后执行者，日常切换 CLI 不得被反向拉回。
+        #[qsignal]
+        fn conversation_opened(self: Pin<&mut AgentRuntimeBackend>);
+        #[qsignal]
+        fn agent_changed(self: Pin<&mut AgentRuntimeBackend>);
+        #[qsignal]
+        fn models_changed(self: Pin<&mut AgentRuntimeBackend>);
+        #[qsignal]
+        fn running_changed(self: Pin<&mut AgentRuntimeBackend>);
+        #[qsignal]
+        fn status_changed(self: Pin<&mut AgentRuntimeBackend>);
+        #[qsignal]
+        fn last_error_changed(self: Pin<&mut AgentRuntimeBackend>);
+        #[qsignal]
+        fn permission_changed(self: Pin<&mut AgentRuntimeBackend>);
+        #[qsignal]
+        fn mcp_status_changed(self: Pin<&mut AgentRuntimeBackend>);
+
+        #[qinvokable]
+        fn set_project(self: Pin<&mut AgentRuntimeBackend>, project_id: QString, project_title: QString);
+
+        #[qinvokable]
+        fn set_scope(
+            self: Pin<&mut AgentRuntimeBackend>,
             owner: QString,
             project_id: QString,
             project_title: QString,
@@ -127,42 +165,85 @@ pub struct AgentRuntimeBackend {
             active_starmap_id: QString,
             path_segments_json: QString,
             route_key: QString,
-        )
-    ),
-    set_agent_catalog: qt_method!(fn(&mut self, inventory_json: QString)),
-    set_agent: qt_method!(
-        fn(
-            &mut self,
-            agent_id: QString,
-            agent_name: QString,
-            launch_path: QString,
-            protocol: QString,
-            launch_args_json: QString,
-        )
-    ),
-    switch_agent: qt_method!(
-        fn(
-            &mut self,
-            agent_id: QString,
-            agent_name: QString,
-            launch_path: QString,
-            protocol: QString,
-            launch_args_json: QString,
-        )
-    ),
-    new_conversation: qt_method!(fn(&mut self)),
-    refresh_conversations: qt_method!(fn(&mut self)),
-    open_conversation: qt_method!(fn(&mut self, conversation_id: QString)),
-    resume_conversation: qt_method!(fn(&mut self, conversation_id: QString)),
-    delete_conversation: qt_method!(fn(&mut self, conversation_id: QString)),
-    send_message: qt_method!(fn(&mut self, text: QString)),
-    cancel_turn: qt_method!(fn(&mut self)),
-    choose_model: qt_method!(fn(&mut self, model: QString)),
-    refresh_models: qt_method!(fn(&mut self)),
-    respond_to_permission: qt_method!(fn(&mut self, request_id: QString, option_id: QString)),
-    copy_mcp_config: qt_method!(fn(&mut self)),
-    clear_error: qt_method!(fn(&mut self)),
+        );
 
+        #[qinvokable]
+        fn set_agent_catalog(self: Pin<&mut AgentRuntimeBackend>, inventory_json: QString);
+
+        #[qinvokable]
+        fn set_agent(
+            self: Pin<&mut AgentRuntimeBackend>,
+            agent_id: QString,
+            agent_name: QString,
+            launch_path: QString,
+            protocol: QString,
+            launch_args_json: QString,
+        );
+
+        #[qinvokable]
+        fn switch_agent(
+            self: Pin<&mut AgentRuntimeBackend>,
+            agent_id: QString,
+            agent_name: QString,
+            launch_path: QString,
+            protocol: QString,
+            launch_args_json: QString,
+        );
+
+        #[qinvokable]
+        fn new_conversation(self: Pin<&mut AgentRuntimeBackend>);
+
+        #[qinvokable]
+        fn refresh_conversations(self: Pin<&mut AgentRuntimeBackend>);
+
+        #[qinvokable]
+        fn open_conversation(self: Pin<&mut AgentRuntimeBackend>, conversation_id: QString);
+
+        #[qinvokable]
+        fn resume_conversation(self: Pin<&mut AgentRuntimeBackend>, conversation_id: QString);
+
+        #[qinvokable]
+        fn delete_conversation(self: Pin<&mut AgentRuntimeBackend>, conversation_id: QString);
+
+        #[qinvokable]
+        fn send_message(self: Pin<&mut AgentRuntimeBackend>, text: QString);
+
+        #[qinvokable]
+        fn cancel_turn(self: Pin<&mut AgentRuntimeBackend>);
+
+        #[qinvokable]
+        fn choose_model(self: Pin<&mut AgentRuntimeBackend>, model: QString);
+
+        #[qinvokable]
+        fn refresh_models(self: Pin<&mut AgentRuntimeBackend>);
+
+        #[qinvokable]
+        fn respond_to_permission(self: Pin<&mut AgentRuntimeBackend>, request_id: QString, option_id: QString);
+
+        #[qinvokable]
+        fn copy_mcp_config(self: Pin<&mut AgentRuntimeBackend>);
+
+        #[qinvokable]
+        fn clear_error(self: Pin<&mut AgentRuntimeBackend>);
+    }
+
+    impl cxx_qt::Threading for AgentRuntimeBackend {}
+}
+
+/// Issue #1072 C9：后台线程回投 Qt 主线程的出口。
+///
+/// CXX-Qt 下没有 `QPointer`；业务层只依赖这个 trait，Qt 侧实现用
+/// `CxxQtThread::queue` 排队回主线程。单元测试等没有 Qt 线程的场合
+/// dispatcher 为 None，后台结果直接丢弃。
+pub(crate) trait AgentRuntimeDispatcher: Send + Sync {
+    fn model_probe_done(&self, key: String, epoch: u64, result: Result<ModelProbeResult, String>);
+    fn cancel_done(&self, turn_id: String, result: Result<CancelOutcome, String>);
+    fn permission_done(&self, message: String);
+    fn runtime_event(&self, event: RuntimeEvent);
+}
+
+/// 业务状态。QObject 层的属性和方法都是薄包装，读/写都落在这里。
+pub struct AgentRuntimeBackendRust {
     app_ref: AppRef,
     runtime: Arc<Mutex<AgentSessionManager>>,
     /// 每次切换项目/Agent/会话或发送新轮次都递增；异步 shutdown 线程只有
@@ -219,53 +300,26 @@ pub struct AgentRuntimeBackend {
     last_error_value: String,
     permission_json_value: String,
     mcp_status_json_value: String,
+    // Issue #1072：CXX-Qt 生成的 setter 不在我们的控制范围，业务层直接发信号
+    // 拿不到 Pin，统一记账成 pending，由包装层在方法末尾 flush。
+    conversation_changed_pending: std::cell::Cell<bool>,
+    conversations_changed_pending: std::cell::Cell<bool>,
+    conversation_opened_pending: std::cell::Cell<bool>,
+    agent_changed_pending: std::cell::Cell<bool>,
+    models_changed_pending: std::cell::Cell<bool>,
+    running_changed_pending: std::cell::Cell<bool>,
+    status_changed_pending: std::cell::Cell<bool>,
+    last_error_changed_pending: std::cell::Cell<bool>,
+    permission_changed_pending: std::cell::Cell<bool>,
+    mcp_status_changed_pending: std::cell::Cell<bool>,
+    /// Qt 线程回投口；没有 Qt（单元测试）时为 None，后台结果直接丢弃。
+    dispatcher: Option<std::sync::Arc<dyn AgentRuntimeDispatcher>>,
 }
 
-impl AgentRuntimeBackend {
+impl AgentRuntimeBackendRust {
     pub fn new(app_ref: AppRef) -> Self {
         Self {
-            base: Default::default(),
-            conversation_json: Default::default(),
-            conversations_json: Default::default(),
-            current_conversation_id: Default::default(),
-            current_agent_id: Default::default(),
-            current_model: Default::default(),
-            models_json: Default::default(),
-            models_state: Default::default(),
-            models_error: Default::default(),
-            running: Default::default(),
-            status_text: Default::default(),
-            last_error: Default::default(),
-            permission_json: Default::default(),
-            mcp_status_json: Default::default(),
-            conversation_changed: Default::default(),
-            conversations_changed: Default::default(),
-            conversation_opened: Default::default(),
-            agent_changed: Default::default(),
-            models_changed: Default::default(),
-            running_changed: Default::default(),
-            status_changed: Default::default(),
-            last_error_changed: Default::default(),
-            permission_changed: Default::default(),
-            mcp_status_changed: Default::default(),
-            set_project: Default::default(),
-            set_scope: Default::default(),
-            set_agent_catalog: Default::default(),
-            set_agent: Default::default(),
-            switch_agent: Default::default(),
-            new_conversation: Default::default(),
-            refresh_conversations: Default::default(),
-            open_conversation: Default::default(),
-            resume_conversation: Default::default(),
-            delete_conversation: Default::default(),
-            send_message: Default::default(),
-            cancel_turn: Default::default(),
-            choose_model: Default::default(),
-            refresh_models: Default::default(),
-            respond_to_permission: Default::default(),
-            copy_mcp_config: Default::default(),
-            clear_error: Default::default(),
-            app_ref,
+                        app_ref,
             runtime: Arc::new(Mutex::new(AgentSessionManager::new())),
             runtime_epoch: Arc::new(AtomicU64::new(0)),
             runtime_generation: 0,
@@ -302,34 +356,42 @@ impl AgentRuntimeBackend {
             last_error_value: String::new(),
             permission_json_value: "null".to_string(),
             mcp_status_json_value: "{}".to_string(),
+            conversation_changed_pending: std::cell::Cell::new(false),
+            conversations_changed_pending: std::cell::Cell::new(false),
+            conversation_opened_pending: std::cell::Cell::new(false),
+            agent_changed_pending: std::cell::Cell::new(false),
+            models_changed_pending: std::cell::Cell::new(false),
+            running_changed_pending: std::cell::Cell::new(false),
+            status_changed_pending: std::cell::Cell::new(false),
+            last_error_changed_pending: std::cell::Cell::new(false),
+            permission_changed_pending: std::cell::Cell::new(false),
+            mcp_status_changed_pending: std::cell::Cell::new(false),
+            dispatcher: None,
         }
     }
 
-    fn conversation_json(&self) -> QString {
+    fn conversation_json(&self) -> String {
         serde_json::to_string(&self.conversation)
             .unwrap_or_else(|_| "null".to_string())
-            .into()
     }
 
-    fn conversations_json(&self) -> QString {
+    fn conversations_json(&self) -> String {
         serde_json::to_string(&self.conversations)
             .unwrap_or_else(|_| "[]".to_string())
-            .into()
     }
 
-    fn current_conversation_id(&self) -> QString {
+    fn current_conversation_id(&self) -> String {
         self.conversation
             .as_ref()
             .map(|conversation| conversation.id.clone())
             .unwrap_or_default()
-            .into()
     }
 
-    fn current_agent_id(&self) -> QString {
+    fn current_agent_id(&self) -> String {
         self.agent_id.clone().into()
     }
 
-    fn current_model(&self) -> QString {
+    fn current_model(&self) -> String {
         self.current_model_value().unwrap_or_default().into()
     }
 
@@ -405,18 +467,17 @@ impl AgentRuntimeBackend {
             })
     }
 
-    fn models_json(&self) -> QString {
+    fn models_json(&self) -> String {
         serde_json::to_string(&self.available_models)
             .unwrap_or_else(|_| "[]".to_string())
-            .into()
     }
 
-    fn models_state(&self) -> QString {
-        self.models_state_value.clone().into()
+    fn models_state(&self) -> String {
+        self.models_state_value.clone()
     }
 
-    fn models_error(&self) -> QString {
-        self.models_error_value.clone().into()
+    fn models_error(&self) -> String {
+        self.models_error_value.clone()
     }
 
     fn model_cache_key(&self) -> String {
@@ -433,7 +494,7 @@ impl AgentRuntimeBackend {
             return;
         }
         self.models_state_value = state.to_string();
-        self.models_changed();
+        self.models_changed_pending.set(true);
     }
 
     /// 切换 Agent/会话时先清掉上一个 Agent 的模型，再恢复该 Agent 自己的
@@ -457,7 +518,7 @@ impl AgentRuntimeBackend {
                 "loading".to_string()
             };
         }
-        self.models_changed();
+        self.models_changed_pending.set(true);
     }
 
     /// 用各家官方机器接口独立查询模型目录。探测不创建 Core 对话、不启动
@@ -478,7 +539,7 @@ impl AgentRuntimeBackend {
         let epoch = self.model_probe_epoch.fetch_add(1, Ordering::SeqCst) + 1;
         self.models_state_value = "loading".to_string();
         self.models_error_value.clear();
-        self.models_changed();
+        self.models_changed_pending.set(true);
 
         let ctx = match self.model_probe_context() {
             Ok(ctx) => ctx,
@@ -490,67 +551,19 @@ impl AgentRuntimeBackend {
                 } else {
                     self.models_state_value = "ready".to_string();
                 }
-                self.models_changed();
+                self.models_changed_pending.set(true);
                 return;
             }
         };
 
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(key, epoch, result): (String, u64, Result<ModelProbeResult, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let mut this = pinned.borrow_mut();
-                    if this.models_probed_for != key
-                        || this.model_probe_epoch.load(Ordering::SeqCst) != epoch
-                    {
-                        return;
-                    }
-                    match result {
-                        Ok(ModelProbeResult::Models {
-                            mut models,
-                            default_model,
-                        }) => {
-                            if let Some(default_model) = default_model.as_ref() {
-                                for model in models.iter_mut() {
-                                    model.is_default = model.id == *default_model;
-                                }
-                            }
-                            this.models_error_value.clear();
-                            if models.is_empty() {
-                                this.available_models.clear();
-                                this.models_state_value = "default".to_string();
-                            } else {
-                                this.available_models = models.clone();
-                                this.model_cache.insert(key, models);
-                                this.models_state_value = "ready".to_string();
-                            }
-                        }
-                        Ok(ModelProbeResult::Unsupported { message }) => {
-                            log::warn!("[agent] 该 Agent 不提供模型目录：{message}");
-                            this.available_models.clear();
-                            this.model_cache.remove(&key);
-                            this.models_error_value = message;
-                            this.models_state_value = "unsupported".to_string();
-                        }
-                        Err(error) => {
-                            log::warn!("[agent] 模型目录探测失败：{error}");
-                            this.models_state_value = if this.available_models.is_empty() {
-                                "error".to_string()
-                            } else {
-                                "ready".to_string()
-                            };
-                            this.models_error_value = error;
-                        }
-                    }
-                    this.models_changed();
-                }
-            },
-        );
+        let Some(dispatcher) = self.dispatcher.clone() else {
+            return;
+        };
         if let Err(error) = std::thread::Builder::new()
             .name("agent-model-probe".to_string())
             .spawn(move || {
                 let result = crate::agent_runtime::model_catalog::query_models(&ctx, refresh);
-                callback((key, epoch, result));
+                dispatcher.model_probe_done(key, epoch, result);
             })
         {
             // 线程创建失败也必须结束 loading，不能让选择器永远转圈。
@@ -560,28 +573,73 @@ impl AgentRuntimeBackend {
             } else {
                 "ready".to_string()
             };
-            self.models_changed();
+            self.models_changed_pending.set(true);
         }
+    }
+
+    /// 模型目录探测结果回到主线程后落地。
+    fn apply_model_probe(&mut self, key: &str, epoch: u64, result: Result<ModelProbeResult, String>) {
+        if self.models_probed_for != key || self.model_probe_epoch.load(Ordering::SeqCst) != epoch {
+            return;
+        }
+        match result {
+            Ok(ModelProbeResult::Models {
+                mut models,
+                default_model,
+            }) => {
+                if let Some(default_model) = default_model.as_ref() {
+                    for model in models.iter_mut() {
+                        model.is_default = model.id == *default_model;
+                    }
+                }
+                self.models_error_value.clear();
+                if models.is_empty() {
+                    self.available_models.clear();
+                    self.models_state_value = "default".to_string();
+                } else {
+                    self.available_models = models.clone();
+                    self.model_cache.insert(key.to_string(), models);
+                    self.models_state_value = "ready".to_string();
+                }
+            }
+            Ok(ModelProbeResult::Unsupported { message }) => {
+                log::warn!("[agent] 该 Agent 不提供模型目录：{message}");
+                self.available_models.clear();
+                self.model_cache.remove(key);
+                self.models_error_value = message;
+                self.models_state_value = "unsupported".to_string();
+            }
+            Err(error) => {
+                log::warn!("[agent] 模型目录探测失败：{error}");
+                self.models_state_value = if self.available_models.is_empty() {
+                    "error".to_string()
+                } else {
+                    "ready".to_string()
+                };
+                self.models_error_value = error;
+            }
+        }
+        self.models_changed_pending.set(true);
     }
 
     fn running(&self) -> bool {
         self.running_value
     }
 
-    fn status_text(&self) -> QString {
-        self.status_text_value.clone().into()
+    fn status_text(&self) -> String {
+        self.status_text_value.clone()
     }
 
-    fn last_error(&self) -> QString {
-        self.last_error_value.clone().into()
+    fn last_error(&self) -> String {
+        self.last_error_value.clone()
     }
 
-    fn permission_json(&self) -> QString {
-        self.permission_json_value.clone().into()
+    fn permission_json(&self) -> String {
+        self.permission_json_value.clone()
     }
 
-    fn mcp_status_json(&self) -> QString {
-        self.mcp_status_json_value.clone().into()
+    fn mcp_status_json(&self) -> String {
+        self.mcp_status_json_value.clone()
     }
 
     fn core_api(&self) -> Option<writer_core::api::service::WriterCoreApi> {
@@ -594,7 +652,7 @@ impl AgentRuntimeBackend {
             return;
         }
         self.last_error_value = message;
-        self.last_error_changed();
+        self.last_error_changed_pending.set(true);
     }
 
     fn set_status(&mut self, message: impl Into<String>) {
@@ -603,19 +661,19 @@ impl AgentRuntimeBackend {
             return;
         }
         self.status_text_value = message;
-        self.status_changed();
+        self.status_changed_pending.set(true);
     }
 
     fn set_running(&mut self, running: bool, status: &str) {
         if self.running_value != running {
             self.running_value = running;
-            self.running_changed();
+            self.running_changed_pending.set(true);
         }
         self.set_status(status);
     }
 
     fn emit_conversation(&mut self) {
-        self.conversation_changed();
+        self.conversation_changed_pending.set(true);
     }
 
     fn refresh_conversations_list(&mut self) {
@@ -625,7 +683,7 @@ impl AgentRuntimeBackend {
         match api.list_agent_conversations(Some(self.project_id.as_str())) {
             Ok(conversations) => {
                 self.conversations = conversations;
-                self.conversations_changed();
+                self.conversations_changed_pending.set(true);
             }
             Err(error) => self.set_error(format!("读取 AI 会话列表失败：{error}")),
         }
@@ -643,7 +701,7 @@ impl AgentRuntimeBackend {
                 "available": false
             })
             .to_string();
-            self.mcp_status_changed();
+            self.mcp_status_changed_pending.set(true);
             return;
         };
         let scope = self.mcp_scope_for(&project_id);
@@ -660,7 +718,7 @@ impl AgentRuntimeBackend {
             "workingDir": working_dir.to_string_lossy(),
         })
         .to_string();
-        self.mcp_status_changed();
+        self.mcp_status_changed_pending.set(true);
     }
 
     /// 复制当前作品可用的 sujian-mcp 接入信息。外部 TUI 各家的 MCP 配置
@@ -924,7 +982,7 @@ impl AgentRuntimeBackend {
         }
     }
 
-    fn set_agent_catalog(&mut self, inventory_json: QString) {
+    fn set_agent_catalog(&mut self, inventory_json: String) {
         let text = inventory_json.to_string();
         if let Ok(inventory) = serde_json::from_str::<AgentInventory>(&text) {
             self.agent_catalog = inventory.installed;
@@ -991,7 +1049,7 @@ impl AgentRuntimeBackend {
         Ok(())
     }
 
-    fn set_project(&mut self, project_id: QString, project_title: QString) {
+    fn set_project(&mut self, project_id: String, project_title: String) {
         self.set_scope(
             "project".into(),
             project_id,
@@ -1005,13 +1063,13 @@ impl AgentRuntimeBackend {
 
     fn set_scope(
         &mut self,
-        owner: QString,
-        project_id: QString,
-        project_title: QString,
-        root_starmap_id: QString,
-        active_starmap_id: QString,
-        path_segments_json: QString,
-        route_key: QString,
+        owner: String,
+        project_id: String,
+        project_title: String,
+        root_starmap_id: String,
+        active_starmap_id: String,
+        path_segments_json: String,
+        route_key: String,
     ) {
         let owner = owner.to_string();
         let project_id = project_id.to_string();
@@ -1067,7 +1125,7 @@ impl AgentRuntimeBackend {
             self.cancelling_turn_id.clear();
             self.turn_owner.clear();
             self.permission_json_value = "null".to_string();
-            self.permission_changed();
+            self.permission_changed_pending.set(true);
             let status = if self.conversation.is_some() {
                 "已切换到当前星图，下一次请求继续当前对话"
             } else {
@@ -1104,7 +1162,7 @@ impl AgentRuntimeBackend {
         self.turn_owner.clear();
         self.set_running(false, "未开始会话");
         self.permission_json_value = "null".to_string();
-        self.permission_changed();
+        self.permission_changed_pending.set(true);
         self.emit_conversation();
         self.update_mcp_status();
         self.refresh_conversations_list();
@@ -1134,11 +1192,11 @@ impl AgentRuntimeBackend {
 
     fn set_agent(
         &mut self,
-        agent_id: QString,
-        agent_name: QString,
-        launch_path: QString,
-        protocol: QString,
-        launch_args_json: QString,
+        agent_id: String,
+        agent_name: String,
+        launch_path: String,
+        protocol: String,
+        launch_args_json: String,
     ) {
         let agent_id = agent_id.to_string();
         let launch_path = launch_path.to_string();
@@ -1184,10 +1242,10 @@ impl AgentRuntimeBackend {
         self.cancelling_turn_id.clear();
         // 旧 CLI 的权限请求不能留到新执行者界面上。
         self.permission_json_value = "null".to_string();
-        self.permission_changed();
+        self.permission_changed_pending.set(true);
         self.model = restored_model;
         self.reset_models_for_agent();
-        self.agent_changed();
+        self.agent_changed_pending.set(true);
         if self.agent_id.is_empty() {
             self.set_status("请在 AI 面板中选择本机已安装的 CLI");
         } else {
@@ -1199,11 +1257,11 @@ impl AgentRuntimeBackend {
     #[allow(dead_code)]
     fn switch_agent(
         &mut self,
-        agent_id: QString,
-        agent_name: QString,
-        launch_path: QString,
-        protocol: QString,
-        launch_args_json: QString,
+        agent_id: String,
+        agent_name: String,
+        launch_path: String,
+        protocol: String,
+        launch_args_json: String,
     ) {
         self.set_agent(
             agent_id,
@@ -1226,7 +1284,7 @@ impl AgentRuntimeBackend {
         self.ignored_turn_id.clear();
         self.cancelling_turn_id.clear();
         self.permission_json_value = "null".to_string();
-        self.permission_changed();
+        self.permission_changed_pending.set(true);
         self.emit_conversation();
         self.set_running(false, "新会话");
         // 新会话也不提前创建 Core 聊天或原生会话；第一条消息发送时才建立。
@@ -1237,7 +1295,7 @@ impl AgentRuntimeBackend {
         self.refresh_conversations_list();
     }
 
-    fn open_conversation(&mut self, conversation_id: QString) {
+    fn open_conversation(&mut self, conversation_id: String) {
         let conversation_id = conversation_id.to_string();
         if self
             .conversation
@@ -1310,11 +1368,11 @@ impl AgentRuntimeBackend {
                 self.cancelling_turn_id.clear();
                 self.set_running(false, "已打开会话");
                 self.permission_json_value = "null".to_string();
-                self.permission_changed();
+                self.permission_changed_pending.set(true);
                 self.emit_conversation();
-                self.agent_changed();
+                self.agent_changed_pending.set(true);
                 // 只有显式打开历史会话才允许界面反向同步 CLI/模型选择。
-                self.conversation_opened();
+                self.conversation_opened_pending.set(true);
                 self.start_model_probe(false);
             }
             Ok(None) => self.set_error("AI 会话不存在"),
@@ -1322,12 +1380,12 @@ impl AgentRuntimeBackend {
         }
     }
 
-    fn resume_conversation(&mut self, conversation_id: QString) {
+    fn resume_conversation(&mut self, conversation_id: String) {
         self.open_conversation(conversation_id);
         self.set_status("已恢复会话，发送消息时继续使用原生 session");
     }
 
-    fn delete_conversation(&mut self, conversation_id: QString) {
+    fn delete_conversation(&mut self, conversation_id: String) {
         let conversation_id = conversation_id.to_string();
         let Some(api) = self.core_api() else {
             return;
@@ -1347,7 +1405,7 @@ impl AgentRuntimeBackend {
         }
     }
 
-    fn send_message(&mut self, text: QString) {
+    fn send_message(&mut self, text: String) {
         let text = text.to_string();
         if self.running_value {
             self.set_error("当前轮次尚未结束");
@@ -1470,20 +1528,17 @@ impl AgentRuntimeBackend {
         self.cancelling_turn_id.clear();
         self.stream_events_since_persist = 0;
         self.permission_json_value = "null".to_string();
-        self.permission_changed();
+        self.permission_changed_pending.set(true);
         self.set_running(true, "Agent 正在回答…");
         self.set_error("");
         self.emit_conversation();
         self.refresh_conversations_list();
 
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(move |event: RuntimeEvent| {
-            if let Some(pinned) = qptr.as_pinned() {
-                let mut this = pinned.borrow_mut();
-                this.apply_event(event);
-            }
-        });
-        let sink: EventSink = Arc::new(move |event: RuntimeEvent| callback(event));
+        let Some(dispatcher) = self.dispatcher.clone() else {
+            self.set_error("Agent 运行时没有 Qt 线程回投口");
+            return;
+        };
+        let sink: EventSink = Arc::new(move |event: RuntimeEvent| dispatcher.runtime_event(event));
         let runtime = self.runtime.clone();
         let message = text;
         let diagnostic_agent_id = self.agent_id.clone();
@@ -1576,7 +1631,7 @@ impl AgentRuntimeBackend {
         self.ignored_turn_id = turn_id.to_string();
         self.cancelling_turn_id.clear();
         self.running_value = false;
-        self.running_changed();
+        self.running_changed_pending.set(true);
         self.set_status("已取消");
         let api = self.core_api();
         if let Some(conversation) = self.conversation.as_mut() {
@@ -1591,7 +1646,7 @@ impl AgentRuntimeBackend {
         }
         self.active_turn_id.clear();
         self.permission_json_value = "null".to_string();
-        self.permission_changed();
+        self.permission_changed_pending.set(true);
         self.emit_conversation();
     }
 
@@ -1606,7 +1661,7 @@ impl AgentRuntimeBackend {
         self.ignored_turn_id = turn_id.clone();
         self.cancelling_turn_id.clear();
         self.running_value = false;
-        self.running_changed();
+        self.running_changed_pending.set(true);
         self.set_status("已停止");
         let api = self.core_api();
         if let Some(conversation) = self.conversation.as_mut() {
@@ -1636,42 +1691,9 @@ impl AgentRuntimeBackend {
         self.cancelling_turn_id = turn_id.clone();
         self.set_status("正在停止…");
         let runtime = self.runtime.clone();
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(
-            move |(turn_id, result): (String, Result<CancelOutcome, String>)| {
-                if let Some(pinned) = qptr.as_pinned() {
-                    let mut this = pinned.borrow_mut();
-                    if this.cancelling_turn_id != turn_id {
-                        return;
-                    }
-                    this.cancelling_turn_id.clear();
-                    if this.active_turn_id != turn_id {
-                        // 停止请求发出后，Agent 已经先一步完成/失败；以后者为准。
-                        return;
-                    }
-                    match result {
-                        Ok(CancelOutcome::Cancelled) => {
-                            this.apply_cancelled_turn(&turn_id);
-                        }
-                        Ok(CancelOutcome::Pending) => {
-                            // ACP v1 confirms cancellation with the original
-                            // session/prompt response, not the session/cancel notification.
-                            this.cancelling_turn_id = turn_id;
-                            this.set_status("正在停止，等待 Agent 确认…");
-                        }
-                        Ok(CancelOutcome::AlreadyFinished) => {
-                            // 取消请求与自然完成交错：原生完成事件仍然有效，
-                            // 由它按真实状态结算，不能改写成用户取消。
-                            this.set_status("本轮已结束，等待 Agent 结算");
-                        }
-                        Err(error) => {
-                            this.set_status("停止失败，Agent 仍在运行");
-                            this.set_error(format!("停止失败：{error}"));
-                        }
-                    }
-                }
-            },
-        );
+        let Some(dispatcher) = self.dispatcher.clone() else {
+            return;
+        };
         std::thread::Builder::new()
             .name("agent-runtime-cancel".to_string())
             .spawn(move || {
@@ -1679,12 +1701,44 @@ impl AgentRuntimeBackend {
                     Ok(mut manager) => manager.cancel_turn(&turn_id),
                     Err(_) => Err("Agent 运行时状态锁已损坏".to_string()),
                 };
-                callback((turn_id, result));
+                dispatcher.cancel_done(turn_id, result);
             })
             .ok();
     }
 
-    fn choose_model(&mut self, model: QString) {
+    /// 停止请求的结果回到主线程后结算。
+    fn apply_cancel_outcome(&mut self, turn_id: &str, result: Result<CancelOutcome, String>) {
+        if self.cancelling_turn_id != turn_id {
+            return;
+        }
+        self.cancelling_turn_id.clear();
+        if self.active_turn_id != turn_id {
+            // 停止请求发出后，Agent 已经先一步完成/失败；以后者为准。
+            return;
+        }
+        match result {
+            Ok(CancelOutcome::Cancelled) => {
+                self.apply_cancelled_turn(turn_id);
+            }
+            Ok(CancelOutcome::Pending) => {
+                // ACP v1 confirms cancellation with the original
+                // session/prompt response, not the session/cancel notification.
+                self.cancelling_turn_id = turn_id.to_string();
+                self.set_status("正在停止，等待 Agent 确认…");
+            }
+            Ok(CancelOutcome::AlreadyFinished) => {
+                // 取消请求与自然完成交错：原生完成事件仍然有效，
+                // 由它按真实状态结算，不能改写成用户取消。
+                self.set_status("本轮已结束，等待 Agent 结算");
+            }
+            Err(error) => {
+                self.set_status("停止失败，Agent 仍在运行");
+                self.set_error(format!("停止失败：{error}"));
+            }
+        }
+    }
+
+    fn choose_model(&mut self, model: String) {
         let model = model.to_string();
         self.model = if model.is_empty() { None } else { Some(model) };
         self.model_preferences
@@ -1716,7 +1770,7 @@ impl AgentRuntimeBackend {
         } else {
             "default".to_string()
         };
-        self.models_changed();
+        self.models_changed_pending.set(true);
         self.emit_conversation();
     }
 
@@ -1726,23 +1780,13 @@ impl AgentRuntimeBackend {
         self.start_model_probe(true);
     }
 
-    fn respond_to_permission(&mut self, request_id: QString, option_id: QString) {
+    fn respond_to_permission(&mut self, request_id: String, option_id: String) {
         let request_id = request_id.to_string();
         let option_id = option_id.to_string();
         let runtime = self.runtime.clone();
-        let qptr = QPointer::from(&*self);
-        let callback = qmetaobject::queued_callback(move |message: String| {
-            if let Some(pinned) = qptr.as_pinned() {
-                let mut this = pinned.borrow_mut();
-                if message.is_empty() {
-                    this.permission_json_value = "null".to_string();
-                    this.permission_changed();
-                    this.set_status("已回复权限请求");
-                } else {
-                    this.set_error(message);
-                }
-            }
-        });
+        let Some(dispatcher) = self.dispatcher.clone() else {
+            return;
+        };
         std::thread::Builder::new()
             .name("agent-runtime-permission".to_string())
             .spawn(move || {
@@ -1753,9 +1797,20 @@ impl AgentRuntimeBackend {
                         .unwrap_or_default(),
                     Err(_) => "Agent 运行时状态锁已损坏".to_string(),
                 };
-                callback(message);
+                dispatcher.permission_done(message);
             })
             .ok();
+    }
+
+    /// 权限回复结果回到主线程后落地。
+    fn apply_permission_result(&mut self, message: String) {
+        if message.is_empty() {
+            self.permission_json_value = "null".to_string();
+            self.permission_changed_pending.set(true);
+            self.set_status("已回复权限请求");
+        } else {
+            self.set_error(message);
+        }
     }
 
     fn clear_error(&mut self) {
@@ -1917,7 +1972,7 @@ impl AgentRuntimeBackend {
                     .map(serde_json::Value::String)
                     .unwrap_or(serde_json::Value::Null);
                 self.mcp_status_json_value = mcp.to_string();
-                self.mcp_status_changed();
+                self.mcp_status_changed_pending.set(true);
             }
             AgentEvent::PromptAccepted => {
                 // 只有 Agent 正式接口确认接收后才记 Input；启动失败、握手
@@ -2072,7 +2127,7 @@ impl AgentRuntimeBackend {
                     self.models_error_value.clear();
                     self.models_state_value = "ready".to_string();
                 }
-                self.models_changed();
+                self.models_changed_pending.set(true);
             }
             AgentEvent::ModelSwitchApplied { requested, actual } => {
                 if let Some(turn) = conversation.turn_mut(&core_turn_id) {
@@ -2149,7 +2204,7 @@ impl AgentRuntimeBackend {
                 self.models_probed_for.clear();
                 if self.models_state_value == "loading" {
                     self.models_state_value = "error".to_string();
-                    self.models_changed();
+                    self.models_changed_pending.set(true);
                 }
                 self.set_error(format!("Agent 会话错误：{message}"));
                 if self.running_value {
@@ -2297,7 +2352,7 @@ impl AgentRuntimeBackend {
                 self.set_running(false, &status);
             }
             self.permission_json_value = "null".to_string();
-            self.permission_changed();
+            self.permission_changed_pending.set(true);
             self.refresh_conversations_list();
         }
         if let Some((request_id, description, options)) = permission {
@@ -2307,14 +2362,325 @@ impl AgentRuntimeBackend {
                 "options": options,
             })
             .to_string();
-            self.permission_changed();
+            self.permission_changed_pending.set(true);
             self.set_status("Agent 等待权限确认");
         }
         self.emit_conversation();
     }
 }
 
-impl Default for AgentRuntimeBackend {
+
+/// Qt 侧实现：把后台结果排队回主线程，落地后再 flush 待发信号。
+struct QtAgentRuntimeDispatcher {
+    thread: cxx_qt::CxxQtThread<qobject::AgentRuntimeBackend>,
+}
+
+impl AgentRuntimeDispatcher for QtAgentRuntimeDispatcher {
+    fn model_probe_done(&self, key: String, epoch: u64, result: Result<ModelProbeResult, String>) {
+        if let Err(error) = self.thread.queue(move |mut object| {
+            object
+                .as_mut()
+                .rust_mut()
+                .apply_model_probe(&key, epoch, result);
+            object.as_mut().flush_pending();
+        }) {
+            log::debug!("[agent] 模型探测结果回投失败：{error}");
+        }
+    }
+
+    fn cancel_done(&self, turn_id: String, result: Result<CancelOutcome, String>) {
+        if let Err(error) = self.thread.queue(move |mut object| {
+            object
+                .as_mut()
+                .rust_mut()
+                .apply_cancel_outcome(&turn_id, result);
+            object.as_mut().flush_pending();
+        }) {
+            log::debug!("[agent] 停止结果回投失败：{error}");
+        }
+    }
+
+    fn permission_done(&self, message: String) {
+        if let Err(error) = self.thread.queue(move |mut object| {
+            object.as_mut().rust_mut().apply_permission_result(message);
+            object.as_mut().flush_pending();
+        }) {
+            log::debug!("[agent] 权限结果回投失败：{error}");
+        }
+    }
+
+    fn runtime_event(&self, event: RuntimeEvent) {
+        if let Err(error) = self.thread.queue(move |mut object| {
+            object.as_mut().rust_mut().apply_event(event);
+            object.as_mut().flush_pending();
+        }) {
+            log::debug!("[agent] 运行时事件回投失败：{error}");
+        }
+    }
+}
+
+/// 从 Rust 侧创建 QObject 并接上 Qt 线程回投口。
+pub(crate) fn new_backend(app_ref: AppRef) -> cxx::UniquePtr<qobject::AgentRuntimeBackend> {
+    let mut backend = qobject::agent_runtime_backend_new();
+    {
+        let mut pin = backend.pin_mut();
+        let thread = cxx_qt::Threading::qt_thread(&*pin);
+        pin.as_mut().rust_mut().app_ref = app_ref;
+        pin.as_mut().rust_mut().dispatcher =
+            Some(std::sync::Arc::new(QtAgentRuntimeDispatcher { thread }));
+    }
+    backend
+}
+
+impl qobject::AgentRuntimeBackend {
+    /// 把业务层记账的 pending 信号一次性发出去。
+    fn flush_pending(mut self: Pin<&mut Self>) {
+        let rust = self.rust();
+        let conversation = rust.conversation_changed_pending.replace(false);
+        let conversations = rust.conversations_changed_pending.replace(false);
+        let opened = rust.conversation_opened_pending.replace(false);
+        let agent = rust.agent_changed_pending.replace(false);
+        let models = rust.models_changed_pending.replace(false);
+        let running = rust.running_changed_pending.replace(false);
+        let status = rust.status_changed_pending.replace(false);
+        let last_error = rust.last_error_changed_pending.replace(false);
+        let permission = rust.permission_changed_pending.replace(false);
+        let mcp_status = rust.mcp_status_changed_pending.replace(false);
+        if conversation {
+            self.as_mut().conversation_changed();
+        }
+        if conversations {
+            self.as_mut().conversations_changed();
+        }
+        if opened {
+            self.as_mut().conversation_opened();
+        }
+        if agent {
+            self.as_mut().agent_changed();
+        }
+        if models {
+            self.as_mut().models_changed();
+        }
+        if running {
+            self.as_mut().running_changed();
+        }
+        if status {
+            self.as_mut().status_changed();
+        }
+        if last_error {
+            self.as_mut().last_error_changed();
+        }
+        if permission {
+            self.as_mut().permission_changed();
+        }
+        if mcp_status {
+            self.as_mut().mcp_status_changed();
+        }
+    }
+
+    fn conversation_json(&self) -> qobject::QString {
+        self.rust().conversation_json().into()
+    }
+
+    fn conversations_json(&self) -> qobject::QString {
+        self.rust().conversations_json().into()
+    }
+
+    fn current_conversation_id(&self) -> qobject::QString {
+        self.rust().current_conversation_id().into()
+    }
+
+    fn current_agent_id(&self) -> qobject::QString {
+        self.rust().current_agent_id().into()
+    }
+
+    fn current_model(&self) -> qobject::QString {
+        self.rust().current_model().into()
+    }
+
+    fn models_json(&self) -> qobject::QString {
+        self.rust().models_json().into()
+    }
+
+    fn models_state(&self) -> qobject::QString {
+        self.rust().models_state().into()
+    }
+
+    fn models_error(&self) -> qobject::QString {
+        self.rust().models_error().into()
+    }
+
+    fn running(&self) -> bool {
+        self.rust().running()
+    }
+
+    fn status_text(&self) -> qobject::QString {
+        self.rust().status_text().into()
+    }
+
+    fn last_error(&self) -> qobject::QString {
+        self.rust().last_error().into()
+    }
+
+    fn permission_json(&self) -> qobject::QString {
+        self.rust().permission_json().into()
+    }
+
+    fn mcp_status_json(&self) -> qobject::QString {
+        self.rust().mcp_status_json().into()
+    }
+
+    fn set_project(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        project_title: qobject::QString,
+    ) {
+        self.as_mut()
+            .rust_mut()
+            .set_project(project_id.into(), project_title.into());
+        self.as_mut().flush_pending();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn set_scope(
+        mut self: Pin<&mut Self>,
+        owner: qobject::QString,
+        project_id: qobject::QString,
+        project_title: qobject::QString,
+        root_starmap_id: qobject::QString,
+        active_starmap_id: qobject::QString,
+        path_segments_json: qobject::QString,
+        route_key: qobject::QString,
+    ) {
+        self.as_mut().rust_mut().set_scope(
+            owner.into(),
+            project_id.into(),
+            project_title.into(),
+            root_starmap_id.into(),
+            active_starmap_id.into(),
+            path_segments_json.into(),
+            route_key.into(),
+        );
+        self.as_mut().flush_pending();
+    }
+
+    fn set_agent_catalog(mut self: Pin<&mut Self>, inventory_json: qobject::QString) {
+        self.as_mut()
+            .rust_mut()
+            .set_agent_catalog(inventory_json.into());
+        self.as_mut().flush_pending();
+    }
+
+    fn set_agent(
+        mut self: Pin<&mut Self>,
+        agent_id: qobject::QString,
+        agent_name: qobject::QString,
+        launch_path: qobject::QString,
+        protocol: qobject::QString,
+        launch_args_json: qobject::QString,
+    ) {
+        self.as_mut().rust_mut().set_agent(
+            agent_id.into(),
+            agent_name.into(),
+            launch_path.into(),
+            protocol.into(),
+            launch_args_json.into(),
+        );
+        self.as_mut().flush_pending();
+    }
+
+    fn switch_agent(
+        mut self: Pin<&mut Self>,
+        agent_id: qobject::QString,
+        agent_name: qobject::QString,
+        launch_path: qobject::QString,
+        protocol: qobject::QString,
+        launch_args_json: qobject::QString,
+    ) {
+        self.as_mut().rust_mut().switch_agent(
+            agent_id.into(),
+            agent_name.into(),
+            launch_path.into(),
+            protocol.into(),
+            launch_args_json.into(),
+        );
+        self.as_mut().flush_pending();
+    }
+
+    fn new_conversation(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().new_conversation();
+        self.as_mut().flush_pending();
+    }
+
+    fn refresh_conversations(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().refresh_conversations();
+        self.as_mut().flush_pending();
+    }
+
+    fn open_conversation(mut self: Pin<&mut Self>, conversation_id: qobject::QString) {
+        self.as_mut()
+            .rust_mut()
+            .open_conversation(conversation_id.into());
+        self.as_mut().flush_pending();
+    }
+
+    fn resume_conversation(mut self: Pin<&mut Self>, conversation_id: qobject::QString) {
+        self.as_mut()
+            .rust_mut()
+            .resume_conversation(conversation_id.into());
+        self.as_mut().flush_pending();
+    }
+
+    fn delete_conversation(mut self: Pin<&mut Self>, conversation_id: qobject::QString) {
+        self.as_mut()
+            .rust_mut()
+            .delete_conversation(conversation_id.into());
+        self.as_mut().flush_pending();
+    }
+
+    fn send_message(mut self: Pin<&mut Self>, text: qobject::QString) {
+        self.as_mut().rust_mut().send_message(text.into());
+        self.as_mut().flush_pending();
+    }
+
+    fn cancel_turn(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().cancel_turn();
+        self.as_mut().flush_pending();
+    }
+
+    fn choose_model(mut self: Pin<&mut Self>, model: qobject::QString) {
+        self.as_mut().rust_mut().choose_model(model.into());
+        self.as_mut().flush_pending();
+    }
+
+    fn refresh_models(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().refresh_models();
+        self.as_mut().flush_pending();
+    }
+
+    fn respond_to_permission(
+        mut self: Pin<&mut Self>,
+        request_id: qobject::QString,
+        option_id: qobject::QString,
+    ) {
+        self.as_mut()
+            .rust_mut()
+            .respond_to_permission(request_id.into(), option_id.into());
+        self.as_mut().flush_pending();
+    }
+
+    fn copy_mcp_config(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().copy_mcp_config();
+        self.as_mut().flush_pending();
+    }
+
+    fn clear_error(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().clear_error();
+        self.as_mut().flush_pending();
+    }
+}
+
+impl Default for AgentRuntimeBackendRust {
     fn default() -> Self {
         Self::new(AppRef::default())
     }

@@ -18,12 +18,13 @@
 // - 被 apps/Linux_qt/src/backend/mod.rs 引用，用于实例化工作区后端并绑定为 QML 全局上下文属性。
 // =============================================================================
 
+use core::pin::Pin;
+use cxx_qt::CxxQtType;
+
 use super::*;
 use crate::backend::AppRef;
 use crate::backend::DomainSnapshot;
 
-use crate::backend::json_utils::qjson_object_from_json;
-use qmetaobject::QJsonObject;
 
 fn backend_link_broken_json() -> QString {
     QString::from(crate::backend::json_utils::borrow_conflict_error_json())
@@ -35,56 +36,128 @@ fn workspace_success_json(data: &str) -> QString {
         .into()
 }
 
-#[allow(non_snake_case)]
-#[derive(QObject, Default)]
-pub struct WorkspaceBackend {
-    base: qt_base_class!(trait QObject),
-    workspace_path: qt_property!(QString; READ workspace_path NOTIFY workspace_opened),
-    has_workspace: qt_property!(bool; READ has_workspace NOTIFY workspace_state_changed),
-    workspace_generation_value: qt_property!(u64; READ workspace_generation_value NOTIFY workspace_state_changed),
-    workspace_opened: qt_signal!(),
-    workspace_content_changed: qt_signal!(),
-    workspace_state_changed: qt_signal!(),
-    try_restore_last_workspace: qt_method!(fn(&mut self)),
-    create_new_workspace: qt_method!(fn(&mut self) -> QJsonObject),
-    open_existing_workspace: qt_method!(fn(&mut self) -> QJsonObject),
-    create_workspace_with_path: qt_method!(fn(&mut self, path: QString) -> QJsonObject),
-    open_workspace_with_path: qt_method!(fn(&mut self, path: QString) -> QJsonObject),
-    close_workspace: qt_method!(fn(&mut self)),
-    switch_workspace: qt_method!(fn(&mut self)),
-    open_workspace_dir: qt_method!(fn(&mut self)),
-    save_last_navigation_state: qt_method!(
-        fn(
-            &mut self,
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[namespace = "rust::cxxqtlib1"]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/common.h");
+        #[rust_name = "workspace_backend_new"]
+        fn make_unique() -> UniquePtr<WorkspaceBackend>;
+    }
+
+    extern "RustQt" {
+        // Issue #1072 评论 B5/B6：三个属性全部自定义 READ（实时读），
+        // has_workspace 与 workspace_generation_value 共用 workspace_state_changed；
+        // 信号名保持迁移前的 snake_case，QML 的 onWorkspace_opened 等不用改。
+        #[qobject]
+        #[qproperty(QString, workspace_path, READ = workspace_path, NOTIFY = workspace_opened)]
+        #[qproperty(bool, has_workspace, READ = has_workspace, NOTIFY = workspace_state_changed)]
+        #[qproperty(u64, workspace_generation_value, READ = workspace_generation_value, NOTIFY = workspace_state_changed)]
+        type WorkspaceBackend = super::WorkspaceBackendRust;
+
+        fn workspace_path(self: &WorkspaceBackend) -> QString;
+
+        fn has_workspace(self: &WorkspaceBackend) -> bool;
+
+        fn workspace_generation_value(self: &WorkspaceBackend) -> u64;
+
+        #[qsignal]
+        fn workspace_opened(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        fn workspace_content_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        fn workspace_state_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qinvokable]
+        fn try_restore_last_workspace(self: Pin<&mut WorkspaceBackend>);
+
+        #[qinvokable]
+        fn create_new_workspace(self: Pin<&mut WorkspaceBackend>) -> QString;
+
+        #[qinvokable]
+        fn open_existing_workspace(self: Pin<&mut WorkspaceBackend>) -> QString;
+
+        #[qinvokable]
+        fn create_workspace_with_path(self: Pin<&mut WorkspaceBackend>, path: QString) -> QString;
+
+        #[qinvokable]
+        fn open_workspace_with_path(self: Pin<&mut WorkspaceBackend>, path: QString) -> QString;
+
+        #[qinvokable]
+        fn close_workspace(self: Pin<&mut WorkspaceBackend>);
+
+        #[qinvokable]
+        fn switch_workspace(self: Pin<&mut WorkspaceBackend>);
+
+        #[qinvokable]
+        fn open_workspace_dir(self: Pin<&mut WorkspaceBackend>);
+
+        #[qinvokable]
+        fn save_last_navigation_state(
+            self: Pin<&mut WorkspaceBackend>,
             route: QString,
             project_id: QString,
             volume_id: QString,
             chapter_id: QString,
             starmap_id: QString,
-        )
-    ),
-    get_last_navigation_state: qt_method!(fn(&self) -> QJsonObject),
-    clear_last_navigation_state: qt_method!(fn(&mut self)),
-    // Issue #1047：每部作品独立的最后章节 + 每章独立阅读视口。
-    save_project_last_chapter: qt_method!(
-        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QJsonObject
-    ),
-    get_project_last_chapter: qt_method!(fn(&self, project_id: QString) -> QJsonObject),
-    save_chapter_view_state: qt_method!(
-        fn(
-            &mut self,
+        );
+
+        #[qinvokable]
+        fn get_last_navigation_state(self: &WorkspaceBackend) -> QString;
+
+        #[qinvokable]
+        fn clear_last_navigation_state(self: Pin<&mut WorkspaceBackend>);
+
+        #[qinvokable]
+        fn save_project_last_chapter(
+            self: Pin<&mut WorkspaceBackend>,
+            project_id: QString,
+            volume_id: QString,
+            chapter_id: QString,
+        ) -> QString;
+
+        #[qinvokable]
+        fn get_project_last_chapter(self: &WorkspaceBackend, project_id: QString) -> QString;
+
+        #[qinvokable]
+        fn save_chapter_view_state(
+            self: Pin<&mut WorkspaceBackend>,
             project_id: QString,
             chapter_id: QString,
             cursor_char_index: i64,
             scroll_y: f64,
-        ) -> QJsonObject
-    ),
-    get_chapter_view_state:
-        qt_method!(fn(&self, project_id: QString, chapter_id: QString) -> QJsonObject),
-    app: AppRef,
+        ) -> QString;
+
+        #[qinvokable]
+        fn get_chapter_view_state(
+            self: &WorkspaceBackend,
+            project_id: QString,
+            chapter_id: QString,
+        ) -> QString;
+    }
 }
 
-impl WorkspaceBackend {
+/// QML 可见的数据目录/作品目录后端在 Rust 侧的状态（Issue #1072：CXX-Qt 迁移）。
+///
+/// 业务方法仍在本结构体上；`qobject::WorkspaceBackend` 只做「Pin 上调用业务
+/// 方法 → 需要时发信号」的薄包装。业务方法拿不到 Pin，信号先记在 pending 上。
+#[derive(Default)]
+pub struct WorkspaceBackendRust {
+    app: AppRef,
+    workspace_opened_pending: std::cell::Cell<bool>,
+    workspace_content_changed_pending: std::cell::Cell<bool>,
+    workspace_state_changed_pending: std::cell::Cell<bool>,
+}
+
+impl WorkspaceBackendRust {
     pub fn new(app: AppRef) -> Self {
         Self {
             app,
@@ -108,14 +181,14 @@ impl WorkspaceBackend {
     }
     /// 真正打开/恢复工作区时调用：发全部三个信号让 QML 初始化工作区 UI。
     fn emit_workspace_opened(&mut self) {
-        self.workspace_opened();
-        self.workspace_content_changed();
-        self.workspace_state_changed();
+        self.workspace_opened_pending.set(true);
+        self.workspace_content_changed_pending.set(true);
+        self.workspace_state_changed_pending.set(true);
     }
     /// 关闭/切换工作区时调用：只发 workspace_state_changed，不发 workspace_opened，
     /// 避免 QML 误认为工作区已打开而触发 workspace-open 自动同步等副作用。
     fn emit_workspace_closed(&mut self) {
-        self.workspace_state_changed();
+        self.workspace_state_changed_pending.set(true);
     }
     fn workspace_path(&self) -> QString {
         self.with_app(|app| app.workspace_path())
@@ -138,7 +211,7 @@ impl WorkspaceBackend {
         // 无可恢复工作区时，AppBackend 内部已发 workspace_state_changed 等信号，
         // 此处不再发 workspace_opened，避免 QML 去读未初始化的 workspace。
     }
-    fn create_new_workspace(&mut self) -> QJsonObject {
+    fn create_new_workspace(&mut self) -> QString {
         // Issue #729 评论 5765306162 问题3：用 workspace_generation 变化判断本次
         // 是否真正打开了新工作区，而非 result.is_ok() && snap().has_workspace。
         // 若原本就有工作区，用户取消选择器时 AppBackend 返回 CANCELLED，
@@ -151,9 +224,9 @@ impl WorkspaceBackend {
             self.emit_workspace_opened();
         }
         let res = result.unwrap_or_else(|_| backend_link_broken_json());
-        qjson_object_from_json(&res.to_string())
+        res
     }
-    fn open_existing_workspace(&mut self) -> QJsonObject {
+    fn open_existing_workspace(&mut self) -> QString {
         // Issue #729 评论 5765306162 问题3：同 create_new_workspace，用 generation
         // 变化判断本次是否真正打开了新工作区。
         let gen_before = self.with_app(|app| app.workspace_generation()).unwrap_or(0);
@@ -163,9 +236,9 @@ impl WorkspaceBackend {
             self.emit_workspace_opened();
         }
         let res = result.unwrap_or_else(|_| backend_link_broken_json());
-        qjson_object_from_json(&res.to_string())
+        res
     }
-    fn create_workspace_with_path(&mut self, path: QString) -> QJsonObject {
+    fn create_workspace_with_path(&mut self, path: QString) -> QString {
         let path_str = path.to_string();
         crate::backend::app_backend::debug_log_static(
             "workspace",
@@ -186,9 +259,9 @@ impl WorkspaceBackend {
             self.emit_workspace_opened();
         }
         let res = result.unwrap_or_else(|_| backend_link_broken_json());
-        qjson_object_from_json(&res.to_string())
+        res
     }
-    fn open_workspace_with_path(&mut self, path: QString) -> QJsonObject {
+    fn open_workspace_with_path(&mut self, path: QString) -> QString {
         let path_str = path.to_string();
         crate::backend::app_backend::debug_log_static(
             "workspace",
@@ -208,7 +281,7 @@ impl WorkspaceBackend {
             self.emit_workspace_opened();
         }
         let res = result.unwrap_or_else(|_| backend_link_broken_json());
-        qjson_object_from_json(&res.to_string())
+        res
     }
     fn close_workspace(&mut self) {
         if self.with_app_mut(|app| app.close_workspace()).is_ok() {
@@ -250,7 +323,7 @@ impl WorkspaceBackend {
             if s.is_empty() { None } else { Some(&s) },
         );
     }
-    fn get_last_navigation_state(&self) -> QJsonObject {
+    fn get_last_navigation_state(&self) -> QString {
         let state = writer_core::app_config::get_last_navigation_state();
         let json = serde_json::json!({
             "route": state.route.unwrap_or_default(),
@@ -259,7 +332,7 @@ impl WorkspaceBackend {
             "chapterId": state.chapter_id.unwrap_or_default(),
             "starmapId": state.starmap_id.unwrap_or_default(),
         });
-        qjson_object_from_json(&serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()))
+        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
     }
     fn clear_last_navigation_state(&mut self) {
         let _ = writer_core::app_config::clear_last_navigation_state();
@@ -274,7 +347,7 @@ impl WorkspaceBackend {
         project_id: QString,
         volume_id: QString,
         chapter_id: QString,
-    ) -> QJsonObject {
+    ) -> QString {
         let project = project_id.to_string();
         let volume = volume_id.to_string();
         let chapter = chapter_id.to_string();
@@ -283,11 +356,11 @@ impl WorkspaceBackend {
                 Ok(()) => serde_json::json!({ "success": true }),
                 Err(message) => serde_json::json!({ "success": false, "rawError": message }),
             };
-        qjson_object_from_json(&serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()))
+        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
     }
 
     /// 读取作品最后章节；`found` 区分“没有记录”和“记录为空”。
-    fn get_project_last_chapter(&self, project_id: QString) -> QJsonObject {
+    fn get_project_last_chapter(&self, project_id: QString) -> QString {
         let project = project_id.to_string();
         let json = match writer_core::app_config::get_project_last_chapter(&project) {
             Some(entry) => serde_json::json!({
@@ -303,7 +376,7 @@ impl WorkspaceBackend {
                 "chapterId": "",
             }),
         };
-        qjson_object_from_json(&serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()))
+        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
     }
 
     /// 保存章节光标/滚动位置。Qt 数值是 double/int，先收敛到合法范围，
@@ -314,7 +387,7 @@ impl WorkspaceBackend {
         chapter_id: QString,
         cursor_char_index: i64,
         scroll_y: f64,
-    ) -> QJsonObject {
+    ) -> QString {
         let project = project_id.to_string();
         let chapter = chapter_id.to_string();
         let cursor = u32::try_from(cursor_char_index.max(0)).unwrap_or(u32::MAX);
@@ -332,11 +405,11 @@ impl WorkspaceBackend {
             Ok(()) => serde_json::json!({ "success": true }),
             Err(message) => serde_json::json!({ "success": false, "rawError": message }),
         };
-        qjson_object_from_json(&serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()))
+        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
     }
 
     /// 读取章节阅读视口；`found` 为 false 时 QML 回落到顶部。
-    fn get_chapter_view_state(&self, project_id: QString, chapter_id: QString) -> QJsonObject {
+    fn get_chapter_view_state(&self, project_id: QString, chapter_id: QString) -> QString {
         let project = project_id.to_string();
         let chapter = chapter_id.to_string();
         let json = match writer_core::app_config::get_chapter_view_state(&project, &chapter) {
@@ -355,7 +428,7 @@ impl WorkspaceBackend {
                 "scrollY": 0.0,
             }),
         };
-        qjson_object_from_json(&serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()))
+        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
     }
 }
 
@@ -719,3 +792,188 @@ fn normalize_data_root_path(raw: &str) -> String {
     // Path already starts with / or has no / — return as-is
     raw.to_string()
 }
+
+impl WorkspaceBackendRust {
+    /// 取走并清空三个 pending 通知（包装层每轮调用后 flush 一次）。
+    fn take_pending(&self) -> (bool, bool, bool) {
+        (
+            self.workspace_opened_pending.replace(false),
+            self.workspace_content_changed_pending.replace(false),
+            self.workspace_state_changed_pending.replace(false),
+        )
+    }
+}
+
+/// 构造 QML 上下文属性用的后端实例，并注入 AppBackend 引用。
+pub fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::WorkspaceBackend> {
+    let mut backend = qobject::workspace_backend_new();
+    backend.pin_mut().rust_mut().app = app;
+    backend
+}
+
+impl qobject::WorkspaceBackend {
+    fn flush_pending(mut self: Pin<&mut Self>) {
+        let (opened, content, state) = self.rust().take_pending();
+        if opened {
+            self.as_mut().workspace_opened();
+        }
+        if content {
+            self.as_mut().workspace_content_changed();
+        }
+        if state {
+            self.as_mut().workspace_state_changed();
+        }
+    }
+
+    fn workspace_path(&self) -> qobject::QString {
+        let text: String = self.rust().workspace_path().into();
+        text.into()
+    }
+
+    fn has_workspace(&self) -> bool {
+        self.rust().has_workspace()
+    }
+
+    fn workspace_generation_value(&self) -> u64 {
+        self.rust().workspace_generation_value()
+    }
+
+    fn try_restore_last_workspace(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().try_restore_last_workspace();
+        self.as_mut().flush_pending();
+    }
+
+    fn create_new_workspace(mut self: Pin<&mut Self>) -> qobject::QString {
+        let text: String = self.as_mut().rust_mut().create_new_workspace().into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn open_existing_workspace(mut self: Pin<&mut Self>) -> qobject::QString {
+        let text: String = self.as_mut().rust_mut().open_existing_workspace().into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn create_workspace_with_path(mut self: Pin<&mut Self>, path: qobject::QString) -> qobject::QString {
+        let path: qmetaobject::QString = String::from(&path).into();
+        let text: String = self.as_mut().rust_mut().create_workspace_with_path(path).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn open_workspace_with_path(mut self: Pin<&mut Self>, path: qobject::QString) -> qobject::QString {
+        let path: qmetaobject::QString = String::from(&path).into();
+        let text: String = self.as_mut().rust_mut().open_workspace_with_path(path).into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn close_workspace(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().close_workspace();
+        self.as_mut().flush_pending();
+    }
+
+    fn switch_workspace(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().switch_workspace();
+        self.as_mut().flush_pending();
+    }
+
+    fn open_workspace_dir(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().open_workspace_dir();
+        self.as_mut().flush_pending();
+    }
+
+    fn save_last_navigation_state(
+        mut self: Pin<&mut Self>,
+        route: qobject::QString,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+        starmap_id: qobject::QString,
+    ) {
+        self.as_mut().rust_mut().save_last_navigation_state(
+            String::from(&route).into(),
+            String::from(&project_id).into(),
+            String::from(&volume_id).into(),
+            String::from(&chapter_id).into(),
+            String::from(&starmap_id).into(),
+        );
+        self.as_mut().flush_pending();
+    }
+
+    fn get_last_navigation_state(&self) -> qobject::QString {
+        let text: String = self.rust().get_last_navigation_state().into();
+        text.into()
+    }
+
+    fn clear_last_navigation_state(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().clear_last_navigation_state();
+        self.as_mut().flush_pending();
+    }
+
+    fn save_project_last_chapter(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) -> qobject::QString {
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .save_project_last_chapter(
+                String::from(&project_id).into(),
+                String::from(&volume_id).into(),
+                String::from(&chapter_id).into(),
+            )
+            .into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn get_project_last_chapter(&self, project_id: qobject::QString) -> qobject::QString {
+        let text: String = self
+            .rust()
+            .get_project_last_chapter(String::from(&project_id).into())
+            .into();
+        text.into()
+    }
+
+    fn save_chapter_view_state(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+        cursor_char_index: i64,
+        scroll_y: f64,
+    ) -> qobject::QString {
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .save_chapter_view_state(
+                String::from(&project_id).into(),
+                String::from(&chapter_id).into(),
+                cursor_char_index,
+                scroll_y,
+            )
+            .into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn get_chapter_view_state(
+        &self,
+        project_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) -> qobject::QString {
+        let text: String = self
+            .rust()
+            .get_chapter_view_state(
+                String::from(&project_id).into(),
+                String::from(&chapter_id).into(),
+            )
+            .into();
+        text.into()
+    }
+}
+
+pub use qobject::WorkspaceBackend;
