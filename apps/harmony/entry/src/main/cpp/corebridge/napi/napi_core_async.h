@@ -28,6 +28,8 @@
 
 #include <napi/native_api.h>
 
+#include "napi_args.h"
+
 using NapiCoreCallJson = char* (*)(void* pack);
 using NapiCoreCallBool = bool (*)(void* pack);
 using NapiCorePackDeleter = void (*)(void* pack);
