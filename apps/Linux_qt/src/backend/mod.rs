@@ -507,6 +507,99 @@ pub fn context_surface_problems(
     missing
 }
 
+/// 测试用：在真实 `QQmlEngine` 里按注入名建一个最小 QML 组件。
+///
+/// `qml` 必须导出一个 `missing` 字符串属性（缺失成员用逗号连接）。组件
+/// 创建失败、编译错误、`missing` 非空都会作为问题返回；空 `Vec` 表示这段
+/// QML 在真实引擎里按注入名完全解析通过。
+///
+/// 不用 `Component.onCompleted`：测试线程没有跑事件循环，延迟到下一帧的
+/// 回调不会执行，守卫会假通过。属性绑定在对象创建时同步求值。
+#[cfg(any(test, feature = "test-helpers"))]
+pub fn qml_surface_problems(
+    object: *const std::ffi::c_void,
+    property: &str,
+    qml: &str,
+) -> Vec<String> {
+    use std::ffi::CString;
+    let (Ok(property), Ok(qml)) = (CString::new(property), CString::new(qml)) else {
+        return vec!["property/QML 文本含 NUL".to_string()];
+    };
+    let property_ptr = property.as_ptr();
+    let qml_ptr = qml.as_ptr();
+    let messages: QString = unsafe {
+        cpp!([
+            object as "const void *",
+            property_ptr as "const char *",
+            qml_ptr as "const char *"
+        ] -> QString as "QString" {
+            static QStringList collected;
+            collected.clear();
+            static QtMessageHandler previous = nullptr;
+            previous = qInstallMessageHandler(
+                [](QtMsgType type, const QMessageLogContext &, const QString &message) {
+                    if (type != QtDebugMsg && type != QtInfoMsg) {
+                        collected.append(message);
+                    }
+                });
+            QQmlEngine engine;
+            QObject::connect(
+                &engine,
+                &QQmlEngine::warnings,
+                [](const QList<QQmlError> &warnings) {
+                    for (const QQmlError &warning : warnings) {
+                        collected.append(warning.toString());
+                    }
+                });
+            engine.rootContext()->setContextProperty(
+                QString::fromUtf8(property_ptr),
+                static_cast<QObject *>(const_cast<void *>(object)));
+            QQmlComponent component(&engine);
+            component.setData(
+                QByteArray(qml_ptr),
+                QUrl(QStringLiteral("qrc:/sujian-qt-surface-test.qml")));
+            if (component.isError()) {
+                for (const QQmlError &error : component.errors()) {
+                    collected.append(error.toString());
+                }
+                qInstallMessageHandler(previous);
+                QString joined = collected.join(QLatin1Char('\n'));
+                collected.clear();
+                return joined;
+            }
+            QObject *created = component.create();
+            if (created == nullptr) {
+                for (const QQmlError &error : component.errors()) {
+                    collected.append(error.toString());
+                }
+                if (collected.isEmpty()) {
+                    collected.append(QStringLiteral("QML 组件创建失败"));
+                }
+                qInstallMessageHandler(previous);
+                QString joined = collected.join(QLatin1Char('\n'));
+                collected.clear();
+                return joined;
+            }
+            const QVariant missing = created->property("missing");
+            if (missing.isValid() && !missing.toString().isEmpty()) {
+                collected.append(
+                    QStringLiteral("QML 解析不到的成员: ") + missing.toString());
+            }
+            delete created;
+            qInstallMessageHandler(previous);
+            QString joined = collected.join(QLatin1Char('\n'));
+            collected.clear();
+            return joined;
+        })
+    };
+    let messages = messages.to_string();
+    messages
+        .lines()
+        .map(str::to_string)
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
 /// 测试用：已迁到 CXX-Qt 的后端在注入前的原始 QObject 指针。
 #[cfg(any(test, feature = "test-helpers"))]
 impl BackendRuntime {

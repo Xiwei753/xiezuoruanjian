@@ -696,6 +696,23 @@ fn main() {
 
     let mut config = cpp_build::Config::new();
     configure_cpp_standard(&mut config);
+    // Issue #1072 E14：真实 QQmlEngine 的换行守卫测试需要 QML 头文件。
+    // cpp! 的「原样包含」块会被拼进 `namespace rustcpp` 内部，包含后的 Qt
+    // 类型会被限定成 rustcpp::QQmlEngine；用编译器 -include 才能落在所有
+    // 声明之前的文件作用域。
+    for header in [
+        "QByteArray",
+        "QMessageLogContext",
+        "QQmlComponent",
+        "QQmlContext",
+        "QQmlEngine",
+        "QQmlError",
+        "QStringList",
+        "QUrl",
+    ] {
+        config.flag("-include");
+        config.flag(header);
+    }
     println!("cargo:rerun-if-env-changed=CARGO_HOME");
     let qmetaobject_dir = qmetaobject_include_dir();
     println!(

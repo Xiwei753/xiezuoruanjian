@@ -213,5 +213,170 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
                 "{object_name} 的 QMetaObject 缺少属性/信号: {missing:?}"
             );
         }
+
+        // E14 后半段：QMetaObject 只证明成员存在；这里再让真实 QQmlEngine
+        // 按注入名解析 QML 里实际用到的成员。
+        check_real_qml_engine(&backend);
     });
 }
+
+/// QML 里 `<ref>.<member>` 的真实调用面（去注释后按前缀扫描）。
+fn collect_members(qml_root: &std::path::Path, ref_name: &str) -> Vec<String> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "qml") {
+                out.push(path);
+            }
+        }
+    }
+
+    fn strip_comments(text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '/' && chars.peek() == Some(&'/') {
+                for next in chars.by_ref() {
+                    if next == '\n' {
+                        out.push('\n');
+                        break;
+                    }
+                }
+            } else if ch == '/' && chars.peek() == Some(&'*') {
+                chars.next();
+                let mut previous = '\0';
+                for next in chars.by_ref() {
+                    if previous == '*' && next == '/' {
+                        break;
+                    }
+                    previous = next;
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    }
+
+    let mut files = Vec::new();
+    walk(qml_root, &mut files);
+    let pattern = format!("{ref_name}.");
+    let mut members = std::collections::BTreeSet::new();
+    for file in files {
+        let Ok(raw) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let text = strip_comments(&raw);
+        let mut rest = text.as_str();
+        while let Some(position) = rest.find(&pattern) {
+            let after = &rest[position + pattern.len()..];
+            let name: String = after
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                .collect();
+            if !name.is_empty() && !name.starts_with("on") {
+                members.insert(name);
+            }
+            rest = after;
+        }
+    }
+    members.into_iter().collect()
+}
+
+/// 在真实 `QQmlEngine` 里按上下文名建组件，逐个读取 QML 真的用到的成员。
+///
+/// Issue #1072 E14：`QMetaObject::indexOfProperty` 只能证明成员在 metaobject
+/// 里；注入名写错、属性名与 QML 用名不一致、方法没进 bridge 时，只有真的
+/// 让 QML 引擎解析才会暴露。
+///
+/// 与注入检查共用同一个 Qt 线程闭包：一个进程里只能有一个 QQmlEngine
+/// 生命周期，两个 `#[test]` 并行跑会在 QGuiApplication 上撞车（SIGABRT）。
+fn check_real_qml_engine(backend: &BackendRuntime) {
+    use sujian_linux_qt::backend::qml_surface_problems;
+
+    // 反向验证：名字解析必须真的落到 QObject 上——成员不存在时 `missing`
+    // 必须非空，否则下面的循环即使 QML 完全解析不到成员也会“通过”。
+    let probe = qml_surface_problems(
+        backend.settings_backend_ptr(),
+        "settingsBackend",
+        "import QtQuick 2.15\nItem { property string missing: (settingsBackend.definitely_missing_member === undefined) ? \"definitely_missing_member\" : \"\" }",
+    );
+    assert!(
+        !probe.is_empty(),
+        "不存在的成员必须被真实引擎报出来，QML 守卫在空转"
+    );
+
+    {
+        let backend = backend;
+        let qml_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+        let surfaces: [(&str, &str, *const std::ffi::c_void); 8] = [
+            ("searchBackend", "searchBackend", backend.search_backend_ptr()),
+            (
+                "agentCliBackend",
+                "agentCliBackend",
+                backend.agent_cli_backend_ptr(),
+            ),
+            (
+                "projectBackend",
+                "projectBackend",
+                backend.project_backend_ptr(),
+            ),
+            (
+                "annotationBackend",
+                "annotationBackend",
+                backend.annotation_backend_ptr(),
+            ),
+            (
+                "starmapBackend",
+                "starmapBackend",
+                backend.starmap_backend_ptr(),
+            ),
+            (
+                "settingsBackend",
+                "settingsBackend",
+                backend.settings_backend_ptr(),
+            ),
+            (
+                "workspaceBackend",
+                "workspaceBackend",
+                backend.workspace_backend_ptr(),
+            ),
+            (
+                "themeController",
+                "themeController",
+                backend.theme_controller_ptr(),
+            ),
+        ];
+        for (context_name, ref_name, pointer) in surfaces {
+            let mut members = collect_members(&qml_root, ref_name);
+            for member in collect_members(&qml_root, &format!("{ref_name}Ref")) {
+                members.push(member);
+            }
+            members.sort();
+            members.dedup();
+            if members.is_empty() {
+                continue;
+            }
+            let checks = members
+                .iter()
+                .map(|name| format!("({context_name}.{name} === undefined) ? \"{name}\" : \"\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let qml = format!(
+                "import QtQuick 2.15\nItem {{ property string missing: [{checks}].filter(function (s) {{ return s.length > 0; }}).join(\",\") }}"
+            );
+            let problems = qml_surface_problems(pointer, context_name, &qml);
+            assert!(
+                problems.is_empty(),
+                "{context_name} 在真实 QML 引擎里报错（成员 {} 个）: {problems:#?}",
+                members.len()
+            );
+        }
+    }
+}
+
