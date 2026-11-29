@@ -363,8 +363,15 @@ Rectangle {
 
     Connections {
         target: root.editorBackendRef
-        function onWriting_status_ready(requestId, status) {
+        // Issue #1072：状态快照改为 JSON 文本，QML 侧解析一次。
+        function onWriting_status_ready(requestId, statusJson) {
             if (requestId !== root.pendingStatusRequestId) return
+            var status = null
+            try {
+                status = JSON.parse(statusJson)
+            } catch (e) {
+                status = null
+            }
             if (status && status.currentSpeed && status.currentSpeed.charsPerMinute !== undefined) {
                 root.latestCharsPerMinute = Math.round(status.currentSpeed.charsPerMinute)
             }

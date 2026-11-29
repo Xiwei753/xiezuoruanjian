@@ -74,22 +74,22 @@ pub struct EditorBackend {
     clear_editor: qt_signal!(),
     /// Issue #935：统计面板快照异步查询完成。`request_id` 用于区分迟到的结果。
     #[allow(dead_code)]
-    writing_stats_dashboard_ready: qt_signal!(request_id: u32, snapshot: QJsonObject),
+    writing_stats_dashboard_ready: qt_signal!(request_id: u32, snapshot: QString),
     #[allow(dead_code)]
     writing_stats_dashboard_failed: qt_signal!(request_id: u32, message: QString),
     /// Issue #946：统计页 Explorer 快照异步查询完成（生涯 + 四时段卡 + 选中时段详情）。
     #[allow(dead_code)]
-    writing_stats_explorer_ready: qt_signal!(request_id: u32, snapshot: QJsonObject),
+    writing_stats_explorer_ready: qt_signal!(request_id: u32, snapshot: QString),
     #[allow(dead_code)]
     writing_stats_explorer_failed: qt_signal!(request_id: u32, message: QString),
     /// Issue #960：统计页每日码字日历异步查询完成（指定公历年的逐日快照）。
     #[allow(dead_code)]
-    writing_stats_calendar_ready: qt_signal!(request_id: u32, snapshot: QJsonObject),
+    writing_stats_calendar_ready: qt_signal!(request_id: u32, snapshot: QString),
     #[allow(dead_code)]
     writing_stats_calendar_failed: qt_signal!(request_id: u32, message: QString),
     /// Issue #935：实时速度 + 今日汇总异步查询完成。
     #[allow(dead_code)]
-    writing_status_ready: qt_signal!(request_id: u32, status: QJsonObject),
+    writing_status_ready: qt_signal!(request_id: u32, status: QString),
     #[allow(dead_code)]
     writing_status_failed: qt_signal!(request_id: u32, message: QString),
     /// Issue #943/#954：校对后台任务完成；结果仅含建议和 byte/Qt 坐标标注。
@@ -1112,10 +1112,8 @@ impl EditorBackend {
                 if let Some(pinned) = qptr.as_pinned() {
                     let this = pinned.borrow_mut();
                     match result {
-                        Ok(json) => this.writing_stats_dashboard_ready(
-                            request_id,
-                            qjson_object_from_json(&json),
-                        ),
+                        Ok(json) => this
+                            .writing_stats_dashboard_ready(request_id, json.into()),
                         Err(message) => {
                             this.writing_stats_dashboard_failed(request_id, message.into());
                         }
@@ -1160,10 +1158,8 @@ impl EditorBackend {
                 if let Some(pinned) = qptr.as_pinned() {
                     let this = pinned.borrow_mut();
                     match result {
-                        Ok(json) => this.writing_stats_explorer_ready(
-                            request_id,
-                            qjson_object_from_json(&json),
-                        ),
+                        Ok(json) => this
+                            .writing_stats_explorer_ready(request_id, json.into()),
                         Err(message) => {
                             this.writing_stats_explorer_failed(request_id, message.into());
                         }
@@ -1209,10 +1205,8 @@ impl EditorBackend {
                 if let Some(pinned) = qptr.as_pinned() {
                     let this = pinned.borrow_mut();
                     match result {
-                        Ok(json) => this.writing_stats_calendar_ready(
-                            request_id,
-                            qjson_object_from_json(&json),
-                        ),
+                        Ok(json) => this
+                            .writing_stats_calendar_ready(request_id, json.into()),
                         Err(message) => {
                             this.writing_stats_calendar_failed(request_id, message.into());
                         }
@@ -1250,7 +1244,7 @@ impl EditorBackend {
                     let this = pinned.borrow_mut();
                     match result {
                         Ok(json) => {
-                            this.writing_status_ready(request_id, qjson_object_from_json(&json));
+                            this.writing_status_ready(request_id, json.into());
                         }
                         Err(message) => {
                             this.writing_status_failed(request_id, message.into());
