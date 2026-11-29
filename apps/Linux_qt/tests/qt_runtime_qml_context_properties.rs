@@ -59,6 +59,10 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             "agentRuntimeBackend 注入用的 QVariant 没能还原成 AgentRuntimeBackend QObject"
         );
         assert!(
+            backend.app_backend_object_variant_is_app_backend_object(),
+            "appBackend 注入用的 QVariant 没能还原成 AppBackendObject QObject"
+        );
+        assert!(
             backend.editor_backend_variant_is_editor_backend(),
             "editorBackend 注入用的 QVariant 没能还原成 EditorBackend QObject"
         );
@@ -70,7 +74,7 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
         // 桥接方法必须真的进 QMetaObject：只在 impl 里实现、漏写进 bridge 的
         // `extern "RustQt"` 时 Rust 编译照样通过，QML 调用才会在运行期报
         // “is not a function”。这里抽查每个已迁移域的 QML 入口。
-        let expected: [(&str, *const std::ffi::c_void, &[&str]); 9] = [
+        let expected: [(&str, *const std::ffi::c_void, &[&str]); 10] = [
             (
                 "searchBackend",
                 backend.search_backend_ptr(),
@@ -137,6 +141,17 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
                 ],
             ),
             (
+                "appBackend",
+                backend.app_backend_object_ptr(),
+                &[
+                    "query_system_color_scheme",
+                    "copy_text_to_clipboard",
+                    "available_screen_geometry_json",
+                    "debug_module_enabled_qml",
+                    "log_qml",
+                ],
+            ),
+            (
                 "editorBackend",
                 backend.editor_backend_ptr(),
                 &[
@@ -170,7 +185,7 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
         // Issue #1072 评论 E14：QML 不只用方法，属性绑定和 Connections 同样依赖
         // QMetaObject 里真实存在的 Q_PROPERTY / 信号。属性和信号名写错时编译
         // 一样通过，只有 QML 里静默失效，这里按 QMetaObject 逐个点名。
-        let surface: [(&str, *const std::ffi::c_void, &[&str], &[&str]); 7] = [
+        let surface: [(&str, *const std::ffi::c_void, &[&str], &[&str]); 8] = [
             ("searchBackend", backend.search_backend_ptr(), &[], &[]),
             (
                 "agentCliBackend",
@@ -228,6 +243,12 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
                     "system_is_dark",
                 ],
                 &["scheme_changed()"],
+            ),
+            (
+                "appBackend",
+                backend.app_backend_object_ptr(),
+                &["system_color_scheme", "debug_qml_enabled"],
+                &["system_color_scheme_changed()"],
             ),
             (
                 "editorBackend",

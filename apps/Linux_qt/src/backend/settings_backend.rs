@@ -726,10 +726,9 @@ impl SettingsBackendRust {
     }
 
     fn copy_text_to_clipboard(&mut self, text: QString) -> QString {
-        self.with_app_mut(|app| app.copy_text_to_clipboard(text))
-            .unwrap_or_else(|_| {
-                QString::from(crate::backend::json_utils::borrow_conflict_error_json())
-            })
+        self.with_app(|app| app.copy_text_to_clipboard_json(&text.to_string()))
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json())
+            .into()
     }
 
     fn list_builtin_themes_json(&self) -> QString {

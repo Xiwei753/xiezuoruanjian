@@ -6,10 +6,7 @@
 use super::*;
 
 impl AppBackend {
-    pub(crate) fn perform_sync_dry_run(
-        &mut self,
-        sync_ui: Option<SyncUiRef>,
-    ) -> QString {
+    pub(crate) fn perform_sync_dry_run(&mut self, sync_ui: Option<SyncUiRef>) -> QString {
         let data_root = self.current_data_root.clone();
         let projects_root = self.current_projects_root.clone();
 
@@ -160,8 +157,7 @@ impl AppBackend {
         // Issue #729 评论 5763441474：捕获 data_root 用于回调身份校验。
         let data_root_capture = data_root.clone();
 
-        let app_qptr = QPointer::from(&*self);
-        let callback = make_outcome_callback(app_qptr, sync_ui);
+        let callback = make_outcome_callback(sync_ui);
 
         let op_id_capture = op_id.clone();
         thread::spawn(move || {

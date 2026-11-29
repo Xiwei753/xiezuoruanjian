@@ -34,17 +34,6 @@ pub(crate) trait SyncUiNotifier: Send + Sync {
 
 pub(crate) type SyncUiRef = std::sync::Arc<dyn SyncUiNotifier>;
 
-/// 终态回调用 AppBackend 兜底的构造入口。
-///
-/// Issue #1072：`QPointer<AppBackend>` 只在 AppBackend 还没迁移时保留，
-/// 集中放在这里；已迁到 CXX-Qt 的 sync_backend.rs 不再出现 QPointer。
-pub(super) fn make_outcome_callback_from(
-    app: &AppBackend,
-    sync_ui: Option<SyncUiRef>,
-) -> Box<dyn FnOnce(SyncTaskOutcome) + Send> {
-    make_outcome_callback(QPointer::from(app), sync_ui)
-}
-
 /// 同步结果对当前工作区内容的影响。
 ///
 /// `handle_sync_outcome` 返回此枚举，调用方（SyncBackend::handle_outcome）
@@ -61,25 +50,19 @@ pub(crate) enum SyncOutcomeEffect {
 
 /// 构造异步同步结果的 callback。
 ///
-/// 如果提供 `sync_ui`（来自 SyncBackend），callback 通过 SyncBackend::handle_outcome
-/// 进入，走 with_app_mut 刷新 DomainSnapshot 并发 SyncBackend signal。
-/// 否则（测试场景）回退到 QPointer<AppBackend> 直接 handle_sync_outcome。
+/// Issue #1072：AppBackend 迁到 CXX-Qt 后不再是 QObject，原来「没有 SyncBackend
+/// 就用 `QPointer<AppBackend>` 回投」的兜底不可用；现在同步结果只走
+/// `SyncUiRef`（由 SyncBackend 提供）。没有 UI 通道时（单元测试）直接丢弃终态。
 pub(super) fn make_outcome_callback(
-    app_qptr: QPointer<AppBackend>,
     sync_ui: Option<SyncUiRef>,
 ) -> Box<dyn FnOnce(SyncTaskOutcome) + Send> {
-    if let Some(ui) = sync_ui {
-        return Box::new(move |outcome: SyncTaskOutcome| ui.outcome(outcome));
+    match sync_ui {
+        Some(ui) => Box::new(move |outcome: SyncTaskOutcome| ui.outcome(outcome)),
+        None => Box::new(|outcome: SyncTaskOutcome| {
+            log::debug!("[sync] 无 UI 通道，忽略同步终态");
+            let _ = outcome;
+        }),
     }
-    Box::new(qmetaobject::queued_callback(
-        move |outcome: SyncTaskOutcome| {
-            app_qptr.as_pinned().map(|this| {
-                let mut this = this.borrow_mut();
-                // 测试回退路径：无 SyncBackend，effect 无消费者，忽略返回值。
-                let _ = this.handle_sync_outcome(outcome, None);
-            });
-        },
-    ))
 }
 
 // 同步执行按关注点拆成三个子模块：
@@ -253,13 +236,7 @@ impl AppBackend {
                     queued_operation_id.as_deref().unwrap_or("")
                 ),
             );
-            self.perform_sync_internal_with_id(
-                "manual",
-                false,
-                sync_ui,
-                queued_operation_id,
-                true,
-            );
+            self.perform_sync_internal_with_id("manual", false, sync_ui, queued_operation_id, true);
         }
         effect
     }

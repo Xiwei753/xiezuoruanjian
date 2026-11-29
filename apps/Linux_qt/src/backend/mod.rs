@@ -249,6 +249,7 @@ impl Default for AppRef {
 pub struct BackendRuntime {
     workspace_backend: cxx::UniquePtr<app_backend::workspace_backend::qobject::WorkspaceBackend>,
     project_backend: cxx::UniquePtr<ProjectBackend>,
+    app_backend_object: cxx::UniquePtr<app_backend::app_backend_qobject::AppBackendObject>,
     editor_backend: cxx::UniquePtr<app_backend::editor_backend::qobject::EditorBackend>,
     settings_backend: cxx::UniquePtr<app_backend::settings_backend::qobject::SettingsBackend>,
     sync_backend: cxx::UniquePtr<app_backend::sync_backend::qobject::SyncBackend>,
@@ -289,6 +290,7 @@ impl BackendRuntime {
         Self {
             workspace_backend: app_backend::workspace_backend::new_backend(app_ref.clone()),
             project_backend: app_backend::project_backend::new_backend(app_ref.clone()),
+            app_backend_object: app_backend::new_app_backend_object(app_ref.clone()),
             editor_backend: app_backend::editor_backend::new_backend(app_ref.clone()),
             settings_backend: app_backend::settings_backend::new_backend(app_ref.clone()),
             sync_backend: app_backend::sync_backend::new_backend(app_ref.clone()),
@@ -313,9 +315,10 @@ impl BackendRuntime {
         // SAFETY: Rc<RefCell<AppBackend>> heap-allocates and pins the RefCell;
         // Rc is !Send + !Sync, confining access to the GUI thread.
         // QObjectPinned::new borrows the RefCell only for set_object_property.
-        let pinned: qmetaobject::QObjectPinned<AppBackend> =
-            unsafe { qmetaobject::QObjectPinned::new(&self.app) };
-        engine.set_object_property("appBackend".into(), pinned);
+        engine.set_property(
+            "appBackend".into(),
+            qobject_variant(self.app_backend_object.as_ptr().cast()),
+        );
         engine.set_property(
             "workspaceBackend".into(),
             qobject_variant(self.workspace_backend.as_ptr().cast()),
@@ -435,10 +438,7 @@ fn qobject_variant_has_method(variant: &QVariant, method: &str) -> bool {
 
 /// 测试用：迁移后的后端是否暴露了这些 Q_INVOKABLE。
 #[cfg(any(test, feature = "test-helpers"))]
-pub fn context_methods_present(
-    object: *const std::ffi::c_void,
-    methods: &[&str],
-) -> Vec<String> {
+pub fn context_methods_present(object: *const std::ffi::c_void, methods: &[&str]) -> Vec<String> {
     let variant = qobject_variant(object);
     methods
         .iter()
@@ -634,6 +634,11 @@ impl BackendRuntime {
     }
 
     #[cfg(feature = "test-helpers")]
+    pub fn app_backend_object_ptr(&self) -> *const std::ffi::c_void {
+        self.app_backend_object.as_ptr().cast()
+    }
+
+    #[cfg(feature = "test-helpers")]
     pub fn editor_backend_ptr(&self) -> *const std::ffi::c_void {
         self.editor_backend.as_ptr().cast()
     }
@@ -678,6 +683,14 @@ impl BackendRuntime {
 /// 测试用：已迁到 CXX-Qt 的两个后端，其注入用 QVariant 是否仍然是原类型。
 #[cfg(any(test, feature = "test-helpers"))]
 impl BackendRuntime {
+    #[cfg(feature = "test-helpers")]
+    pub fn app_backend_object_variant_is_app_backend_object(&self) -> bool {
+        qobject_variant_class_is(
+            &qobject_variant(self.app_backend_object.as_ptr().cast()),
+            "AppBackendObject",
+        )
+    }
+
     #[cfg(feature = "test-helpers")]
     pub fn editor_backend_variant_is_editor_backend(&self) -> bool {
         qobject_variant_class_is(

@@ -2338,7 +2338,14 @@ impl EditorBackendRust {
     }
     fn log_qml(&self, level: QString, module: QString, event: QString, message: QString) {
         if self
-            .with_app(|app| app.log_qml(level, module, event, message))
+            .with_app(|app| {
+                app.log_qml(
+                    &level.to_string(),
+                    &module.to_string(),
+                    &event.to_string(),
+                    &message.to_string(),
+                )
+            })
             .is_err()
         {
             crate::backend::app_backend::debug_error_static(

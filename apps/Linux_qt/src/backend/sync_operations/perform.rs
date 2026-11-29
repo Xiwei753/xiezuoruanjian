@@ -299,7 +299,6 @@ impl AppBackend {
         // Issue #729 评论 5763441474：捕获 data_root 用于回调身份校验。
         let data_root_capture = data_root.clone();
 
-        let app_qptr = QPointer::from(&*self);
         // Issue #762 评论 5826175490 第 5 点：target progress 回调通道。
         // 通道主体在 sync_bridge（SyncTargetProgressOutcome + make_target_progress_callback），
         // 这里只提供"回到主线程做什么"：queued_callback 包 QPointer<SyncBackend>，
@@ -313,18 +312,13 @@ impl AppBackend {
                 })
             });
         let core_attempt_op_id = op_id.clone();
-        let core_attempt_callback: Box<dyn Fn(()) + Send> = if let Some(ui) = sync_ui.clone() {
-            Box::new(move |_result: ()| ui.core_attempt_started(&core_attempt_op_id))
-        } else {
-            let app_qptr = app_qptr.clone();
-            Box::new(qmetaobject::queued_callback(move |_result: ()| {
-                app_qptr.as_pinned().map(|this| {
-                    let mut this = this.borrow_mut();
-                    this.mark_sync_core_attempt_started(&core_attempt_op_id);
-                });
-            }))
+        let core_attempt_callback: Box<dyn Fn(()) + Send> = match sync_ui.clone() {
+            Some(ui) => Box::new(move |_result: ()| ui.core_attempt_started(&core_attempt_op_id)),
+            None => Box::new(move |_result: ()| {
+                log::debug!("[sync] 无 UI 通道，忽略 core attempt 事件");
+            }),
         };
-        let callback = make_outcome_callback(app_qptr, sync_ui);
+        let callback = make_outcome_callback(sync_ui);
 
         let op_id_capture = op_id.clone();
         thread::spawn(move || {

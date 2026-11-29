@@ -778,8 +778,9 @@ impl SyncBackendRust {
         }
     }
     fn copy_text_to_clipboard(&mut self, text: QString) -> QString {
-        self.with_app_mut(|app| app.copy_text_to_clipboard(text))
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
+        self.with_app(|app| app.copy_text_to_clipboard_json(&text.to_string()))
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json())
+            .into()
     }
 
     // ── Issue #757 评论 5818193510 第 4 点：冲突列表/预览/解决动作 ──
@@ -1334,7 +1335,7 @@ impl AppBackend {
         // Issue #729 评论 5763441474：捕获 data_root 用于回调身份校验。
         let data_root_capture = data_root.clone();
 
-        let callback = sync_operations::make_outcome_callback_from(&*self, sync_ui);
+        let callback = sync_operations::make_outcome_callback(sync_ui);
 
         let op_id_capture = op_id.clone();
         thread::spawn(move || {
