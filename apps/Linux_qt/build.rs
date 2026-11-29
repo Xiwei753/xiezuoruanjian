@@ -540,15 +540,16 @@ fn main() {
     // Issue #1072：CXX-Qt 生成 QObject 的 C++ 侧（逐域迁移）。每迁移一个域就把
     // 它的源文件加进 files()；尚未迁移的域继续走 qmetaobject，两套绑定可以同时
     // 存在于同一个二进制里。CxxQtBuilder 自动处理 Qt 头文件/链接与 moc。
+    // Issue #1072 评论 D11：文件清单只维护在 cxxqt_bridge_files.txt 一份。
+    let bridge_files: Vec<String> = include_str!("cxxqt_bridge_files.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| format!("src/{line}"))
+        .collect();
+    println!("cargo:rerun-if-changed=cxxqt_bridge_files.txt");
     cxx_qt_build::CxxQtBuilder::new()
-        .files([
-            "src/backend/search_backend.rs",
-            "src/backend/agent_cli_backend.rs",
-            "src/backend/project_backend.rs",
-            "src/backend/annotation_backend.rs",
-            "src/backend/starmap_backend.rs",
-            "src/backend/linux_theme_controller.rs",
-        ])
+        .files(&bridge_files)
         .build();
 
     // Compile .ts → .qm translation files

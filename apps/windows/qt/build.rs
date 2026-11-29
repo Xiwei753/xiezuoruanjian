@@ -108,15 +108,16 @@ fn main() {
 fn build_cxx_qt(qt: &Qt6BuildInfo) {
     // cxx-qt-build 通过 QMAKE 环境变量定位 Qt；复用本脚本已经探测到的路径。
     std::env::set_var("QMAKE", qt.bin_dir.join("qmake.exe"));
+    // Issue #1072 评论 D11：与 Linux 端共用同一份清单，只换镜像后的前缀。
+    let bridge_files: Vec<String> = include_str!("../Linux_qt/cxxqt_bridge_files.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| format!("src/shared/{line}"))
+        .collect();
+    println!("cargo:rerun-if-changed=../Linux_qt/cxxqt_bridge_files.txt");
     cxx_qt_build::CxxQtBuilder::new()
-        .files([
-            "src/shared/backend/search_backend.rs",
-            "src/shared/backend/agent_cli_backend.rs",
-            "src/shared/backend/project_backend.rs",
-            "src/shared/backend/annotation_backend.rs",
-            "src/shared/backend/starmap_backend.rs",
-            "src/shared/backend/linux_theme_controller.rs",
-        ])
+        .files(&bridge_files)
         .build();
 }
 

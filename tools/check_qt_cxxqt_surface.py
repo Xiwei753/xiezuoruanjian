@@ -149,10 +149,27 @@ def qml_signal_handlers(text: str) -> dict[str, set[str]]:
     return handlers
 
 
-def parse_cxxqt_files(build_rs: Path) -> set[str]:
+# Issue #1072 评论 D11：桥接文件清单只维护一份，两个 build.rs 都读它。
+BRIDGE_MANIFEST = "apps/Linux_qt/cxxqt_bridge_files.txt"
+
+
+def manifest_entries(root: Path) -> list[str]:
+    path = root / BRIDGE_MANIFEST
+    if not path.is_file():
+        return []
+    return [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def parse_cxxqt_files(build_rs: Path, root: Path, prefix: str = "") -> set[str]:
     if not build_rs.is_file():
         return set()
     text = build_rs.read_text(encoding="utf-8")
+    if "cxxqt_bridge_files.txt" in text:
+        return {Path(prefix + entry).name for entry in manifest_entries(root)}
     start = text.find(".files([")
     if start < 0:
         return set()
@@ -202,8 +219,8 @@ def check(root: Path) -> list[str]:
                     f"{type_name} 上不存在（调用点：{', '.join(sorted(files))}）"
                 )
 
-    linux_files = parse_cxxqt_files(root / "apps/Linux_qt/build.rs")
-    windows_files = parse_cxxqt_files(root / "apps/windows/qt/build.rs")
+    linux_files = parse_cxxqt_files(root / "apps/Linux_qt/build.rs", root, "src/")
+    windows_files = parse_cxxqt_files(root / "apps/windows/qt/build.rs", root, "src/shared/")
     for path in bridges.values():
         if path.name not in linux_files:
             problems.append(f"apps/Linux_qt/build.rs: CxxQtBuilder::files 缺少 {path.name}")
