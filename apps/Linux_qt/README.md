@@ -59,7 +59,34 @@ Qt 对象正在按域从 `qmetaobject` 迁到 CXX-Qt（`cxx-qt` 0.10）；两套
 `*_pending: Cell<bool>` 记账，包装层调用返回后 `flush_*()` 发信号。
 
 其余仍有 `qmetaobject` 的只有两个星图模型（`starmap_library_model.rs` /
-`starmap_tree_model.rs`）。`qmetaobject` 的 `QString`/`QJson*` 与 `QmlEngine`
+`starmap_tree_model.rs`）。它们的迁移清单（API 已从 crate 源码核实）：
+
+1. bridge 里声明 Qt 基类：`unsafe extern "C++" { include!(<QtCore/QAbstractItemModel>);
+   type QAbstractItemModel; }`，模型写成
+   `#[base = QAbstractItemModel] type StarmapLibraryModel = super::StarmapLibraryModelRust;`
+   （`cxx-qt-gen-0.10.0/src/parser/qobject.rs` 的 `base_class`/`parse_base_type`；
+   不带 `#[qobject]` 时必须写 `#[base]`，否则解析直接报错）。
+2. 六个虚函数用 `#[cxx_override]` 声明，签名按 Qt：
+   `index(row: i32, column: i32, parent: &QModelIndex) -> QModelIndex`、
+   `parent(index: &QModelIndex) -> QModelIndex`、`row_count(parent: &QModelIndex) -> i32`
+   （`cxx_name = "rowCount"`）、`column_count`、`data(index: &QModelIndex, role: i32) -> QVariant`
+   （`cxx_qt_lib::QVariant`）、`role_names() -> QHash<QHashPair_i32_QByteArray>`
+   （`cxx-qt-lib-0.10.0/src/core/mod.rs` 已导出 `QHashPair_i32_QByteArray`）。
+3. `createIndex` / `beginResetModel` / `endResetModel` / `dataChanged` 是基类的
+   protected 成员：用 `#[inherit]` 在 bridge 里声明即可调用
+   （`cxx-qt-gen-0.10.0/src/parser/cxxqtdata.rs` 的 `ParsedInheritedMethod`），
+   不需要额外 C++ shim；原来 qmeta 的 `index.id()` 换成 `QModelIndex::internal_id()`。
+4. 库模型里的 `backend_ptr: usize` + `cpp!` 的 `QMetaObject::invokeMethod`
+   （`starmap_library_model.rs:90-111`）应改成直接持有 `AppRef` 调
+   `list_starmap_library_json`，否则 A4「迁移域删 `cpp!`」不成立。
+5. QML 侧两个模型都是直接实例化（`qml/StarMapLibraryPanel.qml:50`、
+   `qml/StarMapNavigationTree.qml:68`），且各只有一处、各调一次
+   `set_backend_ref(root.starmapBackendRef)`；cxx-qt 下没有 `qml_register_type`
+   的等价物，走上下文属性最省事：`mod.rs` 建模型 + `engine.set_property`，
+   QML 用 `property var libraryModel: starmapLibraryModel` 顶替 `id`，
+   再删 `main.rs:728-740` 的两处注册。
+
+`qmetaobject` 的 `QString`/`QJson*` 与 `QmlEngine`
 引导仍被大面积使用，不属于这轮对象模型迁移的范围。Issue #1072 修订后的迁移路线（能力已从 `cxx-qt-gen
 0.10` 源码核实，不再是缺口）：
 
