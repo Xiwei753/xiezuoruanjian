@@ -120,7 +120,7 @@ pub struct EditorBackend {
     ),
     #[allow(dead_code)]
     open_chapter: qt_method!(
-        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QJsonObject
+        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QString
     ),
     #[allow(dead_code)]
     get_chapter_content: qt_method!(
@@ -135,7 +135,7 @@ pub struct EditorBackend {
             chapter_id: QString,
             content: QString,
             allow_empty_overwrite: bool,
-        ) -> QJsonObject
+        ) -> QString
     ),
     #[allow(dead_code)]
     save_chapter_versioned: qt_method!(
@@ -150,7 +150,7 @@ pub struct EditorBackend {
             expected_revision: i64,
             expected_content_sha256: QString,
             base_content: QString,
-        ) -> QJsonObject
+        ) -> QString
     ),
     /// Issue #1059：把不可变保存快照交给后台有序提交队列，立即返回 request id。
     ///
@@ -171,7 +171,7 @@ pub struct EditorBackend {
             current_volume_id: QString,
             current_chapter_id: QString,
             current_session_id: u64,
-        ) -> QJsonObject
+        ) -> QString
     ),
     /// Issue #1059：切章 / 同步前等待指定保存请求落盘（仅边界使用）。
     #[allow(dead_code)]
@@ -184,18 +184,18 @@ pub struct EditorBackend {
             current_volume_id: QString,
             current_chapter_id: QString,
             current_session_id: u64,
-        ) -> QJsonObject
+        ) -> QString
     ),
     /// Issue #1069：UI 放弃旧 chapterSaveSession 的结果订阅（不取消已开始的写盘）。
     #[allow(dead_code)]
     abandon_chapter_save_session: qt_method!(fn(&mut self, session_id: u64)),
     #[allow(dead_code)]
     read_chapter_version: qt_method!(
-        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QJsonObject
+        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QString
     ),
     #[allow(dead_code)]
     clear_chapter_content: qt_method!(
-        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QJsonObject
+        fn(&mut self, project_id: QString, volume_id: QString, chapter_id: QString) -> QString
     ),
     #[allow(dead_code)]
     record_editor_change_stats: qt_method!(
@@ -248,56 +248,56 @@ pub struct EditorBackend {
     restore_project_chapter_drafts: qt_method!(fn(&mut self, project_id: QString) -> u32),
     /// Issue #1062 1.3：草稿恢复状态（QML 轮询）。
     #[allow(dead_code)]
-    chapter_draft_restore_status: qt_method!(fn(&mut self, project_id: QString) -> QJsonObject),
+    chapter_draft_restore_status: qt_method!(fn(&mut self, project_id: QString) -> QString),
     /// Issue #1062 1.3：当前章节草稿快照（只读诊断/恢复提示）。
     #[allow(dead_code)]
     chapter_draft_snapshot:
-        qt_method!(fn(&mut self, project_id: QString, chapter_id: QString) -> QJsonObject),
+        qt_method!(fn(&mut self, project_id: QString, chapter_id: QString) -> QString),
     #[allow(dead_code)]
     get_writing_stats_summary:
         qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
     #[allow(dead_code)]
     get_writing_stats_summary_object:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QJsonObject),
+        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
     /// 手写证明：按章节回放。请求为 Core `ProofReplayRequest` JSON，返回同帧 JSON。
     #[allow(dead_code)]
-    replay_chapter_proof_object: qt_method!(fn(&self, request_json: QString) -> QJsonObject),
+    replay_chapter_proof_object: qt_method!(fn(&self, request_json: QString) -> QString),
     /// 手写证明：导出离线证明包 JSON（含历史正文摘要与逐次事件）。
     #[allow(dead_code)]
     export_chapter_proof_object:
-        qt_method!(fn(&self, chapter_id: QString, device_id: QString) -> QJsonObject),
+        qt_method!(fn(&self, chapter_id: QString, device_id: QString) -> QString),
     /// 「今天」的写作汇总。今天是哪一天由 Core 的本地日历口径决定。
     #[allow(dead_code)]
-    get_today_writing_stats_summary_object: qt_method!(fn(&self) -> QJsonObject),
+    get_today_writing_stats_summary_object: qt_method!(fn(&self) -> QString),
     #[allow(dead_code)]
     get_writing_stats_by_project:
         qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
     #[allow(dead_code)]
     get_writing_stats_by_project_object:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QJsonObject),
+        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
     #[allow(dead_code)]
     get_writing_stats_by_chapter:
         qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
     #[allow(dead_code)]
     get_writing_stats_by_chapter_object:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QJsonObject),
+        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
     #[allow(dead_code)]
     get_writing_stats_by_device:
         qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
     #[allow(dead_code)]
     get_writing_stats_by_device_object:
-        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QJsonObject),
+        qt_method!(fn(&self, start_date: QString, end_date: QString) -> QString),
     #[allow(dead_code)]
     get_writing_speed_curve: qt_method!(
         fn(&self, start_date: QString, end_date: QString, bucket_minutes: u32) -> QString
     ),
     #[allow(dead_code)]
     get_writing_speed_curve_object: qt_method!(
-        fn(&self, start_date: QString, end_date: QString, bucket_minutes: u32) -> QJsonObject
+        fn(&self, start_date: QString, end_date: QString, bucket_minutes: u32) -> QString
     ),
     /// 实时写作速度（最近 N 秒）。状态栏左段「N 字/时」走这里，不读速度曲线。
     #[allow(dead_code)]
-    get_current_writing_speed: qt_method!(fn(&self, window_seconds: u32) -> QJsonObject),
+    get_current_writing_speed: qt_method!(fn(&self, window_seconds: u32) -> QString),
     /// Issue #935：异步请求统计面板快照。
     ///
     /// 立即返回；worker 生成结果后经 `writing_stats_dashboard_ready` /
@@ -325,16 +325,16 @@ pub struct EditorBackend {
     request_writing_status: qt_method!(fn(&mut self, request_id: u32, window_seconds: u32)),
     /// Issue #985：存储用户提供的本地 ONNX 模型资源目录；Core 负责懒加载与错误返回。
     #[allow(dead_code)]
-    set_correction_model_path: qt_method!(fn(&self, path: QString) -> QJsonObject),
+    set_correction_model_path: qt_method!(fn(&self, path: QString) -> QString),
     /// Issue #985：选择包含 model.onnx、vocab.txt 与 tokenizer.json 的模型资源目录。
     #[allow(dead_code)]
-    pick_correction_model_path: qt_method!(fn(&self) -> QJsonObject),
+    pick_correction_model_path: qt_method!(fn(&self) -> QString),
     /// Issue #943：选择并导入固定命名的共享校对词库文件。
     #[allow(dead_code)]
-    import_correction_dictionary: qt_method!(fn(&self) -> QJsonObject),
+    import_correction_dictionary: qt_method!(fn(&self) -> QString),
     /// Issue #943：返回 Core app_data_root 下共享词库文件的就绪状态。
     #[allow(dead_code)]
-    correction_dictionary_status: qt_method!(fn(&self) -> QJsonObject),
+    correction_dictionary_status: qt_method!(fn(&self) -> QString),
     /// Issue #943：对当前章节快照做后台检查，不在 GUI 线程扫描正文或加载模型。
     #[allow(dead_code)]
     request_correction_chapter: qt_method!(
@@ -434,33 +434,26 @@ pub struct EditorBackend {
             text_revision: u64,
             start_byte: u32,
             end_byte: u32,
-        ) -> QJsonObject
+        ) -> QString
     ),
     #[allow(dead_code)]
     add_correction_dictionary_entry:
-        qt_method!(fn(&self, project_id: QString, entry: QString) -> QJsonObject),
+        qt_method!(fn(&self, project_id: QString, entry: QString) -> QString),
     #[allow(dead_code)]
     add_correction_dictionary_entry_with_kind:
-        qt_method!(fn(&self, project_id: QString, entry: QString, kind: QString) -> QJsonObject),
+        qt_method!(fn(&self, project_id: QString, entry: QString, kind: QString) -> QString),
     /// Issue #964：登记人物/地点的别名或明确错误写法。
     #[allow(dead_code)]
     add_correction_entity_name: qt_method!(
-        fn(
-            &self,
-            project_id: QString,
-            canonical: QString,
-            name: QString,
-            kind: QString,
-        ) -> QJsonObject
+        fn(&self, project_id: QString, canonical: QString, name: QString, kind: QString) -> QString
     ),
     /// Issue #964：列出当前作品已登记的人物/地点名称对应关系。
     #[allow(dead_code)]
-    get_correction_entity_names: qt_method!(fn(&self, project_id: QString) -> QJsonObject),
+    get_correction_entity_names: qt_method!(fn(&self, project_id: QString) -> QString),
     /// Issue #964：删除一条人物/地点名称对应关系。
     #[allow(dead_code)]
-    remove_correction_entity_name: qt_method!(
-        fn(&self, project_id: QString, canonical: QString, name: QString) -> QJsonObject
-    ),
+    remove_correction_entity_name:
+        qt_method!(fn(&self, project_id: QString, canonical: QString, name: QString) -> QString),
     #[allow(dead_code)]
     flush_recent_edits: qt_method!(fn(&self)),
     /// Issue #981：前台写作计时心跳 / 暂停 / 恢复 / 结束。
@@ -554,7 +547,7 @@ impl EditorBackend {
             QString::from(crate::backend::json_utils::borrow_conflict_error_json())
         })
     }
-    fn open_chapter(
+    fn open_chapter_object(
         &mut self,
         project_id: QString,
         volume_id: QString,
@@ -565,6 +558,15 @@ impl EditorBackend {
             qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
         })
     }
+    fn open_chapter(
+        &mut self,
+        project_id: QString,
+        volume_id: QString,
+        chapter_id: QString,
+    ) -> QString {
+        let result = self.open_chapter_object(project_id, volume_id, chapter_id);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
     fn get_chapter_content(
         &self,
         project_id: QString,
@@ -574,7 +576,7 @@ impl EditorBackend {
         self.with_app(|app| app.get_chapter_content(project_id, volume_id, chapter_id))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn save_chapter(
+    fn save_chapter_object(
         &mut self,
         project_id: QString,
         volume_id: QString,
@@ -598,8 +600,25 @@ impl EditorBackend {
             qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
         })
     }
+    fn save_chapter(
+        &mut self,
+        project_id: QString,
+        volume_id: QString,
+        chapter_id: QString,
+        content: QString,
+        allow_empty_overwrite: bool,
+    ) -> QString {
+        let result = self.save_chapter_object(
+            project_id,
+            volume_id,
+            chapter_id,
+            content,
+            allow_empty_overwrite,
+        );
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
     #[allow(clippy::too_many_arguments)]
-    fn save_chapter_versioned(
+    fn save_chapter_versioned_object(
         &mut self,
         project_id: QString,
         volume_id: QString,
@@ -630,6 +649,31 @@ impl EditorBackend {
         result.unwrap_or_else(|_| {
             qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
         })
+    }
+    fn save_chapter_versioned(
+        &mut self,
+        project_id: QString,
+        volume_id: QString,
+        chapter_id: QString,
+        content: QString,
+        allow_empty_overwrite: bool,
+        expected_generation: QString,
+        expected_revision: i64,
+        expected_content_sha256: QString,
+        base_content: QString,
+    ) -> QString {
+        let result = self.save_chapter_versioned_object(
+            project_id,
+            volume_id,
+            chapter_id,
+            content,
+            allow_empty_overwrite,
+            expected_generation,
+            expected_revision,
+            expected_content_sha256,
+            base_content,
+        );
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
     /// Issue #1059：把一份不可变保存快照交给后台有序提交队列，立刻返回 request id。
     ///
@@ -711,7 +755,7 @@ impl EditorBackend {
 
     /// Issue #1059：轮询后台保存回执。终态只应用一次 current_save_status /
     /// 搜索索引；重复轮询只返回同一份 JSON，不重复产生副作用。
-    fn poll_chapter_save_result(
+    fn poll_chapter_save_result_object(
         &mut self,
         request_id: u32,
         current_project_id: QString,
@@ -737,12 +781,29 @@ impl EditorBackend {
             })),
         }
     }
+    fn poll_chapter_save_result(
+        &mut self,
+        request_id: u32,
+        current_project_id: QString,
+        current_volume_id: QString,
+        current_chapter_id: QString,
+        current_session_id: u64,
+    ) -> QString {
+        let result = self.poll_chapter_save_result_object(
+            request_id,
+            current_project_id,
+            current_volume_id,
+            current_chapter_id,
+            current_session_id,
+        );
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
     /// Issue #1059：切章 / 同步 / 跨卷移动等需要落盘保证的边界使用。
     ///
     /// 只等待 worker 写盘（I/O 不在 GUI 线程执行），超时返回 pending + timedOut，
     /// 调用方必须阻止切章/同步，不能把“还没写完”当成完成。
-    fn wait_chapter_save_result(
+    fn wait_chapter_save_result_object(
         &mut self,
         request_id: u32,
         timeout_ms: u32,
@@ -783,6 +844,25 @@ impl EditorBackend {
                 }))
             }
         }
+    }
+    fn wait_chapter_save_result(
+        &mut self,
+        request_id: u32,
+        timeout_ms: u32,
+        current_project_id: QString,
+        current_volume_id: QString,
+        current_chapter_id: QString,
+        current_session_id: u64,
+    ) -> QString {
+        let result = self.wait_chapter_save_result_object(
+            request_id,
+            timeout_ms,
+            current_project_id,
+            current_volume_id,
+            current_chapter_id,
+            current_session_id,
+        );
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
 
     /// Issue #1069：QML 明确放弃旧保存会话的结果订阅。只放弃结果交付与
@@ -908,7 +988,7 @@ impl EditorBackend {
         }
         serde_to_qjson_object(value)
     }
-    fn read_chapter_version(
+    fn read_chapter_version_object(
         &mut self,
         project_id: QString,
         volume_id: QString,
@@ -919,7 +999,16 @@ impl EditorBackend {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
-    fn clear_chapter_content(
+    fn read_chapter_version(
+        &mut self,
+        project_id: QString,
+        volume_id: QString,
+        chapter_id: QString,
+    ) -> QString {
+        let result = self.read_chapter_version_object(project_id, volume_id, chapter_id);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
+    fn clear_chapter_content_object(
         &mut self,
         project_id: QString,
         volume_id: QString,
@@ -929,6 +1018,15 @@ impl EditorBackend {
             .unwrap_or_else(|_| {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
+    }
+    fn clear_chapter_content(
+        &mut self,
+        project_id: QString,
+        volume_id: QString,
+        chapter_id: QString,
+    ) -> QString {
+        let result = self.clear_chapter_content_object(project_id, volume_id, chapter_id);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
     fn record_editor_change_stats(
         &mut self,
@@ -1091,17 +1189,29 @@ impl EditorBackend {
     }
 
     /// Issue #1062 1.3：草稿恢复状态轮询。
-    fn chapter_draft_restore_status(&mut self, project_id: QString) -> QJsonObject {
+    fn chapter_draft_restore_status_object(&mut self, project_id: QString) -> QJsonObject {
         let project = project_id.to_string();
         self.with_app(|app| app.chapter_draft_restore_status(&project))
             .unwrap_or_default()
     }
+    fn chapter_draft_restore_status(&mut self, project_id: QString) -> QString {
+        let result = self.chapter_draft_restore_status_object(project_id);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
     /// Issue #1062 1.3：当前章节草稿快照（只读）。
-    fn chapter_draft_snapshot(&mut self, project_id: QString, chapter_id: QString) -> QJsonObject {
+    fn chapter_draft_snapshot_object(
+        &mut self,
+        project_id: QString,
+        chapter_id: QString,
+    ) -> QJsonObject {
         let (project, chapter) = (project_id.to_string(), chapter_id.to_string());
         self.with_app(|app| app.chapter_draft_snapshot(&project, &chapter))
             .unwrap_or_default()
+    }
+    fn chapter_draft_snapshot(&mut self, project_id: QString, chapter_id: QString) -> QString {
+        let result = self.chapter_draft_snapshot_object(project_id, chapter_id);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
 
     /// Issue #935：异步请求统计面板快照（非阻塞，结果走信号回 GUI 线程）。
@@ -1112,8 +1222,7 @@ impl EditorBackend {
                 if let Some(pinned) = qptr.as_pinned() {
                     let this = pinned.borrow_mut();
                     match result {
-                        Ok(json) => this
-                            .writing_stats_dashboard_ready(request_id, json.into()),
+                        Ok(json) => this.writing_stats_dashboard_ready(request_id, json.into()),
                         Err(message) => {
                             this.writing_stats_dashboard_failed(request_id, message.into());
                         }
@@ -1158,8 +1267,7 @@ impl EditorBackend {
                 if let Some(pinned) = qptr.as_pinned() {
                     let this = pinned.borrow_mut();
                     match result {
-                        Ok(json) => this
-                            .writing_stats_explorer_ready(request_id, json.into()),
+                        Ok(json) => this.writing_stats_explorer_ready(request_id, json.into()),
                         Err(message) => {
                             this.writing_stats_explorer_failed(request_id, message.into());
                         }
@@ -1205,8 +1313,7 @@ impl EditorBackend {
                 if let Some(pinned) = qptr.as_pinned() {
                     let this = pinned.borrow_mut();
                     match result {
-                        Ok(json) => this
-                            .writing_stats_calendar_ready(request_id, json.into()),
+                        Ok(json) => this.writing_stats_calendar_ready(request_id, json.into()),
                         Err(message) => {
                             this.writing_stats_calendar_failed(request_id, message.into());
                         }
@@ -1275,7 +1382,7 @@ impl EditorBackend {
         }
     }
 
-    fn set_correction_model_path(&self, path: QString) -> QJsonObject {
+    fn set_correction_model_path_object(&self, path: QString) -> QJsonObject {
         let result = self.with_app(|app| app.set_correction_model_path(path.to_string()));
         match result {
             Ok(Ok(())) => crate::backend::json_utils::serde_to_qjson_object(
@@ -1289,8 +1396,12 @@ impl EditorBackend {
             ),
         }
     }
+    fn set_correction_model_path(&self, path: QString) -> QString {
+        let result = self.set_correction_model_path_object(path);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn pick_correction_model_path(&self) -> QJsonObject {
+    fn pick_correction_model_path_object(&self) -> QJsonObject {
         let Some(selected_path) = FileDialog::new().pick_folder() else {
             return crate::backend::json_utils::serde_to_qjson_object(
                 serde_json::json!({ "success": false, "cancelled": true }),
@@ -1322,8 +1433,12 @@ impl EditorBackend {
             ),
         }
     }
+    fn pick_correction_model_path(&self) -> QString {
+        let result = self.pick_correction_model_path_object();
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn import_correction_dictionary(&self) -> QJsonObject {
+    fn import_correction_dictionary_object(&self) -> QJsonObject {
         let Some(source_path) = FileDialog::new()
             .add_filter("校对词库 (*.txt)", &["txt"])
             .pick_file()
@@ -1354,8 +1469,12 @@ impl EditorBackend {
             ),
         }
     }
+    fn import_correction_dictionary(&self) -> QString {
+        let result = self.import_correction_dictionary_object();
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn correction_dictionary_status(&self) -> QJsonObject {
+    fn correction_dictionary_status_object(&self) -> QJsonObject {
         match self.with_app(|app| app.correction_dictionary_resource_status()) {
             Ok(Ok(resources)) => {
                 crate::backend::json_utils::serde_to_qjson_object(serde_json::json!({
@@ -1370,6 +1489,10 @@ impl EditorBackend {
                 serde_json::json!({ "success": false, "rawError": error.to_string() }),
             ),
         }
+    }
+    fn correction_dictionary_status(&self) -> QString {
+        let result = self.correction_dictionary_status_object();
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
 
     fn request_correction_chapter(
@@ -1726,7 +1849,7 @@ impl EditorBackend {
         }
     }
 
-    fn ignore_correction(
+    fn ignore_correction_object(
         &self,
         project_id: QString,
         chapter_id: QString,
@@ -1761,8 +1884,35 @@ impl EditorBackend {
             ),
         }
     }
+    fn ignore_correction(
+        &self,
+        project_id: QString,
+        chapter_id: QString,
+        rule_id: QString,
+        original: QString,
+        scope: QString,
+        text_revision: u64,
+        start_byte: u32,
+        end_byte: u32,
+    ) -> QString {
+        let result = self.ignore_correction_object(
+            project_id,
+            chapter_id,
+            rule_id,
+            original,
+            scope,
+            text_revision,
+            start_byte,
+            end_byte,
+        );
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn add_correction_dictionary_entry(&self, project_id: QString, entry: QString) -> QJsonObject {
+    fn add_correction_dictionary_entry_object(
+        &self,
+        project_id: QString,
+        entry: QString,
+    ) -> QJsonObject {
         let result = self.with_app(|app| {
             app.add_correction_dictionary_entry(project_id.to_string(), entry.to_string())
         });
@@ -1778,8 +1928,12 @@ impl EditorBackend {
             ),
         }
     }
+    fn add_correction_dictionary_entry(&self, project_id: QString, entry: QString) -> QString {
+        let result = self.add_correction_dictionary_entry_object(project_id, entry);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn add_correction_dictionary_entry_with_kind(
+    fn add_correction_dictionary_entry_with_kind_object(
         &self,
         project_id: QString,
         entry: QString,
@@ -1809,8 +1963,17 @@ impl EditorBackend {
             ),
         }
     }
+    fn add_correction_dictionary_entry_with_kind(
+        &self,
+        project_id: QString,
+        entry: QString,
+        kind: QString,
+    ) -> QString {
+        let result = self.add_correction_dictionary_entry_with_kind_object(project_id, entry, kind);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn add_correction_entity_name(
+    fn add_correction_entity_name_object(
         &self,
         project_id: QString,
         canonical: QString,
@@ -1841,8 +2004,18 @@ impl EditorBackend {
             ),
         }
     }
+    fn add_correction_entity_name(
+        &self,
+        project_id: QString,
+        canonical: QString,
+        name: QString,
+        kind: QString,
+    ) -> QString {
+        let result = self.add_correction_entity_name_object(project_id, canonical, name, kind);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn get_correction_entity_names(&self, project_id: QString) -> QJsonObject {
+    fn get_correction_entity_names_object(&self, project_id: QString) -> QJsonObject {
         let result = self.with_app(|app| app.get_correction_entity_names(project_id.to_string()));
         match result {
             Ok(Ok(entities)) => crate::backend::json_utils::serde_to_qjson_object(
@@ -1856,8 +2029,12 @@ impl EditorBackend {
             ),
         }
     }
+    fn get_correction_entity_names(&self, project_id: QString) -> QString {
+        let result = self.get_correction_entity_names_object(project_id);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn remove_correction_entity_name(
+    fn remove_correction_entity_name_object(
         &self,
         project_id: QString,
         canonical: QString,
@@ -1882,19 +2059,32 @@ impl EditorBackend {
             ),
         }
     }
+    fn remove_correction_entity_name(
+        &self,
+        project_id: QString,
+        canonical: QString,
+        name: QString,
+    ) -> QString {
+        let result = self.remove_correction_entity_name_object(project_id, canonical, name);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
     fn get_writing_stats_summary(&self, start_date: QString, end_date: QString) -> QString {
         self.with_app(|app| app.get_writing_stats_summary(start_date, end_date))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn get_today_writing_stats_summary_object(&self) -> QJsonObject {
+    fn get_today_writing_stats_summary_object_object(&self) -> QJsonObject {
         self.with_app(|app| app.get_today_writing_stats_summary_object())
             .unwrap_or_else(|_| {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
+    fn get_today_writing_stats_summary_object(&self) -> QString {
+        let result = self.get_today_writing_stats_summary_object_object();
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn get_writing_stats_summary_object(
+    fn get_writing_stats_summary_object_object(
         &self,
         start_date: QString,
         end_date: QString,
@@ -1904,25 +2094,41 @@ impl EditorBackend {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
+    fn get_writing_stats_summary_object(&self, start_date: QString, end_date: QString) -> QString {
+        let result = self.get_writing_stats_summary_object_object(start_date, end_date);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn replay_chapter_proof_object(&self, request_json: QString) -> QJsonObject {
+    fn replay_chapter_proof_object_object(&self, request_json: QString) -> QJsonObject {
         self.with_app(|app| app.replay_chapter_proof_object(request_json))
             .unwrap_or_else(|_| {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
+    fn replay_chapter_proof_object(&self, request_json: QString) -> QString {
+        let result = self.replay_chapter_proof_object_object(request_json);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
 
-    fn export_chapter_proof_object(&self, chapter_id: QString, device_id: QString) -> QJsonObject {
+    fn export_chapter_proof_object_object(
+        &self,
+        chapter_id: QString,
+        device_id: QString,
+    ) -> QJsonObject {
         self.with_app(|app| app.export_chapter_proof_object(chapter_id, device_id))
             .unwrap_or_else(|_| {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
+    fn export_chapter_proof_object(&self, chapter_id: QString, device_id: QString) -> QString {
+        let result = self.export_chapter_proof_object_object(chapter_id, device_id);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
     fn get_writing_stats_by_project(&self, start_date: QString, end_date: QString) -> QString {
         self.with_app(|app| app.get_writing_stats_by_project(start_date, end_date))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn get_writing_stats_by_project_object(
+    fn get_writing_stats_by_project_object_object(
         &self,
         start_date: QString,
         end_date: QString,
@@ -1932,11 +2138,19 @@ impl EditorBackend {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
+    fn get_writing_stats_by_project_object(
+        &self,
+        start_date: QString,
+        end_date: QString,
+    ) -> QString {
+        let result = self.get_writing_stats_by_project_object_object(start_date, end_date);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
     fn get_writing_stats_by_chapter(&self, start_date: QString, end_date: QString) -> QString {
         self.with_app(|app| app.get_writing_stats_by_chapter(start_date, end_date))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn get_writing_stats_by_chapter_object(
+    fn get_writing_stats_by_chapter_object_object(
         &self,
         start_date: QString,
         end_date: QString,
@@ -1946,11 +2160,19 @@ impl EditorBackend {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
+    fn get_writing_stats_by_chapter_object(
+        &self,
+        start_date: QString,
+        end_date: QString,
+    ) -> QString {
+        let result = self.get_writing_stats_by_chapter_object_object(start_date, end_date);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
     fn get_writing_stats_by_device(&self, start_date: QString, end_date: QString) -> QString {
         self.with_app(|app| app.get_writing_stats_by_device(start_date, end_date))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn get_writing_stats_by_device_object(
+    fn get_writing_stats_by_device_object_object(
         &self,
         start_date: QString,
         end_date: QString,
@@ -1959,6 +2181,14 @@ impl EditorBackend {
             .unwrap_or_else(|_| {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
+    }
+    fn get_writing_stats_by_device_object(
+        &self,
+        start_date: QString,
+        end_date: QString,
+    ) -> QString {
+        let result = self.get_writing_stats_by_device_object_object(start_date, end_date);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
     fn get_writing_speed_curve(
         &self,
@@ -1969,7 +2199,7 @@ impl EditorBackend {
         self.with_app(|app| app.get_writing_speed_curve(start_date, end_date, bucket_minutes))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn get_writing_speed_curve_object(
+    fn get_writing_speed_curve_object_object(
         &self,
         start_date: QString,
         end_date: QString,
@@ -1982,11 +2212,25 @@ impl EditorBackend {
             qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
         })
     }
-    fn get_current_writing_speed(&self, window_seconds: u32) -> QJsonObject {
+    fn get_writing_speed_curve_object(
+        &self,
+        start_date: QString,
+        end_date: QString,
+        bucket_minutes: u32,
+    ) -> QString {
+        let result =
+            self.get_writing_speed_curve_object_object(start_date, end_date, bucket_minutes);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
+    fn get_current_writing_speed_object(&self, window_seconds: u32) -> QJsonObject {
         self.with_app(|app| app.get_current_writing_speed(window_seconds))
             .unwrap_or_else(|_| {
                 qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
             })
+    }
+    fn get_current_writing_speed(&self, window_seconds: u32) -> QString {
+        let result = self.get_current_writing_speed_object(window_seconds);
+        crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
     fn flush_recent_edits(&self) {
         if self.with_app(|app| app.flush_recent_edits()).is_err() {
