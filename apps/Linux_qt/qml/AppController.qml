@@ -57,11 +57,11 @@ QtObject {
         interval: 100
         repeat: false
         onTriggered: {
-            var projectApi = projectBackendRef;
-            if (!projectApi) return;
             // Issue #765：debounced refresh 只读 cached snapshot，不触发全量 Core 树扫描。
-            var state = JSON.parse(projectApi.get_app_state());
-            if (state) applyState(state);
+            // Issue #1073：debounce 与 immediate 必须走同一个解析入口，不能一个
+            // JSON.parse、一个把 QString 直接赋给 appState。
+            var state = controller.readCachedAppState(qsTr("刷新作品状态失败"));
+            if (state) controller.applyState(state);
         }
     }
 
@@ -113,15 +113,38 @@ QtObject {
         stateChanged(appState);
     }
 
+    // Issue #1073：读取 cached app state 的唯一入口。成功快照必须是带
+    // `tree`/`selected` 的对象；Core 失败 envelope（success=false）必须把真实
+    // errorCode/rawError 报给用户并保留上一份权威状态，绝不能再把 QString
+    // 直接写进 appState（那样 tree 会变成字符串，作品页整页消失）。
+    function readCachedAppState(fallbackMessage) {
+        var projectApi = projectBackendRef;
+        if (!projectApi) return null;
+        // Issue #765：普通 UI 读取 appState 只拿现有 cached snapshot，不触发全量 Core 树扫描。
+        var state = parseJson(projectApi.get_app_state(), fallbackMessage || qsTr("读取作品状态失败"));
+        if (!state) return null;
+        if (state.success === false) {
+            var message = state.rawError
+                    || (state.messageKey ? resolveMessageKey(state.messageKey) : "")
+                    || fallbackMessage
+                    || qsTr("读取作品状态失败");
+            emitError(message);
+            return null;
+        }
+        if (!Array.isArray(state.tree)) {
+            emitError((fallbackMessage || qsTr("作品状态格式异常"))
+                + (state.errorCode ? " (" + state.errorCode + ")" : ": missing tree"));
+            return null;
+        }
+        return state;
+    }
+
     function refreshState(fallbackMessage) {
         refreshDebounceTimer.restart();
     }
 
     function refreshStateImmediate(fallbackMessage) {
-        var projectApi = projectBackendRef;
-        if (!projectApi) return;
-        // Issue #765：普通 UI 读取 appState 只拿现有 cached snapshot，不触发全量 Core 树扫描。
-        var state = projectApi.get_app_state();
+        var state = readCachedAppState(fallbackMessage);
         if (state) applyState(state);
     }
 

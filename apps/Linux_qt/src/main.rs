@@ -257,6 +257,9 @@ qmetaobject::qrc!(qml_resources, "/" {
 });
 
 static QML_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
+/// Issue #1073：常驻 Qt message handler 在启动加载期之外只写共享诊断，
+/// 不再把运行期 QML 错误误判成启动失败或重复写启动日志。
+static QML_LOAD_PHASE: AtomicBool = AtomicBool::new(false);
 static QML_HUB_HEADER_MISSING: AtomicBool = AtomicBool::new(false);
 static QML_LAST_LOAD_ERROR: OnceLock<Mutex<String>> = OnceLock::new();
 
@@ -406,49 +409,61 @@ fn last_qml_load_error() -> String {
         .unwrap_or_default()
 }
 
-extern "C" fn qml_load_error_handler(
+extern "C" fn qt_message_handler(
     msg_type: QtMsgType,
-    _context: &QMessageLogContext,
+    context: &QMessageLogContext,
     msg: &QString,
 ) {
-    let s = format!("{}", msg);
-    // Qt 消息是平台来源，origin = System。
+    let message = format!("{}", msg);
+    // Issue #1073：运行期 QML 错误没有经过诊断入口。常驻 handler 保留
+    // Qt 原始 severity、QML 文件/行/函数与 category；启动专用判断只在
+    // QML_LOAD_PHASE 内执行，避免运行期 warning 被当成启动失败。
+    let mut location = String::new();
+    if !context.file().is_empty() {
+        location = format!("{}:{}", context.file(), context.line());
+    }
+    if !context.function().is_empty() {
+        location.push_str(&format!(" in {}", context.function()));
+    }
+    let category = context.category();
+    let detail = if location.is_empty() {
+        message.clone()
+    } else if category.is_empty() {
+        format!("{message} ({location})")
+    } else {
+        format!("{message} ({location}, category={category})")
+    };
+    let load_phase = QML_LOAD_PHASE.load(Ordering::SeqCst);
     if matches!(msg_type, QtMsgType::QtWarningMsg | QtMsgType::QtCriticalMsg) {
-        eprintln!(
-            "[Qt {}] {}",
-            match msg_type {
-                QtMsgType::QtWarningMsg => "WARNING",
-                QtMsgType::QtCriticalMsg => "CRITICAL",
-                _ => "INFO",
-            },
-            s
-        );
-        debug_warn_static("app", "qml_warning_critical", &s);
+        eprintln!("[Qt WARNING] {message}");
+        debug_warn_static("app", "qml_warning_critical", &detail);
         // Qt 消息转成共享 Rust 诊断事件（origin=System），由 writer_diagnostics 接管落盘。
         record_qt_event(
             writer_diagnostics::DiagnosticLevel::Warn,
             "qml_warning_critical",
-            &s,
+            &detail,
         );
-        // Issue #803: 同步写入启动诊断日志，QML import / Qt plugin / QPA 初始化
-        // 出问题时 latest.log 里直接能看到。
-        startup_mark("qt_warning_critical", &s);
-        if s.contains("qrc:/main.qml")
-            || s.contains("QQmlApplicationEngine failed")
-            || s.contains("failed to load component")
-            || s.contains("is not installed")
-            || s.contains("import requires")
-        {
-            remember_qml_load_error(&s);
-            QML_LOAD_FAILED.store(true, Ordering::SeqCst);
-        }
-        if s.contains("qrc:/HubPageHeader.qml") && s.contains("No such file") {
-            QML_HUB_HEADER_MISSING.store(true, Ordering::SeqCst);
+        if load_phase {
+            // Issue #803: 同步写入启动诊断日志，QML import / Qt plugin / QPA 初始化
+            // 出问题时 latest.log 里直接能看到。运行期错误不再写启动日志。
+            startup_mark("qt_warning_critical", &detail);
+            if message.contains("qrc:/main.qml")
+                || message.contains("QQmlApplicationEngine failed")
+                || message.contains("failed to load component")
+                || message.contains("is not installed")
+                || message.contains("import requires")
+            {
+                remember_qml_load_error(&message);
+                QML_LOAD_FAILED.store(true, Ordering::SeqCst);
+            }
+            if message.contains("qrc:/HubPageHeader.qml") && message.contains("No such file") {
+                QML_HUB_HEADER_MISSING.store(true, Ordering::SeqCst);
+            }
         }
     } else {
-        eprintln!("[Qt DEBUG] {}", s);
-        debug_log_static("app", "qml_debug", &s);
-        record_qt_event(writer_diagnostics::DiagnosticLevel::Debug, "qml_debug", &s);
+        eprintln!("[Qt DEBUG] {message}");
+        debug_log_static("app", "qml_debug", &detail);
+        record_qt_event(writer_diagnostics::DiagnosticLevel::Debug, "qml_debug", &detail);
     }
 }
 
@@ -754,7 +769,8 @@ fn main() {
     // QQuickStyle::setStyle("org.kde.desktop")，并在 QML 引擎 / Qt Quick Controls
     // 初始化之前调用，而不是在这里改写环境变量。
     startup_mark("qml_engine_begin", "create QML engine");
-    let prev_handler = install_message_handler(Some(qml_load_error_handler));
+    // Issue #1073：常驻 handler；启动失败判断由 QML_LOAD_PHASE 限定。
+    let _previous_handler = install_message_handler(Some(qt_message_handler));
     let mut engine = QmlEngine::new();
     // Issue #736 评论 5777408243 问题3: 运行时 profile 的 Qt/QPA 采样必须在
     // QmlEngine::new()（qmetaobject 0.2.10 内部创建 QApplication，QtWidgets 运行时）
@@ -802,8 +818,9 @@ fn main() {
     startup_mark("qml_engine_ready", "QML engine created");
 
     startup_mark("qml_load_begin", &format!("load QML: {}", qml_path));
+    QML_LOAD_PHASE.store(true, Ordering::SeqCst);
     engine.load_file(qml_path.into());
-    install_message_handler(prev_handler);
+    QML_LOAD_PHASE.store(false, Ordering::SeqCst);
 
     // 先判断失败：失败写 qml_load_failed + exit(1)；只有成功后才写 qml_load_ready。
     if QML_LOAD_FAILED.load(Ordering::SeqCst) {

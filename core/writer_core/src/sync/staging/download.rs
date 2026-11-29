@@ -25,6 +25,10 @@ use crate::sync::types::{
 
 use super::resolve::{read_staging_manifest, read_staging_manifest_for_group};
 
+/// 远端索引是否存在。缺索引时远端完整树列表才是"全集"，不能把本地独有
+/// 对象当成远端删除。
+pub(crate) const REMOTE_INDEX_STATE_FILE: &str = ".remote-index-state.json";
+
 /// 一次增量下载的结果。
 #[derive(Debug, Default, Clone)]
 pub(crate) struct RemoteStageOutcome {
@@ -34,6 +38,8 @@ pub(crate) struct RemoteStageOutcome {
     pub remote_deletes: Vec<String>,
     /// staging 里写入的远端记录总数。
     pub records: usize,
+    /// 远端是否有权威索引。false 表示本轮远端完整树列表就是唯一事实来源。
+    pub has_index: bool,
 }
 
 /// staging manifest 的相对路径（按 target 的 group 决定）。
@@ -186,6 +192,7 @@ pub(crate) fn stage_remote_changes(
     outcome.downloaded.sort();
     outcome.downloaded.dedup();
     outcome.records = records.len();
+    outcome.has_index = has_index;
 
     // 远端索引记录原样写进 staging manifest：提交阶段只读这一份事实。
     let manifest = SyncManifest {
@@ -198,6 +205,11 @@ pub(crate) fn stage_remote_changes(
     }
     let content = serde_json::to_vec_pretty(&manifest)?;
     crate::storage::transaction::atomic_write_bytes(&path, &content)?;
+    // 记录本轮远端是否有索引：提交阶段据此区分"远端删除"和"远端没有全集"，
+    // 避免把本地独有对象/首次发布误判成远端删除。
+    let index_state = staging_root.join(REMOTE_INDEX_STATE_FILE);
+    let state_content = serde_json::json!({ "hasIndex": has_index }).to_string();
+    crate::storage::transaction::atomic_write_bytes(&index_state, state_content.as_bytes())?;
     Ok(outcome)
 }
 

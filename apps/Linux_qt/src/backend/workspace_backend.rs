@@ -588,7 +588,7 @@ impl AppBackend {
             layout,
         ));
         self.current_save_status = "已保存".to_string();
-        self.reload_tree();
+        let _ = self.reload_tree();
 
         // #782 评论 5856268690：冷启动恢复中断的 Syncing 状态（与 Android
         // WriterAppServiceHolder 创建 service 时对齐）。Core 全量同步事务一开始就把
@@ -710,6 +710,9 @@ impl AppBackend {
         self.last_auto_sync_operation_id.clear();
         self.last_auto_sync_failure_at = 0;
         self.last_auto_sync_failure_reason.clear();
+        self.last_core_sync_outcome_at = 0;
+        self.last_core_sync_outcome_status.clear();
+        self.last_core_sync_outcome_operation_id.clear();
         // Issue #1058：启动/交接触发属于工作区身份，新工作区要重新做一次首次
         // 远端检查，也不沿用旧工作区遗留的待处理交接请求。
         self.pending_handoff = false;

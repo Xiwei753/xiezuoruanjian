@@ -140,12 +140,12 @@ impl NodeObjectBindings {
 
     /// 从 `starmaps/library/references.json` 载入实例反向绑定。
     ///
-    /// 文件不存在视为空索引；索引损坏/版本不支持返回 `Err`（身份不可靠时
-    /// 不静默猜测）。`references.json` 是派生缓存，但它是"已有实例绑定"
-    /// 这条身份解析规则的唯一事实来源。
+    /// 文件不存在视为空索引；索引损坏/版本落后时按已确认实例重建（Issue #1073：
+    /// 这是派生缓存，实例文件才是身份权威）。
     pub(crate) fn load_reference_bindings(app_data_root: &Path) -> Result<Self> {
+        // Issue #1073：派生索引不可读时按实例重建，实例始终是身份权威。
         Ok(Self::from_reference_index(
-            crate::starmap::library::load_reference_index(app_data_root)?,
+            crate::starmap::library::load_or_rebuild_reference_index(app_data_root)?,
         ))
     }
 
@@ -655,6 +655,356 @@ pub(crate) fn persist_node_object_plan(
         &plan.instance.asset_id,
     )?;
     Ok(())
+}
+
+/// 启动期修复报告（Issue #1073）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NodeDefinitionRepairReport {
+    /// 扫描到的画布实例数。
+    pub scanned: usize,
+    /// 恢复并写回素材库的真实本体数。
+    pub repaired: usize,
+    /// 找不到任何旧节点来源的实例（`starmap_id/instance_id (asset_id)`）。
+    pub unresolved: Vec<String>,
+}
+
+/// 修复"实例已在、共享本体缺失"的画布（Issue #1073）。
+///
+/// 必须在搜索索引重建和同步之前调用（`bootstrap_workspace`）。逐张画布读取
+/// 实例文件；素材库里没有该 `assetId` 本体时，按以下顺序找回**旧完整节点**
+/// 并重建真实本体：
+///
+/// 1. 工作区 Git HEAD 中同路径的迁移前父版本；
+/// 2. `sync/trash/**/objects/` 下 durable 删除的旧对象；
+/// 3. `full-sync-staging/<run>/{base,staging}` 中同步暂存的旧对象。
+///
+/// 只写素材库本体、旧标签关系和派生反向索引；不重写实例文件、不伪造内容。
+/// 找不到来源时保留缺失事实（搜索会按真实原因报告），不生成空本体。
+pub(crate) fn repair_missing_node_definitions(
+    app_data_root: &Path,
+) -> Result<NodeDefinitionRepairReport> {
+    let mut report = NodeDefinitionRepairReport::default();
+    let starmaps_root = app_data_root.join("starmaps");
+    let entries = match std::fs::read_dir(&starmaps_root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(report),
+        Err(error) => return Err(error.into()),
+    };
+    let mut starmap_ids: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+        .filter(|name| name.starts_with("sm_"))
+        .collect();
+    starmap_ids.sort();
+
+    let git_repo = git2::Repository::open(app_data_root).ok();
+    // 派生索引损坏不能阻断本体修复：身份最终以实例/旧节点本身为准。
+    let mut repair_records: Vec<crate::sync::local_mutations::LocalMutationRecord> = Vec::new();
+    let sync_state = crate::sync::SyncService::load_sync_state_read_only(app_data_root, None).ok();
+    let device_id = sync_state
+        .as_ref()
+        .map(|state| state.device_id.clone())
+        .unwrap_or_default();
+    let mut bindings = match NodeObjectBindings::load_reference_bindings(app_data_root) {
+        Ok(bindings) => bindings,
+        Err(error) => {
+            log::warn!(
+                "starmap node definition repair: reference bindings unavailable: {error}"
+            );
+            NodeObjectBindings::new()
+        }
+    };
+
+    for starmap_id in starmap_ids {
+        let nodes_root = starmaps_root.join(&starmap_id).join("nodes");
+        let buckets = match std::fs::read_dir(&nodes_root) {
+            Ok(buckets) => buckets,
+            Err(_) => continue,
+        };
+        let mut node_files: Vec<PathBuf> = Vec::new();
+        for bucket in buckets.filter_map(|entry| entry.ok()) {
+            let bucket_path = bucket.path();
+            if !bucket_path.is_dir() {
+                continue;
+            }
+            if let Ok(files) = std::fs::read_dir(&bucket_path) {
+                node_files.extend(
+                    files
+                        .filter_map(|entry| entry.ok())
+                        .map(|entry| entry.path())
+                        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json")),
+                );
+            }
+        }
+        node_files.sort();
+        for node_path in node_files {
+            let Some(object_id) = node_path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let bytes = match std::fs::read(&node_path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    log::warn!(
+                        "starmap node definition repair: cannot read instance {}: {error}",
+                        node_path.display()
+                    );
+                    continue;
+                }
+            };
+            let Ok(mut instance) = serde_json::from_slice::<StarMapNodeInstance>(&bytes) else {
+                // 旧完整节点不是"实例已迁移"的故障输入；加载期会走正常迁移路径。
+                continue;
+            };
+            report.scanned += 1;
+            let original_asset_id = instance.asset_id.clone();
+            if instance.asset_id.trim().is_empty() {
+                instance.asset_id = bindings
+                    .instance_asset(&starmap_id, object_id)
+                    .filter(|asset_id| !asset_id.is_empty())
+                    .unwrap_or(object_id)
+                    .to_string();
+            }
+            let existing_definition =
+                match crate::starmap::library::load_node_definition(app_data_root, &instance.asset_id) {
+                    Ok(existing) => existing,
+                    Err(error) => {
+                        log::warn!(
+                            "starmap node definition repair: cannot read definition {}: {error}",
+                            instance.asset_id
+                        );
+                        continue;
+                    }
+                };
+            let mut definition_updated_at = existing_definition
+                .as_ref()
+                .map(|definition| definition.updated_at)
+                .unwrap_or(instance.updated_at);
+            let mut definition_repaired = false;
+            if let Some(existing) = existing_definition {
+                // 本体已存在：只补身份/绑定，不重写内容，也不重复迁移标签。
+                definition_updated_at = existing.updated_at;
+            } else {
+                let rel_path = format!(
+                    "starmaps/{starmap_id}/nodes/{}/{object_id}.json",
+                    crate::starmap::package_storage::bucket_for_id(object_id)
+                );
+                let definition_source_rel = format!(
+                    "starmaps/library/nodes/{}/{}.json",
+                    crate::starmap::package_storage::bucket_for_id(&instance.asset_id),
+                    instance.asset_id
+                );
+                let legacy_bytes =
+                    recover_legacy_node_bytes(app_data_root, &rel_path, git_repo.as_ref())
+                        .or_else(|| {
+                            recover_legacy_node_bytes(
+                                app_data_root,
+                                &definition_source_rel,
+                                git_repo.as_ref(),
+                            )
+                        });
+                let Some(legacy_bytes) = legacy_bytes else {
+                    report
+                        .unresolved
+                        .push(format!("{starmap_id}/{object_id} ({})", instance.asset_id));
+                    continue;
+                };
+                let Ok(node) = serde_json::from_slice::<StarMapNode>(&legacy_bytes) else {
+                    report
+                        .unresolved
+                        .push(format!("{starmap_id}/{object_id} ({})", instance.asset_id));
+                    continue;
+                };
+                if node.id != object_id {
+                    report.unresolved.push(format!(
+                        "{starmap_id}/{object_id} ({}) legacy id={}",
+                        instance.asset_id, node.id
+                    ));
+                    continue;
+                }
+                let definition = StarMapNodeDefinition::from_node(instance.asset_id.clone(), &node);
+                crate::starmap::library::save_node_definition(app_data_root, &definition)?;
+                definition_updated_at = definition.updated_at;
+                definition_repaired = true;
+                let tags = legacy_tags(&legacy_bytes);
+                if !tags.is_empty() {
+                    let legacy = [(instance.asset_id.clone(), instance.project_id.clone(), tags)];
+                    if let Err(error) =
+                        crate::annotations::migration::migrate_starmap_node_tags(app_data_root, &legacy)
+                    {
+                        log::warn!(
+                            "starmap node definition repair: legacy tags for {} were not migrated: {error}",
+                            instance.asset_id
+                        );
+                    }
+                }
+            }
+            // 实例身份一旦解析出来就写回实例文件：否则下一次
+            // reconcile_reference_index 会按空 assetId 重新猜成对象 id，
+            // 把本轮恢复的真实共享身份再次覆盖。
+            let instance_needs_rewrite = instance.asset_id != original_asset_id
+                || instance.starmap_id != starmap_id
+                || instance.instance_id.as_str() != object_id;
+            let binding_matches =
+                bindings.instance_asset(&starmap_id, object_id) == Some(instance.asset_id.as_str());
+            // 已在磁盘索引里且实例未变时不必逐实例读改写 references.json，
+            // 避免每次启动都把整份派生索引重读 N 遍。
+            if definition_repaired || instance_needs_rewrite || !binding_matches {
+                crate::starmap::library::record_node_reference(
+                    app_data_root,
+                    &starmap_id,
+                    instance.project_id.as_deref(),
+                    object_id,
+                    &instance.asset_id,
+                )?;
+                bindings.remember_reference(StarMapNodeReference {
+                    asset_id: instance.asset_id.clone(),
+                    starmap_id: starmap_id.clone(),
+                    instance_id: object_id.to_string(),
+                    project_id: instance.project_id.clone(),
+                });
+            }
+            if instance_needs_rewrite {
+                instance.starmap_id = starmap_id.clone();
+                instance.instance_id = object_id.to_string();
+                let instance_rel = crate::starmap::package_storage::save_node_instance(
+                    app_data_root,
+                    &starmap_id,
+                    &instance,
+                )?;
+                queue_repair_mutation(
+                    &mut repair_records,
+                    app_data_root,
+                    &device_id,
+                    &instance_rel,
+                    instance.updated_at,
+                );
+            }
+            // 恢复出来的本体（或已存在但从未登记基线的本体）必须作为普通
+            // 本地变更进入同步账本，否则下一次同步不会上传/确认它。
+            let definition_rel = crate::starmap::library::node_definition_rel_path(&instance.asset_id);
+            if definition_repaired {
+                queue_repair_mutation(
+                    &mut repair_records,
+                    app_data_root,
+                    &device_id,
+                    &definition_rel,
+                    definition_updated_at,
+                );
+            }
+            report.repaired += 1;
+        }
+    }
+    if !repair_records.is_empty() {
+        if let Err(error) =
+            crate::sync::local_mutations::append_batch(app_data_root, &repair_records)
+        {
+            log::warn!(
+                "starmap node definition repair: recovered definitions were not queued for sync: {error}"
+            );
+        }
+    }
+    Ok(report)
+}
+
+/// 把修复写出的文件登记为普通本地变更，下一次同步按对象事实上传。
+fn queue_repair_mutation(
+    records: &mut Vec<crate::sync::local_mutations::LocalMutationRecord>,
+    app_data_root: &Path,
+    device_id: &str,
+    rel_path: &Path,
+    object_revision: u64,
+) {
+    let Ok(content_hash) = crate::sync::hash::content_md5_file(&app_data_root.join(rel_path))
+    else {
+        return;
+    };
+    let rel = rel_path.to_string_lossy().replace('\\', "/");
+    let (object_type, object_id) = crate::sync::local_mutations::object_identity(&rel);
+    records.push(crate::sync::local_mutations::LocalMutationRecord {
+        schema_version: 1,
+        transaction_id: format!(
+            "node-definition-repair-{}",
+            chrono::Utc::now().timestamp_millis()
+        ),
+        sync_root: app_data_root.to_string_lossy().into_owned(),
+        path: rel,
+        object_type,
+        object_id,
+        op: "upsert".to_string(),
+        base_hash: None,
+        content_hash,
+        updated_at_ms: chrono::Utc::now().timestamp_millis(),
+        deleted_at_ms: None,
+        device_id: device_id.to_string(),
+        object_revision: Some(object_revision),
+        seq: 0,
+    });
+}
+
+/// 按 Git HEAD → trash → 同步暂存的顺序找回迁移前的完整节点字节。
+fn recover_legacy_node_bytes(
+    app_data_root: &Path,
+    rel_path: &str,
+    git_repo: Option<&git2::Repository>,
+) -> Option<Vec<u8>> {
+    if let Some(repo) = git_repo {
+        if let Some(bytes) = read_git_head_blob(repo, rel_path) {
+            if is_legacy_node_bytes(&bytes) {
+                return Some(bytes);
+            }
+        }
+    }
+    let trash_root = app_data_root.join("sync/trash");
+    if let Ok(entries) = std::fs::read_dir(&trash_root) {
+        let mut candidates: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path().join(rel_path))
+            .filter(|path| path.is_file())
+            .collect();
+        candidates.sort();
+        for path in candidates.into_iter().rev() {
+            if let Ok(bytes) = std::fs::read(&path) {
+                if is_legacy_node_bytes(&bytes) {
+                    return Some(bytes);
+                }
+            }
+        }
+    }
+    let staging_root = app_data_root.join("full-sync-staging");
+    if let Ok(entries) = std::fs::read_dir(&staging_root) {
+        let mut runs: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+            .map(|entry| entry.path())
+            .collect();
+        runs.sort();
+        for run in runs.into_iter().rev() {
+            for stage in ["staging", "base"] {
+                let path = run.join(stage).join(rel_path);
+                if let Ok(bytes) = std::fs::read(&path) {
+                    if is_legacy_node_bytes(&bytes) {
+                        return Some(bytes);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 旧完整节点必须能被 `StarMapNode` 解析；迁移后的实例 stub 没有 title/kind。
+fn is_legacy_node_bytes(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<StarMapNode>(bytes).is_ok()
+}
+
+fn read_git_head_blob(repo: &git2::Repository, rel_path: &str) -> Option<Vec<u8>> {
+    let head = repo.head().ok()?;
+    let tree = head.peel_to_tree().ok()?;
+    let entry = tree.get_path(Path::new(rel_path)).ok()?;
+    let object = entry.to_object(repo).ok()?;
+    let blob = object.as_blob()?;
+    Some(blob.content().to_vec())
 }
 
 /// 共享内容（不含 asset id / 时间戳）是否一致。

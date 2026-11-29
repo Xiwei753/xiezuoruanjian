@@ -394,6 +394,9 @@ pub struct AppBackend {
     /// qmetaobject 0.2.10 的 QJsonArray 在 Rust 侧没有可靠的遍历 API，
     /// 因此在 reload_tree() 遍历 Core 数据时同步构建这份 serde 镜像。
     pub(crate) cached_tree_json: serde_json::Value,
+    /// Issue #1073：最近一次树刷新失败的真实 (messageKey, rawError)。读取入口
+    /// 必须返回失败 envelope，不能让 QML 把空/残缺树当成功快照。
+    last_tree_error: Option<(String, String)>,
 
     current_sync_enabled: bool,
     current_sync_backend_type: String,
@@ -447,6 +450,11 @@ pub struct AppBackend {
     /// Issue #983：自动启动在通过到期检查后仍失败的时间/原因，用于推迟下一轮。
     last_auto_sync_failure_at: i64,
     last_auto_sync_failure_reason: String,
+    /// Issue #1073：Core 一轮同步的最终业务终态（与自动调度是否启动成功分开）。
+    /// 诊断导出据此区分 `partial_conflict` 等 Core 结果和 `start_rejected` 等调度失败。
+    last_core_sync_outcome_at: i64,
+    last_core_sync_outcome_status: String,
+    last_core_sync_outcome_operation_id: String,
     /// Issue #1058：当前工作区是否有待处理的交接请求（同步运行中收到了 startup/handoff）。
     /// 旧任务结束后由 QML 在 sync_action_completed 里取出，重新走保存屏障再发起；
     /// 工作区重置时清除。

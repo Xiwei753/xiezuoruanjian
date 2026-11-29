@@ -56,13 +56,23 @@ Rectangle {
         if (!projectBackendRef) return
         try {
             var jsonStr = projectBackendRef.get_project_summaries_json()
-            var arr = JSON.parse(jsonStr)
-            if (!arr || !Array.isArray(arr)) {
+            var parsed = JSON.parse(jsonStr)
+            if (parsed && parsed.success === false) {
+                if (editorBackendRef && editorBackendRef.log_qml) {
+                    editorBackendRef.log_qml("error", "project", "project_summary_read_failed",
+                        "errorCode=" + String(parsed.errorCode || "")
+                        + ", messageKey=" + String(parsed.messageKey || "")
+                        + ", rawError=" + String(parsed.rawError || ""))
+                }
+                return
+            }
+            if (!parsed || !Array.isArray(parsed)) {
                 if (editorBackendRef && editorBackendRef.log_qml) {
                     editorBackendRef.log_qml("error", "project", "project_summary_parse_failed", "summaries JSON is not an array")
                 }
                 return
             }
+            var arr = parsed
             var map = {}
             for (var i = 0; i < arr.length; i++) {
                 map[arr[i].projectId] = arr[i]

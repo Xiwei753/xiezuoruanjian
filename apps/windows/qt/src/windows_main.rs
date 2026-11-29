@@ -27,6 +27,8 @@ use backend::BackendRuntime;
 include!(concat!(env!("OUT_DIR"), "/qrc_resources.rs"));
 
 static QML_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
+/// Issue #1073：常驻 handler 只在启动加载期做启动失败判断。
+static QML_LOAD_PHASE: AtomicBool = AtomicBool::new(false);
 static QML_LAST_LOAD_ERROR: OnceLock<Mutex<String>> = OnceLock::new();
 static STARTUP_DIAG: OnceLock<writer_platform_linux::StartupDiagnostics> = OnceLock::new();
 static APP_LIFECYCLE_MARKER: OnceLock<PathBuf> = OnceLock::new();
@@ -162,37 +164,54 @@ fn last_qml_load_error() -> String {
         .unwrap_or_default()
 }
 
-extern "C" fn qml_load_error_handler(
+extern "C" fn qt_message_handler(
     msg_type: QtMsgType,
-    _context: &QMessageLogContext,
+    context: &QMessageLogContext,
     msg: &QString,
 ) {
-    let text = format!("{}", msg);
+    let message = format!("{}", msg);
+    // Issue #1073：与 Linux 入口一致，常驻 handler 记录运行期 QML 错误，
+    // 只有启动加载期才写启动诊断/判启动失败。
+    let mut location = String::new();
+    if !context.file().is_empty() {
+        location = format!("{}:{}", context.file(), context.line());
+    }
+    if !context.function().is_empty() {
+        location.push_str(&format!(" in {}", context.function()));
+    }
+    let detail = if location.is_empty() {
+        message.clone()
+    } else {
+        format!("{message} ({location})")
+    };
+    let load_phase = QML_LOAD_PHASE.load(Ordering::SeqCst);
     if matches!(msg_type, QtMsgType::QtWarningMsg | QtMsgType::QtCriticalMsg) {
-        eprintln!("[Qt WARNING] {text}");
-        debug_warn_static("app", "qml_warning_critical", &text);
+        eprintln!("[Qt WARNING] {message}");
+        debug_warn_static("app", "qml_warning_critical", &detail);
         record_qt_event(
             writer_diagnostics::DiagnosticLevel::Warn,
             "qml_warning_critical",
-            &text,
+            &detail,
         );
-        startup_mark("qt_warning_critical", &text);
-        if text.contains("qrc:/main.qml")
-            || text.contains("QQmlApplicationEngine failed")
-            || text.contains("failed to load component")
-            || text.contains("is not installed")
-            || text.contains("import requires")
-        {
-            remember_qml_load_error(&text);
-            QML_LOAD_FAILED.store(true, Ordering::SeqCst);
+        if load_phase {
+            startup_mark("qt_warning_critical", &detail);
+            if message.contains("qrc:/main.qml")
+                || message.contains("QQmlApplicationEngine failed")
+                || message.contains("failed to load component")
+                || message.contains("is not installed")
+                || message.contains("import requires")
+            {
+                remember_qml_load_error(&message);
+                QML_LOAD_FAILED.store(true, Ordering::SeqCst);
+            }
         }
     } else {
-        eprintln!("[Qt DEBUG] {text}");
-        debug_log_static("app", "qml_debug", &text);
+        eprintln!("[Qt DEBUG] {message}");
+        debug_log_static("app", "qml_debug", &detail);
         record_qt_event(
             writer_diagnostics::DiagnosticLevel::Debug,
             "qml_debug",
-            &text,
+            &detail,
         );
     }
 }
@@ -462,7 +481,7 @@ pub fn run() {
     QML_LOAD_FAILED.store(false, Ordering::SeqCst);
     remember_qml_load_error("");
 
-    let prev_handler = install_message_handler(Some(qml_load_error_handler));
+    let _previous_handler = install_message_handler(Some(qt_message_handler));
     let mut engine = QmlEngine::new();
     // org.kde.kirigami / kirigamiaddons / qqc2-desktop style 不再以手写 QRC
     // 替身承载：开发机由 Qt 安装目录（QT_INSTALL_QML，Craft 的 qml/）提供，
@@ -492,8 +511,9 @@ pub fn run() {
     backend_runtime.register_context_properties(&mut engine);
     startup_mark("qml_engine_ready", "QML engine created");
 
+    QML_LOAD_PHASE.store(true, Ordering::SeqCst);
     engine.load_file(qml_path.into());
-    install_message_handler(prev_handler);
+    QML_LOAD_PHASE.store(false, Ordering::SeqCst);
 
     if QML_LOAD_FAILED.load(Ordering::SeqCst) {
         let last_error = last_qml_load_error();

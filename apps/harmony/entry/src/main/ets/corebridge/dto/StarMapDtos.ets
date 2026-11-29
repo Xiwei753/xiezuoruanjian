@@ -128,6 +128,8 @@ export interface StarMapProvenance {
 // - updatedAt 只是画布实例 revision（位置等实例事实）；
 // - definitionRevision 是共享内容 revision（标题/正文/样式等）。
 // 旧数据没有 assetId/definitionRevision，解码器按空串/0 兼容。
+// Issue #1073：旧 Core 数据里该字段可能叫 targetNodeId；解码器只读兼容
+// （先读 assetId，为空再读 targetNodeId，仍为空保留空串），不改契约、不写回字段。
 export interface StarMapNode {
   id: string
   assetId: string

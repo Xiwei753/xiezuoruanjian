@@ -2,11 +2,48 @@ import { ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion } from 
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt,
   decodeEditorConflictMaterialReceipt } from '../dto/EditorConflictDtos'
 import { ResultEnvelope } from '../dto/ResultEnvelope'
-import { NativeCoreModule } from './NativeCoreModule'
+import { NativeCoreModule, ChapterLocationFailure } from './NativeCoreModule'
 import { decodeChapterMeta, decodeChapterContent, decodeChapterSaveReceipt, decodeArray } from '../codec/CoreWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}
+}
+
+// Issue #1073：resolveChapterLocation 返回 null 时不能一律报 'Chapter ... not found'。
+// 读 NativeCoreModule 保留的最后失败原因：Core 明确回 CHAPTER_NOT_FOUND 才是章节不存在；
+// 其它（NATIVE_ERROR / SCHEMA_MISMATCH / 空错误码）都是「位置解析失败」，
+// 用 CHAPTER_LOCATION_UNRESOLVED 区分，并把真实原因放进 rawError，不再吞掉。
+function chapterLocationError<T>(core: NativeCoreModule, chapterId: string): ResultEnvelope<T> {
+  const failure: ChapterLocationFailure | null = core.getLastChapterLocationFailure()
+  const coreErrorCode: string = failure !== null ? failure.errorCode : ''
+  const messageKey: string | undefined = failure !== null && failure.messageKey.length > 0
+    ? failure.messageKey
+    : undefined
+  const rawError: string = failure !== null && failure.rawError.length > 0
+    ? failure.rawError
+    : (coreErrorCode.length > 0
+      ? `resolveChapterLocation failed: ${coreErrorCode}`
+      : 'resolveChapterLocation returned null without failure detail')
+  if (coreErrorCode === 'CHAPTER_NOT_FOUND') {
+    const notFound: ResultEnvelope<T> = {
+      success: false,
+      errorCode: 'CHAPTER_NOT_FOUND',
+      userMessage: `Chapter ${chapterId} not found`,
+      messageKey: messageKey,
+      rawError: rawError
+    }
+    return notFound
+  }
+  const detailCode: string = coreErrorCode.length > 0 ? coreErrorCode : 'NATIVE_ERROR'
+  const unresolved: ResultEnvelope<T> = {
+    success: false,
+    errorCode: 'CHAPTER_LOCATION_UNRESOLVED',
+    userMessage: `Chapter ${chapterId} location unresolved (${detailCode})`,
+    messageKey: messageKey,
+    rawError: rawError,
+    failureStage: 'resolve_chapter_location'
+  }
+  return unresolved
 }
 
 export class NativeChapterBridge {
@@ -31,7 +68,7 @@ export class NativeChapterBridge {
   async loadChapter(chapterId: string): Promise<ResultEnvelope<ChapterContent>> {
     const loc = await this.core.resolveChapterLocation(chapterId)
     if (!loc) {
-      return { success: false, errorCode: 'CHAPTER_NOT_FOUND', userMessage: `Chapter ${chapterId} not found`}
+      return chapterLocationError<ChapterContent>(this.core, chapterId)
     }
     try {
       const jsonStr: string = this.core.getNativeModule().nativeOpenChapter(loc.projectId, loc.volumeId, chapterId)
@@ -42,7 +79,7 @@ export class NativeChapterBridge {
   async saveChapter(chapterId: string, text: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
     const loc = await this.core.resolveChapterLocation(chapterId)
     if (!loc) {
-      return { success: false, errorCode: 'CHAPTER_NOT_FOUND', userMessage: `Chapter ${chapterId} not found`}
+      return chapterLocationError<ChapterSaveReceipt>(this.core, chapterId)
     }
     try {
       const jsonStr: string = this.core.getNativeModule().nativeSaveChapter(loc.projectId, loc.volumeId, chapterId, text)
@@ -55,7 +92,7 @@ export class NativeChapterBridge {
     allowEmptyOverwrite: boolean): Promise<ResultEnvelope<ChapterSaveReceipt>> {
     const loc = await this.core.resolveChapterLocation(chapterId)
     if (!loc) {
-      return { success: false, errorCode: 'CHAPTER_NOT_FOUND', userMessage: `Chapter ${chapterId} not found`}
+      return chapterLocationError<ChapterSaveReceipt>(this.core, chapterId)
     }
     try {
       const jsonStr: string = this.core.getNativeModule().nativeSaveChapterWithOptions(
@@ -72,7 +109,7 @@ export class NativeChapterBridge {
     proofSnapshotRevision: number, proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
     const loc = await this.core.resolveChapterLocation(chapterId)
     if (!loc) {
-      return { success: false, errorCode: 'CHAPTER_NOT_FOUND', userMessage: `Chapter ${chapterId} not found`}
+      return chapterLocationError<ChapterSaveReceipt>(this.core, chapterId)
     }
     try {
       const payload: string = JSON.stringify({

@@ -158,13 +158,6 @@ pub mod qobject {
         #[qinvokable]
         fn format_plain_text(self: Pin<&mut EditorBackend>, text: QString) -> QString;
         #[qinvokable]
-        fn open_chapter_json(
-            self: Pin<&mut EditorBackend>,
-            project_id: QString,
-            volume_id: QString,
-            chapter_id: QString,
-        ) -> QString;
-        #[qinvokable]
         fn open_chapter(
             self: Pin<&mut EditorBackend>,
             project_id: QString,
@@ -662,7 +655,9 @@ impl EditorBackendRust {
             self.push_event(EditorEvent::WordCountChanged);
         }
     }
-    fn open_chapter_json(
+    /// Issue #1073：开章只保留一条 Core DTO 直接序列化路径，不再
+    /// `open_chapter → QJsonObject → QString` 二次转换。
+    fn open_chapter(
         &mut self,
         project_id: QString,
         volume_id: QString,
@@ -673,26 +668,6 @@ impl EditorBackendRust {
         result.unwrap_or_else(|_| {
             QString::from(crate::backend::json_utils::borrow_conflict_error_json())
         })
-    }
-    fn open_chapter_object(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-    ) -> QJsonObject {
-        let result = self.with_app_mut(|app| app.open_chapter(project_id, volume_id, chapter_id));
-        result.unwrap_or_else(|_| {
-            qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-        })
-    }
-    fn open_chapter(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-    ) -> QString {
-        let result = self.open_chapter_object(project_id, volume_id, chapter_id);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
     fn get_chapter_content(
         &self,
@@ -2445,20 +2420,6 @@ impl qobject::EditorBackend {
     }
     fn format_plain_text(mut self: Pin<&mut Self>, text: qobject::QString) -> qobject::QString {
         let value = self.rust().format_plain_text(to_qstring(&text));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn open_chapter_json(
-        mut self: Pin<&mut Self>,
-        project_id: qobject::QString,
-        volume_id: qobject::QString,
-        chapter_id: qobject::QString,
-    ) -> qobject::QString {
-        let value = self.as_mut().rust_mut().open_chapter_json(
-            to_qstring(&project_id),
-            to_qstring(&volume_id),
-            to_qstring(&chapter_id),
-        );
         self.as_mut().flush_events();
         from_qstring(value)
     }

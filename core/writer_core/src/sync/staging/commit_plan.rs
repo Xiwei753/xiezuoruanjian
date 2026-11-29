@@ -40,6 +40,28 @@ pub struct CommitPlan {
     pub noop: Vec<PathBuf>,
     /// 双侧都改变且结果不同：保留双方原始内容，交给用户选择。
     pub conflict: Vec<StagingConflict>,
+    /// 每个参与比较对象的最终裁决事实（Issue #1073 诊断用）。
+    ///
+    /// 与 `content_actions`/`uploads` 同源，提交 durable 后按这份记录发布
+    /// `sync.object.result`，不再在 transfer 阶段就宣称对象已删除。
+    pub decisions: Vec<ObjectDecision>,
+}
+
+/// 单个对象的最终裁决事实，供诊断导出按对象身份追踪。
+#[derive(Debug, Clone)]
+pub struct ObjectDecision {
+    pub rel_path: PathBuf,
+    /// `noop` / `publish_upsert` / `publish_delete` / `apply_remote_upsert` /
+    /// `apply_remote_delete` / `confirm_delete` / `conflict` / `unparticipated`。
+    pub action: &'static str,
+    pub base_hash: Option<String>,
+    pub local_hash: Option<String>,
+    pub remote_hash: Option<String>,
+    /// 删除事实来源：`local_tombstone` / `remote_index_delete` /
+    /// `remote_index_missing` / `remote_absent`；非删除裁决为 `None`。
+    pub deletion_source: Option<&'static str>,
+    /// 冲突语义：`both_changed` / `remote_deleted` / `local_deleted`。
+    pub conflict_kind: Option<&'static str>,
 }
 
 /// 待发布对象的冻结版本事实。

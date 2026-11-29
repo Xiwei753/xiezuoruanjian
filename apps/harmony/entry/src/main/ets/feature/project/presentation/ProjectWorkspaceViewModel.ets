@@ -5,10 +5,14 @@
 // - Rename 接 bridge.renameVolume/renameChapter，Delete 按 requiresConfirmation 决定是否弹确认框
 // - 页面不再维护 @State 副本，直接观察 ViewModel 的 @Trace 字段
 
+import hilog from '@ohos.hilog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { Project, Volume, VolumeTree, ChapterMeta } from '../../../corebridge/dto/ProjectDtos'
 import { ScreenPolicy, ScreenRole, ActionSlot, ActionTarget, ActionRegion, resolveScreenPolicy } from '../../../app/navigation/ScreenSemantics'
 import { getBridge } from '../../../app/AppContext'
+
+const TAG = 'ProjectWorkspaceViewModel'
+const DOMAIN = 0x0000
 
 // ─── 页面状态对象（V2 状态管理） ───
 // Core DTO 不绑定 ArkUI 装饰器；这些页面状态对象是 UI 专用视图模型，
@@ -139,7 +143,18 @@ export class ProjectWorkspaceViewModel {
           this.expandedVolumes = nextExpanded
         }
       } else {
-        this.errorMessageState = '加载项目失败'
+        // Issue #1073：读取失败要带 Core 真实原因（rawError > messageKey > errorCode）。
+        // success + 空 volumes 是「空项目」，不经过这里，也不会被当成错误。
+        hilog.warn(DOMAIN, TAG,
+          'loadData: getProjectTree failed: projectId=%{public}s success=%{public}s errorCode=%{public}s ' +
+          'messageKey=%{public}s rawError=%{public}s',
+          this.projectId, String(result.success), result.errorCode ?? 'UNKNOWN',
+          result.messageKey ?? '', result.rawError ?? '')
+        // envelope 成功却没有 data 属于契约缺失（SCHEMA_MISMATCH），不是「空项目」。
+        const reason: string = result.success
+          ? 'SCHEMA_MISMATCH: data is null or undefined'
+          : this.describeEnvelopeFailure(result.errorCode, result.messageKey, result.rawError)
+        this.errorMessageState = `加载项目失败：${reason}`
       }
 
       // 加载页面动作表（平台 UI 语义，不再经过 Core）
@@ -148,11 +163,31 @@ export class ProjectWorkspaceViewModel {
       this.primaryActions = policy.actionSlots
         .filter((slot: ActionSlot) => slot.region === ActionRegion.PrimaryAction)
         .sort((a: ActionSlot, b: ActionSlot) => a.order - b.order)
-    } catch (_err) {
-      this.errorMessageState = '加载项目时发生错误'
+    } catch (err) {
+      // 保留异常文本与日志，便于定位；空项目（success + 空卷列表）不会走这里。
+      hilog.error(DOMAIN, TAG, `loadData: getProjectTree exception: ${err}`)
+      this.errorMessageState = `加载项目时发生错误：${err}`
     } finally {
       this.isLoadingState = false
     }
+  }
+
+  /**
+   * 把 Core 失败 envelope 的真实原因压成一行可展示文本（Issue #1073）。
+   * 优先级：rawError → messageKey → errorCode；三者都没有时明确标 UNKNOWN_ERROR。
+   */
+  private describeEnvelopeFailure(errorCode: string | undefined, messageKey: string | undefined,
+    rawError: string | undefined): string {
+    if (rawError !== undefined && rawError.length > 0) {
+      return rawError
+    }
+    if (messageKey !== undefined && messageKey.length > 0) {
+      return messageKey
+    }
+    if (errorCode !== undefined && errorCode.length > 0) {
+      return errorCode
+    }
+    return 'UNKNOWN_ERROR'
   }
 
   async retry(): Promise<void> {

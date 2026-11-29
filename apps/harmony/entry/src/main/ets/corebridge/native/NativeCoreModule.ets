@@ -26,6 +26,15 @@ interface ChapterLocationResult {
   volumeId: string
 }
 
+// Issue #1073：resolveChapterLocation 不再把失败原因吞成 null。
+// 保留最后一次解析失败的真实原因（errorCode/messageKey/rawError），
+// 供 NativeChapterBridge 区分「位置解析失败」和「章节确实不存在」。
+export interface ChapterLocationFailure {
+  errorCode: string
+  messageKey: string
+  rawError: string
+}
+
 interface VolumeLocationResult {
   projectId: string
   volumeId: string
@@ -46,6 +55,8 @@ export class NativeCoreModule {
   private nativeModuleAvailable: boolean = true
   private firstLoadFailureStage: string = ''
   private firstLoadFailureCause: string = ''
+  // Issue #1073：最近一次 resolveChapterLocation 的失败原因；成功后清空，未失败时为 null。
+  private lastChapterLocationFailure: ChapterLocationFailure | null = null
 
   getNativeModule(): NativeCoreExports {
     if (!this.nativeModuleAvailable) {
@@ -206,25 +217,61 @@ export class NativeCoreModule {
   }
 
   async resolveChapterLocation(chapterId: string): Promise<ChapterLocationResult | null> {
+    this.lastChapterLocationFailure = null
     try {
       const jsonStr: string = this.getNativeModule().nativeResolveChapterLocation(chapterId)
       const raw = this.parseRawEnvelope(jsonStr)
-      if (raw.success && raw.data !== undefined && raw.data !== null) {
-        const data = raw.data as Record<string, Object>
-        const projectId: Object | undefined = data['projectId']
-        const volumeId: Object | undefined = data['volumeId']
-        if (typeof projectId === 'string' && typeof volumeId === 'string') {
-          const loc: ChapterLocationResult = {
-            projectId: projectId,
-            volumeId: volumeId
-          }
-          return loc
+      if (!raw.success) {
+        // Core 明确返回失败：保留真实 errorCode/messageKey/rawError，不吞成 null。
+        const failure: ChapterLocationFailure = {
+          errorCode: raw.errorCode ?? '',
+          messageKey: raw.messageKey ?? '',
+          rawError: raw.rawError ?? ''
         }
+        this.lastChapterLocationFailure = failure
+        return null
       }
+      if (raw.data === undefined || raw.data === null) {
+        const missingData: ChapterLocationFailure = {
+          errorCode: 'SCHEMA_MISMATCH',
+          messageKey: '',
+          rawError: 'resolveChapterLocation: data is null or undefined'
+        }
+        this.lastChapterLocationFailure = missingData
+        return null
+      }
+      const data = raw.data as Record<string, Object>
+      const projectId: Object | undefined = data['projectId']
+      const volumeId: Object | undefined = data['volumeId']
+      if (typeof projectId === 'string' && typeof volumeId === 'string') {
+        const loc: ChapterLocationResult = {
+          projectId: projectId,
+          volumeId: volumeId
+        }
+        return loc
+      }
+      // envelope 成功但缺 projectId/volumeId：契约不符，同样不能当成"章节不存在"。
+      const mismatch: ChapterLocationFailure = {
+        errorCode: 'SCHEMA_MISMATCH',
+        messageKey: '',
+        rawError: 'resolveChapterLocation: projectId/volumeId missing in data'
+      }
+      this.lastChapterLocationFailure = mismatch
       return null
     } catch (e) {
+      const failure: ChapterLocationFailure = {
+        errorCode: 'NATIVE_ERROR',
+        messageKey: '',
+        rawError: e instanceof Error ? `${e.name}: ${e.message}` : String(e)
+      }
+      this.lastChapterLocationFailure = failure
       return null
     }
+  }
+
+  /** Issue #1073：最近一次 resolveChapterLocation 失败的真实原因；null 表示没有失败记录。 */
+  getLastChapterLocationFailure(): ChapterLocationFailure | null {
+    return this.lastChapterLocationFailure
   }
 
   async resolveVolumeProjectId(volumeId: string): Promise<string | null> {

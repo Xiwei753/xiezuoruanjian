@@ -188,6 +188,12 @@ impl AppBackend {
         );
 
         self.current_sync_status = outcome.sync_status.clone();
+        // Issue #1073：记录 Core 自己的最终业务结果，与自动调度“是否启动成功”
+        // 分开。诊断包之前只看到 auto_sync_last_failure_* 全为 null，误以为这轮
+        // 没有失败，实际 Core 已返回 partial_conflict。
+        self.last_core_sync_outcome_at = Self::now_epoch_seconds();
+        self.last_core_sync_outcome_status = outcome.sync_status.as_str().to_string();
+        self.last_core_sync_outcome_operation_id = outcome.operation_id.clone();
         // Issue #779 评论 5853718466：Core 返回终态后立即结束同步 operation；
         // 远端发布与本地提交在同一轮完成；不再有 generation 概念。
         // fire-and-forget），不占用本 operation 的 busy 生命周期。Core 修改后
@@ -241,7 +247,7 @@ impl AppBackend {
         effect
     }
     pub(crate) fn handle_sync_content_refresh(&mut self) {
-        self.reload_tree();
+        let _ = self.reload_tree();
         // 同步来自外部数据替换，可能改写正文而不经过本地保存路径；
         // 这里做一次完整重建，其他本地编辑仍只提交增量更新。
         self.search_bridge().rebuild_all();

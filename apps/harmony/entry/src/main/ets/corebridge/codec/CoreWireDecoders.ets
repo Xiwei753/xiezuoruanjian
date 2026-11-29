@@ -1440,7 +1440,13 @@ export function decodeStarMapNode(data: Object): DecodeResult<StarMapNode> {
   // #1060：节点不再有 tags（标签改 annotations 关系命令，按 assetId 绑定）。
   // assetId / definitionRevision 都带 `#[serde(default)]`：旧数据没有这两个键，
   // 分别按空串 / 0 解码；标签与内容版本由 Core 的共享素材本体负责。
-  const assetId: string = reqStr(data, 'assetId') ?? ''
+  // Issue #1073：assetId 只做兼容读取——旧 Core 数据里节点本体的字段名是 targetNodeId。
+  // 先读 assetId，为空再读 targetNodeId，仍为空保留空串（不报错，也不写回字段）。
+  const assetIdRaw: string | null = reqStr(data, 'assetId')
+  const targetNodeIdRaw: string | null = reqStr(data, 'targetNodeId')
+  const assetId: string = assetIdRaw !== null && assetIdRaw.length > 0
+    ? assetIdRaw
+    : (targetNodeIdRaw ?? '')
   const definitionRevision: number = reqNum(data, 'definitionRevision') ?? 0
   const portalObjR: DecodeResult<Object | null> = nullObj(data, 'portal')
   if (!portalObjR.ok || portalObjR.value === undefined) { return err<StarMapNode>(`StarMapNode.${portalObjR.error ?? 'decode failed'}`) }

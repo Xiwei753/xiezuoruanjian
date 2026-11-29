@@ -558,8 +558,8 @@ fn sort_references(nodes: &mut [StarMapNodeReference]) {
     });
 }
 
-/// 读取反向索引供收敛比较；文件缺失或损坏时返回 `None`（按实例事实重建），
-/// 版本不支持仍然 fail-closed。
+/// 读取反向索引供收敛比较；文件缺失或损坏（含旧版本）时返回 `None`，
+/// 由调用方按已确认实例重建。references.json 是派生视图，不是权威数据。
 fn load_reference_index_for_reconcile(
     app_data_root: &Path,
 ) -> Result<Option<StarMapReferenceIndex>> {
@@ -569,7 +569,6 @@ fn load_reference_index_for_reconcile(
     }
     match load_reference_index(app_data_root) {
         Ok(index) => Ok(Some(index)),
-        Err(Error::UnsupportedVersion { version }) => Err(Error::UnsupportedVersion { version }),
         Err(error) => {
             log::warn!(
                 "starmap reference index unreadable at {}, rebuilding from confirmed instances: {error}",
@@ -585,7 +584,8 @@ fn load_reference_index_for_reconcile(
 fn load_reference_index_for_update(app_data_root: &Path) -> Result<StarMapReferenceIndex> {
     match load_reference_index(app_data_root) {
         Ok(index) => Ok(index),
-        Err(Error::UnsupportedVersion { version }) => Err(Error::UnsupportedVersion { version }),
+        // Issue #1073：references.json 是派生索引，旧版本/旧字段（targetNodeId）
+        // 都应由实例事实重建，不能因为版本号把整份反向绑定判死。
         Err(error) => {
             log::warn!(
                 "starmap reference index unreadable at {}, rebuilding from confirmed instances: {error}",
@@ -609,7 +609,7 @@ pub(crate) fn load_or_rebuild_reference_index(
     }
     match load_reference_index(app_data_root) {
         Ok(index) => Ok(index),
-        Err(Error::UnsupportedVersion { version }) => Err(Error::UnsupportedVersion { version }),
+        // Issue #1073：派生索引任何不可读（含版本落后）都按实例重建。
         Err(error) => {
             log::warn!(
                 "starmap reference index unreadable at {}, rebuilding from confirmed instances: {error}",

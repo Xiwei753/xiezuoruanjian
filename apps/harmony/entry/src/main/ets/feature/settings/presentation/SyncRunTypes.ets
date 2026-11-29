@@ -48,4 +48,8 @@ export interface SyncOutcome {
   totalUploaded?: number
   totalConflicts?: number
   overallStatus?: string
+  // Issue #1073：冲突终态的类型化对象身份（kind + 相对路径），供 Presenter 展示；
+  // 不把 rawError/远端原文塞进用户文案。
+  conflictObjects?: string[]
+  conflictTargets?: string[]
 }

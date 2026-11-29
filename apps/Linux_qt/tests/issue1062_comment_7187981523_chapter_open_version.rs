@@ -47,31 +47,28 @@ fn window(src: &str, marker: &str, end_marker: &str) -> String {
 
 #[test]
 fn chapter_open_dto_carries_core_version() {
+    // Issue #1073：开章只保留一条路径（AppBackend::open_chapter_json 直接
+    // 序列化 Core DTO），旧 writing_bridge::open_chapter → QJsonObject 已删除。
     let bridge = read_src("src/writing_bridge.rs");
-    let dto = window(&bridge, "pub struct LinuxChapterOpenData {", "\n}");
     assert!(
-        dto.contains("pub version: writer_core::api::types::ChapterVersionDto"),
-        "开章 DTO 必须带真实 ChapterVersionDto：{dto}"
-    );
-    let open = window(&bridge, "pub fn open_chapter(", "\n}\n");
-    assert!(
-        open.contains("let chapter = api.open_chapter(") || open.contains(".open_chapter("),
-        "open_chapter 必须调用 Core：{open}"
-    );
-    assert!(
-        open.contains("version: chapter.version") || open.contains("version: content.version"),
-        "version 必须来自 Core 的 ChapterContentDto：{open}"
-    );
-    assert!(
-        !open.contains("meta.hash") && !open.contains(".hash"),
-        "不得用章节目录 meta.hash 代替版本：{open}"
+        !bridge.contains("LinuxChapterOpenData") && !bridge.contains("pub fn open_chapter("),
+        "writing_bridge 不得再保留第二条开章转换路径"
     );
 
     let operations = read_src("src/backend/chapter_operations.rs");
-    let json_open = window(&operations, "fn open_chapter_json(", "fn open_chapter(");
+    let json_open = window(&operations, "fn open_chapter_json(", "fn save_chapter(");
     assert!(
         json_open.contains("\"version\": content.version"),
         "open_chapter_json 必须输出 version：{json_open}"
+    );
+    assert!(
+        json_open.contains("content.meta.title")
+            && json_open.contains("\"title\": content.meta.title"),
+        "open_chapter_json 必须输出 Core title：{json_open}"
+    );
+    assert!(
+        !operations.contains("pub(crate) fn open_chapter(\n"),
+        "chapter_operations 不得保留 QJsonObject 第二开章路径"
     );
 }
 

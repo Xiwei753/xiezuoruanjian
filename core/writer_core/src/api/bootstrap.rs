@@ -1527,6 +1527,24 @@ pub fn bootstrap_workspace(
         crate::storage::WorkspaceWriteLock::acquire_and_recover(app_data_root)?;
     let layout = ensure_workspace_git(app_data_root)?;
     recover_storage_transactions(app_data_root, &layout)?;
+    // Issue #1073：实例/本体拆分迁移在旧版本里可能只落了实例，素材库本体缺失；
+    // 搜索索引重建和同步都必须看到真实本体，所以先在启动期从父版本/暂存旧节点
+    // 恢复，再进入任何读取路径。失败不阻断启动，但下一次启动仍会重试。
+    match crate::starmap::migration::nodes::repair_missing_node_definitions(app_data_root) {
+        Ok(report) if report.repaired > 0 || !report.unresolved.is_empty() => {
+            log::warn!(
+                "starmap node definition repair: scanned={} repaired={} unresolved={} {:?}",
+                report.scanned,
+                report.repaired,
+                report.unresolved.len(),
+                report.unresolved
+            );
+        }
+        Ok(_) => {}
+        Err(error) => {
+            log::warn!("starmap node definition repair failed: {error}");
+        }
+    }
     Ok(layout)
 }
 

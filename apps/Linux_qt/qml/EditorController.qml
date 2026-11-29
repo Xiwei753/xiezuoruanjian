@@ -2736,19 +2736,36 @@ QtObject {
         committedChapterSha256 = "";
         chapterVersionInstalled = false;
 
-        var result = JSON.parse(editorBackendRef.open_chapter(pId, vId, cId));
+        var rawOpenResult = editorBackendRef.open_chapter(pId, vId, cId);
+        var result = null;
+        try {
+            result = JSON.parse(rawOpenResult);
+        } catch (e) {
+            logWriterWarning("chapter_open_parse_failed",
+                "projectId=" + pId + ", volumeId=" + vId + ", chapterId=" + cId
+                + ", error=" + String(e) + ", raw=" + String(rawOpenResult).substring(0, 300));
+            return finishChapterOpenFailure(pId, vId, cId, "open_parse_failed",
+                previousVersion, previousInstalled);
+        }
 
-        if (!result.success) {
-            console.error("[SujianDebug] Failed to open chapter:", result.errorCode || result.rawError);
+        if (!result || !result.success) {
+            logWriterWarning("chapter_open_failed",
+                "projectId=" + pId + ", volumeId=" + vId + ", chapterId=" + cId
+                + ", errorCode=" + String(result && result.errorCode || "")
+                + ", messageKey=" + String(result && result.messageKey || "")
+                + ", rawError=" + String(result && result.rawError || ""));
             return finishChapterOpenFailure(pId, vId, cId,
-                result.rawError || result.errorCode || "open_failed", previousVersion, previousInstalled);
+                result && (result.rawError || result.errorCode) || "open_failed",
+                previousVersion, previousInstalled);
         }
 
         var loadedData = result.data || {};
         // Issue #1062 评论 #7187981523：版本必须在 load_document_text /
         // reload_plain_text 之前校验。缺字段时先失败，不能留下"新正文 + 空 base"。
         if (!isCompleteChapterVersion(loadedData.version)) {
-            console.error("[SujianDebug] Open chapter returned incomplete version");
+            logWriterWarning("chapter_open_version_missing",
+                "projectId=" + pId + ", volumeId=" + vId + ", chapterId=" + cId
+                + ", version=" + JSON.stringify(loadedData.version || null));
             return finishChapterOpenFailure(pId, vId, cId, "version_missing", previousVersion, previousInstalled);
         }
 

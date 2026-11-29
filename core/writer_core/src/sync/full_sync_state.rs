@@ -196,18 +196,26 @@ impl FullSyncReport {
             }
 
             report.failed_groups = report.failed_groups.saturating_add(1);
-            let raw_detail = target
-                .result
-                .error
-                .as_deref()
-                .or_else(|| status_detail(&target.result.status))
-                .unwrap_or("sync group did not complete");
-            let detail = sanitize_report_detail(raw_detail, app_data_root, projects_root);
+            let raw_detail = match target.result.status {
+                // Issue #1073：冲突组不能只写 "did not complete"，要把真实冲突
+                // 对象和分支原因带给 last_sync_report / 诊断导出。
+                SyncStatus::Conflict | SyncStatus::PartialConflict => {
+                    conflict_failure_detail(target)
+                }
+                _ => target
+                    .result
+                    .error
+                    .as_deref()
+                    .or_else(|| status_detail(&target.result.status))
+                    .unwrap_or("sync group did not complete")
+                    .to_string(),
+            };
+            let detail = sanitize_report_detail(&raw_detail, app_data_root, projects_root);
             let error_category = target
                 .result
                 .error_category
                 .clone()
-                .or_else(|| inferred_error_category(&target.result.status, raw_detail))
+                .or_else(|| inferred_error_category(&target.result.status, &raw_detail))
                 .unwrap_or_else(|| "other".to_string());
             let message_key = target
                 .result
@@ -225,11 +233,25 @@ impl FullSyncReport {
                 path: target
                     .failure_path
                     .clone()
+                    .or_else(|| {
+                        target
+                            .result
+                            .conflicts
+                            .first()
+                            .map(|conflict| conflict.local_path.clone())
+                    })
                     .unwrap_or_else(|| target.remote_prefix.clone()),
-                phase: target
-                    .failure_phase
-                    .clone()
-                    .unwrap_or_else(|| "transfer".to_string()),
+                phase: target.failure_phase.clone().unwrap_or_else(|| {
+                    // 冲突在对象比较/提交决议阶段产生，不是传输失败。
+                    if matches!(
+                        target.result.status,
+                        SyncStatus::Conflict | SyncStatus::PartialConflict
+                    ) {
+                        "commit".to_string()
+                    } else {
+                        "transfer".to_string()
+                    }
+                }),
                 error_category,
                 message_key,
                 detail,
@@ -297,7 +319,7 @@ impl FullSyncReport {
                 phase: phase.to_string(),
                 message_key: message_key_for_category(error_category),
                 error_category: error_category.to_string(),
-                detail: sanitize_report_detail(raw_detail, app_data_root, projects_root),
+                detail: sanitize_report_detail(&raw_detail, app_data_root, projects_root),
                 occurred_at: now_epoch_seconds,
             }],
         }
@@ -311,6 +333,32 @@ fn status_detail(status: &SyncStatus) -> Option<&str> {
         }
         _ => None,
     }
+}
+
+/// 冲突组的真实原因：阶段、冲突对象身份与冲突类型。
+fn conflict_failure_detail(target: &crate::sync::types::TargetSyncResult) -> String {
+    let phase = target.failure_phase.as_deref().unwrap_or("commit");
+    let mut detail = format!(
+        "conflict at {phase}: {} object(s) need a decision",
+        target.result.conflicts.len()
+    );
+    for conflict in target.result.conflicts.iter().take(5) {
+        detail.push_str(&format!(
+            "; {} ({})",
+            conflict.local_path,
+            match conflict.kind {
+                crate::sync::types::SyncConflictKind::BothChanged => "both_changed",
+                crate::sync::types::SyncConflictKind::RemoteDeleted => "remote_deleted",
+            }
+        ));
+    }
+    if target.result.conflicts.len() > 5 {
+        detail.push_str("; …");
+    }
+    if let Some(path) = &target.failure_path {
+        detail.push_str(&format!("; failure_path={path}"));
+    }
+    detail
 }
 
 fn inferred_error_category(status: &SyncStatus, detail: &str) -> Option<String> {

@@ -94,7 +94,12 @@ pub struct StarMapNodeInstance {
     /// [`crate::starmap::migration::nodes::decode_node_object`] 按实例反向绑定 /
     /// 旧节点 id 解析出稳定身份并重写。正式输出仍必须非空——解析不出身份时
     /// 解码返回身份冲突错误，绝不写出空 `assetId`。
-    #[serde(default)]
+    ///
+    /// Issue #1073：`assetId` 在 #1060 之前叫 `targetNodeId`。旧端（鸿蒙/旧
+    /// Linux 构建）写出的实例只有 `targetNodeId`，必须在反序列化边界按别名
+    /// 接住；否则整个实例会退化成"空 assetId + 按对象 id 猜测身份"，把本体
+    /// 改名/跨端复用的真实身份丢掉。序列化仍只写新字段 `assetId`。
+    #[serde(default, alias = "targetNodeId")]
     pub asset_id: String,
     #[serde(default)]
     pub position: StarMapPoint,
@@ -176,6 +181,11 @@ impl Default for StarMapLibraryIndex {
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNodeReference {
     /// 共享素材本体 ID。
+    ///
+    /// Issue #1073：旧 `references.json` 在 #1060 之前写的是 `targetNodeId`；
+    /// 派生索引必须能读旧格式，否则整个索引被判损坏、反向绑定全部丢失，
+    /// 实例只能按对象 id 猜身份。
+    #[serde(alias = "targetNodeId")]
     pub asset_id: String,
     pub starmap_id: String,
     pub instance_id: String,

@@ -11,7 +11,6 @@
 //
 // 干什么的：
 // - 负责编辑器界面底层与核心写作 API 的桥接。
-// - 提供打开章节、缓存并返回 LinuxChapterOpenData 的接口。
 // - 封装章节内容安全保存语义（支持allow_empty_overwrite校验）、清空正文内容（clear_chapter_content）的核心实现。
 // - 将编辑事务的 cause 和 inserted/deleted 字数透传给 Core 统计入口（record_editor_change_stats）。
 //
@@ -23,48 +22,8 @@
 //!
 //! 将 WriterCoreApi 的写作 API 包装为兼容 DTO，供 AppBackend 转为 QML 对象。
 
-use serde::Serialize;
 use writer_core::api::error::WriterError;
 use writer_core::api::WriterCoreApi;
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LinuxChapterOpenData {
-    pub content: String,
-    pub title: String,
-    pub project_id: String,
-    pub volume_id: String,
-    pub chapter_id: String,
-    pub meta: writer_core::api::types::ChapterMetaDto,
-    /// 本次读到的正文持久化版本。与章节目录 meta 无关，必须来自
-    /// `ChapterContentDto.version`，否则保存 base 会与正文断线。
-    pub version: writer_core::api::types::ChapterVersionDto,
-}
-
-pub fn open_chapter(
-    api: &WriterCoreApi,
-    project_id: &str,
-    volume_id: &str,
-    chapter_id: &str,
-) -> Result<LinuxChapterOpenData, writer_core::api::error::WriterError> {
-    let chapters = api.list_chapters(project_id, volume_id)?;
-    let chapter_meta = chapters.into_iter().find(|ch| ch.id == chapter_id);
-
-    if let Some(meta) = chapter_meta {
-        let chapter = api.open_chapter(project_id, volume_id, chapter_id)?;
-        Ok(LinuxChapterOpenData {
-            content: chapter.content,
-            title: meta.title.clone(),
-            project_id: project_id.to_string(),
-            volume_id: volume_id.to_string(),
-            chapter_id: chapter_id.to_string(),
-            meta,
-            version: chapter.version,
-        })
-    } else {
-        Err(writer_core::api::error::WriterError::ChapterNotFound)
-    }
-}
 
 /// 按编辑事务上报写作统计。
 ///

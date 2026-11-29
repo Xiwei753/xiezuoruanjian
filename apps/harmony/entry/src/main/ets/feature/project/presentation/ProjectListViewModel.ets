@@ -141,15 +141,53 @@ export class ProjectListViewModel {
         this.projects = appStateResult.data.projects
         this.recentEdit = appStateResult.data.recentEdit
       } else {
-        this.errorMessage = 'Failed to load workspace data'
+        // Issue #1073：失败必须带 Core 的真实原因，不能只写一句固定文案。
+        hilog.warn(DOMAIN, TAG,
+          'loadWorkspace: getAppState failed: success=%{public}s errorCode=%{public}s messageKey=%{public}s ' +
+          'rawError=%{public}s',
+          String(appStateResult.success),
+          appStateResult.errorCode ?? 'UNKNOWN',
+          appStateResult.messageKey ?? '',
+          appStateResult.rawError ?? '')
+        // envelope 成功却没有 data 属于契约缺失（SCHEMA_MISMATCH），不是空作品列表。
+        const reason: string = appStateResult.success
+          ? 'SCHEMA_MISMATCH: data is null or undefined'
+          : this.describeEnvelopeFailure(appStateResult.errorCode,
+            appStateResult.messageKey, appStateResult.rawError)
+        this.errorMessage = `Failed to load workspace data: ${reason}`
       }
 
       if (statsResult.success && statsResult.data) {
         this.writingStats = statsResult.data
+      } else {
+        // 统计不是作品列表的必要数据：读取失败只记日志，不清空已加载的作品列表。
+        hilog.warn(DOMAIN, TAG,
+          'loadWorkspace: getWritingStats failed: errorCode=%{public}s messageKey=%{public}s rawError=%{public}s',
+          statsResult.errorCode ?? 'UNKNOWN',
+          statsResult.messageKey ?? '',
+          statsResult.rawError ?? '')
       }
     } catch (err) {
       this.errorMessage = `Failed to load workspace: ${err}`
     }
+  }
+
+  /**
+   * 把 Core 失败 envelope 的真实原因压成一行可展示文本（Issue #1073）。
+   * 优先级：rawError → messageKey → errorCode；三者都没有时明确标 UNKNOWN_ERROR。
+   */
+  private describeEnvelopeFailure(errorCode: string | undefined, messageKey: string | undefined,
+    rawError: string | undefined): string {
+    if (rawError !== undefined && rawError.length > 0) {
+      return rawError
+    }
+    if (messageKey !== undefined && messageKey.length > 0) {
+      return messageKey
+    }
+    if (errorCode !== undefined && errorCode.length > 0) {
+      return errorCode
+    }
+    return 'UNKNOWN_ERROR'
   }
 
   // ── 加载页面动作表（平台 UI 语义，不再经过 Core） ──
@@ -321,8 +359,22 @@ export class ProjectListViewModel {
       if (generation !== this.openGeneration) {
         return null
       }
-      if (!result.success || !result.data) {
-        this.openProjectError = '加载作品目录失败'
+      if (!result.success) {
+        // Issue #1073：目录读取失败要带 Core 的真实原因（rawError > messageKey > errorCode）。
+        hilog.warn(DOMAIN, TAG,
+          'prepareOpenProject: getProjectTree failed: projectId=%{public}s errorCode=%{public}s ' +
+          'messageKey=%{public}s rawError=%{public}s',
+          projectId, result.errorCode ?? 'UNKNOWN', result.messageKey ?? '', result.rawError ?? '')
+        this.openProjectError =
+          `加载作品目录失败：${this.describeEnvelopeFailure(result.errorCode, result.messageKey, result.rawError)}`
+        return null
+      }
+      if (!result.data) {
+        // envelope 成功却没有 data：属于读取失败（契约缺失），不是「作品没有卷/章」。
+        hilog.warn(DOMAIN, TAG,
+          'prepareOpenProject: getProjectTree success without data: projectId=%{public}s errorCode=SCHEMA_MISMATCH',
+          projectId)
+        this.openProjectError = '加载作品目录失败：返回数据缺失（SCHEMA_MISMATCH）'
         return null
       }
       const volumes = result.data.volumes
@@ -373,7 +425,8 @@ export class ProjectListViewModel {
       if (generation !== this.openGeneration) {
         return null
       }
-      this.openProjectError = '加载作品目录失败'
+      // 异常文本保留到文案里，不把它伪装成「作品没有章节」。
+      this.openProjectError = `加载作品目录失败：${err}`
       return null
     }
   }

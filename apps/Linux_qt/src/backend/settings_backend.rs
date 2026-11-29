@@ -1771,6 +1771,17 @@ fn build_export_attachments(
             .then_some(app.last_auto_sync_failure_at),
         "auto_sync_last_failure_reason": (!app.last_auto_sync_failure_reason.is_empty())
             .then_some(app.last_auto_sync_failure_reason.as_str()),
+        // Issue #1073：区分“自动调度没启动成功”和“Core 已执行并返回终态”。
+        "auto_sync_last_dispatch_failure_at": (app.last_auto_sync_failure_at > 0)
+            .then_some(app.last_auto_sync_failure_at),
+        "auto_sync_last_dispatch_failure_reason": (!app.last_auto_sync_failure_reason.is_empty())
+            .then_some(app.last_auto_sync_failure_reason.as_str()),
+        "last_core_sync_outcome_at": (app.last_core_sync_outcome_at > 0)
+            .then_some(app.last_core_sync_outcome_at),
+        "last_core_sync_outcome_status": (!app.last_core_sync_outcome_status.is_empty())
+            .then_some(app.last_core_sync_outcome_status.as_str()),
+        "last_core_sync_outcome_operation_id": (!app.last_core_sync_outcome_operation_id.is_empty())
+            .then_some(app.last_core_sync_outcome_operation_id.as_str()),
         "last_actual_sync_started_at": (app.last_actual_sync_started_at > 0)
             .then_some(app.last_actual_sync_started_at),
     });

@@ -131,7 +131,22 @@ impl AppBackend {
         had_chapter_deleted
     }
 
-    pub(crate) fn reload_tree(&mut self) {
+    pub(crate) fn reload_tree(&mut self) -> Result<(), WriterError> {
+        // Issue #1073：树刷新必须整体成功或整体失败。list_projects/卷/章任一
+        // 读取失败时保留上一份权威树，并把真实错误暴露给读取入口，不能生成
+        // “空树/残缺树 + success”把作品页清空。
+        let result = self.reload_tree_inner();
+        match &result {
+            Ok(()) => self.last_tree_error = None,
+            Err(error) => {
+                self.last_tree_error = Some((error.message_key().to_string(), error.to_string()));
+                self.debug_error("tree", "reload_tree_failed", &error.to_string());
+            }
+        }
+        result
+    }
+
+    fn reload_tree_inner(&mut self) -> Result<(), WriterError> {
         // Issue #982：结构增删改只提交有变化的标题条目和删除项，
         // 不再让搜索 worker 全量扫盘重建索引。
         let old_nodes = self
@@ -145,7 +160,8 @@ impl AppBackend {
         // 保持与原 build_tree_model_json 完全相同的 JSON 结构（project/volume/chapter 字段）。
         let mut tree_vec: Vec<serde_json::Value> = Vec::new();
         if let Some(core) = self.core_api() {
-            if let Ok(projects) = core.list_projects() {
+            let projects = core.list_projects()?;
+            {
                 for p in projects {
                     let mut p_map = QJsonObject::default();
                     p_map.insert("title", QJsonValue::from(QString::from(p.title.clone())));
@@ -162,7 +178,8 @@ impl AppBackend {
                         "volumeId": ""
                     }));
 
-                    if let Ok(volumes) = core.list_volumes(&p.id) {
+                    let volumes = core.list_volumes(&p.id)?;
+                    {
                         for v in volumes {
                             let mut v_map = QJsonObject::default();
                             v_map.insert("title", QJsonValue::from(QString::from(v.title.clone())));
@@ -181,7 +198,8 @@ impl AppBackend {
                                 "type": "volume"
                             }));
 
-                            if let Ok(chapters) = core.list_chapters(&p.id, &v.id) {
+                            let chapters = core.list_chapters(&p.id, &v.id)?;
+                            {
                                 for c in chapters {
                                     let mut c_map = QJsonObject::default();
                                     c_map.insert(
@@ -327,6 +345,7 @@ impl AppBackend {
             "reload_tree",
             &format!("before_count={}, after_count={}", before_count, after_count),
         );
+        Ok(())
     }
 
     /// Issue #765：纯转换函数，只返回 cached_tree_json 的克隆，不读磁盘、不调 Core。
@@ -340,6 +359,9 @@ impl AppBackend {
     }
 
     pub(crate) fn get_tree_model_json(&self) -> QString {
+        if self.last_tree_error.is_some() {
+            return self.tree_reload_error_json();
+        }
         let items = self.cached_tree_to_json();
         let count = match &items {
             serde_json::Value::Array(arr) => arr.len(),
@@ -354,13 +376,35 @@ impl AppBackend {
     }
 
     pub(crate) fn refresh_tree_model_json(&mut self) -> QString {
-        self.reload_tree();
+        let _ = self.reload_tree();
         self.get_tree_model_json()
+    }
+
+    /// 树刷新失败的唯一失败 envelope；读取入口不再返回“成功空树”。
+    fn tree_reload_error_json(&self) -> QString {
+        let (message_key, raw_error) = self
+            .last_tree_error
+            .clone()
+            .unwrap_or_else(|| ("error.other".to_string(), "tree reload failed".to_string()));
+        serde_json::json!({
+            "success": false,
+            "errorCode": "CORE_ERROR",
+            "messageKey": message_key,
+            "messageArgs": {},
+            "rawError": raw_error,
+            "state": self.current_app_state_value(),
+            "changedEntities": []
+        })
+        .to_string()
+        .into()
     }
 
     /// Issue #765：只读 snapshot，不调用 reload_tree，直接用 cached_tree_to_json()。
     /// 供 QML 侧普通 UI 读取 appState（纯路由、debounce、mutation else 分支等）使用。
     pub(crate) fn get_app_state_json(&self) -> QString {
+        if self.last_tree_error.is_some() {
+            return self.tree_reload_error_json();
+        }
         let tree_json = self.cached_tree_to_json();
         let state = serde_json::json!({
             "hasWorkspace": self.current_has_data_root,
@@ -388,7 +432,10 @@ impl AppBackend {
     ///（QML 侧 reloadProjectState：工作区打开/切换/创建、restoreWorkspace 首次恢复）。
     /// 不再调用 build_tree_model_json 做第二遍全量扫描。
     pub(crate) fn refresh_app_state_json(&mut self) -> QString {
-        self.reload_tree();
+        let _ = self.reload_tree();
+        if self.last_tree_error.is_some() {
+            return self.tree_reload_error_json();
+        }
         let tree_json = self.cached_tree_to_json();
         let state = serde_json::json!({
             "hasWorkspace": self.current_has_data_root,
@@ -530,7 +577,7 @@ impl AppBackend {
                     app.selected_volume_id = Some(vol_id.clone());
                 }
 
-                app.reload_tree();
+                let _ = app.reload_tree();
             })
         } else {
             self.mutation_error_json(
@@ -575,7 +622,7 @@ impl AppBackend {
                 app.selected_project_id = Some(project_id.to_string());
                 app.selected_volume_id = Some(data.id.clone());
                 app.selected_chapter_id = None;
-                app.reload_tree();
+                let _ = app.reload_tree();
                 app.debug_log(
                     "volume",
                     "create_volume_success",
@@ -630,7 +677,7 @@ impl AppBackend {
                 app.selected_project_id = Some(project_id.to_string());
                 app.selected_volume_id = Some(volume_id.to_string());
                 app.selected_chapter_id = Some(data.id.clone());
-                app.reload_tree();
+                let _ = app.reload_tree();
                 app.debug_log(
                     "chapter",
                     "create_chapter_success",
@@ -676,7 +723,7 @@ impl AppBackend {
                     app.selected_volume_id = None;
                     app.clear_editor_state();
                 }
-                app.reload_tree();
+                let _ = app.reload_tree();
                 app.debug_log(
                     "project",
                     "delete_project_success",
@@ -726,7 +773,7 @@ impl AppBackend {
                     app.selected_volume_id = None;
                     app.clear_editor_state();
                 }
-                app.reload_tree();
+                let _ = app.reload_tree();
                 app.debug_log(
                     "volume",
                     "delete_volume_success",
@@ -777,7 +824,7 @@ impl AppBackend {
                 if app.selected_chapter_id.as_deref() == Some(&chapter_id_str) {
                     app.clear_editor_state();
                 }
-                app.reload_tree();
+                let _ = app.reload_tree();
                 app.debug_log(
                     "chapter",
                     "delete_chapter_success",
@@ -795,7 +842,21 @@ impl AppBackend {
     pub(crate) fn get_project_summaries_json(&self) -> QString {
         let mut summaries = Vec::new();
         if let Some(core) = self.core_api() {
-            if let Ok(projects) = core.list_projects() {
+            let projects = match core.list_projects() {
+                Ok(projects) => projects,
+                Err(error) => {
+                    return serde_json::json!({
+                        "success": false,
+                        "errorCode": error.code(),
+                        "messageKey": error.message_key(),
+                        "messageArgs": {},
+                        "rawError": error.to_string()
+                    })
+                    .to_string()
+                    .into();
+                }
+            };
+            {
                 for p in &projects {
                     let stats = core.get_project_stats(&p.id).ok();
                     let summary = serde_json::json!({
@@ -829,7 +890,7 @@ impl AppBackend {
         self.selected_project_id = Some(project_id_str);
         self.selected_volume_id = Some(vol.id.clone());
         self.selected_chapter_id = None;
-        self.reload_tree();
+        let _ = self.reload_tree();
         Ok(vol)
     }
 
@@ -848,7 +909,7 @@ impl AppBackend {
         self.selected_project_id = Some(project_id_str);
         self.selected_volume_id = Some(volume_id_str);
         self.selected_chapter_id = Some(chap.id.clone());
-        self.reload_tree();
+        let _ = self.reload_tree();
         Ok(chap)
     }
 
@@ -871,7 +932,7 @@ impl AppBackend {
                 Err(error) => ResultEnvelope::<bool>::error(error),
             };
             self.typed_envelope_to_result(envelope, |app, _data| {
-                app.reload_tree();
+                let _ = app.reload_tree();
             })
         } else {
             let raw_error = WriterError::Other("core api not available".to_string()).to_string();
@@ -890,7 +951,7 @@ impl AppBackend {
             self.selected_volume_id = None;
             self.clear_editor_state();
         }
-        self.reload_tree();
+        let _ = self.reload_tree();
         Ok(true)
     }
 
@@ -905,7 +966,7 @@ impl AppBackend {
             let result = api.reorder_projects(&ids);
             match result {
                 Ok(_) => {
-                    self.reload_tree();
+                    let _ = self.reload_tree();
                 }
                 Err(e) => self.set_error(&format!("重排作品失败: {}", e)),
             }
@@ -936,7 +997,7 @@ impl AppBackend {
                 Err(error) => ResultEnvelope::<bool>::error(error),
             };
             self.typed_envelope_to_result(envelope, |app, _data| {
-                app.reload_tree();
+                let _ = app.reload_tree();
             })
         } else {
             let raw_error = WriterError::Other("core api not available".to_string()).to_string();
@@ -959,7 +1020,7 @@ impl AppBackend {
             self.selected_volume_id = None;
             self.clear_editor_state();
         }
-        self.reload_tree();
+        let _ = self.reload_tree();
         Ok(true)
     }
 
@@ -1014,7 +1075,7 @@ impl AppBackend {
         // 一次排序只做一次 Core 调用、一次树重建。
         let success = envelope.success;
         let json = self.typed_envelope_to_result(envelope, |app, _data| {
-            app.reload_tree();
+            let _ = app.reload_tree();
         });
         (json, success)
     }
@@ -1045,7 +1106,7 @@ impl AppBackend {
                 Err(error) => ResultEnvelope::<bool>::error(error),
             };
             self.typed_envelope_to_result(envelope, |app, _data| {
-                app.reload_tree();
+                let _ = app.reload_tree();
             })
         } else {
             let raw_error = WriterError::Other("core api not available".to_string()).to_string();
@@ -1069,7 +1130,7 @@ impl AppBackend {
         if self.selected_chapter_id.as_deref() == Some(&chapter_id_str) {
             self.clear_editor_state();
         }
-        self.reload_tree();
+        let _ = self.reload_tree();
         Ok(true)
     }
 
@@ -1115,7 +1176,7 @@ impl AppBackend {
         // 一次排序只做一次 Core 调用、一次树重建。
         let success = envelope.success;
         let json = self.typed_envelope_to_result(envelope, |app, _data| {
-            app.reload_tree();
+            let _ = app.reload_tree();
         });
         (json, success)
     }
@@ -1180,7 +1241,7 @@ impl AppBackend {
             {
                 app.selected_volume_id = Some(target_volume_id_str.clone());
             }
-            app.reload_tree();
+            let _ = app.reload_tree();
         });
         (json, success)
     }

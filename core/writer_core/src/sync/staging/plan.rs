@@ -17,7 +17,9 @@ use crate::error::Result;
 use crate::sync::object_compare::{compare_object, ObjectConflictSide, ObjectSide, ObjectVerdict};
 use crate::sync::types::{AppDataGroup, ManifestFileRecord, SyncManifest, SyncState};
 
-use super::commit_plan::{BaselineUpdate, CommitAction, CommitPlan, PublishObject, StagingConflict};
+use super::commit_plan::{
+    BaselineUpdate, CommitAction, CommitPlan, ObjectDecision, PublishObject, StagingConflict,
+};
 use super::resolve::{
     read_staging_manifest, read_staging_manifest_for_group, ManifestRecord,
 };
@@ -41,6 +43,9 @@ pub(crate) fn compute(
     .unwrap_or_default()
     .into_iter()
     .collect();
+    // 远端没有权威索引时，"索引里没有"不是删除：staging 完整树列表才是全集，
+    // 本地独有对象应按从未同步过的新对象上传，而不是被清掉。
+    let remote_index_available = remote_index_present(&staging_root);
 
     // 2. 已确认版本索引（唯一权威状态始终是 live root；删除作品在 Prepare
     //    阶段已把回收区的已确认版本写成 live 的初始索引）。
@@ -209,20 +214,28 @@ pub(crate) fn compute(
             local_side_from_disk(live_root, &rel, &tombstones, &deleted_facts)?
         };
 
-        // 远端版本：索引记录就是固定 HEAD 的版本；完整树里缺少的已确认
-        // 对象是远端删除，从未同步过的对象才算"远端没有事实"。
+        // 远端版本：索引记录就是固定 HEAD 的版本；有权威索引时，完整树里
+        // 缺少的已确认对象才是远端删除。没有索引时缺失只能是 Absent（本轮
+        // 未参与/从未同步），不能传播成删除。
         let remote_side = match remote_record {
             Some(record) if record.op == "delete" => ObjectSide::Deleted,
             Some(record) if !record.content_hash.is_empty() => {
                 ObjectSide::Present(record.content_hash.clone())
             }
             Some(_) => ObjectSide::Absent,
-            // 远端完整树缺失就是不存在：统一按 Deleted 版本参与比较。
-            None => ObjectSide::Deleted,
+            None if remote_index_available => ObjectSide::Deleted,
+            None => ObjectSide::Absent,
         };
 
         // 共同基线只取已确认版本；tombstone 是本地待发布删除，不是基线。
-        let base_side = if let Some(hash) = known.get(&path) {
+        // 待发布 upsert 不能因为"内容恰好等于旧基线"被远端删除覆盖：启动修复
+        // 写回的共享本体属于必须传播的本地内容，基线按缺失处理，裁决走
+        // "从未同步过的本地对象"分支（远端删除时上传而不是删除）。
+        let base_side = if pending_record
+            .is_some_and(|record| record.is_upsert() && record.base_hash.is_none())
+        {
+            ObjectSide::Absent
+        } else if let Some(hash) = known.get(&path) {
             ObjectSide::Present(hash.clone())
         } else if deleted_facts.contains(&path) {
             ObjectSide::Deleted
@@ -241,6 +254,21 @@ pub(crate) fn compute(
         } else {
             compare_object(&base_side, &local_side, &remote_side)
         };
+        // Issue #1073：graph.json 里 packageRevision / 各 revision 映射 /
+        // 派生索引 / deletedSinceLastSync 都是派生或本地运行事实，不能单独
+        // 制造 both_changed。语义归一化后相同就采用远端版本（远端该轮已提交，
+        // 比本地计数器新），冲突不再因为计数器差 1 而出现。
+        let verdict = if is_graph_meta_path(&path) && matches!(remote_side, ObjectSide::Present(_))
+        {
+            match (local_bytes.as_deref(), incoming_bytes.as_deref()) {
+                (Some(local), Some(incoming)) if semantic_graph_meta_equal(local, incoming) => {
+                    ObjectVerdict::ApplyRemoteUpsert
+                }
+                _ => verdict,
+            }
+        } else {
+            verdict
+        };
         apply_verdict(
             &mut plan,
             &mut final_records,
@@ -255,6 +283,7 @@ pub(crate) fn compute(
             pending_record,
             remote_record,
             incoming_bytes.as_deref(),
+            remote_index_available,
         )?;
     }
 
@@ -287,6 +316,74 @@ pub(crate) fn compute(
     }
 
     Ok(plan)
+}
+
+/// 本 staging run 的远端是否有权威索引。缺标记按"有索引"处理：旧 run
+/// 没有该标记时保持既有删除语义，不能因为升级构建把历史删除全部忽略。
+fn remote_index_present(staging_root: &Path) -> bool {
+    let path = staging_root.join(super::download::REMOTE_INDEX_STATE_FILE);
+    let Ok(bytes) = std::fs::read(&path) else {
+        return true;
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return true;
+    };
+    value
+        .get("hasIndex")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true)
+}
+
+/// `starmaps/<starmap_id>/graph.json` —— 星图成员清单。
+fn is_graph_meta_path(path: &str) -> bool {
+    let mut segments = path.split('/');
+    matches!(
+        (segments.next(), segments.next(), segments.next(), segments.next()),
+        (Some("starmaps"), Some(_), Some("graph.json"), None)
+    )
+}
+
+/// 归一化 graph.json 后比较语义内容。
+///
+/// 只比较会影响成员/标题/包格式的事实；派生缓存、revision 计数和本地删除
+/// 日志不参与：它们会随设备本地运行变化，但不是用户内容。
+fn semantic_graph_meta_equal(left: &[u8], right: &[u8]) -> bool {
+    let (Ok(left), Ok(right)) = (
+        serde_json::from_slice::<serde_json::Value>(left),
+        serde_json::from_slice::<serde_json::Value>(right),
+    ) else {
+        return false;
+    };
+    normalize_graph_meta(&left) == normalize_graph_meta(&right)
+}
+
+fn normalize_graph_meta(value: &serde_json::Value) -> Option<serde_json::Value> {
+    let mut object = value.as_object()?.clone();
+    for key in [
+        // 派生缓存 / 事务计数器 / 本地删除日志：可从对象事实重建，不是共享内容。
+        "edgeRelationIndex",
+        "embedHostIndex",
+        "linkRelationIndex",
+        "nodeKindCounts",
+        "nodeRevisions",
+        "edgeRevisions",
+        "embedRevisions",
+        "linkRevisions",
+        "deletedSinceLastSync",
+        "packageRevision",
+        "updatedAt",
+    ] {
+        object.remove(key);
+    }
+    // 成员列表按身份排序：同一组成员顺序变化不算内容变化。
+    for key in ["nodeIds", "edgeIds", "embedInstanceIds", "linkIds"] {
+        if let Some(serde_json::Value::Array(items)) = object.get_mut(key) {
+            items.sort_by(|left, right| {
+                left.as_str().unwrap_or_default().cmp(right.as_str().unwrap_or_default())
+            });
+        }
+    }
+    Some(serde_json::Value::Object(object))
 }
 
 /// 从磁盘判定本地版本：文件存在就是当前内容，缺失只有显式删除事实才是删除。
@@ -324,7 +421,46 @@ fn apply_verdict(
     pending: Option<&crate::sync::local_mutations::LocalMutationRecord>,
     remote_meta: Option<&ManifestRecord>,
     incoming_bytes: Option<&[u8]>,
+    remote_index_present: bool,
 ) -> Result<()> {
+    // 先冻结最终裁决事实：提交 durable 后按这份记录写诊断，transfer 阶段
+    // 只报告"发现了什么"，不再宣称对象已经本地删除。
+    let deletion_source = match verdict {
+        ObjectVerdict::PublishDelete => Some("local_tombstone"),
+        ObjectVerdict::ApplyRemoteDelete | ObjectVerdict::ConfirmDelete => Some(
+            match remote_meta {
+                Some(_) => "remote_index_delete",
+                None if remote_index_present => "remote_index_missing",
+                None => "remote_absent",
+            },
+        ),
+        _ => None,
+    };
+    plan.decisions.push(ObjectDecision {
+        rel_path: rel.to_path_buf(),
+        action: match verdict {
+            ObjectVerdict::NoOp => "noop",
+            ObjectVerdict::PublishUpsert => "publish_upsert",
+            ObjectVerdict::PublishDelete => "publish_delete",
+            ObjectVerdict::ApplyRemoteUpsert => "apply_remote_upsert",
+            ObjectVerdict::ApplyRemoteDelete => "apply_remote_delete",
+            ObjectVerdict::ConfirmDelete => "confirm_delete",
+            ObjectVerdict::Conflict(_) => "conflict",
+            ObjectVerdict::Unparticipated => "unparticipated",
+        },
+        base_hash: known.get(path).cloned(),
+        local_hash: local_side.hash().map(str::to_string),
+        remote_hash: remote_meta
+            .filter(|record| record.op != "delete" && !record.content_hash.is_empty())
+            .map(|record| record.content_hash.clone()),
+        deletion_source,
+        conflict_kind: match verdict {
+            ObjectVerdict::Conflict(ObjectConflictSide::BothChanged) => Some("both_changed"),
+            ObjectVerdict::Conflict(ObjectConflictSide::RemoteDeleted) => Some("remote_deleted"),
+            ObjectVerdict::Conflict(ObjectConflictSide::LocalDeleted) => Some("local_deleted"),
+            _ => None,
+        },
+    });
     match verdict {
         ObjectVerdict::NoOp => {
             plan.noop.push(rel.to_path_buf());

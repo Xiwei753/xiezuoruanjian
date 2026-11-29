@@ -33,7 +33,10 @@ export class SyncOutcomePresenter {
       const conflictSummary: string = conflictCount > 0
         ? `同步发生冲突，部分内容已处理，剩余 ${conflictCount} 处需要解决`
         : '同步发生冲突，部分内容已处理，请查看设置中的待解决项'
-      return `${conflictSummary}${counts}`
+      // Issue #1073：带真实冲突对象身份（kind + 相对路径），不再只给计数。
+      const objects: string[] = outcome.conflictObjects ?? []
+      const detail: string = objects.length > 0 ? `；冲突对象：${objects.join('；')}` : ''
+      return `${conflictSummary}${detail}${counts}`
     }
 
     if (status === 'recoverable_error') {

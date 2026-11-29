@@ -47,6 +47,9 @@ impl AppBackend {
         "".into()
     }
 
+    /// Issue #1073：开章唯一入口。直接序列化 Core DTO，完整携带
+    /// content/title/projectId/volumeId/chapterId/meta/version，失败时返回
+    /// Core 的真实错误码/错误信息；不再经过 QJsonObject 二次转换。
     pub(crate) fn open_chapter_json(
         &mut self,
         project_id: QString,
@@ -56,81 +59,64 @@ impl AppBackend {
         let p = project_id.to_string();
         let v = volume_id.to_string();
         let c = chapter_id.to_string();
-        if let Some(core) = self.core_api() {
-            return match core.open_chapter(&p, &v, &c) {
-                Ok(content) => {
-                    let data = serde_json::json!({
-                        "content": content.content,
-                        "title": content.meta.title,
-                        "projectId": p,
-                        "volumeId": v,
-                        "chapterId": c,
-                        "meta": content.meta,
-                        "version": content.version,
-                    });
-                    writer_core::api::ResultEnvelope::success(data)
-                        .to_json_string()
-                        .into()
-                }
-                Err(e) => writer_core::api::ResultEnvelope::<()>::error(
-                    writer_core::api::WriterError::Io(e.to_string()),
-                )
-                .to_json_string()
-                .into(),
-            };
-        }
-        writer_core::api::ResultEnvelope::<()>::error(writer_core::api::WriterError::Other(
-            "core api not available".to_string(),
-        ))
-        .to_json_string()
-        .into()
-    }
-
-    pub(crate) fn open_chapter(
-        &mut self,
-        project_id: QString,
-        volume_id: QString,
-        chapter_id: QString,
-    ) -> QJsonObject {
-        let p = project_id.to_string();
-        let v = volume_id.to_string();
-        let c = chapter_id.to_string();
         self.debug_log(
             "chapter",
             "open_chapter_start",
-            &format!("project_id={}, volume_id={}, chapter_id={}", p, v, c),
+            &format!("project_id={p}, volume_id={v}, chapter_id={c}"),
         );
-
-        if let Some(core) = self.core_api() {
-            match writing_bridge::open_chapter(&core, &p, &v, &c) {
-                Ok(data) => {
-                    // Issue #833：记录实际 content 字节长度/字符长度，
-                    // 不再只写 "len_loaded" 占位字符串。以后再出现"正文空白"，
-                    // 日志能立刻区分"Core 读到了正文"和"读到空串"。
-                    self.debug_log(
-                        "chapter",
-                        "open_chapter_success",
-                        &format!(
-                            "bytes={}, chars={}",
-                            data.content.len(),
-                            data.content.chars().count()
-                        ),
-                    );
-
-                    return bridge_success_object(serde_json::to_value(data).unwrap_or_default());
-                }
-                Err(e) => {
-                    self.debug_error("chapter", "open_chapter_failed", &e.to_string());
-                    return bridge_error_object(
-                        "error.io",
-                        "CORE_ERROR",
-                        &format!("读取章节失败: {}", e),
-                    );
-                }
+        let Some(core) = self.core_api() else {
+            self.debug_error(
+                "chapter",
+                "open_chapter_failed",
+                &format!("project_id={p}, volume_id={v}, chapter_id={c}, error=core_not_initialized"),
+            );
+            return writer_core::api::ResultEnvelope::<()>::error(
+                writer_core::api::WriterError::Other("core api not available".to_string()),
+            )
+            .to_json_string()
+            .into();
+        };
+        match core.open_chapter(&p, &v, &c) {
+            Ok(content) => {
+                self.debug_log(
+                    "chapter",
+                    "open_chapter_success",
+                    &format!(
+                        "project_id={p}, volume_id={v}, chapter_id={c}, title={}, bytes={}, chars={}, generation={}, revision={}",
+                        content.meta.title,
+                        content.content.len(),
+                        content.content.chars().count(),
+                        content.version.object_generation,
+                        content.version.revision
+                    ),
+                );
+                let data = serde_json::json!({
+                    "content": content.content,
+                    "title": content.meta.title.clone(),
+                    "projectId": p,
+                    "volumeId": v,
+                    "chapterId": c,
+                    "meta": content.meta,
+                    "version": content.version,
+                });
+                writer_core::api::ResultEnvelope::success(data)
+                    .to_json_string()
+                    .into()
+            }
+            Err(error) => {
+                self.debug_error(
+                    "chapter",
+                    "open_chapter_failed",
+                    &format!(
+                        "project_id={p}, volume_id={v}, chapter_id={c}, error_code={}, raw_error={error}",
+                        error.code()
+                    ),
+                );
+                writer_core::api::ResultEnvelope::<()>::error(error)
+                    .to_json_string()
+                    .into()
             }
         }
-
-        bridge_error_object("error.core_error", "CORE_ERROR", "Core not initialized")
     }
 
     pub(crate) fn save_chapter(

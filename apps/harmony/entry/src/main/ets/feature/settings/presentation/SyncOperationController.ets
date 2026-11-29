@@ -6,7 +6,8 @@
 import hilog from '@ohos.hilog'
 import emitter from '@ohos.events.emitter'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
-import { FullSyncResult, FullSyncDiagnosticsResult, FullSyncDryRunResult, SyncConfig } from '../../../corebridge/dto/SyncDtos'
+import { FullSyncResult, FullSyncTargetResult, FullSyncDiagnosticsResult, FullSyncDryRunResult, SyncConfig,
+  SyncConflict } from '../../../corebridge/dto/SyncDtos'
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
 import { NativeWriterCoreBridge } from '../../../corebridge/NativeWriterCoreBridge'
@@ -33,6 +34,56 @@ interface SyncFollowUpRequest {
   readonly trigger: SyncTriggerReason
   readonly promise: Promise<SyncOutcome>
   readonly resolve: (outcome: SyncOutcome) => void
+}
+
+// Issue #1073：conflict/partial_conflict 终态要能说清"哪些对象冲突、哪个 target 失败"。
+// 只从 Core 返回的 FullSyncResult.targets 聚合（元素 result.conflicts 是 Core 的最终事实），
+// 平台端不自行推断冲突；objects 只保留前 CONFLICT_OBJECT_LIMIT 条，避免文案过长。
+interface SyncConflictSummary {
+  count: number
+  targetIds: string[]
+  objects: string[]
+}
+
+const CONFLICT_OBJECT_LIMIT: number = 3
+
+/** target 身份：targetKind / projectId（App target 为 "-"） @ remotePrefix */
+function describeSyncTarget(target: FullSyncTargetResult): string {
+  const projectId: string = target.projectId !== null && target.projectId.length > 0 ? target.projectId : '-'
+  return `${target.targetKind}/${projectId}@${target.remotePrefix}`
+}
+
+/** 单 target 的失败终态（与 Core sync_status_to_wire 对齐；success/no_changes/latest_wins_applied 之外的本轮终态）。 */
+function isFailedTargetStatus(status: string): boolean {
+  return status === 'conflict' || status === 'partial_conflict' ||
+    status === 'recoverable_error' || status === 'fatal_error' || status === 'error'
+}
+
+/** 聚合各 target 的真实冲突：数量、失败 target 身份、前若干个冲突的 kind/path。 */
+function collectConflictSummary(targets: FullSyncTargetResult[]): SyncConflictSummary {
+  const targetIds: string[] = []
+  const objects: string[] = []
+  let count: number = 0
+  for (const target of targets) {
+    const conflicts: SyncConflict[] = target.result.conflicts
+    if (conflicts.length === 0 && !isFailedTargetStatus(target.result.status)) {
+      continue
+    }
+    count += conflicts.length
+    targetIds.push(describeSyncTarget(target))
+    for (const conflict of conflicts) {
+      if (objects.length >= CONFLICT_OBJECT_LIMIT) {
+        break
+      }
+      objects.push(`${conflict.kind}: ${conflict.localPath} <-> ${conflict.remotePath}`)
+    }
+  }
+  const summary: SyncConflictSummary = {
+    count: count,
+    targetIds: targetIds,
+    objects: objects
+  }
+  return summary
 }
 
 export class SyncOperationController {
@@ -399,22 +450,29 @@ export class SyncOperationController {
             const failureStage: string = result.failureStage ?? syncResult.failureStage ?? 'core_sync'
             const failureCategory: string = result.failureCategory ?? 'conflict'
             const durationMs: number = Math.max(0, Date.now() - startedAtMs)
+            // Issue #1073：从 Core 的 targets 聚合真实冲突对象与失败 target 身份，
+            // 数量以实际冲突条目为准，缺明细时退回 Core 的 totalConflicts。
+            const summary: SyncConflictSummary = collectConflictSummary(syncResult.targets)
+            const conflictCount: number = summary.count > 0 ? summary.count : syncResult.totalConflicts
             hilog.warn(DOMAIN, TAG,
-              'performSync: conflict: status=%{public}s failureStage=%{public}s ' +
+              'performSync: conflict: status=%{public}s errorCode=SYNC_CONFLICT conflictCount=%{public}s ' +
+              'conflictTargets=[%{public}s] conflictObjects=[%{public}s] failureStage=%{public}s ' +
               'failureCategory=%{public}s diagnosticOperationId=%{public}s durationMs=%{public}s',
-              status, failureStage, failureCategory, result.diagnosticOperationId ?? '',
-              String(durationMs))
+              status, String(conflictCount), summary.targetIds.join(', '), summary.objects.join('; '),
+              failureStage, failureCategory, result.diagnosticOperationId ?? '', String(durationMs))
             return {
               phase: 'failed',
-              message: '同步冲突，需要手动解决',
+              message: SyncOperationController.conflictMessage(status, conflictCount, summary),
               messageKey: 'sync.result.conflict_summary',
               errorCode: 'SYNC_CONFLICT',
+              conflictObjects: summary.objects,
+              conflictTargets: summary.targetIds,
               operationId: result.diagnosticOperationId,
               failureStage: failureStage,
               errorCategory: failureCategory,
               totalDownloaded: syncResult.totalDownloaded,
               totalUploaded: syncResult.totalUploaded,
-              totalConflicts: syncResult.totalConflicts,
+              totalConflicts: conflictCount,
               overallStatus: status
             }
           }
@@ -524,6 +582,24 @@ export class SyncOperationController {
       this.notifyContentChanged()
     }
     return outcome
+  }
+
+  /**
+   * 冲突终态的 message：带真实冲突数量、前若干个冲突对象的 kind/path 与失败 target 身份（Issue #1073）。
+   * messageKey 仍供 UI 统一文案，message 不能再是固定一句「同步冲突，需要手动解决」。
+   */
+  private static conflictMessage(status: string, conflictCount: number,
+    summary: SyncConflictSummary): string {
+    let text: string = summary.count > 0
+      ? `同步冲突，需要手动解决（overallStatus=${status}，冲突 ${summary.count} 处）`
+      : `同步冲突，需要手动解决（overallStatus=${status}，Core 未返回冲突明细，totalConflicts=${conflictCount}）`
+    if (summary.targetIds.length > 0) {
+      text += `；涉及 target：${summary.targetIds.join('、')}`
+    }
+    if (summary.objects.length > 0) {
+      text += `；冲突对象：${summary.objects.join('；')}`
+    }
+    return text
   }
 
   private safeSyncFailureMessage(stage: string | undefined, category: string | undefined,

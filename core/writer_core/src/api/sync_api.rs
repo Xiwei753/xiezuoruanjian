@@ -113,22 +113,41 @@ fn sync_target_digest(target: &str) -> String {
     format!("{:x}", Sha256::digest(target.as_bytes()))
 }
 
-fn record_sync_object_result(
+fn record_sync_object_transfer(
     operation_id: &str,
     target_digest: &str,
     object_path: &str,
     action: &str,
 ) {
-    let mut fields = sync_diagnostic_fields(operation_id, "object_result", Some(target_digest));
+    let mut fields = sync_diagnostic_fields(operation_id, "object_transfer", Some(target_digest));
     fields.insert(
         "object_path_digest".to_string(),
         serde_json::Value::String(sync_target_digest(object_path)),
     );
+    // Issue #1073：transfer 阶段也带稳定对象身份，便于把下载/删除事实和
+    // 后续 durable 决议按同一对象关联；仍只提供相对路径与身份，不含正文。
+    fields.insert(
+        "object_path".to_string(),
+        serde_json::Value::String(object_path.to_string()),
+    );
+    let (object_type, object_id) = crate::sync::local_mutations::object_identity(object_path);
+    if let Some(object_type) = object_type {
+        fields.insert(
+            "object_type".to_string(),
+            serde_json::Value::String(object_type),
+        );
+    }
+    if let Some(object_id) = object_id {
+        fields.insert(
+            "object_id".to_string(),
+            serde_json::Value::String(object_id),
+        );
+    }
     fields.insert(
         "action".to_string(),
         serde_json::Value::String(action.to_string()),
     );
-    record_sync_diagnostic("sync.object.result", "sync.object", fields);
+    record_sync_diagnostic("sync.object.transfer", "sync.object", fields);
 }
 
 struct SyncDiagnosticPhase {
@@ -1777,27 +1796,27 @@ impl WriterCoreApi {
             };
             transfer_phase.finish_with_provider(&transfer_outcome, provider);
             for path in &target_sync_result.result.downloaded_files {
-                record_sync_object_result(
+                record_sync_object_transfer(
                     diagnostic_operation_id,
                     &target_digest,
                     path,
-                    "downloaded",
+                    "blob_downloaded",
                 );
             }
             for path in &target_sync_result.result.local_deletes {
-                record_sync_object_result(
+                record_sync_object_transfer(
                     diagnostic_operation_id,
                     &target_digest,
                     path,
-                    "deleted_locally",
+                    "local_delete_planned",
                 );
             }
             for path in &target_sync_result.result.remote_deletes {
-                record_sync_object_result(
+                record_sync_object_transfer(
                     diagnostic_operation_id,
                     &target_digest,
                     path,
-                    "deleted_remotely",
+                    "remote_delete_listed",
                 );
             }
 
@@ -2604,18 +2623,26 @@ impl WriterCoreApi {
                     );
                 }
             };
+            // Issue #1073：删除计数只报本轮真实发布/真实落盘的对象，不再把
+            // transfer 阶段读到的"远端删除事实"直接当成远程删除动作。
+            // - remote_deletes：本轮真正删除到远端的对象（publish delete）；
+            // - local_deletes：本轮由远端结论在本地真删除的文件（committed_paths）。
             target_with_conflicts.result.uploaded_files.extend(
                 decisions
                     .iter()
                     .filter(|decision| decision.op == crate::sync::decision::DecisionOp::Upsert)
                     .map(|decision| decision.identity.clone()),
             );
-            target_with_conflicts.result.remote_deletes.extend(
-                decisions
-                    .iter()
-                    .filter(|decision| decision.op == crate::sync::decision::DecisionOp::Delete)
-                    .map(|decision| decision.identity.clone()),
-            );
+            target_with_conflicts.result.remote_deletes = decisions
+                .iter()
+                .filter(|decision| decision.op == crate::sync::decision::DecisionOp::Delete)
+                .map(|decision| decision.identity.clone())
+                .collect();
+            target_with_conflicts.result.local_deletes = committed_paths
+                .iter()
+                .filter(|path| path.deleted)
+                .map(|path| path.path.to_string_lossy().replace('\\', "/"))
+                .collect();
             (
                 target_with_conflicts,
                 committed_paths,

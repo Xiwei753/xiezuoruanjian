@@ -2076,6 +2076,145 @@ impl TargetCommitOutcome {
     }
 }
 
+/// 诊断用 target 稳定标识（group id 优先，其次作品 id，最后远端前缀）。
+fn sync_target_key(target: &TargetSyncResult) -> String {
+    target
+        .group_id
+        .clone()
+        .or_else(|| target.project_id.clone())
+        .unwrap_or_else(|| target.remote_prefix.clone())
+}
+
+/// 相对路径 → (对象类型, 稳定对象 ID)。只使用文件名/目录身份，不含正文。
+fn sync_object_identity(rel_path: &str) -> (String, String) {
+    let (object_type, object_id) = crate::sync::local_mutations::object_identity(rel_path);
+    let file = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    let fallback_id = file
+        .strip_suffix(".json")
+        .or_else(|| file.strip_suffix(".md"))
+        .unwrap_or(file)
+        .to_string();
+    (
+        object_type.unwrap_or_else(|| "object".to_string()),
+        object_id.unwrap_or(fallback_id),
+    )
+}
+
+fn record_object_event(
+    event: &str,
+    operation_id: &str,
+    target: &TargetSyncResult,
+    rel_path: &str,
+    action: &str,
+    extra: &[(&str, Option<&str>)],
+) {
+    let mut fields = std::collections::BTreeMap::new();
+    fields.insert(
+        "operation_id".to_string(),
+        serde_json::Value::String(operation_id.to_string()),
+    );
+    fields.insert(
+        "target_digest".to_string(),
+        serde_json::Value::String(sha256_text(&sync_target_key(target))),
+    );
+    fields.insert(
+        "target_kind".to_string(),
+        serde_json::Value::String(target.target_kind.clone()),
+    );
+    fields.insert(
+        "path".to_string(),
+        serde_json::Value::String(rel_path.to_string()),
+    );
+    let (object_type, object_id) = sync_object_identity(rel_path);
+    fields.insert(
+        "object_type".to_string(),
+        serde_json::Value::String(object_type),
+    );
+    fields.insert(
+        "object_id".to_string(),
+        serde_json::Value::String(object_id),
+    );
+    fields.insert(
+        "action".to_string(),
+        serde_json::Value::String(action.to_string()),
+    );
+    for (key, value) in extra {
+        if let Some(value) = value {
+            fields.insert((*key).to_string(), serde_json::Value::String(value.to_string()));
+        }
+    }
+    writer_diagnostics::record_event(writer_diagnostics::DiagnosticEvent {
+        timestamp_ms: chrono::Utc::now().timestamp_millis(),
+        sequence: 0,
+        session_id: String::new(),
+        level: writer_diagnostics::DiagnosticLevel::Debug,
+        origin: writer_diagnostics::DiagnosticOrigin::App,
+        event: event.to_string(),
+        target: "sync.object".to_string(),
+        message: None,
+        fields,
+    });
+}
+
+/// 提交决议已 durable：按对象身份发布最终裁决（base/local/remote 版本与删除来源）。
+fn record_object_decisions(
+    operation_id: &str,
+    target: &TargetSyncResult,
+    plan: &CommitPlan,
+) {
+    for decision in &plan.decisions {
+        // 普通 noop/unparticipated 不产生对象级事件，避免每轮同步写海量噪音。
+        if matches!(decision.action, "noop" | "unparticipated") {
+            continue;
+        }
+        let rel_path = decision.rel_path.to_string_lossy().replace('\\', "/");
+        record_object_event(
+            "sync.object.result",
+            operation_id,
+            target,
+            &rel_path,
+            decision.action,
+            &[
+                ("phase", Some("commit_durable")),
+                ("base_hash", decision.base_hash.as_deref()),
+                ("local_hash", decision.local_hash.as_deref()),
+                ("remote_hash", decision.remote_hash.as_deref()),
+                ("deletion_source", decision.deletion_source),
+                ("conflict_kind", decision.conflict_kind),
+            ],
+        );
+    }
+}
+
+/// 远端发布结果：只对本轮真正发布/待恢复的对象记录。
+fn record_object_publish(
+    operation_id: &str,
+    target: &TargetSyncResult,
+    published: &PublishedDecision,
+) {
+    for path in &published.applied_paths {
+        let rel_path = path.path.to_string_lossy().replace('\\', "/");
+        record_object_event(
+            "sync.object.publish",
+            operation_id,
+            target,
+            &rel_path,
+            if path.deleted { "published_delete" } else { "published_upsert" },
+            &[("phase", Some("remote_publish"))],
+        );
+    }
+    for path in &published.pending {
+        record_object_event(
+            "sync.object.publish",
+            operation_id,
+            target,
+            path,
+            "publish_pending",
+            &[("phase", Some("remote_publish"))],
+        );
+    }
+}
+
 struct CommitPublication {
     result: TargetCommitResult,
     applied_paths: Vec<CommittedPath>,
@@ -2199,6 +2338,7 @@ fn commit_object_plan(
     };
     // manifest 是唯一 Decided 点：材料先 durable，manifest 写成功后才发布。
     write_manifest(&dir, &manifest)?;
+    record_object_decisions(operation_id, target, plan);
 
     let published = match publish_manifest(&dir, &manifest, guard) {
         Ok(published) => published,
@@ -2210,6 +2350,7 @@ fn commit_object_plan(
                 recover_decision_for_target(live_root, target, run.app_group(), guard);
             match recovered {
                 Ok(Some(recovered)) => {
+                    record_object_publish(operation_id, target, &recovered);
                     let result = publish_result_from_decision(
                         run.run_id(),
                         &recovered,
@@ -2252,6 +2393,7 @@ fn commit_object_plan(
             }
         }
     };
+    record_object_publish(operation_id, target, &published);
     let result = publish_result_from_decision(run.run_id(), &published);
 
     Ok(CommitPublication {
