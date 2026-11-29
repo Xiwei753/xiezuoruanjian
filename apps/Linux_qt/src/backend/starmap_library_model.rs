@@ -130,8 +130,18 @@ impl StarmapLibraryModelRust {
         backend
     }
 
-    pub(crate) fn set_scope_json(&mut self, scope_json: &str) {
-        self.state.borrow_mut().scope_json = scope_json.to_string();
+    /// Issue #1072：切换作用域（作品 A → 作品 B、或切到无归属的根星图）时，
+    /// rows 与 expanded_folders 都属于旧作用域，必须整体丢掉，否则会显示并
+    /// 操作上一个作品的素材；同一作用域内的普通刷新保留它们。
+    pub(crate) fn replace_scope(&mut self, scope_json: &str) {
+        let mut state = self.state.borrow_mut();
+        state.scope_json = scope_json.to_string();
+        state.rows.clear();
+        state.expanded_folders.clear();
+    }
+
+    pub(crate) fn scope_differs(&self, scope_json: &str) -> bool {
+        self.state.borrow().scope_json != scope_json
     }
 
     fn envelope_error_message(raw: &str) -> String {
@@ -160,6 +170,10 @@ impl StarmapLibraryModelRust {
 
     pub(crate) fn compute_rows(&self) -> Result<Vec<LibraryRow>, String> {
         let scope_json = self.state.borrow().scope_json.clone();
+        // 没有作品归属时「空素材库」是正常状态，不查 Core、也不报错。
+        if scope_json.is_empty() {
+            return Ok(Vec::new());
+        }
         let raw = self
             .app
             .with_app(|app| {
@@ -391,7 +405,12 @@ impl qobject::StarmapLibraryModel {
 
     fn set_scope_json(mut self: Pin<&mut Self>, scope_json: &QString) {
         let text: String = scope_json.into();
-        self.as_mut().rust_mut().set_scope_json(&text);
+        if !self.as_mut().rust().scope_differs(&text) {
+            return;
+        }
+        self.as_mut().begin_reset_model();
+        self.as_mut().rust_mut().replace_scope(&text);
+        self.as_mut().end_reset_model();
     }
 
     fn refresh(mut self: Pin<&mut Self>) {
@@ -430,8 +449,8 @@ mod tests {
     fn library_models_keep_scope_and_expansion_independent() {
         let mut global = StarmapLibraryModelRust::default();
         let mut project = StarmapLibraryModelRust::default();
-        global.set_scope_json("{\"kind\":\"global\"}");
-        project.set_scope_json("{\"kind\":\"project\",\"projectId\":\"p1\"}");
+        global.replace_scope("{\"kind\":\"global\"}");
+        project.replace_scope("{\"kind\":\"project\",\"projectId\":\"p1\"}");
         global.toggle_folder("folder-a");
 
         assert_eq!(global.state.borrow().scope_json, "{\"kind\":\"global\"}");
@@ -443,5 +462,37 @@ mod tests {
         assert!(project.state.borrow().expanded_folders.is_empty());
         assert!(global.state.borrow().rows.is_empty());
         assert!(project.state.borrow().rows.is_empty());
+    }
+
+    /// Issue #1072：切换作品时旧作用域的 rows / 展开状态必须整体丢弃，
+    /// 否则会显示并操作上一个作品的素材；同一作用域内刷新要保留。
+    #[test]
+    fn switching_scope_drops_previous_workspace_rows() {
+        let mut model = StarmapLibraryModelRust::default();
+        model.replace_scope("{\"kind\":\"project\",\"projectId\":\"a\"}");
+        model.state.borrow_mut().rows.push(LibraryRow {
+            title: "旧作品素材".to_string(),
+            ..Default::default()
+        });
+        model.toggle_folder("folder-a");
+
+        // 同一作用域：只是刷新，状态保留。
+        assert!(!model.scope_differs("{\"kind\":\"project\",\"projectId\":\"a\"}"));
+        assert_eq!(model.state.borrow().rows.len(), 1);
+        assert!(model.state.borrow().expanded_folders.contains("folder-a"));
+
+        // 切到另一个作品：旧行与展开状态都要清掉。
+        assert!(model.scope_differs("{\"kind\":\"project\",\"projectId\":\"b\"}"));
+        model.replace_scope("{\"kind\":\"project\",\"projectId\":\"b\"}");
+        assert!(model.state.borrow().rows.is_empty());
+        assert!(model.state.borrow().expanded_folders.is_empty());
+    }
+
+    /// 没有作品归属（scope 为空）时是正常空库，不查 Core、也不报错。
+    #[test]
+    fn empty_scope_is_an_empty_library() {
+        let model = StarmapLibraryModelRust::default();
+        let rows = model.compute_rows().expect("空作用域不应报错");
+        assert!(rows.is_empty());
     }
 }
