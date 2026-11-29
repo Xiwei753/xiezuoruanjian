@@ -2168,6 +2168,7 @@ fn record_object_decisions(
             continue;
         }
         let rel_path = decision.rel_path.to_string_lossy().replace('\\', "/");
+        let object_revision = decision.object_revision.map(|revision| revision.to_string());
         record_object_event(
             "sync.object.result",
             operation_id,
@@ -2179,6 +2180,7 @@ fn record_object_decisions(
                 ("base_hash", decision.base_hash.as_deref()),
                 ("local_hash", decision.local_hash.as_deref()),
                 ("remote_hash", decision.remote_hash.as_deref()),
+                ("object_revision", object_revision.as_deref()),
                 ("deletion_source", decision.deletion_source),
                 ("conflict_kind", decision.conflict_kind),
             ],

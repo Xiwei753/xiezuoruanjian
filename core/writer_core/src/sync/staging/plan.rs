@@ -453,6 +453,7 @@ fn apply_verdict(
         remote_hash: remote_meta
             .filter(|record| record.op != "delete" && !record.content_hash.is_empty())
             .map(|record| record.content_hash.clone()),
+        object_revision: pending.and_then(|record| record.object_revision),
         deletion_source,
         conflict_kind: match verdict {
             ObjectVerdict::Conflict(ObjectConflictSide::BothChanged) => Some("both_changed"),

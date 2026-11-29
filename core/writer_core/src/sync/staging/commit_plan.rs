@@ -57,6 +57,9 @@ pub struct ObjectDecision {
     pub base_hash: Option<String>,
     pub local_hash: Option<String>,
     pub remote_hash: Option<String>,
+    /// 本地对象业务版本（节点 definitionRevision / 章节 revision 等实体 JSON 的
+    /// `revision`/`updatedAt`）；用于把诊断事件与 Core 决策版本对齐。
+    pub object_revision: Option<u64>,
     /// 删除事实来源：`local_tombstone` / `remote_index_delete` /
     /// `remote_index_missing` / `remote_absent`；非删除裁决为 `None`。
     pub deletion_source: Option<&'static str>,
