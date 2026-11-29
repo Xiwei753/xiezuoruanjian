@@ -1319,7 +1319,14 @@ impl qobject::AnnotationBackend {
         let qt_thread = self.qt_thread();
         let callback: AnnotationWorkerCallback = Box::new(move |event| {
             // QObject 已销毁时 queue() 返回错误，直接丢弃。
-            let _ = qt_thread.queue(move |mut obj| obj.dispatch_worker_event(event));
+            // Issue #1072 评论 C9：queue() 只在 QObject 已销毁时返回 Err，
+            // 不 unwrap（先 is_destroyed 再 unwrap 有析构竞态），显式记录后丢弃。
+            if qt_thread
+                .queue(move |mut obj| obj.dispatch_worker_event(event))
+                .is_err()
+            {
+                log::debug!("annotation worker event dropped: QObject already destroyed");
+            }
         });
         let fail_project = project_id.clone();
         let fail_chapter = chapter_id.clone();
@@ -1385,7 +1392,14 @@ impl qobject::AnnotationBackend {
         let annotation_context = AnnotationContext::new(&data_root, &projects_root, &layout);
         let qt_thread = self.qt_thread();
         let callback: AnnotationWorkerCallback = Box::new(move |event| {
-            let _ = qt_thread.queue(move |mut obj| obj.dispatch_worker_event(event));
+            // Issue #1072 评论 C9：queue() 只在 QObject 已销毁时返回 Err，
+            // 不 unwrap（先 is_destroyed 再 unwrap 有析构竞态），显式记录后丢弃。
+            if qt_thread
+                .queue(move |mut obj| obj.dispatch_worker_event(event))
+                .is_err()
+            {
+                log::debug!("annotation worker event dropped: QObject already destroyed");
+            }
         });
         let fail_project = project_id.clone();
         let fail_chapter = chapter_id.clone();

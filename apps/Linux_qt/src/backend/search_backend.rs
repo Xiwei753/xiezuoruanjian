@@ -324,8 +324,9 @@ impl qobject::SearchBackend {
         let request_id = format!("search-{}", rust.next_request_id);
         let cursor = String::from(cursor);
         let callback = move |reply: SearchReply| {
-            // queue() 在 QObject 已销毁时返回错误；丢弃即可，不必 panic。
-            let _ = qt_thread.queue(move |obj| {
+            // Issue #1072 评论 C9：QObject 已销毁时 queue() 返回 Err；
+            // 不 unwrap（先 is_destroyed 再 unwrap 有析构竞态），记录后丢弃。
+            let queued = qt_thread.queue(move |obj| {
                 obj.results_ready(
                     reply.request_id.into(),
                     reply.page_json.into(),
@@ -333,6 +334,9 @@ impl qobject::SearchBackend {
                     reply.error.into(),
                 );
             });
+            if queued.is_err() {
+                log::debug!("search result dropped: QObject already destroyed");
+            }
         };
         rust.bridge.query(
             request_id.clone(),

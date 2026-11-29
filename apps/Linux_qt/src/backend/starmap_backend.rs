@@ -1204,7 +1204,13 @@ impl qobject::StarMapBackend {
         let qt_thread = self.qt_thread();
         let callback = move |event: crate::starmap_view::preview_cache::PreviewEvent| {
             // QObject 已销毁时 queue() 返回错误，直接丢弃。
-            let _ = qt_thread.queue(move |mut obj| obj.dispatch_preview_event(event));
+            // Issue #1072 评论 C9：QObject 已销毁时 queue() 返回 Err，记录后丢弃。
+            if qt_thread
+                .queue(move |mut obj| obj.dispatch_preview_event(event))
+                .is_err()
+            {
+                log::debug!("starmap preview event dropped: QObject already destroyed");
+            }
         };
         crate::starmap_view::preview_cache::service().request_graph(
             request_id,
@@ -1259,7 +1265,13 @@ impl qobject::StarMapBackend {
         );
         let qt_thread = self.qt_thread();
         let callback = move |event: crate::starmap_view::preview_cache::PreviewEvent| {
-            let _ = qt_thread.queue(move |mut obj| obj.dispatch_preview_event(event));
+            // Issue #1072 评论 C9：QObject 已销毁时 queue() 返回 Err，记录后丢弃。
+            if qt_thread
+                .queue(move |mut obj| obj.dispatch_preview_event(event))
+                .is_err()
+            {
+                log::debug!("starmap preview event dropped: QObject already destroyed");
+            }
         };
         crate::starmap_view::preview_cache::service().finalize(
             request_id,
