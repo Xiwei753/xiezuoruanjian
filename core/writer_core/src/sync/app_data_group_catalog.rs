@@ -799,6 +799,15 @@ pub(crate) fn migrate_legacy_library_group(
     let mut merged: std::collections::BTreeMap<String, ManifestFileRecord> =
         std::collections::BTreeMap::new();
     let mut new_paths: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut copy_old: Vec<(String, RemoteVersion)> = Vec::new();
+    let mut delete_old_paths: Vec<String> = Vec::new();
+    let mut delete_new_paths: Vec<String> = Vec::new();
+    let new_entries = provider.list(new_prefix).map_err(crate::Error::from)?;
+    let new_versions: std::collections::BTreeMap<String, RemoteVersion> = new_entries
+        .iter()
+        .filter(|entry| AppDataGroup::StarmapIndex.owns_path(&entry.path))
+        .map(|entry| (entry.path.clone(), entry.version.clone()))
+        .collect();
     if let Some(new_manifest) = &new_manifest {
         for record in &new_manifest.files {
             if AppDataGroup::StarmapIndex.owns_path(&record.path) {
@@ -806,17 +815,44 @@ pub(crate) fn migrate_legacy_library_group(
                 new_paths.insert(record.path.clone());
             }
         }
+    } else {
+        // 新组没有清单时不能只看旧组：以新组实际对象为准，读取内容重建记录。
+        for (path, version) in &new_versions {
+            new_paths.insert(path.clone());
+            let same_old = merged.get(path).is_some_and(|record| {
+                record.op == "upsert" && old_versions.get(path) == Some(version)
+            });
+            if same_old {
+                delete_old_paths.push(path.clone());
+                continue;
+            }
+            let Some(object) = provider
+                .read(&format!("{new_prefix}/{path}"))
+                .map_err(crate::Error::from)?
+            else {
+                continue;
+            };
+            merged.insert(
+                path.clone(),
+                ManifestFileRecord {
+                    path: path.clone(),
+                    content_hash: crate::sync::hash::content_md5(&object.content),
+                    updated_at_ms: crate::starmap::now_epoch() as i64,
+                    deleted_at_ms: None,
+                    device_id: String::new(),
+                    op: "upsert".to_string(),
+                    schema_version: 1,
+                },
+            );
+            delete_old_paths.push(path.clone());
+        }
     }
-    let mut copy_old: Vec<(String, RemoteVersion)> = Vec::new();
-    let mut delete_old_paths: Vec<String> = Vec::new();
-    let mut delete_new_paths: Vec<String> = Vec::new();
-
     for record in &old_manifest.files {
         if !AppDataGroup::StarmapIndex.owns_path(&record.path) {
             continue;
         }
         let path = record.path.clone();
-        match merged.get(&path) {
+        match merged.get(&path).cloned() {
             None => {
                 if record.op == "upsert" {
                     if let Some(version) = old_versions.get(&path) {
@@ -873,24 +909,6 @@ pub(crate) fn migrate_legacy_library_group(
             version: version.clone(),
         });
     }
-    for path in &delete_old_paths {
-        mutations.push(BatchMutation::Delete {
-            path: format!("{old_prefix}/{path}"),
-        });
-    }
-    for path in &delete_new_paths {
-        mutations.push(BatchMutation::Delete {
-            path: format!("{new_prefix}/{path}"),
-        });
-    }
-    for entry in &old_entries {
-        if entry.path.starts_with("app-meta/sync/") {
-            mutations.push(BatchMutation::Delete {
-                path: format!("{old_prefix}/{}", entry.path),
-            });
-        }
-    }
-
     if provider.capabilities().batch {
         provider
             .commit_batch(&mutations, "sujian: migrate legacy starmap library group")
@@ -909,43 +927,8 @@ pub(crate) fn migrate_legacy_library_group(
                 )
                 .map_err(crate::Error::from)?;
         }
-        for path in &delete_old_paths {
-            provider
-                .delete(
-                    &format!("{old_prefix}/{path}"),
-                    DeletePrecondition::Unconditional,
-                )
-                .map_err(crate::Error::from)?;
-        }
-        for path in &delete_new_paths {
-            provider
-                .delete(
-                    &format!("{new_prefix}/{path}"),
-                    DeletePrecondition::Unconditional,
-                )
-                .map_err(crate::Error::from)?;
-        }
-        for entry in &old_entries {
-            if entry.path.starts_with("app-meta/sync/") {
-                provider
-                    .delete(
-                        &format!("{old_prefix}/{}", entry.path),
-                        DeletePrecondition::Unconditional,
-                    )
-                    .map_err(crate::Error::from)?;
-            }
-        }
     }
 
-    if catalog_snapshot.catalog_present {
-        let mut snapshot = catalog_snapshot;
-        snapshot
-            .catalog
-            .groups
-            .retain(|record| record.group_id != "starmap:library");
-        snapshot.catalog.upsert_tree(&AppDataGroup::StarmapIndex);
-        write_remote_app_data_group_catalog_once(provider, &snapshot)?;
-    }
     Ok(Some(SyncManifest {
         files: merged.into_values().collect(),
     }))

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -453,5 +453,125 @@ impl StarMapStore {
         for link_id in self.links.keys() {
             meta.deleted_since_last_sync.remove_entry("link", link_id);
         }
+    }
+}
+
+/// 本轮对象增删的纯计算输入：只含最终对象事实，不依赖 Store 生命周期。
+#[derive(Debug, Default)]
+pub(crate) struct GraphMetaDelta {
+    /// 最终仍存在的节点及类型（用于重建 nodeKindCounts）。
+    pub nodes: Vec<(String, crate::starmap::types::StarMapNodeKind)>,
+    pub deleted_node_ids: HashSet<String>,
+    pub changed_node_ids: HashSet<String>,
+    /// 最终仍存在的边（用于重建 edgeRelationIndex）。
+    pub edges: Vec<crate::starmap::types::StarMapEdge>,
+    pub deleted_edge_ids: HashSet<String>,
+    pub changed_edge_ids: HashSet<String>,
+    /// 最终仍存在的嵌入（用于重建 embedHostIndex）。
+    pub embeds: Vec<crate::starmap::types::StarMapEmbed>,
+    pub deleted_embed_ids: HashSet<String>,
+    pub changed_embed_ids: HashSet<String>,
+}
+
+/// 把对象增删应用到 GraphMeta：成员、派生索引、revision、deletedSinceLastSync。
+///
+/// 这是 `merge_memory_ids_into_graph_meta_on` 的纯计算部分，供同步投影复用，
+/// 不读写 Store 内存。
+pub(crate) fn apply_graph_meta_delta(
+    meta: &mut GraphMeta,
+    delta: &GraphMetaDelta,
+    next_revision: u64,
+) {
+    meta.node_kind_counts.clear();
+    for (node_id, kind) in &delta.nodes {
+        if !meta.node_ids.contains(node_id) {
+            meta.node_ids.push(node_id.clone());
+        }
+        let key = format!("{kind:?}");
+        *meta.node_kind_counts.entry(key).or_insert(0) += 1;
+    }
+    meta.node_ids
+        .retain(|id| !delta.deleted_node_ids.contains(id));
+    for id in &delta.deleted_node_ids {
+        meta.node_revisions.remove(id);
+    }
+    for (node_id, _) in &delta.nodes {
+        if delta.changed_node_ids.contains(node_id) || !meta.node_revisions.contains_key(node_id) {
+            meta.node_revisions.insert(node_id.clone(), next_revision);
+        }
+        meta.deleted_since_last_sync.remove_entry("node", node_id);
+    }
+
+    for edge in &delta.edges {
+        if !meta.edge_ids.contains(&edge.id) {
+            meta.edge_ids.push(edge.id.clone());
+        }
+        if let Some(index) = meta
+            .edge_relation_index
+            .iter_mut()
+            .find(|index| index.edge_id == edge.id)
+        {
+            index.from = edge.from.clone();
+            index.to = edge.to.clone();
+        } else {
+            meta.edge_relation_index.push(EdgeRelationIndex {
+                edge_id: edge.id.clone(),
+                from: edge.from.clone(),
+                to: edge.to.clone(),
+            });
+        }
+        if delta.changed_edge_ids.contains(&edge.id)
+            || !meta.edge_revisions.contains_key(&edge.id)
+        {
+            meta.edge_revisions.insert(edge.id.clone(), next_revision);
+        }
+        meta.deleted_since_last_sync.remove_entry("edge", &edge.id);
+    }
+    meta.edge_ids
+        .retain(|id| !delta.deleted_edge_ids.contains(id));
+    meta.edge_relation_index
+        .retain(|index| !delta.deleted_edge_ids.contains(&index.edge_id));
+    for id in &delta.deleted_edge_ids {
+        meta.edge_revisions.remove(id);
+        meta.deleted_since_last_sync.add_entry("edge", id, next_revision);
+    }
+
+    for embed in &delta.embeds {
+        if !meta.embed_instance_ids.contains(&embed.instance_id) {
+            meta.embed_instance_ids.push(embed.instance_id.clone());
+        }
+        if let Some(index) = meta
+            .embed_host_index
+            .iter_mut()
+            .find(|index| index.instance_id == embed.instance_id)
+        {
+            index.host_path = embed.host_path.clone();
+        } else {
+            meta.embed_host_index.push(EmbedHostIndex {
+                instance_id: embed.instance_id.clone(),
+                host_path: embed.host_path.clone(),
+            });
+        }
+        if delta.changed_embed_ids.contains(&embed.instance_id)
+            || !meta.embed_revisions.contains_key(&embed.instance_id)
+        {
+            meta.embed_revisions
+                .insert(embed.instance_id.clone(), next_revision);
+        }
+        meta.deleted_since_last_sync
+            .remove_entry("embed", &embed.instance_id);
+    }
+    meta.embed_instance_ids
+        .retain(|id| !delta.deleted_embed_ids.contains(id));
+    meta.embed_host_index
+        .retain(|index| !delta.deleted_embed_ids.contains(&index.instance_id));
+    for id in &delta.deleted_embed_ids {
+        meta.embed_revisions.remove(id);
+        meta.deleted_since_last_sync
+            .add_entry("embed", id, next_revision);
+    }
+
+    for id in &delta.deleted_node_ids {
+        meta.deleted_since_last_sync.add_entry("node", id, next_revision);
     }
 }
