@@ -1996,6 +1996,24 @@ impl WriterCoreApi {
                                 }
                             }
                         }
+                        if delta_error.is_none()
+                            && matches!(
+                                planned.target.app_group,
+                                Some(crate::sync::types::AppDataGroup::StarmapIndex)
+                            )
+                        {
+                            if let Err(error) =
+                                crate::sync::app_data_group_catalog::stage_legacy_library_cleanup(
+                                    &target_round,
+                                    provider,
+                                    &planned.target,
+                                )
+                            {
+                                delta_error = Some(format!(
+                                    "stage legacy library cleanup for {prefix} failed: {error}"
+                                ));
+                            }
+                        }
                         let resolved = match (&planned.target.app_group, &planned.project_id) {
                             (Some(group), _) => Some((
                                 self.app_data_root.clone(),

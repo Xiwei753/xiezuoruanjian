@@ -754,49 +754,43 @@ fn starmap_id_for_path(path: &str) -> Option<String> {
 /// 旧素材库组目录：`starmap:library` 的十六进制 storage key。
 const LEGACY_LIBRARY_GROUP_PREFIX: &str = "app/__groups__/starmap-6c696272617279";
 
-const LEGACY_CLEANUP_FILE: &str = "app-meta/sync/legacy-library-cleanup.json";
-
-#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LegacyLibraryCleanup {
-    #[serde(default)]
-    paths: Vec<String>,
-    #[serde(default)]
-    cleanup_catalog: bool,
-}
-
-/// 在最终远端发布完成后消费迁移清理清单：删除旧组冗余路径与 catalog 记录。
-pub(crate) fn consume_legacy_cleanup(
+/// 把旧 `starmap:library` 的冗余路径与 catalog 记录加入本轮 StarmapIndex 的
+/// 最终远端发布批次；由调用方在对象和清单之后、`round.flush` 之前执行。
+pub(crate) fn stage_legacy_library_cleanup(
+    round: &crate::sync::provider::round::RoundProvider<'_>,
     provider: &dyn SyncProvider,
-    sync_root: &std::path::Path,
+    target: &SyncTarget,
 ) -> crate::Result<()> {
-    let marker = sync_root.join(LEGACY_CLEANUP_FILE);
-    let bytes = match std::fs::read(&marker) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
+    if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
+        return Ok(());
+    }
+    let snapshot = load_remote_app_data_group_catalog(provider)?;
+    let Some(record) = snapshot
+        .catalog
+        .groups
+        .iter()
+        .find(|record| record.group_id == "starmap:library")
+    else {
+        return Ok(());
     };
-    let cleanup: LegacyLibraryCleanup = serde_json::from_slice(&bytes).map_err(|error| {
-        crate::Error::Other(format!("legacy library cleanup marker is unreadable: {error}"))
-    })?;
-    for path in &cleanup.paths {
-        provider
-            .delete(path, DeletePrecondition::Unconditional)
+    let old_prefix = group_source_prefix(record, &AppDataGroup::StarmapIndex);
+    let old_prefix = old_prefix.trim_end_matches('/');
+    if old_prefix == "app" {
+        return Ok(());
+    }
+    let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
+    for entry in entries {
+        round
+            .delete(&entry.path, DeletePrecondition::Unconditional)
             .map_err(crate::Error::from)?;
     }
-    if cleanup.cleanup_catalog {
-        if let Ok(mut snapshot) = load_remote_app_data_group_catalog(provider) {
-            if snapshot.catalog_present {
-                snapshot
-                    .catalog
-                    .groups
-                    .retain(|record| record.group_id != "starmap:library");
-                snapshot.catalog.upsert_tree(&AppDataGroup::StarmapIndex);
-                write_remote_app_data_group_catalog_once(provider, &snapshot)?;
-            }
-        }
-    }
-    let _ = std::fs::remove_file(&marker);
+    let mut snapshot = snapshot;
+    snapshot
+        .catalog
+        .groups
+        .retain(|record| record.group_id != "starmap:library");
+    snapshot.catalog.upsert_tree(&AppDataGroup::StarmapIndex);
+    write_remote_app_data_group_catalog_once(round, &snapshot)?;
     Ok(())
 }
 
@@ -809,7 +803,6 @@ pub(crate) fn consume_legacy_cleanup(
 pub(crate) fn migrate_legacy_library_group(
     provider: &dyn SyncProvider,
     target: &SyncTarget,
-    sync_root: &std::path::Path,
 ) -> crate::Result<Option<SyncManifest>> {
     if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
         return Ok(None);
@@ -847,8 +840,6 @@ pub(crate) fn migrate_legacy_library_group(
         std::collections::BTreeMap::new();
     let mut new_paths: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut copy_old: Vec<(String, RemoteVersion)> = Vec::new();
-    let mut delete_old_paths: Vec<String> = Vec::new();
-    let mut delete_new_paths: Vec<String> = Vec::new();
     let new_entries = provider.list(new_prefix).map_err(crate::Error::from)?;
     let new_versions: std::collections::BTreeMap<String, RemoteVersion> = new_entries
         .iter()
@@ -884,7 +875,6 @@ pub(crate) fn migrate_legacy_library_group(
                     schema_version: 1,
                 },
             );
-            delete_old_paths.push(path.clone());
         }
     }
     for record in &old_manifest.files {
@@ -898,7 +888,6 @@ pub(crate) fn migrate_legacy_library_group(
                     if let Some(version) = old_versions.get(&path) {
                         merged.insert(path.clone(), record.clone());
                         copy_old.push((path.clone(), version.clone()));
-                        delete_old_paths.push(path.clone());
                     }
                 }
             }
@@ -918,29 +907,9 @@ pub(crate) fn migrate_legacy_library_group(
                         copy_old.push((path.clone(), version.clone()));
                     }
                 }
-                if new_paths.contains(&path) || merged.get(&path).is_some_and(|r| r.op == "upsert") {
-                    delete_old_paths.push(path.clone());
-                }
-                if merged.get(&path).is_some_and(|r| r.op == "delete")
-                    && new_record.op == "upsert"
-                {
-                    delete_new_paths.push(path.clone());
-                }
             }
         }
-        if record.op == "delete" && !new_paths.contains(&path) {
-            // 旧组删除事实不能变成新组业务删除；旧路径本身随迁移清理。
-            delete_old_paths.push(path);
-        }
     }
-    for path in &new_paths {
-        if old_versions.contains_key(path) {
-            delete_old_paths.push(path.clone());
-        }
-    }
-    delete_old_paths.sort();
-    delete_old_paths.dedup();
-    delete_old_paths.retain(|path| old_versions.contains_key(path));
 
     let mut mutations = Vec::new();
     for (path, version) in &copy_old {
@@ -969,34 +938,6 @@ pub(crate) fn migrate_legacy_library_group(
         }
     }
 
-    let mut cleanup_paths: Vec<String> = Vec::new();
-    for path in &delete_old_paths {
-        cleanup_paths.push(format!("{old_prefix}/{path}"));
-    }
-    for path in &delete_new_paths {
-        cleanup_paths.push(format!("{new_prefix}/{path}"));
-    }
-    for entry in &old_entries {
-        if entry.path.starts_with("app-meta/sync/") {
-            cleanup_paths.push(format!("{old_prefix}/{}", entry.path));
-        }
-    }
-    cleanup_paths.sort();
-    cleanup_paths.dedup();
-    if !cleanup_paths.is_empty() {
-        let cleanup = LegacyLibraryCleanup {
-            paths: cleanup_paths,
-            cleanup_catalog: catalog_snapshot.catalog_present,
-        };
-        let marker = sync_root.join(LEGACY_CLEANUP_FILE);
-        if let Some(parent) = marker.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(
-            &marker,
-            serde_json::to_vec_pretty(&cleanup).map_err(crate::Error::from)?,
-        )?;
-    }
     Ok(Some(SyncManifest {
         files: merged.into_values().collect(),
     }))

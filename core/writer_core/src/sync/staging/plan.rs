@@ -314,7 +314,6 @@ pub(crate) fn compute(
         &mut final_records,
         &deferred_graphs,
         live_root,
-        &staging_root,
         &state,
         &known,
         &pending,
@@ -372,12 +371,12 @@ fn graph_meta_starmap_id(path: &str) -> Option<&str> {
 /// upsert/delete 决议；派生字段差异、revision map 不制造冲突。只有成员集合
 /// 真正变化时才生成一份最终 bytes/hash，同时用于落盘、清单和发布。
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn project_graph_members(
     plan: &mut CommitPlan,
     final_records: &mut BTreeMap<String, ManifestFileRecord>,
     graph_paths: &[String],
     live_root: &Path,
-    staging_root: &Path,
     state: &SyncState,
     known: &HashMap<String, String>,
     pending: &BTreeMap<String, crate::sync::local_mutations::LocalMutationRecord>,
@@ -387,307 +386,135 @@ fn project_graph_members(
 
     for path in graph_paths {
         let rel = PathBuf::from(path);
-        let local_bytes = read_optional(live_root.join(&rel))?;
-        let incoming_bytes = read_optional(staging_root.join(&rel))?;
-        let Some(local_bytes) = local_bytes else {
+        let Some(starmap_id) = graph_meta_starmap_id(path) else {
             continue;
         };
-        if incoming_bytes.is_none() {
-            // graph 未被下载：只把本轮对象变化应用到本地 graph，不发布远端。
-            let mut meta = serde_json::from_slice::<GraphMeta>(&local_bytes).map_err(|error| {
-                crate::Error::Other(format!("parse local graph.json {path}: {error}"))
-            })?;
-            let mut local_nodes = meta.node_ids.clone();
-            let mut local_edges = meta.edge_ids.clone();
-            let mut local_embeds = meta.embed_instance_ids.clone();
-            for object in &plan.uploads {
-                apply_member_path(
-                    &mut local_nodes,
-                    &mut local_edges,
-                    &mut local_embeds,
-                    object.rel_path.to_string_lossy().as_ref(),
-                    true,
-                );
-            }
-            for action in &plan.content_actions {
-                match action {
-                    CommitAction::Apply { rel_path, .. } => apply_member_path(
-                        &mut local_nodes,
-                        &mut local_edges,
-                        &mut local_embeds,
-                        rel_path.to_string_lossy().as_ref(),
-                        true,
-                    ),
-                    CommitAction::Delete { rel_path } => apply_member_path(
-                        &mut local_nodes,
-                        &mut local_edges,
-                        &mut local_embeds,
-                        rel_path.to_string_lossy().as_ref(),
-                        false,
-                    ),
-                }
-            }
-            for path in &plan.publish_deletes {
-                apply_member_path(
-                    &mut local_nodes,
-                    &mut local_edges,
-                    &mut local_embeds,
-                    path.to_string_lossy().as_ref(),
-                    false,
-                );
-            }
-            for update in &plan.confirmations {
-                if update.content_hash.is_none() {
-                    apply_member_path(
-                        &mut local_nodes,
-                        &mut local_edges,
-                        &mut local_embeds,
-                        update.rel_path.to_string_lossy().as_ref(),
-                        false,
-                    );
-                }
-            }
-            for ids in [&mut local_nodes, &mut local_edges, &mut local_embeds] {
-                ids.sort();
-                ids.dedup();
-            }
-            let changed = local_nodes != meta.node_ids
-                || local_edges != meta.edge_ids
-                || local_embeds != meta.embed_instance_ids;
-            if changed {
-                let next_revision = meta.package_revision.saturating_add(1);
-                meta.node_ids = local_nodes;
-                meta.edge_ids = local_edges;
-                meta.embed_instance_ids = local_embeds;
-                let mut delta =
-                    crate::starmap::store::snapshot::GraphMetaDelta::default();
-                collect_graph_member_changes(&mut delta, plan);
-                let starmap_id = graph_meta_starmap_id(path).unwrap_or_default();
-                let applied_bytes: HashMap<String, Vec<u8>> = plan
-                    .content_actions
-                    .iter()
-                    .filter_map(|action| match action {
-                        CommitAction::Apply { rel_path, content } => Some((
-                            rel_path.to_string_lossy().replace('\\', "/"),
-                            content.clone(),
-                        )),
-                        CommitAction::Delete { .. } => None,
-                    })
-                    .collect();
-                for id in &meta.node_ids {
-                    if let Some(kind) =
-                        load_final_node_kind(live_root, &applied_bytes, starmap_id, id)
-                    {
-                        delta.nodes.push((id.clone(), kind));
-                    }
-                }
-                for id in &meta.edge_ids {
-                    if let Some(edge) =
-                        load_final_edge(live_root, &applied_bytes, starmap_id, id)
-                    {
-                        delta.edges.push(edge);
-                    }
-                }
-                for id in &meta.embed_instance_ids {
-                    if let Some(embed) =
-                        load_final_embed(live_root, &applied_bytes, starmap_id, id)
-                    {
-                        delta.embeds.push(embed);
-                    }
-                }
-                crate::starmap::store::snapshot::apply_graph_meta_delta(
-                    &mut meta,
-                    &delta,
-                    next_revision,
-                );
-                meta.package_revision = next_revision;
-                meta.updated_at = crate::starmap::now_epoch();
-                let bytes = serde_json::to_vec_pretty(&meta)?;
-                plan.content_actions.push(CommitAction::Apply {
-                    rel_path: rel.clone(),
-                    content: bytes,
-                });
-            }
+        let Some(local_bytes) = std::fs::read(live_root.join(&rel)).ok() else {
             continue;
-        }
-        let incoming_bytes = incoming_bytes.expect("checked above");
+        };
         let mut meta = serde_json::from_slice::<GraphMeta>(&local_bytes).map_err(|error| {
             crate::Error::Other(format!("parse local graph.json {path}: {error}"))
         })?;
-        let remote_meta =
-            serde_json::from_slice::<GraphMeta>(&incoming_bytes).map_err(|error| {
-                crate::Error::Other(format!("parse remote graph.json {path}: {error}"))
-            })?;
-        let remote_record = remote_records.get(path);
+
+        let mut applied: HashMap<String, Vec<u8>> = HashMap::new();
         let mut local_nodes = meta.node_ids.clone();
         let mut local_edges = meta.edge_ids.clone();
         let mut local_embeds = meta.embed_instance_ids.clone();
-        let mut node_ids = local_nodes.clone();
-        let mut edge_ids = local_edges.clone();
-        let mut embed_ids = local_embeds.clone();
-        // 成员来自本轮真实业务结果，而不是诊断 decisions 或远端整图。
-        for object in &plan.uploads {
-            apply_member_path(
-                &mut node_ids,
-                &mut edge_ids,
-                &mut embed_ids,
-                object.rel_path.to_string_lossy().as_ref(),
-                true,
-            );
-        }
-        for action in &plan.content_actions {
-            match action {
-                CommitAction::Apply { rel_path, .. } => apply_member_path(
-                    &mut node_ids,
-                    &mut edge_ids,
-                    &mut embed_ids,
-                    rel_path.to_string_lossy().as_ref(),
-                    true,
-                ),
-                CommitAction::Delete { rel_path } => apply_member_path(
-                    &mut node_ids,
-                    &mut edge_ids,
-                    &mut embed_ids,
-                    rel_path.to_string_lossy().as_ref(),
-                    false,
-                ),
-            }
-        }
-        for path in &plan.publish_deletes {
-            apply_member_path(
-                &mut node_ids,
-                &mut edge_ids,
-                &mut embed_ids,
-                path.to_string_lossy().as_ref(),
-                false,
-            );
-        }
-        for update in &plan.confirmations {
-            if update.content_hash.is_none() {
-                apply_member_path(
-                    &mut node_ids,
-                    &mut edge_ids,
-                    &mut embed_ids,
-                    update.rel_path.to_string_lossy().as_ref(),
-                    false,
-                );
-            }
-        }
-        for ids in [&mut node_ids, &mut edge_ids, &mut embed_ids] {
-            ids.sort();
-            ids.dedup();
-        }
-        for ids in [&mut local_nodes, &mut local_edges, &mut local_embeds] {
-            ids.sort();
-            ids.dedup();
-        }
-        let local_side = ObjectSide::Present(crate::sync::hash::content_md5(&local_bytes));
-        let remote_side = ObjectSide::Present(crate::sync::hash::content_md5(&incoming_bytes));
-        let remote_members_same = node_ids == sorted_ids(&remote_meta.node_ids)
-            && edge_ids == sorted_ids(&remote_meta.edge_ids)
-            && embed_ids == sorted_ids(&remote_meta.embed_instance_ids);
-        let local_members_same =
-            node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds;
+        let mut delta = crate::starmap::store::snapshot::GraphMetaDelta {
+            advance_revisions: true,
+            ..crate::starmap::store::snapshot::GraphMetaDelta::default()
+        };
 
-        // 无论成员是否变化，都先把本轮对象增删应用到本地 GraphMeta，生成
-        // 本地索引与 revision；正常保存与同步共用同一份纯计算。
-        let next_revision = meta
-            .package_revision
-            .max(remote_meta.package_revision)
-            .saturating_add(1);
-        meta.node_ids = node_ids;
-        meta.edge_ids = edge_ids;
-        meta.embed_instance_ids = embed_ids;
-        let mut delta = crate::starmap::store::snapshot::GraphMetaDelta::default();
-        collect_graph_member_changes(&mut delta, plan);
-        let starmap_id = graph_meta_starmap_id(path).unwrap_or_default();
-        let mut applied_bytes: HashMap<String, Vec<u8>> = HashMap::new();
+        for object in &plan.uploads {
+            let object_path = object.rel_path.to_string_lossy().replace('\\', "/");
+            if !path_belongs_to_starmap(&object_path, starmap_id) {
+                continue;
+            }
+            if let Some((kind, id)) = member_kind_and_id(&object_path) {
+                add_member(&mut local_nodes, &mut local_edges, &mut local_embeds, kind, id);
+                mark_member_changed(&mut delta, kind, id);
+                applied.insert(object_path, object.content.to_vec());
+            }
+        }
         for action in &plan.content_actions {
-            if let CommitAction::Apply { rel_path, content } = action {
-                applied_bytes.insert(
-                    rel_path.to_string_lossy().replace('\\', "/"),
-                    content.clone(),
-                );
+            let action_path = match action {
+                CommitAction::Apply { rel_path, .. } | CommitAction::Delete { rel_path } => {
+                    rel_path.to_string_lossy().replace('\\', "/")
+                }
+            };
+            if action_path == path.as_str()
+                || !path_belongs_to_starmap(&action_path, starmap_id)
+            {
+                continue;
+            }
+            let Some((kind, id)) = member_kind_and_id(&action_path) else {
+                continue;
+            };
+            match action {
+                CommitAction::Apply { content, .. } => {
+                    add_member(&mut local_nodes, &mut local_edges, &mut local_embeds, kind, id);
+                    mark_member_changed(&mut delta, kind, id);
+                    applied.insert(action_path, content.clone());
+                }
+                CommitAction::Delete { .. } => {
+                    remove_member(&mut local_nodes, &mut local_edges, &mut local_embeds, kind, id);
+                    mark_member_deleted(&mut delta, kind, id);
+                }
             }
         }
-        for id in &meta.node_ids {
-            if let Some(kind) = load_final_node_kind(live_root, &applied_bytes, starmap_id, id) {
-                delta.nodes.push((id.clone(), kind));
+        for deleted in &plan.publish_deletes {
+            let deleted_path = deleted.to_string_lossy().replace('\\', "/");
+            if !path_belongs_to_starmap(&deleted_path, starmap_id) {
+                continue;
+            }
+            if let Some((kind, id)) = member_kind_and_id(&deleted_path) {
+                remove_member(&mut local_nodes, &mut local_edges, &mut local_embeds, kind, id);
+                mark_member_deleted(&mut delta, kind, id);
             }
         }
-        for id in &meta.edge_ids {
-            if let Some(edge) = load_final_edge(live_root, &applied_bytes, starmap_id, id) {
-                delta.edges.push(edge);
-            }
-        }
-        for id in &meta.embed_instance_ids {
-            if let Some(embed) = load_final_embed(live_root, &applied_bytes, starmap_id, id) {
-                delta.embeds.push(embed);
-            }
-        }
+
+        // 只读取本轮真正变化的节点/边/嵌入，未变对象不重读。
+        delta.nodes = delta
+            .changed_node_ids
+            .iter()
+            .filter_map(|id| {
+                load_node_kind(&applied, live_root, starmap_id, id).map(|kind| (id.clone(), kind))
+            })
+            .collect();
+        delta.edges = delta
+            .changed_edge_ids
+            .iter()
+            .filter_map(|id| load_edge(&applied, live_root, starmap_id, id))
+            .collect();
+        delta.embeds = delta
+            .changed_embed_ids
+            .iter()
+            .filter_map(|id| load_embed(&applied, live_root, starmap_id, id))
+            .collect();
+
+        let next_revision = meta.package_revision.saturating_add(1);
+        meta.node_ids = local_nodes;
+        meta.edge_ids = local_edges;
+        meta.embed_instance_ids = local_embeds;
         crate::starmap::store::snapshot::apply_graph_meta_delta(
             &mut meta,
             &delta,
             next_revision,
         );
-        meta.package_revision = next_revision;
-        meta.updated_at = crate::starmap::now_epoch();
-        let bytes = serde_json::to_vec_pretty(&meta)?;
-        let projected_side = ObjectSide::Present(crate::sync::hash::content_md5(&bytes));
-        let projected_arc: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes.as_slice());
-        let pending_record = pending.get(path);
-        let local_changed = bytes != local_bytes;
-        if local_changed {
+        let mut projected = serde_json::to_vec_pretty(&meta)?;
+        if projected != local_bytes {
             plan.content_actions.push(CommitAction::Apply {
                 rel_path: rel.clone(),
-                content: bytes.clone(),
+                content: projected.clone(),
             });
         }
 
-        if local_members_same && remote_members_same {
-            // 成员未变：只把本地派生索引/revision 落地；远端 graph 不重写。
-            if local_changed {
-                plan.noop.push(rel.clone());
-                if let Some(record) = pending_record {
-                    plan.settlements
-                        .push(mutation_fact(path, record, "superseded"));
-                }
-                plan.decisions.push(ObjectDecision {
-                    rel_path: rel.clone(),
-                    action: "noop",
-                    base_hash: known.get(path).cloned(),
-                    local_hash: projected_side.hash().map(str::to_string),
-                    remote_hash: remote_side.hash().map(str::to_string),
-                    object_revision: pending_record.and_then(|record| record.object_revision),
-                    deletion_source: None,
-                    conflict_kind: None,
-                });
-                if let Some(record) = remote_record {
-                    final_records.insert(path.clone(), to_file_record(record));
-                }
-            } else {
-                apply_verdict(
-                    plan,
-                    final_records,
-                    state,
-                    path,
-                    &rel,
-                    &ObjectVerdict::NoOp,
-                    live_root,
-                    &projected_side,
-                    Some(&projected_arc),
-                    known,
-                    pending_record,
-                    remote_record,
-                    Some(incoming_bytes.as_slice()),
-                    true,
-                )?;
+        // 远端成员从最终远端索引记录生成；冲突未决对象仍保留远端成员。
+        let mut remote_nodes = Vec::new();
+        let mut remote_edges = Vec::new();
+        let mut remote_embeds = Vec::new();
+        for (record_path, record) in final_records.iter() {
+            if record.op != "upsert" || !path_belongs_to_starmap(record_path, starmap_id) {
+                continue;
             }
-            continue;
+            if let Some((kind, id)) = member_kind_and_id(record_path) {
+                match kind {
+                    "nodes" => remote_nodes.push(id.to_string()),
+                    "edges" => remote_edges.push(id.to_string()),
+                    _ => remote_embeds.push(id.to_string()),
+                }
+            }
         }
-
-        // 最终成员等于本地：发布本轮投影后的本地 graph 字节。
-        if local_members_same {
+        for ids in [&mut remote_nodes, &mut remote_edges, &mut remote_embeds] {
+            ids.sort();
+            ids.dedup();
+        }
+        let members_differ = remote_nodes != sorted_ids(&meta.node_ids)
+            || remote_edges != sorted_ids(&meta.edge_ids)
+            || remote_embeds != sorted_ids(&meta.embed_instance_ids);
+        if members_differ {
+            let side = ObjectSide::Present(crate::sync::hash::content_md5(&projected));
+            let arc: std::sync::Arc<[u8]> = std::sync::Arc::from(projected.as_slice());
             apply_verdict(
                 plan,
                 final_records,
@@ -696,128 +523,42 @@ fn project_graph_members(
                 &rel,
                 &ObjectVerdict::PublishUpsert,
                 live_root,
-                &projected_side,
-                Some(&projected_arc),
+                &side,
+                Some(&arc),
                 known,
-                pending_record,
-                remote_record,
-                Some(incoming_bytes.as_slice()),
+                pending.get(path),
+                remote_records.get(path),
+                None,
                 true,
             )?;
-            continue;
-        }
-
-        // 最终成员等于远端：应用远端成员，但本地 revision/派生索引保留本轮
-        // 投影结果（远端 graph 的 revision 不覆盖本机）。
-        if remote_members_same {
-            apply_verdict(
-                plan,
-                final_records,
-                state,
-                path,
-                &rel,
-                &ObjectVerdict::ApplyRemoteUpsert,
-                live_root,
-                &projected_side,
-                Some(&projected_arc),
-                known,
-                pending_record,
-                remote_record,
-                Some(incoming_bytes.as_slice()),
-                true,
-            )?;
-            if local_changed {
-                plan.content_actions.push(CommitAction::Apply {
-                    rel_path: rel.clone(),
-                    content: bytes,
-                });
+        } else {
+            plan.noop.push(rel.clone());
+            if let Some(record) = pending.get(path) {
+                plan.settlements
+                    .push(mutation_fact(path, record, "upsert"));
             }
-            continue;
+            plan.decisions.push(ObjectDecision {
+                rel_path: rel.clone(),
+                action: "noop",
+                base_hash: known.get(path).cloned(),
+                local_hash: Some(crate::sync::hash::content_md5(&projected)),
+                remote_hash: remote_records
+                    .get(path)
+                    .map(|record| record.content_hash.clone()),
+                object_revision: pending.get(path).and_then(|record| record.object_revision),
+                deletion_source: None,
+                conflict_kind: None,
+            });
+            if let Some(record) = remote_records.get(path) {
+                final_records.insert(path.clone(), to_file_record(record));
+            }
         }
-
-        // 两侧都不同：发布投影后的最终成员视图。
-        apply_verdict(
-            plan,
-            final_records,
-            state,
-            path,
-            &rel,
-            &ObjectVerdict::PublishUpsert,
-            live_root,
-            &projected_side,
-            Some(&projected_arc),
-            known,
-            pending_record,
-            remote_record,
-            Some(incoming_bytes.as_slice()),
-            true,
-        )?;
+        let _ = projected.drain(..);
     }
     Ok(())
 }
 
-fn collect_graph_member_changes(
-    delta: &mut crate::starmap::store::snapshot::GraphMetaDelta,
-    plan: &CommitPlan,
-) {
-    for object in &plan.uploads {
-        record_graph_member_change(
-            delta,
-            object.rel_path.to_string_lossy().as_ref(),
-            true,
-        );
-    }
-    for action in &plan.content_actions {
-        match action {
-            CommitAction::Apply { rel_path, .. } => record_graph_member_change(
-                delta,
-                rel_path.to_string_lossy().as_ref(),
-                true,
-            ),
-            CommitAction::Delete { rel_path } => record_graph_member_change(
-                delta,
-                rel_path.to_string_lossy().as_ref(),
-                false,
-            ),
-        }
-    }
-    for path in &plan.publish_deletes {
-        record_graph_member_change(delta, path.to_string_lossy().as_ref(), false);
-    }
-    for update in &plan.confirmations {
-        if update.content_hash.is_none() {
-            record_graph_member_change(
-                delta,
-                update.rel_path.to_string_lossy().as_ref(),
-                false,
-            );
-        }
-    }
-}
-
-fn record_graph_member_change(
-    delta: &mut crate::starmap::store::snapshot::GraphMetaDelta,
-    path: &str,
-    changed: bool,
-) {
-    let path = path.replace('\\', "/");
-    let Some((kind, id)) = member_kind_and_id(&path) else {
-        return;
-    };
-    let (changed_set, deleted_set) = match kind {
-        "nodes" => (&mut delta.changed_node_ids, &mut delta.deleted_node_ids),
-        "edges" => (&mut delta.changed_edge_ids, &mut delta.deleted_edge_ids),
-        _ => (&mut delta.changed_embed_ids, &mut delta.deleted_embed_ids),
-    };
-    if changed {
-        changed_set.insert(id.to_string());
-    } else {
-        deleted_set.insert(id.to_string());
-    }
-}
-
 fn starmap_object_starmap_id(path: &str) -> Option<String> {
-    let path = path.replace('\\', "/");
     let mut segments = path.split('/');
     match (
         segments.next(),
@@ -825,62 +566,121 @@ fn starmap_object_starmap_id(path: &str) -> Option<String> {
         segments.next(),
         segments.next(),
     ) {
-        (Some("starmaps"), Some(starmap_id), Some(kind), Some(_))
-            if starmap_id != "library" && matches!(kind, "nodes" | "edges" | "embeds") =>
+        (Some("starmaps"), Some(id), Some("nodes" | "edges" | "embeds"), Some(_))
+            if id != "library" =>
         {
-            Some(starmap_id.to_string())
+            Some(id.to_string())
         }
         _ => None,
     }
 }
 
-fn apply_member_path(
-    node_ids: &mut Vec<String>,
-    edge_ids: &mut Vec<String>,
-    embed_ids: &mut Vec<String>,
-    path: &str,
-    add: bool,
+fn path_belongs_to_starmap(path: &str, starmap_id: &str) -> bool {
+    let mut segments = path.split('/');
+    matches!(
+        (
+            segments.next(),
+            segments.next(),
+            segments.next(),
+            segments.next(),
+        ),
+        (Some("starmaps"), Some(id), Some("nodes" | "edges" | "embeds"), Some(_))
+            if id == starmap_id
+    )
+}
+
+fn add_member(
+    nodes: &mut Vec<String>,
+    edges: &mut Vec<String>,
+    embeds: &mut Vec<String>,
+    kind: &str,
+    id: &str,
 ) {
-    let path = path.replace('\\', "/");
-    let Some((kind, id)) = member_kind_and_id(&path) else {
-        return;
-    };
     let target = match kind {
-        "nodes" => node_ids,
-        "edges" => edge_ids,
-        _ => embed_ids,
+        "nodes" => nodes,
+        "edges" => edges,
+        _ => embeds,
     };
-    if add {
-        if !target.iter().any(|existing| existing == id) {
-            target.push(id.to_string());
-        }
-    } else {
-        target.retain(|existing| existing != id);
+    if !target.iter().any(|existing| existing == id) {
+        target.push(id.to_string());
     }
 }
 
-fn read_final_bytes(
-    live_root: &Path,
+fn remove_member(
+    nodes: &mut Vec<String>,
+    edges: &mut Vec<String>,
+    embeds: &mut Vec<String>,
+    kind: &str,
+    id: &str,
+) {
+    let target = match kind {
+        "nodes" => nodes,
+        "edges" => edges,
+        _ => embeds,
+    };
+    target.retain(|existing| existing != id);
+}
+
+fn mark_member_changed(
+    delta: &mut crate::starmap::store::snapshot::GraphMetaDelta,
+    kind: &str,
+    id: &str,
+) {
+    match kind {
+        "nodes" => {
+            delta.changed_node_ids.insert(id.to_string());
+        }
+        "edges" => {
+            delta.changed_edge_ids.insert(id.to_string());
+        }
+        _ => {
+            delta.changed_embed_ids.insert(id.to_string());
+        }
+    }
+}
+
+fn mark_member_deleted(
+    delta: &mut crate::starmap::store::snapshot::GraphMetaDelta,
+    kind: &str,
+    id: &str,
+) {
+    match kind {
+        "nodes" => {
+            delta.deleted_node_ids.insert(id.to_string());
+        }
+        "edges" => {
+            delta.deleted_edge_ids.insert(id.to_string());
+        }
+        _ => {
+            delta.deleted_embed_ids.insert(id.to_string());
+        }
+    }
+}
+
+fn read_member_bytes(
     applied: &HashMap<String, Vec<u8>>,
-    rel: &str,
+    live_root: &Path,
+    starmap_id: &str,
+    kind: &str,
+    id: &str,
 ) -> Option<Vec<u8>> {
+    let rel = format!(
+        "starmaps/{starmap_id}/{kind}/{}/{id}.json",
+        crate::starmap::package_storage::bucket_for_id(id)
+    );
     applied
-        .get(rel)
+        .get(&rel)
         .cloned()
         .or_else(|| std::fs::read(live_root.join(rel)).ok())
 }
 
-fn load_final_node_kind(
-    live_root: &Path,
+fn load_node_kind(
     applied: &HashMap<String, Vec<u8>>,
+    live_root: &Path,
     starmap_id: &str,
     node_id: &str,
 ) -> Option<crate::starmap::types::StarMapNodeKind> {
-    let instance_rel = format!(
-        "starmaps/{starmap_id}/nodes/{}/{node_id}.json",
-        crate::starmap::package_storage::bucket_for_id(node_id)
-    );
-    let bytes = read_final_bytes(live_root, applied, &instance_rel)?;
+    let bytes = read_member_bytes(applied, live_root, starmap_id, "nodes", node_id)?;
     let instance: crate::starmap::types::StarMapNodeInstance =
         serde_json::from_slice(&bytes).ok()?;
     let definition_rel = format!(
@@ -888,36 +688,37 @@ fn load_final_node_kind(
         crate::starmap::package_storage::bucket_for_id(&instance.asset_id),
         instance.asset_id
     );
-    let definition_bytes = read_final_bytes(live_root, applied, &definition_rel)?;
+    let definition_bytes = applied
+        .get(&definition_rel)
+        .cloned()
+        .or_else(|| std::fs::read(live_root.join(definition_rel)).ok())?;
     let definition: crate::starmap::types::StarMapNodeDefinition =
         serde_json::from_slice(&definition_bytes).ok()?;
     Some(definition.kind)
 }
 
-fn load_final_edge(
-    live_root: &Path,
+fn load_edge(
     applied: &HashMap<String, Vec<u8>>,
+    live_root: &Path,
     starmap_id: &str,
     edge_id: &str,
 ) -> Option<crate::starmap::types::StarMapEdge> {
-    let rel = format!(
-        "starmaps/{starmap_id}/edges/{}/{edge_id}.json",
-        crate::starmap::package_storage::bucket_for_id(edge_id)
-    );
-    serde_json::from_slice(&read_final_bytes(live_root, applied, &rel)?).ok()
+    serde_json::from_slice(&read_member_bytes(
+        applied, live_root, starmap_id, "edges", edge_id,
+    )?)
+    .ok()
 }
 
-fn load_final_embed(
-    live_root: &Path,
+fn load_embed(
     applied: &HashMap<String, Vec<u8>>,
+    live_root: &Path,
     starmap_id: &str,
     embed_id: &str,
 ) -> Option<crate::starmap::types::StarMapEmbed> {
-    let rel = format!(
-        "starmaps/{starmap_id}/embeds/{}/{embed_id}.json",
-        crate::starmap::package_storage::bucket_for_id(embed_id)
-    );
-    serde_json::from_slice(&read_final_bytes(live_root, applied, &rel)?).ok()
+    serde_json::from_slice(&read_member_bytes(
+        applied, live_root, starmap_id, "embeds", embed_id,
+    )?)
+    .ok()
 }
 
 fn sorted_ids(ids: &[String]) -> Vec<String> {

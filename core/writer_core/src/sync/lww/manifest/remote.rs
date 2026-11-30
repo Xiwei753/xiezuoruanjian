@@ -1033,7 +1033,6 @@ pub(crate) fn publish_remote_manifest(
         _ => &root_bytes,
     };
     verify_published_remote_root(provider, remote_prefix, verified_root_bytes)?;
-    crate::sync::app_data_group_catalog::consume_legacy_cleanup(provider, sync_root)?;
 
     // 上一代已发布根的可达集合：根切换后保留一代，旧根读者仍能解析自己的
     // 索引/对象。保留边界按本轮实际读到的远端旧根可达集合结算；旧根上的
