@@ -817,15 +817,8 @@ pub(crate) fn migrate_legacy_library_group(
         }
     } else {
         // 新组没有清单时不能只看旧组：以新组实际对象为准，读取内容重建记录。
-        for (path, version) in &new_versions {
+        for (path, _version) in &new_versions {
             new_paths.insert(path.clone());
-            let same_old = merged.get(path).is_some_and(|record| {
-                record.op == "upsert" && old_versions.get(path) == Some(version)
-            });
-            if same_old {
-                delete_old_paths.push(path.clone());
-                continue;
-            }
             let Some(object) = provider
                 .read(&format!("{new_prefix}/{path}"))
                 .map_err(crate::Error::from)?
@@ -837,7 +830,7 @@ pub(crate) fn migrate_legacy_library_group(
                 ManifestFileRecord {
                     path: path.clone(),
                     content_hash: crate::sync::hash::content_md5(&object.content),
-                    updated_at_ms: crate::starmap::now_epoch() as i64,
+                    updated_at_ms: 0,
                     deleted_at_ms: None,
                     device_id: String::new(),
                     op: "upsert".to_string(),
