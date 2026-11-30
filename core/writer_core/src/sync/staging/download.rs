@@ -76,6 +76,53 @@ fn load_known_files(
     ))
 }
 
+/// 无远端索引时按实际树读取对象，返回强类型记录与内容；
+/// 下载和旧库组迁移共用同一入口。
+pub(crate) fn read_remote_tree_objects(
+    provider: &dyn SyncProvider,
+    prefix: &str,
+    group: Option<&AppDataGroup>,
+) -> Result<Vec<(ManifestFileRecord, Vec<u8>)>> {
+    let prefix = prefix.trim_end_matches('/');
+    let mut records = Vec::new();
+    for entry in provider.list(prefix)? {
+        let rel = entry.path.trim_start_matches('/').to_string();
+        if rel.is_empty()
+            || rel.starts_with("__generations__/")
+            || rel.contains("/__generations__/")
+        {
+            continue;
+        }
+        if let Some(group) = group {
+            if !group.owns_path(&rel) {
+                continue;
+            }
+        }
+        let validated = crate::sync::path::ValidatedSyncPath::new(&rel)?;
+        let rel = validated.as_str().to_string();
+        let remote_path = format!("{prefix}/{rel}");
+        let Some(object) = provider.read(&remote_path)? else {
+            return Err(crate::Error::Other(format!(
+                "remote object blob missing at {remote_path}: no index and object unreadable"
+            )));
+        };
+        let hash = crate::sync::hash::content_md5(&object.content);
+        records.push((
+            ManifestFileRecord {
+                path: rel,
+                content_hash: hash,
+                updated_at_ms: 0,
+                deleted_at_ms: None,
+                device_id: String::new(),
+                op: "upsert".to_string(),
+                schema_version: 1,
+            },
+            object.content,
+        ));
+    }
+    Ok(records)
+}
+
 /// 增量下载远端变化对象到 staging，并把远端索引记录写进 staging manifest。
 ///
 /// - 远端内容与已确认基线相同 → 不下载（未参与本轮）；
@@ -113,43 +160,17 @@ pub(crate) fn stage_remote_changes(
             }
         }
         None => {
-            // 首次同步/旧端：远端只有对象文件，没有索引。列出远端对象并下载，
-            // 用实际内容建立第一版索引；列表就是远端完整树。
-            let prefix = target.remote_prefix.trim_end_matches('/');
-            for entry in provider.list(prefix)? {
-                let rel = entry.path.trim_start_matches('/').to_string();
-                if rel.is_empty()
-                    || rel.starts_with("__generations__/")
-                    || rel.contains("/__generations__/")
-                {
-                    continue;
-                }
-                if let Some(group) = &target.app_group {
-                    if !group.owns_path(&rel) {
-                        continue;
-                    }
-                }
-                let validated = crate::sync::path::ValidatedSyncPath::new(&rel)?;
-                let rel = validated.as_str().to_string();
-                let remote_path = format!("{prefix}/{rel}");
-                let Some(object) = provider.read(&remote_path)? else {
-                    return Err(crate::Error::Other(format!(
-                        "remote object blob missing at {remote_path}: no index and object unreadable"
-                    )));
-                };
-                let hash = crate::sync::hash::content_md5(&object.content);
-                let record = ManifestFileRecord {
-                    path: rel.clone(),
-                    content_hash: hash,
-                    updated_at_ms: 0,
-                    deleted_at_ms: None,
-                    device_id: String::new(),
-                    op: "upsert".to_string(),
-                    schema_version: 1,
-                };
-                records.insert(rel.clone(), record);
-                write_staging_blob(staging_root, &rel, &object.content)?;
-                outcome.downloaded.push(rel);
+            // 首次同步/旧端：按实际树读取对象并写入 staging。
+            for (record, content) in
+                read_remote_tree_objects(
+                    provider,
+                    &target.remote_prefix,
+                    target.app_group.as_ref(),
+                )?
+            {
+                write_staging_blob(staging_root, &record.path, &content)?;
+                outcome.downloaded.push(record.path.clone());
+                records.insert(record.path.clone(), record);
             }
         }
     }

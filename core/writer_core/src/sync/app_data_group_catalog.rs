@@ -848,28 +848,15 @@ pub(crate) fn migrate_legacy_library_group(
     let old_manifest = match crate::sync::lww::fetch_remote_manifest_at(provider, old_prefix)? {
         Some(manifest) => manifest,
         None => {
-            // 旧组没有清单时，用实际树读取入口把有效对象纳入迁移输入。
-            let mut files = Vec::new();
-            for entry in &old_entries {
-                if !entry.path.starts_with("starmaps/library/") {
-                    continue;
-                }
-                let Some(object) = provider
-                    .read(&format!("{old_prefix}/{}", entry.path))
-                    .map_err(crate::Error::from)?
-                else {
-                    continue;
-                };
-                files.push(ManifestFileRecord {
-                    path: entry.path.clone(),
-                    content_hash: crate::sync::hash::content_md5(&object.content),
-                    updated_at_ms: 0,
-                    deleted_at_ms: None,
-                    device_id: String::new(),
-                    op: "upsert".to_string(),
-                    schema_version: 1,
-                });
-            }
+            // 旧组没有清单时，复用 download 的实际树读取入口。
+            let files = crate::sync::staging::download::read_remote_tree_objects(
+                provider,
+                old_prefix,
+                Some(&AppDataGroup::StarmapIndex),
+            )?
+            .into_iter()
+            .map(|(record, _)| record)
+            .collect();
             SyncManifest { files }
         }
     };
@@ -895,26 +882,13 @@ pub(crate) fn migrate_legacy_library_group(
             }
         }
     } else {
-        // 新组没有清单时不能只看旧组：以新组实际对象为准，读取内容重建记录。
-        for (path, _version) in &new_versions {
-            let Some(object) = provider
-                .read(&format!("{new_prefix}/{path}"))
-                .map_err(crate::Error::from)?
-            else {
-                continue;
-            };
-            merged.insert(
-                path.clone(),
-                ManifestFileRecord {
-                    path: path.clone(),
-                    content_hash: crate::sync::hash::content_md5(&object.content),
-                    updated_at_ms: 0,
-                    deleted_at_ms: None,
-                    device_id: String::new(),
-                    op: "upsert".to_string(),
-                    schema_version: 1,
-                },
-            );
+        // 新组没有清单时复用同一实际树读取入口。
+        for (record, _) in crate::sync::staging::download::read_remote_tree_objects(
+            provider,
+            new_prefix,
+            Some(&AppDataGroup::StarmapIndex),
+        )? {
+            merged.insert(record.path.clone(), record);
         }
     }
     for record in &old_manifest.files {
