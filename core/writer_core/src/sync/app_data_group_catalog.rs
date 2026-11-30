@@ -9,10 +9,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::sync::provider::model::{DeletePrecondition, RemoteVersion, WritePrecondition};
+use crate::sync::provider::model::{
+    BatchMutation, DeletePrecondition, RemoteVersion, WritePrecondition,
+};
 use crate::sync::provider::SyncProvider;
 use crate::sync::types::{
-    is_agent_conversation_path, AppDataGroup, ManifestFileRecord, SyncManifest,
+    is_agent_conversation_path, AppDataGroup, ManifestFileRecord, SyncManifest, SyncTarget,
 };
 
 /// Root catalog path, relative to the remote repository root.
@@ -145,6 +147,17 @@ impl AppDataGroupCatalog {
         self.groups
             .iter()
             .find(|record| record.group_id == group_id)
+            .or_else(|| {
+                // 旧目录把素材库登记为 starmap:library；只读 fallback 让新
+                // StarmapIndex 仍能解析到旧组的真实 source prefix。
+                if matches!(group, AppDataGroup::StarmapIndex) {
+                    self.groups
+                        .iter()
+                        .find(|record| record.group_id == "starmap:library")
+                } else {
+                    None
+                }
+            })
     }
 
     pub fn upsert(&mut self, group: &AppDataGroup, active_generation: Option<String>) {
@@ -691,27 +704,32 @@ fn groups_from_index_bytes(bytes: &[u8]) -> crate::Result<Vec<AppDataGroup>> {
 pub fn groups_from_manifest_records(records: &[ManifestFileRecord]) -> Vec<AppDataGroup> {
     let mut groups = std::collections::BTreeMap::<String, AppDataGroup>::new();
     for record in records {
-        let path = record.path.replace('\\', "/");
-        if path == "settings.sync.json" || is_agent_conversation_path(&path) {
-            let group = AppDataGroup::Global;
-            groups.insert(group.id(), group);
-        } else if path == "starmaps/index.json" {
-            let group = AppDataGroup::StarmapIndex;
-            groups.insert(group.id(), group);
-        } else if let Some(device_id) = super::types::stats_device_id_for_event_path(&path) {
-            let group = AppDataGroup::StatsDevice(device_id.to_string());
-            groups.insert(group.id(), group);
-        } else if let Some(id) = starmap_id_for_path(&path) {
-            // `starmaps/library/**` 属于全局素材库索引组，不是名为 library 的画布。
-            let group = if id == "library" {
-                AppDataGroup::StarmapIndex
-            } else {
-                AppDataGroup::Starmap(id)
-            };
+        if let Some(group) = group_for_path(&record.path.replace('\\', "/")) {
             groups.insert(group.id(), group);
         }
     }
     groups.into_values().collect()
+}
+
+/// 由一个 App 相对路径解析其唯一数据组；组归属只在这一处决定。
+fn group_for_path(path: &str) -> Option<AppDataGroup> {
+    if path == "settings.sync.json" || is_agent_conversation_path(path) {
+        return Some(AppDataGroup::Global);
+    }
+    if path == "starmaps/index.json" {
+        return Some(AppDataGroup::StarmapIndex);
+    }
+    if let Some(rest) = path.strip_prefix("starmaps/library/") {
+        // references.json 是派生索引，不属于任何同步组。
+        if rest == "references.json" {
+            return None;
+        }
+        return Some(AppDataGroup::StarmapIndex);
+    }
+    if let Some(device_id) = super::types::stats_device_id_for_event_path(path) {
+        return Some(AppDataGroup::StatsDevice(device_id.to_string()));
+    }
+    starmap_id_for_path(path).map(AppDataGroup::Starmap)
 }
 
 fn starmap_id_for_path(path: &str) -> Option<String> {
@@ -733,6 +751,115 @@ fn starmap_id_for_path(path: &str) -> Option<String> {
     Some(id.to_string())
 }
 
+/// 旧素材库组目录：`starmap:library` 的十六进制 storage key。
+const LEGACY_LIBRARY_GROUP_PREFIX: &str =
+    "app/__groups__/starmap-6c696272617279";
+
+/// 一次性把旧 `starmap:library` 组树迁到 `starmap-index`。
+///
+/// 两组是同一批 `starmaps/library/**` 对象的重复存放：按相对路径和版本
+/// 复用已有 blob，不重传正文；新组确认拥有后再删除旧组对象、旧清单和旧
+/// catalog 记录。这是组路径迁移，不产生业务对象 tombstone。
+pub(crate) fn migrate_legacy_library_group(
+    provider: &dyn SyncProvider,
+    target: &SyncTarget,
+) -> crate::Result<bool> {
+    if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
+        return Ok(false);
+    }
+    let new_prefix = target.remote_prefix.trim_end_matches('/');
+    let old_entries = provider.list(LEGACY_LIBRARY_GROUP_PREFIX).map_err(crate::Error::from)?;
+    if old_entries.is_empty() {
+        return Ok(false);
+    }
+    let library_entries: Vec<_> = old_entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .path
+                .trim_start_matches('/')
+                .starts_with("starmaps/library/")
+        })
+        .collect();
+    if library_entries.is_empty() {
+        return Ok(false);
+    }
+
+    let mut mutations = Vec::new();
+    for entry in &library_entries {
+        let rel = entry.path.trim_start_matches('/');
+        mutations.push(BatchMutation::ReuseVersion {
+            path: format!("{new_prefix}/{rel}"),
+            version: entry.version.clone(),
+        });
+        mutations.push(BatchMutation::Delete {
+            path: format!("{LEGACY_LIBRARY_GROUP_PREFIX}/{rel}"),
+        });
+    }
+    // 旧组的引擎清单/状态不能跟着复制；确认新组拥有对象后一并删掉。
+    for entry in &old_entries {
+        let rel = entry.path.trim_start_matches('/');
+        if rel.starts_with("app-meta/sync/") {
+            mutations.push(BatchMutation::Delete {
+                path: format!("{LEGACY_LIBRARY_GROUP_PREFIX}/{rel}"),
+            });
+        }
+    }
+    if provider.capabilities().batch {
+        provider
+            .commit_batch(&mutations, "sujian: migrate legacy starmap library group")
+            .map_err(crate::Error::from)?;
+    } else {
+        // 无 batch 的 Provider 退化为逐对象迁移；顺序仍是先复制后删旧。
+        for entry in &library_entries {
+            let rel = entry.path.trim_start_matches('/');
+            let old_path = format!("{LEGACY_LIBRARY_GROUP_PREFIX}/{rel}");
+            let Some(object) = provider.read(&old_path).map_err(crate::Error::from)? else {
+                continue;
+            };
+            provider
+                .write(
+                    &format!("{new_prefix}/{rel}"),
+                    &object.content,
+                    WritePrecondition::Unconditional,
+                )
+                .map_err(crate::Error::from)?;
+        }
+        for entry in &old_entries {
+            let rel = entry.path.trim_start_matches('/');
+            provider
+                .delete(
+                    &format!("{LEGACY_LIBRARY_GROUP_PREFIX}/{rel}"),
+                    DeletePrecondition::Unconditional,
+                )
+                .map_err(crate::Error::from)?;
+        }
+    }
+
+    // catalog 存在时把旧记录归并到 starmap_index；没有 catalog 时旧清单
+    // 继续作为迁移输入，下次同步再收敛。
+    if let Ok(mut snapshot) = load_remote_app_data_group_catalog(provider) {
+        if snapshot.catalog_present {
+            let before = snapshot.catalog.groups.len();
+            snapshot
+                .catalog
+                .groups
+                .retain(|record| record.group_id != "starmap:library");
+            let group = AppDataGroup::StarmapIndex;
+            snapshot.catalog.upsert_tree(&group);
+            if snapshot.catalog.groups.len() != before
+                || snapshot
+                    .catalog
+                    .record(&group)
+                    .is_some_and(|record| record.tree_snapshot)
+            {
+                let _ = write_remote_app_data_group_catalog_once(provider, &snapshot);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// Resolve the source prefix selected for one group by the catalog.
 pub fn resolve_group_source_prefix(
     catalog: Option<&AppDataGroupCatalog>,
@@ -750,15 +877,15 @@ pub fn resolve_group_source_prefix(
 }
 
 fn group_source_prefix(record: &AppDataGroupRecord, group: &AppDataGroup) -> String {
+    // 目录名必须来自 catalog 的原始 group id，不能直接用新枚举的
+    // storage_key；旧组是 starmap-6c696272617279，新组是 starmap-index。
+    let storage_key = AppDataGroup::storage_key_for_id(&record.group_id)
+        .unwrap_or_else(|| group.storage_key());
     if record.tree_snapshot {
-        return format!("app/__groups__/{}", group.storage_key());
+        return format!("app/__groups__/{storage_key}");
     }
     match &record.active_generation {
-        Some(generation) => format!(
-            "app/__groups__/{}/__generations__/{}",
-            group.storage_key(),
-            generation
-        ),
+        Some(generation) => format!("app/__groups__/{storage_key}/__generations__/{generation}"),
         None => "app".to_string(),
     }
 }

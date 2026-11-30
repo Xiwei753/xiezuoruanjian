@@ -339,23 +339,6 @@ fn decode_instance(
     // 非空 `assetId` 是实例的权威身份：派生反向索引落后时由调用方按实例重建，
     // 不在这里把"索引与实例不一致"变成加载/同步阻断。
 
-    // Issue #1073 复审 #7265203014：实例已在、共享本体缺失时，只在这个节点
-    // 真正被解码时从 Git 历史里找迁移前的同路径完整节点，按原始版本恢复一次。
-    // 不新建启动修复/事务：写盘仍走 persist_node_object_plan 的既有本体+实例+
-    // 反向索引路径；找不到历史就返回 None，由加载层如实给出占位视图。
-    let recovered_definition = if !instance.asset_id.trim().is_empty()
-        && lookup_definition(app_data_root, existing_bindings, &instance.asset_id)?.is_none()
-    {
-        recover_definition_from_history(
-            app_data_root,
-            starmap_id,
-            object_id,
-            &instance.asset_id,
-        )
-    } else {
-        None
-    };
-
     // 实例文件只保存画布归属事实；references.json 里的反向绑定是同一
     // (starmap, instance) 的派生归属记录。需要重写实例（旧格式/空 assetId）
     // 时用它补全缺失的 projectId；已经稳定的实例保持原字节不动。
@@ -366,9 +349,9 @@ fn decode_instance(
     }
 
     Ok(NodeObjectPlan {
-        wrote_definition: recovered_definition.is_some(),
-        definition: recovered_definition,
+        definition: None,
         instance,
+        wrote_definition: false,
         rewrite_instance,
         legacy_tags: Vec::new(),
     })
@@ -402,120 +385,6 @@ fn resolve_instance_asset_id(
         return object_id.to_string();
     }
     object_id.to_string()
-}
-
-/// 从工作区 Git 历史里找当前实例路径上最后一次完整节点，恢复为共享本体。
-///
-/// 只用于“实例已落盘、本体缺失”的历史损坏数据：按 HEAD→父提交顺序读同路径
-/// 的 blob，只接受 `StarMapNode`（title/kind 等旧完整字段存在），实例的
-/// `assetId` 是身份权威；旧节点自带不同 `assetId` 时视为不是同一对象，跳过。
-/// 找不到就返回 None，绝不猜内容或生成新 upsert。
-fn recover_definition_from_history(
-    app_data_root: Option<&Path>,
-    starmap_id: &str,
-    object_id: &str,
-    asset_id: &str,
-) -> Option<StarMapNodeDefinition> {
-    let root = app_data_root?;
-    let repo = git2::Repository::open(root).ok()?;
-    let head = repo.head().ok()?.peel_to_commit().ok()?;
-    let mut walk = repo.revwalk().ok()?;
-    walk.push(head.id()).ok()?;
-    let rel_path = node_rel_path_string(starmap_id, object_id);
-    for oid in walk.take(64) {
-        let oid = oid.ok()?;
-        let commit = repo.find_commit(oid).ok()?;
-        let tree = commit.tree().ok()?;
-        let Ok(entry) = tree.get_path(Path::new(&rel_path)) else {
-            continue;
-        };
-        let Ok(object) = entry.to_object(&repo) else {
-            continue;
-        };
-        let Some(blob) = object.as_blob() else {
-            continue;
-        };
-        let Ok(node) = serde_json::from_slice::<StarMapNode>(blob.content()) else {
-            continue;
-        };
-        if node.id != object_id {
-            continue;
-        }
-        if !node.asset_id.trim().is_empty() && node.asset_id != asset_id {
-            continue;
-        }
-        return Some(StarMapNodeDefinition::from_node(asset_id.to_string(), &node));
-    }
-    // 本地历史没有时，远端同步缓存里可能还留着对象被删除前的固定版本。
-    recover_definition_from_remote_cache(root, starmap_id, object_id, asset_id)
-}
-
-/// 在 `app-meta/sync/git-cache/*` 的 bare 仓库里找同对象的最后一个完整节点。
-fn recover_definition_from_remote_cache(
-    app_data_root: &Path,
-    starmap_id: &str,
-    object_id: &str,
-    asset_id: &str,
-) -> Option<StarMapNodeDefinition> {
-    let cache_root = app_data_root.join("app-meta/sync/git-cache");
-    let entries = std::fs::read_dir(&cache_root).ok()?;
-    for entry in entries.flatten() {
-        let repo = match git2::Repository::open(entry.path()) {
-            Ok(repo) => repo,
-            Err(_) => continue,
-        };
-        let mut walk = match repo.revwalk() {
-            Ok(walk) => walk,
-            Err(_) => continue,
-        };
-        if walk.push_head().is_err() {
-            continue;
-        }
-        let suffix = format!("/starmaps/{starmap_id}/nodes/");
-        let filename = format!("{object_id}.json");
-        for oid in walk.take(64) {
-            let Ok(oid) = oid else {
-                break;
-            };
-            let Ok(commit) = repo.find_commit(oid) else {
-                continue;
-            };
-            let Ok(tree) = commit.tree() else {
-                continue;
-            };
-            let mut found: Option<StarMapNodeDefinition> = None;
-            let _ = tree.walk(git2::TreeWalkMode::PreOrder, |path, tree_entry| {
-                if found.is_some() {
-                    return git2::TreeWalkResult::Abort;
-                }
-                let full_path = format!("{path}{}", tree_entry.name().unwrap_or_default());
-                if tree_entry.name() != Some(filename.as_str())
-                    || !full_path.contains(&suffix)
-                {
-                    return git2::TreeWalkResult::Ok;
-                }
-                let Ok(object) = tree_entry.to_object(&repo) else {
-                    return git2::TreeWalkResult::Ok;
-                };
-                let Some(blob) = object.as_blob() else {
-                    return git2::TreeWalkResult::Ok;
-                };
-                let Ok(node) = serde_json::from_slice::<StarMapNode>(blob.content()) else {
-                    return git2::TreeWalkResult::Ok;
-                };
-                if node.id == object_id
-                    && (node.asset_id.trim().is_empty() || node.asset_id == asset_id)
-                {
-                    found = Some(StarMapNodeDefinition::from_node(asset_id.to_string(), &node));
-                }
-                git2::TreeWalkResult::Ok
-            });
-            if found.is_some() {
-                return found;
-            }
-        }
-    }
-    None
 }
 
 /// 解码旧格式完整节点，生成稳定身份、共享本体和实例。

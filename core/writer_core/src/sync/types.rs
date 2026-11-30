@@ -204,6 +204,15 @@ impl AppDataGroup {
         }
     }
 
+    /// 按 catalog 原始 group id 还原远端目录名；旧 `starmap:library` 保留
+    /// 十六进制目录名 `starmap-6c696272617279`，不能在改枚举时丢掉。
+    pub fn storage_key_for_id(id: &str) -> Option<String> {
+        if id == "starmap:library" {
+            return Some(format!("starmap-{}", encode_path_segment("library")));
+        }
+        Self::from_id(id).ok().map(|group| group.storage_key())
+    }
+
     /// group 专属的本地 manifest 路径。旧 App 目标仍使用旧总 manifest。
     pub fn local_manifest_path(&self) -> String {
         format!(
@@ -234,8 +243,11 @@ impl AppDataGroup {
                         && path != "starmaps/library/references.json")
             }
             Self::Starmap(id) => {
-                path == format!("starmaps/{id}.meta.json")
-                    || path.starts_with(&format!("starmaps/{id}/"))
+                // Issue #1073：`library` 是旧素材库组名，不是画布；素材库路径
+                // 只归 StarmapIndex，避免两个组同时 owns_path 后互相删除。
+                id != "library"
+                    && (path == format!("starmaps/{id}.meta.json")
+                        || path.starts_with(&format!("starmaps/{id}/")))
             }
             Self::StatsDevice(id) => path.starts_with(&format!("stats/events/{id}/")),
         }

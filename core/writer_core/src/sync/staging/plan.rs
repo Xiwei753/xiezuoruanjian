@@ -247,43 +247,30 @@ pub(crate) fn compute(
         } else {
             compare_object(&base_side, &local_side, &remote_side)
         };
-        // graph.json 不是整文件内容对象：成员身份由节点/边/嵌入各自的最终
-        // 决议合并，派生字段不参与冲突。两侧都能解析时把成员并集写成远端
-        // 版本，提交后再按本轮删除决议剔除已删除成员。
-        let merged_graph = graph_meta_starmap_id(&path)
-            .and_then(|_| match (local_bytes.as_deref(), incoming_bytes.as_deref()) {
-                (Some(local), Some(incoming)) => merge_graph_members(local, incoming),
-                _ => None,
+        // graph.json 的成员集合没变时，派生字段（revision map、关系索引、
+        // packageRevision）不构成用户内容变更：保持原 graph 字节，不重写、
+        // 不推进基线，也不产生新的 commit。
+        if graph_meta_starmap_id(&path).is_some()
+            && graph_member_sets_equal(local_bytes.as_deref(), incoming_bytes.as_deref())
+        {
+            plan.noop.push(rel.clone());
+            plan.decisions.push(ObjectDecision {
+                rel_path: rel.clone(),
+                action: "noop",
+                base_hash: known.get(&path).cloned(),
+                local_hash: local_side.hash().map(str::to_string),
+                remote_hash: remote_record
+                    .filter(|record| record.op != "delete" && !record.content_hash.is_empty())
+                    .map(|record| record.content_hash.clone()),
+                object_revision: pending_record.and_then(|record| record.object_revision),
+                deletion_source: None,
+                conflict_kind: None,
             });
-        let merged_record = merged_graph.as_ref().map(|bytes| ManifestRecord {
-            path: path.clone(),
-            content_hash: crate::sync::hash::content_md5(bytes),
-            updated_at_ms: chrono::Utc::now().timestamp_millis(),
-            deleted_at_ms: None,
-            device_id: state.device_id.clone(),
-            op: "upsert".to_string(),
-        });
-        let graph_member_merge = merged_graph.is_some();
-        // 合并后的 graph 是本轮新生成的本地内容：既要写回 live，也要作为
-        // upload 发布到远端；不能伪装成“远端已有该内容”。
-        let merged_arc = merged_graph
-            .as_ref()
-            .map(|bytes| std::sync::Arc::<[u8]>::from(bytes.as_slice()));
-        let (verdict, effective_local, effective_incoming, effective_remote) =
-            match merged_graph.as_deref() {
-                Some(_) => (
-                    ObjectVerdict::PublishUpsert,
-                    merged_arc.as_ref().or(local_bytes.as_ref()),
-                    None,
-                    merged_record.as_ref(),
-                ),
-                None => (
-                    verdict,
-                    local_bytes.as_ref(),
-                    incoming_bytes.as_deref(),
-                    remote_record,
-                ),
-            };
+            if let Some(record) = remote_record {
+                final_records.insert(path.clone(), to_file_record(record));
+            }
+            continue;
+        }
         apply_verdict(
             &mut plan,
             &mut final_records,
@@ -293,26 +280,14 @@ pub(crate) fn compute(
             &verdict,
             live_root,
             &local_side,
-            effective_local,
+            local_bytes.as_ref(),
             &known,
             pending_record,
-            effective_remote,
-            effective_incoming,
+            remote_record,
+            incoming_bytes.as_deref(),
             remote_index_available,
         )?;
-        if graph_member_merge {
-            if let Some(coalesced) = &merged_graph {
-                plan.content_actions.push(CommitAction::Apply {
-                    rel_path: rel.clone(),
-                    content: coalesced.clone(),
-                });
-            }
-            if let Some(decision) = plan.decisions.last_mut() {
-                decision.action = "merge_graph_members";
-            }
-        }
     }
-    prune_merged_graph_members(&mut plan, &mut final_records);
 
     // 6. 最终对象索引：只写与本机事实不同的内容寻址对象/索引/根，
     //    与正文、state 在同一个 SaveTransaction 里原子提交。
@@ -359,121 +334,36 @@ fn graph_meta_starmap_id(path: &str) -> Option<&str> {
     }
 }
 
-/// 合并两侧 graph.json 的成员并集，保留本地 authored 字段。
-///
-/// 只合并节点/边/嵌入成员；链接成员以本地 annotations 投影为准，不在这里
-/// 用整文件并集覆盖。派生索引、revision map 取两边并集，packageRevision
-/// 递增一次，避免把派生字段差异误判成用户内容冲突。
-fn merge_graph_members(local: &[u8], incoming: &[u8]) -> Option<Vec<u8>> {
+/// graph.json 的成员集合是否相同（链接成员是 annotations 派生缓存，不参与）。
+fn graph_member_sets_equal(local: Option<&[u8]>, incoming: Option<&[u8]>) -> bool {
     use crate::starmap::store::meta::GraphMeta;
-
-    let mut merged: GraphMeta = serde_json::from_slice(local).ok()?;
-    let remote: GraphMeta = serde_json::from_slice(incoming).ok()?;
-    merge_sorted_ids(&mut merged.node_ids, &remote.node_ids);
-    merge_sorted_ids(&mut merged.edge_ids, &remote.edge_ids);
-    merge_sorted_ids(&mut merged.embed_instance_ids, &remote.embed_instance_ids);
-    for (target, source) in [
-        (&mut merged.node_revisions, &remote.node_revisions),
-        (&mut merged.edge_revisions, &remote.edge_revisions),
-        (&mut merged.embed_revisions, &remote.embed_revisions),
-    ] {
-        for (id, revision) in source {
-            let entry = target.entry(id.clone()).or_insert(0);
-            *entry = (*entry).max(*revision);
-        }
-    }
-    merged.package_revision = merged
-        .package_revision
-        .max(remote.package_revision)
-        .saturating_add(1);
-    merged.updated_at = crate::starmap::now_epoch();
-    serde_json::to_vec_pretty(&merged).ok()
-}
-
-fn merge_sorted_ids(target: &mut Vec<String>, source: &[String]) {
-    target.extend(source.iter().cloned());
-    target.sort();
-    target.dedup();
-}
-
-/// 按本轮删除决议剔除 graph.json 里已不存在的成员。
-///
-/// 只处理本轮真正应用了删除的对象；未参与比较的成员保持原样。这样独立
-/// 增加/删除对象会自然合并，不再需要整文件 graph.json 的语义特例。
-fn prune_merged_graph_members(
-    plan: &mut CommitPlan,
-    final_records: &mut BTreeMap<String, ManifestFileRecord>,
-) {
-    use crate::starmap::store::meta::GraphMeta;
-
-    let mut deleted: BTreeSet<(String, String)> = BTreeSet::new();
-    for decision in &plan.decisions {
-        if !matches!(
-            decision.action,
-            "publish_delete" | "apply_remote_delete" | "confirm_delete"
-        ) {
-            continue;
-        }
-        let path = decision.rel_path.to_string_lossy().replace('\\', "/");
-        if let Some((kind, id)) = member_kind_and_id(&path) {
-            deleted.insert((kind.to_string(), id.to_string()));
-        }
-    }
-    if deleted.is_empty() {
-        return;
-    }
-    let uploads = &mut plan.uploads;
-    for action in &mut plan.content_actions {
-        let CommitAction::Apply { rel_path, content } = action else {
-            continue;
-        };
-        let path = rel_path.to_string_lossy().replace('\\', "/");
-        if graph_meta_starmap_id(&path).is_none() {
-            continue;
-        }
-        let Ok(mut meta) = serde_json::from_slice::<GraphMeta>(content) else {
-            continue;
-        };
-        meta.node_ids.retain(|id| !deleted.contains(&("nodes".to_string(), id.clone())));
-        meta.edge_ids.retain(|id| !deleted.contains(&("edges".to_string(), id.clone())));
-        meta.embed_instance_ids
-            .retain(|id| !deleted.contains(&("embeds".to_string(), id.clone())));
-        meta.node_revisions
-            .retain(|id, _| !deleted.contains(&("nodes".to_string(), id.clone())));
-        meta.edge_revisions
-            .retain(|id, _| !deleted.contains(&("edges".to_string(), id.clone())));
-        meta.embed_revisions
-            .retain(|id, _| !deleted.contains(&("embeds".to_string(), id.clone())));
-        if let Ok(bytes) = serde_json::to_vec_pretty(&meta) {
-            *content = bytes;
-            let hash = crate::sync::hash::content_md5(content);
-            if let Some(record) = final_records.get_mut(&path) {
-                record.content_hash = hash.clone();
-            }
-            if let Some(upload) = uploads
-                .iter_mut()
-                .find(|upload| upload.rel_path.as_path() == rel_path.as_path())
-            {
-                upload.content = std::sync::Arc::from(content.as_slice());
-                upload.final_hash = hash;
-            }
-        }
-    }
-}
-
-fn member_kind_and_id(path: &str) -> Option<(&'static str, &str)> {
-    let segments: Vec<&str> = path.split('/').collect();
-    if segments.len() != 5 || segments[0] != "starmaps" {
-        return None;
-    }
-    let kind = match segments[2] {
-        "nodes" => "nodes",
-        "edges" => "edges",
-        "embeds" => "embeds",
-        _ => return None,
+    let (Some(local), Some(incoming)) = (local, incoming) else {
+        return false;
     };
-    let id = segments[4].strip_suffix(".json")?;
-    Some((kind, id))
+    let (Ok(local), Ok(incoming)) = (
+        serde_json::from_slice::<GraphMeta>(local),
+        serde_json::from_slice::<GraphMeta>(incoming),
+    ) else {
+        return false;
+    };
+    let mut local_nodes = local.node_ids;
+    let mut incoming_nodes = incoming.node_ids;
+    let mut local_edges = local.edge_ids;
+    let mut incoming_edges = incoming.edge_ids;
+    let mut local_embeds = local.embed_instance_ids;
+    let mut incoming_embeds = incoming.embed_instance_ids;
+    for ids in [
+        &mut local_nodes,
+        &mut incoming_nodes,
+        &mut local_edges,
+        &mut incoming_edges,
+        &mut local_embeds,
+        &mut incoming_embeds,
+    ] {
+        ids.sort();
+        ids.dedup();
+    }
+    local_nodes == incoming_nodes && local_edges == incoming_edges && local_embeds == incoming_embeds
 }
 
 /// 本 staging run 的远端是否有权威索引。缺标记按"有索引"处理：旧 run
