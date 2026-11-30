@@ -276,6 +276,39 @@ pub(crate) fn compute(
         )?;
     }
 
+    // 任何对象被本轮决议影响时都要投影该星图的本地 graph，即使 graph.json
+    // 本身未被下载。
+    let mut affected_starmaps: BTreeSet<String> = BTreeSet::new();
+    let mut collect = |path: &str| {
+        if let Some(starmap_id) = starmap_object_starmap_id(path) {
+            affected_starmaps.insert(starmap_id);
+        }
+    };
+    for object in &plan.uploads {
+        collect(&object.rel_path.to_string_lossy());
+    }
+    for action in &plan.content_actions {
+        match action {
+            CommitAction::Apply { rel_path, .. } | CommitAction::Delete { rel_path } => {
+                collect(&rel_path.to_string_lossy());
+            }
+        }
+    }
+    for path in &plan.publish_deletes {
+        collect(&path.to_string_lossy());
+    }
+    for update in &plan.confirmations {
+        if update.content_hash.is_none() {
+            collect(&update.rel_path.to_string_lossy());
+        }
+    }
+    for starmap_id in affected_starmaps {
+        let graph = format!("starmaps/{starmap_id}/graph.json");
+        if !deferred_graphs.contains(&graph) {
+            deferred_graphs.push(graph);
+        }
+    }
+
     project_graph_members(
         &mut plan,
         &mut final_records,
@@ -356,9 +389,128 @@ fn project_graph_members(
         let rel = PathBuf::from(path);
         let local_bytes = read_optional(live_root.join(&rel))?;
         let incoming_bytes = read_optional(staging_root.join(&rel))?;
-        let (Some(local_bytes), Some(incoming_bytes)) = (local_bytes, incoming_bytes) else {
+        let Some(local_bytes) = local_bytes else {
             continue;
         };
+        if incoming_bytes.is_none() {
+            // graph 未被下载：只把本轮对象变化应用到本地 graph，不发布远端。
+            let mut meta = serde_json::from_slice::<GraphMeta>(&local_bytes).map_err(|error| {
+                crate::Error::Other(format!("parse local graph.json {path}: {error}"))
+            })?;
+            let mut local_nodes = meta.node_ids.clone();
+            let mut local_edges = meta.edge_ids.clone();
+            let mut local_embeds = meta.embed_instance_ids.clone();
+            for object in &plan.uploads {
+                apply_member_path(
+                    &mut local_nodes,
+                    &mut local_edges,
+                    &mut local_embeds,
+                    object.rel_path.to_string_lossy().as_ref(),
+                    true,
+                );
+            }
+            for action in &plan.content_actions {
+                match action {
+                    CommitAction::Apply { rel_path, .. } => apply_member_path(
+                        &mut local_nodes,
+                        &mut local_edges,
+                        &mut local_embeds,
+                        rel_path.to_string_lossy().as_ref(),
+                        true,
+                    ),
+                    CommitAction::Delete { rel_path } => apply_member_path(
+                        &mut local_nodes,
+                        &mut local_edges,
+                        &mut local_embeds,
+                        rel_path.to_string_lossy().as_ref(),
+                        false,
+                    ),
+                }
+            }
+            for path in &plan.publish_deletes {
+                apply_member_path(
+                    &mut local_nodes,
+                    &mut local_edges,
+                    &mut local_embeds,
+                    path.to_string_lossy().as_ref(),
+                    false,
+                );
+            }
+            for update in &plan.confirmations {
+                if update.content_hash.is_none() {
+                    apply_member_path(
+                        &mut local_nodes,
+                        &mut local_edges,
+                        &mut local_embeds,
+                        update.rel_path.to_string_lossy().as_ref(),
+                        false,
+                    );
+                }
+            }
+            for ids in [&mut local_nodes, &mut local_edges, &mut local_embeds] {
+                ids.sort();
+                ids.dedup();
+            }
+            let changed = local_nodes != meta.node_ids
+                || local_edges != meta.edge_ids
+                || local_embeds != meta.embed_instance_ids;
+            if changed {
+                let next_revision = meta.package_revision.saturating_add(1);
+                meta.node_ids = local_nodes;
+                meta.edge_ids = local_edges;
+                meta.embed_instance_ids = local_embeds;
+                let mut delta =
+                    crate::starmap::store::snapshot::GraphMetaDelta::default();
+                collect_graph_member_changes(&mut delta, plan);
+                let starmap_id = graph_meta_starmap_id(path).unwrap_or_default();
+                let applied_bytes: HashMap<String, Vec<u8>> = plan
+                    .content_actions
+                    .iter()
+                    .filter_map(|action| match action {
+                        CommitAction::Apply { rel_path, content } => Some((
+                            rel_path.to_string_lossy().replace('\\', "/"),
+                            content.clone(),
+                        )),
+                        CommitAction::Delete { .. } => None,
+                    })
+                    .collect();
+                for id in &meta.node_ids {
+                    if let Some(kind) =
+                        load_final_node_kind(live_root, &applied_bytes, starmap_id, id)
+                    {
+                        delta.nodes.push((id.clone(), kind));
+                    }
+                }
+                for id in &meta.edge_ids {
+                    if let Some(edge) =
+                        load_final_edge(live_root, &applied_bytes, starmap_id, id)
+                    {
+                        delta.edges.push(edge);
+                    }
+                }
+                for id in &meta.embed_instance_ids {
+                    if let Some(embed) =
+                        load_final_embed(live_root, &applied_bytes, starmap_id, id)
+                    {
+                        delta.embeds.push(embed);
+                    }
+                }
+                crate::starmap::store::snapshot::apply_graph_meta_delta(
+                    &mut meta,
+                    &delta,
+                    next_revision,
+                );
+                meta.package_revision = next_revision;
+                meta.updated_at = crate::starmap::now_epoch();
+                let bytes = serde_json::to_vec_pretty(&meta)?;
+                plan.content_actions.push(CommitAction::Apply {
+                    rel_path: rel.clone(),
+                    content: bytes,
+                });
+            }
+            continue;
+        }
+        let incoming_bytes = incoming_bytes.expect("checked above");
         let mut meta = serde_json::from_slice::<GraphMeta>(&local_bytes).map_err(|error| {
             crate::Error::Other(format!("parse local graph.json {path}: {error}"))
         })?;
@@ -429,104 +581,16 @@ fn project_graph_members(
             ids.sort();
             ids.dedup();
         }
-        let local_arc: std::sync::Arc<[u8]> = local_bytes.clone().into();
         let local_side = ObjectSide::Present(crate::sync::hash::content_md5(&local_bytes));
         let remote_side = ObjectSide::Present(crate::sync::hash::content_md5(&incoming_bytes));
-        let pending_record = pending.get(path);
-        if node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds
-            && node_ids == sorted_ids(&remote_meta.node_ids)
+        let remote_members_same = node_ids == sorted_ids(&remote_meta.node_ids)
             && edge_ids == sorted_ids(&remote_meta.edge_ids)
-            && embed_ids == sorted_ids(&remote_meta.embed_instance_ids)
-        {
-            if local_side.hash() == remote_side.hash() {
-                apply_verdict(
-                    plan,
-                    final_records,
-                    state,
-                    path,
-                    &rel,
-                    &ObjectVerdict::NoOp,
-                    live_root,
-                    &local_side,
-                    Some(&local_arc),
-                    known,
-                    pending_record,
-                    remote_record,
-                    Some(incoming_bytes.as_slice()),
-                    true,
-                )?;
-            } else {
-                // 成员相同但原始 hash 不同：派生字段差异，不写远端、不推进
-                // 共同基线；本地 graph 字节保持不变。
-                plan.noop.push(rel.clone());
-                if let Some(record) = pending_record {
-                    plan.settlements
-                        .push(mutation_fact(path, record, "superseded"));
-                }
-                plan.decisions.push(ObjectDecision {
-                    rel_path: rel.clone(),
-                    action: "noop",
-                    base_hash: known.get(path).cloned(),
-                    local_hash: local_side.hash().map(str::to_string),
-                    remote_hash: remote_side.hash().map(str::to_string),
-                    object_revision: pending_record.and_then(|record| record.object_revision),
-                    deletion_source: None,
-                    conflict_kind: None,
-                });
-                if let Some(record) = remote_record {
-                    final_records.insert(path.clone(), to_file_record(record));
-                }
-            }
-            continue;
-        }
+            && embed_ids == sorted_ids(&remote_meta.embed_instance_ids);
+        let local_members_same =
+            node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds;
 
-        // 最终成员等于本地：直接发布现有本地 graph 字节（例如远端仍是
-        // A+C，本地/最终是 A+B）；不要合成，也不提前确认基线。
-        if node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds {
-            apply_verdict(
-                plan,
-                final_records,
-                state,
-                path,
-                &rel,
-                &ObjectVerdict::PublishUpsert,
-                live_root,
-                &local_side,
-                Some(&local_arc),
-                known,
-                pending_record,
-                remote_record,
-                Some(incoming_bytes.as_slice()),
-                true,
-            )?;
-            continue;
-        }
-
-        // 最终成员等于远端：直接应用远端 graph 字节。
-        if node_ids == sorted_ids(&remote_meta.node_ids)
-            && edge_ids == sorted_ids(&remote_meta.edge_ids)
-            && embed_ids == sorted_ids(&remote_meta.embed_instance_ids)
-        {
-            apply_verdict(
-                plan,
-                final_records,
-                state,
-                path,
-                &rel,
-                &ObjectVerdict::ApplyRemoteUpsert,
-                live_root,
-                &local_side,
-                Some(&local_arc),
-                known,
-                pending_record,
-                remote_record,
-                Some(incoming_bytes.as_slice()),
-                true,
-            )?;
-            continue;
-        }
-
-        // 两侧都不同：生成一份最终成员投影，走 PublishUpsert 的发布/确认路径。
+        // 无论成员是否变化，都先把本轮对象增删应用到本地 GraphMeta，生成
+        // 本地索引与 revision；正常保存与同步共用同一份纯计算。
         let next_revision = meta
             .package_revision
             .max(remote_meta.package_revision)
@@ -535,39 +599,7 @@ fn project_graph_members(
         meta.edge_ids = edge_ids;
         meta.embed_instance_ids = embed_ids;
         let mut delta = crate::starmap::store::snapshot::GraphMetaDelta::default();
-        for object in &plan.uploads {
-            record_graph_member_change(
-                &mut delta,
-                object.rel_path.to_string_lossy().as_ref(),
-                true,
-            );
-        }
-        for action in &plan.content_actions {
-            match action {
-                CommitAction::Apply { rel_path, .. } => record_graph_member_change(
-                    &mut delta,
-                    rel_path.to_string_lossy().as_ref(),
-                    true,
-                ),
-                CommitAction::Delete { rel_path } => record_graph_member_change(
-                    &mut delta,
-                    rel_path.to_string_lossy().as_ref(),
-                    false,
-                ),
-            }
-        }
-        for path in &plan.publish_deletes {
-            record_graph_member_change(&mut delta, path.to_string_lossy().as_ref(), false);
-        }
-        for update in &plan.confirmations {
-            if update.content_hash.is_none() {
-                record_graph_member_change(
-                    &mut delta,
-                    update.rel_path.to_string_lossy().as_ref(),
-                    false,
-                );
-            }
-        }
+        collect_graph_member_changes(&mut delta, plan);
         let starmap_id = graph_meta_starmap_id(path).unwrap_or_default();
         let mut applied_bytes: HashMap<String, Vec<u8>> = HashMap::new();
         for action in &plan.content_actions {
@@ -601,9 +633,109 @@ fn project_graph_members(
         meta.package_revision = next_revision;
         meta.updated_at = crate::starmap::now_epoch();
         let bytes = serde_json::to_vec_pretty(&meta)?;
-        let synth_hash = crate::sync::hash::content_md5(&bytes);
-        let synth_side = ObjectSide::Present(synth_hash);
-        let synth_arc: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes.as_slice());
+        let projected_side = ObjectSide::Present(crate::sync::hash::content_md5(&bytes));
+        let projected_arc: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes.as_slice());
+        let pending_record = pending.get(path);
+        let local_changed = bytes != local_bytes;
+        if local_changed {
+            plan.content_actions.push(CommitAction::Apply {
+                rel_path: rel.clone(),
+                content: bytes.clone(),
+            });
+        }
+
+        if local_members_same && remote_members_same {
+            // 成员未变：只把本地派生索引/revision 落地；远端 graph 不重写。
+            if local_changed {
+                plan.noop.push(rel.clone());
+                if let Some(record) = pending_record {
+                    plan.settlements
+                        .push(mutation_fact(path, record, "superseded"));
+                }
+                plan.decisions.push(ObjectDecision {
+                    rel_path: rel.clone(),
+                    action: "noop",
+                    base_hash: known.get(path).cloned(),
+                    local_hash: projected_side.hash().map(str::to_string),
+                    remote_hash: remote_side.hash().map(str::to_string),
+                    object_revision: pending_record.and_then(|record| record.object_revision),
+                    deletion_source: None,
+                    conflict_kind: None,
+                });
+                if let Some(record) = remote_record {
+                    final_records.insert(path.clone(), to_file_record(record));
+                }
+            } else {
+                apply_verdict(
+                    plan,
+                    final_records,
+                    state,
+                    path,
+                    &rel,
+                    &ObjectVerdict::NoOp,
+                    live_root,
+                    &projected_side,
+                    Some(&projected_arc),
+                    known,
+                    pending_record,
+                    remote_record,
+                    Some(incoming_bytes.as_slice()),
+                    true,
+                )?;
+            }
+            continue;
+        }
+
+        // 最终成员等于本地：发布本轮投影后的本地 graph 字节。
+        if local_members_same {
+            apply_verdict(
+                plan,
+                final_records,
+                state,
+                path,
+                &rel,
+                &ObjectVerdict::PublishUpsert,
+                live_root,
+                &projected_side,
+                Some(&projected_arc),
+                known,
+                pending_record,
+                remote_record,
+                Some(incoming_bytes.as_slice()),
+                true,
+            )?;
+            continue;
+        }
+
+        // 最终成员等于远端：应用远端成员，但本地 revision/派生索引保留本轮
+        // 投影结果（远端 graph 的 revision 不覆盖本机）。
+        if remote_members_same {
+            apply_verdict(
+                plan,
+                final_records,
+                state,
+                path,
+                &rel,
+                &ObjectVerdict::ApplyRemoteUpsert,
+                live_root,
+                &projected_side,
+                Some(&projected_arc),
+                known,
+                pending_record,
+                remote_record,
+                Some(incoming_bytes.as_slice()),
+                true,
+            )?;
+            if local_changed {
+                plan.content_actions.push(CommitAction::Apply {
+                    rel_path: rel.clone(),
+                    content: bytes,
+                });
+            }
+            continue;
+        }
+
+        // 两侧都不同：发布投影后的最终成员视图。
         apply_verdict(
             plan,
             final_records,
@@ -612,20 +744,55 @@ fn project_graph_members(
             &rel,
             &ObjectVerdict::PublishUpsert,
             live_root,
-            &synth_side,
-            Some(&synth_arc),
+            &projected_side,
+            Some(&projected_arc),
             known,
             pending_record,
             remote_record,
             Some(incoming_bytes.as_slice()),
             true,
         )?;
-        plan.content_actions.push(CommitAction::Apply {
-            rel_path: rel,
-            content: bytes,
-        });
     }
     Ok(())
+}
+
+fn collect_graph_member_changes(
+    delta: &mut crate::starmap::store::snapshot::GraphMetaDelta,
+    plan: &CommitPlan,
+) {
+    for object in &plan.uploads {
+        record_graph_member_change(
+            delta,
+            object.rel_path.to_string_lossy().as_ref(),
+            true,
+        );
+    }
+    for action in &plan.content_actions {
+        match action {
+            CommitAction::Apply { rel_path, .. } => record_graph_member_change(
+                delta,
+                rel_path.to_string_lossy().as_ref(),
+                true,
+            ),
+            CommitAction::Delete { rel_path } => record_graph_member_change(
+                delta,
+                rel_path.to_string_lossy().as_ref(),
+                false,
+            ),
+        }
+    }
+    for path in &plan.publish_deletes {
+        record_graph_member_change(delta, path.to_string_lossy().as_ref(), false);
+    }
+    for update in &plan.confirmations {
+        if update.content_hash.is_none() {
+            record_graph_member_change(
+                delta,
+                update.rel_path.to_string_lossy().as_ref(),
+                false,
+            );
+        }
+    }
 }
 
 fn record_graph_member_change(
@@ -646,6 +813,24 @@ fn record_graph_member_change(
         changed_set.insert(id.to_string());
     } else {
         deleted_set.insert(id.to_string());
+    }
+}
+
+fn starmap_object_starmap_id(path: &str) -> Option<String> {
+    let path = path.replace('\\', "/");
+    let mut segments = path.split('/');
+    match (
+        segments.next(),
+        segments.next(),
+        segments.next(),
+        segments.next(),
+    ) {
+        (Some("starmaps"), Some(starmap_id), Some(kind), Some(_))
+            if starmap_id != "library" && matches!(kind, "nodes" | "edges" | "embeds") =>
+        {
+            Some(starmap_id.to_string())
+        }
+        _ => None,
     }
 }
 

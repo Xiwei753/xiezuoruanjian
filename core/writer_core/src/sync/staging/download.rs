@@ -93,7 +93,11 @@ pub(crate) fn stage_remote_changes(
     // 旧组独有对象，后续下载/裁决与正常对象完全一致。
     let migrated_manifest =
         if matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
-            crate::sync::app_data_group_catalog::migrate_legacy_library_group(provider, target)?
+            crate::sync::app_data_group_catalog::migrate_legacy_library_group(
+                provider,
+                target,
+                known_root,
+            )?
         } else {
             None
         };
