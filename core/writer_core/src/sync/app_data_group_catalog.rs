@@ -754,18 +754,18 @@ fn starmap_id_for_path(path: &str) -> Option<String> {
 /// 旧素材库组目录：`starmap:library` 的十六进制 storage key。
 const LEGACY_LIBRARY_GROUP_PREFIX: &str = "app/__groups__/starmap-6c696272617279";
 
-/// 旧 `starmap:library` 组树清理。
+/// 合并旧 `starmap:library` 与新 `starmap-index` 的 library 清单。
 ///
-/// 事故中旧、新组各有 203 个同 hash 对象；此时不需要复制正文，直接在新组
-/// 确认拥有对应版本后删除旧冗余路径。只有新组完全为空（无清单、无 library
-/// 对象）时才允许把旧组独有对象按版本迁入；新组已有清单/对象时不做覆盖，
-/// 留给现有对象比较处理，避免旧版本覆盖新版本。
+/// 迁移输入是两边 manifest 的并集：同内容直接去重；旧组独有且没有删除事实
+/// 的 upsert 迁入；版本不同时按 manifest 的真实修改/删除时间选择，新组已有
+/// 更新版本时不会被旧组覆盖。选中的旧 blob 用 `ReuseVersion` 复制到新组，
+/// 随后删除旧组冗余路径/清单/catalog；返回合并后的新组清单供本轮下载。
 pub(crate) fn migrate_legacy_library_group(
     provider: &dyn SyncProvider,
     target: &SyncTarget,
-) -> crate::Result<bool> {
+) -> crate::Result<Option<SyncManifest>> {
     if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
-        return Ok(false);
+        return Ok(None);
     }
     let new_prefix = target.remote_prefix.trim_end_matches('/');
     let catalog_snapshot = load_remote_app_data_group_catalog(provider)?;
@@ -778,103 +778,161 @@ pub(crate) fn migrate_legacy_library_group(
         .unwrap_or_else(|| LEGACY_LIBRARY_GROUP_PREFIX.to_string());
     let old_prefix = old_prefix.trim_end_matches('/');
     if old_prefix == "app" {
-        // 旧扁平布局不属于组路径迁移范围，保持只读。
-        return Ok(false);
+        return Ok(None);
     }
+    let old_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, old_prefix)?;
+    let Some(old_manifest) = old_manifest else {
+        return Ok(None);
+    };
+    let new_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, &target.remote_prefix)?;
+
     let old_entries = provider.list(old_prefix).map_err(crate::Error::from)?;
     if old_entries.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
-    let old_library: Vec<_> = old_entries
+    let old_versions: std::collections::BTreeMap<String, RemoteVersion> = old_entries
         .iter()
-        .filter(|entry| {
-            entry
-                .path
-                .trim_start_matches('/')
-                .starts_with("starmaps/library/")
-        })
-        .collect();
-    if old_library.is_empty() {
-        return Ok(false);
-    }
-
-    let new_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, &target.remote_prefix)?;
-    let new_entries = provider.list(new_prefix).map_err(crate::Error::from)?;
-    let new_versions: std::collections::BTreeMap<String, RemoteVersion> = new_entries
-        .into_iter()
         .filter(|entry| entry.path.starts_with("starmaps/library/"))
-        .map(|entry| (entry.path, entry.version))
+        .map(|entry| (entry.path.clone(), entry.version.clone()))
         .collect();
-    let new_empty = new_manifest.is_none() && new_versions.is_empty();
+
+    let mut merged: std::collections::BTreeMap<String, ManifestFileRecord> =
+        std::collections::BTreeMap::new();
+    let mut new_paths: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    if let Some(new_manifest) = &new_manifest {
+        for record in &new_manifest.files {
+            if AppDataGroup::StarmapIndex.owns_path(&record.path) {
+                merged.insert(record.path.clone(), record.clone());
+                new_paths.insert(record.path.clone());
+            }
+        }
+    }
+    let mut copy_old: Vec<(String, RemoteVersion)> = Vec::new();
+    let mut delete_old_paths: Vec<String> = Vec::new();
+    let mut delete_new_paths: Vec<String> = Vec::new();
+
+    for record in &old_manifest.files {
+        if !AppDataGroup::StarmapIndex.owns_path(&record.path) {
+            continue;
+        }
+        let path = record.path.clone();
+        match merged.get(&path) {
+            None => {
+                if record.op == "upsert" {
+                    if let Some(version) = old_versions.get(&path) {
+                        merged.insert(path.clone(), record.clone());
+                        copy_old.push((path.clone(), version.clone()));
+                    }
+                }
+            }
+            Some(new_record) => {
+                let old_time = record.deleted_at_ms.unwrap_or(record.updated_at_ms);
+                let new_time = new_record.deleted_at_ms.unwrap_or(new_record.updated_at_ms);
+                let same_upsert = record.op == "upsert"
+                    && new_record.op == "upsert"
+                    && record.content_hash == new_record.content_hash;
+                if !same_upsert && old_time > new_time {
+                    if record.op == "delete" {
+                        merged.insert(path.clone(), record.clone());
+                    } else if let Some(version) = old_versions.get(&path) {
+                        merged.insert(path.clone(), record.clone());
+                        copy_old.push((path.clone(), version.clone()));
+                    }
+                }
+                if new_paths.contains(&path) || merged.get(&path).is_some_and(|r| r.op == "upsert") {
+                    delete_old_paths.push(path.clone());
+                }
+                if merged.get(&path).is_some_and(|r| r.op == "delete")
+                    && new_paths.contains(&path)
+                {
+                    delete_new_paths.push(path.clone());
+                }
+            }
+        }
+        if record.op == "delete" && !new_paths.contains(&path) {
+            // 旧组删除事实不能变成新组业务删除；旧路径本身随迁移清理。
+            delete_old_paths.push(path);
+        }
+    }
+    for path in &new_paths {
+        if old_versions.contains_key(path) {
+            delete_old_paths.push(path.clone());
+        }
+    }
+    delete_old_paths.sort();
+    delete_old_paths.dedup();
 
     let mut mutations = Vec::new();
-    for entry in &old_library {
-        let rel = entry.path.trim_start_matches('/');
-        if let Some(new_version) = new_versions.get(rel) {
-            if new_version == &entry.version
-                || remote_content_equal(
-                    provider,
-                    &format!("{old_prefix}/{rel}"),
-                    &format!("{new_prefix}/{rel}"),
-                )?
-            {
-                mutations.push(BatchMutation::Delete {
-                    path: format!("{old_prefix}/{rel}"),
-                });
-                continue;
-            }
-            // 新组已有不同版本：不覆盖，交给正常对象比较。
-            return Ok(false);
-        }
-        if !new_empty {
-            // 新组已有清单或对象但缺少该路径：不能判断谁更新，保持旧组原样。
-            return Ok(false);
-        }
+    for (path, version) in &copy_old {
         mutations.push(BatchMutation::ReuseVersion {
-            path: format!("{new_prefix}/{rel}"),
-            version: entry.version.clone(),
-        });
-        mutations.push(BatchMutation::Delete {
-            path: format!("{old_prefix}/{rel}"),
+            path: format!("{new_prefix}/{path}"),
+            version: version.clone(),
         });
     }
-
-    // 旧组清单/状态不能跟着复制；确认 library 对象全部处理后再删。
+    for path in &delete_old_paths {
+        mutations.push(BatchMutation::Delete {
+            path: format!("{old_prefix}/{path}"),
+        });
+    }
+    for path in &delete_new_paths {
+        mutations.push(BatchMutation::Delete {
+            path: format!("{new_prefix}/{path}"),
+        });
+    }
     for entry in &old_entries {
-        let rel = entry.path.trim_start_matches('/');
-        if rel.starts_with("app-meta/sync/") {
+        if entry.path.starts_with("app-meta/sync/") {
             mutations.push(BatchMutation::Delete {
-                path: format!("{old_prefix}/{rel}"),
+                path: format!("{old_prefix}/{}", entry.path),
             });
         }
     }
+
     if provider.capabilities().batch {
         provider
             .commit_batch(&mutations, "sujian: migrate legacy starmap library group")
             .map_err(crate::Error::from)?;
     } else {
-        for mutation in &mutations {
-            match mutation {
-                BatchMutation::ReuseVersion { path, .. } => {
-                    let old_path = path.replacen(new_prefix, old_prefix, 1);
-                    let Some(object) = provider.read(&old_path).map_err(crate::Error::from)? else {
-                        continue;
-                    };
-                    provider
-                        .write(path, &object.content, WritePrecondition::Unconditional)
-                        .map_err(crate::Error::from)?;
-                }
-                BatchMutation::Delete { path } => {
-                    provider
-                        .delete(path, DeletePrecondition::Unconditional)
-                        .map_err(crate::Error::from)?;
-                }
-                _ => {}
+        for (path, _) in &copy_old {
+            let old_path = format!("{old_prefix}/{path}");
+            let Some(object) = provider.read(&old_path).map_err(crate::Error::from)? else {
+                continue;
+            };
+            provider
+                .write(
+                    &format!("{new_prefix}/{path}"),
+                    &object.content,
+                    WritePrecondition::Unconditional,
+                )
+                .map_err(crate::Error::from)?;
+        }
+        for path in &delete_old_paths {
+            provider
+                .delete(
+                    &format!("{old_prefix}/{path}"),
+                    DeletePrecondition::Unconditional,
+                )
+                .map_err(crate::Error::from)?;
+        }
+        for path in &delete_new_paths {
+            provider
+                .delete(
+                    &format!("{new_prefix}/{path}"),
+                    DeletePrecondition::Unconditional,
+                )
+                .map_err(crate::Error::from)?;
+        }
+        for entry in &old_entries {
+            if entry.path.starts_with("app-meta/sync/") {
+                provider
+                    .delete(
+                        &format!("{old_prefix}/{}", entry.path),
+                        DeletePrecondition::Unconditional,
+                    )
+                    .map_err(crate::Error::from)?;
             }
         }
     }
 
-    // catalog 存在时才归并记录；写入失败必须返回，不能静默吞掉。
     if catalog_snapshot.catalog_present {
         let mut snapshot = catalog_snapshot;
         snapshot
@@ -884,23 +942,9 @@ pub(crate) fn migrate_legacy_library_group(
         snapshot.catalog.upsert_tree(&AppDataGroup::StarmapIndex);
         write_remote_app_data_group_catalog_once(provider, &snapshot)?;
     }
-    Ok(true)
-}
-
-/// 两个远端路径内容是否完全一致；版本相同直接短路，否则读回比较 MD5。
-fn remote_content_equal(
-    provider: &dyn SyncProvider,
-    old_path: &str,
-    new_path: &str,
-) -> crate::Result<bool> {
-    let Some(old) = provider.read(old_path).map_err(crate::Error::from)? else {
-        return Ok(false);
-    };
-    let Some(new) = provider.read(new_path).map_err(crate::Error::from)? else {
-        return Ok(false);
-    };
-    Ok(crate::sync::hash::content_md5(&old.content)
-        == crate::sync::hash::content_md5(&new.content))
+    Ok(Some(SyncManifest {
+        files: merged.into_values().collect(),
+    }))
 }
 
 /// Resolve the source prefix selected for one group by the catalog.

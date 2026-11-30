@@ -89,14 +89,20 @@ pub(crate) fn stage_remote_changes(
     staging_root: &Path,
 ) -> Result<RemoteStageOutcome> {
     let (known, pending_take_remote) = load_known_files(known_root, target)?;
-    // 先把旧 starmap:library 组树按版本迁到 starmap-index；这是组路径
-    // 迁移，不是对象删除，之后面前的新组索引才完整。
-    if matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
-        crate::sync::app_data_group_catalog::migrate_legacy_library_group(provider, target)?;
-    }
+    // 先把旧 starmap:library 清单并入新组迁移输入；返回的合并清单包含
+    // 旧组独有对象，后续下载/裁决与正常对象完全一致。
+    let migrated_manifest =
+        if matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
+            crate::sync::app_data_group_catalog::migrate_legacy_library_group(provider, target)?
+        } else {
+            None
+        };
     let mut outcome = RemoteStageOutcome::default();
 
-    let remote_manifest = read_remote_index(provider, target)?;
+    let remote_manifest = match migrated_manifest {
+        Some(manifest) => Some(manifest),
+        None => read_remote_index(provider, target)?,
+    };
     let mut records: BTreeMap<String, ManifestFileRecord> = BTreeMap::new();
     let has_index = remote_manifest.is_some();
 

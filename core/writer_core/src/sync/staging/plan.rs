@@ -253,7 +253,6 @@ pub(crate) fn compute(
         if graph_meta_starmap_id(&path).is_some()
             && local_bytes.is_some()
             && incoming_bytes.is_some()
-            && !pending_take_remote.contains(&path)
         {
             deferred_graphs.push(path.clone());
             continue;
@@ -359,12 +358,13 @@ fn project_graph_members(
         let (Some(local_bytes), Some(incoming_bytes)) = (local_bytes, incoming_bytes) else {
             continue;
         };
-        let (Ok(mut meta), Ok(remote_meta)) = (
-            serde_json::from_slice::<GraphMeta>(&local_bytes),
-            serde_json::from_slice::<GraphMeta>(&incoming_bytes),
-        ) else {
-            continue;
-        };
+        let mut meta = serde_json::from_slice::<GraphMeta>(&local_bytes).map_err(|error| {
+            crate::Error::Other(format!("parse local graph.json {path}: {error}"))
+        })?;
+        let remote_meta =
+            serde_json::from_slice::<GraphMeta>(&incoming_bytes).map_err(|error| {
+                crate::Error::Other(format!("parse remote graph.json {path}: {error}"))
+            })?;
         let remote_record = remote_records.get(path);
         let mut node_ids = meta.node_ids.clone();
         let mut edge_ids = meta.edge_ids.clone();
@@ -404,26 +404,83 @@ fn project_graph_members(
             ids.sort();
             ids.dedup();
         }
-        if node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds {
-            plan.noop.push(rel.clone());
-            plan.decisions.push(ObjectDecision {
-                rel_path: rel.clone(),
-                action: "noop",
-                base_hash: known.get(path).cloned(),
-                local_hash: Some(crate::sync::hash::content_md5(&local_bytes)),
-                remote_hash: remote_record
-                    .map(|record| record.content_hash.clone())
-                    .or_else(|| Some(crate::sync::hash::content_md5(&incoming_bytes))),
-                object_revision: None,
-                deletion_source: None,
-                conflict_kind: None,
-            });
-            if let Some(record) = remote_record {
-                final_records.insert(path.clone(), to_file_record(record));
+        let local_side = ObjectSide::Present(crate::sync::hash::content_md5(&local_bytes));
+        let remote_side = ObjectSide::Present(crate::sync::hash::content_md5(&incoming_bytes));
+        let pending = ledger.get(path);
+        if node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds
+            && node_ids == sorted_ids(&remote_meta.node_ids)
+            && edge_ids == sorted_ids(&remote_meta.edge_ids)
+            && embed_ids == sorted_ids(&remote_meta.embed_instance_ids)
+        {
+            apply_verdict(
+                plan,
+                final_records,
+                state,
+                path,
+                &rel,
+                &ObjectVerdict::NoOp,
+                live_root,
+                &local_side,
+                local_bytes.as_ref(),
+                known,
+                pending,
+                remote_record,
+                incoming_bytes.as_deref(),
+                true,
+            )?;
+            if let Some(record) = pending {
+                plan.settlements.push(mutation_fact(path, record, "superseded"));
             }
             continue;
         }
 
+        // 最终成员等于本地：直接发布现有本地 graph 字节（例如远端仍是
+        // A+C，本地/最终是 A+B）；不要合成，也不提前确认基线。
+        if node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds {
+            apply_verdict(
+                plan,
+                final_records,
+                state,
+                path,
+                &rel,
+                &ObjectVerdict::PublishUpsert,
+                live_root,
+                &local_side,
+                local_bytes.as_ref(),
+                known,
+                pending,
+                remote_record,
+                incoming_bytes.as_deref(),
+                true,
+            )?;
+            continue;
+        }
+
+        // 最终成员等于远端：直接应用远端 graph 字节。
+        if node_ids == sorted_ids(&remote_meta.node_ids)
+            && edge_ids == sorted_ids(&remote_meta.edge_ids)
+            && embed_ids == sorted_ids(&remote_meta.embed_instance_ids)
+        {
+            apply_verdict(
+                plan,
+                final_records,
+                state,
+                path,
+                &rel,
+                &ObjectVerdict::ApplyRemoteUpsert,
+                live_root,
+                &remote_side,
+                local_bytes.as_ref(),
+                known,
+                pending,
+                remote_record,
+                incoming_bytes.as_deref(),
+                true,
+            )?;
+            continue;
+        }
+
+        // 两侧都不同：生成一份最终成员投影，走 PublishUpsert 的发布/确认路径。
         let next_revision = meta
             .package_revision
             .max(remote_meta.package_revision)
@@ -437,8 +494,7 @@ fn project_graph_members(
         meta.node_revisions.retain(|id, _| node_id_set.contains(id));
         meta.edge_revisions.retain(|id, _| edge_id_set.contains(id));
         meta.embed_revisions.retain(|id, _| embed_id_set.contains(id));
-        let node_ids_for_rev = meta.node_ids.clone();
-        for id in &node_ids_for_rev {
+        for id in &node_id_set {
             let revision = added_revision
                 .get(id)
                 .copied()
@@ -447,69 +503,59 @@ fn project_graph_members(
             let entry = meta.node_revisions.entry(id.clone()).or_insert(0);
             *entry = (*entry).max(revision);
         }
-        let edge_ids_for_rev = meta.edge_ids.clone();
-        for id in &edge_ids_for_rev {
-            let revision = remote_meta.edge_revisions.get(id).copied().unwrap_or(next_revision);
+        for id in &edge_id_set {
+            let revision = remote_meta
+                .edge_revisions
+                .get(id)
+                .copied()
+                .unwrap_or(next_revision);
             let entry = meta.edge_revisions.entry(id.clone()).or_insert(0);
             *entry = (*entry).max(revision);
         }
-        let embed_ids_for_rev = meta.embed_instance_ids.clone();
-        for id in &embed_ids_for_rev {
-            let revision = remote_meta.embed_revisions.get(id).copied().unwrap_or(next_revision);
+        for id in &embed_id_set {
+            let revision = remote_meta
+                .embed_revisions
+                .get(id)
+                .copied()
+                .unwrap_or(next_revision);
             let entry = meta.embed_revisions.entry(id.clone()).or_insert(0);
             *entry = (*entry).max(revision);
         }
         meta.package_revision = next_revision;
         meta.updated_at = crate::starmap::now_epoch();
         let bytes = serde_json::to_vec_pretty(&meta)?;
-        let hash = crate::sync::hash::content_md5(&bytes);
-        let pending = ledger.get(path);
+        let synth_hash = crate::sync::hash::content_md5(&bytes);
+        let synth_side = ObjectSide::Present(synth_hash);
+        let synth_arc: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes.as_slice());
+        apply_verdict(
+            plan,
+            final_records,
+            state,
+            path,
+            &rel,
+            &ObjectVerdict::PublishUpsert,
+            live_root,
+            &synth_side,
+            Some(&synth_arc),
+            known,
+            pending,
+            remote_record,
+            incoming_bytes.as_deref(),
+            true,
+        )?;
         plan.content_actions.push(CommitAction::Apply {
-            rel_path: rel.clone(),
-            content: bytes.clone(),
-        });
-        plan.uploads.push(PublishObject {
-            rel_path: rel.clone(),
-            content: std::sync::Arc::from(bytes.as_slice()),
-            base_hash: known.get(path).cloned(),
-            final_hash: hash.clone(),
-            mutation_seq: pending.map(|record| record.seq).unwrap_or(0),
-            updated_at_ms: pending
-                .map(|record| record.updated_at_ms)
-                .unwrap_or_else(|| chrono::Utc::now().timestamp_millis()),
-            deleted_at_ms: None,
-            transaction_id: pending
-                .map(|record| record.transaction_id.clone())
-                .unwrap_or_default(),
-        });
-        plan.confirmations.push(BaselineUpdate {
-            rel_path: rel.clone(),
-            content_hash: Some(hash.clone()),
-        });
-        final_records.insert(
-            path.clone(),
-            ManifestFileRecord {
-                path: path.clone(),
-                content_hash: hash,
-                updated_at_ms: chrono::Utc::now().timestamp_millis(),
-                deleted_at_ms: None,
-                device_id: state.device_id.clone(),
-                op: "upsert".to_string(),
-                schema_version: 1,
-            },
-        );
-        plan.decisions.push(ObjectDecision {
-            rel_path: rel.clone(),
-            action: "graph_projected",
-            base_hash: known.get(path).cloned(),
-            local_hash: Some(crate::sync::hash::content_md5(&local_bytes)),
-            remote_hash: remote_record.map(|record| record.content_hash.clone()),
-            object_revision: Some(next_revision),
-            deletion_source: None,
-            conflict_kind: None,
+            rel_path: rel,
+            content: bytes,
         });
     }
     Ok(())
+}
+
+fn sorted_ids(ids: &[String]) -> Vec<String> {
+    let mut sorted = ids.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    sorted
 }
 
 fn member_kind_and_id(path: &str) -> Option<(&'static str, &str)> {
