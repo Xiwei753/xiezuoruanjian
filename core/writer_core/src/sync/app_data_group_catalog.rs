@@ -822,6 +822,7 @@ pub(crate) fn migrate_legacy_library_group(
                     if let Some(version) = old_versions.get(&path) {
                         merged.insert(path.clone(), record.clone());
                         copy_old.push((path.clone(), version.clone()));
+                        delete_old_paths.push(path.clone());
                     }
                 }
             }
@@ -831,7 +832,9 @@ pub(crate) fn migrate_legacy_library_group(
                 let same_upsert = record.op == "upsert"
                     && new_record.op == "upsert"
                     && record.content_hash == new_record.content_hash;
-                if !same_upsert && old_time > new_time {
+                // 旧组墓碑是错误分组产生的逻辑删除，不能覆盖新组有效 upsert。
+                let old_tombstone = record.op == "delete" && new_record.op == "upsert";
+                if !same_upsert && !old_tombstone && old_time > new_time {
                     if record.op == "delete" {
                         merged.insert(path.clone(), record.clone());
                     } else if let Some(version) = old_versions.get(&path) {
@@ -843,7 +846,7 @@ pub(crate) fn migrate_legacy_library_group(
                     delete_old_paths.push(path.clone());
                 }
                 if merged.get(&path).is_some_and(|r| r.op == "delete")
-                    && new_paths.contains(&path)
+                    && new_record.op == "upsert"
                 {
                     delete_new_paths.push(path.clone());
                 }
@@ -861,6 +864,7 @@ pub(crate) fn migrate_legacy_library_group(
     }
     delete_old_paths.sort();
     delete_old_paths.dedup();
+    delete_old_paths.retain(|path| old_versions.contains_key(path));
 
     let mut mutations = Vec::new();
     for (path, version) in &copy_old {

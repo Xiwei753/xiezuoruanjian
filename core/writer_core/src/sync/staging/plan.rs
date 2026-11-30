@@ -29,7 +29,7 @@ use super::run::StagingRun;
 pub(crate) fn compute(
     run: &StagingRun,
     live_root: &Path,
-    ledger: &HashMap<String, crate::sync::local_mutations::LocalMutationRecord>,
+    pending: &HashMap<String, crate::sync::local_mutations::LocalMutationRecord>,
 ) -> Result<CommitPlan> {
     let group = run.app_group().cloned();
     let staging_root = run.staging_root();
@@ -280,10 +280,10 @@ pub(crate) fn compute(
         &mut final_records,
         &deferred_graphs,
         live_root,
-        staging_root,
+        &staging_root,
         &state,
         &known,
-        &ledger,
+        &pending,
         &remote_records,
     )?;
 
@@ -346,7 +346,7 @@ fn project_graph_members(
     staging_root: &Path,
     state: &SyncState,
     known: &HashMap<String, String>,
-    ledger: &HashMap<String, crate::sync::local_mutations::LocalMutationRecord>,
+    pending: &HashMap<String, crate::sync::local_mutations::LocalMutationRecord>,
     remote_records: &HashMap<String, ManifestRecord>,
 ) -> Result<()> {
     use crate::starmap::store::meta::GraphMeta;
@@ -404,32 +404,53 @@ fn project_graph_members(
             ids.sort();
             ids.dedup();
         }
+        let local_arc: std::sync::Arc<[u8]> = local_bytes.clone().into();
         let local_side = ObjectSide::Present(crate::sync::hash::content_md5(&local_bytes));
         let remote_side = ObjectSide::Present(crate::sync::hash::content_md5(&incoming_bytes));
-        let pending = ledger.get(path);
+        let pending_record = pending.get(path);
         if node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds
             && node_ids == sorted_ids(&remote_meta.node_ids)
             && edge_ids == sorted_ids(&remote_meta.edge_ids)
             && embed_ids == sorted_ids(&remote_meta.embed_instance_ids)
         {
-            apply_verdict(
-                plan,
-                final_records,
-                state,
-                path,
-                &rel,
-                &ObjectVerdict::NoOp,
-                live_root,
-                &local_side,
-                local_bytes.as_ref(),
-                known,
-                pending,
-                remote_record,
-                incoming_bytes.as_deref(),
-                true,
-            )?;
-            if let Some(record) = pending {
-                plan.settlements.push(mutation_fact(path, record, "superseded"));
+            if local_side.hash() == remote_side.hash() {
+                apply_verdict(
+                    plan,
+                    final_records,
+                    state,
+                    path,
+                    &rel,
+                    &ObjectVerdict::NoOp,
+                    live_root,
+                    &local_side,
+                    Some(&local_arc),
+                    known,
+                    pending_record,
+                    remote_record,
+                    Some(incoming_bytes.as_slice()),
+                    true,
+                )?;
+            } else {
+                // 成员相同但原始 hash 不同：派生字段差异，不写远端、不推进
+                // 共同基线；本地 graph 字节保持不变。
+                plan.noop.push(rel.clone());
+                if let Some(record) = pending_record {
+                    plan.settlements
+                        .push(mutation_fact(path, record, "superseded"));
+                }
+                plan.decisions.push(ObjectDecision {
+                    rel_path: rel.clone(),
+                    action: "noop",
+                    base_hash: known.get(path).cloned(),
+                    local_hash: local_side.hash().map(str::to_string),
+                    remote_hash: remote_side.hash().map(str::to_string),
+                    object_revision: pending_record.and_then(|record| record.object_revision),
+                    deletion_source: None,
+                    conflict_kind: None,
+                });
+                if let Some(record) = remote_record {
+                    final_records.insert(path.clone(), to_file_record(record));
+                }
             }
             continue;
         }
@@ -446,11 +467,11 @@ fn project_graph_members(
                 &ObjectVerdict::PublishUpsert,
                 live_root,
                 &local_side,
-                local_bytes.as_ref(),
+                Some(&local_arc),
                 known,
-                pending,
+                pending_record,
                 remote_record,
-                incoming_bytes.as_deref(),
+                Some(incoming_bytes.as_slice()),
                 true,
             )?;
             continue;
@@ -469,12 +490,12 @@ fn project_graph_members(
                 &rel,
                 &ObjectVerdict::ApplyRemoteUpsert,
                 live_root,
-                &remote_side,
-                local_bytes.as_ref(),
+                &local_side,
+                Some(&local_arc),
                 known,
-                pending,
+                pending_record,
                 remote_record,
-                incoming_bytes.as_deref(),
+                Some(incoming_bytes.as_slice()),
                 true,
             )?;
             continue;
@@ -538,9 +559,9 @@ fn project_graph_members(
             &synth_side,
             Some(&synth_arc),
             known,
-            pending,
+            pending_record,
             remote_record,
-            incoming_bytes.as_deref(),
+            Some(incoming_bytes.as_slice()),
             true,
         )?;
         plan.content_actions.push(CommitAction::Apply {
