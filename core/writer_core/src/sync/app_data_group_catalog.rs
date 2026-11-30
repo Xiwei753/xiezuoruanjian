@@ -752,14 +752,14 @@ fn starmap_id_for_path(path: &str) -> Option<String> {
 }
 
 /// 旧素材库组目录：`starmap:library` 的十六进制 storage key。
-const LEGACY_LIBRARY_GROUP_PREFIX: &str =
-    "app/__groups__/starmap-6c696272617279";
+const LEGACY_LIBRARY_GROUP_PREFIX: &str = "app/__groups__/starmap-6c696272617279";
 
-/// 一次性把旧 `starmap:library` 组树迁到 `starmap-index`。
+/// 旧 `starmap:library` 组树清理。
 ///
-/// 两组是同一批 `starmaps/library/**` 对象的重复存放：按相对路径和版本
-/// 复用已有 blob，不重传正文；新组确认拥有后再删除旧组对象、旧清单和旧
-/// catalog 记录。这是组路径迁移，不产生业务对象 tombstone。
+/// 事故中旧、新组各有 203 个同 hash 对象；此时不需要复制正文，直接在新组
+/// 确认拥有对应版本后删除旧冗余路径。只有新组完全为空（无清单、无 library
+/// 对象）时才允许把旧组独有对象按版本迁入；新组已有清单/对象时不做覆盖，
+/// 留给现有对象比较处理，避免旧版本覆盖新版本。
 pub(crate) fn migrate_legacy_library_group(
     provider: &dyn SyncProvider,
     target: &SyncTarget,
@@ -768,11 +768,24 @@ pub(crate) fn migrate_legacy_library_group(
         return Ok(false);
     }
     let new_prefix = target.remote_prefix.trim_end_matches('/');
-    let old_entries = provider.list(LEGACY_LIBRARY_GROUP_PREFIX).map_err(crate::Error::from)?;
+    let catalog_snapshot = load_remote_app_data_group_catalog(provider)?;
+    let old_prefix = catalog_snapshot
+        .catalog
+        .groups
+        .iter()
+        .find(|record| record.group_id == "starmap:library")
+        .map(|record| group_source_prefix(record, &AppDataGroup::StarmapIndex))
+        .unwrap_or_else(|| LEGACY_LIBRARY_GROUP_PREFIX.to_string());
+    let old_prefix = old_prefix.trim_end_matches('/');
+    if old_prefix == "app" {
+        // 旧扁平布局不属于组路径迁移范围，保持只读。
+        return Ok(false);
+    }
+    let old_entries = provider.list(old_prefix).map_err(crate::Error::from)?;
     if old_entries.is_empty() {
         return Ok(false);
     }
-    let library_entries: Vec<_> = old_entries
+    let old_library: Vec<_> = old_entries
         .iter()
         .filter(|entry| {
             entry
@@ -781,27 +794,57 @@ pub(crate) fn migrate_legacy_library_group(
                 .starts_with("starmaps/library/")
         })
         .collect();
-    if library_entries.is_empty() {
+    if old_library.is_empty() {
         return Ok(false);
     }
 
+    let new_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, &target.remote_prefix)?;
+    let new_entries = provider.list(new_prefix).map_err(crate::Error::from)?;
+    let new_versions: std::collections::BTreeMap<String, RemoteVersion> = new_entries
+        .into_iter()
+        .filter(|entry| entry.path.starts_with("starmaps/library/"))
+        .map(|entry| (entry.path, entry.version))
+        .collect();
+    let new_empty = new_manifest.is_none() && new_versions.is_empty();
+
     let mut mutations = Vec::new();
-    for entry in &library_entries {
+    for entry in &old_library {
         let rel = entry.path.trim_start_matches('/');
+        if let Some(new_version) = new_versions.get(rel) {
+            if new_version == &entry.version
+                || remote_content_equal(
+                    provider,
+                    &format!("{old_prefix}/{rel}"),
+                    &format!("{new_prefix}/{rel}"),
+                )?
+            {
+                mutations.push(BatchMutation::Delete {
+                    path: format!("{old_prefix}/{rel}"),
+                });
+                continue;
+            }
+            // 新组已有不同版本：不覆盖，交给正常对象比较。
+            return Ok(false);
+        }
+        if !new_empty {
+            // 新组已有清单或对象但缺少该路径：不能判断谁更新，保持旧组原样。
+            return Ok(false);
+        }
         mutations.push(BatchMutation::ReuseVersion {
             path: format!("{new_prefix}/{rel}"),
             version: entry.version.clone(),
         });
         mutations.push(BatchMutation::Delete {
-            path: format!("{LEGACY_LIBRARY_GROUP_PREFIX}/{rel}"),
+            path: format!("{old_prefix}/{rel}"),
         });
     }
-    // 旧组的引擎清单/状态不能跟着复制；确认新组拥有对象后一并删掉。
+
+    // 旧组清单/状态不能跟着复制；确认 library 对象全部处理后再删。
     for entry in &old_entries {
         let rel = entry.path.trim_start_matches('/');
         if rel.starts_with("app-meta/sync/") {
             mutations.push(BatchMutation::Delete {
-                path: format!("{LEGACY_LIBRARY_GROUP_PREFIX}/{rel}"),
+                path: format!("{old_prefix}/{rel}"),
             });
         }
     }
@@ -810,54 +853,54 @@ pub(crate) fn migrate_legacy_library_group(
             .commit_batch(&mutations, "sujian: migrate legacy starmap library group")
             .map_err(crate::Error::from)?;
     } else {
-        // 无 batch 的 Provider 退化为逐对象迁移；顺序仍是先复制后删旧。
-        for entry in &library_entries {
-            let rel = entry.path.trim_start_matches('/');
-            let old_path = format!("{LEGACY_LIBRARY_GROUP_PREFIX}/{rel}");
-            let Some(object) = provider.read(&old_path).map_err(crate::Error::from)? else {
-                continue;
-            };
-            provider
-                .write(
-                    &format!("{new_prefix}/{rel}"),
-                    &object.content,
-                    WritePrecondition::Unconditional,
-                )
-                .map_err(crate::Error::from)?;
-        }
-        for entry in &old_entries {
-            let rel = entry.path.trim_start_matches('/');
-            provider
-                .delete(
-                    &format!("{LEGACY_LIBRARY_GROUP_PREFIX}/{rel}"),
-                    DeletePrecondition::Unconditional,
-                )
-                .map_err(crate::Error::from)?;
-        }
-    }
-
-    // catalog 存在时把旧记录归并到 starmap_index；没有 catalog 时旧清单
-    // 继续作为迁移输入，下次同步再收敛。
-    if let Ok(mut snapshot) = load_remote_app_data_group_catalog(provider) {
-        if snapshot.catalog_present {
-            let before = snapshot.catalog.groups.len();
-            snapshot
-                .catalog
-                .groups
-                .retain(|record| record.group_id != "starmap:library");
-            let group = AppDataGroup::StarmapIndex;
-            snapshot.catalog.upsert_tree(&group);
-            if snapshot.catalog.groups.len() != before
-                || snapshot
-                    .catalog
-                    .record(&group)
-                    .is_some_and(|record| record.tree_snapshot)
-            {
-                let _ = write_remote_app_data_group_catalog_once(provider, &snapshot);
+        for mutation in &mutations {
+            match mutation {
+                BatchMutation::ReuseVersion { path, .. } => {
+                    let old_path = path.replacen(new_prefix, old_prefix, 1);
+                    let Some(object) = provider.read(&old_path).map_err(crate::Error::from)? else {
+                        continue;
+                    };
+                    provider
+                        .write(path, &object.content, WritePrecondition::Unconditional)
+                        .map_err(crate::Error::from)?;
+                }
+                BatchMutation::Delete { path } => {
+                    provider
+                        .delete(path, DeletePrecondition::Unconditional)
+                        .map_err(crate::Error::from)?;
+                }
+                _ => {}
             }
         }
     }
+
+    // catalog 存在时才归并记录；写入失败必须返回，不能静默吞掉。
+    if catalog_snapshot.catalog_present {
+        let mut snapshot = catalog_snapshot;
+        snapshot
+            .catalog
+            .groups
+            .retain(|record| record.group_id != "starmap:library");
+        snapshot.catalog.upsert_tree(&AppDataGroup::StarmapIndex);
+        write_remote_app_data_group_catalog_once(provider, &snapshot)?;
+    }
     Ok(true)
+}
+
+/// 两个远端路径内容是否完全一致；版本相同直接短路，否则读回比较 MD5。
+fn remote_content_equal(
+    provider: &dyn SyncProvider,
+    old_path: &str,
+    new_path: &str,
+) -> crate::Result<bool> {
+    let Some(old) = provider.read(old_path).map_err(crate::Error::from)? else {
+        return Ok(false);
+    };
+    let Some(new) = provider.read(new_path).map_err(crate::Error::from)? else {
+        return Ok(false);
+    };
+    Ok(crate::sync::hash::content_md5(&old.content)
+        == crate::sync::hash::content_md5(&new.content))
 }
 
 /// Resolve the source prefix selected for one group by the catalog.

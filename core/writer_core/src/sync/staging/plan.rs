@@ -165,6 +165,7 @@ pub(crate) fn compute(
     final_records.retain(|path, _| !is_engine_path(path, group.as_ref()));
 
     let delete_intent = run.delete_intent();
+    let mut deferred_graphs = Vec::new();
     for path in paths {
         let path = crate::sync::path::ValidatedSyncPath::new(&path)?
             .as_str()
@@ -247,30 +248,14 @@ pub(crate) fn compute(
         } else {
             compare_object(&base_side, &local_side, &remote_side)
         };
-        // graph.json 的成员集合没变时，派生字段（revision map、关系索引、
-        // packageRevision）不构成用户内容变更：保持原 graph 字节，不重写、
-        // 不推进基线，也不产生新的 commit。
+        // graph.json 不作为独立业务冲突：等本轮节点/边/嵌入对象决议完成后，
+        // 由它们的最终成员增删一次性投影出 graph。显式 take_remote 仍走原裁决。
         if graph_meta_starmap_id(&path).is_some()
-            && pending_record.is_none()
+            && local_bytes.is_some()
+            && incoming_bytes.is_some()
             && !pending_take_remote.contains(&path)
-            && graph_member_sets_equal(local_bytes.as_deref(), incoming_bytes.as_deref())
         {
-            plan.noop.push(rel.clone());
-            plan.decisions.push(ObjectDecision {
-                rel_path: rel.clone(),
-                action: "noop",
-                base_hash: known.get(&path).cloned(),
-                local_hash: local_side.hash().map(str::to_string),
-                remote_hash: remote_record
-                    .filter(|record| record.op != "delete" && !record.content_hash.is_empty())
-                    .map(|record| record.content_hash.clone()),
-                object_revision: pending_record.and_then(|record| record.object_revision),
-                deletion_source: None,
-                conflict_kind: None,
-            });
-            if let Some(record) = remote_record {
-                final_records.insert(path.clone(), to_file_record(record));
-            }
+            deferred_graphs.push(path.clone());
             continue;
         }
         apply_verdict(
@@ -290,6 +275,18 @@ pub(crate) fn compute(
             remote_index_available,
         )?;
     }
+
+    project_graph_members(
+        &mut plan,
+        &mut final_records,
+        &deferred_graphs,
+        live_root,
+        staging_root,
+        &state,
+        &known,
+        &ledger,
+        &remote_records,
+    )?;
 
     // 6. 最终对象索引：只写与本机事实不同的内容寻址对象/索引/根，
     //    与正文、state 在同一个 SaveTransaction 里原子提交。
@@ -336,36 +333,198 @@ fn graph_meta_starmap_id(path: &str) -> Option<&str> {
     }
 }
 
-/// graph.json 的成员集合是否相同（链接成员是 annotations 派生缓存，不参与）。
-fn graph_member_sets_equal(local: Option<&[u8]>, incoming: Option<&[u8]>) -> bool {
+/// 按本轮节点/边/嵌入的最终决议，一次性投影 graph 成员。
+///
+/// graph 不是独立业务对象：成员集合来自对象文件事实（本地/远端）和本轮
+/// upsert/delete 决议；派生字段差异、revision map 不制造冲突。只有成员集合
+/// 真正变化时才生成一份最终 bytes/hash，同时用于落盘、清单和发布。
+#[allow(clippy::too_many_arguments)]
+fn project_graph_members(
+    plan: &mut CommitPlan,
+    final_records: &mut BTreeMap<String, ManifestFileRecord>,
+    graph_paths: &[String],
+    live_root: &Path,
+    staging_root: &Path,
+    state: &SyncState,
+    known: &HashMap<String, String>,
+    ledger: &HashMap<String, crate::sync::local_mutations::LocalMutationRecord>,
+    remote_records: &HashMap<String, ManifestRecord>,
+) -> Result<()> {
     use crate::starmap::store::meta::GraphMeta;
-    let (Some(local), Some(incoming)) = (local, incoming) else {
-        return false;
-    };
-    let (Ok(local), Ok(incoming)) = (
-        serde_json::from_slice::<GraphMeta>(local),
-        serde_json::from_slice::<GraphMeta>(incoming),
-    ) else {
-        return false;
-    };
-    let mut local_nodes = local.node_ids;
-    let mut incoming_nodes = incoming.node_ids;
-    let mut local_edges = local.edge_ids;
-    let mut incoming_edges = incoming.edge_ids;
-    let mut local_embeds = local.embed_instance_ids;
-    let mut incoming_embeds = incoming.embed_instance_ids;
-    for ids in [
-        &mut local_nodes,
-        &mut incoming_nodes,
-        &mut local_edges,
-        &mut incoming_edges,
-        &mut local_embeds,
-        &mut incoming_embeds,
-    ] {
-        ids.sort();
-        ids.dedup();
+
+    for path in graph_paths {
+        let rel = PathBuf::from(path);
+        let local_bytes = read_optional(live_root.join(&rel))?;
+        let incoming_bytes = read_optional(staging_root.join(&rel))?;
+        let (Some(local_bytes), Some(incoming_bytes)) = (local_bytes, incoming_bytes) else {
+            continue;
+        };
+        let (Ok(mut meta), Ok(remote_meta)) = (
+            serde_json::from_slice::<GraphMeta>(&local_bytes),
+            serde_json::from_slice::<GraphMeta>(&incoming_bytes),
+        ) else {
+            continue;
+        };
+        let remote_record = remote_records.get(path);
+        let mut node_ids = meta.node_ids.clone();
+        let mut edge_ids = meta.edge_ids.clone();
+        let mut embed_ids = meta.embed_instance_ids.clone();
+        node_ids.extend(remote_meta.node_ids.iter().cloned());
+        edge_ids.extend(remote_meta.edge_ids.iter().cloned());
+        embed_ids.extend(remote_meta.embed_instance_ids.iter().cloned());
+
+        let mut added_revision: HashMap<String, u64> = HashMap::new();
+        for decision in &plan.decisions {
+            let decision_path = decision.rel_path.to_string_lossy().replace('\\', "/");
+            let Some((kind, id)) = member_kind_and_id(&decision_path) else {
+                continue;
+            };
+            let (target, deleted) = match kind {
+                "nodes" => (&mut node_ids, matches!(decision.action, "publish_delete" | "apply_remote_delete" | "confirm_delete")),
+                "edges" => (&mut edge_ids, matches!(decision.action, "publish_delete" | "apply_remote_delete" | "confirm_delete")),
+                _ => (&mut embed_ids, matches!(decision.action, "publish_delete" | "apply_remote_delete" | "confirm_delete")),
+            };
+            if deleted {
+                target.retain(|existing| existing != id);
+            } else if matches!(decision.action, "publish_upsert" | "apply_remote_upsert") {
+                target.push(id.to_string());
+                if let Some(revision) = decision.object_revision {
+                    added_revision.insert(id.to_string(), revision);
+                }
+            }
+        }
+        for ids in [&mut node_ids, &mut edge_ids, &mut embed_ids] {
+            ids.sort();
+            ids.dedup();
+        }
+        let mut local_nodes = meta.node_ids.clone();
+        let mut local_edges = meta.edge_ids.clone();
+        let mut local_embeds = meta.embed_instance_ids.clone();
+        for ids in [&mut local_nodes, &mut local_edges, &mut local_embeds] {
+            ids.sort();
+            ids.dedup();
+        }
+        if node_ids == local_nodes && edge_ids == local_edges && embed_ids == local_embeds {
+            plan.noop.push(rel.clone());
+            plan.decisions.push(ObjectDecision {
+                rel_path: rel.clone(),
+                action: "noop",
+                base_hash: known.get(path).cloned(),
+                local_hash: Some(crate::sync::hash::content_md5(&local_bytes)),
+                remote_hash: remote_record
+                    .map(|record| record.content_hash.clone())
+                    .or_else(|| Some(crate::sync::hash::content_md5(&incoming_bytes))),
+                object_revision: None,
+                deletion_source: None,
+                conflict_kind: None,
+            });
+            if let Some(record) = remote_record {
+                final_records.insert(path.clone(), to_file_record(record));
+            }
+            continue;
+        }
+
+        let next_revision = meta
+            .package_revision
+            .max(remote_meta.package_revision)
+            .saturating_add(1);
+        meta.node_ids = node_ids;
+        meta.edge_ids = edge_ids;
+        meta.embed_instance_ids = embed_ids;
+        let node_id_set = meta.node_ids.clone();
+        let edge_id_set = meta.edge_ids.clone();
+        let embed_id_set = meta.embed_instance_ids.clone();
+        meta.node_revisions.retain(|id, _| node_id_set.contains(id));
+        meta.edge_revisions.retain(|id, _| edge_id_set.contains(id));
+        meta.embed_revisions.retain(|id, _| embed_id_set.contains(id));
+        let node_ids_for_rev = meta.node_ids.clone();
+        for id in &node_ids_for_rev {
+            let revision = added_revision
+                .get(id)
+                .copied()
+                .or_else(|| remote_meta.node_revisions.get(id).copied())
+                .unwrap_or(next_revision);
+            let entry = meta.node_revisions.entry(id.clone()).or_insert(0);
+            *entry = (*entry).max(revision);
+        }
+        let edge_ids_for_rev = meta.edge_ids.clone();
+        for id in &edge_ids_for_rev {
+            let revision = remote_meta.edge_revisions.get(id).copied().unwrap_or(next_revision);
+            let entry = meta.edge_revisions.entry(id.clone()).or_insert(0);
+            *entry = (*entry).max(revision);
+        }
+        let embed_ids_for_rev = meta.embed_instance_ids.clone();
+        for id in &embed_ids_for_rev {
+            let revision = remote_meta.embed_revisions.get(id).copied().unwrap_or(next_revision);
+            let entry = meta.embed_revisions.entry(id.clone()).or_insert(0);
+            *entry = (*entry).max(revision);
+        }
+        meta.package_revision = next_revision;
+        meta.updated_at = crate::starmap::now_epoch();
+        let bytes = serde_json::to_vec_pretty(&meta)?;
+        let hash = crate::sync::hash::content_md5(&bytes);
+        let pending = ledger.get(path);
+        plan.content_actions.push(CommitAction::Apply {
+            rel_path: rel.clone(),
+            content: bytes.clone(),
+        });
+        plan.uploads.push(PublishObject {
+            rel_path: rel.clone(),
+            content: std::sync::Arc::from(bytes.as_slice()),
+            base_hash: known.get(path).cloned(),
+            final_hash: hash.clone(),
+            mutation_seq: pending.map(|record| record.seq).unwrap_or(0),
+            updated_at_ms: pending
+                .map(|record| record.updated_at_ms)
+                .unwrap_or_else(|| chrono::Utc::now().timestamp_millis()),
+            deleted_at_ms: None,
+            transaction_id: pending
+                .map(|record| record.transaction_id.clone())
+                .unwrap_or_default(),
+        });
+        plan.confirmations.push(BaselineUpdate {
+            rel_path: rel.clone(),
+            content_hash: Some(hash.clone()),
+        });
+        final_records.insert(
+            path.clone(),
+            ManifestFileRecord {
+                path: path.clone(),
+                content_hash: hash,
+                updated_at_ms: chrono::Utc::now().timestamp_millis(),
+                deleted_at_ms: None,
+                device_id: state.device_id.clone(),
+                op: "upsert".to_string(),
+                schema_version: 1,
+            },
+        );
+        plan.decisions.push(ObjectDecision {
+            rel_path: rel.clone(),
+            action: "graph_projected",
+            base_hash: known.get(path).cloned(),
+            local_hash: Some(crate::sync::hash::content_md5(&local_bytes)),
+            remote_hash: remote_record.map(|record| record.content_hash.clone()),
+            object_revision: Some(next_revision),
+            deletion_source: None,
+            conflict_kind: None,
+        });
     }
-    local_nodes == incoming_nodes && local_edges == incoming_edges && local_embeds == incoming_embeds
+    Ok(())
+}
+
+fn member_kind_and_id(path: &str) -> Option<(&'static str, &str)> {
+    let segments: Vec<&str> = path.split('/').collect();
+    if segments.len() != 5 || segments[0] != "starmaps" {
+        return None;
+    }
+    let kind = match segments[2] {
+        "nodes" => "nodes",
+        "edges" => "edges",
+        "embeds" => "embeds",
+        _ => return None,
+    };
+    let id = segments[4].strip_suffix(".json")?;
+    Some((kind, id))
 }
 
 /// 本 staging run 的远端是否有权威索引。缺标记按"有索引"处理：旧 run

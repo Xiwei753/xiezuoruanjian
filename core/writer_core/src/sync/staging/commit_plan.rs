@@ -52,7 +52,7 @@ pub struct CommitPlan {
 pub struct ObjectDecision {
     pub rel_path: PathBuf,
     /// `noop` / `publish_upsert` / `publish_delete` / `apply_remote_upsert` /
-    /// `apply_remote_delete` / `confirm_delete` / `merge_graph_members` /
+    /// `apply_remote_delete` / `confirm_delete` / `graph_projected` /
     /// `conflict` / `unparticipated`。
     pub action: &'static str,
     pub base_hash: Option<String>,
