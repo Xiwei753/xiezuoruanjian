@@ -251,6 +251,8 @@ pub(crate) fn compute(
         // packageRevision）不构成用户内容变更：保持原 graph 字节，不重写、
         // 不推进基线，也不产生新的 commit。
         if graph_meta_starmap_id(&path).is_some()
+            && pending_record.is_none()
+            && !pending_take_remote.contains(&path)
             && graph_member_sets_equal(local_bytes.as_deref(), incoming_bytes.as_deref())
         {
             plan.noop.push(rel.clone());
