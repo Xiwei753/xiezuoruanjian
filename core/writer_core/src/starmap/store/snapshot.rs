@@ -383,7 +383,7 @@ impl StarMapStore {
 }
 
 /// 本轮对象增删的纯计算输入：只含最终对象事实，不依赖 Store 生命周期。
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct GraphMetaDelta {
     /// 最终仍存在的节点及类型（用于重建 nodeKindCounts）。
     pub nodes: Vec<(String, crate::starmap::types::StarMapNodeKind)>,

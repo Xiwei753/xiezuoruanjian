@@ -760,6 +760,7 @@ pub(crate) fn stage_legacy_library_cleanup(
     round: &crate::sync::provider::round::RoundProvider<'_>,
     provider: &dyn SyncProvider,
     target: &SyncTarget,
+    final_manifest: &SyncManifest,
 ) -> crate::Result<()> {
     if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
         return Ok(());
@@ -778,11 +779,30 @@ pub(crate) fn stage_legacy_library_cleanup(
     if old_prefix == "app" {
         return Ok(());
     }
+    let migrated: std::collections::BTreeSet<String> = final_manifest
+        .files
+        .iter()
+        .filter(|record| record.op == "upsert")
+        .map(|record| record.path.clone())
+        .collect();
     let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
     for entry in entries {
-        round
-            .delete(&entry.path, DeletePrecondition::Unconditional)
-            .map_err(crate::Error::from)?;
+        // provider.list 返回相对 old_prefix 的路径；只清理已进入新组最终
+        // 清单的旧对象，以及旧组清单自身。
+        let relative = entry.path.trim_start_matches('/').to_string();
+        let cleanup = if relative.starts_with("app-meta/sync/") {
+            true
+        } else {
+            migrated.contains(&relative)
+        };
+        if cleanup {
+            round
+                .delete(
+                    &format!("{old_prefix}/{}", entry.path),
+                    DeletePrecondition::Unconditional,
+                )
+                .map_err(crate::Error::from)?;
+        }
     }
     let mut snapshot = snapshot;
     snapshot
@@ -820,16 +840,39 @@ pub(crate) fn migrate_legacy_library_group(
     if old_prefix == "app" {
         return Ok(None);
     }
-    let old_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, old_prefix)?;
-    let Some(old_manifest) = old_manifest else {
-        return Ok(None);
-    };
     let new_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, &target.remote_prefix)?;
-
     let old_entries = provider.list(old_prefix).map_err(crate::Error::from)?;
     if old_entries.is_empty() {
         return Ok(None);
     }
+    let old_manifest = match crate::sync::lww::fetch_remote_manifest_at(provider, old_prefix)? {
+        Some(manifest) => manifest,
+        None => {
+            // 旧组没有清单时，用实际树读取入口把有效对象纳入迁移输入。
+            let mut files = Vec::new();
+            for entry in &old_entries {
+                if !entry.path.starts_with("starmaps/library/") {
+                    continue;
+                }
+                let Some(object) = provider
+                    .read(&format!("{old_prefix}/{}", entry.path))
+                    .map_err(crate::Error::from)?
+                else {
+                    continue;
+                };
+                files.push(ManifestFileRecord {
+                    path: entry.path.clone(),
+                    content_hash: crate::sync::hash::content_md5(&object.content),
+                    updated_at_ms: 0,
+                    deleted_at_ms: None,
+                    device_id: String::new(),
+                    op: "upsert".to_string(),
+                    schema_version: 1,
+                });
+            }
+            SyncManifest { files }
+        }
+    };
     let old_versions: std::collections::BTreeMap<String, RemoteVersion> = old_entries
         .iter()
         .filter(|entry| entry.path.starts_with("starmaps/library/"))
@@ -838,7 +881,6 @@ pub(crate) fn migrate_legacy_library_group(
 
     let mut merged: std::collections::BTreeMap<String, ManifestFileRecord> =
         std::collections::BTreeMap::new();
-    let mut new_paths: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut copy_old: Vec<(String, RemoteVersion)> = Vec::new();
     let new_entries = provider.list(new_prefix).map_err(crate::Error::from)?;
     let new_versions: std::collections::BTreeMap<String, RemoteVersion> = new_entries
@@ -850,13 +892,11 @@ pub(crate) fn migrate_legacy_library_group(
         for record in &new_manifest.files {
             if AppDataGroup::StarmapIndex.owns_path(&record.path) {
                 merged.insert(record.path.clone(), record.clone());
-                new_paths.insert(record.path.clone());
             }
         }
     } else {
         // 新组没有清单时不能只看旧组：以新组实际对象为准，读取内容重建记录。
         for (path, _version) in &new_versions {
-            new_paths.insert(path.clone());
             let Some(object) = provider
                 .read(&format!("{new_prefix}/{path}"))
                 .map_err(crate::Error::from)?

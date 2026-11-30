@@ -395,6 +395,7 @@ fn project_graph_members(
         let mut meta = serde_json::from_slice::<GraphMeta>(&local_bytes).map_err(|error| {
             crate::Error::Other(format!("parse local graph.json {path}: {error}"))
         })?;
+        let base_meta = meta.clone();
 
         let mut applied: HashMap<String, Vec<u8>> = HashMap::new();
         let mut local_nodes = meta.node_ids.clone();
@@ -404,6 +405,9 @@ fn project_graph_members(
             advance_revisions: true,
             ..crate::starmap::store::snapshot::GraphMetaDelta::default()
         };
+        let mut uploaded_nodes = Vec::new();
+        let mut uploaded_edges = Vec::new();
+        let mut uploaded_embeds = Vec::new();
 
         for object in &plan.uploads {
             let object_path = object.rel_path.to_string_lossy().replace('\\', "/");
@@ -412,8 +416,24 @@ fn project_graph_members(
             }
             if let Some((kind, id)) = member_kind_and_id(&object_path) {
                 add_member(&mut local_nodes, &mut local_edges, &mut local_embeds, kind, id);
-                mark_member_changed(&mut delta, kind, id);
-                applied.insert(object_path, object.content.to_vec());
+                applied.insert(object_path.clone(), object.content.to_vec());
+                match kind {
+                    "nodes" => {
+                        if let Some(kind) = load_node_kind(&applied, live_root, starmap_id, id) {
+                            uploaded_nodes.push((id.to_string(), kind));
+                        }
+                    }
+                    "edges" => {
+                        if let Some(edge) = load_edge(&applied, live_root, starmap_id, id) {
+                            uploaded_edges.push(edge);
+                        }
+                    }
+                    _ => {
+                        if let Some(embed) = load_embed(&applied, live_root, starmap_id, id) {
+                            uploaded_embeds.push(embed);
+                        }
+                    }
+                }
             }
         }
         for action in &plan.content_actions {
@@ -453,34 +473,50 @@ fn project_graph_members(
             }
         }
 
+        for update in &plan.confirmations {
+            if update.content_hash.is_some() {
+                continue;
+            }
+            let update_path = update.rel_path.to_string_lossy().replace('\\', "/");
+            if !path_belongs_to_starmap(&update_path, starmap_id) {
+                continue;
+            }
+            if let Some((kind, id)) = member_kind_and_id(&update_path) {
+                remove_member(&mut local_nodes, &mut local_edges, &mut local_embeds, kind, id);
+                mark_member_deleted(&mut delta, kind, id);
+            }
+        }
+
         // 只读取本轮真正变化的节点/边/嵌入，未变对象不重读。
-        delta.nodes = delta
+        delta.nodes = uploaded_nodes;
+        delta.nodes.extend(delta
             .changed_node_ids
             .iter()
             .filter_map(|id| {
                 load_node_kind(&applied, live_root, starmap_id, id).map(|kind| (id.clone(), kind))
             })
-            .collect();
-        delta.edges = delta
+            .collect::<Vec<_>>());
+        delta.edges = uploaded_edges;
+        delta.edges.extend(delta
             .changed_edge_ids
             .iter()
             .filter_map(|id| load_edge(&applied, live_root, starmap_id, id))
-            .collect();
-        delta.embeds = delta
+            .collect::<Vec<_>>());
+        delta.embeds = uploaded_embeds;
+        delta.embeds.extend(delta
             .changed_embed_ids
             .iter()
             .filter_map(|id| load_embed(&applied, live_root, starmap_id, id))
-            .collect();
+            .collect::<Vec<_>>());
 
         let next_revision = meta.package_revision.saturating_add(1);
-        meta.node_ids = local_nodes;
-        meta.edge_ids = local_edges;
-        meta.embed_instance_ids = local_embeds;
         crate::starmap::store::snapshot::apply_graph_meta_delta(
             &mut meta,
             &delta,
             next_revision,
         );
+        meta.package_revision = next_revision;
+        meta.updated_at = crate::starmap::now_epoch();
         let mut projected = serde_json::to_vec_pretty(&meta)?;
         if projected != local_bytes {
             plan.content_actions.push(CommitAction::Apply {
@@ -489,7 +525,22 @@ fn project_graph_members(
             });
         }
 
-        // 远端成员从最终远端索引记录生成；冲突未决对象仍保留远端成员。
+        // 远端原始成员来自固定远端 manifest；最终远端成员来自本轮最终记录。
+        let mut remote_original_nodes = Vec::new();
+        let mut remote_original_edges = Vec::new();
+        let mut remote_original_embeds = Vec::new();
+        for (record_path, record) in remote_records.iter() {
+            if record.op != "upsert" || !path_belongs_to_starmap(record_path, starmap_id) {
+                continue;
+            }
+            if let Some((kind, id)) = member_kind_and_id(record_path) {
+                match kind {
+                    "nodes" => remote_original_nodes.push(id.to_string()),
+                    "edges" => remote_original_edges.push(id.to_string()),
+                    _ => remote_original_embeds.push(id.to_string()),
+                }
+            }
+        }
         let mut remote_nodes = Vec::new();
         let mut remote_edges = Vec::new();
         let mut remote_embeds = Vec::new();
@@ -505,16 +556,35 @@ fn project_graph_members(
                 }
             }
         }
-        for ids in [&mut remote_nodes, &mut remote_edges, &mut remote_embeds] {
+        for ids in [
+            &mut remote_original_nodes,
+            &mut remote_original_edges,
+            &mut remote_original_embeds,
+            &mut remote_nodes,
+            &mut remote_edges,
+            &mut remote_embeds,
+        ] {
             ids.sort();
             ids.dedup();
         }
-        let members_differ = remote_nodes != sorted_ids(&meta.node_ids)
-            || remote_edges != sorted_ids(&meta.edge_ids)
-            || remote_embeds != sorted_ids(&meta.embed_instance_ids);
-        if members_differ {
-            let side = ObjectSide::Present(crate::sync::hash::content_md5(&projected));
-            let arc: std::sync::Arc<[u8]> = std::sync::Arc::from(projected.as_slice());
+        let remote_changed = remote_original_nodes != remote_nodes
+            || remote_original_edges != remote_edges
+            || remote_original_embeds != remote_embeds;
+        if remote_changed {
+            let mut remote_meta = base_meta.clone();
+            remote_meta.node_ids = remote_nodes;
+            remote_meta.edge_ids = remote_edges;
+            remote_meta.embed_instance_ids = remote_embeds;
+            crate::starmap::store::snapshot::apply_graph_meta_delta(
+                &mut remote_meta,
+                &delta,
+                next_revision,
+            );
+            remote_meta.package_revision = next_revision;
+            remote_meta.updated_at = crate::starmap::now_epoch();
+            let remote_bytes = serde_json::to_vec_pretty(&remote_meta)?;
+            let side = ObjectSide::Present(crate::sync::hash::content_md5(&remote_bytes));
+            let arc: std::sync::Arc<[u8]> = std::sync::Arc::from(remote_bytes.as_slice());
             apply_verdict(
                 plan,
                 final_records,
@@ -553,7 +623,6 @@ fn project_graph_members(
                 final_records.insert(path.clone(), to_file_record(record));
             }
         }
-        let _ = projected.drain(..);
     }
     Ok(())
 }

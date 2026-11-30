@@ -2007,6 +2007,10 @@ impl WriterCoreApi {
                                     &target_round,
                                     provider,
                                     &planned.target,
+                                    target_batch
+                                        .manifest
+                                        .as_ref()
+                                        .expect("target batch manifest checked"),
                                 )
                             {
                                 delta_error = Some(format!(
