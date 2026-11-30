@@ -264,6 +264,14 @@ impl AppDataGroup {
         if id == "starmap_index" {
             return Ok(Self::StarmapIndex);
         }
+        // Issue #1073：旧版本把素材库当成名为 "library" 的画布组
+        // （远端目录 starmap-6c696272617279 就是 "library" 的十六进制）。
+        // 它和后来的 StarmapIndex 同时 owns_path("starmaps/library/")，
+        // 组所有权切换时旧组会把全部 node 定义发布成远端删除。旧 id 一律
+        // 归入 StarmapIndex，不再作为独立画布组参与同步。
+        if id == "starmap:library" {
+            return Ok(Self::StarmapIndex);
+        }
         if let Some(starmap_id) = id.strip_prefix("starmap:") {
             let segment = validated_group_segment(starmap_id, id, "invalid starmap group id")?;
             return Ok(Self::Starmap(segment.to_string()));

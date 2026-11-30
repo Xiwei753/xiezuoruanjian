@@ -2121,19 +2121,21 @@ fn record_object_event(
         "target_kind".to_string(),
         serde_json::Value::String(target.target_kind.clone()),
     );
-    fields.insert(
-        "path".to_string(),
-        serde_json::Value::String(rel_path.to_string()),
-    );
-    let (object_type, object_id) = sync_object_identity(rel_path);
-    fields.insert(
-        "object_type".to_string(),
-        serde_json::Value::String(object_type),
-    );
-    fields.insert(
-        "object_id".to_string(),
-        serde_json::Value::String(object_id),
-    );
+    if !rel_path.is_empty() {
+        fields.insert(
+            "path".to_string(),
+            serde_json::Value::String(rel_path.to_string()),
+        );
+        let (object_type, object_id) = sync_object_identity(rel_path);
+        fields.insert(
+            "object_type".to_string(),
+            serde_json::Value::String(object_type),
+        );
+        fields.insert(
+            "object_id".to_string(),
+            serde_json::Value::String(object_id),
+        );
+    }
     fields.insert(
         "action".to_string(),
         serde_json::Value::String(action.to_string()),
@@ -2188,8 +2190,11 @@ fn record_object_decisions(
     }
 }
 
-/// 远端发布结果：只对本轮真正发布/待恢复的对象记录。
-fn record_object_publish(
+/// 本地 live_root 落盘结果：只记录 publish_manifest 对本地文件/章节的幂等应用。
+///
+/// 真正的远端 Git 提交结果由既有 provider round 的最终提交点记录，这里不
+/// 冒充远端发布（Issue #1073 复审 #7265203014）。
+fn record_object_local_apply(
     operation_id: &str,
     target: &TargetSyncResult,
     published: &PublishedDecision,
@@ -2197,22 +2202,23 @@ fn record_object_publish(
     for path in &published.applied_paths {
         let rel_path = path.path.to_string_lossy().replace('\\', "/");
         record_object_event(
-            "sync.object.publish",
+            "sync.object.local_apply",
             operation_id,
             target,
             &rel_path,
-            if path.deleted { "published_delete" } else { "published_upsert" },
-            &[("phase", Some("remote_publish"))],
+            if path.deleted { "local_delete" } else { "local_upsert" },
+            &[("phase", Some("local_apply"))],
         );
     }
-    for path in &published.pending {
+    // pending 是失败/待恢复原因文本，不是对象路径。
+    for error in &published.pending {
         record_object_event(
-            "sync.object.publish",
+            "sync.object.local_apply",
             operation_id,
             target,
-            path,
-            "publish_pending",
-            &[("phase", Some("remote_publish"))],
+            "",
+            "local_apply_pending",
+            &[("phase", Some("local_apply")), ("error", Some(error))],
         );
     }
 }
@@ -2352,7 +2358,7 @@ fn commit_object_plan(
                 recover_decision_for_target(live_root, target, run.app_group(), guard);
             match recovered {
                 Ok(Some(recovered)) => {
-                    record_object_publish(operation_id, target, &recovered);
+                    record_object_local_apply(operation_id, target, &recovered);
                     let result = publish_result_from_decision(
                         run.run_id(),
                         &recovered,
@@ -2395,7 +2401,7 @@ fn commit_object_plan(
             }
         }
     };
-    record_object_publish(operation_id, target, &published);
+    record_object_local_apply(operation_id, target, &published);
     let result = publish_result_from_decision(run.run_id(), &published);
 
     Ok(CommitPublication {

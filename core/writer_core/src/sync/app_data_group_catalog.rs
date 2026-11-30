@@ -702,7 +702,12 @@ pub fn groups_from_manifest_records(records: &[ManifestFileRecord]) -> Vec<AppDa
             let group = AppDataGroup::StatsDevice(device_id.to_string());
             groups.insert(group.id(), group);
         } else if let Some(id) = starmap_id_for_path(&path) {
-            let group = AppDataGroup::Starmap(id);
+            // `starmaps/library/**` 属于全局素材库索引组，不是名为 library 的画布。
+            let group = if id == "library" {
+                AppDataGroup::StarmapIndex
+            } else {
+                AppDataGroup::Starmap(id)
+            };
             groups.insert(group.id(), group);
         }
     }
