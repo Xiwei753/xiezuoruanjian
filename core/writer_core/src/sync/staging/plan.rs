@@ -385,7 +385,7 @@ fn project_graph_members(
                 _ => (&mut embed_ids, matches!(decision.action, "publish_delete" | "apply_remote_delete" | "confirm_delete")),
             };
             if deleted {
-                target.retain(|existing| existing != id);
+                target.retain(|existing| existing.as_str() != id);
             } else if matches!(decision.action, "publish_upsert" | "apply_remote_upsert") {
                 target.push(id.to_string());
                 if let Some(revision) = decision.object_revision {
