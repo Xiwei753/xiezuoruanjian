@@ -797,7 +797,10 @@ pub(crate) fn stage_legacy_library_cleanup(
     let mut all_migrated = true;
     for entry in &entries {
         let relative = entry.path.trim_start_matches('/').to_string();
-        if relative.starts_with("app-meta/sync/") {
+        if relative.starts_with("app-meta/sync/")
+            || crate::sync::content_class::classify_content_path(&relative)
+                == crate::sync::content_class::ContentClass::LocalOnly
+        {
             continue;
         }
         if !final_by_path.contains(relative.as_str()) {

@@ -226,7 +226,24 @@ pub(crate) fn stage_remote_changes(
                     record.path
                 )));
             };
-            let actual = crate::sync::hash::content_md5(&object.content);
+            let mut actual = crate::sync::hash::content_md5(&object.content);
+            let mut object = object;
+            if actual != record.content_hash {
+                // 迁移选中的旧源可能比新组同名对象新：按记录 hash 回读旧源。
+                if let Some(old_prefix) =
+                    crate::sync::app_data_group_catalog::legacy_library_prefix(provider, target)?
+                {
+                    if let Some(old) =
+                        provider.read(&format!("{old_prefix}/{}", record.path))?
+                    {
+                        let old_hash = crate::sync::hash::content_md5(&old.content);
+                        if old_hash == record.content_hash {
+                            object = old;
+                            actual = old_hash;
+                        }
+                    }
+                }
+            }
             if actual != record.content_hash {
                 return Err(crate::Error::Other(format!(
                     "remote object content hash mismatch: path={} expected={} actual={actual}",

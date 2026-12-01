@@ -219,6 +219,70 @@ impl StarMapStore {
         })
     }
 
+    /// 同步提交后按真实 committed_paths 更新本地图索引（不重新加载整图）。
+    pub(crate) fn apply_committed_paths(
+        &mut self,
+        paths: &[(std::path::PathBuf, bool)],
+    ) -> Result<()> {
+        self.reload_graph_meta_if_stale()?;
+        let mut dirty = FlushDirtySet::default();
+        for (rel_path, deleted) in paths {
+            let normalized = rel_path.to_string_lossy().replace('\\', "/");
+            let Some((kind, id)) = committed_member_path(&normalized, &self.starmap_id) else {
+                continue;
+            };
+            match (kind, *deleted) {
+                ("nodes", false) => {
+                    if let Ok(node) = self.try_load_node(id) {
+                        self.nodes.insert(id.to_string(), node);
+                        dirty.nodes.insert(id.to_string());
+                    }
+                }
+                ("nodes", true) => {
+                    self.nodes.remove(id);
+                    self.deleted_node_ids.insert(id.to_string());
+                    dirty.deleted_nodes.insert(id.to_string());
+                }
+                ("edges", false) => {
+                    if let Ok(edge) = self.try_load_edge(id) {
+                        self.edges.insert(id.to_string(), edge);
+                        dirty.edges.insert(id.to_string());
+                    }
+                }
+                ("edges", true) => {
+                    self.edges.remove(id);
+                    self.deleted_edge_ids.insert(id.to_string());
+                    dirty.deleted_edges.insert(id.to_string());
+                }
+                ("embeds", false) => {
+                    if let Ok(embed) = self.try_load_embed(id) {
+                        self.embeds.insert(id.to_string(), embed);
+                        dirty.embeds.insert(id.to_string());
+                    }
+                }
+                ("embeds", true) => {
+                    self.embeds.remove(id);
+                    self.deleted_embed_ids.insert(id.to_string());
+                    dirty.deleted_embeds.insert(id.to_string());
+                }
+                _ => {}
+            }
+        }
+        if !dirty.nodes.is_empty()
+            || !dirty.edges.is_empty()
+            || !dirty.embeds.is_empty()
+            || !dirty.deleted_nodes.is_empty()
+            || !dirty.deleted_edges.is_empty()
+            || !dirty.deleted_embeds.is_empty()
+        {
+            self.update_graph_meta_file(&dirty)?;
+            self.deleted_node_ids.clear();
+            self.deleted_edge_ids.clear();
+            self.deleted_embed_ids.clear();
+        }
+        Ok(())
+    }
+
     pub(super) fn update_graph_meta_file(
         &mut self,
         dirty: &FlushDirtySet,
@@ -453,5 +517,23 @@ impl StarMapStore {
         for link_id in self.links.keys() {
             meta.deleted_since_last_sync.remove_entry("link", link_id);
         }
+    }
+}
+
+fn committed_member_path<'a>(path: &'a str, starmap_id: &str) -> Option<(&'a str, &'a str)> {
+    let mut segments = path.split('/');
+    match (
+        segments.next(),
+        segments.next(),
+        segments.next(),
+        segments.next(),
+        segments.next(),
+    ) {
+        (Some("starmaps"), Some(id), Some(kind), Some(_), Some(file))
+            if id == starmap_id && matches!(kind, "nodes" | "edges" | "embeds") =>
+        {
+            Some((kind, file.strip_suffix(".json")?))
+        }
+        _ => None,
     }
 }

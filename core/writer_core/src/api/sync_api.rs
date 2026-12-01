@@ -2689,6 +2689,15 @@ impl WriterCoreApi {
             committed_paths.iter().map(|path| path.path.as_path()),
         )?;
         for starmap_id in &changed_starmap_ids {
+            let prefix = format!("starmaps/{starmap_id}/");
+            let paths: Vec<(std::path::PathBuf, bool)> = committed_paths
+                .iter()
+                .filter(|path| path.path.to_string_lossy().replace('\\', "/").starts_with(&prefix))
+                .map(|path| (path.path.clone(), path.deleted))
+                .collect();
+            if !paths.is_empty() {
+                core.apply_committed_starmap_paths(starmap_id, &paths)?;
+            }
             // 问题1：不再 flush dirty（已在 commit 前 flush），只 evict Store。
             // 问题2：evict 失败传播错误，不 log::warn 后继续。
             core.evict_starmap_store_after_commit(starmap_id)?;

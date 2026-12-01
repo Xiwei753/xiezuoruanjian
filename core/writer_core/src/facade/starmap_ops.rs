@@ -143,6 +143,23 @@ impl super::WriterCore {
     /// commit 前已通过 `flush_all_starmap_stores` 把 dirty 写入 live 磁盘，
     /// 此处只需移除 Store 缓存，下次访问从 live 磁盘重新加载合并后的结果。
     /// 不再 flush dirty 避免覆盖刚提交的远端内容（问题1）。
+    /// 提交后按真实变化路径更新图索引，再删除 Store 缓存。
+    pub(crate) fn apply_committed_starmap_paths(
+        &self,
+        starmap_id: &str,
+        paths: &[(std::path::PathBuf, bool)],
+    ) -> Result<()> {
+        let mut stores = self
+            .starmap_stores
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let store = stores
+            .entry(starmap_id.to_string())
+            .or_insert_with(|| crate::starmap::store::StarMapStore::new(&self.app_data_root, starmap_id));
+        store.apply_committed_paths(paths)?;
+        Ok(())
+    }
+
     pub(crate) fn evict_starmap_store_after_commit(&self, starmap_id: &str) -> Result<()> {
         let mut stores = self
             .starmap_stores
