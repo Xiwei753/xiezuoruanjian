@@ -140,11 +140,7 @@ pub(crate) fn stage_remote_changes(
     // 旧组独有对象，后续下载/裁决与正常对象完全一致。
     let migrated_manifest =
         if matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
-            crate::sync::app_data_group_catalog::migrate_legacy_library_group(
-                provider,
-                target,
-                staging_root,
-            )?
+            crate::sync::app_data_group_catalog::migrate_legacy_library_group(provider, target)?
         } else {
             None
         };
@@ -179,53 +175,6 @@ pub(crate) fn stage_remote_changes(
         }
     }
 
-    // 对象变化所属星图的 graph.json 也固定下载到 staging：提交阶段更新远端
-    // 派生图时必须基于远端原图，而不是本地图或空图。
-    if has_index {
-        let mut graphs = std::collections::BTreeSet::new();
-        for record in records.values() {
-            let mut segments = record.path.split('/');
-            if let (Some("starmaps"), Some(starmap_id), Some(kind), Some(_)) = (
-                segments.next(),
-                segments.next(),
-                segments.next(),
-                segments.next(),
-            ) {
-                if starmap_id != "library" && matches!(kind, "nodes" | "edges" | "embeds") {
-                    graphs.insert(format!("starmaps/{starmap_id}/graph.json"));
-                }
-            }
-        }
-        for graph in graphs {
-            if records.contains_key(&graph) {
-                continue;
-            }
-            let remote_path = format!(
-                "{}/{}",
-                target.remote_prefix.trim_end_matches('/'),
-                graph
-            );
-            let Some(object) = provider.read(&remote_path)? else {
-                continue;
-            };
-            let hash = crate::sync::hash::content_md5(&object.content);
-            write_staging_blob(staging_root, &graph, &object.content)?;
-            outcome.downloaded.push(graph.clone());
-            records.insert(
-                graph.clone(),
-                ManifestFileRecord {
-                    path: graph,
-                    content_hash: hash,
-                    updated_at_ms: 0,
-                    deleted_at_ms: None,
-                    device_id: String::new(),
-                    op: "upsert".to_string(),
-                    schema_version: 1,
-                },
-            );
-        }
-    }
-
     // 有索引时只下载真正变化的 blob；无索引时上面已经按远端完整树下载过。
     if has_index {
         for record in records.values() {
@@ -234,10 +183,6 @@ pub(crate) fn stage_remote_changes(
                 continue;
             }
             if record.content_hash.is_empty() {
-                continue;
-            }
-            if staging_root.join(&record.path).is_file() {
-                outcome.downloaded.push(record.path.clone());
                 continue;
             }
             let force_fetch = pending_take_remote.contains(&record.path);
@@ -257,7 +202,15 @@ pub(crate) fn stage_remote_changes(
                 target.remote_prefix.trim_end_matches('/'),
                 validated.as_str()
             );
-            let Some(object) = provider.read(&remote_path)? else {
+            let mut object = provider.read(&remote_path)?;
+            if object.is_none() {
+                if let Some(old_prefix) =
+                    crate::sync::app_data_group_catalog::legacy_library_prefix(provider, target)?
+                {
+                    object = provider.read(&format!("{old_prefix}/{}", record.path))?;
+                }
+            }
+            let Some(object) = object else {
                 // 索引声明存在但 blob 读不到：本轮该对象读失败，同步不能成功。
                 return Err(crate::Error::Other(format!(
                     "remote object blob missing at {remote_path}: fixed HEAD index declares {}",

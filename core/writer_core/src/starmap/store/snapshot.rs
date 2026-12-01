@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -345,180 +345,113 @@ impl StarMapStore {
         // 明确删除的（deleted_*_ids）。删除处理在 flush 中先删文件后清空 deleted_*_ids，
         // 因此调用方需保证 merge 在清空 deleted_*_ids 之前执行。
 
-        let next_rev = self.package_revision.saturating_add(1);
-        let mut delta = GraphMetaDelta {
-            nodes: self
-                .nodes
-                .values()
-                .map(|node| (node.id.clone(), node.kind.clone()))
-                .collect(),
-            edges: self.edges.values().cloned().collect(),
-            embeds: self.embeds.values().cloned().collect(),
-            deleted_node_ids: self.deleted_node_ids.clone(),
-            deleted_edge_ids: self.deleted_edge_ids.clone(),
-            deleted_embed_ids: self.deleted_embed_ids.clone(),
-            rebuild_node_kind_counts: self.current_load_phase
-                >= Some(LoadPhase::BackgroundFullLoad),
-            advance_revisions: false,
-            ..GraphMetaDelta::default()
-        };
-        apply_graph_meta_delta(meta, &delta, next_rev);
+        // --- node_ids + node_kind_counts ---
+        for node_id in self.nodes.keys() {
+            if !meta.node_ids.contains(node_id) && !self.deleted_node_ids.contains(node_id) {
+                meta.node_ids.push(node_id.clone());
+            }
+        }
+        meta.node_ids
+            .retain(|id| !self.deleted_node_ids.contains(id));
+        // node_kind_counts: 仅在 fully loaded 时从 scratch 重建
+        if self.current_load_phase >= Some(LoadPhase::BackgroundFullLoad) {
+            meta.node_kind_counts.clear();
+            for node in self.nodes.values() {
+                *meta
+                    .node_kind_counts
+                    .entry(format!("{:?}", node.kind))
+                    .or_insert(0u32) += 1;
+            }
+        }
+
+        // --- edge_ids + edge_relation_index ---
+        for edge in self.edges.values() {
+            if self.deleted_edge_ids.contains(&edge.id) {
+                continue;
+            }
+            if let Some(eri) = meta
+                .edge_relation_index
+                .iter_mut()
+                .find(|eri| eri.edge_id == edge.id)
+            {
+                eri.from = edge.from.clone();
+                eri.to = edge.to.clone();
+            } else if !meta.edge_ids.contains(&edge.id) {
+                meta.edge_ids.push(edge.id.clone());
+                meta.edge_relation_index.push(EdgeRelationIndex {
+                    edge_id: edge.id.clone(),
+                    from: edge.from.clone(),
+                    to: edge.to.clone(),
+                });
+            }
+        }
+        meta.edge_ids
+            .retain(|id| !self.deleted_edge_ids.contains(id));
+        meta.edge_relation_index
+            .retain(|eri| !self.deleted_edge_ids.contains(&eri.edge_id));
+
+        // --- embed_instance_ids + embed_host_index ---
+        for embed in self.embeds.values() {
+            if self.deleted_embed_ids.contains(&embed.instance_id) {
+                continue;
+            }
+            if let Some(ehi) = meta
+                .embed_host_index
+                .iter_mut()
+                .find(|ehi| ehi.instance_id == embed.instance_id)
+            {
+                ehi.host_path = embed.host_path.clone();
+            } else if !meta.embed_instance_ids.contains(&embed.instance_id) {
+                meta.embed_instance_ids.push(embed.instance_id.clone());
+                meta.embed_host_index.push(EmbedHostIndex {
+                    instance_id: embed.instance_id.clone(),
+                    host_path: embed.host_path.clone(),
+                });
+            }
+        }
+        meta.embed_instance_ids
+            .retain(|id| !self.deleted_embed_ids.contains(id));
+        meta.embed_host_index
+            .retain(|ehi| !self.deleted_embed_ids.contains(&ehi.instance_id));
+
         // --- link_ids + link_relation_index ---
         // 链接唯一持久化在 annotations 仓库：graph.json 的链接成员表和关系索引
         // 都只是派生缓存，直接按当前投影重算（加载路径已与仓库对齐）。
         let projected_links: Vec<StarMapLink> = self.links.values().cloned().collect();
         super::link_repository::derive_link_indexes(meta, projected_links.into_iter());
 
-        // Update deleted_since_last_sync: add entries for newly deleted links.
+        // Update deleted_since_last_sync: add entries for newly deleted objects
+        let next_rev = self.package_revision.saturating_add(1);
+        for node_id in &self.deleted_node_ids {
+            meta.deleted_since_last_sync
+                .add_entry("node", node_id, next_rev);
+        }
+        for edge_id in &self.deleted_edge_ids {
+            meta.deleted_since_last_sync
+                .add_entry("edge", edge_id, next_rev);
+        }
+        for instance_id in &self.deleted_embed_ids {
+            meta.deleted_since_last_sync
+                .add_entry("embed", instance_id, next_rev);
+        }
         for link_id in &self.deleted_link_ids {
             meta.deleted_since_last_sync
                 .add_entry("link", link_id, next_rev);
         }
 
-        // Remove deleted_since_last_sync entries for links that are back in memory.
+        // Remove deleted_since_last_sync entries for objects that are back in memory
+        for node_id in self.nodes.keys() {
+            meta.deleted_since_last_sync.remove_entry("node", node_id);
+        }
+        for edge_id in self.edges.keys() {
+            meta.deleted_since_last_sync.remove_entry("edge", edge_id);
+        }
+        for instance_id in self.embeds.keys() {
+            meta.deleted_since_last_sync
+                .remove_entry("embed", instance_id);
+        }
         for link_id in self.links.keys() {
             meta.deleted_since_last_sync.remove_entry("link", link_id);
         }
-    }
-}
-
-/// 本轮对象增删的纯计算输入：只含最终对象事实，不依赖 Store 生命周期。
-#[derive(Debug, Default, Clone)]
-pub(crate) struct GraphMetaDelta {
-    /// 最终仍存在的节点及类型（用于重建 nodeKindCounts）。
-    pub nodes: Vec<(String, crate::starmap::types::StarMapNodeKind)>,
-    pub deleted_node_ids: HashSet<String>,
-    pub changed_node_ids: HashSet<String>,
-    /// 只知道成员、拿不到节点 kind 时仍要加入的节点 ID。
-    pub node_ids_only: Vec<String>,
-    /// 最终仍存在的边（用于重建 edgeRelationIndex）。
-    pub edges: Vec<crate::starmap::types::StarMapEdge>,
-    pub deleted_edge_ids: HashSet<String>,
-    pub changed_edge_ids: HashSet<String>,
-    /// 最终仍存在的嵌入（用于重建 embedHostIndex）。
-    pub embeds: Vec<crate::starmap::types::StarMapEmbed>,
-    pub deleted_embed_ids: HashSet<String>,
-    pub changed_embed_ids: HashSet<String>,
-    /// 正常全量保存时从 scratch 重建 nodeKindCounts；同步时只增量。
-    pub rebuild_node_kind_counts: bool,
-    /// 只有同步/真正本地应用的对象推进 revision。
-    pub advance_revisions: bool,
-}
-
-/// 把对象增删应用到 GraphMeta：成员、派生索引、revision、deletedSinceLastSync。
-///
-/// 这是 `merge_memory_ids_into_graph_meta_on` 的纯计算部分，供同步投影复用，
-/// 不读写 Store 内存。
-pub(crate) fn apply_graph_meta_delta(
-    meta: &mut GraphMeta,
-    delta: &GraphMetaDelta,
-    next_revision: u64,
-) {
-    if delta.rebuild_node_kind_counts {
-        meta.node_kind_counts.clear();
-    }
-    for node_id in &delta.node_ids_only {
-        if !meta.node_ids.contains(node_id) {
-            meta.node_ids.push(node_id.clone());
-        }
-    }
-    for (node_id, kind) in &delta.nodes {
-        let is_new = !meta.node_ids.contains(node_id);
-        if is_new {
-            meta.node_ids.push(node_id.clone());
-        }
-        if delta.rebuild_node_kind_counts || is_new {
-            let key = format!("{kind:?}");
-            *meta.node_kind_counts.entry(key).or_insert(0) += 1;
-        }
-    }
-    meta.node_ids
-        .retain(|id| !delta.deleted_node_ids.contains(id));
-    for id in &delta.deleted_node_ids {
-        meta.node_revisions.remove(id);
-    }
-    for (node_id, _) in &delta.nodes {
-        if delta.advance_revisions
-            && (delta.changed_node_ids.contains(node_id)
-                || !meta.node_revisions.contains_key(node_id))
-        {
-            meta.node_revisions.insert(node_id.clone(), next_revision);
-        }
-        meta.deleted_since_last_sync.remove_entry("node", node_id);
-    }
-
-    for edge in &delta.edges {
-        if !meta.edge_ids.contains(&edge.id) {
-            meta.edge_ids.push(edge.id.clone());
-        }
-        if let Some(index) = meta
-            .edge_relation_index
-            .iter_mut()
-            .find(|index| index.edge_id == edge.id)
-        {
-            index.from = edge.from.clone();
-            index.to = edge.to.clone();
-        } else {
-            meta.edge_relation_index.push(EdgeRelationIndex {
-                edge_id: edge.id.clone(),
-                from: edge.from.clone(),
-                to: edge.to.clone(),
-            });
-        }
-        if delta.advance_revisions
-            && (delta.changed_edge_ids.contains(&edge.id)
-                || !meta.edge_revisions.contains_key(&edge.id))
-        {
-            meta.edge_revisions.insert(edge.id.clone(), next_revision);
-        }
-        meta.deleted_since_last_sync.remove_entry("edge", &edge.id);
-    }
-    meta.edge_ids
-        .retain(|id| !delta.deleted_edge_ids.contains(id));
-    meta.edge_relation_index
-        .retain(|index| !delta.deleted_edge_ids.contains(&index.edge_id));
-    for id in &delta.deleted_edge_ids {
-        meta.edge_revisions.remove(id);
-        meta.deleted_since_last_sync.add_entry("edge", id, next_revision);
-    }
-
-    for embed in &delta.embeds {
-        if !meta.embed_instance_ids.contains(&embed.instance_id) {
-            meta.embed_instance_ids.push(embed.instance_id.clone());
-        }
-        if let Some(index) = meta
-            .embed_host_index
-            .iter_mut()
-            .find(|index| index.instance_id == embed.instance_id)
-        {
-            index.host_path = embed.host_path.clone();
-        } else {
-            meta.embed_host_index.push(EmbedHostIndex {
-                instance_id: embed.instance_id.clone(),
-                host_path: embed.host_path.clone(),
-            });
-        }
-        if delta.advance_revisions
-            && (delta.changed_embed_ids.contains(&embed.instance_id)
-                || !meta.embed_revisions.contains_key(&embed.instance_id))
-        {
-            meta.embed_revisions
-                .insert(embed.instance_id.clone(), next_revision);
-        }
-        meta.deleted_since_last_sync
-            .remove_entry("embed", &embed.instance_id);
-    }
-    meta.embed_instance_ids
-        .retain(|id| !delta.deleted_embed_ids.contains(id));
-    meta.embed_host_index
-        .retain(|index| !delta.deleted_embed_ids.contains(&index.instance_id));
-    for id in &delta.deleted_embed_ids {
-        meta.embed_revisions.remove(id);
-        meta.deleted_since_last_sync
-            .add_entry("embed", id, next_revision);
-    }
-
-    for id in &delta.deleted_node_ids {
-        meta.deleted_since_last_sync.add_entry("node", id, next_revision);
     }
 }

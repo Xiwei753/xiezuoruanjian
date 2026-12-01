@@ -240,14 +240,16 @@ impl AppDataGroup {
             Self::StarmapIndex => {
                 path == "starmaps/index.json"
                     || (path.starts_with("starmaps/library/")
-                        && path != "starmaps/library/references.json")
+                        && path != "starmaps/library/references.json"
+                        && !path.ends_with("/graph.json"))
             }
             Self::Starmap(id) => {
                 // Issue #1073：`library` 是旧素材库组名，不是画布；素材库路径
                 // 只归 StarmapIndex，避免两个组同时 owns_path 后互相删除。
                 id != "library"
                     && (path == format!("starmaps/{id}.meta.json")
-                        || path.starts_with(&format!("starmaps/{id}/")))
+                        || (path.starts_with(&format!("starmaps/{id}/"))
+                            && !path.ends_with("/graph.json")))
             }
             Self::StatsDevice(id) => path.starts_with(&format!("stats/events/{id}/")),
         }

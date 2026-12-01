@@ -73,6 +73,11 @@ pub(crate) fn classify_content_path(raw_path: &str) -> ContentClass {
         return ContentClass::LocalOnly;
     }
 
+    // graph.json 是本地 revision/成员/派生索引，不属于同步对象。
+    if path.starts_with("starmaps/") && path.ends_with("/graph.json") {
+        return ContentClass::LocalOnly;
+    }
+
     // 作品级校对结果记录：每条记录都是不可变对象，按并集同步，不能走通用
     // Metadata 的 LWW。必须在通用 `.json` 判断之前识别。
     if crate::correction::is_synced_result_path(&path) {

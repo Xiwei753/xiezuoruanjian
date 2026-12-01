@@ -780,53 +780,39 @@ pub(crate) fn stage_legacy_library_cleanup(
         return Ok(());
     }
     let new_prefix = target.remote_prefix.trim_end_matches('/');
-    let final_by_path: std::collections::BTreeMap<&str, &ManifestFileRecord> = final_manifest
+    let final_by_path: std::collections::BTreeSet<&str> = final_manifest
         .files
         .iter()
         .filter(|record| record.op == "upsert")
-        .map(|record| (record.path.as_str(), record))
+        .map(|record| record.path.as_str())
         .collect();
     let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
+    let mut mutations = Vec::new();
     let mut all_migrated = true;
     for entry in &entries {
         let relative = entry.path.trim_start_matches('/').to_string();
         if relative.starts_with("app-meta/sync/") {
             continue;
         }
-        let Some(final_record) = final_by_path.get(relative.as_str()) else {
+        if !final_by_path.contains(relative.as_str()) {
             all_migrated = false;
             continue;
-        };
-        let old_path = format!("{old_prefix}/{}", entry.path);
-        let Some(object) = provider.read(&old_path).map_err(crate::Error::from)? else {
-            all_migrated = false;
-            continue;
-        };
-        let hash = crate::sync::hash::content_md5(&object.content);
-        if hash == final_record.content_hash {
-            round
-                .write(
-                    &format!("{new_prefix}/{relative}"),
-                    &object.content,
-                    WritePrecondition::Unconditional,
-                )
-                .map_err(crate::Error::from)?;
         }
+        mutations.push(crate::sync::provider::BatchMutation::ReuseVersion {
+            path: format!("{new_prefix}/{relative}"),
+            version: entry.version.clone(),
+        });
         round
-            .delete(&old_path, DeletePrecondition::Unconditional)
+            .delete(
+                &format!("{old_prefix}/{}", entry.path),
+                DeletePrecondition::Unconditional,
+            )
             .map_err(crate::Error::from)?;
     }
-    if all_migrated {
-        for entry in &entries {
-            if entry.path.starts_with("app-meta/sync/") {
-                round
-                    .delete(
-                        &format!("{old_prefix}/{}", entry.path),
-                        DeletePrecondition::Unconditional,
-                    )
-                    .map_err(crate::Error::from)?;
-            }
-        }
+    if !mutations.is_empty() {
+        round
+            .commit_batch(&mutations, "sujian: migrate legacy starmap library group")
+            .map_err(crate::Error::from)?;
     }
     if !all_migrated {
         return Ok(());
@@ -841,22 +827,26 @@ pub(crate) fn stage_legacy_library_cleanup(
     Ok(())
 }
 
-fn stage_old_blob(
+/// 旧素材库组的远端前缀；非 StarmapIndex 或无旧 catalog 记录时返回 None。
+pub(crate) fn legacy_library_prefix(
     provider: &dyn SyncProvider,
-    old_prefix: &str,
-    path: &str,
-    staging_root: &std::path::Path,
-) -> crate::Result<()> {
-    let Some(object) = provider
-        .read(&format!("{old_prefix}/{path}"))
-        .map_err(crate::Error::from)?
+    target: &SyncTarget,
+) -> crate::Result<Option<String>> {
+    if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
+        return Ok(None);
+    }
+    let snapshot = load_remote_app_data_group_catalog(provider)?;
+    let Some(record) = snapshot
+        .catalog
+        .groups
+        .iter()
+        .find(|record| record.group_id == "starmap:library")
     else {
-        return Err(crate::Error::Other(format!(
-            "legacy library object missing at {old_prefix}/{path}"
-        )));
+        return Ok(None);
     };
-    crate::sync::staging::download::write_staging_blob(staging_root, path, &object.content)?;
-    Ok(())
+    let prefix = group_source_prefix(record, &AppDataGroup::StarmapIndex);
+    let prefix = prefix.trim_end_matches('/').to_string();
+    Ok((prefix != "app").then_some(prefix))
 }
 
 /// 合并旧 `starmap:library` 与新 `starmap-index` 的 library 清单。
@@ -868,7 +858,6 @@ fn stage_old_blob(
 pub(crate) fn migrate_legacy_library_group(
     provider: &dyn SyncProvider,
     target: &SyncTarget,
-    staging_root: &std::path::Path,
 ) -> crate::Result<Option<SyncManifest>> {
     if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
         return Ok(None);
@@ -936,7 +925,6 @@ pub(crate) fn migrate_legacy_library_group(
         match merged.get(&path).cloned() {
             None => {
                 if record.op == "upsert" {
-                    stage_old_blob(provider, old_prefix, &path, staging_root)?;
                     merged.insert(path.clone(), record.clone());
                 }
             }
@@ -952,8 +940,7 @@ pub(crate) fn migrate_legacy_library_group(
                     if record.op == "delete" {
                         merged.insert(path.clone(), record.clone());
                     } else {
-                        stage_old_blob(provider, old_prefix, &path, staging_root)?;
-                        merged.insert(path.clone(), record.clone());
+                            merged.insert(path.clone(), record.clone());
                     }
                 }
             }
