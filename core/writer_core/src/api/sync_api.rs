@@ -2828,7 +2828,7 @@ impl WriterCoreApi {
                     &core,
                     &[crate::sync::commit_helpers::CommittedPath {
                         path: conflict_path.to_path_buf(),
-                        deleted: false,
+                        deleted: !core.app_data_root.join(conflict_path).exists(),
                     }],
                 )?;
             }

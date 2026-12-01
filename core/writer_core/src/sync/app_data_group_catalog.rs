@@ -780,13 +780,30 @@ pub(crate) fn stage_legacy_library_cleanup(
         return Ok(());
     }
     let new_prefix = target.remote_prefix.trim_end_matches('/');
-    let final_by_path: std::collections::BTreeSet<&str> = final_manifest
+    let final_by_path: std::collections::BTreeMap<&str, &ManifestFileRecord> = final_manifest
         .files
         .iter()
         .filter(|record| record.op == "upsert")
-        .map(|record| record.path.as_str())
+        .map(|record| (record.path.as_str(), record))
         .collect();
     let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
+    let old_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, old_prefix)?;
+    let old_by_path: std::collections::BTreeMap<&str, &ManifestFileRecord> = old_manifest
+        .as_ref()
+        .map(|manifest| {
+            manifest
+                .files
+                .iter()
+                .filter(|record| record.op == "upsert")
+                .map(|record| (record.path.as_str(), record))
+                .collect()
+        })
+        .unwrap_or_default();
+    let old_versions_by_path: std::collections::BTreeMap<&str, &RemoteVersion> = entries
+        .iter()
+        .map(|entry| (entry.path.as_str(), &entry.version))
+        .collect();
+    let mut mutations = Vec::new();
     let mut all_migrated = true;
     for entry in &entries {
         let relative = entry.path.trim_start_matches('/').to_string();
@@ -796,7 +813,7 @@ pub(crate) fn stage_legacy_library_cleanup(
         {
             continue;
         }
-        if !final_by_path.contains(relative.as_str()) {
+        if !final_by_path.contains_key(relative.as_str()) {
             all_migrated = false;
             continue;
         }
@@ -805,6 +822,26 @@ pub(crate) fn stage_legacy_library_cleanup(
                 &format!("{old_prefix}/{}", entry.path),
                 DeletePrecondition::Unconditional,
             )
+            .map_err(crate::Error::from)?;
+    }
+    for (path, final_record) in &final_by_path {
+        let Some(old_record) = old_by_path.get(path) else {
+            continue;
+        };
+        if old_record.content_hash != final_record.content_hash {
+            continue;
+        }
+        let Some(version) = old_versions_by_path.get(path) else {
+            continue;
+        };
+        mutations.push(crate::sync::provider::BatchMutation::ReuseVersion {
+            path: format!("{new_prefix}/{path}"),
+            version: (*version).clone(),
+        });
+    }
+    if !mutations.is_empty() {
+        round
+            .commit_batch(&mutations, "sujian: migrate legacy starmap library group")
             .map_err(crate::Error::from)?;
     }
     if !all_migrated {
