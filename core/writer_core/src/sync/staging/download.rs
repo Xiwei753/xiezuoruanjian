@@ -78,13 +78,13 @@ fn load_known_files(
 
 /// 无远端索引时按实际树读取对象，返回强类型记录与内容；
 /// 下载和旧库组迁移共用同一入口。
-pub(crate) fn read_remote_tree_objects(
+pub(crate) fn read_remote_tree(
     provider: &dyn SyncProvider,
     prefix: &str,
     group: Option<&AppDataGroup>,
-) -> Result<Vec<(ManifestFileRecord, Vec<u8>)>> {
+    mut on_object: impl FnMut(ManifestFileRecord, Vec<u8>) -> Result<()>,
+) -> Result<()> {
     let prefix = prefix.trim_end_matches('/');
-    let mut records = Vec::new();
     for entry in provider.list(prefix)? {
         let rel = entry.path.trim_start_matches('/').to_string();
         if rel.is_empty()
@@ -107,7 +107,7 @@ pub(crate) fn read_remote_tree_objects(
             )));
         };
         let hash = crate::sync::hash::content_md5(&object.content);
-        records.push((
+        on_object(
             ManifestFileRecord {
                 path: rel,
                 content_hash: hash,
@@ -118,9 +118,9 @@ pub(crate) fn read_remote_tree_objects(
                 schema_version: 1,
             },
             object.content,
-        ));
+        )?;
     }
-    Ok(records)
+    Ok(())
 }
 
 /// 增量下载远端变化对象到 staging，并把远端索引记录写进 staging manifest。
@@ -140,7 +140,11 @@ pub(crate) fn stage_remote_changes(
     // 旧组独有对象，后续下载/裁决与正常对象完全一致。
     let migrated_manifest =
         if matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
-            crate::sync::app_data_group_catalog::migrate_legacy_library_group(provider, target)?
+            crate::sync::app_data_group_catalog::migrate_legacy_library_group(
+                provider,
+                target,
+                staging_root,
+            )?
         } else {
             None
         };
@@ -161,17 +165,64 @@ pub(crate) fn stage_remote_changes(
         }
         None => {
             // 首次同步/旧端：按实际树读取对象并写入 staging。
-            for (record, content) in
-                read_remote_tree_objects(
-                    provider,
-                    &target.remote_prefix,
-                    target.app_group.as_ref(),
-                )?
-            {
-                write_staging_blob(staging_root, &record.path, &content)?;
-                outcome.downloaded.push(record.path.clone());
-                records.insert(record.path.clone(), record);
+            read_remote_tree(
+                provider,
+                &target.remote_prefix,
+                target.app_group.as_ref(),
+                |record, content| {
+                    write_staging_blob(staging_root, &record.path, &content)?;
+                    outcome.downloaded.push(record.path.clone());
+                    records.insert(record.path.clone(), record);
+                    Ok(())
+                },
+            )?;
+        }
+    }
+
+    // 对象变化所属星图的 graph.json 也固定下载到 staging：提交阶段更新远端
+    // 派生图时必须基于远端原图，而不是本地图或空图。
+    if has_index {
+        let mut graphs = std::collections::BTreeSet::new();
+        for record in records.values() {
+            let mut segments = record.path.split('/');
+            if let (Some("starmaps"), Some(starmap_id), Some(kind), Some(_)) = (
+                segments.next(),
+                segments.next(),
+                segments.next(),
+                segments.next(),
+            ) {
+                if starmap_id != "library" && matches!(kind, "nodes" | "edges" | "embeds") {
+                    graphs.insert(format!("starmaps/{starmap_id}/graph.json"));
+                }
             }
+        }
+        for graph in graphs {
+            if records.contains_key(&graph) {
+                continue;
+            }
+            let remote_path = format!(
+                "{}/{}",
+                target.remote_prefix.trim_end_matches('/'),
+                graph
+            );
+            let Some(object) = provider.read(&remote_path)? else {
+                continue;
+            };
+            let hash = crate::sync::hash::content_md5(&object.content);
+            write_staging_blob(staging_root, &graph, &object.content)?;
+            outcome.downloaded.push(graph.clone());
+            records.insert(
+                graph.clone(),
+                ManifestFileRecord {
+                    path: graph,
+                    content_hash: hash,
+                    updated_at_ms: 0,
+                    deleted_at_ms: None,
+                    device_id: String::new(),
+                    op: "upsert".to_string(),
+                    schema_version: 1,
+                },
+            );
         }
     }
 
@@ -183,6 +234,10 @@ pub(crate) fn stage_remote_changes(
                 continue;
             }
             if record.content_hash.is_empty() {
+                continue;
+            }
+            if staging_root.join(&record.path).is_file() {
+                outcome.downloaded.push(record.path.clone());
                 continue;
             }
             let force_fetch = pending_take_remote.contains(&record.path);
@@ -245,7 +300,7 @@ pub(crate) fn stage_remote_changes(
     Ok(outcome)
 }
 
-fn write_staging_blob(staging_root: &Path, rel: &str, content: &[u8]) -> Result<()> {
+pub(crate) fn write_staging_blob(staging_root: &Path, rel: &str, content: &[u8]) -> Result<()> {
     let path = staging_root.join(rel);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

@@ -314,6 +314,7 @@ pub(crate) fn compute(
         &mut final_records,
         &deferred_graphs,
         live_root,
+        &staging_root,
         &state,
         &known,
         &pending,
@@ -377,6 +378,7 @@ fn project_graph_members(
     final_records: &mut BTreeMap<String, ManifestFileRecord>,
     graph_paths: &[String],
     live_root: &Path,
+    staging_root: &Path,
     state: &SyncState,
     known: &HashMap<String, String>,
     pending: &BTreeMap<String, crate::sync::local_mutations::LocalMutationRecord>,
@@ -433,6 +435,8 @@ fn project_graph_members(
                                     &instance.asset_id,
                                 ) {
                                     delta.nodes.push((id.to_string(), kind));
+                                } else {
+                                    delta.node_ids_only.push(id.to_string());
                                 }
                             }
                         }
@@ -553,19 +557,97 @@ fn project_graph_members(
             || remote_original_edges != remote_edges
             || remote_original_embeds != remote_embeds;
         if remote_changed {
-            let mut remote_meta = GraphMeta::default();
-            remote_meta.schema_version =
-                crate::starmap::store::meta::CURRENT_SCHEMA_VERSION.to_string();
-            remote_meta.starmap_id = starmap_id.to_string();
+            let Some(remote_bytes) = std::fs::read(staging_root.join(&rel)).ok() else {
+                // 远端 graph 未下载时无法安全更新其派生索引，本轮不动远端。
+                continue;
+            };
+            let mut remote_meta =
+                serde_json::from_slice::<GraphMeta>(&remote_bytes).map_err(|error| {
+                    crate::Error::Other(format!("parse remote graph.json {path}: {error}"))
+                })?;
+            let mut remote_delta = crate::starmap::store::snapshot::GraphMetaDelta {
+                advance_revisions: true,
+                ..crate::starmap::store::snapshot::GraphMetaDelta::default()
+            };
+            let mut changed_paths: BTreeSet<String> = BTreeSet::new();
+            for (record_path, record) in final_records.iter() {
+                if !path_belongs_to_starmap(record_path, starmap_id) {
+                    continue;
+                }
+                let previous = remote_records.get(record_path);
+                let changed = match (record.op.as_str(), previous) {
+                    ("upsert", Some(prev)) => {
+                        prev.op != "upsert" || prev.content_hash != record.content_hash
+                    }
+                    ("upsert", None) => true,
+                    _ => false,
+                };
+                if changed {
+                    changed_paths.insert(record_path.clone());
+                }
+            }
+            for (record_path, _) in remote_records.iter() {
+                if path_belongs_to_starmap(record_path, starmap_id)
+                    && !final_records.contains_key(record_path)
+                {
+                    changed_paths.insert(record_path.clone());
+                }
+            }
+            for changed_path in &changed_paths {
+                let Some((kind, id)) = member_kind_and_id(changed_path) else {
+                    continue;
+                };
+                if let Some(bytes) = selected_bytes(plan, changed_path) {
+                    match kind {
+                        "nodes" => {
+                            if let Some(kind) = node_kind_from_instance(plan, live_root, &bytes) {
+                                remote_delta.nodes.push((id.to_string(), kind));
+                            } else {
+                                remote_delta.node_ids_only.push(id.to_string());
+                            }
+                            remote_delta.changed_node_ids.insert(id.to_string());
+                        }
+                        "edges" => {
+                            if let Ok(edge) =
+                                serde_json::from_slice::<crate::starmap::types::StarMapEdge>(&bytes)
+                            {
+                                remote_delta.edges.push(edge);
+                                remote_delta.changed_edge_ids.insert(id.to_string());
+                            }
+                        }
+                        _ => {
+                            if let Ok(embed) =
+                                serde_json::from_slice::<crate::starmap::types::StarMapEmbed>(&bytes)
+                            {
+                                remote_delta.embeds.push(embed);
+                                remote_delta.changed_embed_ids.insert(id.to_string());
+                            }
+                        }
+                    }
+                } else {
+                    match kind {
+                        "nodes" => {
+                            remote_delta.deleted_node_ids.insert(id.to_string());
+                        }
+                        "edges" => {
+                            remote_delta.deleted_edge_ids.insert(id.to_string());
+                        }
+                        _ => {
+                            remote_delta.deleted_embed_ids.insert(id.to_string());
+                        }
+                    }
+                }
+            }
             remote_meta.node_ids = remote_nodes;
             remote_meta.edge_ids = remote_edges;
             remote_meta.embed_instance_ids = remote_embeds;
+            let next = remote_meta.package_revision.saturating_add(1);
             crate::starmap::store::snapshot::apply_graph_meta_delta(
                 &mut remote_meta,
-                &delta,
-                next_revision,
+                &remote_delta,
+                next,
             );
-            remote_meta.package_revision = next_revision;
+            remote_meta.package_revision = next;
             remote_meta.updated_at = crate::starmap::now_epoch();
             let remote_bytes = serde_json::to_vec_pretty(&remote_meta)?;
             let side = ObjectSide::Present(crate::sync::hash::content_md5(&remote_bytes));
@@ -681,15 +763,45 @@ fn mark_member_deleted(
 
 fn load_live_node_kind(
     live_root: &Path,
-    starmap_id: &str,
+    _starmap_id: &str,
     asset_id: &str,
 ) -> Option<crate::starmap::types::StarMapNodeKind> {
+    crate::starmap::library::load_node_definition(live_root, asset_id)
+        .ok()
+        .flatten()
+        .map(|definition| definition.kind)
+}
+
+fn selected_bytes(plan: &CommitPlan, path: &str) -> Option<Vec<u8>> {
+    for object in &plan.uploads {
+        if object.rel_path.to_string_lossy().replace('\\', "/") == path {
+            return Some(object.content.to_vec());
+        }
+    }
+    for action in &plan.content_actions {
+        if let CommitAction::Apply { rel_path, content } = action {
+            if rel_path.to_string_lossy().replace('\\', "/") == path {
+                return Some(content.clone());
+            }
+        }
+    }
+    None
+}
+
+fn node_kind_from_instance(
+    plan: &CommitPlan,
+    live_root: &Path,
+    bytes: &[u8],
+) -> Option<crate::starmap::types::StarMapNodeKind> {
+    let instance: crate::starmap::types::StarMapNodeInstance =
+        serde_json::from_slice(bytes).ok()?;
     let definition_rel = format!(
         "starmaps/library/nodes/{}/{}.json",
-        crate::starmap::package_storage::bucket_for_id(asset_id),
-        asset_id
+        crate::starmap::package_storage::bucket_for_id(&instance.asset_id),
+        instance.asset_id
     );
-    let definition_bytes = std::fs::read(live_root.join(definition_rel)).ok()?;
+    let definition_bytes = selected_bytes(plan, &definition_rel)
+        .or_else(|| std::fs::read(live_root.join(definition_rel)).ok())?;
     let definition: crate::starmap::types::StarMapNodeDefinition =
         serde_json::from_slice(&definition_bytes).ok()?;
     Some(definition.kind)

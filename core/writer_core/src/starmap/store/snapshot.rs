@@ -389,6 +389,8 @@ pub(crate) struct GraphMetaDelta {
     pub nodes: Vec<(String, crate::starmap::types::StarMapNodeKind)>,
     pub deleted_node_ids: HashSet<String>,
     pub changed_node_ids: HashSet<String>,
+    /// 只知道成员、拿不到节点 kind 时仍要加入的节点 ID。
+    pub node_ids_only: Vec<String>,
     /// 最终仍存在的边（用于重建 edgeRelationIndex）。
     pub edges: Vec<crate::starmap::types::StarMapEdge>,
     pub deleted_edge_ids: HashSet<String>,
@@ -414,6 +416,11 @@ pub(crate) fn apply_graph_meta_delta(
 ) {
     if delta.rebuild_node_kind_counts {
         meta.node_kind_counts.clear();
+    }
+    for node_id in &delta.node_ids_only {
+        if !meta.node_ids.contains(node_id) {
+            meta.node_ids.push(node_id.clone());
+        }
     }
     for (node_id, kind) in &delta.nodes {
         let is_new = !meta.node_ids.contains(node_id);
