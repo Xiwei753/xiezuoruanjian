@@ -2688,13 +2688,39 @@ impl WriterCoreApi {
             core,
             committed_paths.iter().map(|path| path.path.as_path()),
         )?;
+        let mut shared_instances: std::collections::HashMap<String, Vec<(std::path::PathBuf, bool)>> =
+            std::collections::HashMap::new();
+        for path in committed_paths {
+            if let Some(StarmapCommittedPath::SharedNode(asset_id)) =
+                classify_starmap_committed_path(&path.path)
+            {
+                for instance in crate::starmap::library::instances_for_asset(
+                    &core.app_data_root,
+                    &asset_id,
+                )? {
+                    shared_instances
+                        .entry(instance.starmap_id.clone())
+                        .or_default()
+                        .push((
+                            crate::starmap::package_storage::node_rel_path(
+                                &instance.starmap_id,
+                                &instance.instance_id,
+                            ),
+                            false,
+                        ));
+                }
+            }
+        }
         for starmap_id in &changed_starmap_ids {
             let prefix = format!("starmaps/{starmap_id}/");
-            let paths: Vec<(std::path::PathBuf, bool)> = committed_paths
+            let mut paths: Vec<(std::path::PathBuf, bool)> = committed_paths
                 .iter()
                 .filter(|path| path.path.to_string_lossy().replace('\\', "/").starts_with(&prefix))
                 .map(|path| (path.path.clone(), path.deleted))
                 .collect();
+            if let Some(extra) = shared_instances.get(starmap_id) {
+                paths.extend(extra.iter().cloned());
+            }
             if !paths.is_empty() {
                 core.apply_committed_starmap_paths(starmap_id, &paths)?;
             }
@@ -2798,12 +2824,13 @@ impl WriterCoreApi {
             let conflict_path = std::path::Path::new(path);
             if classify_starmap_committed_path(conflict_path).is_some() {
                 let core = self.core_write();
-                let changed_starmap_ids =
-                    starmap_ids_for_committed_paths(&core, std::iter::once(conflict_path))?;
-                for starmap_id in &changed_starmap_ids {
-                    core.evict_starmap_store_after_commit(starmap_id)?;
-                }
-                core.invalidate_path_dependency_index();
+                Self::coordinate_stores_after_commit(
+                    &core,
+                    &[crate::sync::commit_helpers::CommittedPath {
+                        path: conflict_path.to_path_buf(),
+                        deleted: false,
+                    }],
+                )?;
             }
         }
         Ok(applied)

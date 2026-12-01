@@ -138,11 +138,14 @@ pub(crate) fn stage_remote_changes(
     let (known, pending_take_remote) = load_known_files(known_root, target)?;
     // 先把旧 starmap:library 清单并入新组迁移输入；返回的合并清单包含
     // 旧组独有对象，后续下载/裁决与正常对象完全一致。
-    let migrated_manifest =
+    let (migrated_manifest, legacy_sources) =
         if matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
-            crate::sync::app_data_group_catalog::migrate_legacy_library_group(provider, target)?
+            match crate::sync::app_data_group_catalog::migrate_legacy_library_group(provider, target)? {
+                Some(migration) => (Some(migration.manifest), migration.sources),
+                None => (None, std::collections::BTreeMap::new()),
+            }
         } else {
-            None
+            (None, std::collections::BTreeMap::new())
         };
     let mut outcome = RemoteStageOutcome::default();
 
@@ -211,39 +214,18 @@ pub(crate) fn stage_remote_changes(
                 target.remote_prefix.trim_end_matches('/'),
                 validated.as_str()
             );
-            let mut object = provider.read(&remote_path)?;
-            if object.is_none() {
-                if let Some(old_prefix) =
-                    crate::sync::app_data_group_catalog::legacy_library_prefix(provider, target)?
-                {
-                    object = provider.read(&format!("{old_prefix}/{}", record.path))?;
-                }
-            }
-            let Some(object) = object else {
+            let source_path = legacy_sources
+                .get(&record.path)
+                .map(|prefix| format!("{prefix}/{}", record.path))
+                .unwrap_or_else(|| remote_path.clone());
+            let Some(object) = provider.read(&source_path)? else {
                 // 索引声明存在但 blob 读不到：本轮该对象读失败，同步不能成功。
                 return Err(crate::Error::Other(format!(
-                    "remote object blob missing at {remote_path}: fixed HEAD index declares {}",
+                    "remote object blob missing at {source_path}: fixed HEAD index declares {}",
                     record.path
                 )));
             };
-            let mut actual = crate::sync::hash::content_md5(&object.content);
-            let mut object = object;
-            if actual != record.content_hash {
-                // 迁移选中的旧源可能比新组同名对象新：按记录 hash 回读旧源。
-                if let Some(old_prefix) =
-                    crate::sync::app_data_group_catalog::legacy_library_prefix(provider, target)?
-                {
-                    if let Some(old) =
-                        provider.read(&format!("{old_prefix}/{}", record.path))?
-                    {
-                        let old_hash = crate::sync::hash::content_md5(&old.content);
-                        if old_hash == record.content_hash {
-                            object = old;
-                            actual = old_hash;
-                        }
-                    }
-                }
-            }
+            let actual = crate::sync::hash::content_md5(&object.content);
             if actual != record.content_hash {
                 return Err(crate::Error::Other(format!(
                     "remote object content hash mismatch: path={} expected={} actual={actual}",

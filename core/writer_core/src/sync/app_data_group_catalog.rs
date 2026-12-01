@@ -787,13 +787,6 @@ pub(crate) fn stage_legacy_library_cleanup(
         .map(|record| record.path.as_str())
         .collect();
     let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
-    let new_versions: std::collections::BTreeSet<String> = provider
-        .list(new_prefix)
-        .map_err(crate::Error::from)?
-        .into_iter()
-        .map(|entry| entry.path)
-        .collect();
-    let mut mutations = Vec::new();
     let mut all_migrated = true;
     for entry in &entries {
         let relative = entry.path.trim_start_matches('/').to_string();
@@ -807,22 +800,11 @@ pub(crate) fn stage_legacy_library_cleanup(
             all_migrated = false;
             continue;
         }
-        if !new_versions.contains(&relative) {
-            mutations.push(crate::sync::provider::BatchMutation::ReuseVersion {
-                path: format!("{new_prefix}/{relative}"),
-                version: entry.version.clone(),
-            });
-        }
         round
             .delete(
                 &format!("{old_prefix}/{}", entry.path),
                 DeletePrecondition::Unconditional,
             )
-            .map_err(crate::Error::from)?;
-    }
-    if !mutations.is_empty() {
-        round
-            .commit_batch(&mutations, "sujian: migrate legacy starmap library group")
             .map_err(crate::Error::from)?;
     }
     if !all_migrated {
@@ -850,26 +832,10 @@ pub(crate) fn stage_legacy_library_cleanup(
     Ok(())
 }
 
-/// 旧素材库组的远端前缀；非 StarmapIndex 或无旧 catalog 记录时返回 None。
-pub(crate) fn legacy_library_prefix(
-    provider: &dyn SyncProvider,
-    target: &SyncTarget,
-) -> crate::Result<Option<String>> {
-    if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
-        return Ok(None);
-    }
-    let snapshot = load_remote_app_data_group_catalog(provider)?;
-    let Some(record) = snapshot
-        .catalog
-        .groups
-        .iter()
-        .find(|record| record.group_id == "starmap:library")
-    else {
-        return Ok(None);
-    };
-    let prefix = group_source_prefix(record, &AppDataGroup::StarmapIndex);
-    let prefix = prefix.trim_end_matches('/').to_string();
-    Ok((prefix != "app").then_some(prefix))
+/// 旧组迁移结果：合并清单 + 旧源胜出的记录源前缀。
+pub(crate) struct LegacyLibraryMigration {
+    pub manifest: SyncManifest,
+    pub sources: std::collections::BTreeMap<String, String>,
 }
 
 /// 合并旧 `starmap:library` 与新 `starmap-index` 的 library 清单。
@@ -881,7 +847,7 @@ pub(crate) fn legacy_library_prefix(
 pub(crate) fn migrate_legacy_library_group(
     provider: &dyn SyncProvider,
     target: &SyncTarget,
-) -> crate::Result<Option<SyncManifest>> {
+) -> crate::Result<Option<LegacyLibraryMigration>> {
     if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
         return Ok(None);
     }
@@ -922,6 +888,7 @@ pub(crate) fn migrate_legacy_library_group(
     };
     let mut merged: std::collections::BTreeMap<String, ManifestFileRecord> =
         std::collections::BTreeMap::new();
+    let mut sources: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     if let Some(new_manifest) = &new_manifest {
         for record in &new_manifest.files {
             if AppDataGroup::StarmapIndex.owns_path(&record.path) {
@@ -948,6 +915,7 @@ pub(crate) fn migrate_legacy_library_group(
         match merged.get(&path).cloned() {
             None => {
                 if record.op == "upsert" {
+                    sources.insert(path.clone(), old_prefix.to_string());
                     merged.insert(path.clone(), record.clone());
                 }
             }
@@ -970,8 +938,11 @@ pub(crate) fn migrate_legacy_library_group(
         }
     }
 
-    Ok(Some(SyncManifest {
-        files: merged.into_values().collect(),
+    Ok(Some(LegacyLibraryMigration {
+        manifest: SyncManifest {
+            files: merged.into_values().collect(),
+        },
+        sources,
     }))
 }
 

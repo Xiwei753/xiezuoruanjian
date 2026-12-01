@@ -224,7 +224,13 @@ impl StarMapStore {
         &mut self,
         paths: &[(std::path::PathBuf, bool)],
     ) -> Result<()> {
+        if !self.starmap_dir().join("graph.json").is_file() {
+            // 首次无 graph：复用 phased 的目录建图与持久化路径。
+            self.load_current_objects(&mut Vec::new())?;
+            return Ok(());
+        }
         self.reload_graph_meta_if_stale()?;
+        self.reload_canvas_links_with_version()?;
         let mut dirty = FlushDirtySet::default();
         for (rel_path, deleted) in paths {
             let normalized = rel_path.to_string_lossy().replace('\\', "/");
@@ -233,10 +239,9 @@ impl StarMapStore {
             };
             match (kind, *deleted) {
                 ("nodes", false) => {
-                    if let Ok(node) = self.try_load_node(id) {
-                        self.nodes.insert(id.to_string(), node);
-                        dirty.nodes.insert(id.to_string());
-                    }
+                    let node = self.try_load_node(id)?;
+                    self.nodes.insert(id.to_string(), node);
+                    dirty.nodes.insert(id.to_string());
                 }
                 ("nodes", true) => {
                     self.nodes.remove(id);
@@ -244,10 +249,9 @@ impl StarMapStore {
                     dirty.deleted_nodes.insert(id.to_string());
                 }
                 ("edges", false) => {
-                    if let Ok(edge) = self.try_load_edge(id) {
-                        self.edges.insert(id.to_string(), edge);
-                        dirty.edges.insert(id.to_string());
-                    }
+                    let edge = self.try_load_edge(id)?;
+                    self.edges.insert(id.to_string(), edge);
+                    dirty.edges.insert(id.to_string());
                 }
                 ("edges", true) => {
                     self.edges.remove(id);
@@ -255,10 +259,9 @@ impl StarMapStore {
                     dirty.deleted_edges.insert(id.to_string());
                 }
                 ("embeds", false) => {
-                    if let Ok(embed) = self.try_load_embed(id) {
-                        self.embeds.insert(id.to_string(), embed);
-                        dirty.embeds.insert(id.to_string());
-                    }
+                    let embed = self.try_load_embed(id)?;
+                    self.embeds.insert(id.to_string(), embed);
+                    dirty.embeds.insert(id.to_string());
                 }
                 ("embeds", true) => {
                     self.embeds.remove(id);
