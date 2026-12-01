@@ -767,15 +767,13 @@ pub(crate) fn stage_legacy_library_cleanup(
         return Ok(());
     }
     let snapshot = load_remote_app_data_group_catalog(provider)?;
-    let Some(record) = snapshot
+    let old_prefix = snapshot
         .catalog
         .groups
         .iter()
         .find(|record| record.group_id == "starmap:library")
-    else {
-        return Ok(());
-    };
-    let old_prefix = group_source_prefix(record, &AppDataGroup::StarmapIndex);
+        .map(|record| group_source_prefix(record, &AppDataGroup::StarmapIndex))
+        .unwrap_or_else(|| LEGACY_LIBRARY_GROUP_PREFIX.to_string());
     let old_prefix = old_prefix.trim_end_matches('/');
     if old_prefix == "app" {
         return Ok(());
@@ -784,7 +782,6 @@ pub(crate) fn stage_legacy_library_cleanup(
     let final_by_path: std::collections::BTreeMap<&str, &ManifestFileRecord> = final_manifest
         .files
         .iter()
-        .filter(|record| record.op == "upsert")
         .map(|record| (record.path.as_str(), record))
         .collect();
     let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
@@ -813,7 +810,10 @@ pub(crate) fn stage_legacy_library_cleanup(
         let Some(final_record) = final_by_path.get(path.as_str()) else {
             continue;
         };
-        if final_record.content_hash != source.content_hash || source.version.is_empty() {
+        if final_record.op != "upsert"
+            || final_record.content_hash != source.content_hash
+            || source.version.is_empty()
+        {
             continue;
         }
         mutations.push(crate::sync::provider::BatchMutation::ReuseVersion {
