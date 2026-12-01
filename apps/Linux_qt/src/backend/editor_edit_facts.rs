@@ -11,6 +11,11 @@ impl AppBackend {
     ///
     /// Issue #843: 不再在 UI 线程同步写盘。只把命令 enqueue 到独立 worker thread，
     /// 避免每次按键的文件系统 I/O 阻塞输入热路径。
+    ///
+    /// Issue #1075：编辑事实的 JSON 只在这里解码一次，组装一份
+    /// `EditorChangeStatsInputDto`，同一份 DTO 分别投递章节 actor 与统计 worker。
+    /// 返回值是本次事实的稳定 `event_id`；空串表示后端没有接受（JSON 无效、
+    /// 没有逐字变更或章节 actor 入队失败），QML 据此决定是否已发送证明基线。
     pub(crate) fn record_editor_change_stats(
         &self,
         project_id: QString,
@@ -37,149 +42,47 @@ impl AppBackend {
     ) -> QString {
         // Issue #1062 1.1：编辑事实首次上报就固定稳定身份与发生时间，
         // 统计 writer 与章节 actor 共用同一个 event_id。
+        let changes: Vec<writer_core::api::EditorChangeDto> =
+            match serde_json::from_str(&changes_json.to_string()) {
+                Ok(changes) => changes,
+                Err(error) => {
+                    self.debug_error(
+                        "chapter_draft",
+                        "editor_changes_json_invalid",
+                        &format!("cannot parse changes for chapter edit fact: {error}"),
+                    );
+                    return QString::from("");
+                }
+            };
+        if changes.is_empty() {
+            // 没有逐字变更就没有可回放证明，也不能进入统计 worker。
+            return QString::from("");
+        }
+        let project = project_id.to_string();
+        let chapter = chapter_id.to_string();
+        if project.is_empty() || chapter.is_empty() {
+            return QString::from("");
+        }
         let event_id = uuid::Uuid::new_v4().to_string();
         let occurred_at_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
             .unwrap_or(0);
-        // 编辑事实与保存命令进同一个 workspace/chapter actor：actor 先持久化
-        // 原始证明投影（可恢复草稿），保存时从自己的连续事实前缀冻结批次，
-        // 不再依赖 Core 进程内 pending map 与正文摘要猜批次。
-        self.enqueue_chapter_edit_fact(
-            &project_id,
-            &volume_id,
-            &chapter_id,
-            cause,
-            inserted_chars,
-            deleted_chars,
-            &changes_json,
-            &session_id,
-            base_revision,
-            new_revision,
-            old_selection_anchor,
-            old_selection_head,
-            new_selection_anchor,
-            new_selection_head,
-            (
-                &baseline_text,
-                baseline_provided,
-                &before_text_sha256,
-                &after_text_sha256,
-            ),
-            &base_generation,
-            base_chapter_revision,
-            &base_chapter_sha256,
-            &event_id,
-            occurred_at_ms,
-        );
-        if let Some(ref writer) = self.stats_writer {
-            if let Err(e) =
-                writer.enqueue(crate::backend::stats_writer::StatsWriteCommand::Editor {
-                    project_id: project_id.to_string(),
-                    volume_id: volume_id.to_string(),
-                    chapter_id: chapter_id.to_string(),
-                    cause,
-                    inserted_chars,
-                    deleted_chars,
-                    changes_json: changes_json.to_string(),
-                    session_id: session_id.to_string(),
-                    base_revision,
-                    new_revision,
-                    old_selection_anchor,
-                    old_selection_head,
-                    new_selection_anchor,
-                    new_selection_head,
-                    baseline_text: if baseline_text.is_empty() {
-                        None
-                    } else {
-                        Some(baseline_text.to_string())
-                    },
-                    before_text_sha256: before_text_sha256.to_string(),
-                    after_text_sha256: after_text_sha256.to_string(),
-                    event_id: event_id.clone(),
-                    occurred_at_ms,
-                })
-            {
-                // 统计写入失败不否定编辑事实：原始证明批次已经进章节 actor 的
-                // 草稿，保存时按事实提交；这里只丢统计，不丢正文/证明。
-            }
-        }
-        event_id.into()
-    }
-
-    /// 把一条编辑事实交给 workspace/chapter actor（Issue #1062 1.1）。
-    ///
-    /// actor 用 Core 构造原始证明投影并持久化为可恢复草稿；保存命令只从
-    /// actor 自己的连续事实前缀冻结批次，不再用 QML 侧 event ID 去 Core
-    /// 全局 pending map 取证明。
-    #[allow(clippy::too_many_arguments)]
-    fn enqueue_chapter_edit_fact(
-        &self,
-        project_id: &QString,
-        volume_id: &QString,
-        chapter_id: &QString,
-        cause: writer_core::editor::EditorTransactionCause,
-        inserted_chars: u32,
-        deleted_chars: u32,
-        changes_json: &QString,
-        session_id: &QString,
-        base_revision: u64,
-        new_revision: u64,
-        old_selection_anchor: u64,
-        old_selection_head: u64,
-        new_selection_anchor: u64,
-        new_selection_head: u64,
-        digests: (&QString, bool, &QString, &QString),
-        generation: &QString,
-        chapter_base_revision: u64,
-        chapter_base_sha256: &QString,
-        event_id: &str,
-        occurred_at_ms: i64,
-    ) {
-        let changes_json_string = changes_json.to_string();
-        if changes_json_string.trim().is_empty() || changes_json_string.trim() == "[]" {
-            // 老客户端只报计数、没有逐字变更：不能生成可回放证明。
-            return;
-        }
-        let Ok(changes) =
-            serde_json::from_str::<Vec<writer_core::api::EditorChangeDto>>(&changes_json_string)
-        else {
-            self.debug_error(
-                "chapter_draft",
-                "editor_changes_json_invalid",
-                "cannot parse changes for chapter edit fact",
-            );
-            return;
-        };
-        if changes.is_empty() {
-            return;
-        }
-        let project = project_id.to_string();
-        let volume = volume_id.to_string();
-        let chapter = chapter_id.to_string();
-        if project.is_empty() || chapter.is_empty() {
-            return;
-        }
-        let Some((data_root, projects_root, layout)) = self.annotation_task_context() else {
-            return;
-        };
-        let (baseline, baseline_provided, before_sha, after_sha) = digests;
-        // Issue #1062 评论 7192111899 第 3 项：空章的第一条编辑事件基线就是
-        // 合法空串；必须用显式“是否提供基线”区分“没有基线”，不能丢空串。
-        let baseline_text = baseline_provided.then(|| baseline.to_string());
         let input = writer_core::api::EditorChangeStatsInputDto {
             platform: "linux".to_string(),
             project_id: project,
-            volume_id: volume,
+            volume_id: volume_id.to_string(),
             chapter_id: chapter,
             cause: cause.into(),
             inserted_chars,
             deleted_chars,
-            event_id: event_id.to_string(),
+            event_id: event_id.clone(),
             occurred_at_ms,
             changes,
             session_id: session_id.to_string(),
-            baseline_text,
+            // Issue #1062 评论 7192111899 第 3 项：空章的第一条编辑事件基线就是
+            // 合法空串；只显式“是否提供基线”决定，不能按 is_empty 丢掉空串。
+            baseline_text: baseline_provided.then(|| baseline_text.to_string()),
             base_revision,
             new_revision,
             old_selection_anchor: old_selection_anchor as u32,
@@ -188,31 +91,82 @@ impl AppBackend {
             new_selection_head: new_selection_head as u32,
             sync_source_device_id: String::new(),
             parent_event_id: String::new(),
-            before_text_sha256: before_sha.to_string(),
-            after_text_sha256: after_sha.to_string(),
+            before_text_sha256: before_text_sha256.to_string(),
+            after_text_sha256: after_text_sha256.to_string(),
         };
-        let project = input.project_id.clone();
-        let volume = input.volume_id.clone();
-        let chapter = input.chapter_id.clone();
+        // 编辑事实与保存命令进同一个 workspace/chapter actor：actor 先持久化
+        // 原始证明投影（可恢复草稿），保存时从自己的连续事实前缀冻结批次，
+        // 不再依赖 Core 进程内 pending map 与正文摘要猜批次。
+        let chapter_accepted = self.enqueue_chapter_edit_fact(
+            &input,
+            &session_id,
+            &base_generation,
+            base_chapter_revision,
+            &base_chapter_sha256,
+        );
+        if let Some(ref writer) = self.stats_writer {
+            if let Err(error) = writer
+                .enqueue(crate::backend::stats_writer::StatsWriteCommand::Editor(input))
+            {
+                // 统计写入失败不否定编辑事实：原始证明事实已经交给章节 actor，
+                // 保存时按事实提交；这里只丢统计，不丢正文/证明。
+                self.debug_error(
+                    "stats",
+                    "record_editor_change_stats_enqueue_failed",
+                    &format!("event_id={}: {error}", event_id),
+                );
+            }
+        }
+        if chapter_accepted {
+            event_id.into()
+        } else {
+            QString::from("")
+        }
+    }
+
+    /// 把一条编辑事实交给 workspace/chapter actor（Issue #1062 1.1）。
+    ///
+    /// actor 用 Core 构造原始证明投影并持久化为可恢复草稿；保存命令只从
+    /// actor 自己的连续事实前缀冻结批次，不再用 QML 侧 event ID 去 Core
+    /// 全局 pending map 取证明。
+    ///
+    /// Issue #1075：接收已经构造好的 DTO 与章节 base/context，不再接收 JSON，
+    /// 也不在 actor 路径重复构造事实。返回 actor 是否接受了这条命令。
+    fn enqueue_chapter_edit_fact(
+        &self,
+        input: &writer_core::api::EditorChangeStatsInputDto,
+        session_id: &QString,
+        generation: &QString,
+        chapter_base_revision: u64,
+        chapter_base_sha256: &QString,
+    ) -> bool {
+        if input.project_id.is_empty() || input.chapter_id.is_empty() {
+            return false;
+        }
+        let Some((data_root, projects_root, layout)) = self.annotation_task_context() else {
+            return false;
+        };
         let command = crate::backend::chapter_save_queue::ChapterFactCommand {
             context: crate::backend::chapter_save_queue::ChapterSaveContext::new(
                 &data_root,
                 &projects_root,
                 &layout,
             ),
-            project_id: project,
-            volume_id: volume,
-            chapter_id: chapter,
+            project_id: input.project_id.clone(),
+            volume_id: input.volume_id.clone(),
+            chapter_id: input.chapter_id.clone(),
             session_id: session_id.to_string(),
             generation: generation.to_string(),
             base_generation: generation.to_string(),
             base_revision: chapter_base_revision,
             base_sha256: chapter_base_sha256.to_string(),
-            input,
+            input: input.clone(),
         };
         if let Err(error) = crate::backend::chapter_save_queue::enqueue_fact(command) {
             self.debug_error("chapter_draft", "enqueue_edit_fact_failed", &error);
+            return false;
         }
+        true
     }
 
     /// 把编辑器正文变化交给章节 actor 更新草稿（Issue #1062 1.3）。

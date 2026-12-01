@@ -145,6 +145,48 @@ impl SujianEditorItem {
                     ]
                 })
                 .collect();
+            // Issue #1075：`EditorEditResult.changes` 是 Core 持久化内部枚举，
+            // serde tag 是小写 `insert`/`delete`；QML/后端接收的是
+            // `EditorChangeDto`（`Insert`/`Delete`）。这里先按 Core 已有
+            // `From<EditorChange> for EditorChangeDto` 转成 DTO，再发送 DTO 的 JSON，
+            // 不再把内部枚举直接序列化后让接收端猜契约。
+            let changes: Vec<writer_core::api::EditorChangeDto> = result
+                .changes
+                .iter()
+                .cloned()
+                .map(Into::into)
+                .collect();
+            let changes_json = match serde_json::to_string(&changes) {
+                Ok(json) => json,
+                Err(error) => {
+                    // DTO 只含枚举/整数/String，正常不会失败；失败时不能退化成
+                    // `[]`（会被接收端当成“没有逐字变更”而静默丢证明），
+                    // 发空串让后端明确拒绝并留诊断。
+                    writer_diagnostics::record_event(writer_diagnostics::DiagnosticEvent {
+                        timestamp_ms: chrono::Utc::now().timestamp_millis(),
+                        sequence: 0,
+                        session_id: String::new(),
+                        level: writer_diagnostics::DiagnosticLevel::Error,
+                        origin: writer_diagnostics::DiagnosticOrigin::App,
+                        event: "editor.change_fact_encode_failed".to_string(),
+                        target: "editor.edit".to_string(),
+                        message: Some(error.to_string()),
+                        fields: {
+                            let mut f = std::collections::BTreeMap::new();
+                            f.insert(
+                                "changes_count".to_string(),
+                                serde_json::json!(changes.len()),
+                            );
+                            f.insert(
+                                "cause".to_string(),
+                                serde_json::json!(format!("{:?}", cause)),
+                            );
+                            f
+                        },
+                    });
+                    String::new()
+                }
+            };
             self.editor_change_applied(
                 QString::from(format!("{:?}", cause)),
                 result.content_delta.inserted_chars,
@@ -154,9 +196,7 @@ impl SujianEditorItem {
                 QString::from(
                     serde_json::to_string(&patch_ranges).unwrap_or_else(|_| "[]".to_string()),
                 ),
-                QString::from(
-                    serde_json::to_string(&result.changes).unwrap_or_else(|_| "[]".to_string()),
-                ),
+                QString::from(changes_json),
                 result.old_selection.anchor.index.value() as u64,
                 result.old_selection.head.index.value() as u64,
                 result.new_selection.anchor.index.value() as u64,

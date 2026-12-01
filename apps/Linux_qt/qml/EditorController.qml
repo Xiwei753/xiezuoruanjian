@@ -388,7 +388,7 @@ QtObject {
             if (controller.chapterId && controller.editorBackendRef) {
                 // Issue #1062 1.3：编辑事实由后端同时持久化为可恢复草稿，
                 // QML 不再维护待提交证明事件批次。
-                controller.editorBackendRef.record_editor_change_stats(
+                var acceptedEventId = controller.editorBackendRef.record_editor_change_stats(
                     controller.projectId, controller.volumeId, controller.chapterId,
                     cause, insertedChars, deletedChars, changesJson,
                     baseRevision, newRevision, oldSelectionAnchor, oldSelectionHead,
@@ -398,7 +398,9 @@ QtObject {
                     beforeTextSha256, afterTextSha256,
                     Number(controller.chapterSaveSession), controller.committedChapterGeneration,
                     Number(controller.committedChapterRevision), controller.committedChapterSha256);
-                if (changesJson && changesJson !== "[]") {
+                // Issue #1075：只有后端确实接受事实（返回稳定 event ID）后才认为
+                // 证明基线已发送；编码失败/空批次返回空串，下一笔继续带基线。
+                if (String(acceptedEventId || "") !== "") {
                     controller.proofBaselineSent = true;
                 }
             }
