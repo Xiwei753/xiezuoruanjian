@@ -46,6 +46,11 @@ Rectangle {
     // Issue #835：星图预览所需后端与全局状态，由 WritingWorkspace 透传，
     // 再下发给 StarMapPreviewPage，不在 RightDrawer 内部自造星图数据。
     property var starmapBackendRef: null
+    // Issue #1074：内嵌 StarMapWorkspace 的 required 依赖，由 WritingWorkspace 透传。
+    // required 属性在对象创建时即校验，缺一就会让整个写作区实例化失败。
+    required property var globalLibraryModelRef
+    required property var projectLibraryModelRef
+    required property var treeBackendRef
     // Issue #835 评论 6019713847: StarMapPage 通过 StarMapController 读真实根星图，
     // 不用写死卡片的 StarMapPreviewPage 占位。starMapControllerRef 由
     // WritingWorkspace 透传（main.qml 注入 globalStarMapController）。
@@ -215,6 +220,10 @@ Rectangle {
                     anchors.fill: parent
                     dt: root.dt
                     starmapBackendRef: root.starmapBackendRef
+                    // Issue #1074：补齐 StarMapWorkspace 的三个 required 依赖。
+                    globalLibraryModelRef: root.globalLibraryModelRef
+                    projectLibraryModelRef: root.projectLibraryModelRef
+                    treeBackendRef: root.treeBackendRef
                     starmapId: root.embeddedStarmapId
                     starmapTitle: root.embeddedStarmapTitle
                     appState: root.appState

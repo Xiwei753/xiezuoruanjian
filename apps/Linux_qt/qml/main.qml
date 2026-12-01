@@ -1974,6 +1974,11 @@ Kirigami.ApplicationWindow {
                 workspaceBackendRef: workspaceBackend
                 // Issue #835：透传星图后端给 WritingWorkspace，再由它透传给 RightDrawer。
                 starmapBackendRef: starmapBackend
+                // Issue #1074：写作区右栏内嵌 StarMapWorkspace 的三个 required 依赖，
+                // 沿用独立星图入口已有的全局库 / 作品库模型与导航树后端，不再实例化第二份。
+                globalLibraryModelRef: starmapGlobalLibraryModel
+                projectLibraryModelRef: starmapProjectLibraryModel
+                treeBackendRef: starmapTreeBackend
                 // Issue #835 评论 6019713847: 透传真实 StarMapController，RightDrawer 里
                 // StarMapPage 据此调 listStarmaps() 读真实根星图，不用写死卡片占位。
                 starMapControllerRef: globalStarMapController

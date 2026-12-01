@@ -59,6 +59,10 @@ Rectangle {
     // Issue #835：星图后端透传给 RightDrawer（任务 4 已为 RightDrawer 加 starmapBackendRef 属性）。
     // 由 main.qml 注入，WritingWorkspace 只做透传，不在本地伪造星图业务状态。
     property var starmapBackendRef: null
+    // Issue #1074：内嵌星图的 required 依赖由 main.qml 注入，这里只透传给 RightDrawer。
+    required property var globalLibraryModelRef
+    required property var projectLibraryModelRef
+    required property var treeBackendRef
     property var annotationBackendRef: null
     property var searchBackendRef: null
     property bool aiAvailable: false
@@ -1266,6 +1270,10 @@ Rectangle {
                         selectedTool: root.drawerTool
                         // Issue #835：透传星图后端与 appState 给 RightDrawer（任务 4 已加属性）。
                         starmapBackendRef: root.starmapBackendRef
+                        // Issue #1074：补齐内嵌星图的三个 required 依赖。
+                        globalLibraryModelRef: root.globalLibraryModelRef
+                        projectLibraryModelRef: root.projectLibraryModelRef
+                        treeBackendRef: root.treeBackendRef
                         annotationBackendRef: root.annotationBackendRef
                         searchBackendRef: root.searchBackendRef
                         aiAvailable: root.aiAvailable
