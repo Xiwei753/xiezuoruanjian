@@ -761,6 +761,7 @@ pub(crate) fn stage_legacy_library_cleanup(
     provider: &dyn SyncProvider,
     target: &SyncTarget,
     final_manifest: &SyncManifest,
+    sources: &std::collections::BTreeMap<String, LegacyLibrarySource>,
 ) -> crate::Result<()> {
     if !matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
         return Ok(());
@@ -787,22 +788,6 @@ pub(crate) fn stage_legacy_library_cleanup(
         .map(|record| (record.path.as_str(), record))
         .collect();
     let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
-    let old_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, old_prefix)?;
-    let old_by_path: std::collections::BTreeMap<&str, &ManifestFileRecord> = old_manifest
-        .as_ref()
-        .map(|manifest| {
-            manifest
-                .files
-                .iter()
-                .filter(|record| record.op == "upsert")
-                .map(|record| (record.path.as_str(), record))
-                .collect()
-        })
-        .unwrap_or_default();
-    let old_versions_by_path: std::collections::BTreeMap<&str, &RemoteVersion> = entries
-        .iter()
-        .map(|entry| (entry.path.as_str(), &entry.version))
-        .collect();
     let mut mutations = Vec::new();
     let mut all_migrated = true;
     for entry in &entries {
@@ -824,19 +809,16 @@ pub(crate) fn stage_legacy_library_cleanup(
             )
             .map_err(crate::Error::from)?;
     }
-    for (path, final_record) in &final_by_path {
-        let Some(old_record) = old_by_path.get(path) else {
+    for (path, source) in sources {
+        let Some(final_record) = final_by_path.get(path.as_str()) else {
             continue;
         };
-        if old_record.content_hash != final_record.content_hash {
+        if final_record.content_hash != source.content_hash || source.version.is_empty() {
             continue;
         }
-        let Some(version) = old_versions_by_path.get(path) else {
-            continue;
-        };
         mutations.push(crate::sync::provider::BatchMutation::ReuseVersion {
             path: format!("{new_prefix}/{path}"),
-            version: (*version).clone(),
+            version: RemoteVersion::new(source.version.clone()),
         });
     }
     if !mutations.is_empty() {
@@ -870,9 +852,29 @@ pub(crate) fn stage_legacy_library_cleanup(
 }
 
 /// 旧组迁移结果：合并清单 + 旧源胜出的记录源前缀。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct LegacyLibrarySource {
+    pub prefix: String,
+    pub version: String,
+    pub content_hash: String,
+}
+
 pub(crate) struct LegacyLibraryMigration {
     pub manifest: SyncManifest,
-    pub sources: std::collections::BTreeMap<String, String>,
+    pub sources: std::collections::BTreeMap<String, LegacyLibrarySource>,
+}
+
+/// 读取 staging 中迁移源映射；没有迁移时返回空。
+pub(crate) fn load_legacy_sources(
+    staging_root: &std::path::Path,
+) -> crate::Result<std::collections::BTreeMap<String, LegacyLibrarySource>> {
+    let path = staging_root.join(".legacy-library-sources.json");
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|error| crate::Error::Other(format!("legacy source map unreadable: {error}"))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// 合并旧 `starmap:library` 与新 `starmap-index` 的 library 清单。
@@ -925,7 +927,12 @@ pub(crate) fn migrate_legacy_library_group(
     };
     let mut merged: std::collections::BTreeMap<String, ManifestFileRecord> =
         std::collections::BTreeMap::new();
-    let mut sources: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    let mut sources: std::collections::BTreeMap<String, LegacyLibrarySource> =
+        std::collections::BTreeMap::new();
+    let old_versions: std::collections::BTreeMap<String, RemoteVersion> = old_entries
+        .iter()
+        .map(|entry| (entry.path.clone(), entry.version.clone()))
+        .collect();
     if let Some(new_manifest) = &new_manifest {
         for record in &new_manifest.files {
             if AppDataGroup::StarmapIndex.owns_path(&record.path) {
@@ -952,7 +959,17 @@ pub(crate) fn migrate_legacy_library_group(
         match merged.get(&path).cloned() {
             None => {
                 if record.op == "upsert" {
-                    sources.insert(path.clone(), old_prefix.to_string());
+                    sources.insert(
+                        path.clone(),
+                        LegacyLibrarySource {
+                            prefix: old_prefix.to_string(),
+                            version: old_versions
+                                .get(&path)
+                                .map(|version| version.0.clone())
+                                .unwrap_or_default(),
+                            content_hash: record.content_hash.clone(),
+                        },
+                    );
                     merged.insert(path.clone(), record.clone());
                 }
             }
@@ -968,7 +985,18 @@ pub(crate) fn migrate_legacy_library_group(
                     if record.op == "delete" {
                         merged.insert(path.clone(), record.clone());
                     } else {
-                            merged.insert(path.clone(), record.clone());
+                        sources.insert(
+                            path.clone(),
+                            LegacyLibrarySource {
+                                prefix: old_prefix.to_string(),
+                                version: old_versions
+                                    .get(&path)
+                                    .map(|version| version.0.clone())
+                                    .unwrap_or_default(),
+                                content_hash: record.content_hash.clone(),
+                            },
+                        );
+                        merged.insert(path.clone(), record.clone());
                     }
                 }
             }

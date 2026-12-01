@@ -2002,6 +2002,10 @@ impl WriterCoreApi {
                                 Some(crate::sync::types::AppDataGroup::StarmapIndex)
                             )
                         {
+                            let legacy_sources =
+                                crate::sync::app_data_group_catalog::load_legacy_sources(
+                                    &run.staging_root(),
+                                )?;
                             if let Err(error) =
                                 crate::sync::app_data_group_catalog::stage_legacy_library_cleanup(
                                     &target_round,
@@ -2011,6 +2015,7 @@ impl WriterCoreApi {
                                         .manifest
                                         .as_ref()
                                         .expect("target batch manifest checked"),
+                                    &legacy_sources,
                                 )
                             {
                                 delta_error = Some(format!(

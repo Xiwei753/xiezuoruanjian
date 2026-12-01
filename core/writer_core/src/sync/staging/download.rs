@@ -147,6 +147,13 @@ pub(crate) fn stage_remote_changes(
         } else {
             (None, std::collections::BTreeMap::new())
         };
+    if !legacy_sources.is_empty() {
+        let marker = staging_root.join(".legacy-library-sources.json");
+        std::fs::write(
+            &marker,
+            serde_json::to_vec(&legacy_sources).map_err(crate::Error::from)?,
+        )?;
+    }
     let mut outcome = RemoteStageOutcome::default();
 
     let remote_manifest = match migrated_manifest {
@@ -216,7 +223,7 @@ pub(crate) fn stage_remote_changes(
             );
             let source_path = legacy_sources
                 .get(&record.path)
-                .map(|prefix| format!("{prefix}/{}", record.path))
+                .map(|source| format!("{}/{}", source.prefix, record.path))
                 .unwrap_or_else(|| remote_path.clone());
             let Some(object) = provider.read(&source_path)? else {
                 // 索引声明存在但 blob 读不到：本轮该对象读失败，同步不能成功。
