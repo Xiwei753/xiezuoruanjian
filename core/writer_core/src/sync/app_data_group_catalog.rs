@@ -787,6 +787,12 @@ pub(crate) fn stage_legacy_library_cleanup(
         .map(|record| record.path.as_str())
         .collect();
     let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
+    let new_versions: std::collections::BTreeSet<String> = provider
+        .list(new_prefix)
+        .map_err(crate::Error::from)?
+        .into_iter()
+        .map(|entry| entry.path)
+        .collect();
     let mut mutations = Vec::new();
     let mut all_migrated = true;
     for entry in &entries {
@@ -798,10 +804,12 @@ pub(crate) fn stage_legacy_library_cleanup(
             all_migrated = false;
             continue;
         }
-        mutations.push(crate::sync::provider::BatchMutation::ReuseVersion {
-            path: format!("{new_prefix}/{relative}"),
-            version: entry.version.clone(),
-        });
+        if !new_versions.contains(&relative) {
+            mutations.push(crate::sync::provider::BatchMutation::ReuseVersion {
+                path: format!("{new_prefix}/{relative}"),
+                version: entry.version.clone(),
+            });
+        }
         round
             .delete(
                 &format!("{old_prefix}/{}", entry.path),
@@ -816,6 +824,18 @@ pub(crate) fn stage_legacy_library_cleanup(
     }
     if !all_migrated {
         return Ok(());
+    }
+    for entry in &entries {
+        if entry.path.starts_with("app-meta/sync/")
+            || entry.path.ends_with("/references.json")
+        {
+            round
+                .delete(
+                    &format!("{old_prefix}/{}", entry.path),
+                    DeletePrecondition::Unconditional,
+                )
+                .map_err(crate::Error::from)?;
+        }
     }
     let mut snapshot = snapshot;
     snapshot

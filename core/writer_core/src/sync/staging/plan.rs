@@ -267,7 +267,13 @@ pub(crate) fn compute(
     //    与正文、state 在同一个 SaveTransaction 里原子提交。
     let manifest_rel = manifest_rel(group.as_ref());
     let manifest = SyncManifest {
-        files: final_records.into_values().collect(),
+        files: final_records
+            .into_values()
+            .filter(|record| {
+                crate::sync::content_class::classify_content_path(&record.path)
+                    != crate::sync::content_class::ContentClass::LocalOnly
+            })
+            .collect(),
     };
     plan.remote_manifest = Some(manifest.clone());
     let store = crate::sync::lww::ManifestStore::new(live_root, &manifest_rel.to_string_lossy());

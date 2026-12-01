@@ -176,30 +176,46 @@ impl StarMapStore {
         &mut self,
         diagnostics: &mut Vec<LoadDiagnostic>,
     ) -> Result<()> {
-        // 本地成员以实际对象目录为准；graph.json 只是派生索引。
-        let mut meta = self.graph_meta.clone().unwrap_or_else(|| {
+        // 正常加载按 graph.json 成员；只有首次没有本地 graph 时，才从实际
+        // 对象目录重建一次成员并交给正常保存入口持久化。
+        if let Some(meta) = self.graph_meta.clone() {
+            for node_id in &meta.node_ids {
+                if !self.nodes.contains_key(node_id) {
+                    let node = self.try_load_node(node_id)?;
+                    self.nodes.insert(node_id.clone(), node);
+                }
+            }
+            for edge_id in &meta.edge_ids {
+                if !self.edges.contains_key(edge_id) {
+                    let edge = self.try_load_edge(edge_id)?;
+                    self.edges.insert(edge_id.clone(), edge);
+                }
+            }
+            for embed_id in &meta.embed_instance_ids {
+                if !self.embeds.contains_key(embed_id) {
+                    let embed = self.try_load_embed(embed_id)?;
+                    self.embeds.insert(embed_id.clone(), embed);
+                }
+            }
+        } else {
             let mut meta = GraphMeta::default();
             meta.schema_version = crate::starmap::store::meta::CURRENT_SCHEMA_VERSION.to_string();
             meta.starmap_id = self.starmap_id.clone();
-            meta
-        });
-        let node_ids = list_object_ids(&self.starmap_dir().join("nodes"))?;
-        for node_id in node_ids {
-            let node = self.try_load_node(&node_id)?;
-            self.nodes.insert(node_id, node);
+            for node_id in list_object_ids(&self.starmap_dir().join("nodes"))? {
+                let node = self.try_load_node(&node_id)?;
+                self.nodes.insert(node_id, node);
+            }
+            for edge_id in list_object_ids(&self.starmap_dir().join("edges"))? {
+                let edge = self.try_load_edge(&edge_id)?;
+                self.edges.insert(edge_id, edge);
+            }
+            for embed_id in list_object_ids(&self.starmap_dir().join("embeds"))? {
+                let embed = self.try_load_embed(&embed_id)?;
+                self.embeds.insert(embed_id, embed);
+            }
+            self.merge_memory_ids_into_graph_meta_on(&mut meta);
+            self.graph_meta = Some(meta);
         }
-        let edge_ids = list_object_ids(&self.starmap_dir().join("edges"))?;
-        for edge_id in edge_ids {
-            let edge = self.try_load_edge(&edge_id)?;
-            self.edges.insert(edge_id, edge);
-        }
-        let embed_ids = list_object_ids(&self.starmap_dir().join("embeds"))?;
-        for embed_id in embed_ids {
-            let embed = self.try_load_embed(&embed_id)?;
-            self.embeds.insert(embed_id, embed);
-        }
-        self.merge_memory_ids_into_graph_meta_on(&mut meta);
-        self.graph_meta = Some(meta);
         // 链接唯一持久化在 annotations 仓库：集合以仓库为准全量重建投影，
         // 不再逐个读 `links/` 文件；`GraphMeta.link_ids` 只作派生缓存，
         // 与仓库不一致时以仓库重建并标脏。新画布没有 graph.json 也要加载

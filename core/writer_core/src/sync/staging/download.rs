@@ -175,6 +175,15 @@ pub(crate) fn stage_remote_changes(
         }
     }
 
+    records.retain(|path, _| {
+        crate::sync::content_class::classify_content_path(path)
+            != crate::sync::content_class::ContentClass::LocalOnly
+            && target
+                .app_group
+                .as_ref()
+                .is_none_or(|group| group.owns_path(path))
+    });
+
     // 有索引时只下载真正变化的 blob；无索引时上面已经按远端完整树下载过。
     if has_index {
         for record in records.values() {
