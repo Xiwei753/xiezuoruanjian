@@ -30,9 +30,10 @@
 // 由章节 actor 持久化原始事实，保存时经显式 proof batch 写入同一 journal；
 // 这里不再接收编辑事实，也不再拿 Core 旧 pending proof map 当即时统计数据源。
 //
-// Issue #1075：待写队列只保留真实尚未写入的时间切片及其失败状态。Barrier 在仍
-// 有切片未写入、或有切片已确认无法重试而丢失时返回错误，不能把 join 成功等价于
-// 落盘成功；查询不因时间切片积压而阻断历史统计读取。
+// Issue #1075：待写队列只保留真实尚未写入的时间切片及其失败状态。Barrier 只在
+// 仍有切片未写入时返回错误；已确认无法重试而丢弃的切片只保留诊断计数，不再让
+// 未来 Barrier 永久失败，也不能把 join 成功等价于落盘成功。查询不因时间切片
+// 积压而阻断历史统计读取。
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -52,7 +53,8 @@ static PENDING_RECORDS: AtomicUsize = AtomicUsize::new(0);
 
 /// 已确认无法补写、实际丢失的时间切片累计条数。
 ///
-/// 只用于诊断和 Barrier 语义；不随新 workspace 的 writer 启动而清零。
+/// 只用于诊断；不参与 Barrier 的未写入判定，也不随新 workspace 的 writer 启动而
+/// 清零。当前待写队列是否为空与历史丢失是两个概念。
 static WRITE_FAILURES: AtomicUsize = AtomicUsize::new(0);
 
 /// 最近一次时间切片写入失败的文案。
@@ -132,9 +134,9 @@ pub(crate) type StatsQueryCallback = Box<dyn FnOnce(u32, Result<String, String>)
 ///
 /// `Record` 携带一段已经测量完成的前台写作时间切片；`Barrier` 携带一个 ack
 /// sender，worker 处理到这条消息时先把待写队列按顺序写到写不动为止，再回报：
-/// 仍有切片未写盘或已确认丢失时回 `Err`，不能把入队/join 成功当成写入完成。
-/// 查询消息与 Record 走同一条队列，但只读 Core 已落盘统计，不等待、也不补写
-/// 时间切片（Issue #1075）。
+/// 仍有切片未写盘时回 `Err`，不能把入队/join 成功当成写入完成。已确认无法重试
+/// 的历史丢失只记诊断，不参与 Barrier 判定。查询消息与 Record 走同一条队列，
+/// 但只读 Core 已落盘统计，不等待、也不补写时间切片（Issue #1075）。
 enum StatsWriterMessage {
     Record(WritingActivitySegmentInputDto),
     Barrier(Sender<Result<(), String>>),
@@ -173,7 +175,7 @@ enum StatsWriterMessage {
 /// 一次时间切片写入失败。
 ///
 /// 只有真正可重试的 I/O 失败留在队首继续按 event_id 重试；其它错误重放也不会
-/// 成功，作为“已丢失”计入失败状态，Barrier 必须如实报告，不能当作写入成功。
+/// 成功，计入诊断后丢弃，不再阻塞当前待写队列或未来 Barrier。
 struct StatsWriteFailure {
     message: String,
     retryable: bool,
@@ -205,11 +207,10 @@ fn try_record_segment(
 /// 从队首按顺序补写，返回仍未写盘的时间切片条数。
 ///
 /// 健康队列为空时只做一次 O(1) 检查，不遍历历史；有积压时只尝试队首，
-/// 可重试失败立即停止（保序），非可重试失败计入丢失后继续处理下一条。
+/// 可重试失败立即停止（保序），非可重试失败记诊断后继续处理下一条。
 fn flush_pending_segments(
     api: &writer_core::api::WriterCoreApi,
     pending: &mut VecDeque<PendingSegment>,
-    lost: &mut usize,
 ) -> usize {
     loop {
         let Some(front) = pending.front() else {
@@ -224,9 +225,8 @@ fn flush_pending_segments(
                 if failure.retryable {
                     break;
                 }
-                // 非可重试：该切片真实丢失，出队并计数，继续尝试后面的切片。
+                // 非可重试：该切片真实丢失，只记诊断并出队，不再参与未来 Barrier。
                 let _ = pop_pending(pending);
-                *lost = lost.saturating_add(1);
                 WRITE_FAILURES.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -271,17 +271,13 @@ impl StatsWriterHandle {
                 // 待写队列只保存真实尚未写盘的时间切片；失败状态按 event_id 保留，
                 // 写入路径从队首按顺序补写，不在查询路径重放（Issue #1075）。
                 let mut pending_segments: VecDeque<PendingSegment> = VecDeque::new();
-                let mut lost_segments: usize = 0;
                 for msg in receiver.iter() {
                     match msg {
                         StatsWriterMessage::Record(input) => {
                             // 先补写更早的失败切片，保持事件顺序；仍有可重试
                             // 失败时新切片排到队尾，等下一次写入或 barrier 再试。
-                            let remaining = flush_pending_segments(
-                                &api,
-                                &mut pending_segments,
-                                &mut lost_segments,
-                            );
+                            let remaining =
+                                flush_pending_segments(&api, &mut pending_segments);
                             if remaining == 0 {
                                 match try_record_segment(&api, &input) {
                                     Ok(()) => {}
@@ -290,7 +286,6 @@ impl StatsWriterHandle {
                                         if failure.retryable {
                                             push_pending(&mut pending_segments, input);
                                         } else {
-                                            lost_segments = lost_segments.saturating_add(1);
                                             WRITE_FAILURES.fetch_add(1, Ordering::Relaxed);
                                         }
                                     }
@@ -300,21 +295,13 @@ impl StatsWriterHandle {
                             }
                         }
                         StatsWriterMessage::Barrier(ack) => {
-                            // Barrier 表达真实写入完成语义：先把队首能写的切片
-                            // 写完；仍有未写盘或已丢失的切片时如实回传错误，
-                            // 不能用查询成功或“已入队”冒充已落盘。
-                            let remaining = flush_pending_segments(
-                                &api,
-                                &mut pending_segments,
-                                &mut lost_segments,
-                            );
+                            // Barrier 只表达“当前待写队列是否已经写盘”：历史丢失
+                            // 只记诊断，不能让后续 Barrier 永久失败、锁死退出。
+                            let remaining =
+                                flush_pending_segments(&api, &mut pending_segments);
                             let result = if remaining > 0 {
                                 Err(format!(
                                     "stats-writer: {remaining} 条写作时间切片尚未写盘成功"
-                                ))
-                            } else if lost_segments > 0 {
-                                Err(format!(
-                                    "stats-writer: {lost_segments} 条写作时间切片写入失败且无法重试"
                                 ))
                             } else {
                                 Ok(())
@@ -384,18 +371,13 @@ impl StatsWriterHandle {
                         }
                     }
                 }
-                // 退出前最后再补写一次；仍写不进去或已有丢失切片时必须把失败
-                // 返回给退出流程，不能把 join 成功当成落盘成功。
-                let remaining =
-                    flush_pending_segments(&api, &mut pending_segments, &mut lost_segments);
+                // 退出前最后再补写一次；仍写不进去的切片必须把真实失败返回给
+                // 退出流程。已丢弃切片只留在诊断计数里，不作为永久失败条件。
+                let remaining = flush_pending_segments(&api, &mut pending_segments);
                 if remaining > 0 {
                     WRITE_FAILURES.fetch_add(remaining, Ordering::Relaxed);
                     Err(format!(
                         "stats writer stopped with {remaining} activity segment(s) unwritten"
-                    ))
-                } else if lost_segments > 0 {
-                    Err(format!(
-                        "stats writer lost {lost_segments} activity segment(s) that could not be retried"
                     ))
                 } else {
                     Ok(())
@@ -511,11 +493,12 @@ impl StatsWriterHandle {
 
     /// 同步 barrier：等 worker 把待写时间切片按顺序写到写不动为止。
     ///
-    /// 只在退出/切换工作区等边界调用，不在输入热路径调用。worker 串行消费，
-    /// 处理到 Barrier 时队首能写的切片都已实际落盘。
+    /// 只在退出流程调用，不在输入热路径调用。worker 串行消费，处理到 Barrier
+    /// 时队首能写的切片都已实际落盘。
     ///
-    /// 返回 `Ok(())` 表示没有未写盘或已丢失的切片（或没有 writer，直接通过）；
-    /// 返回 `Err(String)` 表示 worker 已退出、仍有切片未写盘，或已有切片确认丢失。
+    /// 返回 `Ok(())` 表示当前没有未写盘的时间切片（或没有 writer，直接通过）；
+    /// 返回 `Err(String)` 表示 worker 已退出，或仍有切片未写盘。历史丢失只记
+    /// 诊断，不影响之后的 Barrier 结果。
     /// 调用方必须把它当成真实写入结果，不能拿旧磁盘数据冒充最新结果。
     pub(crate) fn barrier(&self) -> Result<(), String> {
         if let Some(ref sender) = self.sender {

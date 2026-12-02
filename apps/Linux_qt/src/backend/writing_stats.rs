@@ -47,7 +47,7 @@ impl AppBackend {
         let _ = self.try_enqueue_writing_activity_segments(segments);
     }
 
-    /// 把计时切片排进 stats writer；失败时保留具体原因，供退出流程拒绝关窗。
+    /// 把计时切片排进 stats writer；失败时保留具体原因，供退出流程提示。
     fn try_enqueue_writing_activity_segments(
         &self,
         segments: Vec<writer_core::writing_stats::WritingActivitySegment>,
@@ -229,53 +229,43 @@ impl AppBackend {
         self.enqueue_writing_activity_segments(segments);
     }
 
-    /// Issue #981：正常退出时先结算当前切片并等 stats writer 落盘，确认成功后才
-    /// 正式结束会话。barrier 失败时保持 Writing/Paused 状态与 foreground，用户继续
-    /// 留在正文里仍会从刚才的结算点继续计时，不会因一次退出失败丢后续写作时长。
+    /// Issue #981：退出时结算当前切片、正式结束会话并投递最后切片，然后尽量等
+    /// stats writer 落盘，返回真实统计写入结果供提示。
+    ///
+    /// Issue #1075：统计是否成功不再决定会话是否结束，也不限制用户退出应用；
+    /// 正文保存与统计失败各自处理，这里只做尽力而为的最后一次落盘。
     pub(crate) fn close_writing_session_and_wait(&self, reason: &str) -> Result<(), String> {
-        let mono_ms = {
-            let session = self
-                .writing_session
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            session.now_mono_ms()
-        };
         let segments = {
             let mut session = self
                 .writing_session
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            session.clock.flush(
+            session.foreground = false;
+            let mono_ms = session.now_mono_ms();
+            let mut segments = session.clock.flush(
                 mono_ms,
                 reason,
                 "",
                 writer_core::writing_stats::Platform::Desktop,
                 "",
-            )
-        };
-        self.try_enqueue_writing_activity_segments(segments)?;
-        self.stats_barrier_result()?;
-
-        // 前面已经用同一个单调时刻结算过当前片段，这里只做正式复位，不会再产生
-        // 一段未确认的尾时长；若 Core 仍返回尾段，必须再 barrier 确认后才能退出。
-        let tail = {
-            let mut session = self
-                .writing_session
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            session.foreground = false;
-            session.clock.on_close(
+            );
+            // flush 已把当前切片起点推进到同一时刻；这里只做正式复位，通常不会
+            // 再产生尾段，若 Core 仍返回则一并投递。
+            let tail = session.clock.on_close(
                 mono_ms,
                 "",
                 writer_core::writing_stats::Platform::Desktop,
                 "",
-            )
+            );
+            segments.extend(tail);
+            segments
         };
-        if !tail.is_empty() {
-            self.try_enqueue_writing_activity_segments(tail)?;
-            self.stats_barrier_result()?;
+        let enqueue_result = self.try_enqueue_writing_activity_segments(segments);
+        let barrier_result = self.stats_barrier_result();
+        match (enqueue_result, barrier_result) {
+            (Err(error), _) => Err(error),
+            (_, result) => result,
         }
-        Ok(())
     }
 
     /// 退出流程专用：等 stats writer 把前台时间切片队列写到写不动为止。
@@ -285,9 +275,9 @@ impl AppBackend {
     /// 手写证明回放）直接读 Core 已落盘统计，不会被时间切片积压阻断
     /// （Issue #1075）。
     ///
-    /// 返回 `Ok(())` 表示没有未写盘或已丢失的切片；
-    /// 返回 `Err` 表示 worker 已退出、仍有切片未写盘，或已有切片确认丢失。
-    /// 退出流程必须把它当成真实写入结果，不能拿旧磁盘数据冒充最新结果。
+    /// 返回 `Ok(())` 表示当前没有未写盘的时间切片；
+    /// 返回 `Err` 表示 worker 已退出，或仍有切片未写盘。历史丢失只记诊断，
+    /// 不影响之后的 Barrier 结果。
     fn stats_barrier_result(&self) -> Result<(), String> {
         if let Some(ref writer) = self.stats_writer {
             writer.barrier()

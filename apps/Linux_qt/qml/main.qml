@@ -1633,21 +1633,16 @@ Kirigami.ApplicationWindow {
         }
 
         if (editorBackend) {
-            // 先结算当前计时切片并等统计 writer 落盘，确认成功后才正式结束会话，
-            // 避免 process::exit 丢掉最后不足 30 秒的切片。
-            // 失败时保持窗口和计时会话打开，稳定 eventId 会在稍后心跳/下次关闭时重试。
+            // 先结算并正式结束计时会话、投递最后切片，再尽量等统计 writer 落盘。
+            // Issue #1075：统计失败只提示/记日志，不再拒绝关窗或恢复关窗屏障；
+            // 正文保存已经单独守卫，统计不能限制用户退出应用。
             var statsCloseError = editorBackend.close_writing_session_and_wait("close")
             if (statsCloseError && statsCloseError.length > 0) {
-                close.accepted = false
-                // 关窗被拒绝后用户会继续写作：下一次关窗必须重新等正文落盘，
-                // 并恢复自动同步。
-                window.closeFlushPassed = false
-                window.autoSyncShutdown = false
+                console.warn("writing stats close flush failed:", statsCloseError)
                 window.showPassiveNotification(qsTr("写作统计尚未保存：%1").arg(statsCloseError), 8000)
-                return
             }
         }
-        // 只有确认统计已写入、真正要退出时才停自动同步；被拒绝关窗后继续写作不能失去自动同步。
+        // 真正要退出时才停自动同步。
         window.autoSyncShutdown = true
         if (autoSyncWakeTimer) autoSyncWakeTimer.stop()
         if (appController.inWriting) {
