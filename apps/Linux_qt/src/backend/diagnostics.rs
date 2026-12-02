@@ -442,8 +442,8 @@ fn insert_queue_occupancy_fields(fields: &mut BTreeMap<String, serde_json::Value
         "stats_pending_bytes".to_string(),
         serde_json::Value::from(crate::backend::stats_writer::pending_bytes()),
     );
-    // Issue #1075：统计写入失败是独立的写入错误状态，不再作为统计查询的
-    // 阻断条件；这里把待补写条数与最近失败原因单独暴露给诊断。
+    // Issue #1075：时间切片写入失败是独立的写入错误状态，不再作为统计查询的
+    // 阻断条件；这里把待补写条数、累计丢失与最近失败原因单独暴露给诊断。
     fields.insert(
         "stats_pending_records".to_string(),
         serde_json::Value::from(crate::backend::stats_writer::pending_records()),

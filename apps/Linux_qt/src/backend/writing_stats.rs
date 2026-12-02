@@ -72,9 +72,7 @@ impl AppBackend {
                 end_at_ms: segment.end_at_ms,
                 pause_reason: segment.pause_reason,
             };
-            if let Err(e) = writer
-                .enqueue(crate::backend::stats_writer::StatsWriteCommand::ActivitySegment(input))
-            {
+            if let Err(e) = writer.enqueue(input) {
                 self.debug_error(
                     "stats",
                     "record_writing_activity_segment_enqueue_failed",
@@ -280,23 +278,16 @@ impl AppBackend {
         Ok(())
     }
 
-    /// Issue #843 复核评论 6045207375：查询统计前先等 writer 把队列中的 Record
-    /// 全部落盘，避免读到旧数据或撞上正在追加的行。
+    /// 退出流程专用：等 stats writer 把前台时间切片队列写到写不动为止。
     ///
-    /// 写入在 worker thread，查询在 UI 线程用另一份 `WriterCoreApi`，两份 API 的
-    /// 内部锁不是同一把锁，对同一份 `events.local/*.jsonl` 没有顺序保证。barrier
-    /// 让 worker 处理到 Barrier 消息时前面所有 Record 已落盘，回 ack 后 UI 线程
-    /// 再读磁盘。
+    /// 统计查询不再调用 barrier——summary/by_project/by_chapter/by_device/
+    /// speed_curve 等旧同步读入口已删除，实际界面读取（Explorer、写作状态、
+    /// 手写证明回放）直接读 Core 已落盘统计，不会被时间切片积压阻断
+    /// （Issue #1075）。
     ///
-    /// 返回 `true` 表示 barrier 成功（或没有 writer，直接通过）；
-    /// 返回 `false` 表示 worker 已退出，调用方应走明确错误/空结果，不能拿旧磁盘
-    /// 数据冒充最新结果。
-    fn stats_barrier(&self) -> bool {
-        self.stats_barrier_result().is_ok()
-    }
-
-    /// 与 [`Self::stats_barrier`] 相同，但保留 worker 回报的具体失败原因，
-    /// 供退出流程提示用户“统计未保存”，而不是静默关窗。
+    /// 返回 `Ok(())` 表示没有未写盘或已丢失的切片；
+    /// 返回 `Err` 表示 worker 已退出、仍有切片未写盘，或已有切片确认丢失。
+    /// 退出流程必须把它当成真实写入结果，不能拿旧磁盘数据冒充最新结果。
     fn stats_barrier_result(&self) -> Result<(), String> {
         if let Some(ref writer) = self.stats_writer {
             writer.barrier()
@@ -305,62 +296,11 @@ impl AppBackend {
         }
     }
 
-    pub(crate) fn get_writing_stats_summary(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return "{\"error\":\"stats_writer_barrier_failed\"}".into();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_stats_summary_json(&sd, &ed) {
-                Ok(val) => val.into(),
-                Err(e) => {
-                    self.debug_error("stats", "get_writing_stats_summary_failed", &e.to_string());
-                    format!("{{\"error\":\"{}\"}}", e.to_string().replace('"', "\\\"")).into()
-                }
-            }
-        } else {
-            "{\"error\":\"core not available\"}".into()
-        }
-    }
-
-    /// 「今天」的写作汇总。
-    ///
-    /// 不传日期：Core 用自己的本地日历口径决定「今天是几号」。QML 侧
-    /// `todayDateString()` 那种本地日期拼装一旦和 Core 的时区口径错开，
-    /// 凌晨就会出现「今日进度提前清零」（Issue #829）。
-    pub(crate) fn get_today_writing_stats_summary_object(&self) -> QJsonObject {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
-        if let Some(core) = self.core_api() {
-            match core.get_today_writing_stats_summary_json() {
-                Ok(val) => qjson_object_from_json(&val),
-                Err(e) => {
-                    self.debug_error(
-                        "stats",
-                        "get_today_writing_stats_summary_failed",
-                        &e.to_string(),
-                    );
-                    QJsonObject::default()
-                }
-            }
-        } else {
-            QJsonObject::default()
-        }
-    }
-
     /// 手写证明回放：请求与结果均为 Core JSON，QML 只渲染返回的正文与选区。
+    ///
+    /// Issue #1075：这是实际被界面使用的历史读入口，直接读 Core 已落盘证明，
+    /// 不再因为前台时间切片还在排队而返回空结果。
     pub(crate) fn replay_chapter_proof_object(&self, request_json: QString) -> QJsonObject {
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
         let Some(core) = self.core_api() else {
             return QJsonObject::default();
         };
@@ -377,14 +317,14 @@ impl AppBackend {
     }
 
     /// 导出手写证明包。导出包含历史正文，调用方必须先向用户确认。
+    ///
+    /// Issue #1075：与回放同一口径，直接读已经 durable 的证明链，不受时间切片
+    /// 待写状态影响。
     pub(crate) fn export_chapter_proof_object(
         &self,
         chapter_id: QString,
         device_id: QString,
     ) -> QJsonObject {
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
         let Some(core) = self.core_api() else {
             return QJsonObject::default();
         };
@@ -442,253 +382,19 @@ impl AppBackend {
         }
     }
 
-    pub(crate) fn get_writing_stats_summary_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QJsonObject {
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_stats_summary_json(&sd, &ed) {
-                Ok(val) => qjson_object_from_json(&val),
-                Err(_) => QJsonObject::default(),
-            }
-        } else {
-            QJsonObject::default()
-        }
-    }
-
     pub(crate) fn flush_recent_edits(&self) {
         if let Some(core) = self.core_api() {
             let _ = core.flush_recent_edits();
         }
     }
 
-    pub(crate) fn get_writing_stats_by_project(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return "{\"error\":\"stats_writer_barrier_failed\"}".into();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_stats_by_project_json(&sd, &ed) {
-                Ok(val) => val.into(),
-                Err(e) => {
-                    self.debug_error(
-                        "stats",
-                        "get_writing_stats_by_project_failed",
-                        &e.to_string(),
-                    );
-                    format!("{{\"error\":\"{}\"}}", e.to_string().replace('"', "\\\"")).into()
-                }
-            }
-        } else {
-            "{\"error\":\"core not available\"}".into()
-        }
-    }
-
-    pub(crate) fn get_writing_stats_by_project_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QJsonObject {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_stats_by_project_json(&sd, &ed) {
-                Ok(val) => qjson_object_from_json(&val),
-                Err(_) => QJsonObject::default(),
-            }
-        } else {
-            QJsonObject::default()
-        }
-    }
-
-    pub(crate) fn get_writing_stats_by_chapter(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return "{\"error\":\"stats_writer_barrier_failed\"}".into();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_stats_by_chapter_json(&sd, &ed) {
-                Ok(val) => val.into(),
-                Err(e) => {
-                    self.debug_error(
-                        "stats",
-                        "get_writing_stats_by_chapter_failed",
-                        &e.to_string(),
-                    );
-                    format!("{{\"error\":\"{}\"}}", e.to_string().replace('"', "\\\"")).into()
-                }
-            }
-        } else {
-            "{\"error\":\"core not available\"}".into()
-        }
-    }
-
-    pub(crate) fn get_writing_stats_by_chapter_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QJsonObject {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_stats_by_chapter_json(&sd, &ed) {
-                Ok(val) => qjson_object_from_json(&val),
-                Err(_) => QJsonObject::default(),
-            }
-        } else {
-            QJsonObject::default()
-        }
-    }
-
-    pub(crate) fn get_writing_stats_by_device(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return "{\"error\":\"stats_writer_barrier_failed\"}".into();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_stats_by_device_json(&sd, &ed) {
-                Ok(val) => val.into(),
-                Err(e) => {
-                    self.debug_error(
-                        "stats",
-                        "get_writing_stats_by_device_failed",
-                        &e.to_string(),
-                    );
-                    format!("{{\"error\":\"{}\"}}", e.to_string().replace('"', "\\\"")).into()
-                }
-            }
-        } else {
-            "{\"error\":\"core not available\"}".into()
-        }
-    }
-
-    pub(crate) fn get_writing_stats_by_device_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QJsonObject {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_stats_by_device_json(&sd, &ed) {
-                Ok(val) => qjson_object_from_json(&val),
-                Err(_) => QJsonObject::default(),
-            }
-        } else {
-            QJsonObject::default()
-        }
-    }
-
-    pub(crate) fn get_writing_speed_curve(
-        &self,
-        start_date: QString,
-        end_date: QString,
-        bucket_minutes: u32,
-    ) -> QString {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return "{\"error\":\"stats_writer_barrier_failed\"}".into();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_speed_curve_json(&sd, &ed, bucket_minutes) {
-                Ok(val) => val.into(),
-                Err(e) => {
-                    self.debug_error("stats", "get_writing_speed_curve_failed", &e.to_string());
-                    format!("{{\"error\":\"{}\"}}", e.to_string().replace('"', "\\\"")).into()
-                }
-            }
-        } else {
-            "{\"error\":\"core not available\"}".into()
-        }
-    }
-
-    pub(crate) fn get_writing_speed_curve_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-        bucket_minutes: u32,
-    ) -> QJsonObject {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
-        let sd = start_date.to_string();
-        let ed = end_date.to_string();
-        if let Some(core) = self.core_api() {
-            match core.get_writing_speed_curve_json(&sd, &ed, bucket_minutes) {
-                Ok(val) => qjson_object_from_json(&val),
-                Err(_) => QJsonObject::default(),
-            }
-        } else {
-            QJsonObject::default()
-        }
-    }
-
-    /// 实时写作速度（最近 `window_seconds` 秒）。
-    ///
-    /// 和 `get_writing_speed_curve` 分工明确：速度曲线是历史分桶，桶只生成到
-    /// 最后一个事件，拿它最后一桶当实时速度会在停笔后一直挂着非零值。Core 以
-    /// 「现在」为终点重算窗口速度，停笔超过一个窗口后自然回落到 0，端侧不需要
-    /// 自己判断历史桶是否过期，也不需要为刷新它强制 flush 统计事件。
-    pub(crate) fn get_current_writing_speed(&self, window_seconds: u32) -> QJsonObject {
-        // Issue #843 复核评论 6045207375：查询前先等 writer 把队列中的 Record 全部落盘。
-        if !self.stats_barrier() {
-            return QJsonObject::default();
-        }
-        if let Some(core) = self.core_api() {
-            match core.get_current_writing_speed_json(window_seconds) {
-                Ok(val) => qjson_object_from_json(&val),
-                Err(_) => QJsonObject::default(),
-            }
-        } else {
-            QJsonObject::default()
-        }
-    }
-
     /// Issue #935：异步请求统计面板快照。
     ///
-    /// 查询排进与写入相同的串行队列，worker 消费到它时此前全部编辑事实已处理完，
-    /// 一次性生成快照后通过 completion 交回。本方法立即返回，UI 线程不再
-    /// `barrier().recv()` 阻塞等写盘。completion 在 worker thread 上执行，调用方
-    /// （editor_backend）负责用 `queued_callback` 把结果投递回 GUI 线程。
+    /// 查询排进与时间切片写入相同的串行队列，但只读 Core 已落盘统计，不等待
+    /// 待写切片，也不触发补写（Issue #1075）。一次性生成快照后通过 completion
+    /// 交回；本方法立即返回，UI 线程不再 `barrier().recv()` 阻塞等写盘。
+    /// completion 在 worker thread 上执行，调用方（editor_backend）负责用
+    /// `queued_callback` 把结果投递回 GUI 线程。
     pub(crate) fn request_writing_stats_dashboard(
         &self,
         request_id: u32,
@@ -718,8 +424,8 @@ impl AppBackend {
 
     /// Issue #946：异步请求统计页 Explorer 快照。
     ///
-    /// 查询排进与写入相同的串行队列，worker 消费到它时此前全部编辑事实已处理完，
-    /// 一次性生成「生涯摘要 + 四个时段卡 + 选中时段详情」后通过 completion 交回。
+    /// 查询排进同一条串行队列，worker 消费到它时直接读 Core 已落盘统计，一次性
+    /// 生成「生涯摘要 + 四个时段卡 + 选中时段详情」后通过 completion 交回。
     /// 本方法立即返回；completion 在 worker thread 上执行，调用方
     /// （editor_backend）负责用 `queued_callback` 把结果投递回 GUI 线程。
     ///

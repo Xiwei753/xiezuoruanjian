@@ -9,11 +9,12 @@ impl AppBackend {
     /// 平台端只透传编辑事实（cause + inserted/deleted），不自己拼 source、device_id、session_id。
     /// `cause → EventSource` 映射和设备身份管理由 Core 内部完成。
     ///
-    /// Issue #843: 不再在 UI 线程同步写盘。只把命令 enqueue 到独立 worker thread，
+    /// Issue #843: 不在 UI 线程同步写盘。只把事实 enqueue 到独立章节 actor，
     /// 避免每次按键的文件系统 I/O 阻塞输入热路径。
     ///
-    /// Issue #1075：编辑事实的 JSON 只在这里解码一次，组装一份
-    /// `EditorChangeStatsInputDto`，同一份 DTO 分别投递章节 actor 与统计 worker。
+    /// Issue #1075：原始证明事实是统计/证明的唯一持久化来源。`changes_json`
+    /// 只在这里解码一次；构造好的 DTO 直接移入章节 actor，由 actor 持久化为
+    /// 可恢复草稿，保存时经显式 proof batch 写进 journal 并形成统计事件。
     /// 返回值是本次事实的稳定 `event_id`；空串表示后端没有接受（JSON 无效、
     /// 没有逐字变更或章节 actor 入队失败），QML 据此决定是否已发送证明基线。
     pub(crate) fn record_editor_change_stats(
@@ -41,7 +42,7 @@ impl AppBackend {
         base_chapter_sha256: QString,
     ) -> QString {
         // Issue #1062 1.1：编辑事实首次上报就固定稳定身份与发生时间，
-        // 统计 writer 与章节 actor 共用同一个 event_id。
+        // 保存 journal 的统计/证明事件沿用同一个 event_id。
         let changes: Vec<writer_core::api::EditorChangeDto> =
             match serde_json::from_str(&changes_json.to_string()) {
                 Ok(changes) => changes,
@@ -55,7 +56,7 @@ impl AppBackend {
                 }
             };
         if changes.is_empty() {
-            // 没有逐字变更就没有可回放证明，也不能进入统计 worker。
+            // 没有逐字变更就没有可回放证明，也不进入章节 journal。
             return QString::from("");
         }
         let project = project_id.to_string();
@@ -96,27 +97,16 @@ impl AppBackend {
         };
         // 编辑事实与保存命令进同一个 workspace/chapter actor：actor 先持久化
         // 原始证明投影（可恢复草稿），保存时从自己的连续事实前缀冻结批次，
-        // 不再依赖 Core 进程内 pending map 与正文摘要猜批次。
+        // 不再依赖 Core 进程内 pending map 与正文摘要猜批次。这里不再向 stats
+        // writer 重复投递：非空 changes 的旧 Core 接口只会进入 pending proof map，
+        // 既不落盘统计，又与保存清理形成竞态。
         let chapter_accepted = self.enqueue_chapter_edit_fact(
-            &input,
+            input,
             &session_id,
             &base_generation,
             base_chapter_revision,
             &base_chapter_sha256,
         );
-        if let Some(ref writer) = self.stats_writer {
-            if let Err(error) = writer
-                .enqueue(crate::backend::stats_writer::StatsWriteCommand::Editor(input))
-            {
-                // 统计写入失败不否定编辑事实：原始证明事实已经交给章节 actor，
-                // 保存时按事实提交；这里只丢统计，不丢正文/证明。
-                self.debug_error(
-                    "stats",
-                    "record_editor_change_stats_enqueue_failed",
-                    &format!("event_id={}: {error}", event_id),
-                );
-            }
-        }
         if chapter_accepted {
             event_id.into()
         } else {
@@ -130,11 +120,11 @@ impl AppBackend {
     /// actor 自己的连续事实前缀冻结批次，不再用 QML 侧 event ID 去 Core
     /// 全局 pending map 取证明。
     ///
-    /// Issue #1075：接收已经构造好的 DTO 与章节 base/context，不再接收 JSON，
-    /// 也不在 actor 路径重复构造事实。返回 actor 是否接受了这条命令。
+    /// Issue #1075：接收已经构造好的 owned DTO 与章节 base/context，不再接收
+    /// JSON，也不在 actor 路径重复构造或 clone 事实。返回 actor 是否接受了这条命令。
     fn enqueue_chapter_edit_fact(
         &self,
-        input: &writer_core::api::EditorChangeStatsInputDto,
+        input: writer_core::api::EditorChangeStatsInputDto,
         session_id: &QString,
         generation: &QString,
         chapter_base_revision: u64,
@@ -160,7 +150,7 @@ impl AppBackend {
             base_generation: generation.to_string(),
             base_revision: chapter_base_revision,
             base_sha256: chapter_base_sha256.to_string(),
-            input: input.clone(),
+            input,
         };
         if let Err(error) = crate::backend::chapter_save_queue::enqueue_fact(command) {
             self.debug_error("chapter_draft", "enqueue_edit_fact_failed", &error);

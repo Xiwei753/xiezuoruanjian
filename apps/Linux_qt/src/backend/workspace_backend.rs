@@ -577,11 +577,15 @@ impl AppBackend {
         // Issue #843 复核评论 6045207375：先完整结束旧 writer（如果有），避免两个
         // writer 生命周期重叠、旧 workspace 事件写进新 root。shutdown_and_join 先 drop
         // sender 让 worker 消费完队列后退出，再 join worker 等待尾部事件落盘。
-        if let Some(ref mut old_writer) = self.stats_writer {
-            old_writer.shutdown_and_join();
+        let previous_writer_shutdown = self
+            .stats_writer
+            .as_mut()
+            .map(|writer| writer.shutdown_and_join());
+        if let Some(Err(error)) = previous_writer_shutdown {
+            self.debug_error("stats", "stats_writer_shutdown_failed", &error);
         }
         // Issue #843: 创建异步统计写入器，避免统计 I/O 阻塞 UI 线程。
-        // worker thread 持有自己的 WriterCoreApi，串行消费编辑事实写盘。
+        // worker thread 持有自己的 WriterCoreApi，串行消费写作时间切片写盘。
         self.stats_writer = Some(crate::backend::stats_writer::StatsWriterHandle::start(
             path.to_string(),
             projects_root_str.clone(),
@@ -722,8 +726,12 @@ impl AppBackend {
         // Issue #843 复核评论 6045207375：先等旧 writer 尾部事件落盘，再清掉，
         // 避免丢统计。shutdown_and_join 先 drop sender 让 worker 消费完队列后退出，
         // 再 join worker 等待真正落盘。
-        if let Some(ref mut writer) = self.stats_writer {
-            writer.shutdown_and_join();
+        let shutdown_result = self
+            .stats_writer
+            .as_mut()
+            .map(|writer| writer.shutdown_and_join());
+        if let Some(Err(error)) = shutdown_result {
+            self.debug_error("stats", "stats_writer_shutdown_failed", &error);
         }
         self.stats_writer = None;
         // Clear data root state

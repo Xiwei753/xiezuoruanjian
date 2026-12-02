@@ -1,5 +1,5 @@
 // =============================================================================
-// stats_writer.rs — 异步串行统计写入器，避免统计 I/O 阻塞 UI 线程
+// stats_writer.rs — 异步串行写作时间切片写入器，避免统计 I/O 阻塞 UI 线程
 // =============================================================================
 //
 // Issue #843: Linux_Qt 没有 Android 的 IO actor，StatsStore::record_event()
@@ -18,59 +18,64 @@
 //         shutdown_and_join 先 drop sender 再 join worker，Drop 也调同一套。
 // 问题2：写入在 worker thread，查询在 UI 线程用另一份 WriterCoreApi，两份 API
 //         的内部锁不是同一把锁，对同一份 events.local/*.jsonl 没有顺序保证。
-//         增加 Barrier 消息：查询前 UI 线程发 Barrier 并等 ack，worker 处理到
-//         Barrier 时前面所有 Record 已落盘，回 ack，UI 线程再读磁盘。
+//         增加 Barrier 消息：退出流程发 Barrier 并等 ack，worker 处理到 Barrier
+//         时前面所有时间切片已实际写盘，回 ack。
 //
-// Issue #935：QML 统计页的一次性查询不再走「UI 线程 barrier().recv() 再读盘」，
-// 而是把 QueryDashboard / QueryWritingStatus 排进同一条串行队列。worker 消费到
-// 查询时，此前全部 Record 已处理完，它在 worker thread 里一次性生成快照/状态并
-// 通过 completion 回报；completion 由上层用 queued_callback 投递回 GUI 线程。
-// 写盘失败不伪装成查询成功，也不阻断查询（Issue #1075：单独记为写入错误状态）。
+// Issue #935：QML 统计查询不再走「UI 线程 barrier().recv() 再读盘」，而是把
+// QueryDashboard / QueryWritingStatus 等排进同一条串行队列。worker 消费到查询时
+// 在 worker thread 里一次性生成快照并通过 completion 回报；completion 由上层用
+// queued_callback 投递回 GUI 线程。查询只读 Core 已落盘统计。
 //
-// Issue #935 复核：写盘失败不能只回报一次就假装成功。只有确实可重试的 I/O
-// 失败命令保留在 worker 的待补写列表里，用首次入队就固定的 event_id /
-// occurred_at_ms 在写入路径按顺序重放。
+// Issue #981 / #1075：stats writer 只负责前台写作时间切片。编辑字数与手写证明
+// 由章节 actor 持久化原始事实，保存时经显式 proof batch 写入同一 journal；
+// 这里不再接收编辑事实，也不再拿 Core 旧 pending proof map 当即时统计数据源。
 //
-// Issue #1075：统计查询不再以「待补写列表非空」为全局阻断条件。查询直接从
-// Core 读取已落盘事实；写入失败作为独立的写入错误状态（待补写条数、最近失败
-// 原因）暴露给诊断，不再让统计页整体变成错误。Barrier 仍表达真实写入完成语义。
+// Issue #1075：待写队列只保留真实尚未写入的时间切片及其失败状态。Barrier 在仍
+// 有切片未写入、或有切片已确认无法重试而丢失时返回错误，不能把 join 成功等价于
+// 落盘成功；查询不因时间切片积压而阻断历史统计读取。
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::Mutex;
+use writer_core::api::WritingActivitySegmentInputDto;
 use writer_core::storage::git_repo_layout::GitRepoLayout;
 
-/// 待补写编辑事实的近似字节数（Issue #1062 3.4：保存/证明队列字节）。
+/// 待补写写作时间切片的近似字节数。
 ///
-/// worker 每消费/补写一条命令后重算；UI 线程只读，不参与统计本身。
+/// worker 在入队/出队时增量更新；UI 线程只读，不参与统计本身。
 static PENDING_BYTES: AtomicUsize = AtomicUsize::new(0);
 
-/// 待补写的可重试事实条数。与 [`PENDING_BYTES`] 一起作为独立的写入错误状态，
+/// 待补写的写作时间切片条数。与 [`PENDING_BYTES`] 一起作为独立的写入错误状态，
 /// 不参与统计查询结果（Issue #1075）。
 static PENDING_RECORDS: AtomicUsize = AtomicUsize::new(0);
 
-/// 非可重试写入失败被丢弃的累计条数；只用于诊断，不重放。
+/// 已确认无法补写、实际丢失的时间切片累计条数。
+///
+/// 只用于诊断和 Barrier 语义；不随新 workspace 的 writer 启动而清零。
 static WRITE_FAILURES: AtomicUsize = AtomicUsize::new(0);
 
-/// 最近一次统计写入失败的文案；成功写入后清空。
+/// 最近一次时间切片写入失败的文案。
+///
+/// 成功补写其它切片不会清空它：它代表最近一次真实失败，而不是“当前待写状态”。
 static LAST_WRITE_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
-/// 当前待补写编辑事实的近似占用字节。诊断线程读取，不阻塞 writer。
+/// 当前待补写时间切片的近似占用字节。诊断线程读取，不阻塞 writer。
 pub(crate) fn pending_bytes() -> usize {
     PENDING_BYTES.load(Ordering::Relaxed)
 }
 
-/// 当前等待按顺序补写的可重试事实条数。
+/// 当前等待按顺序补写的时间切片条数。
 pub(crate) fn pending_records() -> usize {
     PENDING_RECORDS.load(Ordering::Relaxed)
 }
 
-/// 已丢弃的非可重试写入失败累计条数。
+/// 已确认无法补写而丢失的时间切片累计条数。
 pub(crate) fn write_failures() -> usize {
     WRITE_FAILURES.load(Ordering::Relaxed)
 }
 
-/// 最近一次统计写入失败文案；没有失败时为 `None`。
+/// 最近一次时间切片写入失败文案；没有失败时为 `None`。
 pub(crate) fn last_write_error() -> Option<String> {
     LAST_WRITE_ERROR.lock().ok().and_then(|slot| slot.clone())
 }
@@ -83,57 +88,38 @@ fn note_write_error(message: &str) {
     }
 }
 
-fn clear_write_error() {
-    if let Ok(mut slot) = LAST_WRITE_ERROR.lock() {
-        *slot = None;
-    }
+fn segment_bytes(segment: &WritingActivitySegmentInputDto) -> usize {
+    segment.project_id.len()
+        + segment.volume_id.len()
+        + segment.chapter_id.len()
+        + segment.starmap_id.len()
+        + segment.session_id.len()
+        + segment.event_id.len()
 }
 
-fn command_bytes(cmd: &StatsWriteCommand) -> usize {
-    match cmd {
-        StatsWriteCommand::Editor(input) => {
-            input.project_id.len()
-                + input.volume_id.len()
-                + input.chapter_id.len()
-                + input.event_id.len()
-                + input.session_id.len()
-                + input.baseline_text.as_ref().map_or(0, String::len)
-                + input.before_text_sha256.len()
-                + input.after_text_sha256.len()
-                + input.sync_source_device_id.len()
-                + input.parent_event_id.len()
-                + input
-                    .changes
-                    .iter()
-                    .map(|change| change.text.len().saturating_add(8))
-                    .sum::<usize>()
-        }
-        StatsWriteCommand::ActivitySegment(segment) => {
-            segment.project_id.len()
-                + segment.volume_id.len()
-                + segment.chapter_id.len()
-                + segment.starmap_id.len()
-                + segment.session_id.len()
-                + segment.event_id.len()
-        }
-    }
+/// 一条真实尚未写盘的时间切片，带预先算好的近似字节数。
+struct PendingSegment {
+    input: WritingActivitySegmentInputDto,
+    bytes: usize,
 }
 
-fn refresh_pending_bytes(pending_records: &[StatsWriteCommand]) {
-    let bytes = pending_records.iter().map(command_bytes).sum();
-    PENDING_BYTES.store(bytes, Ordering::Relaxed);
-    PENDING_RECORDS.store(pending_records.len(), Ordering::Relaxed);
+fn push_pending(queue: &mut VecDeque<PendingSegment>, input: WritingActivitySegmentInputDto) {
+    let bytes = segment_bytes(&input);
+    PENDING_BYTES.fetch_add(bytes, Ordering::Relaxed);
+    PENDING_RECORDS.fetch_add(1, Ordering::Relaxed);
+    queue.push_back(PendingSegment { input, bytes });
 }
 
-/// UI 线程构造的写统计命令。只带统计事实，不带 QObject/QML 引用。
-pub(crate) enum StatsWriteCommand {
-    /// 一次编辑事务（字数事实 + 逐字变更 + 稳定身份）。
-    ///
-    /// Issue #1075：UI 线程已在 `record_editor_change_stats` 入口完成一次
-    /// `EditorChangeDto` 类型转换；worker 只消费已经解码的事实，不再解析 JSON。
-    Editor(writer_core::api::EditorChangeStatsInputDto),
-    /// Issue #981：一段已经测量完成的前台写作时长。
-    ActivitySegment(writer_core::api::WritingActivitySegmentInputDto),
+/// 只在切片的写入真正成功后才出队并扣减计数。
+fn pop_pending(queue: &mut VecDeque<PendingSegment>) -> Option<PendingSegment> {
+    let segment = queue.pop_front()?;
+    let _ = PENDING_BYTES.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+        Some(current.saturating_sub(segment.bytes))
+    });
+    let _ = PENDING_RECORDS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+        Some(current.saturating_sub(1))
+    });
+    Some(segment)
 }
 
 /// 统计查询完成回调：worker 在 worker thread 上调用，交回 `(request_id, 结果)`。
@@ -144,14 +130,13 @@ pub(crate) type StatsQueryCallback = Box<dyn FnOnce(u32, Result<String, String>)
 
 /// worker 消息：写入命令、barrier 同步点或一次性查询。
 ///
-/// `Record` 携带一条写统计命令；`Barrier` 携带一个 ack sender，worker 处理到
-/// 这条消息时说明前面所有 Record 已处理完，回 `ack.send(Ok(()))` 让 UI 线程继续；
-/// 若补写后仍有失败命令，则回 `Err`，不能把失败当成写入完成。
-/// `QueryDashboard` / `QueryWritingStatus`（Issue #935）与 Record 走同一条队列，
-/// 消费到查询时此前全部编辑事实已处理完（成功落盘或已归入写入失败状态），
-/// 查询只读 Core 已落盘事实；Issue #1075 起不再因待补写列表非空而阻断查询。
+/// `Record` 携带一段已经测量完成的前台写作时间切片；`Barrier` 携带一个 ack
+/// sender，worker 处理到这条消息时先把待写队列按顺序写到写不动为止，再回报：
+/// 仍有切片未写盘或已确认丢失时回 `Err`，不能把入队/join 成功当成写入完成。
+/// 查询消息与 Record 走同一条队列，但只读 Core 已落盘统计，不等待、也不补写
+/// 时间切片（Issue #1075）。
 enum StatsWriterMessage {
-    Record(StatsWriteCommand),
+    Record(WritingActivitySegmentInputDto),
     Barrier(Sender<Result<(), String>>),
     QueryDashboard {
         request_id: u32,
@@ -176,8 +161,8 @@ enum StatsWriterMessage {
     },
     /// Issue #960：统计页每日码字日历（指定公历年的逐日人工输入快照）。
     ///
-    /// 与 Explorer 同队列：worker 消费到它时此前全部 Record 已处理完，
-    /// 直接复用 Core 的 `get_writing_stats_heatmap_json`，不在 Qt 端重算每日字数。
+    /// 与 Explorer 同队列：worker 消费到它时直接复用 Core 的
+    /// `get_writing_stats_heatmap_json`，不在 Qt 端重算每日字数。
     QueryStatsCalendar {
         request_id: u32,
         year: i32,
@@ -185,10 +170,10 @@ enum StatsWriterMessage {
     },
 }
 
-/// 一次统计写入失败。
+/// 一次时间切片写入失败。
 ///
-/// 只有真正可重试的 I/O 失败才进入待补写列表；其它错误（无效事实、JSON
-/// 契约错误等）重放也不会成功，记入写入错误状态后丢弃，不能永久阻塞队列。
+/// 只有真正可重试的 I/O 失败留在队首继续按 event_id 重试；其它错误重放也不会
+/// 成功，作为“已丢失”计入失败状态，Barrier 必须如实报告，不能当作写入成功。
 struct StatsWriteFailure {
     message: String,
     retryable: bool,
@@ -202,67 +187,51 @@ fn is_retryable(error: &writer_core::api::error::WriterError) -> bool {
     )
 }
 
-/// 把一条统计命令写进 Core；失败时返回分类结果，由调用方决定补写还是丢弃。
-fn try_record_stats(
+/// 把一段写作时间切片写进 Core。
+fn try_record_segment(
     api: &writer_core::api::WriterCoreApi,
-    cmd: &StatsWriteCommand,
+    segment: &WritingActivitySegmentInputDto,
 ) -> Result<(), StatsWriteFailure> {
-    match cmd {
-        StatsWriteCommand::Editor(input) => api
-            .record_editor_change_stats(input.clone())
-            .map_err(|error| StatsWriteFailure {
-                message: format!(
-                    "record_editor_change_stats failed (event_id={}): {error}",
-                    input.event_id
-                ),
-                retryable: is_retryable(&error),
-            }),
-        StatsWriteCommand::ActivitySegment(segment) => api
-            .record_writing_activity_segment(segment.clone())
-            .map_err(|error| StatsWriteFailure {
-                message: format!(
-                    "record_writing_activity_segment failed (event_id={}): {error}",
-                    segment.event_id
-                ),
-                retryable: is_retryable(&error),
-            }),
-    }
+    api.record_writing_activity_segment(segment.clone())
+        .map_err(|error| StatsWriteFailure {
+            message: format!(
+                "record_writing_activity_segment failed (event_id={}): {error}",
+                segment.event_id
+            ),
+            retryable: is_retryable(&error),
+        })
 }
 
-/// 按入队顺序补写待补写命令，返回仍未成功的数量。
+/// 从队首按顺序补写，返回仍未写盘的时间切片条数。
 ///
-/// 遇到可重试失败后保持严格顺序：该条及其后的命令都不越过它重放，
-/// 避免统计事件乱序；非可重试失败只记诊断并丢弃，不再反复重放。
-fn flush_pending_records(
+/// 健康队列为空时只做一次 O(1) 检查，不遍历历史；有积压时只尝试队首，
+/// 可重试失败立即停止（保序），非可重试失败计入丢失后继续处理下一条。
+fn flush_pending_segments(
     api: &writer_core::api::WriterCoreApi,
-    pending_records: &mut Vec<StatsWriteCommand>,
+    pending: &mut VecDeque<PendingSegment>,
+    lost: &mut usize,
 ) -> usize {
-    if pending_records.is_empty() {
-        return 0;
-    }
-    let mut still_failed = Vec::new();
-    let mut blocked = false;
-    for cmd in pending_records.drain(..) {
-        if blocked {
-            still_failed.push(cmd);
-            continue;
-        }
-        match try_record_stats(api, &cmd) {
-            Ok(()) => clear_write_error(),
+    loop {
+        let Some(front) = pending.front() else {
+            break;
+        };
+        match try_record_segment(api, &front.input) {
+            Ok(()) => {
+                let _ = pop_pending(pending);
+            }
             Err(failure) => {
                 note_write_error(&failure.message);
                 if failure.retryable {
-                    still_failed.push(cmd);
-                    blocked = true;
-                } else {
-                    WRITE_FAILURES.fetch_add(1, Ordering::Relaxed);
+                    break;
                 }
+                // 非可重试：该切片真实丢失，出队并计数，继续尝试后面的切片。
+                let _ = pop_pending(pending);
+                *lost = lost.saturating_add(1);
+                WRITE_FAILURES.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
-    *pending_records = still_failed;
-    refresh_pending_bytes(pending_records);
-    pending_records.len()
+    pending.len()
 }
 
 /// 进程内唯一的串行 stats writer handle。
@@ -272,69 +241,83 @@ fn flush_pending_records(
 ///
 /// Issue #843 复核评论 6045207375：handle 同时持有 sender 和 worker JoinHandle。
 /// `shutdown_and_join` 先 take/drop sender（让 receiver 在消费完队列后结束），
-/// 再 join worker（等待尾部事件真正落盘）。`Drop` 也调同一套，保证即使忘记
-/// 显式 shutdown 也不会丢统计。`sender`/`worker` 用 `Option` 是因为
+/// 再 join worker 并返回尾部切片的真实落盘结果。`Drop` 也调同一套，保证即使
+/// 忘记显式 shutdown 也不会丢统计。`sender`/`worker` 用 `Option` 是因为
 /// `shutdown_and_join` 会 take 它们，Drop 时再次调用要能容忍已 take 的情况。
 pub(crate) struct StatsWriterHandle {
     sender: Option<Sender<StatsWriterMessage>>,
-    worker: Option<std::thread::JoinHandle<()>>,
+    worker: Option<std::thread::JoinHandle<Result<(), String>>>,
+    /// `shutdown_and_join` 的最终落盘结果；writer 关闭后 barrier 必须回复它，
+    /// 不能因为 sender 已关闭就默认写入成功。
+    shutdown_result: Option<Result<(), String>>,
 }
 
 impl StatsWriterHandle {
     /// 创建新 writer：启动 worker thread，worker 持有自己的 WriterCoreApi。
     pub(crate) fn start(data_root: String, projects_root: String, layout: GitRepoLayout) -> Self {
-        // 新 worker 没有继承旧进程/旧 workspace 的内存待补写列表，写入错误状态
-        // 也从零开始；已持久化的原始证明事实由章节草稿/保存链按事件 ID 承接。
+        // 新 worker 有自己的空待写队列，所以 pending 统计归零；累计失败计数与
+        // 最近失败原因不随 workspace 切换重置，退出/切换流程仍能看到历史失败。
         PENDING_BYTES.store(0, Ordering::Relaxed);
         PENDING_RECORDS.store(0, Ordering::Relaxed);
-        WRITE_FAILURES.store(0, Ordering::Relaxed);
-        clear_write_error();
         let (sender, receiver) = mpsc::channel::<StatsWriterMessage>();
         let worker = std::thread::Builder::new()
             .name("stats-writer".to_string())
-            .spawn(move || {
+            .spawn(move || -> Result<(), String> {
                 let api = crate::backend::app_backend::with_layout_core_api(
                     &data_root,
                     &projects_root,
                     &layout,
                 );
-                // Issue #935 复核 / Issue #1075：Record 写盘失败不吞掉——只把
-                // 确实可重试的 I/O 失败保留在待补写列表里，用固定的
-                // event_id / occurred_at_ms 在**写入路径**按顺序重放；
-                // 查询路径直接从 Core 读取已落盘事实，不再重放整份失败列表。
-                let mut pending_records: Vec<StatsWriteCommand> = Vec::new();
+                // 待写队列只保存真实尚未写盘的时间切片；失败状态按 event_id 保留，
+                // 写入路径从队首按顺序补写，不在查询路径重放（Issue #1075）。
+                let mut pending_segments: VecDeque<PendingSegment> = VecDeque::new();
+                let mut lost_segments: usize = 0;
                 for msg in receiver.iter() {
                     match msg {
-                        StatsWriterMessage::Record(cmd) => {
-                            // 先补写更早的失败事实，保持事件顺序；仍有可重试
-                            // 失败时新事实排到队尾，等下一次写入或 barrier 再试。
-                            let remaining = flush_pending_records(&api, &mut pending_records);
+                        StatsWriterMessage::Record(input) => {
+                            // 先补写更早的失败切片，保持事件顺序；仍有可重试
+                            // 失败时新切片排到队尾，等下一次写入或 barrier 再试。
+                            let remaining = flush_pending_segments(
+                                &api,
+                                &mut pending_segments,
+                                &mut lost_segments,
+                            );
                             if remaining == 0 {
-                                match try_record_stats(&api, &cmd) {
-                                    Ok(()) => clear_write_error(),
+                                match try_record_segment(&api, &input) {
+                                    Ok(()) => {}
                                     Err(failure) => {
                                         note_write_error(&failure.message);
                                         if failure.retryable {
-                                            pending_records.push(cmd);
+                                            push_pending(&mut pending_segments, input);
                                         } else {
+                                            lost_segments = lost_segments.saturating_add(1);
                                             WRITE_FAILURES.fetch_add(1, Ordering::Relaxed);
                                         }
                                     }
                                 }
                             } else {
-                                pending_records.push(cmd);
+                                push_pending(&mut pending_segments, input);
                             }
-                            refresh_pending_bytes(&pending_records);
                         }
                         StatsWriterMessage::Barrier(ack) => {
-                            // Barrier 表达真实写入完成语义：先尽量补写前面的
-                            // 失败事实；仍有失败时如实回传错误，不能用查询成功
-                            // 或“已入队”冒充已落盘。
-                            let remaining = flush_pending_records(&api, &mut pending_records);
-                            let result = if remaining == 0 {
-                                Ok(())
+                            // Barrier 表达真实写入完成语义：先把队首能写的切片
+                            // 写完；仍有未写盘或已丢失的切片时如实回传错误，
+                            // 不能用查询成功或“已入队”冒充已落盘。
+                            let remaining = flush_pending_segments(
+                                &api,
+                                &mut pending_segments,
+                                &mut lost_segments,
+                            );
+                            let result = if remaining > 0 {
+                                Err(format!(
+                                    "stats-writer: {remaining} 条写作时间切片尚未写盘成功"
+                                ))
+                            } else if lost_segments > 0 {
+                                Err(format!(
+                                    "stats-writer: {lost_segments} 条写作时间切片写入失败且无法重试"
+                                ))
                             } else {
-                                Err(format!("stats-writer: {remaining} 条编辑事实尚未写盘成功"))
+                                Ok(())
                             };
                             let _ = ack.send(result);
                         }
@@ -375,7 +358,7 @@ impl StatsWriterHandle {
                             completion,
                         } => {
                             // Issue #946 / Issue #1075：与 QueryDashboard 同口径，
-                            // 直接生成 Explorer 快照，不因统计写入积压阻断查询。
+                            // 直接生成 Explorer 快照，不因时间切片积压阻断查询。
                             completion(
                                 request_id,
                                 api.get_writing_stats_explorer_json(
@@ -401,33 +384,48 @@ impl StatsWriterHandle {
                         }
                     }
                 }
-                // 退出前最后再补写一次，尽量不丢尾部失败事实。
-                let _ = flush_pending_records(&api, &mut pending_records);
+                // 退出前最后再补写一次；仍写不进去或已有丢失切片时必须把失败
+                // 返回给退出流程，不能把 join 成功当成落盘成功。
+                let remaining =
+                    flush_pending_segments(&api, &mut pending_segments, &mut lost_segments);
+                if remaining > 0 {
+                    WRITE_FAILURES.fetch_add(remaining, Ordering::Relaxed);
+                    Err(format!(
+                        "stats writer stopped with {remaining} activity segment(s) unwritten"
+                    ))
+                } else if lost_segments > 0 {
+                    Err(format!(
+                        "stats writer lost {lost_segments} activity segment(s) that could not be retried"
+                    ))
+                } else {
+                    Ok(())
+                }
             })
             .expect("failed to spawn stats-writer thread");
         Self {
             sender: Some(sender),
             worker: Some(worker),
+            shutdown_result: None,
         }
     }
 
-    /// UI 线程调用：把命令放进 channel，立刻返回。
+    /// UI 线程调用：把一段写作时间切片放进 channel，立刻返回。
     ///
     /// Issue #935：发送失败（worker 已退出）不再静默丢弃，明确返回上层，
     /// 由调用方决定显示错误还是降级，避免统计事实无声丢失。
-    pub(crate) fn enqueue(&self, cmd: StatsWriteCommand) -> Result<(), String> {
+    pub(crate) fn enqueue(&self, input: WritingActivitySegmentInputDto) -> Result<(), String> {
         let Some(sender) = self.sender.as_ref() else {
             return Err("stats writer is shut down".to_string());
         };
         sender
-            .send(StatsWriterMessage::Record(cmd))
+            .send(StatsWriterMessage::Record(input))
             .map_err(|_| "stats writer worker has exited".to_string())
     }
 
     /// Issue #935：把「统计面板快照」查询排进同一条串行队列。
     ///
-    /// worker 消费到这条消息时，之前全部 Record 已处理完，它在 worker thread
-    /// 里一次性生成快照并通过 completion 回报；UI 线程不再 `barrier().recv()`。
+    /// worker 消费到这条消息时直接读 Core 已落盘统计生成快照并通过 completion
+    /// 回报；UI 线程不再 `barrier().recv()`，查询也不等待时间切片积压。
     pub(crate) fn query_dashboard(
         &self,
         request_id: u32,
@@ -465,9 +463,8 @@ impl StatsWriterHandle {
 
     /// Issue #946：把「统计页 Explorer 快照」查询排进同一条串行队列。
     ///
-    /// 与 [`Self::query_dashboard`] 同一队列口径：worker 消费到它时此前全部
-    /// Record 已处理完，在 worker thread 里调用 Core 的 Explorer 入口，
-    /// UI 线程不阻塞。
+    /// 与 [`Self::query_dashboard`] 同一队列口径：worker 消费到它时直接读 Core
+    /// 已落盘统计并在 worker thread 里生成 Explorer 快照，不等待时间切片积压。
     pub(crate) fn query_stats_explorer(
         &self,
         request_id: u32,
@@ -492,8 +489,8 @@ impl StatsWriterHandle {
 
     /// Issue #960：把「指定公历年的每日码字日历」查询排进同一条串行队列。
     ///
-    /// 与 [`Self::query_stats_explorer`] 同一队列口径：worker 消费到它时此前全部
-    /// Record 已处理完，在 worker thread 里调用 Core 的每日快照入口。
+    /// 与 [`Self::query_stats_explorer`] 同一队列口径：直接读 Core 已落盘统计，
+    /// 在 worker thread 里调用 Core 的每日快照入口，不等待时间切片积压。
     pub(crate) fn query_stats_calendar(
         &self,
         request_id: u32,
@@ -512,14 +509,14 @@ impl StatsWriterHandle {
             .map_err(|_| "stats writer worker has exited".to_string())
     }
 
-    /// 同步 barrier：等 worker 把前面所有 Record 落盘后再返回。
+    /// 同步 barrier：等 worker 把待写时间切片按顺序写到写不动为止。
     ///
-    /// 只在查询统计时调用，不在输入热路径调用。worker 串行消费，处理到 Barrier
-    /// 时前面所有 Record 已落盘，回 ack 后 UI 线程再读磁盘，保证查询看到最新数据。
+    /// 只在退出/切换工作区等边界调用，不在输入热路径调用。worker 串行消费，
+    /// 处理到 Barrier 时队首能写的切片都已实际落盘。
     ///
-    /// 返回 `Ok(())` 表示 barrier 成功（或没有 writer，直接通过）；
-    /// 返回 `Err(String)` 表示 worker 已退出，或补写后仍有失败命令。
-    /// 调用方应走明确错误/空结果，不能拿旧磁盘数据冒充最新结果。
+    /// 返回 `Ok(())` 表示没有未写盘或已丢失的切片（或没有 writer，直接通过）；
+    /// 返回 `Err(String)` 表示 worker 已退出、仍有切片未写盘，或已有切片确认丢失。
+    /// 调用方必须把它当成真实写入结果，不能拿旧磁盘数据冒充最新结果。
     pub(crate) fn barrier(&self) -> Result<(), String> {
         if let Some(ref sender) = self.sender {
             let (ack_tx, ack_rx) = std::sync::mpsc::channel::<Result<(), String>>();
@@ -530,33 +527,46 @@ impl StatsWriterHandle {
                 .recv()
                 .map_err(|_| "stats writer worker dropped barrier ack".to_string())?
         } else {
-            Ok(()) // sender 已被 take（shutdown 过），按无 writer 处理
+            // writer 已 shutdown：返回当时 join 得到的真实落盘结果，不能默认成功。
+            self.shutdown_result.clone().unwrap_or(Ok(()))
         }
     }
 
-    /// 先 drop sender 让 worker 消费完队列后退出，再 join worker 等待尾部事件落盘。
+    /// 先 drop sender 让 worker 消费完队列后退出，再 join worker 并返回尾部切片的
+    /// 真实落盘结果。
     ///
-    /// 幂等：多次调用安全，第二次 take 拿到 None 直接跳过。
+    /// 幂等：多次调用安全，第二次直接返回首次结果。
     /// `reset_workspace_state` / `internal_open_data_root` 切换 workspace 时显式
     /// 调用，避免两个 writer 生命周期重叠或丢统计；`Drop` 也调同一套兜底。
-    pub(crate) fn shutdown_and_join(&mut self) {
+    pub(crate) fn shutdown_and_join(&mut self) -> Result<(), String> {
+        if let Some(result) = self.shutdown_result.clone() {
+            return result;
+        }
         // 先 take/drop sender，让 receiver 在消费完队列后结束。
         if let Some(sender) = self.sender.take() {
             drop(sender);
         }
-        // 再 join worker，等待尾部事件落盘。
-        if let Some(worker) = self.worker.take() {
-            if let Err(e) = worker.join() {
-                log::error!("stats-writer: worker thread join failed: {:?}", e);
-            }
-        }
+        // 再 join worker，等待尾部切片真正落盘，并把失败结果保留给之后的 barrier。
+        let result = match self.worker.take() {
+            Some(worker) => match worker.join() {
+                Ok(result) => result,
+                Err(_) => {
+                    Err("stats writer worker panicked before confirming durability".to_string())
+                }
+            },
+            None => Ok(()),
+        };
+        self.shutdown_result = Some(result.clone());
+        result
     }
 }
 
 impl Drop for StatsWriterHandle {
     fn drop(&mut self) {
         // 兜底：即使上层忘记显式 shutdown_and_join，drop 时也等 worker 把尾部
-        // 事件落盘，避免关程序时丢统计。
-        self.shutdown_and_join();
+        // 切片落盘；失败不能再静默吞掉，至少写诊断。
+        if let Err(error) = self.shutdown_and_join() {
+            log::error!("stats-writer: shutdown left unwritten activity segments: {error}");
+        }
     }
 }

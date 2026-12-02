@@ -6,7 +6,7 @@
 // - qmetaobject：提供 Qt JSON 对象（QJsonArray）与常规 QObject 属性机制。
 // - rfd::FileDialog：调用桌面系统原生文件选择对话框（如新建/打开工作区）。
 // - writer_core::api::WriterCoreApi：核心库对外的统一 API 入口。
-// - crate::*：引入 starmap_bridge, sync_bridge, writing_bridge 以调用各个领域的桥接函数。
+// - crate::*：引入 starmap_bridge 以调用各领域的桥接函数。
 //
 // 干什么的：
 // - 定义主后端 AppBackend 结构体，维护工作区路径、调试日志级别、临时剪贴板交互等全局性跨模块属性。
@@ -34,7 +34,7 @@ use writer_core::api::WriterCoreApi;
 use std::sync::Arc;
 use writer_core::sync::SyncCancellationToken;
 
-use crate::{starmap_bridge, writing_bridge};
+use crate::starmap_bridge;
 
 // 这些 JSON 工具由 app_backend 的子模块（editor_backend / chapter_operations /
 // writing_stats 等）通过 `use super::*` 消费，导入放在父模块统一提供。

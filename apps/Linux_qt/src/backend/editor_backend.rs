@@ -9,7 +9,8 @@
 // 干什么的：
 // - 实现 EditorBackend 结构体，作为 QML 中 "editorBackend" 对象的桥梁。
 // - 负责编辑器核心章节读取（open_chapter & get_chapter_content）、防误删安全保存（save_chapter）、正文清空（clear_chapter_content）以及字数重新计算（calculate_word_count）。
-// - 记录并上报界面层触发的高频字符录入事件流，并按时间、项目、章节、设备等维度提供图表所需的统计快照 JSON 对象（get_writing_stats_summary_object 等）。
+// - 编辑器侧只负责把编辑事实交给章节 actor；写作统计由 Core 的已落盘 journal
+//   事实生成，界面通过 Explorer / 写作状态异步快照读取，不再暴露旧同步统计入口。
 // - 客户端日志上报（log_qml）。
 // - 提供动作命令注册与调度执行机制（list_registered_actions & execute_action），作为 Action-Driven UI 智能体的重要旁路底座。
 //
@@ -293,18 +294,6 @@ pub mod qobject {
             chapter_id: QString,
         ) -> QString;
         #[qinvokable]
-        fn get_writing_stats_summary(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-        ) -> QString;
-        #[qinvokable]
-        fn get_writing_stats_summary_object(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-        ) -> QString;
-        #[qinvokable]
         fn replay_chapter_proof_object(
             self: Pin<&mut EditorBackend>,
             request_json: QString,
@@ -315,61 +304,6 @@ pub mod qobject {
             chapter_id: QString,
             device_id: QString,
         ) -> QString;
-        #[qinvokable]
-        fn get_today_writing_stats_summary_object(self: Pin<&mut EditorBackend>) -> QString;
-        #[qinvokable]
-        fn get_writing_stats_by_project(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-        ) -> QString;
-        #[qinvokable]
-        fn get_writing_stats_by_project_object(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-        ) -> QString;
-        #[qinvokable]
-        fn get_writing_stats_by_chapter(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-        ) -> QString;
-        #[qinvokable]
-        fn get_writing_stats_by_chapter_object(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-        ) -> QString;
-        #[qinvokable]
-        fn get_writing_stats_by_device(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-        ) -> QString;
-        #[qinvokable]
-        fn get_writing_stats_by_device_object(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-        ) -> QString;
-        #[qinvokable]
-        fn get_writing_speed_curve(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-            bucket_minutes: u32,
-        ) -> QString;
-        #[qinvokable]
-        fn get_writing_speed_curve_object(
-            self: Pin<&mut EditorBackend>,
-            start_date: QString,
-            end_date: QString,
-            bucket_minutes: u32,
-        ) -> QString;
-        #[qinvokable]
-        fn get_current_writing_speed(self: Pin<&mut EditorBackend>, window_seconds: u32)
-            -> QString;
         #[qinvokable]
         fn request_writing_stats_dashboard(self: Pin<&mut EditorBackend>, request_id: u32);
         #[qinvokable]
@@ -2057,36 +1991,6 @@ impl EditorBackendRust {
         crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
 
-    fn get_writing_stats_summary(&self, start_date: QString, end_date: QString) -> QString {
-        self.with_app(|app| app.get_writing_stats_summary(start_date, end_date))
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn get_today_writing_stats_summary_object_object(&self) -> QJsonObject {
-        self.with_app(|app| app.get_today_writing_stats_summary_object())
-            .unwrap_or_else(|_| {
-                qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
-    fn get_today_writing_stats_summary_object(&self) -> QString {
-        let result = self.get_today_writing_stats_summary_object_object();
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
-    }
-
-    fn get_writing_stats_summary_object_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.get_writing_stats_summary_object(start_date, end_date))
-            .unwrap_or_else(|_| {
-                qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
-    fn get_writing_stats_summary_object(&self, start_date: QString, end_date: QString) -> QString {
-        let result = self.get_writing_stats_summary_object_object(start_date, end_date);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
-    }
-
     fn replay_chapter_proof_object_object(&self, request_json: QString) -> QJsonObject {
         self.with_app(|app| app.replay_chapter_proof_object(request_json))
             .unwrap_or_else(|_| {
@@ -2110,114 +2014,6 @@ impl EditorBackendRust {
     }
     fn export_chapter_proof_object(&self, chapter_id: QString, device_id: QString) -> QString {
         let result = self.export_chapter_proof_object_object(chapter_id, device_id);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
-    }
-    fn get_writing_stats_by_project(&self, start_date: QString, end_date: QString) -> QString {
-        self.with_app(|app| app.get_writing_stats_by_project(start_date, end_date))
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn get_writing_stats_by_project_object_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.get_writing_stats_by_project_object(start_date, end_date))
-            .unwrap_or_else(|_| {
-                qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
-    fn get_writing_stats_by_project_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
-        let result = self.get_writing_stats_by_project_object_object(start_date, end_date);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
-    }
-    fn get_writing_stats_by_chapter(&self, start_date: QString, end_date: QString) -> QString {
-        self.with_app(|app| app.get_writing_stats_by_chapter(start_date, end_date))
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn get_writing_stats_by_chapter_object_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.get_writing_stats_by_chapter_object(start_date, end_date))
-            .unwrap_or_else(|_| {
-                qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
-    fn get_writing_stats_by_chapter_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
-        let result = self.get_writing_stats_by_chapter_object_object(start_date, end_date);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
-    }
-    fn get_writing_stats_by_device(&self, start_date: QString, end_date: QString) -> QString {
-        self.with_app(|app| app.get_writing_stats_by_device(start_date, end_date))
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn get_writing_stats_by_device_object_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.get_writing_stats_by_device_object(start_date, end_date))
-            .unwrap_or_else(|_| {
-                qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
-    fn get_writing_stats_by_device_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-    ) -> QString {
-        let result = self.get_writing_stats_by_device_object_object(start_date, end_date);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
-    }
-    fn get_writing_speed_curve(
-        &self,
-        start_date: QString,
-        end_date: QString,
-        bucket_minutes: u32,
-    ) -> QString {
-        self.with_app(|app| app.get_writing_speed_curve(start_date, end_date, bucket_minutes))
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn get_writing_speed_curve_object_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-        bucket_minutes: u32,
-    ) -> QJsonObject {
-        self.with_app(|app| {
-            app.get_writing_speed_curve_object(start_date, end_date, bucket_minutes)
-        })
-        .unwrap_or_else(|_| {
-            qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-        })
-    }
-    fn get_writing_speed_curve_object(
-        &self,
-        start_date: QString,
-        end_date: QString,
-        bucket_minutes: u32,
-    ) -> QString {
-        let result =
-            self.get_writing_speed_curve_object_object(start_date, end_date, bucket_minutes);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
-    }
-    fn get_current_writing_speed_object(&self, window_seconds: u32) -> QJsonObject {
-        self.with_app(|app| app.get_current_writing_speed(window_seconds))
-            .unwrap_or_else(|_| {
-                qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
-    fn get_current_writing_speed(&self, window_seconds: u32) -> QString {
-        let result = self.get_current_writing_speed_object(window_seconds);
         crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
     fn flush_recent_edits(&self) {
@@ -2696,28 +2492,6 @@ impl qobject::EditorBackend {
         self.as_mut().flush_events();
         from_qstring(value)
     }
-    fn get_writing_stats_summary(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-    ) -> qobject::QString {
-        let value = self
-            .rust()
-            .get_writing_stats_summary(to_qstring(&start_date), to_qstring(&end_date));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_stats_summary_object(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-    ) -> qobject::QString {
-        let value = self
-            .rust()
-            .get_writing_stats_summary_object(to_qstring(&start_date), to_qstring(&end_date));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
     fn replay_chapter_proof_object(
         mut self: Pin<&mut Self>,
         request_json: qobject::QString,
@@ -2736,113 +2510,6 @@ impl qobject::EditorBackend {
         let value = self
             .rust()
             .export_chapter_proof_object(to_qstring(&chapter_id), to_qstring(&device_id));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_today_writing_stats_summary_object(mut self: Pin<&mut Self>) -> qobject::QString {
-        let value = self.rust().get_today_writing_stats_summary_object();
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_stats_by_project(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-    ) -> qobject::QString {
-        let value = self
-            .rust()
-            .get_writing_stats_by_project(to_qstring(&start_date), to_qstring(&end_date));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_stats_by_project_object(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-    ) -> qobject::QString {
-        let value = self
-            .rust()
-            .get_writing_stats_by_project_object(to_qstring(&start_date), to_qstring(&end_date));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_stats_by_chapter(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-    ) -> qobject::QString {
-        let value = self
-            .rust()
-            .get_writing_stats_by_chapter(to_qstring(&start_date), to_qstring(&end_date));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_stats_by_chapter_object(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-    ) -> qobject::QString {
-        let value = self
-            .rust()
-            .get_writing_stats_by_chapter_object(to_qstring(&start_date), to_qstring(&end_date));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_stats_by_device(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-    ) -> qobject::QString {
-        let value = self
-            .rust()
-            .get_writing_stats_by_device(to_qstring(&start_date), to_qstring(&end_date));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_stats_by_device_object(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-    ) -> qobject::QString {
-        let value = self
-            .rust()
-            .get_writing_stats_by_device_object(to_qstring(&start_date), to_qstring(&end_date));
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_speed_curve(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-        bucket_minutes: u32,
-    ) -> qobject::QString {
-        let value = self.rust().get_writing_speed_curve(
-            to_qstring(&start_date),
-            to_qstring(&end_date),
-            bucket_minutes,
-        );
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_writing_speed_curve_object(
-        mut self: Pin<&mut Self>,
-        start_date: qobject::QString,
-        end_date: qobject::QString,
-        bucket_minutes: u32,
-    ) -> qobject::QString {
-        let value = self.rust().get_writing_speed_curve_object(
-            to_qstring(&start_date),
-            to_qstring(&end_date),
-            bucket_minutes,
-        );
-        self.as_mut().flush_events();
-        from_qstring(value)
-    }
-    fn get_current_writing_speed(
-        mut self: Pin<&mut Self>,
-        window_seconds: u32,
-    ) -> qobject::QString {
-        let value = self.rust().get_current_writing_speed(window_seconds);
         self.as_mut().flush_events();
         from_qstring(value)
     }

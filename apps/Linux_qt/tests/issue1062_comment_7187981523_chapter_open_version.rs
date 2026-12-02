@@ -5,8 +5,8 @@
 //! （见 `issue762_comment5826175490_qml_wiring.rs`）读取源码，确定性断言
 //! 这次修复的接线不变量，防止回退：
 //!
-//! 1. `writing_bridge.rs` 的开章数据带真实 `version`，且来自
-//!    `ChapterContentDto.version`，不从章节目录 meta.hash 拼；
+//! 1. 旧 `writing_bridge` 模块已整体删除，`lib.rs` 不得重新声明，源码目录
+//!    也不得恢复同名桥接文件；
 //! 2. `chapter_operations.rs` 两条开章入口输出同一份版本；
 //! 3. `EditorController.qml` 用显式字段/整数校验版本（revision=0 合法），
 //!    开章前备份并清空上一章版本，校验失败回滚且不替换正文；
@@ -47,12 +47,17 @@ fn window(src: &str, marker: &str, end_marker: &str) -> String {
 
 #[test]
 fn chapter_open_dto_carries_core_version() {
-    // Issue #1073：开章只保留一条路径（AppBackend::open_chapter_json 直接
-    // 序列化 Core DTO），旧 writing_bridge::open_chapter → QJsonObject 已删除。
-    let bridge = read_src("src/writing_bridge.rs");
+    // Issue #1073/#1075：开章只保留一条路径（AppBackend::open_chapter_json 直接
+    // 序列化 Core DTO）；旧 writing_bridge 模块已整体删除，不得重新引入第二条
+    // 开章/统计转换路径。
+    let lib = read_src("src/lib.rs");
     assert!(
-        !bridge.contains("LinuxChapterOpenData") && !bridge.contains("pub fn open_chapter("),
-        "writing_bridge 不得再保留第二条开章转换路径"
+        !lib.contains("pub mod writing_bridge;"),
+        "writing_bridge 模块已删除，不得重新引入"
+    );
+    assert!(
+        !linux_qt_root().join("src/writing_bridge.rs").exists(),
+        "writing_bridge.rs 已删除，不得恢复第二套桥接转换"
     );
 
     let operations = read_src("src/backend/chapter_operations.rs");

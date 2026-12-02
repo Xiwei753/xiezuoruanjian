@@ -360,8 +360,9 @@ Rectangle {
         if (!be) return
         root.statusRequestSerial += 1
         root.pendingStatusRequestId = root.statusRequestSerial
-        // 只入队，不在 UI 线程等 result；worker 先处理完此前已入队的编辑事实，
-        // 再生成「实时速度 + 今日汇总」快照。
+        // 只入队，不在 UI 线程等 result；worker 直接读 Core 已落盘统计生成
+        // 「实时速度 + 今日汇总」，不等待前台时间切片积压，也不把旧 pending
+        // proof map 当即时数据源（Issue #1075）。
         be.request_writing_status(root.statusRequestSerial, root.statusSpeedWindowSeconds)
     }
 
