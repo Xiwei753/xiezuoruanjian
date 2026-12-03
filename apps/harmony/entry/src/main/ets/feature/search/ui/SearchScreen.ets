@@ -459,7 +459,7 @@ export struct SearchScreen {
               if (this.controller.isLoadingMore) {
                 LoadingProgress().width(20).height(20)
               } else {
-                Text('加载更多')
+                Text(this.controller.pageLoadFailed ? '加载更多失败，点击重试' : '加载更多')
                   .fontSize(14)
                   .fontColor($r('sys.color.font_emphasize'))
               }
@@ -467,7 +467,7 @@ export struct SearchScreen {
             .width('100%')
             .height(48)
             .justifyContent(FlexAlign.Center)
-            .onClick((): void => { this.controller.loadMore() })
+            .onClick((): void => { this.controller.loadMore(true) })
           }
         }
       }

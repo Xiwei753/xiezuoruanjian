@@ -34,6 +34,7 @@ export class SearchController {
   @Trace isLoadingMore: boolean = false
   @Trace hasSearched: boolean = false
   @Trace errorMessage: string = ''
+  @Trace pageLoadFailed: boolean = false
   @Trace hasMore: boolean = false
   @Trace originScreen: string = 'general'
 
@@ -79,6 +80,7 @@ export class SearchController {
     this.hasSearched = false
     this.hasMore = false
     this.errorMessage = ''
+    this.pageLoadFailed = false
     this.cursor = null
     this.isLoading = true
     this.isLoadingMore = false
@@ -102,14 +104,16 @@ export class SearchController {
     this.items = []
     this.hasMore = false
     this.errorMessage = ''
+    this.pageLoadFailed = false
     this.cursor = null
     this.isLoading = true
     void this.searchFirstPage()
   }
 
-  /** 加载下一页。没有游标、正在查询或已释放时是 no-op。 */
-  loadMore(): void {
-    if (this.disposed || this.isLoading || this.isLoadingMore || !this.hasMore || this.cursor === null) {
+  /** 加载下一页。失败后只有点击页脚才会用原游标重试。 */
+  loadMore(userRequested: boolean = false): void {
+    if (this.disposed || this.isLoading || this.isLoadingMore || !this.hasMore || this.cursor === null
+      || (this.pageLoadFailed && !userRequested)) {
       return
     }
     void this.requestPage(this.cursor, true)
@@ -232,6 +236,7 @@ export class SearchController {
     const text: string = this.query.trim()
     if (append) {
       this.isLoadingMore = true
+      this.pageLoadFailed = false
     } else {
       this.isLoading = true
     }
@@ -250,26 +255,26 @@ export class SearchController {
       return
     }
 
-    this.isLoading = false
-    this.isLoadingMore = false
-    this.hasSearched = true
-
-    if (!response.success || response.data === undefined) {
-      if (!append) {
-        this.items = []
-        this.cursor = null
-        this.hasMore = false
-      }
+    if (response.success && response.data !== undefined) {
+      const page: SearchResultPage = response.data
+      this.items = append ? this.items.concat(page.items) : page.items
+      this.cursor = page.nextCursor
+      this.hasMore = page.nextCursor !== null
+    } else if (append) {
+      // 已加载的结果和下一页游标仍然有效；失败只影响列表页脚。
+      this.pageLoadFailed = true
+    } else {
+      this.items = []
+      this.cursor = null
+      this.hasMore = false
       this.errorMessage = response.userMessage !== undefined && response.userMessage.length > 0
         ? response.userMessage
         : '搜索失败，请稍后重试'
-      return
     }
 
-    const page: SearchResultPage = response.data
-    this.items = append ? this.items.concat(page.items) : page.items
-    this.cursor = page.nextCursor
-    this.hasMore = page.nextCursor !== null
+    this.isLoading = false
+    this.isLoadingMore = false
+    this.hasSearched = true
   }
 
   private resetResults(): void {
@@ -278,6 +283,7 @@ export class SearchController {
     this.isLoading = false
     this.isLoadingMore = false
     this.errorMessage = ''
+    this.pageLoadFailed = false
     this.hasMore = false
     this.cursor = null
   }

@@ -206,7 +206,7 @@ pub mod qobject {
         fn delete_conversation(self: Pin<&mut AgentRuntimeBackend>, conversation_id: QString);
 
         #[qinvokable]
-        fn send_message(self: Pin<&mut AgentRuntimeBackend>, text: QString);
+        fn send_message(self: Pin<&mut AgentRuntimeBackend>, text: QString) -> bool;
 
         #[qinvokable]
         fn cancel_turn(self: Pin<&mut AgentRuntimeBackend>);
@@ -1405,28 +1405,33 @@ impl AgentRuntimeBackendRust {
         }
     }
 
-    fn send_message(&mut self, text: String) {
-        let text = text.to_string();
+    /// 是否已把用户消息保存为 Core Turn；不代表外部 Agent 已受理。
+    /// 返回 false 时，调用方应保留输入框中的原文。
+    fn send_message(&mut self, text: String) -> bool {
         if self.running_value {
             self.set_error("当前轮次尚未结束");
-            return;
+            return false;
         }
         if text.trim().is_empty() {
-            return;
+            return false;
         }
         if self.agent_id.is_empty() || self.launch_path.is_empty() {
             self.set_error("请先在本机 Agent 列表中选择一个 Agent");
-            return;
+            return false;
         }
         if let Err(error) = self.validate_agent_selection(&self.agent_id, &self.launch_path) {
             self.set_error(error);
-            return;
+            return false;
+        }
+        let Some(dispatcher) = self.dispatcher.clone() else {
+            self.set_error("Agent 运行时没有 Qt 线程回投口");
+            return false;
         }
         let mut conversation = match self.ensure_conversation() {
             Ok(conversation) => conversation,
             Err(error) => {
                 self.set_error(error);
-                return;
+                return false;
             }
         };
         self.turn_tool_success = 0;
@@ -1445,12 +1450,12 @@ impl AgentRuntimeBackendRust {
             Ok(ctx) => ctx,
             Err(error) => {
                 self.set_error(error);
-                return;
+                return false;
             }
         };
         let Some(api) = self.core_api() else {
             self.set_error("当前工作区不可用");
-            return;
+            return false;
         };
         // 旧会话只有一个原生 ID 字段。切换执行者前先把它迁入分 CLI 映射，
         // 否则下一次换回旧 CLI 时会丢失它的原生续聊身份。
@@ -1519,8 +1524,9 @@ impl AgentRuntimeBackendRust {
         conversation.ensure_title_from_first_turn();
         if let Err(error) = api.save_agent_conversation(&conversation) {
             self.set_error(format!("保存 AI 会话失败：{error}"));
-            return;
+            return false;
         }
+        let failure_conversation_id = conversation.id.clone();
         self.conversation = Some(conversation);
         self.active_turn_id = turn_id_value.clone();
         self.turn_owner = self.scope_owner.clone();
@@ -1534,20 +1540,11 @@ impl AgentRuntimeBackendRust {
         self.emit_conversation();
         self.refresh_conversations_list();
 
-        let Some(dispatcher) = self.dispatcher.clone() else {
-            self.set_error("Agent 运行时没有 Qt 线程回投口");
-            return;
-        };
         let sink: EventSink = Arc::new(move |event: RuntimeEvent| dispatcher.runtime_event(event));
         let runtime = self.runtime.clone();
         let message = text;
         let diagnostic_agent_id = self.agent_id.clone();
         let diagnostic_launch_path = self.launch_path.clone();
-        let failure_conversation_id = self
-            .conversation
-            .as_ref()
-            .map(|conversation| conversation.id.clone())
-            .unwrap_or_default();
         // 新轮次已经获准启动，之前排队的 shutdown 必须失效，否则会关掉
         // 本线程即将创建的新原生会话。epoch 与本次实际进程实例、轮次绑定。
         let runtime_epoch = self.runtime_epoch.clone();
@@ -1555,7 +1552,7 @@ impl AgentRuntimeBackendRust {
         // 这个线程只负责组织会话/投递轮次，可以在 manager.prompt() 创建
         // 异步任务后返回；CLI 进程由 process_supervisor 的所有者线程创建
         // 并持有，不能再把它当作 Linux 下的父线程（Issue #1024）。
-        std::thread::Builder::new()
+        let spawn_result = std::thread::Builder::new()
             .name("agent-runtime-prompt".to_string())
             .spawn(move || {
                 if runtime_epoch.load(Ordering::SeqCst) != turn_epoch {
@@ -1621,8 +1618,21 @@ impl AgentRuntimeBackendRust {
                         event: AgentEvent::TurnFailed { message },
                     });
                 }
-            })
-            .ok();
+            });
+        if let Err(error) = spawn_result {
+            self.apply_event(RuntimeEvent {
+                conversation_id: String::new(),
+                generation: 0,
+                agent_identity: String::new(),
+                core_turn_id: self.active_turn_id.clone(),
+                native_turn_id: String::new(),
+                event: AgentEvent::TurnFailed {
+                    message: format!("无法启动 Agent 请求（尚未发送给 Agent）：{error}"),
+                },
+            });
+        }
+        // 即使之后启动或发送失败，原文也已保存在会话中，失败轮次仍可查看。
+        true
     }
 
     /// 协议确认取消后统一结算：Core Turn 失败为 Cancelled、会话回到 Idle，
@@ -2638,9 +2648,10 @@ impl qobject::AgentRuntimeBackend {
         self.as_mut().flush_pending();
     }
 
-    fn send_message(mut self: Pin<&mut Self>, text: qobject::QString) {
-        self.as_mut().rust_mut().send_message(text.into());
+    fn send_message(mut self: Pin<&mut Self>, text: qobject::QString) -> bool {
+        let accepted = self.as_mut().rust_mut().send_message(text.into());
         self.as_mut().flush_pending();
+        accepted
     }
 
     fn cancel_turn(mut self: Pin<&mut Self>) {

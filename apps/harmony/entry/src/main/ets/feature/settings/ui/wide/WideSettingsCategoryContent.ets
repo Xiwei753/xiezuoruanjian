@@ -10,8 +10,8 @@ import { SyncConfig } from '../../../../corebridge/dto/SyncDtos'
 import { ThemeMode } from '../../../../ui/theme/HarmonyThemeTypes'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 import { GripAdaptiveToggleRow } from '../../../../ui/components/GripAdaptiveToggleRow'
-import { MessageKeyMapper } from '../../../../ui/i18n/MessageKeyMapper'
 import { SettingsSectionId, SettingsViewModel } from '../../presentation/SettingsViewModel'
+import { SyncDiagnosticsPresenter } from '../../presentation/SyncDiagnosticsPresenter'
 import { DeviceSyncViewModel } from '../../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../../platform/device/TrustedDeviceService'
 import { GripLayoutSide } from '../../../../ui/adaptive/GripLayoutSide'
@@ -71,36 +71,6 @@ export struct WideSettingsCategoryContent {
       options.push({ value: labels[index], icon: '' })
     }
     return options
-  }
-
-  private localeLabels(): string[] {
-    return ['跟随系统', '简体中文', 'English']
-  }
-
-  private localeSelectOptions(): WideSelectOption[] {
-    const labels: string[] = this.localeLabels()
-    const options: WideSelectOption[] = []
-    for (let index: number = 0; index < labels.length; index++) {
-      options.push({ value: labels[index], icon: '' })
-    }
-    return options
-  }
-
-  private localeIndex(): number {
-    const locales: string[] = ['', 'zh-CN', 'en-US']
-    const current: string = this.viewModel.settings.locale ?? ''
-    const index: number = locales.indexOf(current)
-    return index >= 0 ? index : 0
-  }
-
-  private applyLocale(index: number): void {
-    const locales: string[] = ['', 'zh-CN', 'en-US']
-    const selected: string = index >= 0 && index < locales.length ? locales[index] : ''
-    this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
-      settings.locale = selected.length > 0 ? selected : null
-      return settings
-    })
-    this.viewModel.saveSettings()
   }
 
   private builtinThemeSelectOptions(): WideSelectOption[] {
@@ -248,13 +218,9 @@ export struct WideSettingsCategoryContent {
       Text('界面语言')
         .fontSize(15)
         .layoutWeight(1)
-      Select(this.localeSelectOptions())
-        .selected(this.localeIndex())
-        .value(this.localeLabels()[this.localeIndex()])
-        .width('32%')
-        .onSelect((index: number) => {
-          this.applyLocale(index)
-        })
+      Text('简体中文')
+        .fontSize(13)
+        .fontColor($r('sys.color.font_secondary'))
     }
     .id(this.rowId('locale'))
     .width('100%')
@@ -844,34 +810,20 @@ export struct WideSettingsCategoryContent {
         .width('100%')
 
       Row() {
-        this.SyncDiagnosticItem($r('app.string.network'), this.viewModel.syncDiagnostics!.networkOk,
-          this.viewModel.syncDiagnostics!.networkStatus)
-        this.SyncDiagnosticItem($r('app.string.auth'), this.viewModel.syncDiagnostics!.authOk,
-          this.viewModel.syncDiagnostics!.authStatus)
-        // SyncDiagnosticsResult 没有 remoteStatus 字段；仓库状态只能由 remoteOk 单独给出，
-        // 不能复用 networkStatus，否则网络正常但仓库失败时会显示自相矛盾的文案。
-        this.SyncDiagnosticItem($r('app.string.repository'), this.viewModel.syncDiagnostics!.remoteOk,
-          this.viewModel.syncDiagnostics!.remoteOk ? '可访问' : '不可访问')
+        this.SyncDiagnosticItem($r('app.string.network'),
+          SyncDiagnosticsPresenter.networkStatus(this.viewModel.syncDiagnostics!))
+        this.SyncDiagnosticItem($r('app.string.auth'),
+          SyncDiagnosticsPresenter.authStatus(this.viewModel.syncDiagnostics!))
+        this.SyncDiagnosticItem($r('app.string.repository'),
+          SyncDiagnosticsPresenter.repositoryStatus(this.viewModel.syncDiagnostics!))
       }
       .width('100%')
       .justifyContent(FlexAlign.SpaceAround)
 
-      if ((this.viewModel.syncDiagnostics!.errorCategory ?? '').length > 0) {
-        Text(MessageKeyMapper.resolveMessage(getContext(this),
-          `error.${this.viewModel.syncDiagnostics!.errorCategory}`, undefined, undefined))
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-          .width('100%')
-        Text(`错误分类：${this.viewModel.syncDiagnostics!.errorCategory}`)
-          .fontSize(11)
-          .fontColor($r('sys.color.font_tertiary'))
-          .width('100%')
-      } else if ((this.viewModel.syncDiagnostics!.rawError ?? this.viewModel.syncDiagnostics!.providerDetails ?? '').length > 0) {
-        Text(this.viewModel.syncDiagnostics!.rawError ?? this.viewModel.syncDiagnostics!.providerDetails ?? '')
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-          .width('100%')
-      }
+      Text(SyncDiagnosticsPresenter.summary(getContext(this), this.viewModel.syncDiagnostics!))
+        .fontSize(12)
+        .fontColor($r('sys.color.font_secondary'))
+        .width('100%')
     }
     .width('100%')
     .padding(10)
@@ -882,21 +834,15 @@ export struct WideSettingsCategoryContent {
   }
 
   @Builder
-  SyncDiagnosticItem(label: ResourceStr, ok: boolean, status: string) {
+  SyncDiagnosticItem(label: ResourceStr, status: string) {
     Column() {
-      Text(ok ? 'OK' : 'FAIL')
-        .fontSize(13)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(ok ? $r('sys.color.font_primary') : '#E84026')
       Text(label)
         .fontSize(11)
+        .fontWeight(FontWeight.Medium)
+      Text(status)
+        .fontSize(10)
+        .fontColor($r('sys.color.font_secondary'))
         .margin({ top: 2 })
-      if (status.length > 0) {
-        Text(status)
-          .fontSize(10)
-          .fontColor($r('sys.color.font_tertiary'))
-          .margin({ top: 2 })
-      }
     }
     .alignItems(HorizontalAlign.Center)
   }

@@ -40,6 +40,8 @@ Item {
     readonly property var conversationList: parseJson(
         runtimeBackendRef ? runtimeBackendRef.conversations_json : "[]", [])
     readonly property var messages: buildMessages(conversation)
+    property string displayedConversationId: ""
+    property bool followEndScheduled: false
     readonly property var permission: parseJson(
         runtimeBackendRef ? runtimeBackendRef.permission_json : "null", null)
     readonly property var mcpStatus: parseJson(
@@ -156,41 +158,42 @@ Item {
         var rows = []
         for (var i = 0; i < value.turns.length; ++i) {
             var turn = value.turns[i]
+            var key = String(turn.id || i) + ":"
             if (turn.userMessage)
-                rows.push({ kind: "user", text: String(turn.userMessage), name: "" })
+                rows.push(messageRow(key + "user", "user", String(turn.userMessage)))
             var parts = turn.assistantParts || []
             for (var p = 0; p < parts.length; ++p) {
                 var part = parts[p]
-                rows.push({
-                    kind: part.kind === "reasoning" ? "reasoning" : "assistant",
-                    text: String(part.text || ""),
-                    name: ""
-                })
+                rows.push(messageRow(key + "part:" + p,
+                    part.kind === "reasoning" ? "reasoning" : "assistant", String(part.text || "")))
             }
             // 每轮显示实际执行者与模型，而不是当前下拉框的最新选择。
             var turnAgent = String(turn.agentName || turn.agentId || value.agentName || "")
             var turnModel = String(turn.model || "")
             if (turnAgent !== "" || turnModel !== "") {
-                rows.push({
-                    kind: "meta",
-                    text: "",
-                    name: turnAgent,
-                    detail: root.modelLabel(turnModel)
-                })
+                rows.push(messageRow(key + "meta", "meta", "", turnAgent, root.modelLabel(turnModel)))
             }
             var tools = turn.toolEvents || []
             for (var t = 0; t < tools.length; ++t) {
-                rows.push({
-                    kind: "tool",
-                    text: String(tools[t].outputJson || tools[t].inputJson || ""),
-                    name: String(tools[t].name || "工具"),
-                    status: String(tools[t].status || "")
-                })
+                rows.push(messageRow(key + "tool:" + t, "tool",
+                    String(tools[t].outputJson || tools[t].inputJson || ""),
+                    String(tools[t].name || "工具"), "", String(tools[t].status || "")))
             }
             if (turn.error)
-                rows.push({ kind: "error", text: String(turn.error), name: "" })
+                rows.push(messageRow(key + "error", "error", String(turn.error)))
         }
         return rows
+    }
+
+    function messageRow(key, kind, text, name, detail, status) {
+        return {
+            rowKey: key,
+            rowKind: kind,
+            rowText: text,
+            rowName: name || "",
+            rowDetail: detail || "",
+            rowStatus: status || ""
+        }
     }
 
     function conversationIndex() {
@@ -408,7 +411,6 @@ Item {
 
     onRuntimeBackendRefChanged: {
         syncProjectContext()
-        refresh()
     }
     onVisibleChanged: {
         // 写作面板与星图面板共用同一个运行时；只有真正可见的面板才重新
@@ -423,11 +425,9 @@ Item {
     onAgentCliBackendRefChanged: {
         syncAgentCatalog()
         syncAgentSelection()
-        refresh()
     }
     onWorkspaceProjectIdChanged: {
         syncProjectContext()
-        refresh()
     }
     onStarmapRootIdChanged: syncProjectContext()
     onStarmapActiveIdChanged: syncProjectContext()
@@ -451,22 +451,58 @@ Item {
 
     Connections {
         target: root.runtimeBackendRef
-        function onConversation_changed() { root.refresh() }
         function onConversation_opened() {
             root.syncCliSelectionFromConversation()
-            root.refresh()
         }
-        function onConversations_changed() { root.refresh() }
-        function onModels_changed() { root.refresh() }
-        function onRunning_changed() { root.refresh() }
-        function onPermission_changed() { root.refresh() }
-        function onLast_error_changed() { root.refresh() }
     }
 
+    onMessagesChanged: refresh()
+
     function refresh() {
-        messageList.model = root.messages
-        if (messageList.count > 0)
-            Qt.callLater(function() { messageList.positionViewAtEnd() })
+        if (!messageList || !messageRows)
+            return
+        const conversationId = conversation ? String(conversation.id || "") : ""
+        const switched = conversationId !== displayedConversationId
+        const followEnd = switched || messageRows.count === 0
+            || (!messageList.moving && (followEndScheduled || messageList.atYEnd))
+        displayedConversationId = conversationId
+
+        // 保留未变的历史行：流式更新通常只修改当前轮次，不替换整个列表。
+        let i = 0
+        let changed = switched
+        if (!switched) {
+            for (; i < messageRows.count && i < messages.length; ++i) {
+                const oldRow = messageRows.get(i)
+                const nextRow = messages[i]
+                if (oldRow.rowKey !== nextRow.rowKey)
+                    break
+                if (oldRow.rowKind !== nextRow.rowKind || oldRow.rowText !== nextRow.rowText
+                        || oldRow.rowName !== nextRow.rowName || oldRow.rowDetail !== nextRow.rowDetail
+                        || oldRow.rowStatus !== nextRow.rowStatus) {
+                    messageRows.set(i, nextRow)
+                    changed = true
+                }
+            }
+        }
+        if (i < messageRows.count) {
+            messageRows.remove(i, messageRows.count - i)
+            changed = true
+        }
+        for (; i < messages.length; ++i) {
+            messageRows.append(messages[i])
+            changed = true
+        }
+        if (changed && followEnd && messageRows.count > 0) {
+            followEndScheduled = true
+            Qt.callLater(finishFollowingEnd)
+        }
+    }
+
+    function finishFollowingEnd() {
+        if (!followEndScheduled)
+            return
+        followEndScheduled = false
+        messageList.positionViewAtEnd()
     }
 
     ColumnLayout {
@@ -480,7 +516,8 @@ Item {
             Layout.fillHeight: true
             clip: true
             spacing: Kirigami.Units.smallSpacing
-            model: root.messages
+            model: ListModel { id: messageRows }
+            onMovementStarted: root.followEndScheduled = false
             // 桌面鼠标左键不拖页面，保留滚轮滚动（Issue #782）。
             Component.onCompleted: {
                 if (contentItem)
@@ -488,17 +525,22 @@ Item {
             }
 
             delegate: Rectangle {
-                required property var modelData
+                id: historyRow
+                required property string rowKind
+                required property string rowText
+                required property string rowName
+                required property string rowDetail
+                required property string rowStatus
                 width: ListView.view ? ListView.view.width : 0
                 height: bubble.implicitHeight + Kirigami.Units.smallSpacing * 1.2
                 radius: Kirigami.Units.smallSpacing
-                color: modelData.kind === "user"
+                color: rowKind === "user"
                     ? Qt.rgba(Kirigami.Theme.highlightColor.r,
                               Kirigami.Theme.highlightColor.g,
                               Kirigami.Theme.highlightColor.b, 0.16)
-                    : modelData.kind === "tool"
+                    : rowKind === "tool"
                         ? Kirigami.Theme.alternateBackgroundColor
-                        : modelData.kind === "error"
+                        : rowKind === "error"
                             ? Qt.rgba(1, 0.3, 0.3, 0.12)
                             : "transparent"
 
@@ -511,35 +553,35 @@ Item {
 
                     Label {
                         Layout.fillWidth: true
-                        visible: modelData.kind === "tool"
-                            || modelData.kind === "reasoning"
-                            || modelData.kind === "meta"
-                        text: modelData.kind === "tool"
-                            ? qsTr("工具：%1（%2）").arg(modelData.name).arg(modelData.status)
-                            : modelData.kind === "meta"
-                                ? (modelData.detail !== ""
-                                    ? qsTr("%1 · %2").arg(modelData.name).arg(modelData.detail)
-                                    : String(modelData.name))
+                        visible: historyRow.rowKind === "tool"
+                            || historyRow.rowKind === "reasoning"
+                            || historyRow.rowKind === "meta"
+                        text: historyRow.rowKind === "tool"
+                            ? qsTr("工具：%1（%2）").arg(historyRow.rowName).arg(historyRow.rowStatus)
+                            : historyRow.rowKind === "meta"
+                                ? (historyRow.rowDetail !== ""
+                                    ? qsTr("%1 · %2").arg(historyRow.rowName).arg(historyRow.rowDetail)
+                                    : historyRow.rowName)
                                 : qsTr("思考过程")
-                        font.bold: modelData.kind !== "meta"
+                        font.bold: historyRow.rowKind !== "meta"
                         font.pixelSize: Kirigami.Theme.smallFont.pixelSize
                         color: Kirigami.Theme.disabledTextColor
                     }
 
                     Label {
                         Layout.fillWidth: true
-                        text: modelData.text
+                        text: historyRow.rowText
                         wrapMode: Text.Wrap
                         textFormat: Text.PlainText
-                        color: modelData.kind === "error"
+                        color: historyRow.rowKind === "error"
                             ? Kirigami.Theme.negativeTextColor
                             : Kirigami.Theme.textColor
-                        font.pixelSize: modelData.kind === "tool"
-                            || modelData.kind === "reasoning"
+                        font.pixelSize: historyRow.rowKind === "tool"
+                            || historyRow.rowKind === "reasoning"
                             ? Kirigami.Theme.smallFont.pixelSize
                             : Kirigami.Theme.defaultFont.pixelSize
                         visible: text !== ""
-                        opacity: modelData.kind === "reasoning" ? 0.75 : 1.0
+                        opacity: historyRow.rowKind === "reasoning" ? 0.75 : 1.0
                     }
                 }
             }
@@ -1123,21 +1165,24 @@ Item {
                         id: sendButton
                         icon.name: root.running ? "media-playback-stop" : "document-send"
                         display: AbstractButton.IconOnly
-                        enabled: root.running || (input.text.trim() !== ""
+                        readonly property bool canSend: Boolean(root.runtimeBackendRef)
+                            && !root.running && root.scopeActive && root.visible
+                            && input.text.trim() !== ""
                             && root.hasAgent
                             && (root.workspaceProjectId !== ""
-                                || root.starmapActiveId !== ""))
+                                || root.starmapActiveId !== "")
+                        enabled: Boolean(root.runtimeBackendRef) && (root.running || canSend)
                         ToolTip.visible: hovered
                         ToolTip.text: root.running ? qsTr("停止") : qsTr("发送")
                         function send() {
-                            var message = input.text
-                            if (!message.trim() || !root.scopeActive || !root.visible)
+                            if (!canSend)
                                 return
+                            var message = input.text
                             // 发送前重新声明本面板的作用域，避免共用运行时沿用
                             // 另一面板（写作/星图）最后一次设置的作品或画布。
                             root.syncProjectContext()
-                            input.text = ""
-                            root.runtimeBackendRef.send_message(message)
+                            if (root.runtimeBackendRef.send_message(message) && input.text === message)
+                                input.text = ""
                         }
                         onClicked: {
                             if (root.running)

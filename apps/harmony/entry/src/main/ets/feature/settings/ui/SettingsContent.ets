@@ -13,7 +13,7 @@
 import { promptAction, ComponentContent } from '@kit.ArkUI'
 import hilog from '@ohos.hilog'
 import { LocalSettings, BuiltinThemeDto } from '../../../corebridge/dto/SettingsDtos'
-import { AllSyncConflictEntry, FullSyncState, FullSyncReport, FullSyncReportFailure, SyncConfig, SyncDiagnosticsResult } from '../../../corebridge/dto/SyncDtos'
+import { AllSyncConflictEntry, FullSyncState, FullSyncReport, FullSyncReportFailure, SyncConfig } from '../../../corebridge/dto/SyncDtos'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
@@ -23,6 +23,7 @@ import { DesignTokens } from '../../../ui/theme/DesignTokens'
 import { AdaptiveContext, AdaptiveState, AdaptiveObserver, SimpleAdaptiveObserver, getAdaptiveState } from '../../../ui/adaptive/AdaptiveContext'
 import { MessageKeyMapper } from '../../../ui/i18n/MessageKeyMapper'
 import { SyncOutcomePresenter } from '../presentation/SyncOutcomePresenter'
+import { SyncDiagnosticsPresenter } from '../presentation/SyncDiagnosticsPresenter'
 import { SyncOutcome } from '../presentation/SyncRunTypes'
 import { SyncRunPresentationState, SyncRunSnapshot } from '../presentation/SyncRunPresentationState'
 import { SyncOperationController } from '../presentation/SyncOperationController'
@@ -1379,18 +1380,9 @@ export struct SettingsContent {
         Text('界面语言')
           .fontSize(16)
           .layoutWeight(1)
-        Select(this.getLocaleOptions())
-          .selected(this.getLocaleIndex())
-          .value(this.getLocaleName())
-          .onSelect((index: number) => {
-            const locales: string[] = ['', 'zh-CN', 'en-US']
-            const selected: string = index >= 0 && index < locales.length ? locales[index] : ''
-            this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-              s.locale = selected.length > 0 ? selected : null
-              return s
-            })
-            this.viewModel.saveSettings()
-          })
+        Text('简体中文')
+          .fontSize(14)
+          .fontColor($r('sys.color.font_secondary'))
       }
       .id(this.settingItemId('locale'))
       .width('100%')
@@ -2015,40 +2007,21 @@ export struct SettingsContent {
         .fontWeight(FontWeight.Medium)
         .margin({ bottom: 12 })
 
-      // Four check items
       Row() {
         this.DiagnosticItem(getContext(this).resourceManager.getStringSync($r('app.string.network').id),
-          this.viewModel.syncDiagnostics!.networkOk, this.viewModel.syncDiagnostics!.networkStatus)
+          SyncDiagnosticsPresenter.networkStatus(this.viewModel.syncDiagnostics!))
         this.DiagnosticItem(getContext(this).resourceManager.getStringSync($r('app.string.auth').id),
-          this.viewModel.syncDiagnostics!.authOk, this.viewModel.syncDiagnostics!.authStatus)
-        // SyncDiagnosticsResult 没有 remoteStatus 字段；仓库状态只能由 remoteOk 单独给出，
-        // 不能复用 networkStatus，否则网络正常但仓库失败时会显示自相矛盾的文案。
+          SyncDiagnosticsPresenter.authStatus(this.viewModel.syncDiagnostics!))
         this.DiagnosticItem(getContext(this).resourceManager.getStringSync($r('app.string.repository').id),
-          this.viewModel.syncDiagnostics!.remoteOk,
-          this.viewModel.syncDiagnostics!.remoteOk ? '可访问' : '不可访问')
+          SyncDiagnosticsPresenter.repositoryStatus(this.viewModel.syncDiagnostics!))
       }
       .width('100%')
       .justifyContent(FlexAlign.SpaceAround)
       .margin({ bottom: 12 })
 
-      // User message
-      Text(this.viewModel.syncDiagnostics!.errorCategory && this.viewModel.syncDiagnostics!.errorCategory.length > 0
-        ? MessageKeyMapper.resolveMessage(getContext(this), `error.${this.viewModel.syncDiagnostics!.errorCategory}`, undefined, undefined)
-        : (this.viewModel.syncDiagnostics!.rawError ?? this.viewModel.syncDiagnostics!.providerDetails ?? ''))
+      Text(SyncDiagnosticsPresenter.summary(getContext(this), this.viewModel.syncDiagnostics!))
         .fontSize(14)
         .margin({ bottom: 8 })
-
-      // Error category
-      if (this.viewModel.syncDiagnostics!.errorCategory && this.viewModel.syncDiagnostics!.errorCategory.length > 0) {
-        Row() {
-          Text(getContext(this).resourceManager.getStringSync($r('app.string.error_category').id) + ': ')
-            .fontSize(12)
-          Text(this.viewModel.syncDiagnostics!.errorCategory)
-            .fontSize(12)
-        }
-        .width('100%')
-        .margin({ bottom: 4 })
-      }
     }
     .width('100%')
     .padding(12)
@@ -2057,19 +2030,15 @@ export struct SettingsContent {
   }
 
   @Builder
-  DiagnosticItem(label: string, ok: boolean, status: string) {
+  DiagnosticItem(label: string, status: string) {
     Column() {
-      Text(ok ? 'OK' : 'FAIL')
-        .fontSize(14)
-        .fontWeight(FontWeight.Bold)
       Text(label)
         .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+      Text(status)
+        .fontSize(11)
+        .fontColor($r('sys.color.font_secondary'))
         .margin({ top: 4 })
-      if (status) {
-        Text(status)
-          .fontSize(10)
-          .margin({ top: 2 })
-      }
     }
     .alignItems(HorizontalAlign.Center)
   }
@@ -2486,26 +2455,6 @@ export struct SettingsContent {
     if (mode === 'light') return getContext(this).resourceManager.getStringSync($r('app.string.light_mode').id)
     if (mode === 'dark') return getContext(this).resourceManager.getStringSync($r('app.string.dark_mode').id)
     return getContext(this).resourceManager.getStringSync($r('app.string.follow_system').id)
-  }
-
-  getLocaleOptions(): SettingsSelectOption[] {
-    return [
-      { value: '跟随系统', icon: '' },
-      { value: '简体中文', icon: '' },
-      { value: 'English', icon: '' }
-    ]
-  }
-
-  getLocaleIndex(): number {
-    const locales: string[] = ['', 'zh-CN', 'en-US']
-    const current: string = this.viewModel.settings.locale ?? ''
-    const index: number = locales.indexOf(current)
-    return index >= 0 ? index : 0
-  }
-
-  getLocaleName(): string {
-    const names: string[] = ['跟随系统', '简体中文', 'English']
-    return names[this.getLocaleIndex()]
   }
 
   getSelectedBuiltinThemeIndex(): number {
