@@ -548,26 +548,81 @@ fn remove_transaction_dir(
     }
 }
 
-/// 把 journal 中的 after 内容/附加文件发布到 live。
-///
-/// 当前正文既不是 before 也不是 after 时拒绝写入（返回 `false`），由调用方
-/// 标记 Superseded 并保留冲突材料；绝不用旧 staging 覆盖新正文。
-/// 章节提交唯一实现。调用方必须传入已持有的 workspace guard；`None` 仅用于
+/// 常规章节提交入口。调用方必须传入已持有的 workspace guard；`None` 仅用于
 /// 测试/纯局部导入等没有跨进程锁的场景。
-#[allow(clippy::too_many_lines)]
 pub(crate) fn commit_chapter_with_guard(
     project_root: &Path,
     guard: Option<&crate::storage::WorkspaceWriteLock>,
     request: ChapterCommitRequest,
 ) -> Result<ChapterCommitOutcome> {
-    let key = request.key.clone();
+    let current = read_state_for_commit(project_root, guard, &request.key)?;
+    commit_chapter_from_state(project_root, request, current)
+}
+
+type CurrentChapter = (Chapter, String, ChapterVersion);
+
+fn read_state_for_commit(
+    project_root: &Path,
+    guard: Option<&crate::storage::WorkspaceWriteLock>,
+    key: &ChapterKey,
+) -> Result<Option<CurrentChapter>> {
     if let Some(guard) = guard {
-        recover_pending_for_read(guard, project_root, &key)?;
+        recover_pending_for_read(guard, project_root, key)?;
+    }
+    match read_current_migrated(project_root, key) {
+        Ok(state) => Ok(Some(state)),
+        Err(Error::ChapterNotFound) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// 同一把 workspace 锁内，裁决和提交复用一次恢复后的章节快照。
+pub(crate) struct PreparedChapterCommit<'a> {
+    project_root: &'a Path,
+    _guard: &'a crate::storage::WorkspaceWriteLock,
+    key: &'a ChapterKey,
+    current: Option<CurrentChapter>,
+}
+
+pub(crate) fn prepare_chapter_commit<'a>(
+    project_root: &'a Path,
+    guard: &'a crate::storage::WorkspaceWriteLock,
+    key: &'a ChapterKey,
+) -> Result<PreparedChapterCommit<'a>> {
+    let current = read_state_for_commit(project_root, Some(guard), key)?;
+    Ok(PreparedChapterCommit {
+        project_root,
+        _guard: guard,
+        key,
+        current,
+    })
+}
+
+impl PreparedChapterCommit<'_> {
+    pub(crate) fn version(&self) -> Option<&ChapterVersion> {
+        self.current.as_ref().map(|(_, _, version)| version)
     }
 
-    let (mut meta, current, before) = match read_current_migrated(project_root, &key) {
-        Ok(state) => state,
-        Err(Error::ChapterNotFound) if request.mutation == ChapterMutationKind::Create => {
+    pub(crate) fn commit(self, request: ChapterCommitRequest) -> Result<ChapterCommitOutcome> {
+        if self.key != &request.key {
+            return Err(Error::Other(
+                "chapter commit request key differs from prepared key".into(),
+            ));
+        }
+        commit_chapter_from_state(self.project_root, request, self.current)
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn commit_chapter_from_state(
+    project_root: &Path,
+    request: ChapterCommitRequest,
+    current: Option<CurrentChapter>,
+) -> Result<ChapterCommitOutcome> {
+    let key = request.key.clone();
+    let (mut meta, current, before) = match current {
+        Some(state) => state,
+        None if request.mutation == ChapterMutationKind::Create => {
             let mut meta = request.meta_template.clone().ok_or_else(|| {
                 Error::Other(format!(
                     "chapter create requires meta template: {}/{}",
@@ -594,7 +649,7 @@ pub(crate) fn commit_chapter_with_guard(
             };
             (meta, String::new(), before)
         }
-        Err(error) => return Err(error),
+        None => return Err(Error::ChapterNotFound),
     };
     ensure_empty_overwrite_allowed(
         &key.chapter_id,

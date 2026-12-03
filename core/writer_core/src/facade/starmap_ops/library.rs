@@ -163,15 +163,12 @@ impl super::super::WriterCore {
         &self,
         target: &crate::starmap::types::StarMapAssetRef,
     ) -> Result<()> {
-        let refs = self.list_starmap_asset_references(target)?;
-        if !refs.is_empty() {
-            return Err(crate::error::Error::Other(format!(
-                "asset is still referenced by {} canvas instance(s)",
-                refs.len()
-            )));
-        }
         match target.kind {
             crate::starmap::types::StarMapAssetKind::Node => {
+                crate::starmap::library::confirm_unreferenced_node_asset(
+                    &self.app_data_root,
+                    &target.asset_id,
+                )?;
                 crate::starmap::library::delete_node_definition(
                     &self.app_data_root,
                     &target.asset_id,

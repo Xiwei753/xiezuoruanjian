@@ -58,7 +58,74 @@ pub(crate) fn scan_for_sync_group(
     app_group: Option<&AppDataGroup>,
 ) -> crate::Result<Vec<SyncFileEntry>> {
     let mut entries = Vec::new();
+    visit_sync_paths(sync_root, app_group, |entry, rel_path| {
+        let absolute_path = entry.path();
+        let is_whitelisted = is_sync_path(&rel_path, scope, app_group);
 
+        let (file_hash, modified_time, sync_kind) = if is_whitelisted {
+            // 白名单文件：metadata / modified / hash 任一失败都 Err（不静默吞错误）。
+            let metadata = entry.metadata().map_err(|e| {
+                crate::Error::Io(std::io::Error::other(format!(
+                    "scan_for_sync: metadata failed for {}: {e}",
+                    absolute_path.display()
+                )))
+            })?;
+            let modified = metadata.modified().map_err(|e| {
+                crate::Error::Io(std::io::Error::other(format!(
+                    "scan_for_sync: mtime failed for {}: {e}",
+                    absolute_path.display()
+                )))
+            })?;
+            let modified_time = modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| {
+                    crate::Error::Io(std::io::Error::other(format!(
+                        "scan_for_sync: mtime before epoch for {}: {e}",
+                        absolute_path.display()
+                    )))
+                })?
+                .as_secs() as i64;
+            let file_hash = crate::sync::hash::content_md5_file(absolute_path).map_err(|e| {
+                crate::Error::Io(std::io::Error::other(format!(
+                    "scan_for_sync: hash failed for {}: {e}",
+                    absolute_path.display()
+                )))
+            })?;
+            (file_hash, modified_time, SyncKind::Upload)
+        } else {
+            // 非白名单不读内容；下游只使用路径。
+            let modified_time = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            (String::new(), modified_time, SyncKind::Ignore)
+        };
+        entries.push(SyncFileEntry {
+            relative_path: rel_path,
+            absolute_path: absolute_path.to_string_lossy().into_owned(),
+            file_hash,
+            modified_time,
+            sync_kind,
+        });
+        Ok(())
+    })?;
+    Ok(entries)
+}
+
+pub(crate) fn is_sync_path(path: &str, scope: SyncScope, app_group: Option<&AppDataGroup>) -> bool {
+    SyncService::is_whitelisted_path(path, scope)
+        && app_group.map_or(true, |group| group.owns_path(path))
+}
+
+/// Enumerate the same paths without reading mtime or hashing file contents.
+pub(crate) fn visit_sync_paths(
+    sync_root: &Path,
+    app_group: Option<&AppDataGroup>,
+    mut visit: impl FnMut(walkdir::DirEntry, String) -> crate::Result<()>,
+) -> crate::Result<()> {
     // 一个 App 数据组只下探自己拥有的目录。此前每组都从 app 根 WalkDir 一遍，
     // 组数量随星图/统计分区增长，空闲轮询的代价是 O(组数 × 全根文件数)。
     let walk_roots = app_group
@@ -97,9 +164,7 @@ pub(crate) fn scan_for_sync_group(
             continue;
         }
 
-        let absolute_path = entry.path().to_path_buf();
-
-        let rel_path = match absolute_path.strip_prefix(sync_root) {
+        let rel_path = match entry.path().strip_prefix(sync_root) {
             Ok(p) => p.to_string_lossy().replace("\\", "/"),
             Err(_) => continue,
         };
@@ -109,78 +174,10 @@ pub(crate) fn scan_for_sync_group(
             continue;
         }
 
-        let is_whitelisted = SyncService::is_whitelisted_path(&rel_path, scope)
-            && app_group.map_or(true, |group| {
-                SyncService::is_whitelisted_app_group_path(&rel_path, group)
-            });
-        let sync_kind = if is_whitelisted {
-            SyncKind::Upload
-        } else {
-            SyncKind::Ignore
-        };
-
-        if is_whitelisted {
-            // 白名单文件：metadata / modified / hash 任一失败都 Err（不静默吞错误）。
-            let metadata = entry.metadata().map_err(|e| {
-                crate::Error::Io(std::io::Error::other(format!(
-                    "scan_for_sync: metadata failed for {}: {e}",
-                    absolute_path.display()
-                )))
-            })?;
-            let modified = metadata.modified().map_err(|e| {
-                crate::Error::Io(std::io::Error::other(format!(
-                    "scan_for_sync: mtime failed for {}: {e}",
-                    absolute_path.display()
-                )))
-            })?;
-            let modified_time = modified
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|e| {
-                    crate::Error::Io(std::io::Error::other(format!(
-                        "scan_for_sync: mtime before epoch for {}: {e}",
-                        absolute_path.display()
-                    )))
-                })?
-                .as_secs();
-            let modified_time = modified_time as i64;
-            let file_hash = crate::sync::hash::content_md5_file(&absolute_path).map_err(|e| {
-                crate::Error::Io(std::io::Error::other(format!(
-                    "scan_for_sync: hash failed for {}: {e}",
-                    absolute_path.display()
-                )))
-            })?;
-
-            entries.push(SyncFileEntry {
-                relative_path: rel_path,
-                absolute_path: absolute_path.to_string_lossy().into_owned(),
-                file_hash,
-                modified_time,
-                sync_kind,
-            });
-        } else {
-            // 非白名单（ignored）文件：下游只用路径，不参与 hash/三路比较。
-            // 不再为每个 ignored 文件读内容算 MD5——trash/log/缓存目录的文件数
-            // 远多于业务对象，读全文是空闲扫描的主要空转成本。mtime 取自
-            // WalkDir 已缓存的 metadata，I/O 失败不 Err。
-            let modified_time = entry
-                .metadata()
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0);
-
-            entries.push(SyncFileEntry {
-                relative_path: rel_path,
-                absolute_path: absolute_path.to_string_lossy().into_owned(),
-                file_hash: String::new(),
-                modified_time,
-                sync_kind,
-            });
-        }
+        visit(entry, rel_path)?;
     }
 
-    Ok(entries)
+    Ok(())
 }
 
 /// 基于扫描结果和同步状态构建 `SyncPlan`。

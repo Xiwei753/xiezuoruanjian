@@ -230,6 +230,7 @@ pub fn create_starmap_with_id(
         description,
         accent_color,
         true,
+        None,
     )
 }
 
@@ -244,6 +245,24 @@ pub fn create_nested_starmap_with_id(
     description: &str,
     accent_color: Option<&str>,
 ) -> Result<StarMapMeta> {
+    create_nested_starmap_with_asset_entry(
+        app_data_root,
+        starmap_id,
+        title,
+        description,
+        accent_color,
+        None,
+    )
+}
+
+pub(crate) fn create_nested_starmap_with_asset_entry(
+    app_data_root: &Path,
+    starmap_id: &str,
+    title: &str,
+    description: &str,
+    accent_color: Option<&str>,
+    library_entry_id: Option<&str>,
+) -> Result<StarMapMeta> {
     create_starmap_entry(
         app_data_root,
         starmap_id,
@@ -251,6 +270,7 @@ pub fn create_nested_starmap_with_id(
         description,
         accent_color,
         false,
+        library_entry_id,
     )
 }
 
@@ -261,6 +281,7 @@ fn create_starmap_entry(
     description: &str,
     accent_color: Option<&str>,
     is_root: bool,
+    library_entry_id: Option<&str>,
 ) -> Result<StarMapMeta> {
     let now = now_epoch();
     let meta = StarMapMeta {
@@ -284,7 +305,7 @@ fn create_starmap_entry(
     save_index(app_data_root, &idx)?;
     // 星图本身也是库中的一类素材。库归属与 meta.project_id 独立，
     // 这里只负责让新星图出现在默认库目录中，不反向决定星图身份。
-    library::ensure_starmap_asset(app_data_root, &meta)?;
+    library::ensure_starmap_asset_with_entry_id(app_data_root, &meta, library_entry_id)?;
     Ok(meta)
 }
 

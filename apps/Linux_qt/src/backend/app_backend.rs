@@ -1038,13 +1038,15 @@ mod tests {
         backend.current_has_data_root = true;
         // 不设置 selected_project_id，模拟首次安装/新设备恢复
         backend.selected_project_id = None;
-        backend.current_sync_enabled = true;
-        backend.current_sync_remote_url = "https://github.com/test/repo.git".to_string();
-        backend.current_sync_branch = "main".to_string();
-        backend.current_sync_token = "test_token".to_string();
-        backend.current_sync_backend_type = "github_api".to_string();
-
-        let result = backend.save_sync_config();
+        let result = backend.save_sync_config(crate::backend::sync_backend::SyncProfileDraft {
+            url: "https://github.com/test/repo.git".to_string(),
+            branch: "main".to_string(),
+            username: String::new(),
+            auto_sync: false,
+            interval_seconds: 300,
+            token: String::new(),
+            remove_token: false,
+        });
         // 没有选中作品也应能保存全局配置
         assert!(result);
     }

@@ -85,6 +85,78 @@ pub struct StarMapChildEmbedJournal {
     pub phase: StarMapChildEmbedPhase,
 }
 
+impl StarMapChildEmbedJournal {
+    /// 恢复来源事务中确实已开始的子图创建，不另写子嵌入 journal。
+    pub(crate) fn resume_contribution_embed(
+        &self,
+        app_data_root: &Path,
+        library_entry_id: &str,
+        transaction_started_at_ms: i64,
+    ) -> Result<Option<crate::storage::workspace_git::WorkspaceChangeSet>> {
+        let starmaps = app_data_root.join("starmaps");
+        if !starmaps.join(format!("{}.meta.json", self.child_starmap_id)).is_file()
+            || !starmaps.join(format!("{}.meta.json", self.host_starmap_id)).is_file()
+        {
+            return Ok(None);
+        }
+        let embed_id = self.embed_instance_id.as_deref().ok_or_else(|| {
+            crate::Error::Other("contribution child embed is missing its preallocated ID".into())
+        })?;
+        let embed_path =
+            crate::starmap::package_storage::embed_rel_path(&self.host_starmap_id, embed_id);
+        let embed_rel = embed_path.to_string_lossy().replace('\\', "/");
+        let embed_exists = check_embed_exists(
+            app_data_root,
+            &self.host_starmap_id,
+            embed_id,
+            &self.child_starmap_id,
+        )?;
+        if !embed_exists {
+            if app_data_root.join(&embed_path).exists() {
+                return Ok(None);
+            }
+            let graph_path = app_data_root
+                .join(crate::starmap::package_storage::graph_meta_rel_path(&self.host_starmap_id));
+            match fs::read(graph_path) {
+                Ok(bytes) => {
+                    let graph: crate::starmap::store::meta::GraphMeta =
+                        serde_json::from_slice(&bytes)?;
+                    if graph.deleted_since_last_sync.entries.iter().any(|entry| {
+                        entry.object_type == "embed" && entry.object_id == embed_id
+                    }) {
+                        return Ok(None);
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            let latest = crate::sync::local_mutations::load_latest(app_data_root)?;
+            if latest.get(&embed_rel).is_some_and(|record| {
+                record.is_delete() && record.updated_at_ms >= transaction_started_at_ms
+            }) {
+                return Ok(None);
+            }
+        }
+
+        ensure_child_index_membership(app_data_root, &self.child_starmap_id)?;
+        let entry_path = crate::starmap::library::library_entry_rel_path(library_entry_id);
+        if !app_data_root.join(&entry_path).exists() {
+            let meta = crate::starmap::get_starmap(app_data_root, &self.child_starmap_id)?;
+            crate::starmap::library::ensure_starmap_asset_with_entry_id(
+                app_data_root,
+                &meta,
+                Some(library_entry_id),
+            )?;
+        }
+        if !embed_exists {
+            repair_embed_for_child(app_data_root, self)?;
+        }
+        Ok(Some(
+            build_child_embed_change_set(app_data_root, self, Vec::new()).add_upsert(entry_path),
+        ))
+    }
+}
+
 /// 崩溃恢复后待补 history 的子嵌入结果。
 ///
 /// `recover_pending_child_embed_transactions` 返回 `Vec<RecoveredStarMapChildEmbed>`，

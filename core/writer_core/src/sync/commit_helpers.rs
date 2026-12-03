@@ -5,7 +5,7 @@
 //! 的最终决定全部先写进这份 manifest，再按条目逐个发布。进程中断后恢复入口
 //! 只按这份决议继续发布尚未完成的条目，不重新比较“哪一边更新”。
 //!
-//! 章节正文的发布仍经过章节 journal（`commit_chapter_with_guard`）：journal
+//! 章节正文的发布仍经过章节 journal：journal
 //! 负责 generation/revision/digest CAS 与正文投影幂等；sync manifest 负责
 //! “本 target 这一轮到底决定了哪些章节/文件/删除”，并记录章节决议的
 //! before/after 版本。因此不再出现“先逐章提交 journal，再补一个 state
@@ -1534,33 +1534,26 @@ fn publish_chapter_decision(
         ));
     }
     let project_root = chapter_project_root(live_root, &decision.key);
-    let current = crate::chapter::commit::read_chapter_state_recovering(
+    let current = crate::chapter::commit::prepare_chapter_commit(
         &project_root,
         guard,
-        &decision.key.volume_id,
-        &decision.key.chapter_id,
-    );
+        &decision.key,
+    )?;
     let copy_receipt = decision.conflict_copy.then(|| {
         chapter_conflict_copies::receipt_path(&decision.key.chapter_id)
     });
     if let Some(path) = copy_receipt.as_ref() {
         if project_root.join(path).try_exists()?
-            && match &current {
-                Ok((_, _, version)) => !version_matches(version, &decision.after),
-                Err(crate::Error::ChapterNotFound) => true,
-                Err(_) => false,
-            }
+            && current
+                .version()
+                .is_none_or(|version| !version_matches(version, &decision.after))
         {
             return Ok(ChapterPublish::RetiredCopy);
         }
     }
 
-    let publish = |request: ChapterCommitRequest| -> crate::error::Result<ChapterPublish> {
-        match crate::chapter::commit::commit_chapter_with_guard(
-            &project_root,
-            Some(guard),
-            request,
-        )? {
+    let publish = |outcome: crate::error::Result<ChapterCommitOutcome>| {
+        match outcome? {
             ChapterCommitOutcome::Committed(receipt) => {
                 if version_matches(&receipt.after, &decision.after) {
                     Ok(ChapterPublish::Applied)
@@ -1587,9 +1580,9 @@ fn publish_chapter_decision(
         }
     };
 
-    match current {
-        Ok((_, _, version)) => {
-            if version_matches(&version, &decision.after) {
+    match current.version() {
+        Some(version) => {
+            if version_matches(version, &decision.after) {
                 return Ok(ChapterPublish::Applied);
             }
             if decision.deleted {
@@ -1598,7 +1591,7 @@ fn publish_chapter_decision(
                         "delete decision has no before version".to_string(),
                     ));
                 };
-                if !version_matches(&version, before) {
+                if !version_matches(version, before) {
                     return Ok(ChapterPublish::Superseded(format!(
                         "chapter changed before delete publish: current revision {}",
                         version.revision
@@ -1628,14 +1621,14 @@ fn publish_chapter_decision(
                         .sync_proof_facts
                         .push(decision_proof_fact(decision, decision_dir)?);
                 }
-                return publish(request);
+                return publish(current.commit(request));
             }
             let Some(before) = decision.before.as_ref() else {
                 return Ok(ChapterPublish::Superseded(
                     "chapter appeared after a create decision".to_string(),
                 ));
             };
-            if !version_matches(&version, before) {
+            if !version_matches(version, before) {
                 return Ok(ChapterPublish::Superseded(format!(
                     "chapter changed before publish: current revision {}",
                     version.revision
@@ -1661,9 +1654,9 @@ fn publish_chapter_decision(
                     .sync_proof_facts
                     .push(decision_proof_fact(decision, decision_dir)?);
             }
-            publish(request)
+            publish(current.commit(request))
         }
-        Err(crate::error::Error::ChapterNotFound) => {
+        None => {
             if decision.deleted {
                 return Ok(ChapterPublish::Applied);
             }
@@ -1697,9 +1690,8 @@ fn publish_chapter_decision(
                     .sync_proof_facts
                     .push(decision_proof_fact(decision, decision_dir)?);
             }
-            publish(request)
+            publish(current.commit(request))
         }
-        Err(error) => Err(error),
     }
 }
 
@@ -2507,19 +2499,6 @@ pub(crate) fn commit_single_target_staging(
 ) -> TargetCommitOutcome {
     let mode = target_commit_mode(&target.result.status);
 
-    // 直接调用本入口的提交也必须遵守与 MCP 共享的工作区锁约定。
-    let workspace_lock = match mode {
-        TargetCommitMode::Skip => None,
-        _ => match crate::storage::WorkspaceWriteLock::acquire(run.app_data_root()) {
-            Ok(lock) => Some(lock),
-            Err(error) => {
-                return TargetCommitOutcome::failure(format!(
-                    "workspace_write_lock_failed: {error}"
-                ))
-            }
-        },
-    };
-
     match mode {
         TargetCommitMode::Skip => {
             log::warn!(
@@ -2536,11 +2515,18 @@ pub(crate) fn commit_single_target_staging(
             }
         }
         TargetCommitMode::Full | TargetCommitMode::ConflictMetadataOnly => {
-            let Some(guard) = workspace_lock.as_ref() else {
-                return TargetCommitOutcome::failure(
-                    "workspace_write_lock_failed: lock guard missing".to_string(),
-                );
+            // 直接调用本入口的提交也必须遵守与 MCP 共享的工作区锁约定。
+            let workspace_lock = match crate::storage::WorkspaceWriteLock::acquire(
+                run.app_data_root(),
+            ) {
+                Ok(lock) => lock,
+                Err(error) => {
+                    return TargetCommitOutcome::failure(format!(
+                        "workspace_write_lock_failed: {error}"
+                    ))
+                }
             };
+            let guard = &workspace_lock;
             let live_root = run.target_live_root();
 
             // 1. 上次中断留下的同一个 target 决议必须先按原决定发布完，不能

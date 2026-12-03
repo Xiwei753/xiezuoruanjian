@@ -1,12 +1,11 @@
 //! Issue #1062 评论 #7213634487 第 C 项：`references.json` 是派生视图。
 //!
-//! 画布实例 JSON 已经合法但反向引用索引缺项时，正常加载与批量入口都必须从
-//! 实例事实幂等补齐；既有绑定与实例资产身份冲突时保留材料并明确报错，不能
-//! 静默覆盖。
+//! 旧索引首次用于查询引用时批量补齐；日常素材库列表不扫描画布，
+//! 加载单个画布仍可按实例事实修复派生绑定。
 
 use serde_json::json;
 use writer_core::starmap::library::{
-    ensure_library_index, load_reference_index, save_reference_index,
+    ensure_library_index, instances_for_asset, load_reference_index, save_reference_index,
 };
 use writer_core::starmap::package_storage::save_node_instance;
 use writer_core::starmap::store::meta::GraphMeta;
@@ -68,6 +67,7 @@ fn write_references(root: &std::path::Path, nodes: Vec<StarMapNodeReference>) {
         root,
         &StarMapReferenceIndex {
             schema_version: CURRENT_LIBRARY_SCHEMA_VERSION,
+            reconciled: false,
             nodes,
             updated_at: 0,
         },
@@ -81,7 +81,7 @@ fn reference_index_path(root: &std::path::Path) -> std::path::PathBuf {
         .join("references.json")
 }
 
-/// 让 `ensure_library_index` 认为库已初始化（走批量收敛而不是旧数据迁移）。
+/// 让素材库走日常读取而非首次初始化。
 fn initialize_library(root: &std::path::Path) {
     std::fs::create_dir_all(root.join("starmaps").join("library").join("entries")).unwrap();
 }
@@ -92,7 +92,7 @@ fn write_json(path: &std::path::Path, value: &serde_json::Value) {
 }
 
 #[test]
-fn ensure_library_index_backfills_missing_references_in_one_pass() {
+fn first_reference_query_backfills_legacy_index_without_scanning_on_library_reads() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     initialize_library(root);
@@ -100,7 +100,10 @@ fn ensure_library_index_backfills_missing_references_in_one_pass() {
     write_instance(root, "sm_1", "n2", "asset_b", None);
     write_references(root, vec![reference("sm_1", "n1", "asset_a", Some("p1"))]);
 
-    ensure_library_index(root).expect("missing reference must be backfilled");
+    let old = std::fs::read(reference_index_path(root)).unwrap();
+    ensure_library_index(root).expect("library listing must not touch references");
+    assert_eq!(std::fs::read(reference_index_path(root)).unwrap(), old);
+    assert_eq!(instances_for_asset(root, "asset_b").unwrap().len(), 1);
     let refs = load_reference_index(root).unwrap();
     assert_eq!(refs.nodes.len(), 2, "{refs:?}");
     let n2 = refs
@@ -110,47 +113,35 @@ fn ensure_library_index_backfills_missing_references_in_one_pass() {
         .expect("missing reference must be added");
     assert_eq!(n2.asset_id, "asset_b");
 
-    // 没有缺项时不重复重写全量索引。
+    assert!(refs.reconciled);
+
+    // 已迁移索引的日常查询无需再扫描所有画布；单图加载仍会补自己的记录。
+    write_instance(root, "sm_2", "n3", "asset_c", None);
     let before = std::fs::read(reference_index_path(root)).unwrap();
-    ensure_library_index(root).unwrap();
+    assert!(instances_for_asset(root, "asset_c").unwrap().is_empty());
     assert_eq!(
         std::fs::read(reference_index_path(root)).unwrap(),
         before,
-        "no missing entry must not rewrite the full reference index"
+        "normal reference queries must not rescan and rewrite the index"
     );
 }
 
 #[test]
-fn ensure_library_index_preserves_conflicting_reference_and_reports_error() {
+fn reference_query_repairs_stale_binding_without_changing_instance() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     initialize_library(root);
-    write_instance(root, "sm_1", "n1", "asset_new", Some("p1"));
+    let node = write_instance(root, "sm_1", "n1", "asset_new", Some("p1"));
     write_references(root, vec![reference("sm_1", "n1", "asset_old", Some("p1"))]);
-    let before = std::fs::read(reference_index_path(root)).unwrap();
+    let before = std::fs::read(&node).unwrap();
 
-    let error = ensure_library_index(root)
-        .expect_err("conflicting reference must not be silently overwritten");
-    let message = error.to_string();
-    assert!(
-        message.contains("starmap reference index conflict"),
-        "{message}"
-    );
-    assert!(message.contains("instance_id=n1"), "{message}");
-    assert!(message.contains("instance_asset_id=asset_new"), "{message}");
-    assert!(
-        message.contains("reference_asset_id=asset_old"),
-        "{message}"
-    );
-    assert_eq!(
-        std::fs::read(reference_index_path(root)).unwrap(),
-        before,
-        "conflicting binding must be preserved byte-for-byte"
-    );
+    assert_eq!(instances_for_asset(root, "asset_new").unwrap().len(), 1);
+    assert!(instances_for_asset(root, "asset_old").unwrap().is_empty());
+    assert_eq!(std::fs::read(&node).unwrap(), before);
 }
 
 #[test]
-fn ensure_library_index_keeps_reference_for_unreadable_instance_file() {
+fn legacy_reconciliation_keeps_reference_for_unreadable_instance_file() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     initialize_library(root);
@@ -168,7 +159,7 @@ fn ensure_library_index_keeps_reference_for_unreadable_instance_file() {
 
     // 实例文件还在（只是暂时读不出来/尚未落盘的新实例）：保留既有绑定，
     // 不能因为实例事实覆盖不到就删除派生材料。
-    ensure_library_index(root).unwrap();
+    instances_for_asset(root, "asset_a").unwrap();
     let refs = load_reference_index(root).unwrap();
     assert!(
         refs.nodes

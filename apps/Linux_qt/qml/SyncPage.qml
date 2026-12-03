@@ -158,10 +158,13 @@ ColumnLayout {
         case "error.sync_dry_run_panic": msg = qsTr("试运行过程异常终止"); break;
         case "error.sync_panic": msg = qsTr("同步过程异常终止"); break;
         case "error.load_sync_config_failed": msg = qsTr("加载同步配置失败"); break;
+        case "error.load_sync_secrets_failed": msg = qsTr("加载同步凭据失败"); break;
         case "error.core_not_initialized": msg = qsTr("核心模块未初始化"); break;
         case "error.parse_json_failed": msg = qsTr("解析数据失败"); break;
         case "error.save_sync_config_failed": msg = qsTr("保存同步配置失败"); break;
         case "error.save_sync_secrets_failed": msg = qsTr("保存同步密钥失败"); break;
+        case "error.restore_sync_secrets_failed": msg = qsTr("保存配置失败，原凭据未能恢复，请重新设置同步凭据"); break;
+        case "error.sync_credential_required_for_new_origin": msg = qsTr("同步服务器已变更，请输入该服务器的凭据，或勾选清除原凭据"); break;
         case "chapter.deleted_remotely_refreshed": msg = qsTr("章节已在远端被删除，已刷新列表"); break;
         default: msg = qsTr("同步出错"); if (typeof window !== "undefined" && typeof window.debugWarn === "function") window.debugWarn("sync", "unmapped_message_key", key); break;
         }
@@ -426,6 +429,47 @@ ColumnLayout {
         configFeedbackTimer.restart()
     }
 
+    function syncDraftBranch() {
+        return branchField.text.trim() || "main"
+    }
+
+    function displayedSyncInterval() {
+        return Math.max(syncIntervalSpin.from, Math.min(syncIntervalSpin.to,
+            Math.round((root.syncBackendRef.sync_interval || 300) / 60)))
+    }
+
+    function hasSyncDraftChanges() {
+        return urlField.text !== root.syncBackendRef.sync_remote_url
+            || syncDraftBranch() !== root.syncBackendRef.sync_branch
+            || usernameField.text.trim() !== root.syncBackendRef.sync_username
+            || autoSyncSwitch.checked !== root.syncBackendRef.sync_auto_sync
+            || syncIntervalSpin.value !== displayedSyncInterval()
+            || tokenField.text.trim().length > 0
+            || clearTokenCheck.checked
+    }
+
+    function saveSyncDraft() {
+        var interval = syncIntervalSpin.value === displayedSyncInterval()
+            ? root.syncBackendRef.sync_interval : Math.round(syncIntervalSpin.value) * 60
+        if (!root.syncBackendRef.save_sync_config(urlField.text, syncDraftBranch(),
+                usernameField.text.trim(), autoSyncSwitch.checked, interval, tokenField.text.trim(),
+                clearTokenCheck.checked && tokenField.text.trim().length === 0)) {
+            root.resultText = root.currentOperationSummary("save_config", qsTr("保存配置失败"))
+            root.showConfigFeedback(root.resultText, true)
+            return false
+        }
+        tokenField.text = ""
+        clearTokenCheck.checked = false
+        return true
+    }
+
+    function refreshSyncDraftSchedule() {
+        if (root.syncBackendRef) {
+            autoSyncSwitch.checked = root.syncBackendRef.sync_auto_sync || false
+            syncIntervalSpin.value = displayedSyncInterval()
+        }
+    }
+
     function refreshLocalSyncState() {
         if (root.syncBackendRef) {
             root.currentSyncStatus = root.syncBackendRef.sync_status || "not_configured";
@@ -434,8 +478,6 @@ ColumnLayout {
             root.lastSyncReport = root.syncBackendRef.last_sync_report || "";
             // Issue #948：Core 持久化的全量同步历史（只读），与 last_sync_report 独立。
             root.lastFullSyncState = root.syncBackendRef.last_full_sync_state || "";
-            autoSyncSwitch.checked = root.syncBackendRef.sync_auto_sync || false;
-            syncIntervalSpin.value = Math.round((root.syncBackendRef.sync_interval || 300) / 60);
             // Issue #948：结果区只在这一个入口决定优先级（本轮运行中 > 本轮终态 >
             // 持久历史），不再用 isFailureStatus(currentSyncStatus) 把恢复出来的
             // 历史状态写成「同步失败」。
@@ -620,6 +662,7 @@ ColumnLayout {
             root.refreshLocalSyncState();
         }
         function onSync_config_changed() {
+            root.refreshSyncDraftSchedule()
             root.refreshLocalSyncState();
         }
     }
@@ -701,6 +744,13 @@ ColumnLayout {
             echoMode: TextInput.Password
         }
 
+        FormCard.FormCheckDelegate {
+            id: clearTokenCheck
+            visible: root.syncBackendRef && root.syncBackendRef.has_sync_token
+            enabled: tokenField.text.trim().length === 0
+            text: qsTr("清除已保存的凭据")
+        }
+
         FormCard.FormSwitchDelegate {
             id: advancedSwitch
             text: qsTr("高级设置")
@@ -728,11 +778,6 @@ ColumnLayout {
             id: autoSyncSwitch
             text: qsTr("自动同步")
             description: qsTr("保存配置后按设定间隔自动执行同步；修改开关或间隔后需点击「保存配置」")
-            onToggled: {
-                if (root.syncBackendRef) {
-                    root.syncBackendRef.sync_auto_sync = autoSyncSwitch.checked
-                }
-            }
         }
 
         UserValueSpinBoxDelegate {
@@ -743,11 +788,6 @@ ColumnLayout {
             to: 60
             stepSize: 1
             textFromValue: function(value) { return value + qsTr(" 分钟") }
-            onValueModified: {
-                if (root.syncBackendRef) {
-                    root.syncBackendRef.sync_interval = Math.round(value) * 60
-                }
-            }
         }
     }
 
@@ -762,40 +802,9 @@ ColumnLayout {
             text: qsTr("保存配置")
             highlighted: true
             onClicked: {
-                if (typeof window !== "undefined" && typeof window.debugLog === "function") {
-                    var hasNewToken = tokenField.text.trim().length > 0
-                    window.debugLog("sync", "save_config_clicked", "url=" + urlField.text + ", hasNewToken=" + hasNewToken)
-                }
-                if (!root.syncBackendRef) return
-                root.syncBackendRef.sync_remote_url = urlField.text
-                root.syncBackendRef.sync_branch = branchField.text.trim().length > 0 ? branchField.text.trim() : "main"
-                root.syncBackendRef.sync_username = usernameField.text.trim()
-                if (tokenField.text.trim().length > 0) {
-                    root.syncBackendRef.set_sync_token(tokenField.text.trim())
-                    tokenField.text = ""
-                }
-                root.syncBackendRef.sync_enabled = true
-                root.syncBackendRef.sync_backend_type = "git_https"
-
-                var success = root.syncBackendRef.save_sync_config()
-                if (typeof window !== "undefined" && typeof window.debugLog === "function") {
-                    window.debugLog("sync", "save_config_finished", "success=" + success)
-                }
-                if (success) {
-                    root.syncBackendRef.load_sync_config()
-                    root.refreshLocalSyncState()
-                    tokenField.text = ""
+                if (root.syncBackendRef && root.saveSyncDraft()) {
                     root.settingsChanged()
                     root.showConfigFeedback(qsTr("配置已保存"), false)
-                } else {
-                    // Issue #983：保存失败不能把表单里的开关/间隔显示成已生效。
-                    // 重新读取 Core 持久化配置，回退控件到真实已保存值；URL/Token
-                    // 输入框保留，方便用户修正后再次保存。
-                    root.syncBackendRef.load_sync_config()
-                    autoSyncSwitch.checked = root.syncBackendRef.sync_auto_sync || false
-                    syncIntervalSpin.value = Math.round((root.syncBackendRef.sync_interval || 300) / 60)
-                    root.resultText = root.currentOperationSummary("save_config", qsTr("保存配置失败"))
-                    root.showConfigFeedback(root.resultText, true)
                 }
             }
         }
@@ -810,27 +819,10 @@ ColumnLayout {
                         "source=settings phase=button_clicked")
                 }
                 if (typeof window !== "undefined" && typeof window.debugLog === "function") window.debugLog("sync", "perform_sync_clicked", "")
-                // 先保存当前 UI 配置
-                if (root.syncBackendRef) {
-                    root.syncBackendRef.sync_remote_url = urlField.text
-                    root.syncBackendRef.sync_branch = branchField.text.trim().length > 0 ? branchField.text.trim() : "main"
-                    root.syncBackendRef.sync_username = usernameField.text.trim()
-                    if (tokenField.text.trim().length > 0) {
-                        root.syncBackendRef.set_sync_token(tokenField.text.trim())
-                    }
-                    var configSaved = root.syncBackendRef.save_sync_config()
-                    if (!configSaved) {
-                        // Issue #983：保存失败时重新读取 Core 持久化配置，回退开关/间隔，
-                        // 避免自动调度按未保存成功的表单状态启动；URL/Token 输入框保留。
-                        root.syncBackendRef.load_sync_config()
-                        autoSyncSwitch.checked = root.syncBackendRef.sync_auto_sync || false
-                        syncIntervalSpin.value = Math.round((root.syncBackendRef.sync_interval || 300) / 60)
-                        root.resultText = root.currentOperationSummary("save_config", qsTr("保存配置失败"))
-                        root.showConfigFeedback(root.resultText, true)
+                if (root.hasSyncDraftChanges()) {
+                    if (!root.saveSyncDraft())
                         return
-                    }
-                    root.syncBackendRef.load_sync_config()
-                    tokenField.text = ""
+                    root.settingsChanged()
                 }
                 // 统一经过窗口入口执行保存屏障并记录本轮手动同步来源。
                 root.resultText = qsTr("正在同步...")
@@ -1086,9 +1078,13 @@ ColumnLayout {
 
     Component.onCompleted: {
         if (root.syncBackendRef) {
-            root.syncBackendRef.load_sync_config()
-            autoSyncSwitch.checked = root.syncBackendRef.sync_auto_sync || false
-            syncIntervalSpin.value = Math.round((root.syncBackendRef.sync_interval || 300) / 60)
+            var loaded = root.syncBackendRef.load_sync_config()
+            root.refreshSyncDraftSchedule()
+            if (!loaded) {
+                var loadError = root.currentOperationSummary("load_config", "")
+                if (loadError)
+                    root.showConfigFeedback(loadError, true)
+            }
             // Issue #762 评论 5826175490 第 4 点：页面打开时立即读取全局冲突，
             // 已有冲突不需要用户先手动同步一次才看得到。
             root.refreshAllSyncConflicts()

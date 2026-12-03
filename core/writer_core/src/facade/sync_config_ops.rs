@@ -67,7 +67,8 @@ impl super::WriterCore {
         })?;
 
         // 新格式：直接反序列化（provider_config 字段已存在或为 None）。
-        if let Ok(mut config) = serde_json::from_str::<crate::sync::SyncConfig>(&content) {
+        let decoded = serde_json::from_str::<crate::sync::SyncConfig>(&content);
+        if let Ok(mut config) = decoded {
             // 旧版本可能持久化 active_provider == "git"。现在通用 Git HTTPS
             // 已成为正式传输：已有 provider_config 时按仓库类型迁移到对应路由，
             // 保留地址、分支、凭据与启用状态；只有完全无配置的死数据才禁用。
@@ -123,9 +124,15 @@ impl super::WriterCore {
             {
                 return Ok(config);
             }
+        } else if !has_legacy_top_level_github_fields(&raw)
+            || raw.get("provider_config").is_some_and(|value| !value.is_null())
+        {
+            return decoded.map_err(|error| {
+                crate::Error::Io(std::io::Error::other(format!("sync_config_file_decode: {error}")))
+            });
         }
 
-        // 反序列化失败 — 尝试纯旧格式迁移（顶层 GitHub 字段 → provider_config）。
+        // 反序列化失败且确认为纯旧格式，才迁移顶层 GitHub 字段。
         #[cfg(feature = "github-api")]
         {
             let fallback = default_sync_config();
@@ -358,9 +365,14 @@ impl super::WriterCore {
                 )));
             }
         };
-        // 先尝试新格式（provider_secrets），失败则尝试旧格式（token/ssh_private_key）。
-        if let Ok(secrets) = serde_json::from_str::<crate::sync::SyncSecrets>(&content) {
-            return Ok(secrets);
+        let raw: serde_json::Value = serde_json::from_str(&content).map_err(|e| {
+            crate::Error::Io(std::io::Error::other(format!("sync_credentials_file_decode: {e}")))
+        })?;
+        // 有新格式字段时，解码错误不可当成空的旧格式凭据。
+        if raw.get("provider_secrets").is_some() || raw.get("token").is_none() {
+            return serde_json::from_value::<crate::sync::SyncSecrets>(raw).map_err(|e| {
+                crate::Error::Io(std::io::Error::other(format!("sync_credentials_file_decode: {e}")))
+            });
         }
         // 旧格式迁移：{"token":"...","ssh_private_key":null} → provider_secrets
         #[derive(serde::Deserialize)]
@@ -368,7 +380,7 @@ impl super::WriterCore {
             #[serde(default)]
             token: Option<String>,
         }
-        let legacy: LegacySecrets = serde_json::from_str(&content).map_err(|e| {
+        let legacy: LegacySecrets = serde_json::from_value(raw).map_err(|e| {
             crate::Error::Io(std::io::Error::other(format!(
                 "sync_credentials_file_decode: {e}"
             )))

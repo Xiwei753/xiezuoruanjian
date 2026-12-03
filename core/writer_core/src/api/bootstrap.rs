@@ -1523,10 +1523,14 @@ pub fn bootstrap_workspace(
 ) -> std::result::Result<crate::storage::git_repo_layout::GitRepoLayout, WriterError> {
     // 先取得工作区写锁并统一恢复 contribution transaction。恢复只在启动/
     // 工作区打开执行一次，编辑热路径取锁不再扫描目录。
-    let _workspace_write_lock =
-        crate::storage::WorkspaceWriteLock::acquire_and_recover(app_data_root)?;
+    let _workspace_write_lock = crate::storage::WorkspaceWriteLock::acquire(app_data_root)?;
+    let pending_histories =
+        crate::writing_stats::contribution_transaction::recover_pending_contributions(app_data_root)?;
     let layout = ensure_workspace_git(app_data_root)?;
     recover_storage_transactions(app_data_root, &layout)?;
+    for history in pending_histories {
+        history.complete(&layout)?;
+    }
     Ok(layout)
 }
 

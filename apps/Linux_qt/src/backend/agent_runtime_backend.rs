@@ -1426,7 +1426,7 @@ impl AgentRuntimeBackendRust {
         let Some(dispatcher) = self.dispatcher.clone() else {
             self.set_error("Agent 运行时没有 Qt 线程回投口");
             return false;
-        }
+        };
         let mut conversation = match self.ensure_conversation() {
             Ok(conversation) => conversation,
             Err(error) => {

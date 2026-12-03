@@ -21,7 +21,6 @@
 
 use writer_core::api::types::SyncDiagnosticsResultDto;
 use writer_core::sync::full_sync::{SyncProgressCallback, SyncTargetProgress};
-use writer_core::sync::{SyncConfig, SyncSecrets};
 
 /// Issue #762 评论 5826175490 第 5 点：单个 target 完成后的进度载荷（平台侧 DTO）。
 ///
@@ -350,61 +349,3 @@ pub fn determine_diagnostics_status(result: &SyncDiagnosticsResultDto) -> String
     }
 }
 
-pub fn save_sync_configs(
-    path: &str,
-    config: &SyncConfig,
-    secrets: &SyncSecrets,
-) -> Result<(), String> {
-    // path 是作品目录绝对路径；projects_root 为其父目录。
-    // 这样作品目录 = projects_root/path 的 file_name = path。
-    let path_obj = std::path::Path::new(path);
-    let projects_root = path_obj
-        .parent()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|| ".".to_string());
-    let api = crate::backend::app_backend::create_core_api(path, &projects_root)
-        .map_err(|e| format!("workspace bootstrap 失败: {e}"))?;
-    let config_result = api.save_sync_config(config.clone().into());
-    let config_envelope = match config_result {
-        Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
-            data,
-            vec!["sync_config.json".to_string()],
-            vec![writer_core::api::ChangedEntityDto {
-                entity_type: "SyncConfigSaved".to_string(),
-                entity_id: None,
-            }],
-        ),
-        Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
-    };
-    if !config_envelope.success {
-        let error_code = config_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
-        let raw_error = config_envelope
-            .raw_error
-            .as_deref()
-            .unwrap_or("error.save_sync_config_failed");
-        return Err(format!("{} ({})", raw_error, error_code));
-    }
-
-    let secrets_result = api.save_sync_secrets(secrets.clone().into());
-    let secrets_envelope = match secrets_result {
-        Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
-            data,
-            vec!["sync_secrets.local.json".to_string()],
-            vec![writer_core::api::ChangedEntityDto {
-                entity_type: "SyncConfigSaved".to_string(),
-                entity_id: None,
-            }],
-        ),
-        Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
-    };
-    if !secrets_envelope.success {
-        let error_code = secrets_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
-        let raw_error = secrets_envelope
-            .raw_error
-            .as_deref()
-            .unwrap_or("error.save_sync_secrets_failed");
-        return Err(format!("{} ({})", raw_error, error_code));
-    }
-
-    Ok(())
-}

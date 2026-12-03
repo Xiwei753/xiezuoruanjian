@@ -40,6 +40,10 @@ pub(crate) fn library_folders_dir(app_data_root: &Path) -> PathBuf {
     library_dir(app_data_root).join("folders")
 }
 
+pub(crate) fn has_library_objects(app_data_root: &Path) -> bool {
+    library_entries_dir(app_data_root).exists() || library_folders_dir(app_data_root).exists()
+}
+
 pub(crate) fn library_entry_rel_path(entry_id: &str) -> PathBuf {
     PathBuf::from("starmaps")
         .join("library")
@@ -90,9 +94,7 @@ pub(crate) fn node_definition_abs_path(app_data_root: &Path, asset_id: &str) -> 
 /// 只有旧 `index.json` 时执行一次性拆分（不覆盖已有对象文件），此后
 /// `index.json` 仍作为派生缓存保留。
 pub fn load_library_index(app_data_root: &Path) -> Result<StarMapLibraryIndex> {
-    let has_objects =
-        library_entries_dir(app_data_root).exists() || library_folders_dir(app_data_root).exists();
-    if has_objects {
+    if has_library_objects(app_data_root) {
         return load_library_objects(app_data_root);
     }
     if library_index_abs_path(app_data_root).exists() {
@@ -207,19 +209,23 @@ fn migrate_legacy_library_index(app_data_root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn load_reference_index(app_data_root: &Path) -> Result<StarMapReferenceIndex> {
-    let path = reference_index_abs_path(app_data_root);
-    if !path.exists() {
-        return Ok(StarMapReferenceIndex::default());
-    }
-    let content = fs::read_to_string(&path)?;
+fn read_reference_index(path: &Path) -> Result<Option<StarMapReferenceIndex>> {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
     let index: StarMapReferenceIndex = serde_json::from_str(&content)?;
     if index.schema_version != CURRENT_LIBRARY_SCHEMA_VERSION {
         return Err(Error::UnsupportedVersion {
             version: index.schema_version.to_string(),
         });
     }
-    Ok(index)
+    Ok(Some(index))
+}
+
+pub fn load_reference_index(app_data_root: &Path) -> Result<StarMapReferenceIndex> {
+    Ok(read_reference_index(&reference_index_abs_path(app_data_root))?.unwrap_or_default())
 }
 
 pub fn save_reference_index(app_data_root: &Path, index: &StarMapReferenceIndex) -> Result<()> {
@@ -231,23 +237,15 @@ pub fn save_reference_index(app_data_root: &Path, index: &StarMapReferenceIndex)
     atomic_write_string(&reference_index_abs_path(app_data_root), &content)
 }
 
-/// 确保库目录已初始化，并把反向引用索引收敛为可从实例补全的派生视图。
-///
-/// 首次进入（既没有独立对象文件也没有旧索引）时执行旧数据拆分，保证旧画布/
-/// 星图对象转换成独立归属文件。已初始化时由
-/// [`reconcile_reference_index`] 一次性补回缺失引用、落后 `projectId` 与
-/// 与实例不一致的派生资产绑定；实例文件始终是身份权威。批量收敛只写一次
-/// 索引，不逐节点重复读写全量索引。
+/// 确保库目录已初始化。反向索引由实际需要引用的入口按需恢复。
 pub fn ensure_library_index(app_data_root: &Path) -> Result<StarMapLibraryIndex> {
-    let initialized = library_entries_dir(app_data_root).exists()
-        || library_folders_dir(app_data_root).exists()
-        || library_index_abs_path(app_data_root).exists();
+    let initialized =
+        has_library_objects(app_data_root) || library_index_abs_path(app_data_root).exists();
     if !initialized {
-        return migrate_library(app_data_root);
+        let index = migrate_library(app_data_root)?;
+        return Ok(aggregate_library_objects(index.entries, index.folders));
     }
-    let index = load_library_index(app_data_root)?;
-    reconcile_reference_index(app_data_root)?;
-    Ok(index)
+    load_library_index(app_data_root)
 }
 
 /// 旧数据迁移：每个旧节点的 `id` 成为共享本体 ID，画布文件改写为实例文件。
@@ -265,7 +263,13 @@ pub fn migrate_library(app_data_root: &Path) -> Result<StarMapLibraryIndex> {
         fs::create_dir_all(library_entries_dir(app_data_root))?;
         fs::create_dir_all(library_folders_dir(app_data_root))?;
         save_library_index(app_data_root, &index)?;
-        save_reference_index(app_data_root, &StarMapReferenceIndex::default())?;
+        save_reference_index(
+            app_data_root,
+            &StarMapReferenceIndex {
+                reconciled: true,
+                ..Default::default()
+            },
+        )?;
         return Ok(index);
     }
 
@@ -468,21 +472,6 @@ fn collect_json_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// 一次反向引用索引收敛的统计。
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(crate) struct ReferenceIndexReconciliation {
-    /// 从已确认画布实例补回的缺失引用数。
-    pub added: usize,
-    /// 按实例事实补齐 `projectId` / 修正 `assetId` 的记录数。
-    pub updated: usize,
-}
-
-impl ReferenceIndexReconciliation {
-    fn is_empty(&self) -> bool {
-        self.added == 0 && self.updated == 0
-    }
-}
-
 /// 扫描全部画布实例文件，返回可确认的实例事实。
 ///
 /// 已确认 = 文件名与 `instanceId` 一致、`starmapId` 与所在画布一致（旧端缺
@@ -544,7 +533,10 @@ fn confirmed_node_instances(app_data_root: &Path) -> Result<Vec<StarMapNodeInsta
 
 /// 按已确认实例事实生成一份完整的派生索引（不写盘）。
 fn derive_reference_index_from_instances(app_data_root: &Path) -> Result<StarMapReferenceIndex> {
-    let mut refs = StarMapReferenceIndex::default();
+    let mut refs = StarMapReferenceIndex {
+        reconciled: true,
+        ..Default::default()
+    };
     for instance in confirmed_node_instances(app_data_root)? {
         push_reference(&mut refs, &instance);
     }
@@ -558,57 +550,47 @@ fn sort_references(nodes: &mut [StarMapNodeReference]) {
     });
 }
 
-/// 读取反向索引供收敛比较；文件缺失或损坏（含旧版本）时返回 `None`，
-/// 由调用方按已确认实例重建。references.json 是派生视图，不是权威数据。
-fn load_reference_index_for_reconcile(
-    app_data_root: &Path,
-) -> Result<Option<StarMapReferenceIndex>> {
-    let path = reference_index_abs_path(app_data_root);
-    if !path.exists() {
-        return Ok(None);
-    }
-    match load_reference_index(app_data_root) {
-        Ok(index) => Ok(Some(index)),
-        Err(error) => {
-            log::warn!(
-                "starmap reference index unreadable at {}, rebuilding from confirmed instances: {error}",
-                path.display()
-            );
-            Ok(None)
-        }
-    }
-}
-
-/// 读取反向索引供写入合并；文件缺失视为空索引，损坏时从已确认实例重建
+/// 读取反向索引供写入合并；文件缺失或损坏时从已确认实例重建
 /// （不写盘，由调用方合并后一次写入）。
 fn load_reference_index_for_update(app_data_root: &Path) -> Result<StarMapReferenceIndex> {
-    match load_reference_index(app_data_root) {
-        Ok(index) => Ok(index),
+    let path = reference_index_abs_path(app_data_root);
+    match read_reference_index(&path) {
+        Ok(Some(index)) => Ok(index),
+        Ok(None) => derive_reference_index_from_instances(app_data_root),
         // Issue #1073：references.json 是派生索引，旧版本/旧字段（targetNodeId）
         // 都应由实例事实重建，不能因为版本号把整份反向绑定判死。
         Err(error) => {
             log::warn!(
                 "starmap reference index unreadable at {}, rebuilding from confirmed instances: {error}",
-                reference_index_abs_path(app_data_root).display()
+                path.display()
             );
             derive_reference_index_from_instances(app_data_root)
         }
     }
 }
 
-/// 加载反向引用索引；整体缺失或损坏时按已确认实例批量重建一次。
-///
-/// 正常加载只需要补自己缺的那一条；但整个派生索引不可用时必须批量恢复，
-/// 否则逐节点补写会反复重写全量索引。
+/// 加载反向引用索引；旧索引首次使用时合并历史缺项。整体缺失或损坏则重建。
 pub(crate) fn load_or_rebuild_reference_index(
     app_data_root: &Path,
 ) -> Result<StarMapReferenceIndex> {
+    load_reference_index_when(app_data_root, |_| true)
+}
+
+/// 如调用方需要的事实尚未出现，也可要求以实例文件校准一次。
+pub(crate) fn load_reference_index_when(
+    app_data_root: &Path,
+    trust_cached: impl FnOnce(&StarMapReferenceIndex) -> bool,
+) -> Result<StarMapReferenceIndex> {
     let path = reference_index_abs_path(app_data_root);
-    if !path.exists() {
-        return rebuild_reference_index(app_data_root);
-    }
-    match load_reference_index(app_data_root) {
-        Ok(index) => Ok(index),
+    match read_reference_index(&path) {
+        Ok(Some(index)) => {
+            if index.reconciled && trust_cached(&index) {
+                Ok(index)
+            } else {
+                reconcile_reference_index(app_data_root, index)
+            }
+        }
+        Ok(None) => rebuild_reference_index(app_data_root),
         // Issue #1073：派生索引任何不可读（含版本落后）都按实例重建。
         Err(error) => {
             log::warn!(
@@ -622,87 +604,69 @@ pub(crate) fn load_or_rebuild_reference_index(
 
 /// 从已确认画布实例收敛反向引用索引（派生视图），一次写盘。
 ///
-/// - 索引缺失/损坏：按实例事实重建后写回（即使为空也保持文件存在）；
 /// - 索引存在但缺项：只补缺失记录；
 /// - 记录与实例资产不一致：按实例事实改写派生绑定（实例是身份权威）；
 /// - `projectId` 落后：按实例事实补齐（索引已有归属不会被实例的空值抹掉）；
 /// - 已确认实例覆盖不到的既有记录保留：`record_node_reference` 先于实例
 ///   文件落盘，记录可能存在而文件尚未写入，不能据此删除派生材料。
-pub(crate) fn reconcile_reference_index(
+fn reconcile_reference_index(
     app_data_root: &Path,
-) -> Result<ReferenceIndexReconciliation> {
+    mut index: StarMapReferenceIndex,
+) -> Result<StarMapReferenceIndex> {
     let mut facts: std::collections::HashMap<(String, String), StarMapNodeReference> =
         std::collections::HashMap::new();
     for instance in confirmed_node_instances(app_data_root)? {
+        let key = (instance.starmap_id.clone(), instance.instance_id.clone());
         facts
-            .entry((instance.starmap_id.clone(), instance.instance_id.clone()))
+            .entry(key)
             .or_insert_with(|| StarMapNodeReference {
-                asset_id: instance.asset_id.clone(),
-                starmap_id: instance.starmap_id.clone(),
-                instance_id: instance.instance_id.clone(),
-                project_id: instance.project_id.clone(),
+                asset_id: instance.asset_id,
+                starmap_id: instance.starmap_id,
+                instance_id: instance.instance_id,
+                project_id: instance.project_id,
             });
     }
 
-    let existing = load_reference_index_for_reconcile(app_data_root)?;
-    let force_write = existing.is_none();
-    let existing_records = existing.map(|index| index.nodes).unwrap_or_default();
-
-    let mut reconciliation = ReferenceIndexReconciliation::default();
     let mut merged: Vec<StarMapNodeReference> = Vec::new();
     let mut seen: HashSet<(String, String)> = HashSet::new();
-    for record in &existing_records {
+    let mut changed = !index.reconciled;
+    for mut record in index.nodes {
         let key = (record.starmap_id.clone(), record.instance_id.clone());
         if !seen.insert(key.clone()) {
             // 派生视图不保存重复绑定；既有文件里的重复项按坏数据收敛掉。
-            reconciliation.updated += 1;
+            changed = true;
             continue;
         }
-        let Some(fact) = facts.get(&key) else {
-            merged.push(record.clone());
+        let Some(fact) = facts.remove(&key) else {
+            merged.push(record);
             continue;
         };
-        let mut record = record.clone();
-        if record.asset_id != fact.asset_id {
-            // 派生索引落后于实例：按实例事实修正，不保留错误绑定。
-            record.asset_id = fact.asset_id.clone();
-            reconciliation.updated += 1;
-        }
-        let next_project_id = fact
-            .project_id
-            .clone()
-            .or_else(|| record.project_id.clone());
-        if record.project_id != next_project_id {
-            record.project_id = next_project_id;
-            reconciliation.updated += 1;
+        changed |= record.asset_id != fact.asset_id;
+        record.asset_id = fact.asset_id;
+        if fact.project_id.is_some() {
+            changed |= record.project_id != fact.project_id;
+            record.project_id = fact.project_id;
         }
         merged.push(record);
     }
-    for (key, fact) in &facts {
-        if seen.contains(key) {
-            continue;
-        }
-        merged.push(fact.clone());
-        reconciliation.added += 1;
-    }
+    changed |= !facts.is_empty();
+    merged.extend(facts.into_values());
 
-    if force_write || !reconciliation.is_empty() {
+    if changed {
         sort_references(&mut merged);
-        let refs = StarMapReferenceIndex {
-            schema_version: CURRENT_LIBRARY_SCHEMA_VERSION,
-            nodes: merged,
-            updated_at: crate::starmap::now_epoch(),
-        };
-        save_reference_index(app_data_root, &refs)?;
     }
-    Ok(reconciliation)
+    index.nodes = merged;
+    index.reconciled = true;
+    if changed {
+        save_reference_index(app_data_root, &index)?;
+    }
+    Ok(index)
 }
 
 /// 从全部画布的实例文件重建反向引用索引。位置不进入索引。
 ///
 /// 这是显式恢复入口：调用方已判定派生索引不可信（整体缺失、损坏、同步落盘
-/// 后），以实例文件事实为准整体重写。正常加载的缺项补写与冲突保留走
-/// [`reconcile_reference_index`]。
+/// 后），以实例文件事实为准整体重写。旧索引的首次补齐保留尚未落盘的绑定。
 pub fn rebuild_reference_index(app_data_root: &Path) -> Result<StarMapReferenceIndex> {
     let mut refs = derive_reference_index_from_instances(app_data_root)?;
     refs.updated_at = crate::starmap::now_epoch();
@@ -852,9 +816,7 @@ pub fn tombstone_library_folder(
 /// 没有任何对象文件时保持无操作；旧布局存在 `index.json` 时先完成一次拆分，
 /// 避免用空聚合覆盖旧缓存。
 pub(crate) fn refresh_library_index_cache(app_data_root: &Path) -> Result<()> {
-    let has_objects =
-        library_entries_dir(app_data_root).exists() || library_folders_dir(app_data_root).exists();
-    if !has_objects {
+    if !has_library_objects(app_data_root) {
         if library_index_abs_path(app_data_root).exists() {
             migrate_legacy_library_index(app_data_root)?;
         } else {
@@ -880,17 +842,27 @@ pub fn ensure_library_entry(
     {
         return existing;
     }
-    let entry = StarMapLibraryEntry {
-        entry_id: new_entry_id(),
+    let entry = new_library_entry(new_entry_id(), scope, target, parent_folder_id, timestamp);
+    index.entries.push(entry.clone());
+    entry
+}
+
+fn new_library_entry(
+    entry_id: String,
+    scope: &StarMapAssetScope,
+    target: StarMapAssetRef,
+    parent_folder_id: Option<String>,
+    timestamp: u64,
+) -> StarMapLibraryEntry {
+    StarMapLibraryEntry {
+        entry_id,
         parent_folder_id,
         scope: scope.clone(),
         target,
         created_at: timestamp,
         updated_at: timestamp,
         deleted_at: None,
-    };
-    index.entries.push(entry.clone());
-    entry
+    }
 }
 
 /// 纯内存 [`ensure_library_entry`] 的持久化版本：新 entry 写独立对象文件并
@@ -902,6 +874,19 @@ pub(crate) fn ensure_library_entry_persisted(
     parent_folder_id: Option<String>,
     timestamp: u64,
 ) -> Result<StarMapLibraryEntry> {
+    ensure_library_entry_persisted_with_id(
+        app_data_root, scope, target, parent_folder_id, timestamp, None,
+    )
+}
+
+fn ensure_library_entry_persisted_with_id(
+    app_data_root: &Path,
+    scope: &StarMapAssetScope,
+    target: StarMapAssetRef,
+    parent_folder_id: Option<String>,
+    timestamp: u64,
+    entry_id: Option<&str>,
+) -> Result<StarMapLibraryEntry> {
     let mut index = ensure_library_index(app_data_root)?;
     if let Some(existing) = index
         .entries
@@ -911,9 +896,17 @@ pub(crate) fn ensure_library_entry_persisted(
     {
         return Ok(existing);
     }
-    let entry = ensure_library_entry(&mut index, scope, target, parent_folder_id, timestamp);
+    let entry = new_library_entry(
+        entry_id.map(str::to_string).unwrap_or_else(new_entry_id),
+        scope,
+        target,
+        parent_folder_id,
+        timestamp,
+    );
     save_library_entry(app_data_root, &entry)?;
-    refresh_library_index_cache(app_data_root)?;
+    index.entries.push(entry.clone());
+    let index = aggregate_library_objects(index.entries, index.folders);
+    save_library_index(app_data_root, &index)?;
     Ok(entry)
 }
 
@@ -980,13 +973,22 @@ pub fn ensure_starmap_asset(
     app_data_root: &Path,
     meta: &crate::starmap::StarMapMeta,
 ) -> Result<StarMapLibraryEntry> {
+    ensure_starmap_asset_with_entry_id(app_data_root, meta, None)
+}
+
+pub(crate) fn ensure_starmap_asset_with_entry_id(
+    app_data_root: &Path,
+    meta: &crate::starmap::StarMapMeta,
+    entry_id: Option<&str>,
+) -> Result<StarMapLibraryEntry> {
     let scope = StarMapAssetScope::from_project_id(meta.project_id.as_deref());
-    ensure_library_entry_persisted(
+    ensure_library_entry_persisted_with_id(
         app_data_root,
         &scope,
         StarMapAssetRef::starmap(meta.starmap_id.clone()),
         None,
         crate::starmap::now_epoch(),
+        entry_id,
     )
 }
 
@@ -1151,7 +1153,7 @@ pub fn instances_for_asset(
     app_data_root: &Path,
     asset_id: &str,
 ) -> Result<Vec<StarMapNodeInstance>> {
-    let refs = load_reference_index(app_data_root)?;
+    let refs = load_or_rebuild_reference_index(app_data_root)?;
     Ok(refs
         .nodes
         .into_iter()
@@ -1168,12 +1170,34 @@ pub fn instances_for_asset(
         .collect())
 }
 
+/// 动态同步可能已写入实例，尚未来得及更新反向索引。只有删除本体时
+/// 才按实例事实确认“零引用”，不能把索引缺项当成删除许可。
+pub(crate) fn confirm_unreferenced_node_asset(
+    app_data_root: &Path,
+    asset_id: &str,
+) -> Result<()> {
+    let refs = load_reference_index_when(app_data_root, |index| {
+        index.nodes.iter().any(|record| record.asset_id == asset_id)
+    })?;
+    let count = refs
+        .nodes
+        .iter()
+        .filter(|record| record.asset_id == asset_id)
+        .count();
+    if count != 0 {
+        return Err(Error::Other(format!(
+            "asset is still referenced by {count} canvas instance(s)"
+        )));
+    }
+    Ok(())
+}
+
 /// 返回某画布中全部节点实例到共享本体的映射，供 Graph DTO 一次带到平台端。
 pub fn instance_asset_bindings_for_starmap(
     app_data_root: &Path,
     starmap_id: &str,
 ) -> Result<Vec<(String, String)>> {
-    let refs = load_reference_index(app_data_root)?;
+    let refs = load_or_rebuild_reference_index(app_data_root)?;
     Ok(refs
         .nodes
         .into_iter()
@@ -1221,6 +1245,24 @@ pub fn create_folder(
     name: &str,
 ) -> Result<StarMapLibraryFolder> {
     let index = ensure_library_index(app_data_root)?;
+    create_folder_in_index(
+        app_data_root,
+        index,
+        new_folder_id(),
+        scope,
+        parent_folder_id,
+        name,
+    )
+}
+
+pub(crate) fn create_folder_in_index(
+    app_data_root: &Path,
+    mut index: StarMapLibraryIndex,
+    folder_id: String,
+    scope: &StarMapAssetScope,
+    parent_folder_id: Option<String>,
+    name: &str,
+) -> Result<StarMapLibraryFolder> {
     if let Some(parent_id) = parent_folder_id.as_deref() {
         let parent = index
             .folders
@@ -1235,7 +1277,7 @@ pub fn create_folder(
     }
     let now = crate::starmap::now_epoch();
     let folder = StarMapLibraryFolder {
-        folder_id: new_folder_id(),
+        folder_id,
         parent_folder_id,
         scope: scope.clone(),
         name: name.to_string(),
@@ -1244,7 +1286,12 @@ pub fn create_folder(
         deleted_at: None,
     };
     save_library_folder(app_data_root, &folder)?;
-    refresh_library_index_cache(app_data_root)?;
+    let slot = index
+        .folders
+        .binary_search_by(|existing| existing.folder_id.cmp(&folder.folder_id))
+        .unwrap_or_else(|slot| slot);
+    index.folders.insert(slot, folder.clone());
+    save_library_index(app_data_root, &index)?;
     Ok(folder)
 }
 
@@ -1254,7 +1301,17 @@ pub fn move_entry(
     scope: &StarMapAssetScope,
     parent_folder_id: Option<String>,
 ) -> Result<StarMapLibraryEntry> {
-    let mut index = ensure_library_index(app_data_root)?;
+    let index = ensure_library_index(app_data_root)?;
+    move_entry_in_index(app_data_root, index, entry_id, scope, parent_folder_id)
+}
+
+pub(crate) fn move_entry_in_index(
+    app_data_root: &Path,
+    mut index: StarMapLibraryIndex,
+    entry_id: &str,
+    scope: &StarMapAssetScope,
+    parent_folder_id: Option<String>,
+) -> Result<StarMapLibraryEntry> {
     if let Some(parent_id) = parent_folder_id.as_deref() {
         let parent = index
             .folders
@@ -1277,7 +1334,7 @@ pub fn move_entry(
     entry.updated_at = crate::starmap::now_epoch();
     let result = entry.clone();
     save_library_entry(app_data_root, &result)?;
-    refresh_library_index_cache(app_data_root)?;
+    save_library_index(app_data_root, &index)?;
     Ok(result)
 }
 
@@ -1384,6 +1441,39 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(library_index_abs_path(&root)).unwrap())
                 .unwrap();
         assert_eq!(cached.entries.len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn empty_reference_cache_cannot_authorize_deleting_committed_node_asset() {
+        let root = temp_root();
+        save_reference_index(
+            &root,
+            &StarMapReferenceIndex {
+                reconciled: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // 模拟同步已提交实例，但还未更新本地派生投影。
+        crate::starmap::package_storage::save_node_instance(
+            &root,
+            "sm_sync",
+            &StarMapNodeInstance {
+                instance_id: "n_sync".into(),
+                asset_id: "shared_asset".into(),
+                position: StarMapPoint::default(),
+                starmap_id: "sm_sync".into(),
+                project_id: None,
+                created_at: 1,
+                updated_at: 2,
+            },
+        )
+        .unwrap();
+
+        let error = confirm_unreferenced_node_asset(&root, "shared_asset").unwrap_err();
+        assert!(error.to_string().contains("asset is still referenced by 1"));
+        assert_eq!(instances_for_asset(&root, "shared_asset").unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 

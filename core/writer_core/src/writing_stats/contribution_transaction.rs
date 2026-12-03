@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::storage::atomic_write_string;
+use crate::storage::git_repo_layout::GitRepoLayout;
+use crate::storage::journal::starmap_child_embed::StarMapChildEmbedJournal;
+use crate::storage::workspace_git::{record_workspace_change_set, WorkspaceChangeSet};
 use crate::sync::local_mutations::{self, LocalMutationRecord};
 use crate::sync::types::{AppDataGroup, SyncScope, SyncState};
 use crate::writing_stats::contribution::ContributionEvent;
@@ -42,6 +45,12 @@ struct BackupRoot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChildEmbedIntent {
+    embed: StarMapChildEmbedJournal,
+    library_entry_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ContributionTransactionManifest {
     transaction_id: String,
     /// 事务开始时间（毫秒）。恢复时用于区分“事务之前就存在的 tombstone”
@@ -54,6 +63,11 @@ struct ContributionTransactionManifest {
     /// 对象真正落盘后计算出的本地同步变更事实；与事件一起在恢复时补写。
     #[serde(default)]
     mutations: Vec<LocalMutationRecord>,
+    /// 子图的 Git 投影与对象提交共用这份清单；旧来源事务没有此字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    child_embed_history: Option<WorkspaceChangeSet>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    child_embed_intent: Option<ChildEmbedIntent>,
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +93,7 @@ pub(crate) struct ContributionTransaction {
     /// 本次事务修改过的画布。文件回滚后，API 层据此直接淘汰已加载 Store，
     /// 防止内存继续暴露失败修改；提交成功时保留 Store 的最终状态。
     affected_starmaps: Vec<String>,
+    child_embed_intent: Option<ChildEmbedIntent>,
 }
 
 impl ContributionTransaction {
@@ -150,6 +165,7 @@ impl ContributionTransaction {
             owns_transaction: true,
             sync_roots,
             affected_starmaps: Vec::new(),
+            child_embed_intent: None,
         };
         transaction.write_manifest(Vec::new())?;
         transaction.copy_backups()?;
@@ -172,6 +188,7 @@ impl ContributionTransaction {
             owns_transaction: false,
             sync_roots: Vec::new(),
             affected_starmaps: Vec::new(),
+            child_embed_intent: None,
         }
     }
 
@@ -200,7 +217,36 @@ impl ContributionTransaction {
     }
 
     fn write_manifest(&self, events: Vec<ContributionEvent>) -> Result<()> {
-        self.write_manifest_for_phase(self.phase, events, Vec::new())
+        self.write_manifest_for_phase(self.phase, events, Vec::new(), None)
+    }
+
+    pub(crate) fn prepare_child_embed(
+        &mut self,
+        host_starmap_id: &str,
+        child_starmap_id: &str,
+        embed_instance_id: &str,
+        library_entry_id: &str,
+        title: &str,
+        position: crate::starmap::types::StarMapPoint,
+    ) -> Result<()> {
+        use crate::storage::journal::starmap_child_embed::StarMapChildEmbedPhase;
+        if !self.owns_transaction {
+            return Err(Error::Other("child embed must own its contribution transaction".into()));
+        }
+        self.child_embed_intent = Some(ChildEmbedIntent {
+            embed: StarMapChildEmbedJournal {
+                tx_id: self.transaction_id.clone(),
+                host_starmap_id: host_starmap_id.to_string(),
+                child_starmap_id: child_starmap_id.to_string(),
+                embed_instance_id: Some(embed_instance_id.to_string()),
+                title: title.to_string(),
+                position,
+                change_set: None,
+                phase: StarMapChildEmbedPhase::Pending,
+            },
+            library_entry_id: library_entry_id.to_string(),
+        });
+        self.write_manifest(Vec::new())
     }
 
     fn write_manifest_for_phase(
@@ -208,6 +254,7 @@ impl ContributionTransaction {
         phase: TransactionPhase,
         events: Vec<ContributionEvent>,
         mutations: Vec<LocalMutationRecord>,
+        child_embed_history: Option<WorkspaceChangeSet>,
     ) -> Result<()> {
         let manifest = ContributionTransactionManifest {
             transaction_id: self.transaction_id.clone(),
@@ -216,6 +263,12 @@ impl ContributionTransaction {
             roots: self.roots.clone(),
             events,
             mutations,
+            child_embed_history,
+            child_embed_intent: if phase == TransactionPhase::Prepared {
+                self.child_embed_intent.clone()
+            } else {
+                None
+            },
         };
         fs::create_dir_all(&self.dir)?;
         atomic_write_string(
@@ -277,7 +330,11 @@ impl ContributionTransaction {
             });
             changed = true;
         }
-        if changed {
+        if self.child_embed_intent.is_some() {
+            // API 调用在 flush 前已收集的来源事件可在恢复时继续提交。
+            let events = ACTIVE_EVENTS.with(|slot| slot.borrow().clone().unwrap_or_default());
+            self.write_manifest(events)?;
+        } else if changed {
             self.write_manifest(Vec::new())?;
         }
         Ok(())
@@ -329,15 +386,20 @@ impl ContributionTransaction {
     /// 事务在写对象前已登记并备份根路径，因此提交时无需再依赖调用方逐个上报：
     /// 文件新增/内容变化 → upsert，备份存在但当前文件消失 → delete。基线取
     /// `state.known_files`（最后一次同步的共同基线），不拿事务前本地内容冒充基线。
-    fn capture_mutations(&self) -> Result<Vec<LocalMutationRecord>> {
-        let device_id = ContributionStore::new(&self.app_data_root).resolve_origin_device_id()?;
+    fn capture_mutations(
+        app_data_root: &Path,
+        roots: &[BackupRoot],
+        transaction_id: &str,
+        sync_roots: &[SyncRoot],
+    ) -> Result<Vec<LocalMutationRecord>> {
+        let device_id = ContributionStore::new(app_data_root).resolve_origin_device_id()?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let mut state_cache: HashMap<(String, String), SyncState> = HashMap::new();
         let mut captured: HashMap<(String, String), LocalMutationRecord> = HashMap::new();
 
-        for root in &self.roots {
+        for root in roots {
             let source = Path::new(&root.source);
-            let Some((sync_root, base_rel)) = self.sync_root_for(source) else {
+            let Some((sync_root, base_rel)) = Self::sync_root_for(sync_roots, source) else {
                 continue;
             };
             let key = sync_root.root.to_string_lossy().into_owned();
@@ -376,7 +438,7 @@ impl ContributionTransaction {
                 &sync_root.root,
                 sync_root.scope,
                 &base_rel,
-                &self.transaction_id,
+                transaction_id,
                 &device_id,
                 &mut base_hash_for,
                 now_ms,
@@ -395,9 +457,9 @@ impl ContributionTransaction {
         Ok(records)
     }
 
-    fn sync_root_for(&self, path: &Path) -> Option<(&SyncRoot, String)> {
+    fn sync_root_for<'a>(sync_roots: &'a [SyncRoot], path: &Path) -> Option<(&'a SyncRoot, String)> {
         let mut best: Option<(&SyncRoot, String)> = None;
-        for sync_root in &self.sync_roots {
+        for sync_root in sync_roots {
             let Ok(relative) = path.strip_prefix(&sync_root.root) else {
                 continue;
             };
@@ -419,19 +481,41 @@ impl ContributionTransaction {
     /// 对象已经持久化后调用：先写 `object_applied` 清单，再幂等追加事件。
     /// 事件追加失败时清单保留，下次工作区写入通过恢复流程补写；对象本身不回滚。
     pub(crate) fn commit(&mut self) -> Result<()> {
+        self.commit_inner(None).map(|_| ())
+    }
+
+    /// 返回 Git 投影是否仍待恢复。落盘对象与来源事件不因 Git 失败回滚。
+    pub(crate) fn commit_with_child_embed_history(
+        &mut self,
+        change_set: &WorkspaceChangeSet,
+        layout: &GitRepoLayout,
+    ) -> Result<bool> {
+        self.commit_inner(Some((change_set, layout)))
+    }
+
+    fn commit_inner(
+        &mut self,
+        child_embed_history: Option<(&WorkspaceChangeSet, &GitRepoLayout)>,
+    ) -> Result<bool> {
         if !self.owns_transaction {
-            return Ok(());
+            return Ok(false);
         }
         let events = ACTIVE_EVENTS
             .with(|slot| slot.borrow_mut().take())
             .unwrap_or_default();
-        let mutations = self.capture_mutations()?;
+        let mutations = Self::capture_mutations(
+            &self.app_data_root,
+            &self.roots,
+            &self.transaction_id,
+            &self.sync_roots,
+        )?;
         // 只有 ObjectApplied 清单真正落盘后才能把内存阶段推进；否则写盘失败时
         // Drop 仍必须按 Prepared 回滚对象，不能因为内存阶段提前改变而漏回滚。
         self.write_manifest_for_phase(
             TransactionPhase::ObjectApplied,
             events.clone(),
             mutations.clone(),
+            child_embed_history.map(|(changes, _)| changes.clone()),
         )?;
         self.phase = TransactionPhase::ObjectApplied;
 
@@ -454,9 +538,19 @@ impl ContributionTransaction {
             return Err(error);
         }
 
-        self.write_manifest_for_phase(TransactionPhase::Committed, events, mutations)?;
+        self.write_manifest_for_phase(
+            TransactionPhase::Committed,
+            events,
+            mutations,
+            child_embed_history.map(|(changes, _)| changes.clone()),
+        )?;
         self.phase = TransactionPhase::Committed;
-        let _ = fs::remove_dir_all(&self.dir);
+        let history_pending = child_embed_history.is_some_and(|(changes, layout)| {
+            !project_child_embed_history(layout, changes, "create_starmap_child_embed")
+        });
+        if !history_pending {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
         self.owns_transaction = false;
 
         if let Err(error) = crate::storage::workspace_events::append_stats_event(
@@ -466,8 +560,37 @@ impl ContributionTransaction {
         ) {
             log::warn!("failed to append stats workspace change event: {error}");
         }
-        Ok(())
+        Ok(history_pending)
     }
+}
+
+fn project_child_embed_history(
+    layout: &GitRepoLayout,
+    changes: &WorkspaceChangeSet,
+    message: &str,
+) -> bool {
+    match record_workspace_change_set(layout, changes, message) {
+        Ok(_) => true,
+        Err(error) => {
+            log::warn!("child embed history projection pending: {error}");
+            false
+        }
+    }
+}
+
+fn capture_recovered_child_embed_mutations(
+    app_data_root: &Path,
+    manifest: &ContributionTransactionManifest,
+) -> Result<Vec<LocalMutationRecord>> {
+    ContributionTransaction::capture_mutations(
+        app_data_root,
+        &manifest.roots,
+        &manifest.transaction_id,
+        &[SyncRoot {
+            root: app_data_root.to_path_buf(),
+            scope: SyncScope::App,
+        }],
+    )
 }
 
 impl Drop for ContributionTransaction {
@@ -706,9 +829,36 @@ pub(crate) fn queue_active_events(events: Vec<ContributionEvent>) -> bool {
 
 /// 工作区锁内恢复未完成事务。
 pub(crate) fn recover_pending(app_data_root: &Path) -> Result<()> {
+    let histories = recover_pending_contributions(app_data_root)?;
+    let layout = GitRepoLayout::new(app_data_root.to_path_buf());
+    for history in histories {
+        history.complete(&layout)?;
+    }
+    Ok(())
+}
+
+pub(crate) struct PendingChildEmbedHistory {
+    dir: PathBuf,
+    changes: WorkspaceChangeSet,
+}
+
+impl PendingChildEmbedHistory {
+    pub(crate) fn complete(self, layout: &GitRepoLayout) -> Result<()> {
+        if project_child_embed_history(layout, &self.changes, "recover_starmap_child_embed") {
+            fs::remove_dir_all(&self.dir)?;
+        }
+        Ok(())
+    }
+}
+
+/// 先恢复对象/统计，Git 投影交给仓库初始化完成后的启动流程。
+pub(crate) fn recover_pending_contributions(
+    app_data_root: &Path,
+) -> Result<Vec<PendingChildEmbedHistory>> {
     let root = app_data_root.join(TRANSACTIONS_ROOT);
+    let mut pending_histories = Vec::new();
     if !root.is_dir() {
-        return Ok(());
+        return Ok(pending_histories);
     }
     let mut dirs: Vec<PathBuf> = Vec::new();
     for entry in fs::read_dir(&root)? {
@@ -734,7 +884,7 @@ pub(crate) fn recover_pending(app_data_root: &Path) -> Result<()> {
                 manifest_path.display()
             ))
         })?;
-        let manifest: ContributionTransactionManifest =
+        let mut manifest: ContributionTransactionManifest =
             serde_json::from_str(&content).map_err(|error| {
                 Error::Other(format!(
                     "corrupt contribution transaction manifest {}: {error}",
@@ -755,6 +905,24 @@ pub(crate) fn recover_pending(app_data_root: &Path) -> Result<()> {
             }
             TransactionPhase::Prepared => {
                 let report = restore::restore_manifest(app_data_root, &dir, &manifest)?;
+                if let Some(intent) = &manifest.child_embed_intent {
+                    if let Some(changes) = intent.embed.resume_contribution_embed(
+                        app_data_root, &intent.library_entry_id, manifest.created_at_ms,
+                    )? {
+                        manifest.mutations =
+                            capture_recovered_child_embed_mutations(app_data_root, &manifest)?;
+                        manifest.phase = TransactionPhase::ObjectApplied;
+                        manifest.child_embed_history = Some(changes);
+                        manifest.child_embed_intent = None;
+                        atomic_write_string(&manifest_path, &serde_json::to_string(&manifest)?)?;
+                        if let Some(history) =
+                            recover_applied_contribution(app_data_root, dir, manifest_path, manifest)?
+                        {
+                            pending_histories.push(history);
+                        }
+                        continue;
+                    }
+                }
                 if report.has_conflicts() {
                     // 不能证明如何协调的对象保留 source 与事务目录；恢复材料
                     // 是唯一能解释“备份时对象是什么”的凭据，冲突时绝不清理。
@@ -786,24 +954,17 @@ pub(crate) fn recover_pending(app_data_root: &Path) -> Result<()> {
                 })?;
             }
             TransactionPhase::ObjectApplied => {
-                append_mutation_facts(&manifest.mutations)?;
-                let store = ContributionStore::new(app_data_root);
-                store.record_events(manifest.events)?;
-                if let Err(error) = crate::storage::workspace_events::append_stats_event(
-                    app_data_root,
-                    &manifest.transaction_id,
-                    store.replay_generation(),
-                ) {
-                    log::warn!("failed to append recovered stats workspace event: {error}");
+                if let Some(history) =
+                    recover_applied_contribution(app_data_root, dir, manifest_path, manifest)?
+                {
+                    pending_histories.push(history);
                 }
-                fs::remove_dir_all(&dir).map_err(|error| {
-                    Error::Other(format!(
-                        "failed to clean applied contribution transaction {}: {error}",
-                        dir.display()
-                    ))
-                })?;
             }
             TransactionPhase::Committed => {
+                if let Some(changes) = manifest.child_embed_history {
+                    pending_histories.push(PendingChildEmbedHistory { dir, changes });
+                    continue;
+                }
                 fs::remove_dir_all(&dir).map_err(|error| {
                     Error::Other(format!(
                         "failed to clean committed contribution transaction {}: {error}",
@@ -813,7 +974,37 @@ pub(crate) fn recover_pending(app_data_root: &Path) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(pending_histories)
+}
+
+fn recover_applied_contribution(
+    app_data_root: &Path,
+    dir: PathBuf,
+    manifest_path: PathBuf,
+    mut manifest: ContributionTransactionManifest,
+) -> Result<Option<PendingChildEmbedHistory>> {
+    append_mutation_facts(&manifest.mutations)?;
+    let store = ContributionStore::new(app_data_root);
+    store.record_events(std::mem::take(&mut manifest.events))?;
+    if let Err(error) = crate::storage::workspace_events::append_stats_event(
+        app_data_root,
+        &manifest.transaction_id,
+        store.replay_generation(),
+    ) {
+        log::warn!("failed to append recovered stats workspace event: {error}");
+    }
+    if let Some(changes) = manifest.child_embed_history.clone() {
+        manifest.phase = TransactionPhase::Committed;
+        atomic_write_string(&manifest_path, &serde_json::to_string(&manifest)?)?;
+        return Ok(Some(PendingChildEmbedHistory { dir, changes }));
+    }
+    fs::remove_dir_all(&dir).map_err(|error| {
+        Error::Other(format!(
+            "failed to clean applied contribution transaction {}: {error}",
+            dir.display()
+        ))
+    })?;
+    Ok(None)
 }
 
 fn copy_path(source: &Path, target: &Path) -> Result<()> {
@@ -844,4 +1035,58 @@ fn remove_path(path: &Path) -> Result<()> {
         Err(error) => return Err(error.into()),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod child_embed_tests {
+    use super::*;
+    use crate::api::WriterCoreApi;
+    use crate::starmap::types::StarMapPoint;
+
+    #[test]
+    fn prepared_child_embed_recovers_using_only_contribution_manifest() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let api = WriterCoreApi::new(root, root.join("projects"));
+        let host = api.create_starmap("宿主", "", None).unwrap();
+        let child = "sm_prepared_child";
+        let embed = crate::storage::journal::starmap_child_embed::new_embed_instance_id();
+        let entry = crate::starmap::library::new_entry_id();
+        let lock = crate::storage::WorkspaceWriteLock::acquire(root).unwrap();
+        let mut transaction = api
+            .begin_starmap_child_embed_contribution_transaction(
+                &host.starmap_id, child, &embed, &entry,
+            )
+            .unwrap();
+        transaction
+            .prepare_child_embed(
+                &host.starmap_id,
+                child,
+                &embed,
+                &entry,
+                "子图",
+                StarMapPoint { x: 4.0, y: 8.0 },
+            )
+            .unwrap();
+        crate::starmap::create_nested_starmap_with_asset_entry(
+            root, child, "子图", "", None, Some(&entry),
+        )
+        .unwrap();
+
+        // 模拟子图写盘后、宿主还未 flush 时进程退出，不触发进程内 Drop 回滚。
+        let dir = transaction.dir.clone();
+        transaction.owns_transaction = false;
+        ACTIVE_EVENTS.with(|events| events.borrow_mut().take());
+        drop(transaction);
+        drop(lock);
+
+        let layout = crate::api::bootstrap::bootstrap_workspace(root).unwrap();
+        let embed_path = crate::starmap::package_storage::embed_rel_path(&host.starmap_id, &embed);
+        assert!(root.join(&embed_path).is_file());
+        assert!(!dir.exists());
+        assert!(!root.join("app-meta/child-embed-journals").exists());
+        let repo = crate::storage::git_repo_layout::open_repo(&layout).unwrap();
+        let tree = repo.head().unwrap().peel_to_tree().unwrap();
+        assert!(tree.get_path(&embed_path).is_ok());
+    }
 }

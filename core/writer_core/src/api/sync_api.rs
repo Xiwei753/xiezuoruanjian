@@ -4,6 +4,39 @@ use crate::sync::cancellation_token::{SyncCancellationToken, SyncProgressSink};
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 
+/// Which profile operation failed. The config file and platform secret store
+/// are separate persistence destinations.
+#[derive(Debug)]
+pub enum SyncProfileUpdateError {
+    LoadConfig(crate::api::error::WriterError),
+    LoadSecrets(crate::api::error::WriterError),
+    SaveConfig(crate::api::error::WriterError),
+    SaveSecrets(crate::api::error::WriterError),
+    CredentialRequiredForNewOrigin,
+    RestoreSecretsAfterConfigError {
+        config_error: crate::api::error::WriterError,
+        restore_error: crate::api::error::WriterError,
+    },
+}
+
+fn profile_remote_url(config: &SyncConfigDto) -> &str {
+    match &config.provider_config {
+        Some(ProviderConfigDto::GitHub { remote_url, .. })
+        | Some(ProviderConfigDto::GitHttps { remote_url, .. }) => remote_url,
+        None => "",
+    }
+}
+
+fn same_remote_origin(old_url: &str, new_url: &str) -> bool {
+    if old_url == new_url {
+        return true;
+    }
+    match (reqwest::Url::parse(old_url), reqwest::Url::parse(new_url)) {
+        (Ok(old), Ok(new)) => old.host().is_some() && old.origin() == new.origin(),
+        _ => false,
+    }
+}
+
 fn record_sync_diagnostic(
     event: &str,
     target: &str,
@@ -410,6 +443,66 @@ impl WriterCoreApi {
         // is_workspace_history_path 已把 SyncEngineState 排除，这里不再调
         // record_workspace_history。
         Ok(true)
+    }
+
+    /// Edit the persisted profile under one Core guard. A missing credential
+    /// update keeps the existing global credential; an empty string clears it.
+    pub fn update_sync_profile(
+        &self,
+        edit_config: impl FnOnce(&mut SyncConfigDto),
+        credential_update: Option<String>,
+    ) -> Result<(SyncConfigDto, SyncSecretsDto), SyncProfileUpdateError> {
+        use SyncProfileUpdateError::*;
+
+        let core = self.core_write();
+        let before = core
+            .load_sync_config()
+            .map_err(|error| LoadConfig(error.into()))?;
+        let before_secrets = core
+            .load_sync_secrets()
+            .map_err(|error| LoadSecrets(error.into()))?;
+        let mut config: SyncConfigDto = before.clone().into();
+        let old_url = profile_remote_url(&config).to_string();
+        edit_config(&mut config);
+        let new_url = profile_remote_url(&config);
+        let saved_credential = before_secrets.any_secret();
+        if credential_update.is_none()
+            && !new_url.is_empty()
+            && !same_remote_origin(&old_url, new_url)
+            && saved_credential.is_some()
+        {
+            return Err(CredentialRequiredForNewOrigin);
+        }
+        let after = config.clone().into();
+
+        let mut changed_secrets = None;
+        if let Some(credential) = credential_update {
+            let new_credential = (!credential.is_empty()).then_some(credential);
+            if saved_credential != new_credential {
+                let secrets = new_credential
+                    .map(crate::sync::SyncSecrets::from_secret)
+                    .unwrap_or_default();
+                // Do not publish a changed endpoint when its requested
+                // credential could not be saved.
+                core.save_sync_secrets(&secrets)
+                    .map_err(|error| SaveSecrets(error.into()))?;
+                changed_secrets = Some(secrets);
+            }
+        }
+        if before != after {
+            if let Err(config_error) = core.save_sync_config(&after) {
+                if changed_secrets.is_some() {
+                    if let Err(restore_error) = core.save_sync_secrets(&before_secrets) {
+                        return Err(RestoreSecretsAfterConfigError {
+                            config_error: config_error.into(),
+                            restore_error: restore_error.into(),
+                        });
+                    }
+                }
+                return Err(SaveConfig(config_error.into()));
+            }
+        }
+        Ok((config, changed_secrets.unwrap_or(before_secrets).into()))
     }
 
     /// 加载全局同步密钥（token 等）。
@@ -3149,6 +3242,61 @@ mod tests {
 
         let result = api.save_sync_config(config);
         assert!(result.unwrap());
+    }
+
+    #[test]
+    #[cfg(feature = "github-api")]
+    fn sync_profile_preserves_an_unchanged_credential_and_requires_one_for_a_new_origin() {
+        let dir = tempdir().unwrap();
+        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let remote = |url: &str| ProviderConfigDto::GitHttps {
+            remote_url: url.to_string(),
+            branch: "main".to_string(),
+            username: String::new(),
+        };
+        let update = |url: &str, credential: Option<String>| {
+            api.update_sync_profile(
+                |config| config.provider_config = Some(remote(url)),
+                credential,
+            )
+        };
+        update("https://git.example/first", Some("fixture-token".to_string())).unwrap();
+
+        let path = dir.path().join("app-meta/sync/secrets.local.json");
+        let original = serde_json::to_vec(&api.load_sync_secrets().unwrap()).unwrap();
+        // Write compact native JSON so any redundant atomic save is observable.
+        let native: crate::sync::SyncSecrets = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let compact = serde_json::to_vec(&native).unwrap();
+        std::fs::write(&path, &compact).unwrap();
+        update("https://git.example/second", None).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), compact);
+        assert_eq!(serde_json::to_vec(&api.load_sync_secrets().unwrap()).unwrap(), original);
+
+        assert!(matches!(
+            update("https://new.example/repo", None),
+            Err(SyncProfileUpdateError::CredentialRequiredForNewOrigin)
+        ));
+        assert_eq!(api.load_sync_config().unwrap().provider_config, Some(remote("https://git.example/second")));
+        update("https://new.example/repo", Some(String::new())).unwrap();
+        assert!(api.load_sync_secrets().unwrap().provider_secrets.is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "github-api")]
+    fn sync_profile_does_not_overwrite_an_undecodable_secret() {
+        let dir = tempdir().unwrap();
+        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let path = dir.path().join("app-meta/sync/secrets.local.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let invalid = br#"{"provider_secrets":{"type":"git_https","secret":42}}"#;
+        std::fs::write(&path, invalid).unwrap();
+
+        assert!(matches!(
+            api.update_sync_profile(|config| config.enabled = true, Some("replacement".to_string())),
+            Err(SyncProfileUpdateError::LoadSecrets(_))
+        ));
+        assert!(!api.load_sync_config().unwrap().enabled);
+        assert_eq!(std::fs::read(&path).unwrap().as_slice(), invalid);
     }
 
     /// `classify_starmap_committed_path` 区分真实画布、共享定义和库索引。

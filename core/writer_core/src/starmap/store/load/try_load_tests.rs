@@ -106,6 +106,7 @@ fn stale_reference_project_is_backfilled_from_instance() {
     let original = std::fs::read(&node_path).unwrap();
     let stale = StarMapReferenceIndex {
         schema_version: CURRENT_LIBRARY_SCHEMA_VERSION,
+        reconciled: true,
         nodes: vec![StarMapNodeReference {
             asset_id: "asset_shared".to_string(),
             starmap_id: starmap_id.to_string(),
@@ -141,6 +142,7 @@ fn stale_reference_asset_is_rebuilt_from_instance() {
     let original = std::fs::read(&node_path).unwrap();
     let stale = StarMapReferenceIndex {
         schema_version: CURRENT_LIBRARY_SCHEMA_VERSION,
+        reconciled: true,
         nodes: vec![StarMapNodeReference {
             asset_id: "asset_old".to_string(),
             starmap_id: starmap_id.to_string(),

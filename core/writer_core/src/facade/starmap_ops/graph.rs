@@ -1200,12 +1200,7 @@ impl super::super::WriterCore {
         )
     }
 
-    /// 创建子星图并写入宿主 Embed。
-    ///
-    /// 调用方在写任何文件前预生成 `child_starmap_id`、`embed_instance_id` 和
-    /// `journal_tx_id`，把子图 meta/index、宿主 Embed/graph meta 和 journal
-    /// 路径登记进同一个来源事务；这样回滚时宿主文件与子图 journal 一起撤销，
-    /// 不会留下 journal 恢复又补写宿主 Embed 的相反动作。
+    /// 独立 facade 入口使用子嵌入 journal 恢复，不依赖 API 的来源事务。
     pub fn create_starmap_child_embed_with_id(
         &self,
         host_starmap_id: &str,
@@ -1232,35 +1227,47 @@ impl super::super::WriterCore {
         );
         tx.prepare()?;
 
-        // Step 3: 用确定 ID 创建 child meta/index。
-        // 走 nested entry 创建路径：只登记 starmap_ids，不写 root_starmap_ids。
-        // 子星图身份在创建入口就是"嵌套"，正常一级列表不靠 Embed 关系过滤。
-        let child_meta = match crate::starmap::create_nested_starmap_with_id(
+        let (child_meta, created_embed) = self.stage_starmap_child_embed(
+            host_starmap_id,
+            child_starmap_id,
+            embed_instance_id,
+            None,
+            title,
+            position,
+            || tx.mark_child_created(),
+        )?;
+        let change_set = Self::child_embed_change_set(
+            &child_meta.starmap_id,
+            self.flush_starmap_store(host_starmap_id)?,
+        );
+        tx.mark_embed_added_with_changes(change_set.clone())?;
+        Ok((child_meta, created_embed, change_set, tx.tx_id().to_string()))
+    }
+
+    /// 创建子图并暂存宿主 Embed。调用方负责提供恢复边界，并在提交前 flush 宿主。
+    pub(crate) fn stage_starmap_child_embed(
+        &self,
+        host_starmap_id: &str,
+        child_starmap_id: &str,
+        embed_instance_id: &str,
+        library_entry_id: Option<&str>,
+        title: &str,
+        position: crate::starmap::types::StarMapPoint,
+        on_child_created: impl FnOnce() -> Result<()>,
+    ) -> Result<(crate::starmap::StarMapMeta, crate::starmap::types::StarMapEmbed)> {
+        let child_meta = crate::starmap::create_nested_starmap_with_asset_entry(
             &self.app_data_root,
             child_starmap_id,
             title,
             "",
             None,
-        ) {
-            Ok(meta) => meta,
-            Err(e) => {
-                // 创建失败：journal 保留在 Pending phase。来源事务回滚时会删除
-                // 已登记的 journal；直接调用 facade 时由启动恢复清理。
-                log::warn!(
-                    "create_starmap_child_embed: create_starmap_with_id failed, \
-                     journal retained at Pending tx_id={}: {}",
-                    tx.tx_id(),
-                    e
-                );
-                return Err(e);
-            }
-        };
-        tx.mark_child_created()?;
+            library_entry_id,
+        )?;
+        on_child_created()?;
 
-        // Step 4: 构造 Embed 并添加到宿主图（使用 journal 中预生成的 embed_instance_id）
         let now = crate::starmap::now_epoch();
         let embed = crate::starmap::types::StarMapEmbed {
-            instance_id: tx.embed_instance_id().to_string(),
+            instance_id: embed_instance_id.to_string(),
             target_starmap_id: child_meta.starmap_id.clone(),
             label: Some(title.to_string()),
             position,
@@ -1274,45 +1281,22 @@ impl super::super::WriterCore {
             updated_at: now,
         };
 
-        let created_embed = match self.add_starmap_embed(host_starmap_id, embed) {
-            Ok(embed) => embed,
-            Err(e) => {
-                // Embed 添加失败：journal 保留在 ChildCreated phase，
-                // 下次启动恢复时会补 Embed 或清理。
-                log::warn!(
-                    "create_starmap_child_embed: add_starmap_embed failed, \
-                     journal retained at ChildCreated tx_id={}: {}",
-                    tx.tx_id(),
-                    e
-                );
-                return Err(e);
-            }
-        };
+        let created_embed = self.add_starmap_embed(host_starmap_id, embed)?;
+        Ok((child_meta, created_embed))
+    }
 
-        // Step 5: flush host Store，确认 Embed 已落盘
-        let host_changed_paths = self.flush_starmap_store(host_starmap_id)?;
+    pub(crate) fn child_embed_change_set(
+        child_starmap_id: &str,
+        host_changed_paths: Vec<std::path::PathBuf>,
+    ) -> crate::storage::workspace_git::WorkspaceChangeSet {
+        use std::path::PathBuf;
 
-        // 构造 WorkspaceChangeSet：
-        // - child meta 路径 + starmap index 路径（create_starmap_with_id 写的）
-        // - host changed paths（add_starmap_embed + flush 写的真实文件路径）
-        let mut change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
-            .add_upsert(
-                std::path::PathBuf::from("starmaps")
-                    .join(format!("{}.meta.json", child_meta.starmap_id)),
-            )
-            .add_upsert(std::path::PathBuf::from("starmaps").join("index.json"));
-
-        for path in host_changed_paths {
-            change_set = change_set.add_upsert(path);
-        }
-
-        // 变更集随 EmbedAdded 一起持久化；恢复时直接复用，不重新猜测。
-        tx.mark_embed_added_with_changes(change_set.clone())?;
-
-        // 不 complete/cleanup journal——由调用方在 history 记录成功后 ack。
-        let tx_id = tx.tx_id().to_string();
-
-        Ok((child_meta, created_embed, change_set, tx_id))
+        host_changed_paths.into_iter().fold(
+            crate::storage::workspace_git::WorkspaceChangeSet::new()
+                .add_upsert(PathBuf::from(format!("starmaps/{child_starmap_id}.meta.json")))
+                .add_upsert(PathBuf::from("starmaps/index.json")),
+            |changes, path| changes.add_upsert(path),
+        )
     }
 
     pub fn find_starmap_references(

@@ -377,7 +377,7 @@ pub enum ChapterCommitOutcome {
 
 mod journal;
 mod publish;
-pub(crate) use journal::commit_chapter_with_guard;
+pub(crate) use journal::{commit_chapter_with_guard, prepare_chapter_commit};
 pub(crate) use journal::read_chapter_state;
 pub(crate) use journal::write_editor_conflict_material;
 pub(crate) use journal::{

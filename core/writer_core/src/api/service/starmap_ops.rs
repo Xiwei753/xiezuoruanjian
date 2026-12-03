@@ -369,9 +369,7 @@ impl WriterCoreApi {
 
     /// 原子组合操作：创建子星图并嵌入父图。
     ///
-    /// 调用 facade 的 `create_starmap_child_embed`，将领域类型转换为 DTO，
-    /// 更新搜索索引（对新创建的 starmap 和 embed 都做 Upsert），
-    /// 记录本地 Git history。
+    /// 来源事务负责子图、宿主 Embed、来源事件和本地 Git history 的恢复。
     pub fn create_starmap_child_embed(
         &self,
         host_starmap_id: &str,
@@ -383,28 +381,41 @@ impl WriterCoreApi {
         let child_starmap_id = format!("sm_{}", uuid::Uuid::new_v4());
         let embed_instance_id =
             crate::storage::journal::starmap_child_embed::new_embed_instance_id();
-        let journal_tx_id = crate::storage::journal::starmap_child_embed::new_journal_token();
+        // 整库迁移是独立的一次性初始化，子嵌入事务只备份自己改动的素材条目。
+        if !crate::starmap::library::has_library_objects(&self.app_data_root) {
+            crate::starmap::library::ensure_library_index(&self.app_data_root)?;
+        }
+        let library_entry_id = crate::starmap::library::new_entry_id();
         let contribution_transaction = self.begin_starmap_child_embed_contribution_transaction(
             host_starmap_id,
             &child_starmap_id,
             &embed_instance_id,
-            &journal_tx_id,
+            &library_entry_id,
         )?;
         let mut contribution_txn =
             StarmapStoreTransaction::from_transaction(self, contribution_transaction);
         contribution_txn.include_starmaps(&[host_starmap_id.to_string(), child_starmap_id.clone()]);
+        let core_position: crate::starmap::types::StarMapPoint = position.into();
+        contribution_txn.prepare_child_embed(
+            host_starmap_id,
+            &child_starmap_id,
+            &embed_instance_id,
+            &library_entry_id,
+            title,
+            core_position.clone(),
+        )?;
         let mut contribution_batch = self.begin_contribution_batch();
         self.register_starmap_before_write(host_starmap_id, None)?;
-        let core_position: crate::starmap::types::StarMapPoint = position.into();
-        let (starmap_meta, embed, change_set, tx_id) = self
+        let (starmap_meta, embed) = self
             .core_write()
-            .create_starmap_child_embed_with_id(
+            .stage_starmap_child_embed(
                 host_starmap_id,
                 &child_starmap_id,
                 &embed_instance_id,
-                &journal_tx_id,
+                Some(&library_entry_id),
                 title,
                 core_position,
+                || Ok(()),
             )
             .map_err(WriterError::from)?;
 
@@ -465,41 +476,15 @@ impl WriterCoreApi {
         )?;
 
         self.commit_contribution_batch(&mut contribution_batch)?;
-        self.finish_starmap_contribution_transaction(host_starmap_id, &mut contribution_txn)?;
-
-        // 对象、宿主 Embed 与来源事件都 durable 后才写 Git history；
-        // 只有 history 成功后才能 ack 子图 journal。history 失败时保留
-        // EmbedAdded journal，下次启动用同一 tx_id 幂等补记。
-        let pending = match self
-            .record_workspace_change_set_history(&change_set, "create_starmap_child_embed")
-        {
-            Ok(()) => {
-                if let Err(e) =
-                    crate::storage::journal::starmap_child_embed::ack_child_embed_history(
-                        &self.app_data_root,
-                        &tx_id,
-                    )
-                {
-                    log::warn!(
-                        "create_starmap_child_embed: ack_child_embed_history failed for \
-                             tx_id={}: {} — journal retained, will be recovered on next startup",
-                        tx_id,
-                        e
-                    );
-                }
-                false
-            }
-            Err(e) => {
-                log::warn!(
-                    "create_starmap_child_embed: record_workspace_change_set_history failed \
-                         for tx_id={}: {} — journal retained at EmbedAdded, will be recovered on \
-                         next startup",
-                    tx_id,
-                    e
-                );
-                true
-            }
-        };
+        let pending_paths = self.core_read().pending_starmap_flush_paths(host_starmap_id);
+        contribution_txn.prepare_paths(&pending_paths)?;
+        let host_changed_paths = self.core_write().flush_starmap_store(host_starmap_id)?;
+        let change_set = WriterCore::child_embed_change_set(&starmap_id, host_changed_paths)
+            .add_upsert(crate::starmap::library::library_entry_rel_path(&library_entry_id));
+        let git_layout = self.workspace_git_layout.read().map_err(|_| {
+            crate::Error::Io(std::io::Error::other("workspace Git layout lock poisoned"))
+        })?;
+        let pending = contribution_txn.commit_with_child_embed_history(&change_set, &git_layout)?;
         if let Err(error) = crate::storage::workspace_events::append_structure_event(
             &self.app_data_root,
             &starmap_meta.starmap_id,
@@ -953,19 +938,31 @@ impl WriterCoreApi {
     fn prepare_library_paths(
         &self,
         transaction: &mut crate::writing_stats::contribution_transaction::ContributionTransaction,
-        include_definitions: bool,
     ) -> ApiResult<()> {
-        let mut paths = vec![
+        transaction.prepare_paths(&[
             crate::starmap::library::library_index_abs_path(&self.app_data_root),
             crate::starmap::library::reference_index_abs_path(&self.app_data_root),
             // 归属条目/文件夹是独立对象文件：整目录登记回滚，避免新文件残留。
             crate::starmap::library::library_entries_dir(&self.app_data_root),
             crate::starmap::library::library_folders_dir(&self.app_data_root),
-        ];
-        if include_definitions {
-            paths.push(crate::starmap::library::library_dir(&self.app_data_root).join("nodes"));
+        ])?;
+        Ok(())
+    }
+
+    fn prepare_library_object_path(
+        &self,
+        transaction: &mut crate::writing_stats::contribution_transaction::ContributionTransaction,
+        object_path: std::path::PathBuf,
+    ) -> ApiResult<()> {
+        use crate::starmap::library;
+        if !library::has_library_objects(&self.app_data_root) {
+            // 旧聚合索引首次拆分会创建多份对象；保留该次迁移的回滚边界。
+            return self.prepare_library_paths(transaction);
         }
-        transaction.prepare_paths(&paths)?;
+        transaction.prepare_paths(&[
+            library::library_index_abs_path(&self.app_data_root),
+            object_path,
+        ])?;
         Ok(())
     }
 
@@ -997,15 +994,28 @@ impl WriterCoreApi {
         parent_folder_id: Option<String>,
         name: &str,
     ) -> ApiResult<String> {
+        use crate::starmap::library;
         let scope = Self::parse_library_scope(scope_json)?;
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        let folder_id = library::new_folder_id();
         let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
-        self.prepare_library_paths(&mut contribution_txn, false)?;
-        let folder = self
-            .core_write()
-            .create_starmap_library_folder(&scope, parent_folder_id, name)
-            .map_err(WriterError::from)?;
+        let folder = {
+            let _core = self.core_write();
+            self.prepare_library_object_path(
+                &mut contribution_txn,
+                library::library_folder_abs_path(&self.app_data_root, &folder_id),
+            )?;
+            let index = library::ensure_library_index(&self.app_data_root)?;
+            library::create_folder_in_index(
+                &self.app_data_root,
+                index,
+                folder_id,
+                &scope,
+                parent_folder_id,
+                name,
+            )?
+        };
         let change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
             .add_upsert(crate::starmap::library::library_folder_rel_path(
                 &folder.folder_id,
@@ -1025,15 +1035,33 @@ impl WriterCoreApi {
         scope_json: &str,
         parent_folder_id: Option<String>,
     ) -> ApiResult<String> {
+        use crate::starmap::library;
         let scope = Self::parse_library_scope(scope_json)?;
+        // 回滚只登记一个对象文件，调用方传入的标识不能变成任意路径。
+        if !std::path::Path::new(entry_id)
+            .file_name()
+            .is_some_and(|name| name == std::ffi::OsStr::new(entry_id))
+        {
+            return Err(WriterError::Other(format!("invalid library entry ID: {entry_id}")));
+        }
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
-        self.prepare_library_paths(&mut contribution_txn, false)?;
-        let entry = self
-            .core_write()
-            .move_starmap_library_entry(entry_id, &scope, parent_folder_id)
-            .map_err(WriterError::from)?;
+        let entry = {
+            let _core = self.core_write();
+            self.prepare_library_object_path(
+                &mut contribution_txn,
+                library::library_entry_abs_path(&self.app_data_root, entry_id),
+            )?;
+            let index = library::ensure_library_index(&self.app_data_root)?;
+            library::move_entry_in_index(
+                &self.app_data_root,
+                index,
+                entry_id,
+                &scope,
+                parent_folder_id,
+            )?
+        };
         let change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
             .add_upsert(crate::starmap::library::library_entry_rel_path(
                 &entry.entry_id,
@@ -1393,7 +1421,7 @@ impl WriterCoreApi {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
-        self.prepare_library_paths(&mut contribution_txn, false)?;
+        self.prepare_library_paths(&mut contribution_txn)?;
         let definition_rel = crate::starmap::library::node_definition_rel_path(&target.asset_id);
         contribution_txn.prepare_paths(&[self.app_data_root.join(&definition_rel)])?;
         self.core_write()
@@ -3660,74 +3688,27 @@ impl WriterCoreApi {
         starmap_id: &str,
         node_id: &str,
     ) -> ApiResult<Vec<(String, String)>> {
-        let bindings = match crate::starmap::library::instance_asset_bindings_for_starmap(
-            &self.app_data_root,
-            starmap_id,
-        ) {
-            Ok(bindings) => bindings,
-            Err(error) => {
-                log::warn!(
-                    "shared node bindings unreadable for {starmap_id}, rebuilding references: {error}"
-                );
-                crate::starmap::library::rebuild_reference_index(&self.app_data_root)
-                    .map_err(WriterError::from)?;
-                crate::starmap::library::instance_asset_bindings_for_starmap(
-                    &self.app_data_root,
-                    starmap_id,
-                )
-                .map_err(WriterError::from)?
-            }
+        use crate::starmap::library;
+        let source = |record: &crate::starmap::types::StarMapNodeReference| {
+            record.starmap_id == starmap_id && record.instance_id == node_id
         };
-        let asset_id = bindings
-            .into_iter()
-            .find(|(instance_id, _)| instance_id == node_id)
-            .map(|(_, asset_id)| asset_id)
-            .unwrap_or_else(|| node_id.to_string());
-        let mut instances = match crate::starmap::library::instances_for_asset(
-            &self.app_data_root,
-            &asset_id,
-        ) {
-            Ok(instances) => instances,
-            Err(error) => {
-                log::warn!(
-                    "shared node references unreadable for {asset_id}, rebuilding references: {error}"
-                );
-                crate::starmap::library::rebuild_reference_index(&self.app_data_root)
-                    .map_err(WriterError::from)?;
-                crate::starmap::library::instances_for_asset(&self.app_data_root, &asset_id)
-                    .map_err(WriterError::from)?
-            }
-        }
-        .into_iter()
-        .map(|instance| (instance.starmap_id, instance.instance_id))
-        .collect::<Vec<_>>();
-        if !instances
+        let index = library::load_reference_index_when(&self.app_data_root, |index| {
+            index.nodes.iter().any(source)
+        })?;
+        let asset_id = &index
+            .nodes
             .iter()
-            .any(|(owner, instance)| owner == starmap_id && instance == node_id)
-        {
-            // 索引缺失或陈旧时同样会表现为“找不到来源实例”。重建后再失败
-            // 说明画布实例文件本身不一致，必须中止共享内容写入，避免其它
-            // 画布静默缺少本次变更事件。
-            log::warn!(
-                "shared node source {starmap_id}/{node_id} absent from references, rebuilding"
-            );
-            crate::starmap::library::rebuild_reference_index(&self.app_data_root)
-                .map_err(WriterError::from)?;
-            instances =
-                crate::starmap::library::instances_for_asset(&self.app_data_root, &asset_id)
-                    .map_err(WriterError::from)?
-                    .into_iter()
-                    .map(|instance| (instance.starmap_id, instance.instance_id))
-                    .collect();
-            if !instances
-                .iter()
-                .any(|(owner, instance)| owner == starmap_id && instance == node_id)
-            {
-                return Err(WriterError::Other(format!(
-                    "shared node source {starmap_id}/{node_id} missing after rebuilding references"
-                )));
-            }
-        }
+            .find(|record| source(record))
+            .ok_or_else(|| WriterError::Other(format!(
+                "shared node source {starmap_id}/{node_id} missing after rebuilding references"
+            )))?
+            .asset_id;
+        let mut instances = index
+            .nodes
+            .iter()
+            .filter(|record| &record.asset_id == asset_id)
+            .map(|record| (record.starmap_id.clone(), record.instance_id.clone()))
+            .collect::<Vec<_>>();
         instances.sort();
         instances.dedup();
         Ok(instances)

@@ -39,6 +39,21 @@ pub(crate) enum SyncProfileError {
     SetOverride(String),
 }
 
+pub(crate) struct SyncProfileDraft {
+    pub(crate) url: String,
+    pub(crate) branch: String,
+    pub(crate) username: String,
+    pub(crate) auto_sync: bool,
+    pub(crate) interval_seconds: u32,
+    pub(crate) token: String,
+    pub(crate) remove_token: bool,
+}
+
+fn profile_error_text(error: &writer_core::api::error::WriterError) -> String {
+    let key = crate::backend::message_key_mapper::resolve_message_key(error.message_key());
+    format!("{key} ({})", error.code())
+}
+
 impl SyncProfileError {
     pub(crate) fn summary_key(&self) -> &'static str {
         match self {
@@ -103,16 +118,15 @@ pub mod qobject {
     }
 
     extern "RustQt" {
-        // Issue #1072：19 个属性全部显式声明 READ/WRITE/NOTIFY，属性名与
-        // 信号名沿用迁移前的 snake_case，QML 侧不用改。
+        // 配置属性只暴露已保存值；保存设置统一走 save_sync_config。
         #[qobject]
-        #[qproperty(bool, sync_enabled, READ = sync_enabled, WRITE = set_sync_enabled, NOTIFY = sync_config_changed)]
-        #[qproperty(QString, sync_backend_type, READ = sync_backend_type, WRITE = set_sync_backend_type, NOTIFY = sync_config_changed)]
-        #[qproperty(QString, sync_remote_url, READ = sync_remote_url, WRITE = set_sync_remote_url, NOTIFY = sync_config_changed)]
-        #[qproperty(QString, sync_branch, READ = sync_branch, WRITE = set_sync_branch, NOTIFY = sync_config_changed)]
-        #[qproperty(bool, sync_auto_sync, READ = sync_auto_sync, WRITE = set_sync_auto_sync, NOTIFY = sync_config_changed)]
-        #[qproperty(u32, sync_interval, READ = sync_interval, WRITE = set_sync_interval, NOTIFY = sync_config_changed)]
-        #[qproperty(QString, sync_username, READ = sync_username, WRITE = set_sync_username, NOTIFY = sync_config_changed)]
+        #[qproperty(bool, sync_enabled, READ = sync_enabled, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_backend_type, READ = sync_backend_type, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_remote_url, READ = sync_remote_url, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_branch, READ = sync_branch, NOTIFY = sync_config_changed)]
+        #[qproperty(bool, sync_auto_sync, READ = sync_auto_sync, NOTIFY = sync_config_changed)]
+        #[qproperty(u32, sync_interval, READ = sync_interval, NOTIFY = sync_config_changed)]
+        #[qproperty(QString, sync_username, READ = sync_username, NOTIFY = sync_config_changed)]
         #[qproperty(bool, has_sync_token, READ = has_sync_token, NOTIFY = sync_config_changed)]
         #[qproperty(QString, sync_operation_state, READ = sync_operation_state, NOTIFY = sync_action_completed)]
         #[qproperty(QString, last_sync_report, READ = last_sync_report, NOTIFY = sync_status_changed)]
@@ -149,13 +163,6 @@ pub mod qobject {
 
         // WRITE 属性对应的 setter 也必须在 bridge 里声明，CXX-Qt 才会生成
         // 可写的 Q_PROPERTY；实现里转发给业务层的同名方法。
-        fn set_sync_enabled(self: Pin<&mut SyncBackend>, value: bool);
-        fn set_sync_backend_type(self: Pin<&mut SyncBackend>, value: QString);
-        fn set_sync_remote_url(self: Pin<&mut SyncBackend>, value: QString);
-        fn set_sync_branch(self: Pin<&mut SyncBackend>, value: QString);
-        fn set_sync_auto_sync(self: Pin<&mut SyncBackend>, value: bool);
-        fn set_sync_interval(self: Pin<&mut SyncBackend>, value: u32);
-        fn set_sync_username(self: Pin<&mut SyncBackend>, value: QString);
         fn set_sync_status(self: Pin<&mut SyncBackend>, value: QString);
 
         #[qsignal]
@@ -170,11 +177,18 @@ pub mod qobject {
         fn sync_conflicts_changed(self: Pin<&mut SyncBackend>);
 
         #[qinvokable]
-        fn set_sync_token(self: Pin<&mut SyncBackend>, token: QString);
+        fn load_sync_config(self: Pin<&mut SyncBackend>) -> bool;
         #[qinvokable]
-        fn load_sync_config(self: Pin<&mut SyncBackend>);
-        #[qinvokable]
-        fn save_sync_config(self: Pin<&mut SyncBackend>) -> bool;
+        fn save_sync_config(
+            self: Pin<&mut SyncBackend>,
+            url: QString,
+            branch: QString,
+            username: QString,
+            auto_sync: bool,
+            interval_seconds: u32,
+            token: QString,
+            remove_token: bool,
+        ) -> bool;
         #[qinvokable]
         fn perform_sync_dry_run(self: Pin<&mut SyncBackend>) -> QString;
         #[qinvokable]
@@ -380,11 +394,6 @@ impl SyncBackendRust {
     fn sync_enabled(&self) -> bool {
         self.snap().sync_enabled
     }
-    fn set_sync_enabled(&mut self, val: bool) {
-        if self.with_app_mut(|app| app.set_sync_enabled(val)).is_ok() {
-            self.sync_config_changed_pending.set(true);
-        }
-    }
 
     fn log_sync_operation_terminal(&self, operation_id: &str, source: &str, action_result: &str) {
         let Ok(state) = serde_json::from_str::<serde_json::Value>(action_result) else {
@@ -471,59 +480,23 @@ impl SyncBackendRust {
         self.with_app(|app| app.sync_backend_type())
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn set_sync_backend_type(&mut self, val: QString) {
-        if self
-            .with_app_mut(|app| app.set_sync_backend_type(val))
-            .is_ok()
-        {
-            self.sync_config_changed_pending.set(true);
-        }
-    }
     fn sync_remote_url(&self) -> QString {
         self.with_app(|app| app.sync_remote_url())
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn set_sync_remote_url(&mut self, val: QString) {
-        if self
-            .with_app_mut(|app| app.set_sync_remote_url(val))
-            .is_ok()
-        {
-            self.sync_config_changed_pending.set(true);
-        }
     }
     fn sync_branch(&self) -> QString {
         self.with_app(|app| app.sync_branch())
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn set_sync_branch(&mut self, val: QString) {
-        if self.with_app_mut(|app| app.set_sync_branch(val)).is_ok() {
-            self.sync_config_changed_pending.set(true);
-        }
-    }
     fn sync_auto_sync(&self) -> bool {
         self.snap().sync_auto_sync
-    }
-    fn set_sync_auto_sync(&mut self, val: bool) {
-        if self.with_app_mut(|app| app.set_sync_auto_sync(val)).is_ok() {
-            self.sync_config_changed_pending.set(true);
-        }
     }
     fn sync_interval(&self) -> u32 {
         self.snap().sync_interval
     }
-    fn set_sync_interval(&mut self, val: u32) {
-        if self.with_app_mut(|app| app.set_sync_interval(val)).is_ok() {
-            self.sync_config_changed_pending.set(true);
-        }
-    }
     fn sync_username(&self) -> QString {
         self.with_app(|app| app.sync_username())
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
-    }
-    fn set_sync_username(&mut self, val: QString) {
-        if self.with_app_mut(|app| app.set_sync_username(val)).is_ok() {
-            self.sync_config_changed_pending.set(true);
-        }
     }
     fn has_sync_token(&self) -> bool {
         self.snap().has_sync_token
@@ -577,19 +550,15 @@ impl SyncBackendRust {
         self.with_app(|app| app.sync_block_reason())
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
-    fn set_sync_token(&mut self, token: QString) {
-        if self.with_app_mut(|app| app.set_sync_token(token)).is_ok() {
-            self.sync_config_changed_pending.set(true);
-        }
-    }
-    fn load_sync_config(&mut self) {
+    fn load_sync_config(&mut self) -> bool {
         // Issue #782 评论 5855709706：重新加载配置只刷新配置字段（sync_config_changed），
         // 不把"重新读取同一份配置"等同于"同步状态发生变化"。只有当 restore_sync_status_from_runtime
         // 真的修正了状态时才发 sync_status_changed。
         let prev_status = self
             .with_app(|app| app.sync_status().to_string())
             .unwrap_or_default();
-        if self.with_app_mut(|app| app.load_sync_config()).is_ok() {
+        let result = self.with_app_mut(|app| app.load_sync_config());
+        if result.is_ok() {
             self.sync_config_changed_pending.set(true);
             let new_status = self
                 .with_app(|app| app.sync_status().to_string())
@@ -601,11 +570,13 @@ impl SyncBackendRust {
         // Issue #762 评论 5828791004：工作区打开 / load sync config 后也刷新一次冲突状态，
         // 不能让应用刚启动时 sync_conflict_count 永远先是 0，直到用户手动同步或 resolve 才更新。
         self.refresh_sync_conflict_state();
+        matches!(result, Ok(true))
     }
-    fn save_sync_config(&mut self) -> bool {
-        let result = self.with_app_mut(|app| app.save_sync_config());
-        if result.is_ok() {
+    fn save_sync_config(&mut self, draft: SyncProfileDraft) -> bool {
+        let result = self.with_app_mut(|app| app.save_sync_config(draft));
+        if matches!(result, Ok(true)) {
             self.sync_config_changed_pending.set(true);
+            self.sync_status_changed_pending.set(true);
         }
         match result {
             Ok(r) => r,
@@ -1087,19 +1058,9 @@ impl AppBackend {
         self.current_sync_status = "configured_not_tested".to_string();
     }
 
-    // AppBackend::set_sync_enabled
-    pub(crate) fn set_sync_enabled(&mut self, val: bool) {
-        self.current_sync_enabled = val;
-    }
-
     // AppBackend::sync_backend_type
     pub(crate) fn sync_backend_type(&self) -> QString {
         self.current_sync_backend_type.clone().into()
-    }
-
-    // AppBackend::set_sync_backend_type
-    pub(crate) fn set_sync_backend_type(&mut self, val: QString) {
-        self.current_sync_backend_type = val.to_string();
     }
 
     // AppBackend::sync_remote_url
@@ -1107,39 +1068,14 @@ impl AppBackend {
         self.current_sync_remote_url.clone().into()
     }
 
-    // AppBackend::set_sync_remote_url
-    pub(crate) fn set_sync_remote_url(&mut self, val: QString) {
-        self.current_sync_remote_url = val.to_string();
-    }
-
     // AppBackend::sync_branch
     pub(crate) fn sync_branch(&self) -> QString {
         self.current_sync_branch.clone().into()
     }
 
-    // AppBackend::set_sync_branch
-    pub(crate) fn set_sync_branch(&mut self, val: QString) {
-        self.current_sync_branch = val.to_string();
-    }
-
-    // AppBackend::set_sync_auto_sync
-    pub(crate) fn set_sync_auto_sync(&mut self, val: bool) {
-        self.current_sync_auto_sync = val;
-    }
-
-    // AppBackend::set_sync_interval
-    pub(crate) fn set_sync_interval(&mut self, val: u32) {
-        self.current_sync_interval = val;
-    }
-
     // AppBackend::sync_username
     pub(crate) fn sync_username(&self) -> QString {
         self.current_sync_username.clone().into()
-    }
-
-    // AppBackend::set_sync_username
-    pub(crate) fn set_sync_username(&mut self, val: QString) {
-        self.current_sync_username = val.to_string();
     }
 
     // AppBackend::sync_block_reason
@@ -1160,11 +1096,6 @@ impl AppBackend {
         }
 
         "".into()
-    }
-
-    // AppBackend::set_sync_token
-    pub(crate) fn set_sync_token(&mut self, val: QString) {
-        self.current_sync_token = val.to_string();
     }
 
     // AppBackend::sync_chapter_changes_json
@@ -1484,277 +1415,185 @@ impl AppBackend {
         op_id.into()
     }
 
-    // AppBackend::load_sync_config
-    pub(crate) fn load_sync_config(&mut self) {
-        self.debug_log("sync", "load_sync_config_start", "");
-        if let Some(api) = self.core_api() {
-            let config_opt = api.load_sync_config().ok();
-            // Issue #645：token 从 provider_secrets → ProviderSecretsDto::GitHub 提取。
-            let token_opt = api
-                .load_sync_secrets()
-                .ok()
-                .and_then(|s| s.provider_secrets)
-                .map(|ps| match ps {
-                    writer_core::api::types::ProviderSecretsDto::GitHub { token } => token,
-                    writer_core::api::types::ProviderSecretsDto::GitHttps { secret } => secret,
-                });
-            if let Some(config) = config_opt {
-                self.current_sync_enabled = config.enabled;
-                self.current_sync_backend_type = config.active_provider.clone();
-                // Issue #990：兼容旧 GitHub 配置与新的通用 Git HTTPS 配置。
-                let (sync_remote_url, sync_branch, sync_username) = match &config.provider_config {
-                    Some(writer_core::api::types::ProviderConfigDto::GitHub {
-                        remote_url,
-                        branch,
-                        username,
-                        ..
-                    }) => (remote_url.clone(), branch.clone(), username.clone()),
-                    Some(writer_core::api::types::ProviderConfigDto::GitHttps {
-                        remote_url,
-                        branch,
-                        username,
-                    }) => (remote_url.clone(), branch.clone(), username.clone()),
-                    None => (String::new(), String::new(), String::new()),
-                };
-                self.current_sync_remote_url = sync_remote_url;
-                self.current_sync_branch = if sync_branch.is_empty() {
-                    "main".to_string()
-                } else {
-                    sync_branch
-                };
-                self.current_sync_auto_sync = config.auto_sync;
-                self.current_sync_interval = config.sync_interval_seconds;
-                self.current_sync_username = sync_username;
-            } else {
-                self.current_sync_enabled = false;
-                self.current_sync_remote_url = "".to_string();
-                self.current_sync_branch = "main".to_string();
-                self.current_sync_token = "".to_string();
-            }
-            if let Some(t) = token_opt {
-                self.current_sync_token = t;
-            } else {
-                self.current_sync_token = "".to_string();
-            }
-            self.restore_sync_status_from_runtime();
-            let token_present = !self.current_sync_token.is_empty();
-            let masked_url = mask_sync_error(&self.current_sync_remote_url);
-            self.debug_log(
-                "sync",
-                "load_sync_config_success",
-                &format!(
-                    "enabled={}, remote_url={}, branch={}, token_present={}",
-                    self.current_sync_enabled, masked_url, self.current_sync_branch, token_present
-                ),
-            );
-        } else {
-            self.current_sync_branch = "main".to_string();
+    pub(crate) fn load_sync_config(&mut self) -> bool {
+        let Some(api) = self.core_api() else {
             self.current_sync_status = "no_workspace".to_string();
-            self.debug_warn("sync", "load_sync_config_failed", "core_not_initialized");
+            return false;
+        };
+        let profile = api
+            .load_sync_config()
+            .map_err(|error| ("error.load_sync_config_failed", error))
+            .and_then(|config| {
+                api.load_sync_secrets()
+                    .map(|secrets| (config, secrets))
+                    .map_err(|error| ("error.load_sync_secrets_failed", error))
+            });
+        match profile {
+            Ok((config, secrets)) => {
+                self.apply_sync_profile(config, secrets);
+                true
+            }
+            Err((key, error)) => {
+                self.current_sync_enabled = false;
+                self.current_sync_auto_sync = false;
+                self.current_sync_remote_url.clear();
+                self.current_sync_username.clear();
+                self.current_sync_token.clear();
+                self.current_sync_branch = "main".to_string();
+                self.current_sync_interval = 300;
+                self.current_sync_status = "error".to_string();
+                self.report_sync_profile_result("load_config", key, Some(profile_error_text(&error)));
+                false
+            }
         }
     }
 
-    // AppBackend::save_sync_config
-    pub(crate) fn save_sync_config(&mut self) -> bool {
-        self.debug_log("sync", "save_sync_config_start", "");
-        let mut error_state: Option<writer_core::api::SyncOperationStateDto> = None;
-        if let Some(api) = self.core_api() {
-            let net = crate::backend::app_backend::current_network_state();
-            // Issue #990：通用 Git HTTPS 配置；GitHub 由 Core 自动选择 Git/API。
-            let mut c = api
-                .load_sync_config()
-                .unwrap_or(writer_core::api::types::SyncConfigDto {
-                    enabled: false,
-                    active_provider: "git_https".to_string(),
-                    provider_config: Some(writer_core::api::types::ProviderConfigDto::GitHttps {
-                        remote_url: "".to_string(),
-                        branch: "main".to_string(),
-                        username: "".to_string(),
-                    }),
-                    auto_sync: false,
-                    sync_interval_seconds: 300,
-                    has_network_permission: net.is_connected,
-                    has_network_state_permission: true,
-                });
-
-            let raw_url = self.current_sync_remote_url.clone();
-            let parsed = writer_core::sync::sanitize_remote_url(&raw_url);
-
-            c.enabled = self.current_sync_enabled;
-            c.active_provider = match self.current_sync_backend_type.as_str() {
-                "webdav" | "s3" | "local_folder" | "git" | "git_https" => {
-                    self.current_sync_backend_type.clone()
-                }
-                _ => "git_https".to_string(),
-            };
-            let new_branch = if self.current_sync_branch.is_empty() {
-                "main".to_string()
-            } else {
-                self.current_sync_branch.clone()
-            };
-            let mut new_username = self.current_sync_username.clone();
-            if let Some(ref extracted_user) = parsed.extracted_username {
-                if new_username.is_empty() {
-                    new_username = extracted_user.clone();
-                }
+    fn apply_sync_profile(
+        &mut self,
+        config: writer_core::api::types::SyncConfigDto,
+        secrets: writer_core::api::types::SyncSecretsDto,
+    ) {
+        use writer_core::api::types::{ProviderConfigDto, ProviderSecretsDto};
+        let (url, branch, username) = match config.provider_config {
+            Some(ProviderConfigDto::GitHub { remote_url, branch, username, .. })
+            | Some(ProviderConfigDto::GitHttps { remote_url, branch, username }) => {
+                (remote_url, branch, username)
             }
-            // Issue #990：远端地址、分支、用户名统一写入通用 Git HTTPS 配置。
-            c.provider_config = Some(writer_core::api::types::ProviderConfigDto::GitHttps {
-                remote_url: parsed.sanitized_url.clone(),
-                branch: new_branch,
-                username: new_username,
-            });
-            c.auto_sync = self.current_sync_auto_sync;
-            c.sync_interval_seconds = self.current_sync_interval;
-
-            // Issue #990：密码/访问令牌统一写入通用 Git HTTPS 密钥。
-            let mut s =
-                api.load_sync_secrets()
-                    .unwrap_or(writer_core::api::types::SyncSecretsDto {
-                        provider_secrets: None,
-                    });
-            let new_token = if let Some(ref extracted_token) = parsed.extracted_token {
-                Some(extracted_token.clone())
-            } else if self.current_sync_token.is_empty() {
-                None
-            } else {
-                Some(self.current_sync_token.clone())
-            };
-            s.provider_secrets = new_token
-                .map(|secret| writer_core::api::types::ProviderSecretsDto::GitHttps { secret });
-
-            let config_result = api.save_sync_config(c);
-            let config_envelope = match config_result {
-                Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
-                    data,
-                    vec!["sync_config.json".to_string()],
-                    vec![writer_core::api::ChangedEntityDto {
-                        entity_type: "SyncConfigSaved".to_string(),
-                        entity_id: None,
-                    }],
-                ),
-                Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
-            };
-            if !config_envelope.success {
-                let error_code = config_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
-                let message_key = config_envelope.message_key.as_deref().unwrap_or("");
-                let resolved_key = if !message_key.is_empty() {
-                    crate::backend::message_key_mapper::resolve_message_key(message_key).to_string()
-                } else {
-                    "error.other".to_string()
-                };
-                error_state = Some(writer_core::api::SyncOperationStateDto {
-                    operation_id: String::new(),
-                    operation_kind: "save_config".to_string(),
-                    status_code: "error".to_string(),
-                    phase_key: None,
-                    summary_key: Some("error.save_sync_config_failed".to_string()),
-                    summary_args: std::collections::HashMap::new(),
-                    current_target: None,
-                    finished_targets: 0,
-                    total_targets: 0,
-                    counts: writer_core::api::SyncOperationCountsDto::default(),
-                    local_content_changed: false,
-                    raw_error: Some(format!("{} ({})", resolved_key, error_code)),
-                });
-            } else {
-                let secrets_result = api.save_sync_secrets(s);
-                let secrets_envelope = match secrets_result {
-                    Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
-                        data,
-                        vec!["sync_secrets.local.json".to_string()],
-                        vec![writer_core::api::ChangedEntityDto {
-                            entity_type: "SyncConfigSaved".to_string(),
-                            entity_id: None,
-                        }],
-                    ),
-                    Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
-                };
-                if !secrets_envelope.success {
-                    let error_code = secrets_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
-                    let message_key = secrets_envelope.message_key.as_deref().unwrap_or("");
-                    let resolved_key = if !message_key.is_empty() {
-                        crate::backend::message_key_mapper::resolve_message_key(message_key)
-                            .to_string()
-                    } else {
-                        "error.other".to_string()
-                    };
-                    error_state = Some(writer_core::api::SyncOperationStateDto {
-                        operation_id: String::new(),
-                        operation_kind: "save_config".to_string(),
-                        status_code: "error".to_string(),
-                        phase_key: None,
-                        summary_key: Some("error.save_sync_secrets_failed".to_string()),
-                        summary_args: std::collections::HashMap::new(),
-                        current_target: None,
-                        finished_targets: 0,
-                        total_targets: 0,
-                        counts: writer_core::api::SyncOperationCountsDto::default(),
-                        local_content_changed: false,
-                        raw_error: Some(format!("{} ({})", resolved_key, error_code)),
-                    });
-                }
-            }
-        } else {
-            error_state = Some(writer_core::api::SyncOperationStateDto {
-                operation_id: String::new(),
-                operation_kind: "save_config".to_string(),
-                status_code: "error".to_string(),
-                phase_key: None,
-                summary_key: Some("error.core_not_initialized".to_string()),
-                summary_args: std::collections::HashMap::new(),
-                current_target: None,
-                finished_targets: 0,
-                total_targets: 0,
-                counts: writer_core::api::SyncOperationCountsDto::default(),
-                local_content_changed: false,
-                raw_error: None,
-            });
-        }
-
-        if let Some(state) = error_state {
-            let msg = format!(
-                "{}: {}",
-                state.summary_key.as_deref().unwrap_or("error.other"),
-                state.raw_error.as_deref().unwrap_or("")
-            );
-            self.set_error(&msg);
-            self.current_sync_operation_state = serde_json::to_string(&state).unwrap_or_default();
-            self.debug_error("sync", "save_sync_config_failed", &msg);
-            return false;
-        }
-
-        // Issue #782 评论 5855913889：保存成功后不再调用旧的 refresh_sync_status_from_config
-        // 无条件把状态写成 configured_not_tested。改走同一套 restore_sync_status_from_runtime
-        // 规则：如果本次保存明确关闭同步或清空远端，落到 not_configured；配置仍有效且有
-        // 同步历史则恢复真实 overall_status；没有历史才 configured_not_tested。
+            None => (String::new(), String::new(), String::new()),
+        };
+        self.current_sync_enabled = config.enabled;
+        self.current_sync_backend_type = config.active_provider;
+        self.current_sync_remote_url = url;
+        self.current_sync_branch = if branch.is_empty() { "main".to_string() } else { branch };
+        self.current_sync_username = username;
+        self.current_sync_auto_sync = config.auto_sync;
+        self.current_sync_interval = config.sync_interval_seconds;
+        self.current_sync_token = match secrets.provider_secrets {
+            Some(ProviderSecretsDto::GitHub { token }) => token,
+            Some(ProviderSecretsDto::GitHttps { secret }) => secret,
+            None => String::new(),
+        };
         self.restore_sync_status_from_runtime();
+    }
+
+    pub(crate) fn save_sync_config(&mut self, draft: SyncProfileDraft) -> bool {
+        use writer_core::api::sync_api::SyncProfileUpdateError::*;
+        use writer_core::api::types::ProviderConfigDto;
+
+        let Some(api) = self.core_api() else {
+            self.report_sync_profile_result("save_config", "error.core_not_initialized", None);
+            return false;
+        };
+
+        let parsed = writer_core::sync::sanitize_remote_url(&draft.url);
+        let username = if draft.username.is_empty() {
+            parsed.extracted_username.unwrap_or_default()
+        } else {
+            draft.username
+        };
+        let credential_update = if draft.remove_token {
+            Some(String::new())
+        } else if !draft.token.is_empty() {
+            Some(draft.token)
+        } else {
+            parsed.extracted_token.filter(|token| !token.is_empty())
+        };
+
+        let result = api.update_sync_profile(
+            |config| {
+                config.enabled = true;
+                config.auto_sync = draft.auto_sync;
+                config.sync_interval_seconds = draft.interval_seconds;
+                let branch = if draft.branch.is_empty() {
+                    "main".to_string()
+                } else {
+                    draft.branch
+                };
+                let remote_url = parsed.sanitized_url;
+                match &mut config.provider_config {
+                    // Keep an existing GitHub route (including its transport) for
+                    // edits to the same endpoint. New endpoints use Git HTTPS.
+                    Some(ProviderConfigDto::GitHub {
+                        remote_url: current_url,
+                        branch: current_branch,
+                        username: current_username,
+                        ..
+                    })
+                    | Some(ProviderConfigDto::GitHttps {
+                        remote_url: current_url,
+                        branch: current_branch,
+                        username: current_username,
+                    }) if *current_url == remote_url => {
+                        if !current_branch.is_empty() || branch != "main" {
+                            *current_branch = branch;
+                        }
+                        *current_username = username;
+                    }
+                    provider => {
+                        config.active_provider = "git_https".to_string();
+                        *provider = Some(ProviderConfigDto::GitHttps { remote_url, branch, username });
+                    }
+                }
+            },
+            credential_update,
+        );
+
+        match result {
+            Ok((config, secrets)) => {
+                self.apply_sync_profile(config, secrets);
+                self.report_sync_profile_result("save_config", "sync.result.save_config_success", None);
+                true
+            }
+            Err(error) => {
+                let (key, detail) = match error {
+                    LoadConfig(error) => ("error.load_sync_config_failed", profile_error_text(&error)),
+                    LoadSecrets(error) => ("error.load_sync_secrets_failed", profile_error_text(&error)),
+                    SaveConfig(error) => ("error.save_sync_config_failed", profile_error_text(&error)),
+                    SaveSecrets(error) => ("error.save_sync_secrets_failed", profile_error_text(&error)),
+                    CredentialRequiredForNewOrigin => {
+                        self.report_sync_profile_result(
+                            "save_config",
+                            "error.sync_credential_required_for_new_origin",
+                            None,
+                        );
+                        return false;
+                    }
+                    RestoreSecretsAfterConfigError { config_error, restore_error } => (
+                        "error.restore_sync_secrets_failed",
+                        format!("{}; {}", profile_error_text(&config_error), profile_error_text(&restore_error)),
+                    ),
+                };
+                self.report_sync_profile_result("save_config", key, Some(detail));
+                false
+            }
+        }
+    }
+
+    fn report_sync_profile_result(&mut self, kind: &str, key: &str, detail: Option<String>) {
+        let success = key == "sync.result.save_config_success";
+        if !success {
+            let message = match detail.as_deref() {
+                Some(detail) => format!("{key}: {detail}"),
+                None => key.to_string(),
+            };
+            self.set_error(&message);
+            self.debug_error("sync", "sync_profile_failed", &message);
+        }
         let state = writer_core::api::SyncOperationStateDto {
             operation_id: String::new(),
-            operation_kind: "save_config".to_string(),
-            status_code: "success".to_string(),
+            operation_kind: kind.to_string(),
+            status_code: if success { "success" } else { "error" }.to_string(),
             phase_key: None,
-            summary_key: Some("sync.result.save_config_success".to_string()),
+            summary_key: Some(key.to_string()),
             summary_args: std::collections::HashMap::new(),
             current_target: None,
             finished_targets: 0,
             total_targets: 0,
             counts: writer_core::api::SyncOperationCountsDto::default(),
             local_content_changed: false,
-            raw_error: None,
+            raw_error: detail,
         };
         self.current_sync_operation_state = serde_json::to_string(&state).unwrap_or_default();
-        let token_present = !self.current_sync_token.is_empty();
-        let masked_url = mask_sync_error(&self.current_sync_remote_url);
-        self.debug_log(
-            "sync",
-            "save_sync_config_success",
-            &format!(
-                "enabled={}, remote_url={}, branch={}, token_present={}",
-                self.current_sync_enabled, masked_url, self.current_sync_branch, token_present
-            ),
-        );
-        true
     }
 }
 
@@ -1951,64 +1790,37 @@ impl qobject::SyncBackend {
         self.rust().sync_conflict_count()
     }
 
-    fn set_sync_enabled(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_sync_enabled(value);
-        self.as_mut().flush_pending();
-    }
-
-    fn set_sync_backend_type(mut self: Pin<&mut Self>, value: qobject::QString) {
-        let value: String = value.into();
-        self.as_mut().rust_mut().set_sync_backend_type(QString::from(value.as_str()));
-        self.as_mut().flush_pending();
-    }
-
-    fn set_sync_remote_url(mut self: Pin<&mut Self>, value: qobject::QString) {
-        let value: String = value.into();
-        self.as_mut().rust_mut().set_sync_remote_url(QString::from(value.as_str()));
-        self.as_mut().flush_pending();
-    }
-
-    fn set_sync_branch(mut self: Pin<&mut Self>, value: qobject::QString) {
-        let value: String = value.into();
-        self.as_mut().rust_mut().set_sync_branch(QString::from(value.as_str()));
-        self.as_mut().flush_pending();
-    }
-
-    fn set_sync_auto_sync(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_sync_auto_sync(value);
-        self.as_mut().flush_pending();
-    }
-
-    fn set_sync_interval(mut self: Pin<&mut Self>, value: u32) {
-        self.as_mut().rust_mut().set_sync_interval(value);
-        self.as_mut().flush_pending();
-    }
-
-    fn set_sync_username(mut self: Pin<&mut Self>, value: qobject::QString) {
-        let value: String = value.into();
-        self.as_mut().rust_mut().set_sync_username(QString::from(value.as_str()));
-        self.as_mut().flush_pending();
-    }
-
     fn set_sync_status(mut self: Pin<&mut Self>, value: qobject::QString) {
         let value: String = value.into();
         self.as_mut().rust_mut().set_sync_status(QString::from(value.as_str()));
         self.as_mut().flush_pending();
     }
 
-    fn set_sync_token(mut self: Pin<&mut Self>, token: qobject::QString) {
-        let token: String = token.into();
-        self.as_mut().rust_mut().set_sync_token(QString::from(token.as_str()));
+    fn load_sync_config(mut self: Pin<&mut Self>) -> bool {
+        let result = self.as_mut().rust_mut().load_sync_config();
         self.as_mut().flush_pending();
+        result
     }
 
-    fn load_sync_config(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().load_sync_config();
-        self.as_mut().flush_pending();
-    }
-
-    fn save_sync_config(mut self: Pin<&mut Self>) -> bool {
-        let result = self.as_mut().rust_mut().save_sync_config();
+    fn save_sync_config(
+        mut self: Pin<&mut Self>,
+        url: qobject::QString,
+        branch: qobject::QString,
+        username: qobject::QString,
+        auto_sync: bool,
+        interval_seconds: u32,
+        token: qobject::QString,
+        remove_token: bool,
+    ) -> bool {
+        let result = self.as_mut().rust_mut().save_sync_config(SyncProfileDraft {
+            url: url.into(),
+            branch: branch.into(),
+            username: username.into(),
+            auto_sync,
+            interval_seconds,
+            token: token.into(),
+            remove_token,
+        });
         self.as_mut().flush_pending();
         result
     }

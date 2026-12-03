@@ -145,13 +145,12 @@ pub(crate) fn compute(
         for path in known.keys() {
             insert(path);
         }
-        for entry in crate::sync::scanner::scan_for_sync_group(
-            live_root,
-            run.scope(),
-            group.as_ref(),
-        )? {
-            insert(&entry.relative_path);
-        }
+        crate::sync::scanner::visit_sync_paths(live_root, group.as_ref(), |_, path| {
+            if crate::sync::scanner::is_sync_path(&path, run.scope(), group.as_ref()) {
+                insert(&path);
+            }
+            Ok(())
+        })?;
     }
 
     // 最终远端索引只从固定 HEAD 的远端记录出发，再叠加本轮真实决议；
@@ -404,19 +403,18 @@ fn apply_verdict(
             plan.noop.push(rel.to_path_buf());
         }
         ObjectVerdict::PublishUpsert => {
-            let content = local_bytes.cloned().ok_or_else(|| {
-                crate::Error::Other(format!(
+            let (ObjectSide::Present(final_hash), Some(content)) = (local_side, local_bytes) else {
+                return Err(crate::Error::Other(format!(
                     "publish upsert without local content for {}",
                     rel.display()
-                ))
-            })?;
-            let final_hash = crate::sync::hash::content_md5(&content);
+                )));
+            };
             let updated_at_ms = pending
                 .map(|record| record.updated_at_ms)
                 .unwrap_or_else(|| file_modified_ms(live_root, rel));
             plan.uploads.push(PublishObject {
                 rel_path: rel.to_path_buf(),
-                content,
+                content: content.clone(),
                 base_hash: known.get(path).cloned(),
                 final_hash: final_hash.clone(),
                 mutation_seq: pending.map(|record| record.seq).unwrap_or(0),
@@ -426,7 +424,7 @@ fn apply_verdict(
                     .map(|record| record.transaction_id.clone())
                     .unwrap_or_default(),
             });
-            final_records.insert(path.to_string(), upsert_record(state, path, &final_hash));
+            final_records.insert(path.to_string(), upsert_record(state, path, final_hash));
         }
         ObjectVerdict::PublishDelete => {
             plan.publish_deletes.push(rel.to_path_buf());

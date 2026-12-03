@@ -197,6 +197,9 @@ pub struct StarMapNodeReference {
 #[serde(rename_all = "camelCase")]
 pub struct StarMapReferenceIndex {
     pub schema_version: u32,
+    /// 旧派生索引首次使用时，按画布实例补回历史缺项。
+    #[serde(default)]
+    pub reconciled: bool,
     #[serde(default)]
     pub nodes: Vec<StarMapNodeReference>,
     #[serde(default)]
@@ -207,6 +210,7 @@ impl Default for StarMapReferenceIndex {
     fn default() -> Self {
         Self {
             schema_version: CURRENT_LIBRARY_SCHEMA_VERSION,
+            reconciled: false,
             nodes: Vec::new(),
             updated_at: 0,
         }
