@@ -1552,15 +1552,15 @@ Item {
                 readonly property bool bodyTextVisible:
                     bodyEligible && bodyText.length > 0
                     && (!needsTextCull || textIntersectsViewport(bodyPreview))
-                readonly property int _textInstanceTotal:
+                readonly property int textInstanceTotal:
                     (titleVisible ? 1 : 0) + (bodyTextVisible ? 1 : 0)
 
                 property int _reportedTextInstances: 0
                 function _syncTextInstanceCount() {
-                    if (_reportedTextInstances === _textInstanceTotal)
+                    if (_reportedTextInstances === textInstanceTotal)
                         return
-                    scene.adjustVisibleText(_textInstanceTotal - _reportedTextInstances)
-                    _reportedTextInstances = _textInstanceTotal
+                    scene.adjustVisibleText(textInstanceTotal - _reportedTextInstances)
+                    _reportedTextInstances = textInstanceTotal
                 }
 
                 x: worldX - scene._worldAnchorX
@@ -1579,8 +1579,7 @@ Item {
                     objectLayer.note_text_destroyed()
                     scene.adjustVisibleText(-_reportedTextInstances)
                 }
-                onTitleVisibleChanged: _syncTextInstanceCount()
-                onBodyTextVisibleChanged: _syncTextInstanceCount()
+                onTextInstanceTotalChanged: _syncTextInstanceCount()
 
                 // 文字继续用完整 world 宽度排版。标题离开视口时正文也留在原位；
                 // 不用会跳过不可见子项的 Column，也不拿裁剪区域来重新折行。
