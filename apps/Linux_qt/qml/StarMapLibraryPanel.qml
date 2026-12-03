@@ -201,7 +201,7 @@ Rectangle {
 
                 width: ListView.view.width
                 height: 26
-                color: rowMouse.containsMouse
+                color: dragArea.containsMouse
                        ? Kirigami.Theme.hoverColor : "transparent"
 
                 RowLayout {

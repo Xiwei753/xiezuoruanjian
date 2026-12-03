@@ -99,6 +99,7 @@ ColumnLayout {
         var msg = ""
         switch (key) {
         case "sync.block.no_workspace": msg = qsTr("未打开工作区"); break;
+        case "sync.block.no_workspace_layout": msg = qsTr("工作区同步布局尚未就绪"); break;
         case "sync.block.disabled": msg = qsTr("同步已禁用"); break;
         case "sync.block.remote_url_missing": msg = qsTr("未设置远程仓库地址"); break;
         case "sync.block.token_missing": msg = qsTr("未设置访问 Token"); break;

@@ -1,16 +1,15 @@
 # 素笺写作
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL%203.0-blue.svg)](LICENSE)
-[![Android Build](https://github.com/Xiwei753/xiezuoruanjian/actions/workflows/android_debug_build.yml/badge.svg)](https://github.com/Xiwei753/xiezuoruanjian/actions/workflows/android_debug_build.yml)
 
 素笺写作是一款面向长篇创作的开源写作工具。正文与作品数据使用开放格式保存，业务规则由 Rust Core 统一维护，各平台客户端负责系统交互和原生界面。
 
-## 当前平台
+## 平台维护状态
 
-- Android：移动端，原生 Kotlin/Compose 客户端。
-- HarmonyOS：主力移动端，原生 ArkTS 客户端经 Bridge 接入 Rust Core。
-- Linux Qt：主力桌面端。
-- Windows Qt：桌面端，是 Linux Qt 的 Qt6/QML 套壳，直接复用其同一份 QML、编辑器、星图与后端实现，只独立装配 Windows 窗口、输入法、渲染和部署。
+目前只维护 HarmonyOS 和 Qt 客户端。Android 等其他平台待同步。
+
+- HarmonyOS：原生 ArkTS 客户端经 Bridge 接入 Rust Core。
+- Qt：覆盖 Linux 和 Windows，两端共用 QML、编辑器、星图与后端实现，Windows 单独接入窗口、输入法、渲染和部署。
 
 ## 仓库结构
 
@@ -41,7 +40,7 @@ cargo check --workspace
 cargo test --workspace
 ```
 
-Android：
+Android（待同步，保留构建入口）：
 
 ```bash
 ./tools/build_android.sh

@@ -1557,6 +1557,10 @@
 <context>
     <name>SyncPage</name>
     <message>
+        <source>工作区同步布局尚未就绪</source>
+        <translation>工作区同步布局尚未就绪</translation>
+    </message>
+    <message>
         <source>当前同步完成后将再次同步</source>
         <translation>当前同步完成后将再次同步</translation>
     </message>
