@@ -602,7 +602,7 @@ pub struct SujianEditorItem {
     frame_submission_mailbox: Arc<frame_submission::FrameSubmissionMailbox>,
     /// Window signal connections are rebound on QQuickItem::windowChanged.
     frame_window_connections: Rc<RefCell<Vec<Box<dyn FnMut()>>>>,
-    window_changed_connection: Option<Box<dyn FnMut()>>,
+    window_changed_connection: Option<qquickitem_impl::WindowChangeConnection>,
     cursor_ctrl: cursor_controller::CursorController,
     /// Issue #690 评论 5675007226 步骤 1: render thread 上次采样的帧时间。
     /// 供 `tick_cursor_animation()` 在 GUI 线程使用，确保光标和文字 progress
@@ -839,9 +839,7 @@ impl Drop for SujianEditorItem {
         //   在渲染线程清理 g_incremental_para_map[item_ptr]
         // - sceneGraphInvalidated 信号（在渲染线程触发）直接清理
         // Drop 本身不做 map 清理，由 Qt 生命周期回调负责。
-        if let Some(connection) = self.window_changed_connection.as_mut() {
-            connection();
-        }
+        drop(self.window_changed_connection.take());
         let mut connections = self.frame_window_connections.borrow_mut();
         for disconnect in connections.iter_mut() {
             disconnect();

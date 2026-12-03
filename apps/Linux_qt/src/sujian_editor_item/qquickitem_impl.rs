@@ -3,20 +3,78 @@ use super::*;
 use super::pointer_gesture::MoveOutcome;
 use super::render_plan::{CursorStyle, SelectionPreeditStyle};
 use super::scene_graph_renderer::StaticTextParams;
+use std::ffi::c_void;
 use std::time::Instant;
 
 cpp::cpp! {{
     #include <qmetaobject_rust.hpp>
     #include <QtQuick/QQuickItem>
     #include <QtQuick/QQuickWindow>
+    extern "C" void sujian_editor_window_changed(const void* binding, QQuickWindow* window);
 }}
 
-fn qquickitem_window_changed_signal() -> qmetaobject::Signal<fn(*mut std::ffi::c_void)> {
-    // SAFETY: QQuickItem::windowChanged has the exact signature void(QQuickWindow *).
-    unsafe {
-        qmetaobject::Signal::new(cpp::cpp!([] -> qmetaobject::SignalInner as "SignalInner" {
-            return &QQuickItem::windowChanged;
-        }))
+type FrameWindowConnections = Rc<RefCell<Vec<Box<dyn FnMut()>>>>;
+
+struct WindowBinding {
+    item_context: *mut c_void,
+    rust_item: *mut c_void,
+    connections: FrameWindowConnections,
+    mailbox: Arc<frame_submission::FrameSubmissionMailbox>,
+}
+
+#[no_mangle]
+extern "C" fn sujian_editor_window_changed(binding: *const c_void, window: *mut c_void) {
+    // SAFETY: Qt invokes the direct connection on the GUI thread, while the owning
+    // WindowChangeConnection still holds this boxed binding.
+    let binding = unsafe { &*binding.cast::<WindowBinding>() };
+    bind_frame_submission_window(
+        window,
+        binding.item_context,
+        binding.rust_item,
+        &binding.connections,
+        &binding.mailbox,
+    );
+}
+
+pub(super) struct WindowChangeConnection {
+    handle: *mut c_void,
+    binding: *mut WindowBinding,
+}
+
+impl WindowChangeConnection {
+    fn new(binding: WindowBinding) -> Self {
+        let item = binding.item_context;
+        let binding = Box::into_raw(Box::new(binding));
+        let data = binding.cast::<c_void>().cast_const();
+        // SAFETY: item is the live GUI-thread QQuickItem; the boxed callback data
+        // stays at the same address until after Drop disconnects the callback.
+        let handle = unsafe {
+            cpp::cpp!([item as "QQuickItem*", data as "const void*"] -> *mut c_void as "void*" {
+                // The typed overload looks up this inherited signal on QQuickItem.
+                // qmetaobject::connect starts at the Rust-derived metaobject instead,
+                // whose signal lookup can form a null Rust reference.
+                return new QMetaObject::Connection(QObject::connect(
+                    item, &QQuickItem::windowChanged, item,
+                    [data](QQuickWindow* window) { sujian_editor_window_changed(data, window); },
+                    Qt::DirectConnection));
+            })
+        };
+        Self { handle, binding }
+    }
+}
+
+impl Drop for WindowChangeConnection {
+    fn drop(&mut self) {
+        let handle = self.handle;
+        // SAFETY: This is the sole owner of the C++ connection handle. Disconnect
+        // before freeing the boxed callback data.
+        unsafe {
+            cpp::cpp!([handle as "QMetaObject::Connection*"] {
+                QObject::disconnect(*handle);
+                delete handle;
+            });
+            drop(Box::from_raw(self.binding));
+        }
     }
 }
 
@@ -54,7 +112,7 @@ fn bind_frame_submission_window(
     window_ptr: *mut std::ffi::c_void,
     item_context_ptr: *mut std::ffi::c_void,
     rust_item_ptr: *mut std::ffi::c_void,
-    connections: &std::rc::Rc<std::cell::RefCell<Vec<Box<dyn FnMut()>>>>,
+    connections: &FrameWindowConnections,
     mailbox: &std::sync::Arc<frame_submission::FrameSubmissionMailbox>,
 ) {
     let window_generation = mailbox.reset_window();
@@ -139,29 +197,12 @@ impl QQuickItem for SujianEditorItem {
         input::install_event_filter(obj_ptr, item_ptr);
         self.pipeline.clipboard_adapter_mut().set_item_ptr(obj_ptr);
 
-        let connections = std::rc::Rc::clone(&self.frame_window_connections);
-        let mailbox = std::sync::Arc::clone(&self.frame_submission_mailbox);
-        let rust_item = item_ptr;
-        let item_context = obj_ptr;
-        // SAFETY: QQuickItem::windowChanged's pointer argument is passed as one pointer-sized
-        // value by Qt; this slot only uses it to bind that live window's frame signals.
-        let mut window_changed_connection = unsafe {
-            qmetaobject::connect(
-                obj_ptr,
-                qquickitem_window_changed_signal(),
-                move |window_ptr: &*mut std::ffi::c_void| {
-                    bind_frame_submission_window(
-                        *window_ptr,
-                        item_context,
-                        rust_item,
-                        &connections,
-                        &mailbox,
-                    );
-                },
-            )
-        };
-        self.window_changed_connection =
-            Some(Box::new(move || window_changed_connection.disconnect()));
+        self.window_changed_connection = Some(WindowChangeConnection::new(WindowBinding {
+            item_context: obj_ptr,
+            rust_item: item_ptr,
+            connections: Rc::clone(&self.frame_window_connections),
+            mailbox: Arc::clone(&self.frame_submission_mailbox),
+        }));
         bind_frame_submission_window(
             rendering::qquickitem_window(obj_ptr),
             obj_ptr,
