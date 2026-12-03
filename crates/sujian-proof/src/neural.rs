@@ -103,8 +103,14 @@ impl ProofreadingModel {
             MemoryType::Default,
         )
         .map_err(|error| CorrectionError::Model(error.to_string()))?;
-        let session = Session::builder()
-            .map_err(|error| CorrectionError::Model(error.to_string()))?
+        let builder = Session::builder()
+            .map_err(|error| CorrectionError::Model(error.to_string()))?;
+        // Linux GNU 上保留原模型与窗口，只关闭会抬高 RSS 的 CPU 权重预打包。
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        let builder = builder
+            .with_prepacking(false)
+            .map_err(|error| CorrectionError::Model(error.to_string()))?;
+        let session = builder
             .with_optimization_level(GraphOptimizationLevel::Level1)
             .map_err(|error| CorrectionError::Model(error.to_string()))?
             // ort 2.0.0-rc.10 的 with_memory_pattern(false) 对应
@@ -162,6 +168,19 @@ impl ProofreadingModel {
 
     pub fn model_path(&self) -> &Path {
         &self.model_path
+    }
+
+    /// Return glibc's free pages after an idle ONNX session has been dropped.
+    /// Call only from the model lifecycle worker, outside the cache locks.
+    pub fn reclaim_idle_session_heap() {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            unsafe extern "C" {
+                fn malloc_trim(pad: usize) -> std::ffi::c_int;
+            }
+            // SAFETY: glibc's thread-safe malloc_trim takes a size_t, not a pointer.
+            unsafe { malloc_trim(0) };
+        }
     }
 
     fn predict_window(
