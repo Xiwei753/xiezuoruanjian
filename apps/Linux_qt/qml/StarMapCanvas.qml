@@ -671,8 +671,6 @@ Item {
     property int traversalGeneration: 0
     // 滚轮累计的目标比例（下一档从它继续乘，滚轮手感连续）。
     readonly property real zoomTargetLevel: _zoomTargetLevel
-    // 只由缩放补间写的显示帧值；变化时推进显示镜头。
-    property real zoomTweenValue: 1.0
 
     // 唯一缩放入口：滚轮、捏合、+/- 按钮都走这里，只改当前活动画布的镜头。
     // Issue #949：这里只记"累计目标 + 屏幕锚点"，显示镜头由单一补间从**正在
@@ -848,15 +846,30 @@ Item {
         applyMotionFrame()
     }
 
-    // 缩放补间：只有这一条，每次重定起点（当前显示帧）与目标，不排队。
-    NumberAnimation {
+    // 滚轮可能一帧来多次。只改当前帧起点和目标，不重启帧时钟，
+    // 避免密集输入反复把补间重置到首帧。仍用原来的 OutCubic 曲线。
+    FrameAnimation {
         id: zoomTween
-        target: canvasArea
-        property: "zoomTweenValue"
-        easing.type: Easing.OutCubic
-    }
+        property real fromZoom: 1
+        property real startTime: 0
+        property real durationSeconds: 0
 
-    onZoomTweenValueChanged: applyDisplayedZoom(zoomTweenValue, _zoomAnchorX, _zoomAnchorY)
+        onTriggered: {
+            var progress = Math.min(1, (elapsedTime - startTime) / durationSeconds)
+            if (progress <= 0)
+                return
+            var target = canvasArea._zoomTargetLevel
+            if (progress >= 1) {
+                stop()
+                canvasArea.applyDisplayedZoom(target, canvasArea._zoomAnchorX, canvasArea._zoomAnchorY)
+                return
+            }
+            var remaining = 1 - progress
+            var eased = 1 - remaining * remaining * remaining
+            canvasArea.applyDisplayedZoom(fromZoom + (target - fromZoom) * eased,
+                                          canvasArea._zoomAnchorX, canvasArea._zoomAnchorY)
+        }
+    }
 
     function startZoomTween(target, screenX, screenY) {
         anchorRoundAt(screenX, screenY)
@@ -865,11 +878,15 @@ Item {
             applyDisplayedZoom(target, screenX, screenY)
             return
         }
-        zoomTween.stop()
-        zoomTween.from = zoomLevel
-        zoomTween.to = target
-        zoomTween.duration = duration
-        zoomTween.restart()
+        zoomTween.fromZoom = zoomLevel
+        zoomTween.durationSeconds = duration / 1000
+        if (!zoomTween.running) {
+            zoomTween.reset()
+            zoomTween.startTime = 0
+            zoomTween.start()
+        } else {
+            zoomTween.startTime = zoomTween.elapsedTime
+        }
     }
 
     function stopZoomTween() {

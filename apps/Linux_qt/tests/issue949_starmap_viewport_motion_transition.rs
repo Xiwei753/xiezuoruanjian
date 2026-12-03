@@ -309,10 +309,11 @@ fn canvas_has_exactly_one_zoom_tween_retargeted_from_the_displayed_frame() {
     );
     let tween = function_window(&src, "function startZoomTween(", 700);
     assert!(
-        tween.contains("zoomTween.from = zoomLevel")
-            && tween.contains("zoomTween.to = target")
-            && tween.contains("zoomTween.restart()"),
-        "补间起点永远是当前显示帧，实际窗口:\n{tween}"
+        tween.contains("zoomTween.fromZoom = zoomLevel")
+            && tween.contains("if (!zoomTween.running)")
+            && tween.contains("zoomTween.startTime = zoomTween.elapsedTime")
+            && !tween.contains("zoomTween.restart()"),
+        "补间从当前显示帧追目标，连续重定不得重启帧时钟，实际窗口:\n{tween}"
     );
     assert!(
         src.contains("function stopZoomTween("),
