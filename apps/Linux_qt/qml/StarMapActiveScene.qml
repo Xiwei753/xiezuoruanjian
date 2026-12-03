@@ -91,6 +91,7 @@ Item {
     // interactive=false 时本层只是过渡期间的旧画面：不参与 inline-edit 汇总
     //   （命中 / 菜单 / 编辑都不走它）。
     property bool interactive: true
+    property bool viewportTransitionActive: false
     // 母图侧要"继续画到整圈离开可见视口"的入口圆壳（进场 / 出场那一层标它）。
     property string transitionEmbedId: ""
     // 过渡圆环（同一个圆壳的放大描边 + 圆内表面）：圆心 / 半径按同一时间线现算，
@@ -1315,12 +1316,62 @@ Item {
     // 视觉层：全部按当前投影实时绘制（无 layer / 无预栅格化纹理）
     // =========================================================================
 
+    // 对象快照只随布局或图内容更新。相机帧读取数组，不重新解析或触碰 ListModel。
+    readonly property var _paintNodeRects: JSON.parse(graphController.objectNodesJson)
+    readonly property var _paintEmbedRects: JSON.parse(graphController.objectEmbedsJson)
+
+    function viewportCoverage() {
+        if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
+                || scene.detailReveal !== 1 || scene.ringVisible
+                || scene.editingNodeId !== "" || editOverlay._closingSnapshot
+                || (scene.interactionController && scene.interactionController.pointerMode === "move")
+                || !(scene.width > 0 && scene.height > 0)
+                || StarMapNodeMetrics.CARD_WIDTH * scene._safeZoom <= scene.width)
+            return 0
+
+        var left = scene.screenToWorldX(0)
+        var right = scene.screenToWorldX(scene.width)
+        var top = scene.screenToWorldY(0)
+        var bottom = scene.screenToWorldY(scene.height)
+        var fringe = 4 / scene._safeZoom // 覆盖原生描边与抗锯齿的屏幕余量。
+        var corner = objectLayer.cornerRadius
+        var cover = false
+        var visibleObjects = 0
+        function touches(rect) {
+            return rect.x < right + fringe && rect.x + rect.width > left - fringe
+                && rect.y < bottom + fringe && rect.y + rect.height > top - fringe
+        }
+        for (var i = 0; i < _paintNodeRects.length; ++i) {
+            var node = _paintNodeRects[i]
+            if (!touches(node))
+                continue
+            ++visibleObjects
+            var inset = Math.min(corner, node.width / 2, node.height / 2) + fringe
+            if (node.x + inset <= left && node.x + node.width - inset >= right
+                    && node.y + inset <= top && node.y + node.height - inset >= bottom)
+                cover = true
+        }
+        if (!cover)
+            return 0
+        if (visibleObjects > 1)
+            return 1
+        for (var j = 0; j < _paintEmbedRects.length; ++j) {
+            if (touches(_paintEmbedRects[j]))
+                return 1
+        }
+        // 视口完全位于唯一可见卡片的纯色内部，无圆角、描边或其他对象可见。
+        return 2
+    }
+    readonly property int _viewportCoverage: viewportCoverage()
+    readonly property bool viewportCoveredByCard: _viewportCoverage !== 0
+
     // ── 连线：原生场景图批量三角形（Issue #1029）──
     // 所有未选中边共用一个 QSGGeometryNode，选中边单独一个；不再为每条边
     // 创建全屏 Item + ShapePath。相机变化只触发这一层的顶点更新。
     StarMapEdgeLayer {
         id: edgeLayer
         anchors.fill: parent
+        visible: !scene.viewportCoveredByCard
         z: 0
         edgesJson: graphController.edgeRendersJson
         selectedEdgeId: scene.selectionController
@@ -1361,7 +1412,7 @@ Item {
             y: screenY - height / 2
             width: edgeLabelText.implicitWidth + 10
             height: edgeLabelText.implicitHeight + 4
-            visible: labelVisible
+            visible: labelVisible && !scene.viewportCoveredByCard
             opacity: scene._reveal
             z: 0.5
 
@@ -1396,9 +1447,19 @@ Item {
         objectLayer.note_zoom_frame(durationMs)
     }
 
+    // 无法看到边框时用视口大小的纯色矩形；边缘一进入视口就交回原生矢量图层。
+    Rectangle {
+        anchors.fill: parent
+        z: 1
+        visible: scene._viewportCoverage === 2
+        color: Qt.rgba(scene._surfaceContainer.r, scene._surfaceContainer.g,
+                       scene._surfaceContainer.b, 1)
+    }
+
     StarMapObjectLayer {
         id: objectLayer
         anchors.fill: parent
+        visible: scene._viewportCoverage !== 2
         z: 1
         nodesJson: graphController.objectNodesJson
         embedsJson: graphController.objectEmbedsJson

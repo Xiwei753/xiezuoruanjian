@@ -1926,6 +1926,7 @@ Item {
             menuHost: canvasArea
             // Issue #987：编辑器的视觉父级送到 Router 之上；草稿与编辑会话仍只属于本 Scene。
             editOverlayHost: nodeEditOverlayHost
+            viewportTransitionActive: viewportMotion.active
             zoomLevel: canvasArea.zoomLevel
             panX: canvasArea.panX
             panY: canvasArea.panY
@@ -1950,6 +1951,7 @@ Item {
     // Background Grid（Issue #1029：场景图点阵，不再用 Canvas 生成整幅位图）
     StarMapGridItem {
         anchors.fill: parent
+        visible: !activeSceneLoader.item || !activeSceneLoader.item.viewportCoveredByCard
         opacity: 0.3
         zoomLevel: canvasArea.zoomLevel
         panX: canvasArea.panX
