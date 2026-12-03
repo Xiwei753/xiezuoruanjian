@@ -16,7 +16,7 @@
 //! 2. `SyncPage` 结果区只有一个优先级：本轮运行中 > 本轮操作（operation_id 过滤）
 //!    终态 > Core 持久化历史；历史时间戳按本地时间显示「最近一次实际开始（…）」。
 //! 3. 没有 FullSyncReport（或报告不属于最后尝试那一轮）时不猜测失败原因：用
-//!    full_sync_state 说明历史状态与失败 target，并明确「历史记录没有分组详情」，
+//!    full_sync_state 说明历史状态与失败组数，并明确「这次同步没有留下完整报告」，
 //!    不再回退到笼统的「同步失败」。
 //! 4. 持久报告与诊断导出同源：导出附件仍直读 Core 的 full_sync_state /
 //!    last_report，Qt 侧不另存第二份同步历史。
@@ -405,8 +405,8 @@ fn history_text_uses_core_full_sync_state_facts() {
         "历史状态必须复用同一份状态文案映射，实际窗口:\n{func}"
     );
     assert!(
-        func.contains("失败目标"),
-        "有失败 target 时必须单独列出，实际窗口:\n{func}"
+        func.contains("failedTargets.length") && !func.contains("failedTargets.join"),
+        "普通界面显示失败组数，不显示内部目标名称，实际窗口:\n{func}"
     );
 }
 
@@ -427,7 +427,7 @@ fn missing_report_explains_absent_group_detail() {
 
     let history = window_from(&src, "function updateHistorySyncResultText()", 2000);
     assert!(
-        history.contains("历史记录没有分组详情"),
+        history.contains("这次同步没有留下完整报告"),
         "旧记录没有分组明细时必须明确说明，实际窗口:\n{history}"
     );
     assert!(
@@ -454,26 +454,29 @@ fn refresh_local_state_does_not_render_history_as_fresh_failure() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// 4. 持久报告仍完整展示（#931/#939 不回退）+ 诊断导出同源
+// 4. 持久报告按类别展示 + 诊断导出同源
 // ─────────────────────────────────────────────────────────────────────────
 
-/// 有报告时继续显示分组详情，不被"分离历史"改掉。
+/// 有报告时显示可读的失败类别和数量，把原始证据留给诊断导出。
 #[test]
-fn persisted_report_detail_is_preserved() {
+fn persisted_report_shows_localized_failure_counts_without_metadata() {
     let src = read_src(SYNC_PAGE);
     let func = window_from(&src, "function updatePersistedSyncReportText()", 2800);
     for marker in [
         "report.completed_groups",
         "report.failed_groups",
-        "failure.group_id",
-        "failure.path",
-        "failure.phase",
-        "failure.error_category",
-        "failure.detail",
+        "syncReportCategoryLabel(failures[i].error_category)",
+        "byCategory",
     ] {
         assert!(
             func.contains(marker),
-            "持久报告必须继续展示 {marker}，实际窗口:\n{func}"
+            "持久报告必须使用 {marker} 包装文案，实际窗口:\n{func}"
+        );
+    }
+    for marker in [".group_id", ".path", ".phase", ".detail", ".raw_error"] {
+        assert!(
+            !func.contains(marker),
+            "普通界面不得展示 {marker}，实际窗口:\n{func}"
         );
     }
 }

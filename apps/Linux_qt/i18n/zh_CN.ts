@@ -1557,6 +1557,46 @@
 <context>
     <name>SyncPage</name>
     <message>
+        <source>%1：%2 组</source>
+        <translation>%1：%2 组</translation>
+    </message>
+    <message>
+        <source>作品</source>
+        <translation>作品</translation>
+    </message>
+    <message>
+        <source>文件冲突 %1</source>
+        <translation>文件冲突 %1</translation>
+    </message>
+    <message>
+        <source>无法访问系统凭据存储，请先解锁或启用它。</source>
+        <translation>无法访问系统凭据存储，请先解锁或启用它。</translation>
+    </message>
+    <message>
+        <source>暂时无法同步，请检查同步设置。</source>
+        <translation>暂时无法同步，请检查同步设置。</translation>
+    </message>
+    <message>
+        <source>最近一次手动请求：%1</source>
+        <translation>最近一次手动请求：%1</translation>
+    </message>
+    <message>
+        <source>有 %1 个数据组未同步，详情可从诊断信息查看。</source>
+        <translation>有 %1 个数据组未同步，详情可从诊断信息查看。</translation>
+    </message>
+    <message>
+        <source>有 %1 处冲突待处理，请查看下方冲突列表。</source>
+        <translation>有 %1 处冲突待处理，请查看下方冲突列表。</translation>
+    </message>
+    <message>
+        <source>本地文件缺失，请检查工作区后重试。</source>
+        <translation>本地文件缺失，请检查工作区后重试。</translation>
+    </message>
+    <message>
+        <source>这次同步没有留下完整报告。</source>
+        <translation>这次同步没有留下完整报告。</translation>
+    </message>
+    <message>
         <source>工作区同步布局尚未就绪</source>
         <translation>工作区同步布局尚未就绪</translation>
     </message>
@@ -1876,6 +1916,62 @@
 </context>
 <context>
     <name>main</name>
+    <message>
+        <source>作品信息冲突</source>
+        <translation>作品信息冲突</translation>
+    </message>
+    <message>
+        <source>卷「%1」</source>
+        <translation>卷「%1」</translation>
+    </message>
+    <message>
+        <source>卷冲突 %1</source>
+        <translation>卷冲突 %1</translation>
+    </message>
+    <message>
+        <source>同步前置检查失败</source>
+        <translation>同步前置检查失败</translation>
+    </message>
+    <message>
+        <source>应用设置冲突</source>
+        <translation>应用设置冲突</translation>
+    </message>
+    <message>
+        <source>当前编辑内容尚未保存，请先保存再同步。</source>
+        <translation>当前编辑内容尚未保存，请先保存再同步。</translation>
+    </message>
+    <message>
+        <source>文件冲突 %1</source>
+        <translation>文件冲突 %1</translation>
+    </message>
+    <message>
+        <source>无法启动同步，请稍后重试。</source>
+        <translation>无法启动同步，请稍后重试。</translation>
+    </message>
+    <message>
+        <source>星图数据冲突 %1</source>
+        <translation>星图数据冲突 %1</translation>
+    </message>
+    <message>
+        <source>有 %1 个数据组未同步。请在同步设置中查看。</source>
+        <translation>有 %1 个数据组未同步。请在同步设置中查看。</translation>
+    </message>
+    <message>
+        <source>本地文件缺失，请检查工作区后重试。</source>
+        <translation>本地文件缺失，请检查工作区后重试。</translation>
+    </message>
+    <message>
+        <source>章节「%1」</source>
+        <translation>章节「%1」</translation>
+    </message>
+    <message>
+        <source>章节冲突 %1</source>
+        <translation>章节冲突 %1</translation>
+    </message>
+    <message>
+        <source>还有 %1 处冲突待处理。请在同步设置中查看。</source>
+        <translation>还有 %1 处冲突待处理。请在同步设置中查看。</translation>
+    </message>
     <message>
         <source>例如：第一卷</source>
         <translation>例如：第一卷</translation>
@@ -2450,6 +2546,18 @@
 </context>
 <context>
     <name>SyncConflictPanel</name>
+    <message>
+        <source>文件冲突 %1</source>
+        <translation>文件冲突 %1</translation>
+    </message>
+    <message>
+        <source>这项数据不提供正文预览。请选择保留本地版本或采用远端版本。</source>
+        <translation>这项数据不提供正文预览。请选择保留本地版本或采用远端版本。</translation>
+    </message>
+    <message>
+        <source>远端已删除这项数据。你可以保留本地版本，或接受远端删除。</source>
+        <translation>远端已删除这项数据。你可以保留本地版本，或接受远端删除。</translation>
+    </message>
     <message>
         <source>保留本地</source>
         <translation>保留本地</translation>

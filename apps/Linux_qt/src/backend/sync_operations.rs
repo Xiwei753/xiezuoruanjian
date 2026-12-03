@@ -68,7 +68,7 @@ pub(super) fn make_outcome_callback(
 // 同步执行按关注点拆成三个子模块：
 //   - dry_run.rs：预演（只算不落盘）
 //   - perform.rs：真实执行 perform_sync_internal
-// 本文件保留同步结果处理、perform_sync 入口与共享的 format_conflict_files。
+// 本文件保留同步结果处理与 perform_sync 入口。
 mod dry_run;
 mod perform;
 
@@ -595,17 +595,3 @@ impl AppBackend {
     }
 }
 
-fn format_conflict_files(files: &[String]) -> String {
-    if files.is_empty() {
-        "sync.result.no_conflict_files".to_string()
-    } else {
-        let display_files = if files.len() > 100 {
-            let mut subset = files[0..100].to_vec();
-            subset.push(format!("sync.result.more_files_count: {}", files.len()));
-            subset
-        } else {
-            files.to_vec()
-        };
-        display_files.join("\n  - ")
-    }
-}

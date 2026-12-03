@@ -897,6 +897,10 @@
       "value": "存在同步冲突，请手动解决"
     },
     {
+      "name": "sync_result_preflight_save_failed",
+      "value": "同步前未能保存当前章节，同步未开始。请先保存，再重试。"
+    },
+    {
       "name": "sync_result_session_unaligned",
       "value": "远端内容已同步，但当前写作会话未对齐，请检查当前文稿后再继续"
     },
@@ -939,6 +943,42 @@
     {
       "name": "sync_conflicts_kind_remote_deleted",
       "value": "远端已删除"
+    },
+    {
+      "name": "sync_conflicts_kind_other",
+      "value": "版本不一致"
+    },
+    {
+      "name": "sync_conflicts_item_data",
+      "value": "同步数据"
+    },
+    {
+      "name": "sync_conflicts_item_chapter_text",
+      "value": "章节正文"
+    },
+    {
+      "name": "sync_conflicts_item_chapter_info",
+      "value": "章节信息"
+    },
+    {
+      "name": "sync_conflicts_item_volume",
+      "value": "卷信息"
+    },
+    {
+      "name": "sync_conflicts_item_project",
+      "value": "作品信息"
+    },
+    {
+      "name": "sync_conflicts_item_starmap",
+      "value": "星图数据"
+    },
+    {
+      "name": "sync_conflicts_item_number",
+      "value": "第 %s 项"
+    },
+    {
+      "name": "sync_conflicts_object_preview_unavailable",
+      "value": "此项不提供正文预览。确认要保留的版本后再处理，也可以稍后决定。"
     },
     {
       "name": "sync_conflicts_keep_local",
@@ -1001,16 +1041,20 @@
       "value": "内容过长，仅显示开头部分"
     },
     {
-      "name": "sync_conflicts_preview_failed_format",
-      "value": "预览加载失败：%s"
+      "name": "sync_conflicts_preview_failed",
+      "value": "无法加载冲突预览，请重试。"
     },
     {
-      "name": "sync_conflicts_action_failed_format",
-      "value": "操作失败：%s"
+      "name": "sync_conflicts_action_failed",
+      "value": "未能处理这项冲突，请重试。"
     },
     {
-      "name": "sync_conflicts_list_failed_format",
-      "value": "冲突列表加载失败：%s"
+      "name": "sync_conflicts_open_chapter_not_refreshed",
+      "value": "冲突处理结果已保存，但当前打开的章节未更新。请先核对正文，再继续写作。"
+    },
+    {
+      "name": "sync_conflicts_list_failed",
+      "value": "无法读取冲突列表，请重试。"
     },
     {
       "name": "sync_conflicts_empty",

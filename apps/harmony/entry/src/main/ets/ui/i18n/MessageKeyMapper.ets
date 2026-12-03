@@ -95,6 +95,8 @@ export class MessageKeyMapper {
         return context.resourceManager.getStringSync($r('app.string.sync_result_token_permission_denied').id)
       case 'sync.result.conflict_summary':
         return context.resourceManager.getStringSync($r('app.string.sync_result_conflict_summary').id)
+      case 'sync.result.preflight_save_failed':
+        return context.resourceManager.getStringSync($r('app.string.sync_result_preflight_save_failed').id)
       case 'sync.result.session_unaligned':
         return context.resourceManager.getStringSync($r('app.string.sync_result_session_unaligned').id)
       case 'sync.result.network_failed':
@@ -188,6 +190,8 @@ export class MessageKeyMapper {
     if (errorCode && errorCode.trim().length > 0) {
       // 原生同步任务启动/排队失败，或 Core 未返回结果：给系统任务失败提示。
       switch (errorCode) {
+        case 'SYNC_PREFLIGHT_SAVE_FAILED':
+          return context.resourceManager.getStringSync($r('app.string.sync_result_preflight_save_failed').id)
         case 'ASYNC_CREATE_FAILED':
         case 'ASYNC_QUEUE_FAILED':
         case 'NULL_RESULT':

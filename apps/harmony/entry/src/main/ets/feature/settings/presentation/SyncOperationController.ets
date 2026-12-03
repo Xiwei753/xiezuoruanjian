@@ -560,6 +560,7 @@ export class SyncOperationController {
         return {
           phase: 'failed',
           message: '同步前保存当前正文失败，已取消同步',
+          messageKey: 'sync.result.preflight_save_failed',
           errorCode: e.errorCode.length > 0 ? e.errorCode : SYNC_PREFLIGHT_SAVE_FAILED,
           failureStage: 'preflight_save',
           errorCategory: 'preflight_save_failed'

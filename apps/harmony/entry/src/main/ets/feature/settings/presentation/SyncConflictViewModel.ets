@@ -12,7 +12,8 @@
 import hilog from '@ohos.hilog'
 import { getBridge } from '../../../app/AppContext'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
-import { ChapterSaveReceipt } from '../../../corebridge/dto/ProjectDtos'
+import { ChapterMeta, ChapterSaveReceipt, ProjectTree, VolumeTree } from '../../../corebridge/dto/ProjectDtos'
+import { StarMapMeta } from '../../../corebridge/dto/StarMapDtos'
 import { AllSyncConflictEntry, SyncConflictPreview } from '../../../corebridge/dto/SyncDtos'
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
@@ -74,6 +75,7 @@ export class SyncConflictItemState {
   kind: string
   createdAt: number
 
+  @Trace displayName: string = ''
   @Trace expanded: boolean = false
   @Trace previewLoading: boolean = false
   @Trace previewLoaded: boolean = false
@@ -138,6 +140,11 @@ export class SyncConflictItemState {
 @ObservedV2
 export class SyncConflictViewModel {
   private bridge: NativeSyncBridge = new NativeSyncBridge(new NativeCoreModule())
+  private showDisplayNames: boolean
+
+  constructor(showDisplayNames: boolean = false) {
+    this.showDisplayNames = showDisplayNames
+  }
 
   /** Core 全局冲突列表的 UI 状态；每次操作后整体从 Core 重新构建。 */
   @Trace items: SyncConflictItemState[] = []
@@ -188,6 +195,9 @@ export class SyncConflictViewModel {
         next.push(reused !== null ? reused : new SyncConflictItemState(entry))
       }
       this.items = next
+      if (this.showDisplayNames) {
+        await this.loadDisplayNames(next)
+      }
     } catch (e) {
       // 只记异常类型，不记 String(e)。
       hilog.error(DOMAIN, TAG, 'loadConflicts exception: %{public}s',
@@ -195,6 +205,50 @@ export class SyncConflictViewModel {
       this.listErrorCode = 'NATIVE_ERROR'
     } finally {
       this.isLoading = false
+    }
+  }
+
+  /** 同一作品只取一次卷章树。设置页的计数查询不加载卷章树。 */
+  private async loadDisplayNames(items: SyncConflictItemState[]): Promise<void> {
+    const trees: Map<string, ProjectTree | null> = new Map()
+    const starMapTitles: Map<string, string> = new Map()
+    const bridge = getBridge()
+    for (const item of items) {
+      const parts: string[] = item.path.split('/')
+      if (item.targetKind === 'app' && parts[0] === 'starmaps' && parts.length >= 3 && parts[1] !== 'library') {
+        const mapId: string = parts[1]
+        if (!starMapTitles.has(mapId)) {
+          const result: ResultEnvelope<StarMapMeta> = await bridge.getStarMap(mapId)
+          starMapTitles.set(mapId, result.success ? (result.data?.title ?? '') : '')
+        }
+        item.displayName = starMapTitles.get(mapId) ?? ''
+        continue
+      }
+      if (item.targetKind !== 'project' || item.projectId.length === 0) {
+        continue
+      }
+      const volumeId: string = parts[0] === 'volumes' && parts.length >= 3 ? parts[1] : ''
+      if (volumeId.length === 0) {
+        continue
+      }
+      if (!trees.has(item.projectId)) {
+        const result: ResultEnvelope<ProjectTree> = await bridge.getProjectTree(item.projectId)
+        trees.set(item.projectId, result.success ? (result.data ?? null) : null)
+      }
+      const tree: ProjectTree | null | undefined = trees.get(item.projectId)
+      const volume: VolumeTree | undefined = tree?.volumes.find((entry: VolumeTree) => entry.volume.id === volumeId)
+      if (volume === undefined) {
+        continue
+      }
+      if (parts[2] === 'chapters' && parts.length === 5) {
+        const chapter: ChapterMeta | undefined = volume.chapters.find((entry: ChapterMeta) => entry.id === parts[3])
+        if (chapter !== undefined && chapter.title.trim().length > 0) {
+          item.displayName = volume.volume.title.trim().length > 0 ?
+            `${volume.volume.title} / ${chapter.title}` : chapter.title
+        }
+      } else if (parts.length === 3 && parts[2] === 'volume.json') {
+        item.displayName = volume.volume.title
+      }
     }
   }
 

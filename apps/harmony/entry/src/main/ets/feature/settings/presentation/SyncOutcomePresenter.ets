@@ -12,6 +12,9 @@ export class SyncOutcomePresenter {
    * @param context 资源管理器来源（UIAbilityContext 或页面 Context）。
    */
   static present(context: Context, outcome: SyncOutcome): string {
+    if (outcome.failureStage === 'preflight_save' || outcome.errorCode === 'SYNC_PREFLIGHT_SAVE_FAILED') {
+      return context.resourceManager.getStringSync($r('app.string.sync_result_preflight_save_failed').id)
+    }
     const uploaded: number = outcome.totalUploaded ?? 0
     const downloaded: number = outcome.totalDownloaded ?? 0
     const counts: string = `（上传 ${uploaded} 个文件，下载 ${downloaded} 个文件）`
@@ -31,12 +34,9 @@ export class SyncOutcomePresenter {
     if (hasCoreConflict) {
       const conflictCount: number = outcome.totalConflicts ?? 0
       const conflictSummary: string = conflictCount > 0
-        ? `同步发生冲突，部分内容已处理，剩余 ${conflictCount} 处需要解决`
-        : '同步发生冲突，部分内容已处理，请查看设置中的待解决项'
-      // Issue #1073：带真实冲突对象身份（kind + 相对路径），不再只给计数。
-      const objects: string[] = outcome.conflictObjects ?? []
-      const detail: string = objects.length > 0 ? `；冲突对象：${objects.join('；')}` : ''
-      return `${conflictSummary}${detail}${counts}`
+        ? `有 ${conflictCount} 处同步冲突待处理，请在设置中查看冲突`
+        : '存在同步冲突，请在设置中查看冲突'
+      return `${conflictSummary}${counts}`
     }
 
     if (status === 'recoverable_error') {

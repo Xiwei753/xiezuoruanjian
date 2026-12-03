@@ -49,18 +49,13 @@ ColumnLayout {
         try { return JSON.parse(raw) } catch (e) { return ({}) }
     }
 
-    function shortRequestId(id) {
-        var text = String(id || "")
-        return text.length > 8 ? text.slice(0, 8) : text
-    }
-
     function formatRequestTime(seconds) {
         var value = Number(seconds || 0)
         if (value <= 0) return ""
         return Qt.formatDateTime(new Date(value * 1000), "yyyy-MM-dd HH:mm:ss")
     }
 
-    // 结果区与原始诊断文本（原 TextArea/TextEdit 的文本源）。
+    // 结果区只使用用户可读文案。
     property string resultText: ""
     property string lastSyncReport: ""
     // Issue #990：分支/用户名收进高级设置，主表单只展示仓库地址与可选令牌。
@@ -69,8 +64,6 @@ ColumnLayout {
     // 与 lastSyncReport 相互独立（旧格式失败可能没有分组报告）；
     // 没有触发新同步时结果区按它显示「上次同步（本地时间）」。
     property string lastFullSyncState: ""
-    property string rawErrorText: ""
-    property bool showRawError: false
 
     // Issue #762 评论 5826175490 第 4 点：跨作品全局冲突入口。
     // allSyncConflicts 是 Core list_all_sync_conflicts() 的原始扁平列表
@@ -103,6 +96,8 @@ ColumnLayout {
         case "sync.block.disabled": msg = qsTr("同步已禁用"); break;
         case "sync.block.remote_url_missing": msg = qsTr("未设置远程仓库地址"); break;
         case "sync.block.token_missing": msg = qsTr("未设置访问 Token"); break;
+        case "sync.block.secure_storage_unavailable": msg = qsTr("无法访问系统凭据存储，请先解锁或启用它。"); break;
+        case "sync.block.unknown": msg = qsTr("暂时无法同步，请检查同步设置。"); break;
         case "sync.block.invalid_directory": msg = qsTr("工作区目录无效"); break;
         case "sync.result.token_missing": msg = qsTr("未设置访问 Token"); break;
         case "sync.result.token_invalid": msg = qsTr("GitHub Token 无效或已过期，请检查 Token 是否正确"); break;
@@ -138,8 +133,7 @@ ColumnLayout {
         case "sync.result.clone_init_success": msg = qsTr("克隆并初始化成功"); break;
         case "sync.result.clone_failed": msg = qsTr("克隆失败"); break;
         case "sync.result.remote_configured_sync_success": msg = qsTr("远端已配置，同步成功"); break;
-        case "sync.result.no_conflict_files": msg = qsTr("无冲突文件"); break;
-        case "sync.result.more_files_count": msg = qsTr("还有更多文件"); break;
+        case "sync.result.local_missing_without_tombstone": msg = qsTr("本地文件缺失，请检查工作区后重试。"); break;
         case "sync.result.git_repo_not_workspace": msg = qsTr("该目录已是 Git 仓库但不是工作区"); break;
         case "sync.result.directory_not_empty_not_workspace": msg = qsTr("目录非空且不是工作区"); break;
         case "sync.result.configured_not_tested": msg = qsTr("已配置，尚未测试"); break;
@@ -199,34 +193,30 @@ ColumnLayout {
         }
 
         // Display counts if it's a summary
-        if (obj.counts && (obj.counts.uploaded > 0 || obj.counts.downloaded > 0 || obj.counts.local_deleted > 0 || obj.counts.remote_deleted > 0 || obj.counts.conflicts > 0)) {
+        if (obj.counts && (obj.counts.uploaded > 0 || obj.counts.downloaded > 0 || obj.counts.local_deleted > 0 || obj.counts.remote_deleted > 0 || obj.counts.conflicts > 0 || obj.counts.overwritten > 0)) {
             text += "\n\n" + qsTr("上传: ") + obj.counts.uploaded
             text += "\n" + qsTr("下载: ") + obj.counts.downloaded
             text += "\n" + qsTr("本地删除: ") + obj.counts.local_deleted
             text += "\n" + qsTr("远端删除: ") + obj.counts.remote_deleted
             if (obj.counts.overwritten > 0) text += "\n" + qsTr("覆盖: ") + obj.counts.overwritten
-            if (obj.counts.conflicts > 0) text += "\n" + qsTr("冲突: ") + obj.counts.conflicts
         }
 
-        if (obj.summary_args && obj.summary_args.conflict_files) {
-            text += "\n\n" + qsTr("冲突文件:") + "\n  - " + obj.summary_args.conflict_files
-        }
-
-        // Issue #931 第 4 点：失败目标分开显示（含 App target 的具体
-        // 错误与 path），不能只显示笼统的“同步失败”。
-        if (obj.summary_args && obj.summary_args.failed_targets) {
-            text += "\n\n" + qsTr("失败目标:") + "\n  - " + obj.summary_args.failed_targets
-        }
+        var conflicts = obj.counts ? obj.counts.conflicts : 0
+        if (conflicts > 0)
+            text += "\n\n" + qsTr("有 %1 处冲突待处理，请查看下方冲突列表。").arg(conflicts)
+        var failedGroups = Number(obj.summary_args ? obj.summary_args.failed_target_count : 0)
+        if (failedGroups > 0 && !(conflicts > 0))
+            text += "\n\n" + qsTr("有 %1 个数据组未同步，详情可从诊断信息查看。").arg(failedGroups)
 
         root.resultText = text
+    }
 
-        if (obj.raw_error) {
-            root.rawErrorText = obj.raw_error
-            root.showRawError = true
-        } else {
-            root.rawErrorText = ""
-            root.showRawError = false
-        }
+    function currentOperationSummary(kind, fallback) {
+        var obj
+        try { obj = JSON.parse(root.syncBackendRef.sync_operation_state || "") } catch (e) { return fallback }
+        if (!obj || obj.operation_kind !== kind || !obj.summary_key)
+            return fallback
+        return root.syncMessageForKey(obj.summary_key, obj.summary_args)
     }
 
     // #963：顶栏动作由 main.qml 统一发起。页面打开时同步采纳该入口记录的本轮
@@ -284,8 +274,6 @@ ColumnLayout {
                 root.applyOperationStateText(obj)
             } else {
                 root.resultText = qsTr("正在同步...")
-                root.rawErrorText = ""
-                root.showRawError = false
             }
             return
         }
@@ -343,11 +331,8 @@ ColumnLayout {
     /// - 先经 `syncReportBelongsToLatestAttempt()` 门禁：最新报告不属于最后尝试
     ///   那一轮（或 lastFullSyncState 缺失、时间对不上）时直接退回历史文案，
     ///   不让旧轮报告冒充最新结果。
-    /// - 最新 FullSyncReport 存在且属于最后尝试那一轮：显示 completed_groups/
-    ///   failed_groups 与每条 failure 的 group_id/path/phase/error_category/detail。
-    /// - 报告为空（旧格式历史，或本轮没有写出报告）：用 Core 持久化的
-    ///   full_sync_state 明确历史状态与失败 target，并说明「历史记录没有分组详情」，
-    ///   不用笼统的「同步失败」冒充结果，也不猜测失败原因。
+    /// - 最新报告属于最后尝试时，按用户可读的失败类别显示组数。
+    /// - 没有对应报告时，显示 Core 持久化的历史状态，不猜测失败原因。
     function updatePersistedSyncReportText() {
         // Issue #948 复核：最新一次同步失败未写出报告、旧报告却仍存在时，
         // 重新打开设置页不能把旧轮报告显示成最新结果 —— 以 lastFullSyncState 为准。
@@ -381,21 +366,22 @@ ColumnLayout {
         }
 
         var failures = report.failures || []
+        var byCategory = {}
+        var categories = []
         for (var i = 0; i < failures.length; i++) {
-            var failure = failures[i]
-            text += "\n\n" + qsTr("失败：%1").arg(failure.group_id || failure.target_kind)
-            text += "\n" + qsTr("路径：%1").arg(failure.path || "")
-            text += "\n" + qsTr("阶段：%1").arg(failure.phase || "transfer")
-            text += "\n" + qsTr("类别：%1").arg(syncReportCategoryLabel(failure.error_category || "other"))
-            if (failure.detail)
-                text += "\n" + failure.detail
+            var label = syncReportCategoryLabel(failures[i].error_category)
+            if (byCategory[label] === undefined) {
+                byCategory[label] = 0
+                categories.push(label)
+            }
+            byCategory[label]++
         }
+        for (var j = 0; j < categories.length; ++j)
+            text += "\n" + qsTr("%1：%2 组").arg(categories[j]).arg(byCategory[categories[j]])
         if (failed > 0 && completed > 0)
             text += "\n\n" + qsTr("其余数据组已完成同步")
 
         root.resultText = text
-        root.rawErrorText = ""
-        root.showRawError = false
     }
 
     /// Issue #948：没有 FullSyncReport 时，用 Core 持久化的 FullSyncState 表述
@@ -418,23 +404,19 @@ ColumnLayout {
             text += "\n" + qsTr("上次成功：%1").arg(successTime)
         var failedTargets = state.failed_targets || []
         if (failedTargets.length > 0)
-            text += "\n" + qsTr("失败目标：%1").arg(failedTargets.join("、"))
+            text += "\n" + qsTr("有 %1 个数据组未同步，详情可从诊断信息查看。").arg(failedTargets.length)
         // 旧格式历史没有分组的 path/phase 明细，明确说明而不是让页面只写「同步失败」。
         if (failedTargets.length > 0 || root.isFailureStatus(state.overall_status)) {
             var reportRaw = String(root.lastSyncReport || "").trim()
             var reportMissing = reportRaw === "" || reportRaw === "null"
-            if (reportMissing) {
-                text += "\n\n" + qsTr("存在旧失败但缺少当时的完整报告（last_report.local.json 缺失或为空），无法列出具体数据组、路径与阶段。")
-            } else if (!root.syncReportBelongsToLatestAttempt()) {
+            if (!reportMissing && !root.syncReportBelongsToLatestAttempt()) {
                 text += "\n\n" + qsTr("最近一次失败缺少对应的完整报告；现有报告来自更早的同步，不能作为本轮失败详情。")
             } else {
-                text += "\n\n" + qsTr("历史记录没有分组详情，无法列出具体文件与阶段")
+                text += "\n\n" + qsTr("这次同步没有留下完整报告。")
             }
         }
 
         root.resultText = text
-        root.rawErrorText = ""
-        root.showRawError = false
     }
 
     function showConfigFeedback(message, isError) {
@@ -533,7 +515,8 @@ ColumnLayout {
                     projectId: group.projectId,
                     projectTitle: group.projectTitle,
                     conflictCount: group.conflicts.length,
-                    localPath: group.conflicts[j].path || ""
+                    localPath: group.conflicts[j].path || "",
+                    conflictNumber: j + 1
                 })
             }
         }
@@ -811,8 +794,8 @@ ColumnLayout {
                     root.syncBackendRef.load_sync_config()
                     autoSyncSwitch.checked = root.syncBackendRef.sync_auto_sync || false
                     syncIntervalSpin.value = Math.round((root.syncBackendRef.sync_interval || 300) / 60)
-                    root.resultText = root.syncBackendRef.sync_operation_state || qsTr("保存配置失败")
-                    root.showConfigFeedback(qsTr("保存配置失败"), true)
+                    root.resultText = root.currentOperationSummary("save_config", qsTr("保存配置失败"))
+                    root.showConfigFeedback(root.resultText, true)
                 }
             }
         }
@@ -842,21 +825,21 @@ ColumnLayout {
                         root.syncBackendRef.load_sync_config()
                         autoSyncSwitch.checked = root.syncBackendRef.sync_auto_sync || false
                         syncIntervalSpin.value = Math.round((root.syncBackendRef.sync_interval || 300) / 60)
-                        root.resultText = root.syncBackendRef.sync_operation_state || qsTr("保存配置失败")
-                        root.showConfigFeedback(qsTr("保存配置失败"), true)
+                        root.resultText = root.currentOperationSummary("save_config", qsTr("保存配置失败"))
+                        root.showConfigFeedback(root.resultText, true)
                         return
                     }
                     root.syncBackendRef.load_sync_config()
                     tokenField.text = ""
                 }
                 // 统一经过窗口入口执行保存屏障并记录本轮手动同步来源。
-                root.resultText = qsTr("正在同步...\n正在拉取远端清单\n正在比较本地和远端\n正在下载远端较新文件\n正在上传本地较新文件")
+                root.resultText = qsTr("正在同步...")
                 if (root.syncBackendRef) {
                     var opId = ""
                     if (typeof window !== "undefined" && typeof window.requestManualSync === "function") {
                         opId = window.requestManualSync("settings")
                     } else {
-                        root.resultText = qsTr("同步未开始：窗口同步入口不可用")
+                        root.resultText = qsTr("同步启动失败")
                     }
                     root.activeOperationId = opId
                     root.activeOperationKind = opId ? "sync" : ""
@@ -865,7 +848,7 @@ ColumnLayout {
                     if (!opId || opId.length === 0) {
                         root.resultText = typeof window !== "undefined" && window.manualSyncFeedbackText
                             ? window.manualSyncFeedbackText
-                            : (root.syncBackendRef.sync_operation_state || qsTr("同步启动失败"))
+                            : qsTr("同步启动失败")
                     }
                 }
             }
@@ -886,7 +869,7 @@ ColumnLayout {
                     root.activeOperationKind = "diagnose"
                     // 如果 opId 为空，显示即时错误
                     if (!opId || opId.length === 0) {
-                        root.resultText = root.syncBackendRef.sync_operation_state || qsTr("诊断启动失败")
+                        root.resultText = root.currentOperationSummary("diagnose", qsTr("诊断启动失败"))
                     }
                 }
             }
@@ -911,7 +894,7 @@ ColumnLayout {
         Layout.maximumWidth: root.cardWidth
         Layout.alignment: Qt.AlignHCenter
         visible: root.syncBackendRef && !root.syncBackendRef.sync_can_run && root.syncBackendRef.sync_block_reason.length > 0
-        text: root.syncBackendRef ? root.syncBackendRef.sync_block_reason : ""
+        text: root.syncBackendRef ? root.syncMessageForKey(root.syncBackendRef.sync_block_reason) : ""
         color: Kirigami.Theme.disabledTextColor
         wrapMode: Text.Wrap
     }
@@ -954,11 +937,9 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: root.cardWidth
         Layout.alignment: Qt.AlignHCenter
-        visible: String(root.lastManualSyncRequest.requestId || "").length > 0
-        text: qsTr("本次请求 %1 · %2 · %3")
-            .arg(root.shortRequestId(root.lastManualSyncRequest.requestId))
+        visible: root.formatRequestTime(root.lastManualSyncRequest.requestedAt) !== ""
+        text: qsTr("最近一次手动请求：%1")
             .arg(root.formatRequestTime(root.lastManualSyncRequest.requestedAt))
-            .arg(root.lastManualSyncRequest.status || "")
         color: Kirigami.Theme.disabledTextColor
         font.pixelSize: Math.round(Kirigami.Units.gridUnit * 0.7)
         wrapMode: Text.Wrap
@@ -1002,28 +983,6 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
-        id: syncRawErrorRow
-        Layout.fillWidth: true
-        Layout.maximumWidth: root.cardWidth
-        Layout.alignment: Qt.AlignHCenter
-        visible: root.showRawError
-        spacing: Kirigami.Units.smallSpacing
-
-        Label {
-            text: qsTr("诊断信息可复制")
-            color: Kirigami.Theme.disabledTextColor
-        }
-
-        Button {
-            text: qsTr("复制")
-            flat: true
-            onClicked: if (root.syncBackendRef) root.syncBackendRef.copy_text_to_clipboard(root.rawErrorText)
-        }
-
-        Item { Layout.fillWidth: true }
-    }
-
     // Issue #762 评论 5826175490 第 4 点：跨作品冲突入口。
     // 按作品分组列出所有未解决冲突，点击直接跳到对应作品的冲突面板，
     // 不要求这一轮同步先结束。
@@ -1054,12 +1013,14 @@ ColumnLayout {
                         // Issue #902 第二十轮：区分 App 级与作品级冲突标题。
                         title: modelData.targetKind === "app"
                             ? qsTr("应用数据/星图（%1 处）").arg(modelData.conflictCount)
-                            : qsTr("%1（%2 处）").arg(modelData.projectTitle).arg(modelData.conflictCount)
+                            : qsTr("%1（%2 处）").arg(modelData.projectTitle || qsTr("作品")).arg(modelData.conflictCount)
                     }
 
                     FormCard.FormButtonDelegate {
                         visible: modelData.kind === "conflict"
-                        text: modelData.localPath
+                        text: typeof window !== "undefined" && typeof window.syncConflictLabel === "function"
+                            ? window.syncConflictLabel(modelData.projectId, modelData.localPath, modelData.conflictNumber)
+                            : qsTr("文件冲突 %1").arg(modelData.conflictNumber)
                         onClicked: {
                             root.openConflict(modelData.targetKind, modelData.projectId, modelData.localPath)
                             // Issue #902 第二十轮：App 冲突在 SyncPage 内部展示面板，

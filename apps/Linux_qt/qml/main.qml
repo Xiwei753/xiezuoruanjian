@@ -410,11 +410,12 @@ Kirigami.ApplicationWindow {
         case "sync.result.partial_conflict_summary": return qsTr("部分同步，仍有冲突待处理")
         case "sync.result.dirty_repo_blocked": return qsTr("同步被阻止：本地有未提交的更改")
         case "sync.result.branch_recovered_summary": return qsTr("分支已恢复并同步完成")
+        case "sync.result.local_missing_without_tombstone": return qsTr("本地文件缺失，请检查工作区后重试。")
         case "sync.result.configured_not_tested": return qsTr("已配置，尚未测试")
         case "sync.result.generic_error": return qsTr("同步出错")
         case "error.sync_panic": return qsTr("同步过程异常终止")
         case "error.other": return qsTr("操作失败")
-        default: return key || ""
+        default: return ""
         }
     }
 
@@ -444,29 +445,14 @@ Kirigami.ApplicationWindow {
             var summary = manualSyncMessageForKey(state.summary_key)
             if (!summary) summary = knownSuccess ? qsTr("同步完成") : qsTr("同步失败")
             lines.push(summary)
-            if (state.status_code && summary === state.summary_key)
-                lines.push(qsTr("状态：%1").arg(state.status_code))
         }
 
-        var failedTargets = state.summary_args ? state.summary_args.failed_targets : ""
-        if (failedTargets) {
-            var failedTargetCount = 0
-            if (Array.isArray(failedTargets)) {
-                failedTargetCount = failedTargets.length
-                failedTargets = failedTargets.join("\n  - ")
-            } else {
-                failedTargets = String(failedTargets)
-                failedTargetCount = failedTargets.split(/\n\s*-\s*/).filter(function(item) {
-                    return item.trim().length > 0
-                }).length
-            }
-            lines.push(qsTr("失败目标（%1）：\n%2").arg(failedTargetCount).arg(failedTargets))
-        }
-        var currentTarget = state.current_target
-        if (isError && currentTarget && currentTarget.path)
-            lines.push(qsTr("路径：%1").arg(currentTarget.path))
-        if (state.raw_error)
-            lines.push(qsTr("错误详情：%1").arg(state.raw_error))
+        var conflicts = state.counts ? state.counts.conflicts : 0
+        if (conflicts > 0)
+            lines.push(qsTr("还有 %1 处冲突待处理。请在同步设置中查看。").arg(conflicts))
+        var failedGroups = Number(state.summary_args ? state.summary_args.failed_target_count : 0)
+        if (failedGroups > 0 && !(conflicts > 0))
+            lines.push(qsTr("有 %1 个数据组未同步。请在同步设置中查看。").arg(failedGroups))
 
         return { text: lines.join("\n"), isError: isError }
     }
@@ -549,9 +535,9 @@ Kirigami.ApplicationWindow {
                 window.continueManualSyncAfterBarrier(barrierPassed)
             })
         } catch (e) {
-            var exceptionReason = e && e.toString ? e.toString() : qsTr("编辑内容保存过程发生异常")
+            logManualSyncEvent("manual_sync_save_exception", e && e.name ? String(e.name) : "unknown")
             return showManualSyncNotStarted(
-                qsTr("当前编辑内容尚未保存。%1").arg(exceptionReason),
+                qsTr("当前编辑内容尚未保存，请先保存再同步。"),
                 "manual_sync_precondition_failed")
         }
         return manualSyncRequestId
@@ -560,22 +546,16 @@ Kirigami.ApplicationWindow {
     // Issue #1062 1.3：保存屏障完成后的手动同步收口。
     function continueManualSyncAfterBarrier(barrierPassed) {
         if (!barrierPassed) {
-            var saveReason = manualSyncBarrierFailureReason
-                || (editorBackend && editorBackend.save_status
-                    ? String(editorBackend.save_status) : "")
-            if (!manualSyncBarrierFailureReason
-                    && !/\u5931\u8d25|error|failed|\u963b\u6b62|\u62d2\u7edd|\u672a\u4fdd\u5b58/i.test(saveReason))
-                saveReason = qsTr("编辑器未能保存当前章节")
             return showManualSyncNotStarted(
-                qsTr("当前编辑内容尚未保存。原因：%1").arg(saveReason),
+                qsTr("当前编辑内容尚未保存，请先保存再同步。"),
                 "manual_sync_precondition_failed")
         }
         var returnedOperationId = ""
         try {
             returnedOperationId = String(syncBackend.perform_sync(manualSyncSource, manualSyncRequestId) || "").trim()
         } catch (e) {
-            var callReason = e && e.toString ? e.toString() : qsTr("后端调用失败")
-            return showManualSyncNotStarted(callReason, "manual_sync_backend_call_failed")
+            logManualSyncEvent("manual_sync_backend_exception", e && e.name ? String(e.name) : "unknown")
+            return showManualSyncNotStarted(qsTr("无法启动同步，请稍后重试。"), "manual_sync_backend_call_failed")
         }
 
         var state = parseManualSyncOperationState()
@@ -592,14 +572,7 @@ Kirigami.ApplicationWindow {
             try { callError = JSON.parse(returnedOperationId) } catch (e) { callError = null }
             var errorKey = callError
                 ? (callError.message_key || callError.messageKey || "") : ""
-            var errorCode = callError
-                ? (callError.error_code || callError.errorCode || "") : ""
-            var reason = callError && (callError.raw_error || callError.rawError
-                    || errorKey || errorCode || callError.message)
-                ? String(callError.raw_error || callError.rawError
-                          || manualSyncMessageForKey(errorKey)
-                          || callError.message || errorCode)
-                : qsTr("后端未返回有效的同步操作编号")
+            var reason = manualSyncMessageForKey(errorKey) || qsTr("无法启动同步，请稍后重试。")
             return showManualSyncNotStarted(reason, "manual_sync_backend_call_failed")
         }
 
@@ -620,10 +593,7 @@ Kirigami.ApplicationWindow {
                 && state.core_attempt_started === false
                 && !syncIsInProgress && !manualSyncIsPending) {
             var summary = manualSyncMessageForKey(state.summary_key)
-            var rawError = state.raw_error ? String(state.raw_error) : ""
-            var preflightReason = rawError && summary
-                ? summary + "：" + rawError
-                : (rawError || summary || qsTr("同步前置检查失败"))
+            var preflightReason = summary || qsTr("同步前置检查失败")
             manualSyncOperationId = ""
             return showManualSyncNotStarted(
                 preflightReason, "manual_sync_preflight_failed", manualSyncDisplayOperationId)
@@ -631,7 +601,7 @@ Kirigami.ApplicationWindow {
         if (!operationStateMatchesRequest
                 || (!thisAttemptStarted && !thisAttemptIsQueued && !syncIsInProgress)) {
             var unconfirmedReason = operationStateMatchesRequest
-                ? (state.raw_error || manualSyncMessageForKey(state.summary_key)
+                ? (manualSyncMessageForKey(state.summary_key)
                     || qsTr("未能确认本次同步已启动或排队"))
                 : qsTr("未能确认本次同步状态")
             return showManualSyncNotStarted(
@@ -684,6 +654,32 @@ Kirigami.ApplicationWindow {
             }
         }
         return ""
+    }
+
+    // 路径仅用于定位 Core 对象，不作为标题显示。
+    function syncConflictLabel(projectId, path, index) {
+        var parts = String(path || "").split("/")
+        if (parts[0] === "starmaps")
+            return qsTr("星图数据冲突 %1").arg(index)
+        if (parts[0] === "project.json")
+            return qsTr("作品信息冲突")
+        if (parts[0] === "settings.sync.json")
+            return qsTr("应用设置冲突")
+        if (parts[0] === "volumes" && parts.length >= 3) {
+            var tree = window.appState ? (window.appState.tree || []) : []
+            var isChapter = parts[2] === "chapters" && parts.length >= 5
+            for (var i = 0; i < tree.length; ++i) {
+                var node = tree[i]
+                if (!node || node.projectId !== projectId || !node.title)
+                    continue
+                if (isChapter && node.type === "chapter" && node.volumeId === parts[1] && node.id === parts[3])
+                    return qsTr("章节「%1」").arg(node.title)
+                if (!isChapter && node.type === "volume" && node.id === parts[1])
+                    return qsTr("卷「%1」").arg(node.title)
+            }
+            return isChapter ? qsTr("章节冲突 %1").arg(index) : qsTr("卷冲突 %1").arg(index)
+        }
+        return qsTr("文件冲突 %1").arg(index)
     }
 
     function applyPendingConflictPath() {

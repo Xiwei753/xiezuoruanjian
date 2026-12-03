@@ -67,12 +67,17 @@ Rectangle {
     // 当前冲突在 conflicts 数组中的索引。
     property int currentIndex: 0
     property bool loading: false
+    readonly property bool chapterPreviewAvailable: root.targetKind === "project"
+        && /^volumes\/[^/]+\/chapters\/[^/]+\/chapter\.md$/.test(root.selectedConflictPath)
+    readonly property bool remoteDeleted: Boolean((root.preview && root.preview.remoteDeleted === true)
+        || (root.conflicts && root.conflicts[root.currentIndex]
+            && root.conflicts[root.currentIndex].kind === "remote_deleted"))
     color: "transparent"
 
     // ── 数据加载 ──
 
     function loadPreview() {
-        if (!root.syncBackendRef || !root.selectedConflictPath) {
+        if (!root.syncBackendRef || !root.chapterPreviewAvailable) {
             root.preview = null;
             return;
         }
@@ -169,7 +174,11 @@ Rectangle {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: root.selectedConflictPath ? root.selectedConflictPath : qsTr("无冲突")
+                text: !root.selectedConflictPath ? qsTr("无冲突")
+                    : typeof window !== "undefined" && typeof window.syncConflictLabel === "function"
+                        ? window.syncConflictLabel(root.projectId, root.selectedConflictPath, root.currentIndex + 1)
+                        : qsTr("文件冲突 %1").arg(root.currentIndex + 1)
+                textFormat: Text.PlainText
                 color: Kirigami.Theme.textColor
                 font.bold: true
                 elide: Text.ElideMiddle
@@ -235,10 +244,22 @@ Rectangle {
                 anchors.fill: parent
                 visible: root.conflicts.length > 0 && !root.loading
 
-                // 本地与远端始终并排；面板较窄时只滚动此对照区域。
+                Controls.Label {
+                    anchors.centerIn: parent
+                    width: parent.width - Kirigami.Units.largeSpacing * 2
+                    visible: !root.chapterPreviewAvailable
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: root.remoteDeleted
+                        ? qsTr("远端已删除这项数据。你可以保留本地版本，或接受远端删除。")
+                        : qsTr("这项数据不提供正文预览。请选择保留本地版本或采用远端版本。")
+                }
+
+                // 章节正文的本地与远端始终并排；不显示内部数据的原始内容。
                 Flickable {
                     id: comparisonFlick
                     anchors.fill: parent
+                    visible: root.chapterPreviewAvailable
                     clip: true
                     acceptedButtons: Qt.NoButton
                     contentWidth: Math.max(width, sideBySide.implicitWidth + Kirigami.Units.smallSpacing * 2)
@@ -312,7 +333,7 @@ Rectangle {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                visible: root.preview && root.preview.remoteDeleted === true
+                                visible: root.remoteDeleted
 
                                 Rectangle {
                                     Layout.fillWidth: true
@@ -337,7 +358,7 @@ Rectangle {
                             Controls.ScrollView {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                visible: !(root.preview && root.preview.remoteDeleted === true)
+                                visible: !root.remoteDeleted
                                 clip: true
                                 // Issue #782 评论 5855709706: 桌面鼠标左键不能按住空白处拖页面。
                                 Component.onCompleted: {

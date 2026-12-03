@@ -13,7 +13,8 @@
 import { promptAction, ComponentContent } from '@kit.ArkUI'
 import hilog from '@ohos.hilog'
 import { LocalSettings, BuiltinThemeDto } from '../../../corebridge/dto/SettingsDtos'
-import { FullSyncState, FullSyncReport, FullSyncReportFailure, SyncConfig, SyncDiagnosticsResult } from '../../../corebridge/dto/SyncDtos'
+import { AllSyncConflictEntry, FullSyncState, FullSyncReport, FullSyncReportFailure, SyncConfig, SyncDiagnosticsResult } from '../../../corebridge/dto/SyncDtos'
+import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
 import { HarmonyThemeAdapter, ThemeConfig, ThemeObserver, ThemeObserverImpl } from '../../../ui/theme/HarmonyThemeAdapter'
@@ -30,7 +31,6 @@ import { LocalSettingsStore } from '../presentation/LocalSettingsStore'
 import { DeviceSyncViewModel } from '../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../platform/device/TrustedDeviceService'
 import { SettingsSectionContext } from '../presentation/SettingsSectionContext'
-import { SyncConflictViewModel } from '../presentation/SyncConflictViewModel'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 import { createSyncConflictsPanelContent, SyncConflictsPanelArgs } from './SyncConflictsPanel'
@@ -216,9 +216,9 @@ export struct SettingsContent {
   private conflictsPanelContent: ComponentContent<SyncConflictsPanelArgs> | null = null
   // Issue #958：内置模型第三方资源面板（窗口层级对话框）句柄。
   private thirdPartyNoticesPanelContent: ComponentContent<ThirdPartyNoticesPanelArgs> | null = null
-  // Issue #926：入口计数探针——同步结果带冲突时从 Core 全局列表取剩余冲突数，
-  // 与面板同一数据源，保证"N 处"和面板列表一致。
-  private conflictProbe: SyncConflictViewModel = new SyncConflictViewModel()
+  // 冲突剩余数只读 Core 全局列表。新一轮结束时，进行中的旧读取不得覆盖新结果。
+  private conflictProbeRequest: number = 0
+  private conflictProbeRunning: boolean = false
 
   aboutToAppear() {
     settingsContentInstanceSeq++
@@ -294,6 +294,8 @@ export struct SettingsContent {
       const previousPhase: string = this.syncRunSnapshot.phase
       this.syncRunSnapshot = snapshot
       if (previousPhase === 'in_progress' && this.syncRunSnapshot.phase !== 'in_progress') {
+        this.conflictRemaining = -1
+        void this.refreshConflictProbe()
         void this.refreshFullSyncState()
         void this.refreshLatestFullSyncReport()
       }
@@ -616,13 +618,26 @@ export struct SettingsContent {
 
   private fullSyncOverallStatusText(): string {
     if (this.fullSyncStateReadError.length > 0) {
-      return `读取失败（${this.fullSyncStateReadError}）`
+      return '无法读取同步记录'
     }
     const state: FullSyncState | null = this.fullSyncState
     if (state === null) {
-      return 'Core 尚无同步记录'
+      return '暂无同步记录'
     }
-    return state.overall_status
+    switch (state.overall_status) {
+      case 'idle': return '暂无同步记录'
+      case 'syncing': return '同步进行中'
+      case 'success': return '同步完成'
+      case 'no_changes': return '本地和远端已一致'
+      case 'latest_wins_applied': return '已按较新版本合并'
+      case 'partial_conflict': return '部分内容已同步，仍有冲突待处理'
+      case 'conflict': return '有同步冲突待处理'
+      case 'configured_not_tested': return '已配置，尚未测试'
+      case 'recoverable_error': return '同步未完成，可重试'
+      case 'fatal_error':
+      case 'error': return '同步失败'
+      default: return '同步结果无法确认'
+    }
   }
 
   private fullSyncFailedTargetsText(): string {
@@ -655,7 +670,7 @@ export struct SettingsContent {
 
   private latestFullSyncReportSummaryText(): string {
     if (this.latestFullSyncReportReadError.length > 0) {
-      return `最近整轮报告读取失败（${this.latestFullSyncReportReadError}）`
+      return '无法读取最近一轮同步报告'
     }
     const report: FullSyncReport | null = this.latestFullSyncReport
     if (report === null) {
@@ -666,18 +681,35 @@ export struct SettingsContent {
 
   private fullSyncReportFailureReason(failure: FullSyncReportFailure): string {
     const context = getContext(this)
-    if (failure.message_key.length > 0) {
-      return MessageKeyMapper.resolveMessage(context, failure.message_key, undefined, failure.error_category)
+    switch (failure.error_category) {
+      case 'local_missing':
+        return '找不到本地内容，未同步删除操作。'
+      case 'dependency_check':
+        return '依赖的数据组未完成，请处理其他同步问题后重试。'
+      case 'rate_limited':
+        return '请求过于频繁，请稍后重试。'
+      case 'local_io':
+      case 'local_io_error':
+        return '无法读写本地文件，请检查存储空间和权限。'
     }
     const categoryMessage: string | undefined = MessageKeyMapper.resolveSyncErrorCategory(
       context, failure.error_category, undefined)
     if (categoryMessage !== undefined) {
       return categoryMessage
     }
-    if (failure.error_category.length > 0) {
-      return MessageKeyMapper.resolveMessage(context, failure.error_category, undefined, failure.error_category)
+    if (failure.message_key.length > 0) {
+      return MessageKeyMapper.resolveMessage(context, failure.message_key, undefined, undefined)
     }
-    return '未分类'
+    return '同步未完成'
+  }
+
+  private fullSyncReportFailureLabel(failure: FullSyncReportFailure): string {
+    switch (failure.target_kind) {
+      case 'app': return '应用数据'
+      case 'project': return '作品数据'
+      case 'global': return '全局同步'
+      default: return '同步项目'
+    }
   }
 
   // ── Issue #952：同步摘要只在“同步”分类内被动展示 ──
@@ -726,31 +758,27 @@ export struct SettingsContent {
     return `最近状态：${this.fullSyncOverallStatusText()}`
   }
 
-  // 完整失败明细只在用户展开时渲染，失败条目再多也留在设置列表自己的滚动区域内。
+  // 展开后按用户可识别的数据类别和原因展示；原始路径与内部标记留在诊断报告。
   @Builder
   SyncReportDetails() {
     Column({ space: 4 }) {
       if (this.latestFullSyncReportReadError.length > 0) {
-        Text(`最近整轮报告读取失败（${this.latestFullSyncReportReadError}）`)
+        Text('可打开同步诊断查看详情。')
           .fontSize(12)
       } else if (this.latestFullSyncReport !== null && this.latestFullSyncReport.failures.length > 0) {
         ForEach(this.latestFullSyncReport.failures, (failure: FullSyncReportFailure) => {
           Column({ space: 2 }) {
-            Text(`失败组：${failure.group_id}（${failure.target_kind}）`)
+            Text(this.fullSyncReportFailureLabel(failure))
               .fontSize(12)
-            Text(`路径：${failure.path} · 阶段：${failure.phase}`)
+            Text(this.fullSyncReportFailureReason(failure))
               .fontSize(12)
-            Text(`类型化原因：${this.fullSyncReportFailureReason(failure)}`)
-              .fontSize(12)
-            if (failure.detail.length > 0) {
-              Text(`详情：${failure.detail}`)
-                .fontSize(12)
-            }
           }
           .width('100%')
           .margin({ top: 4 })
         }, (failure: FullSyncReportFailure) =>
           `${failure.group_id}:${failure.path}:${failure.phase}:${failure.occurred_at}`)
+        Text('更多细节请查看同步诊断。')
+          .fontSize(12)
       } else {
         Text('最近整轮报告没有失败条目')
           .fontSize(12)
@@ -889,7 +917,6 @@ export struct SettingsContent {
   // Issue #952：与后台自动同步重叠时合并进同一运行任务（保持去重、不新起一轮），
   // 但本次是用户主动发起——先提示“同步正在进行”，结束时反馈本次请求收到的结果。
   private async requestSync(): Promise<void> {
-    this.conflictRemaining = -1
     const mergedIntoAuto: boolean =
       SyncOperationController.getInstance().currentRunningSource() === 'auto'
     if (mergedIntoAuto) {
@@ -899,12 +926,6 @@ export struct SettingsContent {
     if (mergedIntoAuto) {
       this.showSyncEntryToast(SyncOutcomePresenter.present(getContext(this), outcome))
     }
-    // Controller 的共享运行态指示冲突时，用 Core 全局冲突列表的真实剩余数刷新入口计数。
-    if (this.syncOutcomeConflictCount() >= 0) {
-      await this.refreshConflictProbe()
-    }
-    await this.refreshFullSyncState()
-    await this.refreshLatestFullSyncReport()
   }
 
   // Issue #952：手动同步进行中的判定——只禁手动按钮防连点，后台自动同步不锁设置页。
@@ -917,11 +938,31 @@ export struct SettingsContent {
     promptAction.showToast({ message: message })
   }
 
-  // 从 Core 全局冲突列表取真实剩余数；拉取失败保持旧值（-1 时退回同步结果判断）。
+  // 同时只读取一次；新请求到达时丢弃旧回包，并取一份最新列表。
   private async refreshConflictProbe(): Promise<void> {
-    await this.conflictProbe.loadConflicts()
-    if (this.conflictProbe.listErrorCode.length === 0) {
-      this.conflictRemaining = this.conflictProbe.items.length
+    if (this.lifecycleDisposed) {
+      return
+    }
+    this.conflictProbeRequest++
+    if (this.conflictProbeRunning) {
+      return
+    }
+    this.conflictProbeRunning = true
+    try {
+      while (!this.lifecycleDisposed) {
+        const request: number = this.conflictProbeRequest
+        const token: string = this.instanceToken
+        const result: ResultEnvelope<AllSyncConflictEntry[]> = await this.syncStateBridge.listAllSyncConflicts()
+        if (request !== this.conflictProbeRequest) {
+          continue
+        }
+        if (this.isLifecycleCurrent(token) && result.success && result.data !== undefined) {
+          this.conflictRemaining = result.data.length
+        }
+        break
+      }
+    } finally {
+      this.conflictProbeRunning = false
     }
   }
 
@@ -930,9 +971,20 @@ export struct SettingsContent {
       return
     }
     const uiContext = this.getUIContext()
+    const token: string = this.instanceToken
+    const openedSnapshot: SyncRunSnapshot = this.syncRunSnapshot
     const args: SyncConflictsPanelArgs = {
       onRequestClose: () => { this.closeConflictsPanel() },
-      onRemainingChanged: (remaining: number) => { this.conflictRemaining = remaining }
+      onRemainingChanged: (remaining: number) => {
+        if (!this.isLifecycleCurrent(token)) {
+          return
+        }
+        if (this.conflictProbeRunning || openedSnapshot !== this.syncRunSnapshot) {
+          void this.refreshConflictProbe()
+        } else {
+          this.conflictRemaining = remaining
+        }
+      }
     }
     const content = createSyncConflictsPanelContent(uiContext, args)
     this.conflictsPanelContent = content
@@ -2572,7 +2624,8 @@ export struct SettingsContent {
               deviceSync: this.deviceSync,
               idPrefix: this.instanceToken,
               highlightedSettingKey: this.highlightedSettingKey,
-              conflictRemaining: this.conflictRemaining,
+              conflictRemaining: this.conflictEntryCount(),
+              conflictEntryVisible: this.hasConflictEntry(),
               gripSide: this.gripSide,
               onSetThemeMode: (mode: ThemeMode): void => {
                 this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {

@@ -428,7 +428,7 @@ impl AppBackend {
                             "unrelated_histories" => {
                                 Some("sync.result.unrelated_histories".to_string())
                             }
-                            _ => Some("sync.result.generic_error".to_string()),
+                            _ => result.message_key.clone().or_else(|| Some("sync.result.generic_error".to_string())),
                         };
 
                         let counts = writer_core::api::SyncOperationCountsDto {
@@ -443,67 +443,29 @@ impl AppBackend {
                         };
 
                         let mut summary_args = std::collections::HashMap::new();
-                        let all_conflicts: Vec<_> = result
-                            .targets
-                            .iter()
-                            .flat_map(|t| t.result.conflicts.iter())
-                            .collect();
-                        if !all_conflicts.is_empty() {
-                            let mut files = all_conflicts
-                                .iter()
-                                .map(|c| c.local_path.clone())
-                                .collect::<Vec<_>>();
-                            files.sort();
-                            files.dedup();
-                            summary_args.insert(
-                                "conflict_files".to_string(),
-                                format_conflict_files(&files),
-                            );
-                            // Issue #928 第 4 点：PartialConflict 表达“非冲突文件已同步、
-                            // N 个冲突待处理”。
+                        if result.total_conflicts > 0 || status_code == "partial_conflict" {
                             summary_args.insert(
                                 "conflict_count".to_string(),
                                 result.total_conflicts.to_string(),
                             );
                         }
-
-                        // Issue #931 第 4 点：分开表达失败目标、成功目标数量和失败目标的
-                        // 具体错误（含 App target 的 path），不能只显示笼统的“同步失败”。
-                        let mut failed_targets: Vec<String> = Vec::new();
-                        let mut synced_targets: u32 = 0;
-                        for target in &result.targets {
-                            let label = if target.target_kind == "app" {
-                                format!("App（{}）", target.remote_prefix)
-                            } else {
-                                format!(
-                                    "项目 {}（{}）",
-                                    target.project_id.as_deref().unwrap_or(""),
-                                    target.remote_prefix
+                        // UI 只显示同步数量；失败路径和原文由诊断报告保存。
+                        let failed_target_count = result
+                            .targets
+                            .iter()
+                            .filter(|target| {
+                                !matches!(
+                                    target.result.status.as_str(),
+                                    "success" | "no_changes" | "latest_wins_applied"
                                 )
-                            };
-                            match target.result.status.as_str() {
-                                "success" | "no_changes" | "latest_wins_applied" => {
-                                    synced_targets += 1;
-                                }
-                                status => {
-                                    let detail = target
-                                        .result
-                                        .error
-                                        .clone()
-                                        .unwrap_or_else(|| status.to_string());
-                                    failed_targets
-                                        .push(format!("{label} — {}", mask_sync_error(&detail)));
-                                }
-                            }
-                        }
-                        if !failed_targets.is_empty() {
+                            })
+                            .count();
+                        if failed_target_count > 0 {
                             summary_args.insert(
-                                "failed_targets".to_string(),
-                                failed_targets.join("\n  - "),
+                                "failed_target_count".to_string(),
+                                failed_target_count.to_string(),
                             );
                         }
-                        summary_args
-                            .insert("synced_targets".to_string(), synced_targets.to_string());
                         let total_targets = u32::try_from(result.targets.len()).unwrap_or(u32::MAX);
 
                         let state = writer_core::api::SyncOperationStateDto {

@@ -40,6 +40,7 @@ export struct WideSettingsCategoryContent {
   @Param onClearLogs: () => void = () => {}
   @Param onCopyDeviceInfo: () => void = () => {}
   @Param conflictRemaining: number = -1
+  @Param conflictEntryVisible: boolean = false
   // Issue #982：搜索结果精确定位后，父组件传入需要短暂高亮的设置项 key。
   @Param highlightedSettingKey: string = ''
   /** 与父 SettingsContent 实例序号一致，避免多份设置页产生重复组件 id。 */
@@ -812,7 +813,7 @@ export struct WideSettingsCategoryContent {
       .width('100%')
       .padding({ top: 7, bottom: 7 })
 
-      if (this.conflictRemaining !== 0) {
+      if (this.conflictEntryVisible) {
         Button(this.conflictLabel())
           .fontSize(13)
           .backgroundColor(Color.Transparent)

@@ -70,7 +70,7 @@ export interface SyncConflictsPanelArgs {
 export struct SyncConflictsPanel {
   @Param onRequestClose: () => void = () => {}
   @Param onRemainingChanged: (remaining: number) => void = (_remaining: number) => {}
-  @Local viewModel: SyncConflictViewModel = new SyncConflictViewModel()
+  @Local viewModel: SyncConflictViewModel = new SyncConflictViewModel(true)
   @Local reSyncing: boolean = false
   @Local reSyncMessage: string = ''
   // 本轮面板里是否成功解决过冲突（决定是否提示重新同步）。
@@ -223,8 +223,8 @@ export struct SyncConflictsPanel {
             .width('100%')
             .margin({ bottom: 8 })
 
-            ForEach(group.items, (item: SyncConflictItemState) => {
-              this.ConflictItemCard(item)
+            ForEach(group.items, (item: SyncConflictItemState, index: number) => {
+              this.ConflictItemCard(item, index)
             }, (item: SyncConflictItemState) => item.key())
           }
           .width('100%')
@@ -242,12 +242,12 @@ export struct SyncConflictsPanel {
 
   // ── 单条冲突卡片 ──
   @Builder
-  ConflictItemCard(item: SyncConflictItemState) {
+  ConflictItemCard(item: SyncConflictItemState, index: number) {
     Column() {
-      // 概要行：路径 / 类型 / 创建时间；整行点击展开。
+      // 概要行：可读名称 / 冲突类型 / 创建时间；整行点击展开。
       Row() {
         Column({ space: 4 }) {
-          Text(item.path)
+          Text(this.itemTitle(item, index))
             .fontSize(14)
             .width('100%')
             .maxLines(2)
@@ -284,7 +284,7 @@ export struct SyncConflictsPanel {
             .width('100%')
           } else if (item.previewErrorCode.length > 0) {
             Row({ space: 8 }) {
-              Text(this.previewFailedLabel(item.previewErrorCode))
+              Text($r('app.string.sync_conflicts_preview_failed'))
                 .fontSize(12)
                 .layoutWeight(1)
               Button($r('app.string.retry'), { type: ButtonType.Normal })
@@ -294,9 +294,14 @@ export struct SyncConflictsPanel {
             }
             .width('100%')
           } else if (item.preview !== null) {
-            // 双方内容（长文本仅截断展示，不改写数据）。
-            this.ContentBlock($r('app.string.sync_conflicts_local_content'), this.localPreviewText(item))
-            this.ContentBlock($r('app.string.sync_conflicts_remote_content'), this.remotePreviewText(item))
+            if (item.resolveChapterId() !== null) {
+              // 只展示双方正文，应用数据和对象元数据不显示存储内容。
+              this.ContentBlock($r('app.string.sync_conflicts_local_content'), this.localPreviewText(item))
+              this.ContentBlock($r('app.string.sync_conflicts_remote_content'), this.remotePreviewText(item))
+            } else {
+              Text($r('app.string.sync_conflicts_object_preview_unavailable'))
+                .fontSize(12)
+            }
           }
 
           // 操作：保留本地 / 采用远端 / 合并（合并先进入编辑，保存时真实写回章节）。
@@ -429,7 +434,7 @@ export struct SyncConflictsPanel {
   PanelFooter() {
     Column({ space: 8 }) {
       if (this.viewModel.resolveNoticeCode.length > 0) {
-        Text(this.actionFailedLabel(this.viewModel.resolveNoticeCode))
+        Text($r('app.string.sync_conflicts_open_chapter_not_refreshed'))
           .fontSize(12)
       }
       if (this.reSyncMessage.length > 0) {
@@ -553,9 +558,30 @@ export struct SyncConflictsPanel {
     if (item.projectTitle.length > 0) {
       return item.projectTitle
     }
-    return item.projectId.length > 0
-      ? item.projectId
-      : this.str($r('app.string.sync_conflicts_unknown_project'))
+    return this.str($r('app.string.sync_conflicts_unknown_project'))
+  }
+
+  private itemTitle(item: SyncConflictItemState, index: number): string {
+    let label: Resource = $r('app.string.sync_conflicts_item_data')
+    const parts: string[] = item.path.split('/')
+    if (item.resolveChapterId() !== null) {
+      label = $r('app.string.sync_conflicts_item_chapter_text')
+    } else if (item.targetKind === 'project' && parts[0] === 'volumes' && parts[2] === 'chapters') {
+      label = $r('app.string.sync_conflicts_item_chapter_info')
+    } else if (item.targetKind === 'project' && parts[0] === 'volumes' && parts[2] === 'volume.json') {
+      label = $r('app.string.sync_conflicts_item_volume')
+    } else if (item.path === 'project.json') {
+      label = $r('app.string.sync_conflicts_item_project')
+    } else if (item.targetKind === 'app' && parts[0] === 'starmaps') {
+      label = $r('app.string.sync_conflicts_item_starmap')
+    }
+    const title: string = item.displayName.trim()
+    const kind: string = this.str(label)
+    if (title.length > 0) {
+      return `${kind} · ${title}`
+    }
+    const number: string = this.str($r('app.string.sync_conflicts_item_number')).replace('%s', (index + 1).toString())
+    return `${kind} · ${number}`
   }
 
   private kindLabel(kind: string): string {
@@ -565,7 +591,7 @@ export struct SyncConflictsPanel {
     if (kind === 'remote_deleted') {
       return this.str($r('app.string.sync_conflicts_kind_remote_deleted'))
     }
-    return kind
+    return this.str($r('app.string.sync_conflicts_kind_other'))
   }
 
   private localPreviewText(item: SyncConflictItemState): PreviewText {
@@ -610,17 +636,18 @@ export struct SyncConflictsPanel {
     return this.str($r('app.string.sync_conflicts_count_format')).replace('%s', count.toString())
   }
 
-  private previewFailedLabel(errorCode: string): string {
-    return this.str($r('app.string.sync_conflicts_preview_failed_format')).replace('%s', errorCode)
-  }
-
   private actionFailedLabel(errorCode: string): string {
-    return this.str($r('app.string.sync_conflicts_action_failed_format')).replace('%s', errorCode)
+    if (errorCode === 'SYNC_PREFLIGHT_SAVE_FAILED') {
+      return this.str($r('app.string.sync_result_preflight_save_failed'))
+    }
+    if (errorCode === 'SYNC_SESSION_UNALIGNED') {
+      return this.str($r('app.string.sync_result_session_unaligned'))
+    }
+    return this.str($r('app.string.sync_conflicts_action_failed'))
   }
 
   private listFailedLabel(): string {
-    return this.str($r('app.string.sync_conflicts_list_failed_format'))
-      .replace('%s', this.viewModel.listErrorCode)
+    return this.str($r('app.string.sync_conflicts_list_failed'))
   }
 
   /** Core SyncConflict.created_at 为 Unix 秒（chrono timestamp()），转毫秒后再格式化。 */
