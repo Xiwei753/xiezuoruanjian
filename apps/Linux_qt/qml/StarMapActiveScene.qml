@@ -1320,14 +1320,14 @@ Item {
     readonly property var _paintNodeRects: JSON.parse(graphController.objectNodesJson)
     readonly property var _paintEmbedRects: JSON.parse(graphController.objectEmbedsJson)
 
-    function viewportCoverage() {
+    function cardInteriorFillsViewport() {
         if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
                 || scene.detailReveal !== 1 || scene.ringVisible
                 || scene.editingNodeId !== "" || editOverlay._closingSnapshot
                 || (scene.interactionController && scene.interactionController.pointerMode === "move")
                 || !(scene.width > 0 && scene.height > 0)
                 || StarMapNodeMetrics.CARD_WIDTH * scene._safeZoom <= scene.width)
-            return 0
+            return false
 
         var left = scene.screenToWorldX(0)
         var right = scene.screenToWorldX(scene.width)
@@ -1336,7 +1336,6 @@ Item {
         var fringe = 4 / scene._safeZoom // 覆盖原生描边与抗锯齿的屏幕余量。
         var corner = objectLayer.cornerRadius
         var cover = false
-        var visibleObjects = 0
         function touches(rect) {
             return rect.x < right + fringe && rect.x + rect.width > left - fringe
                 && rect.y < bottom + fringe && rect.y + rect.height > top - fringe
@@ -1345,25 +1344,25 @@ Item {
             var node = _paintNodeRects[i]
             if (!touches(node))
                 continue
-            ++visibleObjects
+            // 任何第二张可见卡片都保留原生层的叠放和抗锯齿顺序。
+            if (cover)
+                return false
             var inset = Math.min(corner, node.width / 2, node.height / 2) + fringe
-            if (node.x + inset <= left && node.x + node.width - inset >= right
-                    && node.y + inset <= top && node.y + node.height - inset >= bottom)
-                cover = true
+            if (node.x + inset > left || node.x + node.width - inset < right
+                    || node.y + inset > top || node.y + node.height - inset < bottom)
+                return false
+            cover = true
         }
         if (!cover)
-            return 0
-        if (visibleObjects > 1)
-            return 1
+            return false
         for (var j = 0; j < _paintEmbedRects.length; ++j) {
             if (touches(_paintEmbedRects[j]))
-                return 1
+                return false
         }
         // 视口完全位于唯一可见卡片的纯色内部，无圆角、描边或其他对象可见。
-        return 2
+        return true
     }
-    readonly property int _viewportCoverage: viewportCoverage()
-    readonly property bool viewportCoveredByCard: _viewportCoverage !== 0
+    readonly property bool viewportCoveredByCard: cardInteriorFillsViewport()
 
     // ── 连线：原生场景图批量三角形（Issue #1029）──
     // 所有未选中边共用一个 QSGGeometryNode，选中边单独一个；不再为每条边
@@ -1451,7 +1450,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         z: 1
-        visible: scene._viewportCoverage === 2
+        visible: scene.viewportCoveredByCard
         color: Qt.rgba(scene._surfaceContainer.r, scene._surfaceContainer.g,
                        scene._surfaceContainer.b, 1)
     }
@@ -1459,7 +1458,7 @@ Item {
     StarMapObjectLayer {
         id: objectLayer
         anchors.fill: parent
-        visible: scene._viewportCoverage !== 2
+        visible: !scene.viewportCoveredByCard
         z: 1
         nodesJson: graphController.objectNodesJson
         embedsJson: graphController.objectEmbedsJson
