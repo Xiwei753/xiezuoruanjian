@@ -1282,8 +1282,6 @@ Rectangle {
                         agentCliBackendRef: root.agentCliBackendRef
                         agentRuntimeBackendRef: root.agentRuntimeBackendRef
                         workspaceProjectTitle: root.workspaceProjectTitle
-                        aiContextLabel: root.workspaceProjectTitle !== ""
-                            ? root.workspaceProjectTitle : root.workspaceProjectId
                         // Issue #835 评论 6019713847: 透传真实 StarMapController 给 RightDrawer，
                         // StarMapPage 据此调 listStarmaps() 读真实根星图。
                         starMapControllerRef: root.starMapControllerRef

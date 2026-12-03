@@ -596,7 +596,7 @@ Item {
             }
         }
 
-        // 低高度状态行：上下文只显示可读标题，UUID 放进 ToolTip。
+        // 低高度状态行：标题截断时，悬停显示完整的可读文本。
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 0
@@ -627,17 +627,19 @@ Item {
                 spacing: Kirigami.Units.smallSpacing
 
                 Label {
+                    id: contextStatusLabel
+                    readonly property string contextTitle: root.contextLabel
+                        || root.workspaceProjectTitle
+                        || (root.workspaceProjectId !== "" ? qsTr("当前作品") : "")
                     Layout.fillWidth: true
-                    visible: root.workspaceProjectId !== "" || root.contextLabel !== ""
-                    text: root.contextLabel !== ""
-                        ? qsTr("上下文：%1").arg(root.contextLabel)
-                        : qsTr("上下文：%1").arg(root.workspaceProjectTitle
-                                                  || root.workspaceProjectId)
+                    visible: contextTitle !== ""
+                    text: visible ? qsTr("上下文：%1").arg(contextTitle) : ""
                     elide: Text.ElideRight
                     color: Kirigami.Theme.disabledTextColor
                     font.pixelSize: Kirigami.Theme.smallFont.pixelSize
-                    ToolTip.visible: hovered && root.workspaceProjectId !== ""
-                    ToolTip.text: root.workspaceProjectId
+                    HoverHandler { id: contextStatusHover }
+                    ToolTip.visible: contextStatusHover.hovered && contextStatusLabel.truncated
+                    ToolTip.text: contextStatusLabel.text
                 }
 
                 Label {
