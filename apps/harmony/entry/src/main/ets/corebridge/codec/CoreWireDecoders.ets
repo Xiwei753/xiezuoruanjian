@@ -2128,6 +2128,7 @@ export function decodeFullSyncResult(data: Object): DecodeResult<FullSyncResult>
   if (totalIgnored === null) { return err<FullSyncResult>('FullSyncResult.totalIgnored missing or not number') }
   const totalConflicts: number | null = reqNum(data, 'totalConflicts')
   if (totalConflicts === null) { return err<FullSyncResult>('FullSyncResult.totalConflicts missing or not number') }
+  const chapterChanges: Array<Object> = reqArray(data, 'chapterChanges') ?? []
   const value: FullSyncResult = {
     overallStatus: overallStatus,
     targets: targetsR.value,
@@ -2138,6 +2139,8 @@ export function decodeFullSyncResult(data: Object): DecodeResult<FullSyncResult>
     totalOverwritten: totalOverwritten,
     totalIgnored: totalIgnored,
     totalConflicts: totalConflicts,
+    localChapterChanged: chapterChanges.some((receipt: Object) =>
+      typeof receipt === 'object' && receipt !== null && reqBool(receipt, 'contentChanged') === true),
     error: errorR.value,
     errorCategory: errorCategoryR.value,
     messageKey: messageKeyR.value,

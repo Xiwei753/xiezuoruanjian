@@ -1021,6 +1021,11 @@ fn build_chapter_sync_mutations(
         });
     }
     for plan in additional {
+        if !crate::sync::local_mutations::is_sync_business_path(
+            &plan.target_relative, crate::sync::types::SyncScope::Project,
+        ) {
+            continue;
+        }
         plans.push(ChapterSyncMutationPlan {
             path: plan.target_relative.clone(),
             op: "upsert".to_string(),

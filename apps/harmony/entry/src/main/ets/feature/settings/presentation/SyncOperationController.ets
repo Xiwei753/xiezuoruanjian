@@ -395,9 +395,8 @@ export class SyncOperationController {
             }
           }
 
-          // 本地可见内容（下载/覆盖/本地删除）是否实际变化。远端删除（totalRemoteDeletes）
-          // 不代表当前本地作品/卷章变化，不应触发两页重载。判断依据是 FullSyncResult 的真实变更计数。
-          const changed: boolean =
+          // 本地提交的章节回执包含新建冲突副本，即使下载、覆盖和删除计数均为 0。
+          const changed: boolean = syncResult.localChapterChanged === true ||
             syncResult.totalDownloaded > 0 ||
             syncResult.totalOverwritten > 0 ||
             syncResult.totalLocalDeletes > 0

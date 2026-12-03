@@ -95,6 +95,7 @@ export interface FullSyncResult {
   totalOverwritten: number
   totalIgnored: number
   totalConflicts: number
+  localChapterChanged?: boolean
   error: string | null
   errorCategory: string | null
   messageKey: string | null

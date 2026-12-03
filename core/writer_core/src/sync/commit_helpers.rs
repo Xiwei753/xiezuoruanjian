@@ -26,6 +26,8 @@ use crate::sync::types::{
     AppDataGroup, SyncConflict, SyncConflictKind, SyncState, TargetSyncResult,
 };
 
+mod chapter_conflict_copies;
+
 const SYNC_COMMIT_SCHEMA_VERSION: u32 = 1;
 /// 固定路径：同一个 target 只存在一份持久决议。
 const SYNC_COMMIT_DECISION_DIR: &str = "app-meta/sync/commit-decision";
@@ -511,6 +513,9 @@ struct SyncCommitTargetIdentity {
 #[serde(rename_all = "camelCase")]
 struct SyncChapterDecision {
     key: ChapterKey,
+    /// 新增的本地独立副本也要进入后续同步，普通远端应用不登记本地 mutation。
+    #[serde(default)]
+    conflict_copy: bool,
     transaction_id: String,
     mutation: ChapterMutationKind,
     /// 发布后的正文内容（删除时为空）。
@@ -939,6 +944,7 @@ fn plan_chapter_decisions(
                         .into_owned();
                     decisions.push(SyncChapterDecision {
                         key: change.key.clone(),
+                        conflict_copy: false,
                         transaction_id,
                         mutation: ChapterMutationKind::Delete,
                         body_blob: None,
@@ -1027,6 +1033,7 @@ fn plan_chapter_decisions(
                 };
                 decisions.push(SyncChapterDecision {
                     key: change.key.clone(),
+                    conflict_copy: false,
                     transaction_id,
                     mutation: ChapterMutationKind::SyncMerge,
                     body_blob: Some(write_material(decision_dir, body.as_bytes())?),
@@ -1090,6 +1097,7 @@ fn plan_chapter_decisions(
                 };
                 decisions.push(SyncChapterDecision {
                     key: change.key.clone(),
+                    conflict_copy: false,
                     transaction_id,
                     mutation: ChapterMutationKind::Create,
                     body_blob: Some(write_material(decision_dir, body.as_bytes())?),
@@ -1497,6 +1505,8 @@ fn build_state_file_decisions(
 
 enum ChapterPublish {
     Applied,
+    /// 已留存的独立副本后来被用户修改或删除。恢复不重放原副本版本。
+    RetiredCopy,
     Superseded(String),
 }
 
@@ -1530,6 +1540,20 @@ fn publish_chapter_decision(
         &decision.key.volume_id,
         &decision.key.chapter_id,
     );
+    let copy_receipt = decision.conflict_copy.then(|| {
+        chapter_conflict_copies::receipt_path(&decision.key.chapter_id)
+    });
+    if let Some(path) = copy_receipt.as_ref() {
+        if project_root.join(path).try_exists()?
+            && match &current {
+                Ok((_, _, version)) => !version_matches(version, &decision.after),
+                Err(crate::Error::ChapterNotFound) => true,
+                Err(_) => false,
+            }
+        {
+            return Ok(ChapterPublish::RetiredCopy);
+        }
+    }
 
     let publish = |request: ChapterCommitRequest| -> crate::error::Result<ChapterPublish> {
         match crate::chapter::commit::commit_chapter_with_guard(
@@ -1660,6 +1684,11 @@ fn publish_chapter_decision(
             let mut request = ChapterCommitRequest::new(decision.key.clone(), body);
             request.mutation = ChapterMutationKind::Create;
             request.source = crate::chapter::ChapterCommitSource::Sync;
+            if let Some(path) = copy_receipt {
+                request.source = crate::chapter::ChapterCommitSource::Import;
+                // 与正文和元数据走同一章节 journal。保留回执使删除副本也是终态。
+                request.additional_files.push((path, decision.key.chapter_id.clone()));
+            }
             request.allow_empty_overwrite = true;
             request.meta_template = Some(meta_template);
             request.transaction_id = Some(decision.transaction_id.clone());
@@ -1865,6 +1894,7 @@ fn publish_manifest(
                     });
                 }
             }
+            Ok(ChapterPublish::RetiredCopy) => {}
             Ok(ChapterPublish::Superseded(reason)) => {
                 superseded.push(format!(
                     "chapter {}/{}/{}: {reason}",
@@ -2258,7 +2288,7 @@ fn commit_object_plan(
         .unwrap_or_default()
         .to_string();
     let chapter_sources = staging_chapter_sources(run, Some(&default_project_id));
-    let (chapter_decisions, handled_chapters) = plan_chapter_decisions(
+    let (mut chapter_decisions, handled_chapters) = plan_chapter_decisions(
         run,
         guard,
         content_actions,
@@ -2295,6 +2325,24 @@ fn commit_object_plan(
         &mut files,
         &mut file_index,
     )?;
+    let copies = chapter_conflict_copies::prepare(
+        run, target, guard, &conflict_decision, plan, &chapter_sources, decided_at_ms,
+    )?;
+    if !copies.actions.is_empty() {
+        let (mut decisions, _) =
+            plan_chapter_decisions(run, guard, &copies.actions, &copies.sources, &dir)?;
+        for decision in &mut decisions {
+            decision.conflict_copy = true;
+        }
+        chapter_decisions.append(&mut decisions);
+    }
+    for id in copies.settled_ids {
+        // 普通同步已带来该副本或其删除事实，只补本机回执。
+        push_apply_file_decision(
+            &dir, live_root, &mut files, &mut file_index,
+            chapter_conflict_copies::receipt_path(&id), id.as_bytes(),
+        )?;
+    }
     for action in plan
         .engine_state_actions
         .iter()
