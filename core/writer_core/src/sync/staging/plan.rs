@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::Result;
 use crate::sync::object_compare::{compare_object, ObjectConflictSide, ObjectSide, ObjectVerdict};
-use crate::sync::types::{AppDataGroup, ManifestFileRecord, SyncManifest, SyncState};
+use crate::sync::types::{AppDataGroup, ManifestFileRecord, SyncManifest, SyncScope, SyncState};
 
 use super::commit_plan::{
     BaselineUpdate, CommitAction, CommitPlan, ObjectDecision, PublishObject, StagingConflict,
@@ -67,13 +67,23 @@ pub(crate) fn compute(
         && state.tombstones.is_empty()
         && state.deleted_files.is_empty()
     {
-        crate::sync::local_mutations::rebuild_pending_from_disk(
-            live_root,
-            run.scope(),
-            group.as_ref(),
-        )?;
-        state = load_state(run, live_root)?;
-        initialized_from_disk = true;
+        match std::fs::symlink_metadata(live_root) {
+            // 远端独有作品尚无本地目录，也就没有本地变更需要补录。
+            // 保留缺失状态，交给后续提交创建目录；已有目录仍严格扫描。
+            Err(error)
+                if run.scope() == SyncScope::Project
+                    && error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+            Ok(_) => {
+                crate::sync::local_mutations::rebuild_pending_from_disk(
+                    live_root,
+                    run.scope(),
+                    group.as_ref(),
+                )?;
+                state = load_state(run, live_root)?;
+                initialized_from_disk = true;
+            }
+        }
     }
 
     let known: HashMap<String, String> = state.known_files.clone();
@@ -644,5 +654,53 @@ fn delete_record(state: &SyncState, path: &str) -> ManifestFileRecord {
         device_id: state.device_id.clone(),
         op: "delete".to_string(),
         schema_version: 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plans_first_pull_without_a_local_project_directory() {
+        for projects_dir_exists in [false, true] {
+            let workspace = tempfile::tempdir().unwrap();
+            let projects = workspace.path().join("projects");
+            if projects_dir_exists {
+                std::fs::create_dir(&projects).unwrap();
+            }
+            let live = projects.join("fixture-project");
+            let run = StagingRun::create(workspace.path(), live.clone()).unwrap();
+            let staging = run.staging_root();
+            let project = br#"{"id":"fixture-project","title":"Fixture","created_at":"","updated_at":""}"#;
+            std::fs::write(staging.join("project.json"), project).unwrap();
+            let manifest = staging.join(crate::sync::lww::SYNC_MANIFEST_PATH);
+            std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+            std::fs::write(
+                manifest,
+                serde_json::to_vec(&serde_json::json!({
+                    "files": [{
+                        "path": "project.json",
+                        "content_hash": crate::sync::hash::content_md5(project),
+                        "updated_at_ms": 1,
+                        "device_id": "fixture-device",
+                        "op": "upsert"
+                    }]
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+
+            let plan = run.compute_commit_plan(&live, &HashMap::new()).unwrap();
+            assert!(matches!(
+                plan.content_actions.as_slice(),
+                [CommitAction::Apply { rel_path, content }]
+                    if rel_path == Path::new("project.json") && content.as_slice() == project
+            ));
+            assert!(plan.uploads.is_empty());
+            assert!(plan.publish_deletes.is_empty());
+            assert!(plan.conflict.is_empty());
+            assert!(!live.exists());
+        }
     }
 }
