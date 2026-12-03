@@ -31,7 +31,7 @@ fn same_remote_origin(old_url: &str, new_url: &str) -> bool {
     if old_url == new_url {
         return true;
     }
-    match (reqwest::Url::parse(old_url), reqwest::Url::parse(new_url)) {
+    match (url::Url::parse(old_url), url::Url::parse(new_url)) {
         (Ok(old), Ok(new)) => old.host().is_some() && old.origin() == new.origin(),
         _ => false,
     }

@@ -4713,6 +4713,7 @@ dependencies = [
  "thiserror 1.0.69",
  "unicode-segmentation",
  "uniffi",
+ "url",
  "uuid",
  "walkdir",
  "writer_diagnostics",
