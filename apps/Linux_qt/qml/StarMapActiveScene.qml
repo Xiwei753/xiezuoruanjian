@@ -343,7 +343,7 @@ Item {
         if (editing) {
             beginInlineEdit(nodeId)
         } else if (editingNodeId === nodeId) {
-            editOverlay.closeEdit(false)
+            editOverlay.closeEdit()
         }
     }
 
@@ -485,13 +485,12 @@ Item {
     // title === null 表示只改正文；body === null 表示只改名称或引用类型
     // （引用类型不写 content，绝不把 chapterRef/entityRef 改写成 inline）。
     // 返回 graphController 的 { success, message }，编辑层据此决定是否退出编辑。
-    function commitNodeEdit(nodeId, title, body) {
-        var patch = {}
+    function commitNodeEdit(node, title, body) {
+        var patch = { expectedDefinitionRevision: node.definitionRevision }
         if (title !== null && title !== undefined)
             patch.title = title
         if (body !== null && body !== undefined) {
-            var node = graphController.getNode(nodeId)
-            var summary = node && node.content && node.content.summary !== undefined
+            var summary = node.content && node.content.summary !== undefined
                     ? node.content.summary : null
             patch.content = {
                 type: "inline",
@@ -500,7 +499,7 @@ Item {
                 body: body
             }
         }
-        return graphController.updateNode(nodeId, patch)
+        return graphController.updateNode(node.id, patch)
     }
 
     // 切换画布前由 Canvas 调用：有未提交编辑时先尝试保存。
@@ -548,7 +547,7 @@ Item {
     function cancelActiveNodeEdit() {
         if (editingNodeId === "")
             return false
-        editOverlay.closeEdit(false)
+        editOverlay.closeEdit()
         return true
     }
 
@@ -582,10 +581,17 @@ Item {
             return false
         editingGestureId = gestureId !== undefined ? gestureId : 0
         editingGestureButton = button !== undefined ? button : ""
-        editingNodeId = nodeId
-        editingNodeSnapshot = node
         editingTitleDraft = node.title || ""
         editingBodyDraft = StarMapNodeMetrics.bodyOf(node)
+        // ListModel.get() 的行会随外部刷新变化，草稿的比较基础要独立保存。
+        editingNodeSnapshot = {
+            title: editingTitleDraft,
+            content: {
+                type: StarMapNodeMetrics.contentTypeOf(node),
+                body: editingBodyDraft
+            }
+        }
+        editingNodeId = nodeId
         editingError = ""
         editingSaving = false
         editingAnchorWorldRect = {
@@ -1758,14 +1764,8 @@ Item {
     Rectangle {
         id: editOverlay
 
-        // 优先读当前模型；模型刚刷新时的瞬时 null 由打开会话时的快照兜底，
-        // 保证有效会话不会因为一次查询失败就静默隐藏。
-        readonly property var editingNode: {
-            if (scene.editingNodeId === "")
-                return null
-            return graphController.getNode(scene.editingNodeId)
-                    || scene.editingNodeSnapshot
-        }
+        // 草稿编辑范围以打开时为准，外部刷新不切走正文输入框。
+        readonly property var editingNode: scene.editingNodeSnapshot
         readonly property real _margin: 12
         // 节点投影矩形只由“打开会话时的 world 锚点 + 当前相机”计算，不读取
         // delegate 的瞬时 mapToItem 结果。展开 / 收起 / 镜头平移共用同一事实。
@@ -1898,7 +1898,7 @@ Item {
             finishCollapse()
         }
 
-        function closeEdit(committed) {
+        function closeEdit() {
             if (scene.editingNodeId === "")
                 return
             var nodeId = scene.editingNodeId
@@ -1907,14 +1907,12 @@ Item {
                 scene.finishActiveNodeEdit()
                 return
             }
-            var displayNode = committed ? currentNode
-                                        : (scene.editingNodeSnapshot || currentNode)
             expandAnimation.stop()
             activationTimeout.stop()
             _activationPending = false
             _transitionGeneration += 1
             _collapseGeneration = _transitionGeneration
-            _closingSnapshot = presentationSnapshot(displayNode)
+            _closingSnapshot = presentationSnapshot(currentNode)
             _closing = true
             _transitionRunning = true
             titleInput.focus = false
@@ -2131,10 +2129,28 @@ Item {
                 scene.finishActiveNodeEdit()
                 return true
             }
-            var bodyEditable = StarMapNodeMetrics.canEditBody(node)
-            var nextBody = bodyEditable ? bodyEdit.text : null
-            var titleChanged = nextTitle !== (node.title || "")
-            var bodyChanged = bodyEditable && nextBody !== StarMapNodeMetrics.bodyOf(node)
+            var initial = scene.editingNodeSnapshot
+            var currentTitle = (node.title || "").trim()
+            var currentBody = StarMapNodeMetrics.bodyOf(node)
+            var currentBodyEditable = StarMapNodeMetrics.canEditBody(node)
+            var nextBody = bodyEdit.text
+            var initialTitle = initial.title.trim()
+            var initialBody = StarMapNodeMetrics.bodyOf(initial)
+            var titleChanged = nextTitle !== initialTitle && nextTitle !== currentTitle
+            var bodyChanged = StarMapNodeMetrics.canEditBody(initial)
+                    && nextBody !== initialBody
+                    && (!currentBodyEditable || nextBody !== currentBody)
+            // 不同字段可各自保存；同一字段已被改过则保留草稿和已落盘内容。
+            if ((titleChanged && currentTitle !== initialTitle)
+                    || (bodyChanged && (!currentBodyEditable || currentBody !== initialBody))) {
+                scene.editingError = qsTr("节点已在别处修改，草稿已保留")
+                scene.logInteraction("node_edit_commit", "node", scene.editingNodeId, {
+                    "success": false, "reason": "field_conflict",
+                    "gesture": scene.editingGestureId,
+                    "button": scene.editingGestureButton
+                })
+                return false
+            }
             // 字段分别保存：什么都没改就直接关闭，不发无意义的 title/content。
             if (!titleChanged && !bodyChanged) {
                 scene.logInteraction("node_edit_commit", "node", scene.editingNodeId, {
@@ -2142,12 +2158,12 @@ Item {
                     "gesture": scene.editingGestureId,
                     "button": scene.editingGestureButton
                 })
-                closeEdit(true)
+                closeEdit()
                 return true
             }
             scene.editingSaving = true
             scene.editingError = ""
-            var result = scene.commitNodeEdit(node.id,
+            var result = scene.commitNodeEdit(node,
                                               titleChanged ? nextTitle : null,
                                               bodyChanged ? nextBody : null)
             scene.editingSaving = false
@@ -2168,7 +2184,7 @@ Item {
                 "gesture": scene.editingGestureId,
                 "button": scene.editingGestureButton
             })
-            closeEdit(true)
+            closeEdit()
             return true
         }
 
@@ -2246,7 +2262,7 @@ Item {
                 event.accepted = true
             }
             Keys.onEscapePressed: function(event) {
-                editOverlay.closeEdit(false)
+                editOverlay.closeEdit()
                 event.accepted = true
             }
         }
@@ -2362,7 +2378,7 @@ Item {
                         editOverlay.commitEdit()
                         event.accepted = true
                     } else if (event.key === Qt.Key_Escape) {
-                        editOverlay.closeEdit(false)
+                        editOverlay.closeEdit()
                         event.accepted = true
                     }
                 }
@@ -2404,7 +2420,7 @@ Item {
                 font.pixelSize: 12
                 padding: 0
                 enabled: !scene.editingSaving
-                onClicked: editOverlay.closeEdit(false)
+                onClicked: editOverlay.closeEdit()
             }
             Controls.Button {
                 id: saveButton

@@ -330,12 +330,12 @@ QtObject {
             var revision = graph && graph.packageRevision !== undefined
                     ? String(graph.packageRevision) : "0";
             var contentKey = String(starmapId) + "::" + revision;
-            if (graphData && contentKey === _graphContentKey && !_sceneCacheDirty) {
+            // 共享节点的标题与正文可能更新而图包修订不变。
+            if (invalidatePreview !== true && graphData
+                    && contentKey === _graphContentKey && !_sceneCacheDirty) {
                 lastModelBuildMs = 0;
                 loadedStarmapId = starmapId;
                 loadedGraphKey = contentKey;
-                if (invalidatePreview === true)
-                    invalidatePreviewCache();
                 return;
             }
             if (graphDataCache)
