@@ -654,7 +654,7 @@ fn embed_keeps_its_shell_until_the_ring_leaves_the_viewport() {
         "Embed 不得用覆盖率阈值决定圆壳可见性"
     );
     assert!(
-        src.contains("readonly property real _diameter: Math.min(width, height)")
+        src.contains("readonly property real _diameter: Math.min(root.width, root.height)")
             && !src.contains("_embedDefaultWidth") && !src.contains("_embedDefaultHeight"),
         "圆壳世界几何恒定（正圆，屏幕直径由父镜头投影）"
     );
