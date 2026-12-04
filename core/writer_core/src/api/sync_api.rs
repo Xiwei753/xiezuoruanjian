@@ -19,6 +19,41 @@ pub enum SyncProfileUpdateError {
     },
 }
 
+/// A persisted endpoint and its credential, owned by one sync operation.
+pub struct SyncRunProfile {
+    config: SyncConfigDto,
+    secrets: crate::sync::SyncSecrets,
+}
+
+impl SyncRunProfile {
+    pub fn config(&self) -> &SyncConfigDto {
+        &self.config
+    }
+
+    pub fn set_network_permissions(&mut self, has_network: bool, has_network_state: bool) {
+        self.config.has_network_permission = has_network;
+        self.config.has_network_state_permission = has_network_state;
+    }
+
+    pub fn into_settings(self) -> (SyncConfigDto, SyncSecretsDto) {
+        (self.config, self.secrets.into())
+    }
+}
+
+#[derive(Debug)]
+pub enum SyncProfileReadError {
+    Config(crate::api::error::WriterError),
+    Credentials(crate::api::error::WriterError),
+}
+
+impl From<SyncProfileReadError> for crate::api::error::WriterError {
+    fn from(error: SyncProfileReadError) -> Self {
+        match error {
+            SyncProfileReadError::Config(error) | SyncProfileReadError::Credentials(error) => error,
+        }
+    }
+}
+
 fn profile_remote_url(config: &SyncConfigDto) -> &str {
     match &config.provider_config {
         Some(ProviderConfigDto::GitHub { remote_url, .. })
@@ -432,6 +467,25 @@ impl WriterCoreApi {
             .map_err(Into::into)
     }
 
+    /// Hold the same workspace lock as profile saves. Qt may use a fresh
+    /// Core instance per operation, so a Core read guard alone cannot pair
+    /// the two persisted reads. Never consult the legacy platform override.
+    pub fn load_sync_run_profile(&self) -> Result<SyncRunProfile, SyncProfileReadError> {
+        let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+            .map_err(|error| SyncProfileReadError::Config(error.into()))?;
+        let core = self.core_read();
+        let config = core
+            .load_sync_config()
+            .map_err(|error| SyncProfileReadError::Config(error.into()))?;
+        let secrets = core
+            .load_sync_secrets()
+            .map_err(|error| SyncProfileReadError::Credentials(error.into()))?;
+        Ok(SyncRunProfile {
+            config: config.into(),
+            secrets,
+        })
+    }
+
     /// 保存全局同步配置。成功返回 true。
     pub fn save_sync_config(&self, config: SyncConfigDto) -> ApiResult<bool> {
         self.core_write()
@@ -454,6 +508,8 @@ impl WriterCoreApi {
     ) -> Result<(SyncConfigDto, SyncSecretsDto), SyncProfileUpdateError> {
         use SyncProfileUpdateError::*;
 
+        let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+            .map_err(|error| LoadConfig(error.into()))?;
         let core = self.core_write();
         let before = core
             .load_sync_config()
@@ -783,6 +839,14 @@ impl WriterCoreApi {
         config: SyncConfigDto,
     ) -> ApiResult<FullSyncDiagnosticsResultDto> {
         let secrets = self.secrets_override_snapshot().unwrap_or_default();
+        self.perform_full_sync_diagnostics_with_profile(SyncRunProfile { config, secrets })
+    }
+
+    pub fn perform_full_sync_diagnostics_with_profile(
+        &self,
+        profile: SyncRunProfile,
+    ) -> ApiResult<FullSyncDiagnosticsResultDto> {
+        let SyncRunProfile { config, secrets } = profile;
         self.core_write()
             .perform_full_sync_diagnostics(&config.into(), &secrets)
             .map(Into::into)
@@ -799,8 +863,16 @@ impl WriterCoreApi {
         &self,
         config: SyncConfigDto,
     ) -> ApiResult<FullSyncDryRunResultDto> {
-        let sync_config: crate::sync::SyncConfig = config.into();
         let secrets = self.secrets_override_snapshot().unwrap_or_default();
+        self.perform_full_sync_dry_run_with_profile(SyncRunProfile { config, secrets })
+    }
+
+    pub fn perform_full_sync_dry_run_with_profile(
+        &self,
+        profile: SyncRunProfile,
+    ) -> ApiResult<FullSyncDryRunResultDto> {
+        let SyncRunProfile { config, secrets } = profile;
+        let sync_config: crate::sync::SyncConfig = config.into();
 
         //   三段短锁 — 网络 IO 不持 core 写锁。
         // 1a. 短锁 A：创建 provider（transport 初始化可能涉及本地 IO）。
@@ -886,7 +958,26 @@ impl WriterCoreApi {
         target_progress: Option<&crate::sync::full_sync::SyncProgressCallback>,
     ) -> ApiResult<FullSyncResultDto> {
         self.perform_full_sync_internal(
-            config,
+            (config, None),
+            force_sync,
+            cancellation_token,
+            progress_sink,
+            target_progress,
+            None,
+            None,
+        )
+    }
+
+    pub fn perform_full_sync_with_profile(
+        &self,
+        profile: SyncRunProfile,
+        force_sync: bool,
+        cancellation_token: Option<SyncCancellationToken>,
+        progress_sink: Option<SyncProgressSink>,
+        target_progress: Option<&crate::sync::full_sync::SyncProgressCallback>,
+    ) -> ApiResult<FullSyncResultDto> {
+        self.perform_full_sync_internal(
+            (profile.config, Some(profile.secrets)),
             force_sync,
             cancellation_token,
             progress_sink,
@@ -898,15 +989,16 @@ impl WriterCoreApi {
 
     /// Harmony C ABI entry that has already recorded local preflight stages.
     /// Reuse its operation id so Core's detailed phases join the FFI diagnostics.
+    #[cfg(feature = "harmony-ffi")]
     pub(crate) fn perform_full_sync_for_operation_id(
         &self,
-        config: SyncConfigDto,
+        profile: SyncRunProfile,
         force_sync: bool,
         operation_id: String,
         trigger: &str,
     ) -> ApiResult<FullSyncResultDto> {
         self.perform_full_sync_internal(
-            config,
+            (profile.config, Some(profile.secrets)),
             force_sync,
             None,
             None,
@@ -918,7 +1010,7 @@ impl WriterCoreApi {
 
     fn perform_full_sync_internal(
         &self,
-        config: SyncConfigDto,
+        (config, run_secrets): (SyncConfigDto, Option<crate::sync::SyncSecrets>),
         force_sync: bool,
         cancellation_token: Option<SyncCancellationToken>,
         progress_sink: Option<SyncProgressSink>,
@@ -1286,8 +1378,10 @@ impl WriterCoreApi {
         // 启动入口 recover_interrupted_full_sync_state 与这里调用同一个幂等实现。
         self.recover_pending_sync_commit_decisions();
 
-        // Snapshot secrets before acquiring core_write（避免持锁期间回调 override）。
-        let secrets = self.secrets_override_snapshot().unwrap_or_default();
+        // Qt/Harmony already own the paired profile, including an explicitly
+        // empty credential. Only legacy callers consult the old override.
+        let secrets = run_secrets
+            .unwrap_or_else(|| self.secrets_override_snapshot().unwrap_or_default());
 
         // Phase 1: Prepare — 拆成三段短锁，网络 IO 不持 core 写锁。
         //   load_remote_catalog 是网络 IO，必须在

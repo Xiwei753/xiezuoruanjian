@@ -5,8 +5,8 @@
 //!
 //! ## 线程安全契约
 //!
-//! 所有函数通过 `with_app_service` 获取全局 `WriterAppService` 单例的 `Mutex` 锁。
-//! 调用方不得在回调中再次调用任何 FFI 函数（非递归锁，会死锁）。
+//! `with_app_service` 从全局入口借用 `WriterAppService`；它不串行化各次同步。
+//! 同步使用一次读取的配置和凭据，不以全局 override 在调用间传递凭据。
 //!
 //! ## JSON 传递语义
 //!
@@ -18,7 +18,10 @@ use std::os::raw::c_char;
 use super::{c_str_to_rust, err_json, ok_json, patch_dto, with_app_service};
 use crate::api::envelope::ResultEnvelope;
 use crate::api::error::WriterError;
-use crate::api::{sync_api::SyncProfileUpdateError, ProviderConfigDto, SyncConfigDto};
+use crate::api::{
+    sync_api::{SyncProfileReadError, SyncProfileUpdateError},
+    ProviderConfigDto, SyncConfigDto,
+};
 use crate::app_service::WriterAppService;
 
 struct SyncFailureContext {
@@ -184,57 +187,43 @@ fn perform_full_sync_with_preflight_diagnostics(
     trigger: &str,
 ) -> Result<crate::api::FullSyncResultDto, SyncOperationFailure> {
     record_sync_preflight_event(operation_id, "config_load", "started", None, None);
-    let config = match svc.load_sync_config() {
-        Ok(config) => {
+    // Both reads happen under the same short workspace guard. Report their
+    // stage-specific outcomes after releasing that guard.
+    let profile = match svc.load_sync_run_profile() {
+        Ok(profile) => {
             record_sync_preflight_event(operation_id, "config_load", "success", None, None);
-            config
+            record_sync_preflight_event(operation_id, "secrets_load", "started", None, None);
+            record_sync_preflight_event(operation_id, "secrets_load", "success", None, None);
+            profile
         }
         Err(error) => {
-            let category = sync_failure_category(&error, "config_load");
-            record_sync_preflight_event(
-                operation_id,
-                "config_load",
-                "error",
-                Some(&error),
-                Some(&category),
-            );
-            persist_sync_preflight_failure(svc, "config_load", &category);
+            let (stage, error) = match error {
+                SyncProfileReadError::Config(error) => ("config_load", error),
+                SyncProfileReadError::Credentials(error) => {
+                    record_sync_preflight_event(operation_id, "config_load", "success", None, None);
+                    record_sync_preflight_event(operation_id, "secrets_load", "started", None, None);
+                    ("secrets_load", error)
+                }
+            };
+            let category = sync_failure_category(&error, stage);
+            record_sync_preflight_event(operation_id, stage, "error", Some(&error), Some(&category));
+            persist_sync_preflight_failure(svc, stage, &category);
             return Err(SyncOperationFailure {
                 error,
                 context: SyncFailureContext {
                     operation_id: operation_id.to_string(),
-                    stage: "config_load".to_string(),
+                    stage: stage.to_string(),
                     category,
                 },
             });
         }
     };
 
-    record_sync_preflight_event(operation_id, "secrets_load", "started", None, None);
-    if let Err(error) = svc.refresh_secrets_override() {
-        let category = sync_failure_category(&error, "secrets_load");
-        record_sync_preflight_event(
-            operation_id,
-            "secrets_load",
-            "error",
-            Some(&error),
-            Some(&category),
-        );
-        persist_sync_preflight_failure(svc, "secrets_load", &category);
-        return Err(SyncOperationFailure {
-            error,
-            context: SyncFailureContext {
-                operation_id: operation_id.to_string(),
-                stage: "secrets_load".to_string(),
-                category,
-            },
-        });
-    }
-    record_sync_preflight_event(operation_id, "secrets_load", "success", None, None);
-
+    let repository_unconfigured =
+        profile.config().enabled && !sync_config_has_remote_url(profile.config());
     record_sync_preflight_event(operation_id, "core_enter", "started", None, None);
     let result = svc.perform_full_sync_after_preflight(
-        config.clone(),
+        profile,
         force_sync,
         operation_id.to_string(),
         trigger.to_string(),
@@ -245,7 +234,7 @@ fn perform_full_sync_with_preflight_diagnostics(
             Ok(result)
         }
         Err(error) => {
-            let category = if config.enabled && !sync_config_has_remote_url(&config) {
+            let category = if repository_unconfigured {
                 "repository_unconfigured".to_string()
             } else {
                 sync_failure_category(&error, "core_enter")
@@ -279,38 +268,6 @@ fn sync_error_envelope_json(error: WriterError, context: SyncFailureContext) -> 
     envelope.failure_stage = Some(context.stage.to_string());
     envelope.failure_category = Some(context.category);
     envelope.to_json_string()
-}
-
-/// 执行一次同步操作，操作结束后无论成功失败都清除 secrets override。
-///
-/// Harmony C ABI 把一次同步调用收口成单操作 snapshot：开始时由
-/// `WriterAppService::perform_full_sync_*` 内部的 `refresh_secrets_override`
-/// 从持久化建立 override，结束后必须清掉，否则 override 会跨操作缓存陈旧
-/// Token——用户改 Token 后下一次同步仍使用旧值（Issue #780 评论 5854433590）。
-///
-/// Android 平台层在单次操作内显式 set/clear override，不经过此 FFI 入口，
-/// 因此这里收口不影响 Android 已有的操作级逻辑。
-///
-/// 语义：成功时若 clear 失败则返回 clear 错误；操作失败时忽略 clear 错误，
-/// 保留原始操作错误，保证诊断信息不被清理失败掩盖。
-fn run_sync_op<T, F>(svc: &WriterAppService, op: F) -> Result<T, WriterError>
-where
-    F: FnOnce(&WriterAppService) -> Result<T, WriterError>,
-{
-    let operation_result = op(svc);
-    let clear_result = svc
-        .clear_sync_secrets_override()
-        .map_err(|e| WriterError::Other(format!("{}", e)));
-    match operation_result {
-        Ok(value) => {
-            clear_result?;
-            Ok(value)
-        }
-        Err(e) => {
-            let _ = clear_result;
-            Err(e)
-        }
-    }
 }
 
 /// # Safety
@@ -473,13 +430,7 @@ pub unsafe extern "C" fn writer_core_save_sync_secrets(secrets_json: *const c_ch
 /// Returns a caller-owned C string. Free with `writer_core_free_string`.
 #[no_mangle]
 pub unsafe extern "C" fn writer_core_full_sync_dry_run() -> *mut c_char {
-    let inner_result: Result<Result<_, WriterError>, String> = with_app_service(|svc| {
-        Ok(run_sync_op(svc, |svc| {
-            let config = svc.load_sync_config()?;
-            let plan = svc.perform_full_sync_dry_run(config)?;
-            Ok(plan)
-        }))
-    });
+    let inner_result = with_app_service(|svc| Ok(svc.perform_saved_full_sync_dry_run()));
     match inner_result {
         Ok(Ok(data)) => ok_json(data),
         Ok(Err(e)) => {
@@ -503,13 +454,7 @@ pub unsafe extern "C" fn writer_core_full_sync_dry_run() -> *mut c_char {
 /// Returns a caller-owned C string. Free with `writer_core_free_string`.
 #[no_mangle]
 pub unsafe extern "C" fn writer_core_full_sync_diagnostics() -> *mut c_char {
-    let inner_result: Result<Result<_, WriterError>, String> = with_app_service(|svc| {
-        Ok(run_sync_op(svc, |svc| {
-            let config = svc.load_sync_config()?;
-            let diag = svc.perform_full_sync_diagnostics(config)?;
-            Ok(diag)
-        }))
-    });
+    let inner_result = with_app_service(|svc| Ok(svc.perform_saved_full_sync_diagnostics()));
     match inner_result {
         Ok(Ok(data)) => ok_json(data),
         Ok(Err(e)) => {
@@ -569,22 +514,12 @@ pub unsafe extern "C" fn writer_core_perform_full_sync_with_options(
 fn perform_full_sync_entry(force_sync: bool, trigger: &str) -> *mut c_char {
     let operation_id = uuid::Uuid::new_v4().to_string();
     record_sync_preflight_event(&operation_id, "operation", "started", None, None);
-    let mut failure_context: Option<SyncFailureContext> = None;
-    let inner_result: Result<Result<_, WriterError>, String> = with_app_service(|svc| {
-        Ok(run_sync_op(
+    let inner_result = with_app_service(|svc| {
+        Ok(perform_full_sync_with_preflight_diagnostics(
             svc,
-            |svc| match perform_full_sync_with_preflight_diagnostics(
-                svc,
-                &operation_id,
-                force_sync,
-                trigger,
-            ) {
-                Ok(result) => Ok(result),
-                Err(failure) => {
-                    failure_context = Some(failure.context);
-                    Err(failure.error)
-                }
-            },
+            &operation_id,
+            force_sync,
+            trigger,
         ))
     });
     match inner_result {
@@ -630,30 +565,15 @@ fn perform_full_sync_entry(force_sync: bool, trigger: &str) -> *mut c_char {
                 .unwrap_or_default()
                 .into_raw()
         }
-        Ok(Err(e)) => {
-            let stage_already_recorded = failure_context.is_some();
-            let context = failure_context.unwrap_or_else(|| SyncFailureContext {
-                operation_id: operation_id.clone(),
-                stage: "cleanup".to_string(),
-                category: sync_failure_category(&e, "cleanup"),
-            });
-            if !stage_already_recorded {
-                record_sync_preflight_event(
-                    &context.operation_id,
-                    &context.stage,
-                    "error",
-                    Some(&e),
-                    Some(&context.category),
-                );
-            }
+        Ok(Err(SyncOperationFailure { error, context })) => {
             record_sync_preflight_event(
                 &operation_id,
                 "operation",
                 "error",
-                Some(&e),
+                Some(&error),
                 Some(&context.category),
             );
-            std::ffi::CString::new(sync_error_envelope_json(e, context))
+            std::ffi::CString::new(sync_error_envelope_json(error, context))
                 .unwrap_or_default()
                 .into_raw()
         }
@@ -1043,77 +963,40 @@ pub unsafe extern "C" fn writer_core_ensure_device_info(
 
 #[cfg(test)]
 mod tests {
-    //! 验证 FFI 层 `run_sync_op` 把一次同步调用收口成单操作 snapshot：
-    //! 操作结束后无论成功失败都清除 secrets override，陈旧 Token 不会跨操作缓存
-    //! （Issue #780 评论 5854433590）。
-
     use super::*;
+    use crate::api::{ProviderSecretsDto, SyncSecretsDto};
 
-    fn set_override(svc: &WriterAppService, token: &str) {
-        let secrets = crate::api::SyncSecretsDto {
-            provider_secrets: Some(crate::api::ProviderSecretsDto::GitHub {
-                token: token.to_string(),
+    #[test]
+    fn harmony_profile_uses_saved_credentials_not_the_legacy_override() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let svc = WriterAppService::new(
+            dir.path().to_string_lossy().to_string(),
+            dir.path().join("projects").to_string_lossy().to_string(),
+        );
+        let mut config = svc.load_sync_config().unwrap();
+        config.provider_config = Some(ProviderConfigDto::GitHttps {
+            remote_url: "https://forge.example.test/workspace.git".into(),
+            branch: "main".into(),
+            username: String::new(),
+        });
+        svc.save_sync_profile(config.clone(), Some("saved-test-credential".into())).unwrap();
+        let legacy_override = SyncSecretsDto {
+            provider_secrets: Some(ProviderSecretsDto::GitHttps {
+                secret: "legacy-test-override".into(),
             }),
         };
-        svc.set_sync_secrets_override(secrets)
-            .expect("set override");
-    }
+        svc.set_sync_secrets_override(legacy_override.clone()).unwrap();
 
-    #[test]
-    fn run_sync_op_clears_override_after_success() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let svc = WriterAppService::new(
-            dir.path().to_string_lossy().to_string(),
-            dir.path().join("projects").to_string_lossy().to_string(),
+        let first = svc.load_sync_run_profile().unwrap();
+        svc.save_sync_profile(config.clone(), Some(String::new())).unwrap();
+        let (first_config, first_secrets) = first.into_settings();
+        assert_eq!(first_config.provider_config, config.provider_config);
+        assert_eq!(
+            first_secrets.provider_secrets,
+            Some(ProviderSecretsDto::GitHttps { secret: "saved-test-credential".into() })
         );
-        set_override(&svc, "token-a");
-        assert!(svc.has_secrets_override());
-
-        let result = run_sync_op(&svc, |_| Ok::<_, WriterError>(42));
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap(), 42);
-        assert!(
-            !svc.has_secrets_override(),
-            "override 必须在操作成功后被清除，下一次同步才能从持久化重新读取 Token"
-        );
-    }
-
-    #[test]
-    fn run_sync_op_clears_override_after_failure() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let svc = WriterAppService::new(
-            dir.path().to_string_lossy().to_string(),
-            dir.path().join("projects").to_string_lossy().to_string(),
-        );
-        set_override(&svc, "token-a");
-        assert!(svc.has_secrets_override());
-
-        let result = run_sync_op(&svc, |_| {
-            Err::<i32, _>(WriterError::SyncFailed("sync failed".into()))
-        });
-        assert!(result.is_err());
-        assert!(
-            !svc.has_secrets_override(),
-            "override 必须在操作失败后也被清除，否则一次认证失败会把旧 Token 卡在进程里"
-        );
-    }
-
-    #[test]
-    fn run_sync_op_preserves_original_error_when_clear_also_fails() {
-        // 操作失败时必须返回原始操作错误，不被 clear override 的错误掩盖。
-        // clear_sync_secrets_override 当前实现不会失败，但 run_sync_op 的分支
-        // 语义必须保证：Err 路径忽略 clear 结果，保留原始错误。
-        let dir = tempfile::TempDir::new().unwrap();
-        let svc = WriterAppService::new(
-            dir.path().to_string_lossy().to_string(),
-            dir.path().join("projects").to_string_lossy().to_string(),
-        );
-        set_override(&svc, "token-a");
-
-        let result = run_sync_op(&svc, |_| {
-            Err::<i32, _>(WriterError::SyncFailed("original op error".into()))
-        });
-        assert!(result.is_err());
-        assert!(!svc.has_secrets_override());
+        let (_, cleared_secrets) = svc.load_sync_run_profile().unwrap().into_settings();
+        assert!(cleared_secrets.provider_secrets.is_none());
+        assert_eq!(svc.load_sync_secrets().unwrap(), legacy_override);
     }
 }

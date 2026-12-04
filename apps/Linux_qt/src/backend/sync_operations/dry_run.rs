@@ -172,11 +172,11 @@ impl AppBackend {
                     &projects_root,
                     &layout,
                 );
-                let mut config = match prepare_sync_profile(&api) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        let err_str = e.raw_error().to_string();
-                        let summary_key = e.summary_key().to_string();
+                let mut profile = match prepare_sync_profile(&api) {
+                    Ok(profile) => profile,
+                    Err((key, error)) => {
+                        let err_str = error.to_string();
+                        let summary_key = key.to_string();
                         let state = writer_core::api::SyncOperationStateDto {
                             operation_id: op_id_capture.clone(),
                             operation_kind: "dry_run".to_string(),
@@ -202,10 +202,9 @@ impl AppBackend {
                     }
                 };
                 let net = crate::backend::app_backend::current_network_state();
-                config.has_network_permission = net.is_connected;
-                config.has_network_state_permission = true;
+                profile.set_network_permissions(net.is_connected, true);
 
-                match api.perform_full_sync_dry_run(config) {
+                match api.perform_full_sync_dry_run_with_profile(profile) {
                     Ok(plan) => {
                         let counts = writer_core::api::SyncOperationCountsDto {
                             uploaded: plan.total_to_upload,

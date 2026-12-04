@@ -52,17 +52,6 @@ impl super::WriterAppService {
         Ok(())
     }
 
-    /// 查询进程级 secrets override 是否已设置。
-    ///
-    /// 供 FFI 层 `run_sync_op` 收口测试验证 override 生命周期：一次同步
-    /// 操作结束后 override 必须被清除，不能跨操作缓存陈旧 Token
-    /// （Issue #780 评论 5854433590）。ffi 模块仅在 `harmony-ffi` feature
-    /// 下编译，故此查询方法亦仅在该 feature 的测试构建中存在。
-    #[cfg(all(test, feature = "harmony-ffi"))]
-    pub(crate) fn has_secrets_override(&self) -> bool {
-        self.api.has_secrets_override()
-    }
-
     /** 按 generation 保存凭据到安全存储。 */
     pub fn save_sync_secrets_for_generation(
         &self,
@@ -119,21 +108,45 @@ impl super::WriterAppService {
             .perform_full_sync(config, force_sync, None, None, None)
     }
 
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn load_sync_run_profile(
+        &self,
+    ) -> Result<crate::api::sync_api::SyncRunProfile, crate::api::sync_api::SyncProfileReadError> {
+        self.api.load_sync_run_profile()
+    }
+
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn perform_saved_full_sync_diagnostics(
+        &self,
+    ) -> Result<FullSyncDiagnosticsResultDto, WriterError> {
+        self.api
+            .perform_full_sync_diagnostics_with_profile(self.load_sync_run_profile()?)
+    }
+
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn perform_saved_full_sync_dry_run(
+        &self,
+    ) -> Result<FullSyncDryRunResultDto, WriterError> {
+        self.api
+            .perform_full_sync_dry_run_with_profile(self.load_sync_run_profile()?)
+    }
+
     /// Full-sync entry for the Harmony FFI after it has recorded config/secrets preflight.
     /// Core phases reuse the same operation id for cross-log correlation.
     ///
     /// `force_sync` only bypasses Core's periodic-interval debounce; it does not change
     /// LWW conflict resolution. `trigger` is the caller-reported reason (e.g. `manual`,
     /// `auto_timer`, `foreground_handoff`) and is carried into diagnostics only.
+    #[cfg(feature = "harmony-ffi")]
     pub(crate) fn perform_full_sync_after_preflight(
         &self,
-        config: SyncConfigDto,
+        profile: crate::api::sync_api::SyncRunProfile,
         force_sync: bool,
         operation_id: String,
         trigger: String,
     ) -> Result<FullSyncResultDto, WriterError> {
         self.api
-            .perform_full_sync_for_operation_id(config, force_sync, operation_id, &trigger)
+            .perform_full_sync_for_operation_id(profile, force_sync, operation_id, &trigger)
     }
 
     pub fn resolve_conflict_keep_local(

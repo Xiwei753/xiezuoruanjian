@@ -28,16 +28,7 @@ use crate::backend::DomainSnapshot;
 use crate::sync_bridge::{
     determine_diagnostics_status, mask_sync_error, sync_error_category_from_code, SyncTaskOutcome,
 };
-
-/// Linux 同步操作共用的 profile 准备失败。
-///
-/// 三步任一步失败都携带原始错误字符串。`summary_key` 给 QML i18n，
-/// `raw_error` 给 raw_error 字段（调用方负责 mask_sync_error）。
-pub(crate) enum SyncProfileError {
-    LoadConfig(String),
-    LoadSecrets(String),
-    SetOverride(String),
-}
+use writer_core::api::sync_api::{SyncProfileReadError, SyncRunProfile};
 
 pub(crate) struct SyncProfileDraft {
     pub(crate) url: String,
@@ -54,21 +45,6 @@ fn profile_error_text(error: &writer_core::api::error::WriterError) -> String {
     format!("{key} ({})", error.code())
 }
 
-impl SyncProfileError {
-    pub(crate) fn summary_key(&self) -> &'static str {
-        match self {
-            Self::LoadConfig(_) => "error.load_sync_config_failed",
-            Self::LoadSecrets(_) => "error.load_sync_secrets_failed",
-            Self::SetOverride(_) => "error.set_sync_secrets_override_failed",
-        }
-    }
-    pub(crate) fn raw_error(&self) -> &str {
-        match self {
-            Self::LoadConfig(s) | Self::LoadSecrets(s) | Self::SetOverride(s) => s,
-        }
-    }
-}
-
 fn normalize_manual_sync_source(source: &str) -> String {
     match source.trim() {
         "starmap" | "hub" | "writing" | "settings" => source.trim().to_string(),
@@ -76,30 +52,14 @@ fn normalize_manual_sync_source(source: &str) -> String {
     }
 }
 
-/// Linux 同步操作共用的 profile 准备。
-///
-/// 职责（严格只做这三步，不要复制到三个入口）：
-/// 1. 用本次新建的 WriterCoreApi 调 load_sync_config()；
-/// 2. 调 load_sync_secrets()（从 Linux SecureStorage / 本地兼容存储拿已提交凭据）；
-/// 3. 立刻 set_sync_secrets_override(secrets)（本次操作级快照）；
-/// 4. 返回 config。
-///
-/// `api` 是每次后台操作临时新建、操作结束即 drop 的 WriterCoreApi，
-/// 所以 override 生命周期天然就是单次操作，不需要做成全局状态。
-///
-/// 协议级单测见 tests/sync_profile_override.rs。
+/// Capture persisted sync inputs together before starting any Qt sync request.
 pub(crate) fn prepare_sync_profile(
     api: &writer_core::api::WriterCoreApi,
-) -> Result<writer_core::api::types::SyncConfigDto, SyncProfileError> {
-    let config = api
-        .load_sync_config()
-        .map_err(|e| SyncProfileError::LoadConfig(e.to_string()))?;
-    let secrets = api
-        .load_sync_secrets()
-        .map_err(|e| SyncProfileError::LoadSecrets(e.to_string()))?;
-    api.set_sync_secrets_override(secrets)
-        .map_err(|e| SyncProfileError::SetOverride(e.to_string()))?;
-    Ok(config)
+) -> Result<SyncRunProfile, (&'static str, writer_core::api::error::WriterError)> {
+    api.load_sync_run_profile().map_err(|error| match error {
+        SyncProfileReadError::Config(error) => ("error.load_sync_config_failed", error),
+        SyncProfileReadError::Credentials(error) => ("error.load_sync_secrets_failed", error),
+    })
 }
 
 #[cxx_qt::bridge]
@@ -1285,11 +1245,11 @@ impl AppBackend {
                     &projects_root,
                     &layout,
                 );
-                let mut config = match prepare_sync_profile(&api) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        let err_str = e.raw_error().to_string();
-                        let summary_key = e.summary_key().to_string();
+                let mut profile = match prepare_sync_profile(&api) {
+                    Ok(profile) => profile,
+                    Err((key, error)) => {
+                        let err_str = error.to_string();
+                        let summary_key = key.to_string();
                         let state = writer_core::api::SyncOperationStateDto {
                             operation_id: op_id_capture.clone(),
                             operation_kind: "diagnose".to_string(),
@@ -1315,10 +1275,9 @@ impl AppBackend {
                     }
                 };
                 let net = crate::backend::app_backend::current_network_state();
-                config.has_network_permission = net.is_connected;
-                config.has_network_state_permission = true;
+                profile.set_network_permissions(net.is_connected, true);
 
-                match api.perform_full_sync_diagnostics(config) {
+                match api.perform_full_sync_diagnostics_with_profile(profile) {
                     Ok(result) => {
                         let status = determine_diagnostics_status(&result.diagnostics);
 
@@ -1424,16 +1383,9 @@ impl AppBackend {
             self.current_sync_status = "no_workspace".to_string();
             return false;
         };
-        let profile = api
-            .load_sync_config()
-            .map_err(|error| ("error.load_sync_config_failed", error))
-            .and_then(|config| {
-                api.load_sync_secrets()
-                    .map(|secrets| (config, secrets))
-                    .map_err(|error| ("error.load_sync_secrets_failed", error))
-            });
-        match profile {
-            Ok((config, secrets)) => {
+        match prepare_sync_profile(&api) {
+            Ok(profile) => {
+                let (config, secrets) = profile.into_settings();
                 self.apply_sync_profile(config, secrets);
                 true
             }

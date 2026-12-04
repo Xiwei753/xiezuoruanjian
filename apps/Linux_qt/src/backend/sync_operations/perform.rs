@@ -335,11 +335,11 @@ impl AppBackend {
                     &projects_root,
                     &layout,
                 );
-                let mut config = match prepare_sync_profile(&api) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        let err_str = e.raw_error().to_string();
-                        let summary_key = e.summary_key().to_string();
+                let mut profile = match prepare_sync_profile(&api) {
+                    Ok(profile) => profile,
+                    Err((key, error)) => {
+                        let err_str = error.to_string();
+                        let summary_key = key.to_string();
                         let state = writer_core::api::SyncOperationStateDto {
                             operation_id: op_id_capture.clone(),
                             operation_kind: "sync".to_string(),
@@ -365,10 +365,9 @@ impl AppBackend {
                     }
                 };
                 let net = crate::backend::app_backend::current_network_state();
-                config.has_network_permission = net.is_connected;
-                config.has_network_state_permission = true;
+                profile.set_network_permissions(net.is_connected, true);
 
-                let backend_label = config.active_provider.clone();
+                let backend_label = &profile.config().active_provider;
                 debug_log_static(
                     "sync",
                     "perform_sync_backend",
@@ -378,8 +377,8 @@ impl AppBackend {
                 core_attempt_callback(());
                 // Issue #1058：force_sync 只跳过 Core 的周期防抖；手动同步与
                 // 交接/启动触发显式传 true，普通 timer 仍由 Core 防抖兜底。
-                match api.perform_full_sync(
-                    config,
+                match api.perform_full_sync_with_profile(
+                    profile,
                     force_sync,
                     cancel_token.clone(),
                     Some(progress_sink.clone()),
