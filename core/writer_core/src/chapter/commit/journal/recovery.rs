@@ -206,7 +206,6 @@ fn write_recovered_conflict_materials(
     Ok(())
 }
 
-/// 读取本章事务目录的全部 manifest（同章枚举的唯一入口）。
 fn chapter_manifests_for_key(
     project_root: &Path,
     key: &ChapterKey,
@@ -222,16 +221,36 @@ fn chapter_manifests_for_key(
             )))
         }
     };
+    read_chapter_manifests(entries, Some(key), MissingManifest::Skip)
+}
+
+#[derive(Clone, Copy)]
+enum MissingManifest {
+    Skip,
+    RemoveTransaction,
+}
+
+fn read_chapter_manifests(
+    entries: fs::ReadDir,
+    expected_key: Option<&ChapterKey>,
+    missing_manifest: MissingManifest,
+) -> Result<Vec<(PathBuf, ChapterCommitManifest)>> {
     let mut manifests = Vec::new();
     for entry in entries {
         let entry = entry?;
         if !entry.file_type()?.is_dir() {
             continue;
         }
-        let manifest_path = entry.path().join("manifest.json");
+        let tx_dir = entry.path();
+        let manifest_path = tx_dir.join("manifest.json");
         let raw = match fs::read_to_string(&manifest_path) {
             Ok(raw) => raw,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if matches!(missing_manifest, MissingManifest::RemoveTransaction) {
+                    fs::remove_dir_all(&tx_dir)?;
+                }
+                continue;
+            }
             Err(error) => {
                 return Err(Error::Other(format!(
                     "failed to read chapter commit manifest {}: {error}",
@@ -245,13 +264,13 @@ fn chapter_manifests_for_key(
                 manifest_path.display()
             ))
         })?;
-        if manifest.key != *key {
+        if expected_key.is_some_and(|key| key != &manifest.key) {
             return Err(Error::Other(format!(
                 "chapter transaction {} contains a different chapter key",
-                entry.path().display()
+                tx_dir.display()
             )));
         }
-        manifests.push((entry.path(), manifest));
+        manifests.push((tx_dir, manifest));
     }
     Ok(manifests)
 }
@@ -513,51 +532,21 @@ fn recover_pending_chapter_commits_filtered(
         }
     }
     migrate_legacy_transactions(project_root)?;
-    cleanup_manifestless_transactions(project_root)?;
-    let entries = chapter_transaction_manifests(project_root)?;
+    let entries =
+        scan_chapter_transaction_manifests(project_root, MissingManifest::RemoveTransaction)?;
     recover_chapter_commit_entries(project_root, entries)
-}
-
-/// 启动时清理没有 manifest 的事务残留（Prepared 之前退出）。
-fn cleanup_manifestless_transactions(project_root: &Path) -> Result<()> {
-    let root = journal_root(project_root).join(CHAPTERS_DIR);
-    let volumes = match fs::read_dir(&root) {
-        Ok(volumes) => volumes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => {
-            return Err(Error::Other(format!(
-                "failed to read chapter transaction root {}: {error}",
-                root.display()
-            )))
-        }
-    };
-    for volume in volumes {
-        let volume = volume?;
-        if !volume.file_type()?.is_dir() {
-            continue;
-        }
-        for chapter in fs::read_dir(volume.path())? {
-            let chapter = chapter?;
-            if !chapter.file_type()?.is_dir() {
-                continue;
-            }
-            for transaction in fs::read_dir(chapter.path())? {
-                let transaction = transaction?;
-                if !transaction.file_type()?.is_dir() {
-                    continue;
-                }
-                if !transaction.path().join("manifest.json").exists() {
-                    fs::remove_dir_all(transaction.path())?;
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 /// 读取每章事务目录中的 manifest（新布局）。
 pub(super) fn chapter_transaction_manifests(
     project_root: &Path,
+) -> Result<Vec<(PathBuf, ChapterCommitManifest)>> {
+    scan_chapter_transaction_manifests(project_root, MissingManifest::Skip)
+}
+
+fn scan_chapter_transaction_manifests(
+    project_root: &Path,
+    missing_manifest: MissingManifest,
 ) -> Result<Vec<(PathBuf, ChapterCommitManifest)>> {
     let root = journal_root(project_root).join(CHAPTERS_DIR);
     let mut manifests = Vec::new();
@@ -581,31 +570,11 @@ pub(super) fn chapter_transaction_manifests(
             if !chapter.file_type()?.is_dir() {
                 continue;
             }
-            for transaction in fs::read_dir(chapter.path())? {
-                let transaction = transaction?;
-                if !transaction.file_type()?.is_dir() {
-                    continue;
-                }
-                let manifest_path = transaction.path().join("manifest.json");
-                let raw = match fs::read_to_string(&manifest_path) {
-                    Ok(raw) => raw,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                    Err(error) => {
-                        return Err(Error::Other(format!(
-                            "failed to read chapter commit manifest {}: {error}",
-                            manifest_path.display()
-                        )))
-                    }
-                };
-                let manifest: ChapterCommitManifest =
-                    serde_json::from_str(&raw).map_err(|error| {
-                        Error::Other(format!(
-                            "chapter commit manifest {} is corrupt: {error}",
-                            manifest_path.display()
-                        ))
-                    })?;
-                manifests.push((transaction.path(), manifest));
-            }
+            manifests.extend(read_chapter_manifests(
+                fs::read_dir(chapter.path())?,
+                None,
+                missing_manifest,
+            )?);
         }
     }
     Ok(manifests)
@@ -686,11 +655,10 @@ fn recover_chapter_transactions(
     project_root: &Path,
     key: &ChapterKey,
 ) -> Result<Vec<ChapterCommitRecovery>> {
-    let mut transactions: Vec<_> = chapter_manifests_for_key(project_root, key)?
+    let transactions = chapter_manifests_for_key(project_root, key)?
         .into_iter()
         .filter(|(_, manifest)| manifest.phase == ChapterCommitPhase::Decided)
         .collect();
-    transactions.sort_by_key(|(_, manifest)| (manifest.commit_sequence, manifest.created_at_ms));
     recover_chapter_commit_entries(project_root, transactions)
 }
 

@@ -586,54 +586,10 @@ impl super::WriterCore {
             if !project_root.is_dir() {
                 continue;
             }
-            let recovered =
-                match crate::chapter::commit::recover_pending_chapter_commits(&project_root) {
-                    Ok(recovered) => recovered,
-                    Err(error) => {
-                        // 真实待恢复事项保留在 journal 中，并把失败带回启动错误，
-                        // 不能只记日志后报告恢复成功。
-                        failures.push(format!("{}: {error}", project_root.display()));
-                        continue;
-                    }
-                };
-            // 同一恢复轮只枚举一次真实未决事务，按章节顺序逐个投影；单个
-            // 事务失败保留自己的 journal，不阻断其它章节。即使本次没有恢复
-            // 出正文决议，也要把损坏清单的真实失败带回结果。
-            let transactions =
-                match crate::chapter::commit::pending_chapter_proof_transactions(&project_root) {
-                    Ok(transactions) => transactions,
-                    Err(error) => {
-                        failures.push(format!("{}: {error}", project_root.display()));
-                        continue;
-                    }
-                };
-            if recovered.is_empty() && transactions.is_empty() {
-                continue;
-            }
-            let mut blocked_chapters = std::collections::HashSet::new();
-            for item in recovered {
-                if item.superseded
-                    || item.pending_projections.is_empty()
-                    || blocked_chapters.contains(&item.key)
-                {
-                    continue;
-                }
-                let Some(current) = transactions
-                    .iter()
-                    .find(|transaction| transaction.transaction_id == item.transaction_id)
-                else {
-                    continue;
-                };
-                if let Err(error) =
-                    self.apply_pending_chapter_proof_transaction(&project_root, current)
-                {
-                    blocked_chapters.insert(item.key.clone());
-                    failures.push(format!(
-                        "{}: transaction {}: {error}",
-                        project_root.display(),
-                        item.transaction_id
-                    ));
-                }
+            if let Err(error) = crate::chapter::commit::recover_pending_chapter_commits(&project_root)
+                .and_then(|_| self.retry_pending_chapter_proof_projections(&project_root))
+            {
+                failures.push(format!("{}: {error}", project_root.display()));
             }
         }
         if failures.is_empty() {
