@@ -1080,7 +1080,12 @@ fn model_lifecycle_loop(wake: &'static ModelManagerWake) {
         let immediate = MODEL_RELEASE_IMMEDIATE.swap(false, Ordering::SeqCst);
         release_retired_model_resources("correction-model-lifecycle");
         if let Some(resources) = collect_idle_model_resources(immediate) {
+            let drops_session = !resources.models.is_empty();
             release_model_resources(resources, "correction-model-lifecycle");
+            // An engine-only pass can leave the ONNX session in the model slot.
+            if drops_session {
+                ProofreadingModel::reclaim_idle_session_heap();
+            }
         }
     }
 }
