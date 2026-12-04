@@ -95,12 +95,12 @@ export struct SmoothCaretOverlay {
     const direct: boolean = !this.renderVisible ||
       target.jumpToken !== this.appliedJumpToken || duration === 0
     this.appliedJumpToken = target.jumpToken
+    this.renderWidth = width
+    this.renderHeight = height
     if (direct) {
       this.renderVisible = true
       this.renderX = target.x
       this.renderY = target.y
-      this.renderWidth = width
-      this.renderHeight = height
       return
     }
     this.getUIContext().animateTo({
@@ -109,8 +109,6 @@ export struct SmoothCaretOverlay {
     }, () => {
       this.renderX = target.x
       this.renderY = target.y
-      this.renderWidth = width
-      this.renderHeight = height
     })
   }
 
@@ -120,7 +118,8 @@ export struct SmoothCaretOverlay {
         Row()
           .width(this.renderWidth)
           .height(this.renderHeight)
-          .position({ x: this.renderX, y: this.renderY })
+          .position({ x: 0, y: 0 })
+          .translate({ x: this.renderX, y: this.renderY })
           .backgroundColor(this.color)
           .borderRadius(Math.min(this.renderWidth, 2) / 2)
       }

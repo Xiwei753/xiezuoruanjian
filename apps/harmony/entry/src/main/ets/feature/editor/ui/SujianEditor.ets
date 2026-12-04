@@ -1114,11 +1114,14 @@ export struct SujianEditor {
 
   // ── 滚动期逐帧追踪 ──────────────────────────────────────────
 
-  // 触摸按下/移动开始追踪；抬起/取消后继续按帧读取，直到惯性滚动结束。
+  // 拖动才开始追踪；已有拖动在抬起后继续跟随惯性。点按走普通光标动画。
   private onEditorTouch(event: TouchEvent): void {
+    if (event.type === TouchType.Move ||
+      (this.scrollCaretTracking && (event.type === TouchType.Up || event.type === TouchType.Cancel))) {
+      this.startScrollCaretTracking()
+    }
     if (event.type === TouchType.Down || event.type === TouchType.Move ||
       event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      this.startScrollCaretTracking()
       // Issue #1063：滚动不改变选区，视口锚点只能沿触摸/帧路径采样（节流 ~200ms）。
       this.scheduleViewportPublish()
       if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
@@ -1375,6 +1378,7 @@ export struct SujianEditor {
         })
         .onClick((event: ClickEvent) => {
           this.handleContentClick(event)
+          this.scheduleCaretGeometryRefresh(false)
         })
         .onFocus(() => {
           hilog.info(EDITOR_LOG_DOMAIN, EDITOR_LOG_TAG, 'RichEditor focus acquired')
