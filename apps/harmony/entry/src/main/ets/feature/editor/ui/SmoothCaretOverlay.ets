@@ -7,6 +7,8 @@
 // - 首次展示、切章、失焦重获焦点、远距离跳转/全文替换由上层递增 jumpToken 要求直接定位，
 //   普通逐字输入、删除与方向键移动按 durationMs 平滑过渡。
 
+import { curves } from '@kit.ArkUI'
+
 export interface SmoothCaretVisual {
   visible: boolean
   x: number
@@ -19,6 +21,8 @@ export interface SmoothCaretVisual {
 
 const DEFAULT_CARET_WIDTH_VP: number = 2
 const MIN_CARET_HEIGHT_VP: number = 1
+// 与 Qt 的 ease_out_cubic 一致：贝塞尔 x(t) = t，y(t) = 1 - (1 - t)^3。
+const CARET_EASE_OUT_CUBIC = curves.cubicBezierCurve(1 / 3, 1, 2 / 3, 1)
 // 合并同一帧内的多次目标写入，只保留一次属性动画。
 const CARET_APPLY_DELAY_MS: number = 0
 
@@ -105,7 +109,7 @@ export struct SmoothCaretOverlay {
     }
     this.getUIContext().animateTo({
       duration: duration,
-      curve: Curve.EaseOut
+      curve: CARET_EASE_OUT_CUBIC
     }, () => {
       this.renderX = target.x
       this.renderY = target.y
