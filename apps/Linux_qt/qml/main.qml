@@ -948,6 +948,7 @@ Kirigami.ApplicationWindow {
                 errorDialog.open()
                 return false
             }
+            if (!window.flushStarmapBeforeRouteChange()) return false
             window.pendingAnnotationChapter = {
                 projectId: projectId,
                 chapterId: String(anchor.chapterId),
@@ -970,6 +971,7 @@ Kirigami.ApplicationWindow {
                              + String(ref.objectId))
                 return false
             }
+            if (!window.flushStarmapBeforeRouteChange()) return false
             window.pendingAnnotationMapTarget = {
                 starmapId: assetOwner.starmapId,
                 target: { starmapId: assetOwner.starmapId, nodeId: String(assetOwner.nodeId) }
@@ -979,7 +981,12 @@ Kirigami.ApplicationWindow {
             return true
         }
         if (ref.kind === "starMap") {
-            appController.openRootStarmap(String(ref.objectId), String(ref.objectId))
+            if (!window.flushStarmapBeforeRouteChange()) return false
+            var targetId = String(ref.objectId)
+            var envelope = appController.parseJson(starmapBackend.get_starmap_json(targetId),
+                                                   qsTr("无法读取星图目标"))
+            var meta = envelope && envelope.success === true ? envelope.data : null
+            appController.openRootStarmap(targetId, meta ? meta.title : qsTr("星图"))
             return true
         }
         if (ref.kind === "starMapNode" || ref.kind === "starMapEmbed") {
@@ -987,6 +994,7 @@ Kirigami.ApplicationWindow {
             var owner = window.findAnnotationStarmapOwner(
                 projectId, String(ref.kind), String(ref.objectId))
             if (!owner) return false
+            if (!window.flushStarmapBeforeRouteChange()) return false
             var mapTarget = { starmapId: owner.starmapId }
             if (ref.kind === "starMapNode") mapTarget.nodeId = String(ref.objectId)
             else mapTarget.embedId = String(ref.objectId)
@@ -1000,6 +1008,7 @@ Kirigami.ApplicationWindow {
         }
         if (ref.kind === "project" || ref.kind === "volume" || ref.kind === "chapter") {
             if (!projectId) return false
+            if (!window.flushStarmapBeforeRouteChange()) return false
             appController.openWriting(projectId, window.projectTitleById(projectId) || qsTr("作品"))
             if (ref.kind === "chapter") {
                 var chapter = null
