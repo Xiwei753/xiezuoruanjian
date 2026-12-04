@@ -3,7 +3,9 @@
 use std::{sync::mpsc, time::Duration};
 
 use sujian_linux_qt::starmap_bridge::create_starmap_node;
-use sujian_linux_qt::starmap_view::preview_cache::{service, PreviewContext, PreviewEvent};
+use sujian_linux_qt::starmap_view::preview_cache::{
+    service, PreviewContext, PreviewEvent, PreviewNodeLayout,
+};
 use writer_core::api::{types::StarMapGraphDto, WriterCoreApi};
 use writer_core::storage::{ensure_workspace_repo, git_repo_layout::GitRepoLayout, git_runtime};
 
@@ -70,4 +72,39 @@ fn invalidation_reloads_a_graph_changed_by_another_core_instance() {
     assert_ne!(after_revision, before_revision);
     assert!(after.package_revision > before.package_revision);
     assert_eq!(after.nodes[0].position.x, 1450.0);
+
+    let snapshot_json =
+        |rx: mpsc::Receiver<PreviewEvent>| match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+            PreviewEvent::Ready { snapshot_json, .. } => snapshot_json,
+            _ => panic!("expected a ready preview snapshot"),
+        };
+    let finish = |width| {
+        let (tx, rx) = mpsc::channel();
+        service().finalize(
+            2,
+            context.clone(),
+            id.clone(),
+            after_revision.clone(),
+            vec![PreviewNodeLayout {
+                id: node_id.clone(),
+                width,
+                height: 64.0,
+            }],
+            Box::new(move |event| tx.send(event).unwrap()),
+        );
+        snapshot_json(rx)
+    };
+    assert_ne!(finish(220.0), finish(260.0));
+    let (tx, rx) = mpsc::channel();
+    service().request_graph(
+        3,
+        context,
+        id,
+        Box::new(move |event| tx.send(event).unwrap()),
+    );
+    let snapshot: serde_json::Value = serde_json::from_str(&snapshot_json(rx)).unwrap();
+    let node = &snapshot["nodes"][0];
+    assert_eq!(node["x"].as_f64(), Some(1450.0));
+    assert_eq!(node["width"].as_f64(), Some(260.0));
+    assert!(node.get("title").is_none() && node.get("body").is_none());
 }

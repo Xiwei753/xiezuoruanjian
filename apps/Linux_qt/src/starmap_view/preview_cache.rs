@@ -72,7 +72,7 @@ pub struct PreviewNodeLayout {
     pub height: f64,
 }
 
-/// 子星图预览的不可变显示快照。字段以 camelCase 序列化给 QML。
+/// 子星图圆点和连线的几何快照，不再携带已排版过的节点文字。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewSnapshot {
@@ -88,8 +88,6 @@ pub struct PreviewSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct PreviewNode {
     pub id: String,
-    pub title: String,
-    pub body: String,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -100,8 +98,6 @@ pub struct PreviewNode {
 #[serde(rename_all = "camelCase")]
 pub struct PreviewEmbed {
     pub instance_id: String,
-    pub target_starmap_id: String,
-    pub label: String,
     pub x: f64,
     pub y: f64,
     pub diameter: f64,
@@ -151,11 +147,9 @@ struct GraphKey {
     starmap_id: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct SnapshotKey {
-    graph: GraphKey,
-    graph_revision: String,
+struct CachedSnapshot {
     layout_signature: String,
+    snapshot: Arc<PreviewSnapshot>,
 }
 
 struct PreparedGraph {
@@ -166,15 +160,13 @@ struct PreparedGraph {
 
 struct PreviewWorker {
     prepared: HashMap<GraphKey, PreparedGraph>,
-    snapshots: HashMap<SnapshotKey, Arc<PreviewSnapshot>>,
-    latest: HashMap<GraphKey, Arc<PreviewSnapshot>>,
+    latest: HashMap<GraphKey, CachedSnapshot>,
 }
 
 impl PreviewWorker {
     fn new() -> Self {
         Self {
             prepared: HashMap::new(),
-            snapshots: HashMap::new(),
             latest: HashMap::new(),
         }
     }
@@ -544,14 +536,10 @@ fn handle_finalize(
         };
 
         let signature = layout_signature(&layouts);
-        let snapshot_key = SnapshotKey {
-            graph: key.clone(),
-            graph_revision: graph_revision.clone(),
-            layout_signature: signature.clone(),
-        };
-
-        if let Some(snapshot) = worker.snapshots.get(&snapshot_key).cloned() {
-            if let Ok(json) = to_json(&snapshot) {
+        if let Some(cached) = worker.latest.get(&key).filter(|cached| {
+            cached.snapshot.graph_revision == graph_revision && cached.layout_signature == signature
+        }) {
+            if let Ok(json) = to_json(&cached.snapshot) {
                 callback(PreviewEvent::Ready {
                     request_id,
                     starmap_id,
@@ -591,8 +579,14 @@ fn handle_finalize(
                 return;
             }
         };
-        worker.snapshots.insert(snapshot_key, Arc::clone(&snapshot));
-        worker.latest.insert(key.clone(), snapshot);
+        // 每个目标图只保留最新快照，不在每次编辑后囤积历史预览。
+        worker.latest.insert(
+            key.clone(),
+            CachedSnapshot {
+                layout_signature: signature,
+                snapshot,
+            },
+        );
         callback(PreviewEvent::Ready {
             request_id,
             starmap_id,
@@ -602,7 +596,6 @@ fn handle_finalize(
         return;
     }
 }
-
 fn read_graph(
     shared: &PreviewShared,
     key: &GraphKey,
@@ -631,8 +624,8 @@ fn latest_for_revision(
     worker
         .latest
         .get(key)
-        .filter(|snapshot| snapshot.graph_revision == revision)
-        .cloned()
+        .filter(|cached| cached.snapshot.graph_revision == revision)
+        .map(|cached| Arc::clone(&cached.snapshot))
 }
 
 fn layout_signature(layouts: &[PreviewNodeLayout]) -> String {
@@ -681,15 +674,8 @@ pub fn build_snapshot(
         let y = node.position.y;
         if let Some(portal) = &node.portal {
             if !portal.destination_starmap_id.is_empty() {
-                let label = if node.title.is_empty() {
-                    "未命名".to_string()
-                } else {
-                    node.title.clone()
-                };
                 embeds.push(PreviewEmbed {
                     instance_id: format!("legacy-portal:{}", node.id),
-                    target_starmap_id: portal.destination_starmap_id.clone(),
-                    label,
                     x,
                     y,
                     diameter: EMBED_DIAMETER,
@@ -721,12 +707,6 @@ pub fn build_snapshot(
         }
         nodes.push(PreviewNode {
             id: node.id.clone(),
-            title: if node.title.is_empty() {
-                "未命名".to_string()
-            } else {
-                node.title.clone()
-            },
-            body: display_body(node),
             x,
             y,
             width,
@@ -747,12 +727,6 @@ pub fn build_snapshot(
         let y = embed.position.y;
         embeds.push(PreviewEmbed {
             instance_id: embed.instance_id.clone(),
-            target_starmap_id: embed.target_starmap_id.clone(),
-            label: embed
-                .label
-                .clone()
-                .filter(|label| !label.is_empty())
-                .unwrap_or_else(|| "未命名".to_string()),
             x,
             y,
             diameter: EMBED_DIAMETER,
@@ -828,12 +802,4 @@ fn include_rect(bounds: &mut Option<PreviewBounds>, x: f64, y: f64, width: f64, 
         current.width = current.max_x - current.min_x;
         current.height = current.max_y - current.min_y;
     }
-}
-
-fn display_body(node: &writer_core::api::types::StarMapNodeDto) -> String {
-    // 与 StarMapNodeMetrics.bodyOf() 一致：只有 empty / inline 才渲染正文。
-    if node.content.kind != "empty" && node.content.kind != "inline" {
-        return String::new();
-    }
-    node.content.body.clone().unwrap_or_default()
 }
