@@ -180,12 +180,14 @@ ColumnLayout {
                 id: starmapLeadingSlot
                 visible: root.mode === "starmap"
                 Layout.fillHeight: true
-                Layout.preferredWidth: root.compactActions || root.leftCollapsed
-                    ? starmapLeadingInner.implicitWidth + Kirigami.Units.largeSpacing
-                      + Kirigami.Units.smallSpacing
-                    : Math.max(root.effectiveLeftWidth,
-                               starmapLeadingInner.implicitWidth + Kirigami.Units.largeSpacing
-                               + Kirigami.Units.smallSpacing)
+                readonly property real titleGroupWidth:
+                    starmapLeadingInner.implicitWidth + Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
+                readonly property real widthBudget: Math.max(0, root.width - root.writingTrailingNaturalWidth)
+                // 窄窗先为右侧公共按钮留位，再在剩余空间内省略星图标题。
+                Layout.preferredWidth: Math.min(
+                    root.compactActions || root.leftCollapsed
+                        ? titleGroupWidth : Math.max(root.effectiveLeftWidth, titleGroupWidth),
+                    widthBudget)
                 Layout.minimumWidth: Layout.preferredWidth
                 Layout.maximumWidth: Layout.preferredWidth
 
@@ -197,6 +199,7 @@ ColumnLayout {
                     spacing: Kirigami.Units.smallSpacing
 
                     MotionToolButton {
+                        id: starmapBackButton
                         icon.name: "go-previous"
                         icon.width: 20
                         icon.height: 20
@@ -212,7 +215,11 @@ ColumnLayout {
                         color: Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: Math.max(0, Math.min(Kirigami.Units.gridUnit * 24,
+                            starmapLeadingSlot.widthBudget - starmapBackButton.implicitWidth
+                            - starmapLeadingInner.spacing - starmapLeadingInner.anchors.leftMargin
+                            - starmapLeadingInner.anchors.rightMargin))
                     }
                 }
             }
