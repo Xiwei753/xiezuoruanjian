@@ -2453,6 +2453,7 @@ fn recover_decision_for_target(
 
 /// 单 target staging commit：先完成上一次未完成的 durable 决议，再规划并发布
 /// 本次唯一决议。
+/// 调用方持有覆盖该 target 的工作区写锁。
 ///
 /// 只有 `manifest` 完全发布（全部对象 applied）时，才把本轮真实成功的上传
 /// 对象、远端删除与最终对象索引冻结成 [`PublishBatch`]；失败/恢复中的 target
@@ -2466,37 +2467,16 @@ pub(crate) fn commit_single_target_staging(
     run: &StagingRun,
     target: &TargetSyncResult,
     operation_id: &str,
+    guard: &crate::storage::WorkspaceWriteLock,
 ) -> TargetCommitOutcome {
-    let mode = target_commit_mode(&target.result.status);
+    use crate::sync::SyncStatus;
 
-    match mode {
-        TargetCommitMode::Skip => {
-            log::warn!(
-                "Staging commit: skipping target (run_id={})",
-                run.run_id()
-            );
-            TargetCommitOutcome {
-                result: TargetCommitResult::Skipped,
-                conflicts: None,
-                committed_paths: Vec::new(),
-                chapter_changes: Vec::new(),
-                chapter_receipts: Vec::new(),
-                publish: PublishBatch::default(),
-            }
-        }
-        TargetCommitMode::Full | TargetCommitMode::ConflictMetadataOnly => {
-            // 直接调用本入口的提交也必须遵守与 MCP 共享的工作区锁约定。
-            let workspace_lock = match crate::storage::WorkspaceWriteLock::acquire(
-                run.app_data_root(),
-            ) {
-                Ok(lock) => lock,
-                Err(error) => {
-                    return TargetCommitOutcome::failure(format!(
-                        "workspace_write_lock_failed: {error}"
-                    ))
-                }
-            };
-            let guard = &workspace_lock;
+    match &target.result.status {
+        SyncStatus::Success
+        | SyncStatus::NoChanges
+        | SyncStatus::LatestWinsApplied
+        | SyncStatus::Conflict
+        | SyncStatus::PartialConflict => {
             let live_root = run.target_live_root();
 
             // 1. 上次中断留下的同一个 target 决议必须先按原决定发布完，不能
@@ -2640,6 +2620,20 @@ pub(crate) fn commit_single_target_staging(
                 chapter_changes,
                 chapter_receipts,
                 publish,
+            }
+        }
+        _ => {
+            log::warn!(
+                "Staging commit: skipping target (run_id={})",
+                run.run_id()
+            );
+            TargetCommitOutcome {
+                result: TargetCommitResult::Skipped,
+                conflicts: None,
+                committed_paths: Vec::new(),
+                chapter_changes: Vec::new(),
+                chapter_receipts: Vec::new(),
+                publish: PublishBatch::default(),
             }
         }
     }
@@ -2827,25 +2821,6 @@ pub(crate) fn apply_commit_recovery_pending_to_target(
     ));
 }
 
-pub(crate) enum TargetCommitMode {
-    Full,
-    ConflictMetadataOnly,
-    Skip,
-}
-
-pub(crate) fn target_commit_mode(status: &crate::sync::SyncStatus) -> TargetCommitMode {
-    use crate::sync::SyncStatus;
-    match status {
-        SyncStatus::Success | SyncStatus::NoChanges | SyncStatus::LatestWinsApplied => {
-            TargetCommitMode::Full
-        }
-        SyncStatus::Conflict | SyncStatus::PartialConflict => {
-            TargetCommitMode::ConflictMetadataOnly
-        }
-        _ => TargetCommitMode::Skip,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2891,7 +2866,8 @@ mod tests {
                 failure_phase: None,
                 result: crate::sync::types::SyncResult::success(),
             };
-            let commit = commit_single_target_staging(&run, &target, "delete-test");
+            let guard = crate::storage::WorkspaceWriteLock::acquire(app.path()).unwrap();
+            let commit = commit_single_target_staging(&run, &target, "delete-test", &guard);
             assert!(matches!(commit.result, TargetCommitResult::Ok));
             if let Some(name) = edited {
                 for file in ["chapter.md", "chapter.meta.json"] {

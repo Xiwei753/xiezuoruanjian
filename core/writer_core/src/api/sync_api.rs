@@ -2605,7 +2605,7 @@ impl WriterCoreApi {
         // 跨进程工作区锁。锁必须先于 state_lock 获取，并覆盖 live 读取、Store
         // flush、三方 plan、durable commit 决议与逐文件发布、组级 state/manifest
         // 写回与账本压缩；否则 MCP 在 plan 读取 live 后写入的对象会被旧计划覆盖。
-        let _workspace_lock = match crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+        let workspace_lock = match crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
         {
             Ok(lock) => lock,
             Err(error) => {
@@ -2638,6 +2638,7 @@ impl WriterCoreApi {
                 run,
                 target_sync_result,
                 operation_id,
+                &workspace_lock,
             );
             let crate::sync::commit_helpers::TargetCommitOutcome {
                 result: commit_result,
