@@ -91,6 +91,7 @@ Item {
     // interactive=false 时本层只是过渡期间的旧画面：不参与 inline-edit 汇总
     //   （命中 / 菜单 / 编辑都不走它）。
     property bool interactive: true
+    property bool viewportTransitionActive: false
     // 母图侧要"继续画到整圈离开可见视口"的入口圆壳（进场 / 出场那一层标它）。
     property string transitionEmbedId: ""
     // 过渡圆环（同一个圆壳的放大描边 + 圆内表面）：圆心 / 半径按同一时间线现算，
@@ -202,8 +203,8 @@ Item {
     readonly property real _edgeLabelBackgroundAlpha: 0.62
     readonly property real _edgeHitScreenPx: 10
     // 文字口径：节点文字使用固定 world 字号 + CurveRendering，由节点 delegate
-    // 按真实 zoom 缩放。放大时只裁剪到视口相交区域，不隐藏文字；缩小时按投影后
-    // 的实际像素高度决定是否还值得排版。_textScale 只保留给独立屏幕层的边标签。
+    // 按真实 zoom 缩放。放大时按文字自身的投影剔除完全离开视口的文字；
+    // 缩小时按实际像素高度决定是否显示。_textScale 只给独立屏幕层的边标签。
     readonly property real _textScale: Math.max(0.6, Math.min(8.0, _safeZoom))
     readonly property real _nodeTextMinScreenPx: 5
 
@@ -1315,12 +1316,61 @@ Item {
     // 视觉层：全部按当前投影实时绘制（无 layer / 无预栅格化纹理）
     // =========================================================================
 
+    // 对象快照只随布局或图内容更新。相机帧读取数组，不重新解析或触碰 ListModel。
+    readonly property var _paintNodeRects: JSON.parse(graphController.objectNodesJson)
+    readonly property var _paintEmbedRects: JSON.parse(graphController.objectEmbedsJson)
+
+    function cardInteriorFillsViewport() {
+        if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
+                || scene.detailReveal !== 1 || scene.ringVisible
+                || scene.editingNodeId !== "" || editOverlay._closingSnapshot
+                || (scene.interactionController && scene.interactionController.pointerMode === "move")
+                || !(scene.width > 0 && scene.height > 0)
+                || StarMapNodeMetrics.CARD_WIDTH * scene._safeZoom <= scene.width)
+            return false
+
+        var left = scene.screenToWorldX(0)
+        var right = scene.screenToWorldX(scene.width)
+        var top = scene.screenToWorldY(0)
+        var bottom = scene.screenToWorldY(scene.height)
+        var fringe = 4 / scene._safeZoom // 覆盖原生描边与抗锯齿的屏幕余量。
+        var corner = objectLayer.cornerRadius
+        var cover = false
+        function touches(rect) {
+            return rect.x < right + fringe && rect.x + rect.width > left - fringe
+                && rect.y < bottom + fringe && rect.y + rect.height > top - fringe
+        }
+        for (var i = 0; i < _paintNodeRects.length; ++i) {
+            var node = _paintNodeRects[i]
+            if (!touches(node))
+                continue
+            // 任何第二张可见卡片都保留原生层的叠放和抗锯齿顺序。
+            if (cover)
+                return false
+            var inset = Math.min(corner, node.width / 2, node.height / 2) + fringe
+            if (node.x + inset > left || node.x + node.width - inset < right
+                    || node.y + inset > top || node.y + node.height - inset < bottom)
+                return false
+            cover = true
+        }
+        if (!cover)
+            return false
+        for (var j = 0; j < _paintEmbedRects.length; ++j) {
+            if (touches(_paintEmbedRects[j]))
+                return false
+        }
+        // 视口完全位于唯一可见卡片的纯色内部，无圆角、描边或其他对象可见。
+        return true
+    }
+    readonly property bool viewportCoveredByCard: cardInteriorFillsViewport()
+
     // ── 连线：原生场景图批量三角形（Issue #1029）──
     // 所有未选中边共用一个 QSGGeometryNode，选中边单独一个；不再为每条边
     // 创建全屏 Item + ShapePath。相机变化只触发这一层的顶点更新。
     StarMapEdgeLayer {
         id: edgeLayer
         anchors.fill: parent
+        visible: !scene.viewportCoveredByCard
         z: 0
         edgesJson: graphController.edgeRendersJson
         selectedEdgeId: scene.selectionController
@@ -1361,7 +1411,7 @@ Item {
             y: screenY - height / 2
             width: edgeLabelText.implicitWidth + 10
             height: edgeLabelText.implicitHeight + 4
-            visible: labelVisible
+            visible: labelVisible && !scene.viewportCoveredByCard
             opacity: scene._reveal
             z: 0.5
 
@@ -1396,9 +1446,19 @@ Item {
         objectLayer.note_zoom_frame(durationMs)
     }
 
+    // 无法看到边框时用视口大小的纯色矩形；边缘一进入视口就交回原生矢量图层。
+    Rectangle {
+        anchors.fill: parent
+        z: 1
+        visible: scene.viewportCoveredByCard
+        color: Qt.rgba(scene._surfaceContainer.r, scene._surfaceContainer.g,
+                       scene._surfaceContainer.b, 1)
+    }
+
     StarMapObjectLayer {
         id: objectLayer
         anchors.fill: parent
+        visible: !scene.viewportCoveredByCard
         z: 1
         nodesJson: graphController.objectNodesJson
         embedsJson: graphController.objectEmbedsJson
@@ -1513,30 +1573,61 @@ Item {
                     StarMapNodeMetrics.TITLE_FONT_SIZE * scene._safeZoom
                 readonly property real bodyScreenPx:
                     StarMapNodeMetrics.BODY_FONT_SIZE * scene._safeZoom
-                readonly property bool titleVisible:
+                readonly property bool textEligible:
                     inViewport && scene.detailReveal > 0.6
                     && cardHeight * scene._safeZoom >= 18
                     && titleScreenPx >= scene._nodeTextMinScreenPx
-                readonly property bool bodyTextVisible:
-                    titleVisible && cardHeight * scene._safeZoom >= 56
+                readonly property bool bodyEligible:
+                    textEligible && cardHeight * scene._safeZoom >= 56
                     && bodyScreenPx >= scene._nodeTextMinScreenPx
-                readonly property int _textInstanceTotal:
-                    (titleVisible ? 1 : 0)
-                    + (bodyTextVisible && bodyText.length > 0 ? 1 : 0)
+
+                // 卡片在极大倍率下可覆盖整个视口，标题和正文却可能在屏幕外很远。
+                // 它们共享稳定的 world 排版，但独立决定是否提交矢量绘制。
+                // 常规倍率仍走卡片可见性，避免给每个可见节点增加逐文字投影。
+                readonly property bool needsTextCull:
+                    cardWidth * scene._safeZoom > scene.width
+                    || cardHeight * scene._safeZoom > scene.height
+
+                function textIntersectsViewport(label) {
+                    var textWidth = label.contentWidth
+                    var textHeight = label.contentHeight
+                    if (!(textWidth > 0 && textHeight > 0))
+                        return true // 第一次排版前还没有可用的文字边界。
+                    var offsetX = 0
+                    if (label.effectiveHorizontalAlignment === Text.AlignRight)
+                        offsetX = label.width - textWidth
+                    else if (label.effectiveHorizontalAlignment === Text.AlignHCenter)
+                        offsetX = (label.width - textWidth) / 2
+                    // contentWidth/Height 是排版尺寸，给外伸字形留出余量。
+                    var z = scene._safeZoom
+                    var overhang = label.font.pixelSize * z
+                    return scene.screenRectVisible(
+                        screenX + (displayLayer.x + offsetX) * z,
+                        screenY + (displayLayer.y + label.y) * z,
+                        textWidth * z, textHeight * z, overhang + 64)
+                }
+
+                readonly property bool titleVisible:
+                    textEligible && (!needsTextCull || textIntersectsViewport(titleLabel))
+                readonly property bool bodyTextVisible:
+                    bodyEligible && bodyText.length > 0
+                    && (!needsTextCull || textIntersectsViewport(bodyPreview))
+                readonly property int textInstanceTotal:
+                    (titleVisible ? 1 : 0) + (bodyTextVisible ? 1 : 0)
 
                 property int _reportedTextInstances: 0
                 function _syncTextInstanceCount() {
-                    if (_reportedTextInstances === _textInstanceTotal)
+                    if (_reportedTextInstances === textInstanceTotal)
                         return
-                    scene.adjustVisibleText(_textInstanceTotal - _reportedTextInstances)
-                    _reportedTextInstances = _textInstanceTotal
+                    scene.adjustVisibleText(textInstanceTotal - _reportedTextInstances)
+                    _reportedTextInstances = textInstanceTotal
                 }
 
                 x: worldX - scene._worldAnchorX
                 y: worldY - scene._worldAnchorY
                 width: cardWidth
                 height: cardHeight
-                visible: titleVisible
+                visible: titleVisible || bodyTextVisible
                 opacity: isEditing
                         ? Math.max(0, 1 - editOverlay.transitionProgress) : 1
 
@@ -1548,11 +1639,10 @@ Item {
                     objectLayer.note_text_destroyed()
                     scene.adjustVisibleText(-_reportedTextInstances)
                 }
-                onTitleVisibleChanged: _syncTextInstanceCount()
-                onBodyTextVisibleChanged: _syncTextInstanceCount()
+                onTextInstanceTotalChanged: _syncTextInstanceCount()
 
-                // 文字容器使用节点自己的完整 world 边界；部分可见节点只由
-                // 场景视口裁切像素，绝不把裁剪矩形当作文本宽度 / 高度。
+                // 文字继续用完整 world 宽度排版。标题离开视口时正文也留在原位；
+                // 不用会跳过不可见子项的 Column，也不拿裁剪区域来重新折行。
                 Item {
                     id: displayLayer
                     x: StarMapNodeMetrics.PADDING
@@ -1562,41 +1652,38 @@ Item {
                     height: Math.max(0, nodeItem.cardHeight
                                      - StarMapNodeMetrics.PADDING * 2)
 
-                    Column {
+                    Text {
+                        id: titleLabel
                         width: parent.width
-                        spacing: StarMapNodeMetrics.TITLE_BODY_GAP
+                        visible: nodeItem.titleVisible
+                        text: nodeItem.titleText
+                        textFormat: Text.PlainText
+                        color: scene._textPrimary
+                        font.pixelSize: StarMapNodeMetrics.TITLE_FONT_SIZE
+                        font.weight: Font.DemiBold
+                        renderType: Text.CurveRendering
+                        wrapMode: Text.Wrap
+                        maximumLineCount: StarMapNodeMetrics.TITLE_MAX_LINES
+                        elide: Text.ElideRight
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: StarMapNodeMetrics.TITLE_LINE_HEIGHT
+                    }
 
-                        Text {
-                            id: titleLabel
-                            width: parent.width
-                            text: nodeItem.titleText
-                            textFormat: Text.PlainText
-                            color: scene._textPrimary
-                            font.pixelSize: StarMapNodeMetrics.TITLE_FONT_SIZE
-                            font.weight: Font.DemiBold
-                            renderType: Text.CurveRendering
-                            wrapMode: Text.Wrap
-                            maximumLineCount: StarMapNodeMetrics.TITLE_MAX_LINES
-                            elide: Text.ElideRight
-                            lineHeightMode: Text.FixedHeight
-                            lineHeight: StarMapNodeMetrics.TITLE_LINE_HEIGHT
-                        }
-
-                        Text {
-                            id: bodyPreview
-                            width: parent.width
-                            text: nodeItem.bodyText
-                            textFormat: Text.PlainText
-                            visible: text.length > 0 && nodeItem.bodyTextVisible
-                            color: scene._textMuted
-                            font.pixelSize: StarMapNodeMetrics.BODY_FONT_SIZE
-                            renderType: Text.CurveRendering
-                            wrapMode: Text.Wrap
-                            maximumLineCount: StarMapNodeMetrics.PREVIEW_MAX_LINES
-                            elide: Text.ElideRight
-                            lineHeightMode: Text.FixedHeight
-                            lineHeight: StarMapNodeMetrics.BODY_LINE_HEIGHT
-                        }
+                    Text {
+                        id: bodyPreview
+                        y: titleLabel.height + StarMapNodeMetrics.TITLE_BODY_GAP
+                        width: parent.width
+                        text: nodeItem.bodyText
+                        textFormat: Text.PlainText
+                        visible: nodeItem.bodyTextVisible
+                        color: scene._textMuted
+                        font.pixelSize: StarMapNodeMetrics.BODY_FONT_SIZE
+                        renderType: Text.CurveRendering
+                        wrapMode: Text.Wrap
+                        maximumLineCount: StarMapNodeMetrics.PREVIEW_MAX_LINES
+                        elide: Text.ElideRight
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: StarMapNodeMetrics.BODY_LINE_HEIGHT
                     }
                 }
             }
