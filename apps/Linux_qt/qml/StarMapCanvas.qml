@@ -410,25 +410,10 @@ Item {
         if (String(scene.scenePathKey || "") !== String(pending.routeKey || "")
                 || String(scene.starmapId || "") !== String(currentStarmapId || ""))
             return false
-        var objectId = String(pending.objectId || "")
-        var kind = String(pending.kind || "")
-        // 旧传送门在 Core 仍是节点，活动画布将它绘制为带前缀的 Embed。
-        var canvasKind = kind === "node" ? "node" : "embed"
-        var canvasId = kind === "portal" ? "legacy-portal:" + objectId : objectId
-        var center = scene.itemCenterScene(canvasKind, canvasId)
-        if (!center) {
-            // Scene 已 ready 却找不到对象，说明目标已失效；结束等待。
-            pendingTreeReveal = null
-            return null
-        }
-        if (canvasKind === "embed")
-            scene.selectEmbed(canvasId)
-        else
-            scene.selectNode(canvasId)
-        applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
-                 finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
+        var found = focusSceneTarget(pending.target)
         pendingTreeReveal = null
-        return true
+        // Scene 已 ready 却找不到对象，说明目标已失效；结束等待。
+        return found ? true : null
     }
 
     // Issue #1018：树中对象行定位。先切到该对象所在画布，再等待 Scene
@@ -450,21 +435,25 @@ Item {
         var targetSegments = segments
         if (kind === "embed" || kind === "portal")
             targetSegments = segments.slice(0, Math.max(0, segments.length - 1))
+        var target = kind === "embed" ? { embedId: objectId } : { nodeId: objectId }
+        return revealObjectAtRoute(rootStarmapId, targetSegments, target, objectKey)
+    }
+
+    function revealObjectAtRoute(rootStarmapId, segments, target, objectKey) {
         var targetRoute = normalizeRoute({
             rootStarmapId: String(rootStarmapId),
-            segments: targetSegments
+            segments: segments
         })
         if (!targetRoute)
             return false
         cancelPendingTreeReveal()
-        if (!navigateToTreeRoute(rootStarmapId, JSON.stringify(targetSegments),
+        if (!navigateToTreeRoute(rootStarmapId, JSON.stringify(segments),
                                  routeKeyOf(targetRoute)))
             return false
         pendingTreeReveal = {
             rootStarmapId: String(rootStarmapId),
             routeKey: routeKeyOf(targetRoute),
-            kind: String(kind),
-            objectId: String(objectId),
+            target: target,
             objectKey: String(objectKey || "")
         }
         // null 表示 Scene 已就绪但目标已失效；false 表示还在等待 ready。
@@ -1769,12 +1758,21 @@ Item {
             itemId = owner.id
         }
 
+        // 旧传送门在 Core 内仍是节点，在活动画布中显示为子图入口。
+        if (kind === "node" && scene.hitEmbed("legacy-portal:" + itemId)) {
+            kind = "embed"
+            itemId = "legacy-portal:" + itemId
+        }
+
         var item = kind === "node" ? scene.hitNode(itemId)
             : kind === "edge" ? scene.hitEdge(itemId)
             : scene.hitEmbed(itemId)
         if (!item)
             return false
 
+        var center = scene.itemCenterScene(kind, itemId)
+        if (!center)
+            return false
         if (kind === "node")
             scene.selectNode(itemId)
         else if (kind === "edge")
@@ -1782,12 +1780,9 @@ Item {
         else
             scene.selectEmbed(itemId)
 
-        var center = scene.itemCenterScene(kind, itemId)
-        if (center) {
-            applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
-                     finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
-        }
-        return center !== null
+        applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
+                 finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
+        return true
     }
 
     function hitTargetAtScreen(sx, sy) {

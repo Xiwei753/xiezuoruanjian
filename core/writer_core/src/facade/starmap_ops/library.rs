@@ -134,6 +134,7 @@ impl super::super::WriterCore {
                         project_id,
                         starmap_id: instance.starmap_id,
                         instance_id: instance.instance_id,
+                        reference_type: "node".to_string(),
                     });
                 }
                 Ok(refs)
@@ -153,6 +154,7 @@ impl super::super::WriterCore {
                 .and_then(|meta| meta.project_id),
                 starmap_id: reference.host_starmap_id,
                 instance_id: reference.ref_id,
+                reference_type: reference.ref_type,
             })
             .collect()),
         }

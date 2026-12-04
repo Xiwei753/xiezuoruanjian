@@ -215,9 +215,7 @@ Item {
         var refs = root.libraryReferences(targetJson)
         for (var i = 0; i < refs.length; ++i) {
             if (String(refs[i].starmapId || "") === canvas.currentStarmapId) {
-                canvas.revealTreeObject(canvas.currentRoute.rootStarmapId,
-                                        JSON.stringify(canvas.currentRoute.segments),
-                                        "node", refs[i].instanceId, "")
+                root.jumpLibraryReference(refs[i])
                 return
             }
         }
@@ -225,15 +223,20 @@ Item {
     }
 
     function jumpLibraryReference(reference) {
-        if (!reference)
-            return
-        var target = reference.target || {}
-        if (String(target.kind || "") === "starmap") {
-            canvas.navigateToTreeRoute(String(target.assetId || ""), "[]", "")
-            return
+        if (!reference || !reference.starmapId || !reference.instanceId)
+            return false
+        var id = reference.instanceId
+        var target
+        switch (reference.referenceType) {
+        case "node": case "portal": target = { nodeId: id }; break
+        case "embed": target = { embedId: id }; break
+        case "edge": target = { edgeId: id }; break
+        case "link": target = { linkId: id }; break
+        default: return false
         }
-        canvas.revealTreeObject(String(reference.starmapId || ""), "[]",
-                                "node", String(reference.instanceId || ""), "")
+        if (reference.starmapId === canvas.currentStarmapId)
+            return canvas.revealActiveSceneTarget(target)
+        return canvas.revealObjectAtRoute(reference.starmapId, [], target, "")
     }
 
     function reloadLibraryPanels() {
@@ -795,6 +798,7 @@ Item {
                                 Layout.preferredHeight: 1
                                 dt: root.dt
                                 starmapBackendRef: root.starmapBackendRef
+                                annotationBackendRef: root.annotationBackendRef
                                 libraryModel: root.globalLibraryModelRef
                                 header: qsTr("全局素材库")
                                 emptyText: qsTr("全局库暂无素材")
@@ -807,7 +811,7 @@ Item {
                                     root.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
                                 }
                                 onReferenceJumpRequested: function(reference) {
-                                    root.jumpLibraryReference(reference)
+                                    if (root.jumpLibraryReference(reference)) globalLibraryPanel.closeReferences()
                                 }
                                 onCopyRequested: function(targetJson, scopeJson, title) {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
@@ -829,6 +833,7 @@ Item {
                                 Layout.preferredHeight: 1
                                 dt: root.dt
                                 starmapBackendRef: root.starmapBackendRef
+                                annotationBackendRef: root.annotationBackendRef
                                 libraryModel: root.projectLibraryModelRef
                                 header: qsTr("当前作品素材库")
                                 emptyText: root.libraryProjectId !== ""
@@ -843,7 +848,7 @@ Item {
                                     root.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
                                 }
                                 onReferenceJumpRequested: function(reference) {
-                                    root.jumpLibraryReference(reference)
+                                    if (root.jumpLibraryReference(reference)) projectLibraryPanel.closeReferences()
                                 }
                                 onCopyRequested: function(targetJson, scopeJson, title) {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)

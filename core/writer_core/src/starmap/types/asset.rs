@@ -221,7 +221,7 @@ impl Default for StarMapReferenceIndex {
 }
 
 /// 素材在某个画布中的引用位置。`instance_id` 为节点实例 ID；
-/// 星图引用对应 Embed 实例 ID。
+/// 星图引用使用原画布对象的类型和 ID。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapAssetReference {
@@ -229,6 +229,7 @@ pub struct StarMapAssetReference {
     pub project_id: Option<String>,
     pub starmap_id: String,
     pub instance_id: String,
+    pub reference_type: String,
 }
 
 /// 节点素材本体：可被多个画布实例共享的可编辑内容。

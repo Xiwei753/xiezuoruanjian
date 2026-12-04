@@ -19,6 +19,7 @@ Rectangle {
 
     required property var dt
     property var starmapBackendRef: null
+    property var annotationBackendRef: null
     property string scopeJson: "{\"kind\":\"global\"}"
     property string otherScopeJson: ""
     property string header: qsTr("素材库")
@@ -112,9 +113,43 @@ Rectangle {
                     root.starmapBackendRef.list_starmap_asset_references_json(targetJson))
         if (!Array.isArray(refs))
             refs = []
-        referencesDialog.references = refs
+        var requests = []
+        for (const ref of refs) {
+            requests.push(ref.projectId
+                ? { kind: "project", projectId: ref.projectId, objectId: ref.projectId } : null)
+            requests.push({ kind: "starMap", projectId: ref.projectId, objectId: ref.starmapId })
+            var kind = ref.referenceType === "embed" ? "embedInstance"
+                     : ref.referenceType === "node" || ref.referenceType === "portal"
+                       ? "nodeInstance" : ""
+            requests.push(kind ? { kind: kind, starmapId: ref.starmapId,
+                                   objectId: ref.instanceId } : null)
+        }
+        var names = root.annotationBackendRef && requests.length
+            ? root.envelopeData(root.annotationBackendRef.annotation_reference_titles_json(
+                                    JSON.stringify(requests))) || [] : []
+        referencesDialog.references = refs.map(function(ref, i) {
+            var scope = ref.projectId ? names[3 * i] || qsTr("作品") : qsTr("全局")
+            var mapTitle = names[3 * i + 1] || qsTr("星图")
+            var objectTitle = names[3 * i + 2] || root.referenceTypeLabel(ref.referenceType)
+            return { reference: ref, caption: qsTr("%1 / %2 / %3").arg(scope).arg(mapTitle).arg(objectTitle) }
+        })
         referencesDialog.referenceTitle = title
         referencesDialog.open()
+    }
+
+    function referenceTypeLabel(kind) {
+        switch (kind) {
+        case "node": return qsTr("节点")
+        case "portal": return qsTr("传送门")
+        case "embed": return qsTr("子星图")
+        case "edge": return qsTr("连线")
+        case "link": return qsTr("链接")
+        }
+        return qsTr("引用")
+    }
+
+    function closeReferences() {
+        referencesDialog.close()
     }
 
     function removeAsset(targetJson, title) {
@@ -479,16 +514,10 @@ Rectangle {
             }
             delegate: ItemDelegate {
                 width: ListView.view.width
-                text: {
-                    var ref = modelData || {}
-                    return String(ref.projectId || qsTr("全局"))
-                            + " / " + String(ref.starmapId || "")
-                            + " / " + String(ref.instanceId || "")
-                }
-                onClicked: {
-                    root.referenceJumpRequested(modelData)
-                    referencesDialog.close()
-                }
+                text: modelData.caption
+                ToolTip.visible: hovered
+                ToolTip.text: text
+                onClicked: root.referenceJumpRequested(modelData.reference)
             }
         }
     }
