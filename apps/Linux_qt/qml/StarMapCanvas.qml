@@ -1727,7 +1727,19 @@ Item {
         } else if (!commitPendingNodeEditBeforeNavigation()) {
             return false
         }
-        scene = activeScene()
+        return focusSceneTarget(target)
+    }
+
+    // 定位当前子图里的链接目标时保留原入口和父图镜头。
+    function revealActiveSceneTarget(target) {
+        var scene = activeScene()
+        if (!scene || !scene.ready || scene.scenePathKey !== routeKey)
+            return false
+        return commitPendingNodeEditBeforeNavigation() && focusSceneTarget(target)
+    }
+
+    function focusSceneTarget(target) {
+        var scene = activeScene()
         if (!scene)
             return false
 

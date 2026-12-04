@@ -911,6 +911,23 @@ Kirigami.ApplicationWindow {
         return true
     }
 
+    function revealAnnotationMapObject(owner, target) {
+        var workspace = starmapWorkspaceLoader.item
+        if (appController.inStarmap && workspace
+                && workspace.activeStarmapId === owner.starmapId) {
+            // 草稿保存失败时留在原路径，不再把当前子图打开为根图。
+            return workspace.revealActiveSceneTarget(target)
+        }
+        if (!window.flushStarmapBeforeRouteChange()) return false
+        window.pendingAnnotationMapTarget = {
+            starmapId: owner.starmapId,
+            target: target
+        }
+        appController.openRootStarmap(owner.starmapId, owner.title)
+        window.applyPendingAnnotationMapTarget()
+        return true
+    }
+
     function navigateAnnotationTarget(target) {
         if (!target) return false
         var ref = target.objectRef || target
@@ -981,16 +998,9 @@ Kirigami.ApplicationWindow {
                              + String(ref.objectId))
                 return false
             }
-            if (!window.flushStarmapBeforeRouteChange()) return false
-            var assetTarget = { starmapId: assetOwner.starmapId }
-            if (assetOwner.embedId) assetTarget.embedId = assetOwner.embedId
-            else assetTarget.nodeId = assetOwner.nodeId
-            window.pendingAnnotationMapTarget = {
-                starmapId: assetOwner.starmapId, target: assetTarget
-            }
-            appController.openRootStarmap(assetOwner.starmapId, assetOwner.title)
-            window.applyPendingAnnotationMapTarget()
-            return true
+            var assetTarget = assetOwner.embedId
+                ? { embedId: assetOwner.embedId } : { nodeId: assetOwner.nodeId }
+            return window.revealAnnotationMapObject(assetOwner, assetTarget)
         }
         if (ref.kind === "starMap") {
             if (!window.flushStarmapBeforeRouteChange()) return false
@@ -1018,17 +1028,9 @@ Kirigami.ApplicationWindow {
                     projectId, String(ref.kind), String(ref.objectId))
             }
             if (!owner) return false
-            if (!window.flushStarmapBeforeRouteChange()) return false
-            var mapTarget = { starmapId: owner.starmapId }
-            if (ref.kind === "starMapNode") mapTarget.nodeId = String(ref.objectId)
-            else mapTarget.embedId = String(ref.objectId)
-            window.pendingAnnotationMapTarget = {
-                starmapId: owner.starmapId,
-                target: mapTarget
-            }
-            appController.openRootStarmap(owner.starmapId, owner.title)
-            window.applyPendingAnnotationMapTarget()
-            return true
+            var mapTarget = ref.kind === "starMapNode"
+                ? { nodeId: String(ref.objectId) } : { embedId: String(ref.objectId) }
+            return window.revealAnnotationMapObject(owner, mapTarget)
         }
         if (ref.kind === "project" || ref.kind === "volume" || ref.kind === "chapter") {
             if (!projectId) return false
@@ -1070,6 +1072,16 @@ Kirigami.ApplicationWindow {
             qsTr("无法查找星图目标"))
         var maps = mapsEnvelope && mapsEnvelope.success === true
             ? (mapsEnvelope.data || []) : []
+        var workspace = starmapWorkspaceLoader.item
+        if (appController.inStarmap && workspace) {
+            // 共享素材可放在多张图上，优先查找当前画布中的实例。
+            for (var m = 1; m < maps.length; ++m) {
+                if (maps[m] && maps[m].starmapId === workspace.activeStarmapId) {
+                    maps.unshift(maps.splice(m, 1)[0])
+                    break
+                }
+            }
+        }
         for (var i = 0; i < maps.length; ++i) {
             var meta = maps[i]
             if (!meta || !meta.starmapId) continue

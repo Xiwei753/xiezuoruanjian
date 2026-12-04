@@ -325,10 +325,11 @@ Item {
     }
     // Issue #1028：AI 面板的 MCP 作用域使用真实画布身份。进入子图后
     // currentStarmapId 是子图 ID，根图和路径段单独提供，不用展示标题替代。
+    readonly property string activeStarmapId: canvas.currentStarmapId
     readonly property string aiStarmapRootId: String(
         canvas.currentRoute.rootStarmapId || root.starmapId || "")
     readonly property string aiStarmapActiveId: String(
-        canvas.currentStarmapId || root.starmapId || "")
+        root.activeStarmapId || root.starmapId || "")
     readonly property string aiStarmapPathJson: JSON.stringify(
         canvas.currentRoute.segments || [])
     readonly property string aiStarmapRouteKey: String(canvas.routeKey || "")
@@ -382,6 +383,10 @@ Item {
     // Issue #982：全局搜索点击星图结果时定位到具体节点 / 边 / 嵌入。
     function revealSearchTarget(target) {
         return canvas.revealSearchTarget(target)
+    }
+
+    function revealActiveSceneTarget(target) {
+        return canvas.revealActiveSceneTarget(target)
     }
 
     function syncTreeRoute(rootStarmapId, segmentsJson, routeKey) {
