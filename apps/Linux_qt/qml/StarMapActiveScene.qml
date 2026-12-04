@@ -1267,7 +1267,11 @@ Item {
 
     Connections {
         target: scene.interactionController
-        function onPointerModeChanged() { scene.refreshAllEdges() }
+        function onPointerModeChanged() {
+            if (scene.interactionController.pointerMode !== "move"
+                    && graphController.edgeRendersFromDrag)
+                scene.refreshAllEdges()
+        }
     }
 
     // Issue #1032：后台预览快照完成 / 失败都回到 GUI 线程；快照只按目标图

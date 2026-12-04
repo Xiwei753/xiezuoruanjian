@@ -34,6 +34,7 @@ QtObject {
     // Issue #1029：传给原生连线图层的稳定 JSON 与只含标签的轻量模型。
     // 数组变化时才 stringify 一次，不再每帧/每次命中都序列化全部边。
     property string edgeRendersJson: "[]"
+    property bool edgeRendersFromDrag: false
     // Issue #1035：节点卡片与子图圆壳的完整 world 几何快照。只在图数据 /
     // 布局 / 拖动落盘确实变化时更新；相机缩放平移不再生成或序列化对象几何。
     property string objectGeometryJson: "[]"
@@ -1254,8 +1255,11 @@ QtObject {
             hasOverride), "");
         if (res.success && res.data) {
             var nextJson = JSON.stringify(res.data);
+            if (!hasOverride)
+                edgeRendersFromDrag = false;
             // 相机 / 选择变化但几何未变时保持同一字符串，原生边层不重新解析。
             if (nextJson !== edgeRendersJson) {
+                edgeRendersFromDrag = !!hasOverride;
                 edgeRenders = res.data;
                 edgeRendersJson = nextJson;
                 var labels = [];

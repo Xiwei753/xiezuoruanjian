@@ -36,8 +36,7 @@ var TITLE_BODY_GAP = 6
 // 编辑浮层的最大高度（屏幕 px）；实际尺寸还会被视口边界收窄。
 var EDIT_MAX_HEIGHT = 420
 
-// 图级布局快照：starmapId -> { signature, sizes: { nodeId: {width,height} } }。
-// 快照只在图数据/内容变化时重建，供活动画布、命中、边端点、Embed 概览共用。
+// 图级快照保留各节点的排版输入和尺寸，活动画布与子图概览共用。
 var _snapshots = {}
 
 function defaultNodeWidth() {
@@ -102,51 +101,43 @@ function _nodeId(nodeOrContent) {
             ? String(nodeOrContent.id) : ""
 }
 
-// 节点内容签名：标题、内容类型、摘要、正文都会影响排版高度。
-function nodeSignature(node) {
-    var content = _contentOf(node)
-    return String(node && node.title !== undefined && node.title !== null ? node.title : "未命名")
-            + "\u001f" + contentTypeOf(node)
-            + "\u001f" + String(summaryOf(node) !== null ? summaryOf(node) : "")
-            + "\u001f" + bodyOf(node)
-}
-
-function _graphSignature(nodes) {
-    var parts = []
-    for (var i = 0; i < nodes.length; i++)
-        parts.push(_nodeId(nodes[i]) + "\u001e" + nodeSignature(nodes[i]))
-    return parts.join("\u001d")
-}
-
 // 取得/构建一张图的节点尺寸快照。measureNode(node) 必须返回
 // { width, height }（由平台真实文本排版算出，world px）。
-// 同一 starmapId 下内容签名不变时复用；变化时整图重测，保证所有消费方
-// 拿到的都是同一份、包含未打开子图的完整几何。
+// 标题和可见正文都没变的节点复用尺寸，顺序与位置变化不触发重新排版。
 function snapshotFor(starmapId, nodes, measureNode) {
     var list = nodes || []
     var key = starmapId !== undefined && starmapId !== null ? String(starmapId) : ""
-    var signature = _graphSignature(list)
     var cached = _snapshots[key]
-    if (cached && cached.signature === signature)
-        return cached.sizes
+    var sizes = Object.create(null)
+    if (!measureNode)
+        return sizes
 
-    var sizes = {}
-    if (measureNode) {
-        for (var i = 0; i < list.length; i++) {
-            var node = list[i]
-            var id = _nodeId(node)
-            if (id === "")
-                continue
+    var measured = Object.create(null)
+    for (var i = 0; i < list.length; i++) {
+        var node = list[i]
+        var id = _nodeId(node)
+        if (id === "")
+            continue
+        var title = node.title === undefined || node.title === null ? "" : String(node.title)
+        var body = bodyOf(node)
+        var entry = cached ? cached.measured[id] : null
+        if (!entry || entry.title !== title || entry.body !== body) {
             var size = measureNode(node)
-            if (size && isFinite(size.width) && isFinite(size.height)) {
-                sizes[id] = {
+            if (!size || !isFinite(size.width) || !isFinite(size.height))
+                continue
+            entry = {
+                title: title,
+                body: body,
+                size: {
                     width: Math.max(1, Number(size.width)),
                     height: Math.max(MIN_HEIGHT, Number(size.height))
                 }
             }
         }
-        _snapshots[key] = { signature: signature, sizes: sizes }
+        measured[id] = entry
+        sizes[id] = entry.size
     }
+    _snapshots[key] = { measured: measured, sizes: sizes }
     return sizes
 }
 

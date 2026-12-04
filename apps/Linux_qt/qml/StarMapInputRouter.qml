@@ -682,8 +682,6 @@ Item {
                 canvas.hideTouchPreview()
             } else if (mode === "move") {
                 ic.endMove()
-                if (owner)
-                    owner.refreshEdges()
             } else if (mode === "contextPending") {
                 ic.endContextPending()
                 canvas.hideTouchPreview()
