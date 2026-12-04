@@ -20,8 +20,8 @@
 //   - 出场：exitRingStart* 是当前显示帧（父镜头由当前子镜头反推）下入口圆的
 //     投影，exitRingEnd* 是目标父帧下入口圆的投影；父相机线性插值下端点圆
 //     线性插值就是 Embed 圆壳投影，圆环与父相机共用同一条 progress；
-//   - detailReveal 是显示层展开进度：概览小圆点 → 当前层完整节点；
-//     进场 0→1，出场 1→0（退回概览圆点），跟随 contentProgress。
+//   - detailReveal 用于显示层淡入淡出；进场 0→1，出场 1→0，
+//     跟随 contentProgress。圆内对象始终使用固定大小的概览圆点。
 //
 // KDE 一致性：时间从 Kirigami.Units.veryLongDuration 派生，缓动 InOutCubic，
 //   不加弹簧；系统 / 应用关闭动画或有效时长为 0 时直接落到最终状态。
@@ -140,7 +140,7 @@ QtObject {
         return Math.max(0, Math.min(1, (progress - retargetAt) / (1 - retargetAt)))
     }
 
-    // ── 节点展开进度（只影响显示层，跟随 contentProgress）──
+    // ── 显示层淡入淡出进度（跟随 contentProgress）──
     readonly property real detailReveal: entering ? contentProgress : 1 - contentProgress
     // 旧画面层的展开进度：进场时旧父图仍是完整节点，出场时它缩回概览圆点。
     readonly property real outgoingReveal: entering ? 1 : 1 - contentProgress

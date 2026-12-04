@@ -1874,6 +1874,7 @@ Item {
             panX: canvasArea.outgoingPanX
             panY: canvasArea.outgoingPanY
             detailReveal: canvasArea.outgoingDetailReveal
+            overviewDotsOnly: canvasArea.outgoingSceneIsInsideRing
             transitionEmbedId: canvasArea.motionFocusInstanceId
             ringVisible: canvasArea.outgoingSceneIsInsideRing && viewportMotion.ringVisible
             ringCenterX: viewportMotion.ringCenterX
@@ -1949,6 +1950,7 @@ Item {
             panY: canvasArea.panY
             // Issue #949：过渡显示层（只影响绘制，不改 authored 坐标 / 图关系）。
             detailReveal: canvasArea.activeDetailReveal
+            overviewDotsOnly: canvasArea.activeSceneIsInsideRing
             transitionEmbedId: canvasArea.motionFocusInstanceId
             ringVisible: canvasArea.activeSceneIsInsideRing && viewportMotion.ringVisible
             ringCenterX: viewportMotion.ringCenterX

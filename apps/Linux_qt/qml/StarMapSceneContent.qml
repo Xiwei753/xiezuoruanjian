@@ -172,7 +172,7 @@ Item {
         // mix(dotRadius, originalHalfSize, reveal) 把完整卡片轮廓收成圆点，
         // 节点再多也不实例化文本卡片。
         reveal: 0
-        revealDotRadiusPx: 3
+        revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS
         cornerRadius: 6
         nodeFillHex: String(overview.dt.textSecondary)
         nodeBorderHex: String(overview.dt.textSecondary)

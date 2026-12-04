@@ -528,23 +528,25 @@ fn new_input_settles_the_transition_and_late_finish_cannot_pull_back() {
 // ─────────────────────────────────────────────────────────────────────────
 
 #[test]
-fn active_scene_reveals_dots_into_full_nodes_without_touching_authored_coords() {
+fn scene_keeps_fixed_size_dots_inside_the_transition_ring() {
     let src = strip_line_comments(&read_src(ACTIVE_SCENE));
     assert!(
-        src.contains("property real detailReveal: 1.0")
-            && src.contains("readonly property real _revealDotRadius:")
-            && src.contains("Math.min(width, height) * 0.018"),
-        "活动画布必须有显示层展开进度与概览同款圆点口径"
+        src.contains("reveal: scene.overviewDotsOnly ? 0 : 1")
+            && src.contains("revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS")
+            && src.contains("visible: inViewport && !scene.overviewDotsOnly"),
+        "转场圆内的节点和更深一层入口都用固定屏幕尺寸的点"
+    );
+    let canvas = strip_line_comments(&read_src(CANVAS));
+    assert!(
+        canvas.contains("overviewDotsOnly: canvasArea.activeSceneIsInsideRing")
+            && canvas.contains("overviewDotsOnly: canvasArea.outgoingSceneIsInsideRing"),
+        "进入与退出都只把圆内的那一层设为点模式"
     );
     assert!(
-        src.contains("width: nodeData.width * scene._safeZoom * scene._reveal")
-            && src.contains("width: embedData.width * scene._safeZoom * scene._reveal"),
-        "节点 / 入口的屏幕尺寸必须随展开进度从圆点长成完整几何"
-    );
-    assert!(
-        src.contains("x: scene.worldToScreenX(worldX)")
-            && src.contains("y: scene.worldToScreenY(worldY)"),
-        "展开只改屏幕显示尺寸：位置仍来自 authored 坐标的投影"
+        src.contains("zoomLevel: scene.zoomLevel")
+            && src.contains("panX: scene.panX")
+            && src.contains("panY: scene.panY"),
+        "点的中心仍使用现有相机投影"
     );
 
     // 仍然是矢量绘制：没有 FBO / 纹理拉伸 / 递归子视口。
@@ -563,29 +565,38 @@ fn active_scene_reveals_dots_into_full_nodes_without_touching_authored_coords() 
 }
 
 #[test]
-fn overview_content_projects_real_geometry_without_dot_tiers() {
+fn overview_content_always_projects_fixed_size_dots() {
     let src = strip_line_comments(&read_src(CONTENT));
     assert!(
         src.contains("property real detailReveal: 1.0"),
         "只读概览仍接收视口过渡进度属性（不再据此换形状）"
     );
     assert!(
-        src.contains("readonly property var projectedNodes:")
-            && src.contains("readonly property var projectedEmbeds:")
-            && src.contains("width: size.width * fitScale")
-            && src.contains("radius: modelData.diameter / 2"),
-        "概览必须直接投影真实卡片 / 入口几何（不改 authored 坐标）"
+        src.contains("nodesJson: overview.objectNodesJson")
+            && src.contains("embedsJson: overview.objectEmbedsJson")
+            && src.contains("zoomLevel: overview.fitScale")
+            && src.contains("reveal: 0")
+            && src.contains("revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS"),
+        "预览应在真实布局中心画固定大小圆点，不随 zoom 或进度改变半径"
     );
     assert!(
         !src.contains("_overviewDotRadius")
             && !src.contains("readonly property string nodesPath")
             && !src.contains("readonly property string embedsPath"),
-        "概览不得按倍率换成小圆点 / 摘要卡"
+        "概览继续使用同一个批量对象层"
     );
     assert!(
         src.contains("readonly property real fitScale:") && src.contains("readonly property var childBounds:"),
         "概览的 fitScale / childBounds 必须保留（进入连续性靠它）"
     );
+}
+
+#[test]
+fn transformed_embed_title_uses_curve_text() {
+    let embed = strip_line_comments(&read_src(EMBED));
+    let title = function_window(&embed, "id: titleLabel", 900);
+    assert!(title.contains("scale: root._worldScale"));
+    assert!(title.contains("renderType: Text.CurveRendering"));
 }
 
 // ─────────────────────────────────────────────────────────────────────────
