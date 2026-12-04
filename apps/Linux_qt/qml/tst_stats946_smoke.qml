@@ -147,6 +147,31 @@ TestCase {
         heatmap.destroy()
     }
 
+    function test_week_bars_keep_seven_dates_across_year_boundary() {
+        let component = Qt.createComponent("StatsCalendarHeatmap.qml")
+        verify(component.status === Component.Ready, component.errorString())
+        let chart = component.createObject(window.contentItem, {
+            "width": 480,
+            "height": 260,
+            "weeklyBars": true,
+            "startDate": "2025-12-28",
+            "endDate": "2026-01-03",
+            "days": [
+                { "date": "2025-12-28", "humanTypedChars": 120, "intensity": 2, "status": "known" },
+                { "date": "2025-12-29", "humanTypedChars": 0, "intensity": 0, "status": "known" }
+            ]
+        })
+        verify(chart !== null, component.errorString())
+        compare(chart.barDays.length, 7)
+        compare(chart.barDays[0].date, "2025-12-28")
+        compare(chart.barDays[6].date, "2026-01-03")
+        compare(chart.barDays[1].humanTypedChars, 0)
+        compare(chart.barDays[1].status, "known")
+        compare(chart.barDays[2].status, "unknown")
+        verify(chart.barStep * 4 >= 120)
+        chart.destroy()
+    }
+
     function test_record_panel_component() {
         let component = Qt.createComponent("StatsRecordPanel.qml")
         verify(component.status === Component.Ready, component.errorString())

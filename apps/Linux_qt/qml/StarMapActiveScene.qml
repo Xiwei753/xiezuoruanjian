@@ -84,10 +84,10 @@ Item {
     property int previewRequestSerial: 0
 
     // ── Issue #949：过渡的显示层开关（不参与命中 / 业务状态）──
-    // detailReveal 只用于淡入淡出。穿越圆内保持概览圆点，镜头接管后才显示完整卡片；
-    // 不按进度插值对象尺寸，也不改 authored 坐标、图关系或碰撞算法。
+    // 进场的圆内仍使用固定概览圆点；出场才从完整卡片收成同样大小的点。
     property real detailReveal: 1.0
     property bool overviewDotsOnly: false
+    property bool collapsingToOverview: false
     // interactive=false 时本层只是过渡期间的旧画面：不参与 inline-edit 汇总
     //   （命中 / 菜单 / 编辑都不走它）。
     property bool interactive: true
@@ -1472,18 +1472,18 @@ Item {
                 : (editOverlay._closingSnapshot
                    ? editOverlay._closingSnapshot.nodeId : "")
         editingProgress: editOverlay.transitionProgress
-        dragKind: scene.interactionController
-                && scene.interactionController.moveScenePathKey === scene.scenePathKey
-                ? scene.interactionController.moveKind : ""
-        dragId: dragKind !== "" ? scene.interactionController.moveId : ""
-        dragX: scene.interactionController ? scene.interactionController.moveX : 0
-        dragY: scene.interactionController ? scene.interactionController.moveY : 0
+        // 原生 dragKind 没有变更通知，不能用它触发 dragId 的 QML 绑定。
+        readonly property var moveOverride: scene.currentMoveOverride()
+        dragKind: moveOverride ? moveOverride.kind : ""
+        dragId: moveOverride ? moveOverride.id : ""
+        dragX: moveOverride ? moveOverride.x : 0
+        dragY: moveOverride ? moveOverride.y : 0
         zoomLevel: scene.zoomLevel
         panX: scene.panX
         panY: scene.panY
         anchorX: scene._worldAnchorX
         anchorY: scene._worldAnchorY
-        reveal: scene.overviewDotsOnly ? 0 : 1
+        reveal: scene.overviewDotsOnly ? 0 : scene.collapsingToOverview ? scene._reveal : 1
         revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS
         cornerRadius: scene.dt.radiusSm
         visibleTextCount: scene._visibleTextInstances
@@ -1505,6 +1505,7 @@ Item {
         x: scene.panX + scene._worldAnchorX * scene._safeZoom
         y: scene.panY + scene._worldAnchorY * scene._safeZoom
         z: 2
+        opacity: scene.collapsingToOverview ? scene._reveal : 1
         transform: Scale {
             origin.x: 0
             origin.y: 0
@@ -1739,6 +1740,7 @@ Item {
             width: screenWidth
             height: screenHeight
             visible: inViewport && !scene.overviewDotsOnly
+            opacity: scene.collapsingToOverview ? scene._reveal : 1
             z: 2
             // Issue #949：只有走过渡的那个入口按同一个展开进度继续画圆壳。
             revealProgress: embedData.instanceId === scene.transitionEmbedId
@@ -1748,7 +1750,7 @@ Item {
 
     // ── Issue #949：过渡圆环（同一圆壳的放大描边 + 圆内表面）──
     // 只影响显示：圆心 / 半径由同一个 progress 现算 —— 进场是入口圆壳向
-    // 视口中心放大到整圈出视口，出场是当前帧入口圆投影收向目标父帧的 Embed
+    // 视口中心放大到整圈出视口，出场从覆盖视口收向目标父帧的 Embed
     // 圆壳投影；圆内这段画面就是本层真实矢量内容（不是把圆点预览截图放大）。
     // 画在本层内容之下：圆外留给另一层（进场 = 旧父图，出场 = 新父图）。
     Rectangle {

@@ -177,10 +177,9 @@ export struct StatsScreen {
     this.isLoading = false
     const result: ResultEnvelope<WritingStatsExplorer> = response.envelope
     if (result.success && result.data !== undefined) {
+      // 先登记区间，再由新图表回报其可见年份。
+      this.loadPeriodHeatmap(result.data.selected.range.startDate, result.data.selected.range.endDate)
       this.explorer = result.data
-      if (this.expandedPanel === STATS_PANEL_RANGE) {
-        this.loadPeriodHeatmap(result.data.selected.range.startDate, result.data.selected.range.endDate)
-      }
     } else {
       // envelope 只有 errorCode / userMessage（Core 不发明 messageKey）。
       this.errorMessage = result.userMessage !== undefined && result.userMessage.length > 0
@@ -239,7 +238,8 @@ export struct StatsScreen {
 
   /** UI 视口变化时只保留并请求当前可见的年度快照。 */
   private onPeriodHeatmapVisibleYears(years: number[]): void {
-    if (this.explorer === null || this.expandedPanel !== STATS_PANEL_RANGE) {
+    if (this.explorer === null ||
+      (this.layoutMode === WideLayoutMode.Wide && this.expandedPanel === STATS_PANEL_NONE)) {
       return
     }
     const startDate: string = this.explorer.selected.range.startDate
@@ -555,17 +555,18 @@ export struct StatsScreen {
           selectedPeriod: this.selectedPeriod,
           isLoading: this.isLoading,
           errorMessage: this.errorMessage,
-          heatmap: this.heatmap,
-          heatmapYear: this.heatmapYear,
-          heatmapError: this.heatmapError,
+          periodHeatmapDays: this.periodHeatmapMatchesSelection() ? this.periodHeatmapDays : [],
+          periodHeatmapLoadedYears: this.periodHeatmapMatchesSelection() ? this.periodHeatmapLoadedYears : [],
+          periodHeatmapLoading: this.periodHeatmapMatchesSelection() ? this.periodHeatmapLoading : true,
+          periodHeatmapError: this.periodHeatmapMatchesSelection() ? this.periodHeatmapError : '',
           onMounted: (): void => {
             this.recordMountedContent('CompactStatsContent')
           },
-          onChangeHeatmapYear: (year: number): void => {
-            this.changeHeatmapYear(year)
+          onRetryPeriodHeatmap: (): void => {
+            this.retryPeriodHeatmap()
           },
-          onSelectHeatmapDay: (date: string, chars: number): void => {
-            this.onHeatmapSelectDay(date, chars)
+          onVisiblePeriodHeatmapYears: (years: number[]): void => {
+            this.onPeriodHeatmapVisibleYears(years)
           },
           onSelectPeriod: (preset: string): void => {
             this.selectPeriod(preset)

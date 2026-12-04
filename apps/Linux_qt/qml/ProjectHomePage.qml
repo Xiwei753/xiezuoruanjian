@@ -264,7 +264,7 @@ Rectangle {
                 projectWordCount: summary.totalWordCount || 0,
                 projectVolumeCount: summary.volumeCount || 0,
                 projectChapterCount: summary.chapterCount || 0,
-                projectLastEdited: summary.updatedAt || p.updatedAt || ""
+                projectLastEdited: summary.updatedAt || ""
             })
         }
     }

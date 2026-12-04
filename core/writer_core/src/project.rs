@@ -22,7 +22,7 @@
 //! Git 仓库由 workspace 级别统一管理（见 `sync::staging`）。
 
 use crate::error::Result;
-use chrono::Utc;
+use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -151,9 +151,15 @@ pub struct ProjectSummary {
 }
 
 #[derive(Deserialize)]
-struct ChapterWordCount {
+struct ChapterSummaryFields {
     #[serde(default)]
     word_count: u32,
+    #[serde(default)]
+    updated_at: String,
+}
+
+pub fn get_project_stats(project_root: &Path) -> Result<ProjectStats> {
+    read_project_chapter_summary(project_root).map(|(stats, _)| stats)
 }
 
 #[allow(
@@ -163,17 +169,20 @@ struct ChapterWordCount {
     clippy::too_many_arguments,
     clippy::type_complexity
 )]
-pub fn get_project_stats(project_root: &Path) -> Result<ProjectStats> {
+fn read_project_chapter_summary(
+    project_root: &Path,
+) -> Result<(ProjectStats, Option<DateTime<FixedOffset>>)> {
     let mut stats = ProjectStats {
         total_word_count: 0,
         volume_count: 0,
         chapter_count: 0,
     };
+    let mut last_edited_at: Option<DateTime<FixedOffset>> = None;
 
     let volumes_dir = project_root.join("volumes");
 
     if !volumes_dir.exists() {
-        return Ok(stats);
+        return Ok((stats, last_edited_at));
     }
 
     for vol_entry in fs::read_dir(&volumes_dir)? {
@@ -199,8 +208,13 @@ pub fn get_project_stats(project_root: &Path) -> Result<ProjectStats> {
                     let meta_path = chap_entry.path().join("chapter.meta.json");
                     if let Ok(content) = fs::read(&meta_path) {
                         stats.chapter_count += 1;
-                        if let Ok(meta) = serde_json::from_slice::<ChapterWordCount>(&content) {
+                        if let Ok(meta) = serde_json::from_slice::<ChapterSummaryFields>(&content) {
                             stats.total_word_count += meta.word_count;
+                            if let Ok(edited_at) = DateTime::parse_from_rfc3339(&meta.updated_at) {
+                                if last_edited_at.as_ref().is_none_or(|last| &edited_at > last) {
+                                    last_edited_at = Some(edited_at);
+                                }
+                            }
                         }
                     }
                 }
@@ -208,7 +222,7 @@ pub fn get_project_stats(project_root: &Path) -> Result<ProjectStats> {
         }
     }
 
-    Ok(stats)
+    Ok((stats, last_edited_at))
 }
 
 /// 列出所有项目摘要（元数据 统计）， 新增批量 API。
@@ -219,18 +233,18 @@ pub fn get_project_stats(project_root: &Path) -> Result<ProjectStats> {
 ///
 /// 错误处理：磁盘/IO 错误显式向上传播，不用 unwrap/expect。
 ///
-/// 作品不再各自养 Git 仓库，摘要路径只读 `project.json` 统计。
+/// 作品最后编辑时间与字数在同一次章节元数据遍历中聚合。
 pub fn list_project_summaries(projects_root: &Path) -> Result<Vec<ProjectSummary>> {
     let projects = list_projects_inner(projects_root)?;
     let mut summaries = Vec::with_capacity(projects.len());
     for project in projects {
         let project_dir = projects_root.join(&project.id);
-        let stats = get_project_stats(&project_dir)?;
+        let (stats, last_edited_at) = read_project_chapter_summary(&project_dir)?;
         summaries.push(ProjectSummary {
             id: project.id,
             title: project.title,
             created_at: project.created_at,
-            updated_at: project.updated_at,
+            updated_at: last_edited_at.map(|time| time.to_rfc3339()).unwrap_or_default(),
             total_word_count: stats.total_word_count,
             volume_count: stats.volume_count,
             chapter_count: stats.chapter_count,
@@ -959,13 +973,16 @@ mod inline_tests {
             crate::chapter::create_chapter(&projects_root.join(&project1.id), &volume1.id, "Ch1")
                 .unwrap();
         // "Hello World" 非空白字符数 = 10（calculate_word_count 按非空白字符计）。
-        crate::chapter::save_chapter_verified(
+        let save = crate::chapter::save_chapter_verified(
             &projects_root.join(&project1.id),
             &volume1.id,
             &ch1.id,
             "Hello World",
         )
         .unwrap();
+        // 新建空章节不会盖掉作品实际写作时间。
+        crate::chapter::create_chapter(&projects_root.join(&project1.id), &volume1.id, "Blank")
+            .unwrap();
 
         // 项目 2：只有自动创建的"第一卷"，无章节。
         let project2 = create_project(&projects_root, "ProjectTwo").unwrap();
@@ -979,7 +996,7 @@ mod inline_tests {
         assert_eq!(s1.id, project1.id);
         assert_eq!(s1.title, "ProjectOne");
         assert_eq!(s1.volume_count, 1);
-        assert_eq!(s1.chapter_count, 1);
+        assert_eq!(s1.chapter_count, 2);
         assert_eq!(s1.total_word_count, 10);
 
         assert_eq!(s2.id, project2.id);
@@ -988,9 +1005,10 @@ mod inline_tests {
         assert_eq!(s2.chapter_count, 0);
         assert_eq!(s2.total_word_count, 0);
 
-        // 元数据字段应与 Project 一致。
+        // 作品卡片只显示所属章节的最后正文编辑时间。
         assert_eq!(s1.created_at, project1.created_at);
-        assert_eq!(s1.updated_at, project1.updated_at);
+        assert_eq!(s1.updated_at, save.updated_at);
+        assert!(s2.updated_at.is_empty());
     }
 
     /// list_project_summaries 与 list_projects 排序一致（按 order）。

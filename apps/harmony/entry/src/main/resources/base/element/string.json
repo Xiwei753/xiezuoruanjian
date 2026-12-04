@@ -1,6 +1,14 @@
 {
   "string": [
     {
+      "name": "stats_daily_writing",
+      "value": "每日码字"
+    },
+    {
+      "name": "stats_week_bar_summary",
+      "value": "日均 %s 字 · 最高 %s 字 · 累计 %s 字"
+    },
+    {
       "name": "module_desc",
       "value": "素笺写作鸿蒙客户端"
     },

@@ -4,7 +4,7 @@
 // - 顶部居中的生涯概览条；点按原地展开成全宽纪录卡，展开时四卡隐藏；
 // - 默认四张高时段卡横排；点卡后原位置换成「左摘要 / 中纪录 / 右大图」三栏；
 // - 周期区之后是常驻陪伴横条；
-// - 生涯展开态只展示生涯纪录；年度码字热力图在陪伴横条后独立全宽显示。
+// - 总览保留独立的年度日历；生涯展开只显示生涯范围内的日历。
 //
 // 尺寸不再按某块平板写死：内容列取可用宽度的 88.3% 居中，纵向留白和段间距
 // 用 aspectRatio 由内容宽度派生，卡片/展开框各自用宽高比自适应。
@@ -16,7 +16,8 @@ import {
   WritingStatsExplorer,
   WritingStatsHeatmap,
   WritingStatsHeatmapDay,
-  STATS_PRESET_LAST_7_DAYS
+  STATS_PRESET_LAST_7_DAYS,
+  STATS_PRESET_LIFETIME
 } from '../../../../corebridge/dto/StatsDtos'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 import { COMPACT_CARD_SUPPORTING_FONT_VP } from '../../../../ui/theme/LayoutTokens'
@@ -31,6 +32,7 @@ import { WidePeriodCards } from './WidePeriodCards'
 import { WidePeriodExpanded } from './WidePeriodExpanded'
 import { WideCompanionship } from './WideCompanionship'
 import { WideCalendarHeatmap } from './WideCalendarHeatmap'
+import { WidePeriodHeatmap } from './WidePeriodHeatmap'
 import { ContributionStatsSection } from '../ContributionStatsSection'
 import { StarMapStatsSection } from '../StarMapStatsSection'
 
@@ -155,22 +157,41 @@ export struct WideStatisticsPage {
               elapsedCalendarDays: this.explorer.lifetime.elapsedCalendarDays
             })
 
-            this.SectionGap()
-
-            WideCalendarHeatmap({
-              heatmap: this.heatmap,
-              heatmapYear: this.heatmapYear,
-              heatmapError: this.heatmapError,
-              onChangeYear: (year: number): void => {
-                this.onChangeHeatmapYear(year)
-              },
-              onSelectDay: (date: string, chars: number): void => {
-                this.onSelectHeatmapDay(date, chars)
-              },
-              onRetry: (): void => {
-                this.onRetryHeatmap()
+            // 年度日历只属于总览，不能与已选时段的图并列，误作该时段数据。
+            if (this.expandedPanel === STATS_PANEL_NONE) {
+              this.SectionGap()
+              WideCalendarHeatmap({
+                heatmap: this.heatmap,
+                heatmapYear: this.heatmapYear,
+                heatmapError: this.heatmapError,
+                onChangeYear: (year: number): void => {
+                  this.onChangeHeatmapYear(year)
+                },
+                onSelectDay: (date: string, chars: number): void => {
+                  this.onSelectHeatmapDay(date, chars)
+                },
+                onRetry: (): void => {
+                  this.onRetryHeatmap()
+                }
+              })
+            } else if (this.expandedPanel === STATS_PANEL_LIFETIME &&
+              this.explorer.selected.preset === STATS_PRESET_LIFETIME) {
+              this.SectionGap()
+              Column() {
+                WidePeriodHeatmap({
+                  startDate: this.explorer.selected.range.startDate,
+                  endDate: this.explorer.selected.range.endDate,
+                  days: this.periodHeatmapDays,
+                  loadedYears: this.periodHeatmapLoadedYears,
+                  isLoading: this.periodHeatmapLoading,
+                  errorMessage: this.periodHeatmapError,
+                  onRetry: (): void => this.onRetryPeriodHeatmap(),
+                  onVisibleYears: (years: number[]): void => this.onVisiblePeriodHeatmapYears(years)
+                })
               }
-            })
+              .width('100%')
+              .height(272)
+            }
 
             this.BottomInset()
           }

@@ -122,6 +122,30 @@ fn commit_is_noop_when_content_and_additional_files_unchanged() {
 }
 
 #[test]
+fn sync_body_keeps_source_edit_time_and_metadata_only_changes_keep_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let key = create_test_chapter(root);
+    let origin = "2026-02-03T04:05:06Z";
+    let mut body = ChapterCommitRequest::new(key.clone(), "远端正文");
+    body.mutation = ChapterMutationKind::SyncMerge;
+    body.source = ChapterCommitSource::Sync;
+    body.body_updated_at = Some(origin.to_string());
+    let saved = commit_chapter_with_guard(root, None, body).unwrap();
+    assert!(matches!(saved, ChapterCommitOutcome::Committed(r) if r.updated_at == origin));
+
+    let mut rename = ChapterCommitRequest::new(key.clone(), "远端正文");
+    rename.mutation = ChapterMutationKind::SyncMerge;
+    rename.source = ChapterCommitSource::Sync;
+    rename.meta_title = Some("远端新标题".to_string());
+    let renamed = commit_chapter_with_guard(root, None, rename).unwrap();
+    assert!(matches!(renamed, ChapterCommitOutcome::Committed(r) if r.updated_at == origin));
+    let (meta, _, _) = read_current(root, &key).unwrap();
+    assert_eq!(meta.title, "远端新标题");
+    assert_eq!(meta.updated_at, origin);
+}
+
+#[test]
 fn recovery_applies_decided_body_but_never_overwrites_newer_content() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

@@ -39,6 +39,8 @@ Item {
     property bool hasContributionData: false
     /// 历史口径：localEvents / syncedDevices / partialSync。
     property string historyScope: ""
+    property bool weeklyBars: false
+    property var periodSummary: null
 
     readonly property var dayByDate: {
         var map = ({})
@@ -71,7 +73,30 @@ Item {
 
     // 一周一列：严格按区间首末日期组成所需周列，首尾不完整周保留 outside 占位。
     readonly property var weeks: buildWeeks()
-    readonly property bool hasData: weeks.length > 0
+    readonly property var barDays: {
+        var result = []
+        if (weeklyBars) {
+            for (var i = 0; i < weeks.length; i++) {
+                for (var j = 0; j < weeks[i].length; j++) {
+                    var day = weeks[i][j]
+                    if (day.status !== "outside")
+                        result.push(day)
+                }
+            }
+        }
+        return result
+    }
+    readonly property bool hasData: weeklyBars ? barDays.length > 0 : weeks.length > 0
+    readonly property int barAxisGutter: Kirigami.Units.gridUnit * 3
+    readonly property real barStep: {
+        var peak = 0
+        for (var i = 0; i < barDays.length; i++)
+            peak = Math.max(peak, Number(barDays[i].humanTypedChars) || 0)
+        var rough = Math.max(1, peak / 4)
+        var magnitude = Math.pow(10, Math.floor(Math.log10(rough)))
+        var factor = rough / magnitude
+        return (factor <= 1 ? 1 : factor <= 2 ? 2 : factor <= 5 ? 5 : 10) * magnitude
+    }
 
     readonly property int writingDays: {
         var count = 0
@@ -122,8 +147,9 @@ Item {
     // 宽视口封顶格宽后把整块网格居中，避免所有格子挤在左侧。
     readonly property int gridOffset: Math.max(0, Math.floor((chartFlick.width - gridWidth) / 2))
     readonly property int gridHeight: topGutter + 7 * cellSize + 6 * cellGap + bottomPadding
-    readonly property int canvasWidth: Math.max(1, Math.max(chartFlick.width, gridWidth + rightPadding))
-    readonly property int canvasHeight: Math.max(gridHeight, chartFlick.height)
+    readonly property int canvasWidth: weeklyBars ? Math.max(1, chartFlick.width)
+        : Math.max(1, Math.max(chartFlick.width, gridWidth + rightPadding))
+    readonly property int canvasHeight: weeklyBars ? chartFlick.height : Math.max(gridHeight, chartFlick.height)
     readonly property int gridOffsetY: Math.max(0, Math.floor((canvasHeight - gridHeight) / 2))
 
     // 悬停 / 点击的日期只存字符串，快照刷新后仍从最新 dayByDate 取字数。
@@ -347,6 +373,13 @@ Item {
 
     // 鼠标坐标 → 格子：行列内的实际日期；落在间隙或区间外返回 null。
     function dayAt(px, py) {
+        if (weeklyBars) {
+            var plotWidth = canvasWidth - barAxisGutter - rightPadding
+            if (plotWidth <= 0 || px < barAxisGutter || px >= canvasWidth - rightPadding
+                    || py < Kirigami.Units.smallSpacing || py >= canvasHeight)
+                return null
+            return barDays[Math.floor((px - barAxisGutter) / plotWidth * barDays.length)] || null
+        }
         var localX = px - gridOffset
         var localY = py - gridOffsetY
         if (weeks.length === 0 || localX < leftGutter || localY < topGutter)
@@ -386,6 +419,14 @@ Item {
     onGridOffsetYChanged: heatmapCanvas.requestPaint()
     // 选中框与悬停由 Canvas 绘制，状态变化后必须主动重绘。
     onSelectedDateChanged: heatmapCanvas.requestPaint()
+    onHoveredDateChanged: {
+        if (weeklyBars)
+            heatmapCanvas.requestPaint()
+    }
+    onWeeklyBarsChanged: {
+        chartFlick.contentX = 0
+        heatmapCanvas.requestPaint()
+    }
     onThemeTextColorChanged: heatmapCanvas.requestPaint()
     onThemeHighlightColorChanged: heatmapCanvas.requestPaint()
 
@@ -400,12 +441,12 @@ Item {
 
             Kirigami.Heading {
                 level: 4
-                text: qsTr("每日码字热力图")
+                text: root.weeklyBars ? qsTr("每日码字") : qsTr("每日码字热力图")
                 color: Kirigami.Theme.textColor
             }
 
             Label {
-                visible: root.rangeText.length > 0
+                visible: !root.weeklyBars && root.rangeText.length > 0
                 text: root.rangeText
                 color: Kirigami.Theme.disabledTextColor
             }
@@ -420,11 +461,24 @@ Item {
             }
 
             Label {
-                visible: root.writingDays > 0
+                visible: !root.weeklyBars && root.writingDays > 0
                 text: qsTr("写作 %1 天").arg(root.formatNum(root.writingDays))
                 color: Kirigami.Theme.disabledTextColor
                 font: Kirigami.Theme.smallFont
             }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: root.weeklyBars && root.periodSummary !== null
+            text: !visible ? "" : qsTr("日均 %1 字 · 最高 %2 字 · 累计 %3 字")
+                .arg(root.formatNum(root.periodSummary.averageCharsPerDay === null
+                    ? null : Math.round(root.periodSummary.averageCharsPerDay)))
+                .arg(root.formatNum(root.periodSummary.records && root.periodSummary.records.bestDay
+                    ? root.periodSummary.records.bestDay.value : null))
+                .arg(root.formatNum(root.periodSummary.totalHumanTypedChars))
+            color: Kirigami.Theme.disabledTextColor
+            elide: Text.ElideRight
         }
 
         // 窄视口或长区间横向滚动；短区间由格子尺寸铺满内框并居中。
@@ -438,6 +492,7 @@ Item {
             contentHeight: heatmapCanvas.height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            interactive: !root.weeklyBars
             // 桌面统计页禁止鼠标左键拖拽画布；横向移动交给滚轮/触摸板
             // 与下方滚动条，左键保留给 MouseArea 选日期。
             acceptedButtons: Qt.NoButton
@@ -455,6 +510,10 @@ Item {
                     var weeks = root.weeks
                     if (weeks.length === 0)
                         return
+                    if (root.weeklyBars) {
+                        drawDailyBars(ctx)
+                        return
+                    }
 
                     var cell = root.cellSize
                     var gap = root.cellGap
@@ -529,6 +588,47 @@ Item {
                                 ctx.stroke()
                             }
                         }
+                    }
+                }
+
+                function drawDailyBars(ctx) {
+                    var left = root.barAxisGutter
+                    var right = width - root.rightPadding
+                    var top = Kirigami.Units.smallSpacing
+                    var bottom = height - Kirigami.Units.gridUnit
+                    var slot = (right - left) / Math.max(1, root.barDays.length)
+                    if (slot <= 0 || bottom <= top)
+                        return
+                    var text = root.themeTextColor
+                    var accent = root.themeHighlightColor
+                    var fontSize = Math.max(9, Math.round(Kirigami.Units.gridUnit * 0.5))
+                    ctx.font = fontSize + "px sans-serif"
+                    ctx.textBaseline = "middle"
+                    ctx.textAlign = "right"
+                    for (var tick = 0; tick <= 4; tick++) {
+                        var y = bottom - (bottom - top) * tick / 4
+                        ctx.fillStyle = Qt.rgba(text.r, text.g, text.b, tick === 0 ? 0.38 : 0.15)
+                        ctx.fillRect(left, y, right - left, 1)
+                        ctx.fillStyle = text
+                        ctx.fillText((tick * root.barStep).toLocaleString(), left - 5, y)
+                    }
+                    ctx.textAlign = "center"
+                    for (var i = 0; i < root.barDays.length; i++) {
+                        var day = root.barDays[i]
+                        var x = left + i * slot
+                        if (day.date === root.hoveredDate || day.date === root.selectedDate) {
+                            ctx.fillStyle = Qt.rgba(accent.r, accent.g, accent.b, 0.12)
+                            ctx.fillRect(x, top, slot, bottom - top)
+                        }
+                        var barHeight = day.status === "known"
+                            ? (bottom - top) * Number(day.humanTypedChars) / (4 * root.barStep) : 0
+                        if (barHeight > 0) {
+                            ctx.fillStyle = accent
+                            ctx.fillRect(x + slot * 0.24, bottom - barHeight, slot * 0.52, barHeight)
+                        }
+                        ctx.fillStyle = text
+                        ctx.fillText(day.date.slice(5).replace("-", "/"), x + slot / 2,
+                                     bottom + Kirigami.Units.gridUnit * 0.55)
                     }
                 }
 
@@ -644,7 +744,7 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            visible: root.hasData
+            visible: root.hasData && !root.weeklyBars
             spacing: Kirigami.Units.smallSpacing
 
             Label {

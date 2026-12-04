@@ -34,16 +34,15 @@
 //! 复查评论 6250468319 的定稿口径（本轮）：
 //! 9. **一条 progress 派生两份进度**：contentProgress 在前段用两端平滑的曲线
 //!    到达目标，圆环继续按完整 progress
-//!    走到离开可见视口；detailReveal / outgoingReveal 跟随 contentProgress。
+//!    走到离开可见视口；出场在时间线后段才收起内容。
 //! 10. **进场落点 = 可读镜头**：`from = 入口预览相机`，`to = 子图正常可读 /
 //!     可交互镜头`（优先 cameraStack 已有镜头，否则作者尺度 100% + 内容包围盒
 //!     居中）；不得再按"圆环撑出可见视口"的倍率反算内容落点。
 //! 11. **两种出场两种落点**：滚轮出场目标 = 由当前显示子镜头按 entryContexts
 //!     反推的父镜头（零跳变，不回 cameraStack 旧值）；按钮出场目标 =
 //!     cameraStack 保存的父镜头，但从当前可见帧平滑过去。
-//! 12. **出场圆环 = 入口圆在两个父帧下的投影**：起点 = 当前显示边界圆投影
-//!     （与退出判定同一"正在显示的投影直径"几何；屏外则覆盖整个视口），
-//!     终点 = 目标父帧下 Embed 圆壳投影；结束才更新 cameraStack、才销毁临时层。
+//! 12. **出场圆环从可见子图收回入口**：起点覆盖完整视口，终点 = 目标父帧
+//!     下 Embed 圆壳投影；没有入场快照时只恢复父图镜头，不播放圆环。
 //! 13. **旧画面层逐帧推**：进场父层相机 = parentCameraForChild(子层相机(t))，
 //!     出场子层相机 = childCameraForParent(父层相机(t))；不做端点独立插值。
 //!
@@ -60,7 +59,7 @@
 //! 16. **过渡期相机继续跟手**：演出进行中收到滚轮仍要改当前可见镜头（不冻结整个
 //!     longDuration、不排队第二条动画）——`zoomAt` 调 `retargetViewportMotion()`
 //!     从可见帧 + 同一鼠标锚点重定相机两端，唯一进度线用 `cameraProgress`（从重定
-//!     那一刻起的剩余时间）继续推进；出场圆环端点随父相机两端一起重新投影。
+//!     那一刻起的剩余时间）继续推进；出场圆环也从已显示的遮罩继续。
 //! 17. **按钮返回不继承滚轮 pending**：`exitCanvasViaCore(false)` 仍平滑回到
 //!     cameraStack 保存的父镜头；滚轮进出场使用同一标尺和退出滞回。
 //!
@@ -229,7 +228,8 @@ fn viewport_motion_has_one_timeline_for_camera_ring_and_reveal() {
         src.contains("readonly property real ringRadius:")
             && src.contains("readonly property real contentProgress:")
             && src.contains("detailReveal: entering ? contentProgress : 1 - contentProgress")
-            && src.contains("outgoingReveal: entering ? 1 : 1 - contentProgress"),
+            && src.contains("readonly property real outgoingReveal:")
+            && src.contains("return 1 - p * p * (3 - 2 * p)"),
         "圆环和内容淡变都使用同一条时间线"
     );
     let span: f64 = src
@@ -568,7 +568,7 @@ fn new_input_settles_the_transition_and_late_finish_cannot_pull_back() {
 fn scene_keeps_fixed_size_dots_inside_the_transition_ring() {
     let src = strip_line_comments(&read_src(ACTIVE_SCENE));
     assert!(
-        src.contains("reveal: scene.overviewDotsOnly ? 0 : 1")
+        src.contains("reveal: scene.overviewDotsOnly ? 0 : scene.collapsingToOverview ? scene._reveal : 1")
             && src.contains("revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS")
             && src.contains("visible: inViewport && !scene.overviewDotsOnly"),
         "转场圆内的节点和更深一层入口都用固定屏幕尺寸的点"
@@ -576,8 +576,9 @@ fn scene_keeps_fixed_size_dots_inside_the_transition_ring() {
     let canvas = strip_line_comments(&read_src(CANVAS));
     assert!(
         canvas.contains("overviewDotsOnly: canvasArea.activeSceneIsInsideRing")
-            && canvas.contains("overviewDotsOnly: canvasArea.outgoingSceneIsInsideRing"),
-        "进入与退出都只把圆内的那一层设为点模式"
+            && canvas.contains("collapsingToOverview: canvasArea.outgoingSceneIsInsideRing")
+            && canvas.contains("overviewDotsOnly: collapsingToOverview && detailReveal <= 0"),
+        "进场概览直接用固定点，出场只在旧子图收完后使用同一固定点模式"
     );
     assert!(
         src.contains("zoomLevel: scene.zoomLevel")
@@ -868,15 +869,18 @@ fn exits_connect_from_the_currently_displayed_frame() {
     // 帧，不得回到进入前保存的父镜头）；按钮退出 = 目标仍是保存的父镜头，
     // 但从当前可见帧平滑移动 / 缩放过去。
     let canvas = strip_line_comments(&read_src(CANVAS));
-    let exit = function_window(&canvas, "function exitCanvasViaCore(", 4200);
+    let exit = qml_block(&canvas, "function exitCanvasViaCore(");
+    let transition = qml_block(&canvas, "function beginCanvasTransition(");
     assert!(
-        exit.contains("var parentStartCam = ctx && ctx.ratio > 0")
-            && exit.contains("? parentCameraForChild(childCamera, ctx) : childCamera"),
-        "出场起始父帧必须由当前正在显示的子镜头按 entryContexts 反推，实际窗口:\n{exit}"
+        transition.contains("outgoingZoom = outgoingCam.zoom")
+            && transition.contains("outgoingPanX = outgoingCam.panX")
+            && transition.contains("outgoingPanY = outgoingCam.panY")
+            && transition.contains("var parentStartCam = parentCameraForChild(outgoingCam, context)"),
+        "出场保留当前子镜头作为第一帧，同时反推开始时的父镜头"
     );
     assert!(
-        exit.contains("var parentTargetCam = parentStartCam")
-            && exit.contains("if (!continuous) {")
+        exit.contains("parentTargetCam = parentCameraForChild(childCamera, ctx)")
+            && exit.contains("if (!continuous || !hasEntryGeometry) {")
             && exit.contains("var cam = cameraStack[parentKey]")
             && exit.contains(
                 "parentTargetCam = cam ? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }"
@@ -890,23 +894,22 @@ fn exits_connect_from_the_currently_displayed_frame() {
             && exit.contains("parentTargetCam, exitGeometry, ctx, pendingAnchor)"),
         "出场必须把目标父帧 / 入口几何 / 同一鼠标锚点交给同一份演出，实际窗口:\n{exit}"
     );
-    // 结束才更新 cameraStack：起始帧写入由 applyCamera 逐帧完成，这里不预写。
     assert!(
-        !exit.contains("storeCamera(parentKey"),
-        "出场不得在开始时预写 cameraStack（结束才更新），实际窗口:\n{exit}"
-    );
-    assert!(
-        !exit.contains("applyCamera(cam)") && !exit.contains("applyCamera(parentTargetCam)"),
-        "出场不得先把活动镜头跳到目标帧（那是演出终点，由 applyMotionFrame 落），实际窗口:\n{exit}"
+        exit.split_once("if (exitGeometry) {\n            beginCanvasTransition")
+            .and_then(|(_, animated)| animated.split_once("} else {"))
+            .is_some_and(|(animated, immediate)| {
+                !animated.contains("applyCamera(")
+                    && !animated.contains("storeCamera(")
+                    && immediate.contains("applyCamera(parentTargetCam)")
+                    && immediate.contains("storeCamera(parentKey, cameraSnapshot())")
+            }),
+        "无入口几何只恢复父镜头；有几何时不预写相机或直接跳终点"
     );
 }
 
 #[test]
-fn exit_ring_spans_the_entry_circle_between_the_two_parent_frames() {
-    // 复查 6250468319：圆环起点 = 子图当前显示边界圆投影（与退出判定同一
-    // "正在显示的投影直径"几何；屏外则覆盖整个视口），终点 = 目标父帧下
-    // Embed 圆壳投影。父相机线性插值下端点圆线性插值 = Embed 投影，所以
-    // 圆环与父相机共用同一个 progress。
+fn exit_ring_starts_covering_the_viewport_and_ends_at_the_parent_entry() {
+    // 首帧不能先把完整子图裁到触发阈值的小圆；终点仍交回真实 Embed。
     let motion = strip_line_comments(&read_src(MOTION));
     for field in [
         "property real exitRingStartX: 0",
@@ -921,15 +924,12 @@ fn exit_ring_spans_the_entry_circle_between_the_two_parent_frames() {
             "演出组件必须保存出场圆环端点 {field}"
         );
     }
-    // 最小替换（复核 6250932011 问题 3）：出场圆环改跟 cameraProgress —— 它默认
-    // 就是 progress（未被打断时行为不变），过渡期滚轮重定相机后仍与父相机同参，
-    // 保证"圆环 = 可见镜头下入口圆的投影"不脱节。
     assert!(
         motion.contains("exitRingStartX + (exitRingEndX - exitRingStartX) * cameraProgress")
             && motion.contains(
                 "exitRingStartRadius + (exitRingEndRadius - exitRingStartRadius) * cameraProgress"
             ),
-        "出场圆环必须与父相机共用同一个参数在两端之间线性插值（= 父相机插值下的 Embed 投影）"
+        "出场圆环必须与父相机共用同一个参数在两端之间线性插值"
     );
     let begin_exit = qml_block(&motion, "function beginExit(");
     let init = qml_block(&motion, "function _begin(");
@@ -946,11 +946,11 @@ fn exit_ring_spans_the_entry_circle_between_the_two_parent_frames() {
     let canvas = strip_line_comments(&read_src(CANVAS));
     let transition = qml_block(&canvas, "function beginCanvasTransition(");
     assert!(
-        transition
-            .contains("embedScreenGeometry(parentStartCam, g.centerX, g.centerY, g.diameter)")
-            && transition.contains("exitGeometry.startScreenX = startGeo.screenX")
-            && transition.contains("exitGeometry.startScreenRadius = startGeo.screenRadius"),
-        "出场圆环起点必须由当前帧父镜头下的入口圆投影给出，实际窗口:\n{transition}"
+        transition.contains("geometry.startScreenX = viewportMotion.ringTargetX")
+            && transition.contains("geometry.startScreenY = viewportMotion.ringTargetY")
+            && transition.contains("geometry.startScreenRadius = viewportMotion.ringCornerDistance + 8")
+            && canvas.contains("asynchronous: viewportMotion.entering"),
+        "出场首帧用覆盖视口的圆及可立即绘制的原子图"
     );
 
     let exit = qml_block(&canvas, "function exitCanvasViaCore(");
@@ -1129,7 +1129,7 @@ fn layer_switch_carries_the_unfinished_wheel_target_across_the_ratio() {
     assert!(
         exit.contains("} else if (childPendingZoom > 0")
             && exit.contains("anchoredCameraAt(childPendingZoom, pendingAnchorX, pendingAnchorY)")
-            && exit.contains("? parentCameraForChild(pendingCam, ctx) : pendingCam")
+            && exit.contains("parentTargetCam = parentCameraForChild(pendingCam, ctx)")
             && exit.contains("pendingAnchor = { x: pendingAnchorX, y: pendingAnchorY }"),
         "滚轮出场目标 = parentTargetZoom = clamp(childPendingZoom / ctx.ratio) 且锚在同一屏幕位置，\
          实际窗口:\n{exit}"
@@ -1147,7 +1147,7 @@ fn button_exit_does_not_inherit_the_wheel_pending_and_thresholds_are_unchanged()
     let canvas = strip_line_comments(&read_src(CANVAS));
     let exit = qml_block(&canvas, "function exitCanvasViaCore(");
     let button_at = exit
-        .find("if (!continuous) {")
+        .find("if (!continuous || !hasEntryGeometry) {")
         .unwrap_or_else(|| panic!("按钮返回分支必须存在，实际窗口:\n{exit}"));
     let pending_at = exit
         .find("} else if (childPendingZoom > 0")
@@ -1158,7 +1158,7 @@ fn button_exit_does_not_inherit_the_wheel_pending_and_thresholds_are_unchanged()
         button_at < pending_at,
         "按钮返回必须优先判定且不继承滚轮 pending（pending 只在 continuous 分支里接），实际窗口:\n{exit}"
     );
-    let button_branch = window_between(exit, "if (!continuous) {", "} else if");
+    let button_branch = window_between(exit, "if (!continuous || !hasEntryGeometry) {", "} else if");
     assert!(
         button_branch.contains("var cam = cameraStack[parentKey]")
             && button_branch.contains(": defaultCamera()")
@@ -1227,11 +1227,12 @@ fn wheel_during_transition_keeps_the_visible_camera_following() {
             && !retarget.contains("NumberAnimation"),
         "过渡期滚轮不得另起一条动画 / 补间（仍只用唯一演出进度线），实际窗口:\n{retarget}"
     );
-    // 出场圆环端点随父相机两端一起重新投影（圆环 = 可见镜头下入口圆的投影）。
+    // 出场遮罩从屏幕上已画出的样子继续，只重投影落点。
     assert!(
-        retarget.contains("viewportMotion.exitRingStartRadius = startGeo.screenRadius")
+        retarget.contains("var ringRadius = viewportMotion.ringRadius")
+            && retarget.contains("viewportMotion.exitRingStartRadius = ringRadius")
             && retarget.contains("viewportMotion.exitRingEndRadius = endGeo.screenRadius"),
-        "出场圆环端点必须随重定后的父相机两端重新投影，实际窗口:\n{retarget}"
+        "调滚轮不能把正在收拢的圆突然改成入口大小，实际窗口:\n{retarget}"
     );
 
     // 锚点 world 用当前显示帧现算（不得拿尚未渲染的未来帧）。

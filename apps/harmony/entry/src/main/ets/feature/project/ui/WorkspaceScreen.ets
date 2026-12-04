@@ -304,6 +304,9 @@ export struct WorkspaceScreen {
   // 格式化时间（UI 层负责，因为需要资源字符串本地化）
   private formatTime(isoString: string): string {
     const date = new Date(isoString)
+    if (isNaN(date.getTime())) {
+      return ''
+    }
     const now = new Date()
     const diff = now.getTime() - date.getTime()
     const minutes = Math.floor(diff / 60000)

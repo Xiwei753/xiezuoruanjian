@@ -17,11 +17,10 @@
 //     （圆环起点）；ringTarget* 是圆环的终点：圆心对齐视口中心，半径大到
 //     整圈离开可见视口。子图内容只在前段（contentProgress）走到可读镜头
 //     后停住，圆环继续按完整 progress 放大退场；
-//   - 出场：exitRingStart* 是当前显示帧（父镜头由当前子镜头反推）下入口圆的
-//     投影，exitRingEnd* 是目标父帧下入口圆的投影；父相机线性插值下端点圆
-//     线性插值就是 Embed 圆壳投影，圆环与父相机共用同一条 progress；
-//   - detailReveal 用于显示层淡入淡出；进场 0→1，出场 1→0，
-//     跟随 contentProgress。圆内对象始终使用固定大小的概览圆点。
+//   - 出场：exitRingStart* 覆盖当前可见子画布，exitRingEnd* 是目标父帧
+//     下入口圆的投影；重定时从已经画出的圆环继续；
+//   - 进场保持固定大小的概览圆点；出场保留可读的当前子图，最后一段
+//     才将卡片收为同样大小的概览点。
 //
 // KDE 一致性：时间从 Kirigami.Units.veryLongDuration 派生，缓动 InOutCubic，
 //   不加弹簧；系统 / 应用关闭动画或有效时长为 0 时直接落到最终状态。
@@ -79,9 +78,7 @@ QtObject {
                    Math.max(ringTargetY, viewportHeight - ringTargetY))
     readonly property real ringTargetRadius: ringCornerDistance + ringMargin
 
-    // 出场圆环：起点 = 当前显示帧（父镜头由当前子镜头按 entryContexts 反推）
-    // 下入口圆的投影，终点 = 目标父帧下入口圆的投影。父相机线性插值时端点圆
-    // 线性插值 == Embed 圆壳投影，所以圆环与父相机共用同一个 progress。
+    // 出场圆环：起点覆盖当前可见子画布，终点 = 目标父帧下入口圆的投影。
     property real exitRingStartX: 0
     property real exitRingStartY: 0
     property real exitRingStartRadius: 0
@@ -91,9 +88,8 @@ QtObject {
 
     // ── 每帧按同一条进度算出的圆环几何（屏幕口径）──
     // 进场：入口圆壳 → 视口中心 + 整圈出视口（screen-space 放大路径，跟 progress）。
-    // 出场：当前帧入口圆投影 → 目标父帧入口圆投影（父相机线性插值下的 Embed
-    // 投影），与父相机共用同一个参数（cameraProgress，默认就是 progress；过渡期
-    // 滚轮重定相机后仍与相机严格同参，圆环不许和可见镜头脱节）。
+    // 出场：覆盖视口 → 目标父帧入口圆投影。与父相机共用同一个 cameraProgress，
+    // 重定时同步令两条路径从已显示帧继续，而不是把遮罩突切到新的入口投影。
     readonly property real ringCenterX:
         entering ? embedScreenX + (ringTargetX - embedScreenX) * progress
                  : exitRingStartX + (exitRingEndX - exitRingStartX) * cameraProgress
@@ -142,8 +138,13 @@ QtObject {
 
     // ── 显示层淡入淡出进度（跟随 contentProgress）──
     readonly property real detailReveal: entering ? contentProgress : 1 - contentProgress
-    // 旧画面层的展开进度：进场时旧父图仍是完整节点，出场时它缩回概览圆点。
-    readonly property real outgoingReveal: entering ? 1 : 1 - contentProgress
+    // 出场先留住正在看的卡片，后段平滑收成圆点，并在交回真实入口前到达 0。
+    readonly property real outgoingReveal: {
+        if (entering)
+            return 1
+        var p = Math.max(0, Math.min(1, (progress - 0.55) / 0.35))
+        return 1 - p * p * (3 - 2 * p)
+    }
 
     // 应用侧开关：宿主（StarMapCanvas）可用它整体关掉演出。
     property bool animationsEnabled: true
@@ -192,7 +193,7 @@ QtObject {
 
     // 出场：fromCamera / toCamera 是新活动画布（父图）自己的起止显示镜头，
     // embedGeometry 给入口世界几何 + 圆环的起点 / 终点屏幕几何：
-    //   - startScreen*：当前显示帧（由当前子镜头反推的父镜头）下入口圆的投影；
+    //   - startScreen*：覆盖当前可见子画布的圆；
     //   - screen*：目标父帧（滚轮 = 反推帧 / 换算后的滚轮目标，按钮 = 恢复的父镜头）
     //     下入口圆投影。
     function beginExit(fromCamera, toCamera, embedGeometry, childRoute, parentRoute) {
@@ -201,8 +202,8 @@ QtObject {
 
     // 过渡期滚轮重定（Issue #949 复核评论 6250932011 问题 3）：起点 = 处理滚轮
     // 那一刻的可见帧，终点 = 换算后的新目标；进度线本身不重启（圆环 / 展开仍按
-    // 原 progress 走完），相机从可见帧连续追。出场圆环端点由 Canvas 随两端一起
-    // 重新投影，保证"圆环 = 可见镜头下入口圆的投影"不脱节。
+    // 原 progress 走完），相机从可见帧连续追。出场圆环从已显示的遮罩重定
+    // 到新父镜头下的入口投影。
     function retargetCamera(fromCameraIn, toCameraIn, atProgress) {
         if (!active)
             return

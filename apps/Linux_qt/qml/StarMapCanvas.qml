@@ -821,27 +821,27 @@ Item {
     // 6250932011 问题 3）。终点 = 累计滚轮目标在当前新层尺度上、仍锚在同一鼠标
     // 屏幕位置的那台相机；两端交给唯一演出进度线（retargetCamera），相机沿
     // "重定那一刻起的剩余时间"从可见帧继续追，不冻结、不排队第二条动画。
-    // 出场圆环端点随父相机两端重新投影，保证"圆环 = 可见镜头下入口圆的投影"。
+    // 出场圆环从已经显示的遮罩继续，终点跟随新父镜头上的入口投影。
     function retargetViewportMotion(screenX, screenY) {
         if (!viewportMotion.active || !(_zoomTargetLevel > 0))
             return
         var fromCam = cameraSnapshot()
         var toCam = anchoredCameraAt(_zoomTargetLevel, screenX, screenY)
-        viewportMotion.retargetCamera(fromCam, toCam, viewportMotion.progress)
         if (!viewportMotion.entering) {
-            var startGeo = embedScreenGeometry(fromCam, viewportMotion.embedCenterX,
-                                               viewportMotion.embedCenterY,
-                                               viewportMotion.embedDiameter)
+            var ringX = viewportMotion.ringCenterX
+            var ringY = viewportMotion.ringCenterY
+            var ringRadius = viewportMotion.ringRadius
             var endGeo = embedScreenGeometry(toCam, viewportMotion.embedCenterX,
                                              viewportMotion.embedCenterY,
                                              viewportMotion.embedDiameter)
-            viewportMotion.exitRingStartX = startGeo.screenX
-            viewportMotion.exitRingStartY = startGeo.screenY
-            viewportMotion.exitRingStartRadius = startGeo.screenRadius
+            viewportMotion.exitRingStartX = ringX
+            viewportMotion.exitRingStartY = ringY
+            viewportMotion.exitRingStartRadius = ringRadius
             viewportMotion.exitRingEndX = endGeo.screenX
             viewportMotion.exitRingEndY = endGeo.screenY
             viewportMotion.exitRingEndRadius = endGeo.screenRadius
         }
+        viewportMotion.retargetCamera(fromCam, toCam, viewportMotion.progress)
         anchorRoundAt(screenX, screenY)
         applyMotionFrame()
     }
@@ -1036,9 +1036,8 @@ Item {
     //     的直线移动，不会先把新子图摆到全屏中心再播放动画。
     //   - 出场：新父场景 from = 从当前子镜头反推的父镜头（零跳变）；to = 滚轮
     //     时由未完成目标换算出的父镜头（相机继续缩小），按钮 = 进入前保存的
-    //     父镜头；旧子画面层每帧用 childCameraForParent(父镜头(t)) 推；圆环
-    //     起点 / 终点就是入口圆在这两个父帧下的投影（父相机线性插值下端点圆
-    //     线性插值 = Embed 投影，共用同一个相机参数）。
+    //     父镜头；旧子画面层每帧用 childCameraForParent(父镜头(t)) 推；
+    //     圆环从覆盖视口的遮罩收回到目标父帧上的入口投影。
     //   - Issue #949 复核评论 6250932011（问题 2）：未完成滚轮目标由调用方换算好
     //     传进 incomingCam，这里只把屏幕锚点固定到同一鼠标位置（没有 pending
     //     时回落视口中心），不再无条件重置掉它。
@@ -1068,28 +1067,16 @@ Item {
         } else {
             // 出场：新活动画布是父图，从"当前子内容对应的父镜头"接上（滚轮
             // 目标 = 未完成滚轮目标换算出的父镜头，相机继续缩小；按钮再平滑
-            // 走到 cameraStack 保存的父镜头）；圆环起点 = 这一帧下入口圆的
-            // 投影，终点 = 目标父帧下入口圆投影。
-            var parentStartCam = context && context.ratio > 0
-                    ? parentCameraForChild(outgoingCam, context) : outgoingCam
-            var g = geometry || {}
-            var exitGeometry = {}
-            for (var k in g)
-                exitGeometry[k] = g[k]
-            if (context && context.ratio > 0 && g.diameter > 0) {
-                var startGeo = embedScreenGeometry(parentStartCam, g.centerX, g.centerY, g.diameter)
-                exitGeometry.startScreenX = startGeo.screenX
-                exitGeometry.startScreenY = startGeo.screenY
-                exitGeometry.startScreenRadius = startGeo.screenRadius
-            } else {
-                // 没有进入上下文的退化路径：圆环从"整圈覆盖可见视口"收回，
-                // 与进场镜像，至少不出现零跳变。
-                exitGeometry.startScreenX = viewportMotion.ringTargetX
-                exitGeometry.startScreenY = viewportMotion.ringTargetY
-                exitGeometry.startScreenRadius = viewportMotion.ringCornerDistance
-                        + Math.max(g.screenRadius || 0, 8)
-            }
-            viewportMotion.beginExit(parentStartCam, incomingCam, exitGeometry,
+            // 走到 cameraStack 保存的父镜头）。先画真实的当前子图，遮罩
+            // 带着它收回入口，不能拿触发阈值处的小圆裁第一帧。
+            outgoingZoom = outgoingCam.zoom
+            outgoingPanX = outgoingCam.panX
+            outgoingPanY = outgoingCam.panY
+            var parentStartCam = parentCameraForChild(outgoingCam, context)
+            geometry.startScreenX = viewportMotion.ringTargetX
+            geometry.startScreenY = viewportMotion.ringTargetY
+            geometry.startScreenRadius = viewportMotion.ringCornerDistance + 8
+            viewportMotion.beginExit(parentStartCam, incomingCam, geometry,
                                       outgoingRouteIn, normalizeRoute(currentRoute))
         }
         if (!viewportMotion.active) {
@@ -1131,7 +1118,7 @@ Item {
             var nextParentCam = cameraLerp(viewportMotion.fromCamera, viewportMotion.toCamera,
                                            camProgress)
             applyCamera(nextParentCam)
-            if (outgoingStarmapId && motionContext) {
+            if (camProgress > 0 && outgoingStarmapId && motionContext) {
                 var nextChildCam = childCameraForParent(nextParentCam, motionContext)
                 outgoingZoom = nextChildCam.zoom
                 outgoingPanX = nextChildCam.panX
@@ -1427,9 +1414,8 @@ Item {
     //     也不得冻结相机把后续滚轮丢给过渡结束后的补间；
     //   - 按钮：落点 = cameraStack 保存的父镜头，不接滚轮未完成目标，但从当前
     //     可见帧平滑移动 / 缩放过去（用户拖到多远都不会直接跳回）。
-    // 圆环起点 = 当前帧入口圆的投影（与退出阈值判定同一"正在显示的投影直径"
-    // 几何），终点 = 目标父帧下入口圆投影；圆内子图 / 圆外父图按同一帧接上，
-    // 结束才由 finishViewportMotion 显式写回 cameraStack，才销毁临时层。
+    // 圆环从覆盖当前子图的整屏遮罩收向目标父帧下入口圆投影；退出阈值仍由
+    // 当前镜头下的入口投影计算。没有穿越快照的路径只恢复父图，不虚构入口。
     function exitCanvasViaCore(continuous) {
         if (focusIsRoot || !starmapBackendRef)
             return -1
@@ -1469,29 +1455,29 @@ Item {
         var parentKey = routeKeyOf(parentRoute)
         var ctx = entryContexts[childKey]
         // 起始父帧：当前子镜头按同一份父子对应反推（与退出阈值同几何）。
-        var parentStartCam = ctx && ctx.ratio > 0
-                ? parentCameraForChild(childCamera, ctx) : childCamera
+        var hasEntryGeometry = ctx && ctx.ratio > 0 && ctx.embedDiameter > 0
         // 目标父帧（Issue #949 复核评论 6250932011 问题 1/2）：滚轮退出时若还有
         // 没显示完的滚轮目标，先把屏幕锚点上的目标子相机换算到父图尺度
         // （parentTargetZoom = clamp(childPendingZoom / ctx.ratio)，仍锚在同一屏
         // 幕位置），过渡期间相机继续缩小、不冻结、不吞档；没有未完成目标时就是
         // 反推帧本身（零跳变）。按钮返回（continuous=false）不接滚轮未完成目标，
         // 仍平滑回到进入前保存的父镜头（问题 4）。
-        var parentTargetCam = parentStartCam
+        var parentTargetCam
         var pendingAnchor = null
-        if (!continuous) {
+        if (!continuous || !hasEntryGeometry) {
             var cam = cameraStack[parentKey]
             parentTargetCam = cam ? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }
                                   : defaultCamera()
         } else if (childPendingZoom > 0
                    && Math.abs(childPendingZoom - childZoom) > 1e-9 * childZoom) {
             var pendingCam = anchoredCameraAt(childPendingZoom, pendingAnchorX, pendingAnchorY)
-            parentTargetCam = ctx && ctx.ratio > 0
-                    ? parentCameraForChild(pendingCam, ctx) : pendingCam
+            parentTargetCam = parentCameraForChild(pendingCam, ctx)
             pendingAnchor = { x: pendingAnchorX, y: pendingAnchorY }
+        } else {
+            parentTargetCam = parentCameraForChild(childCamera, ctx)
         }
         // 入口世界几何 + 终点屏幕几何（目标父帧下入口圆的投影 = 真实圆壳落点）。
-        var exitGeometry = ctx && ctx.embedDiameter > 0
+        var exitGeometry = hasEntryGeometry
                 ? embedScreenGeometry(parentTargetCam, ctx.embedCenterX, ctx.embedCenterY,
                                       ctx.embedDiameter)
                 : null
@@ -1504,8 +1490,13 @@ Item {
         }
         prepareCanvasSwitch()
         applyRoute(parentRoute)
-        beginCanvasTransition(false, childStarmapId, childRoute, childCamera,
-                              parentTargetCam, exitGeometry, ctx, pendingAnchor)
+        if (exitGeometry) {
+            beginCanvasTransition(false, childStarmapId, childRoute, childCamera,
+                                  parentTargetCam, exitGeometry, ctx, pendingAnchor)
+        } else {
+            applyCamera(parentTargetCam)
+            storeCamera(parentKey, cameraSnapshot())
+        }
         logInteraction("scene_exit", "scene", "", {
             "parentRouteKey": parentKey,
             "continuous": !!continuous,
@@ -1849,7 +1840,8 @@ Item {
             id: outgoingSceneLoader
             anchors.fill: parent
             active: canvasArea.outgoingStarmapId !== "" && viewportMotion.active
-            asynchronous: true
+            // 出场首帧必须有旧子图；它从共享图缓存重建，不等异步 Loader。
+            asynchronous: viewportMotion.entering
             sourceComponent: outgoingSceneComponent
         }
     }
@@ -1874,7 +1866,8 @@ Item {
             panX: canvasArea.outgoingPanX
             panY: canvasArea.outgoingPanY
             detailReveal: canvasArea.outgoingDetailReveal
-            overviewDotsOnly: canvasArea.outgoingSceneIsInsideRing
+            collapsingToOverview: canvasArea.outgoingSceneIsInsideRing
+            overviewDotsOnly: collapsingToOverview && detailReveal <= 0
             transitionEmbedId: canvasArea.motionFocusInstanceId
             ringVisible: canvasArea.outgoingSceneIsInsideRing && viewportMotion.ringVisible
             ringCenterX: viewportMotion.ringCenterX
@@ -1883,6 +1876,18 @@ Item {
             ringStrokeWidth: viewportMotion.ringStrokeWidth
             ringBackgroundProgress: canvasArea.outgoingSceneIsInsideRing
                     ? 1 - viewportMotion.progress : 0
+
+            StarMapGridItem {
+                anchors.fill: parent
+                z: -0.5
+                visible: parent.collapsingToOverview
+                opacity: 0.3 * parent.detailReveal
+                zoomLevel: parent.zoomLevel
+                panX: parent.panX
+                panY: parent.panY
+                dotColorHex: String(canvasArea._textMuted)
+                dotOpacity: 1.0
+            }
         }
     }
 

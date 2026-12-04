@@ -53,6 +53,8 @@ pub struct Chapter {
     pub id: String,
     pub title: String,
     pub created_at: String,
+    /// 正文最后编辑时间。同步接收、备注、改名和排序均不推进此时间。
+    /// 空字符串表示现有正文版本缺少可靠的来源时间。
     pub updated_at: String,
     #[serde(default)]
     pub order: i32,
@@ -297,12 +299,11 @@ fn create_chapter_with_id_and_order(
         title.to_string()
     };
 
-    let now = Utc::now().to_rfc3339();
     let chapter = Chapter {
         id: id.clone(),
         title: effective_title,
-        created_at: now.clone(),
-        updated_at: now,
+        created_at: Utc::now().to_rfc3339(),
+        updated_at: String::new(),
         order,
         word_count: 0,
         hash: String::new(),
@@ -514,7 +515,6 @@ pub fn update_chapter_note(
     let meta_str = fs::read_to_string(&meta_path)?;
     let mut meta: Chapter = serde_json::from_str(&meta_str)?;
 
-    meta.updated_at = Utc::now().to_rfc3339();
     meta.note = Some(note.to_string());
 
     let updated_meta_str = serde_json::to_string_pretty(&meta)?;
@@ -544,7 +544,6 @@ pub fn rename_chapter(
     let mut meta: Chapter = serde_json::from_str(&meta_str)?;
 
     meta.title = new_title.to_string();
-    meta.updated_at = Utc::now().to_rfc3339();
 
     let updated_meta_str = serde_json::to_string_pretty(&meta)?;
     crate::storage::atomic_write_string(&meta_path, &updated_meta_str)?;
@@ -634,7 +633,6 @@ pub fn reorder_chapters(
         ));
     }
 
-    let now_str = Utc::now().to_rfc3339();
     let base_chapters_dir = project_root
         .join("volumes")
         .join(volume_id)
@@ -649,7 +647,6 @@ pub fn reorder_chapters(
 
             if meta.order != index as i32 {
                 meta.order = index as i32;
-                meta.updated_at = now_str.clone();
                 let updated_meta_str = serde_json::to_string_pretty(&meta)?;
                 crate::storage::atomic_write_string(&meta_path, &updated_meta_str)?;
             }
@@ -869,7 +866,7 @@ mod inline_tests {
             serde_json::from_str(&fs::read_to_string(&meta_path).unwrap()).unwrap();
         assert_eq!(meta_after.title, "New Title");
         assert_eq!(meta_after.id, chapter.id);
-        assert!(meta_after.updated_at >= meta_before.updated_at);
+        assert_eq!(meta_after.updated_at, meta_before.updated_at);
     }
 
     #[test]

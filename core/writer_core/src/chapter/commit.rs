@@ -188,6 +188,8 @@ pub struct ChapterCommitRequest {
     pub meta_title: Option<String>,
     pub meta_order: Option<i32>,
     pub(crate) meta_note: Option<ChapterNoteUpdate>,
+    /// 来源正文版本的编辑时间；空字符串表示来源未记录，不伪造接收时间。
+    pub(crate) body_updated_at: Option<String>,
     pub mutation: ChapterMutationKind,
     pub source: ChapterCommitSource,
     /// 同一次编辑批次固定的事件 ID。journal durable 后由调用方补投影。
@@ -227,6 +229,7 @@ impl ChapterCommitRequest {
             meta_title: None,
             meta_order: None,
             meta_note: None,
+            body_updated_at: None,
             mutation: ChapterMutationKind::Replace,
             source: ChapterCommitSource::Api,
             event_ids: Vec::new(),

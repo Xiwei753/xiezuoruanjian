@@ -1,7 +1,7 @@
 // WidePeriodExpanded — 宽屏统计的时段展开态（Issue #972）。
 //
 // 点四张时段卡之一后，原卡区原地换成同一个大外框，内部三列：
-// 左侧所选时段摘要（右上箭头收起）、中间四项纪录、右侧大趋势折线图。
+// 左侧所选时段摘要（右上箭头收起）、中间四项纪录、右侧每日写作图。
 // 不导航新路由、不拆成三张独立小卡；生涯展开态由 WideLifetimeSummary 单独承载。
 //
 // 数据来自 Explorer.selected 快照；组件不重新计算纪录或速度。
@@ -222,7 +222,7 @@ export struct WidePeriodExpanded {
     .alignItems(VerticalAlign.Center)
   }
 
-  /** 右列：时段实际日数据热力图，与下方全年热力图使用相同 Core 日真值。 */
+  /** 右列：七天柱状图或所选时段的热力图，均来自 Core 的逐日真值。 */
   @Builder
   PeriodHeatmapColumn() {
     Column() {
@@ -233,6 +233,7 @@ export struct WidePeriodExpanded {
         loadedYears: this.periodHeatmapLoadedYears,
         isLoading: this.periodHeatmapLoading,
         errorMessage: this.periodHeatmapError,
+        barSummary: this.selected.preset === STATS_PRESET_LAST_7_DAYS ? this.selected : null,
         onRetry: (): void => {
           this.onRetryPeriodHeatmap()
         },

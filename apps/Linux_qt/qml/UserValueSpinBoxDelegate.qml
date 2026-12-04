@@ -33,6 +33,7 @@ FormCard.AbstractFormDelegate {
         QQC2.SpinBox {
             id: spinbox
             Layout.fillWidth: true
+            wheelEnabled: false
             onValueModified: root.valueModified()
         }
     }

@@ -545,6 +545,9 @@ struct SyncChapterDecision {
     meta_order: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     meta_note: Option<ChapterNoteUpdate>,
+    /// 冻结已确认与正文同版本的来源时间，恢复时不读取当前时钟。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body_updated_at: Option<String>,
     /// 规划状态文件时使用；摘要随状态文件一并 durable，不在章节决议重复持久化。
     #[serde(skip)]
     meta_projection: Option<ChapterMetaProjection>,
@@ -844,6 +847,28 @@ fn chapter_written_paths(
     out
 }
 
+/// 接收端可以重建本机 revision，但只能沿用与下载正文同一版本的编辑时间。
+fn source_body_updated_at(meta: &Chapter, body: &str, body_sha256: &str) -> Option<String> {
+    let matches_body = if meta.content_sha256.is_empty() {
+        meta.hash == crate::sync::hash::content_md5(body.as_bytes())
+    } else {
+        meta.content_sha256 == body_sha256
+    };
+    (matches_body && chrono::DateTime::parse_from_rfc3339(&meta.updated_at).is_ok())
+        .then(|| meta.updated_at.clone())
+}
+
+fn staged_body_updated_at(
+    staging_root: &Path,
+    meta_path: &Path,
+    body: &str,
+    body_sha256: &str,
+) -> Option<String> {
+    let bytes = std::fs::read(staging_root.join(meta_path)).ok()?;
+    let meta = serde_json::from_slice::<Chapter>(&bytes).ok()?;
+    source_body_updated_at(&meta, body, body_sha256)
+}
+
 // ---------------------------------------------------------------------------
 // 决定规划
 // ---------------------------------------------------------------------------
@@ -869,6 +894,7 @@ fn plan_chapter_decisions(
     };
 
     let live_root = run.target_live_root();
+    let staging_root = run.staging_root();
     let app_data_root = run.app_data_root();
     let run_id = run.run_id();
     let project_id = live_root
@@ -945,6 +971,7 @@ fn plan_chapter_decisions(
                 meta_title: None,
                 meta_order: None,
                 meta_note: None,
+                body_updated_at: None,
                 meta_projection: None,
                 event_id: Some(sync_chapter_event_id(
                     run_id,
@@ -973,6 +1000,22 @@ fn plan_chapter_decisions(
                         .unwrap_or_else(|| current_text.clone()),
                 };
                 let content_changed = body != current_text;
+                let body_sha256 = sha256_text(&body);
+                let body_updated_at = content_changed.then(|| {
+                    change
+                        .meta
+                        .as_ref()
+                        .and_then(|meta| source_body_updated_at(meta, &body, &body_sha256))
+                        .or_else(|| {
+                            staged_body_updated_at(
+                                &staging_root,
+                                &chapter_target_rel_path(live_root, &change.key, true),
+                                &body,
+                                &body_sha256,
+                            )
+                        })
+                        .unwrap_or_default()
+                });
                 let meta_title = change.meta.as_ref().map(|meta| meta.title.clone());
                 let meta_order = change.meta.as_ref().map(|meta| meta.order);
                 let meta_note = change
@@ -1015,7 +1058,7 @@ fn plan_chapter_decisions(
                     } else {
                         current_version.revision
                     },
-                    content_sha256: sha256_text(&body),
+                    content_sha256: body_sha256,
                 };
                 let before_text_blob = if event_id.is_some() {
                     Some(write_material(decision_dir, current_text.as_bytes())?)
@@ -1042,6 +1085,7 @@ fn plan_chapter_decisions(
                     meta_title,
                     meta_order,
                     meta_note,
+                    body_updated_at,
                     meta_projection,
                     event_id,
                     source_device_id,
@@ -1078,6 +1122,10 @@ fn plan_chapter_decisions(
                         change.key.volume_id, change.key.chapter_id
                     )));
                 };
+                let body_sha256 = sha256_text(&body);
+                let body_updated_at = Some(
+                    source_body_updated_at(&meta_template, &body, &body_sha256).unwrap_or_default(),
+                );
                 if meta_template.object_generation.is_empty() {
                     // journal 会用模板 generation 作为本次创建的身份；这里先在
                     // 决定里固定，恢复时 after 版本才可复算。
@@ -1091,7 +1139,7 @@ fn plan_chapter_decisions(
                 let after = ChapterVersion {
                     object_generation: meta_template.object_generation.clone(),
                     revision: if body.is_empty() { 0 } else { 1 },
-                    content_sha256: sha256_text(&body),
+                    content_sha256: body_sha256,
                 };
                 let meta_projection = Some(ChapterMetaProjection {
                     fields_hash: chapter_meta_fields_hash(&meta_template, &meta_template)?,
@@ -1112,6 +1160,7 @@ fn plan_chapter_decisions(
                     meta_title: None,
                     meta_order: None,
                     meta_note: None,
+                    body_updated_at,
                     meta_projection,
                     event_id: Some(sync_chapter_event_id(
                         run_id,
@@ -1671,6 +1720,7 @@ fn publish_chapter_decision(
             request.meta_title = decision.meta_title.clone();
             request.meta_order = decision.meta_order;
             request.meta_note = decision.meta_note.clone();
+            request.body_updated_at = decision.body_updated_at.clone();
             request.base_content = decision_blob(decision_dir, decision.base_content_blob.as_deref())?;
             if decision.event_id.is_some() {
                 request
@@ -1707,6 +1757,7 @@ fn publish_chapter_decision(
             }
             request.allow_empty_overwrite = true;
             request.meta_template = Some(meta_template);
+            request.body_updated_at = decision.body_updated_at.clone();
             request.transaction_id = Some(decision.transaction_id.clone());
             if decision.event_id.is_some() {
                 request
@@ -2948,6 +2999,53 @@ mod tests {
     }
 
     #[test]
+    fn sync_uses_only_edit_time_matching_the_received_body() {
+        let app = tempfile::tempdir().unwrap();
+        let project = app.path().join("projects/p1");
+        let chapter = crate::chapter::create_chapter(&project, "v1", "第一章").unwrap();
+        let dir = PathBuf::from(format!("volumes/v1/chapters/{}", chapter.id));
+        let target = TargetSyncResult {
+            target_kind: "project".to_string(),
+            project_id: Some("p1".to_string()),
+            remote_prefix: "projects/p1".to_string(),
+            group_id: None,
+            failure_path: None,
+            failure_phase: None,
+            result: crate::sync::types::SyncResult::success(),
+        };
+        let guard = crate::storage::WorkspaceWriteLock::acquire(app.path()).unwrap();
+        let origin = "2025-11-01T13:47:00+08:00";
+        for (index, body, hash_body, expected) in [
+            (0, "远端正文", "远端正文", origin),
+            (1, "远端改写", "另一版正文", ""),
+        ] {
+            let run = StagingRun::create(app.path(), project.clone()).unwrap();
+            let mut incoming = chapter.clone();
+            incoming.updated_at = origin.to_string();
+            incoming.content_sha256 = sha256_text(hash_body);
+            let plan = CommitPlan {
+                content_actions: vec![
+                    CommitAction::Apply {
+                        rel_path: dir.join("chapter.md"),
+                        content: body.as_bytes().to_vec(),
+                    },
+                    CommitAction::Apply {
+                        rel_path: dir.join("chapter.meta.json"),
+                        content: serde_json::to_vec_pretty(&incoming).unwrap(),
+                    },
+                ],
+                ..CommitPlan::default()
+            };
+            let committed =
+                commit_object_plan(&run, &target, &plan, &guard, &format!("time-{index}")).unwrap();
+            assert!(matches!(committed.result, TargetCommitResult::Ok));
+            let stored = crate::chapter::read_chapter(&project, "v1", &chapter.id).unwrap();
+            assert_eq!(stored.content, body);
+            assert_eq!(stored.meta.updated_at, expected);
+        }
+    }
+
+    #[test]
     fn sync_updates_and_clears_note_without_changing_body() {
         let app = tempfile::tempdir().unwrap();
         let project = app.path().join("projects/p1");
@@ -3009,6 +3107,7 @@ mod tests {
             assert_eq!(stored.meta.note.as_deref(), note);
             assert_eq!(stored.content, original.content);
             assert_eq!(stored.meta.title, original.meta.title);
+            assert_eq!(stored.meta.updated_at, original.meta.updated_at);
         }
 
         // 同一章下一轮再有远端元数据更新时，本机落盘时间/版本与远端字节

@@ -955,12 +955,14 @@ ScrollView {
         }
     }
 
-    // Issue #695 评论 5693346400: 桌面滚轮事件直译器，避免回到 Qt Flickable
-    // 自己的鼠标 wheel acceleration。
+    // 在视口上方接纵向滚轮，滚动页面而不是改变光标下方的设置值。
+    // ScrollView 会把默认子项放进滚动内容，显式挂到视口才能正确锚定。
     DesktopWheelScrollHandler {
+        parent: root
         targetFlickable: root.contentItem
         lineSpacingPx: 56
-        anchors.fill: root
+        anchors.fill: parent
+        z: 1
     }
 
     Rectangle {

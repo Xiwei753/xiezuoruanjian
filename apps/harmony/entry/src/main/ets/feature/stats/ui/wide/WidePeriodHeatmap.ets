@@ -1,7 +1,7 @@
 // WidePeriodHeatmap — 时段详情内的实际每日码字热力图（Issue #1002）。
 // 所有数字和覆盖状态来自 Core 年度热力图，不从趋势桶推算每日数据。
 
-import { WritingStatsHeatmapDay } from '../../../../corebridge/dto/StatsDtos'
+import { WritingStatsHeatmapDay, WritingStatsSelectedPeriod } from '../../../../corebridge/dto/StatsDtos'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 import { COMPACT_CARD_SUPPORTING_FONT_VP, COMPACT_CARD_TITLE_FONT_VP } from '../../../../ui/theme/LayoutTokens'
 import { formatInt, formatIsoDate, parseIsoDate } from '../StatsFormat'
@@ -49,6 +49,7 @@ export struct WidePeriodHeatmap {
   @Prop loadedYears: number[] = []
   @Prop isLoading: boolean = false
   @Prop errorMessage: string = ''
+  @Prop barSummary: WritingStatsSelectedPeriod | null = null
   onRetry: () => void = (): void => {}
   onVisibleYears: (years: number[]) => void = (_years: number[]): void => {}
 
@@ -180,7 +181,7 @@ export struct WidePeriodHeatmap {
 
   private selectedDayText(): string {
     if (this.selectedDate.length === 0) {
-      return '点按方格查看当天人工输入字数'
+      return this.barSummary !== null ? '点按日期查看当天人工输入字数' : '点按方格查看当天人工输入字数'
     }
     const day: WritingStatsHeatmapDay | null = this.dayByDate(this.selectedDate)
     if (day === null) {
@@ -198,6 +199,23 @@ export struct WidePeriodHeatmap {
     return `${day.date} · ${formatInt(day.humanTypedChars)} 字`
   }
 
+  private barStep(): number {
+    let peak: number = 0
+    for (const day of this.days) {
+      if (day.date >= this.startDate && day.date <= this.endDate && day.status === 'known') {
+        peak = Math.max(peak, day.humanTypedChars)
+      }
+    }
+    const rough: number = Math.max(1, peak / 4)
+    const magnitude: number = Math.pow(10, Math.floor(Math.log10(rough)))
+    const factor: number = rough / magnitude
+    return (factor <= 1 ? 1 : factor <= 2 ? 2 : factor <= 5 ? 5 : 10) * magnitude
+  }
+
+  private barHeight(cell: PeriodHeatmapCell): string {
+    return `${cell.status === 'known' ? cell.chars / (this.barStep() * 4) * 100 : 0}%`
+  }
+
   private buildCell(date: Date, inRange: boolean, key: string,
     dayByDate: Map<string, WritingStatsHeatmapDay>, todayKey: string): PeriodHeatmapCell {
     if (!inRange) {
@@ -209,7 +227,7 @@ export struct WidePeriodHeatmap {
     const status: string = day !== undefined ? day.status :
       (!this.loadedYears.includes(year) ? 'unloaded' : (dateKey > todayKey ? 'future' : 'unknown'))
     return {
-      key: dateKey,
+      key: `${dateKey}/${status}/${day?.humanTypedChars ?? 0}/${day?.intensity ?? 0}`,
       date: dateKey,
       chars: day !== undefined ? day.humanTypedChars : 0,
       intensity: day !== undefined ? day.intensity : 0,
@@ -243,7 +261,7 @@ export struct WidePeriodHeatmap {
         const inRange: boolean = dateKey >= this.startDate && dateKey <= this.endDate
         cells.push(this.buildCell(date, inRange, `blank-${weekIndex}-${offset}`, dayByDate, todayKey))
       }
-      weeks.push({ key: `week-${weekIndex}`, days: cells })
+      weeks.push({ key: cells.map((cell: PeriodHeatmapCell) => cell.key).join(','), days: cells })
       cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7)
     }
     return weeks
@@ -395,7 +413,7 @@ export struct WidePeriodHeatmap {
   @Builder
   private HeaderRow() {
     Row() {
-      Text('时段热力图')
+      Text(this.barSummary !== null ? $r('app.string.stats_daily_writing') : '时段热力图')
         .fontSize(COMPACT_CARD_TITLE_FONT_VP)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('sys.color.font_primary'))
@@ -408,6 +426,92 @@ export struct WidePeriodHeatmap {
     }
     .width('100%')
     .margin({ bottom: 4 })
+  }
+
+  @Builder
+  private DailyBars() {
+    Column({ space: 3 }) {
+      if (this.barSummary !== null) {
+        Text($r('app.string.stats_week_bar_summary',
+          this.barSummary.averageCharsPerDay === null ? '—' : formatInt(Math.round(this.barSummary.averageCharsPerDay)),
+          this.barSummary.records.bestDay.value === null
+            ? '—' : formatInt(this.barSummary.records.bestDay.value),
+          formatInt(this.barSummary.totalHumanTypedChars)))
+          .fontSize(10)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      Row() {
+        Column() {
+          ForEach([4, 3, 2, 1, 0], (tick: number) => {
+            Text(formatInt(tick * this.barStep()))
+              .fontSize(9)
+              .fontColor($r('sys.color.font_tertiary'))
+              .width('100%')
+              .maxLines(1)
+              .textAlign(TextAlign.End)
+          }, (tick: number) => String(tick))
+        }
+        .width(45)
+        .height('100%')
+        .padding({ right: 5 })
+        .justifyContent(FlexAlign.SpaceBetween)
+        Stack() {
+          Column() {
+            ForEach([4, 3, 2, 1, 0], (tick: number) => {
+              Divider()
+                .strokeWidth(1)
+                .color($r('sys.color.comp_divider'))
+            }, (tick: number) => String(tick))
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.SpaceBetween)
+          Row() {
+            ForEach(this.buildShortDays(), (cell: PeriodHeatmapCell) => {
+              Column() {
+                if (cell.status === 'known' && cell.chars > 0) {
+                  Column()
+                    .width('56%')
+                    .height(this.barHeight(cell))
+                    .backgroundColor($r('sys.color.ohos_id_color_emphasize'))
+                }
+              }
+              .layoutWeight(1)
+              .height('100%')
+              .justifyContent(FlexAlign.End)
+              .alignItems(HorizontalAlign.Center)
+              .backgroundColor(this.selectedDate === cell.date
+                ? $r('sys.color.comp_background_gray') : Color.Transparent)
+              .onClick(() => this.selectCell(cell))
+            }, (cell: PeriodHeatmapCell) => cell.key)
+          }
+          .width('100%')
+          .height('100%')
+        }
+        .layoutWeight(1)
+        .height('100%')
+      }
+      .layoutWeight(1)
+      .width('100%')
+      Row() {
+        Blank().width(45)
+        ForEach(this.buildShortDays(), (cell: PeriodHeatmapCell) => {
+          Text(cell.date.substring(5).replace('-', '/'))
+            .layoutWeight(1)
+            .fontSize(9)
+            .fontColor($r('sys.color.font_tertiary'))
+            .textAlign(TextAlign.Center)
+            .maxLines(1)
+            .onClick(() => this.selectCell(cell))
+        }, (cell: PeriodHeatmapCell) => cell.key)
+      }
+      .width('100%')
+      .height(15)
+    }
+    .layoutWeight(1)
+    .width('100%')
   }
 
   @Builder
@@ -569,6 +673,7 @@ export struct WidePeriodHeatmap {
       .layoutWeight(1)
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.None)
       .align(Alignment.Start)
       .onAppear(() => {
         this.scheduleInitialLayout()
@@ -659,7 +764,9 @@ export struct WidePeriodHeatmap {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .margin({ bottom: 6 })
-      if (this.isShortRange()) {
+      if (this.barSummary !== null && this.validRange()) {
+        this.DailyBars()
+      } else if (this.isShortRange() && this.validRange()) {
         this.ShortDaysRow()
       } else if (this.isMonthRange()) {
         this.MonthCalendar()
@@ -671,7 +778,9 @@ export struct WidePeriodHeatmap {
           .fontColor($r('sys.color.ohos_id_color_alert'))
           .layoutWeight(1)
       }
-      this.LegendRow()
+      if (this.barSummary === null) {
+        this.LegendRow()
+      }
       this.FooterStatus()
     }
     .width('100%')

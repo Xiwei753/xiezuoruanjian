@@ -1,15 +1,14 @@
 // CompactStatsContent — 窄屏统计正文（Issue #945，按「手机统计七天 / 手机统计」手稿）。
 //
 // 从上到下：顶部时间范围切换（7 天 / 30 天 / 半年 / 生涯 / 自选）→ 大号总人工码字 +
-// 日期区间 → 纪录 2×2（最多 / 最快 / 最长 / 连续）→ 码字日历热力图
-// （#956，同一年每日真值 + 年份切换）。
+// 日期区间 → 纪录 2×2（最多 / 最快 / 最长 / 连续）→ 当前时段每日写作图。
 // 内容可垂直滚动并给 HDS 悬浮底栏留空间。生涯与近七天只是同一页面换快照，
 // 不另建导航栈。
 //
 // 本组件只画已解码的 Core Explorer 快照：不做统计口径计算、不补假数据；
-// 区间切换 / 自选日期 / 重试 / 码字日历年份切换都通过回调交给 StatsScreen。
+// 区间切换 / 自选日期 / 重试都通过回调交给 StatsScreen。
 
-import { WritingStatsExplorer, WritingStatsHeatmap, WritingStatsRecord, WritingStatsSelectedPeriod, STATS_PRESET_LAST_7_DAYS, STATS_PRESET_LAST_30_DAYS, STATS_PRESET_LAST_6_MONTHS, STATS_PRESET_LIFETIME, STATS_PRESET_CUSTOM } from '../../../corebridge/dto/StatsDtos'
+import { WritingStatsExplorer, WritingStatsHeatmapDay, WritingStatsRecord, WritingStatsSelectedPeriod, STATS_PRESET_LAST_7_DAYS, STATS_PRESET_LAST_30_DAYS, STATS_PRESET_LAST_6_MONTHS, STATS_PRESET_LIFETIME, STATS_PRESET_CUSTOM } from '../../../corebridge/dto/StatsDtos'
 import { DesignTokens } from '../../../ui/theme/DesignTokens'
 import {
   COMPACT_CARD_PADDING_VP,
@@ -18,7 +17,7 @@ import {
   FLOATING_BAR_CONTENT_BOTTOM_INSET_VP
 } from '../../../ui/theme/LayoutTokens'
 import { EMPTY_STATS_EXPLORER, formatDateHuman, formatDateRangeHuman, formatDurationHuman, formatHistoryScope, formatInt, formatMeasuredDuration, formatRecordValue } from './StatsFormat'
-import { WritingStatsCalendarHeatmap } from './WritingStatsCalendarHeatmap'
+import { WidePeriodHeatmap } from './wide/WidePeriodHeatmap'
 import { ContributionStatsSection } from './ContributionStatsSection'
 import { StarMapStatsSection } from './StarMapStatsSection'
 
@@ -46,12 +45,12 @@ export struct CompactStatsContent {
   onRetry: () => void = () => {}
   /** Issue #968：根容器实际挂载后回报，诊断不依赖预计分支。 */
   onMounted: () => void = () => {}
-  // #956 码字日历：消费同一份每日快照 + 年份切换 / 日格选择回调，组件自己不查 Core。
-  @Prop heatmap: WritingStatsHeatmap | null = null
-  @Prop heatmapYear: number = new Date().getFullYear()
-  @Prop heatmapError: string = ''
-  onChangeHeatmapYear: (year: number) => void = (_year: number) => {}
-  onSelectHeatmapDay: (date: string, chars: number) => void = (_date: string, _chars: number) => {}
+  @Prop periodHeatmapDays: WritingStatsHeatmapDay[] = []
+  @Prop periodHeatmapLoadedYears: number[] = []
+  @Prop periodHeatmapLoading: boolean = false
+  @Prop periodHeatmapError: string = ''
+  onRetryPeriodHeatmap: () => void = () => {}
+  onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
 
   private selected(): WritingStatsSelectedPeriod {
     return this.explorer.selected
@@ -96,7 +95,9 @@ export struct CompactStatsContent {
         this.RecordsSection()
         ContributionStatsSection({ stats: this.explorer.contributions })
         StarMapStatsSection({ stats: this.explorer.starMap })
-        this.HeatmapSection()
+        if (this.selected().preset === this.selectedPeriod) {
+          this.DailyWritingSection()
+        }
       }
       .width('100%')
       .padding({
@@ -303,42 +304,28 @@ export struct CompactStatsContent {
     .padding({ left: 8, right: 8 })
   }
 
-  /** #956 码字日历：每年的每日真值热力图；年份切换与日格选择复用回调。 */
+  /** 和宽屏共用所选时段的绘制逻辑，不再固定展示一个公历年。 */
   @Builder
-  HeatmapSection() {
+  DailyWritingSection() {
     Column() {
-      if (this.heatmap !== null) {
-        WritingStatsCalendarHeatmap({
-          heatmap: this.heatmap,
-          onChangeYear: (year: number) => {
-            this.onChangeHeatmapYear(year)
-          },
-          onSelectDay: (date: string, chars: number) => {
-            this.onSelectHeatmapDay(date, chars)
-          }
-        })
-      } else if (this.heatmapError.length > 0) {
-        Text(this.heatmapError)
-          .fontSize(COMPACT_CARD_SUPPORTING_FONT_VP)
-          .fontColor($r('sys.color.ohos_id_color_alert'))
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      } else {
-        Row({ space: 8 }) {
-          LoadingProgress()
-            .width(16)
-            .height(16)
-          Text(`${this.heatmapYear} 年 · 加载中...`)
-            .fontSize(COMPACT_CARD_SUPPORTING_FONT_VP)
-            .fontColor($r('sys.color.font_tertiary'))
+      WidePeriodHeatmap({
+        startDate: this.selected().range.startDate,
+        endDate: this.selected().range.endDate,
+        days: this.periodHeatmapDays,
+        loadedYears: this.periodHeatmapLoadedYears,
+        isLoading: this.periodHeatmapLoading,
+        errorMessage: this.periodHeatmapError,
+        barSummary: this.selectedPeriod === STATS_PRESET_LAST_7_DAYS ? this.selected() : null,
+        onRetry: (): void => {
+          this.onRetryPeriodHeatmap()
+        },
+        onVisibleYears: (years: number[]): void => {
+          this.onVisiblePeriodHeatmapYears(years)
         }
-      }
+      })
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding(COMPACT_CARD_PADDING_VP)
-    .borderRadius(DesignTokens.cardRadius)
-    .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
+    .height(272)
     .margin({ top: COMPACT_CARD_PADDING_VP })
   }
 }

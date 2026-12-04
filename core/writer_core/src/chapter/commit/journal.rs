@@ -630,11 +630,16 @@ fn commit_chapter_from_state(
                 ))
             })?;
             meta.id = key.chapter_id.clone();
-            let now = Utc::now().to_rfc3339();
             if meta.created_at.is_empty() {
-                meta.created_at = now.clone();
+                meta.created_at = Utc::now().to_rfc3339();
             }
-            meta.updated_at = now;
+            meta.updated_at = request.body_updated_at.clone().unwrap_or_else(|| {
+                if request.source == super::ChapterCommitSource::Sync {
+                    meta.updated_at.clone()
+                } else {
+                    String::new()
+                }
+            });
             if meta.object_generation.is_empty() {
                 meta.object_generation = Uuid::new_v4().to_string();
             }
@@ -745,8 +750,20 @@ fn commit_chapter_from_state(
         content_sha256: sha256_hex(&request.content),
     };
     let word_count = calculate_word_count(&request.content);
-    let updated_at = if content_changed || meta_changed {
-        Utc::now().to_rfc3339()
+    let updated_at = if content_changed && !deleting {
+        match request.body_updated_at {
+            Some(ref updated_at) => updated_at.clone(),
+            None if request.source == super::ChapterCommitSource::Sync
+                && request.mutation == ChapterMutationKind::Create =>
+            {
+                meta.updated_at.clone()
+            }
+            None if matches!(
+                request.source,
+                super::ChapterCommitSource::Sync | super::ChapterCommitSource::Restore
+            ) => String::new(),
+            None => Utc::now().to_rfc3339(),
+        }
     } else {
         meta.updated_at.clone()
     };
@@ -757,9 +774,7 @@ fn commit_chapter_from_state(
     if meta.object_generation.is_empty() {
         meta.object_generation = after.object_generation.clone();
     }
-    if content_changed || meta_changed {
-        meta.updated_at = updated_at.clone();
-    }
+    meta.updated_at.clone_from(&updated_at);
     if let Some(title) = request.meta_title.as_ref() {
         meta.title = title.clone();
     }

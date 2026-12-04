@@ -632,7 +632,7 @@ Rectangle {
                                     flat: true
                                 }
 
-                                // 右：当前区间逐日热力图（与旧趋势折线图是两种图表）。
+                                // 右：七天时用逐日柱状图，其他区间保持热力图。
                                 StatsCalendarHeatmap {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
@@ -641,6 +641,8 @@ Rectangle {
                                     startDate: root.selected && root.selected.range ? root.selected.range.startDate : ""
                                     endDate: root.selected && root.selected.range ? root.selected.range.endDate : ""
                                     days: root.selected && root.selected.heatmapDays ? root.selected.heatmapDays : []
+                                    weeklyBars: !!root.selected && root.selected.preset === "last7Days"
+                                    periodSummary: root.selected
                                     dayDetails: root.contributionDays
                                     hasContributionData: root.contributions !== null
                                     historyScope: root.historyScope

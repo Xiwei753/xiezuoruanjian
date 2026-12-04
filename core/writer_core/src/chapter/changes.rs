@@ -737,7 +737,6 @@ fn plan_move_chapter(
     let insert_at = target_index.min(target_ids.len());
     target_ids.insert(insert_at, chapter_id.to_string());
 
-    let now_str = Utc::now().to_rfc3339();
     let mut target_files = Vec::with_capacity(source_files.len());
     let mut target_file_rels = Vec::with_capacity(source_files.len());
 
@@ -753,7 +752,6 @@ fn plan_move_chapter(
                 meta_str.into_bytes()
             } else {
                 meta.order = insert_at as i32;
-                meta.updated_at = now_str.clone();
                 serde_json::to_string_pretty(&meta)?.into_bytes()
             }
         } else {
@@ -779,7 +777,6 @@ fn plan_move_chapter(
             continue;
         }
         meta.order = index as i32;
-        meta.updated_at = now_str.clone();
         reordered_meta_rels.push(meta_rel.clone());
         reordered_meta_files.push((meta_rel, serde_json::to_string_pretty(&meta)?));
     }
@@ -796,7 +793,6 @@ fn plan_move_chapter(
             continue;
         }
         meta.order = index as i32;
-        meta.updated_at = now_str.clone();
         reordered_meta_rels.push(meta_rel.clone());
         reordered_meta_files.push((meta_rel, serde_json::to_string_pretty(&meta)?));
     }

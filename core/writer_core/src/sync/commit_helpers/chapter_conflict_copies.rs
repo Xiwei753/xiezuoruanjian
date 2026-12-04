@@ -193,11 +193,15 @@ pub(super) fn prepare(
             continue;
         };
         let original_meta_path = PathBuf::from(format!("volumes/{volume_id}/chapters/{chapter_id}/chapter.meta.json"));
+        let body_sha256 = crate::chapter::content_sha256(body_text);
         let mut original_title = original.title;
+        let mut body_updated_at = None;
         for action in pending_actions {
             if let CommitAction::Apply { rel_path, content } = action {
                 if rel_path == &original_meta_path {
-                    original_title = serde_json::from_slice::<Chapter>(content)?.title;
+                    let incoming = serde_json::from_slice::<Chapter>(content)?;
+                    body_updated_at = source_body_updated_at(&incoming, body_text, &body_sha256);
+                    original_title = incoming.title;
                     break;
                 }
             }
@@ -208,14 +212,23 @@ pub(super) fn prepare(
             id: id.clone(),
             title,
             created_at: now.clone(),
-            updated_at: now,
+            updated_at: body_updated_at
+                .or_else(|| {
+                    staged_body_updated_at(
+                        &staging_root,
+                        &original_meta_path,
+                        body_text,
+                        &body_sha256,
+                    )
+                })
+                .unwrap_or_default(),
             order: names.last_order,
             word_count: crate::chapter::calculate_word_count(body_text),
             hash: crate::sync::hash::content_md5(&body),
             note: None,
             object_generation: id.clone(),
             revision: 0,
-            content_sha256: crate::chapter::content_sha256(body_text),
+            content_sha256: body_sha256,
         };
         let source = sources
             .get(&(project_id.to_string(), (*volume_id).to_string(), (*chapter_id).to_string()))

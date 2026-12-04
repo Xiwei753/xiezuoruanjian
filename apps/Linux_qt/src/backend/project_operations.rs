@@ -811,7 +811,7 @@ impl AppBackend {
     pub(crate) fn get_project_summaries_json(&self) -> QString {
         let mut summaries = Vec::new();
         if let Some(core) = self.core_api() {
-            let projects = match core.list_projects() {
+            let projects = match core.list_project_summaries() {
                 Ok(projects) => projects,
                 Err(error) => {
                     return serde_json::json!({
@@ -827,13 +827,12 @@ impl AppBackend {
             };
             {
                 for p in &projects {
-                    let stats = core.get_project_stats(&p.id).ok();
                     let summary = serde_json::json!({
                         "projectId": p.id,
                         "title": p.title,
-                        "totalWordCount": stats.as_ref().map(|s| s.total_word_count).unwrap_or(0),
-                        "volumeCount": stats.as_ref().map(|s| s.volume_count).unwrap_or(0),
-                        "chapterCount": stats.as_ref().map(|s| s.chapter_count).unwrap_or(0),
+                        "totalWordCount": p.total_word_count,
+                        "volumeCount": p.volume_count,
+                        "chapterCount": p.chapter_count,
                         "updatedAt": p.updated_at,
                         "syncStatus": "none"
                     });

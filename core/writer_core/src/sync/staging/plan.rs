@@ -244,7 +244,7 @@ pub(crate) fn compute(
             ObjectSide::Absent
         };
 
-        // 章节落盘会重建本机 revision、摘要和时间。只在已确认的远端哈希
+        // 章节落盘会重建本机 revision 和摘要，纯元数据更新保留原正文时间。只在已确认的远端哈希
         // 与当前基线绑定，且本地业务字段仍相同时，把它当作未修改。
         let projection = state
             .chapter_meta_baselines
