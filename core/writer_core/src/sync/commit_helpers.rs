@@ -24,7 +24,7 @@ use crate::chapter::{
 };
 use crate::sync::staging::{CommitAction, CommitPlan, PublishBatch, StagingRun};
 use crate::sync::types::{
-    AppDataGroup, SyncConflict, SyncConflictKind, SyncState, TargetSyncResult,
+    AppDataGroup, ChapterMetaBaseline, SyncConflict, SyncConflictKind, SyncState, TargetSyncResult,
 };
 
 mod chapter_conflict_copies;
@@ -191,6 +191,11 @@ pub(crate) fn apply_baseline_updates(
     let now_ms = chrono::Utc::now().timestamp_millis();
     for update in updates {
         let path = update.rel_path.to_string_lossy().replace('\\', "/");
+        if state.chapter_meta_baselines.get(&path).is_some_and(|baseline| {
+            update.content_hash.as_deref() != Some(baseline.remote_hash.as_str())
+        }) {
+            state.chapter_meta_baselines.remove(&path);
+        }
         match &update.content_hash {
             Some(hash) => {
                 state.known_files.insert(path.clone(), hash.clone());
@@ -505,9 +510,15 @@ struct SyncCommitTargetIdentity {
     live_root: String,
 }
 
-/// 章节正文的最终决定。
-///
-/// 文本字节用材料 blob 引用，避免 manifest 本身随正文膨胀；`before`/`after`
+/// 章节决定发布后预期的本地元数据投影。
+#[derive(Debug, Clone)]
+struct ChapterMetaProjection {
+    fields_hash: String,
+    /// 仅有正文更新时，本地 meta 必须仍等于已确认版本，才可补记投影。
+    before_local_hash: Option<String>,
+}
+
+/// 章节正文的最终决定。文本字节用材料 blob 引用，避免 manifest 随正文膨胀；`before`/`after`
 /// 是提交时的真实版本，回执直接由这份决定推导，不再读盘猜。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -534,6 +545,9 @@ struct SyncChapterDecision {
     meta_order: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     meta_note: Option<ChapterNoteUpdate>,
+    /// 规划状态文件时使用；摘要随状态文件一并 durable，不在章节决议重复持久化。
+    #[serde(skip)]
+    meta_projection: Option<ChapterMetaProjection>,
     event_id: Option<String>,
     source_device_id: String,
     occurred_at_ms: i64,
@@ -850,7 +864,9 @@ fn plan_chapter_decisions(
     chapter_sources: &ChapterSourceMap,
     decision_dir: &Path,
 ) -> crate::error::Result<(Vec<SyncChapterDecision>, HashSet<ChapterKey>)> {
-    use super::chapter_mutation_plan::{plan_synced_chapter_mutations, SyncedChapterMutation};
+    use super::chapter_mutation_plan::{
+        chapter_meta_fields_hash, plan_synced_chapter_mutations, SyncedChapterMutation,
+    };
 
     let live_root = run.target_live_root();
     let app_data_root = run.app_data_root();
@@ -929,6 +945,7 @@ fn plan_chapter_decisions(
                 meta_title: None,
                 meta_order: None,
                 meta_note: None,
+                meta_projection: None,
                 event_id: Some(sync_chapter_event_id(
                     run_id,
                     &change.key,
@@ -962,6 +979,19 @@ fn plan_chapter_decisions(
                     .meta
                     .as_ref()
                     .map(|meta| ChapterNoteUpdate { note: meta.note.clone() });
+                let meta_projection = match &change.meta {
+                    Some(incoming) => Some(ChapterMetaProjection {
+                        fields_hash: chapter_meta_fields_hash(&meta, incoming)?,
+                        before_local_hash: None,
+                    }),
+                    None if content_changed => Some(ChapterMetaProjection {
+                        fields_hash: chapter_meta_fields_hash(&meta, &meta)?,
+                        before_local_hash: Some(crate::sync::hash::content_md5(
+                            &serde_json::to_vec_pretty(&meta)?,
+                        )),
+                    }),
+                    None => None,
+                };
                 let meta_changed = meta_title
                     .as_ref()
                     .is_some_and(|title| title != &meta.title)
@@ -1012,6 +1042,7 @@ fn plan_chapter_decisions(
                     meta_title,
                     meta_order,
                     meta_note,
+                    meta_projection,
                     event_id,
                     source_device_id,
                     occurred_at_ms,
@@ -1062,6 +1093,10 @@ fn plan_chapter_decisions(
                     revision: if body.is_empty() { 0 } else { 1 },
                     content_sha256: sha256_text(&body),
                 };
+                let meta_projection = Some(ChapterMetaProjection {
+                    fields_hash: chapter_meta_fields_hash(&meta_template, &meta_template)?,
+                    before_local_hash: None,
+                });
                 decisions.push(SyncChapterDecision {
                     key: change.key.clone(),
                     conflict_copy: false,
@@ -1077,6 +1112,7 @@ fn plan_chapter_decisions(
                     meta_title: None,
                     meta_order: None,
                     meta_note: None,
+                    meta_projection,
                     event_id: Some(sync_chapter_event_id(
                         run_id,
                         &change.key,
@@ -1383,6 +1419,7 @@ fn push_anchor_file_decision(
 fn build_state_file_decisions(
     run: &StagingRun,
     plan: &CommitPlan,
+    chapters: &[SyncChapterDecision],
     conflict: &ConflictDecision,
     decision_dir: &Path,
     files: &mut Vec<SyncFileDecision>,
@@ -1415,6 +1452,23 @@ fn build_state_file_decisions(
         .iter()
         .map(|update| update.rel_path.to_string_lossy().replace('\\', "/"))
         .collect();
+    for chapter in chapters.iter().filter(|chapter| !chapter.conflict_copy) {
+        let Some(projection) = &chapter.meta_projection else {
+            continue;
+        };
+        let path = chapter_target_rel_path(live_root, &chapter.key, true)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let Some(remote_hash) = state.known_files.get(&path) else {
+            continue;
+        };
+        if resolved.contains(&path) || projection.before_local_hash.as_ref() == Some(remote_hash) {
+            state.chapter_meta_baselines.insert(path, ChapterMetaBaseline {
+                remote_hash: remote_hash.clone(),
+                local_fields_hash: projection.fields_hash.clone(),
+            });
+        }
+    }
     if !resolved.is_empty() {
         state
             .conflicts
@@ -2329,6 +2383,7 @@ fn commit_object_plan(
     let canonical_conflicts = build_state_file_decisions(
         run,
         plan,
+        &chapter_decisions,
         &conflict_decision,
         &dir,
         &mut files,
@@ -2917,10 +2972,16 @@ mod tests {
             let run = StagingRun::create(app.path(), project.clone()).unwrap();
             let mut incoming = original.meta.clone();
             incoming.note = note.map(str::to_string);
+            incoming.updated_at = "2025-11-01T00:00:00Z".to_string();
+            let bytes = serde_json::to_vec_pretty(&incoming).unwrap();
             let plan = CommitPlan {
                 content_actions: vec![CommitAction::Apply {
                     rel_path: meta_path.clone(),
-                    content: serde_json::to_vec(&incoming).unwrap(),
+                    content: bytes.clone(),
+                }],
+                confirmations: vec![crate::sync::staging::BaselineUpdate {
+                    rel_path: meta_path.clone(),
+                    content_hash: Some(crate::sync::hash::content_md5(&bytes)),
                 }],
                 ..CommitPlan::default()
             };
@@ -2949,5 +3010,35 @@ mod tests {
             assert_eq!(stored.content, original.content);
             assert_eq!(stored.meta.title, original.meta.title);
         }
+
+        // 同一章下一轮再有远端元数据更新时，本机落盘时间/版本与远端字节
+        // 不同也不报冲突；用户真的改了同一对象，仍走原来的冲突裁决。
+        let run = StagingRun::create(app.path(), project.clone()).unwrap();
+        let state = crate::sync::SyncService::load_sync_state(&project).unwrap();
+        let live = std::fs::read(project.join(&meta_path)).unwrap();
+        let rel = meta_path.to_string_lossy();
+        assert_ne!(state.known_files[rel.as_ref()], crate::sync::hash::content_md5(&live));
+        let mut remote = original.meta.clone();
+        remote.title = "远端改名".to_string();
+        let bytes = serde_json::to_vec_pretty(&remote).unwrap();
+        let manifest = serde_json::json!({"files": [{
+            "path": rel, "content_hash": crate::sync::hash::content_md5(&bytes),
+            "updated_at_ms": 1, "device_id": "remote-fixture", "op": "upsert"
+        }]});
+        let staging = run.staging_root();
+        crate::storage::atomic_write_bytes(&staging.join(&meta_path), &bytes).unwrap();
+        crate::storage::atomic_write_bytes(
+            &staging.join(crate::sync::lww::SYNC_MANIFEST_PATH),
+            &serde_json::to_vec(&manifest).unwrap(),
+        ).unwrap();
+        let plan = run.compute_commit_plan(&project, &HashMap::new()).unwrap();
+        assert!(plan.conflict.is_empty());
+        assert!(plan.content_actions.iter().any(|action| matches!(
+            action, CommitAction::Apply { rel_path, .. } if rel_path == &meta_path
+        )));
+
+        crate::chapter::rename_chapter(&project, "v1", &chapter.id, "真正的本地改名").unwrap();
+        let plan = run.compute_commit_plan(&project, &HashMap::new()).unwrap();
+        assert!(plan.conflict.iter().any(|conflict| conflict.rel_path == meta_path));
     }
 }

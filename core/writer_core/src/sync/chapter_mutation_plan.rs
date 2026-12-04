@@ -11,6 +11,22 @@ use std::path::{Path, PathBuf};
 use crate::chapter::{Chapter, ChapterKey};
 use crate::sync::staging::CommitAction;
 
+/// 只忽略章节事务在接收端重建的字段，保留身份和可编辑字段。
+pub(crate) fn chapter_meta_fields_hash(
+    identity: &Chapter,
+    fields: &Chapter,
+) -> crate::error::Result<String> {
+    let fields = (
+        &identity.id,
+        &identity.created_at,
+        &identity.object_generation,
+        &fields.title,
+        fields.order,
+        &fields.note,
+    );
+    Ok(crate::sync::hash::content_md5(&serde_json::to_vec(&fields)?))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SyncedChapterMutation {
     Replace,

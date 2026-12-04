@@ -244,16 +244,37 @@ pub(crate) fn compute(
             ObjectSide::Absent
         };
 
+        // 章节落盘会重建本机 revision、摘要和时间。只在已确认的远端哈希
+        // 与当前基线绑定，且本地业务字段仍相同时，把它当作未修改。
+        let projection = state
+            .chapter_meta_baselines
+            .get(&path)
+            .filter(|baseline| base_side.hash() == Some(baseline.remote_hash.as_str()));
+        let comparison_local = match (projection, local_bytes.as_deref()) {
+            (Some(baseline), Some(bytes)) => {
+                match serde_json::from_slice::<crate::chapter::Chapter>(bytes) {
+                    Ok(meta)
+                        if crate::sync::chapter_mutation_plan::chapter_meta_fields_hash(&meta, &meta)?
+                            == baseline.local_fields_hash =>
+                    {
+                        &base_side
+                    }
+                    _ => &local_side,
+                }
+            }
+            _ => &local_side,
+        };
+
         // 旧冲突遗留的"下一轮取远端"：远端版本在传输阶段已强制下载，
         // 本轮直接采用远端；远端已删除时同样应用删除。
         let verdict = if pending_take_remote.contains(&path) {
             match &remote_side {
                 ObjectSide::Present(_) => ObjectVerdict::ApplyRemoteUpsert,
                 ObjectSide::Deleted => ObjectVerdict::ApplyRemoteDelete,
-                ObjectSide::Absent => compare_object(&base_side, &local_side, &remote_side),
+                ObjectSide::Absent => compare_object(&base_side, comparison_local, &remote_side),
             }
         } else {
-            compare_object(&base_side, &local_side, &remote_side)
+            compare_object(&base_side, comparison_local, &remote_side)
         };
         if verdict == ObjectVerdict::ApplyRemoteDelete {
             if let Some(peer) = chapter_delete_peer(&path) {

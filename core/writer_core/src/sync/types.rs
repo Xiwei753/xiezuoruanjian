@@ -1154,7 +1154,14 @@ pub struct Tombstone {
     pub kind: String, // "local_delete" or "remote_delete"
 }
 
-/// 同步持久状态，保存为 `app-meta/sync/state.json`。
+/// 配对保存已确认的远端章节元数据和本机投影字段摘要。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChapterMetaBaseline {
+    pub remote_hash: String,
+    pub local_fields_hash: String,
+}
+
+/// 同步持久状态，保存为 `app-meta/sync/state.local.json`。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncState {
     pub last_sync_time: Option<i64>,
@@ -1162,6 +1169,10 @@ pub struct SyncState {
     /// 三路比较基准：path → 上次同步后的共识哈希（MD5 hex）。
     #[serde(default)]
     pub known_files: std::collections::HashMap<String, String>,
+    /// 远端章节 meta 的已确认字节与本地投影的对应关系。正文版本、统计、
+    /// 摘要和落盘时间由本地章节事务维护，不参与这个字段摘要。
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub chapter_meta_baselines: std::collections::BTreeMap<String, ChapterMetaBaseline>,
     /// 已记录的冲突详情，供 resolve_conflict_* 查找 remote_hash
     #[serde(default)]
     pub conflicts: Vec<SyncConflict>,
@@ -1207,6 +1218,7 @@ impl Default for SyncState {
             last_sync_time: None,
             last_error: None,
             known_files: std::collections::HashMap::new(),
+            chapter_meta_baselines: std::collections::BTreeMap::new(),
             conflicts: Vec::new(),
             tombstones: Vec::new(),
             deleted_files: std::collections::HashSet::new(),
