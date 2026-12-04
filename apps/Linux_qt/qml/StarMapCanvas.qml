@@ -1593,6 +1593,15 @@ Item {
         inlineEditingKey = key
     }
 
+    onWidthChanged: {
+        if (inlineEditingKey !== "")
+            Qt.callLater(ensureNodeEditVisible)
+    }
+    onHeightChanged: {
+        if (inlineEditingKey !== "")
+            Qt.callLater(ensureNodeEditVisible)
+    }
+
     // Issue #987：编辑器实际投影矩形命中。编辑器已送到 Canvas 顶层宿主，
     // 但坐标语义仍以活动 Scene 为准：先把 Canvas 局部点映射进 Scene 局部，
     // 再问编辑器自己的矩形。编辑会话无效时永远返回 false。
@@ -1604,7 +1613,7 @@ Item {
         return scene.editorContainsScenePoint(p.x, p.y)
     }
 
-    // 编辑卡保持在节点原位；只在激活时最小平移相机，让展开矩形进入视口安全区。
+    // 编辑卡保持在节点原位；打开编辑或视口改变大小时，最小平移相机露出展开矩形。
     function ensureNodeEditVisible() {
         var scene = activeScene()
         if (!scene || typeof scene.nodeEditExpandedRect !== "function")

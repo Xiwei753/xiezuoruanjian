@@ -523,6 +523,11 @@ Item {
         if (!finishTreeMutation(raw, qsTr("删除星图对象失败")))
             return
 
+        // 目录删除已经落盘。如果对象就在活动画布，立刻同步画布与其命中状态。
+        var scene = canvas.activeScene()
+        if (!activeRouteRemoved && scene && scene.starmapId === rowInfo.parentStarmapId)
+            scene.reloadActiveGraph(true)
+
         // 普通节点不是可导航画布：删除它只需要刷新树，不能按 routeKey
         // 把当前画布错误地导航到父级。
         if (rowInfo.rowKind === "node") {
