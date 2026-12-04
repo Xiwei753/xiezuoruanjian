@@ -121,6 +121,9 @@ pub struct StarMapNodeInstance {
 #[serde(rename_all = "camelCase")]
 pub struct StarMapLibraryEntry {
     pub entry_id: String,
+    /// 自动为画布对象登记的归属，不等于用户已将其加入复用目录。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatically_added: bool,
     #[serde(default)]
     pub parent_folder_id: Option<String>,
     pub scope: StarMapAssetScope,
@@ -413,6 +416,7 @@ mod tests {
     fn entry_keeps_asset_id_when_scope_moves() {
         let entry = StarMapLibraryEntry {
             entry_id: "le_1".to_string(),
+            automatically_added: false,
             parent_folder_id: None,
             scope: StarMapAssetScope::Global,
             target: StarMapAssetRef::node("n1"),
@@ -431,6 +435,7 @@ mod tests {
     fn tombstone_flag_round_trips_and_is_omitted_when_none() {
         let entry = StarMapLibraryEntry {
             entry_id: "le_1".to_string(),
+            automatically_added: false,
             parent_folder_id: None,
             scope: StarMapAssetScope::Global,
             target: StarMapAssetRef::node("n1"),
@@ -440,13 +445,17 @@ mod tests {
         };
         let alive = serde_json::to_string(&entry).unwrap();
         assert!(!alive.contains("deletedAt"));
+        assert!(!alive.contains("automaticallyAdded"));
+        assert!(!serde_json::from_str::<StarMapLibraryEntry>(&alive).unwrap().automatically_added);
 
         let mut tombstoned = entry;
         tombstoned.deleted_at = Some(7);
+        tombstoned.automatically_added = true;
         let json = serde_json::to_string(&tombstoned).unwrap();
         assert!(json.contains("\"deletedAt\":7"));
         let parsed: StarMapLibraryEntry = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.deleted_at, Some(7));
+        assert!(parsed.automatically_added);
     }
 
     #[test]

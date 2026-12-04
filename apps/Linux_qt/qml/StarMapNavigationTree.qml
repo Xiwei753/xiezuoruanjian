@@ -71,6 +71,7 @@ Rectangle {
     signal createObjectRequested(string mode)
     signal renameRequested(var rowInfo)
     signal deleteRequested(var rowInfo)
+    signal saveToLibraryRequested(var rowInfo)
 
     color: Kirigami.Theme.alternateBackgroundColor
 
@@ -458,6 +459,12 @@ Rectangle {
 
     Menu {
         id: rowMenu
+
+        MenuItem {
+            text: qsTr("加入素材库")
+            enabled: root.contextRow !== null && root.contextRow.assetId !== ""
+            onTriggered: root.saveToLibraryRequested(root.contextRow)
+        }
 
         MenuItem {
             text: qsTr("重命名")

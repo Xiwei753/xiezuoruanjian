@@ -123,6 +123,9 @@ pub mod qobject {
         fn list_starmap_library_json(&self, scope_json: QString) -> QString;
 
         #[qinvokable]
+        fn show_starmap_library_asset_json(self: Pin<&mut StarMapBackend>, target_json: QString) -> QString;
+
+        #[qinvokable]
         fn create_starmap_library_folder_json(self: Pin<&mut StarMapBackend>, scope_json: QString, parent_folder_id: QString, name: QString) -> QString;
 
         #[qinvokable]
@@ -514,6 +517,11 @@ impl StarMapBackendRust {
         self.with_app(|app| app.list_starmap_library_json(scope_json))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
+    fn show_starmap_library_asset_json(&mut self, target_json: QString) -> QString {
+        self.with_app_mut(|app| app.show_starmap_library_asset_json(target_json))
+            .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
+    }
+
     fn create_starmap_library_folder_json(
         &mut self,
         scope_json: QString,
@@ -1374,6 +1382,10 @@ impl qobject::StarMapBackend {
 
     fn list_starmap_library_json(&self, scope_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust().list_starmap_library_json(from_qstring(scope_json)))
+    }
+
+    fn show_starmap_library_asset_json(mut self: Pin<&mut Self>, target_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().show_starmap_library_asset_json(from_qstring(target_json)))
     }
 
     fn create_starmap_library_folder_json(mut self: Pin<&mut Self>, scope_json: qobject::QString, parent_folder_id: qobject::QString, name: qobject::QString) -> qobject::QString {

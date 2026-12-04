@@ -82,7 +82,11 @@ pub fn list_starmaps(api: &WriterCoreApi) -> String {
 }
 
 pub fn list_starmap_library(api: &WriterCoreApi, scope_json: &str) -> String {
-    envelope_json(api.list_starmap_library_json(scope_json))
+    envelope_json(api.list_starmap_library_for_reuse_json(scope_json))
+}
+
+pub fn show_starmap_library_asset(api: &WriterCoreApi, target_json: &str) -> String {
+    envelope_json(api.show_starmap_library_asset_json(target_json))
 }
 
 pub fn create_starmap_library_folder(

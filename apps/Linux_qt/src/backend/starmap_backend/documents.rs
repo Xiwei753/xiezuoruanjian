@@ -413,6 +413,17 @@ impl AppBackend {
         }
     }
 
+    pub(crate) fn show_starmap_library_asset_json(&mut self, target_json: QString) -> QString {
+        if let Some(core) = self.core_api() {
+            starmap_bridge::show_starmap_library_asset(&core, &target_json.to_string()).into()
+        } else {
+            crate::backend::json_utils::envelope_error_json(writer_core::api::WriterError::Other(
+                "core api not available".to_string(),
+            ))
+            .into()
+        }
+    }
+
     pub(crate) fn create_starmap_library_folder_json(
         &mut self,
         scope_json: QString,

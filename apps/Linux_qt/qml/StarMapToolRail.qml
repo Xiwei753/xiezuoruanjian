@@ -28,6 +28,7 @@ Rectangle {
         Repeater {
             model: [
                 { key: "ai", label: qsTr("AI"), icon: "tools-wizard", enabled: true },
+                { key: "library", label: qsTr("素材库"), icon: "folder", enabled: true },
                 { key: "tags", label: qsTr("标签"), icon: "tag", enabled: true }
             ]
             ItemDelegate {

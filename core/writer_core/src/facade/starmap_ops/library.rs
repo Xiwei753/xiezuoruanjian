@@ -519,6 +519,7 @@ impl super::super::WriterCore {
                 crate::starmap::types::StarMapAssetRef::starmap(new_starmap_id.clone()),
                 scope,
                 None,
+                starmap_id != source_starmap_id,
             )?;
             result.starmaps.push(meta.clone());
         }
@@ -755,6 +756,7 @@ impl super::super::WriterCore {
             crate::starmap::types::StarMapAssetRef::starmap(new_root_id.clone()),
             scope,
             None,
+            false,
         )?;
         for meta in result.starmaps.iter() {
             self.flush_starmap_store(&meta.starmap_id)?;

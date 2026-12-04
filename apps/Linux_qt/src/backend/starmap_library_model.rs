@@ -291,10 +291,11 @@ impl StarmapLibraryModelRust {
             let Some(target) = entry.get("target") else {
                 continue;
             };
-            let kind = target
-                .get("kind")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("node");
+            // Core 的 DTO 用 camelCase，画布拖放/打开操作使用 starmap。
+            let kind = match target.get("kind").and_then(serde_json::Value::as_str) {
+                Some("starMap") | Some("starmap") => "starmap",
+                _ => "node",
+            };
             let Some(asset_id) = target
                 .get("assetId")
                 .and_then(serde_json::Value::as_str)

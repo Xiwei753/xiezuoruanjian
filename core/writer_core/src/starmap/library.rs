@@ -327,6 +327,7 @@ pub fn migrate_library(app_data_root: &Path) -> Result<StarMapLibraryIndex> {
         if seen_assets.insert(asset_key(&target)) {
             index.entries.push(StarMapLibraryEntry {
                 entry_id: new_entry_id(),
+                automatically_added: true,
                 parent_folder_id: None,
                 scope: scope.clone(),
                 target,
@@ -396,6 +397,7 @@ pub fn migrate_library(app_data_root: &Path) -> Result<StarMapLibraryIndex> {
             if seen_assets.insert(asset_key(&target)) {
                 index.entries.push(StarMapLibraryEntry {
                     entry_id: new_entry_id(),
+                    automatically_added: true,
                     parent_folder_id: None,
                     scope: scope.clone(),
                     target,
@@ -856,6 +858,7 @@ fn new_library_entry(
 ) -> StarMapLibraryEntry {
     StarMapLibraryEntry {
         entry_id,
+        automatically_added: false,
         parent_folder_id,
         scope: scope.clone(),
         target,
@@ -875,7 +878,7 @@ pub(crate) fn ensure_library_entry_persisted(
     timestamp: u64,
 ) -> Result<StarMapLibraryEntry> {
     ensure_library_entry_persisted_with_id(
-        app_data_root, scope, target, parent_folder_id, timestamp, None,
+        app_data_root, scope, target, parent_folder_id, timestamp, None, false,
     )
 }
 
@@ -886,6 +889,7 @@ fn ensure_library_entry_persisted_with_id(
     parent_folder_id: Option<String>,
     timestamp: u64,
     entry_id: Option<&str>,
+    automatically_added: bool,
 ) -> Result<StarMapLibraryEntry> {
     let mut index = ensure_library_index(app_data_root)?;
     if let Some(existing) = index
@@ -896,13 +900,14 @@ fn ensure_library_entry_persisted_with_id(
     {
         return Ok(existing);
     }
-    let entry = new_library_entry(
+    let mut entry = new_library_entry(
         entry_id.map(str::to_string).unwrap_or_else(new_entry_id),
         scope,
         target,
         parent_folder_id,
         timestamp,
     );
+    entry.automatically_added = automatically_added;
     save_library_entry(app_data_root, &entry)?;
     index.entries.push(entry.clone());
     let index = aggregate_library_objects(index.entries, index.folders);
@@ -925,12 +930,14 @@ pub fn create_node_asset(
         save_node_definition(app_data_root, definition)?;
     }
     let scope = StarMapAssetScope::from_project_id(project_id);
-    ensure_library_entry_persisted(
+    ensure_library_entry_persisted_with_id(
         app_data_root,
         &scope,
         StarMapAssetRef::node(asset_id),
         None,
         crate::starmap::now_epoch(),
+        None,
+        true,
     )?;
     Ok(())
 }
@@ -989,6 +996,7 @@ pub(crate) fn ensure_starmap_asset_with_entry_id(
         None,
         crate::starmap::now_epoch(),
         entry_id,
+        true,
     )
 }
 
@@ -1000,6 +1008,7 @@ pub fn assign_entry_scope(
     target: StarMapAssetRef,
     scope: &StarMapAssetScope,
     parent_folder_id: Option<String>,
+    automatically_added: bool,
 ) -> Result<StarMapLibraryEntry> {
     let mut index = ensure_library_index(app_data_root)?;
     let timestamp = crate::starmap::now_epoch();
@@ -1010,11 +1019,13 @@ pub fn assign_entry_scope(
     {
         existing.scope = scope.clone();
         existing.parent_folder_id = parent_folder_id;
+        existing.automatically_added = automatically_added;
         existing.updated_at = timestamp;
         existing.clone()
     } else {
         let entry = StarMapLibraryEntry {
             entry_id: new_entry_id(),
+            automatically_added,
             parent_folder_id,
             scope: scope.clone(),
             target,
@@ -1331,6 +1342,7 @@ pub(crate) fn move_entry_in_index(
         .ok_or_else(|| Error::Other(format!("library entry not found: {entry_id}")))?;
     entry.scope = scope.clone();
     entry.parent_folder_id = parent_folder_id;
+    entry.automatically_added = false;
     entry.updated_at = crate::starmap::now_epoch();
     let result = entry.clone();
     save_library_entry(app_data_root, &result)?;
@@ -1384,6 +1396,7 @@ mod tests {
     fn entry(entry_id: &str, asset_id: &str) -> StarMapLibraryEntry {
         StarMapLibraryEntry {
             entry_id: entry_id.into(),
+            automatically_added: false,
             parent_folder_id: None,
             scope: StarMapAssetScope::Global,
             target: StarMapAssetRef::node(asset_id),

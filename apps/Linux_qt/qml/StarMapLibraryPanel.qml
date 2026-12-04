@@ -144,7 +144,7 @@ Rectangle {
 
     ColumnLayout {
         id: contentColumn
-        width: parent.width
+        anchors.fill: parent
         spacing: 0
 
         RowLayout {
@@ -180,7 +180,8 @@ Rectangle {
             // 关闭父列表的左键拖动，避免鼠标拖拽同时被 Flickable 解释为滑动。
             acceptedButtons: Qt.NoButton
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(contentHeight, 220)
+            Layout.fillHeight: true
+            visible: count > 0
             clip: true
             model: libraryModel
 
@@ -331,6 +332,11 @@ Rectangle {
             font.pixelSize: 11
             opacity: 0.55
             color: Kirigami.Theme.textColor
+        }
+
+        Item {
+            visible: libraryList.count === 0
+            Layout.fillHeight: true
         }
     }
 

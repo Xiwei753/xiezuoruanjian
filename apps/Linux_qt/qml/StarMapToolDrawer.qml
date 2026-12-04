@@ -29,6 +29,7 @@ Rectangle {
     property string projectId: ""
     property var targetRef: null
     property string targetLabel: ""
+    property alias materialPanels: materialPane.data
 
     signal closeRequested()
     signal targetActivated(var target)
@@ -53,7 +54,8 @@ Rectangle {
             Layout.rightMargin: Kirigami.Units.smallSpacing
             Label {
                 Layout.fillWidth: true
-                text: root.selectedTool === "ai" ? qsTr("AI") : qsTr("标签与引用")
+                text: root.selectedTool === "ai" ? qsTr("AI")
+                      : root.selectedTool === "library" ? qsTr("素材库") : qsTr("标签与引用")
                 font.bold: true
                 elide: Text.ElideRight
             }
@@ -64,6 +66,14 @@ Rectangle {
             }
         }
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Kirigami.Theme.disabledTextColor; opacity: 0.35 }
+
+        ColumnLayout {
+            id: materialPane
+            visible: root.selectedTool === "library"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+        }
 
         TagsPanel {
             id: tagsPanel

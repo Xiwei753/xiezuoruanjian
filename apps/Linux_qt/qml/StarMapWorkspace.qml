@@ -168,6 +168,22 @@ Item {
                                           canvas.height / 2)
     }
 
+    function addTreeAssetToLibrary(rowInfo) {
+        if (!root.starmapBackendRef)
+            return
+        const kind = rowInfo.rowKind === "root" || rowInfo.rowKind === "embed"
+            ? "starMap" : "node"
+        const targetJson = JSON.stringify({ kind: kind, assetId: rowInfo.assetId })
+        const result = root.backendEnvelope(
+            root.starmapBackendRef.show_starmap_library_asset_json(targetJson))
+        if (result && result.success === true) {
+            root.reloadLibraryPanels()
+            root.requestToolPane("library")
+        } else {
+            libraryError.open()
+        }
+    }
+
     function copyLibraryAsset(targetJson, scopeJson, title) {
         if (!root.starmapBackendRef || !scopeJson)
             return
@@ -548,7 +564,7 @@ Item {
                                                      rightPaneContainer.width)
             }
 
-            // ── 左栏：素材库 + 当前画布目录 ──
+            // ── 左栏：当前画布目录 ──
             Rectangle {
                 id: leftPaneContainer
                 visible: !root.embedded && !root.leftPaneCollapsed
@@ -565,72 +581,6 @@ Item {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 0
-
-                    StarMapLibraryPanel {
-                        id: globalLibraryPanel
-                        Layout.fillWidth: true
-                        dt: root.dt
-                        starmapBackendRef: root.starmapBackendRef
-                        libraryModel: root.globalLibraryModelRef
-                        header: qsTr("全局素材库")
-                        emptyText: qsTr("全局库暂无素材")
-                        scopeJson: root.globalLibraryScopeJson
-                        otherScopeJson: root.projectLibraryScopeJson
-                        onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {
-                            root.insertLibraryAsset(kind, assetId, title, scopeJson, targetJson)
-                        }
-                        onOpenAsset: function(kind, assetId, title, scopeJson, targetJson) {
-                            root.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
-                        }
-                        onReferenceJumpRequested: function(reference) {
-                            root.jumpLibraryReference(reference)
-                        }
-                        onCopyRequested: function(targetJson, scopeJson, title) {
-                            root.copyLibraryAsset(targetJson, scopeJson, title)
-                        }
-                        onLibraryChanged: root.reloadLibraryPanels()
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        color: Kirigami.Theme.disabledTextColor
-                        opacity: 0.25
-                    }
-
-                    StarMapLibraryPanel {
-                        id: projectLibraryPanel
-                        Layout.fillWidth: true
-                        dt: root.dt
-                        starmapBackendRef: root.starmapBackendRef
-                        libraryModel: root.projectLibraryModelRef
-                        header: qsTr("当前作品素材库")
-                        emptyText: root.libraryProjectId !== ""
-                                   ? qsTr("作品库暂无素材")
-                                   : qsTr("请先选择作品")
-                        scopeJson: root.projectLibraryScopeJson
-                        otherScopeJson: root.globalLibraryScopeJson
-                        onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {
-                            root.insertLibraryAsset(kind, assetId, title, scopeJson, targetJson)
-                        }
-                        onOpenAsset: function(kind, assetId, title, scopeJson, targetJson) {
-                            root.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
-                        }
-                        onReferenceJumpRequested: function(reference) {
-                            root.jumpLibraryReference(reference)
-                        }
-                        onCopyRequested: function(targetJson, scopeJson, title) {
-                            root.copyLibraryAsset(targetJson, scopeJson, title)
-                        }
-                        onLibraryChanged: root.reloadLibraryPanels()
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        color: Kirigami.Theme.disabledTextColor
-                        opacity: 0.25
-                    }
 
                     Label {
                         Layout.fillWidth: true
@@ -660,6 +610,9 @@ Item {
                         }
                         onCreateObjectRequested: function(mode) {
                             root.createObject(mode)
+                        }
+                        onSaveToLibraryRequested: function(rowInfo) {
+                            root.addTreeAssetToLibrary(rowInfo)
                         }
                         onRenameRequested: function(rowInfo) {
                             root.beginRenameTreeRow(rowInfo)
@@ -794,6 +747,70 @@ Item {
                             ? (root.annotationTargetKindLabel(root.annotationTargetRef.kind)
                                || root.starmapTitle)
                             : qsTr("星图对象")
+                        materialPanels: [
+                            StarMapLibraryPanel {
+                                id: globalLibraryPanel
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.preferredHeight: 1
+                                dt: root.dt
+                                starmapBackendRef: root.starmapBackendRef
+                                libraryModel: root.globalLibraryModelRef
+                                header: qsTr("全局素材库")
+                                emptyText: qsTr("全局库暂无素材")
+                                scopeJson: root.globalLibraryScopeJson
+                                otherScopeJson: root.projectLibraryScopeJson
+                                onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {
+                                    root.insertLibraryAsset(kind, assetId, title, scopeJson, targetJson)
+                                }
+                                onOpenAsset: function(kind, assetId, title, scopeJson, targetJson) {
+                                    root.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
+                                }
+                                onReferenceJumpRequested: function(reference) {
+                                    root.jumpLibraryReference(reference)
+                                }
+                                onCopyRequested: function(targetJson, scopeJson, title) {
+                                    root.copyLibraryAsset(targetJson, scopeJson, title)
+                                }
+                                onLibraryChanged: root.reloadLibraryPanels()
+                            },
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 1
+                                color: Kirigami.Theme.disabledTextColor
+                                opacity: 0.25
+                            },
+
+                            StarMapLibraryPanel {
+                                id: projectLibraryPanel
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.preferredHeight: 1
+                                dt: root.dt
+                                starmapBackendRef: root.starmapBackendRef
+                                libraryModel: root.projectLibraryModelRef
+                                header: qsTr("当前作品素材库")
+                                emptyText: root.libraryProjectId !== ""
+                                           ? qsTr("作品库暂无素材")
+                                           : qsTr("请先选择作品")
+                                scopeJson: root.projectLibraryScopeJson
+                                otherScopeJson: root.globalLibraryScopeJson
+                                onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {
+                                    root.insertLibraryAsset(kind, assetId, title, scopeJson, targetJson)
+                                }
+                                onOpenAsset: function(kind, assetId, title, scopeJson, targetJson) {
+                                    root.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
+                                }
+                                onReferenceJumpRequested: function(reference) {
+                                    root.jumpLibraryReference(reference)
+                                }
+                                onCopyRequested: function(targetJson, scopeJson, title) {
+                                    root.copyLibraryAsset(targetJson, scopeJson, title)
+                                }
+                                onLibraryChanged: root.reloadLibraryPanels()
+                            }
+                        ]
                         onCloseRequested: root.closeRightPane()
                         onTargetActivated: function(target) { root.annotationTargetRequested(target) }
                         onLinkPickerRequested: function(sourceRef, link) {
@@ -941,6 +958,18 @@ Item {
                 annotationLinkPicker.close()
                 Qt.callLater(starMapTools.refresh)
             }
+        }
+    }
+
+    Dialog {
+        id: libraryError
+        title: qsTr("加入素材库失败")
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        standardButtons: Dialog.Ok
+        contentItem: Label {
+            text: qsTr("无法将该对象加入素材库。")
+            wrapMode: Text.Wrap
         }
     }
 
