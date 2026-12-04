@@ -144,6 +144,7 @@ Item {
     readonly property bool focusIsRoot: canvas.focusIsRoot
 
     signal backClicked()
+    signal rootStarmapNavigated(string starmapId)
     signal requestSync()
     signal requestSearch()
     signal openSettings()
@@ -682,6 +683,9 @@ Item {
                     }
                     onRouteChanged: function(rootStarmapId, segmentsJson, routeKey) {
                         root.syncTreeRoute(rootStarmapId, segmentsJson, routeKey)
+                        if (!root.embedded && rootStarmapId && rootStarmapId !== root.starmapId
+                                && canvas.currentStarmapId === rootStarmapId && !canvas.routeError)
+                            root.rootStarmapNavigated(rootStarmapId)
                     }
                     onTreeStructureChanged: {
                         navigationTree.reload()

@@ -1918,6 +1918,13 @@ Kirigami.ApplicationWindow {
                     // Issue #801: Workspace 自己已处理层级返回，只有根星图时才退到 Hub
                     appController.openHub(1);
                 }
+                onRootStarmapNavigated: function(starmapId) {
+                    // 素材定位已切换根画布；壳层跟进以保存真实的重启位置。
+                    var envelope = appController.parseJson(starmapBackend.get_starmap_json(starmapId),
+                                                           qsTr("无法读取星图目标"))
+                    var meta = envelope && envelope.success === true ? envelope.data : null
+                    appController.openRootStarmap(starmapId, meta ? meta.title : qsTr("星图"))
+                }
                 // Issue #790 评论 5875963057: 顶栏收口后的同步/搜索/设置入口
                 onRequestSync: {
                     window.requestManualSync("starmap")

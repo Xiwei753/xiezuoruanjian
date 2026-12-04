@@ -589,7 +589,8 @@ Item {
         resetToRoot()
     }
     onStarmapIdChanged: {
-        if (_initialized)
+        // 壳层确认画布刚切到的根图时，保留这次定位请求和相机。
+        if (_initialized && starmapId !== currentRoute.rootStarmapId)
             resetToRoot()
     }
     onStarmapBackendRefChanged: {
