@@ -1588,7 +1588,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    onClosing: {
+    onClosing: function(close) {
         // Issue #1047：退出前立即保存当前章节光标/滚动位置。
         if (appController.inWriting && writingWorkspaceLoader.item)
             writingWorkspaceLoader.item.saveActiveViewState()
@@ -1598,6 +1598,8 @@ Kirigami.ApplicationWindow {
         if (!window.closeFlushPassed) {
             close.accepted = false
             if (window.closeFlushInProgress) return
+            // 星图内联草稿属于当前画布；关窗和切图一样需要先提交它。
+            if (!window.flushStarmapBeforeRouteChange()) return
             window.closeFlushInProgress = true
             window.closeFlushSerial += 1
             // 等待回执期间不再启动新的自动同步；被拒绝关窗时恢复。

@@ -477,9 +477,10 @@ Item {
             finishActiveNodeEdit()
         graphController.deleteNode(nodeId)
     }
-    function updateEdgeLabel(edgeId, label) { graphController.updateEdge(edgeId, { label: label }) }
+    function labelEditSnapshot(kind, id) { return graphController.labelEditSnapshot(kind, id) }
+    function updateEdgeLabel(edgeId, patch) { graphController.updateEdge(edgeId, patch) }
     function deleteEdge(edgeId) { graphController.deleteEdge(edgeId) }
-    function updateEmbedLabel(instanceId, label) { graphController.updateEmbed(instanceId, { label: label }) }
+    function updateEmbedLabel(instanceId, patch) { graphController.updateEmbed(instanceId, patch) }
     function deleteEmbed(instanceId) { graphController.deleteEmbed(instanceId) }
     // Issue #984：普通节点名称 + 正文统一保存入口。
     // title === null 表示只改正文；body === null 表示只改名称或引用类型
@@ -948,6 +949,14 @@ Item {
         return graphController.computeProspectiveEdgeRender(plan.from, plan.to)
     }
 
+    // 拖动抓取会把侧栏中的指针坐标继续送给画布；这些位置不能命中被裁掉的节点。
+    function connectTargetAtWorld(wx, wy) {
+        var sx = worldToScreenX(wx)
+        var sy = worldToScreenY(wy)
+        return sx >= 0 && sx < width && sy >= 0 && sy < height
+                ? hitTargetAtWorld(wx, wy) : null
+    }
+
     // connect 预览线与正式边共用同一套几何真相（Core edge render）。
     function refreshConnectPreview() {
         var ic = interactionController
@@ -956,7 +965,7 @@ Item {
         ic.connectPreviewEndX = ic.connectMouseX
         ic.connectPreviewEndY = ic.connectMouseY
 
-        var hit = hitTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
+        var hit = connectTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
         if (hit && (hit.kind === "node" || hit.kind === "embed")) {
             var plan = planCrossLayerConnection(ic.connectFromPath, hit.targetPath)
             if (_planHostIsCurrent(plan)) {
@@ -1081,7 +1090,7 @@ Item {
         var fromKind = ic.connectFromKind
         var fromId = ic.connectFromId
         var fromPath = ic.connectFromPath
-        var hit = hitTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
+        var hit = connectTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
         var toPath = null
         var success = false
         var cancelled = true

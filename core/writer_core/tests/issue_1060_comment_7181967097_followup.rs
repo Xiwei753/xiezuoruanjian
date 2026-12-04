@@ -287,6 +287,7 @@ fn mixed_edit_validates_both_revisions_before_writing() {
         err.to_string().contains("definition revision conflict"),
         "定义 revision 过期必须报错，实际: {err}"
     );
+    assert_eq!(writer_core::api::WriterError::from(err).code(), "CONFLICT");
 
     let after = core
         .get_starmap_graph(&starmap_id)

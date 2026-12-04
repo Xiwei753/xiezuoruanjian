@@ -2567,7 +2567,7 @@ Item {
             }
             onTriggered: {
                 if (selectedEdgeForMenu) {
-                    renameDialog.open("edge", selectedEdgeForMenu.id, selectedEdgeForMenu.label || "")
+                    renameDialog.open("edge", selectedEdgeForMenu.id)
                 }
             }
         }
@@ -2621,7 +2621,7 @@ Item {
             }
             onTriggered: {
                 if (selectedEmbedForMenu) {
-                    renameDialog.open("embed", selectedEmbedForMenu.instanceId, selectedEmbedForMenu.label || "")
+                    renameDialog.open("embed", selectedEmbedForMenu.instanceId)
                 }
             }
         }
@@ -2764,6 +2764,8 @@ Item {
 
         property string targetType: "" // "edge" / "embed"
         property string targetId: ""
+        property string targetRouteKey: ""
+        property var targetSnapshot: null
         property string initialText: ""
 
         ColumnLayout {
@@ -2837,11 +2839,17 @@ Item {
             }
         }
 
-        function open(type, id, text) {
+        function open(type, id) {
+            // 文本与版本取自同一份模型。弹窗期间的外部修改由 Core 版本检查拦住。
+            var snapshot = menuOwnerContent && menuOwnerContent.labelEditSnapshot(type, id)
+            if (!snapshot)
+                return
             targetType = type
             targetId = id
-            initialText = text
-            renameInput.text = text
+            targetRouteKey = menuOwnerContent.scenePathKey
+            targetSnapshot = snapshot
+            initialText = snapshot.label
+            renameInput.text = initialText
             visible = true
             renameInput.forceActiveFocus()
         }
@@ -2853,14 +2861,15 @@ Item {
         function confirm() {
             // Issue #822: 连线标签和子星图名称仍然用这个弹窗；
             // 节点标题已改为节点内联编辑，不再走这里。
-            if (!menuOwnerContent) {
+            if (!menuOwnerContent || menuOwnerContent.scenePathKey !== targetRouteKey) {
                 close()
                 return
             }
+            var patch = Object.assign({}, targetSnapshot, { label: renameInput.text })
             if (targetType === "edge") {
-                menuOwnerContent.updateEdgeLabel(targetId, renameInput.text)
+                menuOwnerContent.updateEdgeLabel(targetId, patch)
             } else if (targetType === "embed") {
-                menuOwnerContent.updateEmbedLabel(targetId, renameInput.text)
+                menuOwnerContent.updateEmbedLabel(targetId, patch)
             }
             close()
         }

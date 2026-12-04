@@ -197,6 +197,25 @@ QtObject {
         return undefined
     }
 
+    function labelEditSnapshot(kind, id) {
+        if (!graphData)
+            return null
+        var embed = kind === "embed" ? getEmbed(id) : null
+        var portal = embed && embed.legacyPortalNodeId
+        var items = kind === "edge" ? graphData.edges : portal ? graphData.nodes : graphData.embeds
+        var item = (items || []).find(function(value) {
+            return kind === "edge" ? value.id === id
+                    : portal ? value.id === portal : value.instanceId === id
+        })
+        if (!item)
+            return null
+        return {
+            label: (portal ? item.title : item.label) || "",
+            expectedRevision: item.updatedAt,
+            expectedDefinitionRevision: portal ? item.definitionRevision : undefined
+        }
+    }
+
     function revisionOfLink(linkId) {
         var links = graphData && graphData.links ? graphData.links : []
         for (var i = 0; i < links.length; i++)
@@ -259,6 +278,8 @@ QtObject {
     // 不读不存在的 message 字段；rawError 只进诊断日志，不直接展示给用户。
     function backendErrorText(res, fallback) {
         if (!res) return fallback
+        if (res.errorCode === "CONFLICT")
+            return qsTr("这个星图对象已更新，请重新确认后再试")
         if (res.errorCode) return fallback + " (" + res.errorCode + ")"
         return fallback
     }
@@ -885,6 +906,7 @@ QtObject {
             computeEdgeRenders(null);
             graphChanged();
         } else {
+            _reloadOnConflict(res);
             setError(backendErrorText(res, qsTr("更新连线失败")));
         }
     }
@@ -914,6 +936,8 @@ QtObject {
             var nodePatch = {};
             if (patch.label !== undefined) nodePatch.title = patch.label;
             if (patch.position !== undefined) nodePatch.position = patch.position;
+            if (patch.expectedRevision !== undefined) nodePatch.expectedRevision = patch.expectedRevision;
+            if (patch.expectedDefinitionRevision !== undefined) nodePatch.expectedDefinitionRevision = patch.expectedDefinitionRevision;
             var nodeRes = normalizeBackendResult(starmapBackendRef.update_starmap_node(starmapId, embed.legacyPortalNodeId, JSON.stringify(withExpectedRevision(nodePatch, revisionOfNode(embed.legacyPortalNodeId)))), qsTr("更新节点失败"));
             if (nodeRes.success) {
                 clearError();
@@ -946,6 +970,7 @@ QtObject {
                 graphChanged();
                 structureChanged();
             } else {
+                _reloadOnConflict(nodeRes);
                 setError(backendErrorText(nodeRes, qsTr("更新节点失败")));
             }
             return;
@@ -981,6 +1006,7 @@ QtObject {
             graphChanged();
             structureChanged();
         } else {
+            _reloadOnConflict(res);
             setError(backendErrorText(res, qsTr("更新子星图入口失败")));
         }
     }
