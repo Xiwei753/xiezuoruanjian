@@ -228,6 +228,18 @@ Item {
 
     function annotationRef(kind, objectId) {
         if (!annotationProjectId || !objectId) return null
+        if (kind === "starMapEmbed") {
+            var scene = activeScene()
+            var embed = scene ? scene.hitEmbed(String(objectId)) : null
+            if (!embed) return null
+            // 旧传送门只在界面里投影为子星图，其标注仍属于原节点素材。
+            if (embed.legacyPortalNodeId)
+                return embed.legacyPortalAssetId
+                    ? { kind: "nodeAsset", projectId: annotationProjectId,
+                        objectId: embed.legacyPortalAssetId } : null
+            return { kind: "embedInstance", projectId: annotationProjectId,
+                     starmapId: currentStarmapId, objectId: String(objectId) }
+        }
         if (kind === "starMapNode") {
             var assetId = resolveNodeAssetId(objectId)
             if (assetId)

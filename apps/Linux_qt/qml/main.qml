@@ -982,9 +982,11 @@ Kirigami.ApplicationWindow {
                 return false
             }
             if (!window.flushStarmapBeforeRouteChange()) return false
+            var assetTarget = { starmapId: assetOwner.starmapId }
+            if (assetOwner.embedId) assetTarget.embedId = assetOwner.embedId
+            else assetTarget.nodeId = assetOwner.nodeId
             window.pendingAnnotationMapTarget = {
-                starmapId: assetOwner.starmapId,
-                target: { starmapId: assetOwner.starmapId, nodeId: String(assetOwner.nodeId) }
+                starmapId: assetOwner.starmapId, target: assetTarget
             }
             appController.openRootStarmap(assetOwner.starmapId, assetOwner.title)
             window.applyPendingAnnotationMapTarget()
@@ -998,10 +1000,23 @@ Kirigami.ApplicationWindow {
             var meta = envelope && envelope.success === true ? envelope.data : null
             return window.openRootStarmapTarget(targetId, meta ? meta.title : qsTr("星图"))
         }
-        if (ref.kind === "starMapNode" || ref.kind === "starMapEmbed") {
-            if (!projectId || !ref.objectId) return false
-            var owner = window.findAnnotationStarmapOwner(
-                projectId, String(ref.kind), String(ref.objectId))
+        if (ref.kind === "embedInstance" || ref.kind === "starMapNode"
+                || ref.kind === "starMapEmbed") {
+            if (!ref.objectId) return false
+            var owner
+            if (ref.kind === "embedInstance") {
+                // Core 返回的是入口所属画布，而不是子图目标或作品 ID。
+                if (!ref.starmapId) return false
+                var ownerId = String(ref.starmapId)
+                var ownerEnvelope = appController.parseJson(
+                    starmapBackend.get_starmap_json(ownerId), qsTr("无法读取星图目标"))
+                if (!ownerEnvelope || ownerEnvelope.success !== true || !ownerEnvelope.data)
+                    return false
+                owner = { starmapId: ownerId, title: ownerEnvelope.data.title || qsTr("星图") }
+            } else {
+                owner = window.findAnnotationStarmapOwner(
+                    projectId, String(ref.kind), String(ref.objectId))
+            }
             if (!owner) return false
             if (!window.flushStarmapBeforeRouteChange()) return false
             var mapTarget = { starmapId: owner.starmapId }
@@ -1012,7 +1027,7 @@ Kirigami.ApplicationWindow {
                 target: mapTarget
             }
             appController.openRootStarmap(owner.starmapId, owner.title)
-            if (window.applyPendingAnnotationMapTarget()) return true
+            window.applyPendingAnnotationMapTarget()
             return true
         }
         if (ref.kind === "project" || ref.kind === "volume" || ref.kind === "chapter") {
@@ -1072,7 +1087,9 @@ Kirigami.ApplicationWindow {
                     return {
                         starmapId: String(meta.starmapId),
                         title: String(meta.title || qsTr("星图")),
-                        nodeId: String(nodeInstance.id)
+                        nodeId: String(nodeInstance.id),
+                        embedId: nodeInstance.portal && nodeInstance.portal.destinationStarmapId
+                            ? "legacy-portal:" + String(nodeInstance.id) : ""
                     }
                 }
                 continue

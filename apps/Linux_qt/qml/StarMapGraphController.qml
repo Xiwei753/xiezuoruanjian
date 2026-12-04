@@ -477,6 +477,7 @@ QtObject {
                 newEmbeds.push({
                     instanceId: "legacy-portal:" + gn.id,
                     legacyPortalNodeId: gn.id,
+                    legacyPortalAssetId: gn.assetId || "",
                     targetStarmapId: gn.portal.destinationStarmapId,
                     label: gn.title || qsTr("未命名"),
                     x: pos.x,

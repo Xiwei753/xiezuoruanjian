@@ -64,7 +64,8 @@ Rectangle {
             return { objectRef: { kind: "starMapNode", projectId: p, objectId: String(t.nodeId) } }
         }
         if (t.embedId && t.starmapId)
-            return { objectRef: { kind: "starMapEmbed", projectId: p, objectId: String(t.embedId) } }
+            return { objectRef: { kind: "embedInstance",
+                                  starmapId: String(t.starmapId), objectId: String(t.embedId) } }
         if (t.starmapId)
             return { objectRef: { kind: "starMap", projectId: p, objectId: String(t.starmapId) } }
         if (t.chapterId)
@@ -77,6 +78,11 @@ Rectangle {
     }
 
     function sameTarget(a, b) {
+        var left = a && a.objectRef
+        var right = b && b.objectRef
+        // 已有链接来自 Core；可选字段和字段顺序不属于入口身份。
+        if (left && right && left.kind === "embedInstance" && right.kind === "embedInstance")
+            return left.starmapId === right.starmapId && left.objectId === right.objectId
         return JSON.stringify(a) === JSON.stringify(b)
     }
 

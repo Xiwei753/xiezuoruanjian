@@ -348,8 +348,11 @@ Item {
                                                       sharedSelectionController.itemId)
                 if (nodeTarget) return nodeTarget
             }
-            if (selectedKind === "embed" && sharedSelectionController.itemId)
-                return { kind: "starMapEmbed", projectId: projectId, objectId: sharedSelectionController.itemId }
+            if (selectedKind === "embed" && sharedSelectionController.itemId) {
+                var embedTarget = canvas.annotationRef("starMapEmbed",
+                                                       sharedSelectionController.itemId)
+                if (embedTarget) return embedTarget
+            }
         }
         return { kind: "starMap", projectId: projectId, objectId: sceneId }
     }
