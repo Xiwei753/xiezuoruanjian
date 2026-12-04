@@ -97,52 +97,56 @@ pub(super) fn publish_deleted(
         )));
     }
 
-    // Issue #1062 1.4：app data root 只认请求写进 manifest 的真实路径；旧
-    // journal 缺字段时，从同一 manifest 记录的真实 trash 路径反推
-    //（`<app_data_root>/sync/trash/<token>`），不再用 `project_root.ancestors()`
-    // 猜目录层级——独立 projects_root 会让猜测指到错误的工作区。
-    let app_data_root = manifest
-        .app_data_root
-        .as_deref()
-        .map(PathBuf::from)
-        .or_else(|| {
-            let trash = manifest.trash_path.as_deref().map(PathBuf::from)?;
-            let trash_root = trash.parent()?;
-            if trash_root.file_name().and_then(|name| name.to_str()) != Some("trash")
-                || trash_root
-                    .parent()?
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    != Some("sync")
-            {
-                return None;
-            }
-            trash_root.parent()?.parent().map(Path::to_path_buf)
-        })
-        .ok_or_else(|| {
-            Error::Other(format!(
-                "chapter delete manifest lacks app_data_root/trash_path: tx={}",
-                manifest.transaction_id
-            ))
-        })?;
-    let rel_chapter_dir = chapter_dir
-        .strip_prefix(project_root)
-        .unwrap_or(&chapter_dir)
-        .to_string_lossy()
-        .replace('\\', "/");
-    let rel_trash_path = trash_path
-        .strip_prefix(&app_data_root)
-        .unwrap_or(&trash_path)
-        .to_string_lossy()
-        .replace('\\', "/");
-    let mut state = crate::sync::SyncService::load_sync_state(project_root)?;
-    crate::trash::generate_tombstones(
-        &mut state,
-        &trash_path,
-        &rel_chapter_dir,
-        &rel_trash_path,
-    )?;
-    crate::sync::SyncService::save_sync_state(project_root, &state)?;
+    // 远端已确认的删除由同步决议统一写状态。这里再登记本机待上传的
+    // tombstone 会提前改写 state.local.json，使后续同步决议的 CAS 失败。
+    if manifest.source != super::ChapterCommitSource::Sync {
+        // Issue #1062 1.4：app data root 只认请求写进 manifest 的真实路径；旧
+        // journal 缺字段时，从同一 manifest 记录的真实 trash 路径反推
+        //（`<app_data_root>/sync/trash/<token>`），不再用 `project_root.ancestors()`
+        // 猜目录层级——独立 projects_root 会让猜测指到错误的工作区。
+        let app_data_root = manifest
+            .app_data_root
+            .as_deref()
+            .map(PathBuf::from)
+            .or_else(|| {
+                let trash = manifest.trash_path.as_deref().map(PathBuf::from)?;
+                let trash_root = trash.parent()?;
+                if trash_root.file_name().and_then(|name| name.to_str()) != Some("trash")
+                    || trash_root
+                        .parent()?
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        != Some("sync")
+                {
+                    return None;
+                }
+                trash_root.parent()?.parent().map(Path::to_path_buf)
+            })
+            .ok_or_else(|| {
+                Error::Other(format!(
+                    "chapter delete manifest lacks app_data_root/trash_path: tx={}",
+                    manifest.transaction_id
+                ))
+            })?;
+        let rel_chapter_dir = chapter_dir
+            .strip_prefix(project_root)
+            .unwrap_or(&chapter_dir)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let rel_trash_path = trash_path
+            .strip_prefix(&app_data_root)
+            .unwrap_or(&trash_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let mut state = crate::sync::SyncService::load_sync_state(project_root)?;
+        crate::trash::generate_tombstones(
+            &mut state,
+            &trash_path,
+            &rel_chapter_dir,
+            &rel_trash_path,
+        )?;
+        crate::sync::SyncService::save_sync_state(project_root, &state)?;
+    }
 
     manifest.phase = ChapterCommitPhase::Applied;
     write_manifest(tx_dir, manifest)?;

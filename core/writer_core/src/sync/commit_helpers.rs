@@ -2906,8 +2906,11 @@ mod tests {
                 assert!(!project.join(&chapter_dir).exists());
                 assert_eq!(commit.chapter_changes.len(), 1);
                 assert!(commit.chapter_changes[0].deleted);
+                let state = crate::sync::SyncService::load_sync_state(&project).unwrap();
+                assert!(state.tombstones.is_empty());
                 for file in ["chapter.md", "chapter.meta.json"] {
                     let relative = Path::new(&chapter_dir).join(file);
+                    assert!(state.deleted_files.contains(&format!("{chapter_dir}/{file}")));
                     assert!(commit
                         .committed_paths
                         .iter()
