@@ -1242,10 +1242,12 @@ export struct SujianEditor {
       // 官方接口在未绑定/未闪烁时可能返回 undefined：不硬造 (0,0) 光标。
       return { hasRect: false, inViewport: false, x: 0, y: 0, width: 0, height: 0 }
     }
-    const x: number = rect.x
-    const y: number = rect.y
-    const width: number = rect.width
-    const height: number = rect.height
+    // 原生光标矩形用 px；编辑器可视范围和自绘光标布局用 vp。
+    const uiContext = this.getUIContext()
+    const x: number = uiContext.px2vp(rect.x)
+    const y: number = uiContext.px2vp(rect.y)
+    const width: number = uiContext.px2vp(rect.width)
+    const height: number = uiContext.px2vp(rect.height)
     if (!Number.isFinite(x) || !Number.isFinite(y) ||
       !Number.isFinite(width) || !Number.isFinite(height) || height <= 0) {
       return { hasRect: false, inViewport: false, x: 0, y: 0, width: 0, height: 0 }
