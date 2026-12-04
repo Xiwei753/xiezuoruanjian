@@ -172,6 +172,7 @@ pub(crate) fn compute(
     final_records.retain(|path, _| !is_engine_path(path, group.as_ref()));
 
     let delete_intent = run.delete_intent();
+    let mut chapter_deletes = BTreeMap::new();
     for path in paths {
         let path = crate::sync::path::ValidatedSyncPath::new(&path)?
             .as_str()
@@ -254,6 +255,12 @@ pub(crate) fn compute(
         } else {
             compare_object(&base_side, &local_side, &remote_side)
         };
+        if verdict == ObjectVerdict::ApplyRemoteDelete {
+            if let Some(peer) = chapter_delete_peer(&path) {
+                chapter_deletes.insert(path, (peer, local_side));
+                continue;
+            }
+        }
         apply_verdict(
             &mut plan,
             &mut final_records,
@@ -268,6 +275,32 @@ pub(crate) fn compute(
             pending_record,
             remote_record,
             incoming_bytes.as_deref(),
+            remote_index_available,
+        )?;
+    }
+
+    // 章节 journal 会移动整个章节目录。正文或 meta 单独通过删除裁决时，
+    // 保留这一侧的基线，让另一侧的冲突按原流程处理，不能连带删掉它。
+    for (path, (peer, local_side)) in &chapter_deletes {
+        let verdict = if chapter_deletes.contains_key(peer) {
+            ObjectVerdict::ApplyRemoteDelete
+        } else {
+            ObjectVerdict::Unparticipated
+        };
+        apply_verdict(
+            &mut plan,
+            &mut final_records,
+            &state,
+            path,
+            Path::new(path),
+            &verdict,
+            live_root,
+            local_side,
+            None,
+            &known,
+            pending.get(path),
+            remote_records.get(path),
+            None,
             remote_index_available,
         )?;
     }
@@ -307,6 +340,23 @@ pub(crate) fn compute(
     }
 
     Ok(plan)
+}
+
+fn chapter_delete_peer(path: &str) -> Option<String> {
+    let (directory, name) = path.rsplit_once('/')?;
+    let mut parts = directory.split('/');
+    if !matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some("volumes"), Some(_), Some("chapters"), Some(_), None)
+    ) {
+        return None;
+    }
+    let peer = match name {
+        "chapter.md" => "chapter.meta.json",
+        "chapter.meta.json" => "chapter.md",
+        _ => return None,
+    };
+    Some(format!("{directory}/{peer}"))
 }
 
 fn local_side_from_disk(

@@ -18,13 +18,12 @@ use uuid::Uuid;
 
 use super::commit_plan::*;
 
-const BASE_SUBDIR: &str = "base";
 const STAGING_SUBDIR: &str = "staging";
 
 /// 一次 full sync 的隔离 staging run。
 ///
-/// `run_root` = `<parent>/full-sync-staging/<run_id>`，下含 `base/`（章节事务
-/// 需要的历史基线视图，可为空）与 `staging/`（本轮下载的远端变化对象）。
+/// `run_root` = `<parent>/full-sync-staging/<run_id>`，下含
+/// `staging/`（本轮下载的远端变化对象）。
 /// run 结束调 [`StagingRun::cleanup`] 整体删除。
 pub struct StagingRun {
     run_root: PathBuf,
@@ -52,7 +51,6 @@ impl StagingRun {
     pub fn create(parent: &Path, target_live_root: PathBuf) -> Result<Self> {
         let run_id = Uuid::new_v4().to_string();
         let run_root = parent.join("full-sync-staging").join(&run_id);
-        fs::create_dir_all(run_root.join(BASE_SUBDIR))?;
         fs::create_dir_all(run_root.join(STAGING_SUBDIR))?;
         Ok(Self {
             run_root,
@@ -144,11 +142,6 @@ impl StagingRun {
     /// staging 子目录（Transfer 阶段写入远端变化对象）。
     pub fn staging_root(&self) -> PathBuf {
         self.run_root.join(STAGING_SUBDIR)
-    }
-
-    /// base 子目录（章节事务的历史基线视图；不再复制 live 整棵树）。
-    pub fn base_root(&self) -> PathBuf {
-        self.run_root.join(BASE_SUBDIR)
     }
 
     pub fn compute_commit_plan(

@@ -526,8 +526,7 @@ struct SyncChapterDecision {
     after_text_blob: Option<String>,
     /// `None` 表示提交前章节不存在（Create）。
     before: Option<ChapterVersion>,
-    /// 交给章节 journal 做 CAS 的期望版本。删除时来自共同基线（本地在同步后
-    /// 又编辑过就会在 journal 里变成冲突），其它情况等于 `before`。
+    /// 交给章节 journal 做 CAS 的期望版本。
     expected: Option<ChapterVersion>,
     after: ChapterVersion,
     /// Create 用的初始 meta 模板（含固定 object_generation）。
@@ -855,7 +854,6 @@ fn plan_chapter_decisions(
     use super::chapter_mutation_plan::{plan_synced_chapter_mutations, SyncedChapterMutation};
 
     let live_root = run.target_live_root();
-    let base_root = run.base_root();
     let app_data_root = run.app_data_root();
     let run_id = run.run_id();
     let project_id = live_root
@@ -873,7 +871,6 @@ fn plan_chapter_decisions(
     let mut handled = HashSet::new();
     for change in plan_synced_chapter_mutations(&project_id, content_actions)? {
         let chapter_root = chapter_project_root(live_root, &change.key);
-        let base_chapter_root = chapter_project_root(&base_root, &change.key);
         handled.insert(change.key.clone());
         let (source_device_id, occurred_at_ms) = chapter_sources
             .get(&(
@@ -885,112 +882,71 @@ fn plan_chapter_decisions(
             .unwrap_or_else(|| (String::new(), chrono::Utc::now().timestamp_millis()));
         let transaction_id = sync_chapter_transaction_id(run_id, &change.key);
 
-        if change.mutation == SyncedChapterMutation::Delete {
-            let base = crate::chapter::commit::read_chapter_state(
-                &base_chapter_root,
-                &change.key.volume_id,
-                &change.key.chapter_id,
-            );
-            let live = crate::chapter::commit::read_chapter_state_recovering(
-                &chapter_root,
-                guard,
-                &change.key.volume_id,
-                &change.key.chapter_id,
-            );
-            match (base, live) {
-                (
-                    Err(crate::error::Error::ChapterNotFound),
-                    Err(crate::error::Error::ChapterNotFound),
-                ) => {
-                    // base 与 live 都不存在：删除已幂等完成，不产生新决定。
-                    continue;
-                }
-                (Err(crate::error::Error::ChapterNotFound), Ok(_)) => {
-                    return Err(crate::error::Error::Other(format!(
-                        "sync delete chapter created after base: {}/{}",
-                        change.key.volume_id, change.key.chapter_id
-                    )));
-                }
-                (Ok((_, base_text, base_version)), Ok((_, live_text, live_version))) => {
-                    let expected = if base_version.object_generation.is_empty()
-                        || base_version.content_sha256.is_empty()
-                    {
-                        if base_text != live_text || base_version.revision != live_version.revision
-                        {
-                            return Err(crate::error::Error::Other(format!(
-                                "sync delete legacy base changed: {}/{}",
-                                change.key.volume_id, change.key.chapter_id
-                            )));
-                        }
-                        live_version.clone()
-                    } else {
-                        base_version
-                    };
-                    let after = ChapterVersion {
-                        object_generation: live_version.object_generation.clone(),
-                        revision: live_version.revision.saturating_add(1),
-                        content_sha256: sha256_text(""),
-                    };
-                    let before_text_blob = Some(write_material(
-                        decision_dir,
-                        live_text.as_bytes(),
-                    )?);
-                    let trash_path = app_data_root
-                        .join("sync/trash")
-                        .join(format!(
-                            "{}_{}_{}",
-                            chrono::Utc::now().timestamp_millis(),
-                            uuid::Uuid::new_v4(),
-                            change.key.chapter_id
-                        ))
-                        .to_string_lossy()
-                        .into_owned();
-                    decisions.push(SyncChapterDecision {
-                        key: change.key.clone(),
-                        conflict_copy: false,
-                        transaction_id,
-                        mutation: ChapterMutationKind::Delete,
-                        body_blob: None,
-                        before_text_blob,
-                        after_text_blob: None,
-                        before: Some(live_version),
-                        expected: Some(expected),
-                        after,
-                        meta_template: None,
-                        meta_title: None,
-                        meta_order: None,
-                        meta_note: None,
-                        event_id: Some(sync_chapter_event_id(
-                            run_id,
-                            &change.key,
-                            ChapterMutationKind::Delete,
-                        )),
-                        source_device_id,
-                        occurred_at_ms,
-                        deleted: true,
-                        app_data_root: Some(app_data_root.to_string_lossy().into_owned()),
-                        trash_path: Some(trash_path),
-                        base_content_blob: None,
-                        write_body: true,
-                        write_meta: true,
-                    });
-                }
-                (Ok(_), Err(crate::error::Error::ChapterNotFound)) => {
-                    // live 已被删除（可能是外部）；不再重复发布。
-                    continue;
-                }
-                (Err(error), _) => return Err(error),
-                (_, Err(error)) => return Err(error),
-            }
-            continue;
-        }
-
         let current = crate::chapter::commit::read_chapter_state_recovering(
             &chapter_root,
             guard,
             &change.key.volume_id,
             &change.key.chapter_id,
         );
+        if change.mutation == SyncedChapterMutation::Delete {
+            // 正文和 meta 已按共同基线完成删除裁决；冻结同一把锁内的
+            // 当前版本，供发布和恢复时做 CAS。
+            let (_, live_text, live_version) = match current {
+                Ok(state) => state,
+                Err(crate::error::Error::ChapterNotFound) => continue,
+                Err(error) => return Err(error),
+            };
+            let after = ChapterVersion {
+                object_generation: live_version.object_generation.clone(),
+                revision: live_version.revision.saturating_add(1),
+                content_sha256: sha256_text(""),
+            };
+            let before_text_blob = Some(write_material(
+                decision_dir,
+                live_text.as_bytes(),
+            )?);
+            let trash_path = app_data_root
+                .join("sync/trash")
+                .join(format!(
+                    "{}_{}_{}",
+                    chrono::Utc::now().timestamp_millis(),
+                    uuid::Uuid::new_v4(),
+                    change.key.chapter_id
+                ))
+                .to_string_lossy()
+                .into_owned();
+            decisions.push(SyncChapterDecision {
+                key: change.key.clone(),
+                conflict_copy: false,
+                transaction_id,
+                mutation: ChapterMutationKind::Delete,
+                body_blob: None,
+                before_text_blob,
+                after_text_blob: None,
+                before: Some(live_version.clone()),
+                expected: Some(live_version),
+                after,
+                meta_template: None,
+                meta_title: None,
+                meta_order: None,
+                meta_note: None,
+                event_id: Some(sync_chapter_event_id(
+                    run_id,
+                    &change.key,
+                    ChapterMutationKind::Delete,
+                )),
+                source_device_id,
+                occurred_at_ms,
+                deleted: true,
+                app_data_root: Some(app_data_root.to_string_lossy().into_owned()),
+                trash_path: Some(trash_path),
+                base_content_blob: None,
+                write_body: true,
+                write_meta: true,
+            });
+            continue;
+        }
+
         match current {
             Ok((meta, current_text, current_version)) => {
                 let body = match change.mutation {
@@ -2893,6 +2849,73 @@ pub(crate) fn target_commit_mode(status: &crate::sync::SyncStatus) -> TargetComm
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_deletes_unchanged_chapter_but_preserves_edits_to_either_file() {
+        for edited in [None, Some("chapter.md"), Some("chapter.meta.json")] {
+            let app = tempfile::tempdir().unwrap();
+            let project = app.path().join("projects/p1");
+            let chapter = crate::chapter::create_chapter(&project, "v1", "测试章节").unwrap();
+            crate::chapter::save_chapter(&project, "v1", &chapter.id, "同步过的正文").unwrap();
+            let chapter_dir = format!("volumes/v1/chapters/{}", chapter.id);
+            let mut state = crate::sync::SyncService::load_sync_state(&project).unwrap();
+            for name in ["chapter.md", "chapter.meta.json"] {
+                let path = format!("{chapter_dir}/{name}");
+                let bytes = std::fs::read(project.join(&path)).unwrap();
+                state
+                    .known_files
+                    .insert(path, crate::sync::hash::content_md5(&bytes));
+            }
+            crate::sync::SyncService::save_sync_state(&project, &state).unwrap();
+            match edited {
+                Some("chapter.md") => {
+                    std::fs::write(project.join(&chapter_dir).join("chapter.md"), "离线编辑")
+                        .unwrap();
+                }
+                Some("chapter.meta.json") => {
+                    crate::chapter::rename_chapter(&project, "v1", &chapter.id, "离线改名")
+                        .unwrap();
+                }
+                _ => {}
+            }
+
+            let run = StagingRun::create(app.path(), project.clone()).unwrap();
+            let manifest = run.staging_root().join(crate::sync::lww::SYNC_MANIFEST_PATH);
+            crate::storage::atomic_write_bytes(&manifest, br#"{"files":[]}"#).unwrap();
+            let target = TargetSyncResult {
+                target_kind: "project".to_string(),
+                project_id: Some("p1".to_string()),
+                remote_prefix: "projects/p1".to_string(),
+                group_id: None,
+                failure_path: None,
+                failure_phase: None,
+                result: crate::sync::types::SyncResult::success(),
+            };
+            let commit = commit_single_target_staging(&run, &target, "delete-test");
+            assert!(matches!(commit.result, TargetCommitResult::Ok));
+            if let Some(name) = edited {
+                for file in ["chapter.md", "chapter.meta.json"] {
+                    assert!(project.join(&chapter_dir).join(file).is_file());
+                }
+                assert!(commit.chapter_changes.is_empty());
+                assert!(commit.conflicts.unwrap().iter().any(|conflict| {
+                    conflict.kind == SyncConflictKind::RemoteDeleted
+                        && Path::new(&conflict.local_path).ends_with(name)
+                }));
+            } else {
+                assert!(!project.join(&chapter_dir).exists());
+                assert_eq!(commit.chapter_changes.len(), 1);
+                assert!(commit.chapter_changes[0].deleted);
+                for file in ["chapter.md", "chapter.meta.json"] {
+                    let relative = Path::new(&chapter_dir).join(file);
+                    assert!(commit
+                        .committed_paths
+                        .iter()
+                        .any(|path| path.deleted && path.path.ends_with(&relative)));
+                }
+            }
+        }
+    }
 
     #[test]
     fn sync_updates_and_clears_note_without_changing_body() {
