@@ -668,13 +668,11 @@ Item {
         }
         if (!ok)
             return false
-        // 新实例已经写入 Core；走 GraphController 已有的增量读取入口，
-        // 不销毁并重建整个 Scene，避免插入一个素材也触发全量委托创建。
+        // 实例落盘后立即更新活动画布和目录，不等工作区事件轮询。
         var scene = activeScene()
-        if (scene && scene.graphController)
-            scene.graphController.loadGraph(true)
-        else
-            treeStructureChanged()
+        if (scene)
+            scene.reloadActiveGraph(true)
+        treeStructureChanged()
         return true
     }
 

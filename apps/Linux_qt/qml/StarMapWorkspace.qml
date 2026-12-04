@@ -749,18 +749,12 @@ Item {
                     width: canvas.interactiveWidth
                     keys: ["application/x-sujian-starmap-asset"]
                     onDropped: function(drop) {
-                        var payload = {}
-                        try {
-                            payload = JSON.parse(String(drop.getDataAsString(
-                                        "application/x-sujian-starmap-asset") || "{}"))
-                        } catch (e) {
-                            return
-                        }
-                        if (payload && payload.assetId) {
-                            canvas.insertLibraryAssetAtScreen(String(payload.kind || "node"),
+                        var payload = drop.source ? drop.source.starmapAssetPayload : null
+                        if (payload && payload.assetId
+                                && canvas.insertLibraryAssetAtScreen(String(payload.kind || "node"),
                                                               String(payload.assetId),
-                                                              drop.x, drop.y)
-                            navigationTree.reload()
+                                                              drop.x, drop.y)) {
+                            drop.accept(Qt.CopyAction)
                         }
                     }
                 }
