@@ -666,6 +666,9 @@ pub mod qobject {
         fn delete_link_json(&self, project_id: QString, link_id: QString) -> QString;
 
         #[qinvokable]
+        fn annotation_reference_titles_json(&self, references_json: QString) -> QString;
+
+        #[qinvokable]
         fn resolve_link_json(&self, target_json: QString) -> QString;
 
         #[qinvokable]
@@ -1025,6 +1028,15 @@ impl AnnotationBackendRust {
     fn delete_link_json(&self, project_id: QString, link_id: QString) -> QString {
         let (project_id, link_id) = (project_id.to_string(), link_id.to_string());
         self.execute(|api| api.delete_link(project_id.clone(), link_id.clone()))
+    }
+
+    fn annotation_reference_titles_json(&self, references_json: QString) -> QString {
+        match Self::decode::<Vec<Option<AnnotationObjectRefDto>>>(&references_json, "references") {
+            Ok(references) => self.execute(|api| api.annotation_reference_titles(references)),
+            Err(error) => ResultEnvelope::<serde_json::Value>::error(error)
+                .to_json_string()
+                .into(),
+        }
     }
 
     fn resolve_link_json(&self, target_json: QString) -> QString {
@@ -1609,6 +1621,13 @@ impl qobject::AnnotationBackend {
         to_qstring(
             self.rust()
                 .delete_link_json(from_qstring(project_id), from_qstring(link_id)),
+        )
+    }
+
+    fn annotation_reference_titles_json(&self, references_json: qobject::QString) -> qobject::QString {
+        to_qstring(
+            self.rust()
+                .annotation_reference_titles_json(from_qstring(references_json)),
         )
     }
 

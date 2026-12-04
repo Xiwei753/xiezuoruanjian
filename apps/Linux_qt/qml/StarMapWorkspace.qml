@@ -473,6 +473,7 @@ Item {
         if (!finishTreeMutation(raw, qsTr("重命名星图对象失败")))
             return
         navigationTree.reload()
+        starMapTools.refreshReferenceTitles()
     }
 
     function deleteTreeRow(rowInfo) {
@@ -678,7 +679,10 @@ Item {
                     onRouteChanged: function(rootStarmapId, segmentsJson, routeKey) {
                         root.syncTreeRoute(rootStarmapId, segmentsJson, routeKey)
                     }
-                    onTreeStructureChanged: navigationTree.reload()
+                    onTreeStructureChanged: {
+                        navigationTree.reload()
+                        Qt.callLater(starMapTools.refreshReferenceTitles)
+                    }
                     canvasBackgroundColor: Kirigami.Theme.backgroundColor
                     starmapId: root.starmapId
                     starmapBackendRef: root.starmapBackendRef

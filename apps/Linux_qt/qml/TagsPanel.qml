@@ -30,6 +30,7 @@ Rectangle {
     property string activeEntryId: ""
     property var outgoingLinks: []
     property var backlinks: []
+    property var referenceTitles: []
     property string errorText: ""
     property bool busy: false
 
@@ -102,6 +103,7 @@ Rectangle {
             boundTagIds = []
             outgoingLinks = []
             backlinks = []
+            referenceTitles = []
             return
         }
         busy = true
@@ -114,6 +116,7 @@ Rectangle {
             draftTagIds = []
             outgoingLinks = []
             backlinks = []
+            referenceTitles = []
             busy = false
             return
         }
@@ -133,7 +136,19 @@ Rectangle {
         var backlinkData = parseData(annotationBackendRef.find_backlinks_json(
             JSON.stringify({ objectRef: targetRef })))
         if (backlinkData !== null) backlinks = backlinkData
+        refreshReferenceTitles()
         busy = false
+    }
+
+    function refreshReferenceTitles() {
+        if (!visible) return
+        var references = outgoingLinks.map(function(link) { return link.target.objectRef || null })
+                .concat(backlinks.map(function(link) { return link.source || null }))
+        var envelope = annotationBackendRef && references.length
+                ? JSON.parse(annotationBackendRef.annotation_reference_titles_json(
+                                 JSON.stringify(references))) : null
+        // 展示名称获取失败不影响标签或链接操作，也不把内部 ID 当标题。
+        referenceTitles = envelope && envelope.success === true ? envelope.data : []
     }
 
     function containsId(list, id) {
@@ -262,17 +277,14 @@ Rectangle {
             starMap: qsTr("星图"), nodeAsset: qsTr("星图节点"),
             nodeInstance: qsTr("星图节点实例"), embedInstance: qsTr("子星图"),
             starMapNode: qsTr("星图节点"),
-            starMapEmbed: qsTr("子星图")
+            starMapEmbed: qsTr("子星图"), canvasAnchor: qsTr("星图连接点")
         })
-        return labels[kind] || String(kind || qsTr("引用"))
+        return labels[kind] || qsTr("引用")
     }
 
-    function linkTargetLabel(link) {
-        if (!link || !link.target) return qsTr("引用")
-        var ref = link.target.objectRef || ({})
-        var kindLabel = objectRefKindLabel(ref.kind)
-        var targetName = String(link.label || ref.objectId || "")
-        return targetName ? kindLabel + " · " + targetName : kindLabel
+    function referenceLabel(ref, title) {
+        var kindLabel = objectRefKindLabel(ref ? ref.kind : "")
+        return title ? kindLabel + " · " + title : kindLabel
     }
 
     function openLink(link) {
@@ -307,6 +319,7 @@ Rectangle {
         selectionAnchorKey = ""; selectionAnchorRef = null
         Qt.callLater(refresh)
     }
+    onVisibleChanged: if (visible) Qt.callLater(refreshReferenceTitles)
     Component.onCompleted: refresh()
 
     // Issue #1050：右栏改为单一滚动区 + 内容驱动高度。外层 ScrollView 统一
@@ -449,10 +462,12 @@ Rectangle {
                     model: root.outgoingLinks
                     delegate: RowLayout {
                         required property var modelData
+                        required property int index
                         width: linkColumn.width
                         ItemDelegate {
                             Layout.fillWidth: true
-                            text: root.linkTargetLabel(modelData)
+                            text: root.referenceLabel(modelData.target.objectRef,
+                                modelData.label || root.referenceTitles[index])
                             icon.name: "go-jump"
                             onClicked: root.openLink(modelData)
                         }
@@ -488,11 +503,10 @@ Rectangle {
                     model: root.backlinks
                     delegate: ItemDelegate {
                         required property var modelData
+                        required property int index
                         width: backlinkColumn.width
-                        text: modelData.source
-                              ? root.objectRefKindLabel(modelData.source.kind) + " · "
-                                + String(modelData.source.objectId || "")
-                              : qsTr("来源")
+                        text: root.referenceLabel(modelData.source,
+                            root.referenceTitles[root.outgoingLinks.length + index])
                         icon.name: "go-jump"
                         onClicked: root.targetActivated({ objectRef: modelData.source })
                     }

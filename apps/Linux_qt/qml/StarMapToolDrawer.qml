@@ -39,6 +39,11 @@ Rectangle {
         tagsPanel.refresh()
     }
 
+    function refreshReferenceTitles() {
+        if (tagsPanel.visible)
+            tagsPanel.refreshReferenceTitles()
+    }
+
     visible: isOpen
     clip: true
     color: Kirigami.Theme.alternateBackgroundColor
