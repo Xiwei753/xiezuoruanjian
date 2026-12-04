@@ -370,28 +370,28 @@ Item {
             return false
         var objectId = String(pending.objectId || "")
         var kind = String(pending.kind || "")
-        var item = kind === "embed" ? scene.hitEmbed(objectId) : scene.hitNode(objectId)
-        if (!item) {
+        // 旧传送门在 Core 仍是节点，活动画布将它绘制为带前缀的 Embed。
+        var canvasKind = kind === "node" ? "node" : "embed"
+        var canvasId = kind === "portal" ? "legacy-portal:" + objectId : objectId
+        var center = scene.itemCenterScene(canvasKind, canvasId)
+        if (!center) {
             // Scene 已 ready 却找不到对象，说明目标已失效；结束等待并回报失败。
             pendingTreeReveal = null
             treeObjectRevealFinished(false, String(pending.objectKey || ""))
             return null
         }
-        if (kind === "embed")
-            scene.selectEmbed(objectId)
+        if (canvasKind === "embed")
+            scene.selectEmbed(canvasId)
         else
-            scene.selectNode(objectId)
-        var center = scene.itemCenterScene(kind === "embed" ? "embed" : "node", objectId)
-        if (center) {
-            applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
-                     finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
-        }
+            scene.selectNode(canvasId)
+        applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
+                 finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
         pendingTreeReveal = null
         treeObjectRevealFinished(true, String(pending.objectKey || ""))
         return true
     }
 
-    // Issue #1018：树中普通对象行定位。先进入该对象所在画布，再等待 Scene
+    // Issue #1018：树中对象行定位。先切到该对象所在画布，再等待 Scene
     // ready 后命中、选中并居中；不复用会强制回根图的 revealSearchTarget()。
     // 返回值只表示“已接受定位请求”，最终结果由 treeObjectRevealFinished 发出。
     function revealTreeObject(rootStarmapId, segmentsJson, kind, objectId, objectKey) {

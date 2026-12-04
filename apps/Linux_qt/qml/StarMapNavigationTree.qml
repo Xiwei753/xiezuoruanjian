@@ -10,7 +10,7 @@
 //   main.qml → StarMapWorkspace 逐层传入，本组件不再实例化 QML 模型类型。
 //
 // 身份：树行不是“文件系统目录”，而是 rootStarmapId + 完整 route segments。
-//   可导航行用 routeKey；普通节点没有可进入画布，用 objectKey 区分并定位。
+//   展开路径用 routeKey；节点和入口用 objectKey 区分并定位。
 //   同一个子星图通过不同 Embed / Portal 到达时拥有不同 routeKey，必须分别选中。
 //
 // 根与选中（Issue #1057）：
@@ -21,8 +21,8 @@
 //   - Workspace 的根绑定与 routeChanged 谁先到达都不会重复清空活动路径。
 //
 // 交互：
-//   - 单击可导航行：Workspace 让 Canvas 按该行的完整路由切换活动画布；
-//   - 单击普通节点：Workspace 让 Canvas 在当前画布命中、选中并居中该对象；
+//   - 单击根行：返回根画布；
+//   - 单击节点、子星图或传送门：在对象所在的画布选中并居中；
 //   - 展开箭头：只有 Embed / Portal 行可展开，第一次展开时才加载下一层；
 //   - 右键行：重命名 / 删除，交给 Workspace 复用 starmapBackend 的方法；
 //   - 顶部 +：在当前画布新建节点或子星图，不再创建独立根星图。
@@ -48,7 +48,7 @@ Rectangle {
     property string currentRootStarmapId: ""
     property string currentSegmentsJson: "[]"
     property string currentRouteKey: ""
-    // 当前选中的普通节点对象键；为空时按 routeKey 高亮可导航行。
+    // 当前选中的对象键；为空时按 routeKey 高亮当前画布。
     property string currentObjectKey: ""
     property var contextRow: null
     // 已经成功建出根行的根 ID；用于区分“首次/换根”与同一根普通刷新。
@@ -220,7 +220,7 @@ Rectangle {
             forceRootExpanded = root.workspaceRootStarmapId !== ""
                 && (root.workspaceRootStarmapId !== root.loadedRootStarmapId
                     || root.currentRouteKey === "")
-        // reload 前保存已加载分支的完整 routeKey 和当前普通节点对象键；
+        // reload 前保存已加载分支的完整 routeKey 和当前对象键；
         // 刷新后只恢复当前根下仍存在的路径，不把旧根的展开/选中带过来。
         var expandedKeys = forceRootExpanded ? [] : expandedRouteKeys()
         var selectedObjectKey = root.currentObjectKey
@@ -235,7 +235,7 @@ Rectangle {
             if (objectIndex >= 0) {
                 treeList.positionViewAtIndex(objectIndex, ListView.Center)
             } else if (root.currentObjectKey === selectedObjectKey) {
-                // Issue #1057：普通节点已不在当前树中，清掉失效 objectKey，
+                // Issue #1057：对象已不在当前树中，清掉失效 objectKey，
                 // 否则高亮会一直按它过滤而不回落到 routeKey。
                 root.currentObjectKey = ""
             }
@@ -282,12 +282,12 @@ Rectangle {
         var info = rowInfoOf(model)
         if (!info)
             return
-        if (info.rowKind === "node") {
-            if (info.objectKey === "" || info.nodeId === "")
+        if (info.rowKind !== "root") {
+            if (info.objectKey === "" || info.objectId === "")
                 return
             root.currentObjectKey = info.objectKey
             root.objectActivated(info.rootStarmapId, info.routeSegments,
-                                 "node", info.nodeId, info.objectKey)
+                                 info.rowKind, info.objectId, info.objectKey)
             return
         }
         if (info.routeKey === "")

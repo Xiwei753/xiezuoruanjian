@@ -300,14 +300,15 @@ QtObject {
                 return;
             graphData = cached.graph;
             _graphContentKey = cached.contentKey;
-            loadedStarmapId = starmapId;
-            loadedGraphKey = cached.contentKey;
             _sceneCacheDirty = true;
             var cachedBuildStarted = Date.now();
             buildModels(false);
             computeEdgeRenders(null);
             lastGraphLoadMs = 0;
             lastModelBuildMs = Date.now() - cachedBuildStarted;
+            // 活动画布以 loadedStarmapId 判定就绪；必须先建完可命中的模型。
+            loadedGraphKey = cached.contentKey;
+            loadedStarmapId = starmapId;
             graphChanged();
             return;
         }
@@ -335,8 +336,6 @@ QtObject {
                 graphDataCache[starmapId] = { graph: graph, contentKey: contentKey }
             _graphContentKey = contentKey;
             graphData = graph;
-            loadedStarmapId = starmapId;
-            loadedGraphKey = contentKey;
             _sceneCacheDirty = true;
             if (invalidatePreview === true)
                 invalidatePreviewCache();
@@ -346,6 +345,8 @@ QtObject {
             buildModels(false);
             computeEdgeRenders(null);
             lastModelBuildMs = Date.now() - buildStarted;
+            loadedGraphKey = contentKey;
+            loadedStarmapId = starmapId;
             console.debug("[starmap-perf] starmap=" + starmapId
                           + " revision=" + revision
                           + " graphLoadMs=" + lastGraphLoadMs

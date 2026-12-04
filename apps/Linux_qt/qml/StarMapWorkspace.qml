@@ -383,7 +383,7 @@ Item {
             return
         var treeRoot = String(rootStarmapId || canvas.currentRoute.rootStarmapId
                               || root.starmapId || "")
-        // 画布真正换路由时，旧的普通节点高亮已经不属于当前画布。
+        // 画布真正换路由时，旧对象高亮已经不属于当前画布。
         if (String(routeKey || "") !== String(navigationTree.currentRouteKey || ""))
             navigationTree.currentObjectKey = ""
         navigationTree.syncRoute(treeRoot, segmentsJson, routeKey)
@@ -397,7 +397,7 @@ Item {
         }
     }
 
-    // 普通节点行：先进入它所在的画布；Scene 尚未 ready 时先保留高亮，
+    // 节点或入口行：先切到它所在的画布；Scene 尚未 ready 时先保留高亮，
     // 最终定位结果由 Canvas.treeObjectRevealFinished 回传。
     function revealTreeObject(rootStarmapId, segmentsJson, kind, objectId, objectKey) {
         var accepted = canvas.revealTreeObject(rootStarmapId, segmentsJson, kind,
