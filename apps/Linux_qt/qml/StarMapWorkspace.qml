@@ -373,6 +373,13 @@ Item {
         return canvas.focusParentScene()
     }
 
+    // 根图已经可见时保留当前镜头；从子图跳回时恢复根图的镜头。
+    function revealRootStarmap(id) {
+        if (canvas.focusIsRoot && canvas.currentStarmapId === id)
+            return true
+        return canvas.navigateToTreeRoute(id, "[]", "")
+    }
+
     // Issue #982：全局搜索点击星图结果时定位到具体节点 / 边 / 嵌入。
     function revealSearchTarget(target) {
         return canvas.revealSearchTarget(target)

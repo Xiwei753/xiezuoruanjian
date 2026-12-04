@@ -901,6 +901,16 @@ Kirigami.ApplicationWindow {
         return false
     }
 
+    // 同一个根图 ID 不会触发根图变化信号，显式定位时由画布退出嵌套层。
+    function openRootStarmapTarget(id, title) {
+        var workspace = starmapWorkspaceLoader.item
+        if (appController.inStarmap && appController.starmapId === id
+                && workspace && !workspace.revealRootStarmap(id))
+            return false
+        appController.openRootStarmap(id, title)
+        return true
+    }
+
     function navigateAnnotationTarget(target) {
         if (!target) return false
         var ref = target.objectRef || target
@@ -986,8 +996,7 @@ Kirigami.ApplicationWindow {
             var envelope = appController.parseJson(starmapBackend.get_starmap_json(targetId),
                                                    qsTr("无法读取星图目标"))
             var meta = envelope && envelope.success === true ? envelope.data : null
-            appController.openRootStarmap(targetId, meta ? meta.title : qsTr("星图"))
-            return true
+            return window.openRootStarmapTarget(targetId, meta ? meta.title : qsTr("星图"))
         }
         if (ref.kind === "starMapNode" || ref.kind === "starMapEmbed") {
             if (!projectId || !ref.objectId) return false
@@ -1232,17 +1241,20 @@ Kirigami.ApplicationWindow {
         }
 
         if (target.starmapId) {
-            appController.openRootStarmap(
-                target.starmapId,
-                window.searchPathTail(result.path) || qsTr("星图")
-            )
+            var id = String(target.starmapId)
+            var title = window.searchPathTail(result.path) || qsTr("星图")
             if ((target.nodeId || target.edgeId || target.embedId
                     || target.linkId)
                     && result.scope !== "starmapTitle") {
+                appController.openRootStarmap(id, title)
                 // 不立即关闭浮层：等目标真正选中并居中后再关闭；
                 // 内部链接无法解析 owner 时保留搜索并提示，而不是只打开星图。
                 window.schedulePendingStarmapSearchTarget(target)
             } else {
+                if (!window.openRootStarmapTarget(id, title)) {
+                    globalSearchOverlay.showMessage(qsTr("无法打开该星图"))
+                    return false
+                }
                 globalSearchOverlay.close()
             }
             return true
