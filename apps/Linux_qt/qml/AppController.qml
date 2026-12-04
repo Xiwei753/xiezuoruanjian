@@ -20,6 +20,7 @@ QtObject {
     property var workspaceBackendRef: null
     property var projectBackendRef: null
     property var appBackendRef: null
+    property var starmapBackendRef: null
     property var appState: ({
         hasWorkspace: false,
         workspacePath: "",
@@ -190,11 +191,15 @@ QtObject {
                         controller.route = "hub";
                     }
                 } else if (route === "starmap" && navState.starmapId) {
-                    starmapId = navState.starmapId;
-                    starmapTitle = "";
-                    writingProjectId = "";
-                    writingProjectTitle = "";
-                    controller.route = "starmap";
+                    var result = starmapBackendRef
+                        ? JSON.parse(starmapBackendRef.get_starmap_json(navState.starmapId))
+                        : null;
+                    if (result && result.success === true && result.data) {
+                        controller.openRootStarmap(navState.starmapId, result.data.title);
+                    } else {
+                        // 上次的位置已无法打开，回星图列表，只更新界面导航。
+                        controller.openHub(1);
+                    }
                 } else {
                     controller.route = "hub";
                 }

@@ -1555,6 +1555,7 @@ Kirigami.ApplicationWindow {
         workspaceBackendRef: workspaceBackend
         projectBackendRef: projectBackend
         appBackendRef: appBackend
+        starmapBackendRef: starmapBackend
         onErrorRaised: function(message) {
             errorDialog.message = message;
             errorDialog.open();
