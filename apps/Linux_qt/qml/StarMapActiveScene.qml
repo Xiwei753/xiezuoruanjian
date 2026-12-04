@@ -1048,6 +1048,8 @@ Item {
             return false
         var delta = qtSceneDeltaToWorld(dxQtScene, dyQtScene)
         ic.updateMove(ic.moveX + delta.x, ic.moveY + delta.y)
+        // 等两个坐标都写完，再用同一份拖动位置更新连线。
+        refreshEdges()
         return true
     }
 
@@ -1282,8 +1284,6 @@ Item {
 
     Connections {
         target: scene.interactionController
-        function onMoveXChanged() { if (scene.currentMoveOverride()) scene.refreshEdges() }
-        function onMoveYChanged() { if (scene.currentMoveOverride()) scene.refreshEdges() }
         function onPointerModeChanged() { scene.refreshAllEdges() }
     }
 
