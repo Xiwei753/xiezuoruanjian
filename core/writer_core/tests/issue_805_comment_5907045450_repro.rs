@@ -23,14 +23,15 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tempfile::TempDir;
 use writer_core::starmap;
 use writer_core::starmap::semantic::{StarMapNodeContent, StarMapProvenance};
 use writer_core::starmap::store::StarMapStore;
 use writer_core::starmap::types::{StarMapNode, StarMapNodeDefinition, StarMapNodeKind};
-use writer_core::sync::{SyncScope, SyncService, SyncState};
+use writer_core::sync::types::{AppDataGroup, SyncTarget};
+use writer_core::sync::{SyncService, SyncState};
 
 // ---------------------------------------------------------------------------
 // 辅助
@@ -117,15 +118,7 @@ fn walk_dir(dir: &Path, base: &Path, out: &mut Vec<String>) {
             walk_dir(&path, base, out);
         } else {
             let rel = path.strip_prefix(base).unwrap();
-            // 统一用 '/' 作为分隔符，与 sync scanner 的 relative_path 一致。
-            let rel_str: PathBuf = rel
-                .components()
-                .map(|c| match c {
-                    std::path::Component::Normal(s) => s.to_os_string(),
-                    other => other.as_os_str().to_os_string(),
-                })
-                .collect();
-            out.push(rel_str.to_string_lossy().to_string());
+            out.push(rel.to_string_lossy().replace('\\', "/"));
         }
     }
 }
@@ -141,6 +134,8 @@ fn collect_starmap_sync_files(app_data_root: &Path, starmap_id: &str) -> Vec<Str
     if pkg_dir.exists() {
         walk_dir(&pkg_dir, app_data_root, &mut files);
     }
+    let group = AppDataGroup::Starmap(starmap_id.to_string());
+    files.retain(|path| SyncService::is_whitelisted_app_group_path(path, &group));
     files
 }
 
@@ -172,6 +167,9 @@ fn verify_issue_805_delete_starmap_tombstone_present_sync_ok() {
     persist_node_definition(&tmp, &node);
     store.upsert_node(node);
     store.flush().unwrap();
+    let graph_rel = format!("starmaps/{starmap_id}/graph.json");
+    assert!(app_data_root.join(&graph_rel).is_file());
+    let target = SyncTarget::app_data_group(AppDataGroup::Starmap(starmap_id.clone()));
 
     // 收集星图相关文件相对路径（meta + 对象文件）。
     let starmap_files = collect_starmap_sync_files(&app_data_root, &starmap_id);
@@ -196,7 +194,7 @@ fn verify_issue_805_delete_starmap_tombstone_present_sync_ok() {
             .insert(rel.clone(), "dummyhash000000000000000000000000".to_string());
         state.known_files_updated_at.insert(rel.clone(), 1000);
     }
-    SyncService::save_sync_state(&app_data_root, &state).unwrap();
+    SyncService::save_sync_state_for_target(&app_data_root, &target, &state).unwrap();
 
     // ── 3. 删除星图（走 WriterCoreApi::delete_starmap 完整事务） ──
     //   starmap_delete 的 plan/apply 已收窄为 pub(crate)，外部通过
@@ -208,6 +206,7 @@ fn verify_issue_805_delete_starmap_tombstone_present_sync_ok() {
     let projects_root = app_data_root.join("projects");
     let api = writer_core::api::WriterCoreApi::new(&app_data_root, &projects_root);
     api.delete_starmap(&starmap_id).unwrap();
+    assert!(!app_data_root.join(&graph_rel).exists());
 
     // 确认星图文件已从磁盘删除（移到 trash，原路径不存在）。
     for rel in &starmap_files {
@@ -222,6 +221,7 @@ fn verify_issue_805_delete_starmap_tombstone_present_sync_ok() {
     // ── 4. 断言 SyncState.tombstones 包含所有星图文件记录（修复证据） ──
     //    修复前这里缺失（bug 根因）。修复后 plan/apply 事务补齐 tombstone。
     let tombstone_paths = collect_tombstone_paths(&app_data_root);
+    assert!(!tombstone_paths.contains(&graph_rel));
     let missing_tombstones: Vec<_> = starmap_files
         .iter()
         .filter(|rel| !tombstone_paths.iter().any(|path| path == *rel))
@@ -241,14 +241,11 @@ fn verify_issue_805_delete_starmap_tombstone_present_sync_ok() {
     //    星图在 App scope 下同步（is_app_whitelisted_path 包含 starmaps/）。
     //    修复前：因 "known file missing + no SyncState tombstone" 返回 Err。
     //    修复后：tombstone 已补齐，返回 Ok。
-    let plan_result = SyncService::build_sync_plan(&app_data_root, SyncScope::App);
-
-    assert!(
-        plan_result.is_ok(),
-        "验证 #805 修复：build_sync_plan 应返回 Ok（tombstone 已补齐），\
-         实际 Err: {:?}",
-        plan_result.err()
-    );
+    let plan = SyncService::build_sync_plan_for_target(&app_data_root, &target).unwrap();
+    assert!(starmap_files
+        .iter()
+        .all(|path| plan.files_to_delete_remote.contains(path)));
+    assert!(!plan.files_to_delete_remote.contains(&graph_rel));
 
     // 保留 tmp 防止提前清理。
     drop(tmp);
@@ -271,6 +268,7 @@ fn verify_issue_805_delete_starmap_with_changes_tombstone_present_sync_ok() {
     persist_node_definition(&tmp, &node);
     store.upsert_node(node);
     store.flush().unwrap();
+    let target = SyncTarget::app_data_group(AppDataGroup::Starmap(starmap_id.clone()));
 
     let starmap_files = collect_starmap_sync_files(&app_data_root, &starmap_id);
     assert!(!starmap_files.is_empty());
@@ -286,7 +284,7 @@ fn verify_issue_805_delete_starmap_with_changes_tombstone_present_sync_ok() {
             .insert(rel.clone(), "dummyhash000000000000000000000000".to_string());
         state.known_files_updated_at.insert(rel.clone(), 1000);
     }
-    SyncService::save_sync_state(&app_data_root, &state).unwrap();
+    SyncService::save_sync_state_for_target(&app_data_root, &target, &state).unwrap();
 
     // 走 WriterCoreApi::delete_starmap 路径（完整 durable journal 事务）。
     //   starmap::delete_starmap_with_changes 已收窄为 pub(crate)，
@@ -314,7 +312,7 @@ fn verify_issue_805_delete_starmap_with_changes_tombstone_present_sync_ok() {
     );
 
     // 同步应成功。
-    let plan_result = SyncService::build_sync_plan(&app_data_root, SyncScope::App);
+    let plan_result = SyncService::build_sync_plan_for_target(&app_data_root, &target);
     assert!(
         plan_result.is_ok(),
         "验证 #805 修复（with_changes）：build_sync_plan 应返回 Ok，\
