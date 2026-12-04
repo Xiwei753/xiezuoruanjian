@@ -966,6 +966,7 @@ Item {
         title: qsTr("加入素材库失败")
         modal: true
         anchors.centerIn: Overlay.overlay
+        implicitWidth: 20 * Kirigami.Units.gridUnit
         standardButtons: Dialog.Ok
         contentItem: Label {
             text: qsTr("无法将该对象加入素材库。")
