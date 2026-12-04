@@ -211,7 +211,13 @@ cpp! {{
     class SujianObjectMaterial : public QSGMaterial
     {
     public:
-        SujianObjectMaterial() { setFlag(QSGMaterial::Blending); }
+        SujianObjectMaterial()
+        {
+            // 顶点着色器用同一世界坐标系下的 aPosition 和 aHalf 反推对象中心。
+            // Qt 合批时若只预变换 aPosition，预览圆点会被拉伸；保留完整变换，
+            // 让着色器在求完形状后统一投影。应用自己的对象批次仍然保留。
+            setFlag(QSGMaterial::Blending | QSGMaterial::RequiresFullMatrix);
+        }
 
         QColor fill;
         QColor border;

@@ -84,10 +84,10 @@ Item {
     property int previewRequestSerial: 0
 
     // ── Issue #949：过渡的显示层开关（不参与命中 / 业务状态）──
-    // detailReveal：0 时节点画成概览同款小圆点，1 时是当前层完整节点
-    //   （连线跟随同一几何、标题随后显现）。过渡期间只改显示，不改 authored
-    //   坐标、图关系、选中对象或碰撞算法。
+    // detailReveal 只用于淡入淡出。穿越圆内保持概览圆点，镜头接管后才显示完整卡片；
+    // 不按进度插值对象尺寸，也不改 authored 坐标、图关系或碰撞算法。
     property real detailReveal: 1.0
+    property bool overviewDotsOnly: false
     // interactive=false 时本层只是过渡期间的旧画面：不参与 inline-edit 汇总
     //   （命中 / 菜单 / 编辑都不走它）。
     property bool interactive: true
@@ -208,10 +208,6 @@ Item {
     readonly property real _textScale: Math.max(0.6, Math.min(8.0, _safeZoom))
     readonly property real _nodeTextMinScreenPx: 5
 
-    // Issue #949：概览圆点口径（与 StarMapSceneContent 的概览圆点同一公式），
-    // 展开进度 0 时活动画布的节点先以这个屏幕半径的圆点出现，逐步长成完整节点。
-    readonly property real _revealDotRadius:
-        Math.max(2, Math.min(6, Math.min(width, height) * 0.018))
     // 展开进度（夹取，显示层安全）。
     readonly property real _reveal: Math.max(0, Math.min(1, detailReveal))
 
@@ -1322,7 +1318,7 @@ Item {
 
     function cardInteriorFillsViewport() {
         if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
-                || scene.detailReveal !== 1 || scene.ringVisible
+                || scene.overviewDotsOnly || scene.ringVisible
                 || scene.editingNodeId !== "" || editOverlay._closingSnapshot
                 || (scene.interactionController && scene.interactionController.pointerMode === "move")
                 || !(scene.width > 0 && scene.height > 0)
@@ -1411,7 +1407,7 @@ Item {
             y: screenY - height / 2
             width: edgeLabelText.implicitWidth + 10
             height: edgeLabelText.implicitHeight + 4
-            visible: labelVisible && !scene.viewportCoveredByCard
+            visible: labelVisible && !scene.viewportCoveredByCard && !scene.overviewDotsOnly
             opacity: scene._reveal
             z: 0.5
 
@@ -1430,6 +1426,7 @@ Item {
                 text: edgeLabelItem.render.label || ""
                 color: scene._textPrimary
                 font.pointSize: scene.dt.fontSmPt * scene._textScale
+                renderType: Text.CurveRendering
             }
         }
     }
@@ -1462,7 +1459,7 @@ Item {
         z: 1
         nodesJson: graphController.objectNodesJson
         embedsJson: graphController.objectEmbedsJson
-        selectedKind: scene.selectionController
+        selectedKind: !scene.overviewDotsOnly && scene.selectionController
                 && scene.selectionController.scenePathKey === scene.scenePathKey
                 ? scene.selectionController.kind : ""
         selectedId: scene.selectionController
@@ -1486,19 +1483,19 @@ Item {
         panY: scene.panY
         anchorX: scene._worldAnchorX
         anchorY: scene._worldAnchorY
-        reveal: scene._reveal
-        revealDotRadiusPx: scene._revealDotRadius
+        reveal: scene.overviewDotsOnly ? 0 : 1
+        revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS
         cornerRadius: scene.dt.radiusSm
         visibleTextCount: scene._visibleTextInstances
-        nodeFillHex: String(scene._surfaceContainer)
-        nodeBorderHex: String(scene._border)
+        nodeFillHex: String(scene.overviewDotsOnly ? scene.dt.textSecondary : scene._surfaceContainer)
+        nodeBorderHex: String(scene.overviewDotsOnly ? scene.dt.textSecondary : scene._border)
         selectedBorderHex: String(scene._accent)
-        embedFillHex: String(scene.dt.surfaceContainerLow)
-        embedBorderHex: String(scene.dt.inverseSurface)
+        embedFillHex: String(scene.overviewDotsOnly ? scene._border : scene.dt.surfaceContainerLow)
+        embedBorderHex: String(scene.overviewDotsOnly ? scene._border : scene.dt.inverseSurface)
         nodeBorderPx: 1
         nodeSelectedBorderPx: 2
-        embedBorderPx: 2
-        embedSelectedBorderPx: 3
+        embedBorderPx: scene.overviewDotsOnly ? 1 : 2
+        embedSelectedBorderPx: scene.overviewDotsOnly ? 1 : 3
     }
 
     Item {
@@ -1574,7 +1571,7 @@ Item {
                 readonly property real bodyScreenPx:
                     StarMapNodeMetrics.BODY_FONT_SIZE * scene._safeZoom
                 readonly property bool textEligible:
-                    inViewport && scene.detailReveal > 0.6
+                    inViewport && !scene.overviewDotsOnly
                     && cardHeight * scene._safeZoom >= 18
                     && titleScreenPx >= scene._nodeTextMinScreenPx
                 readonly property bool bodyEligible:
@@ -1721,11 +1718,9 @@ Item {
             previewSnapshot: scene.previewSnapshots[embedData.targetStarmapId] || null
 
             readonly property real screenWidth:
-                _finiteProduct(embedData.width, scene._safeZoom) * scene._reveal
-                + scene._revealDotRadius * 2 * (1 - scene._reveal)
+                _finiteProduct(embedData.width, scene._safeZoom)
             readonly property real screenHeight:
-                _finiteProduct(embedData.height, scene._safeZoom) * scene._reveal
-                + scene._revealDotRadius * 2 * (1 - scene._reveal)
+                _finiteProduct(embedData.height, scene._safeZoom)
             readonly property real screenCenterX:
                 scene.worldToScreenX(_finiteSum(worldX, embedData.width / 2))
             readonly property real screenCenterY:
@@ -1743,7 +1738,7 @@ Item {
             y: screenTop
             width: screenWidth
             height: screenHeight
-            visible: inViewport
+            visible: inViewport && !scene.overviewDotsOnly
             z: 2
             // Issue #949：只有走过渡的那个入口按同一个展开进度继续画圆壳。
             revealProgress: embedData.instanceId === scene.transitionEmbedId
@@ -1802,22 +1797,13 @@ Item {
             if (!world)
                 return { x: 0, y: 0, width: 0, height: 0 }
             // 与节点 delegate 同一投影：先按真实 _safeZoom 得到 authored
-            // 卡片矩形，再用 reveal 圆点态收缩。编辑卡从真实左上角展开；
+            // 卡片矩形。编辑卡从真实左上角展开；
             // 镜头平移后同一 world 锚点会重新投影，不能用视口交集伪造锚点。
             var full = scene.projectWorldRect(world.x, world.y,
                                               world.width, world.height)
             if (!full)
                 return { x: 0, y: 0, width: 0, height: 0 }
-            var projectedWidth = full.width * scene._reveal
-                    + scene._revealDotRadius * 2 * (1 - scene._reveal)
-            var projectedHeight = full.height * scene._reveal
-                    + scene._revealDotRadius * 2 * (1 - scene._reveal)
-            return {
-                x: full.x + (full.width - projectedWidth) / 2,
-                y: full.y + (full.height - projectedHeight) / 2,
-                width: projectedWidth,
-                height: projectedHeight
-            }
+            return full
         }
         readonly property var _nodeRect: nodeRectNow()
 

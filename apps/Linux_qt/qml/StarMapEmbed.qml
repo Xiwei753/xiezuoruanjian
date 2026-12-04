@@ -128,6 +128,7 @@ Item {
         text: root.label
         color: root._textPrimary
         font.pointSize: root.dt.fontSmPt
+        renderType: Text.CurveRendering
         wrapMode: Text.NoWrap
         elide: Text.ElideRight
         horizontalAlignment: Text.AlignHCenter

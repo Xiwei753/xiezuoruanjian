@@ -19,6 +19,9 @@
 
 .pragma library
 
+// 概览和穿越圆内统一使用 Qt Quick 逻辑屏幕像素，不跟相机缩放。
+var OVERVIEW_DOT_RADIUS = 3
+
 // ── 卡片口径（world px）──
 var CARD_WIDTH = 220
 var MIN_HEIGHT = 64
