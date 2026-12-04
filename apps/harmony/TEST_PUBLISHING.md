@@ -12,3 +12,9 @@ GitHub Actions 工作流：`.github/workflows/harmony_test_publish.yml`。
 华为相关接口：`/publish/v3/version/brief-info/list`、`/publish/v3/app-info`、`/publish/v3/version/on-shelf/cancel`、`/publish/v2/test/version/stop`、`/publish/v2/test/app/version`（DELETE）、`/publish/v2/test/app/version/submit`。
 
 > 注意：编译与签名通过不等于华为审核通过。只有日志出现 `Submitted test version for review` 才代表华为已接受送审请求；审核结果以 AGC 后台为准。
+
+## Linux 本地送审
+
+先按 [构建说明](README.md) 初始化本机 `build-profile.json5`，为 `default` 配置可用的 release 签名。AGC 可用服务账号（`AGC_AUTH_MODE=service_account`，`AGC_SA_CREDENTIALS` 指向仓库外的凭据文件），或用 API Client（`AGC_CLIENT_ID` 与 `AGC_CLIENT_SECRET`）。有多个邀请测试群组时，另指定 `AGC_TEST_GROUP_ID`。签名材料和凭据不入库。
+
+从仓库根目录运行 `python3 tools/publish_harmony_test.py --help` 只查看参数；确认要送审时再运行 `./tools/publish_harmony_test.sh`。已经签好名的 APP 可以通过 `--app` 传入。
