@@ -1116,8 +1116,8 @@ export struct SujianEditor {
 
   // 拖动才开始追踪；已有拖动在抬起后继续跟随惯性。点按走普通光标动画。
   private onEditorTouch(event: TouchEvent): void {
-    if (event.type === TouchType.Move ||
-      (this.scrollCaretTracking && (event.type === TouchType.Up || event.type === TouchType.Cancel))) {
+    if (this.scrollCaretTracking &&
+      (event.type === TouchType.Move || event.type === TouchType.Up || event.type === TouchType.Cancel)) {
       this.startScrollCaretTracking()
     }
     if (event.type === TouchType.Down || event.type === TouchType.Move ||
@@ -1371,8 +1371,13 @@ export struct SujianEditor {
           this.invalidateViewportLayoutCache()
           this.scheduleViewportPublish()
         })
-        // 滚动/拖选会移动原生视口但不会改变选区：触摸期开始逐帧追踪，
-        // 抬起后由同一追踪继续覆盖原生惯性滚动，避免浮层停在松手前的坐标。
+        .onGestureRecognizerJudgeBegin((_event: BaseGestureEvent, recognizer: GestureRecognizer): GestureJudgeResult => {
+          // 只旁听系统的滑动识别；原始 Move 也可能只是点按时的抖动。
+          if (recognizer.isBuiltIn() && recognizer.getType() === GestureControl.GestureType.PAN_GESTURE) {
+            this.startScrollCaretTracking()
+          }
+          return GestureJudgeResult.CONTINUE
+        })
         .onTouch((event: TouchEvent): void => {
           this.onEditorTouch(event)
         })
