@@ -41,7 +41,7 @@ Item {
         runtimeBackendRef ? runtimeBackendRef.conversations_json : "[]", [])
     readonly property var messages: buildMessages(conversation)
     property string displayedConversationId: ""
-    property bool followEndScheduled: false
+    property bool followingEnd: true
     readonly property var permission: parseJson(
         runtimeBackendRef ? runtimeBackendRef.permission_json : "null", null)
     readonly property var mcpStatus: parseJson(
@@ -463,8 +463,12 @@ Item {
             return
         const conversationId = conversation ? String(conversation.id || "") : ""
         const switched = conversationId !== displayedConversationId
-        const followEnd = switched || messageRows.count === 0
-            || (!messageList.moving && (followEndScheduled || messageList.atYEnd))
+        if (switched) {
+            messageList.cancelFlick()
+            followingEnd = true
+        } else if (!messageList.moving && messageList.atYEnd) {
+            followingEnd = true
+        }
         displayedConversationId = conversationId
 
         // 保留未变的历史行：流式更新通常只修改当前轮次，不替换整个列表。
@@ -492,17 +496,13 @@ Item {
             messageRows.append(messages[i])
             changed = true
         }
-        if (changed && followEnd && messageRows.count > 0) {
-            followEndScheduled = true
+        if (changed && followingEnd)
             Qt.callLater(finishFollowingEnd)
-        }
     }
 
     function finishFollowingEnd() {
-        if (!followEndScheduled)
-            return
-        followEndScheduled = false
-        messageList.positionViewAtEnd()
+        if (followingEnd && !messageList.moving && messageRows.count > 0 && !messageList.atYEnd)
+            messageList.positionViewAtEnd()
     }
 
     ColumnLayout {
@@ -517,7 +517,22 @@ Item {
             clip: true
             spacing: Kirigami.Units.smallSpacing
             model: ListModel { id: messageRows }
-            onMovementStarted: root.followEndScheduled = false
+            // Streamed rows can grow during a later ListView layout pass.
+            // Keep following across those passes until the reader scrolls away.
+            onContentHeightChanged: if (root.followingEnd) Qt.callLater(root.finishFollowingEnd)
+            onHeightChanged: if (root.followingEnd) Qt.callLater(root.finishFollowingEnd)
+            onMovementStarted: root.followingEnd = false
+            onMovementEnded: root.followingEnd = atYEnd
+            WheelHandler {
+                target: null
+                blocking: false
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: function(event) {
+                    if (event.angleDelta.y > 0 || event.pixelDelta.y > 0)
+                        root.followingEnd = false
+                    event.accepted = false
+                }
+            }
             // 桌面鼠标左键不拖页面，保留滚轮滚动（Issue #782）。
             Component.onCompleted: {
                 if (contentItem)
