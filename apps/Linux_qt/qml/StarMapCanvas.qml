@@ -466,10 +466,12 @@ Item {
             }
         }
         var oldRouteKey = String(canvasArea.routeKey || "")
-        if (targetKey === oldRouteKey && currentStarmapId !== "")
-            return true
         if (!commitPendingNodeEditBeforeNavigation())
             return false
+        if (targetKey === oldRouteKey && currentStarmapId !== "") {
+            routeError = ""
+            return true
+        }
         settleViewportMotion()
         // Issue #1035：离开当前 route 前只记录一次真实镜头，替代原先相机属性
         // 每帧写回 cameraStack 的监听器。

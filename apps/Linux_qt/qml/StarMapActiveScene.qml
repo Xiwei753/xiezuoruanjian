@@ -1788,7 +1788,7 @@ Item {
         readonly property var editingNode: {
             if (scene.editingNodeId === "")
                 return null
-            return scene.graphController.getNode(scene.editingNodeId)
+            return graphController.getNode(scene.editingNodeId)
                     || scene.editingNodeSnapshot
         }
         readonly property real _margin: 12
@@ -1927,7 +1927,7 @@ Item {
             if (scene.editingNodeId === "")
                 return
             var nodeId = scene.editingNodeId
-            var currentNode = scene.graphController.getNode(nodeId)
+            var currentNode = graphController.getNode(nodeId)
             if (!currentNode) {
                 scene.finishActiveNodeEdit()
                 return
@@ -2146,7 +2146,7 @@ Item {
                 titleInput.forceActiveFocus()
                 return false
             }
-            var node = scene.graphController.getNode(scene.editingNodeId)
+            var node = graphController.getNode(scene.editingNodeId)
             if (!node) {
                 scene.logInteraction("node_edit_commit", "node", scene.editingNodeId, {
                     "success": true, "reason": "node_removed",
