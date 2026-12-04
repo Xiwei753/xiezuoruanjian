@@ -247,6 +247,7 @@ impl super::WriterCore {
                         crate::sync::types::SyncConflictKind::RemoteDeleted => "remote_deleted",
                     };
                     entries.push(crate::api::AllSyncConflictEntryDto {
+                        conflict_revision: c.revision_token(),
                         project_id: String::new(),
                         project_title: String::new(),
                         path: c.local_path,
@@ -282,6 +283,7 @@ impl super::WriterCore {
                     crate::sync::types::SyncConflictKind::RemoteDeleted => "remote_deleted",
                 };
                 entries.push(crate::api::AllSyncConflictEntryDto {
+                    conflict_revision: c.revision_token(),
                     project_id: project.id.clone(),
                     project_title: project.title.clone(),
                     path: c.local_path,

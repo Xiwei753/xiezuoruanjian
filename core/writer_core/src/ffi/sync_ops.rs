@@ -830,18 +830,39 @@ pub unsafe extern "C" fn writer_core_resolve_sync_conflict(
             "project_id is required for target_kind \"project\"",
         );
     }
+    // 鸿蒙面板的章节合并决议复用同一个字符串参数（不改变 C ABI）。
+    if decision_str.starts_with('{') {
+        #[derive(serde::Deserialize)]
+        #[serde(tag = "kind")]
+        enum MergeDecision {
+            #[serde(rename = "merge_chapter")]
+            Chapter {
+                #[serde(rename = "mergeToken")]
+                merge_token: String,
+                content: String,
+            },
+        }
+        let (Ok(MergeDecision::Chapter { merge_token, content }), "project", Some(project_id)) = (
+            serde_json::from_str(&decision_str),
+            target_kind_str.as_str(),
+            project_id_str.as_deref(),
+        )
+        else {
+            return err_json("INVALID_ARGUMENT", "invalid chapter merge decision");
+        };
+        return match with_app_service(|svc| {
+            Ok(svc.merge_sync_chapter_conflict(project_id, &path_str, &merge_token, &content))
+        }) {
+            Ok(Ok(applied)) => ok_json(applied),
+            Ok(Err(e)) => err_json(e.code(), "could not save chapter merge"),
+            Err(e) => err_json("SYNC_CONFLICT", &e),
+        };
+    }
     let decision_kind = match decision_str.as_str() {
         "keep_local" => SyncConflictDecision::KeepLocal,
         "take_remote" => SyncConflictDecision::TakeRemote,
         "mark_merged" => SyncConflictDecision::MarkMerged,
-        other => {
-            return err_json(
-                "INVALID_ARGUMENT",
-                &format!(
-                    "Invalid decision '{other}': expected keep_local | take_remote | mark_merged"
-                ),
-            )
-        }
+        _ => return err_json("INVALID_ARGUMENT", "invalid conflict decision"),
     };
     match with_app_service(|svc| {
         let applied = match decision_kind {

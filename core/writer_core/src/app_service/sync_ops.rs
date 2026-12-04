@@ -179,6 +179,17 @@ impl super::WriterAppService {
             .resolve_conflict_mark_merged(&target_kind, project_id.as_deref(), &path)
     }
 
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn merge_sync_chapter_conflict(
+        &self,
+        project_id: &str,
+        path: &str,
+        expected_token: &str,
+        content: &str,
+    ) -> Result<bool, WriterError> {
+        self.api.merge_sync_chapter_conflict(project_id, path, expected_token, content)
+    }
+
     /// 加载冲突预览 — 返回本地/远端内容供平台层展示。
     pub fn load_sync_conflict_preview(
         &self,

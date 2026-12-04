@@ -201,6 +201,7 @@ export interface AllSyncConflictEntry {
   path: string
   kind: string
   createdAt: number
+  conflictRevision: string
   targetKind: string
 }
 
@@ -210,6 +211,8 @@ export interface SyncConflictPreview {
   path: string
   kind: string
   createdAt: number
+  conflictRevision: string
+  mergeToken: string | null
   localContent: string
   remoteContent: string | null
   remoteDeleted: boolean

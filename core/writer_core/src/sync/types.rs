@@ -813,6 +813,23 @@ pub struct SyncConflict {
     pub remote_graph_snapshot_dir: Option<String>,
 }
 
+impl SyncConflict {
+    /// 供面板区分同一路径上的多次冲突；不把内部哈希或快照路径交给 UI 展示。
+    pub(crate) fn revision_token(&self) -> String {
+        crate::chapter::content_sha256(&format!(
+            "{:?}",
+            (
+                self.kind,
+                self.created_at,
+                &self.local_hash,
+                &self.remote_hash,
+                &self.base_hash,
+                &self.remote_path,
+            )
+        ))
+    }
+}
+
 /// 跨作品冲突记录 — 全局冲突查询返回的扁平结构。
 ///
 /// 每条记录是一个未解决冲突，附带所属作品的 id 和 title。
@@ -835,6 +852,7 @@ pub struct SyncConflictPreview {
     pub path: String,
     pub kind: SyncConflictKind,
     pub created_at: i64,
+    pub(crate) conflict_revision: String,
     pub local_content: String,
     pub remote_content: Option<String>,
     pub remote_deleted: bool,

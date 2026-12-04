@@ -12,7 +12,7 @@
 import hilog from '@ohos.hilog'
 import { getBridge } from '../../../app/AppContext'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
-import { ChapterMeta, ChapterSaveReceipt, ProjectTree, VolumeTree } from '../../../corebridge/dto/ProjectDtos'
+import { ChapterMeta, ProjectTree, VolumeTree } from '../../../corebridge/dto/ProjectDtos'
 import { StarMapMeta } from '../../../corebridge/dto/StarMapDtos'
 import { AllSyncConflictEntry, SyncConflictPreview } from '../../../corebridge/dto/SyncDtos'
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
@@ -23,20 +23,15 @@ const TAG = 'SyncConflictViewModel'
 const DOMAIN = 0x0000
 
 /** 冲突解决动作线格式，与 Core FFI 的 decision 参数一致。 */
-export type SyncConflictDecision = 'keep_local' | 'take_remote' | 'mark_merged'
+export type SyncConflictDecision = 'keep_local' | 'take_remote'
 
 /** 兼容 `string` / `string | null` 两种 DTO 字段类型：只做展示，不改写数据。 */
 function safeDisplayText(value: string | null): string {
   return value === null ? '' : value
 }
 
-/** 双方内容是否存在（参数保持 `string | null`，兼容 DTO 字段可空/不可空两种声明）。 */
-function hasTextContent(value: string | null): boolean {
-  return value !== null
-}
-
-/** Core 冲突条目的稳定身份；同一个冲突在多次 Core 拉取之间保持不变。 */
-function conflictKeyOfEntry(entry: AllSyncConflictEntry): string {
+/** 冲突对象路径，用于将新冲突与该路径上仍在编辑的旧稿关联。 */
+function conflictPathKey(entry: AllSyncConflictEntry): string {
   return `${entry.targetKind}|${safeDisplayText(entry.projectId)}|${entry.path}`
 }
 
@@ -74,6 +69,7 @@ export class SyncConflictItemState {
   path: string
   kind: string
   createdAt: number
+  conflictRevision: string
 
   @Trace displayName: string = ''
   @Trace expanded: boolean = false
@@ -87,6 +83,7 @@ export class SyncConflictItemState {
   @Trace mergeEditing: boolean = false
   @Trace mergeDraft: string = ''
   @Trace mergeSaving: boolean = false
+  @Trace mergeStale: boolean = false
 
   constructor(entry: AllSyncConflictEntry) {
     this.targetKind = entry.targetKind
@@ -96,11 +93,16 @@ export class SyncConflictItemState {
     this.path = entry.path
     this.kind = entry.kind
     this.createdAt = entry.createdAt
+    this.conflictRevision = entry.conflictRevision
   }
 
-  /** 与 conflictKeyOfEntry 同口径，用于刷新时复用已有条目状态。 */
-  key(): string {
+  pathKey(): string {
     return `${this.targetKind}|${this.projectId}|${this.path}`
+  }
+
+  /** 同一路径上的新冲突不复用旧的预览组件。 */
+  key(): string {
+    return `${this.pathKey()}|${this.conflictRevision}`
   }
 
   /** 解决/预览接口的 projectId 参数：app target 传 null。 */
@@ -119,21 +121,11 @@ export class SyncConflictItemState {
   }
 
   /**
-   * 面板内"合并"可用：章节正文冲突、预览已加载、远端未被删除。
-   * 至少一侧有内容（本地内容优先）才能作为合并草稿；真正写盘与清冲突在 saveMerged。
+   * Core 仅为可合并的正文预览签发凭据，旧稿只能复制。
    */
   canMergeInPanel(): boolean {
     const current: SyncConflictPreview | null = this.preview
-    if (current === null) {
-      return false
-    }
-    if (current.remoteDeleted) {
-      return false
-    }
-    if (this.resolveChapterId() === null) {
-      return false
-    }
-    return hasTextContent(current.localContent) || hasTextContent(current.remoteContent)
+    return current !== null && current.mergeToken !== null && !this.mergeStale
   }
 }
 
@@ -148,6 +140,7 @@ export class SyncConflictViewModel {
 
   /** Core 全局冲突列表的 UI 状态；每次操作后整体从 Core 重新构建。 */
   @Trace items: SyncConflictItemState[] = []
+  @Trace remainingCount: number = 0
   @Trace isLoading: boolean = false
   @Trace isResolving: boolean = false
   @Trace listErrorCode: string = ''
@@ -181,19 +174,32 @@ export class SyncConflictViewModel {
         return
       }
 
-      const previous: SyncConflictItemState[] = this.items
+      const previous: Map<string, SyncConflictItemState> = new Map()
+      for (const item of this.items) {
+        previous.set(item.pathKey(), item)
+      }
       const next: SyncConflictItemState[] = []
       for (const entry of result.data) {
-        const key: string = conflictKeyOfEntry(entry)
-        let reused: SyncConflictItemState | null = null
-        for (const old of previous) {
-          if (old.key() === key) {
-            reused = old
-            break
+        const key: string = conflictPathKey(entry)
+        const old: SyncConflictItemState | undefined = previous.get(key)
+        previous.delete(key)
+        if (old !== undefined && (old.conflictRevision === entry.conflictRevision || old.mergeEditing)) {
+          if (old.conflictRevision !== entry.conflictRevision) {
+            old.mergeStale = true
           }
+          next.push(old)
+        } else {
+          next.push(new SyncConflictItemState(entry))
         }
-        next.push(reused !== null ? reused : new SyncConflictItemState(entry))
       }
+      // 被别处解决的条目只保留正在编辑的旧草稿，方便复制；不计入剩余冲突。
+      for (const old of previous.values()) {
+        if (old.mergeEditing) {
+          old.mergeStale = true
+          next.push(old)
+        }
+      }
+      this.remainingCount = result.data.length
       this.items = next
       if (this.showDisplayNames) {
         await this.loadDisplayNames(next)
@@ -271,6 +277,11 @@ export class SyncConflictViewModel {
       const result: ResultEnvelope<SyncConflictPreview> = await this.bridge.loadSyncConflictPreview(
         item.targetKind, item.resolveProjectId(), item.path)
       if (result.success && result.data !== undefined) {
+        if (result.data.conflictRevision !== item.conflictRevision) {
+          item.previewErrorCode = 'SYNC_CONFLICT'
+          await this.loadConflicts()
+          return
+        }
         item.preview = result.data
         item.previewLoaded = true
       } else {
@@ -289,16 +300,9 @@ export class SyncConflictViewModel {
   /**
    * 解决单条冲突（保留本地 / 采用远端）。成功后立即从 Core 重新拉取剩余冲突（不在 UI 里减计数）。
    * 失败时把 Core 的结构化 errorCode 留在条目上，由面板展示。
-   *
-   * `mark_merged` 不走这里：清除合并标记的唯一入口是 saveMerged()，
-   * 必须先真实保存合并结果并由 Core 确认写入成功。
    */
   async resolve(item: SyncConflictItemState, decision: SyncConflictDecision): Promise<boolean> {
     if (this.isResolving || item.resolving) {
-      return false
-    }
-    if (decision === 'mark_merged') {
-      // 不允许在没有合并保存的情况下直接清冲突标记。
       return false
     }
 
@@ -341,7 +345,7 @@ export class SyncConflictViewModel {
   }
 
   /**
-   * 进入合并编辑：草稿以本地版本为准，本地无内容时用远端版本。
+   * 进入合并编辑：保留本地正文，包括用户已清空的正文。
    * 只编辑内存草稿，不改写任何文件；真正写盘在 saveMerged()。
    */
   beginMerge(item: SyncConflictItemState): void {
@@ -352,9 +356,7 @@ export class SyncConflictViewModel {
     if (current === null || !item.canMergeInPanel()) {
       return
     }
-    const localText: string = safeDisplayText(current.localContent)
-    const remoteText: string = safeDisplayText(current.remoteContent)
-    item.mergeDraft = localText.length > 0 ? localText : remoteText
+    item.mergeDraft = current.localContent
     item.actionErrorCode = ''
     item.mergeEditing = true
   }
@@ -364,27 +366,33 @@ export class SyncConflictViewModel {
     if (item.mergeSaving) {
       return
     }
+    const stale: boolean = item.mergeStale
     item.mergeEditing = false
     item.mergeDraft = ''
     item.actionErrorCode = ''
+    if (stale) {
+      item.mergeStale = false
+      item.expanded = false
+      item.preview = null
+      item.previewLoaded = false
+      void this.loadConflicts()
+    }
   }
 
   /**
    * 保存合并结果（真实合并流程，Issue #926 复核）：
-   * 1. 先把合并内容真实写回章节（Core 确认 saveChapter 成功）；
-   * 2. 再调用 Core 的 mark_merged 清除冲突标记——只有确认合并内容已落盘才允许清标记；
-   * 3. 最后按 #923 活跃写作会话事务回填打开中的章节（磁盘内容与编辑器身份重新对齐）。
+   * Core 在同一次操作中校验预览、写回章节并解决冲突，之后再回填已打开的章节。
    * 任一步失败都保留结构化 errorCode，不伪造成功、不静默清冲突。
    */
   async saveMerged(item: SyncConflictItemState): Promise<boolean> {
     if (this.isResolving || item.resolving || item.mergeSaving) {
       return false
     }
-    if (!item.mergeEditing) {
+    if (!item.mergeEditing || item.mergeStale) {
       return false
     }
-    const chapterId: string | null = item.resolveChapterId()
-    if (chapterId === null) {
+    const mergeToken: string | null = item.preview?.mergeToken ?? null
+    if (mergeToken === null) {
       item.actionErrorCode = 'INVALID_ARGUMENT'
       return false
     }
@@ -398,28 +406,18 @@ export class SyncConflictViewModel {
     try {
       const merged: boolean = await ActiveWritingSessionRegistry.getInstance().withSyncBarrier<boolean>(
         async (scope: SyncBarrierScope): Promise<boolean> => {
-          // 合并结果先落盘；写入失败时冲突标记必须保持原样。
-          // Core 拒绝把非空正文覆盖为空串（EMPTY_OVERWRITE_BLOCKED），
-          // 草稿真正为空时走 clearChapter；只区分空字符串，不 trim 空白文本。
-          const chapterBridge = getBridge()
-          const saveResult: ResultEnvelope<ChapterSaveReceipt> = draft.length === 0
-            ? await chapterBridge.clearChapter(chapterId)
-            : await chapterBridge.saveChapter(chapterId, draft)
+          const saveResult: ResultEnvelope<boolean> = await this.bridge.mergeChapterConflict(
+            item.projectId, item.path, mergeToken, draft)
           if (!saveResult.success) {
             item.actionErrorCode = saveResult.errorCode ?? 'UNKNOWN_ERROR'
-            hilog.error(DOMAIN, TAG, 'saveMerged saveChapter failed: errorCode=%{public}s',
+            if (item.actionErrorCode === 'SYNC_CONFLICT' || item.actionErrorCode === 'CHAPTER_VERSION_CONFLICT') {
+              item.mergeStale = true
+            }
+            hilog.error(DOMAIN, TAG, 'saveMerged failed: errorCode=%{public}s',
               item.actionErrorCode)
             return false
           }
-          // Core 已确认合并内容写入成功，才清除冲突标记（mark_merged 语义：live 已是合并版本）。
-          const markResult: ResultEnvelope<boolean> = await this.bridge.resolveSyncConflict(
-            item.targetKind, item.resolveProjectId(), item.path, 'mark_merged')
-          if (!markResult.success) {
-            item.actionErrorCode = markResult.errorCode ?? 'UNKNOWN_ERROR'
-            hilog.error(DOMAIN, TAG, 'saveMerged markMerged failed: errorCode=%{public}s',
-              item.actionErrorCode)
-            return false
-          }
+          item.mergeEditing = false
           // 打开的章节可能正持有旧正文：按落盘身份回填（与 take_remote 同一套会话事务）。
           const aligned: boolean = await scope.reconcileAfterSync()
           if (!aligned) {
@@ -432,9 +430,11 @@ export class SyncConflictViewModel {
           return true
         })
       if (!merged) {
+        if (item.mergeStale || !item.mergeEditing) {
+          await this.loadConflicts()
+        }
         return false
       }
-      item.mergeEditing = false
       // 合并结果只信 Core：重新拉取剩余冲突，不在 UI 里减计数。
       await this.loadConflicts()
       return true

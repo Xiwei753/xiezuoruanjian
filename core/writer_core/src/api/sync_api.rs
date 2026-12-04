@@ -3055,6 +3055,52 @@ impl WriterCoreApi {
         })
     }
 
+    /// 按预览时的冲突和章节版本保存用户合并稿。同步提交、普通保存和其他解决
+    /// 动作不能插入校验、正文保存、冲突解决之间。
+    pub fn merge_sync_chapter_conflict(
+        &self,
+        project_id: &str,
+        path: &str,
+        expected_token: &str,
+        content: &str,
+    ) -> ApiResult<bool> {
+        use crate::api::error::WriterError;
+        let (volume_id, chapter_id) = sync_merge_chapter_parts(project_id, path)
+            .ok_or_else(|| WriterError::Other("not a chapter body conflict".into()))?;
+        let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+            .map_err(WriterError::from)?;
+        let root = self.conflict_lock_root("project", Some(project_id))?;
+        crate::sync::state_lock::with_sync_state_lock(&root, || {
+            let stale = || WriterError::SyncConflict("merge preview is no longer current".into());
+            let conflicts = self.core_read().list_sync_conflicts("project", Some(project_id))?;
+            let conflict = conflicts
+                .iter()
+                .find(|entry| entry.local_path == path)
+                .filter(|entry| entry.kind == crate::sync::types::SyncConflictKind::BothChanged)
+                .ok_or_else(stale)?;
+            let version = self
+                .read_chapter_version(project_id, &volume_id, &chapter_id)
+                .map_err(|err| match err {
+                    WriterError::ChapterNotFound => stale(),
+                    other => other,
+                })?;
+            if expected_token != chapter_conflict_merge_token(&conflict.revision_token(), &version) {
+                return Err(stale());
+            }
+            if content.is_empty() {
+                self.clear_chapter_content_versioned(
+                    project_id, &volume_id, &chapter_id, Some(version), None,
+                )?;
+            } else {
+                self.save_chapter_content_versioned(
+                    project_id, &volume_id, &chapter_id, content, Some(version), None,
+                )?;
+            }
+            self.core_write().resolve_conflict_mark_merged("project", Some(project_id), path)?;
+            Ok(true)
+        })
+    }
+
     /// 加载冲突预览 — 返回本地/远端内容供平台层展示。
     ///
     /// 平台层只拿此 DTO，不直接读 `conflicts.json`，QML 更不能自己拼磁盘路径。
@@ -3067,14 +3113,37 @@ impl WriterCoreApi {
         project_id: Option<&str>,
         path: &str,
     ) -> ApiResult<SyncConflictPreviewDto> {
-        let preview = self
-            .core_read()
-            .load_sync_conflict_preview(target_kind, project_id, path)
-            .map_err(crate::api::error::WriterError::from)?;
+        let (preview, merge_token) =
+            if let Some((project_id, (volume_id, chapter_id))) = project_id
+                .filter(|_| target_kind == "project")
+                .and_then(|id| sync_merge_chapter_parts(id, path).map(|parts| (id, parts)))
+            {
+                use crate::api::error::WriterError;
+                let _workspace_lock =
+                    crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+                        .map_err(WriterError::from)?;
+                // 先由章节入口恢复可能未发布完的正文，再读取预览。
+                let version = match self.read_chapter_version(project_id, &volume_id, &chapter_id) {
+                    Ok(version) => Some(version),
+                    Err(WriterError::ChapterNotFound) => None,
+                    Err(other) => return Err(other),
+                };
+                let preview = self.core_read().load_sync_conflict_preview(
+                    target_kind, Some(project_id), path,
+                )?;
+                let merge_token = version
+                    .filter(|_| !preview.remote_deleted)
+                    .map(|version| chapter_conflict_merge_token(&preview.conflict_revision, &version));
+                (preview, merge_token)
+            } else {
+                (self.core_read().load_sync_conflict_preview(target_kind, project_id, path)?, None)
+            };
         Ok(SyncConflictPreviewDto {
             path: preview.path,
             kind: sync_conflict_kind_to_wire(&preview.kind),
             created_at: preview.created_at,
+            conflict_revision: preview.conflict_revision,
+            merge_token,
             local_content: preview.local_content,
             remote_content: preview.remote_content,
             remote_deleted: preview.remote_deleted,
@@ -3187,6 +3256,31 @@ impl WriterCoreApi {
             ))),
         }
     }
+}
+
+fn chapter_conflict_merge_token(
+    conflict_revision: &str,
+    version: &crate::api::ChapterVersionDto,
+) -> String {
+    crate::chapter::content_sha256(&format!(
+        "{:?}",
+        (
+            conflict_revision,
+            &version.object_generation,
+            version.revision,
+            &version.content_sha256,
+        )
+    ))
+}
+
+fn sync_merge_chapter_parts(project_id: &str, path: &str) -> Option<(String, String)> {
+    use crate::sync::path::ValidatedSyncPath;
+    let project = ValidatedSyncPath::new(project_id).ok()?;
+    let validated_path = ValidatedSyncPath::new(path).ok()?;
+    if project.as_str() != project_id || project_id.contains('/') || validated_path.as_str() != path {
+        return None;
+    }
+    crate::sync::SyncService::chapter_sync_path_parts(path)
 }
 
 /// workspace-relative 星图路径的语义分类。

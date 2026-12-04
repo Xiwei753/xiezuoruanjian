@@ -320,6 +320,8 @@ dictionary SyncConflictPreviewDto {
     string path;
     string kind;
     i64 created_at;
+    string conflict_revision;
+    string? merge_token;
     string local_content;
     string? remote_content;
     boolean remote_deleted;
@@ -397,6 +399,7 @@ dictionary AllSyncConflictEntryDto {
     string path;
     string kind;
     i64 created_at;
+    string conflict_revision;
     string target_kind;
 };
 

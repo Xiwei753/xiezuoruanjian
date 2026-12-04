@@ -834,7 +834,7 @@ impl crate::sync::SyncService {
     }
 
     /// 解析 `volumes/<volume>/chapters/<chapter>/chapter.md` 路径。
-    fn chapter_sync_path_parts(path: &str) -> Option<(String, String)> {
+    pub(crate) fn chapter_sync_path_parts(path: &str) -> Option<(String, String)> {
         let components: Vec<&str> = path.split('/').collect();
         if components.len() == 5
             && components[0] == "volumes"
@@ -1109,6 +1109,7 @@ impl crate::sync::SyncService {
             path: path.to_string(),
             kind: conflict.kind,
             created_at: conflict.created_at,
+            conflict_revision: conflict.revision_token(),
             local_content,
             remote_content,
             remote_deleted,

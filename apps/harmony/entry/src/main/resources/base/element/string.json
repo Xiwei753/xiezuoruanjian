@@ -1009,6 +1009,10 @@
       "value": "下面内容将作为合并结果保存到该章节；保存成功后清除冲突标记，可重新同步。"
     },
     {
+      "name": "sync_conflicts_merge_stale",
+      "value": "章节或冲突已变化，旧草稿不能直接保存。可以先复制草稿，取消后重新查看。"
+    },
+    {
       "name": "sync_conflicts_merge_save",
       "value": "保存合并结果"
     },

@@ -128,8 +128,8 @@ export struct SyncConflictsPanel {
       Text($r('app.string.sync_conflicts_title'))
         .fontSize(20)
         .fontWeight(FontWeight.Bold)
-      if (this.viewModel.items.length > 0) {
-        Text(this.countLabel(this.viewModel.items.length))
+      if (this.viewModel.remainingCount > 0) {
+        Text(this.countLabel(this.viewModel.remainingCount))
           .fontSize(12)
           .margin({ left: 8 })
       }
@@ -293,7 +293,7 @@ export struct SyncConflictsPanel {
                 .onClick(() => { void this.viewModel.loadPreview(item) })
             }
             .width('100%')
-          } else if (item.preview !== null) {
+          } else if (item.preview !== null && !item.mergeStale) {
             if (item.resolveChapterId() !== null) {
               // 只展示双方正文，应用数据和对象元数据不显示存储内容。
               this.ContentBlock($r('app.string.sync_conflicts_local_content'), this.localPreviewText(item))
@@ -346,7 +346,7 @@ export struct SyncConflictsPanel {
           }
 
           // 解决失败：展示 Core 返回的结构化 errorCode。
-          if (item.actionErrorCode.length > 0) {
+          if (item.actionErrorCode.length > 0 && !item.mergeStale) {
             Text(this.actionFailedLabel(item.actionErrorCode))
               .fontSize(12)
               .margin({ top: 6 })
@@ -386,13 +386,13 @@ export struct SyncConflictsPanel {
   }
 
   /**
-   * 合并编辑器：以本地版本（或本地为空时的远端版本）为草稿，
+   * 合并编辑器：以本地版本为草稿，
    * 保存后作为合并结果写回章节；面板内不做冲突算法，只提供人工编辑。
    */
   @Builder
   MergeEditor(item: SyncConflictItemState) {
     Column({ space: 8 }) {
-      Text($r('app.string.sync_conflicts_merge_hint'))
+      Text(item.mergeStale ? $r('app.string.sync_conflicts_merge_stale') : $r('app.string.sync_conflicts_merge_hint'))
         .fontSize(12)
         .width('100%')
       TextArea({ text: item.mergeDraft })
@@ -408,7 +408,7 @@ export struct SyncConflictsPanel {
           .layoutWeight(1)
           .height(32)
           .fontSize(13)
-          .enabled(!this.viewModel.isBusy() && !this.reSyncing)
+          .enabled(!this.viewModel.isBusy() && !this.reSyncing && !item.mergeStale)
           .onClick(() => { void this.handleMergeSave(item) })
         Button($r('app.string.sync_conflicts_merge_cancel'), { type: ButtonType.Normal })
           .layoutWeight(1)
@@ -486,14 +486,14 @@ export struct SyncConflictsPanel {
     const merged: boolean = await this.viewModel.saveMerged(item)
     if (merged) {
       this.resolvedAny = true
-      this.reportRemaining()
     }
+    this.reportRemaining()
   }
 
   // 列表拉取失败时不回传计数：外层入口继续按同步结果展示，不把未知当成"0 处冲突"。
   private reportRemaining(): void {
     if (this.viewModel.listErrorCode.length === 0) {
-      this.onRemainingChanged(this.viewModel.items.length)
+      this.onRemainingChanged(this.viewModel.remainingCount)
     }
   }
 

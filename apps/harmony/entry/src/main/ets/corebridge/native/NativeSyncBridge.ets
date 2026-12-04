@@ -226,10 +226,16 @@ export class NativeSyncBridge {
     } catch (e) { return nativeError<SyncConflictPreview>(e) }
   }
 
+  async mergeChapterConflict(projectId: string, path: string, mergeToken: string,
+    content: string): Promise<ResultEnvelope<boolean>> {
+    const decision: ChapterMergeDecision = { kind: 'merge_chapter', mergeToken: mergeToken, content: content }
+    return this.resolveSyncConflict('project', projectId, path, JSON.stringify(decision))
+  }
+
   /**
    * 按用户决定解决一条冲突。
    *
-   * `decision` 只接受 "keep_local" / "take_remote" / "mark_merged"；
+   * 普通动作传 "keep_local" / "take_remote"，章节合并通过 mergeChapterConflict；
    * 返回值透传 Core：take_remote 的 false 表示仅排队 pending（未立即替换 live 正文）。
    */
   async resolveSyncConflict(targetKind: string, projectId: string | null, path: string, decision: string): Promise<ResultEnvelope<boolean>> {
@@ -238,4 +244,10 @@ export class NativeSyncBridge {
       return this.core.parseEnvelope<boolean>(jsonStr)
     } catch (e) { return nativeError<boolean>(e) }
   }
+}
+
+interface ChapterMergeDecision {
+  kind: string
+  mergeToken: string
+  content: string
 }

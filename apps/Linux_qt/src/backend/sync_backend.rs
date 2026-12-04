@@ -1590,6 +1590,7 @@ mod sync_conflict_fingerprint_tests {
 
     fn conflict(project_id: &str, path: &str, created_at: i64) -> AllSyncConflictEntryDto {
         AllSyncConflictEntryDto {
+            conflict_revision: String::new(),
             project_id: project_id.to_string(),
             project_title: format!("{project_id}-title"),
             path: path.to_string(),

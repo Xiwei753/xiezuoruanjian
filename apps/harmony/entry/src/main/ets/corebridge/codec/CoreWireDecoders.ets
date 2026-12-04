@@ -1938,12 +1938,15 @@ export function decodeAllSyncConflictEntry(data: Object): DecodeResult<AllSyncCo
   if (createdAt === null) { return err<AllSyncConflictEntry>('AllSyncConflictEntry.createdAt missing or not number') }
   const targetKind: string | null = reqStr(data, 'targetKind')
   if (targetKind === null) { return err<AllSyncConflictEntry>('AllSyncConflictEntry.targetKind missing or not string') }
+  const conflictRevision: string | null = reqStr(data, 'conflictRevision')
+  if (conflictRevision === null) { return err<AllSyncConflictEntry>('AllSyncConflictEntry.conflictRevision missing or not string') }
   const value: AllSyncConflictEntry = {
     projectId: projectId,
     projectTitle: projectTitle,
     path: path,
     kind: kind,
     createdAt: createdAt,
+    conflictRevision: conflictRevision,
     targetKind: targetKind
   }
   return ok<AllSyncConflictEntry>(value)
@@ -1965,10 +1968,16 @@ export function decodeSyncConflictPreview(data: Object): DecodeResult<SyncConfli
   if (!remoteContentR.ok || remoteContentR.value === undefined) { return err<SyncConflictPreview>(`SyncConflictPreview.${remoteContentR.error ?? 'decode failed'}`) }
   const remoteDeleted: boolean | null = reqBool(data, 'remoteDeleted')
   if (remoteDeleted === null) { return err<SyncConflictPreview>('SyncConflictPreview.remoteDeleted missing or not boolean') }
+  const conflictRevision: string | null = reqStr(data, 'conflictRevision')
+  if (conflictRevision === null) { return err<SyncConflictPreview>('SyncConflictPreview.conflictRevision missing or not string') }
+  const mergeToken = nullStr(data, 'mergeToken')
+  if (!mergeToken.ok || mergeToken.value === undefined) { return err<SyncConflictPreview>('SyncConflictPreview.mergeToken invalid') }
   const value: SyncConflictPreview = {
     path: path,
     kind: kind,
     createdAt: createdAt,
+    conflictRevision: conflictRevision,
+    mergeToken: mergeToken.value,
     localContent: localContent,
     remoteContent: remoteContentR.value,
     remoteDeleted: remoteDeleted

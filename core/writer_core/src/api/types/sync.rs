@@ -340,6 +340,9 @@ pub struct SyncConflictPreviewDto {
     pub path: String,
     pub kind: String,
     pub created_at: i64,
+    pub conflict_revision: String,
+    /// 只为可写回的章节正文生成，绑定冲突与本地版本。
+    pub merge_token: Option<String>,
     pub local_content: String,
     pub remote_content: Option<String>,
     pub remote_deleted: bool,
@@ -475,6 +478,8 @@ pub struct AllSyncConflictEntryDto {
     /// `"both_changed"` / `"remote_deleted"`。
     pub kind: String,
     pub created_at: i64,
+    #[serde(default)]
+    pub conflict_revision: String,
     /// 同步 target 类型线格式（`"app"` / `"project"`）。
     /// 旧数据缺少此字段时默认 `"project"`，保持向后兼容。
     #[serde(default = "default_target_kind_project")]
