@@ -7,7 +7,7 @@
 - [设置 Schema](settings_schema.md)
 - [同步与冲突规则](sync_rules.md)
 - [星图对象与引用](starmap_semantics.md)
-- [星图视口](starmap_viewport.md)与[节点呈现](starmap_node_presentation.md)
+- [星图视口与节点呈现](starmap_viewport.md)
 - [校对模型资产](correction_model_assets.md)
 
 ## 客户端构建
