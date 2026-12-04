@@ -169,6 +169,7 @@ fn recovery_applies_decided_body_but_never_overwrites_newer_content() {
         created_meta: None,
         meta_title: None,
         meta_order: None,
+        meta_note: None,
         created: false,
         deleted: false,
         app_data_root: None,

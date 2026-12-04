@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::chapter::commit::ChapterNoteUpdate;
 use crate::chapter::{
     Chapter, ChapterChangeReceipt, ChapterCommitOutcome, ChapterCommitRequest, ChapterKey,
     ChapterMutationKind, ChapterSyncCommitReceipt, ChapterSyncProofFact, ChapterVersion,
@@ -533,6 +534,8 @@ struct SyncChapterDecision {
     meta_template: Option<Chapter>,
     meta_title: Option<String>,
     meta_order: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    meta_note: Option<ChapterNoteUpdate>,
     event_id: Option<String>,
     source_device_id: String,
     occurred_at_ms: i64,
@@ -956,6 +959,7 @@ fn plan_chapter_decisions(
                         meta_template: None,
                         meta_title: None,
                         meta_order: None,
+                        meta_note: None,
                         event_id: Some(sync_chapter_event_id(
                             run_id,
                             &change.key,
@@ -999,10 +1003,17 @@ fn plan_chapter_decisions(
                 let content_changed = body != current_text;
                 let meta_title = change.meta.as_ref().map(|meta| meta.title.clone());
                 let meta_order = change.meta.as_ref().map(|meta| meta.order);
+                let meta_note = change
+                    .meta
+                    .as_ref()
+                    .map(|meta| ChapterNoteUpdate { note: meta.note.clone() });
                 let meta_changed = meta_title
                     .as_ref()
                     .is_some_and(|title| title != &meta.title)
-                    || meta_order.is_some_and(|order| order != meta.order);
+                    || meta_order.is_some_and(|order| order != meta.order)
+                    || meta_note
+                        .as_ref()
+                        .is_some_and(|update| update.note != meta.note);
                 let event_id = if change.mutation == SyncedChapterMutation::Meta {
                     None
                 } else {
@@ -1045,6 +1056,7 @@ fn plan_chapter_decisions(
                     meta_template: None,
                     meta_title,
                     meta_order,
+                    meta_note,
                     event_id,
                     source_device_id,
                     occurred_at_ms,
@@ -1109,6 +1121,7 @@ fn plan_chapter_decisions(
                     meta_template: Some(meta_template),
                     meta_title: None,
                     meta_order: None,
+                    meta_note: None,
                     event_id: Some(sync_chapter_event_id(
                         run_id,
                         &change.key,
@@ -1648,6 +1661,7 @@ fn publish_chapter_decision(
             request.transaction_id = Some(decision.transaction_id.clone());
             request.meta_title = decision.meta_title.clone();
             request.meta_order = decision.meta_order;
+            request.meta_note = decision.meta_note.clone();
             request.base_content = decision_blob(decision_dir, decision.base_content_blob.as_deref())?;
             if decision.event_id.is_some() {
                 request
@@ -2873,5 +2887,70 @@ pub(crate) fn target_commit_mode(status: &crate::sync::SyncStatus) -> TargetComm
             TargetCommitMode::ConflictMetadataOnly
         }
         _ => TargetCommitMode::Skip,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_updates_and_clears_note_without_changing_body() {
+        let app = tempfile::tempdir().unwrap();
+        let project = app.path().join("projects/p1");
+        let chapter = crate::chapter::create_chapter(&project, "v1", "第一章").unwrap();
+        crate::chapter::save_chapter(&project, "v1", &chapter.id, "不变的正文").unwrap();
+        crate::chapter::update_chapter_note(&project, "v1", &chapter.id, "旧备注").unwrap();
+        let original = crate::chapter::read_chapter(&project, "v1", &chapter.id).unwrap();
+        let key = ChapterKey::new("p1", "v1", chapter.id.as_str());
+        let meta_path = super::super::chapter_mutation_plan::chapter_meta_rel_path(&key);
+        let target = TargetSyncResult {
+            target_kind: "project".to_string(),
+            project_id: Some("p1".to_string()),
+            remote_prefix: "projects/p1".to_string(),
+            group_id: None,
+            failure_path: None,
+            failure_phase: None,
+            result: crate::sync::types::SyncResult::success(),
+        };
+        let guard = crate::storage::WorkspaceWriteLock::acquire(app.path()).unwrap();
+
+        for (index, note) in [Some("新备注"), Some(""), None].into_iter().enumerate() {
+            let run = StagingRun::create(app.path(), project.clone()).unwrap();
+            let mut incoming = original.meta.clone();
+            incoming.note = note.map(str::to_string);
+            let plan = CommitPlan {
+                content_actions: vec![CommitAction::Apply {
+                    rel_path: meta_path.clone(),
+                    content: serde_json::to_vec(&incoming).unwrap(),
+                }],
+                ..CommitPlan::default()
+            };
+            let committed = commit_object_plan(
+                &run,
+                &target,
+                &plan,
+                &plan.content_actions,
+                &guard,
+                &format!("note-{index}"),
+            )
+            .unwrap();
+            assert!(matches!(committed.result, TargetCommitResult::Ok));
+            assert_eq!(committed.chapter_changes.len(), 1);
+            assert!(!committed.chapter_changes[0].content_changed);
+            assert!(committed
+                .applied_paths
+                .iter()
+                .any(|path| path.path.ends_with(&meta_path)));
+            assert!(!committed
+                .applied_paths
+                .iter()
+                .any(|path| path.path.ends_with("chapter.md")));
+
+            let stored = crate::chapter::read_chapter(&project, "v1", &chapter.id).unwrap();
+            assert_eq!(stored.meta.note.as_deref(), note);
+            assert_eq!(stored.content, original.content);
+            assert_eq!(stored.meta.title, original.meta.title);
+        }
     }
 }

@@ -164,6 +164,12 @@ pub enum ChapterMutationKind {
     Delete,
 }
 
+/// 外层 Option 表示是否应用备注，内层 None 表示明确清除。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct ChapterNoteUpdate {
+    pub(crate) note: Option<String>,
+}
+
 /// 章节提交请求。
 #[derive(Debug, Clone)]
 pub struct ChapterCommitRequest {
@@ -178,9 +184,10 @@ pub struct ChapterCommitRequest {
     /// Create 提交的初始元数据模板（标题/顺序来自远端或导入来源）。
     /// 其他 mutation 忽略。
     pub meta_template: Option<Chapter>,
-    /// 与正文同一决议提交的标题/顺序（同步远端章对象变更）。
+    /// 与正文同一决议提交的章节元数据（同步远端章对象变更）。
     pub meta_title: Option<String>,
     pub meta_order: Option<i32>,
+    pub(crate) meta_note: Option<ChapterNoteUpdate>,
     pub mutation: ChapterMutationKind,
     pub source: ChapterCommitSource,
     /// 同一次编辑批次固定的事件 ID。journal durable 后由调用方补投影。
@@ -219,6 +226,7 @@ impl ChapterCommitRequest {
             meta_template: None,
             meta_title: None,
             meta_order: None,
+            meta_note: None,
             mutation: ChapterMutationKind::Replace,
             source: ChapterCommitSource::Api,
             event_ids: Vec::new(),

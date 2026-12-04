@@ -407,6 +407,10 @@ pub(super) fn publish_decided(
             .as_ref()
             .is_some_and(|title| title != &meta.title)
         || manifest.meta_order.is_some_and(|order| order != meta.order)
+        || manifest
+            .meta_note
+            .as_ref()
+            .is_some_and(|update| update.note != meta.note)
     {
         // 半提交恢复：即使正文已是 after，也要按决议补齐 meta 的
         // updated_at/revision/digest，不能留下正文新、meta 旧。
@@ -420,6 +424,9 @@ pub(super) fn publish_decided(
         }
         if let Some(order) = manifest.meta_order {
             meta.order = order;
+        }
+        if let Some(update) = &manifest.meta_note {
+            meta.note.clone_from(&update.note);
         }
         if meta.object_generation.is_empty() {
             meta.object_generation = manifest.after.object_generation.clone();

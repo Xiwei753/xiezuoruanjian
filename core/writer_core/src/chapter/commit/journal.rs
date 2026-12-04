@@ -668,7 +668,11 @@ fn commit_chapter_from_state(
         .meta_title
         .as_ref()
         .is_some_and(|title| title != &meta.title)
-        || request.meta_order.is_some_and(|order| order != meta.order);
+        || request.meta_order.is_some_and(|order| order != meta.order)
+        || request
+            .meta_note
+            .as_ref()
+            .is_some_and(|update| update.note != meta.note);
 
     if let Some(expected) = request.expected.as_ref() {
         if !expected_matches(expected, &before) {
@@ -761,6 +765,9 @@ fn commit_chapter_from_state(
     }
     if let Some(order) = request.meta_order {
         meta.order = order;
+    }
+    if let Some(update) = &request.meta_note {
+        meta.note.clone_from(&update.note);
     }
 
     ensure_journal_dir(project_root)?;
@@ -891,6 +898,7 @@ fn commit_chapter_from_state(
         created_meta: (request.mutation == ChapterMutationKind::Create).then(|| meta.clone()),
         meta_title: request.meta_title.clone(),
         meta_order: request.meta_order,
+        meta_note: request.meta_note.clone(),
         created: request.mutation == ChapterMutationKind::Create,
         deleted: deleting,
         app_data_root: deletion_app_data_root

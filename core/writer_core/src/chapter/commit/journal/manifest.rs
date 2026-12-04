@@ -85,6 +85,8 @@ pub(crate) struct ChapterCommitManifest {
     pub(crate) meta_title: Option<String>,
     #[serde(default)]
     pub(crate) meta_order: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) meta_note: Option<ChapterNoteUpdate>,
     /// 恢复时判断是否为创建提交；旧 journal 无此字段默认 false。
     #[serde(default)]
     pub(crate) created: bool,
