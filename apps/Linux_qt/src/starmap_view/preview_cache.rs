@@ -165,7 +165,6 @@ struct PreparedGraph {
 }
 
 struct PreviewWorker {
-    apis: HashMap<PreviewContext, WriterCoreApi>,
     prepared: HashMap<GraphKey, PreparedGraph>,
     snapshots: HashMap<SnapshotKey, Arc<PreviewSnapshot>>,
     latest: HashMap<GraphKey, Arc<PreviewSnapshot>>,
@@ -174,17 +173,10 @@ struct PreviewWorker {
 impl PreviewWorker {
     fn new() -> Self {
         Self {
-            apis: HashMap::new(),
             prepared: HashMap::new(),
             snapshots: HashMap::new(),
             latest: HashMap::new(),
         }
-    }
-
-    fn api_for(&mut self, context: &PreviewContext) -> &WriterCoreApi {
-        self.apis
-            .entry(context.clone())
-            .or_insert_with(|| context.api())
     }
 }
 
@@ -399,7 +391,7 @@ fn handle_request(
         }
     }
 
-    let (dto, revision, read_epoch) = match read_graph(worker, shared, &key) {
+    let (dto, revision, read_epoch) = match read_graph(shared, &key) {
         Ok(value) => value,
         Err(message) => {
             callback(PreviewEvent::Failed {
@@ -486,7 +478,7 @@ fn handle_finalize(
                 .map(|prepared| prepared.dto.clone())
                 .expect("prepared graph checked above")
         } else {
-            let (dto, revision, read_epoch) = match read_graph(worker, shared, &key) {
+            let (dto, revision, read_epoch) = match read_graph(shared, &key) {
                 Ok(value) => value,
                 Err(message) => {
                     callback(PreviewEvent::Failed {
@@ -612,14 +604,16 @@ fn handle_finalize(
 }
 
 fn read_graph(
-    worker: &mut PreviewWorker,
     shared: &PreviewShared,
     key: &GraphKey,
 ) -> Result<(StarMapGraphDto, String, u64), String> {
     loop {
         let epoch = current_epoch(shared, key);
-        let dto = worker
-            .api_for(&key.context)
+        // prepared 已按 epoch 复用同一份 DTO。失效后必须从磁盘重读，
+        // 长期持有的 Core 实例会复用自己的 StarMapStore，读回上一版坐标。
+        let dto = key
+            .context
+            .api()
             .get_starmap_graph(&key.starmap_id)
             .map_err(|error| error.to_string())?;
         let revision = revision_of(&dto)?;

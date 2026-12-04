@@ -15,7 +15,6 @@
 import QtQuick
 import QtQuick.Controls
 import Sujian 1.0
-import "StarMapNodeMetrics.js" as StarMapNodeMetrics
 
 Item {
     id: root
@@ -79,10 +78,6 @@ Item {
 
     readonly property bool previewWanted: _previewLatched && !revealOnScreen
     readonly property var previewContent: previewLoader.item
-    readonly property bool childLoaded: previewSnapshot !== null
-    readonly property var childBounds: previewSnapshot ? previewSnapshot.bounds : null
-    readonly property real childFitScale: childBounds
-            ? StarMapNodeMetrics.embedFitScale(childBounds, _diameter) : 0
 
     // 预览用真正的圆形 clip node 约束在入口圆内，并留出原生描边宽度，
     // 不把整个入口矩形当作裁剪边界。

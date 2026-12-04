@@ -562,19 +562,6 @@ Item {
         return { x: r.x, y: r.y, width: r.width, height: r.height }
     }
 
-    // Repeater.itemAt() 的静态类型是 QQuickItem（qmllint 会把这些 delegate 属性
-    // 报成 missing-property，属静态分析的已知误报），运行时取的是真实 delegate。
-    // 编辑框锚点来自打开会话时保存的 world 矩形，不再读取 delegate 的瞬时
-    // mapToItem 结果；delegate 仍只负责显示与普通命中。
-    function embedItemOf(instanceId) {
-        for (var i = 0; i < embedRepeater.count; i++) {
-            var it = embedRepeater.itemAt(i)
-            if (it && it.instanceId === instanceId)
-                return it
-        }
-        return null
-    }
-
     // 场景级唯一编辑入口（右键菜单"编辑" / Router 双击）。
     // 已有别的节点在编辑时，先提交它；失败则保持原节点，不切到新节点。
     function beginInlineEdit(nodeId, gestureId, button) {
@@ -806,21 +793,9 @@ Item {
         var m = graphController.getEmbed(instanceId)
         if (!m)
             return null
-        var d = embedItemOf(instanceId)
-        var loaded = d ? d.childLoaded === true : false
-        var bounds = d ? d.childBounds : null
-        var fitScale = d ? d.childFitScale : 0
-        // 预览被视口裁掉或尚未实例化时，从目标图数据补齐同一份几何事实。
-        if (!bounds || !(fitScale > 0)) {
-            var facts = _childEntryFacts(
-                        m.targetStarmapId,
-                        Math.min(m.width, m.height) * _safeZoom)
-            loaded = loaded || facts.loaded
-            if (!bounds)
-                bounds = facts.bounds
-            if (!(fitScale > 0))
-                fitScale = facts.fitScale
-        }
+        // 刷新时可以继续画旧概览；进入动画只能用未失效的几何。
+        var facts = _childEntryFacts(m.targetStarmapId,
+                                     Math.min(m.width, m.height) * _safeZoom)
         return {
             instanceId: instanceId,
             targetStarmapId: m.targetStarmapId,
@@ -828,9 +803,9 @@ Item {
             height: m.height,
             centerX: m.x + m.width / 2,
             centerY: m.y + m.height / 2,
-            loaded: loaded,
-            bounds: bounds,
-            fitScale: fitScale
+            loaded: facts.loaded,
+            bounds: facts.bounds,
+            fitScale: facts.fitScale
         }
     }
 
