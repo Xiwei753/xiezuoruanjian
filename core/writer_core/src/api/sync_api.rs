@@ -1057,8 +1057,12 @@ impl WriterCoreApi {
             );
             fields
         });
+        // Resolve the legacy override only when no paired profile was supplied.
+        // An explicitly empty profile stays empty, including on every retry.
+        let secrets = run_secrets
+            .unwrap_or_else(|| self.secrets_override_snapshot().unwrap_or_default());
         let mut result = self.perform_full_sync_once(
-            config.clone(),
+            (config.clone(), &secrets),
             force_sync,
             run_mode,
             cancellation_token.clone(),
@@ -1084,7 +1088,7 @@ impl WriterCoreApi {
                 crate::sync::provider::router::mark_git_unreachable();
                 retried_via_github_api = true;
                 result = self.perform_full_sync_once(
-                    config.clone(),
+                    (config.clone(), &secrets),
                     force_sync,
                     run_mode,
                     cancellation_token.clone(),
@@ -1114,7 +1118,7 @@ impl WriterCoreApi {
                 );
                 replanned_after_precondition = true;
                 result = self.perform_full_sync_once(
-                    config.clone(),
+                    (config.clone(), &secrets),
                     force_sync,
                     run_mode,
                     cancellation_token.clone(),
@@ -1338,7 +1342,7 @@ impl WriterCoreApi {
     #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
     fn perform_full_sync_once(
         &self,
-        config: SyncConfigDto,
+        (config, secrets): (SyncConfigDto, &crate::sync::SyncSecrets),
         force_sync: bool,
         run_mode: SyncRunMode,
         cancellation_token: Option<SyncCancellationToken>,
@@ -1378,11 +1382,6 @@ impl WriterCoreApi {
         // 启动入口 recover_interrupted_full_sync_state 与这里调用同一个幂等实现。
         self.recover_pending_sync_commit_decisions();
 
-        // Qt/Harmony already own the paired profile, including an explicitly
-        // empty credential. Only legacy callers consult the old override.
-        let secrets = run_secrets
-            .unwrap_or_else(|| self.secrets_override_snapshot().unwrap_or_default());
-
         // Phase 1: Prepare — 拆成三段短锁，网络 IO 不持 core 写锁。
         //   load_remote_catalog 是网络 IO，必须在
         // core_write 作用域外执行，不阻塞正文/作品读取（ 拆锁路线）。
@@ -1400,7 +1399,7 @@ impl WriterCoreApi {
             &app_data_root,
             sync_transport.as_ref(),
             &sync_config,
-            &secrets,
+            secrets,
         );
         let provider = match provider_result {
             Ok(provider) => provider,
