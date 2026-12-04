@@ -177,11 +177,11 @@ Item {
         if (pendingTreeReveal && pendingTreeReveal.objectKey
                 && treeRevealMatches(pendingTreeReveal))
             return pendingTreeReveal.objectKey
-        if (!selectionController || selectionController.scenePathKey !== routeKey
-                || !selectionController.itemId)
+        var selected = selectionController ? selectionController.identity : null
+        if (!selected || selected.scenePathKey !== routeKey || !selected.itemId)
             return ""
-        var kind = selectionController.kind
-        var objectId = selectionController.itemId
+        var kind = selected.kind
+        var objectId = selected.itemId
         if (kind === "embed" && objectId.startsWith("legacy-portal:")) {
             kind = "portal"
             objectId = objectId.slice("legacy-portal:".length)

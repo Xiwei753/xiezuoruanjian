@@ -340,18 +340,14 @@ Item {
         var projectId = root.annotationProjectId
         var sceneId = String(canvas.currentStarmapId || root.starmapId || "")
         if (!projectId || !sceneId) return null
-        if (sharedSelectionController.scenePathKey === canvas.routeKey) {
-            var selectedKind = sharedSelectionController.kind
-            if (selectedKind === "node" && sharedSelectionController.itemId) {
-                // 节点身份统一由 Canvas 解析：实例 ID → 共享素材 assetId。
-                var nodeTarget = canvas.annotationRef("starMapNode",
-                                                      sharedSelectionController.itemId)
-                if (nodeTarget) return nodeTarget
-            }
-            if (selectedKind === "embed" && sharedSelectionController.itemId) {
-                var embedTarget = canvas.annotationRef("starMapEmbed",
-                                                       sharedSelectionController.itemId)
-                if (embedTarget) return embedTarget
+        var selected = sharedSelectionController.identity
+        if (selected.scenePathKey === canvas.routeKey && selected.itemId) {
+            // 节点身份统一由 Canvas 解析：实例 ID → 共享素材 assetId。
+            var annotationKind = selected.kind === "node" ? "starMapNode"
+                               : selected.kind === "embed" ? "starMapEmbed" : ""
+            if (annotationKind) {
+                var target = canvas.annotationRef(annotationKind, selected.itemId)
+                if (target) return target
             }
         }
         return { kind: "starMap", projectId: projectId, objectId: sceneId }

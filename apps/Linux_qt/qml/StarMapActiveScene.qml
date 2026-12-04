@@ -53,6 +53,10 @@ Item {
     required property string scenePathKey
     required property var starmapBackendRef
     required property var selectionController
+    readonly property var activeSelection: {
+        var selected = scene.selectionController ? scene.selectionController.identity : null
+        return selected && selected.scenePathKey === scene.scenePathKey ? selected : null
+    }
     required property var interactionController
     // 菜单宿主（根 Canvas）：内联编辑汇总键、长按菜单都回调它。
     property var menuHost: null
@@ -1372,10 +1376,8 @@ Item {
         visible: !scene.viewportCoveredByCard
         z: 0
         edgesJson: graphController.edgeRendersJson
-        selectedEdgeId: scene.selectionController
-                && scene.selectionController.scenePathKey === scene.scenePathKey
-                && scene.selectionController.kind === "edge"
-                ? scene.selectionController.itemId : ""
+        selectedEdgeId: scene.activeSelection && scene.activeSelection.kind === "edge"
+                ? scene.activeSelection.itemId : ""
         zoomLevel: scene.zoomLevel
         panX: scene.panX
         panY: scene.panY
@@ -1462,12 +1464,9 @@ Item {
         z: 1
         nodesJson: graphController.objectNodesJson
         embedsJson: graphController.objectEmbedsJson
-        selectedKind: !scene.overviewDotsOnly && scene.selectionController
-                && scene.selectionController.scenePathKey === scene.scenePathKey
-                ? scene.selectionController.kind : ""
-        selectedId: scene.selectionController
-                && scene.selectionController.scenePathKey === scene.scenePathKey
-                ? scene.selectionController.itemId : ""
+        selectedKind: !scene.overviewDotsOnly && scene.activeSelection
+                ? scene.activeSelection.kind : ""
+        selectedId: scene.activeSelection ? scene.activeSelection.itemId : ""
         editingKind: scene.editingNodeId !== "" || editOverlay._closingSnapshot
                 ? "node" : ""
         editingId: scene.editingNodeId !== ""

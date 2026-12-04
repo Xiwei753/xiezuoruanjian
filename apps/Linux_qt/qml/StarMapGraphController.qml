@@ -638,10 +638,11 @@ QtObject {
 
     // 本层模型已经应用最新的图。目录或其他端删除对象后，不保留它的选中身份。
     function clearMissingSelection() {
-        if (!selectionController || selectionController.scenePathKey !== pathKey)
+        var selected = selectionController ? selectionController.identity : null
+        if (!selected || selected.scenePathKey !== pathKey)
             return
-        var selectedId = selectionController.itemId
-        var kind = selectionController.kind
+        var selectedId = selected.itemId
+        var kind = selected.kind
         if ((kind === "node" && !getNode(selectedId))
                 || (kind === "embed" && !getEmbed(selectedId))
                 || (kind === "edge" && !edgesModel.some(function(edge) {

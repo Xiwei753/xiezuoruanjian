@@ -25,31 +25,29 @@
 import QtQuick
 
 QtObject {
-    // 当前选中项所在 Scene 的 pathKey（"" 表示无选中）
-    property string scenePathKey: ""
+    id: controller
 
-    // 当前选中项类型："" / "node" / "embed" / "edge"
-    property string kind: ""
-
-    // 当前选中项在该 Scene 内的 id
-    property string itemId: ""
+    // 三个字段一次替换，避免监听方看到旧 ID 配新类型或新路径。
+    property var _identity: ({ scenePathKey: "", kind: "", itemId: "" })
+    readonly property var identity: _identity
+    readonly property string scenePathKey: identity.scenePathKey
+    readonly property string kind: identity.kind
+    readonly property string itemId: identity.itemId
 
     // 选中指定项。调用方负责传当前 Scene 的 pathKey。
     function select(pathKey, nextKind, nextItemId) {
-        scenePathKey = pathKey
-        kind = nextKind
-        itemId = nextItemId
+        if (!matches(pathKey, nextKind, nextItemId))
+            controller._identity = { scenePathKey: pathKey, kind: nextKind, itemId: nextItemId }
     }
 
-    // 清空选中。
     function clear() {
-        scenePathKey = ""
-        kind = ""
-        itemId = ""
+        select("", "", "")
     }
 
     // 判断指定项是否为当前选中项。Node/Embed/Edge 的 isSelected 派生自此。
     function matches(pathKey, nextKind, nextItemId) {
-        return scenePathKey === pathKey && kind === nextKind && itemId === nextItemId
+        var selected = controller.identity
+        return selected.scenePathKey === pathKey && selected.kind === nextKind
+                && selected.itemId === nextItemId
     }
 }
