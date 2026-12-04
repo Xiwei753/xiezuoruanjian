@@ -18,7 +18,7 @@ use std::os::raw::c_char;
 use super::{c_str_to_rust, err_json, ok_json, patch_dto, with_app_service};
 use crate::api::envelope::ResultEnvelope;
 use crate::api::error::WriterError;
-use crate::api::SyncConfigDto;
+use crate::api::{sync_api::SyncProfileUpdateError, ProviderConfigDto, SyncConfigDto};
 use crate::app_service::WriterAppService;
 
 struct SyncFailureContext {
@@ -327,6 +327,65 @@ pub unsafe extern "C" fn writer_core_load_sync_config() -> *mut c_char {
     }
 }
 
+/// A complete config and optional credential edit sent by the settings page.
+/// Null preserves the stored credential, and an empty string removes it.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncProfileSaveRequest {
+    config: SyncConfigDto,
+    credential_update: Option<String>,
+}
+
+fn save_sync_profile_response(request: SyncProfileSaveRequest) -> *mut c_char {
+    use SyncProfileUpdateError::*;
+    let remote_url = request.config.provider_config.as_ref().map(|provider| match provider {
+        ProviderConfigDto::GitHttps { remote_url, .. }
+        | ProviderConfigDto::GitHub { remote_url, .. } => remote_url.as_str(),
+    });
+    let has_userinfo = remote_url
+        .and_then(|url| url.split_once("://"))
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+        .is_some_and(|authority| authority.contains('@'));
+    if has_userinfo {
+        return err_json(
+            "SYNC_PROFILE_URL_CONTAINS_CREDENTIAL",
+            "Enter the repository URL without credentials and use the separate username or token fields.",
+        );
+    }
+    match with_app_service(|svc| {
+        Ok(svc.save_sync_profile(request.config, request.credential_update))
+    }) {
+        Ok(Ok(())) => ok_json(true),
+        Ok(Err(CredentialRequiredForNewOrigin)) => err_json(
+            "SYNC_CREDENTIAL_REQUIRED_FOR_NEW_ORIGIN",
+            "Enter a credential for the new server or explicitly clear the old credential.",
+        ),
+        Ok(Err(LoadConfig(_))) => err_json(
+            "SYNC_PROFILE_CONFIG_READ_FAILED",
+            "Could not read the saved sync settings.",
+        ),
+        Ok(Err(LoadSecrets(_))) => err_json(
+            "SYNC_PROFILE_CREDENTIAL_READ_FAILED",
+            "Could not read the saved sync credential.",
+        ),
+        Ok(Err(SaveConfig(_))) => err_json(
+            "SYNC_PROFILE_CONFIG_WRITE_FAILED",
+            "Could not save sync settings.",
+        ),
+        Ok(Err(SaveSecrets(_))) => err_json(
+            "SYNC_PROFILE_CREDENTIAL_WRITE_FAILED",
+            "Could not save the sync credential.",
+        ),
+        Ok(Err(RestoreSecretsAfterConfigError { .. })) => err_json(
+            "SYNC_PROFILE_CREDENTIAL_RESTORE_FAILED",
+            "Could not restore the previous sync credential. Review the sync settings before retrying.",
+        ),
+        Err(e) => err_json("SETTINGS_INVALID", &e),
+    }
+}
+
+/// 兼容旧的平铺配置 patch；设置页通过 `{config, credentialUpdate}` 一次提交。
+///
 /// # Safety
 /// `config_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
 /// Returns a caller-owned C string. Free with `writer_core_free_string`.
@@ -341,6 +400,16 @@ pub unsafe extern "C" fn writer_core_save_sync_config(config_json: *const c_char
             )
         }
     };
+    let payload: serde_json::Value = match serde_json::from_str(&json_str) {
+        Ok(payload) => payload,
+        Err(_) => return err_json("SETTINGS_INVALID", "Invalid sync settings JSON."),
+    };
+    if payload.get("config").is_some() {
+        return match serde_json::from_value(payload) {
+            Ok(request) => save_sync_profile_response(request),
+            Err(_) => err_json("SETTINGS_INVALID", "Invalid sync profile."),
+        };
+    }
     match with_app_service(|svc| {
         patch_dto(
             || svc.load_sync_config().map_err(|e| format!("{e}")),

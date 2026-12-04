@@ -6,7 +6,7 @@
 
 import hilog from '@ohos.hilog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
-import { ProjectSummary, WritingStats } from '../../../corebridge/dto/ProjectDtos'
+import { ProjectSummary, ProjectTree, WritingStats } from '../../../corebridge/dto/ProjectDtos'
 import { RecentEdit } from '../../../corebridge/dto/ResultEnvelope'
 import { getBridge, getAppDataRoot, getAppContext } from '../../../app/AppContext'
 import { NativeWriterCoreBridge } from '../../../corebridge/NativeWriterCoreBridge'
@@ -25,6 +25,7 @@ export interface ProjectOpenTarget {
   chapterId: string
   chapterTitle: string
   volumeId: string
+  projectTree: ProjectTree
 }
 
 @ObservedV2
@@ -58,8 +59,6 @@ export class ProjectListViewModel {
   private bridge: IWriterCoreBridge = getBridge()
   private themeAdapter: HarmonyThemeAdapter = HarmonyThemeAdapter.getInstance()
   private screenPolicy: ScreenPolicy | null = null
-  // 目录读取成功后的打开目标；null 表示还没有成功读取过
-  private openProjectTarget: ProjectOpenTarget | null = null
   // 并发安全：每次选作品/取消/重试时递增，过期请求的返回值被丢弃
   private openGeneration: number = 0
   // 进行中的目录读取任务；同作品重复点击时复用，不同作品时废弃旧任务
@@ -336,7 +335,6 @@ export class ProjectListViewModel {
     this.openProjectId = projectId
     this.openProjectName = projectName
     this.openProjectError = ''
-    this.openProjectTarget = null
 
     const task = this.doPrepareOpenProject(projectId, projectName, myGeneration)
     this.openProjectTask = task
@@ -377,7 +375,8 @@ export class ProjectListViewModel {
         this.openProjectError = '加载作品目录失败：返回数据缺失（SCHEMA_MISMATCH）'
         return null
       }
-      const volumes = result.data.volumes
+      const projectTree = result.data
+      const volumes = projectTree.volumes
       // 优先上次编辑的章节（有现成记录且仍存在才用），否则第一个有效章节。
       let target: ProjectOpenTarget | null = null
       if (this.recentEdit !== null && this.recentEdit.projectId === projectId) {
@@ -389,7 +388,8 @@ export class ProjectListViewModel {
                 projectId: projectId,
                 chapterId: chapter.id,
                 chapterTitle: chapter.title,
-                volumeId: volumeTree.volume.id
+                volumeId: volumeTree.volume.id,
+                projectTree: projectTree
               }
               break
             }
@@ -406,20 +406,21 @@ export class ProjectListViewModel {
               projectId: projectId,
               chapterId: volumeTree.chapters[0].id,
               chapterTitle: volumeTree.chapters[0].title,
-              volumeId: volumeTree.volume.id
+              volumeId: volumeTree.volume.id,
+              projectTree: projectTree
             }
             break
           }
         }
       }
       // 成功但没有任何章节：仍然算成功，给一个 chapterId 为空的打开目标
-      this.openProjectTarget = target ?? {
+      return target ?? {
         projectId: projectId,
         chapterId: '',
         chapterTitle: '',
-        volumeId: ''
+        volumeId: '',
+        projectTree: projectTree
       }
-      return this.openProjectTarget
     } catch (err) {
       hilog.error(DOMAIN, TAG, `prepareOpenProject failed: ${err}`)
       if (generation !== this.openGeneration) {
@@ -429,11 +430,6 @@ export class ProjectListViewModel {
       this.openProjectError = `加载作品目录失败：${err}`
       return null
     }
-  }
-
-  /** 上次 prepareOpenProject 成功的打开目标；null 表示尚未成功读取过 */
-  getOpenProjectTarget(): ProjectOpenTarget | null {
-    return this.openProjectTarget
   }
 
   /** 重试：只重跑 getProjectTree(projectId)，成功后由页面按原逻辑进 Writing */
@@ -448,7 +444,6 @@ export class ProjectListViewModel {
   dismissOpenProjectError(): void {
     this.openGeneration++
     this.openProjectError = ''
-    this.openProjectTarget = null
   }
 
   // ─── ScreenPolicy / Context Actions ───

@@ -651,6 +651,8 @@ export struct WideSettingsCategoryContent {
           .onChange((value: string) => {
             this.viewModel.updateSyncRemoteUrl(value)
           })
+          .onBlur(() => { void this.viewModel.commitSyncProfile() })
+          .onSubmit(() => { void this.viewModel.commitSyncProfile() })
       }
       .width('100%')
       .padding({ top: 7, bottom: 7 })
@@ -670,10 +672,10 @@ export struct WideSettingsCategoryContent {
             this.viewModel.updateSyncToken(value)
           })
           .onBlur(() => {
-            void this.viewModel.commitSyncToken()
+            void this.viewModel.commitSyncProfile()
           })
           .onSubmit(() => {
-            void this.viewModel.commitSyncToken()
+            void this.viewModel.commitSyncProfile()
           })
       }
       .width('100%')
@@ -706,6 +708,8 @@ export struct WideSettingsCategoryContent {
             .onChange((value: string) => {
               this.viewModel.updateSyncBranch(value)
             })
+            .onBlur(() => { void this.viewModel.commitSyncProfile() })
+            .onSubmit(() => { void this.viewModel.commitSyncProfile() })
         }
         .width('100%')
         .padding({ top: 7, bottom: 7 })
@@ -722,6 +726,8 @@ export struct WideSettingsCategoryContent {
             .onChange((value: string) => {
               this.viewModel.updateSyncUsername(value)
             })
+            .onBlur(() => { void this.viewModel.commitSyncProfile() })
+            .onSubmit(() => { void this.viewModel.commitSyncProfile() })
         }
         .width('100%')
         .padding({ top: 7, bottom: 7 })

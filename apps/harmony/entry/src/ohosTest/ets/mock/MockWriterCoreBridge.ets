@@ -5,9 +5,10 @@ import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, Chapt
 import { AppSummary, ResultEnvelope, RecentEdit, ErrorCode } from '../../../main/ets/corebridge/dto/ResultEnvelope'
 import { LocalSettings, SyncableSettings, ThemeColorSchemeDto, BuiltinThemeDto } from '../../../main/ets/corebridge/dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapLink, StarMapPoint, StarMapTargetPath, EdgeKind, NodeType, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch } from '../../../main/ets/corebridge/dto/StarMapDtos'
-import { SyncConfig, SyncResult, SyncDiagnosticsResult, SyncState, SyncConflict, FullSyncResult, FullSyncDryRunResult, FullSyncDiagnosticsResult } from '../../../main/ets/corebridge/dto/SyncDtos'
+import { SyncConfig, SyncResult, SyncDiagnosticsResult, SyncState, SyncConflict, SyncSecrets, FullSyncResult, FullSyncDryRunResult, FullSyncDiagnosticsResult } from '../../../main/ets/corebridge/dto/SyncDtos'
 
 export class MockWriterCoreBridge implements IWriterCoreBridge {
+  private mockSyncToken: string = ''
   private mockProjects: Project[] = []
 
   private mockVolumes: Map<string, Volume[]> = new Map<string, Volume[]>()
@@ -824,8 +825,11 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
     return this.success(copy)
   }
 
-  async saveSyncConfig(config: SyncConfig): Promise<ResultEnvelope<boolean>> {
+  async saveSyncProfile(config: SyncConfig, credentialUpdate: string | null): Promise<ResultEnvelope<boolean>> {
     await this.delay(200)
+    if (credentialUpdate !== null) {
+      this.mockSyncToken = credentialUpdate
+    }
     this.mockSyncConfig = {
       enabled: config.enabled,
       activeProvider: config.activeProvider,
@@ -836,6 +840,15 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
       hasNetworkStatePermission: config.hasNetworkStatePermission
     }
     return this.success(true)
+  }
+
+  async loadSyncSecrets(): Promise<ResultEnvelope<SyncSecrets>> {
+    const secrets: SyncSecrets = {
+      providerSecrets: this.mockSyncToken.length > 0
+        ? { type: 'git_https', token: null, secret: this.mockSyncToken }
+        : null
+    }
+    return this.success(secrets)
   }
 
   async syncDryRun(): Promise<ResultEnvelope<FullSyncDryRunResult>> {

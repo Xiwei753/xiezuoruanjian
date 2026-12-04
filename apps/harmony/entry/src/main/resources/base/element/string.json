@@ -237,6 +237,18 @@
       "value": "保存失败"
     },
     {
+      "name": "sync_profile_replace_or_clear_token",
+      "value": "仓库服务器已更换，请填写新服务器的 Token，或清空 Token 后保存。"
+    },
+    {
+      "name": "sync_profile_enter_url_without_credentials",
+      "value": "仓库地址不能包含凭据，请在用户名和 Token 输入框中分别填写。"
+    },
+    {
+      "name": "sync_profile_save_failed",
+      "value": "同步设置未保存，请重试。"
+    },
+    {
       "name": "auto_saved",
       "value": "已自动保存"
     },

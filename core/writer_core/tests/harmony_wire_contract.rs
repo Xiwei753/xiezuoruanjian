@@ -656,6 +656,38 @@ fn harmony_wire_contract_matches_fixture() {
     assert_eq!(sync_config["data"]["enabled"], Value::Bool(true));
     assert_eq!(sync_config["data"]["syncIntervalSeconds"], Value::from(600));
     assert_eq!(sync_config["data"]["activeProvider"], Value::from("github"));
+
+    // The same ABI can save the whole settings draft and credential together.
+    // Use synthetic origins and restore the original config before any sync.
+    let original = &sync_config["data"];
+    let mut config = original.clone();
+    config["activeProvider"] = Value::from("git_https");
+    config["providerConfig"] = serde_json::json!({
+        "type": "git_https",
+        "remote_url": "https://first.example.invalid/fixture",
+        "branch": "main",
+        "username": ""
+    });
+    let save_profile = |config: &Value, credential: Option<&str>| {
+        let request = serde_json::json!({ "config": config, "credentialUpdate": credential });
+        let result = call1(sync::writer_core_save_sync_config, &cstr(&request.to_string()));
+        serde_json::from_str::<Value>(&result).expect("sync profile envelope")
+    };
+    let saved = save_profile(&config, Some("fixture-secret"));
+    assert_eq!(saved["data"], Value::Bool(true));
+    config["providerConfig"]["remote_url"] = Value::from("https://second.example.invalid/fixture");
+    let blocked = save_profile(&config, None);
+    assert_eq!(blocked["errorCode"], "SYNC_CREDENTIAL_REQUIRED_FOR_NEW_ORIGIN");
+    let retained: Value = serde_json::from_str(&call0(sync::writer_core_load_sync_config)).unwrap();
+    assert_eq!(
+        retained["data"]["providerConfig"]["remote_url"],
+        "https://first.example.invalid/fixture"
+    );
+    assert_eq!(save_profile(&config, Some(""))["data"], Value::Bool(true));
+    let secrets: Value = serde_json::from_str(&call0(sync::writer_core_load_sync_secrets)).unwrap();
+    assert_eq!(secrets["data"]["providerSecrets"], Value::Null);
+    assert_eq!(save_profile(original, None)["data"], Value::Bool(true));
+
     let app_sync_state = note(
         &mut out,
         "loadAppSyncState",

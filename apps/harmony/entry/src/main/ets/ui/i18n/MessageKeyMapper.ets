@@ -190,6 +190,17 @@ export class MessageKeyMapper {
     if (errorCode && errorCode.trim().length > 0) {
       // 原生同步任务启动/排队失败，或 Core 未返回结果：给系统任务失败提示。
       switch (errorCode) {
+        case 'SYNC_CREDENTIAL_REQUIRED_FOR_NEW_ORIGIN':
+          return context.resourceManager.getStringSync($r('app.string.sync_profile_replace_or_clear_token').id)
+        case 'SYNC_PROFILE_URL_CONTAINS_CREDENTIAL':
+          return context.resourceManager.getStringSync($r('app.string.sync_profile_enter_url_without_credentials').id)
+        case 'SYNC_PROFILE_SAVE_FAILED':
+        case 'SYNC_PROFILE_CONFIG_READ_FAILED':
+        case 'SYNC_PROFILE_CREDENTIAL_READ_FAILED':
+        case 'SYNC_PROFILE_CONFIG_WRITE_FAILED':
+        case 'SYNC_PROFILE_CREDENTIAL_WRITE_FAILED':
+        case 'SYNC_PROFILE_CREDENTIAL_RESTORE_FAILED':
+          return context.resourceManager.getStringSync($r('app.string.sync_profile_save_failed').id)
         case 'SYNC_PREFLIGHT_SAVE_FAILED':
           return context.resourceManager.getStringSync($r('app.string.sync_result_preflight_save_failed').id)
         case 'ASYNC_CREATE_FAILED':

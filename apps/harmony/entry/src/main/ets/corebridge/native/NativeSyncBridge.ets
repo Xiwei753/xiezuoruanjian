@@ -22,6 +22,11 @@ function nativeError<T>(e: Object): ResultEnvelope<T> {
   }
 }
 
+interface SyncProfileSaveRequest {
+  config: SyncConfig
+  credentialUpdate: string | null
+}
+
 export class NativeSyncBridge {
   private core: NativeCoreModule
 
@@ -43,13 +48,15 @@ export class NativeSyncBridge {
     } catch (e) { return nativeError<SyncConfig>(e) }
   }
 
-  async saveSyncConfig(config: SyncConfig): Promise<ResultEnvelope<boolean>> {
+  async saveSyncProfile(config: SyncConfig, credentialUpdate: string | null): Promise<ResultEnvelope<boolean>> {
     try {
-      const jsonStr: string = await (this.core.getNativeModule().nativeSaveSyncConfig(JSON.stringify(config)) as Promise<string>)
-      // nativeSaveSyncConfig() 现在 resolve 标准错误信封，parseEnvelope 会正确解析。
-      // catch 只处理真正的 JS 异常。
+      const request: SyncProfileSaveRequest = { config: config, credentialUpdate: credentialUpdate }
+      const jsonStr: string = await this.core.getNativeModule().nativeSaveSyncConfig(JSON.stringify(request))
       return this.core.parseEnvelope<boolean>(jsonStr)
-    } catch (e) { return nativeError<boolean>(e) }
+    } catch (_) {
+      // 此入口携带明文凭据，不把异常参数带回 UI。
+      return { success: false, errorCode: 'SYNC_PROFILE_SAVE_FAILED' }
+    }
   }
 
   async loadSyncSecrets(): Promise<ResultEnvelope<SyncSecrets>> {
@@ -59,15 +66,6 @@ export class NativeSyncBridge {
       // catch 只处理真正的 JS 异常。
       return this.core.decodeEnvelope<SyncSecrets>(jsonStr, decodeSyncSecrets)
     } catch (e) { return nativeError<SyncSecrets>(e) }
-  }
-
-  async saveSyncSecrets(secrets: SyncSecrets): Promise<ResultEnvelope<boolean>> {
-    try {
-      const jsonStr: string = await (this.core.getNativeModule().nativeSaveSyncSecrets(JSON.stringify(secrets)) as Promise<string>)
-      // nativeSaveSyncSecrets() 现在 resolve 标准错误信封，parseEnvelope 会正确解析。
-      // catch 只处理真正的 JS 异常。
-      return this.core.parseEnvelope<boolean>(jsonStr)
-    } catch (e) { return nativeError<boolean>(e) }
   }
 
   async syncDryRun(): Promise<ResultEnvelope<FullSyncDryRunResult>> {

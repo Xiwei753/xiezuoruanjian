@@ -11,7 +11,7 @@ import pasteboard from '@ohos.pasteboard'
 import { AppStorageV2 } from '@kit.ArkUI'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { LocalSettings, BuiltinThemeDto } from '../../../corebridge/dto/SettingsDtos'
-import { SyncConfig, SyncDiagnosticsResult, SyncSecrets, ProviderConfig } from '../../../corebridge/dto/SyncDtos'
+import { SyncConfig, SyncDiagnosticsResult, ProviderConfig } from '../../../corebridge/dto/SyncDtos'
 import { HarmonyThemeAdapter, ThemeUpdateParams } from '../../../ui/theme/HarmonyThemeAdapter'
 import { ThemeMode } from '../../../ui/theme/HarmonyThemeTypes'
 import { getAppContext } from '../../../app/AppContext'
@@ -27,9 +27,6 @@ import { getDeviceInfoSnapshot } from '../../../platform/device/DeviceInfoSnapsh
 
 const TAG = 'SettingsViewModel'
 const DOMAIN = 0x0000
-
-// Issue #924：Token 输入的落盘防抖窗口——停笔这么久后合并为一次有序持久化。
-const SYNC_TOKEN_SAVE_DEBOUNCE_MS = 500
 
 // 设置分类标识 — 供折叠状态管理使用。
 export type SettingsSectionId =
@@ -176,12 +173,13 @@ export class SettingsViewModel {
   private lastSyncedDiagnosticsEnabled: boolean = false
   private lastSyncedDiagnosticsVerbose: boolean = false
 
-  // ── 同步配置有序串行保存（Issue #925） ──
-  // updateSyncConfig / updateSyncRemoteUrl 只更新内存并请求保存；请求进单飞队列，
-  // 保存期间的新请求合并为一次后续保存，最终落盘的一定是最后一次提交的配置；
-  // 只有 Core 确认保存成功的配置才交给 HarmonyAutoSyncScheduler。
-  private syncConfigSaveQueued: boolean = false
-  private syncConfigSaveRunning: Promise<void> | null = null
+  // 地址和凭据是一份草稿，只由同一个队列提交。null 保留已保存的凭据；空串显式清除。
+  private syncProfileRevision: number = 0
+  private syncProfileSavedRevision: number = 0
+  private syncProfileQueuedRevision: number = 0
+  private syncCredentialRevision: number = 0
+  private syncCredentialUpdate: string | null = null
+  private syncProfileSaveRunning: Promise<string | null> | null = null
 
   // ── LocalSettings 有序串行保存（Issue #1026） ──
   // 快速拖动字号/行距或连续切换主题时，saveSettings 只登记“还有最新请求”；
@@ -193,13 +191,6 @@ export class SettingsViewModel {
   // 正在落盘的一轮字段。外部广播必须同时避开 dirty 和 inFlight，
   // 避免设置页等在途保存返回时，自己刚提交的字段被别的页面广播反向覆盖。
   private localSettingsInFlightFields: Set<LocalSettingsField> = new Set<LocalSettingsField>()
-
-  // ── Token 落盘合并（Issue #924） ──
-  // TextInput.onChange 逐字触发 updateSyncToken：只更新内存并重置防抖计时器；
-  // 输入停顿后由一次串行保存落盘，不再逐字同步 NAPI I/O。
-  private syncTokenSaveTimerId: number = -1
-  private syncSecretsSaveQueued: boolean = false
-  private syncSecretsSaveRunning: Promise<void> | null = null
 
   // ── 折叠展开状态管理（问题4：通过 AppStorageV2 持久化） ──
 
@@ -239,6 +230,7 @@ export class SettingsViewModel {
 
   async loadData(): Promise<void> {
     const loadGeneration: number = ++this.loadGeneration
+    const syncRevision: number = this.syncProfileRevision
     this.isLoading = true
 
     try {
@@ -284,14 +276,13 @@ export class SettingsViewModel {
         } as ThemeUpdateParams)
       }
 
-      if (syncConfigResult.success && syncConfigResult.data) {
+      if (syncConfigResult.success && syncConfigResult.data &&
+        this.syncProfileRevision === syncRevision && this.syncProfileSavedRevision === syncRevision) {
         this.syncConfig = syncConfigResult.data
-        // 回填 UI 可观察字段
-        if (syncConfigResult.data.providerConfig) {
-          this.syncRemoteUrl = syncConfigResult.data.providerConfig.remote_url
-          this.syncBranch = syncConfigResult.data.providerConfig.branch || 'main'
-          this.syncUsername = syncConfigResult.data.providerConfig.username || ''
-        }
+        const provider: ProviderConfig | null = syncConfigResult.data.providerConfig
+        this.syncRemoteUrl = provider?.remote_url ?? ''
+        this.syncBranch = provider?.branch || 'main'
+        this.syncUsername = provider?.username ?? ''
         // Issue #925：把 Core 已提交的配置交给进程唯一自动同步调度器。
         // reconfigure 只记录配置、启停前台唤醒 timer；是否真正同步由 runIfDue 决定，
         // 打开设置页本身不会额外产生一笔同步。
@@ -299,7 +290,7 @@ export class SettingsViewModel {
       }
 
       // 加载同步密钥，回填 token
-      await this.loadSyncSecrets(loadGeneration)
+      await this.loadSyncSecrets(loadGeneration, syncRevision)
     } catch (err) {
       if (this.isLoadCurrent(loadGeneration)) {
         hilog.error(DOMAIN, TAG, `Failed to load settings: ${err}`)
@@ -565,9 +556,14 @@ export class SettingsViewModel {
   // 同步运行状态和结果由 SyncRunPresentationState 统一持有；ViewModel 只准备凭据并触发 Controller。
   // Issue #952：返回本次请求收到的 SyncOutcome，供设置页入口在与后台自动同步重叠时自行反馈结果。
   async performSync(): Promise<SyncOutcome> {
-    // Issue #924：若 Token 还在防抖等待/队列中，先落盘再同步，避免用旧凭据发起同步。
-    if (this.isSyncSecretsSavePending()) {
-      await this.saveSyncSecrets()
+    const errorCode: string | null = await this.commitSyncProfile()
+    if (errorCode !== null) {
+      return {
+        phase: 'failed',
+        message: '',
+        failureStage: 'profile_save',
+        errorCode: errorCode
+      }
     }
     return await SyncOperationController.getInstance().performSync()
   }
@@ -579,6 +575,9 @@ export class SettingsViewModel {
     this.syncDiagnostics = null
 
     try {
+      if (await this.commitSyncProfile() !== null) {
+        return
+      }
       const controller = SyncOperationController.getInstance()
       const result = await controller.runDiagnostics()
       if (result.success && result.data && result.data.diagnostics) {
@@ -640,78 +639,32 @@ export class SettingsViewModel {
     }
   }
 
-  // ── 同步配置更新与保存 ──
+  // ── 同步配置：同一个草稿，同一个落盘入口 ──
 
-  /**
-   * 更新 syncConfig 并排队保存到 Core（Issue #925：有序串行保存，保存期间合并重复变更）。
-   * 新配置统一使用通用 `git_https`；旧 `github` 配置原样保留，由 Core 统一选路。
-   * 只有真正落盘成功的配置才会 reconfigure 自动同步调度器；不 await（UI 回调不阻塞），
-   * 保存结果由队列内部感知。
-   */
   updateSyncConfig(config: SyncConfig): void {
     this.syncConfig = config
-    this.saveSyncConfig()
+    this.syncProfileRevision++
+    void this.commitSyncProfile()
   }
 
-  /** 新表单只展示仓库地址与可选令牌；分支/用户名属于高级设置。 */
-  private makeGitHttpsProviderConfig(remoteUrl: string): ProviderConfig {
-    return {
-      type: 'git_https',
-      remote_url: remoteUrl,
-      branch: this.syncBranch.trim().length > 0 ? this.syncBranch.trim() : 'main',
-      username: this.syncUsername.trim(),
-      transport: null
-    }
-  }
-
-  private saveProviderConfig(providerConfig: ProviderConfig): void {
-    if (!this.syncConfig) {
-      return
-    }
-    const next: SyncConfig = {
-      enabled: this.syncConfig.enabled,
-      activeProvider: 'git_https',
-      providerConfig: providerConfig,
-      autoSync: this.syncConfig.autoSync,
-      syncIntervalSeconds: this.syncConfig.syncIntervalSeconds,
-      hasNetworkPermission: this.syncConfig.hasNetworkPermission,
-      hasNetworkStatePermission: this.syncConfig.hasNetworkStatePermission
-    }
-    this.syncConfig = next
-    this.saveSyncConfig()
-  }
-
-  /**
-   * 更新远程仓库 HTTPS 地址。旧 GitHub 配置在首次编辑后迁移为通用 Git HTTPS 配置，
-   * Core 仍会对 github.com 仓库自动探测并在不可达时转 API。
-   */
   updateSyncRemoteUrl(value: string): void {
-    this.syncRemoteUrl = value
-    if (this.syncConfig) {
-      const existingProviderConfig: ProviderConfig | null = this.syncConfig.providerConfig
-      if (existingProviderConfig && this.syncBranch.trim().length === 0) {
-        this.syncBranch = existingProviderConfig.branch || 'main'
-      }
-      if (existingProviderConfig && this.syncUsername.length === 0) {
-        this.syncUsername = existingProviderConfig.username || ''
-      }
-      this.saveProviderConfig(this.makeGitHttpsProviderConfig(value))
+    if (this.syncRemoteUrl !== value) {
+      this.syncRemoteUrl = value
+      this.syncProfileRevision++
     }
   }
 
-  /** 高级设置：远端分支，默认 main。 */
   updateSyncBranch(value: string): void {
-    this.syncBranch = value
-    if (this.syncConfig) {
-      this.saveProviderConfig(this.makeGitHttpsProviderConfig(this.syncRemoteUrl))
+    if (this.syncBranch !== value) {
+      this.syncBranch = value
+      this.syncProfileRevision++
     }
   }
 
-  /** 高级设置：HTTPS Basic 用户名；留空时由 Core 按服务器要求自动选择。 */
   updateSyncUsername(value: string): void {
-    this.syncUsername = value
-    if (this.syncConfig) {
-      this.saveProviderConfig(this.makeGitHttpsProviderConfig(this.syncRemoteUrl))
+    if (this.syncUsername !== value) {
+      this.syncUsername = value
+      this.syncProfileRevision++
     }
   }
 
@@ -719,175 +672,106 @@ export class SettingsViewModel {
     this.syncAdvancedExpanded = !this.syncAdvancedExpanded
   }
 
-  /**
-   * 更新 Token（仅更新内存状态）。
-   * Issue #924：不再逐字同步落盘；由防抖合并 + 串行队列保证输入完成后落盘一次、
-   * 最后一次输入必达。需要立即落盘（onSubmit/onBlur）时调用 commitSyncToken()。
-   */
   updateSyncToken(value: string): void {
-    this.syncToken = value
-    this.scheduleSyncSecretsSave()
-  }
-
-  /**
-   * Issue #924：Token 输入完成/提交入口。
-   * 取消尚未触发的防抖等待，立即把当前 Token 并入串行队列落盘；
-   * 供 UI 在 onSubmit/onBlur 时调用（未接线时由防抖路径兜底）。
-   */
-  async commitSyncToken(): Promise<void> {
-    await this.saveSyncSecrets()
-  }
-
-  /**
-   * 保存同步配置到 Core —— 单飞串行队列入口（Issue #925）。
-   * 保存进行中再次调用：合并为"完成后保存最新 this.syncConfig"；
-   * await 本方法的调用方在队列（含本次并入的更新）排空后返回。
-   * 保存成功才 reconfigure 自动同步调度器；失败保持现有语义（saveMessage 带 errorCode）。
-   */
-  async saveSyncConfig(): Promise<void> {
-    if (!this.syncConfig) {
-      return
+    if (this.syncToken !== value) {
+      this.syncToken = value
+      this.syncCredentialUpdate = value
+      this.syncCredentialRevision++
+      this.syncProfileRevision++
     }
-    this.syncConfigSaveQueued = true
-    if (this.syncConfigSaveRunning === null) {
-      this.syncConfigSaveRunning = this.drainSyncConfigSaves()
-    }
-    await this.syncConfigSaveRunning
   }
 
-  /** 队列排空循环：每轮取最新 this.syncConfig 保存；期间的新请求只置标记，合并进下一轮。 */
-  private async drainSyncConfigSaves(): Promise<void> {
+  private snapshotSyncProfile(config: SyncConfig): SyncConfig {
+    const previous: ProviderConfig | null = config.providerConfig
+    const remoteUrl: string = this.syncRemoteUrl.trim()
+    const branch: string = this.syncBranch.trim() || 'main'
+    const username: string = this.syncUsername.trim()
+    const sameRemote: boolean = remoteUrl === (previous?.remote_url ?? '')
+    if (sameRemote && branch === (previous?.branch || 'main') && username === (previous?.username ?? '')) {
+      return config
+    }
+    const preserved: ProviderConfig | null = sameRemote ? previous : null
+    const provider: ProviderConfig = {
+      type: preserved?.type ?? 'git_https',
+      remote_url: remoteUrl,
+      branch: branch,
+      username: username,
+      transport: preserved?.transport ?? null
+    }
+    return {
+      enabled: config.enabled,
+      activeProvider: preserved !== null ? config.activeProvider : 'git_https',
+      providerConfig: provider,
+      autoSync: config.autoSync,
+      syncIntervalSeconds: config.syncIntervalSeconds,
+      hasNetworkPermission: config.hasNetworkPermission,
+      hasNetworkStatePermission: config.hasNetworkStatePermission
+    }
+  }
+
+  /** 失焦、回车、手动同步共用；同一版本只提交一次，调用方共享在途结果。 */
+  async commitSyncProfile(): Promise<string | null> {
+    if (this.syncConfig === null) {
+      this.saveMessage = 'error:SYNC_PROFILE_SAVE_FAILED'
+      return 'SYNC_PROFILE_SAVE_FAILED'
+    }
+    this.syncProfileQueuedRevision = this.syncProfileRevision
+    if (this.syncProfileSaveRunning === null && this.syncProfileQueuedRevision > this.syncProfileSavedRevision) {
+      this.syncProfileSaveRunning = this.drainSyncProfileSaves()
+    }
+    const running: Promise<string | null> | null = this.syncProfileSaveRunning
+    return running === null ? null : await running
+  }
+
+  private async drainSyncProfileSaves(): Promise<string | null> {
     try {
-      while (this.syncConfigSaveQueued) {
-        this.syncConfigSaveQueued = false
-        const config: SyncConfig | null = this.syncConfig
-        if (config === null) {
-          continue
+      while (this.syncProfileQueuedRevision > this.syncProfileSavedRevision) {
+        const current: SyncConfig | null = this.syncConfig
+        if (current === null) {
+          this.saveMessage = 'error:SYNC_PROFILE_SAVE_FAILED'
+          return 'SYNC_PROFILE_SAVE_FAILED'
         }
-        const persisted: boolean = await this.persistSyncConfig(config)
-        if (persisted) {
-          // 只有 Core 真正落盘的配置才更新调度器；未提交的 UI 编辑不触发自动同步。
-          HarmonyAutoSyncScheduler.getInstance().reconfigure(config)
+        const config: SyncConfig = this.snapshotSyncProfile(current)
+        const revision: number = this.syncProfileRevision
+        const credentialRevision: number = this.syncCredentialRevision
+        const result = await this.bridge.saveSyncProfile(config, this.syncCredentialUpdate)
+        if (!result.success || result.data !== true) {
+          const code: string = result.errorCode ?? 'SYNC_PROFILE_SAVE_FAILED'
+          this.saveMessage = `error:${code}`
+          return code
         }
+        this.syncProfileSavedRevision = revision
+        if (this.syncCredentialRevision === credentialRevision) {
+          this.syncCredentialUpdate = null
+        }
+        if (this.syncProfileRevision === revision) {
+          this.syncConfig = config
+        }
+        HarmonyAutoSyncScheduler.getInstance().reconfigure(config)
+        this.saveMessage = 'saved'
       }
+      return null
+    } catch (_) {
+      this.saveMessage = 'error:SYNC_PROFILE_SAVE_FAILED'
+      return 'SYNC_PROFILE_SAVE_FAILED'
     } finally {
-      this.syncConfigSaveRunning = null
+      this.syncProfileSaveRunning = null
     }
   }
 
-  /** 实际保存一份配置；返回是否已真正持久化。 */
-  private async persistSyncConfig(config: SyncConfig): Promise<boolean> {
-    try {
-      const result = await this.bridge.saveSyncConfig(config)
-      if (!result.success) {
-        this.saveMessage = `error:${result.errorCode || 'unknown'}`
-        return false
-      }
-      return true
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, `Failed to save sync config: ${err}`)
-      this.saveMessage = 'error:save_failed'
-      return false
-    }
-  }
-
-  /**
-   * 加载同步密钥，从结果中提取 token 回填到 syncToken。
-   */
-  async loadSyncSecrets(loadGeneration?: number): Promise<void> {
+  private async loadSyncSecrets(loadGeneration: number, syncRevision: number): Promise<void> {
     try {
       const result = await this.bridge.loadSyncSecrets()
-      if (loadGeneration !== undefined && !this.isLoadCurrent(loadGeneration)) {
+      if (!this.isLoadCurrent(loadGeneration) ||
+        this.syncProfileRevision !== syncRevision || this.syncProfileSavedRevision !== syncRevision) {
         return
       }
       if (result.success && result.data) {
-        if (result.data.providerSecrets) {
-          const secrets = result.data.providerSecrets
-          if (secrets.type === 'git_https') {
-            this.syncToken = secrets.secret ?? ''
-          } else {
-            this.syncToken = secrets.token ?? ''
-          }
-        } else {
-          this.syncToken = ''
-        }
+        const secrets = result.data.providerSecrets
+        this.syncToken = secrets?.type === 'git_https' ? (secrets.secret ?? '') : (secrets?.token ?? '')
       }
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, `Failed to load sync secrets: ${err}`)
-    }
-  }
-
-  /**
-   * 保存同步密钥（Token）—— 单飞串行队列入口（Issue #924）。
-   * 取消防抖等待，把最新 Token 并入队列：多次变更合并、串行执行、最后一次必达。
-   * 只有 Core 返回 success=true 才报告"已保存"；失败立即写结构化 errorCode
-   * （saveMessage），不会被之后的同步结果提示掩盖。
-   */
-  async saveSyncSecrets(): Promise<void> {
-    this.clearSyncTokenSaveTimer()
-    this.syncSecretsSaveQueued = true
-    if (this.syncSecretsSaveRunning === null) {
-      this.syncSecretsSaveRunning = this.drainSyncSecretsSaves()
-    }
-    await this.syncSecretsSaveRunning
-  }
-
-  /** 防抖：每次输入变更重置计时器，停笔后合并触发一次落盘。 */
-  private scheduleSyncSecretsSave(): void {
-    this.clearSyncTokenSaveTimer()
-    this.syncTokenSaveTimerId = setTimeout(() => {
-      this.syncTokenSaveTimerId = -1
-      this.saveSyncSecrets()
-    }, SYNC_TOKEN_SAVE_DEBOUNCE_MS)
-  }
-
-  private clearSyncTokenSaveTimer(): void {
-    if (this.syncTokenSaveTimerId !== -1) {
-      clearTimeout(this.syncTokenSaveTimerId)
-      this.syncTokenSaveTimerId = -1
-    }
-  }
-
-  /** 是否有尚未交给 Core 保存的 Token 变更（防抖等待中或已排队）。 */
-  private isSyncSecretsSavePending(): boolean {
-    return this.syncTokenSaveTimerId !== -1 || this.syncSecretsSaveQueued
-  }
-
-  /** 队列排空循环：每轮取最新 this.syncToken 保存；期间的新变更合并进下一轮。 */
-  private async drainSyncSecretsSaves(): Promise<void> {
-    try {
-      while (this.syncSecretsSaveQueued) {
-        this.syncSecretsSaveQueued = false
-        await this.persistSyncSecrets(this.syncToken)
-      }
-    } finally {
-      this.syncSecretsSaveRunning = null
-    }
-  }
-
-  /** 实际保存一份 Token；成功才报告"已保存"，失败写结构化 errorCode。 */
-  private async persistSyncSecrets(token: string): Promise<boolean> {
-    try {
-      const secrets: SyncSecrets = {
-        providerSecrets: token.length === 0 ? null : {
-          type: 'git_https',
-          token: null,
-          secret: token
-        }
-      }
-      const result = await this.bridge.saveSyncSecrets(secrets)
-      if (result.success) {
-        // Issue #924：只有 Core 真正落盘成功才报告"已保存"。
-        this.saveMessage = 'saved'
-        return true
-      }
-      // 失败：立即显示结构化 errorCode；共享同步状态不会改写这条保存提示。
-      this.saveMessage = `error:${result.errorCode || 'unknown'}`
-      return false
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, `Failed to save sync secrets: ${err}`)
-      this.saveMessage = 'error:save_failed'
-      return false
+    } catch (_) {
+      hilog.error(DOMAIN, TAG, 'Failed to load sync credentials')
     }
   }
 

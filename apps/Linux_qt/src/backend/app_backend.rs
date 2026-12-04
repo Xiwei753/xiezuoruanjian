@@ -569,22 +569,6 @@ impl AppBackend {
         s.appearance_mode = self.current_setting_appearance_mode.clone();
         s.selected_builtin_theme_id = self.current_setting_selected_builtin_theme_id.clone();
         s.has_selected_chapter = self.selected_chapter_id.is_some();
-        s.selected_chapter_exists = {
-            if let (Some(api), Some(p), Some(v), Some(c)) = (
-                self.core_api(),
-                &self.selected_project_id,
-                &self.selected_volume_id,
-                &self.selected_chapter_id,
-            ) {
-                if let Ok(chapters) = api.list_chapters(p, v) {
-                    chapters.iter().any(|chap| chap.id == *c)
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
-        };
     }
 
     pub(crate) fn search_bridge(&self) -> Arc<crate::backend::search_backend::SearchBridge> {
@@ -955,6 +939,26 @@ mod tests {
         backend.handle_sync_outcome(outcome, None);
 
         assert_eq!(backend.current_sync_status, "conflict");
+    }
+
+    #[test]
+    fn test_tree_selection_reconcile_distinguishes_parent_ids_and_node_type() {
+        let mut backend = AppBackend::default();
+        backend.selected_project_id = Some("p".into());
+        backend.selected_volume_id = Some("v".into());
+        backend.selected_chapter_id = Some("c".into());
+        backend.cached_tree_json = serde_json::json!([
+            {"type": "project", "id": "p", "projectId": "", "volumeId": ""},
+            {"type": "volume", "id": "v", "projectId": "p", "volumeId": "v"},
+            {"type": "chapter", "id": "c", "projectId": "other", "volumeId": "v"},
+            {"type": "chapter", "id": "c", "projectId": "p", "volumeId": "other"},
+            {"type": "volume", "id": "c", "projectId": "p", "volumeId": "c"}
+        ]);
+
+        assert!(backend.reconcile_selection_after_tree_reload());
+        assert_eq!(backend.selected_project_id.as_deref(), Some("p"));
+        assert_eq!(backend.selected_volume_id.as_deref(), Some("v"));
+        assert!(backend.selected_chapter_id.is_none());
     }
 
     #[test]

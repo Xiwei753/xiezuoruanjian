@@ -6,6 +6,7 @@
 
 import { EditorViewportState } from '../../feature/editor/render/EditorViewportState'
 import { SearchContext } from '../../corebridge/dto/SearchDtos'
+import { ProjectTree } from '../../corebridge/dto/ProjectDtos'
 
 export enum Routes {
   Home = 'Home',
@@ -39,6 +40,7 @@ export interface WritingRouteParams {
   chapterTitle?: string           // 可选：未选章节时不传
   projectId: string
   volumeId?: string               // 可选：未选章节时不传
+  initialProjectTree?: ProjectTree // 首页读到的目录，仅供本地首次进入宽屏工作台
   // 接续编辑器状态（Issue #629 评论 5306513458 问题4 + 评论 5 第 8 节）。
   // selection/cursor 是 UTF-16 code unit offset（UI 坐标，跨设备平台无关）；
   // 恢复时由 WritingScreen 转成 Core UTF-8 byte offset。

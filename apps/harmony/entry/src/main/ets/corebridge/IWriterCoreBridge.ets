@@ -102,9 +102,8 @@ export interface IWriterCoreBridge {
   // Sync（全量同步统一入口，Issue #630）
   // 一个全局 SyncConfig + 一份全局凭据，App target + 所有 Project target 一次同步。
   loadSyncConfig(): Promise<ResultEnvelope<SyncConfig>>
-  saveSyncConfig(config: SyncConfig): Promise<ResultEnvelope<boolean>>
+  saveSyncProfile(config: SyncConfig, credentialUpdate: string | null): Promise<ResultEnvelope<boolean>>
   loadSyncSecrets(): Promise<ResultEnvelope<SyncSecrets>>
-  saveSyncSecrets(secrets: SyncSecrets): Promise<ResultEnvelope<boolean>>
   syncDryRun(): Promise<ResultEnvelope<FullSyncDryRunResult>>
   performSync(): Promise<ResultEnvelope<FullSyncResult>>
   syncDiagnostics(): Promise<ResultEnvelope<FullSyncDiagnosticsResult>>

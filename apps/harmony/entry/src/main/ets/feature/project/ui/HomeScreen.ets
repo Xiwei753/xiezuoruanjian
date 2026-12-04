@@ -191,7 +191,8 @@ export struct HomeScreen {
       projectId: target.projectId,
       chapterId: target.chapterId.length > 0 ? target.chapterId : undefined,
       chapterTitle: target.chapterTitle.length > 0 ? target.chapterTitle : undefined,
-      volumeId: target.volumeId.length > 0 ? target.volumeId : undefined
+      volumeId: target.volumeId.length > 0 ? target.volumeId : undefined,
+      initialProjectTree: target.projectTree
     }
     homeStack.pushPath({ name: Routes.Writing, param: writingParam })
     // 消费本次导航意图，防止 push 已执行但 Navigation 动画尚未切走时再次点击又入栈

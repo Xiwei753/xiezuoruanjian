@@ -12,6 +12,9 @@ export class SyncOutcomePresenter {
    * @param context 资源管理器来源（UIAbilityContext 或页面 Context）。
    */
   static present(context: Context, outcome: SyncOutcome): string {
+    if (outcome.failureStage === 'profile_save') {
+      return MessageKeyMapper.resolveMessage(context, undefined, undefined, outcome.errorCode)
+    }
     if (outcome.failureStage === 'preflight_save' || outcome.errorCode === 'SYNC_PREFLIGHT_SAVE_FAILED') {
       return context.resourceManager.getStringSync($r('app.string.sync_result_preflight_save_failed').id)
     }

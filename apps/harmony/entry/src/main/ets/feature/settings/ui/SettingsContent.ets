@@ -924,7 +924,7 @@ export struct SettingsContent {
       this.showSyncEntryToast('同步正在进行…')
     }
     const outcome: SyncOutcome = await this.viewModel.performSync()
-    if (mergedIntoAuto) {
+    if (mergedIntoAuto || outcome.failureStage === 'profile_save') {
       this.showSyncEntryToast(SyncOutcomePresenter.present(getContext(this), outcome))
     }
   }
@@ -1841,6 +1841,8 @@ export struct SettingsContent {
             .onChange((value: string) => {
               this.viewModel.updateSyncRemoteUrl(value)
             })
+            .onBlur(() => { void this.viewModel.commitSyncProfile() })
+            .onSubmit(() => { void this.viewModel.commitSyncProfile() })
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
@@ -1864,11 +1866,10 @@ export struct SettingsContent {
               this.viewModel.updateSyncToken(value)
             })
             .onBlur(() => {
-              // Issue #924：输入完成立即有序落盘，不等防抖兜底。
-              void this.viewModel.commitSyncToken()
+              void this.viewModel.commitSyncProfile()
             })
             .onSubmit(() => {
-              void this.viewModel.commitSyncToken()
+              void this.viewModel.commitSyncProfile()
             })
         }
         .width('100%')
@@ -1902,6 +1903,8 @@ export struct SettingsContent {
               .onChange((value: string) => {
                 this.viewModel.updateSyncBranch(value)
               })
+              .onBlur(() => { void this.viewModel.commitSyncProfile() })
+              .onSubmit(() => { void this.viewModel.commitSyncProfile() })
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
@@ -1919,6 +1922,8 @@ export struct SettingsContent {
               .onChange((value: string) => {
                 this.viewModel.updateSyncUsername(value)
               })
+              .onBlur(() => { void this.viewModel.commitSyncProfile() })
+              .onSubmit(() => { void this.viewModel.commitSyncProfile() })
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)

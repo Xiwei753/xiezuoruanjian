@@ -468,8 +468,6 @@ pub mod qobject {
         #[qinvokable]
         fn has_selected_chapter(self: Pin<&mut EditorBackend>) -> bool;
         #[qinvokable]
-        fn selected_chapter_exists(self: Pin<&mut EditorBackend>) -> bool;
-        #[qinvokable]
         fn clear_editor_state(self: Pin<&mut EditorBackend>);
         #[qinvokable]
         fn log_qml(
@@ -2099,9 +2097,6 @@ impl EditorBackendRust {
     fn has_selected_chapter(&self) -> bool {
         self.snap().has_selected_chapter
     }
-    fn selected_chapter_exists(&self) -> bool {
-        self.snap().selected_chapter_exists
-    }
     fn clear_editor_state(&mut self) {
         if self.with_app_mut(|app| app.clear_editor_state()).is_ok() {
             self.push_event(EditorEvent::ClearEditor);
@@ -2666,11 +2661,6 @@ impl qobject::EditorBackend {
     }
     fn has_selected_chapter(mut self: Pin<&mut Self>) -> bool {
         let value = self.rust().has_selected_chapter();
-        self.as_mut().flush_events();
-        value
-    }
-    fn selected_chapter_exists(mut self: Pin<&mut Self>) -> bool {
-        let value = self.rust().selected_chapter_exists();
         self.as_mut().flush_events();
         value
     }

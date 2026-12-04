@@ -433,16 +433,12 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.syncBridge.loadSyncConfig()
   }
 
-  async saveSyncConfig(config: SyncConfig): Promise<ResultEnvelope<boolean>> {
-    return this.syncBridge.saveSyncConfig(config)
+  async saveSyncProfile(config: SyncConfig, credentialUpdate: string | null): Promise<ResultEnvelope<boolean>> {
+    return this.syncBridge.saveSyncProfile(config, credentialUpdate)
   }
 
   async loadSyncSecrets(): Promise<ResultEnvelope<SyncSecrets>> {
     return this.syncBridge.loadSyncSecrets()
-  }
-
-  async saveSyncSecrets(secrets: SyncSecrets): Promise<ResultEnvelope<boolean>> {
-    return this.syncBridge.saveSyncSecrets(secrets)
   }
 
   async syncDryRun(): Promise<ResultEnvelope<FullSyncDryRunResult>> {

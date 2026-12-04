@@ -47,7 +47,7 @@ import { NearbyDeviceSyncCoordinator } from '../../../platform/peer/NearbyDevice
 import { HarmonyShareService } from '../../../platform/share/HarmonyShareService'
 import { SharePayload } from '../../../platform/share/SharePayload'
 import { LifecycleObserver } from '../../../platform/lifecycle/HarmonyLifecycle'
-import { ChapterMeta, VolumeTree } from '../../../corebridge/dto/ProjectDtos'
+import { ChapterMeta, ProjectTree, VolumeTree } from '../../../corebridge/dto/ProjectDtos'
 import { NavigationChromeStore } from '../../../app/navigation/NavigationChromeStore'
 import {
   ScreenRole,
@@ -364,6 +364,12 @@ export struct WritingScreen {
       this.volumeId = params.volumeId || ''
       this.chapterId = params.chapterId || ''
       this.chapterTitle = params.chapterTitle || ''
+      const initialTree = params.initialProjectTree
+      params.initialProjectTree = undefined
+      if (initialTree !== undefined && initialTree.project.id === this.projectId &&
+        this.layoutMode === WideLayoutMode.Wide) {
+        this.applyProjectTree(initialTree)
+      }
       this.continuationParams = params
     }
 
@@ -1235,24 +1241,7 @@ export struct WritingScreen {
     try {
       const result = await this.bridge.getProjectTree(this.projectId)
       if (result.success && result.data) {
-        this.volumeTrees = result.data.volumes
-        // Issue #829 手稿：章节树最上面一组是作品名，不是笼统的"章节"。
-        this.projectTitle = result.data.project.title
-        // 展开包含当前章节的卷
-        const expanded: Set<string> = new Set<string>()
-        this.expandedVolumes.forEach((id: string): void => {
-          expanded.add(id)
-        })
-        for (const vt of this.volumeTrees) {
-          for (const ch of vt.chapters) {
-            if (ch.id === this.chapterId) {
-              expanded.add(vt.volume.id)
-              break
-            }
-          }
-        }
-        this.expandedVolumes = expanded
-        this.wideWorkbenchTreeLoaded = true
+        this.applyProjectTree(result.data)
         return true
       }
     } catch (err) {
@@ -1264,6 +1253,22 @@ export struct WritingScreen {
     this.projectTreeError = true
     this.wideWorkbenchTreeLoaded = false
     return false
+  }
+
+  private applyProjectTree(tree: ProjectTree): void {
+    this.volumeTrees = tree.volumes
+    this.projectTitle = tree.project.title
+    const expanded: Set<string> = new Set<string>()
+    this.expandedVolumes.forEach((id: string): void => {
+      expanded.add(id)
+    })
+    for (const vt of this.volumeTrees) {
+      if (vt.chapters.some((chapter: ChapterMeta): boolean => chapter.id === this.chapterId)) {
+        expanded.add(vt.volume.id)
+      }
+    }
+    this.expandedVolumes = expanded
+    this.wideWorkbenchTreeLoaded = true
   }
 
   // Issue #629 评论14 第1项：宽屏左侧切章节，流程在协调器里（先关闭当前会话再安全 replace）。

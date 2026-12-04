@@ -32,6 +32,17 @@ impl super::WriterAppService {
         self.api.save_sync_config(config)
     }
 
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn save_sync_profile(
+        &self,
+        config: SyncConfigDto,
+        credential_update: Option<String>,
+    ) -> Result<(), crate::api::sync_api::SyncProfileUpdateError> {
+        self.api
+            .update_sync_profile(|saved| *saved = config, credential_update)
+            .map(|_| ())
+    }
+
     /// 全局同步凭据。
     pub fn load_sync_secrets(&self) -> Result<SyncSecretsDto, WriterError> {
         self.api.load_sync_secrets()

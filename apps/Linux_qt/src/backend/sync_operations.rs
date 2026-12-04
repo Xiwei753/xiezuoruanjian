@@ -247,18 +247,21 @@ impl AppBackend {
         effect
     }
     pub(crate) fn handle_sync_content_refresh(&mut self) {
-        let _ = self.reload_tree();
+        let tree_reloaded = self.reload_tree().is_ok();
         // 同步来自外部数据替换，可能改写正文而不经过本地保存路径；
         // 这里做一次完整重建，其他本地编辑仍只提交增量更新。
         self.search_bridge().rebuild_all();
-        let chapter_deleted = self.reconcile_selection_after_tree_reload();
         // Issue #754 评论 5815901258: trigger_projects_reloaded 已删除，
         // 领域通知由 ProjectBackend::emit_changed() 负责。
-        if chapter_deleted {
+        if tree_reloaded && self.reconcile_selection_after_tree_reload() {
             self.current_save_status = "chapter.deleted_remotely_refreshed".to_string();
         }
 
-        self.debug_log("sync", "sync_refresh_applied", "tree_reloaded=true");
+        self.debug_log(
+            "sync",
+            "sync_refresh_applied",
+            &format!("tree_reloaded={tree_reloaded}"),
+        );
     }
     pub(crate) fn perform_sync(&mut self, sync_ui: Option<SyncUiRef>) -> QString {
         self.perform_sync_internal("manual", false, sync_ui, true)

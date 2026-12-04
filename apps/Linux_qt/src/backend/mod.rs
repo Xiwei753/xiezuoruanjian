@@ -85,7 +85,6 @@ pub(crate) struct DomainSnapshot {
     pub appearance_mode: String,
     pub selected_builtin_theme_id: String,
     pub has_selected_chapter: bool,
-    pub selected_chapter_exists: bool,
 }
 
 impl Default for DomainSnapshot {
@@ -125,7 +124,6 @@ impl Default for DomainSnapshot {
             appearance_mode: "system".to_string(),
             selected_builtin_theme_id: String::new(),
             has_selected_chapter: false,
-            selected_chapter_exists: false,
         }
     }
 }

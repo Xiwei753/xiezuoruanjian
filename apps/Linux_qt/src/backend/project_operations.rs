@@ -54,81 +54,46 @@ fn chapter_delete_updates(
 
 impl AppBackend {
     pub(crate) fn reconcile_selection_after_tree_reload(&mut self) -> bool {
-        let mut had_chapter_deleted = false;
-        let Some(api) = self.core_api() else {
+        let Some(nodes) = self.cached_tree_json.as_array() else {
+            return false;
+        };
+        let Some(project_id) = self.selected_project_id.as_deref() else {
             return false;
         };
 
-        if let Some(project_id) = self.selected_project_id.clone() {
-            // Issue #1069：读取失败不是“项目被删除”。保留当前选择，只有
-            // Ok([]) / 明确不包含时才清空。
-            let projects = match api.list_projects() {
-                Ok(projects) => projects,
-                Err(error) => {
-                    crate::backend::app_backend::debug_error_static(
-                        "project_operations",
-                        "reconcile_list_projects_failed",
-                        &format!("keep selected project={project_id}: {error}"),
-                    );
-                    return false;
-                }
-            };
-            let project_exists = projects.iter().any(|p| p.id == project_id);
-            if !project_exists {
-                self.selected_project_id = None;
-                self.selected_volume_id = None;
-                self.clear_editor_state();
-                return false;
-            }
+        // 仅在整棵树成功刷新后检查；类型和父级 ID 都是节点身份的一部分。
+        let contains = |kind: &str, id: &str, project: &str, volume: &str| {
+            nodes.iter().any(|node| {
+                tree_field(node, "type") == kind
+                    && tree_field(node, "id") == id
+                    && tree_field(node, "projectId") == project
+                    && tree_field(node, "volumeId") == volume
+            })
+        };
+        if !contains("project", project_id, "", "") {
+            self.selected_project_id = None;
+            self.selected_volume_id = None;
+            self.clear_editor_state();
+            return false;
         }
 
-        if let (Some(project_id), Some(volume_id)) = (
-            self.selected_project_id.clone(),
-            self.selected_volume_id.clone(),
-        ) {
-            let volumes = match api.list_volumes(&project_id) {
-                Ok(volumes) => volumes,
-                Err(error) => {
-                    crate::backend::app_backend::debug_error_static(
-                        "project_operations",
-                        "reconcile_list_volumes_failed",
-                        &format!("keep selected volume={volume_id}: {error}"),
-                    );
-                    return false;
-                }
-            };
-            let volume_exists = volumes.iter().any(|v| v.id == volume_id);
-            if !volume_exists {
-                self.selected_volume_id = None;
-                self.clear_editor_state();
-                return false;
-            }
+        let Some(volume_id) = self.selected_volume_id.as_deref() else {
+            return false;
+        };
+        if !contains("volume", volume_id, project_id, volume_id) {
+            self.selected_volume_id = None;
+            self.clear_editor_state();
+            return false;
         }
 
-        if let (Some(project_id), Some(volume_id), Some(chapter_id)) = (
-            self.selected_project_id.clone(),
-            self.selected_volume_id.clone(),
-            self.selected_chapter_id.clone(),
-        ) {
-            let chapters = match api.list_chapters(&project_id, &volume_id) {
-                Ok(chapters) => chapters,
-                Err(error) => {
-                    crate::backend::app_backend::debug_error_static(
-                        "project_operations",
-                        "reconcile_list_chapters_failed",
-                        &format!("keep selected chapter={chapter_id}: {error}"),
-                    );
-                    return false;
-                }
-            };
-            let chapter_exists = chapters.iter().any(|c| c.id == chapter_id);
-            if !chapter_exists {
-                self.clear_editor_state();
-                had_chapter_deleted = true;
-            }
+        let chapter_deleted = self
+            .selected_chapter_id
+            .as_deref()
+            .is_some_and(|chapter_id| !contains("chapter", chapter_id, project_id, volume_id));
+        if chapter_deleted {
+            self.clear_editor_state();
         }
-
-        had_chapter_deleted
+        chapter_deleted
     }
 
     pub(crate) fn reload_tree(&mut self) -> Result<(), WriterError> {
@@ -236,6 +201,10 @@ impl AppBackend {
                     }
                 }
             }
+        } else if self.has_workspace() {
+            return Err(WriterError::Other(
+                "workspace Core is not available".to_string(),
+            ));
         }
         let new_tree_value = serde_json::Value::Array(tree_vec);
         let new_nodes = new_tree_value.as_array().cloned().unwrap_or_default();
