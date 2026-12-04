@@ -2335,8 +2335,11 @@ Kirigami.ApplicationWindow {
             // Issue #790 评论 5875963057: 切换工作区入口收口到设置页
             onSwitchWorkspaceRequested: {
                 // Issue #984：切换工作区会让星图 Loader 失活，先统一提交节点编辑。
-                if (!window.flushStarmapBeforeRouteChange()) return
                 var dialog = settingsDialogLoader.item
+                if (!window.flushStarmapBeforeRouteChange()) {
+                    if (dialog) dialog.workspaceSwitchBlocked = true
+                    return
+                }
                 if (dialog) {
                     dialog.flushSave()
                     dialog.close()

@@ -58,6 +58,7 @@ MotionDialog {
     property var editorBackendRef: null
     property var themeControllerRef: null
     property var beforeSyncHook: null
+    property bool workspaceSwitchBlocked: false
 
     signal settingsChanged()
     // Issue #762 评论 5826175490 第 4 点：转发 SyncPage 的 openConflict 信号给主窗口
@@ -70,9 +71,24 @@ MotionDialog {
 
     function revealSection(section, settingKey) { settingsPage.revealSection(section, settingKey) }
 
+    Label {
+        id: workspaceSwitchHint
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        visible: root.workspaceSwitchBlocked
+        height: visible ? implicitHeight + Kirigami.Units.smallSpacing : 0
+        text: qsTr("星图节点尚未保存。请关闭设置并保存草稿，再切换工作区。")
+        color: Kirigami.Theme.negativeTextColor
+        wrapMode: Text.WordWrap
+    }
+
     KdeSettingsPage {
         id: settingsPage
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: workspaceSwitchHint.bottom
+        anchors.bottom: parent.bottom
         // Issue #920：面板形态由 SettingsDialog 按宿主窗口宽度断点算好后注入。
         widePanel: root.widePanel
         overlayPanel: root.overlayPanel
@@ -95,5 +111,8 @@ MotionDialog {
         settingsPage.resetSearch()
         settingsPage.onDialogOpened()
     }
-    onClosed: settingsPage.onDialogClosed()
+    onClosed: {
+        root.workspaceSwitchBlocked = false
+        settingsPage.onDialogClosed()
+    }
 }
