@@ -78,6 +78,7 @@ Item {
     property var previewRequestGenerations: ({})
     // key = targetStarmapId，value = 当前在途请求 id；用于丢弃过期结果。
     property var previewRequests: ({})
+    property bool previewSignalsReady: false
 
     // 跨 Scene 共享的图 DTO / revision 缓存（Canvas 持有）。
     property var graphDataCache: null
@@ -268,6 +269,12 @@ Item {
         // 保证测量器先就位，首帧加载就按真实排版建图级快照。
         graphController.textMeasurer = nodeMeasurer
         reloadActiveGraph()
+        // 异步 Loader 可能在子对象完成前让出事件循环。等预览信号接线
+        // 完成后再首次发请求，避免快回包丢失、入口永久停在“预览尚未就绪”。
+        Qt.callLater(function() {
+            scene.previewSignalsReady = true
+            scene.syncPreviewTargets(false)
+        })
         console.debug("[starmap-perf] scene=" + starmapId
                       + " createMs=" + (Date.now() - _sceneCreatedAtMs)
                       + " graphLoadMs=" + graphController.lastGraphLoadMs
@@ -661,7 +668,7 @@ Item {
     }
 
     function syncPreviewTargets(force) {
-        if (!starmapBackendRef)
+        if (!previewSignalsReady || !starmapBackendRef)
             return
         var targets = previewTargetIds()
         for (var i = 0; i < targets.length; i++) {
