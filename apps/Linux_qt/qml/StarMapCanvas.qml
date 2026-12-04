@@ -264,7 +264,7 @@ Item {
     }
 
     // Core 定位当前活动画布：route 解析失败不回退到裸目标 ID。
-    function applyRoute(route) {
+    function applyRoute(route, resolved) {
         var normalized = normalizeRoute(route)
         if (!normalized) {
             currentRoute = { rootStarmapId: "", segments: [] }
@@ -280,7 +280,7 @@ Item {
             emitRouteChanged(normalized)
             return
         }
-        var res = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+        var res = resolved || JSON.parse(starmapBackendRef.resolve_starmap_navigation(
                     normalized.rootStarmapId, JSON.stringify(normalized.segments)))
         if (res && res.success === true && res.data && res.data.currentStarmapId) {
             routeError = ""
@@ -292,6 +292,25 @@ Item {
             currentStarmapId = normalized.segments.length === 0 ? normalized.rootStarmapId : ""
         }
         emitRouteChanged(normalized)
+    }
+
+    // 同步可能拆掉一段祖先入口。只有 Core 能解析的祖先才能成为下一张画布；
+    // 失效的层不参与返回动画，也不替换当前画布。
+    function resolveExitAncestor(raw) {
+        var candidate = normalizeRoute(raw)
+        var skipped = false
+        while (candidate) {
+            var result = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+                            candidate.rootStarmapId, JSON.stringify(candidate.segments)))
+            if (result && result.success && result.data && result.data.currentStarmapId)
+                return { route: candidate, result: result, skipped: skipped }
+            if (candidate.segments.length === 0)
+                break
+            candidate.segments.pop()
+            skipped = true
+        }
+        routeError = qsTr("上层星图已不可用")
+        return null
     }
 
     function segmentsJsonOf(route) {
@@ -1451,11 +1470,12 @@ Item {
             })
             return -1
         }
-        var parentRoute = normalizeRoute(res.data)
-        if (!parentRoute)
+        var parent = resolveExitAncestor(res.data)
+        if (!parent)
             return -1
+        var parentRoute = parent.route
         var parentKey = routeKeyOf(parentRoute)
-        var ctx = entryContexts[childKey]
+        var ctx = parent.skipped ? null : entryContexts[childKey]
         // 起始父帧：当前子镜头按同一份父子对应反推（与退出阈值同几何）。
         var hasEntryGeometry = ctx && ctx.ratio > 0 && ctx.embedDiameter > 0
         // 目标父帧（Issue #949 复核评论 6250932011 问题 1/2）：滚轮退出时若还有
@@ -1491,7 +1511,7 @@ Item {
             exitGeometry.bounds = ctx.bounds
         }
         prepareCanvasSwitch()
-        applyRoute(parentRoute)
+        applyRoute(parentRoute, parent.result)
         if (exitGeometry) {
             beginCanvasTransition(false, childStarmapId, childRoute, childCamera,
                                   parentTargetCam, exitGeometry, ctx, pendingAnchor)
