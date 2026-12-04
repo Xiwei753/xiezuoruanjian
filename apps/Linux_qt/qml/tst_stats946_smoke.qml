@@ -27,13 +27,30 @@ TestCase {
         return page
     }
 
+    function visibleRangeChart(item) {
+        if (!item.visible)
+            return null
+        if (item.weeklyBars !== undefined && item.barDays !== undefined)
+            return item
+        let children = item.children || []
+        for (let i = 0; i < children.length; i++) {
+            let chart = visibleRangeChart(children[i])
+            if (chart !== null)
+                return chart
+        }
+        return null
+    }
+
     function test_overview_period_and_lifetime_states() {
         let page = createPage()
         compare(page.expandedPanel, "", "starts on the four-card overview")
 
         page.expandedPanel = "last7Days"
         compare(page.detailPreset(), "last7Days")
-        compare(page.detailHeight > 0, true)
+        tryVerify(() => {
+            let chart = visibleRangeChart(page)
+            return chart !== null && chart.height > 0
+        })
 
         page.expandedPanel = "lifetime"
         compare(page.detailPreset(), "lifetime")
@@ -254,7 +271,7 @@ TestCase {
         return Qt.createQmlObject('
             import QtQuick
             QtObject {
-                signal writing_stats_explorer_ready(int requestId, var snapshot)
+                signal writing_stats_explorer_ready(int requestId, string snapshotJson)
                 signal writing_stats_explorer_failed(int requestId, string message)
                 property int lastRequestId: 0
                 property string lastPreset: ""
@@ -294,17 +311,22 @@ TestCase {
         compare(backend.lastEnd, "")
 
         // 迟到结果：旧 requestId 必须被丢弃。
-        backend.writing_stats_explorer_ready(backend.lastRequestId - 1, { "bogus": true })
+        backend.writing_stats_explorer_ready(backend.lastRequestId - 1, JSON.stringify({ "bogus": true }))
         compare(page.explorer, null, "stale requestId result must be dropped")
 
         // 当前 requestId 的结果被接受。
-        backend.writing_stats_explorer_ready(backend.lastRequestId, sampleSnapshot())
+        backend.writing_stats_explorer_ready(backend.lastRequestId, JSON.stringify(sampleSnapshot()))
         verify(page.explorer !== null)
         compare(page.lifetime.totalHumanTypedChars, 29456)
         compare(page.periodCards.length, 4)
         compare(page.periodCards[3].hasSelection, false, "unselected custom card must not look like a 0-char range")
         compare(page.selectedRecords.bestDay.value, 906)
         compare(page.selected.heatmapDays.length, 3)
+        page.expandedPanel = "last7Days"
+        tryVerify(() => {
+            let chart = visibleRangeChart(page)
+            return chart !== null && chart.weeklyBars && chart.barDays.length === 7
+        })
 
         // 失败提示不清空上次快照。
         page.expandedPanel = "last30Days"
@@ -313,6 +335,14 @@ TestCase {
         backend.writing_stats_explorer_failed(backend.lastRequestId, "read failed")
         compare(page.statsError, "read failed")
         compare(page.lifetime.totalHumanTypedChars, 29456, "failure must keep the last snapshot")
+        let month = sampleSnapshot()
+        month.selected.preset = "last30Days"
+        month.selected.range.startDate = "2026-09-19"
+        backend.writing_stats_explorer_ready(backend.lastRequestId, JSON.stringify(month))
+        tryVerify(() => {
+            let chart = visibleRangeChart(page)
+            return chart !== null && !chart.weeklyBars
+        })
 
         // 生涯展开走 lifetime 预设。
         page.toggleLifetime()
