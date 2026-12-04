@@ -36,7 +36,7 @@ Supersedes: None
 
 ### App 数据组与独立发布
 
-App target 内部按数据组独立扫描、合并、记录状态并发布不可变 generation：`global` 只包含跨设备设置；每张星图是一个组，包含该图的 meta、graph 和对象文件。`starmaps/index.json` 当前仍是跨图聚合记录，因此作为依赖组，在本轮所有星图组成功后才发布。
+App target 内部按数据组独立扫描、合并、记录状态并发布不可变 generation：`global` 只包含跨设备设置；每张星图是一个组，包含该图的 meta 和可同步对象文件。画布的 `starmaps/<id>/graph.json` 只保存在本地，不生成同步删除记录。`starmaps/index.json` 当前仍是跨图聚合记录，因此作为依赖组，在本轮所有星图组成功后才发布。
 
 远端 `app/app-meta/sync/app_groups.sync.json` 选择每个数据组的当前 generation，与 project 生命周期清单 `targets.sync.json` 分离。没有该目录清单时，从旧 `app/app-meta/sync/manifest.sync.json` 推导数据组；各组在迁移完成前继续从旧 `app/` 读取。成功发布一组 generation 后才通过版本条件更新目录清单切换该组，尚未迁移的组和旧文件继续保留。
 

@@ -19,12 +19,12 @@
 //! ## 解决方案
 //!
 //! 把 StarMap 删除统一做成 durable transaction：
-//! 1. `plan_delete_starmap`：枚举 meta + graph dir 全部文件 → 生成
+//! 1. `plan_delete_starmap`：枚举 meta + graph dir 的可同步文件 → 生成
 //!    `SyncDeleteFact` → 返回 `PlannedStarmapDelete`（不修改磁盘）。
 //! 2. `apply_planned_delete_starmap`：断 index 引用 → 移动 graph 文件到
 //!    trash → 删除 meta → 写 `SyncState` tombstones → 完成。
 //!
-//! 事务在任何物理删除前保存每个即将消失文件的 `SyncDeleteFact`。
+//! 事务在任何物理删除前保存每个即将消失的同步对象的 `SyncDeleteFact`。
 //! 物理删除完成后，必须先确保 `SyncState.tombstones` 持久化成功，API 才能
 //! 返回成功。崩溃恢复时如果已删文件但 tombstone 未写完，从 journal 的 facts
 //! 幂等补齐。
@@ -61,6 +61,7 @@ use crate::storage::journal::workspace_change::{
     ensure_sync_tombstones_from_facts, DeleteTarget, PlannedWorkspaceDelete, SyncDeleteFact,
 };
 use crate::storage::workspace_git::WorkspaceChangeSet;
+use crate::sync::{types::AppDataGroup, SyncService};
 
 /// 星图删除计划（不修改磁盘），在任何物理删除前构造。
 ///
@@ -79,7 +80,7 @@ pub struct PlannedStarmapDelete {
     /// 固定的 trash 目录路径（相对于 app_data_root，正斜杠）。
     /// 例如 `sync/trash/1234567890_uuid_starmap_id`。
     pub trash_rel_path: String,
-    /// 完整的同步删除事实（每个待删文件一条），至少含 meta 文件。
+    /// 每个待删除的同步对象一条事实，至少含 meta 文件。
     pub sync_delete_facts: Vec<SyncDeleteFact>,
 }
 
@@ -106,7 +107,7 @@ impl PlannedStarmapDelete {
 /// 1. 校验星图存在；
 /// 2. 校验无外部引用（embed/link/edge/portal 指向此星图），有则拒绝；
 /// 3. 生成固定 trash token；
-/// 4. 遍历 `starmaps/{id}.meta.json` + `starmaps/{id}/` 目录下所有对象文件，
+/// 4. 遍历 `starmaps/{id}.meta.json` + `starmaps/{id}/` 目录下可同步的对象文件，
 ///    构造 `SyncDeleteFact`（`original_hash` 从 SyncState `known_files` 读取）；
 /// 5. 组装 `WorkspaceChangeSet`：`Delete(meta) + DeleteTree(starmaps/{id}) +
 ///    Upsert(starmaps/index.json)`。
@@ -279,16 +280,44 @@ fn apply_starmap_delete_internal(
     //    这是 Issue #805 的根因修复：删除星图后必须补 LWW 文件级 tombstone，
     //    否则 snapshot_local_records_read_only 会因 "known file missing +
     //    no tombstone" 返回 Err。
-    ensure_sync_tombstones_from_facts(app_data_root, &planned.sync_delete_facts)?;
+    ensure_starmap_tombstones_persisted(app_data_root, starmap_id, &planned.sync_delete_facts)?;
 
     Ok(())
 }
 
-/// 在源文件还存在时遍历所有待删文件，提前构造 `SyncDeleteFact` 列表。
+/// 补齐整图删除的同步记录。旧 journal 曾把本地 graph.json 一起记入；
+/// 跳过这条旧记录即可继续恢复，其它记录仍由原有逻辑校验。
+pub(crate) fn ensure_starmap_tombstones_persisted(
+    app_data_root: &Path,
+    starmap_id: &str,
+    facts: &[SyncDeleteFact],
+) -> Result<()> {
+    let local_graph = format!("starmaps/{starmap_id}/graph.json");
+    let filtered;
+    let facts = if facts.iter().any(|fact| fact.original_path == local_graph) {
+        filtered = facts
+            .iter()
+            .filter(|fact| fact.original_path != local_graph)
+            .cloned()
+            .collect::<Vec<_>>();
+        filtered.as_slice()
+    } else {
+        facts
+    };
+    if facts.is_empty() {
+        return Err(crate::error::Error::Other(
+            "ensure_starmap_tombstones_persisted: empty sync_delete_facts; journal retained"
+                .to_string(),
+        ));
+    }
+    ensure_sync_tombstones_from_facts(app_data_root, facts)
+}
+
+/// 在源文件还存在时遍历待删文件，只为同步对象构造 `SyncDeleteFact`。
 ///
 /// 遍历范围：
 /// - `starmaps/{id}.meta.json`（meta 文件，必有一条）
-/// - `starmaps/{id}/` 目录下所有对象文件（nodes/edges/embeds/links/...）
+/// - `starmaps/{id}/` 目录下属于星图同步组的白名单文件
 ///
 /// `original_path`：文件相对于 `app_data_root` 的正斜杠路径（与 sync scanner
 /// 的 relative_path 一致，因为星图在 App scope 下同步）。
@@ -303,6 +332,7 @@ fn build_starmap_delete_facts(
 ) -> Result<Vec<SyncDeleteFact>> {
     let state = crate::sync::SyncService::load_sync_state(app_data_root)?;
     let now = chrono::Utc::now().timestamp();
+    let group = AppDataGroup::Starmap(starmap_id.to_string());
 
     let mut facts = Vec::new();
 
@@ -343,6 +373,9 @@ fn build_starmap_delete_facts(
                 .to_string_lossy()
                 .replace('\\', "/");
             let original_path = format!("starmaps/{starmap_id}/{rel_under_graph}");
+            if !SyncService::is_whitelisted_app_group_path(&original_path, &group) {
+                continue;
+            }
             let trash_path = format!("{trash_rel_path}/{starmap_id}/{rel_under_graph}");
             let original_hash = state
                 .known_files
@@ -375,5 +408,61 @@ mod tests {
         };
         let _ = format!("{p:?}");
         let _ = p.clone();
+    }
+
+    #[test]
+    fn bootstrap_recovers_old_delete_after_graph_was_moved_to_trash() {
+        use crate::storage::journal::workspace_change::{
+            new_token, recover_unfinished, WorkspaceChangeJournal, WorkspaceChangeOpType,
+        };
+        use crate::sync::types::SyncTarget;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let graph = crate::starmap::create_starmap(root, "Fixture", "", None).unwrap();
+        let id = &graph.starmap_id;
+        let (changes, planned) = plan_delete_starmap(root, id, "fixture-device").unwrap();
+        let graph_dir = root.join("starmaps").join(id);
+        fs::create_dir_all(&graph_dir).unwrap();
+        fs::write(graph_dir.join("graph.json"), b"{}").unwrap();
+
+        let mut legacy = planned.to_workspace_planned();
+        let trash_graph = format!("{}/{id}/graph.json", planned.trash_rel_path);
+        legacy.sync_delete_facts.push(SyncDeleteFact {
+            original_path: format!("starmaps/{id}/graph.json"),
+            original_hash: String::new(),
+            deleted_at: planned.sync_delete_facts[0].deleted_at,
+            deleted_by: "fixture-device".into(),
+            trash_path: trash_graph.clone(),
+        });
+        WorkspaceChangeJournal::save_pending_with_token(
+            root,
+            &new_token(),
+            &changes,
+            "fixture-device",
+            WorkspaceChangeOpType::DeleteStarMap,
+            Some(legacy.delete_target.clone()),
+            Some(legacy),
+        )
+        .unwrap();
+
+        // Recreate the old failure's on-disk state: files moved, journal still
+        // Pending, and no tombstone in the sync group.
+        apply_planned_delete_starmap(root, id, &planned).unwrap();
+        let group = AppDataGroup::Starmap(id.clone());
+        fs::remove_file(root.join(group.local_state_path())).unwrap();
+        assert!(!graph_dir.exists());
+        assert!(root.join(&trash_graph).is_file());
+
+        crate::api::bootstrap_workspace(root).unwrap();
+        assert!(recover_unfinished(root).unwrap().is_empty());
+        let target = SyncTarget::app_data_group(group);
+        let state = SyncService::load_sync_state_for_target(root, &target).unwrap();
+        assert_eq!(state.tombstones.len(), 1);
+        assert_eq!(
+            state.tombstones[0].original_path,
+            format!("starmaps/{id}.meta.json")
+        );
+        assert!(root.join(trash_graph).is_file());
     }
 }

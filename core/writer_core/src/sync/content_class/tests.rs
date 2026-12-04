@@ -184,14 +184,14 @@ fn correction_results_follow_immutable_union_semantics() {
 
 #[test]
 fn classify_starmap_paths() {
-    // starmaps/ 下所有 .json 文件归为 StarMap
+    // 星图业务对象参与同步；画布本地索引不参与。
     assert_eq!(
         classify_content_path("starmaps/index.json"),
         ContentClass::StarMap
     );
     assert_eq!(
         classify_content_path("starmaps/sm_abc/graph.json"),
-        ContentClass::StarMap
+        ContentClass::LocalOnly
     );
     assert_eq!(
         classify_content_path("starmaps/sm_abc.meta.json"),

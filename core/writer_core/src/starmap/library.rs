@@ -1415,7 +1415,7 @@ mod tests {
         first.parent_folder_id = Some("lf_dead".into());
         save_library_entry(&root, &first).unwrap();
         save_library_entry(&root, &entry("le_2", "n2")).unwrap();
-        move_entry(
+        let moved = move_entry(
             &root,
             "le_1",
             &StarMapAssetScope::Project {
@@ -1436,7 +1436,8 @@ mod tests {
             &std::fs::read_to_string(library_entry_abs_path(&root, "le_1")).unwrap(),
         )
         .unwrap();
-        assert_eq!(raw.deleted_at, Some(raw.updated_at));
+        let deleted_at = raw.deleted_at.expect("removed entry must have a tombstone");
+        assert_eq!(raw.updated_at, deleted_at.max(moved.updated_at + 1));
         let cached: StarMapLibraryIndex =
             serde_json::from_str(&std::fs::read_to_string(library_index_abs_path(&root)).unwrap())
                 .unwrap();

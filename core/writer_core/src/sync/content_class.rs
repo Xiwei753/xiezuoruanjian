@@ -25,8 +25,7 @@ pub(crate) use crate::correction::is_synced_result_path;
 ///   BothChanged 时记录冲突，不静默覆盖。
 /// - Metadata：项目/卷/章元数据 JSON，走 LWW 或逐键语义合并。
 /// - LocalOnly：本地专用数据（备份、app-meta 内部文件），不同步。
-/// - StarMap：星图业务对象（index.json、graph.json、meta、对象文件）。
-///   index/graph 走按对象 ID 的三方集合合并；对象文件走 LWW。
+/// - StarMap：参与同步的星图对象（聚合索引、meta、对象文件）。
 /// - CorrectionResult：作品级校对结果记录（`correction/results/**.json`）。
 ///   不可变并集：远端删除不删本地，同路径不同内容保留本地。
 /// - GeneratedCache：生成/缓存数据，LWW 可接受。
@@ -39,8 +38,7 @@ pub(crate) enum ContentClass {
     Metadata,
     /// Local-only data (backups, app-meta internals). Never synced.
     LocalOnly,
-    /// StarMap business objects (index.json, graph.json, meta, object files).
-    /// Semantic three-way merge by object ID for index/graph; LWW for object files.
+    /// Synced StarMap objects (aggregate index, meta, object files).
     StarMap,
     /// 作品级校对结果记录（`correction/results/**.json`）。按内容做不可变
     /// 并集：远端删除不删本地，同路径不同内容保留本地，绝不按时间戳覆盖。
@@ -84,10 +82,7 @@ pub(crate) fn classify_content_path(raw_path: &str) -> ContentClass {
         return ContentClass::CorrectionResult;
     }
 
-    // StarMap business objects: semantic merge for index/graph, LWW for object files.
-    // 覆盖 starmaps/ 下所有 .json 文件（index.json、graph.json、meta.json、
-    // 对象文件、recovery.json）。index.json 和 graph.json 在 compute_commit_plan
-    // 中走按对象 ID 的三方集合合并；其余走 LWW（issue #902 第八轮复核）。
+    // 本地索引已排除，其余星图 JSON 归星图同步类型。
     if path.starts_with("starmaps/") && path.ends_with(".json") {
         return ContentClass::StarMap;
     }

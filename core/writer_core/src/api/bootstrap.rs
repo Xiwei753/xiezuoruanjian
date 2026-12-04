@@ -21,6 +21,7 @@ use crate::api::error::WriterError;
 use crate::api::service::WriterCoreApi;
 use crate::api::types::PlatformInitDto;
 use crate::app_service::WriterAppService;
+use crate::storage::journal::starmap_delete::ensure_starmap_tombstones_persisted;
 
 ///   启动时恢复待处理的删除事务。
 ///
@@ -860,19 +861,23 @@ fn recover_local_applied_phase(
     rec: &crate::storage::journal::workspace_change::RecoveredWorkspaceChange,
     message: &str,
 ) {
-    if matches!(
-        rec.delete_target.as_ref(),
-        Some(crate::storage::journal::workspace_change::DeleteTarget::StarMap { .. })
-    ) && !rec.sync_delete_facts.is_empty()
+    if let Some(crate::storage::journal::workspace_change::DeleteTarget::StarMap { starmap_id }) =
+        rec.delete_target.as_ref()
     {
-        if let Err(e) = ensure_starmap_tombstones_persisted(app_data_root, &rec.sync_delete_facts) {
-            log::warn!(
-                "recover_workspace_change_transactions: StarMap tombstone migration failed \
-                 for {}: {} — journal retained",
-                rec.journal_token,
-                e
-            );
-            return;
+        if !rec.sync_delete_facts.is_empty() {
+            if let Err(e) = ensure_starmap_tombstones_persisted(
+                app_data_root,
+                starmap_id,
+                &rec.sync_delete_facts,
+            ) {
+                log::warn!(
+                    "recover_workspace_change_transactions: StarMap tombstone migration failed \
+                     for {}: {} — journal retained",
+                    rec.journal_token,
+                    e
+                );
+                return;
+            }
         }
     }
 
@@ -1076,29 +1081,6 @@ fn apply_starmap_delete_or_upgrade(
     }
 }
 
-/// 根据 sync_delete_facts 幂等补齐 app_data_root（StarMap 同步根）的 tombstone。
-///
-/// StarMap 在 App scope 下同步，tombstone 写到 `app_data_root` 的 SyncState。
-/// `facts.is_empty()` 是不可完成的事务——返回错误，调用方保留 journal。
-fn ensure_starmap_tombstones_persisted(
-    app_data_root: &Path,
-    facts: &[crate::storage::journal::workspace_change::SyncDeleteFact],
-) -> std::result::Result<(), WriterError> {
-    if facts.is_empty() {
-        return Err(WriterError::Other(
-            "ensure_starmap_tombstones_persisted: empty sync_delete_facts — \
-             cannot complete delete transaction without durable facts; \
-             journal retained for manual inspection"
-                .to_string(),
-        ));
-    }
-    crate::storage::journal::workspace_change::ensure_sync_tombstones_from_facts(
-        app_data_root,
-        facts,
-    )
-    .map_err(WriterError::from)
-}
-
 /// 幂等完成 Pending 阶段的本地删除。
 ///
 /// 重放同一个 planned delete：
@@ -1190,7 +1172,7 @@ fn recover_pending_local_delete(
             // StarMap 删除恢复。
             // - 源文件还在（meta 或 graph dir 存在）：调 apply_planned_delete_starmap 重放。
             // - graph/meta 已经被移动：根据 journal 里的 sync_delete_facts 幂等补
-            //   SyncState.tombstones（调 ensure_sync_tombstones_from_facts）。
+            //   SyncState.tombstones。
             // - tombstone 没补成功就不能推进 history（返回 Err 保留 journal）。
             let meta_abs = app_data_root.join(format!("starmaps/{starmap_id}.meta.json"));
             let graph_dir = app_data_root.join("starmaps").join(starmap_id);
@@ -1200,7 +1182,11 @@ fn recover_pending_local_delete(
                     starmap_id
                 );
                 // graph/meta 已被移动，根据 sync_delete_facts 幂等补齐 tombstone。
-                ensure_starmap_tombstones_persisted(app_data_root, &rec.sync_delete_facts)?;
+                ensure_starmap_tombstones_persisted(
+                    app_data_root,
+                    starmap_id,
+                    &rec.sync_delete_facts,
+                )?;
                 return Ok(());
             }
             // 源文件还在：重放 planned delete。

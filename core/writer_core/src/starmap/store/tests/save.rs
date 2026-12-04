@@ -211,26 +211,22 @@ fn flush_save_queue_returns_error_on_write_failure() {
         .join(&meta.starmap_id)
         .join("nodes")
         .join(package_storage::bucket_for_id("n1"));
-    std::fs::create_dir_all(&nodes_bucket_dir).unwrap();
-    let node_file = nodes_bucket_dir.join("n1.json");
-    std::fs::write(&node_file, "existing").unwrap();
+    // A file in place of the bucket directory fails even with elevated permissions.
+    std::fs::create_dir_all(nodes_bucket_dir.parent().unwrap()).unwrap();
+    std::fs::write(&nodes_bucket_dir, "blocks bucket creation").unwrap();
+    let revision = store.package_revision();
 
-    let mut perms = std::fs::metadata(&nodes_bucket_dir).unwrap().permissions();
-    perms.set_readonly(true);
-    std::fs::set_permissions(&nodes_bucket_dir, perms).unwrap();
+    let error = store.flush_save_queue().unwrap_err().to_string();
+    assert!(error.contains("failed to save starmap node instance"));
+    assert!(error.contains("/n1:"));
+    assert!(store.is_dirty());
+    assert_eq!(store.package_revision(), revision);
 
-    let result = store.flush_save_queue();
-
-    let mut perms2 = std::fs::metadata(&nodes_bucket_dir).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    perms2.set_readonly(false);
-    std::fs::set_permissions(&nodes_bucket_dir, perms2).unwrap();
-
-    if result.is_err() {
-        if let Err(e) = result {
-            assert_eq!(e.code(), "SAVE_QUEUE_FLUSH_INCOMPLETE");
-        }
-    }
+    std::fs::remove_file(&nodes_bucket_dir).unwrap();
+    store.flush_save_queue().unwrap();
+    assert!(nodes_bucket_dir.join("n1.json").is_file());
+    assert!(!store.is_dirty());
+    assert_eq!(store.package_revision(), revision + 1);
 }
 #[test]
 fn deferred_save_merges_consecutive_operations() {
