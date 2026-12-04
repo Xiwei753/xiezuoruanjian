@@ -32,15 +32,15 @@ reports `model_migration_required` and never passes the file to ONNX Runtime.
 - Revision: `615e6e09ef9a69ec487bc7c641ec3a311e2c11b9`
 - Publisher: shibing624 (Ming Xu)
 - Base model: `hfl/chinese-macbert-base`
-- License: Apache-2.0 (`third_party/macbert4csc/LICENSE`,
-  `third_party/macbert4csc/NOTICE`)
+- License: Apache-2.0 ([license](../third_party/macbert4csc/LICENSE),
+  [notice](../third_party/macbert4csc/NOTICE))
 - `onnx/model.onnx`: 474,336,933 bytes, SHA-256
   `a4d9d6807c0c8bc9d014462a728e7212315630c669a6bd670b653154391a73f3`
 - Tokenizer and config files are taken from the same pinned revision. Their
   sizes and hashes are recorded in
-  `crates/sujian-proof/assets/model_manifest.json`.
+  [the pinned model manifest](../crates/sujian-proof/assets/model_manifest.json).
 - The Xenova 409 MB quantized variant is not used. Dynamic INT8 export is an
-  optional deployment choice in `tools/quantize_model.py`; FP32 is the default
+  optional deployment choice in [the quantization tool](../crates/sujian-proof/tools/quantize_model.py); FP32 is the default
   and the only configuration validated in this change.
 
 No model is downloaded at application runtime. Installers place the verified
@@ -48,7 +48,7 @@ bundle on disk, and the Rust Core reads it locally.
 
 ## Postprocessing and calibration
 
-`postprocess.rs` converts model logits into original-byte positions:
+[The postprocessor](../crates/sujian-proof/src/postprocess.rs) converts model logits into original-byte positions:
 
 1. Reject any proposal whose original character no longer matches the scanned
    text.
@@ -57,8 +57,8 @@ bundle on disk, and the Rust Core reads it locally.
 3. Apply the exported calibrator to the original/candidate log-probabilities
    and accept only proposals above the calibrated threshold.
 
-`calibrator.json` is fitted offline with `tools/train_calibrator.py`. Features
-come from `tools/export_features.py` over the pinned public CSC data and the
+`calibrator.json` is fitted offline with [the calibrator trainer](../crates/sujian-proof/tools/train_calibrator.py). Features
+come from [the feature exporter](../crates/sujian-proof/tools/export_features.py) over the pinned public CSC data and the
 pinned ONNX weights, plus constructed anonymous fiction/name negatives. Both
 positive and negative rows use the same runtime top-1 single-Han candidate. At
 an annotated error, no candidate is an end-to-end miss; a candidate that is not
@@ -86,10 +86,10 @@ task and are deliberately out of scope.
 
 ## Build-time fetching
 
-`packaging/correction/fetch-model.sh <output-dir>` calls
-`crates/sujian-proof/tools/fetch_model.py`. The Python tool:
+[The packaging entry point](../packaging/correction/fetch-model.sh) takes an output directory and calls
+[the Python fetcher](../crates/sujian-proof/tools/fetch_model.py). The Python tool:
 
-- pins the Hugging Face revision in `assets/model_manifest.json`;
+- uses the Hugging Face revision in [the pinned model manifest](../crates/sujian-proof/assets/model_manifest.json);
 - downloads only `onnx/model.onnx`, `vocab.txt`, `config.json`,
   `tokenizer.json`, `tokenizer_config.json`, and `special_tokens_map.json`;
 - verifies every byte count and SHA-256; any mismatch fails the build;
@@ -103,8 +103,8 @@ task and are deliberately out of scope.
 - optionally verifies and extracts the pinned Linux ONNX Runtime archive. The
   runtime archive is cached under the same cache directory.
 
-The model binary is a build artifact under
-`packaging/correction/bundled/` and is not committed.
+The model binary is a build artifact in the generated `bundled/` subdirectory
+of [the correction packaging directory](../packaging/correction/) and is not committed.
 
 ## Platform packaging
 

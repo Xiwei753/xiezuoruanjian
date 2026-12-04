@@ -47,7 +47,7 @@ HarmonyOS：
 - `apps/harmony/entry/src/main/ets/app/navigation/PrimaryTabShell.ets`
 - `apps/harmony/entry/src/main/ets/feature/project/ui/HomeScreen.ets`
 - `apps/harmony/entry/src/main/ets/feature/editor/ui/WritingScreen.ets`
-- `apps/harmony/entry/src/main/ets/feature/editor/ui/WritingToolRail.ets`
+- [鸿蒙宽屏写作工具栏](../../../../apps/harmony/entry/src/main/ets/feature/editor/ui/wide/WideToolRail.ets)
 - `apps/harmony/entry/src/main/ets/feature/settings/presentation/SettingsOverlayController.ets`
 
 Linux_Qt：

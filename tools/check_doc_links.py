@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
+from fnmatch import fnmatchcase
 import os
 import re
 import sys
 import urllib.parse
 
 # 1. Regex to find standard markdown links: [text](link)
-LINK_REGEX = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
+LINK_REGEX = re.compile(
+    r'''!?\[((?:[^\[\]\n]|\[[^\]\n]*\](?:\([^()\n]*\))?)*)\]'''
+    r'''\(\s*(<[^<>\n]+>|[^\s)]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)'''
+)
+EXTERNAL_URL_PATTERN = re.compile(
+    r"""(?<![\w/])(?:[a-zA-Z][a-zA-Z0-9+.-]*://|mailto:|//)[^\s<>()\[\]\x60"'，。；、]+"""
+)
+LINK_SCHEME_PATTERN = re.compile(r'^([a-zA-Z][a-zA-Z0-9+.-]*):')
 
 # 2. Regex to find inline paths starting with known repo directories
 # e.g., apps/Linux_qt, core/writer_core/src/sync/mod.rs, bindings/android
 PATH_PATTERN = re.compile(
-    r'\b(?:apps|core|bindings|docs|tools|scripts|packaging|\.github)/[a-zA-Z0-9_\-\./]+'
+    r'(?<![\w./\\-])(?:\.\.?/)*'
+    r'(?:apps|core|bindings|docs|tools|scripts|packaging|third_party|\.github)/'
+    r'[a-zA-Z0-9_\-./]+(?:\*\.[a-zA-Z0-9_-]+)?'
 )
 
 # 3. Regex to find filenames with specific extensions
@@ -46,6 +56,19 @@ WHITELIST_PATHS = {
     # DevEco skill 安装的脚本（.opencode/skills/hmos-connect-api-cli-skill/scripts/...），
     # 不随仓库分发；publish 脚本在运行时从该路径查找，引用它的文档是准确的。
     'scripts/connect-api-cli.js',
+}
+
+# These are data or downloads documented by name, not checked-in source files.
+# This applies only to prose; an explicit Markdown link still needs a target.
+MODEL_ASSET_FILENAMES = {
+    'config.json', 'tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json',
+}
+NON_REPO_FILENAMES_BY_DOC = {
+    'crates/sujian-proof/tools/calibration/README.md': {'stats.json'},
+    'docs/correction_model_assets.md': MODEL_ASSET_FILENAMES,
+    'packaging/correction/THIRD_PARTY_MODEL_NOTICES.md': MODEL_ASSET_FILENAMES,
+    'docs/data_directory_format.md': {'app_groups.sync.json', 'references.json'},
+    'docs/sync_rules.md': {'app_groups.sync.json', 'targets.sync.json', 'sync_runtime.json'},
 }
 
 # Legacy files that are only allowed in specific contexts (AGENTS.md or lines with
@@ -85,6 +108,11 @@ FORBIDDEN_CODE_PATTERNS = {
         'use_sujian_editor_item',  # 已删除的开关
     ],
 }
+FORBIDDEN_CODE_REGEXES = {
+    ext: [(symbol, re.compile(r'(?<!\w)' + re.escape(symbol) + r'(?!\w)'))
+          for symbol in symbols]
+    for ext, symbols in FORBIDDEN_CODE_PATTERNS.items()
+}
 
 # 检查脚本自身白名单：这些文件是验证禁止模式的代码，不是使用禁止模式的代码
 FORBIDDEN_CODE_PATTERN_WHITELIST_PATHS = {
@@ -116,8 +144,10 @@ def clean_extracted_path(path):
         path = path[1:]
     return path
 
-def check_links():
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+def check_links(repo_root=None):
+    repo_root = os.path.abspath(
+        repo_root if repo_root is not None else os.path.join(os.path.dirname(__file__), "..")
+    )
     print(f"Repository Root: {repo_root}")
     
     broken_count = 0
@@ -131,12 +161,19 @@ def check_links():
         ".git", "target", "build", ".gradle", ".idea", "node_modules", 
         "app-meta", "backups", ".codeartsdoer", ".hermes"
     }
+
+    def first_party_walk():
+        for root, dirs, files in os.walk(repo_root):
+            dirs[:] = [
+                d for d in dirs
+                if d not in exclude_dirs and not (root == repo_root and d == 'third_party')
+            ]
+            yield root, dirs, files
     
     # Pre-build a set of all files, directories, and basenames in the repo for fast lookup
     all_repo_paths = set()
     all_repo_basenames = set()
-    for root, dirs, files in os.walk(repo_root):
-        dirs[:] = [d for d in dirs if d not in exclude_dirs]
+    for root, dirs, files in first_party_walk():
         for file in files:
             full_p = os.path.join(root, file)
             rel_p = os.path.relpath(full_p, repo_root)
@@ -148,15 +185,15 @@ def check_links():
             all_repo_paths.add(rel_p.replace(os.sep, '/'))
             
     # Iterate over markdown files
-    for root, dirs, files in os.walk(repo_root):
-        dirs[:] = [d for d in dirs if d not in exclude_dirs]
+    for root, dirs, files in first_party_walk():
         
         for file in files:
             if not file.endswith(".md"):
                 continue
                 
             md_path = os.path.join(root, file)
-            rel_md_path = os.path.relpath(md_path, repo_root)
+            rel_md_path = os.path.relpath(md_path, repo_root).replace(os.sep, '/')
+            non_repo_filenames = NON_REPO_FILENAMES_BY_DOC.get(rel_md_path, ())
             
             with open(md_path, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
@@ -170,42 +207,48 @@ def check_links():
             # 1. Check standard markdown links [text](link)
             matches = LINK_REGEX.findall(content_no_code)
             for text, link in matches:
-                if link.startswith(("http://", "https://", "mailto:", "ftp:")):
+                link = link.removeprefix('<').removesuffix('>')
+                if link.startswith(("//", "#")):
                     continue
-                if link.startswith("#"):
+                scheme = LINK_SCHEME_PATTERN.match(link)
+                is_file_uri = link.startswith("file:///")
+                if scheme and not is_file_uri:
                     continue
                 if link in WHITELIST_LINKS:
                     continue
                     
                 checked_links_count += 1
-                clean_link = link.split("#")[0]
-                clean_link = urllib.parse.unquote(clean_link)
+                clean_link = urllib.parse.unquote(re.split(r'[?#]', link, maxsplit=1)[0])
                 
-                target_path = None
                 if clean_link.startswith("file:///home/xiwei/xiezuoruanjian/"):
-                    rel_part = clean_link.replace("file:///home/xiwei/xiezuoruanjian/", "")
+                    rel_part = clean_link.removeprefix("file:///home/xiwei/xiezuoruanjian/")
                     target_path = os.path.join(repo_root, rel_part)
-                elif clean_link.startswith("file:///"):
-                    rel_part = clean_link.replace("file://", "")
-                    if os.name == 'nt' and rel_part.startswith("/"):
-                        rel_part = rel_part[1:]
-                    target_path = os.path.abspath(rel_part)
+                elif is_file_uri:
+                    target_path = clean_link.removeprefix("file://")
+                    if os.name == 'nt':
+                        target_path = target_path[1:]
                 else:
-                    target_path = os.path.abspath(os.path.join(root, clean_link))
+                    target_path = os.path.join(root, clean_link)
                 
-                if target_path:
-                    target_path = os.path.abspath(target_path)
-                    if target_path.startswith(repo_root):
-                        if not os.path.exists(target_path):
-                            print(f"Broken link in {rel_md_path}:")
-                            print(f"  Text: '{text}'")
-                            print(f"  Link: '{link}'")
-                            print(f"  Resolved path (does not exist): {target_path}")
-                            print()
-                            broken_count += 1
+                target_path = os.path.abspath(target_path)
+                in_repo = target_path == repo_root or target_path.startswith(repo_root + os.sep)
+                if is_file_uri and not in_repo:
+                    continue
+                if not in_repo or not os.path.exists(target_path):
+                    print(f"Broken link in {rel_md_path}:")
+                    print(f"  Text: '{text}'")
+                    print(f"  Link: '{link}'")
+                    print(f"  Resolved path: {target_path}")
+                    print()
+                    broken_count += 1
+
+            # Links were handled above. Don't treat labels, external URLs, or
+            # the basename of an already checked path as separate references.
+            prose = LINK_REGEX.sub(" ", content_no_code)
+            prose = EXTERNAL_URL_PATTERN.sub(" ", prose)
             
             # 2. Scan for plain text paths (e.g. apps/Linux_qt) — line-by-line for context
-            for line in content_no_code.split('\n'):
+            for line in prose.split('\n'):
                 path_matches = PATH_PATTERN.findall(line)
                 for p_match in path_matches:
                     p_match = clean_extracted_path(p_match)
@@ -218,8 +261,8 @@ def check_links():
                         continue
                     
                     # Legacy context check
-                    if (p_match in LEGACY_CONTEXT_PATHS
-                            or p_match.rstrip('/') in LEGACY_CONTEXT_PATHS):
+                    if (p_match.rstrip('/') in LEGACY_CONTEXT_PATHS
+                            or os.path.basename(p_match) in LEGACY_CONTEXT_FILENAMES):
                         if is_legacy_context(rel_md_path, line):
                             continue
                         # else: fall through to report error
@@ -227,7 +270,22 @@ def check_links():
                     checked_paths_count += 1
                     # Check if it exists in our pre-built set
                     normalized_path = p_match.replace('\\', '/').rstrip('/')
-                    if normalized_path not in all_repo_paths:
+                    doc_path = os.path.relpath(os.path.join(root, normalized_path), repo_root)
+                    candidates = {doc_path.replace(os.sep, '/')}
+                    if not normalized_path.startswith(('./', '../')):
+                        candidates.add(normalized_path)
+                    found = not candidates.isdisjoint(all_repo_paths) or any(
+                        (candidate == 'third_party' or candidate.startswith('third_party/'))
+                        and os.path.exists(os.path.join(repo_root, candidate))
+                        for candidate in candidates
+                    )
+                    if not found and '*' in normalized_path:
+                        found = any(
+                            fnmatchcase(path, candidate)
+                            for candidate in candidates
+                            for path in all_repo_paths
+                        )
+                    if not found:
                         print(f"Broken path reference in {rel_md_path}:")
                         print(f"  Reference: '{p_match}'")
                         print(f"  Expected repo path: {normalized_path}")
@@ -235,8 +293,8 @@ def check_links():
                         broken_count += 1
                     
             # 3. Scan for filenames (e.g. desktop_ime_notes.md) — line-by-line for context
-            for line in content_no_code.split('\n'):
-                file_matches = FILE_PATTERN.findall(line)
+            for line in prose.split('\n'):
+                file_matches = FILE_PATTERN.findall(PATH_PATTERN.sub(" ", line))
                 for f_match in file_matches:
                     f_match = clean_extracted_path(f_match)
                     if not f_match:
@@ -247,7 +305,7 @@ def check_links():
                         continue
                     
                     # Check whitelist
-                    if f_match in WHITELIST_FILENAMES:
+                    if f_match in WHITELIST_FILENAMES or f_match in non_repo_filenames:
                         continue
                     
                     # Legacy context check
@@ -265,8 +323,7 @@ def check_links():
                         broken_count += 1
 
     # 4. Scan all .md files for FORBIDDEN_PHRASES (excluding AGENTS.md and legacy context)
-    for root, dirs, files in os.walk(repo_root):
-        dirs[:] = [d for d in dirs if d not in exclude_dirs]
+    for root, dirs, files in first_party_walk():
         
         for file in files:
             if not file.endswith(".md"):
@@ -299,8 +356,7 @@ def check_links():
                         print()
 
     # 5. Scan all .qml and .rs files for FORBIDDEN_CODE_PATTERNS
-    for root, dirs, files in os.walk(repo_root):
-        dirs[:] = [d for d in dirs if d not in exclude_dirs]
+    for root, dirs, files in first_party_walk():
         
         for file in files:
             ext = os.path.splitext(file)[1]
@@ -318,10 +374,10 @@ def check_links():
             with open(code_path, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
             
-            patterns = FORBIDDEN_CODE_PATTERNS[ext]
+            patterns = FORBIDDEN_CODE_REGEXES[ext]
             for line_no, line in enumerate(content.split('\n'), 1):
-                for pattern in patterns:
-                    if pattern in line:
+                for pattern, matcher in patterns:
+                    if matcher.search(line):
                         # Skip if it's a comment explaining the deletion/legacy status
                         line_stripped = line.strip()
                         # Allow lines that are comments explaining the forbidden pattern

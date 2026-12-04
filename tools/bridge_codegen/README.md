@@ -72,8 +72,8 @@ cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo . --check
 
 生成产物**入库**：干净检出也能过静态守卫（`tools/check_harmony_native_bridge.py`
 检查注册表与 ArkTS 声明一致、C header 是 Rust 导出的子集），并且不需要在
-hvigor 之外额外准备工具链。改了 Rust 导出却没有重新生成时，`--check` 与
-`tools/check_harmony_bridge_consistency.sh` 会直接报出过期文件。
+hvigor 之外额外准备工具链。`--check` 会报出未重新生成的过期文件；
+[桥接一致性守卫](../../scripts/check_harmony_bridge_consistency.sh) 检查 ArkTS、注册表、C 头文件和 Rust 导出之间的引用。
 
 本 crate 用 `[workspace]` 自我隔离，不进仓库 Cargo workspace：生成器的依赖
 （`syn`/`serde`/`toml`）不进入主干 `Cargo.lock`，也不影响各端构建。

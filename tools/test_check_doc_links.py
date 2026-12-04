@@ -13,10 +13,11 @@ Covers:
   - docs/foo.md: "apps/Linux_qt/src/document_handler.rs" (no keyword) → FAIL
 """
 import os
-import re
 import sys
 import tempfile
-import shutil
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
 
 # Import the module under test
 sys.path.insert(0, os.path.dirname(__file__))
@@ -45,74 +46,28 @@ def test_is_legacy_context():
     assert cdl.is_legacy_context('README.md', 'document_handler.rs is important') is False
 
 
-def _run_check_in_tmpdir(md_files):
-    """Create a temp repo with given markdown files and run check_links.
+def _run_check_in_tmpdir(files):
+    """Create a temp repo with the given files and run check_links.
 
     Returns (broken_count, output_lines).
     """
-    tmpdir = tempfile.mkdtemp(prefix='test_doc_links_')
-    try:
-        # Create a minimal repo structure
-        os.makedirs(os.path.join(tmpdir, 'docs'), exist_ok=True)
-        os.makedirs(os.path.join(tmpdir, 'apps', 'desktop', 'src'), exist_ok=True)
-        os.makedirs(os.path.join(tmpdir, 'core', 'writer_core', 'src'), exist_ok=True)
-
-        # Create some real files so path checks don't false-positive
-        with open(os.path.join(tmpdir, 'core', 'writer_core', 'src', 'facade.rs'), 'w', encoding='utf-8') as f:
-            f.write('// real file\n')
-        with open(os.path.join(tmpdir, 'Cargo.toml'), 'w', encoding='utf-8') as f:
-            f.write('[workspace]\n')
-
-        # Create the markdown files
-        for rel_path, content in md_files.items():
-            full_path = os.path.join(tmpdir, rel_path)
-            os.makedirs(os.path.dirname(full_path), exist_ok=True)
-            with open(full_path, 'w', encoding='utf-8') as f:
-                f.write(content)
-
-        # Monkey-patch repo_root and run
-        original_check = cdl.check_links
-        broken_count = 0
-        output_lines = []
-
-        # We'll capture output by redirecting stdout
-        import io
-        old_stdout = sys.stdout
-        sys.stdout = io.StringIO()
-
-        # Temporarily override the repo root calculation
-        original_dirname = os.path.dirname
-        def patched_dirname(path):
-            if path.endswith('check_doc_links.py'):
-                return os.path.join(tmpdir, 'tools')
-            return original_dirname(path)
-
-        try:
-            # Patch
-            import check_doc_links
-            old_dirname = check_doc_links.os.path.dirname
-            check_doc_links.os.path.dirname = patched_dirname
-
-            # Also need to make the repo root resolve to tmpdir
-            # The script does: repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-            # So if __file__ is tmpdir/tools/check_doc_links.py, repo_root = tmpdir
-            # We'll just call check_links and catch SystemExit
+    fixtures = {
+        'core/writer_core/src/facade.rs': '// real file\n',
+        'Cargo.toml': '[workspace]\n',
+        **files,
+    }
+    with tempfile.TemporaryDirectory(prefix='test_doc_links_') as tmpdir:
+        for rel_path, content in fixtures.items():
+            path = Path(tmpdir, rel_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding='utf-8')
+        with redirect_stdout(StringIO()) as capture:
             try:
-                check_doc_links.check_links()
-            except SystemExit as e:
+                cdl.check_links(tmpdir)
+            except SystemExit:
                 pass
-
-            output = sys.stdout.getvalue()
-            output_lines = output.strip().split('\n')
-            broken_count = output.count('Broken ')
-        finally:
-            check_doc_links.os.path.dirname = old_dirname
-            sys.stdout = old_stdout
-
-        return broken_count, output_lines
-
-    finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+        output = capture.getvalue()
+        return output.count('Broken '), output.splitlines()
 
 
 def test_agents_md_legacy_pass():
@@ -151,7 +106,7 @@ def test_docs_deprecated_keyword_pass():
     broken, output = _run_check_in_tmpdir({
         'docs/foo.md': '# Guide\ndocument_handler.rs is deprecated\n',
     })
-    found = any('document_handler.qml' in line for line in output)
+    found = any('document_handler.rs' in line for line in output)
     assert not found, "document_handler.rs should NOT be reported as broken when deprecated keyword present"
 
 
@@ -236,51 +191,80 @@ def test_forbidden_phrase_with_legacy_keyword_passes():
 
 def test_forbidden_code_pattern_in_qml_fails():
     """QML file with DocumentHandler should be reported"""
-    tmpdir = tempfile.mkdtemp(prefix='test_doc_links_')
-    try:
-        # Create a minimal repo structure
-        os.makedirs(os.path.join(tmpdir, 'docs'), exist_ok=True)
-        os.makedirs(os.path.join(tmpdir, 'apps', 'desktop', 'qml'), exist_ok=True)
+    _, output = _run_check_in_tmpdir({
+        'apps/desktop/qml/Test.qml': 'import QtQuick 2.0\nDocumentHandler {\n}\n',
+    })
+    assert any('Forbidden code pattern in ' in line for line in output)
 
-        # Create a real QML file with forbidden pattern
-        with open(os.path.join(tmpdir, 'apps', 'desktop', 'qml', 'Test.qml'), 'w', encoding='utf-8') as f:
-            f.write('import QtQuick 2.0\nDocumentHandler {\n}\n')
 
-        # Create a minimal doc file so the scan runs
-        with open(os.path.join(tmpdir, 'docs', 'guide.md'), 'w', encoding='utf-8') as f:
-            f.write('# Guide\n')
+def test_qml_identifiers_use_boundaries():
+    """A property name containing SmoothCursor is allowed; the type is not."""
+    _, output = _run_check_in_tmpdir({
+        'apps/Linux_qt/qml/Test.qml': (
+            'property bool editorSmoothCursorEnabled: true\n'
+            'SmoothCursor {}\n'
+        ),
+    })
+    findings = [line for line in output if line.startswith('Forbidden code pattern')]
+    assert len(findings) == 1 and findings[0].endswith('Test.qml:2:'), findings
 
-        import io
-        old_stdout = sys.stdout
-        sys.stdout = io.StringIO()
 
-        original_dirname = os.path.dirname
-        def patched_dirname(path):
-            if path.endswith('check_doc_links.py'):
-                return os.path.join(tmpdir, 'tools')
-            return original_dirname(path)
+def test_relative_links_are_checked_once():
+    """Relative link destinations use the Markdown file's directory."""
+    broken, output = _run_check_in_tmpdir({
+        'apps/windows/qt/README.md': (
+            '[Valid](<scripts/setup guide.md#start> "title")\n'
+            '[Broken](scripts/missing.md#start)\n'
+            'Alternate spelling: scripts/setup.ps1\n'
+        ),
+        'apps/windows/qt/scripts/setup guide.md': '# Start\n',
+        'apps/windows/qt/scripts/setup.ps1': '',
+    })
+    assert broken == 1, output
+    assert any('Broken link in ' in line for line in output), output
 
-        try:
-            import check_doc_links
-            old_dirname = check_doc_links.os.path.dirname
-            check_doc_links.os.path.dirname = patched_dirname
 
-            try:
-                check_doc_links.check_links()
-            except SystemExit:
-                pass
+def test_link_labels_and_external_urls_are_not_repo_paths():
+    broken, output = _run_check_in_tmpdir({
+        'docs/guide.md': (
+            '[serde.rs](https://example.com/tools/remote.rs)\n'
+            'See https://example.com/docs/spec.md and <https://example.com/core/tool.rs>.\n'
+            '[docs/old.md](../Cargo.toml)\n'
+        ),
+    })
+    assert broken == 0, output
 
-            output = sys.stdout.getvalue()
-            output_lines = output.strip().split('\n')
-        finally:
-            check_doc_links.os.path.dirname = old_dirname
-            sys.stdout = old_stdout
 
-        found = any('Forbidden code pattern in ' in line for line in output_lines)
-        assert found, "DocumentHandler in QML file should be reported as forbidden code pattern"
+def test_inline_repo_glob_matches_existing_paths():
+    broken, output = _run_check_in_tmpdir({
+        'AGENTS.md': 'Use tools/build_*.sh, not tools/nonexistent_*.sh.\n',
+        'tools/build_harmony.sh': '',
+    })
+    assert broken == 1, output
+    assert any("Reference: 'tools/nonexistent_*.sh'" in line for line in output), output
 
-    finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+
+def test_vendor_sources_are_not_scanned():
+    broken, output = _run_check_in_tmpdir({
+        'README.md': '[Vendor manual](third_party/example/README.md)\n',
+        'third_party/example/README.md': 'Use DocumentHandler and [missing](missing.md)\n',
+        'third_party/example/Test.qml': 'SmoothCursor {}\n',
+    })
+    assert broken == 0, output
+    assert not any(line.startswith('Forbidden ') for line in output), output
+
+
+def test_generated_model_filenames_are_only_allowed_as_prose_in_model_docs():
+    broken, output = _run_check_in_tmpdir({
+        'docs/correction_model_assets.md': (
+            'Downloaded tokenizer.json and config.json.\n'
+            '[Actually missing](config.json)\n'
+        ),
+        'docs/other.md': 'Missing config.json.\n',
+    })
+    assert broken == 2, output
+    assert any('Broken link in docs/correction_model_assets.md:' in line for line in output), output
+    assert any('Broken filename reference in docs/other.md:' in line for line in output), output
 
 
 def test_skill_installed_script_path_whitelisted():
@@ -312,6 +296,12 @@ def main():
         test_forbidden_phrase_in_agents_md_passes,
         test_forbidden_phrase_with_legacy_keyword_passes,
         test_forbidden_code_pattern_in_qml_fails,
+        test_qml_identifiers_use_boundaries,
+        test_relative_links_are_checked_once,
+        test_link_labels_and_external_urls_are_not_repo_paths,
+        test_inline_repo_glob_matches_existing_paths,
+        test_vendor_sources_are_not_scanned,
+        test_generated_model_filenames_are_only_allowed_as_prose_in_model_docs,
         test_skill_installed_script_path_whitelisted,
     ]
 

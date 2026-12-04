@@ -12,4 +12,4 @@
 pwsh -File apps/windows/qt/scripts/build.ps1 -Configuration release -QtRoot <CraftRoot>
 ```
 
-`<CraftRoot>` 指向带有 `bin/qmake.exe`、QML 模块和 KDE 运行时的安装目录。脚本准备内置校对资源，构建后部署到 `apps/windows/qt/dist/release/`。模型与运行时资产见 [校对模型资产](../../../docs/correction_model_assets.md)。
+`<CraftRoot>` 指向带有 `bin/qmake.exe`、QML 模块和 KDE 运行时的安装目录。脚本准备内置校对资源，构建后在本目录生成 `dist/release/`。模型与运行时资产见 [校对模型资产](../../../docs/correction_model_assets.md)。
