@@ -2768,29 +2768,26 @@ impl WriterCoreApi {
             )?;
         }
         self.commit_contribution_batch(&mut contribution_batch)?;
-        self.finish_starmaps_contribution_transaction(&affected_starmaps, &mut contribution_txn)?;
-        let mut change_set = crate::storage::workspace_git::WorkspaceChangeSet::new();
+        let mut history_paths =
+            self.finish_starmaps_contribution_transaction(&affected_starmaps, &mut contribution_txn)?;
         if position_changed {
-            change_set = change_set
-                .add_upsert(crate::starmap::package_storage::node_rel_path(
-                    starmap_id, node_id,
-                ))
-                .add_upsert(crate::starmap::package_storage::graph_meta_rel_path(
-                    starmap_id,
-                ));
+            history_paths.push(crate::starmap::package_storage::node_rel_path(
+                starmap_id, node_id,
+            ));
+            history_paths.push(crate::starmap::package_storage::graph_meta_rel_path(
+                starmap_id,
+            ));
         }
         if let Some(definition_asset) = definition_asset.as_deref() {
-            change_set = change_set
-                .add_upsert(crate::starmap::library::node_definition_rel_path(
-                    definition_asset,
-                ))
-                .add_upsert(crate::starmap::library::library_index_rel_path());
+            history_paths.push(crate::starmap::library::node_definition_rel_path(
+                definition_asset,
+            ));
+            history_paths.push(crate::starmap::library::library_index_rel_path());
         }
-        if let Err(error) =
-            self.record_workspace_change_set_history(&change_set, "update_starmap_node")
-        {
-            log::warn!("update_starmap_node history failed: {error}");
-        }
+        // 实例落盘和共享本体写入属于同一次更新；事务完成后只投影一次历史。
+        history_paths.sort_unstable();
+        history_paths.dedup();
+        self.record_workspace_paths_history(&history_paths, "update_starmap_node");
         Ok(result.into())
     }
 
@@ -3790,7 +3787,8 @@ impl WriterCoreApi {
         &self,
         starmap_ids: &[String],
         transaction: &mut crate::writing_stats::contribution_transaction::ContributionTransaction,
-    ) -> ApiResult<()> {
+    ) -> ApiResult<Vec<std::path::PathBuf>> {
+        let mut changed_paths = Vec::new();
         for starmap_id in starmap_ids {
             let pending_paths = self.core_read().pending_starmap_flush_paths(starmap_id);
             if !pending_paths.is_empty() {
@@ -3799,13 +3797,17 @@ impl WriterCoreApi {
                 paths.push(self.app_data_root.join("app-meta/sync/state.local.json"));
                 transaction.prepare_paths(&paths)?;
             }
-            if let Err(error) = self.flush_starmap_store(starmap_id) {
-                let _ = self.core_write().remove_starmap_store(starmap_id);
-                return Err(error);
+            let flushed = self.core_write().flush_starmap_store(starmap_id);
+            match flushed {
+                Ok(paths) => changed_paths.extend(paths),
+                Err(error) => {
+                    let _ = self.core_write().remove_starmap_store(starmap_id);
+                    return Err(WriterError::from(error));
+                }
             }
         }
         transaction.commit()?;
-        Ok(())
+        Ok(changed_paths)
     }
 
     /// 链接写入落在 annotations 仓库：把注解链接记录路径登记进本地 history，
