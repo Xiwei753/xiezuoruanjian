@@ -289,7 +289,9 @@ QtObject {
     // 的写操作。普通打开 / 切换 / 事件触发的 loadGraph 是只读入口，不能
     // 让共享预览缓存失效。
     function loadGraph(invalidatePreview) {
-        if (starmapId === "") return;
+        // 首次工作区事件可能先于活动 Scene 的完成回调。等排版器接好，
+        // 避免以默认高度建模后，同一图修订被缓存而跳过真实排版。
+        if (starmapId === "" || !textMeasurer) return;
         if (!ensureBackend()) return;
 
         // 同图缓存命中：只重建当前 Scene 的模型，不再读 Core，也不做整图
