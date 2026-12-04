@@ -28,6 +28,7 @@
 //   - 右栏：StarMapToolDrawer + 56vp StarMapToolRail 作为一个完整容器，
 //     总宽度 = layoutState.paneWidth("starmap.workspace", "right")；
 //     折叠 / 展开整个容器，不再按窗口宽度临时算 260~340 的抽屉宽度。
+//     窄窗只停靠工具轨，工具内容临时覆盖画布，不改保存的栏宽。
 //   嵌入模式（RightDrawer 内）保持无侧栏，避免第二套导航。
 //
 // 约束：
@@ -67,6 +68,7 @@ Item {
     property bool embedded: false
     property string selectedTool: "tags"
     property bool toolDrawerOpen: true
+    property bool compactToolDrawerOpen: false
     property var pendingLinkSource: null
     property string pendingLinkId: ""
     property var pendingLinkTarget: null
@@ -105,6 +107,14 @@ Item {
     readonly property int rightPaneMinWidth: rightPaneContentMinWidth + toolRailWidth
     readonly property int rightPaneMaxWidth: 520
     readonly property int canvasMinWidth: 240
+    // 三个停靠区放不下时只给工具轨留位；工具内容在画布上临时展开。
+    readonly property bool compactTools: !root.embedded && root.width < root.canvasMinWidth
+        + (root.leftPaneCollapsed ? 0 : root.leftPaneWidth + root.splitHandleWidth)
+        + root.rightPaneMinWidth + root.splitHandleWidth
+    readonly property real directoryDockWidth: root.compactTools
+        ? Math.min(root.leftPaneWidth, Math.floor(root.width * 0.4)) : root.leftPaneWidth
+    readonly property bool toolContentOpen: root.compactTools
+        ? root.compactToolDrawerOpen : root.toolDrawerOpen
 
     // 素材库归属独立于星图根/嵌入关系；当前作品库 scope 由根图真实归属决定。
     readonly property string globalLibraryScopeJson: "{\"kind\":\"global\"}"
@@ -274,11 +284,16 @@ Item {
             root.setPaneCollapsed("right", false)
         } else {
             root.toolDrawerOpen = false
+            root.compactToolDrawerOpen = false
             root.setPaneCollapsed("right", true)
         }
     }
 
     function closeRightPane() {
+        if (root.compactTools) {
+            root.compactToolDrawerOpen = false
+            return
+        }
         root.toolDrawerOpen = false
         root.setPaneCollapsed("right", true)
     }
@@ -286,7 +301,10 @@ Item {
     function requestToolPane(toolKey) {
         root.selectedTool = toolKey || "tags"
         root.toolDrawerOpen = true
-        root.setPaneCollapsed("right", false)
+        if (root.compactTools)
+            root.compactToolDrawerOpen = true
+        if (root.rightPaneCollapsed)
+            root.setPaneCollapsed("right", false)
     }
 
     // ── 星图树回调 ──
@@ -597,28 +615,27 @@ Item {
 
             onResizingChanged: {
                 if (paneSplitView.resizing) {
-                    paneSplitView.resizeStartRightWidth = rightPaneContainer.width
+                    paneSplitView.resizeStartRightWidth = rightPaneSlot.width
                     return
                 }
-                if (!root.layoutState)
+                if (!root.layoutState || root.compactTools)
                     return
                 // 左栏固定跟随全局 paneWidth，只有右栏拖动结果写回持久化。
-                var rightChanged = Math.abs(rightPaneContainer.width
+                var rightChanged = Math.abs(rightPaneSlot.width
                                             - paneSplitView.resizeStartRightWidth) > 0.5
-                if (rightChanged && rightPaneContainer.visible)
+                if (rightChanged && rightPaneSlot.visible)
                     root.layoutState.setDraggedWidth(root.pageKey, "right",
-                                                     rightPaneContainer.width)
+                                                     rightPaneSlot.width)
             }
 
             // ── 左栏：当前画布目录 ──
             Rectangle {
                 id: leftPaneContainer
                 visible: !root.embedded && !root.leftPaneCollapsed
-                // 左栏宽度完全由全局骨架决定；min = max 让本页 SplitView
-                // 不再提供可拖动的自由宽度入口。
-                SplitView.minimumWidth: root.leftPaneWidth
-                SplitView.preferredWidth: root.leftPaneWidth
-                SplitView.maximumWidth: root.leftPaneWidth
+                // 窄窗缩小实际占位，不改全局保存的宽度。
+                SplitView.minimumWidth: root.directoryDockWidth
+                SplitView.preferredWidth: root.directoryDockWidth
+                SplitView.maximumWidth: root.directoryDockWidth
                 onWidthChanged: root.reportRenderedPane("left", leftPaneContainer)
                 onVisibleChanged: root.reportRenderedPane("left", leftPaneContainer)
                 color: "transparent"
@@ -675,7 +692,7 @@ Item {
             Item {
                 id: canvasPane
                 SplitView.fillWidth: true
-                SplitView.minimumWidth: root.canvasMinWidth
+                SplitView.minimumWidth: root.compactTools ? 0 : root.canvasMinWidth
 
                 StarMapCanvas {
                     id: canvas
@@ -695,6 +712,8 @@ Item {
                         Qt.callLater(starMapTools.refreshReferenceTitles)
                     }
                     canvasBackgroundColor: Kirigami.Theme.backgroundColor
+                    interactiveWidth: root.compactTools && root.toolContentOpen && !root.rightPaneCollapsed
+                        ? Math.max(0, Math.min(width, rightPaneContainer.x - canvasPane.x)) : width
                     starmapId: root.starmapId
                     starmapBackendRef: root.starmapBackendRef
                     annotationProjectId: root.annotationProjectId
@@ -724,7 +743,10 @@ Item {
                 }
 
                 DropArea {
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: canvas.interactiveWidth
                     keys: ["application/x-sujian-starmap-asset"]
                     onDropped: function(drop) {
                         var payload = {}
@@ -744,19 +766,39 @@ Item {
                 }
             }
 
-            // ── 右栏：工具内容 + 56vp rail 作为一个整体 ──
+            // 宽窗为整个右栏留位，窄窗只保留工具轨。
+            Item {
+                id: rightPaneSlot
+                visible: !root.embedded && !root.rightPaneCollapsed
+                SplitView.minimumWidth: root.compactTools ? root.toolRailWidth : root.rightPaneMinWidth
+                SplitView.preferredWidth: root.compactTools ? root.toolRailWidth
+                    : (root.layoutState ? root.layoutState.paneWidth(root.pageKey, "right")
+                                        : root.rightPaneMinWidth)
+                SplitView.maximumWidth: root.compactTools ? root.toolRailWidth : root.rightPaneMaxWidth
+                onWidthChanged: root.reportRenderedPane("right", rightPaneSlot)
+                onVisibleChanged: root.reportRenderedPane("right", rightPaneSlot)
+            }
+        }
+
+        // 工具只实例化一次：宽窗对齐停靠位，窄窗的工具内容盖在停靠位左侧。
+        Item {
+            anchors.fill: parent
+
             Rectangle {
                 id: rightPaneContainer
-                visible: !root.embedded && !root.rightPaneCollapsed
-                SplitView.minimumWidth: root.rightPaneMinWidth
-                SplitView.preferredWidth: root.layoutState
-                    ? root.layoutState.paneWidth(root.pageKey, "right")
-                    : root.rightPaneMinWidth
-                SplitView.maximumWidth: root.rightPaneMaxWidth
-                onWidthChanged: root.reportRenderedPane("right", rightPaneContainer)
-                onVisibleChanged: root.reportRenderedPane("right", rightPaneContainer)
+                visible: rightPaneSlot.visible
+                anchors.right: parent.right
+                height: parent.height
+                width: root.compactTools && root.toolContentOpen
+                    ? Math.min(root.width, root.rightPaneMinWidth) : rightPaneSlot.width
                 color: "transparent"
                 clip: true
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: root.compactTools && root.toolContentOpen
+                    onWheel: function(event) { event.accepted = true }
+                }
 
                 RowLayout {
                     anchors.fill: parent
@@ -764,7 +806,7 @@ Item {
 
                     StarMapToolDrawer {
                         id: starMapTools
-                        visible: root.toolDrawerOpen
+                        visible: root.toolContentOpen
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         dt: root.dt
@@ -786,8 +828,7 @@ Item {
                         starmapPathJson: root.aiStarmapPathJson
                         starmapRouteKey: root.aiStarmapRouteKey
                         // 只有当前工作区可见且 AI 工具真正打开时才声明 scope。
-                        scopeActive: root.visible && !root.rightPaneCollapsed
-                            && root.toolDrawerOpen && root.selectedTool === "ai"
+                        scopeActive: visible && root.selectedTool === "ai"
                         scopeOwner: root.aiScopeOwner
                         annotationBackendRef: root.annotationBackendRef
                         searchBackendRef: root.searchBackendRef
@@ -882,7 +923,7 @@ Item {
                         railWidth: root.toolRailWidth
                         dt: root.dt
                         selectedTool: root.selectedTool
-                        drawerOpen: root.toolDrawerOpen
+                        drawerOpen: root.toolContentOpen
                         aiAvailable: root.aiAvailable
                         aiEnabled: root.aiEnabled
                         agentAvailable: root.agentCliBackendRef
@@ -890,7 +931,12 @@ Item {
                         onToolRequested: function(key) {
                             root.requestToolPane(key)
                         }
-                        onDrawerToggled: root.toggleRightPane()
+                        onDrawerToggled: {
+                            if (root.compactTools)
+                                root.compactToolDrawerOpen = !root.compactToolDrawerOpen
+                            else
+                                root.toggleRightPane()
+                        }
                     }
                 }
             }
@@ -955,7 +1001,7 @@ Item {
         x: root.rightPaneCollapsed
            ? root.width - width - Kirigami.Units.smallSpacing
            : Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing,
-                                  paneSplitView.x + rightPaneContainer.x - width / 2))
+                                  paneSplitView.x + rightPaneSlot.x - width / 2))
         y: Math.round((root.height - height) / 2)
 
         Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }

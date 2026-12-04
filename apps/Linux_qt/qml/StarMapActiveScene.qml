@@ -45,6 +45,7 @@ Item {
 
     required property var dt
     required property color canvasBackgroundColor
+    property real interactiveWidth: width
     // 当前活动画布 ID：由 Canvas 用 Core 导航路由解析后传入，QML 不自己猜目标 ID。
     required property string starmapId
     // 导航路由身份（日志 / 选中身份用；同一目标图的不同 Embed 入口靠完整 route 区分）。
@@ -957,7 +958,7 @@ Item {
     function connectTargetAtWorld(wx, wy) {
         var sx = worldToScreenX(wx)
         var sy = worldToScreenY(wy)
-        return sx >= 0 && sx < width && sy >= 0 && sy < height
+        return sx >= 0 && sx < interactiveWidth && sy >= 0 && sy < height
                 ? hitTargetAtWorld(wx, wy) : null
     }
 
