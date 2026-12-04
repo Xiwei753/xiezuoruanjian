@@ -406,6 +406,7 @@ pub struct AppBackend {
     current_sync_interval: u32,
     current_sync_username: String,
     current_sync_token: String,
+    current_sync_requires_token: bool,
     current_sync_operation_state: String,
     /// 本轮同步真正变化的章节正文回执（JSON 数组），供 QML 逐章协调编辑器。
     current_sync_chapter_changes_json: String,
@@ -555,7 +556,7 @@ impl AppBackend {
         s.sync_can_run = self.current_has_data_root
             && self.current_sync_enabled
             && !self.current_sync_remote_url.is_empty()
-            && !self.current_sync_token.is_empty();
+            && !self.sync_token_missing();
         s.manual_sync_pending = self.manual_sync_pending;
         s.ai_available = cfg!(feature = "ai");
         s.ai_enabled = self.current_ai_enabled;
@@ -1027,7 +1028,7 @@ mod tests {
     }
 
     #[test]
-    fn test_save_sync_config_writes_global_config_without_selected_project() {
+    fn test_save_anonymous_git_config_enables_sync_without_selected_project() {
         use tempfile::tempdir;
         let dir = tempdir().expect("tempdir creation failed");
         let path_str = dir.path().to_string_lossy().to_string();
@@ -1049,6 +1050,12 @@ mod tests {
         });
         // 没有选中作品也应能保存全局配置
         assert!(result);
+        let snapshot =
+            std::rc::Rc::new(std::cell::RefCell::new(super::super::DomainSnapshot::default()));
+        backend.update_snapshot(&snapshot);
+        assert!(!snapshot.borrow().has_sync_token);
+        assert!(snapshot.borrow().sync_can_run);
+        assert!(backend.sync_block_reason().to_string().is_empty());
     }
 
     // ── Issue #729：workspace generation 身份隔离测试 ──

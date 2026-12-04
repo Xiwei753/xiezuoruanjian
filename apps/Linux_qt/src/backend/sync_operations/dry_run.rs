@@ -72,7 +72,7 @@ impl AppBackend {
             return op_id.into();
         }
 
-        if self.current_sync_token.is_empty() {
+        if self.sync_token_missing() {
             self.current_sync_status = "error".to_string();
             let state = writer_core::api::SyncOperationStateDto {
                 operation_id: op_id.clone(),

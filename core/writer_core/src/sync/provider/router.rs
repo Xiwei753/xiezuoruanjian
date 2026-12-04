@@ -77,7 +77,7 @@ pub fn is_github_https_remote(remote_url: &str) -> bool {
             .unwrap_or(false)
 }
 
-fn is_https(remote_url: &str) -> bool {
+pub(crate) fn is_https(remote_url: &str) -> bool {
     sanitize_remote_url(remote_url)
         .sanitized_url
         .to_ascii_lowercase()

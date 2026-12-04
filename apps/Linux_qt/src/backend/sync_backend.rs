@@ -1078,6 +1078,10 @@ impl AppBackend {
         self.current_sync_username.clone().into()
     }
 
+    pub(crate) fn sync_token_missing(&self) -> bool {
+        self.current_sync_requires_token && self.current_sync_token.trim().is_empty()
+    }
+
     // AppBackend::sync_block_reason
     pub(crate) fn sync_block_reason(&self) -> QString {
         if !self.current_has_data_root || self.current_data_root.is_empty() {
@@ -1439,6 +1443,7 @@ impl AppBackend {
                 self.current_sync_remote_url.clear();
                 self.current_sync_username.clear();
                 self.current_sync_token.clear();
+                self.current_sync_requires_token = false;
                 self.current_sync_branch = "main".to_string();
                 self.current_sync_interval = 300;
                 self.current_sync_status = "error".to_string();
@@ -1454,6 +1459,7 @@ impl AppBackend {
         secrets: writer_core::api::types::SyncSecretsDto,
     ) {
         use writer_core::api::types::{ProviderConfigDto, ProviderSecretsDto};
+        self.current_sync_requires_token = config.requires_access_token();
         let (url, branch, username) = match config.provider_config {
             Some(ProviderConfigDto::GitHub { remote_url, branch, username, .. })
             | Some(ProviderConfigDto::GitHttps { remote_url, branch, username }) => {

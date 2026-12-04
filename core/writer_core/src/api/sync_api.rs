@@ -3031,7 +3031,7 @@ impl WriterCoreApi {
                 crate::api::ProviderConfigDto::GitHub { remote_url, .. } => remote_url.clone(),
             })
             .unwrap_or_default();
-        // 从 provider_secrets 读 token。
+        // 读取失败仍由 load_sync_secrets 返回；没有凭据对 Git HTTPS 是合法配置。
         let token = secrets
             .provider_secrets
             .as_ref()
@@ -3045,15 +3045,11 @@ impl WriterCoreApi {
             can_run = false;
             block_reason_code = Some("DISABLED".to_string());
             block_message_key = Some("sync.block.disabled".to_string());
-        } else if self.core_read().secure_storage.is_none() {
-            can_run = false;
-            block_reason_code = Some("SECURE_STORAGE_UNAVAILABLE".to_string());
-            block_message_key = Some("sync.block.secure_storage_unavailable".to_string());
-        } else if remote_url.is_empty() {
+        } else if remote_url.trim().is_empty() {
             can_run = false;
             block_reason_code = Some("REMOTE_URL_MISSING".to_string());
             block_message_key = Some("sync.block.remote_url_missing".to_string());
-        } else if token.is_empty() {
+        } else if config.requires_access_token() && token.trim().is_empty() {
             can_run = false;
             block_reason_code = Some("TOKEN_MISSING".to_string());
             block_message_key = Some("sync.block.token_missing".to_string());

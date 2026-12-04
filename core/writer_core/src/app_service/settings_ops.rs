@@ -48,56 +48,6 @@ impl super::WriterAppService {
 
     /// 检查同步能力——综合全局 config 和 secrets 判断是否可执行全量同步。
     pub fn get_sync_capability(&self) -> Result<SyncCapabilityDto, WriterError> {
-        let config = self.api.load_sync_config()?;
-        let secrets = self.load_sync_secrets()?;
-
-        let mut block_reason_code = None;
-        let mut block_message_key = None;
-        let message_args = std::collections::HashMap::new();
-        let mut can_run = true;
-
-        // 从 provider_config 读 remote_url。
-        let remote_url = config
-            .provider_config
-            .as_ref()
-            .map(|pc| match pc {
-                crate::api::ProviderConfigDto::GitHttps { remote_url, .. } => remote_url.clone(),
-                crate::api::ProviderConfigDto::GitHub { remote_url, .. } => remote_url.clone(),
-            })
-            .unwrap_or_default();
-        // 从 provider_secrets 读 token。
-        let token = secrets
-            .provider_secrets
-            .as_ref()
-            .map(|ps| match ps {
-                crate::api::ProviderSecretsDto::GitHttps { secret } => secret.clone(),
-                crate::api::ProviderSecretsDto::GitHub { token } => token.clone(),
-            })
-            .unwrap_or_default();
-
-        if !config.enabled {
-            can_run = false;
-            block_reason_code = Some("DISABLED".to_string());
-            block_message_key = Some("sync.block.disabled".to_string());
-        } else if !self.secure_storage_available() {
-            can_run = false;
-            block_reason_code = Some("SECURE_STORAGE_UNAVAILABLE".to_string());
-            block_message_key = Some("sync.block.secure_storage_unavailable".to_string());
-        } else if remote_url.is_empty() {
-            can_run = false;
-            block_reason_code = Some("REMOTE_URL_MISSING".to_string());
-            block_message_key = Some("sync.block.remote_url_missing".to_string());
-        } else if token.is_empty() {
-            can_run = false;
-            block_reason_code = Some("TOKEN_MISSING".to_string());
-            block_message_key = Some("sync.block.token_missing".to_string());
-        }
-
-        Ok(SyncCapabilityDto {
-            can_run,
-            block_reason_code,
-            block_message_key,
-            message_args,
-        })
+        self.api.get_sync_capability()
     }
 }

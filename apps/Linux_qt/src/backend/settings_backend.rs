@@ -1721,11 +1721,14 @@ fn build_export_attachments(
         .unwrap_or(false);
     let auto_sync_effective_enabled = app.current_has_data_root
         && saved_sync_remote_ready
-        && !app.current_sync_token.trim().is_empty()
         && saved_sync_config
             .as_ref()
-            .map(|config| config.enabled && config.auto_sync && config.sync_interval_seconds > 0)
-            .unwrap_or(false);
+            .is_some_and(|config| {
+                config.enabled
+                    && config.auto_sync
+                    && config.sync_interval_seconds > 0
+                    && (!config.requires_access_token() || !app.current_sync_token.trim().is_empty())
+            });
     let runtime = serde_json::json!({
         "syncInProgress": app.current_sync_in_progress,
         "operationId": operation_id,

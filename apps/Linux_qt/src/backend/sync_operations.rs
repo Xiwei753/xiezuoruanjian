@@ -313,7 +313,7 @@ impl AppBackend {
         if Self::provider_remote_url(&config).trim().is_empty() {
             return Err("remote_url_missing".to_string());
         }
-        if self.current_sync_token.trim().is_empty() {
+        if config.requires_access_token() && self.current_sync_token.trim().is_empty() {
             return Err("token_missing".to_string());
         }
         Ok(config)

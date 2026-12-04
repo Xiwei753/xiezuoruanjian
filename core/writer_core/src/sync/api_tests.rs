@@ -19,57 +19,55 @@ fn test_get_sync_capability_scenarios() {
         Some("sync.block.disabled")
     );
 
-    // 场景 2: 启用但安全存储不可用（WriterCoreApi::new 无 secure_storage）
+    // Git HTTPS supports anonymous access without a token or a system keyring.
     let mut config = api.load_sync_config().unwrap();
     config.enabled = true;
-    config.provider_config = Some(crate::api::ProviderConfigDto::GitHub {
-        remote_url: "https://github.com/test/repo".to_string(),
-        branch: "main".to_string(),
+    config.active_provider = "git_https".into();
+    config.provider_config = Some(crate::api::ProviderConfigDto::GitHttps {
+        remote_url: "https://git.example/test/repo".into(),
+        branch: "main".into(),
         username: String::new(),
-        transport: "https_token".to_string(),
     });
     api.save_sync_config(config).unwrap();
 
     let cap = api.get_sync_capability().unwrap();
-    assert!(!cap.can_run);
-    assert_eq!(
-        cap.block_reason_code.as_deref(),
-        Some("SECURE_STORAGE_UNAVAILABLE")
-    );
-    assert_eq!(
-        cap.block_message_key.as_deref(),
-        Some("sync.block.secure_storage_unavailable")
-    );
+    assert!(cap.can_run);
+    assert!(cap.block_reason_code.is_none());
+    assert!(cap.block_message_key.is_none());
 
-    //- 场景 3: 有 URL 但未配置 Token
+    // An actual read error must not masquerade as an empty credential.
+    let secrets_path = temp_dir.path().join("app-meta/sync/secrets.local.json");
+    std::fs::write(secrets_path, b"not json").unwrap();
+    assert!(api.get_sync_capability().is_err());
+}
+
+#[cfg(feature = "github-api")]
+#[test]
+fn legacy_github_https_allows_anonymous_but_api_route_requires_token() {
+    let temp_dir = tempdir().unwrap();
+    let api = WriterCoreApi::new(temp_dir.path(), temp_dir.path().join("projects"));
     let mut config = api.load_sync_config().unwrap();
     config.enabled = true;
+    config.active_provider = "github_api".into();
     config.provider_config = Some(crate::api::ProviderConfigDto::GitHub {
-        remote_url: "https://github.com/test/repo".to_string(),
-        branch: "main".to_string(),
+        remote_url: "https://github.com/test/repo".into(),
+        branch: "main".into(),
         username: String::new(),
-        transport: "https_token".to_string(),
+        transport: "https_token".into(),
     });
+    api.save_sync_config(config.clone()).unwrap();
+    assert!(api.get_sync_capability().unwrap().can_run);
+
+    if let Some(crate::api::ProviderConfigDto::GitHub { remote_url, .. }) =
+        config.provider_config.as_mut()
+    {
+        *remote_url = "http://git.example/api/v3/repos/test/repo".into();
+    }
     api.save_sync_config(config).unwrap();
-
-    let mut secrets = api.load_sync_secrets().unwrap();
-    secrets.provider_secrets = None;
-    api.save_sync_secrets(secrets).unwrap();
-
     let cap = api.get_sync_capability().unwrap();
     assert!(!cap.can_run);
-    assert_eq!(
-        cap.block_reason_code.as_deref(),
-        Some("SECURE_STORAGE_UNAVAILABLE")
-    );
-    assert_eq!(
-        cap.block_message_key.as_deref(),
-        Some("sync.block.secure_storage_unavailable")
-    );
-
-    // 场景 4: 配置齐全，可以运行（需要 secure_storage）
-    // WriterCoreApi::new 没有 secure_storage，所以即使配置齐全也会被 SECURE_STORAGE_UNAVAILABLE 阻塞
-    // 这符合预期：没有安全存储时不应允许同步
+    assert_eq!(cap.block_reason_code.as_deref(), Some("TOKEN_MISSING"));
+    assert_eq!(cap.block_message_key.as_deref(), Some("sync.block.token_missing"));
 }
 
 #[test]
@@ -79,11 +77,11 @@ fn test_get_sync_capability_remote_url_missing() {
     let api = WriterCoreApi::new(temp_dir.path(), temp_dir.path().join("projects"));
     let mut config = api.load_sync_config().unwrap();
     config.enabled = true;
-    config.provider_config = Some(crate::api::ProviderConfigDto::GitHub {
+    config.active_provider = "git_https".into();
+    config.provider_config = Some(crate::api::ProviderConfigDto::GitHttps {
         remote_url: "".to_string(),
         branch: "main".to_string(),
         username: String::new(),
-        transport: "https_token".to_string(),
     });
     api.save_sync_config(config).unwrap();
 
@@ -91,7 +89,7 @@ fn test_get_sync_capability_remote_url_missing() {
     assert!(!cap.can_run);
     assert_eq!(
         cap.block_reason_code.as_deref(),
-        Some("SECURE_STORAGE_UNAVAILABLE")
+        Some("REMOTE_URL_MISSING")
     );
 }
 

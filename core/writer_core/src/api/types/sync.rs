@@ -112,6 +112,18 @@ pub struct SyncConfigDto {
     pub has_network_state_permission: bool,
 }
 
+impl SyncConfigDto {
+    /// Git HTTPS attempts anonymous access when no secret is configured.
+    /// Legacy GitHub profiles also take the Git route for HTTPS URLs.
+    pub fn requires_access_token(&self) -> bool {
+        matches!(
+            self.provider_config.as_ref(),
+            Some(ProviderConfigDto::GitHub { remote_url, .. })
+                if !crate::sync::provider::router::is_https(remote_url)
+        )
+    }
+}
+
 impl From<crate::sync::SyncConfig> for SyncConfigDto {
     fn from(c: crate::sync::SyncConfig) -> Self {
         Self {
