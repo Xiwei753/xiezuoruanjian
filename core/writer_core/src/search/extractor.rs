@@ -332,18 +332,59 @@ pub fn extract_annotation_entries_with_root(
     project_id: &str,
     app_data_root: Option<&Path>,
 ) -> Result<Vec<IndexEntry>> {
+    Ok(annotation_search_projection(project_root, project_id, app_data_root, false)?.entries)
+}
+
+#[derive(Default)]
+struct AnnotationSearchProjection {
+    entries: Vec<IndexEntry>,
+    tombstones: Vec<(String, SearchScope)>,
+}
+
+fn annotation_search_projection(
+    project_root: &Path,
+    project_id: &str,
+    app_data_root: Option<&Path>,
+    collect_tombstones: bool,
+) -> Result<AnnotationSearchProjection> {
     let store = AnnotationStore::new(project_root, project_id);
-    let tags = store.list_tags()?;
-    let tags_by_id: std::collections::HashMap<_, _> =
-        tags.iter().map(|tag| (tag.tag_id.as_str(), tag)).collect();
-    let mut entries = Vec::new();
+    let mut projection = AnnotationSearchProjection::default();
+    let mut record_tombstone = |owner: Option<&str>, kind: &str, id: &str, scope| {
+        if collect_tombstones && owner == Some(project_id) {
+            projection
+                .tombstones
+                .push((format!("annotation:{project_id}:{kind}:{id}"), scope));
+        }
+    };
+    let tags = store.list_tag_records()?;
+    let tags_by_id: std::collections::HashMap<_, _> = tags
+        .iter()
+        .filter(|tag| tag.deleted_at_ms.is_none())
+        .map(|tag| (tag.tag_id.as_str(), tag))
+        .collect();
 
     for tag in &tags {
-        entries.push(extract_annotation_tag_entry(tag));
+        if tag.deleted_at_ms.is_some() {
+            record_tombstone(
+                Some(&tag.project_id),
+                "tag",
+                &tag.tag_id,
+                SearchScope::AnnotationTag,
+            );
+        } else {
+            projection.entries.push(extract_annotation_tag_entry(tag));
+        }
     }
-    for binding in store.list_bindings()? {
-        if let Some(tag) = tags_by_id.get(binding.tag_id.as_str()) {
-            entries.push(extract_annotation_binding_entry(
+    for binding in store.list_binding_records()? {
+        if binding.deleted_at_ms.is_some() {
+            record_tombstone(
+                Some(&binding.project_id),
+                "binding",
+                &binding.binding_id,
+                SearchScope::AnnotationTag,
+            );
+        } else if let Some(tag) = tags_by_id.get(binding.tag_id.as_str()) {
+            projection.entries.push(extract_annotation_binding_entry(
                 &store,
                 tag,
                 &binding,
@@ -351,14 +392,36 @@ pub fn extract_annotation_entries_with_root(
             )?);
         }
     }
-    for named_entry in store.list_named_entries()? {
-        entries.push(extract_annotation_named_entry(&named_entry));
+    for named_entry in store.list_named_entry_records()? {
+        if named_entry.deleted_at_ms.is_some() {
+            record_tombstone(
+                Some(&named_entry.project_id),
+                "entry",
+                &named_entry.entry_id,
+                SearchScope::AnnotationEntry,
+            );
+        } else {
+            projection
+                .entries
+                .push(extract_annotation_named_entry(&named_entry));
+        }
     }
-    for link in store.list_links()? {
-        entries.push(extract_annotation_link_entry(&store, &link, app_data_root)?);
+    for link in store.list_link_records()? {
+        if link.deleted_at_ms.is_some() {
+            record_tombstone(
+                link.source.project_id(),
+                "link",
+                &link.link_id,
+                SearchScope::AnnotationLink,
+            );
+        } else {
+            projection
+                .entries
+                .push(extract_annotation_link_entry(&store, &link, app_data_root)?);
+        }
     }
 
-    Ok(entries)
+    Ok(projection)
 }
 
 /// Produce incremental search updates for the active projection and remove
@@ -369,13 +432,12 @@ pub fn annotation_search_updates_for_project(
     project_id: &str,
     existing_ids: &[String],
 ) -> Result<Vec<SearchIndexUpdate>> {
-    let store = AnnotationStore::new(project_root, project_id);
+    let AnnotationSearchProjection { entries, tombstones } =
+        annotation_search_projection(project_root, project_id, Some(app_data_root), true)?;
     let mut updates = Vec::new();
     let mut active_ids = std::collections::HashSet::new();
 
-    for entry in
-        extract_annotation_entries_with_root(project_root, project_id, Some(app_data_root))?
-    {
+    for entry in entries {
         active_ids.insert(entry.object_id.clone());
         updates.push(SearchIndexUpdate {
             action: SearchIndexAction::Upsert,
@@ -387,66 +449,16 @@ pub fn annotation_search_updates_for_project(
         });
     }
 
-    let mut tombstones = Vec::new();
-    tombstones.extend(
-        store
-            .list_tag_records()?
-            .into_iter()
-            .filter(|record| record.project_id == project_id && record.deleted_at_ms.is_some())
-            .map(|record| {
-                (
-                    format!("annotation:{project_id}:tag:{}", record.tag_id),
-                    SearchScope::AnnotationTag,
-                )
-            }),
-    );
-    tombstones.extend(
-        store
-            .list_binding_records()?
-            .into_iter()
-            .filter(|record| record.project_id == project_id && record.deleted_at_ms.is_some())
-            .map(|record| {
-                (
-                    format!("annotation:{project_id}:binding:{}", record.binding_id),
-                    SearchScope::AnnotationTag,
-                )
-            }),
-    );
-    tombstones.extend(
-        store
-            .list_named_entry_records()?
-            .into_iter()
-            .filter(|record| record.project_id == project_id && record.deleted_at_ms.is_some())
-            .map(|record| {
-                (
-                    format!("annotation:{project_id}:entry:{}", record.entry_id),
-                    SearchScope::AnnotationEntry,
-                )
-            }),
-    );
-    tombstones.extend(
-        store
-            .list_link_records()?
-            .into_iter()
-            .filter(|record| {
-                record.source.project_id() == Some(project_id) && record.deleted_at_ms.is_some()
-            })
-            .map(|record| {
-                (
-                    format!("annotation:{project_id}:link:{}", record.link_id),
-                    SearchScope::AnnotationLink,
-                )
-            }),
-    );
-
     let mut delete_ids = std::collections::HashSet::new();
+    // Emit explicit deletions even when a queued upsert is not yet in existing_ids.
     for (object_id, scope) in tombstones {
         if delete_ids.insert(object_id.clone()) {
             updates.push(annotation_delete_update(&object_id, scope, project_id));
         }
     }
+    let prefix = format!("annotation:{project_id}:");
     for object_id in existing_ids {
-        if !object_id.starts_with(&format!("annotation:{project_id}:"))
+        if !object_id.starts_with(&prefix)
             || active_ids.contains(object_id)
             || !delete_ids.insert(object_id.clone())
         {
