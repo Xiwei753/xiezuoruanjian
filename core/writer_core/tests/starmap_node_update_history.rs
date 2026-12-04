@@ -7,6 +7,42 @@ use writer_core::storage::git_repo_layout::{GitRepoLayout, open_repo};
 use writer_core::storage::{ensure_workspace_repo, git_runtime};
 
 #[test]
+fn root_and_embed_renames_request_a_directory_refresh() {
+    git_runtime::ensure_initialized().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let projects = root.join("projects");
+    std::fs::create_dir_all(&projects).unwrap();
+    ensure_workspace_repo(&GitRepoLayout::new(root.to_path_buf())).unwrap();
+    let api = WriterCoreApi::new(root, &projects);
+    let host = api.create_starmap("Root", "", None).unwrap().starmap_id;
+    let child = api.create_starmap("Child", "", None).unwrap().starmap_id;
+    let embed = api
+        .embed_existing_starmap(&host, &child, StarMapPointDto { x: 0.0, y: 0.0 })
+        .unwrap();
+    let offset = api.workspace_changes_since(0).unwrap().next_offset;
+
+    api.rename_starmap(&host, "New root").unwrap();
+    api.update_starmap_embed(
+        &host,
+        &embed.instance_id,
+        serde_json::from_value(serde_json::json!({"label": "New entry"})).unwrap(),
+    )
+    .unwrap();
+
+    let events = api.workspace_changes_since(offset).unwrap().events;
+    let directory_events: Vec<_> = events
+        .into_iter()
+        .filter(|event| event.kind == "starmapStructure")
+        .map(|event| (event.starmap_id, event.object_id))
+        .collect();
+    assert_eq!(
+        directory_events,
+        vec![(host.clone(), host.clone()), (host, embed.instance_id)]
+    );
+}
+
+#[test]
 fn node_move_and_shared_rename_each_leave_one_complete_history_entry() {
     git_runtime::ensure_initialized().unwrap();
     let temp = tempfile::tempdir().unwrap();
@@ -65,7 +101,17 @@ fn node_move_and_shared_rename_each_leave_one_complete_history_entry() {
         );
     };
 
+    let event_offset = || api.workspace_changes_since(0).unwrap().next_offset;
+    let directory_events = |offset| {
+        api.workspace_changes_since(offset)
+            .unwrap()
+            .events
+            .into_iter()
+            .filter(|event| event.kind == "starmapStructure")
+            .collect::<Vec<_>>()
+    };
     let before_move = head().id();
+    let offset = event_offset();
     let moved = api
         .update_starmap_node_expected(
             &host,
@@ -80,7 +126,9 @@ fn node_move_and_shared_rename_each_leave_one_complete_history_entry() {
         Path::new(&format!("starmaps/{host}/nodes")),
         &format!("{}.json", node.id),
     );
+    assert!(directory_events(offset).is_empty());
     let before_rename = head().id();
+    let offset = event_offset();
     api.update_starmap_node_expected(
         &host,
         &node.id,
@@ -93,6 +141,10 @@ fn node_move_and_shared_rename_each_leave_one_complete_history_entry() {
         Path::new("starmaps/library/nodes"),
         &format!("{}.json", node.asset_id),
     );
+    let events = directory_events(offset);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].starmap_id, host);
+    assert_eq!(events[0].object_id, node.id);
 
     let before_conflict = head().id();
     let conflict = api.update_starmap_node_expected(

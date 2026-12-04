@@ -571,6 +571,20 @@ impl WriterCoreApi {
         });
         self.commit_contribution_batch(&mut contribution_batch)?;
         self.finish_starmap_contribution_transaction(starmap_id, &mut contribution_txn)?;
+        if before
+            .embeds
+            .iter()
+            .any(|embed| embed.instance_id == instance_id && embed.label != result.label)
+        {
+            if let Err(error) = crate::storage::workspace_events::append_structure_event(
+                &self.app_data_root,
+                starmap_id,
+                "starmap_embed",
+                instance_id,
+            ) {
+                log::warn!("failed to append renamed starmap embed event: {error}");
+            }
+        }
         Ok(result.into())
     }
 
@@ -1837,6 +1851,16 @@ impl WriterCoreApi {
             );
         }
         self.finish_starmap_history_journal(&history_journal, "rename_starmap");
+        if before_meta.title != result.title {
+            if let Err(error) = crate::storage::workspace_events::append_structure_event(
+                &self.app_data_root,
+                starmap_id,
+                "starmap",
+                starmap_id,
+            ) {
+                log::warn!("failed to append renamed starmap event: {error}");
+            }
+        }
         let result_dto: crate::api::types::StarMapMetaDto = result.into();
         Ok(result_dto)
     }
@@ -2788,6 +2812,21 @@ impl WriterCoreApi {
         history_paths.sort_unstable();
         history_paths.dedup();
         self.record_workspace_paths_history(&history_paths, "update_starmap_node");
+        if before.nodes.iter().any(|node| {
+            node.id == node_id
+                && (node.title != result.title
+                    || node.portal.as_ref().map(|portal| &portal.destination_starmap_id)
+                        != result.portal.as_ref().map(|portal| &portal.destination_starmap_id))
+        }) {
+            if let Err(error) = crate::storage::workspace_events::append_structure_event(
+                &self.app_data_root,
+                starmap_id,
+                "starmap_node",
+                node_id,
+            ) {
+                log::warn!("failed to append changed starmap directory node event: {error}");
+            }
+        }
         Ok(result.into())
     }
 

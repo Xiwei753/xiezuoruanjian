@@ -223,26 +223,25 @@ Rectangle {
         // reload 前保存已加载分支的完整 routeKey 和当前对象键；
         // 刷新后只恢复当前根下仍存在的路径，不把旧根的展开/选中带过来。
         var expandedKeys = forceRootExpanded ? [] : expandedRouteKeys()
-        var selectedObjectKey = root.currentObjectKey
+        var keepScroll = !forceRootExpanded
+                && root.loadedRootStarmapId === root.workspaceRootStarmapId
+                && root.currentRootStarmapId === root.workspaceRootStarmapId
+        var scrollOffset = treeList.contentY - treeList.originY
         loadTree(root.workspaceRootStarmapId, expandedKeys, forceRootExpanded)
-        reloadRows()
-
         if (root.currentRouteKey !== "")
             syncRoute(root.currentRootStarmapId, root.currentSegmentsJson,
-                      root.currentRouteKey, false)
-        if (selectedObjectKey !== "") {
-            var objectIndex = rowIndexForObjectKey(selectedObjectKey)
-            if (objectIndex >= 0) {
-                treeList.positionViewAtIndex(objectIndex, ListView.Center)
-            } else if (root.currentObjectKey === selectedObjectKey) {
-                // Issue #1057：对象已不在当前树中，清掉失效 objectKey，
-                // 否则高亮会一直按它过滤而不回落到 routeKey。
-                root.currentObjectKey = ""
-            }
+                      root.currentRouteKey, false, !keepScroll)
+        else
+            reloadRows()
+        if (keepScroll) {
+            // 同一个根目录的被动刷新不把正在浏览的列表拉回选中项。
+            treeList.forceLayout()
+            var maxOffset = Math.max(0, treeList.contentHeight - treeList.height)
+            treeList.contentY = treeList.originY + Math.max(0, Math.min(scrollOffset, maxOffset))
         }
     }
 
-    function syncRoute(rootStarmapId, segmentsJson, routeKey, expandPath) {
+    function syncRoute(rootStarmapId, segmentsJson, routeKey, expandPath, scrollToRoute) {
         var nextRoot = String(rootStarmapId || "")
         root.currentRootStarmapId = nextRoot
         root.currentSegmentsJson = String(segmentsJson || "[]")
@@ -266,7 +265,8 @@ Rectangle {
         if (root.currentObjectKey !== "") {
             var objectRow = rowIndexForObjectKey(root.currentObjectKey)
             if (objectRow >= 0) {
-                treeList.positionViewAtIndex(objectRow, ListView.Center)
+                if (scrollToRoute !== false)
+                    treeList.positionViewAtIndex(objectRow, ListView.Center)
                 return
             }
             root.currentObjectKey = ""
@@ -274,7 +274,7 @@ Rectangle {
         if (root.currentRouteKey === "" || nextRoot === "")
             return
         var row = rowIndexForKey(root.currentRouteKey)
-        if (row >= 0)
+        if (row >= 0 && scrollToRoute !== false)
             treeList.positionViewAtIndex(row, ListView.Center)
     }
 
