@@ -393,45 +393,14 @@ Item {
             return
         var treeRoot = String(rootStarmapId || canvas.currentRoute.rootStarmapId
                               || root.starmapId || "")
-        // 画布真正换路由时，旧对象高亮已经不属于当前画布。
-        if (String(routeKey || "") !== String(navigationTree.currentRouteKey || ""))
-            navigationTree.currentObjectKey = ""
         navigationTree.syncRoute(treeRoot, segmentsJson, routeKey)
     }
 
     function activateTreeRoute(rootStarmapId, segmentsJson, routeKey) {
-        if (!canvas.navigateToTreeRoute(rootStarmapId, segmentsJson, routeKey)) {
-            navigationTree.syncRoute(canvas.currentRoute.rootStarmapId,
-                                     canvas.segmentsJsonOf(canvas.currentRoute),
-                                     canvas.routeKey)
+        if (canvas.navigateToTreeRoute(rootStarmapId, segmentsJson, routeKey)) {
+            canvas.cancelPendingTreeReveal()
+            sharedSelectionController.clear()
         }
-    }
-
-    // 节点或入口行：先切到它所在的画布；Scene 尚未 ready 时先保留高亮，
-    // 最终定位结果由 Canvas.treeObjectRevealFinished 回传。
-    function revealTreeObject(rootStarmapId, segmentsJson, kind, objectId, objectKey) {
-        var accepted = canvas.revealTreeObject(rootStarmapId, segmentsJson, kind,
-                                                objectId, objectKey)
-        if (accepted) {
-            navigationTree.currentObjectKey = String(objectKey || "")
-            return true
-        }
-        navigationTree.currentObjectKey = ""
-        navigationTree.syncRoute(canvas.currentRoute.rootStarmapId,
-                                 canvas.segmentsJsonOf(canvas.currentRoute),
-                                 canvas.routeKey)
-        return false
-    }
-
-    function finishTreeObjectReveal(success, objectKey) {
-        if (success)
-            return
-        if (navigationTree.currentObjectKey !== String(objectKey || ""))
-            return
-        navigationTree.currentObjectKey = ""
-        navigationTree.syncRoute(canvas.currentRoute.rootStarmapId,
-                                 canvas.segmentsJsonOf(canvas.currentRoute),
-                                 canvas.routeKey)
     }
 
     function createObject(mode) {
@@ -541,8 +510,6 @@ Item {
         // 普通节点不是可导航画布：删除它只需要刷新树，不能按 routeKey
         // 把当前画布错误地导航到父级。
         if (rowInfo.rowKind === "node") {
-            if (navigationTree.currentObjectKey === String(rowInfo.objectKey || ""))
-                navigationTree.currentObjectKey = ""
             navigationTree.reload()
             return
         }
@@ -670,13 +637,14 @@ Item {
                         starmapBackendRef: root.starmapBackendRef
                         treeBackendRef: root.treeBackendRef
                         workspaceRootStarmapId: canvas.currentRoute.rootStarmapId || root.starmapId
+                        selectedObjectKey: canvas.treeSelectionObjectKey
                         onRouteActivated: function(rootStarmapId, segmentsJson, routeKey) {
                             root.activateTreeRoute(rootStarmapId, segmentsJson, routeKey)
                         }
                         onObjectActivated: function(rootStarmapId, segmentsJson,
                                                     kind, objectId, objectKey) {
-                            root.revealTreeObject(rootStarmapId, segmentsJson,
-                                                  kind, objectId, objectKey)
+                            canvas.revealTreeObject(rootStarmapId, segmentsJson,
+                                                    kind, objectId, objectKey)
                         }
                         onCreateObjectRequested: function(mode) {
                             root.createObject(mode)
@@ -711,9 +679,6 @@ Item {
                         root.syncTreeRoute(rootStarmapId, segmentsJson, routeKey)
                     }
                     onTreeStructureChanged: navigationTree.reload()
-                    onTreeObjectRevealFinished: function(success, objectKey) {
-                        root.finishTreeObjectReveal(success, objectKey)
-                    }
                     canvasBackgroundColor: Kirigami.Theme.backgroundColor
                     starmapId: root.starmapId
                     starmapBackendRef: root.starmapBackendRef

@@ -48,8 +48,10 @@ Rectangle {
     property string currentRootStarmapId: ""
     property string currentSegmentsJson: "[]"
     property string currentRouteKey: ""
-    // 当前选中的对象键；为空时按 routeKey 高亮当前画布。
-    property string currentObjectKey: ""
+    // 选中身份来自画布；对象所在分支收起时仍可高亮当前画布。
+    property string selectedObjectKey: ""
+    readonly property string currentObjectKey: selectedObjectKey !== ""
+        && rowIndexForObjectKey(selectedObjectKey) >= 0 ? selectedObjectKey : ""
     property var contextRow: null
     // 已经成功建出根行的根 ID；用于区分“首次/换根”与同一根普通刷新。
     property string loadedRootStarmapId: ""
@@ -220,8 +222,8 @@ Rectangle {
             forceRootExpanded = root.workspaceRootStarmapId !== ""
                 && (root.workspaceRootStarmapId !== root.loadedRootStarmapId
                     || root.currentRouteKey === "")
-        // reload 前保存已加载分支的完整 routeKey 和当前对象键；
-        // 刷新后只恢复当前根下仍存在的路径，不把旧根的展开/选中带过来。
+        // reload 前保存已加载分支的完整 routeKey；
+        // 刷新后只恢复当前根下仍存在的路径。
         var expandedKeys = forceRootExpanded ? [] : expandedRouteKeys()
         var keepScroll = !forceRootExpanded
                 && root.loadedRootStarmapId === root.workspaceRootStarmapId
@@ -254,7 +256,6 @@ Rectangle {
             var oldKeys = expandedRouteKeys()
             for (var i = 0; i < oldKeys.length; ++i)
                 starmapTreeModel.set_expanded(oldKeys[i], false)
-            root.currentObjectKey = ""
             loadTree(nextRoot, [], true)
         }
         if (expandPath === undefined)
@@ -262,20 +263,12 @@ Rectangle {
         if (expandPath !== false)
             expandModelPath(nextRoot, root.currentSegmentsJson)
         reloadRows()
-        if (root.currentObjectKey !== "") {
-            var objectRow = rowIndexForObjectKey(root.currentObjectKey)
-            if (objectRow >= 0) {
-                if (scrollToRoute !== false)
-                    treeList.positionViewAtIndex(objectRow, ListView.Center)
-                return
-            }
-            root.currentObjectKey = ""
+        if (scrollToRoute !== false && root.currentRouteKey !== "" && nextRoot !== "") {
+            var row = root.currentObjectKey !== "" ? rowIndexForObjectKey(root.currentObjectKey)
+                                                   : rowIndexForKey(root.currentRouteKey)
+            if (row >= 0)
+                treeList.positionViewAtIndex(row, ListView.Center)
         }
-        if (root.currentRouteKey === "" || nextRoot === "")
-            return
-        var row = rowIndexForKey(root.currentRouteKey)
-        if (row >= 0 && scrollToRoute !== false)
-            treeList.positionViewAtIndex(row, ListView.Center)
     }
 
     function activateRow(model) {
@@ -285,15 +278,12 @@ Rectangle {
         if (info.rowKind !== "root") {
             if (info.objectKey === "" || info.objectId === "")
                 return
-            root.currentObjectKey = info.objectKey
             root.objectActivated(info.rootStarmapId, info.routeSegments,
                                  info.rowKind, info.objectId, info.objectKey)
             return
         }
         if (info.routeKey === "")
             return
-        root.currentObjectKey = ""
-        root.currentRouteKey = info.routeKey
         root.routeActivated(info.rootStarmapId, info.routeSegments, info.routeKey)
     }
 
@@ -348,7 +338,6 @@ Rectangle {
         root.currentRootStarmapId = nextRoot
         root.currentSegmentsJson = "[]"
         root.currentRouteKey = ""
-        root.currentObjectKey = ""
         root.reload(true)
     }
 

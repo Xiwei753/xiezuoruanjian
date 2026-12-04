@@ -97,8 +97,6 @@ Item {
     signal routeChanged(string rootStarmapId, string segmentsJson, string routeKey)
     // 画布内新建/移除图对象后通知左栏刷新当前分支。
     signal treeStructureChanged()
-    // 树对象定位的最终结果；异步等待 Scene ready 后才会发出。
-    signal treeObjectRevealFinished(bool success, string objectKey)
     // Issue #982：活动画布图数据/几何可用，供全局搜索按真实就绪时机定位。
     signal sceneGeometryReady(string starmapId, string routeKey)
     signal annotationActionRequested(string action, var targetRef, string title)
@@ -175,6 +173,23 @@ Item {
     // 等待活动 Scene ready 后完成的树对象定位请求；不能把“尚未就绪”
     // 当成定位失败而立即清掉左栏高亮。
     property var pendingTreeReveal: null
+    readonly property string treeSelectionObjectKey: {
+        if (pendingTreeReveal && pendingTreeReveal.objectKey
+                && treeRevealMatches(pendingTreeReveal))
+            return pendingTreeReveal.objectKey
+        if (!selectionController || selectionController.scenePathKey !== routeKey
+                || !selectionController.itemId)
+            return ""
+        var kind = selectionController.kind
+        var objectId = selectionController.itemId
+        if (kind === "embed" && objectId.startsWith("legacy-portal:")) {
+            kind = "portal"
+            objectId = objectId.slice("legacy-portal:".length)
+        }
+        // 与 Rust 目录模型的 object_key 一致：对象所在路由 + 类型 + 对象 ID。
+        return kind === "node" || kind === "embed" || kind === "portal"
+                ? routeKey + "|" + kind + ":" + objectId : ""
+    }
 
     // 画布穿越阈值使用同一宽高双条件标尺，进入与退出基于同一比值。
     readonly property real _enterRatio: 1.0
@@ -376,11 +391,7 @@ Item {
     }
 
     function cancelPendingTreeReveal() {
-        if (!pendingTreeReveal)
-            return
-        var objectKey = String(pendingTreeReveal.objectKey || "")
         pendingTreeReveal = null
-        treeObjectRevealFinished(false, objectKey)
     }
 
     // 活动 Scene 由 Loader 异步加载；只有 graphData 就绪且 route 完全匹配
@@ -406,9 +417,8 @@ Item {
         var canvasId = kind === "portal" ? "legacy-portal:" + objectId : objectId
         var center = scene.itemCenterScene(canvasKind, canvasId)
         if (!center) {
-            // Scene 已 ready 却找不到对象，说明目标已失效；结束等待并回报失败。
+            // Scene 已 ready 却找不到对象，说明目标已失效；结束等待。
             pendingTreeReveal = null
-            treeObjectRevealFinished(false, String(pending.objectKey || ""))
             return null
         }
         if (canvasKind === "embed")
@@ -418,13 +428,12 @@ Item {
         applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
                  finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
         pendingTreeReveal = null
-        treeObjectRevealFinished(true, String(pending.objectKey || ""))
         return true
     }
 
     // Issue #1018：树中对象行定位。先切到该对象所在画布，再等待 Scene
     // ready 后命中、选中并居中；不复用会强制回根图的 revealSearchTarget()。
-    // 返回值只表示“已接受定位请求”，最终结果由 treeObjectRevealFinished 发出。
+    // 返回值只表示“已接受定位请求”。高亮跟随实际选中身份或待定位的对象。
     function revealTreeObject(rootStarmapId, segmentsJson, kind, objectId, objectKey) {
         if (!rootStarmapId || !objectId)
             return false
