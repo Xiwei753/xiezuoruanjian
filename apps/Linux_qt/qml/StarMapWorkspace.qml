@@ -430,6 +430,47 @@ Item {
         canvas.openCreateDialog(mode)
     }
 
+    function treeRowForConfirmation(rowInfo) {
+        if (!rowInfo || !root.starmapBackendRef || rowInfo.rowKind === "root")
+            return rowInfo
+        // 拖动和正文保存不会重载整个目录。只在确认操作前读取这一行所属的图，
+        // 用显示确认框时的版本做校验，弹框之后发生的更改仍会报冲突。
+        var result = backendEnvelope(
+            root.starmapBackendRef.get_starmap_graph_json(rowInfo.parentStarmapId))
+        var graph = result && result.success && result.data ? result.data.graph : null
+        var isEmbed = rowInfo.rowKind === "embed"
+        var objects = graph ? (isEmbed ? graph.embeds : graph.nodes) : []
+        var current = objects.find(function(item) {
+            return isEmbed ? item.instanceId === rowInfo.instanceId : item.id === rowInfo.nodeId
+        })
+        if (!current) {
+            canvas.routeError = qsTr("找不到这个星图对象，请刷新目录后重试")
+            navigationTree.reload()
+            return null
+        }
+        var title = isEmbed ? current.label : current.title
+        return Object.assign({}, rowInfo, {
+            title: title || rowInfo.title,
+            revision: current.updatedAt,
+            definitionRevision: current.definitionRevision
+        })
+    }
+
+    function finishTreeMutation(raw, fallback) {
+        var result = backendEnvelope(raw)
+        if (result && result.success) {
+            canvas.routeError = ""
+            return true
+        }
+        if (result && result.errorCode === "CONFLICT") {
+            canvas.routeError = qsTr("这个星图对象已更新，请重新确认后再试")
+            navigationTree.reload()
+        } else {
+            canvas.routeError = fallback
+        }
+        return false
+    }
+
     function renameTreeRow(rowInfo, title) {
         if (!rowInfo || !root.starmapBackendRef)
             return
@@ -446,15 +487,26 @@ Item {
         } else if (rowInfo.rowKind === "portal" || rowInfo.rowKind === "node") {
             raw = root.starmapBackendRef.update_starmap_node_json(
                         rowInfo.parentStarmapId, rowInfo.nodeId,
-                        JSON.stringify({ title: trimmed, expectedRevision: rowInfo.revision }))
+                        JSON.stringify({ title: trimmed,
+                                         expectedRevision: rowInfo.revision,
+                                         expectedDefinitionRevision: rowInfo.definitionRevision }))
         }
-        if (!root.backendSucceeded(raw))
+        if (!finishTreeMutation(raw, qsTr("重命名星图对象失败")))
             return
         navigationTree.reload()
     }
 
     function deleteTreeRow(rowInfo) {
         if (!rowInfo || !root.starmapBackendRef)
+            return
+        var removedRoute = String(rowInfo.routeKey || "")
+        var activeRouteRemoved = rowInfo.rowKind !== "node" && removedRoute !== ""
+                && (canvas.routeKey === removedRoute
+                    || (rowInfo.rowKind === "root"
+                        ? canvas.currentRoute.rootStarmapId === rowInfo.rootStarmapId
+                        : canvas.routeKey.indexOf(removedRoute + "/") === 0))
+        // 祖先入口删除后原路由就无法解析。先处理活动层的草稿，再删除入口。
+        if (activeRouteRemoved && !canvas.flushPendingNodeEdit())
             return
         var raw = ""
         if (rowInfo.rowKind === "root") {
@@ -468,7 +520,7 @@ Item {
                         rowInfo.parentStarmapId, rowInfo.nodeId,
                         Number(rowInfo.revision || 0))
         }
-        if (!root.backendSucceeded(raw))
+        if (!finishTreeMutation(raw, qsTr("删除星图对象失败")))
             return
 
         // 普通节点不是可导航画布：删除它只需要刷新树，不能按 routeKey
@@ -479,7 +531,7 @@ Item {
             navigationTree.reload()
             return
         }
-        if (canvas.routeKey === rowInfo.routeKey) {
+        if (activeRouteRemoved) {
             if (rowInfo.rowKind === "root") {
                 root.backClicked()
                 return
@@ -500,14 +552,17 @@ Item {
     }
 
     function beginRenameTreeRow(rowInfo) {
-        root.pendingTreeRow = rowInfo
-        treeRenameField.text = rowInfo ? String(rowInfo.title || "") : ""
+        root.pendingTreeRow = treeRowForConfirmation(rowInfo)
+        if (!root.pendingTreeRow)
+            return
+        treeRenameField.text = String(root.pendingTreeRow.title || "")
         treeRenameDialog.open()
     }
 
     function beginDeleteTreeRow(rowInfo) {
-        root.pendingTreeRow = rowInfo
-        treeDeleteDialog.open()
+        root.pendingTreeRow = treeRowForConfirmation(rowInfo)
+        if (root.pendingTreeRow)
+            treeDeleteDialog.open()
     }
 
     // Issue #814 评论 5935285879: 当前活动画布共享的唯一选中状态控制器。
@@ -1026,6 +1081,7 @@ Item {
         title: qsTr("删除")
         modal: true
         anchors.centerIn: Overlay.overlay
+        width: Math.min(420, Math.max(200, root.width - 32))
         standardButtons: Dialog.Ok | Dialog.Cancel
         contentItem: Label {
             text: root.pendingTreeRow
