@@ -223,16 +223,15 @@ pub(crate) fn apply_baseline_updates(
 /// anchor 才允许落盘，避免用未应用的远端正文重排本地锚点。
 fn rebase_chapter_anchors(
     live_root: &Path,
-    content_actions: &[crate::sync::staging::CommitAction],
-) -> crate::error::Result<Vec<(crate::sync::staging::CommitAction, ChapterKey)>> {
-    use crate::sync::staging::CommitAction;
+    content_actions: &[&CommitAction],
+) -> crate::error::Result<Vec<(CommitAction, ChapterKey)>> {
     use std::collections::HashSet;
 
     let mut handled_chapters = HashSet::new();
     let mut staged_anchor_paths = HashSet::new();
     let mut rebased_anchors = Vec::new();
     let mut newest_existing_version = i64::MIN;
-    for action in content_actions {
+    for &action in content_actions {
         let CommitAction::Apply { rel_path, content } = action else {
             continue;
         };
@@ -261,7 +260,7 @@ fn rebase_chapter_anchors(
             let anchor_relative = PathBuf::from("annotations")
                 .join("anchors")
                 .join(format!("{}.json", anchor.anchor_id));
-            let explicitly_changed = content_actions.iter().any(|candidate| {
+            let explicitly_changed = content_actions.iter().any(|&candidate| {
                 let candidate_path = match candidate {
                     CommitAction::Apply { rel_path, .. } | CommitAction::Delete { rel_path } => {
                         rel_path
@@ -2236,7 +2235,6 @@ fn commit_object_plan(
     run: &StagingRun,
     target: &TargetSyncResult,
     plan: &CommitPlan,
-    content_actions: &[CommitAction],
     guard: &crate::storage::WorkspaceWriteLock,
     operation_id: &str,
 ) -> crate::error::Result<CommitPublication> {
@@ -2253,14 +2251,15 @@ fn commit_object_plan(
     let (mut chapter_decisions, handled_chapters) = plan_chapter_decisions(
         run,
         guard,
-        content_actions,
+        &plan.content_actions,
         &chapter_sources,
         &dir,
     )?;
 
-    let mut filtered_actions: Vec<CommitAction> = content_actions
+    let filtered_actions: Vec<&CommitAction> = plan
+        .content_actions
         .iter()
-        .filter(|action| {
+        .filter(|&action| {
             let rel_path = match action {
                 CommitAction::Apply { rel_path, .. } | CommitAction::Delete { rel_path } => {
                     rel_path
@@ -2271,7 +2270,6 @@ fn commit_object_plan(
                 None => true,
             }
         })
-        .cloned()
         .collect();
     let anchor_actions = rebase_chapter_anchors(live_root, &filtered_actions)?;
 
@@ -2308,7 +2306,7 @@ fn commit_object_plan(
     for action in plan
         .engine_state_actions
         .iter()
-        .chain(filtered_actions.iter())
+        .chain(filtered_actions)
     {
         push_action_file_decision(
             &dir,
@@ -2561,12 +2559,10 @@ pub(crate) fn commit_single_target_staging(
                     );
                 }
             };
-            let actions = plan.content_actions.clone();
             let publication = match commit_object_plan(
                 run,
                 target,
                 &plan,
-                &actions,
                 guard,
                 operation_id,
             ) {
@@ -2601,13 +2597,13 @@ pub(crate) fn commit_single_target_staging(
                     run.app_data_root(),
                     live_root,
                     target.project_id.as_deref(),
-                    &actions,
+                    &plan.content_actions,
                 );
                 PublishBatch {
-                    objects: plan.uploads.clone(),
-                    deletes: plan.publish_deletes.clone(),
-                    delete_mutations: plan.delete_facts.clone(),
-                    manifest: plan.remote_manifest.clone(),
+                    objects: plan.uploads,
+                    deletes: plan.publish_deletes,
+                    delete_mutations: plan.delete_facts,
+                    manifest: plan.remote_manifest,
                 }
             } else {
                 PublishBatch::default()
@@ -2932,7 +2928,6 @@ mod tests {
                 &run,
                 &target,
                 &plan,
-                &plan.content_actions,
                 &guard,
                 &format!("note-{index}"),
             )

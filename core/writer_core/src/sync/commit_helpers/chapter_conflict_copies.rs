@@ -295,7 +295,7 @@ mod tests {
             result: SyncResult::success(),
         };
         let guard = crate::storage::WorkspaceWriteLock::acquire(app.path()).unwrap();
-        let first = super::super::commit_object_plan(&run, &target, &plan, &[], &guard, "op-1").unwrap();
+        let first = super::super::commit_object_plan(&run, &target, &plan, &guard, "op-1").unwrap();
         assert!(matches!(first.result, TargetCommitResult::Ok));
         let id = copy_id("p1", &path, remote);
         let current = crate::chapter::read_chapter(&project, "v1", &original.id).unwrap();
@@ -311,13 +311,13 @@ mod tests {
         assert!(latest.contains_key(&format!("volumes/v1/chapters/{id}/chapter.meta.json")));
         assert!(!latest.contains_key(&receipt_path(&id)));
 
-        let second = super::super::commit_object_plan(&run, &target, &plan, &[], &guard, "op-2").unwrap();
+        let second = super::super::commit_object_plan(&run, &target, &plan, &guard, "op-2").unwrap();
         assert!(matches!(second.result, TargetCommitResult::Ok));
         assert!(second.chapter_changes.is_empty());
 
         // 模拟用户已经移除这份副本，即使旧冲突仍存在也不重新创建。
         std::fs::remove_dir_all(project.join(format!("volumes/v1/chapters/{id}"))).unwrap();
-        let third = super::super::commit_object_plan(&run, &target, &plan, &[], &guard, "op-3").unwrap();
+        let third = super::super::commit_object_plan(&run, &target, &plan, &guard, "op-3").unwrap();
         assert!(matches!(third.result, TargetCommitResult::Ok));
         assert!(third.chapter_changes.is_empty());
         assert_eq!(crate::chapter::list_chapters(&project, "v1").unwrap().len(), 1);
