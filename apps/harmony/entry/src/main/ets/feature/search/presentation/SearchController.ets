@@ -14,6 +14,14 @@ import { getBridge } from '../../../app/AppContext'
 const SEARCH_DEBOUNCE_MS: number = 260
 const SEARCH_PAGE_SIZE: number = 40
 
+// 共享索引仍服务其他平台；不要展示 HarmonyOS 没有控件可落点的这三项。
+function isVisibleOnHarmony(item: SearchResult): boolean {
+  const key: string | null = item.target.settingKey
+  return key !== 'editorTypingAnimationEnabled' &&
+    key !== 'editorTypingAnimationDurationMs' &&
+    key !== 'editorCoordinatedTextCursorAnimationEnabled'
+}
+
 function cloneContext(context: SearchContext): SearchContext {
   const copy: SearchContext = { originScreen: context.originScreen }
   if (context.currentProjectId !== undefined) { copy.currentProjectId = context.currentProjectId }
@@ -257,7 +265,8 @@ export class SearchController {
 
     if (response.success && response.data !== undefined) {
       const page: SearchResultPage = response.data
-      this.items = append ? this.items.concat(page.items) : page.items
+      const visibleItems: SearchResult[] = page.items.filter(isVisibleOnHarmony)
+      this.items = append ? this.items.concat(visibleItems) : visibleItems
       this.cursor = page.nextCursor
       this.hasMore = page.nextCursor !== null
     } else if (append) {

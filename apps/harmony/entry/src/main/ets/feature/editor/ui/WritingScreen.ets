@@ -1,4 +1,4 @@
-import { Routes, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
+import { Routes, SettingsRouteParams, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import { emitter } from '@kit.BasicServicesKit'
@@ -1823,6 +1823,10 @@ export struct WritingScreen {
   @Builder
   WritingOperationsMenu() {
     Menu() {
+      if (!this.useHdsNav) {
+        MenuItem({ content: '正文字号' })
+          .onClick(() => { this.openEditorFontSizeSetting() })
+      }
       MenuItem({ content: '标注' })
         .onClick(() => {
           void this.openAnnotationPanel()
@@ -1850,10 +1854,23 @@ export struct WritingScreen {
     .bindMenu(this.WritingOperationsMenu)
   }
 
+  private openEditorFontSizeSetting(): void {
+    const params: SettingsRouteParams = { section: 'editor', settingKey: 'editorFontSize' }
+    this.navPathStack.pushPath({ name: Routes.Settings, param: params })
+  }
+
   // API23+ 的 HDS 标题栏由系统壳层自绘，写作页在正文顶部只保留一条轻量动作带。
   @Builder
   CompactWritingActions() {
     Row({ space: 8 }) {
+      Button('正文字号', { type: ButtonType.Normal, stateEffect: true })
+        .height(32)
+        .padding({ left: 10, right: 10 })
+        .fontSize(13)
+        .fontColor($r('sys.color.font_primary'))
+        .borderRadius(16)
+        .backgroundColor($r('sys.color.comp_background_gray'))
+        .onClick(() => { this.openEditorFontSizeSetting() })
       this.CompactProofingButton()
       this.CompactOperationsButton()
     }
