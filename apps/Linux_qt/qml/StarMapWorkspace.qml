@@ -145,6 +145,7 @@ Item {
 
     signal backClicked()
     signal rootStarmapNavigated(string starmapId)
+    signal rootStarmapRenamed(string starmapId, string title)
     signal requestSync()
     signal requestSearch()
     signal openSettings()
@@ -477,6 +478,8 @@ Item {
         }
         if (!finishTreeMutation(raw, qsTr("重命名星图对象失败")))
             return
+        if (rowInfo.rowKind === "root")
+            root.rootStarmapRenamed(rowInfo.starmapId, trimmed)
         navigationTree.reload()
         starMapTools.refreshReferenceTitles()
     }

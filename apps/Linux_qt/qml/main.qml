@@ -1926,6 +1926,10 @@ Kirigami.ApplicationWindow {
                     var meta = envelope && envelope.success === true ? envelope.data : null
                     appController.openRootStarmap(starmapId, meta ? meta.title : qsTr("星图"))
                 }
+                onRootStarmapRenamed: function(starmapId, title) {
+                    if (appController.starmapId === starmapId)
+                        appController.starmapTitle = title
+                }
                 // Issue #790 评论 5875963057: 顶栏收口后的同步/搜索/设置入口
                 onRequestSync: {
                     window.requestManualSync("starmap")
