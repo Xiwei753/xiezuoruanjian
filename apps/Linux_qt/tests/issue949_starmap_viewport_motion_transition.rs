@@ -8,18 +8,18 @@
 //!
 //! 1. **演出状态唯一**：`StarMapViewportMotion.qml` 只保存展示快照
 //!    （progress / fromCamera / toCamera / fromRoute / toRoute / 入口几何），
-//!    只有一条时间线同时驱动镜头、圆环、节点展开；不写 Core、不做第二套导航。
+//!    只有一条时间线同时驱动镜头、圆环和内容淡变；不写 Core、不做第二套导航。
 //! 2. **连续缩放**：`zoomAt` 只记"累计目标 + 屏幕锚点"，显示镜头由**单一**
 //!    补间从正在显示的帧插值（`panX(t)=anchorX-worldX*z(t)`）；捏合实时跟手；
-//!    70% / 60% 穿越只按正在显示的投影直径判定，绝不从未来帧硬跳。
+//!    穿越按正在显示的投影直径和共同的屏幕标尺判定，绝不从未来帧硬跳。
 //! 3. **穿越不停机**：切换前冻结旧活动场景身份 / 镜头 / 入口几何，切换后
 //!    旧画面层继续绘制（禁交互）直到圆环整圈离开可见视口；命中与业务始终按
 //!    最新 Core route + 可见相机。
-//! 4. **展开只改显示**：active scene / 概览用同一个 `detailReveal`（小圆点 →
-//!    完整节点），不改 authored 坐标 / 图关系 / 选中 / 碰撞；仍是矢量绘制，
+//! 4. **预览只改显示**：概览和穿越圆内的点径固定，进入后再使用完整卡片，
+//!    不改 authored 坐标 / 图关系 / 选中 / 碰撞；仍是矢量绘制，
 //!    没有 FBO / 纹理拉伸。
-//! 5. **KDE 一致性**：时长派生自 Kirigami.Units（longDuration / shortDuration），
-//!    缓动 OutCubic，不用弹簧；关闭动画 / 有效时长为 0 时直接落到最终状态。
+//! 5. **KDE 一致性**：时长派生自 Kirigami.Units，穿越两端平滑、不回弹；
+//!    关闭动画 / 有效时长为 0 时直接落到最终状态。
 //!
 //! 复核（2026-10-18T12:12:29Z）后的四条硬约束：
 //! 6. **锚点先于缩放**：捏合 / 关闭动画的直接缩放分支先用本次事件 / 质心坐标
@@ -32,8 +32,8 @@
 //!    裁剪半径带描边余量，只在过渡期启用；不是 Rectangle 遮挡、不是 FBO / 位图。
 //!
 //! 复查评论 6250468319 的定稿口径（本轮）：
-//! 9. **一条 progress 派生两份进度**：contentProgress 只在前段（约 60%）用
-//!    `1-(1-p/0.6)^3` 平滑到达目标（末端速度趋 0），圆环继续按完整 progress
+//! 9. **一条 progress 派生两份进度**：contentProgress 在前段用两端平滑的曲线
+//!    到达目标，圆环继续按完整 progress
 //!    走到离开可见视口；detailReveal / outgoingReveal 跟随 contentProgress。
 //! 10. **进场落点 = 可读镜头**：`from = 入口预览相机`，`to = 子图正常可读 /
 //!     可交互镜头`（优先 cameraStack 已有镜头，否则作者尺度 100% + 内容包围盒
@@ -42,7 +42,7 @@
 //!     反推的父镜头（零跳变，不回 cameraStack 旧值）；按钮出场目标 =
 //!     cameraStack 保存的父镜头，但从当前可见帧平滑过去。
 //! 12. **出场圆环 = 入口圆在两个父帧下的投影**：起点 = 当前显示边界圆投影
-//!     （与 60% 判定同一"正在显示的投影直径"几何；屏外则覆盖整个视口），
+//!     （与退出判定同一"正在显示的投影直径"几何；屏外则覆盖整个视口），
 //!     终点 = 目标父帧下 Embed 圆壳投影；结束才更新 cameraStack、才销毁临时层。
 //! 13. **旧画面层逐帧推**：进场父层相机 = parentCameraForChild(子层相机(t))，
 //!     出场子层相机 = childCameraForParent(父层相机(t))；不做端点独立插值。
@@ -62,7 +62,7 @@
 //!     从可见帧 + 同一鼠标锚点重定相机两端，唯一进度线用 `cameraProgress`（从重定
 //!     那一刻起的剩余时间）继续推进；出场圆环端点随父相机两端一起重新投影。
 //! 17. **按钮返回不继承滚轮 pending**：`exitCanvasViaCore(false)` 仍平滑回到
-//!     cameraStack 保存的父镜头；70% 进入 / 60% 退出阈值不变。
+//!     cameraStack 保存的父镜头；滚轮进出场使用同一标尺和退出滞回。
 //!
 //! QML 组件依赖 qml_resources qrc 与 Rust 注册的上下文属性，无法在本仓库的
 //! Rust 测试里实例化，因此按仓库既有惯例（issue801/issue814/issue817/issue822/
@@ -109,6 +109,29 @@ fn window_between(source: &str, start_marker: &str, end_marker: &str) -> String 
         .find(end_marker)
         .unwrap_or_else(|| panic!("{start_marker} 之后必须出现 {end_marker}"));
     rest[..end].to_string()
+}
+
+/// 顶层 QML 方法与命名块的结束位置由实际块边界决定，而不是历史字符数。
+fn qml_block<'a>(source: &'a str, marker: &str) -> &'a str {
+    let start = source.find(marker).unwrap_or_else(|| panic!("源码必须包含 {marker}"));
+    let rest = &source[start..];
+    let end = rest.find("\n    }").unwrap_or_else(|| panic!("{marker} 必须有结束边界"));
+    &rest[..end]
+}
+
+fn has_pan_from_anchor(body: &str) -> bool {
+    ["X", "Y"].into_iter().all(|axis| {
+        body.contains(&format!(
+            "finiteDifference(screen{axis}, finiteProduct(_zoomRoundWorld{axis}, target))"
+        ))
+    })
+}
+
+fn reads_world_anchor_from_displayed_camera(body: &str) -> bool {
+    body.contains("zoomLevel")
+        && ["X", "Y"].into_iter().all(|axis| {
+            body.contains(&format!("finiteQuotient(finiteDifference(screen{axis}, pan{axis}), z)"))
+        })
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -187,11 +210,12 @@ fn viewport_motion_has_one_timeline_for_camera_ring_and_reveal() {
         1,
         "镜头 / 圆环 / 节点展开必须共用一个时间线，不给三部分各开一套时钟"
     );
-    let timeline = function_window(&src, "property NumberAnimation timeline:", 500);
+    let timeline = qml_block(&src, "property NumberAnimation timeline:");
     assert!(
         timeline.contains("property: \"progress\"")
-            && timeline.contains("easing.type: Easing.OutCubic"),
-        "唯一时间线必须驱动 progress 且用 OutCubic（不加弹簧反弹），实际窗口:\n{timeline}"
+            && timeline.contains("duration: motion.effectiveDuration")
+            && timeline.contains("easing.type: Easing.InOutCubic"),
+        "唯一时间线必须驱动 progress，使用两端平滑且不回弹的缓动"
     );
     assert!(
         !src.contains("SpringAnimation")
@@ -206,23 +230,19 @@ fn viewport_motion_has_one_timeline_for_camera_ring_and_reveal() {
             && src.contains("readonly property real contentProgress:")
             && src.contains("detailReveal: entering ? contentProgress : 1 - contentProgress")
             && src.contains("outgoingReveal: entering ? 1 : 1 - contentProgress"),
-        "圆环半径与节点展开都必须按同一个 progress 派生出场方向，且内容态跟随 contentProgress"
+        "圆环和内容淡变都使用同一条时间线"
     );
+    let span: f64 = src
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("readonly property real contentSpan: "))
+        .and_then(|value| value.trim().parse().ok())
+        .expect("内容应有早于整段动画结束的进度上限");
+    let content = qml_block(&src, "readonly property real contentProgress:");
     assert!(
-        src.contains("contentSpan: 0.6")
-            && src.contains("1 - Math.pow(1 - Math.min(1, progress / contentSpan), 3)"),
-        "contentProgress 必须在前段（约 60%）平滑到达 1：1-(1-p/0.6)^3，末端速度趋 0"
-    );
-    // 数值语义：p=0.6 时内容已经到 1（之后不再变化），圆环仍按完整 progress
-    // 继续走到整圈离开视口（p=1）。
-    let content = |p: f64| 1.0 - (1.0 - (p / 0.6).min(1.0)).powi(3);
-    assert!(
-        (content(0.6) - 1.0).abs() < 1e-9,
-        "p=0.6 时内容必须恰好到 1"
-    );
-    assert!(
-        content(0.5) < 1.0 && (content(1.0) - content(0.6)).abs() < 1e-9,
-        "内容先到 1 后停住，不再跟圆环继续放大"
+        span > 0.0 && span < 1.0
+            && content.contains("Math.min(1, progress / contentSpan)")
+            && content.contains("p * p * (3 - 2 * p)"),
+        "内容用两端平滑的曲线先停，圆环继续到整段过渡完成"
     );
     assert!(
         src.contains("ringVisible: active && progress < 1"),
@@ -232,21 +252,25 @@ fn viewport_motion_has_one_timeline_for_camera_ring_and_reveal() {
 
 #[test]
 fn viewport_motion_duration_follows_kde_and_skips_when_disabled() {
-    let src = read_src(MOTION);
+    let src = strip_line_comments(&read_src(MOTION));
     assert!(
         src.contains("import org.kde.kirigami.platform as Kirigami"),
         "演出时长必须派生自 KDE（Kirigami.Units），需要 platform import"
     );
-    let duration = function_window(&src, "readonly property int effectiveDuration:", 500);
+    let duration = qml_block(&src, "readonly property int effectiveDuration:");
+    let begin = qml_block(&src, "function _begin(");
     assert!(
-        duration.contains("Kirigami.Units.longDuration") && duration.contains("return 0"),
-        "进 / 退场用 longDuration 量级，关闭动画 / 有效时长为 0 时归一到 0，实际窗口:\n{duration}"
+        duration.contains("Kirigami.Units.veryLongDuration")
+            && duration.contains("if (!animationsEnabled)")
+            && duration.contains("return 0")
+            && duration.contains(": 0"),
+        "进退场以 KDE 时长为基准，应用关闭或系统时长为零都不播放动画"
     );
     assert!(
-        count_occurrences(&src, "_onTimelineFinished()") >= 2
-            && src.contains("if (effectiveDuration <= 0)")
-            && src.contains("// 系统关闭动画 / 有效时长为 0：直接完成到 1（不留半截演出）。"),
-        "关闭动画 / 有效时长为 0 时必须直接完成到 1"
+        begin.contains("if (effectiveDuration <= 0) {")
+            && begin.contains("_onTimelineFinished()")
+            && qml_block(&src, "function _onTimelineFinished(").contains("progress = 1"),
+        "零时长复用正常完成入口，直接将进度落到 1"
     );
 }
 
@@ -256,8 +280,8 @@ fn viewport_motion_duration_follows_kde_and_skips_when_disabled() {
 
 #[test]
 fn zoom_target_and_anchor_are_recorded_without_queueing_tweens() {
-    let src = read_src(CANVAS);
-    let zoom = function_window(&src, "function zoomAt(", 2600);
+    let src = strip_line_comments(&read_src(CANVAS));
+    let zoom = qml_block(&src, "function zoomAt(");
     assert!(
         zoom.contains("var requested = nextZoom")
             && zoom.contains("var target = normalizedZoom(requested, zoomLevel)"),
@@ -274,27 +298,34 @@ fn zoom_target_and_anchor_are_recorded_without_queueing_tweens() {
     );
 
     // 每帧推进：先确定 z(t)，再按锚点世界位置反推 pan；穿越只按显示帧评估。
-    let display = function_window(&src, "function applyDisplayedZoom(", 900);
+    let display = qml_block(&src, "function applyDisplayedZoom(");
     assert!(
-        display.contains("zoomLevel = target")
-            && display.contains("applyPan(screenX - _zoomRoundWorldX * target,")
-            && display.contains("screenY - _zoomRoundWorldY * target)"),
+        display.contains("zoomLevel = target") && has_pan_from_anchor(display),
         "每帧必须用 panX(t)=anchorX-worldX*z(t) 反推 pan（鼠标指向的对象不滑走），实际窗口:\n{display}"
     );
     assert!(
         display.contains("var previous = zoomLevel")
             && display.contains("var zoomingIn = target > previous")
-            && display.contains("if (zoomingIn)")
-            && display.contains("switched = maybeEnterEmbedAt(screenX, screenY)")
-            && display.contains("else if (zoomingOut)")
-            && display.contains("switched = maybeExitCanvas()"),
+            && display.contains("var zoomingOut = target < previous")
+            && display.contains("scheduleCanvasTraversal(zoomingIn, screenX, screenY)"),
         "穿越判定必须只用正在显示的投影直径（放大只进场、缩小只退场），实际窗口:\n{display}"
     );
 
     // 锚点的 world 位置永远用"正在显示的帧"现算。
-    let anchor = function_window(&src, "function anchorRoundAt(", 400);
+    let traversal = qml_block(&src, "function scheduleCanvasTraversal(");
     assert!(
-        anchor.contains("(screenX - panX) / z") && anchor.contains("(screenY - panY) / z"),
+        traversal.contains("Qt.callLater(")
+            && traversal.contains("canvasArea.routeKey !== pending.routeKey")
+            && traversal.contains("pending.zoomingIn && canvasArea.zoomLevel < pending.zoomLevel")
+            && traversal.contains("!pending.zoomingIn && canvasArea.zoomLevel > pending.zoomLevel")
+            && traversal.contains("if (pending.zoomingIn)")
+            && traversal.contains("canvasArea.maybeEnterEmbedAt(pending.screenX, pending.screenY)")
+            && traversal.contains("canvasArea.maybeExitCanvas()"),
+        "延后穿越必须过滤换层或方向反转，并按可见帧方向选择进出"
+    );
+    let anchor = qml_block(&src, "function anchorRoundAt(");
+    assert!(
+        reads_world_anchor_from_displayed_camera(anchor),
         "锚点世界位置必须由当前显示帧现算，实际窗口:\n{anchor}"
     );
 }
@@ -353,7 +384,7 @@ fn pinch_stays_realtime_and_keeps_the_929_pairing() {
 #[test]
 fn wheel_accumulates_on_the_target_not_on_the_displayed_frame() {
     let router = strip_line_comments(&read_src(ROUTER));
-    let wheel = function_window(&router, "id: wheelHandler", 2400);
+    let wheel = qml_block(&router, "id: wheelHandler");
     assert!(
         wheel.contains("var oldZoom = canvas.zoomTargetLevel")
             && wheel.contains("oldZoom * Math.pow(canvas._zoomFactor, delta)"),
@@ -369,6 +400,11 @@ fn wheel_accumulates_on_the_target_not_on_the_displayed_frame() {
         !wheel.contains("enabled:"),
         "wheelHandler 不得有任何 enabled 门控（鼠标停在哪一层都走同一个 zoomAt），\
          实际窗口:\n{wheel}"
+    );
+    let editor_route = window_between(wheel, "if (router.pointInEditor(", "var oldZoom");
+    assert!(
+        editor_route.contains("event.accepted = false") && editor_route.contains("return"),
+        "编辑框内滚轮交给正文，框外才累积画布缩放"
     );
 }
 
@@ -432,8 +468,8 @@ fn canvas_freezes_the_outgoing_scene_before_switching_the_route() {
 
 #[test]
 fn transition_moves_border_and_content_in_the_same_progress() {
-    let src = read_src(CANVAS);
-    let begin = function_window(&src, "function beginCanvasTransition(", 3600);
+    let src = strip_line_comments(&read_src(CANVAS));
+    let begin = qml_block(&src, "function beginCanvasTransition(");
     assert!(
         begin.contains("viewportMotion.beginEnter(") && begin.contains("viewportMotion.beginExit("),
         "进 / 退场都必须经同一个演出组件启动，实际窗口:\n{begin}"
@@ -447,7 +483,7 @@ fn transition_moves_border_and_content_in_the_same_progress() {
         "切画布后的滚轮累计目标必须是调用方换算好的新层目标，锚点沿用同一鼠标位置，实际窗口:\n{begin}"
     );
 
-    let frame = function_window(&src, "function applyMotionFrame(", 1400);
+    let frame = qml_block(&src, "function applyMotionFrame(");
     assert!(
         frame.contains("var camProgress = viewportMotion.cameraProgress")
             && count_occurrences(
@@ -468,7 +504,7 @@ fn transition_moves_border_and_content_in_the_same_progress() {
         src.contains("function finishViewportMotion(") && src.contains("function settleViewportMotion("),
         "过渡必须能被正常收尾（落最终镜头 + 销毁临时层）与立即收尾（新输入重定目标）"
     );
-    let finish = function_window(&src, "function finishViewportMotion(", 1200);
+    let finish = qml_block(&src, "function finishViewportMotion(");
     assert!(
         finish.contains("viewportMotion.cancel()")
             && finish.contains("outgoingStarmapId = \"\"")
@@ -477,10 +513,11 @@ fn transition_moves_border_and_content_in_the_same_progress() {
     );
 
     // 父子镜头对应只有一份（进出场共用），双击进入和滚轮穿越用同一空间关系。
-    let pair = function_window(&src, "function childCameraForParent(", 600);
+    let pair = qml_block(&src, "function childCameraForParent(");
     assert!(
         pair.contains("parentCam.zoom * ctx.ratio")
-            && pair.contains("screenX - ctx.boundsCenterX * zoom"),
+            && pair.contains("finiteDifference(screenX, finiteProduct(ctx.boundsCenterX, zoom))")
+            && pair.contains("finiteDifference(screenY, finiteProduct(ctx.boundsCenterY, zoom))"),
         "子镜头必须与概览 fit 投影同一份几何（入口内同一片坐标），实际窗口:\n{pair}"
     );
 }
@@ -612,12 +649,8 @@ fn embed_keeps_its_shell_until_the_ring_leaves_the_viewport() {
         "圆壳必须按过渡进度判断「还在不在可见视口里」，实际源码缺少"
     );
     assert!(
-        src.contains("visible: !root.revealActive || root.revealOnScreen"),
-        "圆壳只在整圈离开可见视口（进度 1）之前由过渡层接手，实际源码缺少"
-    );
-    assert!(
         !src.contains("_enterRatio") && !src.contains("_exitRatio") && !src.contains("coverage"),
-        "Embed 不得用覆盖率阈值决定圆壳可见性：覆盖率 70% 的切换瞬间不许把描边关掉"
+        "Embed 不得用覆盖率阈值决定圆壳可见性"
     );
     assert!(
         src.contains("readonly property real _diameter: Math.min(width, height)")
@@ -642,13 +675,18 @@ fn embed_keeps_its_shell_until_the_ring_leaves_the_viewport() {
 
     let scene = strip_line_comments(&read_src(ACTIVE_SCENE));
     assert!(
-        scene.contains("property string transitionEmbedId: \"\"")
-            && scene.contains("revealProgress: embedData.instanceId === scene.transitionEmbedId"),
-        "活动画布必须把「继续放大的那个圆壳」标出来并透给 Embed"
+        scene.contains("StarMapObjectLayer {")
+            && scene.contains("embedsJson: graphController.objectEmbedsJson")
+            && scene.contains("revealProgress: embedData.instanceId === scene.transitionEmbedId")
+            && src.contains("previewWanted: _previewLatched && !revealOnScreen"),
+        "入口圆壳由原生对象层绘制，过渡中的对应入口不叠加静态预览"
     );
+    let ring = qml_block(&scene, "id: transitionRing");
     assert!(
-        scene.contains("id: transitionRing") && scene.contains("border.color: scene.dt.inverseSurface"),
-        "过渡圆环（同一圆壳的放大描边）必须由活动场景按同一进度绘制"
+        ring.contains("visible: scene.ringVisible")
+            && ring.contains("border.width: scene.ringStrokeWidth")
+            && ring.contains("border.color: scene.dt.inverseSurface"),
+        "过渡圆环由活动场景随可见视口的圆环状态绘制"
     );
 }
 
@@ -659,7 +697,7 @@ fn embed_keeps_its_shell_until_the_ring_leaves_the_viewport() {
 #[test]
 fn hit_testing_follows_the_visible_camera_only() {
     let src = strip_line_comments(&read_src(CANVAS));
-    let entry = function_window(&src, "function hitTargetAtScreen(", 400);
+    let entry = qml_block(&src, "function hitTargetAtScreen(");
     assert!(
         entry.contains("scene.hitTargetAtWorld(screenToWorldX(sx), screenToWorldY(sy))"),
         "命中仍必须从「正在显示的镜头」换算，实际窗口:\n{entry}"
@@ -675,14 +713,14 @@ fn hit_testing_follows_the_visible_camera_only() {
     );
 
     // 穿越阈值仍然只看"正在显示的"投影直径。
-    let enter = function_window(&src, "function maybeEnterEmbedAt(", 800);
+    let enter = qml_block(&src, "function maybeEnterEmbedAt(");
     assert!(
-        enter.contains("var projectedPx = Math.min(emb.width, emb.height) * zoomLevel"),
+        enter.contains("finiteProduct(Math.min(emb.width, emb.height), zoomLevel)"),
         "进场判定必须用正在显示的投影直径，实际窗口:\n{enter}"
     );
-    let exit = function_window(&src, "function maybeExitCanvas(", 900);
+    let exit = qml_block(&src, "function maybeExitCanvas(");
     assert!(
-        exit.contains("var virtualParentZoom = zoomLevel / ctx.ratio"),
+        exit.contains("var virtualParentZoom = finiteQuotient(zoomLevel, ctx.ratio)"),
         "退场判定必须用正在显示的投影直径反推父入口，实际窗口:\n{exit}"
     );
 }
@@ -696,9 +734,10 @@ fn direct_zoom_branches_anchor_before_changing_zoom() {
     // 问题 1：捏合 / 关闭动画的直接缩放分支必须先用**本次事件 / 质心坐标**
     // 把锚点的世界位置从正在显示的帧现算出来，再改 zoom / pan；沿用上一次
     // resetZoomRound() / 滚轮写入的锚点会让触点一偏离屏幕中心就整张图飞走。
-    let src = read_src(CANVAS);
+    let src = strip_line_comments(&read_src(CANVAS));
+    let zoom = qml_block(&src, "function zoomAt(");
     let direct = window_between(
-        &src,
+        zoom,
         "if (pinchInput || zoomTweenDuration() <= 0) {",
         "startZoomTween(target, screenX, screenY)",
     );
@@ -713,8 +752,7 @@ fn direct_zoom_branches_anchor_before_changing_zoom() {
         "必须先 anchorRoundAt(screenX, screenY) 再改 zoomLevel（顺序反了就是 800px 跳动），实际窗口:\n{direct}"
     );
     assert!(
-        direct.contains("applyPan(screenX - _zoomRoundWorldX * target,")
-            && direct.contains("screenY - _zoomRoundWorldY * target)"),
+        has_pan_from_anchor(&direct),
         "锚点必须是本次坐标现算出的世界位置，实际窗口:\n{direct}"
     );
     assert!(
@@ -724,7 +762,6 @@ fn direct_zoom_branches_anchor_before_changing_zoom() {
     );
 
     // #929 捏合跨 route 倍率基准配对保留；演出被捏合打断时基准锚定当前显示帧。
-    let zoom = function_window(&src, "function zoomAt(", 3600);
     assert!(
         zoom.contains("_pinchSwitchBaseZoom = nextZoom")
             && zoom.contains("_pinchSwitchCanvasZoom = switched")
@@ -866,7 +903,7 @@ fn exits_connect_from_the_currently_displayed_frame() {
 
 #[test]
 fn exit_ring_spans_the_entry_circle_between_the_two_parent_frames() {
-    // 复查 6250468319：圆环起点 = 子图当前显示边界圆投影（与 60% 判定同一
+    // 复查 6250468319：圆环起点 = 子图当前显示边界圆投影（与退出判定同一
     // "正在显示的投影直径"几何；屏外则覆盖整个视口），终点 = 目标父帧下
     // Embed 圆壳投影。父相机线性插值下端点圆线性插值 = Embed 投影，所以
     // 圆环与父相机共用同一个 progress。
@@ -894,17 +931,20 @@ fn exit_ring_spans_the_entry_circle_between_the_two_parent_frames() {
             ),
         "出场圆环必须与父相机共用同一个参数在两端之间线性插值（= 父相机插值下的 Embed 投影）"
     );
-    let begin_exit = function_window(&motion, "function beginExit(", 1600);
+    let begin_exit = qml_block(&motion, "function beginExit(");
+    let init = qml_block(&motion, "function _begin(");
     assert!(
         begin_exit.contains(
             "_begin(false, fromCamera, toCamera, embedGeometry, childRoute, parentRoute)"
-        ) && begin_exit.contains("exitRingStartX = g.startScreenX")
-            && begin_exit.contains("exitRingStartRadius = g.startScreenRadius"),
-        "出场圆环端点必须经 beginExit 一次性写入，实际窗口:\n{begin_exit}"
+        ) && init.contains("exitRingStartX = g.startScreenX !== undefined ? g.startScreenX : embedScreenX")
+            && init.contains("exitRingStartRadius = g.startScreenRadius !== undefined")
+            && init.contains("? g.startScreenRadius : embedScreenRadius")
+            && init.contains("exitRingEndRadius = embedScreenRadius"),
+        "出场圆环端点必须由共用的过渡初始化入口写入，并保留有效的零值"
     );
 
     let canvas = strip_line_comments(&read_src(CANVAS));
-    let transition = function_window(&canvas, "function beginCanvasTransition(", 3000);
+    let transition = qml_block(&canvas, "function beginCanvasTransition(");
     assert!(
         transition
             .contains("embedScreenGeometry(parentStartCam, g.centerX, g.centerY, g.diameter)")
@@ -913,19 +953,19 @@ fn exit_ring_spans_the_entry_circle_between_the_two_parent_frames() {
         "出场圆环起点必须由当前帧父镜头下的入口圆投影给出，实际窗口:\n{transition}"
     );
 
-    let exit = function_window(&canvas, "function exitCanvasViaCore(", 4200);
+    let exit = qml_block(&canvas, "function exitCanvasViaCore(");
     assert!(
         exit.contains("embedScreenGeometry(parentTargetCam, ctx.embedCenterX, ctx.embedCenterY,")
             && exit.contains("exitGeometry.diameter = ctx.embedDiameter"),
         "出场圆环终点必须是目标父帧下入口圆（真实 Embed 圆壳）的投影，实际窗口:\n{exit}"
     );
 
-    // 同一个「正在显示的投影直径」几何：60% 判定用虚拟父镜头反推投影直径。
-    let maybe_exit = function_window(&canvas, "function maybeExitCanvas(", 900);
+    // 同一个「正在显示的投影直径」几何：退出判定用虚拟父镜头反推投影直径。
+    let maybe_exit = qml_block(&canvas, "function maybeExitCanvas(");
     assert!(
-        maybe_exit.contains("var virtualParentZoom = zoomLevel / ctx.ratio")
-            && maybe_exit.contains("ctx.embedDiameter * virtualParentZoom"),
-        "退场 60% 判定仍必须用正在显示的投影直径反推父入口，实际窗口:\n{maybe_exit}"
+        maybe_exit.contains("var virtualParentZoom = finiteQuotient(zoomLevel, ctx.ratio)")
+            && maybe_exit.contains("entryScaleForDiameter(finiteProduct(ctx.embedDiameter, virtualParentZoom))"),
+        "退场判定仍必须用正在显示的投影直径反推父入口，实际窗口:\n{maybe_exit}"
     );
 }
 
@@ -1103,9 +1143,9 @@ fn layer_switch_carries_the_unfinished_wheel_target_across_the_ratio() {
 #[test]
 fn button_exit_does_not_inherit_the_wheel_pending_and_thresholds_are_unchanged() {
     // 问题 4：点击返回（continuous=false）不接滚轮未完成目标，仍平滑回到
-    // cameraStack 保存的父镜头；70% 进入 / 60% 退出的阈值规则不变。
+    // cameraStack 保存的父镜头；滚轮进退场使用同一屏幕标尺。
     let canvas = strip_line_comments(&read_src(CANVAS));
-    let exit = function_window(&canvas, "function exitCanvasViaCore(", 4600);
+    let exit = qml_block(&canvas, "function exitCanvasViaCore(");
     let button_at = exit
         .find("if (!continuous) {")
         .unwrap_or_else(|| panic!("按钮返回分支必须存在，实际窗口:\n{exit}"));
@@ -1118,7 +1158,7 @@ fn button_exit_does_not_inherit_the_wheel_pending_and_thresholds_are_unchanged()
         button_at < pending_at,
         "按钮返回必须优先判定且不继承滚轮 pending（pending 只在 continuous 分支里接），实际窗口:\n{exit}"
     );
-    let button_branch = window_between(&exit, "if (!continuous) {", "} else if");
+    let button_branch = window_between(exit, "if (!continuous) {", "} else if");
     assert!(
         button_branch.contains("var cam = cameraStack[parentKey]")
             && button_branch.contains(": defaultCamera()")
@@ -1128,19 +1168,22 @@ fn button_exit_does_not_inherit_the_wheel_pending_and_thresholds_are_unchanged()
     );
 
     assert!(
-        canvas.contains("readonly property real _enterRatio: 0.70")
-            && canvas.contains("readonly property real _exitRatio: 0.60"),
-        "70% 进入 / 60% 退出的阈值规则不变"
+        qml_block(&canvas, "function enterDiameterPx(").contains("Math.max(width * 0.70, height * 0.90)")
+            && qml_block(&canvas, "function entryScaleForDiameter(").contains("px / threshold")
+            && canvas.contains("readonly property real _enterRatio: 1.0")
+            && canvas.contains("readonly property real _exitRatio: 0.82"),
+        "进场标尺由宽高共同决定，滚轮退出留出 82% 的滞回"
     );
-    let maybe_enter = function_window(&canvas, "function maybeEnterEmbedAt(", 800);
+    let maybe_enter = qml_block(&canvas, "function maybeEnterEmbedAt(");
     assert!(
-        maybe_enter.contains("coverageOfScreenPx(projectedPx) < _enterRatio"),
+        maybe_enter.contains("entryScaleForDiameter(projectedPx) < _enterRatio"),
         "进场阈值仍只按正在显示的投影直径，实际窗口:\n{maybe_enter}"
     );
-    let maybe_exit = function_window(&canvas, "function maybeExitCanvas(", 900);
+    let maybe_exit = qml_block(&canvas, "function maybeExitCanvas(");
     assert!(
-        maybe_exit.contains("Math.min(_exitRatio, entryCoverage)"),
-        "退场阈值仍受 60% 与进入时覆盖率的较小值约束（不因本轮改动放宽 / 收紧），实际窗口:\n{maybe_exit}"
+        maybe_exit.contains("coverageNow >= entryCoverage")
+            && maybe_exit.contains("coverageNow > Math.min(_exitRatio, entryCoverage)"),
+        "低覆盖率双击进入后，必须继续缩小才能退出，实际窗口:\n{maybe_exit}"
     );
 }
 
@@ -1150,9 +1193,9 @@ fn wheel_during_transition_keeps_the_visible_camera_following() {
     // （不冻结整个 longDuration、等过渡结束再追赶），圆环 / 父子画面跟着这台
     // 可见镜头更新；仍沿用唯一演出进度线，不排队多条动画。
     let canvas = strip_line_comments(&read_src(CANVAS));
-    let zoom = function_window(&canvas, "function zoomAt(", 3800);
+    let zoom = qml_block(&canvas, "function zoomAt(");
     let active_branch = window_between(
-        &zoom,
+        zoom,
         "if (viewportMotion.active) {",
         "if (pinchInput || zoomTweenDuration() <= 0) {",
     );
@@ -1168,7 +1211,7 @@ fn wheel_during_transition_keeps_the_visible_camera_following() {
 
     // 重定本体：起点 = 当前可见帧，终点 = 同一鼠标锚点上的累计目标；
     // 参数从重定那一刻起的剩余时间继续走（进度线不重启）。
-    let retarget = function_window(&canvas, "function retargetViewportMotion(", 1300);
+    let retarget = qml_block(&canvas, "function retargetViewportMotion(");
     assert!(
         retarget.contains("var fromCam = cameraSnapshot()")
             && retarget
@@ -1192,16 +1235,16 @@ fn wheel_during_transition_keeps_the_visible_camera_following() {
     );
 
     // 锚点 world 用当前显示帧现算（不得拿尚未渲染的未来帧）。
-    let anchor = function_window(&canvas, "function anchoredCameraAt(", 500);
+    let anchor = qml_block(&canvas, "function anchoredCameraAt(");
     assert!(
-        anchor.contains("(screenX - panX) / z") && anchor.contains("(screenY - panY) / z"),
+        reads_world_anchor_from_displayed_camera(anchor),
         "过渡期滚轮锚点的世界位置必须由当前显示帧现算，实际窗口:\n{anchor}"
     );
 
     // 唯一时间线仍是唯一：Canvas 只有一个缩放补间、演出组件只有一个进度线；
     // 重定只改相机两端与 cameraProgress 参数，不重启进度。
     assert_eq!(
-        count_occurrences(&canvas, "NumberAnimation {"),
+        count_occurrences(&canvas, "FrameAnimation {") + count_occurrences(&canvas, "NumberAnimation {"),
         1,
         "过渡期滚轮不得给 Canvas 增加第二条动画（不排队互相打断的补间）"
     );
