@@ -263,6 +263,8 @@ Item {
     }
     onScenePathKeyChanged: {
         graphController.pathKey = scene.scenePathKey
+        // 同一个子图也可以从另一个入口进入，图 ID 不变但命中缓存已换键。
+        Qt.callLater(reloadActiveGraph)
     }
     property double _sceneCreatedAtMs: Date.now()
     Component.onCompleted: {

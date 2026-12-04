@@ -296,8 +296,12 @@ QtObject {
         // JSON 序列化。写入成功 / 工作区事件 / 冲突重载必须传 true 强制刷新。
         var cached = graphDataCache ? graphDataCache[starmapId] : null
         if (invalidatePreview !== true && cached && cached.graph) {
-            if (loadedStarmapId === starmapId && graphData === cached.graph)
+            if (loadedStarmapId === starmapId && graphData === cached.graph) {
+                // 通往同一张图的另一条路径仍要为新键发布命中和连线几何。
+                if (_sceneCacheDirty)
+                    computeEdgeRenders(null);
                 return;
+            }
             graphData = cached.graph;
             _graphContentKey = cached.contentKey;
             _sceneCacheDirty = true;
