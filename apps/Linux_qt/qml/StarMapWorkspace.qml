@@ -733,6 +733,7 @@ Item {
                         navigationTree.reload()
                         Qt.callLater(starMapTools.refreshReferenceTitles)
                     }
+                    onNavigationRootUnavailable: root.backClicked()
                     canvasBackgroundColor: Kirigami.Theme.backgroundColor
                     interactiveWidth: root.compactTools && root.toolContentOpen && !root.rightPaneCollapsed
                         ? Math.max(0, Math.min(width, rightPaneContainer.x - canvasPane.x)) : width

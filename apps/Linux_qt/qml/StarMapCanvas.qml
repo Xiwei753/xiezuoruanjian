@@ -99,6 +99,7 @@ Item {
     signal routeChanged(string rootStarmapId, string segmentsJson, string routeKey)
     // 画布内新建/移除图对象后通知左栏刷新当前分支。
     signal treeStructureChanged()
+    signal navigationRootUnavailable()
     // Issue #982：活动画布图数据/几何可用，供全局搜索按真实就绪时机定位。
     signal sceneGeometryReady(string starmapId, string routeKey)
     signal annotationActionRequested(string action, var targetRef, string title)
@@ -341,6 +342,42 @@ Item {
         }
         routeError = qsTr("上层星图已不可用")
         return null
+    }
+
+    function checkRouteActivity(events) {
+        var rootId = currentRoute.rootStarmapId
+        if (rootId === "")
+            return
+        var segments = currentRoute.segments
+        var affected = events.some(function(event) {
+            return (event.objectType === "starmap" && event.objectId === rootId)
+                || segments.some(function(segment) {
+                    return event.objectId === (segment.type === "enterEmbed"
+                                             ? segment.instanceId : segment.nodeId)
+                })
+        })
+        if (affected)
+            Qt.callLater(reconcileWorkspaceRoute, routeKey)
+    }
+
+    function reconcileWorkspaceRoute(expectedKey) {
+        if (routeKey !== expectedKey || !starmapBackendRef)
+            return
+        var location = resolveExitAncestor(currentRoute)
+        if (!location)
+            return
+        var route = location.route
+        if (route.segments.length === 0) {
+            // 空路径能解析出根 ID，但不能证明这张图仍存在。
+            var meta = JSON.parse(starmapBackendRef.get_starmap_json(route.rootStarmapId))
+            if (!meta.success) {
+                if (flushPendingNodeEdit())
+                    navigationRootUnavailable()
+                return
+            }
+        }
+        if (location.skipped)
+            navigateToTreeRoute(route.rootStarmapId, JSON.stringify(route.segments), "")
     }
 
     function segmentsJsonOf(route) {
@@ -2040,6 +2077,7 @@ Item {
             onEdgeSelected: function(edge) { canvasArea.edgeSelected(edge) }
             onSelectionCleared: canvasArea.selectionCleared()
             onStructureChanged: canvasArea.treeStructureChanged()
+            onRouteStructureActivity: function(events) { canvasArea.checkRouteActivity(events) }
         }
     }
 

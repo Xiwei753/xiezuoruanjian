@@ -121,7 +121,7 @@ QtObject {
     signal objectGeometryChanged()
     // 工作区事件流出现外部改动时发出原始事件列表；活动场景据此刷新子星图
     // 预览快照，但不会因为相机缩放 / 平移重算任何预览。
-    signal workspaceActivity(var events)
+    signal workspaceActivity(var events, var structureEvents)
     // 只有真正落盘成功的节点/嵌入结构或标题变化才发出；位置、镜头、
     // 边和链接变化不触发导航树重载。
     signal structureChanged()
@@ -152,15 +152,18 @@ QtObject {
         var page = res.data || {}
         _workspaceEventOffset = page.nextOffset || 0
         var events = page.events || []
-        var structureEventSeen = false
+        var structureEvents = []
         var needLoadGraph = false
         for (var i = 0; i < events.length; i++) {
             var event = events[i]
             // Issue #1028：新建 / 绑定 / 嵌入 / 解绑 / 删除等结构变更由 Core
             // 发出 starmapStructure；左栏需要按真实 starmapId 重载，而不是把
             // 重绘当成写入成功。
-            if (event.kind === "starmapStructure") {
-                structureEventSeen = true
+            // 节点删除（含旧传送门）也可能只有对象事件，删除修订为 0。
+            var deletedEntranceOrNode = event.kind === "starmap" && event.revision === 0
+                    && (event.objectType === "starmap_node" || event.objectType === "starmap_embed")
+            if (event.kind === "starmapStructure" || deletedEntranceOrNode) {
+                structureEvents.push(event)
                 if (event.starmapId === starmapId)
                     needLoadGraph = true
                 continue
@@ -170,10 +173,10 @@ QtObject {
         }
         if (needLoadGraph)
             loadGraph(true)
-        if (structureEventSeen)
+        if (structureEvents.length > 0)
             structureChanged()
         if (events.length > 0)
-            workspaceActivity(events)
+            workspaceActivity(events, structureEvents)
     }
 
     function revisionOfNode(nodeId) {

@@ -239,7 +239,11 @@ Item {
             // Issue #1032：只补充缺失 / 新增入口的预览；已有快照不随缩放重建。
             scene.syncPreviewTargets(false)
         }
-        onWorkspaceActivity: function(events) { scene.invalidatePreviewTargets(events) }
+        onWorkspaceActivity: function(events, structureEvents) {
+            scene.invalidatePreviewTargets(events)
+            if (structureEvents.length > 0)
+                scene.routeStructureActivity(structureEvents)
+        }
         onStructureChanged: scene.structureChanged()
         onSelectionCleared: scene.selectionCleared()
         onNodeSelected: function(node) { scene.nodeSelected(node) }
@@ -299,6 +303,7 @@ Item {
     signal edgeSelected(var edge)
     // 节点/嵌入已成功落盘的结构或标题变化，供 Workspace 刷新导航树。
     signal structureChanged()
+    signal routeStructureActivity(var events)
 
     // ── Issue #984：场景级唯一内联编辑会话 ──
     // 草稿只在这里保存一份；delegate 只负责显示和发出“编辑此节点”的意图。
