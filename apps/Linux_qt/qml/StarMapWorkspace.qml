@@ -505,15 +505,36 @@ Item {
         starMapTools.refreshReferenceTitles()
     }
 
+    function activeEntranceIndex(rowInfo, route) {
+        var isEmbed = rowInfo.rowKind === "embed"
+        if (!isEmbed && rowInfo.rowKind !== "portal")
+            return -1
+        function matches(segment) {
+            return isEmbed
+                ? segment.type === "enterEmbed" && segment.instanceId === rowInfo.instanceId
+                : segment.type === "enterPortal" && segment.nodeId === rowInfo.nodeId
+        }
+        if (!route.segments.some(matches))
+            return -1
+        // 同一入口可能出现在目录的多个路径上；删的是所属画布里的实例。
+        var location = backendEnvelope(root.starmapBackendRef.resolve_starmap_navigation(
+                        route.rootStarmapId, JSON.stringify(route.segments)))
+        if (!location || !location.success)
+            return -1
+        var owners = location.data.traversedStarmapIds
+        return route.segments.findIndex(function(segment, index) {
+            return owners[index] === rowInfo.parentStarmapId && matches(segment)
+        })
+    }
+
     function deleteTreeRow(rowInfo) {
         if (!rowInfo || !root.starmapBackendRef)
             return
-        var removedRoute = String(rowInfo.routeKey || "")
-        var activeRouteRemoved = rowInfo.rowKind !== "node" && removedRoute !== ""
-                && (canvas.routeKey === removedRoute
-                    || (rowInfo.rowKind === "root"
-                        ? canvas.currentRoute.rootStarmapId === rowInfo.rootStarmapId
-                        : canvas.routeKey.indexOf(removedRoute + "/") === 0))
+        var activeRoute = canvas.currentRoute
+        var entranceIndex = root.activeEntranceIndex(rowInfo, activeRoute)
+        var deletingActiveRoot = rowInfo.rowKind === "root"
+                && activeRoute.rootStarmapId === rowInfo.rootStarmapId
+        var activeRouteRemoved = deletingActiveRoot || entranceIndex >= 0
         // 祖先入口删除后原路由就无法解析。先处理活动层的草稿，再删除入口。
         if (activeRouteRemoved && !canvas.flushPendingNodeEdit())
             return
@@ -548,17 +569,8 @@ Item {
                 root.backClicked()
                 return
             }
-            var parentSegments = []
-            try {
-                parentSegments = JSON.parse(String(rowInfo.routeSegments || "[]"))
-                if (Array.isArray(parentSegments))
-                    parentSegments = parentSegments.slice(0, Math.max(0, parentSegments.length - 1))
-                else
-                    parentSegments = []
-            } catch (e) {
-                parentSegments = []
-            }
-            canvas.navigateToTreeRoute(rowInfo.rootStarmapId, JSON.stringify(parentSegments), "")
+            canvas.navigateToTreeRoute(activeRoute.rootStarmapId,
+                                       JSON.stringify(activeRoute.segments.slice(0, entranceIndex)), "")
         }
         navigationTree.reload()
     }
