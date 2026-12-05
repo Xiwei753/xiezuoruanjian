@@ -8,8 +8,8 @@
 
 import hilog from '@ohos.hilog'
 import { SettingsContent } from './SettingsContent'
-import { Routes, SearchRouteParams, SettingsRouteParams } from '../../../app/navigation/Routes'
-import { SearchContext } from '../../../corebridge/dto/SearchDtos'
+import { Routes, SettingsRouteParams } from '../../../app/navigation/Routes'
+import { SearchOverlayController } from '../../search/presentation/SearchOverlayController'
 import { SettingsSectionContext } from '../presentation/SettingsSectionContext'
 import { NavigationTransactionCoordinator } from '../../../app/navigation/NavigationTransactionCoordinator'
 import { NavigationChromeStore } from '../../../app/navigation/NavigationChromeStore'
@@ -77,13 +77,7 @@ export struct SettingsScreen {
   // Issue #982：设置页顶部搜索调用同一全局搜索，只改变来源上下文。
   private openGlobalSearch(section: string): void {
     const resolvedSection: string = section.length > 0 ? section : this.initialSection
-    const context: SearchContext = { originScreen: 'settings' }
-    if (resolvedSection.length > 0) {
-      context.currentSettingsSection = resolvedSection
-      SettingsSectionContext.setCurrentSection(resolvedSection)
-    }
-    const params: SearchRouteParams = { context: context }
-    this.navPathStack.pushPath({ name: Routes.Search, param: params })
+    SearchOverlayController.getInstance().openFromSettings(resolvedSection)
   }
 
   // ── 安全返回 ──

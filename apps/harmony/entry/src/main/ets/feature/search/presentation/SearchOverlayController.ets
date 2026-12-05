@@ -62,6 +62,15 @@ export class SearchOverlayController {
     return this.dialogContent !== null || this.closing
   }
 
+  /** 设置入口也搜全局；当前分类只参与 Core 排序。 */
+  openFromSettings(section: string, onNavigateAway?: () => void): void {
+    const context: SearchContext = { originScreen: 'settings' }
+    if (section.length > 0) {
+      context.currentSettingsSection = section
+    }
+    this.open(context, '', onNavigateAway)
+  }
+
   open(context: SearchContext, initialQuery: string = '', onNavigateAway: () => void = (): void => {}): void {
     if (this.dialogContent !== null || this.closing) {
       return
