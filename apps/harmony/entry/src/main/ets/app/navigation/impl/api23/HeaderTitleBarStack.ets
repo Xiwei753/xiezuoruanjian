@@ -34,6 +34,10 @@ export struct HeaderTitleBarStack {
   @Param headerActions: ActionSlot[] = []
   /** 标题栏是否显示返回按钮；显示时左侧要让出返回按钮的槽位 */
   @Param showBackButton: boolean = false
+  @BuilderParam extraActionsBuilder: () => void = this.emptyExtraActions
+
+  @Builder
+  emptyExtraActions() {}
 
   build() {
     Row() {
@@ -44,6 +48,8 @@ export struct HeaderTitleBarStack {
         .fontColor($r('sys.color.font_primary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+      this.extraActionsBuilder()
 
       // Issue #825 复核第1项：HeaderTrailing 动作恒显示（工作台顶栏的尾部组）。
       // Issue #932：没有任何 HeaderTrailing 动作时（如设置页 headerActions=[]）

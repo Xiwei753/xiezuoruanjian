@@ -1,14 +1,14 @@
 // NavigationHeaderActionDispatcher — ActionRole → 行为的唯一映射。
 // Sync 调共享 bridge 的 performSync()，Settings 交给 SettingsOverlayController：
 // 宽屏由后者用 WideSettingsOverlay 打开窗口级浮层，窄屏进入 Routes.Settings，
-// Search 走全局搜索：窄屏进 Routes.Search，宽屏由 SearchOverlayController 打开窗口内浮层。
+// Search 由 SearchOverlayController 在当前页面上打开全局搜索浮层。
 //
 // Issue #784 评论 5856805657：同步行为由全局 dispatcher 持有，不再各页面各写一份。
 
 import hilog from '@ohos.hilog'
 import { UIContext } from '@kit.ArkUI'
 import { ActionRole, ScreenRole } from './ScreenSemantics'
-import { Routes, SearchRouteParams, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from './Routes'
+import { Routes, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from './Routes'
 import { NavigationTransactionCoordinator } from './NavigationTransactionCoordinator'
 import { NavigationChromeStore } from './NavigationChromeStore'
 import { SearchContext, SearchOriginScreen } from '../../corebridge/dto/SearchDtos'
@@ -124,21 +124,9 @@ export class NavigationHeaderActionDispatcher {
     navPathStack.pushPath({ name: Routes.Settings })
   }
 
-  /** 搜索 — 全局搜索入口；窄屏进 Routes.Search，宽屏打开窗口内搜索浮层。 */
+  /** 全局搜索浮在当前页面上，不为放大镜入口推进路由。 */
   private handleSearch(): void {
-    const context: SearchContext = this.buildSearchContext()
-    if (SearchOverlayController.getInstance().isOverlayLayout()) {
-      SearchOverlayController.getInstance().open(context)
-      return
-    }
-
-    const navPathStack: NavPathStack | null = this.navCoordinator.getNavPathStack()
-    if (!navPathStack) {
-      hilog.warn(DOMAIN, TAG, 'navPathStack is null; cannot navigate to search')
-      return
-    }
-    const params: SearchRouteParams = { context: context }
-    navPathStack.pushPath({ name: Routes.Search, param: params })
+    SearchOverlayController.getInstance().open(this.buildSearchContext())
   }
 
   // 发起搜索的页面上下文：只用于 Core 排序。优先取当前活动栈的真实路由参数，

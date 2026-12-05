@@ -1,4 +1,4 @@
-// SearchOverlayController — 宽屏窗口内搜索浮层的生命周期。
+// SearchOverlayController — 窗口内搜索浮层的生命周期。
 //
 // 与 SettingsOverlayController 同一模式：窗口级 custom dialog 打开在现有页面之上，
 // 关闭只 dismiss 对话框，不触碰底层 NavPathStack / 页面滚动位置。
@@ -10,12 +10,15 @@ import { SearchContext } from '../../../corebridge/dto/SearchDtos'
 import { NavigationTransactionCoordinator } from '../../../app/navigation/NavigationTransactionCoordinator'
 import { WideLayoutMode, getWideLayoutState } from '../../../app/navigation/wide/WideLayoutMode'
 import { SearchScreen } from '../ui/SearchScreen'
+import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
+import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 
 const TAG = 'SearchOverlayController'
 const DOMAIN = 0x0000
 
 export interface SearchOverlayArgs {
   context: SearchContext
+  compact: boolean
   initialQuery: string
   navPathStack: NavPathStack
   screenTabIndex: number
@@ -29,6 +32,7 @@ function SearchOverlayBuilder(args: SearchOverlayArgs) {
     navPathStack: args.navPathStack,
     screenTabIndex: args.screenTabIndex,
     overlayLayout: true,
+    compactOverlay: args.compact,
     originContext: args.context,
     initialQuery: args.initialQuery,
     onRequestClose: args.onRequestClose,
@@ -41,6 +45,7 @@ export class SearchOverlayController {
   private uiContext: UIContext | null = null
   private dialogContent: ComponentContent<SearchOverlayArgs> | null = null
   private closing: boolean = false
+  private underlyingSnapshot: ContinuationPayload | null = null
 
   static getInstance(): SearchOverlayController {
     if (!SearchOverlayController.instance) {
@@ -51,10 +56,6 @@ export class SearchOverlayController {
 
   attachUIContext(uiContext: UIContext): void {
     this.uiContext = uiContext
-  }
-
-  isOverlayLayout(): boolean {
-    return getWideLayoutState().current() === WideLayoutMode.Wide
   }
 
   isOpen(): boolean {
@@ -76,8 +77,10 @@ export class SearchOverlayController {
       return
     }
 
+    const compact: boolean = getWideLayoutState().current() !== WideLayoutMode.Wide
     const args: SearchOverlayArgs = {
       context: context,
+      compact: compact,
       initialQuery: initialQuery,
       navPathStack: stack,
       screenTabIndex: coordinator.getActiveTabIndex(),
@@ -86,11 +89,12 @@ export class SearchOverlayController {
     }
     const content = new ComponentContent<SearchOverlayArgs>(
       this.uiContext, wrapBuilder(SearchOverlayBuilder), args)
+    this.underlyingSnapshot = AppContinuationService.getInstance().getCurrentPayload()
     this.dialogContent = content
 
     this.uiContext.getPromptAction().openCustomDialog(content, {
       alignment: DialogAlignment.Center,
-      maskColor: '#80000000',
+      maskColor: compact ? '#40000000' : '#80000000',
       autoCancel: true,
       onDidDisappear: (): void => { this.releaseDialog(content) }
     }).catch((e: Error) => {
@@ -126,5 +130,15 @@ export class SearchOverlayController {
     this.dialogContent = null
     this.closing = false
     content.dispose()
+    // 底层页面没有离开，不会靠 onShown 恢复接续快照。只有搜索仍拥有快照时才回正。
+    const continuation = AppContinuationService.getInstance()
+    if (continuation.getCurrentPayload()?.screen === 'search' && this.underlyingSnapshot?.screen !== 'search') {
+      if (this.underlyingSnapshot !== null) {
+        continuation.updateCurrentScreen(this.underlyingSnapshot)
+      } else {
+        continuation.clearForScreen('search')
+      }
+    }
+    this.underlyingSnapshot = null
   }
 }

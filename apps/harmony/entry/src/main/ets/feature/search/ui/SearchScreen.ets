@@ -1,7 +1,7 @@
 // SearchScreen — 全局搜索界面。
 //
-// 窄屏：作为 Routes.Search 路由页压在现有页面之上，返回只 pop 搜索页，原页面/滚动位置不变。
-// 宽屏：由 SearchOverlayController 作为窗口内浮层承载，关闭只 dismiss 对话框，不动底层路由栈。
+// 日常入口由 SearchOverlayController 承载为窗口浮层；设备接续仍支持恢复已有搜索路由。
+// 关闭浮层只 dismiss 对话框，不动底层路由栈。
 //
 // 结果列表来自 Core 分页结果；每个 item 是一次独立命中（同一章多个命中逐条显示）。
 // summaryMatchRanges 是 UTF-8 byte 偏移，先按真实 summary 原文转成 UTF-16 再切片高亮。
@@ -45,8 +45,9 @@ export struct SearchScreen {
   @Param navPathStack: NavPathStack = new NavPathStack()
   /** 路由页所在的一级 tab，用于隐藏底栏时上报正确活动 tab。 */
   @Param screenTabIndex: number = 0
-  /** true = 宽屏窗口内浮层；false = 窄屏路由页。 */
+  /** true = 窗口内浮层；false = 设备接续恢复路由。 */
   @Param overlayLayout: boolean = false
+  @Param compactOverlay: boolean = false
   /** 浮层关闭；路由页由系统返回/pop 处理。 */
   @Param onRequestClose: () => void = () => {}
   /** 浮层所在页面需要一起退出时（例如设置浮层上的搜索跳走），由打开方注入。 */
@@ -91,7 +92,7 @@ export struct SearchScreen {
     this.updateContinuationSnapshot(resolved, initial)
   }
 
-  // Issue #988：搜索页接续保留来源上下文和查询词；返回时仍只 pop 搜索页。
+  // Issue #988：搜索接续保留来源上下文和查询词。
   private updateContinuationSnapshot(context: SearchContext, query: string): void {
     const payload: ContinuationPayload = {
       screen: 'search',
@@ -222,7 +223,7 @@ export struct SearchScreen {
         this.onNavigateAway()
         this.onRequestClose()
       } else {
-        // 窄屏搜索路由页浮在页面上时切换成宽屏：设置以窗口浮层出现，搜索页只关闭自己。
+        // 设备接续恢复的搜索路由页只关闭自己。
         this.navPathStack.removeByName(Routes.Search)
       }
       return
@@ -262,7 +263,7 @@ export struct SearchScreen {
       this.onRequestClose()
       return
     }
-    // 窄屏搜索路由页：目标已经进入正确 tab 栈，再移除来源栈上的搜索页。
+    // 接续恢复的搜索路由页：目标已经进入正确 tab 栈，再移除来源栈上的搜索页。
     // removeByName 只移除 Search destination，不重建底层页面，原页面与滚动状态保持不变。
     this.navPathStack.removeByName(Routes.Search)
   }
@@ -349,9 +350,8 @@ export struct SearchScreen {
   @Builder
   SearchInput() {
     Search({ value: this.queryText, placeholder: '搜索作品、章节、星图与设置' })
-      .width('100%')
+      .layoutWeight(1)
       .height(44)
-      .margin({ left: 16, right: 16, top: 12, bottom: 8 })
       .backgroundColor($r('sys.color.comp_background_gray'))
       .borderRadius(DesignTokens.inputFieldRadius)
       .onChange((value: string): void => {
@@ -480,7 +480,21 @@ export struct SearchScreen {
   @Builder
   SearchContent() {
     Column() {
-      this.SearchInput()
+      Row({ space: 8 }) {
+        this.SearchInput()
+        if (this.compactOverlay) {
+          Button('关闭', { type: ButtonType.Normal, stateEffect: true })
+            .height(40)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(20)
+            .fontColor($r('sys.color.font_primary'))
+            .backgroundColor($r('sys.color.comp_background_gray'))
+            .accessibilityText('关闭搜索')
+            .onClick((): void => { this.closeSearch() })
+        }
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
       this.ResultBody()
     }
     .width('100%')
@@ -530,7 +544,18 @@ export struct SearchScreen {
 
   build() {
     if (this.overlayLayout) {
-      this.OverlayFrame()
+      if (this.compactOverlay) {
+        Column() {
+          this.SearchContent()
+        }
+        .width('92%')
+        .height('58%')
+        .backgroundColor($r('sys.color.background_secondary'))
+        .borderRadius(DesignTokens.dialogRadius)
+        .clip(true)
+      } else {
+        this.OverlayFrame()
+      }
     } else {
       NavDestination() {
         this.SearchContent()

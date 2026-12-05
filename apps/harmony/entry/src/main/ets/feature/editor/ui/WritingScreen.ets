@@ -1701,11 +1701,11 @@ export struct WritingScreen {
           NavigationChromeStore.getInstance().reportScreenRole(ScreenRole.Writing, 0)
         },
         headerActions: this.headerActions,
+        contentBuilder: (): void => { this.NavContent() },
+        writingActionsBuilder: (): void => { this.CompactWritingActions() },
         // Issue #920 A / #972：宽屏由 WideWritingWorkbench 整页排版，HDS 标题栏必须让位。
         showTitleBar: !(this.layoutMode === WideLayoutMode.Wide)
-      }) {
-        this.NavContent()
-      }
+      })
     } else {
       NavDestination() {
         Column() {
@@ -1728,10 +1728,7 @@ export struct WritingScreen {
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-              Blank()
-
-              this.CompactProofingButton()
-              this.CompactOperationsButton()
+              this.CompactWritingActions()
 
               ForEach(sortedHeaderTrailingActions(this.headerActions), (slot: ActionSlot) => {
                 Button({ type: ButtonType.Circle, stateEffect: true }) {
@@ -1790,11 +1787,11 @@ export struct WritingScreen {
   @Builder
   CompactProofingButton() {
     Button(this.proofingEntryLabel(), { type: ButtonType.Normal, stateEffect: true })
-      .height(32)
-      .padding({ left: 10, right: 10 })
+      .height(36)
+      .padding({ left: 8, right: 8 })
       .fontSize(13)
       .fontColor($r('sys.color.font_primary'))
-      .borderRadius(16)
+      .borderRadius(18)
       .backgroundColor($r('sys.color.comp_background_gray'))
       .enabled(this.chapterId.length > 0)
       .onClick(() => {
@@ -1829,23 +1826,18 @@ export struct WritingScreen {
     .height(36)
     .borderRadius(18)
     .backgroundColor($r('sys.color.comp_background_gray'))
-    .margin({ left: 8 })
     .accessibilityText('更多写作操作')
     .bindMenu(this.WritingOperationsMenu)
   }
 
-  // API23+ 的 HDS 标题栏由系统壳层自绘，写作页在正文顶部只保留一条轻量动作带。
+  // 窄屏 HDS 与普通导航都把这两个按钮放进既有标题栏，不在正文上方再占一行。
   @Builder
   CompactWritingActions() {
-    Row({ space: 8 }) {
+    Row({ space: 6 }) {
       this.CompactProofingButton()
       this.CompactOperationsButton()
     }
-    .width('100%')
-    .height(44)
-    .padding({ left: 12, right: 12 })
-    .justifyContent(FlexAlign.End)
-    .backgroundColor($r('sys.color.background_secondary'))
+    .margin({ left: 6, right: 6 })
   }
 
   // Issue #1017：校对面板只在用户点击“校对”后以 sheet 出现，正文不再被常驻面板挤占。
@@ -2775,10 +2767,6 @@ export struct WritingScreen {
   @Builder
   EditorPane() {
     Column() {
-      // HDS 标题栏不承载页面自绘动作；轻量校对/更多入口贴着正文顶部右侧，不放置常驻校对面板。
-      if (this.useHdsNav) {
-        this.CompactWritingActions()
-      }
       if (this.chapterId.length === 0) {
         Column() {
           Text('请先选择或创建章节')

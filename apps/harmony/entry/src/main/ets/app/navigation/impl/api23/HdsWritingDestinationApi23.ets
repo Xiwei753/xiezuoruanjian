@@ -25,6 +25,7 @@ import { ActionSlot } from '../../ScreenSemantics'
 @ComponentV2
 export struct HdsWritingDestinationApi23 {
   @BuilderParam contentBuilder: () => void
+  @BuilderParam writingActionsBuilder: () => void
   @Param title: string | Resource = ''
   // Issue #783 评论5855754605：分离两个返回意图。
   @Param onTitleBack: (() => void) | null = null
@@ -48,6 +49,7 @@ export struct HdsWritingDestinationApi23 {
     HeaderTitleBarStack({
       title: this.title,
       headerActions: this.headerActions,
+      extraActionsBuilder: (): void => { this.writingActionsBuilder() },
       showBackButton: true
     })
   }
