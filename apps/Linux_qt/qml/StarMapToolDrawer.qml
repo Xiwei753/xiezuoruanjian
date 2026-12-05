@@ -66,6 +66,8 @@ Rectangle {
             }
             ToolButton {
                 icon.name: "window-close"
+                icon.source: "qrc:/icons/starmap-close.svg"
+                icon.color: Kirigami.Theme.textColor
                 display: AbstractButton.IconOnly
                 onClicked: root.closeRequested()
             }

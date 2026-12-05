@@ -256,6 +256,9 @@ qmetaobject::qrc!(qml_resources, "/" {
     "resources/icons/top-settings.svg" as "icons/top-settings.svg",
     "resources/icons/top-sync.svg" as "icons/top-sync.svg",
     "resources/icons/starmap-add.svg" as "icons/starmap-add.svg",
+    "resources/icons/starmap-close.svg" as "icons/starmap-close.svg",
+    "resources/icons/starmap-chevron-left.svg" as "icons/starmap-chevron-left.svg",
+    "resources/icons/starmap-chevron-right.svg" as "icons/starmap-chevron-right.svg",
     // i18n translations
     "i18n/zh_CN.qm" as "i18n/zh_CN.qm",
 });
