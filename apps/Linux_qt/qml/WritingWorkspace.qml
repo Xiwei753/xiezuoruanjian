@@ -713,21 +713,23 @@ Rectangle {
 
     function openInitialWorkspaceChapter(sel, initialProjectId) {
         var savedChapter = root.readProjectLastChapter(initialProjectId)
+        function openAndReveal(pId, vId, cId) {
+            return root.openChapter(pId, vId, cId, "", function(ok) {
+                if (ok && editorController.projectId === pId && editorController.chapterId === cId)
+                    sidebarRect.revealRestoredChapter(cId)
+            })
+        }
+
         var opened = false
         if (savedChapter && savedChapter.volumeId && savedChapter.chapterId) {
-            opened = root.openChapter(initialProjectId, savedChapter.volumeId,
-                                      savedChapter.chapterId, "")
+            opened = openAndReveal(initialProjectId, savedChapter.volumeId,
+                                   savedChapter.chapterId)
         }
         if (!opened
                 && sel
                 && sel.projectId === root.workspaceProjectId
                 && sel.chapterId) {
-            opened = root.openChapter(
-                sel.projectId,
-                sel.volumeId || "",
-                sel.chapterId,
-                ""
-            )
+            opened = openAndReveal(sel.projectId, sel.volumeId || "", sel.chapterId)
         }
         if (!opened)
             editorController.clearActiveChapter()
