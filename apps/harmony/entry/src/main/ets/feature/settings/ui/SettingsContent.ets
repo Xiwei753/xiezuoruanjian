@@ -1534,7 +1534,7 @@ export struct SettingsContent {
       .backgroundColor(this.settingHighlightColor('editorSmoothCursorDurationMs'))
       .margin({ bottom: 16 })
 
-      // Issue #1017：校对资源由设置管理，不再占用写作区。
+      // 内置资源由写作会话准备；设置只保留手动导入入口。
       CorrectionResourceSettingsPanel()
         .width('100%')
         .margin({ top: 8 })
