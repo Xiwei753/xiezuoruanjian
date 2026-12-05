@@ -1,7 +1,7 @@
 import { ResultEnvelope } from '../dto/ResultEnvelope'
 import { SearchContext, SearchResultPage } from '../dto/SearchDtos'
 import { NativeCoreModule } from './NativeCoreModule'
-import { decodeSearchResultPage } from '../codec/CoreWireDecoders'
+import { DecodeResult, decodeSearchResultPage } from '../codec/CoreWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e) }
@@ -29,10 +29,15 @@ export class NativeSearchBridge {
   ): Promise<ResultEnvelope<SearchResultPage>> {
     try {
       const contextJson: string = JSON.stringify(context)
-      const cursorArg: string = cursor === null ? '' : cursor
       const jsonStr: string = await (this.core.getNativeModule()
-        .nativeGlobalSearchPage(query, scope, limit, cursorArg, contextJson) as Promise<string>)
-      return this.core.decodeEnvelope<SearchResultPage>(jsonStr, decodeSearchResultPage)
+        .nativeGlobalSearchPage(query, scope, limit, cursor, contextJson) as Promise<string>)
+      // The C ABI wraps the app-service JSON string as envelope data.
+      return this.core.decodeEnvelope<SearchResultPage>(jsonStr, (data: Object): DecodeResult<SearchResultPage> => {
+        if (typeof data !== 'string') {
+          return { ok: false, error: 'SearchResultPage: expected JSON string' }
+        }
+        return decodeSearchResultPage(JSON.parse(data) as Object)
+      })
     } catch (e) {
       return nativeError<SearchResultPage>(e)
     }

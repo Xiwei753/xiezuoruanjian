@@ -10,6 +10,7 @@ import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { Project, Volume, VolumeTree, ChapterMeta } from '../../../corebridge/dto/ProjectDtos'
 import { ScreenPolicy, ScreenRole, ActionSlot, ActionTarget, ActionRegion, resolveScreenPolicy } from '../../../app/navigation/ScreenSemantics'
 import { getBridge } from '../../../app/AppContext'
+import { ChapterSavedEvent } from '../../../app/ChapterSavedEvent'
 
 const TAG = 'ProjectWorkspaceViewModel'
 const DOMAIN = 0x0000
@@ -101,7 +102,7 @@ export class ProjectWorkspaceViewModel {
   // 不再用 expandedVolumes.size === 0 冒充首次加载判断
   private loadedProjectId: string = ''
 
-  // ─── 数据加载 ───
+// ─── 数据加载 ───
 
   async loadData(projectId: string): Promise<void> {
     this.projectId = projectId
@@ -645,6 +646,28 @@ export class ProjectWorkspaceViewModel {
       }
     }
     this.deleteTarget = null
+  }
+
+  applyChapterSave(saved: ChapterSavedEvent): void {
+    if (saved.projectId !== this.projectId) {
+      return
+    }
+    const tree = this.volumeTrees.find((volume: VolumeTree): boolean => volume.volume.id === saved.volumeId)
+    const meta = tree?.chapters.find((chapter: ChapterMeta): boolean => chapter.id === saved.chapterId)
+    if (meta !== undefined) {
+      meta.wordCount = saved.wordCount
+      meta.updatedAt = saved.updatedAt
+    }
+    const card = this.volumeCardStates.find((volume: VolumeCardState): boolean => volume.volumeId === saved.volumeId)
+    if (card === undefined) {
+      return
+    }
+    const row = card.chapters.find((chapter: ChapterRowState): boolean => chapter.chapterId === saved.chapterId)
+    if (row !== undefined) {
+      card.totalWordCount += saved.wordCount - row.wordCount
+      row.wordCount = saved.wordCount
+      row.lastEditedTime = saved.updatedAt
+    }
   }
 
   /** 取消删除 — 清除对话框状态 */

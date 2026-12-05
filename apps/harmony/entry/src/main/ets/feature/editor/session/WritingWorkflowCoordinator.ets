@@ -20,6 +20,7 @@ import emitter from '@ohos.events.emitter'
 import { util } from '@kit.ArkTS'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { SYNC_DURABLE_COMMIT_EVENT_ID } from '../../settings/presentation/SyncRunTypes'
+import { CHAPTER_SAVED_EVENT_ID } from '../../../app/ChapterSavedEvent'
 import { EditorSessionSnapshot, EditorEditResult, EditorTransactionCause, EditorOperationKind,
   EditorChangeStatsInput } from '../../../corebridge/dto/EditorDtos'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
@@ -985,6 +986,13 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       // 一次同步，这里不直接发起同步。
       if (receipt.transactionId.length > 0) {
         emitter.emit({ eventId: SYNC_DURABLE_COMMIT_EVENT_ID })
+        emitter.emit({ eventId: CHAPTER_SAVED_EVENT_ID }, { data: {
+          projectId: request.projectId,
+          volumeId: request.volumeId,
+          chapterId: request.chapterId,
+          wordCount: receipt.wordCount,
+          updatedAt: receipt.updatedAt
+        } })
       }
       // 正文已 durable：只释放本次执行时实际提交的证明事实；不能按累计 revision
       // 清空，否则并发新编辑会丢失，也不能把前驱已确认的事件重复带走。

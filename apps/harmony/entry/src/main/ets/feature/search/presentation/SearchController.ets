@@ -276,9 +276,7 @@ export class SearchController {
       this.items = []
       this.cursor = null
       this.hasMore = false
-      this.errorMessage = response.userMessage !== undefined && response.userMessage.length > 0
-        ? response.userMessage
-        : '搜索失败，请稍后重试'
+      this.errorMessage = '搜索失败，请稍后重试'
     }
 
     this.isLoading = false

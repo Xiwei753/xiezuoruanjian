@@ -65,6 +65,7 @@ target_link_libraries(writer_core_napi PUBLIC
     libace_napi.z.so
     libhilog_ndk.z.so
     librawfile.z.so
+    libohcrypto.so
     writer_core_ffi
     cxx_shared
 )
