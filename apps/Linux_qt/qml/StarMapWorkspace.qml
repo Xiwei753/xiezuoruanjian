@@ -168,7 +168,7 @@ Item {
     // Issue #1057：目录根 = Canvas 当前 route 根，换根由树自己重建，
     // Workspace 不再单独绑定初始 root.starmapId。
 
-    function revealCanvasForPlacement() {
+    function revealCanvasIfCovered() {
         // 窄窗的浮层可能遮住整张画布。只临时收起浮层，保留工具与布局偏好。
         if (canvas.interactiveWidth <= 0)
             root.compactToolDrawerOpen = false
@@ -180,7 +180,7 @@ Item {
         void targetJson
         if (!root.starmapBackendRef)
             return
-        root.revealCanvasForPlacement()
+        root.revealCanvasIfCovered()
         canvas.insertLibraryAssetAtScreen(kind, assetId)
     }
 
@@ -434,7 +434,7 @@ Item {
     function createObject(mode) {
         if (mode !== "node" && mode !== "starmap")
             return
-        root.revealCanvasForPlacement()
+        root.revealCanvasIfCovered()
         canvas.openCreateDialog(mode)
     }
 
@@ -724,6 +724,7 @@ Item {
                     canvasBackgroundColor: Kirigami.Theme.backgroundColor
                     interactiveWidth: root.compactTools && root.toolContentOpen && !root.rightPaneCollapsed
                         ? Math.max(0, Math.min(width, rightPaneContainer.x - canvasPane.x)) : width
+                    onRevealViewportRequested: root.revealCanvasIfCovered()
                     starmapId: root.starmapId
                     starmapBackendRef: root.starmapBackendRef
                     annotationProjectId: root.annotationProjectId

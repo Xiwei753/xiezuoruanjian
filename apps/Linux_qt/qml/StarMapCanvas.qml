@@ -102,6 +102,7 @@ Item {
     // Issue #982：活动画布图数据/几何可用，供全局搜索按真实就绪时机定位。
     signal sceneGeometryReady(string starmapId, string routeKey)
     signal annotationActionRequested(string action, var targetRef, string title)
+    signal revealViewportRequested()
 
     readonly property string errorMessage:
         routeError.length > 0
@@ -1787,7 +1788,8 @@ Item {
         else
             scene.selectEmbed(itemId)
 
-        applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
+        revealViewportRequested()
+        applyPan(finiteDifference(interactiveWidth / 2, finiteProduct(center.x, zoomLevel)),
                  finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
         return true
     }
