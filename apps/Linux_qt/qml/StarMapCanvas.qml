@@ -294,6 +294,13 @@ Item {
         return commitPendingNodeEditBeforeNavigation()
     }
 
+    function reportRouteResolutionFailure(result) {
+        routeError = qsTr("星图位置已不可用，请刷新目录后重试")
+        logInteraction("scene_route_failed", "scene", "", {
+            "errorCode": result && result.errorCode ? result.errorCode : ""
+        })
+    }
+
     // Core 定位当前活动画布：route 解析失败不回退到裸目标 ID。
     function applyRoute(route, resolved) {
         var normalized = normalizeRoute(route)
@@ -317,8 +324,7 @@ Item {
             routeError = ""
             currentStarmapId = res.data.currentStarmapId
         } else {
-            routeError = qsTr("解析星图导航路由失败")
-                    + ((res && res.errorCode) ? " (" + res.errorCode + ")" : "")
+            reportRouteResolutionFailure(res)
             // 根层 route 没有穿越段，退化身份就是根图；子层解析失败则不加载。
             currentStarmapId = normalized.segments.length === 0 ? normalized.rootStarmapId : ""
         }
@@ -533,8 +539,7 @@ Item {
                         route.rootStarmapId, JSON.stringify(route.segments)))
             if (!resolved || resolved.success !== true || !resolved.data
                     || !resolved.data.currentStarmapId) {
-                routeError = qsTr("解析星图导航路由失败")
-                        + ((resolved && resolved.errorCode) ? " (" + resolved.errorCode + ")" : "")
+                reportRouteResolutionFailure(resolved)
                 return false
             }
         }
@@ -1426,8 +1431,7 @@ Item {
                     instanceId))
         if (!res || res.success !== true || !res.data || !res.data.route
                 || !res.data.location || !res.data.location.currentStarmapId) {
-            routeError = qsTr("进入子星图失败")
-                    + ((res && res.errorCode) ? " (" + res.errorCode + ")" : "")
+            routeError = qsTr("无法打开这个子星图，请刷新目录后重试")
             logInteraction("scene_enter_failed", "embed", instanceId, {
                 "trigger": trigger || "",
                 "errorCode": (res && res.errorCode) ? res.errorCode : ""
@@ -1537,8 +1541,7 @@ Item {
         var pendingAnchorY = _zoomAnchorY
         var res = JSON.parse(starmapBackendRef.exit_starmap_canvas(JSON.stringify(currentRoute)))
         if (!res || res.success !== true || !res.data || !res.data.rootStarmapId) {
-            routeError = qsTr("返回父星图失败")
-                    + ((res && res.errorCode) ? " (" + res.errorCode + ")" : "")
+            routeError = qsTr("暂时无法返回父星图，请重试")
             logInteraction("scene_exit_failed", "scene", "", {
                 "errorCode": (res && res.errorCode) ? res.errorCode : ""
             })
@@ -2251,7 +2254,7 @@ Item {
     Rectangle {
         id: errorBanner
         width: parent.width - 32
-        height: 40
+        height: Math.max(40, errorBannerLabel.implicitHeight + 16)
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 16
         anchors.horizontalCenter: parent.horizontalCenter
@@ -2261,9 +2264,16 @@ Item {
         z: 100
 
         Label {
-            anchors.centerIn: parent
+            id: errorBannerLabel
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
             text: canvasArea.errorMessage
             color: _onError
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
         }
         MouseArea {
             anchors.fill: parent
