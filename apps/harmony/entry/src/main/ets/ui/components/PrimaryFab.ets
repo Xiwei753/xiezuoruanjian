@@ -1,62 +1,14 @@
 // PrimaryFab — 全局统一的「主操作」悬浮按钮（圆形 + 号），固定在内容流右下角。
 //
-// 三个页面共用同一个组件：作品页（新建作品）、工作区页（新建卷）、星图页（新建星图）。
-// 之前三处各自写 Button，背景色一个没设（系统蓝）、一个写死 themeConfig.colors.primary（纯黑），
-// 才出现「作品页和星图页加号颜色不一样」。统一到这里以后配色只有一份。
-//
-// Issue #905：本组件维持**内容流右下角独立主操作按钮**的原始设计位置，不做后退。
-//   #888 给内容流 Button 挂 .systemMaterial() 被系统拒绝，真机日志：
-//   `Material inactive: out of scope. Use component in navigation title bar or Tabbar.`。
-//   华为《开启沉浸光感》的公开生效范围只有 Navigation/NavDestination 标题栏与合规底部
-//   TabBar，内容流右下角 FAB 不在范围内；换外层容器、改 modifier 顺序都不能解锁材质。
-//   第二~五轮试过的「把 + 搬到 HDS 底部 MiniBar 承载光感」分支已按复核意见整体撤销：
-//   不得为了拿不到的原生材质改变用户确定的按钮位置。
-//
-// 「拿不到沉浸材质」只否掉了 systemMaterial 这一条路，不等于内容流里没有任何可用的
-// 模糊或光影能力。官方把通用背景模糊（backgroundBlurStyle / backgroundEffect）列为
-// **独立**接口，与沉浸材质是否 active 无关；HDS 另有独立的按压视效入口
-// hdsEffect.HdsEffectBuilder().pressShadow()。所以本轮恢复的是：
-//   可透视毛玻璃：backgroundColor 取透明 + backgroundBlurStyle(BlurStyle.Thin)
-//     —— 与底栏 barBackgroundBlurStyle 是同一套通用模糊（后者是 Tabs 对它的封装）。
-//     纯实心底色会把模糊整个挡住，所以「透明底色」和「模糊」必须配套，不能只加一行 blur。
-//   按压视效：pressShadow（见 build 里的 .visualEffect）。
-//   两者都是**真实可用的普通能力**，但不是沉浸材质那种跟手追光：普通毛玻璃 ≠ IMMERSIVE，
-//   不要写成已补回华为沉浸光感；该项在 #905 仍按未完成保留。
-//
-// 玻璃表面（Issue #937 重做）：毛玻璃主体之外补纯绘制装饰，所有装饰层 hitTestBehavior(None)，
-// 唯一可点击的仍然只有 Button。Stack 后声明的子节点画在上层，所以「+」符号从 Button 内部拆出，
-// 作为根 Stack 最后一层画在所有玻璃装饰之上（符号只显示、不抢点击）：
-//   体积感表面层：极低不透明度的系统色圆形，让浅色/深色/纯色背景下都有稳定可见的玻璃体积感，
-//     不构成实心底色、不遮毛玻璃。
-//   圆环边缘高光层：独立 Canvas 在圆周描 1vp 圆环，描边颜色用 conic 渐变按角度分配亮度——
-//     高光峰值方向与强度由 lightDirectionTurns / lightIntensity 入参驱动，沿圆周向两侧衰减，
-//     其余位置保留很轻的基础轮廓，高光与基础轮廓是同一套环形视觉；不再把整颗圆盘铺径向渐变冒充描边。
-//     没有外部光源时用静态约定默认值（左上），只能叫玻璃光泽；有真实光源时才由调用方换算成方向/强度。
-//   #905 第八轮那层 BlendMode.DIFFERENCE 反色描边环已删除：它只对描边正下方的本地像素做差值
-//   混合，没有方向与衰减，做不出按光源位置分布的亮暗分区；不留旧圈叠加，避免多套边框。
-//
-// 按压视效取 PressShadowType.BLEND_WHITE（15% 白叠加），不用官方示例里的 BLEND_GRADIENT：
-//   BLEND_GRADIENT 按定义是「中心 85% 白 → 边缘 100% 白」的整面叠白，本仓库在真机上量到
-//   整颗刷白、深色底上白色 + 号消失。按压高光必须让「+」仍看得清，所以取较轻的一档。
-//   两者都是同一个官方枚举里的档位，如需换回改这一行即可。
-//
-// 动态受光与静态玻璃高光分开记录：
-//   受光输入机制已建——lightDirectionTurns / lightIntensity 经 @Monitor 驱动 drawEdgeRing 清理并
-//   重画同一个 Canvas（不重建组件、不整页重绘）；方向/强度来自真实邻近光源时才由调用方换算传入。
-//   当前三个页面附近没有可确定真实坐标与强度的发光组件（HDS 底栏选中高亮是内部渲染、不可测，
-//   也不假称它自动传给内容层按钮），所以保持静态默认值，外观即静态玻璃高光。
-//   官方 hdsEffect.pointLight 需要显式光源节点与受光节点配对，而它在 API 26 SDK 元数据里是
-//   非公开接口（publicApi 为空）；本仓库真机记录显示 ArkTS 侧可构造、能力检查通过，
-//   但 native 对所有传法一律回 `HDS_hdsbase: [42]Wrong argument type. int32 expected.`
-//   （最终定位见 platform/API_MATRIX.md 的 #937 取证记录）。按能力边界不接入，也不再提交
-//   试验性调用；没有具体可配对光源时，不凭空新增永久发光节点假扮环境反射。
-//   systemMaterial 的自动采样沉浸材质在内容流 FAB 上仍被官方范围拒绝（见上文 #888 记录）。
-//
-// 手势：按住时锁住底栏的横向滑动切页，避免按住加号横向拖动时页面被带走。
-// 锁的实现见 app/navigation/PrimaryTabGestureLock.ets。
+// 右下角（或握姿确定的左下角）位置和业务动作由调用方决定。
+// 普通内容区 Button 的 systemMaterial 曾在实机被判定 out of scope (#888、#905)。
+// API26+ 支持设备按华为《沉浸阅读》用 Toggle(Button) 承载浮层材质；
+// Toggle 不承担业务点击，只由内部 Button 执行创建。低版本/不支持设备保留 #937 的玻璃效果。
+// 按住时锁住底栏的横向滑动切页，拖过阈值则不触发创建。
 
 import { hdsEffect } from '@kit.UIDesignKit'
 import { PRIMARY_FAB_SIZE_VP } from '../theme/LayoutTokens'
+import { HarmonyMaterialService } from '../../platform/material/HarmonyMaterialService'
 import { PrimaryTabGestureLock } from '../../app/navigation/PrimaryTabGestureLock'
 import { HarmonyDiagnosticEvents, DiagnosticField } from '../../platform/diagnostics/HarmonyDiagnosticEvents'
 
@@ -81,6 +33,8 @@ export struct PrimaryFab {
   @Local downY: number = 0
   /** 按压视效档位：按下点亮，抬起/取消熄灭（默认 NONE 即无按压光） */
   @Local pressShadowType: hdsEffect.PressShadowType = hdsEffect.PressShadowType.NONE
+  private readonly immersiveMaterial = HarmonyMaterialService.getInstance().floatingMaterial()
+  @Local private carrierOn: boolean = false
   /** 上一次记录的实测尺寸（vp），用于只在真实尺寸变化时上报几何事件 */
   private lastGeometryWidth: number = -1
   private lastGeometryHeight: number = -1
@@ -104,7 +58,7 @@ export struct PrimaryFab {
   aboutToAppear(): void {
     const fields: DiagnosticField[] = [
       { key: 'source', value: 'content_fab' },
-      { key: 'visualStyle', value: 'blur_thin_ring_edge_press_shadow' }
+      { key: 'visualStyle', value: this.immersiveMaterial ? 'immersive_toggle_requested' : 'blur_thin_ring_edge_press_shadow' }
     ]
     HarmonyDiagnosticEvents.record('Info', 'App', 'ui.fab_mounted', 'PrimaryFab', fields)
   }
@@ -132,12 +86,14 @@ export struct PrimaryFab {
       this.dragged = false
       this.downX = touch.x
       this.downY = touch.y
-      this.pressShadowType = hdsEffect.PressShadowType.BLEND_WHITE
+      if (!this.immersiveMaterial) {
+        this.pressShadowType = hdsEffect.PressShadowType.BLEND_WHITE
+      }
       PrimaryTabGestureLock.getInstance().setLocked(true)
       // Issue #911：按压进入预期状态（点亮 BLEND_WHITE）。Move 不记录。
       const downFields: DiagnosticField[] = [
         { key: 'state', value: 'down' },
-        { key: 'effect', value: 'blend_white' }
+        { key: 'effect', value: this.immersiveMaterial ? 'immersive_material_requested' : 'blend_white' }
       ]
       HarmonyDiagnosticEvents.record('Info', 'App', 'ui.fab_press_state', 'PrimaryFab', downFields)
       event.stopPropagation()
@@ -222,7 +178,46 @@ export struct PrimaryFab {
     ctx.stroke()
   }
 
-  build() {
+  @Builder
+  private PlusGlyph() {
+    SymbolGlyph($r('sys.symbol.plus'))
+      .fontSize(28)
+      .fontColor([$r('sys.color.icon_primary')])
+      .hitTestBehavior(HitTestMode.None)
+      .accessibilityLevel('no')
+  }
+
+  @Builder
+  private ImmersiveButton() {
+    // 与华为浮层工具栏示例相同：真实操作控件位于 Toggle 里面，避免同级透明覆盖层拦截材质触摸。
+    Toggle({ type: ToggleType.Button, isOn: $$this.carrierOn }) {
+      Button({ type: ButtonType.Circle, stateEffect: false }) {
+        this.PlusGlyph()
+      }
+      .width(PRIMARY_FAB_SIZE_VP)
+      .height(PRIMARY_FAB_SIZE_VP)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText($r('app.string.click_to_create'))
+      .onClick(() => { this.handleClick() })
+    }
+    .width(PRIMARY_FAB_SIZE_VP)
+    .height(PRIMARY_FAB_SIZE_VP)
+    .padding(0)
+    .borderRadius(PRIMARY_FAB_SIZE_VP / 2)
+    .selectedColor(Color.Transparent)
+    .systemMaterial(this.immersiveMaterial)
+    .accessibilityLevel('no')
+    .onChange((isOn: boolean) => {
+      if (isOn) {
+        this.carrierOn = false
+      }
+    })
+    // 触摸冒泡至材质载体后再锁切页，不在子 Button 截断按压。
+    .onTouch((event: TouchEvent) => { this.handleTouch(event) })
+  }
+
+  @Builder
+  private GlassFallback() {
     // 绘制顺序（Stack 后声明者在上）：毛玻璃 Button（唯一可点击）→ 体积感表面层 →
     // 圆环边缘高光层 →「+」符号（最上层，不受任何玻璃装饰层覆盖）。
     // stateEffect 置 false：按压反馈交给 pressShadow，避免系统内建按压态与它互相叠加。
@@ -242,6 +237,7 @@ export struct PrimaryFab {
             .buildEffect()
         )
         .onTouch((event: TouchEvent) => { this.handleTouch(event) })
+        .accessibilityText($r('app.string.click_to_create'))
         .onClick(() => { this.handleClick() })
 
       // 体积感表面层：极低不透明度系统色，让浅/深/纯色背景下都有稳定可见的玻璃体积感；
@@ -266,10 +262,17 @@ export struct PrimaryFab {
 
       // 「+」符号最后画：位于所有玻璃装饰层之上，只显示不抢点击。
       // 保持原字号与系统自适应颜色；点击/按压仍只由下面的 Button 处理。
-      SymbolGlyph($r('sys.symbol.plus'))
-        .fontSize(28)
-        .fontColor([$r('sys.color.icon_primary')])
-        .hitTestBehavior(HitTestMode.None)
+      this.PlusGlyph()
+    }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.immersiveMaterial) {
+        this.ImmersiveButton()
+      } else {
+        this.GlassFallback()
+      }
     }
     .width(PRIMARY_FAB_SIZE_VP)
     .height(PRIMARY_FAB_SIZE_VP)

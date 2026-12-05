@@ -59,7 +59,7 @@ DLP 防窥只随 `privacy_acl` 分发，设备 API 版本与签名 ACL 互不替
 
 - HDS 导航和悬浮页签在本项目从 API23 启用；更早版本使用普通导航与页签。HDS 的 `stackBuilder` 必须调用 `@Builder`，且不会为系统返回按钮自动预留空间。
 - API26 的 `uiMaterial.ImmersiveMaterial` 要求设备支持，适用于合规的导航标题栏和底部页签；真机在普通页面内容区会报告 `Material inactive: out of scope`。标题栏自绘区域需要通过通用 `systemMaterial` 挂载，且背景、描边、阴影不应覆盖材质层。
-- 内容区域的 `PrimaryFab` 使用普通玻璃视觉与系统按压效果，不宣称具备原生实时追光。[Issue #937](https://github.com/Xiwei753/xiezuoruanjian/issues/937) 记录了 `hdsEffect.pointLight` 的 SDK 与实机取证；它不属于公开 API，使用 `pressShadow` 等公开能力。
+- 内容区域的 `PrimaryFab` 按[华为《沉浸阅读》浮层实践](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-immersive-reading/)使用 `ToggleType.Button` 承载 API26+ 沉浸材质，位置和创建动作不变：内部普通 Button 是唯一业务按钮，低版本或设备不支持时继续使用普通毛玻璃与按压效果。Pocket 2 窄屏测试中，按压左右两侧分别点亮对应一侧；工作区新建卷、主页新建作品及星图列表新建操作正常。[Issue #937](https://github.com/Xiwei753/xiezuoruanjian/issues/937) 记录了当时目标 SDK 上 `hdsEffect.pointLight` 的可用性与实机取证；这里不依赖它。
 
 ## 诊断目录
 
