@@ -572,19 +572,26 @@ pub struct StarMapReference {
 
 /// 判断路径是否穿越或落在 `target_starmap_id`。
 ///
-/// 用 `resolve_target` 返回的 `traversed_starmap_ids` 判断目标星图是否在
-/// 路径的穿越链中（含起点和终点图）。这是删除保护的唯一真实依据——
-/// 任何经过目标星图的路径都构成引用，删除目标星图会破坏该路径的可达性。
-///
-/// **Fail-safe**：resolver 出错时返回 `Err`，而不是静默返回 `false`。
-/// 删除保护宁可拒绝删除也不能因为 resolver 故障而漏掉真实引用。
+/// 引用范围由起点和实际穿越的画布决定，不需要读取终点节点或锚点。
+/// 一旦无法读取必要的 Embed/Portal 路径段，扫描仍需拒绝删除。
 /// 引用扫描场景已 flush，传空 overlays 的 context（从磁盘读取）。
 fn target_path_references_starmap(
     context: &crate::starmap::graph::resolve::GraphResolverContext,
     path: &crate::starmap::types::reference::StarMapTargetPath,
     target_starmap_id: &str,
 ) -> Result<bool> {
-    match crate::starmap::graph::resolve::resolve_target(context, path) {
+    if path.starmap_id == target_starmap_id {
+        return Ok(true);
+    }
+    if path.segments.is_empty() {
+        return Ok(false);
+    }
+    let canvas_path = crate::starmap::types::reference::StarMapTargetPath {
+        starmap_id: path.starmap_id.clone(),
+        segments: path.segments.clone(),
+        target: crate::starmap::semantic::StarMapTargetDetail::Starmap,
+    };
+    match crate::starmap::graph::resolve::resolve_target(context, &canvas_path) {
         Ok(resolved) => Ok(resolved
             .traversed_starmap_ids
             .iter()
@@ -614,13 +621,27 @@ pub fn find_starmap_references(
         crate::starmap::graph::resolve::GraphResolverContext::new_disk_only(app_data_root);
 
     for id in &idx.starmap_ids {
-        let host_meta = load_starmap_meta(app_data_root, id)?;
+        let scan_error = |endpoint: &str, object_id: &str, error: crate::error::Error| {
+            log::warn!(
+                "StarMap reference scan failed: target={target_starmap_id}, owner={id}, endpoint={endpoint}, object={object_id}: {error}"
+            );
+            crate::error::Error::Other(
+                "有一处星图引用无法读取，暂时无法确认删除是否会影响其他星图。".to_owned(),
+            )
+        };
+        let host_meta = load_starmap_meta(app_data_root, id)
+            .map_err(|error| scan_error("map.meta", id, error))?;
         let mut store = crate::starmap::store::StarMapStore::new(app_data_root, id);
-        // 引用扫描必须基于完整加载的图。任一 host 星图加载失败就返回 Err，
-        // 不允许在引用扫描不完整时继续删除（否则会漏掉真实引用导致误删）。
-        store.load_full()?;
+        // 引用扫描必须基于完整加载的图，否则无法确认是否有外部引用。
+        store.load_full().map_err(|error| scan_error("map.graph", id, error))?;
 
         let graph = store.to_starmap_graph();
+        let references_target = |endpoint: &str,
+                                 object_id: &str,
+                                 path: &types::reference::StarMapTargetPath| {
+            target_path_references_starmap(&context, path, target_starmap_id)
+                .map_err(|error| scan_error(endpoint, object_id, error))
+        };
         // 1. Check embeds — target_starmap_id 和 host_path 都可能引用目标星图
         for embed in &graph.embeds {
             if embed.target_starmap_id == target_starmap_id {
@@ -633,7 +654,7 @@ pub fn find_starmap_references(
                 });
             }
             // Embed 的 host_path 也可能穿越或落在目标星图
-            if target_path_references_starmap(&context, &embed.host_path, target_starmap_id)? {
+            if references_target("embed.hostPath", &embed.instance_id, &embed.host_path)? {
                 refs.push(StarMapReference {
                     host_starmap_id: id.clone(),
                     host_title: host_meta.title.clone(),
@@ -646,7 +667,7 @@ pub fn find_starmap_references(
 
         // 2. Check links — source 和 target 都可能引用目标星图
         for link in &graph.links {
-            if target_path_references_starmap(&context, &link.source, target_starmap_id)? {
+            if references_target("link.source", &link.link_id, &link.source)? {
                 refs.push(StarMapReference {
                     host_starmap_id: id.clone(),
                     host_title: host_meta.title.clone(),
@@ -655,7 +676,7 @@ pub fn find_starmap_references(
                     target_starmap_id: target_starmap_id.to_string(),
                 });
             }
-            if target_path_references_starmap(&context, &link.target, target_starmap_id)? {
+            if references_target("link.target", &link.link_id, &link.target)? {
                 refs.push(StarMapReference {
                     host_starmap_id: id.clone(),
                     host_title: host_meta.title.clone(),
@@ -668,8 +689,8 @@ pub fn find_starmap_references(
 
         // 3. Check edges
         for edge in &graph.edges {
-            let matches = target_path_references_starmap(&context, &edge.from, target_starmap_id)?
-                || target_path_references_starmap(&context, &edge.to, target_starmap_id)?;
+            let matches = references_target("edge.from", &edge.id, &edge.from)?
+                || references_target("edge.to", &edge.id, &edge.to)?;
 
             if matches {
                 refs.push(StarMapReference {
