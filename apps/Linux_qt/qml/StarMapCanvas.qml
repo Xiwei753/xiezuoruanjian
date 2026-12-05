@@ -1881,7 +1881,10 @@ Item {
         else
             scene.selectEmbed(itemId)
 
-        revealViewportRequested(1)
+        // 工具浮层若只剩一条边，居中仍看不见对象。以当前倍率的对象宽度
+        // 请求可见空间；空间够用时保留工具面板。
+        var focusWidth = kind === "edge" ? 1 : finiteProduct(item.width, zoomLevel)
+        revealViewportRequested(Math.min(width, Math.max(1, focusWidth)))
         applyPan(finiteDifference(interactiveWidth / 2, finiteProduct(center.x, zoomLevel)),
                  finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
         resetZoomRound()
