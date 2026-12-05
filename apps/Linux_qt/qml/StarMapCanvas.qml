@@ -574,7 +574,7 @@ Item {
             cachedCamera = null
             storeEntryContext(targetKey, null)
         }
-        applyCamera(cachedCamera ? cachedCamera : defaultCamera())
+        applyCamera(cachedCamera ? cameraForViewport(cachedCamera) : defaultCamera())
         resetZoomRound()
         storeCamera(targetKey, cameraSnapshot())
         visualFocusChanged()
@@ -596,8 +596,16 @@ Item {
         for (var k in cameraStack)
             next[k] = cameraStack[k]
         // 入口路径可保持不变而改指其他图；镜头属于原先那张画布。
-        next[key] = { starmapId: currentStarmapId, zoom: cam.zoom, panX: cam.panX, panY: cam.panY }
+        next[key] = { starmapId: currentStarmapId, zoom: cam.zoom, panX: cam.panX, panY: cam.panY,
+                      viewWidth: interactiveWidth, viewHeight: height }
         cameraStack = next
+    }
+
+    // 窗口或工具栏改变可用尺寸后，恢复之前看到的世界中心，而不是旧屏幕坐标。
+    function cameraForViewport(cam) {
+        return { zoom: cam.zoom,
+                 panX: finiteSum(cam.panX, (interactiveWidth - cam.viewWidth) / 2),
+                 panY: finiteSum(cam.panY, (height - cam.viewHeight) / 2) }
     }
 
     function storeEntryContext(key, ctx) {
@@ -1106,7 +1114,7 @@ Item {
         if (saved && context && saved.starmapId !== context.childStarmapId)
             saved = null
         if (saved && saved.zoom > 0)
-            return { zoom: saved.zoom, panX: saved.panX, panY: saved.panY }
+            return cameraForViewport(saved)
         var zoom = 1.0
         var cx = context ? context.boundsCenterX : 0
         var cy = context ? context.boundsCenterY : 0
@@ -1565,7 +1573,7 @@ Item {
         if (!continuous || !hasEntryGeometry) {
             var cam = cameraStack[parentKey]
             parentTargetCam = cam && cam.starmapId === parent.result.data.currentStarmapId
-                    ? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY } : defaultCamera()
+                    ? cameraForViewport(cam) : defaultCamera()
         } else if (childPendingZoom > 0
                    && Math.abs(childPendingZoom - childZoom) > 1e-9 * childZoom) {
             var pendingCam = anchoredCameraAt(childPendingZoom, pendingAnchorX, pendingAnchorY)

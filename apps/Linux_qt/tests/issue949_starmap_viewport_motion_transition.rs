@@ -837,7 +837,7 @@ fn enter_transition_moves_from_entry_preview_to_the_readable_camera() {
     assert!(
         readable.contains("var saved = childKey ? cameraStack[childKey] : null")
             && readable.contains("if (saved && saved.zoom > 0)")
-            && readable.contains("return { zoom: saved.zoom, panX: saved.panX, panY: saved.panY }"),
+            && readable.contains("return cameraForViewport(saved)"),
         "可读镜头必须优先沿用该子图已有的合法镜头，实际窗口:\n{readable}"
     );
     assert!(
@@ -885,7 +885,7 @@ fn exits_connect_from_the_currently_displayed_frame() {
             && exit.contains(
                 "parentTargetCam = cam && cam.starmapId === parent.result.data.currentStarmapId"
             )
-            && exit.contains("? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }")
+            && exit.contains("? cameraForViewport(cam)")
             && exit.contains(": defaultCamera()"),
         "没有未完成滚轮目标时滚轮出场目标 = 反推帧本身（零跳变）；按钮出场目标 = cameraStack \
          保存的同一张图的父镜头；有未完成目标时见 layer_switch_carries 守卫，实际窗口:\n{exit}"
@@ -1371,4 +1371,17 @@ fn motion_frames_rerun_crossing_checks_only_after_wheel_retarget() {
         2,
         "新一次演出（_begin）与 cancel() 都必须复位标记，防止同一条演出重复判定自己"
     );
+}
+
+#[test]
+fn saved_camera_keeps_the_world_center_after_viewport_resize() {
+    let canvas = read_src(CANVAS);
+    let store = qml_block(&canvas, "function storeCamera(");
+    let restore = qml_block(&canvas, "function cameraForViewport(");
+    let directory = qml_block(&canvas, "function navigateToTreeRoute(");
+    assert!(store.contains("viewWidth: interactiveWidth, viewHeight: height"));
+    assert!(restore.contains("zoom: cam.zoom"));
+    assert!(restore.contains("cam.panX, (interactiveWidth - cam.viewWidth) / 2"));
+    assert!(restore.contains("cam.panY, (height - cam.viewHeight) / 2"));
+    assert!(directory.contains("cameraForViewport(cachedCamera)"));
 }
