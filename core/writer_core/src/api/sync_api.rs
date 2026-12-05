@@ -1334,7 +1334,9 @@ impl WriterCoreApi {
         &self,
         no_change_targets: Vec<crate::sync::types::TargetSyncResult>,
     ) -> FullSyncResultDto {
-        let mut result = self.core_write().finalize_full_sync(no_change_targets, None, false);
+        let mut result = self
+            .core_write()
+            .finalize_full_sync(no_change_targets, None, false, false);
         result.targets.clear();
         result.into()
     }
@@ -2610,19 +2612,19 @@ impl WriterCoreApi {
             None
         };
         let deletions_confirmed = publish_succeeded && publish_ack_unsettled == 0;
+        let local_content_changed = !all_committed_paths.is_empty();
         let result = {
             let core = self.core_write();
-            core.finalize_full_sync(all_targets, round_phase_failure, deletions_confirmed)
+            core.finalize_full_sync(
+                all_targets,
+                round_phase_failure,
+                deletions_confirmed,
+                local_content_changed,
+            )
         };
 
-        let all_paths = all_committed_paths;
-
-        // 用 commit 阶段返回的 committed_paths
-        // 精确 stage，替代全量 &[] 扫描。committed_paths 是 workspace-relative paths。
-        // 空 committed_paths 不触发全量扫描（record_workspace_paths_history
-        // 空 paths 直接返回空结果）。
-        let local_content_changed = !all_paths.is_empty();
-        self.record_workspace_paths_history(&all_paths, "full_sync_commit");
+        // 按 commit 返回的 workspace-relative 路径精确 stage，空列表不扫描。
+        self.record_workspace_paths_history(&all_committed_paths, "full_sync_commit");
 
         // 远端发布失败：把失败注入终态，平台与 checkpoint 都按失败处理，
         // 但已提交的本地结果、history 与索引失效照常收口（复审 #2、#3）。

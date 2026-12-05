@@ -19,14 +19,16 @@ impl crate::facade::WriterCore {
     /// - generation GC 失败传播
     /// - `cleanup_completed_deleted_targets`：清理 pending deleted
     /// - `FullSyncState` 持久化
-    /// - `rebuild_search_index`
+    /// - 成功且有本地对象提交时重建搜索索引
     ///
-    /// 返回本轮的聚合结果；本地对象提交已在逐 target 阶段完成。
+    /// 返回本轮的聚合结果；`local_content_changed` 来自逐 target 提交实际
+    /// 记录的本地路径（包括删除），不受上传成功与否影响。
     pub fn finalize_full_sync(
         &self,
         targets: Vec<crate::sync::types::TargetSyncResult>,
         round_phase_failure: Option<RoundPhaseFailure>,
         deletions_confirmed: bool,
+        local_content_changed: bool,
     ) -> crate::sync::types::FullSyncResult {
         let mut result = crate::sync::full_sync::aggregate_full_sync_result(targets);
 
@@ -75,10 +77,12 @@ impl crate::facade::WriterCore {
             );
         }
 
-        if matches!(
-            result.overall_status,
-            crate::sync::SyncStatus::Success | crate::sync::SyncStatus::LatestWinsApplied
-        ) {
+        if local_content_changed
+            && matches!(
+                result.overall_status,
+                crate::sync::SyncStatus::Success | crate::sync::SyncStatus::LatestWinsApplied
+            )
+        {
             if let Err(e) = self.rebuild_search_index(None) {
                 log::warn!("Failed to rebuild search index after full sync: {e}");
             }
