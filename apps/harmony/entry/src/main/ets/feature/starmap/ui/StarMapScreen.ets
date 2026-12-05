@@ -1058,7 +1058,7 @@ export struct StarMapScreen {
       x: this.cameraWidthCenter(),
       y: this.cameraHeightCenter()
     }
-    const result = target.kind === 'starmap'
+    const result = target.kind === 'starMap'
       ? await this.bridge.addStarMapReference(this.starmapId, target.assetId, position)
       : await this.bridge.addStarMapNodeReference(this.starmapId, target.assetId, position)
     if (result.success) {
@@ -1071,7 +1071,7 @@ export struct StarMapScreen {
 
   /** 单击库条目：星图进入原画布；节点定位当前画布中的引用或首个引用位置。 */
   private async openLibraryAsset(target: StarMapAssetRef, title: string): Promise<void> {
-    if (target.kind === 'starmap') {
+    if (target.kind === 'starMap') {
       await this.openLibraryStarmap(target.assetId)
       return
     }

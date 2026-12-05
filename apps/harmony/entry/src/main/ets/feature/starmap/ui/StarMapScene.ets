@@ -1945,6 +1945,8 @@ private refitAfterContentAdded(): void {
       )
       if (this.graph) {
         this.graph = {
+          assetBindings: this.graph.assetBindings,
+          packageRevision: this.graph.packageRevision,
           schemaVersion: this.graph.schemaVersion,
           starmapId: this.graph.starmapId,
           nodes: this.graph.nodes,
@@ -1994,6 +1996,8 @@ private refitAfterContentAdded(): void {
       const graphAfter: StarMapGraph | null = this.graph
       if (updated !== undefined && graphAfter !== null) {
         this.graph = {
+          assetBindings: graphAfter.assetBindings,
+          packageRevision: graphAfter.packageRevision,
           schemaVersion: graphAfter.schemaVersion,
           starmapId: graphAfter.starmapId,
           nodes: graphAfter.nodes.map((item: StarMapNode) => item.id === nodeId ? updated : item),
@@ -2282,6 +2286,8 @@ private refitAfterContentAdded(): void {
       return item
     })
     this.graph = {
+      assetBindings: currentGraph.assetBindings,
+      packageRevision: currentGraph.packageRevision,
       schemaVersion: currentGraph.schemaVersion,
       starmapId: currentGraph.starmapId,
       nodes: syncedNodes,
@@ -2353,6 +2359,8 @@ private refitAfterContentAdded(): void {
       this.noteStarMapActivity()
       if (this.graph) {
         this.graph = {
+          assetBindings: this.graph.assetBindings,
+          packageRevision: this.graph.packageRevision,
           schemaVersion: this.graph.schemaVersion,
           starmapId: this.graph.starmapId,
           nodes: [...this.graph.nodes, result.data],
@@ -2405,6 +2413,8 @@ private refitAfterContentAdded(): void {
       this.noteStarMapActivity()
       if (this.graph) {
         this.graph = {
+          assetBindings: this.graph.assetBindings,
+          packageRevision: this.graph.packageRevision,
           schemaVersion: this.graph.schemaVersion,
           starmapId: this.graph.starmapId,
           nodes: this.graph.nodes,

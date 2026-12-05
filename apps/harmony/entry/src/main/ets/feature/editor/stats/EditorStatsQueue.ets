@@ -250,7 +250,7 @@ export class EditorStatsQueue {
 
   /** Issue #981：实测写作片段与编辑字数事件进入同一串行队列，稳定 eventId 由平台预先固定。 */
   enqueueActivitySegment(segment: WritingActivitySegmentInput): void {
-    if (segment.sessionId.length === 0 || segment.chapterId.length === 0) {
+    if (segment.sessionId.length === 0 || (segment.chapterId ?? '').length === 0) {
       return
     }
     this.statsWriter.enqueueActivitySegment(segment)

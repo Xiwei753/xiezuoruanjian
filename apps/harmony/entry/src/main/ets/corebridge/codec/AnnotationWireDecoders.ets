@@ -4,6 +4,9 @@
 // 不要手改生成块；改 Rust DTO 后运行：
 //   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
 
+// 手写解码器依赖。
+import { decodeStarMapTargetPath } from './StarMapWireDecoders'
+
 // <wire-generated>
 // 本块由 tools/bridge_codegen 从 Rust serde DTO 的 Schemars 序列化契约生成。
 // 不要手改 decoder：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
@@ -337,10 +340,6 @@ export function decodeChapterAnnotations(data: Object): DecodeResult<ChapterAnno
 }
 
 // </wire-generated>
-
-// 手写区显式依赖：生成块已 import 共享 helper 与本文件 DTO 类型，
-// 这里只补跨文件的 path decoder。
-import { decodeStarMapTargetPath } from './StarMapWireDecoders'
 
 // #1060：Core 把共享素材与画布实例拆成不同种类，旧记录名（starMapNode /
 // starMapEmbed）在 Core 反序列化时已归一化，这里同样归一化，避免 UI 两套判断。

@@ -1,7 +1,7 @@
 import nativeModule from 'libwriter_core.so'
 import { ResultEnvelope, ChangedEntity, NativeWireEnvelope, ChapterLocation } from '../dto/ResultEnvelope'
 import { DecodeResult } from '../codec/WireDecodeSupport'
-import { decodeChangedEntity, decodeChapterLocation } from '../codec/ResultEnvelopeWireDecoders'
+import { decodeChangedEntity, decodeChapterLocation, decodeVolumeLocation } from '../codec/ResultEnvelopeWireDecoders'
 import { NativeCoreExports } from './NativeCoreExports.generated'
 
 // Issue #1073：resolveChapterLocation 不再把失败原因吞成 null。

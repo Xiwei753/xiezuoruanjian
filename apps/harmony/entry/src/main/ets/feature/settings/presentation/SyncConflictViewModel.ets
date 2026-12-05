@@ -21,6 +21,10 @@ import { ActiveWritingSessionRegistry, SyncBarrierScope, SyncPreflightError, SYN
 import { StarMapSyncBarrier } from '../../starmap/platform/StarMapSyncBarrier'
 import { PeerObjectCommitResult } from '../../../platform/peer/PeerObjectStore'
 
+interface PeerConflictResolution {
+  resolved: ResultEnvelope<boolean> | null
+}
+
 const TAG = 'SyncConflictViewModel'
 const DOMAIN = 0x0000
 
@@ -487,14 +491,16 @@ export class SyncConflictViewModel {
     if (item.targetKind !== 'peer_app' || !item.path.startsWith('starmaps/')) {
       return this.resolveTakeRemoteWithinActiveSession(item)
     }
-    let resolved: ResultEnvelope<boolean> | null = null
+    const resolution: PeerConflictResolution = { resolved: null }
     const fullPath: string = `app/${item.path}`
     const barrier: PeerObjectCommitResult = await StarMapSyncBarrier.getInstance().withSyncBarrier(
       [fullPath], async (): Promise<PeerObjectCommitResult> => {
-        resolved = await this.resolveTakeRemoteWithinActiveSession(item)
+        const resolved = await this.resolveTakeRemoteWithinActiveSession(item)
+        resolution.resolved = resolved
         return { success: resolved.success, applied: resolved.success && resolved.data === true ? 1 : 0,
           conflicts: 0, message: resolved.errorCode ?? '' }
       })
+    const resolved = resolution.resolved
     if (!barrier.success && resolved !== null && resolved.success) {
       this.resolveNoticeCode = 'SYNC_CONFLICT'
       return { success: false, errorCode: 'SYNC_CONFLICT', rawError: barrier.message }

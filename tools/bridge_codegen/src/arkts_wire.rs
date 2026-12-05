@@ -432,6 +432,9 @@ fn render_dto_file(plan: &Plan, file: &str) -> Result<String, String> {
     }
 
     for item in &items {
+        if item.decoder == "manual" {
+            continue;
+        }
         out.push('\n');
         out.push_str(&render_type(item, plan)?);
         out.push('\n');
@@ -505,7 +508,7 @@ fn render_enum(item: &PlanType, _plan: &Plan) -> Result<String, String> {
     if item.file == "EditorDtos.ets" {
         let mut out = format!("export enum {} {{\n", item.arkts);
         for value in values {
-            writeln!(out, "  {} = {}", pascal_ident(&value), literal(&value))
+            writeln!(out, "  {} = {},", pascal_ident(&value), literal(&value))
                 .expect("写入 String 不会失败");
         }
         out.push_str("}\n");
@@ -909,6 +912,12 @@ fn render_decoder(item: &PlanType, plan: &Plan) -> Result<String, String> {
 
     let mut body = String::new();
     let mut assignments = Vec::new();
+    // 字段 value 已被解码局部变量占用，例如 WritingStatsRecord.value。
+    let output = if props.contains_key("value") {
+        "__wireDecoded"
+    } else {
+        "value"
+    };
     for (name, schema) in props {
         let optional = !required.contains(name);
         let expr = emit_field(item, plan, name, schema, optional, &mut body)?;
@@ -931,12 +940,12 @@ fn render_decoder(item: &PlanType, plan: &Plan) -> Result<String, String> {
     out.push_str(&body);
     writeln!(
         out,
-        "  const value: {} = {{ {} }}",
+        "  const {output}: {} = {{ {} }}",
         item.arkts,
         assignments.join(", ")
     )
     .expect("写入 String 不会失败");
-    writeln!(out, "  return ok<{}>(value)", item.arkts).expect("写入 String 不会失败");
+    writeln!(out, "  return ok<{}>({output})", item.arkts).expect("写入 String 不会失败");
     out.push_str("}\n");
     Ok(out)
 }
@@ -1062,7 +1071,7 @@ fn emit_object_value(
     } else if nullable {
         writeln!(
             body,
-            "  const {raw_var} = nullObj(data, '{name}')\n  if (!{raw_var}.ok) {{ return err<{}>(`{path}: ${{{raw_var}.error ?? 'invalid'}}`) }}\n  let {value_var}: {ty} | null = null\n  if ({raw_var}.value !== null) {{\n    const {name}Decoded = {}({raw_var}.value)\n    if (!{name}Decoded.ok || {name}Decoded.value === undefined) {{ return err<{}>(`{path}: ${{{name}Decoded.error ?? 'decode failed'}}`) }}\n    {value_var} = {name}Decoded.value\n  }}",
+            "  const {raw_var} = nullObj(data, '{name}')\n  if (!{raw_var}.ok) {{ return err<{}>(`{path}: ${{{raw_var}.error ?? 'invalid'}}`) }}\n  let {value_var}: {ty} | null = null\n  if ({raw_var}.value !== null && {raw_var}.value !== undefined) {{\n    const {name}Decoded = {}({raw_var}.value)\n    if (!{name}Decoded.ok || {name}Decoded.value === undefined) {{ return err<{}>(`{path}: ${{{name}Decoded.error ?? 'decode failed'}}`) }}\n    {value_var} = {name}Decoded.value\n  }}",
             owner.arkts, decoder_name(&ty), owner.arkts
         )
         .expect("写入 String 不会失败");

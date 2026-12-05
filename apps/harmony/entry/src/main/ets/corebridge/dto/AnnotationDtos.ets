@@ -69,15 +69,6 @@ export interface AnnotationObjectLinkDto {
 }
 
 
-export interface AnnotationObjectRefDto {
-  anchorId: string | null
-  kind: AnnotationObjectKind
-  objectId: string
-  projectId: string | null
-  starmapId: string | null
-}
-
-
 export interface AnnotationTagBindingDto {
   bindingId: string
   deletedAtMs: number | null

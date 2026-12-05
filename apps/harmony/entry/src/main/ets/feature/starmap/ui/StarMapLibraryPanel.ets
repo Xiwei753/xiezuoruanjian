@@ -178,7 +178,7 @@ export struct StarMapLibraryPanel {
   @Builder
   EntryRow(item: StarMapLibraryEntryView) {
     Row({ space: 8 }) {
-      Text(item.entry.target.kind === 'starmap' ? '图' : '点')
+      Text(item.entry.target.kind === 'starMap' ? '图' : '点')
         .fontSize(11)
         .fontColor($r('sys.color.font_secondary'))
         .width(20)

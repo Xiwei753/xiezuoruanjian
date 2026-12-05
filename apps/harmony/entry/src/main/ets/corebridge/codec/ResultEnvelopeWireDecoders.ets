@@ -32,7 +32,7 @@ export function decodeAppSummary(data: Object): DecodeResult<AppSummary> {
   const recentEditR = nullObj(data, 'recentEdit')
   if (!recentEditR.ok) { return err<AppSummary>(`AppSummary.recentEdit: ${recentEditR.error ?? 'invalid'}`) }
   let recentEdit: RecentEdit | null = null
-  if (recentEditR.value !== null) {
+  if (recentEditR.value !== null && recentEditR.value !== undefined) {
     const recentEditDecoded = decodeRecentEdit(recentEditR.value)
     if (!recentEditDecoded.ok || recentEditDecoded.value === undefined) { return err<AppSummary>(`AppSummary.recentEdit: ${recentEditDecoded.error ?? 'decode failed'}`) }
     recentEdit = recentEditDecoded.value

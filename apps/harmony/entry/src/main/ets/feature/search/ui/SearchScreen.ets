@@ -99,19 +99,19 @@ export struct SearchScreen {
       searchQuery: query,
       searchOriginScreen: context.originScreen
     }
-    if (context.currentProjectId !== undefined) {
+    if (context.currentProjectId !== undefined && context.currentProjectId !== null) {
       payload.searchProjectId = context.currentProjectId
     }
-    if (context.currentVolumeId !== undefined) {
+    if (context.currentVolumeId !== undefined && context.currentVolumeId !== null) {
       payload.searchVolumeId = context.currentVolumeId
     }
-    if (context.currentChapterId !== undefined) {
+    if (context.currentChapterId !== undefined && context.currentChapterId !== null) {
       payload.searchChapterId = context.currentChapterId
     }
-    if (context.currentStarmapId !== undefined) {
+    if (context.currentStarmapId !== undefined && context.currentStarmapId !== null) {
       payload.searchStarmapId = context.currentStarmapId
     }
-    if (context.currentSettingsSection !== undefined) {
+    if (context.currentSettingsSection !== undefined && context.currentSettingsSection !== null) {
       payload.searchSettingsSection = context.currentSettingsSection
     }
     AppContinuationService.getInstance().updateCurrentScreen(payload)

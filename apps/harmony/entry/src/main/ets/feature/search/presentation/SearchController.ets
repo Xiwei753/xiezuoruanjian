@@ -57,7 +57,7 @@ export class SearchController {
   /** 设置发起搜索的页面上下文（project/chapter/starmap/settings）。 */
   setContext(context: SearchContext): void {
     this.context = cloneContext(context)
-    this.originScreen = context.originScreen
+    this.originScreen = context.originScreen ?? 'general'
   }
 
   /** 可选范围；默认 all，由 Core 做排序而不是平台过滤。 */

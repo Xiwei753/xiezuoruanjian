@@ -4,6 +4,9 @@
 // 不要手改生成块；改 Rust DTO 后运行：
 //   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
 
+// 手写解码器依赖。
+import { NodeType } from '../dto/StarMapDtos'
+
 // <wire-generated>
 // 本块由 tools/bridge_codegen 从 Rust serde DTO 的 Schemars 序列化契约生成。
 // 不要手改 decoder：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
@@ -648,7 +651,7 @@ export function decodeStarMapPortal(data: Object): DecodeResult<StarMapPortal> {
   const destinationTargetR = nullObj(data, 'destinationTarget')
   if (!destinationTargetR.ok) { return err<StarMapPortal>(`StarMapPortal.destinationTarget: ${destinationTargetR.error ?? 'invalid'}`) }
   let destinationTarget: StarMapTargetDetail | null = null
-  if (destinationTargetR.value !== null) {
+  if (destinationTargetR.value !== null && destinationTargetR.value !== undefined) {
     const destinationTargetDecoded = decodeStarMapTargetDetail(destinationTargetR.value)
     if (!destinationTargetDecoded.ok || destinationTargetDecoded.value === undefined) { return err<StarMapPortal>(`StarMapPortal.destinationTarget: ${destinationTargetDecoded.error ?? 'decode failed'}`) }
     destinationTarget = destinationTargetDecoded.value
@@ -763,11 +766,6 @@ export function decodeStarMapTargetPath(data: Object): DecodeResult<StarMapTarge
 }
 
 // </wire-generated>
-
-// 手写区显式依赖：生成块只 import 自身 decoder 用到的类型，
-// StarMapNode 是 custom decoder，其嵌套类型在这里补齐。
-// 生成块已 import 其余 DTO 类型；这里只补 custom decoder 用到的 NodeType。
-import { NodeType } from '../dto/StarMapDtos'
 
 // internally tagged enum：线格式 `{"kind":"global"}` / `{"kind":"project","projectId":"..."}`。
 export function decodeStarMapAssetScope(data: Object): DecodeResult<StarMapAssetScope> {

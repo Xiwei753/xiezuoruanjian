@@ -102,7 +102,7 @@ hvigor 之外额外准备工具链。`--check` 会报出未重新生成的过期
 块外的手写区保留平台语义（旧字段兼容、错误码、UI 输入类型等）。生成器按 `file`
 字段把 decoder 分到对应领域文件（`ProjectWireDecoders.ets`、`StarMapWireDecoders.ets` 等），
 跨文件调用的 decoder 由生成器补 import；手写适配只留在确实需要兼容逻辑的领域文件末尾，
-`wire_schema.rs` 用 `decoder = "custom"`/`"manual"` 登记，避免生成器覆盖。新增领域时
+`wire_schema.rs` 用 `decoder = "custom"` 保留手写 decoder，或用 `"manual"` 同时保留手写 DTO 与 decoder（供同域和跨域引用）。手写 import 放在生成块前。新增领域时
 沿用同一规则：一个 DTO 文件对应一个 decoder 文件，单文件超过约 1000 行应拆分。
 
 `WireDecodeSupport.ets` 是共享解码基础模块：`req*`/`null*`/`opt*` 三种线路语义、

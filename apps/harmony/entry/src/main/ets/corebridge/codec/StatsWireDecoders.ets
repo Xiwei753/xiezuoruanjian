@@ -568,7 +568,7 @@ export function decodeWritingStatsPeriodCard(data: Object): DecodeResult<Writing
   const rangeR = nullObj(data, 'range')
   if (!rangeR.ok) { return err<WritingStatsPeriodCard>(`WritingStatsPeriodCard.range: ${rangeR.error ?? 'invalid'}`) }
   let range: DateRange | null = null
-  if (rangeR.value !== null) {
+  if (rangeR.value !== null && rangeR.value !== undefined) {
     const rangeDecoded = decodeDateRange(rangeR.value)
     if (!rangeDecoded.ok || rangeDecoded.value === undefined) { return err<WritingStatsPeriodCard>(`WritingStatsPeriodCard.range: ${rangeDecoded.error ?? 'decode failed'}`) }
     range = rangeDecoded.value
@@ -605,8 +605,8 @@ export function decodeWritingStatsRecord(data: Object): DecodeResult<WritingStat
   const valueR = nullNum(data, 'value')
   if (!valueR.ok) { return err<WritingStatsRecord>(`WritingStatsRecord.value: ${valueR.error ?? 'invalid'}`) }
   const value: number | null = valueR.value ?? null
-  const value: WritingStatsRecord = { date: date, endDate: endDate, value: value }
-  return ok<WritingStatsRecord>(value)
+  const __wireDecoded: WritingStatsRecord = { date: date, endDate: endDate, value: value }
+  return ok<WritingStatsRecord>(__wireDecoded)
 }
 
 export function decodeWritingStatsRecords(data: Object): DecodeResult<WritingStatsRecords> {

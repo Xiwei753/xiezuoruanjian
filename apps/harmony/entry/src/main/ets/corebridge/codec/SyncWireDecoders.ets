@@ -49,7 +49,7 @@ export function decodeChapterChangeReceipt(data: Object): DecodeResult<ChapterCh
   const afterR = nullObj(data, 'after')
   if (!afterR.ok) { return err<ChapterChangeReceipt>(`ChapterChangeReceipt.after: ${afterR.error ?? 'invalid'}`) }
   let after: ChapterVersion | null = null
-  if (afterR.value !== null) {
+  if (afterR.value !== null && afterR.value !== undefined) {
     const afterDecoded = decodeChapterVersion(afterR.value)
     if (!afterDecoded.ok || afterDecoded.value === undefined) { return err<ChapterChangeReceipt>(`ChapterChangeReceipt.after: ${afterDecoded.error ?? 'decode failed'}`) }
     after = afterDecoded.value
@@ -57,7 +57,7 @@ export function decodeChapterChangeReceipt(data: Object): DecodeResult<ChapterCh
   const beforeR = nullObj(data, 'before')
   if (!beforeR.ok) { return err<ChapterChangeReceipt>(`ChapterChangeReceipt.before: ${beforeR.error ?? 'invalid'}`) }
   let before: ChapterVersion | null = null
-  if (beforeR.value !== null) {
+  if (beforeR.value !== null && beforeR.value !== undefined) {
     const beforeDecoded = decodeChapterVersion(beforeR.value)
     if (!beforeDecoded.ok || beforeDecoded.value === undefined) { return err<ChapterChangeReceipt>(`ChapterChangeReceipt.before: ${beforeDecoded.error ?? 'decode failed'}`) }
     before = beforeDecoded.value
@@ -382,7 +382,7 @@ export function decodeSyncConfig(data: Object): DecodeResult<SyncConfig> {
   const providerConfigR = nullObj(data, 'providerConfig')
   if (!providerConfigR.ok) { return err<SyncConfig>(`SyncConfig.providerConfig: ${providerConfigR.error ?? 'invalid'}`) }
   let providerConfig: ProviderConfig | null = null
-  if (providerConfigR.value !== null) {
+  if (providerConfigR.value !== null && providerConfigR.value !== undefined) {
     const providerConfigDecoded = decodeProviderConfig(providerConfigR.value)
     if (!providerConfigDecoded.ok || providerConfigDecoded.value === undefined) { return err<SyncConfig>(`SyncConfig.providerConfig: ${providerConfigDecoded.error ?? 'decode failed'}`) }
     providerConfig = providerConfigDecoded.value
@@ -569,7 +569,7 @@ export function decodeSyncOperationState(data: Object): DecodeResult<SyncOperati
   const currentTargetR = nullObj(data, 'currentTarget')
   if (!currentTargetR.ok) { return err<SyncOperationState>(`SyncOperationState.currentTarget: ${currentTargetR.error ?? 'invalid'}`) }
   let currentTarget: SyncCurrentTarget | null = null
-  if (currentTargetR.value !== null) {
+  if (currentTargetR.value !== null && currentTargetR.value !== undefined) {
     const currentTargetDecoded = decodeSyncCurrentTarget(currentTargetR.value)
     if (!currentTargetDecoded.ok || currentTargetDecoded.value === undefined) { return err<SyncOperationState>(`SyncOperationState.currentTarget: ${currentTargetDecoded.error ?? 'decode failed'}`) }
     currentTarget = currentTargetDecoded.value
@@ -788,7 +788,7 @@ export function decodeSyncSecrets(data: Object): DecodeResult<SyncSecrets> {
   const providerSecretsR = nullObj(data, 'providerSecrets')
   if (!providerSecretsR.ok) { return err<SyncSecrets>(`SyncSecrets.providerSecrets: ${providerSecretsR.error ?? 'invalid'}`) }
   let providerSecrets: ProviderSecrets | null = null
-  if (providerSecretsR.value !== null) {
+  if (providerSecretsR.value !== null && providerSecretsR.value !== undefined) {
     const providerSecretsDecoded = decodeProviderSecrets(providerSecretsR.value)
     if (!providerSecretsDecoded.ok || providerSecretsDecoded.value === undefined) { return err<SyncSecrets>(`SyncSecrets.providerSecrets: ${providerSecretsDecoded.error ?? 'decode failed'}`) }
     providerSecrets = providerSecretsDecoded.value

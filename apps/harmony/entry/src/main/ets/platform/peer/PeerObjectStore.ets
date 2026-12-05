@@ -63,6 +63,26 @@ export interface PeerObjectCommitResult {
   appliedObjects?: PeerAgreementEntry[]
 }
 
+interface PeerSemanticMergeCandidate {
+  localHash: string
+  baseHash: string | null
+  bytesBase64: string
+  conflict: boolean
+  description: string
+}
+
+interface PeerCoreCommitRequest {
+  peerDeviceId: string
+  localDeviceId: string
+  path: string
+  contentHash: string
+  modifiedAtMs: number
+  ownerDeviceId: string
+  deleted: boolean
+  bytesBase64: string
+  semanticMerge: PeerSemanticMergeCandidate | null
+}
+
 interface PeerCoreCommitData {
   applied: boolean
   conflict: boolean
@@ -264,7 +284,7 @@ export class PeerObjectStore {
         if (target === null) {
           throw new Error(`无法解析对象路径：${object.path}`)
         }
-        let semanticMerge: Object | null = null
+        let semanticMerge: PeerSemanticMergeCandidate | null = null
         if (!object.deleted && isPeerStarMapSemanticPath(object.path)) {
           const localBytes: Uint8Array | null = this.readIfExists(target.absolutePath)
           if (localBytes !== null) {
@@ -285,7 +305,7 @@ export class PeerObjectStore {
             }
           }
         }
-        const request: Object = {
+        const request: PeerCoreCommitRequest = {
           peerDeviceId: peerDeviceId, localDeviceId: this.localDeviceId,
           path: object.path, contentHash: object.contentHash,
           modifiedAtMs: Math.floor(object.modifiedAtMs), ownerDeviceId: object.deviceId,

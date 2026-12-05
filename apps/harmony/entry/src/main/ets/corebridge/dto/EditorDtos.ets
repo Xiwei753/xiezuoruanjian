@@ -39,8 +39,8 @@ export interface EditorChange {
 
 
 export enum EditorChangeKind {
-  Insert = 'Insert'
-  Delete = 'Delete'
+  Insert = 'Insert',
+  Delete = 'Delete',
 }
 
 
@@ -90,12 +90,12 @@ export interface EditorContentDelta {
 
 
 export enum EditorEditOutcome {
-  Applied = 'applied'
-  AppliedWithAdjustedSelection = 'appliedWithAdjustedSelection'
-  NoChange = 'noChange'
-  StaleRevision = 'staleRevision'
-  InvalidOffset = 'invalidOffset'
-  InvalidRange = 'invalidRange'
+  Applied = 'applied',
+  AppliedWithAdjustedSelection = 'appliedWithAdjustedSelection',
+  NoChange = 'noChange',
+  StaleRevision = 'staleRevision',
+  InvalidOffset = 'invalidOffset',
+  InvalidRange = 'invalidRange',
 }
 
 
@@ -122,15 +122,15 @@ export interface EditorEditResult {
 
 
 export enum EditorOperationKind {
-  Insert = 'insert'
-  Delete = 'delete'
-  Replace = 'replace'
-  CursorOnly = 'cursorOnly'
-  CompositionUpdate = 'compositionUpdate'
-  CompositionCommit = 'compositionCommit'
-  CompositionCancel = 'compositionCancel'
-  Load = 'load'
-  Format = 'format'
+  Insert = 'insert',
+  Delete = 'delete',
+  Replace = 'replace',
+  CursorOnly = 'cursorOnly',
+  CompositionUpdate = 'compositionUpdate',
+  CompositionCommit = 'compositionCommit',
+  CompositionCancel = 'compositionCancel',
+  Load = 'load',
+  Format = 'format',
 }
 
 
@@ -146,16 +146,16 @@ export interface EditorSessionSnapshot {
 
 
 export enum EditorTransactionCause {
-  Typing = 'Typing'
-  Delete = 'Delete'
-  ImeComposition = 'ImeComposition'
-  TypingCommit = 'TypingCommit'
-  Paste = 'Paste'
-  Undo = 'Undo'
-  Redo = 'Redo'
-  Load = 'Load'
-  Format = 'Format'
-  Programmatic = 'Programmatic'
+  Typing = 'Typing',
+  Delete = 'Delete',
+  ImeComposition = 'ImeComposition',
+  TypingCommit = 'TypingCommit',
+  Paste = 'Paste',
+  Undo = 'Undo',
+  Redo = 'Redo',
+  Load = 'Load',
+  Format = 'Format',
+  Programmatic = 'Programmatic',
 }
 
 
@@ -173,8 +173,8 @@ export interface OffsetMapEntry {
 
 
 export enum OffsetMapKind {
-  Identity = 'identity'
-  Shifted = 'shifted'
+  Identity = 'identity',
+  Shifted = 'shifted',
 }
 
 // </wire-generated>

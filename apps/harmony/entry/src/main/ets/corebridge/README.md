@@ -4,7 +4,7 @@
 
 例如 [NativeChapterBridge](native/NativeChapterBridge.ets) 解析作品和卷的位置，调用导出的章节操作，再将 JSON 交给 [NativeCoreModule](native/NativeCoreModule.ets)。后者读取 `ResultEnvelope` 的成功标志、诊断信息、变更路径和实体。领域解码器把 `data` 转成 [DTO](dto)，缺字段或类型不符返回 `SCHEMA_MISMATCH`。
 
-DTO 与 decoder 由 Rust serde DTO 通过 `tools/bridge_codegen` 生成（Issue #1077），共享 helper 在 [WireDecodeSupport](codec/WireDecodeSupport.ets)。decoder 按 DTO 域一文件，生成块外的手写区只保留旧字段兼容、错误码与 UI 输入类型：
+DTO 与 decoder 由 Rust serde DTO 通过 `tools/bridge_codegen` 生成（Issue #1077），共享 helper 在 [WireDecodeSupport](codec/WireDecodeSupport.ets)。decoder 按 DTO 域一文件，生成块外的手写区只保留旧字段兼容、错误码与 UI 输入类型。需要归一化线路字段的手写 DTO 与 decoder 成对保留，例如标注对象引用的可选 ID：
 
 | DTO 域 | decoder |
 | --- | --- |
