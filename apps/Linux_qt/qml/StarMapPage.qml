@@ -7,7 +7,7 @@
 // 约束：
 //   - 纯展示层，业务逻辑通过 StarMapController 委托给后端
 //   - 保留原有属性和信号，供其他 QML 文件引用
-//   - 使用 DesignTokens 统一样式
+//   - 与作品页共用封面网格、卡片与新建入口
 // =============================================================================
 
 import QtQuick
@@ -48,7 +48,7 @@ Rectangle {
     // 刷新星图列表：通过 StarMapController 拉取后端数据
     function refreshStarmaps() {
         if (!starMapController) return
-        // Issue #798: 直接用真实星图对象列表驱动 GridView，
+        // Issue #798: 直接用真实星图对象列表驱动 Repeater，
         // 不再维护 ListModel + __idx 双模型。
         root.starmaps = starMapController.listStarmaps() || []
     }
@@ -57,68 +57,28 @@ Rectangle {
     onVisibleChanged: if (visible) refreshStarmaps()
     onStarMapControllerChanged: refreshStarmaps()
 
-    HubPageFrame {
-        id: pageFrame
+    HubCoverShelf {
+        id: shelf
         anchors.fill: parent
-        dt: root.dt
 
-        // 顶部 header：标题 + 新建星图按钮
-        // Issue #796 评论 5886483653: 删除一级星图页自己的"← 返回"按钮。
-        // 它已经在 Hub 的一级 Tab 里，当前 root.visible=false 只会把自己藏掉，属于错误路由。
-        headerData: RowLayout {
-            spacing: Kirigami.Units.largeSpacing
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            Kirigami.Heading {
-                level: 2
-                text: qsTr("星图")
-                color: Kirigami.Theme.textColor
-                Layout.alignment: Qt.AlignVCenter
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Button {
-                text: qsTr("新建星图")
-                icon.name: "list-add"
-                highlighted: true
-                onClicked: {
-                    createDialog.starmapTitle = ""
-                    createDialog.open()
-                }
-            }
-        }
-
-        // 内容区：响应式卡片网格
-        contentData: HubContentGrid {
-            dt: root.dt
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            dataModel: root.starmaps
-            cardHeight: 180
-            minCardWidth: 260
-            emptyTitle: qsTr("暂无星图")
-            emptySubtitle: qsTr("点击「新建星图」开始构建")
+        Repeater {
+            model: root.starmaps
 
             delegate: Item {
                 id: cardWrapper
-                // Issue #798: Qt 6.11 GridView 显式 required property 模型契约。
                 required property var modelData
-                required property int index
-                width: GridView.view.gridRoot.cardWidth
-                height: GridView.view.gridRoot.cardHeight
+                width: shelf.cardWidth
+                height: shelf.cardHeight
 
                 StarMapCard {
                     id: card
                     anchors.fill: parent
-                    dt: root.dt
                     starmapData: cardWrapper.modelData || ({})
                     dropActive: dropArea.dropAllowed
                     onClicked: function(smId, smTitle) {
                         root.openStarmap(smId, smTitle)
                     }
-                    onMenuRequested: function(smId, smTitle) {
+                    onContextRequested: function(smId, smTitle) {
                         starmapContextMenu.starmapId = smId
                         starmapContextMenu.starmapTitle = smTitle
                         starmapContextMenu.popup()
@@ -152,6 +112,16 @@ Rectangle {
                         root.dropStarmap(sourceId, hostId)
                     }
                 }
+            }
+        }
+
+        HubCreateCard {
+            width: shelf.cardWidth
+            height: shelf.cardHeight
+            title: qsTr("新建星图")
+            onClicked: {
+                createDialog.starmapTitle = ""
+                createDialog.open()
             }
         }
     }

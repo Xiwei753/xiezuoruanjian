@@ -638,7 +638,6 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/CardCollectionPage.qml");
     // Issue #827：作品卡与「+」卡都是作品网格成员，一起纳入重编译列表。
     println!("cargo:rerun-if-changed=qml/ProjectCard.qml");
-    println!("cargo:rerun-if-changed=qml/CreateProjectCard.qml");
     println!("cargo:rerun-if-changed=qml/ProjectHomePage.qml");
     println!("cargo:rerun-if-changed=qml/StatCard.qml");
     // Issue #946：统计页 Explorer 主体组件，与 StatsPreviewPage 同批重编译。
