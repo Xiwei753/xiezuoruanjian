@@ -626,6 +626,14 @@ export class SettingsViewModel {
 
   // ── 更新设置（供UI修改设置项后调用） ──
 
+  setEditorFontSize(value: number): void {
+    this.updateSettings((settings: LocalSettings): LocalSettings => {
+      settings.editorFontSize = value
+      return settings
+    })
+    void this.saveSettings()
+  }
+
   updateSettings(updater: (settings: LocalSettings) => LocalSettings): void {
     // Issue #1026：按字段记录本次实际改动，保存时只提交这些字段；
     // 否则设置浮层会把内存里的旧整份 DTO 写回，覆盖写作页刚保存的字号/行距。

@@ -1,4 +1,4 @@
-import { Routes, SettingsRouteParams, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
+import { Routes, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import { emitter } from '@kit.BasicServicesKit'
@@ -282,7 +282,6 @@ export struct WritingScreen {
   private projectTreeLoadTask: Promise<boolean> | null = null
 
   // Issue #825 复核8第 3 点：顶栏字号 / 行距的"编辑中草稿值"（响应式 @State）。
-  @State editorFormatDraftFontSize: number = 0
   @State editorFormatDraftLineSpacing: number = 0
 
   // Issue #825 复核8第 3 点：订阅"刚落盘的 LocalSettings"广播。
@@ -1434,7 +1433,6 @@ export struct WritingScreen {
     // Issue #1034：motionPolicy 已移除，RichEditor 自行处理动画。
     // 队列里还有用户点出来的目标时不把草稿拽回旧值（pending 目标由 applyEditorFormat 队列自己收尾）。
     if (!this.hasPendingEditorFormat) {
-      this.editorFormatDraftFontSize = settings.editorFontSize
       this.editorFormatDraftLineSpacing = settings.editorLineSpacingMultiplier
     }
     // Issue #1034：不再重建 presentationUpdate，改为通过 richEditorBridge.syncFromCore() 同步。
@@ -1522,12 +1520,10 @@ export struct WritingScreen {
       WideWritingWorkbench({
         headerActions: this.headerActions,
         // Issue #825 复核8第 3 点：步进器显示并基于"编辑中草稿"，不是最后一次已落盘值。
-        fontSizePt: this.editorFormatDraftFontSize,
         lineSpacing: this.editorFormatDraftLineSpacing,
         onBack: (): void => { this.handleTitleBack() },
         onUndo: (): void => { this.applyUndo() },
         onRedo: (): void => { this.applyRedo() },
-        onFontSizeChange: (value: number): void => { this.changeEditorFontSize(value) },
         onLineSpacingChange: (value: number): void => { this.changeEditorLineSpacing(value) },
         onHeaderAction: (role: ActionRole): void => {
           NavigationHeaderActionDispatcher.getInstance().dispatchAction(role)
@@ -1618,16 +1614,13 @@ export struct WritingScreen {
     void this.editorCoordinator.redo()
   }
 
-  // Issue #825 复核5第4点：ToolbarCenter 的字号 / 行距是 Core 设置里的真实字段，写回 saveLocalSettings 落盘。
-  // Issue #825 复核7第 3 点：串行化保存，连点只把 pending 目标合并成最新值。
+  // 宽屏顶栏只改行距；正文字号由编辑器设置保存。
   private editorFormatSaveRunning: boolean = false
-  private pendingEditorFontSize: number = 0
   private pendingEditorLineSpacing: number = 0
   private hasPendingEditorFormat: boolean = false
 
-  private async applyEditorFormat(fontSizePt: number, lineSpacingMultiplier: number): Promise<void> {
+  private async applyEditorFormat(lineSpacingMultiplier: number): Promise<void> {
     // 只登记目标；真正落盘由下面的串行队列执行。
-    this.pendingEditorFontSize = fontSizePt
     this.pendingEditorLineSpacing = lineSpacingMultiplier
     this.hasPendingEditorFormat = true
     if (this.editorFormatSaveRunning) {
@@ -1636,23 +1629,20 @@ export struct WritingScreen {
     this.editorFormatSaveRunning = true
     try {
       while (this.hasPendingEditorFormat) {
-        const targetFontSize = this.pendingEditorFontSize
         const targetLineSpacing = this.pendingEditorLineSpacing
         this.hasPendingEditorFormat = false
-        await this.saveEditorFormatOnce(targetFontSize, targetLineSpacing)
+        await this.saveEditorFormatOnce(targetLineSpacing)
       }
     } finally {
       this.editorFormatSaveRunning = false
     }
   }
 
-  // 单次落盘：在全局 LocalSettings 写入序列内读取最新设置，只覆盖字号 / 行距。
+  // 单次落盘：在全局 LocalSettings 写入序列内读取最新设置，只覆盖行距。
   // 读取与保存不能被设置浮层的写入隔开，否则会把对方刚写入的其它字段覆盖回旧值。
-  private async saveEditorFormatOnce(fontSizePt: number, lineSpacingMultiplier: number): Promise<void> {
+  private async saveEditorFormatOnce(lineSpacingMultiplier: number): Promise<void> {
     try {
       const saved = await this.bridge.updateLocalSettings((latest: LocalSettings): LocalSettings => {
-        // ArkTS 不允许对象展开（arkts-no-spread），所以就地覆盖这两个字段。
-        latest.editorFontSize = fontSizePt
         latest.editorLineSpacingMultiplier = lineSpacingMultiplier
         return latest
       })
@@ -1672,19 +1662,12 @@ export struct WritingScreen {
     if (this.hasPendingEditorFormat) {
       return
     }
-    this.editorFormatDraftFontSize = this.settings.editorFontSize
     this.editorFormatDraftLineSpacing = this.settings.editorLineSpacingMultiplier
-  }
-
-  // 顶栏步进器的落点：先同步草稿，再把草稿目标塞进 pending 队列。
-  private changeEditorFontSize(fontSizePt: number): void {
-    this.editorFormatDraftFontSize = fontSizePt
-    this.applyEditorFormat(this.editorFormatDraftFontSize, this.editorFormatDraftLineSpacing)
   }
 
   private changeEditorLineSpacing(lineSpacingMultiplier: number): void {
     this.editorFormatDraftLineSpacing = lineSpacingMultiplier
-    this.applyEditorFormat(this.editorFormatDraftFontSize, this.editorFormatDraftLineSpacing)
+    this.applyEditorFormat(this.editorFormatDraftLineSpacing)
   }
 
   // Issue #825 复核第 2 项：选中工具时同时请求展开 ToolPane。
@@ -1823,10 +1806,6 @@ export struct WritingScreen {
   @Builder
   WritingOperationsMenu() {
     Menu() {
-      if (!this.useHdsNav) {
-        MenuItem({ content: '正文字号' })
-          .onClick(() => { this.openEditorFontSizeSetting() })
-      }
       MenuItem({ content: '标注' })
         .onClick(() => {
           void this.openAnnotationPanel()
@@ -1854,23 +1833,10 @@ export struct WritingScreen {
     .bindMenu(this.WritingOperationsMenu)
   }
 
-  private openEditorFontSizeSetting(): void {
-    const params: SettingsRouteParams = { section: 'editor', settingKey: 'editorFontSize' }
-    this.navPathStack.pushPath({ name: Routes.Settings, param: params })
-  }
-
   // API23+ 的 HDS 标题栏由系统壳层自绘，写作页在正文顶部只保留一条轻量动作带。
   @Builder
   CompactWritingActions() {
     Row({ space: 8 }) {
-      Button('正文字号', { type: ButtonType.Normal, stateEffect: true })
-        .height(32)
-        .padding({ left: 10, right: 10 })
-        .fontSize(13)
-        .fontColor($r('sys.color.font_primary'))
-        .borderRadius(16)
-        .backgroundColor($r('sys.color.comp_background_gray'))
-        .onClick(() => { this.openEditorFontSizeSetting() })
       this.CompactProofingButton()
       this.CompactOperationsButton()
     }

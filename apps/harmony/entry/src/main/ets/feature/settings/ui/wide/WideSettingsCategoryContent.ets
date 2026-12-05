@@ -15,6 +15,7 @@ import { SyncDiagnosticsPresenter } from '../../presentation/SyncDiagnosticsPres
 import { DeviceSyncViewModel } from '../../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../../platform/device/TrustedDeviceService'
 import { GripLayoutSide } from '../../../../ui/adaptive/GripLayoutSide'
+import { EditorFontSizeSlider } from '../EditorFontSizeSlider'
 
 interface WideSelectOption {
   value: string
@@ -233,25 +234,12 @@ export struct WideSettingsCategoryContent {
   @Builder
   EditorRows() {
     // 字体大小（旧同步键 fontSize 也定位到这里）
-    Row({ space: 12 }) {
-      Column({ space: 2 }) {
-        Text($r('app.string.font_size'))
-          .fontSize(15)
-        Text(`${this.viewModel.settings.editorFontSize}px`)
-          .fontSize(11)
-          .fontColor($r('sys.color.font_tertiary'))
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      Slider({ value: this.viewModel.settings.editorFontSize, min: 12, max: 32, step: 1 })
-        .width('42%')
-        .onChange((value: number) => {
-          this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
-            settings.editorFontSize = value
-            return settings
-          })
-          this.viewModel.saveSettings()
-        })
+    Row() {
+      EditorFontSizeSlider({
+        value: this.viewModel.settings.editorFontSize,
+        wideLayout: true,
+        onValueChange: (value: number): void => this.viewModel.setEditorFontSize(value)
+      })
     }
     .id(this.rowId('editorFontSize'))
     .width('100%')

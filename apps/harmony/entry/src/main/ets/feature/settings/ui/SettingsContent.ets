@@ -28,6 +28,7 @@ import { SyncOutcome } from '../presentation/SyncRunTypes'
 import { SyncRunPresentationState, SyncRunSnapshot } from '../presentation/SyncRunPresentationState'
 import { SyncOperationController } from '../presentation/SyncOperationController'
 import { SettingsViewModel, SettingsSectionId } from '../presentation/SettingsViewModel'
+import { EditorFontSizeSlider } from './EditorFontSizeSlider'
 import { LocalSettingsStore } from '../presentation/LocalSettingsStore'
 import { DeviceSyncViewModel } from '../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../platform/device/TrustedDeviceService'
@@ -1398,21 +1399,10 @@ export struct SettingsContent {
     Column() {
       // 字体大小（旧同步键 fontSize 也定位到这里）
       Row() {
-        Text($r('app.string.font_size'))
-          .fontSize(16)
-          .layoutWeight(1)
-        Text(`${this.viewModel.settings.editorFontSize}px`)
-          .fontSize(14)
-          .margin({ right: 16 })
-        Slider({ value: this.viewModel.settings.editorFontSize, min: 12, max: 32, step: 1 })
-          .width(120)
-          .onChange((value: number) => {
-            this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-              s.editorFontSize = value
-              return s
-            })
-            this.viewModel.saveSettings()
-          })
+        EditorFontSizeSlider({
+          value: this.viewModel.settings.editorFontSize,
+          onValueChange: (value: number): void => this.viewModel.setEditorFontSize(value)
+        })
       }
       .id(this.settingItemId('editorFontSize'))
       .width('100%')
