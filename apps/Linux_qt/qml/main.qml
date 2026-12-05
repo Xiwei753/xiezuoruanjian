@@ -1926,7 +1926,7 @@ Kirigami.ApplicationWindow {
                     var meta = envelope && envelope.success === true ? envelope.data : null
                     appController.openRootStarmap(starmapId, meta ? meta.title : qsTr("星图"))
                 }
-                onRootStarmapRenamed: function(starmapId, title) {
+                onRootStarmapTitleUpdated: function(starmapId, title) {
                     if (appController.starmapId === starmapId)
                         appController.starmapTitle = title
                 }

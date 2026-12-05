@@ -155,7 +155,7 @@ Item {
 
     signal backClicked()
     signal rootStarmapNavigated(string starmapId)
-    signal rootStarmapRenamed(string starmapId, string title)
+    signal rootStarmapTitleUpdated(string starmapId, string title)
     signal requestSync()
     signal requestSearch()
     signal openSettings()
@@ -496,8 +496,6 @@ Item {
         }
         if (!finishTreeMutation(raw, qsTr("重命名星图对象失败")))
             return
-        if (rowInfo.rowKind === "root")
-            root.rootStarmapRenamed(rowInfo.starmapId, trimmed)
         navigationTree.reload()
         starMapTools.refreshReferenceTitles()
     }
@@ -664,6 +662,13 @@ Item {
                         treeBackendRef: root.treeBackendRef
                         workspaceRootStarmapId: canvas.currentRoute.rootStarmapId || root.starmapId
                         selectedObjectKey: canvas.treeSelectionObjectKey
+                        onRowsChanged: {
+                            // 目录的根行已包含 Core 最新标题；只更新壳层显示，不重新打开画布。
+                            var entry = navigationTree.rows[0]
+                            if (entry && entry.starmapId === root.starmapId
+                                    && entry.title && entry.title !== root.starmapTitle)
+                                root.rootStarmapTitleUpdated(entry.starmapId, entry.title)
+                        }
                         onRouteActivated: function(rootStarmapId, segmentsJson, routeKey) {
                             root.activateTreeRoute(rootStarmapId, segmentsJson, routeKey)
                         }
