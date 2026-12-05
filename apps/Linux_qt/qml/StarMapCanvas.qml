@@ -464,7 +464,11 @@ Item {
             return false
         var found = focusSceneTarget(pending.target)
         pendingTreeReveal = null
-        // Scene 已 ready 却找不到对象，说明目标已失效；结束等待。
+        // 画布已经就绪，但点击后对象不再存在（例如刚被同步删掉）。
+        if (!found) {
+            routeError = qsTr("找不到这个星图对象，请刷新目录后重试")
+            logInteraction("scene_reveal_failed", "scene", "", { "reason": "target_missing" })
+        }
         return found ? true : null
     }
 
