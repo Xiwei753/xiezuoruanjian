@@ -64,11 +64,15 @@ Rectangle {
     // ── 内部状态 ──
     // load_sync_conflict_preview 返回的预览对象（{ path, kind, createdAt, localContent, remoteContent, remoteDeleted }）。
     property var preview: null
+    property bool previewFailed: false
+    property string resolutionError: ""
     // 当前冲突在 conflicts 数组中的索引。
     property int currentIndex: 0
     property bool loading: false
     readonly property bool chapterPreviewAvailable: root.targetKind === "project"
         && /^volumes\/[^/]+\/chapters\/[^/]+\/chapter\.md$/.test(root.selectedConflictPath)
+    readonly property bool remoteTextAvailable: !!root.preview
+        && typeof root.preview.remoteContent === "string"
     readonly property bool remoteDeleted: Boolean((root.preview && root.preview.remoteDeleted === true)
         || (root.conflicts && root.conflicts[root.currentIndex]
             && root.conflicts[root.currentIndex].kind === "remote_deleted"))
@@ -77,17 +81,29 @@ Rectangle {
     // ── 数据加载 ──
 
     function loadPreview() {
-        if (!root.syncBackendRef || !root.chapterPreviewAvailable) {
-            root.preview = null;
-            return;
-        }
+        root.preview = null;
+        root.previewFailed = false;
+        if (!root.syncBackendRef || !root.chapterPreviewAvailable) return;
+
         var raw = root.syncBackendRef.load_sync_conflict_preview(root.targetKind, root.projectId, root.selectedConflictPath);
         var resp;
         try { resp = JSON.parse(raw); } catch (e) { resp = null; }
-        if (resp && resp.success && resp.data) {
-            root.preview = resp.data.preview || null;
+        if (resp && resp.success && resp.data && resp.data.preview) {
+            root.preview = resp.data.preview;
         } else {
-            root.preview = null;
+            root.previewFailed = true;
+        }
+    }
+
+    function resolutionFailureMessage(messageKey) {
+        // 只消费已知的错误键，不把 Core 原始路径、数据或诊断直接展示出来。
+        switch (messageKey) {
+        case "error.io":
+            return qsTr("无法处理冲突：文件读写失败。请检查工作区权限和磁盘状态。");
+        case "error.chapter_version_conflict":
+            return qsTr("章节内容已变化。请重新打开冲突后再试。");
+        default:
+            return qsTr("无法处理此冲突。请重新打开冲突后再试。");
         }
     }
 
@@ -109,7 +125,10 @@ Rectangle {
             // Issue #770 评论 5842877986: 解决后不再自己 reloadConflicts，
             // 只发 conflictsResolved() 信号让外部（WritingWorkspace）刷新 syncConflicts。
             // 外部刷新后 conflicts 变化会触发 onConflictsChanged 重新选择索引。
+            root.resolutionError = "";
             root.conflictsResolved();
+        } else {
+            root.resolutionError = resolutionFailureMessage(resp ? resp.messageKey : "");
         }
     }
 
@@ -144,17 +163,21 @@ Rectangle {
             root.currentIndex = 0;
             root.selectedConflictPath = "";
             root.preview = null;
+            root.previewFailed = false;
             return;
         }
         loadPreview();
     }
 
+    onSelectedConflictPathChanged: root.resolutionError = ""
     onConflictsChanged: root.reselectFromConflicts()
     onRequestedConflictPathChanged: root.reselectFromConflicts()
     onProjectIdChanged: {
         // Issue #770 评论 5842877986: 切换作品后冲突列表由外部统一刷新，
         // 面板只清理 preview，不再自己调 list_sync_conflicts。
         root.preview = null;
+        root.previewFailed = false;
+        root.resolutionError = "";
     }
     Component.onCompleted: root.reselectFromConflicts()
 
@@ -255,11 +278,33 @@ Rectangle {
                         : qsTr("这项数据不提供正文预览。请选择保留本地版本或采用远端版本。")
                 }
 
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    width: Math.max(0, parent.width - Kirigami.Units.largeSpacing * 2)
+                    visible: root.chapterPreviewAvailable && root.previewFailed
+
+                    Controls.Label {
+                        objectName: "conflictPreviewFailure"
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        text: qsTr("无法读取正文对照。请重试后再选择版本。")
+                        color: Kirigami.Theme.negativeTextColor
+                    }
+
+                    Controls.Button {
+                        objectName: "retryConflictPreview"
+                        Layout.alignment: Qt.AlignHCenter
+                        text: qsTr("重试")
+                        onClicked: root.loadPreview()
+                    }
+                }
+
                 // 章节正文的本地与远端始终并排；不显示内部数据的原始内容。
                 Flickable {
                     id: comparisonFlick
                     anchors.fill: parent
-                    visible: root.chapterPreviewAvailable
+                    visible: root.chapterPreviewAvailable && root.preview !== null
                     clip: true
                     acceptedButtons: Qt.NoButton
                     contentWidth: Math.max(width, sideBySide.implicitWidth + Kirigami.Units.smallSpacing * 2)
@@ -354,7 +399,18 @@ Rectangle {
                                 }
                             }
 
-                            // BothChanged：显示远端 snapshot 正文。
+                            Controls.Label {
+                                objectName: "missingRemoteConflictPreview"
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                visible: !root.remoteDeleted && !root.remoteTextAvailable
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                wrapMode: Text.Wrap
+                                text: qsTr("没有可用的远端正文预览。")
+                            }
+
+                            // 空字符串是有效的空正文；旧冲突没有预览时不伪造空文。
                             Controls.ScrollView {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
@@ -385,6 +441,18 @@ Rectangle {
         }
 
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Kirigami.Theme.disabledTextColor }
+
+        Controls.Label {
+            objectName: "conflictResolutionFailure"
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            visible: root.resolutionError.length > 0
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: root.resolutionError
+            color: Kirigami.Theme.negativeTextColor
+        }
 
         // ── Footer：三个动作按钮 ──
         // Footer 只保留一份动作模型：空间紧凑时用 Controls.Menu，正常时横排显示。

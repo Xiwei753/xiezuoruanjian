@@ -2491,6 +2491,30 @@
 <context>
     <name>SyncConflictPanel</name>
     <message>
+        <source>无法处理冲突：文件读写失败。请检查工作区权限和磁盘状态。</source>
+        <translation>无法处理冲突：文件读写失败。请检查工作区权限和磁盘状态。</translation>
+    </message>
+    <message>
+        <source>章节内容已变化。请重新打开冲突后再试。</source>
+        <translation>章节内容已变化。请重新打开冲突后再试。</translation>
+    </message>
+    <message>
+        <source>无法处理此冲突。请重新打开冲突后再试。</source>
+        <translation>无法处理此冲突。请重新打开冲突后再试。</translation>
+    </message>
+    <message>
+        <source>无法读取正文对照。请重试后再选择版本。</source>
+        <translation>无法读取正文对照。请重试后再选择版本。</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>没有可用的远端正文预览。</source>
+        <translation>没有可用的远端正文预览。</translation>
+    </message>
+    <message>
         <source>文件冲突 %1</source>
         <translation>文件冲突 %1</translation>
     </message>
