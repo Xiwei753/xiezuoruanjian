@@ -86,6 +86,7 @@ Rectangle {
                 StarMapCard {
                     id: cover
                     starmapData: cardLoader.modelData
+                    starMapController: root.starMapController
                     dropActive: dropArea.dropAllowed
                     onClicked: function(smId, smTitle) {
                         root.openStarmap(smId, smTitle)

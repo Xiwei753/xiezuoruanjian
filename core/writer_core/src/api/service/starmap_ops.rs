@@ -1548,6 +1548,19 @@ impl WriterCoreApi {
             .map_err(Into::into)
     }
 
+    pub fn starmap_cover_counts(
+        &self,
+        starmap_id: &str,
+    ) -> ApiResult<crate::api::types::StarMapCoverCountsDto> {
+        let (node_count, edge_count, link_count) =
+            self.core_read().starmap_cover_counts(starmap_id)?;
+        Ok(crate::api::types::StarMapCoverCountsDto {
+            node_count,
+            edge_count,
+            link_count,
+        })
+    }
+
     pub fn list_starmaps_for_project(
         &self,
         project_id: &str,

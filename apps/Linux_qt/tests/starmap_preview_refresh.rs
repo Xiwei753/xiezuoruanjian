@@ -14,6 +14,7 @@ fn ancestor_edge_projects_only_into_the_exact_matching_child_occurrence() {
     use serde_json::{json, Value};
     use sujian_linux_qt::starmap_bridge::{
         create_starmap_edge_with_paths, create_starmap_embed, project_ancestor_starmap_edges,
+        starmap_cover_counts,
     };
 
     git_runtime::ensure_initialized().unwrap();
@@ -61,6 +62,14 @@ fn ancestor_edge_projects_only_into_the_exact_matching_child_occurrence() {
     let parent_edges = api.get_starmap_graph(&parent).unwrap().edges;
     assert_eq!(parent_edges.len(), 2);
     assert!(parent_edges.iter().any(|e| e.id == cross));
+
+    // Cover counts follow embedded documents, not the deliberately lean root metadata.
+    // Reusing one child through two entrances never doubles its stored contents.
+    let cold = WriterCoreApi::new(temp.path(), &projects);
+    for reader in [&api, &cold] {
+        let cover: Value = serde_json::from_str(&starmap_cover_counts(reader, &parent)).unwrap();
+        assert_eq!(cover["data"], json!({"nodeCount": 2, "edgeCount": 2, "linkCount": 0}), "{cover}");
+    }
 }
 
 #[test]

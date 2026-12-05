@@ -87,6 +87,9 @@ pub mod qobject {
         fn list_root_starmaps(&self) -> QString;
 
         #[qinvokable]
+        fn starmap_cover_counts_json(&self, starmap_id: QString) -> QString;
+
+        #[qinvokable]
         fn list_starmaps_for_project_json(&self, project_id: QString) -> QString;
 
         #[qinvokable]
@@ -1341,6 +1344,19 @@ impl qobject::StarMapBackend {
 
     fn list_root_starmaps(&self) -> qobject::QString {
         to_qstring(self.rust().list_root_starmaps_json())
+    }
+
+    fn starmap_cover_counts_json(&self, starmap_id: qobject::QString) -> qobject::QString {
+        let id = starmap_id.to_string();
+        let raw = self
+            .rust()
+            .with_app(|app| {
+                app.core_api()
+                    .map(|core| crate::starmap_bridge::starmap_cover_counts(&core, &id))
+                    .unwrap_or_default()
+            })
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json());
+        to_qstring(raw.into())
     }
 
     fn list_starmaps_for_project_json(&self, project_id: qobject::QString) -> qobject::QString {

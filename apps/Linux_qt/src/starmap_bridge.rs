@@ -81,6 +81,10 @@ pub fn list_starmaps(api: &WriterCoreApi) -> String {
     envelope(api.list_starmaps())
 }
 
+pub fn starmap_cover_counts(api: &WriterCoreApi, starmap_id: &str) -> String {
+    envelope(api.starmap_cover_counts(starmap_id))
+}
+
 pub fn list_starmap_library(api: &WriterCoreApi, scope_json: &str) -> String {
     envelope_json(api.list_starmap_library_for_reuse_json(scope_json))
 }

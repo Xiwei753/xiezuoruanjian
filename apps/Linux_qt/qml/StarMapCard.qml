@@ -3,6 +3,8 @@ import QtQuick
 HubCoverCard {
     id: root
     property var starmapData: ({})
+    property var starMapController: null
+    property var counts: null
     readonly property string starmapId: String(starmapData.starmapId || "")
 
     signal clicked(string starmapId, string title)
@@ -12,11 +14,22 @@ HubCoverCard {
     title: starmapData.title || qsTr("未命名星图")
     subtitle: starmapData.isMainForProject ? qsTr("主星图")
               : starmapData.projectId ? qsTr("已绑定") : qsTr("独立星图")
-    caption: qsTr("%1 关系 · %2 链接").arg(starmapData.edgeCount || 0)
-                                     .arg(starmapData.linkedChapterCount || 0)
-    metric: qsTr("%1 节点").arg(starmapData.nodeCount || 0)
+    caption: counts ? qsTr("%1 关系 · %2 链接").arg(counts.edgeCount).arg(counts.linkCount) : ""
+    metric: counts ? qsTr("%1 节点").arg(counts.nodeCount) : ""
     updatedAt: formatDate(starmapData.updatedAt)
     secondaryAction: qsTr("创作记录")
+
+    function loadCounts() {
+        counts = starMapController && starmapId
+            ? starMapController.coverCounts(starmapId) : null
+    }
+
+    onStarmapDataChanged: {
+        counts = null
+        Qt.callLater(loadCounts)
+    }
+    onStarMapControllerChanged: Qt.callLater(loadCounts)
+    Component.onCompleted: Qt.callLater(loadCounts)
 
     onActivated: clicked(starmapId, starmapData.title || "")
     onMenuRequested: contextRequested(starmapId, starmapData.title || "")
