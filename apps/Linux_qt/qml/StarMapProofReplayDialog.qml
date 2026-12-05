@@ -173,6 +173,22 @@ Dialog {
         return { minX: minX, minY: minY, maxX: maxX, maxY: maxY }
     }
 
+    // 历史帧只绘制当前图。跨图端点落在当前图内可见的第一段入口；
+    // Core 原样返回路径枚举，变体里的 ID 字段使用 snake_case。
+    function endpointWorld(path, nodeById, embedById) {
+        if (!path)
+            return null
+        var segments = path.segments || []
+        if (segments.length > 0) {
+            var first = segments[0]
+            var entry = first.type === "enterEmbed" ? embedById[first.instance_id]
+                      : first.type === "enterPortal" ? nodeById[first.node_id] : null
+            return entry && entry.position ? entry.position : null
+        }
+        var nodeId = path.target && path.target.node_id
+        return nodeId && nodeById[nodeId] ? nodeById[nodeId].position : null
+    }
+
     function refreshProjectionScale() {
         var b = root.boundsCache
         var spanX = Math.max(1, b.maxX - b.minX)
@@ -297,29 +313,12 @@ Dialog {
                     var embedById = ({})
                     for (var b = 0; b < embedsForEdges.length; b++)
                         embedById[embedsForEdges[b].instanceId] = embedsForEdges[b]
-                    // 端点可能穿过 Embed/Portal 进入子图；用最后一段路径的宿主
-                    // 位置落线，跨层连线不能被静默省略。
-                    function endpointWorld(path) {
-                        if (!path) return null
-                        var segments = path.segments || []
-                        if (segments.length > 0) {
-                            var last = segments[segments.length - 1]
-                            if (last.type === "enterEmbed" && embedById[last.instanceId]
-                                    && embedById[last.instanceId].position)
-                                return embedById[last.instanceId].position
-                            if (last.type === "enterPortal" && nodeById[last.nodeId]
-                                    && nodeById[last.nodeId].position)
-                                return nodeById[last.nodeId].position
-                        }
-                        var nodeId = path.target && path.target.nodeId
-                        return nodeId && nodeById[nodeId] ? nodeById[nodeId].position : null
-                    }
                     ctx.strokeStyle = root.dt ? root.dt.border : "#888"
                     ctx.lineWidth = 1.5
                     for (var j = 0; j < edges.length; j++) {
                         var edge = edges[j]
-                        var from = endpointWorld(edge.from)
-                        var to = endpointWorld(edge.to)
+                        var from = root.endpointWorld(edge.from, nodeById, embedById)
+                        var to = root.endpointWorld(edge.to, nodeById, embedById)
                         if (!from || !to) continue
                         ctx.beginPath()
                         ctx.moveTo(root.screenX(from.x, width, height) + 48,
@@ -333,8 +332,8 @@ Dialog {
                     ctx.setLineDash([4, 4])
                     for (var k = 0; k < links.length; k++) {
                         var link = links[k]
-                        var linkFrom = endpointWorld(link.source)
-                        var linkTo = endpointWorld(link.target)
+                        var linkFrom = root.endpointWorld(link.source, nodeById, embedById)
+                        var linkTo = root.endpointWorld(link.target, nodeById, embedById)
                         if (!linkFrom || !linkTo) continue
                         ctx.beginPath()
                         ctx.moveTo(root.screenX(linkFrom.x, width, height) + 48,

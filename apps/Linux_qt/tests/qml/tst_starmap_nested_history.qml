@@ -71,6 +71,74 @@ Item {
             mouseClick(button, button.width / 2, button.height / 2)
         }
 
+        function cleanup() {
+            dialog.close()
+            tryVerify(() => !dialog.visible)
+        }
+
+        function test_draws_deep_edge_on_historical_canvas() {
+            dialog.openFor("parent")
+            tryVerify(() => dialog.opened)
+            dialog.showFrame({
+                starmapId: "parent", deviceId: "device-a", position: 1,
+                branches: [], totalEvents: 1, historyComplete: true, valid: true,
+                event: {objectId: "local"},
+                state: {graph: {
+                    nodes: [{id: "local", position: {x: -120, y: 0}}],
+                    embeds: [{instanceId: "outer", position: {x: 120, y: 0}}],
+                    edges: [{
+                        from: {starmapId: "parent", segments: [],
+                               target: {type: "node", node_id: "local"}},
+                        to: {starmapId: "parent", segments: [
+                                {type: "enterEmbed", instance_id: "outer"},
+                                {type: "enterPortal", node_id: "inner"}
+                            ], target: {type: "node", node_id: "destination"}}
+                    }], links: []
+                }}
+            })
+            const canvas = find(dialog.contentItem, item => typeof item.getContext === "function")
+            verify(canvas !== null)
+            tryVerify(() => {
+                if (!canvas.available)
+                    return false
+                const context = canvas.getContext("2d")
+                if (!context)
+                    return false
+                const x = Math.floor(canvas.width / 2)
+                const y = Math.floor(canvas.height / 2)
+                return context.getImageData(x, y, 1, 1).data[3] > 0
+                    && context.getImageData(x, y + 8, 1, 1).data[3] === 0
+            })
+        }
+
+        function test_historical_endpoint_uses_first_visible_entry() {
+            const nodes = {
+                "local": {position: {x: 2, y: 3}},
+                "outer-portal": {position: {x: 5, y: 7}},
+                "inner-portal": {position: {x: 900, y: 900}}
+            }
+            const embeds = {"outer-embed": {position: {x: 11, y: 13}}}
+            const node = {type: "node", node_id: "local"}
+            const anchor = {type: "anchor", node_id: "local", anchor_id: "a"}
+            const embed = {type: "enterEmbed", instance_id: "outer-embed"}
+            const portal = {type: "enterPortal", node_id: "outer-portal"}
+            const inner = {type: "enterPortal", node_id: "inner-portal"}
+            function path(segments, target) {
+                return dialog.endpointWorld({starmapId: "parent",
+                                             segments: segments, target: target},
+                                            nodes, embeds)
+            }
+
+            compare(path([embed, inner], anchor), embeds["outer-embed"].position)
+            compare(path([portal, embed], node), nodes["outer-portal"].position)
+            compare(path([embed], node), embeds["outer-embed"].position)
+            compare(path([portal], anchor), nodes["outer-portal"].position)
+            compare(path([], node), nodes.local.position)
+            compare(path([], anchor), nodes.local.position)
+            compare(path([{type: "enterEmbed", instance_id: "missing"}, inner],
+                         node), null)
+        }
+
         function test_drill_down_and_restore_parent_position() {
             dialog.openFor("parent")
             tryCompare(dialog, "totalEvents", 8)
