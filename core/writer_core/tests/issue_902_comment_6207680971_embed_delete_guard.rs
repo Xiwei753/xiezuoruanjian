@@ -355,3 +355,66 @@ fn cold_delete_distinguishes_same_entry_id_in_different_hosts() {
         "{error}"
     );
 }
+
+#[test]
+fn deleting_last_embed_preserves_existing_root_identity_and_target_data() {
+    use writer_core::api::types::{StarMapEmbedDto, StarMapTargetPathDto};
+
+    let (tmp, api) = make_api();
+    let host = api.create_starmap("Host", "", None).unwrap().starmap_id;
+    let independent = api
+        .create_starmap("Independent", "", None)
+        .unwrap()
+        .starmap_id;
+    let child = api
+        .create_starmap_child_embed(&host, "Nested", point(0.0, 0.0))
+        .unwrap();
+    api.add_starmap_node(&child.starmap.starmap_id, node("retained"), 0.0, 0.0)
+        .unwrap();
+    let reference = api
+        .add_starmap_embed(
+            &host,
+            StarMapEmbedDto {
+                instance_id: "em_root_reference".into(),
+                target_starmap_id: independent.clone(),
+                label: None,
+                position: point(100.0, 0.0),
+                host_path: StarMapTargetPathDto {
+                    starmap_id: host.clone(),
+                    segments: vec![],
+                    target: StarMapTargetDetailDto {
+                        kind: "starmap".into(),
+                        ..Default::default()
+                    },
+                },
+                provenance: Default::default(),
+                created_at: 0,
+                updated_at: 0,
+            },
+        )
+        .unwrap();
+
+    let root_ids = |api: &WriterCoreApi| {
+        api.list_root_starmaps()
+            .unwrap()
+            .into_iter()
+            .map(|meta| meta.starmap_id)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let before = root_ids(&api);
+    assert!(before.contains(&independent));
+    assert!(!before.contains(&child.starmap.starmap_id));
+
+    assert!(api.delete_starmap_embed(&host, &child.embed.instance_id).unwrap());
+    assert!(api.delete_starmap_embed(&host, &reference.instance_id).unwrap());
+    let reopened = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
+    assert_eq!(root_ids(&reopened), before);
+    assert!(reopened.get_starmap(&independent).is_ok());
+    assert!(reopened.get_starmap_graph(&host).unwrap().embeds.is_empty());
+    assert!(reopened
+        .get_starmap_graph(&child.starmap.starmap_id)
+        .unwrap()
+        .nodes
+        .iter()
+        .any(|node| node.id == "retained"));
+}

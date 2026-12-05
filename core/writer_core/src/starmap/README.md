@@ -9,7 +9,7 @@
 | 节点本体 | `starmaps/library/nodes/<bucket>/<asset_id>.json` 保存标题、内容、样式、锚点、Portal 等共享属性。所有画布引用读同一份本体。 |
 | 画布节点实例 | `starmaps/<图>/nodes/<bucket>/<instance_id>.json` 保存 `target_node_id` 和左上角 position。同图多次引用分别定位、连线；移动只写实例，移除引用保留本体。读时组合实例与定义构造显示 DTO。 |
 | 素材库归属 | `library/entries/<id>.json`、`library/folders/<id>.json` 决定全局/作品归属与父文件夹。旧 `library/index.json` 可迁入独立记录，现为聚合缓存；`library/references.json` 可由扫描实例重建，用于引用定位。 |
-| Edge / Embed | 分别存于图包的 `edges/<bucket>/`、`embeds/<bucket>/`。Edge 保存语义端点，Embed 保存入口实例身份、目标与本图位置。删除一个 Embed 保留目标图。 |
+| Edge / Embed | 分别存于图包的 `edges/<bucket>/`、`embeds/<bucket>/`。Edge 保存语义端点，Embed 保存入口实例身份、目标与本图位置。删除 Embed 只移除该入口及依赖它的关系，目标图数据和既有根身份保留；删掉最后一个入口也不会把子图提升到首页。 |
 | Link | `ObjectLink` 由[注释仓库](../annotations/README.md)持久化，`StarMapLink` 是画布路由投影。旧包内 links 仅供迁移，成功接管后移入回收目录，无法解析的记录保留。URL 文本无内部对象身份。[链接迁移](migration/links.rs) |
 | 图包与缓存 | `starmaps/<图>.meta.json` 保存图元数据；图包内 `graph.json` 保存本地成员表、revision 或派生索引。它与库反向索引均从业务对象区分处理。 |
 

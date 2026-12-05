@@ -710,31 +710,6 @@ impl super::super::WriterCore {
         Ok(created)
     }
 
-    /// 删除最后一个指向该星图的 Embed 后恢复它的一级身份。
-    pub fn restore_root_starmap_if_unembedded(&self, starmap_id: &str) -> Result<bool> {
-        let metas = self.list_starmaps()?;
-        let mut stores = self
-            .starmap_stores
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        for meta in metas {
-            let store = stores
-                .entry(meta.starmap_id.clone())
-                .or_insert_with(|| StarMapStore::new(&self.app_data_root, &meta.starmap_id));
-            self.ensure_starmap_loaded(store)?;
-            if store
-                .to_starmap_graph()
-                .embeds
-                .iter()
-                .any(|embed| embed.target_starmap_id == starmap_id)
-            {
-                return Ok(false);
-            }
-        }
-        drop(stores);
-        crate::starmap::set_starmap_root(&self.app_data_root, starmap_id, true)
-    }
-
     pub fn update_starmap_embed(
         &self,
         starmap_id: &str,

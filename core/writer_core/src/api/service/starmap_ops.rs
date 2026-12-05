@@ -615,11 +615,6 @@ impl WriterCoreApi {
         )?;
         self.register_starmap_before_write(starmap_id, Some(&before))?;
         let project_id = get_starmap_project_id(self, starmap_id)?;
-        let embedded_target = before
-            .embeds
-            .iter()
-            .find(|embed| embed.instance_id == instance_id)
-            .map(|embed| embed.target_starmap_id.clone());
         // 删除事实先预览：级联链接墓碑在删除时立即写 annotations 仓库，
         // 必须在执行前登记回滚路径。
         let preview = self
@@ -645,11 +640,7 @@ impl WriterCoreApi {
                 "delete_starmap_embed: preview and actual deletion differ for {starmap_id}/{instance_id}"
             );
         }
-        if let Some(target_starmap_id) = embedded_target {
-            // 在内存态上检查剩余入口；真正 flush 交给来源事务统一完成。
-            self.core_write()
-                .restore_root_starmap_if_unembedded(&target_starmap_id)?;
-        }
+        // 删除的是入口实例。无论目标还剩几个入口，都不改变它在首页的根身份。
         self.record_starmap_deletion_facts(
             &mut contribution_txn,
             project_id.as_deref(),
@@ -671,8 +662,7 @@ impl WriterCoreApi {
             .add_upsert(crate::starmap::package_storage::graph_meta_rel_path(
                 starmap_id,
             ))
-            .add_upsert(crate::starmap::library::reference_index_rel_path())
-            .add_upsert(std::path::PathBuf::from("starmaps/index.json"));
+            .add_upsert(crate::starmap::library::reference_index_rel_path());
         if let Err(error) =
             self.record_workspace_change_set_history(&change_set, "delete_starmap_embed")
         {
