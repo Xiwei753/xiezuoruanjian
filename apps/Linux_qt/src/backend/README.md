@@ -6,3 +6,9 @@
 - [editor_backend.rs](editor_backend.rs) 接收编辑事实，[chapter_draft.rs](chapter_draft.rs) 和 [chapter_save_queue/](chapter_save_queue/) 协调待存事实、冻结的保存作业以及 Core 回执；对照 session、generation 和 base revision 决定能否确认。写盘/恢复扩展沿用现有队列，持久化和冲突规则在 [Core](../../../../core/writer_core/README.md)。
 - [project_backend.rs](project_backend.rs)、[annotation_backend.rs](annotation_backend.rs)、[starmap_backend.rs](starmap_backend.rs) 将 QML 的标量或 JSON 请求转换成 Core API 入参；返回使用调用方约定的 DTO/envelope。[starmap_library_model.rs](starmap_library_model.rs)、[starmap_tree_model.rs](starmap_tree_model.rs) 向视图提供 Qt 模型。错误消息/UI 翻译键从 [message_key_mapper.rs](message_key_mapper.rs) 接入。
 - 以 [search_backend.rs](search_backend.rs) 为例，GUI 分配 request ID，通过 channel 把查询发给拥有索引的 worker，返回相同 ID；`qt_thread().queue` 将结果送回对象线程发信号。QObject 销毁后投递可以失败。同步、Agent 运行与统计写入分别在对应域管理作业及生命周期。新增异步操作时保留请求身份，QML 只更新对应的结果或模型。[CXX-Qt 0.10.0 CxxQtThread](https://docs.rs/cxx-qt/0.10.0/cxx_qt/struct.CxxQtThread.html) · [Qt 线程归属](https://doc.qt.io/qt-6.10/qobject.html#thread-affinity)
+
+## 自动同步调度
+
+[main.qml](../../qml/main.qml) 的定时器每 30 秒唤醒一次；工作区首次打开和窗口从最小化或隐藏恢复可另发起检查。`auto_sync_due` 与 `start_auto_sync` 共用 [sync_operations.rs](sync_operations.rs) 的配置、工作区、凭据和单任务门禁，启动前再核对一次。定时触发遵守持久化间隔（至少 60 秒）；首次打开和交接只按对应条件绕过间隔，不绕过其他门禁。已有任务占用时，交接请求可在任务结束后重试，手动请求优先。
+
+Core 账本无待上传变更且当前不在写作会话时，QML 可跳过写作区保存屏障，直接发起远端 HEAD/版本检查；若发现远端变化，后续仍由 Core 的正常同步处理。其他情况须等待 `preSyncBarrier` 完成正文、最近编辑和设置的保存，再把自动触发交给同一个同步入口。屏障失败不启动同步。当前操作身份、取消和结果仍由 [sync_backend.rs](sync_backend.rs) 与 Core 同步服务管理；新增触发条件应复用这条路径。[Core 同步规则](../../../../core/writer_core/src/sync/README.md)

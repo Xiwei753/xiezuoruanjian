@@ -7,3 +7,5 @@
 实际写入顺序从 [journal](commit/journal.rs) 到 [publish](commit/publish.rs)。journal 保存 before/after 事实及待发布的附件、证明和 ack；重启时按摘要与进度重放，避免旧暂存覆盖更新的正文。[changes.rs](changes.rs) 将已改变的路径交给工作区历史。扩展写入口时应复用这个协议，同时考虑 no-op、失败重试与调用侧的草稿确认。[存储与恢复](../storage/README.md) · [写作证明](../writing_stats/README.md)
 
 章节备注是 `Chapter.note: Option<String>`，保存在 `chapter.meta.json`，`update_chapter_note` 单独更新；在作品树中移动或重排章节时仍按稳定 chapter ID 定位。正文的 `word_count` 统计非空白字符，revision 随正文真实变化推进。`ChapterSaveReceipt` 携带提交序号、版本、长度、正文与元数据摘要、尚待完成的投影，供平台区分正文已提交与附加工作待确认。
+
+`chapter.meta.json` 的 `updated_at` 表示最后一次可确认的正文编辑时间。正文不变的改名、备注和排序不更新它；同步提交仅在来源元数据与正文摘要相符时沿用来源时间，否则不把下载落盘时间伪装成编辑时间。[同步提交](../sync/README.md)

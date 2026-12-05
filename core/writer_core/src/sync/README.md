@@ -10,6 +10,8 @@
 4. [RoundProvider](provider/round.rs) 固定该轮基线，缓存列表和写入覆盖，在 flush 时重核远端前置条件并尽量一次发布。只按真实发布回执结算本地账本。[facade 提交](../facade/sync_ops/commit.rs) 将 staging 计划发布到 live，章节正文与元数据走版本化提交，记录 SyncRemote 证明；不能在失败或取消后推进已确认版本。
 5. 已确认的远端章节正文与本机冲突时，[chapter_conflict_copies](commit_helpers/chapter_conflict_copies.rs) 在同卷保留可编辑副本，用原章和远端字节身份去重、避让同名编号；已确认/删除的副本有收据。冲突状态和对照材料由现有冲突入口读取，处理用户选择后才收敛。其他已完成目标可以成功，总体 `PartialConflict` 仍提示有冲突。读取、校验与写入失败向 [aggregate](full_sync/aggregate.rs) 汇总，区分暂时错误、致命失败、无变化与部分冲突。
 
+远端章节的 `updated_at` 只有在来源 `chapter.meta.json` 与收到的正文摘要匹配时才作为正文编辑时间沿用；来源时间无法确认时留空，不使用本机下载或同步提交时刻。[章节版本](../chapter/README.md)
+
 ## 同步范围与磁盘映射
 
 | 目标 | 路由与有效内容 |

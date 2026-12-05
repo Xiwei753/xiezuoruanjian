@@ -8,6 +8,6 @@
 
 ## 何时可以移除 Git 补丁
 
-截至 2026-12-04，上游 libgit2-sys 0.18.8+1.9.7 搭载的 libgit2 1.9.7 仍将 SSL_ERROR_NONE、SSL_ERROR_ZERO_RETURN 与默认分支合并成同一错误，缺少本地的阶段与关闭语义。直接换到该版本会丢失同步错误信息。评估后续版本时，对照握手/读写/关闭调用点、BIO 错误保留和 EOF 返回值，再核实 git2 版本约束与各目标的 vendored TLS 配置。[上游 1.9.7 实现](https://github.com/libgit2/libgit2/blob/v1.9.7/src/libgit2/streams/openssl.c#L299-L346) · [libgit2-sys 0.18.8+1.9.7](https://docs.rs/libgit2-sys/0.18.8+1.9.7/libgit2_sys/)
+截至 2026-12-05，上游 libgit2-sys 0.18.8+1.9.7 搭载的 libgit2 1.9.7 仍将 SSL_ERROR_NONE、SSL_ERROR_ZERO_RETURN 与默认分支合并成同一错误，缺少本地的阶段与关闭语义。直接换到该版本会丢失同步错误信息。评估后续版本时，对照握手/读写/关闭调用点、BIO 错误保留和 EOF 返回值，再核实 git2 版本约束与各目标的 vendored TLS 配置。[上游 1.9.7 实现](https://github.com/libgit2/libgit2/blob/v1.9.7/src/libgit2/streams/openssl.c#L299-L346) · [libgit2-sys 0.18.8+1.9.7](https://docs.rs/libgit2-sys/0.18.8+1.9.7/libgit2_sys/)
 
 ONNX 运行库替换需同时满足目标架构、系统 ABI 和 Rust ort 调用所需 API。更新构建记录、manifest 与许可来源后，打包器按同一清单装配。[校对模型与平台运行库](../packaging/correction/README.md)
