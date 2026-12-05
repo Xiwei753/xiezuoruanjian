@@ -259,6 +259,9 @@ Item {
     // 切换活动画布时显式落 id/pathKey 再加载：不能只依赖绑定求值顺序，
     // 否则 change handler 可能在绑定更新前先跑，读到上一张画布的图。
     function reloadActiveGraph(force) {
+        // 延迟刷新执行前，这一层画布的图控制器可能已随退出被卸载。
+        if (!graphController || typeof graphController.loadGraph !== "function")
+            return
         graphController.starmapId = scene.starmapId
         graphController.pathKey = scene.scenePathKey
         graphController.loadGraph(force)
