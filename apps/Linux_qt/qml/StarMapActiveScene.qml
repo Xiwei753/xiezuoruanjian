@@ -231,6 +231,7 @@ Item {
         starmapBackendRef: scene.starmapBackendRef
         pathKey: scene.scenePathKey
         graphDataCache: scene.graphDataCache
+        observeWorkspaceChanges: scene.interactive
         selectionController: scene.selectionController
         onGraphChanged: {
             // Issue #1029：图变更只刷新编辑会话；边几何由 loadGraph / 提交路径

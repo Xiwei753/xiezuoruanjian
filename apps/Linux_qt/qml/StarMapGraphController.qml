@@ -85,17 +85,18 @@ QtObject {
 
     // Issue #1010：同机其他进程（如 MCP）修改星图后，通过 Core 事件流
     // 增量感知并重新读取图数据，避免继续用旧 graphData 覆盖外部修改。
+    // 事件偏移属于工作区，不随活动画布的 ID 变化；退场快照不消费这条流。
+    property bool observeWorkspaceChanges: true
     property double _workspaceEventOffset: 0
     property Timer workspaceChangeTimer: Timer {
         interval: 1500
         repeat: true
-        running: controller.starmapId !== ""
+        running: controller.observeWorkspaceChanges && controller.starmapId !== ""
         onTriggered: controller.pollWorkspaceChanges()
     }
 
     onStarmapIdChanged: {
-        _workspaceEventOffset = 0
-        if (starmapId !== "") pollWorkspaceChanges()
+        if (observeWorkspaceChanges && starmapId !== "") pollWorkspaceChanges()
     }
 
     // Issue #814 评论 5935285879: 共享选中控制器与本 Scene 的 pathKey。
@@ -156,20 +157,20 @@ QtObject {
         var needLoadGraph = false
         for (var i = 0; i < events.length; i++) {
             var event = events[i]
+            if (event.kind !== "starmap" && event.kind !== "starmapStructure")
+                continue
             // Issue #1028：新建 / 绑定 / 嵌入 / 解绑 / 删除等结构变更由 Core
             // 发出 starmapStructure；左栏需要按真实 starmapId 重载，而不是把
             // 重绘当成写入成功。
             // 节点删除（含旧传送门）也可能只有对象事件，删除修订为 0。
             var deletedEntranceOrNode = event.kind === "starmap" && event.revision === 0
                     && (event.objectType === "starmap_node" || event.objectType === "starmap_embed")
-            if (event.kind === "starmapStructure" || deletedEntranceOrNode) {
+            if (event.kind === "starmapStructure" || deletedEntranceOrNode)
                 structureEvents.push(event)
-                if (event.starmapId === starmapId)
-                    needLoadGraph = true
-                continue
-            }
-            if (event.kind === "starmap" && event.starmapId === starmapId)
+            if (event.starmapId === starmapId)
                 needLoadGraph = true
+            else if (graphDataCache)
+                delete graphDataCache[event.starmapId]
         }
         if (needLoadGraph)
             loadGraph(true)
