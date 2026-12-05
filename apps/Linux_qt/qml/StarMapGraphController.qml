@@ -132,8 +132,7 @@ QtObject {
     signal embedSelected(var embed)
 
     function setError(msg) {
-        errorMessage = msg || "";
-        if (errorMessage) { /* error tracked via errorMessage property */ }
+        errorMessage = msg || ""
     }
 
     function clearError() { errorMessage = ""; }
@@ -278,13 +277,16 @@ QtObject {
         return false
     }
 
-    // 统一后端错误文本：按 ResultEnvelope 标准字段（errorCode）拼接，
-    // 不读不存在的 message 字段；rawError 只进诊断日志，不直接展示给用户。
+    // 诊断保留内部错误码；用户看到可以照着处理的提示。
     function backendErrorText(res, fallback) {
-        if (!res) return fallback
-        if (res.errorCode === "CONFLICT")
+        var code = res && res.errorCode
+        if (code)
+            starmapBackendRef.record_interaction("object_mutation_failed", pathKey,
+                starmapId, "", "", JSON.stringify({ errorCode: code }))
+        if (code === "CONFLICT")
             return qsTr("这个星图对象已更新，请重新确认后再试")
-        if (res.errorCode) return fallback + " (" + res.errorCode + ")"
+        if (code === "IO_ERROR")
+            return qsTr("写入失败，请检查空间和权限")
         return fallback
     }
 

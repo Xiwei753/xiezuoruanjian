@@ -2215,7 +2215,8 @@ Item {
         readonly property string editStatusText: scene.editingNodeMissing
             ? qsTr("节点已删除，草稿可复制") : scene.editingError
         readonly property real _footerHeight: 30
-        readonly property real _errorHeight: editStatusText.length > 0 ? 18 : 0
+        readonly property real _errorHeight: editStatusText.length > 0
+            ? Math.max(18, editErrorText.implicitHeight) : 0
         readonly property real _titleHeight: Math.max(24, titleInput.implicitHeight)
         readonly property real _bodyTop: _titleHeight + 6
         readonly property real _bodyHeight: Math.max(0,
@@ -2423,7 +2424,7 @@ Item {
             text: editOverlay.editStatusText
             color: scene._error
             font.pixelSize: 11
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
             verticalAlignment: Text.AlignVCenter
         }
 
