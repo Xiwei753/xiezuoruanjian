@@ -142,8 +142,8 @@ QtObject {
     property int correctionDocumentEpoch: 1
     // Epoch attached to every in-flight request, so a delayed response from a
     // previous document cannot overwrite the current chapter's annotations.
-    property var correctionRequestEpochs: ({})
-    property var correctionRequestKinds: ({})
+    property var correctionRequests: ({})
+    property double correctionIgnoreRevision: 0
     // Issue #1032 复审：标注映射也进入 Rust 后台固定队列，QML 只投递轻量
     // 编辑事实并接收按章节 + revision 返回的异步结果。这里只保存展示侧的
     // 请求标识；切章 / 重置时丢弃旧页面回调，但不会删除已提交的后台事实。
@@ -531,21 +531,34 @@ QtObject {
         correctionCheckPending = false;
     }
 
-    function registerCorrectionRequest(requestId, kind) {
-        correctionRequestEpochs[requestId] = correctionDocumentEpoch;
-        correctionRequestKinds[requestId] = kind;
+    function registerCorrectionRequest(requestId) {
+        correctionRequests[requestId] = {
+            documentEpoch: correctionDocumentEpoch,
+            ignoreRevision: correctionIgnoreRevision
+        };
     }
 
-    function takeCorrectionRequestKind(requestId) {
-        var kind = correctionRequestKinds[requestId];
-        delete correctionRequestKinds[requestId];
-        return kind;
-    }
+    function takeCorrectionResponse(requestId) {
+        var request = correctionRequests[requestId];
+        delete correctionRequests[requestId];
+        var scanFinished = requestId === correctionInFlightScanId;
+        if (scanFinished) correctionInFlightScanId = 0;
+        if (!request || request.documentEpoch !== correctionDocumentEpoch) {
+            if (scanFinished) runQueuedCorrectionScan();
+            return null;
+        }
 
-    function takeCorrectionRequestEpoch(requestId) {
-        var epoch = correctionRequestEpochs[requestId];
-        delete correctionRequestEpochs[requestId];
-        return epoch;
+        var isPending = requestId === pendingCorrectionRequestId;
+        if (isPending || scanFinished) correctionCheckPending = false;
+        // 忽略设置更改不改变正文 revision。旧回执不能重新展示已经忽略的建议，
+        // 或把过期错误盖到当前状态；只补读缓存，不为此启动模型。
+        if (request.ignoreRevision !== correctionIgnoreRevision) {
+            if (scanFinished) runQueuedCorrectionScan();
+            if ((isPending || scanFinished) && !correctionCheckPending)
+                requestCorrectionSnapshot();
+            return null;
+        }
+        return { isPending: isPending, scanFinished: scanFinished };
     }
 
     function updateCorrectionSuggestions(suggestions) {
@@ -916,8 +929,7 @@ QtObject {
         cancelPendingCorrectionRequest();
         clearAnnotationDisplayRequests();
         correctionApplyRequests = ({});
-        correctionRequestEpochs = ({});
-        correctionRequestKinds = ({});
+        correctionRequests = ({});
         pendingCorrectionRevision = -1;
         pendingCorrectionProjectId = "";
         pendingCorrectionChapterId = "";
@@ -942,8 +954,7 @@ QtObject {
         correctionApplyRequests = ({});
         correctionDocumentEpoch += 1;
         if (correctionDocumentEpoch > 2147483000) correctionDocumentEpoch = 1;
-        correctionRequestEpochs = ({});
-        correctionRequestKinds = ({});
+        correctionRequests = ({});
         correctionDirty = markDirty === true;
         correctionSnapshotKnown = markDirty === true;
         correctionCheckedRangeCount = 0;
@@ -1063,7 +1074,7 @@ QtObject {
         if (correctionRequestSerial > 2147483000) correctionRequestSerial = 1;
         var requestId = correctionRequestSerial;
         pendingCorrectionRequestId = requestId;
-        registerCorrectionRequest(requestId, "pending");
+        registerCorrectionRequest(requestId);
         pendingCorrectionRevision = revision;
         pendingCorrectionProjectId = projectId;
         pendingCorrectionChapterId = chapterId;
@@ -1144,7 +1155,7 @@ QtObject {
         correctionRequestSerial += 1;
         if (correctionRequestSerial > 2147483000) correctionRequestSerial = 1;
         pendingCorrectionRequestId = correctionRequestSerial;
-        registerCorrectionRequest(pendingCorrectionRequestId, "restore");
+        registerCorrectionRequest(pendingCorrectionRequestId);
         pendingCorrectionRevision = revision;
         pendingCorrectionProjectId = projectId;
         pendingCorrectionChapterId = chapterId;
@@ -1314,21 +1325,12 @@ QtObject {
     // Issue #954：Core 返回整章合并快照 { textRevision, suggestions, checkedRanges }，
     // 已按当前正文重新定位；QML 直接整体替换结果列表，不再本地合并。
     function receiveCorrectionSuggestions(requestId, textRevision, snapshotJson) {
-        takeCorrectionRequestKind(requestId);
-        var requestEpoch = takeCorrectionRequestEpoch(requestId);
-        var scanFinished = requestId === correctionInFlightScanId;
-        if (scanFinished) correctionInFlightScanId = 0;
-        if (requestEpoch === undefined || requestEpoch !== correctionDocumentEpoch) {
-            if (scanFinished) runQueuedCorrectionScan();
-            return;
-        }
-        var isPending = requestId === pendingCorrectionRequestId;
-        if (isPending || scanFinished) {
-            correctionCheckPending = false;
-        }
-        // Request IDs only drive the pending indicator. Core always returns a
-        // merged chapter snapshot; any response matching the current revision
-        // and document is safe to display even if a newer request is in flight.
+        var response = takeCorrectionResponse(requestId);
+        if (!response) return;
+        var isPending = response.isPending;
+        var scanFinished = response.scanFinished;
+        // 同文档、同正文 revision、同忽略版本的 Core 合并快照可以显示；
+        // 最新请求 ID 只控制 pending 和状态文字。
         if (!targetEditorItem
                 || textRevision !== Number(targetEditorItem.text_revision)
                 || projectId !== correctionTrackedProjectId
@@ -1385,17 +1387,10 @@ QtObject {
     }
 
     function receiveCorrectionFailure(requestId, textRevision, message) {
-        takeCorrectionRequestKind(requestId);
-        var requestEpoch = takeCorrectionRequestEpoch(requestId);
-        var scanFinished = requestId === correctionInFlightScanId;
-        if (scanFinished) correctionInFlightScanId = 0;
-        if (requestEpoch === undefined || requestEpoch !== correctionDocumentEpoch) {
-            if (scanFinished) runQueuedCorrectionScan();
-            return;
-        }
-        if (requestId !== pendingCorrectionRequestId && !scanFinished) return;
+        var response = takeCorrectionResponse(requestId);
+        if (!response || (!response.isPending && !response.scanFinished)) return;
+        var scanFinished = response.scanFinished;
         var silent = scanFinished ? false : pendingCorrectionSilent;
-        correctionCheckPending = false;
         if (scanFinished) {
             correctionDirty = true;
             correctionLastCheckAtMs = Date.now();
@@ -1528,6 +1523,7 @@ QtObject {
             correctionError = result && result.rawError ? result.rawError : qsTr("忽略建议失败。");
             return false;
         }
+        correctionIgnoreRevision += 1;
         var remaining = [];
         for (var i = 0; i < correctionSuggestions.length; i += 1) {
             var item = correctionSuggestions[i];
@@ -1565,6 +1561,7 @@ QtObject {
         var result = JSON.parse(editorBackendRef.remove_correction_ignore(
                     projectId, scope, entry.ruleId, entry.original));
         if (!result.success) return false;
+        correctionIgnoreRevision += 1;
         correctionDirty = true;
         correctionStatus = qsTr("已恢复此类建议，下次校对时生效。");
         return true;
