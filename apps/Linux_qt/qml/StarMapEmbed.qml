@@ -37,6 +37,7 @@ Item {
     // Issue #1032：同一目标图 + graphRevision 的共享不可变预览快照。
     // 由父活动场景统一请求 / 缓存，多个入口只读同一份数据。
     property var previewSnapshot: null
+    property var previewInternalEdges: []
 
     // Issue #949：过渡演出进度（<0 = 不在过渡中）。圆壳仍然是父图里的真实
     // Embed、世界直径仍是 200。过渡期间“同一个圆壳”由过渡层的圆环接手。
@@ -105,6 +106,7 @@ Item {
         StarMapSceneContent {
             dt: root.dt
             snapshot: root.previewSnapshot
+            internalEdges: root.previewInternalEdges
             detailReveal: root.revealActive ? root.revealProgress : 1
         }
     }

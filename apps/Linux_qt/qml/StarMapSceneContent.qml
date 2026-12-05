@@ -32,6 +32,7 @@ Item {
 
     // 后台预览快照：{ starmapId, graphRevision, nodes, embeds, edges, bounds }。
     property var snapshot: null
+    property var internalEdges: []
 
     // Issue #949 保留该属性给视口过渡传值；#1009 起它不再切换任何形状。
     property real detailReveal: 1.0
@@ -72,6 +73,25 @@ Item {
             var r = edgeRenders[i]
             s += "M " + localX(r.fromCx) + " " + localY(r.fromCy)
                     + " L " + localX(r.toCx) + " " + localY(r.toCy) + " "
+        }
+        if (internalEdges.length === 0) return s
+        var centers = ({})
+        for (var n = 0; n < nodes.length; ++n) {
+            var node = nodes[n]
+            centers[node.id] = [node.x + node.width / 2, node.y + node.height / 2]
+        }
+        for (var e = 0; e < embeds.length; ++e) {
+            var embed = embeds[e]
+            if (embed.instanceId.startsWith("legacy-portal:"))
+                centers[embed.instanceId.slice("legacy-portal:".length)] =
+                    [embed.x + embed.diameter / 2, embed.y + embed.diameter / 2]
+        }
+        for (var j = 0; j < internalEdges.length; ++j) {
+            var from = centers[internalEdges[j].fromId]
+            var to = centers[internalEdges[j].toId]
+            if (from && to)
+                s += "M " + localX(from[0]) + " " + localY(from[1])
+                    + " L " + localX(to[0]) + " " + localY(to[1]) + " "
         }
         return s
     }

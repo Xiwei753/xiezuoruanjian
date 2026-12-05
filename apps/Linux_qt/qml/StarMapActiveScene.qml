@@ -89,6 +89,27 @@ Item {
     property var graphDataCache: null
     property int previewRequestSerial: 0
 
+    // 有些旧关系存放在父图，但两个点都是同一个入口内的节点。
+    // 按入口实例附加给预览；同一目标图的其他入口仍只用自己的共享快照。
+    readonly property var previewInternalEdges: {
+        var byInstance = ({})
+        var edges = graphController.graphData ? graphController.graphData.edges : []
+        for (var i = 0; i < edges.length; ++i) {
+            var edge = edges[i]
+            var from = edge.from, to = edge.to
+            if (from.starmapId !== starmapId || to.starmapId !== starmapId
+                    || from.segments.length !== 1 || to.segments.length !== 1
+                    || !from.target.nodeId || !to.target.nodeId)
+                continue
+            var instanceId = StarMapPathPlanner.uiInstanceIdOfSegment(from.segments[0])
+            if (!instanceId || instanceId !== StarMapPathPlanner.uiInstanceIdOfSegment(to.segments[0]))
+                continue
+            if (!byInstance[instanceId]) byInstance[instanceId] = []
+            byInstance[instanceId].push({ fromId: from.target.nodeId, toId: to.target.nodeId })
+        }
+        return byInstance
+    }
+
     // ── Issue #949：过渡的显示层开关（不参与命中 / 业务状态）──
     // 进场的圆内仍使用固定概览圆点；出场才从完整卡片收成同样大小的点。
     property real detailReveal: 1.0
@@ -228,6 +249,8 @@ Item {
     StarMapGraphController {
         id: graphController
         starmapId: scene.starmapId
+        rootStarmapId: scene.rootStarmapId
+        pathSegments: scene.pathSegments
         starmapBackendRef: scene.starmapBackendRef
         pathKey: scene.scenePathKey
         graphDataCache: scene.graphDataCache
@@ -1732,6 +1755,7 @@ Item {
                     : false
             starmapBackendRef: scene.starmapBackendRef
             previewSnapshot: scene.previewSnapshots[embedData.targetStarmapId] || null
+            previewInternalEdges: scene.previewInternalEdges[embedData.instanceId] || []
 
             readonly property real screenWidth:
                 _finiteProduct(embedData.width, scene._safeZoom)

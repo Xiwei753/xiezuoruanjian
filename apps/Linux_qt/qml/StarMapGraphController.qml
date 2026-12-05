@@ -20,6 +20,8 @@ QtObject {
     id: controller
 
     property string starmapId: ""
+    property string rootStarmapId: ""
+    property var pathSegments: []
     property var starmapBackendRef: null
     // Issue #984：平台文本排版器（StarMapNodeMeasurer）。图数据加载时用它
     // 一次量完整张图，不带“未打开子图按 64 猜”的第二种几何。
@@ -31,6 +33,10 @@ QtObject {
     property ListModel nodesModel: ListModel { id: nodesListModel }
     property var edgesModel: []
     property var edgeRenders: []
+    // 祖先关系只参与绘制，不加入本图可编辑的边模型。
+    property var projectedEdges: []
+    property var _projectionAncestors: []
+    property string _projectionRouteKey: ""
     // Issue #1029：传给原生连线图层的稳定 JSON 与只含标签的轻量模型。
     // 数组变化时才 stringify 一次，不再每帧/每次命中都序列化全部边。
     property string edgeRendersJson: "[]"
@@ -154,6 +160,7 @@ QtObject {
         var events = page.events || []
         var structureEvents = []
         var needLoadGraph = false
+        var projectionChanged = false
         for (var i = 0; i < events.length; i++) {
             var event = events[i]
             if (event.kind !== "starmap" && event.kind !== "starmapStructure")
@@ -166,17 +173,48 @@ QtObject {
                     && (event.objectType === "starmap_node" || event.objectType === "starmap_embed")
             if (event.kind === "starmapStructure" || deletedEntranceOrNode)
                 structureEvents.push(event)
+            if ((event.kind === "starmapStructure" || event.objectType === "starmap_edge")
+                    && _projectionAncestors.indexOf(event.starmapId) >= 0)
+                projectionChanged = true
             if (event.starmapId === starmapId)
                 needLoadGraph = true
             else if (graphDataCache)
                 delete graphDataCache[event.starmapId]
         }
+        if (projectionChanged)
+            refreshAncestorEdges(true)
         if (needLoadGraph)
             loadGraph(true)
+        else if (projectionChanged && _sceneCacheDirty)
+            computeEdgeRenders(null)
         if (structureEvents.length > 0)
             structureChanged()
         if (events.length > 0)
             workspaceActivity(events, structureEvents)
+    }
+
+    function refreshAncestorEdges(force) {
+        if (!force && _projectionRouteKey === sceneCacheKey)
+            return
+        if (pathSegments.length === 0) {
+            projectedEdges = []
+            _projectionAncestors = []
+            _projectionRouteKey = sceneCacheKey
+            return
+        }
+        var res = JSON.parse(starmapBackendRef.project_ancestor_starmap_edges(
+                                 rootStarmapId, JSON.stringify(pathSegments)))
+        if (!res.success) {
+            if (_projectionRouteKey !== sceneCacheKey) {
+                projectedEdges = []
+                _projectionAncestors = []
+            }
+            return
+        }
+        _projectionRouteKey = sceneCacheKey
+        _projectionAncestors = res.data.ancestors
+        projectedEdges = res.data.edges
+        _sceneCacheDirty = true
     }
 
     function revisionOfNode(nodeId) {
@@ -321,6 +359,7 @@ QtObject {
         // 避免以默认高度建模后，同一图修订被缓存而跳过真实排版。
         if (starmapId === "" || !textMeasurer) return;
         if (!ensureBackend()) return;
+        refreshAncestorEdges(false)
 
         // 同图缓存命中：只重建当前 Scene 的模型，不再读 Core，也不做整图
         // JSON 序列化。写入成功 / 工作区事件 / 冲突重载必须传 true 强制刷新。
@@ -1272,9 +1311,14 @@ QtObject {
         // 变化（_replaceGraphObject / loadGraph）才同步一次显示缓存。
         if (!_sceneCacheDirty)
             return true;
+        var displayGraph = graphData;
+        if (projectedEdges.length > 0) {
+            displayGraph = copyObject(graphData);
+            displayGraph.edges = graphData.edges.concat(projectedEdges);
+        }
         var res = normalizeBackendResult(starmapBackendRef.sync_starmap_scene(
             sceneCacheKey,
-            JSON.stringify(graphData),
+            JSON.stringify(displayGraph),
             JSON.stringify(nodeLayoutEntries(null)),
             JSON.stringify(embedLayoutEntries(null))), "");
         if (res.success === true)

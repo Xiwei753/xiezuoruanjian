@@ -243,6 +243,15 @@ impl AppBackend {
         }
     }
 
+    pub(crate) fn project_ancestor_starmap_edges(&self, root: QString, segments: QString) -> QString {
+        match self.core_api() {
+            Some(core) => starmap_bridge::project_ancestor_starmap_edges(&core, &root.to_string(), &segments.to_string()).into(),
+            None => crate::backend::json_utils::envelope_error_json(
+                writer_core::api::WriterError::Other("core api not available".to_string()),
+            ).into(),
+        }
+    }
+
     // AppBackend::resolve_starmap_navigation
     pub(crate) fn resolve_starmap_navigation(
         &self,

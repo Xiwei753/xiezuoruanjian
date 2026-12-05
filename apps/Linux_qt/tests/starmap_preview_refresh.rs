@@ -10,6 +10,60 @@ use writer_core::api::{types::StarMapGraphDto, WriterCoreApi};
 use writer_core::storage::{ensure_workspace_repo, git_repo_layout::GitRepoLayout, git_runtime};
 
 #[test]
+fn ancestor_edge_projects_only_into_the_exact_matching_child_occurrence() {
+    use serde_json::{json, Value};
+    use sujian_linux_qt::starmap_bridge::{
+        create_starmap_edge_with_paths, create_starmap_embed, project_ancestor_starmap_edges,
+    };
+
+    git_runtime::ensure_initialized().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let projects = temp.path().join("projects");
+    std::fs::create_dir_all(&projects).unwrap();
+    let layout = GitRepoLayout::new(temp.path().to_path_buf());
+    ensure_workspace_repo(&layout).unwrap();
+    let api = WriterCoreApi::new(temp.path(), &projects);
+    let parent = api.create_starmap("Parent", "", None).unwrap().starmap_id;
+    let child = api.create_starmap("Child", "", None).unwrap().starmap_id;
+    let object_id = |raw: String, key: &str| {
+        serde_json::from_str::<Value>(&raw).unwrap()["data"][key]
+            .as_str().unwrap().to_owned()
+    };
+    let first = object_id(create_starmap_embed(&api, &parent, &child, "First", 0.0, 0.0), "instanceId");
+    let second = object_id(create_starmap_embed(&api, &parent, &child, "Second", 450.0, 0.0), "instanceId");
+    let a = object_id(create_starmap_node(&api, &child, "First node", "note", 0.0, 50.0), "id");
+    let b = object_id(create_starmap_node(&api, &child, "Second node", "note", 700.0, 440.0), "id");
+    let seg = |id: &str| json!({"type":"enterEmbed", "instanceId":id});
+    let path = |instance: &str, node: &str| json!({
+        "starmapId": parent, "segments":[seg(instance)], "target":{"type":"node", "nodeId":node}
+    }).to_string();
+    let edge = object_id(create_starmap_edge_with_paths(
+        &api, &parent, &path(&first, &a), &path(&first, &b), "relatedTo", "Legacy relation",
+    ), "id");
+    let cross = object_id(create_starmap_edge_with_paths(
+        &api, &parent, &path(&first, &a), &path(&second, &b), "relatedTo", "Cross occurrence",
+    ), "id");
+    let read = |instance: &str| serde_json::from_str::<Value>(&project_ancestor_starmap_edges(
+        &api, &parent, &json!([seg(instance)]).to_string(),
+    )).unwrap();
+
+    let projected = read(&first);
+    assert_eq!(projected["success"], true, "{projected}");
+    assert_eq!(projected["data"]["ancestors"], json!([parent]));
+    let edges = projected["data"]["edges"].as_array().unwrap();
+    assert_eq!(edges.len(), 1, "{edges:?}");
+    assert_eq!(edges[0]["id"], edge);
+    assert_eq!(edges[0]["from"]["starmapId"], child);
+    assert_eq!(edges[0]["from"]["segments"], json!([]));
+    assert_eq!(edges[0]["to"]["target"]["nodeId"], b);
+    assert_eq!(read(&second)["data"]["edges"], json!([]));
+    assert!(api.get_starmap_graph(&child).unwrap().edges.is_empty());
+    let parent_edges = api.get_starmap_graph(&parent).unwrap().edges;
+    assert_eq!(parent_edges.len(), 2);
+    assert!(parent_edges.iter().any(|e| e.id == cross));
+}
+
+#[test]
 fn invalidation_reloads_a_graph_changed_by_another_core_instance() {
     git_runtime::ensure_initialized().unwrap();
     let temp = tempfile::tempdir().unwrap();
