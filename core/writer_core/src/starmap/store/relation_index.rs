@@ -8,7 +8,7 @@ use crate::starmap::connections::{
 use crate::starmap::graph::resolve::{resolve_status_to_error, GraphResolverContext};
 use crate::starmap::navigation::{resolve_navigation_route, StarMapNavigationRoute};
 use crate::starmap::semantic::StarMapTargetDetail;
-use crate::starmap::types::reference::StarMapTargetPath;
+use crate::starmap::types::reference::{StarMapPathSegment, StarMapTargetPath};
 use crate::starmap::types::{StarMapEdge, StarMapEmbed, StarMapLink};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -514,6 +514,24 @@ impl PathDependencyIndex {
         context: &GraphResolverContext,
         starmap_ids: &[String],
     ) -> crate::error::Result<PathDependencyIndex> {
+        Self::build_internal(context, starmap_ids, None)
+    }
+
+    /// Cold Embed deletion only needs traversal dependencies for the affected instance IDs.
+    /// The caller must not cache this partial index as a complete one.
+    pub(crate) fn build_for_embed_deletion(
+        context: &GraphResolverContext,
+        starmap_ids: &[String],
+        embed_ids: &HashSet<String>,
+    ) -> crate::error::Result<PathDependencyIndex> {
+        Self::build_internal(context, starmap_ids, Some(embed_ids))
+    }
+
+    fn build_internal(
+        context: &GraphResolverContext,
+        starmap_ids: &[String],
+        embed_ids: Option<&HashSet<String>>,
+    ) -> crate::error::Result<PathDependencyIndex> {
         let mut index = PathDependencyIndex::default();
 
         for starmap_id in starmap_ids {
@@ -526,6 +544,7 @@ impl PathDependencyIndex {
                     &edge.from,
                     &edge.label,
                     context,
+                    embed_ids,
                 )?;
                 index.add_path(
                     starmap_id,
@@ -534,6 +553,7 @@ impl PathDependencyIndex {
                     &edge.to,
                     &edge.label,
                     context,
+                    embed_ids,
                 )?;
             }
 
@@ -546,6 +566,7 @@ impl PathDependencyIndex {
                     &link.source,
                     &link.label,
                     context,
+                    embed_ids,
                 )?;
                 index.add_path(
                     starmap_id,
@@ -554,6 +575,7 @@ impl PathDependencyIndex {
                     &link.target,
                     &link.label,
                     context,
+                    embed_ids,
                 )?;
             }
 
@@ -566,6 +588,7 @@ impl PathDependencyIndex {
                     &embed.host_path,
                     &embed.label,
                     context,
+                    embed_ids,
                 )?;
             }
         }
@@ -582,8 +605,28 @@ impl PathDependencyIndex {
         path: &StarMapTargetPath,
         label: &Option<String>,
         context: &GraphResolverContext,
+        embed_ids: Option<&HashSet<String>>,
     ) -> crate::error::Result<()> {
-        let facts = crate::starmap::graph::resolve::extract_path_dependency_facts(context, path)?;
+        let prefix;
+        let checked_path = if let Some(ids) = embed_ids {
+            let Some(last_match) = path.segments.iter().rposition(|segment| {
+                matches!(segment, StarMapPathSegment::EnterEmbed { instance_id } if ids.contains(instance_id))
+            }) else {
+                return Ok(());
+            };
+            // Resolve the prefix to learn the actual owner of each instance. Do not
+            // dereference a terminal node/anchor or a suffix after the last possible match.
+            prefix = StarMapTargetPath {
+                starmap_id: path.starmap_id.clone(),
+                segments: path.segments[..=last_match].to_vec(),
+                target: StarMapTargetDetail::Starmap,
+            };
+            &prefix
+        } else {
+            path
+        };
+        let facts =
+            crate::starmap::graph::resolve::extract_path_dependency_facts(context, checked_path)?;
         self.insert_facts(owner_starmap_id, source_kind, source_id, path, label, facts);
         Ok(())
     }

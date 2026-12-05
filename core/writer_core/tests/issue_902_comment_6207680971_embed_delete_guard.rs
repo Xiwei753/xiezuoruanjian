@@ -174,3 +174,184 @@ fn embed_entry_traversed_by_external_edge_blocks_delete_until_edge_removed() {
         "删除 Embed 入口不应删除目标画布 B 自身"
     );
 }
+
+#[test]
+fn cold_delete_ignores_unrelated_malformed_node_endpoint() {
+    let (tmp, api) = make_api();
+    let host = api.create_starmap("Host", "", None).unwrap().starmap_id;
+    let child = api
+        .create_starmap_child_embed(&host, "Child", point(0.0, 0.0))
+        .unwrap();
+    let alternate = api
+        .add_starmap_reference(&host, &child.starmap.starmap_id, 100.0, 0.0)
+        .unwrap();
+
+    let unrelated = api
+        .create_starmap("Unrelated", "", None)
+        .unwrap()
+        .starmap_id;
+    api.add_starmap_node(&unrelated, node("broken_terminal"), 0.0, 0.0)
+        .unwrap();
+    api.add_starmap_node(&unrelated, node("good_terminal"), 100.0, 0.0)
+        .unwrap();
+    api.create_cross_canvas_edge(
+        selection(route(&unrelated, vec![]), node_target("broken_terminal")),
+        selection(route(&unrelated, vec![]), node_target("good_terminal")),
+        StarMapEdgeKindDto::References,
+        None,
+        None,
+    )
+    .unwrap();
+    // Damage only a synthetic shared definition. Relation source JSON and its path
+    // remain readable; a complete dependency rebuild cannot resolve this node.
+    writer_core::starmap::library::delete_node_definition(tmp.path(), "broken_terminal").unwrap();
+    let cold = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
+    assert!(cold
+        .delete_starmap_embed(&host, &child.embed.instance_id)
+        .unwrap());
+    let graph = cold.get_starmap_graph(&host).unwrap();
+    assert_eq!(graph.embeds.len(), 1);
+    assert_eq!(graph.embeds[0].instance_id, alternate.instance_id);
+    assert!(!cold
+        .list_root_starmaps()
+        .unwrap()
+        .iter()
+        .any(|m| m.starmap_id == child.starmap.starmap_id));
+}
+
+#[test]
+fn cold_delete_still_rejects_corrupt_prefix_of_possible_external_reference() {
+    use writer_core::api::types::StarMapPortalDto;
+    let (tmp, api) = make_api();
+    let external = api.create_starmap("External", "", None).unwrap().starmap_id;
+    let host = api.create_starmap("Host", "", None).unwrap().starmap_id;
+    let child = api
+        .create_starmap_child_embed(&host, "Child", point(0.0, 0.0))
+        .unwrap();
+    let mut portal = node("bad_prefix_portal");
+    portal.portal = Some(StarMapPortalDto {
+        destination_starmap_id: host.clone(),
+        destination_target: None,
+    });
+    api.add_starmap_node(&external, portal, 0.0, 0.0).unwrap();
+    api.add_starmap_node(&external, node("external_node"), 100.0, 0.0)
+        .unwrap();
+    api.add_starmap_node(&child.starmap.starmap_id, node("child_node"), 0.0, 0.0)
+        .unwrap();
+    let portal_segment = StarMapPathSegmentDto {
+        kind: "enterPortal".to_owned(),
+        instance_id: None,
+        node_id: Some("bad_prefix_portal".to_owned()),
+    };
+    api.create_cross_canvas_edge(
+        selection(route(&external, vec![]), node_target("external_node")),
+        selection(
+            route(
+                &external,
+                vec![portal_segment, enter_embed(&child.embed.instance_id)],
+            ),
+            node_target("child_node"),
+        ),
+        StarMapEdgeKindDto::References,
+        None,
+        None,
+    )
+    .unwrap();
+    writer_core::starmap::library::delete_node_definition(tmp.path(), "bad_prefix_portal").unwrap();
+
+    let cold = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
+    let error = cold
+        .delete_starmap_embed(&host, &child.embed.instance_id)
+        .unwrap_err();
+    assert!(format!("{error:?}").contains("CorruptStarmap"));
+    assert!(cold
+        .get_starmap_graph(&host)
+        .unwrap()
+        .embeds
+        .iter()
+        .any(|e| e.instance_id == child.embed.instance_id));
+}
+
+#[test]
+fn cold_delete_distinguishes_same_entry_id_in_different_hosts() {
+    use writer_core::api::types::{StarMapEmbedDto, StarMapLinkDto, StarMapTargetPathDto};
+    let (tmp, api) = make_api();
+    let root = api.create_starmap("Root", "", None).unwrap().starmap_id;
+    let a = api
+        .create_starmap_child_embed(&root, "A", point(0.0, 0.0))
+        .unwrap();
+    let b = api
+        .create_starmap_child_embed(&root, "B", point(100.0, 0.0))
+        .unwrap();
+    let terminal = api.create_starmap("Terminal", "", None).unwrap().starmap_id;
+    let target = api.create_starmap("Other", "", None).unwrap().starmap_id;
+    let embed = |id: &str, target: &str, host_path: StarMapTargetPathDto| StarMapEmbedDto {
+        instance_id: id.into(),
+        target_starmap_id: target.into(),
+        label: None,
+        position: point(0.0, 0.0),
+        host_path,
+        provenance: Default::default(),
+        created_at: 0,
+        updated_at: 0,
+    };
+    let path = |map: &str, segments, target| StarMapTargetPathDto {
+        starmap_id: map.into(),
+        segments,
+        target,
+    };
+    for host in [&a.starmap.starmap_id, &b.starmap.starmap_id] {
+        api.add_starmap_embed(
+            host,
+            embed(
+                "shared_id",
+                &terminal,
+                path(
+                    host,
+                    vec![],
+                    StarMapTargetDetailDto {
+                        kind: "starmap".into(),
+                        ..Default::default()
+                    },
+                ),
+            ),
+        )
+        .unwrap();
+    }
+    api.add_starmap_node(&root, node("local"), 0.0, 0.0)
+        .unwrap();
+    api.add_starmap_node(&terminal, node("endpoint"), 0.0, 0.0)
+        .unwrap();
+    let through_a = path(
+        &root,
+        vec![enter_embed(&a.embed.instance_id), enter_embed("shared_id")],
+        node_target("endpoint"),
+    );
+    api.add_starmap_link(
+        &root,
+        StarMapLinkDto {
+            link_id: "linked".into(),
+            source: path(&root, vec![], node_target("local")),
+            target: through_a.clone(),
+            label: None,
+            created_at: 0,
+            updated_at: 0,
+        },
+    )
+    .unwrap();
+    api.add_starmap_embed(&root, embed("hosted", &target, through_a))
+        .unwrap();
+    let cold = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
+    assert!(cold
+        .delete_starmap_embed(&b.starmap.starmap_id, "shared_id")
+        .unwrap());
+    let error = format!(
+        "{:?}",
+        cold.delete_starmap_embed(&a.starmap.starmap_id, "shared_id")
+            .unwrap_err()
+    );
+    assert!(
+        error.contains("LinkTarget") && error.contains("EmbedHostPath"),
+        "{error}"
+    );
+}

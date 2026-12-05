@@ -1516,11 +1516,44 @@ impl super::super::WriterCore {
     ) -> Result<()> {
         use crate::starmap::graph::resolve::PathDependencyKind;
 
-        // 使用 WriterCore 持有的持久化路径依赖索引，不再每次从零扫描全库 build。
-        let index_guard = self.get_or_init_path_dependency_index(stores)?;
-        let dep_index = index_guard.as_ref().ok_or_else(|| {
-            crate::error::Error::Other("path dependency index initialization failed".to_string())
-        })?;
+        // 包含本次入口和本地图级联删除的入口。冷缓存下不需要为不相关的
+        // 节点或锚点读素材，但仍须检查全工作区的关系来源。
+        let mut deleted_embed_ids = cascade
+            .embed_ids
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
+        if let crate::starmap::store::CascadeOrigin::Embed(instance_id) = origin {
+            deleted_embed_ids.insert(instance_id.clone());
+        }
+        let index_guard = match origin {
+            crate::starmap::store::CascadeOrigin::Node(_) => {
+                self.get_or_init_path_dependency_index(stores)?
+            }
+            crate::starmap::store::CascadeOrigin::Embed(_) => self
+                .path_dependency_index
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        };
+        let partial;
+        let dep_index = match (index_guard.as_ref(), origin) {
+            (Some(index), _) => index,
+            (None, crate::starmap::store::CascadeOrigin::Embed(_)) => {
+                let context = self.build_resolver_context(stores);
+                let idx = crate::starmap::load_index(&self.app_data_root)?;
+                partial = crate::starmap::store::PathDependencyIndex::build_for_embed_deletion(
+                    &context,
+                    &idx.starmap_ids,
+                    &deleted_embed_ids,
+                )?;
+                &partial
+            }
+            (None, crate::starmap::store::CascadeOrigin::Node(_)) => {
+                return Err(crate::error::Error::Other(
+                    "path dependency index initialization failed".to_string(),
+                ));
+            }
+        };
 
         let mut refs = Vec::new();
 
@@ -1537,13 +1570,7 @@ impl super::super::WriterCore {
             }
         }
 
-        // 被删 Embed：查询 EmbedTraversal。
-        // 包含 origin Embed（如果是删 Embed）和级联删除的所有 Embed。
-        let mut deleted_embed_ids: Vec<String> = Vec::new();
-        if let crate::starmap::store::CascadeOrigin::Embed(instance_id) = origin {
-            deleted_embed_ids.push(instance_id.clone());
-        }
-        deleted_embed_ids.extend(cascade.embed_ids.iter().cloned());
+        // 入口 ID 在使用处还要核对所属画布，避免同 ID 的其他宿主误报。
         for embed_id in &deleted_embed_ids {
             refs.extend(collect_external_refs(
                 dep_index,
