@@ -36,7 +36,9 @@ export interface NativeCoreExports {
   nativeCorrectionGetModelPathStatus(path: string | null): Promise<string>
   nativeCorrectionGetResourceStatus(): Promise<string>
   nativeCorrectionIgnore(projectId: string | null, chapterId: string | null, ruleId: string | null, original: string | null, scope: string | null, textRevision: number, startByte: number, endByte: number): Promise<string>
+  nativeCorrectionListIgnores(projectId: string | null): Promise<string>
   nativeCorrectionPrepareBundledModel(resourceManager: Object, rawFileName: string, destinationPath: string, expectedSize: number, expectedSha256: string): Promise<string>
+  nativeCorrectionRemoveIgnore(projectId: string | null, scope: string | null, ruleId: string | null, original: string | null): Promise<string>
   nativeCorrectionScanPending(sessionId: number, projectId: string | null, chapterId: string | null, textRevision: number, text: string | null): Promise<string>
   nativeCorrectionSetModelPath(path: string | null): Promise<string>
   nativeCreateChapter(projectId: string | null, volumeId: string | null, name: string | null): string

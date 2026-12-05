@@ -418,6 +418,16 @@ pub mod qobject {
             end_byte: u32,
         ) -> QString;
         #[qinvokable]
+        fn list_correction_ignores(self: Pin<&mut EditorBackend>, project_id: QString) -> QString;
+        #[qinvokable]
+        fn remove_correction_ignore(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            scope: QString,
+            rule_id: QString,
+            original: QString,
+        ) -> QString;
+        #[qinvokable]
         fn add_correction_dictionary_entry(
             self: Pin<&mut EditorBackend>,
             project_id: QString,
@@ -2564,6 +2574,27 @@ impl qobject::EditorBackend {
         self.as_mut().flush_events();
         from_qstring(value)
     }
+    fn list_correction_ignores(self: Pin<&mut Self>, project_id: qobject::QString) -> qobject::QString {
+        let result = self.rust().with_app(|app| app.list_correction_ignores(to_qstring(&project_id).to_string()));
+        from_qstring(correction_ignores_json(result))
+    }
+
+    fn remove_correction_ignore(
+        self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        scope: qobject::QString,
+        rule_id: qobject::QString,
+        original: qobject::QString,
+    ) -> qobject::QString {
+        let result = self.rust().with_app(|app| {
+            app.remove_correction_ignore(
+                to_qstring(&project_id).to_string(), to_qstring(&scope).to_string(),
+                to_qstring(&rule_id).to_string(), to_qstring(&original).to_string(),
+            )
+        });
+        from_qstring(correction_ignores_json(result))
+    }
+
     fn add_correction_dictionary_entry(
         mut self: Pin<&mut Self>,
         project_id: qobject::QString,
@@ -3166,4 +3197,16 @@ impl AppBackend {
         };
         self.set_word_count(count);
     }
+}
+
+
+fn correction_ignores_json<T: serde::Serialize>(
+    result: Result<Result<T, String>, crate::backend::AppBorrowError>,
+) -> QString {
+    let envelope = match result {
+        Ok(Ok(data)) => serde_json::json!({ "success": true, "data": data }),
+        Ok(Err(_)) => serde_json::json!({ "success": false, "errorCode": "CORE_ERROR" }),
+        Err(_) => serde_json::json!({ "success": false, "errorCode": "APP_BUSY" }),
+    };
+    envelope.to_string().into()
 }

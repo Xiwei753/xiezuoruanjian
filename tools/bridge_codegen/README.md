@@ -56,8 +56,7 @@
 - `bool` 返回型 resolve `true` / reject。
 
 需要自定义线程池或资源生命周期的函数（校对域 ONNX、rawfile 模型拷贝、诊断导出）
-登记为 `custom = true`，handler 体保留在 `napi_correction.cpp` / `napi_lifecycle.cpp`，
-但注册项与 ArkTS 声明仍由生成器统一给出，不产生第二份函数清单。
+登记为 `custom = true`，handler 体保留在 `napi_correction.cpp` / `napi_lifecycle.cpp`；校对忽略清单与移除只需常规异步 JSON 桥接。注册项与 ArkTS 声明仍由生成器统一给出，不产生第二份函数清单。
 
 ## 用法
 

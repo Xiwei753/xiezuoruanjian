@@ -18,7 +18,8 @@ use sha2::Digest;
 
 use crate::api::{
     AnnotationNamedEntryDto, CorrectionDictionaryEntryDto, CorrectionDictionaryEntryKindDto,
-    CorrectionEntityNameDto, CorrectionEntityNameKindDto, CorrectionIgnoreScopeDto,
+    CorrectionEntityNameDto, CorrectionEntityNameKindDto, CorrectionExactIgnoreDto,
+    CorrectionExactIgnoresDto, CorrectionIgnoreScopeDto,
     CorrectionModelPathStatusDto, CorrectionResourceStatusDto, WriterError,
 };
 
@@ -123,12 +124,7 @@ use result_cache::{
 };
 pub(crate) use synced_results::is_synced_result_path;
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IgnoredDiagnostic {
-    rule_id: String,
-    original: String,
-}
+type IgnoredDiagnostic = CorrectionExactIgnoreDto;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct OnceIgnoredDiagnostic {
@@ -171,6 +167,8 @@ struct PersistedCorrectionPreferences {
     model_path: Option<PathBuf>,
     #[serde(default)]
     projects: BTreeMap<String, ProjectCorrectionPreferences>,
+    #[serde(default)]
+    ignored_globally: BTreeSet<IgnoredDiagnostic>,
 }
 
 /// Issue #1062 评论 #7213696214 第 2 项：注册表只持弱引用，真正使用中的
@@ -3298,6 +3296,9 @@ impl CorrectionStore {
                     .ignored_permanently
                     .insert(item)
             }),
+            CorrectionIgnoreScopeDto::Global => self.update_preferences(|preferences| {
+                preferences.ignored_globally.insert(item)
+            }),
             CorrectionIgnoreScopeDto::Rule => self.update_preferences(|preferences| {
                 preferences
                     .projects
@@ -3306,6 +3307,35 @@ impl CorrectionStore {
                     .disabled_rules
                     .insert(rule_id.to_string())
             }),
+        }
+    }
+
+    pub fn list_exact_ignores(&self, project_id: &str) -> Result<CorrectionExactIgnoresDto, WriterError> {
+        let preferences = self.inner.preferences.lock()
+            .map_err(|_| WriterError::Other("correction preferences lock poisoned".into()))?;
+        Ok(CorrectionExactIgnoresDto {
+            work: preferences.projects.get(project_id)
+                .map(|work| work.ignored_permanently.iter().cloned().collect())
+                .unwrap_or_default(),
+            global: preferences.ignored_globally.iter().cloned().collect(),
+        })
+    }
+
+    pub fn remove_exact_ignore(
+        &self,
+        project_id: &str,
+        scope: CorrectionIgnoreScopeDto,
+        item: CorrectionExactIgnoreDto,
+    ) -> Result<bool, WriterError> {
+        match scope {
+            CorrectionIgnoreScopeDto::Permanent => self.update_preferences(|preferences| {
+                preferences.projects.get_mut(project_id)
+                    .is_some_and(|work| work.ignored_permanently.remove(&item))
+            }),
+            CorrectionIgnoreScopeDto::Global => self.update_preferences(|preferences| {
+                preferences.ignored_globally.remove(&item)
+            }),
+            _ => Err(WriterError::Other("scope does not identify a persisted exact ignore".into())),
         }
     }
 
@@ -3334,14 +3364,17 @@ impl CorrectionStore {
         Ok(suggestions
             .into_iter()
             .filter(|suggestion| {
+                let item = IgnoredDiagnostic {
+                    rule_id: suggestion.rule_id.clone(),
+                    original: suggestion.original.clone(),
+                };
+                if guard.ignored_globally.contains(&item) {
+                    return false;
+                }
                 if let Some(project) = project {
                     if project.disabled_rules.contains(&suggestion.rule_id) {
                         return false;
                     }
-                    let item = IgnoredDiagnostic {
-                        rule_id: suggestion.rule_id.clone(),
-                        original: suggestion.original.clone(),
-                    };
                     if project.ignored_permanently.contains(&item)
                         || project
                             .ignored_by_chapter

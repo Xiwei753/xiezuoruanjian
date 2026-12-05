@@ -267,6 +267,66 @@ static napi_value Napi_nativeCopyStarMapLibraryAsset(napi_env env, napi_callback
     return ReturnJsonString(env, writer_core_copy_starmap_library_asset_json(arg0.get(), arg1.get(), arg2.get()));
 }
 
+// nativeCorrectionListIgnores ← writer_core_list_correction_ignores（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeCorrectionListIgnores {
+    NapiStringArg arg0;
+};
+}  // namespace
+static char* NapiCall_nativeCorrectionListIgnores(void* pack) {
+    auto* args = static_cast<NapiPack_nativeCorrectionListIgnores*>(pack);
+    return writer_core_list_correction_ignores(args->arg0.get());
+}
+static napi_value Napi_nativeCorrectionListIgnores(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeCorrectionListIgnores();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeCorrectionListIgnores", pack, NapiCall_nativeCorrectionListIgnores, NapiCoreDeletePack<NapiPack_nativeCorrectionListIgnores>);
+}
+
+// nativeCorrectionRemoveIgnore ← writer_core_remove_correction_ignore（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeCorrectionRemoveIgnore {
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+    NapiStringArg arg2;
+    NapiStringArg arg3;
+};
+}  // namespace
+static char* NapiCall_nativeCorrectionRemoveIgnore(void* pack) {
+    auto* args = static_cast<NapiPack_nativeCorrectionRemoveIgnore*>(pack);
+    return writer_core_remove_correction_ignore(args->arg0.get(), args->arg1.get(), args->arg2.get(), args->arg3.get());
+}
+static napi_value Napi_nativeCorrectionRemoveIgnore(napi_env env, napi_callback_info info) {
+    napi_value argv[4] = {nullptr};
+    size_t argc = 4;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeCorrectionRemoveIgnore();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_string(env, argv[1], pack->arg1.out())
+        || !napi_arg_get_string(env, argv[2], pack->arg2.out())
+        || !napi_arg_get_string(env, argv[3], pack->arg3.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeCorrectionRemoveIgnore", pack, NapiCall_nativeCorrectionRemoveIgnore, NapiCoreDeletePack<NapiPack_nativeCorrectionRemoveIgnore>);
+}
+
 // nativeCreateChapter ← writer_core_create_chapter（同步）
 static napi_value Napi_nativeCreateChapter(napi_env env, napi_callback_info info) {
     napi_value argv[3] = {nullptr};

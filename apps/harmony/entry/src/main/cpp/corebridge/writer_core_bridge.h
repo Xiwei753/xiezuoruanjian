@@ -259,6 +259,14 @@ int32_t writer_core_init_harmony(const char* app_data_root, const char* files_di
 
 // ── core/writer_core/src/ffi/correction_ops.rs ──
 // Safety:
+// `project_id` must be a valid null-terminated UTF-8 C string.
+// Returns a caller-owned JSON C string; free it with `writer_core_free_string`.
+char* writer_core_list_correction_ignores(const char* project_id);
+// Safety:
+// All string arguments must be valid null-terminated UTF-8 C strings.
+// Returns a caller-owned JSON C string; free it with `writer_core_free_string`.
+char* writer_core_remove_correction_ignore(const char* project_id, const char* scope, const char* rule_id, const char* original);
+// Safety:
 // `project_id`, `chapter_id`, and `text` must be valid null-terminated UTF-8
 // C strings. Returns a caller-owned JSON C string.
 char* writer_core_scan_correction_pending(uint64_t session_id, const char* project_id, const char* chapter_id, uint64_t text_revision, const char* text);

@@ -1736,6 +1736,7 @@ enum CorrectionIgnoreScopeDto {
     "Chapter",
     "Permanent",
     "Rule",
+    "Global",
 };
 
 enum CorrectionDictionaryEntryKindDto {

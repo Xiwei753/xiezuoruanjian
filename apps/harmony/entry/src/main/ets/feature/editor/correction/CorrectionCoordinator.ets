@@ -6,6 +6,9 @@ import { CorrectionIgnoreScope, ICorrectionBridge } from './ICorrectionBridge'
 import { correctionFailureMessage } from './CorrectionUiMessages'
 import {
   CorrectionChapterSnapshotDto,
+  CorrectionExactIgnoreDto,
+  CorrectionExactIgnoresDto,
+  CorrectionExactIgnoreScope,
   CorrectionCheckedRangeDto,
   CorrectionModelPathStatusDto,
   CorrectionResourceStatusDto,
@@ -956,11 +959,38 @@ export class CorrectionCoordinator {
       return result
     }
     if (result.success && result.data === true && this.current === request) {
-      this.removeSuggestion(suggestion)
+      if (scope === 'permanent' || scope === 'global') {
+        this.suggestions = this.suggestions.filter((item: MappedCorrectionSuggestion): boolean =>
+          item.ruleId !== suggestion.ruleId || item.original !== suggestion.original)
+        this.notify()
+      } else {
+        this.removeSuggestion(suggestion)
+      }
       if (scope === 'rule') {
         // 停用规则改变 scanner 指纹：旧结果只保留展示，重新检查等到周期/手动。
         this.markCorrectionDirty()
       }
+    }
+    return result
+  }
+
+  async listExactIgnores(): Promise<ResultEnvelope<CorrectionExactIgnoresDto>> {
+    const request = this.current
+    if (request === null) {
+      return { success: false, errorCode: 'NO_SESSION' }
+    }
+    return this.bridge.listExactIgnores(request.projectId)
+  }
+
+  async removeExactIgnore(scope: CorrectionExactIgnoreScope,
+    entry: CorrectionExactIgnoreDto): Promise<ResultEnvelope<boolean>> {
+    const request = this.current
+    if (request === null) {
+      return { success: false, errorCode: 'NO_SESSION' }
+    }
+    const result = await this.bridge.removeExactIgnore(request.projectId, scope, entry)
+    if (result.success && result.data === true && this.current?.projectId === request.projectId) {
+      this.markCorrectionDirty()
     }
     return result
   }

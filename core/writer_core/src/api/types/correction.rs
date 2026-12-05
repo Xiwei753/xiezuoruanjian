@@ -146,6 +146,25 @@ pub struct CorrectionChapterSnapshotDto {
 pub enum CorrectionIgnoreScopeDto {
     Once,
     Chapter,
+    /// Exact match persisted only for the current work (legacy ABI name).
     Permanent,
     Rule,
+    /// Exact match across all works in this local workspace.
+    Global,
+}
+
+/// Exact persisted proofreading ignore, keyed by both rule and original text.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectionExactIgnoreDto {
+    pub rule_id: String,
+    pub original: String,
+}
+
+/// Editable exact ignores for the current work and the local workspace.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectionExactIgnoresDto {
+    pub work: Vec<CorrectionExactIgnoreDto>,
+    pub global: Vec<CorrectionExactIgnoreDto>,
 }

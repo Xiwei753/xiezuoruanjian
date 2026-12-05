@@ -3,11 +3,14 @@ import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { EditorEditResult } from '../../../corebridge/dto/EditorDtos'
 import {
   CorrectionChapterSnapshotDto,
+  CorrectionExactIgnoreDto,
+  CorrectionExactIgnoresDto,
+  CorrectionExactIgnoreScope,
   CorrectionModelPathStatusDto,
   CorrectionResourceStatusDto
 } from './CorrectionDtos'
 
-export type CorrectionIgnoreScope = 'once' | 'chapter' | 'permanent' | 'rule'
+export type CorrectionIgnoreScope = 'once' | 'chapter' | 'permanent' | 'rule' | 'global'
 
 /** Harmony transport contract for the Core-owned correction operations. */
 export interface ICorrectionBridge {
@@ -39,6 +42,9 @@ export interface ICorrectionBridge {
   ignore(projectId: string, chapterId: string, ruleId: string, original: string,
     scope: CorrectionIgnoreScope, textRevision: number, startByte: number,
     endByte: number): Promise<ResultEnvelope<boolean>>
+  listExactIgnores(projectId: string): Promise<ResultEnvelope<CorrectionExactIgnoresDto>>
+  removeExactIgnore(projectId: string, scope: CorrectionExactIgnoreScope,
+    entry: CorrectionExactIgnoreDto): Promise<ResultEnvelope<boolean>>
   addDictionaryEntry(projectId: string, entry: string): Promise<ResultEnvelope<boolean>>
   apply(sessionId: number, projectId: string, chapterId: string, textRevision: number,
     startByte: number, endByte: number, original: string,

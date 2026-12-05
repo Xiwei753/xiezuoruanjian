@@ -4,9 +4,13 @@ import { EditorEditResult } from '../../../corebridge/dto/EditorDtos'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
 import {
   CorrectionChapterSnapshotDto,
+  CorrectionExactIgnoreDto,
+  CorrectionExactIgnoresDto,
+  CorrectionExactIgnoreScope,
   CorrectionModelPathStatusDto,
   CorrectionResourceStatusDto,
   decodeCorrectionChapterSnapshot,
+  decodeCorrectionExactIgnores,
   decodeCorrectionModelPathStatus,
   decodeCorrectionResourceStatus
 } from './CorrectionDtos'
@@ -176,6 +180,25 @@ export class NativeCorrectionBridge implements ICorrectionBridge {
         projectId, chapterId, ruleId, original, scope, textRevision, startByte, endByte) as Promise<string>
       const jsonStr: string = await pending
       return this.core.parseEnvelope<boolean>(jsonStr)
+    } catch (e) {
+      return this.nativeError<boolean>(e)
+    }
+  }
+
+  async listExactIgnores(projectId: string): Promise<ResultEnvelope<CorrectionExactIgnoresDto>> {
+    try {
+      const json = await this.core.getNativeModule().nativeCorrectionListIgnores(projectId)
+      return this.core.decodeEnvelope<CorrectionExactIgnoresDto>(json, decodeCorrectionExactIgnores)
+    } catch (e) {
+      return this.nativeError<CorrectionExactIgnoresDto>(e)
+    }
+  }
+
+  async removeExactIgnore(projectId: string, scope: CorrectionExactIgnoreScope,
+    entry: CorrectionExactIgnoreDto): Promise<ResultEnvelope<boolean>> {
+    try {
+      const json = await this.core.getNativeModule().nativeCorrectionRemoveIgnore(projectId, scope, entry.ruleId, entry.original)
+      return this.core.parseEnvelope<boolean>(json)
     } catch (e) {
       return this.nativeError<boolean>(e)
     }

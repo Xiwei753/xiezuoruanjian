@@ -14,7 +14,7 @@ use super::correction_queue::{submit_correction_job, CorrectionJobClass};
 use super::*;
 use writer_core::api::types::{
     CorrectionDictionaryEntryKindDto, CorrectionEditRangeDto, CorrectionEntityNameDto,
-    CorrectionEntityNameKindDto, CorrectionIgnoreScopeDto,
+    CorrectionEntityNameKindDto, CorrectionExactIgnoresDto, CorrectionIgnoreScopeDto,
 };
 
 /// 校对任务的独立工作区句柄。
@@ -237,6 +237,8 @@ impl AppBackend {
         let scope = match scope.as_str() {
             "once" => CorrectionIgnoreScopeDto::Once,
             "chapter" => CorrectionIgnoreScopeDto::Chapter,
+            "permanent" => CorrectionIgnoreScopeDto::Permanent,
+            "global" => CorrectionIgnoreScopeDto::Global,
             "rule" => CorrectionIgnoreScopeDto::Rule,
             _ => return Err("不支持的忽略范围".to_string()),
         };
@@ -254,6 +256,34 @@ impl AppBackend {
             end_byte,
         )
         .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn list_correction_ignores(
+        &self,
+        project_id: String,
+    ) -> Result<CorrectionExactIgnoresDto, String> {
+        self.core_api()
+            .ok_or_else(|| "Core 尚未打开工作区".to_string())?
+            .list_correction_ignores(project_id)
+            .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn remove_correction_ignore(
+        &self,
+        project_id: String,
+        scope: String,
+        rule_id: String,
+        original: String,
+    ) -> Result<bool, String> {
+        let scope = match scope.as_str() {
+            "permanent" => CorrectionIgnoreScopeDto::Permanent,
+            "global" => CorrectionIgnoreScopeDto::Global,
+            _ => return Err("不支持的忽略范围".to_string()),
+        };
+        self.core_api()
+            .ok_or_else(|| "Core 尚未打开工作区".to_string())?
+            .remove_correction_ignore(project_id, scope, rule_id, original)
+            .map_err(|error| error.to_string())
     }
 
     pub(crate) fn add_correction_dictionary_entry(

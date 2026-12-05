@@ -14,6 +14,7 @@ fn parse_ignore_scope(scope: &str) -> Result<CorrectionIgnoreScopeDto, String> {
         "once" => Ok(CorrectionIgnoreScopeDto::Once),
         "chapter" => Ok(CorrectionIgnoreScopeDto::Chapter),
         "permanent" => Ok(CorrectionIgnoreScopeDto::Permanent),
+        "global" => Ok(CorrectionIgnoreScopeDto::Global),
         "rule" => Ok(CorrectionIgnoreScopeDto::Rule),
         _ => Err(format!("unknown correction ignore scope: {scope}")),
     }
@@ -411,6 +412,55 @@ pub unsafe extern "C" fn writer_core_ignore_correction(
                 start_byte,
                 end_byte,
             )
+            .map_err(|error| error.to_string())
+    }) {
+        Ok(data) => ok_json(data),
+        Err(error) => err_json("CORRECTION_ERROR", &error),
+    }
+}
+
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+/// Returns a caller-owned JSON C string; free it with `writer_core_free_string`.
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_list_correction_ignores(project_id: *const c_char) -> *mut c_char {
+    let project_id = match c_str_to_rust(project_id) {
+        Ok(value) => value,
+        Err(error) => return err_json("INVALID_ARGUMENT", &format!("Invalid project id: {error}")),
+    };
+    match with_app_service(|service| {
+        service.list_correction_ignores(project_id).map_err(|error| error.to_string())
+    }) {
+        Ok(data) => ok_json(data),
+        Err(error) => err_json("CORRECTION_ERROR", &error),
+    }
+}
+
+/// # Safety
+/// All string arguments must be valid null-terminated UTF-8 C strings.
+/// Returns a caller-owned JSON C string; free it with `writer_core_free_string`.
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_remove_correction_ignore(
+    project_id: *const c_char,
+    scope: *const c_char,
+    rule_id: *const c_char,
+    original: *const c_char,
+) -> *mut c_char {
+    let (project_id, scope, rule_id, original) = match (
+        c_str_to_rust(project_id),
+        c_str_to_rust(scope),
+        c_str_to_rust(rule_id),
+        c_str_to_rust(original),
+    ) {
+        (Ok(project_id), Ok(scope), Ok(rule_id), Ok(original)) => (project_id, scope, rule_id, original),
+        _ => return err_json("INVALID_ARGUMENT", "invalid correction ignore arguments"),
+    };
+    let scope = match parse_ignore_scope(&scope) {
+        Ok(scope) => scope,
+        Err(error) => return err_json("INVALID_ARGUMENT", &error),
+    };
+    match with_app_service(|service| {
+        service.remove_correction_ignore(project_id, scope, rule_id, original)
             .map_err(|error| error.to_string())
     }) {
         Ok(data) => ok_json(data),

@@ -206,3 +206,38 @@ export function decodeCorrectionModelPathStatus(data: Object): DecodeResult<Corr
     }
   }
 }
+
+export type CorrectionExactIgnoreScope = 'permanent' | 'global'
+
+export interface CorrectionExactIgnoreDto {
+  ruleId: string
+  original: string
+}
+
+export interface CorrectionExactIgnoresDto {
+  work: CorrectionExactIgnoreDto[]
+  global: CorrectionExactIgnoreDto[]
+}
+
+function isExactIgnoreArray(value: Object): boolean {
+  return Array.isArray(value) && value.every((entry: Object): boolean => {
+    if (!isRecord(entry)) {
+      return false
+    }
+    const record = entry as Record<string, Object>
+    return typeof record['ruleId'] === 'string' && typeof record['original'] === 'string'
+  })
+}
+
+export function decodeCorrectionExactIgnores(data: Object): DecodeResult<CorrectionExactIgnoresDto> {
+  if (!isRecord(data)) {
+    return { ok: false, error: 'data: expected correction ignores object' }
+  }
+  const record = data as Record<string, Object>
+  const work = record['work']
+  const global = record['global']
+  if (!isExactIgnoreArray(work) || !isExactIgnoreArray(global)) {
+    return { ok: false, error: 'data: invalid correction ignore entries' }
+  }
+  return { ok: true, value: { work: work as CorrectionExactIgnoreDto[], global: global as CorrectionExactIgnoreDto[] } }
+}

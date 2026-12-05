@@ -207,6 +207,16 @@ handler = "NativeCorrectionIgnore"
 async = true
 
 [[functions]]
+rust = "writer_core_list_correction_ignores"
+napi = "nativeCorrectionListIgnores"
+async = true
+
+[[functions]]
+rust = "writer_core_remove_correction_ignore"
+napi = "nativeCorrectionRemoveIgnore"
+async = true
+
+[[functions]]
 rust = "writer_core_add_correction_dictionary_entry"
 napi = "nativeCorrectionAddDictionaryEntry"
 custom = true

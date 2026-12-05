@@ -2,7 +2,8 @@ use std::path::Path;
 
 use crate::api::service::{ApiResult, WriterCoreApi};
 use crate::api::types::{
-    CorrectionChapterSnapshotDto, CorrectionIgnoreScopeDto, CorrectionModelPathStatusDto,
+    CorrectionChapterSnapshotDto, CorrectionExactIgnoreDto, CorrectionExactIgnoresDto,
+    CorrectionIgnoreScopeDto, CorrectionModelPathStatusDto,
     CorrectionResourceStatusDto,
 };
 use crate::correction::{CorrectionScanner, CorrectionStore};
@@ -331,6 +332,9 @@ impl WriterCoreApi {
                 "project id, chapter id, and correction rule id must be non-empty".into(),
             ));
         }
+        if matches!(scope, CorrectionIgnoreScopeDto::Permanent | CorrectionIgnoreScopeDto::Global) {
+            self.require_correction_work(&project_id)?;
+        }
         self.correction_store()?.ignore(
             &project_id,
             &chapter_id,
@@ -340,6 +344,38 @@ impl WriterCoreApi {
             text_revision,
             start_byte,
             end_byte,
+        )
+    }
+
+    fn require_correction_work(&self, project_id: &str) -> ApiResult<()> {
+        let mut components = Path::new(project_id).components();
+        if !matches!(components.next(), Some(std::path::Component::Normal(id)) if id == project_id)
+            || components.next().is_some()
+        {
+            return Err(crate::api::WriterError::ProjectNotFound);
+        }
+        let project = crate::project::get_project(&self.projects_root, project_id)?;
+        if project.id != project_id {
+            return Err(crate::api::WriterError::ProjectNotFound);
+        }
+        Ok(())
+    }
+
+    pub fn list_correction_ignores(&self, project_id: String) -> ApiResult<CorrectionExactIgnoresDto> {
+        self.require_correction_work(&project_id)?;
+        self.correction_store()?.list_exact_ignores(&project_id)
+    }
+
+    pub fn remove_correction_ignore(
+        &self,
+        project_id: String,
+        scope: CorrectionIgnoreScopeDto,
+        rule_id: String,
+        original: String,
+    ) -> ApiResult<bool> {
+        self.require_correction_work(&project_id)?;
+        self.correction_store()?.remove_exact_ignore(
+            &project_id, scope, CorrectionExactIgnoreDto { rule_id, original },
         )
     }
 
