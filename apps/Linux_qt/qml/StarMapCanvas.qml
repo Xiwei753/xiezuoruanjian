@@ -376,7 +376,7 @@ Item {
                 return
             }
         }
-        if (location.skipped)
+        if (location.skipped || location.result.data.currentStarmapId !== currentStarmapId)
             navigateToTreeRoute(route.rootStarmapId, JSON.stringify(route.segments), "")
     }
 
@@ -527,8 +527,9 @@ Item {
         var targetKey = routeKeyOf(route)
         if (expectedRouteKey && String(expectedRouteKey) !== targetKey)
             return false
+        var resolved = null
         if (starmapBackendRef) {
-            var resolved = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+            resolved = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
                         route.rootStarmapId, JSON.stringify(route.segments)))
             if (!resolved || resolved.success !== true || !resolved.data
                     || !resolved.data.currentStarmapId) {
@@ -540,18 +541,27 @@ Item {
         var oldRouteKey = String(canvasArea.routeKey || "")
         if (!commitPendingNodeEditBeforeNavigation())
             return false
-        if (targetKey === oldRouteKey && currentStarmapId !== "") {
+        // 旧传送门可以保留同一个入口键，但指向另一张图。
+        var targetChanged = targetKey === oldRouteKey && resolved
+                && resolved.data.currentStarmapId !== currentStarmapId
+        if (targetKey === oldRouteKey && currentStarmapId !== "" && !targetChanged) {
             routeError = ""
             return true
         }
         settleViewportMotion()
         // Issue #1035：离开当前 route 前只记录一次真实镜头，替代原先相机属性
         // 每帧写回 cameraStack 的监听器。
-        if (oldRouteKey)
+        if (oldRouteKey && !targetChanged)
             storeCamera(oldRouteKey, cameraSnapshot())
         prepareCanvasSwitch()
-        applyRoute(route)
-        var cachedCamera = cameraStack[targetKey]
+        if (targetChanged) {
+            cancelPendingTreeReveal()
+            storeEntryContext(targetKey, null)
+            if (selectionController)
+                selectionController.clear()
+        }
+        applyRoute(route, resolved)
+        var cachedCamera = targetChanged ? null : cameraStack[targetKey]
         applyCamera(cachedCamera ? cachedCamera : defaultCamera())
         resetZoomRound()
         storeCamera(targetKey, cameraSnapshot())
