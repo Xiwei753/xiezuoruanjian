@@ -307,11 +307,13 @@ pub fn enter_starmap_embed(
         Ok(s) => s,
         Err(e) => return envelope_err_str(&format!("Invalid path segments JSON: {}", e)),
     };
-    envelope(api.enter_starmap_embed(
-        root_starmap_id.to_string(),
-        segments,
-        instance_id.to_string(),
-    ))
+    // Qt 把旧传送门画成子图入口，但这类显示键对应的是节点，不是 Embed 实例。
+    let root = root_starmap_id.to_string();
+    let result = match instance_id.strip_prefix("legacy-portal:") {
+        Some(node_id) => api.enter_starmap_portal(root, segments, node_id.to_string()),
+        None => api.enter_starmap_embed(root, segments, instance_id.to_string()),
+    };
+    envelope(result)
 }
 
 /// 退出当前画布，返回父 `StarMapNavigationRouteDto`（纯路径操作，不访问磁盘）。
