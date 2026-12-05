@@ -71,7 +71,12 @@ Dialog {
             targetPosition: Math.max(0, Math.floor(pos)),
             includeTrajectory: true
         })
-        var res = JSON.parse(root.starmapBackendRef.replay_starmap_proof_object(request))
+        var res = null
+        try {
+            res = JSON.parse(root.starmapBackendRef.replay_starmap_proof_object(request))
+        } catch (error) {
+            // 无法解码的回执与缺失帧走同一个暂停和提示路径。
+        }
         if (!res || res.starmapId !== mapId) {
             root.errorText = qsTr("无法读取星图创作记录")
             return null
@@ -92,8 +97,10 @@ Dialog {
 
     function requestFrame(pos) {
         var frame = root.readFrame(root.starmapId, root.deviceId, pos)
-        if (frame)
-            root.showFrame(frame)
+        if (!frame)
+            return false
+        root.showFrame(frame)
+        return true
     }
 
     function openChildHistory(embed) {
@@ -145,8 +152,7 @@ Dialog {
         running: root.playing && root.position < root.totalEvents
         onTriggered: {
             var next = Math.min(root.totalEvents, root.position + 1)
-            root.requestFrame(next)
-            if (next >= root.totalEvents)
+            if (!root.requestFrame(next) || next >= root.totalEvents)
                 root.playing = false
         }
     }
@@ -444,8 +450,8 @@ Dialog {
                     icon.name: root.playing ? "media-playback-pause" : "media-playback-start"
                     enabled: root.totalEvents > 0
                     onClicked: {
-                        if (root.position >= root.totalEvents)
-                            root.requestFrame(0)
+                        if (root.position >= root.totalEvents && !root.requestFrame(0))
+                            return
                         root.playing = !root.playing
                     }
                 }

@@ -9,9 +9,17 @@ Item {
 
     QtObject {
         id: backend
+        property string readFailure: ""
+        property int failedReads: 0
         function replay_starmap_proof_object(raw) {
             const request = JSON.parse(raw)
             const map = request.starmapId
+            if (readFailure && request.targetPosition === 1) {
+                failedReads++
+                return readFailure === "truncated" ? "{" : JSON.stringify({
+                    valid: false, errors: ["fixture read error"]
+                })
+            }
             const isRoot = map === "parent"
             const isChild = map === "child"
             // The root prefers another device. The matching device branch exists
@@ -74,6 +82,37 @@ Item {
         function cleanup() {
             dialog.close()
             tryVerify(() => !dialog.visible)
+            dialog.playbackSpeed = 1
+            backend.readFailure = ""
+            backend.failedReads = 0
+        }
+
+        function test_stops_at_unreadable_frame_data() {
+            return [{tag: "error-response", failure: "error"},
+                    {tag: "truncated-json", failure: "truncated"}]
+        }
+
+        function test_stops_at_unreadable_frame(data) {
+            backend.readFailure = data.failure
+            dialog.playbackSpeed = 8
+            dialog.openFor("parent")
+            tryCompare(dialog, "totalEvents", 8)
+            const previous = dialog.frame
+            const playButton = find(dialog.contentItem, item => item.text === "播放")
+            verify(playButton !== null)
+            mouseClick(playButton, playButton.width / 2, playButton.height / 2)
+            tryCompare(backend, "failedReads", 1)
+            wait(120)
+            compare(dialog.playing, false)
+            compare(backend.failedReads, 1)
+            compare(dialog.position, 0)
+            compare(dialog.frame, previous)
+            compare(dialog.errorText, "无法读取星图创作记录")
+
+            backend.readFailure = ""
+            mouseClick(playButton, playButton.width / 2, playButton.height / 2)
+            tryVerify(() => dialog.position > 0)
+            compare(dialog.errorText, "")
         }
 
         function test_draws_deep_edge_on_historical_canvas() {
