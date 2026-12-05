@@ -165,6 +165,9 @@ Dialog {
             Label { text: qsTr("设备分支"); font.pixelSize: 12 }
             ComboBox {
                 Layout.fillWidth: true
+                // Core 可优先选本机或仅有检查点的设备，不一定是列表第一项。
+                currentIndex: model.indexOf(displayText)
+                displayText: root.frame ? String(root.frame.deviceId || "") : ""
                 model: root.frame && root.frame.branches
                        ? root.frame.branches.map(function(branch) {
                              return String(branch.deviceId || "")
