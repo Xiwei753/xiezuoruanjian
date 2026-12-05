@@ -57,11 +57,12 @@ Rectangle {
             return { objectRef: { kind: "namedEntry", projectId: p, objectId: entryId } }
         }
         if (t.nodeId && t.starmapId) {
-            // 搜索结果带素材 ID 时按共享素材标注；旧结果只有实例 ID，保留旧结构。
+            // nodeId 是画布实例 ID；只在明确带 assetId 时链接共享素材。
             var assetId = String(t.assetId || "")
             if (assetId)
                 return { objectRef: { kind: "nodeAsset", projectId: p, objectId: assetId } }
-            return { objectRef: { kind: "starMapNode", projectId: p, objectId: String(t.nodeId) } }
+            return { objectRef: { kind: "nodeInstance",
+                                  starmapId: String(t.starmapId), objectId: String(t.nodeId) } }
         }
         if (t.embedId && t.starmapId)
             return { objectRef: { kind: "embedInstance",
@@ -81,7 +82,8 @@ Rectangle {
         var left = a && a.objectRef
         var right = b && b.objectRef
         // 已有链接来自 Core；可选字段和字段顺序不属于入口身份。
-        if (left && right && left.kind === "embedInstance" && right.kind === "embedInstance")
+        if (left && right && left.kind === right.kind
+                && (left.kind === "embedInstance" || left.kind === "nodeInstance"))
             return left.starmapId === right.starmapId && left.objectId === right.objectId
         return JSON.stringify(a) === JSON.stringify(b)
     }

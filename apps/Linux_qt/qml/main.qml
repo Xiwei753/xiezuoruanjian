@@ -1012,12 +1012,12 @@ Kirigami.ApplicationWindow {
             var meta = envelope && envelope.success === true ? envelope.data : null
             return window.openRootStarmapTarget(targetId, meta ? meta.title : qsTr("星图"))
         }
-        if (ref.kind === "embedInstance" || ref.kind === "starMapNode"
-                || ref.kind === "starMapEmbed") {
+        if (ref.kind === "nodeInstance" || ref.kind === "embedInstance"
+                || ref.kind === "starMapNode" || ref.kind === "starMapEmbed") {
             if (!ref.objectId) return false
             var owner
-            if (ref.kind === "embedInstance") {
-                // Core 返回的是入口所属画布，而不是子图目标或作品 ID。
+            if (ref.kind === "nodeInstance" || ref.kind === "embedInstance") {
+                // 画布实例用自身所属图定位，不从当前作品或共享素材反查。
                 if (!ref.starmapId) return false
                 var ownerId = String(ref.starmapId)
                 var ownerEnvelope = appController.parseJson(
@@ -1030,7 +1030,7 @@ Kirigami.ApplicationWindow {
                     projectId, String(ref.kind), String(ref.objectId))
             }
             if (!owner) return false
-            var mapTarget = ref.kind === "starMapNode"
+            var mapTarget = ref.kind === "nodeInstance" || ref.kind === "starMapNode"
                 ? { nodeId: String(ref.objectId) } : { embedId: String(ref.objectId) }
             return window.revealAnnotationMapObject(owner, mapTarget)
         }
