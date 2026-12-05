@@ -31,6 +31,8 @@
 
 ## 已确认版本与冲突选择
 
+附近设备同步使用 [peer.rs](peer.rs) 的独立共同基线 `app-meta/peer/agreements.local.json`。鸿蒙传入已完成传输校验的对象，Core 在工作区锁内重读 live、按 Peer 基线比较版本，再提交文件和旧版对象清单，或把远端快照写入 `app-meta/peer/`。冲突列表以 `peer_app` / `peer_project` 标识来源；用户选择只处理 Peer 冲突，采用远端前核对本地哈希，章节正文走版本化提交，删除走章节删除或回收站。ACK 后才确认 Peer 基线，不读写 Git 的 `known_files`。旧鸿蒙误写进 Git 冲突文件的 Peer 记录在首次读取列表时迁移，迁移失败则返回错误并保留原记录。星图稳定 ID 合并候选由鸿蒙计算，Core 校验候选依赖的 Peer 基线和本地哈希后才落盘。
+
 `ManifestRoot.namespaces` 引用命名空间 index 的 SHA-256，index 再引用对象；本地写根的 `localPreviousRoot` 记录本机前代，远端发布根的 `previousRoot` 记录该轮固定远端根。`updated_at_ms`、`deleted_at_ms` 和设备 ID 随记录保存，用于追溯、兼容与诊断；不据本机时钟给冲突的一方排序。[manifest/root.rs](lww/manifest/root.rs)
 
 `conflicts.json` 是可操作的冲突记录；`state.conflicts`、`conflicted_files` 根据它重建。用户选择保留本地或标记已合并后，Core 只按该对象更新已确认事实并登记本地 mutation；若远端已删，则保留的本地版本可在下一轮重新发布。旧记录的 Git blob SHA 不能当成内容 MD5，须用可核对的远端快照恢复基线。选择远端但缺少可用内容时保留队列和冲突，获取并实际应用后才清理。显式删除与另一方不同的修改仍是冲突，两个已删除版本才确认删除。不能因稀疏下载没有文件而删除 live。[conflict.rs](conflict.rs) · [staging/plan.rs](staging/plan.rs)

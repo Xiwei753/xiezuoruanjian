@@ -15,6 +15,8 @@ static const napi_property_descriptor kNapiCoreDescriptors[] = {
     {"nativeClearDiagnostics", nullptr, NativeClearDiagnostics, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeClearHilogSnapshot", nullptr, NativeClearHilogSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeCloseStarMapStore", nullptr, Napi_nativeCloseStarMapStore, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeCommitPeerObject", nullptr, Napi_nativeCommitPeerObject, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeConfirmPeerAgreement", nullptr, Napi_nativeConfirmPeerAgreement, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeCopyStarMapLibraryAsset", nullptr, Napi_nativeCopyStarMapLibraryAsset, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeCorrectionAddDictionaryEntry", nullptr, NativeCorrectionAddDictionaryEntry, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeCorrectionApply", nullptr, NativeCorrectionApply, nullptr, nullptr, nullptr, napi_default, nullptr},

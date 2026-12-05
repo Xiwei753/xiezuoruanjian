@@ -23,6 +23,8 @@ export interface NativeCoreExports {
   nativeClearDiagnostics(): number
   nativeClearHilogSnapshot(): number
   nativeCloseStarMapStore(starmapIdPtr: string | null): string
+  nativeCommitPeerObject(requestJson: string | null): Promise<string>
+  nativeConfirmPeerAgreement(requestJson: string | null): string
   nativeCopyStarMapLibraryAsset(targetJson: string | null, scopeJson: string | null, title: string | null): string
   nativeCorrectionAddDictionaryEntry(projectId: string | null, entry: string | null): Promise<string>
   nativeCorrectionApply(sessionId: number, projectId: string | null, chapterId: string | null, textRevision: number, startByte: number, endByte: number, original: string | null, replacement: string | null): Promise<string>

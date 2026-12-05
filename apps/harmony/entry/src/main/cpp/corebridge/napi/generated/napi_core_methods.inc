@@ -206,6 +206,48 @@ static napi_value Napi_nativeCloseStarMapStore(napi_env env, napi_callback_info 
     return ReturnJsonString(env, writer_core_close_starmap_store(arg0.get()));
 }
 
+// nativeCommitPeerObject ← writer_core_commit_peer_object_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeCommitPeerObject {
+    NapiStringArg arg0;
+};
+}  // namespace
+static char* NapiCall_nativeCommitPeerObject(void* pack) {
+    auto* args = static_cast<NapiPack_nativeCommitPeerObject*>(pack);
+    return writer_core_commit_peer_object_json(args->arg0.get());
+}
+static napi_value Napi_nativeCommitPeerObject(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeCommitPeerObject();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeCommitPeerObject", pack, NapiCall_nativeCommitPeerObject, NapiCoreDeletePack<NapiPack_nativeCommitPeerObject>);
+}
+
+// nativeConfirmPeerAgreement ← writer_core_confirm_peer_agreement_json（同步）
+static napi_value Napi_nativeConfirmPeerAgreement(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    NapiStringArg arg0;
+    if (!napi_arg_get_string(env, argv[0], arg0.out())) {
+        return napi_arg_invalid_result(env);
+    }
+
+    return ReturnJsonString(env, writer_core_confirm_peer_agreement_json(arg0.get()));
+}
+
 // nativeCopyStarMapLibraryAsset ← writer_core_copy_starmap_library_asset_json（同步）
 static napi_value Napi_nativeCopyStarMapLibraryAsset(napi_env env, napi_callback_info info) {
     napi_value argv[3] = {nullptr};

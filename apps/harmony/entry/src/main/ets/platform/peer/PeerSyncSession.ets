@@ -1,7 +1,7 @@
 // PeerSyncSession — 一台附近设备的一次同步会话（Issue #988）。
 //
 // 附近设备对象同步全部在 ArkTS 完成：清单/版本来自现有 manifest.sync.json，
-// 内容经 SHA-256 校验后暂存，再由 PeerObjectStore 按 LWW 和墓碑规则原子提交。
+// 内容经 SHA-256 校验后暂存，PeerObjectStore 交给 Core 比较版本、提交和记录冲突。
 // 文本协议只负责搬运对象，不复制 Core 的云端 Provider，也不传 GitHub 凭据。
 
 import {
@@ -689,7 +689,7 @@ export class PeerSyncSession {
           continue
         }
         // 墓碑不能因为“本地 mtime 更新”就被跳过：正文/星图对象的删除-修改
-        // 必须交给 PeerObjectStore 记录冲突；普通元数据由 store 按 LWW 决定。
+        // 必须交给 Core 记录冲突；普通元数据也由 Core 按 LWW 决定。
         const staged: PeerObjectCommitResult = this.corePort.stageRemoteObject(
           path, new Uint8Array(0), remote.contentHash, remote.modifiedAtMs, true,
           remote.deviceId ?? 'unknown')
@@ -712,13 +712,13 @@ export class PeerSyncSession {
         current.contentHash === remote.contentHash) {
         // 两端文件版本一致但可能从未互传过、也没有 Git known_files：
         // 把当前版本记为对这台设备已认可的 Peer 基线，避免之后一端编辑到 V2
-        // 时 knownBase() 读不到基线，把 V1 误判成"本机也修改"制造假 both_changed。
+        // 时 Core 读不到 Peer 基线，把 V1 误判成"本机也修改"制造假 both_changed。
         // 只修改 app-meta/peer/agreements.local.json，绝不写 Git 的 known_files。
         this.establishEqualPeerAgreement(path, current.contentHash, false)
         continue
       }
       // 用户正文、注解、星图索引/GraphMeta、星图对象文件必须拉取远端内容：
-      // 只在 store 里做三路判断，发送端不能自己按 mtime 提前跳过冲突。
+      // 只在 Core 里做三路判断，发送端不能自己按 mtime 提前跳过冲突。
       // 普通 LWW 元数据才保留时间预过滤。
       const mustFetch: boolean = current === undefined ||
         isPeerDocumentPath(path) || isPeerAnnotationPath(path) ||

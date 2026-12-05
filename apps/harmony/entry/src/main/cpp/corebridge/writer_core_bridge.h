@@ -760,6 +760,16 @@ char* writer_core_update_starmap_node(const char* starmap_id, const char* node_i
 char* writer_core_update_starmap_node_definition(const char* starmap_id, const char* node_id, const char* patch_json);
 
 // ── core/writer_core/src/ffi/sync_ops.rs ──
+// 提交单个附近设备对象；Core 完成版本判断、冲突保存及 live 落盘。
+//
+// Safety:
+// `request_json` 必须指向以 NUL 结尾的 UTF-8 字符串；返回字符串由调用方释放。
+char* writer_core_commit_peer_object_json(const char* request_json);
+// ACK 后更新附近设备共同基线。不会修改 Git 同步的 `known_files`。
+//
+// Safety:
+// `request_json` 必须指向以 NUL 结尾的 UTF-8 字符串；返回字符串由调用方释放。
+char* writer_core_confirm_peer_agreement_json(const char* request_json);
 // Safety:
 // `platform` and `device_class` must be valid null-terminated UTF-8 C strings.
 char* writer_core_ensure_device_info(const char* platform, const char* device_class);

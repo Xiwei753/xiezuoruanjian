@@ -2955,6 +2955,9 @@ impl WriterCoreApi {
         project_id: Option<&str>,
         path: &str,
     ) -> ApiResult<bool> {
+        if target_kind.starts_with("peer_") {
+            return self.resolve_peer_conflict(target_kind, project_id, path, "keep_local");
+        }
         // 与 MCP/自动同步共用应用数据根的跨进程写锁；锁顺序固定为
         // workspace → state，避免与同步提交互相交错。
         let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
@@ -2988,6 +2991,9 @@ impl WriterCoreApi {
         project_id: Option<&str>,
         path: &str,
     ) -> ApiResult<bool> {
+        if target_kind.starts_with("peer_") {
+            return self.resolve_peer_conflict(target_kind, project_id, path, "take_remote");
+        }
         // 冲突解决会直接替换/删除 live 星图对象，必须与独立 MCP 写事务、
         // 同步提交共用同一把应用数据根写锁，并保持到索引刷新结束。
         let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
@@ -3038,6 +3044,9 @@ impl WriterCoreApi {
         project_id: Option<&str>,
         path: &str,
     ) -> ApiResult<bool> {
+        if target_kind.starts_with("peer_") {
+            return self.resolve_peer_conflict(target_kind, project_id, path, "mark_merged");
+        }
         // 与 MCP/自动同步共用应用数据根写锁；锁顺序固定为 workspace → state。
         let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
             .map_err(crate::api::error::WriterError::from)?;
@@ -3112,6 +3121,21 @@ impl WriterCoreApi {
         project_id: Option<&str>,
         path: &str,
     ) -> ApiResult<SyncConflictPreviewDto> {
+        if target_kind.starts_with("peer_") {
+            let peer_path = self.peer_conflict_path(target_kind, project_id, path)?;
+            let preview = crate::sync::peer::preview(
+                &self.app_data_root, &self.projects_root, &peer_path)?;
+            return Ok(SyncConflictPreviewDto {
+                path: preview.path,
+                kind: sync_conflict_kind_to_wire(&preview.kind),
+                created_at: preview.created_at,
+                conflict_revision: preview.conflict_revision,
+                merge_token: None,
+                local_content: preview.local_content,
+                remote_content: preview.remote_content,
+                remote_deleted: preview.remote_deleted,
+            });
+        }
         let (preview, merge_token) =
             if let Some((project_id, (volume_id, chapter_id))) = project_id
                 .filter(|_| target_kind == "project")
@@ -3170,9 +3194,30 @@ impl WriterCoreApi {
     /// 单 target 读取失败不阻断全局聚合，跳过该 target 继续。
     /// 每个条目带 `target_kind` 标识来源（Issue #902 第十九轮问题1）。
     pub fn list_all_sync_conflicts(&self) -> ApiResult<Vec<AllSyncConflictEntryDto>> {
-        self.core_read()
-            .list_all_sync_conflicts()
-            .map_err(Into::into)
+        self.migrate_legacy_peer_conflicts()?;
+        let mut entries = self.core_read().list_all_sync_conflicts()?;
+        let projects = self.core_read().list_projects()?;
+        for conflict in crate::sync::peer::list_conflicts(&self.app_data_root)? {
+            let (target_kind, project_id, project_title, path) =
+                if let Some(path) = conflict.path.strip_prefix("app/") {
+                    ("peer_app", String::new(), String::new(), path.to_string())
+                } else if let Some(rest) = conflict.path.strip_prefix("projects/") {
+                    let Some((project_id, path)) = rest.split_once('/') else { continue };
+                    let title = projects.iter().find(|p| p.id == project_id)
+                        .map(|p| p.title.clone()).unwrap_or_default();
+                    ("peer_project", project_id.to_string(), title, path.to_string())
+                } else { continue };
+            entries.push(AllSyncConflictEntryDto {
+                conflict_revision: conflict.revision_token(),
+                project_id,
+                project_title,
+                path,
+                kind: sync_conflict_kind_to_wire(&conflict.kind),
+                created_at: conflict.created_at,
+                target_kind: target_kind.to_string(),
+            });
+        }
+        Ok(entries)
     }
 
     /// 检查同步能力——综合 config 和 secrets 判断是否可执行全量同步。
@@ -3226,14 +3271,104 @@ impl WriterCoreApi {
         })
     }
 
-    /// 根据 target kind 解析冲突操作的 state lock root。
-    ///
-    /// 与 facade `WriterCore::conflict_target_root` 一致：
-    /// - `"app"` → `app_data_root`（星图等应用级数据）；
-    /// - `"project"` → `projects_root/project_id`（作品正文，`project_id` 必填）。
-    ///
-    /// 锁根与 sync root 同路径，保证 resolve 与同 target 的 Commit 互斥
-    /// （Issue #762 评论 5834136935）。
+    /// 将冲突页的 Peer target 与相对路径还原为完整对象路径并验证。
+    fn peer_conflict_path(
+        &self,
+        target_kind: &str,
+        project_id: Option<&str>,
+        path: &str,
+    ) -> ApiResult<String> {
+        let full = match target_kind {
+            "peer_app" => format!("app/{path}"),
+            "peer_project" => format!("projects/{}/{path}", project_id.ok_or_else(||
+                crate::api::error::WriterError::Other("peer project id required".into()))?),
+            _ => return Err(crate::api::error::WriterError::Other(
+                "unknown Peer conflict target".into())),
+        };
+        crate::sync::peer::target_for_path(&self.app_data_root, &self.projects_root, &full)?;
+        Ok(full)
+    }
+
+    fn resolve_peer_conflict(
+        &self,
+        target_kind: &str,
+        project_id: Option<&str>,
+        path: &str,
+        decision: &str,
+    ) -> ApiResult<bool> {
+        self.migrate_legacy_peer_conflicts()?;
+        let full = self.peer_conflict_path(target_kind, project_id, path)?;
+        let workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        let applied = crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, ||
+            crate::sync::peer::resolve(
+                &self.app_data_root, &self.projects_root, &full, decision, &workspace_lock))?;
+        if applied {
+            self.record_workspace_paths_history(&[std::path::PathBuf::from(&full)],
+                "peer_conflict_take_remote");
+            if let Some(relative) = full.strip_prefix("app/") {
+                let path = std::path::PathBuf::from(relative);
+                if classify_starmap_committed_path(&path).is_some() {
+                    let core = self.core_write();
+                    Self::coordinate_stores_after_commit(&core,
+                        &[crate::sync::commit_helpers::CommittedPath {
+                            path: path.clone(),
+                            deleted: !core.app_data_root.join(&path).exists(),
+                        }])?;
+                }
+            }
+        }
+        Ok(applied)
+    }
+
+    /// Core 对单个附近设备对象完成比较、冲突或落盘；传输 ACK 仍由平台确认。
+    pub fn commit_peer_object(
+        &self,
+        request: &crate::sync::peer::PeerCommitRequest,
+    ) -> ApiResult<crate::sync::peer::PeerCommitOutcome> {
+        let workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        let outcome = crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, ||
+            crate::sync::peer::commit_object(&self.app_data_root, &self.projects_root,
+                request, &workspace_lock))?;
+        if outcome.applied {
+            self.record_workspace_paths_history(&[std::path::PathBuf::from(&request.path)],
+                "peer_commit_object");
+            if let Some(relative) = request.path.strip_prefix("app/") {
+                let path = std::path::PathBuf::from(relative);
+                if classify_starmap_committed_path(&path).is_some() {
+                    let core = self.core_write();
+                    Self::coordinate_stores_after_commit(&core,
+                        &[crate::sync::commit_helpers::CommittedPath {
+                            path: path.clone(),
+                            deleted: !core.app_data_root.join(&path).exists(),
+                        }])?;
+                }
+            }
+        }
+        Ok(outcome)
+    }
+
+    fn migrate_legacy_peer_conflicts(&self) -> ApiResult<()> {
+        let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, ||
+            crate::sync::peer::migrate_legacy_conflicts(
+                &self.app_data_root, &self.projects_root))?;
+        Ok(())
+    }
+
+    /// ACK 后推进附近设备自己的共同基线，不触碰 Git 同步状态。
+    pub fn confirm_peer_agreement(
+        &self,
+        request: &crate::sync::peer::PeerAgreementRequest,
+    ) -> ApiResult<()> {
+        let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, ||
+            crate::sync::peer::confirm_agreement(
+                &self.app_data_root, &self.projects_root, request))?;
+        Ok(())
+    }
+
+    /// 根据 Git target kind 解析冲突操作的 state lock root。
+    /// 锁根与 sync root 同路径，保证 resolve 与同 target 的 Commit 互斥。
     fn conflict_lock_root(
         &self,
         target_kind: &str,

@@ -299,6 +299,15 @@ rust = "writer_core_list_all_sync_conflicts"
 async = true
 
 [[functions]]
+rust = "writer_core_commit_peer_object_json"
+napi = "nativeCommitPeerObject"
+async = true
+
+[[functions]]
+rust = "writer_core_confirm_peer_agreement_json"
+napi = "nativeConfirmPeerAgreement"
+
+[[functions]]
 rust = "writer_core_load_sync_conflict_preview"
 async = true
 

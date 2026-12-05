@@ -1,6 +1,6 @@
 // DeviceSyncViewModel — 设置中的“附近设备同步”状态（Issue #988）。
-// 只负责系统可信设备发现、连接状态和给用户看的结果；对象清单/LWW/墓碑由 ETS
-// PeerObjectStore 按现有 manifest 规则处理，不复制一份云端 Core 状态，
+// 只负责系统可信设备发现、连接状态和给用户看的结果；ETS PeerObjectStore
+// 枚举传输对象，Core 处理对象版本、墓碑与 Peer 冲突。
 // 也不要求每台设备配置 GitHub 仓库或登录应用内华为账号。
 // 云端 GitHub 只是可选转发：任一台有仓库的可信设备可以把合并结果继续同步到云端。
 

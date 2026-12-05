@@ -953,6 +953,10 @@
       "value": "应用数据"
     },
     {
+      "name": "sync_conflicts_group_peer_format",
+      "value": "附近设备 · %s"
+    },
+    {
       "name": "sync_conflicts_unknown_project",
       "value": "未知作品"
     },

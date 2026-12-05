@@ -218,6 +218,22 @@ impl super::WriterAppService {
         self.api.list_all_sync_conflicts()
     }
 
+    /// Core 裁决并提交单个附近设备对象。
+    pub fn commit_peer_object(
+        &self,
+        request: &crate::sync::peer::PeerCommitRequest,
+    ) -> Result<crate::sync::peer::PeerCommitOutcome, WriterError> {
+        self.api.commit_peer_object(request)
+    }
+
+    /// 附近设备 ACK 后确认共同基线。
+    pub fn confirm_peer_agreement(
+        &self,
+        request: &crate::sync::peer::PeerAgreementRequest,
+    ) -> Result<(), WriterError> {
+        self.api.confirm_peer_agreement(request)
+    }
+
     pub fn load_sync_token_from_secure_storage(&self) -> Option<String> {
         const GLOBAL_KEY: &str = "sync_token_global";
         let core = self.api.core_read();

@@ -6,7 +6,7 @@
 //
 // 边界：
 // - 本类只负责“等待在途星图写入 + 提交后通知活跃星图重载”，不解析星图 JSON、不做同步合并。
-// - 实际对象合并仍在 PeerObjectStore；本类不接触正文、不接触 GitHub 配置。
+// - 对象裁决与落盘在 Core；本类只屏蔽星图缓存并协调刷新。
 // - 没有活跃星图 / 本次没有星图路径时直接放行，不阻塞普通文件同步。
 
 import { PeerObjectCommitResult } from '../../../platform/peer/PeerObjectStore'

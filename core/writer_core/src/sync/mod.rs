@@ -53,6 +53,8 @@ pub(crate) mod local_mutations;
 pub mod lww;
 pub(crate) mod manifest_delta;
 pub(crate) mod object_compare;
+/// 附近设备冲突的独立持久状态与用户决议；不写 Git 同步基线。
+pub mod peer;
 ///   待删除同步 target 的持久化（provider-neutral）。
 pub mod path;
 pub mod pending_deleted;

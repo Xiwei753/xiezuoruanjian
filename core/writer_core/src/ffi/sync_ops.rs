@@ -723,6 +723,55 @@ pub unsafe extern "C" fn writer_core_list_all_sync_conflicts() -> *mut c_char {
     }
 }
 
+/// 提交单个附近设备对象；Core 完成版本判断、冲突保存及 live 落盘。
+///
+/// # Safety
+/// `request_json` 必须指向以 NUL 结尾的 UTF-8 字符串；返回字符串由调用方释放。
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_commit_peer_object_json(
+    request_json: *const c_char,
+) -> *mut c_char {
+    let raw = match required_c_str_arg(request_json, "request_json") {
+        Ok(s) => s,
+        Err(e) => return err_json("INVALID_ARGUMENT", &e),
+    };
+    let request: crate::sync::peer::PeerCommitRequest = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => return err_json("INVALID_ARGUMENT", &e.to_string()),
+    };
+    match with_app_service(|svc| {
+        svc.commit_peer_object(&request).map_err(|e| e.to_string())
+    }) {
+        Ok(data) => ok_json(data),
+        Err(e) => err_json("PEER_COMMIT", &e),
+    }
+}
+
+/// ACK 后更新附近设备共同基线。不会修改 Git 同步的 `known_files`。
+///
+/// # Safety
+/// `request_json` 必须指向以 NUL 结尾的 UTF-8 字符串；返回字符串由调用方释放。
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_confirm_peer_agreement_json(
+    request_json: *const c_char,
+) -> *mut c_char {
+    let raw = match required_c_str_arg(request_json, "request_json") {
+        Ok(s) => s,
+        Err(e) => return err_json("INVALID_ARGUMENT", &e),
+    };
+    let request: crate::sync::peer::PeerAgreementRequest = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => return err_json("INVALID_ARGUMENT", &e.to_string()),
+    };
+    match with_app_service(|svc| {
+        svc.confirm_peer_agreement(&request).map_err(|e| e.to_string())?;
+        Ok(true)
+    }) {
+        Ok(data) => ok_json(data),
+        Err(e) => err_json("PEER_AGREEMENT", &e),
+    }
+}
+
 /// 读取必填的 UTF-8 C 字符串参数；null 或空串都视为缺失。
 fn required_c_str_arg(value: *const c_char, name: &str) -> Result<String, String> {
     match c_str_to_rust(value) {

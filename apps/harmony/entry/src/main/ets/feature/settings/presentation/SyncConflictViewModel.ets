@@ -18,6 +18,8 @@ import { AllSyncConflictEntry, SyncConflictPreview } from '../../../corebridge/d
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
 import { ActiveWritingSessionRegistry, SyncBarrierScope, SyncPreflightError, SYNC_PREFLIGHT_SAVE_FAILED } from '../../editor/session/ActiveWritingSessionRegistry'
+import { StarMapSyncBarrier } from '../../starmap/platform/StarMapSyncBarrier'
+import { PeerObjectCommitResult } from '../../../platform/peer/PeerObjectStore'
 
 const TAG = 'SyncConflictViewModel'
 const DOMAIN = 0x0000
@@ -107,7 +109,7 @@ export class SyncConflictItemState {
 
   /** 解决/预览接口的 projectId 参数：app target 传 null。 */
   resolveProjectId(): string | null {
-    return this.targetKind === 'project' ? this.projectId : null
+    return this.targetKind === 'project' || this.targetKind === 'peer_project' ? this.projectId : null
   }
 
   /** 需要展开加载预览的条目。 */
@@ -221,7 +223,8 @@ export class SyncConflictViewModel {
     const bridge = getBridge()
     for (const item of items) {
       const parts: string[] = item.path.split('/')
-      if (item.targetKind === 'app' && parts[0] === 'starmaps' && parts.length >= 3 && parts[1] !== 'library') {
+      if ((item.targetKind === 'app' || item.targetKind === 'peer_app') &&
+        parts[0] === 'starmaps' && parts.length >= 3 && parts[1] !== 'library') {
         const mapId: string = parts[1]
         if (!starMapTitles.has(mapId)) {
           const result: ResultEnvelope<StarMapMeta> = await bridge.getStarMap(mapId)
@@ -230,7 +233,7 @@ export class SyncConflictViewModel {
         item.displayName = starMapTitles.get(mapId) ?? ''
         continue
       }
-      if (item.targetKind !== 'project' || item.projectId.length === 0) {
+      if ((item.targetKind !== 'project' && item.targetKind !== 'peer_project') || item.projectId.length === 0) {
         continue
       }
       const volumeId: string = parts[0] === 'volumes' && parts.length >= 3 ? parts[1] : ''
@@ -312,7 +315,7 @@ export class SyncConflictViewModel {
     this.resolveNoticeCode = ''
     try {
       const result: ResultEnvelope<boolean> = decision === 'take_remote'
-        ? await this.resolveTakeRemoteWithinActiveSession(item)
+        ? await this.resolveTakeRemoteWithBarriers(item)
         : await this.bridge.resolveSyncConflict(
           item.targetKind, item.resolveProjectId(), item.path, decision)
       if (!result.success) {
@@ -477,5 +480,28 @@ export class SyncConflictViewModel {
         }
         return result
       })
+  }
+
+  /** Peer 星图决议与附近设备提交共用同一星图闸门。 */
+  private async resolveTakeRemoteWithBarriers(item: SyncConflictItemState): Promise<ResultEnvelope<boolean>> {
+    if (item.targetKind !== 'peer_app' || !item.path.startsWith('starmaps/')) {
+      return this.resolveTakeRemoteWithinActiveSession(item)
+    }
+    let resolved: ResultEnvelope<boolean> | null = null
+    const fullPath: string = `app/${item.path}`
+    const barrier: PeerObjectCommitResult = await StarMapSyncBarrier.getInstance().withSyncBarrier(
+      [fullPath], async (): Promise<PeerObjectCommitResult> => {
+        resolved = await this.resolveTakeRemoteWithinActiveSession(item)
+        return { success: resolved.success, applied: resolved.success && resolved.data === true ? 1 : 0,
+          conflicts: 0, message: resolved.errorCode ?? '' }
+      })
+    if (!barrier.success && resolved !== null && resolved.success) {
+      this.resolveNoticeCode = 'SYNC_CONFLICT'
+      return { success: false, errorCode: 'SYNC_CONFLICT', rawError: barrier.message }
+    }
+    if (resolved !== null) {
+      return resolved
+    }
+    return { success: false, errorCode: 'SYNC_CONFLICT', rawError: barrier.message }
   }
 }

@@ -527,7 +527,8 @@ export struct SyncConflictsPanel {
   private buildGroups(): SyncConflictGroup[] {
     const groups: SyncConflictGroup[] = []
     for (const item of this.viewModel.items) {
-      const key: string = item.targetKind === 'app' ? 'app' : `project:${item.projectId}`
+      const key: string = item.targetKind === 'app' || item.targetKind === 'peer_app'
+        ? item.targetKind : `${item.targetKind}:${item.projectId}`
       let current: SyncConflictGroup | null = null
       for (const group of groups) {
         if (group.key === key) {
@@ -552,13 +553,13 @@ export struct SyncConflictsPanel {
   }
 
   private groupTitle(item: SyncConflictItemState): string {
-    if (item.targetKind === 'app') {
-      return this.str($r('app.string.sync_conflicts_group_app'))
-    }
-    if (item.projectTitle.length > 0) {
-      return item.projectTitle
-    }
-    return this.str($r('app.string.sync_conflicts_unknown_project'))
+    const title: string = item.targetKind === 'app' || item.targetKind === 'peer_app'
+      ? this.str($r('app.string.sync_conflicts_group_app'))
+      : (item.projectTitle.length > 0 ? item.projectTitle :
+        this.str($r('app.string.sync_conflicts_unknown_project')))
+    return item.targetKind.startsWith('peer_')
+      ? this.str($r('app.string.sync_conflicts_group_peer_format')).replace('%s', title)
+      : title
   }
 
   private itemTitle(item: SyncConflictItemState, index: number): string {
@@ -566,13 +567,15 @@ export struct SyncConflictsPanel {
     const parts: string[] = item.path.split('/')
     if (item.resolveChapterId() !== null) {
       label = $r('app.string.sync_conflicts_item_chapter_text')
-    } else if (item.targetKind === 'project' && parts[0] === 'volumes' && parts[2] === 'chapters') {
+    } else if ((item.targetKind === 'project' || item.targetKind === 'peer_project') &&
+      parts[0] === 'volumes' && parts[2] === 'chapters') {
       label = $r('app.string.sync_conflicts_item_chapter_info')
-    } else if (item.targetKind === 'project' && parts[0] === 'volumes' && parts[2] === 'volume.json') {
+    } else if ((item.targetKind === 'project' || item.targetKind === 'peer_project') &&
+      parts[0] === 'volumes' && parts[2] === 'volume.json') {
       label = $r('app.string.sync_conflicts_item_volume')
     } else if (item.path === 'project.json') {
       label = $r('app.string.sync_conflicts_item_project')
-    } else if (item.targetKind === 'app' && parts[0] === 'starmaps') {
+    } else if ((item.targetKind === 'app' || item.targetKind === 'peer_app') && parts[0] === 'starmaps') {
       label = $r('app.string.sync_conflicts_item_starmap')
     }
     const title: string = item.displayName.trim()

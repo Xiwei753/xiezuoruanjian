@@ -1,7 +1,7 @@
 // NearbyDeviceSyncCoordinator — 附近设备会话生命周期（Issue #988）。
 //
 // 系统可信设备连接只提供本次会话的 sessionId/networkId；这里把文本消息接到
-// PeerSyncSession，把对象暂存到 ETS PeerObjectStore 并按 LWW/墓碑提交。
+// PeerSyncSession，把对象暂存到 ETS PeerObjectStore，再交由 Core 按版本与墓碑提交。
 // 不登录华为账号、不要求本机有 GitHub 仓库，也不传递任何云端凭据。
 
 import { getAppContext } from '../../app/AppContext'

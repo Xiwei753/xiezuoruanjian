@@ -7,7 +7,7 @@
 //   合并，否则一张图的新增节点会被另一台的旧 graph.json 覆盖，而对象文件还在磁盘上。
 //
 // 这里只做“稳定 ID 合并 + 同 ID 保留本机”，不解析节点正文、不访问文件系统；
-// 对象级三方冲突仍由 PeerObjectStore 记录到现有 conflicts.json，不新增冲突格式。
+// 本模块只生成稳定 ID 合并候选；Core 复核本地版本并保存 Peer 独立冲突。
 
 import { PeerCrypto } from './PeerCrypto'
 

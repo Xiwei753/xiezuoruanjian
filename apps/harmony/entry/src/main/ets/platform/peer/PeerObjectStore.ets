@@ -1,18 +1,19 @@
-// PeerObjectStore — 附近设备同步的 ETS 对象库（Issue #988）。
+// PeerObjectStore — 附近设备同步的对象枚举与 Core 桥接（Issue #988 / #1076）。
 //
-// 这里不发明第二套同步格式，也不把对端文件直接覆盖 live 目录：
+// ETS 只枚举、暂存传输对象并提供星图稳定 ID 合并候选；Core 重读 live 后裁决和落盘：
 // - 对象空间仍是 `app/`、`projects/<id>/`；
 // - `manifest.sync.json` 的 content_hash 保持 Core 现有 MD5 语义，
 //   传输分片的完整性使用独立的 SHA-256（见 PeerSyncTransport）；
-// - App 对象按 Global / StarmapIndex / Starmap / StatsDevice 分组读取/更新各自
+// - App 对象按 Global / StarmapIndex / Starmap / StatsDevice 分组读取各自
 //   的 group manifest，旧总 manifest 只作为未迁移组的回退；
-// - 章节正文和注解记录属于三路保护对象：本地和远端都变化时保留本地并落一份冲突副本，
-//   不用 mtime 直接覆盖；删除墓碑也不会因为文件暂时不存在而丢失。
+// - 章节正文、注解、星图对象的三路裁决与 Peer 冲突快照由 Core 完成；
+//   ACK 后才确认 Peer 基线，不借用 Git known_files。
 
 import fs from '@ohos.file.fs'
 import emitter from '@ohos.events.emitter'
 import { getAppDataRoot, getAppContext } from '../../app/AppContext'
 import { HarmonyDeviceIdentity } from '../identity/HarmonyDeviceIdentity'
+import { NativeCoreModule } from '../../corebridge/native/NativeCoreModule'
 import { PeerCrypto } from './PeerCrypto'
 import { PeerStarMapMerge, PeerStarMapMergeResult } from './PeerStarMapMerge'
 
@@ -62,6 +63,13 @@ export interface PeerObjectCommitResult {
   appliedObjects?: PeerAgreementEntry[]
 }
 
+interface PeerCoreCommitData {
+  applied: boolean
+  conflict: boolean
+  contentHash: string
+  deleted: boolean
+}
+
 // 附近设备自己的共同基线，按对端稳定 deviceId + 对象路径保存。
 // 不写 Core 的 state.local.json:known_files；后者只能在 Git 同步成功提交后推进。
 export interface PeerAgreementEntry {
@@ -72,6 +80,7 @@ export interface PeerAgreementEntry {
 
 interface PeerAgreementRecord {
   deviceId: string
+  // v2 墓碑值带 !deleted: 前缀；这里只把存在的内容哈希用于星图候选合并。
   objects: Record<string, string>
   updatedAt: number
 }
@@ -93,41 +102,6 @@ interface ManifestFileRecord {
 
 interface SyncManifest {
   files: ManifestFileRecord[]
-}
-
-// 与 Core `SyncConflict` 的线格式保持一致；冲突页通过 listAllSyncConflicts 读取。
-interface SyncConflictRecord {
-  local_path: string
-  remote_path: string
-  local_hash: string
-  remote_hash: string
-  base_hash: string
-  created_at: number
-  description: string
-  kind: string
-  remote_snapshot_path: string | null
-  remote_graph_snapshot_dir: string | null
-}
-
-// 只声明附近设备需要维护的字段；JSON.parse 后未声明字段仍会原样保留。
-interface SyncStateFile {
-  last_sync_time?: number | null
-  last_error?: string | null
-  known_files?: Record<string, string>
-  conflicts?: SyncConflictRecord[]
-  tombstones?: Object[]
-  deleted_files?: string[]
-  device_id?: string
-  known_files_updated_at?: Record<string, number>
-  conflicted_files?: string[]
-  pending_take_remote?: string[]
-}
-
-interface SyncStatePaths {
-  statePath: string
-  conflictsPath: string
-  conflictDir: string
-  syncRoot: string
 }
 
 interface StagedPeerObject extends PeerStoredObject {
@@ -158,6 +132,7 @@ export class PeerObjectStore {
   private root: string
   private localDeviceId: string
   private staged: Map<string, StagedPeerObject> = new Map<string, StagedPeerObject>()
+  private core: NativeCoreModule = new NativeCoreModule()
 
   constructor(root: string = getAppDataRoot()) {
     this.root = root
@@ -196,7 +171,7 @@ export class PeerObjectStore {
       return null
     }
     const hash: string | undefined = record.objects[path]
-    return hash === undefined || hash.length === 0 ? null : hash
+    return hash === undefined || hash.length === 0 || hash.startsWith('!deleted:') ? null : hash
   }
 
   // 接收并 ACK 成功后调用：先落 live 文件/对象版本，再推进附近设备基线。
@@ -204,26 +179,12 @@ export class PeerObjectStore {
     if (peerDeviceId.length === 0 || entries.length === 0) {
       return
     }
-    const file: PeerAgreementFile = this.readAgreements()
-    let record: PeerAgreementRecord | undefined = file.devices.find(
-      (item: PeerAgreementRecord): boolean => item.deviceId === peerDeviceId)
-    if (record === undefined) {
-      record = { deviceId: peerDeviceId, objects: {}, updatedAt: 0 }
-      file.devices.push(record)
+    const raw: string = this.core.getNativeModule().nativeConfirmPeerAgreement(
+      JSON.stringify({ peerDeviceId: peerDeviceId, entries: entries }))
+    const result = this.core.parseRawEnvelope(raw)
+    if (!result.success) {
+      throw new Error(result.rawError ?? result.userMessage ?? '附近设备共同基线确认失败')
     }
-    const targetRecord: PeerAgreementRecord = record
-    entries.forEach((entry: PeerAgreementEntry): void => {
-      if (entry.path.length === 0) {
-        return
-      }
-      const target: LocalObjectTarget | null = this.resolveTarget(entry.path)
-      if (target === null) {
-        return
-      }
-      targetRecord.objects[entry.path] = entry.contentHash
-    })
-    targetRecord.updatedAt = Date.now()
-    this.atomicWrite(this.agreementsPath(), PeerCrypto.utf8Encode(JSON.stringify(file)))
   }
 
   readLocalObject(path: string): PeerStoredContent | null {
@@ -291,151 +252,65 @@ export class PeerObjectStore {
     const appliedObjects: PeerAgreementEntry[] = []
     try {
       const pending: StagedPeerObject[] = Array.from(this.staged.values())
-      // 星图 graph/index 必须最后落盘：先把节点/边/嵌入对象文件提交完，
-      // 再按稳定 ID 合并成员表，避免短暂出现 graph 指向尚未落盘的对象。
+      // 星图成员表最后提交；每个对象仍由 Core 在工作区锁内重新比较和落盘。
       pending.sort((left: StagedPeerObject, right: StagedPeerObject): number =>
         this.commitOrder(left.path) - this.commitOrder(right.path))
-      // 每个对象先完成冲突判定，再写该对象的 live 文件；整轮不是两阶段事务。
       for (const object of pending) {
+        if (object.path.endsWith('manifest.sync.json') ||
+          this.isLocalOwnedStatsPartition(object.path)) {
+          continue
+        }
         const target: LocalObjectTarget | null = this.resolveTarget(object.path)
         if (target === null) {
           throw new Error(`无法解析对象路径：${object.path}`)
         }
-        if (object.path.endsWith('manifest.sync.json')) {
-          continue
-        }
-        if (this.isLocalOwnedStatsPartition(object.path)) {
-          continue
-        }
-        const localRecord: ManifestFileRecord | null = this.findManifestRecord(target, object.path)
-        const localBytes: Uint8Array | null = this.readIfExists(target.absolutePath)
-        const localHash: string = localBytes === null ? '' : PeerCrypto.md5Hex(localBytes)
-        const protectedPath: boolean = isPeerDocumentPath(object.path) ||
-          isPeerAnnotationPath(object.path) ||
-          isPeerStarMapSemanticPath(object.path) || isPeerStarMapObjectPath(object.path)
-        const baseHash: string = this.knownBase(object.path, target, localRecord, localHash,
-          protectedPath, peerDeviceId)
-        const localModifiedAt: number = this.localModifiedAt(target, localRecord, localHash)
-        const localChanged: boolean = localHash.length > 0 &&
-          (baseHash.length === 0 || localHash !== baseHash)
-        const localExists: boolean = localBytes !== null
-
-        if (object.deleted) {
-          // 删除墓碑遇到本地修改时不能直接删，保留本地事实并记录 remote_deleted。
-          // 普通元数据仍遵守 LWW：本机修改严格晚于远端删除时，删除不生效。
-          if (localExists) {
-            if (localRecord === null) {
-              if (!protectedPath && localModifiedAt > object.modifiedAtMs) {
-                continue
-              }
-              this.writeConflict(object, target, 'delete', localHash, baseHash)
-              conflicts++
-              continue
-            }
-            if (localChanged) {
-              if (!protectedPath && localModifiedAt > object.modifiedAtMs) {
-                continue
-              }
-              this.writeConflict(object, target, 'delete', localHash, baseHash)
-              conflicts++
-              continue
-            }
-          }
-          // 已经落过同版本墓碑且本地确实没有文件：重复清单不再算一次“已应用”。
-          if (!localExists && localRecord !== null && localRecord.op === 'delete' &&
-            localRecord.content_hash === object.contentHash) {
-            continue
-          }
-          if (fs.accessSync(target.absolutePath)) {
-            fs.unlinkSync(target.absolutePath)
-          }
-          this.updateManifest(target, object, true)
-          appliedObjects.push({ path: object.path, contentHash: object.contentHash,
-            deleted: true })
-          applied++
-          continue
-        }
-
-        if (localHash.length > 0 && localHash === object.contentHash) {
-          continue
-        }
-
-        // 星图索引 / GraphMeta：按稳定对象 ID 合并，绝不整文件 mtime LWW。
-        if (isPeerStarMapSemanticPath(object.path)) {
+        let semanticMerge: Object | null = null
+        if (!object.deleted && isPeerStarMapSemanticPath(object.path)) {
+          const localBytes: Uint8Array | null = this.readIfExists(target.absolutePath)
           if (localBytes !== null) {
-            // 推断共同基线内容：若基线 hash 等于某一端，该端内容即基线内容。
-            // 双方都改了且无法获取基线内容时，merge 做并集并报告无法判定的冲突。
-            const hasBase: boolean = baseHash.length > 0
-            let baseBytes: Uint8Array | undefined = undefined
-            if (hasBase && baseHash === localHash) {
-              baseBytes = localBytes
-            } else if (hasBase && baseHash === object.contentHash) {
-              baseBytes = object.bytes
+            const localHash: string = PeerCrypto.md5Hex(localBytes)
+            if (localHash !== object.contentHash) {
+              const baseHash: string | null = this.peerAgreementBase(peerDeviceId, object.path)
+              const hasBase: boolean = baseHash !== null
+              const baseBytes: Uint8Array | undefined = baseHash === localHash ? localBytes :
+                (baseHash === object.contentHash ? object.bytes : undefined)
+              const merged: PeerStarMapMergeResult = PeerStarMapMerge.merge(object.path,
+                localBytes, object.bytes, baseBytes, hasBase)
+              semanticMerge = {
+                localHash: localHash, baseHash: baseHash,
+                bytesBase64: merged.conflict ? '' : PeerCrypto.base64Encode(merged.bytes),
+                conflict: merged.conflict,
+                description: merged.description
+              }
             }
-            let merged: PeerStarMapMergeResult
-            try {
-              merged = PeerStarMapMerge.merge(object.path, localBytes, object.bytes,
-                baseBytes, hasBase)
-            } catch (e) {
-              throw new Error(`星图语义合并失败：${String(e)}`)
-            }
-            if (merged.conflict) {
-              // 语义合并仍有无法裁决的成员时，只保存对端快照；不把暂拟的
-              // 合并内容提前写入 live，等用户处理冲突后再确定最终版本。
-              this.writeConflict(object, target, 'update', localHash, baseHash,
-                merged.description)
-              conflicts++
-              continue
-            }
-            if (merged.changed) {
-              this.atomicWrite(target.absolutePath, merged.bytes)
-              const mergedHash: string = PeerCrypto.md5Hex(merged.bytes)
-              this.updateManifest(target, object, false, mergedHash)
-              appliedObjects.push({ path: object.path, contentHash: mergedHash,
-                deleted: false })
-              applied++
-            }
-            continue
           }
-          this.applyRemoteObject(target, object)
-          appliedObjects.push({ path: object.path, contentHash: object.contentHash,
-            deleted: false })
-          applied++
-          continue
         }
-
-        // 用户正文与星图对象文件：本地和远端相对共同基线都变化时，
-        // 绝不静默覆盖本地。没有基线时也保留本机并记录冲突。
-        const remoteChanged: boolean = baseHash.length === 0 ||
-          object.contentHash !== baseHash
-        const protectedObject: boolean = isPeerDocumentPath(object.path) ||
-          isPeerAnnotationPath(object.path) ||
-          isPeerStarMapObjectPath(object.path)
-        if (protectedObject && localChanged && remoteChanged) {
-          this.writeConflict(object, target, 'update', localHash, baseHash)
+        const request: Object = {
+          peerDeviceId: peerDeviceId, localDeviceId: this.localDeviceId,
+          path: object.path, contentHash: object.contentHash,
+          modifiedAtMs: Math.floor(object.modifiedAtMs), ownerDeviceId: object.deviceId,
+          deleted: object.deleted,
+          bytesBase64: object.deleted ? '' : PeerCrypto.base64Encode(object.bytes),
+          semanticMerge: semanticMerge
+        }
+        const raw: string = await this.core.getNativeModule().nativeCommitPeerObject(JSON.stringify(request))
+        const result = this.core.parseRawEnvelope(raw)
+        if (!result.success || result.data === undefined) {
+          throw new Error(result.rawError ?? result.userMessage ?? 'Core 提交附近设备对象失败')
+        }
+        const committed: PeerCoreCommitData = result.data as PeerCoreCommitData
+        if (typeof committed.applied !== 'boolean' || typeof committed.conflict !== 'boolean' ||
+          typeof committed.contentHash !== 'string' || typeof committed.deleted !== 'boolean') {
+          throw new Error('Core 附近设备提交结果格式错误')
+        }
+        if (committed.conflict) {
           conflicts++
-          continue
         }
-        if (!remoteChanged) {
-          continue
-        }
-        // 本地相对共同基线未变，远端有变化：三路语义下直接采用远端，
-        // 不能再拿文件 mtime 把远端新内容挡掉（本地 mtime 可能只是复制/打开时间）。
-        if (!localChanged) {
-          this.applyRemoteObject(target, object)
-          appliedObjects.push({ path: object.path, contentHash: object.contentHash,
-            deleted: false })
+        if (committed.applied) {
           applied++
-          continue
+          appliedObjects.push({ path: object.path, contentHash: committed.contentHash,
+            deleted: committed.deleted })
         }
-
-        if (!this.remoteWins(object, localRecord, localHash, localModifiedAt)) {
-          continue
-        }
-        this.applyRemoteObject(target, object)
-        appliedObjects.push({ path: object.path, contentHash: object.contentHash,
-          deleted: false })
-        applied++
       }
       this.staged.clear()
       if (applied > 0 || conflicts > 0) {
@@ -444,15 +319,8 @@ export class PeerObjectStore {
       return { success: true, applied: applied, conflicts: conflicts,
         message: this.commitMessage(applied, conflicts), appliedObjects: appliedObjects }
     } catch (e) {
-      // 已经落盘的对象仍要返回给会话推进附近设备基线/刷新星图；
-      // success=false 只表示本轮没有完整提交完，不能把已应用事实一起丢掉。
-      return {
-        success: false,
-        applied: applied,
-        conflicts: conflicts,
-        message: `提交附近设备对象失败：${String(e)}`,
-        appliedObjects: appliedObjects
-      }
+      return { success: false, applied: applied, conflicts: conflicts,
+        message: `提交附近设备对象失败：${String(e)}`, appliedObjects: appliedObjects }
     }
   }
 
@@ -464,53 +332,6 @@ export class PeerObjectStore {
       return 2
     }
     return path.startsWith('app/starmaps/') ? 1 : 0
-  }
-
-  private applyRemoteObject(target: LocalObjectTarget, object: StagedPeerObject): void {
-    this.atomicWrite(target.absolutePath, object.bytes)
-    this.updateManifest(target, object, false)
-  }
-
-  private knownBase(path: string, target: LocalObjectTarget, localRecord: ManifestFileRecord | null,
-    localHash: string, requireStateBaseline: boolean, peerDeviceId: string): string {
-    // 先读附近设备自己的基线；它只在接收并 ACK 成功后推进，绝不写 Git known_files。
-    const agreed: string | null = this.peerAgreementBase(peerDeviceId, path)
-    if (agreed !== null) {
-      return agreed
-    }
-    // 首次连接还没有附近设备基线时，允许只读沿用 Git 的成功同步基线，
-    // 避免把本机已有正文误判成“双方都改”；但 Peer 接收绝不回写该字段。
-    const state: SyncStateFile = this.readSyncState(this.syncStatePaths(target).statePath)
-    const known: string | undefined = state.known_files === undefined
-      ? undefined : state.known_files[target.relativePath]
-    if (known !== undefined && known.length > 0) {
-      return known
-    }
-    // 正文、星图对象与星图语义文件没有共同基线时不能拿 manifest 当前值冒充，
-    // 否则会把“本机有新内容”误判成未修改，被远端 LWW 覆盖。
-    if (requireStateBaseline) {
-      return ''
-    }
-    // 旧数据可能还没有 state.local.json；普通 LWW 元数据允许 manifest 作兼容回退。
-    return localRecord !== null && localRecord.op === 'upsert' &&
-      localRecord.content_hash !== undefined && localRecord.content_hash !== localHash
-      ? localRecord.content_hash : ''
-  }
-
-  private localModifiedAt(target: LocalObjectTarget, localRecord: ManifestFileRecord | null,
-    localHash: string): number {
-    if (localHash.length === 0) {
-      return localRecord !== null ? (localRecord.deleted_at_ms ?? localRecord.updated_at_ms ?? 0) : 0
-    }
-    if (localRecord !== null && localRecord.op === 'upsert' &&
-      localRecord.content_hash === localHash && localRecord.updated_at_ms !== undefined) {
-      return localRecord.updated_at_ms
-    }
-    try {
-      return fs.statSync(target.absolutePath).mtime * 1000
-    } catch (_e) {
-      return 0
-    }
   }
 
   private agreementsPath(): string {
@@ -717,32 +538,6 @@ export class PeerObjectStore {
     }
   }
 
-  private updateManifest(target: LocalObjectTarget, object: StagedPeerObject,
-    deleted: boolean, contentHashOverride: string = ''): void {
-    const manifest: SyncManifest = this.readManifest(target.manifestPath)
-    const next: ManifestFileRecord = {
-      path: target.relativePath,
-      content_hash: contentHashOverride.length > 0 ? contentHashOverride : object.contentHash,
-      updated_at_ms: object.modifiedAtMs,
-      deleted_at_ms: deleted ? object.modifiedAtMs : null,
-      device_id: object.deviceId,
-      op: deleted ? 'delete' : 'upsert',
-      schema_version: 1
-    }
-    let replaced: boolean = false
-    for (let i = 0; i < manifest.files.length; i++) {
-      if (manifest.files[i].path === target.relativePath) {
-        manifest.files[i] = next
-        replaced = true
-        break
-      }
-    }
-    if (!replaced) {
-      manifest.files.push(next)
-    }
-    this.atomicWrite(target.manifestPath, PeerCrypto.utf8Encode(JSON.stringify(manifest)))
-  }
-
   private findManifestRecord(target: LocalObjectTarget, remotePath: string): ManifestFileRecord | null {
     const manifest: SyncManifest = this.readManifest(target.manifestPath)
     const relative: string = target.relativePath
@@ -778,141 +573,6 @@ export class PeerObjectStore {
     }
   }
 
-  private remoteWins(object: StagedPeerObject, local: ManifestFileRecord | null,
-    localHash: string, localModifiedAtMs: number): boolean {
-    if (localHash.length === 0 && local === null) {
-      return true
-    }
-    if (localHash.length === 0) {
-      return true
-    }
-    const localTime: number = local !== null && local.op === 'upsert' &&
-      local.content_hash === localHash
-      ? (local.updated_at_ms ?? localModifiedAtMs) : localModifiedAtMs
-    if (object.modifiedAtMs > localTime) {
-      return true
-    }
-    if (object.modifiedAtMs < localTime) {
-      return false
-    }
-    const localDevice: string = local !== null && local.device_id !== undefined
-      ? local.device_id : this.localDeviceId
-    return object.deviceId >= localDevice
-  }
-
-  private writeConflict(object: StagedPeerObject, target: LocalObjectTarget, action: string,
-    localHash: string, baseHash: string, descriptionOverride: string = ''): void {
-    const paths: SyncStatePaths = this.syncStatePaths(target)
-    const kind: string = action === 'delete' ? 'remote_deleted' : 'both_changed'
-    let remoteSnapshotPath: string | null = null
-    if (kind === 'both_changed') {
-      fs.mkdirSync(paths.conflictDir, true)
-      const baseName: string = target.relativePath.replace(/[\\/]/g, '_')
-      const snapshotPath: string =
-        `${paths.conflictDir}/peer-${Date.now()}-${baseName}.remote-conflict`
-      this.atomicWrite(snapshotPath, object.bytes)
-      remoteSnapshotPath = this.relativeToSyncRoot(snapshotPath, paths.syncRoot)
-    }
-    const description: string = descriptionOverride.length > 0 ? descriptionOverride
-      : (kind === 'remote_deleted'
-        ? `附近设备同步：远端已删除 ${target.relativePath}，本地仍有修改`
-        : `附近设备同步：本地和远端都修改了 ${target.relativePath}`)
-    const record: SyncConflictRecord = {
-      local_path: target.relativePath,
-      remote_path: object.path,
-      local_hash: localHash,
-      remote_hash: object.contentHash,
-      base_hash: baseHash,
-      created_at: Math.floor(Date.now() / 1000),
-      description: description,
-      kind: kind,
-      remote_snapshot_path: remoteSnapshotPath,
-      remote_graph_snapshot_dir: null
-    }
-    // 与 Core 一样，conflicts.json 是冲突页读取的 canonical record；
-    // state.conflicts / conflicted_files 是同步引擎镜像，二者同路径去重。
-    const conflicts: SyncConflictRecord[] = this.readConflictRecords(paths.conflictsPath)
-    this.upsertConflictRecord(conflicts, record)
-    const state: SyncStateFile = this.readSyncState(paths.statePath)
-    if (state.device_id === undefined || state.device_id.length === 0) {
-      state.device_id = this.localDeviceId
-    }
-    const conflictedFiles: string[] = state.conflicted_files ?? []
-    if (!conflictedFiles.includes(record.local_path)) {
-      conflictedFiles.push(record.local_path)
-    }
-    state.conflicted_files = conflictedFiles
-    const stateConflicts: SyncConflictRecord[] = state.conflicts ?? []
-    this.upsertConflictRecord(stateConflicts, record)
-    state.conflicts = stateConflicts
-    // 先写 canonical conflicts.json，再写 state mirror；任一步失败都让提交返回失败，
-    // 发送端不会收到“已同步”的 ACK。
-    this.atomicWrite(paths.conflictsPath, PeerCrypto.utf8Encode(JSON.stringify(conflicts)))
-    this.atomicWrite(paths.statePath, PeerCrypto.utf8Encode(JSON.stringify(state)))
-  }
-
-  private syncStatePaths(target: LocalObjectTarget): SyncStatePaths {
-    const syncRoot: string = target.projectScoped
-      ? `${this.root}/projects/${this.projectIdForTarget(target)}`
-      : this.root
-    const syncDir: string =
-      target.manifestPath.substring(0, target.manifestPath.lastIndexOf('/'))
-    return {
-      statePath: `${syncDir}/state.local.json`,
-      conflictsPath: `${syncDir}/conflicts.json`,
-      conflictDir: `${syncDir}/conflicts`,
-      syncRoot: syncRoot
-    }
-  }
-
-  private relativeToSyncRoot(absolutePath: string, syncRoot: string): string {
-    const prefix: string = `${syncRoot}/`
-    return absolutePath.startsWith(prefix)
-      ? absolutePath.substring(prefix.length).replace(/\\/g, '/')
-      : absolutePath.replace(/\\/g, '/')
-  }
-
-  private readConflictRecords(path: string): SyncConflictRecord[] {
-    if (!fs.accessSync(path)) {
-      return []
-    }
-    const text: string = PeerCrypto.utf8Decode(this.readBytes(path))
-    const parsed: SyncConflictRecord[] = JSON.parse(text) as SyncConflictRecord[]
-    if (!Array.isArray(parsed)) {
-      throw new Error(`冲突记录格式错误：${path}`)
-    }
-    return parsed
-  }
-
-  private readSyncState(path: string): SyncStateFile {
-    if (!fs.accessSync(path)) {
-      return { device_id: this.localDeviceId, conflicted_files: [], conflicts: [] }
-    }
-    const text: string = PeerCrypto.utf8Decode(this.readBytes(path))
-    const parsed: SyncStateFile = JSON.parse(text) as SyncStateFile
-    if (parsed === null || Array.isArray(parsed)) {
-      throw new Error(`同步状态格式错误：${path}`)
-    }
-    return parsed
-  }
-
-  private upsertConflictRecord(records: SyncConflictRecord[], record: SyncConflictRecord): void {
-    for (let i = 0; i < records.length; i++) {
-      if (records[i].local_path === record.local_path) {
-        records[i] = record
-        return
-      }
-    }
-    records.push(record)
-  }
-
-  private projectIdForTarget(target: LocalObjectTarget): string {
-    const marker: string = `${this.root}/projects/`
-    const rest: string = target.absolutePath.substring(marker.length)
-    const slash: number = rest.indexOf('/')
-    return slash < 0 ? rest : rest.substring(0, slash)
-  }
-
   private isLocalOwnedStatsPartition(path: string): boolean {
     const match = /^app\/stats\/events\/([^/]+)\//.exec(path)
     return match !== null && match[1] === this.localDeviceId
@@ -928,23 +588,6 @@ export class PeerObjectStore {
       fs.closeSync(file)
     }
     return new Uint8Array(buffer)
-  }
-
-  private atomicWrite(path: string, bytes: Uint8Array): void {
-    const parent: string = path.substring(0, path.lastIndexOf('/'))
-    if (parent.length > 0) {
-      fs.mkdirSync(parent, true)
-    }
-    const temp: string = `${path}.peer-tmp-${Date.now()}-${Math.floor(Math.random() * 100000)}`
-    const file = fs.openSync(temp,
-      fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC)
-    try {
-      fs.writeSync(file.fd, bytes.buffer)
-      fs.fsyncSync(file.fd)
-    } finally {
-      fs.closeSync(file)
-    }
-    fs.renameSync(temp, path)
   }
 
   private resolveTarget(path: string): LocalObjectTarget | null {
