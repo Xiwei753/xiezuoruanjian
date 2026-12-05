@@ -63,6 +63,7 @@ import { sortedHeaderTrailingActions } from '../../../app/navigation/NavigationH
 import { NavigationHeaderActionDispatcher } from '../../../app/navigation/NavigationHeaderActionDispatcher'
 import { ProjectWorkspaceViewModel } from '../../project/presentation/ProjectWorkspaceViewModel'
 import { CorrectionCoordinator, CorrectionPresentationState } from '../correction/CorrectionCoordinator'
+import { correctionFailureMessage } from '../correction/CorrectionUiMessages'
 import { MappedCorrectionSuggestion } from '../correction/CorrectionDtos'
 import { CorrectionIgnoreScope } from '../correction/ICorrectionBridge'
 import { NativeCorrectionBridge } from '../correction/NativeCorrectionBridge'
@@ -2594,7 +2595,8 @@ export struct WritingScreen {
       await this.richEditorBridge.finishEditingAndWhenIdle()
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e)
-      this.correctionCoordinator.reportCheckBarrierFailure(`校对前输入结算失败：${detail}`)
+      hilog.warn(0x0000, 'WritingScreen', 'proofing input settlement failed: %{public}s', detail)
+      this.correctionCoordinator.reportCheckBarrierFailure('输入还没处理完，请稍后重试')
       return
     }
     await this.editorCoordinator.whenIdle()
@@ -2609,7 +2611,10 @@ export struct WritingScreen {
   private async applyCorrection(suggestion: MappedCorrectionSuggestion): Promise<void> {
     const result = await this.correctionCoordinator.apply(suggestion)
     if (!result.success) {
-      this.correctionErrorMessage = result.userMessage ?? result.errorCode ?? '校对建议已过期，请重新检查'
+      this.correctionErrorMessage = correctionFailureMessage(result.errorCode, '未能采纳这条建议，请重试',
+        result.userMessage)
+    } else if (this.correctionSheetOpen) {
+      await this.checkCurrentChapter()
     }
   }
 
@@ -2701,7 +2706,8 @@ export struct WritingScreen {
     const endByte: number = Math.max(startByte, Math.min(suggestion.endByte, textByteLength))
     const result = await this.editorCoordinator.setSelection(startByte, endByte)
     if (!result.success) {
-      this.correctionErrorMessage = result.userMessage ?? result.errorCode ?? '无法定位到建议位置'
+      this.correctionErrorMessage = correctionFailureMessage(result.errorCode, '无法定位到建议位置',
+        result.userMessage)
       return
     }
     this.correctionSheetOpen = false
@@ -2716,14 +2722,16 @@ export struct WritingScreen {
   private async ignoreCorrection(suggestion: MappedCorrectionSuggestion, scope: CorrectionIgnoreScope): Promise<void> {
     const result = await this.correctionCoordinator.ignore(suggestion, scope)
     if (!result.success) {
-      this.correctionErrorMessage = result.userMessage ?? result.errorCode ?? '忽略操作未完成'
+      this.correctionErrorMessage = correctionFailureMessage(result.errorCode, '未能忽略这条建议，请重试',
+        result.userMessage)
     }
   }
 
   private async addCorrectionDictionaryEntry(suggestion: MappedCorrectionSuggestion): Promise<void> {
     const result = await this.correctionCoordinator.addToDictionary(suggestion)
     if (!result.success) {
-      this.correctionErrorMessage = result.userMessage ?? result.errorCode ?? '加入词典未完成'
+      this.correctionErrorMessage = correctionFailureMessage(result.errorCode, '未能加入词典，请重试',
+        result.userMessage)
     }
   }
 

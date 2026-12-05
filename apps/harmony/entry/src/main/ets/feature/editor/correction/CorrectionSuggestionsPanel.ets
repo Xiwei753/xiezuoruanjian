@@ -242,10 +242,6 @@ export struct CorrectionSuggestionsPanel {
               }
               .width('100%')
 
-              Text(`${suggestion.source} · ${suggestion.ruleId} · ${suggestion.severity}`)
-                .fontSize(12)
-                .fontColor($r('sys.color.font_secondary'))
-                .width('100%')
               Text(this.reasonFor(suggestion))
                 .fontSize(12)
                 .fontColor($r('sys.color.font_secondary'))
