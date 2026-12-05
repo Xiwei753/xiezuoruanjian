@@ -285,7 +285,10 @@ Item {
             return true
         if (scene.flushPendingNodeEdit())
             return true
-        routeError = qsTr("节点保存失败，请重试")
+        if (scene.editingNodeMissing)
+            routeError = qsTr("节点已删除，请先处理草稿")
+        else
+            routeError = qsTr("节点保存失败，请重试")
         return false
     }
 
@@ -1378,10 +1381,8 @@ Item {
             return -1
         // Issue #984：切换画布前先保存未提交的节点编辑；保存失败就中止切换，
         // 不能让 scene / model 重建把输入草稿静默丢掉。
-        if (!scene.flushPendingNodeEdit()) {
-            routeError = qsTr("节点保存失败，请重试")
+        if (!commitPendingNodeEditBeforeNavigation())
             return -1
-        }
         var info = scene.embedEntryInfo(instanceId)
         if (!info)
             return -1
@@ -1519,11 +1520,8 @@ Item {
         if (focusIsRoot || !starmapBackendRef)
             return -1
         // Issue #984：退出画布同样不能丢掉未提交的节点编辑。
-        var active = activeScene()
-        if (active && !active.flushPendingNodeEdit()) {
-            routeError = qsTr("节点保存失败，请重试")
+        if (!commitPendingNodeEditBeforeNavigation())
             return -1
-        }
         // 过渡还没收尾就立即反向缩小：先从当前已显示帧收尾，再冻结新快照。
         settleViewportMotion()
         var childKey = routeKey

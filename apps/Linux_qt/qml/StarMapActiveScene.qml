@@ -318,8 +318,8 @@ Item {
     property string editingBodyDraft: ""
     property string editingError: ""
     property bool editingSaving: false
-    // Issue #989：打开编辑时的节点快照。稳定编辑器不能因为一次模型查询
-    // 短暂返回 null 就静默隐藏；节点真正删除由 ensureEditingNodeExists() 收尾。
+    // Issue #989：打开编辑时的节点快照。外部刷新不能清掉已有输入；
+    // 节点被删除后，有内容变化的草稿可以留在编辑器内复制。
     property var editingNodeSnapshot: null
     // 打开编辑时的稳定 world 锚点。编辑器矩形永远由这份 world 矩形现投影，
     // 不读取 delegate 的瞬时屏幕位置；展开 / 收起共用同一事实。
@@ -328,6 +328,8 @@ Item {
     property int editingGestureId: 0
     property string editingGestureButton: ""
     readonly property bool hasActiveNodeEdit: editingNodeId !== ""
+    readonly property bool editingNodeMissing: hasActiveNodeEdit && ready
+        && !graphController.graphData.nodes.some(node => node.id === editingNodeId)
     readonly property string inlineEditingKey:
         editingNodeId !== "" ? scenePathKey + "/node_" + editingNodeId : ""
 
@@ -361,10 +363,9 @@ Item {
         }
     }
 
-    // 正在编辑的节点从图里消失（删除 / 外部刷新）时，先结束会话，
-    // 不能让稳定编辑器挂着已不存在的节点。
+    // 没有尚未保存的输入才能随外部删除关掉；有草稿就保留原编辑器供复制。
     function ensureEditingNodeExists() {
-        if (editingNodeId !== "" && !graphController.getNode(editingNodeId))
+        if (editingNodeMissing && !editOverlay.hasDraftChanges)
             finishActiveNodeEdit()
     }
 
@@ -2145,13 +2146,8 @@ Item {
             }
             var node = graphController.getNode(scene.editingNodeId)
             if (!node) {
-                scene.logInteraction("node_edit_commit", "node", scene.editingNodeId, {
-                    "success": true, "reason": "node_removed",
-                    "gesture": scene.editingGestureId,
-                    "button": scene.editingGestureButton
-                })
-                scene.finishActiveNodeEdit()
-                return true
+                scene.ensureEditingNodeExists()
+                return !scene.hasActiveNodeEdit
             }
             var initial = scene.editingNodeSnapshot
             var currentTitle = (node.title || "").trim()
@@ -2212,8 +2208,14 @@ Item {
             return true
         }
 
+        readonly property bool hasDraftChanges: editingNode !== null
+            && (scene.editingTitleDraft !== editingNode.title
+                || scene.editingBodyDraft !== StarMapNodeMetrics.bodyOf(editingNode)
+                || titleInput.inputMethodComposing || bodyEdit.inputMethodComposing)
+        readonly property string editStatusText: scene.editingNodeMissing
+            ? qsTr("节点已删除，草稿可复制") : scene.editingError
         readonly property real _footerHeight: 30
-        readonly property real _errorHeight: scene.editingError.length > 0 ? 18 : 0
+        readonly property real _errorHeight: editStatusText.length > 0 ? 18 : 0
         readonly property real _titleHeight: Math.max(24, titleInput.implicitHeight)
         readonly property real _bodyTop: _titleHeight + 6
         readonly property real _bodyHeight: Math.max(0,
@@ -2417,8 +2419,8 @@ Item {
             anchors.rightMargin: 10
             anchors.bottom: editFooter.top
             height: editOverlay._errorHeight
-            visible: editOverlay._inputVisible && scene.editingError.length > 0
-            text: scene.editingError
+            visible: editOverlay._inputVisible && editOverlay.editStatusText.length > 0
+            text: editOverlay.editStatusText
             color: scene._error
             font.pixelSize: 11
             elide: Text.ElideRight
@@ -2456,7 +2458,7 @@ Item {
                 text: scene.editingSaving ? qsTr("保存中…") : qsTr("保存")
                 font.pixelSize: 12
                 padding: 0
-                enabled: !scene.editingSaving
+                enabled: !scene.editingSaving && !scene.editingNodeMissing
                 onClicked: editOverlay.commitEdit()
             }
         }
