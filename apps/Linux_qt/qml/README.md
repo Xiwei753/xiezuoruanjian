@@ -15,6 +15,8 @@
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
 
+[写作目录](WritingChapterNavigation.qml) 调整卷或卷内章节顺序失败时保留原顺序，由窗口用本地化错误键提示原因。
+
 [全局搜索](GlobalSearchOverlay.qml) 的结果和分页游标只属于当前关键词；关键词变化时清空旧结果并忽略迟到回执。
 
 [章节手写证明回放](ProofReplayDialog.qml) 的设备选择框显示 Core 实际返回的设备分支。仅有检查点的设备也会显示其真实身份。

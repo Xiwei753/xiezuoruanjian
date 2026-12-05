@@ -1857,6 +1857,10 @@
 <context>
     <name>main</name>
     <message>
+        <source>调整目录顺序失败：%1</source>
+        <translation>调整目录顺序失败：%1</translation>
+    </message>
+    <message>
         <source>作品信息冲突</source>
         <translation>作品信息冲突</translation>
     </message>

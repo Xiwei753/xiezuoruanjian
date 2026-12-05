@@ -1945,6 +1945,10 @@ Kirigami.ApplicationWindow {
                 onSceneGeometryReady: function(starmapId, routeKey) {
                     window.handleStarmapSceneReady(starmapId, routeKey)
                 }
+                onChapterNavigationReorderFailed: function(messageKey) {
+                    appController.emitError(qsTr("调整目录顺序失败：%1")
+                                            .arg(appController.resolveMessageKey(messageKey)))
+                }
                 onAnnotationTargetRequested: function(target) {
                     window.navigateAnnotationTarget(target)
                 }

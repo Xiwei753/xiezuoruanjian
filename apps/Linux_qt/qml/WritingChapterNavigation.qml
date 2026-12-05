@@ -78,6 +78,7 @@ Rectangle {
     // 先保存正在编辑的正文，再提交移动并迁移编辑器身份。
     signal chapterMoveRequested(string projectId, string sourceVolumeId, string targetVolumeId,
                                 string chapterId, int targetIndex)
+    signal reorderFailed(string messageKey)
     signal createVolumeRequested(string projectId)
     signal createChapterRequested(string projectId, string volumeId)
     signal renameItemRequested(var itemData)
@@ -341,6 +342,13 @@ Rectangle {
         }
     }
 
+    // 失败时后端保留原顺序；只把可翻译的错误键交给窗口，不展示原始错误。
+    function checkReorderResult(resultJson) {
+        var result = JSON.parse(resultJson)
+        if (!result.success)
+            root.reorderFailed(String(result.messageKey || ""))
+    }
+
     // Issue #1051：把一次 drop 换算成 Core 的完整顺序序列并调用后端。
     // - 卷排序：volumesArray() 完整 ID 顺序，移出 source 后按目标前/后插入；
     // - 同卷章排序：chaptersOfVolume() 完整章 ID 顺序重排；
@@ -366,7 +374,8 @@ Rectangle {
             // 目标插入位置与原位置相同，顺序没变，不写盘。
             if (targetAt === from) return
             ids.splice(targetAt, 0, sourceId)
-            JSON.parse(root.projectBackendRef.reorder_volumes(root.workspaceProjectId, ids.join(",")))
+            root.checkReorderResult(root.projectBackendRef.reorder_volumes(
+                                        root.workspaceProjectId, ids.join(",")))
             return
         }
 
@@ -390,9 +399,8 @@ Rectangle {
             }
             if (chapterAt === chapterFrom) return
             chapterIds.splice(chapterAt, 0, sourceId)
-            JSON.parse(root.projectBackendRef.reorder_chapters(root.workspaceProjectId,
-                                                               sourceVolumeId,
-                                                               chapterIds.join(",")))
+            root.checkReorderResult(root.projectBackendRef.reorder_chapters(
+                                        root.workspaceProjectId, sourceVolumeId, chapterIds.join(",")))
             return
         }
 

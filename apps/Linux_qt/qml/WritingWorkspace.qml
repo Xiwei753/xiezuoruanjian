@@ -408,6 +408,7 @@ Rectangle {
         }
     }
 
+    signal chapterNavigationReorderFailed(string messageKey)
     signal createVolumeRequested(string projectId)
     signal createChapterRequested(string projectId, string volumeId)
     signal renameItemRequested(var itemData)
@@ -1155,6 +1156,9 @@ Rectangle {
                                                      targetVolumeId, cId, targetIndex) {
                         root.requestChapterMove(pId, sourceVolumeId, targetVolumeId,
                                                 cId, targetIndex)
+                    }
+                    onReorderFailed: function(messageKey) {
+                        root.chapterNavigationReorderFailed(messageKey)
                     }
                     onCreateVolumeRequested: function(pId) {
                         root.createVolumeRequested(pId)
