@@ -15,6 +15,8 @@
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
 
+[全局搜索](GlobalSearchOverlay.qml) 的结果和分页游标只属于当前关键词；关键词变化时清空旧结果并忽略迟到回执。
+
 [章节手写证明回放](ProofReplayDialog.qml) 的设备选择框显示 Core 实际返回的设备分支。仅有检查点的设备也会显示其真实身份。
 
 [星图创作记录](StarMapProofReplayDialog.qml)使用每张图独立的 Core 历史时间轴。点击当前历史帧里的子星图入口查看子图，返回时恢复父图原来的设备分支和位置；普通播放不会跨图伪造导航事件。读帧失败时暂停并保留最后成功的帧，用户可手动继续。历史帧的跨图连线落在当前图路径的第一个入口；回放直接读取 Core 路径枚举的 ID 字段。切换活动画布时，退场层直接复用旧画布已经发布的节点排版、几何、连线和预览，不再构建一份可编辑模型。祖先连线投影只在完整入口路径和祖先快照都相同的情况下复用；目录已有对应展开项时只更新路由高亮和定位。

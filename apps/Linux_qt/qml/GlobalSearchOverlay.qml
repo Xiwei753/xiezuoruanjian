@@ -233,13 +233,11 @@ Item {
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1
                     onTextChanged: {
                         root.message = ""
-                        root.pendingRequestId = ""
+                        // 关键词改变后，上次的行、游标和在途回执都不再属于当前查询。
+                        root.clearResults()
                         debounceTimer.stop()
-                        if (text.trim().length === 0) {
-                            root.clearResults()
-                        } else {
-                            debounceTimer.restart()
-                        }
+                        if (text.trim().length > 0)
+                            debounceTimer.start()
                     }
                     onAccepted: {
                         debounceTimer.stop()
