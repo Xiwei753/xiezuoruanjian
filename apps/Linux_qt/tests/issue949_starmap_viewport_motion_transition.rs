@@ -883,11 +883,12 @@ fn exits_connect_from_the_currently_displayed_frame() {
             && exit.contains("if (!continuous || !hasEntryGeometry) {")
             && exit.contains("var cam = cameraStack[parentKey]")
             && exit.contains(
-                "parentTargetCam = cam ? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }"
+                "parentTargetCam = cam && cam.starmapId === parent.result.data.currentStarmapId"
             )
+            && exit.contains("? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }")
             && exit.contains(": defaultCamera()"),
         "没有未完成滚轮目标时滚轮出场目标 = 反推帧本身（零跳变）；按钮出场目标 = cameraStack \
-         保存的父镜头；有未完成目标时见 layer_switch_carries 守卫，实际窗口:\n{exit}"
+         保存的同一张图的父镜头；有未完成目标时见 layer_switch_carries 守卫，实际窗口:\n{exit}"
     );
     assert!(
         exit.contains("beginCanvasTransition(false, childStarmapId, childRoute, childCamera,")

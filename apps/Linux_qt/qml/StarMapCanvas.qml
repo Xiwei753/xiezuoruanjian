@@ -562,6 +562,10 @@ Item {
         }
         applyRoute(route, resolved)
         var cachedCamera = targetChanged ? null : cameraStack[targetKey]
+        if (cachedCamera && cachedCamera.starmapId !== currentStarmapId) {
+            cachedCamera = null
+            storeEntryContext(targetKey, null)
+        }
         applyCamera(cachedCamera ? cachedCamera : defaultCamera())
         resetZoomRound()
         storeCamera(targetKey, cameraSnapshot())
@@ -583,7 +587,8 @@ Item {
         var next = {}
         for (var k in cameraStack)
             next[k] = cameraStack[k]
-        next[key] = { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }
+        // 入口路径可保持不变而改指其他图；镜头属于原先那张画布。
+        next[key] = { starmapId: currentStarmapId, zoom: cam.zoom, panX: cam.panX, panY: cam.panY }
         cameraStack = next
     }
 
@@ -1090,6 +1095,8 @@ Item {
     //      让节点小得难读）；空图按 boundsCenter 0 的原默认中心处理。
     function readableChildCamera(childKey, context) {
         var saved = childKey ? cameraStack[childKey] : null
+        if (saved && context && saved.starmapId !== context.childStarmapId)
+            saved = null
         if (saved && saved.zoom > 0)
             return { zoom: saved.zoom, panX: saved.panX, panY: saved.panY }
         var zoom = 1.0
@@ -1436,6 +1443,8 @@ Item {
         // 概览 fit 投影是同一份几何）——这是过渡的**起点相机**。
         var context = {
             parentRouteKey: routeKey,
+            parentStarmapId: parentStarmapId,
+            childStarmapId: res.data.location.currentStarmapId,
             instanceId: instanceId,
             // 仅“加载成功但没有内容”的空图才使用 ratio=1 / boundsCenter=0；
             // 未装载或非空图缺少几何已在上面中止，不会用这两个默认值伪装。
@@ -1464,9 +1473,9 @@ Item {
                 : childCamera
         storeEntryContext(childKey, context)
         storeCamera(routeKey, cameraSnapshot())
-        storeCamera(childKey, childCamera)
         prepareCanvasSwitch()
         applyRoute(newRoute)
+        storeCamera(childKey, childCamera)
         applyCamera(childCamera)
         beginCanvasTransition(true, parentStarmapId, parentRoute, parentCamera,
                               childTargetCamera, entryGeometry, context,
@@ -1542,7 +1551,8 @@ Item {
         var parentKey = routeKeyOf(parentRoute)
         var ctx = parent.skipped ? null : entryContexts[childKey]
         // 起始父帧：当前子镜头按同一份父子对应反推（与退出阈值同几何）。
-        var hasEntryGeometry = ctx && ctx.ratio > 0 && ctx.embedDiameter > 0
+        var hasEntryGeometry = ctx && ctx.parentStarmapId === parent.result.data.currentStarmapId
+                && ctx.childStarmapId === childStarmapId && ctx.ratio > 0 && ctx.embedDiameter > 0
         // 目标父帧（Issue #949 复核评论 6250932011 问题 1/2）：滚轮退出时若还有
         // 没显示完的滚轮目标，先把屏幕锚点上的目标子相机换算到父图尺度
         // （parentTargetZoom = clamp(childPendingZoom / ctx.ratio)，仍锚在同一屏
@@ -1553,8 +1563,8 @@ Item {
         var pendingAnchor = null
         if (!continuous || !hasEntryGeometry) {
             var cam = cameraStack[parentKey]
-            parentTargetCam = cam ? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }
-                                  : defaultCamera()
+            parentTargetCam = cam && cam.starmapId === parent.result.data.currentStarmapId
+                    ? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY } : defaultCamera()
         } else if (childPendingZoom > 0
                    && Math.abs(childPendingZoom - childZoom) > 1e-9 * childZoom) {
             var pendingCam = anchoredCameraAt(childPendingZoom, pendingAnchorX, pendingAnchorY)
