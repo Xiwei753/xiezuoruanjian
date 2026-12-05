@@ -619,15 +619,14 @@ impl SearchBackend {
         let query_hash = cursor_hash(query, scope, context, authorization);
         let mut start_index = 0;
         if let Some(raw_cursor) = cursor {
-            // 旧游标失效（关键词/范围/上下文变化、索引重建后游标对象消失、或
-            // 旧版 object_id 游标已不存在）时按重启分页语义从第一页重新开始。
-            // 不能静默返回空页，否则调用方会误以为「没有更多结果」而停止翻页。
+            // 查询身份匹配时按排序键继续，即使索引更新已删除那条命中。
+            // 排序键之后没有结果就是末页；只有查询身份变化时才从头开始。
             if let Ok(parsed) = serde_json::from_str::<SearchCursor>(raw_cursor) {
                 if parsed.query_hash == query_hash {
                     start_index = all_results
                         .iter()
                         .position(|result| is_after_cursor(result, &parsed))
-                        .unwrap_or(0);
+                        .unwrap_or(all_results.len());
                 }
             } else if let Some(position) = all_results
                 .iter()

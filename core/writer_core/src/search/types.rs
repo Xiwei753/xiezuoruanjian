@@ -262,8 +262,8 @@ pub struct IndexEntry {
     pub target: SearchTarget,
 }
 
-/// 游标只保存上一页最后一条命中的排序键。索引或关键词变化时游标自然失效，
-/// 不会把旧关键词的翻页位置套到新结果上。
+/// 游标保存查询指纹和上一页最后一条命中的排序键。
+/// 同一查询在索引变更后仍从该键之后继续；查询指纹改变则从第一页开始。
 #[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct SearchCursor {
