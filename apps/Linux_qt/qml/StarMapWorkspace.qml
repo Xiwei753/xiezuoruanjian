@@ -987,7 +987,9 @@ Item {
 
         Kirigami.Icon {
             anchors.centerIn: parent
-            source: root.leftPaneCollapsed ? "arrow-right" : "arrow-left"
+            source: root.leftPaneCollapsed ? "qrc:/icons/starmap-chevron-right.svg"
+                                           : "qrc:/icons/starmap-chevron-left.svg"
+            isMask: true
             color: Kirigami.Theme.textColor
             implicitWidth: Kirigami.Units.iconSizes.smallMedium
             implicitHeight: Kirigami.Units.iconSizes.smallMedium
@@ -1027,7 +1029,9 @@ Item {
 
         Kirigami.Icon {
             anchors.centerIn: parent
-            source: root.rightPaneCollapsed ? "arrow-left" : "arrow-right"
+            source: root.rightPaneCollapsed ? "qrc:/icons/starmap-chevron-left.svg"
+                                           : "qrc:/icons/starmap-chevron-right.svg"
+            isMask: true
             color: Kirigami.Theme.textColor
             implicitWidth: Kirigami.Units.iconSizes.smallMedium
             implicitHeight: Kirigami.Units.iconSizes.smallMedium
