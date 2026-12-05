@@ -50,7 +50,8 @@ Rectangle {
     function targetForResult(result) {
         var objectId = String(result && result.objectId ? result.objectId : "")
         var t = result && result.target ? result.target : ({})
-        var p = String(t.projectId || projectId || "")
+        var targetProjectId = String(t.projectId || "")
+        var p = targetProjectId || projectId
         var entryPrefix = "annotation:" + p + ":entry:"
         if (p && objectId.indexOf(entryPrefix) === 0) {
             var entryId = objectId.substring(entryPrefix.length)
@@ -67,8 +68,11 @@ Rectangle {
         if (t.embedId && t.starmapId)
             return { objectRef: { kind: "embedInstance",
                                   starmapId: String(t.starmapId), objectId: String(t.embedId) } }
-        if (t.starmapId)
-            return { objectRef: { kind: "starMap", projectId: p, objectId: String(t.starmapId) } }
+        if (t.starmapId) {
+            // 独立图没有作品归属；当前写作作品只用于搜索上下文。
+            return { objectRef: { kind: "starMap", projectId: targetProjectId || null,
+                                  objectId: String(t.starmapId) } }
+        }
         if (t.chapterId)
             return { objectRef: { kind: "chapter", projectId: p, objectId: String(t.chapterId) } }
         if (t.volumeId)
@@ -81,10 +85,14 @@ Rectangle {
     function sameTarget(a, b) {
         var left = a && a.objectRef
         var right = b && b.objectRef
-        // 已有链接来自 Core；可选字段和字段顺序不属于入口身份。
-        if (left && right && left.kind === right.kind
-                && (left.kind === "embedInstance" || left.kind === "nodeInstance"))
-            return left.starmapId === right.starmapId && left.objectId === right.objectId
+        // 已有链接来自 Core；按对象归属与 ID 比较，忽略无关的可选字段。
+        if (left && right && left.kind === right.kind) {
+            if (left.kind === "embedInstance" || left.kind === "nodeInstance")
+                return left.starmapId === right.starmapId && left.objectId === right.objectId
+            if (left.kind === "starMap")
+                return left.objectId === right.objectId
+                    && (left.projectId || null) === (right.projectId || null)
+        }
         return JSON.stringify(a) === JSON.stringify(b)
     }
 

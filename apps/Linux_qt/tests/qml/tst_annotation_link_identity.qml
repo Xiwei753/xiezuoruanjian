@@ -49,6 +49,36 @@ Item {
             compare(picker.selectedTargets.length, 0)
         }
 
+        function test_independent_map_keeps_its_own_global_scope() {
+            const target = picker.targetForResult({
+                scope: "starmapTitle",
+                objectId: "starmap:independent-map",
+                target: {projectId: null, starmapId: "independent-map"}
+            })
+            compare(target.objectRef, {kind: "starMap", projectId: null, objectId: "independent-map"})
+            picker.initialTargets = [{
+                objectRef: {kind: "starMap", projectId: null, starmapId: null,
+                            objectId: "independent-map", anchorId: null}
+            }]
+            verify(picker.isSelected(target))
+            picker.toggleTarget(target, true)
+            compare(picker.selectedTargets.length, 1)
+        }
+
+        function test_map_keeps_other_work_owner_and_does_not_merge_scopes() {
+            const target = picker.targetForResult({
+                objectId: "starmap:bound-map",
+                target: {projectId: "target-work", starmapId: "bound-map"}
+            })
+            compare(target.objectRef, {kind: "starMap", projectId: "target-work", objectId: "bound-map"})
+            verify(!picker.sameTarget(target, {objectRef: {
+                kind: "starMap", projectId: "writing-project", objectId: "bound-map"
+            }}))
+            verify(!picker.sameTarget(target, {objectRef: {
+                kind: "starMap", projectId: null, objectId: "bound-map"
+            }}))
+        }
+
         function test_explicit_asset_and_embed_keep_own_identity() {
             const result = nodeResult("target-map", "one-instance")
             result.target.projectId = "owning-project"

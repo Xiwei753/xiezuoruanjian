@@ -17,7 +17,7 @@
 
 [写作目录](WritingChapterNavigation.qml) 调整卷或卷内章节顺序失败时保留原顺序，由窗口用本地化错误键提示原因。
 
-[链接选择器](AnnotationLinkPicker.qml) 对仅有 nodeId 的搜索命中保存「所属图 + 节点实例 ID」，打开时直接定位该画布实例；明确提供 assetId 的命中仍可指向共享素材。
+[链接选择器](AnnotationLinkPicker.qml) 对仅有 nodeId 的搜索命中保存「所属图 + 节点实例 ID」，打开时直接定位该画布实例；明确提供 assetId 的命中仍可指向共享素材。链接整张星图时保留目标图自身的作品归属，独立图保持全局。
 
 [全局搜索](GlobalSearchOverlay.qml) 的结果和分页游标只属于当前关键词；关键词变化时清空旧结果并忽略迟到回执。
 
