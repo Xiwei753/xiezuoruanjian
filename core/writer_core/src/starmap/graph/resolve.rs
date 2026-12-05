@@ -227,7 +227,7 @@ impl<'a> ResolverGraphProvider<'a> {
     /// 1. `starmaps/{id}.meta.json` 存在（星图已通过 create_starmap 创建）
     /// 2. graph.json 存在时，能成功通过 `load_current_graph_meta` 解析
     /// 3. graph.json 不存在时也算可读（空星图，尚未写入任何对象）
-    fn starmap_exists_and_readable(&self, starmap_id: &str) -> Result<bool, ResolverReadError> {
+    fn starmap_exists_and_readable(&mut self, starmap_id: &str) -> Result<bool, ResolverReadError> {
         // 先检查 .meta.json 是否存在（星图已创建）
         // .meta.json 路径是 starmaps/{id}.meta.json，不是 starmaps/{id}/.meta.json
         let meta_path = self
@@ -237,20 +237,9 @@ impl<'a> ResolverGraphProvider<'a> {
         if !meta_path.exists() {
             return Ok(false);
         }
-        // 再检查 graph.json 是否可读（schema 版本、JSON 完整性）
-        let graph_json_path = self.starmap_dir(starmap_id).join("graph.json");
-        if !graph_json_path.exists() {
-            // 空星图（尚未写入任何对象），可读
-            return Ok(true);
-        }
-        match load_current_graph_meta(&graph_json_path, starmap_id) {
-            Ok(_) => Ok(true),
-            Err(crate::error::Error::UnsupportedVersion { .. }) => {
-                Err(ResolverReadError::UnsupportedVersion)
-            }
-            Err(crate::error::Error::Io(_)) => Err(ResolverReadError::ReadFailed),
-            Err(_) => Err(ResolverReadError::CorruptStarmap),
-        }
+        // 本次穿越复用已经验证过的 graph.json，包括回到同一个图的路径。
+        self.graph_metadata(starmap_id)?;
+        Ok(true)
     }
 }
 
@@ -323,7 +312,7 @@ fn check_starmap_readable(
     if context.overlays.contains_key(starmap_id) {
         return Ok(());
     }
-    let provider = ResolverGraphProvider::new(&context.app_data_root);
+    let mut provider = ResolverGraphProvider::new(&context.app_data_root);
     match provider.starmap_exists_and_readable(starmap_id) {
         Ok(true) => Ok(()),
         Ok(false) => Err(MissingStarmap),
@@ -331,6 +320,114 @@ fn check_starmap_readable(
         Err(ResolverReadError::CorruptStarmap) => Err(CorruptStarmap),
         Err(ResolverReadError::ReadFailed) => Err(ReadFailed),
     }
+}
+
+type ResolveStatus = crate::starmap::semantic::StarMapTargetResolveStatus;
+
+trait RouteSource {
+    fn check(&mut self, canvas: &str) -> Result<(), ResolveStatus>;
+    fn embed_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus>;
+    fn portal_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus>;
+}
+
+impl RouteSource for &GraphResolverContext {
+    fn check(&mut self, canvas: &str) -> Result<(), ResolveStatus> {
+        check_starmap_readable(self, canvas)
+    }
+    fn embed_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus> {
+        Ok(lookup_embed(self, canvas, entry)?.map(|embed| embed.target_starmap_id))
+    }
+    fn portal_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus> {
+        Ok(lookup_node(self, canvas, entry)?.and_then(|node| node.portal).map(|portal| portal.destination_starmap_id))
+    }
+}
+
+fn walk_starmap_route(
+    source: &mut impl RouteSource,
+    root: &str,
+    segments: &[StarMapPathSegment],
+) -> Result<(String, Vec<String>), ResolveStatus> {
+    use crate::starmap::semantic::StarMapTargetResolveStatus::{MissingEmbed, MissingPortal};
+    source.check(root)?;
+    let mut current = root.to_owned();
+    let mut traversed = vec![current.clone()];
+    for segment in segments {
+        current = match segment {
+            StarMapPathSegment::EnterEmbed { instance_id } => source
+                .embed_destination(&current, instance_id)?
+                .ok_or(MissingEmbed)?,
+            StarMapPathSegment::EnterPortal { node_id } => source
+                .portal_destination(&current, node_id)?
+                .ok_or(MissingPortal)?,
+        };
+        source.check(&current)?;
+        traversed.push(current.clone());
+    }
+    Ok((current, traversed))
+}
+
+pub(crate) fn fully_loaded_store<'a>(
+    stores: &'a HashMap<String, crate::starmap::store::StarMapStore>,
+    canvas: &str,
+) -> Option<&'a crate::starmap::store::StarMapStore> {
+    stores.get(canvas).filter(|store| {
+        store.current_load_phase() == Some(crate::starmap::store::LoadPhase::BackgroundFullLoad)
+    })
+}
+
+struct StoreRouteSource<'a> {
+    stores: &'a HashMap<String, crate::starmap::store::StarMapStore>,
+    disk: ResolverGraphProvider<'a>,
+}
+
+impl RouteSource for StoreRouteSource<'_> {
+    fn check(&mut self, canvas: &str) -> Result<(), ResolveStatus> {
+        if fully_loaded_store(self.stores, canvas).is_some() {
+            return Ok(());
+        }
+        match self.disk.starmap_exists_and_readable(canvas).map_err(map_read_error)? {
+            true => Ok(()),
+            false => Err(ResolveStatus::MissingStarmap),
+        }
+    }
+
+    fn embed_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus> {
+        if let Some(store) = fully_loaded_store(self.stores, canvas) {
+            // 已完整装载的地图里缺失入口表示确实被删了，不能从旧磁盘复活。
+            return Ok(store.get_embed(entry).map(|embed| embed.target_starmap_id.clone()));
+        }
+        Ok(self.disk.get_embed(canvas, entry).map_err(map_read_error)?
+            .map(|embed| embed.target_starmap_id))
+    }
+
+    fn portal_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus> {
+        if let Some(store) = fully_loaded_store(self.stores, canvas) {
+            return Ok(store.get_node(entry).and_then(|node| node.portal.as_ref())
+                .map(|portal| portal.destination_starmap_id.clone()));
+        }
+        Ok(self.disk.get_node(canvas, entry).map_err(map_read_error)?
+            .and_then(|node| node.portal).map(|portal| portal.destination_starmap_id))
+    }
+}
+
+/// 对纯画布路由只读实际经过的入口，优先使用内存 Store；不上载整张图或复制工作区。
+pub(crate) fn resolve_starmap_route_in_stores(
+    app_data_root: &std::path::Path,
+    stores: &HashMap<String, crate::starmap::store::StarMapStore>,
+    route: &crate::starmap::navigation::StarMapNavigationRoute,
+) -> Result<crate::starmap::navigation::StarMapNavigationLocation, ResolveStatus> {
+    let (current_starmap_id, traversed_starmap_ids) = walk_starmap_route(
+        &mut StoreRouteSource {
+            stores,
+            disk: ResolverGraphProvider::new(app_data_root),
+        },
+        &route.root_starmap_id,
+        &route.segments,
+    )?;
+    Ok(crate::starmap::navigation::StarMapNavigationLocation {
+        current_starmap_id,
+        traversed_starmap_ids,
+    })
 }
 
 /// 解析目标路径的可达性，返回详细解析结果。
@@ -361,40 +458,9 @@ pub fn resolve_target(
 ) -> Result<ResolvedTarget, crate::starmap::semantic::StarMapTargetResolveStatus> {
     use crate::starmap::semantic::StarMapTargetResolveStatus::*;
 
-    // 起点检查：直接使用 starmap_exists_and_readable 以正确传递 UnsupportedVersion 等错误
-    check_starmap_readable(context, &path.starmap_id)?;
-
-    let mut current_starmap_id = path.starmap_id.clone();
-    let mut traversed_starmap_ids = vec![current_starmap_id.clone()];
-
-    for segment in &path.segments {
-        match segment {
-            StarMapPathSegment::EnterEmbed { instance_id } => {
-                let embed = match lookup_embed(context, &current_starmap_id, instance_id) {
-                    Ok(Some(e)) => e,
-                    Ok(None) => return Err(MissingEmbed),
-                    Err(status) => return Err(status),
-                };
-                current_starmap_id = embed.target_starmap_id.clone();
-                check_starmap_readable(context, &current_starmap_id)?;
-                traversed_starmap_ids.push(current_starmap_id.clone());
-            }
-            StarMapPathSegment::EnterPortal { node_id } => {
-                let node = match lookup_node(context, &current_starmap_id, node_id) {
-                    Ok(Some(n)) => n,
-                    Ok(None) => return Err(MissingPortal),
-                    Err(status) => return Err(status),
-                };
-                let portal = match &node.portal {
-                    Some(p) => p,
-                    None => return Err(MissingPortal),
-                };
-                current_starmap_id = portal.destination_starmap_id.clone();
-                check_starmap_readable(context, &current_starmap_id)?;
-                traversed_starmap_ids.push(current_starmap_id.clone());
-            }
-        }
-    }
+    let mut source = context;
+    let (current_starmap_id, traversed_starmap_ids) =
+        walk_starmap_route(&mut source, &path.starmap_id, &path.segments)?;
 
     match &path.target {
         StarMapTargetDetail::Node { node_id } => {

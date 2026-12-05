@@ -3330,16 +3330,14 @@ impl WriterCoreApi {
 
     /// 解析星图导航路由，返回当前画布位置。
     ///
-    /// 构造 `StarMapNavigationRoute`（root + segments），通过 `GraphResolverContext`
-    /// 调用 `resolve_navigation_route`，返回 `StarMapNavigationLocation`。
+    /// 构造 `StarMapNavigationRoute`（root + segments），按实际路径查找入口，
+    /// 优先从完整的内存 Store 取对象，否则只读磁盘上的路径成员。
     /// 解析失败返回错误，平台端不得回退到点击事件传来的裸目标 ID。
     pub fn resolve_starmap_navigation(
         &self,
         root_starmap_id: String,
         segments: Vec<crate::api::types::StarMapPathSegmentDto>,
     ) -> Result<crate::api::types::StarMapNavigationLocationDto, WriterError> {
-        let context = self.build_resolver_context(&root_starmap_id)?;
-
         let core_segments = segments
             .into_iter()
             .map(TryInto::try_into)
@@ -3355,7 +3353,7 @@ impl WriterCoreApi {
             segments: core_segments,
         };
 
-        let location = crate::starmap::navigation::resolve_navigation_route(&context, &route)
+        let location = self.resolve_canvas_route(&route)
             .map_err(|e| {
                 WriterError::Other(format!("resolve_starmap_navigation: resolve failed: {e:?}"))
             })?;
@@ -3365,8 +3363,7 @@ impl WriterCoreApi {
 
     /// 通过 Embed 实例进入子画布。
     ///
-    /// 先解析当前 route 确认当前位置有效，再追加 `EnterEmbed` 段，
-    /// 最后重新解析新 route 验证整体有效性。
+    /// 追加 `EnterEmbed` 段后逐段验证新 route，前缀及新增入口只检查一次。
     /// 返回 `EnterStarmapResultDto`（更新后的 route + location）。
     pub fn enter_starmap_embed(
         &self,
@@ -3374,8 +3371,6 @@ impl WriterCoreApi {
         segments: Vec<crate::api::types::StarMapPathSegmentDto>,
         instance_id: String,
     ) -> Result<crate::api::types::EnterStarmapResultDto, WriterError> {
-        let context = self.build_resolver_context(&root_starmap_id)?;
-
         let core_segments = segments
             .into_iter()
             .map(TryInto::try_into)
@@ -3386,26 +3381,25 @@ impl WriterCoreApi {
                 ))
             })?;
 
-        let route = crate::starmap::navigation::StarMapNavigationRoute {
+        let mut route = crate::starmap::navigation::StarMapNavigationRoute {
             root_starmap_id,
             segments: core_segments,
         };
-
-        let (new_route, new_location) =
-            crate::starmap::navigation::enter_embed(&context, &route, &instance_id).map_err(
-                |e| WriterError::Other(format!("enter_starmap_embed: enter failed: {e:?}")),
-            )?;
-
+        route.segments.push(crate::starmap::types::reference::StarMapPathSegment::EnterEmbed {
+            instance_id,
+        });
+        let location = self.resolve_canvas_route(&route).map_err(|e| {
+            WriterError::Other(format!("enter_starmap_embed: enter failed: {e:?}"))
+        })?;
         Ok(crate::api::types::EnterStarmapResultDto {
-            route: new_route.into(),
-            location: new_location.into(),
+            route: route.into(),
+            location: location.into(),
         })
     }
 
     /// 通过 Portal 节点进入子画布。
     ///
-    /// 先解析当前 route 确认当前位置有效，再追加 `EnterPortal` 段，
-    /// 最后重新解析新 route 验证整体有效性。
+    /// 追加 `EnterPortal` 段后逐段验证新 route，前缀及新增入口只检查一次。
     /// 返回 `EnterStarmapResultDto`（更新后的 route + location）。
     pub fn enter_starmap_portal(
         &self,
@@ -3413,8 +3407,6 @@ impl WriterCoreApi {
         segments: Vec<crate::api::types::StarMapPathSegmentDto>,
         node_id: String,
     ) -> Result<crate::api::types::EnterStarmapResultDto, WriterError> {
-        let context = self.build_resolver_context(&root_starmap_id)?;
-
         let core_segments = segments
             .into_iter()
             .map(TryInto::try_into)
@@ -3425,20 +3417,53 @@ impl WriterCoreApi {
                 ))
             })?;
 
-        let route = crate::starmap::navigation::StarMapNavigationRoute {
+        let mut route = crate::starmap::navigation::StarMapNavigationRoute {
             root_starmap_id,
             segments: core_segments,
         };
-
-        let (new_route, new_location) =
-            crate::starmap::navigation::enter_portal(&context, &route, &node_id).map_err(|e| {
-                WriterError::Other(format!("enter_starmap_portal: enter failed: {e:?}"))
-            })?;
-
+        route.segments.push(crate::starmap::types::reference::StarMapPathSegment::EnterPortal {
+            node_id,
+        });
+        let location = self.resolve_canvas_route(&route).map_err(|e| {
+            WriterError::Other(format!("enter_starmap_portal: enter failed: {e:?}"))
+        })?;
         Ok(crate::api::types::EnterStarmapResultDto {
-            route: new_route.into(),
-            location: new_location.into(),
+            route: route.into(),
+            location: location.into(),
         })
+    }
+
+    fn resolve_canvas_route(
+        &self,
+        route: &crate::starmap::navigation::StarMapNavigationRoute,
+    ) -> Result<crate::starmap::navigation::StarMapNavigationLocation, crate::starmap::semantic::StarMapTargetResolveStatus> {
+        let core = self.core_read();
+        let stores = core.starmap_stores.lock().unwrap_or_else(|e| e.into_inner());
+        crate::starmap::graph::resolve::resolve_starmap_route_in_stores(
+            &self.app_data_root, &stores, route,
+        )
+    }
+
+    /// 只读实际路径上的祖先边，用于活动画布渲染，不建立工作区关系反向索引。
+    pub fn project_ancestor_starmap_edges(
+        &self,
+        route: crate::api::types::StarMapNavigationRouteDto,
+    ) -> ApiResult<(Vec<String>, Vec<crate::api::types::StarMapEdgeDto>)> {
+        let route: crate::starmap::navigation::StarMapNavigationRoute = route
+            .try_into().map_err(|e: crate::error::Error| WriterError::Other(e.to_string()))?;
+        let core = self.core_read();
+        let stores = core.starmap_stores.lock().unwrap_or_else(|e| e.into_inner());
+        use crate::starmap::graph::resolve::{fully_loaded_store, resolve_starmap_route_in_stores};
+        let location = resolve_starmap_route_in_stores(&self.app_data_root, &stores, &route)
+            .map_err(|e| WriterError::Other(format!("project_ancestor_starmap_edges: {e:?}")))?;
+        let edges = crate::starmap::connections::project_ancestor_edges(&route, &location, |id| {
+            if let Some(store) = fully_loaded_store(&stores, id) {
+                return Ok(store.all_edges().cloned().collect());
+            }
+            crate::starmap::connections::load_graph_edges_from_disk(&self.app_data_root, id)
+        })?;
+        let ancestors = location.traversed_starmap_ids.into_iter().take(route.segments.len()).collect();
+        Ok((ancestors, edges.into_iter().map(Into::into).collect()))
     }
 
     /// 退出当前画布，返回上一层导航路由。

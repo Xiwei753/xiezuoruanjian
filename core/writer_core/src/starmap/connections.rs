@@ -218,6 +218,33 @@ pub fn route_aware_endpoint_matches(
 // 统一数据访问入口（可靠对象读取）
 // ---------------------------------------------------------------------------
 
+/// 将祖先图的边投影到当前画布。只有两端都经过本次入口序列、
+/// 并止于当前画布节点/锚点时，才会投影。不会查询工作区级关系反向索引。
+pub(crate) fn project_ancestor_edges(
+    route: &StarMapNavigationRoute,
+    location: &crate::starmap::navigation::StarMapNavigationLocation,
+    mut load_edges: impl FnMut(&str) -> crate::error::Result<Vec<StarMapEdge>>,
+) -> crate::error::Result<Vec<StarMapEdge>> {
+    let mut projected = Vec::new();
+    for (depth, owner) in location.traversed_starmap_ids.iter().take(route.segments.len()).enumerate() {
+        let suffix = &route.segments[depth..];
+        let local = |path: &StarMapTargetPath| {
+            matches!(path.target, StarMapTargetDetail::Node { .. } | StarMapTargetDetail::Anchor { .. })
+                && route_aware_endpoint_matches(path, owner, suffix, None)
+        };
+        for mut edge in load_edges(owner)? {
+            if local(&edge.from) && local(&edge.to) {
+                for path in [&mut edge.from, &mut edge.to] {
+                    path.starmap_id.clone_from(&location.current_starmap_id);
+                    path.segments.clear();
+                }
+                projected.push(edge);
+            }
+        }
+    }
+    Ok(projected)
+}
+
 /// 加载星图的边列表（可靠对象读取）。
 ///
 /// 先从 `context.overlays` 查找（内存中的图数据），找不到再从磁盘读取。
@@ -252,7 +279,7 @@ pub fn load_graph_embeds(
 /// 读取 `graph.json` 获取 `GraphMeta`（含 `edge_ids`），再逐个读取边对象文件。
 /// 任何一步失败（文件不存在、IO 错误、JSON 解析失败、schema 版本不兼容）
 /// 都返回 `Err`，不跳过、不返回空 Vec。
-fn load_graph_edges_from_disk(
+pub(crate) fn load_graph_edges_from_disk(
     app_data_root: &Path,
     starmap_id: &str,
 ) -> crate::error::Result<Vec<StarMapEdge>> {

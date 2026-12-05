@@ -23,7 +23,7 @@
 // =============================================================================
 
 use writer_core::api::types::{
-    StarMapConnectionInfoDto, StarMapEdgeDto, StarMapEdgeKindDto, StarMapEdgePatchDto, StarMapEmbedDto, StarMapEmbedPatchDto,
+    StarMapEdgeDto, StarMapEdgeKindDto, StarMapEdgePatchDto, StarMapEmbedDto, StarMapEmbedPatchDto,
     StarMapEmbedPatchInputDto, StarMapLinkDto, StarMapLinkPatchDto, StarMapLinkPatchInputDto,
     StarMapNavigationRouteDto, StarMapNodeContentDto, StarMapNodeDto, StarMapNodeKindDto,
     StarMapNodePatchDto, StarMapPathSegmentDto, StarMapPointDto, StarMapProvenanceDto,
@@ -455,58 +455,11 @@ pub fn project_ancestor_starmap_edges(
         Ok(segments) => segments,
         Err(error) => return envelope_err_str(&error.to_string()),
     };
-    let result = (|| {
-        let location = api.resolve_starmap_navigation(root_starmap_id.to_string(), segments.clone())?;
-        let connections = api.list_starmap_connections(
-            StarMapNavigationRouteDto {
-                root_starmap_id: root_starmap_id.to_string(),
-                segments: segments.clone(),
-            },
-            None,
-        )?;
-        let edges: Vec<_> = connections.into_iter().filter_map(|edge| {
-            local_projection(edge, &segments, &location.traversed_starmap_ids, &location.current_starmap_id)
-        }).collect();
-        let ancestors = &location.traversed_starmap_ids[..segments.len()];
-        Ok(serde_json::json!({ "edges": edges, "ancestors": ancestors }))
-    })();
+    let result = api.project_ancestor_starmap_edges(StarMapNavigationRouteDto {
+        root_starmap_id: root_starmap_id.to_string(),
+        segments,
+    }).map(|(ancestors, edges)| serde_json::json!({ "edges": edges, "ancestors": ancestors }));
     envelope(result)
-}
-
-fn local_projection(
-    edge: StarMapConnectionInfoDto,
-    segments: &[StarMapPathSegmentDto],
-    traversed: &[String],
-    current_id: &str,
-) -> Option<StarMapEdgeDto> {
-    let local = |path: &StarMapTargetPathDto| {
-        let host_depth = segments.len().checked_sub(path.segments.len())?;
-        if host_depth == segments.len()
-            || traversed.get(host_depth)? != &edge.owner_starmap_id
-            || path.starmap_id != edge.owner_starmap_id
-            || path.segments != segments[host_depth..]
-            || !matches!(path.target.kind.as_str(), "node" | "anchor")
-        {
-            return None;
-        }
-        Some(StarMapTargetPathDto {
-            starmap_id: current_id.to_string(),
-            segments: Vec::new(),
-            target: path.target.clone(),
-        })
-    };
-    let from = local(&edge.from)?;
-    let to = local(&edge.to)?;
-    Some(StarMapEdgeDto {
-        id: edge.edge_id,
-        from,
-        to,
-        kind: edge.kind,
-        label: edge.label,
-        payload: None,
-        created_at: 0,
-        updated_at: 0,
-    })
 }
 
 pub fn update_starmap_edge(
