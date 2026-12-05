@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // 层级：Linux_qt UI 层（QML UI 组件）
-// 职责：只做两件事 —— 选哪个工具、切换右侧容器（工具内容 + rail）的展开/收起
+// 职责：选工具，以及请求隐藏整个右侧容器（工具内容 + rail）。
 // 约束（Issue #825）：
 //   - 工具内容在 WritingWorkspace 里的 RightDrawer（ToolPane），rail 不持有内容状态；
 //   - 顶部工具条带的 ToolbarTrailing 同步 / 搜索 / 设置不搬到这里；
@@ -32,11 +32,6 @@ Rectangle {
     // 当前选中的工具 key（"" = 工具 pane 收起）。单向输入，由 WritingWorkspace 写。
     property string selectedTool: ""
 
-    // Issue #842 任务3：toolPaneOpen 改为独立输入属性，不再从 selectedTool 派生。
-    // Issue #1014：它现在只反映右侧容器是否展开，由 WritingWorkspace 绑定到
-    // rightPaneCollapsed 的反值；rail 自己不保存折叠状态。
-    property bool toolPaneOpen: false
-
     // Issue #1003：统一标签作为常驻写作入口，星图 / AI / 校对入口保持不变。
     // 冲突属于运行时异常入口，只在确实存在冲突时追加到下面。
     // Issue #1014：AI 入口始终可用；即使本机没有 Agent CLI，也先打开
@@ -55,7 +50,7 @@ Rectangle {
     }
 
     signal toolRequested(string toolKey)
-    signal toolPaneToggled()
+    signal hideRequested()
 
     color: Kirigami.Theme.alternateBackgroundColor
 
@@ -121,23 +116,25 @@ Rectangle {
 
         Item { Layout.fillHeight: true }
 
-        // ── 工具 pane 展开 / 收起 ──
+        // ── 隐藏整个工具栏 ──
         ToolButton {
-            id: toggleButton
+            objectName: "writingToolRailHide"
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: Math.round(root.railWidth - Kirigami.Units.smallSpacing)
             Layout.preferredHeight: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
             flat: true
-            // 展开时按钮指向右（收起），收起时指向左（展开）。
-            icon.name: root.toolPaneOpen ? "go-next" : "go-previous"
+            icon.name: "go-next"
+            icon.source: "qrc:/icons/starmap-chevron-right.svg"
+            icon.color: Kirigami.Theme.textColor
             icon.width: Kirigami.Units.iconSizes.smallMedium
             icon.height: Kirigami.Units.iconSizes.smallMedium
             display: AbstractButton.IconOnly
 
             ToolTip.visible: hovered
-            ToolTip.text: root.toolPaneOpen ? qsTr("收起右侧栏") : qsTr("展开右侧栏")
+            text: qsTr("隐藏右侧工具栏")
+            ToolTip.text: text
 
-            onClicked: root.toolPaneToggled()
+            onClicked: root.hideRequested()
         }
     }
 }
