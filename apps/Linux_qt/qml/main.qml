@@ -107,7 +107,9 @@ Kirigami.ApplicationWindow {
     // Issue #900: 移除 Material 全局覆写与手工 palette 注入，改用 KDE 桌面样式
     // （org.kde.desktop）的系统调色板。深浅色由 KDE 样式与系统 colorScheme 决定；
     // 应用自有主题 / 编辑区专用色仍由 designTokens 提供给编辑器与星图。
-    // pageStack 仅作为 Kirigami 壳层存在，不使用其页面切换动画承载正文路由。
+    // pageStack 仅作为 Kirigami 壳层存在；真实页面由下方 Loader 切换。
+    // 空 PageRow 不参与侧滑，避免抢走星图画布的触屏缩放。
+    pageStack.interactive: false
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
 
     function reportNullBackend(name) {
