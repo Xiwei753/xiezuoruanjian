@@ -10,3 +10,5 @@
 | [StarMapSyncBarrier](platform/StarMapSyncBarrier.ets) | 附近设备提交涉及活动星图时阻挡新写入、等待在途写入并关闭相关 Core 缓存；提交后通知页面重载。 |
 
 双击或菜单进入 `openNodeEditDialog`。当前端用居中的 `ComponentContent` 对话框，输入交给 `TextInput/TextArea`。普通节点保存时仅发送变化字段，保留完整正文的换行和空白；引用节点仅编辑名称。保存失败时草稿和对话框保留，取消后释放。动画实例由该页面的 `UIContext.createAnimator` 创建，离页时取消。[UIContext API](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-apis-uicontext-uicontext/) · [SDK 矩阵](../../platform/API_MATRIX.md)
+
+[星图创作记录](ui/StarMapProofReplayPanel.ets) 直接绘制 Core 历史帧。跨图连线落在当前画布可见的第一个入口，桥接保留路径枚举里的原始 ID 字段。

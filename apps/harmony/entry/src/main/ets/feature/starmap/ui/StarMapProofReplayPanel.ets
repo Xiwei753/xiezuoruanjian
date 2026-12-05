@@ -17,14 +17,15 @@ interface StarMapProofNode {
   position: StarMapProofPoint
 }
 
+// 回放桥接原样透传 Core 的历史图 JSON。
 interface StarMapProofPathSegment {
   type: string
-  instanceId?: string
-  nodeId?: string
+  instance_id?: string
+  node_id?: string
 }
 
 interface StarMapProofTarget {
-  nodeId?: string
+  node_id?: string
 }
 
 interface StarMapProofTargetPath {
@@ -256,8 +257,7 @@ export struct StarMapProofReplayPanel {
   }
 
   /**
-   * 端点可能穿过 Embed/Portal 进入子图。优先使用最后一段路径的宿主位置，
-   * 这样回放不会把跨层连线直接丢掉。
+   * 历史帧只渲染当前图，跨层端点应接到当前图内可见的第一段入口。
    */
   private resolveEndpoint(
     path: StarMapProofTargetPath | undefined,
@@ -268,21 +268,16 @@ export struct StarMapProofReplayPanel {
     }
     const segments = path.segments ?? []
     if (segments.length > 0) {
-      const last = segments[segments.length - 1]
-      if (last.type === 'enterEmbed' && last.instanceId !== undefined) {
-        const embed = points.get(`embed:${last.instanceId}`)
-        if (embed !== undefined) {
-          return embed
-        }
+      const first = segments[0]
+      if (first.type === 'enterEmbed' && first.instance_id !== undefined) {
+        return points.get(`embed:${first.instance_id}`) ?? null
       }
-      if (last.type === 'enterPortal' && last.nodeId !== undefined) {
-        const node = points.get(`node:${last.nodeId}`)
-        if (node !== undefined) {
-          return node
-        }
+      if (first.type === 'enterPortal' && first.node_id !== undefined) {
+        return points.get(`node:${first.node_id}`) ?? null
       }
+      return null
     }
-    const nodeId = path.target?.nodeId
+    const nodeId = path.target?.node_id
     if (nodeId !== undefined && nodeId.length > 0) {
       return points.get(`node:${nodeId}`) ?? null
     }
