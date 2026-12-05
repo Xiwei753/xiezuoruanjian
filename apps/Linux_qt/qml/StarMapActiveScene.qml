@@ -465,6 +465,8 @@ Item {
             return null
         return { x: item.x + item.width / 2, y: item.y + item.height / 2 }
     }
+    readonly property real embedSpawnRadius: graphController._embedDiameter / 2
+
     function itemSceneRect(kind, id) {
         var item = itemOf(kind, id)
         if (!item)

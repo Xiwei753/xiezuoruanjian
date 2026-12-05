@@ -383,7 +383,10 @@ Item {
         menuOwnerContent = activeScene()
         if (!menuOwnerContent)
             return
-        createDialog.open(mode, width / 2, height / 2)
+        // 圆形入口存的是外接框左上角；目录新建时让圆心处于可见区域。
+        var radius = mode === "starmap" ? menuOwnerContent.embedSpawnRadius : 0
+        createDialog.open(mode, screenToWorldX(interactiveWidth / 2) - radius,
+                          screenToWorldY(height / 2) - radius)
     }
 
     function treeRevealMatches(pending) {
@@ -652,8 +655,12 @@ Item {
     function insertLibraryAssetAtScreen(kind, assetId, screenX, screenY) {
         if (!starmapBackendRef || currentStarmapId === "" || !assetId)
             return false
-        var x = screenToWorldX(screenX === undefined ? width / 2 : screenX)
-        var y = screenToWorldY(screenY === undefined ? height / 2 : screenY)
+        var scene = activeScene()
+        var radius = kind === "starmap" && scene ? scene.embedSpawnRadius : 0
+        var x = screenX === undefined ? screenToWorldX(interactiveWidth / 2) - radius
+                                      : screenToWorldX(screenX)
+        var y = screenY === undefined ? screenToWorldY(height / 2) - radius
+                                      : screenToWorldY(screenY)
         var raw = kind === "starmap"
                 ? starmapBackendRef.add_starmap_reference_json(
                       currentStarmapId, assetId, x, y)
@@ -669,7 +676,6 @@ Item {
         if (!ok)
             return false
         // 实例落盘后立即更新活动画布和目录，不等工作区事件轮询。
-        var scene = activeScene()
         if (scene)
             scene.reloadActiveGraph(true)
         treeStructureChanged()

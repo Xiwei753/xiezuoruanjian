@@ -168,16 +168,20 @@ Item {
     // Issue #1057：目录根 = Canvas 当前 route 根，换根由树自己重建，
     // Workspace 不再单独绑定初始 root.starmapId。
 
-    // Issue #1016：把本次 SplitView 的真实宽度/可见状态上报给顶栏。
+    function revealCanvasForPlacement() {
+        // 窄窗的浮层可能遮住整张画布。只临时收起浮层，保留工具与布局偏好。
+        if (canvas.interactiveWidth <= 0)
+            root.compactToolDrawerOpen = false
+    }
+
     function insertLibraryAsset(kind, assetId, title, scopeJson, targetJson) {
         void title
         void scopeJson
         void targetJson
         if (!root.starmapBackendRef)
             return
-        canvas.insertLibraryAssetAtScreen(kind, assetId,
-                                          canvas.width / 2,
-                                          canvas.height / 2)
+        root.revealCanvasForPlacement()
+        canvas.insertLibraryAssetAtScreen(kind, assetId)
     }
 
     function addTreeAssetToLibrary(rowInfo) {
@@ -430,6 +434,7 @@ Item {
     function createObject(mode) {
         if (mode !== "node" && mode !== "starmap")
             return
+        root.revealCanvasForPlacement()
         canvas.openCreateDialog(mode)
     }
 
