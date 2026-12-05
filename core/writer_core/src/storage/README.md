@@ -19,7 +19,7 @@
 
 1. [WorkspaceWriteLock](workspace_lock.rs) 先取进程互斥锁，再用 `fs2::FileExt` 独占锁住应用数据根的文件。同线程只能嵌套进入同一根，最外层 guard 析构时解锁。日常 `acquire` 不扫描 journal。桌面 GUI 与 MCP 写同一工作区时也走此边界。[fs2 0.4.3](https://docs.rs/fs2/0.4.3/fs2/trait.FileExt.html)
 2. 单文件走 [atomic_write_bytes](transaction/atomic_write.rs)，在同目录写临时文件、flush、sync_all、rename。Unix 另同步父目录；Windows 的目录耐久语义见该文件的条件编译实现。多个关联文件使用 [SaveTransaction](transaction/mod.rs) 的准备/发布事实，章节另用 [chapter::commit](../chapter/commit.rs) 管理正文版本。
-3. 跨领域的删除、建立子图入口与工作区变更有各自的 [journal](journal/mod.rs)。保存阶段写入所需事实，后续历史、墓碑和贡献事件按 token/进度确认，恢复依据已落盘状态幂等重放；发生内容冲突时保留材料。通用事务检查快照，[章节恢复](../chapter/commit/journal/recovery.rs) 核对 before/after 摘要。
+3. 跨领域的删除、建立子图入口与工作区变更有各自的 [journal](journal/mod.rs)。保存阶段写入所需事实，后续历史、墓碑和贡献事件按 token/进度确认，恢复依据已落盘状态幂等重放；发生内容冲突时保留材料。通用事务检查快照，按提交顺序重放并在首个写入错误后保留余项，[章节恢复](../chapter/commit/journal/recovery.rs) 核对 before/after 摘要。
 4. 启动从 bootstrap 在工作区锁内恢复待处理贡献、确保本地 Git、处理存储 journal，再补记待确认的历史。[workspace_git](workspace_git/mod.rs) 区分 HEAD/index 恢复、提交与回滚。部分恢复失败会保留 journal 并写诊断，下次打开可重试；应看具体返回/报告判断完成状态。
 
 新增历史与 staging 路径复用 [workspace_paths](workspace_paths/mod.rs) 分类。用户内容和两类设置可以进入本地历史，运行态、凭据和缓存排除；同步引擎状态可供 staging 使用。远端业务白名单另由 sync 按 target 过滤。`git_runtime` 配置 vendored libgit2，Git 操作使用 [git2 0.20.4 Repository](https://docs.rs/git2/0.20.4/git2/struct.Repository.html)，升级时同时核对[本仓系统库补丁](../../../../third_party/README.md)。

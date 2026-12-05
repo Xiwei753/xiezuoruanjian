@@ -1077,7 +1077,7 @@ pub fn move_chapter_to_volume_with_changes(
     // 先构造事务拿到 ID，再写 journal：恢复时 journal 与 manifest 通过同一个
     // transaction_id 关联，不能把同项目其他事务的完成状态误当本次移动完成。
     let tx = move_chapter_transaction(project_root, &plan)?;
-    let transaction_id = Some(tx.transaction_id().to_string());
+    let transaction_id = tx.transaction_id().to_string();
     // live 前置：journal 必须早于 SaveTransaction 的第一次文件写入。
     let journal = WorkspaceChangeJournal::save_pending_move_with_token(
         workspace_root,
@@ -1085,7 +1085,7 @@ pub fn move_chapter_to_volume_with_changes(
         &change_set,
         &device_id,
         planned_move.clone(),
-        transaction_id,
+        Some(transaction_id.clone()),
     )?;
 
     if let Err(error) = commit_move_chapter_plan(tx, &plan) {
@@ -1095,14 +1095,23 @@ pub fn move_chapter_to_volume_with_changes(
             journal.token,
             error
         );
-        // 1) 先让恢复扫描重放同一 manifest（幂等）；部分条目可能已经落盘。
-        let scan = crate::storage::transaction::scan_pending_transactions(project_root);
+        // 1) 只重放与此次移动绑定的 manifest；部分条目可能已经落盘。
+        // 同一作品的其他事务由各自的恢复入口处理。
+        let scan =
+            crate::storage::transaction::scan_pending_transaction(project_root, &transaction_id);
         for scan_error in &scan.errors {
             log::warn!(
                 "move_chapter_to_volume: transaction replay for journal {}: {}",
                 journal.token,
                 scan_error.message
             );
+        }
+        // manifest 尚未完成，由同一 journal 继续重试；不能重算另一份事务，
+        // 否则可能跳过存储层的快照冲突检查。
+        if !scan.errors.is_empty()
+            || scan.transactions.iter().any(|tx| !tx.missing_files.is_empty())
+        {
+            return Err(error);
         }
         if recovered_move_settled(
             workspace_root,

@@ -77,3 +77,84 @@ fn chapter_move_reindexes_and_records_history_before_returning() {
         body,
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn failed_move_keeps_source_and_does_not_replay_another_transaction() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use writer_core::storage::SaveTransaction;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let projects = root.join("projects");
+    fs::create_dir_all(&projects).unwrap();
+    let api = WriterCoreApi::new(root, &projects);
+    let project = api.create_project("Recovery test").unwrap().id;
+    let source = api.create_volume(&project, "Source").unwrap().id;
+    let target = api.create_volume(&project, "Target").unwrap().id;
+    let chapter = api.create_chapter(&project, &source, "Chapter").unwrap().id;
+    let body = "Synthetic chapter being moved.";
+    api.save_chapter_content(&project, &source, &chapter, body)
+        .unwrap();
+
+    let project_root = projects.join(&project);
+    let other_dir = project_root.join("other");
+    fs::create_dir(&other_dir).unwrap();
+    let other_body = other_dir.join("draft.txt");
+    fs::write(&other_body, "before").unwrap();
+    let mut other_transaction = SaveTransaction::new(&project_root);
+    other_transaction.add_file("other/draft.txt", "after").unwrap();
+    let other_id = other_transaction.transaction_id().to_owned();
+
+    // Real EACCES after the other transaction's manifest is durable.
+    fs::set_permissions(&other_dir, fs::Permissions::from_mode(0o555)).unwrap();
+    let blocked = fs::write(other_dir.join("permissions-probe"), "").is_err();
+    if !blocked {
+        // Elevated test runners can bypass mode bits.
+        fs::set_permissions(&other_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+    let commit = other_transaction.commit();
+    fs::set_permissions(&other_dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(commit.is_err());
+    let other_manifest = project_root
+        .join("app-meta/transactions")
+        .join(&other_id)
+        .join("manifest.json");
+    assert!(other_manifest.is_file());
+    assert_eq!(fs::read_to_string(&other_body).unwrap(), "before");
+
+    let target_chapters = project_root.join("volumes").join(&target).join("chapters");
+    fs::create_dir_all(&target_chapters).unwrap();
+    fs::set_permissions(&target_chapters, fs::Permissions::from_mode(0o555)).unwrap();
+    let result = api.move_chapter_to_volume(&project, &source, &target, &chapter, 0);
+    fs::set_permissions(&target_chapters, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(result.is_err());
+    assert_eq!(fs::read_to_string(&other_body).unwrap(), "before");
+    assert!(other_manifest.is_file());
+    let source_body = project_root
+        .join("volumes")
+        .join(&source)
+        .join("chapters")
+        .join(&chapter)
+        .join("chapter.md");
+    assert_eq!(fs::read_to_string(source_body).unwrap(), body);
+    assert!(!target_chapters.join(&chapter).exists());
+
+    // A restart after the write obstruction is removed completes only this move.
+    drop(api);
+    let reopened = writer_core::api::bootstrap_core_api(root, &projects, None, None).unwrap();
+    assert_eq!(
+        reopened.open_chapter(&project, &target, &chapter).unwrap().content,
+        body
+    );
+    assert!(reopened.open_chapter(&project, &source, &chapter).is_err());
+    assert_eq!(fs::read_to_string(&other_body).unwrap(), "before");
+    assert!(other_manifest.is_file());
+
+    // The unrelated transaction can still commit under its own caller.
+    other_transaction.commit().unwrap();
+    assert_eq!(fs::read_to_string(other_body).unwrap(), "after");
+}
