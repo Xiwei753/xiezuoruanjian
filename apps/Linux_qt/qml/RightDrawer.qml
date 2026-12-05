@@ -202,6 +202,7 @@ Rectangle {
                     visible: root.selectedTool === "starmap" && root.embeddedStarmapId === ""
                     anchors.fill: parent
                     dt: root.dt
+                    starmapBackendRef: root.starmapBackendRef
                     starMapController: root.starMapControllerRef
                     appState: root.appState
 

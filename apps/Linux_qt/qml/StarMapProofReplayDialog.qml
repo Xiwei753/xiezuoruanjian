@@ -17,12 +17,15 @@ Dialog {
     id: root
     modal: true
     title: qsTr("星图创作记录")
-    width: Math.min(920, parent ? parent.width - 40 : 920)
-    height: Math.min(660, parent ? parent.height - 40 : 660)
+    // 写作侧栏只承载入口；回放要在整个窗口的 overlay 中居中显示。
+    anchors.centerIn: Overlay.overlay
+    margins: Kirigami.Units.gridUnit
+    width: Math.max(1, Math.min(920, (Overlay.overlay ? Overlay.overlay.width : 0) - 2 * margins))
+    height: Math.max(1, Math.min(660, (Overlay.overlay ? Overlay.overlay.height : 0) - 2 * margins))
     padding: 0
 
     property var dt
-    property var starmapBackendRef: null
+    required property var starmapBackendRef
     property string starmapId: ""
     property var frame: ({})
     property string deviceId: ""
@@ -77,6 +80,7 @@ Dialog {
     property string errorText: ""
 
     onOpened: requestFrame(root.position)
+    onClosed: root.playing = false
 
     Timer {
         id: playTimer

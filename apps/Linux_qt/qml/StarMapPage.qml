@@ -18,7 +18,7 @@ import org.kde.kirigami as Kirigami
 Rectangle {
     id: root
     required property var dt
-    property var starmapBackendRef: null
+    required property var starmapBackendRef
     property var starMapController: null
     property var appState: ({})
     property var starmaps: []

@@ -212,6 +212,7 @@ Rectangle {
                 active: root.currentTab === 1
                 sourceComponent: StarMapPage {
                     dt: root.dt
+                    starmapBackendRef: root.starmapBackendRef
                     starMapController: root.starMapController
                     appState: root.appState
 
