@@ -326,6 +326,10 @@ Item {
     readonly property bool ready: starmapId !== ""
         && graphController.graphData !== null
         && graphController.loadedStarmapId === starmapId
+    readonly property var materialGraph: ready ? ({
+        nodes: graphController.graphData.nodes,
+        embeds: graphController.embedsModel
+    }) : null
     readonly property string errorMessage: graphController.errorMessage
     function clearError() { graphController.clearError() }
 

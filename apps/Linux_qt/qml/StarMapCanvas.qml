@@ -236,6 +236,11 @@ Item {
         return activeSceneLoader.item
     }
 
+    readonly property var activeMaterialGraph: {
+        var scene = activeScene()
+        return scene && scene.scenePathKey === routeKey ? scene.materialGraph : null
+    }
+
     // Issue #1060：节点标签的身份是共享素材（assetId），不是画布实例 ID。
     // 菜单/选择仍然按当前画布实例命中，写入标注前必须经这里换成素材 ID。
     function resolveNodeAssetId(instanceId) {

@@ -150,6 +150,26 @@ Item {
         ? JSON.stringify({ "kind": "project", "projectId": root.libraryProjectId })
         : ""
 
+    // 独立图没有作品库；下半区展示真正放进当前画布的素材引用。
+    readonly property var activeMaterialRows: {
+        if (root.selectedTool !== "library" || root.libraryProjectId !== "")
+            return []
+        var graph = canvas.activeMaterialGraph
+        if (!graph)
+            return []
+        var rows = []
+        for (var node of (graph.nodes || [])) {
+            if (node.assetId && node.assetId !== node.id
+                    && !(node.portal && node.portal.destinationStarmapId))
+                rows.push({ title: node.title, target: { nodeId: node.id } })
+        }
+        for (var embed of (graph.embeds || [])) {
+            if (embed.targetStarmapId)
+                rows.push({ title: embed.label, target: { embedId: embed.instanceId } })
+        }
+        return rows
+    }
+
     // Issue #977：顶栏需要知道当前是根画布还是子画布，以决定返回文案与动作。
     readonly property bool focusIsRoot: canvas.focusIsRoot
 
@@ -882,6 +902,7 @@ Item {
 
                             StarMapLibraryPanel {
                                 id: projectLibraryPanel
+                                visible: root.libraryProjectId !== ""
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.preferredHeight: 1
@@ -890,9 +911,7 @@ Item {
                                 annotationBackendRef: root.annotationBackendRef
                                 libraryModel: root.projectLibraryModelRef
                                 header: qsTr("当前作品素材库")
-                                emptyText: root.libraryProjectId !== ""
-                                           ? qsTr("作品库暂无素材")
-                                           : qsTr("请先选择作品")
+                                emptyText: qsTr("作品库暂无素材")
                                 scopeJson: root.projectLibraryScopeJson
                                 otherScopeJson: root.globalLibraryScopeJson
                                 onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {
@@ -908,6 +927,37 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
+                            },
+
+                            ColumnLayout {
+                                visible: root.libraryProjectId === ""
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.preferredHeight: 1
+                                Label {
+                                    Layout.leftMargin: 10
+                                    Layout.topMargin: 6
+                                    text: qsTr("当前星图素材")
+                                    font.bold: true
+                                }
+                                Label {
+                                    Layout.leftMargin: 10
+                                    visible: root.activeMaterialRows.length === 0
+                                    text: qsTr("当前星图暂无素材引用")
+                                }
+                                ListView {
+                                    id: activeMaterialList
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    clip: true
+                                    model: root.activeMaterialRows
+                                    delegate: ItemDelegate {
+                                        required property var modelData
+                                        width: activeMaterialList.width
+                                        text: modelData.title || qsTr("未命名")
+                                        onClicked: canvas.revealActiveSceneTarget(modelData.target)
+                                    }
+                                }
                             }
                         ]
                         onCloseRequested: root.closeRightPane()
