@@ -667,6 +667,9 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-changed=resources/icons/sujian.svg");
+    println!("cargo:rerun-if-changed=resources/icons/top-search.svg");
+    println!("cargo:rerun-if-changed=resources/icons/top-settings.svg");
+    println!("cargo:rerun-if-changed=resources/icons/top-sync.svg");
     // i18n translation files
     if let Ok(entries) = fs::read_dir("i18n") {
         for entry in entries.flatten() {

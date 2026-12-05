@@ -54,10 +54,19 @@ RowLayout {
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Icon {
+                id: syncIcon
                 Layout.alignment: Qt.AlignVCenter
                 source: "view-refresh"
+                fallback: ""
                 implicitWidth: 20
                 implicitHeight: 20
+
+                Kirigami.Icon {
+                    anchors.fill: parent
+                    visible: syncIcon.status === Kirigami.Icon.Error
+                    source: "qrc:/icons/top-sync.svg"
+                    isMask: true
+                }
             }
 
             Rectangle {
@@ -95,6 +104,8 @@ RowLayout {
     // 搜索按钮（固定显示）
     MotionToolButton {
         icon.name: "search"
+        icon.source: "qrc:/icons/top-search.svg"
+        icon.color: Kirigami.Theme.textColor
         icon.width: 20
         icon.height: 20
         text: qsTr("搜索")
@@ -107,6 +118,8 @@ RowLayout {
     // 设置按钮
     MotionToolButton {
         icon.name: "configure"
+        icon.source: "qrc:/icons/top-settings.svg"
+        icon.color: Kirigami.Theme.textColor
         icon.width: 20
         icon.height: 20
         text: qsTr("设置")

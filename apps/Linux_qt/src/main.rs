@@ -252,6 +252,9 @@ qmetaobject::qrc!(qml_resources, "/" {
     "src/native/shaders/starmap_grid.vert.qsb" as "shaders/starmap_grid.vert.qsb",
     "src/native/shaders/starmap_grid.frag.qsb" as "shaders/starmap_grid.frag.qsb",
     "resources/icons/sujian.svg" as "icons/sujian.svg",
+    "resources/icons/top-search.svg" as "icons/top-search.svg",
+    "resources/icons/top-settings.svg" as "icons/top-settings.svg",
+    "resources/icons/top-sync.svg" as "icons/top-sync.svg",
     // i18n translations
     "i18n/zh_CN.qm" as "i18n/zh_CN.qm",
 });
