@@ -49,7 +49,15 @@ QtObject {
     property string volumeId: ""
     property string chapterId: ""
     property string chapterTitle: ""
-    property string saveStatus: editorBackendRef ? editorBackendRef.save_status : ""
+    readonly property bool hasUnsavedEdits: chapterId !== "" && lastSavedEditorRevision >= 0
+        && committedEditorRevision > lastSavedEditorRevision
+    readonly property string saveStatus: {
+        var status = editorBackendRef ? editorBackendRef.save_status : ""
+        // 后端文案记录上一次保存结果；新编辑以已提交事务和落盘回执的 revision 为准。
+        if (hasUnsavedEdits && (!status || status === "已保存" || status === "已清空"))
+            return qsTr("未保存")
+        return status
+    }
     // 本章字数：Core 在 statsTimer 防抖后计算 word_count，开章加载文本同样会触发刷新。
     readonly property int chapterWordCount: editorBackendRef ? editorBackendRef.word_count : 0
     property string syncFlushFailureReason: ""

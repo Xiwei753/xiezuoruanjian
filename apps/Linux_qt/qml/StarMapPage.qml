@@ -48,8 +48,6 @@ Rectangle {
     // 刷新星图列表：通过 StarMapController 拉取后端数据
     function refreshStarmaps() {
         if (!starMapController) return
-        // Issue #798: 直接用真实星图对象列表驱动 Repeater，
-        // 不再维护 ListModel + __idx 双模型。
         root.starmaps = starMapController.listStarmaps() || []
     }
 
@@ -61,19 +59,33 @@ Rectangle {
         id: shelf
         anchors.fill: parent
 
-        Repeater {
-            model: root.starmaps
+        // The create cover occupies a regular cell, even on an empty shelf.
+        model: root.starmaps.concat([null])
 
-            delegate: Item {
-                id: cardWrapper
-                required property var modelData
-                width: shelf.cardWidth
-                height: shelf.cardHeight
+        delegate: Loader {
+            id: cardLoader
+            required property var modelData
+            width: shelf.cardWidth
+            height: shelf.cardHeight
+            sourceComponent: modelData === null ? createCover : mapCover
+
+            Component {
+                id: createCover
+                HubCreateCard {
+                    title: qsTr("新建星图")
+                    onClicked: {
+                        createDialog.starmapTitle = ""
+                        createDialog.open()
+                    }
+                }
+            }
+
+            Component {
+                id: mapCover
 
                 StarMapCard {
-                    id: card
-                    anchors.fill: parent
-                    starmapData: cardWrapper.modelData || ({})
+                    id: cover
+                    starmapData: cardLoader.modelData
                     dropActive: dropArea.dropAllowed
                     onClicked: function(smId, smTitle) {
                         root.openStarmap(smId, smTitle)
@@ -86,42 +98,30 @@ Rectangle {
                     onProofRequested: function(smId, smTitle) {
                         starMapProofDialog.openFor(smId)
                     }
-                }
 
-                DropArea {
-                    id: dropArea
-                    anchors.fill: parent
-                    keys: ["application/x-sujian-starmap-id"]
-                    property bool dropAllowed: false
+                    DropArea {
+                        id: dropArea
+                        anchors.fill: parent
+                        keys: ["application/x-sujian-starmap-id"]
+                        property bool dropAllowed: false
 
-                    onEntered: function(drag) {
-                        var sourceId = root.draggedStarmapId(drag)
-                        var hostId = String(cardWrapper.modelData.starmapId || "")
-                        dropAllowed = sourceId !== "" && hostId !== "" && sourceId !== hostId
-                        if (dropAllowed)
-                            drag.accept(Qt.MoveAction)
-                    }
-                    onExited: dropAllowed = false
-                    onDropped: function(drop) {
-                        var sourceId = root.draggedStarmapId(drop)
-                        var hostId = String(cardWrapper.modelData.starmapId || "")
-                        dropAllowed = false
-                        if (!sourceId || !hostId || sourceId === hostId)
-                            return
-                        drop.accept(Qt.MoveAction)
-                        root.dropStarmap(sourceId, hostId)
+                        onEntered: function(drag) {
+                            var sourceId = root.draggedStarmapId(drag)
+                            dropAllowed = sourceId !== "" && sourceId !== cover.starmapId
+                            if (dropAllowed)
+                                drag.accept(Qt.MoveAction)
+                        }
+                        onExited: dropAllowed = false
+                        onDropped: function(drop) {
+                            var sourceId = root.draggedStarmapId(drop)
+                            dropAllowed = false
+                            if (!sourceId || sourceId === cover.starmapId)
+                                return
+                            drop.accept(Qt.MoveAction)
+                            root.dropStarmap(sourceId, cover.starmapId)
+                        }
                     }
                 }
-            }
-        }
-
-        HubCreateCard {
-            width: shelf.cardWidth
-            height: shelf.cardHeight
-            title: qsTr("新建星图")
-            onClicked: {
-                createDialog.starmapTitle = ""
-                createDialog.open()
             }
         }
     }

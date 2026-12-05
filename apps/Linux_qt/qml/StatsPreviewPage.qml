@@ -34,7 +34,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.kirigamiaddons.dateandtime as DateAndTime
 
 Rectangle {
     id: root
@@ -673,7 +672,7 @@ Rectangle {
         }
     }
 
-    // ── 自选区间 Dialog：两枚 KDE DatePopup 选起止日期，确认后按实际区间请求 ──
+    // ── 自选区间 Dialog：确认起止日期后按实际区间请求 ──
     Dialog {
         id: customRangeDialog
         title: qsTr("选择自选区间")
@@ -685,16 +684,22 @@ Rectangle {
         property date startValue: new Date()
         property date endValue: new Date()
 
+        function localDate(year, month, day) {
+            var date = new Date(2000, 0, 1)
+            date.setFullYear(year, month, day)
+            return date
+        }
+
         function dateFromIso(iso) {
             if (!iso) return null
             var parts = String(iso).split("-")
             if (parts.length !== 3) return null
-            var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+            var d = localDate(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
             return isNaN(d.getTime()) ? null : d
         }
 
         function isoFromDate(d) {
-            var y = d.getFullYear()
+            var y = String(d.getFullYear()).padStart(4, "0")
             var m = String(d.getMonth() + 1)
             if (m.length < 2) m = "0" + m
             var day = String(d.getDate())
@@ -703,8 +708,9 @@ Rectangle {
         }
 
         function prepare(startIso, endIso) {
-            var end = dateFromIso(endIso) || new Date()
-            var start = dateFromIso(startIso) || new Date(end.getTime() - 6 * 86400000)
+            var now = new Date()
+            var end = dateFromIso(endIso) || localDate(now.getFullYear(), now.getMonth(), now.getDate())
+            var start = dateFromIso(startIso) || localDate(end.getFullYear(), end.getMonth(), end.getDate() - 6)
             startValue = start
             endValue = end
             customRangeError.text = ""
@@ -726,7 +732,8 @@ Rectangle {
 
                 Button {
                     text: customRangeDialog.isoFromDate(customRangeDialog.startValue)
-                    onClicked: startDatePopup.open()
+                    Accessible.name: qsTr("开始日期：%1").arg(text)
+                    onClicked: datePicker.openFor(true)
                 }
             }
 
@@ -742,7 +749,8 @@ Rectangle {
 
                 Button {
                     text: customRangeDialog.isoFromDate(customRangeDialog.endValue)
-                    onClicked: endDatePopup.open()
+                    Accessible.name: qsTr("结束日期：%1").arg(text)
+                    onClicked: datePicker.openFor(false)
                 }
             }
 
@@ -781,16 +789,107 @@ Rectangle {
         }
     }
 
-    // KDE 日期选择弹窗（Kirigami Addons）：选中日期后点「选择」确认并关闭。
-    DateAndTime.DatePopup {
-        id: startDatePopup
-        value: customRangeDialog.startValue
-        onAccepted: customRangeDialog.startValue = value
-    }
+    // 使用 Qt 日历控件及应用自身翻译，避免依赖宿主额外注入 KDE 翻译函数。
+    Dialog {
+        id: datePicker
+        modal: true
+        focus: true
+        anchors.centerIn: parent
+        width: customRangeDialog.width
+        title: choosingStart ? qsTr("选择开始日期") : qsTr("选择结束日期")
 
-    DateAndTime.DatePopup {
-        id: endDatePopup
-        value: customRangeDialog.endValue
-        onAccepted: customRangeDialog.endValue = value
+        property bool choosingStart: true
+        property date candidate: new Date()
+        property int displayMonth: 0
+        property int displayYear: 2000
+
+        function openFor(start) {
+            choosingStart = start
+            candidate = start ? customRangeDialog.startValue : customRangeDialog.endValue
+            displayMonth = candidate.getMonth()
+            displayYear = candidate.getFullYear()
+            open()
+        }
+
+        function moveMonth(step) {
+            var date = customRangeDialog.localDate(displayYear, displayMonth + step, 1)
+            displayMonth = date.getMonth()
+            displayYear = date.getFullYear()
+        }
+
+        ColumnLayout {
+            width: parent.width
+            RowLayout {
+                Layout.fillWidth: true
+                ToolButton {
+                    text: "‹"
+                    Accessible.name: qsTr("上个月")
+                    enabled: datePicker.displayYear > yearSelector.from || datePicker.displayMonth > 0
+                    onClicked: datePicker.moveMonth(-1)
+                }
+                ComboBox {
+                    Layout.fillWidth: true
+                    Accessible.name: qsTr("月份")
+                    model: Array.from({ length: 12 }, (_, month) => dateGrid.locale.standaloneMonthName(month))
+                    currentIndex: datePicker.displayMonth
+                    onActivated: function(index) { datePicker.displayMonth = index }
+                }
+                SpinBox {
+                    id: yearSelector
+                    Accessible.name: qsTr("年份")
+                    from: 1
+                    to: 9999
+                    value: datePicker.displayYear
+                    editable: true
+                    textFromValue: function(value) { return String(value) }
+                    onValueModified: datePicker.displayYear = value
+                }
+                ToolButton {
+                    text: "›"
+                    Accessible.name: qsTr("下个月")
+                    enabled: datePicker.displayYear < yearSelector.to || datePicker.displayMonth < 11
+                    onClicked: datePicker.moveMonth(1)
+                }
+            }
+            DayOfWeekRow {
+                Layout.fillWidth: true
+                locale: dateGrid.locale
+                spacing: dateGrid.spacing
+            }
+            MonthGrid {
+                id: dateGrid
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+                month: datePicker.displayMonth
+                year: datePicker.displayYear
+                delegate: ToolButton {
+                    required property var model
+                    readonly property date day: customRangeDialog.localDate(model.year, model.month, model.day)
+                    enabled: model.month === dateGrid.month
+                    opacity: enabled ? 1 : 0
+                    text: dateGrid.locale.toString(model.day)
+                    Accessible.name: dateGrid.locale.toString(day, Locale.LongFormat)
+                    highlighted: day.getTime() === datePicker.candidate.getTime()
+                    onClicked: datePicker.candidate = day
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("取消")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTr("选择")
+                highlighted: true
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: {
+            if (choosingStart)
+                customRangeDialog.startValue = candidate
+            else
+                customRangeDialog.endValue = candidate
+        }
     }
 }

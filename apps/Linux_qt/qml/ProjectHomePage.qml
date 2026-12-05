@@ -88,38 +88,46 @@ Rectangle {
     HubCoverShelf {
         id: shelf
         anchors.fill: parent
+        model: projectModel
 
-        Repeater {
-            model: projectModel
-            delegate: ProjectCard {
-                id: cover
-                required property string projectTitle
-                required property string projectLastEdited
-                required property int projectWordCount
-                required property int projectVolumeCount
-                required property int projectChapterCount
+        delegate: Loader {
+            id: cardLoader
+            required property string projectId
+            required property string projectTitle
+            required property string projectLastEdited
+            required property int projectWordCount
+            required property int projectVolumeCount
+            required property int projectChapterCount
 
-                width: shelf.cardWidth
-                height: shelf.cardHeight
-                title: projectTitle || qsTr("未命名作品")
-                wordCount: projectWordCount
-                volumeCount: projectVolumeCount
-                chapterCount: projectChapterCount
-                lastEdited: projectLastEdited
-                onClicked: root.openProject(cover.projectId)
-                onRightClicked: {
-                    projectContextMenu.projectId = cover.projectId
-                    projectContextMenu.projectTitle = cover.projectTitle
-                    projectContextMenu.popup()
-                }
-            }
-        }
-
-        HubCreateCard {
             width: shelf.cardWidth
             height: shelf.cardHeight
-            title: qsTr("新建作品")
-            onClicked: root.createProject()
+            sourceComponent: projectId ? projectCover : createCover
+
+            Component {
+                id: projectCover
+                ProjectCard {
+                    projectId: cardLoader.projectId
+                    title: cardLoader.projectTitle || qsTr("未命名作品")
+                    wordCount: cardLoader.projectWordCount
+                    volumeCount: cardLoader.projectVolumeCount
+                    chapterCount: cardLoader.projectChapterCount
+                    lastEdited: cardLoader.projectLastEdited
+                    onClicked: root.openProject(projectId)
+                    onRightClicked: {
+                        projectContextMenu.projectId = projectId
+                        projectContextMenu.projectTitle = cardLoader.projectTitle
+                        projectContextMenu.popup()
+                    }
+                }
+            }
+
+            Component {
+                id: createCover
+                HubCreateCard {
+                    title: qsTr("新建作品")
+                    onClicked: root.createProject()
+                }
+            }
         }
     }
 
@@ -204,6 +212,15 @@ Rectangle {
                 projectLastEdited: summary.updatedAt || ""
             })
         }
+        // The create cover participates in the same grid as the real covers.
+        projectModel.append({
+            projectId: "",
+            projectTitle: "",
+            projectWordCount: 0,
+            projectVolumeCount: 0,
+            projectChapterCount: 0,
+            projectLastEdited: ""
+        })
     }
 
     Component.onCompleted: refreshProjects()
