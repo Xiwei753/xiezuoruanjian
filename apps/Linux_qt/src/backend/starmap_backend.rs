@@ -231,7 +231,13 @@ pub mod qobject {
         fn create_starmap_edge_with_paths_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_path_json: QString, to_path_json: QString, kind: QString, label: QString) -> QString;
 
         #[qinvokable]
-        fn create_starmap_edge_with_paths(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_path_json: QString, to_path_json: QString, kind: QString, label: QString) -> QString;
+        fn create_starmap_edge_with_paths(self: Pin<&mut StarMapBackend>, starmap_id: QString, from_path_json: QString, to_path_json: QString, kind: QString, label: QString, reserved_id: QString) -> QString;
+
+        #[qinvokable]
+        fn reserve_starmap_edge_id(&self) -> QString;
+
+        #[qinvokable]
+        fn route_starmap_overview_edges(&self, input: QString) -> QString;
 
         #[qinvokable]
         fn update_starmap_edge_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, edge_id: QString, patch_json: QString) -> QString;
@@ -306,7 +312,7 @@ pub mod qobject {
         fn compute_scene_edge_renders(&self, scene_key: QString, move_kind: QString, move_id: QString, move_x: f64, move_y: f64, has_override: bool) -> QString;
 
         #[qinvokable]
-        fn compute_scene_prospective_edge_render(&self, scene_key: QString, from_path_json: QString, to_path_json: QString) -> QString;
+        fn compute_scene_prospective_edge_render(&self, scene_key: QString, from_path_json: QString, to_path_json: QString, reserved_id: QString) -> QString;
 
         #[qinvokable]
         fn hit_test_scene_node(&self, scene_key: QString, x: f64, y: f64) -> QString;
@@ -755,11 +761,12 @@ impl StarMapBackendRust {
         scene_key: QString,
         from_path_json: QString,
         to_path_json: QString,
+        reserved_id: QString,
     ) -> QString {
         let mut caches = self.scene_caches.borrow_mut();
         let cache = caches.entry(scene_key.to_string()).or_default();
         let raw = match cache
-            .prospective_edge_render(&from_path_json.to_string(), &to_path_json.to_string())
+            .prospective_edge_render(&from_path_json.to_string(), &to_path_json.to_string(), &reserved_id.to_string())
         {
             Ok(render) => writer_core::api::ResultEnvelope::success(render).to_json_string(),
             Err(msg) => crate::backend::json_utils::envelope_error_json(
@@ -953,6 +960,7 @@ impl StarMapBackendRust {
         to_path_json: QString,
         kind: QString,
         label: QString,
+        reserved_id: QString,
     ) -> QString {
         self.with_app_mut(|app| {
             app.create_starmap_edge_with_paths_json(
@@ -961,6 +969,7 @@ impl StarMapBackendRust {
                 to_path_json,
                 kind,
                 label,
+                reserved_id,
             )
         })
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
@@ -1544,11 +1553,26 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_edge_with_paths_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString, kind: qobject::QString, label: qobject::QString) -> qobject::QString {
-        to_qstring(self.rust_mut().create_starmap_edge_with_paths_json(from_qstring(starmap_id), from_qstring(from_path_json), from_qstring(to_path_json), from_qstring(kind), from_qstring(label)))
+        to_qstring(self.rust_mut().create_starmap_edge_with_paths_json(from_qstring(starmap_id), from_qstring(from_path_json), from_qstring(to_path_json), from_qstring(kind), from_qstring(label), QString::from("")))
     }
 
-    fn create_starmap_edge_with_paths(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString, kind: qobject::QString, label: qobject::QString) -> qobject::QString {
-        to_qstring(self.rust_mut().create_starmap_edge_with_paths_json(from_qstring(starmap_id), from_qstring(from_path_json), from_qstring(to_path_json), from_qstring(kind), from_qstring(label)))
+    fn create_starmap_edge_with_paths(mut self: Pin<&mut Self>, starmap_id: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString, kind: qobject::QString, label: qobject::QString, reserved_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().create_starmap_edge_with_paths_json(from_qstring(starmap_id), from_qstring(from_path_json), from_qstring(to_path_json), from_qstring(kind), from_qstring(label), from_qstring(reserved_id)))
+    }
+
+    fn reserve_starmap_edge_id(&self) -> qobject::QString {
+        to_qstring(QString::from(format!("e_{}", uuid::Uuid::new_v4())))
+    }
+
+    fn route_starmap_overview_edges(&self, input: qobject::QString) -> qobject::QString {
+        use writer_core::starmap::edge_routing::{self, RouteInput};
+        let result = match serde_json::from_str::<RouteInput>(&from_qstring(input).to_string()) {
+            Ok(input) => writer_core::api::ResultEnvelope::success(edge_routing::route(&input)).to_json_string(),
+            Err(error) => crate::backend::json_utils::envelope_error_json(
+                writer_core::api::WriterError::Other(format!("Invalid overview route input: {error}")),
+            ),
+        };
+        to_qstring(QString::from(result))
     }
 
     fn update_starmap_edge_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, edge_id: qobject::QString, patch_json: qobject::QString) -> qobject::QString {
@@ -1647,8 +1671,8 @@ impl qobject::StarMapBackend {
         to_qstring(self.rust().compute_scene_edge_renders(from_qstring(scene_key), from_qstring(move_kind), from_qstring(move_id), move_x, move_y, has_override))
     }
 
-    fn compute_scene_prospective_edge_render(&self, scene_key: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString) -> qobject::QString {
-        to_qstring(self.rust().compute_scene_prospective_edge_render(from_qstring(scene_key), from_qstring(from_path_json), from_qstring(to_path_json)))
+    fn compute_scene_prospective_edge_render(&self, scene_key: qobject::QString, from_path_json: qobject::QString, to_path_json: qobject::QString, reserved_id: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust().compute_scene_prospective_edge_render(from_qstring(scene_key), from_qstring(from_path_json), from_qstring(to_path_json), from_qstring(reserved_id)))
     }
 
     fn hit_test_scene_node(&self, scene_key: qobject::QString, x: f64, y: f64) -> qobject::QString {

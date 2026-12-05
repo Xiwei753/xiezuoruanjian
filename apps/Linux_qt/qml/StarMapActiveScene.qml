@@ -107,7 +107,7 @@ Item {
             if (!instanceId || instanceId !== StarMapPathPlanner.uiInstanceIdOfSegment(to.segments[0]))
                 continue
             if (!byInstance[instanceId]) byInstance[instanceId] = []
-            byInstance[instanceId].push({ fromId: from.target.nodeId, toId: to.target.nodeId })
+            byInstance[instanceId].push({ id: edge.id, fromId: from.target.nodeId, toId: to.target.nodeId })
         }
         return byInstance
     }
@@ -254,6 +254,7 @@ Item {
         rootStarmapId: scene.rootStarmapId
         pathSegments: scene.pathSegments
         starmapBackendRef: scene.starmapBackendRef
+        edgeLabelPointSize: scene.dt.fontSmPt
         pathKey: scene.scenePathKey
         graphDataCache: scene.graphDataCache
         ancestorProjectionCache: scene.ancestorProjectionCache
@@ -491,8 +492,8 @@ Item {
         for (var i = 0; i < renders.length; i++) {
             if (renders[i].edgeId === edgeId) {
                 return {
-                    x: (renders[i].startX + renders[i].endX) / 2,
-                    y: (renders[i].startY + renders[i].endY) / 2
+                    x: renders[i].labelX,
+                    y: renders[i].labelY
                 }
             }
         }
@@ -954,9 +955,17 @@ Item {
                      targetPath: embedPath(inside.instanceId),
                      localX: wx, localY: wy }
         }
-        var edge = graphController.hitTestEdgeScreen(
-            worldToScreenX(wx), worldToScreenY(wy),
-            zoomLevel, panX, panY, _edgeHitScreenPx)
+        var sx = worldToScreenX(wx)
+        var sy = worldToScreenY(wy)
+        var edge = null
+        for (var j = edgeLabelRepeater.count - 1; j >= 0 && !edge; --j) {
+            var label = edgeLabelRepeater.itemAt(j)
+            if (label && label.visible && sx >= label.x && sx <= label.x + label.width
+                    && sy >= label.y && sy <= label.y + label.height)
+                edge = hitEdge(label.render.edgeId)
+        }
+        if (!edge)
+            edge = graphController.hitTestEdgeScreen(sx, sy, zoomLevel, panX, panY, _edgeHitScreenPx)
         if (edge) {
             return { owner: scene, scenePathKey: scenePathKey, starmapId: starmapId,
                      kind: "edge", id: edge.id, targetPath: null,
@@ -988,7 +997,14 @@ Item {
     }
 
     function commitEdgeWithPaths(fromPath, toPath) {
-        return graphController.createEdgeWithPaths(fromPath, toPath)
+        return graphController.createEdgeWithPaths(fromPath, toPath, reserveConnectEdgeId())
+    }
+
+    function reserveConnectEdgeId() {
+        var ic = interactionController
+        if (ic.connectReservedEdgeId === "")
+            ic.connectReservedEdgeId = starmapBackendRef.reserve_starmap_edge_id()
+        return ic.connectReservedEdgeId
     }
     function commitLinkWithPaths(fromPath, toPath) {
         return graphController.createLinkWithPaths(fromPath, toPath)
@@ -998,7 +1014,7 @@ Item {
     function prospectiveEdgeRenderForPlan(plan) {
         if (!plan || !graphController)
             return null
-        return graphController.computeProspectiveEdgeRender(plan.from, plan.to)
+        return graphController.computeProspectiveEdgeRender(plan.from, plan.to, reserveConnectEdgeId())
     }
 
     // 拖动抓取会把侧栏中的指针坐标继续送给画布；这些位置不能命中被裁掉的节点。
@@ -1010,6 +1026,10 @@ Item {
     }
 
     // connect 预览线与正式边共用同一套几何真相（Core edge render）。
+    property var _previewEdgeBatch: null
+    readonly property var _livePreviewEdges: interactive && interactionController
+            && interactionController.pointerMode === "connect"
+            && interactionController.connectFromScenePathKey === scenePathKey ? _previewEdgeBatch : null
     function refreshConnectPreview() {
         var ic = interactionController
         if (!ic || ic.pointerMode !== "connect" || ic.connectFromKind === "")
@@ -1021,17 +1041,22 @@ Item {
         if (hit && (hit.kind === "node" || hit.kind === "embed")) {
             var plan = planCrossLayerConnection(ic.connectFromPath, hit.targetPath)
             if (_planHostIsCurrent(plan)) {
-                var preview = prospectiveEdgeRenderForPlan(plan)
-                if (preview) {
-                    ic.connectFromSceneX = preview.startX
-                    ic.connectFromSceneY = preview.startY
-                    ic.connectPreviewEndX = preview.endX
-                    ic.connectPreviewEndY = preview.endY
+                var batch = prospectiveEdgeRenderForPlan(plan)
+                if (batch && batch.candidate) {
+                    if (_previewEdgeBatch !== batch)
+                        _previewEdgeBatch = batch
+                    ic.connectPreviewPoints = batch.candidate.points
+                    ic.connectFromSceneX = batch.candidate.startX
+                    ic.connectFromSceneY = batch.candidate.startY
+                    ic.connectPreviewEndX = batch.candidate.endX
+                    ic.connectPreviewEndY = batch.candidate.endY
                     return
                 }
             }
         }
 
+        _previewEdgeBatch = null
+        ic.connectPreviewPoints = null
         // 退回：源对象边界朝当前鼠标方向（本层 world 坐标）。
         var item = ic.connectFromKind === "node"
                 ? graphController.getNode(ic.connectFromId)
@@ -1329,6 +1354,8 @@ Item {
     Connections {
         target: scene.interactionController
         function onPointerModeChanged() {
+            if (scene.interactionController.pointerMode !== "connect")
+                scene._previewEdgeBatch = null
             if (scene.interactionController.pointerMode !== "move"
                     && graphController.edgeRendersFromDrag)
                 scene.refreshAllEdges()
@@ -1423,7 +1450,8 @@ Item {
         anchors.fill: parent
         visible: !scene.viewportCoveredByCard
         z: 0
-        edgesJson: graphController.edgeRendersJson
+        edgesJson: scene._livePreviewEdges
+                ? JSON.stringify(scene._livePreviewEdges.existing) : graphController.edgeRendersJson
         selectedEdgeId: scene.activeSelection && scene.activeSelection.kind === "edge"
                 ? scene.activeSelection.itemId : ""
         zoomLevel: scene.zoomLevel
@@ -1443,7 +1471,9 @@ Item {
     // 连线标签：只保留真正有文字的标签，仍是实时 Text；几何由原生边层绘制。
     Repeater {
         id: edgeLabelRepeater
-        model: graphController.edgeLabels
+        model: scene._livePreviewEdges
+                ? scene._livePreviewEdges.existing.filter(function(edge) { return !!edge.label })
+                : graphController.edgeLabels
 
         delegate: Item {
             id: edgeLabelItem

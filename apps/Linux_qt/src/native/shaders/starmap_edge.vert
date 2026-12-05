@@ -32,7 +32,8 @@ void main()
         // 几何外扩到半线宽 + 0.5px，vEdgeDistance 记录真实屏幕像素距离；
         // 片元覆盖率在几何外缘平滑降到 0。
         float outerHalf = ubuf.uStrokeHalf + 0.5;
-        offsetPx = normal * (aOffset.y * outerHalf);
+        // 邻接路段轻微相盖，避免折点因独立三角形留下像素缝。
+        offsetPx = dir * aOffset.x + normal * (aOffset.y * outerHalf);
         vEdgeDistance = aOffset.y * outerHalf;
         vSolid = 0.0;
     } else {

@@ -119,6 +119,46 @@ export interface StarMapEdgePatchInput {
 }
 
 
+export interface StarMapEdgeRoute {
+  id: string
+  label: StarMapEdgeRoutingPoint
+  points: StarMapEdgeRoutingPoint[]
+}
+
+
+export interface StarMapEdgeRoutingAnchor {
+  center: StarMapEdgeRoutingPoint
+  halfHeight: number
+  halfWidth: number
+  id: string
+  shape: StarMapEdgeRoutingShape
+}
+
+
+export interface StarMapEdgeRoutingEdge {
+  from: string
+  id: string
+  labelHeight: number
+  labelWidth: number
+  to: string
+}
+
+
+export interface StarMapEdgeRoutingInput {
+  anchors: StarMapEdgeRoutingAnchor[]
+  edges: StarMapEdgeRoutingEdge[]
+}
+
+
+export interface StarMapEdgeRoutingPoint {
+  x: number
+  y: number
+}
+
+
+export type StarMapEdgeRoutingShape = 'rect' | 'circle'
+
+
 export interface StarMapEmbed {
   createdAt: number
   hostPath: StarMapTargetPath

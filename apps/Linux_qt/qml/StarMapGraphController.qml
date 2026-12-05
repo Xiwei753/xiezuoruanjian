@@ -51,6 +51,16 @@ QtObject {
     property string objectNodesJson: "[]"
     property string objectEmbedsJson: "[]"
     property var edgeLabels: []
+    property real edgeLabelPointSize: 10
+    property TextMetrics edgeLabelMetrics: TextMetrics {
+        font.pointSize: controller.edgeLabelPointSize * 0.6
+    }
+    onEdgeLabelPointSizeChanged: {
+        _sceneCacheDirty = true
+        computeEdgeRenders(null)
+    }
+    property string _previewRouteKey: ""
+    property var _previewRouteBatch: null
     // Issue #1029 评论：缓存按「场景实例 + 活动星图 + 导航路径」隔离；同一
     // Canvas 过渡期两份 Scene、或同图从不同 Embed 入口打开时都不能共享命中
     // / 连线缓存，销毁时也只能释放自己这一个 key。
@@ -922,7 +932,7 @@ QtObject {
     // 由 StarMapCanvas.nodePath()/embedPath() 构造，这里 JSON.stringify 后传给后端。
     // Issue #814 评论 5945557717 问题 3: createEdgeWithPaths 返回 true/false，
     // Canvas 的 connect_end.success 必须使用这个真实后端结果，不再无条件写 true。
-    function createEdgeWithPaths(fromPath, toPath) {
+    function createEdgeWithPaths(fromPath, toPath, reservedId) {
         if (!ensureBackend()) return false;
         var res = normalizeBackendResult(
             starmapBackendRef.create_starmap_edge_with_paths(
@@ -930,7 +940,8 @@ QtObject {
                 JSON.stringify(fromPath),
                 JSON.stringify(toPath),
                 "RelatedTo",
-                ""
+                "",
+                reservedId
             ),
             qsTr("创建连线失败")
         );
@@ -1396,11 +1407,34 @@ QtObject {
         // 变化（_replaceGraphObject / loadGraph）才同步一次显示缓存。
         if (!_sceneCacheDirty)
             return true;
-        var displayGraph = graphData;
-        if (projectedEdges.length > 0) {
-            displayGraph = copyObject(graphData);
-            displayGraph.edges = graphData.edges.concat(projectedEdges);
+        var displayGraph = Object.assign({}, graphData);
+        var seen = Object.create(null);
+        var displayProjections = projectedEdges.map(function(edge) {
+            var ordinal = seen[edge.id] || 0;
+            seen[edge.id] = ordinal + 1;
+            // 投影只有显示身份，原始边仍由其宿主管理。即使旧图中有重号，
+            // 也不能让只读投影覆盖当前图的可编辑关系。
+            return Object.assign({}, edge, { id: "projection:" + ordinal + ":" + edge.id });
+        });
+        displayGraph.edges = graphData.edges.concat(displayProjections);
+        var labelMetrics = {};
+        // 标签在 0.4 倍以上才显示，且字号至少为 0.6 倍。按该临界点折算
+        // 实测文字和内边距，避免每次缩放重算路由。
+        for (var i = 0; i < displayGraph.edges.length; ++i) {
+            var edge = displayGraph.edges[i];
+            if (edge.label) {
+                edgeLabelMetrics.text = edge.label;
+                labelMetrics[edge.id] = [(Math.max(edgeLabelMetrics.advanceWidth,
+                                                  edgeLabelMetrics.boundingRect.width) + 10) / 0.4,
+                                         (edgeLabelMetrics.height + 4) / 0.4];
+            }
         }
+        displayGraph.display = {
+            labelMetrics: labelMetrics,
+            readOnlyEdgeIds: displayProjections.map(function(edge) { return edge.id; })
+        };
+        _previewRouteKey = "";
+        _previewRouteBatch = null;
         var res = normalizeBackendResult(starmapBackendRef.sync_starmap_scene(
             sceneCacheKey,
             JSON.stringify(displayGraph),
@@ -1457,15 +1491,22 @@ QtObject {
     // Node 矩形 / Embed 圆周、旧 portal 归一、深路径投影、已有反向边时的
     // 双向偏移全部与正式的松手结果同源，QML 不需要再抄第二份几何。
     // 返回 null 表示端点当前无法在宿主图定位（退回自由预览）。
-    function computeProspectiveEdgeRender(fromPath, toPath) {
+    function computeProspectiveEdgeRender(fromPath, toPath, reservedId) {
         if (!graphData) return null;
         if (!ensureBackend()) return null;
+        if (!syncSceneCache()) return null;
+        var fromJson = JSON.stringify(fromPath);
+        var toJson = JSON.stringify(toPath);
+        var key = reservedId + "\n" + fromJson + "\n" + toJson;
+        if (key === _previewRouteKey) return _previewRouteBatch;
         var res = normalizeBackendResult(starmapBackendRef.compute_scene_prospective_edge_render(
             sceneCacheKey,
-            JSON.stringify(fromPath),
-            JSON.stringify(toPath)), "");
-        if (res.success && res.data) return res.data;
-        return null;
+            fromJson,
+            toJson,
+            reservedId), "");
+        _previewRouteKey = key;
+        _previewRouteBatch = res.success && res.data ? res.data : null;
+        return _previewRouteBatch;
     }
 
     // `threshold` 由归属层按屏幕像素折算（屏幕像素 ÷ effectiveScale），

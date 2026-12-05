@@ -391,6 +391,25 @@ pub fn create_starmap_edge_with_paths(
     kind: &str,
     label: &str,
 ) -> String {
+    create_starmap_edge_with_paths_id(api, starmap_id, from_path_json, to_path_json, kind, label, "")
+}
+
+pub fn create_starmap_edge_with_paths_id(
+    api: &WriterCoreApi,
+    starmap_id: &str,
+    from_path_json: &str,
+    to_path_json: &str,
+    kind: &str,
+    label: &str,
+    reserved_id: &str,
+) -> String {
+    let id = if reserved_id.is_empty() {
+        format!("e_{}", uuid::Uuid::new_v4())
+    } else if reserved_id.strip_prefix("e_").and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some() {
+        reserved_id.to_string()
+    } else {
+        return envelope_err_str("Invalid reserved edge ID");
+    };
     let from: StarMapTargetPathDto = match serde_json::from_str(from_path_json) {
         Ok(p) => p,
         Err(e) => return envelope_err_str(&format!("Invalid fromPath JSON: {}", e)),
@@ -401,7 +420,7 @@ pub fn create_starmap_edge_with_paths(
     };
     let now = now_ms();
     let edge = StarMapEdgeDto {
-        id: format!("e_{}", uuid::Uuid::new_v4()),
+        id,
         from,
         to,
         kind: parse_edge_kind(kind),

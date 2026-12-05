@@ -657,41 +657,32 @@ impl StarMapEdgeLayer {
         let mut selected = Vec::with_capacity(18);
 
         for edge in &self.edges {
-            let lx0 = edge.start_x - anchor_x;
-            let ly0 = edge.start_y - anchor_y;
-            let lx1 = edge.end_x - anchor_x;
-            let ly1 = edge.end_y - anchor_y;
-            if ![lx0, ly0, lx1, ly1].iter().all(|value| value.is_finite()) {
-                continue;
-            }
-            let dx = edge.end_x - edge.start_x;
-            let dy = edge.end_y - edge.start_y;
-            let len = (dx * dx + dy * dy).sqrt();
-            if !len.is_finite() || len < 1e-9 {
-                continue;
-            }
-            let ux = dx / len;
-            let uy = dy / len;
-            let (sx0, sy0, sx1, sy1) = (lx0 as f32, ly0 as f32, lx1 as f32, ly1 as f32);
-            let (ufx, ufy) = (ux as f32, uy as f32);
-            if ![sx0, sy0, sx1, sy1, ufx, ufy]
-                .iter()
-                .all(|value| value.is_finite())
-            {
-                continue;
-            }
             let target = if !selected_id.is_empty() && edge.edge_id == selected_id {
                 &mut selected
             } else {
                 &mut normal
             };
 
-            // 线段：offset.y = ±1，shader 按当前矩阵算出屏幕方向后展开像素宽度。
-            target.extend_from_slice(&[
-                sx0, sy0, ufx, ufy, 0.0, -1.0, 0.0, sx0, sy0, ufx, ufy, 0.0, 1.0, 0.0, sx1, sy1,
-                ufx, ufy, 0.0, 1.0, 0.0, sx0, sy0, ufx, ufy, 0.0, -1.0, 0.0, sx1, sy1, ufx, ufy,
-                0.0, 1.0, 0.0, sx1, sy1, ufx, ufy, 0.0, -1.0, 0.0,
-            ]);
+            for (a, b) in edge.segments() {
+                let (sx0, sy0) = ((a.x - anchor_x) as f32, (a.y - anchor_y) as f32);
+                let (sx1, sy1) = ((b.x - anchor_x) as f32, (b.y - anchor_y) as f32);
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let len = dx.hypot(dy);
+                if !len.is_finite() || len <= 1e-12 ||
+                    ![sx0, sy0, sx1, sy1].iter().all(|value| value.is_finite()) {
+                    continue;
+                }
+                let (ufx, ufy) = ((dx / len) as f32, (dy / len) as f32);
+
+                // 每个路径段由 shader 以固定屏幕像素展开。
+                target.extend_from_slice(&[
+                    sx0, sy0, ufx, ufy, -0.5, -1.0, 0.0, sx0, sy0, ufx, ufy, -0.5, 1.0, 0.0,
+                    sx1, sy1, ufx, ufy, 0.5, 1.0, 0.0, sx0, sy0, ufx, ufy, -0.5, -1.0, 0.0,
+                    sx1, sy1, ufx, ufy, 0.5, 1.0, 0.0, sx1, sy1, ufx, ufy, 0.5, -1.0, 0.0,
+                ]);
+            }
+            let Some((ux, uy)) = edge.end_tangent() else { continue };
+            let (ufx, ufy) = (ux as f32, uy as f32);
 
             // 箭头：三个顶点都落在真实箭尖；aOffset 是屏幕像素偏移，
             // shader 用当前矩阵算出的屏幕方向展开固定大小三角形。

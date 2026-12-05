@@ -4,6 +4,8 @@ import { NativeCoreModule } from './NativeCoreModule'
 import { decodeArray } from '../codec/WireDecodeSupport'
 import { decodeStarMapMeta, decodeStarMapGraph, decodeStarMapNode, decodeStarMapEdge, decodeStarMapEmbed, decodeCreateStarmapChildEmbedResult, decodeStarMapLibraryView, decodeStarMapLibraryFolder, decodeStarMapLibraryEntry, decodeStarMapAssetReference } from '../codec/StarMapWireDecoders'
 import util from '@ohos.util'
+import { StarMapEdgeRoutingInput, StarMapEdgeRoute } from '../dto/StarMapDtos'
+import { decodeStarMapEdgeRoute } from '../codec/StarMapWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}
@@ -237,11 +239,19 @@ export class NativeStarMapBridge {
     } catch (e) { return nativeError<StarMapEmbed>(e) }
   }
 
-  async addStarMapEdge(starmapId: string, from: StarMapTargetPath, to: StarMapTargetPath, kind: string, label: string | null): Promise<ResultEnvelope<StarMapEdge>> {
+  routeStarMapEdges(input: StarMapEdgeRoutingInput): ResultEnvelope<StarMapEdgeRoute[]> {
+    try {
+      const jsonStr: string = this.core.getNativeModule().nativeRouteStarMapEdges(JSON.stringify(input))
+      return this.core.decodeEnvelope<StarMapEdgeRoute[]>(jsonStr,
+        (d: Object) => decodeArray<StarMapEdgeRoute>(d, decodeStarMapEdgeRoute, 'StarMapEdgeRoute'))
+    } catch (e) { return nativeError<StarMapEdgeRoute[]>(e) }
+  }
+
+  async addStarMapEdge(starmapId: string, from: StarMapTargetPath, to: StarMapTargetPath, kind: string, label: string | null, edgeId?: string): Promise<ResultEnvelope<StarMapEdge>> {
     try {
       const now = Date.now()
       const body: StarMapEdgeAddBody = {
-        id: util.generateRandomUUID(false),
+        id: edgeId ?? util.generateRandomUUID(false),
         from: from,
         to: to,
         kind: kind,
@@ -347,7 +357,7 @@ export class NativeStarMapBridge {
   // plan_cross_layer_connection：两条从同一根星图出发的绝对端点路径交给 Core，
   // 由 Core 统一算出宿主星图、宿主 Scene 路径和两条相对宿主的端点路径。
   // 自环 / 不可解析 / 不同根星图由 Core 拒绝（返回失败 envelope），平台端不猜宿主。
-  async planStarMapCrossLayerConnection(from: StarMapTargetPath, to: StarMapTargetPath): Promise<ResultEnvelope<StarMapCrossLayerConnectionPlan>> {
+  planStarMapCrossLayerConnection(from: StarMapTargetPath, to: StarMapTargetPath): ResultEnvelope<StarMapCrossLayerConnectionPlan> {
     try {
       const body: string = JSON.stringify({ from: from, to: to })
       const jsonStr: string = this.core.getNativeModule().nativePlanCrossLayerConnection(body)

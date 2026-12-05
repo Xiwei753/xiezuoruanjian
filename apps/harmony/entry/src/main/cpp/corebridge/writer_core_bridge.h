@@ -748,6 +748,12 @@ char* writer_core_resolve_starmap_navigation(const char* json);
 // null-terminated C strings. Passing null pointers or invalid pointers is
 // undefined behavior.
 char* writer_core_resolve_starmap_path(const char* root_starmap_id, const char* segments_json);
+// Route the edges of one visible star map in logical canvas coordinates.
+//
+// Safety:
+//
+// `json` must point to a valid, null-terminated UTF-8 string.
+char* writer_core_route_starmap_edges(const char* json);
 // Safety:
 //
 // The caller must ensure `starmap_id`, `instance_id`, and `patch_json` all point to

@@ -133,6 +133,7 @@ static const napi_property_descriptor kNapiCoreDescriptors[] = {
     {"nativeResolveStarMapPath", nullptr, Napi_nativeResolveStarMapPath, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeResolveSyncConflict", nullptr, Napi_nativeResolveSyncConflict, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeResolveVolumeLocation", nullptr, Napi_nativeResolveVolumeLocation, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeRouteStarMapEdges", nullptr, Napi_nativeRouteStarMapEdges, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSaveAppSyncState", nullptr, Napi_nativeSaveAppSyncState, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSaveChapter", nullptr, Napi_nativeSaveChapter, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSaveChapterVersioned", nullptr, Napi_nativeSaveChapterVersioned, nullptr, nullptr, nullptr, napi_default, nullptr},

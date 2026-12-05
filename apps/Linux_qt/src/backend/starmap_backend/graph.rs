@@ -394,6 +394,7 @@ impl AppBackend {
         to_path_json: QString,
         kind: QString,
         label: QString,
+        reserved_id: QString,
     ) -> QString {
         let sid = starmap_id.to_string();
         let fp = from_path_json.to_string();
@@ -403,7 +404,9 @@ impl AppBackend {
         let core = self.core_api();
         let raw = match core.as_ref() {
             Some(core) => {
-                starmap_bridge::create_starmap_edge_with_paths(core, &sid, &fp, &tp, &k, &l)
+                starmap_bridge::create_starmap_edge_with_paths_id(
+                    core, &sid, &fp, &tp, &k, &l, &reserved_id.to_string(),
+                )
             }
             None => crate::backend::json_utils::envelope_error_json(
                 writer_core::api::WriterError::Other("core api not available".to_string()),

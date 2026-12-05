@@ -522,21 +522,24 @@ export class StarMapSceneNode implements RecursiveSceneSource {
   offsetY: number = 0
 
   private getChildren: () => RecursiveSceneSource[]
-  private createEdgeFn: (from: StarMapTargetPath, to: StarMapTargetPath) => Promise<boolean>
+  private createEdgeFn: (from: StarMapTargetPath, to: StarMapTargetPath, edgeId: string) => Promise<boolean>
   private redrawEdgesFn: () => void
+  private previewEdgeFn: (from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string) => boolean
 
   constructor(
     scenePath: StarMapPathSegment[],
     starmapId: string,
     getChildren: () => RecursiveSceneSource[],
-    createEdgeFn: (from: StarMapTargetPath, to: StarMapTargetPath) => Promise<boolean>,
-    redrawEdgesFn: () => void
+    createEdgeFn: (from: StarMapTargetPath, to: StarMapTargetPath, edgeId: string) => Promise<boolean>,
+    redrawEdgesFn: () => void,
+    previewEdgeFn: (from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string) => boolean
   ) {
     this.scenePath = scenePath
     this.starmapId = starmapId
     this.getChildren = getChildren
     this.createEdgeFn = createEdgeFn
     this.redrawEdgesFn = redrawEdgesFn
+    this.previewEdgeFn = previewEdgeFn
   }
 
   /**
@@ -578,8 +581,12 @@ export class StarMapSceneNode implements RecursiveSceneSource {
    * "路径算出来了但 Core 拒绝"。返回 void 的话 connect_end 只会在取消路径上被写到，
    * 真机上的成功/失败反而没有结构化记录。
    */
-  async createEdgeBetween(from: StarMapTargetPath, to: StarMapTargetPath): Promise<boolean> {
-    return this.createEdgeFn(from, to)
+  async createEdgeBetween(from: StarMapTargetPath, to: StarMapTargetPath, edgeId: string): Promise<boolean> {
+    return this.createEdgeFn(from, to, edgeId)
+  }
+
+  previewEdge(from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string): boolean {
+    return this.previewEdgeFn(from, to, edgeId)
   }
 }
 
@@ -598,21 +605,16 @@ export class StarMapSceneNode implements RecursiveSceneSource {
  */
 export class StarMapSceneRegistry {
   private handles: Map<string, StarMapSceneNode> = new Map<string, StarMapSceneNode>()
-  private activeHandle: StarMapSceneNode | null = null
 
   /** 注册一层 Scene。同一路径重复注册以最后一次为准。 */
   register(handle: StarMapSceneNode): void {
     this.handles.set(describeScenePath(handle.scenePath), handle)
-    this.activeHandle = handle
   }
 
   /** 注销一层 Scene。 */
   unregister(scenePath: StarMapPathSegment[]): void {
     const key: string = describeScenePath(scenePath)
     this.handles.delete(key)
-    if (this.activeHandle !== null && describeScenePath(this.activeHandle.scenePath) === key) {
-      this.activeHandle = null
-    }
   }
 
   /** 按绝对路径查 Scene 句柄；没挂载或没加载完返回 null。 */
@@ -624,12 +626,15 @@ export class StarMapSceneRegistry {
   /**
    * 取当前活动画布的 Scene 句柄。
    *
-   * #1009 起 Harmony 只挂载一份活动画布，它的 scenePath 是完整 route，
-   * 不一定为空；根画布仍优先返回空路径，其他情况返回唯一已注册画布。
+   * 活动画布的 scenePath 是完整 route，不一定为空；圆内的投影稍后注册，
+   * 不能因注册更晚就替换活动画布，拉线吸附仍要从最浅的当前画布开始。
    */
   getRoot(): StarMapSceneNode | null {
-    const root: StarMapSceneNode | null = this.find([])
-    return root !== null ? root : this.activeHandle
+    let root: StarMapSceneNode | null = null
+    this.handles.forEach((handle: StarMapSceneNode): void => {
+      if (root === null || handle.scenePath.length < root.scenePath.length) root = handle
+    })
+    return root
   }
 
   /**

@@ -2077,12 +2077,13 @@ fn edge_render_uses_real_shape_boundaries() {
             && src.contains("fn line_rect_entry("),
         "端点必须按形状（矩形 / 圆周）与连线求交"
     );
-    let render = slice_between(&src, "fn compute_renders_from_resolved(", "fn coords_eq(");
+    let render = slice_between(&src, "fn compute_renders_from_resolved(", "pub fn hit_test_edge_renders(");
     assert!(
-        render.contains("endpoint_boundary_point(&edge.from,")
-            && render.contains("endpoint_boundary_point(&edge.to,")
-            && render.contains("start_x: sx")
-            && render.contains("end_x: ex"),
+        render.contains("edge_routing::route(&input)")
+            && render.contains("route.points.first()")
+            && render.contains("route.points.last()")
+            && render.contains("start_x: start.x")
+            && render.contains("end_x: end.x"),
         "start/end 必须直接取真实边界交点，实际片段:\n{render}"
     );
     // 旧 Portal 在 UI 归一到正圆 Embed：可见边界也必须走圆周。
@@ -2122,7 +2123,7 @@ fn edge_hit_threshold_is_screen_relative() {
     );
     assert!(
         scene.contains("graphController.hitTestEdgeScreen(")
-            && scene.contains("worldToScreenX(wx), worldToScreenY(wy)")
+            && scene.contains("graphController.hitTestEdgeScreen(sx, sy")
             && scene.contains("_edgeHitScreenPx"),
         "活动画布命中必须把屏幕点和同一投影交给 hitTestEdgeScreen"
     );
@@ -2196,15 +2197,14 @@ fn connect_preview_reuses_platform_edge_renderer() {
     assert!(
         refresh.contains("planCrossLayerConnection(ic.connectFromPath, hit.targetPath)")
             && refresh.contains("_planHostIsCurrent(plan)")
-            && refresh.contains("var preview = prospectiveEdgeRenderForPlan(plan)"),
+            && refresh.contains("var batch = prospectiveEdgeRenderForPlan(plan)"),
         "预览必须先让 Core 规划宿主（宿主必须是本画布）再交给平台 renderer，\
          实际窗口:\n{refresh}"
     );
     assert!(
-        refresh.contains("ic.connectFromSceneX = preview.startX")
-            && refresh.contains("ic.connectFromSceneY = preview.startY")
-            && refresh.contains("ic.connectPreviewEndX = preview.endX")
-            && refresh.contains("ic.connectPreviewEndY = preview.endY"),
+        refresh.contains("ic.connectPreviewPoints = batch.candidate.points")
+            && refresh.contains("ic.connectFromSceneX = batch.candidate.startX")
+            && refresh.contains("ic.connectPreviewEndY = batch.candidate.endY"),
         "预览起止点必须直接取候选边 render（就是画布 world 坐标），实际窗口:\n{refresh}"
     );
     assert!(
@@ -2253,10 +2253,10 @@ fn connect_preview_reuses_platform_edge_renderer() {
             && rust.contains("edges.push(candidate)"),
         "Linux edge_render 必须有候选边预览入口（临时追加候选边）"
     );
-    let batch = function_window(&rust, "pub fn compute_prospective_edge_render(", 2200);
+    let batch = function_window(&rust, "pub fn compute_prospective_batch(", 2200);
     assert!(
         batch.contains(
-            "compute_edge_renders_from_paths(&edges, graph, layout, embed_rects, params)"
+            "compute_measured_edge_renders(&edges, graph, layout, embed_rects, params, labels)"
         ),
         "候选边必须复用正式边 renderer，不能另写一套算法，实际窗口:\n{batch}"
     );
@@ -2268,8 +2268,8 @@ fn connect_preview_reuses_platform_edge_renderer() {
     );
     let controller = strip_line_comments(&read_src(CONTROLLER));
     assert!(
-        controller.contains("function computeProspectiveEdgeRender(fromPath, toPath)")
-            && controller.contains("starmapBackendRef.compute_prospective_edge_render("),
+        controller.contains("function computeProspectiveEdgeRender(fromPath, toPath, reservedId)")
+            && controller.contains("starmapBackendRef.compute_scene_prospective_edge_render("),
         "GraphController 必须把候选边请求透传给后端"
     );
 

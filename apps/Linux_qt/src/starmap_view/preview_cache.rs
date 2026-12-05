@@ -761,6 +761,19 @@ pub fn build_snapshot(
         })
         .unwrap_or_default();
 
+    for edge in &edges {
+        if let Some(points) = edge.get("points").and_then(|value| value.as_array()) {
+            for point in points {
+                if let (Some(x), Some(y)) = (
+                    point.get("x").and_then(|value| value.as_f64()),
+                    point.get("y").and_then(|value| value.as_f64()),
+                ) {
+                    include_rect(&mut bounds, x, y, 0.0, 0.0);
+                }
+            }
+        }
+    }
+
     Ok(PreviewSnapshot {
         starmap_id,
         graph_revision,

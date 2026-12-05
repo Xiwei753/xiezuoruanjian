@@ -7,6 +7,7 @@ import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, Star
 import { SyncConfig, SyncSecrets, FullSyncResult, FullSyncDryRunResult, FullSyncDiagnosticsResult, SyncState } from './dto/SyncDtos'
 import { SearchContext, SearchResultPage } from './dto/SearchDtos'
 import { WritingActivitySegmentInput } from './dto/StatsDtos'
+import { StarMapEdgeRoutingInput, StarMapEdgeRoute } from './dto/StarMapDtos'
 
 export interface IWriterCoreBridge {
   // App State 查询
@@ -68,14 +69,15 @@ export interface IWriterCoreBridge {
   // 画布实例移动带 expectedRevision，不共用一份 patch。
   updateStarMapNodeDefinition(starmapId: string, nodeId: string, patch: StarMapNodeUpdatePatch): Promise<ResultEnvelope<StarMapNode>>
   moveStarMapNode(starmapId: string, nodeId: string, position: StarMapPoint, expectedInstanceRevision: number): Promise<ResultEnvelope<StarMapNode>>
-  addStarMapEdge(starmapId: string, from: StarMapTargetPath, to: StarMapTargetPath, kind: string, label: string | null): Promise<ResultEnvelope<StarMapEdge>>
+  addStarMapEdge(starmapId: string, from: StarMapTargetPath, to: StarMapTargetPath, kind: string, label: string | null, edgeId?: string): Promise<ResultEnvelope<StarMapEdge>>
+  routeStarMapEdges(input: StarMapEdgeRoutingInput): ResultEnvelope<StarMapEdgeRoute[]>
   updateStarMapEmbed(starmapId: string, instanceId: string, position: StarMapPoint): Promise<ResultEnvelope<StarMapEmbed>>
   addStarMapNode(starmapId: string, title: string, kind: string, position: StarMapPoint): Promise<ResultEnvelope<StarMapNode>>
   addStarMapEmbed(starmapId: string, targetStarmapId: string, label: string, position: StarMapPoint): Promise<ResultEnvelope<StarMapEmbed>>
   createStarmapChildEmbed(hostStarmapId: string, title: string, position: StarMapPoint): Promise<ResultEnvelope<CreateStarmapChildEmbedResult>>
   resolveStarMapPath(rootStarmapId: string, segments: StarMapPathSegment[]): Promise<ResultEnvelope<StarMapResolvedPath>>
   // 跨层连线宿主规划：Core 决定 Edge/Link 落在哪张图（自环/不可解析/不同根会被拒绝）。
-  planStarMapCrossLayerConnection(from: StarMapTargetPath, to: StarMapTargetPath): Promise<ResultEnvelope<StarMapCrossLayerConnectionPlan>>
+  planStarMapCrossLayerConnection(from: StarMapTargetPath, to: StarMapTargetPath): ResultEnvelope<StarMapCrossLayerConnectionPlan>
 
   // StarMap 素材库（#1037）：库目录保存归属，画布保存引用实例。
   listStarMapLibrary(scopeJson: string): Promise<ResultEnvelope<StarMapLibraryView>>

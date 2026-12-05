@@ -19,8 +19,7 @@
 // 9. 圆形子视图必须同时声明圆形热区（responseRegion）并用 HitTestMode.Block 独占 title / 圆环：
 //    组件默认热区是整个矩形，borderRadius + clip 只裁视觉不裁热区；内部真实子 Scene 自己接手势，
 //    title / 圆环由外壳手势选中，双击作为进入入口的备用操作（Issue #813 复审）。
-// 10. 预览连线的起点和正式边共用 geometry 的 edgeEndpointBoundaryPoint：
-//     预览从对象边界出发，不要从中心出发，否则松手前后会跳变。
+// 10. 预览和正式边共用 Rust 路由；吸附后在 Core 选定的宿主层暂时路由整组关系。
 // 11. 双指缩放用真正的**高优先级 PinchGesture**（`priorityGesture`），只挂在根 Scene 的
 //     最外层 Stack 上；child Scene 一律不挂（#818 复审，真机症状）。
 //     之前是根 Stack 上的裸 `onTouch` 自己数手指模拟双指，这在真机上抢不到手势：
@@ -74,6 +73,7 @@
 //     本文件不另造低倍率视觉规则；#984 的文字卡片就是唯一显示形态。
 
 import hilog from '@ohos.hilog'
+import util from '@ohos.util'
 import { ComponentContent, UIContext } from '@kit.ArkUI'
 import { CreateTitleDialogArgs, createTitleDialogContent } from './CreateTitleDialog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
@@ -81,7 +81,8 @@ import { StarMapWritingSessionTracker } from './StarMapWritingSessionTracker'
 import {
   StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed,
   StarMapTargetPath, StarMapPoint, StarMapPathSegment,
-  StarMapNodeContent, StarMapNodeUpdatePatch
+  StarMapNodeContent, StarMapNodeUpdatePatch,
+  StarMapEdgeRoutingInput, StarMapEdgeRoutingAnchor, StarMapEdgeRoutingEdge
 } from '../../../corebridge/dto/StarMapDtos'
 import { ThemeConfig } from '../../../ui/theme/HarmonyThemeAdapter'
 import { DesignTokens } from '../../../ui/theme/DesignTokens'
@@ -95,11 +96,11 @@ import {
   PlatformNodeRect, PlatformEdgeRender,
   RecursiveSceneContext, RecursiveSceneSource, RecursiveHit,
   deriveNodeRectFromLayoutNode,
-  computeAllEdgeRenders,
-  screenToCanvas, canvasToScreen, resolveEdgeEndpointAnchor,
-  edgeEndpointBoundaryPoint, buildCircleResponseBands,
+  buildEdgeRenders, routingAnchor, routingEdge, routingEndpointId,
+  edgeArrowPoints, edgeLabelWorldFactor, EDGE_LABEL_FONT_SIZE, EDGE_ARROW_SIZE,
+  screenToCanvas, canvasToScreen, buildCircleResponseBands,
   buildRecursiveSceneContext, resolveRecursiveHit, convertPointToRoot,
-  buildTargetPathForHost, describeScenePath,
+  buildTargetPathForHost, describeScenePath, describeTargetPath,
   embedHitMetricsForScene, describeEmbedInputNodeId, describeSceneInputNodeId,
   extractEmbedInstanceIdFromInputNodeId,
   EMBED_TITLE_HIT_HEIGHT, EMBED_BORDER_HIT_WIDTH, EmbedHitMetrics
@@ -535,7 +536,15 @@ export struct StarMapScene {
   /** 节点菜单锚点（Scene 局部屏幕坐标）：长按时手指所在处，菜单从这儿弹出 */
   @State nodeMenuAnchor: PlatformPoint = { x: 0, y: 0 }
   /** 预览连线起点 */
-  @State previewLineFrom: PlatformPoint = { x: 0, y: 0 }
+  private freePreviewPoints: PlatformPoint[] = []
+  private routedPreviewRenders: PlatformEdgeRender[] | null = null
+  private routedPreviewId: string = ''
+  private previewTargetKey: string = ''
+  private previewEdgeId: string = ''
+  private previewHost: StarMapSceneNode | null = null
+  private routingInput: StarMapEdgeRoutingInput = { anchors: [], edges: [] }
+  private labelMeasureCache: Map<string, PlatformPoint> = new Map<string, PlatformPoint>()
+  private displayedEdgeRenders: PlatformEdgeRender[] = []
   /** 预览连线终点 */
   @State previewLineTo: PlatformPoint = { x: 0, y: 0 }
   /** 是否显示新建菜单 */
@@ -636,6 +645,7 @@ export struct StarMapScene {
 
   aboutToDisappear() {
     this.canvasActive = false
+    this.clearRoutedPreview()
     if (this.starMapWritingHeartbeat >= 0) {
       clearInterval(this.starMapWritingHeartbeat)
       this.starMapWritingHeartbeat = -1
@@ -803,16 +813,19 @@ export struct StarMapScene {
         this.scenePath,
         this.starmapId,
         (): RecursiveSceneSource[] => this.collectChildEmbeds(),
-        (from: StarMapTargetPath, to: StarMapTargetPath): Promise<boolean> => {
-          return this.createEdgeBetween(from, to)
+        (from: StarMapTargetPath, to: StarMapTargetPath, edgeId: string): Promise<boolean> => {
+          return this.createEdgeBetween(from, to, edgeId)
         },
         (): void => {
           this.drawEdges()
+        },
+        (from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string): boolean => {
+          return this.setRoutedPreview(from, to, edgeId)
         }
       )
     }
     this.sceneHandle.sync(
-      this.nodeRects, this.getEmbedInstanceIds(), this.localEdgeRenders,
+      this.nodeRects, this.getEmbedInstanceIds(), this.displayedEdgeRenders,
       this.viewportScaleValue(), this.viewportOffsetX(), this.viewportOffsetY()
     )
     return this.sceneHandle
@@ -964,7 +977,7 @@ export struct StarMapScene {
       return
     }
     this.sceneHandle.sync(
-      this.nodeRects, this.getEmbedInstanceIds(), this.localEdgeRenders,
+      this.nodeRects, this.getEmbedInstanceIds(), this.displayedEdgeRenders,
       this.viewportScaleValue(), this.viewportOffsetX(), this.viewportOffsetY()
     )
   }
@@ -1305,13 +1318,12 @@ private refitAfterContentAdded(): void {
     this.onFocusRecomputeRequested()
   }
 
-  /** 按绝对路径查 Scene 句柄；查不到退回本层句柄。 */
+  /** 连线路由只允许写入或预览在 Core 指定的宿主，不能退回其他画布。 */
   private findSceneHandle(scenePath: StarMapPathSegment[]): StarMapSceneNode | null {
     if (this.sceneRegistry === null) {
-      return this.buildSceneHandle()
+      return this.isSamePath(scenePath, this.scenePath) ? this.buildSceneHandle() : null
     }
-    const found: StarMapSceneNode | null = this.sceneRegistry.find(scenePath)
-    return found !== null ? found : this.buildSceneHandle()
+    return this.sceneRegistry.find(scenePath)
   }
 
   // ─── 选中态 ───
@@ -1412,12 +1424,15 @@ private refitAfterContentAdded(): void {
     // 不同步的话缩放之后命中判定就一直用的是旧视口（#816 复审第 2 条）。
     this.syncSceneHandle()
     this.drawEdges()
+    if (this.gestureMode === 'connect') this.drawPreviewLine()
     // 相机只改视角：布局矩形、authored position 和显示形态一律不动。
     // 通知页面“本帧投影已同步”，缩放穿越必须用这一帧的真实覆盖率判断。
     this.notifySceneGeometryReady()
   }
 
   onMotionProgressChange() {
+    this.updateDisplayedEdges()
+    this.syncSceneHandle()
     this.drawEdges()
     if (this.gestureMode === 'connect') {
       this.drawPreviewLine()
@@ -1457,6 +1472,8 @@ private refitAfterContentAdded(): void {
       this.embedLayoutNodes = []
       this.nodeRects = []
       this.localEdgeRenders = []
+      this.displayedEdgeRenders = []
+      this.routingInput = { anchors: [], edges: [] }
       return
     }
     this.platformLayoutNodes = buildFreeformLayout(this.graph.nodes, this.nodeTextHeightMeasure())
@@ -1472,20 +1489,83 @@ private refitAfterContentAdded(): void {
     if (!this.graph) {
       this.nodeRects = []
       this.localEdgeRenders = []
+      this.displayedEdgeRenders = []
+      this.routingInput = { anchors: [], edges: [] }
       return
     }
     const nodeRects: PlatformNodeRect[] = this.platformLayoutNodes.map((ln: PlatformLayoutNode) => deriveNodeRectFromLayoutNode(ln))
     const embedRects: PlatformNodeRect[] = this.embedLayoutNodes.map((ln: PlatformLayoutNode) => deriveNodeRectFromLayoutNode(ln))
     this.nodeRects = nodeRects.concat(embedRects)
-    const rectMap = new Map<string, PlatformNodeRect>()
-    for (const rect of this.nodeRects) {
-      rectMap.set(rect.nodeId, rect)
+    const anchors: StarMapEdgeRoutingAnchor[] = nodeRects.map((rect: PlatformNodeRect) => routingAnchor(rect, false))
+    for (const rect of embedRects) anchors.push(routingAnchor(rect, true))
+    const edges: StarMapEdgeRoutingEdge[] = []
+    for (const edge of this.graph.edges) {
+      const input: StarMapEdgeRoutingEdge | null = routingEdge(edge, this.starmapId, this.measureEdgeLabel(edge.label))
+      if (input !== null) edges.push(input)
     }
-    this.localEdgeRenders = computeAllEdgeRenders(this.graph.edges, rectMap, this.starmapId, this.getEmbedInstanceIds())
+    // 拖动会移动一个端口或障碍物。一次更新所有受影响的通道，不能保留其中一条旧路线。
+    this.routingInput = { anchors: anchors, edges: edges }
+    this.localEdgeRenders = this.routeEdges(this.routingInput)
+    this.updateDisplayedEdges()
     // 布局变了就同步快照：递归命中要读的是最新 rects
     this.buildSceneHandle()
     this.drawEdges()
     this.notifySceneGeometryReady()
+  }
+
+  private measureEdgeLabel(label: string | null): PlatformPoint {
+    if (label === null || label.length === 0) return { x: 0, y: 0 }
+    const cached: PlatformPoint | undefined = this.labelMeasureCache.get(label)
+    if (cached !== undefined) return cached
+    const context: UIContext = this.getUIContext()
+    const size: SizeOptions = context.getMeasureUtils().measureTextSize({
+      textContent: label, fontFamily: 'HarmonyOS Sans', fontSize: EDGE_LABEL_FONT_SIZE
+    })
+    const result: PlatformPoint = { x: context.px2vp(Number(size.width)), y: context.px2vp(Number(size.height)) }
+    this.labelMeasureCache.set(label, result)
+    return result
+  }
+
+  private routeEdges(input: StarMapEdgeRoutingInput): PlatformEdgeRender[] {
+    if (this.bridge === null || this.graph === null || input.edges.length === 0) return []
+    const result = this.bridge.routeStarMapEdges(input)
+    if (!result.success || !result.data) {
+      hilog.warn(0x0000, 'StarMapScene', 'Shared edge routing failed: %{public}s', result.errorCode ?? '')
+      return []
+    }
+    return buildEdgeRenders(result.data, input.edges, this.graph.edges)
+  }
+
+  private edgeWobble(anchorId: string): WobbleOffset {
+    if (!anchorId.startsWith('node:')) return { dx: 0, dy: 0 }
+    const nodeId: string = anchorId.substring(5)
+    const activeId: string = this.gestureTracker.getState().activeItemId
+    return {
+      dx: wobbleXFromProgress(nodeId, this.motionProgress, this.motionConfig, activeId),
+      dy: wobbleYFromProgress(nodeId, this.motionProgress, this.motionConfig, activeId)
+    }
+  }
+
+  // Wobble 是显示变换，不重新布线；命中和绘制读取同一份变换后的路径。
+  private moveEdgeWithWobble(edge: PlatformEdgeRender): PlatformEdgeRender {
+    const from: WobbleOffset = this.edgeWobble(edge.fromId)
+    const to: WobbleOffset = this.edgeWobble(edge.toId)
+    if (from.dx === 0 && from.dy === 0 && to.dx === 0 && to.dy === 0) return edge
+    const length: number = edge.points.length - 1
+    const points: PlatformPoint[] = edge.points.map((point: PlatformPoint, index: number): PlatformPoint => {
+      const t: number = index / length
+      return { x: point.x + from.dx * (1 - t) + to.dx * t, y: point.y + from.dy * (1 - t) + to.dy * t }
+    })
+    return {
+      edgeId: edge.edgeId, points: points, kind: edge.kind, fromId: edge.fromId, toId: edge.toId,
+      label: edge.label, labelWidth: edge.labelWidth, labelHeight: edge.labelHeight,
+      labelPoint: { x: edge.labelPoint.x + (from.dx + to.dx) / 2, y: edge.labelPoint.y + (from.dy + to.dy) / 2 }
+    }
+  }
+
+  private updateDisplayedEdges(): void {
+    this.displayedEdgeRenders = this.localEdgeRenders.map(
+      (edge: PlatformEdgeRender): PlatformEdgeRender => this.moveEdgeWithWobble(edge))
   }
 
   /** 只有根 Scene 需要向页面报告几何就绪；子 Scene 的布局由父层负责。 */
@@ -1527,34 +1607,90 @@ private refitAfterContentAdded(): void {
     return finiteAdd(finiteMultiply(baseY + wobbleDy, this.boxScale()), this.boxOffsetY())
   }
 
-  /**
-   * 把预览连线的起点更新到"源对象边界上朝向手指的那个点"。
-   *
-   * 必须复用 geometry 的 edgeEndpointBoundaryPoint（正式边渲染也走它）：
-   * 早期版本这里直接取对象中心当起点，导致拉线预览从黑圆正中心出发，
-   * 松手后正式边又落在圆周，中间跳一下（Issue #813 复审）。
-   * 普通节点和 Embed 统一走这个入口，两种形状的边界算法由 geometry 决定。
-   *
-   * @param sourceId 连线源对象 ID（普通节点或 Embed）
-   * @param pointerScreen 当前手指位置的**盒子坐标**（#821）
-   */
-  private updatePreviewLineFrom(sourceId: string, pointerScreen: PlatformPoint) {
-    const ln = this.getPlatformLayoutNode(sourceId)
-    if (!ln) return
-    const rect: PlatformNodeRect = deriveNodeRectFromLayoutNode(ln)
-    // 手指坐标在盒子坐标系里，几何层的画布坐标在累计屏幕空间：先乘一次 parentScale。
-    const pointerCanvas: PlatformPoint = screenToCanvas(
-      finiteMultiply(pointerScreen.x, this.parentScale()), finiteMultiply(pointerScreen.y, this.parentScale()),
-      this.viewportScaleValue(), this.viewportOffsetX(), this.viewportOffsetY()
-    )
-    const start: PlatformPoint = edgeEndpointBoundaryPoint(
-      rect, this.isEmbed(sourceId), pointerCanvas.x, pointerCanvas.y
-    )
-    // previewLineFrom 是预览 Canvas 用的锚点，留在盒子坐标系（#821）
-    this.previewLineFrom = {
-      x: finiteAdd(finiteMultiply(start.x, this.boxScale()), this.boxOffsetX()),
-      y: finiteAdd(finiteMultiply(start.y, this.boxScale()), this.boxOffsetY())
+  /** 在宿主层将候选线与既有线一起路由，使用同一个即将持久化的边 ID。 */
+  private setRoutedPreview(from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string): boolean {
+    if (from === null || to === null) {
+      if (this.routedPreviewId !== edgeId) return false
+      this.routedPreviewRenders = null
+      this.routedPreviewId = ''
+      this.drawEdges()
+      return false
     }
+    const fromId: string | null = routingEndpointId(from, this.starmapId)
+    const toId: string | null = routingEndpointId(to, this.starmapId)
+    if (fromId === null || toId === null) return false
+    const candidate: StarMapEdgeRoutingEdge = { id: edgeId, from: fromId, to: toId, labelWidth: 0, labelHeight: 0 }
+    const routes: PlatformEdgeRender[] = this.routeEdges({
+      anchors: this.routingInput.anchors, edges: [...this.routingInput.edges, candidate]
+    })
+    if (!routes.some((edge: PlatformEdgeRender): boolean => edge.edgeId === edgeId)) return false
+    this.routedPreviewRenders = routes
+    this.routedPreviewId = edgeId
+    this.drawEdges()
+    return true
+  }
+
+  private updateConnectPreview(pointer: PlatformPoint): void {
+    this.previewLineTo = pointer
+    const source: StarMapTargetPath | null = this.connectSourcePath
+    const context: RecursiveSceneContext | null = this.getRootContext()
+    if (source === null || this.bridge === null) return
+
+    let target: StarMapTargetPath | null = null
+    if (context !== null) {
+      const vp: PlatformPoint = this.boxPointToViewport(pointer)
+      const rootPoint: PlatformPoint = convertPointToRoot(context, this.scenePath, vp.x, vp.y)
+      const hit: RecursiveHit = resolveRecursiveHit(context, rootPoint.x, rootPoint.y)
+      if (hit.target !== null && hit.target.objectKind !== 'edge') {
+        target = buildTargetPathForHost(this.rootStarmapId, [], {
+          scenePath: hit.target.scenePath,
+          starmapId: hit.target.starmapId,
+          kind: hit.target.objectKind === 'embed' ? 'embed' : 'node',
+          itemId: hit.target.objectId
+        })
+      }
+    }
+    const key: string = target === null ? '' : describeTargetPath(target)
+    if (key !== this.previewTargetKey) {
+      this.clearRoutedPreview()
+      this.previewTargetKey = key
+      if (target !== null && key !== describeTargetPath(source)) {
+        const plan = this.bridge.planStarMapCrossLayerConnection(source, target)
+        if (plan.success && plan.data) {
+          const host: StarMapSceneNode | null = this.findSceneHandle(plan.data.hostSegments)
+          if (host !== null && host.previewEdge(plan.data.from, plan.data.to, this.previewEdgeId)) {
+            this.previewHost = host
+          }
+        }
+      }
+    }
+    this.freePreviewPoints = []
+    if (this.previewHost === null) {
+      // 未吸附时，手指只是一块极小的临时矩形；仍用相同的路由、避障和端口求交。
+      const position: PlatformPoint = screenToCanvas(pointer.x, pointer.y,
+        this.boxScale(), this.boxOffsetX(), this.boxOffsetY())
+      const pointerId: string = 'pointer:' + this.previewEdgeId
+      const pointerAnchor: StarMapEdgeRoutingAnchor = {
+        id: pointerId, center: { x: position.x, y: position.y },
+        halfWidth: 0.001, halfHeight: 0.001, shape: 'rect'
+      }
+      const edge: StarMapEdgeRoutingEdge = {
+        id: this.previewEdgeId, from: this.connectSourceKind + ':' + this.connectSourceId,
+        to: pointerId, labelWidth: 0, labelHeight: 0
+      }
+      const routes: PlatformEdgeRender[] = this.routeEdges({
+        anchors: [...this.routingInput.anchors, pointerAnchor], edges: [edge]
+      })
+      if (routes.length > 0) this.freePreviewPoints = this.moveEdgeWithWobble(routes[0]).points
+    }
+    this.drawPreviewLine()
+  }
+
+  private clearRoutedPreview(): void {
+    if (this.previewHost !== null) this.previewHost.previewEdge(null, null, this.previewEdgeId)
+    this.previewHost = null
+    this.previewTargetKey = ''
+    this.freePreviewPoints = []
   }
 
   /** Embed 在**本 Scene 盒子坐标系**里的 x（无 wobble）。 */
@@ -1652,11 +1788,11 @@ private refitAfterContentAdded(): void {
     this.connectSourcePath = sourcePath
     this.connectSourceId = itemId
     this.connectSourceKind = this.isEmbed(itemId) ? 'embed' : 'node'
+    this.previewEdgeId = util.generateRandomUUID(false)
     this.previewCanvasReady = false
     this.gestureMode = 'connect'
     this.showNodeMenu = false
-    this.updatePreviewLineFrom(itemId, point)
-    this.previewLineTo = point
+    this.updateConnectPreview(point)
     logConnectBegin(sourcePath)
   }
 
@@ -1671,6 +1807,7 @@ private refitAfterContentAdded(): void {
   /** 入参是**盒子坐标**（#821），内部换算到累计屏幕空间再做递归命中。 */
   async finishConnect(localBoxX: number, localBoxY: number) {
     const sourcePath: StarMapTargetPath | null = this.connectSourcePath
+    const candidateId: string = this.previewEdgeId
     if (sourcePath === null) {
       return
     }
@@ -1718,7 +1855,7 @@ private refitAfterContentAdded(): void {
       logConnectEnd(sourcePath, targetPath, '', false, 'no_bridge')
       return
     }
-    const planEnvelope = await this.bridge.planStarMapCrossLayerConnection(sourcePath, targetPath)
+    const planEnvelope = this.bridge.planStarMapCrossLayerConnection(sourcePath, targetPath)
     if (!planEnvelope.success || !planEnvelope.data) {
       logConnectEnd(sourcePath, targetPath, '', false, 'core_plan_failed')
       return
@@ -1727,14 +1864,20 @@ private refitAfterContentAdded(): void {
 
     // 边只能落在宿主 Scene 上：把两条相对宿主的端点路径交给它去写 Core
     const hostHandle: StarMapSceneNode | null = this.findSceneHandle(plan.hostSegments)
-    if (hostHandle === null) {
+    if (hostHandle === null || hostHandle.starmapId !== plan.hostStarmapId) {
       logConnectEnd(sourcePath, targetPath, plan.hostStarmapId, false, 'no_host_scene')
       return
     }
     // 必须 await：诊断要能区分"递归命中没找到目标"和"路径算出来了但 Core 拒绝"，
     // 不等结果的话 connect_end 只会在取消路径上被写到（#816 复审第 6 条）。
-    const created: boolean = await hostHandle.createEdgeBetween(plan.from, plan.to)
-    logConnectEnd(sourcePath, targetPath, plan.hostStarmapId, created, created ? '' : 'core_failed')
+    // 保持候选通道直到保存完成；异步收尾只清理自己这次手势的预览。
+    if (this.previewHost === hostHandle) this.previewHost = null
+    try {
+      const created: boolean = await hostHandle.createEdgeBetween(plan.from, plan.to, candidateId)
+      logConnectEnd(sourcePath, targetPath, plan.hostStarmapId, created, created ? '' : 'core_failed')
+    } finally {
+      hostHandle.previewEdge(null, null, candidateId)
+    }
   }
 
   private isSamePath(a: StarMapPathSegment[], b: StarMapPathSegment[]): boolean {
@@ -1827,6 +1970,8 @@ private refitAfterContentAdded(): void {
    * 这里刻意不碰 gestureTracker：手势可能已经被 pinch 接管。
    */
   private clearConnectVisualState() {
+    this.clearRoutedPreview()
+    this.previewEdgeId = ''
     this.connectSourcePath = null
     this.connectSourceId = ''
     this.deactivatePreviewCanvas()
@@ -1928,13 +2073,13 @@ private refitAfterContentAdded(): void {
    * 不再做任何坐标或层级判断。边一定存进宿主那张图，这是 Core 的既有语义
    * （facade/starmap_ops/graph.rs::add_starmap_edge 把边写进 starmap_id 自己的图）。
    */
-  async createEdgeBetween(from: StarMapTargetPath, to: StarMapTargetPath): Promise<boolean> {
+  async createEdgeBetween(from: StarMapTargetPath, to: StarMapTargetPath, edgeId: string): Promise<boolean> {
     const bridge: IWriterCoreBridge | null = this.bridge
     if (!bridge) {
       return false
     }
     const result = await this.withPeerWriteBarrier(
-      async () => bridge.addStarMapEdge(this.starmapId, from, to, 'RelatedTo', null))
+      async () => bridge.addStarMapEdge(this.starmapId, from, to, 'RelatedTo', null, edgeId))
     if (result.success && result.data) {
       this.noteStarMapActivity()
       // 成功分支必须留痕：Issue #813 的诊断包里只有 create_starmap_child_embed，
@@ -2533,103 +2678,69 @@ private refitAfterContentAdded(): void {
    */
   drawEdges() {
     if (!this.canvasActive || !this.canvasReady || !this.graph) return
-    const ctx = this.canvasCtx
-
+    const ctx: CanvasRenderingContext2D = this.canvasCtx
     ctx.clearRect(0, 0, ctx.width, ctx.height)
-
-    const progress = this.motionProgress
-    const wobbleMap = new Map<string, WobbleOffset>()
-    for (const node of this.graph.nodes) {
-      const dx = wobbleXFromProgress(node.id, progress, this.motionConfig, this.gestureTracker.getState().activeItemId)
-      const dy = wobbleYFromProgress(node.id, progress, this.motionConfig, this.gestureTracker.getState().activeItemId)
-      wobbleMap.set(node.id, { dx, dy })
-    }
-
-    const boxScale: number = this.boxScale()
-    const boxOffsetX: number = this.boxOffsetX()
-    const boxOffsetY: number = this.boxOffsetY()
+    const scale: number = this.viewportScaleValue()
     const unitVp: number = this.boxUnitVp()
+    const labelFactor: number = edgeLabelWorldFactor(scale)
+    const renders: PlatformEdgeRender[] = this.routedPreviewRenders === null ?
+      this.displayedEdgeRenders :
+      this.routedPreviewRenders.map((edge: PlatformEdgeRender): PlatformEdgeRender => this.moveEdgeWithWobble(edge))
 
-    for (const edge of this.localEdgeRenders) {
-      const graphEdge = this.graph.edges.find(e => e.id === edge.edgeId)
-      if (!graphEdge) continue
-
-      const fromId = resolveEdgeEndpointAnchor(graphEdge.from, this.starmapId) ?? ''
-      const toId = resolveEdgeEndpointAnchor(graphEdge.to, this.starmapId) ?? ''
-      const defaultWobble: WobbleOffset = { dx: 0, dy: 0 }
-      const fromWobble = wobbleMap.get(fromId) || defaultWobble
-      const toWobble = wobbleMap.get(toId) || defaultWobble
-
-      const sx = (edge.startX + fromWobble.dx) * boxScale + boxOffsetX
-      const sy = (edge.startY + fromWobble.dy) * boxScale + boxOffsetY
-      const ex = (edge.endX + toWobble.dx) * boxScale + boxOffsetX
-      const ey = (edge.endY + toWobble.dy) * boxScale + boxOffsetY
-
-      // 选中的边用 (scenePath, kind, itemId) 判定，不看端点 id：
-      // 同层里"起点是我选中的节点"和"这条边本身被选中"是两件事。
-      const isSelected = this.selectionState.isSelected(this.scenePath, 'edge', graphEdge.id)
-
-      ctx.beginPath()
-      ctx.moveTo(sx, sy)
-      ctx.lineTo(ex, ey)
-      ctx.strokeStyle = isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.outline
+    for (const edge of renders) {
+      const isPreview: boolean = edge.edgeId === this.routedPreviewId
+      const isSelected: boolean = this.selectionState.isSelected(this.scenePath, 'edge', edge.edgeId)
+      ctx.strokeStyle = isPreview || isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.outline
       ctx.lineWidth = (isSelected ? 2.5 : 1.5) * unitVp
-
-      if (graphEdge.kind === 'DependsOn' || graphEdge.kind === 'ConflictsWith') {
+      if (isPreview || edge.kind === 'DependsOn' || edge.kind === 'ConflictsWith') {
         ctx.setLineDash([6 * unitVp, 4 * unitVp])
       } else {
         ctx.setLineDash([])
       }
-      ctx.stroke()
+      this.strokeEdgePath(ctx, edge.points)
       ctx.setLineDash([])
+      this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / scale))
 
-      // 箭头
-      const atx = (edge.arrowTipX + toWobble.dx) * boxScale + boxOffsetX
-      const aty = (edge.arrowTipY + toWobble.dy) * boxScale + boxOffsetY
-      const alx = (edge.arrowLeftX + toWobble.dx) * boxScale + boxOffsetX
-      const aly = (edge.arrowLeftY + toWobble.dy) * boxScale + boxOffsetY
-      const arx = (edge.arrowRightX + toWobble.dx) * boxScale + boxOffsetX
-      const ary = (edge.arrowRightY + toWobble.dy) * boxScale + boxOffsetY
-
-      ctx.beginPath()
-      ctx.moveTo(atx, aty)
-      ctx.lineTo(alx, aly)
-      ctx.moveTo(atx, aty)
-      ctx.lineTo(arx, ary)
-      ctx.strokeStyle = isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.outline
-      ctx.lineWidth = (isSelected ? 2.5 : 1.5) * unitVp
-      ctx.stroke()
-
-      // 边标签
-      if (graphEdge.label && edge.labelX !== undefined && edge.labelY !== undefined) {
-        const lx = (edge.labelX + (fromWobble.dx + toWobble.dx) / 2) * boxScale + boxOffsetX
-        const ly = (edge.labelY + (fromWobble.dy + toWobble.dy) / 2) * boxScale + boxOffsetY
-        ctx.font = `${11 * unitVp}px HarmonyOS Sans`
+      if (edge.label !== null && edge.label.length > 0 && labelFactor > 0) {
+        const point: PlatformPoint = this.edgePointInBox(edge.labelPoint)
+        ctx.font = `${EDGE_LABEL_FONT_SIZE * labelFactor * this.boxScale()}px HarmonyOS Sans`
         ctx.fillStyle = isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.onSurfaceVariant
         ctx.textAlign = 'center'
-        ctx.textBaseline = 'bottom'
-        ctx.fillText(graphEdge.label, lx, ly - 6 * unitVp)
+        ctx.textBaseline = 'middle'
+        ctx.fillText(edge.label, point.x, point.y)
       }
     }
   }
 
-  /**
-   * 绘制预览连线：connect 模式下从源节点到当前手指位置。
-   * 坐标同样是盒子坐标，线宽除以 boxUnitVp 保持屏幕上恒定（#821）。
-   */
+  private edgePointInBox(point: PlatformPoint): PlatformPoint {
+    return {
+      x: finiteAdd(finiteMultiply(point.x, this.boxScale()), this.boxOffsetX()),
+      y: finiteAdd(finiteMultiply(point.y, this.boxScale()), this.boxOffsetY())
+    }
+  }
+
+  private strokeEdgePath(ctx: CanvasRenderingContext2D, points: PlatformPoint[]): void {
+    if (points.length < 2) return
+    const origin: PlatformPoint = this.edgePointInBox(points[0])
+    ctx.beginPath()
+    ctx.moveTo(origin.x, origin.y)
+    for (let index: number = 1; index < points.length; index += 1) {
+      const point: PlatformPoint = this.edgePointInBox(points[index])
+      ctx.lineTo(point.x, point.y)
+    }
+    ctx.stroke()
+  }
+
+  /** 悬空预览画在指针所属画布；吸附后由宿主画布绘制同组实际路线。 */
   drawPreviewLine() {
     if (!this.canvasActive || !this.previewCanvasReady) return
-    const ctx = this.previewCanvasCtx
-
+    const ctx: CanvasRenderingContext2D = this.previewCanvasCtx
     ctx.clearRect(0, 0, ctx.width, ctx.height)
-
-    ctx.beginPath()
-    ctx.moveTo(this.previewLineFrom.x, this.previewLineFrom.y)
-    ctx.lineTo(this.previewLineTo.x, this.previewLineTo.y)
     ctx.strokeStyle = this.themeConfig.colors.primary
-    ctx.lineWidth = 2 * this.boxUnitVp()
-    ctx.setLineDash([8 * this.boxUnitVp(), 4 * this.boxUnitVp()])
-    ctx.stroke()
+    const unitVp: number = this.boxUnitVp()
+    ctx.lineWidth = 2 * unitVp
+    ctx.setLineDash([8 * unitVp, 4 * unitVp])
+    this.strokeEdgePath(ctx, this.freePreviewPoints)
     ctx.setLineDash([])
   }
 
@@ -2767,10 +2878,7 @@ private refitAfterContentAdded(): void {
               if (!this.gestureTracker.isOwnedByScene(this.scenePath)) return
               const state = this.gestureTracker.getState()
               if (state.mode === 'connect') {
-                this.previewLineTo = this.gestureScreenPoint(event, this.getNodeBoxX(node.id), this.getNodeBoxY(node.id))
-                // 起点随手指方向实时重算，始终贴在源对象边界上
-                this.updatePreviewLineFrom(node.id, this.previewLineTo)
-                this.drawPreviewLine()
+                this.updateConnectPreview(this.gestureScreenPoint(event, this.getNodeBoxX(node.id), this.getNodeBoxY(node.id)))
               }
             })
             .onActionEnd(() => {
@@ -2900,10 +3008,7 @@ private refitAfterContentAdded(): void {
             if (!this.gestureTracker.isOwnedByScene(this.scenePath)) return
             const state = this.gestureTracker.getState()
             if (state.mode === 'connect') {
-              this.previewLineTo = this.gestureScreenPoint(event, this.getEmbedBoxX(embed.instanceId), this.getEmbedBoxY(embed.instanceId))
-              // Embed 起点同样走圆周交点，不会再从黑圆中心拉出虚线
-              this.updatePreviewLineFrom(embed.instanceId, this.previewLineTo)
-              this.drawPreviewLine()
+              this.updateConnectPreview(this.gestureScreenPoint(event, this.getEmbedBoxX(embed.instanceId), this.getEmbedBoxY(embed.instanceId)))
             }
           })
           .onActionEnd(() => {
