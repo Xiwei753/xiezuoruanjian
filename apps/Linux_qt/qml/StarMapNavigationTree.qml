@@ -117,6 +117,8 @@ Rectangle {
     }
 
     function reloadRows() {
+        // 模型每次刷新会替换整份行快照，键盘焦点仍应留在同一个对象。
+        const keyboardRow = treeList.activeFocus ? rows[treeList.currentIndex] : null
         if (!starmapTreeModel) {
             rows = []
             return
@@ -126,6 +128,11 @@ Rectangle {
             rows = Array.isArray(parsed) ? parsed : []
         } catch (e) {
             rows = []
+        }
+        if (keyboardRow) {
+            const index = rowIndexForObjectKey(keyboardRow.objectKey)
+            if (index >= 0)
+                treeList.currentIndex = index
         }
     }
 
@@ -309,6 +316,12 @@ Rectangle {
         reloadRows()
     }
 
+    function expandKeyboardRow(expanded) {
+        const row = rows[treeList.currentIndex]
+        if (row && row.hasChildren === true && row.expanded !== expanded)
+            ensureExpanded(row)
+    }
+
     function collapseDescendants(routeKey) {
         if (routeKey === "")
             return
@@ -410,9 +423,16 @@ Rectangle {
             clip: true
             model: root.rows
             spacing: 0
+            activeFocusOnTab: true
+            Accessible.name: qsTr("当前画布目录")
+            Keys.onReturnPressed: root.activateRow(root.rows[currentIndex])
+            Keys.onEnterPressed: root.activateRow(root.rows[currentIndex])
+            Keys.onRightPressed: root.expandKeyboardRow(true)
+            Keys.onLeftPressed: root.expandKeyboardRow(false)
 
             delegate: StarMapTreeRow {
                 width: treeList.width
+                keyboardCurrent: treeList.activeFocus && ListView.isCurrentItem
                 selected: root.currentObjectKey !== ""
                     ? String(modelData.objectKey || "") === root.currentObjectKey
                     : (String(modelData.rowKind || "") !== "node"
