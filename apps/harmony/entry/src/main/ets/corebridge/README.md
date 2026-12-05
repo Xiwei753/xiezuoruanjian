@@ -2,7 +2,24 @@
 
 [IWriterCoreBridge](IWriterCoreBridge.ets) 给 UI 提供作品、章节、星图、设置、搜索等稳定接口。[NativeWriterCoreBridge](NativeWriterCoreBridge.ets) 组装分域 bridge；`initialize` 向 `nativeInit` 传入真实目录、设备与网络参数，返回成功后才启用关联状态。未知网络在 ABI 上用 -1 传递。
 
-例如 [NativeChapterBridge](native/NativeChapterBridge.ets) 解析作品和卷的位置，调用导出的章节操作，再将 JSON 交给 [NativeCoreModule](native/NativeCoreModule.ets)。后者读取 `ResultEnvelope` 的成功标志、诊断信息、变更路径和实体。领域解码器把 `data` 转成 [DTO](dto)，缺字段或类型不符返回 `SCHEMA_MISMATCH`。DTO 与 decoder 由 Rust serde DTO 通过 `tools/bridge_codegen` 生成（Issue #1077），共享 helper 在 [WireDecodeSupport](codec/WireDecodeSupport.ets)，生成块外的手写区只保留旧字段兼容、错误码与 UI 输入类型。修改线路字段只改 Rust DTO，再运行生成器；decoder 按 DTO 域放在 `codec/*WireDecoders.ets`；修改协议时同时看对应领域 decoder、Rust 类型和调用方。
+例如 [NativeChapterBridge](native/NativeChapterBridge.ets) 解析作品和卷的位置，调用导出的章节操作，再将 JSON 交给 [NativeCoreModule](native/NativeCoreModule.ets)。后者读取 `ResultEnvelope` 的成功标志、诊断信息、变更路径和实体。领域解码器把 `data` 转成 [DTO](dto)，缺字段或类型不符返回 `SCHEMA_MISMATCH`。
+
+DTO 与 decoder 由 Rust serde DTO 通过 `tools/bridge_codegen` 生成（Issue #1077），共享 helper 在 [WireDecodeSupport](codec/WireDecodeSupport.ets)。decoder 按 DTO 域一文件，生成块外的手写区只保留旧字段兼容、错误码与 UI 输入类型：
+
+| DTO 域 | decoder |
+| --- | --- |
+| [ProjectDtos](dto/ProjectDtos.ets) | [ProjectWireDecoders](codec/ProjectWireDecoders.ets) |
+| [StatsDtos](dto/StatsDtos.ets) | [StatsWireDecoders](codec/StatsWireDecoders.ets) |
+| [StarMapDtos](dto/StarMapDtos.ets) | [StarMapWireDecoders](codec/StarMapWireDecoders.ets) |
+| [SyncDtos](dto/SyncDtos.ets) | [SyncWireDecoders](codec/SyncWireDecoders.ets) |
+| [SettingsDtos](dto/SettingsDtos.ets) | [SettingsWireDecoders](codec/SettingsWireDecoders.ets) |
+| [SearchDtos](dto/SearchDtos.ets) | [SearchWireDecoders](codec/SearchWireDecoders.ets) |
+| [AnnotationDtos](dto/AnnotationDtos.ets) | [AnnotationWireDecoders](codec/AnnotationWireDecoders.ets) |
+| [EditorDtos](dto/EditorDtos.ets) | [EditorWireDecoders](codec/EditorWireDecoders.ets) |
+| [EditorConflictDtos](dto/EditorConflictDtos.ets) | [EditorConflictWireDecoders](codec/EditorConflictWireDecoders.ets) |
+| [ResultEnvelope](dto/ResultEnvelope.ets) | [ResultEnvelopeWireDecoders](codec/ResultEnvelopeWireDecoders.ets) |
+
+修改线路字段只改 Rust DTO，再运行生成器；修改协议时同时看对应领域 decoder、Rust 类型和调用方。
 
 | 边界 | 扩展入口 |
 | --- | --- |
