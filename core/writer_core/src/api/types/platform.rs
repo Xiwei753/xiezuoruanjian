@@ -1,3 +1,4 @@
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 
 pub enum PlatformDto {
@@ -23,6 +24,7 @@ impl From<PlatformDto> for writer_platform_api::PlatformKind {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PlatformInitDto {

@@ -16,6 +16,7 @@
 //! 平台要做动画时从 cause 推导动画策略，不再拿 Core 的 Visual DTO。
 
 /// Cause of an editor transaction.
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 pub enum EditorTransactionCauseDto {
     #[default]
@@ -64,6 +65,7 @@ impl From<EditorTransactionCauseDto> for crate::editor::EditorTransactionCause {
 /// 一旦被 Core 记进统计就再也改不回来（历史事件全进了 `unknown` 桶）。
 ///
 /// **不带 duration_seconds / session_id**：Core 从事件时间间隔自己算会话和活跃时间。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorChangeStatsInputDto {
@@ -141,6 +143,7 @@ impl From<crate::editor::EditorTransactionCause> for EditorTransactionCauseDto {
 }
 
 /// 变更类型：插入或删除。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EditorChangeKindDto {
     Insert,
@@ -148,6 +151,7 @@ pub enum EditorChangeKindDto {
 }
 
 /// 一次实际执行的插入/删除，UTF-8 byte 偏移。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorChangeDto {
@@ -192,6 +196,7 @@ impl From<EditorChangeDto> for crate::editor::EditorChange {
 // ── #535: Editor V2 Kernel DTOs ──
 
 /// 操作类型 DTO — 区分不同编辑操作的语义类别。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum EditorOperationKindDto {
@@ -229,6 +234,7 @@ impl From<crate::editor::EditorOperationKind> for EditorOperationKindDto {
 /// 空范围表示为 `start == end_exclusive`（不是 0..0，因为 0..0 在 Kotlin IntRange 中包含一个元素）。
 /// 平台端应先检查 `has_inserted_range` / `has_deleted_range` 标志，
 /// 不能依赖 `start == 0 && end_exclusive == 0` 判断空范围。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorByteRangeDto {
@@ -261,6 +267,7 @@ impl From<crate::editor::strong_types::Utf8ByteRange> for EditorByteRangeDto {
 ///
 /// 平台端 AffectedLayoutPlanner 直接消费此字段决定 cluster 身份映射策略，
 /// 不再在 Kotlin 中独立推导 offset mapping。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OffsetMapKindDto {
@@ -289,6 +296,7 @@ impl From<OffsetMapKindDto> for crate::editor::OffsetMapKind {
 /// #606: 单个偏移映射条目 DTO — 与 Core `OffsetMapEntry` 一一对应。
 ///
 /// `old_byte_offset` / `new_byte_offset` 均为 UTF-8 byte offset。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OffsetMapEntryDto {
@@ -332,6 +340,7 @@ impl From<OffsetMapEntryDto> for crate::editor::OffsetMapEntry {
 ///
 /// 记录 old 正文 → new 正文的字符身份映射，用于后续正文 cluster 保持身份
 /// 并生成 Move 动画，而不是全部 Crossfade/Insert。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OffsetMapDto {
@@ -368,6 +377,7 @@ impl From<OffsetMapDto> for crate::editor::OffsetMap {
 ///
 /// 平台端 DisplayTextMirror 按 DisplayPatch 增量更新 SpannableStringBuilder，
 /// 不得根据 old/new 全文重新 diff，也不得先本地改 Buffer 再通知 Core。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayPatchDto {
@@ -405,6 +415,7 @@ impl From<crate::editor::DisplayPatch> for DisplayPatchDto {
 ///
 /// `generation` 用于过期检测：平台端持有的 generation 与 Core 当前 generation
 /// 不匹配时，后续 UpdateComposition/FinishComposition/CancelComposition 被内核拒绝。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompositionSessionDto {
@@ -429,6 +440,7 @@ pub struct CompositionSessionDto {
 /// `[replace_byte_start, replace_byte_end_exclusive)` 替换为 `preedit_text`，
 /// composition 下划线范围 = `[replace_byte_start, replace_byte_start + preedit_text.len_utf8())`。
 /// 保存正文仍只取 committed text（snapshot.text），不把 preedit 写进文件。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorCompositionStateDto {
@@ -447,6 +459,7 @@ pub struct EditorCompositionStateDto {
 /// Cursor/selection/composition-update 没有 committed 正文变化时为全 0；
 /// composition commit、Undo/Redo 按实际 delta 统计。Android 直接消费此字段，
 /// 不再用 UTF-8 byte 长度或全文重算。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorContentDeltaDto {
@@ -480,6 +493,7 @@ impl From<crate::editor::EditorContentDelta> for EditorContentDeltaDto {
 ///
 /// Issue #735：`cause` / `operation_kind` / `offset_map` 直接暴露编辑事实。
 /// 平台要做动画时从 cause 推导动画策略，不再拿 Core 的 Visual DTO。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorEditResultDto {
@@ -604,6 +618,7 @@ impl EditorEditResultDto {
 /// - `StaleRevision`：expected_revision 与当前 revision 不匹配，平台需用结果中的最新 revision 重试
 /// - `InvalidOffset`：offset 不在 UTF-8 char boundary 上或超出文本范围
 /// - `InvalidRange`：range 语义非法（如 start ≥ end 对于 delete）
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EditorEditOutcomeDto {
@@ -689,6 +704,7 @@ impl From<crate::editor::EditorEditResult> for EditorEditResultDto {
 ///
 /// `cursor` 和 `selection_anchor` 均为 UTF-8 byte offset，保证 char boundary。
 /// 平台端使用 UTF-16 时必须通过 TextIndexMap 转换。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorSessionSnapshotDto {

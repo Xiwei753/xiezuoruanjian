@@ -1,3 +1,4 @@
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapMetaDto {
@@ -38,6 +39,7 @@ impl From<StarMapMetaDto> for crate::starmap::StarMapMeta {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapReferenceDto {

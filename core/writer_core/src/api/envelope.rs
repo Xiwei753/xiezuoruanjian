@@ -8,6 +8,7 @@ use crate::api::error::WriterError;
 ///
 /// Platform adapters must branch on `success` and `errorCode`; `rawError` is
 /// only for diagnostics and must not drive UI/business behavior.
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ResultEnvelope<T>
@@ -42,12 +43,63 @@ where
 /// 变更实体 DTO — 标识一次 API 调用导致的实体变更。
 /// `entity_type` 为 API 契约字符串（如 "ChapterSaved"、"ProjectCreated"），
 /// 平台端据此刷新对应 UI 区域。`entity_id` 为可选的具体实体标识。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangedEntityDto {
     pub entity_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entity_id: Option<String>,
+}
+
+/// 标准响应信封的线路形态（`ResultEnvelope<serde_json::Value>` 的具体化）。
+///
+/// 泛型 `ResultEnvelope<T>` 的序列化字段由本结构固定；ArkTS 的通用
+/// `ResultEnvelope<T>` 是本地 UI 形态（含 `userMessage`、`Map`），通过
+/// `NativeCoreModule` 的单一适配函数从本线路结构映射。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WireResultEnvelopeDto {
+    pub success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_args: Option<HashMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostic_operation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_stage: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_category: Option<String>,
+    pub warnings: Vec<String>,
+    pub changed_paths: Vec<String>,
+    pub changed_entities: Vec<ChangedEntityDto>,
+}
+
+impl From<ResultEnvelope<serde_json::Value>> for WireResultEnvelopeDto {
+    fn from(envelope: ResultEnvelope<serde_json::Value>) -> Self {
+        Self {
+            success: envelope.success,
+            data: envelope.data,
+            error_code: envelope.error_code,
+            message_key: envelope.message_key,
+            message_args: envelope.message_args,
+            raw_error: envelope.raw_error,
+            diagnostic_operation_id: envelope.diagnostic_operation_id,
+            failure_stage: envelope.failure_stage,
+            failure_category: envelope.failure_category,
+            warnings: envelope.warnings,
+            changed_paths: envelope.changed_paths,
+            changed_entities: envelope.changed_entities,
+        }
+    }
 }
 
 impl<T> ResultEnvelope<T>

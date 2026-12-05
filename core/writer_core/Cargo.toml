@@ -13,6 +13,8 @@ crate-type = ["rlib"]
 default = []
 ai = []
 harmony-ffi = ["once_cell"]
+# 仅供宿主机桥接生成器导出 JSON Schema；不进入各端构建特性。
+wire-schema = ["dep:schemars"]
 
 git-https = ["git2/https"]
 git-https-vendored-openssl = ["git-https", "git2/vendored-openssl"]
@@ -33,6 +35,9 @@ zstd = "0.13"
 tempfile = "3.8"
 sujian-proof = { path = "../../crates/sujian-proof" }
 once_cell = { version = "1.19", optional = true }
+# Issue #1077：Rust serde DTO 的线路契约唯一来源，供 tools/bridge_codegen 生成 ArkTS。
+# 版本与 apps/sujian_mcp 一致，由主 Cargo.lock 锁定。
+schemars = { version = "1.2.3", optional = true }
 git2 = { version = "0.20.4", default-features = false, features = ["vendored-libgit2"] }
 # #644 评论 5486167472 问题3：直接依赖 libgit2-sys，与 git2 0.20.4 对齐
 #（Cargo.lock 解析到 0.18.5+1.9.4）。启用 `vendored` feature 让 Cargo 复用 git2
@@ -72,3 +77,9 @@ harness = false
 name = "ai_feature"
 path = "tests/ai_feature.rs"
 required-features = ["ai"]
+
+# Issue #1077：宿主机 Schema 导出入口，由 tools/bridge_codegen 调用。
+[[bin]]
+name = "export_wire_schema"
+path = "src/bin/export_wire_schema.rs"
+required-features = ["wire-schema"]

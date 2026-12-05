@@ -1,5 +1,6 @@
 use super::*;
 // WritingStats DTOs
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DateRangeDto {
@@ -7,6 +8,7 @@ pub struct DateRangeDto {
     pub end_date: String,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsSummaryDto {
@@ -23,6 +25,7 @@ pub struct WritingStatsSummaryDto {
     pub days_count: u32,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectStatsRecordDto {
@@ -35,6 +38,7 @@ pub struct ProjectStatsRecordDto {
     pub active_seconds: u64,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectStatsSummaryDto {
@@ -42,6 +46,7 @@ pub struct ProjectStatsSummaryDto {
     pub projects: Vec<ProjectStatsRecordDto>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterStatsRecordDto {
@@ -54,6 +59,7 @@ pub struct ChapterStatsRecordDto {
     pub active_seconds: u64,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterStatsSummaryDto {
@@ -61,6 +67,7 @@ pub struct ChapterStatsSummaryDto {
     pub chapters: Vec<ChapterStatsRecordDto>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceStatsRecordDto {
@@ -76,6 +83,7 @@ pub struct DeviceStatsRecordDto {
     pub sessions_count: u32,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceStatsSummaryDto {
@@ -83,6 +91,7 @@ pub struct DeviceStatsSummaryDto {
     pub devices: Vec<DeviceStatsRecordDto>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeedCurvePointDto {
@@ -92,6 +101,7 @@ pub struct SpeedCurvePointDto {
     pub chars_per_minute: f32,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeedCurveSummaryDto {
@@ -108,6 +118,7 @@ pub struct SpeedCurveSummaryDto {
 /// 停笔超过一个窗口后自然回落到 0。
 ///
 /// 字段与 `writing_stats::store::CurrentWritingSpeed` 一一对应。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CurrentWritingSpeedDto {
@@ -134,6 +145,7 @@ pub struct CurrentWritingSpeedDto {
 /// - `history_scope`：历史口径说明，取 `"localEvents"` / `"syncedDevices"` /
 ///   `"partialSync"`：事件历史来自本机分区与已同步设备分区按 `event_id` 去重的
 ///   合并结果，缺失或同步不完整时如实标注，不宣称为全量。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectWritingLifetimeStatsDto {
@@ -153,6 +165,7 @@ pub struct ProjectWritingLifetimeStatsDto {
 /// - `range`：排行与速度曲线所在的统计口径（本周，周一起始）；
 /// - `today` / `week` / `month`：按 Core 本地业务日历切分的汇总；
 /// - `projects` / `chapters` / `devices` / `speed_curve`：本周范围的排行与曲线。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsDashboardDto {
@@ -176,6 +189,7 @@ pub struct WritingStatsDashboardDto {
 /// - `lifetime`：全应用生涯摘要。
 /// - `period_cards`：近七天 / 近三十天 / 近半年 / 自选区间四张卡，顺序固定。
 /// - `selected`：当前选中时段（可以是生涯或任一预设/自选区间）的汇总、纪录与趋势。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsExplorerDto {
@@ -196,6 +210,7 @@ pub struct WritingStatsExplorerDto {
 ///
 /// 「陪伴」口径与「实际写作」口径分开：`elapsed_calendar_days` 是从首次
 /// 写作到今天（含两端）的自然日历天数，不是 `writing_days`。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsLifetimeDto {
@@ -232,6 +247,7 @@ pub struct WritingStatsLifetimeDto {
 /// `"custom"`。自选区间尚未选择时 `range` 为 null、`has_selection` 为 false、
 /// 数值为 0 / null；其余三张卡 `has_selection` 恒为 true
 /// （没有数据时范围照算：数值为 0、区间日均字数为 0、字/分为 null）。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsPeriodCardDto {
@@ -261,6 +277,7 @@ pub struct WritingStatsPeriodCardDto {
 ///
 /// `preset` 额外允许 `"lifetime"`（生涯逐月趋势）。
 /// `heatmap_days` 与 `range` 同源，不受 `trend` 聚合粒度影响。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsSelectedPeriodDto {
@@ -292,6 +309,7 @@ pub struct WritingStatsSelectedPeriodDto {
 }
 
 /// 单条纪录。没有事实依据时字段为 null，不用 0 冒充纪录。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsRecordDto {
@@ -304,6 +322,7 @@ pub struct WritingStatsRecordDto {
 }
 
 /// 时段纪录集合。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsRecordsDto {
@@ -323,6 +342,7 @@ pub struct WritingStatsRecordsDto {
 }
 
 /// 折线趋势：按业务日期聚合的人工输入字数点列。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsTrendDto {
@@ -334,6 +354,7 @@ pub struct WritingStatsTrendDto {
 
 /// 趋势点。`date` 是聚合桶起始日期：按天为该日、按周为该周周一、
 /// 按月为该月 1 号；`human_typed_chars` 为桶内人工输入字数。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsTrendPointDto {
@@ -349,6 +370,7 @@ pub struct WritingStatsTrendPointDto {
 /// - `status = "future"`：未来日期，尚未到来；
 /// - `intensity` 由 Core 从该年正数日的字数分布分级（0–4），端侧不重算人工字数；
 /// - `human_typed_chars` 保留原值，点格子时显示实际数值（unknown 日期仅在确认为 0 时才画实心 0 档）。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsHeatmapDayDto {
@@ -363,6 +385,7 @@ pub struct WritingStatsHeatmapDayDto {
 }
 
 /// 每日码字日历快照（#956）。一次查询返回指定年份的完整自然日列表。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingStatsHeatmapDto {
@@ -381,6 +404,7 @@ pub struct WritingStatsHeatmapDto {
 /// 历史操作量计数。对象操作与正文码字严格分开：
 /// 创建一条连线只增加 `linkedObjects`，不增加任何字符数；AI 请求输入 /
 /// 模型输出字数来自各自独立的事件，不从对象修改量推断。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionCountsDto {
@@ -405,6 +429,7 @@ pub struct ContributionCountsDto {
     pub ai_direction_operations: u64,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionActorStatsDto {
@@ -414,6 +439,7 @@ pub struct ContributionActorStatsDto {
     pub retained_chars: u64,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionObjectTypeStatsDto {
@@ -422,6 +448,7 @@ pub struct ContributionObjectTypeStatsDto {
     pub retained_chars: u64,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionDayStatsDto {
@@ -429,6 +456,7 @@ pub struct ContributionDayStatsDto {
     pub counts: ContributionCountsDto,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionDeviceStatsDto {
@@ -440,6 +468,7 @@ pub struct ContributionDeviceStatsDto {
 ///
 /// `entrypoint` 取 `"ui"` / `"mcp"` / `"import"` / `"sync"` / `"system"`，
 /// 来自事件记录的真实修改上下文，不从 actor 反推。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionEntrypointStatsDto {
@@ -452,6 +481,7 @@ pub struct ContributionEntrypointStatsDto {
 /// 只有事件本身在发生设备记录了本地小时才进入切片；聚合端不得用查看
 /// 统计的机器时区重算。组内计数口径与 [`ContributionCountsDto`] 相同；
 /// 界面不能用它反推人工码字。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionSliceStatsDto {
@@ -465,6 +495,7 @@ pub struct ContributionSliceStatsDto {
 /// 由落在该业务日的对象贡献事件与独立 AI 请求输入 / 模型输出事件聚合：
 /// 日期、actor、操作数、新增/删除/修改字数都来自事件本身，不把所选区间的
 /// 总量摊到某一天。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionDayActorStatsDto {
@@ -488,6 +519,7 @@ pub struct ContributionDayActorStatsDto {
 /// `total` / `actors` / `objectTypes` / `days` / `dayActors` / `devices`
 /// 是**历史操作量**；`retainedTotalChars` 与各 actor 的 `retainedChars`
 /// 是**当前保留内容来源**。两个口径不能互相回推。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributionStatsDto {
@@ -507,6 +539,7 @@ pub struct ContributionStatsDto {
 }
 
 /// 单张星图的写作统计。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapStatsRecordDto {
@@ -529,6 +562,7 @@ pub struct StarMapStatsRecordDto {
 }
 
 /// 星图整体统计；全局汇总与作品内统计共用此结构。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapStatsSummaryDto {
@@ -554,6 +588,7 @@ pub struct StarMapStatsSummaryDto {
 /// 平台端只负责用单调时钟测出 `start_at_ms..end_at_ms` 的真实前台片段；
 /// `device_id`、`device_class`、`local_date` 由 Core 从本机设备信息补齐，
 /// 不接受端侧伪造。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingActivitySegmentInputDto {

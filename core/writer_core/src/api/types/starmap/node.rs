@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNodeDto {
@@ -84,6 +85,7 @@ impl TryFrom<StarMapNodeDto> for crate::starmap::types::StarMapNode {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNodeContentDto {
@@ -213,6 +215,7 @@ impl TryFrom<StarMapNodeContentDto> for crate::starmap::semantic::StarMapNodeCon
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNodePatchDto {
@@ -268,6 +271,7 @@ impl TryFrom<StarMapNodePatchDto> for crate::starmap::types::StarMapNodePatch {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 
 pub enum StarMapNodeKindDto {
@@ -326,6 +330,7 @@ impl From<StarMapNodeKindDto> for crate::starmap::types::StarMapNodeKind {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNodePatchInputDto {

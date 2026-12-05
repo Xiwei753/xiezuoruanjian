@@ -18,6 +18,7 @@
 /// 注意：DTO 层 GitHub 变体不门控 `#[cfg(feature = "github-api")]`，因为
 /// UniFFI UDL 生成的代码要求该变体在所有 feature 下都存在。仅与内部
 /// `ProviderConfig` 的双向转换 impl 在 github-api feature 下提供。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ProviderConfigDto {
@@ -100,6 +101,7 @@ impl From<ProviderConfigDto> for Option<crate::sync::provider::ProviderConfig> {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncConfigDto {
@@ -153,6 +155,7 @@ impl From<SyncConfigDto> for crate::sync::SyncConfig {
 }
 
 /// Provider 密钥 DTO — provider-neutral 强类型枚举。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ProviderSecretsDto {
@@ -194,6 +197,7 @@ impl From<ProviderSecretsDto> for crate::sync::provider::ProviderSecrets {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSecretsDto {
@@ -216,6 +220,7 @@ impl From<SyncSecretsDto> for crate::sync::SyncSecrets {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStateDto {
@@ -246,6 +251,7 @@ fn default_conflict_kind() -> String {
     "both_changed".to_string()
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncConflictDto {
@@ -334,6 +340,7 @@ impl From<SyncStateDto> for crate::sync::SyncState {
 /// - `local_content`：当前本地正文。
 /// - `remote_content`：`BothChanged` 时返回保存的远端 snapshot 正文；`RemoteDeleted` 时为 `None`。
 /// - `remote_deleted`：`RemoteDeleted` 时为 `true`，不伪造空字符串为远端正文。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncConflictPreviewDto {
@@ -348,6 +355,7 @@ pub struct SyncConflictPreviewDto {
     pub remote_deleted: bool,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncDiagnosticsResultDto {
@@ -393,6 +401,7 @@ impl From<crate::sync::SyncDiagnosticsResult> for SyncDiagnosticsResultDto {
 ///   平台端 i18n 层根据此代码映射用户可见提示
 /// - `block_message_key`：阻塞原因的 i18n key（备选，当 reason_code 不够描述时使用）
 /// - `message_args`：i18n 模板参数（如同步进度百分比）
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncCapabilityDto {
@@ -402,6 +411,7 @@ pub struct SyncCapabilityDto {
     pub message_args: std::collections::HashMap<String, String>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncOperationCountsDto {
@@ -418,6 +428,7 @@ pub struct SyncOperationCountsDto {
 }
 
 /// 当前正在处理的同步 target — 诊断用，让导出包能知道同步卡在哪个 target。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncCurrentTargetDto {
@@ -435,6 +446,7 @@ pub struct SyncCurrentTargetDto {
 /// - `summary_key`：完成摘要 i18n key（如 `"sync_completed"` / `"sync_completed_with_conflicts"`）
 /// - `current_target`：当前正在处理的 target（诊断用，运行中才有值）
 /// - `finished_targets` / `total_targets`：target 进度计数
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncOperationStateDto {
@@ -469,6 +481,7 @@ fn default_target_kind_project() -> String {
 ///   `project_id` / `project_title` 为真实作品信息。
 /// - `"app"`：App target（星图等应用级数据），root = `app_data_root`，
 ///   `project_id` / `project_title` 为空字符串（App target 不属于任何作品）。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AllSyncConflictEntryDto {
@@ -486,6 +499,7 @@ pub struct AllSyncConflictEntryDto {
     pub target_kind: String,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncPlanDto {
@@ -510,6 +524,7 @@ impl From<crate::sync::SyncPlan> for SyncPlanDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncResultDto {
@@ -638,6 +653,7 @@ pub(crate) fn sync_status_from_wire(s: &str) -> crate::sync::SyncStatus {
 ///
 /// 线格式 camelCase：这些 DTO 只经 Harmony FFI 的 JSON 通道消费，
 /// 与仓库其它 DTO 同一命名约定，平台端不得自行发明字段名。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetSyncResultDto {
@@ -648,6 +664,7 @@ pub struct TargetSyncResultDto {
 }
 
 /// 单个 target 的 dry-run 计划 DTO。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetSyncPlanDto {
@@ -661,6 +678,7 @@ pub struct TargetSyncPlanDto {
 ///
 /// 平台端用它决定是否需要重载编辑器：`contentChanged=false` 的章节不重载；
 /// 同一章节仍有未保存编辑时进入冲突/协调流程，而不是用旧快照覆盖。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterChangeReceiptDto {
@@ -690,6 +708,7 @@ impl From<crate::chapter::ChapterChangeReceipt> for ChapterChangeReceiptDto {
 }
 
 /// 全量同步聚合结果 DTO。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FullSyncResultDto {
@@ -791,6 +810,7 @@ impl From<crate::sync::types::TargetSyncResult> for TargetSyncResultDto {
 }
 
 /// 全量同步 dry-run 聚合结果 DTO。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FullSyncDryRunResultDto {
@@ -829,6 +849,7 @@ impl From<crate::sync::types::TargetSyncPlan> for TargetSyncPlanDto {
 }
 
 /// 全量同步诊断结果 DTO。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct FullSyncDiagnosticsResultDto {
     pub diagnostics: SyncDiagnosticsResultDto,
@@ -846,6 +867,7 @@ impl From<crate::sync::types::FullSyncDiagnosticsResult> for FullSyncDiagnostics
 ///
 /// 与 `crate::sync::full_sync_state::FullSyncState` 对齐。overall_status 用线格式字符串
 /// （与 `FullSyncResultDto.overall_status` 同一映射），last_*_time 为 Unix 秒。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct FullSyncStateDto {
     pub overall_status: String,
@@ -866,6 +888,7 @@ impl From<crate::sync::full_sync_state::FullSyncState> for FullSyncStateDto {
 }
 
 /// 最近一次完整同步报告 DTO。路径仅为相对路径或远端组路径，detail 已脱敏。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct FullSyncReportDto {
     pub attempted_at: i64,
@@ -875,6 +898,7 @@ pub struct FullSyncReportDto {
     pub failures: Vec<FullSyncReportFailureDto>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct FullSyncReportFailureDto {
     pub target_kind: String,
@@ -919,6 +943,7 @@ impl From<crate::sync::full_sync_state::FullSyncReport> for FullSyncReportDto {
 /// - `"migrated"`：迁移成功，`config` / `secrets` 字段填充
 /// - `"needs_reconfigure"`：多项目冲突，`reason` 字段填充
 /// - `"no_legacy_config"`：没找到任何旧配置
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct LegacyMigrationOutcomeDto {
     pub outcome_kind: String,
@@ -972,6 +997,7 @@ impl From<crate::storage::migration::LegacyMigrationOutcome> for LegacyMigration
 /// - `source = "project:<id>"`：旧作品级 profile；`project_id` 应为 Some(id)
 /// - `active_generation = Some(n)`：精确读取 `sync_token_<base>_g{n}`
 /// - `active_generation = None`：回退 base key / 文件
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct LegacyProfileMetadataDto {
     pub source: String,

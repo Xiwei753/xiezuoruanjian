@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Harmony DTO 契约检查（Issue #753 评论 5809590165）。
 
-Rust Core 的 serde DTO 是唯一数据结构，Harmony FFI 只负责搬运。本工具把
-"ArkTS 端字段名/层级/可空性必须跟 Core DTO 对齐" 变成可执行检查，避免再次
-出现第二套手写字段表：
+Rust Core 的 serde DTO 是唯一数据结构，Harmony FFI 只负责搬运。Issue #1077
+之后，`corebridge/dto/*.ets` 的线路接口与 `CoreWireDecoders` 的领域 decoder 由
+`tools/bridge_codegen` 从 Rust Schema 生成，生成块的字段漂移由生成器 `--check`
+守卫；本工具改为校验：
+
+- 块外手写的 ArkTS 接口/decoder（`INTERFACE_MAP`/`DECODER_MAP`，当前为空）；
+- `corebridge` 内所有命名 import 都能解析到目标 `.ets` 的导出。
+
+以下规则仍保留给未来手写 DTO：
 
 1. dto-field-drift        ArkTS interface 字段集合必须与对应 Core DTO 的
                           serde 线格式字段集合完全一致（多一个、少一个都报）。
@@ -43,130 +49,30 @@ ARKTS_DTO_DIR = "apps/harmony/entry/src/main/ets/corebridge/dto"
 ARKTS_DECODER_FILE = "apps/harmony/entry/src/main/ets/corebridge/codec/CoreWireDecoders.ets"
 
 # ArkTS interface -> Core Rust DTO
-INTERFACE_MAP: dict[str, tuple[str, str]] = {
-    # (arkts 文件名, interface 名) -> Rust DTO 名
-    "SettingsDtos.ets:LocalSettings": "LocalSettingsDto",
-    "SettingsDtos.ets:SyncableSettings": "SyncableSettingsDto",
-    "SettingsDtos.ets:ThemeColorSchemeDto": "ThemeColorSchemeDto",
-    "SettingsDtos.ets:BuiltinThemeDto": "BuiltinThemeDto",
-    "ProjectDtos.ets:Project": "ProjectDto",
-    "ProjectDtos.ets:ProjectSummary": "ProjectSummaryDto",
-    "ProjectDtos.ets:ProjectStats": "ProjectStatsDto",
-    "ProjectDtos.ets:Volume": "VolumeDto",
-    "ProjectDtos.ets:ChapterMeta": "ChapterMetaDto",
-    "ProjectDtos.ets:ChapterContent": "ChapterContentDto",
-    "ProjectDtos.ets:ChapterSaveReceipt": "ChapterSaveReceiptDto",
-    "ProjectDtos.ets:ProjectTree": "ProjectWorkspaceSnapshotDto",
-    "ProjectDtos.ets:VolumeTree": "VolumeWithChaptersDto",
-    "ProjectDtos.ets:DateRange": "DateRangeDto",
-    "ProjectDtos.ets:WritingStats": "WritingStatsSummaryDto",
-    "ResultEnvelope.ets:RecentEdit": "RecentEditDto",
-    "ResultEnvelope.ets:AppSummary": "AppStateSummaryDto",
-    "SyncDtos.ets:ProviderConfig": "ProviderConfigDto",
-    "SyncDtos.ets:SyncConfig": "SyncConfigDto",
-    "SyncDtos.ets:SyncState": "SyncStateDto",
-    "SyncDtos.ets:FullSyncState": "FullSyncStateDto",
-    "SyncDtos.ets:AllSyncConflictEntry": "AllSyncConflictEntryDto",
-    "SyncDtos.ets:SyncConflictPreview": "SyncConflictPreviewDto",
-    "SyncDtos.ets:SyncConflict": "SyncConflictDto",
-    "SyncDtos.ets:SyncResult": "SyncResultDto",
-    "SyncDtos.ets:SyncDiagnosticsResult": "SyncDiagnosticsResultDto",
-    "SyncDtos.ets:SyncPlan": "SyncPlanDto",
-    "SyncDtos.ets:FullSyncResult": "FullSyncResultDto",
-    "SyncDtos.ets:FullSyncTargetResult": "TargetSyncResultDto",
-    "SyncDtos.ets:FullSyncTargetPlan": "TargetSyncPlanDto",
-    "SyncDtos.ets:FullSyncDryRunResult": "FullSyncDryRunResultDto",
-    "SyncDtos.ets:FullSyncDiagnosticsResult": "FullSyncDiagnosticsResultDto",
-    "StarMapDtos.ets:StarMapNodeContent": "StarMapNodeContentDto",
-    "StarMapDtos.ets:StarMapAnchorTarget": "StarMapAnchorTargetDto",
-    "StarMapDtos.ets:StarMapAnchor": "StarMapAnchorDto",
-    "StarMapDtos.ets:StarMapPathSegment": "StarMapPathSegmentDto",
-    "StarMapDtos.ets:StarMapTargetDetail": "StarMapTargetDetailDto",
-    "StarMapDtos.ets:StarMapTargetPath": "StarMapTargetPathDto",
-    "StarMapDtos.ets:StarMapPortal": "StarMapPortalDto",
-    "StarMapDtos.ets:StarMapPoint": "StarMapPointDto",
-    "StarMapDtos.ets:StarMapNodeStyle": "StarMapNodeStyleDto",
-    "StarMapDtos.ets:StarMapProvenance": "StarMapProvenanceDto",
-    "StarMapDtos.ets:StarMapNode": "StarMapNodeDto",
-    "StarMapDtos.ets:StarMapEdge": "StarMapEdgeDto",
-    "StarMapDtos.ets:StarMapEmbed": "StarMapEmbedDto",
-    "StarMapDtos.ets:StarMapLink": "StarMapLinkDto",
-    "StarMapDtos.ets:StarMapGraph": "StarMapGraphDto",
-    "StarMapDtos.ets:StarMapMeta": "StarMapMetaDto",
-    "EditorDtos.ets:OffsetMapEntry": "OffsetMapEntryDto",
-    "EditorDtos.ets:OffsetMap": "OffsetMapDto",
-    "EditorDtos.ets:DisplayPatch": "DisplayPatchDto",
-    "EditorDtos.ets:CompositionSession": "CompositionSessionDto",
-    "EditorDtos.ets:EditorCompositionState": "EditorCompositionStateDto",
-    "EditorDtos.ets:EditorContentDelta": "EditorContentDeltaDto",
-    "EditorDtos.ets:EditorEditResult": "EditorEditResultDto",
-    "EditorDtos.ets:EditorSessionSnapshot": "EditorSessionSnapshotDto",
-    # 入参 DTO（ArkTS → Core）：登记进 INTERFACE_MAP 校验字段不漂移，
-    # 但没有 decoder —— Core 不回传它，所以不登记进 DECODER_MAP。
-    "EditorDtos.ets:EditorChangeStatsInput": "EditorChangeStatsInputDto",
-}
+# Issue #1077：corebridge/dto/*.ets 的线路接口与 CoreWireDecoders 的领域 decoder
+# 已经由 tools/bridge_codegen 从 Rust serde DTO 的 JSON Schema 生成。字段/可空性
+# 漂移由生成器 `--check` 守卫（生成块与 Rust 契约同源），不再在 Python 里维护
+# 第二张接口/decoder 对照表。这里保留手写映射的扩展位；当前没有需要逐字段校验的
+# 手写线路 DTO（平台输入/错误码不是 Core 线路类型）。
+INTERFACE_MAP: dict[str, tuple[str, str]] = {}
 
 # CoreWireDecoders 里的 decoder 函数 -> Core Rust DTO
-DECODER_MAP: dict[str, str] = {
-    "decodeLocalSettings": "LocalSettingsDto",
-    "decodeSyncableSettings": "SyncableSettingsDto",
-    "decodeThemeColorScheme": "ThemeColorSchemeDto",
-    "decodeBuiltinTheme": "BuiltinThemeDto",
-    "decodeProject": "ProjectDto",
-    "decodeProjectSummary": "ProjectSummaryDto",
-    "decodeProjectStats": "ProjectStatsDto",
-    "decodeVolume": "VolumeDto",
-    "decodeChapterMeta": "ChapterMetaDto",
-    "decodeChapterContent": "ChapterContentDto",
-    "decodeChapterSaveReceipt": "ChapterSaveReceiptDto",
-    "decodeProjectTree": "ProjectWorkspaceSnapshotDto",
-    "decodeWritingStats": "WritingStatsSummaryDto",
-    "decodeSpeedCurvePoint": "SpeedCurvePointDto",
-    "decodeSpeedCurve": "SpeedCurveSummaryDto",
-    "decodeCurrentWritingSpeed": "CurrentWritingSpeedDto",
-    "decodeRecentEdit": "RecentEditDto",
-    "decodeAppSummary": "AppStateSummaryDto",
-    "decodeStarMapNodeContent": "StarMapNodeContentDto",
-    "decodeStarMapAnchorTarget": "StarMapAnchorTargetDto",
-    "decodeStarMapAnchor": "StarMapAnchorDto",
-    "decodeStarMapPortal": "StarMapPortalDto",
-    "decodeStarMapProvenance": "StarMapProvenanceDto",
-    "decodeStarMapNode": "StarMapNodeDto",
-    "decodeStarMapEdge": "StarMapEdgeDto",
-    "decodeStarMapEmbed": "StarMapEmbedDto",
-    "decodeStarMapPathSegment": "StarMapPathSegmentDto",
-    "decodeStarMapTargetDetail": "StarMapTargetDetailDto",
-    "decodeStarMapTargetPath": "StarMapTargetPathDto",
-    "decodeStarMapLink": "StarMapLinkDto",
-    "decodeStarMapGraph": "StarMapGraphDto",
-    "decodeStarMapMeta": "StarMapMetaDto",
-    "decodeCreateStarmapChildEmbedResult": "CreateStarMapChildEmbedResultDto",
-    "decodeProviderConfig": "ProviderConfigDto",
-    "decodeProviderSecrets": "ProviderSecretsDto",
-    "decodeSyncSecrets": "SyncSecretsDto",
-    "decodeSyncConfig": "SyncConfigDto",
-    "decodeSyncState": "SyncStateDto",
-    "decodeFullSyncState": "FullSyncStateDto",
-    "decodeAllSyncConflictEntry": "AllSyncConflictEntryDto",
-    "decodeSyncConflictPreview": "SyncConflictPreviewDto",
-    "decodeSyncConflict": "SyncConflictDto",
-    "decodeSyncResult": "SyncResultDto",
-    "decodeSyncPlan": "SyncPlanDto",
-    "decodeFullSyncTargetResult": "TargetSyncResultDto",
-    "decodeFullSyncTargetPlan": "TargetSyncPlanDto",
-    "decodeFullSyncResult": "FullSyncResultDto",
-    "decodeFullSyncDryRunResult": "FullSyncDryRunResultDto",
-    "decodeSyncDiagnosticsResult": "SyncDiagnosticsResultDto",
-    "decodeFullSyncDiagnosticsResult": "FullSyncDiagnosticsResultDto",
-    "decodeEditorContentDelta": "EditorContentDeltaDto",
-    "decodeDisplayPatch": "DisplayPatchDto",
-    "decodeCompositionSession": "CompositionSessionDto",
-    "decodeEditorCompositionState": "EditorCompositionStateDto",
-    "decodeOffsetMapEntry": "OffsetMapEntryDto",
-    "decodeOffsetMap": "OffsetMapDto",
-    "decodeEditorSessionSnapshot": "EditorSessionSnapshotDto",
-    "decodeEditorEditResult": "EditorEditResultDto",
-}
+DECODER_MAP: dict[str, str] = {}
+
+# 生成块标记：由 bridge_codegen 维护，Python 只校验块外的手写内容。
+GENERATED_START = "// <wire-generated>"
+GENERATED_END = "// </wire-generated>"
+
+
+def strip_generated_block(text: str) -> str:
+    start = text.find(GENERATED_START)
+    if start < 0:
+        return text
+    end = text.find(GENERATED_END, start)
+    if end < 0:
+        return text
+    return text[:start] + text[end + len(GENERATED_END):]
+
 
 
 @dataclass(frozen=True)
@@ -427,9 +333,11 @@ def parse_arkts_interfaces(root: Path) -> dict[str, list[ArktsField]]:
     if not base.exists():
         return interfaces
     for path in sorted(base.glob("*.ets")):
-        for name, fields in parse_arkts_interfaces_from_text(
-            path.read_text(encoding="utf-8")
-        ).items():
+        text = path.read_text(encoding="utf-8")
+        if GENERATED_START in text:
+            # 生成接口由 bridge_codegen --check 对 Rust Schema 校验。
+            continue
+        for name, fields in parse_arkts_interfaces_from_text(text).items():
             interfaces[f"{path.name}:{name}"] = fields
     return interfaces
 
@@ -483,7 +391,9 @@ def parse_decoders(root: Path) -> dict[str, Decoder]:
     path = root / ARKTS_DECODER_FILE
     if not path.exists():
         return {}
-    return parse_decoders_from_text(path.read_text(encoding="utf-8"))
+    return parse_decoders_from_text(
+        strip_generated_block(path.read_text(encoding="utf-8"))
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -638,7 +548,14 @@ def check_sources(
             continue
         if decoder_name.startswith("decode") and decoder_name not in (
             "decodeArray",
-            "decodeThemeColorScheme",
+            # Issue #1077：生成 decoder 之外的显式业务适配；字段访问有单测覆盖，
+            # 且它们读取的旧字段名/归一化语义不在 Rust Schema 里。
+            "decodeAnnotationObjectRef",
+            "decodeAnnotationTarget",
+            "decodeProviderConfig",
+            "decodeProviderSecrets",
+            "decodeStarMapAssetScope",
+            "decodeStarMapNode",
         ):
             findings.append(
                 Finding(

@@ -1,30 +1,8 @@
 import nativeModule from 'libwriter_core.so'
-import { ResultEnvelope, ChangedEntity } from '../dto/ResultEnvelope'
-import { DecodeResult } from '../codec/CoreWireDecoders'
+import { ResultEnvelope, ChangedEntity, WireEnvelope, ChapterLocation } from '../dto/ResultEnvelope'
+import { DecodeResult } from '../codec/WireDecodeSupport'
+import { decodeChangedEntity, decodeChapterLocation } from '../codec/CoreWireDecoders'
 import { NativeCoreExports } from './NativeCoreExports.generated'
-
-// Core `core/writer_core/src/api/envelope.rs` 的 ResultEnvelope 实际发出的 JSON 字段。
-// Core 使用 camelCase 序列化，包含 messageKey/messageArgs/rawError/warnings/changedPaths/changedEntities。
-interface NativeJsonEnvelope {
-  success: boolean
-  data?: Object
-  errorCode?: string
-  userMessage?: string
-  messageKey?: string
-  messageArgs?: Record<string, string>
-  rawError?: string
-  diagnosticOperationId?: string
-  failureStage?: string
-  failureCategory?: string
-  warnings?: string[]
-  changedPaths?: string[]
-  changedEntities?: Object[]
-}
-
-interface ChapterLocationResult {
-  projectId: string
-  volumeId: string
-}
 
 // Issue #1073：resolveChapterLocation 不再把失败原因吞成 null。
 // 保留最后一次解析失败的真实原因（errorCode/messageKey/rawError），
@@ -33,11 +11,6 @@ export interface ChapterLocationFailure {
   errorCode: string
   messageKey: string
   rawError: string
-}
-
-interface VolumeLocationResult {
-  projectId: string
-  volumeId: string
 }
 
 /**
@@ -83,28 +56,31 @@ export class NativeCoreModule {
    */
   parseRawEnvelope(jsonStr: string): ResultEnvelope<Object> {
     try {
-      const obj: NativeJsonEnvelope = JSON.parse(jsonStr) as NativeJsonEnvelope
+      // Issue #1077：线路信封字段由 Rust `WireResultEnvelopeDto` 生成，
+      // 这里只做一次「线路 → 本地 UI 形态」适配（messageArgs Map、userMessage）。
+      const obj: WireEnvelope = JSON.parse(jsonStr) as WireEnvelope
+      const changedEntities: ChangedEntity[] = []
+      const rawEntities: ChangedEntity[] = obj.changedEntities ?? []
+      for (let i = 0; i < rawEntities.length; i++) {
+        const decoded: DecodeResult<ChangedEntity> = decodeChangedEntity(rawEntities[i])
+        if (!decoded.ok || decoded.value === undefined) {
+          return this.schemaMismatch<Object>(`changedEntities[${i}]: ${decoded.error ?? 'decode failed'}`)
+        }
+        changedEntities.push(decoded.value)
+      }
       const result: ResultEnvelope<Object> = {
         success: obj.success,
         data: obj.data,
-        errorCode: obj.errorCode as string | undefined,
-        userMessage: obj.userMessage,
-        messageKey: obj.messageKey,
+        errorCode: obj.errorCode ?? undefined,
+        messageKey: obj.messageKey ?? undefined,
         messageArgs: obj.messageArgs ? new Map(Object.entries(obj.messageArgs)) : undefined,
-        rawError: obj.rawError,
-        diagnosticOperationId: obj.diagnosticOperationId,
-        failureStage: obj.failureStage,
-        failureCategory: obj.failureCategory,
+        rawError: obj.rawError ?? undefined,
+        diagnosticOperationId: obj.diagnosticOperationId ?? undefined,
+        failureStage: obj.failureStage ?? undefined,
+        failureCategory: obj.failureCategory ?? undefined,
         warnings: obj.warnings,
         changedPaths: obj.changedPaths,
-        changedEntities: obj.changedEntities?.map((e: Object): ChangedEntity => {
-          const entity = e as Record<string, Object>
-          const changed: ChangedEntity = {
-            entityType: entity['entityType'] as string,
-            entityId: entity['entityId'] as string | undefined
-          }
-          return changed
-        })
+        changedEntities: changedEntities
       }
       return result
     } catch (e) {
@@ -216,7 +192,7 @@ export class NativeCoreModule {
     return result
   }
 
-  async resolveChapterLocation(chapterId: string): Promise<ChapterLocationResult | null> {
+  async resolveChapterLocation(chapterId: string): Promise<ChapterLocation | null> {
     this.lastChapterLocationFailure = null
     try {
       const jsonStr: string = this.getNativeModule().nativeResolveChapterLocation(chapterId)
@@ -240,21 +216,15 @@ export class NativeCoreModule {
         this.lastChapterLocationFailure = missingData
         return null
       }
-      const data = raw.data as Record<string, Object>
-      const projectId: Object | undefined = data['projectId']
-      const volumeId: Object | undefined = data['volumeId']
-      if (typeof projectId === 'string' && typeof volumeId === 'string') {
-        const loc: ChapterLocationResult = {
-          projectId: projectId,
-          volumeId: volumeId
-        }
-        return loc
+      const decoded: DecodeResult<ChapterLocation> = decodeChapterLocation(raw.data)
+      if (decoded.ok && decoded.value !== undefined) {
+        return decoded.value
       }
-      // envelope 成功但缺 projectId/volumeId：契约不符，同样不能当成"章节不存在"。
+      // envelope 成功但 data 不符：契约不符，同样不能当成"章节不存在"。
       const mismatch: ChapterLocationFailure = {
         errorCode: 'SCHEMA_MISMATCH',
         messageKey: '',
-        rawError: 'resolveChapterLocation: projectId/volumeId missing in data'
+        rawError: `resolveChapterLocation: ${decoded.error ?? 'data decode failed'}`
       }
       this.lastChapterLocationFailure = mismatch
       return null
@@ -279,10 +249,9 @@ export class NativeCoreModule {
       const jsonStr: string = this.getNativeModule().nativeResolveVolumeLocation(volumeId)
       const raw = this.parseRawEnvelope(jsonStr)
       if (raw.success && raw.data !== undefined && raw.data !== null) {
-        const data = raw.data as Record<string, Object>
-        const projectId: Object | undefined = data['projectId']
-        if (typeof projectId === 'string') {
-          return projectId
+        const decoded = decodeVolumeLocation(raw.data)
+        if (decoded.ok && decoded.value !== undefined) {
+          return decoded.value.projectId
         }
       }
       return null

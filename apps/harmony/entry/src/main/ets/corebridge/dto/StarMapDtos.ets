@@ -1,164 +1,362 @@
-// ─── StarMap DTOs ───
-// Issue #753：字段与 Core api/types/starmap/*.rs 的 DTO 一字不差对齐。
-// Core DTO 是唯一数据结构，Harmony FFI 只负责搬运。
+// 星图线路 DTO
 //
-// 线格式约定（已逐个核对 Core 源码）：
-// - 所有 struct 都是 `#[serde(rename_all = "camelCase")]`。
-// - starmap DTO 里没有任何 `skip_serializing_if`，因此 Rust `Option<T>` 字段
-//   一定以 `"k":null` 出现 → ArkTS 写成 `T | null`，不写成可选属性。
-// - 所有 enum 都没有 `rename_all` → 线格式是 Rust 变体名原样（PascalCase）。
-// - 判别式对象（content / anchorTarget / endpoint / targetDetail / pathSegment）
-//   是普通 struct，字段 `#[serde(rename = "type")]`，值与 Core 里手写的字符串一致。
+// Issue #1077：本文件的线路类型由 core/writer_core 的 Rust serde DTO 通过
+// tools/bridge_codegen 生成（Schemars 序列化契约）。新增/修改字段只改 Rust DTO，
+// 然后运行：
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+// 生成块之外只保留平台本地语义（UI 输入类型、错误码、Map 适配等）。
 
-// ─── 节点 ───
+// <wire-generated>
+// 本块由 tools/bridge_codegen 从 Rust serde DTO 的 Schemars 序列化契约生成。
+// 不要手改字段：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
 
-// StarMapNodeKindDto
-export type NodeType = 'Character' | 'Event' | 'Location' | 'Item' | 'Concept' | 'Theme' | 'Note'
-  | 'Organization' | 'Timeline' | 'Plot' | 'Foreshadowing' | 'Chapter' | 'Custom'
-
-// StarMapAnchorRoleDto
 export type AnchorRole = 'Source' | 'Destination' | 'Reference' | 'Custom'
 
-// StarMapSourceKindDto
-export type SourceKind = 'Human' | 'Import' | 'Plugin' | 'Ai' | 'System' | 'Unknown'
 
-// StarMapReviewStatusDto
+export interface CreateStarmapChildEmbedResult {
+  embed: StarMapEmbed
+  pending: boolean
+  starmap: StarMapMeta
+}
+
+
+export type EdgeKind = 'Contains' | 'References' | 'AppearsIn' | 'Causes' | 'RelatedTo' | 'LocatedAt' | 'CharacterRelation' | 'Timeline' | 'Foreshadows' | 'Resolves' | 'DependsOn' | 'ConflictsWith' | 'Custom'
+
+
+export type NodeType = 'Character' | 'Event' | 'Location' | 'Item' | 'Concept' | 'Theme' | 'Note' | 'Organization' | 'Timeline' | 'Plot' | 'Foreshadowing' | 'Chapter' | 'Custom'
+
+
 export type ReviewStatus = 'Accepted' | 'Draft' | 'NeedsReview' | 'Rejected' | 'Unknown'
 
-// StarMapNodeContentDto
-export interface StarMapNodeContent {
-  type: string  // "empty" | "inline" | "chapterRef" | "entityRef"
-  summary: string | null
-  body: string | null
-  projectId: string | null
-  volumeId: string | null
-  chapterId: string | null
-  rangeStart: number | null
-  rangeEnd: number | null
-  entityType: string | null
-  entityId: string | null
-}
 
-// StarMapAnchorTargetDto
-export interface StarMapAnchorTarget {
-  type: string  // "chapterRange" | "project" | "volume" | "chapter" | "character" | "item"
-                // | "location" | "event" | "starmap" | "custom"
-  projectId: string | null
-  volumeId: string | null
-  chapterId: string | null
-  rangeStart: number | null
-  rangeEnd: number | null
-  entityId: string | null
-  entityType: string | null
-  starmapId: string | null
-  payload: string | null  // JSON 字符串，非对象
-}
+export type SourceKind = 'Human' | 'Import' | 'Plugin' | 'Ai' | 'System' | 'Unknown'
 
-// StarMapAnchorDto
+
 export interface StarMapAnchor {
   anchorId: string
-  target: StarMapAnchorTarget
   label: string | null
   role: AnchorRole
+  target: StarMapAnchorTarget
 }
 
-// StarMapPathSegmentDto
+
+export interface StarMapAnchorTarget {
+  chapterId: string | null
+  entityId: string | null
+  entityType: string | null
+  payload: string | null
+  projectId: string | null
+  rangeEnd: number | null
+  rangeStart: number | null
+  starmapId: string | null
+  type: string
+  volumeId: string | null
+}
+
+
+export type StarMapAssetKind = 'node' | 'starMap'
+
+
+export interface StarMapAssetRef {
+  assetId: string
+  kind: StarMapAssetKind
+}
+
+
+export interface StarMapAssetReference {
+  instanceId: string
+  projectId: string | null
+  starmapId: string
+  target: StarMapAssetRef
+}
+
+
+export interface StarMapAssetScope {
+  kind: 'global' | 'project'
+  projectId?: string | null
+}
+
+
+export interface StarMapCrossLayerConnectionPlan {
+  from: StarMapTargetPath
+  hostSegments: StarMapPathSegment[]
+  hostStarmapId: string
+  to: StarMapTargetPath
+}
+
+
+export interface StarMapEdge {
+  createdAt: number
+  from: StarMapTargetPath
+  id: string
+  kind: EdgeKind
+  label: string | null
+  payload: string | null
+  to: StarMapTargetPath
+  updatedAt: number
+}
+
+
+export interface StarMapEdgePatch {
+  from?: StarMapTargetPath | null
+  kind?: EdgeKind | null
+  label?: string | null
+  payload?: string | null
+  to?: StarMapTargetPath | null
+}
+
+
+export interface StarMapEdgePatchInput {
+  clearLabel: boolean
+  clearPayload: boolean
+  from?: StarMapTargetPath | null
+  kind?: EdgeKind | null
+  label?: string | null
+  payload?: string | null
+  to?: StarMapTargetPath | null
+}
+
+
+export interface StarMapEmbed {
+  createdAt: number
+  hostPath: StarMapTargetPath
+  instanceId: string
+  label: string | null
+  position: StarMapPoint
+  provenance: StarMapProvenance
+  targetStarmapId: string
+  updatedAt: number
+}
+
+
+export interface StarMapEmbedPatch {
+  hostPath?: StarMapTargetPath | null
+  label?: string | null
+  position?: StarMapPoint | null
+  trajectory?: StarMapNodeTrajectorySample[]
+}
+
+
+export interface StarMapEmbedPatchInput {
+  clearLabel?: boolean
+  hostPath?: StarMapTargetPath | null
+  label?: string | null
+  position?: StarMapPoint | null
+}
+
+
+export interface StarMapGraph {
+  assetBindings: StarMapNodeAssetBinding[]
+  edges: StarMapEdge[]
+  embeds: StarMapEmbed[]
+  links: StarMapLink[]
+  nodes: StarMapNode[]
+  packageRevision: number
+  schemaVersion: number
+  starmapId: string
+}
+
+
+export interface StarMapLibraryEntry {
+  createdAt: number
+  deletedAt?: number
+  entryId: string
+  parentFolderId: string | null
+  scope: StarMapAssetScope
+  target: StarMapAssetRef
+  updatedAt: number
+}
+
+
+export interface StarMapLibraryEntryView {
+  entry: StarMapLibraryEntry
+  title: string
+}
+
+
+export interface StarMapLibraryFolder {
+  createdAt: number
+  deletedAt?: number
+  folderId: string
+  name: string
+  parentFolderId: string | null
+  scope: StarMapAssetScope
+  updatedAt: number
+}
+
+
+export interface StarMapLibraryView {
+  entries: StarMapLibraryEntryView[]
+  folders: StarMapLibraryFolder[]
+  scope: StarMapAssetScope
+}
+
+
+export interface StarMapLink {
+  createdAt: number
+  label: string | null
+  linkId: string
+  source: StarMapTargetPath
+  target: StarMapTargetPath
+  updatedAt: number
+}
+
+
+export interface StarMapLinkPatch {
+  label?: string | null
+  source?: StarMapTargetPath | null
+  target?: StarMapTargetPath | null
+}
+
+
+export interface StarMapLinkPatchInput {
+  clearLabel: boolean
+  label?: string | null
+  source?: StarMapTargetPath | null
+  target?: StarMapTargetPath | null
+}
+
+
+export interface StarMapMeta {
+  accentColor: string
+  createdAt: number
+  description: string
+  projectId: string | null
+  starmapId: string
+  title: string
+  updatedAt: number
+}
+
+
+export interface StarMapNode {
+  anchors: StarMapAnchor[]
+  assetId: string
+  content: StarMapNodeContent
+  createdAt: number
+  definitionRevision: number
+  id: string
+  kind: NodeType
+  payload: string | null
+  portal: StarMapPortal | null
+  position: StarMapPoint
+  provenance: StarMapProvenance
+  style: StarMapNodeStyle
+  title: string
+  updatedAt: number
+}
+
+
+export interface StarMapNodeAssetBinding {
+  assetId: string
+  instanceId: string
+}
+
+
+export interface StarMapNodeContent {
+  body: string | null
+  chapterId: string | null
+  entityId: string | null
+  entityType: string | null
+  projectId: string | null
+  rangeEnd: number | null
+  rangeStart: number | null
+  summary: string | null
+  type: string
+  volumeId: string | null
+}
+
+
+export interface StarMapNodePatchInput {
+  anchors?: StarMapAnchor[] | null
+  clearPayload?: boolean
+  clearPortal?: boolean
+  content?: StarMapNodeContent | null
+  expectedDefinitionRevision?: number | null
+  kind?: NodeType | null
+  payload?: string | null
+  portal?: StarMapPortal | null
+  position?: StarMapPoint | null
+  provenance?: StarMapProvenance | null
+  style?: StarMapNodeStyle | null
+  title?: string | null
+}
+
+
+export interface StarMapNodeStyle {
+  fillColor: string | null
+}
+
+
+export interface StarMapNodeTrajectorySample {
+  offsetMs?: number
+  x: number
+  y: number
+}
+
+
 export interface StarMapPathSegment {
-  type: string  // "enterPortal" | "enterEmbed"
   instanceId: string | null
   nodeId: string | null
+  type: string
 }
 
-// StarMapResolvedPathDto — resolve_starmap_path 的返回值，finalStarmapId 是逐段穿越后真正落在的星图 ID。
-export interface StarMapResolvedPath {
-  finalStarmapId: string
-}
 
-// StarMapTargetDetailDto
-export interface StarMapTargetDetail {
-  type: string  // "starmap" | "node" | "anchor" | "chapterRange" | "entity"
-  nodeId: string | null
-  anchorId: string | null
-  projectId: string | null
-  volumeId: string | null
-  chapterId: string | null
-  rangeStart: number | null
-  rangeEnd: number | null
-  entityType: string | null
-  entityId: string | null
-}
-
-// StarMapTargetPathDto
-export interface StarMapTargetPath {
-  starmapId: string
-  segments: StarMapPathSegment[]
-  target: StarMapTargetDetail
-}
-
-// StarMapPointDto
 export interface StarMapPoint {
   x: number
   y: number
 }
 
-// StarMapNodeStyleDto
-export interface StarMapNodeStyle {
-  fillColor: string | null
-}
 
-// StarMapPortalDto
 export interface StarMapPortal {
   destinationStarmapId: string
   destinationTarget: StarMapTargetDetail | null
 }
 
-// StarMapProvenanceDto
+
 export interface StarMapProvenance {
-  source: SourceKind
-  sourceId: string | null
+  createdFromAnchor: string | null
   generatedBy: string | null
   promptId: string | null
   reviewStatus: ReviewStatus
-  createdFromAnchor: string | null
+  source: SourceKind
+  sourceId: string | null
 }
 
-// StarMapNodeDto（#1060）
-// 节点是"共享素材本体 + 画布实例投影"两段身份：
-// - assetId 是共享素材 ID，标签/链接按它绑定；
-// - updatedAt 只是画布实例 revision（位置等实例事实）；
-// - definitionRevision 是共享内容 revision（标题/正文/样式等）。
-// 旧数据没有 assetId/definitionRevision，解码器按空串/0 兼容。
-// Issue #1073：旧 Core 数据里该字段可能叫 targetNodeId；解码器只读兼容
-// （先读 assetId，为空再读 targetNodeId，仍为空保留空串），不改契约、不写回字段。
-export interface StarMapNode {
-  id: string
-  assetId: string
-  title: string
-  kind: NodeType
-  payload: string | null  // JSON 字符串，非对象
-  content: StarMapNodeContent
-  anchors: StarMapAnchor[]
-  portal: StarMapPortal | null
-  position: StarMapPoint
-  style: StarMapNodeStyle
-  provenance: StarMapProvenance
-  createdAt: number
-  updatedAt: number
-  definitionRevision: number
+
+export interface StarMapResolvedPath {
+  finalStarmapId: string
 }
 
-// 拖动轨迹关键点（StarMapProofTrajectorySample）：只作回放显示辅助。
-export interface StarMapNodeTrajectorySample {
-  x: number
-  y: number
+
+export interface StarMapTargetDetail {
+  anchorId: string | null
+  chapterId: string | null
+  entityId: string | null
+  entityType: string | null
+  nodeId: string | null
+  projectId: string | null
+  rangeEnd: number | null
+  rangeStart: number | null
+  type: string
+  volumeId: string | null
 }
 
-// StarMapNodeUpdatePatch（#1060）
-// 平台端更新节点时只带要改的字段：JSON.stringify 会省略 undefined，
-// Core 的 StarMapNodePatchInputDto 语义是"省略 = 不改"。
-// - 内容编辑：带 title/content/... 且 expectedDefinitionRevision = node.definitionRevision，不带 position；
-// - 只移动：走 moveStarMapNode(position, expectedInstanceRevision = node.updatedAt)，不走本 patch。
-// content 是完整 StarMapNodeContent（字段名是 type，与 Core 线格式一致）。
+
+export interface StarMapTargetPath {
+  segments: StarMapPathSegment[]
+  starmapId: string
+  target: StarMapTargetDetail
+}
+
+// </wire-generated>
+
+
+// ─── 平台端更新节点的 UI 输入（不是 Core 线路类型） ───
+//
+// Core 的 C ABI 入参是 StarMapNodePatchInputDto（clearPayload/clearPortal 语义），
+// 桥接层负责把这里的“null = 清空”翻译成 clear 标志。
+// 字段都是可选的：JSON.stringify 会省略 undefined，Core 视为“不改”。
 export interface StarMapNodeUpdatePatch {
   title?: string
   kind?: NodeType
@@ -173,134 +371,3 @@ export interface StarMapNodeUpdatePatch {
   trajectory?: StarMapNodeTrajectorySample[]
 }
 
-// ─── 边 ───
-
-// StarMapEdgeKindDto
-export type EdgeKind = 'Contains' | 'References' | 'AppearsIn' | 'Causes' | 'RelatedTo'
-  | 'LocatedAt' | 'CharacterRelation' | 'Timeline' | 'Foreshadows' | 'Resolves'
-  | 'DependsOn' | 'ConflictsWith' | 'Custom'
-
-// StarMapEdgeDto
-export interface StarMapEdge {
-  id: string
-  from: StarMapTargetPath
-  to: StarMapTargetPath
-  kind: EdgeKind
-  label: string | null
-  payload: string | null  // JSON 字符串，非对象
-  createdAt: number
-  updatedAt: number
-}
-
-// ─── 内嵌 / 链接 ───
-
-// StarMapEmbedDto
-export interface StarMapEmbed {
-  instanceId: string
-  targetStarmapId: string
-  label: string | null
-  position: StarMapPoint
-  hostPath: StarMapTargetPath
-  provenance: StarMapProvenance
-  createdAt: number
-  updatedAt: number
-}
-
-// StarMapLinkDto
-export interface StarMapLink {
-  linkId: string
-  source: StarMapTargetPath
-  target: StarMapTargetPath
-  label: string | null
-  createdAt: number
-  updatedAt: number
-}
-
-// ─── 素材库（#1037）───
-
-export interface StarMapAssetRef {
-  kind: string  // "node" | "starmap"
-  assetId: string
-}
-
-export interface StarMapAssetScope {
-  kind: string  // "global" | "project"
-  projectId?: string
-}
-
-export interface StarMapLibraryEntry {
-  entryId: string
-  parentFolderId: string | null
-  scope: StarMapAssetScope
-  target: StarMapAssetRef
-  createdAt: number
-  updatedAt: number
-}
-
-export interface StarMapLibraryFolder {
-  folderId: string
-  parentFolderId: string | null
-  scope: StarMapAssetScope
-  name: string
-  createdAt: number
-  updatedAt: number
-}
-
-export interface StarMapLibraryEntryView {
-  entry: StarMapLibraryEntry
-  title: string
-}
-
-export interface StarMapLibraryView {
-  scope: StarMapAssetScope
-  entries: StarMapLibraryEntryView[]
-  folders: StarMapLibraryFolder[]
-}
-
-export interface StarMapAssetReference {
-  target: StarMapAssetRef
-  projectId: string | null
-  starmapId: string
-  instanceId: string
-}
-
-// ─── 图 ───
-
-// StarMapGraphDto
-export interface StarMapGraph {
-  schemaVersion: number
-  starmapId: string
-  nodes: StarMapNode[]
-  edges: StarMapEdge[]
-  embeds: StarMapEmbed[]
-  links: StarMapLink[]
-}
-
-// ─── 元信息 ───
-
-// StarMapMetaDto
-export interface StarMapMeta {
-  starmapId: string
-  title: string
-  description: string
-  projectId: string | null
-  accentColor: string
-  createdAt: number
-  updatedAt: number
-}
-
-// CreateStarMapChildEmbedResultDto（Issue #802：组合操作返回新星图 + 内嵌）
-export interface CreateStarmapChildEmbedResult {
-  starmap: StarMapMeta
-  embed: StarMapEmbed
-  pending: boolean
-}
-
-// StarMapCrossLayerConnectionPlanDto（#920：跨层连线宿主规划，宿主图由 Core 决定）
-// hostSegments 是宿主 Scene 相对根星图的绝对路径；from/to 已绑定 hostStarmapId。
-export interface StarMapCrossLayerConnectionPlan {
-  hostStarmapId: string
-  hostSegments: StarMapPathSegment[]
-  from: StarMapTargetPath
-  to: StarMapTargetPath
-}

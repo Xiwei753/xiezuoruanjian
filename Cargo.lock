@@ -4704,6 +4704,7 @@ dependencies = [
  "once_cell",
  "rayon",
  "reqwest",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",

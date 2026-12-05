@@ -93,8 +93,8 @@ export struct CompactStatsContent {
         this.RangeSwitch()
         this.SummarySection()
         this.RecordsSection()
-        ContributionStatsSection({ stats: this.explorer.contributions })
-        StarMapStatsSection({ stats: this.explorer.starMap })
+        ContributionStatsSection({ stats: this.explorer.contributions ?? null })
+        StarMapStatsSection({ stats: this.explorer.starMap ?? null })
         if (this.selected().preset === this.selectedPeriod) {
           this.DailyWritingSection()
         }

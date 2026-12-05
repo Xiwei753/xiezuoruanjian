@@ -1,3 +1,4 @@
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDto {
@@ -18,6 +19,7 @@ impl From<crate::project::Project> for ProjectDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectStatsDto {
@@ -40,6 +42,7 @@ impl From<crate::project::ProjectStats> for ProjectStatsDto {
 ///
 /// 作品卡片显示字数需要在列表时一次拿到所有项目的 summary，
 /// 避免端侧逐卡跨 FFI 调 `get_project_stats`。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSummaryDto {
@@ -70,6 +73,7 @@ impl From<crate::project::ProjectSummary> for ProjectSummaryDto {
 ///
 /// Android `ProjectViewModel` 不再逐卷调 `list_chapters`，而是一次拿到完整快照。
 /// 每个 `VolumeWithChaptersDto` 包含卷元数据和该卷下所有章节元数据。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeWithChaptersDto {
@@ -77,6 +81,7 @@ pub struct VolumeWithChaptersDto {
     pub chapters: Vec<super::ChapterMetaDto>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectWorkspaceSnapshotDto {
@@ -89,6 +94,7 @@ pub struct ProjectWorkspaceSnapshotDto {
 ///
 /// 携带 manifest 中的稳定 `chapter_id`、标题、order 和正文内容。
 /// Core 负责校验 ID 格式、唯一性，并按指定 ID 重建章节、写入正文。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreChapterInputDto {
@@ -101,6 +107,7 @@ pub struct RestoreChapterInputDto {
 /// 恢复作品树输入 DTO — 单个卷的恢复输入。
 ///
 /// 携带 manifest 中的稳定 `volume_id`、标题、order 和该卷下所有章节的恢复输入。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreVolumeInputDto {
@@ -115,6 +122,7 @@ pub struct RestoreVolumeInputDto {
 /// 一次跨 FFI 传入完整作品树（作品 + 卷 + 章节 + 正文），Core 负责校验 ID、
 /// 校验目标不冲突、原子发布到 `projects/<projectId>`、记录 workspace Git 变更。
 /// 任一步失败时回滚已创建的项目，保证不留半成品。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreProjectInputDto {

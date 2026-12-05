@@ -14,6 +14,7 @@ use crate::object_ref::{ObjectRef, ObjectScope};
 ///
 /// 与 [`ObjectRef`] 的变体一一对应：共享素材（`NodeAsset`/`StarMap`）与画布
 /// 实例（`NodeInstance`/`EmbedInstance`/`CanvasAnchor`）是不同身份。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum AnnotationObjectKindDto {
@@ -62,6 +63,7 @@ pub fn normalize_legacy_kind(name: &str) -> Option<AnnotationObjectKindDto> {
 /// `anchor_id` 只用于画布锚点。缺省字段由下面的 custom `Deserialize` 按空
 /// 处理（旧 JSON 只有 `projectId` + `objectId`），转换成 [`ObjectRef`] 时再
 /// 报缺字段的明确错误。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationObjectRefDto {
@@ -294,6 +296,7 @@ fn validate_safe_segment(value: &str, field: &str) -> Result<(), Error> {
 
 /// Reference to an internal object or a canvas navigation route that an
 /// annotation link points at.
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationTargetDto {
@@ -336,6 +339,7 @@ impl TryFrom<AnnotationTargetDto> for crate::annotations::LinkTarget {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationTagDto {
@@ -347,6 +351,7 @@ pub struct AnnotationTagDto {
     pub deleted_at_ms: Option<i64>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationTagBindingDto {
@@ -358,6 +363,7 @@ pub struct AnnotationTagBindingDto {
     pub deleted_at_ms: Option<i64>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationTextAnchorDto {
@@ -370,6 +376,7 @@ pub struct AnnotationTextAnchorDto {
     pub deleted_at_ms: Option<i64>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationNamedEntryDto {
@@ -383,12 +390,14 @@ pub struct AnnotationNamedEntryDto {
     pub deleted_at_ms: Option<i64>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum AnnotationLinkOriginDto {
     Manual,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationObjectLinkDto {
@@ -405,6 +414,7 @@ pub struct AnnotationObjectLinkDto {
     pub deleted_at_ms: Option<i64>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum AnnotationLinkResolutionStateDto {
@@ -413,6 +423,7 @@ pub enum AnnotationLinkResolutionStateDto {
     ProjectNotDownloaded,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationLinkResolutionDto {
@@ -420,6 +431,7 @@ pub struct AnnotationLinkResolutionDto {
     pub target: AnnotationTargetDto,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationAutoMatchDto {
@@ -430,6 +442,7 @@ pub struct AnnotationAutoMatchDto {
     pub candidates: Vec<AnnotationObjectRefDto>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterAnnotationsDto {
@@ -447,6 +460,7 @@ pub struct ChapterAnnotationsDto {
 
 /// One committed editor transaction's byte-range mapping. Both intervals use
 /// UTF-8 byte offsets and half-open bounds.
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationEditDto {

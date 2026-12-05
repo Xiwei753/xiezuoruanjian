@@ -4,6 +4,7 @@
 //! （而非 Rust 枚举），因为 JSON 线格式需要跨语言可解析。
 //! `range_start`/`range_end` 为 UTF-8 byte offset（半开区间）。
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapAnchorDto {
@@ -41,6 +42,7 @@ impl TryFrom<StarMapAnchorDto> for crate::starmap::semantic::StarMapAnchor {
 /// 锚点目标 DTO — 使用 `kind` 字符串判别 + 扁平 Optional 字段。
 /// `range_start`/`range_end` 为 UTF-8 byte offset（半开区间 `[start, end)`），
 /// 仅在 `kind == "chapterRange"` 时有值。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapAnchorTargetDto {
@@ -264,6 +266,7 @@ impl Default for StarMapAnchorTargetDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 
 pub enum StarMapAnchorRoleDto {
@@ -298,6 +301,7 @@ impl From<StarMapAnchorRoleDto> for crate::starmap::semantic::StarMapAnchorRole 
 
 /// Portal DTO — 跳转定义，只保留目标星图 ID 和可选落点。
 /// 显示/交互策略（mode、preview_policy）已退出 Core。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapPortalDto {
@@ -327,6 +331,7 @@ impl TryFrom<StarMapPortalDto> for crate::starmap::semantic::StarMapPortal {
 }
 
 /// 节点位置 DTO — 星图文档坐标系下的 (x, y)。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapPointDto {
@@ -347,6 +352,7 @@ impl From<StarMapPointDto> for crate::starmap::types::StarMapPoint {
 }
 
 /// 节点样式 DTO — 纯数据层的外观属性。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNodeStyleDto {
@@ -370,6 +376,7 @@ impl From<StarMapNodeStyleDto> for crate::starmap::types::StarMapNodeStyle {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapProvenanceDto {
@@ -415,6 +422,7 @@ impl Default for StarMapProvenanceDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapTargetPathDto {
@@ -450,6 +458,7 @@ impl TryFrom<StarMapTargetPathDto> for crate::starmap::types::reference::StarMap
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapPathSegmentDto {
@@ -511,6 +520,7 @@ impl TryFrom<StarMapPathSegmentDto> for crate::starmap::types::reference::StarMa
 ///
 /// `final_starmap_id` 是 `root starmap + segments` 逐段穿越后真正落在的星图 ID，
 /// 平台端据此加载当前层，而不是信任点击事件传来的裸目标 ID。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapResolvedPathDto {
@@ -525,6 +535,7 @@ impl From<crate::starmap::graph::resolve::ResolvedTarget> for StarMapResolvedPat
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapTargetDetailDto {
@@ -669,6 +680,7 @@ impl Default for StarMapTargetDetailDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 
 pub enum StarMapSourceKindDto {
@@ -707,6 +719,7 @@ impl From<StarMapSourceKindDto> for crate::starmap::semantic::StarMapSourceKind 
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 
 pub enum StarMapReviewStatusDto {

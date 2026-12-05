@@ -1,5 +1,6 @@
 use crate::facade::ChapterOpenResult;
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeDto {
@@ -22,6 +23,7 @@ impl From<crate::volume::Volume> for VolumeDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterMetaDto {
@@ -50,6 +52,7 @@ impl From<crate::chapter::Chapter> for ChapterMetaDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterVersionDto {
@@ -78,6 +81,7 @@ impl ChapterVersionDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterContentDto {
@@ -112,6 +116,7 @@ impl From<ChapterOpenResult> for ChapterContentDto {
 ///
 /// 平台进入作品时按 `commit_sequence` 顺序重放：先本地 `mark_committed`，
 /// 成功后才调用 `acknowledge_chapter_commit_draft`。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterDraftAckDto {
@@ -139,6 +144,7 @@ impl From<crate::chapter::commit::PendingChapterDraftAck> for ChapterDraftAckDto
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterSaveReceiptDto {
@@ -180,6 +186,7 @@ impl From<crate::chapter::ChapterSaveReceipt> for ChapterSaveReceiptDto {
 }
 
 /// 编辑会话冲突材料请求。只写材料，不发布正文、不做空覆盖检查与版本 CAS。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorConflictMaterialRequestDto {
@@ -234,6 +241,7 @@ impl EditorConflictMaterialRequestDto {
 }
 
 /// 编辑会话冲突材料回执：实际目录与双方正文摘要。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorConflictMaterialReceiptDto {

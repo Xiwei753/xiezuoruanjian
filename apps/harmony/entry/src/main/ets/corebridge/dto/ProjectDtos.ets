@@ -1,151 +1,166 @@
-// Project / Volume / Chapter / Tree / WritingStats DTOs.
-// Issue #753：字段与 Core api/types/ 真实 DTO 一字不差对齐（camelCase）。
-// Rust `Option<T>` 且未标 skip_serializing_if 的字段一定以 null 出现
-// （如 ChapterMetaDto.note）→ 写成 `T | null`，不写成可选属性。
+// Project / Volume / Chapter / WritingStats 线路 DTO
+//
+// Issue #1077：本文件的线路类型由 core/writer_core 的 Rust serde DTO 通过
+// tools/bridge_codegen 生成（Schemars 序列化契约）。新增/修改字段只改 Rust DTO，
+// 然后运行：
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+// 生成块之外只保留平台本地语义（UI 输入类型、错误码、Map 适配等）。
 
-// ─── Project DTOs ───
-
-export interface Project {
-  id: string
-  title: string
-  createdAt: string
-  updatedAt: string
-}
-
-// 作品列表元素 — Core ProjectSummaryDto（元数据 + 统计一次返回）。
-export interface ProjectSummary {
-  id: string
-  title: string
-  createdAt: string
-  updatedAt: string
-  totalWordCount: number
-  volumeCount: number
-  chapterCount: number
-}
-
-export interface ProjectStats {
-  totalWordCount: number
-  volumeCount: number
-  chapterCount: number
-}
-
-// 单作品写作档案（#934）— Core ProjectWritingLifetimeStatsDto（api/types/stats.rs，camelCase）。
-// firstWrittenAt / bestWritingDay 是 Core `Option<String>`（未标 skip_serializing_if，
-// 键恒出现，无值时为 null）→ `string | null`；historyScope 原样透传
-//（"localEvents" 本机 / "syncedDevices" 已同步设备 / "partialSync" 同步不完整）。
-export interface ProjectWritingLifetimeStats {
-  projectId: string
-  createdAt: string
-  firstWrittenAt: string | null
-  currentWordCount: number
-  totalHumanTypedChars: number
-  bestWritingDay: string | null
-  bestWritingDayChars: number
-  writingDays: number
-  historyScope: string
-}
-
-// ─── Volume DTOs ───
-
-export interface Volume {
-  id: string
-  title: string
-  createdAt: string
-  updatedAt: string
-  order: number
-}
-
-// ─── Chapter DTOs ───
-
-export interface ChapterMeta {
-  id: string
-  title: string
-  createdAt: string
-  updatedAt: string
-  order: number
-  wordCount: number
-  hash: string
-  note: string | null
-}
-
-export interface ChapterVersion {
-  objectGeneration: string
-  revision: number
-  contentSha256: string
-}
+// <wire-generated>
+// 本块由 tools/bridge_codegen 从 Rust serde DTO 的 Schemars 序列化契约生成。
+// 不要手改字段：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
 
 export interface ChapterContent {
-  meta: ChapterMeta
   content: string
+  meta: ChapterMeta
   version: ChapterVersion
 }
+
+
+export interface ChapterMeta {
+  createdAt: string
+  hash: string
+  id: string
+  note: string | null
+  order: number
+  title: string
+  updatedAt: string
+  wordCount: number
+}
+
 
 export interface ChapterSaveReceipt {
   chapterRelativePath: string
-  contentLen: number
+  commitSequence: number
   contentHash: string
+  contentLen: number
   metaHash: string
-  updatedAt: string
-  wordCount: number
-  version: ChapterVersion
-  transactionId: string
   pendingProjections: string[]
+  transactionId: string
+  updatedAt: string
+  version: ChapterVersion
+  wordCount: number
 }
 
-// ─── 作品树（Core ProjectWorkspaceSnapshotDto / VolumeWithChaptersDto） ───
+
+export interface ChapterVersion {
+  contentSha256: string
+  objectGeneration: string
+  revision: number
+}
+
+
+export interface CurrentWritingSpeed {
+  charsPerMinute: number
+  charsTyped: number
+  sampledAtMs: number
+  windowSeconds: number
+}
+
+
+export interface DateRange {
+  endDate: string
+  startDate: string
+}
+
+
+export interface MoveChapterOutcome {
+  historyPending: boolean
+  journalToken: string
+  moved: boolean
+}
+
+
+export interface Project {
+  createdAt: string
+  id: string
+  title: string
+  updatedAt: string
+}
+
+
+export interface ProjectStats {
+  chapterCount: number
+  totalWordCount: number
+  volumeCount: number
+}
+
+
+export interface ProjectSummary {
+  chapterCount: number
+  createdAt: string
+  id: string
+  title: string
+  totalWordCount: number
+  updatedAt: string
+  volumeCount: number
+}
+
 
 export interface ProjectTree {
   project: Project
-  volumes: VolumeTree[]
   stats: ProjectStats
+  volumes: VolumeTree[]
 }
 
-export interface VolumeTree {
-  volume: Volume
-  chapters: ChapterMeta[]
-}
 
-// ─── Writing Stats（Core api/types/stats.rs，camelCase） ───
-
-export interface DateRange {
-  startDate: string
-  endDate: string
-}
-
-// WritingStatsSummaryDto
-export interface WritingStats {
-  range: DateRange
+export interface ProjectWritingLifetimeStats {
+  bestWritingDay: string | null
+  bestWritingDayChars: number
+  createdAt: string
+  currentWordCount: number
+  firstWrittenAt: string | null
+  historyScope: string
+  projectId: string
   totalHumanTypedChars: number
-  totalPastedChars: number
-  totalDeletedChars: number
-  totalAiInsertedChars: number
-  totalNetDeltaChars: number
-  totalActiveSeconds: number
-  totalSessions: number
-  daysCount: number
+  writingDays: number
 }
 
-// SpeedCurvePointDto
-export interface SpeedCurvePoint {
-  startMs: number
-  endMs: number
-  charsTyped: number
-  charsPerMinute: number
-}
 
-// SpeedCurveSummaryDto
 export interface SpeedCurve {
-  range: DateRange
   bucketMinutes: number
   buckets: SpeedCurvePoint[]
+  range: DateRange
 }
 
-// CurrentWritingSpeedDto：Core「当前写作速度」——以调用时刻为终点的实时速度。
-// 和 SpeedCurve 分开：曲线是历史分桶，桶只到最后一个输入事件，拿它最后一桶
-// 当实时速度会在停笔后一直挂着非零值。停笔超过一个窗口后 charsPerMinute 回落到 0。
-export interface CurrentWritingSpeed {
-  windowSeconds: number
-  sampledAtMs: number
-  charsTyped: number
+
+export interface SpeedCurvePoint {
   charsPerMinute: number
+  charsTyped: number
+  endMs: number
+  startMs: number
 }
+
+
+export interface Volume {
+  createdAt: string
+  id: string
+  order: number
+  title: string
+  updatedAt: string
+}
+
+
+export interface VolumeTree {
+  chapters: ChapterMeta[]
+  volume: Volume
+}
+
+
+export interface WritingStats {
+  daysCount: number
+  range: DateRange
+  totalActiveSeconds: number
+  totalAiInsertedChars: number
+  totalDeletedChars: number
+  totalHumanTypedChars: number
+  totalNetDeltaChars: number
+  totalPastedChars: number
+  totalSessions: number
+  totalVerifiedTypedChars: number
+}
+
+// </wire-generated>
+
+

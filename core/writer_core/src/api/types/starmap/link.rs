@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapLinkDto {
@@ -39,6 +40,7 @@ impl TryFrom<StarMapLinkDto> for crate::starmap::types::StarMapLink {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapLinkPatchDto {
@@ -47,6 +49,7 @@ pub struct StarMapLinkPatchDto {
     pub label: Option<Option<String>>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapLinkPatchInputDto {
@@ -82,6 +85,7 @@ impl TryFrom<StarMapLinkPatchDto> for crate::starmap::types::StarMapLinkPatch {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadDiagnosticDto {
@@ -106,6 +110,7 @@ impl From<crate::starmap::store::LoadDiagnostic> for LoadDiagnosticDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapLinkListWithDiagnosticsDto {
@@ -128,4 +133,25 @@ impl From<crate::starmap::store::ListWithDiagnostics<crate::starmap::types::Star
                 .collect(),
         }
     }
+}
+
+/// 素材库列表中的一条归属记录及其显示标题。
+///
+/// 标题由 Core 从素材本体解析；素材读取失败时整个列表失败，不用空标题伪装。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StarMapLibraryEntryViewDto {
+    pub entry: crate::starmap::types::StarMapLibraryEntry,
+    pub title: String,
+}
+
+/// 单个库域（全局 / 某作品）的素材库快照。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StarMapLibraryViewDto {
+    pub scope: crate::starmap::types::StarMapAssetScope,
+    pub entries: Vec<StarMapLibraryEntryViewDto>,
+    pub folders: Vec<crate::starmap::types::StarMapLibraryFolder>,
 }

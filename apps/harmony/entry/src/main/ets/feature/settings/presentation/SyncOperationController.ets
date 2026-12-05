@@ -396,7 +396,10 @@ export class SyncOperationController {
           }
 
           // 本地提交的章节回执包含新建冲突副本，即使下载、覆盖和删除计数均为 0。
-          const changed: boolean = syncResult.localChapterChanged === true ||
+          // Issue #1077：Core 用 `localContentChanged` 摘要 + `chapterChanges` 逐章回执
+          // 表达本地内容变化；旧的 `localChapterChanged` 字段已随 Rust DTO 改名删除。
+          const changed: boolean = syncResult.localContentChanged ||
+            syncResult.chapterChanges.length > 0 ||
             syncResult.totalDownloaded > 0 ||
             syncResult.totalOverwritten > 0 ||
             syncResult.totalLocalDeletes > 0

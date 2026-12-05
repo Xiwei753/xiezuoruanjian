@@ -14,6 +14,7 @@ use crate::starmap::semantic::{
 
 pub const CURRENT_LIBRARY_SCHEMA_VERSION: u32 = 2;
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StarMapAssetKind {
@@ -21,6 +22,7 @@ pub enum StarMapAssetKind {
     StarMap,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum StarMapAssetScope {
@@ -51,6 +53,7 @@ impl StarMapAssetScope {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapAssetRef {
@@ -117,6 +120,7 @@ pub struct StarMapNodeInstance {
 ///
 /// 每条记录独立持久化为 `starmaps/library/entries/<entry_id>.json`；
 /// `index.json` 只是由这些文件聚合出的缓存。`updated_at` 是该对象的 revision。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapLibraryEntry {
@@ -135,6 +139,7 @@ pub struct StarMapLibraryEntry {
     pub deleted_at: Option<u64>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapLibraryFolder {
@@ -219,6 +224,7 @@ impl Default for StarMapReferenceIndex {
 
 /// 素材在某个画布中的引用位置。`instance_id` 为节点实例 ID；
 /// 星图引用对应 Embed 实例 ID。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapAssetReference {

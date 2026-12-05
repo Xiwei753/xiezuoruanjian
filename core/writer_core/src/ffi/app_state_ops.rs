@@ -3,36 +3,7 @@ use std::os::raw::c_char;
 use serde::Serialize;
 
 use super::{c_str_to_rust, err_json, ok_json, with_app_service};
-use crate::api::types::{ProjectSummaryDto, RecentEditDto};
-
-/// 首页/应用态聚合 DTO。
-///
-/// 只组合已有的 canonical DTO（`ProjectSummaryDto` / `RecentEditDto`），
-/// 不在 FFI 手写字段映射。Issue #753：凡是 Core 已有 Serialize DTO 的地方，
-/// 直接序列化 DTO，避免手写 `serde_json::json!` 字段漂移。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AppStateSummaryDto {
-    projects: Vec<ProjectSummaryDto>,
-    recent_edit: Option<RecentEditDto>,
-}
-
-/// 章节所在位置（project / volume）解析结果。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ChapterLocationDto {
-    project_id: String,
-    volume_id: String,
-    chapter_id: String,
-}
-
-/// 卷所在作品解析结果。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct VolumeLocationDto {
-    project_id: String,
-    volume_id: String,
-}
+use crate::api::types::{AppStateSummaryDto, ChapterLocationDto, RecentEditDto, VolumeLocationDto};
 
 /// Get the current app state (projects, recent edits).
 ///

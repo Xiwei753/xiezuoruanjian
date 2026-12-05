@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SearchScope {
@@ -47,6 +48,7 @@ impl SearchScope {
 ///
 /// `byte_start` / `byte_end` 始终对应原始文本（未被 `to_lowercase` 改写）的
 /// UTF-8 字节偏移。正文命中对应正文原文，标题命中对应标题原文。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SearchField {
@@ -64,6 +66,7 @@ impl SearchField {
 }
 
 /// 发起搜索时所在页面的上下文。只加权排序，不过滤其他范围。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SearchOriginScreen {
@@ -76,6 +79,7 @@ pub enum SearchOriginScreen {
     Settings,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SearchContext {
@@ -101,6 +105,7 @@ impl SearchContext {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
@@ -121,6 +126,7 @@ pub struct SearchResult {
     pub target: SearchTarget,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SearchResultPage {
@@ -160,6 +166,7 @@ impl SearchAuthorization {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SearchTarget {
@@ -175,6 +182,7 @@ pub struct SearchTarget {
     pub setting_section: Option<String>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchQuery {
@@ -198,6 +206,7 @@ impl Default for SearchQuery {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchIndexStatus {
@@ -207,6 +216,7 @@ pub struct SearchIndexStatus {
     pub is_rebuilding: bool,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SearchIndexAction {
@@ -214,6 +224,7 @@ pub enum SearchIndexAction {
     Delete,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchIndexUpdate {
@@ -240,6 +251,7 @@ pub enum SearchIndexTransactionAction {
     DeletePrefix(String),
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexEntry {
@@ -252,6 +264,7 @@ pub struct IndexEntry {
 
 /// 游标只保存上一页最后一条命中的排序键。索引或关键词变化时游标自然失效，
 /// 不会把旧关键词的翻页位置套到新结果上。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct SearchCursor {
     pub query_hash: u64,

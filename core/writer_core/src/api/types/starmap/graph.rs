@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNodeAssetBindingDto {
@@ -7,6 +8,7 @@ pub struct StarMapNodeAssetBindingDto {
     pub asset_id: String,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapGraphDto {
@@ -71,6 +73,7 @@ impl TryFrom<StarMapGraphDto> for crate::starmap::types::StarMapGraph {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapEdgeDto {
@@ -122,6 +125,7 @@ impl TryFrom<StarMapEdgeDto> for crate::starmap::types::StarMapEdge {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PhasedSnapshotRequestDto {
@@ -161,6 +165,7 @@ impl From<PhasedSnapshotRequestDto> for crate::starmap::store::PhasedSnapshotReq
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapPhasedSnapshotDto {

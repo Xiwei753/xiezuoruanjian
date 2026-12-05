@@ -1,219 +1,271 @@
-// ─── Sync DTOs ───
-// Issue #753：字段与 Core api/types/sync.rs 的 DTO 一字不差对齐。
-// Core DTO 是唯一数据结构，Harmony FFI 只负责搬运。
-// 线格式约定：
-// - camelCase 结构体：SyncConfigDto / SyncStateDto / SyncConflictDto / SyncResultDto /
-//   SyncPlanDto / SyncDiagnosticsResultDto，以及全量同步聚合 DTO。
-// - `ProviderConfigDto` 是 internally tagged enum（`#[serde(tag = "type")]`），
-//   变体名 snake_case、变体字段保持 Rust 字段名（remote_url），Core 侧无 rename_all_fields。
-// - Rust `Option<T>` 未标 skip_serializing_if 的字段一定以 `null` 出现，
-//   ArkTS 必须写成 `T | null`，不能写成可选属性。
+// 同步线路 DTO
+//
+// Issue #1077：本文件的线路类型由 core/writer_core 的 Rust serde DTO 通过
+// tools/bridge_codegen 生成（Schemars 序列化契约）。新增/修改字段只改 Rust DTO，
+// 然后运行：
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+// 生成块之外只保留平台本地语义（UI 输入类型、错误码、Map 适配等）。
 
-export interface ProviderConfig {
-  // "git_https"：所有标准 Git Smart HTTP 远端（GitLab/Gitee/Gitea/Forgejo/Bitbucket/自建）。
-  // "github"：旧配置兼容；运行时仍由 Core 统一选路。
-  type: string
-  remote_url: string
-  branch: string
-  username: string
-  // 仅旧 GitHub 配置使用；序列化到 Core 时多余字段会被忽略。
-  transport: string | null
-}
+// <wire-generated>
+// 本块由 tools/bridge_codegen 从 Rust serde DTO 的 Schemars 序列化契约生成。
+// 不要手改字段：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+import { ChapterVersion } from './ProjectDtos'
 
-export interface SyncConfig {
-  enabled: boolean
-  activeProvider: string
-  providerConfig: ProviderConfig | null
-  autoSync: boolean
-  syncIntervalSeconds: number
-  hasNetworkPermission: boolean
-  hasNetworkStatePermission: boolean
-}
 
-export interface SyncState {
-  status: string
-  lastSyncTime: number | null
-  lastError: string | null
-  conflicts: SyncConflict[] | null
-}
-
-export interface SyncConflict {
-  localPath: string
-  remotePath: string
-  localHash: string
-  remoteHash: string
-  baseHash: string
+export interface AllSyncConflictEntry {
+  conflictRevision: string
   createdAt: number
-  description: string
   kind: string
-  remoteSnapshotPath: string | null
-}
-
-export interface SyncResult {
-  status: string
-  uploadedFiles: string[]
-  downloadedFiles: string[]
-  localDeletes: string[]
-  remoteDeletes: string[]
-  overwrittenFiles: string[]
-  ignoredFiles: string[]
-  conflicts: SyncConflict[]
-  error: string | null
-  errorCategory: string | null
-  messageKey: string | null
-  searchIndexRebuildError: string | null
-}
-
-export interface SyncDiagnosticsResult {
-  success: boolean
-  providerType: string
-  hasNetworkPermission: boolean
-  hasNetworkStatePermission: boolean
-  networkState: string
-  networkOk: boolean
-  authOk: boolean
-  remoteOk: boolean
-  networkStatus: string
-  authStatus: string
-  errorCategory: string
-  rawError: string | null
-  providerDetails: string | null
-}
-
-// ── 全量同步 DTO（Issue #630 统一入口，与 Rust serde JSON 对齐） ──
-// 全量同步 = App target + 所有 Project target 一次同步，一个全局 config + 一份全局凭据。
-// overallStatus 线格式：idle/syncing/success/configured_not_tested/conflict/
-// partial_conflict/recoverable_error/fatal_error/no_changes/latest_wins_applied。
-
-export interface FullSyncResult {
-  overallStatus: string
-  targets: FullSyncTargetResult[]
-  totalUploaded: number
-  totalDownloaded: number
-  totalLocalDeletes: number
-  totalRemoteDeletes: number
-  totalOverwritten: number
-  totalIgnored: number
-  totalConflicts: number
-  localChapterChanged?: boolean
-  error: string | null
-  errorCategory: string | null
-  messageKey: string | null
-  failureStage: string | null
-}
-
-export interface FullSyncTargetResult {
+  path: string
+  projectId: string
+  projectTitle: string
   targetKind: string
-  projectId: string | null
-  remotePrefix: string
-  result: SyncResult
 }
 
-export interface FullSyncDryRunResult {
-  targets: FullSyncTargetPlan[]
-  totalToUpload: number
-  totalToDownload: number
-  totalToDeleteLocal: number
-  totalToDeleteRemote: number
-  totalIgnored: number
-  totalConflicts: number
+
+export interface ChapterChangeReceipt {
+  after: ChapterVersion | null
+  before: ChapterVersion | null
+  chapterId: string
+  contentChanged: boolean
+  deleted: boolean
+  operationId: string
+  projectId: string
+  volumeId: string
 }
 
-export interface FullSyncTargetPlan {
-  targetKind: string
-  projectId: string | null
-  remotePrefix: string
-  plan: SyncPlan
-}
-
-export interface SyncPlan {
-  filesToUpload: string[]
-  filesToDownload: string[]
-  filesToDeleteLocal: string[]
-  filesToDeleteRemote: string[]
-  ignoredFiles: string[]
-  conflicts: string[]
-}
 
 export interface FullSyncDiagnosticsResult {
   diagnostics: SyncDiagnosticsResult
 }
 
-// ── Secrets DTO（Issue #780） ──
-// ProviderSecrets 是 internally-tagged enum（`#[serde(tag = "type")]`），
-// 当前唯一变体 "github"，字段保持 Rust 字段名（token）。
-// SyncSecrets.providerSecrets 对应 Core 侧 `Option<ProviderSecretsDto>`，nullable。
+
+export interface FullSyncDryRunResult {
+  targets: FullSyncTargetPlan[]
+  totalConflicts: number
+  totalIgnored: number
+  totalToDeleteLocal: number
+  totalToDeleteRemote: number
+  totalToDownload: number
+  totalToUpload: number
+}
+
+
+export interface FullSyncReport {
+  attempted_at: number
+  completed_groups: number
+  failed_groups: number
+  failures: FullSyncReportFailure[]
+  pending_groups: number
+}
+
+
+export interface FullSyncReportFailure {
+  detail: string
+  error_category: string
+  group_id: string
+  message_key: string
+  occurred_at: number
+  path: string
+  phase: string
+  target_kind: string
+}
+
+
+export interface FullSyncResult {
+  chapterChanges: ChapterChangeReceipt[]
+  error: string | null
+  errorCategory: string | null
+  failureStage: string | null
+  localContentChanged: boolean
+  messageKey: string | null
+  overallStatus: string
+  targets: FullSyncTargetResult[]
+  totalConflicts: number
+  totalDownloaded: number
+  totalIgnored: number
+  totalLocalDeletes: number
+  totalOverwritten: number
+  totalRemoteDeletes: number
+  totalUploaded: number
+}
+
+
+export interface FullSyncState {
+  failed_targets: string[]
+  last_attempt_time: number | null
+  last_success_time: number | null
+  overall_status: string
+}
+
+
+export interface FullSyncTargetPlan {
+  plan: SyncPlan
+  projectId: string | null
+  remotePrefix: string
+  targetKind: string
+}
+
+
+export interface FullSyncTargetResult {
+  projectId: string | null
+  remotePrefix: string
+  result: SyncResult
+  targetKind: string
+}
+
+
+export interface ProviderConfig {
+  type: 'git_https' | 'github'
+  branch: string
+  remote_url: string
+  transport?: string | null
+  username: string
+}
+
 
 export interface ProviderSecrets {
-  // "git_https" 使用 secret；"github" 为旧配置，使用 token。
-  // 两个字段都可为 null，Core 的 internally-tagged enum 会忽略不属于当前变体的字段。
-  type: string
-  token: string | null
-  secret: string | null
+  type: 'git_https' | 'github'
+  secret?: string | null
+  token?: string | null
 }
+
+
+export interface SyncCapability {
+  blockMessageKey: string | null
+  blockReasonCode: string | null
+  canRun: boolean
+  messageArgs: Record<string, string>
+}
+
+
+export interface SyncConfig {
+  activeProvider: string
+  autoSync: boolean
+  enabled: boolean
+  hasNetworkPermission: boolean
+  hasNetworkStatePermission: boolean
+  providerConfig: ProviderConfig | null
+  syncIntervalSeconds: number
+}
+
+
+export interface SyncConflict {
+  baseHash: string
+  createdAt: number
+  description: string
+  kind: string
+  localHash: string
+  localPath: string
+  remoteHash: string
+  remotePath: string
+  remoteSnapshotPath: string | null
+}
+
+
+export interface SyncConflictPreview {
+  conflictRevision: string
+  createdAt: number
+  kind: string
+  localContent: string
+  mergeToken: string | null
+  path: string
+  remoteContent: string | null
+  remoteDeleted: boolean
+}
+
+
+export interface SyncCurrentTarget {
+  phase: string | null
+  projectId: string | null
+  targetRemotePrefix: string | null
+}
+
+
+export interface SyncDiagnosticsResult {
+  authOk: boolean
+  authStatus: string
+  errorCategory: string
+  hasNetworkPermission: boolean
+  hasNetworkStatePermission: boolean
+  networkOk: boolean
+  networkState: string
+  networkStatus: string
+  providerDetails: string | null
+  providerType: string
+  rawError: string | null
+  remoteOk: boolean
+  success: boolean
+}
+
+
+export interface SyncOperationCounts {
+  conflictCount: number
+  conflicts: number
+  downloaded: number
+  ignored: number
+  localDeleted: number
+  overwritten: number
+  remoteDeleted: number
+  uploaded: number
+}
+
+
+export interface SyncOperationState {
+  counts: SyncOperationCounts
+  currentTarget: SyncCurrentTarget | null
+  finishedTargets: number
+  localContentChanged: boolean
+  operationId: string
+  operationKind: string
+  phaseKey: string | null
+  rawError: string | null
+  statusCode: string
+  summaryArgs: Record<string, string>
+  summaryKey: string | null
+  totalTargets: number
+}
+
+
+export interface SyncPlan {
+  conflicts: string[]
+  filesToDeleteLocal: string[]
+  filesToDeleteRemote: string[]
+  filesToDownload: string[]
+  filesToUpload: string[]
+  ignoredFiles: string[]
+}
+
+
+export interface SyncResult {
+  conflicts: SyncConflict[]
+  downloadedFiles: string[]
+  error: string | null
+  errorCategory: string | null
+  ignoredFiles: string[]
+  localDeletes: string[]
+  messageKey: string | null
+  overwrittenFiles: string[]
+  remoteDeletes: string[]
+  searchIndexRebuildError: string | null
+  status: string
+  uploadedFiles: string[]
+}
+
 
 export interface SyncSecrets {
   providerSecrets: ProviderSecrets | null
 }
 
-// ── 全量同步持久状态 / 冲突总览与预览（Issue #925 / #926） ──
-// 字段与 Core api/types/sync.rs 的 DTO 一一对应，FFI 只负责搬运：
-// - FullSyncStateDto 没有 rename_all，线格式保持 Rust snake_case 字段名；
-// - AllSyncConflictEntryDto / SyncConflictPreviewDto 为 camelCase。
-// Rust `Option<T>` 未标 skip_serializing_if 时恒发该键（T | null），不要写成可选属性。
 
-// Core `FullSyncStateDto`：full_state.local.json 中"最近一次全量同步事务"的总体结果。
-// overall_status 线格式与 FullSyncResult.overallStatus 同一映射（idle/success/...）；
-// last* 为 Unix 秒；failed_targets 是失败 target 标识（"app" / "project:<id>" / "global" / "preflight"）。
-export interface FullSyncState {
-  overall_status: string
-  last_attempt_time: number | null
-  last_success_time: number | null
-  failed_targets: string[]
+export interface SyncState {
+  conflicts: SyncConflict[] | null
+  lastError: string | null
+  lastSyncTime: number | null
+  status: string
 }
 
-// Core `FullSyncReportDto`: latest whole-sync report. Keep Rust snake_case wire keys;
-// `detail` is already sanitized in Core and contains no raw error payload.
-export interface FullSyncReport {
-  attempted_at: number
-  completed_groups: number
-  failed_groups: number
-  pending_groups: number
-  failures: FullSyncReportFailure[]
-}
+// </wire-generated>
 
-export interface FullSyncReportFailure {
-  target_kind: string
-  group_id: string
-  path: string
-  phase: string
-  error_category: string
-  message_key: string
-  detail: string
-  occurred_at: number
-}
 
-// Core `AllSyncConflictEntryDto`：全局未解决冲突摘要（list_all_sync_conflicts）。
-// targetKind 为 "app" / "project"；App target 的 projectId / projectTitle 为空字符串。
-export interface AllSyncConflictEntry {
-  projectId: string
-  projectTitle: string
-  path: string
-  kind: string
-  createdAt: number
-  conflictRevision: string
-  targetKind: string
-}
-
-// Core `SyncConflictPreviewDto`：单条冲突的本地/远端内容预览。
-// remoteDeleted 为 true 时 remoteContent 为 null（不伪造空字符串为远端正文）。
-export interface SyncConflictPreview {
-  path: string
-  kind: string
-  createdAt: number
-  conflictRevision: string
-  mergeToken: string | null
-  localContent: string
-  remoteContent: string | null
-  remoteDeleted: boolean
-}

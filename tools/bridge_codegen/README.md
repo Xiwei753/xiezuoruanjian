@@ -77,6 +77,48 @@ hvigor 之外额外准备工具链。`--check` 会报出未重新生成的过期
 本 crate 用 `[workspace]` 自我隔离，不进仓库 Cargo workspace：生成器的依赖
 （`syn`/`serde`/`toml`）不进入主干 `Cargo.lock`，也不影响各端构建。
 
+
+## 线路 DTO 与 decoder（Issue #1077）
+
+除 C ABI 派生产物外，生成器还从 Rust serde DTO 的 JSON Schema 生成 ArkTS
+线路类型和逐字段 decoder。Rust DTO 是唯一数据结构：
+
+- `core/writer_core` 的 `wire-schema` feature 引入 Schemars；跨端 DTO 用
+  `#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]` 导出契约。
+- `core/writer_core/src/api/wire_schema.rs` 登记 ArkTS 名称、目标 DTO 文件、
+  方向和 decoder 形态（`generated` / `custom` / `manual` / `none`）。
+- `core/writer_core/src/bin/export_wire_schema.rs` 由生成器自动调用，输出
+  序列化契约（`out`）与反序列化契约（`in`）两套 `$defs`。
+- `tools/bridge_codegen/src/wire_schema.rs` 读取 Schema，
+  `src/arkts_wire.rs` 生成：
+
+| 产物 | 内容 |
+| --- | --- |
+| `apps/harmony/entry/src/main/ets/corebridge/dto/*.ets` 的 `<wire-generated>` 块 | 具名 `interface` / 字面量 union / 编辑域 `enum` |
+| `apps/harmony/entry/src/main/ets/corebridge/codec/CoreWireDecoders.ets` 的生成块 | `decodeXxx(data: Object)` 逐字段 decoder |
+
+映射规则：序列化契约里未标 `skip_serializing_if` 的 `Option<T>` 必填且可为
+`null`；标了 skip 的字段可选。生成块只替换 `<wire-generated>` 标记之间的内容，
+块外的手写区保留平台语义（旧字段兼容、错误码、UI 输入类型等）。当前手写适配在
+`CoreWireDecoders.ets` 末尾，`wire_schema.rs` 用 `decoder = "custom"`/`"manual"`
+登记，避免生成器覆盖。
+
+`WireDecodeSupport.ets` 是共享解码基础模块：`req*`/`null*`/`opt*` 三种线路语义、
+数组、字典、字段路径错误只实现一份；`decodeArray`/`decodeOptional` 供既有调用点
+继续使用。
+
+新增字段只改 Rust DTO；新增对外线路类型时在 `api/wire_schema.rs` 登记一次，然后：
+
+```bash
+cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+# CI / 本地守卫：检查桥接产物与 ArkTS 生成块是否过期
+cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo . --check
+```
+
+生成器在 `--check` 与生成模式下都会调用 `cargo run -p writer_core --features
+wire-schema --bin export_wire_schema` 获取当前契约；可用环境变量
+`SUJIAN_WIRE_SCHEMA=<path>` 指向已导出的 JSON 以跳过重复编译。
+
 ## 修改生成逻辑
 
 [main.rs](src/main.rs) 中的 `parse_dir` 按文件名读取两个输入目录顶层的 Rust 源文件，跳过测试文件，用 syn 解析顶层 C ABI 函数。随后 `plan` 将定义与[例外表](overrides.toml)合并，`render_all` 将同一结果交给头文件、handler、描述符和 ArkTS 四个 renderer。

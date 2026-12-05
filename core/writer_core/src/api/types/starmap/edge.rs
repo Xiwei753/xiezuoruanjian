@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 
 pub enum StarMapEdgeKindDto {
@@ -58,6 +59,7 @@ impl From<StarMapEdgeKindDto> for crate::starmap::types::StarMapEdgeKind {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapEdgePatchDto {
@@ -89,6 +91,7 @@ impl TryFrom<StarMapEdgePatchDto> for crate::starmap::types::StarMapEdgePatch {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapEdgePatchInputDto {

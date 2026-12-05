@@ -102,7 +102,7 @@ export struct WideStatisticsPage {
             .width('100%')
             .justifyContent(FlexAlign.Center)
 
-            ContributionStatsSection({ stats: this.explorer.contributions })
+            ContributionStatsSection({ stats: this.explorer.contributions ?? null })
             StarMapStatsSection({ stats: this.explorer.starMap })
 
             if (this.expandedPanel === STATS_PANEL_LIFETIME) {

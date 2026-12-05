@@ -1,23 +1,85 @@
-// ─── Envelope DTOs ───
-// 与 Core `core/writer_core/src/api/envelope.rs` 的 `ResultEnvelope<T>` 对齐。
-// Core 使用 `#[serde(rename_all = "camelCase")]` 序列化，JSON 字段为 camelCase。
-// 成功 → {"success":true,"data":<Core DTO>,"warnings":[],"changedPaths":[],"changedEntities":[]}
-// 失败 → {"success":false,"errorCode":<string>,"messageKey":<string>,"messageArgs":{...},"rawError":<string>,...}
+// 标准响应信封线路 DTO
+//
+// Issue #1077：本文件的线路类型由 core/writer_core 的 Rust serde DTO 通过
+// tools/bridge_codegen 生成（Schemars 序列化契约）。新增/修改字段只改 Rust DTO，
+// 然后运行：
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+// 生成块之外只保留平台本地语义（UI 输入类型、错误码、Map 适配等）。
+
+// <wire-generated>
+// 本块由 tools/bridge_codegen 从 Rust serde DTO 的 Schemars 序列化契约生成。
+// 不要手改字段：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+import { ProjectSummary } from './ProjectDtos'
+
+
+export interface AppSummary {
+  projects: ProjectSummary[]
+  recentEdit: RecentEdit | null
+}
+
+
+export interface ChangedEntity {
+  entityId?: string
+  entityType: string
+}
+
+
+export interface ChapterLocation {
+  chapterId: string
+  projectId: string
+  volumeId: string
+}
+
+
+export interface RecentEdit {
+  chapterId: string
+  projectId: string
+  timestamp: string
+  volumeId: string
+}
+
+
+export interface VolumeLocation {
+  projectId: string
+  volumeId: string
+}
+
+
+export interface WireEnvelope {
+  changedEntities: ChangedEntity[]
+  changedPaths: string[]
+  data?: Object
+  diagnosticOperationId?: string
+  errorCode?: string
+  failureCategory?: string
+  failureStage?: string
+  messageArgs?: Record<string, string>
+  messageKey?: string
+  rawError?: string
+  success: boolean
+  warnings: string[]
+}
+
+// </wire-generated>
+
+
+// ─── ArkTS 本地信封与错误码 ───
+//
+// 线路字段由 Rust `WireResultEnvelopeDto` 生成（生成块里的 WireEnvelope）。
+// 本地 `ResultEnvelope<T>` 是 UI 形态：保留 userMessage、messageArgs（Map）等
+// Core 线路没有的本地字段，由 NativeCoreModule 的单一适配函数映射。
 // `data` 只在成功时出现，且必须是各域 decoder 校验过的强类型；
 // decoder 不通过时 Bridge 返回 SCHEMA_MISMATCH，绝不让 undefined 流到 UI。
-
-import { ProjectSummary } from './ProjectDtos'
 
 export interface ResultEnvelope<T> {
   success: boolean
   data?: T
   errorCode?: string
   userMessage?: string
-  // Core 标准错误字段（与 core/writer_core/src/api/envelope.rs 的 camelCase 序列化对齐）
   messageKey?: string
   messageArgs?: Map<string, string>
   rawError?: string
-  // Safe cross-log correlation metadata for one full-sync request.
   diagnosticOperationId?: string
   failureStage?: string
   failureCategory?: string
@@ -26,24 +88,13 @@ export interface ResultEnvelope<T> {
   changedEntities?: ChangedEntity[]
 }
 
-// 变更实体 DTO — 标识一次 API 调用导致的实体变更。
-// 与 Core ChangedEntityDto 对齐（camelCase 序列化）。
-export interface ChangedEntity {
-  entityType: string
-  entityId?: string
-}
-
-// ─── Error Codes ───
 // 前四个是 ArkTS Bridge 自己构造的（JSON 解析失败 / decoder 契约不符 /
 // native 调用抛异常 / 未实现），其余必须与 Core ffi/*.rs 里 err_json 的错误码一致。
-
 export type ErrorCode =
-  // ArkTS bridge 层
   | 'PARSE_ERROR'
   | 'SCHEMA_MISMATCH'
   | 'NATIVE_ERROR'
   | 'NOT_IMPLEMENTED'
-  // Core ffi
   | 'APP_STATE_ERROR'
   | 'BUILTIN_THEMES_ERROR'
   | 'CHAPTER_ALREADY_EXISTS'
@@ -82,19 +133,3 @@ export type ErrorCode =
   | 'VOLUME_ALREADY_EXISTS'
   | 'VOLUME_NOT_FOUND'
 
-// ─── App State DTOs ───
-
-// RecentEditDto
-export interface RecentEdit {
-  projectId: string
-  volumeId: string
-  chapterId: string
-  timestamp: string
-}
-
-// AppStateSummaryDto（writer_core_get_app_state）
-export interface AppSummary {
-  projects: ProjectSummary[]
-  // #732 评论第5节：首页契约 singular — 最近一次编辑（Core 恒发出该键，可为 null）。
-  recentEdit: RecentEdit | null
-}

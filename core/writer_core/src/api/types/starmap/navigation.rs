@@ -10,6 +10,7 @@ use super::StarMapPathSegmentDto;
 ///
 /// - `root_starmap_id`：导航起点（根星图 ID）
 /// - `segments`：路径段列表，每段是一次层级穿越
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNavigationRouteDto {
@@ -46,6 +47,7 @@ impl TryFrom<StarMapNavigationRouteDto> for crate::starmap::navigation::StarMapN
 ///
 /// - `current_starmap_id`：当前所在画布 ID
 /// - `traversed_starmap_ids`：经过的所有画布 ID（含起点和终点，顺序为穿越顺序）
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapNavigationLocationDto {
@@ -80,6 +82,7 @@ impl TryFrom<StarMapNavigationLocationDto>
 ///
 /// `enter_starmap_embed` / `enter_starmap_portal` 返回此类型，
 /// 供 UniFFI 暴露（UniFFI 不支持 tuple 返回值，故包装为单个 DTO）。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EnterStarmapResultDto {

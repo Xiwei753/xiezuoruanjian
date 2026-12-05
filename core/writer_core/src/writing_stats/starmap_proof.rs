@@ -33,6 +33,7 @@ pub const LEGACY_STARMAP_PROOF_FORMAT_VERSION: u32 = 1;
 ///
 /// 轨迹只是显示辅助，不参与对象最终状态计算；最终坐标始终来自真实持久化
 /// 的节点/嵌入 position。平台端可以在拖动过程中抽样，但必须限制数量。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapProofTrajectorySample {

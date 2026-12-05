@@ -978,14 +978,15 @@ impl WriterCoreApi {
             // 不能把坏素材伪装成空标题继续列表。
             let title = crate::starmap::library::asset_title(&self.app_data_root, &entry.target)?
                 .unwrap_or_default();
-            mapped.push(serde_json::json!({ "entry": entry, "title": title }));
+            mapped.push(crate::api::types::StarMapLibraryEntryViewDto { entry, title });
         }
-        let entries = mapped;
-        Self::json_string(&serde_json::json!({
-            "scope": scope,
-            "entries": entries,
-            "folders": folders,
-        }))
+        // Issue #1077：库快照改为具名线路 DTO，字段由 Rust 序列化契约决定，
+        // 不再用 json! 临时拼结构。
+        Self::json_string(&crate::api::types::StarMapLibraryViewDto {
+            scope,
+            entries: mapped,
+            folders,
+        })
     }
 
     pub fn create_starmap_library_folder_json(

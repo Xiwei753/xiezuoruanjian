@@ -7,6 +7,7 @@ use crate::api::error::WriterError;
 /// 只要文件事务已经提交，`moved` 就为 `true`，即使 workspace history 尚未
 /// 落盘（`history_pending`）：平台端必须立即把编辑器和树迁移到目标卷，
 /// 残留账本由 journal 在下次启动补齐。文件事务未提交时返回 `Err`。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveChapterOutcome {

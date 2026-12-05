@@ -30,6 +30,9 @@ use std::path::{Path, PathBuf};
 use quote::ToTokens;
 use serde::Deserialize;
 
+mod arkts_wire;
+mod wire_schema;
+
 // ---------------------------------------------------------------------------
 // 类型模型
 // ---------------------------------------------------------------------------
@@ -271,31 +274,51 @@ fn main() {
                 Err(_) => stale.push(format!("  {} 缺失", rel(&repo, path))),
             }
         }
-        if stale.is_empty() {
-            println!("bridge_codegen: 生成产物与 Rust 导出一致（{} 个文件）", outputs.len());
-            return;
+        if !stale.is_empty() {
+            eprintln!("bridge_codegen: 生成产物与 Rust 导出不一致，运行下面的命令重新生成：");
+            eprintln!("  cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .");
+            for line in stale {
+                eprintln!("{line}");
+            }
+            std::process::exit(1);
         }
-        eprintln!("bridge_codegen: 生成产物与 Rust 导出不一致，运行下面的命令重新生成：");
-        eprintln!("  cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .");
-        for line in stale {
-            eprintln!("{line}");
-        }
-        std::process::exit(1);
-    }
-
-    for (path, content) in &outputs {
-        if let Some(parent) = path.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                die(&format!("创建目录失败 {}: {e}", parent.display()));
+    } else {
+        for (path, content) in &outputs {
+            if let Some(parent) = path.parent() {
+                if let Err(e) = std::fs::create_dir_all(parent) {
+                    die(&format!("创建目录失败 {}: {e}", parent.display()));
+                }
+            }
+            if let Err(e) = std::fs::write(path, content) {
+                die(&format!("写入失败 {}: {e}", path.display()));
             }
         }
-        if let Err(e) = std::fs::write(path, content) {
-            die(&format!("写入失败 {}: {e}", path.display()));
-        }
+    }
+
+    // Issue #1077：ArkTS DTO / decoder 由 Rust serde DTO 的 Schema 生成。
+    let schema = match wire_schema::load(&repo) {
+        Ok(schema) => schema,
+        Err(error) => die(&format!("读取 Rust wire schema 失败: {error}")),
+    };
+    let generated = match arkts_wire::generate(&repo, &schema) {
+        Ok(generated) => generated,
+        Err(error) => die(&format!("生成 ArkTS 线路类型失败: {error}")),
+    };
+    if let Err(error) = arkts_wire::apply(&repo, &generated, check_only) {
+        die(&error);
+    }
+
+    if check_only {
+        println!(
+            "bridge_codegen: 生成产物与 Rust 导出一致（{} 个桥接文件 + {} 个 ArkTS 生成文件）",
+            outputs.len(),
+            generated.files.len()
+        );
+        return;
     }
     println!(
         "bridge_codegen: 已生成 {} 个文件（{} 个 native 方法）",
-        outputs.len(),
+        outputs.len() + generated.files.len(),
         planned.len() + cxx_only.len()
     );
 }

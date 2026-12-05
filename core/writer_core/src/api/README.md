@@ -2,6 +2,6 @@
 
 [WriterCoreApi](service/mod.rs) 用显式数据根、作品根、平台服务构造，长期持有 `RwLock<WriterCore>`、工作区 Git 布局及进程内凭据覆盖。新工作区从 [bootstrap.rs](bootstrap.rs) 完成 Git 初始化与事务恢复。公开服务按域组织于 [service](service/)，章节、设置、同步、诊断各有相邻的 API 文件。
 
-[types](types/mod.rs) 定义跨端 DTO，领域结构体在公共边界转换，`ApiResult<T>` 使用 [WriterError](error.rs) 向客户端提供错误码、消息键与上下文。需要 JSON 响应的绑定使用 [envelope.rs](envelope.rs)。例如平台冻结正文和证明批次 → [chapter_proof_save.rs](chapter_proof_save.rs) → [章节提交](../chapter/README.md) → 版本回执；跨卷移动的 `MoveChapterOutcome` 分开表达目录已移动与历史待补记。
+[types](types/mod.rs) 定义跨端 DTO，领域结构体在公共边界转换，`ApiResult<T>` 使用 [WriterError](error.rs) 向客户端提供错误码、消息键与上下文。需要 JSON 响应的绑定使用 [envelope.rs](envelope.rs)。鸿蒙端消费的线路类型在 [wire_schema.rs](wire_schema.rs) 登记，由 `wire-schema` feature 导出 Schema，供 [bridge_codegen](../../../tools/bridge_codegen/README.md) 生成 ArkTS DTO/decoder。例如平台冻结正文和证明批次 → [chapter_proof_save.rs](chapter_proof_save.rs) → [章节提交](../chapter/README.md) → 版本回执；跨卷移动的 `MoveChapterOutcome` 分开表达目录已移动与历史待补记。
 
 新增接口时先确定领域提交和错误语义，扩展已有 service/DTO，再由[应用服务](../app_service/README.md)或[绑定](../ffi/README.md)暴露；外部安全存储走 [secure_storage_bridge.rs](secure_storage_bridge.rs)。[UniFFI 0.28.3](https://docs.rs/uniffi/0.28.3/uniffi/)

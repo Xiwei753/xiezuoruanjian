@@ -9,6 +9,7 @@ use super::*;
 ///   但 Git history 记录失败，下次启动会通过 journal recovery 补记。
 ///   调用方不应将 `pending: true` 视为创建失败——子星图和 Embed
 ///   已实际创建成功，应正常加入当前层显示。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateStarMapChildEmbedResultDto {
@@ -18,6 +19,7 @@ pub struct CreateStarMapChildEmbedResultDto {
     pub pending: bool,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapEmbedDto {
@@ -63,6 +65,7 @@ impl TryFrom<StarMapEmbedDto> for crate::starmap::types::StarMapEmbed {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapEmbedPatchDto {
@@ -74,6 +77,7 @@ pub struct StarMapEmbedPatchDto {
     pub trajectory: Vec<crate::writing_stats::starmap_proof::StarMapProofTrajectorySample>,
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapEmbedPatchInputDto {

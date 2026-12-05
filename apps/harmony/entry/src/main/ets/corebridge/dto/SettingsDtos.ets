@@ -1,97 +1,118 @@
-// ─── Settings DTOs ───
-// Issue #753：字段与 Core api/types/settings.rs LocalSettingsDto 的 camelCase
-// 序列化一字不差对齐。Core 是唯一数据结构，Harmony FFI 只负责搬运。
-// 如需新增字段，必须先在 Core LocalSettingsDto 中定义，不得自行发明。
+// 设置与主题线路 DTO
+//
+// Issue #1077：本文件的线路类型由 core/writer_core 的 Rust serde DTO 通过
+// tools/bridge_codegen 生成（Schemars 序列化契约）。新增/修改字段只改 Rust DTO，
+// 然后运行：
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+// 生成块之外只保留平台本地语义（UI 输入类型、错误码、Map 适配等）。
+
+// <wire-generated>
+// 本块由 tools/bridge_codegen 从 Rust serde DTO 的 Schemars 序列化契约生成。
+// 不要手改字段：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
+//   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
+
+export interface BuiltinThemeDto {
+  dark_scheme: ThemeColorSchemeDto
+  light_scheme: ThemeColorSchemeDto
+  name: string
+  theme_id: string
+}
+
+
+export interface DeviceInfo {
+  deviceClass: string
+  deviceId: string
+  platform: string
+}
+
 
 export interface LocalSettings {
-  // Core 侧是 Option<String>：wire 上一定是字符串或 null（themeMode 只有 Android 会写）。
-  themeMode: string | null
+  aiEnabled: boolean
   appearanceMode: string
-  colorSource: string
-  dynamicColorEnabled: boolean
-  selectedBuiltinThemeId: string
-  selectedPaletteId: string
-  locale: string | null
-  autoSaveEnabled: boolean
-  editorFontSize: number
-  editorLineSpacingMultiplier: number
-  autoSaveDelayMs: number
   autoIndentEnabled: boolean
   autoIndentWidth: number
-  editorTypingAnimationEnabled: boolean
-  editorSmoothCursorEnabled: boolean
-  editorTypingAnimationDurationMs: number
-  editorSmoothCursorDurationMs: number
-  aiEnabled: boolean
-  statsDeviceId: string | null
-  editorCoordinatedTextCursorAnimationEnabled: boolean
+  autoSaveDelayMs: number
+  autoSaveEnabled: boolean
+  colorSource: string
   diagnosticsEnabled: boolean
   diagnosticsVerbose: boolean
+  dynamicColorEnabled: boolean
+  editorCoordinatedTextCursorAnimationEnabled: boolean
+  editorFontSize: number
+  editorLineSpacingMultiplier: number
+  editorSmoothCursorDurationMs: number
+  editorSmoothCursorEnabled: boolean
+  editorTypingAnimationDurationMs: number
+  editorTypingAnimationEnabled: boolean
+  locale: string | null
+  selectedBuiltinThemeId: string
+  selectedPaletteId: string
+  statsDeviceId: string | null
+  themeMode: string | null
 }
+
 
 export interface SyncableSettings {
   fontSize: number
   themeMode: string
 }
 
-export type ThemeMode = 'light' | 'dark' | 'system'
-
-// ─── Theme Palette DTOs ───
 
 export interface ThemeColorSchemeDto {
-  primary: string
-  on_primary: string
-  primary_container: string
-  on_primary_container: string
-  inverse_primary: string
-  secondary: string
-  on_secondary: string
-  secondary_container: string
-  on_secondary_container: string
-  tertiary: string
-  on_tertiary: string
-  tertiary_container: string
-  on_tertiary_container: string
   background: string
+  error: string
+  error_container: string
+  inverse_on_surface: string
+  inverse_primary: string
+  inverse_surface: string
   on_background: string
-  surface: string
+  on_error: string
+  on_error_container: string
+  on_primary: string
+  on_primary_container: string
+  on_primary_fixed: string
+  on_primary_fixed_variant: string
+  on_secondary: string
+  on_secondary_container: string
+  on_secondary_fixed: string
+  on_secondary_fixed_variant: string
   on_surface: string
-  surface_variant: string
   on_surface_variant: string
-  surface_tint: string
-  surface_dim: string
+  on_tertiary: string
+  on_tertiary_container: string
+  on_tertiary_fixed: string
+  on_tertiary_fixed_variant: string
+  outline: string
+  outline_variant: string
+  primary: string
+  primary_container: string
+  primary_fixed: string
+  primary_fixed_dim: string
+  scrim: string
+  secondary: string
+  secondary_container: string
+  secondary_fixed: string
+  secondary_fixed_dim: string
+  surface: string
   surface_bright: string
-  surface_container_lowest: string
-  surface_container_low: string
   surface_container: string
   surface_container_high: string
   surface_container_highest: string
-  inverse_surface: string
-  inverse_on_surface: string
-  error: string
-  on_error: string
-  error_container: string
-  on_error_container: string
-  outline: string
-  outline_variant: string
-  scrim: string
-  primary_fixed: string
-  primary_fixed_dim: string
-  on_primary_fixed: string
-  on_primary_fixed_variant: string
-  secondary_fixed: string
-  secondary_fixed_dim: string
-  on_secondary_fixed: string
-  on_secondary_fixed_variant: string
+  surface_container_low: string
+  surface_container_lowest: string
+  surface_dim: string
+  surface_tint: string
+  surface_variant: string
+  tertiary: string
+  tertiary_container: string
   tertiary_fixed: string
   tertiary_fixed_dim: string
-  on_tertiary_fixed: string
-  on_tertiary_fixed_variant: string
 }
 
-export interface BuiltinThemeDto {
-  theme_id: string
-  name: string
-  light_scheme: ThemeColorSchemeDto
-  dark_scheme: ThemeColorSchemeDto
-}
+// </wire-generated>
+
+
+// ─── 平台显示用的主题模式（不是 Rust 线路枚举） ───
+
+export type ThemeMode = 'light' | 'dark' | 'system'
+

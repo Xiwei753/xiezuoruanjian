@@ -1,7 +1,8 @@
 import { Project, ProjectTree, Volume, ProjectStats, ProjectWritingLifetimeStats } from '../dto/ProjectDtos'
 import { ResultEnvelope } from '../dto/ResultEnvelope'
 import { NativeCoreModule } from './NativeCoreModule'
-import { decodeProject, decodeProjectTree, decodeVolume, decodeProjectStats, decodeProjectWritingLifetimeStats, decodeArray } from '../codec/CoreWireDecoders'
+import { decodeArray } from '../codec/WireDecodeSupport'
+import { decodeProject, decodeProjectTree, decodeVolume, decodeProjectStats, decodeProjectWritingLifetimeStats } from '../codec/CoreWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}

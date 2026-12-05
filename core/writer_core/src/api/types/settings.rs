@@ -1,3 +1,4 @@
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalSettingsDto {
@@ -89,6 +90,7 @@ impl From<LocalSettingsDto> for crate::settings::LocalSettings {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncableSettingsDto {
@@ -116,6 +118,7 @@ impl From<SyncableSettingsDto> for crate::settings::SyncableSettings {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Default)]
 pub struct ThemeColorSchemeDto {
     pub primary: String,
@@ -278,6 +281,7 @@ impl From<ThemeColorSchemeDto> for crate::settings::ThemeColorScheme {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct BuiltinThemeDto {
     pub theme_id: String,
@@ -297,6 +301,7 @@ impl From<crate::settings::BuiltinTheme> for BuiltinThemeDto {
     }
 }
 
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceInfoDto {

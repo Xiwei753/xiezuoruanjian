@@ -15,6 +15,9 @@ pub mod service;
 pub mod settings_api;
 pub mod sync_api;
 pub mod types;
+/// Issue #1077：线路契约 Schema 导出，仅在宿主机生成器 feature 下编译。
+#[cfg(feature = "wire-schema")]
+pub mod wire_schema;
 
 pub use bootstrap::*;
 pub use chapter_api::MoveChapterOutcome;

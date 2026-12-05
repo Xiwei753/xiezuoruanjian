@@ -6,6 +6,7 @@
 //! 转换回内部类型时由 Core 验证。
 
 mod action;
+mod app_state;
 mod annotations;
 mod correction;
 mod diagnostics;
@@ -33,6 +34,7 @@ mod stats_tests;
 mod volume_tests;
 
 pub use action::*;
+pub use app_state::*;
 pub use annotations::*;
 // Issue #1016：Agent 会话跨端类型（serde camelCase JSON）。
 pub use crate::agent::{

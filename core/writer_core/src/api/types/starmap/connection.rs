@@ -13,6 +13,7 @@ use super::{
 ///
 /// `route` 描述从根星图到当前画布的语义路径，`target` 是当前画布内的具体目标
 ///（Node / Anchor / Starmap 等）。两者组合唯一确定一个跨画布边的端点。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapEndpointSelectionDto {
@@ -46,6 +47,7 @@ impl TryFrom<StarMapEndpointSelectionDto>
 ///
 /// 由 `list_starmap_connections` 返回（内部走反向依赖索引查询），
 /// 既包括本图 Edge，也包括存于祖先图但一端指向当前图的 Edge。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StarMapConnectionInfoDto {
@@ -92,6 +94,7 @@ impl TryFrom<StarMapConnectionInfoDto> for crate::starmap::connections::StarMapC
 /// - `resolve_status`：解析失败时的 `StarMapTargetResolveStatus` 字符串表示（仅
 ///   `FromResolveFailed` / `ToResolveFailed` 有值），使用 serde 序列化值
 ///   （如 `"missingStarmap"`、`"missingEmbed"` 等）
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CrossCanvasEdgeErrorDto {
@@ -175,6 +178,7 @@ fn resolve_status_from_string(
 /// 由 AppService 的 `create_cross_canvas_edge` 返回，`ownerStarmapId` 是 Edge
 /// 实际持久化所在的宿主星图，`edge` 是完整写入的 `StarMapEdgeDto`。
 /// 平台端可直接用返回的 `edge.id` 对原始边做后续修改/删除。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateCrossCanvasEdgeResultDto {
@@ -191,6 +195,7 @@ pub struct CreateCrossCanvasEdgeResultDto {
 /// - `host_segments`：宿主 Scene 相对根星图的绝对路径段，供平台端找到宿主画布。
 /// - `from` / `to`：两条相对宿主的 `StarMapTargetPath`，`starmap_id` 已填成
 ///   `host_starmap_id`，可直接交给 `add_starmap_edge` / `add_starmap_link`。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CrossLayerConnectionPlanDto {

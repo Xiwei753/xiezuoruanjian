@@ -1,9 +1,9 @@
 import { ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion } from '../dto/ProjectDtos'
-import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt,
-  decodeEditorConflictMaterialReceipt } from '../dto/EditorConflictDtos'
+import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from '../dto/EditorConflictDtos'
 import { ResultEnvelope } from '../dto/ResultEnvelope'
 import { NativeCoreModule, ChapterLocationFailure } from './NativeCoreModule'
-import { decodeChapterMeta, decodeChapterContent, decodeChapterSaveReceipt, decodeArray } from '../codec/CoreWireDecoders'
+import { decodeArray } from '../codec/WireDecodeSupport'
+import { decodeChapterMeta, decodeChapterContent, decodeChapterSaveReceipt, decodeEditorConflictMaterialReceipt } from '../codec/CoreWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}

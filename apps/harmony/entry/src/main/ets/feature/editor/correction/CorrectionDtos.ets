@@ -1,4 +1,4 @@
-import { DecodeResult } from '../../../corebridge/codec/CoreWireDecoders'
+import { DecodeResult } from '../../../corebridge/codec/WireDecodeSupport'
 
 /** Canonical Core correction suggestion. Offsets are UTF-8 bytes until the UI boundary maps them. */
 export interface CorrectionSuggestionDto {
