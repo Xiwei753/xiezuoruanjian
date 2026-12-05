@@ -662,7 +662,7 @@ fn hit_testing_has_one_entry_returning_the_active_canvas_hit() {
         .find("var inside = findEmbedContentAt(")
         .expect("命中入口必须再查 embed 内容区");
     let i_edge = hit
-        .find("var edge = graphController.hitTestEdgeScreen(")
+        .find("edge = graphController.hitTestEdgeScreen(")
         .expect("命中入口最后必须查连线");
     assert!(
         i_node < i_chrome && i_chrome < i_inside && i_inside < i_edge,
@@ -1096,7 +1096,7 @@ fn connect_end_creates_the_edge_on_the_active_canvas_host() {
 
     let commit = function_window(&src, "function commitEdgeWithPaths(", 300);
     assert!(
-        commit.contains("return graphController.createEdgeWithPaths(fromPath, toPath)"),
+        commit.contains("return graphController.createEdgeWithPaths(fromPath, toPath, reserveConnectEdgeId())"),
         "活动画布的 commitEdgeWithPaths 必须把边交给自己的 GraphController，\
          实际窗口:\n{commit}"
     );

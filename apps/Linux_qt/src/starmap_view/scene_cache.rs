@@ -26,6 +26,9 @@ use super::layout_types::{StarMapEmbedSceneRect, StarMapLayout, StarMapLayoutNod
 
 const DEFAULT_NODE_RADIUS: f32 = 30.0;
 
+#[cfg(test)]
+mod tests;
+
 /// 拖拽中的临时位置。只有被拖动物体本身改变，其余对象复用缓存布局。
 #[derive(Debug, Clone, PartialEq)]
 pub enum SceneMoveOverride {
@@ -204,12 +207,8 @@ impl SceneCache {
         let Some(graph) = self.graph.as_ref() else {
             return Err("Star map scene cache is not initialized".to_string());
         };
-        let from_path: writer_core::starmap::types::reference::StarMapTargetPath =
-            serde_json::from_str(from_path_json)
-                .map_err(|e| format!("Invalid from path JSON: {}", e))?;
-        let to_path: writer_core::starmap::types::reference::StarMapTargetPath =
-            serde_json::from_str(to_path_json)
-                .map_err(|e| format!("Invalid to path JSON: {}", e))?;
+        let from_path = super::bridge::decode_render_target_path(from_path_json, "from")?;
+        let to_path = super::bridge::decode_render_target_path(to_path_json, "to")?;
         match edge_render::compute_prospective_batch(
             &from_path,
             &to_path,

@@ -18,6 +18,8 @@
 // =============================================================================
 
 use writer_core::api::WriterError;
+use writer_core::api::types::StarMapTargetPathDto;
+use writer_core::starmap::types::reference::StarMapTargetPath;
 
 use super::edge_render::{self, EdgeRenderParams};
 use super::hittest;
@@ -143,16 +145,14 @@ pub fn compute_prospective_edge_render_json(
         Ok(v) => v,
         Err(e) => return envelope_err_str(&e),
     };
-    let from_path: writer_core::starmap::types::reference::StarMapTargetPath =
-        match serde_json::from_str(from_path_json) {
-            Ok(v) => v,
-            Err(e) => return envelope_err_str(&format!("Invalid from path JSON: {}", e)),
-        };
-    let to_path: writer_core::starmap::types::reference::StarMapTargetPath =
-        match serde_json::from_str(to_path_json) {
-            Ok(v) => v,
-            Err(e) => return envelope_err_str(&format!("Invalid to path JSON: {}", e)),
-        };
+    let from_path = match decode_render_target_path(from_path_json, "from") {
+        Ok(path) => path,
+        Err(error) => return envelope_err_str(&error),
+    };
+    let to_path = match decode_render_target_path(to_path_json, "to") {
+        Ok(path) => path,
+        Err(error) => return envelope_err_str(&error),
+    };
 
     match edge_render::compute_prospective_edge_render(
         &from_path,
@@ -168,6 +168,16 @@ pub fn compute_prospective_edge_render_json(
             envelope_ok(serde_json::Value::Null)
         }
     }
+}
+
+/// QML 传的是 camelCase 的对外 DTO；磁盘路径枚举的字段名与它并不相同。
+pub(super) fn decode_render_target_path(
+    input: &str,
+    endpoint: &str,
+) -> Result<StarMapTargetPath, String> {
+    let path: StarMapTargetPathDto = serde_json::from_str(input)
+        .map_err(|error| format!("Invalid {endpoint} path JSON: {error}"))?;
+    StarMapTargetPath::try_from(path).map_err(|error| format!("Invalid {endpoint} path: {error}"))
 }
 
 /// 对已算好的边渲染结果做命中测试。
@@ -247,8 +257,8 @@ mod prospective_edge_render_tests {
         }
     }
 
-    /// 宿主图已有 A→B；从 B 拉到 A 的候选边 JSON 入口必须返回带上
-    /// 双向偏移的 render（与正式边同源），而不是未偏移中线。
+    /// 宿主图已有 A→B；反向候选的 JSON 路径须与正式批计算一致，
+    /// 并占不同端口，不能落到已有边的路径上。
     #[test]
     fn prospective_edge_render_json_returns_offset_render_with_reverse_edge() {
         let graph = writer_core::starmap::types::StarMapGraph {
@@ -259,19 +269,25 @@ mod prospective_edge_render_tests {
         };
         let nodes = "[{\"id\":\"note_a\",\"x\":0,\"y\":0,\"width\":150,\"height\":60},\
                       {\"id\":\"note_b\",\"x\":400,\"y\":0,\"width\":150,\"height\":60}]";
-        let from = serde_json::to_string(&path("note_b")).unwrap();
-        let to = serde_json::to_string(&path("note_a")).unwrap();
+        let from = serde_json::to_string(&StarMapTargetPathDto::from(path("note_b"))).unwrap();
+        let to = serde_json::to_string(&StarMapTargetPathDto::from(path("note_a"))).unwrap();
 
         let raw = compute_prospective_edge_render_json(&graph, nodes, "[]", &from, &to);
         let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(v["success"], true, "{raw}");
         assert_eq!(v["data"]["hasBidirectional"], true, "{raw}");
-        let start_y = v["data"]["startY"].as_f64().unwrap();
-        let end_y = v["data"]["endY"].as_f64().unwrap();
-        assert!(
-            (start_y - 18.0).abs() < 0.01 && (end_y - 18.0).abs() < 0.01,
-            "已有反向边时候选边必须带上 12 world 垂直偏移（y=18）, got=({start_y},{end_y})"
-        );
+        let mut formal = graph;
+        formal.edges.push(edge(edge_render::PROSPECTIVE_EDGE_ID, "note_b", "note_a"));
+        let batch: serde_json::Value = serde_json::from_str(
+            &compute_edge_renders_json(&formal, nodes, "[]"),
+        ).unwrap();
+        let renders = batch["data"].as_array().unwrap();
+        let existing = renders.iter().find(|render| render["edgeId"] == "edge_ab").unwrap();
+        let candidate = renders.iter()
+            .find(|render| render["edgeId"] == edge_render::PROSPECTIVE_EDGE_ID).unwrap();
+        assert_eq!(v["data"]["points"], candidate["points"]);
+        assert_ne!(candidate["startY"], existing["endY"]);
+        assert_ne!(candidate["endY"], existing["startY"]);
     }
 
     /// 端点无法在宿主图定位：success + null（QML 退回自由预览），不是错误。
@@ -284,8 +300,8 @@ mod prospective_edge_render_tests {
             ..Default::default()
         };
         let nodes = "[{\"id\":\"note_a\",\"x\":0,\"y\":0,\"width\":150,\"height\":60}]";
-        let from = serde_json::to_string(&path("note_a")).unwrap();
-        let to = serde_json::to_string(&path("note_missing")).unwrap();
+        let from = serde_json::to_string(&StarMapTargetPathDto::from(path("note_a"))).unwrap();
+        let to = serde_json::to_string(&StarMapTargetPathDto::from(path("note_missing"))).unwrap();
 
         let raw = compute_prospective_edge_render_json(&graph, nodes, "[]", &from, &to);
         let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
