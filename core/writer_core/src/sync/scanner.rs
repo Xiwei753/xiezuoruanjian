@@ -180,6 +180,47 @@ pub(crate) fn visit_sync_paths(
     Ok(())
 }
 
+#[cfg(test)]
+mod global_annotation_tests {
+    use super::*;
+
+    #[test]
+    fn global_group_scans_existing_annotation_records_without_admitting_other_files() {
+        let root = tempfile::tempdir().expect("temporary app data root");
+        for path in [
+            "annotations/tags/tag_1.json",
+            "annotations/links/link-1.json",
+            "annotations/links/local.tmp",
+            "annotations/notes/note_1.json",
+        ] {
+            let absolute = root.path().join(path);
+            std::fs::create_dir_all(absolute.parent().expect("record parent"))
+                .expect("create annotation directory");
+            std::fs::write(absolute, b"{}").expect("write annotation record");
+        }
+
+        let target = SyncTarget::app_data_group(AppDataGroup::Global);
+        let mut uploads = scan_for_sync_target(root.path(), &target)
+            .expect("scan app global group")
+            .into_iter()
+            .filter(|entry| matches!(entry.sync_kind, SyncKind::Upload))
+            .map(|entry| entry.relative_path)
+            .collect::<Vec<_>>();
+        uploads.sort();
+        assert_eq!(
+            uploads,
+            vec![
+                "annotations/links/link-1.json".to_string(),
+                "annotations/tags/tag_1.json".to_string(),
+            ]
+        );
+        assert_eq!(
+            crate::sync::config_store::app_data_group_for_path("annotations/links/link-1.json"),
+            Some(AppDataGroup::Global)
+        );
+    }
+}
+
 /// 基于扫描结果和同步状态构建 `SyncPlan`。
 ///
 /// - 首次同步：所有白名单文件上传

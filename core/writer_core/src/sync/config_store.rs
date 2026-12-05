@@ -314,7 +314,7 @@ impl crate::sync::SyncService {
     /// Annotation records are independent sync objects. Only the five record
     /// collections are admitted; a project-wide `annotations.json` is never
     /// used as a merge unit.
-    fn is_annotation_record_path(rel_path: &str) -> bool {
+    pub(crate) fn is_annotation_record_path(rel_path: &str) -> bool {
         let Some(rest) = rel_path.strip_prefix("annotations/") else {
             return false;
         };
@@ -338,7 +338,7 @@ impl crate::sync::SyncService {
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
     }
 
-    /// 应用级白名单：设置/全局星图/统计事件分区/应用级同步清单。
+    /// 应用级白名单：设置/全局注解/星图/统计事件分区/应用级同步清单。
     fn is_app_whitelisted_path(rel_path: &str) -> bool {
         // 可同步设置
         if rel_path == "settings.sync.json" {
@@ -347,6 +347,11 @@ impl crate::sync::SyncService {
 
         // Agent 会话历史（Core 持久化，Global 数据组）
         if is_agent_conversation_path(rel_path) {
+            return true;
+        }
+
+        // 全局注解与作品注解共用五种独立记录的路径契约。
+        if Self::is_annotation_record_path(rel_path) {
             return true;
         }
 

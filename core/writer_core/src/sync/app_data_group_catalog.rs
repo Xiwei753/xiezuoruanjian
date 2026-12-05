@@ -713,7 +713,10 @@ pub fn groups_from_manifest_records(records: &[ManifestFileRecord]) -> Vec<AppDa
 
 /// 由一个 App 相对路径解析其唯一数据组；组归属只在这一处决定。
 fn group_for_path(path: &str) -> Option<AppDataGroup> {
-    if path == "settings.sync.json" || is_agent_conversation_path(path) {
+    if path == "settings.sync.json"
+        || is_agent_conversation_path(path)
+        || crate::sync::SyncService::is_annotation_record_path(path)
+    {
         return Some(AppDataGroup::Global);
     }
     if path == "starmaps/index.json" {

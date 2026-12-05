@@ -13,6 +13,7 @@ import {
 import { PeerCrypto } from './PeerCrypto'
 import { ContinuationSnapshotStore } from '../continuity/ContinuationSnapshotStore'
 import {
+  isPeerAnnotationPath,
   isPeerDocumentPath,
   isPeerStarMapObjectPath,
   isPeerStarMapSemanticPath,
@@ -716,11 +717,12 @@ export class PeerSyncSession {
         this.establishEqualPeerAgreement(path, current.contentHash, false)
         continue
       }
-      // 用户正文、星图索引/GraphMeta、星图对象文件必须拉取远端内容：
+      // 用户正文、注解、星图索引/GraphMeta、星图对象文件必须拉取远端内容：
       // 只在 store 里做三路判断，发送端不能自己按 mtime 提前跳过冲突。
       // 普通 LWW 元数据才保留时间预过滤。
       const mustFetch: boolean = current === undefined ||
-        isPeerDocumentPath(path) || isPeerStarMapSemanticPath(path) ||
+        isPeerDocumentPath(path) || isPeerAnnotationPath(path) ||
+        isPeerStarMapSemanticPath(path) ||
         isPeerStarMapObjectPath(path)
       if (!mustFetch && current !== undefined &&
         current.modifiedAtMs > remote.modifiedAtMs) {

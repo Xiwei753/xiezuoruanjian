@@ -6,7 +6,7 @@
 //   传输分片的完整性使用独立的 SHA-256（见 PeerSyncTransport）；
 // - App 对象按 Global / StarmapIndex / Starmap / StatsDevice 分组读取/更新各自
 //   的 group manifest，旧总 manifest 只作为未迁移组的回退；
-// - 章节正文属于三路保护对象：本地和远端都变化时保留本地并落一份冲突副本，
+// - 章节正文和注解记录属于三路保护对象：本地和远端都变化时保留本地并落一份冲突副本，
 //   不用 mtime 直接覆盖；删除墓碑也不会因为文件暂时不存在而丢失。
 
 import fs from '@ohos.file.fs'
@@ -21,6 +21,11 @@ const SYNC_CONTENT_CHANGED_EVENT_ID: number = 1001
 // 用户正文：不能按 mtime 直接跳过来自附近设备的版本，必须进入三路保护。
 export function isPeerDocumentPath(path: string): boolean {
   return path.endsWith('/chapter.md')
+}
+
+// 注解的五类独立记录；和 Core 同步白名单使用相同的目录及 ID 约束。
+export function isPeerAnnotationPath(path: string): boolean {
+  return /^(?:app|projects\/[^/]+)\/annotations\/(?:tags|bindings|entries|anchors|links)\/[A-Za-z0-9_-]+\.json$/.test(path)
 }
 
 // 星图索引 / GraphMeta：必须按稳定 ID 合并，不能整文件 LWW。
@@ -290,8 +295,7 @@ export class PeerObjectStore {
       // 再按稳定 ID 合并成员表，避免短暂出现 graph 指向尚未落盘的对象。
       pending.sort((left: StagedPeerObject, right: StagedPeerObject): number =>
         this.commitOrder(left.path) - this.commitOrder(right.path))
-      // 先全部完成规则判断，再逐个原子落盘；单文件 rename 不是整轮两阶段事务，
-      // 但不会在判断阶段中途改写 live 数据。
+      // 每个对象先完成冲突判定，再写该对象的 live 文件；整轮不是两阶段事务。
       for (const object of pending) {
         const target: LocalObjectTarget | null = this.resolveTarget(object.path)
         if (target === null) {
@@ -307,6 +311,7 @@ export class PeerObjectStore {
         const localBytes: Uint8Array | null = this.readIfExists(target.absolutePath)
         const localHash: string = localBytes === null ? '' : PeerCrypto.md5Hex(localBytes)
         const protectedPath: boolean = isPeerDocumentPath(object.path) ||
+          isPeerAnnotationPath(object.path) ||
           isPeerStarMapSemanticPath(object.path) || isPeerStarMapObjectPath(object.path)
         const baseHash: string = this.knownBase(object.path, target, localRecord, localHash,
           protectedPath, peerDeviceId)
@@ -374,20 +379,21 @@ export class PeerObjectStore {
             } catch (e) {
               throw new Error(`星图语义合并失败：${String(e)}`)
             }
+            if (merged.conflict) {
+              // 语义合并仍有无法裁决的成员时，只保存对端快照；不把暂拟的
+              // 合并内容提前写入 live，等用户处理冲突后再确定最终版本。
+              this.writeConflict(object, target, 'update', localHash, baseHash,
+                merged.description)
+              conflicts++
+              continue
+            }
             if (merged.changed) {
               this.atomicWrite(target.absolutePath, merged.bytes)
               const mergedHash: string = PeerCrypto.md5Hex(merged.bytes)
               this.updateManifest(target, object, false, mergedHash)
-              if (!merged.conflict) {
-                appliedObjects.push({ path: object.path, contentHash: mergedHash,
-                  deleted: false })
-              }
+              appliedObjects.push({ path: object.path, contentHash: mergedHash,
+                deleted: false })
               applied++
-            }
-            if (merged.conflict) {
-              this.writeConflict(object, target, 'update', localHash, baseHash,
-                merged.description)
-              conflicts++
             }
             continue
           }
@@ -403,6 +409,7 @@ export class PeerObjectStore {
         const remoteChanged: boolean = baseHash.length === 0 ||
           object.contentHash !== baseHash
         const protectedObject: boolean = isPeerDocumentPath(object.path) ||
+          isPeerAnnotationPath(object.path) ||
           isPeerStarMapObjectPath(object.path)
         if (protectedObject && localChanged && remoteChanged) {
           this.writeConflict(object, target, 'update', localHash, baseHash)
@@ -1020,6 +1027,9 @@ export class PeerObjectStore {
     if (path.startsWith('characters/')) {
       return true
     }
+    if (isPeerAnnotationPath(`app/${path}`)) {
+      return true
+    }
     if (path.startsWith('volumes/')) {
       return path.endsWith('/volume.json') || path.endsWith('/chapter.md') ||
         path.endsWith('/chapter.meta.json')
@@ -1029,6 +1039,9 @@ export class PeerObjectStore {
 
   private isAppWhitelisted(path: string): boolean {
     if (path === 'settings.sync.json' || path === 'app-meta/sync/manifest.sync.json') {
+      return true
+    }
+    if (isPeerAnnotationPath(`app/${path}`)) {
       return true
     }
     if (path.startsWith('starmaps/')) {

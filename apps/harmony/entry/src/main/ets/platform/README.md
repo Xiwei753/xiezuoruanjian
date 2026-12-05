@@ -5,7 +5,7 @@
 | 功能 | 入口与边界 |
 | --- | --- |
 | 注入与生命周期 | [NativeInitParams](init/NativeInitParams.ets) 采集沙箱、设备、网络；[HarmonyLifecycle](lifecycle/HarmonyLifecycle.ets) 派发前后台事件，[HarmonyBackgroundSaveTask](lifecycle/HarmonyBackgroundSaveTask.ets) 为保存争取有限的后台时间。网络状态未知单独传给 Core。 |
-| 接续与附近设备 | [ContinuationEntrypoint](continuity/ContinuationEntrypoint.ets) 接收 Want，配合页面就绪恢复路由。[TrustedDeviceService](device/TrustedDeviceService.ets) 提供可信设备与协作连接；[PeerSyncSession](peer/PeerSyncSession.ets) 交换对象并交给 `PeerObjectStore.commitRemoteObjects`。当前附近设备路径由 ETS 的 [PeerObjectStore](peer/PeerObjectStore.ets) 和 [PeerStarMapMerge](peer/PeerStarMapMerge.ets) 处理对象落盘与星图索引合并；Git/GitHub 的规则位于 [Core 同步](../../../../../../../core/writer_core/src/sync/README.md)。 |
+| 接续与附近设备 | [ContinuationEntrypoint](continuity/ContinuationEntrypoint.ets) 接收 Want，配合页面就绪恢复路由。[TrustedDeviceService](device/TrustedDeviceService.ets) 提供可信设备与协作连接；[PeerSyncSession](peer/PeerSyncSession.ets) 交换对象并交给 `PeerObjectStore.commitRemoteObjects`。ETS 的 [PeerObjectStore](peer/PeerObjectStore.ets) 扫描全局与作品注解的五类独立记录，按附近设备共同基线逐对象裁决：同一对象双方修改或删除与修改相遇时保留本地并保存对端冲突快照；[PeerStarMapMerge](peer/PeerStarMapMerge.ets) 的星图语义合并仅在无冲突时写入 live。Git/GitHub 的规则位于 [Core 同步](../../../../../../../core/writer_core/src/sync/README.md)。 |
 | 诊断 | [HarmonyCrashEventWatcher](diagnostics/HarmonyCrashEventWatcher.ets) 收集系统故障事件；归档经 [Worker 客户端](diagnostics/HarmonyDiagnosticsArchiveWorkerClient.ets) 投递，文件与 ZIP 操作在 Worker，用户导出由 Picker/系统分享处理。 |
 | 输入、窗口和分享 | [InputDeviceService](input/InputDeviceService.ets) 接收设备变更；[TabletWindowPolicy](window/TabletWindowPolicy.ets) 应用平板策略。分享、握姿、材质分别复用 `share/`、`awareness/`、`material/` 的版本实现。普通窗口隐私与仅 ACL 产品装配的防窥 HSP 各自声明能力。 |
 
