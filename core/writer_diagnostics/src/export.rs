@@ -8,10 +8,9 @@
 //! 4. 生成 `diagnostics_manifest.json`
 //! 5. 打 zip 包
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use zip::write::SimpleFileOptions;
@@ -61,7 +60,7 @@ struct LogCollectionStatus {
 /// 导出诊断包到 `output_dir`，返回生成的 zip 文件路径。
 ///
 /// 流程：flush → 复制日志 → 写附件 → 写 manifest → 打 zip。
-/// `output_dir` 会作为临时目录，最终 zip 文件写入 `output_dir/sujian-diagnostics-{timestamp}.zip`。
+/// 每次调用在输出目录使用独立暂存目录，完整归档才发布为带时间戳和唯一 ID 的 ZIP。
 pub fn export_diagnostics(
     output_dir: &Path,
     platform_name: &str,
@@ -75,11 +74,14 @@ pub fn export_diagnostics(
 
     // 2. 准备临时目录。
     let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let temp_dir = output_dir.join(format!("temp_{timestamp}"));
-    fs::create_dir_all(&temp_dir).map_err(|e| format!("create temp_dir failed: {e}"))?;
+    fs::create_dir_all(output_dir).map_err(|e| format!("create output_dir failed: {e}"))?;
+    let temp_dir = tempfile::Builder::new()
+        .prefix("sujian-diagnostics-stage-")
+        .tempdir_in(output_dir)
+        .map_err(|e| format!("create temp_dir failed: {e}"))?;
 
     // 3. 复制日志文件到 temp_dir/logs/。
-    let logs_status = write_logs(&temp_dir);
+    let logs_status = write_logs(temp_dir.path());
 
     // 4. 写平台附件。
     // Issue #670 评论 5651816143 修改 4：文本附件写入前统一调用 Rust `redact()` 脱敏。
@@ -87,8 +89,20 @@ pub fn export_diagnostics(
     // `redact_json`（避免 KV 正则吃掉 JSON 引号），其他 UTF-8 文本走 `redact()`，
     // 非 UTF-8 原样。
     let mut attachment_names = Vec::new();
+    let mut seen_paths = HashSet::new();
     for att in attachments {
-        let dest = temp_dir.join(&att.relative_path);
+        let relative = Path::new(&att.relative_path);
+        let normalized: PathBuf = relative.components().collect();
+        let mut components = relative.components();
+        let first = components.next();
+        let valid = !att.relative_path.contains('\\')
+            && matches!(first, Some(Component::Normal(name)) if name != std::ffi::OsStr::new("logs") && name != std::ffi::OsStr::new("diagnostics_manifest.json"))
+            && components.all(|component| matches!(component, Component::Normal(_)))
+            && seen_paths.insert(normalized.clone());
+        if !valid {
+            return Err(format!("invalid attachment path: {}", att.relative_path));
+        }
+        let dest = temp_dir.path().join(normalized);
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("create attachment parent failed: {e}"))?;
@@ -112,16 +126,25 @@ pub fn export_diagnostics(
     };
     let manifest_json = serde_json::to_string_pretty(&manifest)
         .map_err(|e| format!("serialize manifest failed: {e}"))?;
-    let manifest_path = temp_dir.join("diagnostics_manifest.json");
+    let manifest_path = temp_dir.path().join("diagnostics_manifest.json");
     fs::write(&manifest_path, manifest_json).map_err(|e| format!("write manifest failed: {e}"))?;
 
     // 6. 打 zip 包。
-    let zip_name = format!("sujian-diagnostics-{timestamp}.zip");
+    let zip_name = format!("sujian-diagnostics-{timestamp}-{}.zip", uuid::Uuid::new_v4());
     let zip_path = output_dir.join(zip_name);
-    zip_directory(&temp_dir, &zip_path)?;
-
-    // 7. 清理临时目录。
-    let _ = fs::remove_dir_all(&temp_dir);
+    let mut temporary_zip = tempfile::Builder::new()
+        .prefix("sujian-diagnostics-")
+        .suffix(".tmp")
+        .tempfile_in(output_dir)
+        .map_err(|e| format!("create zip temp file failed: {e}"))?;
+    zip_directory(temp_dir.path(), temporary_zip.as_file_mut())?;
+    temporary_zip
+        .as_file()
+        .sync_all()
+        .map_err(|e| format!("sync zip failed: {e}"))?;
+    temporary_zip
+        .persist_noclobber(&zip_path)
+        .map_err(|e| format!("publish zip failed: {}", e.error))?;
 
     Ok(zip_path)
 }
@@ -273,8 +296,7 @@ fn error_attachment_json(relative_path: &str) -> Vec<u8> {
 
 /// 把目录打 zip 包。使用标准 zip crate 的 Deflate 压缩，
 /// 诊断日志是 JSONL/文本，Deflate 对这种重复字段非常有效。
-fn zip_directory(source_dir: &Path, zip_path: &Path) -> Result<(), String> {
-    let file = fs::File::create(zip_path).map_err(|e| format!("create zip failed: {e}"))?;
+fn zip_directory(source_dir: &Path, file: &mut fs::File) -> Result<(), String> {
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
@@ -283,11 +305,12 @@ fn zip_directory(source_dir: &Path, zip_path: &Path) -> Result<(), String> {
     let mut entries = collect_entries(source_dir, source_dir)?;
     entries.sort_by(|a, b| a.0.cmp(&b.0));
 
-    for (name, data) in entries {
+    for (name, path) in entries {
         let zip_name = name.replace('\\', "/");
         zip.start_file(zip_name, options)
             .map_err(|e| format!("zip start_file failed: {e}"))?;
-        zip.write_all(&data)
+        let mut source = fs::File::open(path).map_err(|e| format!("open zip source failed: {e}"))?;
+        std::io::copy(&mut source, &mut zip)
             .map_err(|e| format!("zip write failed: {e}"))?;
     }
 
@@ -296,13 +319,14 @@ fn zip_directory(source_dir: &Path, zip_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// 递归收集目录下所有文件，返回 (相对路径, 内容) 列表。
-type CollectResult = Result<Vec<(String, Vec<u8>)>, String>;
+/// 递归收集目录下所有文件路径。写 ZIP 时逐个流式读取内容。
+type CollectResult = Result<Vec<(String, PathBuf)>, String>;
 
 fn collect_entries(base: &Path, dir: &Path) -> CollectResult {
     let mut result = Vec::new();
     let entries = fs::read_dir(dir).map_err(|e| format!("read_dir failed: {e}"))?;
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("read_dir entry failed: {e}"))?;
         let path = entry.path();
         if path.is_file() {
             let rel = path
@@ -310,8 +334,7 @@ fn collect_entries(base: &Path, dir: &Path) -> CollectResult {
                 .map_err(|e| format!("strip_prefix failed: {e}"))?
                 .to_string_lossy()
                 .to_string();
-            let content = fs::read(&path).map_err(|e| format!("read file failed: {e}"))?;
-            result.push((rel, content));
+            result.push((rel, path));
         } else if path.is_dir() {
             let sub = collect_entries(base, &path)?;
             result.extend(sub);

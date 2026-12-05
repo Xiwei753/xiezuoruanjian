@@ -331,10 +331,11 @@ mod tests {
         let content = serde_json::to_string_pretty(&config).unwrap();
         store.save(content.as_bytes()).unwrap();
 
-        let tmp_path = dir.path().join("app_config.tmp");
-        assert!(!tmp_path.exists(), "临时文件不应残留");
-        let config_path = dir.path().join("app_config.json");
-        assert!(config_path.exists(), "目标文件应该存在");
+        let files: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(files, vec![store.config_file_path()]);
     }
 
     #[test]

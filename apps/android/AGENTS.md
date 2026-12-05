@@ -2,6 +2,8 @@
 
 这里只写 Android 端真正需要知道的结构、边界和命令。全局规则先看仓库根目录 `AGENTS.md`。
 
+Android 目前暂停维护。维护历史版本时先读[客户端 README](README.md)、[Rust 适配](../../platform/rust/android/README.md)和相应的 Core 模块；Kotlin、AGP 和 Compose 的实际版本查[版本目录](gradle/libs.versions.toml)。
+
 ## 工程结构
 
 Android 工程固定为三个 Gradle 模块：

@@ -7,7 +7,7 @@
 //   只加载 currentStarmapId 的 StarMapActiveScene；菜单宿主、connect 预览
 //   overlay、背景网格、唯一输入层宿主。
 //
-// Issue #929：独立画布协议（对齐 #902 Core 导航 + docs/starmap_viewport.md）。
+// 独立画布沿用 Core 导航契约；Qt 的镜头与穿越规则见 ../src/starmap_view/README.md。
 //   - 任意时刻只有一个"活动画布"：本文件只创建一张 StarMapActiveScene
 //     （currentStarmapId），不再把所有子画布递归嵌进根图。
 //   - 导航身份 = Core 的 StarMapNavigationRoute（rootStarmapId + 完整 segments）。

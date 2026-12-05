@@ -42,6 +42,49 @@ fn export_creates_zip_with_manifest() {
     super::super::writer::reset_for_test();
 }
 
+#[test]
+fn repeated_exports_preserve_both_archives() {
+    let _lock = crate::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let output = tmp.path().join("out");
+    fs::create_dir_all(&output).unwrap();
+
+    let first = export_diagnostics(&output, "test", "same-build", &[]).unwrap();
+    let second = export_diagnostics(&output, "test", "same-build", &[]).unwrap();
+
+    assert_ne!(first, second);
+    assert!(first.is_file());
+    assert!(second.is_file());
+}
+
+#[test]
+fn attachment_cannot_escape_or_replace_archive_metadata() {
+    let _lock = crate::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let output = tmp.path().join("out");
+    fs::create_dir_all(&output).unwrap();
+
+    for path in [
+        "../outside.json",
+        "logs/injected.log",
+        "diagnostics_manifest.json",
+        "nested\\info.json",
+    ] {
+        let attachment = PlatformAttachment {
+            relative_path: path.to_string(),
+            content: b"untrusted".to_vec(),
+        };
+        assert!(export_diagnostics(&output, "test", "same-build", &[attachment]).is_err());
+    }
+    let aliases = ["nested/info.json", "nested//info.json"].map(|path| PlatformAttachment {
+        relative_path: path.to_string(),
+        content: b"untrusted".to_vec(),
+    });
+    assert!(export_diagnostics(&output, "test", "same-build", &aliases).is_err());
+    assert!(!tmp.path().join("outside.json").exists());
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+}
+
 /// Issue #670 评论 5651816143 修改 4：文本附件写入前应被 Rust `redact()` 脱敏。
 #[test]
 fn redact_attachment_content_redacts_text() {

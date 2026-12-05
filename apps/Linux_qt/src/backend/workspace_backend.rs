@@ -40,8 +40,10 @@ fn workspace_success_json(data: &str) -> QString {
 pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
+        include!("cxx-qt-lib/qurl.h");
 
         type QString = cxx_qt_lib::QString;
+        type QUrl = cxx_qt_lib::QUrl;
     }
 
     #[namespace = "rust::cxxqtlib1"]
@@ -62,6 +64,10 @@ pub mod qobject {
         type WorkspaceBackend = super::WorkspaceBackendRust;
 
         fn workspace_path(self: &WorkspaceBackend) -> QString;
+
+        /// 将文件夹对话框返回的本地 URL 转为平台文件系统路径。
+        #[qinvokable]
+        fn local_folder_path(self: &WorkspaceBackend, url: &QUrl) -> QString;
 
         fn has_workspace(self: &WorkspaceBackend) -> bool;
 
@@ -839,6 +845,10 @@ impl qobject::WorkspaceBackend {
     fn workspace_path(&self) -> qobject::QString {
         let text: String = self.rust().workspace_path().into();
         text.into()
+    }
+
+    fn local_folder_path(&self, url: &qobject::QUrl) -> qobject::QString {
+        url.to_local_file().unwrap_or_default()
     }
 
     fn has_workspace(&self) -> bool {

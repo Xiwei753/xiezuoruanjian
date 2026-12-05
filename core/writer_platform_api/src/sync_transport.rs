@@ -9,8 +9,8 @@
 //! writer_core 同步引擎 → SyncTransport trait → 平台 HTTP 实现
 //! ```
 //!
-//! Core 不直接依赖 `reqwest`、`git2` 或平台 TLS 库。
-//! 平台端注入具体的 HTTP 客户端实现。
+//! 平台端注入 HTTP 客户端实现。Core 的 Git 后端另行依赖 `git2`，
+//! 不经过本 trait 执行 Git 传输。
 
 use serde::{Deserialize, Serialize};
 

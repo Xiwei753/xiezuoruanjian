@@ -4,6 +4,16 @@
 
 ## 构建
 
+### 客户端与 Core 的装配
+
+[EntryAbility](entry/src/main/ets/entryability/README.md) 将 Ability 上下文注入应用并装载 `pages/Index`。[ArkTS 模块索引](entry/src/main/ets/README.md) 从导航、页面到具体调用方列出入口。作品首页首次加载时收集沙箱目录、设备标识、语言、时区和网络状态，初始化 Native Core。业务数据的文件格式见 [Core](../../core/writer_core/README.md)，ArkUI 持有窗口、手势、IME 预编辑及用于呈现的快照。宽屏设计稿见 [UI 参考](../../docs/ui/reference/widescreen/README.md)。
+
+[ArkTS Bridge](entry/src/main/ets/corebridge/README.md) 导入 `libwriter_core.so`。这个名称对应 CMake 的 `writer_core_napi`，由 C++ 注册 Node-API 方法，链接 Rust 的 `libwriter_core_ffi.so`。校对的 ORT 运行时与内置资源随包装配，见 [Native 链接配置](entry/src/main/cpp/CMakeLists.txt)、[Rust 平台适配](../../platform/rust/harmony/README.md) 和[校对资源](../../packaging/correction/README.md)。
+
+两个产品都面向 HarmonyOS，工程模板将最低系统设为 API 12，目标 SDK 设为 26.0.0。运行设备上的接口可用性另按 API Level、SystemCapability、用户授权及签名资格判断，见 [API_MATRIX](entry/src/main/ets/platform/API_MATRIX.md)。普通包和 ACL 产品的 provider 由 entry target 的 sourceRoots 装配。[构建配置模板](build-profile.template.json5) · [entry 配置](entry/build-profile.json5)
+
+### 本地构建
+
 在 Linux 从仓库根目录执行。工具链入口会校验 SDK 与命令行工具包，并在当前 shell 导出 `DEVECO_SDK_HOME`。模板初始化仅在本机配置不存在时执行；签名材料在本机配置，切勿提交。
 
 ```bash

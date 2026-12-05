@@ -1,0 +1,16 @@
+# 共享桌面 QML
+
+[main.qml](main.qml) 是两端同一个 Kirigami 根窗口，负责域对象接线和页面装配。[AppController.qml](AppController.qml)、[ProjectController.qml](ProjectController.qml) 等控制器协调页面操作；业务由启动时注入的[后端](../src/backend/README.md)处理。目录内文件保持平铺，下面按用户操作查找入口。
+
+| 功能 | 页面、控制器与公共组件 |
+| --- | --- |
+| 工作台、作品与导航 | [CreativeHub](CreativeHub.qml)、[ProjectHomePage](ProjectHomePage.qml)、ProjectCard、CreateProjectDialog；[EmptyWorkspace](EmptyWorkspace.qml) 选择目录后使用后端的 QUrl 本地路径转换。DesktopTopBar、GlobalTopActions、DesktopLayoutState 连接窗口操作与布局。 |
+| 正文、章节、校对 | [WritingWorkspace](WritingWorkspace.qml)、WritingTreeController、WritingChapterNavigation、[EditorController](EditorController.qml)、[EditorViewport](EditorViewport.qml)、EditorContextMenu、CorrectionPanel、WritingStatusBar；正文 Item 与 IME 见[编辑器](../src/sujian_editor_item/README.md)。 |
+| 星图、标注与搜索 | [StarMapWorkspace](StarMapWorkspace.qml) 装配工具栏、图书库和树；StarMapCanvas、StarMapActiveScene、StarMapInputRouter 分管镜头、场景和手势。TagsPanel、AnnotationLinkPicker、GlobalSearchOverlay 服务标签、链接与搜索。[视口及渲染实现](../src/starmap_view/README.md) |
+| 统计、创作证明与同步 | [StatsPreviewPage](StatsPreviewPage.qml)、StatsCalendarHeatmap、StatsPeriodCard、StatsRecordPanel、ProofReplayDialog、StarMapProofReplayDialog；[SyncPage](SyncPage.qml)、SyncConflictPanel、SyncMessageKeys 对接领域状态和冲突操作。 |
+| AI 与设置 | [AiToolPanel](AiToolPanel.qml)、AiConversationView、AgentCliPicker；SettingsDialog、[KdeSettingsPage](KdeSettingsPage.qml)、ActionRegistryPage。平台协议见[会话运行时](../src/agent_runtime/README.md)。 |
+| 通用设计组件 | DesignTokens、MotionTokens、MotionDialog、MotionDisclosure、MotionMenu、MotionToolButton、PaneFoldButton、SectionHeader、StatusPill 等。宽屏布局参考保存在 [docs/ui/reference](../../../docs/ui/reference/widescreen/README.md)。 |
+
+表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
+
+目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)

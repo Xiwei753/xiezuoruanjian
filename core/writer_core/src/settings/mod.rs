@@ -468,7 +468,7 @@ pub fn normalize_syncable_settings_content(content: &[u8]) -> Result<Option<Vec<
 
     // 只校验当前已知字段；未知字段必须原样保留，避免旧客户端文件中的
     // 其他同步设置在新版本读取后被静默丢弃。
-    let _: SyncableSettings = serde_json::from_value(value.clone())?;
+    SyncableSettings::deserialize(&value)?;
     Ok(Some(serde_json::to_vec_pretty(&value)?))
 }
 

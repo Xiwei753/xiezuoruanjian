@@ -1,6 +1,6 @@
 # writer_core Agent 指南
 
-这里是素笺的业务核心。全局规则先看仓库根目录 `AGENTS.md`。
+这里是素笺的业务核心。先读[全局规则](../../AGENTS.md)、[crate 技术索引](README.md)和本次改动模块的 README；涉及库 API 时对照 workspace 锁定版本的 rustdoc。
 
 ## 负责什么
 
@@ -56,10 +56,10 @@
 
 改格式或语义前先看：
 
-- `docs/data_directory_format.md`
-- `docs/settings_schema.md`
-- `docs/sync_rules.md`
-- `docs/starmap_semantics.md`
+- [磁盘、工作区与恢复](src/storage/README.md)
+- [设置与注册表](src/settings/README.md)
+- [同步对象比较与发布](src/sync/README.md)
+- [星图身份与视口契约](src/starmap/README.md)
 
 不要为了 UI 方便直接改变磁盘格式、设置键或同步语义。
 

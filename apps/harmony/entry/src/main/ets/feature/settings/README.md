@@ -1,0 +1,7 @@
+# 设置、同步与诊断入口
+
+[SettingsViewModel](presentation/SettingsViewModel.ets) 从 Core 加载本地设置和同步配置，维护界面编辑状态。普通设置通过 `saveSettings → drainLocalSettingsSaves` 排队，独立的 `commitSyncProfile` 处理同步配置保存。[LocalSettingsStore](presentation/LocalSettingsStore.ets) 将最近快照发布给监听者，订阅返回解绑函数。新设置先扩展 [Core 的 schema](../../../../../../../../core/writer_core/src/settings/README.md)，再接领域 DTO、ViewModel 与控件。
+
+[HarmonyAutoSyncScheduler](presentation/HarmonyAutoSyncScheduler.ets) 监听生命周期与网络，Core 就绪后才读取配置。[SyncOperationController](presentation/SyncOperationController.ets) 协调同步请求；[SyncConflictViewModel](presentation/SyncConflictViewModel.ets) 负责显示名称、预览及提交用户的解决决定。处理正在编辑章节的冲突前要经过活动写作会话。附近设备连接由 [DeviceSyncViewModel](presentation/DeviceSyncViewModel.ets) 委托平台层。[网络与权限](../../platform/API_MATRIX.md)
+
+[SettingsContent](ui/SettingsContent.ets) 和 [宽屏视图](ui/wide) 消费同一 ViewModel。诊断导出通过 `HarmonyDiagnosticsExporter` 交给用户选择目标；从 [CorrectionResourceSettingsPanel](ui/CorrectionResourceSettingsPanel.ets) 进入校对资源配置时沿用编辑器的资源接口。

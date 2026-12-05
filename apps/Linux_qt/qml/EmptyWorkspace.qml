@@ -15,7 +15,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt.labs.platform as Platform
+import QtQuick.Dialogs as Dialogs
 import org.kde.kirigami as Kirigami
 
 Item {
@@ -29,25 +29,23 @@ Item {
     signal initFromGithub()
 
 
-    Platform.FolderDialog {
+    Dialogs.FolderDialog {
         id: createWorkspaceDialog
         title: qsTr("选择或创建空文件夹作为新工作区")
         onAccepted: {
-            var path = String(folder).replace(/^(file:\/{2,3})|(qrc:\/{2})|(http:\/{2})/, "");
-            if (/^\/[A-Za-z]:/.test(path)) path = path.substring(1);
-            path = decodeURIComponent(path);
-            root.createWorkspaceWithPath(path);
+            const path = root.workspaceBackendRef.local_folder_path(selectedFolder)
+            if (path.length > 0)
+                root.createWorkspaceWithPath(path)
         }
     }
 
-    Platform.FolderDialog {
+    Dialogs.FolderDialog {
         id: openWorkspaceDialog
         title: qsTr("选择已有工作区文件夹")
         onAccepted: {
-            var path = String(folder).replace(/^(file:\/{2,3})|(qrc:\/{2})|(http:\/{2})/, "");
-            if (/^\/[A-Za-z]:/.test(path)) path = path.substring(1);
-            path = decodeURIComponent(path);
-            root.openWorkspaceWithPath(path);
+            const path = root.workspaceBackendRef.local_folder_path(selectedFolder)
+            if (path.length > 0)
+                root.openWorkspaceWithPath(path)
         }
     }
 

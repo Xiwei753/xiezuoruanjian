@@ -12,4 +12,16 @@
 pwsh -File apps/windows/qt/scripts/build.ps1 -Configuration release -QtRoot <CraftRoot>
 ```
 
-`<CraftRoot>` 指向带有 `bin/qmake.exe`、QML 模块和 KDE 运行时的安装目录。脚本准备内置校对资源，构建后在本目录生成 `dist/release/`。模型与运行时资产见 [校对模型资产](../../../docs/correction_model_assets.md)。
+`<CraftRoot>` 指向带有 `bin/qmake.exe`、QML 模块和 KDE 运行时的安装目录。脚本准备内置校对资源，构建后在本目录生成 `dist/release/`。模型与运行时资产见 [校对模型资产](../../../packaging/correction/README.md)。
+
+## 共享源码装配
+
+[build.rs](build.rs) 的 `prepare_shared_sources` 将 Linux Qt 的 Rust 源码复制到忽略目录 `src/shared`，按显式映射叠加 [windows_overrides](src/windows_overrides/)。两端都用[同一份 CXX-Qt 清单](../../Linux_qt/cxxqt_bridge_files.txt)驱动代码生成与 moc。[Cargo.toml](Cargo.toml) 把共享代码中的 `writer_platform_linux` crate 名映射到真实 [writer-platform-windows](../../../platform/rust/windows/README.md)。锁定的 Rust Qt 绑定见 [共享客户端说明](../../Linux_qt/README.md)。
+
+`generate_qrc_resources` 打包共享顶层 QML/JS、图标、着色器和本机 lrelease 生成的翻译。[windows_main.rs](src/windows_main.rs) 注册 Quick Item，持有 BackendRuntime 并向引擎加载同一根窗口。业务修改应进入[共享 QObject](../../Linux_qt/src/backend/README.md)、[编辑器](../../Linux_qt/src/sujian_editor_item/README.md)、[星图](../../Linux_qt/src/starmap_view/README.md)或 [QML](../../Linux_qt/qml/README.md)。
+
+## Windows 接口与 ABI
+
+- Craft 的 Qt Core、Gui、Widgets、Qml、Quick、QuickControls2，KDE DLL、插件及 MSVC 导入库应匹配同一 x64 工具链。脚本使用 `/std:c++17`、`/Zc:__cplusplus`、`/permissive-` 并链接 KF6BreezeIcons、imm32。[windows_appearance.cpp](src/windows_overrides/windows_appearance.cpp) 注册 Breeze 图标资源，借助 Qt 调色板与 QStyleHints 处理窗口配色。
+- [Windows 输入表面](src/windows_overrides/editor/windows_input_surface.rs) 通过当前线程的键盘布局和 `ImmIsIME` 探测输入环境；Qt 的 Windows QPA 将输入法提交和查询交给共享编辑器。组合期间的重复按键按适配器规则处理，排版与选区继续共用 Qt 实现。[Microsoft ImmIsIME](https://learn.microsoft.com/en-us/windows/win32/api/imm/nf-imm-immisime)
+- [windows_render_backend.rs](src/windows_overrides/native/windows_render_backend.rs) 读取 QQuickWindow 实际图形 API 与 QRC 着色器资源的诊断数据。星图与正文仍由共享 QSG 节点绘制。Windows 专属 Agent 宿主和 MCP bridge 的起点在 [src/bin](src/bin/)，会话及工作目录的覆盖集中在 [agent_runtime](src/windows_overrides/agent_runtime/)。

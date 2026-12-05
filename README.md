@@ -33,7 +33,7 @@ sujian-mcp --app-data-root "$DATA_ROOT" --projects-root "$PROJECTS_ROOT"
 
 ## 文档
 
-查看[项目文档](docs/README.md)、[贡献指南](CONTRIBUTING.md)或[安全问题报告方式](SECURITY.md)。
+安装和使用请从[用户文档](docs/README.md)开始。开发者可从[架构与模块索引](ARCHITECTURE.md)定位源码和技术文档。参与开发见[贡献指南](CONTRIBUTING.md)，报告安全问题见[安全说明](SECURITY.md)。
 
 ## 许可
 

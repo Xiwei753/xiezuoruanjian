@@ -1,19 +1,11 @@
-# 项目文档
+# 使用素笺
 
-## 数据与行为契约
+| 我想做什么 | 入口 |
+| --- | --- |
+| 选择平台、下载安装包 | [平台维护状态及下载入口](../README.md#平台维护状态) |
+| 把 Linux 安装包中的素笺接入 MCP 客户端 | [注册本地 MCP 服务](../README.md#linux-安装包中的-mcp) |
+| 了解离线校对模型的来源、许可和随包资源 | [内置模型第三方声明](../packaging/correction/THIRD_PARTY_MODEL_NOTICES.md) |
+| 反馈使用问题 | [GitHub Issues](https://github.com/Xiwei753/xiezuoruanjian/issues) |
+| 私下报告安全问题 | [安全说明](../SECURITY.md) |
 
-- [技术路线与依赖边界](TECHNICAL_ROUTE.md)
-- [数据目录格式](data_directory_format.md)
-- [设置 Schema](settings_schema.md)
-- [同步与冲突规则](sync_rules.md)
-- [星图对象与引用](starmap_semantics.md)
-- [星图视口与节点呈现](starmap_viewport.md)
-- [校对模型资产](correction_model_assets.md)
-
-## 客户端构建
-
-- [Linux Qt](../apps/Linux_qt/README.md)
-- [Windows Qt](../apps/windows/qt/README.md)
-- [HarmonyOS](../apps/harmony/README.md)
-
-仓库文档记录长期约束与必要入口。阶段计划、迁移进度和诊断过程留在对应 GitHub Issue，参数与版本以构建脚本和配置为准。
+维护软件请从[架构与模块索引](../ARCHITECTURE.md)进入。桌面和宽屏工作台的设计图保存在[界面参考](ui/reference/widescreen/README.md)。

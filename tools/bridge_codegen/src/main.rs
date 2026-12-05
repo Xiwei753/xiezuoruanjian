@@ -328,7 +328,7 @@ fn parse_dir(repo: &Path, rel_dir: &str) -> Vec<FunctionDef> {
     let dir = repo.join(rel_dir);
     let mut files: Vec<PathBuf> = match std::fs::read_dir(&dir) {
         Ok(entries) => entries
-            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.unwrap_or_else(|e| die(&format!("读取 {} 的目录项失败: {e}", dir.display()))))
             .map(|entry| entry.path())
             .filter(|path| path.extension().map(|ext| ext == "rs").unwrap_or(false))
             .collect(),
@@ -443,7 +443,7 @@ fn parse_ty(ty: &syn::Type, source: &str, function: &str) -> RustTy {
             (true, false, Some("c_char")) => RustTy::CStr,
             (false, true, Some("c_char")) => RustTy::MutCStr,
             _ => die(&format!(
-                "{source}:{function} 的指针类型不受生成器支持，请在 overrides.toml 里登记为 custom 或扩展映射"
+                "{source}:{function} 的指针类型不受生成器支持，请扩展类型映射"
             )),
         };
     }
@@ -457,7 +457,7 @@ fn parse_ty(ty: &syn::Type, source: &str, function: &str) -> RustTy {
                 "u64" => RustTy::U64,
                 "f64" => RustTy::F64,
                 other => die(&format!(
-                    "{source}:{function} 的类型 `{other}` 不在生成器支持集合内；请登记为 custom 或扩展映射"
+                    "{source}:{function} 的类型 `{other}` 不在生成器支持集合内，请扩展类型映射"
                 )),
             };
         }
@@ -468,7 +468,7 @@ fn parse_ty(ty: &syn::Type, source: &str, function: &str) -> RustTy {
         }
     }
     die(&format!(
-        "{source}:{function} 的类型不受生成器支持；请登记为 custom 或扩展映射"
+        "{source}:{function} 的类型不受生成器支持，请扩展类型映射"
     ))
 }
 

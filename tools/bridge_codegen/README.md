@@ -40,8 +40,7 @@
 | `f64` | `double` | `number` |
 | `()` | `void` | `void` |
 
-出现集合外的类型时生成器直接失败，要求开发者扩展映射或把该函数登记为
-`custom`；不会把未知类型静默当成字符串。
+出现集合外的类型时，先扩展 `parse_ty` 和相应输出映射。解析发生在读取函数覆盖策略之前，`custom` 只改变 handler 的实现方式。
 
 参数读取统一走 `napi_args.h`：字符串复制成 `NapiStringArg` 持有的 UTF-8 副本
 （`null`/`undefined` 按「没有这个值」传 `nullptr`，内嵌 `U+0000` 判为非法），
@@ -77,3 +76,11 @@ hvigor 之外额外准备工具链。`--check` 会报出未重新生成的过期
 
 本 crate 用 `[workspace]` 自我隔离，不进仓库 Cargo workspace：生成器的依赖
 （`syn`/`serde`/`toml`）不进入主干 `Cargo.lock`，也不影响各端构建。
+
+## 修改生成逻辑
+
+[main.rs](src/main.rs) 中的 `parse_dir` 按文件名读取两个输入目录顶层的 Rust 源文件，跳过测试文件，用 syn 解析顶层 C ABI 函数。随后 `plan` 将定义与[例外表](overrides.toml)合并，`render_all` 将同一结果交给头文件、handler、描述符和 ArkTS 四个 renderer。
+
+- 给已有 ABI 增加异步包装或保留历史名称，改 `[[functions]]`；同一 ABI 需要额外的 ArkTS 调用签名时看 `[[aliases]]`。
+- 完全由 C++ 实现的 HiLog 或 rawfile 资源接口使用 `[[cxx_only]]`。需要在原生代码里调用、无需生成普通 NAPI 入口的符号见排除清单及相应头文件输出规则。
+- 变更类型时同时审查参数读取、返回值释放和异步参数副本。调用方入口见[鸿蒙 corebridge](../../apps/harmony/entry/src/main/ets/corebridge/README.md)。实际直接使用的 syn 为 2.0.119，toml 为 0.8.23，版本由[生成器自己的锁文件](Cargo.lock)决定。[syn::parse_file](https://docs.rs/syn/2.0.119/syn/fn.parse_file.html)

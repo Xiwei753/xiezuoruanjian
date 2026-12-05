@@ -1,8 +1,9 @@
-//! 桌面平台同步 HTTP 传输实现。
+//! Linux、Windows 和 HarmonyOS 共用的同步 HTTP 传输实现。
 //!
 //! 基于 `reqwest` 阻塞客户端提供 `SyncTransport` 实现，仅在 `github-api`
-//! feature 启用时编译。Linux 与 Windows 共用同一份源文件。
+//! feature 启用时编译。
 
+#[cfg(feature = "github-api")]
 use writer_platform_api::{HttpRequest, HttpResponse, SyncTransport, TransportError};
 
 #[cfg(feature = "github-api")]

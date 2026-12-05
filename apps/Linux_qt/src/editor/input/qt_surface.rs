@@ -62,9 +62,9 @@ cpp! {{
         bool has_selection;
     };
     extern "C" bool sujian_get_ime_query_data(void* rust_item, SujianImeQueryData* out);
-    extern "C" int sujian_ime_query_text_before_cursor(void* rust_item, ushort* buf, int buf_capacity);
-    extern "C" int sujian_ime_query_text_after_cursor(void* rust_item, ushort* buf, int buf_capacity);
-    extern "C" int sujian_ime_query_selection_text(void* rust_item, ushort* buf, int buf_capacity);
+    extern "C" int sujian_ime_query_text_before_cursor(void* rust_item, char16_t* buf, int buf_capacity);
+    extern "C" int sujian_ime_query_text_after_cursor(void* rust_item, char16_t* buf, int buf_capacity);
+    extern "C" int sujian_ime_query_selection_text(void* rust_item, char16_t* buf, int buf_capacity);
     extern "C" void sujian_drain_pointer_frame_submissions(void* rust_item, unsigned long long window_generation);
 
     static QMetaObject::Connection* sujian_connect_queued_frame_end(
@@ -513,10 +513,10 @@ cpp! {{
             const bool need_cursor_pos = (qe->queries() & Qt::ImCursorPosition) != 0;
             const bool need_anchor_pos = (qe->queries() & Qt::ImAnchorPosition) != 0;
             if (need_surrounding || need_cursor_pos || need_anchor_pos) {
-                ushort beforeBuf[256];
+                char16_t beforeBuf[256];
                 int beforeLen = sujian_ime_query_text_before_cursor(rust_item, beforeBuf, 256);
                 if (need_surrounding) {
-                    ushort afterBuf[256];
+                    char16_t afterBuf[256];
                     int afterLen = sujian_ime_query_text_after_cursor(rust_item, afterBuf, 256);
                     QString surrounding = QString::fromUtf16(beforeBuf, beforeLen) + QString::fromUtf16(afterBuf, afterLen);
                     qe->setValue(Qt::ImSurroundingText, surrounding);
@@ -542,7 +542,7 @@ cpp! {{
                 }
             }
             if (qe->queries() & Qt::ImCurrentSelection) {
-                ushort selBuf[256];
+                char16_t selBuf[256];
                 int selLen = sujian_ime_query_selection_text(rust_item, selBuf, 256);
                 qe->setValue(Qt::ImCurrentSelection, QString::fromUtf16(selBuf, selLen));
             }
@@ -555,12 +555,12 @@ cpp! {{
                 qe->setValue(Qt::ImAbsolutePosition, data.cursor_char_pos);
             }
             if (qe->queries() & Qt::ImTextBeforeCursor) {
-                ushort beforeBuf[256];
+                char16_t beforeBuf[256];
                 int beforeLen = sujian_ime_query_text_before_cursor(rust_item, beforeBuf, 256);
                 qe->setValue(Qt::ImTextBeforeCursor, QString::fromUtf16(beforeBuf, beforeLen));
             }
             if (qe->queries() & Qt::ImTextAfterCursor) {
-                ushort afterBuf[256];
+                char16_t afterBuf[256];
                 int afterLen = sujian_ime_query_text_after_cursor(rust_item, afterBuf, 256);
                 qe->setValue(Qt::ImTextAfterCursor, QString::fromUtf16(afterBuf, afterLen));
             }

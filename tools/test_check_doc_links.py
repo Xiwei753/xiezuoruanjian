@@ -256,14 +256,14 @@ def test_vendor_sources_are_not_scanned():
 
 def test_generated_model_filenames_are_only_allowed_as_prose_in_model_docs():
     broken, output = _run_check_in_tmpdir({
-        'docs/correction_model_assets.md': (
+        'packaging/correction/README.md': (
             'Downloaded tokenizer.json and config.json.\n'
             '[Actually missing](config.json)\n'
         ),
         'docs/other.md': 'Missing config.json.\n',
     })
     assert broken == 2, output
-    assert any('Broken link in docs/correction_model_assets.md:' in line for line in output), output
+    assert any('Broken link in packaging/correction/README.md:' in line for line in output), output
     assert any('Broken filename reference in docs/other.md:' in line for line in output), output
 
 

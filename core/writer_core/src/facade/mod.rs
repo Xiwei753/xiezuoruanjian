@@ -9,7 +9,7 @@
 //!
 //! - **薄 Facade**：只做参数转发和类型转换，不包含业务逻辑
 //! - **统一错误处理**：所有操作返回 `Result<T>`，客户端必须处理错误
-//! - **无状态**：每个方法都是独立的，不依赖内部状态（除了 app_data_root/projects_root）
+//! - **工作区状态**：API 持有长期存在的 facade，共享搜索、星图和统计资源。
 //!
 //! ## 调用链示例
 //!
@@ -58,8 +58,8 @@ use crate::writing_stats::api::StatsApi;
 /// **不是平台稳定 API 边界**：Android/Linux/Harmony 不得把此结构体当主暴露层，
 /// 应走 `api::WriterCoreApi` 或其绑定适配层。
 ///
-/// 无状态：每次 API 调用通过 `core()` 创建临时 `WriterCore` 实例，
-/// 不持有可变状态。`stats_api` 使用 `OnceLock` 懒初始化，首次访问后复用。
+/// `WriterCoreApi` 通过 `RwLock` 持有工作区实例；`stats_api` 使用
+/// `OnceLock` 懒初始化，搜索、星图存储与路径依赖索引各自管理缓存。
 pub struct WriterCore {
     pub(crate) app_data_root: PathBuf,
     pub(crate) projects_root: PathBuf,

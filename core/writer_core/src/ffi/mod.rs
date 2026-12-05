@@ -110,16 +110,14 @@ where
 {
     let patch: serde_json::Value =
         serde_json::from_str(payload_json).map_err(|e| format!("JSON parse error: {e}"))?;
-    let patch_obj = patch
-        .as_object()
-        .ok_or_else(|| "payload must be a JSON object".to_string())?;
+    let serde_json::Value::Object(patch_obj) = patch else {
+        return Err("payload must be a JSON object".to_string());
+    };
     let mut merged = serde_json::to_value(load()?).map_err(|e| format!("{e}"))?;
     let target = merged
         .as_object_mut()
         .ok_or_else(|| "current DTO is not a JSON object".to_string())?;
-    for (key, value) in patch_obj {
-        target.insert(key.clone(), value.clone());
-    }
+    target.extend(patch_obj);
     let next: T =
         serde_json::from_value(merged).map_err(|e| format!("wire contract error: {e}"))?;
     save(next).map(|_| ())

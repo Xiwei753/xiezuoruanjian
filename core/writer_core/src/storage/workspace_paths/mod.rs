@@ -23,6 +23,7 @@
 //!   `app-meta/delete-journals`（删除事务 journal）也归 `InternalRuntime`，
 //!   staging/history 都不进。
 
+use std::borrow::Cow;
 use std::path::Path;
 
 /// workspace 路径分类。
@@ -58,37 +59,22 @@ pub enum WorkspacePathClass {
 /// - `.git.sujian-tmp-*`：迁移/恢复过程中的临时目录；
 /// - `.git.sujian-migrate-source-*`：迁移崩溃后残留的源仓库快照。
 pub fn is_internal_git_artifact(path: &str) -> bool {
-    // Normalize backslashes to forward slashes for consistent matching on Windows.
-    let normalized = if path.contains('\\') {
-        path.replace('\\', "/")
-    } else {
-        path.to_string()
-    };
-
-    // .git (exact) or .git/* (subdirectory)
-    if normalized == ".git" || normalized.starts_with(".git/") {
-        return true;
-    }
-
-    // .git.sujian-tmp-* (migration temp directory)
-    if normalized.starts_with(".git.sujian-tmp-") {
-        return true;
-    }
-
-    // .git.sujian-migrate-source-* (migration crash residual)
-    if normalized.starts_with(".git.sujian-migrate-source-") {
-        return true;
-    }
-
-    false
+    is_git_artifact_normalized(&normalize_workspace_path(path))
 }
 
-/// 将路径分隔符统一为 `/`，便于跨平台比较。
-fn normalize_workspace_path(path: &str) -> String {
+fn is_git_artifact_normalized(path: &str) -> bool {
+    path == ".git"
+        || path.starts_with(".git/")
+        || path.starts_with(".git.sujian-tmp-")
+        || path.starts_with(".git.sujian-migrate-source-")
+}
+
+/// 只有输入含 Windows 分隔符时才分配字符串。
+fn normalize_workspace_path(path: &str) -> Cow<'_, str> {
     if path.contains('\\') {
-        path.replace('\\', "/")
+        Cow::Owned(path.replace('\\', "/"))
     } else {
-        path.to_string()
+        Cow::Borrowed(path)
     }
 }
 
@@ -103,7 +89,6 @@ fn normalize_workspace_path(path: &str) -> String {
 /// 用户自己的 `my-secrets-book` 目录。同时覆盖旧版凭据文件名
 /// `sync_secrets.local.json`（迁移残留）。
 fn is_workspace_secret_path(path: &str) -> bool {
-    let path = normalize_workspace_path(path);
     path == "app-meta/sync/secrets.local.json"
         || path.starts_with("app-meta/sync/secrets_g")
         || path.starts_with("app-meta/sync/secrets.")
@@ -126,7 +111,6 @@ fn is_workspace_secret_path(path: &str) -> bool {
 /// staging 可以使用这些文件（同步需要），但 [`is_workspace_history_path`]
 /// 必须排除它们，避免把远端同步运行状态当成用户内容写进本地 Git history。
 fn is_sync_engine_state_path(path: &str) -> bool {
-    let path = normalize_workspace_path(path);
     // 清单 v2 权威存储（根/索引/对象）与旧 namespace 分片属于同步引擎状态，
     // 不是用户内容；staging 遍历与本地 workspace 历史都必须排除它们。
     let is_manifest_storage = path == "app-meta/sync/manifest"
@@ -144,11 +128,6 @@ fn is_sync_engine_state_path(path: &str) -> bool {
         || path.starts_with("app-meta/sync/groups/")
         || path == "app-meta/sync/config.local.json"
         || path == "app-meta/sync/pending_deleted_targets.json"
-}
-
-/// [`is_sync_engine_state_path`] 的 `&Path` 版本。
-fn is_sync_engine_state_path_p(path: &Path) -> bool {
-    is_sync_engine_state_path(&path.to_string_lossy())
 }
 
 /// 判断路径是否为 workspace 内部路径（不应被当成用户内容）。
@@ -174,65 +153,10 @@ pub fn is_workspace_internal_path(path: &Path) -> bool {
 
 /// [`is_workspace_internal_path`] 的 `&str` 版本，避免重复 `to_string_lossy`。
 pub fn is_workspace_internal_path_str(path: &str) -> bool {
-    // Normalize backslashes to forward slashes for consistent matching on Windows.
-    let normalized = if path.contains('\\') {
-        path.replace('\\', "/")
-    } else {
-        path.to_string()
-    };
-
-    if is_internal_git_artifact(&normalized) {
-        return true;
-    }
-
-    // full-sync-staging/（staging run 自身）
-    if normalized == "full-sync-staging" || normalized.starts_with("full-sync-staging/") {
-        return true;
-    }
-
-    // app-meta/transactions/（事务暂存目录）
-    if normalized == "app-meta/transactions" || normalized.starts_with("app-meta/transactions/") {
-        return true;
-    }
-
-    // app-meta/logs/（本地日志）
-    if normalized == "app-meta/logs" || normalized.starts_with("app-meta/logs/") {
-        return true;
-    }
-
-    //   sync/trash/（删除回收站，运行时数据）
-    if normalized == "sync/trash" || normalized.starts_with("sync/trash/") {
-        return true;
-    }
-
-    //   app-meta/delete-journals/（删除事务 journal，崩溃恢复数据）
-    if normalized == "app-meta/delete-journals"
-        || normalized.starts_with("app-meta/delete-journals/")
-    {
-        return true;
-    }
-
-    // secrets：真实内部凭据路径（app-meta/sync/secrets*.local.json 等）。
-    // 原段名匹配 seg == "secrets" 漏判
-    // secrets.local.json，改成精确路径匹配。
-    if is_workspace_secret_path(&normalized) {
-        return true;
-    }
-
-    // cache：路径中包含该段时视为内部。
-    // 用 split('/') 段级匹配，避免误判名为 "my-cache-book" 的用户目录。
-    for seg in normalized.split('/') {
-        if seg == "cache" {
-            return true;
-        }
-    }
-
-    // .tmp / .lock 后缀
-    if normalized.ends_with(".tmp") || normalized.ends_with(".lock") {
-        return true;
-    }
-
-    false
+    matches!(
+        classify_workspace_path_str(path),
+        WorkspacePathClass::Secret | WorkspacePathClass::Cache | WorkspacePathClass::InternalRuntime
+    )
 }
 
 /// 判断路径是否允许进入本地版本历史（非内部/非 secrets/非 cache/非 log/非 runtime/非 sync engine state）。
@@ -244,12 +168,15 @@ pub fn is_workspace_internal_path_str(path: &str) -> bool {
 /// 所有进入 `record_workspace_changes` 的路径（无论来自显式参数还是全量扫描）
 /// 都必须先走本函数；被排除的路径直接跳过。
 pub fn is_workspace_history_path(path: &Path) -> bool {
-    !is_workspace_internal_path(path) && !is_sync_engine_state_path_p(path)
+    is_workspace_history_path_str(&path.to_string_lossy())
 }
 
 /// [`is_workspace_history_path`] 的 `&str` 版本。
 pub fn is_workspace_history_path_str(path: &str) -> bool {
-    !is_workspace_internal_path_str(path) && !is_sync_engine_state_path(path)
+    matches!(
+        classify_workspace_path_str(path),
+        WorkspacePathClass::UserContent | WorkspacePathClass::UserSetting
+    )
 }
 
 ///   判断路径是否允许进入同步 staging。
@@ -283,7 +210,7 @@ pub fn classify_workspace_path_str(path: &str) -> WorkspacePathClass {
 
     // InternalRuntime：Git 工件、full-sync-staging、transactions、logs、
     //   sync/trash、app-meta/delete-journals、.tmp、.lock
-    if is_internal_git_artifact(&normalized)
+    if is_git_artifact_normalized(&normalized)
         || normalized == "full-sync-staging"
         || normalized.starts_with("full-sync-staging/")
         || normalized == "app-meta/transactions"

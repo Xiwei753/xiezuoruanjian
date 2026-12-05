@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use super::types::*;
+use crate::editor::text_coordinates::clamp_to_char_boundary;
 
 /// 原文折叠大小写后的字节位置 -> 原始 UTF-8 字符范围映射。
 ///
@@ -73,14 +74,6 @@ fn find_all_occurrences(
     matches
 }
 
-fn char_boundary_before(text: &str, mut pos: usize) -> usize {
-    pos = pos.min(text.len());
-    while pos > 0 && !text.is_char_boundary(pos) {
-        pos -= 1;
-    }
-    pos
-}
-
 fn char_boundary_after(text: &str, mut pos: usize) -> usize {
     pos = pos.min(text.len());
     while pos < text.len() && !text.is_char_boundary(pos) {
@@ -93,7 +86,7 @@ fn char_boundary_after(text: &str, mut pos: usize) -> usize {
 fn body_summary(body: &str, start: usize, end: usize) -> (String, Vec<(usize, usize)>) {
     const BEFORE: usize = 50;
     const AFTER: usize = 130;
-    let window_start = char_boundary_before(body, start.saturating_sub(BEFORE));
+    let window_start = clamp_to_char_boundary(body, start.saturating_sub(BEFORE));
     let window_end = char_boundary_after(body, (end + AFTER).min(body.len()));
     let prefix = if window_start > 0 { "..." } else { "" };
     let suffix = if window_end < body.len() { "..." } else { "" };

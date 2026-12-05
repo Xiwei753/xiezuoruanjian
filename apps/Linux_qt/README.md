@@ -14,4 +14,21 @@ cargo run -p sujian-linux-qt
 
 Qt 版本门槛与构建选项以 [build.rs](build.rs) 为准；发行版依赖与打包环境以仓库的 [CI 工作流](../../.github/workflows/) 为准。系统 Qt 版本过低时，使用随包部署 Qt/KF6 的 AppImage。
 
-Qt 对象只在所属线程使用；后台结果排回对象线程。Linux 和 Windows 的 CXX-Qt 源文件登记分别由两端的 `build.rs` 管理。
+## 从桌面窗口到 Core
+
+[main.rs](src/main.rs) 注册 QRC、翻译和 `Sujian 1.0` 的编辑器、星图 Quick Item，创建 `BackendRuntime`，将后端注入 QML root context 后加载 `qrc:/main.qml`。QML 持有页面、焦点、动画与布局。领域 QObject 把请求交给 Core，文件、同步、统计等业务结果再通过模型、属性通知或完成信号返回 UI。正文输入通过 Quick Item 直接交给 Core 编辑内核，保存与统计通过编辑事实接入后端。
+
+| 要维护的功能 | 源码与模块说明 |
+| --- | --- |
+| 页面、控件、列表、跨端视觉参考 | [QML 索引](qml/README.md) · [宽屏 UI 参考](../../docs/ui/reference/widescreen/README.md) |
+| QObject 与 Core 服务、异步结果 | [backend](src/backend/README.md) · [Rust Core](../../core/writer_core/README.md) |
+| 输入法、命中、排版与编辑器绘制 | [editor](src/editor/README.md) · [sujian_editor_item](src/sujian_editor_item/README.md) |
+| 星图场景、几何与镜头 | [starmap_view](src/starmap_view/README.md) · [原生图层](src/native/README.md) |
+| 窗口、剪贴板、桌面设置与系统服务 | [platform](src/platform/README.md) · [Linux Rust 适配](../../platform/rust/linux/README.md) |
+| CLI 选择、会话及子进程 | [agent_cli](src/agent_cli/README.md) · [agent_runtime](src/agent_runtime/README.md) |
+
+## 依赖和构建边界
+
+- Qt 版本由本机开发包决定。[build.rs](build.rs) 探测 Core、Gui、Qml、Quick、QuickControls2，最低 6.10，以 C++17 编译 `cpp!` 与 KF6 配色桥，使用 `lrelease` 生成翻译。QML 引入的 Kirigami、Kirigami Addons、Qt Quick Controls 样式等运行时模块也必须随系统或发行包提供。[Qt 6.10](https://doc.qt.io/qt-6.10/) · [Kirigami API](https://api.kde.org/kirigami-index.html)
+- [Cargo.toml](Cargo.toml) 选择 `writer_core/git-https`、`github-api` 和 Linux 适配层，`ai` 单独映射 Core 同名 feature。[Cargo.lock](../../Cargo.lock) 锁定 cxx 1.0.205、cxx-qt/cxx-qt-lib/cxx-qt-build 0.10.0、qmetaobject 0.2.10、cpp 0.5.11。CXX-Qt 为领域 QObject/模型生成元对象代码；qmetaobject 仍负责 QML 引擎、QRC 和手写 Quick Item。[CXX-Qt 0.10.0 API](https://docs.rs/cxx-qt/0.10.0/cxx_qt/) · [CXX-Qt 示例与构建说明](https://kdab.github.io/cxx-qt/book/)
+- 两端的构建脚本读取同一份 [CXX-Qt 源码清单](cxxqt_bridge_files.txt)。新增桥登记一次；新增 QML 资源须进入 Linux 的 QRC 和 Windows 的资源装配。着色器源和入包的 `.qsb` 在 [native/shaders](src/native/shaders/)。

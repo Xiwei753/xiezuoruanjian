@@ -628,16 +628,6 @@ impl SettingsBackendRust {
                 return envelope.to_string().into();
             }
 
-            // 清理上一次导出的 zip 包（保留目录）。
-            if let Ok(entries) = std::fs::read_dir(&export_dir) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let path = entry.path();
-                    if path.extension().is_some_and(|ext| ext == "zip") {
-                        let _ = std::fs::remove_file(&path);
-                    }
-                }
-            }
-
             // 构造平台附件：runtime_info.json、system_info.json、device_info.json、
             // app_settings_sanitized.json、sync_operation_state.json、full_sync_state.json、
             // sync_conflicts.json、sync_runtime.json。附件内容由平台采集器提供，脱敏和打包由

@@ -74,7 +74,7 @@ pub mod shared;
 #[cfg(windows)]
 pub use shared::{
     agent_cli, agent_runtime, app_main_cpp, backend, editor, native, platform, platform_utils,
-    starmap_bridge, starmap_view, sujian_editor_item, sync_bridge, writing_bridge,
+    starmap_bridge, starmap_view, sujian_editor_item, sync_bridge,
 };
 
 #[cfg(windows)]

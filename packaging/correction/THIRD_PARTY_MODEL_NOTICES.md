@@ -3,7 +3,7 @@
 素笺写作的安装包内置 MacBERT4CSC 中文拼写纠错模型的 ONNX 导出文件，用于
 离线、等长的字符级替换建议。模型文件不是素笺项目自制的模型，其许可与素笺
 软件的 GPL-3.0-only 相互独立。本声明与
-`crates/sujian-proof/THIRD_PARTY_NOTICES.md`、`docs/correction_model_assets.md`
+[引擎第三方声明](../../crates/sujian-proof/THIRD_PARTY_NOTICES.md)、[模型资产说明](README.md)
 共同构成安装包内的第三方来源与许可说明。
 
 ## 模型文件

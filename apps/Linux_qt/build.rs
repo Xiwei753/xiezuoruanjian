@@ -88,8 +88,8 @@ fn qmake_query(qmake: &Path, key: &str) -> Option<String> {
 
 /// Check whether a Qt version string meets the minimum required version (6.10.0).
 ///
-/// QSGTextNode 从 Qt 6.7 起才是公开 API；Issue #1072 把最低版本统一提高到 6.10，
-/// 与 Qt Bridge for Rust / CXX-Qt 的最低要求一致。
+/// QSGTextNode 从 Qt 6.7 起提供公开 API；本仓库的 Linux 与 Windows
+/// 客户端统一使用 Qt 6.10 作为最低版本。
 /// The version string may be a short form (`"6.10"`) or carry a pre-release/build
 /// suffix (e.g. `"6.11.2-fedora"`); only the leading numeric dotted prefix is
 /// parsed, and missing components are padded with `0`.

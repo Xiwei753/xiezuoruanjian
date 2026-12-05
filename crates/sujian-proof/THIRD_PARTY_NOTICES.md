@@ -14,8 +14,9 @@ does not relicense its dependencies, model weights, or training data.
 | [thiserror](https://github.com/dtolnay/thiserror) | MIT OR Apache-2.0 | Error types. |
 
 No Python runtime, PyTorch runtime, `model.safetensors`, or `pytorch_model.bin`
-is shipped. The BERT tokenizer is implemented in this crate from the upstream
-`vocab.txt` and does not link the Python `tokenizers` package.
+is shipped. The Rust tokenizer reads the upstream vocabulary and WordPiece
+settings from the bundled tokenizer configuration, with a vocabulary-file
+fallback for older bundles. See [BertTokenizer](src/tokenizer.rs).
 
 ## Model
 

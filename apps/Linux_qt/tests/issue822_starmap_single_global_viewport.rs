@@ -246,7 +246,7 @@ fn camera_zoom_has_one_entry_used_by_wheel_pinch_and_buttons() {
     );
 }
 
-/// 相机范围跟 docs/starmap_viewport.md：连续缩放 + 乘法步进。
+/// 相机遵循 Qt 星图视口约定（src/starmap_view/README.md），连续缩放并按乘法步进。
 /// 不再有 0.35~2.5 / 1e-4~1e5 这类产品硬边界；只在 Number 边界做规范化。
 #[test]
 fn camera_range_and_steps_follow_the_shared_viewport_spec() {
@@ -542,7 +542,7 @@ fn canvas_enter_exit_transition_is_coverage_only_and_never_writes_back() {
     ] {
         assert!(
             canvas.contains(constant),
-            "进入/退出阈值必须是 docs/starmap_viewport.md 的共享常量：缺 {constant}"
+            "进入/退出阈值必须符合 src/starmap_view/README.md 的 Qt 视口约定：缺 {constant}"
         );
     }
     let short = function_window(&canvas, "function viewportShortSide(", 200);

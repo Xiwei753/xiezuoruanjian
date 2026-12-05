@@ -1,0 +1,34 @@
+# 同步协议与提交路径
+
+一次全量同步使用一份本机 [SyncConfig](types.rs)、一个选定远端与分支；App/Project 是扫描与路径路由的内部目标。保存章、修改设置只提交本地事实，平台的手动或自动调度另行启动同步。自动触发复用既有同步入口、保存屏障、取消与操作身份，不能把一次写盘等价成一次网络请求。[Qt 后端](../../../../apps/Linux_qt/src/backend/README.md)
+
+## 版本、增量与发布
+
+1. [full_sync](full_sync/mod.rs) 发现目标、规划、传输并汇总结果。[local_mutations.rs](local_mutations.rs) 记录本机已提交的 upsert/delete 及顺序；[sparse_plan.rs](sparse_plan.rs) 与 [manifest_delta.rs](manifest_delta.rs) 缩小传输范围。工作区保存与同步轮次有各自的提交边界。
+2. [manifest v2](lww/manifest/store.rs) 在原清单父目录的 `manifest/` 保存 `root.json`、命名空间索引和不可变对象，切换根及退休记录后延迟 GC。旧 `manifest.sync.json` 是读取迁移源；v2 损坏应返回错误。分组自己的清单缺失时可只读筛选旧聚合清单，读取失败不以文件时间代替。
+3. [staging/plan.rs](staging/plan.rs) 从固定 HEAD、已确认基线、未确认 mutation、磁盘与墓碑取得三侧事实。[compare_object](object_compare.rs) 输入均为 `Present(内容摘要)`、`Deleted`、`Absent`。相同内容跳过，双删确认，单方修改传播，双方不同修改或删改保留冲突。稀疏未传输、无权威索引和明确删除须分开。章节 meta 另有已确认业务字段投影，避免本机重建的 revision 等产生假变化。对象摘要与 Git blob OID、章节 SHA-256 有不同用途；设备时钟不决定本轮对象输赢。
+4. [RoundProvider](provider/round.rs) 固定该轮基线，缓存列表和写入覆盖，在 flush 时重核远端前置条件并尽量一次发布。只按真实发布回执结算本地账本。[facade 提交](../facade/sync_ops/commit.rs) 将 staging 计划发布到 live，章节正文与元数据走版本化提交，记录 SyncRemote 证明；不能在失败或取消后推进已确认版本。
+5. 已确认的远端章节正文与本机冲突时，[chapter_conflict_copies](commit_helpers/chapter_conflict_copies.rs) 在同卷保留可编辑副本，用原章和远端字节身份去重、避让同名编号；已确认/删除的副本有收据。冲突状态和对照材料由现有冲突入口读取，处理用户选择后才收敛。其他已完成目标可以成功，总体 `PartialConflict` 仍提示有冲突。读取、校验与写入失败向 [aggregate](full_sync/aggregate.rs) 汇总，区分暂时错误、致命失败、无变化与部分冲突。
+
+## 同步范围与磁盘映射
+
+| 目标 | 路由与有效内容 |
+| --- | --- |
+| Project | 本地 `projects_root/<id>/` → 远端 `projects/<id>/`。作品/卷/章元数据、纯文本、角色、注释五种独立记录、已发布的章节校对结果及协议清单。作品删除由生命周期清单和显式墓碑传播。 |
+| App Global | `settings.sync.json` 和合规的 `agent/conversations/<id>.json`。本机设置、最近编辑、日志、缓存、设备配色、密钥与同步配置不在此组。 |
+| App 星图 | 每图一组，包含 meta 与对象。聚合索引和素材库由 `starmap_index` 负责；图内 `graph.json` 和可重建的 library/references.json 排除。索引发布需考虑其他图组的完成状态。 |
+| App 统计 | `stats_device:<id>` → `stats-device-<hex>`，只允许[设备分区](../writing_stats/README.md)定义的事件、计时、贡献、AI、检查点、缺口与归档。来源设备独占写入，下载到其他设备供读取。 |
+
+[config_store.rs](config_store.rs) 管理 target 的允许/排除规则，[AppDataGroup](types.rs) 另检查组归属与可遍历路径。全局注释虽有应用根目录，当前 App 白名单及分组未包含 `annotations/`，与作品注释须分开判断。新功能必须同时核对分类、组所有权、扫描根与本地 mutation。旧 Android 配色文件不生成远端清理墓碑。旧可同步设置中的设备色键由[设置迁移](../settings/README.md)归一后计算实际文件摘要。
+
+[AppDataGroupCatalog](app_data_group_catalog.rs) 当前 schema 3，`app/app-meta/sync/app_groups.sync.json` 记每组的当前布局。稳定组读写 `app/__groups__/<storage_key>/`；带旧 generation 的记录读对应 `__generations__/<generation>/`，旧 flat `app/` 仅在相应迁移状态下读取。升级应协调停用旧写端，保留旧布局作为迁移输入。各组有自己的 manifest、`state.local.json` 与 `conflicts.json`。本机全局配置在 `app-meta/sync/config.local.json`，最近报告和失败组影响统计历史范围。
+
+## 传输与扩展
+
+[router.rs](provider/router.rs) 优先标准 Git HTTPS（[git2 0.20.4](https://docs.rs/git2/0.20.4/git2/)）；对官方 github.com 的传输不可达，启用 github-api 的构建可重新规划并选 REST。认证、证书、权限、non-fast-forward 保留实际错误。一次轮次固定一种传输。GitHub 后端通过平台注入 HTTP 服务操作 blobs/tree/commit/ref；Git HTTPS 在自己的缓存仓库操作。同一目标的版本前置条件和错误分类在 [provider](provider/mod.rs) 统一，新增传输沿用该接口与取消机制。[GitHub Git Database API](https://docs.github.com/en/rest/git) · [引用更新](https://docs.github.com/en/rest/git/refs)
+
+## 已确认版本与冲突选择
+
+`ManifestRoot.namespaces` 引用命名空间 index 的 SHA-256，index 再引用对象；本地写根的 `localPreviousRoot` 记录本机前代，远端发布根的 `previousRoot` 记录该轮固定远端根。`updated_at_ms`、`deleted_at_ms` 和设备 ID 随记录保存，用于追溯、兼容与诊断；不据本机时钟给冲突的一方排序。[manifest/root.rs](lww/manifest/root.rs)
+
+`conflicts.json` 是可操作的冲突记录；`state.conflicts`、`conflicted_files` 根据它重建。用户选择保留本地或标记已合并后，Core 只按该对象更新已确认事实并登记本地 mutation；若远端已删，则保留的本地版本可在下一轮重新发布。旧记录的 Git blob SHA 不能当成内容 MD5，须用可核对的远端快照恢复基线。选择远端但缺少可用内容时保留队列和冲突，获取并实际应用后才清理。显式删除与另一方不同的修改仍是冲突，两个已删除版本才确认删除。不能因稀疏下载没有文件而删除 live。[conflict.rs](conflict.rs) · [staging/plan.rs](staging/plan.rs)

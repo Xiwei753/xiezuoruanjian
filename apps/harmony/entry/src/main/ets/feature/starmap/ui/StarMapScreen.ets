@@ -12,7 +12,7 @@ import { PlatformApiResolver } from '../../../platform/version/PlatformApiResolv
 import { HdsAppDestinationApi23 } from '../../../app/navigation/impl/api23/HdsAppDestinationApi23'
 import { buildNavMenuItems } from '../../../app/navigation/NavigationHeaderActionMenu'
 import { PlatformMotionConfig, defaultMotionConfig, shouldAnimate } from '../platform/StarMapMotion'
-import Animator, { AnimatorResult } from '@ohos.animator'
+import { AnimatorResult } from '@ohos.animator'
 import { StarMapGestureStateTracker } from '../platform/StarMapGestureState'
 import {
   RecursiveSceneSource, EmbedFocusProbe,
@@ -293,7 +293,7 @@ export struct StarMapScreen {
     if (!shouldAnimate(this.motionConfig)) {
       return
     }
-    this.wobbleAnimator = Animator.create({
+    this.wobbleAnimator = this.getUIContext().createAnimator({
       duration: this.motionConfig.idlePeriodMs,
       iterations: -1,
       easing: 'linear',

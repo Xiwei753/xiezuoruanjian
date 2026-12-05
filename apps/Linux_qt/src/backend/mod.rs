@@ -237,8 +237,8 @@ impl Default for AppRef {
 
 /// Owns every QObject registered into the QML root context.
 ///
-/// Qt only receives raw QObject pointers from `set_object_property`; this
-/// runtime keeps the Rust QObjectBox owners alive until after `engine.exec()`.
+/// The root context receives QObject pointers wrapped in QVariant. This
+/// runtime owns the CXX-Qt objects through UniquePtr during `engine.exec()`.
 ///
 /// **Field order matters**: Rust destroys fields in declaration order.
 /// `app` MUST be the last field so that all domain backends
@@ -317,12 +317,10 @@ impl BackendRuntime {
     ///
     /// 子页面不得再查裸全局名，而是由 main.qml 逐层通过 QML 显式
     /// `required property var xxxBackendRef` 传入各自需要的少数后端；
-    /// 后端通知一律走 QObject 的 `qt_signal!` / `qt_property!(NOTIFY)`。
+    /// 后端通知由 CXX-Qt 的 `#[qsignal]` 及 `#[qproperty(..., NOTIFY = ...)]` 声明。
     /// 不要再扩展这里的注入列表。
     pub fn register_context_properties(&self, engine: &mut QmlEngine) {
-        // SAFETY: Rc<RefCell<AppBackend>> heap-allocates and pins the RefCell;
-        // Rc is !Send + !Sync, confining access to the GUI thread.
-        // QObjectPinned::new borrows the RefCell only for set_object_property.
+        // The UniquePtr fields keep the QObject pointers in these variants valid.
         engine.set_property(
             "appBackend".into(),
             qobject_variant(self.app_backend_object.as_ptr().cast()),

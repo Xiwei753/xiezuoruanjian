@@ -31,6 +31,7 @@ mod diagnostics;
 mod init;
 mod secure_storage;
 mod services;
+#[path = "../../shared/transport.rs"]
 mod transport;
 
 pub use correction::*;

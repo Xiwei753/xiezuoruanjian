@@ -2,6 +2,8 @@
 
 本目录是素笺写作的 HarmonyOS 原生客户端。本文件在上级 [AGENTS.md](../../AGENTS.md) 的全局边界之上，补充 HarmonyOS 客户端特有的规则。
 
+改动从[客户端架构](README.md)进入，再读 [ArkTS 模块索引](entry/src/main/ets/README.md) 和对应模块 README。系统调用及其替代 API 要同时查目标 SDK 声明和[官方 API 参考](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/development-intro-api/)。模块、桥接和能力边界随代码在同次提交更新。
+
 ## 产品目标
 
 - **本客户端只做 HarmonyOS。** 目标系统是 HarmonyOS NEXT（API 12 起的 ArkTS/Staged 模型），构建产物为 HarmonyOS HAP。
@@ -10,7 +12,7 @@
 
 ## 系统能力接入
 
-- 新增系统能力前，先查 HarmonyOS 官方 API 文档和本机 HarmonyOS SDK 的 d.ts（路径 `/opt/devecostudio/sdk/default`），确认接口、最低 API Level、SystemCapability 和权限。
+- 新增系统能力前，先查 HarmonyOS 官方 API 文档和当前工具链 `$DEVECO_SDK_HOME/default/{openharmony,hms}` 中的接口声明。核对所用重载的最低 API、SystemCapability、权限与弃用说明。CLI 安装位置见仓库的 [工具链配置](../../tools/setup_harmony_cli.sh)。
 - 在 `entry/src/main/ets/platform/API_MATRIX.md` 登记每个实际使用的系统能力：Kit、接口、最低 API、SystemCapability、权限、ACL 需求、fallback 策略和实现文件。
 - 在 `entry/src/main/module.json5` 的 `requestPermissions` 声明 entry 实际使用的权限。需要 ACL 的权限（`provisionEnable=true`）还要在签名 Profile 的 ACL 中声明，并在 API_MATRIX.md 记录。受限能力若已拆到独立模块（如 DLP 防窥之于 `privacy_acl`），该权限由该模块自己的 `module.json5` 声明、仅对应 product 装配，不写回 entry 的 `module.json5`。
 

@@ -65,10 +65,10 @@ MODEL_ASSET_FILENAMES = {
 }
 NON_REPO_FILENAMES_BY_DOC = {
     'crates/sujian-proof/tools/calibration/README.md': {'stats.json'},
-    'docs/correction_model_assets.md': MODEL_ASSET_FILENAMES,
+    'packaging/correction/README.md': MODEL_ASSET_FILENAMES,
     'packaging/correction/THIRD_PARTY_MODEL_NOTICES.md': MODEL_ASSET_FILENAMES,
-    'docs/data_directory_format.md': {'app_groups.sync.json', 'references.json'},
-    'docs/sync_rules.md': {'app_groups.sync.json', 'targets.sync.json', 'sync_runtime.json'},
+    'core/writer_core/src/storage/README.md': {'app_groups.sync.json', 'references.json'},
+    'core/writer_core/src/sync/README.md': {'app_groups.sync.json', 'targets.sync.json', 'sync_runtime.json'},
 }
 
 # Legacy files that are only allowed in specific contexts (AGENTS.md or lines with

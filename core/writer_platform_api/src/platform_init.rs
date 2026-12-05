@@ -16,14 +16,7 @@ pub enum PlatformKind {
 
 impl std::fmt::Display for PlatformKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Desktop => write!(f, "desktop"),
-            Self::Android => write!(f, "android"),
-            Self::Windows => write!(f, "windows"),
-            Self::Harmony => write!(f, "harmony"),
-            Self::Apple => write!(f, "apple"),
-            Self::Unknown => write!(f, "unknown"),
-        }
+        f.write_str(self.to_str_name())
     }
 }
 
