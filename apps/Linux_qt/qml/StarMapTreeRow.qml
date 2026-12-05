@@ -49,8 +49,9 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
+        // 深层目录仍给展开箭头和标题留空间；只钳制视觉缩进，不改变路径深度。
         anchors.leftMargin: Kirigami.Units.smallSpacing
-                            + row.rowDepth * Kirigami.Units.gridUnit
+                            + Math.min(row.rowDepth * Kirigami.Units.gridUnit, row.width * 0.45)
         anchors.rightMargin: Kirigami.Units.smallSpacing
         spacing: Kirigami.Units.smallSpacing / 2
 
