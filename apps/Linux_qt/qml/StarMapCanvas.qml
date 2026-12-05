@@ -1795,6 +1795,26 @@ Item {
         return focusSceneTarget(target)
     }
 
+    // 素材引用只给所属图 ID。该图若在当前祖先链上，沿原入口返回；
+    // 只有其它图才按独立画布打开，不在共享入口之间随意选路。
+    function revealLibraryReference(ownerStarmapId, target) {
+        if (ownerStarmapId === currentStarmapId)
+            return revealActiveSceneTarget(target)
+
+        if (!focusIsRoot) {
+            var route = currentRoute
+            var result = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+                        route.rootStarmapId, JSON.stringify(route.segments)))
+            if (result && result.success && result.data.traversedStarmapIds) {
+                var index = result.data.traversedStarmapIds.lastIndexOf(ownerStarmapId)
+                if (index >= 0)
+                    return revealObjectAtRoute(route.rootStarmapId,
+                                               route.segments.slice(0, index), target, "")
+            }
+        }
+        return revealObjectAtRoute(ownerStarmapId, [], target, "")
+    }
+
     // 定位当前子图里的链接目标时保留原入口和父图镜头。
     function revealActiveSceneTarget(target) {
         var scene = activeScene()

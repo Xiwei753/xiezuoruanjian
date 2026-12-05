@@ -250,9 +250,7 @@ Item {
         case "link": target = { linkId: id }; break
         default: return false
         }
-        if (reference.starmapId === canvas.currentStarmapId)
-            return canvas.revealActiveSceneTarget(target)
-        return canvas.revealObjectAtRoute(reference.starmapId, [], target, "")
+        return canvas.revealLibraryReference(reference.starmapId, target)
     }
 
     function reloadLibraryPanels() {
