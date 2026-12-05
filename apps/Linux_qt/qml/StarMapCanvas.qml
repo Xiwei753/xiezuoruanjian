@@ -102,7 +102,7 @@ Item {
     // Issue #982：活动画布图数据/几何可用，供全局搜索按真实就绪时机定位。
     signal sceneGeometryReady(string starmapId, string routeKey)
     signal annotationActionRequested(string action, var targetRef, string title)
-    signal revealViewportRequested()
+    signal revealViewportRequested(real minimumWidth)
 
     readonly property string errorMessage:
         routeError.length > 0
@@ -1648,8 +1648,10 @@ Item {
         var top = Math.min(topLeft.y, bottomRight.y)
         var bottom = Math.max(topLeft.y, bottomRight.y)
         var margin = Math.max(0, Math.min(12, Math.min(width, height) / 2))
+        revealViewportRequested(right - left + margin * 2)
         var dx = left < margin ? margin - left
-                               : (right > width - margin ? width - margin - right : 0)
+                               : (right > interactiveWidth - margin
+                                  ? interactiveWidth - margin - right : 0)
         var dy = top < margin ? margin - top
                               : (bottom > height - margin ? height - margin - bottom : 0)
         if (dx !== 0 || dy !== 0)
@@ -1788,7 +1790,7 @@ Item {
         else
             scene.selectEmbed(itemId)
 
-        revealViewportRequested()
+        revealViewportRequested(1)
         applyPan(finiteDifference(interactiveWidth / 2, finiteProduct(center.x, zoomLevel)),
                  finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
         return true
