@@ -4,6 +4,8 @@
 //! chapter-id validation, UTF-8 boundaries and anchor persistence stay in Core
 //! so that the future in-app AI entrypoint can reuse the same capability.
 
+mod materials;
+
 use std::collections::{HashSet, VecDeque};
 
 use crate::api::service::{ApiResult, WriterCoreApi};

@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use writer_core::api::WriterError;
 use writer_core::api::service::WriterCoreApi;
 use writer_core::api::types::{
-    AnnotationObjectRefDto, AnnotationTargetDto, StarMapMetaDto, StarMapPathSegmentDto,
+    AnnotationObjectRefDto, AnnotationTargetDto, McpStarmapMaterialScope, StarMapMetaDto,
+    StarMapPathSegmentDto,
 };
 use writer_core::writing_stats::{MutationContext, with_mutation_context};
 
@@ -174,6 +175,15 @@ impl McpContext {
         }
         serde_json::from_str(&self.scope.path_segments_json)
             .map_err(|error| invalid_params(format!("invalid MCP starmap path: {error}")))
+    }
+
+    /// 将不可由工具参数覆盖的会话授权传给 Core。
+    pub fn starmap_material_scope(&self) -> Result<McpStarmapMaterialScope<'_>, ErrorData> {
+        Ok(McpStarmapMaterialScope {
+            project_id: self.project_id_opt(),
+            root_starmap_id: self.root_starmap_id_opt(),
+            segments: self.path_segments()?,
+        })
     }
 
     /// 要求会话已绑定作品，并核对工具请求的作品 ID。
@@ -591,7 +601,8 @@ fn collect_audit_objects(value: &Value) -> (Vec<String>, u64) {
                 for (key, nested) in map {
                     match key.as_str() {
                         "starmapId" | "parentStarmapId" | "nodeId" | "edgeId" | "instanceId"
-                        | "embedInstanceId" | "linkId" | "objectId" | "id" => {
+                        | "embedInstanceId" | "linkId" | "objectId" | "assetId" | "folderId"
+                        | "id" => {
                             if let Some(id) = nested.as_str().filter(|id| !id.is_empty()) {
                                 let item = format!("{key}={id}");
                                 if !ids.iter().any(|existing| existing == &item) {
@@ -599,7 +610,7 @@ fn collect_audit_objects(value: &Value) -> (Vec<String>, u64) {
                                 }
                             }
                         }
-                        "updatedAt" | "revision" => {
+                        "updatedAt" | "revision" | "definitionRevision" | "libraryRevision" => {
                             if let Some(number) = nested.as_u64() {
                                 *revision = (*revision).max(number);
                             }

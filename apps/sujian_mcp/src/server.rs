@@ -32,7 +32,7 @@ impl ServerHandler for SujianMcpServer {
             .with_server_info(Implementation::new("sujian_mcp", env!("CARGO_PKG_VERSION")))
             .with_instructions(format!(
                 "Sujian local writing workspace. Chapter body text is read-only. \
-                 Starmaps, tags, object links and chapter text anchors are writable metadata; \
+                 Starmaps, scoped material registration and references, tags, object links and chapter text anchors are writable metadata; \
                  every write is validated against the authorized scope and audited after commit. {}",
                 self.context.scope_summary()
             ))

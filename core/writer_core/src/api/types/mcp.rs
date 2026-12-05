@@ -1,4 +1,4 @@
-//! Read-only DTOs exposed to the local MCP adapter.
+//! Scoped DTOs exposed to the local MCP adapter.
 //!
 //! These types intentionally contain no chapter-body write capability: MCP
 //! clients can list and page through body text, but may only mutate starmap,
@@ -33,4 +33,64 @@ pub struct McpChapterReadDto {
     pub end_chars: usize,
     pub next_offset_chars: Option<usize>,
     pub content: String,
+}
+
+/// Trusted scope from the session launcher, never from tool parameters.
+pub struct McpStarmapMaterialScope<'a> {
+    pub project_id: Option<&'a str>,
+    pub root_starmap_id: Option<&'a str>,
+    pub segments: Vec<super::StarMapPathSegmentDto>,
+}
+
+/// One existing shared node material, witnessed by a node on an authorized
+/// canvas. Revisions separately track the shared definition and library entry.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpGlobalStarmapMaterialDto {
+    pub starmap_id: String,
+    pub node_id: String,
+    pub asset_id: String,
+    pub title: String,
+    pub folder_id: Option<String>,
+    pub registered: bool,
+    pub definition_revision: u64,
+    pub library_revision: u64,
+}
+
+/// A visible placement of the shared material, not a copy of its definition.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStarmapMaterialPlacementDto {
+    pub starmap_id: String,
+    pub node_id: String,
+    pub asset_id: String,
+    pub revision: u64,
+}
+
+/// An authorized reverse-reference address. Does not expose the global
+/// reference index or metadata for other projects.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStarmapMaterialReferenceDto {
+    pub starmap_id: String,
+    pub node_id: String,
+    pub asset_id: String,
+}
+
+/// Identity and version observed in a material listing.
+pub struct McpStarmapMaterialSelection<'a> {
+    pub starmap_id: &'a str,
+    pub node_id: &'a str,
+    pub expected_asset_id: &'a str,
+    pub expected_definition_revision: u64,
+}
+
+
+/// Public MCP representation of a newly created material folder.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStarmapMaterialFolderDto {
+    pub folder_id: String,
+    pub name: String,
+    pub revision: u64,
 }

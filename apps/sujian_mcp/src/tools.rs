@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 use writer_core::api::WriterError;
 use writer_core::api::service::WriterCoreApi;
 use writer_core::api::types::{
-    AnnotationObjectKindDto, AnnotationObjectRefDto, AnnotationTargetDto, StarMapAnchorDto,
+    AnnotationObjectKindDto, AnnotationObjectRefDto, AnnotationTargetDto, McpStarmapMaterialSelection,
+    StarMapAnchorDto,
     StarMapEdgeDto, StarMapEdgeKindDto, StarMapEdgePatchDto, StarMapEmbedDto, StarMapEmbedPatchDto,
     StarMapLinkDto, StarMapLinkPatchDto, StarMapNodeContentDto, StarMapNodeDto, StarMapNodeKindDto,
     StarMapNodePatchDto, StarMapNodeStyleDto, StarMapPointDto, StarMapProvenanceDto,
@@ -575,6 +576,62 @@ struct CreateTextAnchorParams {
     expected_hash: Option<String>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct StarmapMaterialSourceParams {
+    starmap_id: String,
+    node_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct SelectedStarmapMaterialParams {
+    starmap_id: String,
+    node_id: String,
+    /// Shared assetId returned by list_global_starmap_materials.
+    expected_asset_id: String,
+    /// definitionRevision from the same listing.
+    expected_definition_revision: u64,
+}
+
+impl SelectedStarmapMaterialParams {
+    fn selection(&self) -> McpStarmapMaterialSelection<'_> {
+        McpStarmapMaterialSelection {
+            starmap_id: &self.starmap_id,
+            node_id: &self.node_id,
+            expected_asset_id: &self.expected_asset_id,
+            expected_definition_revision: self.expected_definition_revision,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CreateGlobalStarmapMaterialFolderParams {
+    /// An authorized canvas witnessing this session's permission.
+    starmap_id: String,
+    name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct RegisterGlobalStarmapMaterialParams {
+    source: SelectedStarmapMaterialParams,
+    /// libraryRevision from list_global_starmap_materials.
+    expected_library_revision: u64,
+    /// Omit to preserve the current folder; otherwise use an exact ID in the global library.
+    folder_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct InsertGlobalStarmapMaterialReferenceParams {
+    source: SelectedStarmapMaterialParams,
+    target_starmap_id: String,
+    x: f64,
+    y: f64,
+}
+
 #[tool_router(vis = "pub(crate)")]
 impl SujianMcpServer {
     // ---------------------------------------------------------------- reading
@@ -696,6 +753,90 @@ impl SujianMcpServer {
         let api = self.ctx().api();
         let graph = crate::context::read(|| api.get_starmap_graph(&starmap_id))?;
         to_json(&graph)
+    }
+
+    #[tool(
+        name = "list_global_starmap_materials",
+        description = "List global node materials already present on the specified authorized canvas, including ones not yet registered for reuse. Returns source node, shared asset ID, folder and revisions; does not list unrelated global assets."
+    )]
+    fn list_global_starmap_materials(
+        &self,
+        Parameters(params): Parameters<StarmapIdParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let scope = self.ctx().starmap_material_scope()?;
+        let api = self.ctx().api();
+        to_json(&crate::context::read(|| {
+            api.mcp_list_global_starmap_materials(scope, &params.starmap_id)
+        })?)
+    }
+
+    #[tool(
+        name = "list_global_starmap_material_references",
+        description = "List placements of the global shared asset behind an authorized source node. Only returns references on canvases authorized for this session."
+    )]
+    fn list_global_starmap_material_references(
+        &self,
+        Parameters(params): Parameters<StarmapMaterialSourceParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let scope = self.ctx().starmap_material_scope()?;
+        let api = self.ctx().api();
+        to_json(&crate::context::read(|| {
+            api.mcp_list_global_starmap_material_references(
+                scope, &params.starmap_id, &params.node_id,
+            )
+        })?)
+    }
+
+    #[tool(
+        name = "create_global_starmap_material_folder",
+        description = "Create a new top-level folder in the global material library, anchored to an authorized canvas. Does not enumerate existing folders."
+    )]
+    fn create_global_starmap_material_folder(
+        &self,
+        Parameters(params): Parameters<CreateGlobalStarmapMaterialFolderParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let scope = self.ctx().starmap_material_scope()?;
+        self.ctx().write_audited(
+            "create_global_starmap_material_folder", &params.starmap_id, &params.starmap_id,
+            |api| api.mcp_create_global_starmap_material_folder(
+                scope, &params.starmap_id, &params.name,
+            ),
+        )
+    }
+
+    #[tool(
+        name = "register_global_starmap_material",
+        description = "Make an existing workspace-global node asset reusable, optionally moving its library entry to the specified global folder. The source is an actual node on an authorized canvas; project-owned entries are not promoted."
+    )]
+    fn register_global_starmap_material(
+        &self,
+        Parameters(params): Parameters<RegisterGlobalStarmapMaterialParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let scope = self.ctx().starmap_material_scope()?;
+        self.ctx().write_audited(
+            "register_global_starmap_material", &params.source.starmap_id, &params.source.starmap_id,
+            |api| api.mcp_register_global_starmap_material(
+                scope, params.source.selection(), params.expected_library_revision, params.folder_id,
+            ),
+        )
+    }
+
+    #[tool(
+        name = "insert_global_starmap_material_reference",
+        description = "Place a registered global node material as a new instance of the same shared asset, not a copy, on an authorized target canvas. Select the asset via an authorized source node and its observed definition revision."
+    )]
+    fn insert_global_starmap_material_reference(
+        &self,
+        Parameters(params): Parameters<InsertGlobalStarmapMaterialReferenceParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let scope = self.ctx().starmap_material_scope()?;
+        self.ctx().write_audited(
+            "insert_global_starmap_material_reference", &params.target_starmap_id, &params.target_starmap_id,
+            |api| api.mcp_insert_global_starmap_material_reference(
+                scope, params.source.selection(), &params.target_starmap_id,
+                StarMapPointDto { x: params.x, y: params.y },
+            ),
+        )
     }
 
     #[tool(
