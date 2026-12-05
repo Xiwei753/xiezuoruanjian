@@ -54,10 +54,9 @@ export const EMPTY_STATS_EXPLORER: WritingStatsExplorer = {
     averageCharsPerHour: null,
     hasMeasuredTiming: false,
     records: EMPTY_RECORDS,
-    trend: EMPTY_TREND
-  },
-  contributions: null,
-  starMap: null
+    trend: EMPTY_TREND,
+    heatmapDays: []
+  }
 }
 
 /** 千分位整数。29456 → "29,456"。 */

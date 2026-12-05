@@ -6,8 +6,8 @@
 import hilog from '@ohos.hilog'
 import emitter from '@ohos.events.emitter'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
-import { FullSyncResult, FullSyncTargetResult, FullSyncDiagnosticsResult, FullSyncDryRunResult, SyncConfig,
-  SyncConflict } from '../../../corebridge/dto/SyncDtos'
+import { ChapterChangeReceipt, FullSyncResult, FullSyncTargetResult, FullSyncDiagnosticsResult, FullSyncDryRunResult,
+  SyncConfig, SyncConflict } from '../../../corebridge/dto/SyncDtos'
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
 import { NativeWriterCoreBridge } from '../../../corebridge/NativeWriterCoreBridge'
@@ -396,10 +396,10 @@ export class SyncOperationController {
           }
 
           // 本地提交的章节回执包含新建冲突副本，即使下载、覆盖和删除计数均为 0。
-          // Issue #1077：Core 用 `localContentChanged` 摘要 + `chapterChanges` 逐章回执
-          // 表达本地内容变化；旧的 `localChapterChanged` 字段已随 Rust DTO 改名删除。
+          // Issue #1077：旧 DTO 用派生字段 `localChapterChanged` 表示“任一章内容变化”，
+          // 该字段不在 Rust 契约里；这里按逐章回执的 `contentChanged` 保持原语义。
           const changed: boolean = syncResult.localContentChanged ||
-            syncResult.chapterChanges.length > 0 ||
+            syncResult.chapterChanges.some((receipt: ChapterChangeReceipt) => receipt.contentChanged) ||
             syncResult.totalDownloaded > 0 ||
             syncResult.totalOverwritten > 0 ||
             syncResult.totalLocalDeletes > 0

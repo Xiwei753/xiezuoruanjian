@@ -64,6 +64,17 @@ export interface WireEnvelope {
 // </wire-generated>
 
 
+/**
+ * FFI 失败信封的额外字段。
+ *
+ * `writer_core::ffi::err_json` 直接拼出 `userMessage`，而标准
+ * `ResultEnvelope` 序列化没有这个字段；生成块只描述后者，这里用接口扩展
+ * 保留 native 错误文案，避免 `parseRawEnvelope` 丢掉 `userMessage`。
+ */
+export interface NativeWireEnvelope extends WireEnvelope {
+  userMessage?: string
+}
+
 // ─── ArkTS 本地信封与错误码 ───
 //
 // 线路字段由 Rust `WireResultEnvelopeDto` 生成（生成块里的 WireEnvelope）。

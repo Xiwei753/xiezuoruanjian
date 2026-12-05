@@ -1,5 +1,5 @@
 import nativeModule from 'libwriter_core.so'
-import { ResultEnvelope, ChangedEntity, WireEnvelope, ChapterLocation } from '../dto/ResultEnvelope'
+import { ResultEnvelope, ChangedEntity, NativeWireEnvelope, ChapterLocation } from '../dto/ResultEnvelope'
 import { DecodeResult } from '../codec/WireDecodeSupport'
 import { decodeChangedEntity, decodeChapterLocation } from '../codec/CoreWireDecoders'
 import { NativeCoreExports } from './NativeCoreExports.generated'
@@ -58,7 +58,7 @@ export class NativeCoreModule {
     try {
       // Issue #1077：线路信封字段由 Rust `WireResultEnvelopeDto` 生成，
       // 这里只做一次「线路 → 本地 UI 形态」适配（messageArgs Map、userMessage）。
-      const obj: WireEnvelope = JSON.parse(jsonStr) as WireEnvelope
+      const obj: NativeWireEnvelope = JSON.parse(jsonStr) as NativeWireEnvelope
       const changedEntities: ChangedEntity[] = []
       const rawEntities: ChangedEntity[] = obj.changedEntities ?? []
       for (let i = 0; i < rawEntities.length; i++) {
@@ -72,6 +72,7 @@ export class NativeCoreModule {
         success: obj.success,
         data: obj.data,
         errorCode: obj.errorCode ?? undefined,
+        userMessage: obj.userMessage,
         messageKey: obj.messageKey ?? undefined,
         messageArgs: obj.messageArgs ? new Map(Object.entries(obj.messageArgs)) : undefined,
         rawError: obj.rawError ?? undefined,
