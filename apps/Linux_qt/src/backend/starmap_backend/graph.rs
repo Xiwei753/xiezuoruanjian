@@ -11,6 +11,20 @@ use writer_core::api::WriterCoreApi;
 use writer_core::search::extractor;
 use writer_core::search::SearchIndexUpdate;
 
+/// 位置与拖动轨迹不进入搜索条目。移动后不要让 Qt 再读取整张图并重建该条目。
+fn patch_only_moves_position(patch: &str) -> bool {
+    let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(patch) else {
+        return false;
+    };
+    fields.get("position").is_some_and(serde_json::Value::is_object)
+        && fields.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "position" | "trajectory" | "expectedRevision" | "expectedDefinitionRevision"
+            )
+        })
+}
+
 fn node_search_content(node: &StarMapNodeDto) -> String {
     let content =
         match writer_core::starmap::semantic::StarMapNodeContent::try_from(node.content.clone()) {
@@ -139,7 +153,7 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
+        if !patch_only_moves_position(&p) && Self::starmap_mutation_succeeded(&raw) {
             let updates = core
                 .as_ref()
                 .and_then(|core| node_search_update(core, &sid, &nid).map(|update| vec![update]));
@@ -509,7 +523,7 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
+        if !patch_only_moves_position(&p) && Self::starmap_mutation_succeeded(&raw) {
             let updates = core
                 .as_ref()
                 .and_then(|core| embed_search_update(core, &sid, &iid).map(|update| vec![update]));
@@ -632,5 +646,26 @@ impl AppBackend {
             ))]);
         }
         raw.into()
+    }
+}
+
+
+#[cfg(test)]
+mod position_patch_tests {
+    use super::patch_only_moves_position;
+
+    #[test]
+    fn only_position_updates_skip_the_qt_search_refresh() {
+        assert!(patch_only_moves_position(
+            r#"{"position":{"x":1,"y":2},"trajectory":[],"expectedRevision":4}"#,
+        ));
+        for patch in [
+            r#"{"position":{"x":1,"y":2},"title":"新标题"}"#,
+            r#"{"position":{"x":1,"y":2},"label":"新入口"}"#,
+            r#"{"position":null}"#,
+            r#"{"expectedRevision":4}"#,
+        ] {
+            assert!(!patch_only_moves_position(patch), "{patch}");
+        }
     }
 }
