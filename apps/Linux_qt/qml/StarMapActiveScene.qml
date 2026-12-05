@@ -75,7 +75,7 @@ Item {
     // ── Issue #1032：子星图预览共享快照 ──
     // key = targetStarmapId，value = 后台构建的不可变快照（含 graphRevision）。
     // 同一目标图的多个 Embed 入口共享同一份；相机变化不改变这里。
-    property var previewSnapshots: ({})
+    property var previewSnapshots: frozenRenderState ? frozenRenderState.previews : ({})
     property var previewDirty: ({})
     // 每次按目标标脏递增 generation；请求发出时记录当时 generation，
     // 完成时 generation 不一致说明计算期间又变了，必须丢弃重算。
@@ -87,6 +87,7 @@ Item {
 
     // 跨 Scene 共享的图 DTO / revision 缓存（Canvas 持有）。
     property var graphDataCache: null
+    property var frozenRenderState: null
     property int previewRequestSerial: 0
 
     // 有些旧关系存放在父图，但两个点都是同一个入口内的节点。
@@ -254,6 +255,7 @@ Item {
         starmapBackendRef: scene.starmapBackendRef
         pathKey: scene.scenePathKey
         graphDataCache: scene.graphDataCache
+        frozenRenderState: scene.frozenRenderState ? scene.frozenRenderState.graph : null
         observeWorkspaceChanges: scene.interactive
         selectionController: scene.selectionController
         onGraphChanged: {
@@ -324,6 +326,10 @@ Item {
         && graphController.loadedStarmapId === starmapId
     readonly property string errorMessage: graphController.errorMessage
     function clearError() { graphController.clearError() }
+
+    function snapshotForTransition() {
+        return ready ? { graph: graphController.snapshotForTransition(), previews: previewSnapshots } : null
+    }
 
     signal selectionCleared()
     signal nodeSelected(var node)
@@ -704,7 +710,7 @@ Item {
     }
 
     function syncPreviewTargets(force) {
-        if (!previewSignalsReady || !starmapBackendRef)
+        if (frozenRenderState || !previewSignalsReady || !starmapBackendRef)
             return
         var targets = previewTargetIds()
         for (var i = 0; i < targets.length; i++) {

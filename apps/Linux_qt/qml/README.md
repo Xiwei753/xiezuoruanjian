@@ -14,3 +14,5 @@
 表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
+
+[星图创作记录](StarMapProofReplayDialog.qml)使用每张图独立的 Core 历史时间轴。点击当前历史帧里的子星图入口查看子图，返回时恢复父图原来的设备分支和位置；普通播放不会跨图伪造导航事件。切换活动画布时，退场层沿用旧画布已经发布的连线和预览；目录已有对应展开项时只更新路由高亮和定位。

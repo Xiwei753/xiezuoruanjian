@@ -183,13 +183,20 @@ Rectangle {
     function expandModelPath(rootStarmapId, segmentsJson) {
         var keys = routeKeysForPath(rootStarmapId, segmentsJson)
         if (keys.length === 0)
-            return
+            return false
+        var expanded = expandedRouteKeys()
+        var changed = false
         // 目标是根行时展开根；否则展开目标的全部祖先，目标本身保持原状。
         var lastAncestor = keys.length === 1 ? 0 : keys.length - 2
         for (var i = 0; i <= lastAncestor; ++i) {
-            starmapTreeModel.ensure_children_loaded(keys[i])
-            starmapTreeModel.set_expanded(keys[i], true)
+            if (expanded.indexOf(keys[i]) >= 0)
+                continue
+            if (starmapTreeModel.ensure_children_loaded(keys[i])) {
+                starmapTreeModel.set_expanded(keys[i], true)
+                changed = true
+            }
         }
+        return changed
     }
 
     // 按给定根重建目录：设置模型根 + 加载根行 + 恢复展开键。顺序固定：
@@ -259,17 +266,18 @@ Rectangle {
             return
         // Issue #1057：换根必须先重建新根目录，再展开新根下的活动路径；
         // 这里不能调用 reload()，否则 reload → syncRoute 递归。
-        if (nextRoot !== "" && nextRoot !== String(root.loadedRootStarmapId || "")) {
+        var treeRebuilt = nextRoot !== "" && nextRoot !== root.loadedRootStarmapId
+        if (treeRebuilt) {
             var oldKeys = expandedRouteKeys()
             for (var i = 0; i < oldKeys.length; ++i)
                 starmapTreeModel.set_expanded(oldKeys[i], false)
             loadTree(nextRoot, [], true)
         }
-        if (expandPath === undefined)
-            expandPath = true
-        if (expandPath !== false)
-            expandModelPath(nextRoot, root.currentSegmentsJson)
-        reloadRows()
+        var pathExpanded = expandPath !== false && expandModelPath(nextRoot, root.currentSegmentsJson)
+        // 路由高亮自己会变；仅切换选中项不重建一遍已展开的目录委托。
+        // expandPath=false 是 reload() 的显式刷新路径。
+        if (treeRebuilt || pathExpanded || expandPath === false)
+            reloadRows()
         if (scrollToRoute !== false && root.currentRouteKey !== "" && nextRoot !== "") {
             var row = root.currentObjectKey !== "" ? rowIndexForObjectKey(root.currentObjectKey)
                                                    : rowIndexForKey(root.currentRouteKey)

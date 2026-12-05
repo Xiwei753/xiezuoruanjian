@@ -29,6 +29,12 @@ Dialog {
     property string starmapId: ""
     property var frame: ({})
     property string deviceId: ""
+    // 每张图有独立的时间轴；返回时恢复父图当时的设备分支和位置。
+    property var historyStack: []
+    property string historyLabel: ""
+    readonly property int selectedBranchIndex: branches.findIndex(function(branch) {
+        return branch.deviceId === root.deviceId
+    })
     property int position: 0
     property bool playing: false
     property real playbackSpeed: 1
@@ -46,6 +52,9 @@ Dialog {
     function openFor(id) {
         root.starmapId = String(id || "")
         root.deviceId = ""
+        root.historyStack = []
+        root.historyLabel = ""
+        root.errorText = ""
         root.position = 0
         root.playing = false
         root.frame = ({})
@@ -53,28 +62,75 @@ Dialog {
         root.open()
     }
 
-    function requestFrame(pos) {
-        if (!root.starmapBackendRef || root.starmapId === "")
-            return
+    function readFrame(mapId, branchId, pos) {
+        if (!root.starmapBackendRef || !mapId)
+            return null
         var request = JSON.stringify({
-            starmapId: root.starmapId,
-            deviceId: root.deviceId,
+            starmapId: mapId,
+            deviceId: branchId,
             targetPosition: Math.max(0, Math.floor(pos)),
             includeTrajectory: true
         })
         var res = JSON.parse(root.starmapBackendRef.replay_starmap_proof_object(request))
-        if (!res || res.error) {
-            root.errorText = res && res.error ? String(res.error) : qsTr("无法读取星图创作记录")
-            return
+        if (!res || res.starmapId !== mapId) {
+            root.errorText = qsTr("无法读取星图创作记录")
+            return null
         }
-        if (!root.deviceId && res.deviceId)
-            root.deviceId = String(res.deviceId)
-        root.frame = res
-        root.position = Number(res.position || 0)
+        return res
+    }
+
+    function showFrame(frame) {
+        root.starmapId = frame.starmapId
+        root.deviceId = String(frame.deviceId || "")
+        root.frame = frame
+        root.position = Number(frame.position || 0)
         root.errorText = ""
         root.boundsCache = root.graphBounds()
         root.refreshProjectionScale()
         graphCanvas.requestPaint()
+    }
+
+    function requestFrame(pos) {
+        var frame = root.readFrame(root.starmapId, root.deviceId, pos)
+        if (frame)
+            root.showFrame(frame)
+    }
+
+    function openChildHistory(embed) {
+        if (!embed.targetStarmapId)
+            return false
+        root.playing = false
+        // 优先跟随当前设备；这台设备没有编辑过子图时，沿用 Core 的默认分支。
+        var child = root.readFrame(embed.targetStarmapId, "", 0)
+        if (!child)
+            return false
+        if (root.deviceId && child.deviceId !== root.deviceId
+                && child.branches.some(function(branch) { return branch.deviceId === root.deviceId })) {
+            child = root.readFrame(embed.targetStarmapId, root.deviceId, 0)
+            if (!child)
+                return false
+        }
+        root.historyStack = root.historyStack.concat([{
+            starmapId: root.starmapId, deviceId: root.deviceId,
+            position: root.position, label: root.historyLabel
+        }])
+        root.historyLabel = String(embed.label || qsTr("子星图"))
+        root.showFrame(child)
+        return true
+    }
+
+    function returnToParentHistory() {
+        if (root.historyStack.length === 0)
+            return false
+        root.playing = false
+        var parent = root.historyStack[root.historyStack.length - 1]
+        var frame = root.readFrame(parent.starmapId, parent.deviceId, parent.position)
+        if (!frame)
+            return false
+        root.historyStack = root.historyStack.slice(0, -1)
+        root.historyLabel = parent.label
+        root.showFrame(frame)
+        return true
     }
 
     property string errorText: ""
@@ -161,6 +217,7 @@ Dialog {
             ComboBox {
                 id: branchBox
                 Layout.preferredWidth: 220
+                currentIndex: root.selectedBranchIndex
                 model: root.branches.map(function(branch) {
                     return branch.deviceId + " · " + branch.eventCount
                 })
@@ -168,9 +225,9 @@ Dialog {
                     var branch = root.branches[index]
                     if (!branch) return
                     root.playing = false
-                    root.deviceId = String(branch.deviceId || "")
-                    root.position = 0
-                    root.requestFrame(0)
+                    var frame = root.readFrame(root.starmapId, String(branch.deviceId || ""), 0)
+                    if (frame)
+                        root.showFrame(frame)
                 }
             }
             Item { Layout.fillWidth: true }
@@ -194,6 +251,24 @@ Dialog {
             Button {
                 text: qsTr("关闭")
                 onClicked: root.close()
+            }
+        }
+
+        RowLayout {
+            visible: root.historyStack.length > 0 || root.errorText !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+
+            Button {
+                visible: root.historyStack.length > 0
+                text: qsTr("返回上层记录")
+                onClicked: root.returnToParentHistory()
+            }
+            Label {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: root.errorText || root.historyLabel
             }
         }
 
@@ -322,6 +397,16 @@ Dialog {
                     color: "transparent"
                     border.width: 2
                     border.color: root.dt ? root.dt.accent : "#6f7fd8"
+                    MouseArea {
+                        id: childHit
+                        anchors.fill: parent
+                        enabled: !!modelData.targetStarmapId
+                        hoverEnabled: enabled
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.openChildHistory(modelData)
+                    }
+                    ToolTip.visible: childHit.containsMouse
+                    ToolTip.text: qsTr("进入子星图创作记录")
                     Label {
                         anchors.centerIn: parent
                         width: parent.width - 8
@@ -337,9 +422,9 @@ Dialog {
 
             Label {
                 anchors.centerIn: parent
-                visible: (!root.graph || !root.graph.nodes || root.graph.nodes.length === 0)
-                         && root.totalEvents === 0
-                text: root.errorText.length > 0 ? root.errorText : qsTr("暂无星图操作记录")
+                visible: root.graph.nodes.length === 0 && root.totalEvents === 0
+                         && root.errorText === ""
+                text: qsTr("暂无星图操作记录")
                 color: root.dt ? root.dt.textMuted : Kirigami.Theme.disabledTextColor
             }
         }

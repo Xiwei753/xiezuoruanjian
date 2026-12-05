@@ -892,7 +892,7 @@ fn exits_connect_from_the_currently_displayed_frame() {
     );
     assert!(
         exit.contains("beginCanvasTransition(false, childStarmapId, childRoute, childCamera,")
-            && exit.contains("parentTargetCam, exitGeometry, ctx, pendingAnchor)"),
+            && exit.contains("parentTargetCam, exitGeometry, ctx, pendingAnchor, outgoingSnapshot)"),
         "出场必须把目标父帧 / 入口几何 / 同一鼠标锚点交给同一份演出，实际窗口:\n{exit}"
     );
     assert!(
@@ -1136,7 +1136,7 @@ fn layer_switch_carries_the_unfinished_wheel_target_across_the_ratio() {
          实际窗口:\n{exit}"
     );
     assert!(
-        exit.contains("parentTargetCam, exitGeometry, ctx, pendingAnchor)"),
+        exit.contains("parentTargetCam, exitGeometry, ctx, pendingAnchor, outgoingSnapshot)"),
         "换算后的目标与同一锚点必须交给同一份演出，实际窗口:\n{exit}"
     );
 }
@@ -1395,4 +1395,27 @@ fn explicit_locate_replaces_the_running_camera_motion() {
     let pan = focus.find("applyPan(").unwrap();
     let reset = focus.find("resetZoomRound()").unwrap();
     assert!(planned_zoom < settle && settle < pan && pan < reset);
+}
+
+
+#[test]
+fn frozen_outgoing_scene_does_not_rebuild_backend_geometry() {
+    let canvas = strip_line_comments(&read_src(CANVAS));
+    let exit = qml_block(&canvas, "function exitCanvasViaCore(");
+    let enter = qml_block(&canvas, "function enterEmbedViaCore(");
+    for route_change in [enter, exit] {
+        let snapshot = route_change.find(".snapshotForTransition()").expect("capture outgoing scene");
+        let apply_route = route_change.find("applyRoute(").expect("switch route");
+        assert!(snapshot < apply_route);
+    }
+
+    let controller = strip_line_comments(&read_src("qml/StarMapGraphController.qml"));
+    let load = qml_block(&controller, "function loadGraph(");
+    let (frozen, regular) = load
+        .split_once("if (!ensureBackend())")
+        .expect("frozen render path is handled before accessing the backend");
+    assert!(frozen.contains("edgeRendersJson = frozenRenderState.edgeRendersJson"));
+    assert!(frozen.contains("loadedStarmapId = starmapId;
+            return;"));
+    assert!(regular.contains("refreshAncestorEdges(false)"));
 }

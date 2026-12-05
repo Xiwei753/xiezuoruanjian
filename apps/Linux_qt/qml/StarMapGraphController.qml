@@ -28,6 +28,7 @@ QtObject {
     property var textMeasurer: null
     property string errorMessage: ""
     property var graphData: null
+    property var frozenRenderState: null
     // 稳定行身份模型：更新节点只 set 对应 row，不整体替换数组。
     // Repeater 因此不会销毁重建正在交互的 delegate。
     property ListModel nodesModel: ListModel { id: nodesListModel }
@@ -101,9 +102,7 @@ QtObject {
         onTriggered: controller.pollWorkspaceChanges()
     }
 
-    onStarmapIdChanged: {
-        if (observeWorkspaceChanges && starmapId !== "") pollWorkspaceChanges()
-    }
+    // 切换画布不额外同步轮询工作区事件；已有计时器持续跟进同一份偏移。
 
     // Issue #814 评论 5935285879: 共享选中控制器与本 Scene 的 pathKey。
     // selectNode/selectEdge/selectEmbed/clearSelection 改成调用共享 selectionController，
@@ -354,10 +353,29 @@ QtObject {
     // invalidatePreview=true 只用于确实已经持久化成功、需要让父级预览重算
     // 的写操作。普通打开 / 切换 / 事件触发的 loadGraph 是只读入口，不能
     // 让共享预览缓存失效。
+    function snapshotForTransition() {
+        return {
+            graphData: graphData, graphKey: loadedGraphKey,
+            edgeRenders: edgeRenders, edgeRendersJson: edgeRendersJson, edgeLabels: edgeLabels
+        };
+    }
+
     function loadGraph(invalidatePreview) {
         // 首次工作区事件可能先于活动 Scene 的完成回调。等排版器接好，
         // 避免以默认高度建模后，同一图修订被缓存而跳过真实排版。
         if (starmapId === "" || !textMeasurer) return;
+        // 过渡层只展示已发布的几何，不重新读 Core、投影祖先或写入命中缓存。
+        if (frozenRenderState) {
+            if (loadedStarmapId === starmapId) return;
+            graphData = frozenRenderState.graphData;
+            buildModels(false);
+            edgeRenders = frozenRenderState.edgeRenders;
+            edgeRendersJson = frozenRenderState.edgeRendersJson;
+            edgeLabels = frozenRenderState.edgeLabels;
+            loadedGraphKey = frozenRenderState.graphKey;
+            loadedStarmapId = starmapId;
+            return;
+        }
         if (!ensureBackend()) return;
         refreshAncestorEdges(false)
 
@@ -584,7 +602,8 @@ QtObject {
 
         updateWorldAnchor();
         publishObjectGeometry();
-        clearMissingSelection();
+        if (!frozenRenderState)
+            clearMissingSelection();
         if (notify !== false)
             graphChanged();
     }

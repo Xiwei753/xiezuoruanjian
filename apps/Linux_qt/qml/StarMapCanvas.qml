@@ -1055,6 +1055,7 @@ Item {
     // 子镜头 / 父镜头按同一份父子对应推出来。
     property var outgoingRoute: null
     property string outgoingStarmapId: ""
+    property var outgoingRenderState: null
     property real outgoingZoom: 1
     property real outgoingPanX: 0
     property real outgoingPanY: 0
@@ -1164,9 +1165,10 @@ Item {
     //     时回落视口中心），不再无条件重置掉它。
     function beginCanvasTransition(entering, outgoingStarmapIdIn, outgoingRouteIn,
                                    outgoingCam, incomingCam, geometry, context,
-                                   pendingAnchor) {
+                                   pendingAnchor, outgoingSnapshot) {
         viewportMotion.generation = ++motionGeneration
         stopZoomTween()
+        outgoingRenderState = outgoingSnapshot
         outgoingStarmapId = outgoingStarmapIdIn
         outgoingRoute = outgoingRouteIn
         motionContext = context
@@ -1297,6 +1299,7 @@ Item {
         viewportMotion.cancel()
         outgoingStarmapId = ""
         outgoingRoute = null
+        outgoingRenderState = null
         motionContext = null
         resetZoomRound()
         if (pending > 0 && pending !== zoomLevel && zoomTweenDuration() > 0) {
@@ -1324,6 +1327,7 @@ Item {
         viewportMotion.cancel()
         outgoingStarmapId = ""
         outgoingRoute = null
+        outgoingRenderState = null
         motionContext = null
         resetZoomRound()
         if (pending > 0 && pending !== zoomLevel && zoomTweenDuration() > 0) {
@@ -1498,13 +1502,16 @@ Item {
                 : childCamera
         storeEntryContext(childKey, context)
         storeCamera(routeKey, cameraSnapshot())
+        var outgoingSnapshot = scene.snapshotForTransition()
         prepareCanvasSwitch()
-        applyRoute(newRoute)
+        // enter_starmap_embed 已校验整条路径并返回目标，避免在 GUI 线程再解析一次。
+        applyRoute(newRoute, { success: true, data: res.data.location })
         storeCamera(childKey, childCamera)
         applyCamera(childCamera)
         beginCanvasTransition(true, parentStarmapId, parentRoute, parentCamera,
                               childTargetCamera, entryGeometry, context,
-                              hasPendingZoom ? { x: pendingAnchorX, y: pendingAnchorY } : null)
+                              hasPendingZoom ? { x: pendingAnchorX, y: pendingAnchorY } : null,
+                              outgoingSnapshot)
         logInteraction("scene_enter", "embed", instanceId, {
             "trigger": trigger || "",
             "zoomEntryKey": zoomEntryKeyUsed,
@@ -1606,11 +1613,13 @@ Item {
             exitGeometry.diameter = ctx.embedDiameter
             exitGeometry.bounds = ctx.bounds
         }
+        var oldScene = activeScene()
+        var outgoingSnapshot = exitGeometry && oldScene ? oldScene.snapshotForTransition() : null
         prepareCanvasSwitch()
         applyRoute(parentRoute, parent.result)
         if (exitGeometry) {
             beginCanvasTransition(false, childStarmapId, childRoute, childCamera,
-                                  parentTargetCam, exitGeometry, ctx, pendingAnchor)
+                                  parentTargetCam, exitGeometry, ctx, pendingAnchor, outgoingSnapshot)
         } else {
             applyCamera(parentTargetCam)
             storeCamera(parentKey, cameraSnapshot())
@@ -2039,6 +2048,7 @@ Item {
             interactionController: canvasArea.sharedInteraction
             menuHost: canvasArea
             interactive: false
+            frozenRenderState: canvasArea.outgoingRenderState
             zoomLevel: canvasArea.outgoingZoom
             panX: canvasArea.outgoingPanX
             panY: canvasArea.outgoingPanY
