@@ -1988,14 +1988,23 @@ impl WriterCoreApi {
                 }
             }
             LinkTarget::CanvasNavigation(route) => {
-                let meta_path = self
-                    .app_data_root
-                    .join("starmaps")
-                    .join(format!("{}.meta.json", route.starmap_id));
-                if !route.starmap_id.is_empty() && meta_path.is_file() {
-                    AnnotationLinkResolutionStateDto::Exists
-                } else {
-                    AnnotationLinkResolutionStateDto::Missing
+                use crate::starmap::graph::resolve::{resolve_target, GraphResolverContext};
+                use crate::starmap::semantic::StarMapTargetResolveStatus::{
+                    InvalidRange, MissingAnchor, MissingEmbed, MissingNode, MissingPortal,
+                    MissingStarmap,
+                };
+
+                // The link points to a route, not just its root. Resolve each entrance
+                // and the terminal object from committed storage, just like navigation.
+                let context = GraphResolverContext::new_disk_only(&self.app_data_root);
+                match resolve_target(&context, route) {
+                    Ok(_) => AnnotationLinkResolutionStateDto::Exists,
+                    Err(MissingAnchor | MissingEmbed | MissingNode | MissingPortal | MissingStarmap
+                        | InvalidRange) => AnnotationLinkResolutionStateDto::Missing,
+                    Err(status) => {
+                        log::warn!("Annotation canvas route could not be resolved: {status:?}");
+                        return Err(invalid_annotation("暂时无法读取链接目标"));
+                    }
                 }
             }
         };
