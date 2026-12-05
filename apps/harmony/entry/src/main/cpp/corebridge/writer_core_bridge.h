@@ -872,6 +872,8 @@ char* writer_core_save_app_sync_state(const char* state_json);
 // Safety:
 // `device_info_json` must be a valid null-terminated UTF-8 C string.
 char* writer_core_save_device_info(const char* device_info_json);
+// 兼容旧的平铺配置 patch；设置页通过 `{config, credentialUpdate}` 一次提交。
+//
 // Safety:
 // `config_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
