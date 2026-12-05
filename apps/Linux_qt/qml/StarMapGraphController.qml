@@ -1398,8 +1398,21 @@ QtObject {
             return true;
         var displayGraph = graphData;
         if (projectedEdges.length > 0) {
-            displayGraph = copyObject(graphData);
-            displayGraph.edges = graphData.edges.concat(projectedEdges);
+            var usedIds = Object.create(null);
+            graphData.edges.forEach(function(edge) { usedIds[edge.id] = true; });
+            var displayProjections = projectedEdges.map(function(edge) {
+                var ordinal = 0;
+                var id = "projection:" + ordinal + ":" + edge.id;
+                // 展示身份与真实关系 ID 分离，旧图即使有重号也不能遮住本图边。
+                while (usedIds[id])
+                    id = "projection:" + (++ordinal) + ":" + edge.id;
+                usedIds[id] = true;
+                return Object.assign({}, edge, { id: id });
+            });
+            displayGraph = Object.assign({}, graphData, {
+                edges: graphData.edges.concat(displayProjections),
+                readOnlyEdgeIds: displayProjections.map(function(edge) { return edge.id; })
+            });
         }
         var res = normalizeBackendResult(starmapBackendRef.sync_starmap_scene(
             sceneCacheKey,

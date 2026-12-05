@@ -10,6 +10,8 @@
 
 ## 镜头、穿越和编辑
 
+从祖先投影的只读连线保留在绘制缓存里，但不进入本图的连线命中候选；投影的显示 ID 与原始边 ID 分离。
+
 - [StarMapCanvas.qml](../../qml/StarMapCanvas.qml) 用根图与完整入口路径生成 `routeKey`。每个活动画布有独立镜头；经不同 Embed 打开同一图仍保留各自父镜头。变换发生在屏幕与文档之间，窗口尺寸用于选择视角。用户实际创建或移动对象才改变文档布局。
 - 工具栏按 1.2 倍步进；连续缩放保持手势锚点，镜头计算防止非正、非有限值。世界直径 200 的 Embed 按实际投影穿越。进入标尺为 `max(width × 0.70, height × 0.90)`；缩小时相对于该标尺的比例需降至 0.82 或以下，并低于当初进入的比例。双击和连续缩放共用 `enterEmbedViaCore`，返回及反向缩放共用 `exitCanvasViaCore`。两种退出都只回到直接父图：返回按钮恢复进入前的父镜头，滚轮退出按鼠标锚点连续换算到父图；有入场几何时从可见子图收回原入口，临近落地才将卡片收为固定大小的概览点。[StarMapViewportMotion.qml](../../qml/StarMapViewportMotion.qml) 持有过渡期间两个镜头、裁剪和时间线。
 - [StarMapInputRouter.qml](../../qml/StarMapInputRouter.qml) 将点击、拖动、长按和捏合交给交互控制器。双击节点或菜单打开同一个编辑浮层，标题单行、正文多行，Ctrl+Enter 保存，Esc 取消；中文输入法预编辑期间保留候选确认，浮层在视口内避让。保存将实际修改字段交给 Core，名称、正文及引用各走自己的字段。切节点或离开画布前共用 `commitPendingNodeEditBeforeNavigation`，失败保留当前草稿与路由。

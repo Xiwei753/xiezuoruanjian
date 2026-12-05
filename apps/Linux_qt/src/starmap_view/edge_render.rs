@@ -617,6 +617,15 @@ pub fn hit_test_edge_renders_with_threshold(
     renders: &[EdgeRender],
     threshold: f32,
 ) -> Option<String> {
+    hit_test_world(x, y, renders.iter(), threshold)
+}
+
+pub(super) fn hit_test_world<'a>(
+    x: f32,
+    y: f32,
+    renders: impl Iterator<Item = &'a EdgeRender>,
+    threshold: f32,
+) -> Option<String> {
     let mut closest_dist = f64::MAX;
     let mut closest_id = None;
     let threshold = f64::from(threshold);
@@ -641,6 +650,18 @@ pub fn hit_test_edge_renders_screen(
     pan_x: f64,
     pan_y: f64,
     renders: &[EdgeRender],
+    threshold_px: f64,
+) -> Option<String> {
+    hit_test_screen(x, y, zoom, pan_x, pan_y, renders.iter(), threshold_px)
+}
+
+pub(super) fn hit_test_screen<'a>(
+    x: f64,
+    y: f64,
+    zoom: f64,
+    pan_x: f64,
+    pan_y: f64,
+    renders: impl Iterator<Item = &'a EdgeRender>,
     threshold_px: f64,
 ) -> Option<String> {
     if !x.is_finite()

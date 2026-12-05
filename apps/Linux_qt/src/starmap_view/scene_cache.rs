@@ -18,6 +18,7 @@
 // =============================================================================
 
 use writer_core::starmap::types::StarMapGraph;
+use std::collections::BTreeSet;
 
 use super::edge_render::{self, EdgeRender, EdgeRenderParams};
 use super::hittest;
@@ -38,6 +39,7 @@ pub struct SceneCache {
     layout: StarMapLayout,
     embeds: Vec<StarMapEmbedSceneRect>,
     edge_renders: Vec<EdgeRender>,
+    read_only_edge_ids: BTreeSet<String>,
     /// 上一帧拖拽对象：(kind, id, 当前中心)。连续拖拽时用上一帧中心定位
     /// 相连边，避免用规范位置匹配已经移动过的缓存几何。
     last_move: Option<(String, String, f32, f32)>,
@@ -51,6 +53,15 @@ struct NodePos {
     y: f32,
     width: f32,
     height: f32,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SceneGraph {
+    #[serde(flatten)]
+    graph: writer_core::api::types::StarMapGraphDto,
+    #[serde(default)]
+    read_only_edge_ids: BTreeSet<String>,
 }
 
 impl SceneCache {
@@ -68,9 +79,9 @@ impl SceneCache {
         nodes_json: &str,
         embeds_json: &str,
     ) -> Result<(), String> {
-        let graph_dto: writer_core::api::types::StarMapGraphDto =
+        let input: SceneGraph =
             serde_json::from_str(graph_json).map_err(|e| format!("Invalid graph JSON: {}", e))?;
-        let graph = <StarMapGraph as std::convert::TryFrom<_>>::try_from(graph_dto)
+        let graph = <StarMapGraph as std::convert::TryFrom<_>>::try_from(input.graph)
             .map_err(|e| e.to_string())?;
 
         let nodes: Vec<NodePos> =
@@ -102,6 +113,7 @@ impl SceneCache {
         self.layout = layout;
         self.embeds = embeds;
         self.edge_renders.clear();
+        self.read_only_edge_ids = input.read_only_edge_ids;
         self.last_move = None;
         Ok(())
     }
@@ -247,7 +259,7 @@ impl SceneCache {
     pub fn hit_edge(&self, x: f32, y: f32, threshold: f32) -> Option<String> {
         // 命中必须基于当前显示几何。拖拽中 QML 会先刷新 edge_renders，
         // 所以这里直接用最近一次计算结果；没有缓存时按规范布局算一次。
-        edge_render::hit_test_edge_renders_with_threshold(x, y, &self.edge_renders, threshold)
+        edge_render::hit_test_world(x, y, self.editable_edges(), threshold)
     }
 
     /// 屏幕空间命中：投影、固定像素箭头与原生 QSG 共用同一套规则。
@@ -260,15 +272,20 @@ impl SceneCache {
         pan_y: f64,
         threshold_px: f64,
     ) -> Option<String> {
-        edge_render::hit_test_edge_renders_screen(
+        edge_render::hit_test_screen(
             x,
             y,
             zoom,
             pan_x,
             pan_y,
-            &self.edge_renders,
+            self.editable_edges(),
             threshold_px,
         )
+    }
+
+    fn editable_edges(&self) -> impl Iterator<Item = &EdgeRender> {
+        self.edge_renders.iter()
+            .filter(|render| !self.read_only_edge_ids.contains(&render.edge_id))
     }
 
     pub fn prospective_edge_render(
@@ -307,10 +324,55 @@ impl SceneCache {
         self.layout = StarMapLayout::default();
         self.embeds.clear();
         self.edge_renders.clear();
+        self.read_only_edge_ids.clear();
         self.last_move = None;
     }
 
     pub fn is_ready(&self) -> bool {
         !self.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SceneCache;
+    use serde_json::json;
+
+    #[test]
+    fn read_only_projection_is_visible_but_does_not_win_edge_hit_ranking() {
+        let path = |id: &str| json!({
+            "starmapId": "map", "target": {"type": "node", "nodeId": id}
+        });
+        let edge = |id: &str, from: &str, to: &str| json!({
+            "id": id, "from": path(from), "to": path(to),
+            "kind": "RelatedTo", "createdAt": 0, "updatedAt": 0
+        });
+        let mut graph = json!({
+            "schemaVersion": 1, "starmapId": "map", "nodes": [],
+            "edges": [edge("local", "a", "b"), edge("projection:0:local", "c", "d")],
+        });
+        let layout = r#"[
+          {"id":"a","x":9,"y":-1,"width":2,"height":2},
+          {"id":"b","x":109,"y":-1,"width":2,"height":2},
+          {"id":"c","x":9,"y":5,"width":2,"height":2},
+          {"id":"d","x":109,"y":5,"width":2,"height":2}
+        ]"#;
+        let mut cache = SceneCache::default();
+        cache.sync(&graph.to_string(), layout, "[]").unwrap();
+        cache.edge_renders(None);
+        assert_eq!(cache.hit_edge(60.0, 5.0, 10.0).as_deref(), Some("projection:0:local"));
+
+        graph["readOnlyEdgeIds"] = json!(["projection:0:local"]);
+        cache.sync(&graph.to_string(), layout, "[]").unwrap();
+        assert_eq!(cache.edge_renders(None).len(), 2, "投影线仍需绘制");
+        assert_eq!(cache.hit_edge(60.0, 5.0, 10.0).as_deref(), Some("local"));
+        assert_eq!(
+            cache.hit_edge_screen(160.0, 25.0, 2.0, 40.0, 15.0, 11.0).as_deref(),
+            Some("local")
+        );
+        assert_eq!(
+            cache.hit_edge_screen(160.0, 25.0, 2.0, 40.0, 15.0, 4.0),
+            None, "只有投影线落在容差内时必须返回空"
+        );
     }
 }
