@@ -3,7 +3,8 @@ import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from '..
 import { ResultEnvelope } from '../dto/ResultEnvelope'
 import { NativeCoreModule, ChapterLocationFailure } from './NativeCoreModule'
 import { decodeArray } from '../codec/WireDecodeSupport'
-import { decodeChapterMeta, decodeChapterContent, decodeChapterSaveReceipt, decodeEditorConflictMaterialReceipt } from '../codec/CoreWireDecoders'
+import { decodeChapterMeta, decodeChapterContent, decodeChapterSaveReceipt } from '../codec/ProjectWireDecoders'
+import { decodeEditorConflictMaterialReceipt } from '../codec/EditorConflictWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}

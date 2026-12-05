@@ -1,7 +1,7 @@
 // ─── Wire Decode Support ───
 // Issue #1077：Core 线路解码的共享基础模块。
 //
-// 生成的 decoder（CoreWireDecoders.ets 的生成块）与保留的手写业务适配都只
+// 生成的 decoder（codec/*WireDecoders.ets 的生成块）与保留的手写业务适配都只
 // 通过这里的 helper 读取 JSON：对象/数组/标量、必填/可空/可缺席、字段路径错误
 // 只有一份实现，不再逐域复制相同的 typeof / undefined 检查。
 //

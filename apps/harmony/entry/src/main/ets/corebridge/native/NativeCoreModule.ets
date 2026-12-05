@@ -1,7 +1,7 @@
 import nativeModule from 'libwriter_core.so'
 import { ResultEnvelope, ChangedEntity, NativeWireEnvelope, ChapterLocation } from '../dto/ResultEnvelope'
 import { DecodeResult } from '../codec/WireDecodeSupport'
-import { decodeChangedEntity, decodeChapterLocation } from '../codec/CoreWireDecoders'
+import { decodeChangedEntity, decodeChapterLocation } from '../codec/ResultEnvelopeWireDecoders'
 import { NativeCoreExports } from './NativeCoreExports.generated'
 
 // Issue #1073：resolveChapterLocation 不再把失败原因吞成 null。
@@ -21,7 +21,7 @@ export interface ChapterLocationFailure {
  *
  * Issue #753：envelope 解析只负责搬运，不做 `obj.data as T` 强转。
  * `parseRawEnvelope` 返回的 `data` 是原始未解码 JSON 对象（`Object | undefined`），
- * 各领域 Bridge 调用 `parseRawEnvelope` 后用 CoreWireDecoders 的 decoder 转成强类型。
+ * 各领域 Bridge 调用 `parseRawEnvelope` 后用 领域 WireDecoders 的 decoder 转成强类型。
  * 字段缺失/类型错误时 Bridge 层返回 `SCHEMA_MISMATCH`，不让 undefined 流到 UI。
  */
 export class NativeCoreModule {
@@ -49,7 +49,7 @@ export class NativeCoreModule {
    * 解析 envelope JSON 字符串，返回原始未解码的 `data`。
    *
    * `data` 类型是 `Object | undefined`（原始 JSON 对象/标量），不做任何 `as T` 强转。
-   * 各领域 Bridge 拿到 `ResultEnvelope<Object>` 后，用 CoreWireDecoders 的 decoder
+   * 各领域 Bridge 拿到 `ResultEnvelope<Object>` 后，用 领域 WireDecoders 的 decoder
    * 把 `data` 转成强类型对象；decoder 失败时 Bridge 构造 `SCHEMA_MISMATCH` 错误。
    *
    * 这是 Issue #753 收口的核心入口：envelope 只搬运，不解码业务 DTO。
@@ -99,7 +99,7 @@ export class NativeCoreModule {
    *
    * 仅用于 Core 返回标量 data 的场景（save/delete 返回 boolean、getLastError 返回 string 等）。
    * 复杂 DTO（LocalSettings、Project、ChapterContent 等）不得用此方法，
-   * 必须用 `parseRawEnvelope` + CoreWireDecoders decoder，否则字段不匹配时
+   * 必须用 `parseRawEnvelope` + 领域 WireDecoders decoder，否则字段不匹配时
    * `as T` 不会报错但实际字段是 undefined，流到 UI 后访问 undefined 属性会闪退。
    *
    * @deprecated 复杂 DTO 请用 parseRawEnvelope + decoder。仅保留用于标量 data。

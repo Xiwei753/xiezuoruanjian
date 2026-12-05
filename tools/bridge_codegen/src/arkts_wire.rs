@@ -2,7 +2,7 @@
 //!
 //! 输入是 `tools/bridge_codegen/src/wire_schema.rs` 读到的 JSON Schema
 //! （`core/writer_core` 的 `wire-schema` feature 导出），输出写进现有
-//! `corebridge/dto/*.ets` 的生成块与 `codec/CoreWireDecoders.ets` 的生成块。
+//! `corebridge/dto/*.ets` 的生成块与 `codec/*WireDecoders.ets` 的生成块。
 //!
 //! 生成器只表达 schema 能推导的事实：
 //! - `required` 决定字段必填/可选；序列化契约里 `skip_serializing_if` 的字段
@@ -24,7 +24,7 @@ use crate::wire_schema::{WireSchema, WireTypeEntry};
 const BLOCK_START: &str = "// <wire-generated>";
 const BLOCK_END: &str = "// </wire-generated>";
 const DTO_DIR: &str = "apps/harmony/entry/src/main/ets/corebridge/dto";
-const DECODER_PATH: &str = "apps/harmony/entry/src/main/ets/corebridge/codec/CoreWireDecoders.ets";
+const DECODER_DIR: &str = "apps/harmony/entry/src/main/ets/corebridge/codec";
 
 #[derive(Clone, Debug)]
 pub struct PlanType {
@@ -72,9 +72,17 @@ pub fn generate(repo: &Path, schema: &WireSchema) -> Result<Generated, String> {
         files.push((path, block));
     }
 
-    let path = repo.join(DECODER_PATH);
-    let block = render_decoders(&plan)?;
-    files.push((path, block));
+    let decoder_files: BTreeSet<String> = plan
+        .types
+        .values()
+        .filter(|item| is_generated_decoder(item))
+        .map(|item| item.file.clone())
+        .collect();
+    for file in decoder_files {
+        let path = repo.join(DECODER_DIR).join(decoder_file_name(&file));
+        let block = render_decoders_for_file(&plan, &file)?;
+        files.push((path, block));
+    }
 
     Ok(Generated { files })
 }
@@ -665,30 +673,48 @@ fn render_tagged_enum(item: &PlanType, plan: &Plan) -> Result<String, String> {
 // Decoder 文件
 // ---------------------------------------------------------------------------
 
-fn render_decoders(plan: &Plan) -> Result<String, String> {
+fn decoder_file_name(dto_file: &str) -> String {
+    let stem = dto_file.strip_suffix(".ets").unwrap_or(dto_file);
+    let stem = stem.strip_suffix("Dtos").unwrap_or(stem);
+    format!("{stem}WireDecoders.ets")
+}
+
+fn is_generated_decoder(item: &PlanType) -> bool {
+    item.direction == "out" && item.decoder == "generated" && is_struct(&item.schema)
+}
+
+fn render_decoders_for_file(plan: &Plan, file: &str) -> Result<String, String> {
     let mut items: Vec<&PlanType> = plan
         .types
         .values()
-        .filter(|item| {
-            item.direction == "out" && item.decoder == "generated" && is_struct(&item.schema)
-        })
+        .filter(|item| item.file == file && is_generated_decoder(item))
         .collect();
     items.sort_by(|a, b| a.arkts.cmp(&b.arkts));
 
-    // 数组元素需要枚举校验函数；先收集用到的枚举。
+    // 先生成函数体，再按实际调用收集跨文件的 decoder 依赖。
+    let mut decoder_text = String::new();
+    let mut called_decoders: BTreeSet<String> = BTreeSet::new();
+    for item in &items {
+        let text = render_decoder(item, plan)?;
+        collect_called_decoders(&text, &mut called_decoders);
+        decoder_text.push_str(&text);
+        decoder_text.push('\n');
+    }
+
+    // 数组元素需要枚举校验函数；只收集本文件 decoder 用到的枚举。
     let mut used_enums: BTreeSet<String> = BTreeSet::new();
     for item in &items {
         collect_enum_refs(&item.schema, plan, &mut used_enums);
     }
 
-    // 所有线路类型都 import：生成块与手写适配区共用同一份模块作用域，
-    // 避免自定义 decoder 再写一行重复 import。
+    // 类型 import：本文件声明的类型 + schema 里 $ref 到的类型 + 枚举。
     let mut type_imports: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for item in plan.types.values() {
+    for item in &items {
         type_imports
             .entry(item.file.clone())
             .or_default()
             .insert(item.arkts.clone());
+        collect_type_refs(&item.schema, plan, &mut type_imports);
     }
     for name in &used_enums {
         if let Some(target) = plan.by_rust(name) {
@@ -696,6 +722,20 @@ fn render_decoders(plan: &Plan) -> Result<String, String> {
                 .entry(target.file.clone())
                 .or_default()
                 .insert(target.arkts.clone());
+        }
+    }
+
+    // 函数 import：本文件 decoder 调用了其他文件生成的/手写的 decoder。
+    let mut function_imports: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for name in &called_decoders {
+        let Some(target_file) = decoder_function_file(plan, name) else {
+            continue;
+        };
+        if target_file != file {
+            function_imports
+                .entry(target_file)
+                .or_default()
+                .insert(name.clone());
         }
     }
 
@@ -715,12 +755,21 @@ fn render_decoders(plan: &Plan) -> Result<String, String> {
          from './WireDecodeSupport'"
     )
     .expect("写入 String 不会失败");
-    for (file, names) in type_imports {
+    for (target_file, names) in type_imports {
         writeln!(
             out,
             "import {{ {} }} from '../dto/{}'",
             names.into_iter().collect::<Vec<_>>().join(", "),
-            file.trim_end_matches(".ets")
+            target_file.trim_end_matches(".ets")
+        )
+        .expect("写入 String 不会失败");
+    }
+    for (target_file, names) in function_imports {
+        writeln!(
+            out,
+            "import {{ {} }} from './{}'",
+            names.into_iter().collect::<Vec<_>>().join(", "),
+            decoder_file_name(&target_file).trim_end_matches(".ets")
         )
         .expect("写入 String 不会失败");
     }
@@ -733,14 +782,83 @@ fn render_decoders(plan: &Plan) -> Result<String, String> {
         }
     }
 
-    for item in items {
-        out.push_str(&render_decoder(item, plan)?);
-        out.push('\n');
-    }
-
+    out.push_str(&decoder_text);
     out.push_str(BLOCK_END);
     out.push('\n');
     Ok(out)
+}
+
+/// 收集生成文本里实际调用的 decoder 函数名（忽略共享 helper）。
+fn collect_called_decoders(text: &str, out: &mut BTreeSet<String>) {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i + 6 <= bytes.len() {
+        if &text[i..i + 6] == "decode" && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+            let mut j = i + 6;
+            while j < bytes.len() && is_ident_byte(bytes[j]) {
+                j += 1;
+            }
+            let name = &text[i..j];
+            if name != "decodeNumberTuple" {
+                out.insert(name.to_string());
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn is_ident_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+fn collect_type_refs(
+    schema: &Value,
+    plan: &Plan,
+    out: &mut BTreeMap<String, BTreeSet<String>>,
+) {
+    if let Some(name) = ref_name(schema) {
+        if let Some(item) = plan.by_rust(name) {
+            out.entry(item.file.clone())
+                .or_default()
+                .insert(item.arkts.clone());
+            return;
+        }
+    }
+    match schema {
+        Value::Object(map) => {
+            for (key, child) in map {
+                if key != "$ref" {
+                    collect_type_refs(child, plan, out);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_type_refs(item, plan, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// decoder 函数名 -> 所属 DTO 文件；手写 decoder 也在这里登记。
+fn decoder_function_file(plan: &Plan, name: &str) -> Option<String> {
+    for item in plan.types.values() {
+        if item.direction != "out" {
+            continue;
+        }
+        if item.decoder == "generated" || item.decoder == "custom" {
+            if decoder_name(&item.arkts) == name {
+                return Some(item.file.clone());
+            }
+        }
+    }
+    match name {
+        "decodeAnnotationObjectRef" => Some("AnnotationDtos.ets".to_string()),
+        _ => None,
+    }
 }
 
 fn collect_enum_refs(schema: &Value, plan: &Plan, out: &mut BTreeSet<String>) {

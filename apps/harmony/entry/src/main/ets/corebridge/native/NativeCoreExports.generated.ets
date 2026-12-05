@@ -7,7 +7,7 @@
  *   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
  *
  * 返回 JSON 的方法给的是 `ResultEnvelope` 字符串，字段解码仍在各领域 bridge
- * （CoreWireDecoders）里完成；异步方法在 Node-API 线程池执行，返回 Promise。
+ * （领域 WireDecoders）里完成；异步方法在 Node-API 线程池执行，返回 Promise。
  */
 export interface NativeCoreExports {
   nativeAddStarMapEdge(starmapId: string | null, edgeJson: string | null): string

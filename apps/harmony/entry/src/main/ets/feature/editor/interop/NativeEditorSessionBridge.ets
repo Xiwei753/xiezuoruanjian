@@ -3,14 +3,14 @@
 // 职责对齐 Android TextEditSessionBridge。
 // Issue #629 评论 3：create→number, snapshot→EditorSessionSnapshot,
 // 编辑命令→EditorEditResult。
-// Issue #753：复杂 DTO 一律走 decodeEnvelope + CoreWireDecoders 的 decoder，
+// Issue #753：复杂 DTO 一律走 decodeEnvelope + 领域 WireDecoders 的 decoder，
 // 不再用 parseEnvelope 把 JSON 直接当 T —— 字段漂移时返回 SCHEMA_MISMATCH。
 
 import { IEditorSessionBridge } from './IEditorSessionBridge'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { EditorTransactionCause, EditorSessionSnapshot, EditorEditResult } from '../../../corebridge/dto/EditorDtos'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
-import { decodeEditorEditResult, decodeEditorSessionSnapshot } from '../../../corebridge/codec/CoreWireDecoders'
+import { decodeEditorEditResult, decodeEditorSessionSnapshot } from '../../../corebridge/codec/EditorWireDecoders'
 
 export class NativeEditorSessionBridge implements IEditorSessionBridge {
   private core: NativeCoreModule = new NativeCoreModule()

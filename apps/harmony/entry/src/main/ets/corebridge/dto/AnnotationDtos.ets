@@ -133,7 +133,7 @@ export interface ChapterAnnotationsDto {
 //
 // Core 的 AnnotationObjectRefDto 里 projectId/starmapId/anchorId 是 Option，
 // 序列化时恒发 null；平台 UI 用空串/可选字段表示“没有”，由
-// CoreWireDecoders.decodeAnnotationObjectRef 做 null→'' 归一化。
+// AnnotationWireDecoders.decodeAnnotationObjectRef 做 null→'' 归一化。
 // 这里保留手工接口以避免把 null 语义扩散到所有调用点。
 export interface AnnotationObjectRefDto {
   kind: AnnotationObjectKind

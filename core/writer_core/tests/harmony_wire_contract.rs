@@ -4,7 +4,7 @@
 //! `data` 的真实 JSON 形状（字段名、嵌套层级、类型）固化到
 //! `tests/fixtures/harmony_wire_contract.json`。
 //!
-//! ArkTS `corebridge/codec/CoreWireDecoders.ets` 的 decoder 必须与该基线一致：
+//! ArkTS `corebridge/codec/*WireDecoders.ets` 的 decoder 必须与该基线一致：
 //! `tools/check_harmony_dto_contract.py` 用同一份基线校验 ArkTS 端字段名。
 //! Core 改动序列化形状时本测试先失败，避免漂移再次流向 UI。
 //!

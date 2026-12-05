@@ -5,7 +5,9 @@ import { ResultEnvelope, RecentEdit } from '../dto/ResultEnvelope'
 import { NativeCoreModule } from './NativeCoreModule'
 import { StatsWriteBarrierRegistry } from '../stats/StatsWriteBarrier'
 import { decodeArray } from '../codec/WireDecodeSupport'
-import { decodeWritingStats, decodeSpeedCurve, decodeCurrentWritingSpeed, decodeRecentEdit, decodeWritingStatsExplorer, decodeWritingStatsHeatmap } from '../codec/CoreWireDecoders'
+import { decodeWritingStatsExplorer, decodeWritingStatsHeatmap } from '../codec/StatsWireDecoders'
+import { decodeWritingStats, decodeSpeedCurve, decodeCurrentWritingSpeed } from '../codec/ProjectWireDecoders'
+import { decodeRecentEdit } from '../codec/ResultEnvelopeWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}

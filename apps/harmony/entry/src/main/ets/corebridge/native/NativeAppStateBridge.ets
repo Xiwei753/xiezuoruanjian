@@ -1,6 +1,6 @@
 import { ResultEnvelope, AppSummary } from '../dto/ResultEnvelope'
 import { NativeCoreModule } from './NativeCoreModule'
-import { decodeAppSummary } from '../codec/CoreWireDecoders'
+import { decodeAppSummary } from '../codec/ResultEnvelopeWireDecoders'
 
 /**
  * App State 查询 Bridge。

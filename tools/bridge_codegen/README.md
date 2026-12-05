@@ -95,13 +95,15 @@ hvigor 之外额外准备工具链。`--check` 会报出未重新生成的过期
 | 产物 | 内容 |
 | --- | --- |
 | `apps/harmony/entry/src/main/ets/corebridge/dto/*.ets` 的 `<wire-generated>` 块 | 具名 `interface` / 字面量 union / 编辑域 `enum` |
-| `apps/harmony/entry/src/main/ets/corebridge/codec/CoreWireDecoders.ets` 的生成块 | `decodeXxx(data: Object)` 逐字段 decoder |
+| `apps/harmony/entry/src/main/ets/corebridge/codec/*WireDecoders.ets` 的生成块 | `decodeXxx(data: Object)` 逐字段 decoder；按 DTO 域一文件，避免单文件过大 |
 
 映射规则：序列化契约里未标 `skip_serializing_if` 的 `Option<T>` 必填且可为
 `null`；标了 skip 的字段可选。生成块只替换 `<wire-generated>` 标记之间的内容，
-块外的手写区保留平台语义（旧字段兼容、错误码、UI 输入类型等）。当前手写适配在
-`CoreWireDecoders.ets` 末尾，`wire_schema.rs` 用 `decoder = "custom"`/`"manual"`
-登记，避免生成器覆盖。
+块外的手写区保留平台语义（旧字段兼容、错误码、UI 输入类型等）。生成器按 `file`
+字段把 decoder 分到对应领域文件（`ProjectWireDecoders.ets`、`StarMapWireDecoders.ets` 等），
+跨文件调用的 decoder 由生成器补 import；手写适配只留在确实需要兼容逻辑的领域文件末尾，
+`wire_schema.rs` 用 `decoder = "custom"`/`"manual"` 登记，避免生成器覆盖。新增领域时
+沿用同一规则：一个 DTO 文件对应一个 decoder 文件，单文件超过约 1000 行应拆分。
 
 `WireDecodeSupport.ets` 是共享解码基础模块：`req*`/`null*`/`opt*` 三种线路语义、
 数组、字典、字段路径错误只实现一份；`decodeArray`/`decodeOptional` 供既有调用点

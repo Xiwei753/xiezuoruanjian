@@ -2,7 +2,7 @@ import { ResultEnvelope } from '../dto/ResultEnvelope'
 import { LocalSettings, SyncableSettings, BuiltinThemeDto } from '../dto/SettingsDtos'
 import { NativeCoreModule } from './NativeCoreModule'
 import { decodeArray } from '../codec/WireDecodeSupport'
-import { decodeLocalSettings, decodeSyncableSettings, decodeBuiltinTheme } from '../codec/CoreWireDecoders'
+import { decodeLocalSettings, decodeSyncableSettings, decodeBuiltinTheme } from '../codec/SettingsWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}

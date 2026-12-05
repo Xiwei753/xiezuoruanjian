@@ -9,7 +9,7 @@ import {
   decodeAnnotationAutoMatch, decodeAnnotationLink, decodeAnnotationNamedEntry,
   decodeAnnotationTag, decodeAnnotationTagBinding, decodeAnnotationTextAnchor,
   decodeChapterAnnotations, decodeAnnotationLinkResolution
-} from '../codec/CoreWireDecoders'
+} from '../codec/AnnotationWireDecoders'
 import { decodeArray, DecodeResult } from '../codec/WireDecodeSupport'
 import { NativeCoreModule } from './NativeCoreModule'
 

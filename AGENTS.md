@@ -15,6 +15,11 @@
 - **除非用户本轮明确要求，禁止运行编译、构建、打包、测试、格式或静态检查及门禁。** 包括 Cargo check/clippy、Gradle、Hvigor 和构建脚本。
 - **除非用户本轮明确要求，打包或安装后禁止启动、截图、操作界面或导出日志。禁止擅自读取、截屏或复制用户的正文、书稿和作品。** 用户要求保存的构建、安装和运行日志写入已忽略的 `logs/`。
 
+## 文档同步
+
+- 每次代码改动都要同步更新对应文档：受影响目录的 README、AGENTS.md 和源码注释。接口、状态、磁盘格式、调用关系、目录结构、生成产物路径或开发流程发生变化时，不能只在 Issue、提交信息或对话里说明。
+- 拆分、合并或移动文件后，同步更新生成器 README、检查器说明、架构索引和所有引用旧路径的文档；找不到对应文档时补该目录的 README。
+
 ## 模块入口
 
 - [Rust Core](core/writer_core/README.md) 管业务状态与文件格式。[平台能力](core/writer_platform_api/README.md)、[适配实现](platform/rust/README.md)与[绑定生成](tools/bridge_codegen/README.md)说明跨端调用边界。

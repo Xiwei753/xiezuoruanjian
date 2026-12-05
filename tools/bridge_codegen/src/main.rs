@@ -1121,7 +1121,7 @@ fn render_arkts(planned: &[Planned], cxx_only: &[PlannedCxxOnly]) -> String {
     out.push_str(" *   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .\n");
     out.push_str(" *\n");
     out.push_str(" * 返回 JSON 的方法给的是 `ResultEnvelope` 字符串，字段解码仍在各领域 bridge\n");
-    out.push_str(" * （CoreWireDecoders）里完成；异步方法在 Node-API 线程池执行，返回 Promise。\n");
+    out.push_str(" * （领域 WireDecoders）里完成；异步方法在 Node-API 线程池执行，返回 Promise。\n");
     out.push_str(" */\n");
     out.push_str("export interface NativeCoreExports {\n");
     for (_, signature) in rows {

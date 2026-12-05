@@ -2,7 +2,7 @@
 """Harmony DTO 契约检查（Issue #753 评论 5809590165）。
 
 Rust Core 的 serde DTO 是唯一数据结构，Harmony FFI 只负责搬运。Issue #1077
-之后，`corebridge/dto/*.ets` 的线路接口与 `CoreWireDecoders` 的领域 decoder 由
+之后，`corebridge/dto/*.ets` 的线路接口与 `codec/*WireDecoders.ets` 的领域 decoder 由
 `tools/bridge_codegen` 从 Rust Schema 生成，生成块的字段漂移由生成器 `--check`
 守卫；本工具改为校验：
 
@@ -13,7 +13,7 @@ Rust Core 的 serde DTO 是唯一数据结构，Harmony FFI 只负责搬运。Is
 
 1. dto-field-drift        ArkTS interface 字段集合必须与对应 Core DTO 的
                           serde 线格式字段集合完全一致（多一个、少一个都报）。
-2. decoder-alias          CoreWireDecoders 的某个 decoder 读了 Core DTO（含其
+2. decoder-alias          领域 WireDecoders 的某个 decoder 读了 Core DTO（含其
                           嵌套 DTO 闭包）里不存在的键，即页面私有别名。
 3. decoder-missing-field  Core DTO 的字段没有任何 decoder 读取，等于 Core 发出
                           的数据被静默丢弃。
@@ -46,17 +46,17 @@ RUST_DTO_SOURCES: tuple[str, ...] = (
 
 ARKTS_CONTRACT_DIR = "apps/harmony/entry/src/main/ets/corebridge"
 ARKTS_DTO_DIR = "apps/harmony/entry/src/main/ets/corebridge/dto"
-ARKTS_DECODER_FILE = "apps/harmony/entry/src/main/ets/corebridge/codec/CoreWireDecoders.ets"
+ARKTS_DECODER_DIR = "apps/harmony/entry/src/main/ets/corebridge/codec"
 
 # ArkTS interface -> Core Rust DTO
-# Issue #1077：corebridge/dto/*.ets 的线路接口与 CoreWireDecoders 的领域 decoder
+# Issue #1077：corebridge/dto/*.ets 的线路接口与 codec/*WireDecoders.ets 的领域 decoder
 # 已经由 tools/bridge_codegen 从 Rust serde DTO 的 JSON Schema 生成。字段/可空性
 # 漂移由生成器 `--check` 守卫（生成块与 Rust 契约同源），不再在 Python 里维护
 # 第二张接口/decoder 对照表。这里保留手写映射的扩展位；当前没有需要逐字段校验的
 # 手写线路 DTO（平台输入/错误码不是 Core 线路类型）。
 INTERFACE_MAP: dict[str, tuple[str, str]] = {}
 
-# CoreWireDecoders 里的 decoder 函数 -> Core Rust DTO
+# 领域 WireDecoders 里的 decoder 函数 -> Core Rust DTO
 DECODER_MAP: dict[str, str] = {}
 
 # 生成块标记：由 bridge_codegen 维护，Python 只校验块外的手写内容。
@@ -388,12 +388,17 @@ def _list_driven_keys(body: str) -> dict[str, str]:
 
 
 def parse_decoders(root: Path) -> dict[str, Decoder]:
-    path = root / ARKTS_DECODER_FILE
-    if not path.exists():
-        return {}
-    return parse_decoders_from_text(
-        strip_generated_block(path.read_text(encoding="utf-8"))
-    )
+    decoders: dict[str, Decoder] = {}
+    base = root / ARKTS_DECODER_DIR
+    if not base.exists():
+        return decoders
+    for path in sorted(base.glob("*WireDecoders.ets")):
+        decoders.update(
+            parse_decoders_from_text(
+                strip_generated_block(path.read_text(encoding="utf-8"))
+            )
+        )
+    return decoders
 
 
 # ---------------------------------------------------------------------------
@@ -467,7 +472,7 @@ def check_sources(
                 Finding(
                     "decoder-not-found",
                     decoder_name,
-                    f"CoreWireDecoders 不存在该 decoder（映射到 {dto_name}）",
+                    f"领域 WireDecoders 不存在该 decoder（映射到 {dto_name}）",
                 )
             )
             continue
@@ -561,7 +566,7 @@ def check_sources(
                 Finding(
                     "unmapped-decoder",
                     decoder_name,
-                    "CoreWireDecoders 里的 decoder 未在 DECODER_MAP 登记，契约无从校验",
+                    "领域 WireDecoders 里的 decoder 未在 DECODER_MAP 登记，契约无从校验",
                 )
             )
     return findings

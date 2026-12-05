@@ -1,7 +1,7 @@
 import { ResultEnvelope } from '../dto/ResultEnvelope'
 import { SearchContext, SearchResultPage } from '../dto/SearchDtos'
 import { NativeCoreModule } from './NativeCoreModule'
-import { decodeSearchResultPage } from '../codec/CoreWireDecoders'
+import { decodeSearchResultPage } from '../codec/SearchWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e) }

@@ -2,7 +2,7 @@ import { ResultEnvelope } from '../dto/ResultEnvelope'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapPoint, StarMapTargetPath, StarMapPathSegment, StarMapResolvedPath, StarMapNodeContent, StarMapAnchor, StarMapPortal, StarMapNodeStyle, StarMapProvenance, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch, StarMapLibraryView, StarMapLibraryFolder, StarMapLibraryEntry, StarMapAssetReference } from '../dto/StarMapDtos'
 import { NativeCoreModule } from './NativeCoreModule'
 import { decodeArray } from '../codec/WireDecodeSupport'
-import { decodeStarMapMeta, decodeStarMapGraph, decodeStarMapNode, decodeStarMapEdge, decodeStarMapEmbed, decodeCreateStarmapChildEmbedResult, decodeStarMapLibraryView, decodeStarMapLibraryFolder, decodeStarMapLibraryEntry, decodeStarMapAssetReference } from '../codec/CoreWireDecoders'
+import { decodeStarMapMeta, decodeStarMapGraph, decodeStarMapNode, decodeStarMapEdge, decodeStarMapEmbed, decodeCreateStarmapChildEmbedResult, decodeStarMapLibraryView, decodeStarMapLibraryFolder, decodeStarMapLibraryEntry, decodeStarMapAssetReference } from '../codec/StarMapWireDecoders'
 import util from '@ohos.util'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {

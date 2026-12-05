@@ -11,7 +11,7 @@ import {
   decodeCorrectionResourceStatus
 } from './CorrectionDtos'
 import { CorrectionIgnoreScope, ICorrectionBridge } from './ICorrectionBridge'
-import { decodeEditorEditResult } from '../../../corebridge/codec/CoreWireDecoders'
+import { decodeEditorEditResult } from '../../../corebridge/codec/EditorWireDecoders'
 import hilog from '@ohos.hilog'
 
 const CORRECTION_LOG_DOMAIN = 0x0000
