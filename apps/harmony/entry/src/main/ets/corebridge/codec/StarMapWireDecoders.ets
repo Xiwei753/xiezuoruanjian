@@ -148,6 +148,9 @@ export function decodeStarMapAssetReference(data: Object): DecodeResult<StarMapA
   const projectIdR = nullStr(data, 'projectId')
   if (!projectIdR.ok) { return err<StarMapAssetReference>(`StarMapAssetReference.projectId: ${projectIdR.error ?? 'invalid'}`) }
   const projectId: string | null = projectIdR.value ?? null
+  const referenceTypeR = reqStr(data, 'referenceType')
+  if (!referenceTypeR.ok || referenceTypeR.value === undefined) { return err<StarMapAssetReference>(`StarMapAssetReference.referenceType: ${referenceTypeR.error ?? 'missing or wrong type'}`) }
+  const referenceType: string = referenceTypeR.value
   const starmapIdR = reqStr(data, 'starmapId')
   if (!starmapIdR.ok || starmapIdR.value === undefined) { return err<StarMapAssetReference>(`StarMapAssetReference.starmapId: ${starmapIdR.error ?? 'missing or wrong type'}`) }
   const starmapId: string = starmapIdR.value
@@ -156,7 +159,7 @@ export function decodeStarMapAssetReference(data: Object): DecodeResult<StarMapA
   const targetDecoded = decodeStarMapAssetRef(targetR.value)
   if (!targetDecoded.ok || targetDecoded.value === undefined) { return err<StarMapAssetReference>(`StarMapAssetReference.target: ${targetDecoded.error ?? 'decode failed'}`) }
   const target: StarMapAssetRef = targetDecoded.value
-  const value: StarMapAssetReference = { instanceId: instanceId, projectId: projectId, starmapId: starmapId, target: target }
+  const value: StarMapAssetReference = { instanceId: instanceId, projectId: projectId, referenceType: referenceType, starmapId: starmapId, target: target }
   return ok<StarMapAssetReference>(value)
 }
 
@@ -349,6 +352,9 @@ export function decodeStarMapLibraryEntry(data: Object): DecodeResult<StarMapLib
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     return err<StarMapLibraryEntry>('StarMapLibraryEntry: expected object')
   }
+  const automaticallyAddedR = optBool(data, 'automaticallyAdded')
+  if (!automaticallyAddedR.ok) { return err<StarMapLibraryEntry>(`StarMapLibraryEntry.automaticallyAdded: ${automaticallyAddedR.error ?? 'invalid'}`) }
+  const automaticallyAdded: boolean | undefined = automaticallyAddedR.value
   const createdAtR = reqNum(data, 'createdAt')
   if (!createdAtR.ok || createdAtR.value === undefined) { return err<StarMapLibraryEntry>(`StarMapLibraryEntry.createdAt: ${createdAtR.error ?? 'missing or wrong type'}`) }
   const createdAt: number = createdAtR.value
@@ -374,7 +380,7 @@ export function decodeStarMapLibraryEntry(data: Object): DecodeResult<StarMapLib
   const updatedAtR = reqNum(data, 'updatedAt')
   if (!updatedAtR.ok || updatedAtR.value === undefined) { return err<StarMapLibraryEntry>(`StarMapLibraryEntry.updatedAt: ${updatedAtR.error ?? 'missing or wrong type'}`) }
   const updatedAt: number = updatedAtR.value
-  const value: StarMapLibraryEntry = { createdAt: createdAt, deletedAt: deletedAt, entryId: entryId, parentFolderId: parentFolderId, scope: scope, target: target, updatedAt: updatedAt }
+  const value: StarMapLibraryEntry = { automaticallyAdded: automaticallyAdded, createdAt: createdAt, deletedAt: deletedAt, entryId: entryId, parentFolderId: parentFolderId, scope: scope, target: target, updatedAt: updatedAt }
   return ok<StarMapLibraryEntry>(value)
 }
 

@@ -67,6 +67,7 @@ export interface StarMapAssetRef {
 export interface StarMapAssetReference {
   instanceId: string
   projectId: string | null
+  referenceType: string
   starmapId: string
   target: StarMapAssetRef
 }
@@ -159,6 +160,7 @@ export interface StarMapGraph {
 
 
 export interface StarMapLibraryEntry {
+  automaticallyAdded?: boolean
   createdAt: number
   deletedAt?: number
   entryId: string
