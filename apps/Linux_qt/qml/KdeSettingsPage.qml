@@ -68,13 +68,12 @@ ScrollView {
     // 防止两个共享同一设置项的控件互相回写时递归。
     property bool _syncingDuration: false
 
-    // Issue #900 复核：六个设置分组保留旧版可点击折叠交互（默认展开）。
+    // 有多项设置的分组保留可点击折叠交互（默认展开）。
     // 搜索过滤（sectionVisible）与折叠/滚动互不覆盖。
     property bool appearanceExpanded: true
     property bool editorAnimationExpanded: true
     property bool aiExpanded: true
     property bool saveSyncExpanded: true
-    property bool diagnosticsExpanded: true
     property bool aboutExpanded: true
 
     // ── 分组过滤（宽屏搜索） ──
@@ -173,9 +172,6 @@ ScrollView {
         }
         builtinThemeCombo.currentIndex = builtinFound >= 0 ? builtinFound : 0
 
-        diagnosticsEnabled.checked = settingsBackendRef.setting_diagnostics_enabled
-        diagnosticsVerbose.checked = settingsBackendRef.setting_diagnostics_verbose
-        diagnosticsVerbose.enabled = settingsBackendRef.setting_diagnostics_enabled
         updatingValues = false
     }
 
@@ -198,8 +194,6 @@ ScrollView {
             root.aiExpanded = true
         } else if (id === "save_sync") {
             root.saveSyncExpanded = true
-        } else if (id === "diagnostics") {
-            root.diagnosticsExpanded = true
         }
     }
 
@@ -213,9 +207,6 @@ ScrollView {
             return "save_sync"
         if (key === "aiEnabled")
             return "ai"
-        if (key === "diagnosticsEnabled" || key === "diagnosticsVerbose"
-                || key === "statsDeviceId")
-            return "diagnostics"
         return "editor"
     }
 
@@ -251,10 +242,6 @@ ScrollView {
             return autoSaveDelaySpin
         case "aiEnabled":
             return aiSwitch
-        case "diagnosticsEnabled":
-            return diagnosticsEnabled
-        case "diagnosticsVerbose":
-            return diagnosticsVerbose
         default:
             return null
         }
@@ -751,149 +738,56 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
                 visible: root.sectionVisible(qsTr("诊断与日志"))
+                         || root.sectionVisible(qsTr("导出日志"))
 
-                // Issue #900 复核：分组标题旁挂官方 ToolButton 做展开/收起，
-                // 不自建折叠组件。
-                RowLayout {
+                FormCard.FormHeader {
                     Layout.fillWidth: true
-                    spacing: Kirigami.Units.smallSpacing
-
-                    FormCard.FormHeader {
-                        Layout.fillWidth: true
-                        title: qsTr("诊断与日志")
-                    }
-
-                    ToolButton {
-                        icon.name: "arrow-right"
-                        rotation: root.diagnosticsExpanded ? 90 : 0
-                        Behavior on rotation {
-                            NumberAnimation { duration: motion.hoverMs; easing.type: Easing.OutCubic }
-                        }
-                        onClicked: root.diagnosticsExpanded = !root.diagnosticsExpanded
-                        Accessible.name: qsTr("展开或收起诊断与日志")
-                    }
+                    title: qsTr("诊断与日志")
                 }
 
-                MotionDisclosure {
+                FormCard.FormCard {
                     Layout.fillWidth: true
-                    expanded: root.diagnosticsExpanded
-
-                    FormCard.FormCard {
-                        Layout.fillWidth: true
-                        FormCard.FormSwitchDelegate {
-                            id: diagnosticsEnabled
-                            text: qsTr("启用诊断日志")
-                            description: qsTr("记录应用运行日志，用于问题排查")
-                            onToggled: {
-                                root.setSwitchValue(diagnosticsEnabled, "setting_diagnostics_enabled", diagnosticsEnabled.checked)
-                                diagnosticsVerbose.enabled = diagnosticsEnabled.checked
-                                if (!diagnosticsEnabled.checked) {
-                                    diagnosticsVerbose.checked = false
-                                    root.setSwitchValue(diagnosticsVerbose, "setting_diagnostics_verbose", false)
-                                }
-                            }
-                        }
-                        FormCard.FormSwitchDelegate {
-                            id: diagnosticsVerbose
-                            text: qsTr("详细日志")
-                            description: qsTr("记录更详细的调试信息")
-                            onToggled: root.setSwitchValue(diagnosticsVerbose, "setting_diagnostics_verbose", diagnosticsVerbose.checked)
-                        }
-                        FormCard.FormButtonDelegate {
-                            text: qsTr("清空日志")
-                            description: qsTr("删除所有日志文件")
-                            onClicked: { if (root.settingsBackendRef) root.settingsBackendRef.clear_logs() }
-                        }
-                        FormCard.FormButtonDelegate {
-                            text: qsTr("导出诊断包")
-                            description: qsTr("打包日志与设备信息为 ZIP")
-                            onClicked: {
-                                if (!root.settingsBackendRef) return
-                                var result = root.settingsBackendRef.export_diagnostics_pack()
-                                try {
-                                    var obj = JSON.parse(result)
-                                    if (obj.success) {
-                                        var zipPath = obj.nativeZipPath || obj.zipPath || obj.nativePath || obj.path || ""
-                                        var exportDir = obj.nativeExportDir || obj.exportDir || ""
-                                        diagnosticsFeedback.message = qsTr("日志 zip: ") + zipPath + "\n" + qsTr("导出目录: ") + exportDir
-                                        if (obj.openedExportDir === false && obj.openExportDirError)
-                                            diagnosticsFeedback.message += "\n" + qsTr("打开目录失败：") + obj.openExportDirError
-                                        diagnosticsFeedback.isError = false
-                                        if (obj.openedExportDir === false && obj.exportDirUrl)
-                                            Qt.openUrlExternally(obj.exportDirUrl)
-                                    } else {
-                                        diagnosticsFeedback.message = qsTr("导出失败：") + (obj.error || qsTr("未知错误"))
-                                        diagnosticsFeedback.isError = true
-                                    }
-                                } catch (e) {
-                                    if (result && result.length > 0 && !result.startsWith("error.")) {
-                                        diagnosticsFeedback.message = qsTr("已导出到: ") + result
-                                        diagnosticsFeedback.isError = false
-                                    } else {
-                                        diagnosticsFeedback.message = qsTr("导出失败")
-                                        diagnosticsFeedback.isError = true
-                                    }
-                                }
-                            }
-                        }
-                        // 长路径可换行反馈，受卡片宽度约束，不横向撑开设置视图。
-                        Label {
-                            id: diagnosticsFeedback
-                            property string message: ""
-                            property bool isError: false
-                            visible: message.length > 0
-                            text: message
-                            color: isError ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
-                            wrapMode: Text.WrapAnywhere
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            Layout.leftMargin: Kirigami.Units.largeSpacing
-                            Layout.rightMargin: Kirigami.Units.largeSpacing
-                            Layout.bottomMargin: Kirigami.Units.smallSpacing
-                        }
-                        FormCard.FormButtonDelegate {
-                            text: qsTr("复制设备信息")
-                            description: qsTr("将设备信息复制到剪贴板")
-                            onClicked: {
-                                if (!root.settingsBackendRef) return
-                                var info = root.settingsBackendRef.copy_device_info()
-                                if (info && info.length > 0) {
-                                    var result = root.settingsBackendRef.copy_text_to_clipboard(info)
-                                    try {
-                                        var obj = JSON.parse(result)
-                                        if (obj.success)
-                                            deviceInfoFeedback.message = qsTr("已复制")
-                                        else
-                                            deviceInfoFeedback.message = qsTr("复制失败：") + (obj.messageKey || obj.rawError || qsTr("未知错误"))
-                                    } catch (e) {
-                                        if (result === "ok" || result.length > 0)
-                                            deviceInfoFeedback.message = qsTr("已复制")
-                                        else
-                                            deviceInfoFeedback.message = qsTr("复制失败")
-                                    }
+                    FormCard.FormButtonDelegate {
+                        text: qsTr("导出日志")
+                        description: qsTr("打包日志与设备信息为 ZIP")
+                        onClicked: {
+                            if (!root.settingsBackendRef) return
+                            var result = root.settingsBackendRef.export_diagnostics_pack()
+                            try {
+                                var obj = JSON.parse(result)
+                                if (obj.success) {
+                                    var zipPath = obj.nativeZipPath
+                                    var exportDir = obj.nativeExportDir
+                                    diagnosticsFeedback.message = qsTr("日志 zip: ") + zipPath + "\n" + qsTr("导出目录: ") + exportDir
+                                    if (!obj.openedExportDir && obj.openExportDirError)
+                                        diagnosticsFeedback.message += "\n" + qsTr("打开目录失败：") + obj.openExportDirError
+                                    diagnosticsFeedback.isError = false
+                                    if (!obj.openedExportDir && obj.exportDirUrl)
+                                        Qt.openUrlExternally(obj.exportDirUrl)
                                 } else {
-                                    deviceInfoFeedback.message = qsTr("获取设备信息失败")
+                                    diagnosticsFeedback.message = qsTr("导出失败：") + (obj.error || obj.rawError || qsTr("未知错误"))
+                                    diagnosticsFeedback.isError = true
                                 }
+                            } catch (e) {
+                                diagnosticsFeedback.message = qsTr("导出失败")
+                                diagnosticsFeedback.isError = true
                             }
                         }
-                        Label {
-                            id: deviceInfoFeedback
-                            property string message: ""
-                            visible: message.length > 0
-                            text: message
-                            color: Kirigami.Theme.disabledTextColor
-                            wrapMode: Text.WrapAnywhere
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            Layout.leftMargin: Kirigami.Units.largeSpacing
-                            Layout.rightMargin: Kirigami.Units.largeSpacing
-                            Layout.bottomMargin: Kirigami.Units.smallSpacing
-                        }
-                        FormCard.FormButtonDelegate {
-                            text: qsTr("打开日志目录")
-                            description: qsTr("在文件管理器中打开日志目录")
-                            onClicked: { if (root.settingsBackendRef) root.settingsBackendRef.open_log_directory() }
-                        }
+                    }
+                    // 长路径可以换行，不横向撑开设置视图。
+                    Label {
+                        id: diagnosticsFeedback
+                        property string message: ""
+                        property bool isError: false
+                        visible: message.length > 0
+                        text: message
+                        color: isError ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
+                        wrapMode: Text.WrapAnywhere
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.leftMargin: Kirigami.Units.largeSpacing
+                        Layout.rightMargin: Kirigami.Units.largeSpacing
+                        Layout.bottomMargin: Kirigami.Units.smallSpacing
                     }
                 }
             }

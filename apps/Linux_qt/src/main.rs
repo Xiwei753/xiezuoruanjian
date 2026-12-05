@@ -709,8 +709,7 @@ fn main() {
         &platform_init,
         diagnostics::effective_build_key().to_string(),
         session_id.clone(),
-        // alpha 阶段默认开启；后续由 SettingsBackend.load_local_settings 调用
-        // writer_diagnostics::set_config 覆盖为用户设置值。
+        // 日志始终开启；加载旧工作区时仅沿用原有的详细程度。
         true,
         true,
     );

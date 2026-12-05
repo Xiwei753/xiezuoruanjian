@@ -74,8 +74,6 @@ pub mod qobject {
         #[qproperty(f64, setting_desktop_sidebar_width, READ = setting_desktop_sidebar_width, WRITE = set_setting_desktop_sidebar_width, NOTIFY = settings_changed)]
         #[qproperty(f64, setting_desktop_tool_pane_width, READ = setting_desktop_tool_pane_width, WRITE = set_setting_desktop_tool_pane_width, NOTIFY = settings_changed)]
         #[qproperty(f64, setting_desktop_editor_width, READ = setting_desktop_editor_width, WRITE = set_setting_desktop_editor_width, NOTIFY = settings_changed)]
-        #[qproperty(bool, setting_diagnostics_enabled, READ = setting_diagnostics_enabled, WRITE = set_setting_diagnostics_enabled, NOTIFY = settings_changed)]
-        #[qproperty(bool, setting_diagnostics_verbose, READ = setting_diagnostics_verbose, WRITE = set_setting_diagnostics_verbose, NOTIFY = settings_changed)]
         type SettingsBackend = super::SettingsBackendRust;
 
         fn setting_font_size(self: &SettingsBackend) -> f32;
@@ -114,10 +112,6 @@ pub mod qobject {
 
         fn setting_desktop_editor_width(self: &SettingsBackend) -> f64;
 
-        fn setting_diagnostics_enabled(self: &SettingsBackend) -> bool;
-
-        fn setting_diagnostics_verbose(self: &SettingsBackend) -> bool;
-
         fn set_setting_font_size(self: Pin<&mut SettingsBackend>, value: f32);
 
         fn set_setting_line_spacing(self: Pin<&mut SettingsBackend>, value: f32);
@@ -151,10 +145,6 @@ pub mod qobject {
         fn set_setting_desktop_tool_pane_width(self: Pin<&mut SettingsBackend>, value: f64);
 
         fn set_setting_desktop_editor_width(self: Pin<&mut SettingsBackend>, value: f64);
-
-        fn set_setting_diagnostics_enabled(self: Pin<&mut SettingsBackend>, value: bool);
-
-        fn set_setting_diagnostics_verbose(self: Pin<&mut SettingsBackend>, value: bool);
 
         #[qsignal]
         fn settings_changed(self: Pin<&mut SettingsBackend>);
@@ -197,18 +187,6 @@ pub mod qobject {
 
         #[qinvokable]
         fn export_diagnostics_pack(self: &SettingsBackend) -> QString;
-
-        #[qinvokable]
-        fn clear_logs(self: &SettingsBackend) -> QString;
-
-        #[qinvokable]
-        fn copy_device_info(self: &SettingsBackend) -> QString;
-
-        #[qinvokable]
-        fn open_log_directory(self: &SettingsBackend) -> QString;
-
-        #[qinvokable]
-        fn copy_text_to_clipboard(self: Pin<&mut SettingsBackend>, text: QString) -> QString;
 
         #[qinvokable]
         fn list_builtin_themes_json(self: &SettingsBackend) -> QString;
@@ -458,34 +436,6 @@ impl SettingsBackendRust {
             self.settings_changed_pending.set(true);
         }
     }
-    fn setting_diagnostics_enabled(&self) -> bool {
-        self.snap().setting_diagnostics_enabled
-    }
-    fn set_setting_diagnostics_enabled(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_diagnostics_enabled(val))
-            .is_ok()
-        {
-            // 配置事实来源是 Core LocalSettings；此处只同步到共享 Rust 诊断后端。
-            let verbose = self.setting_diagnostics_verbose();
-            writer_diagnostics::set_config(val, verbose);
-            self.settings_changed_pending.set(true);
-        }
-    }
-    fn setting_diagnostics_verbose(&self) -> bool {
-        self.snap().setting_diagnostics_verbose
-    }
-    fn set_setting_diagnostics_verbose(&mut self, val: bool) {
-        if self
-            .with_app_mut(|app| app.set_setting_diagnostics_verbose(val))
-            .is_ok()
-        {
-            // 配置事实来源是 Core LocalSettings；此处只同步到共享 Rust 诊断后端。
-            let enabled = self.setting_diagnostics_enabled();
-            writer_diagnostics::set_config(enabled, val);
-            self.settings_changed_pending.set(true);
-        }
-    }
     fn load_local_settings(&mut self) {
         if self.with_app_mut(|app| app.load_local_settings()).is_err() {
             crate::backend::app_backend::debug_error_static(
@@ -494,10 +444,6 @@ impl SettingsBackendRust {
                 "load_local_settings skipped due to borrow conflict",
             );
         }
-        // 配置事实来源是 Core LocalSettings；同步到共享 Rust 诊断后端。
-        let enabled = self.setting_diagnostics_enabled();
-        let verbose = self.setting_diagnostics_verbose();
-        writer_diagnostics::set_config(enabled, verbose);
         self.settings_changed_pending.set(true);
         self.theme_data_changed_pending.set(true);
     }
@@ -689,48 +635,6 @@ impl SettingsBackendRust {
         .unwrap_or_else(|_| QString::from(crate::backend::json_utils::borrow_conflict_error_json()))
     }
 
-    fn clear_logs(&self) -> QString {
-        // 调用共享 Rust 诊断后端清空日志文件。
-        if writer_diagnostics::clear() {
-            "ok".into()
-        } else {
-            eprintln!(
-                "[SettingsBackend] clear_logs failed: writer_diagnostics::clear returned false"
-            );
-            QString::from("clear failed: writer timeout or error")
-        }
-    }
-
-    fn copy_device_info(&self) -> QString {
-        // 构造设备信息 JSON（平台采集器，不脱敏；脱敏由 Rust 后端在导出时接管）。
-        device_info_json().into()
-    }
-
-    fn open_log_directory(&self) -> QString {
-        // Issue #803: 打开诊断根目录 ~/.sujianxiezuo/diagnostics/，这样用户能看到
-        // startup/runtime/crash/exports 全部子目录，而不是只看到 runtime 子目录。
-        let diag_dir = writer_platform_linux::diagnostics_dir();
-        if let Err(e) = std::fs::create_dir_all(&diag_dir) {
-            eprintln!(
-                "[SettingsBackend] open_log_directory: create diag dir failed: {}",
-                e
-            );
-        }
-        match crate::platform_utils::open_directory(&diag_dir.to_string_lossy()) {
-            Ok(()) => "ok".into(),
-            Err(e) => {
-                eprintln!("[SettingsBackend] open_log_directory failed: {}", e);
-                e.into()
-            }
-        }
-    }
-
-    fn copy_text_to_clipboard(&mut self, text: QString) -> QString {
-        self.with_app(|app| app.copy_text_to_clipboard_json(&text.to_string()))
-            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json())
-            .into()
-    }
-
     fn list_builtin_themes_json(&self) -> QString {
         self.with_app(|app| {
             if let Some(core) = app.core_api() {
@@ -837,16 +741,6 @@ impl AppBackend {
         self.current_setting_coordinated_text_cursor_animation_enabled = val;
     }
 
-    // AppBackend::set_setting_diagnostics_enabled
-    pub(crate) fn set_setting_diagnostics_enabled(&mut self, val: bool) {
-        self.current_setting_diagnostics_enabled = val;
-    }
-
-    // AppBackend::set_setting_diagnostics_verbose
-    pub(crate) fn set_setting_diagnostics_verbose(&mut self, val: bool) {
-        self.current_setting_diagnostics_verbose = val;
-    }
-
     // AppBackend::set_setting_desktop_sidebar_width
     pub(crate) fn set_setting_desktop_sidebar_width(&mut self, val: f64) {
         self.current_setting_desktop_sidebar_width = val;
@@ -917,8 +811,8 @@ impl AppBackend {
                 self.current_setting_coordinated_text_cursor_animation_enabled =
                     settings.editor_coordinated_text_cursor_animation_enabled;
                 self.current_ai_enabled = settings.ai_enabled;
-                self.current_setting_diagnostics_enabled = settings.diagnostics_enabled;
-                self.current_setting_diagnostics_verbose = settings.diagnostics_verbose;
+                // 旧配置关过日志也恢复记录，仅保留原有详细程度。
+                writer_diagnostics::set_config(true, settings.diagnostics_verbose);
             }
 
             let syncable_load = core.load_syncable_settings();
@@ -1019,8 +913,6 @@ impl AppBackend {
             local.editor_coordinated_text_cursor_animation_enabled =
                 self.current_setting_coordinated_text_cursor_animation_enabled;
             local.ai_enabled = self.current_ai_enabled;
-            local.diagnostics_enabled = self.current_setting_diagnostics_enabled;
-            local.diagnostics_verbose = self.current_setting_diagnostics_verbose;
             // Issue #1005: 保留 color_source/dynamic_color_enabled/selected_palette_id
             // 的既有值，Qt 不再读写设备配色字段。
             local.appearance_mode = self.current_setting_appearance_mode.clone();
@@ -1215,29 +1107,6 @@ impl qobject::SettingsBackend {
         text.into()
     }
 
-    fn clear_logs(&self) -> qobject::QString {
-        let text: String = self.rust().clear_logs().into();
-        text.into()
-    }
-
-    fn copy_device_info(&self) -> qobject::QString {
-        let text: String = self.rust().copy_device_info().into();
-        text.into()
-    }
-
-    fn open_log_directory(&self) -> qobject::QString {
-        let text: String = self.rust().open_log_directory().into();
-        text.into()
-    }
-
-    fn copy_text_to_clipboard(mut self: Pin<&mut Self>, text: qobject::QString) -> qobject::QString {
-        let text: qmetaobject::QString = String::from(&text).into();
-        let result = self.as_mut().rust_mut().copy_text_to_clipboard(text);
-        self.as_mut().flush_pending();
-        let result_text: String = result.into();
-        result_text.into()
-    }
-
     fn list_builtin_themes_json(&self) -> qobject::QString {
         let text: String = self.rust().list_builtin_themes_json().into();
         text.into()
@@ -1326,14 +1195,6 @@ impl qobject::SettingsBackend {
         self.rust().setting_desktop_editor_width()
     }
 
-    fn setting_diagnostics_enabled(&self) -> bool {
-        self.rust().setting_diagnostics_enabled()
-    }
-
-    fn setting_diagnostics_verbose(&self) -> bool {
-        self.rust().setting_diagnostics_verbose()
-    }
-
     fn set_setting_font_size(mut self: Pin<&mut Self>, value: f32) {
         self.as_mut().rust_mut().set_setting_font_size(value);
         self.as_mut().flush_pending();
@@ -1416,16 +1277,6 @@ impl qobject::SettingsBackend {
 
     fn set_setting_desktop_editor_width(mut self: Pin<&mut Self>, value: f64) {
         self.as_mut().rust_mut().set_setting_desktop_editor_width(value);
-        self.as_mut().flush_pending();
-    }
-
-    fn set_setting_diagnostics_enabled(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_setting_diagnostics_enabled(value);
-        self.as_mut().flush_pending();
-    }
-
-    fn set_setting_diagnostics_verbose(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_setting_diagnostics_verbose(value);
         self.as_mut().flush_pending();
     }
 
