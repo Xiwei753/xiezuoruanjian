@@ -363,6 +363,8 @@ Rectangle {
 
             ToolButton {
                 icon.name: "view-refresh"
+                icon.source: "qrc:/icons/top-sync.svg"
+                icon.color: Kirigami.Theme.textColor
                 display: AbstractButton.IconOnly
                 onClicked: root.reload()
                 ToolTip.visible: hovered
@@ -371,6 +373,8 @@ Rectangle {
 
             ToolButton {
                 icon.name: "list-add"
+                icon.source: "qrc:/icons/starmap-add.svg"
+                icon.color: Kirigami.Theme.textColor
                 display: AbstractButton.IconOnly
                 onClicked: createMenu.popup()
                 ToolTip.visible: hovered
