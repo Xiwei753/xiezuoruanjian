@@ -1849,6 +1849,11 @@ Item {
         var center = scene.itemCenterScene(kind, itemId)
         if (!center)
             return false
+
+        // 目录和搜索的新定位应接管镜头；旧过渡的落点不能再覆盖刚选中的对象。
+        var focusZoom = viewportMotion.active ? viewportMotion.toCamera.zoom : zoomLevel
+        settleViewportMotion()
+        zoomLevel = focusZoom
         if (kind === "node")
             scene.selectNode(itemId)
         else if (kind === "edge")
@@ -1859,6 +1864,7 @@ Item {
         revealViewportRequested(1)
         applyPan(finiteDifference(interactiveWidth / 2, finiteProduct(center.x, zoomLevel)),
                  finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
+        resetZoomRound()
         return true
     }
 

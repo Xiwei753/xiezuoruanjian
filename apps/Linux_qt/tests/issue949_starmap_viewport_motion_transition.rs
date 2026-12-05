@@ -1385,3 +1385,14 @@ fn saved_camera_keeps_the_world_center_after_viewport_resize() {
     assert!(restore.contains("cam.panY, (height - cam.viewHeight) / 2"));
     assert!(directory.contains("cameraForViewport(cachedCamera)"));
 }
+
+#[test]
+fn explicit_locate_replaces_the_running_camera_motion() {
+    let canvas = read_src(CANVAS);
+    let focus = qml_block(&canvas, "function focusSceneTarget(");
+    let planned_zoom = focus.find("viewportMotion.toCamera.zoom").unwrap();
+    let settle = focus.find("settleViewportMotion()").unwrap();
+    let pan = focus.find("applyPan(").unwrap();
+    let reset = focus.find("resetZoomRound()").unwrap();
+    assert!(planned_zoom < settle && settle < pan && pan < reset);
+}
