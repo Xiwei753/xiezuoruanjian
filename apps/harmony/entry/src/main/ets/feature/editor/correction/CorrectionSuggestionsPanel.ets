@@ -1,12 +1,19 @@
-import { MappedCorrectionSuggestion } from './CorrectionDtos'
+import {
+  CorrectionExactIgnoreDto,
+  CorrectionExactIgnoresDto,
+  CorrectionExactIgnoreScope,
+  MappedCorrectionSuggestion
+} from './CorrectionDtos'
+import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { CorrectionIgnoreScope } from './ICorrectionBridge'
 
 /**
  * Correction diagnostics presentation: progress, suggestions and their explicit actions.
- * Model/dictionary resources are managed in settings; this panel only renders proofing.
+ * Persistent exact ignores are managed here, in the context of the current work.
  */
 @Component
 export struct CorrectionSuggestionsPanel {
+  @Prop @Watch('resetIgnoreManager') projectId: string = ''
   @Prop suggestions: MappedCorrectionSuggestion[] = []
   @Prop isChecking: boolean = false
   @Prop errorMessage: string = ''
@@ -25,7 +32,64 @@ export struct CorrectionSuggestionsPanel {
   onIgnore: ((suggestion: MappedCorrectionSuggestion, scope: CorrectionIgnoreScope) => void) | null = null
   onAddDictionary: ((suggestion: MappedCorrectionSuggestion) => void) | null = null
   onJump: ((suggestion: MappedCorrectionSuggestion) => void) | null = null
+  onListExactIgnores: (() => Promise<ResultEnvelope<CorrectionExactIgnoresDto>>) | null = null
+  onRemoveExactIgnore:
+    ((scope: CorrectionExactIgnoreScope, entry: CorrectionExactIgnoreDto) => Promise<ResultEnvelope<boolean>>) | null = null
   @State private selectedSuggestion: MappedCorrectionSuggestion | null = null
+  @State private manageIgnores: boolean = false
+  @State private ignoreBusy: boolean = false
+  @State private ignoreError: string = ''
+  @State private exactIgnores: CorrectionExactIgnoresDto | null = null
+  private ignoreRequest: number = 0
+
+  private resetIgnoreManager(): void {
+    this.ignoreRequest++
+    this.manageIgnores = false
+    this.ignoreBusy = false
+    this.ignoreError = ''
+    this.exactIgnores = null
+    this.selectedSuggestion = null
+  }
+
+  private async showIgnoreManager(): Promise<void> {
+    this.manageIgnores = true
+    this.exactIgnores = null
+    await this.reloadExactIgnores(this.ignoreRequest)
+  }
+
+  private async reloadExactIgnores(request: number): Promise<void> {
+    this.ignoreBusy = true
+    this.ignoreError = ''
+    const result = await this.onListExactIgnores?.()
+    if (request !== this.ignoreRequest) {
+      return
+    }
+    this.ignoreBusy = false
+    if (!result?.success || result.data === undefined) {
+      this.ignoreError = '无法读取忽略列表，请重试。'
+      return
+    }
+    this.exactIgnores = result.data
+  }
+
+  private async removeExactIgnore(scope: CorrectionExactIgnoreScope, entry: CorrectionExactIgnoreDto): Promise<void> {
+    if (this.ignoreBusy) {
+      return
+    }
+    const request = this.ignoreRequest
+    this.ignoreBusy = true
+    this.ignoreError = ''
+    const result = await this.onRemoveExactIgnore?.(scope, entry)
+    if (request !== this.ignoreRequest) {
+      return
+    }
+    if (!result?.success) {
+      this.ignoreBusy = false
+      this.ignoreError = '未能恢复提醒，请重试。'
+      return
+    }
+    await this.reloadExactIgnores(request)
+  }
 
   private ignoreSelected(scope: CorrectionIgnoreScope): void {
     const suggestion = this.selectedSuggestion
@@ -128,8 +192,10 @@ export struct CorrectionSuggestionsPanel {
           .onClick(() => this.ignoreSelected('once'))
         MenuItem({ content: '本章忽略' })
           .onClick(() => this.ignoreSelected('chapter'))
-        MenuItem({ content: '永久忽略此词' })
+        MenuItem({ content: '此作品忽略' })
           .onClick(() => this.ignoreSelected('permanent'))
+        MenuItem({ content: '所有作品忽略' })
+          .onClick(() => this.ignoreSelected('global'))
         MenuItem({ content: '关闭此规则' })
           .onClick(() => this.ignoreSelected('rule'))
         MenuItem({ content: '加入词典' })
@@ -155,6 +221,65 @@ export struct CorrectionSuggestionsPanel {
         .onClick(() => { this.selectedSuggestion = suggestion })
         .bindMenu(this.IgnoreMenu)
     }
+  }
+
+  @Builder
+  IgnoreGroup(title: string, scope: CorrectionExactIgnoreScope, entries: CorrectionExactIgnoreDto[]) {
+    Column({ space: 4 }) {
+      Text(title)
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .width('100%')
+      if (entries.length === 0) {
+        Text('暂无')
+          .fontSize(12)
+          .fontColor($r('sys.color.font_secondary'))
+          .width('100%')
+      }
+      ForEach(entries, (entry: CorrectionExactIgnoreDto) => {
+        Row({ space: 8 }) {
+          Text(entry.original)
+            .fontSize(14)
+            .layoutWeight(1)
+          Button('恢复提醒')
+            .height(32)
+            .enabled(!this.ignoreBusy)
+            .onClick(() => { void this.removeExactIgnore(scope, entry) })
+        }
+        .width('100%')
+      }, (entry: CorrectionExactIgnoreDto) => JSON.stringify([entry.ruleId, entry.original]))
+    }
+    .width('100%')
+    .padding({ top: 4, bottom: 4 })
+  }
+
+  @Builder
+  IgnoreManager() {
+    Column({ space: 8 }) {
+      if (this.ignoreBusy) {
+        LoadingProgress()
+          .width(18)
+          .height(18)
+          .accessibilityText('正在更新忽略列表')
+      }
+      if (this.ignoreError.length > 0) {
+        Row({ space: 8 }) {
+          Text(this.ignoreError)
+            .fontSize(12)
+            .fontColor($r('sys.color.ohos_id_color_alert'))
+            .layoutWeight(1)
+          Button('刷新')
+            .height(32)
+            .onClick(() => { void this.showIgnoreManager() })
+        }
+        .width('100%')
+      }
+      if (this.exactIgnores !== null) {
+        this.IgnoreGroup('当前作品', 'permanent', this.exactIgnores.work)
+        this.IgnoreGroup('所有作品', 'global', this.exactIgnores.global)
+      }
+    }
+    .width('100%')
   }
 
   build() {
@@ -183,6 +308,17 @@ export struct CorrectionSuggestionsPanel {
           .height(34)
           .margin({ left: 8 })
           .onClick(() => this.onCheckChapter?.())
+        Button(this.manageIgnores ? '返回建议' : '管理忽略')
+          .height(34)
+          .margin({ left: 8 })
+          .enabled(this.projectId.length > 0)
+          .onClick(() => {
+            if (this.manageIgnores) {
+              this.resetIgnoreManager()
+            } else {
+              void this.showIgnoreManager()
+            }
+          })
       }
       .width('100%')
 
@@ -217,7 +353,11 @@ export struct CorrectionSuggestionsPanel {
           .width('100%')
       }
 
-      if (!this.isChecking && this.suggestions.length === 0 &&
+      if (this.manageIgnores) {
+        this.IgnoreManager()
+      }
+
+      if (!this.manageIgnores && !this.isChecking && this.suggestions.length === 0 &&
           this.errorMessage.length === 0 && this.checkMessage.length === 0) {
         Text('点击“校对本章”补查剩余区间；没有建议时会显示检查结果。')
           .fontSize(12)
@@ -225,7 +365,7 @@ export struct CorrectionSuggestionsPanel {
           .width('100%')
       }
 
-      if (this.suggestions.length > 0) {
+      if (!this.manageIgnores && this.suggestions.length > 0) {
         Column({ space: 8 }) {
           ForEach(this.suggestions, (suggestion: MappedCorrectionSuggestion) => {
             Column({ space: 6 }) {

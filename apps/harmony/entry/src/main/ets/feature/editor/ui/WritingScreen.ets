@@ -64,8 +64,14 @@ import { NavigationHeaderActionDispatcher } from '../../../app/navigation/Naviga
 import { ProjectWorkspaceViewModel } from '../../project/presentation/ProjectWorkspaceViewModel'
 import { CorrectionCoordinator, CorrectionPresentationState } from '../correction/CorrectionCoordinator'
 import { correctionFailureMessage } from '../correction/CorrectionUiMessages'
-import { MappedCorrectionSuggestion } from '../correction/CorrectionDtos'
+import {
+  CorrectionExactIgnoreDto,
+  CorrectionExactIgnoresDto,
+  CorrectionExactIgnoreScope,
+  MappedCorrectionSuggestion
+} from '../correction/CorrectionDtos'
 import { CorrectionIgnoreScope } from '../correction/ICorrectionBridge'
+import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { NativeCorrectionBridge } from '../correction/NativeCorrectionBridge'
 import { CorrectionSuggestionsPanel } from '../correction/CorrectionSuggestionsPanel'
 import { CorrectionResourceImporter } from '../correction/CorrectionResourceImporter'
@@ -1846,6 +1852,14 @@ export struct WritingScreen {
     Column() {
       Scroll() {
         CorrectionSuggestionsPanel({
+          projectId: this.projectId,
+          onListExactIgnores: (): Promise<ResultEnvelope<CorrectionExactIgnoresDto>> => {
+            return this.correctionCoordinator.listExactIgnores()
+          },
+          onRemoveExactIgnore: (scope: CorrectionExactIgnoreScope,
+            entry: CorrectionExactIgnoreDto): Promise<ResultEnvelope<boolean>> => {
+            return this.correctionCoordinator.removeExactIgnore(scope, entry)
+          },
           suggestions: this.correctionSuggestions,
           isChecking: this.correctionIsChecking,
           errorMessage: this.correctionErrorMessage,
