@@ -1417,5 +1417,19 @@ fn frozen_outgoing_scene_does_not_rebuild_backend_geometry() {
     assert!(frozen.contains("edgeRendersJson = frozenRenderState.edgeRendersJson"));
     assert!(frozen.contains("loadedStarmapId = starmapId;
             return;"));
+    assert!(!frozen.contains("buildModels("), "退出时不再重建整份节点模型");
+    assert!(frozen.contains("objectNodesJson = frozenRenderState.nodesJson"));
     assert!(regular.contains("refreshAncestorEdges(false)"));
+}
+
+
+#[test]
+fn ancestor_projections_are_bound_to_the_exact_route_and_source_snapshots() {
+    let src = strip_line_comments(&read_src("qml/StarMapGraphController.qml"));
+    let projection = qml_block(&src, "function refreshAncestorEdges(");
+    assert!(projection.contains("cache.get(pathKey)"));
+    assert!(projection.contains("cached.starmapId === starmapId"));
+    assert!(projection.contains("source.stamp === cached.sourceStamps[index]"));
+    assert!(projection.contains("cache.delete(pathKey)"));
+    assert!(projection.contains("project_ancestor_starmap_edges("));
 }

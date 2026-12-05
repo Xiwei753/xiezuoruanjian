@@ -639,7 +639,7 @@ Item {
                                                      rightPaneSlot.width)
             }
 
-            // ── 左栏：当前画布目录 ──
+            // ── 左栏：星图目录 ──
             Rectangle {
                 id: leftPaneContainer
                 visible: !root.embedded && !root.leftPaneCollapsed
@@ -655,16 +655,6 @@ Item {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 0
-
-                    Label {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 10
-                        Layout.topMargin: 6
-                        text: qsTr("当前画布目录")
-                        font.bold: true
-                        font.pixelSize: 12
-                        color: Kirigami.Theme.textColor
-                    }
 
                     StarMapNavigationTree {
                         id: navigationTree

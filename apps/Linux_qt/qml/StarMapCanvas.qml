@@ -1965,6 +1965,8 @@ Item {
     // 跨 Scene 复用的图 DTO 缓存：key = starmapId，value = { graph, contentKey }。
     // 写入成功 / 工作区事件走 loadGraph(true) 强制刷新。
     property var _graphDataCache: ({})
+    // 展示缓存按完整入口路径隔离，两次进入同一个图的不同实例不能共享投影。
+    property var _ancestorProjectionCache: new Map()
     property var selectedNodeForMenu: null
     property var selectedEdgeForMenu: null
     property var selectedEmbedForMenu: null
@@ -2131,6 +2133,7 @@ Item {
             scenePathKey: canvasArea.routeKey
             starmapBackendRef: canvasArea.starmapBackendRef
             graphDataCache: canvasArea._graphDataCache
+            ancestorProjectionCache: canvasArea._ancestorProjectionCache
             selectionController: canvasArea.selectionController
             interactionController: canvasArea.sharedInteraction
             menuHost: canvasArea

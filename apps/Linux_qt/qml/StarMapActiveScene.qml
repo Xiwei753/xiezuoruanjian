@@ -87,6 +87,7 @@ Item {
 
     // 跨 Scene 共享的图 DTO / revision 缓存（Canvas 持有）。
     property var graphDataCache: null
+    property var ancestorProjectionCache: null
     property var frozenRenderState: null
     property int previewRequestSerial: 0
 
@@ -255,6 +256,7 @@ Item {
         starmapBackendRef: scene.starmapBackendRef
         pathKey: scene.scenePathKey
         graphDataCache: scene.graphDataCache
+        ancestorProjectionCache: scene.ancestorProjectionCache
         frozenRenderState: scene.frozenRenderState ? scene.frozenRenderState.graph : null
         observeWorkspaceChanges: scene.interactive
         selectionController: scene.selectionController
@@ -1559,7 +1561,7 @@ Item {
 
         Repeater {
             id: nodeRepeater
-            model: graphController.nodesModel
+            model: graphController.renderNodes
             // 模型行重建也可能触发 itemRemoved；只有节点确实从图里消失时才结束
             // 会话，不能让一次模型刷新清掉仍有效的草稿与编辑器。
             onItemRemoved: function(index, item) {

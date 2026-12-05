@@ -432,7 +432,7 @@ Rectangle {
             model: root.rows
             spacing: 0
             activeFocusOnTab: true
-            Accessible.name: qsTr("当前画布目录")
+            Accessible.name: qsTr("星图目录")
             Keys.onReturnPressed: root.activateRow(root.rows[currentIndex])
             Keys.onEnterPressed: root.activateRow(root.rows[currentIndex])
             Keys.onRightPressed: root.expandKeyboardRow(true)

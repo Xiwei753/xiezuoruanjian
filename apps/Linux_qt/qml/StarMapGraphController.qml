@@ -32,6 +32,9 @@ QtObject {
     // 稳定行身份模型：更新节点只 set 对应 row，不整体替换数组。
     // Repeater 因此不会销毁重建正在交互的 delegate。
     property ListModel nodesModel: ListModel { id: nodesListModel }
+    // 已排好版的对象行；只换图、编辑或落盘移动时更新。
+    property var _nodeRenderRows: []
+    readonly property var renderNodes: frozenRenderState ? frozenRenderState.nodes : nodesModel
     property var edgesModel: []
     property var edgeRenders: []
     // 祖先关系只参与绘制，不加入本图可编辑的边模型。
@@ -68,6 +71,7 @@ QtObject {
     // 共享图数据缓存（Canvas 持有）：按 starmapId 保存 DTO + revision 身份，
     // 同一 route 往返 / 新建 Scene 时不再重复读 Core。写入成功后必须 force 刷新。
     property var graphDataCache: null
+    property var ancestorProjectionCache: null
     property string loadedStarmapId: ""
     property string loadedGraphKey: ""
     // 分段耗时：区分 Core 读取/QML 模型与几何构建，避免把同步 QML
@@ -201,6 +205,22 @@ QtObject {
             _projectionRouteKey = sceneCacheKey
             return
         }
+        var cache = ancestorProjectionCache
+        var cached = cache && cache.get(pathKey)
+        if (!force && cached && cached.starmapId === starmapId
+                && cached.ancestors.every(function(id, index) {
+                    var source = graphDataCache[id]
+                    return source && source.stamp === cached.sourceStamps[index]
+                })) {
+            projectedEdges = cached.edges
+            _projectionAncestors = cached.ancestors
+            _projectionRouteKey = sceneCacheKey
+            _sceneCacheDirty = true
+            return
+        }
+        if (cached)
+            cache.delete(pathKey)
+
         var res = JSON.parse(starmapBackendRef.project_ancestor_starmap_edges(
                                  rootStarmapId, JSON.stringify(pathSegments)))
         if (!res.success) {
@@ -213,6 +233,21 @@ QtObject {
         _projectionRouteKey = sceneCacheKey
         _projectionAncestors = res.data.ancestors
         projectedEdges = res.data.edges
+        if (cache && graphDataCache) {
+            // 本地写入替换图快照，工作区事件则使快照失效。任一祖先变化，
+            // 都重新请求 Core 投影，而不是拿做过的旧连线继续画。
+            // 只保留快照标记，不让投影缓存延长旧图 DTO 的生命周期。
+            var stamps = res.data.ancestors.map(function(id) {
+                var source = graphDataCache[id]
+                return source ? source.stamp : null
+            })
+            if (stamps.every(function(stamp) { return !!stamp })) {
+                if (cache.size >= 16)
+                    cache.delete(cache.keys().next().value)
+                cache.set(pathKey, { starmapId: starmapId, ancestors: res.data.ancestors,
+                    sourceStamps: stamps, edges: res.data.edges })
+            }
+        }
         _sceneCacheDirty = true
     }
 
@@ -291,7 +326,7 @@ QtObject {
         nextGraph[collection] = nextItems
         graphData = nextGraph
         if (graphDataCache)
-            graphDataCache[starmapId] = { graph: nextGraph, contentKey: _graphContentKey }
+            graphDataCache[starmapId] = { graph: nextGraph, contentKey: _graphContentKey, stamp: {} }
         _sceneCacheDirty = true
         invalidatePreviewCache()
         return true
@@ -356,6 +391,9 @@ QtObject {
     function snapshotForTransition() {
         return {
             graphData: graphData, graphKey: loadedGraphKey,
+            nodes: _nodeRenderRows, embeds: embedsModel,
+            geometry: objectGeometryJson, nodesJson: objectNodesJson, embedsJson: objectEmbedsJson,
+            anchorX: worldAnchorX, anchorY: worldAnchorY,
             edgeRenders: edgeRenders, edgeRendersJson: edgeRendersJson, edgeLabels: edgeLabels
         };
     }
@@ -368,7 +406,12 @@ QtObject {
         if (frozenRenderState) {
             if (loadedStarmapId === starmapId) return;
             graphData = frozenRenderState.graphData;
-            buildModels(false);
+            embedsModel = frozenRenderState.embeds;
+            worldAnchorX = frozenRenderState.anchorX;
+            worldAnchorY = frozenRenderState.anchorY;
+            objectGeometryJson = frozenRenderState.geometry;
+            objectNodesJson = frozenRenderState.nodesJson;
+            objectEmbedsJson = frozenRenderState.embedsJson;
             edgeRenders = frozenRenderState.edgeRenders;
             edgeRendersJson = frozenRenderState.edgeRendersJson;
             edgeLabels = frozenRenderState.edgeLabels;
@@ -424,7 +467,7 @@ QtObject {
                 return;
             }
             if (graphDataCache)
-                graphDataCache[starmapId] = { graph: graph, contentKey: contentKey }
+                graphDataCache[starmapId] = { graph: graph, contentKey: contentKey, stamp: {} }
             _graphContentKey = contentKey;
             graphData = graph;
             _sceneCacheDirty = true;
@@ -568,7 +611,15 @@ QtObject {
                 });
             }
         }
-        syncNodeRows(desiredNodes);
+        _nodeRenderRows = desiredNodes;
+        if (loadedStarmapId !== starmapId) {
+            // 不同画布不需要维持旧委托；一次添加整批行，避免逐行同步。
+            nodesModel.clear();
+            if (desiredNodes.length > 0)
+                nodesModel.append(desiredNodes);
+        } else {
+            syncNodeRows(desiredNodes);
+        }
 
         var newEdges = [];
         var graphEdges = graphData && graphData.edges ? graphData.edges : [];
@@ -640,23 +691,29 @@ QtObject {
     // 稳定行身份同步：已有节点只更新 row 的字段，只有新增/删除才增删行。
     // 这样 Repeater 的 delegate 在编辑保存、拖动落盘、文本重测时不会被重建。
     function syncNodeRows(desiredNodes) {
-        var seen = {};
+        var seen = new Set();
+        var indexById = new Map();
+        for (var index = 0; index < nodesModel.count; index++)
+            indexById.set(nodesModel.get(index).id, index);
+        var added = [];
         for (var i = 0; i < desiredNodes.length; i++) {
             var node = desiredNodes[i];
-            seen[node.id] = true;
-            var row = _nodeRowIndex(node.id);
-            if (row >= 0) {
+            seen.add(node.id);
+            var row = indexById.get(node.id);
+            if (row !== undefined) {
                 if (!_sameNodeRow(nodesModel.get(row), node))
                     nodesModel.set(row, node);
             } else {
-                nodesModel.append(node);
+                added.push(node);
             }
         }
         for (var j = nodesModel.count - 1; j >= 0; j--) {
             var existingId = nodesModel.get(j).id;
-            if (!seen[existingId])
+            if (!seen.has(existingId))
                 nodesModel.remove(j);
         }
+        if (added.length > 0)
+            nodesModel.append(added);
     }
 
     function findNodeAt(wx, wy) {
@@ -1171,6 +1228,15 @@ QtObject {
             if (row >= 0) {
                 nodesModel.setProperty(row, "x", updated.position.x);
                 nodesModel.setProperty(row, "y", updated.position.y);
+            }
+            var renderIndex = _nodeRenderRows.findIndex(function(item) { return item.id === nodeId });
+            if (renderIndex >= 0) {
+                var nextRows = _nodeRenderRows.slice();
+                var moved = copyObject(nextRows[renderIndex]);
+                moved.x = updated.position.x;
+                moved.y = updated.position.y;
+                nextRows[renderIndex] = moved;
+                _nodeRenderRows = nextRows;
             }
             publishObjectGeometry();
             computeEdgeRenders(null);
