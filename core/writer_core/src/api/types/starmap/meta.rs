@@ -11,6 +11,14 @@ pub struct StarMapMetaDto {
     pub updated_at: u64,
 }
 
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarMapCoverCountsDto {
+    pub node_count: usize,
+    pub edge_count: usize,
+    pub link_count: usize,
+}
+
 impl From<crate::starmap::StarMapMeta> for StarMapMetaDto {
     fn from(m: crate::starmap::StarMapMeta) -> Self {
         Self {

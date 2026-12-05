@@ -85,103 +85,48 @@ Rectangle {
         }
     }
 
-    // ── 卡片尺寸：Qt 平台本地常量（Issue #920，不再从 Core 布局契约注入） ──
-    // 作品卡 / 「+」卡共用同一组尺寸，两处都读这两个常量。
-    readonly property int _cardWidth: 180
-    // 书封面是竖向的：高 / 宽 = 4 / 3，与手绘稿一致。
-    readonly property int _cardHeight: Math.round(_cardWidth * 4 / 3)
-    readonly property int _gridGap: Kirigami.Units.largeSpacing
-    readonly property int _pagePadding: Kirigami.Units.largeSpacing * 2
-
-    // 每行放几张卡：卡宽固定，剩下多少空间就放多少，不把卡拉宽填满整列。
-    readonly property int _columns: Math.max(1, Math.floor((width - _pagePadding * 2 + _gridGap) / (_cardWidth + _gridGap)))
-
-    // Issue #827 评论 3 第 2 点：作品封面上的最后编辑时间用绝对时间，
-    // 形如 26/8/11 22:37。Core 下发的是 ISO 字符串，直接画出来对不上草图，
-    // 也不能用「3天前」那种相对时间 —— 封面要的是能定位到具体某天的日历时间。
-    // 与 Harmony HomeScreen.formatProjectCardTime() 同格式。
-    function formatProjectTime(iso) {
-        if (!iso) return "";
-        var d = new Date(iso);
-        if (isNaN(d.getTime())) return "";
-        var year = String(d.getFullYear()).slice(-2);
-        var month = String(d.getMonth() + 1);
-        var day = String(d.getDate());
-        var hour = String(d.getHours());
-        if (hour.length < 2) hour = "0" + hour;
-        var minute = String(d.getMinutes());
-        if (minute.length < 2) minute = "0" + minute;
-        return year + "/" + month + "/" + day + " " + hour + ":" + minute;
-    }
-
-    Flickable {
-        id: flick
+    HubCoverShelf {
+        id: shelf
         anchors.fill: parent
-        contentWidth: width
-        // 「+」卡也是网格的一员，所以内容高度由 Flow 的 implicitHeight 一并算出。
-        contentHeight: Math.max(0, flow.implicitHeight) + _pagePadding * 2
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        // Issue #842: 桌面鼠标左键不能按住空白处拖页面，
-        // 保留滚轮/触摸板/滚动条/触屏滚动。
-        acceptedButtons: Qt.NoButton
+        model: projectModel
 
-        // 左对齐、按卡宽自然换行：不居中，也不把卡拉宽填满一列。
-        Flow {
-            id: flow
-            x: root._pagePadding
-            y: root._pagePadding
-            width: root._columns * root._cardWidth + Math.max(0, root._columns - 1) * root._gridGap
-            spacing: root._gridGap
+        delegate: Loader {
+            id: cardLoader
+            required property string projectId
+            required property string projectTitle
+            required property string projectLastEdited
+            required property int projectWordCount
+            required property int projectVolumeCount
+            required property int projectChapterCount
 
-            Repeater {
-                model: projectModel
+            width: shelf.cardWidth
+            height: shelf.cardHeight
+            sourceComponent: projectId ? projectCover : createCover
 
-                // Issue #833：delegate 包一层 Item，声明与 ListModel role 同名的
-                // required property，再把这些属性传给 ProjectCard。
-                // Qt 6 delegate 上下文中 model 不可直接访问，运行时报
-                // 'model is not defined'。required property 让 Qt 自动从 model role
-                // 注入，不依赖隐式 model 对象。
-                delegate: Item {
-                    width: root._cardWidth
-                    height: root._cardHeight
-
-                    required property string projectId
-                    required property string projectTitle
-                    required property string projectLastEdited
-                    required property int projectWordCount
-                    required property int projectVolumeCount
-                    required property int projectChapterCount
-
-                    ProjectCard {
-                        anchors.fill: parent
-                        dt: root.dt
-                        cardWidth: root._cardWidth
-                        cardHeight: root._cardHeight
-                        projectId: parent.projectId
-                        title: parent.projectTitle
-                        wordCount: parent.projectWordCount
-                        volumeCount: parent.projectVolumeCount
-                        chapterCount: parent.projectChapterCount
-                        lastEdited: root.formatProjectTime(parent.projectLastEdited)
-                        onClicked: root.openProject(parent.projectId)
-                        onRightClicked: {
-                            projectContextMenu.projectId = parent.projectId
-                            projectContextMenu.projectTitle = parent.projectTitle
-                            projectContextMenu.popup()
-                        }
+            Component {
+                id: projectCover
+                ProjectCard {
+                    projectId: cardLoader.projectId
+                    title: cardLoader.projectTitle || qsTr("未命名作品")
+                    wordCount: cardLoader.projectWordCount
+                    volumeCount: cardLoader.projectVolumeCount
+                    chapterCount: cardLoader.projectChapterCount
+                    lastEdited: cardLoader.projectLastEdited
+                    onClicked: root.openProject(projectId)
+                    onRightClicked: {
+                        projectContextMenu.projectId = projectId
+                        projectContextMenu.projectTitle = cardLoader.projectTitle
+                        projectContextMenu.popup()
                     }
                 }
             }
 
-            // 「+」卡：网格最后一项。作品为空时它就是第一张卡。
-            CreateProjectCard {
-                width: root._cardWidth
-                height: root._cardHeight
-                dt: root.dt
-                cardWidth: root._cardWidth
-                cardHeight: root._cardHeight
-                onClicked: root.createProject()
+            Component {
+                id: createCover
+                HubCreateCard {
+                    title: qsTr("新建作品")
+                    onClicked: root.createProject()
+                }
             }
         }
     }
@@ -267,6 +212,15 @@ Rectangle {
                 projectLastEdited: summary.updatedAt || ""
             })
         }
+        // The create cover participates in the same grid as the real covers.
+        projectModel.append({
+            projectId: "",
+            projectTitle: "",
+            projectWordCount: 0,
+            projectVolumeCount: 0,
+            projectChapterCount: 0,
+            projectLastEdited: ""
+        })
     }
 
     Component.onCompleted: refreshProjects()

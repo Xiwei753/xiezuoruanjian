@@ -687,10 +687,6 @@
         <translation>切换系统、浅色或深色</translation>
     </message>
     <message>
-        <source>删除所有日志文件</source>
-        <translation>删除所有日志文件</translation>
-    </message>
-    <message>
         <source>动作注册表</source>
         <translation>动作注册表</translation>
     </message>
@@ -707,28 +703,8 @@
         <translation>启用 AI 功能</translation>
     </message>
     <message>
-        <source>启用诊断日志</source>
-        <translation>启用诊断日志</translation>
-    </message>
-    <message>
         <source>回车时自动添加缩进</source>
         <translation>回车时自动添加缩进</translation>
-    </message>
-    <message>
-        <source>在文件管理器中打开日志目录</source>
-        <translation>在文件管理器中打开日志目录</translation>
-    </message>
-    <message>
-        <source>复制失败</source>
-        <translation>复制失败</translation>
-    </message>
-    <message>
-        <source>复制失败：</source>
-        <translation>复制失败：</translation>
-    </message>
-    <message>
-        <source>复制设备信息</source>
-        <translation>复制设备信息</translation>
     </message>
     <message>
         <source>外观</source>
@@ -751,24 +727,12 @@
         <translation>导出失败：</translation>
     </message>
     <message>
-        <source>导出诊断包</source>
-        <translation>导出诊断包</translation>
-    </message>
-    <message>
-        <source>将设备信息复制到剪贴板</source>
-        <translation>将设备信息复制到剪贴板</translation>
+        <source>导出日志</source>
+        <translation>导出日志</translation>
     </message>
     <message>
         <source>工作区路径</source>
         <translation>工作区路径</translation>
-    </message>
-    <message>
-        <source>已复制</source>
-        <translation>已复制</translation>
-    </message>
-    <message>
-        <source>已导出到: </source>
-        <translation>已导出到: </translation>
     </message>
     <message>
         <source>平滑光标</source>
@@ -807,10 +771,6 @@
         <translation>文字与光标绑死共用一条时间线</translation>
     </message>
     <message>
-        <source>打开日志目录</source>
-        <translation>打开日志目录</translation>
-    </message>
-    <message>
         <source>控制 AI 功能入口显示</source>
         <translation>控制 AI 功能入口显示</translation>
     </message>
@@ -833,10 +793,6 @@
     <message>
         <source>深色</source>
         <translation>深色</translation>
-    </message>
-    <message>
-        <source>清空日志</source>
-        <translation>清空日志</translation>
     </message>
     <message>
         <source>版本信息</source>
@@ -867,20 +823,8 @@
         <translation>自动首行缩进</translation>
     </message>
     <message>
-        <source>获取设备信息失败</source>
-        <translation>获取设备信息失败</translation>
-    </message>
-    <message>
         <source>行距倍数</source>
         <translation>行距倍数</translation>
-    </message>
-    <message>
-        <source>记录应用运行日志，用于问题排查</source>
-        <translation>记录应用运行日志，用于问题排查</translation>
-    </message>
-    <message>
-        <source>记录更详细的调试信息</source>
-        <translation>记录更详细的调试信息</translation>
     </message>
     <message>
         <source>设置</source>
@@ -889,10 +833,6 @@
     <message>
         <source>诊断与日志</source>
         <translation>诊断与日志</translation>
-    </message>
-    <message>
-        <source>详细日志</source>
-        <translation>详细日志</translation>
     </message>
     <message>
         <source>跟随系统</source>

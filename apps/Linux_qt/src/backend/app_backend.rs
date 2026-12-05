@@ -489,8 +489,6 @@ pub struct AppBackend {
     pub(crate) current_setting_coordinated_text_cursor_animation_enabled: bool,
     pub(crate) current_system_is_dark: bool,
     // alpha 阶段 diagnostics 默认 true（与 core settings 和 diagnostics 全局 AtomicBool 对齐）
-    pub(crate) current_setting_diagnostics_enabled: bool,
-    pub(crate) current_setting_diagnostics_verbose: bool,
 }
 
 impl AppBackend {
@@ -563,8 +561,6 @@ impl AppBackend {
         s.setting_desktop_sidebar_width = self.current_setting_desktop_sidebar_width;
         s.setting_desktop_tool_pane_width = self.current_setting_desktop_tool_pane_width;
         s.setting_desktop_editor_width = self.current_setting_desktop_editor_width;
-        s.setting_diagnostics_enabled = self.current_setting_diagnostics_enabled;
-        s.setting_diagnostics_verbose = self.current_setting_diagnostics_verbose;
         s.system_is_dark = self.current_system_is_dark;
         s.appearance_mode = self.current_setting_appearance_mode.clone();
         s.selected_builtin_theme_id = self.current_setting_selected_builtin_theme_id.clone();

@@ -288,10 +288,11 @@ impl WriterCoreApi {
                 target: None,
             });
         }
-        if let Ok(content) = self
+        // Drop the read guard before queueing index updates, which take the Core write lock.
+        let content = self
             .core_read()
-            .open_chapter(project_id, target_volume_id, chapter_id)
-        {
+            .open_chapter(project_id, target_volume_id, chapter_id);
+        if let Ok(content) = content {
             let title = content.meta.title.clone();
             let title_entry = crate::search::extractor::extract_chapter_title_entry(
                 project_id,

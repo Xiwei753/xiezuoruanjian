@@ -1,6 +1,8 @@
+use std::collections::HashMap;
+
 use crate::starmap::package_storage::bucket_for_id;
 use crate::starmap::semantic::StarMapTargetDetail;
-use crate::starmap::store::load::phased::load_current_graph_meta;
+use crate::starmap::store::load::phased::{load_current_graph_meta, read_current_graph_meta};
 use crate::starmap::store::meta::GraphMeta;
 use crate::starmap::types::reference::{StarMapPathSegment, StarMapTargetPath};
 use crate::starmap::types::StarMapGraph;
@@ -48,7 +50,8 @@ pub struct ResolvedTarget {
 /// 与 [`crate::starmap::semantic::StarMapTargetResolveStatus`] 的后三个变体一一对应，
 /// 由 [`map_read_error`] 映射。区分"对象真不存在"（返回 `Ok(None)`）与"读取失败"
 /// （返回 `Err`），避免把磁盘错误/版本不兼容吞成 MissingNode/MissingEmbed。
-enum ResolverReadError {
+#[derive(Clone, Copy)]
+pub(crate) enum ResolverReadError {
     UnsupportedVersion,
     CorruptStarmap,
     ReadFailed,
@@ -64,11 +67,28 @@ enum ResolverReadError {
 /// 不递归加载整张图。这切断了 `lookup_node`/`lookup_embed` → `load_full` →
 /// `detect_dangling_references` → `resolve_target` → `lookup_node`/`lookup_embed`
 /// 的无限递归路径。
-struct ResolverGraphProvider<'a> {
+pub(crate) struct ResolverGraphProvider<'a> {
     app_data_root: &'a std::path::Path,
+    graph_metadata: HashMap<String, Result<Option<GraphMeta>, ResolverReadError>>,
+    migrate_legacy: bool,
 }
 
 impl<'a> ResolverGraphProvider<'a> {
+    fn new(app_data_root: &'a std::path::Path) -> Self {
+        Self {
+            app_data_root,
+            graph_metadata: HashMap::new(),
+            migrate_legacy: true,
+        }
+    }
+
+    pub(crate) fn read_only(app_data_root: &'a std::path::Path) -> Self {
+        Self {
+            migrate_legacy: false,
+            ..Self::new(app_data_root)
+        }
+    }
+
     fn starmap_dir(&self, starmap_id: &str) -> std::path::PathBuf {
         self.app_data_root.join("starmaps").join(starmap_id)
     }
@@ -85,7 +105,12 @@ impl<'a> ResolverGraphProvider<'a> {
         if !graph_json_path.exists() {
             return Ok(None);
         }
-        match load_current_graph_meta(&graph_json_path, starmap_id) {
+        let load = if self.migrate_legacy {
+            load_current_graph_meta
+        } else {
+            read_current_graph_meta
+        };
+        match load(&graph_json_path, starmap_id) {
             Ok(meta) => Ok(meta),
             Err(crate::error::Error::UnsupportedVersion { .. }) => {
                 Err(ResolverReadError::UnsupportedVersion)
@@ -95,13 +120,27 @@ impl<'a> ResolverGraphProvider<'a> {
         }
     }
 
+    fn graph_metadata(
+        &mut self,
+        starmap_id: &str,
+    ) -> Result<Option<&GraphMeta>, ResolverReadError> {
+        if !self.graph_metadata.contains_key(starmap_id) {
+            let value = self.load_graph_meta_checked(starmap_id);
+            self.graph_metadata.insert(starmap_id.to_owned(), value);
+        }
+        match &self.graph_metadata[starmap_id] {
+            Ok(meta) => Ok(meta.as_ref()),
+            Err(error) => Err(*error),
+        }
+    }
+
     /// 读取一个 node 对象文件。文件不存在或不在 GraphMeta 成员列表中返回 `Ok(None)`。
-    fn get_node(
-        &self,
+    pub(crate) fn get_node(
+        &mut self,
         starmap_id: &str,
         node_id: &str,
     ) -> Result<Option<crate::starmap::types::StarMapNode>, ResolverReadError> {
-        let meta = self.load_graph_meta_checked(starmap_id)?;
+        let meta = self.graph_metadata(starmap_id)?;
         // GraphMeta 为 None 表示空星图，对象不存在
         // GraphMeta 存在时，node_id 必须在 node_ids 列表中才视为合法
         if let Some(ref m) = meta {
@@ -151,12 +190,12 @@ impl<'a> ResolverGraphProvider<'a> {
     }
 
     /// 读取一个 embed 对象文件。文件不存在或不在 GraphMeta 成员列表中返回 `Ok(None)`。
-    fn get_embed(
-        &self,
+    pub(crate) fn get_embed(
+        &mut self,
         starmap_id: &str,
         instance_id: &str,
     ) -> Result<Option<crate::starmap::types::StarMapEmbed>, ResolverReadError> {
-        let meta = self.load_graph_meta_checked(starmap_id)?;
+        let meta = self.graph_metadata(starmap_id)?;
         // GraphMeta 为 None 表示空星图，对象不存在
         // GraphMeta 存在时，instance_id 必须在 embed_instance_ids 列表中才视为合法
         if let Some(ref m) = meta {
@@ -245,9 +284,7 @@ fn lookup_embed(
             .find(|e| e.instance_id == instance_id)
             .cloned());
     }
-    let provider = ResolverGraphProvider {
-        app_data_root: &context.app_data_root,
-    };
+    let mut provider = ResolverGraphProvider::new(&context.app_data_root);
     provider
         .get_embed(current_starmap_id, instance_id)
         .map_err(map_read_error)
@@ -267,9 +304,7 @@ fn lookup_node(
     if let Some(g) = context.overlays.get(current_starmap_id) {
         return Ok(g.nodes.iter().find(|n| n.id == node_id).cloned());
     }
-    let provider = ResolverGraphProvider {
-        app_data_root: &context.app_data_root,
-    };
+    let mut provider = ResolverGraphProvider::new(&context.app_data_root);
     provider
         .get_node(current_starmap_id, node_id)
         .map_err(map_read_error)
@@ -288,9 +323,7 @@ fn check_starmap_readable(
     if context.overlays.contains_key(starmap_id) {
         return Ok(());
     }
-    let provider = ResolverGraphProvider {
-        app_data_root: &context.app_data_root,
-    };
+    let provider = ResolverGraphProvider::new(&context.app_data_root);
     match provider.starmap_exists_and_readable(starmap_id) {
         Ok(true) => Ok(()),
         Ok(false) => Err(MissingStarmap),

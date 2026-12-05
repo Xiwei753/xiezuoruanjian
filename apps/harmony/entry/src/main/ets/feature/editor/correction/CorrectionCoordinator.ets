@@ -3,6 +3,7 @@ import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { utf16ToUtf8, utf8ToUtf16 } from '../input/text_offset_mapper'
 import { EditorSessionCoordinator } from '../session/EditorSessionCoordinator'
 import { CorrectionIgnoreScope, ICorrectionBridge } from './ICorrectionBridge'
+import { correctionFailureMessage } from './CorrectionUiMessages'
 import {
   CorrectionChapterSnapshotDto,
   CorrectionCheckedRangeDto,
@@ -266,6 +267,8 @@ export class CorrectionCoordinator {
     this.requestGeneration++
     const generation = this.requestGeneration
     this.errorMessage = ''
+    this.suggestions = []
+    this.checkMessage = ''
     if (chapterChanged) {
       // 开章：只恢复缓存；60s 后首轮周期检查。旧章节尚未完成的脏区保留在 Core。
       this.stopChapterScanTimer()
@@ -284,6 +287,8 @@ export class CorrectionCoordinator {
         editResult.newRevision === snapshot.revision &&
         editResult.baseRevision <= snapshot.revision) {
       // 编辑事务只做轻量段落映射和脏区标记，不启动扫描，也不重置周期。
+      this.dirtySinceLastScan = true
+      this.hasUncheckedSegments = true
       this.enqueueApplyEdits(generation, nextSnapshot, editResult)
     } else {
       if (!this.scanInFlight) {
@@ -343,14 +348,14 @@ export class CorrectionCoordinator {
       const status = await this.bridge.getResourceStatus()
       if (!status.success || status.data === undefined) {
         this.resourceState = 'error'
-        this.resourceMessage = `无法读取校对资源：${status.userMessage ?? status.errorCode ?? '未知错误'}`
+        this.resourceMessage = '无法读取校对资源，请稍后重试'
         this.notify()
         return
       }
       this.applyResourceStatus(status.data)
     } catch (e) {
       this.resourceState = 'error'
-      this.resourceMessage = `读取校对资源失败：${String(e)}`
+      this.resourceMessage = '无法读取校对资源，请稍后重试'
       this.notify()
     }
   }
@@ -422,7 +427,7 @@ export class CorrectionCoordinator {
     const status = await this.bridge.getResourceStatus()
     if (!status.success || status.data === undefined) {
       this.resourceState = 'error'
-      this.resourceMessage = `无法读取校对资源：${status.userMessage ?? status.errorCode ?? '未知错误'}`
+      this.resourceMessage = '无法读取校对资源，请稍后重试'
       this.notify()
       return {
         success: false,
@@ -442,13 +447,13 @@ export class CorrectionCoordinator {
       path = await prepare()
     } catch (e) {
       this.resourceState = 'error'
-      this.resourceMessage = `内置模型准备失败：${String(e)}`
+      this.resourceMessage = '内置校对模型没能准备好，本次使用词典和规则'
       this.notify()
       return { success: false, errorCode: 'BUNDLED_MODEL_PREPARE_FAILED', userMessage: this.resourceMessage }
     }
     if (path.length === 0) {
       this.resourceState = 'error'
-      this.resourceMessage = '内置模型路径为空'
+      this.resourceMessage = '未能找到内置校对模型，本次使用词典和规则'
       this.notify()
       return { success: false, errorCode: 'BUNDLED_MODEL_PREPARE_FAILED', userMessage: this.resourceMessage }
     }
@@ -463,7 +468,7 @@ export class CorrectionCoordinator {
       this.notify()
     } else {
       this.resourceState = 'error'
-      this.resourceMessage = `校对模型加载失败：${result.userMessage ?? result.errorCode ?? '未知错误'}`
+      this.resourceMessage = '校对模型没能加载，本次使用词典和规则'
       this.notify()
     }
     return result
@@ -543,7 +548,7 @@ export class CorrectionCoordinator {
         if (!this.scanInFlight) {
           this.isChecking = false
         }
-        this.errorMessage = result.userMessage ?? result.errorCode ?? '校对暂不可用'
+        this.errorMessage = correctionFailureMessage(result.errorCode, '校对暂不可用，请重试', result.userMessage)
         this.notify()
       }
       return
@@ -589,10 +594,10 @@ export class CorrectionCoordinator {
       this.acceptCheckResult(generation, snapshot, result, origin)
     } catch (e) {
       if (origin === 'manual') {
-        this.errorMessage = `校对请求失败：${String(e)}`
+        this.errorMessage = '校对未完成，请重试'
         this.checkMessage = ''
       } else {
-        this.checkMessage = `自动检查失败：${String(e)}`
+        this.checkMessage = '自动校对未完成，下次将重新检查'
       }
       this.notify()
     } finally {
@@ -618,7 +623,7 @@ export class CorrectionCoordinator {
       await prepare()
     } catch (e) {
       // 模型准备失败不阻断固定规则/词典扫描；资源状态由准备流程写入。
-      this.checkMessage = `模型准备失败，使用固定规则/词典：${String(e)}`
+      this.checkMessage = '模型准备失败，本次使用词典和规则'
     }
   }
 
@@ -690,6 +695,8 @@ export class CorrectionCoordinator {
         await pendingModel.then((): void => {}, (): void => {})
       }
       await this.refreshResourceState()
+      // 采纳会先推进正文 revision，等对应的段落映射入 Core 再检查剩余建议。
+      await this.applyChain
       const sessionId = this.editor.getSessionId()
       const snap = this.editor.getSnapshot()
       const baseRequest = this.current
@@ -728,7 +735,7 @@ export class CorrectionCoordinator {
       completedByScan = true
       await this.performIncrementalScan('manual', request, generation)
     } catch (e) {
-      this.errorMessage = `校对请求失败：${String(e)}`
+      this.errorMessage = '校对未完成，请重试'
       this.checkMessage = ''
     } finally {
       if (!completedByScan) {
@@ -769,16 +776,7 @@ export class CorrectionCoordinator {
   // Issue #1056：Core 会话身份错误（target_id 与 project/chapter 不匹配）表示编辑会话与章节错位，
   // 不是模型或资源不可用。其它失败仍按真实 errorCode/userMessage 呈现。
   private describeCheckFailure(result: ResultEnvelope<CorrectionChapterSnapshotDto>): string {
-    const errorCode: string = result.errorCode ?? ''
-    const userMessage: string = result.userMessage ?? ''
-    if (errorCode === 'CORRECTION_ERROR' &&
-        userMessage.indexOf('does not match the active chapter session') >= 0) {
-      return '当前编辑会话与章节不一致，请重新打开章节后再试'
-    }
-    if (userMessage.length > 0) {
-      return userMessage
-    }
-    return errorCode.length > 0 ? errorCode : '未知错误'
+    return correctionFailureMessage(result.errorCode, '请稍后重试', result.userMessage)
   }
 
   private acceptCheckResult(generation: number, snapshot: CorrectionRequestSnapshot,

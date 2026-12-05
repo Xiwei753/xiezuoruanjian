@@ -10,7 +10,7 @@
 //   main.qml → StarMapWorkspace 逐层传入，本组件不再实例化 QML 模型类型。
 //
 // 身份：树行不是“文件系统目录”，而是 rootStarmapId + 完整 route segments。
-//   可导航行用 routeKey；普通节点没有可进入画布，用 objectKey 区分并定位。
+//   展开路径用 routeKey；节点和入口用 objectKey 区分并定位。
 //   同一个子星图通过不同 Embed / Portal 到达时拥有不同 routeKey，必须分别选中。
 //
 // 根与选中（Issue #1057）：
@@ -21,8 +21,8 @@
 //   - Workspace 的根绑定与 routeChanged 谁先到达都不会重复清空活动路径。
 //
 // 交互：
-//   - 单击可导航行：Workspace 让 Canvas 按该行的完整路由切换活动画布；
-//   - 单击普通节点：Workspace 让 Canvas 在当前画布命中、选中并居中该对象；
+//   - 单击根行：返回根画布；
+//   - 单击节点、子星图或传送门：在对象所在的画布选中并居中；
 //   - 展开箭头：只有 Embed / Portal 行可展开，第一次展开时才加载下一层；
 //   - 右键行：重命名 / 删除，交给 Workspace 复用 starmapBackend 的方法；
 //   - 顶部 +：在当前画布新建节点或子星图，不再创建独立根星图。
@@ -48,8 +48,10 @@ Rectangle {
     property string currentRootStarmapId: ""
     property string currentSegmentsJson: "[]"
     property string currentRouteKey: ""
-    // 当前选中的普通节点对象键；为空时按 routeKey 高亮可导航行。
-    property string currentObjectKey: ""
+    // 选中身份来自画布；对象所在分支收起时仍可高亮当前画布。
+    property string selectedObjectKey: ""
+    readonly property string currentObjectKey: selectedObjectKey !== ""
+        && rowIndexForObjectKey(selectedObjectKey) >= 0 ? selectedObjectKey : ""
     property var contextRow: null
     // 已经成功建出根行的根 ID；用于区分“首次/换根”与同一根普通刷新。
     property string loadedRootStarmapId: ""
@@ -71,6 +73,7 @@ Rectangle {
     signal createObjectRequested(string mode)
     signal renameRequested(var rowInfo)
     signal deleteRequested(var rowInfo)
+    signal saveToLibraryRequested(var rowInfo)
 
     color: Kirigami.Theme.alternateBackgroundColor
 
@@ -114,6 +117,8 @@ Rectangle {
     }
 
     function reloadRows() {
+        // 模型每次刷新会替换整份行快照，键盘焦点仍应留在同一个对象。
+        const keyboardRow = treeList.activeFocus ? rows[treeList.currentIndex] : null
         if (!starmapTreeModel) {
             rows = []
             return
@@ -123,6 +128,11 @@ Rectangle {
             rows = Array.isArray(parsed) ? parsed : []
         } catch (e) {
             rows = []
+        }
+        if (keyboardRow) {
+            const index = rowIndexForObjectKey(keyboardRow.objectKey)
+            if (index >= 0)
+                treeList.currentIndex = index
         }
     }
 
@@ -219,29 +229,28 @@ Rectangle {
             forceRootExpanded = root.workspaceRootStarmapId !== ""
                 && (root.workspaceRootStarmapId !== root.loadedRootStarmapId
                     || root.currentRouteKey === "")
-        // reload 前保存已加载分支的完整 routeKey 和当前普通节点对象键；
-        // 刷新后只恢复当前根下仍存在的路径，不把旧根的展开/选中带过来。
+        // reload 前保存已加载分支的完整 routeKey；
+        // 刷新后只恢复当前根下仍存在的路径。
         var expandedKeys = forceRootExpanded ? [] : expandedRouteKeys()
-        var selectedObjectKey = root.currentObjectKey
+        var keepScroll = !forceRootExpanded
+                && root.loadedRootStarmapId === root.workspaceRootStarmapId
+                && root.currentRootStarmapId === root.workspaceRootStarmapId
+        var scrollOffset = treeList.contentY - treeList.originY
         loadTree(root.workspaceRootStarmapId, expandedKeys, forceRootExpanded)
-        reloadRows()
-
         if (root.currentRouteKey !== "")
             syncRoute(root.currentRootStarmapId, root.currentSegmentsJson,
-                      root.currentRouteKey, false)
-        if (selectedObjectKey !== "") {
-            var objectIndex = rowIndexForObjectKey(selectedObjectKey)
-            if (objectIndex >= 0) {
-                treeList.positionViewAtIndex(objectIndex, ListView.Center)
-            } else if (root.currentObjectKey === selectedObjectKey) {
-                // Issue #1057：普通节点已不在当前树中，清掉失效 objectKey，
-                // 否则高亮会一直按它过滤而不回落到 routeKey。
-                root.currentObjectKey = ""
-            }
+                      root.currentRouteKey, false, !keepScroll)
+        else
+            reloadRows()
+        if (keepScroll) {
+            // 同一个根目录的被动刷新不把正在浏览的列表拉回选中项。
+            treeList.forceLayout()
+            var maxOffset = Math.max(0, treeList.contentHeight - treeList.height)
+            treeList.contentY = treeList.originY + Math.max(0, Math.min(scrollOffset, maxOffset))
         }
     }
 
-    function syncRoute(rootStarmapId, segmentsJson, routeKey, expandPath) {
+    function syncRoute(rootStarmapId, segmentsJson, routeKey, expandPath, scrollToRoute) {
         var nextRoot = String(rootStarmapId || "")
         root.currentRootStarmapId = nextRoot
         root.currentSegmentsJson = String(segmentsJson || "[]")
@@ -254,7 +263,6 @@ Rectangle {
             var oldKeys = expandedRouteKeys()
             for (var i = 0; i < oldKeys.length; ++i)
                 starmapTreeModel.set_expanded(oldKeys[i], false)
-            root.currentObjectKey = ""
             loadTree(nextRoot, [], true)
         }
         if (expandPath === undefined)
@@ -262,37 +270,27 @@ Rectangle {
         if (expandPath !== false)
             expandModelPath(nextRoot, root.currentSegmentsJson)
         reloadRows()
-        if (root.currentObjectKey !== "") {
-            var objectRow = rowIndexForObjectKey(root.currentObjectKey)
-            if (objectRow >= 0) {
-                treeList.positionViewAtIndex(objectRow, ListView.Center)
-                return
-            }
-            root.currentObjectKey = ""
+        if (scrollToRoute !== false && root.currentRouteKey !== "" && nextRoot !== "") {
+            var row = root.currentObjectKey !== "" ? rowIndexForObjectKey(root.currentObjectKey)
+                                                   : rowIndexForKey(root.currentRouteKey)
+            if (row >= 0)
+                treeList.positionViewAtIndex(row, ListView.Center)
         }
-        if (root.currentRouteKey === "" || nextRoot === "")
-            return
-        var row = rowIndexForKey(root.currentRouteKey)
-        if (row >= 0)
-            treeList.positionViewAtIndex(row, ListView.Center)
     }
 
     function activateRow(model) {
         var info = rowInfoOf(model)
         if (!info)
             return
-        if (info.rowKind === "node") {
-            if (info.objectKey === "" || info.nodeId === "")
+        if (info.rowKind !== "root") {
+            if (info.objectKey === "" || info.objectId === "")
                 return
-            root.currentObjectKey = info.objectKey
             root.objectActivated(info.rootStarmapId, info.routeSegments,
-                                 "node", info.nodeId, info.objectKey)
+                                 info.rowKind, info.objectId, info.objectKey)
             return
         }
         if (info.routeKey === "")
             return
-        root.currentObjectKey = ""
-        root.currentRouteKey = info.routeKey
         root.routeActivated(info.rootStarmapId, info.routeSegments, info.routeKey)
     }
 
@@ -316,6 +314,12 @@ Rectangle {
             starmapTreeModel.set_expanded(key, true)
         }
         reloadRows()
+    }
+
+    function expandKeyboardRow(expanded) {
+        const row = rows[treeList.currentIndex]
+        if (row && row.hasChildren === true && row.expanded !== expanded)
+            ensureExpanded(row)
     }
 
     function collapseDescendants(routeKey) {
@@ -347,7 +351,6 @@ Rectangle {
         root.currentRootStarmapId = nextRoot
         root.currentSegmentsJson = "[]"
         root.currentRouteKey = ""
-        root.currentObjectKey = ""
         root.reload(true)
     }
 
@@ -373,6 +376,8 @@ Rectangle {
 
             ToolButton {
                 icon.name: "view-refresh"
+                icon.source: "qrc:/icons/top-sync.svg"
+                icon.color: Kirigami.Theme.textColor
                 display: AbstractButton.IconOnly
                 onClicked: root.reload()
                 ToolTip.visible: hovered
@@ -381,6 +386,8 @@ Rectangle {
 
             ToolButton {
                 icon.name: "list-add"
+                icon.source: "qrc:/icons/starmap-add.svg"
+                icon.color: Kirigami.Theme.textColor
                 display: AbstractButton.IconOnly
                 onClicked: createMenu.popup()
                 ToolTip.visible: hovered
@@ -416,9 +423,16 @@ Rectangle {
             clip: true
             model: root.rows
             spacing: 0
+            activeFocusOnTab: true
+            Accessible.name: qsTr("当前画布目录")
+            Keys.onReturnPressed: root.activateRow(root.rows[currentIndex])
+            Keys.onEnterPressed: root.activateRow(root.rows[currentIndex])
+            Keys.onRightPressed: root.expandKeyboardRow(true)
+            Keys.onLeftPressed: root.expandKeyboardRow(false)
 
             delegate: StarMapTreeRow {
                 width: treeList.width
+                keyboardCurrent: treeList.activeFocus && ListView.isCurrentItem
                 selected: root.currentObjectKey !== ""
                     ? String(modelData.objectKey || "") === root.currentObjectKey
                     : (String(modelData.rowKind || "") !== "node"
@@ -458,6 +472,12 @@ Rectangle {
 
     Menu {
         id: rowMenu
+
+        MenuItem {
+            text: qsTr("加入素材库")
+            enabled: root.contextRow !== null && root.contextRow.assetId !== ""
+            onTriggered: root.saveToLibraryRequested(root.contextRow)
+        }
 
         MenuItem {
             text: qsTr("重命名")

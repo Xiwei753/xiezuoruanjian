@@ -54,20 +54,16 @@ const EMBED: &str = "qml/StarMapEmbed.qml";
 #[test]
 fn selection_controller_file_exists_with_three_methods() {
     let src = read_src(CONTROLLER_QML);
-    // 三个核心方法
+    // 身份只能一次提交；分开写入会短暂选中错误对象。
     let select = function_window(&src, "function select(", 300);
     assert!(
-        select.contains("scenePathKey = pathKey")
-            && select.contains("kind = nextKind")
-            && select.contains("itemId = nextItemId"),
-        "select 必须设置 scenePathKey/kind/itemId 三元组，实际窗口:\n{select}"
+        select.contains("_identity = { scenePathKey: pathKey, kind: nextKind, itemId: nextItemId }"),
+        "select 必须一次替换完整选中身份，实际窗口:\n{select}"
     );
     let clear = function_window(&src, "function clear()", 200);
     assert!(
-        clear.contains("scenePathKey = \"\"")
-            && clear.contains("kind = \"\"")
-            && clear.contains("itemId = \"\""),
-        "clear 必须清空 scenePathKey/kind/itemId，实际窗口:\n{clear}"
+        clear.contains("select(\"\", \"\", \"\")"),
+        "clear 必须一次清空完整选中身份，实际窗口:\n{clear}"
     );
     let matches = function_window(&src, "function matches(", 300);
     assert!(
@@ -76,12 +72,12 @@ fn selection_controller_file_exists_with_three_methods() {
             && matches.contains("itemId === nextItemId"),
         "matches 必须比较 scenePathKey/kind/itemId 三元组，实际窗口:\n{matches}"
     );
-    // 三个 property
+    // 查询字段是从同一快照派生的只读属性。
     assert!(
-        src.contains("property string scenePathKey:")
-            && src.contains("property string kind:")
-            && src.contains("property string itemId:"),
-        "StarMapSelectionController 必须有 scenePathKey/kind/itemId 三个 property"
+        src.contains("readonly property string scenePathKey: identity.scenePathKey")
+            && src.contains("readonly property string kind: identity.kind")
+            && src.contains("readonly property string itemId: identity.itemId"),
+        "必须从同一个选中身份快照派生字段"
     );
 }
 

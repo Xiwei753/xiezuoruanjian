@@ -477,7 +477,7 @@ pub(super) fn revision_conflict(
     expected: u64,
     actual: u64,
 ) -> crate::error::Error {
-    crate::error::Error::Other(format!(
+    crate::error::Error::StarMapRevisionConflict(format!(
         "{target} revision conflict for '{object_id}': expected {expected}, actual {actual}"
     ))
 }

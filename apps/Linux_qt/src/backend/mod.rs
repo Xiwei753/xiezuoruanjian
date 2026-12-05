@@ -79,8 +79,6 @@ pub(crate) struct DomainSnapshot {
     pub setting_desktop_sidebar_width: f64,
     pub setting_desktop_tool_pane_width: f64,
     pub setting_desktop_editor_width: f64,
-    pub setting_diagnostics_enabled: bool,
-    pub setting_diagnostics_verbose: bool,
     pub system_is_dark: bool,
     pub appearance_mode: String,
     pub selected_builtin_theme_id: String,
@@ -118,8 +116,6 @@ impl Default for DomainSnapshot {
             setting_desktop_sidebar_width: 240.0,
             setting_desktop_tool_pane_width: 240.0,
             setting_desktop_editor_width: 0.0,
-            setting_diagnostics_enabled: true,
-            setting_diagnostics_verbose: true,
             system_is_dark: false,
             appearance_mode: "system".to_string(),
             selected_builtin_theme_id: String::new(),
@@ -278,8 +274,6 @@ impl BackendRuntime {
         let app = std::rc::Rc::new(std::cell::RefCell::new(AppBackend::default()));
         {
             let mut r = app.borrow_mut();
-            r.current_setting_diagnostics_enabled = true;
-            r.current_setting_diagnostics_verbose = true;
             // Issue #756: 协同动画默认 true，与 Core
             // default_editor_coordinated_text_cursor_animation_enabled() 一致。
             // #[derive(Default)] 给 bool 设 false，这里手动校正。

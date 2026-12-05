@@ -638,7 +638,6 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/CardCollectionPage.qml");
     // Issue #827：作品卡与「+」卡都是作品网格成员，一起纳入重编译列表。
     println!("cargo:rerun-if-changed=qml/ProjectCard.qml");
-    println!("cargo:rerun-if-changed=qml/CreateProjectCard.qml");
     println!("cargo:rerun-if-changed=qml/ProjectHomePage.qml");
     println!("cargo:rerun-if-changed=qml/StatCard.qml");
     // Issue #946：统计页 Explorer 主体组件，与 StatsPreviewPage 同批重编译。
@@ -667,6 +666,13 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-changed=resources/icons/sujian.svg");
+    println!("cargo:rerun-if-changed=resources/icons/top-search.svg");
+    println!("cargo:rerun-if-changed=resources/icons/top-settings.svg");
+    println!("cargo:rerun-if-changed=resources/icons/top-sync.svg");
+    println!("cargo:rerun-if-changed=resources/icons/starmap-add.svg");
+    println!("cargo:rerun-if-changed=resources/icons/starmap-close.svg");
+    println!("cargo:rerun-if-changed=resources/icons/starmap-chevron-left.svg");
+    println!("cargo:rerun-if-changed=resources/icons/starmap-chevron-right.svg");
     // i18n translation files
     if let Ok(entries) = fs::read_dir("i18n") {
         for entry in entries.flatten() {

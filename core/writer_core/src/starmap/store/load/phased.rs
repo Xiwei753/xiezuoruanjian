@@ -43,7 +43,19 @@ pub(in crate::starmap) fn load_current_graph_meta(
         }
     }
 
-    let content = std::fs::read_to_string(path)?;
+    read_current_graph_meta(path, expected_starmap_id)
+}
+
+/// 仅校验并读取现行格式；显示标题时不触发旧图迁移。
+pub(in crate::starmap) fn read_current_graph_meta(
+    path: &Path,
+    expected_starmap_id: &str,
+) -> Result<Option<GraphMeta>> {
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
     let value: serde_json::Value = serde_json::from_str(&content)?;
 
     let schema_version_str = value

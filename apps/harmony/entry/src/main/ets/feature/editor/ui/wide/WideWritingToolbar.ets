@@ -18,9 +18,6 @@ import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 
 const TOOLBAR_EDGE_PADDING_VP: number = 16
 const TOOLBAR_ICON_SIZE_VP: number = 36
-const FONT_SIZE_STEP_PT: number = 1
-const FONT_SIZE_MIN_PT: number = 10
-const FONT_SIZE_MAX_PT: number = 72
 const LINE_SPACING_STEP: number = 0.25
 const LINE_SPACING_MIN: number = 1
 const LINE_SPACING_MAX: number = 3
@@ -28,14 +25,11 @@ const LINE_SPACING_MAX: number = 3
 @ComponentV2
 export struct WideWritingToolbar {
   @Param headerActions: ActionSlot[] = []
-  /** Core 设置里的真实字号（pt），由 WritingScreen 的编辑中草稿传入。 */
-  @Param fontSizePt: number = 0
   /** Core 设置里的真实行距倍率。 */
   @Param lineSpacing: number = 0
   @Param onBack: () => void = () => {}
   @Param onUndo: () => void = () => {}
   @Param onRedo: () => void = () => {}
-  @Param onFontSizeChange: (value: number) => void = () => {}
   @Param onLineSpacingChange: (value: number) => void = () => {}
   @Param onHeaderAction: (role: ActionRole) => void = () => {}
   /** Issue #1017：轻量校对入口和建议数量；具体面板由 WritingScreen 的 sheet 承载。 */
@@ -50,10 +44,6 @@ export struct WideWritingToolbar {
       return '校对中'
     }
     return this.proofingSuggestionCount > 0 ? `校对 ${this.proofingSuggestionCount}` : '校对'
-  }
-
-  private clampFontSize(value: number): number {
-    return Math.min(FONT_SIZE_MAX_PT, Math.max(FONT_SIZE_MIN_PT, Math.round(value)))
   }
 
   private clampLineSpacing(value: number): number {
@@ -242,18 +232,9 @@ export struct WideWritingToolbar {
         }
         .alignItems(VerticalAlign.Center)
 
-        // ── 中：字体 / 段落 / 替换 ──
+        // ── 中：段落 / 替换 ──
         Row() {
-          if (this.fontSizePt > 0) {
-            this.Stepper('字体',
-              `${Math.round(this.fontSizePt)}pt`,
-              (): void => {
-                this.onFontSizeChange(this.clampFontSize(this.fontSizePt - FONT_SIZE_STEP_PT))
-              },
-              (): void => {
-                this.onFontSizeChange(this.clampFontSize(this.fontSizePt + FONT_SIZE_STEP_PT))
-              })
-
+          if (this.lineSpacing > 0) {
             this.Stepper('段落',
               `${this.lineSpacing.toFixed(2)}x`,
               (): void => {

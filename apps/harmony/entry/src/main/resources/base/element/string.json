@@ -434,7 +434,7 @@
     },
     {
       "name": "font_size",
-      "value": "字体大小"
+      "value": "正文字号"
     },
     {
       "name": "line_spacing_multiplier",

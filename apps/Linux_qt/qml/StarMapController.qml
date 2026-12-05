@@ -54,6 +54,11 @@ QtObject {
         }
     }
 
+    function coverCounts(starmapId) {
+        var res = appController.parseJson(starmapApi().starmap_cover_counts_json(starmapId), "");
+        return res && res.success ? res.data : null;
+    }
+
     function renameStarmap(starmapId, title) {
         var api = starmapApi();
         if (!api || !appController || !starmapId || !title) return false;

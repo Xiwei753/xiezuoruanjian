@@ -1,0 +1,170 @@
+// Portrait cover used by the Works and Star Map shelves.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Shapes
+import org.kde.kirigami as Kirigami
+
+Rectangle {
+    id: root
+    property string title
+    property string subtitle
+    property string caption
+    property string metric
+    property string updatedAt
+    property string secondaryAction
+    property bool dropActive: false
+
+    signal activated()
+    signal menuRequested()
+    signal secondaryActionRequested()
+
+    readonly property int inset: Kirigami.Units.largeSpacing
+    readonly property int foldSize: 18
+    readonly property int actionSize: 40
+    readonly property real bodySize: Math.max(10, Kirigami.Theme.defaultFont.pointSize) + 1
+    readonly property color accent: pointer.containsMouse || activeFocus || dropActive
+                                     ? Kirigami.Theme.focusColor
+                                     : Kirigami.Theme.disabledTextColor
+
+    radius: Kirigami.Units.cornerRadius
+    color: pointer.containsMouse ? Kirigami.Theme.activeBackgroundColor : Kirigami.Theme.alternateBackgroundColor
+    border.color: accent
+    border.width: dropActive ? 2 : 1
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: title
+    Accessible.onPressAction: root.activated()
+
+    Keys.onReturnPressed: root.activated()
+    Keys.onSpacePressed: root.activated()
+    Keys.onMenuPressed: root.menuRequested()
+
+    MouseArea {
+        id: pointer
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: function(mouse) {
+            if (mouse.button === Qt.LeftButton) root.activated()
+            else root.menuRequested()
+        }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: root.inset
+        spacing: Kirigami.Units.smallSpacing
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.rightMargin: root.foldSize / 2
+            spacing: Kirigami.Units.smallSpacing
+
+            Label {
+                Layout.fillWidth: true
+                text: root.title
+                color: Kirigami.Theme.textColor
+                font.pointSize: root.bodySize + 1
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+                maximumLineCount: 2
+                wrapMode: Text.Wrap
+            }
+
+            ToolButton {
+                Layout.preferredWidth: root.actionSize
+                Layout.preferredHeight: root.actionSize
+                text: "⋯"
+                font.pointSize: root.bodySize + 2
+                Accessible.name: qsTr("更多操作")
+                ToolTip.text: qsTr("更多操作")
+                ToolTip.visible: hovered
+                onClicked: root.menuRequested()
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.rightMargin: root.foldSize / 2
+            implicitHeight: 1
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: root.subtitle
+            color: Kirigami.Theme.textColor
+            font.pointSize: root.bodySize
+            elide: Text.ElideRight
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: root.caption
+            color: Kirigami.Theme.textColor
+            font.pointSize: root.bodySize
+            elide: Text.ElideRight
+        }
+
+        Item { Layout.fillHeight: true }
+
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            horizontalAlignment: Text.AlignRight
+            text: root.metric
+            color: Kirigami.Theme.textColor
+            font.pointSize: root.bodySize + 1
+            font.weight: Font.Medium
+            elide: Text.ElideRight
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: root.updatedAt
+            color: Kirigami.Theme.textColor
+            font.pointSize: root.bodySize
+            elide: Text.ElideRight
+        }
+
+        ToolButton {
+            Layout.fillWidth: true
+            Layout.preferredHeight: root.actionSize
+            visible: root.secondaryAction !== ""
+            text: root.secondaryAction
+            font.pointSize: root.bodySize
+            onClicked: root.secondaryActionRequested()
+        }
+    }
+
+    Shape {
+        width: root.foldSize
+        height: root.foldSize
+        anchors.top: parent.top
+        anchors.right: parent.right
+
+        ShapePath {
+            strokeWidth: 0
+            fillColor: root.accent
+            startX: 0
+            startY: 0
+            PathLine { x: root.foldSize; y: 0 }
+            PathLine { x: root.foldSize; y: root.foldSize }
+            PathLine { x: 0; y: 0 }
+        }
+    }
+
+    function formatDate(iso) {
+        if (!iso) return ""
+        const date = new Date(iso)
+        if (isNaN(date.getTime())) return ""
+        const day = String(date.getFullYear()).slice(-2) + "/" + (date.getMonth() + 1) + "/" + date.getDate()
+        return day + " " + String(date.getHours()).padStart(2, "0")
+                  + ":" + String(date.getMinutes()).padStart(2, "0")
+    }
+}

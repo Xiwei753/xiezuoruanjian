@@ -7,7 +7,7 @@
 // 约束：
 //   - 纯展示层，业务逻辑通过 StarMapController 委托给后端
 //   - 保留原有属性和信号，供其他 QML 文件引用
-//   - 使用 DesignTokens 统一样式
+//   - 与作品页共用封面网格、卡片与新建入口
 // =============================================================================
 
 import QtQuick
@@ -48,8 +48,6 @@ Rectangle {
     // 刷新星图列表：通过 StarMapController 拉取后端数据
     function refreshStarmaps() {
         if (!starMapController) return
-        // Issue #798: 直接用真实星图对象列表驱动 GridView，
-        // 不再维护 ListModel + __idx 双模型。
         root.starmaps = starMapController.listStarmaps() || []
     }
 
@@ -57,68 +55,43 @@ Rectangle {
     onVisibleChanged: if (visible) refreshStarmaps()
     onStarMapControllerChanged: refreshStarmaps()
 
-    HubPageFrame {
-        id: pageFrame
+    HubCoverShelf {
+        id: shelf
         anchors.fill: parent
-        dt: root.dt
 
-        // 顶部 header：标题 + 新建星图按钮
-        // Issue #796 评论 5886483653: 删除一级星图页自己的"← 返回"按钮。
-        // 它已经在 Hub 的一级 Tab 里，当前 root.visible=false 只会把自己藏掉，属于错误路由。
-        headerData: RowLayout {
-            spacing: Kirigami.Units.largeSpacing
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+        // The create cover occupies a regular cell, even on an empty shelf.
+        model: root.starmaps.concat([null])
 
-            Kirigami.Heading {
-                level: 2
-                text: qsTr("星图")
-                color: Kirigami.Theme.textColor
-                Layout.alignment: Qt.AlignVCenter
-            }
+        delegate: Loader {
+            id: cardLoader
+            required property var modelData
+            width: shelf.cardWidth
+            height: shelf.cardHeight
+            sourceComponent: modelData === null ? createCover : mapCover
 
-            Item { Layout.fillWidth: true }
-
-            Button {
-                text: qsTr("新建星图")
-                icon.name: "list-add"
-                highlighted: true
-                onClicked: {
-                    createDialog.starmapTitle = ""
-                    createDialog.open()
+            Component {
+                id: createCover
+                HubCreateCard {
+                    title: qsTr("新建星图")
+                    onClicked: {
+                        createDialog.starmapTitle = ""
+                        createDialog.open()
+                    }
                 }
             }
-        }
 
-        // 内容区：响应式卡片网格
-        contentData: HubContentGrid {
-            dt: root.dt
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            dataModel: root.starmaps
-            cardHeight: 180
-            minCardWidth: 260
-            emptyTitle: qsTr("暂无星图")
-            emptySubtitle: qsTr("点击「新建星图」开始构建")
-
-            delegate: Item {
-                id: cardWrapper
-                // Issue #798: Qt 6.11 GridView 显式 required property 模型契约。
-                required property var modelData
-                required property int index
-                width: GridView.view.gridRoot.cardWidth
-                height: GridView.view.gridRoot.cardHeight
+            Component {
+                id: mapCover
 
                 StarMapCard {
-                    id: card
-                    anchors.fill: parent
-                    dt: root.dt
-                    starmapData: cardWrapper.modelData || ({})
+                    id: cover
+                    starmapData: cardLoader.modelData
+                    starMapController: root.starMapController
                     dropActive: dropArea.dropAllowed
                     onClicked: function(smId, smTitle) {
                         root.openStarmap(smId, smTitle)
                     }
-                    onMenuRequested: function(smId, smTitle) {
+                    onContextRequested: function(smId, smTitle) {
                         starmapContextMenu.starmapId = smId
                         starmapContextMenu.starmapTitle = smTitle
                         starmapContextMenu.popup()
@@ -126,30 +99,28 @@ Rectangle {
                     onProofRequested: function(smId, smTitle) {
                         starMapProofDialog.openFor(smId)
                     }
-                }
 
-                DropArea {
-                    id: dropArea
-                    anchors.fill: parent
-                    keys: ["application/x-sujian-starmap-id"]
-                    property bool dropAllowed: false
+                    DropArea {
+                        id: dropArea
+                        anchors.fill: parent
+                        keys: ["application/x-sujian-starmap-id"]
+                        property bool dropAllowed: false
 
-                    onEntered: function(drag) {
-                        var sourceId = root.draggedStarmapId(drag)
-                        var hostId = String(cardWrapper.modelData.starmapId || "")
-                        dropAllowed = sourceId !== "" && hostId !== "" && sourceId !== hostId
-                        if (dropAllowed)
-                            drag.accept(Qt.MoveAction)
-                    }
-                    onExited: dropAllowed = false
-                    onDropped: function(drop) {
-                        var sourceId = root.draggedStarmapId(drop)
-                        var hostId = String(cardWrapper.modelData.starmapId || "")
-                        dropAllowed = false
-                        if (!sourceId || !hostId || sourceId === hostId)
-                            return
-                        drop.accept(Qt.MoveAction)
-                        root.dropStarmap(sourceId, hostId)
+                        onEntered: function(drag) {
+                            var sourceId = root.draggedStarmapId(drag)
+                            dropAllowed = sourceId !== "" && sourceId !== cover.starmapId
+                            if (dropAllowed)
+                                drag.accept(Qt.MoveAction)
+                        }
+                        onExited: dropAllowed = false
+                        onDropped: function(drop) {
+                            var sourceId = root.draggedStarmapId(drop)
+                            dropAllowed = false
+                            if (!sourceId || sourceId === cover.starmapId)
+                                return
+                            drop.accept(Qt.MoveAction)
+                            root.dropStarmap(sourceId, cover.starmapId)
+                        }
                     }
                 }
             }

@@ -23,7 +23,7 @@
 // =============================================================================
 
 use writer_core::api::types::{
-    StarMapEdgeDto, StarMapEdgeKindDto, StarMapEdgePatchDto, StarMapEmbedDto, StarMapEmbedPatchDto,
+    StarMapConnectionInfoDto, StarMapEdgeDto, StarMapEdgeKindDto, StarMapEdgePatchDto, StarMapEmbedDto, StarMapEmbedPatchDto,
     StarMapEmbedPatchInputDto, StarMapLinkDto, StarMapLinkPatchDto, StarMapLinkPatchInputDto,
     StarMapNavigationRouteDto, StarMapNodeContentDto, StarMapNodeDto, StarMapNodeKindDto,
     StarMapNodePatchDto, StarMapPathSegmentDto, StarMapPointDto, StarMapProvenanceDto,
@@ -81,8 +81,16 @@ pub fn list_starmaps(api: &WriterCoreApi) -> String {
     envelope(api.list_starmaps())
 }
 
+pub fn starmap_cover_counts(api: &WriterCoreApi, starmap_id: &str) -> String {
+    envelope(api.starmap_cover_counts(starmap_id))
+}
+
 pub fn list_starmap_library(api: &WriterCoreApi, scope_json: &str) -> String {
-    envelope_json(api.list_starmap_library_json(scope_json))
+    envelope_json(api.list_starmap_library_for_reuse_json(scope_json))
+}
+
+pub fn show_starmap_library_asset(api: &WriterCoreApi, target_json: &str) -> String {
+    envelope_json(api.show_starmap_library_asset_json(target_json))
 }
 
 pub fn create_starmap_library_folder(
@@ -303,11 +311,13 @@ pub fn enter_starmap_embed(
         Ok(s) => s,
         Err(e) => return envelope_err_str(&format!("Invalid path segments JSON: {}", e)),
     };
-    envelope(api.enter_starmap_embed(
-        root_starmap_id.to_string(),
-        segments,
-        instance_id.to_string(),
-    ))
+    // Qt 把旧传送门画成子图入口，但这类显示键对应的是节点，不是 Embed 实例。
+    let root = root_starmap_id.to_string();
+    let result = match instance_id.strip_prefix("legacy-portal:") {
+        Some(node_id) => api.enter_starmap_portal(root, segments, node_id.to_string()),
+        None => api.enter_starmap_embed(root, segments, instance_id.to_string()),
+    };
+    envelope(result)
 }
 
 /// 退出当前画布，返回父 `StarMapNavigationRouteDto`（纯路径操作，不访问磁盘）。
@@ -433,6 +443,70 @@ pub fn plan_cross_layer_connection(
 
 pub fn workspace_changes_since(api: &WriterCoreApi, offset: u64) -> String {
     envelope(api.workspace_changes_since(offset))
+}
+
+/// 只投影两个端点都落在当前画布的祖先边；真实边仍保存在原宿主。
+pub fn project_ancestor_starmap_edges(
+    api: &WriterCoreApi,
+    root_starmap_id: &str,
+    segments_json: &str,
+) -> String {
+    let segments: Vec<StarMapPathSegmentDto> = match serde_json::from_str(segments_json) {
+        Ok(segments) => segments,
+        Err(error) => return envelope_err_str(&error.to_string()),
+    };
+    let result = (|| {
+        let location = api.resolve_starmap_navigation(root_starmap_id.to_string(), segments.clone())?;
+        let connections = api.list_starmap_connections(
+            StarMapNavigationRouteDto {
+                root_starmap_id: root_starmap_id.to_string(),
+                segments: segments.clone(),
+            },
+            None,
+        )?;
+        let edges: Vec<_> = connections.into_iter().filter_map(|edge| {
+            local_projection(edge, &segments, &location.traversed_starmap_ids, &location.current_starmap_id)
+        }).collect();
+        let ancestors = &location.traversed_starmap_ids[..segments.len()];
+        Ok(serde_json::json!({ "edges": edges, "ancestors": ancestors }))
+    })();
+    envelope(result)
+}
+
+fn local_projection(
+    edge: StarMapConnectionInfoDto,
+    segments: &[StarMapPathSegmentDto],
+    traversed: &[String],
+    current_id: &str,
+) -> Option<StarMapEdgeDto> {
+    let local = |path: &StarMapTargetPathDto| {
+        let host_depth = segments.len().checked_sub(path.segments.len())?;
+        if host_depth == segments.len()
+            || traversed.get(host_depth)? != &edge.owner_starmap_id
+            || path.starmap_id != edge.owner_starmap_id
+            || path.segments != segments[host_depth..]
+            || !matches!(path.target.kind.as_str(), "node" | "anchor")
+        {
+            return None;
+        }
+        Some(StarMapTargetPathDto {
+            starmap_id: current_id.to_string(),
+            segments: Vec::new(),
+            target: path.target.clone(),
+        })
+    };
+    let from = local(&edge.from)?;
+    let to = local(&edge.to)?;
+    Some(StarMapEdgeDto {
+        id: edge.edge_id,
+        from,
+        to,
+        kind: edge.kind,
+        label: edge.label,
+        payload: None,
+        created_at: 0,
+        updated_at: 0,
+    })
 }
 
 pub fn update_starmap_edge(

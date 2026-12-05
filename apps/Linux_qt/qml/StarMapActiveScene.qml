@@ -45,6 +45,7 @@ Item {
 
     required property var dt
     required property color canvasBackgroundColor
+    property real interactiveWidth: width
     // 当前活动画布 ID：由 Canvas 用 Core 导航路由解析后传入，QML 不自己猜目标 ID。
     required property string starmapId
     // 导航路由身份（日志 / 选中身份用；同一目标图的不同 Embed 入口靠完整 route 区分）。
@@ -53,6 +54,10 @@ Item {
     required property string scenePathKey
     required property var starmapBackendRef
     required property var selectionController
+    readonly property var activeSelection: {
+        var selected = scene.selectionController ? scene.selectionController.identity : null
+        return selected && selected.scenePathKey === scene.scenePathKey ? selected : null
+    }
     required property var interactionController
     // 菜单宿主（根 Canvas）：内联编辑汇总键、长按菜单都回调它。
     property var menuHost: null
@@ -78,10 +83,32 @@ Item {
     property var previewRequestGenerations: ({})
     // key = targetStarmapId，value = 当前在途请求 id；用于丢弃过期结果。
     property var previewRequests: ({})
+    property bool previewSignalsReady: false
 
     // 跨 Scene 共享的图 DTO / revision 缓存（Canvas 持有）。
     property var graphDataCache: null
     property int previewRequestSerial: 0
+
+    // 有些旧关系存放在父图，但两个点都是同一个入口内的节点。
+    // 按入口实例附加给预览；同一目标图的其他入口仍只用自己的共享快照。
+    readonly property var previewInternalEdges: {
+        var byInstance = ({})
+        var edges = graphController.graphData ? graphController.graphData.edges : []
+        for (var i = 0; i < edges.length; ++i) {
+            var edge = edges[i]
+            var from = edge.from, to = edge.to
+            if (from.starmapId !== starmapId || to.starmapId !== starmapId
+                    || from.segments.length !== 1 || to.segments.length !== 1
+                    || !from.target.nodeId || !to.target.nodeId)
+                continue
+            var instanceId = StarMapPathPlanner.uiInstanceIdOfSegment(from.segments[0])
+            if (!instanceId || instanceId !== StarMapPathPlanner.uiInstanceIdOfSegment(to.segments[0]))
+                continue
+            if (!byInstance[instanceId]) byInstance[instanceId] = []
+            byInstance[instanceId].push({ fromId: from.target.nodeId, toId: to.target.nodeId })
+        }
+        return byInstance
+    }
 
     // ── Issue #949：过渡的显示层开关（不参与命中 / 业务状态）──
     // 进场的圆内仍使用固定概览圆点；出场才从完整卡片收成同样大小的点。
@@ -222,9 +249,12 @@ Item {
     StarMapGraphController {
         id: graphController
         starmapId: scene.starmapId
+        rootStarmapId: scene.rootStarmapId
+        pathSegments: scene.pathSegments
         starmapBackendRef: scene.starmapBackendRef
         pathKey: scene.scenePathKey
         graphDataCache: scene.graphDataCache
+        observeWorkspaceChanges: scene.interactive
         selectionController: scene.selectionController
         onGraphChanged: {
             // Issue #1029：图变更只刷新编辑会话；边几何由 loadGraph / 提交路径
@@ -233,7 +263,11 @@ Item {
             // Issue #1032：只补充缺失 / 新增入口的预览；已有快照不随缩放重建。
             scene.syncPreviewTargets(false)
         }
-        onWorkspaceActivity: function(events) { scene.invalidatePreviewTargets(events) }
+        onWorkspaceActivity: function(events, structureEvents) {
+            scene.invalidatePreviewTargets(events)
+            if (structureEvents.length > 0)
+                scene.routeStructureActivity(structureEvents)
+        }
         onStructureChanged: scene.structureChanged()
         onSelectionCleared: scene.selectionCleared()
         onNodeSelected: function(node) { scene.nodeSelected(node) }
@@ -247,10 +281,13 @@ Item {
 
     // 切换活动画布时显式落 id/pathKey 再加载：不能只依赖绑定求值顺序，
     // 否则 change handler 可能在绑定更新前先跑，读到上一张画布的图。
-    function reloadActiveGraph() {
+    function reloadActiveGraph(force) {
+        // 延迟刷新执行前，这一层画布的图控制器可能已随退出被卸载。
+        if (!graphController || typeof graphController.loadGraph !== "function")
+            return
         graphController.starmapId = scene.starmapId
         graphController.pathKey = scene.scenePathKey
-        graphController.loadGraph()
+        graphController.loadGraph(force)
     }
 
     onStarmapIdChanged: {
@@ -262,12 +299,20 @@ Item {
     }
     onScenePathKeyChanged: {
         graphController.pathKey = scene.scenePathKey
+        // 同一个子图也可以从另一个入口进入，图 ID 不变但命中缓存已换键。
+        Qt.callLater(reloadActiveGraph)
     }
     property double _sceneCreatedAtMs: Date.now()
     Component.onCompleted: {
         // 保证测量器先就位，首帧加载就按真实排版建图级快照。
         graphController.textMeasurer = nodeMeasurer
         reloadActiveGraph()
+        // 异步 Loader 可能在子对象完成前让出事件循环。等预览信号接线
+        // 完成后再首次发请求，避免快回包丢失、入口永久停在“预览尚未就绪”。
+        Qt.callLater(function() {
+            scene.previewSignalsReady = true
+            scene.syncPreviewTargets(false)
+        })
         console.debug("[starmap-perf] scene=" + starmapId
                       + " createMs=" + (Date.now() - _sceneCreatedAtMs)
                       + " graphLoadMs=" + graphController.lastGraphLoadMs
@@ -285,6 +330,7 @@ Item {
     signal edgeSelected(var edge)
     // 节点/嵌入已成功落盘的结构或标题变化，供 Workspace 刷新导航树。
     signal structureChanged()
+    signal routeStructureActivity(var events)
 
     // ── Issue #984：场景级唯一内联编辑会话 ──
     // 草稿只在这里保存一份；delegate 只负责显示和发出“编辑此节点”的意图。
@@ -295,8 +341,8 @@ Item {
     property string editingBodyDraft: ""
     property string editingError: ""
     property bool editingSaving: false
-    // Issue #989：打开编辑时的节点快照。稳定编辑器不能因为一次模型查询
-    // 短暂返回 null 就静默隐藏；节点真正删除由 ensureEditingNodeExists() 收尾。
+    // Issue #989：打开编辑时的节点快照。外部刷新不能清掉已有输入；
+    // 节点被删除后，有内容变化的草稿可以留在编辑器内复制。
     property var editingNodeSnapshot: null
     // 打开编辑时的稳定 world 锚点。编辑器矩形永远由这份 world 矩形现投影，
     // 不读取 delegate 的瞬时屏幕位置；展开 / 收起共用同一事实。
@@ -305,6 +351,8 @@ Item {
     property int editingGestureId: 0
     property string editingGestureButton: ""
     readonly property bool hasActiveNodeEdit: editingNodeId !== ""
+    readonly property bool editingNodeMissing: hasActiveNodeEdit && ready
+        && !graphController.graphData.nodes.some(node => node.id === editingNodeId)
     readonly property string inlineEditingKey:
         editingNodeId !== "" ? scenePathKey + "/node_" + editingNodeId : ""
 
@@ -334,14 +382,13 @@ Item {
         if (editing) {
             beginInlineEdit(nodeId)
         } else if (editingNodeId === nodeId) {
-            editOverlay.closeEdit(false)
+            editOverlay.closeEdit()
         }
     }
 
-    // 正在编辑的节点从图里消失（删除 / 外部刷新）时，先结束会话，
-    // 不能让稳定编辑器挂着已不存在的节点。
+    // 没有尚未保存的输入才能随外部删除关掉；有草稿就保留原编辑器供复制。
     function ensureEditingNodeExists() {
-        if (editingNodeId !== "" && !graphController.getNode(editingNodeId))
+        if (editingNodeMissing && !editOverlay.hasDraftChanges)
             finishActiveNodeEdit()
     }
 
@@ -451,6 +498,8 @@ Item {
             return null
         return { x: item.x + item.width / 2, y: item.y + item.height / 2 }
     }
+    readonly property real embedSpawnRadius: graphController._embedDiameter / 2
+
     function itemSceneRect(kind, id) {
         var item = itemOf(kind, id)
         if (!item)
@@ -468,21 +517,21 @@ Item {
             finishActiveNodeEdit()
         graphController.deleteNode(nodeId)
     }
-    function updateEdgeLabel(edgeId, label) { graphController.updateEdge(edgeId, { label: label }) }
+    function labelEditSnapshot(kind, id) { return graphController.labelEditSnapshot(kind, id) }
+    function updateEdgeLabel(edgeId, patch) { graphController.updateEdge(edgeId, patch) }
     function deleteEdge(edgeId) { graphController.deleteEdge(edgeId) }
-    function updateEmbedLabel(instanceId, label) { graphController.updateEmbed(instanceId, { label: label }) }
+    function updateEmbedLabel(instanceId, patch) { graphController.updateEmbed(instanceId, patch) }
     function deleteEmbed(instanceId) { graphController.deleteEmbed(instanceId) }
     // Issue #984：普通节点名称 + 正文统一保存入口。
     // title === null 表示只改正文；body === null 表示只改名称或引用类型
     // （引用类型不写 content，绝不把 chapterRef/entityRef 改写成 inline）。
     // 返回 graphController 的 { success, message }，编辑层据此决定是否退出编辑。
-    function commitNodeEdit(nodeId, title, body) {
-        var patch = {}
+    function commitNodeEdit(node, title, body) {
+        var patch = { expectedDefinitionRevision: node.definitionRevision }
         if (title !== null && title !== undefined)
             patch.title = title
         if (body !== null && body !== undefined) {
-            var node = graphController.getNode(nodeId)
-            var summary = node && node.content && node.content.summary !== undefined
+            var summary = node.content && node.content.summary !== undefined
                     ? node.content.summary : null
             patch.content = {
                 type: "inline",
@@ -491,7 +540,7 @@ Item {
                 body: body
             }
         }
-        return graphController.updateNode(nodeId, patch)
+        return graphController.updateNode(node.id, patch)
     }
 
     // 切换画布前由 Canvas 调用：有未提交编辑时先尝试保存。
@@ -539,7 +588,7 @@ Item {
     function cancelActiveNodeEdit() {
         if (editingNodeId === "")
             return false
-        editOverlay.closeEdit(false)
+        editOverlay.closeEdit()
         return true
     }
 
@@ -551,19 +600,6 @@ Item {
         if (!r || r.width <= 0 || r.height <= 0)
             return null
         return { x: r.x, y: r.y, width: r.width, height: r.height }
-    }
-
-    // Repeater.itemAt() 的静态类型是 QQuickItem（qmllint 会把这些 delegate 属性
-    // 报成 missing-property，属静态分析的已知误报），运行时取的是真实 delegate。
-    // 编辑框锚点来自打开会话时保存的 world 矩形，不再读取 delegate 的瞬时
-    // mapToItem 结果；delegate 仍只负责显示与普通命中。
-    function embedItemOf(instanceId) {
-        for (var i = 0; i < embedRepeater.count; i++) {
-            var it = embedRepeater.itemAt(i)
-            if (it && it.instanceId === instanceId)
-                return it
-        }
-        return null
     }
 
     // 场景级唯一编辑入口（右键菜单"编辑" / Router 双击）。
@@ -586,10 +622,17 @@ Item {
             return false
         editingGestureId = gestureId !== undefined ? gestureId : 0
         editingGestureButton = button !== undefined ? button : ""
-        editingNodeId = nodeId
-        editingNodeSnapshot = node
         editingTitleDraft = node.title || ""
         editingBodyDraft = StarMapNodeMetrics.bodyOf(node)
+        // ListModel.get() 的行会随外部刷新变化，草稿的比较基础要独立保存。
+        editingNodeSnapshot = {
+            title: editingTitleDraft,
+            content: {
+                type: StarMapNodeMetrics.contentTypeOf(node),
+                body: editingBodyDraft
+            }
+        }
+        editingNodeId = nodeId
         editingError = ""
         editingSaving = false
         editingAnchorWorldRect = {
@@ -661,7 +704,7 @@ Item {
     }
 
     function syncPreviewTargets(force) {
-        if (!starmapBackendRef)
+        if (!previewSignalsReady || !starmapBackendRef)
             return
         var targets = previewTargetIds()
         for (var i = 0; i < targets.length; i++) {
@@ -797,21 +840,9 @@ Item {
         var m = graphController.getEmbed(instanceId)
         if (!m)
             return null
-        var d = embedItemOf(instanceId)
-        var loaded = d ? d.childLoaded === true : false
-        var bounds = d ? d.childBounds : null
-        var fitScale = d ? d.childFitScale : 0
-        // 预览被视口裁掉或尚未实例化时，从目标图数据补齐同一份几何事实。
-        if (!bounds || !(fitScale > 0)) {
-            var facts = _childEntryFacts(
-                        m.targetStarmapId,
-                        Math.min(m.width, m.height) * _safeZoom)
-            loaded = loaded || facts.loaded
-            if (!bounds)
-                bounds = facts.bounds
-            if (!(fitScale > 0))
-                fitScale = facts.fitScale
-        }
+        // 刷新时可以继续画旧概览；进入动画只能用未失效的几何。
+        var facts = _childEntryFacts(m.targetStarmapId,
+                                     Math.min(m.width, m.height) * _safeZoom)
         return {
             instanceId: instanceId,
             targetStarmapId: m.targetStarmapId,
@@ -819,9 +850,9 @@ Item {
             height: m.height,
             centerX: m.x + m.width / 2,
             centerY: m.y + m.height / 2,
-            loaded: loaded,
-            bounds: bounds,
-            fitScale: fitScale
+            loaded: facts.loaded,
+            bounds: facts.bounds,
+            fitScale: facts.fitScale
         }
     }
 
@@ -958,6 +989,14 @@ Item {
         return graphController.computeProspectiveEdgeRender(plan.from, plan.to)
     }
 
+    // 拖动抓取会把侧栏中的指针坐标继续送给画布；这些位置不能命中被裁掉的节点。
+    function connectTargetAtWorld(wx, wy) {
+        var sx = worldToScreenX(wx)
+        var sy = worldToScreenY(wy)
+        return sx >= 0 && sx < interactiveWidth && sy >= 0 && sy < height
+                ? hitTargetAtWorld(wx, wy) : null
+    }
+
     // connect 预览线与正式边共用同一套几何真相（Core edge render）。
     function refreshConnectPreview() {
         var ic = interactionController
@@ -966,7 +1005,7 @@ Item {
         ic.connectPreviewEndX = ic.connectMouseX
         ic.connectPreviewEndY = ic.connectMouseY
 
-        var hit = hitTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
+        var hit = connectTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
         if (hit && (hit.kind === "node" || hit.kind === "embed")) {
             var plan = planCrossLayerConnection(ic.connectFromPath, hit.targetPath)
             if (_planHostIsCurrent(plan)) {
@@ -1041,6 +1080,8 @@ Item {
             return false
         var delta = qtSceneDeltaToWorld(dxQtScene, dyQtScene)
         ic.updateMove(ic.moveX + delta.x, ic.moveY + delta.y)
+        // 等两个坐标都写完，再用同一份拖动位置更新连线。
+        refreshEdges()
         return true
     }
 
@@ -1089,7 +1130,7 @@ Item {
         var fromKind = ic.connectFromKind
         var fromId = ic.connectFromId
         var fromPath = ic.connectFromPath
-        var hit = hitTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
+        var hit = connectTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
         var toPath = null
         var success = false
         var cancelled = true
@@ -1275,9 +1316,11 @@ Item {
 
     Connections {
         target: scene.interactionController
-        function onMoveXChanged() { if (scene.currentMoveOverride()) scene.refreshEdges() }
-        function onMoveYChanged() { if (scene.currentMoveOverride()) scene.refreshEdges() }
-        function onPointerModeChanged() { scene.refreshAllEdges() }
+        function onPointerModeChanged() {
+            if (scene.interactionController.pointerMode !== "move"
+                    && graphController.edgeRendersFromDrag)
+                scene.refreshAllEdges()
+        }
     }
 
     // Issue #1032：后台预览快照完成 / 失败都回到 GUI 线程；快照只按目标图
@@ -1369,10 +1412,8 @@ Item {
         visible: !scene.viewportCoveredByCard
         z: 0
         edgesJson: graphController.edgeRendersJson
-        selectedEdgeId: scene.selectionController
-                && scene.selectionController.scenePathKey === scene.scenePathKey
-                && scene.selectionController.kind === "edge"
-                ? scene.selectionController.itemId : ""
+        selectedEdgeId: scene.activeSelection && scene.activeSelection.kind === "edge"
+                ? scene.activeSelection.itemId : ""
         zoomLevel: scene.zoomLevel
         panX: scene.panX
         panY: scene.panY
@@ -1459,12 +1500,9 @@ Item {
         z: 1
         nodesJson: graphController.objectNodesJson
         embedsJson: graphController.objectEmbedsJson
-        selectedKind: !scene.overviewDotsOnly && scene.selectionController
-                && scene.selectionController.scenePathKey === scene.scenePathKey
-                ? scene.selectionController.kind : ""
-        selectedId: scene.selectionController
-                && scene.selectionController.scenePathKey === scene.scenePathKey
-                ? scene.selectionController.itemId : ""
+        selectedKind: !scene.overviewDotsOnly && scene.activeSelection
+                ? scene.activeSelection.kind : ""
+        selectedId: scene.activeSelection ? scene.activeSelection.itemId : ""
         editingKind: scene.editingNodeId !== "" || editOverlay._closingSnapshot
                 ? "node" : ""
         editingId: scene.editingNodeId !== ""
@@ -1717,6 +1755,7 @@ Item {
                     : false
             starmapBackendRef: scene.starmapBackendRef
             previewSnapshot: scene.previewSnapshots[embedData.targetStarmapId] || null
+            previewInternalEdges: scene.previewInternalEdges[embedData.instanceId] || []
 
             readonly property real screenWidth:
                 _finiteProduct(embedData.width, scene._safeZoom)
@@ -1774,14 +1813,8 @@ Item {
     Rectangle {
         id: editOverlay
 
-        // 优先读当前模型；模型刚刷新时的瞬时 null 由打开会话时的快照兜底，
-        // 保证有效会话不会因为一次查询失败就静默隐藏。
-        readonly property var editingNode: {
-            if (scene.editingNodeId === "")
-                return null
-            return scene.graphController.getNode(scene.editingNodeId)
-                    || scene.editingNodeSnapshot
-        }
+        // 草稿编辑范围以打开时为准，外部刷新不切走正文输入框。
+        readonly property var editingNode: scene.editingNodeSnapshot
         readonly property real _margin: 12
         // 节点投影矩形只由“打开会话时的 world 锚点 + 当前相机”计算，不读取
         // delegate 的瞬时 mapToItem 结果。展开 / 收起 / 镜头平移共用同一事实。
@@ -1914,23 +1947,21 @@ Item {
             finishCollapse()
         }
 
-        function closeEdit(committed) {
+        function closeEdit() {
             if (scene.editingNodeId === "")
                 return
             var nodeId = scene.editingNodeId
-            var currentNode = scene.graphController.getNode(nodeId)
+            var currentNode = graphController.getNode(nodeId)
             if (!currentNode) {
                 scene.finishActiveNodeEdit()
                 return
             }
-            var displayNode = committed ? currentNode
-                                        : (scene.editingNodeSnapshot || currentNode)
             expandAnimation.stop()
             activationTimeout.stop()
             _activationPending = false
             _transitionGeneration += 1
             _collapseGeneration = _transitionGeneration
-            _closingSnapshot = presentationSnapshot(displayNode)
+            _closingSnapshot = presentationSnapshot(currentNode)
             _closing = true
             _transitionRunning = true
             titleInput.focus = false
@@ -2137,20 +2168,33 @@ Item {
                 titleInput.forceActiveFocus()
                 return false
             }
-            var node = scene.graphController.getNode(scene.editingNodeId)
+            var node = graphController.getNode(scene.editingNodeId)
             if (!node) {
+                scene.ensureEditingNodeExists()
+                return !scene.hasActiveNodeEdit
+            }
+            var initial = scene.editingNodeSnapshot
+            var currentTitle = (node.title || "").trim()
+            var currentBody = StarMapNodeMetrics.bodyOf(node)
+            var currentBodyEditable = StarMapNodeMetrics.canEditBody(node)
+            var nextBody = bodyEdit.text
+            var initialTitle = initial.title.trim()
+            var initialBody = StarMapNodeMetrics.bodyOf(initial)
+            var titleChanged = nextTitle !== initialTitle && nextTitle !== currentTitle
+            var bodyChanged = StarMapNodeMetrics.canEditBody(initial)
+                    && nextBody !== initialBody
+                    && (!currentBodyEditable || nextBody !== currentBody)
+            // 不同字段可各自保存；同一字段已被改过则保留草稿和已落盘内容。
+            if ((titleChanged && currentTitle !== initialTitle)
+                    || (bodyChanged && (!currentBodyEditable || currentBody !== initialBody))) {
+                scene.editingError = qsTr("节点已在别处修改，草稿已保留")
                 scene.logInteraction("node_edit_commit", "node", scene.editingNodeId, {
-                    "success": true, "reason": "node_removed",
+                    "success": false, "reason": "field_conflict",
                     "gesture": scene.editingGestureId,
                     "button": scene.editingGestureButton
                 })
-                scene.finishActiveNodeEdit()
-                return true
+                return false
             }
-            var bodyEditable = StarMapNodeMetrics.canEditBody(node)
-            var nextBody = bodyEditable ? bodyEdit.text : null
-            var titleChanged = nextTitle !== (node.title || "")
-            var bodyChanged = bodyEditable && nextBody !== StarMapNodeMetrics.bodyOf(node)
             // 字段分别保存：什么都没改就直接关闭，不发无意义的 title/content。
             if (!titleChanged && !bodyChanged) {
                 scene.logInteraction("node_edit_commit", "node", scene.editingNodeId, {
@@ -2158,12 +2202,12 @@ Item {
                     "gesture": scene.editingGestureId,
                     "button": scene.editingGestureButton
                 })
-                closeEdit(true)
+                closeEdit()
                 return true
             }
             scene.editingSaving = true
             scene.editingError = ""
-            var result = scene.commitNodeEdit(node.id,
+            var result = scene.commitNodeEdit(node,
                                               titleChanged ? nextTitle : null,
                                               bodyChanged ? nextBody : null)
             scene.editingSaving = false
@@ -2184,12 +2228,19 @@ Item {
                 "gesture": scene.editingGestureId,
                 "button": scene.editingGestureButton
             })
-            closeEdit(true)
+            closeEdit()
             return true
         }
 
+        readonly property bool hasDraftChanges: editingNode !== null
+            && (scene.editingTitleDraft !== editingNode.title
+                || scene.editingBodyDraft !== StarMapNodeMetrics.bodyOf(editingNode)
+                || titleInput.inputMethodComposing || bodyEdit.inputMethodComposing)
+        readonly property string editStatusText: scene.editingNodeMissing
+            ? qsTr("节点已删除，草稿可复制") : scene.editingError
         readonly property real _footerHeight: 30
-        readonly property real _errorHeight: scene.editingError.length > 0 ? 18 : 0
+        readonly property real _errorHeight: editStatusText.length > 0
+            ? Math.max(18, editErrorText.implicitHeight) : 0
         readonly property real _titleHeight: Math.max(24, titleInput.implicitHeight)
         readonly property real _bodyTop: _titleHeight + 6
         readonly property real _bodyHeight: Math.max(0,
@@ -2262,7 +2313,7 @@ Item {
                 event.accepted = true
             }
             Keys.onEscapePressed: function(event) {
-                editOverlay.closeEdit(false)
+                editOverlay.closeEdit()
                 event.accepted = true
             }
         }
@@ -2378,7 +2429,7 @@ Item {
                         editOverlay.commitEdit()
                         event.accepted = true
                     } else if (event.key === Qt.Key_Escape) {
-                        editOverlay.closeEdit(false)
+                        editOverlay.closeEdit()
                         event.accepted = true
                     }
                 }
@@ -2393,11 +2444,11 @@ Item {
             anchors.rightMargin: 10
             anchors.bottom: editFooter.top
             height: editOverlay._errorHeight
-            visible: editOverlay._inputVisible && scene.editingError.length > 0
-            text: scene.editingError
+            visible: editOverlay._inputVisible && editOverlay.editStatusText.length > 0
+            text: editOverlay.editStatusText
             color: scene._error
             font.pixelSize: 11
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
             verticalAlignment: Text.AlignVCenter
         }
 
@@ -2420,7 +2471,7 @@ Item {
                 font.pixelSize: 12
                 padding: 0
                 enabled: !scene.editingSaving
-                onClicked: editOverlay.closeEdit(false)
+                onClicked: editOverlay.closeEdit()
             }
             Controls.Button {
                 id: saveButton
@@ -2432,7 +2483,7 @@ Item {
                 text: scene.editingSaving ? qsTr("保存中…") : qsTr("保存")
                 font.pixelSize: 12
                 padding: 0
-                enabled: !scene.editingSaving
+                enabled: !scene.editingSaving && !scene.editingNodeMissing
                 onClicked: editOverlay.commitEdit()
             }
         }

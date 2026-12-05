@@ -113,8 +113,8 @@ impl SceneCache {
             return vec![];
         };
 
-        if move_override.is_none() && !self.edge_renders.is_empty() {
-            self.last_move = None;
+        // 拖动取消后缓存可能还在临时坐标，不能把这批边当作规范布局返回。
+        if move_override.is_none() && self.last_move.is_none() && !self.edge_renders.is_empty() {
             return self.edge_renders.clone();
         }
 

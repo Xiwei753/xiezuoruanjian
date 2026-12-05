@@ -1051,10 +1051,21 @@ fn connect_preview_is_one_global_overlay_line() {
 #[test]
 fn connect_end_creates_the_edge_on_the_active_canvas_host() {
     let src = strip_line_comments(&read_src(ACTIVE_SCENE));
-    let finish = function_window(&src, "function finishConnect(", 2800);
+    let finish = slice_between(&src, "function finishConnect(", "function finishLink(");
     assert!(
-        finish.contains("hitTargetAtWorld(ic.connectMouseX, ic.connectMouseY)"),
-        "连线松手必须用活动画布的单一命中入口找落点，实际窗口:\n{finish}"
+        finish.contains("connectTargetAtWorld(ic.connectMouseX, ic.connectMouseY)"),
+        "连线松手必须走活动画布的连线命中入口，实际窗口:\n{finish}"
+    );
+    let hit = slice_between(
+        &src,
+        "function connectTargetAtWorld(",
+        "function refreshConnectPreview(",
+    );
+    assert!(
+        hit.contains("sx >= 0 && sx < interactiveWidth")
+            && hit.contains("sy >= 0 && sy < height")
+            && hit.contains("? hitTargetAtWorld(wx, wy) : null"),
+        "连线只允许命中可交互画布，范围内沿用同一套命中，实际窗口:\n{hit}"
     );
     assert!(
         finish.contains("toPath = hit.targetPath"),
@@ -1190,22 +1201,39 @@ fn node_title_is_edited_inline_with_a_text_input() {
             && begin.contains("editOverlay.requestActivation()"),
         "打开新节点前必须先提交旧会话，失败保留原编辑；再建立唯一会话，实际窗口:\n{begin}"
     );
-    let commit = function_window(&src, "function commitEdit(", 3600);
+    let commit = slice_between(
+        &src,
+        "function commitEdit(",
+        "readonly property bool hasDraftChanges",
+    );
     assert!(
-        commit.contains("scene.commitNodeEdit(node.id,")
+        commit.contains("scene.commitNodeEdit(node,")
             && commit.contains("titleChanged ? nextTitle : null")
             && commit.contains("bodyChanged ? nextBody : null"),
         "提交必须只把真正变化的名称/正文交给归属层保存，实际窗口:\n{commit}"
     );
-    assert!(
-        commit.contains("if (!result || result.success !== true)")
-            && commit.contains("scene.editingError = result && result.message"),
-        "保存失败必须保留编辑态并显示错误，不能先销毁草稿，实际窗口:\n{commit}"
+    let failed = slice_between(
+        &commit,
+        "if (!result || result.success !== true)",
+        "\"success\": true, \"reason\": \"saved\"",
     );
     assert!(
-        commit.contains("if (!titleChanged && !bodyChanged)")
-            && commit.contains("scene.finishActiveNodeEdit()"),
-        "无变化提交只退出编辑，不应产生 content 补丁，实际窗口:\n{commit}"
+        failed.contains("scene.editingError = result && result.message")
+            && failed.contains("return false")
+            && !failed.contains("closeEdit()"),
+        "保存失败必须保留编辑态并显示错误，实际窗口:\n{failed}"
+    );
+    let unchanged = slice_between(
+        &commit,
+        "if (!titleChanged && !bodyChanged)",
+        "var result = scene.commitNodeEdit(",
+    );
+    let close = slice_between(&src, "function closeEdit(", "id: expandAnimation");
+    assert!(
+        unchanged.contains("closeEdit()")
+            && unchanged.contains("return true")
+            && close.contains("scene.finishActiveNodeEdit(true)"),
+        "无变化提交只退出编辑，不应产生 content 补丁，实际窗口:\n{unchanged}"
     );
 
     // 名称 Enter 移到正文；Ctrl+Enter 提交；Esc 取消；正文 Enter 保留换行。

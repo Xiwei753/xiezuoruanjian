@@ -64,6 +64,9 @@ pub enum Error {
         actual_hash: String,
         conflict_dir: String,
     },
+    /// 星图素材本体或画布实例的版本已过期，必须重新确认编辑。
+    #[error("{0}")]
+    StarMapRevisionConflict(String),
     /// 显式证明批次不完整：请求声明的 event ID 尚未全部进入 Core，
     /// 或批次顺序/正文终点不一致。保存不发布正文，调用方可重试同一批。
     #[error("proof batch incomplete: chapter_id={chapter_id}, missing={missing:?}")]
@@ -177,6 +180,7 @@ impl Error {
             Error::ChapterNotFound => "CHAPTER_NOT_FOUND",
             Error::EmptyOverwriteBlocked { .. } => "EMPTY_OVERWRITE_BLOCKED",
             Error::ChapterVersionConflict { .. } => "CHAPTER_VERSION_CONFLICT",
+            Error::StarMapRevisionConflict(_) => "CONFLICT",
             Error::ProofBatchIncomplete { .. } => "PROOF_BATCH_INCOMPLETE",
             Error::ProofBatchMismatch { .. } => "PROOF_BATCH_MISMATCH",
             Error::NotImplemented => "NOT_IMPLEMENTED",
@@ -213,6 +217,7 @@ impl Error {
             Error::ChapterNotFound => false,
             Error::EmptyOverwriteBlocked { .. } => false,
             Error::ChapterVersionConflict { .. } => false,
+            Error::StarMapRevisionConflict(_) => false,
             Error::ProofBatchIncomplete { .. } => true,
             Error::ProofBatchMismatch { .. } => false,
             Error::NotImplemented => false,

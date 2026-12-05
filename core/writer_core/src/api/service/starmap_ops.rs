@@ -571,6 +571,20 @@ impl WriterCoreApi {
         });
         self.commit_contribution_batch(&mut contribution_batch)?;
         self.finish_starmap_contribution_transaction(starmap_id, &mut contribution_txn)?;
+        if before
+            .embeds
+            .iter()
+            .any(|embed| embed.instance_id == instance_id && embed.label != result.label)
+        {
+            if let Err(error) = crate::storage::workspace_events::append_structure_event(
+                &self.app_data_root,
+                starmap_id,
+                "starmap_embed",
+                instance_id,
+            ) {
+                log::warn!("failed to append renamed starmap embed event: {error}");
+            }
+        }
         Ok(result.into())
     }
 
@@ -967,13 +981,27 @@ impl WriterCoreApi {
     }
 
     pub fn list_starmap_library_json(&self, scope_json: &str) -> ApiResult<String> {
+        self.list_starmap_library_json_inner(scope_json, true)
+    }
+
+    pub fn list_starmap_library_for_reuse_json(&self, scope_json: &str) -> ApiResult<String> {
+        self.list_starmap_library_json_inner(scope_json, false)
+    }
+
+    fn list_starmap_library_json_inner(
+        &self,
+        scope_json: &str,
+        include_automatic: bool,
+    ) -> ApiResult<String> {
         let scope = Self::parse_library_scope(scope_json)?;
         let (entries, folders) = self
             .core_write()
             .list_starmap_library(&scope)
             .map_err(WriterError::from)?;
         let mut mapped = Vec::with_capacity(entries.len());
-        for entry in entries {
+        for entry in entries.into_iter().filter(|entry| {
+            include_automatic || !entry.automatically_added
+        }) {
             // 只有对象真实不存在才是“无标题”；素材读取/解析失败必须返回，
             // 不能把坏素材伪装成空标题继续列表。
             let title = crate::starmap::library::asset_title(&self.app_data_root, &entry.target)?
@@ -1036,8 +1064,41 @@ impl WriterCoreApi {
         scope_json: &str,
         parent_folder_id: Option<String>,
     ) -> ApiResult<String> {
-        use crate::starmap::library;
         let scope = Self::parse_library_scope(scope_json)?;
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        self.update_starmap_library_entry(entry_id, &scope, parent_folder_id, None)
+    }
+
+    /// 将已存在的画布对象加入复用目录，保留已有 scope/文件夹与引用。
+    pub fn show_starmap_library_asset_json(&self, target_json: &str) -> ApiResult<String> {
+        use crate::starmap::{library, types::StarMapAssetRef};
+        let target: StarMapAssetRef = serde_json::from_str(target_json)?;
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        let index = library::ensure_library_index(&self.app_data_root)?;
+        let entry = index
+            .entries
+            .iter()
+            .find(|entry| entry.target == target)
+            .cloned()
+            .ok_or_else(|| WriterError::Other("素材归属不存在".to_string()))?;
+        if !entry.automatically_added {
+            return Self::json_string(&entry);
+        }
+        self.update_starmap_library_entry(
+            &entry.entry_id, &entry.scope, entry.parent_folder_id, Some(index),
+        )
+    }
+
+    fn update_starmap_library_entry(
+        &self,
+        entry_id: &str,
+        scope: &crate::starmap::types::StarMapAssetScope,
+        parent_folder_id: Option<String>,
+        index: Option<crate::starmap::types::StarMapLibraryIndex>,
+    ) -> ApiResult<String> {
+        use crate::starmap::library;
         // 回滚只登记一个对象文件，调用方传入的标识不能变成任意路径。
         if !std::path::Path::new(entry_id)
             .file_name()
@@ -1045,8 +1106,6 @@ impl WriterCoreApi {
         {
             return Err(WriterError::Other(format!("invalid library entry ID: {entry_id}")));
         }
-        let _workspace_write_lock =
-            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
         let entry = {
             let _core = self.core_write();
@@ -1054,13 +1113,12 @@ impl WriterCoreApi {
                 &mut contribution_txn,
                 library::library_entry_abs_path(&self.app_data_root, entry_id),
             )?;
-            let index = library::ensure_library_index(&self.app_data_root)?;
+            let index = match index {
+                Some(index) => index,
+                None => library::ensure_library_index(&self.app_data_root)?,
+            };
             library::move_entry_in_index(
-                &self.app_data_root,
-                index,
-                entry_id,
-                &scope,
-                parent_folder_id,
+                &self.app_data_root, index, entry_id, scope, parent_folder_id,
             )?
         };
         let change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
@@ -1491,6 +1549,19 @@ impl WriterCoreApi {
             .map_err(Into::into)
     }
 
+    pub fn starmap_cover_counts(
+        &self,
+        starmap_id: &str,
+    ) -> ApiResult<crate::api::types::StarMapCoverCountsDto> {
+        let (node_count, edge_count, link_count) =
+            self.core_read().starmap_cover_counts(starmap_id)?;
+        Ok(crate::api::types::StarMapCoverCountsDto {
+            node_count,
+            edge_count,
+            link_count,
+        })
+    }
+
     pub fn list_starmaps_for_project(
         &self,
         project_id: &str,
@@ -1794,6 +1865,16 @@ impl WriterCoreApi {
             );
         }
         self.finish_starmap_history_journal(&history_journal, "rename_starmap");
+        if before_meta.title != result.title {
+            if let Err(error) = crate::storage::workspace_events::append_structure_event(
+                &self.app_data_root,
+                starmap_id,
+                "starmap",
+                starmap_id,
+            ) {
+                log::warn!("failed to append renamed starmap event: {error}");
+            }
+        }
         let result_dto: crate::api::types::StarMapMetaDto = result.into();
         Ok(result_dto)
     }
@@ -2725,28 +2806,40 @@ impl WriterCoreApi {
             )?;
         }
         self.commit_contribution_batch(&mut contribution_batch)?;
-        self.finish_starmaps_contribution_transaction(&affected_starmaps, &mut contribution_txn)?;
-        let mut change_set = crate::storage::workspace_git::WorkspaceChangeSet::new();
+        let mut history_paths =
+            self.finish_starmaps_contribution_transaction(&affected_starmaps, &mut contribution_txn)?;
         if position_changed {
-            change_set = change_set
-                .add_upsert(crate::starmap::package_storage::node_rel_path(
-                    starmap_id, node_id,
-                ))
-                .add_upsert(crate::starmap::package_storage::graph_meta_rel_path(
-                    starmap_id,
-                ));
+            history_paths.push(crate::starmap::package_storage::node_rel_path(
+                starmap_id, node_id,
+            ));
+            history_paths.push(crate::starmap::package_storage::graph_meta_rel_path(
+                starmap_id,
+            ));
         }
         if let Some(definition_asset) = definition_asset.as_deref() {
-            change_set = change_set
-                .add_upsert(crate::starmap::library::node_definition_rel_path(
-                    definition_asset,
-                ))
-                .add_upsert(crate::starmap::library::library_index_rel_path());
+            history_paths.push(crate::starmap::library::node_definition_rel_path(
+                definition_asset,
+            ));
+            history_paths.push(crate::starmap::library::library_index_rel_path());
         }
-        if let Err(error) =
-            self.record_workspace_change_set_history(&change_set, "update_starmap_node")
-        {
-            log::warn!("update_starmap_node history failed: {error}");
+        // 实例落盘和共享本体写入属于同一次更新；事务完成后只投影一次历史。
+        history_paths.sort_unstable();
+        history_paths.dedup();
+        self.record_workspace_paths_history(&history_paths, "update_starmap_node");
+        if before.nodes.iter().any(|node| {
+            node.id == node_id
+                && (node.title != result.title
+                    || node.portal.as_ref().map(|portal| &portal.destination_starmap_id)
+                        != result.portal.as_ref().map(|portal| &portal.destination_starmap_id))
+        }) {
+            if let Err(error) = crate::storage::workspace_events::append_structure_event(
+                &self.app_data_root,
+                starmap_id,
+                "starmap_node",
+                node_id,
+            ) {
+                log::warn!("failed to append changed starmap directory node event: {error}");
+            }
         }
         Ok(result.into())
     }
@@ -3747,7 +3840,8 @@ impl WriterCoreApi {
         &self,
         starmap_ids: &[String],
         transaction: &mut crate::writing_stats::contribution_transaction::ContributionTransaction,
-    ) -> ApiResult<()> {
+    ) -> ApiResult<Vec<std::path::PathBuf>> {
+        let mut changed_paths = Vec::new();
         for starmap_id in starmap_ids {
             let pending_paths = self.core_read().pending_starmap_flush_paths(starmap_id);
             if !pending_paths.is_empty() {
@@ -3756,13 +3850,17 @@ impl WriterCoreApi {
                 paths.push(self.app_data_root.join("app-meta/sync/state.local.json"));
                 transaction.prepare_paths(&paths)?;
             }
-            if let Err(error) = self.flush_starmap_store(starmap_id) {
-                let _ = self.core_write().remove_starmap_store(starmap_id);
-                return Err(error);
+            let flushed = self.core_write().flush_starmap_store(starmap_id);
+            match flushed {
+                Ok(paths) => changed_paths.extend(paths),
+                Err(error) => {
+                    let _ = self.core_write().remove_starmap_store(starmap_id);
+                    return Err(WriterError::from(error));
+                }
             }
         }
         transaction.commit()?;
-        Ok(())
+        Ok(changed_paths)
     }
 
     /// 链接写入落在 annotations 仓库：把注解链接记录路径登记进本地 history，

@@ -20,6 +20,7 @@ Rectangle {
     required property var modelData
     readonly property var rowData: modelData
     property bool selected: false
+    property bool keyboardCurrent: false
 
     signal activated()
     signal menuRequested()
@@ -30,6 +31,8 @@ Rectangle {
     readonly property int rowDepth: Math.max(0, Number(rowData.depth || 0))
 
     implicitHeight: Kirigami.Units.gridUnit * 1.75
+    border.width: keyboardCurrent ? 1 : 0
+    border.color: selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.focusColor
     color: selected ? Kirigami.Theme.highlightColor
                     : (rowMouse.containsMouse ? Kirigami.Theme.hoverColor
                                               : "transparent")
@@ -49,12 +52,14 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
+        // 深层目录仍给展开箭头和标题留空间；只钳制视觉缩进，不改变路径深度。
         anchors.leftMargin: Kirigami.Units.smallSpacing
-                            + row.rowDepth * Kirigami.Units.gridUnit
+                            + Math.min(row.rowDepth * Kirigami.Units.gridUnit, row.width * 0.45)
         anchors.rightMargin: Kirigami.Units.smallSpacing
         spacing: Kirigami.Units.smallSpacing / 2
 
         ToolButton {
+            activeFocusOnTab: false
             visible: row.hasArrow
             text: rowData.expanded ? "▾" : "▸"
             font.pixelSize: Kirigami.Units.gridUnit * 0.75

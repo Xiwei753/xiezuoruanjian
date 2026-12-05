@@ -28,6 +28,7 @@ Rectangle {
         Repeater {
             model: [
                 { key: "ai", label: qsTr("AI"), icon: "tools-wizard", enabled: true },
+                { key: "library", label: qsTr("素材库"), icon: "folder", enabled: true },
                 { key: "tags", label: qsTr("标签"), icon: "tag", enabled: true }
             ]
             ItemDelegate {
@@ -57,6 +58,9 @@ Rectangle {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: Math.round(root.railWidth - Kirigami.Units.smallSpacing)
             icon.name: root.drawerOpen ? "go-next" : "go-previous"
+            icon.source: root.drawerOpen ? "qrc:/icons/starmap-chevron-right.svg"
+                                         : "qrc:/icons/starmap-chevron-left.svg"
+            icon.color: Kirigami.Theme.textColor
             display: AbstractButton.IconOnly
             ToolTip.visible: hovered
             ToolTip.text: root.drawerOpen ? qsTr("收起工具面板") : qsTr("展开工具面板")

@@ -2,6 +2,7 @@ import { Routes, WorkspaceRouteParams, WritingRouteParams } from '../../../app/n
 import { WideLayoutMode } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import emitter from '@ohos.events.emitter'
+import { CHAPTER_SAVED_EVENT_ID, ChapterSavedEvent } from '../../../app/ChapterSavedEvent'
 import { HarmonyThemeAdapter, ThemeConfig, ThemeObserver, ThemeObserverImpl } from '../../../ui/theme/HarmonyThemeAdapter'
 import { SYNC_CONTENT_CHANGED_EVENT_ID } from '../../../feature/settings/presentation/SyncOperationController'
 import { DesignTokens } from '../../../ui/theme/DesignTokens'
@@ -94,6 +95,7 @@ export struct WorkspaceScreen {
 
     // 注册同步完成事件监听
     this.subscribeSyncEvent()
+    emitter.on({ eventId: CHAPTER_SAVED_EVENT_ID }, this.chapterSavedHandler)
 
     const self = this
     this.themeObserver = new ThemeObserverImpl((theme: ThemeConfig) => {
@@ -117,6 +119,7 @@ export struct WorkspaceScreen {
     }
     // 取消同步完成事件监听
     this.unsubscribeSyncEvent()
+    emitter.off(CHAPTER_SAVED_EVENT_ID, this.chapterSavedHandler)
   }
 
   // ─── UI 事件处理（只做事件派发，不写业务逻辑） ───
@@ -160,6 +163,13 @@ export struct WorkspaceScreen {
       name: Routes.Writing,
       param: writingParam
     })
+  }
+
+  private chapterSavedHandler = (event: emitter.EventData): void => {
+    const saved = event.data as ChapterSavedEvent | undefined
+    if (saved !== undefined) {
+      this.viewModel.applyChapterSave(saved)
+    }
   }
 
   // Issue #768 评论5838296806：返回链使用 @Param 传入的 NavPathStack，不再依赖全局 activeTabStack。

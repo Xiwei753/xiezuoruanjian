@@ -1813,6 +1813,158 @@ impl WriterCoreApi {
             .collect()
     }
 
+    /// Read current labels for a view in one batch, without storing copies on links.
+    /// A missing label is presentation-only; normal link activation still resolves
+    /// the full reference and reports missing or unavailable targets.
+    pub fn annotation_reference_titles(
+        &self,
+        references: Vec<Option<AnnotationObjectRefDto>>,
+    ) -> ApiResult<Vec<Option<String>>> {
+        use crate::starmap::graph::resolve::ResolverGraphProvider;
+
+        let mut graph = ResolverGraphProvider::read_only(&self.app_data_root);
+        let mut titles = HashMap::<ObjectRef, Option<String>>::new();
+        let mut map_meta = HashMap::new();
+        let mut volumes = HashMap::new();
+        let mut chapters = HashMap::new();
+        let mut map = |id: &str| {
+            map_meta
+                .entry(id.to_owned())
+                .or_insert_with(|| {
+                    safe_project_id(id).ok()?;
+                    crate::starmap::get_starmap(&self.app_data_root, id).ok()
+                })
+                .clone()
+        };
+        let chapter_title =
+            |project_id: &str,
+             chapter_id: &str,
+             volumes: &mut HashMap<String, Vec<crate::volume::Volume>>,
+             chapters: &mut HashMap<String, HashMap<String, String>>| {
+                chapters
+                    .entry(project_id.to_owned())
+                    .or_insert_with(|| {
+                        let core = self.core_read();
+                        volumes
+                            .entry(project_id.to_owned())
+                            .or_insert_with(|| core.list_volumes(project_id).unwrap_or_default())
+                            .iter()
+                            .flat_map(|volume| {
+                                core.list_chapters(project_id, &volume.id)
+                                    .unwrap_or_default()
+                            })
+                            .map(|chapter| (chapter.id, chapter.title))
+                            .collect()
+                    })
+                    .get(chapter_id)
+                    .cloned()
+            };
+        Ok(references
+            .into_iter()
+            .map(|reference| {
+                let target = object_ref_from_dto(reference?).ok()?;
+                safe_project_id(target.object_id()).ok()?;
+                if let Some(project_id) = target.project_id() {
+                    safe_project_id(project_id).ok()?;
+                }
+                if let Some(title) = titles.get(&target) {
+                    return title.clone();
+                }
+                let title = match &target {
+                    ObjectRef::StarMap { scope, object_id } => map(object_id)
+                        .filter(|meta| meta.project_id.as_deref() == scope.project_id())
+                        .map(|meta| meta.title),
+                    ObjectRef::NodeAsset { object_id, .. }
+                    | ObjectRef::CanvasAnchor { object_id, .. } => {
+                        crate::starmap::library::load_node_definition(
+                            &self.app_data_root,
+                            object_id,
+                        )
+                        .ok()
+                        .flatten()
+                        .filter(|node| node.asset_id == *object_id)
+                        .map(|node| node.title)
+                    }
+                    ObjectRef::NodeInstance {
+                        starmap_id,
+                        object_id,
+                    } => graph
+                        .get_node(starmap_id, object_id)
+                        .ok()
+                        .flatten()
+                        .map(|node| node.title),
+                    ObjectRef::EmbedInstance {
+                        starmap_id,
+                        object_id,
+                    } => graph
+                        .get_embed(starmap_id, object_id)
+                        .ok()
+                        .flatten()
+                        .and_then(|embed| {
+                            embed
+                                .label
+                                .filter(|title| !title.trim().is_empty())
+                                .or_else(|| map(&embed.target_starmap_id).map(|meta| meta.title))
+                        }),
+                    ObjectRef::Project {
+                        project_id,
+                        object_id,
+                    } if project_id == object_id => {
+                        crate::project::get_project(&self.projects_root, project_id)
+                            .ok()
+                            .map(|project| project.title)
+                    }
+                    ObjectRef::Volume {
+                        project_id,
+                        object_id,
+                    } => volumes
+                        .entry(project_id.clone())
+                        .or_insert_with(|| {
+                            self.core_read()
+                                .list_volumes(project_id)
+                                .unwrap_or_default()
+                        })
+                        .iter()
+                        .find(|volume| volume.id == *object_id)
+                        .map(|volume| volume.title.clone()),
+                    ObjectRef::Chapter {
+                        project_id,
+                        object_id,
+                    } => chapter_title(project_id, object_id, &mut volumes, &mut chapters),
+                    ObjectRef::TextAnchor {
+                        project_id,
+                        object_id,
+                    } => self
+                        .get_text_anchor(project_id.clone(), object_id.clone())
+                        .ok()
+                        .flatten()
+                        .filter(|anchor| anchor.deleted_at_ms.is_none())
+                        .and_then(|anchor| {
+                            chapter_title(
+                                project_id,
+                                &anchor.chapter_id,
+                                &mut volumes,
+                                &mut chapters,
+                            )
+                        }),
+                    ObjectRef::NamedEntry {
+                        project_id,
+                        object_id,
+                    } => self
+                        .annotation_store(project_id)
+                        .ok()
+                        .and_then(|store| store.get_named_entry(object_id).ok().flatten())
+                        .filter(|entry| entry.deleted_at_ms.is_none())
+                        .map(|entry| entry.canonical_name),
+                    ObjectRef::Project { .. } => None,
+                }
+                .filter(|title| !title.trim().is_empty());
+                titles.insert(target, title.clone());
+                title
+            })
+            .collect())
+    }
+
     pub fn resolve_link(
         &self,
         target: AnnotationTargetDto,

@@ -127,8 +127,9 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/main.qml" as "main.qml",
     "qml/DesignTokens.qml" as "DesignTokens.qml",
     "qml/ProjectCard.qml" as "ProjectCard.qml",
-    // Issue #827：作品网格里的「+」卡，与 ProjectCard 同尺寸同间距。
-    "qml/CreateProjectCard.qml" as "CreateProjectCard.qml",
+    "qml/HubCoverCard.qml" as "HubCoverCard.qml",
+    "qml/HubCoverShelf.qml" as "HubCoverShelf.qml",
+    "qml/HubCreateCard.qml" as "HubCreateCard.qml",
     "qml/ProjectHomePage.qml" as "ProjectHomePage.qml",
     "qml/HubPageFrame.qml" as "HubPageFrame.qml",
     "qml/HubPageHeader.qml" as "HubPageHeader.qml",
@@ -252,6 +253,13 @@ qmetaobject::qrc!(qml_resources, "/" {
     "src/native/shaders/starmap_grid.vert.qsb" as "shaders/starmap_grid.vert.qsb",
     "src/native/shaders/starmap_grid.frag.qsb" as "shaders/starmap_grid.frag.qsb",
     "resources/icons/sujian.svg" as "icons/sujian.svg",
+    "resources/icons/top-search.svg" as "icons/top-search.svg",
+    "resources/icons/top-settings.svg" as "icons/top-settings.svg",
+    "resources/icons/top-sync.svg" as "icons/top-sync.svg",
+    "resources/icons/starmap-add.svg" as "icons/starmap-add.svg",
+    "resources/icons/starmap-close.svg" as "icons/starmap-close.svg",
+    "resources/icons/starmap-chevron-left.svg" as "icons/starmap-chevron-left.svg",
+    "resources/icons/starmap-chevron-right.svg" as "icons/starmap-chevron-right.svg",
     // i18n translations
     "i18n/zh_CN.qm" as "i18n/zh_CN.qm",
 });
@@ -701,8 +709,7 @@ fn main() {
         &platform_init,
         diagnostics::effective_build_key().to_string(),
         session_id.clone(),
-        // alpha 阶段默认开启；后续由 SettingsBackend.load_local_settings 调用
-        // writer_diagnostics::set_config 覆盖为用户设置值。
+        // 日志始终开启；加载旧工作区时仅沿用原有的详细程度。
         true,
         true,
     );

@@ -198,6 +198,17 @@ Rectangle {
     // 撤销、重做、排版和格式设置收口成公开方法，壳层只负责转发点击。
     readonly property string saveStatus: editorController.saveStatus
 
+    Shortcut {
+        sequences: [StandardKey.Save]
+        enabled: root.visible && editorViewport.editorItem.activeFocus
+            && editorController.chapterId !== "" && !editorController.saveGuardActive()
+        autoRepeat: false
+        onActivated: {
+            editorController.commitActiveImeComposition("manual_save")
+            editorController.saveCurrentChapter()
+        }
+    }
+
     function undoActiveEditor() {
         editorViewport.undo()
     }
@@ -713,21 +724,23 @@ Rectangle {
 
     function openInitialWorkspaceChapter(sel, initialProjectId) {
         var savedChapter = root.readProjectLastChapter(initialProjectId)
+        function openAndReveal(pId, vId, cId) {
+            return root.openChapter(pId, vId, cId, "", function(ok) {
+                if (ok && editorController.projectId === pId && editorController.chapterId === cId)
+                    sidebarRect.revealRestoredChapter(cId)
+            })
+        }
+
         var opened = false
         if (savedChapter && savedChapter.volumeId && savedChapter.chapterId) {
-            opened = root.openChapter(initialProjectId, savedChapter.volumeId,
-                                      savedChapter.chapterId, "")
+            opened = openAndReveal(initialProjectId, savedChapter.volumeId,
+                                   savedChapter.chapterId)
         }
         if (!opened
                 && sel
                 && sel.projectId === root.workspaceProjectId
                 && sel.chapterId) {
-            opened = root.openChapter(
-                sel.projectId,
-                sel.volumeId || "",
-                sel.chapterId,
-                ""
-            )
+            opened = openAndReveal(sel.projectId, sel.volumeId || "", sel.chapterId)
         }
         if (!opened)
             editorController.clearActiveChapter()
@@ -812,8 +825,9 @@ Rectangle {
                 if (finished) finished(false)
                 return
             }
-            if (finished) finished(root.completeChapterMove(pId, sourceVolumeId,
-                targetVolumeId, cId, targetIndex, true))
+            var moved = root.completeChapterMove(pId, sourceVolumeId,
+                targetVolumeId, cId, targetIndex, true)
+            if (finished) finished(moved)
         })
         // saveCurrentChapter 的 onDone 一定回调一次（立即失败会延后），
         // 这里只表达“已发起”。
@@ -832,7 +846,9 @@ Rectangle {
         if (outcome.historyPending === true)
             console.warn("chapter move history pending, journal:",
                          String(outcome.journalToken || ""))
-        if (movingActiveChapter) {
+        if (movingActiveChapter && editorController.projectId === pId
+                && editorController.volumeId === sourceVolumeId
+                && editorController.chapterId === cId) {
             editorController.volumeId = targetVolumeId
             // 同步编辑器文档身份，避免保存快照校验因旧卷 ID 拒绝落盘。
             if (editorController.rebindEditorVolume)

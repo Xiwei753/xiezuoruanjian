@@ -63,6 +63,7 @@ import { sortedHeaderTrailingActions } from '../../../app/navigation/NavigationH
 import { NavigationHeaderActionDispatcher } from '../../../app/navigation/NavigationHeaderActionDispatcher'
 import { ProjectWorkspaceViewModel } from '../../project/presentation/ProjectWorkspaceViewModel'
 import { CorrectionCoordinator, CorrectionPresentationState } from '../correction/CorrectionCoordinator'
+import { correctionFailureMessage } from '../correction/CorrectionUiMessages'
 import { MappedCorrectionSuggestion } from '../correction/CorrectionDtos'
 import { CorrectionIgnoreScope } from '../correction/ICorrectionBridge'
 import { NativeCorrectionBridge } from '../correction/NativeCorrectionBridge'
@@ -282,7 +283,6 @@ export struct WritingScreen {
   private projectTreeLoadTask: Promise<boolean> | null = null
 
   // Issue #825 复核8第 3 点：顶栏字号 / 行距的"编辑中草稿值"（响应式 @State）。
-  @State editorFormatDraftFontSize: number = 0
   @State editorFormatDraftLineSpacing: number = 0
 
   // Issue #825 复核8第 3 点：订阅"刚落盘的 LocalSettings"广播。
@@ -1434,7 +1434,6 @@ export struct WritingScreen {
     // Issue #1034：motionPolicy 已移除，RichEditor 自行处理动画。
     // 队列里还有用户点出来的目标时不把草稿拽回旧值（pending 目标由 applyEditorFormat 队列自己收尾）。
     if (!this.hasPendingEditorFormat) {
-      this.editorFormatDraftFontSize = settings.editorFontSize
       this.editorFormatDraftLineSpacing = settings.editorLineSpacingMultiplier
     }
     // Issue #1034：不再重建 presentationUpdate，改为通过 richEditorBridge.syncFromCore() 同步。
@@ -1522,12 +1521,10 @@ export struct WritingScreen {
       WideWritingWorkbench({
         headerActions: this.headerActions,
         // Issue #825 复核8第 3 点：步进器显示并基于"编辑中草稿"，不是最后一次已落盘值。
-        fontSizePt: this.editorFormatDraftFontSize,
         lineSpacing: this.editorFormatDraftLineSpacing,
         onBack: (): void => { this.handleTitleBack() },
         onUndo: (): void => { this.applyUndo() },
         onRedo: (): void => { this.applyRedo() },
-        onFontSizeChange: (value: number): void => { this.changeEditorFontSize(value) },
         onLineSpacingChange: (value: number): void => { this.changeEditorLineSpacing(value) },
         onHeaderAction: (role: ActionRole): void => {
           NavigationHeaderActionDispatcher.getInstance().dispatchAction(role)
@@ -1618,16 +1615,13 @@ export struct WritingScreen {
     void this.editorCoordinator.redo()
   }
 
-  // Issue #825 复核5第4点：ToolbarCenter 的字号 / 行距是 Core 设置里的真实字段，写回 saveLocalSettings 落盘。
-  // Issue #825 复核7第 3 点：串行化保存，连点只把 pending 目标合并成最新值。
+  // 宽屏顶栏只改行距；正文字号由编辑器设置保存。
   private editorFormatSaveRunning: boolean = false
-  private pendingEditorFontSize: number = 0
   private pendingEditorLineSpacing: number = 0
   private hasPendingEditorFormat: boolean = false
 
-  private async applyEditorFormat(fontSizePt: number, lineSpacingMultiplier: number): Promise<void> {
+  private async applyEditorFormat(lineSpacingMultiplier: number): Promise<void> {
     // 只登记目标；真正落盘由下面的串行队列执行。
-    this.pendingEditorFontSize = fontSizePt
     this.pendingEditorLineSpacing = lineSpacingMultiplier
     this.hasPendingEditorFormat = true
     if (this.editorFormatSaveRunning) {
@@ -1636,23 +1630,20 @@ export struct WritingScreen {
     this.editorFormatSaveRunning = true
     try {
       while (this.hasPendingEditorFormat) {
-        const targetFontSize = this.pendingEditorFontSize
         const targetLineSpacing = this.pendingEditorLineSpacing
         this.hasPendingEditorFormat = false
-        await this.saveEditorFormatOnce(targetFontSize, targetLineSpacing)
+        await this.saveEditorFormatOnce(targetLineSpacing)
       }
     } finally {
       this.editorFormatSaveRunning = false
     }
   }
 
-  // 单次落盘：在全局 LocalSettings 写入序列内读取最新设置，只覆盖字号 / 行距。
+  // 单次落盘：在全局 LocalSettings 写入序列内读取最新设置，只覆盖行距。
   // 读取与保存不能被设置浮层的写入隔开，否则会把对方刚写入的其它字段覆盖回旧值。
-  private async saveEditorFormatOnce(fontSizePt: number, lineSpacingMultiplier: number): Promise<void> {
+  private async saveEditorFormatOnce(lineSpacingMultiplier: number): Promise<void> {
     try {
       const saved = await this.bridge.updateLocalSettings((latest: LocalSettings): LocalSettings => {
-        // ArkTS 不允许对象展开（arkts-no-spread），所以就地覆盖这两个字段。
-        latest.editorFontSize = fontSizePt
         latest.editorLineSpacingMultiplier = lineSpacingMultiplier
         return latest
       })
@@ -1672,19 +1663,12 @@ export struct WritingScreen {
     if (this.hasPendingEditorFormat) {
       return
     }
-    this.editorFormatDraftFontSize = this.settings.editorFontSize
     this.editorFormatDraftLineSpacing = this.settings.editorLineSpacingMultiplier
-  }
-
-  // 顶栏步进器的落点：先同步草稿，再把草稿目标塞进 pending 队列。
-  private changeEditorFontSize(fontSizePt: number): void {
-    this.editorFormatDraftFontSize = fontSizePt
-    this.applyEditorFormat(this.editorFormatDraftFontSize, this.editorFormatDraftLineSpacing)
   }
 
   private changeEditorLineSpacing(lineSpacingMultiplier: number): void {
     this.editorFormatDraftLineSpacing = lineSpacingMultiplier
-    this.applyEditorFormat(this.editorFormatDraftFontSize, this.editorFormatDraftLineSpacing)
+    this.applyEditorFormat(this.editorFormatDraftLineSpacing)
   }
 
   // Issue #825 复核第 2 项：选中工具时同时请求展开 ToolPane。
@@ -2611,7 +2595,8 @@ export struct WritingScreen {
       await this.richEditorBridge.finishEditingAndWhenIdle()
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e)
-      this.correctionCoordinator.reportCheckBarrierFailure(`校对前输入结算失败：${detail}`)
+      hilog.warn(0x0000, 'WritingScreen', 'proofing input settlement failed: %{public}s', detail)
+      this.correctionCoordinator.reportCheckBarrierFailure('输入还没处理完，请稍后重试')
       return
     }
     await this.editorCoordinator.whenIdle()
@@ -2626,7 +2611,10 @@ export struct WritingScreen {
   private async applyCorrection(suggestion: MappedCorrectionSuggestion): Promise<void> {
     const result = await this.correctionCoordinator.apply(suggestion)
     if (!result.success) {
-      this.correctionErrorMessage = result.userMessage ?? result.errorCode ?? '校对建议已过期，请重新检查'
+      this.correctionErrorMessage = correctionFailureMessage(result.errorCode, '未能采纳这条建议，请重试',
+        result.userMessage)
+    } else if (this.correctionSheetOpen) {
+      await this.checkCurrentChapter()
     }
   }
 
@@ -2718,7 +2706,8 @@ export struct WritingScreen {
     const endByte: number = Math.max(startByte, Math.min(suggestion.endByte, textByteLength))
     const result = await this.editorCoordinator.setSelection(startByte, endByte)
     if (!result.success) {
-      this.correctionErrorMessage = result.userMessage ?? result.errorCode ?? '无法定位到建议位置'
+      this.correctionErrorMessage = correctionFailureMessage(result.errorCode, '无法定位到建议位置',
+        result.userMessage)
       return
     }
     this.correctionSheetOpen = false
@@ -2733,14 +2722,16 @@ export struct WritingScreen {
   private async ignoreCorrection(suggestion: MappedCorrectionSuggestion, scope: CorrectionIgnoreScope): Promise<void> {
     const result = await this.correctionCoordinator.ignore(suggestion, scope)
     if (!result.success) {
-      this.correctionErrorMessage = result.userMessage ?? result.errorCode ?? '忽略操作未完成'
+      this.correctionErrorMessage = correctionFailureMessage(result.errorCode, '未能忽略这条建议，请重试',
+        result.userMessage)
     }
   }
 
   private async addCorrectionDictionaryEntry(suggestion: MappedCorrectionSuggestion): Promise<void> {
     const result = await this.correctionCoordinator.addToDictionary(suggestion)
     if (!result.success) {
-      this.correctionErrorMessage = result.userMessage ?? result.errorCode ?? '加入词典未完成'
+      this.correctionErrorMessage = correctionFailureMessage(result.errorCode, '未能加入词典，请重试',
+        result.userMessage)
     }
   }
 

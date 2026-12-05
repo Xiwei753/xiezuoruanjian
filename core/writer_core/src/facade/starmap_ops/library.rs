@@ -134,6 +134,7 @@ impl super::super::WriterCore {
                         project_id,
                         starmap_id: instance.starmap_id,
                         instance_id: instance.instance_id,
+                        reference_type: "node".to_string(),
                     });
                 }
                 Ok(refs)
@@ -153,6 +154,7 @@ impl super::super::WriterCore {
                 .and_then(|meta| meta.project_id),
                 starmap_id: reference.host_starmap_id,
                 instance_id: reference.ref_id,
+                reference_type: reference.ref_type,
             })
             .collect()),
         }
@@ -519,6 +521,7 @@ impl super::super::WriterCore {
                 crate::starmap::types::StarMapAssetRef::starmap(new_starmap_id.clone()),
                 scope,
                 None,
+                starmap_id != source_starmap_id,
             )?;
             result.starmaps.push(meta.clone());
         }
@@ -755,6 +758,7 @@ impl super::super::WriterCore {
             crate::starmap::types::StarMapAssetRef::starmap(new_root_id.clone()),
             scope,
             None,
+            false,
         )?;
         for meta in result.starmaps.iter() {
             self.flush_starmap_store(&meta.starmap_id)?;

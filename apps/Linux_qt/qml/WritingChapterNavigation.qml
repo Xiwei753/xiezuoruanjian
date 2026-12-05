@@ -38,6 +38,7 @@ Rectangle {
     property string workspaceProjectTitle: ""
     // 当前选中章节 id（用于列表项高亮）。
     property string currentChapterId: ""
+    property string pendingRevealChapterId: ""
 
     // Issue #1051：拖动排序需要调用 ProjectBackend 的 reorder/move 接口，
     // 由 WritingWorkspace 注入（组件自身不查后端，只把拖动结果交给调用方）。
@@ -118,12 +119,55 @@ Rectangle {
     // changed 信号，必须赋一个全新对象引用，onVolumeExpandedMapChanged 才会
     // 可靠触发并重建 treeModel。见 https://doc.qt.io/qt-6.12/qml-var.html
     function toggleVolumeExpanded(volumeId) {
+        root.setVolumeExpanded(volumeId, !root.isVolumeExpanded(volumeId))
+    }
+
+    function setVolumeExpanded(volumeId, expanded) {
         var next = {}
         for (var key in root.volumeExpandedMap) {
             next[key] = root.volumeExpandedMap[key]
         }
-        next[volumeId] = !root.isVolumeExpanded(volumeId)
+        next[volumeId] = expanded
         root.volumeExpandedMap = next
+    }
+
+    // 恢复上次章节时定位一次。树数据与目录布局可能晚于正文就绪。
+    function revealRestoredChapter(chapterId) {
+        root.pendingRevealChapterId = chapterId
+        root.scheduleChapterReveal()
+    }
+
+    function scheduleChapterReveal() {
+        if (root.pendingRevealChapterId)
+            Qt.callLater(root.tryRevealChapter)
+    }
+
+    function tryRevealChapter() {
+        var chapterId = root.pendingRevealChapterId
+        if (!chapterId || !treeListView.visible || treeListView.height <= 0)
+            return
+
+        var chapter = writingTree.items.find(function(item) {
+            return item.type === "chapter" && item.id === chapterId
+        })
+        if (!chapter)
+            return
+        if (!root.isVolumeExpanded(chapter.volumeId))
+            root.setVolumeExpanded(chapter.volumeId, true)
+
+        for (var i = 0; i < treeModel.count; i++) {
+            if (treeModel.get(i).itemId === chapterId && treeModel.get(i).rowType === "chapter") {
+                root.pendingRevealChapterId = ""
+                treeListView.forceLayout()
+                treeListView.positionViewAtIndex(i, ListView.Contain)
+                return
+            }
+        }
+    }
+
+    onCurrentChapterIdChanged: {
+        if (root.pendingRevealChapterId !== root.currentChapterId)
+            root.pendingRevealChapterId = ""
     }
 
     function volumesArray() {
@@ -375,12 +419,12 @@ Rectangle {
     // WritingTreeController 已按 project → volume → chapter 顺序输出 items，
     // 这里按 type 分组挂载，不重排 Core 的输出顺序。
     function buildTreeModel() {
-        treeModel.clear()
+        var rows = []
         var vols = root.volumesArray()
         for (var i = 0; i < vols.length; i++) {
             var vol = vols[i]
             var volExpanded = root.isVolumeExpanded(vol.id)
-            treeModel.append({
+            rows.push({
                 "rowType": "volume",
                 "itemId": vol.id || "",
                 "itemTitle": vol.title || "",
@@ -392,7 +436,7 @@ Rectangle {
                 var chs = root.chaptersOfVolume(vol.id)
                 for (var j = 0; j < chs.length; j++) {
                     var ch = chs[j]
-                    treeModel.append({
+                    rows.push({
                         "rowType": "chapter",
                         "itemId": ch.id || "",
                         "itemTitle": ch.title || "",
@@ -403,6 +447,22 @@ Rectangle {
                 }
             }
         }
+        // 启动时即使树内容没变，状态刷新也可能重发树。清空相同的行会把
+        // ListView 的原点重置到开头，丢掉刚恢复的章节位置。
+        var unchanged = rows.length === treeModel.count
+        for (var k = 0; unchanged && k < rows.length; k++) {
+            var before = treeModel.get(k)
+            var after = rows[k]
+            unchanged = before.rowType === after.rowType && before.itemId === after.itemId
+                && before.itemTitle === after.itemTitle && before.itemProjectId === after.itemProjectId
+                && before.itemVolumeId === after.itemVolumeId && before.expanded === after.expanded
+        }
+        if (!unchanged) {
+            treeModel.clear()
+            for (var row = 0; row < rows.length; row++)
+                treeModel.append(rows[row])
+        }
+        root.scheduleChapterReveal()
     }
 
     onVolumeExpandedMapChanged: root.buildTreeModel()
@@ -449,6 +509,8 @@ Rectangle {
             ListView {
                 id: treeListView
                 model: treeModel
+                onVisibleChanged: root.scheduleChapterReveal()
+                onHeightChanged: root.scheduleChapterReveal()
                 // Issue #842: 桌面鼠标左键不能按住空白处拖页面，
                 // 保留滚轮/触摸板/滚动条/触屏滚动。
                 acceptedButtons: Qt.NoButton

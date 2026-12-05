@@ -15,6 +15,7 @@ import { SyncDiagnosticsPresenter } from '../../presentation/SyncDiagnosticsPres
 import { DeviceSyncViewModel } from '../../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../../platform/device/TrustedDeviceService'
 import { GripLayoutSide } from '../../../../ui/adaptive/GripLayoutSide'
+import { EditorFontSizeSlider } from '../EditorFontSizeSlider'
 
 interface WideSelectOption {
   value: string
@@ -228,27 +229,17 @@ export struct WideSettingsCategoryContent {
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('locale'))
     .alignItems(VerticalAlign.Center)
+  }
 
+  @Builder
+  EditorRows() {
     // 字体大小（旧同步键 fontSize 也定位到这里）
-    Row({ space: 12 }) {
-      Column({ space: 2 }) {
-        Text($r('app.string.font_size'))
-          .fontSize(15)
-        Text(`${this.viewModel.settings.editorFontSize}px`)
-          .fontSize(11)
-          .fontColor($r('sys.color.font_tertiary'))
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      Slider({ value: this.viewModel.settings.editorFontSize, min: 12, max: 32, step: 1 })
-        .width('42%')
-        .onChange((value: number) => {
-          this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
-            settings.editorFontSize = value
-            return settings
-          })
-          this.viewModel.saveSettings()
-        })
+    Row() {
+      EditorFontSizeSlider({
+        value: this.viewModel.settings.editorFontSize,
+        wideLayout: true,
+        onValueChange: (value: number): void => this.viewModel.setEditorFontSize(value)
+      })
     }
     .id(this.rowId('editorFontSize'))
     .width('100%')
@@ -285,10 +276,7 @@ export struct WideSettingsCategoryContent {
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('editorLineSpacingMultiplier'))
     .alignItems(VerticalAlign.Center)
-  }
 
-  @Builder
-  EditorRows() {
     Row() {
       GripAdaptiveToggleRow({
         side: this.gripSide,
@@ -341,56 +329,6 @@ export struct WideSettingsCategoryContent {
     Row() {
       GripAdaptiveToggleRow({
         side: this.gripSide,
-        isOn: this.viewModel.settings.editorTypingAnimationEnabled,
-        onChange: (isOn: boolean): void => {
-          this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
-            settings.editorTypingAnimationEnabled = isOn
-            return settings
-          })
-          this.viewModel.saveSettings()
-        }
-      }) {
-        Text('打字动画').fontSize(15)
-      }
-    }
-    .id(this.rowId('editorTypingAnimationEnabled'))
-    .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
-    .borderRadius(DesignTokens.radiusSm)
-    .backgroundColor(this.rowBackground('editorTypingAnimationEnabled'))
-    .alignItems(VerticalAlign.Center)
-
-    Row({ space: 12 }) {
-      Column({ space: 2 }) {
-        Text('打字动画时长')
-          .fontSize(15)
-        Text(`${this.viewModel.settings.editorTypingAnimationDurationMs}ms`)
-          .fontSize(11)
-          .fontColor($r('sys.color.font_tertiary'))
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      Slider({ value: this.viewModel.settings.editorTypingAnimationDurationMs, min: 20, max: 500, step: 10 })
-        .width('42%')
-        .enabled(this.viewModel.settings.editorTypingAnimationEnabled)
-        .onChange((value: number) => {
-          this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
-            settings.editorTypingAnimationDurationMs = value
-            return settings
-          })
-          this.viewModel.saveSettings()
-        })
-    }
-    .id(this.rowId('editorTypingAnimationDurationMs'))
-    .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
-    .borderRadius(DesignTokens.radiusSm)
-    .backgroundColor(this.rowBackground('editorTypingAnimationDurationMs'))
-    .alignItems(VerticalAlign.Center)
-
-    Row() {
-      GripAdaptiveToggleRow({
-        side: this.gripSide,
         isOn: this.viewModel.settings.editorSmoothCursorEnabled,
         onChange: (isOn: boolean): void => {
           this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
@@ -436,28 +374,6 @@ export struct WideSettingsCategoryContent {
     .padding({ left: 4, right: 4, top: 7, bottom: 7 })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('editorSmoothCursorDurationMs'))
-    .alignItems(VerticalAlign.Center)
-
-    Row() {
-      GripAdaptiveToggleRow({
-        side: this.gripSide,
-        isOn: this.viewModel.settings.editorCoordinatedTextCursorAnimationEnabled,
-        onChange: (isOn: boolean): void => {
-          this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
-            settings.editorCoordinatedTextCursorAnimationEnabled = isOn
-            return settings
-          })
-          this.viewModel.saveSettings()
-        }
-      }) {
-        Text('协同动画').fontSize(15)
-      }
-    }
-    .id(this.rowId('editorCoordinatedTextCursorAnimationEnabled'))
-    .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
-    .borderRadius(DesignTokens.radiusSm)
-    .backgroundColor(this.rowBackground('editorCoordinatedTextCursorAnimationEnabled'))
     .alignItems(VerticalAlign.Center)
   }
 

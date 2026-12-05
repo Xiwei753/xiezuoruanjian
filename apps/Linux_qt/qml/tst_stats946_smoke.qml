@@ -286,18 +286,46 @@ TestCase {
             }', testCase)
     }
 
-    function test_date_popup_component_loads() {
-        let popup = Qt.createQmlObject('
-            import QtQuick
-            import org.kde.kirigamiaddons.dateandtime as D
-            D.DatePopup {
-                value: new Date(2025, 2, 9)
-            }', window.contentItem)
-        verify(popup !== null)
-        popup.open()
-        compare(popup.visible, true)
-        popup.close()
-        popup.destroy()
+    function test_date_popup_uses_visible_captions_and_commits_only_on_accept() {
+        let page = createPage()
+        page.openPeriod("custom")
+        let range = customRangeDialogOf(page)
+        verify(range !== null)
+        range.prepare("2025-01-01", "2026-12-31")
+        let picker = null
+        for (let i = 0; i < page.resources.length; i++) {
+            if (typeof page.resources[i].openFor === "function")
+                picker = page.resources[i]
+        }
+        verify(picker !== null)
+
+        picker.openFor(true)
+        tryCompare(picker, "visible", true)
+        compare(picker.displayMonth, 0)
+        compare(picker.displayYear, 2025)
+        picker.moveMonth(-1)
+        compare(picker.displayMonth, 11)
+        compare(picker.displayYear, 2024)
+        let select = footerButtonByRole(picker, DialogButtonBox.AcceptRole)
+        let cancel = footerButtonByRole(picker, DialogButtonBox.RejectRole)
+        verify(select !== null && select.text.length > 0)
+        verify(cancel !== null && cancel.text.length > 0)
+        picker.candidate = new Date(2024, 11, 31)
+        mouseClick(select)
+        tryCompare(picker, "visible", false)
+        compare(range.isoFromDate(range.startValue), "2024-12-31")
+        compare(range.isoFromDate(range.endValue), "2026-12-31")
+
+        picker.openFor(false)
+        tryCompare(picker, "visible", true)
+        picker.moveMonth(1)
+        compare(picker.displayMonth, 0)
+        compare(picker.displayYear, 2027)
+        picker.candidate = new Date(2027, 0, 1)
+        mouseClick(cancel)
+        tryCompare(picker, "visible", false)
+        compare(range.isoFromDate(range.endValue), "2026-12-31")
+        page.destroy()
     }
 
     function test_explorer_request_and_stale_result_filtering() {

@@ -20,6 +20,8 @@ QtObject {
     id: controller
 
     property string starmapId: ""
+    property string rootStarmapId: ""
+    property var pathSegments: []
     property var starmapBackendRef: null
     // Issue #984：平台文本排版器（StarMapNodeMeasurer）。图数据加载时用它
     // 一次量完整张图，不带“未打开子图按 64 猜”的第二种几何。
@@ -31,9 +33,14 @@ QtObject {
     property ListModel nodesModel: ListModel { id: nodesListModel }
     property var edgesModel: []
     property var edgeRenders: []
+    // 祖先关系只参与绘制，不加入本图可编辑的边模型。
+    property var projectedEdges: []
+    property var _projectionAncestors: []
+    property string _projectionRouteKey: ""
     // Issue #1029：传给原生连线图层的稳定 JSON 与只含标签的轻量模型。
     // 数组变化时才 stringify 一次，不再每帧/每次命中都序列化全部边。
     property string edgeRendersJson: "[]"
+    property bool edgeRendersFromDrag: false
     // Issue #1035：节点卡片与子图圆壳的完整 world 几何快照。只在图数据 /
     // 布局 / 拖动落盘确实变化时更新；相机缩放平移不再生成或序列化对象几何。
     property string objectGeometryJson: "[]"
@@ -84,17 +91,18 @@ QtObject {
 
     // Issue #1010：同机其他进程（如 MCP）修改星图后，通过 Core 事件流
     // 增量感知并重新读取图数据，避免继续用旧 graphData 覆盖外部修改。
+    // 事件偏移属于工作区，不随活动画布的 ID 变化；退场快照不消费这条流。
+    property bool observeWorkspaceChanges: true
     property double _workspaceEventOffset: 0
     property Timer workspaceChangeTimer: Timer {
         interval: 1500
         repeat: true
-        running: controller.starmapId !== ""
+        running: controller.observeWorkspaceChanges && controller.starmapId !== ""
         onTriggered: controller.pollWorkspaceChanges()
     }
 
     onStarmapIdChanged: {
-        _workspaceEventOffset = 0
-        if (starmapId !== "") pollWorkspaceChanges()
+        if (observeWorkspaceChanges && starmapId !== "") pollWorkspaceChanges()
     }
 
     // Issue #814 评论 5935285879: 共享选中控制器与本 Scene 的 pathKey。
@@ -120,7 +128,7 @@ QtObject {
     signal objectGeometryChanged()
     // 工作区事件流出现外部改动时发出原始事件列表；活动场景据此刷新子星图
     // 预览快照，但不会因为相机缩放 / 平移重算任何预览。
-    signal workspaceActivity(var events)
+    signal workspaceActivity(var events, var structureEvents)
     // 只有真正落盘成功的节点/嵌入结构或标题变化才发出；位置、镜头、
     // 边和链接变化不触发导航树重载。
     signal structureChanged()
@@ -130,8 +138,7 @@ QtObject {
     signal embedSelected(var embed)
 
     function setError(msg) {
-        errorMessage = msg || "";
-        if (errorMessage) { /* error tracked via errorMessage property */ }
+        errorMessage = msg || ""
     }
 
     function clearError() { errorMessage = ""; }
@@ -151,28 +158,63 @@ QtObject {
         var page = res.data || {}
         _workspaceEventOffset = page.nextOffset || 0
         var events = page.events || []
-        var structureEventSeen = false
+        var structureEvents = []
         var needLoadGraph = false
+        var projectionChanged = false
         for (var i = 0; i < events.length; i++) {
             var event = events[i]
+            if (event.kind !== "starmap" && event.kind !== "starmapStructure")
+                continue
             // Issue #1028：新建 / 绑定 / 嵌入 / 解绑 / 删除等结构变更由 Core
             // 发出 starmapStructure；左栏需要按真实 starmapId 重载，而不是把
             // 重绘当成写入成功。
-            if (event.kind === "starmapStructure") {
-                structureEventSeen = true
-                if (event.starmapId === starmapId)
-                    needLoadGraph = true
-                continue
-            }
-            if (event.kind === "starmap" && event.starmapId === starmapId)
+            // 节点删除（含旧传送门）也可能只有对象事件，删除修订为 0。
+            var deletedEntranceOrNode = event.kind === "starmap" && event.revision === 0
+                    && (event.objectType === "starmap_node" || event.objectType === "starmap_embed")
+            if (event.kind === "starmapStructure" || deletedEntranceOrNode)
+                structureEvents.push(event)
+            if ((event.kind === "starmapStructure" || event.objectType === "starmap_edge")
+                    && _projectionAncestors.indexOf(event.starmapId) >= 0)
+                projectionChanged = true
+            if (event.starmapId === starmapId)
                 needLoadGraph = true
+            else if (graphDataCache)
+                delete graphDataCache[event.starmapId]
         }
+        if (projectionChanged)
+            refreshAncestorEdges(true)
         if (needLoadGraph)
             loadGraph(true)
-        if (structureEventSeen)
+        else if (projectionChanged && _sceneCacheDirty)
+            computeEdgeRenders(null)
+        if (structureEvents.length > 0)
             structureChanged()
         if (events.length > 0)
-            workspaceActivity(events)
+            workspaceActivity(events, structureEvents)
+    }
+
+    function refreshAncestorEdges(force) {
+        if (!force && _projectionRouteKey === sceneCacheKey)
+            return
+        if (pathSegments.length === 0) {
+            projectedEdges = []
+            _projectionAncestors = []
+            _projectionRouteKey = sceneCacheKey
+            return
+        }
+        var res = JSON.parse(starmapBackendRef.project_ancestor_starmap_edges(
+                                 rootStarmapId, JSON.stringify(pathSegments)))
+        if (!res.success) {
+            if (_projectionRouteKey !== sceneCacheKey) {
+                projectedEdges = []
+                _projectionAncestors = []
+            }
+            return
+        }
+        _projectionRouteKey = sceneCacheKey
+        _projectionAncestors = res.data.ancestors
+        projectedEdges = res.data.edges
+        _sceneCacheDirty = true
     }
 
     function revisionOfNode(nodeId) {
@@ -194,6 +236,25 @@ QtObject {
         for (var i = 0; i < embeds.length; i++)
             if (embeds[i].instanceId === instanceId) return embeds[i].updatedAt
         return undefined
+    }
+
+    function labelEditSnapshot(kind, id) {
+        if (!graphData)
+            return null
+        var embed = kind === "embed" ? getEmbed(id) : null
+        var portal = embed && embed.legacyPortalNodeId
+        var items = kind === "edge" ? graphData.edges : portal ? graphData.nodes : graphData.embeds
+        var item = (items || []).find(function(value) {
+            return kind === "edge" ? value.id === id
+                    : portal ? value.id === portal : value.instanceId === id
+        })
+        if (!item)
+            return null
+        return {
+            label: (portal ? item.title : item.label) || "",
+            expectedRevision: item.updatedAt,
+            expectedDefinitionRevision: portal ? item.definitionRevision : undefined
+        }
     }
 
     function revisionOfLink(linkId) {
@@ -254,11 +315,16 @@ QtObject {
         return false
     }
 
-    // 统一后端错误文本：按 ResultEnvelope 标准字段（errorCode）拼接，
-    // 不读不存在的 message 字段；rawError 只进诊断日志，不直接展示给用户。
+    // 诊断保留内部错误码；用户看到可以照着处理的提示。
     function backendErrorText(res, fallback) {
-        if (!res) return fallback
-        if (res.errorCode) return fallback + " (" + res.errorCode + ")"
+        var code = res && res.errorCode
+        if (code)
+            starmapBackendRef.record_interaction("object_mutation_failed", pathKey,
+                starmapId, "", "", JSON.stringify({ errorCode: code }))
+        if (code === "CONFLICT")
+            return qsTr("这个星图对象已更新，请重新确认后再试")
+        if (code === "IO_ERROR")
+            return qsTr("写入失败，请检查空间和权限")
         return fallback
     }
 
@@ -289,25 +355,33 @@ QtObject {
     // 的写操作。普通打开 / 切换 / 事件触发的 loadGraph 是只读入口，不能
     // 让共享预览缓存失效。
     function loadGraph(invalidatePreview) {
-        if (starmapId === "") return;
+        // 首次工作区事件可能先于活动 Scene 的完成回调。等排版器接好，
+        // 避免以默认高度建模后，同一图修订被缓存而跳过真实排版。
+        if (starmapId === "" || !textMeasurer) return;
         if (!ensureBackend()) return;
+        refreshAncestorEdges(false)
 
         // 同图缓存命中：只重建当前 Scene 的模型，不再读 Core，也不做整图
         // JSON 序列化。写入成功 / 工作区事件 / 冲突重载必须传 true 强制刷新。
         var cached = graphDataCache ? graphDataCache[starmapId] : null
         if (invalidatePreview !== true && cached && cached.graph) {
-            if (loadedStarmapId === starmapId && graphData === cached.graph)
+            if (loadedStarmapId === starmapId && graphData === cached.graph) {
+                // 通往同一张图的另一条路径仍要为新键发布命中和连线几何。
+                if (_sceneCacheDirty)
+                    computeEdgeRenders(null);
                 return;
+            }
             graphData = cached.graph;
             _graphContentKey = cached.contentKey;
-            loadedStarmapId = starmapId;
-            loadedGraphKey = cached.contentKey;
             _sceneCacheDirty = true;
             var cachedBuildStarted = Date.now();
             buildModels(false);
             computeEdgeRenders(null);
             lastGraphLoadMs = 0;
             lastModelBuildMs = Date.now() - cachedBuildStarted;
+            // 活动画布以 loadedStarmapId 判定就绪；必须先建完可命中的模型。
+            loadedGraphKey = cached.contentKey;
+            loadedStarmapId = starmapId;
             graphChanged();
             return;
         }
@@ -323,20 +397,18 @@ QtObject {
             var revision = graph && graph.packageRevision !== undefined
                     ? String(graph.packageRevision) : "0";
             var contentKey = String(starmapId) + "::" + revision;
-            if (graphData && contentKey === _graphContentKey && !_sceneCacheDirty) {
+            // 共享节点的标题与正文可能更新而图包修订不变。
+            if (invalidatePreview !== true && graphData
+                    && contentKey === _graphContentKey && !_sceneCacheDirty) {
                 lastModelBuildMs = 0;
                 loadedStarmapId = starmapId;
                 loadedGraphKey = contentKey;
-                if (invalidatePreview === true)
-                    invalidatePreviewCache();
                 return;
             }
             if (graphDataCache)
                 graphDataCache[starmapId] = { graph: graph, contentKey: contentKey }
             _graphContentKey = contentKey;
             graphData = graph;
-            loadedStarmapId = starmapId;
-            loadedGraphKey = contentKey;
             _sceneCacheDirty = true;
             if (invalidatePreview === true)
                 invalidatePreviewCache();
@@ -346,6 +418,8 @@ QtObject {
             buildModels(false);
             computeEdgeRenders(null);
             lastModelBuildMs = Date.now() - buildStarted;
+            loadedGraphKey = contentKey;
+            loadedStarmapId = starmapId;
             console.debug("[starmap-perf] starmap=" + starmapId
                           + " revision=" + revision
                           + " graphLoadMs=" + lastGraphLoadMs
@@ -448,6 +522,7 @@ QtObject {
                 newEmbeds.push({
                     instanceId: "legacy-portal:" + gn.id,
                     legacyPortalNodeId: gn.id,
+                    legacyPortalAssetId: gn.assetId || "",
                     targetStarmapId: gn.portal.destinationStarmapId,
                     label: gn.title || qsTr("未命名"),
                     x: pos.x,
@@ -509,6 +584,7 @@ QtObject {
 
         updateWorldAnchor();
         publishObjectGeometry();
+        clearMissingSelection();
         if (notify !== false)
             graphChanged();
     }
@@ -603,6 +679,21 @@ QtObject {
         if (selectionController)
             selectionController.clear()
         selectionCleared()
+    }
+
+    // 本层模型已经应用最新的图。目录或其他端删除对象后，不保留它的选中身份。
+    function clearMissingSelection() {
+        var selected = selectionController ? selectionController.identity : null
+        if (!selected || selected.scenePathKey !== pathKey)
+            return
+        var selectedId = selected.itemId
+        var kind = selected.kind
+        if ((kind === "node" && !getNode(selectedId))
+                || (kind === "embed" && !getEmbed(selectedId))
+                || (kind === "edge" && !edgesModel.some(function(edge) {
+                    return edge.id === selectedId
+                })))
+            clearSelection()
     }
 
     function selectNode(nodeId) {
@@ -862,6 +953,7 @@ QtObject {
             computeEdgeRenders(null);
             graphChanged();
         } else {
+            _reloadOnConflict(res);
             setError(backendErrorText(res, qsTr("更新连线失败")));
         }
     }
@@ -891,6 +983,8 @@ QtObject {
             var nodePatch = {};
             if (patch.label !== undefined) nodePatch.title = patch.label;
             if (patch.position !== undefined) nodePatch.position = patch.position;
+            if (patch.expectedRevision !== undefined) nodePatch.expectedRevision = patch.expectedRevision;
+            if (patch.expectedDefinitionRevision !== undefined) nodePatch.expectedDefinitionRevision = patch.expectedDefinitionRevision;
             var nodeRes = normalizeBackendResult(starmapBackendRef.update_starmap_node(starmapId, embed.legacyPortalNodeId, JSON.stringify(withExpectedRevision(nodePatch, revisionOfNode(embed.legacyPortalNodeId)))), qsTr("更新节点失败"));
             if (nodeRes.success) {
                 clearError();
@@ -923,6 +1017,7 @@ QtObject {
                 graphChanged();
                 structureChanged();
             } else {
+                _reloadOnConflict(nodeRes);
                 setError(backendErrorText(nodeRes, qsTr("更新节点失败")));
             }
             return;
@@ -958,6 +1053,7 @@ QtObject {
             graphChanged();
             structureChanged();
         } else {
+            _reloadOnConflict(res);
             setError(backendErrorText(res, qsTr("更新子星图入口失败")));
         }
     }
@@ -1215,9 +1311,14 @@ QtObject {
         // 变化（_replaceGraphObject / loadGraph）才同步一次显示缓存。
         if (!_sceneCacheDirty)
             return true;
+        var displayGraph = graphData;
+        if (projectedEdges.length > 0) {
+            displayGraph = copyObject(graphData);
+            displayGraph.edges = graphData.edges.concat(projectedEdges);
+        }
         var res = normalizeBackendResult(starmapBackendRef.sync_starmap_scene(
             sceneCacheKey,
-            JSON.stringify(graphData),
+            JSON.stringify(displayGraph),
             JSON.stringify(nodeLayoutEntries(null)),
             JSON.stringify(embedLayoutEntries(null))), "");
         if (res.success === true)
@@ -1247,8 +1348,11 @@ QtObject {
             hasOverride), "");
         if (res.success && res.data) {
             var nextJson = JSON.stringify(res.data);
+            if (!hasOverride)
+                edgeRendersFromDrag = false;
             // 相机 / 选择变化但几何未变时保持同一字符串，原生边层不重新解析。
             if (nextJson !== edgeRendersJson) {
+                edgeRendersFromDrag = !!hasOverride;
                 edgeRenders = res.data;
                 edgeRendersJson = nextJson;
                 var labels = [];

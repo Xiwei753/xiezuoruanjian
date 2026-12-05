@@ -233,6 +233,7 @@ struct ChildSpec {
     segment: Option<RouteSegment>,
     object_id: String,
     asset_id: String,
+    created_at: u64,
     revision: u64,
 }
 
@@ -405,6 +406,7 @@ impl StarmapTreeModelRust {
                         }),
                         object_id: instance_id,
                         asset_id,
+                        created_at: embed.created_at,
                         revision: embed.updated_at,
                     });
                 }
@@ -430,6 +432,7 @@ impl StarmapTreeModelRust {
                             }),
                             object_id: node.id,
                             asset_id,
+                            created_at: node.created_at,
                             revision: node.updated_at,
                         });
                     } else {
@@ -445,10 +448,17 @@ impl StarmapTreeModelRust {
                             segment: None,
                             object_id: node.id,
                             asset_id,
+                            created_at: node.created_at,
                             revision: node.updated_at,
                         });
                     }
                 }
+                // 目录顺序不依赖 Core 快照的枚举顺序或对象的编辑时间。
+                children.sort_unstable_by(|a, b| {
+                    a.created_at
+                        .cmp(&b.created_at)
+                        .then_with(|| a.object_id.cmp(&b.object_id))
+                });
                 children
             })
     }

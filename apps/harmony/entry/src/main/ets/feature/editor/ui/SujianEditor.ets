@@ -1114,11 +1114,14 @@ export struct SujianEditor {
 
   // ── 滚动期逐帧追踪 ──────────────────────────────────────────
 
-  // 触摸按下/移动开始追踪；抬起/取消后继续按帧读取，直到惯性滚动结束。
+  // 拖动才开始追踪；已有拖动在抬起后继续跟随惯性。点按走普通光标动画。
   private onEditorTouch(event: TouchEvent): void {
+    if (this.scrollCaretTracking &&
+      (event.type === TouchType.Move || event.type === TouchType.Up || event.type === TouchType.Cancel)) {
+      this.startScrollCaretTracking()
+    }
     if (event.type === TouchType.Down || event.type === TouchType.Move ||
       event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      this.startScrollCaretTracking()
       // Issue #1063：滚动不改变选区，视口锚点只能沿触摸/帧路径采样（节流 ~200ms）。
       this.scheduleViewportPublish()
       if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
@@ -1242,10 +1245,12 @@ export struct SujianEditor {
       // 官方接口在未绑定/未闪烁时可能返回 undefined：不硬造 (0,0) 光标。
       return { hasRect: false, inViewport: false, x: 0, y: 0, width: 0, height: 0 }
     }
-    const x: number = rect.x
-    const y: number = rect.y
-    const width: number = rect.width
-    const height: number = rect.height
+    // 原生光标矩形用 px；编辑器可视范围和自绘光标布局用 vp。
+    const uiContext = this.getUIContext()
+    const x: number = uiContext.px2vp(rect.x)
+    const y: number = uiContext.px2vp(rect.y)
+    const width: number = uiContext.px2vp(rect.width)
+    const height: number = uiContext.px2vp(rect.height)
     if (!Number.isFinite(x) || !Number.isFinite(y) ||
       !Number.isFinite(width) || !Number.isFinite(height) || height <= 0) {
       return { hasRect: false, inViewport: false, x: 0, y: 0, width: 0, height: 0 }
@@ -1366,13 +1371,19 @@ export struct SujianEditor {
           this.invalidateViewportLayoutCache()
           this.scheduleViewportPublish()
         })
-        // 滚动/拖选会移动原生视口但不会改变选区：触摸期开始逐帧追踪，
-        // 抬起后由同一追踪继续覆盖原生惯性滚动，避免浮层停在松手前的坐标。
+        .onGestureRecognizerJudgeBegin((_event: BaseGestureEvent, recognizer: GestureRecognizer): GestureJudgeResult => {
+          // 只旁听系统的滑动识别；原始 Move 也可能只是点按时的抖动。
+          if (recognizer.isBuiltIn() && recognizer.getType() === GestureControl.GestureType.PAN_GESTURE) {
+            this.startScrollCaretTracking()
+          }
+          return GestureJudgeResult.CONTINUE
+        })
         .onTouch((event: TouchEvent): void => {
           this.onEditorTouch(event)
         })
         .onClick((event: ClickEvent) => {
           this.handleContentClick(event)
+          this.scheduleCaretGeometryRefresh(false)
         })
         .onFocus(() => {
           hilog.info(EDITOR_LOG_DOMAIN, EDITOR_LOG_TAG, 'RichEditor focus acquired')

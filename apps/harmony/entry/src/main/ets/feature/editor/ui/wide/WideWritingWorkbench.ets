@@ -39,12 +39,10 @@ const EDITOR_PAPER_MARGIN_VP: number = 0
 export struct WideWritingWorkbench {
   // ── 顶部工具条 ──
   @Param headerActions: ActionSlot[] = []
-  @Param fontSizePt: number = 0
   @Param lineSpacing: number = 0
   @Param onBack: () => void = () => {}
   @Param onUndo: () => void = () => {}
   @Param onRedo: () => void = () => {}
-  @Param onFontSizeChange: (value: number) => void = () => {}
   @Param onLineSpacingChange: (value: number) => void = () => {}
   @Param onHeaderAction: (role: ActionRole) => void = () => {}
   /** Issue #1017：轻量校对入口及写作操作菜单。 */
@@ -173,7 +171,6 @@ export struct WideWritingWorkbench {
     Column() {
       WideWritingToolbar({
         headerActions: this.headerActions,
-        fontSizePt: this.fontSizePt,
         lineSpacing: this.lineSpacing,
         onBack: (): void => {
           this.onBack()
@@ -183,9 +180,6 @@ export struct WideWritingWorkbench {
         },
         onRedo: (): void => {
           this.onRedo()
-        },
-        onFontSizeChange: (value: number): void => {
-          this.onFontSizeChange(value)
         },
         onLineSpacingChange: (value: number): void => {
           this.onLineSpacingChange(value)

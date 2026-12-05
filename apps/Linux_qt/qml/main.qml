@@ -107,7 +107,9 @@ Kirigami.ApplicationWindow {
     // Issue #900: 移除 Material 全局覆写与手工 palette 注入，改用 KDE 桌面样式
     // （org.kde.desktop）的系统调色板。深浅色由 KDE 样式与系统 colorScheme 决定；
     // 应用自有主题 / 编辑区专用色仍由 designTokens 提供给编辑器与星图。
-    // pageStack 仅作为 Kirigami 壳层存在，不使用其页面切换动画承载正文路由。
+    // pageStack 仅作为 Kirigami 壳层存在；真实页面由下方 Loader 切换。
+    // 空 PageRow 不参与侧滑，避免抢走星图画布的触屏缩放。
+    pageStack.interactive: false
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
 
     function reportNullBackend(name) {
@@ -901,6 +903,33 @@ Kirigami.ApplicationWindow {
         return false
     }
 
+    // 同一个根图 ID 不会触发根图变化信号，显式定位时由画布退出嵌套层。
+    function openRootStarmapTarget(id, title) {
+        var workspace = starmapWorkspaceLoader.item
+        if (appController.inStarmap && appController.starmapId === id
+                && workspace && !workspace.revealRootStarmap(id))
+            return false
+        appController.openRootStarmap(id, title)
+        return true
+    }
+
+    function revealAnnotationMapObject(owner, target) {
+        var workspace = starmapWorkspaceLoader.item
+        if (appController.inStarmap && workspace
+                && workspace.activeStarmapId === owner.starmapId) {
+            // 草稿保存失败时留在原路径，不再把当前子图打开为根图。
+            return workspace.revealActiveSceneTarget(target)
+        }
+        if (!window.flushStarmapBeforeRouteChange()) return false
+        window.pendingAnnotationMapTarget = {
+            starmapId: owner.starmapId,
+            target: target
+        }
+        appController.openRootStarmap(owner.starmapId, owner.title)
+        window.applyPendingAnnotationMapTarget()
+        return true
+    }
+
     function navigateAnnotationTarget(target) {
         if (!target) return false
         var ref = target.objectRef || target
@@ -948,6 +977,7 @@ Kirigami.ApplicationWindow {
                 errorDialog.open()
                 return false
             }
+            if (!window.flushStarmapBeforeRouteChange()) return false
             window.pendingAnnotationChapter = {
                 projectId: projectId,
                 chapterId: String(anchor.chapterId),
@@ -970,36 +1000,43 @@ Kirigami.ApplicationWindow {
                              + String(ref.objectId))
                 return false
             }
-            window.pendingAnnotationMapTarget = {
-                starmapId: assetOwner.starmapId,
-                target: { starmapId: assetOwner.starmapId, nodeId: String(assetOwner.nodeId) }
-            }
-            appController.openRootStarmap(assetOwner.starmapId, assetOwner.title)
-            window.applyPendingAnnotationMapTarget()
-            return true
+            var assetTarget = assetOwner.embedId
+                ? { embedId: assetOwner.embedId } : { nodeId: assetOwner.nodeId }
+            return window.revealAnnotationMapObject(assetOwner, assetTarget)
         }
         if (ref.kind === "starMap") {
-            appController.openRootStarmap(String(ref.objectId), String(ref.objectId))
-            return true
+            if (!window.flushStarmapBeforeRouteChange()) return false
+            var targetId = String(ref.objectId)
+            var envelope = appController.parseJson(starmapBackend.get_starmap_json(targetId),
+                                                   qsTr("无法读取星图目标"))
+            var meta = envelope && envelope.success === true ? envelope.data : null
+            return window.openRootStarmapTarget(targetId, meta ? meta.title : qsTr("星图"))
         }
-        if (ref.kind === "starMapNode" || ref.kind === "starMapEmbed") {
-            if (!projectId || !ref.objectId) return false
-            var owner = window.findAnnotationStarmapOwner(
-                projectId, String(ref.kind), String(ref.objectId))
-            if (!owner) return false
-            var mapTarget = { starmapId: owner.starmapId }
-            if (ref.kind === "starMapNode") mapTarget.nodeId = String(ref.objectId)
-            else mapTarget.embedId = String(ref.objectId)
-            window.pendingAnnotationMapTarget = {
-                starmapId: owner.starmapId,
-                target: mapTarget
+        if (ref.kind === "embedInstance" || ref.kind === "starMapNode"
+                || ref.kind === "starMapEmbed") {
+            if (!ref.objectId) return false
+            var owner
+            if (ref.kind === "embedInstance") {
+                // Core 返回的是入口所属画布，而不是子图目标或作品 ID。
+                if (!ref.starmapId) return false
+                var ownerId = String(ref.starmapId)
+                var ownerEnvelope = appController.parseJson(
+                    starmapBackend.get_starmap_json(ownerId), qsTr("无法读取星图目标"))
+                if (!ownerEnvelope || ownerEnvelope.success !== true || !ownerEnvelope.data)
+                    return false
+                owner = { starmapId: ownerId, title: ownerEnvelope.data.title || qsTr("星图") }
+            } else {
+                owner = window.findAnnotationStarmapOwner(
+                    projectId, String(ref.kind), String(ref.objectId))
             }
-            appController.openRootStarmap(owner.starmapId, owner.title)
-            if (window.applyPendingAnnotationMapTarget()) return true
-            return true
+            if (!owner) return false
+            var mapTarget = ref.kind === "starMapNode"
+                ? { nodeId: String(ref.objectId) } : { embedId: String(ref.objectId) }
+            return window.revealAnnotationMapObject(owner, mapTarget)
         }
         if (ref.kind === "project" || ref.kind === "volume" || ref.kind === "chapter") {
             if (!projectId) return false
+            if (!window.flushStarmapBeforeRouteChange()) return false
             appController.openWriting(projectId, window.projectTitleById(projectId) || qsTr("作品"))
             if (ref.kind === "chapter") {
                 var chapter = null
@@ -1037,6 +1074,16 @@ Kirigami.ApplicationWindow {
             qsTr("无法查找星图目标"))
         var maps = mapsEnvelope && mapsEnvelope.success === true
             ? (mapsEnvelope.data || []) : []
+        var workspace = starmapWorkspaceLoader.item
+        if (appController.inStarmap && workspace) {
+            // 共享素材可放在多张图上，优先查找当前画布中的实例。
+            for (var m = 1; m < maps.length; ++m) {
+                if (maps[m] && maps[m].starmapId === workspace.activeStarmapId) {
+                    maps.unshift(maps.splice(m, 1)[0])
+                    break
+                }
+            }
+        }
         for (var i = 0; i < maps.length; ++i) {
             var meta = maps[i]
             if (!meta || !meta.starmapId) continue
@@ -1054,7 +1101,9 @@ Kirigami.ApplicationWindow {
                     return {
                         starmapId: String(meta.starmapId),
                         title: String(meta.title || qsTr("星图")),
-                        nodeId: String(nodeInstance.id)
+                        nodeId: String(nodeInstance.id),
+                        embedId: nodeInstance.portal && nodeInstance.portal.destinationStarmapId
+                            ? "legacy-portal:" + String(nodeInstance.id) : ""
                     }
                 }
                 continue
@@ -1223,17 +1272,20 @@ Kirigami.ApplicationWindow {
         }
 
         if (target.starmapId) {
-            appController.openRootStarmap(
-                target.starmapId,
-                window.searchPathTail(result.path) || qsTr("星图")
-            )
+            var id = String(target.starmapId)
+            var title = window.searchPathTail(result.path) || qsTr("星图")
             if ((target.nodeId || target.edgeId || target.embedId
                     || target.linkId)
                     && result.scope !== "starmapTitle") {
+                appController.openRootStarmap(id, title)
                 // 不立即关闭浮层：等目标真正选中并居中后再关闭；
                 // 内部链接无法解析 owner 时保留搜索并提示，而不是只打开星图。
                 window.schedulePendingStarmapSearchTarget(target)
             } else {
+                if (!window.openRootStarmapTarget(id, title)) {
+                    globalSearchOverlay.showMessage(qsTr("无法打开该星图"))
+                    return false
+                }
                 globalSearchOverlay.close()
             }
             return true
@@ -1505,6 +1557,7 @@ Kirigami.ApplicationWindow {
         workspaceBackendRef: workspaceBackend
         projectBackendRef: projectBackend
         appBackendRef: appBackend
+        starmapBackendRef: starmapBackend
         onErrorRaised: function(message) {
             errorDialog.message = message;
             errorDialog.open();
@@ -1588,7 +1641,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    onClosing: {
+    onClosing: function(close) {
         // Issue #1047：退出前立即保存当前章节光标/滚动位置。
         if (appController.inWriting && writingWorkspaceLoader.item)
             writingWorkspaceLoader.item.saveActiveViewState()
@@ -1598,6 +1651,8 @@ Kirigami.ApplicationWindow {
         if (!window.closeFlushPassed) {
             close.accepted = false
             if (window.closeFlushInProgress) return
+            // 星图内联草稿属于当前画布；关窗和切图一样需要先提交它。
+            if (!window.flushStarmapBeforeRouteChange()) return
             window.closeFlushInProgress = true
             window.closeFlushSerial += 1
             // 等待回执期间不再启动新的自动同步；被拒绝关窗时恢复。
@@ -1865,6 +1920,17 @@ Kirigami.ApplicationWindow {
                 onBackClicked: {
                     // Issue #801: Workspace 自己已处理层级返回，只有根星图时才退到 Hub
                     appController.openHub(1);
+                }
+                onRootStarmapNavigated: function(starmapId) {
+                    // 素材定位已切换根画布；壳层跟进以保存真实的重启位置。
+                    var envelope = appController.parseJson(starmapBackend.get_starmap_json(starmapId),
+                                                           qsTr("无法读取星图目标"))
+                    var meta = envelope && envelope.success === true ? envelope.data : null
+                    appController.openRootStarmap(starmapId, meta ? meta.title : qsTr("星图"))
+                }
+                onRootStarmapTitleUpdated: function(starmapId, title) {
+                    if (appController.starmapId === starmapId)
+                        appController.starmapTitle = title
                 }
                 // Issue #790 评论 5875963057: 顶栏收口后的同步/搜索/设置入口
                 onRequestSync: {
@@ -2312,8 +2378,11 @@ Kirigami.ApplicationWindow {
             // Issue #790 评论 5875963057: 切换工作区入口收口到设置页
             onSwitchWorkspaceRequested: {
                 // Issue #984：切换工作区会让星图 Loader 失活，先统一提交节点编辑。
-                if (!window.flushStarmapBeforeRouteChange()) return
                 var dialog = settingsDialogLoader.item
+                if (!window.flushStarmapBeforeRouteChange()) {
+                    if (dialog) dialog.workspaceSwitchBlocked = true
+                    return
+                }
                 if (dialog) {
                     dialog.flushSave()
                     dialog.close()

@@ -20,6 +20,7 @@ import { WritingScreen } from '../../../../feature/editor/ui/WritingScreen'
 import { StarMapScreen } from '../../../../feature/starmap/ui/StarMapScreen'
 import { StarMapListScreen } from '../../../../feature/starmap/ui/StarMapListScreen'
 import { SettingsScreen } from '../../../../feature/settings/ui/SettingsScreen'
+import { SearchScreen } from '../../../../feature/search/ui/SearchScreen'
 import { StatsScreen } from '../../../../feature/stats/ui/StatsScreen'
 import {
   HdsTabs,
@@ -110,6 +111,8 @@ export struct HdsPrimaryTabsApi23 {
       StarMapScreen()
     } else if (name === Routes.Settings) {
       SettingsScreen({ navPathStack: ownerStack, screenTabIndex: ownerTabIndex })
+    } else if (name === Routes.Search) {
+      SearchScreen({ navPathStack: ownerStack, screenTabIndex: ownerTabIndex })
     } else if (name === Routes.Stats) {
       StatsScreen()
     }

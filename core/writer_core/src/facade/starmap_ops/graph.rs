@@ -80,6 +80,39 @@ fn node_patch_changes_structure(
 }
 
 impl super::super::WriterCore {
+    /// Totals for a root cover: include embedded content once per document.
+    /// Ordinary navigation links never pull in another document's contents.
+    pub(crate) fn starmap_cover_counts(&self, root: &str) -> Result<(usize, usize, usize)> {
+        self.get_starmap(root)?;
+        let mut stores = self
+            .starmap_stores
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut pending = vec![root.to_owned()];
+        let mut visited = std::collections::HashSet::new();
+        let (mut nodes, mut edges, mut links) = (0, 0, 0);
+        while let Some(id) = pending.pop() {
+            if !visited.insert(id.clone()) {
+                continue;
+            }
+            if let Some(store) = stores.get_mut(&id) {
+                self.ensure_starmap_loaded(store)?;
+                nodes += store.node_count();
+                edges += store.edge_count();
+                links += store.link_count();
+                pending.extend(store.all_embeds().map(|embed| embed.target_starmap_id.clone()));
+            } else {
+                let ((n, e, l), children) =
+                    StarMapStore::new(&self.app_data_root, &id).read_cover_parts()?;
+                nodes += n;
+                edges += e;
+                links += l;
+                pending.extend(children);
+            }
+        }
+        Ok((nodes, edges, links))
+    }
+
     pub fn get_starmap_graph(
         &self,
         starmap_id: &str,

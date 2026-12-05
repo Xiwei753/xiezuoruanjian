@@ -182,6 +182,25 @@ impl StarMapStore {
         self.links.len()
     }
 
+    /// Read the membership and navigation projection without loading node bodies
+    /// or relation payloads into the canvas store.
+    pub(crate) fn read_cover_parts(
+        &mut self,
+    ) -> crate::error::Result<((usize, usize, usize), Vec<String>)> {
+        let graph_json = self.starmap_dir().join("graph.json");
+        let meta = load::phased::load_current_graph_meta(&graph_json, &self.starmap_id)?;
+        let links = self.load_canvas_links()?;
+        let Some(meta) = meta else {
+            return Ok(((0, 0, links), Vec::new()));
+        };
+        let children = meta
+            .embed_instance_ids
+            .iter()
+            .map(|id| self.try_load_embed(id).map(|embed| embed.target_starmap_id))
+            .collect::<crate::error::Result<Vec<_>>>()?;
+        Ok(((meta.node_ids.len(), meta.edge_ids.len(), links), children))
+    }
+
     pub fn get_node(&self, node_id: &str) -> Option<&StarMapNode> {
         self.nodes.get(node_id)
     }

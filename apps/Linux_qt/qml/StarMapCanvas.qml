@@ -40,6 +40,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "StarMapNodeMetrics.js" as StarMapNodeMetrics
 import org.kde.kirigami as Kirigami
 // Issue #949 复核：平台侧圆形裁剪容器（过渡期把子场景 Loader 裁到圆环内）。
 import Sujian 1.0
@@ -52,6 +53,8 @@ Item {
     property string starmapId: ""
     required property var dt
     required property color canvasBackgroundColor
+    // 浮动工具覆盖的右侧只影响交互边界，不改变画布、镜头或渲染宽度。
+    property real interactiveWidth: width
 
     readonly property color _primary: dt.primary
     readonly property color _onPrimary: dt.onPrimary
@@ -97,11 +100,11 @@ Item {
     signal routeChanged(string rootStarmapId, string segmentsJson, string routeKey)
     // 画布内新建/移除图对象后通知左栏刷新当前分支。
     signal treeStructureChanged()
-    // 树对象定位的最终结果；异步等待 Scene ready 后才会发出。
-    signal treeObjectRevealFinished(bool success, string objectKey)
+    signal navigationRootUnavailable()
     // Issue #982：活动画布图数据/几何可用，供全局搜索按真实就绪时机定位。
     signal sceneGeometryReady(string starmapId, string routeKey)
     signal annotationActionRequested(string action, var targetRef, string title)
+    signal revealViewportRequested(real minimumWidth)
 
     readonly property string errorMessage:
         routeError.length > 0
@@ -175,6 +178,23 @@ Item {
     // 等待活动 Scene ready 后完成的树对象定位请求；不能把“尚未就绪”
     // 当成定位失败而立即清掉左栏高亮。
     property var pendingTreeReveal: null
+    readonly property string treeSelectionObjectKey: {
+        if (pendingTreeReveal && pendingTreeReveal.objectKey
+                && treeRevealMatches(pendingTreeReveal))
+            return pendingTreeReveal.objectKey
+        var selected = selectionController ? selectionController.identity : null
+        if (!selected || selected.scenePathKey !== routeKey || !selected.itemId)
+            return ""
+        var kind = selected.kind
+        var objectId = selected.itemId
+        if (kind === "embed" && objectId.startsWith("legacy-portal:")) {
+            kind = "portal"
+            objectId = objectId.slice("legacy-portal:".length)
+        }
+        // 与 Rust 目录模型的 object_key 一致：对象所在路由 + 类型 + 对象 ID。
+        return kind === "node" || kind === "embed" || kind === "portal"
+                ? routeKey + "|" + kind + ":" + objectId : ""
+    }
 
     // 画布穿越阈值使用同一宽高双条件标尺，进入与退出基于同一比值。
     readonly property real _enterRatio: 1.0
@@ -228,6 +248,18 @@ Item {
 
     function annotationRef(kind, objectId) {
         if (!annotationProjectId || !objectId) return null
+        if (kind === "starMapEmbed") {
+            var scene = activeScene()
+            var embed = scene ? scene.hitEmbed(String(objectId)) : null
+            if (!embed) return null
+            // 旧传送门只在界面里投影为子星图，其标注仍属于原节点素材。
+            if (embed.legacyPortalNodeId)
+                return embed.legacyPortalAssetId
+                    ? { kind: "nodeAsset", projectId: annotationProjectId,
+                        objectId: embed.legacyPortalAssetId } : null
+            return { kind: "embedInstance", projectId: annotationProjectId,
+                     starmapId: currentStarmapId, objectId: String(objectId) }
+        }
         if (kind === "starMapNode") {
             var assetId = resolveNodeAssetId(objectId)
             if (assetId)
@@ -254,7 +286,10 @@ Item {
             return true
         if (scene.flushPendingNodeEdit())
             return true
-        routeError = qsTr("节点保存失败，请重试")
+        if (scene.editingNodeMissing)
+            routeError = qsTr("节点已删除，请先处理草稿")
+        else
+            routeError = qsTr("节点保存失败，请重试")
         return false
     }
 
@@ -263,8 +298,15 @@ Item {
         return commitPendingNodeEditBeforeNavigation()
     }
 
+    function reportRouteResolutionFailure(result) {
+        routeError = qsTr("星图位置已不可用，请刷新目录后重试")
+        logInteraction("scene_route_failed", "scene", "", {
+            "errorCode": result && result.errorCode ? result.errorCode : ""
+        })
+    }
+
     // Core 定位当前活动画布：route 解析失败不回退到裸目标 ID。
-    function applyRoute(route) {
+    function applyRoute(route, resolved) {
         var normalized = normalizeRoute(route)
         if (!normalized) {
             currentRoute = { rootStarmapId: "", segments: [] }
@@ -280,18 +322,72 @@ Item {
             emitRouteChanged(normalized)
             return
         }
-        var res = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+        var res = resolved || JSON.parse(starmapBackendRef.resolve_starmap_navigation(
                     normalized.rootStarmapId, JSON.stringify(normalized.segments)))
         if (res && res.success === true && res.data && res.data.currentStarmapId) {
             routeError = ""
             currentStarmapId = res.data.currentStarmapId
         } else {
-            routeError = qsTr("解析星图导航路由失败")
-                    + ((res && res.errorCode) ? " (" + res.errorCode + ")" : "")
+            reportRouteResolutionFailure(res)
             // 根层 route 没有穿越段，退化身份就是根图；子层解析失败则不加载。
             currentStarmapId = normalized.segments.length === 0 ? normalized.rootStarmapId : ""
         }
         emitRouteChanged(normalized)
+    }
+
+    // 同步可能拆掉一段祖先入口。只有 Core 能解析的祖先才能成为下一张画布；
+    // 失效的层不参与返回动画，也不替换当前画布。
+    function resolveExitAncestor(raw) {
+        var candidate = normalizeRoute(raw)
+        var skipped = false
+        while (candidate) {
+            var result = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+                            candidate.rootStarmapId, JSON.stringify(candidate.segments)))
+            if (result && result.success && result.data && result.data.currentStarmapId)
+                return { route: candidate, result: result, skipped: skipped }
+            if (candidate.segments.length === 0)
+                break
+            candidate.segments.pop()
+            skipped = true
+        }
+        routeError = qsTr("上层星图已不可用")
+        return null
+    }
+
+    function checkRouteActivity(events) {
+        var rootId = currentRoute.rootStarmapId
+        if (rootId === "")
+            return
+        var segments = currentRoute.segments
+        var affected = events.some(function(event) {
+            return (event.objectType === "starmap" && event.objectId === rootId)
+                || segments.some(function(segment) {
+                    return event.objectId === (segment.type === "enterEmbed"
+                                             ? segment.instanceId : segment.nodeId)
+                })
+        })
+        if (affected)
+            Qt.callLater(reconcileWorkspaceRoute, routeKey)
+    }
+
+    function reconcileWorkspaceRoute(expectedKey) {
+        if (routeKey !== expectedKey || !starmapBackendRef)
+            return
+        var location = resolveExitAncestor(currentRoute)
+        if (!location)
+            return
+        var route = location.route
+        if (route.segments.length === 0) {
+            // 空路径能解析出根 ID，但不能证明这张图仍存在。
+            var meta = JSON.parse(starmapBackendRef.get_starmap_json(route.rootStarmapId))
+            if (!meta.success) {
+                if (flushPendingNodeEdit())
+                    navigationRootUnavailable()
+                return
+            }
+        }
+        if (location.skipped || location.result.data.currentStarmapId !== currentStarmapId)
+            navigateToTreeRoute(route.rootStarmapId, JSON.stringify(route.segments), "")
     }
 
     function segmentsJsonOf(route) {
@@ -335,7 +431,20 @@ Item {
         menuOwnerContent = activeScene()
         if (!menuOwnerContent)
             return
-        createDialog.open(mode, width / 2, height / 2)
+        var pos = centeredPlacement(mode, menuOwnerContent)
+        createDialog.open(mode, pos.x, pos.y)
+    }
+
+    // 没有指针位置的新建/插入共用可见画布中心；对象坐标存的是左上角。
+    function centeredPlacement(kind, scene) {
+        var diameter = kind === "starmap" && scene ? scene.embedSpawnRadius * 2 : 0
+        var itemWidth = diameter || StarMapNodeMetrics.defaultNodeWidth()
+        var itemHeight = diameter || StarMapNodeMetrics.defaultNodeHeight()
+        revealViewportRequested(Math.min(width, Math.max(1, finiteProduct(itemWidth, zoomLevel))))
+        return {
+            x: screenToWorldX(interactiveWidth / 2) - itemWidth / 2,
+            y: screenToWorldY(height / 2) - itemHeight / 2
+        }
     }
 
     function treeRevealMatches(pending) {
@@ -345,11 +454,7 @@ Item {
     }
 
     function cancelPendingTreeReveal() {
-        if (!pendingTreeReveal)
-            return
-        var objectKey = String(pendingTreeReveal.objectKey || "")
         pendingTreeReveal = null
-        treeObjectRevealFinished(false, objectKey)
     }
 
     // 活动 Scene 由 Loader 异步加载；只有 graphData 就绪且 route 完全匹配
@@ -368,32 +473,19 @@ Item {
         if (String(scene.scenePathKey || "") !== String(pending.routeKey || "")
                 || String(scene.starmapId || "") !== String(currentStarmapId || ""))
             return false
-        var objectId = String(pending.objectId || "")
-        var kind = String(pending.kind || "")
-        var item = kind === "embed" ? scene.hitEmbed(objectId) : scene.hitNode(objectId)
-        if (!item) {
-            // Scene 已 ready 却找不到对象，说明目标已失效；结束等待并回报失败。
-            pendingTreeReveal = null
-            treeObjectRevealFinished(false, String(pending.objectKey || ""))
-            return null
-        }
-        if (kind === "embed")
-            scene.selectEmbed(objectId)
-        else
-            scene.selectNode(objectId)
-        var center = scene.itemCenterScene(kind === "embed" ? "embed" : "node", objectId)
-        if (center) {
-            applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
-                     finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
-        }
+        var found = focusSceneTarget(pending.target)
         pendingTreeReveal = null
-        treeObjectRevealFinished(true, String(pending.objectKey || ""))
-        return true
+        // 画布已经就绪，但点击后对象不再存在（例如刚被同步删掉）。
+        if (!found) {
+            routeError = qsTr("找不到这个星图对象，请刷新目录后重试")
+            logInteraction("scene_reveal_failed", "scene", "", { "reason": "target_missing" })
+        }
+        return found ? true : null
     }
 
-    // Issue #1018：树中普通对象行定位。先进入该对象所在画布，再等待 Scene
+    // Issue #1018：树中对象行定位。先切到该对象所在画布，再等待 Scene
     // ready 后命中、选中并居中；不复用会强制回根图的 revealSearchTarget()。
-    // 返回值只表示“已接受定位请求”，最终结果由 treeObjectRevealFinished 发出。
+    // 返回值只表示“已接受定位请求”。高亮跟随实际选中身份或待定位的对象。
     function revealTreeObject(rootStarmapId, segmentsJson, kind, objectId, objectKey) {
         if (!rootStarmapId || !objectId)
             return false
@@ -410,21 +502,25 @@ Item {
         var targetSegments = segments
         if (kind === "embed" || kind === "portal")
             targetSegments = segments.slice(0, Math.max(0, segments.length - 1))
+        var target = kind === "embed" ? { embedId: objectId } : { nodeId: objectId }
+        return revealObjectAtRoute(rootStarmapId, targetSegments, target, objectKey)
+    }
+
+    function revealObjectAtRoute(rootStarmapId, segments, target, objectKey) {
         var targetRoute = normalizeRoute({
             rootStarmapId: String(rootStarmapId),
-            segments: targetSegments
+            segments: segments
         })
         if (!targetRoute)
             return false
         cancelPendingTreeReveal()
-        if (!navigateToTreeRoute(rootStarmapId, JSON.stringify(targetSegments),
+        if (!navigateToTreeRoute(rootStarmapId, JSON.stringify(segments),
                                  routeKeyOf(targetRoute)))
             return false
         pendingTreeReveal = {
             rootStarmapId: String(rootStarmapId),
             routeKey: routeKeyOf(targetRoute),
-            kind: String(kind),
-            objectId: String(objectId),
+            target: target,
             objectKey: String(objectKey || "")
         }
         // null 表示 Scene 已就绪但目标已失效；false 表示还在等待 ready。
@@ -455,30 +551,45 @@ Item {
         var targetKey = routeKeyOf(route)
         if (expectedRouteKey && String(expectedRouteKey) !== targetKey)
             return false
+        var resolved = null
         if (starmapBackendRef) {
-            var resolved = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+            resolved = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
                         route.rootStarmapId, JSON.stringify(route.segments)))
             if (!resolved || resolved.success !== true || !resolved.data
                     || !resolved.data.currentStarmapId) {
-                routeError = qsTr("解析星图导航路由失败")
-                        + ((resolved && resolved.errorCode) ? " (" + resolved.errorCode + ")" : "")
+                reportRouteResolutionFailure(resolved)
                 return false
             }
         }
         var oldRouteKey = String(canvasArea.routeKey || "")
-        if (targetKey === oldRouteKey && currentStarmapId !== "")
-            return true
         if (!commitPendingNodeEditBeforeNavigation())
             return false
+        // 旧传送门可以保留同一个入口键，但指向另一张图。
+        var targetChanged = targetKey === oldRouteKey && resolved
+                && resolved.data.currentStarmapId !== currentStarmapId
+        if (targetKey === oldRouteKey && currentStarmapId !== "" && !targetChanged) {
+            routeError = ""
+            return true
+        }
         settleViewportMotion()
         // Issue #1035：离开当前 route 前只记录一次真实镜头，替代原先相机属性
         // 每帧写回 cameraStack 的监听器。
-        if (oldRouteKey)
+        if (oldRouteKey && !targetChanged)
             storeCamera(oldRouteKey, cameraSnapshot())
         prepareCanvasSwitch()
-        applyRoute(route)
-        var cachedCamera = cameraStack[targetKey]
-        applyCamera(cachedCamera ? cachedCamera : defaultCamera())
+        if (targetChanged) {
+            cancelPendingTreeReveal()
+            storeEntryContext(targetKey, null)
+            if (selectionController)
+                selectionController.clear()
+        }
+        applyRoute(route, resolved)
+        var cachedCamera = targetChanged ? null : cameraStack[targetKey]
+        if (cachedCamera && cachedCamera.starmapId !== currentStarmapId) {
+            cachedCamera = null
+            storeEntryContext(targetKey, null)
+        }
+        applyCamera(cachedCamera ? cameraForViewport(cachedCamera) : defaultCamera())
         resetZoomRound()
         storeCamera(targetKey, cameraSnapshot())
         visualFocusChanged()
@@ -499,8 +610,17 @@ Item {
         var next = {}
         for (var k in cameraStack)
             next[k] = cameraStack[k]
-        next[key] = { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }
+        // 入口路径可保持不变而改指其他图；镜头属于原先那张画布。
+        next[key] = { starmapId: currentStarmapId, zoom: cam.zoom, panX: cam.panX, panY: cam.panY,
+                      viewWidth: interactiveWidth, viewHeight: height }
         cameraStack = next
+    }
+
+    // 窗口或工具栏改变可用尺寸后，恢复之前看到的世界中心，而不是旧屏幕坐标。
+    function cameraForViewport(cam) {
+        return { zoom: cam.zoom,
+                 panX: finiteSum(cam.panX, (interactiveWidth - cam.viewWidth) / 2),
+                 panY: finiteSum(cam.panY, (height - cam.viewHeight) / 2) }
     }
 
     function storeEntryContext(key, ctx) {
@@ -558,7 +678,8 @@ Item {
         resetToRoot()
     }
     onStarmapIdChanged: {
-        if (_initialized)
+        // 壳层确认画布刚切到的根图时，保留这次定位请求和相机。
+        if (_initialized && starmapId !== currentRoute.rootStarmapId)
             resetToRoot()
     }
     onStarmapBackendRefChanged: {
@@ -618,13 +739,14 @@ Item {
     function insertLibraryAssetAtScreen(kind, assetId, screenX, screenY) {
         if (!starmapBackendRef || currentStarmapId === "" || !assetId)
             return false
-        var x = screenToWorldX(screenX === undefined ? width / 2 : screenX)
-        var y = screenToWorldY(screenY === undefined ? height / 2 : screenY)
+        var scene = activeScene()
+        var pos = screenX === undefined ? centeredPlacement(kind, scene)
+                  : { x: screenToWorldX(screenX), y: screenToWorldY(screenY) }
         var raw = kind === "starmap"
                 ? starmapBackendRef.add_starmap_reference_json(
-                      currentStarmapId, assetId, x, y)
+                      currentStarmapId, assetId, pos.x, pos.y)
                 : starmapBackendRef.add_starmap_node_reference_json(
-                      currentStarmapId, assetId, x, y)
+                      currentStarmapId, assetId, pos.x, pos.y)
         var ok = false
         try {
             var value = JSON.parse(String(raw || "{}"))
@@ -634,13 +756,10 @@ Item {
         }
         if (!ok)
             return false
-        // 新实例已经写入 Core；走 GraphController 已有的增量读取入口，
-        // 不销毁并重建整个 Scene，避免插入一个素材也触发全量委托创建。
-        var scene = activeScene()
-        if (scene && scene.graphController)
-            scene.graphController.loadGraph(true)
-        else
-            treeStructureChanged()
+        // 实例落盘后立即更新活动画布和目录，不等工作区事件轮询。
+        if (scene)
+            scene.reloadActiveGraph(true)
+        treeStructureChanged()
         return true
     }
 
@@ -1004,8 +1123,10 @@ Item {
     //      让节点小得难读）；空图按 boundsCenter 0 的原默认中心处理。
     function readableChildCamera(childKey, context) {
         var saved = childKey ? cameraStack[childKey] : null
+        if (saved && context && saved.starmapId !== context.childStarmapId)
+            saved = null
         if (saved && saved.zoom > 0)
-            return { zoom: saved.zoom, panX: saved.panX, panY: saved.panY }
+            return cameraForViewport(saved)
         var zoom = 1.0
         var cx = context ? context.boundsCenterX : 0
         var cy = context ? context.boundsCenterY : 0
@@ -1280,10 +1401,8 @@ Item {
             return -1
         // Issue #984：切换画布前先保存未提交的节点编辑；保存失败就中止切换，
         // 不能让 scene / model 重建把输入草稿静默丢掉。
-        if (!scene.flushPendingNodeEdit()) {
-            routeError = qsTr("节点保存失败，请重试")
+        if (!commitPendingNodeEditBeforeNavigation())
             return -1
-        }
         var info = scene.embedEntryInfo(instanceId)
         if (!info)
             return -1
@@ -1333,8 +1452,7 @@ Item {
                     instanceId))
         if (!res || res.success !== true || !res.data || !res.data.route
                 || !res.data.location || !res.data.location.currentStarmapId) {
-            routeError = qsTr("进入子星图失败")
-                    + ((res && res.errorCode) ? " (" + res.errorCode + ")" : "")
+            routeError = qsTr("无法打开这个子星图，请刷新目录后重试")
             logInteraction("scene_enter_failed", "embed", instanceId, {
                 "trigger": trigger || "",
                 "errorCode": (res && res.errorCode) ? res.errorCode : ""
@@ -1350,6 +1468,8 @@ Item {
         // 概览 fit 投影是同一份几何）——这是过渡的**起点相机**。
         var context = {
             parentRouteKey: routeKey,
+            parentStarmapId: parentStarmapId,
+            childStarmapId: res.data.location.currentStarmapId,
             instanceId: instanceId,
             // 仅“加载成功但没有内容”的空图才使用 ratio=1 / boundsCenter=0；
             // 未装载或非空图缺少几何已在上面中止，不会用这两个默认值伪装。
@@ -1378,9 +1498,9 @@ Item {
                 : childCamera
         storeEntryContext(childKey, context)
         storeCamera(routeKey, cameraSnapshot())
-        storeCamera(childKey, childCamera)
         prepareCanvasSwitch()
         applyRoute(newRoute)
+        storeCamera(childKey, childCamera)
         applyCamera(childCamera)
         beginCanvasTransition(true, parentStarmapId, parentRoute, parentCamera,
                               childTargetCamera, entryGeometry, context,
@@ -1420,11 +1540,8 @@ Item {
         if (focusIsRoot || !starmapBackendRef)
             return -1
         // Issue #984：退出画布同样不能丢掉未提交的节点编辑。
-        var active = activeScene()
-        if (active && !active.flushPendingNodeEdit()) {
-            routeError = qsTr("节点保存失败，请重试")
+        if (!commitPendingNodeEditBeforeNavigation())
             return -1
-        }
         // 过渡还没收尾就立即反向缩小：先从当前已显示帧收尾，再冻结新快照。
         settleViewportMotion()
         var childKey = routeKey
@@ -1442,20 +1559,21 @@ Item {
         var pendingAnchorY = _zoomAnchorY
         var res = JSON.parse(starmapBackendRef.exit_starmap_canvas(JSON.stringify(currentRoute)))
         if (!res || res.success !== true || !res.data || !res.data.rootStarmapId) {
-            routeError = qsTr("返回父星图失败")
-                    + ((res && res.errorCode) ? " (" + res.errorCode + ")" : "")
+            routeError = qsTr("暂时无法返回父星图，请重试")
             logInteraction("scene_exit_failed", "scene", "", {
                 "errorCode": (res && res.errorCode) ? res.errorCode : ""
             })
             return -1
         }
-        var parentRoute = normalizeRoute(res.data)
-        if (!parentRoute)
+        var parent = resolveExitAncestor(res.data)
+        if (!parent)
             return -1
+        var parentRoute = parent.route
         var parentKey = routeKeyOf(parentRoute)
-        var ctx = entryContexts[childKey]
+        var ctx = parent.skipped ? null : entryContexts[childKey]
         // 起始父帧：当前子镜头按同一份父子对应反推（与退出阈值同几何）。
-        var hasEntryGeometry = ctx && ctx.ratio > 0 && ctx.embedDiameter > 0
+        var hasEntryGeometry = ctx && ctx.parentStarmapId === parent.result.data.currentStarmapId
+                && ctx.childStarmapId === childStarmapId && ctx.ratio > 0 && ctx.embedDiameter > 0
         // 目标父帧（Issue #949 复核评论 6250932011 问题 1/2）：滚轮退出时若还有
         // 没显示完的滚轮目标，先把屏幕锚点上的目标子相机换算到父图尺度
         // （parentTargetZoom = clamp(childPendingZoom / ctx.ratio)，仍锚在同一屏
@@ -1466,8 +1584,8 @@ Item {
         var pendingAnchor = null
         if (!continuous || !hasEntryGeometry) {
             var cam = cameraStack[parentKey]
-            parentTargetCam = cam ? { zoom: cam.zoom, panX: cam.panX, panY: cam.panY }
-                                  : defaultCamera()
+            parentTargetCam = cam && cam.starmapId === parent.result.data.currentStarmapId
+                    ? cameraForViewport(cam) : defaultCamera()
         } else if (childPendingZoom > 0
                    && Math.abs(childPendingZoom - childZoom) > 1e-9 * childZoom) {
             var pendingCam = anchoredCameraAt(childPendingZoom, pendingAnchorX, pendingAnchorY)
@@ -1489,7 +1607,7 @@ Item {
             exitGeometry.bounds = ctx.bounds
         }
         prepareCanvasSwitch()
-        applyRoute(parentRoute)
+        applyRoute(parentRoute, parent.result)
         if (exitGeometry) {
             beginCanvasTransition(false, childStarmapId, childRoute, childCamera,
                                   parentTargetCam, exitGeometry, ctx, pendingAnchor)
@@ -1571,6 +1689,15 @@ Item {
         inlineEditingKey = key
     }
 
+    onWidthChanged: {
+        if (inlineEditingKey !== "")
+            Qt.callLater(ensureNodeEditVisible)
+    }
+    onHeightChanged: {
+        if (inlineEditingKey !== "")
+            Qt.callLater(ensureNodeEditVisible)
+    }
+
     // Issue #987：编辑器实际投影矩形命中。编辑器已送到 Canvas 顶层宿主，
     // 但坐标语义仍以活动 Scene 为准：先把 Canvas 局部点映射进 Scene 局部，
     // 再问编辑器自己的矩形。编辑会话无效时永远返回 false。
@@ -1582,7 +1709,7 @@ Item {
         return scene.editorContainsScenePoint(p.x, p.y)
     }
 
-    // 编辑卡保持在节点原位；只在激活时最小平移相机，让展开矩形进入视口安全区。
+    // 编辑卡保持在节点原位；打开编辑或视口改变大小时，最小平移相机露出展开矩形。
     function ensureNodeEditVisible() {
         var scene = activeScene()
         if (!scene || typeof scene.nodeEditExpandedRect !== "function")
@@ -1599,8 +1726,10 @@ Item {
         var top = Math.min(topLeft.y, bottomRight.y)
         var bottom = Math.max(topLeft.y, bottomRight.y)
         var margin = Math.max(0, Math.min(12, Math.min(width, height) / 2))
+        revealViewportRequested(right - left + margin * 2)
         var dx = left < margin ? margin - left
-                               : (right > width - margin ? width - margin - right : 0)
+                               : (right > interactiveWidth - margin
+                                  ? interactiveWidth - margin - right : 0)
         var dy = top < margin ? margin - top
                               : (bottom > height - margin ? height - margin - bottom : 0)
         if (dx !== 0 || dy !== 0)
@@ -1675,7 +1804,39 @@ Item {
         } else if (!commitPendingNodeEditBeforeNavigation()) {
             return false
         }
-        scene = activeScene()
+        return focusSceneTarget(target)
+    }
+
+    // 素材引用只给所属图 ID。该图若在当前祖先链上，沿原入口返回；
+    // 只有其它图才按独立画布打开，不在共享入口之间随意选路。
+    function revealLibraryReference(ownerStarmapId, target) {
+        if (ownerStarmapId === currentStarmapId)
+            return revealActiveSceneTarget(target)
+
+        if (!focusIsRoot) {
+            var route = currentRoute
+            var result = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+                        route.rootStarmapId, JSON.stringify(route.segments)))
+            if (result && result.success && result.data.traversedStarmapIds) {
+                var index = result.data.traversedStarmapIds.lastIndexOf(ownerStarmapId)
+                if (index >= 0)
+                    return revealObjectAtRoute(route.rootStarmapId,
+                                               route.segments.slice(0, index), target, "")
+            }
+        }
+        return revealObjectAtRoute(ownerStarmapId, [], target, "")
+    }
+
+    // 定位当前子图里的链接目标时保留原入口和父图镜头。
+    function revealActiveSceneTarget(target) {
+        var scene = activeScene()
+        if (!scene || !scene.ready || scene.scenePathKey !== routeKey)
+            return false
+        return commitPendingNodeEditBeforeNavigation() && focusSceneTarget(target)
+    }
+
+    function focusSceneTarget(target) {
+        var scene = activeScene()
         if (!scene)
             return false
 
@@ -1705,12 +1866,26 @@ Item {
             itemId = owner.id
         }
 
+        // 旧传送门在 Core 内仍是节点，在活动画布中显示为子图入口。
+        if (kind === "node" && scene.hitEmbed("legacy-portal:" + itemId)) {
+            kind = "embed"
+            itemId = "legacy-portal:" + itemId
+        }
+
         var item = kind === "node" ? scene.hitNode(itemId)
             : kind === "edge" ? scene.hitEdge(itemId)
             : scene.hitEmbed(itemId)
         if (!item)
             return false
 
+        var center = scene.itemCenterScene(kind, itemId)
+        if (!center)
+            return false
+
+        // 目录和搜索的新定位应接管镜头；旧过渡的落点不能再覆盖刚选中的对象。
+        var focusZoom = viewportMotion.active ? viewportMotion.toCamera.zoom : zoomLevel
+        settleViewportMotion()
+        zoomLevel = focusZoom
         if (kind === "node")
             scene.selectNode(itemId)
         else if (kind === "edge")
@@ -1718,12 +1893,14 @@ Item {
         else
             scene.selectEmbed(itemId)
 
-        var center = scene.itemCenterScene(kind, itemId)
-        if (center) {
-            applyPan(finiteDifference(width / 2, finiteProduct(center.x, zoomLevel)),
-                     finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
-        }
-        return center !== null
+        // 工具浮层若只剩一条边，居中仍看不见对象。以当前倍率的对象宽度
+        // 请求可见空间；空间够用时保留工具面板。
+        var focusWidth = kind === "edge" ? 1 : finiteProduct(item.width, zoomLevel)
+        revealViewportRequested(Math.min(width, Math.max(1, focusWidth)))
+        applyPan(finiteDifference(interactiveWidth / 2, finiteProduct(center.x, zoomLevel)),
+                 finiteDifference(height / 2, finiteProduct(center.y, zoomLevel)))
+        resetZoomRound()
+        return true
     }
 
     function hitTargetAtScreen(sx, sy) {
@@ -1947,6 +2124,7 @@ Item {
             selectionController: canvasArea.selectionController
             interactionController: canvasArea.sharedInteraction
             menuHost: canvasArea
+            interactiveWidth: canvasArea.interactiveWidth
             // Issue #987：编辑器的视觉父级送到 Router 之上；草稿与编辑会话仍只属于本 Scene。
             editOverlayHost: nodeEditOverlayHost
             viewportTransitionActive: viewportMotion.active
@@ -1969,6 +2147,7 @@ Item {
             onEdgeSelected: function(edge) { canvasArea.edgeSelected(edge) }
             onSelectionCleared: canvasArea.selectionCleared()
             onStructureChanged: canvasArea.treeStructureChanged()
+            onRouteStructureActivity: function(events) { canvasArea.checkRouteActivity(events) }
         }
     }
 
@@ -2122,7 +2301,7 @@ Item {
     Rectangle {
         id: errorBanner
         width: parent.width - 32
-        height: 40
+        height: Math.max(40, errorBannerLabel.implicitHeight + 16)
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 16
         anchors.horizontalCenter: parent.horizontalCenter
@@ -2132,9 +2311,16 @@ Item {
         z: 100
 
         Label {
-            anchors.centerIn: parent
+            id: errorBannerLabel
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
             text: canvasArea.errorMessage
             color: _onError
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
         }
         MouseArea {
             anchors.fill: parent
@@ -2536,7 +2722,7 @@ Item {
             }
             onTriggered: {
                 if (selectedEdgeForMenu) {
-                    renameDialog.open("edge", selectedEdgeForMenu.id, selectedEdgeForMenu.label || "")
+                    renameDialog.open("edge", selectedEdgeForMenu.id)
                 }
             }
         }
@@ -2590,7 +2776,7 @@ Item {
             }
             onTriggered: {
                 if (selectedEmbedForMenu) {
-                    renameDialog.open("embed", selectedEmbedForMenu.instanceId, selectedEmbedForMenu.label || "")
+                    renameDialog.open("embed", selectedEmbedForMenu.instanceId)
                 }
             }
         }
@@ -2733,6 +2919,8 @@ Item {
 
         property string targetType: "" // "edge" / "embed"
         property string targetId: ""
+        property string targetRouteKey: ""
+        property var targetSnapshot: null
         property string initialText: ""
 
         ColumnLayout {
@@ -2806,11 +2994,17 @@ Item {
             }
         }
 
-        function open(type, id, text) {
+        function open(type, id) {
+            // 文本与版本取自同一份模型。弹窗期间的外部修改由 Core 版本检查拦住。
+            var snapshot = menuOwnerContent && menuOwnerContent.labelEditSnapshot(type, id)
+            if (!snapshot)
+                return
             targetType = type
             targetId = id
-            initialText = text
-            renameInput.text = text
+            targetRouteKey = menuOwnerContent.scenePathKey
+            targetSnapshot = snapshot
+            initialText = snapshot.label
+            renameInput.text = initialText
             visible = true
             renameInput.forceActiveFocus()
         }
@@ -2822,14 +3016,15 @@ Item {
         function confirm() {
             // Issue #822: 连线标签和子星图名称仍然用这个弹窗；
             // 节点标题已改为节点内联编辑，不再走这里。
-            if (!menuOwnerContent) {
+            if (!menuOwnerContent || menuOwnerContent.scenePathKey !== targetRouteKey) {
                 close()
                 return
             }
+            var patch = Object.assign({}, targetSnapshot, { label: renameInput.text })
             if (targetType === "edge") {
-                menuOwnerContent.updateEdgeLabel(targetId, renameInput.text)
+                menuOwnerContent.updateEdgeLabel(targetId, patch)
             } else if (targetType === "embed") {
-                menuOwnerContent.updateEmbedLabel(targetId, renameInput.text)
+                menuOwnerContent.updateEmbedLabel(targetId, patch)
             }
             close()
         }

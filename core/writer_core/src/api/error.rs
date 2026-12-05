@@ -281,6 +281,7 @@ impl From<crate::error::Error> for WriterError {
                 transaction_id,
                 conflict_dir,
             },
+            Error::StarMapRevisionConflict(detail) => WriterError::Conflict(detail),
             Error::ProofBatchIncomplete { .. } => WriterError::ProofBatchIncomplete,
             Error::ProofBatchMismatch { detail, .. } => WriterError::ProofBatchMismatch(detail),
             Error::NotImplemented => WriterError::NotImplemented,

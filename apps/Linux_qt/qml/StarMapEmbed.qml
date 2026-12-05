@@ -15,7 +15,6 @@
 import QtQuick
 import QtQuick.Controls
 import Sujian 1.0
-import "StarMapNodeMetrics.js" as StarMapNodeMetrics
 
 Item {
     id: root
@@ -38,6 +37,7 @@ Item {
     // Issue #1032：同一目标图 + graphRevision 的共享不可变预览快照。
     // 由父活动场景统一请求 / 缓存，多个入口只读同一份数据。
     property var previewSnapshot: null
+    property var previewInternalEdges: []
 
     // Issue #949：过渡演出进度（<0 = 不在过渡中）。圆壳仍然是父图里的真实
     // Embed、世界直径仍是 200。过渡期间“同一个圆壳”由过渡层的圆环接手。
@@ -79,10 +79,6 @@ Item {
 
     readonly property bool previewWanted: _previewLatched && !revealOnScreen
     readonly property var previewContent: previewLoader.item
-    readonly property bool childLoaded: previewSnapshot !== null
-    readonly property var childBounds: previewSnapshot ? previewSnapshot.bounds : null
-    readonly property real childFitScale: childBounds
-            ? StarMapNodeMetrics.embedFitScale(childBounds, _diameter) : 0
 
     // 预览用真正的圆形 clip node 约束在入口圆内，并留出原生描边宽度，
     // 不把整个入口矩形当作裁剪边界。
@@ -110,6 +106,7 @@ Item {
         StarMapSceneContent {
             dt: root.dt
             snapshot: root.previewSnapshot
+            internalEdges: root.previewInternalEdges
             detailReveal: root.revealActive ? root.revealProgress : 1
         }
     }

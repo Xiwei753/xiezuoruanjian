@@ -3,8 +3,8 @@
 // =============================================================================
 //
 // 层级：Linux_qt UI 层
-// 职责：显示一个 scope 的素材库目录。folder 可展开；双击节点/星图把引用插入
-//   当前活动画布；可直接拖到画布。右键复制、移动归属、查看全部引用或删除本体。
+// 职责：显示一个 scope 的素材库目录。单击素材定位，拖到画布插入引用。
+//   右键复制、移动归属、查看全部引用或删除本体。
 //
 // 边界：归属、复制、引用保护全部由 Core 决定；此文件只发请求并刷新目录。
 // =============================================================================
@@ -19,6 +19,7 @@ Rectangle {
 
     required property var dt
     property var starmapBackendRef: null
+    property var annotationBackendRef: null
     property string scopeJson: "{\"kind\":\"global\"}"
     property string otherScopeJson: ""
     property string header: qsTr("素材库")
@@ -36,12 +37,24 @@ Rectangle {
     // Issue #1048：拖拽只移动独立的 ghost 代理，真实 ListView delegate 永远留在原位。
     // payload 在按住时快照，避免拖动过程中模型刷新导致 ghost 读取到别的行。
     property var libraryDragSource: null
-    property var libraryDragPayload: ({})
+    property var libraryDragPayload: null
     property string libraryDragTitle: ""
+    property bool libraryDragActive: false
 
-    function clearLibraryDragSource() {
+    function positionLibraryDragGhost(area, x, y) {
+        var origin = area.mapToItem(assetDragGhost.parent, x, y)
+        assetDragGhost.x = origin.x - assetDragGhost.Drag.hotSpot.x
+        assetDragGhost.y = origin.y - assetDragGhost.Drag.hotSpot.y
+    }
+
+    function finishLibraryDrag(source, dropped) {
+        if (root.libraryDragSource !== source)
+            return
+        if (dropped && root.libraryDragActive)
+            assetDragGhost.Drag.drop()
+        root.libraryDragActive = false
         root.libraryDragSource = null
-        root.libraryDragPayload = ({})
+        root.libraryDragPayload = null
         root.libraryDragTitle = ""
     }
 
@@ -51,18 +64,20 @@ Rectangle {
     // 拖拽可视代理：只有它跟随鼠标，且只在按住拖动时存在。
     Rectangle {
         id: assetDragGhost
+        parent: Overlay.overlay
+        readonly property var starmapAssetPayload: root.libraryDragPayload
         z: 1000
         width: Math.min(root.width - 8, ghostLabel.implicitWidth + 18)
         height: 24
         radius: Kirigami.Units.cornerRadius
         color: Kirigami.Theme.highlightColor
         opacity: 0.92
-        visible: root.libraryDragSource !== null
-                 && root.libraryDragSource.drag.active
+        visible: root.libraryDragActive
 
-        Drag.active: visible
+        // 仅在本窗口内传递素材身份，不启动系统级 MIME 拖拽。
+        Drag.active: root.libraryDragActive
         Drag.source: assetDragGhost
-        Drag.mimeData: root.libraryDragPayload
+        Drag.keys: ["application/x-sujian-starmap-asset"]
         Drag.hotSpot: Qt.point(8, height / 2)
 
         Label {
@@ -112,9 +127,43 @@ Rectangle {
                     root.starmapBackendRef.list_starmap_asset_references_json(targetJson))
         if (!Array.isArray(refs))
             refs = []
-        referencesDialog.references = refs
+        var requests = []
+        for (const ref of refs) {
+            requests.push(ref.projectId
+                ? { kind: "project", projectId: ref.projectId, objectId: ref.projectId } : null)
+            requests.push({ kind: "starMap", projectId: ref.projectId, objectId: ref.starmapId })
+            var kind = ref.referenceType === "embed" ? "embedInstance"
+                     : ref.referenceType === "node" || ref.referenceType === "portal"
+                       ? "nodeInstance" : ""
+            requests.push(kind ? { kind: kind, starmapId: ref.starmapId,
+                                   objectId: ref.instanceId } : null)
+        }
+        var names = root.annotationBackendRef && requests.length
+            ? root.envelopeData(root.annotationBackendRef.annotation_reference_titles_json(
+                                    JSON.stringify(requests))) || [] : []
+        referencesDialog.references = refs.map(function(ref, i) {
+            var scope = ref.projectId ? names[3 * i] || qsTr("作品") : qsTr("全局")
+            var mapTitle = names[3 * i + 1] || qsTr("星图")
+            var objectTitle = names[3 * i + 2] || root.referenceTypeLabel(ref.referenceType)
+            return { reference: ref, caption: qsTr("%1 / %2 / %3").arg(scope).arg(mapTitle).arg(objectTitle) }
+        })
         referencesDialog.referenceTitle = title
         referencesDialog.open()
+    }
+
+    function referenceTypeLabel(kind) {
+        switch (kind) {
+        case "node": return qsTr("节点")
+        case "portal": return qsTr("传送门")
+        case "embed": return qsTr("子星图")
+        case "edge": return qsTr("连线")
+        case "link": return qsTr("链接")
+        }
+        return qsTr("引用")
+    }
+
+    function closeReferences() {
+        referencesDialog.close()
     }
 
     function removeAsset(targetJson, title) {
@@ -144,7 +193,7 @@ Rectangle {
 
     ColumnLayout {
         id: contentColumn
-        width: parent.width
+        anchors.fill: parent
         spacing: 0
 
         RowLayout {
@@ -180,7 +229,8 @@ Rectangle {
             // 关闭父列表的左键拖动，避免鼠标拖拽同时被 Flickable 解释为滑动。
             acceptedButtons: Qt.NoButton
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(contentHeight, 220)
+            Layout.fillHeight: true
+            visible: count > 0
             clip: true
             model: libraryModel
 
@@ -248,6 +298,10 @@ Rectangle {
                     // 文件夹只展开/右键；素材行拖动时移动的是 ghost，不是 delegate。
                     drag.target: delegateRoot.rowKind === "folder"
                                  ? null : assetDragGhost
+                    drag.onActiveChanged: {
+                        if (drag.active && root.libraryDragSource === dragArea)
+                            root.libraryDragActive = true
+                    }
 
                     onPressed: function(mouse) {
                         if (delegateRoot.rowKind === "folder"
@@ -255,28 +309,28 @@ Rectangle {
                             return
                         root.libraryDragSource = dragArea
                         root.libraryDragTitle = delegateRoot.title
-                        // 与画布 DropArea 的既有 payload 协议保持一致。
                         root.libraryDragPayload = {
-                            "application/x-sujian-starmap-asset": JSON.stringify({
-                                "kind": delegateRoot.rowKind,
-                                "assetId": delegateRoot.assetId,
-                                "entryId": delegateRoot.entryId,
-                                "title": delegateRoot.title,
-                                "scopeJson": delegateRoot.scopeJson,
-                                "targetJson": delegateRoot.targetJson
-                            })
+                            kind: delegateRoot.rowKind,
+                            assetId: delegateRoot.assetId,
+                            entryId: delegateRoot.entryId,
+                            scopeJson: delegateRoot.scopeJson
                         }
-                        // ghost 从真实行位置起飞；真实行本身不移动。
-                        var origin = delegateRoot.mapToItem(root, 0, 0)
-                        assetDragGhost.x = Math.max(0, Math.min(
-                            root.width - assetDragGhost.width, origin.x + 4))
-                        assetDragGhost.y = origin.y + 2
+                        // 热点从按下位置起步，放置坐标跟着指针而非素材行的左边缘。
+                        root.positionLibraryDragGhost(dragArea, mouse.x, mouse.y)
                     }
 
-                    // 释放/取消后延后一拍清理：先让 DropArea 完成 onDropped，
-                    // 再撤掉 Drag.active 与 payload，避免取消掉本次拖放。
-                    onReleased: Qt.callLater(root.clearLibraryDragSource)
-                    onCanceled: Qt.callLater(root.clearLibraryDragSource)
+                    onReleased: function(mouse) {
+                        if (root.libraryDragSource !== dragArea)
+                            return
+                        if (!root.libraryDragActive) {
+                            root.finishLibraryDrag(dragArea, false)
+                            return
+                        }
+                        // 投递前先用松手位置更新命中，Qt 的移动事件可能还在队列里。
+                        root.positionLibraryDragGhost(dragArea, mouse.x, mouse.y)
+                        Qt.callLater(root.finishLibraryDrag, dragArea, true)
+                    }
+                    onCanceled: root.finishLibraryDrag(dragArea, false)
 
                     onClicked: function(mouse) {
                         if (delegateRoot.rowKind === "folder") {
@@ -332,6 +386,11 @@ Rectangle {
             opacity: 0.55
             color: Kirigami.Theme.textColor
         }
+
+        Item {
+            visible: libraryList.count === 0
+            Layout.fillHeight: true
+        }
     }
 
     DropArea {
@@ -340,13 +399,7 @@ Rectangle {
         onDropped: function(drop) {
             if (!root.starmapBackendRef || root.scopeJson === "")
                 return
-            var payload = {}
-            try {
-                payload = JSON.parse(String(drop.getDataAsString(
-                            "application/x-sujian-starmap-asset") || "{}"))
-            } catch (e) {
-                return
-            }
+            var payload = drop.source ? drop.source.starmapAssetPayload : null
             if (!payload || !payload.entryId || !payload.scopeJson)
                 return
             var targetFolderId = ""
@@ -360,8 +413,10 @@ Rectangle {
             // 同库拖放只用于移入/移出文件夹；跨库拖放同时改变归属 scope。
             if (payload.scopeJson === root.scopeJson && targetFolderId === "")
                 return
-            root.starmapBackendRef.move_starmap_library_entry_json(
-                        String(payload.entryId), root.scopeJson, targetFolderId)
+            if (!root.envelopeData(root.starmapBackendRef.move_starmap_library_entry_json(
+                        String(payload.entryId), root.scopeJson, targetFolderId)))
+                return
+            drop.accept(Qt.MoveAction)
             root.reload()
             root.libraryChanged()
         }
@@ -473,16 +528,10 @@ Rectangle {
             }
             delegate: ItemDelegate {
                 width: ListView.view.width
-                text: {
-                    var ref = modelData || {}
-                    return String(ref.projectId || qsTr("全局"))
-                            + " / " + String(ref.starmapId || "")
-                            + " / " + String(ref.instanceId || "")
-                }
-                onClicked: {
-                    root.referenceJumpRequested(modelData)
-                    referencesDialog.close()
-                }
+                text: modelData.caption
+                ToolTip.visible: hovered
+                ToolTip.text: text
+                onClicked: root.referenceJumpRequested(modelData.reference)
             }
         }
     }

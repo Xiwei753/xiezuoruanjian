@@ -28,6 +28,7 @@ import { SyncOutcome } from '../presentation/SyncRunTypes'
 import { SyncRunPresentationState, SyncRunSnapshot } from '../presentation/SyncRunPresentationState'
 import { SyncOperationController } from '../presentation/SyncOperationController'
 import { SettingsViewModel, SettingsSectionId } from '../presentation/SettingsViewModel'
+import { EditorFontSizeSlider } from './EditorFontSizeSlider'
 import { LocalSettingsStore } from '../presentation/LocalSettingsStore'
 import { DeviceSyncViewModel } from '../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../platform/device/TrustedDeviceService'
@@ -91,17 +92,14 @@ function resolveSettingSectionForKey(settingKey: string): SettingsSectionId | nu
     case 'themeMode':
     case 'selectedBuiltinThemeId':
     case 'locale':
+      return 'appearance'
     case 'editorFontSize':
     case 'fontSize':
     case 'editorLineSpacingMultiplier':
-      return 'appearance'
     case 'autoIndentEnabled':
     case 'autoIndentWidth':
-    case 'editorTypingAnimationEnabled':
     case 'editorSmoothCursorEnabled':
-    case 'editorTypingAnimationDurationMs':
     case 'editorSmoothCursorDurationMs':
-    case 'editorCoordinatedTextCursorAnimationEnabled':
       return 'editor'
     case 'autoSaveEnabled':
     case 'autoSaveDelayMs':
@@ -1390,24 +1388,21 @@ export struct SettingsContent {
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('locale'))
       .margin({ bottom: 16 })
+    }
+  }
 
+  // ════════════════════════════════════════════
+  // 窄屏折叠分类内容 — 编辑器设置
+  // ════════════════════════════════════════════
+  @Builder
+  EditorContent() {
+    Column() {
       // 字体大小（旧同步键 fontSize 也定位到这里）
       Row() {
-        Text($r('app.string.font_size'))
-          .fontSize(16)
-          .layoutWeight(1)
-        Text(`${this.viewModel.settings.editorFontSize}px`)
-          .fontSize(14)
-          .margin({ right: 16 })
-        Slider({ value: this.viewModel.settings.editorFontSize, min: 12, max: 32, step: 1 })
-          .width(120)
-          .onChange((value: number) => {
-            this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-              s.editorFontSize = value
-              return s
-            })
-            this.viewModel.saveSettings()
-          })
+        EditorFontSizeSlider({
+          value: this.viewModel.settings.editorFontSize,
+          onValueChange: (value: number): void => this.viewModel.setEditorFontSize(value)
+        })
       }
       .id(this.settingItemId('editorFontSize'))
       .width('100%')
@@ -1440,15 +1435,8 @@ export struct SettingsContent {
       .padding({ left: 4, right: 4, top: 2, bottom: 2 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('editorLineSpacingMultiplier'))
-    }
-  }
+      .margin({ bottom: 16 })
 
-  // ════════════════════════════════════════════
-  // 窄屏折叠分类内容 — 编辑器设置
-  // ════════════════════════════════════════════
-  @Builder
-  EditorContent() {
-    Column() {
       // 自动缩进
       Row() {
         GripAdaptiveToggleRow({
@@ -1495,55 +1483,6 @@ export struct SettingsContent {
       .padding({ left: 4, right: 4, top: 2, bottom: 2 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('autoIndentWidth'))
-      .margin({ bottom: 16 })
-
-      // 打字动画
-      Row() {
-        GripAdaptiveToggleRow({
-          side: this.gripSide,
-          isOn: this.viewModel.settings.editorTypingAnimationEnabled,
-          onChange: (isOn: boolean): void => {
-            this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-              s.editorTypingAnimationEnabled = isOn
-              return s
-            })
-            this.viewModel.saveSettings()
-          }
-        }) {
-          Text('打字动画').fontSize(16)
-        }
-      }
-      .id(this.settingItemId('editorTypingAnimationEnabled'))
-      .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-      .borderRadius(DesignTokens.radiusSm)
-      .backgroundColor(this.settingHighlightColor('editorTypingAnimationEnabled'))
-      .margin({ bottom: 16 })
-
-      // 打字动画时长
-      Row() {
-        Text('打字动画时长')
-          .fontSize(16)
-          .layoutWeight(1)
-        Text(`${this.viewModel.settings.editorTypingAnimationDurationMs}ms`)
-          .fontSize(14)
-          .margin({ right: 16 })
-        Slider({ value: this.viewModel.settings.editorTypingAnimationDurationMs, min: 20, max: 500, step: 10 })
-          .width(120)
-          .enabled(this.viewModel.settings.editorTypingAnimationEnabled)
-          .onChange((value: number) => {
-            this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-              s.editorTypingAnimationDurationMs = value
-              return s
-            })
-            this.viewModel.saveSettings()
-          })
-      }
-      .id(this.settingItemId('editorTypingAnimationDurationMs'))
-      .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-      .borderRadius(DesignTokens.radiusSm)
-      .backgroundColor(this.settingHighlightColor('editorTypingAnimationDurationMs'))
       .margin({ bottom: 16 })
 
       // 平滑光标
@@ -1594,28 +1533,6 @@ export struct SettingsContent {
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('editorSmoothCursorDurationMs'))
       .margin({ bottom: 16 })
-
-      // 协同文本动画
-      Row() {
-        GripAdaptiveToggleRow({
-          side: this.gripSide,
-          isOn: this.viewModel.settings.editorCoordinatedTextCursorAnimationEnabled,
-          onChange: (isOn: boolean): void => {
-            this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-              s.editorCoordinatedTextCursorAnimationEnabled = isOn
-              return s
-            })
-            this.viewModel.saveSettings()
-          }
-        }) {
-          Text('协同动画').fontSize(16)
-        }
-      }
-      .id(this.settingItemId('editorCoordinatedTextCursorAnimationEnabled'))
-      .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-      .borderRadius(DesignTokens.radiusSm)
-      .backgroundColor(this.settingHighlightColor('editorCoordinatedTextCursorAnimationEnabled'))
 
       // Issue #1017：校对资源由设置管理，不再占用写作区。
       CorrectionResourceSettingsPanel()
@@ -2357,12 +2274,12 @@ export struct SettingsContent {
       case 'appearance':
         return [
           ctx.resourceManager.getStringSync($r('app.string.theme_mode').id),
-          '内置主题（实验性）',
-          ctx.resourceManager.getStringSync($r('app.string.font_size').id),
-          ctx.resourceManager.getStringSync($r('app.string.line_spacing_multiplier').id)
+          '内置主题（实验性）'
         ]
       case 'editor':
         return [
+          ctx.resourceManager.getStringSync($r('app.string.font_size').id),
+          ctx.resourceManager.getStringSync($r('app.string.line_spacing_multiplier').id),
           ctx.resourceManager.getStringSync($r('app.string.auto_indent').id),
           ctx.resourceManager.getStringSync($r('app.string.indent_width').id)
         ]
