@@ -21,7 +21,7 @@ Flickable {
 
     ScrollBar.vertical: ScrollBar {}
 
-    data: [
+    flickableData: [
         Flow {
             id: flow
             x: root.pagePadding

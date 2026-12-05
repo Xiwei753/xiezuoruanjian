@@ -419,12 +419,12 @@ Rectangle {
     // WritingTreeController 已按 project → volume → chapter 顺序输出 items，
     // 这里按 type 分组挂载，不重排 Core 的输出顺序。
     function buildTreeModel() {
-        treeModel.clear()
+        var rows = []
         var vols = root.volumesArray()
         for (var i = 0; i < vols.length; i++) {
             var vol = vols[i]
             var volExpanded = root.isVolumeExpanded(vol.id)
-            treeModel.append({
+            rows.push({
                 "rowType": "volume",
                 "itemId": vol.id || "",
                 "itemTitle": vol.title || "",
@@ -436,7 +436,7 @@ Rectangle {
                 var chs = root.chaptersOfVolume(vol.id)
                 for (var j = 0; j < chs.length; j++) {
                     var ch = chs[j]
-                    treeModel.append({
+                    rows.push({
                         "rowType": "chapter",
                         "itemId": ch.id || "",
                         "itemTitle": ch.title || "",
@@ -446,6 +446,21 @@ Rectangle {
                     })
                 }
             }
+        }
+        // 启动时即使树内容没变，状态刷新也可能重发树。清空相同的行会把
+        // ListView 的原点重置到开头，丢掉刚恢复的章节位置。
+        var unchanged = rows.length === treeModel.count
+        for (var k = 0; unchanged && k < rows.length; k++) {
+            var before = treeModel.get(k)
+            var after = rows[k]
+            unchanged = before.rowType === after.rowType && before.itemId === after.itemId
+                && before.itemTitle === after.itemTitle && before.itemProjectId === after.itemProjectId
+                && before.itemVolumeId === after.itemVolumeId && before.expanded === after.expanded
+        }
+        if (!unchanged) {
+            treeModel.clear()
+            for (var row = 0; row < rows.length; row++)
+                treeModel.append(rows[row])
         }
         root.scheduleChapterReveal()
     }
