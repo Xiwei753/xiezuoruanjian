@@ -1531,11 +1531,10 @@ QtObject {
         var remaining = [];
         for (var i = 0; i < correctionSuggestions.length; i += 1) {
             var item = correctionSuggestions[i];
-            var remove = scope === "once"
-                    ? item.startByte === suggestion.startByte && item.endByte === suggestion.endByte
-                    : scope === "chapter"
-                      ? item.ruleId === suggestion.ruleId && item.original === suggestion.original
-                      : item.ruleId === suggestion.ruleId;
+            var sameRule = item.ruleId === suggestion.ruleId;
+            var remove = sameRule && (scope === "rule"
+                || (item.original === suggestion.original && (scope !== "once"
+                    || (item.startByte === suggestion.startByte && item.endByte === suggestion.endByte))));
             if (!remove) {
                 remaining.push(item);
             }
@@ -1549,7 +1548,25 @@ QtObject {
         }
         correctionStatus = scope === "once" ? qsTr("已忽略这一次。")
                 : scope === "chapter" ? qsTr("已在本章忽略此类建议。")
-                : qsTr("已停用此规则。") ;
+                : scope === "permanent" ? qsTr("已在此作品忽略此类建议。")
+                : scope === "global" ? qsTr("已在所有作品忽略此类建议。")
+                : qsTr("已停用此规则。");
+        return true;
+    }
+
+    function listCorrectionIgnores() {
+        if (!editorBackendRef) return null;
+        var result = JSON.parse(editorBackendRef.list_correction_ignores(projectId));
+        return result.success ? result.data : null;
+    }
+
+    function removeCorrectionIgnore(scope, entry) {
+        if (!editorBackendRef) return false;
+        var result = JSON.parse(editorBackendRef.remove_correction_ignore(
+                    projectId, scope, entry.ruleId, entry.original));
+        if (!result.success) return false;
+        correctionDirty = true;
+        correctionStatus = qsTr("已恢复此类建议，下次校对时生效。");
         return true;
     }
 

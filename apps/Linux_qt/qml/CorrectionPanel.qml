@@ -199,6 +199,14 @@ Item {
                                 onTriggered: root.editorControllerRef.ignoreCorrection(modelData, "chapter")
                             }
                             MenuItem {
+                                text: qsTr("此作品忽略")
+                                onTriggered: root.editorControllerRef.ignoreCorrection(modelData, "permanent")
+                            }
+                            MenuItem {
+                                text: qsTr("所有作品忽略")
+                                onTriggered: root.editorControllerRef.ignoreCorrection(modelData, "global")
+                            }
+                            MenuItem {
                                 text: qsTr("加入作品词典…")
                                 onTriggered: {
                                     dictionaryEntryDialog.suggestion = modelData;
@@ -221,6 +229,13 @@ Item {
                     }
                 }
             }
+        }
+
+        Button {
+            Layout.fillWidth: true
+            text: qsTr("管理忽略项")
+            enabled: !!(root.editorControllerRef && root.editorControllerRef.projectId)
+            onClicked: ignoredDialog.open()
         }
 
         Button {
@@ -371,6 +386,104 @@ Item {
                     }
                 }
             }
+            }
+        }
+    }
+
+    Dialog {
+        id: ignoredDialog
+        property var rows: []
+        property string errorMessage: ""
+        title: qsTr("管理忽略项")
+        modal: true
+        focus: true
+        standardButtons: Dialog.Close
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(Overlay.overlay.width - 2 * Kirigami.Units.largeSpacing,
+                        Kirigami.Units.gridUnit * 28)
+        height: Math.min(Overlay.overlay.height - 2 * Kirigami.Units.largeSpacing,
+                         Kirigami.Units.gridUnit * 23)
+        onOpened: refresh()
+        onClosed: rows = []
+
+        function refresh() {
+            errorMessage = "";
+            var controller = root.editorControllerRef;
+            var data = controller && controller.projectId ? controller.listCorrectionIgnores() : null;
+            if (!data) {
+                rows = [];
+                errorMessage = qsTr("无法读取忽略项。");
+                return;
+            }
+            rows = groupRows(qsTr("此作品"), "permanent", data.work)
+                    .concat(groupRows(qsTr("所有作品"), "global", data.global));
+        }
+
+        function groupRows(title, scope, entries) {
+            var result = [{ title: title }];
+            if (entries.length === 0) result.push({ empty: true });
+            for (var entry of entries) result.push({ scope: scope, entry: entry });
+            return result;
+        }
+
+        function restore(row) {
+            if (root.editorControllerRef.removeCorrectionIgnore(row.scope, row.entry)) {
+                refresh();
+            } else {
+                errorMessage = qsTr("无法恢复这一项。");
+            }
+        }
+
+        Connections {
+            target: root.editorControllerRef
+            function onProjectIdChanged() {
+                if (!ignoredDialog.visible) return;
+                if (!root.editorControllerRef.projectId) {
+                    ignoredDialog.close();
+                } else {
+                    ignoredDialog.refresh();
+                }
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Label {
+                Layout.fillWidth: true
+                visible: ignoredDialog.errorMessage.length > 0
+                text: ignoredDialog.errorMessage
+                color: Kirigami.Theme.negativeTextColor
+                wrapMode: Text.Wrap
+            }
+
+            ListView {
+                id: ignoredList
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                clip: true
+                model: ignoredDialog.rows
+                ScrollBar.vertical: ScrollBar {}
+
+                delegate: RowLayout {
+                    required property var modelData
+                    width: ignoredList.width
+                    Label {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: modelData.title || (modelData.empty
+                              ? qsTr("暂无忽略项") : modelData.entry.original)
+                        font.bold: !!modelData.title
+                        wrapMode: Text.Wrap
+                    }
+                    Button {
+                        visible: !!modelData.entry
+                        text: qsTr("恢复")
+                        Accessible.name: modelData.entry
+                              ? qsTr("恢复对「%1」的校对提示").arg(modelData.entry.original) : text
+                        onClicked: ignoredDialog.restore(modelData)
+                    }
+                }
             }
         }
     }
