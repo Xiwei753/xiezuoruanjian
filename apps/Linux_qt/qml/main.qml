@@ -1945,10 +1945,6 @@ Kirigami.ApplicationWindow {
                 onSceneGeometryReady: function(starmapId, routeKey) {
                     window.handleStarmapSceneReady(starmapId, routeKey)
                 }
-                onChapterNavigationReorderFailed: function(messageKey) {
-                    appController.emitError(qsTr("调整目录顺序失败：%1")
-                                            .arg(appController.resolveMessageKey(messageKey)))
-                }
                 onAnnotationTargetRequested: function(target) {
                     window.navigateAnnotationTarget(target)
                 }
@@ -2096,6 +2092,10 @@ Kirigami.ApplicationWindow {
                         errorDialog.message = qsTr("无法打开链接目标章节：%1").arg(String(reason || ""))
                         errorDialog.open()
                     }
+                }
+                onChapterNavigationReorderFailed: function(messageKey) {
+                    appController.emitError(qsTr("调整目录顺序失败：%1")
+                                            .arg(appController.resolveMessageKey(messageKey)))
                 }
                 onAnnotationTargetRequested: function(target) {
                     window.navigateAnnotationTarget(target)
