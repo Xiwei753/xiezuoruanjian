@@ -180,7 +180,6 @@ Item {
         void targetJson
         if (!root.starmapBackendRef)
             return
-        root.ensureCanvasRoom(1)
         canvas.insertLibraryAssetAtScreen(kind, assetId)
     }
 
@@ -432,7 +431,6 @@ Item {
     function createObject(mode) {
         if (mode !== "node" && mode !== "starmap")
             return
-        root.ensureCanvasRoom(1)
         canvas.openCreateDialog(mode)
     }
 

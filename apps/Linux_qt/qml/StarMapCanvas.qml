@@ -40,6 +40,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "StarMapNodeMetrics.js" as StarMapNodeMetrics
 import org.kde.kirigami as Kirigami
 // Issue #949 复核：平台侧圆形裁剪容器（过渡期把子场景 Loader 裁到圆环内）。
 import Sujian 1.0
@@ -430,10 +431,20 @@ Item {
         menuOwnerContent = activeScene()
         if (!menuOwnerContent)
             return
-        // 圆形入口存的是外接框左上角；目录新建时让圆心处于可见区域。
-        var radius = mode === "starmap" ? menuOwnerContent.embedSpawnRadius : 0
-        createDialog.open(mode, screenToWorldX(interactiveWidth / 2) - radius,
-                          screenToWorldY(height / 2) - radius)
+        var pos = centeredPlacement(mode, menuOwnerContent)
+        createDialog.open(mode, pos.x, pos.y)
+    }
+
+    // 没有指针位置的新建/插入共用可见画布中心；对象坐标存的是左上角。
+    function centeredPlacement(kind, scene) {
+        var diameter = kind === "starmap" && scene ? scene.embedSpawnRadius * 2 : 0
+        var itemWidth = diameter || StarMapNodeMetrics.defaultNodeWidth()
+        var itemHeight = diameter || StarMapNodeMetrics.defaultNodeHeight()
+        revealViewportRequested(Math.min(width, Math.max(1, finiteProduct(itemWidth, zoomLevel))))
+        return {
+            x: screenToWorldX(interactiveWidth / 2) - itemWidth / 2,
+            y: screenToWorldY(height / 2) - itemHeight / 2
+        }
     }
 
     function treeRevealMatches(pending) {
@@ -729,16 +740,13 @@ Item {
         if (!starmapBackendRef || currentStarmapId === "" || !assetId)
             return false
         var scene = activeScene()
-        var radius = kind === "starmap" && scene ? scene.embedSpawnRadius : 0
-        var x = screenX === undefined ? screenToWorldX(interactiveWidth / 2) - radius
-                                      : screenToWorldX(screenX)
-        var y = screenY === undefined ? screenToWorldY(height / 2) - radius
-                                      : screenToWorldY(screenY)
+        var pos = screenX === undefined ? centeredPlacement(kind, scene)
+                  : { x: screenToWorldX(screenX), y: screenToWorldY(screenY) }
         var raw = kind === "starmap"
                 ? starmapBackendRef.add_starmap_reference_json(
-                      currentStarmapId, assetId, x, y)
+                      currentStarmapId, assetId, pos.x, pos.y)
                 : starmapBackendRef.add_starmap_node_reference_json(
-                      currentStarmapId, assetId, x, y)
+                      currentStarmapId, assetId, pos.x, pos.y)
         var ok = false
         try {
             var value = JSON.parse(String(raw || "{}"))
