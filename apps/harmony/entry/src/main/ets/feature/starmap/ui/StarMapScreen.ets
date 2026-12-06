@@ -101,6 +101,8 @@ export struct StarMapScreen {
   @State activeStarmapIds: string[] = []
   @State starmapTitle: string = ''
   @State rootStarmapTitle: string = ''
+  @State private embedTargetTitles: Map<string, string> = new Map()
+  private embedTargetTitlesRequested: boolean = false
   @State graph: StarMapGraph | null = null
   @State isLoading: boolean = true
   @State errorMessage: string = ''
@@ -325,6 +327,11 @@ export struct StarMapScreen {
     if (applied <= 0) {
       return
     }
+    if (this.embedTargetTitlesRequested &&
+      paths.some((path: string): boolean => path === 'app/starmaps/index.json' ||
+        (path.startsWith('app/starmaps/') && path.endsWith('.meta.json')))) {
+      void this.loadEmbedTargetTitles()
+    }
     const currentPrefix: string = `app/starmaps/${this.starmapId}/`
     const affectsCurrent: boolean = paths.some((path: string): boolean =>
       path === 'app/starmaps/index.json' || path === `${currentPrefix}graph.json` ||
@@ -361,6 +368,31 @@ export struct StarMapScreen {
         const detail: string = result.userMessage ?? result.rawError ?? '星图缓存关闭失败'
         throw new Error(detail)
       }
+    }
+  }
+
+  /** 有子图才请求列表，并让初始画布先完成布局，不阻塞图加载。 */
+  private scheduleEmbedTargetTitles(): void {
+    if (this.embedTargetTitlesRequested || this.graph === null || this.graph.embeds.length === 0) {
+      return
+    }
+    this.embedTargetTitlesRequested = true
+    setTimeout((): void => {
+      if (this.canvasActive) {
+        void this.loadEmbedTargetTitles()
+      }
+    }, 0)
+  }
+
+  /** 整个页面共享一份星图名称快照，嵌套画布只查询缓存。 */
+  private async loadEmbedTargetTitles(): Promise<void> {
+    const result = await this.bridge.listStarMaps()
+    if (result.success && result.data !== undefined) {
+      const titles = new Map<string, string>()
+      for (const meta of result.data) {
+        titles.set(meta.starmapId, meta.title)
+      }
+      this.embedTargetTitles = titles
     }
   }
 
@@ -1050,7 +1082,7 @@ export struct StarMapScreen {
   }
 
   /** 从库中插入引用：只新增当前画布实例，共享本体仍由 Core 管理。 */
-  private async insertLibraryAsset(target: StarMapAssetRef, _title: string): Promise<void> {
+  private async insertLibraryAsset(target: StarMapAssetRef, title: string): Promise<void> {
     if (this.starmapId.length === 0) {
       return
     }
@@ -1062,6 +1094,11 @@ export struct StarMapScreen {
       ? await this.bridge.addStarMapReference(this.starmapId, target.assetId, position)
       : await this.bridge.addStarMapNodeReference(this.starmapId, target.assetId, position)
     if (result.success) {
+      if (target.kind === 'starMap') {
+        const titles = new Map<string, string>(this.embedTargetTitles)
+        titles.set(target.assetId, title)
+        this.embedTargetTitles = titles
+      }
       await this.loadStarMap()
       this.libraryDrawerOpen = false
     } else {
@@ -1211,6 +1248,7 @@ export struct StarMapScreen {
         starmapId: this.starmapId,
         projectId: this.annotationProjectId,
         graph: $graph,
+        embedTargetTitles: this.embedTargetTitles,
         // 全局相机：根 Scene 是相机本体（#818）
         cameraScale: this.cameraScale,
         cameraOffsetX: this.cameraOffsetX,
@@ -1240,6 +1278,7 @@ export struct StarMapScreen {
         onSceneGeometryReady: () => {
           this.scheduleSearchFocus()
           this.consumePendingZoomTraversal()
+          this.scheduleEmbedTargetTitles()
         },
         bridge: this.bridge,
         themeConfig: this.themeConfig,

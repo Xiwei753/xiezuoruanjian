@@ -18,6 +18,7 @@
 //!   改分文件规则要搬历史原始文件，收益不抵风险。
 //! - **业务日历日**：[`local_date_at`] / [`local_date_from_offset`] /
 //!   [`local_today_date`]，每日统计分桶和「今天」查询都走这个口径。
+//! - **实时写速**：按绝对时间选 UTC 分区，再裁切毫秒窗口，不按来源设备的业务日排除事件。
 
 use crate::error::{Error, Result};
 use crate::writing_stats::DateRange;

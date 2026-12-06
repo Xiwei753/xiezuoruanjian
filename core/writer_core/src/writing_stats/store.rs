@@ -2052,19 +2052,10 @@ impl StatsStore {
             return Ok(Vec::new());
         }
         // 事件的存储分区按 UTC 日期：本地日期会在 UTC 日期前后一天内浮动。
-        let utc_start = start.pred_opt().unwrap_or(start);
-        let utc_end = end.succ_opt().unwrap_or(end);
-
-        let files: Vec<EventFile> = self
-            .list_event_files()?
-            .into_iter()
-            .filter(|file| {
-                NaiveDate::parse_from_str(&file.date, "%Y-%m-%d")
-                    .map(|date| date >= utc_start && date <= utc_end)
-                    .unwrap_or(false)
-            })
-            .collect();
-        let mut events = self.load_merged_files(files)?;
+        let mut events = self.load_events_from_utc_partitions(
+            start.pred_opt().unwrap_or(start),
+            end.succ_opt().unwrap_or(end),
+        )?;
         events.retain(|event| {
             let date = event.business_date();
             !date.is_empty() && date.as_str() >= start_date && date.as_str() <= end_date
@@ -2078,12 +2069,32 @@ impl StatsStore {
         start_ms: i64,
         end_ms: i64,
     ) -> Result<Vec<WritingInputEvent>> {
-        let start_date = calendar::local_date_at(start_ms)?;
-        let end_date = calendar::local_date_at(end_ms)?;
-        let mut events = self.load_events_range(&start_date, &end_date)?;
+        let start_date = chrono::DateTime::from_timestamp_millis(start_ms)
+            .ok_or_else(|| crate::Error::Other("Invalid timestamp".to_string()))?
+            .date_naive();
+        let end_date = chrono::DateTime::from_timestamp_millis(end_ms)
+            .ok_or_else(|| crate::Error::Other("Invalid timestamp".to_string()))?
+            .date_naive();
+        let mut events = self.load_events_from_utc_partitions(start_date, end_date)?;
         events.retain(|event| event.timestamp_ms >= start_ms && event.timestamp_ms <= end_ms);
         events.sort_by_key(|event| event.timestamp_ms);
         Ok(events)
+    }
+
+    fn load_events_from_utc_partitions(
+        &self,
+        start: NaiveDate,
+        end: NaiveDate,
+    ) -> Result<Vec<WritingInputEvent>> {
+        let files = self
+            .list_event_files()?
+            .into_iter()
+            .filter(|file| {
+                NaiveDate::parse_from_str(&file.date, "%Y-%m-%d")
+                    .is_ok_and(|date| date >= start && date <= end)
+            })
+            .collect();
+        self.load_merged_files(files)
     }
 
     /// 把时间戳转换为存储分区使用的 UTC 日期。

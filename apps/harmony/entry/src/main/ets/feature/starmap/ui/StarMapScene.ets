@@ -351,6 +351,7 @@ const STARMAP_SELECTED_STROKE_COLOR: string = '#FF6B6B'
 export struct StarMapScene {
   // ─── @Prop：从父组件只读传入 ───
   /** 根星图 ID（整个 StarMapScreen 生命周期内不变） */
+  @Prop embedTargetTitles: Map<string, string> = new Map()
   @Prop rootStarmapId: string = ''
   /** 当前活动画布的完整入口路径（根画布为空数组） */
   @Prop @Watch('onRouteIdentityChange') scenePath: StarMapPathSegment[] = []
@@ -3078,6 +3079,14 @@ private refitAfterContentAdded(): void {
 
   // ─── @Builder：Embed 组件 ───
 
+  private embedDisplayTitle(embed: StarMapEmbed): ResourceStr {
+    if (embed.label !== null && embed.label.trim().length > 0) {
+      return embed.label
+    }
+    const title: string | undefined = this.embedTargetTitles.get(embed.targetStarmapId)
+    return title !== undefined && title.trim().length > 0 ? title : $r('app.string.starmap_sub_starmap')
+  }
+
   /**
    * Embed 的渲染入口：外壳固定为一颗正圆，圆内是目标子图的真实几何投影。
    *
@@ -3097,6 +3106,7 @@ private refitAfterContentAdded(): void {
           rootStarmapId: this.rootStarmapId,
           scenePath: this.scenePath,
           embed: embed,
+          embedTargetTitles: this.embedTargetTitles,
           sceneDepth: this.sceneDepth + 1,
           ancestorStarmapIds: this.ancestorStarmapIds,
           allowCycleProjection: this.allowCycleProjection,
@@ -3125,7 +3135,7 @@ private refitAfterContentAdded(): void {
       // 菜单由 Scene 栈里的 1vp 锚点承载（菜单若挂在这个 title 上，
       // 位置会被节点本体绑死，点圆环时菜单不从按下处弹出）。
       Row() {
-        Text(embed.label ?? embed.targetStarmapId)
+        Text(this.embedDisplayTitle(embed))
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           // 跟随主题：外壳底色已经是主题 surfaceContainer，写死白色在浅色主题下会看不清（#818）

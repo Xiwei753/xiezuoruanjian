@@ -69,9 +69,19 @@ Rectangle {
 
     // ── 派生数据：字段缺失时退化为空，渲染层再决定显示 "—" ──
     readonly property var lifetime: explorer && explorer.lifetime ? explorer.lifetime : null
-    readonly property var selected: explorer && explorer.selected ? explorer.selected : null
+    // 总览可以保留最近快照，展开详情只消费自身时段的数据。
+    readonly property var selected: {
+        const snapshot = explorer ? explorer.selected : null
+        const preset = detailPreset()
+        if (!snapshot || snapshot.preset !== preset)
+            return null
+        if (preset === "custom" && (!snapshot.range
+                || snapshot.range.startDate !== startDate || snapshot.range.endDate !== endDate))
+            return null
+        return snapshot
+    }
     readonly property var selectedRecords: selected ? selected.records : null
-    readonly property var contributions: explorer && explorer.contributions ? explorer.contributions : null
+    readonly property var contributions: selected && explorer.contributions ? explorer.contributions : null
     // 逐日 actor 明细（#1014）：只从 Core 的 contributions.dayActors 搬运，
     // 端侧不按区间总量拆日；旧快照没有该字段时为空数组。
     readonly property var contributionDays: contributions && contributions.dayActors ? contributions.dayActors : []
@@ -294,7 +304,7 @@ Rectangle {
 
         function onWriting_stats_explorer_failed(requestId, message) {
             if (requestId !== root.activeRequestId) return
-            // 保留旧快照数字，只提示本次读取失败；不清空 explorer 冒充 0。
+            // 保留旧总览和同范围的详情，别把上个范围的数字当成本次结果。
             root.statsError = String(message || qsTr("统计数据读取失败"))
         }
     }

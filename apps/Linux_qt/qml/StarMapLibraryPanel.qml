@@ -133,6 +133,8 @@ Rectangle {
         selectedEntryIds = []
         selectionAnchorId = ""
         selectionCursorId = ""
+        // 菜单缓存旧条目的身份，不能跨素材库或工作区继续操作。
+        contextMenu.close()
         deleteDialog.close()
         if (deleteBatch !== null) {
             deleteNext.stop()

@@ -328,6 +328,40 @@ TestCase {
         page.destroy()
     }
 
+    function test_detail_never_displays_another_range_pending_or_failed() {
+        let page = createPage()
+        let backend = createFakeBackend()
+        page.editorBackendRef = backend
+        page.openPeriod("last7Days")
+        let week = sampleSnapshot()
+        backend.writing_stats_explorer_ready(backend.lastRequestId, JSON.stringify(week))
+        compare(page.selected.preset, "last7Days")
+
+        page.openPeriod("last30Days")
+        compare(page.selected, null)
+        compare(visibleRangeChart(page).days, [])
+        backend.writing_stats_explorer_failed(backend.lastRequestId, "read failed")
+        compare(page.selected, null)
+        compare(page.periodCards.length, 4)
+        compare(page.lifetime.totalHumanTypedChars, 29456)
+
+        page.applyCustomRange("2026-10-12", "2026-10-18")
+        week.selected.preset = "custom"
+        backend.writing_stats_explorer_ready(backend.lastRequestId, JSON.stringify(week))
+        compare(page.selected.range.startDate, "2026-10-12")
+        page.applyCustomRange("2026-10-13", "2026-10-19")
+        compare(page.selected, null)
+        backend.writing_stats_explorer_failed(backend.lastRequestId, "read failed")
+        compare(visibleRangeChart(page).days, [])
+
+        week.selected.range.startDate = "2026-10-13"
+        week.selected.range.endDate = "2026-10-19"
+        backend.writing_stats_explorer_ready(backend.lastRequestId, JSON.stringify(week))
+        compare(page.selected.range.startDate, "2026-10-13")
+        page.destroy()
+        backend.destroy()
+    }
+
     function test_explorer_request_and_stale_result_filtering() {
         let backend = createFakeBackend()
         let page = createPage()

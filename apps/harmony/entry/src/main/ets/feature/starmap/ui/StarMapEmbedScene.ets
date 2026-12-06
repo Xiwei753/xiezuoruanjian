@@ -48,6 +48,7 @@ export struct StarMapEmbedScene {
     },
     createdAt: 0, updatedAt: 0
   }
+  @Prop embedTargetTitles: Map<string, string> = new Map()
   @Prop sceneDepth: number = 0
 
   @Prop themeConfig: ThemeConfig = {
@@ -233,6 +234,7 @@ export struct StarMapEmbedScene {
         scenePath: this.childScenePath,
         starmapId: this.finalStarmapId,
         graph: $childGraph,
+        embedTargetTitles: this.embedTargetTitles,
         cameraScale: this.cameraScale,
         cameraOffsetX: this.cameraOffsetX,
         cameraOffsetY: this.cameraOffsetY,

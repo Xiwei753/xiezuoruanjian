@@ -2,7 +2,7 @@ use crate::writing_stats::api::StatsApi;
 use crate::writing_stats::projection::{project_events, CurrentWritingSpeed};
 use crate::writing_stats::store::StatsStore;
 use crate::writing_stats::{
-    DateRange, EventSource, Platform, WritingActivitySegment, WritingInputEvent,
+    calendar, DateRange, EventSource, Platform, WritingActivitySegment, WritingInputEvent,
 };
 use tempfile::tempdir;
 
@@ -924,6 +924,36 @@ fn event_with_pinned_dates(
 
 const TS_UTC8_LOCAL_0030: i64 = 1_791_217_800_000; // UTC 10-05 16:30 = UTC+8 本地 10-06 00:30
 const TS_UTC8_LOCAL_2330: i64 = 1_791_271_800_000; // UTC 10-06 07:30 = UTC-8 本地 10-05 23:30
+
+#[test]
+fn test_current_speed_window_includes_events_from_another_local_date() {
+    let temp_dir = tempdir().unwrap();
+    let api = StatsApi::new(temp_dir.path());
+    let timestamp_ms = TS_UTC8_LOCAL_0030;
+    let viewer_date = calendar::local_date_at(timestamp_ms).unwrap();
+    let other_date = if viewer_date == "2026-10-06" {
+        "2026-10-05"
+    } else {
+        "2026-10-06"
+    };
+    let mut event = speed_test_event(timestamp_ms, 7);
+    event.local_date = other_date.to_owned();
+    api.record_event(event).unwrap();
+    api.record_event(speed_test_event(timestamp_ms - 61_000, 55))
+        .unwrap();
+
+    let events = api
+        .store()
+        .load_events_in_window(timestamp_ms - 60_000, timestamp_ms)
+        .unwrap();
+    assert_eq!(
+        events.len(),
+        1,
+        "an absolute time window must ignore source dates"
+    );
+    assert_eq!(events[0].inserted_chars, 7);
+    assert_eq!(events[0].local_date, other_date);
+}
 
 #[test]
 fn test_projection_uses_event_local_date_not_utc() {

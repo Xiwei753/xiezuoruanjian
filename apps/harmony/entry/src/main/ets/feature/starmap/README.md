@@ -1,6 +1,6 @@
 # 星图画布与节点编辑
 
-对象、引用、正文与路由的跨端契约见 [Core 星图](../../../../../../../../core/writer_core/src/starmap/README.md)。[StarMapScreen](ui/StarMapScreen.ets) 从 bridge 读取活动图，按根图及入口路径记录父镜头。相同目标可以从多个入口分别进入、退出；文档坐标随节点操作保存，平移和缩放留在视图内。
+对象、引用、正文与路由的跨端契约见 [Core 星图](../../../../../../../../core/writer_core/src/starmap/README.md)。[StarMapScreen](ui/StarMapScreen.ets) 从 bridge 读取活动图，按根图及入口路径记录父镜头。相同目标可以从多个入口分别进入、退出；文档坐标随节点操作保存，平移和缩放留在视图内。入口标题优先展示自定义标签，其次使用页面共享的目标星图标题，缺失时显示「子星图」。
 
 | 源码 | 输入、输出与寿命 |
 | --- | --- |
