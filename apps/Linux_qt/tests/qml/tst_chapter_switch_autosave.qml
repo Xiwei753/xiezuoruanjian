@@ -65,6 +65,31 @@ Item {
             tryVerify(() => replies.length === 2)
             compare(replies, ["CHAPTER_VERSION_CONFLICT", "SAVE_SUPERSEDED"])
         }
+        function test_repeated_explicit_saves_and_switch_share_one_receipt() {
+            const edit = snap(9, "snap")
+            const first = ctl.enqueueChapterSaveSnapshot(edit, "autosave_queue")
+            const replies = []
+            for (const reason of ["save_current_chapter", "save_current_chapter", "chapter_switch"])
+                compare(ctl.enqueueChapterSaveSnapshot(edit, reason, v => replies.push(reason + ":" + v.status)), first)
+            compare(backend.calls, 1)
+            verify(!ctl.consumeChapterSaveReceipt(first, {status: "pending"}))
+            compare(replies, [])
+            verify(ctl.consumeChapterSaveReceipt(first, {status: "ok"}))
+            verify(!ctl.consumeChapterSaveReceipt(first, {status: "ok"}))
+            compare(replies, ["save_current_chapter:ok", "save_current_chapter:ok", "chapter_switch:ok"])
+        }
+        function test_duplicate_manual_saves_receive_true_conflict() {
+            const edit = snap(9, "snap")
+            const replies = []
+            const first = ctl.enqueueChapterSaveSnapshot(edit, "save_current_chapter",
+                                                         v => replies.push(v.errorCode))
+            compare(ctl.enqueueChapterSaveSnapshot(edit, "save_current_chapter",
+                                                  v => replies.push(v.errorCode)), first)
+            compare(backend.calls, 1)
+            verify(ctl.consumeChapterSaveReceipt(first, {status: "error", errorCode: "CHAPTER_VERSION_CONFLICT"}))
+            compare(replies, ["CHAPTER_VERSION_CONFLICT", "CHAPTER_VERSION_CONFLICT"])
+        }
+
         function test_distinct_uses_own_write_data() {
             return [{tag:"new facts", rev:10, hash:"snap", base:3},
                     {tag:"different digest", rev:9, hash:"other", base:3},

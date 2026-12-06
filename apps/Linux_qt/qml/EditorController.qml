@@ -2313,6 +2313,15 @@ QtObject {
         delete pendingChapterSaves[requestId];
     }
 
+    function appendChapterSaveContinuation(requestId, callback) {
+        if (typeof callback !== "function") return;
+        const key = String(requestId);
+        const previous = chapterSaveContinuations[key];
+        chapterSaveContinuations[key] = typeof previous === "function"
+            ? function(result) { previous(result); callback(result); }
+            : callback;
+    }
+
     // Issue #1062 1.3：保存回执的唯一收口。终态时先取走 continuation 再调用，
     // pending 不回调；重复调用或迟到回执不会二次触发。
     function consumeChapterSaveReceipt(requestId, result) {
@@ -2490,16 +2499,8 @@ QtObject {
                     "requestId=" + requestId + ", by=" + supersededBy
                     + ", reason=" + expected.reason);
                 if (typeof supersededCallback === "function") {
-                    var successorKey = String(supersededBy);
                     if (supersededBy > 0 && pendingChapterSaves[supersededBy]) {
-                        var successorCallback = chapterSaveContinuations[successorKey];
-                        if (typeof successorCallback === "function") {
-                            chapterSaveContinuations[successorKey] = (function(first, second) {
-                                return function(value) { first(value); second(value); };
-                            })(successorCallback, supersededCallback);
-                        } else {
-                            chapterSaveContinuations[successorKey] = supersededCallback;
-                        }
+                        appendChapterSaveContinuation(supersededBy, supersededCallback);
                     } else {
                         var supersededResult = {
                             "status": "error", "success": false, "terminal": true,
@@ -2617,12 +2618,13 @@ QtObject {
         if (!snapshot || snapshot.ok !== true) return 0;
         var plainText = snapshot.text;
         var allowEmptyOverwrite = plainText.length === 0 && explicitEmptySavePending;
-        if (reason === "chapter_switch") {
-            // 同一快照的自动保存可能已落盘，只是 GUI 尚未消费回执。
-            // 切章等这一笔回执，不要用旧 base 再提交一遍而制造版本冲突。
+        if (reason === "chapter_switch" || reason === "save_current_chapter") {
+            // 同一快照可能已落盘，只是 GUI 尚未消费回执。切章与显式保存
+            // 一起等待该回执，避免用旧 base 重复提交。
             const id = pendingChapterSaveIds[pendingChapterSaveIds.length - 1];
             const pending = pendingChapterSaves[id];
-            if (pending && pending.reason === "autosave_queue" && !pending.timedOutNotified
+            if (pending && !pending.timedOutNotified
+                    && (pending.reason === "autosave_queue" || pending.reason === "save_current_chapter")
                     && pending.session === chapterSaveSession
                     && pending.projectId === projectId && pending.volumeId === volumeId
                     && pending.chapterId === chapterId
@@ -2632,7 +2634,7 @@ QtObject {
                     && pending.snapshotRevision === snapshot.revision
                     && pending.snapshotSha256 === snapshot.contentSha256
                     && pending.allowEmptyOverwrite === allowEmptyOverwrite) {
-                chapterSaveContinuations[String(id)] = callback;
+                appendChapterSaveContinuation(id, callback);
                 return id;
             }
         }
@@ -2643,9 +2645,7 @@ QtObject {
             reason, snapshot.revision, snapshot.contentSha256);
         if (!enqueued || enqueued.queued !== true) return 0;
         var requestId = Number(enqueued.requestId);
-        if (typeof callback === "function") {
-            chapterSaveContinuations[String(requestId)] = callback;
-        }
+        appendChapterSaveContinuation(requestId, callback);
         return requestId;
     }
 
