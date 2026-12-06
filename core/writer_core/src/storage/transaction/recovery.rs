@@ -423,7 +423,7 @@ fn recover_prepared_files(
     validate_chapter_entries(target_root, tx_dir, manifest, &plans)?;
 
     let mut outcome = PreparedFilesOutcome::default();
-    for plan in &plans {
+    for (index, plan) in plans.iter().enumerate() {
         let target_path = target_root.join(&plan.entry.target_relative);
         match plan.state {
             EntryState::After => acknowledge_published(&target_path, plan.entry, &mut outcome),
@@ -433,6 +433,14 @@ fn recover_prepared_files(
             EntryState::Before => {
                 apply_prepared_rename(tx_dir, &target_path, plan.entry, &mut outcome);
             }
+        }
+        if !outcome.missing_files.is_empty() {
+            // 与首次 commit 一样按顺序发布。前置写入失败时不能继续后续删除，
+            // 例如跨卷移动必须先持久化目标正文，才能删除源正文。
+            for pending in &plans[index + 1..] {
+                mark_missing(&mut outcome, &pending.entry.target_relative);
+            }
+            break;
         }
     }
     Ok(outcome)
