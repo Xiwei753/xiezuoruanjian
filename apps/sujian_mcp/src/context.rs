@@ -269,29 +269,23 @@ impl McpContext {
             .collect())
     }
 
-    /// 只在会话授权作品/星图范围内搜索。
+    /// 只在会话授权作品/星图范围内搜索，保留 Core 的翻页游标。
     pub fn search(
         &self,
         query: &str,
         scope: &str,
         limit: u32,
         cursor: Option<&str>,
-    ) -> Result<Value, ErrorData> {
-        let project_id = self.project_id_opt().map(str::to_string);
+    ) -> Result<writer_core::search::SearchResultPage, ErrorData> {
         let starmap_ids = self.authorized_starmap_ids()?;
-        let api = self.api();
-        let raw = read(|| {
-            api.mcp_search_json_scoped(
-                query,
-                scope,
-                limit,
-                cursor,
-                project_id.as_deref(),
-                &starmap_ids,
-            )
-        })?;
-        serde_json::from_str(&raw)
-            .map_err(|error| invalid_params(format!("invalid search response: {error}")))
+        read(|| self.api().mcp_search_page_scoped(
+            query,
+            scope,
+            limit,
+            cursor,
+            self.project_id_opt(),
+            &starmap_ids,
+        ))
     }
 
     /// 校验来源对象和链接目标都属于授权作品。

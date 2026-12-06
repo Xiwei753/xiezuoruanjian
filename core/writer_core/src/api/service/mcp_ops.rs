@@ -10,8 +10,10 @@ use std::collections::{HashSet, VecDeque};
 
 use crate::api::service::{ApiResult, WriterCoreApi};
 use crate::api::types::{
-    AnnotationTextAnchorDto, CreateStarMapChildEmbedResultDto, McpChapterListItemDto,
-    McpChapterReadDto, ProjectDto, StarMapMetaDto, StarMapPathSegmentDto, StarMapPointDto,
+    AnnotationLinkResolutionStateDto, AnnotationObjectLinkDto, AnnotationObjectRefDto,
+    AnnotationTargetDto, AnnotationTextAnchorDto, CreateStarMapChildEmbedResultDto,
+    McpChapterListItemDto, McpChapterReadDto, ProjectDto, StarMapMetaDto, StarMapPathSegmentDto,
+    StarMapPointDto,
 };
 use crate::api::WriterError;
 
@@ -135,6 +137,48 @@ impl WriterCoreApi {
             0,
             chapter.content,
         )
+    }
+
+    /// Create an MCP object link only if its target resolves now. The same
+    /// workspace lock is held through validation and publication, without
+    /// changing the generic annotation API's offline-link behavior.
+    pub fn mcp_create_object_link(
+        &self,
+        source: AnnotationObjectRefDto,
+        target: AnnotationTargetDto,
+    ) -> ApiResult<AnnotationObjectLinkDto> {
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        self.require_mcp_link_target_exists(&target)?;
+        self.create_link(source, target)
+    }
+
+    /// Validate the replacement target before updating an MCP link. An
+    /// existing dangling link can still be repaired by choosing a live target,
+    /// or deleted through the existing annotation API.
+    pub fn mcp_update_object_link(
+        &self,
+        project_id: String,
+        link_id: String,
+        source: AnnotationObjectRefDto,
+        target: AnnotationTargetDto,
+    ) -> ApiResult<AnnotationObjectLinkDto> {
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        self.require_mcp_link_target_exists(&target)?;
+        self.update_link(project_id, link_id, source, target)
+    }
+
+    fn require_mcp_link_target_exists(&self, target: &AnnotationTargetDto) -> ApiResult<()> {
+        match self.resolve_link(target.clone())?.state {
+            AnnotationLinkResolutionStateDto::Exists => Ok(()),
+            AnnotationLinkResolutionStateDto::Missing => {
+                Err(invalid("link target does not exist; choose an existing object"))
+            }
+            AnnotationLinkResolutionStateDto::ProjectNotDownloaded => {
+                Err(invalid("link target project is not downloaded"))
+            }
+        }
     }
 
     /// 读取本机工作区对象变更事件，供桌面 UI 等多进程客户端增量刷新。
@@ -568,9 +612,9 @@ impl WriterCoreApi {
         Ok(result)
     }
 
-    /// 按会话作品/星图范围搜索。授权过滤在 Core 搜索候选集与分页之前
-    /// 完成，游标也绑定同一份授权范围，避免先分页再丢弃造成结果缺失。
-    pub fn mcp_search_json_scoped(
+    /// 按会话作品/星图范围搜索。授权过滤在候选集与分页前完成；
+    /// 每次从当前授权来源建立临时索引，不共享桌面进程的内存缓存。
+    pub fn mcp_search_page_scoped(
         &self,
         query: &str,
         scope: &str,
@@ -578,20 +622,44 @@ impl WriterCoreApi {
         cursor: Option<&str>,
         project_id: Option<&str>,
         authorized_starmap_ids: &[String],
-    ) -> ApiResult<String> {
-        let authorization = crate::search::SearchAuthorization {
+    ) -> ApiResult<crate::search::SearchResultPage> {
+        use crate::search::{SearchAuthorization, SearchContext, SearchIndexService, SearchScope, extractor};
+
+        let scope = super::search_ops::parse_scope(scope);
+        let authorization = SearchAuthorization {
             project_id: project_id.map(str::to_string),
             starmap_ids: authorized_starmap_ids.iter().cloned().collect(),
         };
-        let page = self.search_service_page_authorized(
+        let mut entries = extractor::ExtractionReport::default();
+        if query.trim().is_empty() {
+            return Ok(crate::search::SearchResultPage::default());
+        }
+        if matches!(scope, SearchScope::All | SearchScope::ChapterBody | SearchScope::ChapterTitle
+            | SearchScope::ChapterNote | SearchScope::ProjectTitle | SearchScope::VolumeTitle
+            | SearchScope::AnnotationTag | SearchScope::AnnotationEntry | SearchScope::AnnotationLink)
+        {
+            if let Some(project_id) = project_id {
+                entries.extend(extractor::extract_chapter_entries(&self.projects_root, Some(project_id))?);
+            }
+        }
+        if matches!(scope, SearchScope::All | SearchScope::StarmapTitle | SearchScope::StarmapNode
+            | SearchScope::StarmapEdgeLabel | SearchScope::StarmapLink | SearchScope::StarmapEmbed)
+        {
+            entries.extend(extractor::extract_authorized_starmap_entries(
+                &self.app_data_root,
+                &authorization.starmap_ids,
+            )?);
+        }
+        let mut search = SearchIndexService::new();
+        search.rebuild_from_extraction(entries);
+        Ok(search.search_page_authorized(
             query,
-            super::search_ops::parse_scope(scope),
+            scope,
             limit as usize,
             cursor,
-            &crate::search::SearchContext::default(),
+            &SearchContext::default(),
             &authorization,
-        );
-        Self::json_string(&page.items)
+        ))
     }
 
     fn mcp_find_chapter(

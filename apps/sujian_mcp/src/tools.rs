@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rmcp::{
     handler::server::wrapper::{Json, Parameters},
-    model::ErrorData,
+    model::{CallToolResult, ContentBlock, ErrorData},
     schemars::JsonSchema,
     tool, tool_router,
 };
@@ -155,6 +155,24 @@ fn apply_node_tag_delta(
     Ok(())
 }
 
+/// 校验新增标签，避免 Core 拒绝非法名称时，节点和列表中较早的标签已落盘。
+fn validate_node_tag_additions(names: &[String], field: &str) -> Result<(), ErrorData> {
+    if names.iter().any(|name| {
+        let name = name.trim();
+        name.is_empty() || name.chars().any(char::is_control)
+    }) {
+        return Err(invalid_params(format!(
+            "invalid {field}: tag name must be non-empty text without control characters"
+        )));
+    }
+    Ok(())
+}
+
+/// Core 的嵌套 Option 区分“不修改”与“清除”，而默认 JSON 解码都会得到 None。
+fn patch_clears(value: &Value, field: &str) -> bool {
+    value.get(field).is_some_and(Value::is_null)
+}
+
 /// 节点 patch 不再接受 tags 字段；标签必须走 addTags/removeTags 差量命令。
 fn parse_node_patch(
     value: Value,
@@ -167,13 +185,64 @@ fn parse_node_patch(
             "invalid {field}: `tags` moved to explicit tag relations; use `addTags`/`removeTags` instead"
         )));
     }
-    let patch: StarMapNodePatchDto = parse_input(value, field)?;
+    let clear_payload = patch_clears(&value, "payload");
+    let clear_portal = patch_clears(&value, "portal");
+    let mut patch: StarMapNodePatchDto = parse_input(value, field)?;
+    if clear_payload {
+        patch.payload = Some(None);
+    }
+    if clear_portal {
+        patch.portal = Some(None);
+    }
     if forbid_position && patch.position.is_some() {
         return Err(invalid_params(format!(
             "invalid {field}: `position` belongs to the canvas instance; use `move_starmap_node` instead"
         )));
     }
     Ok(patch)
+}
+
+#[cfg(test)]
+mod starmap_patch_tests {
+    use super::{parse_node_patch, patch_clears, validate_node_tag_additions};
+    use serde_json::json;
+
+    #[test]
+    fn node_patch_preserves_omitted_values_and_clears_explicit_nulls() {
+        let omitted = parse_node_patch(json!({ "title": "next" }), "patch", true)
+            .expect("valid node patch");
+        assert_eq!(omitted.payload, None);
+        assert_eq!(omitted.portal, None);
+
+        let clear = parse_node_patch(json!({ "payload": null, "portal": null }), "patch", true)
+            .expect("valid node patch");
+        assert_eq!(clear.payload, Some(None));
+        assert_eq!(clear.portal, Some(None));
+
+        let replacement = parse_node_patch(
+            json!({ "payload": "{}", "portal": {"destinationStarmapId": "map"} }),
+            "patch",
+            true,
+        )
+        .expect("valid node patch");
+        assert_eq!(replacement.payload, Some(Some("{}".into())));
+        assert_eq!(
+            replacement.portal.flatten().map(|portal| portal.destination_starmap_id),
+            Some("map".into())
+        );
+        assert!(patch_clears(&json!({ "label": null }), "label"));
+        assert!(!patch_clears(&json!({}), "label"));
+        assert!(!patch_clears(&json!({ "label": "new" }), "label"));
+    }
+
+    #[test]
+    fn invalid_tag_is_rejected_even_after_a_valid_name() {
+        assert!(validate_node_tag_additions(&[" 中间标签 ".into()], "tags").is_ok());
+        for name in ["	 ", "bad\u{7}tag"] {
+            let result = validate_node_tag_additions(&["valid".into(), name.into()], "addTags");
+            assert!(result.is_err(), "invalid tag: {name:?}");
+        }
+    }
 }
 
 macro_rules! empty_params {
@@ -712,18 +781,24 @@ impl SujianMcpServer {
 
     #[tool(
         name = "search",
-        description = "Search within the authorized project/starmap scope only."
+        description = "Search within the authorized project/starmap scope only. Read nextCursor from structuredContent and pass it as cursor with the same query and scope; null marks the last page."
     )]
     fn search(
         &self,
         Parameters(params): Parameters<SearchParams>,
-    ) -> Result<Json<Value>, ErrorData> {
+    ) -> Result<CallToolResult, ErrorData> {
         let scope = params.scope.as_deref().unwrap_or("All");
         let limit = params.limit.unwrap_or(50);
-        let value = self
+        let page = self
             .ctx()
             .search(&params.query, scope, limit, params.cursor.as_deref())?;
-        Ok(Json(value))
+        let Json(structured) = to_json(&page)?;
+        // Older text-only clients still receive the original JSON array.
+        let mut result = CallToolResult::success(vec![ContentBlock::text(
+            structured["items"].to_string(),
+        )]);
+        result.structured_content = Some(structured);
+        Ok(result)
     }
 
     #[tool(
@@ -917,7 +992,7 @@ impl SujianMcpServer {
 
     #[tool(
         name = "get_contribution_stats",
-        description = "Read contribution statistics for the authorized project."
+        description = "Read contribution statistics for the authorized project. Use an inclusive, ascending local date range (YYYY-MM-DD)."
     )]
     fn get_contribution_stats(
         &self,
@@ -926,6 +1001,18 @@ impl SujianMcpServer {
         let project_id = self
             .ctx()
             .require_project_scope(params.project_id.as_deref())?;
+        let parse_date = |field: &str, value: &str| {
+            let invalid_date = || invalid_params(format!("{field} must be a valid YYYY-MM-DD date"));
+            let date = writer_core::writing_stats::calendar::parse_date(value)
+                .map_err(|_| invalid_date())?;
+            if date.format("%Y-%m-%d").to_string() != value {
+                return Err(invalid_date());
+            }
+            Ok(date)
+        };
+        if parse_date("startDate", &params.start_date)? > parse_date("endDate", &params.end_date)? {
+            return Err(invalid_params("startDate must not be after endDate"));
+        }
         let api = self.ctx().api();
         let stats = crate::context::read(|| {
             api.get_contribution_stats(
@@ -1069,6 +1156,7 @@ impl SujianMcpServer {
             definition_revision: 0,
         };
         let tag_names = params.tags;
+        validate_node_tag_additions(&tag_names, "tags")?;
         // Issue #1060: tags live on the shared NodeAsset, so they need the
         // authorized project namespace; empty tag lists keep global sessions usable.
         let tag_project_id = if tag_names.is_empty() {
@@ -1100,6 +1188,7 @@ impl SujianMcpServer {
         Parameters(params): Parameters<UpdateNodeParams>,
     ) -> Result<Json<Value>, ErrorData> {
         let patch = parse_node_patch(params.patch, "patch", false)?;
+        validate_node_tag_additions(&params.add_tags, "addTags")?;
         let starmap_id = self.ctx().require_starmap_scope(&params.starmap_id)?;
         let tag_project_id = if params.add_tags.is_empty() && params.remove_tags.is_empty() {
             None
@@ -1140,6 +1229,7 @@ impl SujianMcpServer {
         Parameters(params): Parameters<UpdateNodeDefinitionParams>,
     ) -> Result<Json<Value>, ErrorData> {
         let mut patch = parse_node_patch(params.patch, "patch", true)?;
+        validate_node_tag_additions(&params.add_tags, "addTags")?;
         patch.expected_definition_revision = Some(params.expected_definition_revision);
         let starmap_id = self.ctx().require_starmap_scope(&params.starmap_id)?;
         let tag_project_id = if params.add_tags.is_empty() && params.remove_tags.is_empty() {
@@ -1283,7 +1373,15 @@ impl SujianMcpServer {
         &self,
         Parameters(params): Parameters<UpdateEdgeParams>,
     ) -> Result<Json<Value>, ErrorData> {
-        let patch: StarMapEdgePatchDto = parse_input(params.patch, "patch")?;
+        let clear_label = patch_clears(&params.patch, "label");
+        let clear_payload = patch_clears(&params.patch, "payload");
+        let mut patch: StarMapEdgePatchDto = parse_input(params.patch, "patch")?;
+        if clear_label {
+            patch.label = Some(None);
+        }
+        if clear_payload {
+            patch.payload = Some(None);
+        }
         let starmap_id = self.ctx().require_starmap_scope(&params.starmap_id)?;
         self.ctx().write_audited(
             "update_starmap_edge",
@@ -1393,7 +1491,11 @@ impl SujianMcpServer {
         &self,
         Parameters(params): Parameters<UpdateEmbedParams>,
     ) -> Result<Json<Value>, ErrorData> {
-        let patch: StarMapEmbedPatchDto = parse_input(params.patch, "patch")?;
+        let clear_label = patch_clears(&params.patch, "label");
+        let mut patch: StarMapEmbedPatchDto = parse_input(params.patch, "patch")?;
+        if clear_label {
+            patch.label = Some(None);
+        }
         let starmap_id = self.ctx().require_starmap_scope(&params.starmap_id)?;
         self.ctx().write_audited(
             "update_starmap_embed",
@@ -1479,7 +1581,11 @@ impl SujianMcpServer {
         Parameters(params): Parameters<UpdateLinkParams>,
     ) -> Result<Json<Value>, ErrorData> {
         // Issue #1060: 统一链接仓库接管后，本工具改走 annotations 关系命令
-        let patch: StarMapLinkPatchDto = parse_input(params.patch, "patch")?;
+        let clear_label = patch_clears(&params.patch, "label");
+        let mut patch: StarMapLinkPatchDto = parse_input(params.patch, "patch")?;
+        if clear_label {
+            patch.label = Some(None);
+        }
         let starmap_id = self.ctx().require_starmap_scope(&params.starmap_id)?;
         self.ctx().write_audited(
             "update_starmap_link",
@@ -1643,7 +1749,7 @@ impl SujianMcpServer {
         self.ctx().require_internal_target(&target)?;
         self.ctx()
             .write_audited("create_object_link", "", "", |api| {
-                api.create_link(source, target)
+                api.mcp_create_object_link(source, target)
             })
     }
 
@@ -1663,7 +1769,7 @@ impl SujianMcpServer {
         let project_id = self.ctx().require_project_scope(Some(&params.project_id))?;
         self.ctx()
             .write_audited("update_object_link", "", "", |api| {
-                api.update_link(project_id, params.link_id, source, target)
+                api.mcp_update_object_link(project_id, params.link_id, source, target)
             })
     }
 

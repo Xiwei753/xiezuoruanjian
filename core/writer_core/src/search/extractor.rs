@@ -840,9 +840,28 @@ pub fn extract_starmap_entries(
     app_data_root: &Path,
     project_id: Option<&str>,
 ) -> Result<ExtractionReport> {
+    extract_starmap_entries_filtered(app_data_root, project_id, None)
+}
+
+/// 仅打开明确授权的画布；不扫描其他作品或全局星图的目录。
+pub(crate) fn extract_authorized_starmap_entries(
+    app_data_root: &Path,
+    starmap_ids: &std::collections::HashSet<String>,
+) -> Result<ExtractionReport> {
+    extract_starmap_entries_filtered(app_data_root, None, Some(starmap_ids))
+}
+
+fn extract_starmap_entries_filtered(
+    app_data_root: &Path,
+    project_id: Option<&str>,
+    starmap_ids: Option<&std::collections::HashSet<String>>,
+) -> Result<ExtractionReport> {
     let mut report = ExtractionReport::default();
     let starmaps_dir = app_data_root.join("starmaps");
-    let starmap_dirs = scan_dirs(&starmaps_dir)?;
+    let starmap_dirs = match starmap_ids {
+        Some(ids) => ids.iter().map(|id| (id.clone(), starmaps_dir.join(id))).collect(),
+        None => scan_dirs(&starmaps_dir)?,
+    };
 
     for (sid, starmap_path) in starmap_dirs {
         let meta_path = starmaps_dir.join(format!("{}.meta.json", sid));

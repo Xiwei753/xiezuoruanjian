@@ -11,6 +11,20 @@
 
 以星图编辑为例，工具解析参数并验证目标，通过 write_audited 在 MutationContext::mcp 下调用 [Core API](../../core/writer_core/src/api/README.md)。成功提交后将对象 ID、revision、作用域、执行者和耗时追加至应用数据根的 `app-meta/mcp-audit.local.jsonl`。失败会尝试记录错误。审计追加失败写 stderr，已提交的业务事务不会回滚。Core 错误通过 api_error 转成 MCP ErrorData；输入格式和授权范围错误另有对应类型。新增同类工具沿这条链复用范围检查及审计。
 
+新建或修改对象链接时，目标必须能在当前工作区解析；目标已删除或项目未下载会返回错误，原链接与正文不改动。历史断链可以换到有效目标或直接删除。
+
+更新星图对象时，省略字段表示保留旧值。向节点的 `payload`、`portal`，边的 `label`、`payload`，子图入口或链接的 `label` 显式传入 `null` 表示清除。新增节点标签中的空白或含控制字符的名称会在写入之前返回参数错误。
+
+## 搜索与贡献统计
+
+MCP 在独立进程中按当前授权作品和图集读取搜索索引来源；星图专属查询不读取作品正文，也不依赖桌面内存索引。
+
+`search` 在 `structuredContent` 返回 `{items, nextCursor}`。有下一页时，把 `nextCursor` 原样传为 `cursor`，保持查询和搜索范围不变；`null` 表示已到末页。文本内容首项仍为原有 JSON 结果数组，兼容只读取文本的客户端；翻页客户端应改读结构化内容。
+
+`get_contribution_stats` 使用含首尾的本地日期区间（`YYYY-MM-DD`），非法日期或起日晚于结束日返回参数错误。
+
+在云端或本地开发环境构建后，可使用 `python3 apps/sujian_mcp/tests/stdio_read_smoke.py /path/to/sujian_mcp` 验证读取与分页。测试使用仓库合成样本，不调用正文写入。
+
 ## 全局节点素材
 
 “全局”是素材的**库归属**，不是 MCP 会话的授权范围。先用 `list_starmaps` 找到会话授权的画布，再在实际承载素材的画布上操作。

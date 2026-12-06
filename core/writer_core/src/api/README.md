@@ -7,3 +7,5 @@
 新增接口时先确定领域提交和错误语义，扩展已有 service/DTO，再由[应用服务](../app_service/README.md)或[绑定](../ffi/README.md)暴露；外部安全存储走 [secure_storage_bridge.rs](secure_storage_bridge.rs)。[UniFFI 0.28.3](https://docs.rs/uniffi/0.28.3/uniffi/)
 
 [MCP 全局节点素材](service/mcp_ops/materials.rs)沿用会话作品及根图的 Embed 可达集合：来源节点和目标画布必须已授权，反向引用也按同一集合过滤。登记和放置在工作区锁内核对稳定资产 ID 与版本号，再调用现有库登记或原生实例创建，不改正文和项目素材归属。
+
+MCP 对象链接的新建与更新由 [mcp_ops.rs](service/mcp_ops.rs) 在工作区锁内校验目标可解析，再复用注解写入 API。常规客户端的离线链接语义不受影响。
