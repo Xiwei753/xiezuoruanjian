@@ -596,6 +596,26 @@ impl LinuxEditorPipeline {
         self.mirror.snapshot()
     }
 
+    /// 普通方向键先收拢选区，Shift 继续从选区活动端按字素簇移动。
+    pub(super) fn horizontal_navigation_target(
+        &self,
+        forward: bool,
+        extend: bool,
+    ) -> Option<usize> {
+        if !extend && self.has_selection() {
+            let (start, end) = self.selection_range();
+            // 即便活动端已在目标边界，也必须实际清掉选区。
+            return Some(if forward { end } else { start });
+        }
+        let cursor = self.cursor();
+        let target = if forward {
+            self.next_grapheme_boundary(cursor)
+        } else {
+            self.previous_grapheme_boundary(cursor)
+        };
+        (target != cursor).then_some(target)
+    }
+
     /// 返回严格在 `byte_offset` 之前的最近 grapheme cluster 边界（UTF-8 byte offset）。
     ///
     /// 委托到 Core EditorKernel，保证 grapheme 边界由 Core 唯一决定。

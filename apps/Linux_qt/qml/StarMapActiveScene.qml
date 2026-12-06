@@ -326,14 +326,21 @@ Item {
         reloadActiveGraph()
         // 异步 Loader 可能在子对象完成前让出事件循环。等预览信号接线
         // 完成后再首次发请求，避免快回包丢失、入口永久停在“预览尚未就绪”。
-        Qt.callLater(function() {
-            scene.previewSignalsReady = true
-            scene.syncPreviewTargets(false)
-        })
+        initialPreviewSync.start()
         console.debug("[starmap-perf] scene=" + starmapId
                       + " createMs=" + (Date.now() - _sceneCreatedAtMs)
                       + " graphLoadMs=" + graphController.lastGraphLoadMs
                       + " modelBuildMs=" + graphController.lastModelBuildMs)
+    }
+
+    // The outgoing Loader can discard this scene before the next event turn.
+    Timer {
+        id: initialPreviewSync
+        interval: 0
+        onTriggered: {
+            scene.previewSignalsReady = true
+            scene.syncPreviewTargets(false)
+        }
     }
 
     readonly property bool ready: starmapId !== ""
