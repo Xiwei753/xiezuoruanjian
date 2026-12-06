@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::writing_stats::contribution::ContributionEvent;
+use crate::writing_stats::contribution::{ContributionEvent, ContributionObjectType};
 use crate::writing_stats::contribution_store::ContributionStore;
 use crate::writing_stats::starmap_proof::{
     StarMapProofObject, StarMapProofState,
@@ -171,9 +171,9 @@ impl CreationHistory {
             let Some(delta) = &event.replay_delta else { continue };
             let owner_visible = reachable.contains(&delta.starmap_id);
             apply(&mut projected, event)?;
-            // A node/edge/title edit cannot change containment. In particular,
-            // do not walk the entire map tree for every text edit in a frame.
-            if owner_visible && changes_containment(delta) {
+            // Only embeds change containment. Recompute from the projected
+            // graph: a different device's before snapshot may not match it.
+            if owner_visible && delta.object_type == ContributionObjectType::StarMapEmbed {
                 reachable = reachable_maps(&projected, root);
             }
             if owner_visible {
@@ -222,22 +222,6 @@ fn apply(states: &mut States, event: &ContributionEvent) -> Result<()> {
             .apply_delta(delta)?;
     }
     Ok(())
-}
-
-fn changes_containment(delta: &crate::writing_stats::starmap_proof::StarMapProofDelta) -> bool {
-    if delta.object_type != crate::writing_stats::contribution::ContributionObjectType::StarMapEmbed {
-        return false;
-    }
-    let before = embed_destination(delta.before.as_ref());
-    let after = embed_destination(delta.after.as_ref());
-    before != after
-}
-
-fn embed_destination(object: Option<&StarMapProofObject>) -> Option<&str> {
-    match object {
-        Some(StarMapProofObject::Embed { embed }) => Some(embed.target_starmap_id.as_str()),
-        _ => None,
-    }
 }
 
 fn reachable_maps(states: &States, root: &str) -> HashSet<String> {

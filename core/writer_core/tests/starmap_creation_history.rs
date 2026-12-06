@@ -57,6 +57,10 @@ fn creation_history_projection_follows_source_and_historical_reachability_withou
     let projects = temp.path().join("projects");
     std::fs::create_dir_all(&projects).unwrap();
     let store = ContributionStore::new(temp.path());
+    let mut unlink = embed("desktop", 800, "root", "child", true);
+    // An older deletion can omit its previous object; applying its identity
+    // must still invalidate the root's reachable set.
+    unlink.replay_delta.as_mut().unwrap().before = None;
     let events = vec![
         map("desktop", 100, "root", "Root"),
         embed("desktop", 200, "root", "child", false),
@@ -65,7 +69,7 @@ fn creation_history_projection_follows_source_and_historical_reachability_withou
         map("desktop", 500, "deep", "Deep"),
         embed("desktop", 600, "root", "sibling", false),
         map("mobile", 700, "sibling", "Sibling"),
-        embed("desktop", 800, "root", "child", true),
+        unlink,
         map("desktop", 900, "unrelated", "Unrelated"),
         map("mobile", 1000, "child", "Detached edit"),
     ];
