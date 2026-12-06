@@ -83,6 +83,7 @@ export struct StatsScreen {
   private periodHeatmapVisibleYears: number[] = []
   // #936 SYNC_CONTENT_CHANGED 监听器：保存回调本体，退订时只移除本页（emitter.on 返回 void）。
   private syncChangedHandler: ((data: emitter.EventData) => void) | null = null
+  private hasShown: boolean = false
 
   async aboutToAppear() {
     hilog.info(0x0000, 'StatsScreen', 'route name=Stats')
@@ -99,13 +100,13 @@ export struct StatsScreen {
         this.heatmapYear = params.heatmapYear
       }
     }
-    this.loadExplorer(this.selectedPeriod, '', '')
-    this.loadHeatmap(this.heatmapYear)
     this.updateContinuationSnapshot()
 
     // #936：统计页保活期间，同步下载新内容或重新进入本页时，由同一条事件刷新 Explorer 与当前年份的日历快照。
     this.syncChangedHandler = (_data: emitter.EventData): void => {
-      this.refreshStatsSnapshots()
+      if (this.hasShown) {
+        this.refreshStatsSnapshots()
+      }
     }
     emitter.on({ eventId: SYNC_CONTENT_CHANGED_EVENT_ID }, this.syncChangedHandler)
 
@@ -364,6 +365,12 @@ export struct StatsScreen {
     this.loadHeatmap(this.heatmapYear)
   }
 
+  private onDestinationShown(): void {
+    // 一级 Tab 可能预建未显示的页面；只在实际显示时开始读统计。
+    this.hasShown = true
+    this.refreshStatsSnapshots()
+  }
+
   /** 切换热力图年份：只加载该年快照，不改变 Explorer 选中时段。 */
   private changeHeatmapYear(year: number): void {
     if (year === this.heatmapYear) {
@@ -604,7 +611,7 @@ export struct StatsScreen {
         screenTabIndex: 2,
         showTitleBar: !(this.layoutMode === WideLayoutMode.Wide),
         onShown: (): void => {
-          this.refreshStatsSnapshots()
+          this.onDestinationShown()
         }
       }) {
         this.StatsContent()
@@ -620,7 +627,7 @@ export struct StatsScreen {
       .menus(buildNavMenuItems(this.headerActions))
       .onShown(() => {
         NavigationChromeStore.getInstance().reportScreenRole(ScreenRole.Stats, 2)
-        this.refreshStatsSnapshots()
+        this.onDestinationShown()
       })
     }
   }
