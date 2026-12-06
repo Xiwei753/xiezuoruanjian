@@ -14,3 +14,5 @@
 `normalize_syncable_settings_content` 在原 JSON 对象上清除旧 `monetColor`、`themePalette`、`themePaletteJson` 及蛇形变体，将旧字号/主题别名归一，只在实际改动时输出新字节。它借用结果校验已知字段，保留该次迁移中的未知字段，再由文件入口原子替换、保留原 mtime。同步哈希使用规范化后实际字节。[serde_json 1.0.149 Value](https://docs.rs/serde_json/1.0.149/serde_json/value/enum.Value.html)
 
 Android 本机配色按 `local-theme-palettes/<device_id>/<fingerprint>.json` 保存 Material 3 明暗快照、schema/version、来源、设备、捕获时间、variant 和 paletteId。旧 `themes/palettes/` 是升级输入；二者均不进入跨设备设置。其他端的设置页面只展示自身支持的能力。[Android 维护状态](../../../../apps/android/README.md)
+
+写作证明设备名称只来自用户明确设置。按稳定设备 ID 独立存放在 `settings/proof-device-aliases/device-<id>.json`，随应用数据的 Global 组同步，不写入作品仓库、设备原始身份、证明摘要或导出包。清空同步显式的 `{"name":null}` 记录。回放响应从当前工作区读取本帧和分支的名称投影。跨设备显示这些名称需要使用识别该路径的新客户端。

@@ -1071,16 +1071,26 @@ impl qobject::SettingsBackend {
     }
 
     fn proof_device_aliases_json(&self) -> qobject::QString {
-        desktop_settings::proof_device_aliases()
+        self.rust()
+            .with_app(|app| {
+                app.core_api()
+                    .and_then(|core| core.proof_device_aliases_json().ok())
+            })
             .ok()
-            .and_then(|aliases| serde_json::to_string(&aliases).ok())
-            .unwrap_or_else(|| "{}".to_string())
+            .flatten()
+            .unwrap_or_default()
             .into()
     }
 
     fn set_proof_device_alias(&self, device_id: qobject::QString, alias: qobject::QString) -> bool {
-        desktop_settings::set_proof_device_alias(&String::from(&device_id), &String::from(&alias))
-            .is_ok()
+        let device_id = String::from(&device_id);
+        let alias = String::from(&alias);
+        self.rust()
+            .with_app(|app| {
+                app.core_api()
+                    .is_some_and(|core| core.set_proof_device_alias(&device_id, &alias).is_ok())
+            })
+            .unwrap_or(false)
     }
 
     fn desktop_layout_json(&self) -> qobject::QString {

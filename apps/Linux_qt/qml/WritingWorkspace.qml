@@ -490,6 +490,7 @@ Rectangle {
         id: proofReplayDialog
         editorBackendRef: root.editorBackendRef
         settingsBackendRef: root.settingsBackendRef
+        syncBackendRef: root.syncBackendRef
         dt: root.dt
     }
 

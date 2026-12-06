@@ -3,13 +3,13 @@
 // 时间轴按章节内事件位置（0..N）定位，播放间隔由事件真实时间差和倍速计算。
 
 import { WritingWorkflowCoordinator } from '../session/WritingWorkflowCoordinator'
-
-interface ProofDeviceBranch {
-  deviceId?: string
-}
+import { ProofDeviceBranch, ProofDeviceOption, proofDeviceOptions, proofFrameMetadata } from './ProofReplayDisplay'
 
 interface ProofReplayFrame {
   chapterId?: string
+  deviceId?: string
+  deviceAliases?: Record<string, string>
+  eventId?: string
   seq?: number
   position?: number
   totalEvents?: number
@@ -29,19 +29,20 @@ export struct ProofReplayPanel {
 
   @State private text: string = ''
   @State private deviceId: string = ''
-  @State private branches: string[] = []
+  @State private branches: ProofDeviceOption[] = []
   @State private eventPosition: number = 0
   @State private totalEvents: number = 0
   @State private timestampMs: number = 0
   @State private nextTimestampMs: number = 0
   @State private seq: number = 0
-  @State private source: string = ''
+  @State private frameMetadata: string = ''
   @State private valid: boolean = false
   @State private errors: string = ''
   @State private playing: boolean = false
   @State private speed: number = 1
   @State private exportJson: string = ''
   private timerId: number = -1
+  private requestVersion: number = 0
 
   aboutToAppear(): void {
     void this.loadFrame(-1)
@@ -49,6 +50,7 @@ export struct ProofReplayPanel {
 
   aboutToDisappear(): void {
     this.stopPlayback()
+    this.requestVersion++
   }
 
   private stopPlayback(): void {
@@ -59,29 +61,27 @@ export struct ProofReplayPanel {
     }
   }
 
-  private requestFrame(targetIndex: number): string {
+  private requestFrame(targetIndex: number, deviceId: string): string {
     if (targetIndex < 0) {
-      return JSON.stringify({ chapterId: this.chapterId, deviceId: this.deviceId })
+      return JSON.stringify({ chapterId: this.chapterId, deviceId: deviceId })
     }
     return JSON.stringify({
       chapterId: this.chapterId,
-      deviceId: this.deviceId,
+      deviceId: deviceId,
       targetIndex: targetIndex
     })
   }
 
-  private formatTime(ms: number): string {
-    if (ms <= 0) {
-      return '事件时间未知'
-    }
-    return new Date(ms).toLocaleString()
-  }
-
-  private async loadFrame(targetIndex: number): Promise<void> {
+  private async loadFrame(targetIndex: number, requestedDeviceId?: string): Promise<void> {
     if (this.chapterId.length === 0 || this.coordinator === null) {
       return
     }
-    const envelope = await this.coordinator.replayChapterProof(this.requestFrame(targetIndex))
+    const deviceId = requestedDeviceId ?? this.deviceId
+    const requestVersion = ++this.requestVersion
+    const envelope = await this.coordinator.replayChapterProof(this.requestFrame(targetIndex, deviceId))
+    if (requestVersion !== this.requestVersion) {
+      return
+    }
     if (!envelope.success || envelope.data === undefined || envelope.data === null) {
       this.errors = envelope.userMessage !== undefined ? envelope.userMessage : '无法读取回放数据'
       // 失败时位置不前进，暂停播放，避免定时器重复请求同一帧。
@@ -90,22 +90,14 @@ export struct ProofReplayPanel {
     }
     const frame = envelope.data as ProofReplayFrame
     this.text = frame.text !== undefined ? frame.text : ''
-    this.branches = []
-    const branches = frame.branches
-    if (branches !== undefined) {
-      for (let index = 0; index < branches.length; index++) {
-        const branch = branches[index]
-        if (branch.deviceId !== undefined && branch.deviceId.length > 0) {
-          this.branches.push(branch.deviceId)
-        }
-      }
-    }
+    this.deviceId = frame.deviceId ?? deviceId
+    this.branches = proofDeviceOptions(frame.branches ?? [], this.deviceId, frame.deviceAliases)
     this.eventPosition = frame.position !== undefined ? frame.position : 0
     this.totalEvents = frame.totalEvents !== undefined ? frame.totalEvents : 0
     this.timestampMs = frame.timestampMs !== undefined ? frame.timestampMs : 0
     this.nextTimestampMs = frame.nextTimestampMs !== undefined ? frame.nextTimestampMs : 0
     this.seq = frame.seq !== undefined ? frame.seq : 0
-    this.source = frame.source !== undefined ? frame.source : ''
+    this.frameMetadata = proofFrameMetadata(frame.eventId ?? '', frame.source ?? '', this.timestampMs)
     this.valid = frame.valid === true
     this.errors = frame.errors !== undefined ? frame.errors.join('\n') : ''
   }
@@ -132,11 +124,20 @@ export struct ProofReplayPanel {
     }, delay)
   }
 
-  private startPlayback(): void {
-    if (this.totalEvents <= 0 || this.eventPosition >= this.totalEvents) {
+  private async startPlayback(): Promise<void> {
+    if (this.totalEvents <= 0) {
       return
     }
     this.playing = true
+    // 打开时展示最近正文；在末尾点击播放时先回到第一条事件之前。
+    if (this.eventPosition >= this.totalEvents) {
+      const rewind = this.loadFrame(0)
+      const requestVersion = this.requestVersion
+      await rewind
+      if (requestVersion !== this.requestVersion) {
+        return
+      }
+    }
     this.scheduleNext()
   }
 
@@ -165,7 +166,7 @@ export struct ProofReplayPanel {
             if (this.playing) {
               this.stopPlayback()
             } else {
-              this.startPlayback()
+              void this.startPlayback()
             }
           })
         Button('上一步')
@@ -181,7 +182,7 @@ export struct ProofReplayPanel {
             void this.loadFrame(this.eventPosition + 1)
           })
         Blank()
-        Text(`事件 ${this.eventPosition} / ${this.totalEvents} · ${this.source}`)
+        Text(`事件 ${this.eventPosition} / ${this.totalEvents}`)
           .fontSize(12)
       }
       .width('100%')
@@ -190,21 +191,24 @@ export struct ProofReplayPanel {
         Scroll() {
           Row({ space: 6 }) {
             Text('设备分支').fontSize(12)
-            ForEach(this.branches, (id: string) => {
-              Button(id)
-                .fontColor(this.deviceId === id
+            ForEach(this.branches, (branch: ProofDeviceOption) => {
+              Button(branch.label)
+                .fontColor(this.deviceId === branch.deviceId
                   ? $r('sys.color.ohos_id_color_primary')
                   : $r('sys.color.ohos_id_color_text_primary'))
                 .onClick(() => {
                   this.stopPlayback()
-                  this.deviceId = id
-                  void this.loadFrame(-1)
+                  void this.loadFrame(-1, branch.deviceId)
                 })
-            }, (id: string) => id)
+            }, (branch: ProofDeviceOption) => `${branch.deviceId}:${branch.label}`)
           }
         }
         .scrollable(ScrollDirection.Horizontal)
         .width('100%')
+      } else if (this.branches.length === 1) {
+        Text(`设备：${this.branches[0].label}`)
+          .fontSize(12)
+          .width('100%')
       }
 
       Row({ space: 6 }) {
@@ -231,7 +235,7 @@ export struct ProofReplayPanel {
           void this.loadFrame(Math.round(value))
         })
 
-      Text(`发生时间 ${this.formatTime(this.timestampMs)} · 链序号 ${this.seq}`)
+      Text(this.frameMetadata.length > 0 ? `${this.frameMetadata} · 链序号 ${this.seq}` : '')
         .fontSize(12)
         .width('100%')
 

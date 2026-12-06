@@ -1,6 +1,23 @@
 use super::*;
 
 impl WriterCoreApi {
+    /// Explicit display aliases; read from the workspace on each request so a
+    /// downloaded rename/reset is visible without reopening proof playback.
+    pub fn proof_device_aliases_json(&self) -> ApiResult<String> {
+        Self::json_string(&crate::settings::proof_device_aliases::load(&self.app_data_root)?)
+    }
+
+    pub fn set_proof_device_alias(&self, device_id: &str, alias: &str) -> ApiResult<()> {
+        let _lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        if let Some(path) =
+            crate::settings::proof_device_aliases::set(&self.app_data_root, device_id, alias)?
+        {
+            let change = crate::storage::workspace_git::WorkspaceChangeSet::new().add_upsert(path);
+            let _ = self.record_workspace_change_set_history(&change, "set_proof_device_alias");
+        }
+        Ok(())
+    }
+
     /// 按编辑事务上报写作统计。平台端透传编辑事实，source 分类由 Core 决定。
     ///
     /// `eventId` / `occurredAtMs` 由平台端为事务固定并原样重发；
@@ -52,9 +69,25 @@ impl WriterCoreApi {
                 .map_err(WriterError::from)?;
         let value = self
             .core_write()
+            .get_stats_api()
             .replay_chapter_proof(&request)
             .map_err(WriterError::from)?;
-        Self::json_string(&value)
+        // Alias data is presentation only: never enter the replay cache or the
+        // exported proof package, and never make a valid replay unreadable.
+        let aliases = crate::settings::proof_device_aliases::load_selected(
+            &self.app_data_root,
+            std::iter::once(value.device_id.as_str())
+                .chain(value.branches.iter().map(|branch| branch.device_id.as_str())),
+        );
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Response {
+            #[serde(flatten)]
+            frame: crate::writing_stats::replay::ProofReplayFrame,
+            #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+            device_aliases: std::collections::BTreeMap<String, String>,
+        }
+        Self::json_string(&Response { frame: value, device_aliases: aliases })
     }
 
     /// 导出章节证明包。包内包含历史正文，平台 UI 必须先明确提示用户。

@@ -15,6 +15,7 @@ Dialog {
 
     property var editorBackendRef: null
     property var settingsBackendRef: null
+    property var syncBackendRef: null
     property var deviceAliases: ({})
     property string chapterId: ""
     property string deviceId: ""
@@ -145,6 +146,7 @@ Dialog {
         }
         // 后续定位与导出沿用实际成功读取的设备，而不是尚未成功的选择。
         selectedDeviceId = String(next.deviceId || request.deviceId)
+        deviceAliases = next.deviceAliases || ({})
         frame = next
         totalEvents = Number(next.totalEvents || 0)
         currentPosition = Number(next.position || 0)
@@ -156,12 +158,17 @@ Dialog {
         return true
     }
 
+    function refreshDeviceAliases() {
+        const json = settingsBackendRef ? settingsBackendRef.proof_device_aliases_json() : ""
+        if (json)
+            deviceAliases = JSON.parse(json)
+    }
+
     function openForChapter(chapter, device) {
         chapterId = String(chapter || "")
         deviceId = String(device || "")
         selectedDeviceId = deviceId
-        deviceAliases = settingsBackendRef
-                ? JSON.parse(settingsBackendRef.proof_device_aliases_json()) : ({})
+        deviceAliases = ({})
         playing = false
         exportJson = ""
         frame = null
@@ -191,6 +198,12 @@ Dialog {
     }
 
     onClosed: playing = false
+
+    Connections {
+        target: root.syncBackendRef
+        enabled: root.visible
+        function onSync_action_completed() { root.refreshDeviceAliases() }
+    }
 
     Timer {
         interval: root.playbackInterval
@@ -400,7 +413,7 @@ Dialog {
         contentItem: ColumnLayout {
             Label {
                 Layout.fillWidth: true
-                text: qsTr("名称只保存在这台电脑。留空恢复默认名称。")
+                text: qsTr("设备名称会随工作区同步。留空恢复默认名称。")
                 wrapMode: Text.Wrap
             }
             TextField {
@@ -421,7 +434,7 @@ Dialog {
                 aliasError.text = qsTr("无法保存设备名称")
                 return
             }
-            root.deviceAliases = JSON.parse(root.settingsBackendRef.proof_device_aliases_json())
+            root.refreshDeviceAliases()
             close()
         }
         onClosed: aliasError.text = ""

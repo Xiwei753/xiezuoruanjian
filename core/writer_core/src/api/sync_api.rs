@@ -3513,6 +3513,94 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn proof_device_aliases_sync_independently_and_publish_reset() {
+        use crate::sync::{
+            full_sync::{FullSyncPlan, PlannedTarget},
+            provider::{memory::MemoryProvider, model::RemoteVersion, round::RoundProvider, SyncProvider},
+            types::{AppDataGroup, PlannedTargetKind, SyncPolicy, SyncTarget},
+        };
+        use super::WriterCoreApi;
+
+        fn sync(api: &WriterCoreApi, root: &std::path::Path, provider: &MemoryProvider) {
+            let mut plan = FullSyncPlan {
+                sync_policy: SyncPolicy { enabled: true, ..Default::default() },
+                force_sync: true,
+                app_data_root: root.into(),
+                targets: vec![PlannedTarget {
+                    target: SyncTarget::app_data_group(AppDataGroup::Global),
+                    local_root: root.into(),
+                    staging_root: None,
+                    target_kind: PlannedTargetKind::App,
+                    project_id: None,
+                    target_live_root: root.into(),
+                    baseline_root: None,
+                }],
+            };
+            let runs = crate::sync::staging::prepare_staging_runs(&mut plan).unwrap();
+            let revision = provider.remote_revision().unwrap();
+            let round = RoundProvider::new(provider, revision.clone().map(RemoteVersion::new));
+            let result = api.perform_full_sync_with_provider_for_run(
+                provider, &round, &plan, runs, None, None, None, "proof-alias-test", revision.as_deref(),
+            ).unwrap();
+            assert!(result.publish_succeeded);
+        }
+
+        fn aliases(api: &WriterCoreApi) -> serde_json::Value {
+            serde_json::from_str(&api.proof_device_aliases_json().unwrap()).unwrap()
+        }
+
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let api_a = WriterCoreApi::new(a.path(), &a.path().join("projects"));
+        let api_b = WriterCoreApi::new(b.path(), &b.path().join("projects"));
+        let remote = MemoryProvider::new();
+
+        api_a.set_proof_device_alias("device-a", "书桌").unwrap();
+        api_b.set_proof_device_alias("device-b", "手机").unwrap();
+        sync(&api_a, a.path(), &remote);
+        sync(&api_b, b.path(), &remote);
+        sync(&api_a, a.path(), &remote);
+        let both = serde_json::json!({"device-a":"书桌", "device-b":"手机"});
+        assert_eq!(aliases(&api_a), both);
+        assert_eq!(aliases(&api_b), both);
+
+        api_b.set_proof_device_alias("device-a", "   ").unwrap();
+        sync(&api_b, b.path(), &remote);
+        sync(&api_a, a.path(), &remote);
+        let remaining = serde_json::json!({"device-b":"手机"});
+        assert_eq!(aliases(&api_a), remaining);
+        assert_eq!(aliases(&api_b), remaining);
+    }
+
+    #[test]
+    fn proof_device_aliases_are_fresh_checkpoint_replay_presentation() {
+        use crate::writing_stats::{checkpoint, proof::content_hash_of_text};
+        let dir = tempfile::tempdir().unwrap();
+        let api = super::WriterCoreApi::new(dir.path(), &dir.path().join("projects"));
+        let text = "临时正文";
+        let checkpoint = checkpoint::ProofCheckpoint::new(
+            "chapter", "device-a", 0, "session", 1, text, &content_hash_of_text(text), "", "baseline",
+        );
+        checkpoint::append_checkpoint(dir.path(), &checkpoint).unwrap();
+        let request = r#"{"chapterId":"chapter","deviceId":"device-a","targetIndex":0}"#;
+        let replay = || -> serde_json::Value {
+            serde_json::from_str(&api.replay_chapter_proof_json(request).unwrap()).unwrap()
+        };
+        let before = replay();
+        assert_eq!(before["branches"], serde_json::json!([]));
+        assert!(before.get("deviceAliases").is_none());
+        api.set_proof_device_alias("device-a", "书桌").unwrap();
+        api.set_proof_device_alias("unrelated", "其他设备").unwrap();
+        let named = replay();
+        assert_eq!(named["deviceAliases"], serde_json::json!({"device-a":"书桌"}));
+        let mut named_frame = named;
+        named_frame.as_object_mut().unwrap().remove("deviceAliases");
+        assert_eq!(named_frame, before);
+        api.set_proof_device_alias("device-a", "").unwrap();
+        assert_eq!(replay(), before);
+    }
+
+    #[test]
     #[cfg(feature = "github-api")]
     fn test_load_sync_secrets_global() {
         let temp_dir = tempdir().unwrap();

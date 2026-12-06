@@ -39,6 +39,7 @@ Item {
                 valid: true, chapterId: request.chapterId, deviceId: actual,
                 position: position, totalEvents: checkpointOnly ? 0 : snapshots.length - 1,
                 eventId: position > 0 ? "synthetic-" + position : "",
+                deviceAliases: Object.keys(settings.aliases).length ? settings.aliases : undefined,
                 source: backend.legacySource ? "foreign_enum" : ["unknown", "human_typed", "pasted", "deleted", "ai_inserted"][position],
                 timestampMs: position || checkpointOnly ? 1000 + position * 110 : 0,
                 nextTimestampMs: 1110 + position * 110,
@@ -50,12 +51,18 @@ Item {
     }
 
     QtObject {
+        id: sync
+        signal sync_action_completed()
+    }
+
+    QtObject {
         id: settings
         property var aliases: ({})
         property bool failSave: false
+        property bool failRead: false
         property string lastAliasDevice: ""
         function proof_device_aliases_json() {
-            return JSON.stringify(aliases)
+            return failRead ? "" : JSON.stringify(aliases)
         }
         function set_proof_device_alias(deviceId, alias) {
             lastAliasDevice = deviceId
@@ -73,6 +80,7 @@ Item {
         id: dialog
         editorBackendRef: backend
         settingsBackendRef: settings
+        syncBackendRef: sync
     }
 
     TestCase {
@@ -89,6 +97,7 @@ Item {
             backend.legacySource = false
             settings.aliases = ({})
             settings.failSave = false
+            settings.failRead = false
             tryVerify(() => !dialog.visible)
         }
 
@@ -283,6 +292,33 @@ Item {
             mouseClick(save)
             tryVerify(() => !popup.visible)
             compare(box.displayText, "Linux 电脑")
+        }
+
+        function test_incoming_sync_refreshes_name_without_changing_visible_frame() {
+            dialog.openForChapter("ordinary", "")
+            tryVerify(() => dialog.opened)
+            const box = findDeviceBox(dialog.contentItem)
+            verify(dialog.loadFrame(2))
+            const frame = dialog.frame
+            settings.aliases = {"z-local": "另一端设置的名字"}
+            sync.sync_action_completed()
+            compare(box.displayText, "另一端设置的名字")
+            compare(dialog.frame, frame)
+            compare(dialog.currentPosition, 2)
+
+            settings.failRead = true
+            sync.sync_action_completed()
+            compare(box.displayText, "另一端设置的名字")
+
+            settings.failRead = false
+            settings.aliases = ({"z-local": "回放帧收到新名称"})
+            verify(dialog.loadFrame(3))
+            compare(box.displayText, "回放帧收到新名称")
+
+            settings.aliases = ({})
+            verify(dialog.loadFrame(4))
+            compare(box.displayText, "Linux 电脑")
+            compare(dialog.frame.deviceId, "z-local")
         }
 
         function test_source_and_exact_current_event_time() {

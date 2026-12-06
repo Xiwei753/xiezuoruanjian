@@ -238,6 +238,7 @@ impl AppDataGroup {
         match self {
             Self::Global => {
                 path == "settings.sync.json"
+                    || crate::settings::proof_device_aliases::is_record_path(&path)
                     || is_agent_conversation_path(&path)
                     || crate::sync::SyncService::is_annotation_record_path(&path)
             }
@@ -267,7 +268,11 @@ impl AppDataGroup {
     /// 这里，由 WalkDir 的顶层文件条目直接匹配。
     pub fn local_walk_roots(&self) -> Vec<String> {
         match self {
-            Self::Global => vec!["agent/conversations".to_string(), "annotations".to_string()],
+            Self::Global => vec![
+                "agent/conversations".to_string(),
+                "annotations".to_string(),
+                crate::settings::proof_device_aliases::DIRECTORY.to_string(),
+            ],
             Self::StarmapIndex => vec!["starmaps/library".to_string()],
             Self::Starmap(id) => vec![format!("starmaps/{id}")],
             Self::StatsDevice(id) => vec![format!("stats/events/{id}")],
