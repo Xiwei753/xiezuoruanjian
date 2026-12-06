@@ -10,16 +10,15 @@ import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { SearchContext, SearchResult, SearchResultPage } from '../../../corebridge/dto/SearchDtos'
 import { getBridge } from '../../../app/AppContext'
+import { resolveSettingSectionForKey } from '../../settings/presentation/SettingsSectionContext'
 
 const SEARCH_DEBOUNCE_MS: number = 260
 const SEARCH_PAGE_SIZE: number = 40
 
-// 共享索引仍服务其他平台；不要展示 HarmonyOS 没有控件可落点的这三项。
+// 共享索引服务其他端；设置定位与本端过滤共用同一份控件归属。
 function isVisibleOnHarmony(item: SearchResult): boolean {
   const key: string | null = item.target.settingKey
-  return key !== 'editorTypingAnimationEnabled' &&
-    key !== 'editorTypingAnimationDurationMs' &&
-    key !== 'editorCoordinatedTextCursorAnimationEnabled'
+  return key === null || resolveSettingSectionForKey(key) !== null
 }
 
 function cloneContext(context: SearchContext): SearchContext {

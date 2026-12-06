@@ -6,6 +6,40 @@
 // (section, settingKey)。分类仍用于展开卡片，settingKey 用于展开后滚动到实际设置项并短暂高亮。
 // 意图只在设置内容消费后清除，页面尚未创建/数据尚未加载时不会丢。
 
+import { SettingsSectionId } from './SettingsViewModel'
+
+// Issue #982：settingKey → 实际存在的设置分类。旧同步别名（fontSize/themeMode）
+// 指到当前平台真实控件，不额外造第二套设置项。
+// Issue #1005：设备配色 / Monet 不再是 HarmonyOS 设置项。
+export function resolveSettingSectionForKey(settingKey: string): SettingsSectionId | null {
+  switch (settingKey) {
+    case 'appearanceMode':
+    case 'themeMode':
+    case 'selectedBuiltinThemeId':
+    case 'locale':
+      return 'appearance'
+    case 'editorFontSize':
+    case 'fontSize':
+    case 'editorLineSpacingMultiplier':
+    case 'autoIndentEnabled':
+    case 'autoIndentWidth':
+    case 'editorSmoothCursorEnabled':
+    case 'editorSmoothCursorDurationMs':
+      return 'editor'
+    case 'autoSaveEnabled':
+    case 'autoSaveDelayMs':
+      return 'save'
+    case 'aiEnabled':
+      return 'ai'
+    case 'diagnosticsEnabled':
+    case 'diagnosticsVerbose':
+    case 'statsDeviceId':
+      return 'diagnostics'
+    default:
+      return null
+  }
+}
+
 export interface SettingsLocateRequest {
   section: string
   settingKey: string

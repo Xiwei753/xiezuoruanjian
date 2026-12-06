@@ -32,7 +32,7 @@ import { EditorFontSizeSlider } from './EditorFontSizeSlider'
 import { LocalSettingsStore } from '../presentation/LocalSettingsStore'
 import { DeviceSyncViewModel } from '../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../platform/device/TrustedDeviceService'
-import { SettingsSectionContext } from '../presentation/SettingsSectionContext'
+import { resolveSettingSectionForKey, SettingsSectionContext } from '../presentation/SettingsSectionContext'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 import { createSyncConflictsPanelContent, SyncConflictsPanelArgs } from './SyncConflictsPanel'
@@ -79,38 +79,6 @@ function normalizeSettingsSectionId(section: string): SettingsSectionId | null {
     return 'save'
   }
   return null
-}
-
-// Issue #982：settingKey → 实际存在的设置分类。旧同步别名（fontSize/themeMode）
-// 指到当前平台真实控件，不额外造第二套设置项。
-// Issue #1005：设备配色 / Monet 不再是 HarmonyOS 设置项。
-function resolveSettingSectionForKey(settingKey: string): SettingsSectionId | null {
-  switch (settingKey) {
-    case 'appearanceMode':
-    case 'themeMode':
-    case 'selectedBuiltinThemeId':
-    case 'locale':
-      return 'appearance'
-    case 'editorFontSize':
-    case 'fontSize':
-    case 'editorLineSpacingMultiplier':
-    case 'autoIndentEnabled':
-    case 'autoIndentWidth':
-    case 'editorSmoothCursorEnabled':
-    case 'editorSmoothCursorDurationMs':
-      return 'editor'
-    case 'autoSaveEnabled':
-    case 'autoSaveDelayMs':
-      return 'save'
-    case 'aiEnabled':
-      return 'ai'
-    case 'diagnosticsEnabled':
-    case 'diagnosticsVerbose':
-    case 'statsDeviceId':
-      return 'diagnostics'
-    default:
-      return null
-  }
 }
 
 const SETTING_HIGHLIGHT_DURATION_MS: number = 1600

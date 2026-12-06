@@ -419,6 +419,7 @@ export struct SearchScreen {
     })
   }
 
+  // 当前页可能只有本端不支持的设置；只要还有游标就保留加载更多入口。
   @Builder
   ResultBody() {
     if (this.controller.isLoading) {
@@ -438,7 +439,7 @@ export struct SearchScreen {
         title: '搜索作品、章节、星图与设置',
         description: '输入关键词后显示匹配位置，点击结果直接打开原文。'
       })
-    } else if (this.controller.items.length === 0) {
+    } else if (this.controller.items.length === 0 && !this.controller.hasMore) {
       CompactPageState({
         kind: CompactPageStateKind.Empty,
         title: '没有找到匹配结果',
