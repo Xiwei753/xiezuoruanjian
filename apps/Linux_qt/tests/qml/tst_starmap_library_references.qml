@@ -30,8 +30,8 @@ Item {
             }
             return ""
         }
-        function appendAsset(id) {
-            append({ title: id, subtitle: "", rowKind: "node", assetId: id, entryId: id,
+        function appendAsset(id, kind = "node") {
+            append({ title: id, subtitle: "", rowKind: kind, assetId: id, entryId: id,
                      folderId: "", scopeJson: scopeJson, targetJson: JSON.stringify({assetId: id}),
                      depth: id === "b" ? 1 : 0, expanded: false, hasChildren: false })
         }
@@ -64,6 +64,8 @@ Item {
         property string deleteReply: ""
         property int scans: 0
         property int removes: 0
+        property int nodeBatches: 0
+        property string nodeBatchFailure: ""
         property string referencedId: ""
         property var removedIds: []
         function list_starmap_asset_references_json(target) {
@@ -71,6 +73,18 @@ Item {
             if (JSON.parse(target).assetId === referencedId)
                 return '{"success":true,"data":[{"starmapId":"map","referenceType":"node"}]}'
             return readReply
+        }
+        function delete_starmap_node_assets_json(idsJson) {
+            nodeBatches += 1
+            if (nodeBatchFailure)
+                return nodeBatchFailure
+            const counts = JSON.parse(idsJson).map(id => {
+                if (id === referencedId)
+                    return 1
+                removedIds = removedIds.concat(id)
+                return 0
+            })
+            return JSON.stringify({success: true, data: counts})
         }
         function delete_starmap_library_asset_json(target) {
             removes += 1
@@ -142,6 +156,8 @@ Item {
             backend.deleteReply = '{"success":true,"data":true}'
             backend.scans = 0
             backend.removes = 0
+            backend.nodeBatches = 0
+            backend.nodeBatchFailure = ""
             backend.referencedId = ""
             backend.removedIds = []
             fixtureModel.refreshes = 0
@@ -244,6 +260,9 @@ Item {
             keyClick(Qt.Key_Delete)
             acceptDelete()
             compare(backend.removedIds, ["a", "c"])
+            compare(backend.nodeBatches, 1)
+            compare(backend.scans, 0)
+            compare(backend.removes, 0)
             compare(panel.selectedEntryIds, ["b"])
             compare(changed.count, 1)
             compare(fixtureModel.refreshes, 1)
@@ -258,6 +277,28 @@ Item {
             panel.requestDelete(["a", "b", "c"])
             acceptDelete()
             compare(backend.removedIds, ["a", "c"])
+        }
+
+        function test_mixed_nodes_and_graph_keep_graph_on_original_path() {
+            fixtureModel.appendAsset("graph", "starmap")
+            panel.requestDelete(["a", "c", "graph"])
+            acceptDelete()
+            compare(backend.nodeBatches, 1)
+            compare(backend.scans, 1)
+            compare(backend.removes, 1)
+            compare(backend.removedIds, ["a", "c", "graph"])
+            compare(changed.count, 1)
+        }
+
+        function test_failed_batch_keeps_entries_and_hides_raw_error() {
+            backend.nodeBatchFailure = '{"success":false,"rawError":"/private"}'
+            panel.requestDelete(["a", "c"])
+            acceptDelete()
+            compare(backend.nodeBatches, 1)
+            compare(backend.removedIds, [])
+            compare(changed.count, 0)
+            verify(dialog(false).text.includes("删除失败"))
+            verify(!dialog(false).text.includes("/private"))
         }
 
         function test_context_menu_preserves_multi_selection_and_uses_danger_color() {

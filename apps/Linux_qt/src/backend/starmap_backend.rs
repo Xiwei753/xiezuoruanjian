@@ -150,6 +150,9 @@ pub mod qobject {
         fn delete_starmap_library_asset_json(self: Pin<&mut StarMapBackend>, target_json: QString) -> QString;
 
         #[qinvokable]
+        fn delete_starmap_node_assets_json(self: Pin<&mut StarMapBackend>, asset_ids_json: QString) -> QString;
+
+        #[qinvokable]
         fn remove_starmap_instance_json(self: Pin<&mut StarMapBackend>, starmap_id: QString, instance_id: QString, is_embed: bool) -> QString;
 
         #[qinvokable]
@@ -601,6 +604,11 @@ impl StarMapBackendRust {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
     }
+    fn delete_starmap_node_assets_json(&mut self, asset_ids_json: QString) -> QString {
+        self.with_app_mut(|app| app.delete_starmap_node_assets_json(asset_ids_json))
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
+    }
+
     fn remove_starmap_instance_json(
         &mut self,
         starmap_id: QString,
@@ -1446,6 +1454,10 @@ impl qobject::StarMapBackend {
 
     fn delete_starmap_library_asset_json(mut self: Pin<&mut Self>, target_json: qobject::QString) -> qobject::QString {
         to_qstring(self.rust_mut().delete_starmap_library_asset_json(from_qstring(target_json)))
+    }
+
+    fn delete_starmap_node_assets_json(mut self: Pin<&mut Self>, asset_ids_json: qobject::QString) -> qobject::QString {
+        to_qstring(self.rust_mut().delete_starmap_node_assets_json(from_qstring(asset_ids_json)))
     }
 
     fn remove_starmap_instance_json(mut self: Pin<&mut Self>, starmap_id: qobject::QString, instance_id: qobject::QString, is_embed: bool) -> qobject::QString {

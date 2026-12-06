@@ -1467,47 +1467,96 @@ impl WriterCoreApi {
             self.delete_starmap(&target.asset_id)?;
             return Ok(true);
         }
+        let count = self.delete_starmap_node_assets(&[target.asset_id])?[0];
+        if count != 0 {
+            return Err(WriterError::Other(format!(
+                "asset is still referenced by {count} canvas instance(s)"
+            )));
+        }
+        Ok(true)
+    }
+
+    /// 删除选中的无引用节点素材并为每个输入返回引用数（零表示已删除）。
+    /// 整批共享写锁、引用核验和回滚日志；引用存在的素材保留，持久提交前写入失败整批回滚。
+    pub fn delete_starmap_node_assets(&self, asset_ids: &[String]) -> ApiResult<Vec<usize>> {
+        use crate::starmap::{library, types::StarMapAssetKind};
+        use std::collections::HashSet;
+
+        if asset_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if asset_ids.iter().any(|id| {
+            id.trim().is_empty() || id == "." || id == ".." || id.contains(['/', '\\', ':', '\0'])
+        }) {
+            return Err(WriterError::Other("invalid node asset ID".into()));
+        }
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
-        use crate::starmap::library;
-        let definition_rel = library::node_definition_rel_path(&target.asset_id);
-        contribution_txn.prepare_paths(&[
-            self.app_data_root.join(&definition_rel),
+        let _core = self.core_write();
+        let mut transaction = self.begin_starmaps_contribution_transaction()?;
+        transaction.prepare_paths(&[
             library::library_index_abs_path(&self.app_data_root),
             library::reference_index_abs_path(&self.app_data_root),
         ])?;
-        // 旧布局尚未拆分时，首次读取可能迁移整个库。现行布局只备份实际会
-        // tombstone 的 entry，不递归复制不相关的归属和目录。
-        if !library::has_library_objects(&self.app_data_root) {
-            contribution_txn.prepare_paths(&[
-                library::library_entries_dir(&self.app_data_root),
-                library::library_folders_dir(&self.app_data_root),
-            ])?;
+        let wanted: HashSet<_> = asset_ids.iter().map(String::as_str).collect();
+        let counts = library::node_asset_reference_counts(&self.app_data_root, &wanted)?;
+        let result = asset_ids
+            .iter()
+            .map(|id| counts.get(id).copied().unwrap_or(0))
+            .collect();
+        let eligible: HashSet<_> = wanted
+            .into_iter()
+            .filter(|id| !counts.contains_key(*id))
+            .collect();
+        if eligible.is_empty() {
+            return Ok(result);
         }
-        let tombstones = self
-            .core_write()
-            .delete_node_library_asset_prepared(&target, |entries| {
-                let paths: Vec<_> = entries
-                    .iter()
-                    .map(|path| self.app_data_root.join(path))
-                    .collect();
-                contribution_txn.prepare_paths(&paths)
-            })
-            .map_err(WriterError::from)?;
+
+        let mut definitions: Vec<_> = eligible.iter().copied().collect();
+        definitions.sort_unstable();
         let mut change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
-            .add_delete(definition_rel)
             .add_upsert(library::library_index_rel_path())
             .add_upsert(library::reference_index_rel_path());
-        for path in tombstones {
+        let mut paths = Vec::new();
+        for id in &definitions {
+            let rel = library::node_definition_rel_path(id);
+            paths.push(self.app_data_root.join(&rel));
+            change_set = change_set.add_delete(rel);
+        }
+        // 旧布局首次读取可能迁移目录；现行布局仅登记实际改动的对象。
+        if !library::has_library_objects(&self.app_data_root) {
+            paths.extend([
+                library::library_entries_dir(&self.app_data_root),
+                library::library_folders_dir(&self.app_data_root),
+            ]);
+            transaction.prepare_paths(&paths)?;
+            paths.clear();
+        }
+        let index = library::ensure_library_index(&self.app_data_root)?;
+        let entries: Vec<_> = index
+            .entries
+            .iter()
+            .filter(|entry| {
+                entry.target.kind == StarMapAssetKind::Node
+                    && eligible.contains(entry.target.asset_id.as_str())
+            })
+            .collect();
+        paths.extend(entries.iter().map(|entry| {
+            self.app_data_root.join(library::library_entry_rel_path(&entry.entry_id))
+        }));
+        transaction.prepare_paths(&paths)?;
+        for id in definitions {
+            library::delete_node_definition(&self.app_data_root, id)?;
+        }
+        for path in library::tombstone_library_entries(&self.app_data_root, entries)? {
             change_set = change_set.add_upsert(path);
         }
         self.commit_library_transaction(
-            &mut contribution_txn,
+            &mut transaction,
             &change_set,
             "delete_starmap_library_asset",
         )?;
-        Ok(true)
+        Ok(result)
     }
 
     pub fn remove_starmap_instance(
