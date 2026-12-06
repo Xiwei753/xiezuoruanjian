@@ -1351,9 +1351,11 @@ pub struct ContributionCounts {
 
 impl ContributionCounts {
     fn add(&mut self, event: &ContributionEvent) {
-        self.inserted_chars += u64::from(event.inserted_chars);
-        self.deleted_chars += u64::from(event.deleted_chars);
-        self.modified_chars += u64::from(event.modified_chars);
+        if event.count_text_change() {
+            self.inserted_chars += u64::from(event.inserted_chars);
+            self.deleted_chars += u64::from(event.deleted_chars);
+            self.modified_chars += u64::from(event.modified_chars);
+        }
         self.operations += 1;
         match event.operation {
             ContributionOperation::Create => self.created_objects += 1,
@@ -1635,8 +1637,10 @@ pub fn project_contribution_retained(
             continue;
         }
         let key = TextObjectKey::from_event(event);
-        let sources = sources_by_object.entry(key).or_default();
-        crate::writing_stats::contribution::apply_text_sources(sources, event);
+        if current_by_key.contains_key(&key) {
+            let sources = sources_by_object.entry(key).or_default();
+            crate::writing_stats::contribution::apply_text_sources(sources, event);
+        }
     }
 
     for (key, snapshot) in current_by_key {
@@ -1703,6 +1707,20 @@ struct TextObjectKey {
 
 impl TextObjectKey {
     fn from_event(event: &ContributionEvent) -> Self {
+        use crate::writing_stats::contribution::ContributionObjectType;
+        use crate::writing_stats::starmap_proof::StarMapProofObject;
+
+        if event.object_type == ContributionObjectType::StarMapNode {
+            // 图回放保留实例到本体的真实身份，即使当初编辑的实例已被移除。
+            let asset_id = event.replay_delta.as_ref()
+                .and_then(|delta| delta.after.as_ref().or(delta.before.as_ref()))
+                .and_then(|object| match object {
+                    StarMapProofObject::Node { node } => Some(node.resolved_asset_id()),
+                    _ => None,
+                })
+                .unwrap_or(&event.object_id);
+            return Self::node_asset(asset_id);
+        }
         Self {
             project_id: event.project_id.clone(),
             object_type: event.object_type.as_str().to_string(),
@@ -1712,11 +1730,23 @@ impl TextObjectKey {
     }
 
     fn from_snapshot(snapshot: &CurrentTextSnapshot) -> Self {
+        if snapshot.object_type == crate::writing_stats::contribution::ContributionObjectType::StarMapNode {
+            return Self::node_asset(&snapshot.object_id);
+        }
         Self {
             project_id: snapshot.project_id.clone(),
             object_type: snapshot.object_type.as_str().to_string(),
             object_id: snapshot.object_id.clone(),
             container_id: snapshot.container_id.clone(),
+        }
+    }
+
+    fn node_asset(asset_id: &str) -> Self {
+        Self {
+            project_id: String::new(),
+            object_type: crate::writing_stats::contribution::ContributionObjectType::StarMapNode.as_str().to_string(),
+            object_id: asset_id.to_string(),
+            container_id: None,
         }
     }
 }
@@ -1879,9 +1909,11 @@ pub fn project_starmap_stats(
                 record.title = summary.clone();
             }
         }
-        record.inserted_chars += u64::from(event.inserted_chars);
-        record.deleted_chars += u64::from(event.deleted_chars);
-        record.modified_chars += u64::from(event.modified_chars);
+        if event.count_text_change() {
+            record.inserted_chars += u64::from(event.inserted_chars);
+            record.deleted_chars += u64::from(event.deleted_chars);
+            record.modified_chars += u64::from(event.modified_chars);
+        }
         record.total_operations += 1;
         match event.object_type {
             crate::writing_stats::ContributionObjectType::StarMapNode => {

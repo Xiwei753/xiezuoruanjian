@@ -1131,18 +1131,10 @@ impl StatsApi {
     ) -> Result<ContributionStatsAgg> {
         let all_events = self.contribution_store.load_all_events()?;
 
-        // 当前保留内容必须从完整历史重建，日期/设备/actor 只能过滤最终结果。
-        // 项目过滤可以提前做，因为对象键本身包含 project_id；但同项目内其他
-        // actor 的事件不能删，否则人工写下的旧字符会被错误归为未知。
-        // device_id 只过滤历史操作量：保留内容来自多设备共同编辑，按设备删事件
-        // 会破坏字符来源重建。
-        let retained_events: Vec<_> = all_events
-            .iter()
-            .filter(|event| project_id.is_none_or(|value| event.project_id == value))
-            .cloned()
-            .collect();
+        // 当前保留内容来自完整历史；素材归属以当前快照为准，原先在其它
+        // 项目或设备发生的编辑不能丢掉。日期、项目、设备只过滤历史操作量。
         let retained =
-            project_contribution_retained(&retained_events, current_texts, actor, object_type);
+            project_contribution_retained(&all_events, current_texts, actor, object_type);
 
         // 历史操作量按查询条件过滤；范围外事件仍保留在保留来源投影中。
         let mut events: Vec<_> = all_events

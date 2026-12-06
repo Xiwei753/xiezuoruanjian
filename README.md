@@ -29,7 +29,7 @@ sujian-mcp --app-data-root "$DATA_ROOT" --projects-root "$PROJECTS_ROOT"
   --app-data-root "$DATA_ROOT" --projects-root "$PROJECTS_ROOT"
 ```
 
-这个入口只启动 MCP Server，无需同时打开素笺。
+这个入口只启动 MCP Server，无需同时打开素笺。 [MCP 工具、素材库权限与贡献统计说明](apps/sujian_mcp/README.md)。
 
 ## 文档
 

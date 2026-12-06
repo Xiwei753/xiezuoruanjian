@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::api::service::WriterCoreApi;
 use crate::starmap::semantic::StarMapNodeContent;
-use crate::starmap::types::StarMapGraph;
+use crate::starmap::types::{StarMapAssetKind, StarMapGraph, StarMapNodeDefinition};
 use crate::starmap::StarMapMeta;
 use crate::writing_stats::contribution::{
     current_mutation_context, ContributionEvent, ContributionObjectSnapshot,
@@ -701,6 +701,90 @@ impl WriterCoreApi {
                     version: node.updated_at.to_string(),
                     text,
                 });
+            }
+        }
+        Ok(snapshots)
+    }
+
+    /// 库本体的直接改动以 asset ID 记一次，不附会到任何画布回放。
+    pub(crate) fn record_starmap_node_asset(
+        &self,
+        project_id: Option<&str>,
+        asset_id: &str,
+        operation: ContributionOperation,
+        before: Option<&StarMapNodeDefinition>,
+        after: Option<&StarMapNodeDefinition>,
+    ) -> super::ApiResult<()> {
+        let snapshot = |node: &StarMapNodeDefinition| {
+            ContributionObjectSnapshot::text(
+                node.revision().to_string(),
+                node.title.clone(),
+                Self::node_contributing_text(&node.title, &node.content),
+            )
+        };
+        self.record_contribution_event(
+            project_id.unwrap_or_default(),
+            ContributionObjectType::StarMapNode,
+            asset_id,
+            operation,
+            None,
+            before.map(snapshot),
+            after.map(snapshot),
+        )
+    }
+
+    /// 全局贡献以素材本体为单位。库中还未投放、或已移除最后一个实例的
+    /// 本体仍然存在；同一本体跨图引用只计一次，按当前库归属过滤。
+    pub(crate) fn collect_current_starmap_asset_texts(
+        &self,
+        project_id: Option<&str>,
+    ) -> super::ApiResult<Vec<CurrentTextSnapshot>> {
+        let index = crate::starmap::library::load_library_index(&self.app_data_root)?;
+        let mut known = HashSet::new();
+        let mut snapshots = Vec::new();
+        for entry in index.entries {
+            if entry.target.kind != StarMapAssetKind::Node
+                || !known.insert(entry.target.asset_id.clone())
+                || project_id.is_some_and(|project| entry.scope.project_id() != Some(project))
+            {
+                continue;
+            }
+            let Some(definition) = crate::starmap::library::load_node_definition(
+                &self.app_data_root,
+                &entry.target.asset_id,
+            )? else {
+                continue;
+            };
+            snapshots.push(CurrentTextSnapshot {
+                project_id: entry.scope.project_id().unwrap_or_default().to_string(),
+                object_type: ContributionObjectType::StarMapNode,
+                object_id: entry.target.asset_id,
+                container_id: None,
+                version: definition.revision().to_string(),
+                text: Self::node_contributing_text(&definition.title, &definition.content),
+            });
+        }
+        // 尚未拆出定义的旧画布可能仍保存内联节点；保留已能核对的内容，
+        // 不能把旧存量全抹掉，也不能用此回退把其它库归属的素材算进来。
+        for starmap in self.list_starmaps()? {
+            let starmap_project = starmap.project_id.unwrap_or_default();
+            if project_id.is_some_and(|project| project != starmap_project) {
+                continue;
+            }
+            let Ok(graph) = self.get_starmap_graph(&starmap.starmap_id) else {
+                continue;
+            };
+            for node in graph.nodes {
+                if known.insert(node.asset_id.clone()) {
+                    snapshots.push(CurrentTextSnapshot {
+                        project_id: starmap_project.clone(),
+                        object_type: ContributionObjectType::StarMapNode,
+                        object_id: node.asset_id,
+                        container_id: None,
+                        version: node.definition_revision.to_string(),
+                        text: dto_node_contributing_text(&node.title, &node.content),
+                    });
+                }
             }
         }
         Ok(snapshots)

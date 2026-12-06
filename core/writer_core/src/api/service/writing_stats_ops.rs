@@ -384,7 +384,7 @@ impl WriterCoreApi {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let current_texts = if object_type.is_none_or(|value| value == "starmap_node") {
-            self.collect_current_starmap_texts(project_id)?
+            self.collect_current_starmap_asset_texts(project_id)?
         } else {
             Vec::new()
         };

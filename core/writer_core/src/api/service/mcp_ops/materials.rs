@@ -15,7 +15,7 @@ use crate::storage::WorkspaceWriteLock;
 
 const GLOBAL_SCOPE_JSON: &str = r#"{"kind":"global"}"#;
 
-fn require_canvas(ids: &[String], starmap_id: &str) -> ApiResult<()> {
+pub(super) fn require_canvas(ids: &[String], starmap_id: &str) -> ApiResult<()> {
     if ids.iter().any(|id| id == starmap_id) {
         Ok(())
     } else {
@@ -37,7 +37,7 @@ fn material(starmap_id: &str, node: &StarMapNodeDto, entry: &StarMapLibraryEntry
 }
 
 impl WriterCoreApi {
-    fn mcp_material_canvas_ids(&self, scope: McpStarmapMaterialScope<'_>) -> ApiResult<Vec<String>> {
+    pub(super) fn mcp_material_canvas_ids(&self, scope: McpStarmapMaterialScope<'_>) -> ApiResult<Vec<String>> {
         let ids = self.mcp_authorized_starmap_ids(scope.project_id, scope.root_starmap_id)?;
         if let Some(root) = scope.root_starmap_id {
             let resolved = self.resolve_starmap_navigation(root.to_string(), scope.segments)?;

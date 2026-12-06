@@ -1,4 +1,6 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use rmcp::handler::server::wrapper::Json;
@@ -8,7 +10,7 @@ use serde_json::{Value, json};
 use writer_core::api::WriterError;
 use writer_core::api::service::WriterCoreApi;
 use writer_core::api::types::{
-    AnnotationObjectRefDto, AnnotationTargetDto, McpStarmapMaterialScope, StarMapMetaDto,
+    AnnotationObjectRefDto, AnnotationTargetDto, McpNodeMaterialLibrary, McpStarmapMaterialScope, StarMapMetaDto,
     StarMapPathSegmentDto,
 };
 use writer_core::writing_stats::{MutationContext, with_mutation_context};
@@ -45,6 +47,7 @@ pub struct McpContext {
     app_data_root: PathBuf,
     projects_root: PathBuf,
     scope: McpScope,
+    observed_node_materials: Arc<Mutex<HashMap<String, McpNodeMaterialLibrary>>>,
 }
 
 impl McpContext {
@@ -57,6 +60,7 @@ impl McpContext {
             app_data_root: app_data_root.as_ref().to_path_buf(),
             projects_root: projects_root.as_ref().to_path_buf(),
             scope,
+            observed_node_materials: Arc::default(),
         }
     }
 
@@ -184,6 +188,25 @@ impl McpContext {
             root_starmap_id: self.root_starmap_id_opt(),
             segments: self.path_segments()?,
         })
+    }
+
+    /// Only assets returned by this session's listing or creation can be
+    /// addressed by the ID-based material tools.
+    pub fn remember_node_material(&self, asset_id: &str, library: McpNodeMaterialLibrary) {
+        self.observed_node_materials.lock().unwrap_or_else(|error| error.into_inner())
+            .insert(asset_id.to_string(), library);
+    }
+
+    pub fn observed_node_materials(&self, library: McpNodeMaterialLibrary) -> HashSet<String> {
+        self.observed_node_materials.lock().unwrap_or_else(|error| error.into_inner())
+            .iter().filter(|(_, seen_library)| **seen_library == library)
+            .map(|(asset_id, _)| asset_id.clone()).collect()
+    }
+
+    pub fn require_observed_node_material(&self, asset_id: &str) -> Result<McpNodeMaterialLibrary, ErrorData> {
+        self.observed_node_materials.lock().unwrap_or_else(|error| error.into_inner())
+            .get(asset_id).copied()
+            .ok_or_else(|| scope_error("先在当前 MCP 会话列出或新建该素材，再操作本体"))
     }
 
     /// 要求会话已绑定作品，并核对工具请求的作品 ID。

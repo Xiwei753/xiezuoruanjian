@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 use writer_core::api::WriterError;
 use writer_core::api::service::WriterCoreApi;
 use writer_core::api::types::{
-    AnnotationObjectKindDto, AnnotationObjectRefDto, AnnotationTargetDto, McpStarmapMaterialSelection,
+    AnnotationObjectKindDto, AnnotationObjectRefDto, AnnotationTargetDto, McpNodeMaterialLibrary,
+    McpNodeMaterialPatch, McpStarmapMaterialSelection,
     StarMapAnchorDto,
     StarMapEdgeDto, StarMapEdgeKindDto, StarMapEdgePatchDto, StarMapEmbedDto, StarMapEmbedPatchDto,
     StarMapLinkDto, StarMapLinkPatchDto, StarMapNodeContentDto, StarMapNodeDto, StarMapNodeKindDto,
@@ -701,6 +702,72 @@ struct InsertGlobalStarmapMaterialReferenceParams {
     y: f64,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+enum NodeMaterialLibraryArg {
+    Global,
+    Project,
+}
+
+impl From<NodeMaterialLibraryArg> for McpNodeMaterialLibrary {
+    fn from(value: NodeMaterialLibraryArg) -> Self {
+        match value {
+            NodeMaterialLibraryArg::Global => Self::Global,
+            NodeMaterialLibraryArg::Project => Self::Project,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ListNodeLibraryMaterialsParams {
+    library: NodeMaterialLibraryArg,
+    /// Optional authorized canvas whose material placements are visible.
+    starmap_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CreateNodeLibraryMaterialParams {
+    library: NodeMaterialLibraryArg,
+    title: String,
+    /// Native node kind, for example Note, Character or Concept. Defaults to Note.
+    kind: Option<String>,
+    /// Inline text of the node material, not chapter prose.
+    body: Option<String>,
+    summary: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdateNodeLibraryMaterialParams {
+    asset_id: String,
+    /// Definition revision from the latest list or write response.
+    expected_revision: u64,
+    title: Option<String>,
+    /// Omit to leave unchanged; an empty string clears this material field.
+    body: Option<String>,
+    /// Omit to leave unchanged; an empty string clears this material field.
+    summary: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DeleteNodeLibraryMaterialParams {
+    asset_id: String,
+    expected_revision: u64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InsertNodeLibraryMaterialReferenceParams {
+    asset_id: String,
+    expected_revision: u64,
+    starmap_id: String,
+    x: Option<f64>,
+    y: Option<f64>,
+}
+
 #[tool_router(vis = "pub(crate)")]
 impl SujianMcpServer {
     // ---------------------------------------------------------------- reading
@@ -831,6 +898,103 @@ impl SujianMcpServer {
     }
 
     #[tool(
+        name = "list_starmap_library_materials",
+        description = "List reusable node definitions within the chosen library and this session's scope. For global or root-canvas sessions, pass an authorized starmapId to observe its materials; unrelated global definitions are never enumerated. Use assetId and revision for material edits."
+    )]
+    fn list_starmap_library_materials(
+        &self,
+        Parameters(params): Parameters<ListNodeLibraryMaterialsParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let context = self.ctx();
+        let scope = context.starmap_material_scope()?;
+        let library = params.library.into();
+        let observed = context.observed_node_materials(library);
+        let api = context.api();
+        let materials = crate::context::read(|| {
+            api.mcp_list_node_library_materials(scope, library, params.starmap_id.as_deref(), &observed)
+        })?;
+        for material in &materials {
+            context.remember_node_material(&material.asset_id, library);
+        }
+        to_json(&materials)
+    }
+
+    #[tool(
+        name = "create_starmap_library_material",
+        description = "Create a standalone node definition in the global or authorized project library without placing it on a canvas. Inline material text is editable; chapter text is not."
+    )]
+    fn create_starmap_library_material(
+        &self,
+        Parameters(params): Parameters<CreateNodeLibraryMaterialParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let context = self.ctx();
+        let scope = context.starmap_material_scope()?;
+        let library = params.library.into();
+        let kind = match params.kind {
+            Some(kind) => parse_enum(&kind, "kind")?,
+            None => StarMapNodeKindDto::Note,
+        };
+        let result = context.write_audited("create_starmap_library_material", "", "", |api| {
+            api.mcp_create_node_library_material(scope, library, params.title, kind, params.summary, params.body)
+        })?;
+        if let Some(asset_id) = result.0.get("assetId").and_then(Value::as_str) {
+            context.remember_node_material(asset_id, library);
+        }
+        Ok(result)
+    }
+
+    #[tool(
+        name = "update_starmap_library_material",
+        description = "Edit the title or inline material text of an observed shared node definition, leaving placements and chapter prose unchanged. Use the definition revision and omit fields to keep them. Fails if a placement is outside the authorized scope."
+    )]
+    fn update_starmap_library_material(
+        &self,
+        Parameters(params): Parameters<UpdateNodeLibraryMaterialParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let context = self.ctx();
+        let library = context.require_observed_node_material(&params.asset_id)?;
+        let scope = context.starmap_material_scope()?;
+        let patch = McpNodeMaterialPatch { title: params.title, body: params.body, summary: params.summary };
+        context.write_audited("update_starmap_library_material", "", "", |api| {
+            api.mcp_update_node_library_material(scope, library, &params.asset_id, params.expected_revision, patch)
+        })
+    }
+
+    #[tool(
+        name = "delete_starmap_library_material",
+        description = "Delete an observed node definition only when it has no canvas instances, links, or tag references. To remove only a placement use delete_starmap_node."
+    )]
+    fn delete_starmap_library_material(
+        &self,
+        Parameters(params): Parameters<DeleteNodeLibraryMaterialParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let context = self.ctx();
+        let library = context.require_observed_node_material(&params.asset_id)?;
+        let scope = context.starmap_material_scope()?;
+        context.write_audited("delete_starmap_library_material", "", "", |api| {
+            let deleted = api.mcp_delete_node_library_material(scope, library, &params.asset_id, params.expected_revision)?;
+            Ok(json!({"assetId": params.asset_id, "deleted": deleted}))
+        })
+    }
+
+    #[tool(
+        name = "insert_starmap_library_material_reference",
+        description = "Place an observed, registered material definition on an authorized canvas as a fresh node instance, retaining its shared asset ID. Project materials are placed only in their owning project."
+    )]
+    fn insert_starmap_library_material_reference(
+        &self,
+        Parameters(params): Parameters<InsertNodeLibraryMaterialReferenceParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let context = self.ctx();
+        let library = context.require_observed_node_material(&params.asset_id)?;
+        let scope = context.starmap_material_scope()?;
+        let position = StarMapPointDto { x: params.x.unwrap_or_default(), y: params.y.unwrap_or_default() };
+        context.write_audited("insert_starmap_library_material_reference", &params.starmap_id, &params.starmap_id, |api| {
+            api.mcp_place_node_library_material(scope, library, &params.asset_id, params.expected_revision, &params.starmap_id, position)
+        })
+    }
+
+    #[tool(
         name = "list_global_starmap_materials",
         description = "List global node materials already present on the specified authorized canvas, including ones not yet registered for reuse. Returns source node, shared asset ID, folder and revisions; does not list unrelated global assets."
     )]
@@ -840,9 +1004,13 @@ impl SujianMcpServer {
     ) -> Result<Json<Value>, ErrorData> {
         let scope = self.ctx().starmap_material_scope()?;
         let api = self.ctx().api();
-        to_json(&crate::context::read(|| {
+        let materials = crate::context::read(|| {
             api.mcp_list_global_starmap_materials(scope, &params.starmap_id)
-        })?)
+        })?;
+        for material in &materials {
+            self.ctx().remember_node_material(&material.asset_id, McpNodeMaterialLibrary::Global);
+        }
+        to_json(&materials)
     }
 
     #[tool(

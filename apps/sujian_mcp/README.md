@@ -21,11 +21,27 @@ MCP 在独立进程中按当前授权作品和图集读取搜索索引来源；�
 
 `search` 在 `structuredContent` 返回 `{items, nextCursor}`。有下一页时，把 `nextCursor` 原样传为 `cursor`，保持查询和搜索范围不变；`null` 表示已到末页。文本内容首项仍为原有 JSON 结果数组，兼容只读取文本的客户端；翻页客户端应改读结构化内容。
 
-`get_contribution_stats` 使用含首尾的本地日期区间（`YYYY-MM-DD`），非法日期或起日晚于结束日返回参数错误。
+`get_contribution_stats` 使用含首尾的本地日期区间（`YYYY-MM-DD`），非法日期或起日晚于结束日返回参数错误。 `total` 是区间内的历史操作量；`retainedTotalChars` 是当前仍保留的素材文字，不等同于这个区间新增的文字。MCP 的提交按 AI 操作记账，普通客户端的人类编辑按人类来源记账。模型请求输入和输出来自独立事件，不能由素材修改量反推。 素材本体新建、编辑和删除计对象操作和相应文字变动；投放或移除画布实例只计对象操作，当前保留文字按本体 ID 去重。文件夹、分类、读取和失败操作不另记创作。正文字数、输入法确认、粘贴、同步净变化与前台写作时长的详细口径见[写作统计](../../core/writer_core/src/writing_stats/README.md)。
 
 在云端或本地开发环境构建后，可使用 `python3 apps/sujian_mcp/tests/stdio_read_smoke.py /path/to/sujian_mcp` 验证读取与分页。测试使用仓库合成样本，不调用正文写入。
 
-## 全局节点素材
+## 素材库本体
+
+素材本体保存共享标题、摘要和节点正文，画布实例只引用它，并各自保存位置。改本体会更新现有实例的共享内容；删除一个实例不会删除本体。这里的节点正文与章节正文无关，后者仍只读。
+
+| 工具 | 功能 |
+| --- | --- |
+| `list_starmap_library_materials` | 列出当前会话可见的项目库或全局库节点素材，返回 `assetId` 和 `revision`。需要观察授权画布上的既有素材时，传入 `starmapId`。 |
+| `create_starmap_library_material` | 为 `project` 或 `global` 库新建节点本体，不自动放到画布上。 |
+| `update_starmap_library_material` | 用 `assetId` 和最新 `expectedRevision` 改共享标题、摘要或节点正文；省略的字段保留，摘要和节点正文可用空串清除。关联内容只可在这里改标题。 |
+| `insert_starmap_library_material_reference` | 将已可见的素材投放到授权画布，创建独立位置的新实例。 |
+| `delete_starmap_library_material` | 删除无引用的节点本体；仍被画布、标签或链接引用时返回原因，不级联删除。 |
+
+用 `library: "project"` 管理已授权作品库。仅授权某棵星图的会话只能管理本会话新建或从授权画布找到的素材。全局库也只允许管理本会话新建或从授权画布找到的素材，不提供整个全局库的浏览权限。全局素材若尚未投放且会话已结束，可以在素笺素材库里继续管理；若已投放，从授权画布重新列出即可。外部画布还在使用的共享素材不能从窄范围的会话改动。
+
+用 `python3 apps/sujian_mcp/tests/stdio_material_crud.py /path/to/sujian_mcp` 验证两个库的本体增删改、引用保护、跨会话读回及贡献去重。
+
+## 全局节点素材的登记与复用
 
 “全局”是素材的**库归属**，不是 MCP 会话的授权范围。先用 `list_starmaps` 找到会话授权的画布，再在实际承载素材的画布上操作。
 
@@ -37,6 +53,6 @@ MCP 在独立进程中按当前授权作品和图集读取搜索索引来源；�
 | `register_global_starmap_material` | 按来源节点、素材 ID、定义版本与库条目版本显式登记复用，可选指定全局分类；不复制本体、不改变作品库归属。 |
 | `insert_global_starmap_material_reference` | 在同一授权范围内的目标画布放置已登记的素材，新实例拥有自己的位置与节点 ID，共享原 `assetId`。 |
 
-素材写入在 Core 工作区锁内重新校验范围和身份，沿用原生库及引用操作。没有全局资产浏览/裸 ID 引入、作品素材直接推广到全局、改正文、删素材本体或批量移目录接口。
+素材写入在 Core 工作区锁内重新校验范围和身份，沿用原生库及引用操作。没有全库浏览或按裸 ID 引入素材，也不提供项目素材直接推广到全局或批量移目录的接口。整张星图仍使用原有的星图新建、重命名、删除工具。
 
 [Cargo.toml](Cargo.toml) 启用 rmcp 的 server、transport-io、transport-async-rw、macros 与 schemars。[锁文件](../../Cargo.lock)解析为 rmcp 3.8.0、Tokio 1.52.3。协议处理由 SDK 实现：该版本的最新协议是 2026-07-28，仍使用 initialize 握手的最新版本是 2025-11-25。协议日期与服务自身的软件版本分别传递。[rmcp 3.8.0](https://docs.rs/rmcp/3.8.0/rmcp/) · [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) · [2025-11-25 stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)

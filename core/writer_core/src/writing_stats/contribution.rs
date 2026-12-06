@@ -388,20 +388,18 @@ impl ContributionEvent {
         before: Option<ContributionObjectSnapshot>,
         after: Option<ContributionObjectSnapshot>,
     ) -> Self {
-        let (inserted, deleted, modified) = text_delta(
-            before
-                .as_ref()
-                .and_then(|snapshot| snapshot.text.as_deref()),
-            after.as_ref().and_then(|snapshot| snapshot.text.as_deref()),
-        );
-        let has_text = before
-            .as_ref()
-            .and_then(|snapshot| snapshot.text.as_ref())
-            .is_some()
-            || after
-                .as_ref()
-                .and_then(|snapshot| snapshot.text.as_ref())
-                .is_some();
+        // 摆放、传播或移除画布实例没有重新创作/删除本体文字。
+        let (text_before, text_after) =
+            if Self::records_text_change(object_type, operation, container_id.is_some()) {
+                (
+                    before.as_ref().and_then(|snapshot| snapshot.text.as_deref()),
+                    after.as_ref().and_then(|snapshot| snapshot.text.as_deref()),
+                )
+            } else {
+                (None, None)
+            };
+        let (inserted, deleted, modified) = text_delta(text_before, text_after);
+        let has_text = text_before.is_some() || text_after.is_some();
         // 对象前后快照只能证明“发生了一次提交”，不能从 diff 推断逐字输入。
         let text_input_kind = has_text.then_some(ContributionTextInputKind::ObjectCommit);
         let object_id = object_id.into();
@@ -438,8 +436,8 @@ impl ContributionEvent {
             deleted_chars: deleted,
             modified_chars: modified,
             text_input_kind,
-            text_before: before.and_then(|snapshot| snapshot.text),
-            text_after: after.and_then(|snapshot| snapshot.text),
+            text_before: text_before.map(str::to_string),
+            text_after: text_after.map(str::to_string),
             replay_format_version: None,
             replay_order: None,
             replay_delta: None,
@@ -464,8 +462,26 @@ impl ContributionEvent {
         self.replay_delta.is_some()
     }
 
+    fn records_text_change(
+        object_type: ContributionObjectType,
+        operation: ContributionOperation,
+        has_container: bool,
+    ) -> bool {
+        !matches!(
+            operation,
+            ContributionOperation::Copy | ContributionOperation::Link | ContributionOperation::Unlink
+        ) && !(object_type == ContributionObjectType::StarMapNode
+            && operation == ContributionOperation::Delete
+            && has_container)
+    }
+
+    /// 旧版本可能把引用携带的原文计入字数；读取历史时也应用同一规则。
+    pub(crate) fn count_text_change(&self) -> bool {
+        Self::records_text_change(self.object_type, self.operation, self.container_id.is_some())
+    }
+
     pub fn is_textual(&self) -> bool {
-        self.text_before.is_some() || self.text_after.is_some()
+        self.count_text_change() && (self.text_before.is_some() || self.text_after.is_some())
     }
 }
 

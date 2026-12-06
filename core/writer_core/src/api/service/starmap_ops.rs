@@ -926,7 +926,7 @@ impl WriterCoreApi {
 
     /// 素材库写入同样必须进入来源事务和 Workspace 变更链。库索引与派生
     /// 引用索引的路径在修改前登记；对象文件由各操作显式加入 change set。
-    fn commit_library_transaction(
+    pub(super) fn commit_library_transaction(
         &self,
         transaction: &mut crate::writing_stats::contribution_transaction::ContributionTransaction,
         change_set: &crate::storage::workspace_git::WorkspaceChangeSet,
@@ -939,7 +939,7 @@ impl WriterCoreApi {
         Ok(())
     }
 
-    fn prepare_library_paths(
+    pub(super) fn prepare_library_paths(
         &self,
         transaction: &mut crate::writing_stats::contribution_transaction::ContributionTransaction,
     ) -> ApiResult<()> {
@@ -2627,6 +2627,21 @@ impl WriterCoreApi {
         patch: crate::api::types::StarMapNodePatchDto,
         expected_revision: Option<u64>,
     ) -> ApiResult<crate::api::types::StarMapNodeDto> {
+        self.update_starmap_node_expected_with_material(
+            starmap_id, node_id, patch, expected_revision, None,
+        )
+    }
+
+    /// For a library edit the sole authored event belongs to the shared asset.
+    /// Canvas snapshots still receive system propagation for replay and search.
+    pub(super) fn update_starmap_node_expected_with_material(
+        &self,
+        starmap_id: &str,
+        node_id: &str,
+        patch: crate::api::types::StarMapNodePatchDto,
+        expected_revision: Option<u64>,
+        material: Option<(&crate::starmap::types::StarMapAssetScope, &crate::starmap::types::StarMapNodeDefinition)>,
+    ) -> ApiResult<crate::api::types::StarMapNodeDto> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let mut contribution_txn = self.begin_starmap_store_transaction(starmap_id)?;
@@ -2728,8 +2743,27 @@ impl WriterCoreApi {
             after_graphs.insert(affected_starmap.clone(), graph);
         }
         let context = crate::writing_stats::current_mutation_context();
+        if let Some((scope, definition_before)) = material {
+            let definition_after = crate::starmap::library::load_node_definition(
+                &self.app_data_root,
+                &definition_before.asset_id,
+            )?.ok_or_else(|| WriterError::Other("updated library material definition is missing".into()))?;
+            self.record_starmap_node_asset(
+                scope.project_id(),
+                &definition_before.asset_id,
+                crate::writing_stats::ContributionOperation::Update,
+                Some(definition_before),
+                Some(&definition_after),
+            )?;
+        }
+
         let propagated_context = crate::writing_stats::MutationContext::system()
             .with_transaction_id(context.transaction_id().to_string());
+        let (origin_context, origin_operation) = if material.is_some() {
+            (&propagated_context, crate::writing_stats::ContributionOperation::Link)
+        } else {
+            (&context, crate::writing_stats::ContributionOperation::Update)
+        };
         let mut origin_recorded = false;
         for (affected_starmap, affected_instance) in &affected_instances {
             let Some(after_graph) = after_graphs.get(affected_starmap) else {
@@ -2755,12 +2789,12 @@ impl WriterCoreApi {
             let before_graph = before_graphs.get(affected_starmap);
             if affected_starmap == starmap_id && affected_instance == node_id {
                 self.record_starmap_object_with_context_and_trajectory(
-                    &context,
+                    origin_context,
                     project_id.as_deref(),
                     starmap_id,
                     crate::writing_stats::ContributionObjectType::StarMapNode,
                     node_id,
-                    crate::writing_stats::ContributionOperation::Update,
+                    origin_operation,
                     before_graph,
                     Some(after_graph),
                     &trajectory,
@@ -2784,12 +2818,12 @@ impl WriterCoreApi {
         if !origin_recorded {
             self.enqueue_starmap_node_search_update(&mut contribution_txn, starmap_id, &result)?;
             self.record_starmap_object_with_context_and_trajectory(
-                &context,
+                origin_context,
                 project_id.as_deref(),
                 starmap_id,
                 crate::writing_stats::ContributionObjectType::StarMapNode,
                 node_id,
-                crate::writing_stats::ContributionOperation::Update,
+                origin_operation,
                 Some(&before),
                 Some(&after),
                 &trajectory,

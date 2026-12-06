@@ -5,6 +5,7 @@
 //! so that the future in-app AI entrypoint can reuse the same capability.
 
 mod materials;
+mod node_materials;
 
 use std::collections::{HashSet, VecDeque};
 

@@ -94,3 +94,32 @@ pub struct McpStarmapMaterialFolderDto {
     pub name: String,
     pub revision: u64,
 }
+
+/// The material library selected by a scoped MCP session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum McpNodeMaterialLibrary {
+    Global,
+    Project,
+}
+
+/// An independently editable node definition, not an instance on a canvas.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpNodeMaterialDto {
+    pub asset_id: String,
+    pub library: McpNodeMaterialLibrary,
+    pub title: String,
+    pub kind: super::StarMapNodeKindDto,
+    pub summary: Option<String>,
+    pub body: Option<String>,
+    /// Optimistic concurrency token of the definition, never the instance.
+    pub revision: u64,
+}
+
+/// Only inline material text is editable here; no chapter content is writable.
+pub struct McpNodeMaterialPatch {
+    pub title: Option<String>,
+    pub summary: Option<String>,
+    pub body: Option<String>,
+}
