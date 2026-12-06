@@ -1420,6 +1420,73 @@ mod tests {
         );
     }
 
+    fn check_search_during_starmap_ownership_change(mode: &str) {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        let api = crate::api::service::WriterCoreApi::new(root, root.join("projects"));
+        let project = api.create_project("Fixture").unwrap();
+        let map = api.create_starmap("BoundMap", "", None).unwrap();
+        if mode != "bind" {
+            api.bind_starmap_to_project(&map.starmap_id, &project.id).unwrap();
+        }
+        let mut nodes = Vec::new();
+        for (id, title) in [("materialident", "Searchabletitle"), ("validident", "Validtitle")] {
+            let node = crate::starmap::types::StarMapNode {
+                id: id.into(), asset_id: id.into(),
+                title: title.into(), kind: crate::starmap::types::StarMapNodeKind::Note,
+                payload: None, content: Default::default(), anchors: Vec::new(),
+                portal: None, position: Default::default(), style: Default::default(),
+                provenance: Default::default(), created_at: 0, updated_at: 0, definition_revision: 0,
+            };
+            nodes.push(api.add_starmap_node(&map.starmap_id, node.into(), 0.0, 0.0).unwrap());
+        }
+        let search = |query| -> Vec<crate::search::SearchResult> {
+            serde_json::from_str(&api.global_search_json(query, "starmapNode", 10, None).unwrap()).unwrap()
+        };
+        let old_scope = (mode != "bind").then_some(project.id.as_str());
+        let new_scope = (mode == "bind").then_some(project.id.as_str());
+        assert_eq!(search("Searchabletitle")[0].target.project_id.as_deref(), old_scope);
+        api.close_starmap_store(&map.starmap_id).unwrap();
+        let path = crate::starmap::library::node_definition_abs_path(root, &nodes[0].asset_id);
+        let definition = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        api.rebuild_search_index_json(None).unwrap();
+        assert_eq!(search("Searchabletitle")[0].target.project_id.as_deref(), old_scope);
+        assert!(search("materialident").is_empty());
+        match mode {
+            "bind" => { api.bind_starmap_to_project(&map.starmap_id, &project.id).unwrap(); }
+            "unbind" => { api.unbind_starmap_from_project(&map.starmap_id).unwrap(); }
+            "delete" => { api.delete_project(&project.id).unwrap(); }
+            _ => unreachable!(),
+        }
+        assert!(search("materialident").is_empty(), "placeholder was indexed: {mode}");
+        assert!(search("Searchabletitle").is_empty());
+        let valid = search("Validtitle");
+        assert_eq!(valid.len(), 1);
+        assert_eq!(valid[0].target.project_id.as_deref(), new_scope);
+        std::fs::write(path, definition).unwrap();
+        api.rebuild_search_index_json(None).unwrap();
+        let restored = search("Searchabletitle");
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].target.project_id.as_deref(), new_scope);
+    }
+
+    #[test]
+    fn binding_missing_definition_never_indexes_placeholder() {
+        check_search_during_starmap_ownership_change("bind");
+    }
+
+    #[test]
+    fn unbinding_missing_definition_never_indexes_placeholder() {
+        check_search_during_starmap_ownership_change("unbind");
+    }
+
+    #[test]
+    fn deleting_project_missing_definition_never_indexes_placeholder() {
+        check_search_during_starmap_ownership_change("delete");
+    }
+
     #[test]
     fn bind_unbind_updates_embed_project_id() {
         let dir = TempDir::new().unwrap();

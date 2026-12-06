@@ -2196,22 +2196,15 @@ impl WriterCoreApi {
         // 绑定不改图内容：复用操作开始时的快照，避免事后二次读图。
         let graph = before_graph;
         for node in &graph.nodes {
-            let node_content = extract_node_search_body(&node.content);
-            let entry = crate::search::extractor::extract_starmap_node_entry(
+            if let Some(update) = crate::search::extractor::starmap_node_scope_update(
+                &self.app_data_root,
                 starmap_id,
                 &node.id,
                 Some(project_id),
-                &node.title,
-                &node_content,
-            );
-            contribution_txn.enqueue_search_update(crate::search::SearchIndexUpdate {
-                action: crate::search::SearchIndexAction::Upsert,
-                object_id: entry.object_id.clone(),
-                scope: entry.scope,
-                title: entry.title.clone(),
-                body: entry.body.clone(),
-                target: Some(entry.target.clone()),
-            });
+                before_meta.project_id.as_deref() != Some(project_id),
+            ) {
+                contribution_txn.enqueue_search_update(update);
+            }
         }
         for edge in &graph.edges {
             let label = edge.label.as_deref().unwrap_or("");
@@ -2359,22 +2352,15 @@ impl WriterCoreApi {
         // 解绑不改图内容：复用操作开始时的快照。
         let graph = before_graph;
         for node in &graph.nodes {
-            let node_content = extract_node_search_body(&node.content);
-            let entry = crate::search::extractor::extract_starmap_node_entry(
+            if let Some(update) = crate::search::extractor::starmap_node_scope_update(
+                &self.app_data_root,
                 starmap_id,
                 &node.id,
                 None,
-                &node.title,
-                &node_content,
-            );
-            contribution_txn.enqueue_search_update(crate::search::SearchIndexUpdate {
-                action: crate::search::SearchIndexAction::Upsert,
-                object_id: entry.object_id.clone(),
-                scope: entry.scope,
-                title: entry.title.clone(),
-                body: entry.body.clone(),
-                target: Some(entry.target.clone()),
-            });
+                before_meta.project_id.is_some(),
+            ) {
+                contribution_txn.enqueue_search_update(update);
+            }
         }
         for edge in &graph.edges {
             let label = edge.label.as_deref().unwrap_or("");
@@ -2466,7 +2452,7 @@ impl WriterCoreApi {
     /// 只更新搜索索引，不调用 core 层 unbind，不记录 history。
     /// 供 `delete_project` 在 core 层 `unbind_starmaps` 成功后刷新搜索索引使用。
     /// 读取最新的 starmap meta + graph，把 title/node/edge/link/embed
-    /// 条目重新 upsert 到搜索索引（project_id 已被 core 层清成 None）。
+    /// 条目更新到全局索引（project_id 已清空）；缺少共享定义的节点不迁移旧范围的缓存。
     #[allow(clippy::too_many_lines, clippy::excessive_nesting)]
     pub(crate) fn refresh_starmap_search_index(&self, starmap_id: &str) {
         let meta = match self.core_write().get_starmap(starmap_id) {
@@ -2504,22 +2490,15 @@ impl WriterCoreApi {
         };
         {
             for node in &graph.nodes {
-                let node_content = extract_node_search_body(&node.content);
-                let entry = crate::search::extractor::extract_starmap_node_entry(
+                if let Some(update) = crate::search::extractor::starmap_node_scope_update(
+                    &self.app_data_root,
                     starmap_id,
                     &node.id,
                     None,
-                    &node.title,
-                    &node_content,
-                );
-                self.enqueue_search_index_update(crate::search::SearchIndexUpdate {
-                    action: crate::search::SearchIndexAction::Upsert,
-                    object_id: entry.object_id.clone(),
-                    scope: entry.scope,
-                    title: entry.title.clone(),
-                    body: entry.body.clone(),
-                    target: Some(entry.target.clone()),
-                });
+                    true,
+                ) {
+                    self.enqueue_search_index_update(update);
+                }
             }
             for edge in &graph.edges {
                 let label = edge.label.as_deref().unwrap_or("");

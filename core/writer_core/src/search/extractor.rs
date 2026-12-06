@@ -1019,6 +1019,43 @@ fn extract_starmap_entries_filtered(
     Ok(report)
 }
 
+/// 范围变更时按全量重建的来源读取节点，不迁移未经确认的旧索引内容。
+pub(crate) fn starmap_node_scope_update(
+    app_data_root: &Path,
+    starmap_id: &str,
+    node_id: &str,
+    project_id: Option<&str>,
+    scope_changed: bool,
+) -> Option<SearchIndexUpdate> {
+    let path = app_data_root.join(crate::starmap::package_storage::node_rel_path(starmap_id, node_id));
+    let mut report = ExtractionReport::default();
+    extract_starmap_node(&mut report, app_data_root, starmap_id, project_id, node_id, &path);
+    if let Some(entry) = report.entries.pop() {
+        return Some(SearchIndexUpdate {
+            action: SearchIndexAction::Upsert,
+            object_id: entry.object_id,
+            scope: entry.scope,
+            title: entry.title,
+            body: entry.body,
+            target: Some(entry.target),
+        });
+    }
+    if let Some(failure) = report.failures.first() {
+        log::warn!("starmap search refresh: source {} failed ({})", failure.path.display(), failure.error);
+        if !scope_changed {
+            return None;
+        }
+    }
+    Some(SearchIndexUpdate {
+        action: SearchIndexAction::Delete,
+        object_id: format!("starmap_node:{starmap_id}:{node_id}"),
+        scope: SearchScope::StarmapNode,
+        title: String::new(),
+        body: String::new(),
+        target: None,
+    })
+}
+
 /// 提取一个画布节点。节点文件/共享定义读取失败时记录该节点来源，不生成空标题
 /// 条目去覆盖旧索引。
 fn extract_starmap_node(
