@@ -33,8 +33,6 @@ var BODY_LINE_HEIGHT = 17
 var TITLE_MAX_LINES = 2
 var PREVIEW_MAX_LINES = 5
 var TITLE_BODY_GAP = 6
-// 编辑浮层的最大高度（屏幕 px）；实际尺寸还会被视口边界收窄。
-var EDIT_MAX_HEIGHT = 420
 
 // 图级快照保留各节点的排版输入和尺寸，活动画布与子图概览共用。
 var _snapshots = {}

@@ -1917,8 +1917,7 @@ Item {
             // 大字号时为完整标题和两行可滚动正文留出空间。
             var minBodyHeight = Math.ceil(bodyLineMetrics.height * 2)
             var minHeight = _bodyTop + minBodyHeight + _footerHeight + _errorHeight + 8
-            var h = Math.min(Math.max(r.height, 220, minHeight),
-                             Math.min(StarMapNodeMetrics.EDIT_MAX_HEIGHT, availableH))
+            var h = Math.min(Math.max(r.height, 220, minHeight), availableH)
             // 始终从节点左上角展开。超出视口的部分交给 ensureNodeEditVisible()
             // 平移镜头露出；这里只限制卡片尺寸，避免把卡片“挪”到别的位置。
             return { x: r.x, y: r.y, width: w, height: h }
