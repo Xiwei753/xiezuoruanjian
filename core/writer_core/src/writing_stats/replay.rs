@@ -219,6 +219,7 @@ impl ProofReplaySession {
             Some(request.device_id.clone())
         };
         let mut candidates: Vec<String> = Vec::new();
+        let mut has_saved_checkpoint_or_gap = false;
         if let Some(device) = requested_device.as_ref() {
             candidates.push(device.clone());
         } else {
@@ -233,6 +234,7 @@ impl ProofReplaySession {
             for device in
                 checkpoint::list_proof_devices(store.app_data_root(), &request.chapter_id)?
             {
+                has_saved_checkpoint_or_gap = true;
                 if !candidates.iter().any(|value| value == &device) {
                     candidates.push(device);
                 }
@@ -258,6 +260,12 @@ impl ProofReplaySession {
             break;
         }
         let Some((device_id, events, checkpoints, gaps)) = selected else {
+            // A known on-disk artifact with no readable evidence is not absence.
+            if requested_device.is_none() && by_device.is_empty() && !has_saved_checkpoint_or_gap {
+                return Err(crate::Error::ProofReplayUnavailable {
+                    chapter_id: request.chapter_id.clone(),
+                });
+            }
             return Err(crate::Error::Other(format!(
                 "章节 {} 没有逐字编辑证明",
                 request.chapter_id

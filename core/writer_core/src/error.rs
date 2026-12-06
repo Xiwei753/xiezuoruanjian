@@ -79,6 +79,9 @@ pub enum Error {
     /// 成功；平台必须按 durable 编辑事实重新冻结批次（Issue #1062 1.2）。
     #[error("proof batch mismatch: chapter_id={chapter_id}, detail={detail}")]
     ProofBatchMismatch { chapter_id: String, detail: String },
+    /// Default-device replay found no saved evidence for the chapter.
+    #[error("No saved writing proof for chapter {chapter_id}")]
+    ProofReplayUnavailable { chapter_id: String },
     /// 功能未实现。
     #[error("Not implemented")]
     NotImplemented,
@@ -183,6 +186,7 @@ impl Error {
             Error::StarMapRevisionConflict(_) => "CONFLICT",
             Error::ProofBatchIncomplete { .. } => "PROOF_BATCH_INCOMPLETE",
             Error::ProofBatchMismatch { .. } => "PROOF_BATCH_MISMATCH",
+            Error::ProofReplayUnavailable { .. } => "PROOF_REPLAY_UNAVAILABLE",
             Error::NotImplemented => "NOT_IMPLEMENTED",
             Error::RefuseToDeleteRoot => "REFUSE_DELETE_ROOT",
             Error::InvalidDeleteTarget(_) => "INVALID_DELETE_TARGET",
@@ -220,6 +224,7 @@ impl Error {
             Error::StarMapRevisionConflict(_) => false,
             Error::ProofBatchIncomplete { .. } => true,
             Error::ProofBatchMismatch { .. } => false,
+            Error::ProofReplayUnavailable { .. } => false,
             Error::NotImplemented => false,
             Error::RefuseToDeleteRoot => false,
             Error::InvalidDeleteTarget(_) => false,

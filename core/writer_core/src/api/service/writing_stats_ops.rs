@@ -1,5 +1,43 @@
 use super::*;
 
+#[cfg(test)]
+mod replay_absence_tests {
+    use super::WriterCoreApi;
+
+    #[test]
+    fn replay_proof_absence_is_distinct_from_an_unknown_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let project = api.create_project("临时作品").unwrap();
+        let volume = api.create_volume(&project.id, "临时卷").unwrap();
+        let chapter = api.create_chapter(&project.id, &volume.id, "空白章").unwrap();
+        let request = serde_json::json!({"chapterId": chapter.id});
+        let response = api.replay_chapter_proof_json(&request.to_string()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&response).unwrap(),
+            serde_json::json!({"noProofRecords":true})
+        );
+        assert!(api
+            .replay_chapter_proof_json(
+                &serde_json::json!({"chapterId": chapter.id, "deviceId": "unknown-device"})
+                    .to_string()
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn replay_proof_absence_does_not_hide_corrupt_checkpoints() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let path = crate::writing_stats::checkpoint::checkpoint_path(
+            dir.path(), "test-device", "empty",
+        );
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "not a checkpoint\n").unwrap();
+        assert!(api.replay_chapter_proof_json(r#"{"chapterId":"empty"}"#).is_err());
+    }
+}
+
 impl WriterCoreApi {
     /// Explicit display aliases; read from the workspace on each request so a
     /// downloaded rename/reset is visible without reopening proof playback.
@@ -67,11 +105,17 @@ impl WriterCoreApi {
         let request =
             serde_json::from_str::<crate::writing_stats::replay::ProofReplayRequest>(request_json)
                 .map_err(WriterError::from)?;
-        let value = self
+        let result = self
             .core_write()
             .get_stats_api()
-            .replay_chapter_proof(&request)
-            .map_err(WriterError::from)?;
+            .replay_chapter_proof(&request);
+        let value = match result {
+            Ok(frame) => frame,
+            Err(crate::Error::ProofReplayUnavailable { .. }) => {
+                return Ok(r#"{"noProofRecords":true}"#.to_owned());
+            }
+            Err(error) => return Err(WriterError::from(error)),
+        };
         // Alias data is presentation only: never enter the replay cache or the
         // exported proof package, and never make a valid replay unreadable.
         let aliases = crate::settings::proof_device_aliases::load_selected(

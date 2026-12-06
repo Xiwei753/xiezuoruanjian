@@ -17,6 +17,7 @@ Item {
         property string remotePlatform: "harmony"
         property string remoteClass: "phone"
         property bool legacySource: false
+        property bool emptyIncludesValid: false
         property string lastExportDevice: ""
         function export_chapter_proof_object(chapter, deviceId) {
             lastExportDevice = deviceId
@@ -25,6 +26,11 @@ Item {
         function replay_chapter_proof_object(raw) {
             const request = JSON.parse(raw)
             lastDeviceRequest = request.deviceId
+            if (request.chapterId === "empty")
+                return JSON.stringify(emptyIncludesValid ? {noProofRecords: true, valid: true}
+                                                         : {noProofRecords: true})
+            if (request.chapterId === "broken")
+                return JSON.stringify({valid: false, errors: ["I/O break"]})
             if (failRemoteRead && request.deviceId === "a-remote")
                 return JSON.stringify({ valid: false, errors: ["read error"] })
             // Core sorts branches by id, but picks the local device by default.
@@ -319,6 +325,32 @@ Item {
             verify(dialog.loadFrame(4))
             compare(box.displayText, "Linux 电脑")
             compare(dialog.frame.deviceId, "z-local")
+        }
+
+        function test_empty_proof_is_not_a_read_or_validation_error_data() {
+            return [{tag: "explicit no records", includesValid: false},
+                    {tag: "Qt adapter includes valid", includesValid: true}]
+        }
+
+        function test_empty_proof_is_not_a_read_or_validation_error(row) {
+            backend.emptyIncludesValid = row.includesValid
+            dialog.openForChapter("empty", "")
+            tryVerify(() => dialog.opened)
+            const empty = findByText(dialog.contentItem, "暂无已保存的回放记录")
+            verify(empty && empty.visible)
+            verify(!findByText(dialog.contentItem, "无法读取回放数据"))
+            verify(!findByText(dialog.contentItem, "校验未通过或记录不完整").visible)
+            verify(!findByText(dialog.contentItem, "导出证明包").enabled)
+            verify(findByText(dialog.contentItem, "关闭").enabled)
+
+            dialog.openForChapter("broken", "")
+            verify(!empty.visible)
+            verify(findByText(dialog.contentItem, "无法读取回放数据").visible)
+            dialog.openForChapter("ordinary", "")
+            verify(!empty.visible)
+            verify(!findByText(dialog.contentItem, "无法读取回放数据"))
+            verify(findByText(dialog.contentItem, "哈希链校验通过").visible)
+            verify(findByText(dialog.contentItem, "导出证明包").enabled)
         }
 
         function test_source_and_exact_current_event_time() {

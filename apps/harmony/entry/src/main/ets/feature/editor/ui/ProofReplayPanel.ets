@@ -6,6 +6,7 @@ import { WritingWorkflowCoordinator } from '../session/WritingWorkflowCoordinato
 import { ProofDeviceBranch, ProofDeviceOption, proofDeviceOptions, proofFrameMetadata } from './ProofReplayDisplay'
 
 interface ProofReplayFrame {
+  noProofRecords?: boolean
   chapterId?: string
   deviceId?: string
   deviceAliases?: Record<string, string>
@@ -41,6 +42,7 @@ export struct ProofReplayPanel {
   @State private playing: boolean = false
   @State private speed: number = 1
   @State private exportJson: string = ''
+  @State private noProofRecords: boolean = false
   private timerId: number = -1
   private requestVersion: number = 0
 
@@ -83,12 +85,30 @@ export struct ProofReplayPanel {
       return
     }
     if (!envelope.success || envelope.data === undefined || envelope.data === null) {
+      this.noProofRecords = false
       this.errors = envelope.userMessage !== undefined ? envelope.userMessage : '无法读取回放数据'
       // 失败时位置不前进，暂停播放，避免定时器重复请求同一帧。
       this.stopPlayback()
       return
     }
     const frame = envelope.data as ProofReplayFrame
+    this.noProofRecords = frame.noProofRecords === true
+    if (this.noProofRecords) {
+      this.stopPlayback()
+      this.text = ''
+      this.deviceId = ''
+      this.branches = []
+      this.eventPosition = 0
+      this.totalEvents = 0
+      this.timestampMs = 0
+      this.nextTimestampMs = 0
+      this.seq = 0
+      this.frameMetadata = ''
+      this.valid = false
+      this.errors = ''
+      this.exportJson = ''
+      return
+    }
     this.text = frame.text !== undefined ? frame.text : ''
     this.deviceId = frame.deviceId ?? deviceId
     this.branches = proofDeviceOptions(frame.branches ?? [], this.deviceId, frame.deviceAliases)
@@ -146,7 +166,7 @@ export struct ProofReplayPanel {
   }
 
   private async exportPackage(): Promise<void> {
-    if (this.coordinator === null) {
+    if (this.coordinator === null || this.totalEvents <= 0) {
       return
     }
     const envelope = await this.coordinator.exportChapterProof(this.chapterId, this.deviceId)
@@ -157,7 +177,8 @@ export struct ProofReplayPanel {
     this.exportJson = JSON.stringify(envelope.data, null, 2)
   }
 
-  build() {
+  @Builder
+  private ReplayContent() {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
         Button(this.playing ? '暂停' : '播放')
@@ -240,19 +261,12 @@ export struct ProofReplayPanel {
         .width('100%')
 
       Scroll() {
-        Text(this.text.length > 0 ? this.text : '该章节还没有可回放的编辑事件')
+        Text(this.text)
           .fontSize(15)
           .width('100%')
       }
       .layoutWeight(1)
       .width('100%')
-
-      if (this.errors.length > 0) {
-        Text(this.errors)
-          .fontSize(12)
-          .fontColor($r('sys.color.ohos_id_color_alert'))
-          .width('100%')
-      }
 
       Row({ space: 8 }) {
         Text(this.valid ? '哈希链校验通过' : '校验未通过或记录不完整')
@@ -274,6 +288,26 @@ export struct ProofReplayPanel {
         }
         .height(140)
         .width('100%')
+      }
+    }
+    .width('100%')
+    .layoutWeight(1)
+  }
+
+  build() {
+    Column({ space: 10 }) {
+      if (this.noProofRecords) {
+        Text('暂无已保存的回放记录')
+          .fontSize(15)
+      } else if (this.frameMetadata.length > 0) {
+        this.ReplayContent()
+      }
+
+      if (this.errors.length > 0) {
+        Text(this.errors)
+          .fontSize(12)
+          .fontColor($r('sys.color.ohos_id_color_alert'))
+          .width('100%')
       }
     }
     .padding(16)

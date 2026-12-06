@@ -22,6 +22,7 @@ Dialog {
     property string selectedDeviceId: ""
     property var dt: null
     property var frame: null
+    property bool hasNoProofRecords: false
     property int currentPosition: 0
     property int totalEvents: 0
     property real currentTimestamp: 0
@@ -139,6 +140,13 @@ Dialog {
         } catch (error) {
             // 后端未返回一帧，统一暂停并保留上一帧。
         }
+        if (next && next.noProofRecords === true && !request.deviceId && !frame) {
+            hasNoProofRecords = true
+            playing = false
+            errorLabel.text = ""
+            return true
+        }
+        hasNoProofRecords = false
         if (!next || next.valid === undefined || typeof next.position !== "number") {
             playing = false
             errorLabel.text = qsTr("无法读取回放数据")
@@ -172,6 +180,7 @@ Dialog {
         playing = false
         exportJson = ""
         frame = null
+        hasNoProofRecords = false
         totalEvents = 0
         currentPosition = 0
         loadFrame(null)
@@ -226,6 +235,7 @@ Dialog {
         spacing: 10
 
         RowLayout {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             spacing: 8
 
@@ -265,6 +275,7 @@ Dialog {
         }
 
         Slider {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             from: 0
             to: Math.max(1, root.totalEvents)
@@ -278,6 +289,7 @@ Dialog {
         }
 
         RowLayout {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             Label { text: qsTr("设备分支"); font.pixelSize: 12 }
             ComboBox {
@@ -335,6 +347,7 @@ Dialog {
         }
 
         RowLayout {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             Label {
                 Layout.fillWidth: true
@@ -349,7 +362,17 @@ Dialog {
             }
         }
 
+        Label {
+            visible: root.hasNoProofRecords
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            text: qsTr("暂无已保存的回放记录")
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+
         ScrollView {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             Layout.fillHeight: true
             TextArea {
@@ -373,6 +396,7 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             Label {
+                visible: !root.hasNoProofRecords
                 Layout.fillWidth: true
                 text: root.frame && root.frame.valid
                       ? qsTr("哈希链校验通过")
@@ -381,7 +405,8 @@ Dialog {
             }
             Button {
                 text: qsTr("导出证明包")
-                enabled: !!root.editorBackendRef && root.chapterId.length > 0
+                visible: !root.hasNoProofRecords
+                enabled: !root.hasNoProofRecords && !!root.editorBackendRef && root.chapterId.length > 0
                 onClicked: {
                     var exported = JSON.parse(root.editorBackendRef.export_chapter_proof_object(
                                 root.chapterId, root.selectedDeviceId))
@@ -393,6 +418,10 @@ Dialog {
                     exportArea.text = root.exportJson
                     exportDialog.open()
                 }
+            }
+            Item {
+                visible: root.hasNoProofRecords
+                Layout.fillWidth: true
             }
             Button {
                 text: qsTr("关闭")
