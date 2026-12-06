@@ -1039,7 +1039,7 @@ mod tests {
         backend.current_has_data_root = true;
         // 不设置 selected_project_id，模拟首次安装/新设备恢复
         backend.selected_project_id = None;
-        let result = backend.save_sync_config(crate::backend::sync_backend::SyncProfileDraft {
+        let result = backend.save_sync_config(sync_backend::SyncProfileDraft {
             url: "https://github.com/test/repo.git".to_string(),
             branch: "main".to_string(),
             username: String::new(),

@@ -13,6 +13,8 @@
 
 ## 自动同步调度
 
+同步配置和工作区切换的 Rust 回归测试在 [app_backend.rs](app_backend.rs) 的测试模块中，可用 `cargo test -p sujian-linux-qt --lib backend::app_backend::tests` 定向运行。
+
 [main.qml](../../qml/main.qml) 的定时器每 30 秒唤醒一次；工作区首次打开和窗口从最小化或隐藏恢复可另发起检查。`auto_sync_due` 与 `start_auto_sync` 共用 [sync_operations.rs](sync_operations.rs) 的配置、工作区、凭据和单任务门禁，启动前再核对一次。定时触发遵守持久化间隔（至少 60 秒）；首次打开和交接只按对应条件绕过间隔，不绕过其他门禁。已有任务占用时，交接请求可在任务结束后重试，手动请求优先。
 
 Core 账本无待上传变更且当前不在写作会话时，QML 可跳过写作区保存屏障，直接发起远端 HEAD/版本检查；若发现远端变化，后续仍由 Core 的正常同步处理。其他情况须等待 `preSyncBarrier` 完成正文、最近编辑和设置的保存，再把自动触发交给同一个同步入口。屏障失败不启动同步。当前操作身份、取消和结果仍由 [sync_backend.rs](sync_backend.rs) 与 Core 同步服务管理；新增触发条件应复用这条路径。[Core 同步规则](../../../../core/writer_core/src/sync/README.md)
