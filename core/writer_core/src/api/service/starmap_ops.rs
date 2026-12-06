@@ -1857,6 +1857,11 @@ impl WriterCoreApi {
     ) -> ApiResult<crate::api::types::StarMapMetaDto> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        // 原样确认不修改元数据，不进入贡献/历史事务。
+        let before_meta = self.core_read().get_starmap(starmap_id)?;
+        if before_meta.title == new_title {
+            return Ok(before_meta.into());
+        }
         let mut contribution_txn = StarmapStoreTransaction::from_transaction(
             self,
             self.begin_starmap_contribution_transaction()?,
@@ -1870,7 +1875,6 @@ impl WriterCoreApi {
             .join(format!("{}.meta.json", starmap_id))])?;
         self.register_starmap_history_journal(&mut contribution_txn, &history_token)?;
         //   用 _with_changes 版本记录本地历史。
-        let before_meta = self.core_write().get_starmap(starmap_id)?;
         let before_graph = self.get_starmap_graph_snapshot(starmap_id)?;
         let roots_before = crate::starmap::load_index(&self.app_data_root)?.root_starmap_ids;
         self.register_starmap_batch_snapshot(

@@ -447,7 +447,7 @@ export struct StatsScreen {
     let endInitial: Date = this.initialPickerDate(startText)
     if (this.customEndDate.length > 0) {
       const parsedEnd: Date | null = parseIsoDate(this.customEndDate)
-      if (parsedEnd !== null) {
+      if (parsedEnd !== null && parsedEnd.getTime() >= endInitial.getTime()) {
         endInitial = parsedEnd
       }
     }
@@ -455,6 +455,10 @@ export struct StatsScreen {
       selected: endInitial,
       onDateAccept: (endValue: Date): void => {
         const endText: string = formatIsoDate(endValue)
+        if (endText < startText) {
+          uiContext.getPromptAction().showToast({ message: '结束日期不能早于开始日期' })
+          return
+        }
         this.customStartDate = startText
         this.customEndDate = endText
         this.selectedPeriod = STATS_PRESET_CUSTOM
