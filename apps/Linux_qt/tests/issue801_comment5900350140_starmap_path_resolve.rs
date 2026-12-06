@@ -154,8 +154,8 @@ fn backend_resolve_starmap_path_rejects_broken_path() {
 
 /// 3. #929 取代 #822：Canvas 持有 Core 导航路由身份（rootStarmapId + 完整
 ///    segments），通过 backend resolve_starmap_navigation 解析出当前活动画布
-///    currentStarmapId；解析失败清空 currentStarmapId 并报错，
-///    不回退到任何裸 targetStarmapId。
+///    currentStarmapId；深层解析失败时清空当前画布并报错。
+///    只有不含路径段的根路由可以继续使用自己的根 ID。
 #[test]
 fn canvas_resolves_active_layer_from_root_plus_segments() {
     let src = strip_line_comments(&read_src(CANVAS));
@@ -163,7 +163,7 @@ fn canvas_resolves_active_layer_from_root_plus_segments() {
         src.contains("property var currentRoute: ({ rootStarmapId: \"\", segments: [] })"),
         "Canvas 必须持有 Core 导航路由身份（rootStarmapId + 完整 segments），实际源码缺少"
     );
-    let func = function_window(&src, "function applyRoute(route)", 1600);
+    let func = function_window(&src, "function applyRoute(", 1600);
     assert!(
         func.contains("starmapBackendRef.resolve_starmap_navigation("),
         "当前活动画布身份必须由 backend resolve_starmap_navigation 解析，实际窗口:\n{func}"
@@ -173,8 +173,9 @@ fn canvas_resolves_active_layer_from_root_plus_segments() {
         "解析结果必须读 currentStarmapId，实际窗口:\n{func}"
     );
     assert!(
-        func.contains("currentStarmapId = \"\""),
-        "解析失败必须清空 currentStarmapId 让子层停止加载，实际窗口:\n{func}"
+        func.contains("reportRouteResolutionFailure(res)")
+            && func.contains("normalized.segments.length === 0 ? normalized.rootStarmapId : \"\""),
+        "解析失败必须报错，只有根层可以继续使用自己的根 ID，实际窗口:\n{func}"
     );
     assert!(
         !func.contains("targetStarmapId"),
@@ -217,14 +218,16 @@ fn layer_starmap_id_only_comes_from_resolution() {
         !controller.contains("targetStarmapId"),
         "本层 GraphController 不得绑裸 targetStarmapId，实际窗口:\n{controller}"
     );
-    let reload = function_window(&active, "function reloadActiveGraph()", 400);
+    let reload = function_window(&active, "function reloadActiveGraph(", 400);
     assert!(
-        reload.contains("graphController.loadGraph()"),
+        reload.find("graphController.starmapId = scene.starmapId")
+            .zip(reload.find("graphController.loadGraph("))
+            .is_some_and(|(set_id, load)| set_id < load),
         "解析出当前画布后才加载本画布图，实际窗口:\n{reload}"
     );
     let changed = function_window(&active, "onStarmapIdChanged:", 200);
     assert!(
-        changed.contains("reloadActiveGraph()"),
+        changed.contains("Qt.callLater(reloadActiveGraph)"),
         "活动画布身份变化必须重新加载图，实际窗口:\n{changed}"
     );
 }
@@ -259,13 +262,14 @@ fn resolution_wired_on_load_and_on_every_identity_change() {
 
     let workspace = strip_line_comments(&read_src(WORKSPACE));
     assert!(
-        !workspace.contains("enterChildStarmap")
-            && !workspace.contains("returnToParentStarmap")
-            && !workspace.contains("currentStarmapId"),
-        "Workspace 不得再有下钻/返回导航栈，活动画布身份归 Canvas"
+        workspace.contains("readonly property string activeStarmapId: canvas.currentStarmapId")
+            && !workspace.contains("enterChildStarmap")
+            && !workspace.contains("returnToParentStarmap"),
+        "Workspace 只能读取 Canvas 的活动画布身份，不维护自己的下钻/返回栈"
     );
+    let back = function_window(&workspace, "function navigateBack()", 700);
     assert!(
-        workspace.contains("canvas.focusParentScene()") && workspace.contains("canvas.focusIsRoot"),
+        back.contains("canvas.focusParentScene()") && back.contains("canvas.focusIsRoot"),
         "Workspace 返回按钮必须按 Canvas 的 Core 导航路由状态分流，实际源码缺少"
     );
 }
@@ -303,10 +307,11 @@ fn root_canvas_passes_external_starmap_id_as_route_root() {
     );
 
     let active = strip_line_comments(&read_src(ACTIVE_SCENE));
+    let changed = function_window(&active, "onScenePathKeyChanged:", 260);
     assert!(
-        active.contains("function reloadActiveGraph()")
-            && active.contains("graphController.loadGraph()"),
-        "活动画布必须用解析结果驱动本画布 GraphController 加载"
+        changed.contains("graphController.pathKey = scene.scenePathKey")
+            && changed.contains("Qt.callLater(reloadActiveGraph)"),
+        "同一张子图从不同入口进入时也要按精确路径刷新"
     );
 }
 
@@ -316,13 +321,13 @@ fn linux_backend_exposes_path_resolution_entry() {
     let qt_backend = flatten_whitespace(&strip_line_comments(&read_src(QT_BACKEND)));
     assert!(
         qt_backend.contains(
-            "resolve_starmap_path_json: qt_method!(fn(&self, root_starmap_id: QString, segments_json: QString) -> QString)"
+            "#[qinvokable] fn resolve_starmap_path_json(&self, root_starmap_id: QString, segments_json: QString) -> QString;"
         ),
         "StarMapBackend 必须暴露 resolve_starmap_path_json Qt 方法"
     );
     assert!(
         qt_backend.contains(
-            "resolve_starmap_path: qt_method!(fn(&self, root_starmap_id: QString, segments_json: QString) -> QJsonObject)"
+            "#[qinvokable] fn resolve_starmap_path(&self, root_starmap_id: QString, segments_json: QString) -> QString;"
         ),
         "StarMapBackend 必须暴露 resolve_starmap_path Qt 方法"
     );
