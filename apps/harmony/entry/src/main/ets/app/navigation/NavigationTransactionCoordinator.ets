@@ -11,6 +11,7 @@
 // - getNavPathStack() 返回当前活动栈（兼容）
 
 import { ContinuationPayload, continuationTabIndex } from '../../platform/continuity/ContinuationPayload'
+import { Routes, WritingRouteParams } from './Routes'
 
 // Issue #629 评论14 第2项：导航意图类型。
 // 区分 Pop / ClearAndRebuild / ReplacePath，相同 intent + 相同目标可复用同一 task；
@@ -40,6 +41,7 @@ interface NavigationTaskEntry {
   // Issue #1054：本次导航的来源栈及实际会被移除的路由。
   // 守卫按 removedRoutes 匹配 owner，而不是对所有导航无条件执行。
   sourceStack: NavPathStack | null
+  sourceWritingKey: string
   removedRoutes: string[]
   task: Promise<boolean>
   resolve: (v: boolean) => void
@@ -51,6 +53,7 @@ interface NavigationTaskEntry {
 interface ActiveNavigationTask {
   intent: NavigationIntent
   sourceStack: NavPathStack | null
+  sourceWritingKey: string
   task: Promise<boolean>
 }
 
@@ -266,16 +269,20 @@ export class NavigationTransactionCoordinator {
     removedRoutes: string[],
     execute: () => boolean | void
   ): Promise<boolean> {
+    // 写作页可在相同路由名下切章，仍须绑定到发起操作的章节。
+    const sourceWritingKey: string = sourceStack !== null && removedRoutes[0] === Routes.Writing &&
+      (intent.kind === 'Pop' || intent.kind === 'ReplacePath') ? this.writingRouteKey(sourceStack) : ''
     // Issue #629 评论14 第2项：去重同时检查 pendingTasks + activeTask。
     // 正在执行的任务不能从"可去重集合"里消失，否则 shift() 后新请求查不到它会再入队导致 double pop。
     // Issue #1054：去重键还必须包含实际来源栈；不同 Tab 的 pop 不能共用一笔任务。
     for (const entry of this.pendingTasks) {
-      if (entry.intent.dedupeKey === intent.dedupeKey && entry.sourceStack === sourceStack) {
+      if (entry.intent.dedupeKey === intent.dedupeKey && entry.sourceStack === sourceStack &&
+          entry.sourceWritingKey === sourceWritingKey) {
         return entry.task
       }
     }
     if (this.activeTask !== null && this.activeTask.intent.dedupeKey === intent.dedupeKey &&
-        this.activeTask.sourceStack === sourceStack) {
+        this.activeTask.sourceStack === sourceStack && this.activeTask.sourceWritingKey === sourceWritingKey) {
       return this.activeTask.task
     }
 
@@ -288,6 +295,7 @@ export class NavigationTransactionCoordinator {
     const taskEntry: NavigationTaskEntry = {
       intent,
       sourceStack,
+      sourceWritingKey,
       removedRoutes,
       task,
       resolve: resolveTask!,
@@ -317,6 +325,12 @@ export class NavigationTransactionCoordinator {
     return names.length > 0 ? names[names.length - 1] : ''
   }
 
+  private writingRouteKey(stack: NavPathStack): string {
+    const params = stack.getParamByName(Routes.Writing) as WritingRouteParams[]
+    const target = params && params.length > 0 ? params[params.length - 1] : undefined
+    return target ? JSON.stringify([target.projectId, target.volumeId ?? '', target.chapterId ?? '']) : '[]'
+  }
+
   // Issue #1054：出队时重新读取来源栈校验意图，避免等待期间栈已被其它事务改变。
   // 返回 null 表示意图已失效，调用方必须 resolve(false)，不能弹错页面。
   private verifyNavigationEntry(entry: NavigationTaskEntry): string[] | null {
@@ -341,6 +355,9 @@ export class NavigationTransactionCoordinator {
       // Pop/ReplacePath 的目标页面在等待期间已变化：拒绝本次执行。
       return null
     }
+    if (entry.sourceWritingKey.length > 0 && this.writingRouteKey(entry.sourceStack) !== entry.sourceWritingKey) {
+      return null
+    }
     return [topRoute]
   }
 
@@ -357,6 +374,7 @@ export class NavigationTransactionCoordinator {
       const active: ActiveNavigationTask = {
         intent: entry.intent,
         sourceStack: entry.sourceStack,
+        sourceWritingKey: entry.sourceWritingKey,
         task: entry.task
       }
       this.activeTask = active
