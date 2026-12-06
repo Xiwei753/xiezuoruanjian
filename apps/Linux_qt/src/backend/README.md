@@ -7,6 +7,10 @@
 - [project_backend.rs](project_backend.rs)、[annotation_backend.rs](annotation_backend.rs)、[starmap_backend.rs](starmap_backend.rs) 将 QML 的标量或 JSON 请求转换成 Core API 入参；返回使用调用方约定的 DTO/envelope。[starmap_library_model.rs](starmap_library_model.rs)、[starmap_tree_model.rs](starmap_tree_model.rs) 向视图提供 Qt 模型。错误消息/UI 翻译键从 [message_key_mapper.rs](message_key_mapper.rs) 接入。
 - 以 [search_backend.rs](search_backend.rs) 为例，GUI 分配 request ID，通过 channel 把查询发给拥有索引的 worker，返回相同 ID；`qt_thread().queue` 将结果送回对象线程发信号。QObject 销毁后投递可以失败。同步、Agent 运行与统计写入分别在对应域管理作业及生命周期。新增异步操作时保留请求身份，QML 只更新对应的结果或模型。[CXX-Qt 0.10.0 CxxQtThread](https://docs.rs/cxx-qt/0.10.0/cxx_qt/struct.CxxQtThread.html) · [Qt 线程归属](https://doc.qt.io/qt-6.10/qobject.html#thread-affinity)
 
+## 星图目录刷新
+
+同一根星图的目录在元信息与根图内容均可读后才替换。暂时读取失败时保留已有行与展开状态并通知界面；换根则先清空旧目录，避免串图。真正的空星图仍可正常加载。
+
 ## 自动同步调度
 
 [main.qml](../../qml/main.qml) 的定时器每 30 秒唤醒一次；工作区首次打开和窗口从最小化或隐藏恢复可另发起检查。`auto_sync_due` 与 `start_auto_sync` 共用 [sync_operations.rs](sync_operations.rs) 的配置、工作区、凭据和单任务门禁，启动前再核对一次。定时触发遵守持久化间隔（至少 60 秒）；首次打开和交接只按对应条件绕过间隔，不绕过其他门禁。已有任务占用时，交接请求可在任务结束后重试，手动请求优先。

@@ -309,10 +309,7 @@ impl StarmapTreeModelRust {
         self.state.borrow().index_by_route.get(key).copied()
     }
 
-    /// 准确的三态判断。未探测时读取一次真实 graph，只缓存“有/无子项”，
-    /// 不插入子行；子行仍在用户展开时懒加载。普通节点永远不可展开。
-    /// 重新读取当前根星图。成功才替换整棵树；同一根读取失败保留现有树并把
-    /// 错误抛给 `load_failed`，避免一次读取失败就把目录清空。
+    /// 根元信息和根 graph 都可读时才替换目录；同一根的失败保留旧树。
     fn refresh_internal(&self) -> Result<(), String> {
         let root_id = self.state.borrow().root_starmap_id.clone();
         if root_id.is_empty() {
@@ -323,20 +320,21 @@ impl StarmapTreeModelRust {
         let data = Self::envelope_data(&raw).ok_or_else(|| Self::envelope_error_message(&raw))?;
         let meta: StarMapMetaDto =
             serde_json::from_value(data).map_err(|error| format!("星图元信息解析失败：{error}"))?;
-        self.reset_tree(Some(meta));
 
-        // 打开当前根星图后直接展开根行并插入真实子项；普通节点也在这时
-        // 出现在左栏，而不是等到用户先点一次展开箭头。
-        let root_key = self
-            .state
-            .borrow()
-            .rows
-            .first()
-            .map(TreeRow::route_key)
-            .unwrap_or_default();
-        if !root_key.is_empty() {
-            self.ensure_children_loaded_internal(&root_key);
+        // 在新目录里预装根子项，读取失败时仍保留原来的行、展开状态与路由索引。
+        let root_key = route_key(&meta.starmap_id, &[]);
+        let next = Self {
+            app: self.app.clone(),
+            state: RefCell::new(TreeState {
+                root_starmap_id: root_id,
+                ..TreeState::default()
+            }),
+        };
+        next.reset_tree(Some(meta));
+        if !next.ensure_children_loaded_internal(&root_key) {
+            return Err("星图读取失败".to_string());
         }
+        self.state.replace(next.state.into_inner());
         Ok(())
     }
 
@@ -686,5 +684,108 @@ impl qobject::StarmapTreeModel {
     fn set_expanded(self: &Self, route_key: &QString, expanded: bool) {
         let key: String = route_key.into();
         self.rust().set_expanded(&key, expanded);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn root_graph_refresh_failure_retains_directory_until_retry_succeeds() {
+        let workspace = tempfile::tempdir().expect("test workspace");
+        let app = AppRef::default();
+        let opened = app
+            .with_app_mut(|backend| {
+                backend.open_data_root_for_tests(workspace.path().to_str().expect("UTF-8 path"))
+            })
+            .expect("open app workspace");
+        assert!(StarmapTreeModelRust::envelope_data(&opened.to_string()).is_some(), "{opened}");
+        let core = app
+            .with_app(|backend| backend.core_api())
+            .expect("access app")
+            .expect("open Core");
+        let root = core
+            .create_starmap("Directory", "", None)
+            .expect("root map");
+        let other = core
+            .create_starmap("Other", "", None)
+            .expect("another map");
+        let first_node = crate::starmap_bridge::create_starmap_node(
+            &core,
+            &root.starmap_id,
+            "First",
+            "Note",
+            0.0,
+            0.0,
+        );
+        assert!(
+            StarmapTreeModelRust::envelope_data(&first_node).is_some(),
+            "{first_node}"
+        );
+
+        let mut model = StarmapTreeModelRust {
+            app,
+            state: RefCell::default(),
+        };
+        model.set_root_starmap_id(&root.starmap_id);
+        model.refresh().expect("initial directory");
+        let key = route_key(&root.starmap_id, &[]);
+        model.set_expanded(&key, true);
+        let before = model.visible_rows_json();
+        let expanded = model.expanded_keys_json();
+        let rows: Vec<Value> = serde_json::from_str(&before).expect("rows");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1]["title"], "First");
+
+        // 只在合成工作区注入锁文件打开失败：元信息仍可读，读取 graph 会失败。
+        let lock = workspace.path().join("workspace.write.lock");
+        std::fs::remove_file(&lock).expect("remove idle test lock");
+        std::fs::create_dir(&lock).expect("inject lock open failure");
+        assert!(core.get_starmap(&root.starmap_id).is_ok());
+        assert!(core.get_starmap_graph(&root.starmap_id).is_err());
+        let failed = model.refresh();
+        assert_eq!(
+            model.visible_rows_json(),
+            before,
+            "failed refresh erased the directory"
+        );
+        assert_eq!(model.expanded_keys_json(), expanded);
+        assert!(failed.is_err());
+
+        std::fs::remove_dir(&lock).expect("restore test lock");
+        let second_node = crate::starmap_bridge::create_starmap_node(
+            &core,
+            &root.starmap_id,
+            "Second",
+            "Note",
+            10.0,
+            0.0,
+        );
+        assert!(
+            StarmapTreeModelRust::envelope_data(&second_node).is_some(),
+            "{second_node}"
+        );
+        model.refresh().expect("same root is readable after retry");
+        model.set_expanded(&key, true);
+        let rows: Vec<Value> = serde_json::from_str(&model.visible_rows_json()).expect("rows");
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().any(|row| row["title"] == "Second"));
+
+        // 换根后不能显示前一个星图；真实空图也不应被当成读取失败。
+        std::fs::remove_file(&lock).expect("remove idle test lock");
+        std::fs::create_dir(&lock).expect("inject lock open failure");
+        model.set_root_starmap_id(&other.starmap_id);
+        assert!(model.refresh().is_err());
+        assert_eq!(model.visible_rows_json(), "[]");
+        std::fs::remove_dir(lock).expect("restore test lock");
+        model.refresh().expect("empty map is readable after retry");
+        let rows: Vec<Value> = serde_json::from_str(&model.visible_rows_json()).expect("rows");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["title"], "Other");
+        assert_eq!(rows[0]["hasChildren"], false);
     }
 }
