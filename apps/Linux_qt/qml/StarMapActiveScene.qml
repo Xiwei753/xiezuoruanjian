@@ -44,6 +44,9 @@ Item {
     id: scene
 
     required property var dt
+    // 与正文 QFont::setPixelSize 使用相同的逻辑像素与取整口径；不跟随画布缩放。
+    property real editorFontPixelSize: 16
+    readonly property int _nodeEditFontPixelSize: Math.max(8, Math.floor(editorFontPixelSize))
     required property color canvasBackgroundColor
     property real interactiveWidth: width
     // 当前活动画布 ID：由 Canvas 用 Core 导航路由解析后传入，QML 不自己猜目标 ID。
@@ -2311,7 +2314,7 @@ Item {
             width: parent.width - 20
             height: editOverlay._titleHeight
             color: scene._textPrimary
-            font.pixelSize: 16
+            font.pixelSize: scene._nodeEditFontPixelSize
             font.weight: Font.DemiBold
             activeFocusOnPress: true
             selectByMouse: true
@@ -2412,7 +2415,7 @@ Item {
                 visible: bodyEdit.text.length === 0
                 text: qsTr("输入节点内容")
                 color: scene._textMuted
-                font.pixelSize: 13
+                font.pixelSize: scene._nodeEditFontPixelSize
                 enabled: false
             }
 
@@ -2432,7 +2435,7 @@ Item {
                 width: bodyFlick.width
                 height: Math.max(bodyFlick.height, contentHeight)
                 color: scene._textPrimary
-                font.pixelSize: 13
+                font.pixelSize: scene._nodeEditFontPixelSize
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
                 activeFocusOnPress: true

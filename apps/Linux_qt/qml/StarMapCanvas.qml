@@ -52,6 +52,7 @@ Item {
     // 根星图 ID：整条导航路由的起点（Core 的 rootStarmapId）。
     property string starmapId: ""
     required property var dt
+    property real editorFontPixelSize: 16
     required property color canvasBackgroundColor
     // 浮动工具覆盖的右侧只影响交互边界，不改变画布、镜头或渲染宽度。
     property real interactiveWidth: width
@@ -2145,6 +2146,7 @@ Item {
             interactiveWidth: canvasArea.interactiveWidth
             // Issue #987：编辑器的视觉父级送到 Router 之上；草稿与编辑会话仍只属于本 Scene。
             editOverlayHost: nodeEditOverlayHost
+            editorFontPixelSize: canvasArea.editorFontPixelSize
             viewportTransitionActive: viewportMotion.active
             zoomLevel: canvasArea.zoomLevel
             panX: canvasArea.panX
