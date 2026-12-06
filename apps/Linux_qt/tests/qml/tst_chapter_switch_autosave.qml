@@ -90,6 +90,34 @@ Item {
             compare(replies, ["CHAPTER_VERSION_CONFLICT", "CHAPTER_VERSION_CONFLICT"])
         }
 
+        function test_shared_save_barriers_wait_for_one_durable_result() {
+            const edit = snap(9, "snap")
+            const first = ctl.enqueueChapterSaveSnapshot(edit, "autosave_queue")
+            const replies = []
+            for (const label of ["closing", "sync"])
+                compare(ctl.enqueueChapterSaveSnapshot(edit, "flush_before_sync",
+                            value => replies.push(label + ":" + value.status)), first)
+            compare(backend.calls, 1)
+            verify(!ctl.consumeChapterSaveReceipt(first, {status: "pending"}))
+            compare(replies, [])
+            verify(ctl.consumeChapterSaveReceipt(first, {status: "ok"}))
+            verify(!ctl.consumeChapterSaveReceipt(first, {status: "ok"}))
+            compare(replies, ["closing:ok", "sync:ok"])
+        }
+        function test_save_barrier_does_not_skip_distinct_edits_or_real_conflict() {
+            const replies = []
+            const first = ctl.enqueueChapterSaveSnapshot(snap(9, "old"), "autosave_queue")
+            const latest = snap(10, "new")
+            const next = ctl.enqueueChapterSaveSnapshot(latest, "flush_before_sync",
+                value => replies.push(value.errorCode))
+            verify(next !== first)
+            compare(ctl.enqueueChapterSaveSnapshot(latest, "flush_before_sync",
+                value => replies.push(value.errorCode)), next)
+            compare(backend.calls, 2)
+            verify(ctl.consumeChapterSaveReceipt(next, {status:"error", errorCode:"CHAPTER_VERSION_CONFLICT"}))
+            compare(replies, ["CHAPTER_VERSION_CONFLICT", "CHAPTER_VERSION_CONFLICT"])
+        }
+
         function test_distinct_uses_own_write_data() {
             return [{tag:"new facts", rev:10, hash:"snap", base:3},
                     {tag:"different digest", rev:9, hash:"other", base:3},

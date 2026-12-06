@@ -2618,13 +2618,15 @@ QtObject {
         if (!snapshot || snapshot.ok !== true) return 0;
         var plainText = snapshot.text;
         var allowEmptyOverwrite = plainText.length === 0 && explicitEmptySavePending;
-        if (reason === "chapter_switch" || reason === "save_current_chapter") {
-            // 同一快照可能已落盘，只是 GUI 尚未消费回执。切章与显式保存
-            // 一起等待该回执，避免用旧 base 重复提交。
+        if (reason === "chapter_switch" || reason === "save_current_chapter"
+                || reason === "flush_before_sync") {
+            // 同一快照可能已落盘，只是 GUI 尚未消费回执。切章、显式保存
+            // 和关窗/同步前的保存屏障都等这一笔，避免用旧 base 重复提交。
             const id = pendingChapterSaveIds[pendingChapterSaveIds.length - 1];
             const pending = pendingChapterSaves[id];
             if (pending && !pending.timedOutNotified
-                    && (pending.reason === "autosave_queue" || pending.reason === "save_current_chapter")
+                    && (pending.reason === "autosave_queue" || pending.reason === "save_current_chapter"
+                        || pending.reason === "flush_before_sync")
                     && pending.session === chapterSaveSession
                     && pending.projectId === projectId && pending.volumeId === volumeId
                     && pending.chapterId === chapterId
