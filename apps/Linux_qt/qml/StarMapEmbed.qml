@@ -107,6 +107,7 @@ Item {
             dt: root.dt
             snapshot: root.previewSnapshot
             internalEdges: root.previewInternalEdges
+            starmapBackendRef: root.starmapBackendRef
             detailReveal: root.revealActive ? root.revealProgress : 1
         }
     }

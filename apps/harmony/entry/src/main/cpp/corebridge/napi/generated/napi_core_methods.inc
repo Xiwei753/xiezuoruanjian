@@ -1997,6 +1997,21 @@ static napi_value Napi_nativeResolveVolumeLocation(napi_env env, napi_callback_i
     return ReturnJsonString(env, writer_core_resolve_volume_location(arg0.get()));
 }
 
+// nativeRouteStarMapEdges ← writer_core_route_starmap_edges（同步）
+static napi_value Napi_nativeRouteStarMapEdges(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    NapiStringArg arg0;
+    if (!napi_arg_get_string(env, argv[0], arg0.out())) {
+        return napi_arg_invalid_result(env);
+    }
+
+    return ReturnJsonString(env, writer_core_route_starmap_edges(arg0.get()));
+}
+
 // nativeSaveAppSyncState ← writer_core_save_app_sync_state（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
 namespace {
 struct NapiPack_nativeSaveAppSyncState {

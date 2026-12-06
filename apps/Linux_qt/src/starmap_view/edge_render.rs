@@ -1,7 +1,7 @@
 //! # 星图边渲染计算（Linux 平台端）
 //!
 //! 根据节点位置和边参数计算箭头、偏移、标签位置等渲染几何。
-//! 双向边自动偏移以避免重叠。所有坐标为星图文档坐标。
+//! 可见锚点由 Qt 布局解析；分组和路径由 Core 的共享纯几何计算。
 //!
 //! Core 已在「星图 Core 最终收口」中移出显示层职责，本文件随算法一同归到 Linux 平台端。
 
@@ -9,13 +9,14 @@ use serde::{Deserialize, Serialize};
 
 
 use super::layout_types::{StarMapEmbedSceneRect, StarMapLayout};
+use std::collections::BTreeMap;
+use writer_core::starmap::edge_routing::{self, Anchor, Edge, Point, RouteInput, Shape};
 use writer_core::starmap::types::reference::StarMapTargetPath;
 use writer_core::starmap::types::StarMapGraph;
 
 #[cfg(test)]
 use super::hittest::{point_in_triangle, point_to_segment_distance};
 
-const DEFAULT_BIDIRECTIONAL_OFFSET: f64 = 12.0;
 const DEFAULT_ARROW_LENGTH: f64 = 10.0;
 /// 边命中容差（屏幕像素）。线宽与箭头尺寸同样按屏幕像素定义，
 /// 命中与显示必须使用同一组常量。
@@ -95,20 +96,46 @@ pub struct EdgeRender {
     pub label_y: f64,
     pub label: Option<String>,
     pub has_bidirectional: bool,
+    #[serde(default)]
+    pub points: Vec<PathPoint>,
+    #[serde(default)]
+    pub from_anchor_id: String,
+    #[serde(default)]
+    pub to_anchor_id: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct PathPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl EdgeRender {
+    pub fn segments(&self) -> impl DoubleEndedIterator<Item = (PathPoint, PathPoint)> + '_ {
+        let legacy = (self.points.len() < 2).then_some((
+            PathPoint { x: self.start_x, y: self.start_y },
+            PathPoint { x: self.end_x, y: self.end_y },
+        ));
+        self.points.windows(2).map(|p| (p[0], p[1])).chain(legacy)
+    }
+
+    pub fn end_tangent(&self) -> Option<(f64, f64)> {
+        self.segments().rev().find_map(|(a, b)| {
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let len = dx.hypot(dy);
+            (len.is_finite() && len > 1e-12).then(|| (dx / len, dy / len))
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EdgeRenderParams {
-    #[serde(default = "default_bidirectional_offset")]
-    pub bidirectional_offset: f64,
     #[serde(default = "default_arrow_length")]
     pub arrow_length: f64,
 }
 
-fn default_bidirectional_offset() -> f64 {
-    DEFAULT_BIDIRECTIONAL_OFFSET
-}
 fn default_arrow_length() -> f64 {
     DEFAULT_ARROW_LENGTH
 }
@@ -116,7 +143,6 @@ fn default_arrow_length() -> f64 {
 impl Default for EdgeRenderParams {
     fn default() -> Self {
         Self {
-            bidirectional_offset: DEFAULT_BIDIRECTIONAL_OFFSET,
             arrow_length: DEFAULT_ARROW_LENGTH,
         }
     }
@@ -394,8 +420,45 @@ struct ResolvedEdge {
     id: String,
     from: EndpointShape,
     to: EndpointShape,
+    from_id: String,
+    to_id: String,
     label: Option<String>,
 }
+
+/// 路径后续段不可见。旧 Portal 的本地端点和穿越端点都按同一个实例分组。
+fn visible_anchor_id(path: &StarMapTargetPath, graph: &StarMapGraph) -> String {
+    use writer_core::starmap::semantic::StarMapTargetDetail;
+    use writer_core::starmap::types::reference::StarMapPathSegment;
+    match path.segments.first() {
+        Some(StarMapPathSegment::EnterEmbed { instance_id }) => format!("embed:{instance_id}"),
+        Some(StarMapPathSegment::EnterPortal { node_id }) => {
+            format!("embed:legacy-portal:{node_id}")
+        }
+        None => match &path.target {
+            StarMapTargetDetail::Node { node_id } | StarMapTargetDetail::Anchor { node_id, .. } => {
+                if graph.nodes.iter().any(|n| n.id == *node_id && n.portal.is_some()) {
+                    format!("embed:legacy-portal:{node_id}")
+                } else {
+                    format!("node:{node_id}")
+                }
+            }
+            _ => unreachable!("anchor identity requested only for a resolved endpoint"),
+        },
+    }
+}
+
+fn routing_anchor(id: String, shape: EndpointShape) -> Anchor {
+    let (x, y) = shape.center();
+    Anchor {
+        id,
+        center: Point { x, y },
+        half_width: shape.width / 2.0,
+        half_height: shape.height / 2.0,
+        shape: if shape.is_embed { Shape::Circle } else { Shape::Rect },
+    }
+}
+
+pub type LabelMetrics = BTreeMap<String, [f64; 2]>;
 
 /// 基于路径锚点解析的边渲染批计算。
 ///
@@ -408,6 +471,17 @@ pub fn compute_edge_renders_from_paths(
     layout: &StarMapLayout,
     embed_rects: &[StarMapEmbedSceneRect],
     params: &EdgeRenderParams,
+) -> EdgeRenderBatch {
+    compute_measured_edge_renders(edges, graph, layout, embed_rects, params, &LabelMetrics::new())
+}
+
+pub fn compute_measured_edge_renders(
+    edges: &[writer_core::starmap::types::StarMapEdge],
+    graph: &StarMapGraph,
+    layout: &StarMapLayout,
+    embed_rects: &[StarMapEmbedSceneRect],
+    params: &EdgeRenderParams,
+    labels: &LabelMetrics,
 ) -> EdgeRenderBatch {
     let mut renders = Vec::new();
     let mut diagnostics = Vec::new();
@@ -445,13 +519,40 @@ pub fn compute_edge_renders_from_paths(
         };
         resolved_edges.push(ResolvedEdge {
             id: edge.id.clone(),
+            from_id: visible_anchor_id(&edge.from, graph),
+            to_id: visible_anchor_id(&edge.to, graph),
             from,
             to,
             label: edge.label.clone(),
         });
     }
 
-    compute_renders_from_resolved(&resolved_edges, params, &mut renders, &mut diagnostics);
+    let mut by_id = BTreeMap::new();
+    let portal_ids: std::collections::BTreeSet<_> = graph.nodes.iter()
+        .filter(|node| node.portal.is_some()).map(|node| node.id.as_str()).collect();
+    for n in &layout.nodes {
+        let id = format!("node:{}", n.node_id);
+        if portal_ids.contains(n.node_id.as_str()) {
+            continue; // 旧 Portal 的布局副本与归一 Embed 是同一个障碍
+        }
+        by_id.insert(id.clone(), routing_anchor(id, EndpointShape {
+            x: f64::from(n.x), y: f64::from(n.y),
+            width: f64::from(n.width), height: f64::from(n.height), is_embed: false,
+        }));
+    }
+    for e in embed_rects {
+        let id = format!("embed:{}", e.instance_id);
+        by_id.insert(id.clone(), routing_anchor(id, EndpointShape {
+            x: f64::from(e.x), y: f64::from(e.y),
+            width: f64::from(e.width), height: f64::from(e.height), is_embed: true,
+        }));
+    }
+    for edge in &resolved_edges {
+        for (id, shape) in [(&edge.from_id, edge.from), (&edge.to_id, edge.to)] {
+            by_id.entry(id.clone()).or_insert_with(|| routing_anchor(id.clone(), shape));
+        }
+    }
+    compute_renders_from_resolved(&resolved_edges, by_id.into_values().collect(), labels, params, &mut renders);
 
     EdgeRenderBatch {
         renders,
@@ -477,8 +578,29 @@ pub fn compute_prospective_edge_render(
     embed_rects: &[StarMapEmbedSceneRect],
     params: &EdgeRenderParams,
 ) -> Result<EdgeRender, EdgeAnchorDiagnostic> {
+    compute_prospective_batch(from_path, to_path, graph, layout, embed_rects, params, &LabelMetrics::new(), PROSPECTIVE_EDGE_ID)
+        .map(|batch| batch.candidate)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProspectiveBatch {
+    pub candidate: EdgeRender,
+    pub existing: Vec<EdgeRender>,
+}
+
+pub fn compute_prospective_batch(
+    from_path: &StarMapTargetPath,
+    to_path: &StarMapTargetPath,
+    graph: &StarMapGraph,
+    layout: &StarMapLayout,
+    embed_rects: &[StarMapEmbedSceneRect],
+    params: &EdgeRenderParams,
+    labels: &LabelMetrics,
+    reserved_id: &str,
+) -> Result<ProspectiveBatch, EdgeAnchorDiagnostic> {
     let candidate = writer_core::starmap::types::StarMapEdge {
-        id: PROSPECTIVE_EDGE_ID.to_string(),
+        id: reserved_id.to_string(),
         from: from_path.clone(),
         to: to_path.clone(),
         kind: writer_core::starmap::types::StarMapEdgeKind::RelatedTo,
@@ -490,19 +612,22 @@ pub fn compute_prospective_edge_render(
     let mut edges = graph.edges.clone();
     edges.push(candidate);
 
-    let mut batch = compute_edge_renders_from_paths(&edges, graph, layout, embed_rects, params);
+    let mut batch = compute_measured_edge_renders(&edges, graph, layout, embed_rects, params, labels);
     let index = batch
         .renders
         .iter()
-        .position(|r| r.edge_id == PROSPECTIVE_EDGE_ID);
+        .position(|r| r.edge_id == reserved_id);
     match index {
-        Some(i) => Ok(batch.renders.remove(i)),
+        Some(i) => {
+            let candidate = batch.renders.remove(i);
+            Ok(ProspectiveBatch { candidate, existing: batch.renders })
+        }
         None => Err(batch
             .diagnostics
             .into_iter()
-            .find(|d| d.edge_id == PROSPECTIVE_EDGE_ID)
+            .find(|d| d.edge_id == reserved_id)
             .unwrap_or(EdgeAnchorDiagnostic {
-                edge_id: PROSPECTIVE_EDGE_ID.to_string(),
+                edge_id: reserved_id.to_string(),
                 endpoint: "from".to_string(),
                 reason: EdgeAnchorDiagnosticReason::LocalNodeMissing,
             })),
@@ -512,99 +637,55 @@ pub fn compute_prospective_edge_render(
 /// 从已解析端点的边列表计算渲染几何。
 fn compute_renders_from_resolved(
     resolved_edges: &[ResolvedEdge],
+    anchors: Vec<Anchor>,
+    labels: &LabelMetrics,
     params: &EdgeRenderParams,
     renders: &mut Vec<EdgeRender>,
-    diagnostics: &mut Vec<EdgeAnchorDiagnostic>,
 ) {
-    // 双向边检测：基于端点中心坐标对匹配（而非 node_id），因为锚点解析后只有几何。
-    let bidirectional_set: std::collections::HashSet<(usize, usize)> = resolved_edges
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| {
-            resolved_edges.iter().enumerate().find_map(|(j, o)| {
-                if i != j
-                    && coords_eq(e.from.center(), o.to.center())
-                    && coords_eq(e.to.center(), o.from.center())
-                {
-                    Some((i, j))
-                } else {
-                    None
-                }
-            })
-        })
-        .collect();
-
-    for (i, edge) in resolved_edges.iter().enumerate() {
+    let by_id: BTreeMap<_, _> = resolved_edges.iter()
+        .map(|edge| (edge.id.as_str(), edge)).collect();
+    let pairs: std::collections::BTreeSet<_> = resolved_edges.iter()
+        .map(|edge| (edge.from_id.as_str(), edge.to_id.as_str())).collect();
+    let input = RouteInput {
+        anchors,
+        edges: resolved_edges.iter().map(|edge| {
+            let [label_width, label_height] = labels.get(&edge.id).copied().unwrap_or([0., 0.]);
+            Edge { id: edge.id.clone(), from: edge.from_id.clone(), to: edge.to_id.clone(),
+                   label_width, label_height }
+        }).collect(),
+    };
+    for route in edge_routing::route(&input) {
+        let Some(edge) = by_id.get(route.id.as_str()) else { continue };
+        let Some(start) = route.points.first() else { continue };
+        let Some(end) = route.points.last() else { continue };
         let (fx, fy) = edge.from.center();
         let (tx, ty) = edge.to.center();
-        let dx = tx - fx;
-        let dy = ty - fy;
-        let len = (dx * dx + dy * dy).sqrt();
-        if len < 1e-6 {
-            diagnostics.push(EdgeAnchorDiagnostic {
-                edge_id: edge.id.clone(),
-                endpoint: "from".to_string(),
-                reason: EdgeAnchorDiagnosticReason::LocalNodeMissing,
-            });
-            continue;
-        }
-
-        // 双向边的平行偏移：整条连线垂直平移，两端交点仍然落在各自形状边界上。
-        let has_bi = bidirectional_set.iter().any(|(a, b)| *a == i || *b == i);
-        let offset = if has_bi {
-            params.bidirectional_offset
-        } else {
-            0.0
-        };
-        let dir_x = dx / len;
-        let dir_y = dy / len;
-        let ox = if has_bi { -dir_y * offset } else { 0.0 };
-        let oy = if has_bi { dir_x * offset } else { 0.0 };
-
-        // 正式边端点 = 各自形状（Node 矩形 / Embed 圆周）与连线的真实边界交点。
-        // 不再用固定内缩常量猜边界：200 正圆 Embed 上固定内缩会扎进圆里。
-        let (sx, sy) = endpoint_boundary_point(&edge.from, (fx + ox, fy + oy), (dir_x, dir_y));
-        let (ex, ey) = endpoint_boundary_point(&edge.to, (tx + ox, ty + oy), (-dir_x, -dir_y));
-
-        // 箭头沿实际画出的线段方向（start → end）。
-        let adx = ex - sx;
-        let ady = ey - sy;
-        let angle = if adx * adx + ady * ady > 1e-12 {
-            ady.atan2(adx)
-        } else {
-            dy.atan2(dx)
-        };
+        let angle = route.points.windows(2).rev().find_map(|p| {
+            let dx = p[1].x - p[0].x;
+            let dy = p[1].y - p[0].y;
+            (dx.hypot(dy) > 1e-12).then(|| dy.atan2(dx))
+        }).unwrap_or(0.);
         let half_spread = std::f64::consts::PI / 6.0;
         let al = params.arrow_length;
-
         renders.push(EdgeRender {
             edge_id: edge.id.clone(),
-            from_cx: fx,
-            from_cy: fy,
-            to_cx: tx,
-            to_cy: ty,
-            start_x: sx,
-            start_y: sy,
-            end_x: ex,
-            end_y: ey,
-            offset_x: ox,
-            offset_y: oy,
-            arrow_tip_x: ex,
-            arrow_tip_y: ey,
-            arrow_left_x: ex - al * (angle - half_spread).cos(),
-            arrow_left_y: ey - al * (angle - half_spread).sin(),
-            arrow_right_x: ex - al * (angle + half_spread).cos(),
-            arrow_right_y: ey - al * (angle + half_spread).sin(),
-            label_x: (sx + ex) / 2.0,
-            label_y: (sy + ey) / 2.0,
+            from_cx: fx, from_cy: fy, to_cx: tx, to_cy: ty,
+            start_x: start.x, start_y: start.y, end_x: end.x, end_y: end.y,
+            offset_x: 0., offset_y: 0.,
+            arrow_tip_x: end.x, arrow_tip_y: end.y,
+            arrow_left_x: end.x - al * (angle - half_spread).cos(),
+            arrow_left_y: end.y - al * (angle - half_spread).sin(),
+            arrow_right_x: end.x - al * (angle + half_spread).cos(),
+            arrow_right_y: end.y - al * (angle + half_spread).sin(),
+            label_x: route.label.x, label_y: route.label.y,
             label: edge.label.clone(),
-            has_bidirectional: has_bi,
+            has_bidirectional: edge.from_id != edge.to_id
+                && pairs.contains(&(edge.to_id.as_str(), edge.from_id.as_str())),
+            points: route.points.iter().map(|p| PathPoint { x: p.x, y: p.y }).collect(),
+            from_anchor_id: edge.from_id.clone(),
+            to_anchor_id: edge.to_id.clone(),
         });
     }
-}
-
-fn coords_eq(a: (f64, f64), b: (f64, f64)) -> bool {
-    (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
 }
 
 pub fn hit_test_edge_renders(x: f32, y: f32, renders: &[EdgeRender]) -> Option<String> {
@@ -680,24 +761,15 @@ pub(super) fn hit_test_screen<'a>(
     let mut closest_id = None;
 
     for r in renders {
-        let sx0 = pan_x + r.start_x * zoom;
-        let sy0 = pan_y + r.start_y * zoom;
-        let sx1 = pan_x + r.end_x * zoom;
-        let sy1 = pan_y + r.end_y * zoom;
-        if ![sx0, sy0, sx1, sy1].iter().all(|value| value.is_finite()) {
-            continue;
-        }
-        let shaft = point_to_segment_distance_f64(x, y, sx0, sy0, sx1, sy1);
+        let shaft = r.segments().map(|(a, b)| point_to_segment_distance_f64(
+            x, y, pan_x + a.x * zoom, pan_y + a.y * zoom,
+            pan_x + b.x * zoom, pan_y + b.y * zoom,
+        )).fold(f64::MAX, f64::min);
 
         let tip_x = pan_x + r.arrow_tip_x * zoom;
         let tip_y = pan_y + r.arrow_tip_y * zoom;
         let mut arrow = f64::MAX;
-        let dx = sx1 - sx0;
-        let dy = sy1 - sy0;
-        let len = (dx * dx + dy * dy).sqrt();
-        if tip_x.is_finite() && tip_y.is_finite() && len.is_finite() && len > 1e-12 {
-            let ux = dx / len;
-            let uy = dy / len;
+        if let Some((ux, uy)) = r.end_tangent().filter(|_| tip_x.is_finite() && tip_y.is_finite()) {
             let nx = -uy;
             let ny = ux;
             let base_x = tip_x - ux * EDGE_ARROW_LENGTH_PX;
@@ -739,8 +811,9 @@ pub(super) fn hit_test_screen<'a>(
 fn distance_to_edge_render(x: f32, y: f32, r: &EdgeRender) -> f64 {
     let px = f64::from(x);
     let py = f64::from(y);
-    let shaft =
-        point_to_segment_distance_f64(px, py, r.start_x, r.start_y, r.end_x, r.end_y);
+    let shaft = r.segments().map(|(a, b)| point_to_segment_distance_f64(
+        px, py, a.x, a.y, b.x, b.y,
+    )).fold(f64::MAX, f64::min);
     shaft.min(arrow_triangle_distance(px, py, r))
 }
 

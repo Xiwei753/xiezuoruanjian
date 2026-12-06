@@ -91,6 +91,8 @@ QtObject {
     // 位置，松手命中仍用它。没有合法 target 时等于 connectMouse。
     property real connectPreviewEndX: 0
     property real connectPreviewEndY: 0
+    property var connectPreviewPoints: null
+    property string connectReservedEdgeId: ""
 
     // ── Issue #834：菜单发起的 armed 态 ──
     // linkArmed：右键菜单"内部链接 → 选择目标"后进入，下一次点 node/embed 是 target。
@@ -284,6 +286,8 @@ QtObject {
         connectFromScenePathKey = ""
         connectPreviewEndX = 0
         connectPreviewEndY = 0
+        connectPreviewPoints = null
+        connectReservedEdgeId = ""
     }
 
     // 从 contextPending 转为 connect（触屏移动超过阈值后）
@@ -453,6 +457,8 @@ QtObject {
         connectFromScenePathKey = ""
         connectPreviewEndX = 0
         connectPreviewEndY = 0
+        connectPreviewPoints = null
+        connectReservedEdgeId = ""
         moveScenePathKey = ""
         moveKind = ""
         moveId = ""

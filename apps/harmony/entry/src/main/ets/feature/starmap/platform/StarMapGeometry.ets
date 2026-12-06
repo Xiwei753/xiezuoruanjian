@@ -1,6 +1,6 @@
 // ─── StarMapGeometry.ets ───
 // 纯显示几何计算模块：节点矩形派生、命中测试、点到线段距离、边几何、坐标互转。
-// 不依赖 Core bridge，不依赖 ArkUI 组件。所有函数都是纯函数，无副作用。
+// 路由由 Core 统一计算；本文件只准备几何输入、消费结果，不依赖 ArkUI 或 Core bridge。
 //
 // #821：Embed **永远只有一副面孔** —— 那颗正圆（DEFAULT_EMBED_DIAMETER，
 // 半径 = 直径 / 2）。当前入口路径挂载到哪一层都不改形状、world bounds 或
@@ -11,7 +11,10 @@ import {
   StarMapEdge,
   StarMapTargetPath,
   StarMapTargetDetail,
-  StarMapPathSegment
+  StarMapPathSegment,
+  StarMapEdgeRoutingAnchor,
+  StarMapEdgeRoutingEdge,
+  StarMapEdgeRoute
 } from '../../../corebridge/dto/StarMapDtos'
 import { PlatformLayoutNode, PlatformPoint } from './StarMapLayout'
 
@@ -27,21 +30,16 @@ export interface PlatformNodeRect {
   radius: number
 }
 
-/** 边渲染几何：连线起点/终点、箭头三点、标签位置。 */
+/** 边渲染与命中共用同一条路由折线和标签包围盒。 */
 export interface PlatformEdgeRender {
   edgeId: string
-  startX: number
-  startY: number
-  endX: number
-  endY: number
-  arrowTipX: number
-  arrowTipY: number
-  arrowLeftX: number
-  arrowLeftY: number
-  arrowRightX: number
-  arrowRightY: number
-  labelX: number
-  labelY: number
+  points: PlatformPoint[]
+  fromId: string
+  toId: string
+  kind: string
+  labelPoint: PlatformPoint
+  labelWidth: number
+  labelHeight: number
   label: string | null
 }
 
@@ -58,10 +56,6 @@ export interface HitTestResult {
 }
 
 // ─── 常量 ───
-
-const ARROW_SIZE: number = 10
-const ARROW_ANGLE: number = Math.PI / 6 // 30°
-const LABEL_OFFSET: number = 8
 
 /**
  * Embed 命中规格（vp）——**唯一真相源**。
@@ -469,264 +463,6 @@ export function pointToSegmentDistance(
 // ─── 边几何计算 ───
 
 /**
- * 计算线段与矩形边界的交点。
- * 从矩形中心向目标点画线，找到线与矩形边界的交点。
- *
- * @param cx 矩形中心 X
- * @param cy 矩形中心 Y
- * @param tx 目标点 X
- * @param ty 目标点 Y
- * @param rectX 矩形左上角 X
- * @param rectY 矩形左上角 Y
- * @param rectW 矩形宽度
- * @param rectH 矩形高度
- * @returns 交点坐标
- */
-function lineRectIntersection(
-  cx: number,
-  cy: number,
-  tx: number,
-  ty: number,
-  rectX: number,
-  rectY: number,
-  rectW: number,
-  rectH: number
-): PlatformPoint {
-  const dx: number = tx - cx
-  const dy: number = ty - cy
-
-  if (dx === 0 && dy === 0) {
-    return { x: cx, y: cy }
-  }
-
-  const halfW: number = rectW / 2
-  const halfH: number = rectH / 2
-
-  // 计算与矩形四条边的交点参数 t，取最小正 t
-  let tMin: number = Infinity
-
-  // 与左边 x = rectX 相交：t = (rectX - cx) / dx
-  if (dx !== 0) {
-    const t: number = (rectX - cx) / dx
-    if (t > 0) {
-      const iy: number = cy + t * dy
-      if (iy >= rectY && iy <= rectY + rectH) {
-        tMin = Math.min(tMin, t)
-      }
-    }
-  }
-
-  // 与右边 x = rectX + rectW 相交
-  if (dx !== 0) {
-    const t: number = (rectX + rectW - cx) / dx
-    if (t > 0) {
-      const iy: number = cy + t * dy
-      if (iy >= rectY && iy <= rectY + rectH) {
-        tMin = Math.min(tMin, t)
-      }
-    }
-  }
-
-  // 与上边 y = rectY 相交
-  if (dy !== 0) {
-    const t: number = (rectY - cy) / dy
-    if (t > 0) {
-      const ix: number = cx + t * dx
-      if (ix >= rectX && ix <= rectX + rectW) {
-        tMin = Math.min(tMin, t)
-      }
-    }
-  }
-
-  // 与下边 y = rectY + rectH 相交
-  if (dy !== 0) {
-    const t: number = (rectY + rectH - cy) / dy
-    if (t > 0) {
-      const ix: number = cx + t * dx
-      if (ix >= rectX && ix <= rectX + rectW) {
-        tMin = Math.min(tMin, t)
-      }
-    }
-  }
-
-  if (tMin === Infinity) {
-    // 无交点（不应发生），返回中心
-    return { x: cx, y: cy }
-  }
-
-  return { x: cx + tMin * dx, y: cy + tMin * dy }
-}
-
-/**
- * 计算线段与圆周边界的交点。
- * 从圆心向目标点画线，找到线与圆周的真实交点，使连线端点落在圆形 Embed 的圆边上，
- * 而不是落在已经不存在的矩形边上。
- *
- * @param cx 圆心 X
- * @param cy 圆心 Y
- * @param radius 半径
- * @param tx 目标点 X
- * @param ty 目标点 Y
- * @returns 圆周上的交点坐标
- */
-export function lineCircleIntersection(
-  cx: number,
-  cy: number,
-  radius: number,
-  tx: number,
-  ty: number
-): PlatformPoint {
-  const dx: number = tx - cx
-  const dy: number = ty - cy
-  const distSq: number = dx * dx + dy * dy
-
-  if (distSq === 0) {
-    // 目标点与圆心重合：没有方向，直接返回圆心
-    return { x: cx, y: cy }
-  }
-
-  const dist: number = Math.sqrt(distSq)
-  // 目标在圆内时，按目标方向推到圆周；目标在圆外时拉回到圆周
-  const t: number = radius / dist
-  return { x: cx + dx * t, y: cy + dy * t }
-}
-
-/**
- * 计算单个端点所在形状的边界交点。
- * 普通节点是矩形，**Embed 永远是正圆**（#821），两者不能共用一套边界算法。
- *
- * #821 之前 Embed 要先读形状再决定走圆还是走矩形；现在 Embed 只有圆这一种形状，
- * 分支直接判 `isEmbed` 就行。相机缩放或入口层级变化不会改变这里的边界算法 ——
- * 连线端点永远贴在用户看得见的那圈圆周上。
- *
- * 这是端点几何的唯一入口：正式边的渲染端点和拉线时的预览端点都必须走它，
- * 否则会出现"预览从圆心出发、松手后正式边却贴在圆周"的跳变（Issue #813 复审）。
- *
- * @param rect 端点所在的矩形（Embed 时宽高相等、半径 = 宽 / 2）
- * @param isEmbed 该端点是否为 Embed
- * @param tx 另一个端点的目标 X（画布坐标；普通节点可传目标中心）
- * @param ty 另一个端点的目标 Y（画布坐标；普通节点可传目标中心）
- * @returns 边界交点坐标（画布坐标）
- */
-export function edgeEndpointBoundaryPoint(
-  rect: PlatformNodeRect,
-  isEmbed: boolean,
-  tx: number,
-  ty: number
-): PlatformPoint {
-  const cx: number = rect.x + rect.width / 2
-  const cy: number = rect.y + rect.height / 2
-  if (isEmbed) {
-    return lineCircleIntersection(cx, cy, rect.width / 2, tx, ty)
-  }
-  return lineRectIntersection(cx, cy, tx, ty, rect.x, rect.y, rect.width, rect.height)
-}
-
-/**
- * 根据边的 from/to 节点矩形计算连线的几何信息。
- *
- * 起点：from 端形状中心到 to 端形状中心的连线与 from 边界的交点。
- * 终点：to 端形状中心到 from 端形状中心的连线与 to 边界的交点。
- * from/to 各自按自身形状取边界：普通节点用矩形，Embed 用圆周。
- * 箭头：在终点处沿连线方向画三角形。
- * 标签：连线中点，略偏上方。
- *
- * @param edge 边数据
- * @param fromRect 起点 node 的矩形
- * @param toRect 终点 node 的矩形
- * @param fromIsEmbed 起点是否为 Embed（决定用圆还是矩形求交点）
- * @param toIsEmbed 终点是否为 Embed（决定用圆还是矩形求交点）
- * @returns 边渲染几何
- */
-export function computeEdgeRender(
-  edge: StarMapEdge,
-  fromRect: PlatformNodeRect,
-  toRect: PlatformNodeRect,
-  fromIsEmbed: boolean,
-  toIsEmbed: boolean
-): PlatformEdgeRender {
-  const fromCx: number = fromRect.x + fromRect.width / 2
-  const fromCy: number = fromRect.y + fromRect.height / 2
-  const toCx: number = toRect.x + toRect.width / 2
-  const toCy: number = toRect.y + toRect.height / 2
-
-  // 起点：from 边界上指向 to 中心的交点
-  const start: PlatformPoint = edgeEndpointBoundaryPoint(fromRect, fromIsEmbed, toCx, toCy)
-
-  // 终点：to 边界上指向 from 中心的交点
-  const end: PlatformPoint = edgeEndpointBoundaryPoint(toRect, toIsEmbed, fromCx, fromCy)
-
-  // 箭头几何
-  const dx: number = end.x - start.x
-  const dy: number = end.y - start.y
-  const lineLen: number = Math.sqrt(dx * dx + dy * dy)
-
-  let arrowTipX: number = end.x
-  let arrowTipY: number = end.y
-  let arrowLeftX: number = end.x
-  let arrowLeftY: number = end.y
-  let arrowRightX: number = end.x
-  let arrowRightY: number = end.y
-
-  if (lineLen > 0) {
-    // 单位方向向量
-    const ux: number = dx / lineLen
-    const uy: number = dy / lineLen
-
-    // 箭头尖在终点
-    arrowTipX = end.x
-    arrowTipY = end.y
-
-    // 箭头翼点：从尖点沿反方向回退 ARROW_SIZE，再左右各偏移
-    const backX: number = end.x - ux * ARROW_SIZE
-    const backY: number = end.y - uy * ARROW_SIZE
-
-    // 垂直方向（左侧）
-    const perpX: number = -uy
-    const perpY: number = ux
-
-    const wingOffset: number = ARROW_SIZE * Math.tan(ARROW_ANGLE)
-
-    arrowLeftX = backX + perpX * wingOffset
-    arrowLeftY = backY + perpY * wingOffset
-    arrowRightX = backX - perpX * wingOffset
-    arrowRightY = backY - perpY * wingOffset
-  }
-
-  // 标签位置：连线中点，略偏上方（垂直于连线方向）
-  const midX: number = (start.x + end.x) / 2
-  const midY: number = (start.y + end.y) / 2
-
-  let labelX: number = midX
-  let labelY: number = midY
-
-  if (lineLen > 0) {
-    // 垂直于连线方向，偏移 LABEL_OFFSET
-    const perpX: number = -dy / lineLen
-    const perpY: number = dx / lineLen
-    labelX = midX + perpX * LABEL_OFFSET
-    labelY = midY + perpY * LABEL_OFFSET
-  }
-
-  return {
-    edgeId: edge.id,
-    startX: start.x,
-    startY: start.y,
-    endX: end.x,
-    endY: end.y,
-    arrowTipX,
-    arrowTipY,
-    arrowLeftX,
-    arrowLeftY,
-    arrowRightX,
-    arrowRightY,
-    labelX,
-    labelY,
-    label: edge.label
-  }
-}
-
-/**
  * 解析边端点在当前画布上的可见锚点 ID。
  * 与 Linux_qt starmap_view/edge_render.rs::resolve_edge_endpoint_anchor 对齐。
  *
@@ -772,51 +508,89 @@ export function resolveEdgeEndpointAnchor(
   return null
 }
 
-/**
- * 批量计算所有边的渲染几何。
- *
- * 每个端点都要先判断是普通节点还是 Embed：普通节点用矩形求交点，Embed 用圆周求交点，
- * 否则连线端点会停在不存在的矩形边上。
- *
- * @param edges 边列表
- * @param rectMap nodeId → PlatformNodeRect 的映射
- * @param currentStarmapId 当前画布星图 ID，用于解析边端点在当前画布的可见锚点
- * @param embedInstanceIds 当前星图的 Embed instanceId 集合
- * @returns 边渲染几何列表
- */
-export function computeAllEdgeRenders(
-  edges: StarMapEdge[],
-  rectMap: Map<string, PlatformNodeRect>,
-  currentStarmapId: string,
-  embedInstanceIds: Set<string>
-): PlatformEdgeRender[] {
-  const renders: PlatformEdgeRender[] = []
-
-  for (const edge of edges) {
-    const fromId: string | null = resolveEdgeEndpointAnchor(edge.from, currentStarmapId)
-    const toId: string | null = resolveEdgeEndpointAnchor(edge.to, currentStarmapId)
-
-    if (fromId === null || toId === null) {
-      continue
-    }
-
-    const fromRect: PlatformNodeRect | undefined = rectMap.get(fromId)
-    const toRect: PlatformNodeRect | undefined = rectMap.get(toId)
-
-    if (fromRect === undefined || toRect === undefined) {
-      continue
-    }
-
-    renders.push(computeEdgeRender(
-      edge,
-      fromRect,
-      toRect,
-      embedInstanceIds.has(fromId),
-      embedInstanceIds.has(toId)
-    ))
+/** 将用户看到的一块实际矩形或圆形交给公共路由。 */
+export function routingAnchor(rect: PlatformNodeRect, circular: boolean): StarMapEdgeRoutingAnchor {
+  return {
+    id: (circular ? 'embed:' : 'node:') + rect.nodeId,
+    center: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 },
+    halfWidth: rect.width / 2,
+    halfHeight: rect.height / 2,
+    shape: circular ? 'circle' : 'rect'
   }
+}
 
-  return renders
+
+
+/** Portal 是本层节点；直接引用与从 Portal 穿越使用同一可见身份。 */
+export function routingEndpointId(path: StarMapTargetPath, starmapId: string): string | null {
+  const id: string | null = resolveEdgeEndpointAnchor(path, starmapId)
+  if (id === null) return null
+  return (path.segments.length > 0 && path.segments[0].type === 'enterEmbed' ? 'embed:' : 'node:') + id
+}
+
+/** 不同标签使用实测包围盒；位置由共享路由返回。 */
+export function routingEdge(
+  edge: StarMapEdge, starmapId: string, size: PlatformPoint
+): StarMapEdgeRoutingEdge | null {
+  const from: string | null = routingEndpointId(edge.from, starmapId)
+  const to: string | null = routingEndpointId(edge.to, starmapId)
+  return from !== null && to !== null ? {
+    id: edge.id, from: from, to: to, labelWidth: size.x, labelHeight: size.y
+  } : null
+}
+
+export function buildEdgeRenders(
+  routes: StarMapEdgeRoute[], source: StarMapEdgeRoutingEdge[], edges: StarMapEdge[]
+): PlatformEdgeRender[] {
+  const byId = new Map<string, StarMapEdge>()
+  const inputs = new Map<string, StarMapEdgeRoutingEdge>()
+  for (const edge of edges) byId.set(edge.id, edge)
+  for (const edge of source) inputs.set(edge.id, edge)
+  const result: PlatformEdgeRender[] = []
+  for (const route of routes) {
+    const edge: StarMapEdge | undefined = byId.get(route.id)
+    const input: StarMapEdgeRoutingEdge | undefined = inputs.get(route.id)
+    if (input === undefined || route.points.length < 2) continue
+    const points: PlatformPoint[] = []
+    for (const point of route.points) points.push({ x: point.x, y: point.y })
+    result.push({
+      edgeId: route.id, points: points, label: edge?.label ?? null, kind: edge?.kind ?? 'RelatedTo',
+      fromId: input.from, toId: input.to, labelPoint: { x: route.label.x, y: route.label.y },
+      labelWidth: input.labelWidth, labelHeight: input.labelHeight
+    })
+  }
+  return result
+}
+
+/** 使用末端真实切线；绘制和命中共用。 */
+export function edgeArrowPoints(points: PlatformPoint[], size: number): PlatformPoint[] {
+  const tip: PlatformPoint = points[points.length - 1]
+  for (let index: number = points.length - 2; index >= 0; index -= 1) {
+    const from: PlatformPoint = points[index]
+    const dx: number = tip.x - from.x
+    const dy: number = tip.y - from.y
+    const length: number = Math.sqrt(dx * dx + dy * dy)
+    if (length > 0) {
+      const ux: number = dx / length
+      const uy: number = dy / length
+      const wing: number = size * 0.55
+      return [
+        { x: tip.x - ux * size - uy * wing, y: tip.y - uy * size + ux * wing },
+        tip,
+        { x: tip.x - ux * size + uy * wing, y: tip.y - uy * size - ux * wing }
+      ]
+    }
+  }
+  return []
+}
+
+/** 缩小时标签等比收缩，并在不可读时隐藏；几何与关系身份不变。 */
+export const EDGE_LABEL_FONT_SIZE: number = 11
+export const EDGE_LABEL_MIN_SCALE: number = 0.65
+export const EDGE_ARROW_SIZE: number = 10
+
+export function edgeLabelWorldFactor(sceneScale: number): number {
+  return sceneScale < EDGE_LABEL_MIN_SCALE ? 0 : Math.min(1, 1 / sceneScale)
 }
 
 // ─── 递归 Scene 上下文与递归命中（Issue #816） ───
@@ -1303,14 +1077,26 @@ export function hitTestEdge(
   edges: PlatformEdgeRender[],
   x: number,
   y: number,
-  tolerance: number
+  tolerance: number,
+  sceneScale: number
 ): PlatformEdgeRender | null {
+  const labelFactor: number = edgeLabelWorldFactor(sceneScale)
+  if (labelFactor > 0) {
+    // 标签写在各自的包围盒中心，先按标签拾取，避免正下方的其他边抢走点击。
+    for (let index: number = edges.length - 1; index >= 0; index -= 1) {
+      const edge: PlatformEdgeRender = edges[index]
+      if (edge.label !== null && edge.labelWidth > 0 && edge.labelHeight > 0 &&
+        Math.abs(x - edge.labelPoint.x) <= edge.labelWidth * labelFactor / 2 &&
+        Math.abs(y - edge.labelPoint.y) <= edge.labelHeight * labelFactor / 2) {
+        return edge
+      }
+    }
+  }
   let best: PlatformEdgeRender | null = null
   let bestDistance: number = tolerance
   for (const edge of edges) {
-    const distance: number = pointToSegmentDistance(
-      x, y, edge.startX, edge.startY, edge.endX, edge.endY
-    )
+    const wings: PlatformPoint[] = edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / sceneScale)
+    const distance: number = Math.min(distanceToEdgePath(edge.points, x, y), distanceToEdgePath(wings, x, y))
     // 严格小于：完全同距离时保留先遍历到的那条，和上面写的注释一致。
     // 写成 <= 会让后面那条直接覆盖掉先遍历到的，实际效果和注释正好相反
     //（#816 复审第 8 条）。
@@ -1320,6 +1106,16 @@ export function hitTestEdge(
     }
   }
   return best
+}
+
+function distanceToEdgePath(points: PlatformPoint[], x: number, y: number): number {
+  let distance: number = Infinity
+  for (let index: number = 1; index < points.length; index += 1) {
+    const from: PlatformPoint = points[index - 1]
+    const to: PlatformPoint = points[index]
+    distance = Math.min(distance, pointToSegmentDistance(x, y, from.x, from.y, to.x, to.y))
+  }
+  return distance
 }
 
 export function resolveRecursiveHit(
@@ -1350,7 +1146,7 @@ export function resolveRecursiveHit(
       // 容差按本层 scale 换算，缩放得再小边也还是屏幕上那么粗的一根，好点。
       const edgeTolerance: number = current.scale > 0 ? EDGE_HIT_TOLERANCE_VP / current.scale : EDGE_HIT_TOLERANCE_VP
       const edge: PlatformEdgeRender | null = hitTestEdge(
-        current.edges, canvasPoint.x, canvasPoint.y, edgeTolerance
+        current.edges, canvasPoint.x, canvasPoint.y, edgeTolerance, current.scale
       )
       if (edge !== null) {
         return {

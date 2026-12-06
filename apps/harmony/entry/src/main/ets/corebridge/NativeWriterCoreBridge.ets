@@ -16,6 +16,7 @@ import { NativeSettingsBridge } from './native/NativeSettingsBridge'
 import { NativeSyncBridge } from './native/NativeSyncBridge'
 import { NativeStatsBridge } from './native/NativeStatsBridge'
 import { NativeStarMapBridge } from './native/NativeStarMapBridge'
+import { StarMapEdgeRoutingInput, StarMapEdgeRoute } from './dto/StarMapDtos'
 import { NativeSearchBridge } from './native/NativeSearchBridge'
 import { NativeDiagnosticsBridge } from './native/NativeDiagnosticsBridge'
 import { NativeInitParams } from '../platform/init/NativeInitParams'
@@ -332,8 +333,12 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.starMapBridge.moveStarMapNode(starmapId, nodeId, position, expectedInstanceRevision)
   }
 
-  async addStarMapEdge(starmapId: string, from: StarMapTargetPath, to: StarMapTargetPath, kind: string, label: string | null): Promise<ResultEnvelope<StarMapEdge>> {
-    return this.starMapBridge.addStarMapEdge(starmapId, from, to, kind, label)
+  async addStarMapEdge(starmapId: string, from: StarMapTargetPath, to: StarMapTargetPath, kind: string, label: string | null, edgeId?: string): Promise<ResultEnvelope<StarMapEdge>> {
+    return this.starMapBridge.addStarMapEdge(starmapId, from, to, kind, label, edgeId)
+  }
+
+  routeStarMapEdges(input: StarMapEdgeRoutingInput): ResultEnvelope<StarMapEdgeRoute[]> {
+    return this.starMapBridge.routeStarMapEdges(input)
   }
 
   async updateStarMapEmbed(starmapId: string, instanceId: string, position: StarMapPoint): Promise<ResultEnvelope<StarMapEmbed>> {
@@ -356,7 +361,7 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.starMapBridge.resolveStarMapPath(rootStarmapId, segments)
   }
 
-  async planStarMapCrossLayerConnection(from: StarMapTargetPath, to: StarMapTargetPath): Promise<ResultEnvelope<StarMapCrossLayerConnectionPlan>> {
+  planStarMapCrossLayerConnection(from: StarMapTargetPath, to: StarMapTargetPath): ResultEnvelope<StarMapCrossLayerConnectionPlan> {
     return this.starMapBridge.planStarMapCrossLayerConnection(from, to)
   }
 

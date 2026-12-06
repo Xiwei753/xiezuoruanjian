@@ -33,6 +33,7 @@ Item {
     // 后台预览快照：{ starmapId, graphRevision, nodes, embeds, edges, bounds }。
     property var snapshot: null
     property var internalEdges: []
+    property var starmapBackendRef: null
 
     // Issue #949 保留该属性给视口过渡传值；#1009 起它不再切换任何形状。
     property real detailReveal: 1.0
@@ -66,32 +67,68 @@ Item {
     function localY(wy) { return wy - _minWorldY }
 
     // ── snapshot 局部几何：只依赖快照，不依赖父图相机 / 入口直径 ──
-    // Issue #1057：圆点概览用 fromCx/fromCy → toCx/toCy 中心连线，点层 z=1 遮住线端。
-    readonly property string edgesPath: {
-        var s = ""
-        for (var i = 0; i < edgeRenders.length; i++) {
-            var r = edgeRenders[i]
-            s += "M " + localX(r.fromCx) + " " + localY(r.fromCy)
-                    + " L " + localX(r.toCx) + " " + localY(r.toCy) + " "
-        }
-        if (internalEdges.length === 0) return s
-        var centers = ({})
+    // 普通概览直接使用已缓存的路径。只有当前入口投影出祖先关系时，
+    // 才将快照边与其合批重新分配通道；不随相机变化重算。
+    readonly property var overviewRoutes: {
+        if (!snapshot || !starmapBackendRef || !internalEdges.length)
+            return edgeRenders
+        var input = { anchors: [], edges: [] }
+        var byId = Object.create(null), alias = Object.create(null)
         for (var n = 0; n < nodes.length; ++n) {
             var node = nodes[n]
-            centers[node.id] = [node.x + node.width / 2, node.y + node.height / 2]
+            var id = "node:" + node.id
+            alias[node.id] = id
+            input.anchors.push({ id: id, center: { x: node.x + node.width / 2,
+                                                    y: node.y + node.height / 2 },
+                                 halfWidth: node.width / 2, halfHeight: node.height / 2,
+                                 shape: "rect" })
         }
         for (var e = 0; e < embeds.length; ++e) {
             var embed = embeds[e]
+            var radius = embed.diameter / 2
+            var embedId = "embed:" + embed.instanceId
             if (embed.instanceId.startsWith("legacy-portal:"))
-                centers[embed.instanceId.slice("legacy-portal:".length)] =
-                    [embed.x + embed.diameter / 2, embed.y + embed.diameter / 2]
+                alias[embed.instanceId.slice("legacy-portal:".length)] = embedId
+            input.anchors.push({ id: embedId, center: { x: embed.x + radius, y: embed.y + radius },
+                                 halfWidth: radius, halfHeight: radius, shape: "circle" })
+        }
+        var center = Object.create(null)
+        for (var a = 0; a < input.anchors.length; ++a)
+            center[input.anchors[a].id] = input.anchors[a].center
+        function add(id, from, to) {
+            if (!center[from] || !center[to])
+                return
+            var edge = { id: id, from: from, to: to, labelWidth: 0, labelHeight: 0 }
+            input.edges.push(edge)
+            byId[id] = edge
+        }
+        for (var i = 0; i < edgeRenders.length; ++i) {
+            var r = edgeRenders[i]
+            add("local:" + r.edgeId, r.fromAnchorId, r.toAnchorId)
         }
         for (var j = 0; j < internalEdges.length; ++j) {
-            var from = centers[internalEdges[j].fromId]
-            var to = centers[internalEdges[j].toId]
-            if (from && to)
-                s += "M " + localX(from[0]) + " " + localY(from[1])
-                    + " L " + localX(to[0]) + " " + localY(to[1]) + " "
+            var projected = internalEdges[j]
+            add("ancestor:" + projected.id, alias[projected.fromId], alias[projected.toId])
+        }
+        var result = JSON.parse(starmapBackendRef.route_starmap_overview_edges(JSON.stringify(input)))
+        if (!result.success || !result.data)
+            return edgeRenders
+        return result.data.map(function(route) {
+            var edge = byId[route.id]
+            var f = center[edge.from], t = center[edge.to]
+            return { points: route.points, fromCx: f.x, fromCy: f.y, toCx: t.x, toCy: t.y }
+        })
+    }
+
+    readonly property string edgesPath: {
+        var s = ""
+        for (var i = 0; i < overviewRoutes.length; ++i) {
+            var r = overviewRoutes[i]
+            var pts = r.points || []
+            s += "M " + localX(r.fromCx) + " " + localY(r.fromCy)
+            for (var p = 0; p < pts.length; ++p)
+                s += " L " + localX(pts[p].x) + " " + localY(pts[p].y)
+            s += " L " + localX(r.toCx) + " " + localY(r.toCy) + " "
         }
         return s
     }

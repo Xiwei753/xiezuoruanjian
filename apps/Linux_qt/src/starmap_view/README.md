@@ -5,7 +5,7 @@
 ## 从图数据到场景图
 
 1. [StarMapGraphController.qml](../../qml/StarMapGraphController.qml) 接收图数据。[StarMapNodeMeasurer.qml](../../qml/StarMapNodeMeasurer.qml) 用 `Text.forceLayout` 实测标题和正文，[StarMapNodeMetrics.js](../../qml/StarMapNodeMetrics.js) 生成每图的布局快照。活动图绘制、拾取、边端点、拖动和子图概览使用同一度量口径，正文保留换行和空白。名称最多预览两行，正文最多五行，保存完整字符串。
-2. [SceneCache](scene_cache.rs) 接收图、节点布局与 Embed 边界，缓存边几何；拖动临时位置由 `SceneMoveOverride` 覆盖，提交成功后重新同步图。[edge_render.rs](edge_render.rs) 求矩形/圆端点、箭头、偏移和边标签，[hittest.rs](hittest.rs) 提供命中计算。[bridge.rs](bridge.rs) 为后端提供 JSON 封装的显示计算入口。[PreviewService](preview_cache.rs) 将子图准备排到 worker，按图 revision、布局签名和失效代次管理结果。
+2. [SceneCache](scene_cache.rs) 接收图、节点和入口边界，以及实测标签尺寸。Qt 将完整关系路径投影为当前画布的可见实例，由 [共享路由器](../../../../core/writer_core/src/starmap/edge_routing.rs) 对完整绘制批次分配端口、路径和标签位置。拖动覆盖一个对象的临时几何，刷新其端口组和可能受它遮挡的路径；平移缩放沿用缓存。绘制与最近路径命中使用同一批折线，固定像素箭头沿最后一段切线，只读祖先投影不参与本图编辑命中。拉线时复用 Core 宿主规划并保留正式边 ID，预览批次同时更新已有边通道。[PreviewService](preview_cache.rs) 后台生成子图概览；入口专属投影边加入概览批次，仍按同一路由计算。
 3. [StarMapActiveScene.qml](../../qml/StarMapActiveScene.qml) 用 `Text.CurveRendering` 显示缩放中的矢量文字，将卡片、圆壳、边及背景交给[原生 QSG 图层](../native/README.md)合批。选中、焦点和文字可读性由显示层处理。活动图、Embed 圆内的概览及穿越期间的绘制各有生命周期。概览及穿越圆内的普通节点和更深层入口按目标图真实布局显示为半径 3 个逻辑像素的点，缩放只改变位置和间距；活动子画布接管后再显示完整卡片。祖先路径限制递归展开。[Qt Text](https://doc.qt.io/qt-6.10/qml-qtquick-text.html)
 
 ## 镜头、穿越和编辑

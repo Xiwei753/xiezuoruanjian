@@ -141,6 +141,7 @@ export interface NativeCoreExports {
   nativeResolveStarMapPath(rootStarmapId: string | null, segmentsJson: string | null): string
   nativeResolveSyncConflict(targetKind: string | null, projectId: string | null, path: string | null, decision: string | null): Promise<string>
   nativeResolveVolumeLocation(volumeId: string | null): string
+  nativeRouteStarMapEdges(json: string | null): string
   nativeSaveAppSyncState(stateJson: string | null): Promise<string>
   nativeSaveChapter(projectId: string | null, volumeId: string | null, chapterId: string | null, content: string | null): string
   nativeSaveChapterVersioned(payload: string | null): Promise<string>

@@ -9,10 +9,11 @@
 //! - **星图索引管理**：维护数据根中所有星图的索引，支持快速查询
 //! - **项目关联**：将星图绑定到特定项目，支持设置项目主星图
 //!
-//! 显示/交互/渲染职责（布局算法、命中测试、运动策略、视口）已全部退出 Core，
-//! 由平台端自行管理。Core 只保留节点/嵌入的 `position` 数据字段。
+//! 显示/交互/渲染职责（字体、像素命中、运动策略、视口）由平台端管理。
+//! 各端可共用 `edge_routing` 的无状态画布坐标几何；路由结果不参与持久化。
 
 pub mod connections;
+pub mod edge_routing;
 pub mod graph;
 pub mod library;
 pub mod migration;

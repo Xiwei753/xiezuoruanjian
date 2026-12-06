@@ -931,6 +931,24 @@ pub unsafe extern "C" fn writer_core_plan_cross_layer_connection(
 }
 
 #[no_mangle]
+/// Route the edges of one visible star map in logical canvas coordinates.
+///
+/// # Safety
+///
+/// `json` must point to a valid, null-terminated UTF-8 string.
+pub unsafe extern "C" fn writer_core_route_starmap_edges(json: *const c_char) -> *mut c_char {
+    let text = match c_str_to_rust(json) {
+        Ok(text) => text,
+        Err(error) => return err_json("INVALID_ARGUMENT", &format!("Invalid JSON: {error}")),
+    };
+    let input = match serde_json::from_str::<crate::starmap::edge_routing::RouteInput>(&text) {
+        Ok(input) => input,
+        Err(error) => return err_json("PARSE_ERROR", &format!("Invalid edge routing input: {error}")),
+    };
+    ok_json(crate::starmap::edge_routing::route(&input))
+}
+
+#[no_mangle]
 /// # Safety
 ///
 /// The caller must ensure `scope_json` points to a valid, null-terminated C string.

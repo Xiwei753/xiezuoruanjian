@@ -743,9 +743,9 @@ export struct StarMapScreen {
       return {
         kind: 'edge',
         itemId: edge.edgeId,
-        // 边的中心必须是线段中点，不能只选中不移动相机。
-        centerX: (edge.startX + edge.endX) / 2,
-        centerY: (edge.startY + edge.endY) / 2
+        // 聚焦实际路由上的标注位置；端点直线中点可能不在线上。
+        centerX: edge.labelPoint.x,
+        centerY: edge.labelPoint.y
       }
     }
 

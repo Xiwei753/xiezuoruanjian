@@ -12,7 +12,7 @@ import { NodeType } from '../dto/StarMapDtos'
 // 不要手改 decoder：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
 //   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
 import { DecodeResult, ok, err, reqStr, optStr, reqNum, optNum, reqBool, optBool, nullStr, nullNum, nullObj, reqObj, optObj, reqArray, optArray, nullArray, reqStrArray, optStrArray, nullStrArray, reqNumArray, optNumArray, nullNumArray, decodeNumberTuple } from './WireDecodeSupport'
-import { AnchorRole, CreateStarmapChildEmbedResult, EdgeKind, ReviewStatus, SourceKind, StarMapAnchor, StarMapAnchorTarget, StarMapAssetKind, StarMapAssetRef, StarMapAssetReference, StarMapAssetScope, StarMapCrossLayerConnectionPlan, StarMapEdge, StarMapEmbed, StarMapGraph, StarMapLibraryEntry, StarMapLibraryEntryView, StarMapLibraryFolder, StarMapLibraryView, StarMapLink, StarMapMeta, StarMapNode, StarMapNodeAssetBinding, StarMapNodeContent, StarMapNodeStyle, StarMapNodeTrajectorySample, StarMapPathSegment, StarMapPoint, StarMapPortal, StarMapProvenance, StarMapResolvedPath, StarMapTargetDetail, StarMapTargetPath } from '../dto/StarMapDtos'
+import { AnchorRole, CreateStarmapChildEmbedResult, EdgeKind, ReviewStatus, SourceKind, StarMapAnchor, StarMapAnchorTarget, StarMapAssetKind, StarMapAssetRef, StarMapAssetReference, StarMapAssetScope, StarMapCrossLayerConnectionPlan, StarMapEdge, StarMapEdgeRoute, StarMapEdgeRoutingPoint, StarMapEmbed, StarMapGraph, StarMapLibraryEntry, StarMapLibraryEntryView, StarMapLibraryFolder, StarMapLibraryView, StarMapLink, StarMapMeta, StarMapNode, StarMapNodeAssetBinding, StarMapNodeContent, StarMapNodeStyle, StarMapNodeTrajectorySample, StarMapPathSegment, StarMapPoint, StarMapPortal, StarMapProvenance, StarMapResolvedPath, StarMapTargetDetail, StarMapTargetPath } from '../dto/StarMapDtos'
 
 function isAnchorRole (value: Object): boolean {
   if (typeof value !== 'string') { return false }
@@ -234,6 +234,48 @@ export function decodeStarMapEdge(data: Object): DecodeResult<StarMapEdge> {
   const updatedAt: number = updatedAtR.value
   const value: StarMapEdge = { createdAt: createdAt, from: from, id: id, kind: kind, label: label, payload: payload, to: to, updatedAt: updatedAt }
   return ok<StarMapEdge>(value)
+}
+
+export function decodeStarMapEdgeRoute(data: Object): DecodeResult<StarMapEdgeRoute> {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return err<StarMapEdgeRoute>('StarMapEdgeRoute: expected object')
+  }
+  const idR = reqStr(data, 'id')
+  if (!idR.ok || idR.value === undefined) { return err<StarMapEdgeRoute>(`StarMapEdgeRoute.id: ${idR.error ?? 'missing or wrong type'}`) }
+  const id: string = idR.value
+  const labelR = reqObj(data, 'label')
+  if (!labelR.ok || labelR.value === undefined) { return err<StarMapEdgeRoute>(`StarMapEdgeRoute.label: ${labelR.error ?? 'missing object'}`) }
+  const labelDecoded = decodeStarMapEdgeRoutingPoint(labelR.value)
+  if (!labelDecoded.ok || labelDecoded.value === undefined) { return err<StarMapEdgeRoute>(`StarMapEdgeRoute.label: ${labelDecoded.error ?? 'decode failed'}`) }
+  const label: StarMapEdgeRoutingPoint = labelDecoded.value
+  const pointsR = reqArray(data, 'points')
+  if (!pointsR.ok) { return err<StarMapEdgeRoute>(`StarMapEdgeRoute.points: ${pointsR.error ?? 'invalid'}`) }
+  const pointsSrc: Object[] = pointsR.value ?? []
+  const points: StarMapEdgeRoutingPoint[] = []
+  {
+    for (let i = 0; i < pointsSrc.length; i++) {
+      const item: Object = pointsSrc[i]
+      const itemR = decodeStarMapEdgeRoutingPoint(item)
+      if (!itemR.ok || itemR.value === undefined) { return err<StarMapEdgeRoute>(`StarMapEdgeRoute.points: item ${i}: ${itemR.error ?? 'decode failed'}`) }
+      points.push(itemR.value)
+    }
+  }
+  const value: StarMapEdgeRoute = { id: id, label: label, points: points }
+  return ok<StarMapEdgeRoute>(value)
+}
+
+export function decodeStarMapEdgeRoutingPoint(data: Object): DecodeResult<StarMapEdgeRoutingPoint> {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return err<StarMapEdgeRoutingPoint>('StarMapEdgeRoutingPoint: expected object')
+  }
+  const xR = reqNum(data, 'x')
+  if (!xR.ok || xR.value === undefined) { return err<StarMapEdgeRoutingPoint>(`StarMapEdgeRoutingPoint.x: ${xR.error ?? 'missing or wrong type'}`) }
+  const x: number = xR.value
+  const yR = reqNum(data, 'y')
+  if (!yR.ok || yR.value === undefined) { return err<StarMapEdgeRoutingPoint>(`StarMapEdgeRoutingPoint.y: ${yR.error ?? 'missing or wrong type'}`) }
+  const y: number = yR.value
+  const value: StarMapEdgeRoutingPoint = { x: x, y: y }
+  return ok<StarMapEdgeRoutingPoint>(value)
 }
 
 export function decodeStarMapEmbed(data: Object): DecodeResult<StarMapEmbed> {

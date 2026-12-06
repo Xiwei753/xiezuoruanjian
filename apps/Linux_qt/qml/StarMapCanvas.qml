@@ -2252,6 +2252,10 @@ Item {
                 if (interaction.pointerMode === "connect")
                     connectPreview.requestPaint()
             }
+            function onConnectPreviewPointsChanged() {
+                if (interaction.pointerMode === "connect")
+                    connectPreview.requestPaint()
+            }
             // 进入/退出 connect 都只重绘一次：进入画出起点，退出清空纹理。
             function onPointerModeChanged() { connectPreview.requestPaint() }
         }
@@ -2265,10 +2269,19 @@ Item {
                 return
             ctx.beginPath()
             // 预览起点/终点都取"与正式边同源"的可见端点（悬停合法目标时贴边界）。
-            ctx.moveTo(canvasArea.worldToScreenX(interaction.connectFromSceneX),
-                       canvasArea.worldToScreenY(interaction.connectFromSceneY))
-            ctx.lineTo(canvasArea.worldToScreenX(interaction.connectPreviewEndX),
-                       canvasArea.worldToScreenY(interaction.connectPreviewEndY))
+            var points = interaction.connectPreviewPoints
+            if (points && points.length > 1) {
+                ctx.moveTo(canvasArea.worldToScreenX(points[0].x),
+                           canvasArea.worldToScreenY(points[0].y))
+                for (var i = 1; i < points.length; ++i)
+                    ctx.lineTo(canvasArea.worldToScreenX(points[i].x),
+                               canvasArea.worldToScreenY(points[i].y))
+            } else {
+                ctx.moveTo(canvasArea.worldToScreenX(interaction.connectFromSceneX),
+                           canvasArea.worldToScreenY(interaction.connectFromSceneY))
+                ctx.lineTo(canvasArea.worldToScreenX(interaction.connectPreviewEndX),
+                           canvasArea.worldToScreenY(interaction.connectPreviewEndY))
+            }
             ctx.strokeStyle = _accent
             ctx.lineWidth = canvasArea._edgeScreenStrokeWidth
             ctx.stroke()

@@ -34,6 +34,9 @@ fn make_render(id: &str, start: (f64, f64), end: (f64, f64)) -> EdgeRender {
         label_y: (start.1 + end.1) / 2.0,
         label: None,
         has_bidirectional: false,
+        points: Vec::new(),
+        from_anchor_id: String::new(),
+        to_anchor_id: String::new(),
     }
 }
 
@@ -443,16 +446,29 @@ fn prospective_preview_matches_formal_edge_when_reverse_exists() {
         "已有反向边时候选边必须进入双向模式"
     );
     assert_render_matches(&preview, formal_ba, "已有反向边");
+    let formal_ab = batch.renders.iter().find(|r| r.edge_id == "edge_ab").unwrap();
     assert!(
-        (preview.start_y - 18.0).abs() < 0.01 && (preview.end_y - 18.0).abs() < 0.01,
-        "偏移后的 B→A 应画在 y=18，实际 y=({},{})",
-        preview.start_y,
-        preview.end_y
+        (preview.label_y - formal_ab.label_y).abs() > 1.0,
+        "反向边的几何必须分离，不能再重用居中的路径"
     );
-    assert!(
-        (preview.start_y - 30.0).abs() > 1.0,
-        "预览不得停在中线 y=30（旧实现松手会跳 12 world）"
-    );
+}
+
+#[test]
+fn screen_hit_follows_routed_polyline_and_ignores_read_only_candidates_when_filtered() {
+    let mut projected = make_render("projected", (0.0, 40.0), (120.0, 40.0));
+    projected.points = vec![
+        PathPoint { x: 0.0, y: 40.0 },
+        PathPoint { x: 40.0, y: 18.0 },
+        PathPoint { x: 80.0, y: 18.0 },
+        PathPoint { x: 120.0, y: 40.0 },
+    ];
+    let local = make_render("local", (0.0, 23.0), (120.0, 23.0));
+    let renders = [projected, local];
+    assert_eq!(hit_test_edge_renders_screen(60.0, 18.0, 1.0, 0.0, 0.0, &renders, 10.0)
+        .as_deref(), Some("projected"));
+    assert_eq!(hit_test_screen(60.0, 18.0, 1.0, 0.0, 0.0, renders[1..].iter(), 10.0)
+        .as_deref(), Some("local"));
+    assert_eq!(hit_test_edge_renders_screen(60.0, 40.0, 1.0, 0.0, 0.0, &renders, 10.0), None);
 }
 
 /// 没有反向边时候选边预览 = 未偏移中线（不能无条件加偏移）。
