@@ -1337,10 +1337,27 @@ static napi_value Napi_nativeListProjects(napi_env env, napi_callback_info info)
     return ReturnJsonString(env, writer_core_list_projects());
 }
 
-// nativeListRootStarMaps ← writer_core_list_root_starmaps（同步）
+// nativeListRootStarMaps ← writer_core_list_root_starmaps（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeListRootStarMaps {
+};
+}  // namespace
+static char* NapiCall_nativeListRootStarMaps(void* pack) {
+    auto* args = static_cast<NapiPack_nativeListRootStarMaps*>(pack);
+    return writer_core_list_root_starmaps();
+}
 static napi_value Napi_nativeListRootStarMaps(napi_env env, napi_callback_info info) {
-    (void)info;
-    return ReturnJsonString(env, writer_core_list_root_starmaps());
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeListRootStarMaps();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    (void)argc;
+    return NapiCoreAsyncSubmitJson(env, "nativeListRootStarMaps", pack, NapiCall_nativeListRootStarMaps, NapiCoreDeletePack<NapiPack_nativeListRootStarMaps>);
 }
 
 // nativeListStarMapAssetReferences ← writer_core_list_starmap_asset_references_json（同步）

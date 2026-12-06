@@ -235,6 +235,11 @@ async = true
 # 生成的 handler 在 JS 线程读完参数、把 C ABI 调用排到线程池，返回 Promise。
 # JSON 返回型 resolve ResultEnvelope 字符串；bool 返回型 resolve true / reject。
 
+# 根星图列表会读盘并与同步提交共用 Core 锁，不能在 ArkUI 线程等待。
+[[functions]]
+rust = "writer_core_list_root_starmaps"
+async = true
+
 # 设置：本地/可同步设置读写要落盘。
 [[functions]]
 rust = "writer_core_load_local_settings"
