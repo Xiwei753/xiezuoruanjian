@@ -38,6 +38,7 @@ const RANGE_OPTIONS: RangeOption[] = [
 export struct CompactStatsContent {
   @Prop explorer: WritingStatsExplorer = EMPTY_STATS_EXPLORER
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
+  @Prop selectionMatches: boolean = false
   @Prop isLoading: boolean = false
   @Prop errorMessage: string = ''
   onSelectPeriod: (preset: string) => void = (_preset: string) => {}
@@ -91,12 +92,16 @@ export struct CompactStatsContent {
           this.ErrorStrip()
         }
         this.RangeSwitch()
-        this.SummarySection()
-        this.RecordsSection()
-        ContributionStatsSection({ stats: this.explorer.contributions ?? null })
-        StarMapStatsSection({ stats: this.explorer.starMap ?? null })
-        if (this.selected().preset === this.selectedPeriod) {
+        if (this.selectionMatches) {
+          this.SummarySection()
+          this.RecordsSection()
+          ContributionStatsSection({ stats: this.explorer.contributions ?? null })
+          StarMapStatsSection({ stats: this.explorer.starMap ?? null })
           this.DailyWritingSection()
+        } else if (this.isLoading) {
+          LoadingProgress()
+            .width(22)
+            .height(22)
         }
       }
       .width('100%')

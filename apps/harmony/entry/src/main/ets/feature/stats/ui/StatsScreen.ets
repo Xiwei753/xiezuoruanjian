@@ -364,8 +364,15 @@ export struct StatsScreen {
     }
   }
 
+  private explorerMatchesSelection(): boolean {
+    const selected = this.explorer?.selected
+    return selected !== undefined && selected.preset === this.selectedPeriod &&
+      (this.selectedPeriod !== STATS_PRESET_CUSTOM ||
+        (selected.range.startDate === this.customStartDate && selected.range.endDate === this.customEndDate))
+  }
+
   private periodHeatmapMatchesSelection(): boolean {
-    return this.explorer !== null &&
+    return this.explorerMatchesSelection() && this.explorer !== null &&
       this.periodHeatmapRangeKey === `${this.explorer.selected.range.startDate}/${this.explorer.selected.range.endDate}`
   }
 
@@ -533,6 +540,7 @@ export struct StatsScreen {
         WideStatisticsPage({
           explorer: this.explorer,
           selectedPeriod: this.selectedPeriod,
+          selectionMatches: this.explorerMatchesSelection(),
           expandedPanel: this.expandedPanel,
           isLoading: this.isLoading,
           errorMessage: this.errorMessage,
@@ -581,6 +589,7 @@ export struct StatsScreen {
         CompactStatsContent({
           explorer: this.explorer,
           selectedPeriod: this.selectedPeriod,
+          selectionMatches: this.explorerMatchesSelection(),
           isLoading: this.isLoading,
           errorMessage: this.errorMessage,
           periodHeatmapDays: this.periodHeatmapMatchesSelection() ? this.periodHeatmapDays : [],
