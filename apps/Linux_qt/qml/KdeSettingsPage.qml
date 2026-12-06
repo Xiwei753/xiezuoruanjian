@@ -154,7 +154,7 @@ ScrollView {
         fontSizeSpin.value = Math.round(settingsBackendRef.setting_font_size || 16.0)
         lineSpacingSpin.value = Math.round((settingsBackendRef.setting_line_spacing || 1.5) * 10)
         autoIndent.checked = settingsBackendRef.setting_auto_indent_enabled
-        autoIndentWidthSpin.value = Math.round((settingsBackendRef.setting_auto_indent_width || 2.0) * 2)
+        autoIndentWidthSpin.value = Math.round(settingsBackendRef.setting_auto_indent_width * 2)
         root.textAnimationDurationValue = settingsBackendRef.setting_typing_animation_duration_ms || 100
         _syncingDuration = true
         typingAnimDuration.value = root.textAnimationDurationValue
@@ -320,17 +320,9 @@ ScrollView {
         updateValues()
     }
 
-    // 由 SettingsDialog.onClosed 调用：强制把 spin 当前值写回，再统一 flush。
+    // 数值控件由 onValueModified 保存真实编辑。关闭只落盘待保存项，
+    // 不把控件的显示取整或过时快照写回设置。
     function onDialogClosed() {
-        if (settingsBackendRef && !updatingValues) {
-            settingsBackendRef.setting_font_size = fontSizeSpin.value
-            settingsBackendRef.setting_line_spacing = lineSpacingSpin.value / 10
-            settingsBackendRef.setting_auto_indent_width = autoIndentWidthSpin.value / 2
-            settingsBackendRef.setting_auto_save_delay_ms = autoSaveDelaySpin.value * 1000
-            settingsBackendRef.setting_typing_animation_duration_ms = root.textAnimationDurationValue
-            settingsBackendRef.setting_smooth_cursor_duration_ms = smoothCursorDuration.value
-            root.settingsDirty = true
-        }
         flushSave()
     }
 
