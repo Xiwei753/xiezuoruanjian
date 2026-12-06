@@ -701,6 +701,8 @@ Kirigami.ApplicationWindow {
     // 应用保存屏障，以及把点击结果交给现有路由和编辑器定位。
 
     function openGlobalSearch(context) {
+        window.invalidateSearchNavigation()
+
         // 打开搜索前先收口当前编辑内容，让 Core 索引包含刚落盘的正文；
         // 保存失败不阻断搜索，只保留后端给出的保存状态。
         // Issue #1062 1.3：保存屏障异步执行，搜索结果浮层不等待它。
@@ -714,9 +716,6 @@ Kirigami.ApplicationWindow {
         } catch (e) {
             window.debugLog("search", "pre_search_flush_failed", String(e))
         }
-
-        window.searchNavigationSerial += 1
-        window.cancelPendingSearchNavigation("")
 
         var selected = window.appState && window.appState.selected
             ? window.appState.selected : ({})
@@ -788,6 +787,11 @@ Kirigami.ApplicationWindow {
 
     function currentWorkspaceGeneration() {
         return workspaceBackend ? workspaceBackend.workspace_generation_value : 0
+    }
+
+    function invalidateSearchNavigation() {
+        window.searchNavigationSerial += 1
+        window.cancelPendingSearchNavigation("")
     }
 
     function cancelPendingSearchNavigation(message) {
@@ -1209,6 +1213,9 @@ Kirigami.ApplicationWindow {
 
     function navigateToSearchResult(result) {
         if (!result) return false
+        window.invalidateSearchNavigation()
+        var navigationSerial = window.searchNavigationSerial
+        var workspaceGeneration = window.currentWorkspaceGeneration()
         if (!window.searchTargetExists(result)) {
             globalSearchOverlay.showMessage(qsTr("目标已不存在或已被删除"))
             return false
@@ -1226,6 +1233,10 @@ Kirigami.ApplicationWindow {
         if (appController.inWriting) {
             try {
                 window.preSyncBarrier(function(saved) {
+                    // 保存完成前可能关闭搜索、点另一个结果或切换工作区。
+                    if (navigationSerial !== window.searchNavigationSerial
+                            || workspaceGeneration !== window.currentWorkspaceGeneration())
+                        return
                     if (!saved) {
                         var reason = window.manualSyncBarrierFailureReason
                             || qsTr("当前章节尚未保存")
@@ -2482,6 +2493,7 @@ Kirigami.ApplicationWindow {
         }
         onClosed: {
             window.globalSearchVisible = false
+            window.invalidateSearchNavigation()
         }
     }
 }
