@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import test from 'node:test'
+
+const src = readFileSync(new URL('../StarMapScreen.ets', import.meta.url), 'utf8')
+const load = src.slice(src.indexOf('  async loadStarMap()'), src.indexOf('  /**\n   * 入口段'))
+const routes = src.slice(src.indexOf('  private async openActiveRoute('), src.indexOf('  private isWideLayout('))
+const Screen = new Function('return ' + stripTypeScriptTypes(`class Screen {
+  routeRequestGeneration = 0
+  graphLoadGeneration = 0
+  rootStarmapId = 'root'
+  starmapId = 'root'
+  activePath = []
+  activeStarmapIds = ['root']
+  selectionState = { clear() {} }
+  saveRouteCamera() {}
+  entryCameraForRoute() { return null }
+  rememberEntryContext() {}
+  restoreRouteCamera() {}
+  updateContinuationSnapshot() { this.snapshots++ }
+  scheduleSearchFocus() { this.focusRuns++ }
+  snapshots = 0
+  focusRuns = 0
+  ${load}
+  ${routes}
+}`))()
+const ok = data => ({ success: true, data })
+const deferred = () => {
+  let resolve
+  const promise = new Promise(fn => { resolve = fn })
+  return { promise, resolve }
+}
+
+for (const exiting of [false, true]) {
+  test(`old ${exiting ? 'exit' : 'entry'} cannot release the new route transition`, async () => {
+    const view = new Screen()
+    const currentGraph = deferred()
+    const newRoute = deferred()
+    view.resolveStarmapIdChain = path => path[0] === 'B' ? newRoute.promise : Promise.resolve(['root', 'A'])
+    view.bridge = {
+      getStarMapGraph: () => currentGraph.promise,
+      getStarMap: async () => ok({ projectId: '' }),
+    }
+    let old
+    if (exiting) {
+      view.activePath = ['A']
+      view.activeStarmapIds = ['root', 'A']
+      old = view.exitActiveCanvas()
+    } else {
+      old = view.openActiveRoute(['A'])
+      await Promise.resolve()
+    }
+    const newer = view.openActiveRoute(['B'])
+    currentGraph.resolve(ok({ nodes: [] }))
+    await old
+    assert.equal(view.routeTransitioning, true)
+    newRoute.resolve(['root', 'B'])
+    await newer
+    assert.equal(view.routeTransitioning, false)
+    assert.equal(view.starmapId, 'B')
+  })
+}
+
+test('old metadata does not reschedule focus or snapshot for a newer graph', async () => {
+  const view = new Screen()
+  const oldMeta = deferred()
+  view.bridge = {
+    getStarMapGraph: async id => ok({ id }),
+    getStarMap: id => id === 'old' ? oldMeta.promise : Promise.resolve(ok({ projectId: 'new-project' })),
+  }
+  view.starmapId = 'old'
+  const first = view.loadStarMap()
+  await Promise.resolve()
+  view.starmapId = 'new'
+  await view.loadStarMap()
+  oldMeta.resolve(ok({ projectId: 'old-project' }))
+  await first
+  assert.equal(view.graph.id, 'new')
+  assert.equal(view.annotationProjectId, 'new-project')
+  assert.equal(view.snapshots, 1)
+  assert.equal(view.focusRuns, 1)
+})

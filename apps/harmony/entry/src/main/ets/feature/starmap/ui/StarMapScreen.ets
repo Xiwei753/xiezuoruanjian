@@ -414,7 +414,10 @@ export struct StarMapScreen {
       if (result.success && result.data) {
         this.graph = result.data
         const metaResult = await this.bridge.getStarMap(requestedStarmapId)
-        if (generation === this.graphLoadGeneration && metaResult.success && metaResult.data !== undefined) {
+        if (generation !== this.graphLoadGeneration || requestedStarmapId !== this.starmapId) {
+          return
+        }
+        if (metaResult.success && metaResult.data !== undefined) {
           this.annotationProjectId = metaResult.data.projectId ?? ''
         }
         this.updateContinuationSnapshot()
@@ -604,7 +607,9 @@ export struct StarMapScreen {
     this.selectionState.clear()
     this.restoreRouteCamera(path)
     await this.loadStarMap()
-    this.routeTransitioning = false
+    if (request === this.routeRequestGeneration) {
+      this.routeTransitioning = false
+    }
   }
 
   private enterEmbedRoute(path: StarMapPathSegment[]): void {
@@ -642,7 +647,9 @@ export struct StarMapScreen {
     this.selectionState.clear()
     this.restoreRouteCamera(parentPath)
     await this.loadStarMap()
-    this.routeTransitioning = false
+    if (request === this.routeRequestGeneration) {
+      this.routeTransitioning = false
+    }
   }
 
   private isWideLayout(): boolean {
