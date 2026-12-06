@@ -120,13 +120,29 @@ Rectangle {
         return null
     }
 
+    function readReferences(targetJson) {
+        var refs = root.envelopeData(
+                    root.starmapBackendRef.list_starmap_asset_references_json(targetJson))
+        if (Array.isArray(refs))
+            return refs
+        root.showLibraryError(qsTr("无法读取素材引用，请刷新后重试"))
+        return null
+    }
+
+    function showLibraryError(message) {
+        messageDialog.text = message
+        messageDialog.open()
+    }
+
     function showReferences(targetJson, title) {
         if (!root.starmapBackendRef)
             return
-        var refs = root.envelopeData(
-                    root.starmapBackendRef.list_starmap_asset_references_json(targetJson))
-        if (!Array.isArray(refs))
-            refs = []
+        var refs = root.readReferences(targetJson)
+        if (refs !== null)
+            root.showReferenceList(refs, title)
+    }
+
+    function showReferenceList(refs, title) {
         var requests = []
         for (const ref of refs) {
             requests.push(ref.projectId
@@ -169,22 +185,17 @@ Rectangle {
     function removeAsset(targetJson, title) {
         if (!root.starmapBackendRef)
             return
-        var refs = root.envelopeData(
-                    root.starmapBackendRef.list_starmap_asset_references_json(targetJson))
-        if (Array.isArray(refs) && refs.length > 0) {
-            root.showReferences(targetJson, title)
+        var refs = root.readReferences(targetJson)
+        // 只把成功返回的空列表当成零引用；读取失败时不发送删除。
+        if (refs === null)
+            return
+        if (refs.length > 0) {
+            root.showReferenceList(refs, title)
             return
         }
         var raw = root.starmapBackendRef.delete_starmap_library_asset_json(targetJson)
-        try {
-            var value = JSON.parse(String(raw || "{}"))
-            if (!value || value.success !== true) {
-                messageDialog.text = String(value && value.rawError
-                                            ? value.rawError : qsTr("删除素材失败"))
-                messageDialog.open()
-                return
-            }
-        } catch (e) {
+        if (root.envelopeData(raw) !== true) {
+            root.showLibraryError(qsTr("删除素材失败，请刷新后重试"))
             return
         }
         reload()
