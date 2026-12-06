@@ -177,6 +177,15 @@ export struct StatsScreen {
     }
   }
 
+  private statsFailureMessage<T>(result: ResultEnvelope<T>, fallback: string): string {
+    const code = result.errorCode
+    if (code === 'NATIVE_ERROR' || code === 'PARSE_ERROR' || code === 'SCHEMA_MISMATCH') {
+      return fallback
+    }
+    const message = result.userMessage
+    return typeof message === 'string' && message.trim().length > 0 ? message : fallback
+  }
+
   /**
    * 请求一份 Explorer 快照。只请求 #944 的 Explorer DTO；
    * 旧范围晚到结果（请求序号已过期）直接丢弃，不覆盖当前时段。
@@ -195,10 +204,7 @@ export struct StatsScreen {
       this.loadPeriodHeatmap(result.data.selected.range.startDate, result.data.selected.range.endDate)
       this.explorer = result.data
     } else {
-      // envelope 只有 errorCode / userMessage（Core 不发明 messageKey）。
-      this.errorMessage = result.userMessage !== undefined && result.userMessage.length > 0
-        ? result.userMessage
-        : (result.errorCode !== undefined ? result.errorCode : '加载统计失败')
+      this.errorMessage = this.statsFailureMessage(result, '加载统计失败')
     }
   }
 
@@ -217,9 +223,7 @@ export struct StatsScreen {
       this.heatmap = result.data
     } else {
       this.heatmap = null
-      this.heatmapError = result.userMessage !== undefined && result.userMessage.length > 0
-        ? result.userMessage
-        : (result.errorCode !== undefined ? result.errorCode : '加载码字日历失败')
+      this.heatmapError = this.statsFailureMessage(result, '加载码字日历失败')
     }
   }
 
@@ -332,9 +336,7 @@ export struct StatsScreen {
           this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.concat([year])
         }
       } else if (this.periodHeatmapError.length === 0) {
-        this.periodHeatmapError = result.userMessage !== undefined && result.userMessage.length > 0
-          ? result.userMessage
-          : (result.errorCode !== undefined ? result.errorCode : '加载时段日历失败')
+        this.periodHeatmapError = this.statsFailureMessage(result, '加载时段日历失败')
       }
     }
     if (requestSeq === this.periodHeatmapRequestSeq && this.periodHeatmapRangeKey === rangeKey) {

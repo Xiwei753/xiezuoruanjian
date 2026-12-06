@@ -5,6 +5,9 @@ import test from 'node:test'
 
 const read = (name) => readFileSync(new URL(`../${name}.ets`, import.meta.url), 'utf8')
 const stats = read('StatsScreen')
+const failureMessage = stats.includes('  private statsFailureMessage')
+  ? stats.slice(stats.indexOf('  private statsFailureMessage'), stats.indexOf('  /**\n   * 请求一份 Explorer'))
+  : ''
 const load = stats.slice(stats.indexOf('  private async loadExplorer('), stats.indexOf('  /**\n   * 请求指定年份'))
 const matches = stats.slice(
   stats.indexOf('  private explorerMatchesSelection(') >= 0 ? stats.indexOf('  private explorerMatchesSelection(')
@@ -14,6 +17,7 @@ const matches = stats.slice(
 const Controller = new Function('return ' + stripTypeScriptTypes(`(() => {
   const STATS_PRESET_CUSTOM = 'custom'
   return class {
+    ${failureMessage}
     ${load}
     ${matches}
   }
