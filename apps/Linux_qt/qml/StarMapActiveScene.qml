@@ -47,6 +47,10 @@ Item {
     // 与正文 QFont::setPixelSize 使用相同的逻辑像素与取整口径；不跟随画布缩放。
     property real editorFontPixelSize: 16
     readonly property int _nodeEditFontPixelSize: Math.max(8, Math.floor(editorFontPixelSize))
+    onEditorFontPixelSizeChanged: {
+        if (hasActiveNodeEdit && menuHost && typeof menuHost.ensureNodeEditVisible === "function")
+            Qt.callLater(menuHost.ensureNodeEditVisible)
+    }
     required property color canvasBackgroundColor
     property real interactiveWidth: width
     // 当前活动画布 ID：由 Canvas 用 Core 导航路由解析后传入，QML 不自己猜目标 ID。
@@ -1910,7 +1914,10 @@ Item {
             var availableW = Math.max(0, vw - _margin * 2)
             var availableH = Math.max(0, vh - _margin * 2)
             var w = Math.min(Math.max(0, r.width, 260), availableW)
-            var h = Math.min(Math.max(r.height, 220),
+            // 大字号时为完整标题和两行可滚动正文留出空间。
+            var minBodyHeight = Math.ceil(bodyLineMetrics.height * 2)
+            var minHeight = _bodyTop + minBodyHeight + _footerHeight + _errorHeight + 8
+            var h = Math.min(Math.max(r.height, 220, minHeight),
                              Math.min(StarMapNodeMetrics.EDIT_MAX_HEIGHT, availableH))
             // 始终从节点左上角展开。超出视口的部分交给 ensureNodeEditVisible()
             // 平移镜头露出；这里只限制卡片尺寸，避免把卡片“挪”到别的位置。
@@ -2305,6 +2312,11 @@ Item {
         readonly property real _bodyTop: _titleHeight + 6
         readonly property real _bodyHeight: Math.max(0,
             height - _bodyTop - _footerHeight - _errorHeight - 8)
+
+        FontMetrics {
+            id: bodyLineMetrics
+            font: bodyEdit.font
+        }
 
         TextInput {
             id: titleInput
