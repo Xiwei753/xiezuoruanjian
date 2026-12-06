@@ -254,8 +254,8 @@ export class HarmonyAutoSyncScheduler {
 
   /**
    * 配置已确定时的前台编排：挂前台唤醒 timer。
-   * 交接类触发（首次 Core 就绪 / 真实前台切换 / 待同步重试）立即发起一次交接同步，
-   * 不经过 runIfDue 的间隔判断；周期 timer 仍按用户设置间隔到期才同步。
+   * 首次 Core 就绪或真实前台切换立即发起一次交接同步；重复就绪/前台通知只确保 timer。
+   * 待同步事实仍可由真实前台切换、网络恢复或到期检查处理。
    */
   private continueForegroundAfterConfig(trigger: SyncTriggerReason | null): void {
     if (!this.isForeground) {
@@ -266,6 +266,9 @@ export class HarmonyAutoSyncScheduler {
       return
     }
     this.startForegroundTimer()
+    if (trigger === null) {
+      return
+    }
     if (this.uploadWakePending) {
       // 回前台后重新按间隔安排合并上传（后台期间到达的 durable 提交）。
       this.scheduleUploadWake()
@@ -273,14 +276,7 @@ export class HarmonyAutoSyncScheduler {
       // 本进程没有收到 durable 事件时，用 Core 账本补一次跨进程发现。
       this.refreshPendingUploadFromCore()
     }
-    if (trigger !== null) {
-      this.requestHandoffSync(trigger)
-      return
-    }
-    if (this.handoffPendingGeneration !== 0) {
-      hilog.info(DOMAIN, TAG, 'foreground: retrying pending handoff sync')
-      this.requestHandoffSync('handoff_retry')
-    }
+    this.requestHandoffSync(trigger)
   }
 
   /**
