@@ -112,6 +112,7 @@ export struct StarMapProofReplayPanel {
 
   @State private frame: StarMapProofFrame | null = null
   @State private playhead: number = 0
+  @State private requestedPosition: number = 0
   @State private totalEvents: number = 0
   @State private playing: boolean = false
   @State private playbackSpeed: number = 1
@@ -140,28 +141,32 @@ export struct StarMapProofReplayPanel {
       return
     }
     const requestVersion = ++this.requestVersion
+    this.requestedPosition = Math.max(0, Math.floor(target))
     const request = JSON.stringify({
       creationHistory: true,
       starmapId: this.starmapId,
-      targetPosition: Math.max(0, Math.floor(target))
+      targetPosition: this.requestedPosition
     })
     const envelope = await bridge.replayStarMapProof(request)
     if (requestVersion !== this.requestVersion) {
       return
     }
     if (!envelope.success || envelope.data === undefined || envelope.data === null) {
+      this.requestedPosition = this.playhead
       this.errorMessage = envelope.userMessage ?? '无法读取星图创作记录'
       this.stopPlayback()
       return
     }
     const frame = envelope.data as StarMapProofFrame
     if (frame.rootStarmapId !== this.starmapId || !frame.state?.graph) {
+      this.requestedPosition = this.playhead
       this.errorMessage = '无法读取星图创作记录'
       this.stopPlayback()
       return
     }
     this.frame = frame
     this.playhead = frame.position
+    this.requestedPosition = frame.position
     this.totalEvents = frame.totalEvents
     this.errorMessage = ''
     this.draw()
@@ -469,17 +474,17 @@ export struct StarMapProofReplayPanel {
           .onClick(() => { void this.togglePlayback() })
         Button('上一步')
           .fontSize(12)
-          .enabled(this.playhead > 0)
+          .enabled(this.requestedPosition > 0)
           .onClick(() => {
             this.stopPlayback()
-            void this.requestFrame(Math.max(0, this.playhead - 1))
+            void this.requestFrame(Math.max(0, this.requestedPosition - 1))
           })
         Button('下一步')
           .fontSize(12)
-          .enabled(this.playhead < this.totalEvents)
+          .enabled(this.requestedPosition < this.totalEvents)
           .onClick(() => {
             this.stopPlayback()
-            void this.requestFrame(Math.min(this.totalEvents, this.playhead + 1))
+            void this.requestFrame(Math.min(this.totalEvents, this.requestedPosition + 1))
           })
         Button(`${this.playbackSpeed}x`)
           .fontSize(12)
