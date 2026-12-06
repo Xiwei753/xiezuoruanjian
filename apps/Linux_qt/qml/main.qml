@@ -2451,6 +2451,7 @@ Kirigami.ApplicationWindow {
             // Issue #762 评论 5826175490 第 4 点：处理 SyncPage 的 openConflict 信号。
             // 打开对应作品并把目标冲突路径交给 WritingWorkspace/SyncConflictPanel 选中，
             // 不要求这一轮同步先结束。
+            onSettingsSaveFailed: globalSearchOverlay.showMessage(qsTr("设置未保存。请重新打开设置并重试。"))
             onOpenConflict: function(targetKind, projectId, path) {
                 window.openConflictInProject(targetKind, projectId, path)
             }
@@ -2459,13 +2460,11 @@ Kirigami.ApplicationWindow {
                 // Issue #984：切换工作区会让星图 Loader 失活，先统一提交节点编辑。
                 var dialog = settingsDialogLoader.item
                 if (!window.flushStarmapBeforeRouteChange()) {
-                    if (dialog) dialog.workspaceSwitchBlocked = true
+                    if (dialog) dialog.workspaceSwitchError = qsTr("星图节点尚未保存。请关闭设置并保存草稿，再切换工作区。")
                     return
                 }
-                if (dialog) {
-                    dialog.flushSave()
+                if (dialog)
                     dialog.close()
-                }
                 appController.switchWorkspace();
             }
         }

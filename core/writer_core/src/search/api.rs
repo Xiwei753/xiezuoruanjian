@@ -1069,6 +1069,8 @@ mod tests {
             .unwrap();
         api.save_chapter_content(&project.id, &volume.id, &chapter.id, "RebuildContent2")
             .unwrap();
+        api.update_chapter_note(&project.id, &volume.id, &chapter.id, "RebuildNote2")
+            .unwrap();
 
         let incremental_title =
             api.search_service_search("RebuildCh2", SearchScope::ChapterTitle, 10, None);
@@ -1076,6 +1078,9 @@ mod tests {
             api.search_service_search("RebuildContent2", SearchScope::ChapterBody, 10, None);
         assert_eq!(incremental_title.len(), 1);
         assert_eq!(incremental_body.len(), 1);
+        let incremental_note =
+            api.search_service_search("RebuildNote2", SearchScope::ChapterNote, 10, None);
+        assert_eq!(incremental_note.len(), 1);
 
         api.search_service_rebuild(None).unwrap();
 
@@ -1092,6 +1097,14 @@ mod tests {
         assert_eq!(rebuild_volume.len(), 1);
         assert_eq!(rebuild_title[0].title, "RebuildCh2");
         assert_eq!(rebuild_body[0].title, "RebuildCh2");
+        let rebuild_note =
+            api.search_service_search("RebuildNote2", SearchScope::ChapterNote, 10, None);
+        assert_eq!(rebuild_note.len(), 1, "chapter note must survive index rebuild");
+        assert_eq!(rebuild_note[0].object_id, incremental_note[0].object_id);
+        assert_eq!(
+            rebuild_note[0].target.chapter_id.as_deref(),
+            Some(chapter.id.as_str())
+        );
     }
 
     #[test]

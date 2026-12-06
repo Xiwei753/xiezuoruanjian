@@ -544,6 +544,7 @@ Rectangle {
                     // 卷头右键菜单（重命名 / 删除）。WritingTreeGroupHeader 内部
                     // MouseArea 只吃左键，右键穿透到这里。
                     MouseArea {
+                        objectName: "volumeContextRow-" + model.itemId
                         visible: model.rowType === "volume"
                         anchors.fill: parent
                         acceptedButtons: Qt.RightButton
@@ -765,41 +766,32 @@ Rectangle {
         // Tree context menu
         Menu {
             id: treeContextMenu
+            objectName: "writingDirectoryContextMenu"
             property string itemType: ""
             property string itemId: ""
             property string itemTitle: ""
             property string itemProjectId: ""
             property string itemVolumeId: ""
 
+            // The row's primary action shares one slot. Hiding MenuItems
+            // leaves blank rows in Qt Quick Controls' menu model.
             MenuItem {
-                id: createVolumeMenuItem
-                text: qsTr("新建卷")
-                icon.name: "list-add"
-                visible: treeContextMenu.itemType === "project"
-                onTriggered: root.createVolumeRequested(treeContextMenu.itemProjectId || root.workspaceProjectId)
+                readonly property bool chapterAction: treeContextMenu.itemType === "chapter"
+                objectName: chapterAction ? "chapterProofReplayAction" : "volumeCreateChapterAction"
+                text: chapterAction ? qsTr("手写证明回放") : qsTr("新建章节")
+                icon.name: chapterAction ? "document-open-recent" : "list-add"
+                onTriggered: {
+                    if (chapterAction)
+                        root.chapterReplayRequested(treeContextMenu.itemId)
+                    else
+                        root.createChapterRequested(treeContextMenu.itemProjectId, treeContextMenu.itemId)
+                }
             }
-            MenuItem {
-                id: createChapterMenuItem
-                text: qsTr("新建章节")
-                icon.name: "list-add"
-                visible: treeContextMenu.itemType === "volume"
-                onTriggered: root.createChapterRequested(treeContextMenu.itemProjectId, treeContextMenu.itemId)
-            }
-            MenuSeparator {
-                visible: treeContextMenu.itemType === "project" || treeContextMenu.itemType === "volume" || treeContextMenu.itemType === "chapter"
-            }
-            MenuItem {
-                objectName: "chapterProofReplayAction"
-                text: qsTr("手写证明回放")
-                icon.name: "document-open-recent"
-                visible: treeContextMenu.itemType === "chapter"
-                onTriggered: root.chapterReplayRequested(treeContextMenu.itemId)
-            }
+            MenuSeparator {}
             MenuItem {
                 id: renameMenuItem
                 text: qsTr("重命名")
                 icon.name: "edit-rename"
-                visible: treeContextMenu.itemType === "project" || treeContextMenu.itemType === "volume" || treeContextMenu.itemType === "chapter"
                 onTriggered: root.renameItemRequested({
                     type: treeContextMenu.itemType,
                     id: treeContextMenu.itemId,
@@ -812,7 +804,6 @@ Rectangle {
                 id: deleteMenuItem
                 text: qsTr("删除")
                 icon.name: "edit-delete"
-                visible: treeContextMenu.itemType === "project" || treeContextMenu.itemType === "volume" || treeContextMenu.itemType === "chapter"
                 onTriggered: root.deleteItemRequested({
                     type: treeContextMenu.itemType,
                     id: treeContextMenu.itemId,

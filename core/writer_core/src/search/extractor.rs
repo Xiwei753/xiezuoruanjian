@@ -256,8 +256,8 @@ fn extract_chapter_entries_for_chapter(
 ) {
     let target = chapter_target(project_id, volume_id, chapter_id);
     let meta_path = chapter_path.join("chapter.meta.json");
-    let title = match load_chapter_title(&meta_path) {
-        Ok(Some(title)) => title,
+    let (title, note) = match load_chapter_search_fields(&meta_path) {
+        Ok(Some(fields)) => fields,
         // 没有 chapter.meta.json 的目录不是章节。
         Ok(None) => return,
         Err(error) => {
@@ -290,23 +290,14 @@ fn extract_chapter_entries_for_chapter(
         ),
     }
 
-    let note_path = chapter_path.join("chapter.note.md");
-    match std::fs::read_to_string(&note_path) {
-        Ok(note) if !note.is_empty() => report.push(extract_chapter_note_entry(
+    if let Some(note) = note.as_deref().filter(|note| !note.is_empty()) {
+        report.push(extract_chapter_note_entry(
             project_id,
             volume_id,
             chapter_id,
             &title,
-            &note,
-        )),
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => report.fail(
-            &note_path,
-            error,
-            SearchScope::ChapterNote,
-            chapter_target(project_id, volume_id, chapter_id),
-        ),
+            note,
+        ));
     }
 }
 
@@ -1749,9 +1740,9 @@ fn scan_json_files(dir: &Path) -> Result<Vec<(String, std::path::PathBuf)>> {
     Ok(result)
 }
 
-/// 读取章节标题。meta 文件真实不存在返回 `Ok(None)`（不是章节目录）；读取/
+/// 从章节元数据读取标题与备注。meta 文件真实不存在返回 `Ok(None)`（不是章节目录）；读取/
 /// 解析失败或缺少标题字段返回带路径错误，由调用方保留该章节旧索引。
-fn load_chapter_title(meta_path: &Path) -> Result<Option<String>> {
+fn load_chapter_search_fields(meta_path: &Path) -> Result<Option<(String, Option<String>)>> {
     let content = match std::fs::read_to_string(meta_path) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -1777,7 +1768,11 @@ fn load_chapter_title(meta_path: &Path) -> Result<Option<String>> {
                 meta_path.display()
             ))
         })?;
-    Ok(Some(title.to_string()))
+    let note = value
+        .get("note")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    Ok(Some((title.to_owned(), note)))
 }
 
 fn extract_node_search_text(content: &crate::starmap::semantic::StarMapNodeContent) -> String {

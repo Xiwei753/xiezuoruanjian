@@ -7,4 +7,6 @@
 3. [WritingWorkflowCoordinator](session/WritingWorkflowCoordinator.ets) 区分普通保存与退出/同步。前者等待已提交操作完成，后者须完成原生编辑结算。镜像分歧可验证时重基；有歧义时保留原生草稿与冲突材料。版本化保存失败会阻止相应的离页操作。磁盘章节契约见 [Core 章节模块](../../../../../../../../core/writer_core/src/chapter/README.md)。
 4. [CorrectionCoordinator](correction/CorrectionCoordinator.ets) 接受带 revision、章节 ID 与字节范围的校对结果，用户采纳前再次核对版本。内置资源准备和推理分开，NAPI worker 读取 rawfile 或处理模型；检查资源状态后再发起校对。校对面板的「管理忽略」分开列出当前作品与所有作品的持久忽略项，恢复后相应原文和规则可再次提醒。忽略一次、本章忽略和关闭本作品的整条规则互不混用。标注、校对建议由各自面板展示。窄屏的校对和更多操作使用已有标题栏中的两个按钮，正文上方不另占一行；宽屏操作仍在工作台顶栏。
 
+[手写证明回放](ui/ProofReplayPanel.ets) 读取帧失败时暂停并保留最后成功的画面，再次播放从该位置继续。
+
 扩展光标或链接命中时沿用控制器的 `LayoutManager`、帧回调和 `EditorViewportState.topVisibleByteOffset`。API 18 起可读取 caret rect，低版本保留原生光标。按键输入、主题变化和选区移动无需重建整个属性字符串。[ArkUI 能力矩阵](../../platform/API_MATRIX.md)

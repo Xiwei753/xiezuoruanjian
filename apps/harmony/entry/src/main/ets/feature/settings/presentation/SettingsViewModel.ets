@@ -337,7 +337,12 @@ export class SettingsViewModel {
         this.localSettingsInFlightFields = new Set<LocalSettingsField>(fields)
         const snapshot: LocalSettings = this.snapshotLocalSettings()
         try {
-          await this.persistLocalSettings(snapshot, fields)
+          if (!await this.persistLocalSettings(snapshot, fields)) {
+            // 保留未落盘的字段，下一次用户保存取最新值；不主动排队重试。
+            for (const field of fields) {
+              this.localSettingsDirtyFields.add(field)
+            }
+          }
         } finally {
           this.localSettingsInFlightFields.clear()
         }
@@ -505,15 +510,17 @@ export class SettingsViewModel {
   private async persistLocalSettings(
     snapshot: LocalSettings,
     fields: Set<LocalSettingsField>,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    let saved: boolean = false
     try {
       const result = await this.bridge.updateLocalSettings(
         (latest: LocalSettings): LocalSettings => this.applyLocalSettingsFields(latest, snapshot, fields)
       )
       if (!result.success || !result.data) {
         this.saveMessage = `error:${result.errorCode || 'unknown'}`
-        return
+        return false
       }
+      saved = true
       const persisted: LocalSettings = result.data
       this.saveMessage = 'saved'
       // Issue #825 复核8第 3 点：把刚落盘的那份设置广播出去。
@@ -550,6 +557,7 @@ export class SettingsViewModel {
       hilog.error(DOMAIN, TAG, `Failed to save settings: ${err}`)
       this.saveMessage = 'error:save_failed'
     }
+    return saved
   }
 
   // ── 执行同步 ──

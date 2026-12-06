@@ -232,7 +232,7 @@ export struct StatsScreen {
       return
     }
     if (sameRange && this.periodHeatmapVisibleYears.length > 0) {
-      this.requestPeriodHeatmapYears(this.periodHeatmapVisibleYears, rangeKey, true)
+      this.requestMissingPeriodHeatmapYears(rangeKey)
     }
   }
 
@@ -248,10 +248,10 @@ export struct StatsScreen {
     if (this.periodHeatmapRangeKey !== rangeKey) {
       return
     }
-    this.requestPeriodHeatmapYears(years, rangeKey, false)
+    this.requestPeriodHeatmapYears(years, rangeKey)
   }
 
-  private requestPeriodHeatmapYears(years: number[], rangeKey: string, forceReload: boolean): void {
+  private requestPeriodHeatmapYears(years: number[], rangeKey: string): void {
     const startDate: string = rangeKey.split('/')[0]
     const endDate: string = rangeKey.split('/')[1]
     const start: Date | null = parseIsoDate(startDate)
@@ -273,23 +273,25 @@ export struct StatsScreen {
 
     const changedViewport: boolean = requestedYears.length !== this.periodHeatmapVisibleYears.length ||
       requestedYears.some((year: number, index: number) => year !== this.periodHeatmapVisibleYears[index])
-    if (!changedViewport && !forceReload) {
+    if (!changedViewport) {
       return
     }
 
     this.periodHeatmapVisibleYears = requestedYears
-    if (forceReload) {
-      this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.filter((year: number) => !requestedYears.includes(year))
-      this.periodHeatmapDays = this.periodHeatmapDays.filter((day: WritingStatsHeatmapDay) =>
-        !requestedYears.includes(Number(day.date.substring(0, 4))))
-    } else if (changedViewport) {
-      this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.filter((year: number) => requestedYears.includes(year))
-      this.periodHeatmapDays = this.periodHeatmapDays.filter((day: WritingStatsHeatmapDay) =>
-        requestedYears.includes(Number(day.date.substring(0, 4))))
-    }
+    this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.filter((year: number) => requestedYears.includes(year))
+    this.periodHeatmapDays = this.periodHeatmapDays.filter((day: WritingStatsHeatmapDay) =>
+      requestedYears.includes(Number(day.date.substring(0, 4))))
+    this.requestMissingPeriodHeatmapYears(rangeKey)
+  }
+
+  /** 加载当前视口尚未成功读取的年份，保留已加载的数据。 */
+  private requestMissingPeriodHeatmapYears(rangeKey: string): void {
+    const startDate: string = rangeKey.split('/')[0]
+    const endDate: string = rangeKey.split('/')[1]
     this.periodHeatmapRequestSeq += 1
     const requestSeq: number = this.periodHeatmapRequestSeq
-    const missingYears: number[] = requestedYears.filter((year: number) => !this.periodHeatmapLoadedYears.includes(year))
+    const missingYears: number[] = this.periodHeatmapVisibleYears.filter((year: number) =>
+      !this.periodHeatmapLoadedYears.includes(year))
     this.periodHeatmapLoading = missingYears.length > 0
     this.periodHeatmapError = ''
     this.loadPeriodHeatmapYears(missingYears, startDate, endDate, rangeKey, requestSeq)
@@ -343,8 +345,8 @@ export struct StatsScreen {
   /** 时段日历失败后的原地重试，不重新请求 Explorer 或全年日历。 */
   private retryPeriodHeatmap(): void {
     if (this.explorer !== null) {
-      this.requestPeriodHeatmapYears(this.periodHeatmapVisibleYears,
-        `${this.explorer.selected.range.startDate}/${this.explorer.selected.range.endDate}`, true)
+      this.requestMissingPeriodHeatmapYears(
+        `${this.explorer.selected.range.startDate}/${this.explorer.selected.range.endDate}`)
     }
   }
 

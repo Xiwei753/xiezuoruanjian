@@ -88,6 +88,23 @@ Item {
             backend.failedReads = 0
         }
 
+        function test_timeline_arrow_moves_one_event() {
+            dialog.openFor("parent")
+            tryCompare(dialog, "totalEvents", 8)
+            const timeline = find(dialog.contentItem, item =>
+                item.from === 0 && item.to === 8 && typeof item.valueAt === "function")
+            verify(timeline !== null)
+            timeline.forceActiveFocus()
+            keyClick(Qt.Key_Right)
+            compare(dialog.position, 1)
+            keyClick(Qt.Key_Right)
+            compare(dialog.position, 2)
+            compare(dialog.starmapId, "child")
+            keyClick(Qt.Key_Left)
+            compare(dialog.position, 1)
+            compare(dialog.starmapId, "parent")
+        }
+
         function test_stops_at_unreadable_frame_data() {
             return [{tag: "error-response", failure: "error"},
                     {tag: "truncated-json", failure: "truncated"}]

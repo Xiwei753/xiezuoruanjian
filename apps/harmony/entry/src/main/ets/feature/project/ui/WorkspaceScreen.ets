@@ -241,7 +241,13 @@ export struct WorkspaceScreen {
       onConfirm: (text: string, _secondaryText: string): void => {
         confirmed = true
         this.viewModel.renameInput = text
-        this.viewModel.confirmRename()
+        void this.viewModel.confirmRename().then((saved: boolean | null): void => {
+          if (saved === false) {
+            this.getUIContext().getPromptAction().showToast({
+              message: target.type === 'volume' ? '重命名卷失败，请重试' : '重命名章节失败，请重试'
+            })
+          }
+        })
       },
       onCancel: (): void => {
         this.viewModel.cancelRename()

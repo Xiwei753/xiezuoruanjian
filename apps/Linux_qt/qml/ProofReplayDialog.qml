@@ -41,12 +41,12 @@ Dialog {
                 Math.round(delta / Math.max(0.5, playbackSpeed))))
     }
 
-    function loadFrame(position) {
+    function loadFrame(position, requestedDeviceId) {
         if (!editorBackendRef || !editorBackendRef.replay_chapter_proof_object || !chapterId)
             return false
         var request = {
             "chapterId": chapterId,
-            "deviceId": selectedDeviceId
+            "deviceId": requestedDeviceId === undefined ? selectedDeviceId : requestedDeviceId
         }
         if (position !== null && position !== undefined && position >= 0)
             request.targetIndex = position
@@ -61,6 +61,8 @@ Dialog {
             errorLabel.text = qsTr("无法读取回放数据")
             return false
         }
+        // 后续定位与导出沿用实际成功读取的设备，而不是尚未成功的选择。
+        selectedDeviceId = String(next.deviceId || request.deviceId)
         frame = next
         totalEvents = Number(next.totalEvents || 0)
         currentPosition = Number(next.position || 0)
@@ -193,9 +195,9 @@ Dialog {
                          })
                        : []
                 onActivated: {
-                    root.selectedDeviceId = String(model[currentIndex] || "")
                     root.playing = false
-                    root.loadFrame(null)
+                    if (!root.loadFrame(null, String(model[currentIndex] || "")))
+                        currentIndex = Qt.binding(() => model.indexOf(displayText))
                 }
             }
         }

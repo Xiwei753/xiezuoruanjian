@@ -84,6 +84,8 @@ export struct ProofReplayPanel {
     const envelope = await this.coordinator.replayChapterProof(this.requestFrame(targetIndex))
     if (!envelope.success || envelope.data === undefined || envelope.data === null) {
       this.errors = envelope.userMessage !== undefined ? envelope.userMessage : '无法读取回放数据'
+      // 失败时位置不前进，暂停播放，避免定时器重复请求同一帧。
+      this.stopPlayback()
       return
     }
     const frame = envelope.data as ProofReplayFrame

@@ -10,8 +10,13 @@ Item {
         id: backend
         property int failPosition: -1
         property bool malformedFrame: false
+        property bool failRemoteRead: false
+        property string lastDeviceRequest: ""
         function replay_chapter_proof_object(raw) {
             const request = JSON.parse(raw)
+            lastDeviceRequest = request.deviceId
+            if (failRemoteRead && request.deviceId === "a-remote")
+                return JSON.stringify({ valid: false, errors: ["read error"] })
             // Core sorts branches by id, but picks the local device by default.
             const actual = request.deviceId || (request.chapterId === "checkpoint"
                          ? "checkpoint-device" : "z-local")
@@ -44,6 +49,7 @@ Item {
             dialog.close()
             backend.failPosition = -1
             backend.malformedFrame = false
+            backend.failRemoteRead = false
             tryVerify(() => !dialog.visible)
         }
 
@@ -138,6 +144,30 @@ Item {
             tryVerify(() => dialog.opened)
             compare(box.currentIndex, 1)
             compare(box.displayText, "z-local")
+        }
+
+        function test_failed_branch_switch_keeps_previous_branch_actionable() {
+            dialog.openForChapter("ordinary", "")
+            tryVerify(() => dialog.opened)
+            const box = findDeviceBox(dialog.contentItem)
+            verify(box)
+            backend.failRemoteRead = true
+            box.forceActiveFocus()
+            keyClick(Qt.Key_Up)
+            compare(backend.lastDeviceRequest, "a-remote")
+            compare(box.displayText, "z-local")
+            compare(dialog.frame.deviceId, "z-local")
+            mouseClick(findByText(dialog.contentItem, "上一步"))
+            compare(dialog.currentPosition, 3)
+            compare(dialog.frame.deviceId, "z-local")
+            compare(backend.lastDeviceRequest, "z-local")
+            compare(box.currentIndex, 1)
+
+            backend.failRemoteRead = false
+            box.forceActiveFocus()
+            keyClick(Qt.Key_Up)
+            compare(dialog.frame.deviceId, "a-remote")
+            compare(box.currentIndex, 0)
         }
 
         function test_checkpoint_only_device_is_not_mislabeled() {
