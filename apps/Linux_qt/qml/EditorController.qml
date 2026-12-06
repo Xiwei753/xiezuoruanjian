@@ -2994,6 +2994,8 @@ QtObject {
             if (!raw) return;
             // 正文格式化规则归 Core：这里只触发后端业务操作、刷新编辑器快照并保存。
             var plain = editorBackendRef.format_plain_text(raw);
+            // Identical output leaves the editor session and undo history intact.
+            if (plain === raw) return;
             isApplyingFormat = true;
             try {
                 targetEditorItem.reload_plain_text(plain);

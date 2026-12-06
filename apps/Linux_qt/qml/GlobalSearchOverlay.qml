@@ -10,6 +10,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 
 Item {
@@ -28,11 +29,14 @@ Item {
     property bool loading: false
     property bool loadingMore: false
     property bool searched: false
+    property Item previousFocusItem: null
 
     signal resultActivated(var result)
     signal closed()
 
     function open(ctx) {
+        if (!visible && Window.window)
+            previousFocusItem = Window.window.activeFocusItem
         context = ctx || ({})
         message = ""
         results = []
@@ -45,16 +49,22 @@ Item {
         queryField.text = ""
         visible = true
         Qt.callLater(function() {
-            queryField.forceActiveFocus()
+            if (root.visible)
+                queryField.forceActiveFocus()
         })
     }
 
-    function close() {
+    function close(restoreFocus) {
+        const previous = previousFocusItem
+        previousFocusItem = null
         debounceTimer.stop()
         pendingRequestId = ""
         loading = false
         loadingMore = false
         visible = false
+        // 取消回到发起搜索的控件，结果跳转由目标页面决定焦点。
+        if (restoreFocus && previous && previous.visible && previous.enabled)
+            previous.forceActiveFocus()
         closed()
     }
 
@@ -185,7 +195,7 @@ Item {
     }
 
     Keys.onEscapePressed: function(event) {
-        root.close()
+        root.close(true)
         event.accepted = true
     }
 
@@ -194,7 +204,7 @@ Item {
         color: Qt.rgba(0, 0, 0, 0.38)
         MouseArea {
             anchors.fill: parent
-            onClicked: root.close()
+            onClicked: root.close(true)
         }
     }
 
@@ -244,7 +254,7 @@ Item {
                         root.executeSearch(false)
                     }
                     Keys.onEscapePressed: function(event) {
-                        root.close()
+                        root.close(true)
                         event.accepted = true
                     }
                 }
@@ -261,7 +271,7 @@ Item {
                     text: qsTr("关闭")
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("关闭搜索（Esc）")
-                    onClicked: root.close()
+                    onClicked: root.close(true)
                 }
             }
 

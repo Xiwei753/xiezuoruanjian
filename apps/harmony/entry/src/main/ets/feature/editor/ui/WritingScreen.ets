@@ -898,6 +898,11 @@ export struct WritingScreen {
       }
     }
 
+    // 匹配的接续只恢复一次；尚未收到源正文或正文定位仍未完成时保留待处理状态。
+    if (canRestoreEditorState && this.continuationParams === params &&
+      !(params.searchField === 'body' && params.searchByteStart !== undefined && params.searchByteEnd !== undefined)) {
+      this.continuationParams = null
+    }
     this.updateContinuationState()
   }
 

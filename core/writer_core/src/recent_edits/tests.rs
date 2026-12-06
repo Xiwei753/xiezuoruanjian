@@ -107,6 +107,7 @@ fn test_record_recent_edit_limit_20() {
     for i in 1..=20 {
         let project_id = format!("proj_{}", i);
         let chapter_id = format!("ch_{}", i);
+        write_chapter_meta(&projects_root, &project_id, "vol_1", &chapter_id);
         record_recent_edit(
             app_data_root,
             &projects_root,
@@ -124,6 +125,7 @@ fn test_record_recent_edit_limit_20() {
     assert_eq!(edits[19].project_id, "proj_1");
 
     // Now edit proj_1's another chapter — should move to top, total still 20
+    write_chapter_meta(&projects_root, "proj_1", "vol_1", "ch_1b");
     record_recent_edit(app_data_root, &projects_root, "proj_1", "vol_1", "ch_1b").unwrap();
     let edits = get_recent_edits(app_data_root, &projects_root).unwrap();
     assert_eq!(edits.len(), 20);
@@ -139,6 +141,8 @@ fn test_record_recent_edit_per_project_dedup() {
     let projects_root = dir.path().join("projects");
 
     // Record two chapters for same project
+    write_chapter_meta(&projects_root, "p1", "v1", "c1");
+    write_chapter_meta(&projects_root, "p1", "v1", "c2");
     record_recent_edit(app_data_root, &projects_root, "p1", "v1", "c1").unwrap();
     record_recent_edit(app_data_root, &projects_root, "p1", "v1", "c2").unwrap();
 
@@ -287,10 +291,36 @@ fn test_normalize_drops_orphan_chapter() {
 }
 
 #[test]
+fn test_cached_recent_edits_skip_a_deleted_latest_chapter() {
+    let dir = tempdir().unwrap();
+    let app_data_root = dir.path();
+    let projects_root = dir.path().join("projects");
+    write_chapter_meta(&projects_root, "p1", "v1", "first");
+    write_chapter_meta(&projects_root, "p2", "v2", "latest");
+    record_recent_edit(app_data_root, &projects_root, "p1", "v1", "first").unwrap();
+    record_recent_edit(app_data_root, &projects_root, "p2", "v2", "latest").unwrap();
+
+    let recent = get_recent_edits(app_data_root, &projects_root).unwrap();
+    assert_eq!(
+        recent.first().map(|edit| edit.chapter_id.as_str()),
+        Some("latest")
+    );
+    fs::remove_dir_all(projects_root.join("p2/volumes/v2/chapters/latest")).unwrap();
+
+    let recent = get_recent_edits(app_data_root, &projects_root).unwrap();
+    assert_eq!(
+        recent.first().map(|edit| edit.chapter_id.as_str()),
+        Some("first")
+    );
+    assert_eq!(recent.len(), 1);
+}
+
+#[test]
 fn test_flush_recent_edits_manual_cache() {
     let dir = tempdir().unwrap();
     let app_data_root = dir.path();
     let projects_root = dir.path().join("projects");
+    write_chapter_meta(&projects_root, "proj_1", "vol_1", "ch_1");
 
     // Populate in-memory cache
     {
@@ -355,6 +385,7 @@ fn test_flush_recent_edits_creates_directory() {
     let dir = tempdir().unwrap();
     let app_data_root = dir.path();
     let projects_root = dir.path().join("projects");
+    write_chapter_meta(&projects_root, "proj_1", "vol_1", "ch_1");
 
     let recent_path = app_data_root.join("recent_edits.json");
     assert!(!recent_path.exists());
