@@ -71,7 +71,7 @@ pub struct EdgeRenderBatch {
 /// `start_x/y`、`end_x/y`：边线段起止点 = 各自形状（Node 矩形 / Embed 圆周）与
 ///   连线的真实边界交点，含双向偏移。
 /// `arrow_tip/left/right`：箭头三角形的三个顶点。
-/// `label_x/y`：标签定位点（边中点）。
+/// `label_x/y`：落在实际折线上的标签定位点。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EdgeRender {
@@ -95,6 +95,9 @@ pub struct EdgeRender {
     pub label_x: f64,
     pub label_y: f64,
     pub label: Option<String>,
+    /// 未找到不重叠的位置时，仅在直接选中该边后显示标签。
+    #[serde(default)]
+    pub label_fits: bool,
     pub has_bidirectional: bool,
     #[serde(default)]
     pub points: Vec<PathPoint>,
@@ -111,6 +114,13 @@ pub struct PathPoint {
 }
 
 impl EdgeRender {
+    /// Match an edge ID or either visible endpoint instance, regardless of direction.
+    pub(crate) fn is_highlighted(&self, selected_edge_id: &str, anchor_id: &str) -> bool {
+        (!selected_edge_id.is_empty() && self.edge_id == selected_edge_id)
+            || (!anchor_id.is_empty()
+                && (self.from_anchor_id == anchor_id || self.to_anchor_id == anchor_id))
+    }
+
     pub fn segments(&self) -> impl DoubleEndedIterator<Item = (PathPoint, PathPoint)> + '_ {
         let legacy = (self.points.len() < 2).then_some((
             PathPoint { x: self.start_x, y: self.start_y },
@@ -654,7 +664,7 @@ fn compute_renders_from_resolved(
                    label_width, label_height }
         }).collect(),
     };
-    for route in edge_routing::route(&input) {
+    for (route, label_fits) in edge_routing::route_with_inline_labels(&input) {
         let Some(edge) = by_id.get(route.id.as_str()) else { continue };
         let Some(start) = route.points.first() else { continue };
         let Some(end) = route.points.last() else { continue };
@@ -679,6 +689,7 @@ fn compute_renders_from_resolved(
             arrow_right_y: end.y - al * (angle + half_spread).sin(),
             label_x: route.label.x, label_y: route.label.y,
             label: edge.label.clone(),
+            label_fits,
             has_bidirectional: edge.from_id != edge.to_id
                 && pairs.contains(&(edge.to_id.as_str(), edge.from_id.as_str())),
             points: route.points.iter().map(|p| PathPoint { x: p.x, y: p.y }).collect(),

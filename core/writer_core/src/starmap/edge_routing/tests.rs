@@ -121,3 +121,26 @@ fn each_loop_keeps_two_distinct_border_ports() {
         assert!(near(start.length(), 22.0) && near(end.length(), 22.0));
     }
 }
+
+#[test]
+fn inline_labels_keep_their_owner_path_and_yield_when_too_crowded() {
+    let mut long = edge("too-wide", "a", "b");
+    long.label_width = 1400.0;
+    let input = RouteInput {
+        anchors: vec![anchor("a", 0.0, 0.0, Shape::Rect),
+                      anchor("b", 400.0, 0.0, Shape::Rect)],
+        edges: vec![long, edge("short", "a", "b"), edge("reverse", "b", "a")],
+    };
+    let legacy = route(&input);
+    let routed = route_with_inline_labels(&input);
+    assert_eq!(routed.len(), legacy.len());
+    for ((inline, fits), original) in routed.iter().zip(legacy.iter()) {
+        assert_eq!(inline.id, original.id);
+        assert_eq!(inline.points, original.points);
+        assert!((0..=100).any(|i| {
+            let point = position_at(&inline.points, f64::from(i) / 100.0).0;
+            (point - inline.label).length() < 1e-9
+        }));
+        assert_eq!(*fits, inline.id != "too-wide");
+    }
+}

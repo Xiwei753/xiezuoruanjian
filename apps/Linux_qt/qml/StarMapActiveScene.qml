@@ -58,6 +58,12 @@ Item {
         var selected = scene.selectionController ? scene.selectionController.identity : null
         return selected && selected.scenePathKey === scene.scenePathKey ? selected : null
     }
+    readonly property string _selectedEdgeId: activeSelection && activeSelection.kind === "edge"
+            ? activeSelection.itemId : ""
+    // 与原生路由的可见端点身份一致，不按跨层目标图 ID 归并不同入口。
+    readonly property string _highlightedAnchorId: activeSelection
+            && (activeSelection.kind === "node" || activeSelection.kind === "embed")
+            ? activeSelection.kind + ":" + activeSelection.itemId : ""
     required property var interactionController
     // 菜单宿主（根 Canvas）：内联编辑汇总键、长按菜单都回调它。
     property var menuHost: null
@@ -229,7 +235,6 @@ Item {
     readonly property real _edgeSelectedScreenWidth: 2.4
     readonly property real _edgeNormalAlpha: 0.55
     readonly property real _edgeSelectedAlpha: 0.95
-    readonly property real _edgeLabelBackgroundAlpha: 0.62
     readonly property real _edgeHitScreenPx: 10
     // 文字口径：节点文字使用固定 world 字号 + CurveRendering，由节点 delegate
     // 按真实 zoom 缩放。放大时按文字自身的投影剔除完全离开视口的文字；
@@ -958,11 +963,16 @@ Item {
         var sx = worldToScreenX(wx)
         var sy = worldToScreenY(wy)
         var edge = null
-        for (var j = edgeLabelRepeater.count - 1; j >= 0 && !edge; --j) {
+        for (var j = edgeLabelRepeater.count - 1; j >= 0; --j) {
             var label = edgeLabelRepeater.itemAt(j)
-            if (label && label.visible && sx >= label.x && sx <= label.x + label.width
-                    && sy >= label.y && sy <= label.y + label.height)
-                edge = hitEdge(label.render.edgeId)
+            if (!label || !label.visible || sx < label.x || sx > label.x + label.width
+                    || sy < label.y || sy > label.y + label.height)
+                continue
+            var hit = hitEdge(label.render.edgeId)
+            if (hit && (label.directlySelected || !edge))
+                edge = hit
+            if (hit && label.directlySelected)
+                break
         }
         if (!edge)
             edge = graphController.hitTestEdgeScreen(sx, sy, zoomLevel, panX, panY, _edgeHitScreenPx)
@@ -1443,7 +1453,7 @@ Item {
     readonly property bool viewportCoveredByCard: cardInteriorFillsViewport()
 
     // ── 连线：原生场景图批量三角形（Issue #1029）──
-    // 所有未选中边共用一个 QSGGeometryNode，选中边单独一个；不再为每条边
+    // 普通边共用一个 QSGGeometryNode，高亮边共用另一个；不再为每条边
     // 创建全屏 Item + ShapePath。相机变化只触发这一层的顶点更新。
     StarMapEdgeLayer {
         id: edgeLayer
@@ -1452,8 +1462,8 @@ Item {
         z: 0
         edgesJson: scene._livePreviewEdges
                 ? JSON.stringify(scene._livePreviewEdges.existing) : graphController.edgeRendersJson
-        selectedEdgeId: scene.activeSelection && scene.activeSelection.kind === "edge"
-                ? scene.activeSelection.itemId : ""
+        selectedEdgeId: scene._selectedEdgeId
+        highlightedAnchorId: scene._highlightedAnchorId
         zoomLevel: scene.zoomLevel
         panX: scene.panX
         panY: scene.panY
@@ -1482,9 +1492,14 @@ Item {
             readonly property var render: modelData
             readonly property real screenX: scene.worldToScreenX(render.labelX)
             readonly property real screenY: scene.worldToScreenY(render.labelY)
-            readonly property bool labelVisible:
-                scene._safeZoom >= 0.4 && render.label.length > 0
-                && scene.screenRectVisible(x, y, width, height, 64)
+            readonly property bool directlySelected: render.edgeId === scene._selectedEdgeId
+            readonly property bool incident: scene._highlightedAnchorId !== ""
+                    && (render.fromAnchorId === scene._highlightedAnchorId
+                        || render.toAnchorId === scene._highlightedAnchorId)
+            readonly property bool highlighted: directlySelected || incident
+            readonly property bool labelVisible: (directlySelected
+                    || (render.labelFits && scene._safeZoom >= 0.4))
+                    && scene.screenRectVisible(x, y, width, height, 64)
 
             x: screenX - width / 2
             y: screenY - height / 2
@@ -1492,15 +1507,15 @@ Item {
             height: edgeLabelText.implicitHeight + 4
             visible: labelVisible && !scene.viewportCoveredByCard && !scene.overviewDotsOnly
             opacity: scene._reveal
-            z: 0.5
+            z: directlySelected ? 0.8 : highlighted ? 0.6 : 0.5
 
             Rectangle {
                 anchors.fill: parent
                 radius: 3
-                color: Qt.rgba(scene._surfaceContainer.r,
-                               scene._surfaceContainer.g,
-                               scene._surfaceContainer.b,
-                               scene._edgeLabelBackgroundAlpha)
+                border.width: edgeLabelItem.highlighted ? 1 : 0
+                border.color: scene._accent
+                // 实底遮住穿过文字的线段；线、箭头和标签描边共用强调色。
+                color: scene._surfaceContainer
             }
 
             Text {

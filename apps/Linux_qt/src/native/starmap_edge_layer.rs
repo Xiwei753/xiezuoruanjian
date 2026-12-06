@@ -456,6 +456,8 @@ pub struct StarMapEdgeLayer {
     /// `EdgeRender` 数组 JSON（camelCase，与 Rust edge_render 输出一致）。
     edges_json: qt_property!(QString; ALIAS edgesJson WRITE set_edges_json),
     selected_edge_id: qt_property!(QString; ALIAS selectedEdgeId WRITE set_selected_edge_id),
+    /// 当前画布被选中节点或入口的可见端点身份，例如 `node:<id>`。
+    highlighted_anchor_id: qt_property!(QString; ALIAS highlightedAnchorId WRITE set_highlighted_anchor_id),
     zoom_level: qt_property!(f64; ALIAS zoomLevel WRITE set_zoom_level),
     pan_x: qt_property!(f64; ALIAS panX WRITE set_pan_x),
     pan_y: qt_property!(f64; ALIAS panY WRITE set_pan_y),
@@ -517,6 +519,13 @@ impl StarMapEdgeLayer {
         }
         self.selected_edge_id = value;
         self.invalidate_geometry();
+    }
+
+    fn set_highlighted_anchor_id(&mut self, value: QString) {
+        if self.highlighted_anchor_id != value {
+            self.highlighted_anchor_id = value;
+            self.invalidate_geometry();
+        }
     }
 
     fn set_zoom_level(&mut self, value: f64) {
@@ -653,11 +662,12 @@ impl StarMapEdgeLayer {
             return (Vec::new(), Vec::new());
         }
         let selected_id = self.selected_edge_id.to_string();
+        let highlighted_anchor = self.highlighted_anchor_id.to_string();
         let mut normal = Vec::with_capacity(self.edges.len() * 18);
         let mut selected = Vec::with_capacity(18);
 
         for edge in &self.edges {
-            let target = if !selected_id.is_empty() && edge.edge_id == selected_id {
+            let target = if edge.is_highlighted(&selected_id, &highlighted_anchor) {
                 &mut selected
             } else {
                 &mut normal

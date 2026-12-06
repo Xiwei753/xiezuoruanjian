@@ -479,10 +479,50 @@ fn place_label(
     middle
 }
 
+/// Choose a clear slot along the existing path. In a dense area the
+/// midpoint stays available for an explicitly selected label, but does not
+/// reserve space for labels that can still find a clear slot.
+fn place_inline_label(
+    points: &[Point],
+    edge: &Edge,
+    card_bounds: &[Bounds],
+    other_labels: &mut Vec<Bounds>,
+) -> (Point, bool) {
+    let (middle, _) = position_at(points, 0.5);
+    if !edge.label_width.is_finite()
+        || !edge.label_height.is_finite()
+        || edge.label_width <= 0.0
+        || edge.label_height <= 0.0
+    {
+        return (middle, false);
+    }
+    let hw = edge.label_width * 0.5 + LABEL_CLEARANCE;
+    let hh = edge.label_height * 0.5 + LABEL_CLEARANCE;
+    for ratio in [0.5, 0.42, 0.58, 0.33, 0.67, 0.24, 0.76, 0.15, 0.85] {
+        let (center, _) = position_at(points, ratio);
+        let bounds = Bounds::around(center, hw, hh);
+        if !card_bounds.iter().chain(other_labels.iter()).any(|b| b.overlaps(bounds)) {
+            other_labels.push(bounds);
+            return (center, true);
+        }
+    }
+    (middle, false)
+}
+
 /// Route the full visible-edge batch. Stable visible IDs, not coordinates or
 /// document target IDs, determine which relations share a channel group.
-#[allow(clippy::cast_precision_loss)]
 pub fn route(input: &RouteInput) -> Vec<Route> {
+    route_batch(input, false).into_iter().map(|(route, _)| route).collect()
+}
+
+/// Keep text centers on their own polyline. The boolean identifies whether
+/// the label fits without colliding with a node or an earlier visible label.
+pub fn route_with_inline_labels(input: &RouteInput) -> Vec<(Route, bool)> {
+    route_batch(input, true)
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn route_batch(input: &RouteInput, inline_labels: bool) -> Vec<(Route, bool)> {
     let anchors: BTreeMap<_, _> = input.anchors.iter().filter(|a| a.valid())
         .map(|a| (a.id.as_str(), a)).collect();
     let mut groups: BTreeMap<(&str, &str), Vec<&Edge>> = BTreeMap::new();
@@ -526,8 +566,12 @@ pub fn route(input: &RouteInput) -> Vec<Route> {
             if edge.from != a_id {
                 points.reverse();
             }
-            let label = place_label(&points, edge, &card_bounds, &mut labels);
-            result.push(Route { id: edge.id.clone(), points, label });
+            let (label, fits) = if inline_labels {
+                place_inline_label(&points, edge, &card_bounds, &mut labels)
+            } else {
+                (place_label(&points, edge, &card_bounds, &mut labels), true)
+            };
+            result.push((Route { id: edge.id.clone(), points, label }, fits));
         }
     }
     result

@@ -33,6 +33,7 @@ fn make_render(id: &str, start: (f64, f64), end: (f64, f64)) -> EdgeRender {
         label_x: (start.0 + end.0) / 2.0,
         label_y: (start.1 + end.1) / 2.0,
         label: None,
+        label_fits: true,
         has_bidirectional: false,
         points: Vec::new(),
         from_anchor_id: String::new(),
@@ -727,4 +728,22 @@ fn json_bridge_hits_arrow_triangle_with_small_threshold() {
         miss.contains("null") || !miss.contains("edge_1"),
         "箭头覆盖之外不得命中: {miss}"
     );
+}
+
+#[test]
+fn highlights_incoming_and_outgoing_by_visible_instance_not_target_map() {
+    let mut incoming = make_render("in", (0.0, 0.0), (1.0, 1.0));
+    incoming.from_anchor_id = "embed:entrance-1".into();
+    incoming.to_anchor_id = "node:target".into();
+    let mut outgoing = make_render("out", (1.0, 1.0), (2.0, 2.0));
+    outgoing.from_anchor_id = "node:target".into();
+    outgoing.to_anchor_id = "embed:entrance-2".into();
+
+    assert!(incoming.is_highlighted("", "node:target"));
+    assert!(outgoing.is_highlighted("", "node:target"));
+    assert!(incoming.is_highlighted("", "embed:entrance-1"));
+    assert!(!outgoing.is_highlighted("", "embed:entrance-1"));
+    assert!(outgoing.is_highlighted("out", ""));
+    assert!(!incoming.is_highlighted("out", ""));
+    assert!(!incoming.is_highlighted("", ""));
 }

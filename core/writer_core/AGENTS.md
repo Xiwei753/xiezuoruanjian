@@ -108,3 +108,5 @@ Rust 安全守卫：
 python3 tools/test_check_rust_safety_patterns.py
 python3 tools/check_rust_safety_patterns.py .
 ```
+
+星图标签吸附只复用路由几何和调用方提供的文档尺寸，标签显隐和强调色由平台决定。
