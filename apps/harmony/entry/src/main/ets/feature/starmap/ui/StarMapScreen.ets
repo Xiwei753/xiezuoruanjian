@@ -1507,6 +1507,17 @@ export struct StarMapScreen {
     .margin({ right: 16, bottom: 32 })
   }
 
+  private handleBack(): boolean {
+    if (this.starMapProofVisible) {
+      this.starMapProofVisible = false
+    } else if (this.activePath.length > 0) {
+      void this.exitActiveCanvas()
+    } else {
+      this.navPathStack.pop()
+    }
+    return true
+  }
+
   build() {
     if (this.useHdsNav) {
       HdsAppDestinationApi23({
@@ -1514,14 +1525,7 @@ export struct StarMapScreen {
         screenRole: ScreenRole.StarMapDetail,
         screenTabIndex: this.screenTabIndex,
         isRoot: false,
-        onBack: () => {
-          if (this.activePath.length > 0) {
-            void this.exitActiveCanvas()
-          } else {
-            this.navPathStack.pop()
-          }
-          return true
-        }
+        onBack: () => this.handleBack()
       }) {
         this.StarMapContent()
       }
@@ -1531,14 +1535,7 @@ export struct StarMapScreen {
       }
       .hideTitleBar(false)
       .hideBackButton(false)
-      .onBackPressed(() => {
-        if (this.activePath.length > 0) {
-          void this.exitActiveCanvas()
-        } else {
-          this.navPathStack.pop()
-        }
-        return true
-      })
+      .onBackPressed(() => this.handleBack())
       .title(this.rootStarmapTitle)
       .menus(buildNavMenuItems(this.headerActions))
       .onShown(() => {

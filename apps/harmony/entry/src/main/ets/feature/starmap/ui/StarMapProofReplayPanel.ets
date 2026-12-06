@@ -1,10 +1,25 @@
 // StarMapProofReplayPanel.ets — Issue #1036 星图创作记录只读回放（HarmonyOS）。
 //
 // 只消费 Core 的历史帧 JSON：节点、连线、Embed、子图和事件来源都由
-// `frame.state.graph` 驱动；播放、倍速、设备分支只改变请求位置，平台端不
-// 重算事件顺序，也不修改真实星图。
+// `frame.state.graph` 驱动；Core 按混合时间线返回当前事件所在的画布，
+// 平台端不重算事件顺序，也不修改真实星图或切换实时导航。
 
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
+
+const HISTORY_PLATFORMS: Record<string, string> = {
+  harmony: '鸿蒙', linux: 'Linux', desktop: 'Linux', windows: 'Windows', android: 'Android',
+  macos: 'macOS', apple: '苹果'
+}
+const HISTORY_DEVICE_CLASSES: Record<string, string> = { desktop: '电脑', tablet: '平板', phone: '手机' }
+const HISTORY_ACTORS: Record<string, string> = { human: '手动', ai: 'AI', system: '系统' }
+const HISTORY_ACTIONS: Record<string, string> = {
+  create: '新建', update: '修改', delete: '删除', move: '移动', copy: '复制', link: '连接',
+  unlink: '移除引用', rename: '重命名'
+}
+const HISTORY_OBJECTS: Record<string, string> = {
+  star_map: '星图', star_map_node: '节点', star_map_edge: '连线',
+  star_map_embed: '子星图入口', star_map_link: '链接'
+}
 
 interface StarMapProofPoint {
   x: number
@@ -64,32 +79,29 @@ interface StarMapProofGraph {
 }
 
 interface StarMapProofEvent {
+  platform: string
+  deviceClass: string
   actor: string
-  entrypoint: string
   operation: string
   objectType: string
   objectId: string
   textInputKind?: string
 }
 
-interface StarMapProofBranch {
-  deviceId: string
-  eventCount: number
+interface StarMapHistoryFocus {
+  starmapId: string
+  label: string
 }
 
 interface StarMapProofFrame {
+  rootStarmapId: string
   starmapId: string
-  deviceId: string
-  proofFormatVersion: number
-  legacyEventCount: number
   position: number
   totalEvents: number
-  event: StarMapProofEvent | null
+  event?: StarMapProofEvent
   state: StarMapProofState
   historyComplete: boolean
-  valid: boolean
-  errors: string[]
-  branches: StarMapProofBranch[]
+  focusPath: StarMapHistoryFocus[]
 }
 
 @Component
@@ -101,14 +113,13 @@ export struct StarMapProofReplayPanel {
   @State private frame: StarMapProofFrame | null = null
   @State private playhead: number = 0
   @State private totalEvents: number = 0
-  @State private deviceId: string = ''
   @State private playing: boolean = false
   @State private playbackSpeed: number = 1
   @State private errorMessage: string = ''
   @State private canvasWidth: number = 0
   @State private canvasHeight: number = 0
-  @State private branchIndex: number = 0
   private timer: number = -1
+  private requestVersion: number = 0
   private canvasReady: boolean = false
   private settings: RenderingContextSettings = new RenderingContextSettings(true)
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings)
@@ -120,6 +131,7 @@ export struct StarMapProofReplayPanel {
 
   aboutToDisappear() {
     this.stopPlayback()
+    this.requestVersion++
   }
 
   private async requestFrame(target: number): Promise<void> {
@@ -127,72 +139,48 @@ export struct StarMapProofReplayPanel {
     if (bridge === null || this.starmapId.length === 0) {
       return
     }
+    const requestVersion = ++this.requestVersion
     const request = JSON.stringify({
+      creationHistory: true,
       starmapId: this.starmapId,
-      deviceId: this.deviceId,
-      targetPosition: Math.max(0, Math.floor(target)),
-      includeTrajectory: true
+      targetPosition: Math.max(0, Math.floor(target))
     })
     const envelope = await bridge.replayStarMapProof(request)
+    if (requestVersion !== this.requestVersion) {
+      return
+    }
     if (!envelope.success || envelope.data === undefined || envelope.data === null) {
       this.errorMessage = envelope.userMessage ?? '无法读取星图创作记录'
+      this.stopPlayback()
       return
     }
     const frame = envelope.data as StarMapProofFrame
-    if (this.deviceId.length === 0) {
-      this.deviceId = frame.deviceId ?? ''
+    if (frame.rootStarmapId !== this.starmapId || !frame.state?.graph) {
+      this.errorMessage = '无法读取星图创作记录'
+      this.stopPlayback()
+      return
     }
     this.frame = frame
     this.playhead = frame.position
     this.totalEvents = frame.totalEvents
     this.errorMessage = ''
-    this.syncBranchIndex()
     this.draw()
   }
 
-  private syncBranchIndex(): void {
-    const branches = this.frame?.branches ?? []
-    for (let index = 0; index < branches.length; index++) {
-      if (branches[index].deviceId === this.deviceId) {
-        this.branchIndex = index
-        return
-      }
-    }
-  }
-
-  private branchLabel(): string {
-    const branches = this.frame?.branches ?? []
-    const branch = branches[this.branchIndex]
-    if (branch === undefined) {
-      return '设备分支'
-    }
-    const short = branch.deviceId.length > 12
-      ? branch.deviceId.substring(0, 12) : branch.deviceId
-    return `${short} · ${branch.eventCount}`
-  }
-
-  private cycleBranch(): void {
-    const branches = this.frame?.branches ?? []
-    if (branches.length <= 1) {
-      return
-    }
-    const next = (this.branchIndex + 1) % branches.length
-    this.stopPlayback()
-    this.branchIndex = next
-    this.deviceId = branches[next].deviceId
-    this.playhead = 0
-    void this.requestFrame(0)
+  private focusLabel(): string {
+    const path = this.frame?.focusPath ?? []
+    return path.map((step: StarMapHistoryFocus): string => step.label || '子星图').join(' / ')
   }
 
   private stopPlayback(): void {
     this.playing = false
     if (this.timer >= 0) {
-      clearInterval(this.timer)
+      clearTimeout(this.timer)
       this.timer = -1
     }
   }
 
-  private togglePlayback(): void {
+  private async togglePlayback(): Promise<void> {
     if (this.playing) {
       this.stopPlayback()
       return
@@ -200,29 +188,37 @@ export struct StarMapProofReplayPanel {
     if (this.totalEvents <= 0) {
       return
     }
-    if (this.playhead >= this.totalEvents) {
-      void this.requestFrame(0)
-    }
     this.playing = true
-    this.timer = setInterval(() => {
-      if (!this.playing) {
+    if (this.playhead >= this.totalEvents) {
+      const rewind = this.requestFrame(0)
+      const requestVersion = this.requestVersion
+      await rewind
+      if (requestVersion !== this.requestVersion) {
         return
       }
-      const next = Math.min(this.totalEvents, this.playhead + 1)
-      void this.requestFrame(next)
-      if (next >= this.totalEvents) {
-        this.stopPlayback()
-      }
+    }
+    this.scheduleNext()
+  }
+
+  private scheduleNext(): void {
+    if (!this.playing) return
+    if (this.playhead >= this.totalEvents) {
+      this.stopPlayback()
+      return
+    }
+    this.timer = setTimeout((): void => {
+      this.timer = -1
+      const frame = this.requestFrame(this.playhead + 1)
+      const requestVersion = this.requestVersion
+      void frame.then((): void => {
+        if (requestVersion === this.requestVersion) this.scheduleNext()
+      })
     }, Math.max(16, Math.round(200 / this.playbackSpeed)))
   }
 
   private cycleSpeed(): void {
     const index = this.speeds.indexOf(this.playbackSpeed)
     this.playbackSpeed = this.speeds[(index + 1) % this.speeds.length]
-    if (this.playing) {
-      this.stopPlayback()
-      this.togglePlayback()
-    }
   }
 
   private sourceText(): string {
@@ -230,8 +226,14 @@ export struct StarMapProofReplayPanel {
     if (event === null || event === undefined) {
       return '起始状态'
     }
+    const platform = HISTORY_PLATFORMS[event.platform] ?? ''
+    const deviceClass = HISTORY_DEVICE_CLASSES[event.deviceClass] ?? ''
+    const device = platform && deviceClass ? `${platform} ${deviceClass}` : platform || deviceClass || '未知设备'
+    const actor = HISTORY_ACTORS[event.actor] ?? '未知来源'
+    const action = HISTORY_ACTIONS[event.operation] ?? '编辑'
+    const object = HISTORY_OBJECTS[event.objectType] ?? '星图对象'
     const kind = event.textInputKind === 'whole_save' ? ' · 整段保存（非逐字）' : ''
-    return `${event.actor} · ${event.entrypoint} · ${event.operation} ${event.objectType}${kind}`
+    return `${device} · ${actor} · ${action}${object}${kind}`
   }
 
   private graph(): StarMapProofGraph {
@@ -411,16 +413,20 @@ export struct StarMapProofReplayPanel {
       .width('100%')
 
       Row({ space: 8 }) {
-        Button(this.branchLabel())
-          .fontSize(11)
-          .enabled((this.frame?.branches ?? []).length > 1)
-          .onClick(() => this.cycleBranch())
         Text(`位置 ${this.playhead} / ${this.totalEvents}`)
           .fontSize(11)
           .fontColor($r('sys.color.font_secondary'))
           .layoutWeight(1)
       }
       .width('100%')
+
+      if (this.focusLabel().length > 0) {
+        Text(this.focusLabel())
+          .fontSize(11)
+          .fontColor($r('sys.color.font_secondary'))
+          .width('100%')
+          .maxLines(1)
+      }
 
       Text(this.sourceText())
         .fontSize(11)
@@ -429,9 +435,7 @@ export struct StarMapProofReplayPanel {
         .maxLines(2)
 
       if (this.frame !== null && !this.frame.historyComplete) {
-        Text(this.frame.proofFormatVersion === 1 || this.frame.legacyEventCount > 0
-          ? '包含旧格式事件：可回放，但历史与逐字证明不完整'
-          : '此前历史不完整（从真实基线开始）')
+        Text('此前历史不完整（从真实基线开始）')
           .fontSize(10)
           .fontColor($r('sys.color.font_tertiary'))
           .width('100%')
@@ -442,14 +446,6 @@ export struct StarMapProofReplayPanel {
           .fontColor($r('sys.color.warning'))
           .width('100%')
       }
-      if (this.frame !== null && !this.frame.valid) {
-        Text('证明校验失败：' + this.frame.errors.join('；'))
-          .fontSize(11)
-          .fontColor($r('sys.color.warning'))
-          .width('100%')
-          .maxLines(3)
-      }
-
       // 真实画布：节点、连线、Embed 和跨层端点都由 Core 的历史图驱动。
       Canvas(this.context)
         .width('100%')
@@ -470,7 +466,7 @@ export struct StarMapProofReplayPanel {
         Button(this.playing ? '暂停' : '播放')
           .fontSize(12)
           .enabled(this.totalEvents > 0)
-          .onClick(() => this.togglePlayback())
+          .onClick(() => { void this.togglePlayback() })
         Button('上一步')
           .fontSize(12)
           .enabled(this.playhead > 0)
