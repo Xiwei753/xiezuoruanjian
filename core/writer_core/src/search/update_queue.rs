@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use super::types::{SearchIndexAction, SearchIndexUpdate};
+use super::types::SearchIndexUpdate;
 
 pub struct SearchUpdateQueue {
     queue: VecDeque<SearchIndexUpdate>,
@@ -15,39 +15,16 @@ impl SearchUpdateQueue {
         }
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        clippy::cognitive_complexity,
-        clippy::excessive_nesting,
-        clippy::too_many_arguments,
-        clippy::type_complexity
-    )]
+    /// 同一批内同一个对象只保留最后一条动作，删除也占用原队列位置。
     pub fn enqueue(&mut self, update: SearchIndexUpdate) {
-        if self.pending_object_ids.contains(&update.object_id) {
-            if let Some(existing) = self
-                .queue
-                .iter_mut()
-                .find(|u| u.object_id == update.object_id)
-            {
-                let should_remove = matches!(update.action, SearchIndexAction::Delete)
-                    && matches!(existing.action, SearchIndexAction::Upsert);
-                *existing = update;
-                if should_remove {
-                    self.pending_object_ids.remove(&existing.object_id);
-                }
-                return;
-            }
-        }
-        let is_delete = matches!(update.action, SearchIndexAction::Delete);
-        self.pending_object_ids.insert(update.object_id.clone());
-        self.queue.push_back(update);
-        if is_delete {
-            self.pending_object_ids.remove(
-                self.queue
-                    .back()
-                    .map(|u| &u.object_id)
-                    .unwrap_or(&String::new()),
-            );
+        if self.pending_object_ids.insert(update.object_id.clone()) {
+            self.queue.push_back(update);
+        } else if let Some(existing) = self
+            .queue
+            .iter_mut()
+            .find(|u| u.object_id == update.object_id)
+        {
+            *existing = update;
         }
     }
 
