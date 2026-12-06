@@ -20,7 +20,7 @@ use crate::writing_stats::proof::{
     text_digest_matches, text_sha256, ProofContinuityGap,
 };
 use crate::writing_stats::store::StatsStore;
-use crate::writing_stats::{EventSource, WritingActivitySegment, WritingInputEvent};
+use crate::writing_stats::{EventSource, Platform, WritingActivitySegment, WritingInputEvent};
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,11 +86,28 @@ pub struct ProofReplayFrame {
 #[serde(rename_all = "camelCase")]
 pub struct ProofDeviceBranch {
     pub device_id: String,
+    /// Read-only presentation metadata from the branch's latest known source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
+    /// Recorded device class; absence means the source record did not provide it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_class: Option<String>,
     pub event_count: usize,
     pub first_seq: u64,
     pub last_seq: u64,
     pub first_timestamp_ms: i64,
     pub last_timestamp_ms: i64,
+}
+
+fn branch_device_metadata(events: &[WritingInputEvent]) -> (Option<Platform>, Option<String>) {
+    let platform = events
+        .iter()
+        .rev()
+        .find_map(|event| (event.platform != Platform::Unknown).then_some(event.platform));
+    let device_class = events.iter().rev().find_map(|event| {
+        (!event.device_class.is_empty()).then(|| event.device_class.clone())
+    });
+    (platform, device_class)
 }
 
 /// Core 侧可离线校验的证明包。
@@ -181,8 +198,11 @@ impl ProofReplaySession {
                     .filter_map(|event| event.proof.as_ref().map(|proof| proof.seq))
                     .max()
                     .unwrap_or(0);
+                let (platform, device_class) = branch_device_metadata(events);
                 ProofDeviceBranch {
                     device_id: device_id.clone(),
+                    platform,
+                    device_class,
                     event_count: events.len(),
                     first_seq,
                     last_seq,
@@ -874,4 +894,36 @@ pub fn export_chapter_proof(
         history_complete: continuity_gaps.is_empty(),
         continuity_gaps,
     })
+}
+
+
+#[cfg(test)]
+mod device_metadata_tests {
+    use super::*;
+
+    fn input(platform: Platform, device_class: &str) -> WritingInputEvent {
+        WritingInputEvent::new(
+            "device", platform, device_class, "work", "volume", "chapter",
+            EventSource::HumanTyped, 1, 0, 0, 0, 0, "session",
+        )
+    }
+
+    #[test]
+    fn playback_branch_uses_recorded_device_metadata_without_guessing_legacy_identity() {
+        assert_eq!(branch_device_metadata(&[input(Platform::Unknown, "")]), (None, None));
+        assert_eq!(
+            branch_device_metadata(&[
+                input(Platform::Harmony, "phone"),
+                input(Platform::Unknown, ""),
+            ]),
+            (Some(Platform::Harmony), Some("phone".into())),
+        );
+        assert_eq!(
+            branch_device_metadata(&[
+                input(Platform::Desktop, "desktop"),
+                input(Platform::Windows, "desktop"),
+            ]),
+            (Some(Platform::Windows), Some("desktop".into())),
+        );
+    }
 }

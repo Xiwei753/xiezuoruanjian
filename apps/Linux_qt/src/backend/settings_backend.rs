@@ -180,6 +180,12 @@ pub mod qobject {
         fn desktop_layout_json(self: &SettingsBackend) -> QString;
 
         #[qinvokable]
+        fn proof_device_aliases_json(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn set_proof_device_alias(self: &SettingsBackend, device_id: QString, alias: QString) -> bool;
+
+        #[qinvokable]
         fn set_desktop_pane_width(self: Pin<&mut SettingsBackend>, page_key: QString, side: QString, value: f64);
 
         #[qinvokable]
@@ -1062,6 +1068,19 @@ impl qobject::SettingsBackend {
         let result = self.as_mut().rust_mut().flush_pending_settings_save();
         self.as_mut().flush_pending();
         result
+    }
+
+    fn proof_device_aliases_json(&self) -> qobject::QString {
+        desktop_settings::proof_device_aliases()
+            .ok()
+            .and_then(|aliases| serde_json::to_string(&aliases).ok())
+            .unwrap_or_else(|| "{}".to_string())
+            .into()
+    }
+
+    fn set_proof_device_alias(&self, device_id: qobject::QString, alias: qobject::QString) -> bool {
+        desktop_settings::set_proof_device_alias(&String::from(&device_id), &String::from(&alias))
+            .is_ok()
     }
 
     fn desktop_layout_json(&self) -> qobject::QString {

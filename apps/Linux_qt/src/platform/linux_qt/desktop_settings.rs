@@ -332,9 +332,69 @@ pub fn update(data_root: &Path, f: impl FnOnce(&mut DesktopSettings)) -> Result<
     write_to_disk(&updated)
 }
 
+// User-defined display names are local Qt preferences, not proof facts.
+fn proof_device_aliases_path() -> PathBuf {
+    writer_platform_linux::xdg_config_dir().join("proof_device_aliases.json")
+}
+
+fn read_proof_device_aliases_at(path: &Path) -> Result<BTreeMap<String, String>, String> {
+    match std::fs::read(path) {
+        Ok(contents) => serde_json::from_slice(&contents).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub fn proof_device_aliases() -> Result<BTreeMap<String, String>, String> {
+    read_proof_device_aliases_at(&proof_device_aliases_path())
+}
+
+fn set_proof_device_alias_at(path: &Path, device_id: &str, alias: &str) -> Result<(), String> {
+    if device_id.is_empty() {
+        return Err("missing proof device identity".into());
+    }
+    let alias = alias.trim();
+    let mut aliases = read_proof_device_aliases_at(path)?;
+    let previous = aliases.get(device_id).map(String::as_str).unwrap_or_default();
+    if previous == alias {
+        return Ok(());
+    }
+    if alias.is_empty() {
+        aliases.remove(device_id);
+    } else {
+        aliases.insert(device_id.to_owned(), alias.to_owned());
+    }
+    let json = serde_json::to_vec_pretty(&aliases).map_err(|e| e.to_string())?;
+    writer_core::storage::atomic_write_bytes(path, &json).map_err(|e| e.to_string())
+}
+
+pub fn set_proof_device_alias(device_id: &str, alias: &str) -> Result<(), String> {
+    set_proof_device_alias_at(&proof_device_aliases_path(), device_id, alias)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proof_device_aliases_persist_rename_and_clear_by_stable_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("proof_device_aliases.json");
+        assert!(read_proof_device_aliases_at(&path).unwrap().is_empty());
+        set_proof_device_alias_at(&path, "one", "  书房电脑  ").unwrap();
+        set_proof_device_alias_at(&path, "two", "另一台").unwrap();
+        let aliases = read_proof_device_aliases_at(&path).unwrap();
+        assert_eq!(aliases.get("one").map(String::as_str), Some("书房电脑"));
+
+        set_proof_device_alias_at(&path, "one", " ").unwrap();
+        let aliases = read_proof_device_aliases_at(&path).unwrap();
+        assert!(!aliases.contains_key("one"));
+        assert_eq!(aliases.get("two").map(String::as_str), Some("另一台"));
+
+        std::fs::write(&path, b"{ malformed").unwrap();
+        assert!(set_proof_device_alias_at(&path, "two", "不得覆盖").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{ malformed");
+    }
 
     #[test]
     fn default_desktop_settings_are_sane() {

@@ -25,7 +25,7 @@
 2. [ProofEditPayload](proof.rs) 的 seq 在来源设备内递增，sessionId 与 baselineId 标明回放边界。before/after_content_hash 是依赖前序的命令链摘要；before/after_text_sha256 存真实正文内容摘要，新事件为 `content-v1:` 增量树根，旧事件可能为 `sha256:v1:` 全文摘要。编辑内核按 UTF-8 边界切分最多 4 KiB 的叶子，局部编辑更新树路径，避免每键复制全文。[content_digest.rs](../editor/kernel/content_digest.rs)
 3. [checkpoint.rs](checkpoint.rs) 保存全文、seq、真实 SHA-256 与覆盖位置。重放时用事件/摘要核对基线，同序号不同正文不能互相覆盖。首次同步导入或无先前逐字事实时，保留真实 before（含不存在状态），写 sync_import 基线，随后将远端变更按 `SyncRemote` 标注及保存来源/父事件；apply 从已提交的作品文件取得 after，delete 保留删除事实。事务身份区分重试和 A→B→A→B 的再次编辑。来源不明须明示。
 4. 无法修复的历史区间由 `seal_proof_continuity_gap` 写单个原子 JSON，封存缺失字段、身份、发现时间、真实基线及摘要，重试沿用原始快照。旧 gaps.jsonl 与其匹配的 continuity_gap 检查点是迁移输入，核对摘要后才转换。
-5. [ProofReplaySession](replay.rs) 打开时校验设备分支全链，检查点只加快定位，按章节事件位置 0..N 返回帧，跨设备按分支展示。校验失败标在回放/导出结果。导出 JSON 包含格式、作品/章节、设备与会话、基线、事件、时长切片、检查点及最终 SHA-256，并标明 containsHistoricalText。平台导出前应提示包含历史正文。哈希验证的是既有记录与内容的一致性；人工、AI、同步等来源由实际事件表达。
+5. [ProofReplaySession](replay.rs) 打开时校验设备分支全链，检查点只加快定位，按章节事件位置 0..N 返回帧，跨设备按分支展示。分支摘要可附已有事件记录的来源平台和类型，仅供显示；不会改动证明或补造设备名。校验失败标在回放/导出结果。导出 JSON 包含格式、作品/章节、设备与会话、基线、事件、时长切片、检查点及最终 SHA-256，并标明 containsHistoricalText。平台导出前应提示包含历史正文。哈希验证的是既有记录与内容的一致性；人工、AI、同步等来源由实际事件表达。
 
 星图对应入口在 [starmap_replay.rs](starmap_replay.rs)，按对象变化应用 delta 并核验分支状态。新增统计图应从投影扩展，新增证明字段同时检查写入、旧格式读取、回放校验、导出以及同步路径。[zstd 0.13.3](https://docs.rs/zstd/0.13.3/zstd/)
 

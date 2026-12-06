@@ -489,6 +489,7 @@ Rectangle {
     ProofReplayDialog {
         id: proofReplayDialog
         editorBackendRef: root.editorBackendRef
+        settingsBackendRef: root.settingsBackendRef
         dt: root.dt
     }
 
