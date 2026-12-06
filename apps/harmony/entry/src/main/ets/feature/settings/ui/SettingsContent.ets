@@ -1055,6 +1055,12 @@ export struct SettingsContent {
           kind: CompactPageStateKind.Loading,
           title: getContext(this).resourceManager.getStringSync($r('app.string.loading').id)
         })
+      } else if (!this.viewModel.localSettingsLoaded) {
+        CompactPageState({
+          kind: CompactPageStateKind.Error,
+          title: getContext(this).resourceManager.getStringSync($r('app.string.error_load_local_settings_failed').id),
+          onRetry: (): void => { void this.loadSettingsAndSyncState() }
+        })
       } else if (this.overlayLayout) {
         this.WideOverlaySettingsBody()
       } else {
@@ -1180,6 +1186,15 @@ export struct SettingsContent {
   }
 
   // ── 中性操作按钮（使用系统中性表面色） ──
+  private async exportDiagnosticsWithFeedback(): Promise<void> {
+    const result = await this.viewModel.exportDiagnostics()
+    if (result.status === 'success') {
+      promptAction.showToast({ message: '诊断包已导出' })
+    } else if (result.status === 'failed') {
+      promptAction.showToast({ message: '诊断包导出失败' })
+    }
+  }
+
   @Builder
   SettingsNeutralAction(label: ResourceStr, onClick: () => void, enabled: boolean = true) {
     Button(label, { type: ButtonType.Normal })
@@ -2043,13 +2058,8 @@ export struct SettingsContent {
 
       // 导出诊断包
       Column({ space: 12 }) {
-        this.SettingsNeutralAction('导出诊断包', async () => {
-          const result = await this.viewModel.exportDiagnostics()
-          if (result.status === 'success') {
-            promptAction.showToast({ message: '诊断包已导出' })
-          } else if (result.status === 'failed') {
-            promptAction.showToast({ message: '诊断包导出失败' })
-          }
+        this.SettingsNeutralAction('导出诊断包', (): void => {
+          void this.exportDiagnosticsWithFeedback()
         })
 
         // 清空日志（问题6：ViewModel 内部同时清 Rust diagnostics 和 HiLog buffer）
@@ -2485,9 +2495,7 @@ export struct SettingsContent {
                 this.openThirdPartyNoticesPanel()
               },
               onExportDiagnostics: (): void => {
-                void this.viewModel.exportDiagnostics().then((result) => {
-                  promptAction.showToast({ message: result.status === 'success' ? '诊断包已导出' : '诊断包导出失败' })
-                })
+                void this.exportDiagnosticsWithFeedback()
               },
               onClearLogs: (): void => {
                 this.viewModel.clearLogs()

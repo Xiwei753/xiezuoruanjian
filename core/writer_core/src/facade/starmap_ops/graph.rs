@@ -22,7 +22,7 @@ pub struct CreateCrossCanvasEdgeResult {
     pub edge: crate::starmap::types::StarMapEdge,
 }
 
-/// 为首页拖放选择一个不与现有 Embed 重叠的初始位置。
+/// 为首页拖放选择未被宿主节点或 Embed 占用的初始坐标。
 fn first_free_embed_position(
     graph: &crate::starmap::types::StarMapGraph,
 ) -> crate::starmap::types::StarMapPoint {
@@ -34,9 +34,14 @@ fn first_free_embed_position(
                 x: column as f64 * COLUMN_STEP,
                 y: row as f64 * ROW_STEP,
             };
-            if graph.embeds.iter().all(|embed| {
-                (embed.position.x - candidate.x).abs() > 1.0
-                    || (embed.position.y - candidate.y).abs() > 1.0
+            let mut occupied_positions = graph
+                .embeds
+                .iter()
+                .map(|embed| &embed.position)
+                .chain(graph.nodes.iter().map(|node| &node.position));
+            if occupied_positions.all(|position| {
+                (position.x - candidate.x).abs() > 1.0
+                    || (position.y - candidate.y).abs() > 1.0
             }) {
                 return candidate;
             }
@@ -675,7 +680,7 @@ impl super::super::WriterCore {
             ));
         }
         let child = crate::starmap::get_starmap(&self.app_data_root, child_starmap_id)?;
-        // 首页拖放没有画布坐标：默认位置若已被占用，就在宿主图里找第一个空位。
+        // 首页拖放没有画布坐标：跳过宿主节点与现有 Embed 占用的坐标。
         let position = if position.x == 0.0 && position.y == 0.0 {
             let host = self.get_starmap_graph(host_starmap_id)?;
             first_free_embed_position(&host)

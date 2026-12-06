@@ -777,6 +777,7 @@ ScrollView {
                         property bool isError: false
                         visible: message.length > 0
                         text: message
+                        textFormat: Text.PlainText
                         color: isError ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
                         wrapMode: Text.WrapAnywhere
                         Layout.fillWidth: true

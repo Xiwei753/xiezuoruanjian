@@ -98,6 +98,24 @@ impl Default for DesktopSettings {
 }
 
 impl DesktopSettings {
+    /// 修改一个面板，其他栏保留该页首次使用时的默认折叠状态。
+    pub fn set_page_part_collapsed(&mut self, page_key: &str, part: &str, collapsed: bool) {
+        let page = self
+            .page_collapsed
+            .entry(page_key.to_owned())
+            .or_insert_with(|| PageCollapsedState {
+                // 与 DesktopLayoutState.isCollapsed 的无覆盖默认一致。
+                right: page_key == "writing",
+                ..PageCollapsedState::default()
+            });
+        match part {
+            "left" => page.left = collapsed,
+            "right" => page.right = collapsed,
+            "topBar" => page.top_bar = collapsed,
+            _ => {}
+        }
+    }
+
     /// 一次性把真正自定义过的旧全局栏宽迁移为 `writing` 页面覆盖。
     ///
     /// 旧版本曾在加载时无条件用默认值 240 / 240 合成
@@ -326,6 +344,32 @@ mod tests {
         assert_eq!(d.desktop_sidebar_width, 240.0);
         assert_eq!(d.desktop_tool_pane_width, 240.0);
         assert_eq!(d.desktop_editor_width, 0.0);
+    }
+
+    #[test]
+    fn first_writing_pane_override_preserves_right_collapse_default() {
+        for part in ["left", "topBar"] {
+            let mut layout = DesktopSettings::default();
+            layout.set_page_part_collapsed("writing", part, true);
+            let saved = serde_json::to_string(&layout).unwrap();
+            let reloaded: DesktopSettings = serde_json::from_str(&saved).unwrap();
+            let page = &reloaded.page_collapsed["writing"];
+            assert!(page.right, "unmodified writing tools stay folded after reload");
+            assert_eq!(page.left, part == "left");
+            assert_eq!(page.top_bar, part == "topBar");
+        }
+    }
+
+    #[test]
+    fn page_pane_override_keeps_non_writing_defaults_and_existing_choices() {
+        let mut layout = DesktopSettings::default();
+        layout.set_page_part_collapsed("starmap.workspace", "left", true);
+        assert!(!layout.page_collapsed["starmap.workspace"].right);
+
+        layout = serde_json::from_str(r#"{"pageCollapsed":{"writing":{"right":false}}}"#).unwrap();
+        layout.set_page_part_collapsed("writing", "topBar", true);
+        assert!(!layout.page_collapsed["writing"].right);
+        assert!(layout.page_collapsed["writing"].top_bar);
     }
 
     #[test]

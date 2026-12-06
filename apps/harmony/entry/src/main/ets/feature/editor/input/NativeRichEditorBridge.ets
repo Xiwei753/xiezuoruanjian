@@ -3054,7 +3054,9 @@ export class NativeRichEditorBridge {
         utf16Offset -= 1
       }
       const start: number = Math.max(0, Math.min(utf16Offset, text.length))
-      const end: number = Math.min(text.length, start + 1)
+      // scrollToVisible 的区间须覆盖完整字符，增补平面字符占两个 UTF-16 单元。
+      const codePoint: number = text.codePointAt(start) ?? 0
+      const end: number = Math.min(text.length, start + (codePoint > 0xFFFF ? 2 : 1))
       if (!PlatformApiResolver.getInstance().isApiAtLeast(BRIDGE_VIEWPORT_SCROLL_TO_VISIBLE_MIN_API)) {
         // 低版本降级：scrollToVisible 自 API 26 起可用；不做像素假回写，保持原生位置。
         hilog.info(BRIDGE_LOG_DOMAIN, BRIDGE_LOG_TAG,

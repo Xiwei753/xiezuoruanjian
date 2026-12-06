@@ -164,6 +164,7 @@ export class SettingsViewModel {
   @Trace syncUsername: string = ''
   @Trace syncAdvancedExpanded: boolean = false
   @Trace isLoading: boolean = true
+  @Trace localSettingsLoaded: boolean = false
   @Trace isSaving: boolean = false
   @Trace isDiagnosing: boolean = false
   @Trace saveMessage: string = ''
@@ -258,6 +259,7 @@ export class SettingsViewModel {
 
       if (settingsResult.success && settingsResult.data) {
         this.settings = settingsResult.data
+        this.localSettingsLoaded = true
         // Issue #911：启动时 EntryAbility.initDiagnostics 已按这份 Core 设置启动了诊断后端，
         // 所以这里把 lastSynced 记为这份真实值，作为后续 saveSettings 的变化基线。
         // settingsResult 失败时（读取失败）绝不更新 lastSynced，也不把 UI 占位 DTO 下发底层。

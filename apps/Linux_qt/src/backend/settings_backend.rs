@@ -538,17 +538,8 @@ impl SettingsBackendRust {
         let part = part.to_string();
         let ok = self
             .with_app_mut(|app| {
-                let entry = app
-                    .current_desktop_layout
-                    .page_collapsed
-                    .entry(page_key)
-                    .or_default();
-                match part.as_str() {
-                    "left" => entry.left = collapsed,
-                    "right" => entry.right = collapsed,
-                    "topBar" => entry.top_bar = collapsed,
-                    _ => {}
-                }
+                app.current_desktop_layout
+                    .set_page_part_collapsed(&page_key, &part, collapsed);
             })
             .is_ok();
         if ok {

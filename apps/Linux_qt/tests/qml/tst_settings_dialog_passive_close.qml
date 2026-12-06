@@ -24,6 +24,16 @@ Item {
         property bool flushSucceeds: true
         property int immediateSaveCount: 0
         property int pendingCount: 0
+        property int exportedCount: 0
+        function export_diagnostics_pack() {
+            exportedCount += 1
+            return JSON.stringify({
+                success: true,
+                nativeZipPath: "/tmp/<b>合成 & 路径/诊断.zip",
+                nativeExportDir: "/tmp/<b>合成 & 路径",
+                openedExportDir: true
+            })
+        }
         function list_builtin_themes_json() { return "[]" }
         function debounced_save_local_settings() { pendingCount += 1 }
         function save_local_settings() { immediateSaveCount += 1; return flushSucceeds }
@@ -79,6 +89,26 @@ Item {
                 if (match) return match
             }
             return null
+        }
+
+        function findText(item, predicate) {
+            if (typeof item.text === "string" && predicate(item.text)) return item
+            for (const child of item.children) {
+                const match = findText(child, predicate)
+                if (match) return match
+            }
+            return null
+        }
+
+        function test_export_shows_literal_path_even_if_it_looks_like_markup() {
+            const button = findText(settings, text => text === "导出日志")
+            verify(button !== null)
+            button.clicked()
+            compare(backend.exportedCount, 1)
+            const feedback = findText(settings, text => text.startsWith("日志 zip: "))
+            verify(feedback !== null)
+            verify(feedback.text.includes("/tmp/<b>合成 & 路径/诊断.zip"))
+            compare(feedback.textFormat, Text.PlainText)
         }
 
         function test_passive_close_does_not_round_or_save_values() {
