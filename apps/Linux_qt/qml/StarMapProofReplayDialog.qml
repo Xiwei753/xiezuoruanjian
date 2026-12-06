@@ -4,7 +4,7 @@
 //
 // 层级：Linux_qt UI 层
 // 职责：按 Core 返回的历史图状态逐帧显示星图从空白（或真实基线）到成型的
-//   操作过程；播放/暂停、时间轴拖动、速度、设备分支与来源提示都在这里。
+//   操作过程；播放/暂停、统一时间轴、逐步设备来源和画布焦点都在这里。
 // 约束：不重算业务状态，不修改真实星图；图数据只来自 Core 回放帧。
 // =============================================================================
 
@@ -26,15 +26,13 @@ Dialog {
 
     property var dt
     required property var starmapBackendRef
-    property string starmapId: ""
+    property string historyRootId: ""
+    readonly property string starmapId: String(root.frame.starmapId || root.historyRootId)
     property var frame: ({})
-    property string deviceId: ""
-    // 每张图有独立的时间轴；返回时恢复父图当时的设备分支和位置。
-    property var historyStack: []
-    property string historyLabel: ""
-    readonly property int selectedBranchIndex: branches.findIndex(function(branch) {
-        return branch.deviceId === root.deviceId
-    })
+    readonly property var focusPath: root.frame.focusPath || []
+    readonly property string historyLabel: root.focusPath.map(function(step) {
+        return step.label || qsTr("子星图")
+    }).join(qsTr(" / "))
     property int position: 0
     property bool playing: false
     property real playbackSpeed: 1
@@ -43,17 +41,12 @@ Dialog {
     readonly property var graph:
         root.frame && root.frame.state && root.frame.state.graph
         ? root.frame.state.graph : ({ nodes: [], edges: [], embeds: [], links: [] })
-    readonly property var branches:
-        root.frame && root.frame.branches ? root.frame.branches : []
     // 视图投影只依赖当前帧的 graph；不要在每次绘制/每个 delegate 里全表扫描。
     property var boundsCache: ({ minX: 0, minY: 0, maxX: 1, maxY: 1 })
     property real projectionScaleCache: 1
 
     function openFor(id) {
-        root.starmapId = String(id || "")
-        root.deviceId = ""
-        root.historyStack = []
-        root.historyLabel = ""
+        root.historyRootId = String(id || "")
         root.errorText = ""
         root.position = 0
         root.playing = false
@@ -62,14 +55,14 @@ Dialog {
         root.open()
     }
 
-    function readFrame(mapId, branchId, pos) {
-        if (!root.starmapBackendRef || !mapId)
+    function readFrame(pos, focusMap) {
+        if (!root.starmapBackendRef || !root.historyRootId)
             return null
         var request = JSON.stringify({
-            starmapId: mapId,
-            deviceId: branchId,
+            creationHistory: true,
+            starmapId: root.historyRootId,
             targetPosition: Math.max(0, Math.floor(pos)),
-            includeTrajectory: true
+            focusStarmapId: focusMap || ""
         })
         var res = null
         try {
@@ -77,7 +70,7 @@ Dialog {
         } catch (error) {
             // 无法解码的回执与缺失帧走同一个暂停和提示路径。
         }
-        if (!res || res.starmapId !== mapId) {
+        if (!res || res.rootStarmapId !== root.historyRootId || !res.state) {
             root.errorText = qsTr("无法读取星图创作记录")
             return null
         }
@@ -85,8 +78,6 @@ Dialog {
     }
 
     function showFrame(frame) {
-        root.starmapId = frame.starmapId
-        root.deviceId = String(frame.deviceId || "")
         root.frame = frame
         root.position = Number(frame.position || 0)
         root.errorText = ""
@@ -95,8 +86,8 @@ Dialog {
         graphCanvas.requestPaint()
     }
 
-    function requestFrame(pos) {
-        var frame = root.readFrame(root.starmapId, root.deviceId, pos)
+    function requestFrame(pos, focusMap) {
+        var frame = root.readFrame(pos, focusMap)
         if (!frame)
             return false
         root.showFrame(frame)
@@ -107,37 +98,41 @@ Dialog {
         if (!embed.targetStarmapId)
             return false
         root.playing = false
-        // 优先跟随当前设备；这台设备没有编辑过子图时，沿用 Core 的默认分支。
-        var child = root.readFrame(embed.targetStarmapId, "", 0)
-        if (!child)
-            return false
-        if (root.deviceId && child.deviceId !== root.deviceId
-                && child.branches.some(function(branch) { return branch.deviceId === root.deviceId })) {
-            child = root.readFrame(embed.targetStarmapId, root.deviceId, 0)
-            if (!child)
-                return false
-        }
-        root.historyStack = root.historyStack.concat([{
-            starmapId: root.starmapId, deviceId: root.deviceId,
-            position: root.position, label: root.historyLabel
-        }])
-        root.historyLabel = String(embed.label || qsTr("子星图"))
-        root.showFrame(child)
-        return true
+        return root.requestFrame(root.position, embed.targetStarmapId)
     }
 
     function returnToParentHistory() {
-        if (root.historyStack.length === 0)
+        if (root.focusPath.length === 0)
             return false
         root.playing = false
-        var parent = root.historyStack[root.historyStack.length - 1]
-        var frame = root.readFrame(parent.starmapId, parent.deviceId, parent.position)
-        if (!frame)
-            return false
-        root.historyStack = root.historyStack.slice(0, -1)
-        root.historyLabel = parent.label
-        root.showFrame(frame)
-        return true
+        var parent = root.focusPath.length > 1 ? root.focusPath[root.focusPath.length - 2].starmapId
+                                               : root.historyRootId
+        return root.requestFrame(root.position, parent)
+    }
+
+    function deviceSource(event) {
+        var platformNames = {harmony: qsTr("鸿蒙"), linux: "Linux", windows: "Windows", android: "Android", macos: "macOS"}
+        var classNames = {desktop: qsTr("电脑"), tablet: qsTr("平板"), phone: qsTr("手机")}
+        var id = String(event.deviceId || "")
+        var name = platformNames[event.platform] || classNames[event.deviceClass] || qsTr("设备")
+        return id ? qsTr("%1 · %2").arg(name).arg(id.length > 12 ? id.slice(-8) : id)
+                  : qsTr("未知设备")
+    }
+
+    function stepSummary(event) {
+        const actor = {human: qsTr("手动"), ai: qsTr("AI"), system: qsTr("系统")}
+        const operations = {create: qsTr("新建"), update: qsTr("修改"), delete: qsTr("删除"),
+                            move: qsTr("移动"), copy: qsTr("复制"), link: qsTr("连接"),
+                            unlink: qsTr("移除引用"), rename: qsTr("重命名")}
+        // ContributionObjectType uses snake_case when serialized.
+        const objects = {star_map: qsTr("星图"), star_map_node: qsTr("节点"),
+                         star_map_edge: qsTr("连线"), star_map_embed: qsTr("子星图入口"),
+                         star_map_link: qsTr("链接")}
+        const action = operations[event.operation] || qsTr("编辑")
+        const name = objects[event.objectType] || qsTr("星图对象")
+        return qsTr("%1 · %2 · %3%4").arg(deviceSource(event))
+                                    .arg(actor[event.actor] || qsTr("未知来源"))
+                                    .arg(action).arg(name)
     }
 
     property string errorText: ""
@@ -232,43 +227,12 @@ Dialog {
             Layout.margins: 16
             spacing: 12
 
-            Label {
-                text: qsTr("设备分支")
-                color: root.dt ? root.dt.textSecondary : Kirigami.Theme.textColor
-            }
-            ComboBox {
-                id: branchBox
-                Layout.preferredWidth: 220
-                currentIndex: root.selectedBranchIndex
-                model: root.branches.map(function(branch) {
-                    return branch.deviceId + " · " + branch.eventCount
-                })
-                onActivated: function(index) {
-                    var branch = root.branches[index]
-                    if (!branch) return
-                    root.playing = false
-                    var frame = root.readFrame(root.starmapId, String(branch.deviceId || ""), 0)
-                    if (frame)
-                        root.showFrame(frame)
-                }
-            }
             Item { Layout.fillWidth: true }
             Label {
-                visible: !root.frame.historyComplete && root.frame.position > 0
-                text: root.frame.legacyEventCount > 0
-                      ? qsTr("包含旧格式事件：历史和逐字证明不完整")
-                      : qsTr("此前历史不完整（从真实基线开始）")
+                visible: root.frame.historyComplete === false && root.frame.position > 0
+                text: qsTr("此前历史不完整（从现有记录开始）")
                 color: root.dt ? root.dt.textMuted : Kirigami.Theme.disabledTextColor
                 font.pixelSize: 12
-            }
-            Label {
-                visible: root.frame.valid === false
-                text: qsTr("证明校验失败：")
-                      + (root.frame.errors ? root.frame.errors.join(qsTr("；")) : "")
-                color: "#b3261e"
-                font.pixelSize: 12
-                elide: Text.ElideRight
-                Layout.maximumWidth: 360
             }
             Button {
                 text: qsTr("关闭")
@@ -277,13 +241,13 @@ Dialog {
         }
 
         RowLayout {
-            visible: root.historyStack.length > 0 || root.errorText !== ""
+            visible: root.focusPath.length > 0 || root.errorText !== ""
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
 
             Button {
-                visible: root.historyStack.length > 0
+                visible: root.focusPath.length > 0
                 text: qsTr("返回上层记录")
                 onClicked: root.returnToParentHistory()
             }
@@ -358,6 +322,7 @@ Dialog {
                 delegate: Rectangle {
                     required property var modelData
                     property bool active: root.frame && root.frame.event
+                                          && root.frame.event.starmapId === root.starmapId
                                           && root.frame.event.objectId === modelData.id
                     x: root.screenX(modelData.position ? modelData.position.x : 0,
                                     graphCanvas.width, graphCanvas.height)
@@ -492,11 +457,9 @@ Dialog {
                     var event = root.frame ? root.frame.event : null
                     if (!event)
                         return qsTr("起始状态")
-                    var kind = event.textInputKind === "whole_save"
+                    var kind = event.textInputKind === "object_commit" || event.textInputKind === "whole_save"
                                ? qsTr(" · 整段保存（非逐字）") : ""
-                    return event.actor + " · " + event.entrypoint + " · "
-                           + event.operation + " " + event.objectType + " · "
-                           + event.objectId + kind
+                    return root.stepSummary(event) + kind
                 }
                 color: root.dt ? root.dt.textSecondary : Kirigami.Theme.textColor
                 font.pixelSize: 12

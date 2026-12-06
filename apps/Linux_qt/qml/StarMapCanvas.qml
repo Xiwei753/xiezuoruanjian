@@ -2298,7 +2298,7 @@ Item {
         z: 50
         text: qsTr("创作记录")
         icon.name: "document-open-recent"
-        onClicked: starmapProofDialog.openFor(canvasArea.currentStarmapId || canvasArea.starmapId)
+        onClicked: starmapProofDialog.openFor(canvasArea.currentRoute.rootStarmapId || canvasArea.starmapId)
     }
 
     StarMapProofReplayDialog {

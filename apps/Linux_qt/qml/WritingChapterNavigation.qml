@@ -81,6 +81,7 @@ Rectangle {
     signal reorderFailed(string messageKey)
     signal createVolumeRequested(string projectId)
     signal createChapterRequested(string projectId, string volumeId)
+    signal chapterReplayRequested(string chapterId)
     signal renameItemRequested(var itemData)
     signal deleteItemRequested(var itemData)
 
@@ -666,6 +667,7 @@ Rectangle {
 
                         MouseArea {
                             id: chapterHover
+                            objectName: "chapterRow-" + model.itemId
                             anchors.left: parent.left
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
@@ -785,6 +787,13 @@ Rectangle {
             }
             MenuSeparator {
                 visible: treeContextMenu.itemType === "project" || treeContextMenu.itemType === "volume" || treeContextMenu.itemType === "chapter"
+            }
+            MenuItem {
+                objectName: "chapterProofReplayAction"
+                text: qsTr("手写证明回放")
+                icon.name: "document-open-recent"
+                visible: treeContextMenu.itemType === "chapter"
+                onTriggered: root.chapterReplayRequested(treeContextMenu.itemId)
             }
             MenuItem {
                 id: renameMenuItem

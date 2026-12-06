@@ -43,17 +43,23 @@ Dialog {
 
     function loadFrame(position) {
         if (!editorBackendRef || !editorBackendRef.replay_chapter_proof_object || !chapterId)
-            return
+            return false
         var request = {
             "chapterId": chapterId,
             "deviceId": selectedDeviceId
         }
         if (position !== null && position !== undefined && position >= 0)
             request.targetIndex = position
-        var next = JSON.parse(editorBackendRef.replay_chapter_proof_object(JSON.stringify(request)))
-        if (!next || next.valid === undefined) {
+        var next = null
+        try {
+            next = JSON.parse(editorBackendRef.replay_chapter_proof_object(JSON.stringify(request)))
+        } catch (error) {
+            // 后端未返回一帧，统一暂停并保留上一帧。
+        }
+        if (!next || next.valid === undefined || typeof next.position !== "number") {
+            playing = false
             errorLabel.text = qsTr("无法读取回放数据")
-            return
+            return false
         }
         frame = next
         totalEvents = Number(next.totalEvents || 0)
@@ -63,6 +69,7 @@ Dialog {
         updatePlaybackInterval()
         errorLabel.text = (next.errors && next.errors.length > 0)
                 ? next.errors.join("\n") : ""
+        return true
     }
 
     function openForChapter(chapter, device) {
@@ -72,6 +79,8 @@ Dialog {
         playing = false
         exportJson = ""
         frame = null
+        totalEvents = 0
+        currentPosition = 0
         loadFrame(null)
         open()
     }
@@ -82,7 +91,19 @@ Dialog {
             loadFrame(next)
     }
 
-    onOpened: loadFrame(null)
+    function togglePlayback() {
+        if (playing) {
+            playing = false
+            return
+        }
+        if (totalEvents === 0)
+            return
+        // 弹窗打开显示最新正文；在末尾按播放才回到第一笔之前。
+        if (currentPosition >= totalEvents && !loadFrame(0))
+            return
+        playing = true
+    }
+
     onClosed: playing = false
 
     Timer {
@@ -90,11 +111,9 @@ Dialog {
         repeat: true
         running: root.playing
         onTriggered: {
-            if (root.currentPosition >= root.totalEvents) {
+            root.step(1)
+            if (root.currentPosition >= root.totalEvents)
                 root.playing = false
-            } else {
-                root.step(1)
-            }
         }
     }
 
@@ -114,7 +133,7 @@ Dialog {
             Button {
                 text: root.playing ? qsTr("暂停") : qsTr("播放")
                 enabled: root.totalEvents > 0
-                onClicked: root.playing = !root.playing
+                onClicked: root.togglePlayback()
             }
             Button {
                 text: qsTr("上一步")

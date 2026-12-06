@@ -494,9 +494,6 @@ Rectangle {
 
     Connections {
         target: editorViewport
-        function onProofReplayRequested() {
-            proofReplayDialog.openForChapter(editorController.chapterId, "")
-        }
         // Issue #1047：光标移动/滚动停止后的节流快照，写入本机阅读书签。
         // 身份来自信号（计时器启动时的章节），不能回读当前 chapterId：计时器
         // 可能属于上一章并在切章后才触发。
@@ -1165,6 +1162,10 @@ Rectangle {
                     }
                     onCreateChapterRequested: function(pId, vId) {
                         root.createChapterRequested(pId, vId)
+                    }
+                    // 右键菜单可以在不切换编辑器章节的情况下回放目标章。
+                    onChapterReplayRequested: function(chapterId) {
+                        proofReplayDialog.openForChapter(chapterId, "")
                     }
                     onRenameItemRequested: function(itemData) {
                         root.renameItemRequested(itemData)

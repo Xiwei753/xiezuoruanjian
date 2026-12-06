@@ -486,6 +486,13 @@ impl WriterCoreApi {
     }
 
     pub fn replay_starmap_proof_json(&self, request_json: &str) -> ApiResult<String> {
+        // The desktop creation record requests a read-only mixed timeline.
+        // Calls without this explicit discriminator keep the existing proof contract.
+        let value: serde_json::Value = serde_json::from_str(request_json)?;
+        if value.get("creationHistory").and_then(serde_json::Value::as_bool) == Some(true) {
+            let request = serde_json::from_value(value)?;
+            return Ok(self.core_read().get_stats_api().replay_starmap_creation_history_json(&request)?);
+        }
         let request: crate::writing_stats::starmap_replay::StarMapReplayRequest =
             serde_json::from_str(request_json).map_err(|error| {
                 crate::api::error::WriterError::Other(format!(

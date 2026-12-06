@@ -13,34 +13,35 @@ Item {
         property int failedReads: 0
         function replay_starmap_proof_object(raw) {
             const request = JSON.parse(raw)
-            const map = request.starmapId
             if (readFailure && request.targetPosition === 1) {
                 failedReads++
-                return readFailure === "truncated" ? "{" : JSON.stringify({
-                    valid: false, errors: ["fixture read error"]
-                })
+                return readFailure === "truncated" ? "{" : JSON.stringify({valid: false})
             }
-            const isRoot = map === "parent"
-            const isChild = map === "child"
-            // The root prefers another device. The matching device branch exists
-            // inside its child but has no edits in the grandchild.
-            const branches = isRoot ? ["device-a", "device-b"]
-                                    : isChild ? ["device-b", "device-a"] : ["device-c"]
-            const device = request.deviceId || branches[0]
+            if (!request.creationHistory || request.deviceId !== undefined)
+                return "{}"
             const position = Math.min(request.targetPosition, 8)
-            const child = isRoot ? "child" : isChild ? "grandchild" : ""
+            const maps = ["parent", "parent", "child", "grandchild", "sibling",
+                          "parent", "child", "grandchild", "parent"]
+            const source = ["", "device-a", "device-b", "device-c", "device-a",
+                            "device-b", "device-a", "device-c", "device-b"]
+            const map = request.focusStarmapId || maps[position]
+            const path = map === "parent" ? []
+                : map === "grandchild" ? [{starmapId: "child", label: "child"},
+                                           {starmapId: "grandchild", label: "grandchild"}]
+                : [{starmapId: map, label: map}]
+            const targets = map === "parent" ? ["child", "sibling"]
+                          : map === "child" ? ["grandchild"] : []
             return JSON.stringify({
-                starmapId: map,
-                deviceId: device,
-                position: position,
-                totalEvents: 8,
-                branches: branches.map(id => ({deviceId: id, eventCount: 8})),
-                historyComplete: true,
-                valid: true,
-                state: {graph: {nodes: [], embeds: position > 0 && child ? [{
-                    targetStarmapId: child, label: child,
-                    instanceId: map + "-embed", position: {x: 0, y: 0}
-                }] : []}}
+                rootStarmapId: request.starmapId, starmapId: map, position: position,
+                totalEvents: 8, focusPath: path, historyComplete: true,
+                event: position ? {deviceId: source[position], objectId: map,
+                                   actor: "human", entrypoint: "editor",
+                                   operation: "create", objectType: "starMapNode"} : undefined,
+                state: {graph: {nodes: [], links: [], edges: [],
+                    embeds: position > 0 ? targets.map((child, index) => ({
+                        targetStarmapId: child, label: child,
+                        instanceId: map + "-" + child, position: {x: index * 240, y: 0}
+                    })) : []}}
             })
         }
     }
@@ -178,36 +179,49 @@ Item {
                          node), null)
         }
 
-        function test_drill_down_and_restore_parent_position() {
+        function test_shared_timeline_follows_edit_into_child_deep_and_sibling() {
             dialog.openFor("parent")
             tryCompare(dialog, "totalEvents", 8)
+            compare(dialog.starmapId, "parent")
+            const playButton = find(dialog.contentItem, item => item.text === "播放")
+            verify(playButton !== null)
+            dialog.playbackSpeed = 0.8
+            mouseClick(playButton, playButton.width / 2, playButton.height / 2)
+            tryCompare(dialog, "starmapId", "child")
+            compare(dialog.position, 2)
+            compare(dialog.frame.event.deviceId, "device-b")
+            verify(find(dialog.contentItem, item => item.text
+                        && item.text.indexOf("device-b") >= 0) !== null)
+            tryCompare(dialog, "starmapId", "grandchild")
+            compare(dialog.historyLabel, "child / grandchild")
+            tryCompare(dialog, "starmapId", "sibling")
+            compare(dialog.frame.event.deviceId, "device-a")
+
+            dialog.playing = false
+            verify(dialog.requestFrame(1))
+            compare(dialog.starmapId, "parent")
+            compare(dialog.frame.event.deviceId, "device-a")
+            verify(dialog.requestFrame(0))
+            compare(dialog.historyLabel, "")
             compare(dialog.graph.embeds.length, 0)
-            dialog.requestFrame(7)
-            enterShownEmbed("parent-embed")
+        }
+
+        function test_manual_inspection_keeps_same_timeline_position() {
+            dialog.openFor("parent")
+            tryCompare(dialog, "totalEvents", 8)
+            verify(dialog.requestFrame(5))
+            enterShownEmbed("parent-child")
             compare(dialog.starmapId, "child")
-            compare(dialog.deviceId, "device-a")
-            compare(dialog.position, 0)
-            compare(dialog.selectedBranchIndex, 1)
-
-            dialog.requestFrame(4)
-            enterShownEmbed("child-embed")
+            compare(dialog.position, 5)
+            enterShownEmbed("child-grandchild")
             compare(dialog.starmapId, "grandchild")
-            compare(dialog.deviceId, "device-c")
-            compare(dialog.position, 0)
-
+            compare(dialog.position, 5)
             returnToParent()
             compare(dialog.starmapId, "child")
-            compare(dialog.position, 4)
-            compare(dialog.deviceId, "device-a")
+            compare(dialog.position, 5)
             returnToParent()
             compare(dialog.starmapId, "parent")
-            compare(dialog.position, 7)
-            compare(dialog.deviceId, "device-a")
-
-            dialog.openFor("child")
-            compare(dialog.historyStack.length, 0)
-            compare(dialog.position, 0)
-            dialog.close()
+            compare(dialog.position, 5)
         }
     }
 }

@@ -52,7 +52,6 @@ Item {
     property bool applyingRestoreScroll: false
 
     signal explicitClearRequested()
-    signal proofReplayRequested()
     // 节流后的视口变化通知：光标移动或用户滚动停止后发出，工作区据此落盘。
     // 身份随信号携带，接收方不得回读“当前章节”——计时器可能属于上一章。
     signal viewStateChanged(var state, string projectId, string chapterId)
@@ -619,7 +618,6 @@ Item {
         annotationBackendRef: root.editorControllerRef.annotationBackendRef
         searchBackendRef: root.searchBackendRef
         dt: root.dt
-        onProofReplayRequested: root.proofReplayRequested()
     }
 
     Connections {

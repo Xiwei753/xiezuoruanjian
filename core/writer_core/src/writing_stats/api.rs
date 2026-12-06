@@ -164,6 +164,10 @@ fn speed_buckets_json(projection: &StatsProjection) -> Vec<Value> {
 
 /// 写作统计 API 入口 — 直接持有 `StatsStore`，所有查询走 projection。
 pub struct StatsApi {
+    /// Qt creation timeline is a cross-device read projection, not a proof cache.
+    starmap_creation_history: std::sync::Mutex<Option<(
+        u64, String, crate::writing_stats::starmap_creation_history::CreationHistory,
+    )>>,
     store: StatsStore,
     contribution_store: ContributionStore,
     ai_usage_store: AiUsageStore,
@@ -215,6 +219,7 @@ impl StatsApi {
             ai_usage_store: AiUsageStore::new(app_data_root),
             replay_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             migration_error: std::sync::Mutex::new(migration_error),
+            starmap_creation_history: std::sync::Mutex::new(None),
             starmap_replay_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
@@ -1042,6 +1047,26 @@ impl StatsApi {
             end_date,
             project_id,
         ))
+    }
+
+    pub fn replay_starmap_creation_history_json(
+        &self,
+        request: &crate::writing_stats::starmap_creation_history::CreationHistoryRequest,
+    ) -> Result<String> {
+        let generation = self.contribution_store.storage_fingerprint();
+        let mut cache = self.starmap_creation_history.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !cache.as_ref().is_some_and(|(cached, id, _)| *cached == generation && id == &request.starmap_id) {
+            *cache = Some((
+                generation, request.starmap_id.clone(),
+                crate::writing_stats::starmap_creation_history::CreationHistory::open(
+                    &self.contribution_store, &request.starmap_id,
+                )?,
+            ));
+        }
+        let (_, _, session) = cache.as_mut()
+            .ok_or_else(|| crate::error::Error::Other("missing creation history session".into()))?;
+        Ok(serde_json::to_string(&session.frame(request)?)?)
     }
 
     pub fn replay_starmap_proof(

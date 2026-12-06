@@ -25,6 +25,7 @@ Item {
         anchors.fill: parent
         dt: ({})
         workspaceProjectId: "work"
+        currentChapterId: "one"
         projectBackendRef: backend
         tree: [
             {id: "work", type: "project", title: "Test work"},
@@ -39,6 +40,18 @@ Item {
         target: navigation
         ignoreUnknownSignals: true
         function onReorderFailed(messageKey) { behavior.errors = behavior.errors.concat([messageKey]) }
+    }
+
+    SignalSpy {
+        id: replaySpy
+        target: navigation
+        signalName: "chapterReplayRequested"
+    }
+
+    SignalSpy {
+        id: openSpy
+        target: navigation
+        signalName: "openChapter"
     }
 
     TestCase {
@@ -58,6 +71,34 @@ Item {
             compare(backend.calls, [{projectId: "work", order: "second,first"}])
             compare(errors, ["error.io"])
             compare(navigation.volumesArray()[0].id, "first")
+        }
+
+        function findVisualItem(parent, name) {
+            if (parent.objectName === name)
+                return parent
+            for (const child of parent.children) {
+                const match = findVisualItem(child, name)
+                if (match)
+                    return match
+            }
+            return null
+        }
+
+        function test_right_click_replays_the_target_chapter_without_opening_it() {
+            replaySpy.clear()
+            openSpy.clear()
+            navigation.setVolumeExpanded("first", true)
+            tryVerify(() => !!findVisualItem(navigation, "chapterRow-two"))
+            const row = findVisualItem(navigation, "chapterRow-two")
+            mouseClick(row, Math.round(row.width / 2), Math.round(row.height / 2), Qt.RightButton)
+            const action = findChild(navigation, "chapterProofReplayAction")
+            verify(action)
+            tryVerify(() => action.visible)
+            mouseClick(action)
+            compare(replaySpy.count, 1)
+            compare(replaySpy.signalArguments[0][0], "two")
+            compare(openSpy.count, 0)
+            compare(navigation.currentChapterId, "one")
         }
 
         function test_chapter_failure() {
