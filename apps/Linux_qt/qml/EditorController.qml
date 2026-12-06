@@ -2254,6 +2254,7 @@ QtObject {
             "reason": String(reason || ""),
             "enqueuedAtMs": Date.now(),
             "timedOutNotified": false,
+            "allowEmptyOverwrite": allowEmptyOverwrite === true,
             "baseGeneration": committedChapterGeneration,
             "baseRevision": committedChapterRevision,
             "baseSha256": committedChapterSha256
@@ -2614,11 +2615,30 @@ QtObject {
     // 最新正文写进可恢复草稿（保存 / 切章 / 同步 / 关窗边界）。
     function enqueueChapterSaveSnapshot(snapshot, reason, callback) {
         if (!snapshot || snapshot.ok !== true) return 0;
-        updateActiveChapterDraft(snapshot, true);
         var plainText = snapshot.text;
+        var allowEmptyOverwrite = plainText.length === 0 && explicitEmptySavePending;
+        if (reason === "chapter_switch") {
+            // 同一快照的自动保存可能已落盘，只是 GUI 尚未消费回执。
+            // 切章等这一笔回执，不要用旧 base 再提交一遍而制造版本冲突。
+            const id = pendingChapterSaveIds[pendingChapterSaveIds.length - 1];
+            const pending = pendingChapterSaves[id];
+            if (pending && pending.reason === "autosave_queue" && !pending.timedOutNotified
+                    && pending.session === chapterSaveSession
+                    && pending.projectId === projectId && pending.volumeId === volumeId
+                    && pending.chapterId === chapterId
+                    && pending.baseGeneration === committedChapterGeneration
+                    && pending.baseRevision === committedChapterRevision
+                    && pending.baseSha256 === committedChapterSha256
+                    && pending.snapshotRevision === snapshot.revision
+                    && pending.snapshotSha256 === snapshot.contentSha256
+                    && pending.allowEmptyOverwrite === allowEmptyOverwrite) {
+                chapterSaveContinuations[String(id)] = callback;
+                return id;
+            }
+        }
+        updateActiveChapterDraft(snapshot, true);
         // 不能仅凭全文相等跳过：输入后还原会留下待提交编辑事实，正文相同
         // 仍需让 Core 建仅事件 journal 并确认事件 durable。
-        var allowEmptyOverwrite = plainText.length === 0 && explicitEmptySavePending;
         var enqueued = saveEditorSnapshotVersioned(plainText, allowEmptyOverwrite,
             reason, snapshot.revision, snapshot.contentSha256);
         if (!enqueued || enqueued.queued !== true) return 0;

@@ -42,7 +42,7 @@
 - `storage`：原子写入。
 - `delete_guard`：删除边界。
 
-搜索索引重建从 `chapter.meta.json` 的 `note` 字段读取章节备注；备注与正文分开存储，`chapter.md` 只包含正文。
+搜索索引重建从 `chapter.meta.json` 的 `note` 字段读取章节备注；备注与正文分开存储，`chapter.md` 只包含正文。同步部分成功时，按已落盘的搜索来源刷新索引，内部同步状态不算来源。
 
 先修改已有模块；不要为同一业务再建 `*_v2`、`legacy_*`、`fallback_*` 或并行状态机。
 

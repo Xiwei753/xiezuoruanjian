@@ -1336,7 +1336,7 @@ impl WriterCoreApi {
     ) -> FullSyncResultDto {
         let mut result = self
             .core_write()
-            .finalize_full_sync(no_change_targets, None, false, false);
+            .finalize_full_sync(no_change_targets, None, false, &[]);
         result.targets.clear();
         result.into()
     }
@@ -2619,7 +2619,7 @@ impl WriterCoreApi {
                 all_targets,
                 round_phase_failure,
                 deletions_confirmed,
-                local_content_changed,
+                &all_committed_paths,
             )
         };
 
@@ -3511,6 +3511,101 @@ mod tests {
     use super::*;
     #[cfg(feature = "github-api")]
     use tempfile::tempdir;
+
+    #[test]
+    fn partial_sync_indexes_committed_star_map_definition() {
+        use super::WriterCoreApi;
+        use crate::starmap::types::{StarMapNodeDefinition, StarMapNodeInstance, StarMapNodeKind, StarMapPoint};
+        use crate::sync::{
+            full_sync::{FullSyncPlan, PlannedTarget},
+            provider::{memory::MemoryProvider, model::RemoteVersion, round::RoundProvider, SyncProvider},
+            types::{AppDataGroup, ManifestFileRecord, PlannedTargetKind, SyncManifest, SyncPolicy, SyncState, SyncTarget},
+        };
+        fn remote_file(target: &SyncTarget, rel: &str, bytes: Vec<u8>) -> [(String, Vec<u8>); 2] {
+            let manifest = SyncManifest {
+                files: vec![ManifestFileRecord {
+                    path: rel.into(), content_hash: crate::sync::hash::content_md5(&bytes),
+                    updated_at_ms: 123, deleted_at_ms: None, device_id: "search-test".into(),
+                    op: "upsert".into(), schema_version: 1,
+                }],
+            };
+            [
+                (target.remote_path(rel), bytes),
+                (target.remote_path(crate::sync::lww::SYNC_MANIFEST_PATH), serde_json::to_vec(&manifest).unwrap()),
+            ]
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let api = WriterCoreApi::new(root, &root.join("projects"));
+        let owner = api.create_starmap("Fixture", "", None).unwrap().starmap_id;
+        let canvas = SyncTarget::app_data_group(AppDataGroup::Starmap(owner.clone()));
+        let library = SyncTarget::app_data_group(AppDataGroup::StarmapIndex);
+        let mut instance = StarMapNodeInstance {
+            instance_id: "node-a".into(), asset_id: "asset-a".into(),
+            position: StarMapPoint { x: 1.0, y: 0.0 }, starmap_id: owner.clone(),
+            project_id: None, created_at: 1, updated_at: 2,
+        };
+        let old = serde_json::to_vec_pretty(&instance).unwrap();
+        instance.position.x = 2.0;
+        let rel = crate::starmap::package_storage::save_node_instance(root, &owner, &instance).unwrap();
+        let rel = rel.to_str().unwrap();
+        let mut state = SyncState::default();
+        state.known_files.insert(rel.into(), crate::sync::hash::content_md5(&old));
+        crate::sync::SyncService::save_sync_state_for_target(root, &canvas, &state).unwrap();
+        instance.position.x = 3.0;
+        let canvas_entries = remote_file(&canvas, rel, serde_json::to_vec_pretty(&instance).unwrap());
+
+        let definition = StarMapNodeDefinition {
+            asset_id: "asset-a".into(), title: "Lighthouse".into(), kind: StarMapNodeKind::Note,
+            payload: None, content: Default::default(), anchors: Vec::new(), portal: None,
+            style: Default::default(), provenance: Default::default(), created_at: 1, updated_at: 2,
+        };
+        let def_path = crate::starmap::library::node_definition_rel_path(&definition.asset_id);
+        let provider = MemoryProvider::with_entries(canvas_entries.into_iter().chain(remote_file(
+            &library, def_path.to_str().unwrap(), serde_json::to_vec_pretty(&definition).unwrap(),
+        )));
+        let sync = |targets: Vec<SyncTarget>| {
+            let mut plan = FullSyncPlan {
+                sync_policy: SyncPolicy { enabled: true, ..Default::default() },
+                force_sync: true,
+                app_data_root: root.into(),
+                targets: targets.into_iter().map(|target| PlannedTarget {
+                    target, local_root: root.into(), staging_root: None,
+                    target_kind: PlannedTargetKind::App, project_id: None,
+                    target_live_root: root.into(), baseline_root: None,
+                }).collect(),
+            };
+            let runs = crate::sync::staging::prepare_staging_runs(&mut plan).unwrap();
+            let revision = provider.remote_revision().unwrap();
+            let round = RoundProvider::new(&provider, revision.clone().map(RemoteVersion::new));
+            api.perform_full_sync_with_provider_for_run(
+                &provider, &round, &plan, runs, None, None, None, "search-test", revision.as_deref(),
+            ).unwrap().result
+        };
+        let search = |query| -> Vec<serde_json::Value> {
+            serde_json::from_str(&api.global_search_json(query, "starmapNode", 10, None).unwrap()).unwrap()
+        };
+        api.rebuild_search_index_json(None).unwrap();
+        assert!(search("Lighthouse").is_empty());
+        let cache_only = crate::search::SearchTarget {
+            starmap_id: Some(owner), node_id: Some("marker".into()), ..Default::default()
+        };
+        api.enqueue_search_index_update_public(
+            "upsert", "cache-only", "starmapNode", "Retainedmarker", "", Some(&cache_only),
+        ).unwrap();
+        assert_eq!(search("Retainedmarker").len(), 1);
+        let unchanged = sync(vec![canvas.clone()]);
+        assert_eq!(unchanged.overall_status, "partial_conflict");
+        assert_eq!(search("Retainedmarker").len(), 1);
+        assert!(!root.join(&def_path).exists());
+
+        let result = sync(vec![canvas, library]);
+        assert_eq!(result.overall_status, "partial_conflict");
+        assert!(result.local_content_changed);
+        assert!(root.join(&def_path).is_file());
+        assert_eq!(search("Lighthouse").len(), 1);
+    }
 
     #[test]
     fn proof_device_aliases_sync_independently_and_publish_reset() {
