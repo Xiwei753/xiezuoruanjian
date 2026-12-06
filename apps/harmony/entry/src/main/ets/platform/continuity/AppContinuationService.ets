@@ -183,6 +183,10 @@ export class AppContinuationService {
     if (payload.statsPeriod !== undefined) {
       result.statsPeriod = payload.statsPeriod
     }
+    if (payload.statsCustomStartDate !== undefined && payload.statsCustomEndDate !== undefined) {
+      result.statsCustomStartDate = payload.statsCustomStartDate
+      result.statsCustomEndDate = payload.statsCustomEndDate
+    }
     if (payload.statsExpandedPanel !== undefined) {
       result.statsExpandedPanel = payload.statsExpandedPanel
     }
@@ -316,6 +320,10 @@ export class AppContinuationService {
     }
     if (obj['statsPeriod'] !== undefined) {
       result.statsPeriod = obj['statsPeriod'] as string
+    }
+    if (typeof obj['statsCustomStartDate'] === 'string' && typeof obj['statsCustomEndDate'] === 'string') {
+      result.statsCustomStartDate = obj['statsCustomStartDate'] as string
+      result.statsCustomEndDate = obj['statsCustomEndDate'] as string
     }
     if (obj['statsExpandedPanel'] !== undefined) {
       result.statsExpandedPanel = obj['statsExpandedPanel'] as string

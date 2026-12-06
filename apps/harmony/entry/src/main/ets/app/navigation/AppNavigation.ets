@@ -123,6 +123,10 @@ export struct AppNavigation {
         if (payload.statsPeriod !== undefined) {
           statsParam.period = payload.statsPeriod
         }
+        if (payload.statsCustomStartDate !== undefined && payload.statsCustomEndDate !== undefined) {
+          statsParam.customStartDate = payload.statsCustomStartDate
+          statsParam.customEndDate = payload.statsCustomEndDate
+        }
         if (payload.statsExpandedPanel !== undefined) {
           statsParam.expandedPanel = payload.statsExpandedPanel
         }

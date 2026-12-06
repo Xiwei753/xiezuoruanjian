@@ -56,6 +56,8 @@ export interface ContinuationPayload {
   settingsSection?: string
   settingKey?: string
   statsPeriod?: string
+  statsCustomStartDate?: string
+  statsCustomEndDate?: string
   statsExpandedPanel?: string
   statsHeatmapYear?: number
   searchQuery?: string

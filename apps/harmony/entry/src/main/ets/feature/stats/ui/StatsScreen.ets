@@ -90,8 +90,19 @@ export struct StatsScreen {
     const paramsArr = this.navPathStack.getParamByName(Routes.Stats) as StatsRouteParams[]
     const params = paramsArr && paramsArr.length > 0 ? paramsArr[paramsArr.length - 1] : null
     if (params !== null) {
+      const start: string = params.customStartDate ?? ''
+      const end: string = params.customEndDate ?? ''
+      const parsedStart: Date | null = parseIsoDate(start)
+      const parsedEnd: Date | null = parseIsoDate(end)
+      const hasCustomRange: boolean = parsedStart !== null && parsedEnd !== null &&
+        formatIsoDate(parsedStart) === start && formatIsoDate(parsedEnd) === end && start <= end
+      if (hasCustomRange) {
+        this.customStartDate = start
+        this.customEndDate = end
+      }
       if (params.period !== undefined) {
-        this.selectedPeriod = params.period
+        this.selectedPeriod = params.period === STATS_PRESET_CUSTOM && !hasCustomRange
+          ? STATS_PRESET_LAST_7_DAYS : params.period
       }
       if (params.expandedPanel !== undefined) {
         this.expandedPanel = params.expandedPanel
@@ -130,6 +141,8 @@ export struct StatsScreen {
       screen: 'stats',
       tabIndex: 2,
       statsPeriod: this.selectedPeriod,
+      statsCustomStartDate: this.customStartDate.length > 0 ? this.customStartDate : undefined,
+      statsCustomEndDate: this.customEndDate.length > 0 ? this.customEndDate : undefined,
       statsExpandedPanel: this.expandedPanel,
       statsHeatmapYear: this.heatmapYear
     }
@@ -424,6 +437,7 @@ export struct StatsScreen {
 
   private closeExpandedPanel(): void {
     this.expandedPanel = STATS_PANEL_NONE
+    this.updateContinuationSnapshot()
   }
 
   private retrySelected(): void {
@@ -473,6 +487,7 @@ export struct StatsScreen {
         this.expandedPanel = this.layoutMode === WideLayoutMode.Wide ? STATS_PANEL_RANGE : STATS_PANEL_NONE
         // 用户所选日期原样传 Core：未来结束日不在这里改写成今天。
         this.loadExplorer(STATS_PRESET_CUSTOM, startText, endText)
+        this.updateContinuationSnapshot()
       }
     })
   }
