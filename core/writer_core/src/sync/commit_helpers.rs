@@ -2945,6 +2945,87 @@ mod tests {
     use super::*;
 
     #[test]
+    fn remote_node_delete_after_open_uses_only_real_local_changes() {
+        use crate::starmap::{store::StarMapStore, types::StarMapPoint};
+        use crate::sync::provider::memory::MemoryProvider;
+        use crate::sync::types::{ManifestFileRecord, SyncManifest, SyncState, SyncTarget};
+
+        for moved in [false, true] {
+            let app = tempfile::tempdir().unwrap();
+            let root = app.path();
+            let owner = "sm_test";
+            let node_id = "n1";
+            let group = AppDataGroup::Starmap(owner.into());
+            let target = SyncTarget::app_data_group(group.clone());
+            let rel = crate::starmap::package_storage::node_rel_path(owner, node_id);
+            let rel_string = rel.to_str().unwrap();
+            let path = root.join(&rel);
+            let original = br#"{"instanceId":"n1","assetId":"shared-n1","position":{"x":1.0,"y":2.0},"createdAt":5,"updatedAt":6}"#;
+            crate::storage::atomic_write_bytes(&path, original).unwrap();
+            let mut state = SyncState::default();
+            state
+                .known_files
+                .insert(rel_string.into(), crate::sync::hash::content_md5(original));
+            crate::sync::SyncService::save_sync_state_for_target(root, &target, &state).unwrap();
+
+            let mut store = StarMapStore::new(root, owner);
+            store.ensure_object_loaded(node_id).unwrap();
+            if moved {
+                store.move_node_instance(node_id, StarMapPoint { x: 15.0, y: 2.0 }, None).unwrap();
+                store.flush_save_queue().unwrap();
+                let bytes = std::fs::read(&path).unwrap();
+                let instance: crate::starmap::types::StarMapNodeInstance =
+                    serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(instance.starmap_id, owner);
+                assert_eq!(instance.asset_id, "shared-n1");
+                assert_eq!(instance.position.x, 15.0);
+            }
+
+            let manifest = SyncManifest {
+                files: vec![ManifestFileRecord {
+                    path: rel_string.into(),
+                    content_hash: String::new(),
+                    updated_at_ms: 123,
+                    deleted_at_ms: Some(123),
+                    device_id: "test_remote".into(),
+                    op: "delete".into(),
+                    schema_version: 1,
+                }],
+            };
+            let provider = MemoryProvider::with_entries([(
+                target.remote_path(crate::sync::lww::SYNC_MANIFEST_PATH),
+                serde_json::to_vec(&manifest).unwrap(),
+            )]);
+            let run = StagingRun::create_for_app_group(root, root.to_owned(), group.clone()).unwrap();
+            let stage = crate::sync::staging::download::stage_remote_changes(
+                &provider, &target, root, &run.staging_root(),
+            ).unwrap();
+            assert!(stage.has_index);
+            let report = TargetSyncResult {
+                target_kind: "app".into(),
+                group_id: Some(group.id()),
+                project_id: None,
+                remote_prefix: target.remote_prefix,
+                failure_path: None,
+                failure_phase: None,
+                result: crate::sync::types::SyncResult::success(),
+            };
+            let guard = crate::storage::WorkspaceWriteLock::acquire(root).unwrap();
+            let result = commit_single_target_staging(&run, &report, "legacy-owner-test", &guard);
+            assert!(matches!(result.result, TargetCommitResult::Ok));
+            let conflicts = result.conflicts.unwrap_or_default();
+            if moved {
+                assert_eq!(conflicts.len(), 1);
+                assert_eq!(conflicts[0].kind, SyncConflictKind::RemoteDeleted);
+                assert!(path.exists());
+            } else {
+                assert!(conflicts.is_empty());
+                assert!(!path.exists());
+            }
+        }
+    }
+
+    #[test]
     fn sync_legacy_zero_time_does_not_replace_known_or_unverified_times() {
         assert_eq!(
             sync_body_occurred_at_ms(12_345, Some("2025-05-06T00:30:00+08:00")),
