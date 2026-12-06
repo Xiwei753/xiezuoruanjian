@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // 层级：Linux_qt UI 层
-// 职责：显示一个 scope 的素材库目录。单击素材定位，拖到画布插入引用。
+// 职责：显示一个 scope 的素材库目录。单击选中，双击或按回车定位，拖到画布插入引用。
 //   右键复制、移动归属、查看全部引用或删除本体。
 //
 // 边界：归属、复制、引用保护全部由 Core 决定；此文件只发请求并刷新目录。
@@ -21,12 +21,19 @@ Rectangle {
     property var starmapBackendRef: null
     property var annotationBackendRef: null
     property string scopeJson: "{\"kind\":\"global\"}"
+    property var workspaceGeneration: 0
     property string otherScopeJson: ""
     property string header: qsTr("素材库")
     // Issue #1072：模型由调用方按作用域传入（全局库 / 作品库各一个实例）。
     required property var libraryModel
     property string emptyText: qsTr("暂无素材")
     property string newFolderParentId: ""
+    // 用目录条目 ID 选中，不把易变的行号或 ListView delegate 当成身份。
+    property var selectedEntryIds: []
+    property string selectionAnchorId: ""
+    property string selectionCursorId: ""
+    property var deleteBatch: null
+    property int visibleRowsRevision: 0
 
     signal openAsset(string kind, string assetId, string title, string scopeJson, string targetJson)
     signal assetActivated(string kind, string assetId, string title, string scopeJson, string targetJson)
@@ -107,8 +114,138 @@ Rectangle {
 
     Component.onCompleted: reload()
 
-    onScopeJsonChanged: reload()
-    onStarmapBackendRefChanged: reload()
+    onScopeJsonChanged: {
+        clearSelection()
+        reload()
+    }
+    onStarmapBackendRefChanged: {
+        clearSelection()
+        reload()
+    }
+    onLibraryModelChanged: clearSelection()
+    onWorkspaceGenerationChanged: clearSelection()
+    onVisibleChanged: {
+        if (!visible)
+            clearSelection()
+    }
+
+    function clearSelection() {
+        selectedEntryIds = []
+        selectionAnchorId = ""
+        selectionCursorId = ""
+        deleteDialog.close()
+        if (deleteBatch !== null) {
+            deleteNext.stop()
+            finishDelete(deleteBatch, false)
+        }
+    }
+
+    function assetAt(row) {
+        const modelIndex = libraryModel.index(row, 0)
+        // StarmapLibraryModel::ROLE_*，只处理当前模型中可见的素材行。
+        const id = String(libraryModel.data(modelIndex, 304) || "")
+        const scope = String(libraryModel.data(modelIndex, 306) || "")
+        const target = String(libraryModel.data(modelIndex, 307) || "")
+        if (!id || scope !== root.scopeJson || !target)
+            return null
+        return { entryId: id, title: String(libraryModel.data(modelIndex, 300) || ""),
+                 targetJson: target }
+    }
+
+    function visibleAssets() {
+        const assets = []
+        for (let i = 0; i < libraryList.count; ++i) {
+            const asset = root.assetAt(i)
+            if (asset !== null) {
+                asset.row = i
+                assets.push(asset)
+            }
+        }
+        return assets
+    }
+
+    function reconcileSelection() {
+        if (selectedEntryIds.length === 0 && !selectionAnchorId && !selectionCursorId)
+            return
+        const present = new Set(visibleAssets().map(asset => asset.entryId))
+        const remaining = selectedEntryIds.filter(id => present.has(id))
+        if (remaining.length !== selectedEntryIds.length)
+            selectedEntryIds = remaining
+        if (!present.has(selectionAnchorId))
+            selectionAnchorId = ""
+        if (!present.has(selectionCursorId))
+            selectionCursorId = ""
+    }
+
+    Connections {
+        target: libraryModel
+        function onModelReset() { root.libraryRowsChanged() }
+        function onRowsRemoved() { root.libraryRowsChanged() }
+        function onRowsInserted() { root.libraryRowsChanged() }
+        function onDataChanged() { root.libraryRowsChanged() }
+    }
+
+    function libraryRowsChanged() {
+        visibleRowsRevision += 1
+        Qt.callLater(root.reconcileSelection)
+    }
+
+    function selectAsset(asset, modifiers, assets) {
+        const id = asset.entryId
+        if (modifiers & Qt.ShiftModifier) {
+            const rows = assets || visibleAssets()
+            const current = rows.findIndex(row => row.entryId === id)
+            const anchor = rows.findIndex(row => row.entryId === selectionAnchorId)
+            if (anchor >= 0 && current >= 0) {
+                selectedEntryIds = rows.slice(Math.min(anchor, current), Math.max(anchor, current) + 1)
+                                      .map(row => row.entryId)
+            } else {
+                selectionAnchorId = id
+                selectedEntryIds = [id]
+            }
+        } else {
+            selectionAnchorId = id
+            if (modifiers & Qt.ControlModifier) {
+                selectedEntryIds = selectedEntryIds.includes(id)
+                    ? selectedEntryIds.filter(item => item !== id)
+                    : selectedEntryIds.concat(id)
+            } else {
+                selectedEntryIds = [id]
+            }
+        }
+        selectionCursorId = id
+    }
+
+    function moveSelection(direction, modifiers) {
+        const rows = visibleAssets()
+        if (rows.length === 0)
+            return false
+        const cursor = rows.findIndex(asset => asset.entryId === selectionCursorId)
+        const next = cursor < 0 ? (direction > 0 ? 0 : rows.length - 1)
+                   : Math.max(0, Math.min(rows.length - 1, cursor + direction))
+        const asset = rows[next]
+        selectAsset(asset, modifiers & Qt.ShiftModifier, rows)
+        libraryList.positionViewAtIndex(asset.row, ListView.Contain)
+        return true
+    }
+
+    function openSelectedAsset() {
+        if (selectedEntryIds.length !== 1)
+            return false
+        const asset = visibleAssets().find(row => row.entryId === selectedEntryIds[0])
+        if (!asset)
+            return false
+        const index = libraryModel.index(asset.row, 0)
+        root.openAsset(String(libraryModel.data(index, 302)),
+                       String(libraryModel.data(index, 303)),
+                       asset.title, root.scopeJson, asset.targetJson)
+        return true
+    }
+
+    function toggleFolder(folderId) {
+        libraryModel.toggle_folder(folderId)
+        reconcileSelection()
+    }
 
     function envelopeData(raw) {
         try {
@@ -182,24 +319,87 @@ Rectangle {
         referencesDialog.close()
     }
 
-    function removeAsset(targetJson, title) {
-        if (!root.starmapBackendRef)
+    function requestDelete(entryIds) {
+        if (!root.starmapBackendRef || !root.visible || root.deleteBatch !== null)
             return
-        var refs = root.readReferences(targetJson)
-        // 只把成功返回的空列表当成零引用；读取失败时不发送删除。
-        if (refs === null)
+        const ids = new Set(entryIds)
+        const assets = visibleAssets().filter(asset => ids.has(asset.entryId))
+        if (assets.length === 0)
             return
-        if (refs.length > 0) {
-            root.showReferenceList(refs, title)
+        deleteDialog.assets = assets
+        deleteDialog.scope = root.scopeJson
+        deleteDialog.open()
+    }
+
+    function deleteConfirmed(assets, scope) {
+        if (!root.starmapBackendRef || root.scopeJson !== scope || !root.visible
+                || root.deleteBatch !== null)
+            return
+        root.deleteBatch = { assets: assets, scope: scope, backend: root.starmapBackendRef,
+                             revision: -1, visible: null, index: 0, removed: new Set(), failures: [] }
+        deleteNext.start()
+    }
+
+    function processDeleteNext() {
+        const batch = root.deleteBatch
+        if (!batch)
+            return
+        if (root.scopeJson !== batch.scope || !root.visible || root.starmapBackendRef !== batch.backend) {
+            root.finishDelete(batch, false)
             return
         }
-        var raw = root.starmapBackendRef.delete_starmap_library_asset_json(targetJson)
-        if (root.envelopeData(raw) !== true) {
-            root.showLibraryError(qsTr("删除素材失败，请刷新后重试"))
-            return
+        if (batch.revision !== visibleRowsRevision) {
+            batch.visible = new Map(visibleAssets().map(asset => [asset.entryId, asset.targetJson]))
+            batch.revision = visibleRowsRevision
         }
-        reload()
-        root.libraryChanged()
+        const asset = batch.assets[batch.index++]
+        if (batch.visible.get(asset.entryId) !== asset.targetJson) {
+            batch.failures.push(qsTr("%1：已不在当前列表").arg(asset.title))
+        } else {
+            // 只有明确的空引用列表才允许删除，Core 仍负责最终校验。
+            const refs = root.envelopeData(batch.backend.list_starmap_asset_references_json(asset.targetJson))
+            if (!Array.isArray(refs)) {
+                batch.failures.push(qsTr("%1：无法读取引用").arg(asset.title))
+            } else if (refs.length > 0) {
+                if (batch.assets.length === 1) {
+                    root.finishDelete(batch, false)
+                    root.showReferenceList(refs, asset.title)
+                    return
+                }
+                batch.failures.push(qsTr("%1：仍有 %2 个引用").arg(asset.title).arg(refs.length))
+            } else if (root.envelopeData(batch.backend
+                                        .delete_starmap_library_asset_json(asset.targetJson)) !== true) {
+                batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
+            } else {
+                batch.removed.add(asset.entryId)
+            }
+        }
+        if (batch.index === batch.assets.length)
+            root.finishDelete(batch, true)
+        else
+            deleteNext.start()
+    }
+
+    function finishDelete(batch, showFailures) {
+        root.deleteBatch = null
+        if (batch.removed.size > 0) {
+            if (root.scopeJson === batch.scope)
+                selectedEntryIds = selectedEntryIds.filter(id => !batch.removed.has(id))
+            // 工作区统一刷新两个库，批量操作成功后只通知一次。
+            root.libraryChanged()
+            reconcileSelection()
+        }
+        if (showFailures && batch.failures.length > 0)
+            root.showLibraryError(qsTr("已删除 %1 项，保留 %2 项：\n%3")
+                                  .arg(batch.removed.size).arg(batch.failures.length)
+                                  .arg(batch.failures.join("\n")))
+    }
+
+    // 每个素材删除后归还事件循环，避免多选时连续阻塞界面。
+    Timer {
+        id: deleteNext
+        interval: 1
+        onTriggered: root.processDeleteNext()
     }
 
     ColumnLayout {
@@ -221,7 +421,15 @@ Rectangle {
                 color: Kirigami.Theme.textColor
             }
             ToolButton {
+                text: qsTr("删除所选 (%1)").arg(root.selectedEntryIds.length)
+                visible: root.selectedEntryIds.length > 1
+                enabled: root.deleteBatch === null
+                palette.buttonText: Kirigami.Theme.negativeTextColor
+                onClicked: root.requestDelete(root.selectedEntryIds)
+            }
+            ToolButton {
                 text: "+"
+                enabled: root.deleteBatch === null
                 font.bold: true
                 implicitWidth: 24
                 implicitHeight: 24
@@ -236,6 +444,22 @@ Rectangle {
 
         ListView {
             id: libraryList
+            objectName: "libraryList"
+            keyNavigationEnabled: false
+            enabled: root.deleteBatch === null
+            Keys.onUpPressed: function(event) {
+                event.accepted = root.moveSelection(-1, event.modifiers)
+            }
+            Keys.onDownPressed: function(event) {
+                event.accepted = root.moveSelection(1, event.modifiers)
+            }
+            Keys.onReturnPressed: function(event) { event.accepted = root.openSelectedAsset() }
+            Keys.onEnterPressed: function(event) { event.accepted = root.openSelectedAsset() }
+            Keys.onDeletePressed: function(event) {
+                event.accepted = root.selectedEntryIds.length > 0
+                if (event.accepted)
+                    root.requestDelete(root.selectedEntryIds)
+            }
             // Issue #1048 复审：素材条目拖出画布由独立 assetDragGhost 承担；
             // 关闭父列表的左键拖动，避免鼠标拖拽同时被 Flickable 解释为滑动。
             acceptedButtons: Qt.NoButton
@@ -260,10 +484,13 @@ Rectangle {
                 required property bool expanded
                 required property bool hasChildren
 
+                readonly property bool selected: rowKind !== "folder"
+                                                  && root.selectedEntryIds.includes(entryId)
+
                 width: ListView.view.width
                 height: 26
-                color: dragArea.containsMouse
-                       ? Kirigami.Theme.hoverColor : "transparent"
+                color: selected ? Kirigami.Theme.highlightColor
+                       : dragArea.containsMouse ? Kirigami.Theme.hoverColor : "transparent"
 
                 RowLayout {
                     anchors.fill: parent
@@ -278,7 +505,7 @@ Rectangle {
                         font.pixelSize: 11
                         implicitWidth: 18
                         implicitHeight: 18
-                        onClicked: libraryModel.toggle_folder(delegateRoot.folderId)
+                        onClicked: root.toggleFolder(delegateRoot.folderId)
                     }
                     Item {
                         visible: delegateRoot.rowKind !== "folder"
@@ -290,14 +517,16 @@ Rectangle {
                         text: delegateRoot.title
                         elide: Text.ElideRight
                         font.pixelSize: 12
-                        color: Kirigami.Theme.textColor
+                        color: delegateRoot.selected ? Kirigami.Theme.highlightedTextColor
+                               : Kirigami.Theme.textColor
                     }
                     Label {
                         visible: delegateRoot.subtitle !== ""
                         text: delegateRoot.subtitle
                         font.pixelSize: 10
                         opacity: 0.55
-                        color: Kirigami.Theme.textColor
+                        color: delegateRoot.selected ? Kirigami.Theme.highlightedTextColor
+                               : Kirigami.Theme.textColor
                     }
                 }
 
@@ -315,8 +544,10 @@ Rectangle {
                     }
 
                     onPressed: function(mouse) {
+                        libraryList.forceActiveFocus()
                         if (delegateRoot.rowKind === "folder"
-                                || mouse.button !== Qt.LeftButton)
+                                || mouse.button !== Qt.LeftButton
+                                || (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
                             return
                         root.libraryDragSource = dragArea
                         root.libraryDragTitle = delegateRoot.title
@@ -345,9 +576,11 @@ Rectangle {
 
                     onClicked: function(mouse) {
                         if (delegateRoot.rowKind === "folder") {
-                            if (mouse.button === Qt.LeftButton) {
-                                libraryModel.toggle_folder(delegateRoot.folderId)
+                            if (mouse.button === Qt.LeftButton
+                                    && !(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
+                                root.toggleFolder(delegateRoot.folderId)
                             } else if (mouse.button === Qt.RightButton) {
+                                contextMenu.entryIds = []
                                 contextMenu.rowKind = "folder"
                                 contextMenu.folderId = delegateRoot.folderId
                                 contextMenu.entryId = delegateRoot.entryId
@@ -356,13 +589,12 @@ Rectangle {
                             return
                         }
                         if (mouse.button === Qt.LeftButton) {
-                            // 单击是“打开/定位素材本体”；插入引用只通过拖拽或右键菜单。
-                            root.openAsset(delegateRoot.rowKind,
-                                           delegateRoot.assetId,
-                                           delegateRoot.title,
-                                           delegateRoot.scopeJson,
-                                           delegateRoot.targetJson)
+                            root.selectAsset({ entryId: delegateRoot.entryId }, mouse.modifiers)
                         } else if (mouse.button === Qt.RightButton) {
+                            root.reconcileSelection()
+                            if (!root.selectedEntryIds.includes(delegateRoot.entryId))
+                                root.selectAsset({ entryId: delegateRoot.entryId }, Qt.NoModifier)
+                            contextMenu.entryIds = root.selectedEntryIds.slice()
                             contextMenu.rowKind = delegateRoot.rowKind
                             contextMenu.assetId = delegateRoot.assetId
                             contextMenu.assetTitle = delegateRoot.title
@@ -374,8 +606,9 @@ Rectangle {
                         }
                     }
 
-                    onDoubleClicked: {
-                        if (delegateRoot.rowKind !== "folder") {
+                    onDoubleClicked: function(mouse) {
+                        if (delegateRoot.rowKind !== "folder"
+                                && !(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
                             root.openAsset(delegateRoot.rowKind,
                                            delegateRoot.assetId,
                                            delegateRoot.title,
@@ -435,6 +668,8 @@ Rectangle {
 
     Menu {
         id: contextMenu
+        property var entryIds: []
+        readonly property bool singleAsset: rowKind !== "folder" && entryIds.length === 1
         property string rowKind: ""
         property string assetId: ""
         property string assetTitle: ""
@@ -453,7 +688,7 @@ Rectangle {
         }
         MenuItem {
             text: qsTr("插入当前画布")
-            visible: contextMenu.rowKind !== "folder"
+            visible: contextMenu.singleAsset
             onTriggered: root.assetActivated(contextMenu.rowKind,
                                               contextMenu.assetId,
                                               contextMenu.assetTitle,
@@ -462,7 +697,7 @@ Rectangle {
         }
         MenuItem {
             text: qsTr("复制")
-            visible: contextMenu.rowKind !== "folder"
+            visible: contextMenu.singleAsset
             onTriggered: root.copyRequested(contextMenu.targetJson,
                                             contextMenu.scopeJson,
                                             contextMenu.assetTitle)
@@ -470,7 +705,7 @@ Rectangle {
         MenuItem {
             text: root.otherScopeJson === "" ? qsTr("移动归属")
                                              : qsTr("移动到另一素材库")
-            visible: contextMenu.rowKind !== "folder"
+            visible: contextMenu.singleAsset
             enabled: root.otherScopeJson !== ""
                      && contextMenu.targetJson !== ""
             onTriggered: {
@@ -484,16 +719,58 @@ Rectangle {
         }
         MenuItem {
             text: qsTr("查看全部引用")
-            visible: contextMenu.rowKind !== "folder"
+            visible: contextMenu.singleAsset
             onTriggered: root.showReferences(contextMenu.targetJson, contextMenu.assetTitle)
         }
         MenuSeparator {
-            visible: contextMenu.rowKind !== "folder"
+            visible: contextMenu.singleAsset
         }
         MenuItem {
-            text: qsTr("删除素材本体")
-            visible: contextMenu.rowKind !== "folder"
-            onTriggered: root.removeAsset(contextMenu.targetJson, contextMenu.assetTitle)
+            id: deleteMenuItem
+            objectName: "deleteLibraryAssetsMenuItem"
+            text: contextMenu.entryIds.length > 1
+                  ? qsTr("删除所选素材 (%1)").arg(contextMenu.entryIds.length)
+                  : qsTr("删除素材本体")
+            visible: contextMenu.entryIds.length > 0
+            palette.text: Kirigami.Theme.negativeTextColor
+            palette.highlightedText: Kirigami.Theme.negativeTextColor
+            background: Rectangle {
+                implicitHeight: 24
+                radius: Kirigami.Units.cornerRadius
+                color: Qt.alpha(Kirigami.Theme.negativeTextColor, 0.10)
+                visible: deleteMenuItem.hovered || deleteMenuItem.highlighted || deleteMenuItem.down
+            }
+            onTriggered: root.requestDelete(contextMenu.entryIds)
+        }
+    }
+
+    Dialog {
+        id: deleteDialog
+        objectName: "deleteLibraryAssetsDialog"
+        property var assets: []
+        property string scope: ""
+        title: qsTr("删除素材本体")
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(440, Overlay.overlay ? Overlay.overlay.width - 48 : 440)
+        onAccepted: root.deleteConfirmed(assets, scope)
+        contentItem: Label {
+            text: deleteDialog.assets.length === 1
+                  ? qsTr("删除「%1」？仍在使用的素材会保留。").arg(deleteDialog.assets[0].title)
+                  : qsTr("删除选中的 %1 项素材？仍在使用的素材会保留。")
+                    .arg(deleteDialog.assets.length)
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+        }
+        footer: DialogButtonBox {
+            standardButtons: DialogButtonBox.Cancel
+            Button {
+                objectName: "confirmDeleteLibraryAssets"
+                text: qsTr("删除")
+                palette.buttonText: Kirigami.Theme.negativeTextColor
+                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+                onClicked: deleteDialog.accept()
+            }
         }
     }
 
@@ -553,9 +830,18 @@ Rectangle {
         modal: true
         anchors.centerIn: Overlay.overlay
         standardButtons: Dialog.Close
-        Label {
-            text: messageDialog.text
-            wrapMode: Text.Wrap
+        width: Math.min(480, Overlay.overlay ? Overlay.overlay.width - 48 : 480)
+        contentItem: ScrollView {
+            implicitHeight: Math.min(messageBody.implicitHeight + 8,
+                                     Overlay.overlay ? Overlay.overlay.height / 2 : 320)
+            contentWidth: availableWidth
+            Label {
+                id: messageBody
+                width: parent.width
+                text: messageDialog.text
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+            }
         }
     }
 }

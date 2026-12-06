@@ -34,10 +34,12 @@ Rectangle {
     property var appState: ({})
     property var tree: []
 
+    property bool deletingProjects: false
+
     signal openProject(string projectId)
     signal createProject()
     signal renameProjectRequested(string projectId, string title)
-    signal deleteProjectRequested(string projectId, string title)
+    signal deleteProjectsRequested(var projects)
 
     color: Kirigami.Theme.backgroundColor
 
@@ -87,8 +89,13 @@ Rectangle {
 
     HubCoverShelf {
         id: shelf
+        objectName: "hubCoverShelf"
         anchors.fill: parent
         model: projectModel
+        itemIds: root.getProjects().map(project => project.id)
+        onDeleteRequested: function(ids) {
+            root.deleteProjectsRequested(root.getProjects().filter(project => ids.includes(project.id)))
+        }
 
         delegate: Loader {
             id: cardLoader
@@ -112,8 +119,13 @@ Rectangle {
                     volumeCount: cardLoader.projectVolumeCount
                     chapterCount: cardLoader.projectChapterCount
                     lastEdited: cardLoader.projectLastEdited
+                    selected: shelf.selectedIds.includes(projectId)
+                    onSelectionRequested: function(modifiers) { shelf.select(projectId, modifiers) }
+                    onDeleteSelectionRequested: shelf.deleteSelection()
                     onClicked: root.openProject(projectId)
                     onRightClicked: {
+                        if (!selected)
+                            shelf.select(projectId, Qt.NoModifier)
                         projectContextMenu.projectId = projectId
                         projectContextMenu.projectTitle = cardLoader.projectTitle
                         projectContextMenu.popup()
@@ -138,7 +150,13 @@ Rectangle {
         MenuItem { text: qsTr("打开"); onTriggered: root.openProject(projectContextMenu.projectId) }
         MenuSeparator {}
         MenuItem { text: qsTr("重命名"); onTriggered: { renameProjectDialog.projectId = projectContextMenu.projectId; renameProjectDialog.currentTitle = projectContextMenu.projectTitle; renameProjectDialog.open() } }
-        MenuItem { text: qsTr("删除"); onTriggered: root.deleteProjectRequested(projectContextMenu.projectId, projectContextMenu.projectTitle) }
+        MenuItem {
+            text: shelf.selectedIds.length > 1 ? qsTr("删除所选（%1）").arg(shelf.selectedIds.length) : qsTr("删除")
+            palette.highlight: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.negativeTextColor, 0.15))
+            palette.text: Kirigami.Theme.negativeTextColor
+            palette.highlightedText: Kirigami.Theme.negativeTextColor
+            onTriggered: shelf.deleteSelection()
+        }
     }
 
     MotionDialog {
@@ -224,5 +242,6 @@ Rectangle {
     }
 
     Component.onCompleted: refreshProjects()
-    onTreeChanged: refreshProjects()
+    onTreeChanged: if (!deletingProjects) refreshProjects()
+    onDeletingProjectsChanged: if (!deletingProjects) refreshProjects()
 }

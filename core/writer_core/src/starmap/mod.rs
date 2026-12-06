@@ -620,6 +620,7 @@ pub fn find_starmap_references(
     let context =
         crate::starmap::graph::resolve::GraphResolverContext::new_disk_only(app_data_root);
 
+    let mut node_bindings = None;
     for id in &idx.starmap_ids {
         let scan_error = |endpoint: &str, object_id: &str, error: crate::error::Error| {
             log::warn!(
@@ -632,10 +633,10 @@ pub fn find_starmap_references(
         let host_meta = load_starmap_meta(app_data_root, id)
             .map_err(|error| scan_error("map.meta", id, error))?;
         let mut store = crate::starmap::store::StarMapStore::new(app_data_root, id);
-        // 引用扫描必须基于完整加载的图，否则无法确认是否有外部引用。
-        store.load_full().map_err(|error| scan_error("map.graph", id, error))?;
-
-        let graph = store.to_starmap_graph();
+        // 声明的对象读取失败仍会拒绝删除；这次扫描不重复生成 UI 诊断。
+        store
+            .load_for_reference_scan(&mut node_bindings)
+            .map_err(|error| scan_error("map.graph", id, error))?;
         let references_target = |endpoint: &str,
                                  object_id: &str,
                                  path: &types::reference::StarMapTargetPath| {
@@ -643,7 +644,7 @@ pub fn find_starmap_references(
                 .map_err(|error| scan_error(endpoint, object_id, error))
         };
         // 1. Check embeds — target_starmap_id 和 host_path 都可能引用目标星图
-        for embed in &graph.embeds {
+        for embed in store.all_embeds() {
             if embed.target_starmap_id == target_starmap_id {
                 refs.push(StarMapReference {
                     host_starmap_id: id.clone(),
@@ -666,7 +667,7 @@ pub fn find_starmap_references(
         }
 
         // 2. Check links — source 和 target 都可能引用目标星图
-        for link in &graph.links {
+        for link in store.all_links() {
             if references_target("link.source", &link.link_id, &link.source)? {
                 refs.push(StarMapReference {
                     host_starmap_id: id.clone(),
@@ -688,7 +689,7 @@ pub fn find_starmap_references(
         }
 
         // 3. Check edges
-        for edge in &graph.edges {
+        for edge in store.all_edges() {
             let matches = references_target("edge.from", &edge.id, &edge.from)?
                 || references_target("edge.to", &edge.id, &edge.to)?;
 
@@ -704,7 +705,7 @@ pub fn find_starmap_references(
         }
 
         // 4. Check portals
-        for node in &graph.nodes {
+        for node in store.all_nodes() {
             if let Some(portal) = &node.portal {
                 if portal.destination_starmap_id == target_starmap_id {
                     refs.push(StarMapReference {

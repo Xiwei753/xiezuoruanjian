@@ -11,6 +11,8 @@
 | AI 与设置 | [AiToolPanel](AiToolPanel.qml)、AiConversationView、AgentCliPicker；SettingsDialog、[KdeSettingsPage](KdeSettingsPage.qml)、ActionRegistryPage。平台协议见[会话运行时](../src/agent_runtime/README.md)。 |
 | 通用设计组件 | DesignTokens、MotionTokens、MotionDialog、MotionDisclosure、MotionMenu、MotionToolButton、PaneFoldButton、SectionHeader、StatusPill 等。宽屏布局参考保存在 [docs/ui/reference](../../../docs/ui/reference/widescreen/README.md)。 |
 
+作品和星图封面共用 [HubCoverShelf](HubCoverShelf.qml) 的列表选择：单击、Ctrl 切换、Shift 范围选择，双击或 Enter 打开；删除前确认当前所选项，作品仍会一并删除其分卷和章节。
+
 表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
@@ -30,6 +32,8 @@
 [星图创作记录](StarMapProofReplayDialog.qml)使用每张图独立的 Core 历史时间轴。点击当前历史帧里的子星图入口查看子图，返回时恢复父图原来的设备分支和位置；普通播放不会跨图伪造导航事件。读帧失败时暂停并保留最后成功的帧，用户可手动继续。历史帧的跨图连线落在当前图路径的第一个入口；回放直接读取 Core 路径枚举的 ID 字段。切换活动画布时，退场层直接复用旧画布已经发布的节点排版、几何、连线和预览，不再构建一份可编辑模型。祖先连线投影只在完整入口路径和祖先快照都相同的情况下复用；目录已有对应展开项时只更新路由高亮和定位。
 
 素材抽屉上半区始终为全局素材库。绑定作品的根图在下方显示作品素材库；独立图显示活动画布的节点素材与子图引用，点击在当前层定位。只投影已经加载的画布，不从上一次选中的作品推断归属。
+
+[素材库列表](StarMapLibraryPanel.qml)单击选择，双击或回车打开定位；Ctrl 单独增减，Shift 在当前库可见的素材之间连续选择，方向键也可配合 Shift。折叠隐藏的条目移出选区；切换作品作用域清空旧选区。Delete 键和菜单都先确认删除，危险文案使用主题负面色，普通选中仍用主题高亮。
 
 校对建议菜单可按当前作品或本机所有作品忽略相同规则与原文；「管理忽略项」从 Core 读取两个范围，恢复后下次校对重新提示。忽略规则变更前发出的校对回执不再覆盖当前建议；旧任务收尾后只补读现有缓存。界面只展示原文，不展示内部规则编号。
 

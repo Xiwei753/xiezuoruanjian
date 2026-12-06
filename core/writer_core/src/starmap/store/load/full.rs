@@ -4,6 +4,23 @@ use super::super::types::*;
 use super::super::StarMapStore;
 
 impl StarMapStore {
+    pub fn load_full(&mut self) -> Result<StarMapStoreResult> {
+        self.load_full_objects(true)
+    }
+
+    /// 引用扫描使用临时 Store：声明的对象仍全部严格读取，引用保护由调用方
+    /// 按穿越路径检查；不再额外生成 UI 的孤儿和悬空诊断。
+    /// 多张图依次复用同一个实例绑定视图，加载期间修复的记录也一并移交。
+    pub(crate) fn load_for_reference_scan(
+        &mut self,
+        node_bindings: &mut Option<crate::starmap::migration::nodes::NodeObjectBindings>,
+    ) -> Result<()> {
+        self.node_object_bindings = node_bindings.take();
+        let result = self.load_full_objects(false);
+        *node_bindings = self.node_object_bindings.take();
+        result.map(|_| ())
+    }
+
     #[allow(
         clippy::too_many_lines,
         clippy::cognitive_complexity,
@@ -11,7 +28,7 @@ impl StarMapStore {
         clippy::too_many_arguments,
         clippy::type_complexity
     )]
-    pub fn load_full(&mut self) -> Result<StarMapStoreResult> {
+    fn load_full_objects(&mut self, diagnose: bool) -> Result<StarMapStoreResult> {
         self.recovery_log.clear();
         let mut diagnostics = Vec::new();
 
@@ -111,8 +128,10 @@ impl StarMapStore {
                 .retain(|id, _| self.dirty_embeds.contains(id) || declared_embed_ids.contains(id));
         }
 
-        self.detect_dangling_references(&mut diagnostics);
-        self.detect_orphan_objects(&mut diagnostics);
+        if diagnose {
+            self.detect_dangling_references(&mut diagnostics);
+            self.detect_orphan_objects(&mut diagnostics);
+        }
 
         self.package_revision = self
             .graph_meta

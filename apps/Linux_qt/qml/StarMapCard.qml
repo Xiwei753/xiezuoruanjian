@@ -48,5 +48,6 @@ HubCoverCard {
         id: dragHandler
         target: null
         acceptedButtons: Qt.LeftButton
+        acceptedModifiers: Qt.NoModifier
     }
 }

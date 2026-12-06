@@ -1470,16 +1470,38 @@ impl WriterCoreApi {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
-        self.prepare_library_paths(&mut contribution_txn)?;
-        let definition_rel = crate::starmap::library::node_definition_rel_path(&target.asset_id);
-        contribution_txn.prepare_paths(&[self.app_data_root.join(&definition_rel)])?;
-        self.core_write()
-            .delete_starmap_library_asset(&target)
+        use crate::starmap::library;
+        let definition_rel = library::node_definition_rel_path(&target.asset_id);
+        contribution_txn.prepare_paths(&[
+            self.app_data_root.join(&definition_rel),
+            library::library_index_abs_path(&self.app_data_root),
+            library::reference_index_abs_path(&self.app_data_root),
+        ])?;
+        // 旧布局尚未拆分时，首次读取可能迁移整个库。现行布局只备份实际会
+        // tombstone 的 entry，不递归复制不相关的归属和目录。
+        if !library::has_library_objects(&self.app_data_root) {
+            contribution_txn.prepare_paths(&[
+                library::library_entries_dir(&self.app_data_root),
+                library::library_folders_dir(&self.app_data_root),
+            ])?;
+        }
+        let tombstones = self
+            .core_write()
+            .delete_node_library_asset_prepared(&target, |entries| {
+                let paths: Vec<_> = entries
+                    .iter()
+                    .map(|path| self.app_data_root.join(path))
+                    .collect();
+                contribution_txn.prepare_paths(&paths)
+            })
             .map_err(WriterError::from)?;
-        let change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
+        let mut change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
             .add_delete(definition_rel)
-            .add_upsert(crate::starmap::library::library_index_rel_path())
-            .add_upsert(crate::starmap::library::reference_index_rel_path());
+            .add_upsert(library::library_index_rel_path())
+            .add_upsert(library::reference_index_rel_path());
+        for path in tombstones {
+            change_set = change_set.add_upsert(path);
+        }
         self.commit_library_transaction(
             &mut contribution_txn,
             &change_set,

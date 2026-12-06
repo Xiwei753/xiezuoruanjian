@@ -14,6 +14,10 @@ Rectangle {
     property string updatedAt
     property string secondaryAction
     property bool dropActive: false
+    property bool selected: false
+
+    signal selectionRequested(int modifiers)
+    signal deleteSelectionRequested()
 
     signal activated()
     signal menuRequested()
@@ -28,7 +32,9 @@ Rectangle {
                                      : Kirigami.Theme.disabledTextColor
 
     radius: Kirigami.Units.cornerRadius
-    color: pointer.containsMouse ? Kirigami.Theme.activeBackgroundColor : Kirigami.Theme.alternateBackgroundColor
+    color: root.selected ? Kirigami.Theme.highlightColor
+          : pointer.containsMouse ? Kirigami.Theme.activeBackgroundColor : Kirigami.Theme.alternateBackgroundColor
+    readonly property color foreground: root.selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
     border.color: accent
     border.width: dropActive ? 2 : 1
     activeFocusOnTab: true
@@ -37,7 +43,9 @@ Rectangle {
     Accessible.onPressAction: root.activated()
 
     Keys.onReturnPressed: root.activated()
-    Keys.onSpacePressed: root.activated()
+    Keys.onEnterPressed: root.activated()
+    Keys.onSpacePressed: function(event) { root.selectionRequested(event.modifiers) }
+    Keys.onDeletePressed: root.deleteSelectionRequested()
     Keys.onMenuPressed: root.menuRequested()
 
     MouseArea {
@@ -47,8 +55,15 @@ Rectangle {
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: function(mouse) {
-            if (mouse.button === Qt.LeftButton) root.activated()
-            else root.menuRequested()
+            root.forceActiveFocus(Qt.MouseFocusReason)
+            if (mouse.button === Qt.LeftButton)
+                root.selectionRequested(mouse.modifiers)
+            else
+                root.menuRequested()
+        }
+        onDoubleClicked: function(mouse) {
+            if (mouse.button === Qt.LeftButton && !(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
+                root.activated()
         }
     }
 
@@ -65,7 +80,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 text: root.title
-                color: Kirigami.Theme.textColor
+                color: root.foreground
                 font.pointSize: root.bodySize + 1
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
@@ -96,7 +111,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: text !== ""
             text: root.subtitle
-            color: Kirigami.Theme.textColor
+            color: root.foreground
             font.pointSize: root.bodySize
             elide: Text.ElideRight
         }
@@ -105,7 +120,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: text !== ""
             text: root.caption
-            color: Kirigami.Theme.textColor
+            color: root.foreground
             font.pointSize: root.bodySize
             elide: Text.ElideRight
         }
@@ -117,7 +132,7 @@ Rectangle {
             visible: text !== ""
             horizontalAlignment: Text.AlignRight
             text: root.metric
-            color: Kirigami.Theme.textColor
+            color: root.foreground
             font.pointSize: root.bodySize + 1
             font.weight: Font.Medium
             elide: Text.ElideRight
@@ -127,7 +142,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: text !== ""
             text: root.updatedAt
-            color: Kirigami.Theme.textColor
+            color: root.foreground
             font.pointSize: root.bodySize
             elide: Text.ElideRight
         }

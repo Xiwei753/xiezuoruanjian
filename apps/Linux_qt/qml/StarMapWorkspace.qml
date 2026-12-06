@@ -50,6 +50,7 @@ Item {
     property string starmapTitle: qsTr("星图")
     required property var dt
     property var starmapBackendRef: null
+    property var workspaceGeneration: 0
     // Issue #1072：全局库 / 作品库各一个模型实例，状态互不覆盖。
     required property var globalLibraryModelRef
     required property var projectLibraryModelRef
@@ -876,6 +877,7 @@ Item {
                                 libraryModel: root.globalLibraryModelRef
                                 header: qsTr("全局素材库")
                                 emptyText: qsTr("全局库暂无素材")
+                                workspaceGeneration: root.workspaceGeneration
                                 scopeJson: root.globalLibraryScopeJson
                                 otherScopeJson: root.projectLibraryScopeJson
                                 onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {
@@ -912,6 +914,7 @@ Item {
                                 libraryModel: root.projectLibraryModelRef
                                 header: qsTr("当前作品素材库")
                                 emptyText: qsTr("作品库暂无素材")
+                                workspaceGeneration: root.workspaceGeneration
                                 scopeJson: root.projectLibraryScopeJson
                                 otherScopeJson: root.globalLibraryScopeJson
                                 onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {

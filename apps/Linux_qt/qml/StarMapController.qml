@@ -9,6 +9,7 @@ QtObject {
 
     property var starmapBackendRef: null
     property var appController: null
+    property var readWorkspaceGeneration
 
     function starmapApi() {
         return starmapBackendRef;

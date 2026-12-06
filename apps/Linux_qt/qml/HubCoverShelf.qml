@@ -8,17 +8,69 @@ Item {
     property alias model: grid.model
     property alias delegate: grid.delegate
 
+    property var itemIds: []
+    property var selectedIds: []
+    property string anchorId: ""
+    signal deleteRequested(var ids)
+
+    function select(id, modifiers) {
+        const index = itemIds.indexOf(id)
+        if (index < 0)
+            return
+        if (modifiers & Qt.ShiftModifier) {
+            const anchorIndex = itemIds.indexOf(anchorId)
+            if (anchorIndex >= 0) {
+                selectedIds = itemIds.slice(Math.min(anchorIndex, index), Math.max(anchorIndex, index) + 1)
+                return
+            }
+        }
+        if (modifiers & Qt.ControlModifier) {
+            selectedIds = selectedIds.includes(id)
+                ? selectedIds.filter(selected => selected !== id) : selectedIds.concat([id])
+        } else {
+            selectedIds = [id]
+        }
+        anchorId = id
+    }
+
+    function deleteSelection() {
+        const ids = itemIds.filter(id => selectedIds.includes(id))
+        if (ids.length)
+            deleteRequested(ids)
+    }
+
+    onItemIdsChanged: {
+        const retained = selectedIds.filter(id => itemIds.includes(id))
+        if (retained.length !== selectedIds.length)
+            selectedIds = retained
+        if (!itemIds.includes(anchorId))
+            anchorId = ""
+    }
+
     readonly property int pagePadding: Math.min(Kirigami.Units.largeSpacing * 2,
                                                 Math.floor(width / 10))
     readonly property int cardWidth: Math.max(0, Math.min(216, Math.floor(width) - 2 * pagePadding))
     readonly property int cardHeight: Math.max(248, Math.round(cardWidth * 4 / 3))
     readonly property int gap: Kirigami.Units.largeSpacing
 
+    ToolButton {
+        id: deleteButton
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.leftMargin: root.pagePadding
+        visible: root.selectedIds.length > 0
+        text: qsTr("删除所选（%1）").arg(root.selectedIds.length)
+        palette.buttonText: Kirigami.Theme.negativeTextColor
+        palette.highlightedText: Kirigami.Theme.negativeTextColor
+        onClicked: root.deleteSelection()
+    }
+
     GridView {
         id: grid
+        objectName: "hubCoverGrid"
         anchors.fill: parent
         anchors.leftMargin: root.pagePadding
-        anchors.topMargin: root.pagePadding
+        anchors.topMargin: Math.max(root.pagePadding, deleteButton.implicitHeight)
         // A cell includes a trailing gap, but the shelf's last visible card does not.
         anchors.rightMargin: root.pagePadding - root.gap
         anchors.bottomMargin: root.pagePadding - root.gap

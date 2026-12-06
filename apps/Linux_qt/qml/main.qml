@@ -1583,6 +1583,7 @@ Kirigami.ApplicationWindow {
 
     StarMapController {
         id: globalStarMapController
+        readWorkspaceGeneration: window.currentWorkspaceGeneration
         starmapBackendRef: starmapBackend
         appController: appController
     }
@@ -1906,6 +1907,7 @@ Kirigami.ApplicationWindow {
             active: rootHasWorkspace && appController.inStarmap
             sourceComponent: StarMapWorkspace {
                 dt: designTokens
+                workspaceGeneration: window.currentWorkspaceGeneration()
                 layoutState: desktopLayout
                 pageKey: "starmap.workspace"
                 starmapBackendRef: starmapBackend
@@ -1978,6 +1980,7 @@ Kirigami.ApplicationWindow {
                 appControllerRef: appController
                 appState: window.appState
                 tree: window.appState.tree || []
+                deletingProjects: confirmDialog.deletingProjects
                 aiCapable: settingsBackend.ai_available
                 aiEnabled: settingsBackend.ai_enabled
 
@@ -2000,9 +2003,9 @@ Kirigami.ApplicationWindow {
                     projectController.renameProject(projectId, title);
                 }
 
-                onDeleteProjectRequested: function(projectId, title) {
-                    confirmDialog.actionType = "delete_project";
-                    confirmDialog.contextData = { projectId: projectId, title: title };
+                onDeleteProjectsRequested: function(projects) {
+                    confirmDialog.actionType = "delete_project_selection";
+                    confirmDialog.contextData = { projects: projects, workspaceGeneration: window.currentWorkspaceGeneration() };
                     confirmDialog.open();
                 }
 
@@ -2277,6 +2280,43 @@ Kirigami.ApplicationWindow {
         id: confirmDialog
         property string actionType: ""
         property var contextData: ({})
+        property bool deletingProjects: false
+        property bool projectDeletionStopped: false
+
+        closePolicy: deletingProjects ? Popup.NoAutoClose : Popup.CloseOnEscape
+        onClosed: {
+            deleteProjectStep.stop()
+            deletingProjects = false
+            projectDeletionStopped = false
+        }
+
+        Timer {
+            id: deleteProjectStep
+            interval: 16
+            property var pendingIds: []
+            property int next: 0
+            property int completed: 0
+            onTriggered: {
+                const projectId = pendingIds[next++];
+                if (!creativeHubLoader.active || window.currentWorkspaceGeneration() !== confirmDialog.contextData.workspaceGeneration) {
+                    confirmDialog.close();
+                    return;
+                }
+                const current = (window.appState.tree || []).some(item => item.type === "project" && item.id === projectId);
+                if (current) {
+                    if (!projectController.deleteItem("delete_project", { projectId: projectId })) {
+                        confirmDialog.deletingProjects = false;
+                        confirmDialog.projectDeletionStopped = true;
+                        return;
+                    }
+                    completed++;
+                }
+                if (next < pendingIds.length)
+                    restart();
+                else
+                    confirmDialog.close();
+            }
+        }
 
         title: qsTr("确认删除")
         modal: true
@@ -2287,6 +2327,17 @@ Kirigami.ApplicationWindow {
             width: parent.width
             wrapMode: Text.Wrap
             text: {
+                if (confirmDialog.deletingProjects)
+                    return qsTr("正在删除（%1/%2）…").arg(deleteProjectStep.completed).arg(deleteProjectStep.pendingIds.length);
+                if (confirmDialog.projectDeletionStopped)
+                    return qsTr("批量删除已停止。已删除 %1 部作品，其余 %2 部未删除。")
+                        .arg(deleteProjectStep.completed).arg(deleteProjectStep.pendingIds.length - deleteProjectStep.completed);
+                if (confirmDialog.actionType === "delete_project_selection") {
+                    const projects = confirmDialog.contextData.projects;
+                    return projects.length === 1
+                        ? qsTr("您确定要删除作品「%1」及其所有分卷、章节吗？").arg(projects[0].title || qsTr("未命名作品"))
+                        : qsTr("您确定要删除所选的 %1 部作品及其所有分卷、章节吗？").arg(projects.length);
+                }
                 if (confirmDialog.actionType === "delete_project") return qsTr("您确定要删除作品「%1」及其所有分卷、章节吗？").arg(confirmDialog.contextData.title);
                 if (confirmDialog.actionType === "delete_volume") return qsTr("您确定要删除分卷「%1」及包含的所有章节吗？").arg(confirmDialog.contextData.title);
                 if (confirmDialog.actionType === "delete_chapter") return qsTr("您确定要删除章节「%1」吗？").arg(confirmDialog.contextData.title);
@@ -2296,13 +2347,25 @@ Kirigami.ApplicationWindow {
 
         footer: DialogButtonBox {
             Button {
-                text: qsTr("取消")
+                text: confirmDialog.projectDeletionStopped ? qsTr("关闭") : qsTr("取消")
+                enabled: !confirmDialog.deletingProjects
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
             Button {
                 text: qsTr("删除")
+                enabled: !confirmDialog.deletingProjects
+                visible: !confirmDialog.projectDeletionStopped
                 DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+                palette.buttonText: Kirigami.Theme.negativeTextColor
                 onClicked: {
+                    if (confirmDialog.actionType === "delete_project_selection") {
+                        deleteProjectStep.pendingIds = confirmDialog.contextData.projects.map(project => project.id);
+                        deleteProjectStep.next = 0;
+                        deleteProjectStep.completed = 0;
+                        confirmDialog.deletingProjects = true;
+                        deleteProjectStep.start();
+                        return;
+                    }
                     if (projectController.deleteItem(confirmDialog.actionType, confirmDialog.contextData)) {
                         confirmDialog.close();
                     }

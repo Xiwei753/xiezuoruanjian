@@ -46,6 +46,8 @@ Rectangle {
     property bool aiEnabled: false
     // Linux Qt 始终使用桌面外壳：一级导航固定在左栏，窗口宽度只影响内容区。
 
+    property bool deletingProjects: false
+
     signal openProject(string projectId, string projectTitle)
     signal createProject()
     signal openSettings()
@@ -54,7 +56,7 @@ Rectangle {
 
     signal openStarmapWorkspace(string smId, string smTitle)
     signal renameProjectRequested(string projectId, string title)
-    signal deleteProjectRequested(string projectId, string title)
+    signal deleteProjectsRequested(var projects)
 
     color: Kirigami.Theme.backgroundColor
 
@@ -190,6 +192,7 @@ Rectangle {
                     projectBackendRef: root.projectBackendRef
                     appState: root.appState
                     tree: root.tree
+                    deletingProjects: root.deletingProjects
                     onOpenProject: function(projectId) {
                         var title = "";
                         for (var i = 0; i < root.tree.length; i++) {
@@ -202,7 +205,7 @@ Rectangle {
                     }
                     onCreateProject: root.createProject()
                     onRenameProjectRequested: function(projectId, title) { root.renameProjectRequested(projectId, title) }
-                    onDeleteProjectRequested: function(projectId, title) { root.deleteProjectRequested(projectId, title) }
+                    onDeleteProjectsRequested: function(projects) { root.deleteProjectsRequested(projects) }
                 }
             }
 

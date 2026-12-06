@@ -1353,17 +1353,26 @@ pub(crate) fn move_entry_in_index(
 /// 对匹配素材的全部 active entry 写 tombstone，再刷新派生缓存。
 pub fn remove_entries_for_asset(app_data_root: &Path, target: &StarMapAssetRef) -> Result<()> {
     let index = ensure_library_index(app_data_root)?;
+    remove_entries_for_asset_from_index(app_data_root, target, &index).map(|_| ())
+}
+
+/// 按事务刚读出的库快照标记归属并返回实际写入的相对路径。
+pub(crate) fn remove_entries_for_asset_from_index(
+    app_data_root: &Path,
+    target: &StarMapAssetRef,
+    index: &StarMapLibraryIndex,
+) -> Result<Vec<PathBuf>> {
     let now = crate::starmap::now_epoch();
-    let mut changed = false;
+    let mut written = Vec::new();
     for entry in index.entries.iter().filter(|entry| &entry.target == target) {
-        if tombstone_library_entry(app_data_root, &entry.entry_id, now)?.is_some() {
-            changed = true;
+        if let Some(path) = tombstone_library_entry(app_data_root, &entry.entry_id, now)? {
+            written.push(path);
         }
     }
-    if changed {
+    if !written.is_empty() {
         refresh_library_index_cache(app_data_root)?;
     }
-    Ok(())
+    Ok(written)
 }
 
 pub fn asset_title(app_data_root: &Path, target: &StarMapAssetRef) -> Result<Option<String>> {

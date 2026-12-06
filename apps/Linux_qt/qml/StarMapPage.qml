@@ -57,10 +57,17 @@ Rectangle {
 
     HubCoverShelf {
         id: shelf
+        objectName: "hubCoverShelf"
         anchors.fill: parent
 
         // The create cover occupies a regular cell, even on an empty shelf.
         model: root.starmaps.concat([null])
+        itemIds: root.starmaps.map(starmap => String(starmap.starmapId))
+        onDeleteRequested: function(ids) {
+            deleteDialog.starmaps = root.starmaps.filter(starmap => ids.includes(String(starmap.starmapId)))
+            deleteDialog.workspaceGeneration = root.starMapController.readWorkspaceGeneration()
+            deleteDialog.open()
+        }
 
         delegate: Loader {
             id: cardLoader
@@ -88,10 +95,15 @@ Rectangle {
                     starmapData: cardLoader.modelData
                     starMapController: root.starMapController
                     dropActive: dropArea.dropAllowed
+                    selected: shelf.selectedIds.includes(starmapId)
+                    onSelectionRequested: function(modifiers) { shelf.select(starmapId, modifiers) }
+                    onDeleteSelectionRequested: shelf.deleteSelection()
                     onClicked: function(smId, smTitle) {
                         root.openStarmap(smId, smTitle)
                     }
                     onContextRequested: function(smId, smTitle) {
+                        if (!selected)
+                            shelf.select(smId, Qt.NoModifier)
                         starmapContextMenu.starmapId = smId
                         starmapContextMenu.starmapTitle = smTitle
                         starmapContextMenu.popup()
@@ -147,12 +159,11 @@ Rectangle {
             }
         }
         MenuItem {
-            text: qsTr("删除")
-            onTriggered: {
-                deleteDialog.starmapId = starmapContextMenu.starmapId
-                deleteDialog.starmapTitle = starmapContextMenu.starmapTitle
-                deleteDialog.open()
-            }
+            text: shelf.selectedIds.length > 1 ? qsTr("删除所选（%1）").arg(shelf.selectedIds.length) : qsTr("删除")
+            palette.highlight: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.negativeTextColor, 0.15))
+            palette.text: Kirigami.Theme.negativeTextColor
+            palette.highlightedText: Kirigami.Theme.negativeTextColor
+            onTriggered: shelf.deleteSelection()
         }
     }
 
@@ -272,9 +283,55 @@ Rectangle {
     // 删除确认对话框
     Dialog {
         id: deleteDialog
-        property string starmapId: ""
-        property string starmapTitle: ""
+        objectName: "deleteStarMapsDialog"
+        property var starmaps: []
+        property int completed: 0
+        property bool deleting: false
+        property bool stopped: false
+        property var workspaceGeneration
         modal: true
+        closePolicy: deleting ? Popup.NoAutoClose : Popup.CloseOnEscape
+        onClosed: {
+            if (deleting)
+                finishDelete(false)
+            stopped = false
+        }
+
+        function finishDelete(rejected) {
+            deleteStep.stop()
+            deleting = false
+            if (completed && root.starMapController && workspaceGeneration === root.starMapController.readWorkspaceGeneration())
+                root.refreshStarmaps()
+            stopped = rejected
+            if (!rejected)
+                close()
+        }
+
+        Timer {
+            id: deleteStep
+            interval: 16
+            property var pendingIds: []
+            property int next: 0
+            onTriggered: {
+                const id = pendingIds[next++]
+                if (!root.visible || !root.starMapController
+                        || deleteDialog.workspaceGeneration !== root.starMapController.readWorkspaceGeneration()) {
+                    deleteDialog.finishDelete(false)
+                    return
+                }
+                if (shelf.itemIds.includes(id)) {
+                    if (!root.starMapController.deleteStarmap(id)) {
+                        deleteDialog.finishDelete(true)
+                        return
+                    }
+                    deleteDialog.completed++
+                }
+                if (next < pendingIds.length)
+                    restart()
+                else
+                    deleteDialog.finishDelete(false)
+            }
+        }
         width: 360
         height: 180
         anchors.centerIn: Overlay.overlay
@@ -293,25 +350,42 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: qsTr("确定删除「%1」吗？此操作不可撤销。").arg(deleteDialog.starmapTitle)
+                text: deleteDialog.deleting
+                    ? qsTr("正在删除（%1/%2）…").arg(deleteDialog.completed).arg(deleteStep.pendingIds.length)
+                    : deleteDialog.stopped
+                    ? qsTr("批量删除已停止。已删除 %1 张星图，其余 %2 张未删除。")
+                          .arg(deleteDialog.completed).arg(deleteStep.pendingIds.length - deleteDialog.completed)
+                    : deleteDialog.starmaps.length === 1
+                    ? qsTr("确定删除「%1」吗？此操作不可撤销。").arg(deleteDialog.starmaps[0].title || qsTr("未命名星图"))
+                    : qsTr("确定删除所选的 %1 张星图吗？此操作不可撤销。").arg(deleteDialog.starmaps.length)
                 color: Kirigami.Theme.disabledTextColor
             }
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 Button {
-                    text: qsTr("取消")
+                    text: deleteDialog.stopped ? qsTr("关闭") : qsTr("取消")
                     flat: true
+                    enabled: !deleteDialog.deleting
                     onClicked: deleteDialog.close()
                 }
                 Button {
+                    objectName: "confirmDeleteStarMaps"
+                    visible: !deleteDialog.stopped
+                    enabled: !deleteDialog.deleting
                     text: qsTr("删除")
                     palette.buttonText: Kirigami.Theme.negativeTextColor
                     onClicked: {
-                        if (root.starMapController && root.starMapController.deleteStarmap(deleteDialog.starmapId)) {
-                            root.refreshStarmaps()
+                        const ids = deleteDialog.starmaps.map(starmap => String(starmap.starmapId))
+                        deleteStep.pendingIds = shelf.itemIds.filter(id => ids.includes(id))
+                        if (!deleteStep.pendingIds.length) {
+                            deleteDialog.close()
+                            return
                         }
-                        deleteDialog.close()
+                        deleteDialog.completed = 0
+                        deleteDialog.deleting = true
+                        deleteStep.next = 0
+                        deleteStep.start()
                     }
                 }
             }

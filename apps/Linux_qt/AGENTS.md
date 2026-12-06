@@ -3,3 +3,5 @@
 先读[仓库约定](../../AGENTS.md)、[客户端技术入口](README.md)和要修改模块的 README。Linux 与 Windows 共用本目录的 QML、Rust 业务桥和 Quick Item。修改共享接口时同时对照 [Windows 装配与覆盖](../windows/qt/README.md)。
 
 查 Qt API 以两端构建脚本要求的最低 Qt 6.10 为准，Rust 绑定以根 Cargo.lock 为准。CXX-Qt 的新增桥登记在 [cxxqt_bridge_files.txt](cxxqt_bridge_files.txt)。涉及 IME、QTextLayout 或场景图时，区分 GUI 线程、渲染同步阶段和 Core 的 UTF-8 坐标；改接口或职责的同次提交更新就地文档。
+
+素材库列表按当前作用域和条目 ID 维护选区；删本体前复核可见条目与 Core 引用状态，批量删除结束后由工作区刷新目录。

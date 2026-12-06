@@ -113,15 +113,20 @@ impl super::super::WriterCore {
         use crate::starmap::types::{StarMapAssetKind, StarMapAssetReference};
         match target.kind {
             StarMapAssetKind::Node => {
+                let instances = crate::starmap::library::instances_for_asset(
+                    &self.app_data_root,
+                    &target.asset_id,
+                )?;
+                if instances.is_empty() {
+                    // 无引用时没有作品名称需要解析；删除入口仍会在写锁内确认零引用。
+                    return Ok(Vec::new());
+                }
                 let project_by_starmap = crate::starmap::list_starmaps(&self.app_data_root)?
                     .into_iter()
                     .map(|meta| (meta.starmap_id, meta.project_id))
                     .collect::<std::collections::HashMap<_, _>>();
-                let mut refs = Vec::new();
-                for instance in crate::starmap::library::instances_for_asset(
-                    &self.app_data_root,
-                    &target.asset_id,
-                )? {
+                let mut refs = Vec::with_capacity(instances.len());
+                for instance in instances {
                     // 作品归属以当前 StarmapMeta 为唯一权威；派生引用索引只定位
                     // 画布/实例，其中的 project_id 可能停留在绑定前的旧值。
                     // 仅在画布元数据缺失的旧数据上保留只读兼容回退。
@@ -165,26 +170,34 @@ impl super::super::WriterCore {
         &self,
         target: &crate::starmap::types::StarMapAssetRef,
     ) -> Result<()> {
-        match target.kind {
-            crate::starmap::types::StarMapAssetKind::Node => {
-                crate::starmap::library::confirm_unreferenced_node_asset(
-                    &self.app_data_root,
-                    &target.asset_id,
-                )?;
-                crate::starmap::library::delete_node_definition(
-                    &self.app_data_root,
-                    &target.asset_id,
-                )?;
-            }
-            crate::starmap::types::StarMapAssetKind::StarMap => {
-                return Err(crate::error::Error::Other(
-                    "delete a starmap through delete_starmap so metadata and index stay consistent"
-                        .to_string(),
-                ));
-            }
+        self.delete_node_library_asset_prepared(target, |_| Ok(()))
+            .map(|_| ())
+    }
+
+    /// 调用方持工作区写锁并在 tombstone/删除前登记精确文件；返回实际写入的归属对象。
+    pub(crate) fn delete_node_library_asset_prepared(
+        &self,
+        target: &crate::starmap::types::StarMapAssetRef,
+        prepare_entries: impl FnOnce(&[std::path::PathBuf]) -> Result<()>,
+    ) -> Result<Vec<std::path::PathBuf>> {
+        use crate::starmap::library;
+        if target.kind != crate::starmap::types::StarMapAssetKind::Node {
+            return Err(crate::error::Error::Other(
+                "delete a starmap through delete_starmap so metadata and index stay consistent"
+                    .to_string(),
+            ));
         }
-        crate::starmap::library::remove_entries_for_asset(&self.app_data_root, target)?;
-        Ok(())
+        library::confirm_unreferenced_node_asset(&self.app_data_root, &target.asset_id)?;
+        let index = library::ensure_library_index(&self.app_data_root)?;
+        let entry_paths: Vec<_> = index
+            .entries
+            .iter()
+            .filter(|entry| &entry.target == target)
+            .map(|entry| library::library_entry_rel_path(&entry.entry_id))
+            .collect();
+        prepare_entries(&entry_paths)?;
+        library::delete_node_definition(&self.app_data_root, &target.asset_id)?;
+        library::remove_entries_for_asset_from_index(&self.app_data_root, target, &index)
     }
 
     /// 复制素材为本体独立的新对象。节点复制内容；星图复制整张画布并重映射
