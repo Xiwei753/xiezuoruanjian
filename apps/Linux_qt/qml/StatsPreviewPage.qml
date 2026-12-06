@@ -46,6 +46,8 @@ Rectangle {
     // 首次轮询只建立偏移基线（页面打开时已主动请求快照），之后有事件才刷新。
     property double _workspaceEventOffset: 0
     property bool _workspaceEventBaselineReady: false
+    property bool _componentReady: false
+    readonly property bool visibleWhenReady: _componentReady && visible
     color: Kirigami.Theme.backgroundColor
 
     // ── Explorer 请求簿记：同一时刻只允许一个在途请求，用递增 requestId 丢弃迟到结果 ──
@@ -271,10 +273,10 @@ Rectangle {
         root.requestStats()
     }
 
-    Component.onCompleted: {
-        requestStats()
-    }
-    onVisibleChanged: if (visible) {
+    // Wait for construction and visibility once; the hidden writing drawer
+    // must not queue a full-workspace query before the user actually shows it.
+    Component.onCompleted: _componentReady = true
+    onVisibleWhenReadyChanged: if (visibleWhenReady) {
         _workspaceEventBaselineReady = false
         requestStats()
     }

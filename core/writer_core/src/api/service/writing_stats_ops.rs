@@ -395,23 +395,23 @@ impl WriterCoreApi {
         custom_start: Option<&str>,
         custom_end: Option<&str>,
     ) -> ApiResult<crate::api::types::WritingStatsExplorerDto> {
-        let value = self
+        let (mut snapshot, history) = self
             .core_read()
-            .get_writing_stats_explorer(preset, custom_start, custom_end)
+            .get_stats_api()
+            .get_explorer_snapshot_with_history(preset, custom_start, custom_end)
             .map_err(Into::<WriterError>::into)?;
-        let mut snapshot: crate::api::types::WritingStatsExplorerDto =
-            serde_json::from_value(value).map_err(WriterError::from)?;
-        let range = snapshot.selected.range.clone();
-        snapshot.contributions = Some(self.get_contribution_stats(
+        let range = &snapshot.selected.range;
+        snapshot.contributions = Some(self.contribution_stats(
             &range.start_date,
             &range.end_date,
             None,
             None,
             None,
             None,
+            Some(&history),
         )?);
         snapshot.star_map =
-            Some(self.get_starmap_stats(&range.start_date, &range.end_date, None)?);
+            Some(self.starmap_stats(&range.start_date, &range.end_date, None, Some(&history))?);
         Ok(snapshot)
     }
 
@@ -458,6 +458,20 @@ impl WriterCoreApi {
         object_type: Option<&str>,
         device_id: Option<&str>,
     ) -> ApiResult<crate::api::types::ContributionStatsDto> {
+        self.contribution_stats(start_date, end_date, project_id, actor, object_type, device_id, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn contribution_stats(
+        &self,
+        start_date: &str,
+        end_date: &str,
+        project_id: Option<&str>,
+        actor: Option<&str>,
+        object_type: Option<&str>,
+        device_id: Option<&str>,
+        history: Option<&[crate::writing_stats::ContributionEvent]>,
+    ) -> ApiResult<crate::api::types::ContributionStatsDto> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let current_texts = if object_type.is_none_or(|value| value == "starmap_node") {
@@ -468,18 +482,15 @@ impl WriterCoreApi {
         let (aggregate, history_scope) = {
             let core = self.core_read();
             let stats = core.get_stats_api();
-            (
-                stats.get_contribution_stats(
-                    start_date,
-                    end_date,
-                    project_id,
-                    actor,
-                    object_type,
-                    device_id,
-                    &current_texts,
+            let aggregate = match history {
+                Some(events) => stats.contribution_stats_from_history(
+                    start_date, end_date, project_id, actor, object_type, device_id, &current_texts, events,
                 )?,
-                stats.history_scope(),
-            )
+                None => stats.get_contribution_stats(
+                    start_date, end_date, project_id, actor, object_type, device_id, &current_texts,
+                )?,
+            };
+            (aggregate, stats.history_scope())
         };
         Ok(contribution_stats_dto(
             &aggregate,
@@ -518,6 +529,16 @@ impl WriterCoreApi {
         end_date: &str,
         project_id: Option<&str>,
     ) -> ApiResult<crate::api::types::StarMapStatsSummaryDto> {
+        self.starmap_stats(start_date, end_date, project_id, None)
+    }
+
+    fn starmap_stats(
+        &self,
+        start_date: &str,
+        end_date: &str,
+        project_id: Option<&str>,
+        history: Option<&[crate::writing_stats::ContributionEvent]>,
+    ) -> ApiResult<crate::api::types::StarMapStatsSummaryDto> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let metas: Vec<crate::writing_stats::projection::StarMapStatsMeta> = self
@@ -533,16 +554,13 @@ impl WriterCoreApi {
         let (aggregate, history_scope) = {
             let core = self.core_read();
             let stats = core.get_stats_api();
-            (
-                stats.get_starmap_stats(
-                    start_date,
-                    end_date,
-                    project_id,
-                    &current_texts,
-                    &metas,
+            let aggregate = match history {
+                Some(events) => stats.starmap_stats_from_history(
+                    start_date, end_date, project_id, &current_texts, &metas, events,
                 )?,
-                stats.history_scope(),
-            )
+                None => stats.get_starmap_stats(start_date, end_date, project_id, &current_texts, &metas)?,
+            };
+            (aggregate, stats.history_scope())
         };
         Ok(starmap_stats_dto(
             &aggregate,

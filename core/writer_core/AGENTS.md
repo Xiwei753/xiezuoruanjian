@@ -38,7 +38,7 @@
 - `settings`：设置规则。
 - `sync`：同步协议和状态机。
 - `starmap`：星图业务数据。
-- `writing_stats`：统计。 回放的设备展示元数据来自既有事件，不写入证明链。
+- `writing_stats`：统计。 回放的设备展示元数据来自既有事件，不写入证明链。 Explorer 的贡献事件在一次查询内共享。
 - `storage`：原子写入。
 - `delete_guard`：删除边界。
 

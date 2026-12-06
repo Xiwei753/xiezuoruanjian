@@ -19,12 +19,36 @@ TestCase {
         if (dt) { dt.destroy(); dt = null; }
     }
 
-    function createPage() {
+    function createPage(options) {
         let component = Qt.createComponent("StatsPreviewPage.qml")
         verify(component.status === Component.Ready, component.errorString())
-        let page = component.createObject(window.contentItem, { "dt": dt, "width": 1280, "height": 800 })
+        let properties = Object.assign({ "dt": dt, "width": 1280, "height": 800 }, options || {})
+        let page = component.createObject(window.contentItem, properties)
         verify(page !== null, component.errorString())
         return page
+    }
+
+    function test_hidden_page_requests_only_when_shown() {
+        let backend = createFakeBackend()
+        let page = createPage({ "visible": false, "editorBackendRef": backend })
+        compare(backend.lastRequestId, 0)
+        page.visible = true
+        compare(backend.lastRequestId, 1)
+        page.visible = false
+        compare(backend.lastRequestId, 1)
+        page.visible = true
+        compare(backend.lastRequestId, 2)
+        page.openPeriod("last30Days")
+        compare(backend.lastRequestId, 3)
+        compare(backend.lastPreset, "last30Days")
+        page.destroy()
+    }
+
+    function test_initially_visible_page_requests_once() {
+        let backend = createFakeBackend()
+        let page = createPage({ "editorBackendRef": backend })
+        compare(backend.lastRequestId, 1)
+        page.destroy()
     }
 
     function visibleRangeChart(item) {
