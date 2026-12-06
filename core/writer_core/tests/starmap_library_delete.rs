@@ -142,3 +142,61 @@ fn legacy_library_is_migrated_before_deleting_asset_entries() {
         serde_json::from_slice(&fs::read(root.join(ENTRIES).join("first.json")).unwrap()).unwrap();
     assert!(tombstone.deleted_at.is_some());
 }
+
+fn node_file(root: &Path, asset_id: &str) -> std::path::PathBuf {
+    let bucket = asset_id.as_bytes()[0] >> 4;
+    root.join(format!("starmaps/library/nodes/{bucket:02x}/{asset_id}.json"))
+}
+
+#[test]
+fn batch_deletes_unused_and_keeps_new_and_pending_references() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let api = setup(root, 4);
+    for id in ["other0", "other1", "other2", "other3"] {
+        let path = node_file(root, id);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "definition fixture").unwrap();
+    }
+
+    // A recorded instance awaiting persistence and a synced instance absent from
+    // the cached index must both prevent deleting the shared definition.
+    library::record_node_reference(root, "pending_host", None, "pending_instance", "other0")
+        .unwrap();
+    let nodes = root.join("starmaps/host/nodes");
+    fs::create_dir_all(&nodes).unwrap();
+    fs::write(
+        nodes.join("synced.json"),
+        r#"{"instanceId":"synced","assetId":"target","starmapId":"host","position":{"x":0,"y":0}}"#,
+    )
+    .unwrap();
+
+    let ids = ["other1", "target", "other2", "other0", "other1"].map(str::to_owned);
+    assert_eq!(api.delete_starmap_node_assets(&ids).unwrap(), [0, 1, 0, 1, 0]);
+    for id in ["target", "other0", "other3"] {
+        assert!(node_file(root, id).is_file(), "{id}");
+    }
+    for (id, entry) in [("other1", "keep1"), ("other2", "keep2")] {
+        assert!(!node_file(root, id).exists(), "{id}");
+        let entry: StarMapLibraryEntry = serde_json::from_slice(
+            &fs::read(root.join(ENTRIES).join(format!("{entry}.json"))).unwrap(),
+        )
+        .unwrap();
+        assert!(entry.deleted_at.is_some());
+    }
+}
+
+#[test]
+fn failed_definition_delete_rolls_back_entire_node_batch() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let api = setup(root, 2);
+    let deleted_first = node_file(root, "other0");
+    fs::create_dir_all(deleted_first.parent().unwrap()).unwrap();
+    fs::write(&deleted_first, "first").unwrap();
+    fs::create_dir(node_file(root, "other1")).unwrap();
+    let ids = ["other0", "other1"].map(str::to_owned);
+    assert!(api.delete_starmap_node_assets(&ids).is_err());
+    assert_eq!(fs::read_to_string(deleted_first).unwrap(), "first");
+    assert_eq!(library::load_library_index(root).unwrap().entries.len(), 4);
+}

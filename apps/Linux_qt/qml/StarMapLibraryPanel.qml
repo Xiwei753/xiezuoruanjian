@@ -149,7 +149,8 @@ Rectangle {
         if (!id || scope !== root.scopeJson || !target)
             return null
         return { entryId: id, title: String(libraryModel.data(modelIndex, 300) || ""),
-                 targetJson: target }
+                 targetJson: target, kind: libraryModel.data(modelIndex, 302),
+                 assetId: String(libraryModel.data(modelIndex, 303) || "") }
     }
 
     function visibleAssets() {
@@ -335,8 +336,12 @@ Rectangle {
         if (!root.starmapBackendRef || root.scopeJson !== scope || !root.visible
                 || root.deleteBatch !== null)
             return
-        root.deleteBatch = { assets: assets, scope: scope, backend: root.starmapBackendRef,
-                             revision: -1, visible: null, index: 0, removed: new Set(), failures: [] }
+        // 单项保留引用明细；多选中的节点素材共享一次 Core 核验。
+        const nodes = assets.length > 1 ? assets.filter(asset => asset.kind === "node") : []
+        const individual = nodes.length ? assets.filter(asset => asset.kind !== "node") : assets
+        root.deleteBatch = { nodes: nodes, individual: individual, total: assets.length,
+                             scope: scope, backend: root.starmapBackendRef, revision: -1,
+                             visible: null, index: 0, removed: new Set(), failures: [] }
         deleteNext.start()
     }
 
@@ -352,7 +357,16 @@ Rectangle {
             batch.visible = new Map(visibleAssets().map(asset => [asset.entryId, asset.targetJson]))
             batch.revision = visibleRowsRevision
         }
-        const asset = batch.assets[batch.index++]
+        if (batch.nodes.length) {
+            root.deleteNodeAssets(batch)
+            batch.nodes = []
+            if (batch.individual.length === 0)
+                root.finishDelete(batch, true)
+            else
+                deleteNext.start()
+            return
+        }
+        const asset = batch.individual[batch.index++]
         if (batch.visible.get(asset.entryId) !== asset.targetJson) {
             batch.failures.push(qsTr("%1：已不在当前列表").arg(asset.title))
         } else {
@@ -361,7 +375,7 @@ Rectangle {
             if (!Array.isArray(refs)) {
                 batch.failures.push(qsTr("%1：无法读取引用").arg(asset.title))
             } else if (refs.length > 0) {
-                if (batch.assets.length === 1) {
+                if (batch.total === 1) {
                     root.finishDelete(batch, false)
                     root.showReferenceList(refs, asset.title)
                     return
@@ -374,10 +388,35 @@ Rectangle {
                 batch.removed.add(asset.entryId)
             }
         }
-        if (batch.index === batch.assets.length)
+        if (batch.index === batch.individual.length)
             root.finishDelete(batch, true)
         else
             deleteNext.start()
+    }
+
+    function deleteNodeAssets(batch) {
+        const current = batch.nodes.filter(asset => {
+            if (batch.visible.get(asset.entryId) === asset.targetJson)
+                return true
+            batch.failures.push(qsTr("%1：已不在当前列表").arg(asset.title))
+            return false
+        })
+        if (current.length === 0)
+            return
+        const counts = root.envelopeData(batch.backend.delete_starmap_node_assets_json(
+                                             JSON.stringify(current.map(asset => asset.assetId))))
+        const valid = Array.isArray(counts) && counts.length === current.length
+        for (let i = 0; i < current.length; ++i) {
+            const asset = current[i]
+            if (!valid)
+                batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
+            else if (counts[i] > 0)
+                batch.failures.push(qsTr("%1：仍有 %2 个引用").arg(asset.title).arg(counts[i]))
+            else if (counts[i] === 0)
+                batch.removed.add(asset.entryId)
+            else
+                batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
+        }
     }
 
     function finishDelete(batch, showFailures) {
@@ -395,7 +434,7 @@ Rectangle {
                                   .arg(batch.failures.join("\n")))
     }
 
-    // 每个素材删除后归还事件循环，避免多选时连续阻塞界面。
+    // 节点合批删除；整图仍按项归还事件循环。
     Timer {
         id: deleteNext
         interval: 1

@@ -10,7 +10,7 @@
 //! 删除以对象文件内的 `deletedAt` tombstone 表达；加载时过滤 tombstone，
 //! 不把记录从独立文件中直接移除，避免同步无法区分删除与未同步的新增。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -1187,20 +1187,44 @@ pub(crate) fn confirm_unreferenced_node_asset(
     app_data_root: &Path,
     asset_id: &str,
 ) -> Result<()> {
-    let refs = load_reference_index_when(app_data_root, |index| {
-        index.nodes.iter().any(|record| record.asset_id == asset_id)
-    })?;
-    let count = refs
-        .nodes
-        .iter()
-        .filter(|record| record.asset_id == asset_id)
-        .count();
+    let count = node_asset_reference_counts(app_data_root, &HashSet::from([asset_id]))?
+        .get(asset_id)
+        .copied()
+        .unwrap_or(0);
     if count != 0 {
         return Err(Error::Other(format!(
             "asset is still referenced by {count} canvas instance(s)"
         )));
     }
     Ok(())
+}
+
+/// 在同一工作区写锁下确认一批素材的引用。缓存缺少任意待删项时，
+/// 至多校准一次；尚未落盘的引用仍由校准逻辑保留。
+pub(crate) fn node_asset_reference_counts(
+    app_data_root: &Path,
+    asset_ids: &HashSet<&str>,
+) -> Result<HashMap<String, usize>> {
+    let mut counts = HashMap::new();
+    let refs = load_reference_index_when(app_data_root, |index| {
+        for record in &index.nodes {
+            if asset_ids.contains(record.asset_id.as_str()) {
+                *counts.entry(record.asset_id.clone()).or_insert(0) += 1;
+            }
+        }
+        counts.len() == asset_ids.len()
+    })?;
+    // 保留原先已知的引用判定；新发现的磁盘引用补给原来缺项的素材。
+    let mut confirmed = HashMap::new();
+    for record in refs.nodes {
+        if asset_ids.contains(record.asset_id.as_str()) {
+            *confirmed.entry(record.asset_id).or_insert(0) += 1;
+        }
+    }
+    for (asset_id, count) in counts {
+        confirmed.entry(asset_id).or_insert(count);
+    }
+    Ok(confirmed)
 }
 
 /// 返回某画布中全部节点实例到共享本体的映射，供 Graph DTO 一次带到平台端。
@@ -1362,9 +1386,20 @@ pub(crate) fn remove_entries_for_asset_from_index(
     target: &StarMapAssetRef,
     index: &StarMapLibraryIndex,
 ) -> Result<Vec<PathBuf>> {
+    tombstone_library_entries(
+        app_data_root,
+        index.entries.iter().filter(|entry| &entry.target == target),
+    )
+}
+
+/// 同一批归属写完后只刷新一次派生缓存。
+pub(crate) fn tombstone_library_entries<'a>(
+    app_data_root: &Path,
+    entries: impl IntoIterator<Item = &'a StarMapLibraryEntry>,
+) -> Result<Vec<PathBuf>> {
     let now = crate::starmap::now_epoch();
     let mut written = Vec::new();
-    for entry in index.entries.iter().filter(|entry| &entry.target == target) {
+    for entry in entries {
         if let Some(path) = tombstone_library_entry(app_data_root, &entry.entry_id, now)? {
             written.push(path);
         }

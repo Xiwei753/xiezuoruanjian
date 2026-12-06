@@ -160,6 +160,11 @@ pub fn delete_starmap_library_asset(api: &WriterCoreApi, target_json: &str) -> S
     envelope(api.delete_starmap_library_asset_json(target_json))
 }
 
+pub fn delete_starmap_node_assets(api: &WriterCoreApi, asset_ids_json: &str) -> String {
+    let ids = serde_json::from_str::<Vec<String>>(asset_ids_json).map_err(WriterError::from);
+    envelope(ids.and_then(|ids| api.delete_starmap_node_assets(&ids)))
+}
+
 pub fn remove_starmap_instance(
     api: &WriterCoreApi,
     starmap_id: &str,
