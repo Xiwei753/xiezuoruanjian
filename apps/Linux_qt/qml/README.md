@@ -11,7 +11,7 @@
 | AI 与设置 | [AiToolPanel](AiToolPanel.qml)、AiConversationView、AgentCliPicker；SettingsDialog、[KdeSettingsPage](KdeSettingsPage.qml)、ActionRegistryPage。平台协议见[会话运行时](../src/agent_runtime/README.md)。 |
 | 通用设计组件 | DesignTokens、MotionTokens、MotionDialog、MotionDisclosure、MotionMenu、MotionToolButton、PaneFoldButton、SectionHeader、StatusPill 等。宽屏布局参考保存在 [docs/ui/reference](../../../docs/ui/reference/widescreen/README.md)。 |
 
-作品和星图封面共用 [HubCoverShelf](HubCoverShelf.qml) 的列表选择：单击、Ctrl 切换、Shift 范围选择，双击或 Enter 打开；删除前确认当前所选项，作品仍会一并删除其分卷和章节。
+作品和星图封面共用 [HubCoverShelf](HubCoverShelf.qml) ：单击或 Enter 打开，Ctrl 加点切换选中，Shift 加点选择一段，键盘也可用空格选择。Delete 或右键菜单发起删除，确认前保留原数据。
 
 表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
 
@@ -41,4 +41,4 @@
 
 星图点标签和点线共用同一关系选区；关系选中显示完整标签并提高标签层级。节点或入口选中时，当前画布所有出入边及其可见标签使用强调色；只读投影仍不可编辑。
 
-星图节点的内联编辑标题、正文和正文占位文字共用全局正文字号（逻辑像素）。独立星图页和写作侧栏都实时绑定该设置；未编辑的卡片预览仍按文档坐标布局。编辑框从原卡片左上角展开，尺寸跟随节点投影与字号需求，上限为画布可见范围；正文保持可滚动。
+星图节点的内联编辑标题、正文和正文占位文字共用全局正文字号（逻辑像素）。独立星图页和写作侧栏都实时绑定该设置；未编辑的卡片预览仍按文档坐标布局。编辑框从原卡片左上角展开，尺寸跟随节点投影与字号需求，上限为画布可见范围；正文保持可滚动，鼠标滚轮和触控板的纵向滚动留在正文内。

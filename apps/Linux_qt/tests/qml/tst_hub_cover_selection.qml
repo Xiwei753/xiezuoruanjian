@@ -77,11 +77,13 @@ Item {
             projectPage.visible = true
             starMapPage.visible = false
             shelf(projectPage).selectedIds = []
+            shelf(projectPage).anchorId = ""
             shelf(starMapPage).selectedIds = []
+            shelf(starMapPage).anchorId = ""
         }
 
         function test_project_Ctrl_Shift_and_Delete_only_requests_selected_items() {
-            mouseClick(card(projectPage, 0), 40, 130)
+            mouseClick(card(projectPage, 0), 40, 130, Qt.LeftButton, Qt.ControlModifier)
             mouseClick(card(projectPage, 2), 40, 130, Qt.LeftButton, Qt.ControlModifier)
             compare(shelf(projectPage).selectedIds, ["a", "c"])
             mouseClick(card(projectPage, 0), 40, 130, Qt.LeftButton, Qt.ControlModifier)
@@ -89,20 +91,28 @@ Item {
             mouseClick(card(projectPage, 1), 40, 130, Qt.LeftButton, Qt.ShiftModifier)
             compare(shelf(projectPage).selectedIds, ["a", "b"])
             compare(projectOpened.count, 0)
+            compare(findChild(projectPage, "hubCoverGrid").anchors.topMargin, shelf(projectPage).pagePadding)
 
             keyClick(Qt.Key_Delete)
             compare(projectDeleteRequested.count, 1)
             compare(projectDeleteRequested.signalArguments[0][0].map(project => project.id), ["a", "b"])
         }
 
-        function test_project_double_click_and_enter_open() {
+        function test_project_single_click_and_enter_open() {
             const first = card(projectPage, 0)
             mouseClick(first, 40, 130)
-            compare(projectOpened.count, 0)
-            keyClick(Qt.Key_Return)
             compare(projectOpened.count, 1)
-            mouseDoubleClickSequence(first, 40, 130)
+            compare(shelf(projectPage).selectedIds, [])
+            keyClick(Qt.Key_Return)
             compare(projectOpened.count, 2)
+        }
+
+        function test_starmap_single_click_opens_without_selecting() {
+            resetMaps()
+            mouseClick(card(starMapPage, 0), 40, 130)
+            compare(mapOpened.count, 1)
+            compare(mapOpened.signalArguments[0][0], "a")
+            compare(shelf(starMapPage).selectedIds, [])
         }
 
         function resetMaps() {
@@ -117,7 +127,7 @@ Item {
 
         function test_starmap_does_not_delete_same_id_after_switching_workspace() {
             resetMaps()
-            mouseClick(card(starMapPage, 0), 40, 130)
+            mouseClick(card(starMapPage, 0), 40, 130, Qt.LeftButton, Qt.ControlModifier)
             keyClick(Qt.Key_Delete)
             const dialog = findChild(starMapPage, "deleteStarMapsDialog")
             tryCompare(dialog, "visible", true)
@@ -130,7 +140,7 @@ Item {
         function test_starmap_stops_batch_on_rejected_item() {
             resetMaps()
             starmapBackend.failOn = "b"
-            mouseClick(card(starMapPage, 0), 40, 130)
+            mouseClick(card(starMapPage, 0), 40, 130, Qt.LeftButton, Qt.ControlModifier)
             mouseClick(card(starMapPage, 2), 40, 130, Qt.LeftButton, Qt.ShiftModifier)
             keyClick(Qt.Key_Delete)
             const dialog = findChild(starMapPage, "deleteStarMapsDialog")
@@ -146,7 +156,7 @@ Item {
         function test_starmap_delete_confirms_and_revalidates_selection() {
             resetMaps()
 
-            mouseClick(card(starMapPage, 0), 40, 130)
+            mouseClick(card(starMapPage, 0), 40, 130, Qt.LeftButton, Qt.ControlModifier)
             mouseClick(card(starMapPage, 2), 40, 130, Qt.LeftButton, Qt.ControlModifier)
             mouseClick(card(starMapPage, 3), 40, 130, Qt.LeftButton, Qt.ShiftModifier)
             compare(shelf(starMapPage).selectedIds, ["c", "d"])

@@ -2431,12 +2431,19 @@ Item {
             }
 
             WheelHandler {
+                target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                blocking: false
                 onWheel: function(event) {
-                    var maxY = Math.max(0, bodyFlick.contentHeight - bodyFlick.height)
-                    if (maxY <= 0)
+                    // 触控板按实际像素滚动；鼠标滚轮保留角度增量的步长。
+                    const deltaY = event.pixelDelta.y || event.angleDelta.y
+                    if (!deltaY) {
+                        event.accepted = false
                         return
-                    bodyFlick.contentY = Math.max(0, Math.min(maxY,
-                        bodyFlick.contentY - event.angleDelta.y))
+                    }
+                    const maxY = Math.max(0, bodyFlick.contentHeight - bodyFlick.height)
+                    bodyFlick.contentY = Math.max(0, Math.min(maxY, bodyFlick.contentY - deltaY))
+                    // 包括到达上下边界，正文上垂直滚动也不交给画布缩放。
                     event.accepted = true
                 }
             }

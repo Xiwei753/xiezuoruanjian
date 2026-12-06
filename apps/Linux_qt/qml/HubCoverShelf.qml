@@ -53,24 +53,12 @@ Item {
     readonly property int cardHeight: Math.max(248, Math.round(cardWidth * 4 / 3))
     readonly property int gap: Kirigami.Units.largeSpacing
 
-    ToolButton {
-        id: deleteButton
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.leftMargin: root.pagePadding
-        visible: root.selectedIds.length > 0
-        text: qsTr("删除所选（%1）").arg(root.selectedIds.length)
-        palette.buttonText: Kirigami.Theme.negativeTextColor
-        palette.highlightedText: Kirigami.Theme.negativeTextColor
-        onClicked: root.deleteSelection()
-    }
-
     GridView {
         id: grid
         objectName: "hubCoverGrid"
         anchors.fill: parent
         anchors.leftMargin: root.pagePadding
-        anchors.topMargin: Math.max(root.pagePadding, deleteButton.implicitHeight)
+        anchors.topMargin: root.pagePadding
         // A cell includes a trailing gap, but the shelf's last visible card does not.
         anchors.rightMargin: root.pagePadding - root.gap
         anchors.bottomMargin: root.pagePadding - root.gap

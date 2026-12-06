@@ -56,13 +56,11 @@ Rectangle {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: function(mouse) {
             root.forceActiveFocus(Qt.MouseFocusReason)
-            if (mouse.button === Qt.LeftButton)
+            if (mouse.button === Qt.RightButton)
+                root.menuRequested()
+            else if (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
                 root.selectionRequested(mouse.modifiers)
             else
-                root.menuRequested()
-        }
-        onDoubleClicked: function(mouse) {
-            if (mouse.button === Qt.LeftButton && !(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
                 root.activated()
         }
     }
