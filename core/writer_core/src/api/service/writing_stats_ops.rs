@@ -5,6 +5,88 @@ mod replay_absence_tests {
     use super::WriterCoreApi;
 
     #[test]
+    fn imported_chapter_replays_matching_original_typing_instead_of_download_chunk() {
+        use crate::editor::{
+            transaction::{EditorChange, EditorCursor, EditorSelection}, EditorTransactionCause, Utf8ByteOffset,
+        };
+        use crate::writing_stats::{proof, EventSource, Platform, WritingInputEvent};
+        use serde_json::{json, Value};
+
+        let sender = tempfile::tempdir().unwrap();
+        let receiver = tempfile::tempdir().unwrap();
+        let desktop = WriterCoreApi::new(sender.path(), sender.path().join("projects"));
+        let mobile = WriterCoreApi::new(receiver.path(), receiver.path().join("projects"));
+        let origin = crate::settings::ensure_device_info(sender.path(), "desktop", "desktop", None)
+            .unwrap().device_id;
+        let current = crate::settings::ensure_device_info(receiver.path(), "phone", "harmony", None)
+            .unwrap().device_id;
+        let time = chrono::Utc::now().timestamp_millis() - 10_000;
+        let selection = |offset| {
+            let cursor = EditorCursor::from_offset(Utf8ByteOffset::unchecked(offset));
+            EditorSelection { anchor: cursor, head: cursor }
+        };
+        for (i, (before, after, inserted)) in [("", "a", "a"), ("a", "ab", "b")].into_iter().enumerate() {
+            let time = time + i as i64;
+            let mut event = WritingInputEvent::with_identity(
+                format!("typing-{i}"), time, &origin, Platform::Desktop, "desktop",
+                "project", "volume", "chapter", EventSource::HumanTyped, 1, 0, 0, 0, 0, "fixture",
+            );
+            event.proof = Some(proof::ProofEditPayload {
+                format_version: proof::PROOF_FORMAT_VERSION,
+                seq: 0, session_id: "typing-session".into(), baseline_id: String::new(), starts_new_chain: false,
+                base_revision: i as u64, new_revision: i as u64 + 1, cause: EditorTransactionCause::Typing,
+                changes: vec![EditorChange::Insert { index: Utf8ByteOffset::unchecked(before.len()), text: inserted.into() }],
+                old_selection: selection(before.len()), new_selection: selection(after.len()),
+                before_content_hash: String::new(), after_content_hash: String::new(),
+                before_text_sha256: proof::content_digest_of_text(before),
+                after_text_sha256: proof::content_digest_of_text(after),
+                prev_event_hash: String::new(), event_hash: String::new(),
+                sync_source_device_id: String::new(), parent_event_id: String::new(),
+            });
+            assert!(desktop.core_write().get_stats_api().record_proof_event(event, Some(before)).unwrap());
+        }
+
+        let folder = std::path::Path::new("stats/events").join(&origin);
+        let original = sender.path().join(&folder);
+        let shared = receiver.path().join(&folder);
+        for entry in walkdir::WalkDir::new(&original) {
+            let entry = entry.unwrap();
+            let destination = shared.join(entry.path().strip_prefix(&original).unwrap());
+            if entry.file_type().is_dir() {
+                std::fs::create_dir_all(destination).unwrap();
+            } else {
+                std::fs::copy(entry.path(), destination).unwrap();
+            }
+        }
+        assert!(mobile.core_write().record_sync_content_change_at(
+            "project", "volume", "chapter", Some(""), Some("ab"),
+            "initial-download", &origin, "", time + 2,
+        ).unwrap());
+        let frame = |device: &str, index: usize| -> Value {
+            let request = json!({"chapterId":"chapter","deviceId":device,"targetIndex":index});
+            serde_json::from_str(&mobile.replay_chapter_proof_json(&request.to_string()).unwrap()).unwrap()
+        };
+        let first = frame("", 1);
+        assert_eq!(first["deviceId"].as_str(), Some(origin.as_str()));
+        assert_eq!(first["totalEvents"], 2);
+        assert_eq!(first["eventId"], "typing-0");
+        assert_eq!(first["text"], "a");
+        assert_eq!(first["valid"], true);
+        assert_eq!(frame("", 2)["text"], "ab");
+        assert_eq!(frame(&current, 1)["eventId"], "initial-download");
+        assert_eq!(frame(&current, 1)["text"], "ab");
+
+        assert!(mobile.core_write().record_sync_content_change_at(
+            "project", "volume", "chapter", Some("ab"), Some("abc"),
+            "missing-original", &origin, "", time + 3,
+        ).unwrap());
+        let unknown = frame("", 2);
+        assert_eq!(unknown["deviceId"].as_str(), Some(current.as_str()));
+        assert_eq!(unknown["eventId"], "missing-original");
+        assert_eq!(unknown["text"], "abc");
+    }
+
+    #[test]
     fn replay_gap_seek_keeps_real_event_facts_and_index_precedence() {
         use crate::writing_stats::EventSource;
         use serde_json::{json, Value};

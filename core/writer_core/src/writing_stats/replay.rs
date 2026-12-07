@@ -26,7 +26,7 @@ use crate::writing_stats::{EventSource, Platform, WritingActivitySegment, Writin
 #[serde(rename_all = "camelCase")]
 pub struct ProofReplayRequest {
     pub chapter_id: String,
-    /// 为空时优先本机设备，其次选择该章节第一条有证明的事件来源。
+    /// 为空时优先本机；本机只记录同步镜像时，优先使用能对上正文的原编辑链。
     #[serde(default)]
     pub device_id: String,
     /// 目标设备内全局序号；与 `target_index` 同时给出时以位置为准。
@@ -169,6 +169,30 @@ fn default_history_complete() -> bool {
     true
 }
 
+fn synced_edit_origin<'a>(
+    local_events: &[WritingInputEvent],
+    branches: &'a BTreeMap<String, Vec<WritingInputEvent>>,
+) -> Option<&'a str> {
+    if local_events.iter().any(|event| event.source != EventSource::SyncRemote) {
+        return None;
+    }
+    let imported = local_events.last()?.proof.as_ref()?;
+    let (origin, source_events) = branches.get_key_value(&imported.sync_source_device_id)?;
+    let source_tip = source_events.last()?.proof.as_ref()?;
+    if imported.after_text_sha256.is_empty()
+        || imported.after_text_sha256 != source_tip.after_text_sha256
+        || !source_events.iter().any(|event| {
+            matches!(
+                event.source,
+                EventSource::HumanTyped | EventSource::Deleted | EventSource::Pasted | EventSource::AiInserted
+            )
+        })
+    {
+        return None;
+    }
+    Some(origin)
+}
+
 impl ProofReplaySession {
     pub fn open(store: &StatsStore, request: &ProofReplayRequest) -> crate::Result<Self> {
         let all_events = store.load_all_events()?;
@@ -224,6 +248,14 @@ impl ProofReplaySession {
             candidates.push(device.clone());
         } else {
             if let Some(origin) = origin.as_ref() {
+                // 本机只有下载时生成的镜像事件时，优先回放已经同步的原始编辑链。
+                // 仅在来源设备和正文摘要都对得上时切换；完整校验仍走下方同一入口。
+                if let Some(source) = by_device
+                    .get(origin)
+                    .and_then(|events| synced_edit_origin(events, &by_device))
+                {
+                    candidates.push(source.to_string());
+                }
                 candidates.push(origin.clone());
             }
             for device in by_device.keys() {
