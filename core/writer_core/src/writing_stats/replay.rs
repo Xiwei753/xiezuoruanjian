@@ -169,7 +169,7 @@ pub struct ProofReplaySession {
     pub chapter_id: String,
     pub device_id: String,
     events: Vec<WritingInputEvent>,
-    checkpoints: Vec<ProofCheckpoint>,
+    seek_checkpoints: Vec<(usize, ProofCheckpoint)>,
     gaps: Vec<ProofContinuityGap>,
     gap_baselines: BTreeMap<u64, ProofCheckpoint>,
     baseline_text: String,
@@ -328,9 +328,17 @@ impl ProofReplaySession {
                 chain_errors.push(format!("连续性缺口 {} 的基线正文摘要不一致", gap.event_id));
             }
         }
+        let seek_checkpoints = checkpoints
+            .into_iter()
+            .filter(|checkpoint| checkpoint.reason != "continuity_gap")
+            .filter_map(|checkpoint| {
+                validated_checkpoint_position(&checkpoint, &events)
+                    .map(|position| (position, checkpoint))
+            })
+            .collect::<Vec<_>>();
         let state = initial_state(
             &events,
-            &checkpoints,
+            &seek_checkpoints,
             &gap_baselines,
             None,
             &baseline_text,
@@ -341,7 +349,7 @@ impl ProofReplaySession {
             chapter_id: request.chapter_id.clone(),
             device_id,
             events,
-            checkpoints,
+            seek_checkpoints,
             gaps,
             gap_baselines,
             baseline_text,
@@ -365,33 +373,18 @@ impl ProofReplaySession {
         let latest_request = request.target_index.is_none()
             && request.target_seq.is_none()
             && request.target_time_ms.is_none();
-        let gap_target = request_gap_baseline(request, &self.gap_baselines).cloned();
         if !latest_request {
+            let gap_target = request_gap_baseline(request, &self.gap_baselines);
             *state = initial_state(
                 &self.events,
-                &self.checkpoints,
+                &self.seek_checkpoints,
                 &self.gap_baselines,
-                gap_target.as_ref(),
+                gap_target,
                 &self.baseline_text,
                 target,
             );
         } else {
-            if target < state.position {
-                *state = initial_state(
-                    &self.events,
-                    &self.checkpoints,
-                    &self.gap_baselines,
-                    gap_target.as_ref(),
-                    &self.baseline_text,
-                    target,
-                );
-            }
-            while state.position < target && state.position < self.events.len() {
-                let event = &self.events[state.position];
-                reset_at_gap_baseline(&mut state, event, &self.gap_baselines);
-                apply_event(&mut state, event);
-                state.position += 1;
-            }
+            advance_state(&mut state, &self.events, &self.gap_baselines, target);
             apply_trailing_gap_baseline(&mut state, target, self.events.len(), &self.gap_baselines);
         }
 
@@ -579,7 +572,7 @@ fn request_gap_baseline<'a>(
 
 fn initial_state(
     events: &[WritingInputEvent],
-    checkpoints: &[ProofCheckpoint],
+    seek_checkpoints: &[(usize, ProofCheckpoint)],
     gap_baselines: &BTreeMap<u64, ProofCheckpoint>,
     gap_target: Option<&ProofCheckpoint>,
     baseline_text: &str,
@@ -609,42 +602,15 @@ fn initial_state(
             checkpoint_seq: gap.seq,
             errors: Vec::new(),
         };
-        while state.position < target && state.position < events.len() {
-            let event = &events[state.position];
-            reset_at_gap_baseline(&mut state, event, gap_baselines);
-            apply_event(&mut state, event);
-            state.position += 1;
-        }
+        advance_state(&mut state, events, gap_baselines, target);
         return state;
     }
-    let target_seq = if target == 0 {
-        None
-    } else {
-        events
-            .get(target - 1)
-            .and_then(|event| event.proof.as_ref().map(|proof| proof.seq))
-    };
-    let mut chosen = None;
-    for checkpoint in checkpoints.iter().rev() {
-        if checkpoint.reason == "continuity_gap" {
-            continue;
-        }
-        if checkpoint.seq != 0 {
-            let Some(target_seq) = target_seq else {
-                continue;
-            };
-            if checkpoint.seq > target_seq {
-                continue;
-            }
-        }
-        if let Some(position) = validated_checkpoint_position(checkpoint, events) {
-            chosen = Some((checkpoint, position));
-            break;
-        }
-    }
 
+    // 检查点已按设备序号排序；有效检查点的事件位置同样单调。
+    let limit = seek_checkpoints.partition_point(|(position, _)| *position <= target);
+    let chosen = limit.checked_sub(1).map(|index| &seek_checkpoints[index]);
     let mut state = match chosen {
-        Some((checkpoint, position)) => {
+        Some(&(position, ref checkpoint)) => {
             let mut state = ReplayState {
                 position,
                 seq: checkpoint.seq,
@@ -685,13 +651,22 @@ fn initial_state(
             errors: Vec::new(),
         },
     };
+    advance_state(&mut state, events, gap_baselines, target);
+    state
+}
+
+fn advance_state(
+    state: &mut ReplayState,
+    events: &[WritingInputEvent],
+    gap_baselines: &BTreeMap<u64, ProofCheckpoint>,
+    target: usize,
+) {
     while state.position < target && state.position < events.len() {
         let event = &events[state.position];
-        reset_at_gap_baseline(&mut state, event, gap_baselines);
-        apply_event(&mut state, event);
+        reset_at_gap_baseline(state, event, gap_baselines);
+        apply_event(state, event);
         state.position += 1;
     }
-    state
 }
 
 /// 目标位于全部事件之后时，即使缺口之后还没有新事件，回放正文也必须
@@ -765,9 +740,14 @@ fn validated_checkpoint_position(
             && checkpoint.event_hash.is_empty())
             .then_some(0);
     }
-    let (index, proof) = events.iter().enumerate().find_map(|(index, event)| {
-        event.proof.as_ref().filter(|proof| proof.seq == checkpoint.seq).map(|proof| (index, proof))
-    })?;
+    let index = events.partition_point(|event| {
+        event.proof.as_ref().is_some_and(|proof| proof.seq < checkpoint.seq)
+    });
+    let proof = events
+        .get(index)?
+        .proof
+        .as_ref()
+        .filter(|proof| proof.seq == checkpoint.seq)?;
     let checkpoint_digest = ContentDigest::from_text(&checkpoint.text);
     (proof.event_hash == checkpoint.event_hash
         && proof.after_content_hash == checkpoint.content_hash

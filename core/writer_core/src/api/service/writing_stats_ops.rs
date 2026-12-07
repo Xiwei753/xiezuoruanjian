@@ -307,6 +307,15 @@ mod replay_absence_tests {
                 assert_eq!(saved[key], plain[key], "checkpoint changed {key}");
             }
         }
+        // 游标来回拖动后仍应落在同一个快照和原始编辑事件上。
+        let at_end = frame(&api, "chapter", "", usize::MAX);
+        let at_start = frame(&api, "chapter", "", 0);
+        assert_eq!(at_start["position"], 0);
+        assert_eq!(at_start["eventId"], "");
+        for _ in 0..3 {
+            assert_eq!(frame(&api, "chapter", "", 2), at_end);
+            assert_eq!(frame(&api, "chapter", "", 0), at_start);
+        }
         let baseline_frame = frame(&api, "baseline-only", &device_b, 0);
         assert_eq!(baseline_frame["timestampMs"], at_b);
         assert_eq!(baseline_frame["eventId"], "");
