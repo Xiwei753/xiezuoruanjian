@@ -109,11 +109,16 @@ pub struct ProofDeviceBranch {
 }
 
 fn branch_device_metadata(events: &[WritingInputEvent]) -> (Option<Platform>, Option<String>) {
-    let platform = events
-        .iter()
-        .rev()
+    // A download receipt describes synchronization, not a fresh observation
+    // of where a chapter edit was made. Legacy receipts can also carry a
+    // platform default. Prefer metadata recorded on original edits.
+    let by_relevance = || {
+        events.iter().rev().filter(|event| event.source != EventSource::SyncRemote)
+            .chain(events.iter().rev().filter(|event| event.source == EventSource::SyncRemote))
+    };
+    let platform = by_relevance()
         .find_map(|event| (event.platform != Platform::Unknown).then_some(event.platform));
-    let device_class = events.iter().rev().find_map(|event| {
+    let device_class = by_relevance().find_map(|event| {
         (!event.device_class.is_empty()).then(|| event.device_class.clone())
     });
     (platform, device_class)
@@ -964,6 +969,20 @@ mod device_metadata_tests {
                 input(Platform::Windows, "desktop"),
             ]),
             (Some(Platform::Windows), Some("desktop".into())),
+        );
+    }
+
+    #[test]
+    fn sync_receipts_do_not_mask_original_device_metadata() {
+        let mut mirrored = input(Platform::Desktop, "desktop");
+        mirrored.source = EventSource::SyncRemote;
+        assert_eq!(
+            branch_device_metadata(&[input(Platform::Harmony, "phone"), mirrored.clone()]),
+            (Some(Platform::Harmony), Some("phone".into())),
+        );
+        assert_eq!(
+            branch_device_metadata(&[mirrored]),
+            (Some(Platform::Desktop), Some("desktop".into())),
         );
     }
 }
