@@ -802,7 +802,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    function schedulePendingSearchReveal(pId, vId, cId, startByte, endByte) {
+    function schedulePendingSearchReveal(pId, vId, cId, startByte, endByte, selectText) {
         window.pendingStarmapSearchTarget = null
         window.pendingSearchReveal = {
             projectId: pId,
@@ -810,6 +810,7 @@ Kirigami.ApplicationWindow {
             chapterId: cId,
             startByte: Number(startByte),
             endByte: Number(endByte),
+            selectText: selectText,
             workspaceGeneration: window.currentWorkspaceGeneration(),
             serial: window.searchNavigationSerial
         }
@@ -830,11 +831,12 @@ Kirigami.ApplicationWindow {
             pending.volumeId,
             pending.chapterId,
             pending.startByte,
-            pending.endByte
+            pending.endByte,
+            pending.selectText
         )
         if (revealed) {
             window.pendingSearchReveal = null
-            // 只有正文真正选中并滚动后才关闭搜索；打开章节本身不算成功。
+            // 标题/备注打开目标章节即完成；正文还需要真正选中并滚动。
             if (globalSearchOverlay.visible) globalSearchOverlay.close()
         }
         return revealed
@@ -1266,19 +1268,15 @@ Kirigami.ApplicationWindow {
                 projectId,
                 window.projectTitleById(projectId) || result.title || qsTr("作品")
             )
-            // 只有正文命中能在编辑器里按字节范围选中；标题/备注命中只负责打开章节。
-            if (result.scope === "chapterBody") {
-                window.schedulePendingSearchReveal(
-                    projectId,
-                    volumeId,
-                    chapterId,
-                    result.byteStart,
-                    result.byteEnd
-                )
-                // 正文定位由章节加载完成信号驱动；真正选中后才关闭搜索。
-                return true
-            }
-            globalSearchOverlay.close()
+            // 标题/备注同样要等目标章节打开，但不选中正文范围。
+            window.schedulePendingSearchReveal(
+                projectId,
+                volumeId,
+                chapterId,
+                result.byteStart,
+                result.byteEnd,
+                result.scope === "chapterBody"
+            )
             return true
         }
 
