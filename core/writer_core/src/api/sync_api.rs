@@ -2624,6 +2624,7 @@ impl WriterCoreApi {
             // 推送成功但确认没有落盘：明确回报未结算，已推送的事实由账本与
             // pending-acks 保留，下一轮重放后再确认（复审 #3）。
             Some(crate::facade::RoundPhaseFailure {
+                phase: "publish_ack",
                 category: "mutation_ack_unsettled".to_string(),
                 message: format!(
                     "remote publish succeeded but {publish_ack_unsettled} target(s) could not be confirmed locally"
@@ -2635,6 +2636,7 @@ impl WriterCoreApi {
                 .as_deref()
                 .unwrap_or("remote_publish_failed");
             Some(crate::facade::RoundPhaseFailure {
+                phase: "remote_publish",
                 category: category.to_string(),
                 message,
                 // 前置条件失败不是网络问题：不套 network_failed 文案。
@@ -2646,6 +2648,7 @@ impl WriterCoreApi {
             })
         } else if cancelled_after_commit {
             Some(crate::facade::RoundPhaseFailure {
+                phase: "cancelled",
                 category: "cancelled".to_string(),
                 message: "sync cancelled after local commit; remote publish skipped".to_string(),
                 message_key: None,
@@ -3614,6 +3617,42 @@ mod tests {
         assert_eq!(result.error_category.as_deref(), Some("retry_backoff"));
         assert_eq!(result.message_key.as_deref(), Some("sync.result.retry_backoff"));
         assert_eq!(FullSyncCheckpoint::load(root).unwrap().unwrap().next_retry_at, checkpoint.next_retry_at);
+    }
+
+    #[test]
+    fn global_push_failure_is_persisted_without_becoming_a_failed_data_group() {
+        use super::WriterCoreApi;
+        use crate::sync::{SyncResult, SyncStatus, TargetSyncResult};
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let api = WriterCoreApi::new(root, &root.join("projects"));
+        let core = api.core_write();
+        let target = || TargetSyncResult {
+            target_kind: "app".into(),
+            project_id: None,
+            remote_prefix: "app".into(),
+            group_id: Some("global".into()),
+            failure_path: None,
+            failure_phase: None,
+            result: SyncResult::success(),
+        };
+        core.finalize_full_sync(vec![target()], None, true, &[]);
+        let previous = core.load_full_sync_state().unwrap().unwrap().last_success_time;
+        assert!(previous.is_some());
+        let result = core.finalize_full_sync(vec![target()], Some(crate::facade::RoundPhaseFailure {
+            phase: "remote_publish",
+            category: "remote_publish_network".into(),
+            message: "fixture upload timed out".into(),
+            message_key: Some("sync.result.network_failed".into()),
+        }), false, &[]);
+        let report = core.load_latest_full_sync_report().unwrap().unwrap();
+        assert!(matches!(result.overall_status, SyncStatus::RecoverableError(_)));
+        assert_eq!((report.completed_groups, report.failed_groups, report.pending_groups), (1, 0, 0));
+        assert_eq!(report.failures.len(), 1);
+        assert_eq!(report.failures[0].target_kind, "global");
+        assert_eq!(report.failures[0].phase, "remote_publish");
+        assert_eq!(report.failures[0].error_category, "remote_publish_network");
+        assert_eq!(core.load_full_sync_state().unwrap().unwrap().last_success_time, previous);
     }
 
     #[test]

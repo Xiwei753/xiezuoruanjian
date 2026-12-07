@@ -312,16 +312,32 @@ impl FullSyncReport {
             completed_groups: 0,
             failed_groups: 1,
             pending_groups: 0,
-            failures: vec![FullSyncReportFailure {
-                target_kind: "global".to_string(),
-                group_id: failed_target.to_string(),
-                path: failed_target.to_string(),
-                phase: phase.to_string(),
-                message_key: message_key_for_category(error_category),
-                error_category: error_category.to_string(),
-                detail: sanitize_report_detail(&raw_detail, app_data_root, projects_root),
-                occurred_at: now_epoch_seconds,
-            }],
+            failures: vec![FullSyncReportFailure::global(
+                failed_target, phase, error_category, raw_detail, now_epoch_seconds,
+                (app_data_root, projects_root),
+            )],
+        }
+    }
+}
+
+impl FullSyncReportFailure {
+    pub(crate) fn global(
+        stage_id: &str,
+        phase: &str,
+        error_category: &str,
+        detail: &str,
+        occurred_at: i64,
+        roots: (&std::path::Path, &std::path::Path),
+    ) -> Self {
+        Self {
+            target_kind: "global".to_string(),
+            group_id: stage_id.to_string(),
+            path: stage_id.to_string(),
+            phase: phase.to_string(),
+            message_key: message_key_for_category(error_category),
+            error_category: error_category.to_string(),
+            detail: sanitize_report_detail(detail, roots.0, roots.1),
+            occurred_at,
         }
     }
 }

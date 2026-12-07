@@ -358,8 +358,21 @@ ColumnLayout {
         var completed = report.completed_groups || 0
         var failed = report.failed_groups || 0
         var pending = report.pending_groups || 0
+        var failures = report.failures || []
+        var finalFailures = failures.filter(item => item.target_kind === "global"
+                                            && ["remote_publish", "publish_ack", "cancelled"].includes(item.phase))
         var text = ""
-        if (failed > 0 && completed > 0) {
+        if (finalFailures.length > 0) {
+            text = qsTr("同步未完成：已处理 %1 组，失败 %2 组").arg(completed).arg(failed)
+            for (const item of finalFailures) {
+                if (item.phase === "remote_publish")
+                    text += "\n" + qsTr("未能确认上传到远端")
+                else if (item.phase === "publish_ack")
+                    text += "\n" + qsTr("远端已收到更新，本地还未确认")
+                else
+                    text += "\n" + qsTr("同步已取消")
+            }
+        } else if (failed > 0 && completed > 0) {
             text = qsTr("部分同步：成功 %1 组，失败 %2 组").arg(completed).arg(failed)
         } else if (failed > 0) {
             text = qsTr("同步未完成：成功 %1 组，失败 %2 组").arg(completed).arg(failed)
@@ -369,10 +382,11 @@ ColumnLayout {
             text = qsTr("同步完成：成功 %1 组").arg(completed)
         }
 
-        var failures = report.failures || []
         var byCategory = {}
         var categories = []
         for (var i = 0; i < failures.length; i++) {
+            if (finalFailures.includes(failures[i]))
+                continue
             var label = syncReportCategoryLabel(failures[i].error_category)
             if (byCategory[label] === undefined) {
                 byCategory[label] = 0
@@ -382,7 +396,7 @@ ColumnLayout {
         }
         for (var j = 0; j < categories.length; ++j)
             text += "\n" + qsTr("%1：%2 组").arg(categories[j]).arg(byCategory[categories[j]])
-        if (failed > 0 && completed > 0)
+        if (failed > 0 && completed > 0 && finalFailures.length === 0)
             text += "\n\n" + qsTr("其余数据组已完成同步")
 
         root.resultText = text

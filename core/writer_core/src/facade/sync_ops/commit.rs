@@ -19,6 +19,7 @@ fn is_search_source_path(path: &Path) -> bool {
 /// 本轮级别的阶段失败，需要和 target 结果一起进入持久终态。
 #[derive(Debug, Clone)]
 pub struct RoundPhaseFailure {
+    pub phase: &'static str,
     /// `remote_publish_failed` / `cancelled`。
     pub category: String,
     pub message: String,
@@ -51,7 +52,7 @@ impl crate::facade::WriterCore {
         // 本轮级别的阶段失败（远端发布失败 / 取消）必须在**持久化终态之前**
         // 汇入结果：先 finalize 写成功、再把内存 DTO 改成失败会让 Core 的
         // last_success_time 与 UI 永久不一致（复审 #4）。
-        if let Some(failure) = round_phase_failure {
+        if let Some(failure) = round_phase_failure.as_ref() {
             if matches!(
                 result.overall_status,
                 crate::sync::SyncStatus::Success
@@ -60,10 +61,10 @@ impl crate::facade::WriterCore {
             ) {
                 result.overall_status =
                     crate::sync::SyncStatus::RecoverableError(failure.category.clone());
-                result.error = Some(failure.message);
-                result.error_category = Some(failure.category);
+                result.error = Some(failure.message.clone());
+                result.error_category = Some(failure.category.clone());
                 if failure.message_key.is_some() {
-                    result.message_key = failure.message_key;
+                    result.message_key = failure.message_key.clone();
                 }
             }
         }
@@ -84,7 +85,25 @@ impl crate::facade::WriterCore {
         if let Err(e) = self.save_full_sync_state(&new_state) {
             log::warn!("Failed to persist full sync state: {e}");
         }
-        if let Err(e) = self.record_latest_full_sync_report(&result, report_time) {
+        let mut report = crate::sync::full_sync_state::FullSyncReport::from_result(
+            &result, report_time, &self.app_data_root, &self.projects_root,
+        );
+        if let Some(failure) = round_phase_failure {
+            let mut row = crate::sync::full_sync_state::FullSyncReportFailure::global(
+                failure.phase,
+                failure.phase,
+                &failure.category,
+                &failure.message,
+                report_time,
+                (&self.app_data_root, &self.projects_root),
+            );
+            // 全局阶段失败不是额外一个业务数据组，不改成功/失败组计数。
+            if let Some(key) = failure.message_key {
+                row.message_key = key;
+            }
+            report.failures.push(row);
+        }
+        if let Err(e) = self.save_latest_full_sync_report(&report) {
             log::warn!(
                 "Failed to persist latest full sync report to {}: {e}",
                 self.app_data_root

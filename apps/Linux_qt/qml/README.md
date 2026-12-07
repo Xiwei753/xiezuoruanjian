@@ -13,6 +13,8 @@
 
 作品和星图封面共用 [HubCoverShelf](HubCoverShelf.qml) ：单击或 Enter 打开，Ctrl 加点切换选中，Shift 加点选择一段，键盘也可用空格选择。Delete 或右键菜单发起删除，确认前保留原数据。
 
+[同步历史](SyncPage.qml) 将远端发布失败、本地回执未确认或取消显示为整轮未完成，业务数据组的计数仍按报告原样显示。
+
 表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
