@@ -31,6 +31,27 @@ hvigorw --mode module -p module=entry@default -p product=default -p buildMode=de
 
 普通 `default` 包不含 DLP 防窥。具备签名权限时，使用 `hvigorw --mode project -p product=acl -p buildMode=debug assembleApp --no-daemon` 构建包含 HAP 与 `privacy_acl` HSP 的完整受限包；单独的 entry HAP 不能替代它。签名及系统 API 边界见 [AGENTS.md](AGENTS.md) 和 [平台能力矩阵](entry/src/main/ets/platform/API_MATRIX.md)。
 
+## 真机无线安装
+
+1. 电脑和手机连到同一 Wi-Fi。手机打开「设置 → 系统 → 开发者选项 → 无线调试」，记下页面当前显示的 **IP 地址和端口**。Pocket 2 一次实测为 `192.168.43.19:46857`；重新打开无线调试或切换网络后，以手机页面为准。`8710` 是电脑端 HDC 服务的默认端口。
+2. 用当前地址主动连接；`hdc list targets` 只列出已知目标。首次连接时在手机上确认授权。
+
+```bash
+target='<手机当前的 IP:端口>'
+hap='/实际路径/entry-default-signed.hap'
+hdc tconn "$target"
+hdc list targets -v
+hdc -t "$target" shell param get const.product.model
+```
+
+3. 核对目标显示 `Connected` 且型号与预期一致，再安装。调试签名的 HAP 要选用包含此设备的 Profile。
+
+```bash
+hdc -t "$target" install -r "$hap"
+```
+
+`-r` 用于保留应用数据的覆盖安装。等到 HDC 明确返回安装成功再报告完成；签名或版本冲突时，保留已安装版本并报告错误，别自动卸载。参见[华为 HDC 文档](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/hdc/)。
+
 ## AppGallery Connect 邀请测试
 
 送审上传已签名的 release APP；HAP 用于本地安装。自动送审走 [GitHub Actions 工作流](../../.github/workflows/harmony_test_publish.yml)，在 `main` 上符合路径过滤的鸿蒙或共享内核变更时触发，也可手动触发；纯 Android / Qt 改动不会触发。
