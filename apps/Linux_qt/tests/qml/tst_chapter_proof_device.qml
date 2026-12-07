@@ -178,6 +178,16 @@ Item {
             return null
         }
 
+        function test_source_appears_before_device_branch() {
+            dialog.openForChapter("ordinary", "")
+            tryVerify(() => dialog.opened)
+            const source = findByText(dialog.contentItem, dialog.currentFrameMetadata())
+            const branch = findByText(dialog.contentItem, "设备分支")
+            verify(source && branch)
+            verify(source.mapToItem(dialog.contentItem, 0, source.height).y
+                   <= branch.mapToItem(dialog.contentItem, 0, 0).y)
+        }
+
         function test_displays_actual_branch_and_does_not_stick_on_reopen() {
             dialog.openForChapter("ordinary", "")
             tryVerify(() => dialog.opened)
