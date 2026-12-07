@@ -898,6 +898,11 @@ export struct WritingScreen {
       }
     }
 
+    // 匹配的接续只恢复一次；尚未收到源正文或正文定位仍未完成时保留待处理状态。
+    if (canRestoreEditorState && this.continuationParams === params &&
+      !(params.searchField === 'body' && params.searchByteStart !== undefined && params.searchByteEnd !== undefined)) {
+      this.continuationParams = null
+    }
     this.updateContinuationState()
   }
 
@@ -1423,9 +1428,11 @@ export struct WritingScreen {
   }
 
   async loadSettings() {
+    // A newer persisted settings publication can arrive while opening the chapter.
+    const settingsBeforeLoad = this.settings
     try {
       const result = await this.bridge.getLocalSettings()
-      if (result.success && result.data) {
+      if (result.success && result.data && this.settings === settingsBeforeLoad) {
         this.applyPublishedSettings(result.data)
       }
     } catch (err) {

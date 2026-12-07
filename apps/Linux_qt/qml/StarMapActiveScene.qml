@@ -312,13 +312,20 @@ Item {
         // 已被替换，不能再把旧草稿写进新图。显式结束会话，不留悬挂输入层。
         finishActiveNodeEdit()
         // 新图数据/模型/排版放到下一轮事件循环，切换画布的过渡帧不阻塞。
-        Qt.callLater(reloadActiveGraph)
+        pendingGraphReload.start()
     }
     onScenePathKeyChanged: {
         graphController.pathKey = scene.scenePathKey
         // 同一个子图也可以从另一个入口进入，图 ID 不变但命中缓存已换键。
-        Qt.callLater(reloadActiveGraph)
+        pendingGraphReload.start()
     }
+    // 同一轮的图 ID 和路径变化只刷新一次；Loader 卸载时取消本 Scene 的待刷新。
+    Timer {
+        id: pendingGraphReload
+        interval: 0
+        onTriggered: scene.reloadActiveGraph()
+    }
+
     property double _sceneCreatedAtMs: Date.now()
     Component.onCompleted: {
         // 保证测量器先就位，首帧加载就按真实排版建图级快照。
@@ -326,14 +333,21 @@ Item {
         reloadActiveGraph()
         // 异步 Loader 可能在子对象完成前让出事件循环。等预览信号接线
         // 完成后再首次发请求，避免快回包丢失、入口永久停在“预览尚未就绪”。
-        Qt.callLater(function() {
-            scene.previewSignalsReady = true
-            scene.syncPreviewTargets(false)
-        })
+        initialPreviewSync.start()
         console.debug("[starmap-perf] scene=" + starmapId
                       + " createMs=" + (Date.now() - _sceneCreatedAtMs)
                       + " graphLoadMs=" + graphController.lastGraphLoadMs
                       + " modelBuildMs=" + graphController.lastModelBuildMs)
+    }
+
+    // The outgoing Loader can discard this scene before the next event turn.
+    Timer {
+        id: initialPreviewSync
+        interval: 0
+        onTriggered: {
+            scene.previewSignalsReady = true
+            scene.syncPreviewTargets(false)
+        }
     }
 
     readonly property bool ready: starmapId !== ""

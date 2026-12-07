@@ -46,6 +46,8 @@ Rectangle {
     // 首次轮询只建立偏移基线（页面打开时已主动请求快照），之后有事件才刷新。
     property double _workspaceEventOffset: 0
     property bool _workspaceEventBaselineReady: false
+    property bool _componentReady: false
+    readonly property bool visibleWhenReady: _componentReady && visible
     color: Kirigami.Theme.backgroundColor
 
     // ── Explorer 请求簿记：同一时刻只允许一个在途请求，用递增 requestId 丢弃迟到结果 ──
@@ -69,9 +71,19 @@ Rectangle {
 
     // ── 派生数据：字段缺失时退化为空，渲染层再决定显示 "—" ──
     readonly property var lifetime: explorer && explorer.lifetime ? explorer.lifetime : null
-    readonly property var selected: explorer && explorer.selected ? explorer.selected : null
+    // 总览可以保留最近快照，展开详情只消费自身时段的数据。
+    readonly property var selected: {
+        const snapshot = explorer ? explorer.selected : null
+        const preset = detailPreset()
+        if (!snapshot || snapshot.preset !== preset)
+            return null
+        if (preset === "custom" && (!snapshot.range
+                || snapshot.range.startDate !== startDate || snapshot.range.endDate !== endDate))
+            return null
+        return snapshot
+    }
     readonly property var selectedRecords: selected ? selected.records : null
-    readonly property var contributions: explorer && explorer.contributions ? explorer.contributions : null
+    readonly property var contributions: selected && explorer.contributions ? explorer.contributions : null
     // 逐日 actor 明细（#1014）：只从 Core 的 contributions.dayActors 搬运，
     // 端侧不按区间总量拆日；旧快照没有该字段时为空数组。
     readonly property var contributionDays: contributions && contributions.dayActors ? contributions.dayActors : []
@@ -261,10 +273,10 @@ Rectangle {
         root.requestStats()
     }
 
-    Component.onCompleted: {
-        requestStats()
-    }
-    onVisibleChanged: if (visible) {
+    // Wait for construction and visibility once; the hidden writing drawer
+    // must not queue a full-workspace query before the user actually shows it.
+    Component.onCompleted: _componentReady = true
+    onVisibleWhenReadyChanged: if (visibleWhenReady) {
         _workspaceEventBaselineReady = false
         requestStats()
     }
@@ -294,7 +306,7 @@ Rectangle {
 
         function onWriting_stats_explorer_failed(requestId, message) {
             if (requestId !== root.activeRequestId) return
-            // 保留旧快照数字，只提示本次读取失败；不清空 explorer 冒充 0。
+            // 保留旧总览和同范围的详情，别把上个范围的数字当成本次结果。
             root.statsError = String(message || qsTr("统计数据读取失败"))
         }
     }

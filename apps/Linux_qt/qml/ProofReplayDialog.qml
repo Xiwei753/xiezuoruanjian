@@ -14,11 +14,15 @@ Dialog {
     id: root
 
     property var editorBackendRef: null
+    property var settingsBackendRef: null
+    property var syncBackendRef: null
+    property var deviceAliases: ({})
     property string chapterId: ""
     property string deviceId: ""
     property string selectedDeviceId: ""
     property var dt: null
     property var frame: null
+    property bool hasNoProofRecords: false
     property int currentPosition: 0
     property int totalEvents: 0
     property real currentTimestamp: 0
@@ -41,12 +45,92 @@ Dialog {
                 Math.round(delta / Math.max(0.5, playbackSpeed))))
     }
 
-    function loadFrame(position) {
+    function deviceKind(branch) {
+        let platform = ""
+        switch (branch.platform) {
+        case "desktop": platform = "Linux"; break
+        case "windows": platform = "Windows"; break
+        case "harmony": platform = qsTr("鸿蒙"); break
+        case "android": platform = "Android"; break
+        case "apple": platform = qsTr("苹果"); break
+        }
+
+        let kind = ""
+        switch (branch.deviceClass) {
+        case "phone": kind = qsTr("手机"); break
+        case "tablet": kind = qsTr("平板"); break
+        case "desktop": kind = qsTr("电脑"); break
+        }
+        if (!kind)
+            return platform || qsTr("设备")
+        if (!platform)
+            return kind
+        return branch.platform === "harmony" || branch.platform === "apple"
+                ? qsTr("%1%2").arg(platform).arg(kind)
+                : qsTr("%1 %2").arg(platform).arg(kind)
+    }
+
+    function deviceAlias(id) {
+        return Object.prototype.hasOwnProperty.call(deviceAliases, id) ? deviceAliases[id] : ""
+    }
+
+    function branchOptions() {
+        if (!frame)
+            return []
+        const branches = (frame.branches || []).slice()
+        // 只有检查点的分支仍可命名，但不要把它冒充为事件分支选项。
+        const displayed = branches.some(branch => branch.deviceId === frame.deviceId)
+                ? branches : branches.concat({deviceId: frame.deviceId})
+        const names = displayed.map(branch => deviceAlias(branch.deviceId) || deviceKind(branch))
+        return displayed.map((branch, index) => {
+            const name = names[index]
+            const duplicate = names.some((other, j) => j !== index && other === name)
+            let label = name
+            if (duplicate || name === qsTr("设备")) {
+                // 仅在需要时展示短后缀；同类设备后缀偶然相同时延长到能区分。
+                let length = 6
+                while (length < branch.deviceId.length && displayed.some((candidate, j) =>
+                            j !== index && names[j] === name
+                            && candidate.deviceId.slice(-length) === branch.deviceId.slice(-length)))
+                    length++
+                label = qsTr("%1 · %2").arg(name).arg(branch.deviceId.slice(-length))
+            }
+            return {deviceId: branch.deviceId, label: label}
+        })
+    }
+
+    function editSource(source) {
+        switch (source) {
+        case "human_typed": return qsTr("键盘输入")
+        case "pasted": return qsTr("粘贴")
+        case "deleted": return qsTr("删除")
+        case "ai_inserted": return qsTr("AI 插入")
+        case "sync_remote": return qsTr("远程同步")
+        default: return qsTr("未知")
+        }
+    }
+
+    function currentFrameMetadata() {
+        if (!frame)
+            return ""
+        const stamp = currentTimestamp > 0
+                ? Qt.formatDateTime(new Date(currentTimestamp), "yyyy-MM-dd HH:mm:ss.zzz tt") : ""
+        if (frame.eventId) {
+            const source = editSource(frame.source)
+            return stamp ? qsTr("来源：%1 · 发生时间 %2").arg(source).arg(stamp)
+                         : qsTr("来源：%1 · 事件时间未知").arg(source)
+        }
+        if (stamp)
+            return qsTr("正文检查点 · 记录时间 %1").arg(stamp)
+        return qsTr("起始正文")
+    }
+
+    function loadFrame(position, requestedDeviceId) {
         if (!editorBackendRef || !editorBackendRef.replay_chapter_proof_object || !chapterId)
             return false
         var request = {
             "chapterId": chapterId,
-            "deviceId": selectedDeviceId
+            "deviceId": requestedDeviceId === undefined ? selectedDeviceId : requestedDeviceId
         }
         if (position !== null && position !== undefined && position >= 0)
             request.targetIndex = position
@@ -56,11 +140,21 @@ Dialog {
         } catch (error) {
             // 后端未返回一帧，统一暂停并保留上一帧。
         }
+        if (next && next.noProofRecords === true && !request.deviceId && !frame) {
+            hasNoProofRecords = true
+            playing = false
+            errorLabel.text = ""
+            return true
+        }
+        hasNoProofRecords = false
         if (!next || next.valid === undefined || typeof next.position !== "number") {
             playing = false
             errorLabel.text = qsTr("无法读取回放数据")
             return false
         }
+        // 后续定位与导出沿用实际成功读取的设备，而不是尚未成功的选择。
+        selectedDeviceId = String(next.deviceId || request.deviceId)
+        deviceAliases = next.deviceAliases || ({})
         frame = next
         totalEvents = Number(next.totalEvents || 0)
         currentPosition = Number(next.position || 0)
@@ -72,13 +166,21 @@ Dialog {
         return true
     }
 
+    function refreshDeviceAliases() {
+        const json = settingsBackendRef ? settingsBackendRef.proof_device_aliases_json() : ""
+        if (json)
+            deviceAliases = JSON.parse(json)
+    }
+
     function openForChapter(chapter, device) {
         chapterId = String(chapter || "")
         deviceId = String(device || "")
         selectedDeviceId = deviceId
+        deviceAliases = ({})
         playing = false
         exportJson = ""
         frame = null
+        hasNoProofRecords = false
         totalEvents = 0
         currentPosition = 0
         loadFrame(null)
@@ -106,6 +208,12 @@ Dialog {
 
     onClosed: playing = false
 
+    Connections {
+        target: root.syncBackendRef
+        enabled: root.visible
+        function onSync_action_completed() { root.refreshDeviceAliases() }
+    }
+
     Timer {
         interval: root.playbackInterval
         repeat: true
@@ -127,6 +235,7 @@ Dialog {
         spacing: 10
 
         RowLayout {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             spacing: 8
 
@@ -148,9 +257,8 @@ Dialog {
             Label {
                 Layout.fillWidth: true
                 text: root.frame
-                      ? qsTr("事件 %1 / %2 · 来源 %3")
+                      ? qsTr("事件 %1 / %2")
                             .arg(root.currentPosition).arg(root.totalEvents)
-                            .arg(String(root.frame.source || ""))
                       : qsTr("无事件")
                 elide: Text.ElideRight
             }
@@ -167,6 +275,7 @@ Dialog {
         }
 
         Slider {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             from: 0
             to: Math.max(1, root.totalEvents)
@@ -180,34 +289,70 @@ Dialog {
         }
 
         RowLayout {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             Label { text: qsTr("设备分支"); font.pixelSize: 12 }
             ComboBox {
+                id: deviceBox
                 Layout.fillWidth: true
-                // Core 可优先选本机或仅有检查点的设备，不一定是列表第一项。
-                currentIndex: model.indexOf(displayText)
-                displayText: root.frame ? String(root.frame.deviceId || "") : ""
-                model: root.frame && root.frame.branches
-                       ? root.frame.branches.map(function(branch) {
-                             return String(branch.deviceId || "")
-                         })
-                       : []
+                readonly property var branchLabels: root.branchOptions()
+                textRole: "label"
+                contentItem: Label {
+                    text: deviceBox.displayText
+                    textFormat: Text.PlainText
+                    font: deviceBox.font
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                }
+                delegate: ItemDelegate {
+                    id: branchDelegate
+                    required property int index
+                    required property string label
+                    width: ListView.view.width
+                    highlighted: deviceBox.highlightedIndex === index
+                    contentItem: Label {
+                        text: branchDelegate.label
+                        textFormat: Text.PlainText
+                        font: deviceBox.font
+                        elide: Text.ElideRight
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+                model: root.frame ? branchLabels.slice(0, (root.frame.branches || []).length) : []
+                // Core 可选中仅有检查点的设备，不一定在事件分支列表。
+                currentIndex: indexForSelectedDevice()
+                displayText: {
+                    const row = branchLabels.find(branch => branch.deviceId === root.selectedDeviceId)
+                    return row ? row.label : ""
+                }
+                function indexForSelectedDevice() {
+                    return model.findIndex(branch => branch.deviceId === root.selectedDeviceId)
+                }
                 onActivated: {
-                    root.selectedDeviceId = String(model[currentIndex] || "")
                     root.playing = false
-                    root.loadFrame(null)
+                    root.loadFrame(null, model[currentIndex].deviceId)
+                    currentIndex = Qt.binding(indexForSelectedDevice)
+                }
+            }
+            Button {
+                text: qsTr("设备名称")
+                visible: !!root.settingsBackendRef
+                enabled: !!root.frame && root.selectedDeviceId.length > 0
+                onClicked: {
+                    root.playing = false
+                    aliasInput.text = root.deviceAlias(root.selectedDeviceId)
+                    aliasDialog.open()
                 }
             }
         }
 
         RowLayout {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             Label {
                 Layout.fillWidth: true
-                text: root.currentTimestamp > 0
-                      ? qsTr("发生时间 %1").arg(Qt.formatDateTime(
-                            new Date(root.currentTimestamp), "yyyy-MM-dd HH:mm:ss"))
-                      : qsTr("事件时间未知")
+                text: root.currentFrameMetadata()
+                wrapMode: Text.Wrap
                 font.pixelSize: 12
             }
             Label {
@@ -217,7 +362,17 @@ Dialog {
             }
         }
 
+        Label {
+            visible: root.hasNoProofRecords
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            text: qsTr("暂无已保存的回放记录")
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+
         ScrollView {
+            visible: !root.hasNoProofRecords
             Layout.fillWidth: true
             Layout.fillHeight: true
             TextArea {
@@ -241,6 +396,7 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             Label {
+                visible: !root.hasNoProofRecords
                 Layout.fillWidth: true
                 text: root.frame && root.frame.valid
                       ? qsTr("哈希链校验通过")
@@ -249,7 +405,8 @@ Dialog {
             }
             Button {
                 text: qsTr("导出证明包")
-                enabled: !!root.editorBackendRef && root.chapterId.length > 0
+                visible: !root.hasNoProofRecords
+                enabled: !root.hasNoProofRecords && !!root.editorBackendRef && root.chapterId.length > 0
                 onClicked: {
                     var exported = JSON.parse(root.editorBackendRef.export_chapter_proof_object(
                                 root.chapterId, root.selectedDeviceId))
@@ -262,10 +419,65 @@ Dialog {
                     exportDialog.open()
                 }
             }
+            Item {
+                visible: root.hasNoProofRecords
+                Layout.fillWidth: true
+            }
             Button {
                 text: qsTr("关闭")
                 onClicked: root.close()
             }
+        }
+    }
+
+    Dialog {
+        id: aliasDialog
+        objectName: "proofDeviceAliasDialog"
+        title: qsTr("设备名称")
+        modal: true
+        width: 400
+        anchors.centerIn: parent
+        onOpened: aliasInput.forceActiveFocus()
+
+        contentItem: ColumnLayout {
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("设备名称会随工作区同步。留空恢复默认名称。")
+                wrapMode: Text.Wrap
+            }
+            TextField {
+                id: aliasInput
+                Layout.fillWidth: true
+                placeholderText: qsTr("输入设备名称")
+                onAccepted: aliasDialog.saveAlias()
+            }
+            Label {
+                id: aliasError
+                text: ""
+                color: "#c0392b"
+                visible: text.length > 0
+            }
+        }
+        function saveAlias() {
+            if (!root.settingsBackendRef.set_proof_device_alias(root.selectedDeviceId, aliasInput.text.trim())) {
+                aliasError.text = qsTr("无法保存设备名称")
+                return
+            }
+            root.refreshDeviceAliases()
+            close()
+        }
+        onClosed: aliasError.text = ""
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("保存")
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: aliasDialog.saveAlias()
+            }
+            Button {
+                text: qsTr("取消")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            onRejected: aliasDialog.close()
         }
     }
 

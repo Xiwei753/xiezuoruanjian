@@ -126,6 +126,10 @@ pub(crate) fn classify_content_path(raw_path: &str) -> ContentClass {
         return ContentClass::GeneratedCache;
     }
 
+    if crate::settings::proof_device_aliases::is_record_path(&path) {
+        return ContentClass::Metadata;
+    }
+
     // Metadata JSON files
     if path.ends_with(".json") {
         let filename = path.rsplit('/').next().unwrap_or(&path);

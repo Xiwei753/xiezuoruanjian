@@ -12,12 +12,12 @@
 //   2. 反例（#5997254152 第 2 项）：barrier=2，seq1/2 处理完后 seq3 仍在 pending/in-flight，
 //      flushThrough(2) 必须已经 resolve，不能等 seq3 写完。
 //   3. flushThrough 会等到 barrier 真正完成，不是提前返回。
-//   4. 失败按 seq 记账：Core 返回 success=false 时 flushThrough(barrier) 返回 false，
+//   4. 失败按 seq 记账：重试仍失败时 flushThrough(barrier) 返回 false，
 //      且不影响更早的 barrier。
 //   5. 空队列 + barrier=0 直接干净返回（队列薄壳负责挡掉纯光标移动/空 chapterId，
 //      调度层这一层只保证「无事可等」不死等）。
 //
-// 运行：node --experimental-strip-types editor_stats_queue.test.mjs
+// 运行：node --experimental-strip-types editor_stats_drain.test.mjs
 
 import { strict as assert } from 'node:assert'
 import { SerialStatsDrain } from '../stats_drain_loop.ts'
@@ -39,13 +39,10 @@ function makeBridge(opts = {}) {
     async recordEditorChangeStats(input) {
       state.inFlight++
       state.maxInFlight = Math.max(state.maxInFlight, state.inFlight)
-      // 用入参里的一个可辨识字段当 seq 代理：测试都往同一个 chapterId 塞，
-      // 所以这里按调用次序编号。
-      const idx = state.calls.length + 1
       state.calls.push(input)
       try {
         if (perCallMs > 0) await sleep(perCallMs)
-        return { success: !failSeqs.has(idx), data: true }
+        return { success: !failSeqs.has(input.seq), data: true }
       } finally {
         state.inFlight--
       }
@@ -128,8 +125,9 @@ await test('flushThrough 会等到 barrier 真正完成，不是提前返回', a
 })
 
 await test('失败按 seq 记账：flushThrough 返回 false，且不影响更早的 barrier', async () => {
-  // 第 2 次调用失败
-  const bridge = makeBridge({ failSeqs: new Set([2]) })
+  // 同一条记录的重试也持续失败，直到模拟写入恢复。
+  const failSeqs = new Set([2])
+  const bridge = makeBridge({ failSeqs })
   const q = makeDrain(bridge)
   enqueueTyping(q)
   const barrier1 = q.currentSeq() // = 1
@@ -138,9 +136,12 @@ await test('失败按 seq 记账：flushThrough 返回 false，且不影响更�
 
   assert.equal(await q.flushThrough(barrier1), true, 'seq1 干净')
   assert.equal(await q.flushThrough(barrier2), false, 'seq2 失败，barrier2 不干净')
-  // 再 flush 一次，失败不能被抹掉
+  const failedItem = bridge.state.calls[1]
   assert.equal(await q.flushThrough(barrier2), false, '失败不能被后来的 flush 抹掉')
   assert.equal(await q.flushThrough(barrier1), true, '更早的 barrier 不受更晚失败影响')
+  failSeqs.delete(2)
+  assert.equal(await q.flushThrough(barrier2), true, '写入恢复后可以清除失败记录')
+  assert.ok(bridge.state.calls.slice(1).every((item) => item === failedItem), '所有重试必须发送原始入队对象')
 })
 
 await test('纯光标移动与空 chapterId 不入队', async () => {

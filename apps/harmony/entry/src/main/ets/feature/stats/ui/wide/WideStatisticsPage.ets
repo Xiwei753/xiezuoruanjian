@@ -52,6 +52,7 @@ export struct WideStatisticsPage {
   @Prop explorer: WritingStatsExplorer = EMPTY_STATS_EXPLORER
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   @Prop expandedPanel: string = STATS_PANEL_NONE
+  @Prop selectionMatches: boolean = false
   @Prop isLoading: boolean = false
   @Prop errorMessage: string = ''
   @Prop heatmap: WritingStatsHeatmap | null = null
@@ -102,8 +103,10 @@ export struct WideStatisticsPage {
             .width('100%')
             .justifyContent(FlexAlign.Center)
 
-            ContributionStatsSection({ stats: this.explorer.contributions ?? null })
-            StarMapStatsSection({ stats: this.explorer.starMap })
+            if (this.selectionMatches) {
+              ContributionStatsSection({ stats: this.explorer.contributions ?? null })
+              StarMapStatsSection({ stats: this.explorer.starMap })
+            }
 
             if (this.expandedPanel === STATS_PANEL_LIFETIME) {
               // 生涯展开态没有四卡区，陪伴条直接跟在展开框后，但留白比普通段间距大。
@@ -115,6 +118,7 @@ export struct WideStatisticsPage {
                 WidePeriodExpanded({
                   selectedPeriod: this.selectedPeriod,
                   selected: this.explorer.selected,
+                  selectionMatches: this.selectionMatches,
                   historyScope: this.explorer.historyScope,
                   isLoading: this.isLoading,
                   periodHeatmapDays: this.periodHeatmapDays,

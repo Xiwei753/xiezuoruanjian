@@ -765,6 +765,10 @@
       "value": "本地有未提交变更，同步被阻止"
     },
     {
+      "name": "error_load_local_settings_failed",
+      "value": "无法读取本地设置"
+    },
+    {
       "name": "error_load_sync_config_failed",
       "value": "加载同步配置失败"
     },

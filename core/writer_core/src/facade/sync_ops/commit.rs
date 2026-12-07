@@ -1,4 +1,20 @@
+use std::path::Path;
+
+use crate::sync::content_class::{classify_content_path, ContentClass};
 use crate::sync::full_sync_utils::now_epoch_seconds;
+
+/// 从实际提交的工作区路径筛去同步清单、冲突对照材料等非搜索来源。
+fn is_search_source_path(path: &Path) -> bool {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let target_path = path
+        .strip_prefix("projects/")
+        .and_then(|rest| rest.split_once('/').map(|(_, relative)| relative))
+        .unwrap_or(&path);
+    matches!(
+        classify_content_path(target_path),
+        ContentClass::UserTextDocument | ContentClass::Metadata | ContentClass::StarMap
+    )
+}
 
 /// 本轮级别的阶段失败，需要和 target 结果一起进入持久终态。
 #[derive(Debug, Clone)]
@@ -19,16 +35,16 @@ impl crate::facade::WriterCore {
     /// - generation GC 失败传播
     /// - `cleanup_completed_deleted_targets`：清理 pending deleted
     /// - `FullSyncState` 持久化
-    /// - 成功且有本地对象提交时重建搜索索引
+    /// - 按已落盘的路径刷新搜索；部分冲突不阻断其它已落盘内容入索引
     ///
-    /// 返回本轮的聚合结果；`local_content_changed` 来自逐 target 提交实际
-    /// 记录的本地路径（包括删除），不受上传成功与否影响。
+    /// 返回本轮的聚合结果。`committed_paths` 来自逐目标已落盘的文件（包括删除），
+    /// 也可能包含同步引擎状态，与整体成功及远端发布结果独立。
     pub fn finalize_full_sync(
         &self,
         targets: Vec<crate::sync::types::TargetSyncResult>,
         round_phase_failure: Option<RoundPhaseFailure>,
         deletions_confirmed: bool,
-        local_content_changed: bool,
+        committed_paths: &[std::path::PathBuf],
     ) -> crate::sync::types::FullSyncResult {
         let mut result = crate::sync::full_sync::aggregate_full_sync_result(targets);
 
@@ -77,12 +93,12 @@ impl crate::facade::WriterCore {
             );
         }
 
-        if local_content_changed
+        let successful_commit = !committed_paths.is_empty()
             && matches!(
                 result.overall_status,
                 crate::sync::SyncStatus::Success | crate::sync::SyncStatus::LatestWinsApplied
-            )
-        {
+            );
+        if successful_commit || committed_paths.iter().any(|path| is_search_source_path(path)) {
             if let Err(e) = self.rebuild_search_index(None) {
                 log::warn!("Failed to rebuild search index after full sync: {e}");
             }

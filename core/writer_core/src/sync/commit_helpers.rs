@@ -858,6 +858,19 @@ fn source_body_updated_at(meta: &Chapter, body: &str, body_sha256: &str) -> Opti
         .then(|| meta.updated_at.clone())
 }
 
+/// Some legacy manifests record zero for an unknown occurrence time. Use the
+/// source timestamp only when the planner verified it against the incoming body.
+fn sync_body_occurred_at_ms(manifest_ms: i64, body_updated_at: Option<&str>) -> i64 {
+    if manifest_ms != 0 {
+        return manifest_ms;
+    }
+    body_updated_at
+        .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok())
+        .map(|time| time.timestamp_millis())
+        .filter(|time| *time > 0)
+        .unwrap_or(manifest_ms)
+}
+
 fn staged_body_updated_at(
     staging_root: &Path,
     meta_path: &Path,
@@ -1016,6 +1029,8 @@ fn plan_chapter_decisions(
                         })
                         .unwrap_or_default()
                 });
+                let occurred_at_ms =
+                    sync_body_occurred_at_ms(occurred_at_ms, body_updated_at.as_deref());
                 let meta_title = change.meta.as_ref().map(|meta| meta.title.clone());
                 let meta_order = change.meta.as_ref().map(|meta| meta.order);
                 let meta_note = change
@@ -1126,6 +1141,8 @@ fn plan_chapter_decisions(
                 let body_updated_at = Some(
                     source_body_updated_at(&meta_template, &body, &body_sha256).unwrap_or_default(),
                 );
+                let occurred_at_ms =
+                    sync_body_occurred_at_ms(occurred_at_ms, body_updated_at.as_deref());
                 if meta_template.object_generation.is_empty() {
                     // journal 会用模板 generation 作为本次创建的身份；这里先在
                     // 决定里固定，恢复时 after 版本才可复算。
@@ -2926,6 +2943,180 @@ pub(crate) fn apply_commit_recovery_pending_to_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_node_delete_after_open_uses_only_real_local_changes() {
+        use crate::starmap::{store::StarMapStore, types::StarMapPoint};
+        use crate::sync::provider::memory::MemoryProvider;
+        use crate::sync::types::{ManifestFileRecord, SyncManifest, SyncState, SyncTarget};
+
+        for moved in [false, true] {
+            let app = tempfile::tempdir().unwrap();
+            let root = app.path();
+            let owner = "sm_test";
+            let node_id = "n1";
+            let group = AppDataGroup::Starmap(owner.into());
+            let target = SyncTarget::app_data_group(group.clone());
+            let rel = crate::starmap::package_storage::node_rel_path(owner, node_id);
+            let rel_string = rel.to_str().unwrap();
+            let path = root.join(&rel);
+            let original = br#"{"instanceId":"n1","assetId":"shared-n1","position":{"x":1.0,"y":2.0},"createdAt":5,"updatedAt":6}"#;
+            crate::storage::atomic_write_bytes(&path, original).unwrap();
+            let mut state = SyncState::default();
+            state
+                .known_files
+                .insert(rel_string.into(), crate::sync::hash::content_md5(original));
+            crate::sync::SyncService::save_sync_state_for_target(root, &target, &state).unwrap();
+
+            let mut store = StarMapStore::new(root, owner);
+            store.ensure_object_loaded(node_id).unwrap();
+            if moved {
+                store.move_node_instance(node_id, StarMapPoint { x: 15.0, y: 2.0 }, None).unwrap();
+                store.flush_save_queue().unwrap();
+                let bytes = std::fs::read(&path).unwrap();
+                let instance: crate::starmap::types::StarMapNodeInstance =
+                    serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(instance.starmap_id, owner);
+                assert_eq!(instance.asset_id, "shared-n1");
+                assert_eq!(instance.position.x, 15.0);
+            }
+
+            let manifest = SyncManifest {
+                files: vec![ManifestFileRecord {
+                    path: rel_string.into(),
+                    content_hash: String::new(),
+                    updated_at_ms: 123,
+                    deleted_at_ms: Some(123),
+                    device_id: "test_remote".into(),
+                    op: "delete".into(),
+                    schema_version: 1,
+                }],
+            };
+            let provider = MemoryProvider::with_entries([(
+                target.remote_path(crate::sync::lww::SYNC_MANIFEST_PATH),
+                serde_json::to_vec(&manifest).unwrap(),
+            )]);
+            let run = StagingRun::create_for_app_group(root, root.to_owned(), group.clone()).unwrap();
+            let stage = crate::sync::staging::download::stage_remote_changes(
+                &provider, &target, root, &run.staging_root(),
+            ).unwrap();
+            assert!(stage.has_index);
+            let report = TargetSyncResult {
+                target_kind: "app".into(),
+                group_id: Some(group.id()),
+                project_id: None,
+                remote_prefix: target.remote_prefix,
+                failure_path: None,
+                failure_phase: None,
+                result: crate::sync::types::SyncResult::success(),
+            };
+            let guard = crate::storage::WorkspaceWriteLock::acquire(root).unwrap();
+            let result = commit_single_target_staging(&run, &report, "legacy-owner-test", &guard);
+            assert!(matches!(result.result, TargetCommitResult::Ok));
+            let conflicts = result.conflicts.unwrap_or_default();
+            if moved {
+                assert_eq!(conflicts.len(), 1);
+                assert_eq!(conflicts[0].kind, SyncConflictKind::RemoteDeleted);
+                assert!(path.exists());
+            } else {
+                assert!(conflicts.is_empty());
+                assert!(!path.exists());
+            }
+        }
+    }
+
+    #[test]
+    fn sync_legacy_zero_time_does_not_replace_known_or_unverified_times() {
+        assert_eq!(
+            sync_body_occurred_at_ms(12_345, Some("2025-05-06T00:30:00+08:00")),
+            12_345
+        );
+        assert_eq!(sync_body_occurred_at_ms(0, None), 0);
+        assert_eq!(sync_body_occurred_at_ms(0, Some("not a date")), 0);
+    }
+
+    #[test]
+    fn sync_legacy_zero_time_uses_verified_source_edit_time_in_replay() {
+        use crate::sync::provider::memory::MemoryProvider;
+        use crate::sync::types::{ManifestFileRecord, SyncManifest, SyncTarget};
+
+        let app = tempfile::tempdir().unwrap();
+        let projects = app.path().join("projects");
+        let project = projects.join("p1");
+        let chapter = crate::chapter::create_chapter(&project, "v1", "临时章节").unwrap();
+        let body = "远端正文";
+        let original = "2025-05-06T00:30:00+08:00";
+        let original_ms = chrono::DateTime::parse_from_rfc3339(original).unwrap().timestamp_millis();
+        let mut meta = chapter.clone();
+        meta.updated_at = original.into();
+        meta.content_sha256 = sha256_text(body);
+        meta.hash = crate::sync::hash::content_md5(body.as_bytes());
+
+        let body_rel = format!("volumes/v1/chapters/{}/chapter.md", chapter.id);
+        let meta_rel = format!("volumes/v1/chapters/{}/chapter.meta.json", chapter.id);
+        let mut state = crate::sync::SyncService::load_sync_state(&project).unwrap();
+        for path in [&body_rel, &meta_rel] {
+            state.known_files.insert(
+                path.clone(),
+                crate::sync::hash::content_md5(&std::fs::read(project.join(path)).unwrap()),
+            );
+        }
+        crate::sync::SyncService::save_sync_state(&project, &state).unwrap();
+        let bytes = [
+            (body_rel.clone(), body.as_bytes().to_vec()),
+            (meta_rel.clone(), serde_json::to_vec(&meta).unwrap()),
+        ];
+        let remote = SyncTarget::project("p1");
+        let manifest = SyncManifest {
+            files: bytes.iter().map(|(path, content)| ManifestFileRecord {
+                path: path.clone(),
+                content_hash: crate::sync::hash::content_md5(content),
+                updated_at_ms: 0,
+                deleted_at_ms: None,
+                device_id: if path == &body_rel { "body-device" } else { "meta-device" }.into(),
+                op: "upsert".into(),
+                schema_version: 1,
+            }).collect(),
+        };
+        let provider = MemoryProvider::with_entries(
+            bytes.into_iter().map(|(rel, content)| (remote.remote_path(&rel), content))
+                .chain(std::iter::once((
+                    remote.remote_path(crate::sync::lww::SYNC_MANIFEST_PATH),
+                    serde_json::to_vec(&manifest).unwrap(),
+                ))),
+        );
+        let run = StagingRun::create(app.path(), project.clone()).unwrap();
+        crate::sync::staging::download::stage_remote_changes(
+            &provider, &remote, &project, &run.staging_root(),
+        ).unwrap();
+        let target = TargetSyncResult {
+            target_kind: "project".into(), project_id: Some("p1".into()),
+            remote_prefix: remote.remote_prefix, group_id: None, failure_path: None,
+            failure_phase: None, result: crate::sync::types::SyncResult::success(),
+        };
+        let guard = crate::storage::WorkspaceWriteLock::acquire(app.path()).unwrap();
+        let commit = commit_single_target_staging(&run, &target, "timestamp-test", &guard);
+        assert!(matches!(commit.result, TargetCommitResult::Ok));
+        let saved: crate::chapter::Chapter =
+            serde_json::from_slice(&std::fs::read(project.join(meta_rel)).unwrap()).unwrap();
+        assert_eq!(saved.updated_at, original);
+        let receipt = commit.chapter_receipts.first().unwrap();
+        assert_eq!(receipt.source_device_id, "body-device");
+        let core = crate::facade::WriterCore::new(app.path(), &projects);
+        core.record_sync_content_change_at(
+            &receipt.key.project_id, &receipt.key.volume_id, &receipt.key.chapter_id,
+            receipt.before_text.as_deref(), receipt.after_text.as_deref(),
+            receipt.event_id.as_deref().unwrap(), &receipt.source_device_id, "",
+            receipt.occurred_at_ms,
+        ).unwrap();
+        let frame = core.get_stats_api().replay_chapter_proof(
+            &crate::writing_stats::replay::ProofReplayRequest {
+                chapter_id: chapter.id, ..Default::default()
+            },
+        ).unwrap();
+        assert_eq!(frame.text, body);
+        assert_eq!(frame.timestamp_ms, original_ms);
+    }
 
     #[test]
     fn sync_deletes_unchanged_chapter_but_preserves_edits_to_either_file() {

@@ -158,7 +158,7 @@ fn find_volume_containing_chapter(project_root: &Path, chapter_id: &str) -> Resu
 /// 获取最近编辑列表（优先从缓存读取，否则从磁盘加载）。
 ///
 /// 不管来源是磁盘还是进程缓存，都先对当前作品树重新规范化；
-/// 规范化结果和磁盘原始列表不同时，用 `atomic_write_string()` 把
+/// 规范化结果和所读列表不同时，用 `atomic_write_string()` 把
 /// `recent_edits.json` 真正改干净，避免下次启动旧 alias 又回来。
 pub fn get_recent_edits(app_data_root: &Path, projects_root: &Path) -> Result<Vec<RecentEdit>> {
     let mutex = RECENT_EDITS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -168,30 +168,30 @@ pub fn get_recent_edits(app_data_root: &Path, projects_root: &Path) -> Result<Ve
         projects_root: projects_root.to_path_buf(),
     };
 
-    if let Some(edits) = cache.get(&key) {
-        return Ok(edits.to_vec());
-    }
-
     let recent_path = app_data_root.join("recent_edits.json");
-    let raw: Vec<RecentEdit> = match fs::read_to_string(&recent_path) {
-        Ok(content) => serde_json::from_str(&content).map_err(|error| {
-            crate::error::Error::Other(format!(
-                "recent edits {} is corrupt: {error}",
-                recent_path.display()
-            ))
-        })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => {
-            return Err(crate::error::Error::Other(format!(
-                "failed to read recent edits {}: {error}",
-                recent_path.display()
-            )))
+    let raw: Vec<RecentEdit> = if let Some(edits) = cache.get(&key) {
+        edits.clone()
+    } else {
+        match fs::read_to_string(&recent_path) {
+            Ok(content) => serde_json::from_str(&content).map_err(|error| {
+                crate::error::Error::Other(format!(
+                    "recent edits {} is corrupt: {error}",
+                    recent_path.display()
+                ))
+            })?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => {
+                return Err(crate::error::Error::Other(format!(
+                    "failed to read recent edits {}: {error}",
+                    recent_path.display()
+                )))
+            }
         }
     };
 
     let edits = normalize_recent_edits(projects_root, raw.clone())?;
 
-    // 规范化结果与磁盘原始列表不同（含重复 alias、失效条目、未排序等）时，
+    // 规范化结果与所读列表不同（含重复 alias、失效条目、未排序等）时，
     // 用原子写把磁盘真正改干净，避免下次启动旧 alias 又回来。
     if edits != raw {
         let content = serde_json::to_string_pretty(&edits)?;

@@ -489,6 +489,8 @@ Rectangle {
     ProofReplayDialog {
         id: proofReplayDialog
         editorBackendRef: root.editorBackendRef
+        settingsBackendRef: root.settingsBackendRef
+        syncBackendRef: root.syncBackendRef
         dt: root.dt
     }
 
@@ -967,7 +969,7 @@ Rectangle {
 
     // Issue #982：从全局搜索结果定位到当前作品的章节正文。需要时先打开章节，
     // 再把 Core 给出的原始 UTF-8 字节范围交给编辑器选中、滚动并高亮。
-    function requestSearchReveal(pId, vId, cId, startByte, endByte) {
+    function requestSearchReveal(pId, vId, cId, startByte, endByte, selectText) {
         if (!pId || !vId || !cId) return false;
         if (editorController.projectId !== pId
                 || editorController.volumeId !== vId
@@ -980,6 +982,7 @@ Rectangle {
                 || editorController.isLoadingChapter) {
             return false;
         }
+        if (selectText === false) return true;
         // Issue #1047：搜索命中位置优先。取消章节书签的延迟滚动恢复，
         // 否则 settle 计时器会把视口拉回书签，覆盖搜索结果定位。
         editorViewport.cancelViewStateRestore();

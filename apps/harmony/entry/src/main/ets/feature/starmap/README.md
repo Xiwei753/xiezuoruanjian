@@ -1,6 +1,6 @@
 # 星图画布与节点编辑
 
-对象、引用、正文与路由的跨端契约见 [Core 星图](../../../../../../../../core/writer_core/src/starmap/README.md)。[StarMapScreen](ui/StarMapScreen.ets) 从 bridge 读取活动图，按根图及入口路径记录父镜头。相同目标可以从多个入口分别进入、退出；文档坐标随节点操作保存，平移和缩放留在视图内。
+对象、引用、正文与路由的跨端契约见 [Core 星图](../../../../../../../../core/writer_core/src/starmap/README.md)。[StarMapScreen](ui/StarMapScreen.ets) 从 bridge 读取活动图，按根图及入口路径记录父镜头。相同目标可以从多个入口分别进入、退出；文档坐标随节点操作保存，平移和缩放留在视图内。入口标题优先展示自定义标签，其次使用页面共享的目标星图标题，缺失时显示「子星图」。
 
 | 源码 | 输入、输出与寿命 |
 | --- | --- |
@@ -11,4 +11,4 @@
 
 双击或菜单进入 `openNodeEditDialog`。当前端用居中的 `ComponentContent` 对话框，输入交给 `TextInput/TextArea`。普通节点保存时仅发送变化字段，保留完整正文的换行和空白；引用节点仅编辑名称。保存失败时草稿和对话框保留，取消后释放。动画实例由该页面的 `UIContext.createAnimator` 创建，离页时取消。[UIContext API](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-apis-uicontext-uicontext/) · [SDK 矩阵](../../platform/API_MATRIX.md)
 
-[星图创作记录](ui/StarMapProofReplayPanel.ets) 直接绘制 Core 历史帧。跨图连线落在当前画布可见的第一个入口，桥接保留路径枚举里的原始 ID 字段。
+[星图创作记录](ui/StarMapProofReplayPanel.ets) 使用以当前图为根的 Core 混合时间线，显示每一步的设备类型和编辑来源，并自动绘制事件所在的历史画布。此操作不会切换实时画布。跨图连线落在当前画布可见的第一个入口，桥接保留路径枚举里的原始 ID 字段。

@@ -180,6 +180,12 @@ pub mod qobject {
         fn desktop_layout_json(self: &SettingsBackend) -> QString;
 
         #[qinvokable]
+        fn proof_device_aliases_json(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn set_proof_device_alias(self: &SettingsBackend, device_id: QString, alias: QString) -> bool;
+
+        #[qinvokable]
         fn set_desktop_pane_width(self: Pin<&mut SettingsBackend>, page_key: QString, side: QString, value: f64);
 
         #[qinvokable]
@@ -538,17 +544,8 @@ impl SettingsBackendRust {
         let part = part.to_string();
         let ok = self
             .with_app_mut(|app| {
-                let entry = app
-                    .current_desktop_layout
-                    .page_collapsed
-                    .entry(page_key)
-                    .or_default();
-                match part.as_str() {
-                    "left" => entry.left = collapsed,
-                    "right" => entry.right = collapsed,
-                    "topBar" => entry.top_bar = collapsed,
-                    _ => {}
-                }
+                app.current_desktop_layout
+                    .set_page_part_collapsed(&page_key, &part, collapsed);
             })
             .is_ok();
         if ok {
@@ -1071,6 +1068,29 @@ impl qobject::SettingsBackend {
         let result = self.as_mut().rust_mut().flush_pending_settings_save();
         self.as_mut().flush_pending();
         result
+    }
+
+    fn proof_device_aliases_json(&self) -> qobject::QString {
+        self.rust()
+            .with_app(|app| {
+                app.core_api()
+                    .and_then(|core| core.proof_device_aliases_json().ok())
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .into()
+    }
+
+    fn set_proof_device_alias(&self, device_id: qobject::QString, alias: qobject::QString) -> bool {
+        let device_id = String::from(&device_id);
+        let alias = String::from(&alias);
+        self.rust()
+            .with_app(|app| {
+                app.core_api()
+                    .is_some_and(|core| core.set_proof_device_alias(&device_id, &alias).is_ok())
+            })
+            .unwrap_or(false)
     }
 
     fn desktop_layout_json(&self) -> qobject::QString {

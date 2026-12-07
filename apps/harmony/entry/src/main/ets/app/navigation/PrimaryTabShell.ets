@@ -489,11 +489,13 @@ export struct PrimaryTabShell {
   // WideLayoutState，页面、设置浮层和接续恢复都只消费这一份模式。
   private handleShellAreaChange(area: Area): void {
     const widthVp: number = Number(area.width)
-    if (widthVp <= 0) {
+    if (!(widthVp > 0)) {
       return
     }
     getWideLayoutState().update(widthVp)
-    if (Math.abs(widthVp - this.shellWidthVp) >= 0.5) {
+    // 同侧的小变化继续忽略；跨断点时外壳必须与共享模式同步切换。
+    const modeChanged = resolveWideLayoutMode(widthVp) !== resolveWideLayoutMode(this.shellWidthVp)
+    if (modeChanged || Math.abs(widthVp - this.shellWidthVp) >= 0.5) {
       this.shellWidthVp = widthVp
     }
   }

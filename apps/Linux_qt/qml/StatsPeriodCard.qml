@@ -133,12 +133,13 @@ Kirigami.ShadowedRectangle {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
-            // Issue #960：按宽屏手稿放大字号层次（标题 / 总字数 / 速度 / 日均 / 日期）。
+            // 四处字号按网格像素定义；覆盖 Heading 默认的 pointSize，避免同时指定两种单位。
             Kirigami.Heading {
                 level: 4
                 Layout.fillWidth: true
                 text: root.title
                 color: Kirigami.Theme.disabledTextColor
+                font.pointSize: -1
                 font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.2)
                 elide: Text.ElideRight
             }
@@ -160,6 +161,7 @@ Kirigami.ShadowedRectangle {
             Layout.fillWidth: true
             text: root.formatNum(root.val(root.periodSummary, "totalHumanTypedChars")) + " " + qsTr("字")
             color: Kirigami.Theme.highlightColor
+            font.pointSize: -1
             font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.65)
             elide: Text.ElideRight
         }
@@ -171,6 +173,7 @@ Kirigami.ShadowedRectangle {
             Layout.fillWidth: true
             text: qsTr("实测 %1 字/时").arg(root.formatAveragePerHour(root.val(root.periodSummary, "averageCharsPerHour")))
             color: Kirigami.Theme.textColor
+            font.pointSize: -1
             font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.1)
             elide: Text.ElideRight
         }
@@ -182,6 +185,7 @@ Kirigami.ShadowedRectangle {
             Layout.fillWidth: true
             text: root.formatAverage(root.val(root.periodSummary, "averageCharsPerDay")) + " " + qsTr("字/天")
             color: Kirigami.Theme.textColor
+            font.pointSize: -1
             font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.1)
             elide: Text.ElideRight
         }

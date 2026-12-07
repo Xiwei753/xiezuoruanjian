@@ -20,7 +20,7 @@ use crate::writing_stats::proof::{
     text_digest_matches, text_sha256, ProofContinuityGap,
 };
 use crate::writing_stats::store::StatsStore;
-use crate::writing_stats::{EventSource, WritingActivitySegment, WritingInputEvent};
+use crate::writing_stats::{EventSource, Platform, WritingActivitySegment, WritingInputEvent};
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,11 +86,28 @@ pub struct ProofReplayFrame {
 #[serde(rename_all = "camelCase")]
 pub struct ProofDeviceBranch {
     pub device_id: String,
+    /// Read-only presentation metadata from the branch's latest known source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
+    /// Recorded device class; absence means the source record did not provide it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_class: Option<String>,
     pub event_count: usize,
     pub first_seq: u64,
     pub last_seq: u64,
     pub first_timestamp_ms: i64,
     pub last_timestamp_ms: i64,
+}
+
+fn branch_device_metadata(events: &[WritingInputEvent]) -> (Option<Platform>, Option<String>) {
+    let platform = events
+        .iter()
+        .rev()
+        .find_map(|event| (event.platform != Platform::Unknown).then_some(event.platform));
+    let device_class = events.iter().rev().find_map(|event| {
+        (!event.device_class.is_empty()).then(|| event.device_class.clone())
+    });
+    (platform, device_class)
 }
 
 /// Core 侧可离线校验的证明包。
@@ -181,8 +198,11 @@ impl ProofReplaySession {
                     .filter_map(|event| event.proof.as_ref().map(|proof| proof.seq))
                     .max()
                     .unwrap_or(0);
+                let (platform, device_class) = branch_device_metadata(events);
                 ProofDeviceBranch {
                     device_id: device_id.clone(),
+                    platform,
+                    device_class,
                     event_count: events.len(),
                     first_seq,
                     last_seq,
@@ -199,6 +219,7 @@ impl ProofReplaySession {
             Some(request.device_id.clone())
         };
         let mut candidates: Vec<String> = Vec::new();
+        let mut has_saved_checkpoint_or_gap = false;
         if let Some(device) = requested_device.as_ref() {
             candidates.push(device.clone());
         } else {
@@ -213,6 +234,7 @@ impl ProofReplaySession {
             for device in
                 checkpoint::list_proof_devices(store.app_data_root(), &request.chapter_id)?
             {
+                has_saved_checkpoint_or_gap = true;
                 if !candidates.iter().any(|value| value == &device) {
                     candidates.push(device);
                 }
@@ -238,6 +260,12 @@ impl ProofReplaySession {
             break;
         }
         let Some((device_id, events, checkpoints, gaps)) = selected else {
+            // A known on-disk artifact with no readable evidence is not absence.
+            if requested_device.is_none() && by_device.is_empty() && !has_saved_checkpoint_or_gap {
+                return Err(crate::Error::ProofReplayUnavailable {
+                    chapter_id: request.chapter_id.clone(),
+                });
+            }
             return Err(crate::Error::Other(format!(
                 "章节 {} 没有逐字编辑证明",
                 request.chapter_id
@@ -409,7 +437,7 @@ fn validate_full_chain(
     };
     if let Some(baseline) = checkpoints
         .iter()
-        .find(|checkpoint| checkpoint.seq == 0 && checkpoint_is_valid(checkpoint, events))
+        .find(|checkpoint| checkpoint.seq == 0 && validated_checkpoint_position(checkpoint, events).is_some())
     {
         state.text = baseline.text.clone();
         state.digest = ContentDigest::from_text(&baseline.text);
@@ -494,14 +522,15 @@ fn request_gap_baseline<'a>(
     request: &ProofReplayRequest,
     gap_baselines: &'a BTreeMap<u64, ProofCheckpoint>,
 ) -> Option<&'a ProofCheckpoint> {
+    // 与事件位置使用同一优先级，不能让次要的序号提前跨越缺口。
+    if request.target_index.is_some() {
+        return None;
+    }
     if let Some(target_seq) = request.target_seq {
         return gap_baselines
             .range(..=target_seq)
             .next_back()
             .map(|(_, value)| value);
-    }
-    if request.target_index.is_some() {
-        return None;
     }
     if let Some(target_time) = request.target_time_ms {
         return gap_baselines
@@ -572,29 +601,15 @@ fn initial_state(
                 continue;
             }
         }
-        if checkpoint_is_valid(checkpoint, events) {
-            chosen = Some(checkpoint.clone());
+        if let Some(position) = validated_checkpoint_position(checkpoint, events) {
+            chosen = Some((checkpoint, position));
             break;
         }
     }
 
     let mut state = match chosen {
-        Some(checkpoint) => {
-            let position = if checkpoint.seq == 0 {
-                // seq0 是记录起点之前的基线，不属于任何事件。
-                0
-            } else {
-                events
-                    .iter()
-                    .take_while(|event| {
-                        event
-                            .proof
-                            .as_ref()
-                            .is_some_and(|proof| proof.seq <= checkpoint.seq)
-                    })
-                    .count()
-            };
-            ReplayState {
+        Some((checkpoint, position)) => {
+            let mut state = ReplayState {
                 position,
                 seq: checkpoint.seq,
                 event_id: String::new(),
@@ -608,7 +623,15 @@ fn initial_state(
                 source: EventSource::Unknown,
                 checkpoint_seq: checkpoint.seq,
                 errors: Vec::new(),
+            };
+            // 检查点用于恢复正文；对应编辑事件仍是该帧的来源。
+            if position > 0 {
+                let event = &events[position - 1];
+                if let Some(proof) = &event.proof {
+                    apply_event_metadata(&mut state, event, proof);
+                }
             }
+            state
         }
         None => ReplayState {
             position: 0,
@@ -693,34 +716,32 @@ fn reset_at_gap_baseline(
     state.checkpoint_seq = gap_seq;
 }
 
-fn checkpoint_is_valid(checkpoint: &ProofCheckpoint, events: &[WritingInputEvent]) -> bool {
+/// 检查点为正文跳转索引；位置 0 是没有对应编辑事件的基线。
+fn validated_checkpoint_position(
+    checkpoint: &ProofCheckpoint,
+    events: &[WritingInputEvent],
+) -> Option<usize> {
     if checkpoint.text_sha256 != text_sha256(&checkpoint.text) {
-        return false;
+        return None;
     }
     if checkpoint.seq == 0 {
-        return checkpoint.content_hash == content_hash_of_text(&checkpoint.text)
-            && checkpoint.event_hash.is_empty();
+        return (checkpoint.content_hash == content_hash_of_text(&checkpoint.text)
+            && checkpoint.event_hash.is_empty())
+            .then_some(0);
     }
-    let Some(event) = events.iter().find(|event| {
-        event
-            .proof
-            .as_ref()
-            .is_some_and(|proof| proof.seq == checkpoint.seq)
-    }) else {
-        return false;
-    };
-    let Some(proof) = event.proof.as_ref() else {
-        return false;
-    };
+    let (index, proof) = events.iter().enumerate().find_map(|(index, event)| {
+        event.proof.as_ref().filter(|proof| proof.seq == checkpoint.seq).map(|proof| (index, proof))
+    })?;
     let checkpoint_digest = ContentDigest::from_text(&checkpoint.text);
-    proof.event_hash == checkpoint.event_hash
+    (proof.event_hash == checkpoint.event_hash
         && proof.after_content_hash == checkpoint.content_hash
         && (proof.after_text_sha256.is_empty()
             || text_digest_matches(
                 &proof.after_text_sha256,
                 &checkpoint.text,
                 &checkpoint_digest,
-            ))
+            )))
+        .then_some(index + 1)
 }
 
 fn apply_event(state: &mut ReplayState, event: &WritingInputEvent) {
@@ -797,10 +818,18 @@ fn apply_event(state: &mut ReplayState, event: &WritingInputEvent) {
         ));
     }
     state.seq = proof.seq;
-    state.event_id = event.event_id.clone();
-    state.timestamp_ms = event.timestamp_ms;
     state.expected_content_hash = proof.after_content_hash.clone();
     state.previous_event_hash = proof.event_hash.clone();
+    apply_event_metadata(state, event, proof);
+}
+
+fn apply_event_metadata(
+    state: &mut ReplayState,
+    event: &WritingInputEvent,
+    proof: &crate::writing_stats::proof::ProofEditPayload,
+) {
+    state.event_id.clone_from(&event.event_id);
+    state.timestamp_ms = event.timestamp_ms;
     state.selection_anchor = proof.new_selection.anchor.index.value() as u32;
     state.selection_head = proof.new_selection.head.index.value() as u32;
     state.source = event.source.clone();
@@ -874,4 +903,36 @@ pub fn export_chapter_proof(
         history_complete: continuity_gaps.is_empty(),
         continuity_gaps,
     })
+}
+
+
+#[cfg(test)]
+mod device_metadata_tests {
+    use super::*;
+
+    fn input(platform: Platform, device_class: &str) -> WritingInputEvent {
+        WritingInputEvent::new(
+            "device", platform, device_class, "work", "volume", "chapter",
+            EventSource::HumanTyped, 1, 0, 0, 0, 0, "session",
+        )
+    }
+
+    #[test]
+    fn playback_branch_uses_recorded_device_metadata_without_guessing_legacy_identity() {
+        assert_eq!(branch_device_metadata(&[input(Platform::Unknown, "")]), (None, None));
+        assert_eq!(
+            branch_device_metadata(&[
+                input(Platform::Harmony, "phone"),
+                input(Platform::Unknown, ""),
+            ]),
+            (Some(Platform::Harmony), Some("phone".into())),
+        );
+        assert_eq!(
+            branch_device_metadata(&[
+                input(Platform::Desktop, "desktop"),
+                input(Platform::Windows, "desktop"),
+            ]),
+            (Some(Platform::Windows), Some("desktop".into())),
+        );
+    }
 }

@@ -1,6 +1,240 @@
 use super::*;
 
+#[cfg(test)]
+mod replay_absence_tests {
+    use super::WriterCoreApi;
+
+    #[test]
+    fn replay_gap_seek_keeps_real_event_facts_and_index_precedence() {
+        use crate::writing_stats::EventSource;
+        use serde_json::{json, Value};
+
+        let dir = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let first_time = 1_746_462_600_000_i64;
+        let write = |before, after, event, time| {
+            api.core_write().record_sync_content_change_at(
+                "project", "volume", "gap-chapter", Some(before), Some(after),
+                event, "remote-source", "", time,
+            ).unwrap()
+        };
+        assert!(write("Imported text", "Before the gap", "before-gap", first_time));
+        let device = crate::settings::load_device_info(dir.path()).unwrap().device_id;
+        let gap = {
+            let core = api.core_write();
+            let stats = core.get_stats_api();
+            stats.seal_proof_continuity_gap(
+                "project", "volume", "gap-chapter", "missing-txn", "unrecoverable-event",
+                &["source".into(), "occurred_at_ms".into()], "files_committed", "New baseline",
+            ).unwrap();
+            stats.load_proof_continuity_gaps(&device, "gap-chapter").unwrap().remove(0)
+        };
+        let after_time = gap.recovered_at_ms + 1_000;
+        assert!(write("New baseline", "After the gap", "after-gap", after_time));
+
+        let frame = |mut seek: Value| -> Value {
+            seek["deviceId"] = json!(device);
+            seek["chapterId"] = json!("gap-chapter");
+            serde_json::from_str(&api.replay_chapter_proof_json(&seek.to_string()).unwrap()).unwrap()
+        };
+        let none = serde_json::to_value(EventSource::Unknown).unwrap();
+        let synced = serde_json::to_value(EventSource::SyncRemote).unwrap();
+        let imported = frame(json!({"targetIndex":0}));
+        assert_eq!(imported["text"], "Imported text");
+        assert_eq!(imported["eventId"], "");
+        assert_eq!(imported["source"], none);
+        let before = frame(json!({"targetIndex":1}));
+        assert_eq!(before["text"], "Before the gap");
+        assert_eq!(before["eventId"], "before-gap");
+        assert_eq!(before["source"], synced);
+        assert_eq!(before["timestampMs"], first_time);
+        assert_eq!(before["historyComplete"], false);
+        assert_eq!(before["valid"], true);
+
+        let sealed = frame(json!({"targetSeq":gap.baseline_seq}));
+        assert_eq!(sealed["text"], "New baseline");
+        assert_eq!(sealed["eventId"], "");
+        assert_eq!(sealed["source"], none);
+        assert_eq!(sealed["timestampMs"], gap.recovered_at_ms);
+        assert_eq!(sealed["selectionAnchor"], 0);
+        assert_eq!(sealed["historyComplete"], false);
+        assert_eq!(sealed["position"], 1);
+        assert_eq!(sealed["continuityGaps"][0]["recovered_at_ms"], gap.recovered_at_ms);
+        let sealed_time = frame(json!({"targetTimeMs":gap.recovered_at_ms}));
+        assert_eq!(sealed_time, sealed);
+
+        let after = frame(json!({"targetIndex":2}));
+        assert_eq!(after["text"], "After the gap");
+        assert_eq!(after["eventId"], "after-gap");
+        assert_eq!(after["source"], synced);
+        assert_eq!(after["timestampMs"], after_time);
+        assert_eq!(after["historyComplete"], false);
+        assert_eq!(after["valid"], true);
+        assert_eq!(frame(json!({"targetTimeMs":after_time})), after);
+
+        let indexed = frame(json!({"targetIndex":1,"targetSeq":gap.baseline_seq}));
+        assert_eq!(indexed, before, "index selector must not cross a later gap");
+    }
+
+    #[test]
+    fn chapter_checkpoint_seek_preserves_recorded_source_after_device_rename() {
+        use serde_json::{json, Value};
+        use crate::editor::{transaction::{EditorChange, EditorCursor, EditorSelection}, EditorTransactionCause, Utf8ByteOffset};
+        use crate::writing_stats::{checkpoint, proof, EventSource, Platform, WritingInputEvent};
+
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(a.path(), a.path().join("projects"));
+        let other = WriterCoreApi::new(b.path(), b.path().join("projects"));
+        let at_a = 1_746_462_600_000_i64;
+        let at_b = at_a + 25_000;
+        let device_a = crate::settings::ensure_device_info(a.path(), "", "", None).unwrap().device_id;
+        let mut typed = WritingInputEvent::with_identity(
+            "event-a".into(), at_a, &device_a, Platform::Desktop, "desktop",
+            "project", "volume", "chapter", EventSource::HumanTyped, 12, 0, 0, 0, 0, "test",
+        );
+        let selection = |anchor, head| EditorSelection {
+            anchor: EditorCursor::from_offset(Utf8ByteOffset::unchecked(anchor)),
+            head: EditorCursor::from_offset(Utf8ByteOffset::unchecked(head)),
+        };
+        typed.proof = Some(proof::ProofEditPayload {
+            format_version: proof::PROOF_FORMAT_VERSION,
+            seq: 0, session_id: "typed".into(), baseline_id: String::new(), starts_new_chain: false,
+            base_revision: 0, new_revision: 1, cause: EditorTransactionCause::Typing,
+            changes: vec![EditorChange::Insert { index: Utf8ByteOffset::unchecked(0), text: "Saved text A".into() }],
+            old_selection: selection(0, 0), new_selection: selection(3, 9),
+            before_content_hash: String::new(), after_content_hash: String::new(),
+            before_text_sha256: proof::content_digest_of_text(""),
+            after_text_sha256: proof::content_digest_of_text("Saved text A"),
+            prev_event_hash: String::new(), event_hash: String::new(),
+            sync_source_device_id: String::new(), parent_event_id: String::new(),
+        });
+        assert!(api.core_write().get_stats_api().record_proof_event(typed, Some("")).unwrap());
+        assert!(other.core_write().record_sync_content_change_at(
+            "project", "volume", "chapter", Some(""), Some("Saved text B"), "event-b", "remote-author", "", at_b,
+        ).unwrap());
+        let device_b = crate::settings::load_device_info(b.path()).unwrap().device_id;
+        assert_ne!(device_a, device_b);
+        let partition = std::path::Path::new("stats/events").join(&device_b);
+        let source = b.path().join(&partition);
+        for entry in walkdir::WalkDir::new(&source) {
+            let entry = entry.unwrap();
+            let destination = a.path().join(&partition).join(entry.path().strip_prefix(&source).unwrap());
+            if entry.file_type().is_dir() {
+                std::fs::create_dir_all(destination).unwrap();
+            } else {
+                std::fs::copy(entry.path(), destination).unwrap();
+            }
+        }
+
+        let frame = |reader: &WriterCoreApi, chapter, device: &str, index| -> Value {
+            let request = json!({"chapterId":chapter,"deviceId":device,"targetIndex":index});
+            serde_json::from_str(&reader.replay_chapter_proof_json(&request.to_string()).unwrap()).unwrap()
+        };
+        let plain_a = frame(&api, "chapter", &device_a, 1);
+        let plain_b = frame(&api, "chapter", &device_b, 1);
+        for (plain, device, time, id) in [
+            (&plain_a, &device_a, at_a, "event-a"),
+            (&plain_b, &device_b, at_b, "event-b"),
+        ] {
+            assert_eq!(plain["deviceId"].as_str(), Some(device.as_str()));
+            assert_eq!(plain["timestampMs"], time);
+            assert_eq!(plain["eventId"], id);
+            assert_eq!(plain["valid"], true);
+            assert!(plain.get("deviceAliases").is_none());
+        }
+        assert_eq!(plain_a["selectionAnchor"], 3);
+        assert_eq!(plain_a["selectionHead"], 9);
+
+        api.set_proof_device_alias(&device_a, "Old desk name").unwrap();
+        api.core_write().record_chapter_checkpoint(
+            "project", "volume", "chapter", "Saved text A", "save",
+        ).unwrap();
+        // This valid legacy checkpoint has a timestamp different from its matched event.
+        let b_events = other.core_write().get_stats_api().store().load_all_events().unwrap();
+        let b_proof = b_events.iter().find(|event| event.event_id == "event-b")
+            .unwrap().proof.as_ref().unwrap();
+        let b_checkpoint = checkpoint::ProofCheckpoint::new(
+            "chapter", &device_b, b_proof.seq, "old-save", at_b + 90_000, "Saved text B",
+            &b_proof.after_content_hash, &b_proof.event_hash, "save",
+        );
+        checkpoint::append_checkpoint(a.path(), &b_checkpoint).unwrap();
+        let baseline = checkpoint::ProofCheckpoint::new(
+            "baseline-only", &device_b, 0, "baseline", at_b, "Seed",
+            &proof::content_hash_of_text("Seed"), "", "baseline",
+        );
+        checkpoint::append_checkpoint(a.path(), &baseline).unwrap();
+
+        let api = WriterCoreApi::new(a.path(), a.path().join("projects"));
+        let old_name_frame = frame(&api, "chapter", &device_a, 1);
+        assert_eq!(old_name_frame["deviceAliases"], json!({(device_a.clone()): "Old desk name"}));
+        api.set_proof_device_alias(&device_a, "New desk name").unwrap();
+        for (device, plain) in [(&device_a, &plain_a), (&device_b, &plain_b)] {
+            let saved = frame(&api, "chapter", device, 1);
+            assert!(saved["checkpointSeq"].as_u64().unwrap() > 0);
+            assert_eq!(saved["deviceAliases"], json!({(device_a.clone()): "New desk name"}));
+            for key in ["deviceId", "eventId", "source", "timestampMs", "selectionAnchor", "selectionHead", "text"] {
+                assert_eq!(saved[key], plain[key], "checkpoint changed {key}");
+            }
+        }
+        let baseline_frame = frame(&api, "baseline-only", &device_b, 0);
+        assert_eq!(baseline_frame["timestampMs"], at_b);
+        assert_eq!(baseline_frame["eventId"], "");
+        assert!(baseline_frame.get("deviceAliases").is_none());
+    }
+
+    #[test]
+    fn replay_proof_absence_is_distinct_from_an_unknown_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let project = api.create_project("临时作品").unwrap();
+        let volume = api.create_volume(&project.id, "临时卷").unwrap();
+        let chapter = api.create_chapter(&project.id, &volume.id, "空白章").unwrap();
+        let request = serde_json::json!({"chapterId": chapter.id});
+        let response = api.replay_chapter_proof_json(&request.to_string()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&response).unwrap(),
+            serde_json::json!({"noProofRecords":true})
+        );
+        assert!(api
+            .replay_chapter_proof_json(
+                &serde_json::json!({"chapterId": chapter.id, "deviceId": "unknown-device"})
+                    .to_string()
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn replay_proof_absence_does_not_hide_corrupt_checkpoints() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let path = crate::writing_stats::checkpoint::checkpoint_path(
+            dir.path(), "test-device", "empty",
+        );
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "not a checkpoint\n").unwrap();
+        assert!(api.replay_chapter_proof_json(r#"{"chapterId":"empty"}"#).is_err());
+    }
+}
+
 impl WriterCoreApi {
+    /// Explicit display aliases; read from the workspace on each request so a
+    /// downloaded rename/reset is visible without reopening proof playback.
+    pub fn proof_device_aliases_json(&self) -> ApiResult<String> {
+        Self::json_string(&crate::settings::proof_device_aliases::load(&self.app_data_root)?)
+    }
+
+    pub fn set_proof_device_alias(&self, device_id: &str, alias: &str) -> ApiResult<()> {
+        let _lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        if let Some(path) =
+            crate::settings::proof_device_aliases::set(&self.app_data_root, device_id, alias)?
+        {
+            let change = crate::storage::workspace_git::WorkspaceChangeSet::new().add_upsert(path);
+            let _ = self.record_workspace_change_set_history(&change, "set_proof_device_alias");
+        }
+        Ok(())
+    }
+
     /// 按编辑事务上报写作统计。平台端透传编辑事实，source 分类由 Core 决定。
     ///
     /// `eventId` / `occurredAtMs` 由平台端为事务固定并原样重发；
@@ -50,11 +284,33 @@ impl WriterCoreApi {
         let request =
             serde_json::from_str::<crate::writing_stats::replay::ProofReplayRequest>(request_json)
                 .map_err(WriterError::from)?;
-        let value = self
+        let result = self
             .core_write()
-            .replay_chapter_proof(&request)
-            .map_err(WriterError::from)?;
-        Self::json_string(&value)
+            .get_stats_api()
+            .replay_chapter_proof(&request);
+        let value = match result {
+            Ok(frame) => frame,
+            Err(crate::Error::ProofReplayUnavailable { .. }) => {
+                return Ok(r#"{"noProofRecords":true}"#.to_owned());
+            }
+            Err(error) => return Err(WriterError::from(error)),
+        };
+        // Alias data is presentation only: never enter the replay cache or the
+        // exported proof package, and never make a valid replay unreadable.
+        let aliases = crate::settings::proof_device_aliases::load_selected(
+            &self.app_data_root,
+            std::iter::once(value.device_id.as_str())
+                .chain(value.branches.iter().map(|branch| branch.device_id.as_str())),
+        );
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Response {
+            #[serde(flatten)]
+            frame: crate::writing_stats::replay::ProofReplayFrame,
+            #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+            device_aliases: std::collections::BTreeMap<String, String>,
+        }
+        Self::json_string(&Response { frame: value, device_aliases: aliases })
     }
 
     /// 导出章节证明包。包内包含历史正文，平台 UI 必须先明确提示用户。
@@ -318,23 +574,23 @@ impl WriterCoreApi {
         custom_start: Option<&str>,
         custom_end: Option<&str>,
     ) -> ApiResult<crate::api::types::WritingStatsExplorerDto> {
-        let value = self
+        let (mut snapshot, history) = self
             .core_read()
-            .get_writing_stats_explorer(preset, custom_start, custom_end)
+            .get_stats_api()
+            .get_explorer_snapshot_with_history(preset, custom_start, custom_end)
             .map_err(Into::<WriterError>::into)?;
-        let mut snapshot: crate::api::types::WritingStatsExplorerDto =
-            serde_json::from_value(value).map_err(WriterError::from)?;
-        let range = snapshot.selected.range.clone();
-        snapshot.contributions = Some(self.get_contribution_stats(
+        let range = &snapshot.selected.range;
+        snapshot.contributions = Some(self.contribution_stats(
             &range.start_date,
             &range.end_date,
             None,
             None,
             None,
             None,
+            Some(&history),
         )?);
         snapshot.star_map =
-            Some(self.get_starmap_stats(&range.start_date, &range.end_date, None)?);
+            Some(self.starmap_stats(&range.start_date, &range.end_date, None, Some(&history))?);
         Ok(snapshot)
     }
 
@@ -381,6 +637,20 @@ impl WriterCoreApi {
         object_type: Option<&str>,
         device_id: Option<&str>,
     ) -> ApiResult<crate::api::types::ContributionStatsDto> {
+        self.contribution_stats(start_date, end_date, project_id, actor, object_type, device_id, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn contribution_stats(
+        &self,
+        start_date: &str,
+        end_date: &str,
+        project_id: Option<&str>,
+        actor: Option<&str>,
+        object_type: Option<&str>,
+        device_id: Option<&str>,
+        history: Option<&[crate::writing_stats::ContributionEvent]>,
+    ) -> ApiResult<crate::api::types::ContributionStatsDto> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let current_texts = if object_type.is_none_or(|value| value == "starmap_node") {
@@ -391,18 +661,15 @@ impl WriterCoreApi {
         let (aggregate, history_scope) = {
             let core = self.core_read();
             let stats = core.get_stats_api();
-            (
-                stats.get_contribution_stats(
-                    start_date,
-                    end_date,
-                    project_id,
-                    actor,
-                    object_type,
-                    device_id,
-                    &current_texts,
+            let aggregate = match history {
+                Some(events) => stats.contribution_stats_from_history(
+                    start_date, end_date, project_id, actor, object_type, device_id, &current_texts, events,
                 )?,
-                stats.history_scope(),
-            )
+                None => stats.get_contribution_stats(
+                    start_date, end_date, project_id, actor, object_type, device_id, &current_texts,
+                )?,
+            };
+            (aggregate, stats.history_scope())
         };
         Ok(contribution_stats_dto(
             &aggregate,
@@ -441,6 +708,16 @@ impl WriterCoreApi {
         end_date: &str,
         project_id: Option<&str>,
     ) -> ApiResult<crate::api::types::StarMapStatsSummaryDto> {
+        self.starmap_stats(start_date, end_date, project_id, None)
+    }
+
+    fn starmap_stats(
+        &self,
+        start_date: &str,
+        end_date: &str,
+        project_id: Option<&str>,
+        history: Option<&[crate::writing_stats::ContributionEvent]>,
+    ) -> ApiResult<crate::api::types::StarMapStatsSummaryDto> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let metas: Vec<crate::writing_stats::projection::StarMapStatsMeta> = self
@@ -456,16 +733,13 @@ impl WriterCoreApi {
         let (aggregate, history_scope) = {
             let core = self.core_read();
             let stats = core.get_stats_api();
-            (
-                stats.get_starmap_stats(
-                    start_date,
-                    end_date,
-                    project_id,
-                    &current_texts,
-                    &metas,
+            let aggregate = match history {
+                Some(events) => stats.starmap_stats_from_history(
+                    start_date, end_date, project_id, &current_texts, &metas, events,
                 )?,
-                stats.history_scope(),
-            )
+                None => stats.get_starmap_stats(start_date, end_date, project_id, &current_texts, &metas)?,
+            };
+            (aggregate, stats.history_scope())
         };
         Ok(starmap_stats_dto(
             &aggregate,

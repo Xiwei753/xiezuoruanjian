@@ -436,6 +436,10 @@ Dialog {
                     Layout.fillWidth: true
                     from: 0
                     to: Math.max(1, root.totalEvents)
+                    // History only has whole event positions, including with arrow keys.
+                    stepSize: 1
+                    snapMode: Slider.SnapAlways
+                    enabled: root.totalEvents > 0
                     value: root.position
                     onMoved: {
                         root.playing = false

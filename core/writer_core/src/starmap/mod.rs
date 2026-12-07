@@ -363,6 +363,9 @@ pub fn rename_starmap(
     new_title: &str,
 ) -> Result<StarMapMeta> {
     let mut meta = load_starmap_meta(app_data_root, starmap_id)?;
+    if meta.title == new_title {
+        return Ok(meta);
+    }
     meta.title = new_title.to_string();
     meta.updated_at = now_epoch();
     save_starmap_meta(app_data_root, &meta)?;

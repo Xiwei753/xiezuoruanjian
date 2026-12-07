@@ -41,6 +41,12 @@ export function isConflictRecoverySatisfied(result: ConflictRecoveryResult | nul
 
 // ── 单段最小文本差量（纯 UTF-16 坐标） ──
 
+function splitsSurrogatePair(text: string, offset: number): boolean {
+  const high = text.charCodeAt(offset - 1)
+  const low = text.charCodeAt(offset)
+  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff
+}
+
 /**
  * 单段最小差量：`base[start, end)` → `replacement`。
  *
@@ -60,11 +66,18 @@ export function computeTextDelta(base: string, text: string): TextDelta {
   while (start < maxPrefix && base.charCodeAt(start) === text.charCodeAt(start)) {
     start += 1
   }
+  if (splitsSurrogatePair(base, start) || splitsSurrogatePair(text, start)) {
+    start -= 1
+  }
   const maxSuffix: number = maxPrefix - start
   let suffix: number = 0
   while (suffix < maxSuffix &&
       base.charCodeAt(base.length - 1 - suffix) === text.charCodeAt(text.length - 1 - suffix)) {
     suffix += 1
+  }
+  if (splitsSurrogatePair(base, base.length - suffix) ||
+      splitsSurrogatePair(text, text.length - suffix)) {
+    suffix -= 1
   }
   return {
     start: start,

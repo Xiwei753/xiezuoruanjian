@@ -954,11 +954,12 @@ export class CorrectionCoordinator {
     const result = await this.bridge.ignore(request.projectId, request.chapterId,
       suggestion.ruleId, suggestion.original, scope, suggestion.textRevision,
       suggestion.startByte, suggestion.endByte)
-    if (this.currentRequest(this.requestGeneration) === null) {
-      this.invalidate()
-      return result
-    }
-    if (result.success && result.data === true && this.current === request) {
+    const current = this.currentRequest(this.requestGeneration)
+    if (result.success && result.data === true && current !== null &&
+        current.projectId === request.projectId && current.chapterId === request.chapterId &&
+        current.sessionId === request.sessionId && current.revision === request.revision) {
+      // 忽略之前发出的扫描或缓存读取不能把建议加回来。
+      this.requestGeneration++
       if (scope === 'permanent' || scope === 'global') {
         this.suggestions = this.suggestions.filter((item: MappedCorrectionSuggestion): boolean =>
           item.ruleId !== suggestion.ruleId || item.original !== suggestion.original)

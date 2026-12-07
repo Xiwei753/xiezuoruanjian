@@ -316,6 +316,28 @@ Item {
             compare(backend.scans, 0)
         }
 
+        function test_identity_change_closes_old_context_menu_data() {
+            return [{ tag: "scope", workspace: false },
+                    { tag: "workspace generation with same scope", workspace: true }]
+        }
+
+        function test_identity_change_closes_old_context_menu(row) {
+            const list = findChild(panel, "libraryList")
+            mouseClick(list.itemAtIndex(0), 120, 12, Qt.RightButton)
+            const action = findChild(panel, "deleteLibraryAssetsMenuItem")
+            tryCompare(action, "visible", true)
+            try {
+                if (row.workspace)
+                    panel.workspaceGeneration += 1
+                else
+                    panel.scopeJson = '{"kind":"project","projectId":"other-fixture"}'
+                tryCompare(action, "visible", false, 450)
+            } finally {
+                if (action.visible)
+                    keyClick(Qt.Key_Escape)
+            }
+        }
+
         function test_same_library_in_another_workspace_cancels_confirmation() {
             panel.requestDelete(["a"])
             tryCompare(deleteDialog(), "visible", true)

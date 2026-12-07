@@ -341,7 +341,9 @@ impl crate::sync::SyncService {
     /// 应用级白名单：设置/全局注解/星图/统计事件分区/应用级同步清单。
     fn is_app_whitelisted_path(rel_path: &str) -> bool {
         // 可同步设置
-        if rel_path == "settings.sync.json" {
+        if rel_path == "settings.sync.json"
+            || crate::settings::proof_device_aliases::is_record_path(rel_path)
+        {
             return true;
         }
 

@@ -136,6 +136,45 @@ fn test_rename_starmap() {
     assert_eq!(from_index[0].title, "New Name");
 }
 
+fn create_starmap_with_fixed_rename_timestamp(dir: &Path) -> StarMapMeta {
+    let mut meta = create_starmap(dir, "同名", "", None).unwrap();
+    meta.created_at = 1;
+    meta.updated_at = 1;
+    super::super::save_starmap_meta(dir, &meta).unwrap();
+    meta
+}
+
+#[test]
+fn rename_starmap_same_title_raw_keeps_timestamp() {
+    let dir = setup_temp_dir();
+    let meta = create_starmap_with_fixed_rename_timestamp(dir.path());
+    let unchanged = rename_starmap(dir.path(), &meta.starmap_id, &meta.title).unwrap();
+    assert_eq!(unchanged.updated_at, meta.updated_at);
+    assert_eq!(
+        get_starmap(dir.path(), &meta.starmap_id).unwrap().updated_at,
+        meta.updated_at
+    );
+}
+
+#[test]
+fn rename_starmap_same_title_api_keeps_timestamp_and_targets_by_id() {
+    let dir = setup_temp_dir();
+    let meta = create_starmap_with_fixed_rename_timestamp(dir.path());
+    let other = create_starmap(dir.path(), &meta.title, "", None).unwrap();
+    let api = crate::api::WriterCoreApi::new(dir.path(), &dir.path().join("projects"));
+
+    let unchanged = api.rename_starmap(&meta.starmap_id, &meta.title).unwrap();
+    assert_eq!(unchanged.updated_at, meta.updated_at);
+    let updated = api.rename_starmap(&meta.starmap_id, "新标题").unwrap();
+    assert_eq!(updated.starmap_id, meta.starmap_id);
+    assert_eq!(updated.title, "新标题");
+    assert!(updated.updated_at > meta.updated_at);
+    assert_eq!(
+        get_starmap(dir.path(), &other.starmap_id).unwrap().title,
+        meta.title
+    );
+}
+
 #[test]
 fn test_unbind_starmap() {
     let dir = setup_temp_dir();

@@ -43,6 +43,7 @@ export struct WidePeriodExpanded {
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   @Prop selected: WritingStatsSelectedPeriod = EMPTY_STATS_EXPLORER.selected
   @Prop historyScope: string = 'localEvents'
+  @Prop selectionMatches: boolean = false
   @Prop isLoading: boolean = false
   @Prop periodHeatmapDays: WritingStatsHeatmapDay[] = []
   @Prop periodHeatmapLoadedYears: number[] = []
@@ -52,11 +53,6 @@ export struct WidePeriodExpanded {
   onRetry: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
-
-  /** 快照是否已经对应刚点开的时段；否则不能把旧时段数字贴上新标题。 */
-  private hasSnapshot(): boolean {
-    return this.selected.preset === this.selectedPeriod
-  }
 
   private recordValueText(record: WritingStatsRecord, unit: string): string {
     if (record.value === null) {
@@ -74,7 +70,7 @@ export struct WidePeriodExpanded {
 
   build() {
     Column() {
-      if (this.hasSnapshot()) {
+      if (this.selectionMatches) {
         this.ExpandedDetail()
       } else {
         this.ExpandedPlaceholder()

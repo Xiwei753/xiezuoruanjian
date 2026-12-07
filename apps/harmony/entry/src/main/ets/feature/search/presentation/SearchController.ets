@@ -208,8 +208,22 @@ export class SearchController {
             return false
           }
         }
-        const starmap = await this.bridge.getStarMap(item.target.starmapId)
-        return starmap.success && starmap.data !== undefined
+        const starmapId: string = item.target.starmapId
+        const starmap = await this.bridge.getStarMap(starmapId)
+        if (starmap.success && starmap.data !== undefined) {
+          return true
+        }
+        // 单图查询会把读取失败和不存在合并成错误；仅在完整列表确认缺失时阻止导航。
+        const starmaps = await this.bridge.listStarMaps()
+        if (!starmaps.success || starmaps.data === undefined) {
+          return true
+        }
+        for (const meta of starmaps.data) {
+          if (meta.starmapId === starmapId) {
+            return true
+          }
+        }
+        return false
       }
 
       if (projectId !== null) {

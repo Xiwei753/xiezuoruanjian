@@ -87,6 +87,8 @@ export interface SearchRouteParams {
 // 统计页接续：时段、展开位置和码字日历年份都是稳定页面状态。
 export interface StatsRouteParams {
   period?: string
+  customStartDate?: string
+  customEndDate?: string
   expandedPanel?: string
   heatmapYear?: number
 }

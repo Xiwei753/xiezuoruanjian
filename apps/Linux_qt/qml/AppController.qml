@@ -262,13 +262,17 @@ QtObject {
         }
         // 写作 → Hub：保存当前章节视口后再让 Loader 卸载。
         controller.notifyLeaveWriting();
+        resetHubNavigation();
+        saveNavigationState();
+        refreshStateImmediate(qsTr("返回工作台失败"));
+    }
+
+    function resetHubNavigation() {
         route = "hub";
         writingProjectId = "";
         writingProjectTitle = "";
         starmapId = "";
         starmapTitle = "";
-        saveNavigationState();
-        refreshStateImmediate(qsTr("返回工作台失败"));
     }
 
     function switchWorkspace() {
@@ -277,7 +281,7 @@ QtObject {
         // 关闭/切换工作区前保存写作区阅读位置。
         controller.notifyLeaveWriting();
         workspaceApi.switch_workspace();
-        route = "hub";
+        resetHubNavigation();
         workspaceApi.clear_last_navigation_state();
         // Issue #765 评论 5832424693：switch_workspace 内部 reset_workspace_state
         // 已清空树缓存为空数组，这里只读 snapshot 即可得到空工作区状态。

@@ -54,6 +54,12 @@ Item {
         signalName: "openChapter"
     }
 
+    SignalSpy {
+        id: createSpy
+        target: navigation
+        signalName: "createChapterRequested"
+    }
+
     TestCase {
         id: behavior
         name: "ChapterNavigationReorder"
@@ -94,11 +100,34 @@ Item {
             const action = findChild(navigation, "chapterProofReplayAction")
             verify(action)
             tryVerify(() => action.visible)
+            const menu = findChild(navigation, "writingDirectoryContextMenu")
+            verify(menu)
+            compare(menu.count, 4)
+            compare(menu.itemAt(0), action)
             mouseClick(action)
             compare(replaySpy.count, 1)
             compare(replaySpy.signalArguments[0][0], "two")
             compare(openSpy.count, 0)
             compare(navigation.currentChapterId, "one")
+        }
+
+        function test_volume_context_menu_creates_the_right_chapter_without_reserved_rows() {
+            createSpy.clear()
+            const row = findVisualItem(navigation, "volumeContextRow-first")
+            verify(row)
+            verify(row.visible)
+            mouseClick(row, Math.round(row.width / 2), Math.round(row.height / 2), Qt.RightButton)
+            const action = findChild(navigation, "volumeCreateChapterAction")
+            verify(action)
+            tryVerify(() => action.visible)
+            const menu = findChild(navigation, "writingDirectoryContextMenu")
+            verify(menu)
+            compare(menu.count, 4)
+            compare(menu.itemAt(0), action)
+            mouseClick(action)
+            compare(createSpy.count, 1)
+            compare(createSpy.signalArguments[0][0], "work")
+            compare(createSpy.signalArguments[0][1], "first")
         }
 
         function test_chapter_failure() {

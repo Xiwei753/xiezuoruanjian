@@ -83,14 +83,28 @@ export struct StatsScreen {
   private periodHeatmapVisibleYears: number[] = []
   // #936 SYNC_CONTENT_CHANGED 监听器：保存回调本体，退订时只移除本页（emitter.on 返回 void）。
   private syncChangedHandler: ((data: emitter.EventData) => void) | null = null
+  private hasShown: boolean = false
+  private pendingSnapshotRefresh: Promise<void[]> | null = null
+  private pendingSnapshotRefreshKey: string = ""
 
   async aboutToAppear() {
     hilog.info(0x0000, 'StatsScreen', 'route name=Stats')
     const paramsArr = this.navPathStack.getParamByName(Routes.Stats) as StatsRouteParams[]
     const params = paramsArr && paramsArr.length > 0 ? paramsArr[paramsArr.length - 1] : null
     if (params !== null) {
+      const start: string = params.customStartDate ?? ''
+      const end: string = params.customEndDate ?? ''
+      const parsedStart: Date | null = parseIsoDate(start)
+      const parsedEnd: Date | null = parseIsoDate(end)
+      const hasCustomRange: boolean = parsedStart !== null && parsedEnd !== null &&
+        formatIsoDate(parsedStart) === start && formatIsoDate(parsedEnd) === end && start <= end
+      if (hasCustomRange) {
+        this.customStartDate = start
+        this.customEndDate = end
+      }
       if (params.period !== undefined) {
-        this.selectedPeriod = params.period
+        this.selectedPeriod = params.period === STATS_PRESET_CUSTOM && !hasCustomRange
+          ? STATS_PRESET_LAST_7_DAYS : params.period
       }
       if (params.expandedPanel !== undefined) {
         this.expandedPanel = params.expandedPanel
@@ -99,13 +113,13 @@ export struct StatsScreen {
         this.heatmapYear = params.heatmapYear
       }
     }
-    this.loadExplorer(this.selectedPeriod, '', '')
-    this.loadHeatmap(this.heatmapYear)
     this.updateContinuationSnapshot()
 
     // #936：统计页保活期间，同步下载新内容或重新进入本页时，由同一条事件刷新 Explorer 与当前年份的日历快照。
     this.syncChangedHandler = (_data: emitter.EventData): void => {
-      this.refreshStatsSnapshots()
+      if (this.hasShown) {
+        this.refreshStatsSnapshots()
+      }
     }
     emitter.on({ eventId: SYNC_CONTENT_CHANGED_EVENT_ID }, this.syncChangedHandler)
 
@@ -129,6 +143,8 @@ export struct StatsScreen {
       screen: 'stats',
       tabIndex: 2,
       statsPeriod: this.selectedPeriod,
+      statsCustomStartDate: this.customStartDate.length > 0 ? this.customStartDate : undefined,
+      statsCustomEndDate: this.customEndDate.length > 0 ? this.customEndDate : undefined,
       statsExpandedPanel: this.expandedPanel,
       statsHeatmapYear: this.heatmapYear
     }
@@ -163,6 +179,15 @@ export struct StatsScreen {
     }
   }
 
+  private statsFailureMessage<T>(result: ResultEnvelope<T>, fallback: string): string {
+    const code = result.errorCode
+    if (code === 'NATIVE_ERROR' || code === 'PARSE_ERROR' || code === 'SCHEMA_MISMATCH') {
+      return fallback
+    }
+    const message = result.userMessage
+    return typeof message === 'string' && message.trim().length > 0 ? message : fallback
+  }
+
   /**
    * 请求一份 Explorer 快照。只请求 #944 的 Explorer DTO；
    * 旧范围晚到结果（请求序号已过期）直接丢弃，不覆盖当前时段。
@@ -181,10 +206,7 @@ export struct StatsScreen {
       this.loadPeriodHeatmap(result.data.selected.range.startDate, result.data.selected.range.endDate)
       this.explorer = result.data
     } else {
-      // envelope 只有 errorCode / userMessage（Core 不发明 messageKey）。
-      this.errorMessage = result.userMessage !== undefined && result.userMessage.length > 0
-        ? result.userMessage
-        : (result.errorCode !== undefined ? result.errorCode : '加载统计失败')
+      this.errorMessage = this.statsFailureMessage(result, '加载统计失败')
     }
   }
 
@@ -203,9 +225,7 @@ export struct StatsScreen {
       this.heatmap = result.data
     } else {
       this.heatmap = null
-      this.heatmapError = result.userMessage !== undefined && result.userMessage.length > 0
-        ? result.userMessage
-        : (result.errorCode !== undefined ? result.errorCode : '加载码字日历失败')
+      this.heatmapError = this.statsFailureMessage(result, '加载码字日历失败')
     }
   }
 
@@ -232,7 +252,7 @@ export struct StatsScreen {
       return
     }
     if (sameRange && this.periodHeatmapVisibleYears.length > 0) {
-      this.requestPeriodHeatmapYears(this.periodHeatmapVisibleYears, rangeKey, true)
+      this.requestMissingPeriodHeatmapYears(rangeKey)
     }
   }
 
@@ -248,10 +268,10 @@ export struct StatsScreen {
     if (this.periodHeatmapRangeKey !== rangeKey) {
       return
     }
-    this.requestPeriodHeatmapYears(years, rangeKey, false)
+    this.requestPeriodHeatmapYears(years, rangeKey)
   }
 
-  private requestPeriodHeatmapYears(years: number[], rangeKey: string, forceReload: boolean): void {
+  private requestPeriodHeatmapYears(years: number[], rangeKey: string): void {
     const startDate: string = rangeKey.split('/')[0]
     const endDate: string = rangeKey.split('/')[1]
     const start: Date | null = parseIsoDate(startDate)
@@ -273,23 +293,25 @@ export struct StatsScreen {
 
     const changedViewport: boolean = requestedYears.length !== this.periodHeatmapVisibleYears.length ||
       requestedYears.some((year: number, index: number) => year !== this.periodHeatmapVisibleYears[index])
-    if (!changedViewport && !forceReload) {
+    if (!changedViewport) {
       return
     }
 
     this.periodHeatmapVisibleYears = requestedYears
-    if (forceReload) {
-      this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.filter((year: number) => !requestedYears.includes(year))
-      this.periodHeatmapDays = this.periodHeatmapDays.filter((day: WritingStatsHeatmapDay) =>
-        !requestedYears.includes(Number(day.date.substring(0, 4))))
-    } else if (changedViewport) {
-      this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.filter((year: number) => requestedYears.includes(year))
-      this.periodHeatmapDays = this.periodHeatmapDays.filter((day: WritingStatsHeatmapDay) =>
-        requestedYears.includes(Number(day.date.substring(0, 4))))
-    }
+    this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.filter((year: number) => requestedYears.includes(year))
+    this.periodHeatmapDays = this.periodHeatmapDays.filter((day: WritingStatsHeatmapDay) =>
+      requestedYears.includes(Number(day.date.substring(0, 4))))
+    this.requestMissingPeriodHeatmapYears(rangeKey)
+  }
+
+  /** 加载当前视口尚未成功读取的年份，保留已加载的数据。 */
+  private requestMissingPeriodHeatmapYears(rangeKey: string): void {
+    const startDate: string = rangeKey.split('/')[0]
+    const endDate: string = rangeKey.split('/')[1]
     this.periodHeatmapRequestSeq += 1
     const requestSeq: number = this.periodHeatmapRequestSeq
-    const missingYears: number[] = requestedYears.filter((year: number) => !this.periodHeatmapLoadedYears.includes(year))
+    const missingYears: number[] = this.periodHeatmapVisibleYears.filter((year: number) =>
+      !this.periodHeatmapLoadedYears.includes(year))
     this.periodHeatmapLoading = missingYears.length > 0
     this.periodHeatmapError = ''
     this.loadPeriodHeatmapYears(missingYears, startDate, endDate, rangeKey, requestSeq)
@@ -316,9 +338,7 @@ export struct StatsScreen {
           this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.concat([year])
         }
       } else if (this.periodHeatmapError.length === 0) {
-        this.periodHeatmapError = result.userMessage !== undefined && result.userMessage.length > 0
-          ? result.userMessage
-          : (result.errorCode !== undefined ? result.errorCode : '加载时段日历失败')
+        this.periodHeatmapError = this.statsFailureMessage(result, '加载时段日历失败')
       }
     }
     if (requestSeq === this.periodHeatmapRequestSeq && this.periodHeatmapRangeKey === rangeKey) {
@@ -343,13 +363,20 @@ export struct StatsScreen {
   /** 时段日历失败后的原地重试，不重新请求 Explorer 或全年日历。 */
   private retryPeriodHeatmap(): void {
     if (this.explorer !== null) {
-      this.requestPeriodHeatmapYears(this.periodHeatmapVisibleYears,
-        `${this.explorer.selected.range.startDate}/${this.explorer.selected.range.endDate}`, true)
+      this.requestMissingPeriodHeatmapYears(
+        `${this.explorer.selected.range.startDate}/${this.explorer.selected.range.endDate}`)
     }
   }
 
+  private explorerMatchesSelection(): boolean {
+    const selected = this.explorer?.selected
+    return selected !== undefined && selected.preset === this.selectedPeriod &&
+      (this.selectedPeriod !== STATS_PRESET_CUSTOM ||
+        (selected.range.startDate === this.customStartDate && selected.range.endDate === this.customEndDate))
+  }
+
   private periodHeatmapMatchesSelection(): boolean {
-    return this.explorer !== null &&
+    return this.explorerMatchesSelection() && this.explorer !== null &&
       this.periodHeatmapRangeKey === `${this.explorer.selected.range.startDate}/${this.explorer.selected.range.endDate}`
   }
 
@@ -358,8 +385,32 @@ export struct StatsScreen {
    * 两个请求各自的晚到结果由 Bridge 请求序号过滤，导航返回 / 同步内容变更都不会显示旧数据。
    */
   private refreshStatsSnapshots(): void {
-    this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate)
-    this.loadHeatmap(this.heatmapYear)
+    const key = this.snapshotRefreshKey()
+    const pending: Promise<void[]> = Promise.all([
+      this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate),
+      this.loadHeatmap(this.heatmapYear)
+    ])
+    this.pendingSnapshotRefresh = pending
+    this.pendingSnapshotRefreshKey = key
+    void pending.finally((): void => {
+      if (this.pendingSnapshotRefresh === pending) {
+        this.pendingSnapshotRefresh = null
+      }
+    })
+  }
+
+  private snapshotRefreshKey(): string {
+    return JSON.stringify([this.selectedPeriod, this.customStartDate, this.customEndDate, this.heatmapYear])
+  }
+
+  private onDestinationShown(): void {
+    // 一级 Tab 可能预建未显示的页面；只在实际显示时开始读统计。
+    this.hasShown = true
+    if (this.pendingSnapshotRefresh !== null && this.pendingSnapshotRefreshKey === this.snapshotRefreshKey() &&
+      this.errorMessage.length === 0 && this.heatmapError.length === 0) {
+      return
+    }
+    this.refreshStatsSnapshots()
   }
 
   /** 切换热力图年份：只加载该年快照，不改变 Explorer 选中时段。 */
@@ -415,6 +466,7 @@ export struct StatsScreen {
 
   private closeExpandedPanel(): void {
     this.expandedPanel = STATS_PANEL_NONE
+    this.updateContinuationSnapshot()
   }
 
   private retrySelected(): void {
@@ -445,7 +497,7 @@ export struct StatsScreen {
     let endInitial: Date = this.initialPickerDate(startText)
     if (this.customEndDate.length > 0) {
       const parsedEnd: Date | null = parseIsoDate(this.customEndDate)
-      if (parsedEnd !== null) {
+      if (parsedEnd !== null && parsedEnd.getTime() >= endInitial.getTime()) {
         endInitial = parsedEnd
       }
     }
@@ -453,6 +505,10 @@ export struct StatsScreen {
       selected: endInitial,
       onDateAccept: (endValue: Date): void => {
         const endText: string = formatIsoDate(endValue)
+        if (endText < startText) {
+          uiContext.getPromptAction().showToast({ message: '结束日期不能早于开始日期' })
+          return
+        }
         this.customStartDate = startText
         this.customEndDate = endText
         this.selectedPeriod = STATS_PRESET_CUSTOM
@@ -460,6 +516,7 @@ export struct StatsScreen {
         this.expandedPanel = this.layoutMode === WideLayoutMode.Wide ? STATS_PANEL_RANGE : STATS_PANEL_NONE
         // 用户所选日期原样传 Core：未来结束日不在这里改写成今天。
         this.loadExplorer(STATS_PRESET_CUSTOM, startText, endText)
+        this.updateContinuationSnapshot()
       }
     })
   }
@@ -505,6 +562,7 @@ export struct StatsScreen {
         WideStatisticsPage({
           explorer: this.explorer,
           selectedPeriod: this.selectedPeriod,
+          selectionMatches: this.explorerMatchesSelection(),
           expandedPanel: this.expandedPanel,
           isLoading: this.isLoading,
           errorMessage: this.errorMessage,
@@ -553,6 +611,7 @@ export struct StatsScreen {
         CompactStatsContent({
           explorer: this.explorer,
           selectedPeriod: this.selectedPeriod,
+          selectionMatches: this.explorerMatchesSelection(),
           isLoading: this.isLoading,
           errorMessage: this.errorMessage,
           periodHeatmapDays: this.periodHeatmapMatchesSelection() ? this.periodHeatmapDays : [],
@@ -598,7 +657,7 @@ export struct StatsScreen {
         screenTabIndex: 2,
         showTitleBar: !(this.layoutMode === WideLayoutMode.Wide),
         onShown: (): void => {
-          this.refreshStatsSnapshots()
+          this.onDestinationShown()
         }
       }) {
         this.StatsContent()
@@ -614,7 +673,7 @@ export struct StatsScreen {
       .menus(buildNavMenuItems(this.headerActions))
       .onShown(() => {
         NavigationChromeStore.getInstance().reportScreenRole(ScreenRole.Stats, 2)
-        this.refreshStatsSnapshots()
+        this.onDestinationShown()
       })
     }
   }

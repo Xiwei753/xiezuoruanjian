@@ -13,9 +13,7 @@ use crate::sync::provider::model::{
     BatchMutation, DeletePrecondition, RemoteVersion, WritePrecondition,
 };
 use crate::sync::provider::SyncProvider;
-use crate::sync::types::{
-    is_agent_conversation_path, AppDataGroup, ManifestFileRecord, SyncManifest, SyncTarget,
-};
+use crate::sync::types::{AppDataGroup, ManifestFileRecord, SyncManifest, SyncTarget};
 
 /// Root catalog path, relative to the remote repository root.
 pub const APP_DATA_GROUP_CATALOG_REMOTE_PATH: &str = "app/app-meta/sync/app_groups.sync.json";
@@ -713,10 +711,7 @@ pub fn groups_from_manifest_records(records: &[ManifestFileRecord]) -> Vec<AppDa
 
 /// 由一个 App 相对路径解析其唯一数据组；组归属只在这一处决定。
 fn group_for_path(path: &str) -> Option<AppDataGroup> {
-    if path == "settings.sync.json"
-        || is_agent_conversation_path(path)
-        || crate::sync::SyncService::is_annotation_record_path(path)
-    {
+    if AppDataGroup::Global.owns_path(path) {
         return Some(AppDataGroup::Global);
     }
     if path == "starmaps/index.json" {

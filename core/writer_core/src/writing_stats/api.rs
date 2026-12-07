@@ -542,12 +542,24 @@ impl StatsApi {
         custom_start: Option<&str>,
         custom_end: Option<&str>,
     ) -> Result<WritingStatsExplorerDto> {
+        let (snapshot, _) =
+            self.get_explorer_snapshot_with_history(preset, custom_start, custom_end)?;
+        Ok(snapshot)
+    }
+
+    /// Shares this query's merged contribution facts with its two detail projections.
+    pub(crate) fn get_explorer_snapshot_with_history(
+        &self,
+        preset: &str,
+        custom_start: Option<&str>,
+        custom_end: Option<&str>,
+    ) -> Result<(WritingStatsExplorerDto, Vec<ContributionEvent>)> {
         self.ensure_migrated()?;
         let (preset, custom_range) =
             calendar::parse_explorer_query(preset, custom_start, custom_end)?;
         let today = calendar::local_today_date();
 
-        let events = self.load_global_events_all()?;
+        let (events, contributions) = self.load_global_events_and_contributions()?;
         let segments = self.store.load_all_segments()?;
         let career = project_all_time_stats_with_sessions(&events, &segments)?;
         let history_scope = self.history_scope();
@@ -639,7 +651,7 @@ impl StatsApi {
             history_scope == "partialSync",
         )?;
 
-        Ok(WritingStatsExplorerDto {
+        let snapshot = WritingStatsExplorerDto {
             history_scope,
             lifetime,
             period_cards,
@@ -670,7 +682,8 @@ impl StatsApi {
             },
             contributions: None,
             star_map: None,
-        })
+        };
+        Ok((snapshot, contributions))
     }
 
     /// 每日码字日历快照（#956）：指定公历年的逐日人工输入真值。
@@ -857,10 +870,16 @@ impl StatsApi {
     }
 
     fn load_global_events_all(&self) -> Result<Vec<WritingInputEvent>> {
+        Ok(self.load_global_events_and_contributions()?.0)
+    }
+
+    fn load_global_events_and_contributions(
+        &self,
+    ) -> Result<(Vec<WritingInputEvent>, Vec<ContributionEvent>)> {
         let mut events = self.store.load_all_events()?;
         let contributions = self.contribution_store.load_all_events()?;
         events.extend(self.starmap_global_input_events(&contributions));
-        Ok(events)
+        Ok((events, contributions))
     }
 
     fn load_global_events_for_project(&self, project_id: &str) -> Result<Vec<WritingInputEvent>> {
@@ -1037,9 +1056,22 @@ impl StatsApi {
         let events = self
             .contribution_store
             .load_events_range(start_date, end_date)?;
+        self.starmap_stats_from_history(start_date, end_date, project_id, current_texts, metas, &events)
+    }
+
+    /// The projection also accepts complete history: it applies the same business-date bounds.
+    pub(crate) fn starmap_stats_from_history(
+        &self,
+        start_date: &str,
+        end_date: &str,
+        project_id: Option<&str>,
+        current_texts: &[CurrentTextSnapshot],
+        metas: &[crate::writing_stats::projection::StarMapStatsMeta],
+        events: &[ContributionEvent],
+    ) -> Result<crate::writing_stats::projection::StarMapStatsAgg> {
         let segments = self.store.load_segments_range(start_date, end_date)?;
         Ok(crate::writing_stats::projection::project_starmap_stats(
-            &events,
+            events,
             &segments,
             current_texts,
             metas,
@@ -1155,15 +1187,31 @@ impl StatsApi {
         current_texts: &[CurrentTextSnapshot],
     ) -> Result<ContributionStatsAgg> {
         let all_events = self.contribution_store.load_all_events()?;
+        self.contribution_stats_from_history(
+            start_date, end_date, project_id, actor, object_type, device_id, current_texts, &all_events,
+        )
+    }
 
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn contribution_stats_from_history(
+        &self,
+        start_date: &str,
+        end_date: &str,
+        project_id: Option<&str>,
+        actor: Option<&str>,
+        object_type: Option<&str>,
+        device_id: Option<&str>,
+        current_texts: &[CurrentTextSnapshot],
+        all_events: &[ContributionEvent],
+    ) -> Result<ContributionStatsAgg> {
         // 当前保留内容来自完整历史；素材归属以当前快照为准，原先在其它
         // 项目或设备发生的编辑不能丢掉。日期、项目、设备只过滤历史操作量。
         let retained =
-            project_contribution_retained(&all_events, current_texts, actor, object_type);
+            project_contribution_retained(all_events, current_texts, actor, object_type);
 
         // 历史操作量按查询条件过滤；范围外事件仍保留在保留来源投影中。
         let mut events: Vec<_> = all_events
-            .into_iter()
+            .iter()
             .filter(|event| {
                 let date = if event.local_date.is_empty() {
                     crate::writing_stats::calendar::local_date_at(event.occurred_at_ms)
@@ -1179,6 +1227,7 @@ impl StatsApi {
                     && object_type.is_none_or(|value| event.object_type.as_str() == value)
                     && device_id.is_none_or(|value| event.origin_device_id == value)
             })
+            .cloned()
             .collect();
         events.sort_by(|left, right| {
             left.occurred_at_ms

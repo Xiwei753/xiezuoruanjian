@@ -58,16 +58,24 @@ MotionDialog {
     property var editorBackendRef: null
     property var themeControllerRef: null
     property var beforeSyncHook: null
-    property bool workspaceSwitchBlocked: false
+    property string workspaceSwitchError: ""
 
     signal settingsChanged()
+    signal settingsSaveFailed()
     // Issue #762 评论 5826175490 第 4 点：转发 SyncPage 的 openConflict 信号给主窗口
     // Issue #902：openConflict 增加 targetKind 参数（"app"/"project"），区分 App 级与作品级冲突。
     signal openConflict(string targetKind, string projectId, string path)
     // Issue #790 评论 5875963057: 切换工作区入口收口到设置页
     signal switchWorkspaceRequested()
 
-    function flushSave() { settingsPage.flushSave() }
+    function requestWorkspaceSwitch() {
+        if (!settingsPage.flushSave()) {
+            root.workspaceSwitchError = qsTr("设置未保存，无法切换工作区。请重试。")
+            return
+        }
+        root.workspaceSwitchError = ""
+        root.switchWorkspaceRequested()
+    }
 
     function revealSection(section, settingKey) { settingsPage.revealSection(section, settingKey) }
 
@@ -76,9 +84,9 @@ MotionDialog {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        visible: root.workspaceSwitchBlocked
+        visible: root.workspaceSwitchError.length > 0
         height: visible ? implicitHeight + Kirigami.Units.smallSpacing : 0
-        text: qsTr("星图节点尚未保存。请关闭设置并保存草稿，再切换工作区。")
+        text: root.workspaceSwitchError
         color: Kirigami.Theme.negativeTextColor
         wrapMode: Text.WordWrap
     }
@@ -101,7 +109,7 @@ MotionDialog {
         onSettingsChanged: root.settingsChanged()
         // Issue #902：转发 targetKind 给主窗口，保持信号链一致。
         onOpenConflict: function(targetKind, projectId, path) { root.openConflict(targetKind, projectId, path) }
-        onSwitchWorkspaceRequested: root.switchWorkspaceRequested()
+        onSwitchWorkspaceRequested: root.requestWorkspaceSwitch()
     }
 
     onOpened: {
@@ -112,7 +120,8 @@ MotionDialog {
         settingsPage.onDialogOpened()
     }
     onClosed: {
-        root.workspaceSwitchBlocked = false
-        settingsPage.onDialogClosed()
+        root.workspaceSwitchError = ""
+        if (!settingsPage.onDialogClosed())
+            root.settingsSaveFailed()
     }
 }

@@ -12,6 +12,7 @@
 //   9. 最后输入后立即返回仍 flush/save/close 有序（不丢最后几个字）
 //  10. 返回按钮和 onBackPressed 走同一 requestLeave，aboutToDisappear 只做 observer 清理（禁止多套关闭流程）
 //
+// 这些旧 UI 编排镜像保留队列及关闭失败测试；当前保存与证明事务直接见 writing_actor_save_close.test.mjs。
 // 运行：node --experimental-strip-types close_transaction.test.mjs
 //
 // 注意：.ets 依赖 ArkUI 无法用 Node 直接测。
@@ -327,68 +328,6 @@ await testAsync('performGracefulClose: 严格按 seal → finish → flush → w
   assert.deepEqual(harmonyImeConnection.calls, ['detach'], 'imeConnection 应只调 detach 一次')
   assert.deepEqual(saveChapterCalls, ['saveChapter'], 'saveChapter 应调一次')
   assert.equal(bridge.recordEditorChangeStatsCalls.length, 0, '走 save 分支时不应调 recordEditorChangeStats')
-})
-
-await testAsync('performGracefulClose: snapshot 已保存（savedText===lastSavedContent）且有统计差异时调 recordEditorChangeStats', async () => {
-  const dispatcher = new MockDispatcher()
-  const coordinator = new MockCoordinator()
-  const harmonyImeConnection = new MockImeConnection()
-  const bridge = new MockBridge()
-  const saveChapterCalls = []
-  const state = {
-    chapterId: 'c1',
-    content: 'new-content',
-    lastSavedContent: 'new-content',  // snapshot 已保存 → 不调 saveChapter
-    sessionOldText: 'old-content',  // 不同 → 有统计差异
-    sessionId: 's1',
-    sessionStartTime: Date.now() - 5000,
-    projectId: 'p1',
-    volumeId: 'v1',
-    settings: { statsDeviceId: 'dev1' },
-    ensureSnapshotSaved: async (targetText, isAutoSave) => { saveChapterCalls.push('saveChapter') },
-  }
-  // MockCoordinator 默认 snapshot.text=''，设成与 content 一致（savedText===lastSavedContent）
-  coordinator.snapshot = { ...coordinator.snapshot, text: 'new-content' }
-  const deps = { dispatcher, coordinator, harmonyImeConnection, bridge }
-
-  const closed = await performGracefulClose(deps, state)
-
-  assert.equal(closed, true)
-  assert.deepEqual(saveChapterCalls, [], 'savedText===lastSavedContent 不应调 saveChapter')
-  assert.equal(bridge.recordEditorChangeStatsCalls.length, 1, '应调 recordEditorChangeStats 一次')
-  assert.deepEqual(coordinator.calls, ['whenIdle', 'closeAsync'])
-  assert.deepEqual(harmonyImeConnection.calls, ['detach'])
-})
-
-await testAsync('performGracefulClose: snapshot 已保存且无统计差异时跳过 save 和 recordEditorChangeStats', async () => {
-  const dispatcher = new MockDispatcher()
-  const coordinator = new MockCoordinator()
-  const harmonyImeConnection = new MockImeConnection()
-  const bridge = new MockBridge()
-  const saveChapterCalls = []
-  const state = {
-    chapterId: 'c1',
-    content: 'same',
-    lastSavedContent: 'same',  // savedText === lastSavedContent
-    sessionOldText: 'same',  // 相同 → 无统计差异
-    sessionId: 's1',
-    sessionStartTime: Date.now(),
-    projectId: 'p1',
-    volumeId: 'v1',
-    settings: { statsDeviceId: 'dev1' },
-    ensureSnapshotSaved: async (targetText, isAutoSave) => { saveChapterCalls.push('saveChapter') },
-  }
-  coordinator.snapshot = { ...coordinator.snapshot, text: 'same' }
-  const deps = { dispatcher, coordinator, harmonyImeConnection, bridge }
-
-  const closed = await performGracefulClose(deps, state)
-
-  assert.equal(closed, true)
-  assert.deepEqual(saveChapterCalls, [])
-  assert.equal(bridge.recordEditorChangeStatsCalls.length, 0)
-  // 仍应 detach + closeAsync
-  assert.deepEqual(coordinator.calls, ['whenIdle', 'closeAsync'])
-  assert.deepEqual(harmonyImeConnection.calls, ['detach'])
 })
 
 await testAsync('performGracefulClose: 全局调用顺序严格有序（用一个全局序列号验证）', async () => {
@@ -914,73 +853,6 @@ await testAsync('幂等: 连续 performGracefulClose 两次，doGracefulClose �
   assert.deepEqual(coordinator.calls, ['whenIdle', 'closeAsync'], 'coordinator 只调一次 whenIdle+closeAsync')
   assert.deepEqual(harmonyImeConnection.calls, ['detach'], 'detach 只调一次')
   assert.deepEqual(saveChapterCalls, ['saveChapter'], 'saveChapter 只调一次')
-})
-
-await testAsync('幂等: 已保存（savedText===lastSavedContent）有统计差异，performGracefulClose 两次 recordEditorChangeStats 只调一次', async () => {
-  const dispatcher = new MockDispatcher()
-  const coordinator = new MockCoordinator()
-  const harmonyImeConnection = new MockImeConnection()
-  const bridge = new MockBridge()
-  const state = {
-    chapterId: 'c1',
-    content: 'new-text',
-    lastSavedContent: 'new-text',  // snapshot 已保存 → 不调 saveChapter
-    sessionOldText: 'old-text',  // 不同 → 有统计差异
-    sessionId: 's1',
-    sessionStartTime: Date.now() - 3000,
-    projectId: 'p1',
-    volumeId: 'v1',
-    settings: { statsDeviceId: 'dev1' },
-    ensureSnapshotSaved: async (targetText, isAutoSave) => {},
-  }
-  coordinator.snapshot = { ...coordinator.snapshot, text: 'new-text' }
-  const deps = { dispatcher, coordinator, harmonyImeConnection, bridge }
-  const screen = createGracefulCloseScreen(deps, state)
-
-  await screen.performGracefulClose()
-  await screen.performGracefulClose()
-
-  // 关键断言：recordEditorChangeStats 只被调一次（幂等复用 Promise，第二次根本不执行 doGracefulClose）
-  assert.equal(bridge.recordEditorChangeStatsCalls.length, 1, 'recordEditorChangeStats 只调一次')
-  // sessionOldText 已推进（防御性，即使 closeTask 被重置也不会重复统计）
-  assert.equal(state.sessionOldText, state.content, 'sessionOldText 已推进到 content')
-  // 真实关闭链只跑一次
-  assert.deepEqual(coordinator.calls, ['whenIdle', 'closeAsync'], 'coordinator 只调一次')
-  assert.deepEqual(harmonyImeConnection.calls, ['detach'], 'detach 只调一次')
-})
-
-await testAsync('推进防御: doGracefulClose 两次（绕过幂等），第二次因 sessionOldText 已推进不调 recordEditorChangeStats', async () => {
-  // 此测试验证 sessionOldText 推进的防御价值：即使 closeTask 机制失效（被重置或并发窗口），
-  // sessionOldText 推进后第二次也不满足统计条件，不会重复上报。
-  const dispatcher = new MockDispatcher()
-  const coordinator = new MockCoordinator()
-  const harmonyImeConnection = new MockImeConnection()
-  const bridge = new MockBridge()
-  const state = {
-    chapterId: 'c1',
-    content: 'new-text',
-    lastSavedContent: 'new-text',
-    sessionOldText: 'old-text',
-    sessionId: 's1',
-    sessionStartTime: Date.now() - 3000,
-    projectId: 'p1',
-    volumeId: 'v1',
-    settings: { statsDeviceId: 'dev1' },
-    ensureSnapshotSaved: async (targetText, isAutoSave) => {},
-  }
-  coordinator.snapshot = { ...coordinator.snapshot, text: 'new-text' }
-  const deps = { dispatcher, coordinator, harmonyImeConnection, bridge }
-  const screen = createGracefulCloseScreen(deps, state)
-
-  await screen.doGracefulClose()
-  assert.equal(bridge.recordEditorChangeStatsCalls.length, 1, '第一次 doGracefulClose 调 recordEditorChangeStats 一次')
-  assert.equal(state.sessionOldText, state.content, '第一次后 sessionOldText 推进到 content')
-
-  await screen.doGracefulClose()
-  // 关键断言：第二次不调 recordEditorChangeStats（sessionOldText 已推进，不再满足 !== content 条件）
-  assert.equal(bridge.recordEditorChangeStatsCalls.length, 1, '第二次 doGracefulClose 不调 recordEditorChangeStats')
-  // 但 detach/closeAsync 仍执行（doGracefulClose 本身不幂等，幂等由 performGracefulClose 保证）
-  assert.deepEqual(coordinator.calls, ['whenIdle', 'closeAsync', 'whenIdle', 'closeAsync'], 'doGracefulClose 两次各执行一次 closeAsync')
 })
 
 await testAsync('并发: 返回按钮和 aboutToDisappear 同时调 performGracefulClose，真实关闭链只跑一次', async () => {

@@ -117,7 +117,8 @@ impl StarMapStore {
     /// 解码带上本 store 懒加载并缓存的 `NodeObjectBindings`：旧端只写
     /// `{instanceId, position}`、缺 `assetId` 的实例，或跨作品复用导致真实
     /// `assetId` 不等于 `instanceId` 时，仍能按 `references.json` 反向绑定
-    /// 解析出稳定素材身份。
+    /// 解析出稳定素材身份。只缺路径决定的画布 ID 时在内存补齐，不改写
+    /// 同步对象的原字节；真正修改实例时由保存队列写完整实例。
     /// 迁移失败 fail-closed：错误带星图 ID、对象 ID 和节点路径，不返回半成品。
     pub(in crate::starmap::store) fn try_load_node(
         &mut self,
@@ -201,7 +202,7 @@ impl StarMapStore {
                 plan.instance.asset_id
             );
         }
-        if plan.wrote_definition || plan.rewrite_instance || !plan.legacy_tags.is_empty() {
+        if plan.persist_on_graph_read() {
             crate::starmap::migration::nodes::persist_node_object_plan(
                 &self.app_data_root,
                 &self.starmap_id,
@@ -217,8 +218,8 @@ impl StarMapStore {
                 ))
             })?;
         } else if reference_state.needs_repair() {
-            // 崩溃重入：实例文件已是合法新格式，迁移 flag 全为 false，
-            // 但派生反向索引缺这一条（或 projectId/assetId 落后）；只补索引。
+            // 实例已可用（画布 ID 可由路径确定）；派生反向索引缺这条或已落后时，
+            // 只按投影结果补索引，不改写实例。
             crate::starmap::library::record_node_reference(
                 &self.app_data_root,
                 &self.starmap_id,

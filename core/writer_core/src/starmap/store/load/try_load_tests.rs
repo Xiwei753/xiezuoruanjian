@@ -235,3 +235,49 @@ fn reference_binding_state_separates_missing_stale_and_consistent() {
         }
     );
 }
+
+#[test]
+fn missing_owner_is_projected_without_writing_on_open() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    let owner = "sm_owner";
+    let path = write_canonical_instance(root, owner, "n1", "asset_shared", None);
+    let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("starmapId");
+    let old = serde_json::to_vec_pretty(&old).unwrap();
+    std::fs::write(&path, &old).unwrap();
+    let mut store = StarMapStore::new(root, owner);
+    store.ensure_object_loaded("n1").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), old);
+    assert!(reference_index(root).nodes.iter().any(|reference|
+        reference.instance_id == "n1" && reference.asset_id == "asset_shared"
+            && reference.starmap_id == owner));
+}
+
+#[test]
+fn missing_owner_still_persists_project_backfill_from_existing_binding() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    let owner = "sm_owner";
+    let path = write_canonical_instance(root, owner, "n1", "asset_shared", None);
+    let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("starmapId");
+    std::fs::write(&path, serde_json::to_vec_pretty(&old).unwrap()).unwrap();
+    crate::starmap::library::save_reference_index(root, &StarMapReferenceIndex {
+        schema_version: CURRENT_LIBRARY_SCHEMA_VERSION,
+        reconciled: true,
+        nodes: vec![StarMapNodeReference {
+            starmap_id: owner.into(),
+            instance_id: "n1".into(),
+            asset_id: "asset_shared".into(),
+            project_id: Some("test_project".into()),
+        }],
+        updated_at: 0,
+    }).unwrap();
+
+    StarMapStore::new(root, owner).ensure_object_loaded("n1").unwrap();
+    let saved: StarMapNodeInstance =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved.starmap_id, owner);
+    assert_eq!(saved.project_id.as_deref(), Some("test_project"));
+}

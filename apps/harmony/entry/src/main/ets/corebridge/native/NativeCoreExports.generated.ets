@@ -106,7 +106,7 @@ export interface NativeCoreExports {
   nativeListBuiltinThemes(): string
   nativeListChapters(projectId: string | null, volumeId: string | null): string
   nativeListProjects(): string
-  nativeListRootStarMaps(): string
+  nativeListRootStarMaps(): Promise<string>
   nativeListStarMapAssetReferences(targetJson: string | null): string
   nativeListStarMapLibrary(scopeJson: string | null): string
   nativeListStarMaps(): string

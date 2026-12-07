@@ -241,7 +241,13 @@ export struct WorkspaceScreen {
       onConfirm: (text: string, _secondaryText: string): void => {
         confirmed = true
         this.viewModel.renameInput = text
-        this.viewModel.confirmRename()
+        void this.viewModel.confirmRename().then((saved: boolean | null): void => {
+          if (saved === false) {
+            this.getUIContext().getPromptAction().showToast({
+              message: target.type === 'volume' ? '重命名卷失败，请重试' : '重命名章节失败，请重试'
+            })
+          }
+        })
       },
       onCancel: (): void => {
         this.viewModel.cancelRename()
@@ -323,17 +329,17 @@ export struct WorkspaceScreen {
     const hours = Math.floor(diff / 3600000)
     const days = Math.floor(diff / 86400000)
 
+    if (diff < 0 || days >= 7) {
+      return `${date.getMonth() + 1}/${date.getDate()}`
+    }
     if (minutes < 1) {
       return getContext(this).resourceManager.getStringSync($r('app.string.just_now').id)
     } else if (minutes < 60) {
       return getContext(this).resourceManager.getStringSync($r('app.string.minutes_ago_format').id).replace('%s', `${minutes}`)
     } else if (hours < 24) {
       return getContext(this).resourceManager.getStringSync($r('app.string.hours_ago_format').id).replace('%s', `${hours}`)
-    } else if (days < 7) {
-      return getContext(this).resourceManager.getStringSync($r('app.string.days_ago_format').id).replace('%s', `${days}`)
-    } else {
-      return `${date.getMonth() + 1}/${date.getDate()}`
     }
+    return getContext(this).resourceManager.getStringSync($r('app.string.days_ago_format').id).replace('%s', `${days}`)
   }
 
   // ─── 同步完成事件监听 ───

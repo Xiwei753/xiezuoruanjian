@@ -135,9 +135,13 @@ pub(crate) fn visit_sync_paths(
         if walk_roots.is_empty() {
             return true;
         }
-        walk_roots
-            .iter()
-            .any(|root| root == rel || root.starts_with(&format!("{rel}/")))
+        // Keep the path to each owned root and its whole subtree. Match path
+        // components so prefixes like starmaps/sm_a do not admit starmaps/sm_ab.
+        walk_roots.iter().any(|root| {
+            root == rel
+                || root.strip_prefix(rel).is_some_and(|suffix| suffix.starts_with('/'))
+                || rel.strip_prefix(root.as_str()).is_some_and(|suffix| suffix.starts_with('/'))
+        })
     };
 
     let walker = walkdir::WalkDir::new(sync_root)
@@ -183,6 +187,36 @@ pub(crate) fn visit_sync_paths(
 #[cfg(test)]
 mod global_annotation_tests {
     use super::*;
+
+    #[test]
+    fn starmap_group_walks_owned_buckets_without_entering_sibling_graphs() {
+        let root = tempfile::tempdir().unwrap();
+        let owned = "starmaps/sm_a/nodes/no/node-a.json";
+        let sibling = "starmaps/sm_ab/nodes/no/node-b.json";
+        let derived = "starmaps/sm_a/graph.json";
+        for path in [owned, sibling, derived] {
+            let absolute = root.path().join(path);
+            std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
+            std::fs::write(absolute, b"{}").unwrap();
+        }
+        let group = AppDataGroup::Starmap("sm_a".into());
+        let target = SyncTarget::app_data_group(group.clone());
+        let mut visited = Vec::new();
+        visit_sync_paths(root.path(), Some(&group), |_, path| {
+            visited.push(path);
+            Ok(())
+        })
+        .unwrap();
+        assert!(visited.iter().any(|path| path == owned));
+        assert!(!visited.iter().any(|path| path == sibling));
+        let uploads: Vec<_> = scan_for_sync_target(root.path(), &target)
+            .unwrap()
+            .into_iter()
+            .filter(|entry| matches!(entry.sync_kind, SyncKind::Upload))
+            .map(|entry| entry.relative_path)
+            .collect();
+        assert_eq!(uploads, vec![owned]);
+    }
 
     #[test]
     fn global_group_scans_existing_annotation_records_without_admitting_other_files() {

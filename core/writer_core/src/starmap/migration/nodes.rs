@@ -75,6 +75,8 @@ pub(crate) struct NodeObjectPlan {
     pub wrote_definition: bool,
     /// 输入是旧格式完整节点（或缺少 `assetId` 的实例），节点文件必须重写成实例。
     pub rewrite_instance: bool,
+    /// 解码只补齐了路径已经确定的画布 ID；读取时无需改写实例。
+    owner_is_only_default: bool,
     /// 旧节点文件里尚未迁出的标签（`plan.instance.asset_id` 的标签）。
     ///
     /// 重写实例会丢掉旧 `tags` 字段，因此落盘前必须先把它们写进 annotations
@@ -83,6 +85,13 @@ pub(crate) struct NodeObjectPlan {
 }
 
 impl NodeObjectPlan {
+    /// 读取画布时只落盘真正的迁移；显式保存仍使用完整解码结果。
+    pub(crate) fn persist_on_graph_read(&self) -> bool {
+        self.wrote_definition
+            || (self.rewrite_instance && !self.owner_is_only_default)
+            || !self.legacy_tags.is_empty()
+    }
+
     /// 画布节点实例文件的规范 JSON bytes。
     pub(crate) fn instance_bytes(&self) -> Result<Vec<u8>> {
         Ok(serde_json::to_vec_pretty(&self.instance)?)
@@ -321,14 +330,14 @@ fn decode_instance(
             instance.starmap_id
         )));
     }
-    let mut rewrite_instance = false;
-    if instance.starmap_id.is_empty() {
+    let missing_owner = instance.starmap_id.is_empty();
+    let missing_asset = instance.asset_id.trim().is_empty();
+    let rewrite_instance = missing_owner || missing_asset;
+    if missing_owner {
         instance.starmap_id = starmap_id.to_string();
-        rewrite_instance = true;
     }
 
-    if instance.asset_id.trim().is_empty() {
-        rewrite_instance = true;
+    if missing_asset {
         instance.asset_id = resolve_instance_asset_id(
             app_data_root,
             starmap_id,
@@ -342,10 +351,14 @@ fn decode_instance(
     // 实例文件只保存画布归属事实；references.json 里的反向绑定是同一
     // (starmap, instance) 的派生归属记录。需要重写实例（旧格式/空 assetId）
     // 时用它补全缺失的 projectId；已经稳定的实例保持原字节不动。
+    let mut owner_is_only_default = missing_owner && !missing_asset;
     if rewrite_instance && instance.project_id.is_none() {
-        instance.project_id = existing_bindings
+        if let Some(project_id) = existing_bindings
             .and_then(|bindings| bindings.instance_project_id(starmap_id, object_id))
-            .map(str::to_string);
+        {
+            instance.project_id = Some(project_id.to_string());
+            owner_is_only_default = false;
+        }
     }
 
     Ok(NodeObjectPlan {
@@ -353,6 +366,7 @@ fn decode_instance(
         instance,
         wrote_definition: false,
         rewrite_instance,
+        owner_is_only_default,
         legacy_tags: Vec::new(),
     })
 }
@@ -447,6 +461,7 @@ fn decode_legacy_node(
         definition,
         instance,
         rewrite_instance: true,
+        owner_is_only_default: false,
         legacy_tags,
     })
 }

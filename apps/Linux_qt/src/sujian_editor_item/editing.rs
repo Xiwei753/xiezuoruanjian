@@ -1308,24 +1308,9 @@ impl SujianEditorItem {
         if clipboard_read_window_active() {
             return;
         }
-        // Issue #705 评论 5718299909: 先算 next，确认逻辑 caret/selection 真的会变
-        // 再 bump epoch。no-op（已在行首/文末且 !extend）不 bump，避免切断活动
-        // 正文事务 caret 所有权。epoch 的定义是"用户手动改变了当前 caret 所有权/
-        // 逻辑位置"，不是"用户按过一次键"。
-        let current_cursor = self.pipeline.cursor();
-        // Issue #1063: 水平移动必须与 Core 的 grapheme 边界（UAX #29）一致，
-        // 与 Backspace/Delete 共用同一套边界定义，不再按 Unicode scalar 步进。
-        let next = if forward {
-            self.pipeline.next_grapheme_boundary(current_cursor)
-        } else {
-            self.pipeline.previous_grapheme_boundary(current_cursor)
-        };
-        if next == current_cursor && !extend {
+        let Some(next) = self.pipeline.horizontal_navigation_target(forward, extend) else {
             return;
-        }
-        // Issue #705 评论 5717380886: 方向键是非正文事务导致的逻辑 cursor 移动。
-        // Issue #705 评论 5718299909: 仅在确认 next != cursor 后 bump。
-        // extend 且 next == cursor 时 head/anchor 不变（no-op），不 bump。
+        };
         // Issue #712: 方向键水平移动设置 CursorMoveSource::KeyboardNavigation，
         // 允许 smooth cursor 开启时跨行 Tween。
         self.cursor_ctrl.last_move_source = cursor_controller::CursorMoveSource::KeyboardNavigation;

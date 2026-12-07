@@ -662,18 +662,20 @@ pub fn load_device_continuity_gaps(
 /// 列出某章节存在 checkpoint 或缺口记录的设备，供回放选择本机基线。
 pub fn list_proof_devices(app_data_root: &Path, chapter_id: &str) -> crate::Result<Vec<String>> {
     let root = app_data_root.join("stats/events");
-    if !root.is_dir() {
-        return Ok(Vec::new());
-    }
+    let entries = match fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
     let mut devices = Vec::new();
-    for entry in fs::read_dir(&root)? {
+    for entry in entries {
         let entry = entry?;
         if !entry.file_type()?.is_dir() {
             continue;
         }
         let device_id = entry.file_name().to_string_lossy().to_string();
-        if checkpoint_path(app_data_root, &device_id, chapter_id).is_file()
-            || continuity_gap_dir(app_data_root, &device_id, chapter_id).is_dir()
+        if checkpoint_path(app_data_root, &device_id, chapter_id).try_exists()?
+            || continuity_gap_dir(app_data_root, &device_id, chapter_id).try_exists()?
         {
             devices.push(device_id);
         }

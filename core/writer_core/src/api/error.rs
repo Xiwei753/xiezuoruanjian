@@ -284,6 +284,7 @@ impl From<crate::error::Error> for WriterError {
             Error::StarMapRevisionConflict(detail) => WriterError::Conflict(detail),
             Error::ProofBatchIncomplete { .. } => WriterError::ProofBatchIncomplete,
             Error::ProofBatchMismatch { detail, .. } => WriterError::ProofBatchMismatch(detail),
+            error @ Error::ProofReplayUnavailable { .. } => WriterError::Other(error.to_string()),
             Error::NotImplemented => WriterError::NotImplemented,
             Error::RefuseToDeleteRoot => WriterError::RefuseToDeleteRoot,
             Error::InvalidDeleteTarget(s) => WriterError::InvalidDeleteTarget(s),

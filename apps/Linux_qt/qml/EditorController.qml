@@ -2254,6 +2254,7 @@ QtObject {
             "reason": String(reason || ""),
             "enqueuedAtMs": Date.now(),
             "timedOutNotified": false,
+            "allowEmptyOverwrite": allowEmptyOverwrite === true,
             "baseGeneration": committedChapterGeneration,
             "baseRevision": committedChapterRevision,
             "baseSha256": committedChapterSha256
@@ -2310,6 +2311,15 @@ QtObject {
         var index = pendingChapterSaveIds.indexOf(requestId);
         if (index >= 0) pendingChapterSaveIds.splice(index, 1);
         delete pendingChapterSaves[requestId];
+    }
+
+    function appendChapterSaveContinuation(requestId, callback) {
+        if (typeof callback !== "function") return;
+        const key = String(requestId);
+        const previous = chapterSaveContinuations[key];
+        chapterSaveContinuations[key] = typeof previous === "function"
+            ? function(result) { previous(result); callback(result); }
+            : callback;
     }
 
     // Issue #1062 1.3：保存回执的唯一收口。终态时先取走 continuation 再调用，
@@ -2489,16 +2499,8 @@ QtObject {
                     "requestId=" + requestId + ", by=" + supersededBy
                     + ", reason=" + expected.reason);
                 if (typeof supersededCallback === "function") {
-                    var successorKey = String(supersededBy);
                     if (supersededBy > 0 && pendingChapterSaves[supersededBy]) {
-                        var successorCallback = chapterSaveContinuations[successorKey];
-                        if (typeof successorCallback === "function") {
-                            chapterSaveContinuations[successorKey] = (function(first, second) {
-                                return function(value) { first(value); second(value); };
-                            })(successorCallback, supersededCallback);
-                        } else {
-                            chapterSaveContinuations[successorKey] = supersededCallback;
-                        }
+                        appendChapterSaveContinuation(supersededBy, supersededCallback);
                     } else {
                         var supersededResult = {
                             "status": "error", "success": false, "terminal": true,
@@ -2614,18 +2616,38 @@ QtObject {
     // 最新正文写进可恢复草稿（保存 / 切章 / 同步 / 关窗边界）。
     function enqueueChapterSaveSnapshot(snapshot, reason, callback) {
         if (!snapshot || snapshot.ok !== true) return 0;
-        updateActiveChapterDraft(snapshot, true);
         var plainText = snapshot.text;
+        var allowEmptyOverwrite = plainText.length === 0 && explicitEmptySavePending;
+        if (reason === "chapter_switch" || reason === "save_current_chapter"
+                || reason === "flush_before_sync") {
+            // 同一快照可能已落盘，只是 GUI 尚未消费回执。切章、显式保存
+            // 和关窗/同步前的保存屏障都等这一笔，避免用旧 base 重复提交。
+            const id = pendingChapterSaveIds[pendingChapterSaveIds.length - 1];
+            const pending = pendingChapterSaves[id];
+            if (pending && !pending.timedOutNotified
+                    && (pending.reason === "autosave_queue" || pending.reason === "save_current_chapter"
+                        || pending.reason === "flush_before_sync")
+                    && pending.session === chapterSaveSession
+                    && pending.projectId === projectId && pending.volumeId === volumeId
+                    && pending.chapterId === chapterId
+                    && pending.baseGeneration === committedChapterGeneration
+                    && pending.baseRevision === committedChapterRevision
+                    && pending.baseSha256 === committedChapterSha256
+                    && pending.snapshotRevision === snapshot.revision
+                    && pending.snapshotSha256 === snapshot.contentSha256
+                    && pending.allowEmptyOverwrite === allowEmptyOverwrite) {
+                appendChapterSaveContinuation(id, callback);
+                return id;
+            }
+        }
+        updateActiveChapterDraft(snapshot, true);
         // 不能仅凭全文相等跳过：输入后还原会留下待提交编辑事实，正文相同
         // 仍需让 Core 建仅事件 journal 并确认事件 durable。
-        var allowEmptyOverwrite = plainText.length === 0 && explicitEmptySavePending;
         var enqueued = saveEditorSnapshotVersioned(plainText, allowEmptyOverwrite,
             reason, snapshot.revision, snapshot.contentSha256);
         if (!enqueued || enqueued.queued !== true) return 0;
         var requestId = Number(enqueued.requestId);
-        if (typeof callback === "function") {
-            chapterSaveContinuations[String(requestId)] = callback;
-        }
+        appendChapterSaveContinuation(requestId, callback);
         return requestId;
     }
 
@@ -2994,6 +3016,8 @@ QtObject {
             if (!raw) return;
             // 正文格式化规则归 Core：这里只触发后端业务操作、刷新编辑器快照并保存。
             var plain = editorBackendRef.format_plain_text(raw);
+            // Identical output leaves the editor session and undo history intact.
+            if (plain === raw) return;
             isApplyingFormat = true;
             try {
                 targetEditorItem.reload_plain_text(plain);

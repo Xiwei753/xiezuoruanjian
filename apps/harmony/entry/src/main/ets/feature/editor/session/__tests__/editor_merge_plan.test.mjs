@@ -251,16 +251,35 @@ test('Core 在前部插入：之后的原生删除区间右移（+2）', () => {
 })
 
 // ── 7. 边界文本 ──
-test('空 base：整篇新建按队列顺序映射到 Core（不崩、不越界）', () => {
-  const plan = planPendingEditRebase('', '核心', 'abc', [
+test('空 base：无外部修改时可按队列新建正文', () => {
+  const plan = planPendingEditRebase('', '', 'abc', [
     { queueSequence: 1, beforeText: '', startUtf16: 0, endUtf16: 0, insertedText: 'abc', oldText: '' },
   ])
   assert.equal(plan.ok, true)
   assert.equal(plan.edits.length, 1)
   assert.equal(plan.edits[0].startUtf16, 0)
   assert.equal(plan.edits[0].endUtf16, 0)
-  assert.equal(plan.resultText, 'abc核心')
-  assert.equal(applyMapped('核心', plan.edits), 'abc核心')
+  assert.equal(plan.resultText, 'abc')
+  assert.equal(applyMapped('', plan.edits), 'abc')
+})
+
+test('空 base：双方在位置 0 插入时不可猜测顺序', () => {
+  const plan = planPendingEditRebase('', '核心', 'abc', [
+    { queueSequence: 1, beforeText: '', startUtf16: 0, endUtf16: 0, insertedText: 'abc', oldText: '' },
+  ])
+  assert.equal(plan.ok, false)
+  assert.match(plan.reason, /inserts at the same point/)
+  assert.deepEqual(plan.edits, [])
+})
+
+test('外部替换 emoji 后，邻接的原生汉字编辑仍可合并', () => {
+  const plan = planPendingEditRebase('甲😀乙', '甲😁乙', '甲😀丙', [
+    { queueSequence: 1, beforeText: '甲😀乙', startUtf16: 3, endUtf16: 4, insertedText: '丙', oldText: '乙' },
+  ])
+  assert.equal(plan.ok, true)
+  assert.deepEqual(plan.coreDelta, { start: 1, end: 3, replacement: '😁' })
+  assert.equal(plan.resultText, '甲😁丙')
+  assert.equal(applyMapped('甲😁乙', plan.edits), plan.resultText)
 })
 
 test('空 native：删除全部成长度 0', () => {

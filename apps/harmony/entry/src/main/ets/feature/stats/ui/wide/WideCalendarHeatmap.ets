@@ -116,11 +116,11 @@ export struct WideCalendarHeatmap {
   }
 
   private canPreviousYear(): boolean {
-    return this.snapshot().year > WIDE_HEATMAP_MIN_YEAR
+    return this.heatmapYear > WIDE_HEATMAP_MIN_YEAR
   }
 
   private canNextYear(): boolean {
-    return this.snapshot().year < new Date().getFullYear() && this.snapshot().year < WIDE_HEATMAP_MAX_YEAR
+    return this.heatmapYear < new Date().getFullYear() && this.heatmapYear < WIDE_HEATMAP_MAX_YEAR
   }
 
   private shiftYear(delta: number): void {
@@ -131,7 +131,7 @@ export struct WideCalendarHeatmap {
       return
     }
     this.selectedDate = ''
-    this.onChangeYear(this.snapshot().year + delta)
+    this.onChangeYear(this.heatmapYear + delta)
   }
 
   private weekCount(): number {
@@ -321,7 +321,7 @@ export struct WideCalendarHeatmap {
         .onClick(() => {
           this.shiftYear(-1)
         })
-      Text(`${this.snapshot().year}`)
+      Text(`${this.heatmapYear}`)
         .fontSize(13)
         .fontColor($r('sys.color.font_secondary'))
       Text('›')
@@ -517,8 +517,8 @@ export struct WideCalendarHeatmap {
 
   build() {
     Column() {
+      this.HeaderRow()
       if (this.hasHeatmap()) {
-        this.HeaderRow()
         Text(this.selectedDayText())
           .fontSize(12)
           .fontColor(this.selectedDate.length > 0

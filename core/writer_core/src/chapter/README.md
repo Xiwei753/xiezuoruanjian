@@ -11,3 +11,5 @@
 章节备注是 `Chapter.note: Option<String>`，保存在 `chapter.meta.json`，`update_chapter_note` 单独更新；在作品树中移动或重排章节时仍按稳定 chapter ID 定位。正文的 `word_count` 统计非空白字符，revision 随正文真实变化推进。`ChapterSaveReceipt` 携带提交序号、版本、长度、正文与元数据摘要、尚待完成的投影，供平台区分正文已提交与附加工作待确认。
 
 `chapter.meta.json` 的 `updated_at` 表示最后一次可确认的正文编辑时间。正文不变的改名、备注和排序不更新它；同步提交仅在来源元数据与正文摘要相符时沿用来源时间，否则不把下载落盘时间伪装成编辑时间。[同步提交](../sync/README.md)
+
+旧清单把发生时间记为 0 时，正文同步回放事件优先复用上述已核对的来源时间；清单非零时间保留原值，来源设备仍取正文记录。

@@ -21,7 +21,8 @@
 // 注：这里显式写 `.ts` 后缀，是因为 Node 的 ESM 解析不做后缀补全；同目录既有
 // stats_drain_loop.ts → editor_stats_barrier.ts 也是同样写法，ArkTS 侧可正常编译。
 
-import { applyTextDelta, computeTextDelta, TextDelta } from './editor_reconcile_logic.ts'
+import { applyTextDelta, computeTextDelta } from './editor_reconcile_logic.ts'
+import type { TextDelta } from './editor_reconcile_logic.ts'
 
 // 一笔已经冻结的用户原生编辑事实（输入已按会话过滤，顺序即队列顺序）。
 //

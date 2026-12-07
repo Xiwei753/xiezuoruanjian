@@ -384,7 +384,7 @@ export class ProjectWorkspaceViewModel {
   async renameVolume(volumeId: string, newName: string): Promise<boolean> {
     try {
       const result = await this.bridge.renameVolume(this.projectId, volumeId, newName)
-      if (result.success) {
+      if (result.success && result.data === true) {
         await this.loadData(this.projectId)
         return true
       }
@@ -397,7 +397,7 @@ export class ProjectWorkspaceViewModel {
   async renameChapter(chapterId: string, newName: string): Promise<boolean> {
     try {
       const result = await this.bridge.renameChapter(chapterId, newName)
-      if (result.success) {
+      if (result.success && result.data === true) {
         await this.loadData(this.projectId)
         return true
       }
@@ -567,17 +567,15 @@ export class ProjectWorkspaceViewModel {
     this.renameInput = currentName
   }
 
-  /** 确认重命名 — 调用 bridge 方法并清除对话框状态 */
-  async confirmRename(): Promise<void> {
-    if (this.renameTarget && this.renameInput.trim().length > 0) {
-      if (this.renameTarget.type === 'volume') {
-        await this.renameVolume(this.renameTarget.id, this.renameInput.trim())
-      } else {
-        await this.renameChapter(this.renameTarget.id, this.renameInput.trim())
-      }
+  /** 确认重命名：返回保存结果；未提交或名称未改时返回 null。 */
+  async confirmRename(): Promise<boolean | null> {
+    const target = this.renameTarget
+    const name = this.renameInput.trim()
+    this.cancelRename()
+    if (target === null || name.length === 0 || name === target.currentName) {
+      return null
     }
-    this.renameTarget = null
-    this.renameInput = ''
+    return target.type === 'volume' ? this.renameVolume(target.id, name) : this.renameChapter(target.id, name)
   }
 
   /** 取消重命名 — 清除对话框状态 */

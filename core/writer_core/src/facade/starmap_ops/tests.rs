@@ -178,6 +178,26 @@ fn add_node(core: &WriterCore, starmap_id: &str, node_id: &str) {
     core.add_starmap_node(starmap_id, node, 0.0, 0.0).unwrap();
 }
 
+#[test]
+fn embed_existing_starmap_automatic_position_avoids_node_at_origin() {
+    let temp = tempdir().unwrap();
+    let core = new_core(temp.path());
+    let host = create_starmap(&core, "宿主");
+    let child = create_starmap(&core, "待嵌入星图");
+    add_node(&core, &host, "n_origin");
+
+    core.embed_existing_root_starmap(&host, &child, StarMapPoint::default())
+        .unwrap();
+    core.flush_starmap_store(&host).unwrap();
+
+    let graph = new_core(temp.path()).get_starmap_graph(&host).unwrap();
+    let node = &graph.nodes[0];
+    let embed = &graph.embeds[0];
+    assert_eq!(node.position, StarMapPoint::default());
+    assert_ne!(embed.position, node.position, "新嵌入不能覆盖已有节点");
+    assert_eq!(embed.target_starmap_id, child);
+}
+
 /// `create_cross_canvas_edge` 真正写入宿主图 Store：创建后重新读 graph 能看到这条边。
 #[test]
 fn create_cross_canvas_edge_writes_to_store() {

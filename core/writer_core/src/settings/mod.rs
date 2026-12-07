@@ -18,6 +18,7 @@
 //! - **修改设置后**：客户端需要监听设置变更事件并刷新 UI
 
 pub mod models;
+pub(crate) mod proof_device_aliases;
 use crate::error::Result;
 use serde::{Deserialize, Serialize};
 use std::fs;

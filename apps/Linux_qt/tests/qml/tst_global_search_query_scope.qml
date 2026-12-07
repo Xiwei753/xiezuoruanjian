@@ -17,6 +17,19 @@ Item {
         }
     }
 
+    TextEdit {
+        id: editor
+        width: 300
+        height: 50
+    }
+
+    TextEdit {
+        id: destination
+        y: 55
+        width: 300
+        height: 50
+    }
+
     Sujian.GlobalSearchOverlay {
         id: overlay
         searchBackendRef: backend
@@ -44,6 +57,42 @@ Item {
 
         function page(title, cursor) {
             return JSON.stringify({items: [{title: title}], nextCursor: cursor})
+        }
+
+        function test_escape_returns_keyboard_to_previous_editor() {
+            editor.clear()
+            editor.forceActiveFocus()
+            verify(editor.activeFocus)
+            overlay.open({})
+            const query = findField(overlay)
+            tryCompare(query, "activeFocus", true)
+            keyClick(Qt.Key_Escape)
+            compare(overlay.visible, false)
+            tryCompare(editor, "activeFocus", true, 400)
+            keyClick(Qt.Key_A)
+            compare(editor.text, "a")
+        }
+
+        function test_navigation_close_does_not_steal_target_focus() {
+            destination.clear()
+            editor.forceActiveFocus()
+            overlay.open({})
+            tryCompare(findField(overlay), "activeFocus", true)
+            destination.forceActiveFocus()
+            overlay.close()
+            verify(destination.activeFocus)
+            keyClick(Qt.Key_B)
+            compare(destination.text, "b")
+        }
+
+        function test_reopen_keeps_original_focus_for_escape() {
+            editor.forceActiveFocus()
+            overlay.open({})
+            tryCompare(findField(overlay), "activeFocus", true)
+            overlay.open({})
+            tryCompare(findField(overlay), "activeFocus", true)
+            keyClick(Qt.Key_Escape)
+            verify(editor.activeFocus)
         }
 
         function test_keeps_pagination_inside_active_query() {

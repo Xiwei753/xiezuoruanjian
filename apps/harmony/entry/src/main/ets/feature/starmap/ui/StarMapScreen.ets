@@ -101,6 +101,8 @@ export struct StarMapScreen {
   @State activeStarmapIds: string[] = []
   @State starmapTitle: string = ''
   @State rootStarmapTitle: string = ''
+  @State private embedTargetTitles: Map<string, string> = new Map()
+  private embedTargetTitlesRequested: boolean = false
   @State graph: StarMapGraph | null = null
   @State isLoading: boolean = true
   @State errorMessage: string = ''
@@ -325,6 +327,11 @@ export struct StarMapScreen {
     if (applied <= 0) {
       return
     }
+    if (this.embedTargetTitlesRequested &&
+      paths.some((path: string): boolean => path === 'app/starmaps/index.json' ||
+        (path.startsWith('app/starmaps/') && path.endsWith('.meta.json')))) {
+      void this.loadEmbedTargetTitles()
+    }
     const currentPrefix: string = `app/starmaps/${this.starmapId}/`
     const affectsCurrent: boolean = paths.some((path: string): boolean =>
       path === 'app/starmaps/index.json' || path === `${currentPrefix}graph.json` ||
@@ -364,6 +371,31 @@ export struct StarMapScreen {
     }
   }
 
+  /** 有子图才请求列表，并让初始画布先完成布局，不阻塞图加载。 */
+  private scheduleEmbedTargetTitles(): void {
+    if (this.embedTargetTitlesRequested || this.graph === null || this.graph.embeds.length === 0) {
+      return
+    }
+    this.embedTargetTitlesRequested = true
+    setTimeout((): void => {
+      if (this.canvasActive) {
+        void this.loadEmbedTargetTitles()
+      }
+    }, 0)
+  }
+
+  /** 整个页面共享一份星图名称快照，嵌套画布只查询缓存。 */
+  private async loadEmbedTargetTitles(): Promise<void> {
+    const result = await this.bridge.listStarMaps()
+    if (result.success && result.data !== undefined) {
+      const titles = new Map<string, string>()
+      for (const meta of result.data) {
+        titles.set(meta.starmapId, meta.title)
+      }
+      this.embedTargetTitles = titles
+    }
+  }
+
   async loadStarMap() {
     const generation = ++this.graphLoadGeneration
     const requestedStarmapId = this.starmapId
@@ -382,7 +414,10 @@ export struct StarMapScreen {
       if (result.success && result.data) {
         this.graph = result.data
         const metaResult = await this.bridge.getStarMap(requestedStarmapId)
-        if (generation === this.graphLoadGeneration && metaResult.success && metaResult.data !== undefined) {
+        if (generation !== this.graphLoadGeneration || requestedStarmapId !== this.starmapId) {
+          return
+        }
+        if (metaResult.success && metaResult.data !== undefined) {
           this.annotationProjectId = metaResult.data.projectId ?? ''
         }
         this.updateContinuationSnapshot()
@@ -572,7 +607,9 @@ export struct StarMapScreen {
     this.selectionState.clear()
     this.restoreRouteCamera(path)
     await this.loadStarMap()
-    this.routeTransitioning = false
+    if (request === this.routeRequestGeneration) {
+      this.routeTransitioning = false
+    }
   }
 
   private enterEmbedRoute(path: StarMapPathSegment[]): void {
@@ -610,7 +647,9 @@ export struct StarMapScreen {
     this.selectionState.clear()
     this.restoreRouteCamera(parentPath)
     await this.loadStarMap()
-    this.routeTransitioning = false
+    if (request === this.routeRequestGeneration) {
+      this.routeTransitioning = false
+    }
   }
 
   private isWideLayout(): boolean {
@@ -1050,7 +1089,7 @@ export struct StarMapScreen {
   }
 
   /** 从库中插入引用：只新增当前画布实例，共享本体仍由 Core 管理。 */
-  private async insertLibraryAsset(target: StarMapAssetRef, _title: string): Promise<void> {
+  private async insertLibraryAsset(target: StarMapAssetRef, title: string): Promise<void> {
     if (this.starmapId.length === 0) {
       return
     }
@@ -1062,6 +1101,11 @@ export struct StarMapScreen {
       ? await this.bridge.addStarMapReference(this.starmapId, target.assetId, position)
       : await this.bridge.addStarMapNodeReference(this.starmapId, target.assetId, position)
     if (result.success) {
+      if (target.kind === 'starMap') {
+        const titles = new Map<string, string>(this.embedTargetTitles)
+        titles.set(target.assetId, title)
+        this.embedTargetTitles = titles
+      }
       await this.loadStarMap()
       this.libraryDrawerOpen = false
     } else {
@@ -1211,6 +1255,7 @@ export struct StarMapScreen {
         starmapId: this.starmapId,
         projectId: this.annotationProjectId,
         graph: $graph,
+        embedTargetTitles: this.embedTargetTitles,
         // 全局相机：根 Scene 是相机本体（#818）
         cameraScale: this.cameraScale,
         cameraOffsetX: this.cameraOffsetX,
@@ -1240,6 +1285,7 @@ export struct StarMapScreen {
         onSceneGeometryReady: () => {
           this.scheduleSearchFocus()
           this.consumePendingZoomTraversal()
+          this.scheduleEmbedTargetTitles()
         },
         bridge: this.bridge,
         themeConfig: this.themeConfig,
@@ -1468,6 +1514,17 @@ export struct StarMapScreen {
     .margin({ right: 16, bottom: 32 })
   }
 
+  private handleBack(): boolean {
+    if (this.starMapProofVisible) {
+      this.starMapProofVisible = false
+    } else if (this.activePath.length > 0) {
+      void this.exitActiveCanvas()
+    } else {
+      this.navPathStack.pop()
+    }
+    return true
+  }
+
   build() {
     if (this.useHdsNav) {
       HdsAppDestinationApi23({
@@ -1475,14 +1532,7 @@ export struct StarMapScreen {
         screenRole: ScreenRole.StarMapDetail,
         screenTabIndex: this.screenTabIndex,
         isRoot: false,
-        onBack: () => {
-          if (this.activePath.length > 0) {
-            void this.exitActiveCanvas()
-          } else {
-            this.navPathStack.pop()
-          }
-          return true
-        }
+        onBack: () => this.handleBack()
       }) {
         this.StarMapContent()
       }
@@ -1492,14 +1542,7 @@ export struct StarMapScreen {
       }
       .hideTitleBar(false)
       .hideBackButton(false)
-      .onBackPressed(() => {
-        if (this.activePath.length > 0) {
-          void this.exitActiveCanvas()
-        } else {
-          this.navPathStack.pop()
-        }
-        return true
-      })
+      .onBackPressed(() => this.handleBack())
       .title(this.rootStarmapTitle)
       .menus(buildNavMenuItems(this.headerActions))
       .onShown(() => {

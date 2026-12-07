@@ -17,6 +17,46 @@
 
 use super::*;
 
+#[test]
+fn horizontal_arrows_collapse_to_either_selection_edge_even_at_document_ends() {
+    let mut pipeline = LinuxEditorPipeline::new();
+    assert!(pipeline.load_text("abcdef".to_owned(), 6));
+    for (anchor, head, left, right) in [(1, 4, 1, 4), (4, 1, 1, 4), (0, 6, 0, 6), (6, 0, 0, 6)] {
+        pipeline.set_selection(anchor, head);
+        assert_eq!(
+            pipeline.horizontal_navigation_target(false, false),
+            Some(left)
+        );
+        assert_eq!(
+            pipeline.horizontal_navigation_target(true, false),
+            Some(right)
+        );
+    }
+}
+
+#[test]
+fn horizontal_shift_extension_and_collapsed_navigation_follow_graphemes() {
+    let mut pipeline = LinuxEditorPipeline::new();
+    let combining = "é";
+    let text = format!("a{combining}z");
+    let end = text.len();
+    assert!(pipeline.load_text(text, end));
+    pipeline.set_selection(0, 1);
+    assert_eq!(
+        pipeline.horizontal_navigation_target(true, true),
+        Some(1 + combining.len())
+    );
+    assert_eq!(pipeline.horizontal_navigation_target(false, true), Some(0));
+    pipeline.set_selection(1 + combining.len(), 1 + combining.len());
+    assert_eq!(pipeline.horizontal_navigation_target(false, false), Some(1));
+    assert_eq!(
+        pipeline.horizontal_navigation_target(true, false),
+        Some(end)
+    );
+    pipeline.set_selection(end, end);
+    assert_eq!(pipeline.horizontal_navigation_target(true, false), None);
+}
+
 /// Issue #683 复现 6（行为测试版）：验证 set_selection 后 mirror.cursor 正确更新，
 /// 后续 delete_range 能删除旧正文中的字符，而非因光标锁死删除错误位置。
 ///

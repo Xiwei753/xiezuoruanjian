@@ -115,10 +115,21 @@ test('emoji 替换：差量边界包住整颗代理对，不切在 😀 中间',
   assert.equal(delta.end, 3)
   assert.equal(delta.replacement, '😁')
   const high = base.charCodeAt(delta.start)
-  const low = base.charCodeAt(delta.end)
+  const low = base.charCodeAt(delta.end - 1)
   assert.ok(high >= 0xd800 && high <= 0xdbff, 'start must be at the high surrogate')
   assert.ok(low >= 0xdc00 && low <= 0xdfff, 'end must be after the low surrogate')
   assertWellFormed(applyTextDelta(base, delta), 'replaced')
+})
+
+test('共享低代理不能作为未改变的后缀', () => {
+  const base = 'a😀b'
+  const next = 'a' + String.fromCodePoint(0x10200) + 'b'
+  const delta = computeTextDelta(base, next)
+  assert.equal(delta.start, 1)
+  assert.equal(delta.end, 3)
+  assert.equal(delta.replacement, next.slice(1, 3))
+  assertWellFormed(delta.replacement, 'replacement')
+  assert.equal(applyTextDelta(base, delta), next)
 })
 
 test('emoji 相邻插入：插入点落在代理对之后，结果仍是完整 emoji', () => {

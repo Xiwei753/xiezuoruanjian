@@ -88,7 +88,10 @@ ScrollView {
     function saveAndNotify() {
         if (!settingsBackendRef || !root.settingsDirty)
             return
-        settingsBackendRef.save_local_settings()
+        if (!settingsBackendRef.save_local_settings()) {
+            root.debouncedSave()
+            return
+        }
         root.settingsDirty = false
         root.settingsChanged()
     }
@@ -100,11 +103,12 @@ ScrollView {
     }
     function flushSave() {
         if (!root.settingsDirty)
-            return
-        if (settingsBackendRef)
-            settingsBackendRef.flush_pending_settings_save()
+            return true
+        if (!settingsBackendRef || !settingsBackendRef.flush_pending_settings_save())
+            return false
         root.settingsDirty = false
         root.settingsChanged()
+        return true
     }
 
     function setSwitchValue(control, key, value) {
@@ -323,7 +327,7 @@ ScrollView {
     // 数值控件由 onValueModified 保存真实编辑。关闭只落盘待保存项，
     // 不把控件的显示取整或过时快照写回设置。
     function onDialogClosed() {
-        flushSave()
+        return flushSave()
     }
 
     // Issue #835 评论 6019235318: 外层用普通 Item，宽屏左右摆两列、窄屏上下接，
@@ -773,6 +777,7 @@ ScrollView {
                         property bool isError: false
                         visible: message.length > 0
                         text: message
+                        textFormat: Text.PlainText
                         color: isError ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
                         wrapMode: Text.WrapAnywhere
                         Layout.fillWidth: true

@@ -164,6 +164,7 @@ export class SettingsViewModel {
   @Trace syncUsername: string = ''
   @Trace syncAdvancedExpanded: boolean = false
   @Trace isLoading: boolean = true
+  @Trace localSettingsLoaded: boolean = false
   @Trace isSaving: boolean = false
   @Trace isDiagnosing: boolean = false
   @Trace saveMessage: string = ''
@@ -258,6 +259,7 @@ export class SettingsViewModel {
 
       if (settingsResult.success && settingsResult.data) {
         this.settings = settingsResult.data
+        this.localSettingsLoaded = true
         // Issue #911：启动时 EntryAbility.initDiagnostics 已按这份 Core 设置启动了诊断后端，
         // 所以这里把 lastSynced 记为这份真实值，作为后续 saveSettings 的变化基线。
         // settingsResult 失败时（读取失败）绝不更新 lastSynced，也不把 UI 占位 DTO 下发底层。
@@ -337,7 +339,12 @@ export class SettingsViewModel {
         this.localSettingsInFlightFields = new Set<LocalSettingsField>(fields)
         const snapshot: LocalSettings = this.snapshotLocalSettings()
         try {
-          await this.persistLocalSettings(snapshot, fields)
+          if (!await this.persistLocalSettings(snapshot, fields)) {
+            // 保留未落盘的字段，下一次用户保存取最新值；不主动排队重试。
+            for (const field of fields) {
+              this.localSettingsDirtyFields.add(field)
+            }
+          }
         } finally {
           this.localSettingsInFlightFields.clear()
         }
@@ -505,15 +512,17 @@ export class SettingsViewModel {
   private async persistLocalSettings(
     snapshot: LocalSettings,
     fields: Set<LocalSettingsField>,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    let saved: boolean = false
     try {
       const result = await this.bridge.updateLocalSettings(
         (latest: LocalSettings): LocalSettings => this.applyLocalSettingsFields(latest, snapshot, fields)
       )
       if (!result.success || !result.data) {
         this.saveMessage = `error:${result.errorCode || 'unknown'}`
-        return
+        return false
       }
+      saved = true
       const persisted: LocalSettings = result.data
       this.saveMessage = 'saved'
       // Issue #825 复核8第 3 点：把刚落盘的那份设置广播出去。
@@ -550,6 +559,7 @@ export class SettingsViewModel {
       hilog.error(DOMAIN, TAG, `Failed to save settings: ${err}`)
       this.saveMessage = 'error:save_failed'
     }
+    return saved
   }
 
   // ── 执行同步 ──
