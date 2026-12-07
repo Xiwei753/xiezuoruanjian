@@ -34,6 +34,8 @@ pub struct GitHttpsProvider {
     config: GitHttpsRuntimeConfig,
     cache_dir: PathBuf,
     snapshot: Mutex<Option<repository::Snapshot>>,
+    // The routing check already read the branch ref; consume its answer once.
+    routed_head: Mutex<Option<Option<String>>>,
     network_accounting: Arc<ProviderNetworkAccounting>,
 }
 
@@ -43,6 +45,7 @@ impl GitHttpsProvider {
             config,
             cache_dir,
             snapshot: Mutex::new(None),
+            routed_head: Mutex::new(None),
             network_accounting: Arc::new(ProviderNetworkAccounting::new(GIT_HTTPS_METRIC_SCOPE)),
         }
     }
@@ -51,9 +54,16 @@ impl GitHttpsProvider {
         &self.config
     }
 
-    /// 只连接并读取 refs，用于路由探测与诊断。
-    pub(crate) fn probe(&self) -> Result<(), ProviderError> {
-        repository::probe(&self.cache_dir, &self.config, &self.network_accounting)
+    /// Read refs while choosing the transport and hand the result to this round.
+    pub(crate) fn probe_for_route(&mut self) -> Result<(), ProviderError> {
+        let head = self.read_remote_head()?;
+        self.routed_head = Mutex::new(Some(head));
+        Ok(())
+    }
+
+    fn read_remote_head(&self) -> Result<Option<String>, ProviderError> {
+        repository::probe_head(&self.cache_dir, &self.config, &self.network_accounting)
+            .map(|head| head.map(|oid| oid.to_string()))
     }
 
     /// 返回本轮同步固定使用的远端快照；首次调用时 fetch，之后一直复用。
@@ -173,8 +183,10 @@ impl SyncProvider for GitHttpsProvider {
     /// 只读远端 refs 的轻量探测。空闲轮询用它把远端 HEAD 与上次消费的提交
     /// 比较，不 fetch、不 flatten tree；HEAD 没变就直接结束本轮。
     fn probe_remote_revision(&self) -> Result<Option<String>, ProviderError> {
-        repository::probe_head(&self.cache_dir, &self.config, &self.network_accounting)
-            .map(|head| head.map(|oid| oid.to_string()))
+        if let Some(head) = self.routed_head.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            return Ok(head);
+        }
+        self.read_remote_head()
     }
 
     /// 以固定快照为 head、用本地缓存的 commit 做 tree diff。
@@ -380,5 +392,40 @@ impl SyncProvider for GitHttpsProvider {
             }
         }
         Ok(result)
+    }
+}
+
+
+#[cfg(test)]
+mod route_probe_tests {
+    use super::*;
+
+    #[test]
+    fn routing_ref_is_reused_once_for_existing_and_unborn_branches() {
+        let temp = tempfile::tempdir().unwrap();
+        let remote_path = temp.path().join("remote");
+        let remote = git2::Repository::init_bare(&remote_path).unwrap();
+        let tree_id = remote.treebuilder(None).unwrap().write().unwrap();
+        let tree = remote.find_tree(tree_id).unwrap();
+        let sig = git2::Signature::now("Test", "test@localhost").unwrap();
+        let commit = remote.commit(Some("refs/heads/main"), &sig, &sig, "fixture", &tree, &[]).unwrap();
+
+        for (branch, expected) in [("main", Some(commit.to_string())), ("unborn", None)] {
+            let mut provider = GitHttpsProvider::new(
+                GitHttpsRuntimeConfig {
+                    remote_url: format!("file://{}", remote_path.display()),
+                    branch: branch.into(),
+                    username: String::new(),
+                    secret: None,
+                },
+                temp.path().join(branch),
+            );
+            provider.probe_for_route().unwrap();
+            assert_eq!(provider.network_metrics().request_count, 1);
+            assert_eq!(provider.probe_remote_revision().unwrap(), expected);
+            assert_eq!(provider.network_metrics().request_count, 1);
+            assert_eq!(provider.probe_remote_revision().unwrap(), expected);
+            assert_eq!(provider.network_metrics().request_count, 2);
+        }
     }
 }
