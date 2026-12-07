@@ -1775,6 +1775,26 @@ static napi_value Napi_nativeRecordWritingActivitySegment(napi_env env, napi_cal
     return NapiCoreAsyncSubmitBool(env, "nativeRecordWritingActivitySegment", pack, NapiCall_nativeRecordWritingActivitySegment, NapiCoreDeletePack<NapiPack_nativeRecordWritingActivitySegment>);
 }
 
+// nativeRegisterProofDeviceSystemName ← writer_core_register_proof_device_system_name（同步）
+static napi_value Napi_nativeRegisterProofDeviceSystemName(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_throw_invalid(env, "Invalid native argument");
+    }
+    NapiStringArg arg0;
+    if (!napi_arg_get_string(env, argv[0], arg0.out())) {
+        return napi_arg_throw_invalid(env, "Invalid native argument");
+    }
+
+    napi_value result = nullptr;
+    if (napi_get_boolean(env, writer_core_register_proof_device_system_name(arg0.get()), &result) != napi_ok) {
+        napi_throw_error(env, "E_NAPI_BOOLEAN", "Failed to create boolean result");
+        return nullptr;
+    }
+    return result;
+}
+
 // nativeRemoveStarMapInstance ← writer_core_remove_starmap_instance（同步）
 static napi_value Napi_nativeRemoveStarMapInstance(napi_env env, napi_callback_info info) {
     napi_value argv[3] = {nullptr};

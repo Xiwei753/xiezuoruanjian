@@ -559,6 +559,10 @@ impl AppBackend {
             }
         };
 
+        if let Err(error) = api.register_proof_device_system_name(&crate::app_main_cpp::machine_host_name()) {
+            self.debug_warn("workspace", "register_proof_device_system_name_failed", &error.to_string());
+        }
+
         // bootstrap 成功后再设置 current_data_root/current_projects_root
         self.current_data_root = path.to_string();
         self.current_projects_root = projects_root_str.clone();

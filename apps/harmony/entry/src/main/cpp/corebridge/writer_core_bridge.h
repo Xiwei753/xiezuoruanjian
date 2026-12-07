@@ -1032,6 +1032,10 @@ bool writer_core_record_editor_change_stats(const char* event_json);
 // `segment_json` 必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串，内容为
 // [`crate::api::WritingActivitySegmentInputDto`] 的 JSON。返回 false 表示解析或落盘失败。
 bool writer_core_record_writing_activity_segment(const char* segment_json);
+// Registers the local platform's human-readable name. It is sync metadata, not proof data.
+// Safety:
+// `name` must point to a valid NUL-terminated UTF-8 C string.
+bool writer_core_register_proof_device_system_name(const char* name);
 // 按章节回放证明事件。请求/响应都是 JSON，播放器只渲染 Core 返回的状态。
 //
 // Safety:

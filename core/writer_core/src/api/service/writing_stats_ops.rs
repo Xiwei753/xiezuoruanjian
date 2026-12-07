@@ -143,6 +143,14 @@ mod replay_absence_tests {
             assert_eq!(plain["valid"], true);
             assert!(plain.get("deviceAliases").is_none());
         }
+        assert_eq!(plain_a["eventDeviceId"].as_str(), Some(device_a.as_str()));
+        assert_eq!(plain_b["eventDeviceId"], "remote-author");
+        api.register_proof_device_system_name("c204").unwrap();
+        api.set_proof_device_alias("remote-author", "Pocket 2").unwrap();
+        let named_remote = frame(&api, "chapter", &device_b, 1);
+        assert_eq!(named_remote["deviceAliases"]["remote-author"], "Pocket 2");
+        assert_eq!(named_remote["deviceAliases"][&device_a], "c204");
+        api.set_proof_device_alias("remote-author", "").unwrap();
         assert_eq!(plain_a["selectionAnchor"], 3);
         assert_eq!(plain_a["selectionHead"], 9);
 
@@ -180,6 +188,7 @@ mod replay_absence_tests {
         let baseline_frame = frame(&api, "baseline-only", &device_b, 0);
         assert_eq!(baseline_frame["timestampMs"], at_b);
         assert_eq!(baseline_frame["eventId"], "");
+        assert!(baseline_frame.get("eventDeviceId").is_none());
         assert!(baseline_frame.get("deviceAliases").is_none());
     }
 
@@ -231,6 +240,19 @@ impl WriterCoreApi {
         {
             let change = crate::storage::workspace_git::WorkspaceChangeSet::new().add_upsert(path);
             let _ = self.record_workspace_change_set_history(&change, "set_proof_device_alias");
+        }
+        Ok(())
+    }
+
+    /// Refresh the local device's display name without changing its ID or custom alias.
+    pub fn register_proof_device_system_name(&self, name: &str) -> ApiResult<()> {
+        let _lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        let info = crate::settings::load_device_info(&self.app_data_root)?;
+        if let Some(path) = crate::settings::proof_device_aliases::set_system_name(
+            &self.app_data_root, &info.device_id, name,
+        )? {
+            let change = crate::storage::workspace_git::WorkspaceChangeSet::new().add_upsert(path);
+            let _ = self.record_workspace_change_set_history(&change, "register_proof_device_system_name");
         }
         Ok(())
     }
@@ -299,7 +321,7 @@ impl WriterCoreApi {
         // exported proof package, and never make a valid replay unreadable.
         let aliases = crate::settings::proof_device_aliases::load_selected(
             &self.app_data_root,
-            std::iter::once(value.device_id.as_str())
+            [value.device_id.as_str(), value.event_device_id.as_str()].into_iter()
                 .chain(value.branches.iter().map(|branch| branch.device_id.as_str())),
         );
         #[derive(serde::Serialize)]

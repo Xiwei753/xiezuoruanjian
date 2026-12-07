@@ -51,6 +51,9 @@ pub struct ProofReplayFrame {
     /// 当前帧对应事件的设备全局序号；position=0 时为检查点/基线序号。
     pub seq: u64,
     pub event_id: String,
+    /// Originating device of the displayed edit; empty for non-event frames.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub event_device_id: String,
     pub timestamp_ms: i64,
     pub text: String,
     pub selection_anchor: u32,
@@ -377,7 +380,19 @@ impl ProofReplaySession {
             .map(|event| event.timestamp_ms);
         let first_timestamp_ms = self.events.first().map_or(0, |event| event.timestamp_ms);
         let last_timestamp_ms = self.events.last().map_or(0, |event| event.timestamp_ms);
+        let event_device_id = state.position.checked_sub(1)
+            .and_then(|index| self.events.get(index))
+            .filter(|event| !state.event_id.is_empty() && event.event_id == state.event_id)
+            .map(|event| {
+                event.proof.as_ref()
+                    .map(|proof| proof.sync_source_device_id.as_str())
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or(&event.device_id)
+                    .to_owned()
+            })
+            .unwrap_or_default();
         ProofReplayFrame {
+            event_device_id,
             chapter_id: self.chapter_id.clone(),
             device_id: self.device_id.clone(),
             seq: state.seq,

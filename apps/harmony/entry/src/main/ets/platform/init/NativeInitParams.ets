@@ -11,6 +11,8 @@
 //   bundleManager / DeviceInfoSnapshot 的统一数据源。
 
 import { common } from '@kit.AbilityKit'
+import { deviceInfo } from '@kit.BasicServicesKit'
+import { TrustedDeviceApi18 } from '../device/impl/api18/TrustedDeviceApi18'
 import bundleManager from '@ohos.bundle.bundleManager'
 import { HarmonyDeviceIdentity } from '../identity/HarmonyDeviceIdentity'
 import { getDeviceInfoSnapshot } from '../device/DeviceInfoSnapshot'
@@ -21,6 +23,7 @@ export interface NativeInitParams {
   filesDir: string
   cacheDir: string
   deviceId: string
+  deviceName: string
   appVersion: string
   locale: string
   timezone: string
@@ -56,6 +59,7 @@ export function collectNativeInitParams(
     filesDir: appDataRoot,
     cacheDir: context.cacheDir,
     deviceId: HarmonyDeviceIdentity.getOrCreateDeviceId(context),
+    deviceName: TrustedDeviceApi18.getInstance().getLocalDeviceName().trim() || deviceInfo.marketName,
     appVersion: appVersion,
     locale: deviceSnapshot.locale,
     timezone: deviceSnapshot.timezone,

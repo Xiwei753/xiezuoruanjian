@@ -1,4 +1,4 @@
-//! User-supplied proof display names, independent of device identity and proof facts.
+//! Proof display names and platform defaults, independent of device identity and proof facts.
 
 use std::{
     collections::BTreeMap,
@@ -13,11 +13,13 @@ use crate::{Error, Result};
 
 pub(crate) const DIRECTORY: &str = "settings/proof-device-aliases";
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 struct AliasRecord {
     // A null record synchronizes a reset, including from a device that has not
     // yet seen another device's previous name. It is not a proof tombstone.
     name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    system_name: Option<String>,
 }
 
 fn valid_device_id(device_id: &str) -> bool {
@@ -64,10 +66,12 @@ pub(crate) fn load_selected<'a>(
         .collect::<std::collections::BTreeSet<_>>()
     {
         match read_record(&root.join(record_path(id))) {
-            Ok(Some(AliasRecord { name: Some(name) })) => {
-                aliases.insert(id.to_owned(), name);
+            Ok(Some(record)) => {
+                if let Some(name) = record.name.or(record.system_name) {
+                    aliases.insert(id.to_owned(), name);
+                }
             }
-            Ok(_) => {}
+            Ok(None) => {}
             Err(err) => log::warn!("could not read proof device display alias: {err}"),
         }
     }
@@ -92,7 +96,7 @@ pub(crate) fn load(root: &Path) -> Result<BTreeMap<String, String>> {
             continue;
         }
         let record: AliasRecord = serde_json::from_slice(&fs::read(entry.path())?)?;
-        if let Some(name) = record.name {
+        if let Some(name) = record.name.or(record.system_name) {
             aliases.insert(id.to_owned(), name);
         }
     }
@@ -101,24 +105,35 @@ pub(crate) fn load(root: &Path) -> Result<BTreeMap<String, String>> {
 
 /// Called while the workspace write lock is held, returning only durable changes.
 pub(crate) fn set(root: &Path, device_id: &str, alias: &str) -> Result<Option<PathBuf>> {
+    let alias = alias.trim();
+    update(root, device_id, |record| {
+        record.name = (!alias.is_empty()).then(|| alias.to_owned());
+    })
+}
+
+pub(crate) fn set_system_name(root: &Path, device_id: &str, name: &str) -> Result<Option<PathBuf>> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    update(root, device_id, |record| record.system_name = Some(name.to_owned()))
+}
+
+fn update(
+    root: &Path,
+    device_id: &str,
+    change: impl FnOnce(&mut AliasRecord),
+) -> Result<Option<PathBuf>> {
     if !valid_device_id(device_id) {
         return Err(Error::Other("Invalid proof device ID".into()));
     }
-    let alias = alias.trim();
-    let record = AliasRecord {
-        name: (!alias.is_empty()).then(|| alias.to_owned()),
-    };
     let rel = record_path(device_id);
     let path = root.join(&rel);
-    match fs::read(&path) {
-        Ok(bytes)
-            if serde_json::from_slice::<AliasRecord>(&bytes).is_ok_and(|old| old == record) =>
-        {
-            return Ok(None);
-        }
-        Ok(_) => {}
-        Err(err) if err.kind() == ErrorKind::NotFound => {}
-        Err(err) => return Err(err.into()),
+    let old = read_record(&path)?;
+    let mut record = old.clone().unwrap_or(AliasRecord { name: None, system_name: None });
+    change(&mut record);
+    if old.as_ref() == Some(&record) {
+        return Ok(None);
     }
     crate::storage::atomic_write_string(&path, &serde_json::to_string(&record)?)?;
     Ok(Some(rel))

@@ -71,6 +71,9 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
         this.appDataRoot = params.appDataRoot
         this.statsBridge.setInitialized(true)
         this.firstInitFailureDetail = ''
+        if (params.deviceName && !this.core.getNativeModule().nativeRegisterProofDeviceSystemName(params.deviceName)) {
+          console.warn('Could not save the proof device display name')
+        }
         return true
       }
       this.lastInitErrorCode = result

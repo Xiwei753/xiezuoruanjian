@@ -308,3 +308,12 @@ pub fn install_translator() {
         );
     }
 }
+
+/// OS hostname for the synced, human-readable device label.
+pub fn machine_host_name() -> String {
+    // SAFETY: QSysInfo returns an owned QString and does not read Rust pointers.
+    let name = cpp!(unsafe [] -> QString as "QString" {
+        return QSysInfo::machineHostName();
+    });
+    name.to_string()
+}

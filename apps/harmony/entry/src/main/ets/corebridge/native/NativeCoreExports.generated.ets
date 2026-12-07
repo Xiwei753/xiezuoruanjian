@@ -128,6 +128,7 @@ export interface NativeCoreExports {
   nativeRecordDiagnosticEvent(payload: string | null): number
   nativeRecordEditorChangeStats(eventJson: string | null): Promise<boolean>
   nativeRecordWritingActivitySegment(segmentJson: string | null): Promise<boolean>
+  nativeRegisterProofDeviceSystemName(name: string | null): boolean
   nativeRemoveStarMapInstance(starmapId: string | null, instanceId: string | null, isEmbed: boolean): string
   nativeRenameChapter(projectId: string | null, volumeId: string | null, chapterId: string | null, newName: string | null): string
   nativeRenameProject(projectId: string | null, newName: string | null): string

@@ -145,6 +145,11 @@ impl super::WriterAppService {
             .replay_editor_proof_batch(&chapter_id, &baseline, &proof_batch_json)
     }
 
+    /// Sync the platform's local display name independently of proof data.
+    pub fn register_proof_device_system_name(&self, name: &str) -> Result<(), WriterError> {
+        self.api.register_proof_device_system_name(name)
+    }
+
     pub fn replay_chapter_proof_json(&self, request_json: String) -> Result<String, WriterError> {
         self.api.replay_chapter_proof_json(&request_json)
     }

@@ -3,12 +3,13 @@
 // 时间轴按章节内事件位置（0..N）定位，播放间隔由事件真实时间差和倍速计算。
 
 import { WritingWorkflowCoordinator } from '../session/WritingWorkflowCoordinator'
-import { ProofDeviceBranch, ProofDeviceOption, proofDeviceOptions, proofFrameMetadata } from './ProofReplayDisplay'
+import { ProofDeviceBranch, proofDeviceLabel, proofFrameMetadata } from './ProofReplayDisplay'
 
 interface ProofReplayFrame {
   noProofRecords?: boolean
   chapterId?: string
   deviceId?: string
+  eventDeviceId?: string
   deviceAliases?: Record<string, string>
   eventId?: string
   seq?: number
@@ -30,7 +31,6 @@ export struct ProofReplayPanel {
 
   @State private text: string = ''
   @State private deviceId: string = ''
-  @State private branches: ProofDeviceOption[] = []
   @State private eventPosition: number = 0
   @State private requestedPosition: number = 0
   @State private totalEvents: number = 0
@@ -75,11 +75,11 @@ export struct ProofReplayPanel {
     })
   }
 
-  private async loadFrame(targetIndex: number, requestedDeviceId?: string): Promise<void> {
+  private async loadFrame(targetIndex: number): Promise<void> {
     if (this.chapterId.length === 0 || this.coordinator === null) {
       return
     }
-    const deviceId = requestedDeviceId ?? this.deviceId
+    const deviceId = this.deviceId
     const requestVersion = ++this.requestVersion
     if (targetIndex >= 0) {
       this.requestedPosition = targetIndex
@@ -102,7 +102,6 @@ export struct ProofReplayPanel {
       this.stopPlayback()
       this.text = ''
       this.deviceId = ''
-      this.branches = []
       this.eventPosition = 0
       this.requestedPosition = 0
       this.totalEvents = 0
@@ -117,14 +116,15 @@ export struct ProofReplayPanel {
     }
     this.text = frame.text !== undefined ? frame.text : ''
     this.deviceId = frame.deviceId ?? deviceId
-    this.branches = proofDeviceOptions(frame.branches ?? [], this.deviceId, frame.deviceAliases)
     this.eventPosition = frame.position !== undefined ? frame.position : 0
     this.requestedPosition = this.eventPosition
     this.totalEvents = frame.totalEvents !== undefined ? frame.totalEvents : 0
     this.timestampMs = frame.timestampMs !== undefined ? frame.timestampMs : 0
     this.nextTimestampMs = frame.nextTimestampMs !== undefined ? frame.nextTimestampMs : 0
     this.seq = frame.seq !== undefined ? frame.seq : 0
-    this.frameMetadata = proofFrameMetadata(frame.eventId ?? '', frame.source ?? '', this.timestampMs)
+    const eventDeviceId = frame.eventDeviceId ?? this.deviceId
+    const name = proofDeviceLabel(frame.branches ?? [], eventDeviceId, frame.deviceAliases)
+    this.frameMetadata = proofFrameMetadata(frame.eventId ?? '', frame.source ?? '', this.timestampMs, name)
     this.valid = frame.valid === true
     this.errors = frame.errors !== undefined ? frame.errors.join('\n') : ''
   }
@@ -214,30 +214,6 @@ export struct ProofReplayPanel {
           .fontSize(12)
       }
       .width('100%')
-
-      if (this.branches.length > 1) {
-        Scroll() {
-          Row({ space: 6 }) {
-            Text('设备分支').fontSize(12)
-            ForEach(this.branches, (branch: ProofDeviceOption) => {
-              Button(branch.label)
-                .fontColor(this.deviceId === branch.deviceId
-                  ? $r('sys.color.ohos_id_color_primary')
-                  : $r('sys.color.ohos_id_color_text_primary'))
-                .onClick(() => {
-                  this.stopPlayback()
-                  void this.loadFrame(-1, branch.deviceId)
-                })
-            }, (branch: ProofDeviceOption) => `${branch.deviceId}:${branch.label}`)
-          }
-        }
-        .scrollable(ScrollDirection.Horizontal)
-        .width('100%')
-      } else if (this.branches.length === 1) {
-        Text(`设备：${this.branches[0].label}`)
-          .fontSize(12)
-          .width('100%')
-      }
 
       Row({ space: 6 }) {
         Text('倍速').fontSize(12)

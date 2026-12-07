@@ -609,3 +609,16 @@ mod tests {
         );
     }
 }
+
+/// Registers the local platform's human-readable name. It is sync metadata, not proof data.
+/// # Safety
+/// `name` must point to a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_register_proof_device_system_name(name: *const c_char) -> bool {
+    // SAFETY: the caller supplies a valid C string.
+    let Ok(name) = (unsafe { c_str_to_rust(name) }) else {
+        return false;
+    };
+    with_app_service(|svc| svc.register_proof_device_system_name(&name).map_err(|e| e.to_string()))
+        .is_ok()
+}

@@ -17,6 +17,7 @@ Item {
         property string remotePlatform: "harmony"
         property string remoteClass: "phone"
         property bool legacySource: false
+        property string eventDeviceId: ""
         property bool emptyIncludesValid: false
         property string lastExportDevice: ""
         function export_chapter_proof_object(chapter, deviceId) {
@@ -46,6 +47,7 @@ Item {
                 position: position, totalEvents: checkpointOnly ? 0 : snapshots.length - 1,
                 eventId: position > 0 ? "synthetic-" + position : "",
                 deviceAliases: Object.keys(settings.aliases).length ? settings.aliases : undefined,
+                eventDeviceId: position > 0 ? backend.eventDeviceId || actual : undefined,
                 source: backend.legacySource ? "foreign_enum" : ["unknown", "human_typed", "pasted", "deleted", "ai_inserted"][position],
                 timestampMs: position || checkpointOnly ? 1000 + position * 110 : 0,
                 nextTimestampMs: 1110 + position * 110,
@@ -101,6 +103,7 @@ Item {
             backend.remotePlatform = "harmony"
             backend.remoteClass = "phone"
             backend.legacySource = false
+            backend.eventDeviceId = ""
             settings.aliases = ({})
             settings.failSave = false
             settings.failRead = false
@@ -167,100 +170,22 @@ Item {
             compare(dialog.frame.text, "a")
         }
 
-        function findDeviceBox(item) {
-            if (item.model && item.model.length === 2 && (item.model[0] === "a-remote" || item.model[0].deviceId === "a-remote"))
-                return item
-            for (const child of item.children) {
-                const result = findDeviceBox(child)
-                if (result)
-                    return result
-            }
-            return null
-        }
-
-        function test_displays_actual_branch_and_does_not_stick_on_reopen() {
+        function test_source_shows_event_device_without_a_branch_selector() {
+            backend.eventDeviceId = "a-remote"
+            settings.aliases = {"z-local": "c204", "a-remote": "Pocket 2"}
             dialog.openForChapter("ordinary", "")
             tryVerify(() => dialog.opened)
-            const box = findDeviceBox(dialog.contentItem)
-            verify(box)
+            verify(!findByText(dialog.contentItem, "设备分支"))
             compare(dialog.frame.deviceId, "z-local")
-            compare(box.currentIndex, 1)
-            compare(box.displayText, "Linux 电脑")
-
-            box.forceActiveFocus()
-            keyClick(Qt.Key_Up)
-            compare(dialog.frame.deviceId, "a-remote")
-            compare(box.currentIndex, 0)
-            compare(box.displayText, "鸿蒙手机")
-
-            dialog.close()
-            tryVerify(() => !dialog.visible)
-            dialog.openForChapter("ordinary", "")
-            tryVerify(() => dialog.opened)
-            compare(box.currentIndex, 1)
-            compare(box.displayText, "Linux 电脑")
-        }
-
-        function test_failed_branch_switch_keeps_previous_branch_actionable() {
-            dialog.openForChapter("ordinary", "")
-            tryVerify(() => dialog.opened)
-            const box = findDeviceBox(dialog.contentItem)
-            verify(box)
-            backend.failRemoteRead = true
-            box.forceActiveFocus()
-            keyClick(Qt.Key_Up)
-            compare(backend.lastDeviceRequest, "a-remote")
-            compare(box.displayText, "Linux 电脑")
-            compare(dialog.frame.deviceId, "z-local")
-            mouseClick(findByText(dialog.contentItem, "上一步"))
-            compare(dialog.currentPosition, 3)
-            compare(dialog.frame.deviceId, "z-local")
-            compare(backend.lastDeviceRequest, "z-local")
-            compare(box.currentIndex, 1)
-
-            backend.failRemoteRead = false
-            box.forceActiveFocus()
-            keyClick(Qt.Key_Up)
-            compare(dialog.frame.deviceId, "a-remote")
-            compare(box.currentIndex, 0)
-        }
-
-        function test_checkpoint_only_device_is_not_mislabeled() {
-            dialog.openForChapter("checkpoint", "")
-            tryVerify(() => dialog.opened)
-            const box = findDeviceBox(dialog.contentItem)
-            verify(box)
-            compare(box.currentIndex, -1)
-            compare(box.displayText, "设备 · device")
-            compare(dialog.frame.text, "imported baseline")
-            verify(!findByText(dialog.contentItem, "播放").enabled)
-            const timestamp = Qt.formatDateTime(new Date(1000), "yyyy-MM-dd HH:mm:ss.zzz tt")
-            verify(findByText(dialog.contentItem, "正文检查点 · 记录时间 " + timestamp))
-        }
-
-        function test_device_suffix_for_identical_platforms() {
-            backend.remotePlatform = "desktop"
-            backend.remoteClass = "desktop"
-            dialog.openForChapter("ordinary", "")
-            tryVerify(() => dialog.opened)
-            const box = findDeviceBox(dialog.contentItem)
-            compare(box.textAt(0), "Linux 电脑 · remote")
-            compare(box.textAt(1), "Linux 电脑 · -local")
-            compare(box.displayText, box.textAt(1))
-            box.popup.open()
-            tryVerify(() => box.popup.opened)
-            tryVerify(() => !!findByText(box.popup.contentItem, "Linux 电脑 · remote"))
-            const option = findByText(box.popup.contentItem, "Linux 电脑 · remote")
-            compare(option.textFormat, Text.PlainText)
-            mouseClick(option)
-            tryVerify(() => !box.popup.visible)
-            compare(dialog.frame.deviceId, "a-remote")
+            verify(dialog.currentFrameMetadata().includes("AI 插入 · Pocket 2 ·"))
+            backend.eventDeviceId = "z-local"
+            verify(dialog.loadFrame(1))
+            verify(dialog.currentFrameMetadata().includes("键盘输入 · c204 ·"))
         }
 
         function test_alias_editor_preserves_branch_identity_and_recovers_from_save_failure() {
             dialog.openForChapter("ordinary", "")
             tryVerify(() => dialog.opened)
-            const box = findDeviceBox(dialog.contentItem)
             const rename = findByText(dialog.contentItem, "设备名称")
             mouseClick(rename)
             const popup = findChild(dialog, "proofDeviceAliasDialog")
@@ -274,14 +199,14 @@ Item {
             mouseClick(save)
             verify(popup.opened)
             verify(findByText(popup.contentItem, "无法保存设备名称"))
-            compare(box.displayText, "Linux 电脑")
+            verify(dialog.currentFrameMetadata().includes("Linux 电脑"))
 
             settings.failSave = false
             mouseClick(save)
             tryVerify(() => !popup.visible)
             compare(settings.lastAliasDevice, "z-local")
-            compare(box.displayText, "<b>我的写作机</b>")
-            compare(box.contentItem.textFormat, Text.PlainText)
+            verify(dialog.currentFrameMetadata().includes("<b>我的写作机</b>"))
+            compare(findByText(dialog.contentItem, dialog.currentFrameMetadata()).textFormat, Text.PlainText)
             findByText(dialog.contentItem, "导出证明包").clicked()
             compare(backend.lastExportDevice, "z-local")
 
@@ -289,7 +214,7 @@ Item {
             tryVerify(() => !dialog.visible)
             dialog.openForChapter("ordinary", "")
             tryVerify(() => dialog.opened)
-            compare(box.displayText, "<b>我的写作机</b>")
+            verify(dialog.currentFrameMetadata().includes("<b>我的写作机</b>"))
 
             mouseClick(rename)
             tryVerify(() => popup.opened)
@@ -297,33 +222,32 @@ Item {
             field.text = ""
             mouseClick(save)
             tryVerify(() => !popup.visible)
-            compare(box.displayText, "Linux 电脑")
+            verify(dialog.currentFrameMetadata().includes("Linux 电脑"))
         }
 
         function test_incoming_sync_refreshes_name_without_changing_visible_frame() {
             dialog.openForChapter("ordinary", "")
             tryVerify(() => dialog.opened)
-            const box = findDeviceBox(dialog.contentItem)
             verify(dialog.loadFrame(2))
             const frame = dialog.frame
             settings.aliases = {"z-local": "另一端设置的名字"}
             sync.sync_action_completed()
-            compare(box.displayText, "另一端设置的名字")
+            verify(dialog.currentFrameMetadata().includes("另一端设置的名字"))
             compare(dialog.frame, frame)
             compare(dialog.currentPosition, 2)
 
             settings.failRead = true
             sync.sync_action_completed()
-            compare(box.displayText, "另一端设置的名字")
+            verify(dialog.currentFrameMetadata().includes("另一端设置的名字"))
 
             settings.failRead = false
             settings.aliases = ({"z-local": "回放帧收到新名称"})
             verify(dialog.loadFrame(3))
-            compare(box.displayText, "回放帧收到新名称")
+            verify(dialog.currentFrameMetadata().includes("回放帧收到新名称"))
 
             settings.aliases = ({})
             verify(dialog.loadFrame(4))
-            compare(box.displayText, "Linux 电脑")
+            verify(dialog.currentFrameMetadata().includes("Linux 电脑"))
             compare(dialog.frame.deviceId, "z-local")
         }
 
@@ -361,12 +285,12 @@ Item {
                 verify(dialog.loadFrame(position))
                 const timestamp = Qt.formatDateTime(new Date(1000 + position * 110),
                                                      "yyyy-MM-dd HH:mm:ss.zzz tt")
-                verify(findByText(dialog.contentItem, "来源：" + sources[position - 1] + " · 发生时间 " + timestamp))
+                verify(findByText(dialog.contentItem, "来源：" + sources[position - 1] + " · Linux 电脑 · 发生时间 " + timestamp))
             }
             backend.legacySource = true
             verify(dialog.loadFrame(1))
             const timestamp = Qt.formatDateTime(new Date(1110), "yyyy-MM-dd HH:mm:ss.zzz tt")
-            verify(findByText(dialog.contentItem, "来源：未知 · 发生时间 " + timestamp))
+            verify(findByText(dialog.contentItem, "来源：未知 · Linux 电脑 · 发生时间 " + timestamp))
             verify(dialog.loadFrame(0))
             verify(findByText(dialog.contentItem, "起始正文"))
         }

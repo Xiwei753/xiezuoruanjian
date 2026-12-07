@@ -4,11 +4,6 @@ export interface ProofDeviceBranch {
   deviceClass?: string
 }
 
-export interface ProofDeviceOption {
-  deviceId: string
-  label: string
-}
-
 function deviceKind(branch: ProofDeviceBranch): string {
   let platform: string = ''
   switch (branch.platform) {
@@ -29,30 +24,13 @@ function deviceKind(branch: ProofDeviceBranch): string {
   return platform + separator + kind
 }
 
-export function proofDeviceOptions(
-  branches: ProofDeviceBranch[], selectedDeviceId: string, aliases?: Record<string, string>
-): ProofDeviceOption[] {
-  const devices = branches.filter((branch: ProofDeviceBranch): boolean => branch.deviceId.length > 0)
-  if (selectedDeviceId && !devices.some((branch: ProofDeviceBranch): boolean =>
-    branch.deviceId === selectedDeviceId)) {
-    devices.push({ deviceId: selectedDeviceId })
-  }
-  const names = devices.map((branch: ProofDeviceBranch): string => {
-    const alias = aliases === undefined ? undefined : aliases[branch.deviceId]
-    return typeof alias === 'string' && alias.length > 0 ? alias : deviceKind(branch)
-  })
-  return devices.map((branch: ProofDeviceBranch, index: number): ProofDeviceOption => {
-    const name = names[index]
-    if (name !== '设备' && !names.some((other: string, j: number): boolean => j !== index && other === name)) {
-      return { deviceId: branch.deviceId, label: name }
-    }
-    let length = 6
-    while (length < branch.deviceId.length && devices.some((candidate: ProofDeviceBranch, j: number): boolean =>
-      j !== index && names[j] === name && candidate.deviceId.slice(-length) === branch.deviceId.slice(-length))) {
-      length++
-    }
-    return { deviceId: branch.deviceId, label: `${name} · ${branch.deviceId.slice(-length)}` }
-  })
+export function proofDeviceLabel(
+  branches: ProofDeviceBranch[], eventDeviceId: string, names?: Record<string, string>
+): string {
+  const name = names === undefined ? undefined : names[eventDeviceId]
+  if (typeof name === 'string' && name.length > 0) return name
+  const branch = branches.find((item: ProofDeviceBranch): boolean => item.deviceId === eventDeviceId)
+  return branch === undefined ? '未知设备' : deviceKind(branch)
 }
 
 function editSource(source: string): string {
@@ -82,10 +60,10 @@ function formatTime(ms: number): string {
   return `${date.getFullYear()}-${month}-${day} ${hours}:${minutes}:${seconds}.${millis} UTC${sign}${zoneHours}:${zoneMinutes}`
 }
 
-export function proofFrameMetadata(eventId: string, source: string, timestampMs: number): string {
+export function proofFrameMetadata(eventId: string, source: string, timestampMs: number, deviceName: string): string {
   const stamp = formatTime(timestampMs)
   if (eventId) {
-    return `来源：${editSource(source)} · ${stamp ? '发生时间 ' + stamp : '事件时间未知'}`
+    return `来源：${editSource(source)} · ${deviceName} · ${stamp ? '发生时间 ' + stamp : '事件时间未知'}`
   }
   return stamp ? `正文检查点 · 记录时间 ${stamp}` : '起始正文'
 }

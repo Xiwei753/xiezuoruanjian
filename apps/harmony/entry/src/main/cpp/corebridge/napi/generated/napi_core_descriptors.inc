@@ -120,6 +120,7 @@ static const napi_property_descriptor kNapiCoreDescriptors[] = {
     {"nativeRecordDiagnosticEvent", nullptr, NativeRecordDiagnosticEvent, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeRecordEditorChangeStats", nullptr, Napi_nativeRecordEditorChangeStats, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeRecordWritingActivitySegment", nullptr, Napi_nativeRecordWritingActivitySegment, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeRegisterProofDeviceSystemName", nullptr, Napi_nativeRegisterProofDeviceSystemName, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeRemoveStarMapInstance", nullptr, Napi_nativeRemoveStarMapInstance, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeRenameChapter", nullptr, Napi_nativeRenameChapter, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeRenameProject", nullptr, Napi_nativeRenameProject, nullptr, nullptr, nullptr, napi_default, nullptr},

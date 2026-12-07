@@ -29,3 +29,5 @@ WriterCoreApi ──→ WriterCore（根路径、缓存、注入能力）──�
 [Cargo.toml](Cargo.toml) 声明 `rlib` 与可选能力，[Cargo.lock](../../Cargo.lock) 记录 workspace 实际解析版本。默认 feature 为空。基础库仍含本地 Git（vendored libgit2）及 UniFFI；`git-https` 开启 git2 的 HTTPS，`git-https-vendored-openssl` 另选内置 OpenSSL，`github-api` 启用 GitHub provider 路径。`harmony-ffi` 编入 C ABI 并引入 once_cell。`ai` 控制可选 AI 能力，公共绑定所需的 AI 数据类型始终编入库。校对依赖的 [sujian-proof](../../crates/sujian-proof/README.md) 提供扫描器，写作事件和回放属于 writing_stats。
 
 Serde 负责持久格式与协议边界，借用、会话锁和对象所有权仍使用 Rust 类型表达。新增平台操作从对应领域和已有服务向外导出。接口签名以源码 rustdoc 为准。[Serde 1.0.228](https://docs.rs/serde/1.0.228/serde/) · [UniFFI 0.28.3](https://docs.rs/uniffi/0.28.3/uniffi/)
+
+正文证明回放为实际编辑帧提供来源设备 ID。显示名称使用可同步的独立元数据：用户别名优先于平台提供的系统名称；两者都不参与证明哈希和历史导出。

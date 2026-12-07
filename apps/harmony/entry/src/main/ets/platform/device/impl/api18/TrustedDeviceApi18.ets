@@ -97,6 +97,21 @@ export class TrustedDeviceApi18 {
     }
   }
 
+  // Read an already-authorized local device name without prompting at launch.
+  getLocalDeviceName(): string {
+    if (!this.isSupported()) {
+      return ''
+    }
+    try {
+      if (this.deviceManager === null) {
+        this.deviceManager = distributedDeviceManager.createDeviceManager(BUNDLE_NAME)
+      }
+      return this.deviceManager.getLocalDeviceName()
+    } catch (_) {
+      return ''
+    }
+  }
+
   // 本机在本次系统网络中的 networkId，仅用于接续时定位源设备；不是永久身份。
   getLocalNetworkId(): string {
     if (!this.isSupported()) {
