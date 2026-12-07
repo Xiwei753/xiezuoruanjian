@@ -27,6 +27,8 @@
 
 [AppDataGroupCatalog](app_data_group_catalog.rs) 当前 schema 3，`app/app-meta/sync/app_groups.sync.json` 记每组的当前布局。稳定组读写 `app/__groups__/<storage_key>/`；带旧 generation 的记录读对应 `__generations__/<generation>/`，旧 flat `app/` 仅在相应迁移状态下读取。升级应协调停用旧写端，保留旧布局作为迁移输入。各组有自己的 manifest、`state.local.json` 与 `conflicts.json`。本机全局配置在 `app-meta/sync/config.local.json`，最近报告和失败组影响统计历史范围。
 
+统计日志的追加和封口不走普通对象 mutation 账本。提交计划每轮只枚举当前设备自己的统计分区，以文件内容摘要与已确认基线、远端索引比较，补传新文件和有追加的日志；已同步的其他设备副本不加入此枚举。文件缺失不会由此生成删除事实。
+
 ## 传输与扩展
 
 [router.rs](provider/router.rs) 优先标准 Git HTTPS（[git2 0.20.4](https://docs.rs/git2/0.20.4/git2/)）；对官方 github.com 的传输不可达，启用 github-api 的构建可重新规划并选 REST。认证、证书、权限、non-fast-forward 保留实际错误。一次轮次固定一种传输。GitHub 后端通过平台注入 HTTP 服务操作 blobs/tree/commit/ref；Git HTTPS 在自己的缓存仓库操作。同一目标的版本前置条件和错误分类在 [provider](provider/mod.rs) 统一，新增传输沿用该接口与取消机制。[GitHub Git Database API](https://docs.github.com/en/rest/git) · [引用更新](https://docs.github.com/en/rest/git/refs)
