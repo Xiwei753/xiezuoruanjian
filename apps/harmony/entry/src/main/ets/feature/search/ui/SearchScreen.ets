@@ -241,7 +241,7 @@ export struct SearchScreen {
   }
 
   private resultDedupeKey(item: SearchResult): string {
-    return `${item.scope}:${item.objectId}:${item.field}:${item.byteStart}`
+    return `${item.scope}:${item.objectId}:${item.field}:${item.byteStart}:${item.byteEnd}`
   }
 
   // Issue #982：所有路由目标都通过 coordinator 进入正确的一级 tab 栈。
