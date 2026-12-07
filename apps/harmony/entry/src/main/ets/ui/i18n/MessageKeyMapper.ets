@@ -101,6 +101,8 @@ export class MessageKeyMapper {
         return context.resourceManager.getStringSync($r('app.string.sync_result_session_unaligned').id)
       case 'sync.result.network_failed':
         return context.resourceManager.getStringSync($r('app.string.sync_result_network_failed').id)
+      case 'sync.result.retry_backoff':
+        return context.resourceManager.getStringSync($r('app.string.sync_result_retry_backoff').id)
       // SyncErrorCategory 官方线格式码（core/writer_core/src/sync/types.rs::SyncErrorCategory::from_code）
       // 这些是 Core 可能直接返回的 errorCategory 值，用于缺少 messageKey 时的回退映射。
       case 'auth_failed':

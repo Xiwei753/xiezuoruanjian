@@ -398,6 +398,7 @@ Kirigami.ApplicationWindow {
         case "sync.result.repo_not_found_or_no_permission": return qsTr("仓库不存在或无访问权限")
         case "sync.result.branch_missing": return qsTr("远程分支不存在")
         case "sync.result.network_failed": return qsTr("网络连接失败")
+        case "sync.result.retry_backoff": return qsTr("上次同步未完成，等待自动重试；也可手动同步")
         case "sync.result.auth_failed": return qsTr("身份验证失败")
         case "sync.result.non_fast_forward": return qsTr("推送被拒绝：远端包含本地尚未同步的提交")
         case "sync.result.unrelated_histories": return qsTr("本地与远端仓库历史不相关，无法自动同步")

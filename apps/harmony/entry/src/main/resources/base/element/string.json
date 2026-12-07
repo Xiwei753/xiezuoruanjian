@@ -933,6 +933,10 @@
       "value": "网络连接失败，请检查网络设置"
     },
     {
+      "name": "sync_result_retry_backoff",
+      "value": "上次同步未完成，等待自动重试；也可手动同步"
+    },
+    {
       "name": "error_sync_task_failed",
       "value": "同步任务启动失败，请重试"
     },

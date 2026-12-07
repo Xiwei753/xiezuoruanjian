@@ -105,6 +105,7 @@ ColumnLayout {
         case "sync.result.repo_not_found_or_no_permission": msg = qsTr("仓库不存在或无访问权限"); break;
         case "sync.result.branch_missing": msg = qsTr("远程分支不存在"); break;
         case "sync.result.network_failed": msg = qsTr("网络连接失败"); break;
+        case "sync.result.retry_backoff": msg = qsTr("上次同步未完成，等待自动重试；也可手动同步"); break;
         case "sync.result.auth_failed": msg = qsTr("身份验证失败"); break;
         case "sync.result.non_fast_forward": msg = qsTr("推送被拒绝：远端包含本地尚未同步的提交"); break;
         case "sync.result.unrelated_histories": msg = qsTr("本地与远端仓库历史不相关，无法自动同步"); break;

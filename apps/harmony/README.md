@@ -2,6 +2,8 @@
 
 素笺的 HarmonyOS 原生 ArkTS 客户端，经 Native Bridge 接入 Rust Core。工具链目录名不代表支持 OpenHarmony；应用安装基线和目标 SDK 见 [构建配置模板](build-profile.template.json5)。
 
+同步等待自动重试时使用 Core 的提示键，保留上次实际同步结果；手动同步仍可尝试。
+
 ## 构建
 
 ### 客户端与 Core 的装配
