@@ -111,7 +111,7 @@ pub(crate) fn compute(
     };
 
     // 5. 参与本轮比较的路径：待同步 ledger ∪ 已确认基线 ∪ 远端变化 ∪
-    //    本地索引独有对象。没有版本差异的 known 对象不再逐轮重读。
+    //    本机统计分区。普通已知对象在没有版本差异时不再逐轮重读。
     let mut paths: BTreeSet<String> = BTreeSet::new();
     let mut insert = |path: &str| {
         if group.as_ref().map_or(true, |group| group.owns_path(path))
@@ -126,6 +126,18 @@ pub(crate) fn compute(
         .chain(pending_take_remote.iter())
     {
         insert(path);
+    }
+    if let Some(group @ AppDataGroup::StatsDevice(device_id)) = group.as_ref() {
+        // 统计追加和日归档直接持久化，不经过普通对象 mutation 账本。
+        // 只补齐当前设备的实际文件；其它设备的副本不因此被重新上传。
+        if crate::settings::load_device_info(live_root)?.device_id == *device_id {
+            crate::sync::scanner::visit_sync_paths(live_root, Some(group), |_, path| {
+                if crate::sync::scanner::is_sync_path(&path, run.scope(), Some(group)) {
+                    insert(&path);
+                }
+                Ok(())
+            })?;
+        }
     }
     for (path, record) in &remote_records {
         let changed = known.get(path).map_or(true, |base| {
@@ -731,6 +743,78 @@ fn delete_record(state: &SyncState, path: &str) -> ManifestFileRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plans_untracked_stats_files_in_an_initialized_partition_only_on_origin() {
+        let workspace = tempfile::tempdir().unwrap();
+        let live = workspace.path();
+        let group = AppDataGroup::StatsDevice("fixture-origin".to_string());
+        let state = live.join(group.local_state_path());
+        std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+        let new_paths = [
+            "stats/events/fixture-origin/2026-12-07.events.jsonl",
+            "stats/events/fixture-origin/proof/archive/2026-12-06.events.jsonl.zst",
+        ];
+        let known_path = "stats/events/fixture-origin/2026-12-05.events.jsonl";
+        let known_content = b"confirmed statistics";
+        let known_hash = crate::sync::hash::content_md5(known_content);
+        let mut baseline = SyncState::default();
+        baseline
+            .known_files
+            .insert(known_path.to_string(), known_hash.clone());
+        std::fs::write(state, serde_json::to_vec(&baseline).unwrap()).unwrap();
+        for path in new_paths {
+            let file = live.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"synthetic statistics").unwrap();
+        }
+        std::fs::write(live.join(known_path), known_content).unwrap();
+        let manifest_rel = group.local_manifest_path();
+        let run = StagingRun::create_for_app_group(live, live.to_path_buf(), group).unwrap();
+        let manifest = run.staging_root().join(manifest_rel);
+        std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+        std::fs::write(
+            manifest,
+            serde_json::to_vec(&SyncManifest {
+                files: vec![upsert_record(&baseline, known_path, &known_hash)],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let save_identity = |device_id: &str| {
+            crate::settings::save_device_info(
+                live,
+                &crate::settings::DeviceInfo {
+                    device_id: device_id.to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        };
+
+        save_identity("fixture-other");
+        let remote_plan = run.compute_commit_plan(live, &HashMap::new()).unwrap();
+        assert!(remote_plan.uploads.is_empty());
+
+        save_identity("fixture-origin");
+        let owner_plan = run.compute_commit_plan(live, &HashMap::new()).unwrap();
+        assert_eq!(
+            owner_plan
+                .uploads
+                .iter()
+                .map(|object| object.rel_path.as_path())
+                .collect::<Vec<_>>(),
+            new_paths.map(Path::new)
+        );
+        assert!(owner_plan.publish_deletes.is_empty());
+
+        // 同一天继续输入时，远端与已确认版本相同也必须发现更长的本机日志。
+        std::fs::write(live.join(known_path), b"confirmed statistics\nmore").unwrap();
+        let appended = run.compute_commit_plan(live, &HashMap::new()).unwrap();
+        assert_eq!(appended.uploads.len(), 3);
+        assert_eq!(appended.uploads[0].rel_path, Path::new(known_path));
+        assert!(appended.uploads[0].base_hash.is_some());
+    }
 
     #[test]
     fn plans_first_pull_without_a_local_project_directory() {
