@@ -522,14 +522,15 @@ fn request_gap_baseline<'a>(
     request: &ProofReplayRequest,
     gap_baselines: &'a BTreeMap<u64, ProofCheckpoint>,
 ) -> Option<&'a ProofCheckpoint> {
+    // 与事件位置使用同一优先级，不能让次要的序号提前跨越缺口。
+    if request.target_index.is_some() {
+        return None;
+    }
     if let Some(target_seq) = request.target_seq {
         return gap_baselines
             .range(..=target_seq)
             .next_back()
             .map(|(_, value)| value);
-    }
-    if request.target_index.is_some() {
-        return None;
     }
     if let Some(target_time) = request.target_time_ms {
         return gap_baselines

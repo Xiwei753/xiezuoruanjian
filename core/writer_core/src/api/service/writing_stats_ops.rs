@@ -5,6 +5,78 @@ mod replay_absence_tests {
     use super::WriterCoreApi;
 
     #[test]
+    fn replay_gap_seek_keeps_real_event_facts_and_index_precedence() {
+        use crate::writing_stats::EventSource;
+        use serde_json::{json, Value};
+
+        let dir = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let first_time = 1_746_462_600_000_i64;
+        let write = |before, after, event, time| {
+            api.core_write().record_sync_content_change_at(
+                "project", "volume", "gap-chapter", Some(before), Some(after),
+                event, "remote-source", "", time,
+            ).unwrap()
+        };
+        assert!(write("Imported text", "Before the gap", "before-gap", first_time));
+        let device = crate::settings::load_device_info(dir.path()).unwrap().device_id;
+        let gap = {
+            let core = api.core_write();
+            let stats = core.get_stats_api();
+            stats.seal_proof_continuity_gap(
+                "project", "volume", "gap-chapter", "missing-txn", "unrecoverable-event",
+                &["source".into(), "occurred_at_ms".into()], "files_committed", "New baseline",
+            ).unwrap();
+            stats.load_proof_continuity_gaps(&device, "gap-chapter").unwrap().remove(0)
+        };
+        let after_time = gap.recovered_at_ms + 1_000;
+        assert!(write("New baseline", "After the gap", "after-gap", after_time));
+
+        let frame = |mut seek: Value| -> Value {
+            seek["deviceId"] = json!(device);
+            seek["chapterId"] = json!("gap-chapter");
+            serde_json::from_str(&api.replay_chapter_proof_json(&seek.to_string()).unwrap()).unwrap()
+        };
+        let none = serde_json::to_value(EventSource::Unknown).unwrap();
+        let synced = serde_json::to_value(EventSource::SyncRemote).unwrap();
+        let imported = frame(json!({"targetIndex":0}));
+        assert_eq!(imported["text"], "Imported text");
+        assert_eq!(imported["eventId"], "");
+        assert_eq!(imported["source"], none);
+        let before = frame(json!({"targetIndex":1}));
+        assert_eq!(before["text"], "Before the gap");
+        assert_eq!(before["eventId"], "before-gap");
+        assert_eq!(before["source"], synced);
+        assert_eq!(before["timestampMs"], first_time);
+        assert_eq!(before["historyComplete"], false);
+        assert_eq!(before["valid"], true);
+
+        let sealed = frame(json!({"targetSeq":gap.baseline_seq}));
+        assert_eq!(sealed["text"], "New baseline");
+        assert_eq!(sealed["eventId"], "");
+        assert_eq!(sealed["source"], none);
+        assert_eq!(sealed["timestampMs"], gap.recovered_at_ms);
+        assert_eq!(sealed["selectionAnchor"], 0);
+        assert_eq!(sealed["historyComplete"], false);
+        assert_eq!(sealed["position"], 1);
+        assert_eq!(sealed["continuityGaps"][0]["recovered_at_ms"], gap.recovered_at_ms);
+        let sealed_time = frame(json!({"targetTimeMs":gap.recovered_at_ms}));
+        assert_eq!(sealed_time, sealed);
+
+        let after = frame(json!({"targetIndex":2}));
+        assert_eq!(after["text"], "After the gap");
+        assert_eq!(after["eventId"], "after-gap");
+        assert_eq!(after["source"], synced);
+        assert_eq!(after["timestampMs"], after_time);
+        assert_eq!(after["historyComplete"], false);
+        assert_eq!(after["valid"], true);
+        assert_eq!(frame(json!({"targetTimeMs":after_time})), after);
+
+        let indexed = frame(json!({"targetIndex":1,"targetSeq":gap.baseline_seq}));
+        assert_eq!(indexed, before, "index selector must not cross a later gap");
+    }
+
+    #[test]
     fn chapter_checkpoint_seek_preserves_recorded_source_after_device_rename() {
         use serde_json::{json, Value};
         use crate::editor::{transaction::{EditorChange, EditorCursor, EditorSelection}, EditorTransactionCause, Utf8ByteOffset};
