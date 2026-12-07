@@ -9,3 +9,5 @@
 附近设备的 `writer_core_commit_peer_object_json` 接受完整对象路径、内容摘要、base64 字节和设备身份，返回是否已应用、是否冲突及实际落盘摘要；`writer_core_confirm_peer_agreement_json` 仅供 ACK 后推进 Peer 基线。冲突页仍用全局列表/预览/决议导出，按 `peer_app` / `peer_project` 路由到 Core 的独立 Peer 状态。
 
 局部设置变更由 `patch_dto` 按 serde 顶层键覆盖当前 DTO；解析成功后把补丁对象的键值移入目标 map，再校验完整 DTO。坏 JSON、非对象或字段类型不符会返回本次调用的错误，不触发保存。
+
+鸿蒙的普通冲突决议保留 Core 的错误码；返回提示不携带内部路径或原始错误文案，失败步骤由 Core 诊断事件记录。

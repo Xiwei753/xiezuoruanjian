@@ -5,3 +5,5 @@
 [HarmonyAutoSyncScheduler](presentation/HarmonyAutoSyncScheduler.ets) 监听生命周期与网络，Core 就绪后才读取配置。[SyncOperationController](presentation/SyncOperationController.ets) 协调同步请求；[SyncConflictViewModel](presentation/SyncConflictViewModel.ets) 负责显示名称、预览及提交用户的解决决定。处理正在编辑章节的冲突前要经过活动写作会话。附近设备连接由 [DeviceSyncViewModel](presentation/DeviceSyncViewModel.ets) 委托平台层。[网络与权限](../../platform/API_MATRIX.md)
 
 [SettingsContent](ui/SettingsContent.ets) 和 [宽屏视图](ui/wide) 消费同一 ViewModel。宽窄屏的设置搜索均打开全局搜索浮层，当前设置分类仅影响结果排序；点击设置结果仍定位到原设置页；[设置定位表](presentation/SettingsSectionContext.ets)同时限定本端可显示的设置命中。诊断导出通过 `HarmonyDiagnosticsExporter` 交给用户选择目标。 宽窄屏共用结果提示：成功或失败时提示，取消保存不提示。内置校对模型和词库随应用准备，普通设置不提供手动导入入口。
+
+普通同步冲突决议的 HiLog 包含用户动作和 Core 错误码；导出的共用诊断日志另含 Git 冲突决议失败的具体步骤。设置界面仍使用本地化提示，不展示原始错误。

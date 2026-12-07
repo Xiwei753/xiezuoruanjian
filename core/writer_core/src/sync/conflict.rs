@@ -10,6 +10,32 @@
 use crate::sync::types::{SyncConflict, SyncConflictKind};
 use std::path::Path;
 
+/// Record the failing step for both Qt and Harmony exports, without paths or payloads.
+pub(crate) fn record_resolution_failure(operation: &str, stage: &str, error: &crate::Error) {
+    let mut fields = std::collections::BTreeMap::from([
+        ("operation".to_string(), serde_json::json!(operation)),
+        ("failure_stage".to_string(), serde_json::json!(stage)),
+        ("error_code".to_string(), serde_json::json!(error.code())),
+    ]);
+    if let crate::Error::Io(io) = error {
+        fields.insert(
+            "io_kind".to_string(),
+            serde_json::json!(format!("{:?}", io.kind())),
+        );
+    }
+    writer_diagnostics::record_event(writer_diagnostics::DiagnosticEvent {
+        timestamp_ms: chrono::Utc::now().timestamp_millis(),
+        sequence: 0,
+        session_id: String::new(),
+        level: writer_diagnostics::DiagnosticLevel::Error,
+        origin: writer_diagnostics::DiagnosticOrigin::User,
+        event: "sync.conflict.resolve_failed".to_string(),
+        target: "sync.conflict".to_string(),
+        message: None,
+        fields,
+    });
+}
+
 /// 读取 `app-meta/sync/conflicts.json`。
 ///
 /// 只有文件不存在才是空冲突；读取/解析失败返回 Err，绝不把损坏记录当成
@@ -635,19 +661,27 @@ impl crate::sync::SyncService {
             ConflictChoice::TakeRemote => "resolve_conflict_take_remote",
             ConflictChoice::MarkMerged => "resolve_conflict_mark_merged",
         };
-        validate_group_conflict_path(group, path, operation)?;
-        let mut state = load_conflict_state(sync_root, group)?;
-        let mut conflicts_json = load_conflicts_for_target(sync_root, group)?;
+        let report = |stage| move |error: &crate::Error| {
+            record_resolution_failure(operation, stage, error);
+        };
+        validate_group_conflict_path(group, path, operation)
+            .inspect_err(report("validate_target"))?;
+        let mut state = load_conflict_state(sync_root, group).inspect_err(report("load_state"))?;
+        let mut conflicts_json = load_conflicts_for_target(sync_root, group)
+            .inspect_err(report("load_conflict_records"))?;
         let conflict = Self::load_canonical_conflict_and_repair_mirror(
             path,
             &mut state,
             &mut conflicts_json,
             operation,
-        )?;
+        )
+        .inspect_err(report("find_conflict_record"))?;
         if !state.conflicted_files.contains(path) {
-            return Err(crate::Error::Other(format!(
+            let error = crate::Error::Other(format!(
                 "{operation}: path '{path}' is not in conflicted_files"
-            )));
+            ));
+            record_resolution_failure(operation, "validate_state_mirror", &error);
+            return Err(error);
         }
 
         let applied_live = match choice {
@@ -671,18 +705,21 @@ impl crate::sync::SyncService {
                 if queued {
                     // 还没有真实采用远端内容：冲突记录与队列都保留，
                     // 不能告诉 UI 已经应用。
-                    persist_conflict_state_for_target(sync_root, group, &state, &conflicts_json)?;
+                    persist_conflict_state_for_target(sync_root, group, &state, &conflicts_json)
+                        .inspect_err(report("persist_state"))?;
                     return Ok(false);
                 }
                 true
             }
         };
         if !applied_live {
-            Self::register_chosen_local_mutation(sync_root, path, &state)?;
+            Self::register_chosen_local_mutation(sync_root, path, &state)
+                .inspect_err(report("register_local_mutation"))?;
         }
         state.conflicted_files.remove(path);
         remove_conflict_in_memory(&mut state, &mut conflicts_json, path);
-        persist_conflict_state_for_target(sync_root, group, &state, &conflicts_json)?;
+        persist_conflict_state_for_target(sync_root, group, &state, &conflicts_json)
+            .inspect_err(report("persist_state"))?;
         Ok(applied_live)
     }
 
@@ -750,6 +787,9 @@ impl crate::sync::SyncService {
         guard: Option<&crate::storage::WorkspaceWriteLock>,
         app_data_root: Option<&Path>,
     ) -> crate::Result<bool> {
+        let report = |stage| move |error: &crate::Error| {
+            record_resolution_failure("resolve_conflict_take_remote", stage, error);
+        };
         match conflict.kind {
             SyncConflictKind::RemoteDeleted => {
                 if let (Some((volume_id, chapter_id)), Some(app_data_root)) =
@@ -760,16 +800,19 @@ impl crate::sync::SyncService {
                         &volume_id,
                         &chapter_id,
                         app_data_root,
-                    )?;
+                    )
+                    .inspect_err(report("apply_remote_delete"))?;
                 } else {
                     let paths = [path.to_string()];
-                    crate::sync::lww::move_to_trash(sync_root, &paths)?;
+                    crate::sync::lww::move_to_trash(sync_root, &paths)
+                        .inspect_err(report("apply_remote_delete"))?;
                 }
                 state.known_files.remove(path);
                 state.known_files_updated_at.remove(path);
                 state.deleted_files.insert(path.to_string());
                 state.pending_take_remote.remove(path);
-                Self::settle_replaced_ledger(sync_root, path, state)?;
+                Self::settle_replaced_ledger(sync_root, path, state)
+                    .inspect_err(report("settle_mutation_ledger"))?;
             }
             SyncConflictKind::BothChanged => {
                 let Some(snapshot_rel) = conflict.remote_snapshot_path.as_deref() else {
@@ -777,7 +820,8 @@ impl crate::sync::SyncService {
                     state.pending_take_remote.insert(path.to_string());
                     return Ok(true);
                 };
-                Self::apply_remote_snapshot(sync_root, path, snapshot_rel, guard)?;
+                Self::apply_remote_snapshot(sync_root, path, snapshot_rel, guard)
+                    .inspect_err(report("apply_remote_snapshot"))?;
                 let hash = Self::canonical_known_hash(sync_root, path, conflict);
                 if let Some(hash) = hash {
                     state.known_files.insert(path.to_string(), hash);
@@ -788,7 +832,8 @@ impl crate::sync::SyncService {
                 state.deleted_files.remove(path);
                 state.tombstones.retain(|tombstone| tombstone.original_path != path);
                 state.pending_take_remote.remove(path);
-                Self::settle_replaced_ledger(sync_root, path, state)?;
+                Self::settle_replaced_ledger(sync_root, path, state)
+                    .inspect_err(report("settle_mutation_ledger"))?;
             }
         }
         Ok(false)
@@ -855,10 +900,10 @@ impl crate::sync::SyncService {
     ) -> crate::Result<()> {
         let snapshot_path = sync_root.join(snapshot_rel);
         let remote_content = std::fs::read(&snapshot_path).map_err(|e| {
-            crate::Error::Io(std::io::Error::other(format!(
-                "resolve_conflict_take_remote: read remote snapshot {}: {}",
-                snapshot_rel, e
-            )))
+            crate::Error::Io(std::io::Error::new(
+                e.kind(),
+                format!("resolve_conflict_take_remote: read remote snapshot {snapshot_rel}: {e}"),
+            ))
         })?;
         let local_full_path = sync_root.join(path);
         if let Some((volume_id, chapter_id)) = Self::chapter_sync_path_parts(path) {
@@ -916,10 +961,10 @@ impl crate::sync::SyncService {
         }
         crate::storage::transaction::atomic_write_bytes(&local_full_path, &remote_content)
             .map_err(|e| {
-                crate::Error::Io(std::io::Error::other(format!(
-                    "resolve_conflict_take_remote: write local {}: {}",
-                    path, e
-                )))
+                crate::Error::Io(std::io::Error::new(
+                    e.kind(),
+                    format!("resolve_conflict_take_remote: write local {path}: {e}"),
+                ))
             })?;
         Ok(())
     }

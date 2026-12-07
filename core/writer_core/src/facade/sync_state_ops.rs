@@ -142,13 +142,24 @@ impl super::WriterCore {
         project_id: Option<&str>,
         path: &str,
     ) -> crate::error::Result<bool> {
-        let root = self.conflict_target_root(target_kind, project_id)?;
+        let report = |stage| move |error: &crate::Error| {
+            crate::sync::conflict::record_resolution_failure(
+                "resolve_conflict_take_remote",
+                stage,
+                error,
+            );
+        };
+        let root = self
+            .conflict_target_root(target_kind, project_id)
+            .inspect_err(report("resolve_target_root"))?;
         // 章节正文恢复必须和保存/同步共用同一把 workspace guard：先恢复
         // pending journal，再读完整版本做 CAS。API 层若已持锁，这里按同一
         // root 嵌套获取。
-        let guard = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        let guard = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+            .inspect_err(report("lock_workspace"))?;
         if target_kind == "app" {
-            let group = self.app_conflict_group_for_path(path)?;
+            let group = self.app_conflict_group_for_path(path)
+                .inspect_err(report("resolve_app_group"))?;
             crate::sync::SyncService::resolve_conflict_take_remote_for_group_with_guard(
                 &root,
                 &guard,

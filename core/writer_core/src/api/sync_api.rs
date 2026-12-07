@@ -2999,6 +2999,13 @@ impl WriterCoreApi {
         // 冲突解决会直接替换/删除 live 星图对象，必须与独立 MCP 写事务、
         // 同步提交共用同一把应用数据根写锁，并保持到索引刷新结束。
         let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+            .inspect_err(|error| {
+                crate::sync::conflict::record_resolution_failure(
+                    "resolve_conflict_take_remote",
+                    "lock_workspace",
+                    error,
+                );
+            })
             .map_err(crate::api::error::WriterError::from)?;
 
         // 业务 Store 由业务保存入口持久化；这里不再做全局 flush，避免无关
@@ -3030,7 +3037,14 @@ impl WriterCoreApi {
                         path: conflict_path.to_path_buf(),
                         deleted: !core.app_data_root.join(conflict_path).exists(),
                     }],
-                )?;
+                )
+                .inspect_err(|error| {
+                    crate::sync::conflict::record_resolution_failure(
+                        "resolve_conflict_take_remote",
+                        "refresh_starmap_after_apply",
+                        error,
+                    );
+                })?;
             }
         }
         Ok(applied)

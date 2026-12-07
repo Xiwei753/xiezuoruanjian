@@ -914,7 +914,7 @@ pub unsafe extern "C" fn writer_core_resolve_sync_conflict(
         _ => return err_json("INVALID_ARGUMENT", "invalid conflict decision"),
     };
     match with_app_service(|svc| {
-        let applied = match decision_kind {
+        Ok(match decision_kind {
             SyncConflictDecision::KeepLocal => {
                 svc.resolve_conflict_keep_local(target_kind_str, project_id_str, path_str)
             }
@@ -924,12 +924,12 @@ pub unsafe extern "C" fn writer_core_resolve_sync_conflict(
             SyncConflictDecision::MarkMerged => {
                 svc.resolve_conflict_mark_merged(target_kind_str, project_id_str, path_str)
             }
-        }
-        .map_err(|e| format!("{}", e))?;
-        Ok(applied)
+        })
     }) {
-        Ok(data) => ok_json(data),
-        Err(e) => err_json("SYNC_CONFLICT", &e),
+        Ok(Ok(data)) => ok_json(data),
+        // Keep the Core category; internal detail belongs in the Core diagnostics.
+        Ok(Err(error)) => err_json(error.code(), "could not resolve sync conflict"),
+        Err(_) => err_json("NOT_INITIALIZED", "app service not initialized"),
     }
 }
 
