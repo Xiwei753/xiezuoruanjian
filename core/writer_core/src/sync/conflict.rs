@@ -960,13 +960,6 @@ impl crate::sync::SyncService {
             }
         }
         crate::storage::transaction::atomic_write_bytes(&local_full_path, &remote_content)
-            .map_err(|e| {
-                crate::Error::Io(std::io::Error::new(
-                    e.kind(),
-                    format!("resolve_conflict_take_remote: write local {path}: {e}"),
-                ))
-            })?;
-        Ok(())
     }
 
     pub fn resolve_conflict_keep_local(sync_root: &Path, path: &str) -> crate::Result<()> {
