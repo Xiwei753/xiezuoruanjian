@@ -473,7 +473,8 @@ Item {
             navigationTree.reload()
             return null
         }
-        var title = isEmbed ? current.label : current.title
+        var missingDefinition = !isEmbed && (result.data.missingNodeDefinitionIds || []).includes(current.id)
+        var title = isEmbed ? current.label : missingDefinition ? qsTr("节点内容缺失") : current.title
         return Object.assign({}, rowInfo, {
             title: title || rowInfo.title,
             revision: current.updatedAt,
@@ -737,7 +738,7 @@ Item {
                             root.rootStarmapNavigated(rootStarmapId)
                     }
                     onTreeStructureChanged: {
-                        navigationTree.reload()
+                        Qt.callLater(navigationTree.reload)
                         Qt.callLater(starMapTools.refreshReferenceTitles)
                     }
                     onNavigationRootUnavailable: root.backClicked()

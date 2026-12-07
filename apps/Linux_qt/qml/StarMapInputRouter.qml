@@ -48,6 +48,15 @@ import QtQuick.Window
 Item {
     id: router
 
+    // Del is a focused canvas key, never a window-wide shortcut that steals from text fields.
+    Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Delete && event.modifiers === Qt.NoModifier
+                && !event.isAutoRepeat && canvas.canDeleteSelectedNode && !hasActiveNodeEdit()) {
+            event.accepted = true
+            canvas.deleteSelectedNode()
+        }
+    }
+
     // 根 Canvas：唯一命中入口 / 相机 / 菜单宿主 / 预览 overlay 的宿主。
     required property var canvas
 
@@ -354,6 +363,7 @@ Item {
     function selectHit(hit) {
         if (!hit || !hit.owner)
             return
+        forceActiveFocus(Qt.MouseFocusReason)
         if (hit.kind === "node") {
             hit.owner.selectNode(hit.id)
             hit.owner.logInteraction("selection_changed", "node", hit.id, {})

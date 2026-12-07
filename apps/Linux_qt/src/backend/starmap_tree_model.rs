@@ -23,7 +23,7 @@ use crate::backend::AppRef;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use writer_core::api::types::{StarMapGraphDto, StarMapMetaDto};
 
@@ -375,9 +375,12 @@ impl StarmapTreeModelRust {
     fn load_child_specs(&self, starmap_id: &str) -> Option<Vec<ChildSpec>> {
         let container_starmap_id = starmap_id.to_string();
         let raw = self.starmap_graph_json(starmap_id).ok()?;
-        Self::envelope_data(&raw)
-            .as_ref()
-            .and_then(|data| data.get("graph").cloned())
+        let mut data = Self::envelope_data(&raw)?;
+        let missing_definitions: HashSet<String> = data.get_mut("missingNodeDefinitionIds")
+            .and_then(|ids| serde_json::from_value(ids.take()).ok())
+            .unwrap_or_default();
+        data.get_mut("graph")
+            .map(serde_json::Value::take)
             .and_then(|graph| serde_json::from_value::<StarMapGraphDto>(graph).ok())
             .map(|graph| {
                 let asset_by_instance: HashMap<String, String> = graph
@@ -434,7 +437,9 @@ impl StarmapTreeModelRust {
                             revision: node.updated_at,
                         });
                     } else {
-                        let title = if node.title.trim().is_empty() {
+                        let title = if missing_definitions.contains(&node.id) {
+                            "节点内容缺失".to_string()
+                        } else if node.title.trim().is_empty() {
                             "未命名节点".to_string()
                         } else {
                             node.title

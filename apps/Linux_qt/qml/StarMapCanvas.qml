@@ -196,6 +196,17 @@ Item {
                 ? routeKey + "|" + kind + ":" + objectId : ""
     }
 
+    readonly property bool canDeleteSelectedNode: {
+        var selected = selectionController ? selectionController.identity : null
+        return !!selected && selected.scenePathKey === routeKey && selected.kind === "node"
+                && !!selected.itemId && !!activeSceneLoader.item && activeSceneLoader.item.ready
+    }
+
+    function deleteSelectedNode() {
+        if (canDeleteSelectedNode && !hasActiveNodeEdit())
+            activeSceneLoader.item.deleteNode(selectionController.identity.itemId)
+    }
+
     // 画布穿越阈值使用同一宽高双条件标尺，进入与退出基于同一比值。
     readonly property real _enterRatio: 1.0
     readonly property real _exitRatio: 0.82
@@ -1874,9 +1885,10 @@ Item {
         var focusZoom = viewportMotion.active ? viewportMotion.toCamera.zoom : zoomLevel
         settleViewportMotion()
         zoomLevel = focusZoom
-        if (kind === "node")
+        if (kind === "node") {
             scene.selectNode(itemId)
-        else if (kind === "edge")
+            inputRouter.forceActiveFocus()
+        } else if (kind === "edge")
             scene.selectEdge(itemId)
         else
             scene.selectEmbed(itemId)

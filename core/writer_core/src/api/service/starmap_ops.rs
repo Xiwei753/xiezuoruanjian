@@ -894,6 +894,22 @@ impl WriterCoreApi {
         Ok(graph)
     }
 
+    /// Read-only display metadata, kept separate from graph DTOs and sync manifests.
+    pub fn get_starmap_canvas_graph(
+        &self,
+        starmap_id: &str,
+    ) -> ApiResult<(crate::api::types::StarMapGraphDto, Vec<String>)> {
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        let (graph, revision, missing_definitions) = self.core_write()
+            .read_starmap_canvas_graph(starmap_id)
+            .map_err(WriterError::from)?;
+        let mut graph: crate::api::types::StarMapGraphDto = graph.into();
+        graph.package_revision = revision;
+        graph.asset_bindings = self.starmap_asset_bindings(starmap_id)?;
+        Ok((graph, missing_definitions))
+    }
+
     fn starmap_asset_bindings(
         &self,
         starmap_id: &str,

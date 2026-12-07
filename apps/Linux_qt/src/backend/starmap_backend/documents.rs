@@ -308,8 +308,8 @@ impl AppBackend {
     pub(crate) fn get_starmap_graph_json(&self, starmap_id: QString) -> QString {
         let sid = starmap_id.to_string();
         if let Some(core) = self.core_api() {
-            match core.get_starmap_graph(&sid) {
-                Ok(g) => {
+            match core.get_starmap_canvas_graph(&sid) {
+                Ok((g, missing_definitions)) => {
                     // 真正有用的图快照日志：记录各类图元数量，便于排查"图空了""embed 丢失"等问题。
                     log::debug!(
                         "starmap graph snapshot: id={} nodes={} edges={} embeds={} links={}",
@@ -320,7 +320,7 @@ impl AppBackend {
                         g.links.len()
                     );
                     writer_core::api::ResultEnvelope::success(serde_json::json!({
-                        "graph": g
+                        "graph": g, "missingNodeDefinitionIds": missing_definitions
                     }))
                     .to_json_string()
                     .into()

@@ -132,6 +132,23 @@ impl super::super::WriterCore {
         &self,
         starmap_id: &str,
     ) -> Result<(crate::starmap::types::StarMapGraph, u64)> {
+        self.read_starmap_graph(starmap_id, false)
+            .map(|(graph, revision, _missing)| (graph, revision))
+    }
+
+    /// Qt display needs to distinguish absent shared content from a real title.
+    pub(crate) fn read_starmap_canvas_graph(
+        &self,
+        starmap_id: &str,
+    ) -> Result<(crate::starmap::types::StarMapGraph, u64, Vec<String>)> {
+        self.read_starmap_graph(starmap_id, true)
+    }
+
+    fn read_starmap_graph(
+        &self,
+        starmap_id: &str,
+        include_missing_definitions: bool,
+    ) -> Result<(crate::starmap::types::StarMapGraph, u64, Vec<String>)> {
         let mut stores = self
             .starmap_stores
             .lock()
@@ -140,7 +157,19 @@ impl super::super::WriterCore {
             .entry(starmap_id.to_string())
             .or_insert_with(|| StarMapStore::new(&self.app_data_root, starmap_id));
         self.ensure_starmap_loaded(store)?;
-        Ok((store.to_starmap_graph(), store.package_revision()))
+        let graph = store.to_starmap_graph();
+        let missing_definitions = if include_missing_definitions {
+            graph.nodes.iter()
+                // Avoid an extra file check for every ordinary node. A literal
+                // title equal to its asset ID is still verified against Core.
+                .filter(|node| node.title == node.resolved_asset_id())
+                .filter(|node| store.node_definition_state(&node.id).is_provisional())
+                .map(|node| node.id.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok((graph, store.package_revision(), missing_definitions))
     }
 
     pub fn add_starmap_node(

@@ -164,15 +164,17 @@ QtObject {
             starmapBackendRef.note_starmap_operation(starmapId)
     }
 
-    function pollWorkspaceChanges() {
+    // A local deletion has already committed Core events. Drain the same batch now
+    // so the periodic reader does not rebuild the graph and tree a second time.
+    function pollWorkspaceChanges(localDeletion) {
         if (!starmapBackendRef || starmapId === "") return
         var res = normalizeBackendResult(starmapBackendRef.workspace_changes_since_json(_workspaceEventOffset), "")
-        if (!res || !res.success) return
-        var page = res.data || {}
-        _workspaceEventOffset = page.nextOffset || 0
+        var page = res && res.success ? res.data || {} : {}
+        if (res && res.success)
+            _workspaceEventOffset = page.nextOffset || 0
         var events = page.events || []
         var structureEvents = []
-        var needLoadGraph = false
+        var needLoadGraph = localDeletion === true
         var projectionChanged = false
         for (var i = 0; i < events.length; i++) {
             var event = events[i]
@@ -200,7 +202,7 @@ QtObject {
             loadGraph(true)
         else if (projectionChanged && _sceneCacheDirty)
             computeEdgeRenders(null)
-        if (structureEvents.length > 0)
+        if (structureEvents.length > 0 || localDeletion === true)
             structureChanged()
         if (events.length > 0)
             workspaceActivity(events, structureEvents)
@@ -463,6 +465,8 @@ QtObject {
         if (res.success) {
             clearError();
             var graph = res.data.graph;
+            // Localized presentation stays outside the authoritative node DTO.
+            graph.missingNodeDefinitionIds = res.data.missingNodeDefinitionIds || [];
             // Core 的 package_revision 是跨 Scene 稳定的内容身份；不再每次
             // JSON.stringify 整张图。
             var revision = graph && graph.packageRevision !== undefined
@@ -577,6 +581,13 @@ QtObject {
         // Issue #801 评论 5895625744: newEmbeds 提前声明，旧 portal Node 也往这里归一。
         var newEmbeds = [];
         var graphNodes = graphData && graphData.nodes ? graphData.nodes : [];
+        var missing = new Set(graphData && graphData.missingNodeDefinitionIds || []);
+        if (missing.size > 0) {
+            graphNodes = graphNodes.map(function(node) {
+                return missing.has(node.id)
+                        ? Object.assign({}, node, { title: qsTr("节点内容缺失") }) : node;
+            });
+        }
         var layoutSizes = textMeasurer
                 ? StarMapNodeMetrics.snapshotFor(starmapId, graphNodes, textMeasurer.measureNode)
                 : StarMapNodeMetrics.snapshotSizes(starmapId);
@@ -607,6 +618,7 @@ QtObject {
                 desiredNodes.push({
                     id: gn.id,
                     title: gn.title,
+                    missingDefinition: missing.has(gn.id),
                     kind: gn.kind,
                     // Issue #984：完整 content（type/summary/body 等）必须带给
                     // delegate 与度量函数，不能只留标题。
@@ -686,6 +698,7 @@ QtObject {
 
     function _sameNodeRow(rowNode, desired) {
         return rowNode.id === desired.id
+                && rowNode.missingDefinition === desired.missingDefinition
                 && rowNode.title === desired.title
                 && rowNode.kind === desired.kind
                 && rowNode.x === desired.x
@@ -1006,9 +1019,8 @@ QtObject {
         if (res.success) {
             clearError();
             noteHumanActivity();
-            loadGraph(true);
             clearSelection();
-            structureChanged();
+            pollWorkspaceChanges(true);
         } else {
             _reloadOnConflict(res);
             setError(backendErrorText(res, qsTr("删除节点失败")));

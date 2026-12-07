@@ -664,7 +664,7 @@ Item {
         if (editOverlay._closing)
             editOverlay.abortTransition()
         var node = graphController.getNode(nodeId)
-        if (!node)
+        if (!node || node.missingDefinition)
             return false
         nodePreviewOnly = preview
         editingGestureId = gestureId !== undefined ? gestureId : 0
