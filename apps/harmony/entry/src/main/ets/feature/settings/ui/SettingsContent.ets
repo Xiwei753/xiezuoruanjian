@@ -132,6 +132,7 @@ export struct SettingsContent {
   @Local themeConfig: ThemeConfig = HarmonyThemeAdapter.getInstance().getCurrentTheme()
   @Local adaptiveState: AdaptiveState = getAdaptiveState()
   @Local searchText: string = ''
+  @Local editorLineSpacingDraft: number | null = null
   // 问题5：复制设备信息结果提示
   @Local copyMessage: string = ''
   // Issue #926：冲突面板回传的剩余冲突数；-1 表示本次会话还没从 Core 拉取过。
@@ -200,6 +201,9 @@ export struct SettingsContent {
         if (this.localSettingsLoadRunning) {
           this.pendingPublishedLocalSettings = persisted
           return
+        }
+        if (persisted.editorLineSpacingMultiplier !== this.viewModel.settings.editorLineSpacingMultiplier) {
+          this.editorLineSpacingDraft = null
         }
         this.viewModel.applyPublishedLocalSettings(persisted)
       }
@@ -275,6 +279,7 @@ export struct SettingsContent {
   }
 
   aboutToDisappear() {
+    this.editorLineSpacingDraft = null
     this.lifecycleDisposed = true
     this.viewModel.endDisplaySession()
     if (this.sectionContextListener !== null) {
@@ -319,6 +324,7 @@ export struct SettingsContent {
 
   private async loadSettingsAndSyncState(): Promise<void> {
     const lifecycleToken: string = this.instanceToken
+    this.editorLineSpacingDraft = null
     this.localSettingsLoadRunning = true
     try {
       await this.viewModel.loadData()
@@ -1397,18 +1403,28 @@ export struct SettingsContent {
         Text($r('app.string.line_spacing_multiplier'))
           .fontSize(16)
           .layoutWeight(1)
-        Text(`${this.viewModel.settings.editorLineSpacingMultiplier.toFixed(1)}`)
+        Text(`${(this.editorLineSpacingDraft ?? this.viewModel.settings.editorLineSpacingMultiplier).toFixed(1)}`)
           .fontSize(14)
           .margin({ right: 16 })
         Slider({ value: this.viewModel.settings.editorLineSpacingMultiplier, min: 1.0, max: 3.0, step: 0.1 })
           .width(120)
-          .onChange((value: number) => {
+          .onChange((value: number, mode: SliderChangeMode): void => {
             const rounded = Math.round(value * 10) / 10
+            if (mode !== SliderChangeMode.End && mode !== SliderChangeMode.Click) {
+              this.editorLineSpacingDraft = rounded
+              return
+            }
+            this.editorLineSpacingDraft = null
             this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
               s.editorLineSpacingMultiplier = rounded
               return s
             })
-            this.viewModel.saveSettings()
+            void this.viewModel.saveSettings()
+          })
+          .onTouch((event: TouchEvent): void => {
+            if (event.type === TouchType.Cancel) {
+              this.editorLineSpacingDraft = null
+            }
           })
       }
       .id(this.settingItemId('editorLineSpacingMultiplier'))

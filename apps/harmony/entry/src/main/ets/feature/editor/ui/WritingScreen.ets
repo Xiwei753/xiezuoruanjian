@@ -1428,9 +1428,11 @@ export struct WritingScreen {
   }
 
   async loadSettings() {
+    // A newer persisted settings publication can arrive while opening the chapter.
+    const settingsBeforeLoad = this.settings
     try {
       const result = await this.bridge.getLocalSettings()
-      if (result.success && result.data) {
+      if (result.success && result.data && this.settings === settingsBeforeLoad) {
         this.applyPublishedSettings(result.data)
       }
     } catch (err) {
