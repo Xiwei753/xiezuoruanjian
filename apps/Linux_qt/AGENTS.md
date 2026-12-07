@@ -1,5 +1,7 @@
 # 共享 Qt 客户端
 
+正文回放由 Core 提供章节时间线；切换步骤时不把当前来源设备传回查询。设备名随步骤显示，仅导出本步记录时选择其证明链。
+
 同步跳过或等待自动重试时，消费 Core 的结果和消息键，不显示为同步成功。
 
 先读[仓库约定](../../AGENTS.md)、[客户端技术入口](README.md)和要修改模块的 README。Linux 与 Windows 共用本目录的 QML、Rust 业务桥和 Quick Item。修改共享接口时同时对照 [Windows 装配与覆盖](../windows/qt/README.md)。

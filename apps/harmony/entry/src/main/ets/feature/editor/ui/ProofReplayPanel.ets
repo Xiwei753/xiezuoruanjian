@@ -3,15 +3,17 @@
 // 时间轴按章节内事件位置（0..N）定位，播放间隔由事件真实时间差和倍速计算。
 
 import { WritingWorkflowCoordinator } from '../session/WritingWorkflowCoordinator'
-import { ProofDeviceBranch, ProofDeviceOption, proofDeviceOptions, proofFrameMetadata } from './ProofReplayDisplay'
+import { ProofDeviceBranch, proofSourceDeviceName, proofFrameMetadata } from './ProofReplayDisplay'
 
 interface ProofReplayFrame {
   noProofRecords?: boolean
   chapterId?: string
   deviceId?: string
+  eventDeviceId?: string
+  timelineDiscontinuity?: boolean
+  historyComplete?: boolean
   deviceAliases?: Record<string, string>
   eventId?: string
-  seq?: number
   position?: number
   totalEvents?: number
   timestampMs?: number
@@ -30,13 +32,13 @@ export struct ProofReplayPanel {
 
   @State private text: string = ''
   @State private deviceId: string = ''
-  @State private branches: ProofDeviceOption[] = []
+  @State private incomplete: boolean = false
+  @State private discontinuity: boolean = false
   @State private eventPosition: number = 0
   @State private requestedPosition: number = 0
   @State private totalEvents: number = 0
   @State private timestampMs: number = 0
   @State private nextTimestampMs: number = 0
-  @State private seq: number = 0
   @State private frameMetadata: string = ''
   @State private valid: boolean = false
   @State private errors: string = ''
@@ -64,27 +66,25 @@ export struct ProofReplayPanel {
     }
   }
 
-  private requestFrame(targetIndex: number, deviceId: string): string {
+  private requestFrame(targetIndex: number): string {
     if (targetIndex < 0) {
-      return JSON.stringify({ chapterId: this.chapterId, deviceId: deviceId })
+      return JSON.stringify({ chapterId: this.chapterId })
     }
     return JSON.stringify({
       chapterId: this.chapterId,
-      deviceId: deviceId,
       targetIndex: targetIndex
     })
   }
 
-  private async loadFrame(targetIndex: number, requestedDeviceId?: string): Promise<void> {
+  private async loadFrame(targetIndex: number): Promise<void> {
     if (this.chapterId.length === 0 || this.coordinator === null) {
       return
     }
-    const deviceId = requestedDeviceId ?? this.deviceId
     const requestVersion = ++this.requestVersion
     if (targetIndex >= 0) {
       this.requestedPosition = targetIndex
     }
-    const envelope = await this.coordinator.replayChapterProof(this.requestFrame(targetIndex, deviceId))
+    const envelope = await this.coordinator.replayChapterProof(this.requestFrame(targetIndex))
     if (requestVersion !== this.requestVersion) {
       return
     }
@@ -102,13 +102,13 @@ export struct ProofReplayPanel {
       this.stopPlayback()
       this.text = ''
       this.deviceId = ''
-      this.branches = []
+      this.incomplete = false
+      this.discontinuity = false
       this.eventPosition = 0
       this.requestedPosition = 0
       this.totalEvents = 0
       this.timestampMs = 0
       this.nextTimestampMs = 0
-      this.seq = 0
       this.frameMetadata = ''
       this.valid = false
       this.errors = ''
@@ -116,15 +116,16 @@ export struct ProofReplayPanel {
       return
     }
     this.text = frame.text !== undefined ? frame.text : ''
-    this.deviceId = frame.deviceId ?? deviceId
-    this.branches = proofDeviceOptions(frame.branches ?? [], this.deviceId, frame.deviceAliases)
+    this.deviceId = frame.deviceId ?? ''
+    this.incomplete = frame.historyComplete === false
+    this.discontinuity = frame.timelineDiscontinuity === true
     this.eventPosition = frame.position !== undefined ? frame.position : 0
     this.requestedPosition = this.eventPosition
     this.totalEvents = frame.totalEvents !== undefined ? frame.totalEvents : 0
     this.timestampMs = frame.timestampMs !== undefined ? frame.timestampMs : 0
     this.nextTimestampMs = frame.nextTimestampMs !== undefined ? frame.nextTimestampMs : 0
-    this.seq = frame.seq !== undefined ? frame.seq : 0
-    this.frameMetadata = proofFrameMetadata(frame.eventId ?? '', frame.source ?? '', this.timestampMs)
+    const deviceName = proofSourceDeviceName(frame.eventDeviceId ?? '', frame.branches ?? [], frame.deviceAliases)
+    this.frameMetadata = proofFrameMetadata(frame.eventId ?? '', frame.source ?? '', this.timestampMs, deviceName)
     this.valid = frame.valid === true
     this.errors = frame.errors !== undefined ? frame.errors.join('\n') : ''
   }
@@ -215,30 +216,6 @@ export struct ProofReplayPanel {
       }
       .width('100%')
 
-      if (this.branches.length > 1) {
-        Scroll() {
-          Row({ space: 6 }) {
-            Text('设备分支').fontSize(12)
-            ForEach(this.branches, (branch: ProofDeviceOption) => {
-              Button(branch.label)
-                .fontColor(this.deviceId === branch.deviceId
-                  ? $r('sys.color.ohos_id_color_primary')
-                  : $r('sys.color.ohos_id_color_text_primary'))
-                .onClick(() => {
-                  this.stopPlayback()
-                  void this.loadFrame(-1, branch.deviceId)
-                })
-            }, (branch: ProofDeviceOption) => `${branch.deviceId}:${branch.label}`)
-          }
-        }
-        .scrollable(ScrollDirection.Horizontal)
-        .width('100%')
-      } else if (this.branches.length === 1) {
-        Text(`设备：${this.branches[0].label}`)
-          .fontSize(12)
-          .width('100%')
-      }
-
       Row({ space: 6 }) {
         Text('倍速').fontSize(12)
         Button('0.5x').onClick(() => { this.selectSpeed(0.5) })
@@ -263,7 +240,7 @@ export struct ProofReplayPanel {
           void this.loadFrame(Math.round(value))
         })
 
-      Text(this.frameMetadata.length > 0 ? `${this.frameMetadata} · 链序号 ${this.seq}` : '')
+      Text(this.frameMetadata)
         .fontSize(12)
         .width('100%')
 
@@ -276,15 +253,21 @@ export struct ProofReplayPanel {
       .width('100%')
 
       Row({ space: 8 }) {
-        Text(this.valid ? '哈希链校验通过' : '校验未通过或记录不完整')
+        Text(!this.valid ? '本步记录校验未通过' : this.incomplete ? '部分历史未能连续回放' : '本步记录校验通过')
           .fontSize(12)
           .fontColor(this.valid ? $r('sys.color.ohos_id_color_primary') : $r('sys.color.ohos_id_color_alert'))
         Blank()
-        Button('导出证明包（含历史正文）')
-          .enabled(this.totalEvents > 0)
+        Button('导出本步记录的证明包（含历史正文）')
+          .enabled(this.deviceId.length > 0 && this.totalEvents > 0)
           .onClick(() => { void this.exportPackage() })
       }
       .width('100%')
+
+      if (this.discontinuity) {
+        Text('此步起点与上一步不同，显示当时实际记录的版本')
+          .fontSize(12)
+          .width('100%')
+      }
 
       if (this.exportJson.length > 0) {
         Scroll() {

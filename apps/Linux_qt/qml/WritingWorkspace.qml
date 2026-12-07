@@ -1168,7 +1168,7 @@ Rectangle {
                     }
                     // 右键菜单可以在不切换编辑器章节的情况下回放目标章。
                     onChapterReplayRequested: function(chapterId) {
-                        proofReplayDialog.openForChapter(chapterId, "")
+                        proofReplayDialog.openForChapter(chapterId)
                     }
                     onRenameItemRequested: function(itemData) {
                         root.renameItemRequested(itemData)

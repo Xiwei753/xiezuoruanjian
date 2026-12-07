@@ -46,18 +46,21 @@ mod replay_absence_tests {
             assert!(desktop.core_write().get_stats_api().record_proof_event(event, Some(before)).unwrap());
         }
 
-        let folder = std::path::Path::new("stats/events").join(&origin);
-        let original = sender.path().join(&folder);
-        let shared = receiver.path().join(&folder);
-        for entry in walkdir::WalkDir::new(&original) {
-            let entry = entry.unwrap();
-            let destination = shared.join(entry.path().strip_prefix(&original).unwrap());
-            if entry.file_type().is_dir() {
-                std::fs::create_dir_all(destination).unwrap();
-            } else {
-                std::fs::copy(entry.path(), destination).unwrap();
+        let transfer_partition = |device: &str, from: &std::path::Path, to: &std::path::Path| {
+            let folder = std::path::Path::new("stats/events").join(device);
+            let original = from.join(&folder);
+            let shared = to.join(&folder);
+            for entry in walkdir::WalkDir::new(&original) {
+                let entry = entry.unwrap();
+                let destination = shared.join(entry.path().strip_prefix(&original).unwrap());
+                if entry.file_type().is_dir() {
+                    std::fs::create_dir_all(destination).unwrap();
+                } else {
+                    std::fs::copy(entry.path(), destination).unwrap();
+                }
             }
-        }
+        };
+        transfer_partition(&origin, sender.path(), receiver.path());
         assert!(mobile.core_write().record_sync_content_change_at(
             "project", "volume", "chapter", Some(""), Some("ab"),
             "initial-download", &origin, "", time + 2,
@@ -76,14 +79,59 @@ mod replay_absence_tests {
         assert_eq!(frame(&current, 1)["eventId"], "initial-download");
         assert_eq!(frame(&current, 1)["text"], "ab");
 
+        let mut phone_edit = desktop.core_write().get_stats_api().store().load_all_events()
+            .unwrap().into_iter().find(|event| event.event_id == "typing-1").unwrap();
+        phone_edit.event_id = "phone-typing".into();
+        phone_edit.device_id = current.clone();
+        phone_edit.platform = Platform::Harmony;
+        phone_edit.device_class = "phone".into();
+        phone_edit.timestamp_ms = time + 3;
+        let proof = phone_edit.proof.as_mut().unwrap();
+        proof.seq = 0;
+        proof.session_id = "phone-session".into();
+        proof.baseline_id.clear();
+        proof.starts_new_chain = false;
+        proof.before_content_hash.clear();
+        proof.after_content_hash.clear();
+        proof.prev_event_hash.clear();
+        proof.event_hash.clear();
+        proof.base_revision = 2;
+        proof.new_revision = 3;
+        proof.before_text_sha256 = proof::content_digest_of_text("ab");
+        proof.after_text_sha256 = proof::content_digest_of_text("abc");
+        proof.old_selection = selection(2);
+        proof.new_selection = selection(3);
+        proof.changes = vec![EditorChange::Insert {index: Utf8ByteOffset::unchecked(2), text: "c".into()}];
+        assert!(mobile.core_write().get_stats_api().record_proof_event(phone_edit, Some("ab")).unwrap());
+        let step = frame("", 3);
+        assert_eq!(step["totalEvents"], 3);
+        assert_eq!(step["eventId"], "phone-typing");
+        assert_eq!(step["eventDeviceId"].as_str(), Some(current.as_str()));
+        assert_eq!(step["text"], "abc");
+        assert_eq!(step["timelineDiscontinuity"], false);
+        assert_eq!(frame("", 1)["eventDeviceId"].as_str(), Some(origin.as_str()));
+
         assert!(mobile.core_write().record_sync_content_change_at(
-            "project", "volume", "chapter", Some("ab"), Some("abc"),
-            "missing-original", &origin, "", time + 3,
+            "project", "volume", "chapter", Some("abc"), Some("abcd"),
+            "missing-original", &origin, "", time + 4,
         ).unwrap());
-        let unknown = frame("", 2);
+        let unknown = frame("", 4);
         assert_eq!(unknown["deviceId"].as_str(), Some(current.as_str()));
         assert_eq!(unknown["eventId"], "missing-original");
-        assert_eq!(unknown["text"], "abc");
+        assert_eq!(unknown["text"], "abcd");
+        assert_eq!(unknown["historyComplete"], false);
+
+        transfer_partition(&current, receiver.path(), sender.path());
+        for index in 0..=4 {
+            let request = json!({"chapterId":"chapter","targetIndex":index});
+            let from_desktop: Value = serde_json::from_str(
+                &desktop.replay_chapter_proof_json(&request.to_string()).unwrap()
+            ).unwrap();
+            let from_phone = frame("", index);
+            for key in ["eventId", "eventDeviceId", "text", "position", "totalEvents"] {
+                assert_eq!(from_desktop[key], from_phone[key], "different view of {key} at {index}");
+            }
+        }
     }
 
     #[test]
@@ -382,6 +430,7 @@ impl WriterCoreApi {
         let aliases = crate::settings::proof_device_aliases::load_selected(
             &self.app_data_root,
             std::iter::once(value.device_id.as_str())
+                .chain(std::iter::once(value.event_device_id.as_str()))
                 .chain(value.branches.iter().map(|branch| branch.device_id.as_str())),
         );
         #[derive(serde::Serialize)]

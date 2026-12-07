@@ -22,11 +22,14 @@ use crate::writing_stats::proof::{
 use crate::writing_stats::store::StatsStore;
 use crate::writing_stats::{EventSource, Platform, WritingActivitySegment, WritingInputEvent};
 
+mod timeline;
+pub(crate) use timeline::ChapterReplay;
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProofReplayRequest {
     pub chapter_id: String,
-    /// 为空时优先本机；本机只记录同步镜像时，优先使用能对上正文的原编辑链。
+    /// 为空时打开章节时间线；明确指定设备仅用于验证单独的证明链。
     #[serde(default)]
     pub device_id: String,
     /// 目标设备内全局序号；与 `target_index` 同时给出时以位置为准。
@@ -35,7 +38,7 @@ pub struct ProofReplayRequest {
     /// 目标发生时间（Unix 毫秒）；与 target_seq 同时给出时两者都作为上界。
     #[serde(default)]
     pub target_time_ms: Option<i64>,
-    /// 章节分支内的事件位置：0 表示第一条事件之前，N 表示应用完第 N 条。
+    /// 当前回放内的位置：0 表示第一条之前，N 表示第 N 步。
     #[serde(default)]
     pub target_index: Option<usize>,
     /// 没有 checkpoint 时使用的正文基线（旧会话/新章节）。
@@ -48,6 +51,12 @@ pub struct ProofReplayRequest {
 pub struct ProofReplayFrame {
     pub chapter_id: String,
     pub device_id: String,
+    /// 本步来源；空值表示起始正文或同步来源未知。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub event_device_id: String,
+    /// 本步从独立的已记录版本开始，不是上一格文字上的连续编辑。
+    #[serde(default)]
+    pub timeline_discontinuity: bool,
     /// 当前帧对应事件的设备全局序号；position=0 时为检查点/基线序号。
     pub seq: u64,
     pub event_id: String,
@@ -56,7 +65,7 @@ pub struct ProofReplayFrame {
     pub selection_anchor: u32,
     pub selection_head: u32,
     pub source: EventSource,
-    /// 章节分支内已应用的事件数（0..=total_events）。
+    /// 时间线（或显式单设备校验）的位置，范围是 0..=total_events。
     pub position: usize,
     pub total_events: usize,
     pub first_seq: u64,
@@ -73,7 +82,7 @@ pub struct ProofReplayFrame {
     /// 正式记录的不可恢复证明区间；不是编辑事件，也不冒充任何输入来源。
     #[serde(default)]
     pub continuity_gaps: Vec<ProofContinuityGap>,
-    /// 同一章节在不同设备上的独立证明分支；跨设备不按毫秒交错。
+    /// 来源设备元数据；各设备的独立证明链不因时间线而改写。
     #[serde(default)]
     pub branches: Vec<ProofDeviceBranch>,
     /// 链校验是否全程通过。false 时附带 errors，平台必须明确提示。
@@ -169,36 +178,14 @@ fn default_history_complete() -> bool {
     true
 }
 
-fn synced_edit_origin<'a>(
-    local_events: &[WritingInputEvent],
-    branches: &'a BTreeMap<String, Vec<WritingInputEvent>>,
-) -> Option<&'a str> {
-    if local_events.iter().any(|event| event.source != EventSource::SyncRemote) {
-        return None;
-    }
-    let imported = local_events.last()?.proof.as_ref()?;
-    let (origin, source_events) = branches.get_key_value(&imported.sync_source_device_id)?;
-    let source_tip = source_events.last()?.proof.as_ref()?;
-    if imported.after_text_sha256.is_empty()
-        || imported.after_text_sha256 != source_tip.after_text_sha256
-        || !source_events.iter().any(|event| {
-            matches!(
-                event.source,
-                EventSource::HumanTyped | EventSource::Deleted | EventSource::Pasted | EventSource::AiInserted
-            )
-        })
-    {
-        return None;
-    }
-    Some(origin)
-}
-
-impl ProofReplaySession {
-    pub fn open(store: &StatsStore, request: &ProofReplayRequest) -> crate::Result<Self> {
+fn load_chapter_events(
+    store: &StatsStore,
+    chapter_id: &str,
+) -> crate::Result<BTreeMap<String, Vec<WritingInputEvent>>> {
         let all_events = store.load_all_events()?;
         let mut by_device: BTreeMap<String, Vec<WritingInputEvent>> = BTreeMap::new();
         for event in all_events {
-            if event.chapter_id != request.chapter_id || event.proof.is_none() {
+            if event.chapter_id != chapter_id || event.proof.is_none() {
                 continue;
             }
             by_device
@@ -209,6 +196,20 @@ impl ProofReplaySession {
         for events in by_device.values_mut() {
             events.sort_by_key(|event| event.proof.as_ref().map_or(0, |proof| proof.seq));
         }
+        Ok(by_device)
+}
+
+impl ProofReplaySession {
+    pub fn open(store: &StatsStore, request: &ProofReplayRequest) -> crate::Result<Self> {
+        let by_device = load_chapter_events(store, &request.chapter_id)?;
+        Self::open_grouped(store, request, &by_device)
+    }
+
+    fn open_grouped(
+        store: &StatsStore,
+        request: &ProofReplayRequest,
+        by_device: &BTreeMap<String, Vec<WritingInputEvent>>,
+    ) -> crate::Result<Self> {
         let branches: Vec<ProofDeviceBranch> = by_device
             .iter()
             .map(|(device_id, events)| {
@@ -236,7 +237,6 @@ impl ProofReplaySession {
             })
             .collect();
 
-        let origin = store.load_origin_device_id();
         let requested_device = if request.device_id.is_empty() {
             None
         } else {
@@ -247,17 +247,6 @@ impl ProofReplaySession {
         if let Some(device) = requested_device.as_ref() {
             candidates.push(device.clone());
         } else {
-            if let Some(origin) = origin.as_ref() {
-                // 本机只有下载时生成的镜像事件时，优先回放已经同步的原始编辑链。
-                // 仅在来源设备和正文摘要都对得上时切换；完整校验仍走下方同一入口。
-                if let Some(source) = by_device
-                    .get(origin)
-                    .and_then(|events| synced_edit_origin(events, &by_device))
-                {
-                    candidates.push(source.to_string());
-                }
-                candidates.push(origin.clone());
-            }
             for device in by_device.keys() {
                 if !candidates.iter().any(|value| value == device) {
                     candidates.push(device.clone());
@@ -412,6 +401,16 @@ impl ProofReplaySession {
         ProofReplayFrame {
             chapter_id: self.chapter_id.clone(),
             device_id: self.device_id.clone(),
+            event_device_id: state.position.checked_sub(1)
+                .and_then(|position| self.events.get(position))
+                .filter(|event| event.event_id == state.event_id)
+                .map(|event| if event.source == EventSource::SyncRemote {
+                    event.proof.as_ref().map(|proof| proof.sync_source_device_id.clone()).unwrap_or_default()
+                } else {
+                    event.device_id.clone()
+                })
+                .unwrap_or_default(),
+            timeline_discontinuity: false,
             seq: state.seq,
             event_id: state.event_id.clone(),
             timestamp_ms: state.timestamp_ms,
