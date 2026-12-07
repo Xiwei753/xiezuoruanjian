@@ -47,6 +47,8 @@ pub struct GitHubProvider {
     /// 本轮固定使用的远端提交：首次读取后冻结，list/read/compare 都用它，
     /// 避免"比较的是 A、消费的是 B"（Issue #1065 复审 #6）。
     frozen_revision: std::sync::Mutex<Option<String>>,
+    /// Complete recursive tree of the immutable revision pinned for this round.
+    frozen_tree: std::sync::Mutex<Option<Vec<RemoteEntry>>>,
 }
 
 impl GitHubProvider {
@@ -65,6 +67,7 @@ impl GitHubProvider {
             transport,
             network_accounting,
             frozen_revision: std::sync::Mutex::new(None),
+            frozen_tree: std::sync::Mutex::new(None),
         }
     }
 
@@ -89,6 +92,20 @@ impl GitHubProvider {
     fn transport(&self) -> &dyn SyncTransport {
         self.transport.as_ref()
     }
+}
+
+fn tree_entries_under(entries: &[RemoteEntry], prefix: &str) -> Vec<RemoteEntry> {
+    if prefix.is_empty() {
+        return entries.to_vec();
+    }
+    let needle = format!("{prefix}/");
+    let start = entries.partition_point(|entry| entry.path.as_str() < needle.as_str());
+    entries[start..].iter()
+        .map_while(|entry| entry.path.strip_prefix(&needle).map(|relative| RemoteEntry {
+            path: relative.to_owned(),
+            version: entry.version.clone(),
+        }))
+        .collect()
 }
 
 impl SyncProvider for GitHubProvider {
@@ -157,9 +174,16 @@ impl SyncProvider for GitHubProvider {
         let transport = self.transport();
         let api_base = &self.config.api_base_url;
         let token = &self.config.token;
-        // 目录读取同样固定本轮快照，避免与 compare 的版本错位。
-        let reference = self.effective_ref();
-        let branch = &reference;
+        // Different target rounds share this provider and the same immutable HEAD.
+        // Do not cache a lookup by a moving branch name (including an unborn branch).
+        let revision = self.frozen_revision.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let branch = revision.as_deref().unwrap_or(&self.config.branch);
+        let mut cache = revision.as_ref().map(|_| {
+            self.frozen_tree.lock().unwrap_or_else(|p| p.into_inner())
+        });
+        if let Some(entries) = cache.as_deref().and_then(Option::as_deref) {
+            return Ok(tree_entries_under(entries, prefix));
+        }
 
         let resp = client::get_tree_recursive(transport, api_base, token, branch)?;
         let status = resp.status;
@@ -183,36 +207,27 @@ impl SyncProvider for GitHubProvider {
                 reason: "tree response missing 'tree' array".to_string(),
             })?;
 
-        let needle = if prefix.is_empty() {
-            None
-        } else {
-            Some(format!("{prefix}/"))
-        };
-        let mut entries = Vec::new();
-        for item in tree {
-            // 只取 blob（文件），跳过 tree（目录）。
-            if item["type"].as_str() != Some("blob") {
-                continue;
-            }
-            let Some(path) = item["path"].as_str() else {
-                continue;
-            };
-            let Some(sha) = item["sha"].as_str() else {
-                continue;
-            };
-            let relative = match &needle {
-                None => Some(path),
-                Some(needle) => path.strip_prefix(needle),
-            };
-            if let Some(stripped) = relative {
-                entries.push(RemoteEntry {
-                    path: stripped.to_string(),
-                    version: RemoteVersion(sha.to_string()),
-                });
-            }
+        if json["truncated"].as_bool() == Some(true) {
+            return Err(ProviderError::Other {
+                reason: "GitHub returned a truncated recursive tree".to_string(),
+            });
         }
+
+        let mut entries: Vec<_> = tree.iter().filter_map(|item| {
+            if item["type"].as_str() != Some("blob") {
+                return None;
+            }
+            Some(RemoteEntry {
+                path: item["path"].as_str()?.to_owned(),
+                version: RemoteVersion(item["sha"].as_str()?.to_owned()),
+            })
+        }).collect();
         entries.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(entries)
+        let selected = tree_entries_under(&entries, prefix);
+        if let Some(cache) = cache.as_deref_mut() {
+            *cache = Some(entries);
+        }
+        Ok(selected)
     }
 
     fn read(&self, path: &str) -> Result<Option<RemoteObject>, ProviderError> {
@@ -546,3 +561,7 @@ fn is_success_status(status: u16) -> bool {
 fn truncate(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
+
+
+#[cfg(test)]
+mod tests;
