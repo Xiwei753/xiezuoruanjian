@@ -434,7 +434,7 @@ export struct SyncConflictsPanel {
   PanelFooter() {
     Column({ space: 8 }) {
       if (this.viewModel.resolveNoticeCode.length > 0) {
-        Text($r('app.string.sync_conflicts_open_chapter_not_refreshed'))
+        Text(this.resolveNoticeLabel())
           .fontSize(12)
       }
       if (this.reSyncMessage.length > 0) {
@@ -477,8 +477,8 @@ export struct SyncConflictsPanel {
     const resolved: boolean = await this.viewModel.resolve(item, decision)
     if (resolved) {
       this.resolvedAny = true
-      this.reportRemaining()
     }
+    this.reportRemaining()
   }
 
   /** 保存合并结果：真实写回章节 → Core 清除冲突标记 → 刷新剩余冲突。 */
@@ -516,9 +516,9 @@ export struct SyncConflictsPanel {
         e instanceof Error ? e.name : 'Unknown')
       this.reSyncMessage = this.str($r('app.string.error_internal'))
     } finally {
+      await this.reloadAndReport()
       this.reSyncing = false
     }
-    await this.reloadAndReport()
   }
 
   // ── 派生数据与文案 ──
@@ -647,6 +647,19 @@ export struct SyncConflictsPanel {
       return this.str($r('app.string.sync_result_session_unaligned'))
     }
     return this.str($r('app.string.sync_conflicts_action_failed'))
+  }
+
+  private resolveNoticeLabel(): string {
+    switch (this.viewModel.resolveNoticeCode) {
+      case 'SYNC_REMOTE_QUEUED':
+        return this.str($r('app.string.sync_conflicts_remote_queued'))
+      case 'SYNC_CONFLICT_NO_LONGER_LISTED':
+        return this.str($r('app.string.sync_conflicts_no_longer_listed'))
+      case 'SYNC_STARMAP_UNALIGNED':
+        return this.str($r('app.string.sync_conflicts_open_starmap_not_refreshed'))
+      default:
+        return this.str($r('app.string.sync_conflicts_open_chapter_not_refreshed'))
+    }
   }
 
   private listFailedLabel(): string {

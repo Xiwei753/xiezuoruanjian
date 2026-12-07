@@ -286,7 +286,9 @@ export class SyncConflictViewModel {
       if (result.success && result.data !== undefined) {
         if (result.data.conflictRevision !== item.conflictRevision) {
           item.previewErrorCode = 'SYNC_CONFLICT'
-          await this.loadConflicts()
+          if (!this.isResolving) {
+            await this.loadConflicts()
+          }
           return
         }
         item.preview = result.data
@@ -305,11 +307,11 @@ export class SyncConflictViewModel {
   }
 
   /**
-   * 解决单条冲突（保留本地 / 采用远端）。成功后立即从 Core 重新拉取剩余冲突（不在 UI 里减计数）。
-   * 失败时把 Core 的结构化 errorCode 留在条目上，由面板展示。
+   * 提交决议后从 Core 重读权威冲突列表，即使请求返回错误。
+   * 只有 Core 接受决议且该条已从列表消失，才报告本次操作已解决。
    */
   async resolve(item: SyncConflictItemState, decision: SyncConflictDecision): Promise<boolean> {
-    if (this.isResolving || item.resolving) {
+    if (this.isBusy() || item.resolving) {
       return false
     }
 
@@ -317,23 +319,25 @@ export class SyncConflictViewModel {
     item.resolving = true
     item.actionErrorCode = ''
     this.resolveNoticeCode = ''
+    let accepted: boolean = false
     try {
       const result: ResultEnvelope<boolean> = decision === 'take_remote'
         ? await this.resolveTakeRemoteWithBarriers(item)
         : await this.bridge.resolveSyncConflict(
           item.targetKind, item.resolveProjectId(), item.path, decision)
-      if (!result.success) {
+      accepted = result.success
+      if (!accepted) {
         item.actionErrorCode = result.errorCode ?? 'UNKNOWN_ERROR'
         hilog.error(DOMAIN, TAG, 'resolve failed: decision=%{public}s errorCode=%{public}s',
           decision, item.actionErrorCode)
-        return false
+      } else {
+        // 旧记录缺少快照时，Core 只登记下一次同步采用远端，不把它算成已解决。
+        if (decision === 'take_remote' && result.data === false) {
+          this.resolveNoticeCode = 'SYNC_REMOTE_QUEUED'
+        }
+        hilog.info(DOMAIN, TAG, 'resolve ok: decision=%{public}s appliedLive=%{public}s',
+          decision, (result.data === true).toString())
       }
-      // data=false 表示老数据兼容路径：仅排队 pending_take_remote，live 正文要等下次同步才替换。
-      hilog.info(DOMAIN, TAG, 'resolve ok: decision=%{public}s appliedLive=%{public}s',
-        decision, (result.data === true).toString())
-      // 解决结果只信 Core：无论成功展示态如何都重新拉取剩余冲突。
-      await this.loadConflicts()
-      return true
     } catch (e) {
       if (e instanceof SyncPreflightError) {
         item.actionErrorCode = e.errorCode.length > 0 ? e.errorCode : SYNC_PREFLIGHT_SAVE_FAILED
@@ -346,9 +350,19 @@ export class SyncConflictViewModel {
       item.actionErrorCode = 'NATIVE_ERROR'
       return false
     } finally {
+      await this.loadConflicts()
       item.resolving = false
       this.isResolving = false
     }
+    const stillListed: boolean = this.items.some(
+      (current: SyncConflictItemState): boolean => current.pathKey() === item.pathKey())
+    if (this.listErrorCode.length > 0 || stillListed) {
+      return false
+    }
+    if (!accepted) {
+      this.resolveNoticeCode = 'SYNC_CONFLICT_NO_LONGER_LISTED'
+    }
+    return accepted
   }
 
   /**
@@ -392,7 +406,7 @@ export class SyncConflictViewModel {
    * 任一步失败都保留结构化 errorCode，不伪造成功、不静默清冲突。
    */
   async saveMerged(item: SyncConflictItemState): Promise<boolean> {
-    if (this.isResolving || item.resolving || item.mergeSaving) {
+    if (this.isBusy() || item.resolving || item.mergeSaving) {
       return false
     }
     if (!item.mergeEditing || item.mergeStale) {
@@ -410,8 +424,9 @@ export class SyncConflictViewModel {
     item.mergeSaving = true
     item.actionErrorCode = ''
     this.resolveNoticeCode = ''
+    let merged: boolean = false
     try {
-      const merged: boolean = await ActiveWritingSessionRegistry.getInstance().withSyncBarrier<boolean>(
+      merged = await ActiveWritingSessionRegistry.getInstance().withSyncBarrier<boolean>(
         async (scope: SyncBarrierScope): Promise<boolean> => {
           const saveResult: ResultEnvelope<boolean> = await this.bridge.mergeChapterConflict(
             item.projectId, item.path, mergeToken, draft)
@@ -428,23 +443,12 @@ export class SyncConflictViewModel {
           // 打开的章节可能正持有旧正文：按落盘身份回填（与 take_remote 同一套会话事务）。
           const aligned: boolean = await scope.reconcileAfterSync()
           if (!aligned) {
-            item.actionErrorCode = 'SYNC_CONFLICT'
-            this.resolveNoticeCode = 'SYNC_CONFLICT'
+            this.resolveNoticeCode = 'SYNC_SESSION_UNALIGNED'
             hilog.error(DOMAIN, TAG,
               'saveMerged applied but active session has unsubmitted content; reload required')
-            return false
           }
           return true
         })
-      if (!merged) {
-        if (item.mergeStale || !item.mergeEditing) {
-          await this.loadConflicts()
-        }
-        return false
-      }
-      // 合并结果只信 Core：重新拉取剩余冲突，不在 UI 里减计数。
-      await this.loadConflicts()
-      return true
     } catch (e) {
       if (e instanceof SyncPreflightError) {
         item.actionErrorCode = e.errorCode.length > 0 ? e.errorCode : SYNC_PREFLIGHT_SAVE_FAILED
@@ -457,10 +461,13 @@ export class SyncConflictViewModel {
       item.actionErrorCode = 'NATIVE_ERROR'
       return false
     } finally {
+      await this.loadConflicts()
       item.mergeSaving = false
       item.resolving = false
       this.isResolving = false
     }
+    return merged && this.listErrorCode.length === 0 && !this.items.some(
+      (current: SyncConflictItemState): boolean => current.pathKey() === item.pathKey())
   }
 
   /**
@@ -476,8 +483,7 @@ export class SyncConflictViewModel {
         if (result.success && result.data === true) {
           const aligned: boolean = await scope.reconcileAfterSync()
           if (!aligned) {
-            item.actionErrorCode = 'SYNC_CONFLICT'
-            this.resolveNoticeCode = 'SYNC_CONFLICT'
+            this.resolveNoticeCode = 'SYNC_SESSION_UNALIGNED'
             hilog.error(DOMAIN, TAG,
               'take_remote applied but active session has unsubmitted content; reload required')
           }
@@ -502,8 +508,8 @@ export class SyncConflictViewModel {
       })
     const resolved = resolution.resolved
     if (!barrier.success && resolved !== null && resolved.success) {
-      this.resolveNoticeCode = 'SYNC_CONFLICT'
-      return { success: false, errorCode: 'SYNC_CONFLICT', rawError: barrier.message }
+      this.resolveNoticeCode = 'SYNC_STARMAP_UNALIGNED'
+      return resolved
     }
     if (resolved !== null) {
       return resolved

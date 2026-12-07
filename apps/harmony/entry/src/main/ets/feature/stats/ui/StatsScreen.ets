@@ -46,13 +46,13 @@ import { ContinuationPayload } from '../../../platform/continuity/ContinuationPa
 export struct StatsScreen {
   @Consume("navPathStack") navPathStack: NavPathStack
   // Issue #972：外壳唯一布局模式，由 PageMapForStack 传入。
-  @Prop layoutMode: WideLayoutMode = WideLayoutMode.Compact
+  @Prop @Watch('onAnnualCalendarVisibilityChanged') layoutMode: WideLayoutMode = WideLayoutMode.Compact
   // Core Explorer 快照（生涯摘要 + 四卡 + 选中时段详情），宽窄共用同一份。
   @State explorer: WritingStatsExplorer | null = null
   // 当前选中时段：Core 固定 preset 字符串。
   @State selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   // 宽屏展开位置：none（四卡总览）/ range（三栏详情）/ lifetime（生涯详情）。
-  @State expandedPanel: string = STATS_PANEL_NONE
+  @State @Watch('onAnnualCalendarVisibilityChanged') expandedPanel: string = STATS_PANEL_NONE
   // 自选区间：用户所选业务日（YYYY-MM-DD），未选时为空串。
   @State customStartDate: string = ''
   @State customEndDate: string = ''
@@ -381,15 +381,18 @@ export struct StatsScreen {
   }
 
   /**
-   * #936 统一刷新入口：重新拉取 Explorer 与当前年份的码字日历快照。
+   * #936 统一刷新入口：刷新 Explorer；只有宽屏总览需要独立的全年日历。
    * 两个请求各自的晚到结果由 Bridge 请求序号过滤，导航返回 / 同步内容变更都不会显示旧数据。
    */
   private refreshStatsSnapshots(): void {
     const key = this.snapshotRefreshKey()
-    const pending: Promise<void[]> = Promise.all([
-      this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate),
-      this.loadHeatmap(this.heatmapYear)
-    ])
+    const requests: Promise<void>[] = [
+      this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate)
+    ]
+    if (this.showsAnnualCalendar()) {
+      requests.push(this.loadHeatmap(this.heatmapYear))
+    }
+    const pending: Promise<void[]> = Promise.all(requests)
     this.pendingSnapshotRefresh = pending
     this.pendingSnapshotRefreshKey = key
     void pending.finally((): void => {
@@ -400,14 +403,25 @@ export struct StatsScreen {
   }
 
   private snapshotRefreshKey(): string {
-    return JSON.stringify([this.selectedPeriod, this.customStartDate, this.customEndDate, this.heatmapYear])
+    return JSON.stringify([this.selectedPeriod, this.customStartDate, this.customEndDate,
+      this.showsAnnualCalendar() ? this.heatmapYear : null])
+  }
+
+  private showsAnnualCalendar(): boolean {
+    return this.layoutMode === WideLayoutMode.Wide && this.expandedPanel === STATS_PANEL_NONE
+  }
+
+  private onAnnualCalendarVisibilityChanged(): void {
+    if (this.hasShown && this.showsAnnualCalendar()) {
+      this.loadHeatmap(this.heatmapYear)
+    }
   }
 
   private onDestinationShown(): void {
     // 一级 Tab 可能预建未显示的页面；只在实际显示时开始读统计。
     this.hasShown = true
     if (this.pendingSnapshotRefresh !== null && this.pendingSnapshotRefreshKey === this.snapshotRefreshKey() &&
-      this.errorMessage.length === 0 && this.heatmapError.length === 0) {
+      this.errorMessage.length === 0 && (!this.showsAnnualCalendar() || this.heatmapError.length === 0)) {
       return
     }
     this.refreshStatsSnapshots()

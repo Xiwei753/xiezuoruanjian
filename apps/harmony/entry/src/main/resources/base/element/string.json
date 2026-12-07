@@ -1085,6 +1085,18 @@
       "value": "冲突处理结果已保存，但当前打开的章节未更新。请先核对正文，再继续写作。"
     },
     {
+      "name": "sync_conflicts_remote_queued",
+      "value": "还没应用远端版本，请点「重新同步」完成处理。"
+    },
+    {
+      "name": "sync_conflicts_no_longer_listed",
+      "value": "列表已刷新，这项冲突已不在待处理列表中。"
+    },
+    {
+      "name": "sync_conflicts_open_starmap_not_refreshed",
+      "value": "冲突处理结果已保存，但当前星图未更新。请重新打开星图后再编辑。"
+    },
+    {
       "name": "sync_conflicts_list_failed",
       "value": "无法读取冲突列表，请重试。"
     },
@@ -1098,7 +1110,7 @@
     },
     {
       "name": "sync_conflicts_resolved_hint",
-      "value": "已处理冲突，建议重新同步以刷新打开的章节"
+      "value": "已处理的冲突已移除，可以继续处理剩余项。"
     },
     {
       "name": "sync_conflicts_refresh",

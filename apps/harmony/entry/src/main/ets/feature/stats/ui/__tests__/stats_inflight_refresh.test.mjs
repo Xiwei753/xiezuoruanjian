@@ -6,7 +6,9 @@ import test from 'node:test'
 const src = readFileSync(new URL('../StatsScreen.ets', import.meta.url), 'utf8')
 const from = src.indexOf('  private refreshStatsSnapshots()')
 const to = src.indexOf('  /** 切换热力图年份', from)
-const Stats = new Function('return ' + stripTypeScriptTypes(`class Stats {
+const Stats = new Function('WideLayoutMode', 'STATS_PANEL_NONE', 'return ' + stripTypeScriptTypes(`class Stats {
+  layoutMode = WideLayoutMode.Wide
+  expandedPanel = STATS_PANEL_NONE
   selectedPeriod = 'last7Days'
   customStartDate = ''
   customEndDate = ''
@@ -20,7 +22,7 @@ const Stats = new Function('return ' + stripTypeScriptTypes(`class Stats {
   loadExplorer(...args) { this.errorMessage = ''; return this.queue(this.explorer, args) }
   loadHeatmap(...args) { this.heatmapError = ''; return this.queue(this.annual, args) }
   ${src.slice(from, to)}
-}`))()
+}`))({ Wide: 'wide', Compact: 'compact' }, 'none')
 
 test('returning to the same Stats page during identical reads reuses them', async () => {
   const view = new Stats()
@@ -50,4 +52,27 @@ test('sync refresh, new inputs and failed reads are not suppressed', () => {
   view.heatmapError = '年历失败'
   view.onDestinationShown()
   assert.equal(view.explorer.length, 4, 'return can retry a failed component')
+})
+
+test('only the wide overview loads the annual calendar', () => {
+  const view = new Stats()
+  view.layoutMode = 'compact'
+  view.onDestinationShown()
+  assert.equal(view.explorer.length, 1)
+  assert.equal(view.annual.length, 0)
+
+  view.layoutMode = 'wide'
+  view.onAnnualCalendarVisibilityChanged()
+  assert.deepEqual(view.annual.map(({ args }) => args), [[2026]])
+  assert.equal(view.explorer.length, 1)
+
+  view.expandedPanel = 'range'
+  view.onAnnualCalendarVisibilityChanged()
+  view.refreshStatsSnapshots()
+  assert.equal(view.annual.length, 1)
+  assert.equal(view.explorer.length, 2)
+
+  view.expandedPanel = 'none'
+  view.onAnnualCalendarVisibilityChanged()
+  assert.equal(view.annual.length, 2)
 })
