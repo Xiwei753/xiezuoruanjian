@@ -437,7 +437,7 @@ fn validate_full_chain(
     };
     if let Some(baseline) = checkpoints
         .iter()
-        .find(|checkpoint| checkpoint.seq == 0 && checkpoint_is_valid(checkpoint, events))
+        .find(|checkpoint| checkpoint.seq == 0 && validated_checkpoint_position(checkpoint, events).is_some())
     {
         state.text = baseline.text.clone();
         state.digest = ContentDigest::from_text(&baseline.text);
@@ -600,29 +600,15 @@ fn initial_state(
                 continue;
             }
         }
-        if checkpoint_is_valid(checkpoint, events) {
-            chosen = Some(checkpoint.clone());
+        if let Some(position) = validated_checkpoint_position(checkpoint, events) {
+            chosen = Some((checkpoint, position));
             break;
         }
     }
 
     let mut state = match chosen {
-        Some(checkpoint) => {
-            let position = if checkpoint.seq == 0 {
-                // seq0 是记录起点之前的基线，不属于任何事件。
-                0
-            } else {
-                events
-                    .iter()
-                    .take_while(|event| {
-                        event
-                            .proof
-                            .as_ref()
-                            .is_some_and(|proof| proof.seq <= checkpoint.seq)
-                    })
-                    .count()
-            };
-            ReplayState {
+        Some((checkpoint, position)) => {
+            let mut state = ReplayState {
                 position,
                 seq: checkpoint.seq,
                 event_id: String::new(),
@@ -636,7 +622,15 @@ fn initial_state(
                 source: EventSource::Unknown,
                 checkpoint_seq: checkpoint.seq,
                 errors: Vec::new(),
+            };
+            // 检查点用于恢复正文；对应编辑事件仍是该帧的来源。
+            if position > 0 {
+                let event = &events[position - 1];
+                if let Some(proof) = &event.proof {
+                    apply_event_metadata(&mut state, event, proof);
+                }
             }
+            state
         }
         None => ReplayState {
             position: 0,
@@ -721,34 +715,32 @@ fn reset_at_gap_baseline(
     state.checkpoint_seq = gap_seq;
 }
 
-fn checkpoint_is_valid(checkpoint: &ProofCheckpoint, events: &[WritingInputEvent]) -> bool {
+/// 检查点为正文跳转索引；位置 0 是没有对应编辑事件的基线。
+fn validated_checkpoint_position(
+    checkpoint: &ProofCheckpoint,
+    events: &[WritingInputEvent],
+) -> Option<usize> {
     if checkpoint.text_sha256 != text_sha256(&checkpoint.text) {
-        return false;
+        return None;
     }
     if checkpoint.seq == 0 {
-        return checkpoint.content_hash == content_hash_of_text(&checkpoint.text)
-            && checkpoint.event_hash.is_empty();
+        return (checkpoint.content_hash == content_hash_of_text(&checkpoint.text)
+            && checkpoint.event_hash.is_empty())
+            .then_some(0);
     }
-    let Some(event) = events.iter().find(|event| {
-        event
-            .proof
-            .as_ref()
-            .is_some_and(|proof| proof.seq == checkpoint.seq)
-    }) else {
-        return false;
-    };
-    let Some(proof) = event.proof.as_ref() else {
-        return false;
-    };
+    let (index, proof) = events.iter().enumerate().find_map(|(index, event)| {
+        event.proof.as_ref().filter(|proof| proof.seq == checkpoint.seq).map(|proof| (index, proof))
+    })?;
     let checkpoint_digest = ContentDigest::from_text(&checkpoint.text);
-    proof.event_hash == checkpoint.event_hash
+    (proof.event_hash == checkpoint.event_hash
         && proof.after_content_hash == checkpoint.content_hash
         && (proof.after_text_sha256.is_empty()
             || text_digest_matches(
                 &proof.after_text_sha256,
                 &checkpoint.text,
                 &checkpoint_digest,
-            ))
+            )))
+        .then_some(index + 1)
 }
 
 fn apply_event(state: &mut ReplayState, event: &WritingInputEvent) {
@@ -825,10 +817,18 @@ fn apply_event(state: &mut ReplayState, event: &WritingInputEvent) {
         ));
     }
     state.seq = proof.seq;
-    state.event_id = event.event_id.clone();
-    state.timestamp_ms = event.timestamp_ms;
     state.expected_content_hash = proof.after_content_hash.clone();
     state.previous_event_hash = proof.event_hash.clone();
+    apply_event_metadata(state, event, proof);
+}
+
+fn apply_event_metadata(
+    state: &mut ReplayState,
+    event: &WritingInputEvent,
+    proof: &crate::writing_stats::proof::ProofEditPayload,
+) {
+    state.event_id.clone_from(&event.event_id);
+    state.timestamp_ms = event.timestamp_ms;
     state.selection_anchor = proof.new_selection.anchor.index.value() as u32;
     state.selection_head = proof.new_selection.head.index.value() as u32;
     state.source = event.source.clone();

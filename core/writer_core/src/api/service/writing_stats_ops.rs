@@ -5,6 +5,113 @@ mod replay_absence_tests {
     use super::WriterCoreApi;
 
     #[test]
+    fn chapter_checkpoint_seek_preserves_recorded_source_after_device_rename() {
+        use serde_json::{json, Value};
+        use crate::editor::{transaction::{EditorChange, EditorCursor, EditorSelection}, EditorTransactionCause, Utf8ByteOffset};
+        use crate::writing_stats::{checkpoint, proof, EventSource, Platform, WritingInputEvent};
+
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(a.path(), a.path().join("projects"));
+        let other = WriterCoreApi::new(b.path(), b.path().join("projects"));
+        let at_a = 1_746_462_600_000_i64;
+        let at_b = at_a + 25_000;
+        let device_a = crate::settings::ensure_device_info(a.path(), "", "", None).unwrap().device_id;
+        let mut typed = WritingInputEvent::with_identity(
+            "event-a".into(), at_a, &device_a, Platform::Desktop, "desktop",
+            "project", "volume", "chapter", EventSource::HumanTyped, 12, 0, 0, 0, 0, "test",
+        );
+        let selection = |anchor, head| EditorSelection {
+            anchor: EditorCursor::from_offset(Utf8ByteOffset::unchecked(anchor)),
+            head: EditorCursor::from_offset(Utf8ByteOffset::unchecked(head)),
+        };
+        typed.proof = Some(proof::ProofEditPayload {
+            format_version: proof::PROOF_FORMAT_VERSION,
+            seq: 0, session_id: "typed".into(), baseline_id: String::new(), starts_new_chain: false,
+            base_revision: 0, new_revision: 1, cause: EditorTransactionCause::Typing,
+            changes: vec![EditorChange::Insert { index: Utf8ByteOffset::unchecked(0), text: "Saved text A".into() }],
+            old_selection: selection(0, 0), new_selection: selection(3, 9),
+            before_content_hash: String::new(), after_content_hash: String::new(),
+            before_text_sha256: proof::content_digest_of_text(""),
+            after_text_sha256: proof::content_digest_of_text("Saved text A"),
+            prev_event_hash: String::new(), event_hash: String::new(),
+            sync_source_device_id: String::new(), parent_event_id: String::new(),
+        });
+        assert!(api.core_write().get_stats_api().record_proof_event(typed, Some("")).unwrap());
+        assert!(other.core_write().record_sync_content_change_at(
+            "project", "volume", "chapter", Some(""), Some("Saved text B"), "event-b", "remote-author", "", at_b,
+        ).unwrap());
+        let device_b = crate::settings::load_device_info(b.path()).unwrap().device_id;
+        assert_ne!(device_a, device_b);
+        let partition = std::path::Path::new("stats/events").join(&device_b);
+        let source = b.path().join(&partition);
+        for entry in walkdir::WalkDir::new(&source) {
+            let entry = entry.unwrap();
+            let destination = a.path().join(&partition).join(entry.path().strip_prefix(&source).unwrap());
+            if entry.file_type().is_dir() {
+                std::fs::create_dir_all(destination).unwrap();
+            } else {
+                std::fs::copy(entry.path(), destination).unwrap();
+            }
+        }
+
+        let frame = |reader: &WriterCoreApi, chapter, device: &str, index| -> Value {
+            let request = json!({"chapterId":chapter,"deviceId":device,"targetIndex":index});
+            serde_json::from_str(&reader.replay_chapter_proof_json(&request.to_string()).unwrap()).unwrap()
+        };
+        let plain_a = frame(&api, "chapter", &device_a, 1);
+        let plain_b = frame(&api, "chapter", &device_b, 1);
+        for (plain, device, time, id) in [
+            (&plain_a, &device_a, at_a, "event-a"),
+            (&plain_b, &device_b, at_b, "event-b"),
+        ] {
+            assert_eq!(plain["deviceId"].as_str(), Some(device.as_str()));
+            assert_eq!(plain["timestampMs"], time);
+            assert_eq!(plain["eventId"], id);
+            assert_eq!(plain["valid"], true);
+            assert!(plain.get("deviceAliases").is_none());
+        }
+        assert_eq!(plain_a["selectionAnchor"], 3);
+        assert_eq!(plain_a["selectionHead"], 9);
+
+        api.set_proof_device_alias(&device_a, "Old desk name").unwrap();
+        api.core_write().record_chapter_checkpoint(
+            "project", "volume", "chapter", "Saved text A", "save",
+        ).unwrap();
+        // This valid legacy checkpoint has a timestamp different from its matched event.
+        let b_events = other.core_write().get_stats_api().store().load_all_events().unwrap();
+        let b_proof = b_events.iter().find(|event| event.event_id == "event-b")
+            .unwrap().proof.as_ref().unwrap();
+        let b_checkpoint = checkpoint::ProofCheckpoint::new(
+            "chapter", &device_b, b_proof.seq, "old-save", at_b + 90_000, "Saved text B",
+            &b_proof.after_content_hash, &b_proof.event_hash, "save",
+        );
+        checkpoint::append_checkpoint(a.path(), &b_checkpoint).unwrap();
+        let baseline = checkpoint::ProofCheckpoint::new(
+            "baseline-only", &device_b, 0, "baseline", at_b, "Seed",
+            &proof::content_hash_of_text("Seed"), "", "baseline",
+        );
+        checkpoint::append_checkpoint(a.path(), &baseline).unwrap();
+
+        let api = WriterCoreApi::new(a.path(), a.path().join("projects"));
+        let old_name_frame = frame(&api, "chapter", &device_a, 1);
+        assert_eq!(old_name_frame["deviceAliases"], json!({(device_a.clone()): "Old desk name"}));
+        api.set_proof_device_alias(&device_a, "New desk name").unwrap();
+        for (device, plain) in [(&device_a, &plain_a), (&device_b, &plain_b)] {
+            let saved = frame(&api, "chapter", device, 1);
+            assert!(saved["checkpointSeq"].as_u64().unwrap() > 0);
+            assert_eq!(saved["deviceAliases"], json!({(device_a.clone()): "New desk name"}));
+            for key in ["deviceId", "eventId", "source", "timestampMs", "selectionAnchor", "selectionHead", "text"] {
+                assert_eq!(saved[key], plain[key], "checkpoint changed {key}");
+            }
+        }
+        let baseline_frame = frame(&api, "baseline-only", &device_b, 0);
+        assert_eq!(baseline_frame["timestampMs"], at_b);
+        assert_eq!(baseline_frame["eventId"], "");
+        assert!(baseline_frame.get("deviceAliases").is_none());
+    }
+
+    #[test]
     fn replay_proof_absence_is_distinct_from_an_unknown_device() {
         let dir = tempfile::tempdir().unwrap();
         let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
