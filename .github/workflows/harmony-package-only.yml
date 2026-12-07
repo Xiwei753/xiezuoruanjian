@@ -1,4 +1,4 @@
-name: HarmonyOS Signed Package Only
+name: HarmonyOS Package Only
 
 on:
   workflow_dispatch:
@@ -7,8 +7,13 @@ on:
         description: Exact revision from the reviewed codex/audit-dec7 branch
         required: true
         type: string
+      sign_package:
+        description: Apply the existing release signature
+        required: false
+        type: boolean
+        default: false
       artifact_recipient:
-        description: age public recipient for the temporary signed APP
+        description: age public recipient for the temporary APP
         required: true
         type: string
 
@@ -53,6 +58,7 @@ jobs:
           printf 'test' | age -r "$ARTIFACT_RECIPIENT" > /dev/null
 
       - name: Prepare HarmonyOS release signing
+        if: inputs.sign_package
         shell: bash
         env:
           HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
@@ -100,6 +106,7 @@ jobs:
           rustup default stable
 
       - name: Build and sign HarmonyOS APP
+        if: inputs.sign_package
         id: build
         shell: bash
         env:
@@ -122,17 +129,54 @@ jobs:
           print(f"Signed APP: {app_path}")
           PY
 
-      - name: Encrypt signed package
+      - name: Build unsigned HarmonyOS APP
+        if: ${{ !inputs.sign_package }}
+        id: unsigned
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$GITHUB_OUTPUT" <<'PY'
+          import sys
+          from pathlib import Path
+          from tools.publish_harmony_test import (
+              BUILD_PROFILE,
+              HARMONY_DIR,
+              ROOT,
+              disable_hvigor_signing_text,
+              find_latest_app,
+              resolve_hvigorw,
+              run,
+              verify_release_app,
+          )
+
+          original = BUILD_PROFILE.read_text(encoding="utf-8")
+          try:
+              BUILD_PROFILE.write_text(disable_hvigor_signing_text(original), encoding="utf-8")
+              run([str(ROOT / "tools" / "build_harmony.sh")])
+              run(
+                  [resolve_hvigorw(), "--mode", "project", "-p", "product=default",
+                   "-p", "buildMode=release", "assembleApp", "--no-daemon"],
+                  cwd=HARMONY_DIR,
+              )
+              app_path = find_latest_app().resolve()
+              verify_release_app(app_path)
+              with Path(sys.argv[1]).open("a", encoding="utf-8") as handle:
+                  handle.write(f"app_path={app_path}\n")
+          finally:
+              BUILD_PROFILE.write_text(original, encoding="utf-8")
+          PY
+
+      - name: Encrypt package
         shell: bash
         env:
           ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
-          SIGNED_APP: ${{ steps.build.outputs.app_path }}
+          APP_PATH: ${{ steps.build.outputs.app_path || steps.unsigned.outputs.app_path }}
         run: |
           set -euo pipefail
-          test -s "$SIGNED_APP"
-          age -r "$ARTIFACT_RECIPIENT" -o "$RUNNER_TEMP/sujian.app.age" "$SIGNED_APP"
+          test -s "$APP_PATH"
+          age -r "$ARTIFACT_RECIPIENT" -o "$RUNNER_TEMP/sujian.app.age" "$APP_PATH"
 
-      - name: Retain encrypted signed package
+      - name: Retain encrypted package
         uses: actions/upload-artifact@v4
         with:
           name: sujian-harmony-${{ inputs.source_sha }}
