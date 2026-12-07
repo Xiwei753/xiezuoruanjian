@@ -198,21 +198,40 @@ impl ChapterTimeline {
             });
         let first = self.steps[0];
         let step = position.checked_sub(1).map_or(first, |i| self.steps[i]);
+        let session = &self.sessions[step.device];
         let mut branch_request = request.clone();
-        branch_request.target_index = Some(if position == 0 {
-            step.event
+        // The last visible event owns the timeline tail. Its recovery checkpoint
+        // is a snapshot, not another editing step or a newer event from another device.
+        let recovered_tail = if request.target_index.is_none()
+            && request.target_time_ms.is_none()
+            && request.target_seq.is_none()
+            && step.event + 1 == session.events.len()
+        {
+            let last_seq = session.events[step.event]
+                .proof
+                .as_ref()
+                .map_or(0, |proof| proof.seq);
+            session
+                .gap_baselines
+                .last_key_value()
+                .filter(|(seq, _)| **seq >= last_seq)
+                .map(|(&seq, _)| seq)
         } else {
-            step.event + 1
-        });
-        branch_request.target_seq = None;
+            None
+        };
+        branch_request.target_index = recovered_tail
+            .is_none()
+            .then_some(if position == 0 { step.event } else { step.event + 1 });
+        branch_request.target_seq = recovered_tail;
         branch_request.target_time_ms = None;
-        let mut frame = self.sessions[step.device].frame_at(&branch_request);
+        let mut frame = session.frame_at(&branch_request);
         frame.position = position;
         frame.total_events = n;
         frame.first_timestamp_ms = time_at(first);
         frame.last_timestamp_ms = time_at(self.steps[n - 1]);
         frame.next_timestamp_ms = self.steps.get(position).copied().map(time_at);
-        frame.timeline_discontinuity = position > 0 && self.discontinuities[position - 1];
+        frame.timeline_discontinuity =
+            recovered_tail.is_none() && position > 0 && self.discontinuities[position - 1];
         frame.history_complete = self.complete;
         if position == 0 {
             frame.event_id.clear();

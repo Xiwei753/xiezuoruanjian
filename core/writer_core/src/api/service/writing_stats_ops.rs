@@ -159,6 +159,61 @@ mod replay_absence_tests {
             ).unwrap();
             stats.load_proof_continuity_gaps(&device, "gap-chapter").unwrap().remove(0)
         };
+        let chapter_frame = |mut seek: Value| -> Value {
+            seek["chapterId"] = json!("gap-chapter");
+            serde_json::from_str(&api.replay_chapter_proof_json(&seek.to_string()).unwrap())
+                .unwrap()
+        };
+        let latest = chapter_frame(json!({}));
+        assert_eq!(latest["text"], "New baseline");
+        assert_eq!(latest["eventId"], "");
+        assert_eq!(latest["historyComplete"], false);
+        assert_eq!(latest["position"], 1);
+        assert_eq!(latest["totalEvents"], 1);
+        assert_eq!(latest["timestampMs"], gap.recovered_at_ms);
+        let old_edit = chapter_frame(json!({"targetIndex": 1}));
+        assert_eq!(old_edit["text"], "Before the gap");
+        assert_eq!(old_edit["eventId"], "before-gap");
+
+        // An older event from a second device must not hide the recovered tail.
+        // A later edit from that device must still be the final event.
+        let other = tempfile::tempdir().unwrap();
+        let other_api = WriterCoreApi::new(other.path(), other.path().join("projects"));
+        let write_other = |before, after, event, time| {
+            assert!(other_api.core_write().record_sync_content_change_at(
+                "project", "volume", "gap-chapter", Some(before), Some(after),
+                event, "another-source", "", time,
+            ).unwrap());
+        };
+        write_other("", "An earlier copy", "earlier-other", first_time - 1_000);
+        let other_id = crate::settings::load_device_info(other.path()).unwrap().device_id;
+        let partition = std::path::Path::new("stats/events").join(&other_id);
+        let publish_other = || {
+            let source = other.path().join(&partition);
+            for entry in walkdir::WalkDir::new(&source) {
+                let entry = entry.unwrap();
+                let dest = dir.path().join(&partition)
+                    .join(entry.path().strip_prefix(&source).unwrap());
+                if entry.file_type().is_dir() {
+                    std::fs::create_dir_all(dest).unwrap();
+                } else {
+                    std::fs::copy(entry.path(), dest).unwrap();
+                }
+            }
+            let reader = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+            let json = reader.replay_chapter_proof_json(r#"{"chapterId":"gap-chapter"}"#).unwrap();
+            serde_json::from_str::<Value>(&json).unwrap()
+        };
+        assert_ne!(other_id, device);
+        let with_earlier = publish_other();
+        assert_eq!(with_earlier["text"], "New baseline");
+        assert_eq!(with_earlier["eventId"], "");
+        assert_eq!(with_earlier["totalEvents"], 2);
+        write_other("An earlier copy", "Later device edit", "later-other", gap.recovered_at_ms + 500);
+        let with_later = publish_other();
+        assert_eq!(with_later["text"], "Later device edit");
+        assert_eq!(with_later["eventId"], "later-other");
+
         let after_time = gap.recovered_at_ms + 1_000;
         assert!(write("New baseline", "After the gap", "after-gap", after_time));
 
