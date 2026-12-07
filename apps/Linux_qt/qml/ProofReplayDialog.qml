@@ -291,22 +291,6 @@ Dialog {
         RowLayout {
             visible: !root.hasNoProofRecords
             Layout.fillWidth: true
-            Label {
-                Layout.fillWidth: true
-                text: root.currentFrameMetadata()
-                wrapMode: Text.Wrap
-                font.pixelSize: 12
-            }
-            Label {
-                text: qsTr("链序号 %1").arg(root.frame ? Number(root.frame.seq || 0) : 0)
-                font.pixelSize: 12
-                opacity: 0.7
-            }
-        }
-
-        RowLayout {
-            visible: !root.hasNoProofRecords
-            Layout.fillWidth: true
             Label { text: qsTr("设备分支"); font.pixelSize: 12 }
             ComboBox {
                 id: deviceBox
@@ -359,6 +343,22 @@ Dialog {
                     aliasInput.text = root.deviceAlias(root.selectedDeviceId)
                     aliasDialog.open()
                 }
+            }
+        }
+
+        RowLayout {
+            visible: !root.hasNoProofRecords
+            Layout.fillWidth: true
+            Label {
+                Layout.fillWidth: true
+                text: root.currentFrameMetadata()
+                wrapMode: Text.Wrap
+                font.pixelSize: 12
+            }
+            Label {
+                text: qsTr("链序号 %1").arg(root.frame ? Number(root.frame.seq || 0) : 0)
+                font.pixelSize: 12
+                opacity: 0.7
             }
         }
 
