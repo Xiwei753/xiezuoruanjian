@@ -1,0 +1,141 @@
+name: HarmonyOS Signed Package Only
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact revision from the reviewed codex/audit-dec7 branch
+        required: true
+        type: string
+      artifact_recipient:
+        description: age public recipient for the temporary signed APP
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_sha }}
+
+      - name: Check reviewed source revision
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SOURCE" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          git fetch --no-tags --depth=64 origin refs/heads/codex/audit-dec7
+          git merge-base --is-ancestor "$EXPECTED_SOURCE" FETCH_HEAD
+
+      - name: Validate artifact recipient and install age
+        shell: bash
+        env:
+          ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$ARTIFACT_RECIPIENT" =~ ^age1[a-z0-9]{58}$ ]]; then
+            echo "::error::Supply an age public recipient (age1...), never a private key."
+            exit 1
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+          printf 'test' | age -r "$ARTIFACT_RECIPIENT" > /dev/null
+
+      - name: Prepare HarmonyOS release signing
+        shell: bash
+        env:
+          HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
+          HARMONY_SIGN_CER_B64: ${{ secrets.HARMONY_SIGN_CER_B64 }}
+          HARMONY_SIGN_PROFILE_B64: ${{ secrets.HARMONY_SIGN_PROFILE_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          sign_dir="$RUNNER_TEMP/sujian-harmony-signing"
+          mkdir -p "$sign_dir"
+
+          printf '%s' "$HARMONY_SIGN_P12_B64" | base64 --decode > "$sign_dir/release.p12"
+          printf '%s' "$HARMONY_SIGN_CER_B64" | base64 --decode > "$sign_dir/release.cer"
+          printf '%s' "$HARMONY_SIGN_PROFILE_B64" | base64 --decode > "$sign_dir/release.p7b"
+          chmod 600 "$sign_dir/release.p12" "$sign_dir/release.cer" "$sign_dir/release.p7b"
+
+          echo "HARMONY_SIGN_P12_FILE=$sign_dir/release.p12" >> "$GITHUB_ENV"
+          echo "HARMONY_SIGN_CER_FILE=$sign_dir/release.cer" >> "$GITHUB_ENV"
+          echo "HARMONY_SIGN_PROFILE_FILE=$sign_dir/release.p7b" >> "$GITHUB_ENV"
+
+      - name: Generate local build-profile.json5
+        shell: bash
+        run: bash tools/setup_harmony_build_profile.sh
+
+      - name: Install HarmonyOS CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          source tools/setup_harmony_cli.sh
+          echo "HARMONY_CLI_HOME=$HARMONY_CLI_HOME" >> "$GITHUB_ENV"
+          echo "DEVECO_SDK_HOME=$DEVECO_SDK_HOME" >> "$GITHUB_ENV"
+          echo "$HARMONY_CLI_HOME/tool/node/bin" >> "$GITHUB_PATH"
+          echo "$HARMONY_CLI_HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Install HarmonyOS project dependencies
+        working-directory: apps/harmony
+        shell: bash
+        run: ohpm install
+
+      - name: Ensure Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Build and sign HarmonyOS APP
+        id: build
+        shell: bash
+        env:
+          HARMONY_SIGN_STORE_PASSWORD: ${{ secrets.HARMONY_SIGN_STORE_PASSWORD }}
+          HARMONY_SIGN_KEY_ALIAS: ${{ secrets.HARMONY_SIGN_KEY_ALIAS }}
+          HARMONY_SIGN_KEY_PASSWORD: ${{ secrets.HARMONY_SIGN_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 - "$GITHUB_OUTPUT" <<'PY'
+          import sys
+          from pathlib import Path
+          from tools.publish_harmony_test import build_release_app
+
+          app_path = build_release_app(False).resolve()
+          if not app_path.is_file():
+              raise SystemExit(f"Signed APP not found: {app_path}")
+
+          with Path(sys.argv[1]).open("a", encoding="utf-8") as handle:
+              handle.write(f"app_path={app_path}\n")
+          print(f"Signed APP: {app_path}")
+          PY
+
+      - name: Encrypt signed package
+        shell: bash
+        env:
+          ARTIFACT_RECIPIENT: ${{ inputs.artifact_recipient }}
+          SIGNED_APP: ${{ steps.build.outputs.app_path }}
+        run: |
+          set -euo pipefail
+          test -s "$SIGNED_APP"
+          age -r "$ARTIFACT_RECIPIENT" -o "$RUNNER_TEMP/sujian.app.age" "$SIGNED_APP"
+
+      - name: Retain encrypted signed package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sujian-harmony-${{ inputs.source_sha }}
+          path: ${{ runner.temp }}/sujian.app.age
+          retention-days: 1
+          if-no-files-found: error
