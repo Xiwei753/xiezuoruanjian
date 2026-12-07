@@ -813,6 +813,12 @@ ColumnLayout {
             text: qsTr("执行同步")
             enabled: root.syncBackendRef && root.syncBackendRef.sync_can_run
             onClicked: {
+                if (typeof window !== "undefined"
+                        && (window.manualSyncPreparing || window.runningFullSyncState())) {
+                    window.requestManualSync("settings")
+                    root.resultText = window.manualSyncFeedbackText
+                    return
+                }
                 if (typeof appBackend !== "undefined" && appBackend
                         && typeof appBackend.log_qml === "function") {
                     appBackend.log_qml("info", "sync", "manual_sync_button_clicked",

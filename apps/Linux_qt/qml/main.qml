@@ -358,6 +358,7 @@ Kirigami.ApplicationWindow {
     // Issue #963：三个工作区顶栏共用这一条手动同步入口。先留下一条正常级别
     // 的操作日志（即使 QML debug 日志关闭也会进入诊断日志），再执行编辑保存屏障，
     // 最后按后端返回的操作 ID 跟踪同一条 sync_operation_state。
+    property bool manualSyncPreparing: false
     property string manualSyncOperationId: ""
     // 最近一次手动同步对应的状态 ID（包含后端前置检查失败的请求）。
     // 只有 manualSyncOperationId 才表示已接受执行，用于顶栏反馈和终态追踪。
@@ -495,9 +496,32 @@ Kirigami.ApplicationWindow {
         return manualSyncDisplayOperationId
     }
 
+    function runningFullSyncState() {
+        if (!syncBackend || !syncBackend.sync_in_progress) return null
+        var state = parseManualSyncOperationState()
+        return state && state.operation_kind === "sync" && state.status_code === "syncing"
+            ? state : null
+    }
+
     function requestManualSync(source) {
         var validSources = ["starmap", "hub", "writing", "settings"]
-        manualSyncSource = validSources.indexOf(source) >= 0 ? source : "unknown"
+        var requestSource = validSources.indexOf(source) >= 0 ? source : "unknown"
+        // 重复点击只回显现有状态。不要重跑保存屏障、覆盖请求序号或排下一轮。
+        var running = runningFullSyncState()
+        if (manualSyncPreparing || running) {
+            if (!manualSyncPreparing && isManualSyncOperationId(running.operation_id)
+                    && manualSyncOperationId !== running.operation_id) {
+                manualSyncSource = requestSource
+                manualSyncOperationId = running.operation_id
+                manualSyncDisplayOperationId = running.operation_id
+                manualSyncLastLoggedTerminalStatus = ""
+            }
+            manualSyncFeedbackText = qsTr("正在同步")
+            manualSyncFeedbackIsError = false
+            manualSyncFeedbackVisible = true
+            return manualSyncOperationId || manualSyncRequestId
+        }
+        manualSyncSource = requestSource
         manualSyncRequestSerial += 1
         manualSyncOperationId = ""
         manualSyncDisplayOperationId = ""
@@ -531,12 +555,18 @@ Kirigami.ApplicationWindow {
         // 完成。返回值是本轮同步请求编号（“已发起”语义），最终操作编号由
         // continueManualSyncAfterBarrier 记录到 manualSyncDisplayOperationId。
         var requestSerial = manualSyncRequestSerial
+        manualSyncPreparing = true
         try {
             window.preSyncBarrier(function(barrierPassed) {
                 if (requestSerial !== window.manualSyncRequestSerial) return
-                window.continueManualSyncAfterBarrier(barrierPassed)
+                try {
+                    window.continueManualSyncAfterBarrier(barrierPassed)
+                } finally {
+                    window.manualSyncPreparing = false
+                }
             })
         } catch (e) {
+            manualSyncPreparing = false
             logManualSyncEvent("manual_sync_save_exception", e && e.name ? String(e.name) : "unknown")
             return showManualSyncNotStarted(
                 qsTr("当前编辑内容尚未保存，请先保存再同步。"),
