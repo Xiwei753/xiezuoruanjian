@@ -49,7 +49,6 @@ Item {
     property string starmapId: ""
     property string starmapTitle: qsTr("星图")
     required property var dt
-    property real editorFontPixelSize: 16
     property var starmapBackendRef: null
     property var workspaceGeneration: 0
     // Issue #1072：全局库 / 作品库各一个模型实例，状态互不覆盖。
@@ -728,7 +727,6 @@ Item {
                     id: canvas
                     anchors.fill: parent
                     dt: root.dt
-                    editorFontPixelSize: root.editorFontPixelSize
                     onSceneGeometryReady: function(starmapId, routeKey) {
                         root.sceneGeometryReady(starmapId, routeKey)
                     }

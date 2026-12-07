@@ -161,7 +161,7 @@ fn canvas_node_delegate_has_no_portal_special_case() {
     );
     let active = strip_line_comments(&read_src(ACTIVE_SCENE));
     assert!(
-        active.contains("function beginInlineEdit(nodeId, gestureId, button)"),
+        active.contains("function beginInlineEdit(nodeId, gestureId, button, hitPoint)"),
         "活动画布必须保留内联编辑入口"
     );
     assert!(

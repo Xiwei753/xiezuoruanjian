@@ -1294,8 +1294,6 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         dt: root.dt
-                        editorFontPixelSize: root.settingsBackendRef
-                            ? root.settingsBackendRef.setting_font_size : 16
                         editorBackendRef: root.editorBackendRef
                         editorControllerRef: editorController
                         isOpen: root.drawerOpen

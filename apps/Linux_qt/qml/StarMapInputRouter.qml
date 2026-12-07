@@ -410,7 +410,12 @@ Item {
             }
             return
         }
-        selectHit(hitAt(point.position.x, point.position.y))
+        var hit = hitAt(point.position.x, point.position.y)
+        if (hit && hit.kind === "node")
+            hit.owner.showNodePreview(hit.id)
+        else
+            canvas.dismissNodePreview()
+        selectHit(hit)
     }
 
     function handleDoubleTap(point, source) {
@@ -426,7 +431,9 @@ Item {
             return
         if (hit.kind === "node") {
             // 同一手势序号贯穿 node_edit_begin / ready / commit。
-            hit.owner.beginInlineEdit(hit.id, leftGestureId, "left")
+            hit.owner.beginInlineEdit(hit.id, leftGestureId, "left",
+                                      Qt.point(hit.owner.worldToScreenX(hit.localX),
+                                               hit.owner.worldToScreenY(hit.localY)))
         } else if (hit.kind === "embed") {
             focusEmbed(hit)
         }
@@ -478,6 +485,7 @@ Item {
         if (pinchActive)
             return
         // 任何真实拖动都取消"空白长按弹菜单"的候补。
+        canvas.dismissNodePreview()
         emptyLongPressArmed = false
         var mode = ic.pointerMode
         if (mode === "connect")
@@ -1184,13 +1192,16 @@ Item {
     Shortcut {
         sequence: "Escape"
         enabled: router.ic && (router.ic.linkArmed || router.ic.connectArmed
-                               || router.canvas.hasActiveNodeEdit())
+                               || router.canvas.hasActiveNodeEdit() || router.canvas.hasNodePreview())
         onActivated: {
             if (router.canvas.hasActiveNodeEdit()) {
                 router.canvas.cancelNodeEdit()
                 return
             }
-            router.ic.cancelArmed()
+            if (router.ic.linkArmed || router.ic.connectArmed)
+                router.ic.cancelArmed()
+            else
+                router.canvas.dismissNodePreview()
         }
     }
 }

@@ -33,6 +33,8 @@ Qt 版本门槛与构建选项以 [build.rs](build.rs) 为准；发行版依赖�
 - [Cargo.toml](Cargo.toml) 选择 `writer_core/git-https`、`github-api` 和 Linux 适配层，`ai` 单独映射 Core 同名 feature。[Cargo.lock](../../Cargo.lock) 锁定 cxx 1.0.205、cxx-qt/cxx-qt-lib/cxx-qt-build 0.10.0、qmetaobject 0.2.10、cpp 0.5.11。CXX-Qt 为领域 QObject/模型生成元对象代码；qmetaobject 仍负责 QML 引擎、QRC 和手写 Quick Item。[CXX-Qt 0.10.0 API](https://docs.rs/cxx-qt/0.10.0/cxx_qt/) · [CXX-Qt 示例与构建说明](https://kdab.github.io/cxx-qt/book/)
 - 两端的构建脚本读取同一份 [CXX-Qt 源码清单](cxxqt_bridge_files.txt)。新增桥登记一次；新增 QML 资源须进入 Linux 的 QRC 和 Windows 的资源装配。着色器源和入包的 `.qsb` 在 [native/shaders](src/native/shaders/)。
 
+星图节点单击展开全文、双击原地编辑。卡片保留世界坐标与当前画布缩放；长内容超出画布余量时只滚动卡片内的正文。
+
 Qt 星图左栏只显示画布目录，右侧工具栏的「素材库」显示全局库和当前作品库。新建画布对象保留本体、画布引用和素材归属，但不会自动出现在复用目录；可在画布目录中通过右键「加入素材库」显式添加。既有归属没有入库来源记录的对象继续显示。
 
 全局搜索选择结果后，从写作页跳转须等待正文保存回执。关闭或重开搜索、选择新结果时取消上一请求；工作区已切换后也忽略旧回执。

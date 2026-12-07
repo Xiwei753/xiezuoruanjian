@@ -52,7 +52,6 @@ Item {
     // 根星图 ID：整条导航路由的起点（Core 的 rootStarmapId）。
     property string starmapId: ""
     required property var dt
-    property real editorFontPixelSize: 16
     required property color canvasBackgroundColor
     // 浮动工具覆盖的右侧只影响交互边界，不改变画布、镜头或渲染宽度。
     property real interactiveWidth: width
@@ -1704,15 +1703,6 @@ Item {
         inlineEditingKey = key
     }
 
-    onWidthChanged: {
-        if (inlineEditingKey !== "")
-            Qt.callLater(ensureNodeEditVisible)
-    }
-    onHeightChanged: {
-        if (inlineEditingKey !== "")
-            Qt.callLater(ensureNodeEditVisible)
-    }
-
     // Issue #987：编辑器实际投影矩形命中。编辑器已送到 Canvas 顶层宿主，
     // 但坐标语义仍以活动 Scene 为准：先把 Canvas 局部点映射进 Scene 局部，
     // 再问编辑器自己的矩形。编辑会话无效时永远返回 false。
@@ -1724,32 +1714,15 @@ Item {
         return scene.editorContainsScenePoint(p.x, p.y)
     }
 
-    // 编辑卡保持在节点原位；打开编辑或视口改变大小时，最小平移相机露出展开矩形。
-    function ensureNodeEditVisible() {
+    function hasNodePreview() {
         var scene = activeScene()
-        if (!scene || typeof scene.nodeEditExpandedRect !== "function")
-            return false
-        var rect = scene.nodeEditExpandedRect()
-        if (!rect || rect.width <= 0 || rect.height <= 0)
-            return false
-        var topLeft = scene.mapToItem(canvasArea, rect.x, rect.y)
-        var bottomRight = scene.mapToItem(canvasArea,
-                                          rect.x + rect.width,
-                                          rect.y + rect.height)
-        var left = Math.min(topLeft.x, bottomRight.x)
-        var right = Math.max(topLeft.x, bottomRight.x)
-        var top = Math.min(topLeft.y, bottomRight.y)
-        var bottom = Math.max(topLeft.y, bottomRight.y)
-        var margin = Math.max(0, Math.min(12, Math.min(width, height) / 2))
-        revealViewportRequested(right - left + margin * 2)
-        var dx = left < margin ? margin - left
-                               : (right > interactiveWidth - margin
-                                  ? interactiveWidth - margin - right : 0)
-        var dy = top < margin ? margin - top
-                              : (bottom > height - margin ? height - margin - bottom : 0)
-        if (dx !== 0 || dy !== 0)
-            applyPan(finiteSum(panX, dx), finiteSum(panY, dy))
-        return true
+        return !!scene && scene.nodePreviewOnly
+    }
+
+    function dismissNodePreview() {
+        var scene = activeScene()
+        if (scene && scene.nodePreviewOnly)
+            scene.finishActiveNodeEdit()
     }
 
     // 直接读活动 Scene 的会话事实，不依赖可能晚一拍的汇总键。
@@ -2146,7 +2119,6 @@ Item {
             interactiveWidth: canvasArea.interactiveWidth
             // Issue #987：编辑器的视觉父级送到 Router 之上；草稿与编辑会话仍只属于本 Scene。
             editOverlayHost: nodeEditOverlayHost
-            editorFontPixelSize: canvasArea.editorFontPixelSize
             viewportTransitionActive: viewportMotion.active
             zoomLevel: canvasArea.zoomLevel
             panX: canvasArea.panX
@@ -2202,6 +2174,7 @@ Item {
     Item {
         id: nodeEditOverlayHost
         anchors.fill: parent
+        clip: true
         z: 20
     }
 

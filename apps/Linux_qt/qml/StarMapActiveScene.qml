@@ -44,13 +44,8 @@ Item {
     id: scene
 
     required property var dt
-    // 与正文 QFont::setPixelSize 使用相同的逻辑像素与取整口径；不跟随画布缩放。
-    property real editorFontPixelSize: 16
-    readonly property int _nodeEditFontPixelSize: Math.max(8, Math.floor(editorFontPixelSize))
-    onEditorFontPixelSizeChanged: {
-        if (hasActiveNodeEdit && menuHost && typeof menuHost.ensureNodeEditVisible === "function")
-            Qt.callLater(menuHost.ensureNodeEditVisible)
-    }
+    readonly property int _nodeTitlePixelSize: Math.max(1, Math.round(StarMapNodeMetrics.TITLE_FONT_SIZE * _safeZoom))
+    readonly property int _nodeBodyPixelSize: Math.max(1, Math.round(StarMapNodeMetrics.BODY_FONT_SIZE * _safeZoom))
     required property color canvasBackgroundColor
     property real interactiveWidth: width
     // 当前活动画布 ID：由 Canvas 用 Core 导航路由解析后传入，QML 不自己猜目标 ID。
@@ -389,8 +384,9 @@ Item {
     // 打开该会话的左/右键手势序号，用于把 begin/ready/commit 串成同一条日志链。
     property int editingGestureId: 0
     property string editingGestureButton: ""
-    readonly property bool hasActiveNodeEdit: editingNodeId !== ""
-    readonly property bool editingNodeMissing: hasActiveNodeEdit && ready
+    property bool nodePreviewOnly: false
+    readonly property bool hasActiveNodeEdit: editingNodeId !== "" && !nodePreviewOnly
+    readonly property bool editingNodeMissing: editingNodeId !== "" && ready
         && !graphController.graphData.nodes.some(node => node.id === editingNodeId)
     readonly property string inlineEditingKey:
         editingNodeId !== "" ? scenePathKey + "/node_" + editingNodeId : ""
@@ -404,6 +400,7 @@ Item {
         if (!preservePresentation && editOverlay)
             editOverlay.abortTransition()
         editingNodeId = ""
+        nodePreviewOnly = false
         editingTitleDraft = ""
         editingBodyDraft = ""
         editingError = ""
@@ -592,6 +589,10 @@ Item {
     function commitActiveNodeEdit() {
         if (editingNodeId === "")
             return true
+        if (nodePreviewOnly) {
+            finishActiveNodeEdit()
+            return true
+        }
         if (!editOverlay.visible || editOverlay.width <= 0 || editOverlay.height <= 0) {
             logInteraction("node_edit_commit_blocked", "node", editingNodeId, {
                 "reason": "overlay_not_ready",
@@ -606,8 +607,12 @@ Item {
     // Issue #996：只让有效编辑会话认领当前动画帧矩形；关闭快照纯作视觉过渡。
     // 参数是 Scene 局部坐标（Canvas 先把指针点映射进来）。
     function editorContainsScenePoint(sceneX, sceneY) {
-        if (editingNodeId === "")
+        if (!hasActiveNodeEdit)
             return false
+        return overlayContainsScenePoint(sceneX, sceneY)
+    }
+
+    function overlayContainsScenePoint(sceneX, sceneY) {
         if (!editOverlay.visible || editOverlay.width <= 0 || editOverlay.height <= 0)
             return false
         var p = editOverlay.mapFromItem(scene, sceneX, sceneY)
@@ -631,34 +636,37 @@ Item {
         return true
     }
 
-    // Canvas 用这份 Scene 局部视觉矩形做一次性最小镜头平移；节点世界坐标不变。
-    function nodeEditExpandedRect() {
-        if (editingNodeId === "" || !editOverlay.visible)
-            return null
-        var r = editOverlay.currentExpandedRect()
-        if (!r || r.width <= 0 || r.height <= 0)
-            return null
-        return { x: r.x, y: r.y, width: r.width, height: r.height }
+    // Single click reuses the editor presentation without taking keyboard focus.
+    function showNodePreview(nodeId) {
+        return openNodePresentation(nodeId, true, 0, "", null)
     }
 
-    // 场景级唯一编辑入口（右键菜单"编辑" / Router 双击）。
-    // 已有别的节点在编辑时，先提交它；失败则保持原节点，不切到新节点。
-    function beginInlineEdit(nodeId, gestureId, button) {
+    function beginInlineEdit(nodeId, gestureId, button, hitPoint) {
+        return openNodePresentation(nodeId, false, gestureId, button, hitPoint)
+    }
+
+    function openNodePresentation(nodeId, preview, gestureId, button, hitPoint) {
         if (interactionController && interactionController.pointerMode === "pinch")
             return false
-        if (editOverlay._closing && editingNodeId === "")
-            editOverlay.abortTransition()
         if (editingNodeId === nodeId) {
-            editOverlay.focusCurrent()
+            if (!preview && nodePreviewOnly) {
+                nodePreviewOnly = false
+                editingGestureId = gestureId || 0
+                editingGestureButton = button || ""
+                editOverlay.requestActivation(hitPoint, false)
+            } else if (!preview) {
+                editOverlay.focusCurrent()
+            }
             return true
         }
-        if (editingNodeId !== "" && !commitActiveNodeEdit())
+        if (!commitActiveNodeEdit())
             return false
-        if (editOverlay._closing && editingNodeId === "")
+        if (editOverlay._closing)
             editOverlay.abortTransition()
         var node = graphController.getNode(nodeId)
         if (!node)
             return false
+        nodePreviewOnly = preview
         editingGestureId = gestureId !== undefined ? gestureId : 0
         editingGestureButton = button !== undefined ? button : ""
         editingTitleDraft = node.title || ""
@@ -683,15 +691,17 @@ Item {
                     ? node.height : StarMapNodeMetrics.defaultNodeHeight()
         }
         editOverlay.prepareExpand()
-        scene.logInteraction("node_edit_begin", "node", nodeId, {
-            "gesture": editingGestureId,
-            "button": editingGestureButton
-        })
-        // 先只平移一次镜头露出展开卡片；激活在 overlay 获得有效尺寸后由
-        // onWidthChanged/onHeightChanged 触发，不依赖嵌套 callLater 的时序。
-        if (scene.menuHost && typeof scene.menuHost.ensureNodeEditVisible === "function")
-            scene.menuHost.ensureNodeEditVisible()
-        editOverlay.requestActivation()
+        if (preview) {
+            editOverlay.syncInputsFromDraft()
+            editOverlay.transitionProgress = 1
+            editOverlay._transitionRunning = false
+        } else {
+            scene.logInteraction("node_edit_begin", "node", nodeId, {
+                "gesture": editingGestureId,
+                "button": editingGestureButton
+            })
+            editOverlay.requestActivation(hitPoint, true)
+        }
         return true
     }
 
@@ -961,7 +971,9 @@ Item {
     function hitTargetAtWorld(wx, wy) {
         if (starmapId === "")
             return null
-        var node = graphController.findNodeAt(wx, wy)
+        var previewHit = nodePreviewOnly
+                && overlayContainsScenePoint(worldToScreenX(wx), worldToScreenY(wy))
+        var node = previewHit ? graphController.getNode(editingNodeId) : graphController.findNodeAt(wx, wy)
         if (node) {
             return { owner: scene, scenePathKey: scenePathKey, starmapId: starmapId,
                      kind: "node", id: node.id, targetPath: nodePath(node.id),
@@ -1887,18 +1899,19 @@ Item {
 
     // ── 场景级唯一节点编辑器（不挂在 Repeater delegate 内）──
     // 模型行更新 / 文本重测 / 保存成功都不会重建输入层。编辑卡以原节点
-    // world 矩形为锚点向右下展开；镜头负责露出卡片，不改 authored position。
+    // world 矩形为锚点；预览和编辑共用同一位置及字号，均不移动镜头。
     Rectangle {
         id: editOverlay
+        objectName: "starMapNodeOverlay"
 
         // 草稿编辑范围以打开时为准，外部刷新不切走正文输入框。
         readonly property var editingNode: scene.editingNodeSnapshot
-        readonly property real _margin: 12
+        readonly property real _padding: StarMapNodeMetrics.PADDING * scene._safeZoom
         // 节点投影矩形只由“打开会话时的 world 锚点 + 当前相机”计算，不读取
         // delegate 的瞬时 mapToItem 结果。展开 / 收起 / 镜头平移共用同一事实。
         function nodeRectNow() {
             var world = scene.editingAnchorWorldRect
-            var closing = scene.hasActiveNodeEdit ? null : _closingSnapshot
+            var closing = scene.editingNodeId !== "" ? null : _closingSnapshot
             if (!world && closing) {
                 world = {
                     "x": closing.worldX,
@@ -1920,26 +1933,18 @@ Item {
         }
         readonly property var _nodeRect: nodeRectNow()
 
-        // 从原节点左上角向右下展开；只限制尺寸，绝不把卡片居中或挪到别处。
-        // 镜头由 ensureNodeEditVisible() 负责露出。
+        // 内容能铺开就铺开；超出画布的正文在卡片内滚动，不为露出卡片移动镜头。
         function expandedRectFor(r) {
-            var vw = Math.max(0, scene.width)
-            var vh = Math.max(0, scene.height)
-            var availableW = Math.max(0, vw - _margin * 2)
-            var availableH = Math.max(0, vh - _margin * 2)
-            var w = Math.min(Math.max(0, r.width, 260), availableW)
-            // 大字号时为完整标题和两行可滚动正文留出空间。
-            var minBodyHeight = Math.ceil(bodyLineMetrics.height * 2)
-            var minHeight = _bodyTop + minBodyHeight + _footerHeight + _errorHeight + 8
-            var h = Math.min(Math.max(r.height, 220, minHeight), availableH)
-            // 始终从节点左上角展开。超出视口的部分交给 ensureNodeEditVisible()
-            // 平移镜头露出；这里只限制卡片尺寸，避免把卡片“挪”到别的位置。
+            var w = r.width
+            var bodyHeight = StarMapNodeMetrics.canEditBody(editingNode)
+                    ? Math.max(bodyLineMetrics.height, bodyEdit.contentHeight)
+                    : bodyLineMetrics.height
+            var desired = _bodyTop + bodyHeight + _footerHeight + _errorHeight + _padding
+            var availableH = Math.max(0, scene.height - r.y)
+            var h = Math.min(desired, Math.max(r.height, availableH))
             return { x: r.x, y: r.y, width: w, height: h }
         }
         readonly property var _expandedRect: expandedRectFor(_nodeRect)
-        function currentExpandedRect() {
-            return expandedRectFor(nodeRectNow())
-        }
         property real transitionProgress: 0
         property bool _transitionRunning: false
         property bool _closing: false
@@ -1949,6 +1954,8 @@ Item {
         property var _closingSnapshot: null
         property bool _syncingInputs: false
         property bool _activationPending: false
+        property var _activationPoint: null
+        property bool _animateActivation: true
         readonly property bool _inputReady: scene.hasActiveNodeEdit && !_closing
         readonly property bool _inputVisible: visible
                 && scene.hasActiveNodeEdit && !_closing && !_transitionRunning
@@ -2093,13 +2100,13 @@ Item {
         // 切图/销毁时随 Scene 一并回收，不保留透明点击层或第二份编辑器。
         parent: scene.editOverlayHost ? scene.editOverlayHost : scene
         // 节点快照保证有效会话与收起展示都有稳定几何；节点真正删除时结束会话。
-        visible: scene.hasActiveNodeEdit || _closing
+        visible: scene.hasActiveNodeEdit || scene.nodePreviewOnly || _closing
         x: _presentedHostPos.x
         y: _presentedHostPos.y
-        width: _presentedRect.width
+        width: _nodeRect.width
         height: _presentedRect.height
         opacity: transitionProgress
-        enabled: _inputReady
+        enabled: _inputReady || scene.nodePreviewOnly
         radius: 10
         color: scene._surfaceContainer
         border.color: scene._accent
@@ -2136,11 +2143,14 @@ Item {
         // 会话建立后请求激活。若 width/height 尚未完成布局，则等 onWidthChanged /
         // onHeightChanged 再试；超时仍无有效尺寸就取消整个会话，绝不留下半成品
         // 编辑层永久拦截画布手势。
-        function requestActivation() {
+        function requestActivation(hitPoint, animate) {
             if (!scene.hasActiveNodeEdit || _closing)
                 return false
             _activationPending = true
-            syncInputsFromDraft()
+            _activationPoint = hitPoint
+            _animateActivation = animate
+            if (animate)
+                syncInputsFromDraft()
             activationTimeout.restart()
             return tryActivate()
         }
@@ -2158,16 +2168,23 @@ Item {
             _activationPending = false
             activationTimeout.stop()
             var bodyEditable = StarMapNodeMetrics.canEditBody(editingNode)
-            if (bodyEditable) {
-                bodyEdit.cursorPosition = bodyEdit.length
+            var p = _activationPoint
+            if (bodyEditable && (!p || p.y >= _expandedRect.y + _bodyTop)) {
+                var bodyPos = p ? bodyEdit.mapFromItem(scene, p.x, p.y) : null
+                bodyEdit.cursorPosition = bodyPos
+                        ? bodyEdit.positionAt(bodyPos.x, bodyPos.y) : bodyEdit.length
                 bodyEdit.forceActiveFocus()
             } else {
+                var titlePos = p ? titleInput.mapFromItem(scene, p.x, p.y) : null
                 titleInput.forceActiveFocus()
-                titleInput.selectAll()
+                if (titlePos)
+                    titleInput.cursorPosition = titleInput.positionAt(titlePos.x)
+                else
+                    titleInput.selectAll()
             }
             var titleFocus = titleInput.activeFocus
             var bodyFocus = bodyEdit.activeFocus
-            if (bodyEditable ? !bodyFocus : !titleFocus) {
+            if (!bodyFocus && !titleFocus) {
                 activationFailed("focus_not_granted")
                 scene.cancelActiveNodeEdit()
                 return false
@@ -2183,7 +2200,8 @@ Item {
                 "gesture": scene.editingGestureId,
                 "button": scene.editingGestureButton
             })
-            startExpand()
+            if (_animateActivation)
+                startExpand()
             return true
         }
 
@@ -2318,28 +2336,43 @@ Item {
                 || titleInput.inputMethodComposing || bodyEdit.inputMethodComposing)
         readonly property string editStatusText: scene.editingNodeMissing
             ? qsTr("节点已删除，草稿可复制") : scene.editingError
-        readonly property real _footerHeight: 30
+        readonly property real _footerHeight: scene.hasActiveNodeEdit ? 38 : 0
         readonly property real _errorHeight: editStatusText.length > 0
             ? Math.max(18, editErrorText.implicitHeight) : 0
-        readonly property real _titleHeight: Math.max(24, titleInput.implicitHeight)
-        readonly property real _bodyTop: _titleHeight + 6
+        readonly property real _titleHeight: Math.max(titlePreview.implicitHeight, titleInput.implicitHeight)
+        readonly property real _bodyTop: _padding + _titleHeight + StarMapNodeMetrics.TITLE_BODY_GAP * scene._safeZoom
         readonly property real _bodyHeight: Math.max(0,
-            height - _bodyTop - _footerHeight - _errorHeight - 8)
+            height - _bodyTop - _footerHeight - _errorHeight - _padding)
 
         FontMetrics {
             id: bodyLineMetrics
             font: bodyEdit.font
         }
 
+        Text {
+            id: titlePreview
+            x: editOverlay._padding
+            y: editOverlay._padding
+            width: Math.max(0, parent.width - 2 * x)
+            visible: scene.nodePreviewOnly
+            text: scene.editingTitleDraft
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.pixelSize: scene._nodeTitlePixelSize
+            font.weight: Font.DemiBold
+            color: scene._textPrimary
+        }
+
         TextInput {
             id: titleInput
-            x: 10
-            y: 4
+            objectName: "starMapNodeTitleInput"
+            x: editOverlay._padding
+            y: editOverlay._padding
             visible: editOverlay._inputReady
-            width: parent.width - 20
+            width: Math.max(0, parent.width - 2 * x)
             height: editOverlay._titleHeight
             color: scene._textPrimary
-            font.pixelSize: scene._nodeEditFontPixelSize
+            font.pixelSize: scene._nodeTitlePixelSize
             font.weight: Font.DemiBold
             activeFocusOnPress: true
             selectByMouse: true
@@ -2420,11 +2453,11 @@ Item {
 
         Flickable {
             id: bodyFlick
-            x: 10
+            x: editOverlay._padding
             y: editOverlay._bodyTop
-            width: parent.width - 20
+            width: Math.max(0, parent.width - 2 * x)
             height: editOverlay._bodyHeight
-            visible: editOverlay._inputReady && editOverlay.editingNode !== null
+            visible: (editOverlay._inputReady || scene.nodePreviewOnly) && editOverlay.editingNode !== null
                      && StarMapNodeMetrics.canEditBody(editOverlay.editingNode)
             clip: true
             contentWidth: width
@@ -2437,10 +2470,10 @@ Item {
             Text {
                 x: 3
                 y: 2
-                visible: bodyEdit.text.length === 0
+                visible: editOverlay._inputReady && bodyEdit.text.length === 0
                 text: qsTr("输入节点内容")
                 color: scene._textMuted
-                font.pixelSize: scene._nodeEditFontPixelSize
+                font.pixelSize: scene._nodeBodyPixelSize
                 enabled: false
             }
 
@@ -2464,10 +2497,13 @@ Item {
 
             TextEdit {
                 id: bodyEdit
+                objectName: "starMapNodeBodyInput"
+                enabled: editOverlay._inputReady
+                readOnly: scene.nodePreviewOnly
                 width: bodyFlick.width
                 height: Math.max(bodyFlick.height, contentHeight)
                 color: scene._textPrimary
-                font.pixelSize: scene._nodeEditFontPixelSize
+                font.pixelSize: scene._nodeBodyPixelSize
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
                 activeFocusOnPress: true
@@ -2504,6 +2540,8 @@ Item {
                     }
                 }
                 onCursorRectangleChanged: {
+                    if (!editOverlay._inputReady)
+                        return
                     var maxY = Math.max(0, bodyFlick.contentHeight - bodyFlick.height)
                     var top = bodyFlick.contentY
                     var bottom = top + bodyFlick.height
@@ -2558,7 +2596,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 height: parent.height
-                width: Math.max(52, implicitWidth)
+                width: Math.min(Math.max(52, implicitWidth), Math.max(0, (parent.width - 6) / 2))
                 text: qsTr("取消")
                 font.pixelSize: 12
                 padding: 0
@@ -2571,7 +2609,7 @@ Item {
                 anchors.rightMargin: 6
                 anchors.verticalCenter: parent.verticalCenter
                 height: parent.height
-                width: Math.max(52, implicitWidth)
+                width: Math.min(Math.max(52, implicitWidth), Math.max(0, (parent.width - 6) / 2))
                 text: scene.editingSaving ? qsTr("保存中…") : qsTr("保存")
                 font.pixelSize: 12
                 padding: 0

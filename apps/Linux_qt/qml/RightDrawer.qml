@@ -22,7 +22,6 @@ import org.kde.kirigami as Kirigami
 Rectangle {
     id: root
     required property var dt
-    property real editorFontPixelSize: 16
 
     // 旧的自绘阴影入参，Issue #900 后不再使用，仅保留属性签名。
     property int elevation: 3
@@ -218,7 +217,6 @@ Rectangle {
                 // 返回时清空 embeddedStarmapId 退回根星图列表，route 始终是 writing。
                 StarMapWorkspace {
                     id: embeddedStarmapWorkspace
-                    editorFontPixelSize: root.editorFontPixelSize
                     visible: root.selectedTool === "starmap" && root.embeddedStarmapId !== ""
                     anchors.fill: parent
                     dt: root.dt

@@ -653,7 +653,7 @@ fn hit_testing_has_one_entry_returning_the_active_canvas_hit() {
     );
     let hit = function_window(&src, "function hitTargetAtWorld(", 2600);
     let i_node = hit
-        .find("var node = graphController.findNodeAt(")
+        .find("graphController.findNodeAt(wx, wy)")
         .expect("命中入口必须先查节点");
     let i_chrome = hit
         .find("var chrome = findEmbedChromeAt(")
@@ -1193,12 +1193,12 @@ fn node_title_is_edited_inline_with_a_text_input() {
         "编辑层只在场景会话存在时显示并接管输入，实际源码缺少"
     );
 
-    let begin = function_window(&src, "function beginInlineEdit(", 2400);
+    let begin = function_window(&src, "function openNodePresentation(", 3100);
     assert!(
-        begin.contains("if (editingNodeId !== \"\" && !commitActiveNodeEdit())")
+        begin.contains("if (!commitActiveNodeEdit())")
             && begin.contains("return false")
             && begin.contains("editingNodeId = nodeId")
-            && begin.contains("editOverlay.requestActivation()"),
+            && begin.contains("editOverlay.requestActivation(hitPoint, true)"),
         "打开新节点前必须先提交旧会话，失败保留原编辑；再建立唯一会话，实际窗口:\n{begin}"
     );
     let commit = slice_between(
@@ -1304,13 +1304,13 @@ fn node_editor_is_a_stable_viewport_anchored_overlay() {
     assert!(
         active.contains("property string editingNodeId: \"\"")
             && active.contains("readonly property string inlineEditingKey:")
-            && active.contains("function finishActiveNodeEdit()"),
+            && active.contains("function finishActiveNodeEdit("),
         "活动画布必须有唯一编辑会话，inlineEditingKey 由会话派生"
     );
-    let begin = function_window(&active, "function beginInlineEdit(", 2400);
+    let begin = function_window(&active, "function openNodePresentation(", 3100);
     assert!(
-        begin.contains("if (editingNodeId !== \"\" && !commitActiveNodeEdit())")
-            && begin.contains("editOverlay.requestActivation()")
+        begin.contains("if (!commitActiveNodeEdit())")
+            && begin.contains("editOverlay.requestActivation(hitPoint, true)")
             && begin.contains("editingAnchorWorldRect"),
         "打开新节点必须先提交旧会话，失败不切换；新会话必须保存稳定 world 锚点，实际窗口:\n{begin}"
     );
@@ -2493,7 +2493,7 @@ fn pinch_takes_over_the_shared_state_machine() {
     );
 
     let scene = strip_line_comments(&read_src(ACTIVE_SCENE));
-    let begin_edit = function_window(&scene, "function beginInlineEdit(", 300);
+    let begin_edit = function_window(&scene, "function openNodePresentation(", 300);
     assert!(
         begin_edit.contains("interactionController.pointerMode === \"pinch\"")
             && begin_edit.contains("return"),

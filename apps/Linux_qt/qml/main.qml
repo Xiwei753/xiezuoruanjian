@@ -1937,7 +1937,6 @@ Kirigami.ApplicationWindow {
             active: rootHasWorkspace && appController.inStarmap
             sourceComponent: StarMapWorkspace {
                 dt: designTokens
-                editorFontPixelSize: settingsBackend ? settingsBackend.setting_font_size : 16
                 workspaceGeneration: window.currentWorkspaceGeneration()
                 layoutState: desktopLayout
                 pageKey: "starmap.workspace"
