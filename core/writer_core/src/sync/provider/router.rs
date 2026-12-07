@@ -185,7 +185,7 @@ fn create_git_or_fallback<F>(
 where
     F: FnOnce(&ProviderConfig) -> crate::error::Result<Box<dyn SyncProvider>>,
 {
-    let provider = git_provider(app_data_root, git_config, secrets)?;
+    let mut provider = git_provider(app_data_root, git_config, secrets)?;
 
     if !is_github_https_remote(&provider.config().remote_url) {
         // 通用 Git 平台（GitLab/Gitee/Gitea/Forgejo/Bitbucket/自建）直接使用。
@@ -203,7 +203,7 @@ where
             );
             return fallback_to_github_api(git_config, create_github_api, None);
         }
-        match provider.probe() {
+        match provider.probe_for_route() {
             Ok(()) => {
                 clear_git_unreachable();
                 log::info!(
@@ -233,7 +233,7 @@ where
     #[cfg(not(feature = "github-api"))]
     {
         let _ = create_github_api;
-        match provider.probe() {
+        match provider.probe_for_route() {
             Ok(()) => {
                 log::info!(
                     "sync.route: provider=git_https host_class=github fallback=false phase=git_probe"

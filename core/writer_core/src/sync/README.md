@@ -31,6 +31,8 @@
 
 ## 传输与扩展
 
+Git HTTPS 复用路由读取的分支引用；本轮确认分支存在后，直接抓取，实际抓取的提交仍是本轮快照。诊断分别记录 refs、fetch 第一次收到字节、接收完对象与随后完成的耗时；接收与索引可能重叠，不能把前段全算作网络耗时。
+
 [router.rs](provider/router.rs) 优先标准 Git HTTPS（[git2 0.20.4](https://docs.rs/git2/0.20.4/git2/)）；对官方 github.com 的传输不可达，启用 github-api 的构建可重新规划并选 REST。认证、证书、权限、non-fast-forward 保留实际错误。一次轮次固定一种传输。GitHub 后端通过平台注入 HTTP 服务操作 blobs/tree/commit/ref；Git HTTPS 在自己的缓存仓库操作。同一目标的版本前置条件和错误分类在 [provider](provider/mod.rs) 统一，新增传输沿用该接口与取消机制。[GitHub Git Database API](https://docs.github.com/en/rest/git) · [引用更新](https://docs.github.com/en/rest/git/refs)
 
 ## 已确认版本与冲突选择
