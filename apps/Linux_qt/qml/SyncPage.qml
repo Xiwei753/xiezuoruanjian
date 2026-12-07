@@ -196,11 +196,11 @@ ColumnLayout {
         }
 
         // Display counts if it's a summary
-        if (obj.counts && (obj.counts.uploaded > 0 || obj.counts.downloaded > 0 || obj.counts.local_deleted > 0 || obj.counts.remote_deleted > 0 || obj.counts.conflicts > 0 || obj.counts.overwritten > 0)) {
+        if (obj.counts && (obj.counts.uploaded > 0 || obj.counts.downloaded > 0 || obj.counts.localDeleted > 0 || obj.counts.remoteDeleted > 0 || obj.counts.conflicts > 0 || obj.counts.overwritten > 0)) {
             text += "\n\n" + qsTr("上传: ") + obj.counts.uploaded
             text += "\n" + qsTr("下载: ") + obj.counts.downloaded
-            text += "\n" + qsTr("本地删除: ") + obj.counts.local_deleted
-            text += "\n" + qsTr("远端删除: ") + obj.counts.remote_deleted
+            text += "\n" + qsTr("本地删除: ") + obj.counts.localDeleted
+            text += "\n" + qsTr("远端删除: ") + obj.counts.remoteDeleted
             if (obj.counts.overwritten > 0) text += "\n" + qsTr("覆盖: ") + obj.counts.overwritten
         }
 
