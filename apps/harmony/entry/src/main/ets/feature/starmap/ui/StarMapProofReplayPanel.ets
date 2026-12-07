@@ -6,19 +6,86 @@
 
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 
-const HISTORY_PLATFORMS: Record<string, string> = {
-  harmony: '鸿蒙', linux: 'Linux', desktop: 'Linux', windows: 'Windows', android: 'Android',
-  macos: 'macOS', apple: '苹果'
+function historyPlatform(value: string): string {
+  switch (value) {
+    case 'harmony':
+      return '鸿蒙'
+    case 'linux':
+    case 'desktop':
+      return 'Linux'
+    case 'windows':
+      return 'Windows'
+    case 'android':
+      return 'Android'
+    case 'macos':
+      return 'macOS'
+    case 'apple':
+      return '苹果'
+    default:
+      return ''
+  }
 }
-const HISTORY_DEVICE_CLASSES: Record<string, string> = { desktop: '电脑', tablet: '平板', phone: '手机' }
-const HISTORY_ACTORS: Record<string, string> = { human: '手动', ai: 'AI', system: '系统' }
-const HISTORY_ACTIONS: Record<string, string> = {
-  create: '新建', update: '修改', delete: '删除', move: '移动', copy: '复制', link: '连接',
-  unlink: '移除引用', rename: '重命名'
+function historyDeviceClass(value: string): string {
+  switch (value) {
+    case 'desktop':
+      return '电脑'
+    case 'tablet':
+      return '平板'
+    case 'phone':
+      return '手机'
+    default:
+      return ''
+  }
 }
-const HISTORY_OBJECTS: Record<string, string> = {
-  star_map: '星图', star_map_node: '节点', star_map_edge: '连线',
-  star_map_embed: '子星图入口', star_map_link: '链接'
+function historyActor(value: string): string {
+  switch (value) {
+    case 'human':
+      return '手动'
+    case 'ai':
+      return 'AI'
+    case 'system':
+      return '系统'
+    default:
+      return '未知来源'
+  }
+}
+function historyAction(value: string): string {
+  switch (value) {
+    case 'create':
+      return '新建'
+    case 'update':
+      return '修改'
+    case 'delete':
+      return '删除'
+    case 'move':
+      return '移动'
+    case 'copy':
+      return '复制'
+    case 'link':
+      return '连接'
+    case 'unlink':
+      return '移除引用'
+    case 'rename':
+      return '重命名'
+    default:
+      return '编辑'
+  }
+}
+function historyObject(value: string): string {
+  switch (value) {
+    case 'star_map':
+      return '星图'
+    case 'star_map_node':
+      return '节点'
+    case 'star_map_edge':
+      return '连线'
+    case 'star_map_embed':
+      return '子星图入口'
+    case 'star_map_link':
+      return '链接'
+    default:
+      return '星图对象'
+  }
 }
 
 interface StarMapProofPoint {
@@ -231,12 +298,12 @@ export struct StarMapProofReplayPanel {
     if (event === null || event === undefined) {
       return '起始状态'
     }
-    const platform = HISTORY_PLATFORMS[event.platform] ?? ''
-    const deviceClass = HISTORY_DEVICE_CLASSES[event.deviceClass] ?? ''
+    const platform = historyPlatform(event.platform)
+    const deviceClass = historyDeviceClass(event.deviceClass)
     const device = platform && deviceClass ? `${platform} ${deviceClass}` : platform || deviceClass || '未知设备'
-    const actor = HISTORY_ACTORS[event.actor] ?? '未知来源'
-    const action = HISTORY_ACTIONS[event.operation] ?? '编辑'
-    const object = HISTORY_OBJECTS[event.objectType] ?? '星图对象'
+    const actor = historyActor(event.actor)
+    const action = historyAction(event.operation)
+    const object = historyObject(event.objectType)
     const kind = event.textInputKind === 'whole_save' ? ' · 整段保存（非逐字）' : ''
     return `${device} · ${actor} · ${action}${object}${kind}`
   }
