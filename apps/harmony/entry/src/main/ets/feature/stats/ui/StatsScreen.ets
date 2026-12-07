@@ -84,6 +84,8 @@ export struct StatsScreen {
   // #936 SYNC_CONTENT_CHANGED 监听器：保存回调本体，退订时只移除本页（emitter.on 返回 void）。
   private syncChangedHandler: ((data: emitter.EventData) => void) | null = null
   private hasShown: boolean = false
+  private pendingSnapshotRefresh: Promise<void[]> | null = null
+  private pendingSnapshotRefreshKey: string = ""
 
   async aboutToAppear() {
     hilog.info(0x0000, 'StatsScreen', 'route name=Stats')
@@ -383,13 +385,31 @@ export struct StatsScreen {
    * 两个请求各自的晚到结果由 Bridge 请求序号过滤，导航返回 / 同步内容变更都不会显示旧数据。
    */
   private refreshStatsSnapshots(): void {
-    this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate)
-    this.loadHeatmap(this.heatmapYear)
+    const key = this.snapshotRefreshKey()
+    const pending: Promise<void[]> = Promise.all([
+      this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate),
+      this.loadHeatmap(this.heatmapYear)
+    ])
+    this.pendingSnapshotRefresh = pending
+    this.pendingSnapshotRefreshKey = key
+    void pending.finally((): void => {
+      if (this.pendingSnapshotRefresh === pending) {
+        this.pendingSnapshotRefresh = null
+      }
+    })
+  }
+
+  private snapshotRefreshKey(): string {
+    return JSON.stringify([this.selectedPeriod, this.customStartDate, this.customEndDate, this.heatmapYear])
   }
 
   private onDestinationShown(): void {
     // 一级 Tab 可能预建未显示的页面；只在实际显示时开始读统计。
     this.hasShown = true
+    if (this.pendingSnapshotRefresh !== null && this.pendingSnapshotRefreshKey === this.snapshotRefreshKey() &&
+      this.errorMessage.length === 0 && this.heatmapError.length === 0) {
+      return
+    }
     this.refreshStatsSnapshots()
   }
 
