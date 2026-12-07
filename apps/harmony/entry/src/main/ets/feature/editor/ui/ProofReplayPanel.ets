@@ -32,6 +32,7 @@ export struct ProofReplayPanel {
   @State private deviceId: string = ''
   @State private branches: ProofDeviceOption[] = []
   @State private eventPosition: number = 0
+  @State private requestedPosition: number = 0
   @State private totalEvents: number = 0
   @State private timestampMs: number = 0
   @State private nextTimestampMs: number = 0
@@ -80,11 +81,15 @@ export struct ProofReplayPanel {
     }
     const deviceId = requestedDeviceId ?? this.deviceId
     const requestVersion = ++this.requestVersion
+    if (targetIndex >= 0) {
+      this.requestedPosition = targetIndex
+    }
     const envelope = await this.coordinator.replayChapterProof(this.requestFrame(targetIndex, deviceId))
     if (requestVersion !== this.requestVersion) {
       return
     }
     if (!envelope.success || envelope.data === undefined || envelope.data === null) {
+      this.requestedPosition = this.eventPosition
       this.noProofRecords = false
       this.errors = envelope.userMessage !== undefined ? envelope.userMessage : '无法读取回放数据'
       // 失败时位置不前进，暂停播放，避免定时器重复请求同一帧。
@@ -99,6 +104,7 @@ export struct ProofReplayPanel {
       this.deviceId = ''
       this.branches = []
       this.eventPosition = 0
+      this.requestedPosition = 0
       this.totalEvents = 0
       this.timestampMs = 0
       this.nextTimestampMs = 0
@@ -113,6 +119,7 @@ export struct ProofReplayPanel {
     this.deviceId = frame.deviceId ?? deviceId
     this.branches = proofDeviceOptions(frame.branches ?? [], this.deviceId, frame.deviceAliases)
     this.eventPosition = frame.position !== undefined ? frame.position : 0
+    this.requestedPosition = this.eventPosition
     this.totalEvents = frame.totalEvents !== undefined ? frame.totalEvents : 0
     this.timestampMs = frame.timestampMs !== undefined ? frame.timestampMs : 0
     this.nextTimestampMs = frame.nextTimestampMs !== undefined ? frame.nextTimestampMs : 0
@@ -191,16 +198,16 @@ export struct ProofReplayPanel {
             }
           })
         Button('上一步')
-          .enabled(this.eventPosition > 0)
+          .enabled(this.requestedPosition > 0)
           .onClick(() => {
             this.stopPlayback()
-            void this.loadFrame(this.eventPosition - 1)
+            void this.loadFrame(Math.max(0, this.requestedPosition - 1))
           })
         Button('下一步')
-          .enabled(this.eventPosition < this.totalEvents)
+          .enabled(this.requestedPosition < this.totalEvents)
           .onClick(() => {
             this.stopPlayback()
-            void this.loadFrame(this.eventPosition + 1)
+            void this.loadFrame(Math.min(this.totalEvents, this.requestedPosition + 1))
           })
         Blank()
         Text(`事件 ${this.eventPosition} / ${this.totalEvents}`)
