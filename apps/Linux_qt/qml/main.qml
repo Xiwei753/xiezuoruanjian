@@ -422,6 +422,8 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // Core SyncOperationStateDto is serialized as camelCase, apart from the
+    // Qt-only core_attempt_started flag appended by SyncBackend.
     function parseManualSyncOperationState() {
         if (!syncBackend) return null
         var raw = syncBackend.sync_operation_state || ""
@@ -430,7 +432,7 @@ Kirigami.ApplicationWindow {
     }
 
     function manualSyncStateFeedback(state) {
-        var status = state.status_code || ""
+        var status = state.statusCode || ""
         var pending = syncBackend && syncBackend.manual_sync_pending
         var isRunning = status === "syncing"
         var knownSuccess = status === "success" || status === "no_changes"
@@ -440,12 +442,12 @@ Kirigami.ApplicationWindow {
 
         if (isRunning) {
             lines.push(pending ? qsTr("已排队：当前同步结束后开始") : qsTr("正在同步"))
-            if (!pending && state.phase_key) {
-                var phase = manualSyncMessageForKey(state.phase_key)
+            if (!pending && state.phaseKey) {
+                var phase = manualSyncMessageForKey(state.phaseKey)
                 if (phase && phase !== lines[0]) lines.push(phase)
             }
         } else {
-            var summary = manualSyncMessageForKey(state.summary_key)
+            var summary = manualSyncMessageForKey(state.summaryKey)
             if (!summary) summary = knownSuccess ? qsTr("同步完成") : qsTr("同步失败")
             lines.push(summary)
         }
@@ -453,7 +455,7 @@ Kirigami.ApplicationWindow {
         var conflicts = state.counts ? state.counts.conflicts : 0
         if (conflicts > 0)
             lines.push(qsTr("还有 %1 处冲突待处理。请在同步设置中查看。").arg(conflicts))
-        var failedGroups = Number(state.summary_args ? state.summary_args.failed_target_count : 0)
+        var failedGroups = Number(state.summaryArgs ? state.summaryArgs.failed_target_count : 0)
         if (failedGroups > 0 && !(conflicts > 0))
             lines.push(qsTr("有 %1 个数据组未同步。请在同步设置中查看。").arg(failedGroups))
 
@@ -463,22 +465,22 @@ Kirigami.ApplicationWindow {
     function refreshManualSyncFeedback() {
         if (!manualSyncOperationId) return
         var state = parseManualSyncOperationState()
-        if (!state || state.operation_kind !== "sync"
-                || state.operation_id !== manualSyncOperationId) return
+        if (!state || state.operationKind !== "sync"
+                || state.operationId !== manualSyncOperationId) return
 
         var feedback = manualSyncStateFeedback(state)
         manualSyncFeedbackText = feedback.text
         manualSyncFeedbackIsError = feedback.isError
         manualSyncFeedbackVisible = true
 
-        var status = state.status_code || "unknown"
+        var status = state.statusCode || "unknown"
         if (status !== "syncing" && status !== manualSyncLastLoggedTerminalStatus) {
             manualSyncLastLoggedTerminalStatus = status
             logManualSyncEvent("manual_sync_result",
                 "source=" + manualSyncSource
                     + " operation_id=" + manualSyncOperationId
                     + " status=" + status
-                    + " phase=" + (state.phase_key || state.summary_key || ""))
+                    + " phase=" + (state.phaseKey || state.summaryKey || ""))
         }
     }
 
@@ -499,7 +501,7 @@ Kirigami.ApplicationWindow {
     function runningFullSyncState() {
         if (!syncBackend || !syncBackend.sync_in_progress) return null
         var state = parseManualSyncOperationState()
-        return state && state.operation_kind === "sync" && state.status_code === "syncing"
+        return state && state.operationKind === "sync" && state.statusCode === "syncing"
             ? state : null
     }
 
@@ -509,11 +511,11 @@ Kirigami.ApplicationWindow {
         // 重复点击只回显现有状态。不要重跑保存屏障、覆盖请求序号或排下一轮。
         var running = runningFullSyncState()
         if (manualSyncPreparing || running) {
-            if (!manualSyncPreparing && isManualSyncOperationId(running.operation_id)
-                    && manualSyncOperationId !== running.operation_id) {
+            if (!manualSyncPreparing && isManualSyncOperationId(running.operationId)
+                    && manualSyncOperationId !== running.operationId) {
                 manualSyncSource = requestSource
-                manualSyncOperationId = running.operation_id
-                manualSyncDisplayOperationId = running.operation_id
+                manualSyncOperationId = running.operationId
+                manualSyncDisplayOperationId = running.operationId
                 manualSyncLastLoggedTerminalStatus = ""
             }
             manualSyncFeedbackText = qsTr("正在同步")
@@ -591,12 +593,12 @@ Kirigami.ApplicationWindow {
         }
 
         var state = parseManualSyncOperationState()
-        var stateOperationId = state && state.operation_kind === "sync"
-            && isManualSyncOperationId(state.operation_id) ? state.operation_id : ""
+        var stateOperationId = state && state.operationKind === "sync"
+            && isManualSyncOperationId(state.operationId) ? state.operationId : ""
         if (isManualSyncOperationId(returnedOperationId))
             manualSyncOperationId = returnedOperationId
         else if (returnedOperationId === "" && stateOperationId
-                && state.status_code === "syncing")
+                && state.statusCode === "syncing")
             manualSyncOperationId = stateOperationId
 
         if (!manualSyncOperationId) {
@@ -613,18 +615,18 @@ Kirigami.ApplicationWindow {
         // perform_sync 会为前置校验失败也返回 operation_id。只有同一 ID 的
         // 状态确认为 Core 未启动、且当前没有排队/运行中的手动同步时，才将它
         // 反馈为“同步未开始”；不能把旧状态或其它操作的 busy 标记套到本次请求。
-        var operationStateMatchesRequest = state && state.operation_kind === "sync"
-            && state.operation_id === manualSyncOperationId
+        var operationStateMatchesRequest = state && state.operationKind === "sync"
+            && state.operationId === manualSyncOperationId
         var thisAttemptStarted = operationStateMatchesRequest
             && state.core_attempt_started === true
         var syncIsInProgress = Boolean(syncBackend.sync_in_progress)
         var manualSyncIsPending = Boolean(syncBackend.manual_sync_pending)
         var thisAttemptIsQueued = operationStateMatchesRequest
-            && (state.status_code === "syncing" || manualSyncIsPending)
-        if (operationStateMatchesRequest && state.status_code === "error"
+            && (state.statusCode === "syncing" || manualSyncIsPending)
+        if (operationStateMatchesRequest && state.statusCode === "error"
                 && state.core_attempt_started === false
                 && !syncIsInProgress && !manualSyncIsPending) {
-            var summary = manualSyncMessageForKey(state.summary_key)
+            var summary = manualSyncMessageForKey(state.summaryKey)
             var preflightReason = summary || qsTr("同步前置检查失败")
             manualSyncOperationId = ""
             return showManualSyncNotStarted(
@@ -633,7 +635,7 @@ Kirigami.ApplicationWindow {
         if (!operationStateMatchesRequest
                 || (!thisAttemptStarted && !thisAttemptIsQueued && !syncIsInProgress)) {
             var unconfirmedReason = operationStateMatchesRequest
-                ? (manualSyncMessageForKey(state.summary_key)
+                ? (manualSyncMessageForKey(state.summaryKey)
                     || qsTr("未能确认本次同步已启动或排队"))
                 : qsTr("未能确认本次同步状态")
             return showManualSyncNotStarted(

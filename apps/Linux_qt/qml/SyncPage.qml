@@ -188,11 +188,11 @@ ColumnLayout {
     /// 只用于本轮（正在运行或刚结束）的操作，不承担持久历史的展示。
     function applyOperationStateText(obj) {
         var text = ""
-        if (obj.phase_key) {
-            text += syncMessageForKey(obj.phase_key, obj.summary_args) + "\n"
+        if (obj.phaseKey) {
+            text += syncMessageForKey(obj.phaseKey, obj.summaryArgs) + "\n"
         }
-        if (obj.summary_key) {
-            text += syncMessageForKey(obj.summary_key, obj.summary_args)
+        if (obj.summaryKey) {
+            text += syncMessageForKey(obj.summaryKey, obj.summaryArgs)
         }
 
         // Display counts if it's a summary
@@ -207,7 +207,7 @@ ColumnLayout {
         var conflicts = obj.counts ? obj.counts.conflicts : 0
         if (conflicts > 0)
             text += "\n\n" + qsTr("有 %1 处冲突待处理，请查看下方冲突列表。").arg(conflicts)
-        var failedGroups = Number(obj.summary_args ? obj.summary_args.failed_target_count : 0)
+        var failedGroups = Number(obj.summaryArgs ? obj.summaryArgs.failed_target_count : 0)
         if (failedGroups > 0 && !(conflicts > 0))
             text += "\n\n" + qsTr("有 %1 个数据组未同步，详情可从诊断信息查看。").arg(failedGroups)
 
@@ -217,9 +217,9 @@ ColumnLayout {
     function currentOperationSummary(kind, fallback) {
         var obj
         try { obj = JSON.parse(root.syncBackendRef.sync_operation_state || "") } catch (e) { return fallback }
-        if (!obj || obj.operation_kind !== kind || !obj.summary_key)
+        if (!obj || obj.operationKind !== kind || !obj.summaryKey)
             return fallback
-        return root.syncMessageForKey(obj.summary_key, obj.summary_args)
+        return root.syncMessageForKey(obj.summaryKey, obj.summaryArgs)
     }
 
     // #963：顶栏动作由 main.qml 统一发起。页面打开时同步采纳该入口记录的本轮
@@ -237,12 +237,12 @@ ColumnLayout {
     function operationStateMatchesCurrentAction(obj) {
         if (!obj) return false
         if (root.activeOperationId !== ""
-                && obj.operation_id === root.activeOperationId
-                && obj.operation_kind === root.activeOperationKind)
+                && obj.operationId === root.activeOperationId
+                && obj.operationKind === root.activeOperationKind)
             return true
         if (typeof window !== "undefined" && window.manualSyncDisplayOperationId
-                && obj.operation_id === window.manualSyncDisplayOperationId
-                && obj.operation_kind === "sync")
+                && obj.operationId === window.manualSyncDisplayOperationId
+                && obj.operationKind === "sync")
             return true
         return false
     }
@@ -272,7 +272,7 @@ ColumnLayout {
 
         // 优先级 1：本轮全量同步正在运行。运行诊断也会占用后端 single-flight，
         // 但不能因此被写成「正在同步」或套用全量同步的历史报告。
-        if (root.currentSyncInProgress && obj !== null && obj.operation_kind === "sync") {
+        if (root.currentSyncInProgress && obj !== null && obj.operationKind === "sync") {
             if (opIsCurrent) {
                 root.applyOperationStateText(obj)
             } else {

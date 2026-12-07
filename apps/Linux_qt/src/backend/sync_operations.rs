@@ -535,7 +535,7 @@ impl AppBackend {
                     .ok()
                     .and_then(|state| {
                         state
-                            .get("summary_key")
+                            .get("summaryKey")
                             .and_then(|value| value.as_str())
                             .map(str::to_string)
                     })
@@ -576,7 +576,7 @@ impl AppBackend {
         let state = serde_json::from_str::<serde_json::Value>(&self.current_sync_operation_state)
             .unwrap_or(serde_json::Value::Null);
         let status = state
-            .get("status_code")
+            .get("statusCode")
             .and_then(|value| value.as_str())
             .unwrap_or(if self.current_sync_in_progress {
                 "syncing"

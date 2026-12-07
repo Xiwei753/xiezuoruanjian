@@ -226,11 +226,11 @@ fn sync_result_priority_running_then_current_then_history() {
         "空 activeOperationId 表示本页没有可归属的操作，不得通配后端残留操作，实际窗口:\n{func}"
     );
     assert!(
-        func.contains("obj.operation_id === root.activeOperationId"),
+        func.contains("obj.operationId === root.activeOperationId"),
         "本轮过滤必须精确比较 operation_id，实际窗口:\n{func}"
     );
     assert!(
-        func.contains("obj.operation_kind === root.activeOperationKind"),
+        func.contains("obj.operationKind === root.activeOperationKind"),
         "本轮过滤必须精确比较 operation_kind（诊断/试运行不得冒充本轮同步），实际窗口:\n{func}"
     );
     assert!(
@@ -302,7 +302,7 @@ fn persisted_report_overrides_only_when_it_belongs_to_latest_attempt() {
     let src = read_src(SYNC_PAGE);
     let func = window_from(&src, "function updateSyncResultText()", 2600);
     assert!(
-        func.contains("obj.operation_kind === \"sync\"")
+        func.contains("obj.operationKind === \"sync\"")
             && func.contains("root.syncReportBelongsToLatestAttempt()"),
         "本轮同步用报告详情覆盖终态前，必须确认报告属于最后这一轮，实际窗口:\n{func}"
     );

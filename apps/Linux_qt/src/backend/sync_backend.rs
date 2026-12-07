@@ -283,7 +283,7 @@ impl SyncBackendRust {
         let Ok(parsed) = serde_json::from_str::<serde_json::Value>(action_result) else {
             return;
         };
-        if parsed.get("operation_kind").and_then(|v| v.as_str()) != Some("sync") {
+        if parsed.get("operationKind").and_then(|v| v.as_str()) != Some("sync") {
             return;
         }
         // 成功类终态本来就没有失败分组可写，不要求报告存在。
@@ -307,25 +307,26 @@ impl SyncBackendRust {
             return;
         }
         let phase = parsed
-            .get("phase_key")
+            .get("phaseKey")
             .and_then(|v| v.as_str())
             .unwrap_or("");
         let failed_targets = parsed
-            .get("summary_args")
+            .get("summaryArgs")
             .and_then(|v| v.get("failed_targets"))
             .and_then(|v| v.as_str())
             .unwrap_or("");
         let raw_error = parsed
-            .get("raw_error")
+            .get("rawError")
             .and_then(|v| v.as_str())
-            .unwrap_or("");
+            .map(mask_sync_error)
+            .unwrap_or_default();
         crate::backend::app_backend::debug_error_static(
             "sync",
             "full_sync_report_missing_after_sync",
             &format!(
                 "operation_id={}, status={}, phase={}, failed_targets={}, raw_error={}",
                 parsed
-                    .get("operation_id")
+                    .get("operationId")
                     .and_then(|v| v.as_str())
                     .unwrap_or(""),
                 outcome_status,
@@ -359,25 +360,25 @@ impl SyncBackendRust {
         let Ok(state) = serde_json::from_str::<serde_json::Value>(action_result) else {
             return;
         };
-        if state.get("operation_kind").and_then(|value| value.as_str()) != Some("sync") {
+        if state.get("operationKind").and_then(|value| value.as_str()) != Some("sync") {
             return;
         }
         let status = state
-            .get("status_code")
+            .get("statusCode")
             .and_then(|value| value.as_str())
             .unwrap_or("unknown");
         let phase = state
-            .get("phase_key")
+            .get("phaseKey")
             .and_then(|value| value.as_str())
             .unwrap_or("remote_sync");
         let error_category = crate::sync_bridge::sync_error_category_from_code(Some(status), "");
         let raw_error = state
-            .get("raw_error")
+            .get("rawError")
             .and_then(|value| value.as_str())
             .map(mask_sync_error)
             .unwrap_or_default();
         let failed_targets = state
-            .get("summary_args")
+            .get("summaryArgs")
             .and_then(|value| value.get("failed_targets"))
             .and_then(|value| value.as_str())
             .map(mask_sync_error)
@@ -1078,7 +1079,7 @@ impl AppBackend {
             return self.current_sync_operation_state.clone().into();
         };
         let operation_id = object
-            .get("operation_id")
+            .get("operationId")
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
         object.insert(
