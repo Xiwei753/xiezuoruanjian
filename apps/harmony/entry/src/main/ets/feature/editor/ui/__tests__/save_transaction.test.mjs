@@ -16,6 +16,7 @@
 //   ensureSnapshotSaved: activeSave={text,task} 复用逻辑（同 text 成功复用、不同 text 启动新事务）
 //   doSaveChapter(targetText, isAutoSave): 只保存显式 targetText，不内部读 snapshot
 //
+// 当前编辑统计不在保存时按长度差上报；真实保存协调器回归见 writing_actor_save_close.test.mjs。
 // 运行：node --experimental-strip-types save_transaction.test.mjs
 //
 // 注意：.ets 依赖 ArkUI 无法用 Node 直接测；本测试提取 WritingScreen 保存事务的编排逻辑
@@ -192,8 +193,6 @@ await testAsync('保存期间继续输入: 磁盘保存 A，保存期间输入 B
   assert.equal(state.hasUnsavedChanges, true)
   assert.equal(state.content, 'AB')
   assert.deepEqual(state.sessionOldText, 'A')
-  assert.equal(bridge.recordEditorChangeStatsCalls.length, 1)
-  assert.equal(bridge.recordEditorChangeStatsCalls[0].deletedChars, 10)
 })
 
 await testAsync('保存期间无新输入: 结算后 hasUnsavedChanges=false', async () => {
