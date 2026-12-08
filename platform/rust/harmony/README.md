@@ -6,4 +6,6 @@
 
 [HarmonyHuksSecureStorage](src/secure_storage.rs) 负责密文信封的读写，密钥操作经 [C shim](src/huks_storage.c) 调用 HUKS；启动时只建立存储目录，凭据操作按需访问 HUKS 并返回错误。[build.rs](build.rs) 仅对 OHOS 目标编译 shim 并链接系统 HUKS 库。新增普通业务 C ABI 走[生成器契约](../../../tools/bridge_codegen/README.md)，系统依赖及版本对应的 SDK 见[能力矩阵](../../../apps/harmony/entry/src/main/ets/platform/API_MATRIX.md)。
 
+`writer_core_init_diagnostics` 在 Ability 的首个事件前启动标准级日志，保留目录、设备与构建元数据。旧本地设置开关不再控制采集；现有 C ABI 参数仍校验，无需变更绑定或迁移设置文件。
+
 [Cargo.toml](Cargo.toml) 启用 Core 的 `harmony-ffi`，默认启用 `github-api` 和 `git-https-vendored-openssl`。前者复用[阻塞 HTTP 适配](../shared/README.md)，后者是 libgit2 的 Git HTTPS 通道。

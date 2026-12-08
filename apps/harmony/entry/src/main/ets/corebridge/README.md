@@ -1,6 +1,6 @@
 # ArkTS 与 Rust 的接口
 
-[IWriterCoreBridge](IWriterCoreBridge.ets) 给 UI 提供作品、章节、星图、设置、搜索等稳定接口。[NativeWriterCoreBridge](NativeWriterCoreBridge.ets) 组装分域 bridge；`initialize` 向 `nativeInit` 传入真实目录、设备与网络参数，返回成功后才启用关联状态。未知网络在 ABI 上用 -1 传递。
+[IWriterCoreBridge](IWriterCoreBridge.ets) 给 UI 提供作品、章节、星图、设置、搜索等稳定接口。[NativeWriterCoreBridge](NativeWriterCoreBridge.ets) 组装分域 bridge；`initialize` 向 `nativeInit` 传入真实目录、设备与网络参数，返回成功后才启用关联状态。未知网络在 ABI 上用 -1 传递。应用设置桥使用实际同步与连接诊断，不另暴露预演包装；生成的 Native/共享预演契约不变。日志采集和归档由平台诊断桥负责，普通设置保存不配置日志。
 
 例如 [NativeChapterBridge](native/NativeChapterBridge.ets) 解析作品和卷的位置，调用导出的章节操作，再将 JSON 交给 [NativeCoreModule](native/NativeCoreModule.ets)。后者读取 `ResultEnvelope` 的成功标志、诊断信息、变更路径和实体。领域解码器把 `data` 转成 [DTO](dto)，缺字段或类型不符返回 `SCHEMA_MISMATCH`。
 

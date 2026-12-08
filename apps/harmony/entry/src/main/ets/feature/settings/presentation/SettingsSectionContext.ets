@@ -31,10 +31,6 @@ export function resolveSettingSectionForKey(settingKey: string): SettingsSection
       return 'save'
     case 'aiEnabled':
       return 'ai'
-    case 'diagnosticsEnabled':
-    case 'diagnosticsVerbose':
-    case 'statsDeviceId':
-      return 'diagnostics'
     default:
       return null
   }

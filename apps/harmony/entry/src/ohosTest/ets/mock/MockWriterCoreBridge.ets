@@ -5,7 +5,7 @@ import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, Chapt
 import { AppSummary, ResultEnvelope, RecentEdit, ErrorCode } from '../../../main/ets/corebridge/dto/ResultEnvelope'
 import { LocalSettings, SyncableSettings, ThemeColorSchemeDto, BuiltinThemeDto } from '../../../main/ets/corebridge/dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapLink, StarMapPoint, StarMapTargetPath, EdgeKind, NodeType, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch } from '../../../main/ets/corebridge/dto/StarMapDtos'
-import { SyncConfig, SyncResult, SyncDiagnosticsResult, SyncState, SyncConflict, SyncSecrets, FullSyncResult, FullSyncDryRunResult, FullSyncDiagnosticsResult } from '../../../main/ets/corebridge/dto/SyncDtos'
+import { SyncConfig, SyncResult, SyncDiagnosticsResult, SyncState, SyncConflict, SyncSecrets, FullSyncResult, FullSyncDiagnosticsResult } from '../../../main/ets/corebridge/dto/SyncDtos'
 
 export class MockWriterCoreBridge implements IWriterCoreBridge {
   private mockSyncToken: string = ''
@@ -849,20 +849,6 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
         : null
     }
     return this.success(secrets)
-  }
-
-  async syncDryRun(): Promise<ResultEnvelope<FullSyncDryRunResult>> {
-    await this.delay(300)
-    const result: FullSyncDryRunResult = {
-      targets: [],
-      totalToUpload: 0,
-      totalToDownload: 0,
-      totalToDeleteLocal: 0,
-      totalToDeleteRemote: 0,
-      totalIgnored: 0,
-      totalConflicts: 0
-    }
-    return this.success(result)
   }
 
   async performSync(): Promise<ResultEnvelope<FullSyncResult>> {

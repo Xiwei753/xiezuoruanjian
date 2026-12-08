@@ -21,17 +21,6 @@ extern "C" {
 char* writer_core_annotation_call(const char* operation, const char* args_json);
 
 // ── platform/rust/harmony/src/diagnostics.rs ──
-// C-ABI: clear barrier — 清空日志文件。
-//
-// 返回码:
-//
-// - `0` 成功
-// - `-1` clear 失败（超时/中断/删除失败）
-//
-// Safety:
-//
-// 无指针参数，安全调用。
-int32_t writer_core_clear_diagnostics(void);
 // C-ABI: 导出诊断包到 `output_dir`，返回生成的 zip 文件路径。
 //
 // 参数:
@@ -117,23 +106,6 @@ char* writer_core_resolve_chapter_location(const char* chapter_id);
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_resolve_volume_location(const char* volume_id);
 
-// ── platform/rust/harmony/src/diagnostics.rs ──
-// C-ABI: 更新诊断配置（运行时切换 enabled / verbose）。
-//
-// 参数:
-//
-// - `enabled`: 非 0 表示启用日志
-// - `verbose`: 非 0 表示输出 debug/trace 级别
-//
-// 返回码:
-//
-// - `0` 成功
-//
-// Safety:
-//
-// 无指针参数，任意 i32 值均可安全传入。
-int32_t writer_core_set_diagnostics_config(int32_t enabled, int32_t verbose);
-
 // ── core/writer_core/src/ffi/correction_ops.rs ──
 // Safety:
 // `project_id` and `entry` must be valid null-terminated UTF-8 C strings.
@@ -189,30 +161,12 @@ char* writer_core_get_correction_resource_status(void);
 char* writer_core_ignore_correction(const char* project_id, const char* chapter_id, const char* rule_id, const char* original, const char* scope, uint64_t text_revision, uint32_t start_byte, uint32_t end_byte);
 
 // ── platform/rust/harmony/src/init.rs ──
-// C-ABI diagnostics init 入口 — Issue #670 评论 5652119660 修复 2a / #760 诊断导出 / #911 启动设置读取。
+// 启动 HarmonyOS 的标准级日志，不读取旧 LocalSettings 日志开关。
 //
-// 供 NAPI 桥接层（`napi_init.cpp` 的 `NativeInitDiagnostics`）调用，
-// 把目录/设备/版本/locale/timezone 等信息从 ArkTS 传进 Rust，
-// 从 `app_data_root` 下的 `settings.local.json` 读取**真实**诊断开关，
-// 构造 `DiagnosticsConfig` 并启动统一日志后端。
+// 由 NAPI 的 `NativeInitDiagnostics` 在 Ability 首批事件前调用；目录、设备、版本和地区
+// 仍用于日志与归档元数据。`app_data_root` 保留在 ABI 中并校验，与日志配置无关。
 //
-// 911：此前 `enabled/verbose` 写死 `true/true`，启动日志是否开启与用户配置不一致，:
-// 只有用户打开设置页才会补关。这里在构造 config 之前先用仓库现成的
-// `writer_core::settings::load_local_settings` 读同一份 Core LocalSettings，
-// 不新建设置副本、不在 ArkTS 重写 JSON 解析器。
-//
-// 参数:
-//
-// 所有 `*const c_char` 参数均为 NUL-terminated UTF-8 C 字符串。任一为 null 时
-// 返回 `-1`（无效参数），不构造 config、不调用 `writer_diagnostics::init`。
-// `app_data_root` 是 WriterCore 数据根，`settings.local.json` 位于其下。
-//
-// 返回码:
-//
-// - `0`  成功
-// - `-1` 任一参数为 null
-// - `-2` 任一参数含无效 UTF-8
-// - `-3` 本地设置读取/解析失败（不假称已应用用户配置）
+// 返回 `0` 表示成功，`-1` 表示参数为空，`-2` 表示参数含无效 UTF-8。
 //
 // Safety:
 //

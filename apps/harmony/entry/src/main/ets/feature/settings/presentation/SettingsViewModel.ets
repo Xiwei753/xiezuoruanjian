@@ -2,12 +2,9 @@
 // Issue #760 评论 5822350374：
 // - 问题9：改为 @ObservedV2 + @Trace，页面直接观察 ViewModel 状态字段
 // - 问题4：折叠状态用 AppStorageV2 持久化，跨页面实例保留
-// - 问题5：复制设备信息接 @ohos.pasteboard，真正写入系统剪贴板
-// - 问题6：clearLogs 同时清 Rust diagnostics 和 HiLog buffer
 // 页面只调 ViewModel 暴露的接口，不直接接触 bridge/native。
 
 import hilog from '@ohos.hilog'
-import pasteboard from '@ohos.pasteboard'
 import { AppStorageV2 } from '@kit.ArkUI'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { LocalSettings, BuiltinThemeDto } from '../../../corebridge/dto/SettingsDtos'
@@ -18,12 +15,9 @@ import { getAppContext } from '../../../app/AppContext'
 import { MessageKeyMapper } from '../../../ui/i18n/MessageKeyMapper'
 import { LocalSettingsStore } from './LocalSettingsStore'
 import { HarmonyDiagnosticsExporter, DiagnosticsSaveResult } from '../../../platform/diagnostics/HarmonyDiagnosticsExporter'
-import { NativeDiagnosticsBridge } from '../../../corebridge/native/NativeDiagnosticsBridge'
-import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
 import { SyncOperationController } from './SyncOperationController'
 import { SyncOutcome } from './SyncRunTypes'
 import { HarmonyAutoSyncScheduler } from './HarmonyAutoSyncScheduler'
-import { getDeviceInfoSnapshot } from '../../../platform/device/DeviceInfoSnapshot'
 
 const TAG = 'SettingsViewModel'
 const DOMAIN = 0x0000
@@ -61,10 +55,7 @@ type LocalSettingsField =
   | 'editorTypingAnimationDurationMs'
   | 'editorSmoothCursorDurationMs'
   | 'aiEnabled'
-  | 'statsDeviceId'
   | 'editorCoordinatedTextCursorAnimationEnabled'
-  | 'diagnosticsEnabled'
-  | 'diagnosticsVerbose'
 
 const LOCAL_SETTINGS_FIELDS: LocalSettingsField[] = [
   'themeMode', 'appearanceMode', 'colorSource', 'dynamicColorEnabled',
@@ -72,9 +63,7 @@ const LOCAL_SETTINGS_FIELDS: LocalSettingsField[] = [
   'editorFontSize', 'editorLineSpacingMultiplier', 'autoSaveDelayMs',
   'autoIndentEnabled', 'autoIndentWidth', 'editorTypingAnimationEnabled',
   'editorSmoothCursorEnabled', 'editorTypingAnimationDurationMs',
-  'editorSmoothCursorDurationMs', 'aiEnabled', 'statsDeviceId',
-  'editorCoordinatedTextCursorAnimationEnabled', 'diagnosticsEnabled',
-  'diagnosticsVerbose'
+  'editorSmoothCursorDurationMs', 'aiEnabled', 'editorCoordinatedTextCursorAnimationEnabled'
 ]
 
 // 问题4：折叠状态持久化 — 使用 AppStorageV2 跨页面实例保留展开状态。
@@ -119,8 +108,6 @@ export class SettingsViewModel {
   private bridge: IWriterCoreBridge = getAppContext().getBridge()
   private themeAdapter: HarmonyThemeAdapter = HarmonyThemeAdapter.getInstance()
   private diagnosticsExporter: HarmonyDiagnosticsExporter | null = null
-  // 问题6：持有 NativeDiagnosticsBridge 实例，用于 clearHilogSnapshot
-  private diagnosticsBridge: NativeDiagnosticsBridge = new NativeDiagnosticsBridge(new NativeCoreModule())
   // 设置页显示生命周期：旧页面的异步加载结果不得覆盖新页面/新请求。
   private loadGeneration: number = 0
   private displaySessionActive: boolean = false
@@ -169,10 +156,6 @@ export class SettingsViewModel {
   @Trace isDiagnosing: boolean = false
   @Trace saveMessage: string = ''
   @Trace syncDiagnostics: SyncDiagnosticsResult | null = null
-
-  // 诊断配置同步追踪 — 记录上一次同步到 runtime 的值，用于判断是否有变化。
-  private lastSyncedDiagnosticsEnabled: boolean = false
-  private lastSyncedDiagnosticsVerbose: boolean = false
 
   // 地址和凭据是一份草稿，只由同一个队列提交。null 保留已保存的凭据；空串显式清除。
   private syncProfileRevision: number = 0
@@ -260,11 +243,6 @@ export class SettingsViewModel {
       if (settingsResult.success && settingsResult.data) {
         this.settings = settingsResult.data
         this.localSettingsLoaded = true
-        // Issue #911：启动时 EntryAbility.initDiagnostics 已按这份 Core 设置启动了诊断后端，
-        // 所以这里把 lastSynced 记为这份真实值，作为后续 saveSettings 的变化基线。
-        // settingsResult 失败时（读取失败）绝不更新 lastSynced，也不把 UI 占位 DTO 下发底层。
-        this.lastSyncedDiagnosticsEnabled = settingsResult.data.diagnosticsEnabled
-        this.lastSyncedDiagnosticsVerbose = settingsResult.data.diagnosticsVerbose
         const appearanceMode = settingsResult.data.appearanceMode || settingsResult.data.themeMode || 'system'
         this.themeAdapter.updateFromLocalSettings(
           appearanceMode,
@@ -414,12 +392,9 @@ export class SettingsViewModel {
       case 'editorSmoothCursorDurationMs':
         return left.editorSmoothCursorDurationMs === right.editorSmoothCursorDurationMs
       case 'aiEnabled': return left.aiEnabled === right.aiEnabled
-      case 'statsDeviceId': return left.statsDeviceId === right.statsDeviceId
       case 'editorCoordinatedTextCursorAnimationEnabled':
         return left.editorCoordinatedTextCursorAnimationEnabled ===
           right.editorCoordinatedTextCursorAnimationEnabled
-      case 'diagnosticsEnabled': return left.diagnosticsEnabled === right.diagnosticsEnabled
-      case 'diagnosticsVerbose': return left.diagnosticsVerbose === right.diagnosticsVerbose
       default: return true
     }
   }
@@ -458,12 +433,9 @@ export class SettingsViewModel {
       target.editorSmoothCursorDurationMs = source.editorSmoothCursorDurationMs
     }
     if (fields.has('aiEnabled')) target.aiEnabled = source.aiEnabled
-    if (fields.has('statsDeviceId')) target.statsDeviceId = source.statsDeviceId
     if (fields.has('editorCoordinatedTextCursorAnimationEnabled')) {
       target.editorCoordinatedTextCursorAnimationEnabled = source.editorCoordinatedTextCursorAnimationEnabled
     }
-    if (fields.has('diagnosticsEnabled')) target.diagnosticsEnabled = source.diagnosticsEnabled
-    if (fields.has('diagnosticsVerbose')) target.diagnosticsVerbose = source.diagnosticsVerbose
     return target
   }
 
@@ -529,20 +501,6 @@ export class SettingsViewModel {
       // updateLocalSettings 在统一写队列内读回真实持久化 DTO，Store 才代表磁盘真相。
       LocalSettingsStore.getInstance().publish(persisted)
       this.mergePersistedLocalSettings(persisted)
-      // Issue #911：诊断开关只在 Core 真正落盘、且重新读回成功后，才比较读回的持久化值
-      // 与上次同步值；只有 setDiagnosticsConfig 成功才更新 lastSynced。
-      const persistedEnabled: boolean = persisted.diagnosticsEnabled
-      const persistedVerbose: boolean = persisted.diagnosticsVerbose
-      if (persistedEnabled !== this.lastSyncedDiagnosticsEnabled ||
-        persistedVerbose !== this.lastSyncedDiagnosticsVerbose) {
-        const syncResult = await this.bridge.setDiagnosticsConfig(persistedEnabled, persistedVerbose)
-        if (syncResult.success) {
-          this.lastSyncedDiagnosticsEnabled = persistedEnabled
-          this.lastSyncedDiagnosticsVerbose = persistedVerbose
-        } else {
-          hilog.warn(DOMAIN, TAG, `setDiagnosticsConfig failed on save: ${syncResult.errorCode || 'unknown'}`)
-        }
-      }
       // 主题与排版只应用这份落盘结果，不读可能已被后续操作改写的 this.settings。
       const appearanceMode = persisted.appearanceMode || persisted.themeMode || 'system'
       this.themeAdapter.updateFromLocalSettings(
@@ -811,58 +769,6 @@ export class SettingsViewModel {
     } catch (err) {
       hilog.error(DOMAIN, TAG, `exportDiagnostics failed: ${err}`)
       return { status: 'failed', error: String(err) }
-    }
-  }
-
-  // ── 清空诊断日志（问题6：同时清 Rust diagnostics 和 HiLog buffer） ──
-
-  async clearLogs(): Promise<boolean> {
-    try {
-      // 1. 清空 Rust writer_diagnostics 日志
-      const result = await this.bridge.clearDiagnostics()
-      if (!result.success) {
-        hilog.warn(DOMAIN, TAG, 'clearDiagnostics returned failure')
-      }
-
-      // 2. 清空 HiLog 环形缓冲区
-      const hilogResult = this.diagnosticsBridge.clearHilogSnapshot()
-      if (hilogResult !== 0) {
-        hilog.warn(DOMAIN, TAG, `clearHilogSnapshot returned ${hilogResult}`)
-      }
-
-      return result.success && hilogResult === 0
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, `clearLogs failed: ${err}`)
-      return false
-    }
-  }
-
-  // ── 复制设备信息到剪贴板（问题5：真正写入系统剪贴板） ──
-
-  async copyDeviceInfoToClipboard(): Promise<boolean> {
-    try {
-      const json = this.getDeviceInfoJson()
-      const pasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, json)
-      const systemPasteboard = pasteboard.getSystemPasteboard()
-      await systemPasteboard.setData(pasteData)
-      hilog.info(DOMAIN, TAG, 'Device info copied to clipboard')
-      return true
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, `copyDeviceInfoToClipboard failed: ${err}`)
-      return false
-    }
-  }
-
-  // ── 获取设备信息 JSON ──
-  // 使用统一的 DeviceInfoSnapshot 收集设备信息，避免字段名错误和重复代码。
-
-  getDeviceInfoJson(): string {
-    try {
-      const snapshot = getDeviceInfoSnapshot()
-      return JSON.stringify(snapshot, null, 2)
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, `getDeviceInfoJson failed: ${err}`)
-      return '{}'
     }
   }
 }

@@ -4,7 +4,7 @@ import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, Chapt
 import { AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
 import { LocalSettings, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapPoint, StarMapTargetPath, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch, StarMapLibraryView, StarMapLibraryFolder, StarMapLibraryEntry, StarMapAssetReference } from './dto/StarMapDtos'
-import { SyncConfig, SyncSecrets, FullSyncResult, FullSyncDryRunResult, FullSyncDiagnosticsResult, SyncState } from './dto/SyncDtos'
+import { SyncConfig, SyncSecrets, FullSyncResult, FullSyncDiagnosticsResult, SyncState } from './dto/SyncDtos'
 import { SearchContext, SearchResultPage } from './dto/SearchDtos'
 import { WritingActivitySegmentInput } from './dto/StatsDtos'
 import { StarMapEdgeRoutingInput, StarMapEdgeRoute } from './dto/StarMapDtos'
@@ -106,7 +106,6 @@ export interface IWriterCoreBridge {
   loadSyncConfig(): Promise<ResultEnvelope<SyncConfig>>
   saveSyncProfile(config: SyncConfig, credentialUpdate: string | null): Promise<ResultEnvelope<boolean>>
   loadSyncSecrets(): Promise<ResultEnvelope<SyncSecrets>>
-  syncDryRun(): Promise<ResultEnvelope<FullSyncDryRunResult>>
   performSync(): Promise<ResultEnvelope<FullSyncResult>>
   syncDiagnostics(): Promise<ResultEnvelope<FullSyncDiagnosticsResult>>
 
@@ -154,10 +153,4 @@ export interface IWriterCoreBridge {
   // Native Status
   getNativeLoadStatus(): Promise<ResultEnvelope<string>>
   isAiAvailable(): Promise<ResultEnvelope<boolean>>
-
-  // Diagnostics
-  setDiagnosticsConfig(enabled: boolean, verbose: boolean): Promise<ResultEnvelope<boolean>>
-  flushDiagnostics(): Promise<ResultEnvelope<boolean>>
-  clearDiagnostics(): Promise<ResultEnvelope<boolean>>
-  exportDiagnostics(outputDir: string): Promise<ResultEnvelope<string>>
 }

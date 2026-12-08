@@ -65,8 +65,6 @@ interface AppSettingsAttachment {
   editorTypingAnimationEnabled: boolean
   editorTypingAnimationDurationMs: number
   aiEnabled: boolean
-  diagnosticsEnabled: boolean
-  diagnosticsVerbose: boolean
 }
 
 // sync_state_sanitized.json — App target 局部状态，不代表全量同步。
@@ -479,7 +477,7 @@ export class HarmonyDiagnosticsExporter {
 
   // hilog_capture_stats.json — HiLog 采集统计（registered/capturedRecords/
   // overwrittenRecords/truncatedRecords/capturedStartMs/capturedEndMs）。
-  // 与 hilog.txt 成对出现：说明快照为空是 callback 未注册、确实没有日志，还是已被 clear。
+  // 与 hilog.txt 成对出现：说明快照为空是 callback 未注册，还是确实没有日志。
   private addHilogCaptureStatsAttachment(attachments: AttachmentItem[]): void {
     try {
       const statsJson = this.diagnosticsBridge.getHilogCaptureStats()
@@ -512,9 +510,7 @@ export class HarmonyDiagnosticsExporter {
           autoIndentWidth: settings.autoIndentWidth,
           editorTypingAnimationEnabled: settings.editorTypingAnimationEnabled,
           editorTypingAnimationDurationMs: settings.editorTypingAnimationDurationMs,
-          aiEnabled: settings.aiEnabled,
-          diagnosticsEnabled: settings.diagnosticsEnabled,
-          diagnosticsVerbose: settings.diagnosticsVerbose
+          aiEnabled: settings.aiEnabled
         }
         const json = JSON.stringify(sanitized, null, 2)
         attachments.push(this.makeAttachment(ATTACHMENT_APP_SETTINGS, json))

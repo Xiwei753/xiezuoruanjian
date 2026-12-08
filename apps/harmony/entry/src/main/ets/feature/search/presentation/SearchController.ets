@@ -47,7 +47,6 @@ export class SearchController {
 
   private bridge: IWriterCoreBridge = getBridge()
   private context: SearchContext = { originScreen: 'general' }
-  private scope: string = 'all'
   private cursor: string | null = null
   private requestSerial: number = 0
   private debounceTimer: number = -1
@@ -57,11 +56,6 @@ export class SearchController {
   setContext(context: SearchContext): void {
     this.context = cloneContext(context)
     this.originScreen = context.originScreen ?? 'general'
-  }
-
-  /** 可选范围；默认 all，由 Core 做排序而不是平台过滤。 */
-  setScope(scope: string): void {
-    this.scope = scope
   }
 
   getContext(): SearchContext {
@@ -266,7 +260,7 @@ export class SearchController {
     let response: ResultEnvelope<SearchResultPage>
     try {
       response = await this.bridge.globalSearchPage(
-        text, this.scope, SEARCH_PAGE_SIZE, cursor, this.context)
+        text, 'all', SEARCH_PAGE_SIZE, cursor, this.context)
     } catch (e) {
       response = { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e) }
     }
