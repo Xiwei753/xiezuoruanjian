@@ -16,6 +16,7 @@ import { DeviceSyncViewModel } from '../../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../../platform/device/TrustedDeviceService'
 import { GripLayoutSide } from '../../../../ui/adaptive/GripLayoutSide'
 import { EditorFontSizeSlider } from '../EditorFontSizeSlider'
+import { EditorFontFileRow } from '../EditorFontFileRow'
 
 interface WideSelectOption {
   value: string
@@ -205,6 +206,7 @@ export struct WideSettingsCategoryContent {
 
   @Builder
   EditorRows() {
+    EditorFontFileRow()
     // 字体大小（旧同步键 fontSize 也定位到这里）
     Row() {
       EditorFontSizeSlider({

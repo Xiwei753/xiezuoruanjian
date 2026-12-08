@@ -1,6 +1,34 @@
 {
   "string": [
     {
+      "name": "editor_font_file",
+      "value": "正文字体文件"
+    },
+    {
+      "name": "editor_font_file_note",
+      "value": "导入 TTF。目前鸿蒙正文使用字体的静态字形。"
+    },
+    {
+      "name": "editor_font_import",
+      "value": "导入字体"
+    },
+    {
+      "name": "editor_font_system",
+      "value": "使用系统字体"
+    },
+    {
+      "name": "editor_font_system_applied",
+      "value": "正文已恢复系统字体"
+    },
+    {
+      "name": "editor_font_import_applied",
+      "value": "正文字体已更新"
+    },
+    {
+      "name": "editor_font_import_failed",
+      "value": "无法更新正文字体，当前字体未更改"
+    },
+    {
       "name": "stats_daily_writing",
       "value": "每日码字"
     },

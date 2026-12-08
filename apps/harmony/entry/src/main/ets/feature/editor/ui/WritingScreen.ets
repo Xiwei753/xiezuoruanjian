@@ -26,6 +26,7 @@ import { EditorTransactionCause, EditorOperationKind } from '../../../corebridge
 import { NativeRichEditorBridge, EditorConflictPayload } from '../input/NativeRichEditorBridge'
 import { ConflictRecoveryResult } from '../session/editor_reconcile_logic'
 import { SujianEditor } from './SujianEditor'
+import { EditorFontFile } from '../../../platform/font/EditorFontFile'
 import { ProofReplayPanel } from './ProofReplayPanel'
 import { WideWritingWorkbench } from './wide/WideWritingWorkbench'
 // Issue #825 复核8第 3 点：订阅"刚落盘的 LocalSettings"广播，
@@ -175,6 +176,7 @@ class CorrectionScheduleLifecycleObserver implements LifecycleObserver {
 
 @Component
 export struct WritingScreen {
+  @StorageProp('bodyEditorFontFamily') private editorFontFamily: string = ''
   navPathStack: NavPathStack = new NavPathStack()
   // Issue #972 复核：宽窄形态由 PrimaryTabShell 唯一判定后传入，页面不再自行推断。
   @Prop layoutMode: WideLayoutMode = WideLayoutMode.Compact
@@ -350,6 +352,10 @@ export struct WritingScreen {
 
   async aboutToAppear() {
     hilog.info(0x0000, 'WritingScreen', 'route name=Writing')
+    const fontContext = getAppContext().getAbilityContext()
+    if (fontContext !== null) {
+      void EditorFontFile.initialize(fontContext)
+    }
     // Issue #829：底部状态栏时钟。30s 对齐一次，aboutToDisappear 里成对 clearInterval。
     this.refreshClockText()
     this.clockTimer = setInterval(() => {
@@ -1970,6 +1976,7 @@ export struct WritingScreen {
               return true
             },
             fontSize: this.settings.editorFontSize,
+            fontFamily: this.editorFontFamily,
             lineSpacingMultiplier: this.settings.editorLineSpacingMultiplier,
             // Issue #1056：光标动画设置接入编辑器展示层；文字动画开关不混作光标开关。
             smoothCursorEnabled: this.settings.editorSmoothCursorEnabled,

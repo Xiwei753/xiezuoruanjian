@@ -29,6 +29,7 @@ import { SyncRunPresentationState, SyncRunSnapshot } from '../presentation/SyncR
 import { SyncOperationController } from '../presentation/SyncOperationController'
 import { SettingsViewModel, SettingsSectionId } from '../presentation/SettingsViewModel'
 import { EditorFontSizeSlider } from './EditorFontSizeSlider'
+import { EditorFontFileRow } from './EditorFontFileRow'
 import { LocalSettingsStore } from '../presentation/LocalSettingsStore'
 import { DeviceSyncViewModel } from '../presentation/DeviceSyncViewModel'
 import { TrustedDeviceInfo } from '../../../platform/device/TrustedDeviceService'
@@ -1386,6 +1387,7 @@ export struct SettingsContent {
   @Builder
   EditorContent() {
     Column() {
+      EditorFontFileRow()
       // 字体大小（旧同步键 fontSize 也定位到这里）
       Row() {
         EditorFontSizeSlider({

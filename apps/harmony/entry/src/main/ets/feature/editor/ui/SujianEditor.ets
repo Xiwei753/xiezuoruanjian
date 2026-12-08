@@ -180,6 +180,7 @@ export struct SujianEditor {
   // 由 WritingScreen 更新 currentViewport 并写进接续 payload；不可读字段保持 -1/0。
   onViewportChange: (viewport: EditorViewportState) => void = (_viewport: EditorViewportState): void => {}
   @Prop @Watch('onFormatChanged') fontSize: number = 16
+  @Prop @Watch('onFontFamilyChanged') fontFamily: string = ''
   @Prop @Watch('onFormatChanged') lineSpacingMultiplier: number = 1.8
   // Issue #1054：与 Linux Qt 共用同一首行缩进设置语义。
   @Prop @Watch('onIndentSettingsChanged') autoIndentEnabled: boolean = true
@@ -306,7 +307,8 @@ export struct SujianEditor {
         length: text.length,
         styledKey: StyledStringKey.FONT,
         styledValue: new TextStyle({
-          fontSize: LengthMetrics.fp(this.fontSize)
+          fontSize: LengthMetrics.fp(this.fontSize),
+          fontFamily: this.fontFamily.length > 0 ? this.fontFamily : undefined
         })
       })
       styles.push({
@@ -330,7 +332,27 @@ export struct SujianEditor {
 
   // 字号/行距变化：全局排版设置，允许一次全量发布，随后恢复选区/光标可视位置。
   private onFormatChanged(): void {
+    if (this.fontFamily.length > 0) {
+      this.updateNativeTypingFont()
+    }
     this.publishStyledDocument('format')
+  }
+
+  private onFontFamilyChanged(): void {
+    this.updateNativeTypingFont()
+    this.publishStyledDocument('format')
+  }
+
+  private updateNativeTypingFont(): void {
+    if (!this.editorReady) {
+      return
+    }
+    // The initial empty StyledString has no span to inherit. Set only editor typing
+    // presentation, not a synthetic text insertion or any change to the native selection.
+    this.richEditorController.setTypingStyle({
+      fontFamily: this.fontFamily.length > 0 ? this.fontFamily : 'HarmonyOS Sans',
+      fontSize: this.fontSize
+    })
   }
 
   // 首行缩进设置变化：全局排版设置，允许一次全量发布。
@@ -1331,6 +1353,9 @@ export struct SujianEditor {
               }
             })
             this.editorReady = true
+            if (this.fontFamily.length > 0) {
+              this.updateNativeTypingFont()
+            }
             this.scheduleCaretGeometryRefresh(true)
             this.initializeEditor()
           }
