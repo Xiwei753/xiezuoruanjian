@@ -121,9 +121,9 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
-            let node_id = Self::starmap_mutation_data(&raw)
-                .and_then(|data| serde_json::from_value::<StarMapNodeDto>(data).ok())
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
+            let node_id = serde_json::from_value::<StarMapNodeDto>(data)
+                .ok()
                 .map(|node| node.id);
             let updates = match (core.as_ref(), node_id.as_deref()) {
                 (Some(core), Some(node_id)) => {
@@ -371,9 +371,9 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
-            let edge_id = Self::starmap_mutation_data(&raw)
-                .and_then(|data| serde_json::from_value::<StarMapEdgeDto>(data).ok())
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
+            let edge_id = serde_json::from_value::<StarMapEdgeDto>(data)
+                .ok()
                 .map(|edge| edge.id);
             let updates = match (core.as_ref(), edge_id.as_deref()) {
                 (Some(core), Some(edge_id)) => {
@@ -412,9 +412,9 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
-            let edge_id = Self::starmap_mutation_data(&raw)
-                .and_then(|data| serde_json::from_value::<StarMapEdgeDto>(data).ok())
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
+            let edge_id = serde_json::from_value::<StarMapEdgeDto>(data)
+                .ok()
                 .map(|edge| edge.id);
             let updates = match (core.as_ref(), edge_id.as_deref()) {
                 (Some(core), Some(edge_id)) => {
@@ -503,9 +503,9 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
-            let instance_id = Self::starmap_mutation_data(&raw)
-                .and_then(|data| serde_json::from_value::<StarMapEmbedDto>(data).ok())
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
+            let instance_id = serde_json::from_value::<StarMapEmbedDto>(data)
+                .ok()
                 .map(|embed| embed.instance_id);
             let updates = match (core.as_ref(), instance_id.as_deref()) {
                 (Some(core), Some(instance_id)) => {
@@ -562,9 +562,9 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
-            let instance_id = Self::starmap_mutation_data(&raw)
-                .and_then(|data| serde_json::from_value::<StarMapEmbedDto>(data).ok())
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
+            let instance_id = serde_json::from_value::<StarMapEmbedDto>(data)
+                .ok()
                 .map(|embed| embed.instance_id);
             let updates = match (core.as_ref(), instance_id.as_deref()) {
                 (Some(core), Some(instance_id)) => {
@@ -596,10 +596,8 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
-            let result = Self::starmap_mutation_data(&raw).and_then(|data| {
-                serde_json::from_value::<CreateStarMapChildEmbedResultDto>(data).ok()
-            });
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
+            let result = serde_json::from_value::<CreateStarMapChildEmbedResultDto>(data).ok();
             let updates = match (core.as_ref(), result) {
                 (Some(core), Some(result)) => {
                     Self::starmap_project_scope(core, &hid).map(|host_scope| {

@@ -47,6 +47,8 @@ Git HTTPS 复用路由读取的分支引用；本轮确认分支存在后，直�
 
 `ManifestRoot.namespaces` 引用命名空间 index 的 SHA-256，index 再引用对象；本地写根的 `localPreviousRoot` 记录本机前代，远端发布根的 `previousRoot` 记录该轮固定远端根。`updated_at_ms`、`deleted_at_ms` 和设备 ID 随记录保存，用于追溯、兼容与诊断；不据本机时钟给冲突的一方排序。[manifest/root.rs](lww/manifest/root.rs)
 
+Git 同步的提交阶段把远端冲突快照与冲突记录一并发布；预览和采用远端继续读取记录里的快照路径，既有记录无需迁移。
+
 `conflicts.json` 是可操作的冲突记录；`state.conflicts`、`conflicted_files` 根据它重建。用户选择保留本地或标记已合并后，Core 只按该对象更新已确认事实并登记本地 mutation；若远端已删，则保留的本地版本可在下一轮重新发布。旧记录的 Git blob SHA 不能当成内容 MD5，须用可核对的远端快照恢复基线。选择远端但缺少可用内容时保留队列和冲突，获取并实际应用后才清理。显式删除与另一方不同的修改仍是冲突，两个已删除版本才确认删除。不能因稀疏下载没有文件而删除 live。[conflict.rs](conflict.rs) · [staging/plan.rs](staging/plan.rs)
 
 Git 冲突决议失败会在共用诊断日志留下 `sync.conflict.resolve_failed`，记录操作、失败阶段、错误码及适用的 I/O 类型；不记录对象路径或内容。星图刷新失败与文件应用失败分别记录，便于判断错误发生在落盘前还是落盘后。

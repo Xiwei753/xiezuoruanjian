@@ -411,17 +411,6 @@ Item {
         editingGestureButton = ""
     }
 
-    // 兼容旧调用点：true = 进入编辑（先提交上一个），false = 结束该节点会话。
-    function noteInlineEditing(nodeId, editing) {
-        if (!interactive)
-            return
-        if (editing) {
-            beginInlineEdit(nodeId)
-        } else if (editingNodeId === nodeId) {
-            editOverlay.closeEdit()
-        }
-    }
-
     // 没有尚未保存的输入才能随外部删除关掉；有草稿就保留原编辑器供复制。
     function ensureEditingNodeExists() {
         if (editingNodeMissing && !editOverlay.hasDraftChanges)
@@ -2182,11 +2171,6 @@ Item {
             if (_animateActivation)
                 startExpand()
             return true
-        }
-
-        // 兼容旧调用名；实际激活由 requestActivation / 尺寸变化驱动。
-        function activate() {
-            return tryActivate()
         }
 
         onWidthChanged: tryActivate()

@@ -41,10 +41,9 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
             let updates = core.as_ref().and_then(|core| {
-                let link = Self::starmap_mutation_data(&raw)
-                    .and_then(|data| serde_json::from_value::<StarMapLinkDto>(data).ok())?;
+                let link = serde_json::from_value::<StarMapLinkDto>(data).ok()?;
                 link_search_update(core, &sid, link).map(|update| vec![update])
             });
             self.finish_starmap_search_update(&sid, updates);
@@ -81,10 +80,9 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
             let updates = core.as_ref().and_then(|core| {
-                let link = Self::starmap_mutation_data(&raw)
-                    .and_then(|data| serde_json::from_value::<StarMapLinkDto>(data).ok())?;
+                let link = serde_json::from_value::<StarMapLinkDto>(data).ok()?;
                 link_search_update(core, &sid, link).map(|update| vec![update])
             });
             self.finish_starmap_search_update(&sid, updates);

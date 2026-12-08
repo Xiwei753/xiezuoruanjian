@@ -36,9 +36,9 @@ pub fn starmap_node_delegate_src() -> String {
         .find("id: nodeItem")
         .expect("StarMapActiveScene.qml 必须包含节点 delegate id: nodeItem");
     let end = src[start..]
-        .find("SequentialAnimation on _wobbleAnimX {")
+        .find("id: embedRepeater")
         .map(|i| start + i)
-        .expect("节点 delegate 必须以 wobble 动画收尾");
+        .expect("节点 delegate 后必须是子星图入口 Repeater");
     src[start..end].to_string()
 }
 

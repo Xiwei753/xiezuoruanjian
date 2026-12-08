@@ -24,20 +24,21 @@ impl AppBackend {
         }
     }
 
-    /// 成功信封返回 `data`，失败或非法 JSON 返回 `None`。
+    /// 区分失败和成功但无数据：后者仍须走现有索引刷新路径。
     pub(crate) fn starmap_mutation_data(raw: &str) -> Option<serde_json::Value> {
-        let value = serde_json::from_str::<serde_json::Value>(raw).ok()?;
-        if value.get("success").and_then(|success| success.as_bool()) != Some(true) {
-            return None;
+        #[derive(serde::Deserialize)]
+        struct MutationResult {
+            success: bool,
+            #[serde(default)]
+            data: serde_json::Value,
         }
-        value.get("data").cloned()
+
+        let result: MutationResult = serde_json::from_str(raw).ok()?;
+        result.success.then_some(result.data)
     }
 
     pub(crate) fn starmap_mutation_succeeded(raw: &str) -> bool {
-        serde_json::from_str::<serde_json::Value>(raw)
-            .ok()
-            .and_then(|value| value.get("success").and_then(|success| success.as_bool()))
-            .unwrap_or(false)
+        Self::starmap_mutation_data(raw).is_some()
     }
 
     /// `Some(None)` 表示星图存在且是根星图；`None` 表示查询失败。
@@ -211,9 +212,8 @@ impl AppBackend {
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
         };
-        if Self::starmap_mutation_succeeded(&raw) {
-            let meta = Self::starmap_mutation_data(&raw)
-                .and_then(|data| serde_json::from_value::<StarMapMetaDto>(data).ok());
+        if let Some(data) = Self::starmap_mutation_data(&raw) {
+            let meta = serde_json::from_value::<StarMapMetaDto>(data).ok();
             match meta {
                 Some(meta) => {
                     let entry = extractor::extract_starmap_title_entry(
@@ -605,5 +605,28 @@ impl AppBackend {
             ))
             .into()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppBackend;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn mutation_envelope_keeps_success_without_data_distinct_from_failure() {
+        assert_eq!(
+            AppBackend::starmap_mutation_data(r#"{"success":true,"data":{"id":"node"}}"#),
+            Some(json!({"id": "node"}))
+        );
+        assert_eq!(
+            AppBackend::starmap_mutation_data(r#"{"success":true}"#),
+            Some(Value::Null)
+        );
+        assert_eq!(
+            AppBackend::starmap_mutation_data(r#"{"success":false,"data":{"id":"node"}}"#),
+            None
+        );
+        assert_eq!(AppBackend::starmap_mutation_data("invalid JSON"), None);
     }
 }

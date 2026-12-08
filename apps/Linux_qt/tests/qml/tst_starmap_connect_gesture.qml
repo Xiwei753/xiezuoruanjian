@@ -17,6 +17,7 @@ Item {
     property int moveCommits: 0
     property point moveDelta: Qt.point(0, 0)
     property bool editing: false
+    property var openedEdit: null
     property bool saveAllowed: true
     property int saveAttempts: 0
     property point zoomAnchor: Qt.point(0, 0)
@@ -55,6 +56,7 @@ Item {
         if (x < 100 && y < 110)
             return {
                 owner: scene, kind: "node", id: "source", scenePathKey: "root",
+                localX: screenToWorldX(x), localY: screenToWorldY(y),
                 targetPath: { starmapId: "map", segments: [],
                               target: {type: "node", nodeId: "source"} }
             }
@@ -76,6 +78,12 @@ Item {
             return Qt.point(fixture.screenToWorldX(62), fixture.screenToWorldY(73))
         }
         function logInteraction() {}
+        function worldToScreenX(x) { return x * fixture.zoom + 28 }
+        function worldToScreenY(y) { return y * fixture.zoom - 36 }
+        function beginInlineEdit(id, gesture, button, hitPoint) {
+            fixture.openedEdit = {id: id, gesture: gesture, button: button, point: hitPoint}
+            fixture.editing = true
+        }
         function showNodePreview(id) { fixture.previewedNode = id }
         function selectNode(id) { fixture.selection = "node:" + id }
         function selectEmbed(id) { fixture.selection = "embed:" + id }
@@ -99,6 +107,7 @@ Item {
     }
 
     Sujian.StarMapInputRouter {
+        id: router
         anchors.fill: parent
         canvas: fixture
     }
@@ -117,6 +126,7 @@ Item {
             fixture.moveCommits = 0
             fixture.moveDelta = Qt.point(0, 0)
             fixture.editing = false
+            fixture.openedEdit = null
             fixture.saveAttempts = 0
             fixture.saveAllowed = true
             fixture.zoomAnchor = Qt.point(0, 0)
@@ -137,6 +147,21 @@ Item {
             compare(fixture.previewedNode, row.preview)
             compare(fixture.releases, 0)
             compare(fixture.moveCommits, 0)
+        }
+
+        function test_double_click_opens_node_editor_at_pointer() {
+            fixture.zoom = 2
+            // Exercise the router action directly; QtTest mouse sequences do not
+            // produce the passive TapHandler double-tap reliably offscreen.
+            mouseClick(fixture, 78, 82, Qt.LeftButton)
+            compare(fixture.previewedNode, "source")
+            verify(!fixture.editing)
+            router.handleDoubleTap({position: Qt.point(78, 82)}, "mouse")
+            verify(fixture.editing)
+            compare(fixture.openedEdit.id, "source")
+            verify(fixture.openedEdit.gesture > 0)
+            compare(fixture.openedEdit.button, "left")
+            compare(fixture.openedEdit.point, Qt.point(78, 82))
         }
 
         function test_right_click_opens_menu_without_connecting() {

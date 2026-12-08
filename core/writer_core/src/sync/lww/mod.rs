@@ -7,7 +7,7 @@
 //!
 //! - [`manifest`]：本地/远端版本化清单存储（root + 两级索引 + 内容寻址对象），
 //!   以及一次性读取旧单文件/旧分片格式的迁移入口；
-//! - [`transfer`]：冲突副本与 trash 两个文件原语。
+//! - [`transfer`]：将远端已删除的文件移入回收站。
 //!
 //! 远端读写一律通过 [`crate::sync::provider::SyncProvider`]，不绑定具体传输。
 
@@ -17,9 +17,6 @@ mod transfer;
 // re-export move_to_trash，供 conflict.rs 的 resolve_conflict_take_remote
 // （RemoteDeleted 语义）复用同一 trash 移动逻辑。
 pub(crate) use transfer::move_to_trash;
-
-// re-export save_conflict_copy，供 commit_helpers 在 staging cleanup 前保存远端快照。
-pub(crate) use transfer::save_conflict_copy;
 
 // 只读 local record 投影 helper：plan/dry-run 与提交阶段共用。
 #[allow(unused_imports)]

@@ -18,6 +18,7 @@ Item {
             property int longPressInterval: 800
         }
         function hasActiveNodeEdit() { return editable }
+        function hasNodePreview() { return false }
         function deleteSelectedNode() { deleteRequests++ }
     }
 

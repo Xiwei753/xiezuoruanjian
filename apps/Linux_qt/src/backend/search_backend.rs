@@ -14,7 +14,7 @@
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, OnceLock};
 
 use writer_core::api::WriterCoreApi;
 use writer_core::search::{SearchContext, SearchIndexUpdate};
@@ -50,38 +50,29 @@ pub(crate) struct SearchReply {
 }
 
 /// UI 线程与搜索 worker 之间的唯一通道。
+#[derive(Default)]
 pub(crate) struct SearchBridge {
-    tx: Mutex<Option<Sender<SearchCommand>>>,
-}
-
-impl Default for SearchBridge {
-    fn default() -> Self {
-        let (tx, rx) = mpsc::channel();
-        let spawn_result = std::thread::Builder::new()
-            .name("linux-qt-global-search".to_string())
-            .spawn(move || search_worker_loop(rx));
-        if let Err(error) = spawn_result {
-            log::error!("failed to start global search worker: {error}");
-        }
-        Self {
-            tx: Mutex::new(Some(tx)),
-        }
-    }
+    tx: OnceLock<Option<Sender<SearchCommand>>>,
 }
 
 impl SearchBridge {
     fn send(&self, command: SearchCommand) -> bool {
-        match self.tx.lock() {
-            Ok(guard) => guard
-                .as_ref()
-                .map(|tx| tx.send(command).is_ok())
-                .unwrap_or(false),
-            Err(poisoned) => poisoned
-                .into_inner()
-                .as_ref()
-                .map(|tx| tx.send(command).is_ok())
-                .unwrap_or(false),
-        }
+        // CXX-Qt first default-constructs its Rust state and then receives
+        // AppBackend's bridge. An unused default bridge never starts a thread.
+        let tx = self.tx.get_or_init(|| {
+            let (tx, rx) = mpsc::channel();
+            match std::thread::Builder::new()
+                .name("linux-qt-global-search".to_string())
+                .spawn(move || search_worker_loop(rx))
+            {
+                Ok(_) => Some(tx),
+                Err(error) => {
+                    log::error!("failed to start global search worker: {error}");
+                    None
+                }
+            }
+        });
+        tx.as_ref().is_some_and(|tx| tx.send(command).is_ok())
     }
 
     pub(crate) fn open(&self, data_root: String, projects_root: String, layout: GitRepoLayout) {
@@ -349,5 +340,34 @@ impl qobject::SearchBackend {
             Box::new(callback),
         );
         request_id.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unused_bridge_stays_idle_and_commands_share_one_worker() {
+        let bridge = SearchBridge::default();
+        assert!(bridge.tx.get().is_none());
+
+        for request_id in ["first", "second"] {
+            let (reply_tx, reply_rx) = mpsc::channel();
+            bridge.query(
+                request_id.into(),
+                "query".into(),
+                "workspace".into(),
+                10,
+                None,
+                "{}".into(),
+                false,
+                Box::new(move |reply| reply_tx.send(reply).unwrap()),
+            );
+            let reply = reply_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
+            assert_eq!(reply.request_id, request_id);
+            assert_eq!(reply.error, "search.index.not_ready");
+            assert!(bridge.tx.get().is_some_and(Option::is_some));
+        }
     }
 }

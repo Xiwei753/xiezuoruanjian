@@ -800,8 +800,6 @@ Item {
     property real _zoomTargetLevel: 1.0
     // 缩放帧只判断是否命中穿越入口；真正的场景准备放到下一轮事件循环，
     // 避免把 Loader/委托/文字排版塞进当前缩放帧。
-    // 兼容旧名：单份 pendingTraversal 会覆盖同一事件循环内的后续滚动。
-    property bool _canvasSwitchScheduled: false
     property var pendingTraversal: null
     property int traversalGeneration: 0
     // 滚轮累计的目标比例（下一档从它继续乘，滚轮手感连续）。
@@ -1708,7 +1706,7 @@ Item {
         _touchInputActive = isTouch
     }
 
-    // Issue #832：内联编辑汇总键（活动画布经 noteInlineEditing 汇总到这里）。
+    // Issue #832：内联编辑汇总键（由活动画布的编辑会话更新）。
     property string inlineEditingKey: ""
     function setInlineEditingKey(key) {
         inlineEditingKey = key

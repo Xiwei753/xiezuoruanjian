@@ -487,18 +487,19 @@ fn inline_editing_owns_only_editor_rectangle() {
         "活动画布必须把唯一编辑器挂到 Canvas 顶层宿主，并按真实矩形判断点击"
     );
     assert!(
-        active.contains("function noteInlineEditing(nodeId, editing)")
+        active.contains("onInlineEditingKeyChanged:")
             && active.contains("menuHost.setInlineEditingKey(inlineEditingKey)"),
         "活动画布必须把本层编辑状态汇总到菜单宿主，实际源码缺少"
     );
     assert!(
         active.contains("onItemRemoved: function(index, item)")
-            && active.contains("scene.ensureEditingNodeExists()"),
+            && active.contains("scene.ensureEditingNodeExists()")
+            && active.contains("if (editingNodeMissing && !editOverlay.hasDraftChanges)"),
         "编辑中的 delegate 被移除时必须核对节点是否真的删除，模型行刷新不能清掉草稿"
     );
     let content = strip_line_comments(&read_src(CONTENT));
     assert!(
-        !content.contains("noteInlineEditing") && !content.contains("TextInput"),
+        !content.contains("TextInput"),
         "StarMapSceneContent 不得再承载内联编辑"
     );
     // Issue #984 第二轮复核：输入层不再挂在节点 delegate 内，而是场景级稳定容器。
