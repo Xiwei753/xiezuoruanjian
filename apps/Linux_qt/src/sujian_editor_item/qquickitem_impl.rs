@@ -340,7 +340,7 @@ impl QQuickItem for SujianEditorItem {
         // Issue #677 评论 5653315696: 先取得或创建 editor root。
         // 第一帧旧节点为 null 时，ensure_editor_root 创建新的 QSGTransformNode 根节点，
         // 不再因为 root 为空就整帧跳过渲染。这把"根节点是否为空"的判断从
-        // ensure_five_layer_nodes 收口到 ensure_editor_root。
+        // ensure_editor_layers 收口到 ensure_editor_root。
         // Issue #677 评论 5653790560: 不再通过 into_raw / from_raw 做所有权往返，
         // 直接读写 node.raw（SGNode.raw 是 pub 字段）。第一帧 node.raw 为 null 时
         // ensure_editor_root 创建根节点并写回 node.raw；后续渲染统一用 node.raw。
@@ -351,7 +351,7 @@ impl QQuickItem for SujianEditorItem {
         let editor_root = node.raw;
 
         if !editor_root.is_null() && !item_ptr.is_null() {
-            scene_graph::ensure_five_layer_nodes(editor_root, item_ptr);
+            scene_graph::ensure_editor_layers(editor_root, item_ptr);
 
             // Issue #679 评论 5657313927: 删除 render thread 的第二次 build_cursor_plan()
             // 调用。不再把 cursor_ctrl.visual_x/y 同时当"当前值"和"目标值"传进去。
@@ -489,6 +489,22 @@ impl QQuickItem for SujianEditorItem {
                 paragraph_moves_active != self.prev_paragraph_moves_active;
             self.prev_paragraph_moves_active = paragraph_moves_active;
 
+            // Canonical prepared text has paragraph UTF-16 offsets. During
+            // preedit, leave all clusters under native text ownership.
+            if self.handwriting.has_tasks()
+                && (!self.pipeline.composition().preedit_text.is_empty()
+                    || self.current_is_scrolling
+                    || !handwriting_layer::vector_supported(item_ptr))
+            {
+                self.handwriting.clear();
+            }
+            let handwriting_frame = self.handwriting.frame(
+                frame_now,
+                prepared_frame
+                    .filter(|_| prepared_frame_matches_canonical)
+                    .map(|prepared| &prepared.layout_snapshot),
+                scroll_y..scroll_y + vp_h,
+            );
             let frame_needs_relayout = base_needs_relayout
                 || clip_state_changed
                 || paragraph_moves_changed
@@ -543,6 +559,9 @@ impl QQuickItem for SujianEditorItem {
                 &render_plan,
                 self.pipeline.texture_cache(),
                 &mut self.last_text_decoration_render_signature,
+                handwriting_frame.as_ref(),
+                &mut self.handwriting_clip,
+                dpr,
             );
             let static_rebuild_ok = render_outcome.static_rebuild_ok;
 
@@ -771,6 +790,9 @@ impl QQuickItem for SujianEditorItem {
             // 真正提交（静态恢复完整 canonical、旧动态图清空）才取走唯一动画；
             // 提交失败时保留 TextMotion 与上一实际帧，下一帧继续推进到成功为止，
             // 不新增第二个完成计时器或兜底动画。
+            if self.handwriting.has_tasks() {
+                self.request_frame_update();
+            }
             if motion_frame.needs_next_frame {
                 self.request_frame_update();
             } else if motion_frame.finished && self.pipeline.text_motion().is_some() {

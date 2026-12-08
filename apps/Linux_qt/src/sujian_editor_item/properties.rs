@@ -392,11 +392,18 @@ impl SujianEditorItem {
 
     /// Issue #904 复核三：当前设置解析出的动画运行策略。
     pub(crate) fn effective_animation(&self) -> super::animation::EffectiveAnimation {
-        super::animation::resolve(
+        let mut mode = super::animation::resolve(
             self.current_typing_animation_enabled,
             self.current_smooth_cursor_enabled,
             self.current_coordinated_animation_enabled,
-        )
+        );
+        if self.handwriting.enabled() {
+            // The alternate appearance owns newly committed glyphs without
+            // activating the previous text-transition owner at the same time.
+            mode.text = false;
+            mode.shared_timeline = false;
+        }
+        mode
     }
 
     pub(crate) fn set_smooth_cursor_enabled(&mut self, value: bool) {
