@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import "../../qml" as Sujian
 
@@ -18,9 +19,10 @@ Item {
         property bool legacySource: false
         property bool emptyIncludesValid: false
         property string lastExportDevice: ""
+        property string exportResponse: "{}"
         function export_chapter_proof_object(chapter, deviceId) {
             lastExportDevice = deviceId
-            return "{}"
+            return exportResponse
         }
         function replay_chapter_proof_object(raw) {
             const request = JSON.parse(raw)
@@ -85,6 +87,23 @@ Item {
         syncBackendRef: sync
     }
 
+    Component {
+        id: narrowWindow
+        Window {
+            width: 620
+            height: 480
+            visible: true
+            property alias replay: narrowReplay
+            Sujian.ProofReplayDialog {
+                id: narrowReplay
+                parent: Overlay.overlay
+                editorBackendRef: backend
+                settingsBackendRef: settings
+                syncBackendRef: sync
+            }
+        }
+    }
+
     TestCase {
         name: "ChapterProofDevice"
         when: windowShown
@@ -92,6 +111,7 @@ Item {
         function cleanup() {
             dialog.close()
             backend.failPosition = -1
+            backend.exportResponse = "{}"
             backend.malformedFrame = false
             backend.remotePlatform = "harmony"
             backend.remoteClass = "phone"
@@ -111,6 +131,22 @@ Item {
                     return result
             }
             return null
+        }
+
+        function test_replay_controls_stay_visible_in_short_window() {
+            const window = createTemporaryObject(narrowWindow, null)
+            const replay = window.replay
+            replay.openForChapter("ordinary")
+            tryVerify(() => replay.opened)
+            verify(replay.x >= 0)
+            verify(replay.y >= 0)
+            verify(replay.x + replay.width <= window.width)
+            verify(replay.y + replay.height <= window.height)
+            const closeButton = findByText(replay.contentItem, "关闭")
+            const bottom = closeButton.mapToItem(replay.parent, closeButton.width, closeButton.height)
+            verify(bottom.x <= window.width && bottom.y <= window.height)
+            mouseClick(closeButton)
+            tryVerify(() => !replay.visible)
         }
 
         function test_play_from_end_rewinds_and_advances_through_edits() {
@@ -225,6 +261,17 @@ Item {
             verify(!findByText(dialog.contentItem, "无法读取回放数据"))
             verify(findByText(dialog.contentItem, "本步记录校验通过").visible)
             verify(findByText(dialog.contentItem, "导出本步记录的证明包").enabled)
+        }
+
+        function test_successful_export_clears_stale_failure() {
+            dialog.openForChapter("ordinary")
+            tryVerify(() => dialog.opened)
+            const button = findByText(dialog.contentItem, "导出本步记录的证明包")
+            button.clicked()
+            verify(findByText(dialog.contentItem, "导出失败").visible)
+            backend.exportResponse = JSON.stringify({containsHistoricalText: true})
+            button.clicked()
+            verify(!findByText(dialog.contentItem, "导出失败"))
         }
 
         function test_source_and_exact_current_event_time() {

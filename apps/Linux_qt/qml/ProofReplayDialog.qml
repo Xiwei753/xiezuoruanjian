@@ -29,12 +29,12 @@ Dialog {
     property bool playing: false
     property real playbackSpeed: 1.0
     property int playbackInterval: 260
-    property string exportJson: ""
+    property bool exportFailed: false
 
     title: qsTr("手写证明回放")
     modal: true
-    width: 760
-    height: 620
+    width: parent ? Math.max(0, Math.min(760, parent.width - 24)) : 760
+    height: parent ? Math.max(0, Math.min(620, parent.height - 24)) : 620
     anchors.centerIn: parent
 
     function updatePlaybackInterval() {
@@ -104,6 +104,7 @@ Dialog {
     function loadFrame(position) {
         if (!editorBackendRef || !editorBackendRef.replay_chapter_proof_object || !chapterId)
             return false
+        exportFailed = false
         var request = {"chapterId": chapterId}
         if (position !== null && position !== undefined && position >= 0)
             request.targetIndex = position
@@ -116,13 +117,13 @@ Dialog {
         if (next && next.noProofRecords === true && !frame) {
             hasNoProofRecords = true
             playing = false
-            errorLabel.text = ""
+            errorLabel.replayError = ""
             return true
         }
         hasNoProofRecords = false
         if (!next || next.valid === undefined || typeof next.position !== "number") {
             playing = false
-            errorLabel.text = qsTr("无法读取回放数据")
+            errorLabel.replayError = qsTr("无法读取回放数据")
             return false
         }
         deviceAliases = next.deviceAliases || ({})
@@ -132,7 +133,7 @@ Dialog {
         currentTimestamp = Number(next.timestampMs || 0)
         nextTimestamp = Number(next.nextTimestampMs || 0)
         updatePlaybackInterval()
-        errorLabel.text = (next.errors && next.errors.length > 0)
+        errorLabel.replayError = (next.errors && next.errors.length > 0)
                 ? next.errors.join("\n") : ""
         return true
     }
@@ -147,7 +148,7 @@ Dialog {
         chapterId = String(chapter || "")
         deviceAliases = ({})
         playing = false
-        exportJson = ""
+        exportFailed = false
         frame = null
         hasNoProofRecords = false
         totalEvents = 0
@@ -320,6 +321,8 @@ Dialog {
 
         Label {
             id: errorLabel
+            property string replayError: ""
+            text: root.exportFailed ? qsTr("导出失败") : replayError
             Layout.fillWidth: true
             color: "#c0392b"
             wrapMode: Text.Wrap
@@ -341,14 +344,18 @@ Dialog {
                 visible: !root.hasNoProofRecords
                 enabled: !root.hasNoProofRecords && !!root.editorBackendRef && !!root.frame && !!root.frame.deviceId
                 onClicked: {
-                    var exported = JSON.parse(root.editorBackendRef.export_chapter_proof_object(
-                                root.chapterId, root.frame.deviceId))
-                    if (!exported || exported.containsHistoricalText === undefined) {
-                        errorLabel.text = qsTr("导出失败")
+                    let exported
+                    try {
+                        exported = JSON.parse(root.editorBackendRef.export_chapter_proof_object(
+                                    root.chapterId, root.frame.deviceId))
+                    } catch (error) {
+                        root.exportFailed = true
                         return
                     }
-                    root.exportJson = JSON.stringify(exported, null, 2)
-                    exportArea.text = root.exportJson
+                    root.exportFailed = !exported || typeof exported.containsHistoricalText !== "boolean"
+                    if (root.exportFailed)
+                        return
+                    exportArea.text = JSON.stringify(exported, null, 2)
                     exportDialog.open()
                 }
             }
@@ -416,6 +423,7 @@ Dialog {
 
     Dialog {
         id: exportDialog
+        onClosed: exportArea.clear()
         title: qsTr("证明包（包含历史正文，请确认后再分享）")
         modal: true
         width: 680
