@@ -44,6 +44,34 @@ impl SearchScope {
     }
 }
 
+/// Query-only grouping; indexed entries and public result scopes stay concrete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SearchSelection {
+    Scope(SearchScope),
+    Starmaps,
+    Titles,
+}
+
+impl From<SearchScope> for SearchSelection {
+    fn from(scope: SearchScope) -> Self {
+        Self::Scope(scope)
+    }
+}
+
+impl SearchSelection {
+    pub(super) fn scopes(&self) -> Option<&[SearchScope]> {
+        use SearchScope::*;
+        match self {
+            Self::Scope(All) => None,
+            Self::Scope(scope) => Some(std::slice::from_ref(scope)),
+            Self::Starmaps => Some(&[
+                StarmapTitle, StarmapNode, StarmapEdgeLabel, StarmapLink, StarmapEmbed,
+            ]),
+            Self::Titles => Some(&[ProjectTitle, VolumeTitle, ChapterTitle, StarmapTitle]),
+        }
+    }
+}
+
 /// 命中的字段：标题或正文。
 ///
 /// `byte_start` / `byte_end` 始终对应原始文本（未被 `to_lowercase` 改写）的

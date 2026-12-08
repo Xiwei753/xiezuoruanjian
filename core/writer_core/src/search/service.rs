@@ -42,8 +42,19 @@ impl SearchIndexService {
         cursor: Option<&str>,
         context: &SearchContext,
     ) -> SearchResultPage {
+        self.search_page_selected(query, scope.into(), limit, cursor, context)
+    }
+
+    pub(crate) fn search_page_selected(
+        &mut self,
+        query: &str,
+        scope: SearchSelection,
+        limit: usize,
+        cursor: Option<&str>,
+        context: &SearchContext,
+    ) -> SearchResultPage {
         self.apply_queue();
-        self.backend.search(query, scope, limit, cursor, context)
+        self.backend.search_selected(query, scope, limit, cursor, context)
     }
 
     /// 在授权范围内搜索，并在分页前裁剪候选集。

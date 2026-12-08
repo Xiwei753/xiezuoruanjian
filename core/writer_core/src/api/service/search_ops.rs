@@ -43,8 +43,12 @@ impl WriterCoreApi {
         context: Option<&crate::search::SearchContext>,
     ) -> ApiResult<String> {
         let context = context.cloned().unwrap_or_default();
-        let page =
-            self.search_service_page(query, parse_scope(scope), limit as usize, cursor, &context);
+        let selection = match scope {
+            "starmaps" => crate::search::SearchSelection::Starmaps,
+            "titles" => crate::search::SearchSelection::Titles,
+            _ => parse_scope(scope).into(),
+        };
+        let page = self.search_service_page(query, selection, limit as usize, cursor, &context);
         Self::json_string(&page)
     }
 

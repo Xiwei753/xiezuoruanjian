@@ -382,13 +382,18 @@ fn settings_section_label(section: &str) -> String {
 
 fn cursor_hash(
     query: &str,
-    scope: SearchScope,
+    scope: SearchSelection,
     context: &SearchContext,
     authorization: Option<&SearchAuthorization>,
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
     query.hash(&mut hasher);
-    scope.hash(&mut hasher);
+    // Keep the fingerprint of every existing single-scope cursor unchanged.
+    match scope {
+        SearchSelection::Scope(scope) => scope.hash(&mut hasher),
+        SearchSelection::Starmaps => "starmaps".hash(&mut hasher),
+        SearchSelection::Titles => "titles".hash(&mut hasher),
+    }
     context.cursor_fingerprint().hash(&mut hasher);
     if let Some(authorization) = authorization {
         authorization.cursor_fingerprint().hash(&mut hasher);
@@ -396,15 +401,46 @@ fn cursor_hash(
     hasher.finish()
 }
 
-fn is_after_cursor(result: &SearchResult, cursor: &SearchCursor) -> bool {
-    match result.score.total_cmp(&cursor.score) {
+/// A sortable hit borrows its index entry. Only the requested page becomes owned results.
+struct RankedHit<'a> {
+    entry: &'a IndexEntry,
+    field: SearchField,
+    start: usize,
+    end: usize,
+    score: f64,
+}
+
+impl RankedHit<'_> {
+    fn into_result(self, lookup: &PathLookup) -> SearchResult {
+        let (summary, summary_match_ranges) = match self.field {
+            SearchField::Title => (self.entry.title.clone(), vec![(self.start, self.end)]),
+            SearchField::Body => body_summary(&self.entry.body, self.start, self.end),
+        };
+        SearchResult {
+            object_id: self.entry.object_id.clone(),
+            title: self.entry.title.clone(),
+            path: lookup.display_path(self.entry),
+            summary,
+            byte_start: self.start,
+            byte_end: self.end,
+            summary_match_ranges,
+            field: self.field,
+            score: self.score,
+            scope: self.entry.scope,
+            target: self.entry.target.clone(),
+        }
+    }
+}
+
+fn is_after_cursor(hit: &RankedHit<'_>, cursor: &SearchCursor) -> bool {
+    match hit.score.total_cmp(&cursor.score) {
         std::cmp::Ordering::Less => true,
         std::cmp::Ordering::Greater => false,
         std::cmp::Ordering::Equal => {
             let left = (
-                result.object_id.as_str(),
-                result.field.sort_rank(),
-                result.byte_start,
+                hit.entry.object_id.as_str(),
+                hit.field.sort_rank(),
+                hit.start,
             );
             let right = (
                 cursor.object_id.as_str(),
@@ -471,6 +507,17 @@ impl SearchBackend {
         cursor: Option<&str>,
         context: &SearchContext,
     ) -> SearchResultPage {
+        self.search_selected(query, scope.into(), limit, cursor, context)
+    }
+
+    pub(crate) fn search_selected(
+        &self,
+        query: &str,
+        scope: SearchSelection,
+        limit: usize,
+        cursor: Option<&str>,
+        context: &SearchContext,
+    ) -> SearchResultPage {
         self.search_with_authorization(query, scope, limit, cursor, context, None)
     }
 
@@ -485,13 +532,13 @@ impl SearchBackend {
         context: &SearchContext,
         authorization: &SearchAuthorization,
     ) -> SearchResultPage {
-        self.search_with_authorization(query, scope, limit, cursor, context, Some(authorization))
+        self.search_with_authorization(query, scope.into(), limit, cursor, context, Some(authorization))
     }
 
     fn search_with_authorization(
         &self,
         query: &str,
-        scope: SearchScope,
+        scope: SearchSelection,
         limit: usize,
         cursor: Option<&str>,
         context: &SearchContext,
@@ -507,50 +554,32 @@ impl SearchBackend {
             return SearchResultPage::default();
         }
 
-        let mut candidate_ids: Vec<String> = if scope == SearchScope::All {
-            self.entries.keys().cloned().collect()
-        } else {
-            self.scope_index.get(&scope).cloned().unwrap_or_default()
+        let mut candidate_ids: Vec<&String> = match scope.scopes() {
+            None => self.entries.keys().collect(),
+            Some(scopes) => scopes
+                .iter()
+                .filter_map(|scope| self.scope_index.get(scope))
+                .flatten()
+                .collect(),
         };
         candidate_ids.sort();
         if let Some(authorization) = authorization {
             candidate_ids.retain(|id| {
                 self.entries
-                    .get(id)
+                    .get(*id)
                     .is_some_and(|entry| authorization.allows(&entry.target))
             });
         }
 
-        let lookup = PathLookup::build(&self.entries);
-        let mut all_results = Vec::new();
+        let mut hits = Vec::new();
 
-        for id in &candidate_ids {
+        for id in candidate_ids {
             let Some(entry) = self.entries.get(id) else {
                 continue;
             };
-            let (mut search_title, mut search_body) = searchable_fields(entry.scope);
-            if scope == SearchScope::All {
-                // “全部”范围下，章节标题由独立的 ChapterTitle 条目负责；
-                // 正文/备注条目不能再按 title 命中，否则同一标题会重复，
-                // 且平台会把指向标题的 byte 偏移误当成正文偏移去定位。
-                match entry.scope {
-                    SearchScope::ChapterBody | SearchScope::ChapterNote => {
-                        search_title = false;
-                        search_body = true;
-                    }
-                    SearchScope::ChapterTitle
-                    | SearchScope::ProjectTitle
-                    | SearchScope::VolumeTitle
-                    | SearchScope::StarmapTitle => {
-                        search_title = true;
-                        search_body = false;
-                    }
-                    _ => {}
-                }
-            }
+            let (search_title, mut search_body) = searchable_fields(entry.scope);
             // 设置命中后定位到控件，不按标题或说明的每个字符位置拆成多条。
             let once_per_item = entry.scope == SearchScope::Setting;
-            let path = lookup.display_path(entry);
             let mut seen: HashSet<(u8, usize, usize)> = HashSet::new();
 
             if search_title && !entry.title.is_empty() {
@@ -565,18 +594,12 @@ impl SearchBackend {
                     let score = base_text_score(entry.scope, SearchField::Title)
                         + context_boost(entry.scope, &entry.target, context)
                         + if exact { 1.5 } else { 0.0 };
-                    all_results.push(SearchResult {
-                        object_id: entry.object_id.clone(),
-                        title: entry.title.clone(),
-                        path: path.clone(),
-                        summary: entry.title.clone(),
-                        byte_start: start,
-                        byte_end: end,
-                        summary_match_ranges: vec![(start, end)],
+                    hits.push(RankedHit {
+                        entry,
+                        start,
+                        end,
                         field: SearchField::Title,
                         score,
-                        scope: entry.scope,
-                        target: entry.target.clone(),
                     });
                     if once_per_item {
                         search_body = false;
@@ -594,21 +617,14 @@ impl SearchBackend {
                     if !seen.insert((SearchField::Body.sort_rank() as u8, start, end)) {
                         continue;
                     }
-                    let (summary, summary_ranges) = body_summary(&entry.body, start, end);
                     let score = base_text_score(entry.scope, SearchField::Body)
                         + context_boost(entry.scope, &entry.target, context);
-                    all_results.push(SearchResult {
-                        object_id: entry.object_id.clone(),
-                        title: entry.title.clone(),
-                        path: path.clone(),
-                        summary,
-                        byte_start: start,
-                        byte_end: end,
-                        summary_match_ranges: summary_ranges,
+                    hits.push(RankedHit {
+                        entry,
+                        start,
+                        end,
                         field: SearchField::Body,
                         score,
-                        scope: entry.scope,
-                        target: entry.target.clone(),
                     });
                     if once_per_item {
                         break;
@@ -617,12 +633,12 @@ impl SearchBackend {
             }
         }
 
-        all_results.sort_by(|a, b| {
+        hits.sort_by(|a, b| {
             b.score
                 .total_cmp(&a.score)
-                .then_with(|| a.object_id.cmp(&b.object_id))
+                .then_with(|| a.entry.object_id.cmp(&b.entry.object_id))
                 .then_with(|| a.field.sort_rank().cmp(&b.field.sort_rank()))
-                .then_with(|| a.byte_start.cmp(&b.byte_start))
+                .then_with(|| a.start.cmp(&b.start))
         });
 
         let query_hash = cursor_hash(query, scope, context, authorization);
@@ -632,26 +648,31 @@ impl SearchBackend {
             // 排序键之后没有结果就是末页；只有查询身份变化时才从头开始。
             if let Ok(parsed) = serde_json::from_str::<SearchCursor>(raw_cursor) {
                 if parsed.query_hash == query_hash {
-                    start_index = all_results
+                    start_index = hits
                         .iter()
-                        .position(|result| is_after_cursor(result, &parsed))
-                        .unwrap_or(all_results.len());
+                        .position(|hit| is_after_cursor(hit, &parsed))
+                        .unwrap_or(hits.len());
                 }
-            } else if let Some(position) = all_results
+            } else if let Some(position) = hits
                 .iter()
-                .position(|result| result.object_id == raw_cursor)
+                .position(|hit| hit.entry.object_id == raw_cursor)
             {
                 // 兼容旧版把 object_id 当游标的调用方。
                 start_index = position + 1;
             }
         }
 
-        let remaining = all_results
+        let has_more = hits.len() - start_index > limit;
+        if start_index == hits.len() {
+            return SearchResultPage::default();
+        }
+        let lookup = PathLookup::build(&self.entries);
+        let items: Vec<_> = hits
             .into_iter()
             .skip(start_index)
-            .collect::<Vec<_>>();
-        let has_more = remaining.len() > limit;
-        let items = remaining.into_iter().take(limit).collect::<Vec<_>>();
+            .take(limit)
+            .map(|hit| hit.into_result(&lookup))
+            .collect();
         let next_cursor = if has_more {
             items.last().and_then(|last| {
                 serde_json::to_string(&SearchCursor {

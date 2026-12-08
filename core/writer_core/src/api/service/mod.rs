@@ -461,7 +461,7 @@ impl WriterCoreApi {
     ) -> Vec<crate::search::SearchResult> {
         self.search_service_page(
             query,
-            scope,
+            scope.into(),
             limit,
             cursor,
             &crate::search::SearchContext::default(),
@@ -472,13 +472,13 @@ impl WriterCoreApi {
     pub(crate) fn search_service_page(
         &self,
         query: &str,
-        scope: crate::search::SearchScope,
+        scope: crate::search::SearchSelection,
         limit: usize,
         cursor: Option<&str>,
         context: &crate::search::SearchContext,
     ) -> crate::search::SearchResultPage {
         let core = self.core_read();
-        core.global_search(query, scope, limit, cursor, context)
+        core.global_search_selected(query, scope, limit, cursor, context)
     }
 
     pub(crate) fn search_service_page_authorized(

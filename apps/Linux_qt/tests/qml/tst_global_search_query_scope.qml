@@ -3,6 +3,7 @@ import QtTest
 import "../../qml" as Sujian
 
 Item {
+    id: fixture
     width: 850
     height: 680
 
@@ -12,7 +13,7 @@ Item {
         signal results_ready(string request_id, string page_json, bool append, string error)
         function search(keyword, scope, limit, cursor, context, append) {
             const id = String(requests.length + 1)
-            requests = requests.concat([{id: id, keyword: keyword, cursor: cursor, append: append}])
+            requests = requests.concat([{id: id, keyword: keyword, scope: scope, cursor: cursor, append: append}])
             return id
         }
     }
@@ -53,6 +54,7 @@ Item {
         function cleanup() {
             overlay.close()
             backend.requests = []
+            fixture.width = 850
         }
 
         function page(title, cursor) {
@@ -137,6 +139,80 @@ Item {
             backend.results_ready("4", page("new result 2", ""), true, "")
             compare(overlay.results.length, 2)
             compare(overlay.results[1].title, "new result 2")
+        }
+
+        function test_switching_filter_restarts_query_and_discards_old_page() {
+            overlay.open({})
+            const query = findField(overlay)
+            tryCompare(query, "activeFocus", true)
+            query.text = "关键词"
+            keyClick(Qt.Key_Return)
+            compare(backend.requests[0].scope, "all")
+            backend.results_ready("1", page("old result", "old cursor"), false, "")
+            overlay.executeSearch(true)
+            compare(backend.requests[1].scope, "all")
+            compare(backend.requests[1].cursor, "old cursor")
+
+            const nodes = findChild(overlay, "searchScope-starmapNode")
+            verify(nodes !== null)
+            mouseClick(nodes)
+            verify(nodes.checked)
+            verify(query.activeFocus)
+            compare(query.text, "关键词")
+            compare(overlay.results.length, 0)
+            compare(overlay.nextCursor, "")
+            compare(backend.requests[2].scope, "starmapNode")
+            compare(backend.requests[2].keyword, "关键词")
+            compare(backend.requests[2].cursor, "")
+            verify(!backend.requests[2].append)
+            backend.results_ready("2", page("late old result", "late cursor"), true, "")
+            compare(overlay.results.length, 0)
+
+            backend.results_ready("3", page("node", "node cursor"), false, "")
+            overlay.executeSearch(true)
+            compare(backend.requests[3].scope, "starmapNode")
+            compare(backend.requests[3].cursor, "node cursor")
+            mouseClick(nodes)
+            verify(nodes.checked)
+            compare(backend.requests.length, 4)
+        }
+
+        function test_filters_are_named_and_keyboard_selectable() {
+            overlay.open({})
+            tryCompare(findField(overlay), "activeFocus", true)
+            const options = [
+                ["all", "全部"], ["starmaps", "星图"], ["starmapNode", "节点"],
+                ["titles", "标题"], ["setting", "设置"], ["chapterBody", "正文"]
+            ]
+            const all = findChild(overlay, "searchScope-all")
+            verify(all.checked)
+            for (const option of options) {
+                const button = findChild(overlay, "searchScope-" + option[0])
+                verify(button !== null)
+                compare(button.text, option[1])
+                button.forceActiveFocus()
+                keyClick(Qt.Key_Space)
+                compare(overlay.selectedScope, option[0])
+                verify(button.checked)
+            }
+            compare(backend.requests.length, 0)
+            keyClick(Qt.Key_Escape)
+            verify(!overlay.visible)
+            overlay.open({})
+            tryCompare(all, "checked", true)
+            compare(overlay.selectedScope, "all")
+        }
+
+        function test_filters_fit_narrow_window() {
+            fixture.width = 320
+            overlay.open({})
+            tryCompare(findField(overlay), "activeFocus", true)
+            for (const key of ["all", "starmaps", "starmapNode", "titles", "setting", "chapterBody"]) {
+                const button = findChild(overlay, "searchScope-" + key)
+                const topLeft = button.mapToItem(overlay, 0, 0)
+                verify(topLeft.x >= 0)
+                verify(topLeft.x + button.width <= overlay.width)
+            }
         }
     }
 }

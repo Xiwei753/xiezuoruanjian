@@ -22,6 +22,15 @@ Item {
 
     property var searchBackendRef: null
     property var context: ({})
+    property string selectedScope: "all"
+    readonly property var searchScopes: [
+        { key: "all", label: qsTr("全部") },
+        { key: "starmaps", label: qsTr("星图") },
+        { key: "starmapNode", label: qsTr("节点") },
+        { key: "titles", label: qsTr("标题") },
+        { key: "setting", label: qsTr("设置") },
+        { key: "chapterBody", label: qsTr("正文") }
+    ]
     property var results: []
     property string nextCursor: ""
     property string pendingRequestId: ""
@@ -38,6 +47,7 @@ Item {
         if (!visible && Window.window)
             previousFocusItem = Window.window.activeFocusItem
         context = ctx || ({})
+        selectedScope = "all"
         message = ""
         results = []
         nextCursor = ""
@@ -81,6 +91,16 @@ Item {
         pendingRequestId = ""
     }
 
+    function selectScope(scope) {
+        if (selectedScope === scope) return
+        selectedScope = scope
+        debounceTimer.stop()
+        message = ""
+        clearResults()
+        if (queryField.text.trim().length > 0)
+            executeSearch(false)
+    }
+
     function executeSearch(append) {
         if (!searchBackendRef) return
         var keyword = queryField.text.trim()
@@ -95,7 +115,7 @@ Item {
         message = ""
         pendingRequestId = searchBackendRef.search(
             keyword,
-            "all",
+            selectedScope,
             40,
             append ? nextCursor : "",
             JSON.stringify(context || ({})),
@@ -219,7 +239,7 @@ Item {
     Rectangle {
         id: panel
         anchors.centerIn: parent
-        width: Math.min(760, Math.max(360, root.width - Kirigami.Units.gridUnit * 4))
+        width: Math.min(760, root.width, Math.max(360, root.width - Kirigami.Units.gridUnit * 4))
         height: Math.min(620, Math.max(320, root.height - Kirigami.Units.gridUnit * 5))
         radius: Kirigami.Units.largeSpacing
         color: Kirigami.Theme.backgroundColor
@@ -280,6 +300,32 @@ Item {
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("关闭搜索（Esc）")
                     onClicked: root.close(true)
+                }
+            }
+
+            ButtonGroup {
+                id: scopeGroup
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Repeater {
+                    model: root.searchScopes
+
+                    Button {
+                        required property var modelData
+                        objectName: "searchScope-" + modelData.key
+                        text: modelData.label
+                        checkable: true
+                        checked: root.selectedScope === modelData.key
+                        ButtonGroup.group: scopeGroup
+                        // Mouse changes the filter without interrupting typing.
+                        // Tab and Space still select filters using the keyboard.
+                        focusPolicy: Qt.TabFocus
+                        onClicked: root.selectScope(modelData.key)
+                    }
                 }
             }
 

@@ -41,11 +41,22 @@ impl super::WriterCore {
         cursor: Option<&str>,
         context: &SearchContext,
     ) -> SearchResultPage {
+        self.global_search_selected(query, scope.into(), limit, cursor, context)
+    }
+
+    pub(crate) fn global_search_selected(
+        &self,
+        query: &str,
+        scope: crate::search::SearchSelection,
+        limit: usize,
+        cursor: Option<&str>,
+        context: &SearchContext,
+    ) -> SearchResultPage {
         let mut service = self
             .search_service
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        service.search_page(query, scope, limit, cursor, context)
+        service.search_page_selected(query, scope, limit, cursor, context)
     }
 
     pub fn global_search_authorized(
