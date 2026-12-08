@@ -13,6 +13,7 @@ Item {
     property int releases: 0
     property int menus: 0
     property string selection: ""
+    property string previewedNode: ""
     property int moveCommits: 0
     property point moveDelta: Qt.point(0, 0)
     property bool editing: false
@@ -30,6 +31,8 @@ Item {
     function hasActiveNodeEdit() { return editing }
     function isInsideNodeEditor(x, y) { return editing && x < 100 && y < 110 }
     function activeScene() { return scene }
+    function hasNodePreview() { return previewedNode !== "" }
+    function dismissNodePreview() { previewedNode = "" }
     function commitNodeEditForOutsideGesture() {
         saveAttempts++
         if (saveAllowed)
@@ -73,6 +76,7 @@ Item {
             return Qt.point(fixture.screenToWorldX(62), fixture.screenToWorldY(73))
         }
         function logInteraction() {}
+        function showNodePreview(id) { fixture.previewedNode = id }
         function selectNode(id) { fixture.selection = "node:" + id }
         function selectEmbed(id) { fixture.selection = "embed:" + id }
         function itemOf() { return {x: 17, y: 34} }
@@ -109,6 +113,7 @@ Item {
             fixture.releases = 0
             fixture.menus = 0
             fixture.selection = ""
+            fixture.previewedNode = ""
             fixture.moveCommits = 0
             fixture.moveDelta = Qt.point(0, 0)
             fixture.editing = false
@@ -121,14 +126,15 @@ Item {
 
         function test_single_click_selects_node_or_embed_data() {
             return [
-                {tag: "node", x: 78, y: 82, selection: "node:source"},
-                {tag: "child map", x: 240, y: 82, selection: "embed:child"}
+                {tag: "node", x: 78, y: 82, selection: "node:source", preview: "source"},
+                {tag: "child map", x: 240, y: 82, selection: "embed:child", preview: ""}
             ]
         }
 
         function test_single_click_selects_node_or_embed(row) {
             mouseClick(fixture, row.x, row.y, Qt.LeftButton)
             tryCompare(fixture, "selection", row.selection)
+            compare(fixture.previewedNode, row.preview)
             compare(fixture.releases, 0)
             compare(fixture.moveCommits, 0)
         }
