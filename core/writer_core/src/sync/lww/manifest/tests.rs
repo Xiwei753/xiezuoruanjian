@@ -112,10 +112,9 @@ fn test_snapshot_local_records_read_only_preserves_device_id() {
     assert_eq!(rec.device_id, "winner-device");
 }
 
-/// #931：known_files 中记录的文件磁盘缺失且无 tombstone → 宽松版不再整体 Err，
-/// 而是收集到 missing_without_delete_fact；严格版保持旧 Err 语义与文案。
+/// 已确认的本地文件未落盘且没有墓碑，预演不能把它当作删除。
 #[test]
-fn test_snapshot_local_records_for_merge_collects_missing_known_file() {
+fn test_snapshot_local_records_read_only_rejects_missing_known_file() {
     use crate::sync::types::{SyncScope, SyncState};
     use tempfile::TempDir;
 
@@ -129,9 +128,6 @@ fn test_snapshot_local_records_for_merge_collects_missing_known_file() {
     state
         .known_files
         .insert("project.json".to_string(), known_hash.clone());
-    state
-        .known_files_updated_at
-        .insert("project.json".to_string(), 1500);
     crate::sync::SyncService::save_sync_state(sync_root, &state).unwrap();
 
     let manifest = crate::sync::types::SyncManifest {
@@ -152,27 +148,6 @@ fn test_snapshot_local_records_for_merge_collects_missing_known_file() {
     )
     .unwrap();
 
-    // 宽松版：不 Err，收集缺失文件并保留恢复所需证据。
-    let snapshot = snapshot_local_records_for_merge(
-        sync_root,
-        SyncScope::Project,
-        "current-device",
-        None,
-        None,
-    )
-    .unwrap();
-    assert!(snapshot.records.is_empty());
-    assert_eq!(snapshot.missing_without_delete_fact.len(), 1);
-    let missing = &snapshot.missing_without_delete_fact[0];
-    assert_eq!(missing.path, "project.json");
-    assert_eq!(missing.known_hash, known_hash);
-    assert_eq!(missing.cause, MissingCause::KnownFile);
-    // 旧 manifest 的真实 LWW 元数据保留，供恢复时复用（不伪造新时间）。
-    let old_rec = missing.manifest_record.as_ref().unwrap();
-    assert_eq!(old_rec.updated_at_ms, 1500);
-    assert_eq!(old_rec.device_id, "winner-device");
-
-    // 严格版：仍返回 Err，且错误文案与旧行为一致。
     let err = snapshot_local_records_read_only(sync_root, SyncScope::Project, "current-device")
         .unwrap_err();
     let msg = format!("{err}");
@@ -182,10 +157,9 @@ fn test_snapshot_local_records_for_merge_collects_missing_known_file() {
     );
 }
 
-/// #931：仅旧 manifest 中 upsert 记录存在、磁盘缺失且无 tombstone →
-/// 宽松版收集为 OldManifestUpsert；严格版保持旧 Err 文案。
+/// 即使旧清单有 upsert 记录，没有落盘内容时也不能推导当前本地版本。
 #[test]
-fn test_snapshot_local_records_for_merge_collects_missing_old_manifest_upsert() {
+fn test_snapshot_local_records_read_only_rejects_missing_old_manifest_upsert() {
     use crate::sync::types::{SyncScope, SyncState};
     use tempfile::TempDir;
 
@@ -215,21 +189,6 @@ fn test_snapshot_local_records_for_merge_collects_missing_old_manifest_upsert() 
     )
     .unwrap();
 
-    let snapshot = snapshot_local_records_for_merge(
-        sync_root,
-        SyncScope::Project,
-        "current-device",
-        None,
-        None,
-    )
-    .unwrap();
-    assert_eq!(snapshot.missing_without_delete_fact.len(), 1);
-    assert_eq!(
-        snapshot.missing_without_delete_fact[0].cause,
-        MissingCause::OldManifestUpsert
-    );
-    assert_eq!(snapshot.records.len(), 0);
-
     let err = snapshot_local_records_read_only(sync_root, SyncScope::Project, "current-device")
         .unwrap_err();
     let msg = format!("{err}");
@@ -239,10 +198,9 @@ fn test_snapshot_local_records_for_merge_collects_missing_old_manifest_upsert() 
     );
 }
 
-/// #931：真实 tombstone 覆盖的缺失文件仍生成 delete record（不进缺失列表），
-/// 宽松版与严格版行为一致。
+/// 有真实墓碑的记录保留原始删除时间与来源设备。
 #[test]
-fn test_snapshot_local_records_for_merge_tombstone_still_produces_delete_record() {
+fn test_snapshot_local_records_read_only_tombstone_produces_delete_record() {
     use crate::sync::types::{SyncScope, SyncState, Tombstone};
     use tempfile::TempDir;
 
@@ -269,25 +227,13 @@ fn test_snapshot_local_records_for_merge_tombstone_still_produces_delete_record(
     });
     crate::sync::SyncService::save_sync_state(sync_root, &state).unwrap();
 
-    let snapshot = snapshot_local_records_for_merge(
-        sync_root,
-        SyncScope::Project,
-        "current-device",
-        None,
-        None,
-    )
-    .unwrap();
-    assert!(snapshot.missing_without_delete_fact.is_empty());
-    let rec = snapshot.records.get("project.json").unwrap();
+    let records =
+        snapshot_local_records_read_only(sync_root, SyncScope::Project, "current-device").unwrap();
+    let rec = records.get("project.json").unwrap();
     assert_eq!(rec.op, "delete");
     // tombstone.deleted_at 是秒，record 用毫秒。
     assert_eq!(rec.deleted_at_ms, Some(3_000_000));
     assert_eq!(rec.device_id, "delete-device");
-
-    // 严格版同样 Ok，不进任何缺失分支。
-    let strict =
-        snapshot_local_records_read_only(sync_root, SyncScope::Project, "current-device").unwrap();
-    assert_eq!(strict.get("project.json").unwrap().op, "delete");
 }
 
 // ── v2 版本化存储（root + 两级索引 + 内容寻址对象）────────────────────────
@@ -1550,9 +1496,11 @@ mod manifest_store {
 
         let loaded = store.load_all().unwrap().unwrap();
         assert!(loaded.files.is_empty());
-        let (root_bytes, reachable) = store.load_reachable().unwrap().unwrap();
-        assert!(!root_bytes.is_empty());
-        assert_eq!(reachable.len(), 1);
+        let published = store.load_publish_files(None).unwrap().unwrap();
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].0, plan.root_rel);
+        let root: ManifestRoot = serde_json::from_slice(published[0].1.as_ref().unwrap()).unwrap();
+        assert!(root.namespaces.is_empty());
     }
 
     #[test]

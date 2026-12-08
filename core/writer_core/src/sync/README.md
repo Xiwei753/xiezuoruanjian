@@ -4,7 +4,7 @@
 
 ## 版本、增量与发布
 
-1. [full_sync](full_sync/mod.rs) 发现目标、规划、传输并汇总结果。[local_mutations.rs](local_mutations.rs) 记录本机已提交的 upsert/delete 及顺序；[sparse_plan.rs](sparse_plan.rs) 与 [manifest_delta.rs](manifest_delta.rs) 缩小传输范围。工作区保存与同步轮次有各自的提交边界。
+1. [full_sync](full_sync/mod.rs) 发现目标、规划、传输并汇总结果。[local_mutations.rs](local_mutations.rs) 记录本机已提交的 upsert/delete 及顺序；[staging/plan.rs](staging/plan.rs) 与 [manifest_delta.rs](manifest_delta.rs) 按本轮事实缩小传输范围。工作区保存与同步轮次有各自的提交边界。
 2. [manifest v2](lww/manifest/store.rs) 在原清单父目录的 `manifest/` 保存 `root.json`、命名空间索引和不可变对象，切换根及退休记录后延迟 GC。旧 `manifest.sync.json` 是读取迁移源；v2 损坏应返回错误。分组自己的清单缺失时可只读筛选旧聚合清单，读取失败不以文件时间代替。
 3. [staging/plan.rs](staging/plan.rs) 从固定 HEAD、已确认基线、未确认 mutation、磁盘与墓碑取得三侧事实。[compare_object](object_compare.rs) 输入均为 `Present(内容摘要)`、`Deleted`、`Absent`。相同内容跳过，双删确认，单方修改传播，双方不同修改或删改保留冲突。稀疏未传输、无权威索引和明确删除须分开。章节 meta 另有已确认业务字段投影，避免本机重建的 revision 等产生假变化。对象摘要与 Git blob OID、章节 SHA-256 有不同用途；设备时钟不决定本轮对象输赢。
 4. [RoundProvider](provider/round.rs) 固定该轮基线，缓存列表和写入覆盖，在 flush 时重核远端前置条件并尽量一次发布。只按真实发布回执结算本地账本。[facade 提交](../facade/sync_ops/commit.rs) 将 staging 计划发布到 live，章节正文与元数据走版本化提交，记录 SyncRemote 证明；不能在失败或取消后推进已确认版本。
@@ -13,6 +13,8 @@
 远端章节的 `updated_at` 只有在来源 `chapter.meta.json` 与收到的正文摘要匹配时才作为正文编辑时间沿用；来源时间无法确认时留空，不使用本机下载或同步提交时刻。[章节版本](../chapter/README.md)
 
 同步按已落盘的本地路径刷新搜索索引（含删除）。有搜索来源落盘时，即使其它对象仍有冲突或同步报告失败，也按当前磁盘内容刷新；仅更新同步清单、冲突材料等内部文件的未成功轮次不触发重建。成功轮次沿用已有刷新行为。
+
+公开动作 `sync.plan.preview` 通过 Core 的只读预演入口生成计划；本地记录投影发现无删除证据的缺失文件时返回错误。实际同步的恢复与发布仍走独立 staging 流程。
 
 ## 同步范围与磁盘映射
 

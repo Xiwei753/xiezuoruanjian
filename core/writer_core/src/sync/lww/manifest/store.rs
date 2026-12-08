@@ -241,19 +241,11 @@ impl ManifestStore {
         }
     }
 
-    // 以下访问器/发布入口留给 generation/transfer/sync_api 接线使用。
-    #[allow(dead_code)]
     pub(crate) fn sync_root(&self) -> &Path {
         &self.sync_root
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn manifest_rel_path(&self) -> &str {
-        &self.manifest_rel_path
-    }
-
     /// v2 存储目录（相对 sync_root），如 `app-meta/sync/manifest`。
-    #[allow(dead_code)]
     pub(crate) fn storage_dir_rel(&self) -> &str {
         &self.storage_dir_rel
     }
@@ -789,29 +781,6 @@ impl ManifestStore {
             .map(ManifestRoot::canonical_sha256)
             .transpose()?;
         ManifestRoot::local(namespaces.clone(), local_previous_root).canonical_bytes()
-    }
-
-    /// 读取当前根与其全部可达文件。
-    ///
-    /// root 不存在 → `Ok(None)`；根/索引/对象缺失或损坏 → `Err`。
-    /// 返回本地根原始字节（本地视图，含 `localPreviousRoot`）与可达路径集合
-    /// （相对 sync_root）。发布字节由 [`Self::load_publish_files`] 按发布视图
-    /// 重新构造。
-    // 发布/GC 接线的只读入口；当前主链路尚未消费。
-    #[allow(dead_code)]
-    pub(crate) fn load_reachable(&self) -> crate::Result<Option<(Vec<u8>, BTreeSet<String>)>> {
-        let Some(root) = self.load_root()? else {
-            return Ok(None);
-        };
-        let root_rel = self.root_rel();
-        let root_bytes = self.read_required_bytes(&root_rel, "root")?;
-        let reachable = self.reachable_with_overrides(
-            &root.namespaces,
-            &BTreeMap::new(),
-            &BTreeSet::new(),
-            true,
-        )?;
-        Ok(Some((root_bytes, reachable)))
     }
 
     /// 读取 GC journal；不存在 → `Ok(None)`，存在但损坏/版本不符 → `Err`。

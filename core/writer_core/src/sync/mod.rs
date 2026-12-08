@@ -63,7 +63,6 @@ pub mod provider;
 pub mod scanner;
 pub mod service;
 /// 稀疏对象计划（旧 lww 合并路径的只读参数，Issue #1066 后不再参与裁决）。
-pub(crate) mod sparse_plan;
 pub mod staging;
 /// 跨 WriterCoreApi 实例串行化同一 sync root 的 state/conflict mutation（Issue #762）。
 pub(crate) mod state_lock;
