@@ -1,0 +1,7 @@
+# 动态手写字体
+
+[SJHW v1 格式](https://github.com/Xiwei753/sujian_handmade/blob/main/tools/compiler/SJHW.md)由手作仓定义。内核从独立 sfnt 定位 `head` 和 `SJHW`，检查表和索引范围，并按 Unicode scalar 惰性读取、缓存字形。平台将实例保留到切换字体，用原生字形的基线和像素字号把 font units 映射到屏幕。
+
+`Glyph::outline_at` 接受原始相对毫秒，返回 Y 向上、支持非零环绕填充的轮廓。它遵循采样和笔间停顿；完成播放后，平台画回原生字体。空缺或无法读取的动态字形直接使用静态排版。模块不改动文档、历史、选区或输入法。
+
+跨仓验收：在手作仓用 `build_font.py --dynamic` 生成含 0、1 的样本后，将路径填入环境变量 `SUJIAN_SJHW_SAMPLE`，执行 `cargo test --locked -p writer_core --test handwriting_interop -- --ignored`。

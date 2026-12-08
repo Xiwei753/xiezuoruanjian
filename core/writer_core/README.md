@@ -15,6 +15,7 @@ WriterCoreApi ──→ WriterCore（根路径、缓存、注入能力）──�
 | --- | --- |
 | [api](src/api/README.md)、[app_service](src/app_service/README.md)、[facade](src/facade/README.md)、[ffi](src/ffi/README.md) | 公共 DTO 与错误、平台会话、内部服务、C 字符串所有权 |
 | [editor](src/editor/README.md)、[history](src/history/README.md)、[platform_interaction](src/platform_interaction/README.md) | 字符串边界、编辑事务、撤销与平台输入协议 |
+| [handwriting_font](src/handwriting_font/README.md) | SJHW 字体索引、按需字形解码和真实笔迹时间采样 |
 | [project](src/project/README.md)、[volume](src/volume/README.md)、[chapter](src/chapter/README.md)、[trash](src/trash/README.md) | 作品树、版本化保存和删除 |
 | [storage](src/storage/README.md)、[sync](src/sync/README.md) | 磁盘格式、写锁、恢复、本地 Git 历史与远端同步 |
 | [starmap](src/starmap/README.md)、[annotations](src/annotations/README.md) | 画布实例、共享本体、路由、标签和持久链接；共享身份见 [object_ref.rs](src/object_ref.rs) |

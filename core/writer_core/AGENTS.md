@@ -23,7 +23,7 @@
 - Android/Qt/Compose/QML 类型；
 - Activity、View、Window、Context；
 - IME 协议、候选框、光标绘制；
-- 字体塑形、像素坐标、帧时钟、动画时间线；
+- 字体塑形、像素坐标、帧时钟、平台动画任务；
 - 平台权限、通知、生命周期和文件选择器；
 - 平台目录猜测、系统密钥库实现、设备环境探测。
 
@@ -34,6 +34,7 @@
 - `api/`：稳定 DTO、错误和服务边界。
 - `facade` / `app_service`：Core 的业务入口与聚合服务。
 - `editor/`：正文事务、revision 和平台无关的编辑/视觉意图。
+- `handwriting_font/`：只读 SJHW 数据与源时间采样；平台负责塑形、实际帧时间和绘制。
 - `project`、`volume`、`chapter`：作品结构和正文持久化。
 - `settings`：设置规则。
 - `sync`：同步协议和状态机。
@@ -52,7 +53,7 @@
 - UTF-8 byte offset、range、revision、session generation 在进入编辑逻辑前验证。
 - Core 决定正文事务是否成功；动画和渲染结果不能影响事务结果。
 - 平台临时状态（IME composing、选区视觉、光标动画）不能写进正文。
-- Core 可以返回平台无关的视觉意图，但不计算像素位置和动画时间线。
+- Core 可以返回平台无关的视觉意图，但不计算像素位置或分配平台动画任务。
 
 ## 数据与同步
 
