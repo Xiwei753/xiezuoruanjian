@@ -325,6 +325,7 @@ pub mod qobject {
             self: Pin<&mut EditorBackend>,
             request_id: u32,
             window_seconds: u32,
+            project_id: QString,
         );
         #[qinvokable]
         fn set_correction_model_path(self: Pin<&mut EditorBackend>, path: QString) -> QString;
@@ -1366,11 +1367,12 @@ impl EditorBackendRust {
         &mut self,
         request_id: u32,
         window_seconds: u32,
+        project_id: String,
         completion: crate::backend::stats_writer::StatsQueryCallback,
     ) {
-        match self
-            .with_app(|app| app.request_writing_status(request_id, window_seconds, completion))
-        {
+        match self.with_app(|app| {
+            app.request_writing_status(request_id, window_seconds, project_id, completion)
+        }) {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
                 self.push_event(EditorEvent::WritingStatusFailed(request_id, message.into()));
@@ -2818,7 +2820,12 @@ impl qobject::EditorBackend {
         self.as_mut().flush_events();
     }
 
-    fn request_writing_status(mut self: Pin<&mut Self>, request_id: u32, window_seconds: u32) {
+    fn request_writing_status(
+        mut self: Pin<&mut Self>,
+        request_id: u32,
+        window_seconds: u32,
+        project_id: qobject::QString,
+    ) {
         let thread = self.as_mut().qt_thread();
         let completion: crate::backend::stats_writer::StatsQueryCallback =
             Box::new(move |request_id, result| {
@@ -2837,9 +2844,12 @@ impl qobject::EditorBackend {
                     log::debug!("[editor] 写作状态回投失败：{error}");
                 }
             });
-        self.as_mut()
-            .rust_mut()
-            .request_writing_status(request_id, window_seconds, completion);
+        self.as_mut().rust_mut().request_writing_status(
+            request_id,
+            window_seconds,
+            String::from(&project_id),
+            completion,
+        );
         self.as_mut().flush_events();
     }
 

@@ -147,6 +147,7 @@ enum StatsWriterMessage {
     QueryWritingStatus {
         request_id: u32,
         window_seconds: u32,
+        project_id: String,
         completion: StatsQueryCallback,
     },
     /// Issue #946：统计页 Explorer 快照（生涯摘要 + 四个时段卡 + 选中时段详情）。
@@ -323,12 +324,13 @@ impl StatsWriterHandle {
                         StatsWriterMessage::QueryWritingStatus {
                             request_id,
                             window_seconds,
+                            project_id,
                             completion,
                         } => {
                             let result = api
                                 .get_current_writing_speed_json(window_seconds)
                                 .and_then(|speed| {
-                                    api.get_today_writing_stats_summary_json()
+                                    api.get_today_project_writing_stats_summary_json(&project_id)
                                         .map(|today| (speed, today))
                                 })
                                 .map(|(speed, today)| {
@@ -429,6 +431,7 @@ impl StatsWriterHandle {
         &self,
         request_id: u32,
         window_seconds: u32,
+        project_id: String,
         completion: StatsQueryCallback,
     ) -> Result<(), String> {
         let Some(sender) = self.sender.as_ref() else {
@@ -438,6 +441,7 @@ impl StatsWriterHandle {
             .send(StatsWriterMessage::QueryWritingStatus {
                 request_id,
                 window_seconds,
+                project_id,
                 completion,
             })
             .map_err(|_| "stats writer worker has exited".to_string())

@@ -134,6 +134,16 @@ pub mod qobject {
         fn get_project_last_chapter(self: &WorkspaceBackend, project_id: QString) -> QString;
 
         #[qinvokable]
+        fn get_project_daily_writing_goal(self: &WorkspaceBackend, project_id: QString) -> i32;
+
+        #[qinvokable]
+        fn save_project_daily_writing_goal(
+            self: Pin<&mut WorkspaceBackend>,
+            project_id: QString,
+            goal: i32,
+        ) -> bool;
+
+        #[qinvokable]
         fn save_chapter_view_state(
             self: Pin<&mut WorkspaceBackend>,
             project_id: QString,
@@ -962,6 +972,24 @@ impl qobject::WorkspaceBackend {
             .get_project_last_chapter(String::from(&project_id).into())
             .into();
         text.into()
+    }
+
+    fn get_project_daily_writing_goal(&self, project_id: qobject::QString) -> i32 {
+        writer_core::app_config::get_project_daily_writing_goal(&String::from(&project_id))
+    }
+
+    fn save_project_daily_writing_goal(
+        self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        goal: i32,
+    ) -> bool {
+        if let Err(error) =
+            writer_core::app_config::save_project_daily_writing_goal(&String::from(&project_id), goal)
+        {
+            log::warn!("[workspace] 保存每日字数目标失败：{error}");
+            return false;
+        }
+        true
     }
 
     fn save_chapter_view_state(

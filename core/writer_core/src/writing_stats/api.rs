@@ -339,21 +339,39 @@ impl StatsApi {
 
     /// 「今天」的写作汇总 —— 今天是哪一天由 **Core 的本地日历口径**决定。
     pub fn get_today_stats_summary(&self) -> Result<Value> {
-        self.ensure_migrated()?;
+        self.get_today_stats_summary_for_project(None)
+    }
+
+    pub(crate) fn get_today_stats_summary_for_project(
+        &self,
+        project_id: Option<&str>,
+    ) -> Result<Value> {
         let today = crate::writing_stats::calendar::local_today_date();
         let range = DateRange {
             start_date: today.clone(),
             end_date: today,
         };
-        self.get_stats_summary(&range)
+        self.get_stats_summary_for_project(&range, project_id)
     }
 
     pub fn get_stats_summary(&self, range: &DateRange) -> Result<Value> {
+        self.get_stats_summary_for_project(range, None)
+    }
+
+    fn get_stats_summary_for_project(
+        &self,
+        range: &DateRange,
+        project_id: Option<&str>,
+    ) -> Result<Value> {
         self.ensure_migrated()?;
-        let events = self.load_global_events_range(&range.start_date, &range.end_date)?;
-        let segments = self
+        let mut events = self.load_global_events_range(&range.start_date, &range.end_date)?;
+        let mut segments = self
             .store
             .load_segments_range(&range.start_date, &range.end_date)?;
+        if let Some(project_id) = project_id {
+            events.retain(|event| event.project_id == project_id);
+            segments.retain(|segment| segment.project_id == project_id);
+        }
         let measured = project_measured_sessions(
             &events,
             &segments,

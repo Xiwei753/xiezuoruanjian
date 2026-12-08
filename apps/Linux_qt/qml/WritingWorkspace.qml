@@ -270,6 +270,9 @@ Rectangle {
         // 外部（SyncPage 全局入口）随后会用 openConflictPath() 给出目标路径。
         root.conflictPath = ""
         root.refreshConflictList()
+        root.todayTypedChars = 0
+        root.pendingStatusRequestId = 0
+        Qt.callLater(root.refreshWritingStatusData)
         // Issue #770 评论 5842877986: 通知外部（main.qml）作品已切到位，
         // 可以消费 pendingConflictPath。用 Qt.callLater 确保本轮属性变更
         // 完全生效后再发，避免外部在绑定尚未更新完时消费 pending。
@@ -336,7 +339,7 @@ Rectangle {
     // ── Issue #829：写作页底部状态栏的数据 ──
     // 全部取自 Core 的写作统计，不在端侧自己算，也不用章节字数顶替：
     //   左段 = Core 当前写作速度的 charsPerMinute（底栏折算为字/时）；
-    //   中段 = 今日纯输入字数 summary.totalHumanTypedChars。
+    //   中段 = 当前作品的今日纯输入字数 summary.totalHumanTypedChars。
     // 统计按 Core 的 writing event 落盘，所以只在打开 / 切章 / 定时器到点时重拉，
     // 不做逐键刷新——每敲一个字去查一次只会拿到同一个值。
     property int latestCharsPerMinute: 0
@@ -374,13 +377,14 @@ Rectangle {
 
     function refreshWritingStatusData() {
         var be = root.editorBackendRef
-        if (!be) return
+        if (!be || !root.workspaceProjectId) return
         root.statusRequestSerial += 1
         root.pendingStatusRequestId = root.statusRequestSerial
         // 只入队，不在 UI 线程等 result；worker 直接读 Core 已落盘统计生成
         // 「实时速度 + 今日汇总」，不等待前台时间切片积压，也不把旧 pending
         // proof map 当即时数据源（Issue #1075）。
-        be.request_writing_status(root.statusRequestSerial, root.statusSpeedWindowSeconds)
+        be.request_writing_status(root.statusRequestSerial, root.statusSpeedWindowSeconds,
+                                  root.workspaceProjectId)
     }
 
     Connections {
@@ -1264,6 +1268,8 @@ Rectangle {
                     dt: root.dt
                     charsPerMinute: root.latestCharsPerMinute
                     progressCurrent: root.todayTypedChars
+                    projectId: root.workspaceProjectId
+                    workspaceBackendRef: root.workspaceBackendRef
                     clockText: root.clockText
                     chapterWordCount: editorController.chapterWordCount
                     chapterOpen: editorController.chapterId !== ""

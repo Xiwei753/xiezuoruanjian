@@ -600,6 +600,19 @@ impl WriterCoreApi {
         Self::json_string(&value)
     }
 
+    /// 今日写作进度按作品汇总，统计口径及结构与全局汇总相同。
+    pub fn get_today_project_writing_stats_summary_json(
+        &self,
+        project_id: &str,
+    ) -> ApiResult<String> {
+        let value = self
+            .core_write()
+            .get_stats_api()
+            .get_today_stats_summary_for_project(Some(project_id))
+            .map_err(Into::<WriterError>::into)?;
+        Self::json_string(&value)
+    }
+
     pub fn get_writing_stats_summary_json(
         &self,
         start_date: &str,

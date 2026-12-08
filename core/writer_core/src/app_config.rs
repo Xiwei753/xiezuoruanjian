@@ -72,6 +72,9 @@ pub struct AppConfig {
     /// 每部作品下每个章节的光标/滚动位置；第二层键为稳定章节 ID。
     #[serde(default)]
     pub chapter_view_by_project: HashMap<String, HashMap<String, ChapterViewState>>,
+    /// 作品每日字数目标，仅本机偏好，不写入作品或参与同步。
+    #[serde(default)]
+    pub daily_writing_goal_by_project: HashMap<String, i32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -120,6 +123,42 @@ pub fn save_app_config(config: &AppConfig) -> Result<(), String> {
     Err("No default ConfigStore configured".to_string())
 }
 
+fn update_app_config(update: impl FnOnce(&mut AppConfig)) -> Result<(), String> {
+    with_default_store(|store| {
+        let mut config = match store.load()? {
+            Some(bytes) => serde_json::from_slice(&bytes).map_err(|err| err.to_string())?,
+            None => AppConfig::default(),
+        };
+        update(&mut config);
+        let bytes = serde_json::to_vec_pretty(&config).map_err(|err| err.to_string())?;
+        store.save(&bytes)
+    })
+    .unwrap_or_else(|| Err("No default ConfigStore configured".to_string()))
+}
+
+const DEFAULT_DAILY_WRITING_GOAL: i32 = 2_000;
+const DAILY_WRITING_GOAL_RANGE: std::ops::RangeInclusive<i32> = 1..=999_999;
+
+pub fn get_project_daily_writing_goal(project_id: &str) -> i32 {
+    load_app_config()
+        .daily_writing_goal_by_project
+        .get(project_id)
+        .copied()
+        .filter(|goal| DAILY_WRITING_GOAL_RANGE.contains(goal))
+        .unwrap_or(DEFAULT_DAILY_WRITING_GOAL)
+}
+
+pub fn save_project_daily_writing_goal(project_id: &str, goal: i32) -> Result<(), String> {
+    if project_id.trim().is_empty() || !DAILY_WRITING_GOAL_RANGE.contains(&goal) {
+        return Err("无效的作品 ID 或每日字数目标".to_string());
+    }
+    update_app_config(|config| {
+        config
+            .daily_writing_goal_by_project
+            .insert(project_id.to_owned(), goal);
+    })
+}
+
 pub fn save_last_navigation_state(
     route: &str,
     project_id: Option<&str>,
@@ -127,17 +166,17 @@ pub fn save_last_navigation_state(
     chapter_id: Option<&str>,
     starmap_id: Option<&str>,
 ) -> Result<(), String> {
-    let mut config = load_app_config();
-    config.last_route = if route.is_empty() {
-        None
-    } else {
-        Some(route.to_string())
-    };
-    config.last_project_id = project_id.map(|s| s.to_string());
-    config.last_volume_id = volume_id.map(|s| s.to_string());
-    config.last_chapter_id = chapter_id.map(|s| s.to_string());
-    config.last_starmap_id = starmap_id.map(|s| s.to_string());
-    save_app_config(&config)
+    update_app_config(|config| {
+        config.last_route = if route.is_empty() {
+            None
+        } else {
+            Some(route.to_string())
+        };
+        config.last_project_id = project_id.map(|s| s.to_string());
+        config.last_volume_id = volume_id.map(|s| s.to_string());
+        config.last_chapter_id = chapter_id.map(|s| s.to_string());
+        config.last_starmap_id = starmap_id.map(|s| s.to_string());
+    })
 }
 
 pub fn get_last_navigation_state() -> NavigationState {
@@ -152,13 +191,13 @@ pub fn get_last_navigation_state() -> NavigationState {
 }
 
 pub fn clear_last_navigation_state() -> Result<(), String> {
-    let mut config = load_app_config();
-    config.last_route = None;
-    config.last_project_id = None;
-    config.last_volume_id = None;
-    config.last_chapter_id = None;
-    config.last_starmap_id = None;
-    save_app_config(&config)
+    update_app_config(|config| {
+        config.last_route = None;
+        config.last_project_id = None;
+        config.last_volume_id = None;
+        config.last_chapter_id = None;
+        config.last_starmap_id = None;
+    })
 }
 
 /// 记录某部作品上次打开的章节（Issue #1047）。
@@ -173,15 +212,15 @@ pub fn save_project_last_chapter(
     if project_id.is_empty() || chapter_id.is_empty() {
         return Err("project_id/chapter_id 不能为空".to_string());
     }
-    let mut config = load_app_config();
-    config.last_chapter_by_project.insert(
-        project_id.to_string(),
-        LastOpenedChapter {
-            volume_id: volume_id.to_string(),
-            chapter_id: chapter_id.to_string(),
-        },
-    );
-    save_app_config(&config)
+    update_app_config(|config| {
+        config.last_chapter_by_project.insert(
+            project_id.to_string(),
+            LastOpenedChapter {
+                volume_id: volume_id.to_string(),
+                chapter_id: chapter_id.to_string(),
+            },
+        );
+    })
 }
 
 /// 读取某部作品上次打开的章节；没有记录时返回 `None`。
@@ -215,13 +254,13 @@ pub fn save_chapter_view_state(
             0.0
         },
     };
-    let mut config = load_app_config();
-    config
-        .chapter_view_by_project
-        .entry(project_id.to_string())
-        .or_default()
-        .insert(chapter_id.to_string(), sanitized);
-    save_app_config(&config)
+    update_app_config(|config| {
+        config
+            .chapter_view_by_project
+            .entry(project_id.to_string())
+            .or_default()
+            .insert(chapter_id.to_string(), sanitized);
+    })
 }
 
 /// 读取某章节的阅读视口；没有记录时返回 `None`（调用方回到顶部）。
@@ -239,13 +278,13 @@ pub fn get_chapter_view_state(project_id: &str, chapter_id: &str) -> Option<Chap
 /// 持久化上次打开的工作区（数据根）路径，供下次启动自动恢复。
 /// 空字符串视为无路径，存为 None。
 pub fn save_last_workspace_path(path: &str) -> Result<(), String> {
-    let mut config = load_app_config();
-    config.last_workspace_path = if path.is_empty() {
-        None
-    } else {
-        Some(path.to_string())
-    };
-    save_app_config(&config)
+    update_app_config(|config| {
+        config.last_workspace_path = if path.is_empty() {
+            None
+        } else {
+            Some(path.to_string())
+        };
+    })
 }
 
 /// 读取上次打开的工作区（数据根）路径。返回 None 表示无可恢复路径。
@@ -255,9 +294,9 @@ pub fn get_last_workspace_path() -> Option<String> {
 
 /// 清除持久化的上次工作区路径。显式关闭工作区时调用，避免下次启动自动恢复。
 pub fn clear_last_workspace_path() -> Result<(), String> {
-    let mut config = load_app_config();
-    config.last_workspace_path = None;
-    save_app_config(&config)
+    update_app_config(|config| {
+        config.last_workspace_path = None;
+    })
 }
 
 #[cfg(test)]
@@ -594,4 +633,29 @@ mod tests {
             assert_eq!(loaded.last_route, Some("editor".to_string()));
         });
     }
+    #[test]
+    fn project_daily_goals_are_independent_and_preserve_other_preferences() {
+        let _lock = global_store_lock().lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = FileConfigStore::new(dir.path().to_path_buf());
+        store.save(br#"{"lastRoute":"editor"}"#).unwrap();
+        set_default_config_store(Box::new(store));
+
+        assert_eq!(get_project_daily_writing_goal("a"), 2000);
+        save_project_daily_writing_goal("a", 3500).unwrap();
+        assert_eq!(get_last_navigation_state().route.as_deref(), Some("editor"));
+        clear_last_navigation_state().unwrap();
+        assert_eq!(get_project_daily_writing_goal("b"), 2000);
+        save_project_daily_writing_goal("b", 1200).unwrap();
+        assert!(save_project_daily_writing_goal("", 1).is_err());
+        assert!(save_project_daily_writing_goal("a", 0).is_err());
+        assert!(save_project_daily_writing_goal("b", 1_000_000).is_err());
+
+        set_default_config_store(Box::new(FileConfigStore::new(dir.path().to_path_buf())));
+        assert_eq!(get_project_daily_writing_goal("a"), 3500);
+        assert_eq!(get_project_daily_writing_goal("b"), 1200);
+        assert_eq!(get_project_daily_writing_goal("c"), 2000);
+        assert_eq!(get_last_navigation_state().route, None);
+    }
+
 }

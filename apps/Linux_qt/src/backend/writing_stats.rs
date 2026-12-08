@@ -404,12 +404,13 @@ impl AppBackend {
         &self,
         request_id: u32,
         window_seconds: u32,
+        project_id: String,
         completion: crate::backend::stats_writer::StatsQueryCallback,
     ) -> Result<(), String> {
         let Some(writer) = self.stats_writer.as_ref() else {
             return Err("stats writer is not available".to_string());
         };
-        writer.query_writing_status(request_id, window_seconds, completion)
+        writer.query_writing_status(request_id, window_seconds, project_id, completion)
     }
 
     /// Issue #946：异步请求统计页 Explorer 快照。

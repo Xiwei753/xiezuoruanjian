@@ -1062,6 +1062,40 @@ fn test_today_summary_matches_local_calendar_day() {
     assert_eq!(summary["range"]["startDate"], today.as_str());
 }
 
+#[test]
+fn test_today_summary_for_project_excludes_other_books_and_prior_days() {
+    let temp_dir = tempdir().unwrap();
+    let api = StatsApi::new(temp_dir.path());
+    let now = chrono::Utc::now().timestamp_millis();
+    let today = crate::writing_stats::calendar::local_today_date();
+    let yesterday = chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d")
+        .unwrap()
+        .pred_opt()
+        .unwrap()
+        .to_string();
+
+    for (project_id, date, chars, timestamp) in [
+        ("a", today.as_str(), 27, now),
+        ("b", today.as_str(), 12, now - 1),
+        ("a", yesterday.as_str(), 150, now - 86_400_000),
+    ] {
+        let mut event = speed_test_event(timestamp, chars);
+        event.project_id = project_id.into();
+        event.local_date = date.into();
+        api.record_event(event).unwrap();
+    }
+
+    let today_typed = |project: Option<&str>| {
+        api.get_today_stats_summary_for_project(project).unwrap()["totalHumanTypedChars"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(today_typed(Some("a")), 27);
+    assert_eq!(today_typed(Some("b")), 12);
+    assert_eq!(today_typed(Some("other")), 0);
+    assert_eq!(today_typed(None), 39);
+}
+
 // ---------------------------------------------------------------------------
 // per_project / per_chapter 活跃时间独立计算
 // ---------------------------------------------------------------------------

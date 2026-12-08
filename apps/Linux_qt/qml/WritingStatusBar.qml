@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // 层级：Linux_qt UI 层（QML UI 组件）
-// 职责：正文列底部一条只读状态带，三段布局
+// 职责：正文列底部一条状态带，三段布局
 //   左：写作速度「5,160 字/时」   中：写作进度   右：时间 + 本章字数
 //
 // 手稿基准（docs/ui/reference/widescreen/宽屏全打开.png、左右缩回.png）：
@@ -11,9 +11,7 @@
 //   章节树、右侧工具面板、最右工具 rail 都不参与这条带子。
 //   硬约束 6：这一行只放状态信息（速度 / 进度 / 时间 / 本章字数），不承担任何页面导航。
 //
-// 边界：本组件是纯展示件，不查后端、不持有业务状态。
-// 所有数值由 WritingWorkspace 注入（那边才是持有 Core 数据的地方），
-// 避免状态栏自己再维护一份字数/进度缓存。
+// 统计由 WritingWorkspace 提供。每日目标按当前作品从工作区后端读写。
 //
 // Issue #900：颜色 / 间距 / 字体走 Kirigami.Theme / Kirigami.Units / 系统字体，
 // AppText 换成 Label。属性签名与注入数据全部保持不变。
@@ -40,12 +38,24 @@ Rectangle {
     // 进度分子：Core「今日」汇总里的纯输入字数（getTodayWritingStatsSummaryObject）。
     // 「今天是哪一天」由 Core 的本地日历口径决定，端侧不拼日期。
     property int progressCurrent: 0
-    // 进度分母：手稿上的「/ 2,000」。
-    // Issue #829 备注：Core 目前没有任何目标字数字段（settings 里只有
-    // desktop_sidebar_width / desktop_editor_width 这类布局项），所以这里
-    // 用一个显式常量占位。等 Core 加了目标字数设置项，把这个默认值换掉、
-    // 由 WritingWorkspace 改成读 Core，不要在端侧另造一套目标状态。
+    property string projectId: ""
+    property var workspaceBackendRef: null
     property int progressTarget: 2000
+
+    function reloadGoal() {
+        root.progressTarget = root.workspaceBackendRef && root.projectId.length > 0
+            ? root.workspaceBackendRef.get_project_daily_writing_goal(root.projectId)
+            : 2000
+    }
+
+    onProjectIdChanged: {
+        goalDialog.close()
+        reloadGoal()
+    }
+    onWorkspaceBackendRefChanged: {
+        goalDialog.close()
+        reloadGoal()
+    }
     // 右段：HH:mm。WritingWorkspace 每分钟推一次，不在本组件里起定时器。
     property string clockText: ""
     // 右段：本章字数，由 Core 的 word_count 计算后经 WritingWorkspace 注入。
@@ -94,11 +104,19 @@ Rectangle {
         Item { Layout.fillWidth: true }
 
         // ── 中：写作进度 ──
-        Label {
-            // 手稿写的是「434/2,000」，斜杠两侧都不留空格。
-            text: root.progressCurrent + "/" + root.progressTarget.toLocaleString(Qt.locale(), "f", 0)
-            color: Kirigami.Theme.disabledTextColor
+        ToolButton {
+            objectName: "editDailyWritingGoal"
+            visible: root.projectId.length > 0
+            enabled: root.workspaceBackendRef !== null
+            text: root.progressCurrent.toLocaleString(Qt.locale(), "f", 0)
+                + "/" + root.progressTarget.toLocaleString(Qt.locale(), "f", 0)
+            Accessible.name: qsTr("今日写作进度 %1，编辑本作品每日目标").arg(text)
+            ToolTip.text: qsTr("编辑本作品每日目标")
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
             Layout.alignment: Qt.AlignVCenter
+            Layout.fillHeight: true
+            onClicked: goalDialog.editGoal()
         }
 
         Item { Layout.fillWidth: true }
@@ -121,4 +139,84 @@ Rectangle {
             }
         }
     }
+
+    Dialog {
+        id: goalDialog
+        objectName: "dailyWritingGoalDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent ? parent.width : 360, 360)
+        modal: true
+        title: qsTr("每日写作目标")
+
+        property string editingProjectId: ""
+        property string saveError: ""
+
+        function editGoal() {
+            editingProjectId = root.projectId
+            saveError = ""
+            goalInput.text = String(root.progressTarget)
+            open()
+        }
+
+        function saveGoal() {
+            if (!goalInput.acceptableInput || !editingProjectId
+                || editingProjectId !== root.projectId || !root.workspaceBackendRef)
+                return
+            if (!root.workspaceBackendRef.save_project_daily_writing_goal(
+                    editingProjectId, Number(goalInput.text))) {
+                saveError = qsTr("保存每日目标失败，请重试。")
+                return
+            }
+            root.reloadGoal()
+            accept()
+        }
+
+        onOpened: {
+            goalInput.forceActiveFocus()
+            goalInput.selectAll()
+        }
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+            Label {
+                text: qsTr("本作品每日目标（字）")
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+            }
+            TextField {
+                id: goalInput
+                objectName: "dailyWritingGoalInput"
+                Accessible.name: qsTr("本作品每日目标（字）")
+                Layout.fillWidth: true
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: RegularExpressionValidator { regularExpression: /[1-9][0-9]{0,5}/ }
+                onAccepted: goalDialog.saveGoal()
+            }
+            Label {
+                objectName: "dailyWritingGoalSaveError"
+                text: goalDialog.saveError
+                visible: text.length > 0
+                color: Kirigami.Theme.negativeTextColor
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+            }
+        }
+
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("取消")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                objectName: "dailyWritingGoalSave"
+                text: qsTr("保存")
+                highlighted: true
+                enabled: goalInput.acceptableInput
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: goalDialog.saveGoal()
+            }
+        }
+    }
+
 }
