@@ -423,11 +423,12 @@ Dialog {
 
     Dialog {
         id: exportDialog
+        objectName: "proofExportDialog"
         onClosed: exportArea.clear()
         title: qsTr("证明包（包含历史正文，请确认后再分享）")
         modal: true
-        width: 680
-        height: 520
+        width: Math.min(680, root.width)
+        height: Math.min(520, root.height)
         anchors.centerIn: parent
         contentItem: ColumnLayout {
             ScrollView {
