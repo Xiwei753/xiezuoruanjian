@@ -44,6 +44,7 @@ Item {
             backend.goals = ({})
             backend.saves = 0
             backend.saveAllowed = true
+            statusBar.sessionCharsPerHour = null
             statusBar.projectId = ""
             statusBar.projectId = "book-a"
             dialog = findChild(statusBar, "dailyWritingGoalDialog")
@@ -55,6 +56,17 @@ Item {
         function editGoal() {
             mouseClick(findChild(statusBar, "editDailyWritingGoal"))
             tryCompare(dialog, "opened", true)
+        }
+
+        function test_shows_session_average_without_changing_it_on_project_switch() {
+            let label = findChild(statusBar, "writingSessionAveragePace")
+            compare(label.text, "本次平均 —")
+            statusBar.sessionCharsPerHour = 1534.6
+            compare(label.text, "本次平均 " + Number(1535).toLocaleString(Qt.locale(), "f", 0) + " 字/时")
+            statusBar.projectId = "book-b"
+            compare(label.text, "本次平均 " + Number(1535).toLocaleString(Qt.locale(), "f", 0) + " 字/时")
+            statusBar.sessionCharsPerHour = 0
+            compare(label.text, "本次平均 0 字/时")
         }
 
         function test_saves_goals_by_project_only_on_confirmation() {

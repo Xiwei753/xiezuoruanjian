@@ -324,7 +324,6 @@ pub mod qobject {
         fn request_writing_status(
             self: Pin<&mut EditorBackend>,
             request_id: u32,
-            window_seconds: u32,
             project_id: QString,
         );
         #[qinvokable]
@@ -1366,12 +1365,11 @@ impl EditorBackendRust {
     fn request_writing_status(
         &mut self,
         request_id: u32,
-        window_seconds: u32,
         project_id: String,
         completion: crate::backend::stats_writer::StatsQueryCallback,
     ) {
         match self.with_app(|app| {
-            app.request_writing_status(request_id, window_seconds, project_id, completion)
+            app.request_writing_status(request_id, project_id, completion)
         }) {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
@@ -2823,7 +2821,6 @@ impl qobject::EditorBackend {
     fn request_writing_status(
         mut self: Pin<&mut Self>,
         request_id: u32,
-        window_seconds: u32,
         project_id: qobject::QString,
     ) {
         let thread = self.as_mut().qt_thread();
@@ -2846,7 +2843,6 @@ impl qobject::EditorBackend {
             });
         self.as_mut().rust_mut().request_writing_status(
             request_id,
-            window_seconds,
             String::from(&project_id),
             completion,
         );

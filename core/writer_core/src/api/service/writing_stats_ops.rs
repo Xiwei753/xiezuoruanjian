@@ -692,6 +692,21 @@ impl WriterCoreApi {
         })
     }
 
+    pub fn get_writing_session_pace_json(&self, launched_at_ms: i64) -> ApiResult<String> {
+        let pace = self
+            .core_write()
+            .get_stats_api()
+            .get_session_pace_at(launched_at_ms, chrono::Utc::now().timestamp_millis())
+            .map_err(Into::<WriterError>::into)?;
+        Self::json_string(&pace)
+    }
+
+    pub fn checkpoint_writing_session_pace(&self, launched_at_ms: i64) -> ApiResult<()> {
+        self.core_write().get_stats_api()
+            .checkpoint_elapsed_pace(launched_at_ms, chrono::Utc::now().timestamp_millis())
+            .map_err(Into::<WriterError>::into)
+    }
+
     pub fn get_current_writing_speed_json(&self, window_seconds: u32) -> ApiResult<String> {
         let value = self.get_current_writing_speed(window_seconds)?;
         Self::json_string(&value)
@@ -819,10 +834,20 @@ impl WriterCoreApi {
         custom_start: Option<&str>,
         custom_end: Option<&str>,
     ) -> ApiResult<crate::api::types::WritingStatsExplorerDto> {
+        self.writing_stats_explorer(preset, custom_start, custom_end, false)
+    }
+
+    fn writing_stats_explorer(
+        &self,
+        preset: &str,
+        custom_start: Option<&str>,
+        custom_end: Option<&str>,
+        elapsed_pace: bool,
+    ) -> ApiResult<crate::api::types::WritingStatsExplorerDto> {
         let (mut snapshot, history) = self
             .core_read()
             .get_stats_api()
-            .get_explorer_snapshot_with_history(preset, custom_start, custom_end)
+            .get_explorer_snapshot_with_history(preset, custom_start, custom_end, elapsed_pace)
             .map_err(Into::<WriterError>::into)?;
         let range = &snapshot.selected.range;
         snapshot.contributions = Some(self.contribution_stats(
@@ -846,6 +871,16 @@ impl WriterCoreApi {
         custom_end: Option<&str>,
     ) -> ApiResult<String> {
         let snapshot = self.get_writing_stats_explorer(preset, custom_start, custom_end)?;
+        Self::json_string(&snapshot)
+    }
+
+    pub fn get_elapsed_writing_stats_explorer_json(
+        &self,
+        preset: &str,
+        custom_start: Option<&str>,
+        custom_end: Option<&str>,
+    ) -> ApiResult<String> {
+        let snapshot = self.writing_stats_explorer(preset, custom_start, custom_end, true)?;
         Self::json_string(&snapshot)
     }
 

@@ -399,18 +399,17 @@ impl AppBackend {
     /// Issue #935：异步请求「实时速度 + 今日汇总」。
     ///
     /// 与 [`Self::request_writing_stats_dashboard`] 同一队列口径；worker 返回
-    /// `{"currentSpeed": {...}, "today": {...}}` 的组合快照。
+    /// `{"sessionPace": {...}, "today": {...}}` 的组合快照。
     pub(crate) fn request_writing_status(
         &self,
         request_id: u32,
-        window_seconds: u32,
         project_id: String,
         completion: crate::backend::stats_writer::StatsQueryCallback,
     ) -> Result<(), String> {
         let Some(writer) = self.stats_writer.as_ref() else {
             return Err("stats writer is not available".to_string());
         };
-        writer.query_writing_status(request_id, window_seconds, project_id, completion)
+        writer.query_writing_status(request_id, project_id, completion)
     }
 
     /// Issue #946：异步请求统计页 Explorer 快照。

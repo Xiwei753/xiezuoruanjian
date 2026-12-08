@@ -332,17 +332,13 @@ Rectangle {
         })
     }
 
-    // Issue #829：Core 的当前写作速度以「最近一分钟写了多少字」为计算口径，
-    // 查询窗口仍为 60 秒；底栏展示时再折算为字/时。
-    readonly property int statusSpeedWindowSeconds: 60
-
     // ── Issue #829：写作页底部状态栏的数据 ──
     // 全部取自 Core 的写作统计，不在端侧自己算，也不用章节字数顶替：
-    //   左段 = Core 当前写作速度的 charsPerMinute（底栏折算为字/时）；
+    //   左段 = 应用会话平均速度，跨作品且包含停笔时间；
     //   中段 = 当前作品的今日纯输入字数 summary.totalHumanTypedChars。
     // 统计按 Core 的 writing event 落盘，所以只在打开 / 切章 / 定时器到点时重拉，
     // 不做逐键刷新——每敲一个字去查一次只会拿到同一个值。
-    property int latestCharsPerMinute: 0
+    property var sessionCharsPerHour: null
     property int todayTypedChars: 0
     // 右段：HH:mm。定时器只做格式化，不碰任何业务状态。
     property string clockText: ""
@@ -367,8 +363,6 @@ Rectangle {
     // Issue #935：同样改为异步请求——计算在 stats worker 串行队列里完成，
     // 结果经 editorBackendRef 的 writing_status_ready / writing_status_failed
     // 信号发回，requestId 过滤迟到结果；UI 线程不再同步扫描事件文件。
-    // 左段用 Core 当前写作速度（窗口 60 秒），不用速度曲线的最后一个桶——
-    // 曲线桶只生成到最后一个输入事件，停笔后会一直挂着停笔前的非零值。
     // 中段用 Core 的「今日」汇总，不自己拼「今天是哪一天」：日历日语义
     // 只留在 Core 一处，端侧再拼一份本地日期会在凌晨提前清零。
     // 查询失败保持上一次的值，不清零——Core 拿不到不是"今天写了 0 字"。
@@ -381,10 +375,9 @@ Rectangle {
         root.statusRequestSerial += 1
         root.pendingStatusRequestId = root.statusRequestSerial
         // 只入队，不在 UI 线程等 result；worker 直接读 Core 已落盘统计生成
-        // 「实时速度 + 今日汇总」，不等待前台时间切片积压，也不把旧 pending
+        // 「会话平均 + 今日汇总」，不等待前台时间切片积压，也不把旧 pending
         // proof map 当即时数据源（Issue #1075）。
-        be.request_writing_status(root.statusRequestSerial, root.statusSpeedWindowSeconds,
-                                  root.workspaceProjectId)
+        be.request_writing_status(root.statusRequestSerial, root.workspaceProjectId)
     }
 
     Connections {
@@ -398,8 +391,8 @@ Rectangle {
             } catch (e) {
                 status = null
             }
-            if (status && status.currentSpeed && status.currentSpeed.charsPerMinute !== undefined) {
-                root.latestCharsPerMinute = Math.round(status.currentSpeed.charsPerMinute)
+            if (status && status.sessionPace !== undefined) {
+                root.sessionCharsPerHour = status.sessionPace ? (status.sessionPace.charsPerHour ?? null) : null
             }
             if (status && status.today && status.today.totalHumanTypedChars !== undefined) {
                 root.todayTypedChars = status.today.totalHumanTypedChars
@@ -1266,7 +1259,7 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: implicitHeight
                     dt: root.dt
-                    charsPerMinute: root.latestCharsPerMinute
+                    sessionCharsPerHour: root.sessionCharsPerHour
                     progressCurrent: root.todayTypedChars
                     projectId: root.workspaceProjectId
                     workspaceBackendRef: root.workspaceBackendRef

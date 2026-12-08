@@ -2055,6 +2055,7 @@ impl StatsStore {
         let mut events = self.load_events_from_utc_partitions(
             start.pred_opt().unwrap_or(start),
             end.succ_opt().unwrap_or(end),
+            None,
         )?;
         events.retain(|event| {
             let date = event.business_date();
@@ -2069,13 +2070,22 @@ impl StatsStore {
         start_ms: i64,
         end_ms: i64,
     ) -> Result<Vec<WritingInputEvent>> {
+        self.load_events_in_window_for_origin(start_ms, end_ms, None)
+    }
+
+    pub(crate) fn load_events_in_window_for_origin(
+        &self,
+        start_ms: i64,
+        end_ms: i64,
+        origin: Option<&str>,
+    ) -> Result<Vec<WritingInputEvent>> {
         let start_date = chrono::DateTime::from_timestamp_millis(start_ms)
             .ok_or_else(|| crate::Error::Other("Invalid timestamp".to_string()))?
             .date_naive();
         let end_date = chrono::DateTime::from_timestamp_millis(end_ms)
             .ok_or_else(|| crate::Error::Other("Invalid timestamp".to_string()))?
             .date_naive();
-        let mut events = self.load_events_from_utc_partitions(start_date, end_date)?;
+        let mut events = self.load_events_from_utc_partitions(start_date, end_date, origin)?;
         events.retain(|event| event.timestamp_ms >= start_ms && event.timestamp_ms <= end_ms);
         events.sort_by_key(|event| event.timestamp_ms);
         Ok(events)
@@ -2085,13 +2095,15 @@ impl StatsStore {
         &self,
         start: NaiveDate,
         end: NaiveDate,
+        origin: Option<&str>,
     ) -> Result<Vec<WritingInputEvent>> {
         let files = self
             .list_event_files()?
             .into_iter()
             .filter(|file| {
-                NaiveDate::parse_from_str(&file.date, "%Y-%m-%d")
-                    .is_ok_and(|date| date >= start && date <= end)
+                origin.is_none_or(|origin| file.origin == origin)
+                    && NaiveDate::parse_from_str(&file.date, "%Y-%m-%d")
+                        .is_ok_and(|date| date >= start && date <= end)
             })
             .collect();
         self.load_merged_files(files)

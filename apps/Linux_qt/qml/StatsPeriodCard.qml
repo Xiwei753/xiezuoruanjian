@@ -95,7 +95,7 @@ Kirigami.ShadowedRectangle {
     // Issue #1032：实测速度的分子只包含真实计时覆盖的输入，必须同时展示
     // 「计时覆盖 A / B 字」和实际计时，避免把全期总字数误认为速度分子。
     function coverageText() {
-        return qsTr("计时覆盖 %1 / %2 字 · 实际计时 %3")
+        return qsTr("计时覆盖 %1 / %2 字 · 会话用时 %3")
             .arg(root.formatNum(root.val(root.periodSummary, "timedHumanTypedChars")))
             .arg(root.formatNum(root.val(root.periodSummary, "totalHumanTypedChars")))
             .arg(root.formatMeasuredDuration(root.val(root.periodSummary, "measuredWritingSeconds")))
@@ -171,7 +171,7 @@ Kirigami.ShadowedRectangle {
         Kirigami.Heading {
             level: 3
             Layout.fillWidth: true
-            text: qsTr("实测 %1 字/时").arg(root.formatAveragePerHour(root.val(root.periodSummary, "averageCharsPerHour")))
+            text: qsTr("平均 %1 字/时").arg(root.formatAveragePerHour(root.val(root.periodSummary, "averageCharsPerHour")))
             color: Kirigami.Theme.textColor
             font.pointSize: -1
             font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.1)
@@ -201,7 +201,7 @@ Kirigami.ShadowedRectangle {
         Label {
             Layout.fillWidth: true
             visible: root.hasUncoveredHistory()
-            text: qsTr("历史输入未纳入实测计时，不计入实测速度")
+            text: qsTr("平均时速仅计入本机已记录会话内的输入")
             color: Kirigami.Theme.disabledTextColor
             font: Kirigami.Theme.smallFont
             elide: Text.ElideRight

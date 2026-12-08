@@ -4,7 +4,7 @@
 //
 // 层级：Linux_qt UI 层（QML UI 组件）
 // 职责：正文列底部一条状态带，三段布局
-//   左：写作速度「5,160 字/时」   中：写作进度   右：时间 + 本章字数
+//   左：本次平均「5,160 字/时」   中：写作进度   右：时间 + 本章字数
 //
 // 手稿基准（docs/ui/reference/widescreen/宽屏全打开.png、左右缩回.png）：
 //   底部一行横贯「章节树右缘 ~ 工具面板左缘」，也就是只属于 Editor 这一列——
@@ -28,13 +28,8 @@ Rectangle {
     required property var dt
 
     // ── 注入的状态数据（全部由 WritingWorkspace 提供）──
-    // 左段：Core「当前写作速度」的 charsPerMinute（最近 N 秒窗口的分钟速度）。
-    // Issue #981：这只是最近一分钟输入折算到一小时，不能当作真实写作效率；
-    // 展示时必须带「最近一分钟折算」定语。真实效率由统计页按已测会话计算。
-    // 也不用"字数 / 时长"自己除——Core 的会话/空闲口径才作数。
-    // 也不能读写作速度曲线的最后一个桶：曲线是历史分桶，桶只生成到最后一个
-    // 输入事件，停笔后它会一直挂着停笔前的非零值。
-    property int charsPerMinute: 0
+    // 左段：本次打开应用以来的平均输入速度，由后端按整个会话计时。
+    property var sessionCharsPerHour: null
     // 进度分子：Core「今日」汇总里的纯输入字数（getTodayWritingStatsSummaryObject）。
     // 「今天是哪一天」由 Core 的本地日历口径决定，端侧不拼日期。
     property int progressCurrent: 0
@@ -96,7 +91,15 @@ Rectangle {
 
         // ── 左：写作速度 ──
         Label {
-            text: qsTr("最近一分钟折算 %1 字/时").arg(Math.round(root.charsPerMinute * 60).toLocaleString(Qt.locale(), "f", 0))
+            objectName: "writingSessionAveragePace"
+            text: root.sessionCharsPerHour === null
+                ? qsTr("本次平均 —")
+                : qsTr("本次平均 %1 字/时")
+                    .arg(Math.round(root.sessionCharsPerHour).toLocaleString(Qt.locale(), "f", 0))
+            ToolTip.text: qsTr("从本次打开应用起计算，包含停笔和切到其他窗口的时间")
+            ToolTip.visible: paceHover.hovered
+            ToolTip.delay: 500
+            HoverHandler { id: paceHover }
             color: Kirigami.Theme.disabledTextColor
             Layout.alignment: Qt.AlignVCenter
         }

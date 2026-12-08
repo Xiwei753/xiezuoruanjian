@@ -151,7 +151,7 @@ Rectangle {
 
     // Issue #1032：实测速度只以真实计时覆盖的输入为分子，展示覆盖字数 A/B。
     function coverageTextFor(obj) {
-        return qsTr("计时覆盖 %1 / %2 字 · 实际计时 %3")
+        return qsTr("计时覆盖 %1 / %2 字 · 会话用时 %3")
             .arg(root.formatNum(root.val(obj, "timedHumanTypedChars")))
             .arg(root.formatNum(root.val(obj, "totalHumanTypedChars")))
             .arg(root.formatMeasuredDuration(root.val(obj, "measuredWritingSeconds")))
@@ -430,7 +430,7 @@ Rectangle {
 
                                     Label {
                                         Layout.fillWidth: true
-                                        text: qsTr("实测 %1 字/时 · %2 字/天")
+                                        text: qsTr("平均 %1 字/时 · %2 字/天")
                                             .arg(root.formatAveragePerHour(root.val(root.lifetime, "averageCharsPerHour")))
                                             .arg(root.formatAverage(root.val(root.lifetime, "averageCharsPerDay")))
                                         color: Kirigami.Theme.disabledTextColor
@@ -447,7 +447,7 @@ Rectangle {
                                     Label {
                                         Layout.fillWidth: true
                                         visible: root.hasUncoveredHistory(root.lifetime)
-                                        text: qsTr("历史输入未纳入实测计时，不计入实测速度")
+                                        text: qsTr("平均时速仅计入本机已记录会话内的输入")
                                         color: Kirigami.Theme.disabledTextColor
                                         font: Kirigami.Theme.smallFont
                                         elide: Text.ElideRight

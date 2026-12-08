@@ -146,7 +146,6 @@ enum StatsWriterMessage {
     },
     QueryWritingStatus {
         request_id: u32,
-        window_seconds: u32,
         project_id: String,
         completion: StatsQueryCallback,
     },
@@ -260,6 +259,9 @@ impl StatsWriterHandle {
         // 最近失败原因不随 workspace 切换重置，退出/切换流程仍能看到历史失败。
         PENDING_BYTES.store(0, Ordering::Relaxed);
         PENDING_RECORDS.store(0, Ordering::Relaxed);
+        // 初始化早于写作输入。切换作品或重建工作区写入器不重置进程时钟。
+        static LAUNCHED_AT_MS: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+        let launched_at_ms = *LAUNCHED_AT_MS.get_or_init(|| chrono::Utc::now().timestamp_millis());
         let (sender, receiver) = mpsc::channel::<StatsWriterMessage>();
         let worker = std::thread::Builder::new()
             .name("stats-writer".to_string())
@@ -272,7 +274,24 @@ impl StatsWriterHandle {
                 // 待写队列只保存真实尚未写盘的时间切片；失败状态按 event_id 保留，
                 // 写入路径从队首按顺序补写，不在查询路径重放（Issue #1075）。
                 let mut pending_segments: VecDeque<PendingSegment> = VecDeque::new();
-                for msg in receiver.iter() {
+                let checkpoint = || {
+                    if let Err(error) = api.checkpoint_writing_session_pace(launched_at_ms) {
+                        note_write_error(&format!("checkpoint writing pace: {error}"));
+                    }
+                };
+                let interval = std::time::Duration::from_secs(60);
+                let mut next_checkpoint = std::time::Instant::now() + interval;
+                loop {
+                    let now = std::time::Instant::now();
+                    if now >= next_checkpoint {
+                        checkpoint();
+                        next_checkpoint = now + interval;
+                    }
+                    let msg = match receiver.recv_timeout(next_checkpoint.saturating_duration_since(now)) {
+                        Ok(msg) => msg,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    };
                     match msg {
                         StatsWriterMessage::Record(input) => {
                             // 先补写更早的失败切片，保持事件顺序；仍有可重试
@@ -323,18 +342,17 @@ impl StatsWriterHandle {
                         }
                         StatsWriterMessage::QueryWritingStatus {
                             request_id,
-                            window_seconds,
                             project_id,
                             completion,
                         } => {
                             let result = api
-                                .get_current_writing_speed_json(window_seconds)
-                                .and_then(|speed| {
+                                .get_writing_session_pace_json(launched_at_ms)
+                                .and_then(|pace| {
                                     api.get_today_project_writing_stats_summary_json(&project_id)
-                                        .map(|today| (speed, today))
+                                        .map(|today| (pace, today))
                                 })
-                                .map(|(speed, today)| {
-                                    format!("{{\"currentSpeed\":{speed},\"today\":{today}}}")
+                                .map(|(pace, today)| {
+                                    format!("{{\"sessionPace\":{pace},\"today\":{today}}}")
                                 })
                                 .map_err(|e| e.to_string());
                             completion(request_id, result);
@@ -348,9 +366,11 @@ impl StatsWriterHandle {
                         } => {
                             // Issue #946 / Issue #1075：与 QueryDashboard 同口径，
                             // 直接生成 Explorer 快照，不因时间切片积压阻断查询。
+                            checkpoint();
+                            next_checkpoint = std::time::Instant::now() + interval;
                             completion(
                                 request_id,
-                                api.get_writing_stats_explorer_json(
+                                api.get_elapsed_writing_stats_explorer_json(
                                     &preset,
                                     start.as_deref(),
                                     end.as_deref(),
@@ -376,6 +396,7 @@ impl StatsWriterHandle {
                 // 退出前最后再补写一次；仍写不进去的切片必须把真实失败返回给
                 // 退出流程。已丢弃切片只留在诊断计数里，不作为永久失败条件。
                 let remaining = flush_pending_segments(&api, &mut pending_segments);
+                checkpoint();
                 if remaining > 0 {
                     WRITE_FAILURES.fetch_add(remaining, Ordering::Relaxed);
                     Err(format!(
@@ -430,7 +451,6 @@ impl StatsWriterHandle {
     pub(crate) fn query_writing_status(
         &self,
         request_id: u32,
-        window_seconds: u32,
         project_id: String,
         completion: StatsQueryCallback,
     ) -> Result<(), String> {
@@ -440,7 +460,6 @@ impl StatsWriterHandle {
         sender
             .send(StatsWriterMessage::QueryWritingStatus {
                 request_id,
-                window_seconds,
                 project_id,
                 completion,
             })

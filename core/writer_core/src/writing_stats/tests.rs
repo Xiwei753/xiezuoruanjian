@@ -1063,6 +1063,124 @@ fn test_today_summary_matches_local_calendar_day() {
 }
 
 #[test]
+fn test_session_pace_reuses_verified_local_events_and_includes_breaks() {
+    use crate::writing_stats::contribution::{
+        ContributionEvent, ContributionObjectType, ContributionOperation,
+        ContributionTextInputKind, MutationContext,
+    };
+
+    let dir = tempdir().unwrap();
+    let api = StatsApi::new(dir.path());
+    let launched_at = chrono::DateTime::parse_from_rfc3339("2026-08-10T23:59:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let first_at = launched_at + 30_000;
+    assert_eq!(api.get_session_pace_at(launched_at, first_at).unwrap().chars_per_hour, None);
+    let device_id = api.store().resolve_origin_device_id().unwrap();
+    let local_event = |timestamp, count| {
+        let mut event = speed_test_event(timestamp, count);
+        event.device_id = device_id.clone();
+        event
+    };
+
+    let old = local_event(launched_at - 1, 100);
+    let first = local_event(first_at, 60);
+    let mut paste = local_event(first_at - 2_000, 100);
+    paste.source = EventSource::Pasted;
+    let mut ai = local_event(first_at - 3_000, 100);
+    ai.source = EventSource::AiInserted;
+    let mut unverified = local_event(first_at - 1_000, 100);
+    unverified.verified_typed = false;
+    let mut second = local_event(first_at + 29_000, 30);
+    second.project_id = "another-book".into();
+    assert_eq!(
+        api.store()
+            .record_events(vec![old, first.clone(), first, paste, ai, unverified, second])
+            .unwrap(),
+        6
+    );
+
+    let mut remote = local_event(first_at - 5_000, 100);
+    remote.device_id = "test-remote".into();
+    let remote_dir = dir.path().join("stats/events/test-remote");
+    std::fs::create_dir_all(&remote_dir).unwrap();
+    let utc_date = api.store().timestamp_to_date(remote.timestamp_ms).unwrap();
+    std::fs::write(
+        remote_dir.join(format!("{utc_date}.events.jsonl")),
+        format!("{}\n", serde_json::to_string(&remote).unwrap()),
+    )
+    .unwrap();
+
+    let mut starmap = ContributionEvent::new(
+        &MutationContext::human_ui(),
+        "another-book",
+        ContributionObjectType::StarMap,
+        "map-1",
+        ContributionOperation::Update,
+        None,
+        None,
+        None,
+    );
+    starmap.occurred_at_ms = first_at + 30_000;
+    starmap.inserted_chars = 10;
+    starmap.text_input_kind = Some(ContributionTextInputKind::Typed);
+    api.record_contribution_events(vec![starmap.clone()]).unwrap();
+    api.record_contribution_events(vec![starmap]).unwrap();
+
+    let sample = |now| api.get_session_pace_at(launched_at, now).unwrap();
+    assert_eq!(sample(first_at - 1).chars_typed, 0);
+    assert_eq!(sample(first_at).chars_typed, 60);
+    assert_eq!(sample(first_at).chars_per_hour, None);
+    assert_eq!(sample(first_at + 60_000).elapsed_seconds, 60);
+    assert_eq!(sample(first_at + 60_000).chars_per_hour, Some(6_000.0));
+    assert_eq!(sample(first_at + 3_600_000).elapsed_seconds, 3_600);
+    assert_eq!(sample(first_at + 3_600_000).chars_per_hour, Some(100.0));
+    assert_eq!(sample(first_at + 7_200_000).chars_per_hour, Some(50.0));
+}
+
+#[test]
+fn test_elapsed_explorer_uses_persisted_session_clock_and_existing_input() {
+    let dir = tempdir().unwrap();
+    let api = StatsApi::new(dir.path());
+    let now = chrono::Utc::now().timestamp_millis();
+    let first = now - 7_200_000;
+    let launched = first - 30_000;
+    let device = api.store().resolve_origin_device_id().unwrap();
+    let input = |at, chars| {
+        let mut event = speed_test_event(at, chars);
+        event.device_id = device.clone();
+        event
+    };
+    api.store().record_events(vec![
+        input(launched - 1, 90), input(first, 40), input(first + 2_000, 60),
+        input(now - 3_500_000, 100),
+    ]).unwrap();
+    let old = api.get_explorer_snapshot("lifetime", None, None).unwrap();
+    assert_eq!(old.lifetime.average_chars_per_hour, None);
+    assert_eq!(old.lifetime.measured_writing_seconds, 0);
+
+    api.checkpoint_elapsed_pace(launched, first + 60_000).unwrap();
+    api.checkpoint_elapsed_pace(launched, first + 3_600_000).unwrap();
+    let reopened = StatsApi::new(dir.path());
+    let (snapshot, _) = reopened.get_explorer_snapshot_with_history("lifetime", None, None, true).unwrap();
+    assert_eq!(snapshot.lifetime.total_human_typed_chars, 290);
+    assert_eq!(snapshot.lifetime.timed_human_typed_chars, 100);
+    assert_eq!(snapshot.lifetime.measured_writing_seconds, 3600);
+    assert_eq!(snapshot.lifetime.average_chars_per_hour, Some(100.0));
+    assert_eq!(snapshot.selected.average_chars_per_hour, Some(100.0));
+    assert_eq!(snapshot.selected.total_active_seconds, 0);
+    assert_eq!(snapshot.period_cards[0].average_chars_per_hour, Some(100.0));
+
+    let second_launch = now - 3_600_000;
+    reopened.checkpoint_elapsed_pace(second_launch, now - 3_500_000).unwrap();
+    reopened.checkpoint_elapsed_pace(second_launch, now).unwrap();
+    let (updated, _) = reopened.get_explorer_snapshot_with_history("lifetime", None, None, true).unwrap();
+    assert_eq!(updated.lifetime.timed_human_typed_chars, 200);
+    assert_eq!(updated.lifetime.measured_writing_seconds, 7100);
+    assert_eq!(updated.lifetime.average_chars_per_hour, Some(200.0 * 3600.0 / 7100.0));
+}
+
+#[test]
 fn test_today_summary_for_project_excludes_other_books_and_prior_days() {
     let temp_dir = tempdir().unwrap();
     let api = StatsApi::new(temp_dir.path());

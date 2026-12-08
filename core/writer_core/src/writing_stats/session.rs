@@ -285,7 +285,7 @@ fn normalized_reason(reason: &str) -> &str {
 
 /// 本地下一个午夜（Unix 毫秒）。夏令时导致不存在/重复的午夜按最接近的
 /// 有效时刻处理；只有日期超出可表示范围才返回 `None`。
-fn next_local_midnight_ms(timestamp_ms: i64) -> Result<Option<i64>> {
+pub(super) fn next_local_midnight_ms(timestamp_ms: i64) -> Result<Option<i64>> {
     let Some(local) = DateTime::from_timestamp_millis(timestamp_ms) else {
         return Err(Error::Other(format!(
             "invalid writing activity timestamp: {timestamp_ms}"

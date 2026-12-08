@@ -9,7 +9,7 @@
 //! Explorer 一次性快照（#944）返回强类型 DTO，由服务层统一转 JSON。
 
 use crate::api::types::{
-    DateRangeDto, WritingStatsExplorerDto, WritingStatsHeatmapDayDto, WritingStatsHeatmapDto,
+    DateRangeDto, WritingSessionPaceDto, WritingStatsExplorerDto, WritingStatsHeatmapDayDto, WritingStatsHeatmapDto,
     WritingStatsLifetimeDto, WritingStatsPeriodCardDto, WritingStatsRecordDto,
     WritingStatsRecordsDto, WritingStatsSelectedPeriodDto, WritingStatsTrendDto,
     WritingStatsTrendPointDto,
@@ -561,7 +561,7 @@ impl StatsApi {
         custom_end: Option<&str>,
     ) -> Result<WritingStatsExplorerDto> {
         let (snapshot, _) =
-            self.get_explorer_snapshot_with_history(preset, custom_start, custom_end)?;
+            self.get_explorer_snapshot_with_history(preset, custom_start, custom_end, false)?;
         Ok(snapshot)
     }
 
@@ -571,6 +571,7 @@ impl StatsApi {
         preset: &str,
         custom_start: Option<&str>,
         custom_end: Option<&str>,
+        elapsed_pace: bool,
     ) -> Result<(WritingStatsExplorerDto, Vec<ContributionEvent>)> {
         self.ensure_migrated()?;
         let (preset, custom_range) =
@@ -669,7 +670,7 @@ impl StatsApi {
             history_scope == "partialSync",
         )?;
 
-        let snapshot = WritingStatsExplorerDto {
+        let mut snapshot = WritingStatsExplorerDto {
             history_scope,
             lifetime,
             period_cards,
@@ -701,6 +702,30 @@ impl StatsApi {
             contributions: None,
             star_map: None,
         };
+        if elapsed_pace {
+            let days = self.elapsed_pace_days(&events)?;
+            let project = |range: Option<&DateRangeDto>| {
+                let (chars, ms) = days.iter()
+                    .filter(|(day, _)| range.is_none_or(|r| {
+                        **day >= r.start_date && **day <= r.end_date
+                    }))
+                    .fold((0u64, 0u64), |(chars, ms), (_, &(c, t))| (chars + c, ms + t));
+                let seconds = ms / 1_000;
+                (chars, seconds, average_chars_per_hour(chars, seconds), seconds > 0)
+            };
+            let lifetime = &mut snapshot.lifetime;
+            (lifetime.timed_human_typed_chars, lifetime.measured_writing_seconds,
+                lifetime.average_chars_per_hour, lifetime.has_measured_timing) = project(None);
+            let selected = &mut snapshot.selected;
+            (selected.timed_human_typed_chars, selected.measured_writing_seconds,
+                selected.average_chars_per_hour, selected.has_measured_timing) = project(Some(&selected.range));
+            for card in &mut snapshot.period_cards {
+                if let Some(range) = &card.range {
+                    (card.timed_human_typed_chars, card.measured_writing_seconds,
+                        card.average_chars_per_hour, card.has_measured_timing) = project(Some(range));
+                }
+            }
+        }
         Ok((snapshot, contributions))
     }
 
@@ -1444,6 +1469,129 @@ impl StatsApi {
         self.store.record_activity_segments(segments)
     }
 
+    fn load_global_events_in_window(
+        &self,
+        start_ms: i64,
+        end_ms: i64,
+        origin: Option<&str>,
+    ) -> Result<Vec<WritingInputEvent>> {
+        let mut events = self
+            .store
+            .load_events_in_window_for_origin(start_ms, end_ms, origin)?;
+        let contributions: Vec<_> = self
+            .contribution_store
+            .load_all_events()?
+            .into_iter()
+            .filter(|event| {
+                event.occurred_at_ms >= start_ms
+                    && event.occurred_at_ms <= end_ms
+                    && origin.is_none_or(|id| event.origin_device_id == id)
+            })
+            .collect();
+        events.extend(self.starmap_global_input_events(&contributions));
+        Ok(events)
+    }
+
+    fn elapsed_pace_dir(&self) -> std::path::PathBuf {
+        self.store.app_data_root().join("stats").join("elapsed-pace.local")
+    }
+
+    /// 仅保存本次会话的时钟区间，字数仍从既有事实记录读取。
+    pub(crate) fn checkpoint_elapsed_pace(&self, launched_at_ms: i64, now_ms: i64) -> Result<()> {
+        let Some(first_ms) = self.session_pace_sample(launched_at_ms, now_ms)?.0 else {
+            return Ok(());
+        };
+        let dir = self.elapsed_pace_dir();
+        std::fs::create_dir_all(&dir)?;
+        crate::storage::atomic_write_string(
+            &dir.join(format!("{launched_at_ms}.json")),
+            &serde_json::to_string(&(first_ms, now_ms))?,
+        )
+    }
+
+    fn elapsed_pace_days(
+        &self, events: &[WritingInputEvent],
+    ) -> Result<std::collections::BTreeMap<String, (u64, u64)>> {
+        let Some(device_id) = self.store.load_origin_device_id() else {
+            return Ok(Default::default());
+        };
+        let files = match std::fs::read_dir(self.elapsed_pace_dir()) {
+            Ok(files) => files,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut intervals: Vec<(i64, i64)> = Vec::new();
+        for file in files {
+            let path = file?.path();
+            if path.extension().is_some_and(|ext| ext == "json") {
+                intervals.push(serde_json::from_str(&std::fs::read_to_string(path)?)?);
+            }
+        }
+        intervals.sort_unstable();
+        let mut union: Vec<(i64, i64)> = Vec::new();
+        for (start, end) in intervals {
+            if let Some(last) = union.last_mut().filter(|last| start <= last.1) {
+                last.1 = last.1.max(end);
+            } else {
+                union.push((start, end));
+            }
+        }
+        let mut days = std::collections::BTreeMap::<String, (u64, u64)>::new();
+        for &(start, end) in &union {
+            let mut cursor = start;
+            while cursor < end {
+                let day = chrono::DateTime::from_timestamp_millis(cursor)
+                    .ok_or_else(|| crate::Error::Other("invalid elapsed pace timestamp".into()))?
+                    .with_timezone(&chrono::Local).format("%Y-%m-%d").to_string();
+                let next = super::session::next_local_midnight_ms(cursor)?.unwrap_or(end).min(end);
+                days.entry(day).or_default().1 += next.abs_diff(cursor);
+                cursor = next;
+            }
+        }
+        for event in events.iter().filter(|event| counts_for_pace(event, &device_id)) {
+            let time = event.timestamp_ms;
+            let index = union.partition_point(|&(start, _)| start <= time);
+            if index > 0 && time <= union[index - 1].1 {
+                days.entry(event.business_date()).or_default().0 += u64::from(event.inserted_chars);
+            }
+        }
+        Ok(days)
+    }
+
+    /// 本机本次启动的会话速度；从第一笔已验证输入开始，切换作品或休息不停表。
+    pub(crate) fn get_session_pace_at(
+        &self,
+        launched_at_ms: i64,
+        now_ms: i64,
+    ) -> Result<WritingSessionPaceDto> {
+        let (first_ms, chars_typed) = self.session_pace_sample(launched_at_ms, now_ms)?;
+        let Some(first_ms) = first_ms else {
+            return Ok(WritingSessionPaceDto::default());
+        };
+        let elapsed_seconds = now_ms.abs_diff(first_ms) / 1_000;
+        Ok(WritingSessionPaceDto {
+            chars_typed,
+            elapsed_seconds,
+            chars_per_hour: average_chars_per_hour(chars_typed, elapsed_seconds),
+        })
+    }
+
+    fn session_pace_sample(&self, launched_at_ms: i64, now_ms: i64) -> Result<(Option<i64>, u64)> {
+        self.ensure_migrated()?;
+        let Some(device_id) = self.store.load_origin_device_id() else {
+            return Ok((None, 0));
+        };
+        if now_ms < launched_at_ms {
+            return Ok((None, 0));
+        }
+        let events = self.load_global_events_in_window(launched_at_ms, now_ms, Some(&device_id))?;
+        Ok(events.iter().filter(|event| counts_for_pace(event, &device_id))
+            .fold((None, 0u64), |(first_ms, chars), event| {
+                let first_ms = first_ms.unwrap_or(event.timestamp_ms);
+                (Some(first_ms.min(event.timestamp_ms)), chars + u64::from(event.inserted_chars))
+            }))
+    }
+
     /// 「当前写作速度」：以调用时刻为终点的实时纯输入速度。
     pub fn get_current_speed(&self, window_seconds: u32) -> Result<CurrentWritingSpeed> {
         self.ensure_migrated()?;
@@ -1451,14 +1599,7 @@ impl StatsApi {
         let window_seconds = window_seconds.max(1);
         let start_ms = now_ms - i64::from(window_seconds) * 1_000;
 
-        let mut events = self.store.load_events_in_window(start_ms, now_ms)?;
-        let contributions: Vec<ContributionEvent> = self
-            .contribution_store
-            .load_all_events()?
-            .into_iter()
-            .filter(|event| event.occurred_at_ms >= start_ms && event.occurred_at_ms <= now_ms)
-            .collect();
-        events.extend(self.starmap_global_input_events(&contributions));
+        let events = self.load_global_events_in_window(start_ms, now_ms, None)?;
         let proj = project_events(&events, 60, Some(window_seconds));
         Ok(proj.current_speed.unwrap_or(CurrentWritingSpeed {
             window_seconds,
@@ -1659,8 +1800,15 @@ fn average_chars_per_day(total_chars: u64, calendar_days: u64) -> Option<f64> {
 
 /// 真实平均写作速度（字/时）= 计时覆盖的人工输入 × 3600 / 已测量秒数。
 ///
-/// 分子必须是 [`RangeStatsAgg::timed_human_typed_chars`]，不能再用累计总字数；
-/// 没有计时样本时返回 null，界面显示「—」，不拿旧事件时间差凑分母。
+/// 历史统计传入计时覆盖的输入和已测量秒数；实时会话传入会话输入和经过秒数。
+/// 没有计时样本时返回 null，界面显示「—」。
+fn counts_for_pace(event: &WritingInputEvent, device_id: &str) -> bool {
+    event.device_id == device_id
+        && event.source == EventSource::HumanTyped
+        && event.verified_typed
+        && event.inserted_chars > 0
+}
+
 fn average_chars_per_hour(timed_chars: u64, measured_seconds: u64) -> Option<f64> {
     if measured_seconds == 0 {
         return None;
