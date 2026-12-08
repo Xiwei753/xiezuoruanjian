@@ -1547,7 +1547,7 @@ mod tests {
     }
 
     #[test]
-    fn routed_branch_is_probed_once_before_fetch() {
+    fn routed_head_reused_once_but_fresh_probe_does_not_change_round_snapshot() {
         use crate::sync::provider::SyncProvider;
         let fixture = tree_fixture();
         let cache_dir = fixture._dir.path().join("routed-cache");
@@ -1556,8 +1556,44 @@ mod tests {
         let expected = fixture.snapshot.head.unwrap().to_string();
         assert_eq!(provider.probe_remote_revision().unwrap(), Some(expected.clone()));
         assert_eq!(provider.network_metrics().request_count, 1);
-        assert_eq!(provider.remote_revision().unwrap(), Some(expected));
+        assert_eq!(provider.remote_revision().unwrap(), Some(expected.clone()));
         assert_eq!(provider.network_metrics().request_count, 2);
+
+        let writer = super::super::GitHttpsProvider::new(
+            fixture.config.clone(),
+            fixture._dir.path().join("second-cache"),
+        );
+        writer.write("new.txt", b"new", WritePrecondition::CreateNew).unwrap();
+        let updated = writer.remote_revision().unwrap().unwrap();
+        assert_ne!(expected, updated);
+        assert_eq!(provider.probe_remote_revision().unwrap(), Some(updated));
+        assert_eq!(provider.network_metrics().request_count, 3);
+        assert_eq!(provider.remote_revision().unwrap(), Some(expected));
+        assert!(provider.read("new.txt").unwrap().is_none());
+    }
+
+    #[test]
+    fn format_change_requires_reopening_a_sync_round() {
+        use crate::sync::hash::GitObjectFormat;
+        use crate::sync::provider::SyncProvider;
+
+        let fixture = tree_fixture();
+        let cache = fixture._dir.path().join("routed-cache");
+        let current = super::super::GitHttpsProvider::new(fixture.config.clone(), cache.clone());
+        assert!(current.probe_remote_revision().unwrap().is_some());
+        std::fs::rename(&fixture.origin_path, fixture._dir.path().join("old-origin")).unwrap();
+        let mut options = RepositoryInitOptions::new();
+        options.bare(true).object_format(ObjectFormat::Sha256);
+        Repository::init_opts(&fixture.origin_path, &options).unwrap();
+        assert!(matches!(
+            current.probe_remote_revision(),
+            Err(ProviderError::PreconditionFailed { .. })
+        ));
+        assert_eq!(current.git_object_format(), Some(GitObjectFormat::Sha1));
+
+        let reopened = super::super::GitHttpsProvider::new(fixture.config, cache);
+        assert_eq!(reopened.probe_remote_revision().unwrap(), None);
+        assert_eq!(reopened.git_object_format(), Some(GitObjectFormat::Sha256));
     }
 
     #[test]

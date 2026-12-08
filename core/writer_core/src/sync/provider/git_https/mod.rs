@@ -12,7 +12,7 @@ mod credentials;
 mod repository;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::sync::hash::GitObjectFormat;
 use crate::sync::provider::capabilities::SyncCapabilities;
@@ -35,8 +35,13 @@ pub struct GitHttpsProvider {
     config: GitHttpsRuntimeConfig,
     cache_dir: PathBuf,
     snapshot: Mutex<Option<repository::Snapshot>>,
-    remote_probe: Mutex<Option<repository::RemoteProbe>>,
+    remote_probe: Mutex<Option<ProbeState>>,
     network_accounting: Arc<ProviderNetworkAccounting>,
+}
+
+struct ProbeState {
+    remote: repository::RemoteProbe,
+    routed_head_unreported: bool,
 }
 
 impl GitHttpsProvider {
@@ -54,21 +59,45 @@ impl GitHttpsProvider {
         &self.config
     }
 
-    /// 路由已探测的引用与格式交给本轮首次快照使用，不重做握手。
+    /// 路由读取的 HEAD 可交给第一次轻量检查；后续显式探测仍从远端读取。
     pub(crate) fn probe_for_route(&mut self) -> Result<(), ProviderError> {
-        self.ensure_remote_probe().map(|_| ())
+        let mut guard = self.lock_probe()?;
+        self.refresh_remote_probe(&mut guard, true).map(|_| ())
+    }
+
+    fn lock_probe(&self) -> Result<MutexGuard<'_, Option<ProbeState>>, ProviderError> {
+        self.remote_probe.lock().map_err(|_| ProviderError::Other {
+            reason: "git provider probe lock poisoned".to_string(),
+        })
+    }
+
+    fn refresh_remote_probe(
+        &self,
+        state: &mut Option<ProbeState>,
+        routed_head_unreported: bool,
+    ) -> Result<repository::RemoteProbe, ProviderError> {
+        let remote = repository::probe_remote(&self.config, &self.network_accounting)?;
+        if let Some(previous) = state.as_ref() {
+            if previous.remote.format != remote.format {
+                return Err(ProviderError::PreconditionFailed {
+                    path: format!("refs/heads/{}", self.config.branch),
+                    reason: format!(
+                        "Git remote object format changed from {} to {}; reopen the sync round",
+                        previous.remote.format, remote.format
+                    ),
+                });
+            }
+        }
+        *state = Some(ProbeState { remote, routed_head_unreported });
+        Ok(remote)
     }
 
     fn ensure_remote_probe(&self) -> Result<repository::RemoteProbe, ProviderError> {
-        let mut guard = self.remote_probe.lock().map_err(|_| ProviderError::Other {
-            reason: "git provider probe lock poisoned".to_string(),
-        })?;
-        if let Some(probe) = *guard {
-            return Ok(probe);
+        let mut guard = self.lock_probe()?;
+        if let Some(state) = guard.as_ref() {
+            return Ok(state.remote);
         }
-        let probe = repository::probe_remote(&self.config, &self.network_accounting)?;
-        *guard = Some(probe);
-        Ok(probe)
+        self.refresh_remote_probe(&mut guard, false)
     }
 
     fn open_cache(&self) -> Result<git2::Repository, ProviderError> {
@@ -193,7 +222,7 @@ impl SyncProvider for GitHttpsProvider {
             .lock()
             .ok()?
             .as_ref()
-            .map(|probe| match probe.format {
+            .map(|state| match state.remote.format {
                 git2::ObjectFormat::Sha1 => GitObjectFormat::Sha1,
                 git2::ObjectFormat::Sha256 => GitObjectFormat::Sha256,
             })
@@ -209,7 +238,14 @@ impl SyncProvider for GitHttpsProvider {
     /// 只读远端 refs 的轻量探测。空闲轮询用它把远端 HEAD 与上次消费的提交
     /// 比较，不 fetch、不 flatten tree；HEAD 没变就直接结束本轮。
     fn probe_remote_revision(&self) -> Result<Option<String>, ProviderError> {
-        Ok(self.ensure_remote_probe()?.head.map(|head| head.to_string()))
+        let mut guard = self.lock_probe()?;
+        if let Some(state) = guard.as_mut() {
+            if std::mem::take(&mut state.routed_head_unreported) {
+                return Ok(state.remote.head.map(|head| head.to_string()));
+            }
+        }
+        let probe = self.refresh_remote_probe(&mut guard, false)?;
+        Ok(probe.head.map(|head| head.to_string()))
     }
 
     /// 以固定快照为 head、用本地缓存的 commit 做 tree diff。
