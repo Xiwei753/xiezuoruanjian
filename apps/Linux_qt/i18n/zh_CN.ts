@@ -1744,10 +1744,6 @@
         <translation>未配置</translation>
     </message>
     <message>
-        <source>检查成功</source>
-        <translation>检查成功</translation>
-    </message>
-    <message>
         <source>正在同步...
 正在拉取远端清单
 正在比较本地和远端
@@ -2151,10 +2147,6 @@
         <translation>正在诊断...</translation>
     </message>
     <message>
-        <source>sync.phase.dry_run</source>
-        <translation>正在预演同步...</translation>
-    </message>
-    <message>
         <source>sync.phase.syncing</source>
         <translation>正在同步...</translation>
     </message>
@@ -2173,14 +2165,6 @@
     <message>
         <source>sync.result.diagnose_failed</source>
         <translation>诊断失败</translation>
-    </message>
-    <message>
-        <source>sync.result.dry_run_summary</source>
-        <translation>预演完成</translation>
-    </message>
-    <message>
-        <source>sync.result.dry_run_failed</source>
-        <translation>预演失败</translation>
     </message>
     <message>
         <source>sync.result.success_summary</source>
@@ -2337,10 +2321,6 @@
     <message>
         <source>error.sync_diagnose_panic</source>
         <translation>同步诊断异常中断</translation>
-    </message>
-    <message>
-        <source>error.sync_dry_run_panic</source>
-        <translation>同步预演异常中断</translation>
     </message>
     <message>
         <source>error.sync_panic</source>
@@ -2523,10 +2503,6 @@
         <translation>正在后台同步...</translation>
     </message>
     <message>
-        <source>正在试运行...</source>
-        <translation>正在试运行...</translation>
-    </message>
-    <message>
         <source>目录非空且不是工作区</source>
         <translation>目录非空且不是工作区</translation>
     </message>
@@ -2561,18 +2537,6 @@
     <message>
         <source>诊断过程异常终止</source>
         <translation>诊断过程异常终止</translation>
-    </message>
-    <message>
-        <source>试运行失败</source>
-        <translation>试运行失败</translation>
-    </message>
-    <message>
-        <source>试运行完成</source>
-        <translation>试运行完成</translation>
-    </message>
-    <message>
-        <source>试运行过程异常终止</source>
-        <translation>试运行过程异常终止</translation>
     </message>
     <message>
         <source>该目录已是 Git 仓库但不是工作区</source>

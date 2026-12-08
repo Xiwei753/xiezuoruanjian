@@ -977,33 +977,27 @@ mod tests {
     }
 
     #[test]
-    fn test_sync_dry_run_missing_config_returns_error() {
+    fn manual_sync_reports_missing_remote_even_without_selected_project() {
+        let workspace = tempfile::tempdir().expect("tempdir creation failed");
         let mut backend = AppBackend::default();
-        backend.current_sync_remote_url = "".to_string();
-        backend.current_sync_token = "".to_string();
-        backend.current_data_root = "some_path".to_string();
-        backend.current_projects_root = "some_path".to_string();
+        backend.current_has_data_root = true;
+        backend.current_data_root = workspace.path().to_string_lossy().into_owned();
+        backend.current_projects_root = backend.current_data_root.clone();
+        backend.selected_project_id = None;
 
-        backend.perform_sync_dry_run(None);
+        let operation_id = backend.perform_sync(None).to_string();
 
-        assert_eq!(backend.current_sync_status, "error");
-        assert!(backend
-            .current_sync_operation_state
-            .contains("sync.block.remote_url_missing"));
-    }
-
-    #[test]
-    fn test_sync_dry_run_no_project_selected_still_validates_config() {
-        let mut backend = AppBackend::default();
-        backend.current_data_root = "some_path".to_string();
-        backend.current_projects_root = "some_path".to_string();
-        // 没有选作品时仍进入全局同步配置校验
-        backend.perform_sync_dry_run(None);
-
-        assert_eq!(backend.current_sync_status, "error");
-        assert!(backend
-            .current_sync_operation_state
-            .contains("sync.block.remote_url_missing"));
+        assert!(!operation_id.is_empty());
+        let state: writer_core::api::SyncOperationStateDto =
+            serde_json::from_str(&backend.current_sync_operation_state).unwrap();
+        assert_eq!(state.operation_id, operation_id);
+        assert_eq!(state.operation_kind, "sync");
+        assert_eq!(state.status_code, "error");
+        assert_eq!(
+            state.summary_key.as_deref(),
+            Some("sync.block.remote_url_missing")
+        );
+        assert!(!backend.current_sync_in_progress);
     }
 
     #[test]

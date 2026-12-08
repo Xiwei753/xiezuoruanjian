@@ -25,7 +25,6 @@ QtObject {
 
     // sync.phase.*
     property string _phase_diagnose: qsTr("sync.phase.diagnose")
-    property string _phase_dry_run: qsTr("sync.phase.dry_run")
     property string _phase_syncing: qsTr("sync.phase.syncing")
     property string _phase_background_syncing: qsTr("sync.phase.background_syncing")
     property string _phase_github_init: qsTr("sync.phase.github_init")
@@ -33,8 +32,6 @@ QtObject {
     // sync.result.*
     property string _result_diagnose_success: qsTr("sync.result.diagnose_success")
     property string _result_diagnose_failed: qsTr("sync.result.diagnose_failed")
-    property string _result_dry_run_summary: qsTr("sync.result.dry_run_summary")
-    property string _result_dry_run_failed: qsTr("sync.result.dry_run_failed")
     property string _result_success_summary: qsTr("sync.result.success_summary")
     property string _result_latest_wins_summary: qsTr("sync.result.latest_wins_summary")
     property string _result_no_changes_summary: qsTr("sync.result.no_changes_summary")
@@ -78,7 +75,6 @@ QtObject {
     property string _error_json_parse: qsTr("error.json_parse")
     property string _error_empty_title: qsTr("error.empty_title")
     property string _error_sync_diagnose_panic: qsTr("error.sync_diagnose_panic")
-    property string _error_sync_dry_run_panic: qsTr("error.sync_dry_run_panic")
     property string _error_sync_panic: qsTr("error.sync_panic")
     property string _error_load_sync_config_failed: qsTr("error.load_sync_config_failed")
     property string _error_core_not_initialized: qsTr("error.core_not_initialized")

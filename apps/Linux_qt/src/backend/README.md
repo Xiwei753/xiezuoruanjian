@@ -11,6 +11,10 @@
 
 同一根星图的目录在元信息与根图内容均可读后才替换。暂时读取失败时保留已有行与展开状态并通知界面；换根则先清空旧目录，避免串图。真正的空星图仍可正常加载。
 
+## 同步执行与诊断
+
+桌面同步页使用实际同步与独立诊断入口。只读预演保留在 Core 公开动作 `sync.plan.preview`，Qt 不再维护一套未接入界面的预演任务与状态。
+
 ## 自动同步调度
 
 同步配置和工作区切换的 Rust 回归测试在 [app_backend.rs](app_backend.rs) 的测试模块中，可用 `cargo test -p sujian-linux-qt --lib backend::app_backend::tests` 定向运行。
