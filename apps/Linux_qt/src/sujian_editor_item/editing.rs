@@ -847,6 +847,7 @@ impl SujianEditorItem {
             // Issue #978: 不再为 undo 保存整章 old/new snapshot。
             // text_revision 必须在视觉事务前推进，保证 QML 拿到新 revision。
             self.pipeline.set_text_revision(result.new_revision.value());
+            self.handwriting.edit(result.cause, &result);
             let _ = self.record_transaction(&result, true);
             self.cursor_ctrl.last_move_source =
                 cursor_controller::CursorMoveSource::TextTransaction;
@@ -868,6 +869,7 @@ impl SujianEditorItem {
             // Issue #978: 不再为 redo 保存整章 old/new snapshot。
             // text_revision 必须在视觉事务前推进，保证 QML 拿到新 revision。
             self.pipeline.set_text_revision(result.new_revision.value());
+            self.handwriting.edit(result.cause, &result);
             let _ = self.record_transaction(&result, true);
             self.cursor_ctrl.last_move_source =
                 cursor_controller::CursorMoveSource::TextTransaction;

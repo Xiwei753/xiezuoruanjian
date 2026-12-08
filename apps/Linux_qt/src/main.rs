@@ -126,6 +126,7 @@ qmetaobject::qrc!(qml_resources, "/" {
     // Pages
     "qml/main.qml" as "main.qml",
     "qml/DesignTokens.qml" as "DesignTokens.qml",
+    "qml/HandwritingPreferences.qml" as "HandwritingPreferences.qml",
     "qml/ProjectCard.qml" as "ProjectCard.qml",
     "qml/HubCoverCard.qml" as "HubCoverCard.qml",
     "qml/HubCoverShelf.qml" as "HubCoverShelf.qml",
@@ -744,6 +745,7 @@ fn main() {
 
     fail_if_not_qt6();
     qml_resources();
+    sujian_editor_item::register_handwriting_preferences();
     probe_hub_header_resource();
     qmetaobject::qml_register_type::<sujian_editor_item::SujianEditorItem>(
         c"Sujian",

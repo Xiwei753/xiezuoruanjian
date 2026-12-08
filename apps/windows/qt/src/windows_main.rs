@@ -465,6 +465,7 @@ pub fn run() {
 
     fail_if_not_qt6();
     qml_resources();
+    sujian_editor_item::register_handwriting_preferences();
     qmetaobject::qml_register_type::<sujian_editor_item::SujianEditorItem>(
         c"Sujian",
         1,

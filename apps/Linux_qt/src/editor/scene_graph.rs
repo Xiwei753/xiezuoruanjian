@@ -32,19 +32,22 @@ cpp! {{
             : nullptr;
     }
 
-    // Five-layer scene graph layout (Issue #951):
+    // Scene graph layer order (Issue #951):
     //   child[0] = QSGTransformNode   — static text layer (wraps QSGTextNode, Qt 6.7+ public API)
     //   child[1] = AnimationLayerNode — text animation layer (owns GPU texture cache)
-    //   child[2] = QSGTransformNode   — selection / preedit layer
-    //   child[3] = QSGTransformNode   — text decoration layer (error/warning waves)
-    //   child[4] = QSGTransformNode   — cursor layer (QSGOpacityNode > QSGImageNode)
+    //   child[2] = QSGTransformNode   — vector handwriting ink
+    //   child[3] = QSGTransformNode   — selection / preedit layer
+    //   child[4] = QSGTransformNode   — text decoration layer (error/warning waves)
+    //   child[5] = QSGTransformNode   — cursor layer (QSGOpacityNode > QSGImageNode)
 
     static const int LAYER_STATIC_TEXT   = 0;
     static const int LAYER_ANIMATION    = 1;
-    static const int LAYER_SELECTION    = 2;
-    static const int LAYER_DECORATION     = 3;
-    static const int LAYER_CURSOR       = 4;
-    static const int LAYER_COUNT        = 5;
+    QSGNode* sujian_handwriting_scene_layer(QSGNode* root) { return child_at(root, 2); }
+
+    static const int LAYER_SELECTION    = 3;
+    static const int LAYER_DECORATION     = 4;
+    static const int LAYER_CURSOR       = 5;
+    static const int LAYER_COUNT        = 6;
 
     // Issue #658 评论 5630650436: GPU texture 生命周期从全局 static cache 改为
     // AnimationLayerNode 自身持有 m_texture_cache。
@@ -276,18 +279,8 @@ cpp! {{
         }
     };
 
-    void ensure_five_layer_nodes(QSGTransformNode *root, QQuickItem *item) {
+    void ensure_editor_layers(QSGTransformNode *root, QQuickItem *item) {
         if (!root || !item) return;
-
-        // Migrate the previous four-layer layout without replacing its cursor node.
-        // In that layout child[3] was the cursor transform; it becomes child[4].
-        if (root->childCount() == 4) {
-            QSGNode *oldCursorLayer = child_at(root, LAYER_DECORATION);
-            if (oldCursorLayer) {
-                auto *decorationLayer = new QSGTransformNode;
-                root->insertChildNodeBefore(decorationLayer, oldCursorLayer);
-            }
-        }
 
         // Remove any extra children beyond LAYER_COUNT
         while (root->childCount() > LAYER_COUNT) {
@@ -296,12 +289,9 @@ cpp! {{
             delete extra;
         }
 
-        // Ensure child[0..4] are all correct layer types.
+        // Ensure the layers are in the order declared above.
         // child[0] = QSGTransformNode (static text, wraps QSGTextNode)
         // child[1] = AnimationLayerNode (animation, owns GPU texture cache)
-        // child[2] = QSGTransformNode (selection/preedit)
-        // child[3] = QSGTransformNode (text decoration)
-        // child[4] = QSGTransformNode (cursor)
         for (int i = 0; i < LAYER_COUNT; i++) {
             QSGNode *existing = child_at(root, i);
             bool correct_type = false;
@@ -701,7 +691,7 @@ cpp! {{
 /// 若 `root_raw` 为 null（第一帧或旧节点被回收），创建新的 `QSGTransformNode` 作为
 /// editor root 并返回其指针；若非 null，直接返回它。
 ///
-/// 这把"根节点是否为空"的判断从 `ensure_five_layer_nodes` 收口到此函数，
+/// 这把"根节点是否为空"的判断从 `ensure_editor_layers` 收口到此函数，
 /// 使 `update_paint_node` 不再因为第一帧 root 为 null 就整帧跳过渲染。
 ///
 /// 在 threaded render loop 下，此函数在 render thread 上的 updatePaintNode() 中调用。
@@ -718,8 +708,8 @@ pub fn ensure_editor_root(root_raw: *mut std::ffi::c_void) -> *mut std::ffi::c_v
     })
 }
 
-/// 确保场景图五层结构——从上到下：staticText(0), animatedText(1), selection/preedit(2),
-/// textDecoration(3), cursor(4)。
+/// 确保场景图层结构——从上到下：staticText(0), animatedText(1), handwriting(2),
+/// selection/preedit(3), textDecoration(4), cursor(5)。
 /// 每层由 QSGOpacityNode 包裹，支持独立透明度控制。
 /// 在 threaded render loop 下，此函数在 render thread 上的 updatePaintNode() 中调用。
 ///
@@ -727,13 +717,13 @@ pub fn ensure_editor_root(root_raw: *mut std::ffi::c_void) -> *mut std::ffi::c_v
 /// 本函数不再承担"根节点是否为空的判断"。C++ 内部保留 `if (!root || !item) return;` 仅作
 /// 防御性编程，以保护 prepare_animation_layer / commit_animation_layer /
 /// update_cursor_node / update_selection_preedit_layer / update_text_decoration_layer 等内部调用者传入可能为 null 的 root。
-pub fn ensure_five_layer_nodes(root_raw: *mut std::ffi::c_void, item_ptr: *mut std::ffi::c_void) {
+pub fn ensure_editor_layers(root_raw: *mut std::ffi::c_void, item_ptr: *mut std::ffi::c_void) {
     // SAFETY: pointer from Qt scene graph/QML engine; valid while owning QQuickItem/node alive; called from render thread in updatePaintNode() (threaded render loop) or GUI thread; null-checked or guaranteed non-null by caller.
     cpp!(unsafe [
         root_raw as "QSGNode*",
         item_ptr as "QQuickItem*"
     ] {
-        ensure_five_layer_nodes(
+        ensure_editor_layers(
             static_cast<QSGTransformNode*>(root_raw), item_ptr
         );
     })
@@ -772,7 +762,7 @@ pub fn update_cursor_node(
         if (!root || !item_ptr) return;
 
         // Ensure five-layer structure
-        ensure_five_layer_nodes(root, item_ptr);
+        ensure_editor_layers(root, item_ptr);
 
         // Get cursor layer (child[LAYER_CURSOR])
         QSGTransformNode *cursorLayer = dynamic_cast<QSGTransformNode*>(child_at(root, LAYER_CURSOR));
@@ -865,7 +855,7 @@ pub fn prepare_animation_layer(
         auto *root = static_cast<QSGTransformNode*>(root_raw);
         if (!root) return -1;
 
-        ensure_five_layer_nodes(root, item_ptr);
+        ensure_editor_layers(root, item_ptr);
 
         QSGNode *animNode = child_at(root, LAYER_ANIMATION);
         if (!animNode) return -1;
@@ -958,7 +948,7 @@ pub fn clear_animation_layer(root_raw: *mut std::ffi::c_void, item_ptr: *mut std
     })
 }
 
-/// Update the text decoration layer (child[3]) with paragraph-grouped wave geometry.
+/// Update the text decoration layer (child[4]) with paragraph-grouped wave geometry.
 /// Vertices and static holes use document coordinates. Paragraph offsets are applied
 /// by reusable per-paragraph transforms; the decoration layer applies scroll_y.
 pub(crate) fn update_text_decoration_scroll(
@@ -975,7 +965,7 @@ pub(crate) fn update_text_decoration_scroll(
     ] {
         auto *root = static_cast<QSGTransformNode*>(root_raw);
         if (!root || !item_ptr) return;
-        ensure_five_layer_nodes(root, item_ptr);
+        ensure_editor_layers(root, item_ptr);
         set_text_decoration_scroll(root, scroll_y);
     })
 }
@@ -1091,7 +1081,7 @@ pub(crate) fn update_text_decoration_layer(
         auto *root = static_cast<QSGTransformNode*>(root_raw);
         if (!root || !item_ptr) return;
 
-        ensure_five_layer_nodes(root, item_ptr);
+        ensure_editor_layers(root, item_ptr);
         QSGTransformNode *decorationLayer = dynamic_cast<QSGTransformNode*>(
             child_at(root, LAYER_DECORATION)
         );
@@ -1265,7 +1255,7 @@ pub(crate) fn update_text_decoration_layer(
     })
 }
 
-/// Update the selection/preedit layer (child[2]) with colored rectangles.
+/// Update the selection/preedit layer (child[3]) with colored rectangles.
 /// rect_data: flat array of [x, y, w, h, r, g, b, a, underline] per rect.
 /// Reuses existing QSGGeometryNode and only updates vertex data in-place,
 /// avoiding per-frame heap allocation of QSGGeometry.
@@ -1285,7 +1275,7 @@ pub fn update_selection_preedit_layer(
         auto *root = static_cast<QSGTransformNode*>(root_raw);
         if (!root) return;
 
-        ensure_five_layer_nodes(root, item_ptr);
+        ensure_editor_layers(root, item_ptr);
 
         QSGTransformNode *selLayer = dynamic_cast<QSGTransformNode*>(child_at(root, LAYER_SELECTION));
         if (!selLayer) return;

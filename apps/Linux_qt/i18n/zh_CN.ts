@@ -2710,4 +2710,40 @@
         <translation>单位：字</translation>
     </message>
 </context>
+
+<context>
+    <name>KdeSettingsPage</name>
+    <message>
+        <source>导入正文字体</source>
+        <translation>导入正文字体</translation>
+    </message>
+    <message>
+        <source>TrueType 字体 (*.ttf)</source>
+        <translation>TrueType 字体 (*.ttf)</translation>
+    </message>
+    <message>
+        <source>无法打开字体文件</source>
+        <translation>无法打开字体文件</translation>
+    </message>
+    <message>
+        <source>选择本机 TTF 字体</source>
+        <translation>选择本机 TTF 字体</translation>
+    </message>
+    <message>
+        <source>恢复默认正文字体</source>
+        <translation>恢复默认正文字体</translation>
+    </message>
+    <message>
+        <source>动态手写</source>
+        <translation>动态手写</translation>
+    </message>
+    <message>
+        <source>播放支持笔迹时间轴的字形，其他字形保持静态</source>
+        <translation>播放支持笔迹时间轴的字形，其他字形保持静态</translation>
+    </message>
+    <message>
+        <source>每字播放时间</source>
+        <translation>每字播放时间</translation>
+    </message>
+</context>
 </TS>

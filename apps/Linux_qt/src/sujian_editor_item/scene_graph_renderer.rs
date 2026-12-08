@@ -199,6 +199,9 @@ pub(crate) fn render_frame(
     plan: &RenderPlan,
     texture_cache: &TextureCache,
     last_text_decoration_signature: &mut Option<u64>,
+    handwriting_frame: Option<&super::handwriting_layer::HandwritingFrame>,
+    previous_handwriting_clip: &mut Vec<[f64; 4]>,
+    dpr: f64,
 ) -> FrameRenderOutcome {
     if root_raw.is_null() || item_ptr.is_null() {
         return FrameRenderOutcome::failed();
@@ -247,7 +250,33 @@ pub(crate) fn render_frame(
         None => false,
     };
 
+    let handwriting_glyphs: Vec<_> =
+        if let (Some(frame), Some(snapshot)) = (handwriting_frame, static_text.layout_snapshot) {
+            frame
+                .glyphs
+                .iter()
+                .filter_map(|glyph| {
+                    let line = &glyph.line;
+                    let y = paragraph_top_document_y(line, snapshot, static_text.height_index);
+                    super::handwriting_layer::locate(
+                        glyph,
+                        snapshot,
+                        line,
+                        y,
+                        &frame.hash,
+                        frame.upm,
+                        dpr,
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+    let handwriting_clip: Vec<_> = handwriting_glyphs.iter().map(|glyph| glyph.rect).collect();
+    let handwriting_clip_changed = handwriting_clip != *previous_handwriting_clip;
+
     let should_rebuild_static = static_text.needs_relayout
+        || handwriting_clip_changed
         || static_text.force_static_clip_refresh
         || !animation_resources_ready
         || viewport_exceeds_loaded;
@@ -424,7 +453,17 @@ pub(crate) fn render_frame(
             // Issue #904 复核 5: 孔洞取「动画层预备成功时才成立」的集合
             // （`prep.holes`）。预备失败时为空 —— 静态层画完整 canonical，
             // 随后清掉旧动画层，与动画层同一份事实原子交接。
-            let available_clip_rects = qt_text_node::merge_static_clip_rects(prep.holes.clone());
+            let mut available_clip_rects =
+                qt_text_node::merge_static_clip_rects(prep.holes.clone());
+            available_clip_rects.extend(handwriting_clip.iter().map(|&[x, y, w, h]| {
+                qt_text_node::AnimationClipRect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    snapshot_id: super::snapshot_id::LineSnapshotId::none(),
+                }
+            }));
             let clip_rects = &available_clip_rects;
 
             // Issue #658 评论 5620035970 问题 4: 正文从 padding 开始画，
@@ -598,6 +637,19 @@ pub(crate) fn render_frame(
     }
     // Layer 4: 光标
     // Issue #727 评论 5755858583 问题1: scroll_y 传给 render_cursor_layer，
+    if static_rebuild_ok {
+        // Never advance ink against a different or rejected static tree.
+        if !handwriting_glyphs.is_empty() || !previous_handwriting_clip.is_empty() {
+            super::handwriting_layer::render(
+                root_raw,
+                &handwriting_glyphs,
+                static_text.color,
+                static_text.scroll_y,
+            );
+        }
+        *previous_handwriting_clip = handwriting_clip;
+    }
+
     // cursor layer 的 QSGTransformNode 统一做 translate(0, -scroll_y)。
     render_cursor_layer(root_raw, item_ptr, plan, static_text.scroll_y);
 

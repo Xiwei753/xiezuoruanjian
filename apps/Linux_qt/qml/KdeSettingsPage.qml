@@ -24,12 +24,22 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
+import Sujian 1.0
 import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.formcard as FormCard
 
 ScrollView {
     id: root
     MotionTokens { id: motion }
+
+    FileDialog {
+        id: handwritingPicker
+        title: qsTr("导入正文字体")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("TrueType 字体 (*.ttf)")]
+        onAccepted: HandwritingPreferences.fontUrl = selectedFile
+    }
 
     clip: true
     // Issue #782 评论 5855709706: 桌面鼠标左键不能按住空白处拖页面，
@@ -406,6 +416,37 @@ ScrollView {
                                 root.settingsDirty = true
                                 root.saveAndNotify()
                             }
+                        }
+                        FormCard.FormButtonDelegate {
+                            text: qsTr("导入正文字体")
+                            description: HandwritingPreferences.face.status === FontLoader.Ready
+                                ? HandwritingPreferences.face.name
+                                : HandwritingPreferences.face.status === FontLoader.Error
+                                    ? qsTr("无法打开字体文件") : qsTr("选择本机 TTF 字体")
+                            onClicked: handwritingPicker.open()
+                        }
+                        FormCard.FormButtonDelegate {
+                            text: qsTr("恢复默认正文字体")
+                            visible: HandwritingPreferences.fontUrl.toString() !== ""
+                            onClicked: HandwritingPreferences.fontUrl = ""
+                        }
+                        FormCard.FormSwitchDelegate {
+                            text: qsTr("动态手写")
+                            description: qsTr("播放支持笔迹时间轴的字形，其他字形保持静态")
+                            enabled: HandwritingPreferences.face.status === FontLoader.Ready
+                            checked: HandwritingPreferences.dynamicInk
+                            onToggled: HandwritingPreferences.dynamicInk = checked
+                        }
+                        UserValueSpinBoxDelegate {
+                            label: qsTr("每字播放时间")
+                            visible: HandwritingPreferences.dynamicInk
+                            enabled: HandwritingPreferences.face.status === FontLoader.Ready
+                            from: 70
+                            to: 1200
+                            stepSize: 10
+                            value: HandwritingPreferences.durationMs
+                            textFromValue: function(value) { return value + " ms" }
+                            onValueModified: HandwritingPreferences.durationMs = value
                         }
                         UserValueSpinBoxDelegate {
                             id: fontSizeSpin

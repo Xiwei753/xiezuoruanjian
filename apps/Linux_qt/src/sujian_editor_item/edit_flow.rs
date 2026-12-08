@@ -353,6 +353,11 @@ impl SujianEditorItem {
             };
         }
         let core_edit_elapsed = edit_started.elapsed();
+        if self.current_is_loading || self.current_is_applying_format {
+            self.handwriting.clear();
+        } else if let Some(result) = &edit_result {
+            self.handwriting.edit(visual_cause, result);
+        }
 
         // Issue #978 新评论: 在发出 `editor_change_applied` 之前先把 pipeline 的
         // text_revision 推进到 Core 的 new_revision。QML 的同步 signal handler

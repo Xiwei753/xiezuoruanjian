@@ -30,6 +30,8 @@ pub(crate) mod edit_snapshot;
 pub(crate) mod editing;
 pub(crate) mod frame_submission;
 pub(crate) mod ime_visual;
+pub(crate) mod handwriting_layer;
+pub use handwriting_layer::register_preferences as register_handwriting_preferences;
 pub(crate) mod input_host;
 pub(crate) mod layout_ops;
 pub(crate) mod layout_revision;
@@ -410,6 +412,7 @@ pub struct SujianEditorItem {
     ),
 
     #[allow(dead_code)]
+    configure_handwriting_font: qt_method!(fn(&mut self, source: QString, enabled: bool, duration: u32)),
     get_plain_text: qt_method!(fn(&self) -> QString),
     /// Issue #1052：保存路径唯一正文快照入口。一次返回同一 Core 已提交版本的
     /// `content` / `textRevision` / `authoritativeRevision` / `contentSha256`，
@@ -552,6 +555,9 @@ pub struct SujianEditorItem {
     pointer_diagnostics: pointer_diagnostics::PointerDiagnostics,
     current_font_pixel_size: f32,
     current_font_family: QString,
+    handwriting: handwriting_layer::HandwritingLayer,
+    handwriting_source: QString,
+    handwriting_clip: Vec<[f64; 4]>,
     current_line_spacing: f32,
     current_text_indent: f32,
     current_padding: f32,
@@ -726,6 +732,7 @@ impl Default for SujianEditorItem {
             hide_context_menu_requested: Default::default(),
             editor_change_applied: Default::default(),
 
+            configure_handwriting_font: Default::default(),
             get_plain_text: Default::default(),
             get_save_snapshot: Default::default(),
             set_plain_text: Default::default(),
@@ -779,6 +786,9 @@ impl Default for SujianEditorItem {
             pointer_diagnostics: pointer_diagnostics::PointerDiagnostics::default(),
             current_font_pixel_size: 22.0,
             current_font_family: QString::from("Noto Sans CJK SC"),
+            handwriting: Default::default(),
+            handwriting_source: Default::default(),
+            handwriting_clip: Default::default(),
             current_line_spacing: 1.5,
             current_text_indent: 0.0,
             current_padding: 16.0,
@@ -1039,6 +1049,7 @@ impl SujianEditorItem {
     /// - invalidate editor_layout：清旧排版 generation
     /// - request_scene_rebuild()：触发 Scene Graph 重建
     pub(crate) fn reset_document_visual_state(&mut self) {
+        self.handwriting.clear();
         // Issue #901 第十三轮问题5: 切章/清文档时通过 Qt 合法的 render-thread cleanup
         // 清理增量映射，不再使用 pending_clear_incremental_map 延迟标记机制。
         // schedule_clear_incremental_para_map 通过 QQuickWindow::scheduleRenderJob

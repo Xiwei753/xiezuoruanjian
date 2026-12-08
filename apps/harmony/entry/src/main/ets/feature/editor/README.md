@@ -12,3 +12,11 @@
 [手写证明回放](ui/ProofReplayPanel.ets) 只按章节时间线位置请求帧，读取失败时暂停并保留最后成功的画面。来源设备用 Core 随帧提供的同步别名或设备类型；带时区的发生时间取自当前事件。
 
 扩展光标或链接命中时沿用控制器的 `LayoutManager`、帧回调和 `EditorViewportState.topVisibleByteOffset`。API 18 起可读取 caret rect，低版本保留原生光标。按键输入、主题变化和选区移动无需重建整个属性字符串。[ArkUI 能力矩阵](../../platform/API_MATRIX.md)
+
+### 本地正文字体（#1080）
+
+设置的「正文字体文件」在 API 23+ 提供 TTF 导入。文件经系统选择器授权后进入应用私有目录，通过 ArkGraphics2D 校验并注册；旧字体只在新字体注册成功后才被替换。字体选择与字体文件留在当前设备。窄屏和宽屏使用同一设置行；写作页将字体用于属性字符串和原生键入样式，缺字使用系统字体。
+
+带 `SJHW` 表的 TTF 可按常规字体显示，当前鸿蒙端不播放笔迹。ArkUI 的 `LayoutManager.getRectsForRange` 和 `getLineMetrics` 能读几何，但 [RichEditorStyledStringController](https://developer.huawei.com/consumer/en/doc/harmonyos-references/ts-basic-components-richeditor/) 没有公开的局部颜色/绘制更新接口；`onContentChanged` 报告编辑范围，不能提交只影响绘制的更新。普通 `RichEditorController.updateSpanStyle` 属于另一种模式。`setStyledString` 会替换并全量重排正文，超出视口时滚到末尾；即使只调用一次也不能保证正在输入时的选区、滚动和 IME 状态；上游实现会结束预输入、重置选区，并把整段替换送进撤销记录。上游 [实现](https://github.com/openharmony/arkui_ace_engine/blob/master/frameworks/core/components_ng/pattern/rich_editor/rich_editor_styled_string_controller.cpp) 的 `getStyledString` 返回副本，will-change 的替换值也只是副本，不能借 `replaceStyle` 改变已绘制字形。逐笔播放须先有经过真机验证的局部抑制/恢复能力，不能叠画到已经存在的静态正文上。
+
+实机复测：导入素笺手作输出的动态样本，在新建临时章输入样本支持的「0」「1」并加入缺字、换行和长段落；核对静态字形、系统回退、切换/重启后字体，以及无文本或选区被更改。重新选择损坏文件时应保留之前字体。
