@@ -1,4 +1,4 @@
-//! 诊断导出 C-ABI 层 — 为 HarmonyOS NAPI 桥接提供 set_config / flush / clear / export
+//! 诊断 C-ABI 层 — 为 HarmonyOS NAPI 桥接提供 flush / export
 //! 以及结构化事件上报入口。
 //!
 //! 所有函数均为 `#[no_mangle] pub unsafe extern "C"`，符号由 `lib.rs` re-export
@@ -35,26 +35,6 @@ struct HarmonyDiagnosticEventInput {
     fields: Vec<DiagnosticFieldDto>,
 }
 
-/// C-ABI: 更新诊断配置（运行时切换 enabled / verbose）。
-///
-/// ## 参数
-///
-/// - `enabled`: 非 0 表示启用日志
-/// - `verbose`: 非 0 表示输出 debug/trace 级别
-///
-/// ## 返回码
-///
-/// - `0` 成功
-///
-/// ## Safety
-///
-/// 无指针参数，任意 i32 值均可安全传入。
-#[no_mangle]
-pub unsafe extern "C" fn writer_core_set_diagnostics_config(enabled: i32, verbose: i32) -> i32 {
-    writer_diagnostics::set_config(enabled != 0, verbose != 0);
-    0
-}
-
 /// C-ABI: flush barrier — 阻塞直到前序日志落盘。
 ///
 /// ## 返回码
@@ -68,25 +48,6 @@ pub unsafe extern "C" fn writer_core_set_diagnostics_config(enabled: i32, verbos
 #[no_mangle]
 pub unsafe extern "C" fn writer_core_flush_diagnostics() -> i32 {
     if writer_diagnostics::flush() {
-        0
-    } else {
-        -1
-    }
-}
-
-/// C-ABI: clear barrier — 清空日志文件。
-///
-/// ## 返回码
-///
-/// - `0` 成功
-/// - `-1` clear 失败（超时/中断/删除失败）
-///
-/// ## Safety
-///
-/// 无指针参数，安全调用。
-#[no_mangle]
-pub unsafe extern "C" fn writer_core_clear_diagnostics() -> i32 {
-    if writer_diagnostics::clear() {
         0
     } else {
         -1

@@ -97,9 +97,8 @@ export default class EntryAbility extends UIAbility {
   // 失败只记 hilog，不阻塞应用启动。
   // Issue #773 评论 5844589231：logDir 从 cacheDir/log 改为 filesDir/diagnostics/live/log。
   // cacheDir 属于应用私有缓存，文件管理器看不到且系统可清理；filesDir 是持久化目录，进程崩溃后文件仍然存在。
-  // Issue #911：把 appDataRoot 一并下发，Rust 启动时从同一 Core LocalSettings 决定是否启用日志，
-  // 而不是先强开、等用户打开设置页才补关。appDataRoot 此时已是 filesDir/sujian-data
-  // （setAbilityContext 已设置），调用顺序仍是先 initDiagnostics 再 ability.created。
+  // HarmonyOS 随进程启动标准级日志，不读取旧开关。仍按 ABI 传 appDataRoot，
+  // 调用顺序保持先 initDiagnostics 再 ability.created。
   private initDiagnostics(): void {
     try {
       const filesDir = this.context.filesDir

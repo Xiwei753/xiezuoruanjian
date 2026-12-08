@@ -1,22 +1,12 @@
-//!   ：LWW manifest/state/local record 构造。
+//! 本地与远端同步清单、记录投影及版本化存储。
 //!
-//! 从 lww.rs 抽出的 manifest 相关：SYNC_MANIFEST_PATH 常量、lww_record_time。
-//!
-//!   ：local record / tombstone record / remote record 构造
-//! 也收归本模块，`mod.rs` 只保留重试和一次 attempt 的编排。
-//!
-//!   `snapshot_local_records_read_only` 是真正的只读
-//! local record 投影 helper（严格版），保留 per-file LWW（含真实 winner device_id）。
-//! `snapshot_local_target_lifecycle` 和 LWW `execute_lww_sync_attempt` 都复用它。
-//!
-//!   ：只允许明确 tombstone / durable delete fact 产生 op="delete"。
-//! known_files 中文件缺失但没有 tombstone 时，严格版返回 Err（Retry/本地状态错误），
-//! 让同步停在非破坏性状态，不伪造 delete record 传播到远端；merge 路径改用宽松版
-//! `snapshot_local_records_for_merge`，把缺失文件收集为待恢复事实，逐路径恢复或报错。
+//! 只读的本地投影供同步规划使用：保留既有记录的版本来源，只在明确的
+//! durable delete 或 tombstone 有证据时产生删除记录。增量同步的固定输入、
+//! 缺失内容恢复和发布由独立的 `sync::staging` 处理。
 
 use crate::sync::path::ValidatedSyncPath;
 use crate::sync::provider::SyncProvider;
-use crate::sync::types::{ManifestFileRecord, SyncFileEntry, SyncManifest, SyncScope};
+use crate::sync::types::{ManifestFileRecord, SyncManifest, SyncScope};
 use crate::sync::SyncService;
 use std::collections::HashMap;
 use std::path::Path;
@@ -66,58 +56,23 @@ pub(super) fn lww_record_time(record: &ManifestFileRecord) -> i64 {
     )
 }
 
-/// 本地文件快照：正常可判定的记录 + 缺失且无删除证据的文件。
-#[derive(Debug, Clone)]
-pub(crate) struct LocalSnapshot {
-    /// 正常投影出的 `path → record`（含 state/manifest 删除事实产生的 delete record）。
-    pub records: HashMap<String, ManifestFileRecord>,
-    /// known_files / 旧 manifest 中记录但磁盘缺失且无 tombstone 的文件。
-    /// 这些文件既不能当成删除事实，也不能凭空生成 upsert；merge 需先尝试
-    /// 从远端恢复，无法恢复时显式报错并保留基线。
-    pub missing_without_delete_fact: Vec<MissingKnownFile>,
+/// 本地投影与第一条无法证明删除的缺失路径。
+struct LocalSnapshot {
+    records: HashMap<String, ManifestFileRecord>,
+    first_missing: Option<MissingKnownFile>,
 }
 
-/// 磁盘缺失且无 tombstone 证据的已知文件。
-#[derive(Debug, Clone)]
-pub(crate) struct MissingKnownFile {
-    /// 相对 sync_root 的路径。
-    pub path: String,
-    /// 已知基线哈希（known_files 或旧 manifest 记录中的哈希）。
-    pub known_hash: String,
-    /// 旧 manifest 中的对应记录（若有），保留真实 LWW 元数据供恢复复用。
-    pub manifest_record: Option<ManifestFileRecord>,
-    /// known_files 中记录的已知时间（若有），重建 known_files 时保留。
-    pub known_files_updated_at: Option<i64>,
-    /// 缺失来源，决定严格调用方给出的错误文案。
-    pub cause: MissingCause,
+struct MissingKnownFile {
+    path: String,
+    cause: MissingCause,
 }
 
-/// 已知文件缺失来源。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MissingCause {
-    /// known_files 中存在但磁盘缺失。
+enum MissingCause {
     KnownFile,
-    /// 旧 manifest 中 upsert 记录存在但磁盘缺失。
     OldManifestUpsert,
 }
 
-/// 宽松版 local record 投影：供 merge 路径使用。
-///
-/// 与 [`snapshot_local_records_read_only`] 同源，但 known file 缺失且无 tombstone
-/// 时不返回 `Err`，而是收集到 [`LocalSnapshot::missing_without_delete_fact`]：
-/// merge 会先尝试从远端 blob 恢复文件；无法恢复时显式报
-/// `local_missing_without_tombstone`，绝不再伪造 delete record。
-pub(crate) fn snapshot_local_records_for_merge(
-    sync_root: &Path,
-    scope: SyncScope,
-    preferred_device_id: &str,
-    app_group: Option<&crate::sync::types::AppDataGroup>,
-    sparse: Option<&crate::sync::sparse_plan::SparseObjectPlan>,
-) -> crate::error::Result<LocalSnapshot> {
-    build_local_snapshot(sync_root, scope, preferred_device_id, app_group, sparse)
-}
-
-///   真正的只读 local record 投影 helper（严格版）。
+/// 只读的本地记录投影。
 ///
 /// 读 old manifest + read-only SyncState → scan 当前文件，产出完整 LWW 投影：
 ///
@@ -130,21 +85,17 @@ pub(crate) fn snapshot_local_records_for_merge(
 ///   状态。不再用 `now_ms` 伪造 delete record——本地缺文件可能是未下载完整、工作区
 ///   损坏、人工移动，不应直接变成远端删除命令。调用方据此返回 Retry。
 ///
-/// 严格语义供生命周期决策与全量 materialize 使用：证据不完整时必须停下。
-/// merge 路径用宽松版 [`snapshot_local_records_for_merge`] 做文件级恢复与隔离。
-///
 /// 这个 helper 是真正只读的：用 [`SyncService::load_sync_state_read_only`] 加载 state，
 /// 不写文件、不删旧文件。
 ///
-/// 返回 `HashMap<path, ManifestFileRecord>`，供 `build_sync_plan`（plan/dry-run 路径）
-/// 与 LWW `execute_lww_sync_attempt` 同源复用。
+/// 返回 `HashMap<path, ManifestFileRecord>`，供 `build_sync_plan`（plan/dry-run 路径）使用。
 pub fn snapshot_local_records_read_only(
     sync_root: &Path,
     scope: SyncScope,
     preferred_device_id: &str,
 ) -> crate::error::Result<HashMap<String, ManifestFileRecord>> {
-    let snapshot = build_local_snapshot(sync_root, scope, preferred_device_id, None, None)?;
-    if let Some(missing) = snapshot.missing_without_delete_fact.first() {
+    let snapshot = build_local_snapshot(sync_root, scope, preferred_device_id, None)?;
+    if let Some(missing) = snapshot.first_missing {
         let message = match missing.cause {
             MissingCause::KnownFile => format!(
                 "snapshot_local_records_read_only: known file {} missing on disk \
@@ -169,14 +120,8 @@ pub fn snapshot_app_group_records_read_only(
     group: &crate::sync::types::AppDataGroup,
     preferred_device_id: &str,
 ) -> crate::error::Result<HashMap<String, ManifestFileRecord>> {
-    let snapshot = build_local_snapshot(
-        sync_root,
-        SyncScope::App,
-        preferred_device_id,
-        Some(group),
-        None,
-    )?;
-    if let Some(missing) = snapshot.missing_without_delete_fact.first() {
+    let snapshot = build_local_snapshot(sync_root, SyncScope::App, preferred_device_id, Some(group))?;
+    if let Some(missing) = snapshot.first_missing {
         return Err(crate::Error::Io(std::io::Error::other(format!(
             "snapshot_app_group_records_read_only: local file {} missing without tombstone",
             missing.path
@@ -185,7 +130,7 @@ pub fn snapshot_app_group_records_read_only(
     Ok(snapshot.records)
 }
 
-/// 共享实现：宽松投影 + 缺失文件收集。
+/// 项目与 App 分组共用的只读投影。
 #[allow(
     clippy::too_many_lines,
     clippy::excessive_nesting,
@@ -196,7 +141,6 @@ fn build_local_snapshot(
     scope: SyncScope,
     preferred_device_id: &str,
     app_group: Option<&crate::sync::types::AppDataGroup>,
-    sparse: Option<&crate::sync::sparse_plan::SparseObjectPlan>,
 ) -> crate::error::Result<LocalSnapshot> {
     // 1. 读权威清单（root.json + 两级索引）→ HashMap<path, ManifestFileRecord>。
     //   manifest 存在但损坏 → 返回 Err（不静默 fallback）。
@@ -226,12 +170,7 @@ fn build_local_snapshot(
             manifest
                 .files
                 .into_iter()
-                // 稀疏模式只保留 affected 路径；未涉及记录的权威来源是 merge
-                // 读取的基线 manifest，不再在这里复制一份完整 HashMap。
-                .filter(|record| {
-                    app_group.map_or(true, |group| group.owns_path(&record.path))
-                        && sparse.map_or(true, |plan| plan.contains(&record.path))
-                })
+                .filter(|record| app_group.map_or(true, |group| group.owns_path(&record.path)))
                 .map(|r| (r.path.clone(), r))
                 .collect()
         })
@@ -252,28 +191,12 @@ fn build_local_snapshot(
 
     // Core 成功事务留下的对象级变更事实。账本只在本机有效；当前真实 hash
     // 与事实一致时才采用其提交时间/设备，避免外部手工改文件后冒用旧时间。
-    // 稀疏模式：对象版本事实来自本轮固定输入（短事务锁内取得的 mutation
-    // 集合），不再读取 staging 目录里的账本副本——那不是不可变快照。
-    let local_mutations = match sparse {
-        Some(plan) => plan
-            .mutations()
-            .iter()
-            .map(|(path, record)| (path.clone(), record.clone()))
-            .collect(),
-        None => crate::sync::local_mutations::load_latest(sync_root)?,
-    };
+    let local_mutations = crate::sync::local_mutations::load_latest(sync_root)?;
 
-    // 3. 扫描当前文件。稀疏模式只读取 affected 路径，未涉及路径完全不进入
-    //    records（它们的已确认记录由 merge 的基线 manifest 引用），不再为
-    //    “本轮没加载”的文件付出整树 WalkDir + hash 成本。
-    let local_entries = match sparse {
-        Some(plan) => scan_affected_paths(sync_root, scope, app_group, plan)?,
-        None => match app_group {
-            Some(group) => {
-                crate::sync::scanner::scan_for_sync_group(sync_root, scope, Some(group))?
-            }
-            None => crate::sync::scanner::scan_for_sync(sync_root, scope)?,
-        },
+    // 3. 扫描当前文件。
+    let local_entries = match app_group {
+        Some(group) => crate::sync::scanner::scan_for_sync_group(sync_root, scope, Some(group))?,
+        None => crate::sync::scanner::scan_for_sync(sync_root, scope)?,
     };
 
     let mut records = HashMap::new();
@@ -391,15 +314,10 @@ fn build_local_snapshot(
     }
 
     // 4. known file 消失 → 有 tombstone 用真实删除时间；
-    //    无 tombstone → 收集为 missing_without_delete_fact（不伪造 delete record）。
+    //    无 tombstone → 记住第一条缺失路径，不伪造 delete record。
     //    只允许明确 tombstone / durable delete fact 产生 op="delete"。
-    let mut missing_without_delete_fact: Vec<MissingKnownFile> = Vec::new();
+    let mut first_missing = None;
     for path in state.known_files.keys() {
-        // 稀疏模式：未涉及对象的“不在 staging”不是缺失事实，也不允许
-        // 进入删除判定；其基线由 merge 直接引用权威 manifest。
-        if sparse.is_some_and(|plan| !plan.contains(path)) {
-            continue;
-        }
         if records.contains_key(path) {
             continue;
         }
@@ -448,16 +366,9 @@ fn build_local_snapshot(
                     },
                 );
             } else {
-                // 无 tombstone → 收集缺失事实（不伪造 delete record）。
-                // 本地 known_files 中记录了此文件但磁盘上不存在，且没有 tombstone
-                // 证明它被合法删除。可能是未下载完整、工作区损坏、人工移动。
-                // 伪造 delete record 会让本地删除错误地传播到远端（破坏性）。
-                // merge 会先尝试从远端 blob 恢复；无法恢复时显式报错。
-                missing_without_delete_fact.push(MissingKnownFile {
+                // 可能是未下载完整、工作区损坏或人工移动，不可推断为删除。
+                first_missing.get_or_insert_with(|| MissingKnownFile {
                     path: path.clone(),
-                    known_hash: state.known_files.get(path).cloned().unwrap_or_default(),
-                    manifest_record: old_manifest_records.get(path).cloned(),
-                    known_files_updated_at: state.known_files_updated_at.get(path).cloned(),
                     cause: MissingCause::KnownFile,
                 });
             }
@@ -472,11 +383,6 @@ fn build_local_snapshot(
     //      和 updated_at_ms，device_id 用 tombstone.deleted_by 或 state.device_id）；
     //    - 文件不存在 + 无 tombstone → 返回 Err（不能伪造当前本地事实）。
     for (path, old_rec) in &old_manifest_records {
-        // 稀疏模式：未涉及对象不参与本轮判定，也不因“staging 没有文件”被
-        // 当成删除或缺失；它们在 merge 中直接引用基线记录。
-        if sparse.is_some_and(|plan| !plan.contains(path)) {
-            continue;
-        }
         if records.contains_key(path) {
             continue;
         }
@@ -538,15 +444,9 @@ fn build_local_snapshot(
                 },
             );
         } else {
-            // 无 tombstone → 收集缺失事实（不能把旧 upsert 冒充当前本地事实）。
-            if missing_without_delete_fact.iter().any(|m| m.path == *path) {
-                continue;
-            }
-            missing_without_delete_fact.push(MissingKnownFile {
+            // 旧 upsert 无法证明当前本地版本。
+            first_missing.get_or_insert_with(|| MissingKnownFile {
                 path: path.clone(),
-                known_hash: old_rec.content_hash.clone(),
-                manifest_record: Some(old_rec.clone()),
-                known_files_updated_at: state.known_files_updated_at.get(path).cloned(),
                 cause: MissingCause::OldManifestUpsert,
             });
         }
@@ -554,81 +454,8 @@ fn build_local_snapshot(
 
     Ok(LocalSnapshot {
         records,
-        missing_without_delete_fact,
+        first_missing,
     })
-}
-
-/// 稀疏扫描：只读取 sparse 计划 `affected_paths()` 中的路径。
-///
-/// 与整树 [`crate::sync::scanner::scan_for_sync`] 对同一批路径的结果等价：
-/// 只产出白名单内、当前真实存在的普通文件；路径不存在不是错误（`known_files`
-/// / 旧 manifest 的缺失事实收集会按 affected 范围单独处理）。未涉及路径完全
-/// 不读元数据、不读内容，也不进入 `LocalSnapshot::records`。
-fn scan_affected_paths(
-    sync_root: &Path,
-    scope: SyncScope,
-    app_group: Option<&crate::sync::types::AppDataGroup>,
-    plan: &crate::sync::sparse_plan::SparseObjectPlan,
-) -> crate::error::Result<Vec<SyncFileEntry>> {
-    let mut entries = Vec::with_capacity(plan.affected_paths().len());
-    for path in plan.affected_paths() {
-        let normalized = ValidatedSyncPath::new(path)?.as_str().to_string();
-        if normalized == SYNC_MANIFEST_PATH {
-            continue;
-        }
-        let whitelisted = app_group.map_or_else(
-            || SyncService::is_whitelisted_path(&normalized, scope),
-            |group| SyncService::is_whitelisted_app_group_path(&normalized, group),
-        );
-        if !whitelisted || SyncService::is_blacklisted_path(&normalized, scope) {
-            continue;
-        }
-        let absolute_path = sync_root.join(&normalized);
-        // 与 WalkDir 的 file_type().is_file() 对齐：符号链接本身不作为普通文件
-        // 参与同步（不走 follow-link 语义）。
-        let metadata = match std::fs::symlink_metadata(&absolute_path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(crate::Error::Io(std::io::Error::other(format!(
-                    "scan_affected_paths: metadata failed for {}: {error}",
-                    absolute_path.display()
-                ))))
-            }
-        };
-        if !metadata.is_file() {
-            continue;
-        }
-        let modified = metadata.modified().map_err(|error| {
-            crate::Error::Io(std::io::Error::other(format!(
-                "scan_affected_paths: mtime failed for {}: {error}",
-                absolute_path.display()
-            )))
-        })?;
-        let modified_time = modified
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| {
-                crate::Error::Io(std::io::Error::other(format!(
-                    "scan_affected_paths: mtime before epoch for {}: {error}",
-                    absolute_path.display()
-                )))
-            })?
-            .as_secs();
-        let file_hash = crate::sync::hash::content_md5_file(&absolute_path).map_err(|error| {
-            crate::Error::Io(std::io::Error::other(format!(
-                "scan_affected_paths: hash failed for {}: {error}",
-                absolute_path.display()
-            )))
-        })?;
-        entries.push(SyncFileEntry {
-            relative_path: normalized,
-            absolute_path: absolute_path.to_string_lossy().into_owned(),
-            file_hash,
-            modified_time: i64::try_from(modified_time).unwrap_or(i64::MAX),
-            sync_kind: crate::sync::types::SyncKind::Upload,
-        });
-    }
-    Ok(entries)
 }
 
 /// 构建远端文件记录。

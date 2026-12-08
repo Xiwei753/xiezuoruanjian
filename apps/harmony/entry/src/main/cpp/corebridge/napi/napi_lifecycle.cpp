@@ -4,7 +4,7 @@
 // 参数搬运」，因此保留手写实现（overrides.toml 里登记为 custom）：
 //
 // - 初始化：writer_core_init_harmony，注入 PlatformServices；
-// - 诊断：日志目录、配置、导出、结构化事件；
+// - 诊断：日志初始化、刷盘、导出、结构化事件；
 // - HiLog 采集：进程级 callback + 有界记录队列 + 统计快照；
 // - ONNX Runtime 动态库路径探测（dladdr）。
 //
@@ -383,45 +383,10 @@ static napi_value NativeInitDiagnostics(napi_env env, napi_callback_info info) {
     return ret;
 }
 
-// NativeSetDiagnosticsConfig: Update diagnostics config at runtime. Returns int32 status code:
-//   0 = success
-// Arguments: enabled (int32, non-zero = true), verbose (int32, non-zero = true).
-static napi_value NativeSetDiagnosticsConfig(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value args[2] = {nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-    if (argc < 2) {
-        OH_LOG_ERROR(LOG_APP, "NativeSetDiagnosticsConfig: expected 2 arguments, got %{public}zu", argc);
-        return napi_arg_throw_invalid(env, "Expected 2 arguments: enabled, verbose");
-    }
-
-    int32_t enabled = 0;
-    int32_t verbose = 0;
-    napi_get_value_int32(env, args[0], &enabled);
-    napi_get_value_int32(env, args[1], &verbose);
-
-    int32_t result = writer_core_set_diagnostics_config(enabled, verbose);
-
-    napi_value ret;
-    napi_create_int32(env, result, &ret);
-    return ret;
-}
-
 // NativeFlushDiagnostics: Flush diagnostics logs to disk. Returns int32 status code:
 //   0 = success, -1 = flush failed.
 static napi_value NativeFlushDiagnostics(napi_env env, napi_callback_info /*info*/) {
     int32_t result = writer_core_flush_diagnostics();
-
-    napi_value ret;
-    napi_create_int32(env, result, &ret);
-    return ret;
-}
-
-// NativeClearDiagnostics: Clear diagnostics log files. Returns int32 status code:
-//   0 = success, -1 = clear failed.
-static napi_value NativeClearDiagnostics(napi_env env, napi_callback_info /*info*/) {
-    int32_t result = writer_core_clear_diagnostics();
 
     napi_value ret;
     napi_create_int32(env, result, &ret);
@@ -588,28 +553,10 @@ static napi_value NativeGetHilogSnapshot(napi_env env, napi_callback_info /*info
     return result;
 }
 
-// NativeClearHilogSnapshot: 清空 HiLog 有界记录队列。返回 int32 状态码：
-//   0 = 成功
-// 同时重置采集统计与时间窗（registered 保持不变，代表 callback 注册状态而非内容）。
-static napi_value NativeClearHilogSnapshot(napi_env env, napi_callback_info /*info*/) {
-    std::lock_guard<std::mutex> lock(hilog_mutex);
-    hilog_records.clear();
-    hilog_retained_bytes = 0;
-    hilog_captured_records = 0;
-    hilog_overwritten_records = 0;
-    hilog_truncated_records = 0;
-    hilog_capture_start_ms = 0;
-    hilog_capture_end_ms = 0;
-
-    napi_value ret;
-    napi_create_int32(env, 0, &ret);
-    return ret;
-}
-
 // NativeGetHilogCaptureStats: 返回 HiLog 采集统计的 JSON 字符串。
 //   {"registered":bool,"capturedRecords":N,"overwrittenRecords":N,
 //    "truncatedRecords":N,"capturedStartMs":N,"capturedEndMs":N}
-//   用于解释 hilog.txt 为空的原因（callback 未注册 / 确实无日志 / 已被 clear）。
+//   用于解释 hilog.txt 为空的原因（callback 未注册 / 确实无日志）。
 static napi_value NativeGetHilogCaptureStats(napi_env env, napi_callback_info /*info*/) {
     std::lock_guard<std::mutex> lock(hilog_mutex);
 

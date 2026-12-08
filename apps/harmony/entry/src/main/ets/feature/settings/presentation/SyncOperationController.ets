@@ -6,7 +6,7 @@
 import hilog from '@ohos.hilog'
 import emitter from '@ohos.events.emitter'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
-import { ChapterChangeReceipt, FullSyncResult, FullSyncTargetResult, FullSyncDiagnosticsResult, FullSyncDryRunResult,
+import { ChapterChangeReceipt, FullSyncResult, FullSyncTargetResult, FullSyncDiagnosticsResult,
   SyncConfig, SyncConflict } from '../../../corebridge/dto/SyncDtos'
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
@@ -724,12 +724,6 @@ export class SyncOperationController {
     // 诊断结果应反映当前网络状态，而不是启动时的旧快照。
     await this.refreshNetworkState()
     return await this.syncBridge.syncDiagnostics()
-  }
-
-  /** 执行 dry-run */
-  async runDryRun(): Promise<ResultEnvelope<FullSyncDryRunResult>> {
-    await this.refreshNetworkState()
-    return await this.syncBridge.syncDryRun()
   }
 
   /**

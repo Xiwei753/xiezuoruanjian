@@ -1,8 +1,8 @@
 import { ResultEnvelope } from '../dto/ResultEnvelope'
-import { FullSyncDiagnosticsResult, FullSyncDryRunResult, FullSyncResult, SyncConfig, SyncSecrets, SyncState, FullSyncState, FullSyncReport, AllSyncConflictEntry, SyncConflictPreview } from '../dto/SyncDtos'
+import { FullSyncDiagnosticsResult, FullSyncResult, SyncConfig, SyncSecrets, SyncState, FullSyncState, FullSyncReport, AllSyncConflictEntry, SyncConflictPreview } from '../dto/SyncDtos'
 import { NativeCoreModule } from './NativeCoreModule'
 import { DecodeResult, decodeArray } from '../codec/WireDecodeSupport'
-import { decodeSyncConfig, decodeSyncState, decodeFullSyncResult, decodeFullSyncDryRunResult, decodeFullSyncDiagnosticsResult, decodeSyncSecrets, decodeFullSyncState, decodeFullSyncReport, decodeAllSyncConflictEntry, decodeSyncConflictPreview } from '../codec/SyncWireDecoders'
+import { decodeSyncConfig, decodeSyncState, decodeFullSyncResult, decodeFullSyncDiagnosticsResult, decodeSyncSecrets, decodeFullSyncState, decodeFullSyncReport, decodeAllSyncConflictEntry, decodeSyncConflictPreview } from '../codec/SyncWireDecoders'
 
 /**
  * 构造 NATIVE_ERROR 信封，仅用于真正的 JS 异常（如 native 模块不存在）。
@@ -69,18 +69,7 @@ export class NativeSyncBridge {
     } catch (e) { return nativeError<SyncSecrets>(e) }
   }
 
-  async syncDryRun(): Promise<ResultEnvelope<FullSyncDryRunResult>> {
-    try {
-      const jsonStr: string = await (this.core.getNativeModule().nativeSyncDryRun() as Promise<string>)
-      // nativeSyncDryRun() 现在 resolve 标准错误信封，decodeEnvelope 会正确解析。
-      // catch 只处理真正的 JS 异常。
-      return this.core.decodeEnvelope<FullSyncDryRunResult>(jsonStr, decodeFullSyncDryRunResult)
-    } catch (e) { return nativeError<FullSyncDryRunResult>(e) }
-  }
-
-  // Issue #1058：trigger 是同步触发原因（manual / auto_timer / startup /
-  // foreground_handoff / background_handoff / handoff_retry），forceSync 只跳过
-  // Core 的周期防抖，不改变 LWW 冲突裁决。两者都原样交给 Core 诊断。
+  // 触发原因与 forceSync 原样交给 Core；后者只跳过周期防抖，不改变冲突裁决。
   async performSync(trigger: string, forceSync: boolean): Promise<ResultEnvelope<FullSyncResult>> {
     try {
       const jsonStr: string = await (this.core.getNativeModule().nativePerformSync(trigger, forceSync) as Promise<string>)

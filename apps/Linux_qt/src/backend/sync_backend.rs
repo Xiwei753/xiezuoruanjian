@@ -150,8 +150,6 @@ pub mod qobject {
             remove_token: bool,
         ) -> bool;
         #[qinvokable]
-        fn perform_sync_dry_run(self: Pin<&mut SyncBackend>) -> QString;
-        #[qinvokable]
         fn record_manual_sync_request(self: Pin<&mut SyncBackend>, source: QString) -> QString;
         #[qinvokable]
         fn perform_sync(self: Pin<&mut SyncBackend>, source: QString, request_id: QString) -> QString;
@@ -550,15 +548,6 @@ impl SyncBackendRust {
                 false
             }
         }
-    }
-    fn perform_sync_dry_run(&mut self) -> QString {
-        let sync_ui = self.sync_ui.clone();
-        let result = self.with_app_mut(|app| app.perform_sync_dry_run(sync_ui));
-        if result.is_ok() {
-            self.sync_status_changed_pending.set(true);
-            self.sync_action_completed_pending.set(true);
-        }
-        result.unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
     fn record_manual_sync_request(&mut self, source: QString) -> QString {
         let source = normalize_manual_sync_source(&source.to_string());
@@ -1783,12 +1772,6 @@ impl qobject::SyncBackend {
         });
         self.as_mut().flush_pending();
         result
-    }
-
-    fn perform_sync_dry_run(mut self: Pin<&mut Self>) -> qobject::QString {
-        let text: String = self.as_mut().rust_mut().perform_sync_dry_run().into();
-        self.as_mut().flush_pending();
-        text.into()
     }
 
     fn record_manual_sync_request(mut self: Pin<&mut Self>, source: qobject::QString) -> qobject::QString {

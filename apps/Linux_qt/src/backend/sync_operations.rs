@@ -8,7 +8,7 @@
 // - writer_core::api::WriterCoreApi：核心库对外的统一 API 入口。
 //
 // 干什么的：
-// - 实现 AppBackend 上的同步执行方法：perform_sync、perform_sync_dry_run、perform_sync_internal。
+// - 实现 AppBackend 上的同步执行方法：perform_sync、perform_sync_internal。
 // - 实现同步结果处理：handle_sync_outcome、handle_sync_content_refresh。
 // - 所有同步操作通过 UUID operation_id 机制保证并发安全，通过 QPointer + queued_callback 实现线程安全回调。
 //
@@ -41,7 +41,7 @@ pub(crate) type SyncUiRef = std::sync::Arc<dyn SyncUiNotifier>;
 /// - `ContentChanged`：同步确实修改/重新加载了工作区内容（success、
 ///   branch_missing_recovered、冲突后 tree reload），QML 需刷新正文/树。
 /// - `StatusOnly`：只更新同步状态，不刷新工作区内容（过期回调、diagnostics、
-///   dry_run、配置保存、error 等）。
+///   配置保存、error 等）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SyncOutcomeEffect {
     StatusOnly,
@@ -65,11 +65,7 @@ pub(super) fn make_outcome_callback(
     }
 }
 
-// 同步执行按关注点拆成三个子模块：
-//   - dry_run.rs：预演（只算不落盘）
-//   - perform.rs：真实执行 perform_sync_internal
-// 本文件保留同步结果处理与 perform_sync 入口。
-mod dry_run;
+// perform.rs 处理实际同步；本文件保留调度、入口与结果处理。
 mod perform;
 
 /// Issue #1058：自动同步的触发原因。QML 只传原因字符串，`auto_sync_due` 与

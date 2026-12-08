@@ -928,18 +928,6 @@ QtObject {
         }
     }
 
-    function createEdge(fromId, toId) {
-        if (!ensureBackend()) return;
-        var res = normalizeBackendResult(starmapBackendRef.create_starmap_edge(starmapId, fromId, toId, "RelatedTo", ""), qsTr("创建连线失败"));
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            loadGraph(true);
-        } else {
-            setError(backendErrorText(res, qsTr("创建连线失败")));
-        }
-    }
-
     // Issue #796 评论 5887280405: 用 fromPath/toPath 建边（path 版），
     // 支持 Node 和 Embed 作为端点。fromPath/toPath 是 StarMapTargetPathDto 的 JS 对象，
     // 由 StarMapCanvas.nodePath()/embedPath() 构造，这里 JSON.stringify 后传给后端。
@@ -1524,21 +1512,6 @@ QtObject {
         return _previewRouteBatch;
     }
 
-    // `threshold` 由归属层按屏幕像素折算（屏幕像素 ÷ effectiveScale），
-    // 不再吃固定的 world 阈值：相机允许 1e-4~1e5 后，world 阈值在屏幕上的
-    // 手感会差几个数量级。
-    function hitTestEdge(wx, wy, threshold) {
-        if (!ensureBackend()) return null;
-        if (!edgeRenders || edgeRenders.length === 0) computeEdgeRenders(null);
-        var res = normalizeBackendResult(starmapBackendRef.hit_test_scene_edge(sceneCacheKey, wx, wy, threshold), "");
-        if (res.success && res.data) {
-            for (var i = 0; i < edgesModel.length; i++) {
-                if (edgesModel[i].id === res.data) return edgesModel[i];
-            }
-        }
-        return null;
-    }
-
     // 屏幕空间命中：与原生连线图层共用 f64 投影、固定像素箭头与容差。
     // 世界几何仍只来自 EdgeRender，不在 QML 里复制另一套箭头。
     function hitTestEdgeScreen(sx, sy, zoom, panX, panY, thresholdPx) {
@@ -1552,21 +1525,6 @@ QtObject {
             }
         }
         return null;
-    }
-
-    // 从 StarMapTargetPathDto 路径对象中提取本图节点 ID。
-    // 仅当 target.type === "node" 且 segments 为空（即直接指向本图节点）时返回 nodeId，否则 null。
-    function localNodeIdFromPath(path) {
-        if (!path || !path.target) return null;
-        if (path.target.type !== "node") return null;
-        if (path.segments && path.segments.length > 0) return null;
-        return path.target.nodeId || null;
-    }
-
-    function invalidateEdgeRenders() {
-        edgeRenders = [];
-        edgeRendersJson = "[]";
-        edgeLabels = [];
     }
 
     // ---------------------------------------------------------------------------

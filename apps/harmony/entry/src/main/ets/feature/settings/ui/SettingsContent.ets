@@ -133,8 +133,6 @@ export struct SettingsContent {
   @Local adaptiveState: AdaptiveState = getAdaptiveState()
   @Local searchText: string = ''
   @Local editorLineSpacingDraft: number | null = null
-  // 问题5：复制设备信息结果提示
-  @Local copyMessage: string = ''
   // Issue #926：冲突面板回传的剩余冲突数；-1 表示本次会话还没从 Core 拉取过。
   @Local conflictRemaining: number = -1
   // 同步运行态由 Controller 的共享 Store 提供，不再由设置页 ViewModel 保存副本。
@@ -1104,13 +1102,6 @@ export struct SettingsContent {
           Text(this.resolveSaveMessage())
             .fontSize(12)
         }
-
-        // 复制设备信息结果提示
-        if (this.copyMessage) {
-          Text(this.copyMessage)
-            .fontSize(12)
-            .margin({ left: 8 })
-        }
       }
       .width('100%')
       .padding({ top: 16, bottom: 8 })
@@ -2013,102 +2004,9 @@ export struct SettingsContent {
   // ════════════════════════════════════════════
   @Builder
   DiagnosticsContent() {
-    Column() {
-      // 开启诊断日志
-      Row() {
-        GripAdaptiveToggleRow({
-          side: this.gripSide,
-          isOn: this.viewModel.settings.diagnosticsEnabled,
-          onChange: (isOn: boolean): void => {
-            this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-              s.diagnosticsEnabled = isOn
-              if (!isOn) {
-                s.diagnosticsVerbose = false
-              }
-              return s
-            })
-            this.viewModel.saveSettings()
-          }
-        }) {
-          Text('开启诊断日志').fontSize(16)
-        }
-      }
-      .id(this.settingItemId('diagnosticsEnabled'))
-      .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-      .borderRadius(DesignTokens.radiusSm)
-      .backgroundColor(this.settingHighlightColor('diagnosticsEnabled'))
-      .margin({ bottom: 16 })
-
-      // 详细日志
-      Row() {
-        GripAdaptiveToggleRow({
-          side: this.gripSide,
-          isOn: this.viewModel.settings.diagnosticsVerbose,
-          toggleEnabled: this.viewModel.settings.diagnosticsEnabled,
-          onChange: (isOn: boolean): void => {
-            this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-              s.diagnosticsVerbose = isOn
-              return s
-            })
-            this.viewModel.saveSettings()
-          }
-        }) {
-          Text('详细日志').fontSize(16)
-        }
-      }
-      .id(this.settingItemId('diagnosticsVerbose'))
-      .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-      .borderRadius(DesignTokens.radiusSm)
-      .backgroundColor(this.settingHighlightColor('diagnosticsVerbose'))
-      .margin({ bottom: 16 })
-
-      // 统计设备标识（只读：由 Core/设备信息决定，不在设置页改写）
-      Row() {
-        Text('统计设备标识')
-          .fontSize(16)
-          .layoutWeight(1)
-        Text(this.viewModel.settings.statsDeviceId ?? '未设置')
-          .fontSize(13)
-          .fontColor($r('sys.color.font_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: '55%' })
-      }
-      .id(this.settingItemId('statsDeviceId'))
-      .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-      .borderRadius(DesignTokens.radiusSm)
-      .backgroundColor(this.settingHighlightColor('statsDeviceId'))
-      .margin({ bottom: 16 })
-
-      // 导出诊断包
-      Column({ space: 12 }) {
-        this.SettingsNeutralAction('导出诊断包', (): void => {
-          void this.exportDiagnosticsWithFeedback()
-        })
-
-        // 清空日志（问题6：ViewModel 内部同时清 Rust diagnostics 和 HiLog buffer）
-        this.SettingsNeutralAction('清空日志', () => {
-          this.viewModel.clearLogs()
-        })
-
-        // 复制设备信息（问题5：调用 copyDeviceInfoToClipboard 真正写入剪贴板）
-        this.SettingsNeutralAction('复制设备信息', async () => {
-          const ok = await this.viewModel.copyDeviceInfoToClipboard()
-          if (ok) {
-            this.copyMessage = '已复制'
-            setTimeout(() => { this.copyMessage = '' }, 2000)
-          } else {
-            this.copyMessage = '复制失败'
-            setTimeout(() => { this.copyMessage = '' }, 2000)
-          }
-        })
-      }
-      .width('100%')
-    }
-    .width('100%')
+    this.SettingsNeutralAction('导出诊断包', (): void => {
+      void this.exportDiagnosticsWithFeedback()
+    })
   }
 
   // ════════════════════════════════════════════
@@ -2300,7 +2198,7 @@ export struct SettingsContent {
       case 'ai':
         return [ctx.resourceManager.getStringSync($r('app.string.enable_ai').id)]
       case 'diagnostics':
-        return ['开启诊断日志', '详细日志', '导出诊断包', '清空日志', '复制设备信息']
+        return ['导出诊断包']
       case 'laboratory':
         return ['实验室功能即将上线']
       case 'about':
@@ -2337,7 +2235,7 @@ export struct SettingsContent {
       case 'ai':
         return this.viewModel.settings.aiEnabled ? '开启' : '关闭'
       case 'diagnostics':
-        return this.viewModel.settings.diagnosticsEnabled ? '开启' : '关闭'
+        return ''
       case 'laboratory':
         return ''
       case 'about':
@@ -2417,19 +2315,12 @@ export struct SettingsContent {
   @Builder
   WideOverlaySettingsBody() {
     Column() {
-      // 浮层 header 由外壳拥有；保存 / 复制结果仍来自本组件的 ViewModel，在这里轻量提示。
-      if (this.viewModel.saveMessage || this.copyMessage) {
+      // 浮层 header 由外壳拥有；保存结果仍来自本组件的 ViewModel，在这里轻量提示。
+      if (this.viewModel.saveMessage) {
         Row() {
           Blank()
-          if (this.viewModel.saveMessage) {
-            Text(this.resolveSaveMessage())
-              .fontSize(12)
-          }
-          if (this.copyMessage) {
-            Text(this.copyMessage)
-              .fontSize(12)
-              .margin({ left: 8 })
-          }
+          Text(this.resolveSaveMessage())
+            .fontSize(12)
         }
         .width('100%')
         .padding({ left: '11.5%', right: '11.5%', bottom: 4 })
@@ -2523,15 +2414,6 @@ export struct SettingsContent {
               },
               onExportDiagnostics: (): void => {
                 void this.exportDiagnosticsWithFeedback()
-              },
-              onClearLogs: (): void => {
-                this.viewModel.clearLogs()
-              },
-              onCopyDeviceInfo: (): void => {
-                void this.viewModel.copyDeviceInfoToClipboard().then((ok: boolean) => {
-                  this.copyMessage = ok ? '已复制' : '复制失败'
-                  setTimeout(() => { this.copyMessage = '' }, 2000)
-                })
               }
             })
           }

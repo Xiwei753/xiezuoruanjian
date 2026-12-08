@@ -110,14 +110,11 @@ ColumnLayout {
         case "sync.result.non_fast_forward": msg = qsTr("推送被拒绝：远端包含本地尚未同步的提交"); break;
         case "sync.result.unrelated_histories": msg = qsTr("本地与远端仓库历史不相关，无法自动同步"); break;
         case "sync.phase.diagnose": msg = qsTr("正在诊断..."); break;
-        case "sync.phase.dry_run": msg = qsTr("正在试运行..."); break;
         case "sync.phase.syncing": msg = qsTr("正在同步..."); break;
         case "sync.phase.background_syncing": msg = qsTr("正在后台同步..."); break;
         case "sync.phase.github_init": msg = qsTr("正在初始化 GitHub 连接..."); break;
         case "sync.result.diagnose_success": msg = qsTr("诊断完成"); break;
         case "sync.result.diagnose_failed": msg = qsTr("诊断失败"); break;
-        case "sync.result.dry_run_summary": msg = qsTr("试运行完成"); break;
-        case "sync.result.dry_run_failed": msg = qsTr("试运行失败"); break;
         case "sync.result.success_summary": msg = qsTr("同步完成"); break;
         case "sync.result.latest_wins_summary": msg = qsTr("已按较新版本合并"); break;
         case "sync.result.no_changes_summary": msg = qsTr("无需同步，本地与远端一致"); break;
@@ -156,7 +153,6 @@ ColumnLayout {
         case "error.json_parse": msg = qsTr("数据解析失败"); break;
         case "error.empty_title": msg = qsTr("标题不能为空"); break;
         case "error.sync_diagnose_panic": msg = qsTr("诊断过程异常终止"); break;
-        case "error.sync_dry_run_panic": msg = qsTr("试运行过程异常终止"); break;
         case "error.sync_panic": msg = qsTr("同步过程异常终止"); break;
         case "error.load_sync_config_failed": msg = qsTr("加载同步配置失败"); break;
         case "error.load_sync_secrets_failed": msg = qsTr("加载同步凭据失败"); break;
@@ -267,7 +263,7 @@ ColumnLayout {
             }
         }
         // Issue #948 复核：activeOperationId 为空表示当前页面没有发起可归属的操作，
-        // 不能把后端同一进程内残留的上一条操作（诊断/试运行/早前手动同步）当成"本轮"。
+        // 不能把后端同一进程内残留的上一条操作（诊断/早前手动同步）当成"本轮"。
         // 只有 operation_id 与 operation_kind 都命中当前页面发起的操作，才进入本轮终态。
         var opIsCurrent = root.operationStateMatchesCurrentAction(obj)
 
@@ -631,7 +627,6 @@ ColumnLayout {
         if (s === "syncing") return qsTr("同步中")
         if (s === "conflict") return qsTr("同步冲突")
         if (s === "partial_conflict") return qsTr("部分同步，存在未处理冲突")
-        if (s === "dry_run_success") return qsTr("检查成功")
         if (s === "diagnostics_success") return qsTr("诊断成功")
         if (s === "token_missing") return qsTr("未设置 Token")
         if (s === "token_invalid") return qsTr("GitHub token 无效或已过期。请检查 token 是否正确。")
@@ -876,9 +871,7 @@ ColumnLayout {
                 if (root.syncBackendRef) {
                     var opId = root.syncBackendRef.perform_sync_diagnostics()
                     root.activeOperationId = opId
-                    // Issue #948 复核：perform_sync_diagnostics 返回的 operation_kind 是
-                    // "diagnose"（sync_backend.rs 的 SyncOperationStateDto），不是试运行的
-                    // "dry_run"（sync_operations/dry_run.rs），两者不能混用，否则本轮过滤永远不命中。
+                    // 按后端 "diagnose" 类型筛选本轮诊断结果。
                     root.activeOperationKind = "diagnose"
                     // 如果 opId 为空，显示即时错误
                     if (!opId || opId.length === 0) {

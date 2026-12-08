@@ -152,60 +152,17 @@ pub fn create_platform_init(
     }
 }
 
-/// 把完整 `PlatformInit` 交给 `writer_diagnostics::init`，启动统一日志后端。
-///
-/// 幂等：重复调用无副作用。
-pub fn init_diagnostics(
-    init: &PlatformInit,
-    build_key: String,
-    session_id: String,
-    enabled: bool,
-    verbose: bool,
-) {
-    let config = writer_diagnostics::DiagnosticsConfig {
-        log_dir: init.log_dir.clone(),
-        platform_name: init.platform.to_string(),
-        device_id: init.device_id.clone(),
-        app_version: init.app_version.clone(),
-        build_key,
-        locale: init.locale.clone(),
-        timezone: init.timezone.clone(),
-        session_id,
-        enabled,
-        verbose,
-    };
-    writer_diagnostics::init(config);
-}
-
 // ── C-ABI diagnostics init 入口 ──
 
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
-/// C-ABI diagnostics init 入口 — Issue #670 评论 5652119660 修复 2a / #760 诊断导出 / #911 启动设置读取。
+/// 启动 HarmonyOS 的标准级日志，不读取旧 LocalSettings 日志开关。
 ///
-/// 供 NAPI 桥接层（`napi_init.cpp` 的 `NativeInitDiagnostics`）调用，
-/// 把目录/设备/版本/locale/timezone 等信息从 ArkTS 传进 Rust，
-/// 从 `app_data_root` 下的 `settings.local.json` 读取**真实**诊断开关，
-/// 构造 `DiagnosticsConfig` 并启动统一日志后端。
+/// 由 NAPI 的 `NativeInitDiagnostics` 在 Ability 首批事件前调用；目录、设备、版本和地区
+/// 仍用于日志与归档元数据。`app_data_root` 保留在 ABI 中并校验，与日志配置无关。
 ///
-/// #911：此前 `enabled/verbose` 写死 `true/true`，启动日志是否开启与用户配置不一致，
-/// 只有用户打开设置页才会补关。这里在构造 config 之前先用仓库现成的
-/// `writer_core::settings::load_local_settings` 读同一份 Core LocalSettings，
-/// 不新建设置副本、不在 ArkTS 重写 JSON 解析器。
-///
-/// ## 参数
-///
-/// 所有 `*const c_char` 参数均为 NUL-terminated UTF-8 C 字符串。任一为 null 时
-/// 返回 `-1`（无效参数），不构造 config、不调用 `writer_diagnostics::init`。
-/// `app_data_root` 是 WriterCore 数据根，`settings.local.json` 位于其下。
-///
-/// ## 返回码
-///
-/// - `0`  成功
-/// - `-1` 任一参数为 null
-/// - `-2` 任一参数含无效 UTF-8
-/// - `-3` 本地设置读取/解析失败（不假称已应用用户配置）
+/// 返回 `0` 表示成功，`-1` 表示参数为空，`-2` 表示参数含无效 UTF-8。
 ///
 /// ## Safety
 ///
@@ -225,10 +182,9 @@ pub unsafe extern "C" fn writer_core_init_diagnostics(
         Ok(s) => s,
         Err(e) => return e,
     };
-    let app_data_root_str = match c_str_to_rust(app_data_root) {
-        Ok(s) => s,
-        Err(e) => return e,
-    };
+    if let Err(e) = c_str_to_rust(app_data_root) {
+        return e;
+    }
     let device_id_str = match c_str_to_rust(device_id) {
         Ok(s) => s,
         Err(e) => return e,
@@ -253,18 +209,6 @@ pub unsafe extern "C" fn writer_core_init_diagnostics(
     // session_id 在 Rust 里生成 — 每次启动唯一。
     let session_id = uuid::Uuid::new_v4().to_string();
 
-    // 启动即读 Core 真实本地设置：`load_local_settings` 已处理文件不存在时的 Core
-    // 默认值与旧设置迁移。读取/解析失败返回 -3，不继续用写死的 true/true 冒充用户配置。
-    let settings = match writer_core::settings::load_local_settings(std::path::Path::new(
-        &app_data_root_str,
-    )) {
-        Ok(s) => s,
-        Err(e) => {
-            log::error!("writer_core_init_diagnostics: load_local_settings failed: {e}");
-            return -3;
-        }
-    };
-
     let config = writer_diagnostics::DiagnosticsConfig {
         log_dir: std::path::PathBuf::from(log_dir_str),
         platform_name: "harmony".to_string(),
@@ -274,8 +218,8 @@ pub unsafe extern "C" fn writer_core_init_diagnostics(
         locale: locale_str,
         timezone: timezone_str,
         session_id,
-        enabled: settings.diagnostics_enabled,
-        verbose: settings.diagnostics_verbose,
+        enabled: true,
+        verbose: false,
     };
     writer_diagnostics::init(config);
     0
@@ -420,5 +364,60 @@ fn non_empty_or(ptr: *const c_char, default: &str) -> String {
     match c_str_to_rust(ptr) {
         Ok(s) if !s.trim().is_empty() => s,
         _ => default.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::writer_core_init_diagnostics;
+    use std::{ffi::CString, fs};
+
+    #[test]
+    fn previous_disabled_settings_do_not_prevent_startup_logs() {
+        let root = std::env::temp_dir().join(format!("harmony-diagnostics-{}", uuid::Uuid::new_v4()));
+        let data = root.join("data");
+        let logs = root.join("logs");
+        fs::create_dir_all(&data).unwrap();
+        let old_settings = data.join("settings.local.json");
+        let settings = r#"{"diagnosticsEnabled":false,"diagnosticsVerbose":false}"#;
+        fs::write(&old_settings, settings).unwrap();
+
+        let log_dir = CString::new(logs.to_str().unwrap()).unwrap();
+        let data_root = CString::new(data.to_str().unwrap()).unwrap();
+        let device = CString::new("fixture-device").unwrap();
+        let build_key = CString::new("harmony-test").unwrap();
+        let version = CString::new("1.0").unwrap();
+        let locale = CString::new("zh-CN").unwrap();
+        let timezone = CString::new("Asia/Shanghai").unwrap();
+        // SAFETY: all pointers come from live NUL-terminated CString values.
+        let result = unsafe {
+            writer_core_init_diagnostics(
+                log_dir.as_ptr(),
+                data_root.as_ptr(),
+                device.as_ptr(),
+                version.as_ptr(),
+                build_key.as_ptr(),
+                locale.as_ptr(),
+                timezone.as_ptr(),
+            )
+        };
+        assert_eq!(result, 0);
+        writer_diagnostics::record_event(writer_diagnostics::DiagnosticEvent {
+            timestamp_ms: 0,
+            sequence: 0,
+            session_id: String::new(),
+            level: writer_diagnostics::DiagnosticLevel::Debug,
+            origin: writer_diagnostics::DiagnosticOrigin::App,
+            event: "test.debug_excluded".to_string(),
+            target: "harmony-test".to_string(),
+            message: None,
+            fields: Default::default(),
+        });
+        assert!(writer_diagnostics::flush());
+        let log = fs::read_to_string(logs.join("sujian-current-harmony-test.log")).unwrap();
+        assert!(log.contains("diagnostics.init"));
+        assert!(!log.contains("test.debug_excluded"));
+        assert_eq!(fs::read_to_string(&old_settings).unwrap(), settings);
+        fs::remove_dir_all(root).unwrap();
     }
 }

@@ -38,8 +38,6 @@ export struct WideSettingsCategoryContent {
   @Param onOpenConflicts: () => void = () => {}
   @Param onOpenThirdPartyNotices: () => void = () => {}
   @Param onExportDiagnostics: () => void = () => {}
-  @Param onClearLogs: () => void = () => {}
-  @Param onCopyDeviceInfo: () => void = () => {}
   @Param conflictRemaining: number = -1
   @Param conflictEntryVisible: boolean = false
   // Issue #982：搜索结果精确定位后，父组件传入需要短暂高亮的设置项 key。
@@ -139,32 +137,6 @@ export struct WideSettingsCategoryContent {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-  }
-
-  // ── 宽屏设置行：左侧标题 + 右侧控件，给控件留出稳定宽度 ──
-  @Builder
-  WideSettingRow(label: string, valueText: string) {
-    Row({ space: 12 }) {
-      Column({ space: 2 }) {
-        Text(label)
-          .fontSize(15)
-          .fontColor($r('sys.color.font_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (valueText.length > 0) {
-          Text(valueText)
-            .fontSize(11)
-            .fontColor($r('sys.color.font_tertiary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .padding({ top: 7, bottom: 7 })
-    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
@@ -802,86 +774,10 @@ export struct WideSettingsCategoryContent {
   @Builder
   DiagnosticsRows() {
     Row() {
-      GripAdaptiveToggleRow({
-        side: this.gripSide,
-        isOn: this.viewModel.settings.diagnosticsEnabled,
-        onChange: (isOn: boolean): void => {
-          this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
-            settings.diagnosticsEnabled = isOn
-            if (!isOn) {
-              settings.diagnosticsVerbose = false
-            }
-            return settings
-          })
-          this.viewModel.saveSettings()
-        }
-      }) {
-        Text('开启诊断日志').fontSize(15)
-      }
-    }
-    .id(this.rowId('diagnosticsEnabled'))
-    .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
-    .borderRadius(DesignTokens.radiusSm)
-    .backgroundColor(this.rowBackground('diagnosticsEnabled'))
-    .alignItems(VerticalAlign.Center)
-
-    Row() {
-      GripAdaptiveToggleRow({
-        side: this.gripSide,
-        isOn: this.viewModel.settings.diagnosticsVerbose,
-        toggleEnabled: this.viewModel.settings.diagnosticsEnabled,
-        onChange: (isOn: boolean): void => {
-          this.viewModel.updateSettings((settings: LocalSettings): LocalSettings => {
-            settings.diagnosticsVerbose = isOn
-            return settings
-          })
-          this.viewModel.saveSettings()
-        }
-      }) {
-        Text('详细日志').fontSize(15)
-      }
-    }
-    .id(this.rowId('diagnosticsVerbose'))
-    .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
-    .borderRadius(DesignTokens.radiusSm)
-    .backgroundColor(this.rowBackground('diagnosticsVerbose'))
-    .alignItems(VerticalAlign.Center)
-
-    Row({ space: 12 }) {
-      Text('统计设备标识')
-        .fontSize(15)
-        .layoutWeight(1)
-      Text(this.viewModel.settings.statsDeviceId ?? '未设置')
-        .fontSize(13)
-        .fontColor($r('sys.color.font_secondary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: '55%' })
-    }
-    .id(this.rowId('statsDeviceId'))
-    .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
-    .borderRadius(DesignTokens.radiusSm)
-    .backgroundColor(this.rowBackground('statsDeviceId'))
-    .alignItems(VerticalAlign.Center)
-
-    Row({ space: 10 }) {
       Button('导出诊断包')
         .fontSize(13)
         .onClick(() => {
           this.onExportDiagnostics()
-        })
-      Button('清空日志')
-        .fontSize(13)
-        .onClick(() => {
-          this.onClearLogs()
-        })
-      Button('复制设备信息')
-        .fontSize(13)
-        .onClick(() => {
-          this.onCopyDeviceInfo()
         })
       Blank()
     }

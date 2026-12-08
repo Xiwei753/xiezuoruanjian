@@ -86,19 +86,9 @@ custom = true
 handler = "NativeInitDiagnostics"
 
 [[functions]]
-rust = "writer_core_set_diagnostics_config"
-custom = true
-handler = "NativeSetDiagnosticsConfig"
-
-[[functions]]
 rust = "writer_core_flush_diagnostics"
 custom = true
 handler = "NativeFlushDiagnostics"
-
-[[functions]]
-rust = "writer_core_clear_diagnostics"
-custom = true
-handler = "NativeClearDiagnostics"
 
 [[functions]]
 rust = "writer_core_export_diagnostics"
@@ -382,11 +372,6 @@ async = true
 napi = "nativeGetHilogSnapshot"
 handler = "NativeGetHilogSnapshot"
 returns = "string"
-
-[[cxx_only]]
-napi = "nativeClearHilogSnapshot"
-handler = "NativeClearHilogSnapshot"
-returns = "number"
 
 [[cxx_only]]
 napi = "nativeGetHilogCaptureStats"

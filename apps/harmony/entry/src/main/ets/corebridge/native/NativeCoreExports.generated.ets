@@ -20,8 +20,6 @@ export interface NativeCoreExports {
   nativeCalculateWordCount(text: string | null): number
   nativeClearChapter(projectId: string | null, volumeId: string | null, chapterId: string | null): string
   nativeClearChapterVersioned(payload: string | null): Promise<string>
-  nativeClearDiagnostics(): number
-  nativeClearHilogSnapshot(): number
   nativeCloseStarMapStore(starmapIdPtr: string | null): string
   nativeCommitPeerObject(requestJson: string | null): Promise<string>
   nativeConfirmPeerAgreement(requestJson: string | null): string
@@ -151,7 +149,6 @@ export interface NativeCoreExports {
   nativeSaveSyncConfig(configJson: string | null): Promise<string>
   nativeSaveSyncSecrets(secretsJson: string | null): Promise<string>
   nativeSaveSyncableSettings(settingsJson: string | null): Promise<string>
-  nativeSetDiagnosticsConfig(enabled: number, verbose: number): number
   nativeSyncDiagnostics(): Promise<string>
   nativeSyncDryRun(): Promise<string>
   nativeSyncHasPendingMutations(): Promise<string>

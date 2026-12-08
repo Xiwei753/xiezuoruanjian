@@ -546,7 +546,6 @@ Item {
     function selectEdge(edgeId) { graphController.selectEdge(edgeId) }
     function selectEmbed(instanceId) { graphController.selectEmbed(instanceId) }
     function clearLayerSelection() { graphController.clearSelection() }
-    function updateNodeTitle(nodeId, title) { graphController.updateNode(nodeId, { title: title }) }
     function deleteNode(nodeId) {
         // 删除是明确丢弃该节点；先结束它的编辑会话，避免编辑器悬挂。
         if (editingNodeId === nodeId)
@@ -1165,23 +1164,6 @@ Item {
         return true
     }
 
-    function applyConnectDelta(dxQtScene, dyQtScene) {
-        var ic = interactionController
-        if (!ic || ic.connectFromScenePathKey !== scenePathKey)
-            return false
-        if (ic.pointerMode !== "connect" && ic.pointerMode !== "contextPending")
-            return false
-        var delta = qtSceneDeltaToWorld(dxQtScene, dyQtScene)
-        if (ic.pointerMode === "connect") {
-            ic.updateConnect(ic.connectMouseX + delta.x, ic.connectMouseY + delta.y)
-            refreshConnectPreview()
-        } else {
-            ic.connectMouseX += delta.x
-            ic.connectMouseY += delta.y
-        }
-        return true
-    }
-
     function finishMove() {
         var ic = interactionController
         var kind = ic.moveKind
@@ -1306,9 +1288,6 @@ Item {
     }
     function updateLink(linkId, patch) {
         return graphController.updateLink(linkId, patch)
-    }
-    function addLinkReturningDto(sourcePath, targetPath, label) {
-        return graphController.addLink(sourcePath, targetPath, label)
     }
     // 宿主感知的 Link 列表：本画布的 Link source 是 host-relative（segments 相对
     // starmapId），转成从根出发的绝对路径再与调用方的 sourcePath 比较。

@@ -27,7 +27,7 @@
 //! - `opIsCurrent` 只有非空 `activeOperationId` + operation_id 相等 +
 //!   operation_kind 相等才算本轮，空 ID 不通配后端残留操作；
 //! - 「运行诊断」按钮的 `activeOperationKind` 必须是后端实际返回的
-//!   `"diagnose"`（不是试运行的 `"dry_run"`）。
+//!   `"diagnose"`。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -282,12 +282,6 @@ fn diagnose_button_kind_matches_backend_diagnose_literal() {
         click.contains("root.activeOperationKind = \"diagnose\""),
         "运行诊断的 activeOperationKind 必须写后端实际返回的 \"diagnose\"，实际窗口:\n{click}"
     );
-    let stripped = strip_line_comments(&src);
-    assert!(
-        !stripped.contains("activeOperationKind = \"dry_run\""),
-        "诊断与试运行是两种操作，QML 不得把诊断标成 \"dry_run\""
-    );
-
     let backend = read_src(BACKEND);
     let diagnose = window_from(&backend, "pub(crate) fn perform_sync_diagnostics(", 3000);
     assert!(

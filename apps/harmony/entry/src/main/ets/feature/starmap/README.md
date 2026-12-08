@@ -9,6 +9,6 @@
 | [StarMapScene](ui/StarMapScene.ets)、[StarMapEmbedScene](ui/StarMapEmbedScene.ets) | Canvas 使用 Rust 批量路由返回的折线、末端切线和标签位置。布局变化刷新端口与障碍物，平移缩放只变换缓存路径。拉线吸附时将候选关系添加到宿主批次，预览和保存使用同一个边 ID。圆内概览和活动画布共用此渲染流程。 |
 | [StarMapSyncBarrier](platform/StarMapSyncBarrier.ets) | 附近设备提交涉及活动星图时阻挡新写入、等待在途写入并关闭相关 Core 缓存；提交后通知页面重载。 |
 
-双击或菜单进入 `openNodeEditDialog`。当前端用居中的 `ComponentContent` 对话框，输入交给 `TextInput/TextArea`。普通节点保存时仅发送变化字段，保留完整正文的换行和空白；引用节点仅编辑名称。保存失败时草稿和对话框保留，取消后释放。动画实例由该页面的 `UIContext.createAnimator` 创建，离页时取消。[UIContext API](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-apis-uicontext-uicontext/) · [SDK 矩阵](../../platform/API_MATRIX.md)
+双击或菜单进入 `openNodeEditDialog`。当前端用居中的 `ComponentContent` 对话框，输入交给 `TextInput/TextArea`。普通节点保存时仅发送变化字段，保留完整正文的换行和空白；引用节点仅编辑名称。保存失败时草稿和对话框保留，取消后释放。动画实例由该页面的 `UIContext.createAnimator` 创建，离页时取消。节点和连线端点的漂浮都以当前手势的活动节点为准，操作中的节点不漂浮。[UIContext API](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-apis-uicontext-uicontext/) · [SDK 矩阵](../../platform/API_MATRIX.md)
 
 [星图创作记录](ui/StarMapProofReplayPanel.ets) 使用以当前图为根的 Core 混合时间线，显示每一步的设备类型和编辑来源，并自动绘制事件所在的历史画布。此操作不会切换实时画布。跨图连线落在当前画布可见的第一个入口，桥接保留路径枚举里的原始 ID 字段。
