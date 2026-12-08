@@ -6,17 +6,20 @@
 //! 实现 [`SyncProvider`] 的 list/read/write/delete 四个原语。
 //! 所有 GitHub 特定逻辑（HTTP 状态映射、Contents API、Git tree API）封闭在此模块内，
 //! 通用 LWW engine 只依赖 [`crate::sync::provider::SyncProvider`] trait。
+//! 首次查询分支前使用 GitHub 的仓库 hash-algorithm 接口探测 SHA-1 / SHA-256。
+//! Git Database、Contents API 返回的完整对象 ID 直接作为远端版本，不与内容摘要混存。
 //!
 //! 持久化配置 [`GitHubProviderConfig`]（不含 token）存在 `SyncConfig.provider_config`，
 //! 运行时配置 [`GitHubRuntimeConfig`]（含 token + 推导的 api_base_url）由
 //! `GitHubRuntimeConfig::from_persisted` 在构造 Provider 时从持久化配置 + secrets 推导。
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use writer_platform_api::SyncTransport;
 
 use self::config::GitHubRuntimeConfig;
 use self::error::map_http_error;
+use crate::sync::hash::GitObjectFormat;
 use crate::sync::provider::capabilities::SyncCapabilities;
 use crate::sync::provider::error::ProviderError;
 use crate::sync::provider::model::{
@@ -46,7 +49,9 @@ pub struct GitHubProvider {
     network_accounting: Arc<ProviderNetworkAccounting>,
     /// 本轮固定使用的远端提交：首次读取后冻结，list/read/compare 都用它，
     /// 避免"比较的是 A、消费的是 B"（Issue #1065 复审 #6）。
-    frozen_revision: std::sync::Mutex<Option<String>>,
+    frozen_revision: Mutex<Option<String>>,
+    /// 只缓存成功探测的结果。内部的 None 表示仓库可访问但服务未提供格式接口。
+    object_format: Mutex<Option<Option<GitObjectFormat>>>,
 }
 
 impl GitHubProvider {
@@ -64,7 +69,8 @@ impl GitHubProvider {
             config,
             transport,
             network_accounting,
-            frozen_revision: std::sync::Mutex::new(None),
+            frozen_revision: Mutex::new(None),
+            object_format: Mutex::new(None),
         }
     }
 
@@ -89,6 +95,23 @@ impl GitHubProvider {
     fn transport(&self) -> &dyn SyncTransport {
         self.transport.as_ref()
     }
+
+    fn discover_object_format(&self) -> Result<(), ProviderError> {
+        let mut format = self
+            .object_format
+            .lock()
+            .map_err(|_| ProviderError::Other {
+                reason: "GitHub repository format lock poisoned".to_string(),
+            })?;
+        if format.is_none() {
+            *format = Some(client::get_repo_object_format(
+                self.transport(),
+                &self.config.api_base_url,
+                &self.config.token,
+            )?);
+        }
+        Ok(())
+    }
 }
 
 impl SyncProvider for GitHubProvider {
@@ -104,7 +127,15 @@ impl SyncProvider for GitHubProvider {
         SyncCapabilities::github()
     }
 
+    fn git_object_format(&self) -> Option<GitObjectFormat> {
+        self.object_format
+            .lock()
+            .ok()
+            .and_then(|format| (*format).flatten())
+    }
+
     fn remote_revision(&self) -> Result<Option<String>, ProviderError> {
+        self.discover_object_format()?;
         if let Ok(guard) = self.frozen_revision.lock() {
             if let Some(revision) = guard.as_ref() {
                 return Ok(Some(revision.clone()));
@@ -127,6 +158,7 @@ impl SyncProvider for GitHubProvider {
     /// 探测必须永远读真实 ref，不能返回本轮冻结值，否则"远端是否变化"永远
     /// 是同一个答案。
     fn probe_remote_revision(&self) -> Result<Option<String>, ProviderError> {
+        self.discover_object_format()?;
         client::get_ref_revision(
             self.transport(),
             &self.config.api_base_url,
@@ -546,3 +578,6 @@ fn is_success_status(status: u16) -> bool {
 fn truncate(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
+
+#[cfg(test)]
+mod tests;

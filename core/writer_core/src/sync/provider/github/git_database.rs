@@ -25,7 +25,7 @@
 //! - <https://docs.github.com/en/rest/git/commits>
 //! - <https://docs.github.com/en/rest/git/refs>
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use writer_platform_api::SyncTransport;
 
@@ -377,7 +377,7 @@ pub(crate) fn commit_batch_via_git_database_at(
         });
     }
 
-    // 4. POST /git/commits（parent=head, tree=新 tree）→ 新 commit SHA
+    // 5. POST /git/commits（parent=head, tree=新 tree）→ 新 commit SHA
     let new_commit_resp = post_commit(
         transport,
         api_base,
@@ -396,7 +396,7 @@ pub(crate) fn commit_batch_via_git_database_at(
     }
     let new_commit_sha = parse_commit_sha(&new_commit_body)?;
 
-    // 5. PATCH /git/refs/heads/<branch>（sha=新 commit, force=false）
+    // 6. PATCH /git/refs/heads/<branch>（sha=新 commit, force=false）
     let patch_resp = patch_ref(transport, api_base, token, branch, &new_commit_sha)?;
     let patch_body = String::from_utf8(patch_resp.body).unwrap_or_default();
     if !(200..300).contains(&patch_resp.status) {
@@ -431,10 +431,21 @@ pub(crate) fn commit_batch_via_git_database_at(
         })
         .map(|mutation| mutation.path().to_string())
         .collect();
+    // 成功发布的树使用服务器返回的 Put blob OID 或现有复用 OID，原样放入回执。
+    // 删除没有 blob（sha:null），纯校验未进入树请求，不产生版本回执。
+    let path_versions: BTreeMap<_, _> = tree_entries
+        .iter()
+        .filter_map(|entry| {
+            Some((
+                entry["path"].as_str()?.to_string(),
+                RemoteVersion::new(entry["sha"].as_str()?),
+            ))
+        })
+        .collect();
     Ok(BatchCommitResult {
         revision: RemoteVersion(new_commit_sha),
         touched_paths,
-        path_versions: std::collections::BTreeMap::new(),
+        path_versions,
     })
 }
 
