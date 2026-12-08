@@ -9,6 +9,8 @@ const buttons = [...src.matchAll(/Button\('(上一步|下一步)'\)[\s\S]*?\.ena
 assert.equal(buttons.length, 2)
 const handlers = buttons.map(([, name, enabled, code]) => `[${JSON.stringify(name)}]() { if (${enabled}) { ${code} } }`).join('\n')
 const Panel = new Function('return ' + stripTypeScriptTypes(`(() => {
+  const getHandwritingRanges = async (_family, edit) => [edit]
+  const handwritingClipAtProgress = (_layout, _ranges, _family, _w, _h, progress) => progress
   const proofSourceDeviceName = (id) => id
   const proofFrameMetadata = (id, source, timestampMs, device) => ({ id, source, timestampMs, device })
   return class {
@@ -19,6 +21,11 @@ const Panel = new Function('return ' + stripTypeScriptTypes(`(() => {
     deviceId = 'device'
     requestVersion = 0
     timerId = -1
+    inkFamily = 'Sample'
+    speed = 1
+    inkFrame = {}
+    inkController = { getLayoutManager: () => ({}) }
+    getUIContext() { return { vp2px: x => x, postFrameCallback() {} } }
     queued = []
     coordinator = { replayChapterProof: raw => new Promise(resolve => this.queued.push({ ...JSON.parse(raw), resolve })) }
     ${requests}
@@ -57,4 +64,48 @@ test('failure resets pending position to the painted frame for retry', async () 
   await give(view, 1, frame(3))
   assert.deepEqual(view.queued.map(p => p.targetIndex), [3, 3])
   assert.deepEqual(view.frameMetadata, { id: '', source: '', timestampMs: 0, device: '' })
+})
+
+test('forward replay keeps erased text only for the reverse stroke transition', async () => {
+  const view = new Panel()
+  view.text = '左0右'
+  view.valid = true
+  view.playing = true
+  const current = view.loadFrame(3, true)
+  await give(view, 0, frame(3, { valid: true, text: '左右', inkEdit: {
+    erase: true, utf16Offset: 1, text: '0'
+  } }))
+  await current
+  assert.equal(view.text, '左右', 'canonical state advances exactly once')
+  assert.equal(view.inkPreviewText, '左0右', 'layout retains the glyph during reverse animation')
+  view.drawReplayInk()
+  assert.equal(view.inkClip, 1)
+  view.inkStarted = Date.now() - Math.floor(view.inkDuration / 2)
+  view.drawReplayInk()
+  assert.ok(view.inkClip > 0 && view.inkClip < 1)
+  view.inkStarted = Date.now() - view.inkDuration - 1
+  view.drawReplayInk()
+  assert.equal(view.inkPreviewText, undefined)
+  assert.equal(view.inkClip, undefined)
+})
+
+test('typing grows ink but jumping or discontinuous versions stay static', async () => {
+  const view = new Panel()
+  view.valid = true
+  view.text = '左右'
+  view.playing = true
+  let pending = view.loadFrame(3, true)
+  await give(view, 0, frame(3, { valid: true, text: '左0右', inkEdit: {
+    erase: false, utf16Offset: 1, text: '0'
+  } }))
+  await pending
+  view.drawReplayInk()
+  assert.equal(view.inkClip, 0)
+  pending = view.loadFrame(4, true)
+  await give(view, 1, frame(4, { valid: true, timelineDiscontinuity: true, text: '左右', inkEdit: {
+    erase: true, utf16Offset: 1, text: '0'
+  } }))
+  await pending
+  assert.equal(view.inkPreviewText, undefined)
+  assert.equal(view.text, '左右')
 })

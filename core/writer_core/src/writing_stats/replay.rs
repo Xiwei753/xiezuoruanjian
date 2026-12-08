@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::editor::kernel::ContentDigest;
+use crate::editor::transaction::{EditorChange, EditorTransactionCause};
 use crate::writing_stats::checkpoint::{self, ProofCheckpoint};
 use crate::writing_stats::proof::{
     apply_changes, chain_content_hash, compute_event_hash, content_hash_of_text,
@@ -57,6 +58,10 @@ pub struct ProofReplayFrame {
     /// 本步从独立的已记录版本开始，不是上一格文字上的连续编辑。
     #[serde(default)]
     pub timeline_discontinuity: bool,
+    /// Visual interpolation hint for an actual, single typing/deletion edit.
+    /// The frame remains authoritative; this never changes the event log.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_edit: Option<ProofInkEdit>,
     /// 当前帧对应事件的设备全局序号；position=0 时为检查点/基线序号。
     pub seq: u64,
     pub event_id: String,
@@ -88,6 +93,59 @@ pub struct ProofReplayFrame {
     /// 链校验是否全程通过。false 时附带 errors，平台必须明确提示。
     pub valid: bool,
     pub errors: Vec<String>,
+}
+
+/// A single recorded edit that can be animated from an adjacent proof frame.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProofInkEdit {
+    /// True for an erasure, false for new ink.
+    pub erase: bool,
+    /// Offset of the affected run in the text containing it, in UTF-8 bytes.
+    pub byte_offset: usize,
+    /// Same offset in UTF-16 code units for the platform text controller.
+    pub utf16_offset: usize,
+    /// The actual inserted or removed text, not synthesized from a diff.
+    pub text: String,
+}
+
+fn ink_edit(event: &WritingInputEvent, after: &str) -> Option<ProofInkEdit> {
+    if !matches!(event.source, EventSource::HumanTyped | EventSource::Deleted) {
+        return None;
+    }
+    let proof = event.proof.as_ref()?;
+    let [change] = proof.changes.as_slice() else {
+        return None;
+    };
+    let erase = match (change, &proof.cause) {
+        (
+            EditorChange::Insert { .. },
+            EditorTransactionCause::Typing | EditorTransactionCause::TypingCommit,
+        ) => false,
+        (
+            EditorChange::Delete { .. },
+            EditorTransactionCause::Delete
+            | EditorTransactionCause::Typing
+            | EditorTransactionCause::TypingCommit,
+        ) => true,
+        _ => return None,
+    };
+    let text = change.text();
+    let byte_offset = change.index().value();
+    // One edit changes nothing before its offset, including for deletions.
+    let utf16_offset = after.get(..byte_offset)?.encode_utf16().count();
+    if text.is_empty() || text.chars().take(9).count() > 8 || text.contains(['\n', '\r']) {
+        return None;
+    }
+    if !erase && !after.get(byte_offset..)?.starts_with(text) {
+        return None;
+    }
+    Some(ProofInkEdit {
+        erase,
+        byte_offset,
+        utf16_offset,
+        text: text.to_owned(),
+    })
 }
 
 /// 一台设备上的证明分支摘要。
@@ -396,16 +454,34 @@ impl ProofReplaySession {
             .map(|event| event.timestamp_ms);
         let first_timestamp_ms = self.events.first().map_or(0, |event| event.timestamp_ms);
         let last_timestamp_ms = self.events.last().map_or(0, |event| event.timestamp_ms);
+        let current_event = state
+            .position
+            .checked_sub(1)
+            .and_then(|position| self.events.get(position))
+            .filter(|event| event.event_id == state.event_id);
         ProofReplayFrame {
+            ink_edit: if errors.is_empty() {
+                current_event.and_then(|event| ink_edit(event, &state.text))
+            } else {
+                None
+            },
             chapter_id: self.chapter_id.clone(),
             device_id: self.device_id.clone(),
-            event_device_id: state.position.checked_sub(1)
+            event_device_id: state
+                .position
+                .checked_sub(1)
                 .and_then(|position| self.events.get(position))
                 .filter(|event| event.event_id == state.event_id)
-                .map(|event| if event.source == EventSource::SyncRemote {
-                    event.proof.as_ref().map(|proof| proof.sync_source_device_id.clone()).unwrap_or_default()
-                } else {
-                    event.device_id.clone()
+                .map(|event| {
+                    if event.source == EventSource::SyncRemote {
+                        event
+                            .proof
+                            .as_ref()
+                            .map(|proof| proof.sync_source_device_id.clone())
+                            .unwrap_or_default()
+                    } else {
+                        event.device_id.clone()
+                    }
                 })
                 .unwrap_or_default(),
             timeline_discontinuity: false,
@@ -964,5 +1040,108 @@ mod device_metadata_tests {
             branch_device_metadata(&[mirrored]),
             (Some(Platform::Desktop), Some("desktop".into())),
         );
+    }
+}
+
+#[cfg(test)]
+mod ink_edit_tests {
+    use super::*;
+    use crate::editor::strong_types::Utf8ByteOffset;
+    use crate::editor::transaction::EditorSelection;
+    use crate::writing_stats::proof::ProofEditPayload;
+
+    fn event(
+        cause: EditorTransactionCause,
+        source: EventSource,
+        changes: Vec<EditorChange>,
+    ) -> WritingInputEvent {
+        let mut event = WritingInputEvent::with_identity(
+            "ink".into(),
+            1,
+            "desktop",
+            Platform::Desktop,
+            "desktop",
+            "project",
+            "volume",
+            "chapter",
+            source,
+            0,
+            0,
+            0,
+            0,
+            0,
+            "session",
+        );
+        event.proof = Some(ProofEditPayload {
+            format_version: 1,
+            seq: 1,
+            session_id: "session".into(),
+            baseline_id: String::new(),
+            starts_new_chain: false,
+            base_revision: 0,
+            new_revision: 1,
+            cause,
+            changes,
+            old_selection: EditorSelection::collapsed("", 0),
+            new_selection: EditorSelection::collapsed("", 0),
+            before_content_hash: String::new(),
+            after_content_hash: String::new(),
+            before_text_sha256: String::new(),
+            after_text_sha256: String::new(),
+            prev_event_hash: String::new(),
+            event_hash: String::new(),
+            sync_source_device_id: String::new(),
+            parent_event_id: String::new(),
+        });
+        event
+    }
+
+    #[test]
+    fn exact_insert_and_erase_use_the_same_shaped_offset() {
+        let prefix = "中𠀀";
+        let index = Utf8ByteOffset::try_new(prefix, prefix.len()).unwrap();
+        let insertion = event(
+            EditorTransactionCause::TypingCommit,
+            EventSource::HumanTyped,
+            vec![EditorChange::Insert {
+                index,
+                text: "0".into(),
+            }],
+        );
+        let deletion = event(
+            EditorTransactionCause::Delete,
+            EventSource::Deleted,
+            vec![EditorChange::Delete {
+                index,
+                text: "0".into(),
+            }],
+        );
+        let i = ink_edit(&insertion, "中𠀀0末").unwrap();
+        let d = ink_edit(&deletion, "中𠀀末").unwrap();
+        assert!(!i.erase && d.erase);
+        assert_eq!((i.byte_offset, i.utf16_offset), (7, 3));
+        assert_eq!((d.byte_offset, d.utf16_offset), (7, 3));
+        assert_eq!((i.text.as_str(), d.text.as_str()), ("0", "0"));
+        assert!(ink_edit(&insertion, "中𠀀1末").is_none());
+    }
+
+    #[test]
+    fn paste_and_multiple_changes_are_not_presented_as_pen_motion() {
+        let insert = EditorChange::Insert {
+            index: Utf8ByteOffset::try_new("", 0).unwrap(),
+            text: "0".into(),
+        };
+        let paste = event(
+            EditorTransactionCause::Paste,
+            EventSource::Pasted,
+            vec![insert.clone()],
+        );
+        let multiple = event(
+            EditorTransactionCause::TypingCommit,
+            EventSource::HumanTyped,
+            vec![insert.clone(), insert],
+        );
+        assert!(ink_edit(&paste, "0").is_none());
+        assert!(ink_edit(&multiple, "00").is_none());
     }
 }

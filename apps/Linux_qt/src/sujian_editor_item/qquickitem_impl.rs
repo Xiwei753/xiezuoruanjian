@@ -790,7 +790,7 @@ impl QQuickItem for SujianEditorItem {
             // 真正提交（静态恢复完整 canonical、旧动态图清空）才取走唯一动画；
             // 提交失败时保留 TextMotion 与上一实际帧，下一帧继续推进到成功为止，
             // 不新增第二个完成计时器或兜底动画。
-            if self.handwriting.has_tasks() {
+            if self.handwriting.needs_timed_frame() {
                 self.request_frame_update();
             }
             if motion_frame.needs_next_frame {

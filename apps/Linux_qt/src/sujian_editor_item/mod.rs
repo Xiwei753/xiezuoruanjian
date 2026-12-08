@@ -413,6 +413,14 @@ pub struct SujianEditorItem {
 
     #[allow(dead_code)]
     configure_handwriting_font: qt_method!(fn(&mut self, source: QString, enabled: bool, duration: u32)),
+    #[allow(dead_code)]
+    proof_ink_available: qt_method!(fn(&self) -> bool),
+    #[allow(dead_code)]
+    begin_proof_ink: qt_method!(fn(&mut self, byte_offset: u32, edited: QString, erase: bool) -> bool),
+    #[allow(dead_code)]
+    set_proof_ink_progress: qt_method!(fn(&mut self, progress: f64)),
+    #[allow(dead_code)]
+    clear_proof_ink: qt_method!(fn(&mut self)),
     get_plain_text: qt_method!(fn(&self) -> QString),
     /// Issue #1052：保存路径唯一正文快照入口。一次返回同一 Core 已提交版本的
     /// `content` / `textRevision` / `authoritativeRevision` / `contentSha256`，
@@ -733,6 +741,10 @@ impl Default for SujianEditorItem {
             editor_change_applied: Default::default(),
 
             configure_handwriting_font: Default::default(),
+            proof_ink_available: Default::default(),
+            begin_proof_ink: Default::default(),
+            set_proof_ink_progress: Default::default(),
+            clear_proof_ink: Default::default(),
             get_plain_text: Default::default(),
             get_save_snapshot: Default::default(),
             set_plain_text: Default::default(),

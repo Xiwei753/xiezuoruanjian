@@ -47,7 +47,7 @@ const core = new NativeCoreModule()
 export async function getHandwritingRanges(family: string, ink: CommittedInk): Promise<GlyphRange[]> {
   const path = EditorFontFile.sourceForFamily(family)
   if (path.length === 0 || ink.text.length > MAX_GLYPHS * 2 ||
-      !/^[0-9A-Za-z\u3400-\u9FFF\uF900-\uFAFF\u{20000}-\u{323AF}]+$/u.test(ink.text)) {
+      /[\r\n]/.test(ink.text)) {
     return []
   }
   const result: GlyphRange[] = []
@@ -137,7 +137,12 @@ function xy(x: number, y: number): string {
 // winding. Visible stroke contours retain Core's non-zero winding fill.
 export function handwritingClip(layout: LayoutManager, ranges: GlyphRange[], family: string,
   width: number, height: number, elapsedMs: number): PathShape | undefined {
-  if (elapsedMs >= PLAY_MS || width <= 0 || height <= 0) {
+  return handwritingClipAtProgress(layout, ranges, family, width, height, elapsedMs / PLAY_MS)
+}
+
+export function handwritingClipAtProgress(layout: LayoutManager, ranges: GlyphRange[], family: string,
+  width: number, height: number, progress: number): PathShape | undefined {
+  if (progress >= 1 || width <= 0 || height <= 0) {
     return undefined
   }
   const glyphs: PlacedInk[] = []
@@ -156,7 +161,7 @@ export function handwritingClip(layout: LayoutManager, ranges: GlyphRange[], fam
   for (const glyph of glyphs) {
     const box = glyph.tile
     path += `M${xy(box.left, box.top)}L${xy(box.left, box.bottom)}L${xy(box.right, box.bottom)}L${xy(box.right, box.top)}Z`
-    const frame = glyph.frames[Math.floor(Math.max(0, elapsedMs) / PLAY_MS * glyph.frames.length)]
+    const frame = glyph.frames[Math.floor(Math.max(0, progress) * glyph.frames.length)]
     for (const contour of frame) {
       for (let i = 0; i < contour.length; i++) {
         path += (i === 0 ? 'M' : 'L') + xy(
