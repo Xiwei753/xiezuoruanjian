@@ -74,8 +74,7 @@ bool ntlm_des_encrypt(
 
 	mbedtls_des_init(&ctx);
 
-	// codeql[cpp/weak-cryptographic-algorithm] -- NTLMv1 wire protocol mandates DES; this is compatibility code, not a chosen cipher.
-	if (mbedtls_des_setkey_enc(&ctx, *key) || /* codeql[cpp/weak-cryptographic-algorithm] */
+	if (mbedtls_des_setkey_enc(&ctx, *key) ||
 	    mbedtls_des_crypt_ecb(&ctx, *plaintext, *out)) {
 		ntlm_client_set_errmsg(ntlm, "DES encryption failed");
 		goto done;
