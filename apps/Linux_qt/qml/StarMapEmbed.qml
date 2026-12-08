@@ -77,7 +77,8 @@ Item {
     onTargetStarmapIdChanged: _updatePreviewLatch()
     Component.onCompleted: _updatePreviewLatch()
 
-    readonly property bool previewWanted: _previewLatched && !revealOnScreen
+    // 父场景已为视口边缘留出余量；离开后释放概览对象，回来时复用共享快照。
+    readonly property bool previewWanted: visible && _previewLatched && !revealOnScreen
     readonly property var previewContent: previewLoader.item
 
     // 预览用真正的圆形 clip node 约束在入口圆内，并留出原生描边宽度，
