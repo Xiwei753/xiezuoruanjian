@@ -298,7 +298,7 @@ impl SyncBackendRust {
         // 只有"明确读到没有报告"才算缺口；读取失败（借用冲突 / IO 错误）属于
         // 基础设施问题，不在这里误报成报告缺失。
         let report_missing = matches!(
-            self.with_app(|app| app.core_api().map(|api| api.load_latest_full_sync_report())),
+            self.with_app(|app| app.core_api().map(|api| api.load_full_sync_report_for_latest_state())),
             Ok(Some(Ok(None)))
         );
         if !report_missing {
@@ -382,24 +382,12 @@ impl SyncBackendRust {
             .map(mask_sync_error)
             .unwrap_or_default();
 
-        let persisted_report = self
-            .with_app(|app| {
-                app.core_api().map(|api| {
-                    let last_attempt = api
-                        .load_full_sync_state()
-                        .ok()
-                        .flatten()
-                        .and_then(|full_state| full_state.last_attempt_time);
-                    let report = api.load_latest_full_sync_report().ok().flatten();
-                    (last_attempt, report)
-                })
-            })
+        let report_failures = self
+            .with_app(|app| app.core_api().and_then(|api| {
+                api.load_full_sync_report_for_latest_state().ok().flatten()
+            }))
             .ok()
-            .flatten();
-        let report_failures = persisted_report
-            .and_then(|(last_attempt, report)| {
-                report.filter(|report| Some(report.attempted_at) == last_attempt)
-            })
+            .flatten()
             .map(|report| {
                 report
                     .failures
@@ -1085,7 +1073,7 @@ impl AppBackend {
         let Some(api) = self.core_api() else {
             return QString::from("");
         };
-        match api.load_latest_full_sync_report() {
+        match api.load_full_sync_report_for_latest_state() {
             Ok(Some(report)) => serde_json::to_string(&report).unwrap_or_default().into(),
             Ok(None) | Err(_) => QString::from(""),
         }

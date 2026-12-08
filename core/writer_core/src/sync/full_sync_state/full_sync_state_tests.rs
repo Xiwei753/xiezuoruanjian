@@ -83,6 +83,7 @@ mod tests {
     #[test]
     fn partial_failure_preserves_previous_last_success_time() {
         let previous = FullSyncState {
+            receipt_id: None,
             overall_status: SyncStatus::Success,
             last_attempt_time: Some(500),
             last_success_time: Some(500),
@@ -130,6 +131,7 @@ mod tests {
         let mut result = success_result();
         result.overall_status = SyncStatus::PartialConflict;
         let previous = FullSyncState {
+            receipt_id: None,
             overall_status: SyncStatus::Success,
             last_attempt_time: Some(100),
             last_success_time: Some(100),
@@ -144,6 +146,7 @@ mod tests {
     #[test]
     fn started_writes_syncing_and_preserves_previous_last_success() {
         let previous = FullSyncState {
+            receipt_id: None,
             overall_status: SyncStatus::Success,
             last_attempt_time: Some(100),
             last_success_time: Some(300),
@@ -168,6 +171,7 @@ mod tests {
     #[test]
     fn failed_before_targets_writes_status_and_failed_target() {
         let previous = FullSyncState {
+            receipt_id: None,
             overall_status: SyncStatus::Success,
             last_attempt_time: Some(100),
             last_success_time: Some(300),
@@ -210,6 +214,7 @@ mod tests {
         success: Option<i64>,
     ) -> FullSyncState {
         FullSyncState {
+            receipt_id: None,
             overall_status: status,
             last_attempt_time: attempt,
             last_success_time: success,

@@ -147,6 +147,8 @@ impl FullSyncCheckpoint {
 /// 完成计数和失败根因，供 UI 与诊断附件跨重启读取。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct FullSyncReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) receipt_id: Option<uuid::Uuid>,
     pub attempted_at: i64,
     pub completed_groups: u32,
     pub failed_groups: u32,
@@ -308,6 +310,7 @@ impl FullSyncReport {
             detail
         };
         Self {
+            receipt_id: None,
             attempted_at: now_epoch_seconds,
             completed_groups: 0,
             failed_groups: 1,
@@ -425,6 +428,8 @@ fn sanitize_report_detail(
 ///   或提前失败时的 `"global"` / `"preflight"`）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FullSyncState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) receipt_id: Option<uuid::Uuid>,
     pub overall_status: SyncStatus,
     pub last_attempt_time: Option<i64>,
     pub last_success_time: Option<i64>,
@@ -438,6 +443,30 @@ impl FullSyncState {
             SyncStatus::Success | SyncStatus::NoChanges | SyncStatus::LatestWinsApplied
         )
     }
+    pub(crate) fn matches_report(&self, report: &FullSyncReport) -> bool {
+        if report.attempted_at <= 0
+            || self.last_attempt_time != Some(report.attempted_at)
+            || matches!(self.overall_status, SyncStatus::Syncing)
+        {
+            return false;
+        }
+
+        match (self.receipt_id, report.receipt_id) {
+            (Some(state), Some(report)) => state == report,
+            // Old records have no receipt. Keep their details only if the exact
+            // timestamp and overall outcome agree.
+            (None, None) => {
+                let report_succeeded = report.failed_groups == 0
+                    && report.pending_groups == 0
+                    && report.failures.is_empty();
+                Self::is_overall_success(&self.overall_status) == report_succeeded
+                    && !matches!(&self.overall_status, SyncStatus::RecoverableError(reason)
+                        if reason == "previous_full_sync_interrupted")
+            }
+            _ => false,
+        }
+    }
+
     /// 正式事务开始时的状态。
     ///
     /// 同步一开始就原子写入 `Syncing` + 本次 attempt 时间；进程中断/被杀后
@@ -445,6 +474,7 @@ impl FullSyncState {
     /// 部分失败/中断时依然知道上次真正整体成功的时刻。
     pub fn started(previous: Option<&Self>, now: i64) -> Self {
         Self {
+            receipt_id: None,
             overall_status: SyncStatus::Syncing,
             last_attempt_time: Some(now),
             last_success_time: previous.and_then(|s| s.last_success_time),
@@ -463,6 +493,7 @@ impl FullSyncState {
         failed_target: &str,
     ) -> Self {
         Self {
+            receipt_id: None,
             overall_status: status,
             last_attempt_time: Some(now),
             last_success_time: previous.and_then(|s| s.last_success_time),
@@ -488,6 +519,7 @@ impl FullSyncState {
             return None;
         }
         Some(Self {
+            receipt_id: None,
             overall_status: SyncStatus::RecoverableError(
                 "previous_full_sync_interrupted".to_string(),
             ),
@@ -531,6 +563,7 @@ impl FullSyncState {
             previous.and_then(|p| p.last_success_time)
         };
         Self {
+            receipt_id: None,
             overall_status: result.overall_status.clone(),
             last_attempt_time: Some(now_epoch_seconds),
             last_success_time,

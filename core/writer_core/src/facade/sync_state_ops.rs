@@ -410,45 +410,33 @@ impl super::WriterCore {
         crate::storage::atomic_write_string(&path, &content)
     }
 
-    /// 从本轮 target 结果生成并原子保存完整同步报告。
-    /// 为全局初始化或平台预处理失败保留可诊断报告。
-    pub fn record_full_sync_early_failure_report(
+    /// Share one receipt across the two local snapshots. If either write fails,
+    /// readers must not use the other half as details for a different attempt.
+    pub(crate) fn persist_full_sync_outcome(
         &self,
-        status: &crate::sync::SyncStatus,
-        failed_target: &str,
-        now_epoch_seconds: i64,
-    ) -> crate::error::Result<()> {
-        let report = crate::sync::full_sync_state::FullSyncReport::early_failure(
-            status,
-            failed_target,
-            now_epoch_seconds,
-            &self.app_data_root,
-            &self.projects_root,
-        );
-        self.save_latest_full_sync_report(&report)
+        mut state: crate::sync::full_sync_state::FullSyncState,
+        mut report: crate::sync::full_sync_state::FullSyncReport,
+    ) {
+        let receipt_id = uuid::Uuid::new_v4();
+        state.receipt_id = Some(receipt_id);
+        report.receipt_id = Some(receipt_id);
+        if let Err(error) = self.save_full_sync_state(&state) {
+            log::warn!("Failed to persist full sync state: {error}");
+        }
+        if let Err(error) = self.save_latest_full_sync_report(&report) {
+            log::warn!("Failed to persist latest full sync report: {error}");
+        }
     }
 
-    /// 保留 Core 已确定的错误分类与失败阶段，不按 Recoverable/Fatal 猜测。
-    pub fn record_full_sync_early_failure_report_typed(
+    /// Display only details that belong to the latest persisted state. The raw
+    /// report remains available independently for diagnostic export.
+    pub(crate) fn load_full_sync_report_for_latest_state(
         &self,
-        status: &crate::sync::SyncStatus,
-        failed_target: &str,
-        error_category: &str,
-        phase: &str,
-        detail: &str,
-        now_epoch_seconds: i64,
-    ) -> crate::error::Result<()> {
-        let report = crate::sync::full_sync_state::FullSyncReport::early_failure_typed(
-            status,
-            failed_target,
-            error_category,
-            phase,
-            detail,
-            now_epoch_seconds,
-            &self.app_data_root,
-            &self.projects_root,
-        );
-        self.save_latest_full_sync_report(&report)
+    ) -> crate::error::Result<Option<crate::sync::full_sync_state::FullSyncReport>> {
+        let Some(state) = self.load_full_sync_state()? else {
+            return Ok(None);
+        };
+        Ok(self.load_latest_full_sync_report()?.filter(|report| state.matches_report(report)))
     }
 
     /// 冷启动恢复中断的 `Syncing` 状态。

@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::sync::content_class::{classify_content_path, ContentClass};
+use crate::sync::full_sync_state::FullSyncReport;
 use crate::sync::full_sync_utils::now_epoch_seconds;
 
 /// 从实际提交的工作区路径筛去同步清单、冲突对照材料等非搜索来源。
@@ -82,10 +83,7 @@ impl crate::facade::WriterCore {
             previous_state.as_ref(),
             report_time,
         );
-        if let Err(e) = self.save_full_sync_state(&new_state) {
-            log::warn!("Failed to persist full sync state: {e}");
-        }
-        let mut report = crate::sync::full_sync_state::FullSyncReport::from_result(
+        let mut report = FullSyncReport::from_result(
             &result, report_time, &self.app_data_root, &self.projects_root,
         );
         if let Some(failure) = round_phase_failure {
@@ -103,14 +101,7 @@ impl crate::facade::WriterCore {
             }
             report.failures.push(row);
         }
-        if let Err(e) = self.save_latest_full_sync_report(&report) {
-            log::warn!(
-                "Failed to persist latest full sync report to {}: {e}",
-                self.app_data_root
-                    .join("app-meta/sync/last_report.local.json")
-                    .display()
-            );
-        }
+        self.persist_full_sync_outcome(new_state, report);
 
         let successful_commit = !committed_paths.is_empty()
             && matches!(
@@ -215,14 +206,10 @@ impl crate::facade::WriterCore {
             report_time,
             failed_target,
         );
-        if let Err(e) = self.save_full_sync_state(&state) {
-            log::warn!("Failed to persist full sync early failure state: {e}");
-        }
-        if let Err(e) =
-            self.record_full_sync_early_failure_report(&report_status, failed_target, report_time)
-        {
-            log::warn!("Failed to persist early full sync report: {e}");
-        }
+        let report = FullSyncReport::early_failure(
+            &report_status, failed_target, report_time, &self.app_data_root, &self.projects_root,
+        );
+        self.persist_full_sync_outcome(state, report);
     }
 
     /// 带真实分类/阶段的预检失败持久化。状态机仍使用 Recoverable/Fatal 线格式，
@@ -244,19 +231,11 @@ impl crate::facade::WriterCore {
             report_time,
             failed_target,
         );
-        if let Err(e) = self.save_full_sync_state(&state) {
-            log::warn!("Failed to persist full sync early failure state: {e}");
-        }
-        if let Err(e) = self.record_full_sync_early_failure_report_typed(
-            &report_status,
-            failed_target,
-            error_category,
-            phase,
-            detail,
-            report_time,
-        ) {
-            log::warn!("Failed to persist typed early full sync report: {e}");
-        }
+        let report = FullSyncReport::early_failure_typed(
+            &report_status, failed_target, error_category, phase, detail, report_time,
+            &self.app_data_root, &self.projects_root,
+        );
+        self.persist_full_sync_outcome(state, report);
     }
 
     /// Issue #729 评论 5765306162 问题6：persist_full_sync_started 之后取消时，
@@ -276,13 +255,9 @@ impl crate::facade::WriterCore {
             report_time,
             "cancelled",
         );
-        if let Err(e) = self.save_full_sync_state(&state) {
-            log::warn!("Failed to persist full sync cancelled state: {e}");
-        }
-        if let Err(e) =
-            self.record_full_sync_early_failure_report(&status, "cancelled", report_time)
-        {
-            log::warn!("Failed to persist cancelled full sync report: {e}");
-        }
+        let report = FullSyncReport::early_failure(
+            &status, "cancelled", report_time, &self.app_data_root, &self.projects_root,
+        );
+        self.persist_full_sync_outcome(state, report);
     }
 }

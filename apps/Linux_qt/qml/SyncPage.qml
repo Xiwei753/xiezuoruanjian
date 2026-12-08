@@ -322,8 +322,13 @@ ColumnLayout {
             return false
         if (typeof state.last_attempt_time !== "number" || state.last_attempt_time <= 0)
             return false
-        // 同一轮写入的两个 Unix 秒时间戳，允许 1 秒取整误差。
-        return Math.abs(report.attempted_at - state.last_attempt_time) <= 1
+        // Core 已按本轮回执匹配；这里再检查两个属性是否在读取间隙发生变化。
+        if (report.attempted_at !== state.last_attempt_time || state.overall_status === "syncing")
+            return false
+        var stateSucceeded = ["success", "no_changes", "latest_wins_applied"].includes(state.overall_status)
+        var reportSucceeded = !report.failed_groups && !report.pending_groups
+            && !(report.failures && report.failures.length)
+        return stateSucceeded === reportSucceeded
     }
 
     /// 持久同步结果的展示（只在本轮没有运行/终态时使用）。

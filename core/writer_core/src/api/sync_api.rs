@@ -728,6 +728,14 @@ impl WriterCoreApi {
             .map_err(Into::into)
     }
 
+    /// Recent report only if it belongs to the latest persisted sync state.
+    pub fn load_full_sync_report_for_latest_state(&self) -> ApiResult<Option<FullSyncReportDto>> {
+        self.core_read()
+            .load_full_sync_report_for_latest_state()
+            .map(|opt| opt.map(Into::into))
+            .map_err(Into::into)
+    }
+
     /// 冷启动恢复中断的 Syncing 状态，并继续发布上次中断的 sync target
     /// durable commit 决议。
     ///

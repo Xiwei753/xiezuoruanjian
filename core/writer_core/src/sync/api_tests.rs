@@ -192,6 +192,7 @@ fn test_record_full_sync_preflight_failure_wire_mapping() {
     // 上一次整体成功（旧绿灯）
     api.core_write()
         .save_full_sync_state(&FullSyncState {
+            receipt_id: None,
             overall_status: SyncStatus::Success,
             last_attempt_time: Some(1000),
             last_success_time: Some(1000),
@@ -221,4 +222,52 @@ fn test_record_full_sync_preflight_failure_wire_mapping() {
         .unwrap();
     let state = api.load_full_sync_state().unwrap().expect("state exists");
     assert_eq!(state.overall_status, "fatal_error");
+}
+
+#[test]
+fn latest_sync_report_requires_matching_persisted_receipt_even_in_same_second() {
+    use crate::sync::full_sync_state::{FullSyncReport, FullSyncState};
+    use crate::sync::types::SyncStatus;
+
+    let tmp = tempdir().unwrap();
+    let projects = tmp.path().join("projects");
+    std::fs::create_dir_all(&projects).unwrap();
+    let api = WriterCoreApi::new(tmp.path(), &projects);
+    let old_state = FullSyncState {
+        receipt_id: None,
+        overall_status: SyncStatus::Success,
+        last_attempt_time: Some(100),
+        last_success_time: Some(100),
+        failed_targets: vec![],
+    };
+    let old_report = FullSyncReport {
+        attempted_at: 100,
+        completed_groups: 2,
+        ..FullSyncReport::default()
+    };
+    api.core_write().persist_full_sync_outcome(old_state, old_report);
+    assert_eq!(
+        api.load_full_sync_report_for_latest_state().unwrap().unwrap().completed_groups,
+        2
+    );
+
+    // Simulate the latest terminal state being persisted, but not its report.
+    let mut next = FullSyncState::failed_before_targets(
+        api.core_read().load_full_sync_state().unwrap().as_ref(),
+        SyncStatus::RecoverableError("test failure".into()),
+        100,
+        "preflight",
+    );
+    next.receipt_id = Some(uuid::Uuid::new_v4());
+    api.core_write().save_full_sync_state(&next).unwrap();
+    let reopened = WriterCoreApi::new(tmp.path(), &projects);
+    assert!(reopened.load_full_sync_report_for_latest_state().unwrap().is_none());
+    assert_eq!(reopened.load_latest_full_sync_report().unwrap().unwrap().completed_groups, 2);
+
+    // A real early failure writes both halves, so its own details are shown.
+    reopened.record_full_sync_preflight_failure("recoverable_error".into(), "preflight".into())
+        .unwrap();
+    let latest = reopened.load_full_sync_report_for_latest_state().unwrap().unwrap();
+    assert_eq!(latest.completed_groups, 0);
+    assert_eq!(latest.failed_groups, 1);
 }
