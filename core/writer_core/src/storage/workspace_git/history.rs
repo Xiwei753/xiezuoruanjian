@@ -371,7 +371,7 @@ pub fn list_workspace_history(
         }
         let oid = oid_result.map_err(map_git2_err)?;
         let commit = repo.find_commit(oid).map_err(map_git2_err)?;
-        let summary = commit.summary().unwrap_or_default().to_string();
+        let summary = commit.summary().ok().flatten().unwrap_or_default().to_string();
         let time = commit.time().seconds();
         let author_name = commit.author().name().unwrap_or_default().to_string();
         let parent_count = commit.parent_count();

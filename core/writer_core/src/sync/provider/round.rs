@@ -18,7 +18,7 @@ use crate::sync::provider::model::{
     BatchCommitResult, BatchMutation, DeletePrecondition, RemoteEntry, RemoteObject, RemoteVersion,
     WritePrecondition,
 };
-use crate::sync::provider::{ProviderNetworkMetrics, SyncProvider};
+use crate::sync::provider::{GitObjectFormat, ProviderNetworkMetrics, SyncProvider};
 
 #[derive(Clone)]
 enum BufferedValue {
@@ -561,6 +561,7 @@ impl<'a> RoundProvider<'a> {
                 baseline.insert(path, version);
             }
         }
+        let object_format = self.inner.git_object_format();
         let mut mutations: Vec<BatchMutation> = Vec::new();
         // 空 mutation 不代表"没有确认"：与固定 HEAD 已一致的对象直接把
         // 该路径的版本事实作为回执返回，调用方据此结算，不生成空提交。
@@ -571,14 +572,10 @@ impl<'a> RoundProvider<'a> {
                     // 内容与基线逐字节相同（git blob OID 一致）时不进入 batch：
                     // 重复上传既浪费一次网络写，也会在 REST batch 上制造"内容没变
                     // 的提交"（Issue #1065 伪空提交）。
-                    let existing = baseline
-                        .get(&path)
-                        .map(|version| version.as_str())
-                        .filter(|version| crate::sync::hash::is_legacy_git_blob_oid(version));
-                    if existing.is_some_and(|existing| {
-                        crate::sync::hash::git_blob_oid(&content)
-                            .map(|digest| digest == existing)
-                            .unwrap_or(false)
+                    let existing = baseline.get(&path).map(|version| version.as_str());
+                    if object_format.zip(existing).is_some_and(|(format, existing)| {
+                        crate::sync::hash::git_blob_oid(&content, format)
+                            .is_ok_and(|digest| digest == existing)
                     }) {
                         satisfied.push(PublishReceipt {
                             path,
@@ -786,6 +783,10 @@ impl SyncProvider for RoundProvider<'_> {
 
     fn capabilities(&self) -> SyncCapabilities {
         self.inner.capabilities()
+    }
+
+    fn git_object_format(&self) -> Option<GitObjectFormat> {
+        self.inner.git_object_format()
     }
 
     fn remote_revision(&self) -> Result<Option<String>, ProviderError> {
@@ -1166,3 +1167,7 @@ fn is_manifest_publish_path(path: &str, is_delete: bool) -> bool {
         || path.starts_with("app-meta/sync/manifest-shards/");
     legacy && is_delete
 }
+
+#[cfg(test)]
+#[path = "round_tests.rs"]
+mod format_tests;

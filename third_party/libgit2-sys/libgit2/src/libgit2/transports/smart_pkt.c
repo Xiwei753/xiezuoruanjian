@@ -236,7 +236,8 @@ static int set_data(
 	    len > (size_t)((caps - line) + 1)) {
 		caps++;
 
-		if (strncmp(caps, "object-format=", CONST_STRLEN("object-format=")) == 0)
+		if (len - (caps - line) >= CONST_STRLEN("object-format=") &&
+		    strncmp(caps, "object-format=", CONST_STRLEN("object-format=")) == 0)
 			format_str = caps + CONST_STRLEN("object-format=");
 		else if ((format_str = git__memmem(caps, len - (caps - line), " object-format=", CONST_STRLEN(" object-format="))) != NULL)
 			format_str += CONST_STRLEN(" object-format=");
@@ -729,6 +730,12 @@ static int buffer_want_with_caps(
 
 	if (caps->shallow)
 		git_str_puts(&str, GIT_CAP_SHALLOW " ");
+
+#ifdef GIT_EXPERIMENTAL_SHA256
+	/* Smart Git defaults to SHA-1 if the client doesn't echo this capability. */
+	if (oid_type == GIT_OID_SHA256)
+		git_str_puts(&str, GIT_CAP_OBJECT_FORMAT "sha256 ");
+#endif
 
 	if (git_str_oom(&str))
 		return -1;

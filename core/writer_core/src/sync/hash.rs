@@ -3,8 +3,8 @@
 //! 把同步里的哈希语义集中到一个文件，区分两种哈希：
 //! - **MD5 内容哈希**（32位 hex）：当前同步系统使用的内容哈希，写入 manifest 的
 //!   `content_hash` 和 `SyncState.known_files`。
-//! - **Git blob OID**（40位 hex）：旧版本同步系统误写入 `known_files` 的哈希，
-//!   现在只在归一化时用来识别旧基线。
+//! - **Git blob OID**（40 或 64 位 hex）：真实远端对象身份，按仓库格式计算。
+//!   只有旧版误写入 `known_files` 的 40 位 SHA-1 需要兼容归一化。
 //!
 //! ## 为什么集中
 //!
@@ -34,16 +34,22 @@ pub(crate) fn content_md5_file(path: &Path) -> std::io::Result<String> {
     Ok(content_md5(&content))
 }
 
-/// 计算内容的 Git blob OID（40位 hex）。
-///
-/// 名字明确写 blob oid，与 MD5 内容哈希区分。失败返回 `Err`，**不**偷偷退成
-/// MD5（旧 `compute_git_hash` 的 fallback 行为是 bug 的根源）。
-///
-/// `git2` 在 `core/writer_core/Cargo.toml` 是无条件依赖
-/// （`default-features = false, features = ["vendored-libgit2"]`），
-/// `Oid::hash_object` 不需要 HTTPS feature，因此本函数始终编译。
-pub(crate) fn git_blob_oid(bytes: &[u8]) -> crate::Result<String> {
-    git2::Oid::hash_object(git2::ObjectType::Blob, bytes)
+/// Git 仓库在协议或平台元数据中声明的对象格式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitObjectFormat {
+    /// 传统 Git 对象格式。
+    Sha1,
+    /// SHA-256 Git 对象格式。
+    Sha256,
+}
+
+/// 计算指定仓库格式的 Git blob OID。失败时不退回其他算法。
+pub(crate) fn git_blob_oid(bytes: &[u8], format: GitObjectFormat) -> crate::Result<String> {
+    let format = match format {
+        GitObjectFormat::Sha1 => git2::ObjectFormat::Sha1,
+        GitObjectFormat::Sha256 => git2::ObjectFormat::Sha256,
+    };
+    git2::Oid::hash_object_ext(git2::ObjectType::Blob, bytes, format)
         .map(|oid| oid.to_string())
         .map_err(|e| crate::Error::Other(format!("git_blob_oid: hash_object failed: {e}")))
 }
@@ -89,7 +95,7 @@ pub(crate) fn is_legacy_git_blob_oid(s: &str) -> bool {
 ///
 /// # feature gate
 ///
-/// `git2` 在 `core/writer_core/Cargo.toml` 是无条件依赖，`Oid::hash_object` 不需要
+/// `git2` 在 `core/writer_core/Cargo.toml` 是无条件依赖，`Oid::hash_object_ext` 不需要
 /// HTTPS feature，因此本函数始终能计算本地 Git blob OID（步骤 1 + 步骤 2 都可用）。
 pub(crate) fn normalize_legacy_base_hash(
     base_hash: &str,
@@ -137,7 +143,7 @@ fn normalize_via_local_blob_oid(
     let Ok(local_content) = std::fs::read(&local_full) else {
         return base_hash.to_string();
     };
-    let Ok(local_blob_oid) = git_blob_oid(&local_content) else {
+    let Ok(local_blob_oid) = git_blob_oid(&local_content, GitObjectFormat::Sha1) else {
         return base_hash.to_string();
     };
     if local_blob_oid == base_hash {

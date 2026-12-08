@@ -202,8 +202,10 @@ mod tests {
         let head = repo.head().unwrap();
         let head_name = head
             .symbolic_target()
-            .map(|s| s.to_string())
-            .or_else(|| head.name().map(|s| s.to_string()))
+            .ok()
+            .flatten()
+            .or_else(|| head.name().ok())
+            .map(str::to_owned)
             .unwrap_or_default();
         assert!(
             head_name.contains("main") || head_name.contains("master"),

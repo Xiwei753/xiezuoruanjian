@@ -17,6 +17,7 @@ use std::sync::Arc;
 use writer_platform_api::{HttpRequest, HttpResponse, SyncTransport, TransportError};
 
 use super::error::map_http_error;
+use crate::sync::hash::GitObjectFormat;
 use crate::sync::provider::error::ProviderError;
 use crate::sync::provider::ProviderNetworkAccounting;
 
@@ -389,6 +390,50 @@ pub(crate) fn get_repo(
 ) -> Result<HttpResponse, ProviderError> {
     // api_base 形如 https://api.github.com/repos/owner/repo，repo 根即 api_base 本身。
     execute_get(transport, api_base, token)
+}
+
+/// 读取仓库存储格式；兼容未提供该接口、但仓库本身可访问的 GitHub Enterprise。
+/// 不依据分支是否已经存在或已有对象 ID 的长度来猜测格式。
+pub(crate) fn get_repo_object_format(
+    transport: &dyn SyncTransport,
+    api_base: &str,
+    token: &str,
+) -> Result<Option<GitObjectFormat>, ProviderError> {
+    let response = execute_get(transport, &format!("{api_base}/hash-algorithm"), token)?;
+    if response.status == 404 {
+        // 404 也可能是仓库不可访问。只有元数据接口成功才允许回退；此时继续
+        // 透传对象 ID，不按猜测的算法生成 blob OID。
+        let repo = get_repo(transport, api_base, token)?;
+        if is_success_status(repo.status) {
+            return Ok(None);
+        }
+        return Err(map_http_error(
+            "get repo",
+            repo.status,
+            String::from_utf8_lossy(&repo.body).into_owned(),
+        ));
+    }
+    if !is_success_status(response.status) {
+        return Err(map_http_error(
+            "get repository hash algorithm",
+            response.status,
+            String::from_utf8_lossy(&response.body).into_owned(),
+        ));
+    }
+    let json: serde_json::Value =
+        serde_json::from_slice(&response.body).map_err(|error| ProviderError::Other {
+            reason: format!("invalid repository hash algorithm JSON: {error}"),
+        })?;
+    match json["hash_algorithm"].as_str() {
+        Some("sha1") => Ok(Some(GitObjectFormat::Sha1)),
+        Some("sha256") => Ok(Some(GitObjectFormat::Sha256)),
+        Some(_) => Err(ProviderError::Other {
+            reason: "unsupported GitHub repository hash algorithm".to_string(),
+        }),
+        None => Err(ProviderError::Other {
+            reason: "repository metadata missing hash_algorithm".to_string(),
+        }),
+    }
 }
 
 // ── Git Database API（Issue #761）──

@@ -96,7 +96,7 @@ fn test_normalize_legacy_base_hash_remote_mismatch_keep_original() {
 fn test_git_blob_oid_empty() {
     // 空内容的 Git blob OID：e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
     assert_eq!(
-        git_blob_oid(b"").unwrap(),
+        git_blob_oid(b"", GitObjectFormat::Sha1).unwrap(),
         "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
     );
 }
@@ -104,7 +104,16 @@ fn test_git_blob_oid_empty() {
 #[test]
 fn test_git_blob_oid_hello_world() {
     assert_eq!(
-        git_blob_oid(b"hello world").unwrap(),
+        git_blob_oid(b"hello world", GitObjectFormat::Sha1).unwrap(),
         "95d09f2b10159347eece71399a7e2e907ea3df4f"
+    );
+}
+
+#[test]
+fn sha256_blob_oid_matches_git_hash_object() {
+    // git init --object-format=sha256; printf 'hello world' | git hash-object --stdin
+    assert_eq!(
+        git_blob_oid(b"hello world", GitObjectFormat::Sha256).unwrap(),
+        "fee53a18d32820613c0527aa79be5cb30173c823a9b448fa4817767cc84c6f03"
     );
 }

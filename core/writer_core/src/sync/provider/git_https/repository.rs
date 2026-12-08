@@ -10,13 +10,14 @@
 //! 保留准确错误，不会被 `Http`/`Ssl` 或泛型 class 中的握手关键词误报为网络。
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use git2::{
     build::TreeUpdateBuilder, AutotagOption, Commit, DiffOptions, Direction, ErrorClass, ErrorCode,
-    FetchOptions, FileMode, ObjectType, Oid, PushOptions, Repository, Signature, Tree,
+    FetchOptions, FileMode, ObjectFormat, ObjectType, Oid, PushOptions, Repository,
+    RepositoryInitOptions, Signature, Tree,
 };
 
 use super::config::GitHttpsRuntimeConfig;
@@ -140,8 +141,7 @@ fn logged_provider_error(operation: &'static str, error: ProviderError) -> Provi
     error
 }
 
-/// 打开或初始化 bare 仓库缓存。
-pub(crate) fn open_or_init(cache_dir: &Path) -> Result<Repository, ProviderError> {
+fn ensure_git_runtime(operation: &'static str) -> Result<(), ProviderError> {
     crate::storage::git_runtime::ensure_tls_initialized().map_err(|err| {
         let reason = err.to_string();
         let mapped = if reason.contains("ca_store_unavailable") {
@@ -149,12 +149,34 @@ pub(crate) fn open_or_init(cache_dir: &Path) -> Result<Repository, ProviderError
         } else {
             ProviderError::GitRuntimeInit { reason }
         };
-        log_provider_error("open_or_init", &mapped);
-        mapped
-    })?;
+        logged_provider_error(operation, mapped)
+    })
+}
 
+/// SHA-1 保留原缓存路径；SHA-256 放在独立的相邻目录，不打开或改写旧缓存。
+fn cache_path(base: &Path, format: ObjectFormat) -> PathBuf {
+    match format {
+        ObjectFormat::Sha1 => base.to_path_buf(),
+        ObjectFormat::Sha256 => {
+            let mut path = base.as_os_str().to_os_string();
+            path.push(".sha256");
+            path.into()
+        }
+    }
+}
+
+/// 只打开实际对象格式匹配的 bare 仓库；缓存目录损坏时不重建覆盖。
+pub(crate) fn open_or_init(base: &Path, format: ObjectFormat) -> Result<Repository, ProviderError> {
+    let path = cache_path(base, format);
+    let cache_dir = path.as_path();
     match Repository::open(cache_dir) {
-        Ok(repo) => Ok(repo),
+        Ok(repo) if repo.is_bare() && repo.object_format() == format => Ok(repo),
+        Ok(_) => Err(logged_provider_error(
+            "open_or_init",
+            ProviderError::LocalGitCache {
+                reason: format!("existing git cache is not a bare {format} repository"),
+            },
+        )),
         Err(open_error) if open_error.code() != ErrorCode::NotFound => Err(logged_provider_error(
             "open_or_init",
             ProviderError::LocalGitCache {
@@ -170,7 +192,9 @@ pub(crate) fn open_or_init(cache_dir: &Path) -> Result<Repository, ProviderError
                     },
                 )
             })?;
-            Repository::init_bare(cache_dir).map_err(|err| {
+            let mut options = RepositoryInitOptions::new();
+            options.bare(true).object_format(format);
+            Repository::init_opts(cache_dir, &options).map_err(|err| {
                 logged_provider_error(
                     "open_or_init",
                     ProviderError::LocalGitCache {
@@ -190,7 +214,7 @@ fn remote<'repo>(
         Ok(remote) => {
             // 缓存目录按远端 URL 哈希隔离，正常不会出现不同 URL；若配置被改动，
             // 不能静默复用旧地址的对象，也不能覆盖这个缓存里的 remote。
-            if remote.url() != Some(config.remote_url.as_str()) {
+            if remote.url_bytes() != config.remote_url.as_bytes() {
                 return Err(logged_provider_error(
                     "remote",
                     ProviderError::RemoteConfig {
@@ -220,36 +244,60 @@ fn remote<'repo>(
     }
 }
 
-/// 轻量 HEAD 探测：只 connect + list refs，不 fetch、不 flatten tree。
-///
-/// 空闲轮询只需要把远端分支 HEAD 与上次消费的提交比较；这条路径不下载任何
-/// 对象，也不在本地构造 blob map。分支不存在返回 `None`（允许首次 push）。
-pub(crate) fn probe_head(
-    cache_dir: &Path,
+/// 协议广告同时携带对象格式和分支引用；空仓库也可独立协商格式。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RemoteProbe {
+    pub format: ObjectFormat,
+    pub head: Option<Oid>,
+}
+
+/// 无本地仓库的轻量探测：只 connect + list refs，不初始化缓存、不下载对象。
+pub(crate) fn probe_remote(
     config: &GitHttpsRuntimeConfig,
     accounting: &Arc<ProviderNetworkAccounting>,
-) -> Result<Option<Oid>, ProviderError> {
-    let repo = open_or_init(cache_dir)?;
+) -> Result<RemoteProbe, ProviderError> {
+    ensure_git_runtime("probe_remote")?;
     let started = Instant::now();
-    let mut remote = remote(&repo, config)?;
+    let mut remote = git2::Remote::create_detached(config.remote_url.as_str())
+        .map_err(|err| map_git_error(err, "create_detached_remote"))?;
     let branch_ref = format!("refs/heads/{}", config.branch);
     let callbacks = credentials::callbacks(&config.username, config.secret.as_deref());
     accounting.record_request(0);
-    let connection = remote
+    let mut connection = remote
         .connect_auth(
             Direction::Fetch,
             Some(callbacks),
             Some(credentials::proxy_options()),
         )
         .map_err(|err| map_git_error(err, "connect_auth"))?;
-    let heads = connection
+    let format = connection
+        .remote()
+        .object_format()
+        .map_err(|err| map_git_error(err, "probe_object_format"))?;
+    let head = connection
         .list()
-        .map_err(|err| map_git_error(err, "list"))?;
-    log::info!("sync.git_timing: phase=refs elapsed_ms={}", started.elapsed().as_millis());
-    Ok(heads
+        .map_err(|err| map_git_error(err, "list"))?
         .iter()
         .find(|head| head.name() == branch_ref)
-        .map(|head| head.oid()))
+        .map(|head| head.oid());
+    log::info!(
+        "sync.git_timing: phase=refs object_format={format} elapsed_ms={}",
+        started.elapsed().as_millis()
+    );
+    Ok(RemoteProbe { format, head })
+}
+
+/// 远端版本只使用完整 OID，不接受缩写，也不把旧格式 OID 补零当成新格式。
+pub(crate) fn parse_oid(repo: &Repository, value: &str) -> Result<Oid, git2::Error> {
+    let format = repo.object_format();
+    let length = match format {
+        ObjectFormat::Sha1 => 40,
+        ObjectFormat::Sha256 => 64,
+    };
+    if value.len() != length {
+        return Err(git2::Error::from_str("expected a full Git object ID"));
+    }
+    Oid::from_str_ext(value, format)
 }
 
 /// 用固定 commit 的 tree diff 计算相对 `base` 发生变化的路径。
@@ -261,7 +309,7 @@ pub(crate) fn changed_paths_between(
     base: &str,
     head: Oid,
 ) -> Result<Option<Vec<String>>, ProviderError> {
-    let Ok(base_oid) = Oid::from_str(base) else {
+    let Ok(base_oid) = parse_oid(repo, base) else {
         return Ok(None);
     };
     let (Ok(base_commit), Ok(head_commit)) = (repo.find_commit(base_oid), repo.find_commit(head))
@@ -300,7 +348,7 @@ pub(crate) fn fetch_snapshot(
     accounting: &Arc<ProviderNetworkAccounting>,
     branch_seen: bool,
 ) -> Result<Snapshot, ProviderError> {
-    if !branch_seen && probe_head(repo.path(), config, accounting)?.is_none() {
+    if !branch_seen {
         return Ok(Snapshot::default());
     }
     let mut remote = remote(repo, config)?;
@@ -579,7 +627,7 @@ pub(crate) fn commit_and_push(
                 }
             }
             BatchMutation::ReuseVersion { path, version } => {
-                if let Ok(oid) = Oid::from_str(version.as_str()) {
+                if let Ok(oid) = parse_oid(repo, version.as_str()) {
                     committed_snapshot.overlay_put(path, oid);
                 }
             }
@@ -640,7 +688,7 @@ fn build_tree(
             }
             BatchMutation::ReuseVersion { path, version } => {
                 validate_blob_path(path)?;
-                let oid = Oid::from_str(version.as_str()).map_err(|_| {
+                let oid = parse_oid(repo, version.as_str()).map_err(|_| {
                     ProviderError::PreconditionFailed {
                         path: path.clone(),
                         reason: format!("invalid blob version: {version}"),
@@ -1476,7 +1524,7 @@ mod tests {
         drop(seed);
 
         let cache_dir = dir.path().join("cache");
-        let cache = open_or_init(&cache_dir).unwrap();
+        let cache = open_or_init(&cache_dir, ObjectFormat::Sha1).unwrap();
         let config = GitHttpsRuntimeConfig {
             remote_url: origin_path.to_string_lossy().into_owned(),
             branch: "main".to_string(),
@@ -1484,7 +1532,9 @@ mod tests {
             secret: None,
         };
         let accounting = Arc::new(ProviderNetworkAccounting::new("git_https_test"));
-        let snapshot = fetch_snapshot(&cache, &config, &accounting, false).unwrap();
+        let probe = probe_remote(&config, &accounting).unwrap();
+        assert_eq!(probe.format, ObjectFormat::Sha1);
+        let snapshot = fetch_snapshot(&cache, &config, &accounting, probe.head.is_some()).unwrap();
 
         TreeFixture {
             cache,
@@ -1497,7 +1547,7 @@ mod tests {
     }
 
     #[test]
-    fn routed_branch_is_probed_once_before_fetch() {
+    fn routed_head_reused_once_but_fresh_probe_does_not_change_round_snapshot() {
         use crate::sync::provider::SyncProvider;
         let fixture = tree_fixture();
         let cache_dir = fixture._dir.path().join("routed-cache");
@@ -1506,8 +1556,139 @@ mod tests {
         let expected = fixture.snapshot.head.unwrap().to_string();
         assert_eq!(provider.probe_remote_revision().unwrap(), Some(expected.clone()));
         assert_eq!(provider.network_metrics().request_count, 1);
-        assert_eq!(provider.remote_revision().unwrap(), Some(expected));
+        assert_eq!(provider.remote_revision().unwrap(), Some(expected.clone()));
         assert_eq!(provider.network_metrics().request_count, 2);
+
+        let writer = super::super::GitHttpsProvider::new(
+            fixture.config.clone(),
+            fixture._dir.path().join("second-cache"),
+        );
+        writer.write("new.txt", b"new", WritePrecondition::CreateNew).unwrap();
+        let updated = writer.remote_revision().unwrap().unwrap();
+        assert_ne!(expected, updated);
+        assert_eq!(provider.probe_remote_revision().unwrap(), Some(updated));
+        assert_eq!(provider.network_metrics().request_count, 3);
+        assert_eq!(provider.remote_revision().unwrap(), Some(expected));
+        assert!(provider.read("new.txt").unwrap().is_none());
+    }
+
+    #[test]
+    fn format_change_requires_reopening_a_sync_round() {
+        use crate::sync::hash::GitObjectFormat;
+        use crate::sync::provider::SyncProvider;
+
+        let fixture = tree_fixture();
+        let cache = fixture._dir.path().join("routed-cache");
+        let current = super::super::GitHttpsProvider::new(fixture.config.clone(), cache.clone());
+        assert!(current.probe_remote_revision().unwrap().is_some());
+        std::fs::rename(&fixture.origin_path, fixture._dir.path().join("old-origin")).unwrap();
+        let mut options = RepositoryInitOptions::new();
+        options.bare(true).object_format(ObjectFormat::Sha256);
+        Repository::init_opts(&fixture.origin_path, &options).unwrap();
+        assert!(matches!(
+            current.probe_remote_revision(),
+            Err(ProviderError::PreconditionFailed { .. })
+        ));
+        assert_eq!(current.git_object_format(), Some(GitObjectFormat::Sha1));
+
+        let reopened = super::super::GitHttpsProvider::new(fixture.config, cache);
+        assert_eq!(reopened.probe_remote_revision().unwrap(), None);
+        assert_eq!(reopened.git_object_format(), Some(GitObjectFormat::Sha256));
+    }
+
+    #[test]
+    fn both_object_formats_round_trip_through_empty_git_remote() {
+        use crate::sync::hash::GitObjectFormat;
+        use crate::sync::provider::SyncProvider;
+
+        for (format, expected_format, oid_len) in [
+            (ObjectFormat::Sha1, GitObjectFormat::Sha1, 40),
+            (ObjectFormat::Sha256, GitObjectFormat::Sha256, 64),
+        ] {
+            let fixture = tempfile::tempdir().unwrap();
+            let origin_dir = fixture.path().join("origin");
+            let cache_dir = fixture.path().join("cache");
+            let mut options = RepositoryInitOptions::new();
+            options.bare(true).object_format(format);
+            let origin = Repository::init_opts(&origin_dir, &options).unwrap();
+            let config = GitHttpsRuntimeConfig {
+                remote_url: origin_dir.to_str().unwrap().to_string(),
+                branch: "main".to_string(),
+                username: String::new(),
+                secret: None,
+            };
+            if format == ObjectFormat::Sha256 {
+                // A cache from an earlier release must remain the original SHA-1 repo.
+                Repository::init_bare(&cache_dir).unwrap();
+            }
+            let mut writer = super::super::GitHttpsProvider::new(config.clone(), cache_dir.clone());
+            writer.probe_for_route().unwrap();
+            assert_eq!(writer.probe_remote_revision().unwrap(), None);
+            assert_eq!(writer.git_object_format(), Some(expected_format));
+            assert!(!cache_path(&cache_dir, format).exists());
+            assert_eq!(writer.network_metrics().request_count, 1);
+
+            let payload = b"synthetic content\n";
+            let initial_version = writer.write("notes/abc.md", payload, WritePrecondition::CreateNew).unwrap();
+            let initial_revision = writer.remote_revision().unwrap().unwrap();
+            assert_eq!(initial_revision.len(), oid_len);
+            assert_eq!(initial_version.as_str().len(), oid_len);
+            assert_eq!(
+                initial_version.as_str(),
+                Oid::hash_object_ext(ObjectType::Blob, payload, format).unwrap().to_string()
+            );
+            let origin_ref = origin.find_reference("refs/heads/main").unwrap();
+            assert_eq!(origin_ref.target().unwrap().to_string(), initial_revision);
+
+            let mut fresh = super::super::GitHttpsProvider::new(
+                config.clone(),
+                fixture.path().join("fresh"),
+            );
+            fresh.probe_for_route().unwrap();
+            assert_eq!(fresh.probe_remote_revision().unwrap(), Some(initial_revision.clone()));
+            let file = fresh.read("notes/abc.md").unwrap().unwrap();
+            assert_eq!(file.content, payload);
+            assert_eq!(file.version, initial_version);
+
+            // Check write receipts use the actual new tree; reusing a version must
+            // parse it with the same object format as the cache.
+            let committed = fresh.commit_batch(
+                &[
+                    BatchMutation::ReuseVersion {
+                        path: "notes/copy.md".to_string(),
+                        version: file.version.clone(),
+                    },
+                    BatchMutation::DeleteIfMatch {
+                        path: "notes/abc.md".to_string(),
+                        version: file.version.clone(),
+                    },
+                ],
+                "rename a synthetic note",
+            ).unwrap();
+            assert_eq!(committed.revision.as_str().len(), oid_len);
+            assert_eq!(committed.path_versions["notes/copy.md"], file.version);
+            assert_eq!(
+                fresh.changed_paths_since(&initial_revision).unwrap().unwrap(),
+                vec!["notes/abc.md", "notes/copy.md"]
+            );
+
+            let reused_cache = super::super::GitHttpsProvider::new(config, fixture.path().join("fresh"));
+            let probed = reused_cache.probe_remote_revision().unwrap().unwrap();
+            assert_eq!(probed, committed.revision.as_str());
+            assert!(!reused_cache.warm_snapshot_from_cache(&probed[..oid_len - 1]));
+            assert!(reused_cache.warm_snapshot_from_cache(&probed));
+            assert_eq!(
+                reused_cache.read("notes/copy.md").unwrap().unwrap().version,
+                initial_version
+            );
+            assert!(reused_cache.read("notes/abc.md").unwrap().is_none());
+            assert_eq!(reused_cache.network_metrics().request_count, 1);
+            if format == ObjectFormat::Sha256 {
+                let legacy = Repository::open_bare(&cache_dir).unwrap();
+                assert_eq!(legacy.object_format(), ObjectFormat::Sha1);
+                assert!(legacy.find_reference("refs/heads/main").is_err());
+            }
+        }
     }
 
     #[test]
