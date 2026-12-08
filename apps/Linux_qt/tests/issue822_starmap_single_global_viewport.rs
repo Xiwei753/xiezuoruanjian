@@ -1538,11 +1538,6 @@ fn active_canvas_coordinates_use_real_item_mapping_not_a_manual_matrix() {
         move_delta.contains("qtSceneDeltaToWorld(dxQtScene, dyQtScene)"),
         "applyMoveDelta 必须用 qtSceneDeltaToWorld 换算一次，实际窗口:\n{move_delta}"
     );
-    let connect_delta = function_window(&scene, "function applyConnectDelta(", 800);
-    assert!(
-        connect_delta.contains("qtSceneDeltaToWorld(dxQtScene, dyQtScene)"),
-        "applyConnectDelta 必须用 qtSceneDeltaToWorld 换算，实际窗口:\n{connect_delta}"
-    );
 
     // 只读概览不接收任何手工矩阵/视口参数：它自己 fit-to-bounds。
     for forbidden in [
@@ -1684,44 +1679,11 @@ fn overview_renders_static_projection_and_passes_hits_through() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// 11. connect 端点：屏幕像素 vs 活动画布 world 增量两个口径分开
+// 11. 拖动阈值仍使用屏幕像素；连线端点由 Qt Quick 鼠标回归覆盖
 // ─────────────────────────────────────────────────────────────────────────
 
-/// #929 取代 #822：端点存活动画布 world 坐标，只能累加
-/// `qtSceneDeltaToWorld()` 的结果。把屏幕像素直接加到 world 上会随镜头
-/// 缩放漂移（zoom=2 时端点多走一倍）。
 #[test]
-fn connect_endpoints_accumulate_active_canvas_world_delta_not_screen_pixels() {
-    let src = strip_line_comments(&read_src(ACTIVE_SCENE));
-    let convert = function_window(&src, "function qtSceneDeltaToWorld(", 400);
-    assert!(
-        convert.contains("scene.mapFromItem(null, 0, 0)")
-            && convert.contains("scene.mapFromItem(null, dx, dy)")
-            && convert.contains("point.x - origin.x")
-            && convert.contains("point.y - origin.y"),
-        "qtSceneDeltaToWorld 必须用活动画布的真实 Item 映射做两点差分，\
-         实际窗口:\n{convert}"
-    );
-
-    let delta = function_window(&src, "function applyConnectDelta(", 800);
-    assert!(
-        delta.contains("var delta = qtSceneDeltaToWorld(dxQtScene, dyQtScene)")
-            && delta.contains(
-                "ic.updateConnect(ic.connectMouseX + delta.x, ic.connectMouseY + delta.y)"
-            ),
-        "connect 端点必须累加活动画布 world 增量，实际窗口:\n{delta}"
-    );
-    assert!(
-        delta.contains("ic.connectMouseX += delta.x")
-            && delta.contains("ic.connectMouseY += delta.y"),
-        "contextPending 端点也必须累加换算后的 world 增量，实际窗口:\n{delta}"
-    );
-    assert!(
-        !delta.contains("ic.connectMouseX += dxQtScene")
-            && !delta.contains("ic.connectMouseY += dyQtScene"),
-        "不得再把屏幕像素直接加到 world 端点上，实际窗口:\n{delta}"
-    );
-
+fn drag_threshold_uses_screen_pixels() {
     // 拖动阈值在唯一 Router 里继续吃原始 Qt scene 像素。
     let router = strip_line_comments(&read_src("qml/StarMapInputRouter.qml"));
     let drag = function_window(&router, "function handleDragDelta(", 1400);
@@ -2271,26 +2233,6 @@ fn connect_preview_reuses_platform_edge_renderer() {
         controller.contains("function computeProspectiveEdgeRender(fromPath, toPath, reservedId)")
             && controller.contains("starmapBackendRef.compute_scene_prospective_edge_render("),
         "GraphController 必须把候选边请求透传给后端"
-    );
-
-    // Router 在进入 connect 与 connect 拖动（左键长按、contextPending 转换、
-    // 右键拖线）都必须刷新预览端点；#930 复核后端点刷新收敛到唯一 helper
-    // updateConnectEndpointFromScreen()：终点取指针绝对位置（screen → 活动画布
-    // world），不累计位移，所有进入/每帧路径都经它刷新。
-    let router = strip_line_comments(&read_src("qml/StarMapInputRouter.qml"));
-    assert_eq!(
-        count_occurrences(&router, "target.refreshConnectPreview()"),
-        1,
-        "connect 端点刷新必须收敛到唯一 helper（owner 由按键分别传入，绝对指针端点）"
-    );
-    assert!(
-        count_occurrences(&router, "updateConnectEndpointFromScreen(") >= 8,
-        "长按进入 connect / contextPending 转 connect / 左键与右键每帧拖动都必须走同一端点刷新 helper"
-    );
-    let scene_delta = function_window(&scene, "function applyConnectDelta(", 800);
-    assert!(
-        scene_delta.contains("refreshConnectPreview()"),
-        "connect 拖动必须刷新预览端点，实际窗口:\n{scene_delta}"
     );
 
     // 控制器持有预览端点字段；Canvas overlay 经单一投影画到它。
