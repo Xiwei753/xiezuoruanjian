@@ -118,8 +118,7 @@ import {
 } from '../platform/StarMapLayout'
 import {
   PlatformMotionConfig,
-  wobbleXFromProgress, wobbleYFromProgress,
-  MotionPauseTracker
+  wobbleXFromProgress, wobbleYFromProgress
 } from '../platform/StarMapMotion'
 import { GestureState, StarMapGestureMode, StarMapGestureStateTracker } from '../platform/StarMapGestureState'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
@@ -402,8 +401,7 @@ export struct StarMapScene {
   @Prop motionConfig: PlatformMotionConfig = {
     enabled: true, reduceMotion: false,
     idleWobbleEnabled: true, idleAmplitudeVp: 2.0,
-    idlePeriodMs: 4200, dragLiftScale: 1.04,
-    settleDurationMs: 220
+    idlePeriodMs: 4200, dragLiftScale: 1.04
   }
   /** 动画进度 */
   @Prop @Watch('onMotionProgressChange') motionProgress: number = 0
@@ -562,7 +560,6 @@ export struct StarMapScene {
   @State canvasActive: boolean = false
 
   // ─── 私有状态（非响应式） ───
-  private motionPauseTracker: MotionPauseTracker = new MotionPauseTracker()
   private moveNodeStartX: number = 0
   private moveNodeStartY: number = 0
   private moveEmbedStartX: number = 0
@@ -1266,7 +1263,6 @@ private refitAfterContentAdded(): void {
     this.gestureTracker.beginPinch(centerX, centerY)
     this.closeSupersededConnectIfNeeded()
     this.clearConnectVisualState()
-    this.motionPauseTracker.clear()
     this.panActive = false
     this.showNodeMenu = false
     this.showCreateMenu = false
@@ -2001,8 +1997,8 @@ private refitAfterContentAdded(): void {
   /**
    * 移动节点 / 移动 Embed 的收尾。
    *
-   * 只有 mode 和操作对象都还是自己时才落盘；被 pinch 接管时只恢复动画，不落盘
-   * 也不清全局。但本层 gestureMode 一定要收回 idle，理由同 finishOwnedPan。
+   * 只有 mode 和操作对象都还是自己时才落盘；被 pinch 接管时不落盘也不清全局。
+   * 本层 gestureMode 一定要收回 idle，理由同 finishOwnedPan。
    */
   private finishOwnedMove(moveMode: StarMapGestureMode, itemId: string, saveFn: () => void) {
     const state: GestureState = this.gestureTracker.getState()
@@ -2013,8 +2009,6 @@ private refitAfterContentAdded(): void {
       saveFn()
       this.gestureTracker.reset()
     }
-    // 动画一定要恢复，否则节点会一直停在 pause 状态（取消路径尤其容易漏）
-    this.motionPauseTracker.resumeNode(itemId)
     this.gestureMode = 'idle'
   }
 
@@ -2899,7 +2893,6 @@ private refitAfterContentAdded(): void {
             if (this.isEditingNode(node.id)) return
             const state = this.gestureTracker.getState()
             if (state.mode === 'moveNode' && state.activeItemId === node.id) {
-              this.motionPauseTracker.pauseNode(node.id)
               const ln = this.getPlatformLayoutNode(node.id)
               if (ln) {
                 this.moveNodeStartX = ln.x
@@ -3028,7 +3021,6 @@ private refitAfterContentAdded(): void {
           if (this.gestureTracker.isPinching()) return
           const state = this.gestureTracker.getState()
           if (state.mode === 'moveEmbed' && state.activeItemId === embed.instanceId) {
-            this.motionPauseTracker.pauseNode(embed.instanceId)
             const ln = this.getPlatformLayoutNode(embed.instanceId)
             if (ln) {
               this.moveEmbedStartX = ln.x
@@ -3299,7 +3291,6 @@ private refitAfterContentAdded(): void {
             this.gestureTracker.beginMoveEmbed(this.scenePath, this.nodeMenuNodeId, 0, 0)
             this.gestureMode = 'moveEmbed'
             this.showNodeMenu = false
-            this.motionPauseTracker.pauseNode(this.nodeMenuNodeId)
           })
       } else {
         // #984：普通节点菜单增加"编辑节点"，双击节点也走同一个窗口层级编辑器。
@@ -3313,7 +3304,6 @@ private refitAfterContentAdded(): void {
             this.gestureTracker.beginMoveNode(this.scenePath, this.nodeMenuNodeId, 0, 0)
             this.gestureMode = 'moveNode'
             this.showNodeMenu = false
-            this.motionPauseTracker.pauseNode(this.nodeMenuNodeId)
           })
       }
     }

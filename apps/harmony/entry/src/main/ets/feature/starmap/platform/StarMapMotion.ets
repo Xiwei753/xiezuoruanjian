@@ -9,7 +9,7 @@
 
 /**
  * 平台运动配置接口。
- * 与 StarMapMotionPolicy DTO 字段一一对应，但此处不 import corebridge。
+ * 只保留平台实际读取的运动参数，不依赖 corebridge。
  */
 export interface PlatformMotionConfig {
   /** 是否启用运动效果 */
@@ -24,8 +24,6 @@ export interface PlatformMotionConfig {
   idlePeriodMs: number
   /** 拖动时节点放大倍数 */
   dragLiftScale: number
-  /** 拖动结束后回弹动画时长（ms） */
-  settleDurationMs: number
 }
 
 /**
@@ -39,7 +37,6 @@ export function defaultMotionConfig(): PlatformMotionConfig {
     idleAmplitudeVp: 2.0,
     idlePeriodMs: 4200,
     dragLiftScale: 1.04,
-    settleDurationMs: 220,
   }
 }
 
@@ -111,36 +108,6 @@ export function wobbleYFromProgress(
     return 0
   }
   return Math.cos(progress * Math.PI * 2 + stablePhase(nodeId) + Math.PI / 3) * config.idleAmplitudeVp * 0.6
-}
-
-// ── 拖动/拉线暂停追踪 ───────────────────────────────────────
-
-/**
- * 追踪哪些节点当前被拖动或拉线，应暂停动画。
- * 调用方在拖动开始时 pauseNode，拖动结束后 resumeNode。
- */
-export class MotionPauseTracker {
-  private pausedNodes: Set<string> = new Set()
-
-  /** 标记节点为暂停状态（正在拖动或拉线） */
-  pauseNode(nodeId: string): void {
-    this.pausedNodes.add(nodeId)
-  }
-
-  /** 恢复节点动画 */
-  resumeNode(nodeId: string): void {
-    this.pausedNodes.delete(nodeId)
-  }
-
-  /** 查询节点是否处于暂停状态 */
-  isPaused(nodeId: string): boolean {
-    return this.pausedNodes.has(nodeId)
-  }
-
-  /** 清空所有暂停状态 */
-  clear(): void {
-    this.pausedNodes.clear()
-  }
 }
 
 // ── 辅助函数 ────────────────────────────────────────────────

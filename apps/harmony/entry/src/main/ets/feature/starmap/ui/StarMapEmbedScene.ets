@@ -83,8 +83,7 @@ export struct StarMapEmbedScene {
   @Prop motionConfig: PlatformMotionConfig = {
     enabled: true, reduceMotion: false,
     idleWobbleEnabled: true, idleAmplitudeVp: 2.0,
-    idlePeriodMs: 4200, dragLiftScale: 1.04,
-    settleDurationMs: 220
+    idlePeriodMs: 4200, dragLiftScale: 1.04
   }
   @Prop motionProgress: number = 0
 
