@@ -187,11 +187,25 @@ Item {
         return html
     }
 
-    function fieldLabel(item) {
+    function resultTypeLabel(item) {
         if (!item) return ""
-        if (item.field === "title") return qsTr("标题")
-        if (item.field === "body") return qsTr("正文")
-        return ""
+        switch (item.scope) {
+        case "setting": return qsTr("设置")
+        case "chapterBody": return qsTr("正文")
+        case "chapterTitle": return qsTr("章节标题")
+        case "chapterNote": return qsTr("章节备注")
+        case "projectTitle": return qsTr("作品")
+        case "volumeTitle": return qsTr("卷")
+        case "starmapTitle": return qsTr("星图")
+        case "starmapNode": return qsTr("星图 · 节点")
+        case "starmapEdgeLabel": return qsTr("星图 · 连线")
+        case "starmapLink": return qsTr("星图 · 链接")
+        case "starmapEmbed": return qsTr("星图 · 嵌入")
+        case "annotationTag": return qsTr("标签")
+        case "annotationEntry": return qsTr("专有名词")
+        case "annotationLink": return qsTr("词条链接")
+        default: return ""
+        }
     }
 
     Keys.onEscapePressed: function(event) {
@@ -311,10 +325,14 @@ Item {
                         width: resultList.width
                         height: resultContent.implicitHeight + Kirigami.Units.largeSpacing * 2
                         radius: Kirigami.Units.smallSpacing
-                        color: rowMouse.containsMouse
-                            ? Kirigami.Theme.highlightColor
-                            : Kirigami.Theme.alternateBackgroundColor
-                        opacity: rowMouse.containsMouse ? 1.0 : 0.92
+                        color: Kirigami.Theme.alternateBackgroundColor
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: Kirigami.Theme.highlightColor
+                            opacity: rowMouse.containsMouse ? 0.14 : 0
+                        }
 
                         MouseArea {
                             id: rowMouse
@@ -341,29 +359,23 @@ Item {
                                     text: resultRow.modelData.title || qsTr("未命名")
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
-                                    color: rowMouse.containsMouse
-                                        ? Kirigami.Theme.highlightedTextColor
-                                        : Kirigami.Theme.textColor
+                                    color: Kirigami.Theme.textColor
                                 }
 
                                 Rectangle {
-                                    visible: root.fieldLabel(resultRow.modelData).length > 0
+                                    visible: root.resultTypeLabel(resultRow.modelData).length > 0
                                     implicitWidth: fieldText.implicitWidth + Kirigami.Units.smallSpacing * 2
                                     implicitHeight: fieldText.implicitHeight + 2
                                     radius: height / 2
-                                    color: rowMouse.containsMouse
-                                        ? Kirigami.Theme.highlightedTextColor
-                                        : Kirigami.Theme.highlightColor
-                                    opacity: 0.22
+                                    readonly property color tint: Kirigami.Theme.highlightColor
+                                    color: Qt.rgba(tint.r, tint.g, tint.b, 0.22)
 
                                     Label {
                                         id: fieldText
                                         anchors.centerIn: parent
-                                        text: root.fieldLabel(resultRow.modelData)
+                                        text: root.resultTypeLabel(resultRow.modelData)
                                         font.pointSize: Kirigami.Theme.defaultFont.pointSize - 1
-                                        color: rowMouse.containsMouse
-                                            ? Kirigami.Theme.highlightedTextColor
-                                            : Kirigami.Theme.textColor
+                                        color: Kirigami.Theme.textColor
                                     }
                                 }
                             }
@@ -372,9 +384,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: resultRow.modelData.path || ""
                                 font.pointSize: Kirigami.Theme.defaultFont.pointSize - 1
-                                color: rowMouse.containsMouse
-                                    ? Kirigami.Theme.highlightedTextColor
-                                    : Kirigami.Theme.disabledTextColor
+                                color: Kirigami.Theme.disabledTextColor
                                 elide: Text.ElideMiddle
                             }
 
@@ -385,9 +395,7 @@ Item {
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 3
                                 elide: Text.ElideRight
-                                color: rowMouse.containsMouse
-                                    ? Kirigami.Theme.highlightedTextColor
-                                    : Kirigami.Theme.textColor
+                                color: Kirigami.Theme.textColor
                             }
                         }
                     }

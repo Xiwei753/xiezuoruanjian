@@ -95,6 +95,17 @@ Item {
             verify(editor.activeFocus)
         }
 
+        function test_labels_follow_object_type() {
+            compare(overlay.resultTypeLabel({scope: "setting", field: "title"}), "设置")
+            compare(overlay.resultTypeLabel({scope: "setting", field: "body"}), "设置")
+            compare(overlay.resultTypeLabel({scope: "starmapTitle", field: "title"}), "星图")
+            compare(overlay.resultTypeLabel({scope: "starmapNode", field: "title"}), "星图 · 节点")
+            compare(overlay.resultTypeLabel({scope: "starmapNode", field: "body"}), "星图 · 节点")
+            compare(overlay.resultTypeLabel({scope: "starmapEdgeLabel", field: "body"}), "星图 · 连线")
+            compare(overlay.resultTypeLabel({scope: "chapterTitle", field: "title"}), "章节标题")
+            compare(overlay.resultTypeLabel({scope: "chapterBody", field: "body"}), "正文")
+        }
+
         function test_keeps_pagination_inside_active_query() {
             overlay.open({})
             const query = findField(overlay)

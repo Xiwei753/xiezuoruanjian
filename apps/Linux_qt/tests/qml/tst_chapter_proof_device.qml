@@ -149,6 +149,32 @@ Item {
             tryVerify(() => !replay.visible)
         }
 
+        function test_export_controls_stay_visible_after_host_resize() {
+            const window = createTemporaryObject(narrowWindow, null, {width: 850, height: 720})
+            const replay = window.replay
+            backend.exportResponse = JSON.stringify({containsHistoricalText: true, fixture: "saved text"})
+            replay.openForChapter("ordinary")
+            tryVerify(() => replay.opened)
+            const launch = findByText(replay.contentItem, "导出本步记录的证明包")
+            mouseClick(launch)
+            const popup = findChild(replay, "proofExportDialog")
+            verify(popup)
+            tryVerify(() => popup.opened)
+            window.width = 620
+            window.height = 480
+            const close = findByText(popup.contentItem, "关闭")
+            const copy = findByText(popup.contentItem, "复制")
+            const fits = (button) => {
+                const top = button.mapToItem(window.contentItem, 0, 0)
+                const bottom = button.mapToItem(window.contentItem, button.width, button.height)
+                return top.x >= 0 && top.y >= 0 && bottom.x <= window.width && bottom.y <= window.height
+            }
+            tryVerify(() => fits(copy) && fits(close), 900)
+            mouseClick(close)
+            tryVerify(() => !popup.visible)
+            verify(replay.visible)
+        }
+
         function test_play_from_end_rewinds_and_advances_through_edits() {
             const observed = []
             const record = () => observed.push(dialog.frame.text)
