@@ -26,6 +26,12 @@ Item {
     readonly property real zoomLevel: zoom
     readonly property real _zoomFactor: 1.6
     readonly property string starmapId: "child"
+    readonly property string sourceRoute: "root/child"
+    readonly property var sourcePath: ({
+        starmapId: "map",
+        segments: [{type: "enterEmbed", instanceId: "child"}],
+        target: {type: "node", nodeId: "source"}
+    })
 
     function screenToWorldX(x) { return (x - 28) / zoom }
     function screenToWorldY(y) { return (y + 36) / zoom }
@@ -55,10 +61,9 @@ Item {
     function hitTargetAtScreen(x, y) {
         if (x < 100 && y < 110)
             return {
-                owner: scene, kind: "node", id: "source", scenePathKey: "root",
+                owner: scene, kind: "node", id: "source", scenePathKey: fixture.sourceRoute,
                 localX: screenToWorldX(x), localY: screenToWorldY(y),
-                targetPath: { starmapId: "map", segments: [],
-                              target: {type: "node", nodeId: "source"} }
+                targetPath: fixture.sourcePath
             }
         if (x > 180 && x < 270 && y < 110)
             return {
@@ -171,12 +176,29 @@ Item {
             compare(interaction.pointerMode, "idle")
         }
 
+        function verifyNestedSourceIsPressed() {
+            tryCompare(interaction, "pointerMode", "pressPending")
+            compare(interaction.pressScenePathKey, fixture.sourceRoute)
+            compare(interaction.pressKind, "node")
+            compare(interaction.pressId, "source")
+            compare(interaction.pressTargetPath, fixture.sourcePath)
+            verify(interaction.isPressedTarget(fixture.sourceRoute, "node", "source"))
+            verify(!interaction.isPressedTarget("root/other", "node", "source"))
+        }
+
         function test_quick_drag_moves_instead_of_connecting() {
             mousePress(fixture, 78, 82, Qt.LeftButton)
+            verifyNestedSourceIsPressed()
             mouseMove(fixture, 130, 115, 0, Qt.LeftButton)
             mouseMove(fixture, 170, 145, 0, Qt.LeftButton)
             mouseMove(fixture, 220, 180, 0, Qt.LeftButton)
             tryCompare(interaction, "pointerMode", "move")
+            compare(interaction.moveScenePathKey, fixture.sourceRoute)
+            compare(interaction.moveKind, "node")
+            compare(interaction.moveId, "source")
+            compare(interaction.moveTargetPath, fixture.sourcePath)
+            verify(interaction.isMovingTarget(fixture.sourceRoute, "node", "source"))
+            verify(!interaction.isMovingTarget("root/other", "node", "source"))
             verify(fixture.moveDelta.x > 0 && fixture.moveDelta.y > 0)
             mouseRelease(fixture, 220, 180, Qt.LeftButton)
             tryCompare(fixture, "moveCommits", 1)
@@ -218,7 +240,14 @@ Item {
         function test_left_hold_keeps_pointer_separate_from_source_anchor() {
             fixture.zoom = 2
             mousePress(fixture, 78, 82, Qt.LeftButton)
+            verifyNestedSourceIsPressed()
             tryCompare(interaction, "pointerMode", "connect", 2000)
+            compare(interaction.connectFromScenePathKey, fixture.sourceRoute)
+            compare(interaction.connectFromKind, "node")
+            compare(interaction.connectFromId, "source")
+            compare(interaction.connectFromPath, fixture.sourcePath)
+            verify(interaction.isPressedTarget(fixture.sourceRoute, "node", "source"))
+            verify(!interaction.isPressedTarget("root/other", "node", "source"))
             compare(fixture.preview, Qt.point(fixture.screenToWorldX(78),
                                                fixture.screenToWorldY(82)))
             mouseMove(fixture, 225, 140, 0, Qt.LeftButton)

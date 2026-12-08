@@ -418,3 +418,69 @@ fn deleting_last_embed_preserves_existing_root_identity_and_target_data() {
         .iter()
         .any(|node| node.id == "retained"));
 }
+
+#[test]
+fn child_creation_and_whole_map_deletion_update_persisted_root_membership() {
+    use std::collections::BTreeSet;
+    use writer_core::starmap::StarMapIndexRecord;
+
+    let (tmp, api) = make_api();
+    let host = api.create_starmap("Host", "", None).unwrap().starmap_id;
+    let standalone = api
+        .create_starmap("Standalone", "", None)
+        .unwrap()
+        .starmap_id;
+    let child = api
+        .create_starmap_child_embed(&host, "Nested", point(0.0, 0.0))
+        .unwrap();
+    let child_id = child.starmap.starmap_id;
+    let read_index = || -> StarMapIndexRecord {
+        let bytes = std::fs::read(tmp.path().join("starmaps/index.json")).unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    };
+
+    let created = read_index();
+    let expected_roots = BTreeSet::from([host.clone(), standalone.clone()]);
+    assert_eq!(
+        BTreeSet::from_iter(created.starmap_ids),
+        BTreeSet::from([host.clone(), standalone.clone(), child_id.clone()])
+    );
+    assert_eq!(BTreeSet::from_iter(created.root_starmap_ids), expected_roots);
+    let reopened = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
+    let roots: BTreeSet<_> = reopened
+        .list_root_starmaps()
+        .unwrap()
+        .into_iter()
+        .map(|map| map.starmap_id)
+        .collect();
+    assert_eq!(roots, expected_roots);
+
+    assert!(reopened
+        .delete_starmap_embed(&host, &child.embed.instance_id)
+        .unwrap());
+    assert_eq!(
+        BTreeSet::from_iter(read_index().root_starmap_ids),
+        expected_roots
+    );
+    assert!(reopened.delete_starmap(&child_id).unwrap());
+    assert!(reopened.delete_starmap(&standalone).unwrap());
+
+    let deleted = read_index();
+    assert_eq!(deleted.starmap_ids, [host.clone()]);
+    assert_eq!(deleted.root_starmap_ids, [host.clone()]);
+    let reopened = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
+    let all: Vec<_> = reopened
+        .list_starmaps()
+        .unwrap()
+        .into_iter()
+        .map(|map| map.starmap_id)
+        .collect();
+    let roots: Vec<_> = reopened
+        .list_root_starmaps()
+        .unwrap()
+        .into_iter()
+        .map(|map| map.starmap_id)
+        .collect();
+    assert_eq!(all, [host.clone()]);
+    assert_eq!(roots, [host]);
+}

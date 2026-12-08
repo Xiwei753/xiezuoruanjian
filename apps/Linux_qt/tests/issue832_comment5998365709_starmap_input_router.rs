@@ -49,8 +49,6 @@ const BUILD_RS: &str = "build.rs";
 const CORE_MOD: &str = "../../core/writer_core/src/starmap/mod.rs";
 const CORE_MIGRATION: &str = "../../core/writer_core/src/starmap/migration.rs";
 const CORE_FACADE: &str = "../../core/writer_core/src/facade/starmap_ops.rs";
-const CORE_GRAPH: &str = "../../core/writer_core/src/facade/starmap_ops/graph.rs";
-const CORE_DELETE: &str = "../../core/writer_core/src/storage/journal/starmap_delete.rs";
 
 /// 去掉整行 `//` 注释，只留可执行语句。
 fn strip_line_comments(source: &str) -> String {
@@ -290,36 +288,13 @@ fn state_promotion_only_happens_in_the_router() {
         "InteractionController 不得再保留 pressTimeout：超时归唯一 Router"
     );
 
-    // 视觉绑定只能查询共享状态机；#929 起活着的 Node/Embed delegate 位于
-    // 唯一活动画布 StarMapActiveScene，按下视觉同样只读共享状态机。
-    let active = strip_line_comments(&read_src(ACTIVE_SCENE));
-    assert!(
-        active.contains(
-            "scene.interactionController.isPressedTarget(scene.scenePathKey, \"node\", nodeData.id)"
-        ),
-        "活动画布的 Node 按下视觉必须绑定共享 InteractionController.isPressedTarget"
-    );
-    assert!(
-        active.contains(
-            "scene.interactionController.isPressedTarget(scene.scenePathKey, \"embed\", embedData.instanceId)"
-        ),
-        "活动画布的 Embed 按下视觉必须绑定共享 InteractionController.isPressedTarget"
-    );
-
+    // Node 的旧按压动画已移除。继续守住视觉组件不自行争抢手势。
     let node = strip_line_comments(&starmap_node_delegate_src());
     let embed = strip_line_comments(&read_src(EMBED));
-    assert!(
-        node.contains("interactionController.isPressedTarget(scene.scenePathKey,"),
-        "节点卡片 delegate 的按下视觉必须绑定共享 InteractionController.isPressedTarget"
-    );
-    assert!(
-        embed.contains("property bool isPressed: false"),
-        "StarMapEmbed 的按下状态必须是活动画布注入的输入属性"
-    );
     for (name, src) in [("节点卡片", &node), ("StarMapEmbed", &embed)] {
         assert!(
             !src.contains(".pressed"),
-            "{name} 不得再依赖自己的 Handler.pressed 暂停动画"
+            "{name} 不得依赖自己的 Handler.pressed"
         );
     }
 }
@@ -356,13 +331,7 @@ fn press_move_connect_keep_full_identity() {
         "共享状态机必须提供 isPressedTarget / isMovingTarget 供视觉绑定"
     );
 
-    // Router 的按下登记必须带上完整 targetPath。
-    let router = strip_line_comments(&read_src(ROUTER));
-    let begin = function_window(&router, "function beginPress(", 1200);
-    assert!(
-        begin.contains("ic.beginPress(hit.kind, hit.id, hit.targetPath, hit.scenePathKey,"),
-        "按下登记必须带完整 targetPath + scenePathKey，实际窗口:\n{begin}"
-    );
+    // 真实按下、拖动和长按传递身份的行为，由 tst_starmap_connect_gesture.qml 验证。
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -522,7 +491,7 @@ fn inline_editing_owns_only_editor_rectangle() {
 // ─────────────────────────────────────────────────────────────────────────
 
 #[test]
-fn index_record_persists_explicit_root_starmap_ids() {
+fn root_list_reads_explicit_index_without_scanning_graphs() {
     let src = strip_line_comments(&read_src(CORE_MOD));
     assert!(
         src.contains("pub root_starmap_ids: Vec<String>"),
@@ -538,41 +507,8 @@ fn index_record_persists_explicit_root_starmap_ids() {
         "正常运行列一级列表不得再扫描 graph 反推身份，实际窗口:\n{roots}"
     );
 
-    let create = function_window(&src, "pub fn create_starmap_with_id(", 400);
-    assert!(
-        create.contains("true,"),
-        "普通新建星图必须走 root 登记路径，实际窗口:\n{create}"
-    );
-    let nested = function_window(&src, "pub fn create_nested_starmap_with_id(", 400);
-    assert!(
-        nested.contains("false,"),
-        "嵌套子星图必须走 nested 创建路径（不写 root），实际窗口:\n{nested}"
-    );
-    let entry = function_window(&src, "fn create_starmap_entry(", 1200);
-    assert!(
-        entry.contains("if is_root && !idx.root_starmap_ids.iter().any(")
-            && entry.contains("idx.root_starmap_ids.push(meta.starmap_id.clone())"),
-        "只有 is_root 的创建路径才写 root_starmap_ids，实际窗口:\n{entry}"
-    );
-}
-
-#[test]
-fn child_embed_creation_uses_nested_entry_and_delete_clears_both_sets() {
-    let graph = strip_line_comments(&read_src(CORE_GRAPH));
-    let create = function_window(&graph, "pub fn create_starmap_child_embed(", 9000);
-    assert!(
-        create.contains("crate::starmap::create_nested_starmap_with_id("),
-        "create_starmap_child_embed 必须走 nested entry 创建路径，\
-         不能先登记成 root 再靠 Embed 关系过滤，实际窗口:\n{create}"
-    );
-
-    let delete = strip_line_comments(&read_src(CORE_DELETE));
-    let apply = function_window(&delete, "fn apply_starmap_delete_internal(", 3000);
-    assert!(
-        apply.contains("idx.starmap_ids.retain(|id| id != starmap_id)")
-            && apply.contains("idx.root_starmap_ids.retain(|id| id != starmap_id)"),
-        "删除星图必须两个集合都移除，实际窗口:\n{apply}"
-    );
+    // Creation/deletion and persisted membership are exercised using real
+    // workspaces in writer_core; Qt only guards the no-graph-scan fast path here.
 }
 
 #[test]
