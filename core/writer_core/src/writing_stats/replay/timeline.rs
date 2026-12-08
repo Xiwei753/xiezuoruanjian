@@ -158,7 +158,16 @@ impl ChapterTimeline {
                 .is_some_and(|source| next[source.device] > source.event);
             next[step.device] += 1;
             let event = event_at(step);
-            if matched || !seen.insert(event.event_id.as_str()) {
+            // If replay is already showing the downloaded version, the receipt
+            // adds nothing. Returning to that version after another edit is a
+            // visible change, even when the original edit is already in history.
+            let redundant_mirror = matched && steps.last().is_some_and(|&previous| {
+                let after = |step| {
+                    event_at(step).proof.as_ref().map(|proof| &proof.after_text_sha256)
+                };
+                after(previous) == after(step)
+            });
+            if redundant_mirror || !seen.insert(event.event_id.as_str()) {
                 continue;
             }
             let discontinuity = steps.last().is_some_and(|&previous| {

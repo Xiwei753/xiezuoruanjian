@@ -6,6 +6,15 @@ mod replay_absence_tests {
 
     #[test]
     fn imported_chapter_replays_matching_original_typing_instead_of_download_chunk() {
+        assert_imported_chapter_timeline("abcd", "missing-original", "");
+    }
+
+    #[test]
+    fn chapter_replay_keeps_sync_return_to_an_earlier_version() {
+        assert_imported_chapter_timeline("ab", "return-to-original", "phone-typing");
+    }
+
+    fn assert_imported_chapter_timeline(final_text: &str, final_event: &str, parent: &str) {
         use crate::editor::{
             transaction::{EditorChange, EditorCursor, EditorSelection}, EditorTransactionCause, Utf8ByteOffset,
         };
@@ -112,14 +121,21 @@ mod replay_absence_tests {
         assert_eq!(frame("", 1)["eventDeviceId"].as_str(), Some(origin.as_str()));
 
         assert!(mobile.core_write().record_sync_content_change_at(
-            "project", "volume", "chapter", Some("abc"), Some("abcd"),
-            "missing-original", &origin, "", time + 4,
+            "project", "volume", "chapter", Some("abc"), Some(final_text),
+            final_event, &origin, parent, time + 4,
         ).unwrap());
-        let unknown = frame("", 4);
-        assert_eq!(unknown["deviceId"].as_str(), Some(current.as_str()));
-        assert_eq!(unknown["eventId"], "missing-original");
-        assert_eq!(unknown["text"], "abcd");
-        assert_eq!(unknown["historyComplete"], false);
+        assert_eq!(frame(&current, 3)["eventId"], final_event);
+        let latest = frame("", 4);
+        assert_eq!(latest["totalEvents"], 4);
+        assert_eq!(latest["deviceId"].as_str(), Some(current.as_str()));
+        assert_eq!(latest["eventId"], final_event);
+        assert_eq!(latest["text"], final_text);
+        assert_eq!(latest["source"], serde_json::to_value(EventSource::SyncRemote).unwrap());
+        assert_eq!(latest["historyComplete"], false);
+        let opened: Value = serde_json::from_str(
+            &mobile.replay_chapter_proof_json(r#"{"chapterId":"chapter"}"#).unwrap()
+        ).unwrap();
+        assert_eq!(opened, latest);
 
         transfer_partition(&current, receiver.path(), sender.path());
         for index in 0..=4 {
