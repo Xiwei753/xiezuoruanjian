@@ -1285,6 +1285,66 @@ static napi_value Napi_nativeGlobalSearchPage(napi_env env, napi_callback_info i
     return NapiCoreAsyncSubmitJson(env, "nativeGlobalSearchPage", pack, NapiCall_nativeGlobalSearchPage, NapiCoreDeletePack<NapiPack_nativeGlobalSearchPage>);
 }
 
+// nativeHandwritingFontAvailable ← writer_core_handwriting_font_available_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeHandwritingFontAvailable {
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+};
+}  // namespace
+static char* NapiCall_nativeHandwritingFontAvailable(void* pack) {
+    auto* args = static_cast<NapiPack_nativeHandwritingFontAvailable*>(pack);
+    return writer_core_handwriting_font_available_json(args->arg0.get(), args->arg1.get());
+}
+static napi_value Napi_nativeHandwritingFontAvailable(napi_env env, napi_callback_info info) {
+    napi_value argv[2] = {nullptr};
+    size_t argc = 2;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeHandwritingFontAvailable();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_string(env, argv[1], pack->arg1.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeHandwritingFontAvailable", pack, NapiCall_nativeHandwritingFontAvailable, NapiCoreDeletePack<NapiPack_nativeHandwritingFontAvailable>);
+}
+
+// nativeHandwritingReveal ← writer_core_handwriting_reveal_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeHandwritingReveal {
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+    uint32_t arg2;
+};
+}  // namespace
+static char* NapiCall_nativeHandwritingReveal(void* pack) {
+    auto* args = static_cast<NapiPack_nativeHandwritingReveal*>(pack);
+    return writer_core_handwriting_reveal_json(args->arg0.get(), args->arg1.get(), args->arg2);
+}
+static napi_value Napi_nativeHandwritingReveal(napi_env env, napi_callback_info info) {
+    napi_value argv[3] = {nullptr};
+    size_t argc = 3;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeHandwritingReveal();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_string(env, argv[1], pack->arg1.out())
+        || !napi_arg_get_u32(env, argv[2], &pack->arg2)) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeHandwritingReveal", pack, NapiCall_nativeHandwritingReveal, NapiCoreDeletePack<NapiPack_nativeHandwritingReveal>);
+}
+
 // nativeListAllSyncConflicts ← writer_core_list_all_sync_conflicts（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
 namespace {
 struct NapiPack_nativeListAllSyncConflicts {

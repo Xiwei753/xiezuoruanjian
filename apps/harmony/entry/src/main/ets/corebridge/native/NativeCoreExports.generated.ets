@@ -97,6 +97,8 @@ export interface NativeCoreExports {
   nativeGetWritingStatsHeatmap(year: number): Promise<string>
   nativeGetWritingStatsSummary(startDate: string | null, endDate: string | null): string
   nativeGlobalSearchPage(query: string | null, scope: string | null, limit: number, cursor: string | null, contextJson: string | null): Promise<string>
+  nativeHandwritingFontAvailable(path: string | null, family: string | null): Promise<string>
+  nativeHandwritingReveal(path: string | null, family: string | null, scalar: number): Promise<string>
   nativeInit(appDataRoot: string | null, filesDir: string | null, cacheDir: string | null, deviceId: string | null, appVersion: string | null, locale: string | null, timezone: string | null, isConnected: number, isMetered: number): number
   nativeInitDiagnostics(logDir: string | null, appDataRoot: string | null, deviceId: string | null, appVersion: string | null, buildKey: string | null, locale: string | null, timezone: string | null): number
   nativeIsAiAvailable(): number

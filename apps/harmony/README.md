@@ -2,7 +2,7 @@
 
 正文回放由 Core 提供章节时间线；切换步骤时不把当前来源设备传回查询。设备名随步骤显示，仅导出本步记录时选择其证明链。
 
-素笺的 HarmonyOS 原生 ArkTS 客户端，经 Native Bridge 接入 Rust Core。工具链目录名不代表支持 OpenHarmony；应用安装基线和目标 SDK 见 [构建配置模板](build-profile.template.json5)。
+素笺的 HarmonyOS 原生 ArkTS 客户端，经 Native Bridge 接入 Rust Core。API 26+ 的动态手写字体沿用原生编辑器，见[正文字体](entry/src/main/ets/feature/editor/README.md#本地正文字体1080)。工具链目录名不代表支持 OpenHarmony；应用安装基线和目标 SDK 见 [构建配置模板](build-profile.template.json5)。
 
 同步等待自动重试时使用 Core 的提示键，保留上次实际同步结果；手动同步仍可尝试。
 

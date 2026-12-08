@@ -17,6 +17,6 @@
 
 设置的「正文字体文件」在 API 23+ 提供 TTF 导入。文件经系统选择器授权后进入应用私有目录，通过 ArkGraphics2D 校验并注册；旧字体只在新字体注册成功后才被替换。字体选择与字体文件留在当前设备。窄屏和宽屏使用同一设置行；写作页将字体用于属性字符串和原生键入样式，缺字使用系统字体。
 
-带 `SJHW` 表的 TTF 可按常规字体显示，当前鸿蒙端不播放笔迹。ArkUI 的 `LayoutManager.getRectsForRange` 和 `getLineMetrics` 能读几何，但 [RichEditorStyledStringController](https://developer.huawei.com/consumer/en/doc/harmonyos-references/ts-basic-components-richeditor/) 没有公开的局部颜色/绘制更新接口；`onContentChanged` 报告编辑范围，不能提交只影响绘制的更新。普通 `RichEditorController.updateSpanStyle` 属于另一种模式。`setStyledString` 会替换并全量重排正文，超出视口时滚到末尾；即使只调用一次也不能保证正在输入时的选区、滚动和 IME 状态；上游实现会结束预输入、重置选区，并把整段替换送进撤销记录。上游 [实现](https://github.com/openharmony/arkui_ace_engine/blob/master/frameworks/core/components_ng/pattern/rich_editor/rich_editor_styled_string_controller.cpp) 的 `getStyledString` 返回副本，will-change 的替换值也只是副本，不能借 `replaceStyle` 改变已绘制字形。逐笔播放须先有经过真机验证的局部抑制/恢复能力，不能叠画到已经存在的静态正文上。
+带 `SJHW` 表的 TTF 在 API 26+ 播放已上屏字形的笔迹。Core 通过异步 Native Bridge 读取当前字体的笔顺帧，编辑器只对可独立裁切的原生字形暂时应用 [PathShape](https://developer.huawei.com/consumer/en/doc/harmonyos-references/js-apis-arkui-shape/)；190 ms 后移除裁切，显示系统原有字形。通过 [排版查询](https://developer.huawei.com/consumer/en/doc/doccenter-references/api/ts-text-common) 取得同一字形的 UTF-16 范围、绘制框与排版基线。输入法预编辑、粘贴、无笔迹和混合字形继续静态显示；失焦、切章、触摸与新输入会结束旧播放。不调用 `setStyledString` 绘制笔迹，不改动正文、回放记录或输入法结算。
 
-实机复测：导入素笺手作输出的动态样本，在新建临时章输入样本支持的「0」「1」并加入缺字、换行和长段落；核对静态字形、系统回退、切换/重启后字体，以及无文本或选区被更改。重新选择损坏文件时应保留之前字体。
+实机验收：导入素笺手作动态样本，在临时章内分别用直输、输入法提交及粘贴录制「0」「1」。检查只有上屏输入逐笔出现，邻字、行距、光标与滚动不变；再验证换章、选区替换、撤销、缺字、换行和中英混排。切回系统字体或换普通 TTF 后应全程静态。宿主机联调使用同一个 TTF 的 Rust 桥接输出，但不能代替真机验收。

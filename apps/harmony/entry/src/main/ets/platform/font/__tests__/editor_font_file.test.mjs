@@ -37,6 +37,13 @@ function fixture() {
         throw Error('rejected by checked font loader')
       }
     },
+    NativeCoreModule: class {
+      getNativeModule() {
+        return { async nativeHandwritingFontAvailable(path) {
+          return JSON.stringify({ success: true, data: files.get(path) === 'dynamic.ttf' })
+        } }
+      }
+    },
     AppStorage: { setOrCreate: (key, family) => storage.set(key, family) }
   })
   return { EditorFontFile, context, files, storage,
@@ -78,4 +85,18 @@ test('register the saved file once per process and do not call unsupported API',
   assert.equal(fresh.EditorFontFile.initialize(fresh.context), first)
   await first
   assert.match(fresh.storage.get('bodyEditorFontFamily'), /^SujianBodyCustom/)
+})
+
+test('only the current checked dynamic font exposes a reveal source', async () => {
+  const f = fixture()
+  const key = 'bodyEditorFontFamily'
+  f.pick(['dynamic.ttf'])
+  await f.EditorFontFile.importFont(f.context)
+  await new Promise(setImmediate)
+  const dynamicFamily = f.storage.get(key)
+  assert.equal(f.EditorFontFile.sourceForFamily(dynamicFamily), '/sandbox/body-editor-font.ttf')
+  f.pick(['static.ttf'])
+  await f.EditorFontFile.importFont(f.context)
+  assert.equal(f.EditorFontFile.sourceForFamily(dynamicFamily), '')
+  assert.equal(f.EditorFontFile.sourceForFamily(f.storage.get(key)), '')
 })

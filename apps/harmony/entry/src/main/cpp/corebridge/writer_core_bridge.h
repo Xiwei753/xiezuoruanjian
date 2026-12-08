@@ -331,6 +331,21 @@ char* writer_core_editor_session_undo(uint64_t session_id, uint64_t expected_rev
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_editor_session_update_composition(uint64_t session_id, uint64_t composition_session_id, uint64_t composition_generation, const char* new_preedit_text, uint32_t new_preedit_cursor_offset, uint64_t expected_revision);
 
+// ── core/writer_core/src/ffi/handwriting_ops.rs ──
+// Check whether a registered sandbox font has a playable SJHW table.
+//
+// Safety:
+// Non-null pointers point to live NUL-terminated UTF-8 strings for this call.
+// The caller frees the result using `writer_core_free_string`.
+char* writer_core_handwriting_font_available_json(const char* path, const char* family);
+// Read a single glyph's sampled SJHW reveal, or null for native static rendering.
+// Called from the Node-API worker pool; it does not depend on an editor session.
+//
+// Safety:
+// Non-null pointers point to live NUL-terminated UTF-8 strings for this call.
+// The caller frees the result using `writer_core_free_string`.
+char* writer_core_handwriting_reveal_json(const char* path, const char* family, uint32_t scalar);
+
 // ── core/writer_core/src/ffi/mod.rs ──
 // Safety:
 // `text` must be a valid null-terminated UTF-8 C string.

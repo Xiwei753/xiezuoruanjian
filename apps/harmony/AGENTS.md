@@ -56,4 +56,4 @@
 
 正文回放展示当前事件的来源设备。初始化读取已授权的系统设备名称，无授权时用公开产品名，不为了显示名称弹出权限申请。
 
-正文字体文件由设置页导入并留在本设备；导入 `SJHW` 字体目前按静态 TTF 排版。正文输入期间不要用 `setStyledString` 实现局部笔迹绘制，当前约束与复测步骤见 [编辑器文档](entry/src/main/ets/feature/editor/README.md#本地正文字体1080)。
+正文字体文件由设置页导入并留在本设备；API 26+ 的 `SJHW` 逐笔播放只裁切当前字形，不重写 Native RichEditor 正文；实机复测步骤见 [编辑器文档](entry/src/main/ets/feature/editor/README.md#本地正文字体1080)。

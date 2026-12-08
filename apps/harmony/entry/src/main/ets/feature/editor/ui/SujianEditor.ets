@@ -15,10 +15,11 @@
 //     不再用全量替换画一条装饰线。
 // 系统组件自行处理纵向滚动、长按选区、拖拽选择、手柄、粘贴、系统 IME 与无障碍。
 
-import { NativeRichEditorBridge, NativeEditorStateEvent } from '../input/NativeRichEditorBridge'
+import { CommittedInk, NativeRichEditorBridge, NativeEditorStateEvent } from '../input/NativeRichEditorBridge'
 import { EditorSessionCoordinator } from '../session/EditorSessionCoordinator'
 import { TextOffsetMapper } from '../input/TextOffsetMapper'
 import { EditorViewportState } from '../render/EditorViewportState'
+import { getHandwritingRanges, GlyphRange, handwritingClip } from '../render/HandwritingReveal'
 import {
   StyledParagraphIndentOptions,
   buildParagraphIndentStyles,
@@ -26,7 +27,7 @@ import {
   resolveTextIndentVp
 } from '../input/StyledParagraphIndent'
 import { PlatformApiResolver } from '../../../platform/version/PlatformApiResolver'
-import { FrameCallback, LengthMetrics } from '@kit.ArkUI'
+import { FrameCallback, LengthMetrics, PathShape } from '@kit.ArkUI'
 import { SmoothCaretOverlay, SmoothCaretVisual } from './SmoothCaretOverlay'
 import {
   EditorRuntimeSnapshotStore,
@@ -217,6 +218,12 @@ export struct SujianEditor {
   private editorReady: boolean = false
   private editorFocused: boolean = false
   private nativeEditing: boolean = false
+  @State private inkClip: PathShape | undefined = undefined
+  private inkGeneration: number = 0
+  private inkFrame: EditorCaretFrameCallback = new EditorCaretFrameCallback()
+  private inkStarted: number = 0
+  private inkFramePosted: boolean = false
+  private inkRanges: GlyphRange[] = []
   private editorWidthVp: number = 0
   private editorHeightVp: number = 0
   private punctuationModifier: RichEditorPunctuationModifier = new RichEditorPunctuationModifier()
@@ -252,6 +259,7 @@ export struct SujianEditor {
   private lineTopPrefixLineCount: number = -1
 
   aboutToAppear(): void {
+    this.inkFrame.setAction((): void => this.drawInkFrame())
     this.caretFrameCallback.setAction((): void => {
       this.onCaretFrame()
     })
@@ -261,6 +269,9 @@ export struct SujianEditor {
   }
 
   aboutToDisappear(): void {
+    this.clearInk()
+    this.inkFrame.setAction(null)
+    this.inkFramePosted = false
     // 卸载时清掉帧合并/动画状态，避免旧页面回调继续驱动视觉层。
     this.caretFrameCallback.setAction(null)
     this.caretRefreshPosted = false
@@ -332,6 +343,7 @@ export struct SujianEditor {
 
   // 字号/行距变化：全局排版设置，允许一次全量发布，随后恢复选区/光标可视位置。
   private onFormatChanged(): void {
+    this.clearInk()
     if (this.fontFamily.length > 0) {
       this.updateNativeTypingFont()
     }
@@ -339,6 +351,7 @@ export struct SujianEditor {
   }
 
   private onFontFamilyChanged(): void {
+    this.clearInk()
     this.updateNativeTypingFont()
     this.publishStyledDocument('format')
   }
@@ -357,6 +370,7 @@ export struct SujianEditor {
 
   // 首行缩进设置变化：全局排版设置，允许一次全量发布。
   private onIndentSettingsChanged(): void {
+    this.clearInk()
     this.publishStyledDocument('indent')
   }
 
@@ -574,6 +588,12 @@ export struct SujianEditor {
   private handleNativeEditorState(event: NativeEditorStateEvent): void {
     if (!this.editorReady) {
       return
+    }
+    if (event.kind === 'initial-load' || event.kind === 'sync-from-core') {
+      this.clearInk()
+    }
+    if (event.ink !== null && this.fontFamily.length > 0) {
+      void this.playInk(event.ink)
     }
     if (event.becameNonEmpty) {
       this.scheduleDeferredStylePublish('first-content')
@@ -1317,6 +1337,61 @@ export struct SujianEditor {
     }
   }
 
+  private clearInk(): void {
+    this.inkGeneration++
+    this.inkClip = undefined
+    this.inkStarted = 0
+    this.inkRanges = []
+  }
+
+  private async playInk(ink: CommittedInk): Promise<void> {
+    const family = this.fontFamily
+    const token = this.inkGeneration
+    const requestedAt = Date.now()
+    try {
+      const ranges = await getHandwritingRanges(family, ink)
+      if (token !== this.inkGeneration || ranges.length === 0 || this.fontFamily !== family ||
+          !this.editorFocused || Date.now() - requestedAt > 120) {
+        return
+      }
+      this.inkRanges = ranges
+      this.scheduleInkFrame()
+    } catch (_) {
+      // The text has already been applied natively. Fonts without playable ink
+      // or a missing frame callback simply keep the native result.
+    }
+  }
+
+  private scheduleInkFrame(): void {
+    if (!this.inkFramePosted) {
+      this.getUIContext().postFrameCallback(this.inkFrame)
+      this.inkFramePosted = true
+    }
+  }
+
+  private drawInkFrame(): void {
+    this.inkFramePosted = false
+    if (this.inkRanges.length === 0) {
+      return
+    }
+    try {
+      if (this.inkStarted === 0) {
+        this.inkStarted = Date.now()
+      }
+      const context = this.getUIContext()
+      const layout = this.richEditorController.getLayoutManager()
+      this.inkClip = layout === undefined ? undefined : handwritingClip(layout, this.inkRanges, this.fontFamily,
+        context.vp2px(this.editorWidthVp), context.vp2px(this.editorHeightVp), Date.now() - this.inkStarted)
+      if (this.inkClip !== undefined) {
+        this.scheduleInkFrame()
+        return
+      }
+    } catch (_) {
+      // Geometry may disappear while the native editor is being detached.
+    }
+    this.clearInk()
+  }
+
   build() {
     Stack() {
       RichEditor({ controller: this.richEditorController })
@@ -1325,6 +1400,7 @@ export struct SujianEditor {
         .padding(0)
         .attributeModifier(this.punctuationModifier)
         .barState(BarState.Auto)
+        .clipShape(this.inkClip)
         // 自绘光标可见时隐藏原生光标，避免出现两个光标；其余情况恢复原生颜色。
         .caretColor(this.caretVisual.visible ? Color.Transparent : this.caretColor)
         .onReady(() => {
@@ -1339,8 +1415,12 @@ export struct SujianEditor {
             // 属性字符串模式不支持组件级 onWillChange/onDidChange/aboutToIMEInput/onDidIMEInput；
             // 用户编辑统一由 controller.onContentChanged 提供。
             this.richEditorController.onContentChanged({
-              onWillChange: (value: StyledStringChangeValue): boolean =>
-                this.richEditorBridge !== null ? this.richEditorBridge.onContentWillChange(value) : true,
+              onWillChange: (value: StyledStringChangeValue): boolean => {
+                if (this.fontFamily.length > 0) {
+                  this.clearInk()
+                }
+                return this.richEditorBridge !== null ? this.richEditorBridge.onContentWillChange(value) : true
+              },
               onDidChange: (rangeBefore: TextRange, rangeAfter: TextRange): void => {
                 if (this.richEditorBridge !== null) {
                   this.richEditorBridge.onContentDidChange(rangeBefore, rangeAfter)
@@ -1364,6 +1444,9 @@ export struct SujianEditor {
           if (this.richEditorBridge) {
             const start: number = value.start ?? 0
             const end: number = value.end ?? start
+            if (start !== end) {
+              this.clearInk()
+            }
             this.richEditorBridge.onSelectionChange(start, end)
           }
           this.scheduleCaretGeometryRefresh(false)
@@ -1379,6 +1462,9 @@ export struct SujianEditor {
         .enablePreviewText(true)
         .onEditingChange((isEditing: boolean) => {
           this.nativeEditing = isEditing
+          if (!isEditing) {
+            this.clearInk()
+          }
           // Issue #1063 复审评论第 2 条：失焦/取消这类没有正文变化的事件也要驱动桥接状态机
           // （只重新读取 preview 与三方事实，不 force 提交候选文本）。
           if (this.richEditorBridge !== null) {
@@ -1388,6 +1474,7 @@ export struct SujianEditor {
           this.scheduleRuntimeSnapshot()
         })
         .onAreaChange((_oldArea: Area, newArea: Area): void => {
+          this.clearInk()
           this.editorWidthVp = Number(newArea.width)
           this.editorHeightVp = Number(newArea.height)
           this.scheduleCaretGeometryRefresh(true)
@@ -1399,11 +1486,15 @@ export struct SujianEditor {
         .onGestureRecognizerJudgeBegin((_event: BaseGestureEvent, recognizer: GestureRecognizer): GestureJudgeResult => {
           // 只旁听系统的滑动识别；原始 Move 也可能只是点按时的抖动。
           if (recognizer.isBuiltIn() && recognizer.getType() === GestureControl.GestureType.PAN_GESTURE) {
+            this.clearInk()
             this.startScrollCaretTracking()
           }
           return GestureJudgeResult.CONTINUE
         })
         .onTouch((event: TouchEvent): void => {
+          if (event.type === TouchType.Down) {
+            this.clearInk()
+          }
           this.onEditorTouch(event)
         })
         .onClick((event: ClickEvent) => {
@@ -1419,6 +1510,7 @@ export struct SujianEditor {
         .onBlur(() => {
           hilog.info(EDITOR_LOG_DOMAIN, EDITOR_LOG_TAG, 'RichEditor focus lost')
           this.editorFocused = false
+          this.clearInk()
           this.caretRefreshJump = false
           this.stopScrollCaretTracking()
           this.hideSmoothCaret()

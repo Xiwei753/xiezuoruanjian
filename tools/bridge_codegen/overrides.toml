@@ -392,3 +392,11 @@ params = [
   { name = "expectedSize", ty = "number" },
   { name = "expectedSha256", ty = "string" },
 ]
+
+[[functions]]
+rust = "writer_core_handwriting_reveal_json"
+async = true
+
+[[functions]]
+rust = "writer_core_handwriting_font_available_json"
+async = true

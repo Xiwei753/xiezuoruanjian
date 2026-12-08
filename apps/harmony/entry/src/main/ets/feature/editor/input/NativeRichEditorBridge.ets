@@ -106,11 +106,18 @@ const BRIDGE_VIEWPORT_RESTORE_RETRY_MS = 50
 // paragraphsChanged 只在段落结构真正变化时置 true；newParagraphStarts 给出本次
 // 插入文本中新段落的 UTF-16 起点，组件用它核验新段落是否继承了全文段落样式。
 // 纯选区/光标变化不会触发全文重新排版。
+// Render-only notification. Never serialized or added to the operation log.
+export interface CommittedInk {
+  start: number
+  text: string
+}
+
 export interface NativeEditorStateEvent {
   kind: string
   paragraphsChanged: boolean
   newParagraphStarts: number[]
   becameNonEmpty: boolean
+  ink: CommittedInk | null
 }
 
 export type NativeEditorStateListener = (event: NativeEditorStateEvent) => void
@@ -1876,8 +1883,8 @@ export class NativeRichEditorBridge {
         return
       }
       // 预编辑结束：从预编辑基线到当前镜像提交一笔 TypingCommit，不提交中间态。
-      this.commitImeCompositionFromBaseline('ime-commit')
-      this.notifyStateListener('ime-commit', paragraphsChanged)
+      const ink = this.commitImeCompositionFromBaseline('ime-commit')
+      this.notifyStateListener('ime-commit', paragraphsChanged, [], false, !factError ? ink : null)
       return
     }
 
@@ -1946,8 +1953,10 @@ export class NativeRichEditorBridge {
       cause: cause
     }
     this.enqueuePendingEdit(pendingEdit)
+    const ink: CommittedInk | null = cause === EditorTransactionCause.Typing && !factError &&
+      insertedText.length > 0 ? { start: startUtf16, text: insertedText } : null
     this.notifyStateListener('native-change', paragraphsChanged,
-      change.newParagraphStarts, becameNonEmpty)
+      change.newParagraphStarts, becameNonEmpty, ink)
   }
 
   // previewText 读取：null 表示读取失败/接口不可用（unknown），绝不能当成 0。
@@ -1976,9 +1985,9 @@ export class NativeRichEditorBridge {
     return length > 0 ? 'present' : 'empty'
   }
 
-  private commitImeCompositionFromBaseline(kind: string): void {
+  private commitImeCompositionFromBaseline(kind: string): CommittedInk | null {
     if (!this.imeComposing) {
-      return
+      return null
     }
     const baselineText: string = this.imeComposingStartText
     const baselineNewlines: number = this.imeComposingStartNewlineCount
@@ -2009,7 +2018,7 @@ export class NativeRichEditorBridge {
       })
       // 预编辑取消/空提交：正文未变，不产生 Core 事务，只清除退出屏障的信号等待。
       this.notifyImeSettled('cancel', -1)
-      return
+      return null
     }
     const oldText: string = baselineText.substring(diff.start, diff.end)
     this.recordNativeOperation({
@@ -2048,6 +2057,7 @@ export class NativeRichEditorBridge {
     // 真实 commit 回调：把退出屏障绑定到这笔提交的队列序号；真正放行仍要等
     // Core 应用完成且 native/mirror/core 同 revision 一致。
     this.notifyImeSettled('commit', pendingEdit.queueSequence)
+    return diff.replacement.length > 0 ? { start: diff.start, text: diff.replacement } : null
   }
 
   // RichEditor onSelectionChange 回调：用 latest-wins 合并上报，防抖 30ms。
@@ -2616,7 +2626,7 @@ export class NativeRichEditorBridge {
   }
 
   private notifyStateListener(kind: string, paragraphsChanged: boolean,
-    newParagraphStarts: number[] = [], becameNonEmpty: boolean = false): void {
+    newParagraphStarts: number[] = [], becameNonEmpty: boolean = false, ink: CommittedInk | null = null): void {
     if (this.stateListener === null) {
       return
     }
@@ -2625,7 +2635,8 @@ export class NativeRichEditorBridge {
         kind: kind,
         paragraphsChanged: paragraphsChanged,
         newParagraphStarts: newParagraphStarts,
-        becameNonEmpty: becameNonEmpty
+        becameNonEmpty: becameNonEmpty,
+        ink: ink
       })
     } catch (e) {
       hilog.error(BRIDGE_LOG_DOMAIN, BRIDGE_LOG_TAG, `state listener error: ${JSON.stringify(e)}`)
