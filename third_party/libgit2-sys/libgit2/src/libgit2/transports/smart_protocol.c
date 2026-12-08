@@ -231,10 +231,11 @@ int git_smart__detect_caps(
 			ptr += strlen(GIT_CAP_OBJECT_FORMAT);
 
 			start = ptr;
-			ptr = strchr(ptr, ' ');
+			ptr += strcspn(ptr, " ");
 
 			if ((caps->object_format = git__strndup(start, (ptr - start))) == NULL)
 				return -1;
+			caps->common = 1;
 			continue;
 		}
 
@@ -242,7 +243,7 @@ int git_smart__detect_caps(
 			ptr += strlen(GIT_CAP_AGENT);
 
 			start = ptr;
-			ptr = strchr(ptr, ' ');
+			ptr += strcspn(ptr, " ");
 
 			if ((caps->agent = git__strndup(start, (ptr - start))) == NULL)
 				return -1;
@@ -799,6 +800,12 @@ static int gen_pktline(git_str *buf, git_push *push)
 	size_t i, len;
 	char old_id[GIT_OID_MAX_HEXSIZE + 1], new_id[GIT_OID_MAX_HEXSIZE + 1];
 	size_t old_id_len, new_id_len;
+	const char *object_format_cap = "";
+
+#ifdef GIT_EXPERIMENTAL_SHA256
+	if (push->repo->oid_type == GIT_OID_SHA256)
+		object_format_cap = " " GIT_CAP_OBJECT_FORMAT "sha256";
+#endif
 
 	git_vector_foreach(&push->specs, i, spec) {
 		len = strlen(spec->refspec.dst) + 7;
@@ -814,6 +821,7 @@ static int gen_pktline(git_str *buf, git_push *push)
 				len += strlen(GIT_CAP_PUSH_OPTIONS) + 1;
 
 			len += strlen(GIT_CAP_SIDE_BAND_64K) + 1;
+			len += strlen(object_format_cap);
 		}
 
 		old_id_len = git_oid_hexsize(git_oid_type(&spec->roid));
@@ -845,6 +853,7 @@ static int gen_pktline(git_str *buf, git_push *push)
 			}
 			git_str_putc(buf, ' ');
 			git_str_printf(buf, GIT_CAP_SIDE_BAND_64K);
+			git_str_puts(buf, object_format_cap);
 		}
 
 		git_str_putc(buf, '\n');
@@ -1191,6 +1200,17 @@ int git_smart__push(git_transport *transport, git_push *push)
 	int error = 0, need_pack = 0;
 	push_spec *spec;
 	unsigned int i;
+#ifdef GIT_EXPERIMENTAL_SHA256
+	git_oid_t remote_oid_type;
+
+	if ((error = git_remote_oid_type(&remote_oid_type, push->remote)) < 0)
+		return error;
+
+	if (remote_oid_type != push->repo->oid_type) {
+		git_error_set(GIT_ERROR_INVALID, "remote object format does not match local repository");
+		return -1;
+	}
+#endif
 
 	packbuilder_payload.pb = push->pb;
 

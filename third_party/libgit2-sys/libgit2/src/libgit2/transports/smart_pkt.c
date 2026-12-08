@@ -731,6 +731,12 @@ static int buffer_want_with_caps(
 	if (caps->shallow)
 		git_str_puts(&str, GIT_CAP_SHALLOW " ");
 
+#ifdef GIT_EXPERIMENTAL_SHA256
+	/* Smart Git defaults to SHA-1 if the client doesn't echo this capability. */
+	if (oid_type == GIT_OID_SHA256)
+		git_str_puts(&str, GIT_CAP_OBJECT_FORMAT "sha256 ");
+#endif
+
 	if (git_str_oom(&str))
 		return -1;
 
