@@ -89,6 +89,8 @@ static const napi_property_descriptor kNapiCoreDescriptors[] = {
     {"nativeGetWritingStatsHeatmap", nullptr, Napi_nativeGetWritingStatsHeatmap, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeGetWritingStatsSummary", nullptr, Napi_nativeGetWritingStatsSummary, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeGlobalSearchPage", nullptr, Napi_nativeGlobalSearchPage, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeHandwritingFontAvailable", nullptr, Napi_nativeHandwritingFontAvailable, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeHandwritingReveal", nullptr, Napi_nativeHandwritingReveal, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeInit", nullptr, NativeInit, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeInitDiagnostics", nullptr, NativeInitDiagnostics, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeIsAiAvailable", nullptr, NativeIsAiAvailable, nullptr, nullptr, nullptr, napi_default, nullptr},

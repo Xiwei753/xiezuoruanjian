@@ -33,3 +33,48 @@ fn reads_handcraft_generated_font() {
     }
     assert!(font.glyph('素').expect("valid lookup").is_none());
 }
+
+#[cfg(feature = "harmony-ffi")]
+#[test]
+#[ignore = "requires SUJIAN_SJHW_SAMPLE from the handcraft compiler"]
+fn harmony_reveal_bridge_reads_the_same_font() {
+    use std::ffi::{CStr, CString};
+    use writer_core::ffi::{
+        handwriting_ops::{
+            writer_core_handwriting_font_available_json, writer_core_handwriting_reveal_json,
+        },
+        writer_core_free_string,
+    };
+
+    let path = CString::new(std::env::var("SUJIAN_SJHW_SAMPLE").unwrap()).unwrap();
+    let family = CString::new("SujianTest").unwrap();
+    // SAFETY: both inputs remain live and the native return value is freed below.
+    unsafe {
+        let status = writer_core_handwriting_font_available_json(path.as_ptr(), family.as_ptr());
+        let value: serde_json::Value =
+            serde_json::from_slice(CStr::from_ptr(status).to_bytes()).unwrap();
+        writer_core_free_string(status);
+        assert_eq!(value["data"], true);
+    }
+    let load = |ch: char| -> serde_json::Value {
+        // SAFETY: pointers come from live CString values; the output is copied before freeing.
+        unsafe {
+            let ptr =
+                writer_core_handwriting_reveal_json(path.as_ptr(), family.as_ptr(), ch as u32);
+            let result = serde_json::from_slice(CStr::from_ptr(ptr).to_bytes()).unwrap();
+            writer_core_free_string(ptr);
+            result
+        }
+    };
+    for ch in ['0', '1'] {
+        let data = load(ch);
+        assert_eq!(data["success"], true);
+        let frames = data["data"]["frames"].as_array().unwrap();
+        assert_eq!(frames.len(), 12);
+        assert_ne!(frames[0], frames[11]);
+        if let Ok(out) = std::env::var("SUJIAN_SJHW_REVEAL_FIXTURE_DIR") {
+            std::fs::write(format!("{out}/{ch}.json"), data.to_string()).unwrap();
+        }
+    }
+    assert!(load('素')["data"].is_null());
+}
