@@ -41,6 +41,8 @@ Git HTTPS 复用路由读取的分支引用；本轮确认分支存在后，直�
 
 [router.rs](provider/router.rs) 优先标准 Git HTTPS（[git2 0.21.0](https://docs.rs/git2/0.21.0/git2/)）；对官方 github.com 的传输不可达，启用 github-api 的构建可重新规划并选 REST。认证、证书、权限、non-fast-forward 保留实际错误。一次轮次固定一种传输。GitHub 后端通过平台注入 HTTP 服务操作 blobs/tree/commit/ref；Git HTTPS 在自己的缓存仓库操作。远端格式由 Git 协议或 GitHub 仓库元数据确认，缓存、读写及批次去重都按该格式使用完整 SHA-1/SHA-256 对象 ID；内容 MD5、章节摘要及本地历史格式独立不变。同一目标的版本前置条件和错误分类在 [provider](provider/mod.rs) 统一，新增传输沿用该接口与取消机制。[GitHub Git Database API](https://docs.github.com/en/rest/git) · [引用更新](https://docs.github.com/en/rest/git/refs)
 
+Git HTTPS 会在首次推送前协商仓库格式，空库也适用。GitHub REST 若没有格式查询接口，只有确认仓库本身可访问时才继续：直接沿用服务返回的对象 ID，并跳过依赖对象格式的批次去重。无需迁移已有 SHA-1 仓库。
+
 ## 已确认版本与冲突选择
 
 附近设备同步使用 [peer.rs](peer.rs) 的独立共同基线 `app-meta/peer/agreements.local.json`。鸿蒙传入已完成传输校验的对象，Core 在工作区锁内重读 live、按 Peer 基线比较版本，再提交文件和旧版对象清单，或把远端快照写入 `app-meta/peer/`。冲突列表以 `peer_app` / `peer_project` 标识来源；用户选择只处理 Peer 冲突，采用远端前核对本地哈希，章节正文走版本化提交，删除走章节删除或回收站。ACK 后才确认 Peer 基线，不读写 Git 的 `known_files`。旧鸿蒙误写进 Git 冲突文件的 Peer 记录在首次读取列表时迁移，迁移失败则返回错误并保留原记录。星图稳定 ID 合并候选由鸿蒙计算，Core 校验候选依赖的 Peer 基线和本地哈希后才落盘。
