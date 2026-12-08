@@ -396,7 +396,7 @@ fn repository_identity(config: &crate::sync::SyncConfig) -> Option<String> {
 /// 仅当配置指向官方 `github.com` HTTPS 仓库、且本轮尚未判定 Git 不可达时成立。
 /// 认证/权限/证书/non-fast-forward 不会走到 `RetryableNetwork`，因此不会被重试。
 fn full_sync_has_network_failure(result: &FullSyncResultDto) -> bool {
-    result.error_category.as_deref() == Some("network")
+    matches!(result.error_category.as_deref(), Some("network" | "remote_publish_network"))
         || result
             .targets
             .iter()
@@ -409,7 +409,10 @@ fn full_sync_has_network_failure(result: &FullSyncResultDto) -> bool {
 /// 必须重新执行整轮同步（新 provider、新远端快照、重新 LWW），不能在
 /// generation 层重放旧 mutations。
 fn full_sync_has_precondition_failure(result: &FullSyncResultDto) -> bool {
-    result.error_category.as_deref() == Some("precondition_failed")
+    matches!(
+        result.error_category.as_deref(),
+        Some("precondition_failed" | "remote_precondition_failed")
+    )
         || result
             .targets
             .iter()
@@ -428,6 +431,54 @@ fn should_retry_full_sync_via_github_api(config: &crate::sync::SyncConfig) -> bo
         Some(ProviderConfig::GitHub(github)) => router::is_github_https_remote(&github.remote_url),
         _ => false,
     }
+}
+
+fn remote_publish_category(error: &crate::sync::provider::ProviderError) -> &'static str {
+    use crate::sync::provider::ProviderError;
+    match error {
+        ProviderError::Network { .. } => "remote_publish_network",
+        ProviderError::PreconditionFailed { .. } => "remote_precondition_failed",
+        ProviderError::RateLimited { .. } => "remote_rate_limited",
+        ProviderError::AuthFailed { .. } | ProviderError::PermissionDenied { .. } => "remote_auth_failed",
+        _ => "remote_publish_failed",
+    }
+}
+
+fn carry_committed_sync_changes(previous: FullSyncResultDto, next: &mut FullSyncResultDto) {
+    next.local_content_changed |= previous.local_content_changed;
+    next.total_downloaded = next.total_downloaded.saturating_add(previous.total_downloaded);
+    next.total_overwritten = next.total_overwritten.saturating_add(previous.total_overwritten);
+    next.total_local_deletes = next.total_local_deletes.saturating_add(previous.total_local_deletes);
+    let mut changes = previous.chapter_changes;
+    for receipt in std::mem::take(&mut next.chapter_changes) {
+        if let Some(first) = changes.iter_mut().find(|first| {
+            first.project_id == receipt.project_id
+                && first.volume_id == receipt.volume_id
+                && first.chapter_id == receipt.chapter_id
+        }) {
+            first.after = receipt.after;
+            first.content_changed |= receipt.content_changed;
+            first.deleted = receipt.deleted;
+        } else {
+            changes.push(receipt);
+        }
+    }
+    next.chapter_changes = changes;
+}
+
+fn finish_replanned_sync(
+    previous: ApiResult<FullSyncResultDto>,
+    mut next: ApiResult<FullSyncResultDto>,
+) -> ApiResult<FullSyncResultDto> {
+    if let Ok(previous) = previous {
+        if let Ok(output) = &mut next {
+            carry_committed_sync_changes(previous, output);
+        } else if previous.local_content_changed || !previous.chapter_changes.is_empty() {
+            // 重试在返回 DTO 之前失败时，原轮已经落盘的变更仍须交给平台协调。
+            return Ok(previous);
+        }
+    }
+    next
 }
 
 impl WriterCoreApi {
@@ -1078,7 +1129,12 @@ impl WriterCoreApi {
             // Issue #990：GitHub 仓库在传输中途才暴露网络不可达时，不能沿用
             // 旧的前置条件和半途结果。标记 Git 不可达后从 Prepare 阶段重新
             // 开始完整同步，由 router 改走 api.github.com。每轮最多一次。
-            let retry_via_api = !retried_via_github_api
+            let cancelled = cancellation_token
+                .as_ref()
+                .is_some_and(SyncCancellationToken::is_cancelled);
+            let retry_via_api = cfg!(feature = "github-api")
+                && !retried_via_github_api
+                && !cancelled
                 && match &result {
                     Err(error) => writer_error_is_retryable_network(error),
                     Ok(output) => full_sync_has_network_failure(output),
@@ -1087,24 +1143,22 @@ impl WriterCoreApi {
             if retry_via_api {
                 crate::sync::provider::router::mark_git_unreachable();
                 retried_via_github_api = true;
-                result = self.perform_full_sync_once(
+                let next = self.perform_full_sync_once(
                     (config.clone(), &secrets),
-                    force_sync,
+                    true, // 同一轮的重规划，不受上一次尝试刚写下的退避限制。
                     run_mode,
                     cancellation_token.clone(),
                     progress_sink.clone(),
                     target_progress,
                     &operation_id,
                 );
+                result = finish_replanned_sync(result, next);
                 continue;
             }
 
             // 远端 HEAD 在规划后变化：旧 batch 即使重试也不能提交。重新执行
             // 整轮 Prepare → 固定新 HEAD → 对象比较 → 新 batch，每轮使用新
             // provider 和新远端快照；不能重放旧决议。
-            let cancelled = cancellation_token
-                .as_ref()
-                .is_some_and(SyncCancellationToken::is_cancelled);
             let retry_after_precondition = !replanned_after_precondition
                 && !cancelled
                 && match &result {
@@ -1117,15 +1171,16 @@ impl WriterCoreApi {
                     "[sync] perform_full_sync: remote precondition changed — replanning the full sync"
                 );
                 replanned_after_precondition = true;
-                result = self.perform_full_sync_once(
+                let next = self.perform_full_sync_once(
                     (config.clone(), &secrets),
-                    force_sync,
+                    true,
                     run_mode,
                     cancellation_token.clone(),
                     progress_sink.clone(),
                     target_progress,
                     &operation_id,
                 );
+                result = finish_replanned_sync(result, next);
                 continue;
             }
 
@@ -1397,6 +1452,25 @@ impl WriterCoreApi {
             let core = self.core_read();
             (core.app_data_root.clone(), core.sync_transport.clone())
         };
+        let repo_identity = repository_identity(&sync_config);
+        let checkpoint = crate::sync::full_sync_state::FullSyncCheckpoint::load(&app_data_root)
+            .ok()
+            .flatten();
+        // 自动轮询退避按当前仓库判定，还没到时间就不建连接，也不报同步成功。
+        if !force_sync {
+            if let Some(checkpoint) = checkpoint.as_ref().filter(|checkpoint| {
+                repo_identity.as_deref() == Some(checkpoint.repository_identity.as_str())
+                    && !checkpoint.auto_retry_allowed(chrono::Utc::now().timestamp())
+            }) {
+                log::info!(
+                    "[sync] auto sync skipped: retry backoff active until {} (failures={})",
+                    checkpoint.next_retry_at,
+                    checkpoint.consecutive_failures
+                );
+                provider_phase.finish("retry_backoff");
+                return Ok(Self::full_sync_backoff_result());
+            }
+        }
         let provider_result = crate::facade::WriterCore::create_sync_provider_unlocked(
             &app_data_root,
             sync_transport.as_ref(),
@@ -1450,10 +1524,6 @@ impl WriterCoreApi {
                 core.load_full_sync_state().ok().flatten(),
             )
         };
-        let repo_identity = repository_identity(&sync_config);
-        let checkpoint = crate::sync::full_sync_state::FullSyncCheckpoint::load(&app_data_root)
-            .ok()
-            .flatten();
         let previous_was_converged = previous_full_sync_state.as_ref().is_some_and(|state| {
             crate::sync::full_sync_state::FullSyncState::is_overall_success(&state.overall_status)
                 && state.failed_targets.is_empty()
@@ -1478,22 +1548,6 @@ impl WriterCoreApi {
                 diagnostic_operation_id,
             );
         };
-
-        // 失败退避只约束自动触发。手动/启动/交接/前台/网络恢复（force_sync）
-        // 不受退避窗口限制，否则用户手动重试会被上一次失败挡住。
-        if !force_sync {
-            if let Some(checkpoint) = checkpoint.as_ref() {
-                let now = chrono::Utc::now().timestamp();
-                if !checkpoint.auto_retry_allowed(now) {
-                    log::info!(
-                        "[sync] auto sync skipped: retry backoff active until {} (failures={})",
-                        checkpoint.next_retry_at,
-                        checkpoint.consecutive_failures
-                    );
-                    return make_noop_result();
-                }
-            }
-        }
 
         // A. 轻量远端探测：只读远端 refs。HEAD 与上次消费的提交一致且本地对象版本
         // 也一致时，本轮不 fetch、不建 plan、不 staging、不发布，直接结束。
@@ -2540,19 +2594,7 @@ impl WriterCoreApi {
                     // 明确的失败终态（复审 #2、#3）。
                     // 保留 provider 的真实失败类别：前置条件失败要按"远端已变、
                     // 需要重新拉取差异再推"处理，不能一律丢成通用网络失败。
-                    publish_error_category = Some(match &error {
-                        crate::sync::provider::ProviderError::PreconditionFailed { .. } => {
-                            "remote_precondition_failed".to_string()
-                        }
-                        crate::sync::provider::ProviderError::RateLimited { .. } => {
-                            "remote_rate_limited".to_string()
-                        }
-                        crate::sync::provider::ProviderError::AuthFailed { .. }
-                        | crate::sync::provider::ProviderError::PermissionDenied { .. } => {
-                            "remote_auth_failed".to_string()
-                        }
-                        _ => "remote_publish_failed".to_string(),
-                    });
+                    publish_error_category = Some(remote_publish_category(&error).to_string());
                     publish_error = Some(format!("remote_publish_failed: {error}"));
                 }
             }
@@ -2582,6 +2624,7 @@ impl WriterCoreApi {
             // 推送成功但确认没有落盘：明确回报未结算，已推送的事实由账本与
             // pending-acks 保留，下一轮重放后再确认（复审 #3）。
             Some(crate::facade::RoundPhaseFailure {
+                phase: "publish_ack",
                 category: "mutation_ack_unsettled".to_string(),
                 message: format!(
                     "remote publish succeeded but {publish_ack_unsettled} target(s) could not be confirmed locally"
@@ -2593,6 +2636,7 @@ impl WriterCoreApi {
                 .as_deref()
                 .unwrap_or("remote_publish_failed");
             Some(crate::facade::RoundPhaseFailure {
+                phase: "remote_publish",
                 category: category.to_string(),
                 message,
                 // 前置条件失败不是网络问题：不套 network_failed 文案。
@@ -2604,6 +2648,7 @@ impl WriterCoreApi {
             })
         } else if cancelled_after_commit {
             Some(crate::facade::RoundPhaseFailure {
+                phase: "cancelled",
                 category: "cancelled".to_string(),
                 message: "sync cancelled after local commit; remote publish skipped".to_string(),
                 message_key: None,
@@ -2945,6 +2990,15 @@ impl WriterCoreApi {
             message_key: None,
         }
         .into()
+    }
+
+    fn full_sync_backoff_result() -> FullSyncResultDto {
+        let mut result = Self::full_sync_noop_result();
+        result.overall_status = "recoverable_error".to_string();
+        result.error_category = Some("retry_backoff".to_string());
+        result.failure_stage = Some("retry_backoff".to_string());
+        result.message_key = Some("sync.result.retry_backoff".to_string());
+        result
     }
 
     /// 冲突解决：保留本地版本。
@@ -3525,6 +3579,119 @@ mod tests {
     use super::*;
     #[cfg(feature = "github-api")]
     use tempfile::tempdir;
+
+    #[test]
+    fn publish_timeout_uses_network_retry_but_permissions_do_not() {
+        use super::*;
+        use crate::sync::provider::ProviderError;
+        let mut result = WriterCoreApi::full_sync_noop_result();
+        result.error_category = Some(remote_publish_category(&ProviderError::Network {
+            reason: "fixture upload timeout".into(),
+        }).into());
+        assert!(full_sync_has_network_failure(&result));
+        assert!(!full_sync_has_precondition_failure(&result));
+        result.error_category = Some(remote_publish_category(&ProviderError::PermissionDenied {
+            reason: "fixture denied".into(),
+        }).into());
+        assert!(!full_sync_has_network_failure(&result));
+        result.error_category = Some(remote_publish_category(&ProviderError::PreconditionFailed {
+            path: "fixture".into(),
+            reason: "branch moved".into(),
+        }).into());
+        assert!(full_sync_has_precondition_failure(&result));
+        assert!(!full_sync_has_network_failure(&result));
+    }
+
+    #[test]
+    fn backed_off_autosync_does_not_construct_provider_or_report_success() {
+        use super::*;
+        use crate::sync::{full_sync_state::FullSyncCheckpoint, SyncConfig};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let api = WriterCoreApi::new(root, &root.join("projects"));
+        let config = SyncConfig {
+            enabled: true,
+            active_provider: "git_https".into(),
+            provider_config: None,
+            auto_sync: true,
+            sync_interval_seconds: 60,
+            has_network_permission: true,
+            has_network_state_permission: true,
+        };
+        // No provider: entering provider creation would fail, rather than return a backoff.
+        let checkpoint: FullSyncCheckpoint = serde_json::from_value(serde_json::json!({
+            "repository_identity": repository_identity(&config).unwrap(),
+            "remote_revision": "fixture-head",
+            "next_retry_at": chrono::Utc::now().timestamp() + 600,
+            "consecutive_failures": 1,
+        })).unwrap();
+        checkpoint.save(root).unwrap();
+        let result = api.perform_full_sync(config.into(), false, None, None, None).unwrap();
+        assert_eq!(result.overall_status, "recoverable_error");
+        assert_eq!(result.error_category.as_deref(), Some("retry_backoff"));
+        assert_eq!(result.message_key.as_deref(), Some("sync.result.retry_backoff"));
+        assert_eq!(FullSyncCheckpoint::load(root).unwrap().unwrap().next_retry_at, checkpoint.next_retry_at);
+    }
+
+    #[test]
+    fn global_push_failure_is_persisted_without_becoming_a_failed_data_group() {
+        use super::WriterCoreApi;
+        use crate::sync::{SyncResult, SyncStatus, TargetSyncResult};
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let api = WriterCoreApi::new(root, &root.join("projects"));
+        let core = api.core_write();
+        let target = || TargetSyncResult {
+            target_kind: "app".into(),
+            project_id: None,
+            remote_prefix: "app".into(),
+            group_id: Some("global".into()),
+            failure_path: None,
+            failure_phase: None,
+            result: SyncResult::success(),
+        };
+        core.finalize_full_sync(vec![target()], None, true, &[]);
+        let previous = core.load_full_sync_state().unwrap().unwrap().last_success_time;
+        assert!(previous.is_some());
+        let result = core.finalize_full_sync(vec![target()], Some(crate::facade::RoundPhaseFailure {
+            phase: "remote_publish",
+            category: "remote_publish_network".into(),
+            message: "fixture upload timed out".into(),
+            message_key: Some("sync.result.network_failed".into()),
+        }), false, &[]);
+        let report = core.load_latest_full_sync_report().unwrap().unwrap();
+        assert!(matches!(result.overall_status, SyncStatus::RecoverableError(_)));
+        assert_eq!((report.completed_groups, report.failed_groups, report.pending_groups), (1, 0, 0));
+        assert_eq!(report.failures.len(), 1);
+        assert_eq!(report.failures[0].target_kind, "global");
+        assert_eq!(report.failures[0].phase, "remote_publish");
+        assert_eq!(report.failures[0].error_category, "remote_publish_network");
+        assert_eq!(core.load_full_sync_state().unwrap().unwrap().last_success_time, previous);
+    }
+
+    #[test]
+    fn replanning_keeps_the_local_changes_of_the_failed_publish_attempt() {
+        use super::*;
+        let mut first = WriterCoreApi::full_sync_noop_result();
+        first.local_content_changed = true;
+        first.total_downloaded = 1;
+        first.chapter_changes.push(ChapterChangeReceiptDto {
+            project_id: "fixture-project".into(),
+            volume_id: "fixture-volume".into(),
+            chapter_id: "fixture-chapter".into(),
+            before: None,
+            after: None,
+            content_changed: true,
+            deleted: true,
+            operation_id: "fixture-sync".into(),
+        });
+        let result = finish_replanned_sync(Ok(first.clone()), Ok(WriterCoreApi::full_sync_noop_result())).unwrap();
+        assert!(result.local_content_changed);
+        assert_eq!(result.total_downloaded, 1);
+        assert_eq!(result.chapter_changes, first.chapter_changes);
+        let result = finish_replanned_sync(Ok(first.clone()), Err(crate::api::error::WriterError::PreconditionFailed("fixture".into()))).unwrap();
+        assert_eq!(result.chapter_changes, first.chapter_changes);
+    }
 
     #[test]
     fn partial_sync_indexes_committed_star_map_definition() {

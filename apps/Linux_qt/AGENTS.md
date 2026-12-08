@@ -1,5 +1,9 @@
 # 共享 Qt 客户端
 
+正文回放由 Core 提供章节时间线；切换步骤时不把当前来源设备传回查询。设备名随步骤显示，仅导出本步记录时选择其证明链。
+
+同步跳过或等待自动重试时，消费 Core 的结果和消息键。同步报告要单列整轮发布或回执失败，不能从数据组的处理计数推断成功。
+
 先读[仓库约定](../../AGENTS.md)、[客户端技术入口](README.md)和要修改模块的 README。Linux 与 Windows 共用本目录的 QML、Rust 业务桥和 Quick Item。修改共享接口时同时对照 [Windows 装配与覆盖](../windows/qt/README.md)。
 
 查 Qt API 以两端构建脚本要求的最低 Qt 6.10 为准，Rust 绑定以根 Cargo.lock 为准。CXX-Qt 的新增桥登记在 [cxxqt_bridge_files.txt](cxxqt_bridge_files.txt)。涉及 IME、QTextLayout 或场景图时，区分 GUI 线程、渲染同步阶段和 Core 的 UTF-8 坐标；改接口或职责的同次提交更新就地文档。

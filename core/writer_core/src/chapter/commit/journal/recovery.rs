@@ -314,43 +314,6 @@ pub(crate) fn pending_chapter_proof_payload(
     Ok(Some((events, facts)))
 }
 
-/// 收集项目内所有 journal 尚未确认的同步正文事实 ID。
-///
-/// 同步层在正文落盘后原本会立即独立写证明；若该事实已随正文 journal
-/// durable，就必须交给投影 worker 按 commit sequence 结算，不能重复写。
-pub fn pending_chapter_sync_proof_fact_ids(
-    project_root: &Path,
-) -> Result<std::collections::HashSet<String>> {
-    let root = journal_root(project_root);
-    let mut ids = std::collections::HashSet::new();
-    match fs::metadata(&root) {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(ids),
-        Err(error) => {
-            return Err(Error::Other(format!(
-                "failed to inspect chapter commit journal root {}: {error}",
-                root.display()
-            )))
-        }
-    }
-    for (_, manifest) in chapter_transaction_manifests(project_root)? {
-        if manifest.phase != ChapterCommitPhase::Applied {
-            continue;
-        }
-        for fact in &manifest.sync_proof_facts {
-            if manifest
-                .pending_projections
-                .iter()
-                .any(|id| id == &fact.event_id)
-            {
-                ids.insert(fact.event_id.clone());
-            }
-        }
-    }
-    Ok(ids)
-}
-/// 扫描并恢复未完成 journal。按 commit sequence 顺序处理；只处理未完成事务，
-/// 不遍历作品正文。调用方应持有工作区写锁（或传入 app_data_root）。
 /// 按 durable 决议把章节提交要投影的同步对象写进账本（复审 #1）。
 ///
 /// 对象集合/op/业务版本来自 manifest 的 `sync_mutations`（Decided 之前就已

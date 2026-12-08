@@ -411,20 +411,6 @@ impl super::WriterCore {
     }
 
     /// 从本轮 target 结果生成并原子保存完整同步报告。
-    pub fn record_latest_full_sync_report(
-        &self,
-        result: &crate::sync::types::FullSyncResult,
-        now_epoch_seconds: i64,
-    ) -> crate::error::Result<()> {
-        let report = crate::sync::full_sync_state::FullSyncReport::from_result(
-            result,
-            now_epoch_seconds,
-            &self.app_data_root,
-            &self.projects_root,
-        );
-        self.save_latest_full_sync_report(&report)
-    }
-
     /// 为全局初始化或平台预处理失败保留可诊断报告。
     pub fn record_full_sync_early_failure_report(
         &self,

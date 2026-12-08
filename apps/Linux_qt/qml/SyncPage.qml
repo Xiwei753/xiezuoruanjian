@@ -105,6 +105,7 @@ ColumnLayout {
         case "sync.result.repo_not_found_or_no_permission": msg = qsTr("仓库不存在或无访问权限"); break;
         case "sync.result.branch_missing": msg = qsTr("远程分支不存在"); break;
         case "sync.result.network_failed": msg = qsTr("网络连接失败"); break;
+        case "sync.result.retry_backoff": msg = qsTr("上次同步未完成，等待自动重试；也可手动同步"); break;
         case "sync.result.auth_failed": msg = qsTr("身份验证失败"); break;
         case "sync.result.non_fast_forward": msg = qsTr("推送被拒绝：远端包含本地尚未同步的提交"); break;
         case "sync.result.unrelated_histories": msg = qsTr("本地与远端仓库历史不相关，无法自动同步"); break;
@@ -357,8 +358,21 @@ ColumnLayout {
         var completed = report.completed_groups || 0
         var failed = report.failed_groups || 0
         var pending = report.pending_groups || 0
+        var failures = report.failures || []
+        var finalFailures = failures.filter(item => item.target_kind === "global"
+                                            && ["remote_publish", "publish_ack", "cancelled"].includes(item.phase))
         var text = ""
-        if (failed > 0 && completed > 0) {
+        if (finalFailures.length > 0) {
+            text = qsTr("同步未完成：已处理 %1 组，失败 %2 组").arg(completed).arg(failed)
+            for (const item of finalFailures) {
+                if (item.phase === "remote_publish")
+                    text += "\n" + qsTr("未能确认上传到远端")
+                else if (item.phase === "publish_ack")
+                    text += "\n" + qsTr("远端已收到更新，本地还未确认")
+                else
+                    text += "\n" + qsTr("同步已取消")
+            }
+        } else if (failed > 0 && completed > 0) {
             text = qsTr("部分同步：成功 %1 组，失败 %2 组").arg(completed).arg(failed)
         } else if (failed > 0) {
             text = qsTr("同步未完成：成功 %1 组，失败 %2 组").arg(completed).arg(failed)
@@ -368,10 +382,11 @@ ColumnLayout {
             text = qsTr("同步完成：成功 %1 组").arg(completed)
         }
 
-        var failures = report.failures || []
         var byCategory = {}
         var categories = []
         for (var i = 0; i < failures.length; i++) {
+            if (finalFailures.includes(failures[i]))
+                continue
             var label = syncReportCategoryLabel(failures[i].error_category)
             if (byCategory[label] === undefined) {
                 byCategory[label] = 0
@@ -381,7 +396,7 @@ ColumnLayout {
         }
         for (var j = 0; j < categories.length; ++j)
             text += "\n" + qsTr("%1：%2 组").arg(categories[j]).arg(byCategory[categories[j]])
-        if (failed > 0 && completed > 0)
+        if (failed > 0 && completed > 0 && finalFailures.length === 0)
             text += "\n\n" + qsTr("其余数据组已完成同步")
 
         root.resultText = text

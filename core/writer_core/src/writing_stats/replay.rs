@@ -22,11 +22,14 @@ use crate::writing_stats::proof::{
 use crate::writing_stats::store::StatsStore;
 use crate::writing_stats::{EventSource, Platform, WritingActivitySegment, WritingInputEvent};
 
+mod timeline;
+pub(crate) use timeline::ChapterReplay;
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProofReplayRequest {
     pub chapter_id: String,
-    /// 为空时优先本机设备，其次选择该章节第一条有证明的事件来源。
+    /// 为空时打开章节时间线；明确指定设备仅用于验证单独的证明链。
     #[serde(default)]
     pub device_id: String,
     /// 目标设备内全局序号；与 `target_index` 同时给出时以位置为准。
@@ -35,7 +38,7 @@ pub struct ProofReplayRequest {
     /// 目标发生时间（Unix 毫秒）；与 target_seq 同时给出时两者都作为上界。
     #[serde(default)]
     pub target_time_ms: Option<i64>,
-    /// 章节分支内的事件位置：0 表示第一条事件之前，N 表示应用完第 N 条。
+    /// 当前回放内的位置：0 表示第一条之前，N 表示第 N 步。
     #[serde(default)]
     pub target_index: Option<usize>,
     /// 没有 checkpoint 时使用的正文基线（旧会话/新章节）。
@@ -48,18 +51,21 @@ pub struct ProofReplayRequest {
 pub struct ProofReplayFrame {
     pub chapter_id: String,
     pub device_id: String,
+    /// 本步来源；空值表示起始正文或同步来源未知。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub event_device_id: String,
+    /// 本步从独立的已记录版本开始，不是上一格文字上的连续编辑。
+    #[serde(default)]
+    pub timeline_discontinuity: bool,
     /// 当前帧对应事件的设备全局序号；position=0 时为检查点/基线序号。
     pub seq: u64,
     pub event_id: String,
-    /// Originating device of the displayed edit; empty for non-event frames.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub event_device_id: String,
     pub timestamp_ms: i64,
     pub text: String,
     pub selection_anchor: u32,
     pub selection_head: u32,
     pub source: EventSource,
-    /// 章节分支内已应用的事件数（0..=total_events）。
+    /// 时间线（或显式单设备校验）的位置，范围是 0..=total_events。
     pub position: usize,
     pub total_events: usize,
     pub first_seq: u64,
@@ -76,7 +82,7 @@ pub struct ProofReplayFrame {
     /// 正式记录的不可恢复证明区间；不是编辑事件，也不冒充任何输入来源。
     #[serde(default)]
     pub continuity_gaps: Vec<ProofContinuityGap>,
-    /// 同一章节在不同设备上的独立证明分支；跨设备不按毫秒交错。
+    /// 来源设备元数据；各设备的独立证明链不因时间线而改写。
     #[serde(default)]
     pub branches: Vec<ProofDeviceBranch>,
     /// 链校验是否全程通过。false 时附带 errors，平台必须明确提示。
@@ -103,11 +109,16 @@ pub struct ProofDeviceBranch {
 }
 
 fn branch_device_metadata(events: &[WritingInputEvent]) -> (Option<Platform>, Option<String>) {
-    let platform = events
-        .iter()
-        .rev()
+    // A download receipt describes synchronization, not a fresh observation
+    // of where a chapter edit was made. Legacy receipts can also carry a
+    // platform default. Prefer metadata recorded on original edits.
+    let by_relevance = || {
+        events.iter().rev().filter(|event| event.source != EventSource::SyncRemote)
+            .chain(events.iter().rev().filter(|event| event.source == EventSource::SyncRemote))
+    };
+    let platform = by_relevance()
         .find_map(|event| (event.platform != Platform::Unknown).then_some(event.platform));
-    let device_class = events.iter().rev().find_map(|event| {
+    let device_class = by_relevance().find_map(|event| {
         (!event.device_class.is_empty()).then(|| event.device_class.clone())
     });
     (platform, device_class)
@@ -158,7 +169,7 @@ pub struct ProofReplaySession {
     pub chapter_id: String,
     pub device_id: String,
     events: Vec<WritingInputEvent>,
-    checkpoints: Vec<ProofCheckpoint>,
+    seek_checkpoints: Vec<(usize, ProofCheckpoint)>,
     gaps: Vec<ProofContinuityGap>,
     gap_baselines: BTreeMap<u64, ProofCheckpoint>,
     baseline_text: String,
@@ -172,12 +183,14 @@ fn default_history_complete() -> bool {
     true
 }
 
-impl ProofReplaySession {
-    pub fn open(store: &StatsStore, request: &ProofReplayRequest) -> crate::Result<Self> {
+fn load_chapter_events(
+    store: &StatsStore,
+    chapter_id: &str,
+) -> crate::Result<BTreeMap<String, Vec<WritingInputEvent>>> {
         let all_events = store.load_all_events()?;
         let mut by_device: BTreeMap<String, Vec<WritingInputEvent>> = BTreeMap::new();
         for event in all_events {
-            if event.chapter_id != request.chapter_id || event.proof.is_none() {
+            if event.chapter_id != chapter_id || event.proof.is_none() {
                 continue;
             }
             by_device
@@ -188,6 +201,20 @@ impl ProofReplaySession {
         for events in by_device.values_mut() {
             events.sort_by_key(|event| event.proof.as_ref().map_or(0, |proof| proof.seq));
         }
+        Ok(by_device)
+}
+
+impl ProofReplaySession {
+    pub fn open(store: &StatsStore, request: &ProofReplayRequest) -> crate::Result<Self> {
+        let by_device = load_chapter_events(store, &request.chapter_id)?;
+        Self::open_grouped(store, request, &by_device)
+    }
+
+    fn open_grouped(
+        store: &StatsStore,
+        request: &ProofReplayRequest,
+        by_device: &BTreeMap<String, Vec<WritingInputEvent>>,
+    ) -> crate::Result<Self> {
         let branches: Vec<ProofDeviceBranch> = by_device
             .iter()
             .map(|(device_id, events)| {
@@ -215,7 +242,6 @@ impl ProofReplaySession {
             })
             .collect();
 
-        let origin = store.load_origin_device_id();
         let requested_device = if request.device_id.is_empty() {
             None
         } else {
@@ -226,9 +252,6 @@ impl ProofReplaySession {
         if let Some(device) = requested_device.as_ref() {
             candidates.push(device.clone());
         } else {
-            if let Some(origin) = origin.as_ref() {
-                candidates.push(origin.clone());
-            }
             for device in by_device.keys() {
                 if !candidates.iter().any(|value| value == device) {
                     candidates.push(device.clone());
@@ -305,9 +328,17 @@ impl ProofReplaySession {
                 chain_errors.push(format!("连续性缺口 {} 的基线正文摘要不一致", gap.event_id));
             }
         }
+        let seek_checkpoints = checkpoints
+            .into_iter()
+            .filter(|checkpoint| checkpoint.reason != "continuity_gap")
+            .filter_map(|checkpoint| {
+                validated_checkpoint_position(&checkpoint, &events)
+                    .map(|position| (position, checkpoint))
+            })
+            .collect::<Vec<_>>();
         let state = initial_state(
             &events,
-            &checkpoints,
+            &seek_checkpoints,
             &gap_baselines,
             None,
             &baseline_text,
@@ -318,7 +349,7 @@ impl ProofReplaySession {
             chapter_id: request.chapter_id.clone(),
             device_id,
             events,
-            checkpoints,
+            seek_checkpoints,
             gaps,
             gap_baselines,
             baseline_text,
@@ -342,33 +373,18 @@ impl ProofReplaySession {
         let latest_request = request.target_index.is_none()
             && request.target_seq.is_none()
             && request.target_time_ms.is_none();
-        let gap_target = request_gap_baseline(request, &self.gap_baselines).cloned();
         if !latest_request {
+            let gap_target = request_gap_baseline(request, &self.gap_baselines);
             *state = initial_state(
                 &self.events,
-                &self.checkpoints,
+                &self.seek_checkpoints,
                 &self.gap_baselines,
-                gap_target.as_ref(),
+                gap_target,
                 &self.baseline_text,
                 target,
             );
         } else {
-            if target < state.position {
-                *state = initial_state(
-                    &self.events,
-                    &self.checkpoints,
-                    &self.gap_baselines,
-                    gap_target.as_ref(),
-                    &self.baseline_text,
-                    target,
-                );
-            }
-            while state.position < target && state.position < self.events.len() {
-                let event = &self.events[state.position];
-                reset_at_gap_baseline(&mut state, event, &self.gap_baselines);
-                apply_event(&mut state, event);
-                state.position += 1;
-            }
+            advance_state(&mut state, &self.events, &self.gap_baselines, target);
             apply_trailing_gap_baseline(&mut state, target, self.events.len(), &self.gap_baselines);
         }
 
@@ -380,21 +396,19 @@ impl ProofReplaySession {
             .map(|event| event.timestamp_ms);
         let first_timestamp_ms = self.events.first().map_or(0, |event| event.timestamp_ms);
         let last_timestamp_ms = self.events.last().map_or(0, |event| event.timestamp_ms);
-        let event_device_id = state.position.checked_sub(1)
-            .and_then(|index| self.events.get(index))
-            .filter(|event| !state.event_id.is_empty() && event.event_id == state.event_id)
-            .map(|event| {
-                event.proof.as_ref()
-                    .map(|proof| proof.sync_source_device_id.as_str())
-                    .filter(|id| !id.is_empty())
-                    .unwrap_or(&event.device_id)
-                    .to_owned()
-            })
-            .unwrap_or_default();
         ProofReplayFrame {
-            event_device_id,
             chapter_id: self.chapter_id.clone(),
             device_id: self.device_id.clone(),
+            event_device_id: state.position.checked_sub(1)
+                .and_then(|position| self.events.get(position))
+                .filter(|event| event.event_id == state.event_id)
+                .map(|event| if event.source == EventSource::SyncRemote {
+                    event.proof.as_ref().map(|proof| proof.sync_source_device_id.clone()).unwrap_or_default()
+                } else {
+                    event.device_id.clone()
+                })
+                .unwrap_or_default(),
+            timeline_discontinuity: false,
             seq: state.seq,
             event_id: state.event_id.clone(),
             timestamp_ms: state.timestamp_ms,
@@ -558,7 +572,7 @@ fn request_gap_baseline<'a>(
 
 fn initial_state(
     events: &[WritingInputEvent],
-    checkpoints: &[ProofCheckpoint],
+    seek_checkpoints: &[(usize, ProofCheckpoint)],
     gap_baselines: &BTreeMap<u64, ProofCheckpoint>,
     gap_target: Option<&ProofCheckpoint>,
     baseline_text: &str,
@@ -588,42 +602,15 @@ fn initial_state(
             checkpoint_seq: gap.seq,
             errors: Vec::new(),
         };
-        while state.position < target && state.position < events.len() {
-            let event = &events[state.position];
-            reset_at_gap_baseline(&mut state, event, gap_baselines);
-            apply_event(&mut state, event);
-            state.position += 1;
-        }
+        advance_state(&mut state, events, gap_baselines, target);
         return state;
     }
-    let target_seq = if target == 0 {
-        None
-    } else {
-        events
-            .get(target - 1)
-            .and_then(|event| event.proof.as_ref().map(|proof| proof.seq))
-    };
-    let mut chosen = None;
-    for checkpoint in checkpoints.iter().rev() {
-        if checkpoint.reason == "continuity_gap" {
-            continue;
-        }
-        if checkpoint.seq != 0 {
-            let Some(target_seq) = target_seq else {
-                continue;
-            };
-            if checkpoint.seq > target_seq {
-                continue;
-            }
-        }
-        if let Some(position) = validated_checkpoint_position(checkpoint, events) {
-            chosen = Some((checkpoint, position));
-            break;
-        }
-    }
 
+    // 检查点已按设备序号排序；有效检查点的事件位置同样单调。
+    let limit = seek_checkpoints.partition_point(|(position, _)| *position <= target);
+    let chosen = limit.checked_sub(1).map(|index| &seek_checkpoints[index]);
     let mut state = match chosen {
-        Some((checkpoint, position)) => {
+        Some(&(position, ref checkpoint)) => {
             let mut state = ReplayState {
                 position,
                 seq: checkpoint.seq,
@@ -664,13 +651,22 @@ fn initial_state(
             errors: Vec::new(),
         },
     };
+    advance_state(&mut state, events, gap_baselines, target);
+    state
+}
+
+fn advance_state(
+    state: &mut ReplayState,
+    events: &[WritingInputEvent],
+    gap_baselines: &BTreeMap<u64, ProofCheckpoint>,
+    target: usize,
+) {
     while state.position < target && state.position < events.len() {
         let event = &events[state.position];
-        reset_at_gap_baseline(&mut state, event, gap_baselines);
-        apply_event(&mut state, event);
+        reset_at_gap_baseline(state, event, gap_baselines);
+        apply_event(state, event);
         state.position += 1;
     }
-    state
 }
 
 /// 目标位于全部事件之后时，即使缺口之后还没有新事件，回放正文也必须
@@ -744,9 +740,14 @@ fn validated_checkpoint_position(
             && checkpoint.event_hash.is_empty())
             .then_some(0);
     }
-    let (index, proof) = events.iter().enumerate().find_map(|(index, event)| {
-        event.proof.as_ref().filter(|proof| proof.seq == checkpoint.seq).map(|proof| (index, proof))
-    })?;
+    let index = events.partition_point(|event| {
+        event.proof.as_ref().is_some_and(|proof| proof.seq < checkpoint.seq)
+    });
+    let proof = events
+        .get(index)?
+        .proof
+        .as_ref()
+        .filter(|proof| proof.seq == checkpoint.seq)?;
     let checkpoint_digest = ContentDigest::from_text(&checkpoint.text);
     (proof.event_hash == checkpoint.event_hash
         && proof.after_content_hash == checkpoint.content_hash
@@ -948,6 +949,20 @@ mod device_metadata_tests {
                 input(Platform::Windows, "desktop"),
             ]),
             (Some(Platform::Windows), Some("desktop".into())),
+        );
+    }
+
+    #[test]
+    fn sync_receipts_do_not_mask_original_device_metadata() {
+        let mut mirrored = input(Platform::Desktop, "desktop");
+        mirrored.source = EventSource::SyncRemote;
+        assert_eq!(
+            branch_device_metadata(&[input(Platform::Harmony, "phone"), mirrored.clone()]),
+            (Some(Platform::Harmony), Some("phone".into())),
+        );
+        assert_eq!(
+            branch_device_metadata(&[mirrored]),
+            (Some(Platform::Desktop), Some("desktop".into())),
         );
     }
 }

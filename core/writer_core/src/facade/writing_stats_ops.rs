@@ -684,14 +684,6 @@ impl super::WriterCore {
         }
     }
 
-    /// 收集项目内已随正文 journal durable、但尚未投影的同步事实 ID。
-    pub(crate) fn pending_chapter_sync_proof_fact_ids(
-        &self,
-        project_root: &std::path::Path,
-    ) -> Result<std::collections::HashSet<String>> {
-        crate::chapter::commit::pending_chapter_sync_proof_fact_ids(project_root)
-    }
-
     /// 把单笔 journal 中 durable 的证明事件批量投影到统计，并批量确认 journal。
     ///
     /// 错误只表示“证明投影待补”，调用方必须区分正文已经 durable 与证明

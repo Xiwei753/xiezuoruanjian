@@ -1,5 +1,9 @@
 # 素笺 HarmonyOS 客户端 Agent 指南
 
+正文回放由 Core 提供章节时间线；切换步骤时不把当前来源设备传回查询。设备名随步骤显示，仅导出本步记录时选择其证明链。
+
+同步跳过或等待自动重试时，消费 Core 的结果和消息键。同步报告要单列整轮发布或回执失败，不能从数据组的处理计数推断成功。
+
 本目录是素笺写作的 HarmonyOS 原生客户端。本文件在上级 [AGENTS.md](../../AGENTS.md) 的全局边界之上，补充 HarmonyOS 客户端特有的规则。
 
 改动从[客户端架构](README.md)进入，再读 [ArkTS 模块索引](entry/src/main/ets/README.md) 和对应模块 README。系统调用及其替代 API 要同时查目标 SDK 声明和[官方 API 参考](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/development-intro-api/)。模块、桥接和能力边界随代码在同次提交更新。

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import "../../qml" as Sujian
 
@@ -10,44 +11,39 @@ Item {
         id: backend
         property int failPosition: -1
         property bool malformedFrame: false
-        property bool failRemoteRead: false
         property string lastDeviceRequest: ""
         property string localPlatform: "desktop"
         property string localClass: "desktop"
         property string remotePlatform: "harmony"
         property string remoteClass: "phone"
         property bool legacySource: false
-        property string eventDeviceId: ""
         property bool emptyIncludesValid: false
         property string lastExportDevice: ""
+        property string exportResponse: "{}"
         function export_chapter_proof_object(chapter, deviceId) {
             lastExportDevice = deviceId
-            return "{}"
+            return exportResponse
         }
         function replay_chapter_proof_object(raw) {
             const request = JSON.parse(raw)
-            lastDeviceRequest = request.deviceId
+            lastDeviceRequest = request.deviceId || ""
             if (request.chapterId === "empty")
                 return JSON.stringify(emptyIncludesValid ? {noProofRecords: true, valid: true}
                                                          : {noProofRecords: true})
             if (request.chapterId === "broken")
                 return JSON.stringify({valid: false, errors: ["I/O break"]})
-            if (failRemoteRead && request.deviceId === "a-remote")
-                return JSON.stringify({ valid: false, errors: ["read error"] })
-            // Core sorts branches by id, but picks the local device by default.
-            const actual = request.deviceId || (request.chapterId === "checkpoint"
-                         ? "checkpoint-device" : "z-local")
             const checkpointOnly = request.chapterId === "checkpoint"
             const snapshots = ["", "a", "ab", "a", "ac"]
             const position = checkpointOnly ? 0 : request.targetIndex ?? snapshots.length - 1
+            const actual = checkpointOnly ? "checkpoint-device" : position === 2 ? "a-remote" : "z-local"
             if (position === failPosition)
                 return malformedFrame ? "{" : JSON.stringify({ valid: false, errors: ["read error"] })
             return JSON.stringify({
                 valid: true, chapterId: request.chapterId, deviceId: actual,
                 position: position, totalEvents: checkpointOnly ? 0 : snapshots.length - 1,
+                eventDeviceId: position > 0 ? actual : "",
                 eventId: position > 0 ? "synthetic-" + position : "",
                 deviceAliases: Object.keys(settings.aliases).length ? settings.aliases : undefined,
-                eventDeviceId: position > 0 ? backend.eventDeviceId || actual : undefined,
                 source: backend.legacySource ? "foreign_enum" : ["unknown", "human_typed", "pasted", "deleted", "ai_inserted"][position],
                 timestampMs: position || checkpointOnly ? 1000 + position * 110 : 0,
                 nextTimestampMs: 1110 + position * 110,
@@ -91,6 +87,23 @@ Item {
         syncBackendRef: sync
     }
 
+    Component {
+        id: narrowWindow
+        Window {
+            width: 620
+            height: 480
+            visible: true
+            property alias replay: narrowReplay
+            Sujian.ProofReplayDialog {
+                id: narrowReplay
+                parent: Overlay.overlay
+                editorBackendRef: backend
+                settingsBackendRef: settings
+                syncBackendRef: sync
+            }
+        }
+    }
+
     TestCase {
         name: "ChapterProofDevice"
         when: windowShown
@@ -98,12 +111,11 @@ Item {
         function cleanup() {
             dialog.close()
             backend.failPosition = -1
+            backend.exportResponse = "{}"
             backend.malformedFrame = false
-            backend.failRemoteRead = false
             backend.remotePlatform = "harmony"
             backend.remoteClass = "phone"
             backend.legacySource = false
-            backend.eventDeviceId = ""
             settings.aliases = ({})
             settings.failSave = false
             settings.failRead = false
@@ -121,10 +133,26 @@ Item {
             return null
         }
 
+        function test_replay_controls_stay_visible_in_short_window() {
+            const window = createTemporaryObject(narrowWindow, null)
+            const replay = window.replay
+            replay.openForChapter("ordinary")
+            tryVerify(() => replay.opened)
+            verify(replay.x >= 0)
+            verify(replay.y >= 0)
+            verify(replay.x + replay.width <= window.width)
+            verify(replay.y + replay.height <= window.height)
+            const closeButton = findByText(replay.contentItem, "关闭")
+            const bottom = closeButton.mapToItem(replay.parent, closeButton.width, closeButton.height)
+            verify(bottom.x <= window.width && bottom.y <= window.height)
+            mouseClick(closeButton)
+            tryVerify(() => !replay.visible)
+        }
+
         function test_play_from_end_rewinds_and_advances_through_edits() {
             const observed = []
             const record = () => observed.push(dialog.frame.text)
-            dialog.openForChapter("ordinary", "")
+            dialog.openForChapter("ordinary")
             tryVerify(() => dialog.opened)
             compare(dialog.currentPosition, 4)
             compare(dialog.frame.text, "ac")
@@ -143,7 +171,7 @@ Item {
         }
 
         function test_resume_and_pause_without_rewind() {
-            dialog.openForChapter("ordinary", "")
+            dialog.openForChapter("ordinary")
             tryVerify(() => dialog.opened)
             dialog.loadFrame(2)
             mouseClick(findByText(dialog.contentItem, "播放"))
@@ -161,7 +189,7 @@ Item {
 
         function test_invalid_read_stops_without_discarding_frame(row) {
             backend.malformedFrame = row.malformed
-            dialog.openForChapter("ordinary", "")
+            dialog.openForChapter("ordinary")
             tryVerify(() => dialog.opened)
             backend.failPosition = 2
             mouseClick(findByText(dialog.contentItem, "播放"))
@@ -170,85 +198,43 @@ Item {
             compare(dialog.frame.text, "a")
         }
 
-        function test_source_shows_event_device_without_a_branch_selector() {
-            backend.eventDeviceId = "a-remote"
-            settings.aliases = {"z-local": "c204", "a-remote": "Pocket 2"}
-            dialog.openForChapter("ordinary", "")
+        function test_source_changes_with_step_without_changing_request_scope() {
+            dialog.openForChapter("ordinary")
             tryVerify(() => dialog.opened)
-            verify(!findByText(dialog.contentItem, "设备分支"))
-            compare(dialog.frame.deviceId, "z-local")
-            verify(dialog.currentFrameMetadata().includes("AI 插入 · Pocket 2 ·"))
-            backend.eventDeviceId = "z-local"
-            verify(dialog.loadFrame(1))
-            verify(dialog.currentFrameMetadata().includes("键盘输入 · c204 ·"))
+            compare(backend.lastDeviceRequest, "")
+            compare(dialog.eventDeviceId, "z-local")
+            verify(dialog.loadFrame(2))
+            compare(dialog.eventDeviceId, "a-remote")
+            verify(dialog.currentFrameMetadata().includes("鸿蒙手机"))
+            verify(dialog.loadFrame(3))
+            compare(dialog.eventDeviceId, "z-local")
+            verify(dialog.currentFrameMetadata().includes("Linux 电脑"))
+            compare(backend.lastDeviceRequest, "")
         }
 
-        function test_alias_editor_preserves_branch_identity_and_recovers_from_save_failure() {
-            dialog.openForChapter("ordinary", "")
+        function test_checkpoint_has_no_edit_source() {
+            dialog.openForChapter("checkpoint")
             tryVerify(() => dialog.opened)
-            const rename = findByText(dialog.contentItem, "设备名称")
-            mouseClick(rename)
-            const popup = findChild(dialog, "proofDeviceAliasDialog")
-            verify(popup)
-            tryVerify(() => popup.opened)
-            const field = popup.contentItem.children.find(child => child.placeholderText === "输入设备名称")
-            verify(field)
-            field.text = "  <b>我的写作机</b>  "
-            const save = findByText(popup.footer, "保存")
-            settings.failSave = true
-            mouseClick(save)
-            verify(popup.opened)
-            verify(findByText(popup.contentItem, "无法保存设备名称"))
-            verify(dialog.currentFrameMetadata().includes("Linux 电脑"))
-
-            settings.failSave = false
-            mouseClick(save)
-            tryVerify(() => !popup.visible)
-            compare(settings.lastAliasDevice, "z-local")
-            verify(dialog.currentFrameMetadata().includes("<b>我的写作机</b>"))
-            compare(findByText(dialog.contentItem, dialog.currentFrameMetadata()).textFormat, Text.PlainText)
-            findByText(dialog.contentItem, "导出证明包").clicked()
-            compare(backend.lastExportDevice, "z-local")
-
-            dialog.close()
-            tryVerify(() => !dialog.visible)
-            dialog.openForChapter("ordinary", "")
-            tryVerify(() => dialog.opened)
-            verify(dialog.currentFrameMetadata().includes("<b>我的写作机</b>"))
-
-            mouseClick(rename)
-            tryVerify(() => popup.opened)
-            compare(field.text, "<b>我的写作机</b>")
-            field.text = ""
-            mouseClick(save)
-            tryVerify(() => !popup.visible)
-            verify(dialog.currentFrameMetadata().includes("Linux 电脑"))
+            verify(!dialog.eventDeviceId)
+            verify(!findByText(dialog.contentItem, "播放").enabled)
+            const timestamp = Qt.formatDateTime(new Date(1000), "yyyy-MM-dd HH:mm:ss.zzz tt")
+            verify(findByText(dialog.contentItem, "正文检查点 · 记录时间 " + timestamp))
         }
 
-        function test_incoming_sync_refreshes_name_without_changing_visible_frame() {
-            dialog.openForChapter("ordinary", "")
+        function test_name_from_sync_does_not_change_the_visible_step() {
+            dialog.openForChapter("ordinary")
             tryVerify(() => dialog.opened)
             verify(dialog.loadFrame(2))
-            const frame = dialog.frame
-            settings.aliases = {"z-local": "另一端设置的名字"}
+            const shown = dialog.frame
+            settings.aliases = {"a-remote": "<b>口袋</b>"}
             sync.sync_action_completed()
-            verify(dialog.currentFrameMetadata().includes("另一端设置的名字"))
-            compare(dialog.frame, frame)
+            const label = findByText(dialog.contentItem, dialog.currentFrameMetadata())
+            verify(label.text.includes("<b>口袋</b>"))
+            compare(label.textFormat, Text.PlainText)
+            compare(dialog.frame, shown)
             compare(dialog.currentPosition, 2)
-
-            settings.failRead = true
-            sync.sync_action_completed()
-            verify(dialog.currentFrameMetadata().includes("另一端设置的名字"))
-
-            settings.failRead = false
-            settings.aliases = ({"z-local": "回放帧收到新名称"})
-            verify(dialog.loadFrame(3))
-            verify(dialog.currentFrameMetadata().includes("回放帧收到新名称"))
-
-            settings.aliases = ({})
-            verify(dialog.loadFrame(4))
-            verify(dialog.currentFrameMetadata().includes("Linux 电脑"))
-            compare(dialog.frame.deviceId, "z-local")
+            findByText(dialog.contentItem, "导出本步记录的证明包").clicked()
+            compare(backend.lastExportDevice, "a-remote")
         }
 
         function test_empty_proof_is_not_a_read_or_validation_error_data() {
@@ -258,34 +244,45 @@ Item {
 
         function test_empty_proof_is_not_a_read_or_validation_error(row) {
             backend.emptyIncludesValid = row.includesValid
-            dialog.openForChapter("empty", "")
+            dialog.openForChapter("empty")
             tryVerify(() => dialog.opened)
             const empty = findByText(dialog.contentItem, "暂无已保存的回放记录")
             verify(empty && empty.visible)
             verify(!findByText(dialog.contentItem, "无法读取回放数据"))
-            verify(!findByText(dialog.contentItem, "校验未通过或记录不完整").visible)
-            verify(!findByText(dialog.contentItem, "导出证明包").enabled)
+            verify(!findByText(dialog.contentItem, "本步记录校验未通过").visible)
+            verify(!findByText(dialog.contentItem, "导出本步记录的证明包").enabled)
             verify(findByText(dialog.contentItem, "关闭").enabled)
 
-            dialog.openForChapter("broken", "")
+            dialog.openForChapter("broken")
             verify(!empty.visible)
             verify(findByText(dialog.contentItem, "无法读取回放数据").visible)
-            dialog.openForChapter("ordinary", "")
+            dialog.openForChapter("ordinary")
             verify(!empty.visible)
             verify(!findByText(dialog.contentItem, "无法读取回放数据"))
-            verify(findByText(dialog.contentItem, "哈希链校验通过").visible)
-            verify(findByText(dialog.contentItem, "导出证明包").enabled)
+            verify(findByText(dialog.contentItem, "本步记录校验通过").visible)
+            verify(findByText(dialog.contentItem, "导出本步记录的证明包").enabled)
+        }
+
+        function test_successful_export_clears_stale_failure() {
+            dialog.openForChapter("ordinary")
+            tryVerify(() => dialog.opened)
+            const button = findByText(dialog.contentItem, "导出本步记录的证明包")
+            button.clicked()
+            verify(findByText(dialog.contentItem, "导出失败").visible)
+            backend.exportResponse = JSON.stringify({containsHistoricalText: true})
+            button.clicked()
+            verify(!findByText(dialog.contentItem, "导出失败"))
         }
 
         function test_source_and_exact_current_event_time() {
-            dialog.openForChapter("ordinary", "")
+            dialog.openForChapter("ordinary")
             tryVerify(() => dialog.opened)
             const sources = ["键盘输入", "粘贴", "删除", "AI 插入"]
             for (let position = 1; position <= sources.length; position++) {
                 verify(dialog.loadFrame(position))
                 const timestamp = Qt.formatDateTime(new Date(1000 + position * 110),
                                                      "yyyy-MM-dd HH:mm:ss.zzz tt")
-                verify(findByText(dialog.contentItem, "来源：" + sources[position - 1] + " · Linux 电脑 · 发生时间 " + timestamp))
+                verify(findByText(dialog.contentItem, "来源：" + sources[position - 1] + (position === 2 ? " · 鸿蒙手机" : " · Linux 电脑") + " · 发生时间 " + timestamp))
             }
             backend.legacySource = true
             verify(dialog.loadFrame(1))

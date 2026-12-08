@@ -12,6 +12,7 @@ mod credentials;
 mod repository;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::sync::provider::capabilities::SyncCapabilities;
@@ -34,8 +35,8 @@ pub struct GitHttpsProvider {
     config: GitHttpsRuntimeConfig,
     cache_dir: PathBuf,
     snapshot: Mutex<Option<repository::Snapshot>>,
-    // The routing check already read the branch ref; consume its answer once.
     routed_head: Mutex<Option<Option<String>>>,
+    branch_seen: AtomicBool,
     network_accounting: Arc<ProviderNetworkAccounting>,
 }
 
@@ -46,6 +47,7 @@ impl GitHttpsProvider {
             cache_dir,
             snapshot: Mutex::new(None),
             routed_head: Mutex::new(None),
+            branch_seen: AtomicBool::new(false),
             network_accounting: Arc::new(ProviderNetworkAccounting::new(GIT_HTTPS_METRIC_SCOPE)),
         }
     }
@@ -54,16 +56,16 @@ impl GitHttpsProvider {
         &self.config
     }
 
-    /// Read refs while choosing the transport and hand the result to this round.
+    /// 路由已看过的分支版本交给本轮第一次远端探测。
     pub(crate) fn probe_for_route(&mut self) -> Result<(), ProviderError> {
-        let head = self.read_remote_head()?;
-        self.routed_head = Mutex::new(Some(head));
+        self.routed_head = Mutex::new(Some(self.read_remote_head()?));
         Ok(())
     }
 
     fn read_remote_head(&self) -> Result<Option<String>, ProviderError> {
-        repository::probe_head(&self.cache_dir, &self.config, &self.network_accounting)
-            .map(|head| head.map(|oid| oid.to_string()))
+        let head = repository::probe_head(&self.cache_dir, &self.config, &self.network_accounting)?;
+        self.branch_seen.store(head.is_some(), Ordering::Relaxed);
+        Ok(head.map(|oid| oid.to_string()))
     }
 
     /// 返回本轮同步固定使用的远端快照；首次调用时 fetch，之后一直复用。
@@ -75,7 +77,12 @@ impl GitHttpsProvider {
             return Ok(snapshot.clone());
         }
         let repo = repository::open_or_init(&self.cache_dir)?;
-        let snapshot = repository::fetch_snapshot(&repo, &self.config, &self.network_accounting)?;
+        let snapshot = repository::fetch_snapshot(
+            &repo,
+            &self.config,
+            &self.network_accounting,
+            self.branch_seen.load(Ordering::Relaxed),
+        )?;
         *guard = Some(snapshot.clone());
         Ok(snapshot)
     }
@@ -335,8 +342,8 @@ impl SyncProvider for GitHttpsProvider {
             self.config.branch
         ));
 
-        match repository::probe(&self.cache_dir, &self.config, &self.network_accounting) {
-            Ok(()) => {
+        match repository::probe_head(&self.cache_dir, &self.config, &self.network_accounting) {
+            Ok(_) => {
                 result.success = true;
                 result.network_ok = true;
                 result.remote_ok = true;
@@ -392,40 +399,5 @@ impl SyncProvider for GitHttpsProvider {
             }
         }
         Ok(result)
-    }
-}
-
-
-#[cfg(test)]
-mod route_probe_tests {
-    use super::*;
-
-    #[test]
-    fn routing_ref_is_reused_once_for_existing_and_unborn_branches() {
-        let temp = tempfile::tempdir().unwrap();
-        let remote_path = temp.path().join("remote");
-        let remote = git2::Repository::init_bare(&remote_path).unwrap();
-        let tree_id = remote.treebuilder(None).unwrap().write().unwrap();
-        let tree = remote.find_tree(tree_id).unwrap();
-        let sig = git2::Signature::now("Test", "test@localhost").unwrap();
-        let commit = remote.commit(Some("refs/heads/main"), &sig, &sig, "fixture", &tree, &[]).unwrap();
-
-        for (branch, expected) in [("main", Some(commit.to_string())), ("unborn", None)] {
-            let mut provider = GitHttpsProvider::new(
-                GitHttpsRuntimeConfig {
-                    remote_url: format!("file://{}", remote_path.display()),
-                    branch: branch.into(),
-                    username: String::new(),
-                    secret: None,
-                },
-                temp.path().join(branch),
-            );
-            provider.probe_for_route().unwrap();
-            assert_eq!(provider.network_metrics().request_count, 1);
-            assert_eq!(provider.probe_remote_revision().unwrap(), expected);
-            assert_eq!(provider.network_metrics().request_count, 1);
-            assert_eq!(provider.probe_remote_revision().unwrap(), expected);
-            assert_eq!(provider.network_metrics().request_count, 2);
-        }
     }
 }

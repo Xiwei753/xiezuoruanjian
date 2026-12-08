@@ -647,6 +647,12 @@ export struct SettingsContent {
     if (report === null) {
       return '最近整轮报告：暂无记录'
     }
+    const finalFailure = report.failures.find((failure: FullSyncReportFailure): boolean =>
+      failure.target_kind === 'global' &&
+      (failure.phase === 'remote_publish' || failure.phase === 'publish_ack' || failure.phase === 'cancelled'))
+    if (finalFailure !== undefined) {
+      return `最近整轮报告：同步未完成，已处理 ${report.completed_groups} 组，失败 ${report.failed_groups} 组`
+    }
     return `最近整轮报告：成功 ${report.completed_groups} 组，失败 ${report.failed_groups} 组，待处理 ${report.pending_groups} 组`
   }
 
@@ -675,6 +681,11 @@ export struct SettingsContent {
   }
 
   private fullSyncReportFailureLabel(failure: FullSyncReportFailure): string {
+    if (failure.target_kind === 'global') {
+      if (failure.phase === 'remote_publish') return '未能确认上传到远端'
+      if (failure.phase === 'publish_ack') return '远端已收到更新，本地还未确认'
+      if (failure.phase === 'cancelled') return '同步已取消'
+    }
     switch (failure.target_kind) {
       case 'app': return '应用数据'
       case 'project': return '作品数据'

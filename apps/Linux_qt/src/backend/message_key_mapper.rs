@@ -95,6 +95,7 @@ pub fn resolve_message_key(message_key: &str) -> &'static str {
         }
         "sync.result.auth_failed" => "sync.result.auth_failed",
         "sync.result.network_failed" => "sync.result.network_failed",
+        "sync.result.retry_backoff" => "sync.result.retry_backoff",
         "sync.result.non_fast_forward" => "sync.result.non_fast_forward",
         "sync.result.unrelated_histories" => "sync.result.unrelated_histories",
         _ => "error.other",

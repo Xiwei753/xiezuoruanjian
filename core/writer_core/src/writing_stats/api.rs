@@ -178,7 +178,7 @@ pub struct StatsApi {
             (
                 u64,
                 u64,
-                std::sync::Arc<crate::writing_stats::replay::ProofReplaySession>,
+                std::sync::Arc<crate::writing_stats::replay::ChapterReplay>,
             ),
         >,
     >,
@@ -1358,7 +1358,7 @@ impl StatsApi {
             "{}|{}",
             request.chapter_id,
             if request.device_id.is_empty() {
-                "__origin"
+                "__chapter_timeline"
             } else {
                 &request.device_id
             }
@@ -1374,7 +1374,7 @@ impl StatsApi {
                 }
             }
         }
-        let session = std::sync::Arc::new(crate::writing_stats::replay::ProofReplaySession::open(
+        let session = std::sync::Arc::new(crate::writing_stats::replay::ChapterReplay::open(
             &self.store,
             request,
         )?);

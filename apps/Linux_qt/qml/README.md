@@ -13,6 +13,8 @@
 
 作品和星图封面共用 [HubCoverShelf](HubCoverShelf.qml) ：单击或 Enter 打开，Ctrl 加点切换选中，Shift 加点选择一段，键盘也可用空格选择。Delete 或右键菜单发起删除，确认前保留原数据。
 
+[同步历史](SyncPage.qml) 将远端发布失败、本地回执未确认或取消显示为整轮未完成，业务数据组的计数仍按报告原样显示。
+
 表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
@@ -29,7 +31,7 @@
 
 一键排版的结果与原文相同时，继续保留当前会话和撤销记录。
 
-在左侧目录右键章节名称或打开同一行的「⋯」菜单，可直接[回放整章](ProofReplayDialog.qml)，当前打开的章节保持不变。来源行显示这一步的设备名称。优先使用同步的别名或系统主机名，旧记录缺名称时显示设备类型。检查点独立标注记录时间；实际编辑帧在中文来源旁显示原始事件时间，精确到毫秒。打开时显示最新正文；在末尾点播放会从首笔前的基线按事件逐笔播放。导出仍使用当前证明链，不因来源行显示远端设备而改变。仅有检查点时没有可播放的事件。Core 明确返回暂无已保存记录时，不显示播放、导出或校验失败提示。
+在左侧目录右键章节名或从同一行的「⋯」菜单[回放整章](ProofReplayDialog.qml)，不会切换当前打开的章节。时间线随章节；每步显示来源设备和发生时间，「本步设备名称」可设置随工作区同步的别名。导出使用本步的证明记录。读帧失败时暂停并保留上一个显示成功的画面；仅有检查点时没有可播放的事件。
 
 [星图创作记录](StarMapProofReplayDialog.qml)使用同一根星图在各设备上的创作时间轴，每步注明原设备，并自动切到该步实际编辑的画布。进度条支持方向键逐事件移动。手动查看当前历史帧可达的子图或返回上层时保留时间位置。设备级证明链和导出不变。读帧失败时暂停并保留最后成功的帧，用户可手动继续。历史帧的跨图连线落在当前图路径的第一个入口；回放直接读取 Core 路径枚举的 ID 字段。切换活动画布时，退场层直接复用旧画布已经发布的节点排版、几何、连线和预览，不再构建一份可编辑模型。祖先连线投影只在完整入口路径和祖先快照都相同的情况下复用；目录已有对应展开项时只更新路由高亮和定位。
 

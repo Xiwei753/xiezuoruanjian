@@ -18,8 +18,7 @@ Dialog {
     property var syncBackendRef: null
     property var deviceAliases: ({})
     property string chapterId: ""
-    property string deviceId: ""
-    property string selectedDeviceId: ""
+    readonly property string eventDeviceId: frame ? String(frame.eventDeviceId || "") : ""
     property var dt: null
     property var frame: null
     property bool hasNoProofRecords: false
@@ -30,12 +29,12 @@ Dialog {
     property bool playing: false
     property real playbackSpeed: 1.0
     property int playbackInterval: 260
-    property string exportJson: ""
+    property bool exportFailed: false
 
     title: qsTr("手写证明回放")
     modal: true
-    width: 760
-    height: 620
+    width: parent ? Math.max(0, Math.min(760, parent.width - 24)) : 760
+    height: parent ? Math.max(0, Math.min(620, parent.height - 24)) : 620
     anchors.centerIn: parent
 
     function updatePlaybackInterval() {
@@ -74,18 +73,6 @@ Dialog {
         return Object.prototype.hasOwnProperty.call(deviceAliases, id) ? deviceAliases[id] : ""
     }
 
-    // The displayed edit can originate from a different device than the replay chain.
-    function eventDeviceId() {
-        return frame && frame.eventId ? String(frame.eventDeviceId || frame.deviceId || "") : ""
-    }
-
-    function eventDeviceLabel() {
-        const id = eventDeviceId()
-        const branch = (frame.branches || []).find(item => item.deviceId === id)
-        const name = deviceAlias(id) || deviceKind(branch || {})
-        return name === qsTr("设备") ? qsTr("未知设备") : name
-    }
-
     function editSource(source) {
         switch (source) {
         case "human_typed": return qsTr("键盘输入")
@@ -103,23 +90,22 @@ Dialog {
         const stamp = currentTimestamp > 0
                 ? Qt.formatDateTime(new Date(currentTimestamp), "yyyy-MM-dd HH:mm:ss.zzz tt") : ""
         if (frame.eventId) {
-            const source = editSource(frame.source)
-            const device = eventDeviceLabel()
-            return stamp ? qsTr("来源：%1 · %2 · 发生时间 %3").arg(source).arg(device).arg(stamp)
-                         : qsTr("来源：%1 · %2 · 事件时间未知").arg(source).arg(device)
+            const device = (frame.branches || []).find(branch => branch.deviceId === eventDeviceId)
+            const name = eventDeviceId ? (deviceAlias(eventDeviceId) || deviceKind(device || ({}))) : ""
+            const source = name ? qsTr("%1 · %2").arg(editSource(frame.source)).arg(name) : editSource(frame.source)
+            return stamp ? qsTr("来源：%1 · 发生时间 %2").arg(source).arg(stamp)
+                         : qsTr("来源：%1 · 事件时间未知").arg(source)
         }
         if (stamp)
             return qsTr("正文检查点 · 记录时间 %1").arg(stamp)
         return qsTr("起始正文")
     }
 
-    function loadFrame(position, requestedDeviceId) {
+    function loadFrame(position) {
         if (!editorBackendRef || !editorBackendRef.replay_chapter_proof_object || !chapterId)
             return false
-        var request = {
-            "chapterId": chapterId,
-            "deviceId": requestedDeviceId === undefined ? selectedDeviceId : requestedDeviceId
-        }
+        exportFailed = false
+        var request = {"chapterId": chapterId}
         if (position !== null && position !== undefined && position >= 0)
             request.targetIndex = position
         var next = null
@@ -128,20 +114,18 @@ Dialog {
         } catch (error) {
             // 后端未返回一帧，统一暂停并保留上一帧。
         }
-        if (next && next.noProofRecords === true && !request.deviceId && !frame) {
+        if (next && next.noProofRecords === true && !frame) {
             hasNoProofRecords = true
             playing = false
-            errorLabel.text = ""
+            errorLabel.replayError = ""
             return true
         }
         hasNoProofRecords = false
         if (!next || next.valid === undefined || typeof next.position !== "number") {
             playing = false
-            errorLabel.text = qsTr("无法读取回放数据")
+            errorLabel.replayError = qsTr("无法读取回放数据")
             return false
         }
-        // 后续定位与导出沿用实际成功读取的设备，而不是尚未成功的选择。
-        selectedDeviceId = String(next.deviceId || request.deviceId)
         deviceAliases = next.deviceAliases || ({})
         frame = next
         totalEvents = Number(next.totalEvents || 0)
@@ -149,7 +133,7 @@ Dialog {
         currentTimestamp = Number(next.timestampMs || 0)
         nextTimestamp = Number(next.nextTimestampMs || 0)
         updatePlaybackInterval()
-        errorLabel.text = (next.errors && next.errors.length > 0)
+        errorLabel.replayError = (next.errors && next.errors.length > 0)
                 ? next.errors.join("\n") : ""
         return true
     }
@@ -160,13 +144,11 @@ Dialog {
             deviceAliases = JSON.parse(json)
     }
 
-    function openForChapter(chapter, device) {
+    function openForChapter(chapter) {
         chapterId = String(chapter || "")
-        deviceId = String(device || "")
-        selectedDeviceId = deviceId
         deviceAliases = ({})
         playing = false
-        exportJson = ""
+        exportFailed = false
         frame = null
         hasNoProofRecords = false
         totalEvents = 0
@@ -281,6 +263,28 @@ Dialog {
             Layout.fillWidth: true
             Label {
                 Layout.fillWidth: true
+                visible: root.frame && root.frame.timelineDiscontinuity === true
+                wrapMode: Text.Wrap
+                text: qsTr("此步起点与上一步不同，显示当时实际记录的版本")
+            }
+            Button {
+                text: qsTr("本步设备名称")
+                visible: !!root.settingsBackendRef
+                enabled: root.eventDeviceId.length > 0
+                onClicked: {
+                    root.playing = false
+                    aliasDialog.targetDeviceId = root.eventDeviceId
+                    aliasInput.text = root.deviceAlias(aliasDialog.targetDeviceId)
+                    aliasDialog.open()
+                }
+            }
+        }
+
+        RowLayout {
+            visible: !root.hasNoProofRecords
+            Layout.fillWidth: true
+            Label {
+                Layout.fillWidth: true
                 text: root.currentFrameMetadata()
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
@@ -290,17 +294,6 @@ Dialog {
                 text: qsTr("链序号 %1").arg(root.frame ? Number(root.frame.seq || 0) : 0)
                 font.pixelSize: 12
                 opacity: 0.7
-            }
-            Button {
-                text: qsTr("设备名称")
-                visible: !!root.settingsBackendRef
-                enabled: root.eventDeviceId().length > 0
-                onClicked: {
-                    root.playing = false
-                    aliasDialog.targetDeviceId = root.eventDeviceId()
-                    aliasInput.text = root.deviceAlias(aliasDialog.targetDeviceId)
-                    aliasDialog.open()
-                }
             }
         }
 
@@ -329,6 +322,8 @@ Dialog {
 
         Label {
             id: errorLabel
+            property string replayError: ""
+            text: root.exportFailed ? qsTr("导出失败") : replayError
             Layout.fillWidth: true
             color: "#c0392b"
             wrapMode: Text.Wrap
@@ -340,24 +335,28 @@ Dialog {
             Label {
                 visible: !root.hasNoProofRecords
                 Layout.fillWidth: true
-                text: root.frame && root.frame.valid
-                      ? qsTr("哈希链校验通过")
-                      : qsTr("校验未通过或记录不完整")
+                text: !root.frame || !root.frame.valid ? qsTr("本步记录校验未通过")
+                      : root.frame.historyComplete === false ? qsTr("部分历史未能连续回放")
+                      : qsTr("本步记录校验通过")
                 color: root.frame && root.frame.valid ? "#2d7d46" : "#b9770e"
             }
             Button {
-                text: qsTr("导出证明包")
+                text: qsTr("导出本步记录的证明包")
                 visible: !root.hasNoProofRecords
-                enabled: !root.hasNoProofRecords && !!root.editorBackendRef && root.chapterId.length > 0
+                enabled: !root.hasNoProofRecords && !!root.editorBackendRef && !!root.frame && !!root.frame.deviceId
                 onClicked: {
-                    var exported = JSON.parse(root.editorBackendRef.export_chapter_proof_object(
-                                root.chapterId, root.selectedDeviceId))
-                    if (!exported || exported.containsHistoricalText === undefined) {
-                        errorLabel.text = qsTr("导出失败")
+                    let exported
+                    try {
+                        exported = JSON.parse(root.editorBackendRef.export_chapter_proof_object(
+                                    root.chapterId, root.frame.deviceId))
+                    } catch (error) {
+                        root.exportFailed = true
                         return
                     }
-                    root.exportJson = JSON.stringify(exported, null, 2)
-                    exportArea.text = root.exportJson
+                    root.exportFailed = !exported || typeof exported.containsHistoricalText !== "boolean"
+                    if (root.exportFailed)
+                        return
+                    exportArea.text = JSON.stringify(exported, null, 2)
                     exportDialog.open()
                 }
             }
@@ -426,6 +425,7 @@ Dialog {
 
     Dialog {
         id: exportDialog
+        onClosed: exportArea.clear()
         title: qsTr("证明包（包含历史正文，请确认后再分享）")
         modal: true
         width: 680

@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use git2::{
     build::TreeUpdateBuilder, AutotagOption, Commit, DiffOptions, Direction, ErrorClass, ErrorCode,
@@ -219,29 +220,6 @@ fn remote<'repo>(
     }
 }
 
-/// 只连接并读取 refs，不下载对象。用于路由可达性探测与诊断。
-pub(crate) fn probe(
-    cache_dir: &Path,
-    config: &GitHttpsRuntimeConfig,
-    accounting: &Arc<ProviderNetworkAccounting>,
-) -> Result<(), ProviderError> {
-    let repo = open_or_init(cache_dir)?;
-    let mut remote = remote(&repo, config)?;
-    let callbacks = credentials::callbacks(&config.username, config.secret.as_deref());
-    accounting.record_request(0);
-    let connection = remote
-        .connect_auth(
-            Direction::Fetch,
-            Some(callbacks),
-            Some(credentials::proxy_options()),
-        )
-        .map_err(|err| map_git_error(err, "connect_auth"))?;
-    connection
-        .list()
-        .map_err(|err| map_git_error(err, "list"))?;
-    Ok(())
-}
-
 /// 轻量 HEAD 探测：只 connect + list refs，不 fetch、不 flatten tree。
 ///
 /// 空闲轮询只需要把远端分支 HEAD 与上次消费的提交比较；这条路径不下载任何
@@ -252,6 +230,7 @@ pub(crate) fn probe_head(
     accounting: &Arc<ProviderNetworkAccounting>,
 ) -> Result<Option<Oid>, ProviderError> {
     let repo = open_or_init(cache_dir)?;
+    let started = Instant::now();
     let mut remote = remote(&repo, config)?;
     let branch_ref = format!("refs/heads/{}", config.branch);
     let callbacks = credentials::callbacks(&config.username, config.secret.as_deref());
@@ -266,6 +245,7 @@ pub(crate) fn probe_head(
     let heads = connection
         .list()
         .map_err(|err| map_git_error(err, "list"))?;
+    log::info!("sync.git_timing: phase=refs elapsed_ms={}", started.elapsed().as_millis());
     Ok(heads
         .iter()
         .find(|head| head.name() == branch_ref)
@@ -318,60 +298,65 @@ pub(crate) fn fetch_snapshot(
     repo: &Repository,
     config: &GitHttpsRuntimeConfig,
     accounting: &Arc<ProviderNetworkAccounting>,
+    branch_seen: bool,
 ) -> Result<Snapshot, ProviderError> {
-    let mut remote = remote(repo, config)?;
-    let branch_ref = format!("refs/heads/{}", config.branch);
-
-    // 先 connect/list：既验证认证与可达性，也准确判断分支是否已存在。
-    let callbacks = credentials::callbacks(&config.username, config.secret.as_deref());
-    accounting.record_request(0);
-    let connection = remote
-        .connect_auth(
-            Direction::Fetch,
-            Some(callbacks),
-            Some(credentials::proxy_options()),
-        )
-        .map_err(|err| map_git_error(err, "connect_auth"))?;
-    let heads = connection
-        .list()
-        .map_err(|err| map_git_error(err, "list"))?;
-    let branch_exists = heads.iter().any(|head| head.name() == branch_ref);
-    drop(connection);
-
-    if !branch_exists {
+    if !branch_seen && probe_head(repo.path(), config, accounting)?.is_none() {
         return Ok(Snapshot::default());
     }
-
-    let refspec = format!("+{branch_ref}:refs/remotes/{REMOTE_NAME}/{}", config.branch);
-    let mut fetch_options = FetchOptions::new();
-    let progress_accounting = Arc::clone(accounting);
+    let mut remote = remote(repo, config)?;
+    let branch_ref = format!("refs/heads/{}", config.branch);
+    let tracking_ref = format!("refs/remotes/{REMOTE_NAME}/{}", config.branch);
+    let refspec = format!("+{branch_ref}:{tracking_ref}");
+    let started = Instant::now();
     let mut last_received_bytes = 0usize;
+    let mut first_bytes_ms = None;
+    let mut all_objects_received_ms = None;
+    let mut fetched_head = None;
+    let mut fetch_options = FetchOptions::new();
     let mut callbacks = credentials::callbacks(&config.username, config.secret.as_deref());
-    callbacks.transfer_progress(move |progress| {
+    callbacks.transfer_progress(|progress| {
         let received_bytes = progress.received_bytes();
         let delta = received_bytes.saturating_sub(last_received_bytes);
         if delta > 0 {
-            progress_accounting.record_bytes_received(delta);
+            first_bytes_ms.get_or_insert_with(|| started.elapsed().as_millis());
+            accounting.record_bytes_received(delta);
             last_received_bytes = received_bytes;
+        }
+        if progress.total_objects() > 0 && progress.received_objects() == progress.total_objects() {
+            all_objects_received_ms.get_or_insert_with(|| started.elapsed().as_millis());
+        }
+        true
+    });
+    callbacks.update_tips(|name, _, new| {
+        if name == tracking_ref {
+            fetched_head = Some(new);
         }
         true
     });
     fetch_options.remote_callbacks(callbacks);
+    fetch_options.report_unchanged(true);
     fetch_options.proxy_options(credentials::proxy_options());
     fetch_options.download_tags(AutotagOption::None);
     accounting.record_request(0);
-    remote
-        .fetch(
-            &[refspec],
-            Some(&mut fetch_options),
-            Some("sujian sync fetch"),
-        )
-        .map_err(|err| map_git_error(err, "fetch"))?;
+    let result = remote.fetch(
+        &[refspec],
+        Some(&mut fetch_options),
+        Some("sujian sync fetch"),
+    );
+    drop(fetch_options);
+    let elapsed_ms = started.elapsed().as_millis();
+    log::info!(
+        "sync.git_timing: phase=fetch elapsed_ms={elapsed_ms} first_bytes_ms={first_bytes_ms:?} all_objects_received_ms={all_objects_received_ms:?} after_receive_ms={:?} pack_bytes={last_received_bytes} ok={}",
+        all_objects_received_ms.map(|received| elapsed_ms.saturating_sub(received)),
+        result.is_ok()
+    );
+    result.map_err(|err| map_git_error(err, "fetch"))?;
 
-    let remote_ref = format!("refs/remotes/{REMOTE_NAME}/{}", config.branch);
-    let head = repo
-        .refname_to_id(&remote_ref)
-        .map_err(|err| map_git_error(err, "resolve_fetched_branch"))?;
+    // A tracking ref can survive remote branch deletion; use this fetch's update.
+    let head = fetched_head.ok_or_else(|| ProviderError::PreconditionFailed {
+        path: branch_ref,
+        reason: "the advertised branch disappeared before fetch".to_string(),
+    })?;
     let commit = repo
         .find_commit(head)
         .map_err(|err| map_git_error(err, "find_fetched_commit"))?;
@@ -1499,7 +1484,7 @@ mod tests {
             secret: None,
         };
         let accounting = Arc::new(ProviderNetworkAccounting::new("git_https_test"));
-        let snapshot = fetch_snapshot(&cache, &config, &accounting).unwrap();
+        let snapshot = fetch_snapshot(&cache, &config, &accounting, false).unwrap();
 
         TreeFixture {
             cache,
@@ -1509,6 +1494,35 @@ mod tests {
             snapshot,
             _dir: dir,
         }
+    }
+
+    #[test]
+    fn routed_branch_is_probed_once_before_fetch() {
+        use crate::sync::provider::SyncProvider;
+        let fixture = tree_fixture();
+        let cache_dir = fixture._dir.path().join("routed-cache");
+        let mut provider = super::super::GitHttpsProvider::new(fixture.config.clone(), cache_dir);
+        provider.probe_for_route().unwrap();
+        let expected = fixture.snapshot.head.unwrap().to_string();
+        assert_eq!(provider.probe_remote_revision().unwrap(), Some(expected.clone()));
+        assert_eq!(provider.network_metrics().request_count, 1);
+        assert_eq!(provider.remote_revision().unwrap(), Some(expected));
+        assert_eq!(provider.network_metrics().request_count, 2);
+    }
+
+    #[test]
+    fn removed_branch_during_fetch_is_not_a_stale_snapshot() {
+        let fixture = tree_fixture();
+        let origin = Repository::open_bare(&fixture.origin_path).unwrap();
+        origin.find_reference("refs/heads/main").unwrap().delete().unwrap();
+        assert!(fetch_snapshot(&fixture.cache, &fixture.config, &fixture.accounting, true).is_err());
+        origin
+            .reference("refs/heads/other", fixture.snapshot.head.unwrap(), false, "fixture")
+            .unwrap();
+        assert!(fetch_snapshot(&fixture.cache, &fixture.config, &fixture.accounting, false)
+            .unwrap()
+            .head
+            .is_none());
     }
 
     fn entry_oid_at(repo: &Repository, tree_oid: Oid, path: &str) -> Oid {

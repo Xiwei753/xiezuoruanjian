@@ -24,13 +24,14 @@ function deviceKind(branch: ProofDeviceBranch): string {
   return platform + separator + kind
 }
 
-export function proofDeviceLabel(
-  branches: ProofDeviceBranch[], eventDeviceId: string, names?: Record<string, string>
+export function proofSourceDeviceName(
+  deviceId: string, devices: ProofDeviceBranch[], aliases?: Record<string, string>
 ): string {
-  const name = names === undefined ? undefined : names[eventDeviceId]
-  if (typeof name === 'string' && name.length > 0) return name
-  const branch = branches.find((item: ProofDeviceBranch): boolean => item.deviceId === eventDeviceId)
-  return branch === undefined ? '未知设备' : deviceKind(branch)
+  if (deviceId.length === 0) return ''
+  const alias = aliases === undefined ? undefined : aliases[deviceId]
+  if (typeof alias === 'string' && alias.length > 0) return alias
+  const device = devices.find((candidate: ProofDeviceBranch): boolean => candidate.deviceId === deviceId)
+  return device === undefined ? '设备' : deviceKind(device)
 }
 
 function editSource(source: string): string {
@@ -63,7 +64,8 @@ function formatTime(ms: number): string {
 export function proofFrameMetadata(eventId: string, source: string, timestampMs: number, deviceName: string): string {
   const stamp = formatTime(timestampMs)
   if (eventId) {
-    return `来源：${editSource(source)} · ${deviceName} · ${stamp ? '发生时间 ' + stamp : '事件时间未知'}`
+    const name = deviceName.length > 0 ? ` · ${deviceName}` : ''
+    return `来源：${editSource(source)}${name} · ${stamp ? '发生时间 ' + stamp : '事件时间未知'}`
   }
   return stamp ? `正文检查点 · 记录时间 ${stamp}` : '起始正文'
 }
