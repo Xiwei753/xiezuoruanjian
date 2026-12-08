@@ -1170,4 +1170,4 @@ fn is_manifest_publish_path(path: &str, is_delete: bool) -> bool {
 
 #[cfg(test)]
 #[path = "round_tests.rs"]
-mod tests;
+mod format_tests;
