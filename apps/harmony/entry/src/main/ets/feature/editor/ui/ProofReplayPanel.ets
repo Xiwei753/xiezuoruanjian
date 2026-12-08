@@ -2,8 +2,27 @@
 // 只渲染 Core 返回的正文、选区、来源与校验结果，不在 ArkTS 侧推演编辑规则。
 // 时间轴按章节内事件位置（0..N）定位，播放间隔由事件真实时间差和倍速计算。
 
+import { FrameCallback, PathShape } from '@kit.ArkUI'
+import { getHandwritingRanges, GlyphRange, handwritingClipAtProgress } from '../render/HandwritingReveal'
 import { WritingWorkflowCoordinator } from '../session/WritingWorkflowCoordinator'
 import { ProofDeviceBranch, proofSourceDeviceName, proofFrameMetadata } from './ProofReplayDisplay'
+
+interface ProofInkEdit {
+  erase: boolean
+  utf16Offset: number
+  text: string
+}
+
+class ProofInkFrameCallback extends FrameCallback {
+  action: (() => void) | null = null
+
+  onIdle(_timeLeftInNano: number): void {
+    const action = this.action
+    if (action !== null) {
+      action()
+    }
+  }
+}
 
 interface ProofReplayFrame {
   noProofRecords?: boolean
@@ -11,6 +30,7 @@ interface ProofReplayFrame {
   deviceId?: string
   eventDeviceId?: string
   timelineDiscontinuity?: boolean
+  inkEdit?: ProofInkEdit
   historyComplete?: boolean
   deviceAliases?: Record<string, string>
   eventId?: string
@@ -31,6 +51,18 @@ export struct ProofReplayPanel {
   coordinator: WritingWorkflowCoordinator | null = null
 
   @State private text: string = ''
+  @StorageProp('bodyEditorFontFamily') @Watch('clearReplayInk') private inkFamily: string = ''
+  @State private inkPreviewText: string | undefined = undefined
+  @State private inkClip: PathShape | undefined = undefined
+  private inkController: TextController = new TextController()
+  private inkFrame: ProofInkFrameCallback = new ProofInkFrameCallback()
+  private inkRanges: GlyphRange[] = []
+  private inkFramePosted: boolean = false
+  private inkErase: boolean = false
+  private inkWidth: number = 0
+  private inkHeight: number = 0
+  private inkStarted: number = 0
+  private inkDuration: number = 0
   @State private deviceId: string = ''
   @State private incomplete: boolean = false
   @State private discontinuity: boolean = false
@@ -50,16 +82,20 @@ export struct ProofReplayPanel {
   private requestVersion: number = 0
 
   aboutToAppear(): void {
+    this.inkFrame.action = (): void => this.drawReplayInk()
     void this.loadFrame(-1)
   }
 
   aboutToDisappear(): void {
     this.stopPlayback()
     this.requestVersion++
+    this.inkFrame.action = null
+    this.inkFramePosted = false
   }
 
   private stopPlayback(): void {
     this.playing = false
+    this.clearReplayInk()
     if (this.timerId >= 0) {
       clearTimeout(this.timerId)
       this.timerId = -1
@@ -76,7 +112,8 @@ export struct ProofReplayPanel {
     })
   }
 
-  private async loadFrame(targetIndex: number): Promise<void> {
+  private async loadFrame(targetIndex: number, animate: boolean = false): Promise<void> {
+    this.clearReplayInk()
     if (this.chapterId.length === 0 || this.coordinator === null) {
       return
     }
@@ -115,7 +152,33 @@ export struct ProofReplayPanel {
       this.exportJson = ''
       return
     }
-    this.text = frame.text !== undefined ? frame.text : ''
+    const after = frame.text ?? ''
+    const edit = frame.inkEdit
+    let ranges: GlyphRange[] = []
+    let preview = after
+    if (animate && this.playing && this.valid && frame.valid === true && frame.timelineDiscontinuity !== true &&
+        frame.position === this.eventPosition + 1 && edit !== undefined && this.inkFamily.length > 0) {
+      preview = edit.erase ? this.text : after
+      const start = edit.utf16Offset
+      const end = start + edit.text.length
+      if (preview.substring(start, end) === edit.text &&
+          preview.substring(0, start) + preview.substring(end) === (edit.erase ? after : this.text)) {
+        const font = this.inkFamily
+        const requestedAt = Date.now()
+        try {
+          ranges = await getHandwritingRanges(font, { start: start, text: edit.text })
+          if (font !== this.inkFamily || !this.playing || Date.now() - requestedAt > 120) {
+            ranges = []
+          }
+        } catch (_) {
+          // Font playback is optional; the verified proof frame is still usable.
+        }
+      }
+    }
+    if (requestVersion !== this.requestVersion) {
+      return
+    }
+    this.text = after
     this.deviceId = frame.deviceId ?? ''
     this.incomplete = frame.historyComplete === false
     this.discontinuity = frame.timelineDiscontinuity === true
@@ -128,6 +191,62 @@ export struct ProofReplayPanel {
     this.frameMetadata = proofFrameMetadata(frame.eventId ?? '', frame.source ?? '', this.timestampMs, deviceName)
     this.valid = frame.valid === true
     this.errors = frame.errors !== undefined ? frame.errors.join('\n') : ''
+    if (ranges.length > 0 && edit !== undefined) {
+      this.inkPreviewText = preview
+      this.inkRanges = ranges
+      this.inkErase = edit.erase
+      this.inkDuration = Math.max(16, Math.min(this.playbackDelay(), Math.round(190 / this.speed)))
+      this.scheduleInkFrame()
+    }
+  }
+
+  private clearReplayInk(): void {
+    this.inkRanges = []
+    this.inkStarted = 0
+    this.inkClip = undefined
+    this.inkPreviewText = undefined
+  }
+
+  private scheduleInkFrame(): void {
+    if (!this.inkFramePosted) {
+      try {
+        this.getUIContext().postFrameCallback(this.inkFrame)
+        this.inkFramePosted = true
+      } catch (_) {
+        this.clearReplayInk()
+      }
+    }
+  }
+
+  private drawReplayInk(): void {
+    this.inkFramePosted = false
+    if (this.inkRanges.length === 0) {
+      return
+    }
+    const now = Date.now()
+    if (this.inkStarted === 0) {
+      this.inkStarted = now
+    }
+    const fraction = Math.max(0, (now - this.inkStarted) / this.inkDuration)
+    if (fraction >= 1) {
+      this.clearReplayInk()
+      return
+    }
+    try {
+      const context = this.getUIContext()
+      const layout = this.inkController.getLayoutManager()
+      this.inkClip = layout === undefined ? undefined : handwritingClipAtProgress(layout, this.inkRanges,
+        this.inkFamily, context.vp2px(this.inkWidth), context.vp2px(this.inkHeight),
+        this.inkErase ? 1 - fraction : fraction)
+      this.scheduleInkFrame()
+    } catch (_) {
+      this.clearReplayInk()
+    }
+  }
+
+  private playbackDelay(): number {
+    const delta = this.nextTimestampMs > this.timestampMs ? this.nextTimestampMs - this.timestampMs : 260
+    return Math.max(40, Math.min(2000, Math.round(delta / Math.max(0.5, this.speed))))
   }
 
   private scheduleNext(): void {
@@ -135,18 +254,16 @@ export struct ProofReplayPanel {
       return
     }
     if (this.eventPosition >= this.totalEvents) {
-      this.stopPlayback()
+      // The last visual transition may still be running.
+      this.playing = false
       return
     }
-    const delta = this.nextTimestampMs > this.timestampMs
-      ? this.nextTimestampMs - this.timestampMs
-      : 260
-    const delay = Math.max(40, Math.min(2000, Math.round(delta / Math.max(0.5, this.speed))))
+    const delay = this.playbackDelay()
     this.timerId = setTimeout((): void => {
       if (!this.playing) {
         return
       }
-      void this.loadFrame(this.eventPosition + 1).then((): void => {
+      void this.loadFrame(this.eventPosition + 1, true).then((): void => {
         this.scheduleNext()
       })
     }, delay)
@@ -245,9 +362,15 @@ export struct ProofReplayPanel {
         .width('100%')
 
       Scroll() {
-        Text(this.text)
+        Text(this.inkPreviewText ?? this.text, { controller: this.inkController })
           .fontSize(15)
+          .fontFamily(this.inkFamily.length > 0 ? this.inkFamily : 'HarmonyOS Sans')
           .width('100%')
+          .clipShape(this.inkClip)
+          .onAreaChange((_old: Area, value: Area): void => {
+            this.inkWidth = Number(value.width)
+            this.inkHeight = Number(value.height)
+          })
       }
       .layoutWeight(1)
       .width('100%')

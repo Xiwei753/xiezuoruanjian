@@ -20,3 +20,5 @@
 带 `SJHW` 表的 TTF 在 API 26+ 播放已上屏字形的笔迹。Core 通过异步 Native Bridge 读取当前字体的笔顺帧，编辑器只对可独立裁切的原生字形暂时应用 [PathShape](https://developer.huawei.com/consumer/en/doc/harmonyos-references/js-apis-arkui-shape/)；190 ms 后移除裁切，显示系统原有字形。通过 [排版查询](https://developer.huawei.com/consumer/en/doc/doccenter-references/api/ts-text-common) 取得同一字形的 UTF-16 范围、绘制框与排版基线。输入法预编辑、粘贴、无笔迹和混合字形继续静态显示；失焦、切章、触摸与新输入会结束旧播放。不调用 `setStyledString` 绘制笔迹，不改动正文、回放记录或输入法结算。
 
 实机验收：导入素笺手作动态样本，在临时章内分别用直输、输入法提交及粘贴录制「0」「1」。检查只有上屏输入逐笔出现，邻字、行距、光标与滚动不变；再验证换章、选区替换、撤销、缺字、换行和中英混排。切回系统字体或换普通 TTF 后应全程静态。宿主机联调使用同一个 TTF 的 Rust 桥接输出，但不能代替真机验收。
+
+创作回放复用本机动态字体的笔迹裁切。连续播放中，少量手动插入字形正放，删除字形在原排版里倒放后才切到新正文；跳步、粘贴、断点和缺字仍采用已校验的静态回放帧。回放使用独立的只读 TextController，不借用写作页编辑会话。

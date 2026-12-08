@@ -242,6 +242,9 @@ impl ChapterTimeline {
         frame.timeline_discontinuity =
             recovered_tail.is_none() && position > 0 && self.discontinuities[position - 1];
         frame.history_complete = self.complete;
+        if position == 0 || frame.timeline_discontinuity || recovered_tail.is_some() {
+            frame.ink_edit = None;
+        }
         if position == 0 {
             frame.event_id.clear();
             frame.event_device_id.clear();

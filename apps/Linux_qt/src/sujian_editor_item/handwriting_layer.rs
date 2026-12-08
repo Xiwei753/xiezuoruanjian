@@ -13,6 +13,7 @@ pub(crate) struct HandwritingLayer {
     enabled: bool,
     duration_ms: u32,
     tasks: Vec<Task>,
+    replay_progress: Option<f64>,
 }
 
 struct Task {
@@ -40,6 +41,32 @@ impl HandwritingLayer {
 
     pub fn clear(&mut self) {
         self.tasks.clear();
+        self.replay_progress = None;
+    }
+
+    fn start_replay(&mut self, start: usize, text: &str, erase: bool) -> bool {
+        self.clear();
+        if !self.enabled() {
+            return false;
+        }
+        let Some(font) = self.font.as_ref() else {
+            return false;
+        };
+        for (offset, ch) in text.char_indices().take(MAX_ACTIVE) {
+            if let Ok(Some(glyph)) = font.glyph(ch) {
+                let from = start + offset;
+                self.tasks.push(Task {
+                    bytes: from..from + ch.len_utf8(),
+                    started: None,
+                    glyph,
+                });
+            }
+        }
+        if self.tasks.is_empty() {
+            return false;
+        }
+        self.replay_progress = Some(if erase { 1.0 } else { 0.0 });
+        true
     }
 
     pub fn edit(
@@ -104,6 +131,9 @@ impl HandwritingLayer {
         let snapshot = snapshot?;
         let mut glyphs = Vec::with_capacity(self.tasks.len());
         let lines = snapshot.resolve_viewport_lines(viewport.start, viewport.end - viewport.start);
+        // Review playback supplies its own clock; the live editor keeps its existing timer.
+        let replay_progress = self.replay_progress;
+        let duration_ms = self.duration_ms;
         self.tasks.retain_mut(|task| {
             let first = lines.partition_point(|line| line.byte_end <= task.bytes.start);
             let Some(line) = lines.get(first).filter(|line| {
@@ -112,20 +142,24 @@ impl HandwritingLayer {
                     && line.y < viewport.end
                     && line.y + line.height > viewport.start
             }) else {
-                return false;
+                return replay_progress.is_some();
             };
             // Start on the first frame with valid canonical shaping, not in the edit
             // callback: a slow layout must not eat the complete animation.
-            let start = *task.started.get_or_insert(now);
-            let fraction = now.saturating_duration_since(start).as_secs_f64() * 1000.0
-                / f64::from(self.duration_ms);
+            let fraction = replay_progress.unwrap_or_else(|| {
+                let start = *task.started.get_or_insert(now);
+                now.saturating_duration_since(start).as_secs_f64() * 1000.0 / f64::from(duration_ms)
+            });
             if fraction >= 1.0 {
-                return false;
+                // An erasure starts with the exact native glyph, then runs the same timeline backwards.
+                return replay_progress.is_some();
             }
             let contours = task.glyph.outline_at(fraction * task.glyph.duration_ms);
             // Too complex for a single preview frame: leave the canonical glyph alone.
             let Some(vertices) = triangulate(&contours) else {
-                return false;
+                // The tail of a detailed glyph may be dense; a reverse replay
+                // must be allowed to re-enter its simpler, drawable prefix.
+                return replay_progress.is_some();
             };
             glyphs.push(FrameGlyph {
                 bytes: task.bytes.clone(),
@@ -143,6 +177,10 @@ impl HandwritingLayer {
 
     pub fn has_tasks(&self) -> bool {
         !self.tasks.is_empty()
+    }
+
+    pub fn needs_timed_frame(&self) -> bool {
+        self.replay_progress.is_none() && self.has_tasks()
     }
 }
 
@@ -183,47 +221,55 @@ cpp! {{
         if (!graphemes.isAtBoundary() || graphemes.toNextBoundary() != qstart + length)
             return false;
 
-        auto flags = QTextLayout::RetrieveGlyphIndexes | QTextLayout::RetrieveGlyphPositions |
-                     QTextLayout::RetrieveStringIndexes;
-        const auto runs = line.glyphRuns(-1, -1, flags);
+        const auto flags = QTextLayout::RetrieveGlyphIndexes |
+                           QTextLayout::RetrieveGlyphPositions;
+        // Query the actual UTF-16 range before examining neighbours. A full
+        // line's string indexes can repeat the start of a mixed-font item.
+        const auto selected = line.glyphRuns(qstart, length, flags);
+        if (selected.size() != 1) return false;
+        const auto& run = selected.front();
+        const auto indexes = run.glyphIndexes();
+        const auto positions = run.positions();
+        if (indexes.size() != 1 || positions.size() != 1 ||
+            run.flags().testFlag(QGlyphRun::SplitLigature) ||
+            run.flags().testFlag(QGlyphRun::Underline) ||
+            run.flags().testFlag(QGlyphRun::StrikeOut) ||
+            run.flags().testFlag(QGlyphRun::Overline))
+            return false;
+        const QRawFont raw = run.rawFont();
+        const auto expected = raw.glyphIndexesForString(text.mid(qstart, length));
+        if (expected.size() != 1 || !expected[0] || expected[0] != indexes[0] ||
+            raw.unitsPerEm() != upm)
+            return false;
+        const QByteArray head = raw.fontTable("head");
+        const QByteArray digest = QCryptographicHash::hash(head, QCryptographicHash::Sha256);
+        if (head.isEmpty() || std::memcmp(digest.constData(), headHash, 32) != 0)
+            return false;
+
         const QPointF offset(offsetX, offsetY);
-        QRectF ink;
-        QPointF origin;
-        double scale = 0;
-        int matches = 0;
+        const QPointF origin = positions[0] + offset;
+        const double scale = raw.pixelSize() / upm;
+        const QRectF ink = raw.boundingRect(indexes[0]).translated(origin);
+        if (ink.isEmpty() || scale <= 0) return false;
+
+        bool matchedNativeGlyph = false;
         std::vector<QRectF> otherInk;
-        for (const auto& run : runs) {
-            const auto indices = run.glyphIndexes();
-            const auto positions = run.positions();
-            const auto strings = run.stringIndexes();
-            if (indices.size() != positions.size() || indices.size() != strings.size())
-                return false;
-            const QRawFont raw = run.rawFont();
-            for (qsizetype i = 0; i < indices.size(); ++i) {
-                if (strings[i] != qstart) {
-                    if (strings[i] > qstart && strings[i] < qstart + length) return false;
-                    otherInk.push_back(raw.boundingRect(indices[i]).translated(positions[i] + offset));
-                    continue;
+        for (const auto& native : line.glyphRuns(-1, -1, flags)) {
+            const auto nativeIndexes = native.glyphIndexes();
+            const auto nativePositions = native.positions();
+            if (nativeIndexes.size() != nativePositions.size()) return false;
+            const auto nativeFont = native.rawFont();
+            for (qsizetype i = 0; i < nativeIndexes.size(); ++i) {
+                const QPointF at = nativePositions[i] + offset;
+                if (!matchedNativeGlyph && nativeFont == raw && nativeIndexes[i] == indexes[0] &&
+                    std::abs(at.x() - origin.x()) < 0.01 && std::abs(at.y() - origin.y()) < 0.01) {
+                    matchedNativeGlyph = true;
+                } else {
+                    otherInk.push_back(nativeFont.boundingRect(nativeIndexes[i]).translated(at));
                 }
-                if (++matches != 1 || run.flags().testFlag(QGlyphRun::SplitLigature) ||
-                    run.flags().testFlag(QGlyphRun::Underline) ||
-                    run.flags().testFlag(QGlyphRun::StrikeOut) ||
-                    run.flags().testFlag(QGlyphRun::Overline))
-                    return false;
-                const auto expected = raw.glyphIndexesForString(text.mid(qstart, length));
-                if (expected.size() != 1 || !expected[0] || expected[0] != indices[i] ||
-                    raw.unitsPerEm() != upm)
-                    return false;
-                const QByteArray head = raw.fontTable("head");
-                const QByteArray digest = QCryptographicHash::hash(head, QCryptographicHash::Sha256);
-                if (head.isEmpty() || std::memcmp(digest.constData(), headHash, 32) != 0)
-                    return false;
-                origin = positions[i] + offset;
-                scale = raw.pixelSize() / upm;
-                ink = raw.boundingRect(indices[i]).translated(origin);
             }
         }
-        if (matches != 1 || ink.isEmpty() || scale <= 0) return false;
+        if (!matchedNativeGlyph) return false;
 
         // QSG glyph antialiasing may extend past the raw bounds. Snap a padded
         // hole to device pixels, and never cover an adjacent glyph's ink.
@@ -247,6 +293,49 @@ cpp! {{
 }}
 
 impl SujianEditorItem {
+    pub(crate) fn proof_ink_available(&self) -> bool {
+        self.handwriting.enabled()
+    }
+
+    pub(crate) fn begin_proof_ink(
+        &mut self,
+        byte_offset: u32,
+        edited: QString,
+        erase: bool,
+    ) -> bool {
+        let edited = edited.to_string();
+        let offset = byte_offset as usize;
+        if edited.is_empty()
+            || edited.chars().take(9).count() > 8
+            || !self
+                .pipeline
+                .committed_text()
+                .get(offset..)
+                .is_some_and(|rest| rest.starts_with(&edited))
+        {
+            return false;
+        }
+        let started = self.handwriting.start_replay(offset, &edited, erase);
+        if started {
+            self.request_frame_update();
+        }
+        started
+    }
+
+    pub(crate) fn set_proof_ink_progress(&mut self, progress: f64) {
+        if self.handwriting.replay_progress.is_some() && progress.is_finite() {
+            self.handwriting.replay_progress = Some(progress.clamp(0.0, 1.0));
+            self.request_frame_update();
+        }
+    }
+
+    pub(crate) fn clear_proof_ink(&mut self) {
+        if self.handwriting.replay_progress.is_some() {
+            self.handwriting.clear();
+            self.request_frame_update();
+        }
+    }
+
     pub(crate) fn configure_handwriting_font(
         &mut self,
         source: QString,

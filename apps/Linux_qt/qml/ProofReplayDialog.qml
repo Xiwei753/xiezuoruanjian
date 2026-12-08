@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Sujian 1.0
 
 Dialog {
     id: root
@@ -30,6 +31,84 @@ Dialog {
     property real playbackSpeed: 1.0
     property int playbackInterval: 260
     property bool exportFailed: false
+    property bool replayInkReady: false
+    property bool inkActive: false
+    property real inkProgress: 0
+    property bool erasingInk: false
+    onInkProgressChanged: {
+        if (inkActive)
+            replayText.set_proof_ink_progress(erasingInk ? 1 - inkProgress : inkProgress)
+    }
+
+    function refreshReplayInk() {
+        finishInk()
+        let face = HandwritingPreferences.face
+        replayText.configure_handwriting_font(face.status === FontLoader.Ready
+                ? HandwritingPreferences.fontUrl.toString() : "",
+                HandwritingPreferences.dynamicInk, HandwritingPreferences.durationMs)
+        replayInkReady = replayText.proof_ink_available()
+        if (replayInkReady)
+            replayText.reload_plain_text(frame ? String(frame.text || "") : "")
+    }
+
+    function finishInk() {
+        inkAnimation.stop()
+        if (!inkActive)
+            return
+        inkActive = false
+        replayText.clear_proof_ink()
+        if (frame)
+            replayText.reload_plain_text(String(frame.text || ""))
+    }
+
+    function showReplayText(previous, next, animate) {
+        if (!replayInkReady)
+            return
+        const after = String(next.text || "")
+        const edit = next.inkEdit
+        if (animate && previous && previous.valid && next.valid && !next.timelineDiscontinuity &&
+                next.position === previous.position + 1 && edit && edit.text) {
+            const before = String(previous.text || "")
+            const visible = edit.erase ? before : after
+            const offset = edit.utf16Offset
+            const end = offset + edit.text.length
+            // A scrub or independently restored version must never fake an edit.
+            if (visible.slice(offset, end) === edit.text &&
+                    visible.slice(0, offset) + visible.slice(end) === (edit.erase ? after : before)) {
+                replayText.reload_plain_text(visible)
+                inkProgress = 0
+                erasingInk = edit.erase
+                if (replayText.begin_proof_ink(edit.byteOffset, edit.text, edit.erase)) {
+                    inkActive = true
+                    inkAnimation.duration = Math.max(16, Math.min(playbackInterval,
+                            Math.round(HandwritingPreferences.durationMs / playbackSpeed)))
+                    inkAnimation.start()
+                    return
+                }
+            }
+        }
+        replayText.reload_plain_text(after)
+    }
+
+    NumberAnimation {
+        id: inkAnimation
+        target: root
+        property: "inkProgress"
+        from: 0
+        to: 1
+        easing.type: Easing.Linear
+        onFinished: root.finishInk()
+    }
+
+    Connections {
+        target: HandwritingPreferences
+        function onFontUrlChanged() { if (root.visible) root.refreshReplayInk() }
+        function onDynamicInkChanged() { if (root.visible) root.refreshReplayInk() }
+    }
+    Connections {
+        target: HandwritingPreferences.face
+        function onStatusChanged() { if (root.visible) root.refreshReplayInk() }
+    }
 
     title: qsTr("手写证明回放")
     modal: true
@@ -101,7 +180,8 @@ Dialog {
         return qsTr("起始正文")
     }
 
-    function loadFrame(position) {
+    function loadFrame(position, animate) {
+        finishInk()
         if (!editorBackendRef || !editorBackendRef.replay_chapter_proof_object || !chapterId)
             return false
         exportFailed = false
@@ -127,12 +207,14 @@ Dialog {
             return false
         }
         deviceAliases = next.deviceAliases || ({})
+        const previous = frame
         frame = next
         totalEvents = Number(next.totalEvents || 0)
         currentPosition = Number(next.position || 0)
         currentTimestamp = Number(next.timestampMs || 0)
         nextTimestamp = Number(next.nextTimestampMs || 0)
         updatePlaybackInterval()
+        showReplayText(previous, next, animate === true)
         errorLabel.replayError = (next.errors && next.errors.length > 0)
                 ? next.errors.join("\n") : ""
         return true
@@ -153,19 +235,21 @@ Dialog {
         hasNoProofRecords = false
         totalEvents = 0
         currentPosition = 0
+        refreshReplayInk()
         loadFrame(null)
         open()
     }
 
-    function step(delta) {
+    function step(delta, animate) {
         var next = Math.max(0, Math.min(totalEvents, currentPosition + delta))
         if (next !== currentPosition)
-            loadFrame(next)
+            loadFrame(next, animate)
     }
 
     function togglePlayback() {
         if (playing) {
             playing = false
+            finishInk()
             return
         }
         if (totalEvents === 0)
@@ -176,7 +260,11 @@ Dialog {
         playing = true
     }
 
-    onClosed: playing = false
+    onClosed: {
+        playing = false
+        finishInk()
+        replayText.reload_plain_text("")
+    }
 
     Connections {
         target: root.syncBackendRef
@@ -189,7 +277,7 @@ Dialog {
         repeat: true
         running: root.playing
         onTriggered: {
-            root.step(1)
+            root.step(1, true)
             if (root.currentPosition >= root.totalEvents)
                 root.playing = false
         }
@@ -307,7 +395,7 @@ Dialog {
         }
 
         ScrollView {
-            visible: !root.hasNoProofRecords
+            visible: !root.hasNoProofRecords && !root.replayInkReady
             Layout.fillWidth: true
             Layout.fillHeight: true
             TextArea {
@@ -317,6 +405,36 @@ Dialog {
                 text: root.frame ? String(root.frame.text || "") : ""
                 placeholderText: qsTr("该章节还没有可回放的编辑事件")
                 font.pixelSize: 15
+            }
+        }
+
+        Flickable {
+            id: replayViewport
+            visible: !root.hasNoProofRecords && root.replayInkReady
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            contentWidth: width
+            contentHeight: Math.max(height, replayText.content_height)
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+
+            SujianEditorItem {
+                id: replayText
+                width: replayViewport.width
+                height: replayViewport.height
+                y: replayViewport.contentY
+                clip: true
+                enabled: false
+                editor_enabled: false
+                viewport_height: height
+                scroll_y: replayViewport.contentY
+                font_family: HandwritingPreferences.face.name || "serif"
+                font_pixel_size: 15
+                line_spacing: 1.3
+                padding: 8
+                text_color: root.dt ? root.dt.editorTextHex : "#292929"
+                typing_animation_enabled: false
             }
         }
 
