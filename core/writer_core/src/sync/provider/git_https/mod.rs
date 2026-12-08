@@ -12,9 +12,9 @@ mod credentials;
 mod repository;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::sync::hash::GitObjectFormat;
 use crate::sync::provider::capabilities::SyncCapabilities;
 use crate::sync::provider::error::ProviderError;
 use crate::sync::provider::model::{
@@ -35,8 +35,7 @@ pub struct GitHttpsProvider {
     config: GitHttpsRuntimeConfig,
     cache_dir: PathBuf,
     snapshot: Mutex<Option<repository::Snapshot>>,
-    routed_head: Mutex<Option<Option<String>>>,
-    branch_seen: AtomicBool,
+    remote_probe: Mutex<Option<repository::RemoteProbe>>,
     network_accounting: Arc<ProviderNetworkAccounting>,
 }
 
@@ -46,8 +45,7 @@ impl GitHttpsProvider {
             config,
             cache_dir,
             snapshot: Mutex::new(None),
-            routed_head: Mutex::new(None),
-            branch_seen: AtomicBool::new(false),
+            remote_probe: Mutex::new(None),
             network_accounting: Arc::new(ProviderNetworkAccounting::new(GIT_HTTPS_METRIC_SCOPE)),
         }
     }
@@ -56,16 +54,25 @@ impl GitHttpsProvider {
         &self.config
     }
 
-    /// 路由已看过的分支版本交给本轮第一次远端探测。
+    /// 路由已探测的引用与格式交给本轮首次快照使用，不重做握手。
     pub(crate) fn probe_for_route(&mut self) -> Result<(), ProviderError> {
-        self.routed_head = Mutex::new(Some(self.read_remote_head()?));
-        Ok(())
+        self.ensure_remote_probe().map(|_| ())
     }
 
-    fn read_remote_head(&self) -> Result<Option<String>, ProviderError> {
-        let head = repository::probe_head(&self.cache_dir, &self.config, &self.network_accounting)?;
-        self.branch_seen.store(head.is_some(), Ordering::Relaxed);
-        Ok(head.map(|oid| oid.to_string()))
+    fn ensure_remote_probe(&self) -> Result<repository::RemoteProbe, ProviderError> {
+        let mut guard = self.remote_probe.lock().map_err(|_| ProviderError::Other {
+            reason: "git provider probe lock poisoned".to_string(),
+        })?;
+        if let Some(probe) = *guard {
+            return Ok(probe);
+        }
+        let probe = repository::probe_remote(&self.config, &self.network_accounting)?;
+        *guard = Some(probe);
+        Ok(probe)
+    }
+
+    fn open_cache(&self) -> Result<git2::Repository, ProviderError> {
+        repository::open_or_init(&self.cache_dir, self.ensure_remote_probe()?.format)
     }
 
     /// 返回本轮同步固定使用的远端快照；首次调用时 fetch，之后一直复用。
@@ -76,12 +83,13 @@ impl GitHttpsProvider {
         if let Some(snapshot) = guard.as_ref() {
             return Ok(snapshot.clone());
         }
-        let repo = repository::open_or_init(&self.cache_dir)?;
+        let probe = self.ensure_remote_probe()?;
+        let repo = repository::open_or_init(&self.cache_dir, probe.format)?;
         let snapshot = repository::fetch_snapshot(
             &repo,
             &self.config,
             &self.network_accounting,
-            self.branch_seen.load(Ordering::Relaxed),
+            probe.head.is_some(),
         )?;
         *guard = Some(snapshot.clone());
         Ok(snapshot)
@@ -113,7 +121,7 @@ impl GitHttpsProvider {
             });
         }
         let planned = self.snapshot()?;
-        let repo = repository::open_or_init(&self.cache_dir)?;
+        let repo = self.open_cache()?;
         self.commit_from(&repo, planned, mutations, message)
     }
 
@@ -180,6 +188,17 @@ impl SyncProvider for GitHttpsProvider {
         SyncCapabilities::git_https()
     }
 
+    fn git_object_format(&self) -> Option<GitObjectFormat> {
+        self.remote_probe
+            .lock()
+            .ok()?
+            .as_ref()
+            .map(|probe| match probe.format {
+                git2::ObjectFormat::Sha1 => GitObjectFormat::Sha1,
+                git2::ObjectFormat::Sha256 => GitObjectFormat::Sha256,
+            })
+    }
+
     fn remote_revision(&self) -> Result<Option<String>, ProviderError> {
         // Reuse the round snapshot.  The first call fetches the branch once;
         // every later call (planning recheck, checkpoint, diagnostics) reads
@@ -190,10 +209,7 @@ impl SyncProvider for GitHttpsProvider {
     /// 只读远端 refs 的轻量探测。空闲轮询用它把远端 HEAD 与上次消费的提交
     /// 比较，不 fetch、不 flatten tree；HEAD 没变就直接结束本轮。
     fn probe_remote_revision(&self) -> Result<Option<String>, ProviderError> {
-        if let Some(head) = self.routed_head.lock().unwrap_or_else(|p| p.into_inner()).take() {
-            return Ok(head);
-        }
-        self.read_remote_head()
+        Ok(self.ensure_remote_probe()?.head.map(|head| head.to_string()))
     }
 
     /// 以固定快照为 head、用本地缓存的 commit 做 tree diff。
@@ -208,7 +224,7 @@ impl SyncProvider for GitHttpsProvider {
         let Some(head) = snapshot.head else {
             return Ok(None);
         };
-        let repo = repository::open_or_init(&self.cache_dir)?;
+        let repo = self.open_cache()?;
         repository::changed_paths_between(&repo, base_revision, head)
     }
 
@@ -220,10 +236,10 @@ impl SyncProvider for GitHttpsProvider {
         if guard.is_some() {
             return true;
         }
-        let Ok(oid) = git2::Oid::from_str(revision) else {
+        let Ok(repo) = self.open_cache() else {
             return false;
         };
-        let Ok(repo) = repository::open_or_init(&self.cache_dir) else {
+        let Ok(oid) = repository::parse_oid(&repo, revision) else {
             return false;
         };
         match repository::snapshot_from_commit(&repo, oid) {
@@ -237,7 +253,7 @@ impl SyncProvider for GitHttpsProvider {
 
     fn list(&self, prefix: &str) -> Result<Vec<RemoteEntry>, ProviderError> {
         let snapshot = self.snapshot()?;
-        let repo = repository::open_or_init(&self.cache_dir)?;
+        let repo = self.open_cache()?;
         let needle = if prefix.is_empty() {
             None
         } else {
@@ -264,7 +280,7 @@ impl SyncProvider for GitHttpsProvider {
         // 本轮同步固定使用首次读取的 HEAD 快照；快照中没有的路径直接视为
         // 远端不存在。不能在这里隐式 fetch 并替换规划基线。
         let snapshot = self.snapshot()?;
-        let repo = repository::open_or_init(&self.cache_dir)?;
+        let repo = self.open_cache()?;
         let Some(content) = repository::read_blob(&repo, &snapshot, path)? else {
             return Ok(None);
         };
@@ -285,14 +301,9 @@ impl SyncProvider for GitHttpsProvider {
     ) -> Result<RemoteVersion, ProviderError> {
         // 前置条件必须针对本轮计划使用的快照校验；commit 会再确认远端 HEAD 未变化。
         let snapshot = self.snapshot()?;
-        let repo = repository::open_or_init(&self.cache_dir)?;
+        let repo = self.open_cache()?;
         repository::check_write_precondition(&repo, &snapshot, path, &precondition)?;
-        let version = RemoteVersion::new(
-            git2::Oid::hash_object(git2::ObjectType::Blob, content)
-                .map_err(|err| repository::map_git_error(err, "hash_blob"))?
-                .to_string(),
-        );
-        self.commit_from(
+        let mut committed = self.commit_from(
             &repo,
             snapshot,
             &[BatchMutation::Put {
@@ -301,12 +312,14 @@ impl SyncProvider for GitHttpsProvider {
             }],
             &format!("sujian: write {path}"),
         )?;
-        Ok(version)
+        committed.path_versions.remove(path).ok_or_else(|| ProviderError::Other {
+            reason: "written Git blob is missing from the commit receipt".to_string(),
+        })
     }
 
     fn delete(&self, path: &str, precondition: DeletePrecondition) -> Result<(), ProviderError> {
         let snapshot = self.snapshot()?;
-        let repo = repository::open_or_init(&self.cache_dir)?;
+        let repo = self.open_cache()?;
         repository::check_delete_precondition(&repo, &snapshot, path, &precondition)?;
         if snapshot.blob_oid(&repo, path)?.is_none() {
             return Ok(());
@@ -342,7 +355,7 @@ impl SyncProvider for GitHttpsProvider {
             self.config.branch
         ));
 
-        match repository::probe_head(&self.cache_dir, &self.config, &self.network_accounting) {
+        match repository::probe_remote(&self.config, &self.network_accounting) {
             Ok(_) => {
                 result.success = true;
                 result.network_ok = true;
