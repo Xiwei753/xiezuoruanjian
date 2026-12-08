@@ -62,4 +62,30 @@ mod tests {
         assert!(search("旧版", "setting").is_empty());
         assert_eq!(std::fs::read_to_string(data.path().join("settings.sync.json")).unwrap(), legacy);
     }
+    #[test]
+    fn obsolete_diagnostics_preferences_are_preserved_but_not_search_results() {
+        let data = tempfile::tempdir().unwrap();
+        let api = WriterCoreApi::new(data.path(), data.path().join("projects"));
+        let json = r#"{"diagnosticsEnabled":false,"diagnosticsVerbose":true,"statsDeviceId":"fixture-device","editorFontSize":16}"#;
+        let settings = data.path().join("settings.local.json");
+        std::fs::write(&settings, json).unwrap();
+        api.rebuild_search_index_json(None).unwrap();
+
+        for query in ["日志", "统计设备标识"] {
+            let results = api.global_search_json(query, "setting", 20, None).unwrap();
+            assert!(
+                serde_json::from_str::<Vec<SearchResult>>(&results)
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let font = api.global_search_json("字号", "setting", 20, None).unwrap();
+        let font = serde_json::from_str::<Vec<SearchResult>>(&font).unwrap();
+        assert!(
+            font.iter()
+                .any(|hit| hit.target.setting_key.as_deref() == Some("editorFontSize"))
+        );
+        assert_eq!(std::fs::read_to_string(settings).unwrap(), json);
+    }
+
 }

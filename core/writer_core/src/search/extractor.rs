@@ -1275,27 +1275,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         description: "开启 AI 辅助功能",
         section: "ai",
     },
-    SettingCatalogEntry {
-        key: "diagnosticsEnabled",
-        title: "启用诊断日志",
-        aliases: "日志 诊断 diagnostics log",
-        description: "记录应用诊断日志",
-        section: "diagnostics",
-    },
-    SettingCatalogEntry {
-        key: "diagnosticsVerbose",
-        title: "详细日志",
-        aliases: "日志 诊断 verbose diagnostics",
-        description: "记录更详细的诊断日志",
-        section: "diagnostics",
-    },
-    SettingCatalogEntry {
-        key: "statsDeviceId",
-        title: "统计设备标识",
-        aliases: "设备 统计 device stats",
-        description: "本机写作统计使用的设备标识",
-        section: "diagnostics",
-    },
 ];
 
 /// 把一份已解析的设置 JSON 展开成逐项可搜索的索引条目。

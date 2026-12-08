@@ -120,12 +120,6 @@ Item {
             return
         }
         var items = page && page.items ? page.items : []
-        // Core 的设置目录也用于鸿蒙；Qt 不展示本机已移除的日志设置。
-        items = items.filter(function(item) {
-            var key = item.target && item.target.settingKey
-            return key !== "diagnosticsEnabled" && key !== "diagnosticsVerbose"
-                    && key !== "statsDeviceId"
-        })
         results = append ? results.concat(items) : items
         nextCursor = page && page.nextCursor ? String(page.nextCursor) : ""
         searched = true
