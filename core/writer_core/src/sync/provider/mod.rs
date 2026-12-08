@@ -18,6 +18,8 @@ pub mod model;
 pub mod round;
 pub mod router;
 
+pub use crate::sync::hash::GitObjectFormat;
+
 #[cfg(feature = "github-api")]
 pub mod github;
 
@@ -206,6 +208,12 @@ pub trait SyncProvider: Send + Sync {
 
     /// 返回远端能力集合。
     fn capabilities(&self) -> capabilities::SyncCapabilities;
+
+    /// 远端已探明的 Git 对象格式。非 Git 或尚未读取元数据时返回 `None`；
+    /// 此方法不发起网络请求，不靠版本串长度猜测格式。
+    fn git_object_format(&self) -> Option<GitObjectFormat> {
+        None
+    }
 
     /// 只读查询远端当前分支的版本标识。
     ///
