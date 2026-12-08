@@ -548,6 +548,8 @@ impl SearchBackend {
                     _ => {}
                 }
             }
+            // 设置命中后定位到控件，不按标题或说明的每个字符位置拆成多条。
+            let once_per_item = entry.scope == SearchScope::Setting;
             let path = lookup.display_path(entry);
             let mut seen: HashSet<(u8, usize, usize)> = HashSet::new();
 
@@ -576,6 +578,10 @@ impl SearchBackend {
                         scope: entry.scope,
                         target: entry.target.clone(),
                     });
+                    if once_per_item {
+                        search_body = false;
+                        break;
+                    }
                 }
             }
 
@@ -604,6 +610,9 @@ impl SearchBackend {
                         scope: entry.scope,
                         target: entry.target.clone(),
                     });
+                    if once_per_item {
+                        break;
+                    }
                 }
             }
         }

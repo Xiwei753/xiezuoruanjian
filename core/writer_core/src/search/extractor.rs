@@ -1140,7 +1140,6 @@ fn extract_starmap_node(
 }
 
 struct SettingCatalogEntry {
-    group: &'static str,
     key: &'static str,
     title: &'static str,
     aliases: &'static str,
@@ -1151,7 +1150,6 @@ struct SettingCatalogEntry {
 /// 设置项的人类可读名称/别名/说明。索引展示这些文本，而不是原始 JSON。
 const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
     SettingCatalogEntry {
-        group: "local",
         key: "appearanceMode",
         title: "主题模式",
         aliases: "外观 深浅 深色 浅色 跟随系统 appearance theme dark light system",
@@ -1159,7 +1157,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "appearance",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "colorSource",
         title: "颜色来源",
         aliases: "配色 动态取色 内置主题 color source",
@@ -1167,7 +1164,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "appearance",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "dynamicColorEnabled",
         title: "动态取色",
         aliases: "壁纸 配色 monet dynamic color",
@@ -1175,7 +1171,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "appearance",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "selectedBuiltinThemeId",
         title: "内置主题",
         aliases: "配色 主题 builtin theme",
@@ -1183,7 +1178,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "appearance",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "selectedPaletteId",
         title: "已保存配色",
         aliases: "调色板 主题 palette",
@@ -1191,7 +1185,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "appearance",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "locale",
         title: "界面语言",
         aliases: "语言 地区 language locale",
@@ -1199,15 +1192,13 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "appearance",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "editorFontSize",
         title: "编辑器字号",
-        aliases: "字体大小 正文字号 font size",
+        aliases: "字体大小 正文字号 同步字号 font size",
         description: "正文编辑器的字号大小",
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "editorLineSpacingMultiplier",
         title: "行距",
         aliases: "行间距 间距 line spacing",
@@ -1215,7 +1206,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "autoIndentEnabled",
         title: "自动首行缩进",
         aliases: "缩进 首行 indent",
@@ -1223,7 +1213,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "autoIndentWidth",
         title: "缩进宽度",
         aliases: "缩进 字符 indent width",
@@ -1231,7 +1220,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "editorTypingAnimationEnabled",
         title: "打字动画",
         aliases: "输入动画 typing animation",
@@ -1239,7 +1227,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "editorSmoothCursorEnabled",
         title: "平滑光标",
         aliases: "光标动画 cursor smooth",
@@ -1247,7 +1234,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "editorTypingAnimationDurationMs",
         title: "打字动画时长",
         aliases: "输入动画 时间 typing duration",
@@ -1255,7 +1241,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "editorSmoothCursorDurationMs",
         title: "平滑光标时长",
         aliases: "光标动画 时间 cursor duration",
@@ -1263,7 +1248,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "editorCoordinatedTextCursorAnimationEnabled",
         title: "协同动画",
         aliases: "吞字 吐字 文本动画 coordinated animation",
@@ -1271,7 +1255,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "editor",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "autoSaveEnabled",
         title: "自动保存",
         aliases: "保存 auto save",
@@ -1279,7 +1262,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "save_sync",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "autoSaveDelayMs",
         title: "自动保存延迟",
         aliases: "保存 等待 时间 auto save delay",
@@ -1287,7 +1269,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "save_sync",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "aiEnabled",
         title: "启用 AI 功能",
         aliases: "人工智能 AI artificial intelligence",
@@ -1295,7 +1276,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "ai",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "diagnosticsEnabled",
         title: "启用诊断日志",
         aliases: "日志 诊断 diagnostics log",
@@ -1303,7 +1283,6 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "diagnostics",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "diagnosticsVerbose",
         title: "详细日志",
         aliases: "日志 诊断 verbose diagnostics",
@@ -1311,59 +1290,25 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "diagnostics",
     },
     SettingCatalogEntry {
-        group: "local",
         key: "statsDeviceId",
         title: "统计设备标识",
         aliases: "设备 统计 device stats",
         description: "本机写作统计使用的设备标识",
         section: "diagnostics",
     },
-    SettingCatalogEntry {
-        group: "sync",
-        key: "fontSize",
-        title: "同步字号",
-        aliases: "字体大小 正文字号 float font size",
-        description: "跨设备同步的编辑器字号",
-        section: "editor",
-    },
-    SettingCatalogEntry {
-        group: "sync",
-        key: "themeMode",
-        title: "主题模式（旧版）",
-        aliases: "外观 深浅 深色 浅色 theme dark light",
-        description: "旧版可同步主题模式",
-        section: "appearance",
-    },
 ];
 
-fn setting_value_text(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::Bool(true) => "已开启".to_string(),
-        serde_json::Value::Bool(false) => "已关闭".to_string(),
-        serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Null => "未设置".to_string(),
-        other => other.to_string(),
-    }
-}
-
 /// 把一份已解析的设置 JSON 展开成逐项可搜索的索引条目。
-fn settings_entries_from_value(group: &str, value: &serde_json::Value) -> Vec<IndexEntry> {
+fn settings_entries_from_value(value: &serde_json::Value) -> Vec<IndexEntry> {
     SETTINGS_CATALOG
         .iter()
-        .filter(|item| item.group == group)
         .filter_map(|item| {
-            let raw = value.get(item.key)?;
+            value.get(item.key)?;
             Some(IndexEntry {
-                object_id: format!("setting:{}:{}", group, item.key),
+                object_id: format!("setting:local:{}", item.key),
                 scope: SearchScope::Setting,
                 title: item.title.to_string(),
-                body: format!(
-                    "{} {} {} {}",
-                    item.key,
-                    item.aliases,
-                    item.description,
-                    setting_value_text(raw)
-                ),
+                body: format!("{} {}", item.description, item.aliases),
                 target: SearchTarget {
                     setting_key: Some(item.key.to_string()),
                     setting_section: Some(item.section.to_string()),
@@ -1379,9 +1324,9 @@ fn settings_entries_from_value(group: &str, value: &serde_json::Value) -> Vec<In
 /// 调用方传入的是刚从强类型设置 DTO 序列化出的内存 JSON（设置保存后的增量
 /// 投影）；磁盘读取走 [`extract_setting_entries`]，后者区分真实不存在与
 /// IO/JSON 损坏。
-pub fn extract_settings_from_json(group: &str, content: &str) -> Vec<IndexEntry> {
+pub(crate) fn extract_local_settings_from_json(content: &str) -> Vec<IndexEntry> {
     match serde_json::from_str::<serde_json::Value>(content) {
-        Ok(value) => settings_entries_from_value(group, &value),
+        Ok(value) => settings_entries_from_value(&value),
         Err(_) => Vec::new(),
     }
 }
@@ -1390,7 +1335,6 @@ fn extract_settings_file<T: serde::Serialize>(
     report: &mut ExtractionReport,
     app_data_root: &Path,
     file_name: &str,
-    group: &str,
     default: T,
 ) {
     let path = app_data_root.join(file_name);
@@ -1437,7 +1381,7 @@ fn extract_settings_file<T: serde::Serialize>(
     };
     report
         .entries
-        .extend(settings_entries_from_value(group, &value));
+        .extend(settings_entries_from_value(&value));
 }
 
 pub fn extract_setting_entries(app_data_root: &Path) -> Result<ExtractionReport> {
@@ -1446,15 +1390,7 @@ pub fn extract_setting_entries(app_data_root: &Path) -> Result<ExtractionReport>
         &mut report,
         app_data_root,
         "settings.local.json",
-        "local",
         crate::settings::LocalSettings::default(),
-    );
-    extract_settings_file(
-        &mut report,
-        app_data_root,
-        "settings.sync.json",
-        "sync",
-        crate::settings::SyncableSettings::default(),
     );
     Ok(report)
 }
