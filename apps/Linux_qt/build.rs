@@ -660,6 +660,7 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/DesktopWheelScrollHandler.qml");
     println!("cargo:rerun-if-changed=qml/StatusPill.qml");
     println!("cargo:rerun-if-changed=qml");
+    println!("cargo:rerun-if-changed=qml/fonts");
     if let Ok(entries) = fs::read_dir("qml") {
         for entry in entries.flatten() {
             let path = entry.path();

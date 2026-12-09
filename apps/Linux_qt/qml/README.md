@@ -66,3 +66,5 @@
 手绘搜索及新建图标共享 HanddrawnPlayback 控制器：实际图标显示时根据外观的动画开关启动单次笔迹播放；未提供动态笔迹或关闭动画时直接显示最终帧。
 
 [外观门禁](../../../scripts/check_ui_tokens.sh) 使用 Qt 6 qmllint 的 JSON 结果判断语法和 required 绑定；用 QMLLINT 指定工具，必要时以 QMLLINT_IMPORT_PATH 补充模块搜索路径。外部模块未解析时仍需完整 Qt 构建核对。
+
+导入正文字体后，编辑区与回放都先用导入字体，缺字优先使用随包的[霞鹜文楷轻便版](fonts/README.md)，仍无字形才交给 Qt 的系统回退。未导入的默认字体保持不变；笔迹动画只读导入字体的 SJHW 表。

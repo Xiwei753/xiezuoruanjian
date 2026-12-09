@@ -32,6 +32,7 @@ Dialog {
     property real playbackSpeed: 1.0
     property int playbackInterval: 260
     property bool exportFailed: false
+    readonly property bool useNativeReplayText: HandwritingPreferences.face.status === FontLoader.Ready
     property bool replayInkReady: false
     property bool inkActive: false
     readonly property bool playbackActive: playing || (inkActive && !inkAnimation.paused)
@@ -49,7 +50,7 @@ Dialog {
                 ? HandwritingPreferences.fontUrl.toString() : "",
                 HandwritingPreferences.dynamicInk, HandwritingPreferences.durationMs)
         replayInkReady = replayText.proof_ink_available()
-        if (replayInkReady)
+        if (useNativeReplayText)
             replayText.reload_plain_text(frame ? String(frame.text || "") : "")
     }
 
@@ -64,11 +65,11 @@ Dialog {
     }
 
     function showReplayText(previous, next, animate) {
-        if (!replayInkReady)
+        if (!useNativeReplayText)
             return
         const after = String(next.text || "")
         const edit = next.inkEdit
-        if (animate && previous && previous.valid && next.valid && !next.timelineDiscontinuity &&
+        if (replayInkReady && animate && previous && previous.valid && next.valid && !next.timelineDiscontinuity &&
                 next.position === previous.position + 1 && edit && edit.text) {
             const before = String(previous.text || "")
             const visible = edit.erase ? before : after
@@ -417,7 +418,7 @@ Dialog {
         }
 
         ScrollView {
-            visible: !root.hasNoProofRecords && !root.replayInkReady
+            visible: !root.hasNoProofRecords && !root.useNativeReplayText
             Layout.fillWidth: true
             Layout.fillHeight: true
             TextArea {
@@ -432,7 +433,7 @@ Dialog {
 
         Flickable {
             id: replayViewport
-            visible: !root.hasNoProofRecords && root.replayInkReady
+            visible: !root.hasNoProofRecords && root.useNativeReplayText
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -451,7 +452,7 @@ Dialog {
                 editor_enabled: false
                 viewport_height: height
                 scroll_y: replayViewport.contentY
-                font_family: HandwritingPreferences.face.name || "serif"
+                font_family: HandwritingPreferences.editorFontFamily
                 font_pixel_size: 15
                 line_spacing: 1.3
                 padding: 8

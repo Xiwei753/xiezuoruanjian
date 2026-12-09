@@ -127,6 +127,8 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/main.qml" as "main.qml",
     "qml/DesignTokens.qml" as "DesignTokens.qml",
     "qml/HandwritingPreferences.qml" as "HandwritingPreferences.qml",
+    "qml/fonts/LXGWWenKaiLite-Regular.ttf" as "fonts/LXGWWenKaiLite-Regular.ttf",
+    "qml/fonts/OFL-LXGW-WenKai-Lite.txt" as "fonts/OFL-LXGW-WenKai-Lite.txt",
     "qml/HanddrawnCanvas.qml" as "HanddrawnCanvas.qml",
     "qml/HanddrawnPlayback.qml" as "HanddrawnPlayback.qml",
     "qml/HanddrawnThemeSettings.qml" as "HanddrawnThemeSettings.qml",
