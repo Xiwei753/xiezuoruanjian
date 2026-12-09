@@ -458,8 +458,7 @@ Item {
             && !root.editorControllerRef.isLoadingChapter
         font_pixel_size: root.settingsBackendRef ? root.settingsBackendRef.setting_font_size : 16
         font_family: HandwritingPreferences.editorFontFamily
-        property string handwritingSource: HandwritingPreferences.face.status === FontLoader.Ready
-            ? HandwritingPreferences.fontUrl.toString() : ""
+        property string handwritingSource: HandwritingPreferences.handwritingSource
         property bool handwritingEnabled: HandwritingPreferences.dynamicInk
         property int handwritingDuration: HandwritingPreferences.durationMs
         function updateHandwriting() {

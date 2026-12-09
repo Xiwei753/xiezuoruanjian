@@ -38,7 +38,7 @@ ScrollView {
         title: qsTr("导入正文字体")
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("TrueType 字体 (*.ttf)")]
-        onAccepted: HandwritingPreferences.fontUrl = selectedFile
+        onAccepted: HandwritingPreferences.selectFont(selectedFile)
     }
 
     clip: true
@@ -423,28 +423,26 @@ ScrollView {
                         }
                         FormCard.FormButtonDelegate {
                             text: qsTr("导入正文字体")
-                            description: HandwritingPreferences.face.status === FontLoader.Ready
-                                ? HandwritingPreferences.face.name
-                                : HandwritingPreferences.face.status === FontLoader.Error
-                                    ? qsTr("无法打开字体文件") : qsTr("选择本机 TTF 字体")
+                            description: HandwritingPreferences.fontImportFailed
+                                ? qsTr("无法打开字体文件") : HandwritingPreferences.fontName || qsTr("选择本机 TTF 字体")
                             onClicked: handwritingPicker.open()
                         }
                         FormCard.FormButtonDelegate {
                             text: qsTr("恢复默认正文字体")
                             visible: HandwritingPreferences.fontUrl.toString() !== ""
-                            onClicked: HandwritingPreferences.fontUrl = ""
+                            onClicked: HandwritingPreferences.selectFont("")
                         }
                         FormCard.FormSwitchDelegate {
                             text: qsTr("动态手写")
                             description: qsTr("播放支持笔迹时间轴的字形，其他字形保持静态")
-                            enabled: HandwritingPreferences.face.status === FontLoader.Ready
+                            enabled: HandwritingPreferences.fontName !== ""
                             checked: HandwritingPreferences.dynamicInk
                             onToggled: HandwritingPreferences.dynamicInk = checked
                         }
                         UserValueSpinBoxDelegate {
                             label: qsTr("每字播放时间")
                             visible: HandwritingPreferences.dynamicInk
-                            enabled: HandwritingPreferences.face.status === FontLoader.Ready
+                            enabled: HandwritingPreferences.fontName !== ""
                             from: 70
                             to: 1200
                             stepSize: 10

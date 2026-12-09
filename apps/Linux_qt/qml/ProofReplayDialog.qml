@@ -32,7 +32,7 @@ Dialog {
     property real playbackSpeed: 1.0
     property int playbackInterval: 260
     property bool exportFailed: false
-    readonly property bool useNativeReplayText: HandwritingPreferences.face.status === FontLoader.Ready
+    readonly property bool useNativeReplayText: HandwritingPreferences.fontName !== ""
     property bool replayInkReady: false
     property bool inkActive: false
     readonly property bool playbackActive: playing || (inkActive && !inkAnimation.paused)
@@ -45,9 +45,7 @@ Dialog {
 
     function refreshReplayInk() {
         finishInk()
-        let face = HandwritingPreferences.face
-        replayText.configure_handwriting_font(face.status === FontLoader.Ready
-                ? HandwritingPreferences.fontUrl.toString() : "",
+        replayText.configure_handwriting_font(HandwritingPreferences.handwritingSource,
                 HandwritingPreferences.dynamicInk, HandwritingPreferences.durationMs)
         replayInkReady = replayText.proof_ink_available()
         if (useNativeReplayText)
@@ -106,12 +104,8 @@ Dialog {
 
     Connections {
         target: HandwritingPreferences
-        function onFontUrlChanged() { if (root.visible) root.refreshReplayInk() }
+        function onHandwritingSourceChanged() { if (root.visible) root.refreshReplayInk() }
         function onDynamicInkChanged() { if (root.visible) root.refreshReplayInk() }
-    }
-    Connections {
-        target: HandwritingPreferences.face
-        function onStatusChanged() { if (root.visible) root.refreshReplayInk() }
     }
 
     title: qsTr("手写证明回放")

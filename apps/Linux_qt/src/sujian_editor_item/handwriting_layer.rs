@@ -7,6 +7,11 @@ pub(crate) use software::{uses_software_backend, PreparedSoftwareInk};
 use std::{ops::Range, sync::Arc, time::Instant};
 use writer_core::handwriting_font::{Glyph, HandwritingFont, Point};
 
+cpp! {{
+    #include <QFile>
+    #include <QFontDatabase>
+}}
+
 const MAX_ACTIVE: usize = 32;
 
 #[derive(Default)]
@@ -345,7 +350,8 @@ impl SujianEditorItem {
         enabled: bool,
         duration: u32,
     ) {
-        if self.handwriting_source != source {
+        let font_changed = self.handwriting_source != source;
+        if font_changed {
             self.handwriting_source = source.clone();
             self.handwriting.font = None;
             let local = cpp!(unsafe [source as "QString"] -> QString as "QString" {
@@ -377,6 +383,10 @@ impl SujianEditorItem {
         self.handwriting.duration_ms = duration.clamp(70, 1200);
         self.handwriting.clear();
         self.clear_active_text_animations();
+        if font_changed {
+            // The family string can be identical after reimport, while its outlines changed.
+            self.layout_property_changed();
+        }
     }
 }
 
@@ -565,7 +575,60 @@ pub(crate) fn render(
     });
 }
 
+// FontLoader keeps URL-keyed registrations for the life of the QML engine.
+#[derive(QObject, Default)]
+struct ImportedWritingFont {
+    base: qt_base_class!(trait QObject),
+    // Qt IDs start at zero.
+    id: Option<i32>,
+    select: qt_method!(fn(&mut self, source: QString) -> QString),
+}
+
+impl ImportedWritingFont {
+    fn select(&mut self, source: QString) -> QString {
+        let mut current = self.id.unwrap_or(-1);
+        let id = &mut current as *mut i32;
+        let name = cpp!(unsafe [source as "QString", id as "int*"] -> QString as "QString" {
+            if (source.isEmpty()) {
+                if (*id >= 0)
+                    QFontDatabase::removeApplicationFont(*id);
+                *id = -1;
+                return {};
+            }
+            QFile file(QUrl(source).toLocalFile());
+            if (!file.open(QIODevice::ReadOnly))
+                return {};
+            const int replacement = QFontDatabase::addApplicationFontFromData(file.readAll());
+            if (replacement < 0)
+                return {};
+            const auto families = QFontDatabase::applicationFontFamilies(replacement);
+            if (families.isEmpty()) {
+                QFontDatabase::removeApplicationFont(replacement);
+                return {};
+            }
+            // Keep the old font if registration fails. A successful swap leaves
+            // only the newest imported face in Qt's font database.
+            if (*id >= 0)
+                QFontDatabase::removeApplicationFont(*id);
+            *id = replacement;
+            return families.constFirst();
+        });
+        self.id = (current >= 0).then_some(current);
+        name
+    }
+}
+
+impl Drop for ImportedWritingFont {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            cpp!(unsafe [id as "int"] { QFontDatabase::removeApplicationFont(id); });
+        }
+    }
+}
+
 pub fn register_preferences() {
+    qmetaobject::qml_register_type::<ImportedWritingFont>(c"Sujian", 1, 0, c"ImportedWritingFont");
+
     cpp!(unsafe [] {
         qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/HandwritingPreferences.qml")),
                                  "Sujian", 1, 0, "HandwritingPreferences");
