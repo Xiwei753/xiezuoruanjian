@@ -180,6 +180,7 @@ struct TreeRow {
     /// 子行所属的容器星图（父行实际加载的星图）；根行为空。
     parent_starmap_id: String,
     kind: RowKind,
+    node_kind: Option<writer_core::api::types::StarMapNodeKindDto>,
     /// 行所代表对象自身的 ID：根星图 ID / Embed 实例 ID / 节点 ID。
     object_id: String,
     /// 共享素材 ID：星图本体 ID 或节点本体 ID；旧数据回退为实例 ID。
@@ -228,6 +229,7 @@ struct TreeState {
 
 struct ChildSpec {
     kind: RowKind,
+    node_kind: Option<writer_core::api::types::StarMapNodeKindDto>,
     title: String,
     starmap_id: String,
     segment: Option<RouteSegment>,
@@ -359,6 +361,7 @@ impl StarmapTreeModelRust {
             segments: Vec::new(),
             parent_starmap_id: String::new(),
             kind: RowKind::Root,
+            node_kind: None,
             object_id: root_id.clone(),
             asset_id: root_id.clone(),
             object_key: root_object_key,
@@ -401,6 +404,7 @@ impl StarmapTreeModelRust {
                         .unwrap_or_else(|| target_starmap_id.clone());
                     children.push(ChildSpec {
                         kind: RowKind::Embed,
+                        node_kind: None,
                         title,
                         starmap_id: target_starmap_id,
                         segment: Some(RouteSegment::Embed {
@@ -427,6 +431,7 @@ impl StarmapTreeModelRust {
                         };
                         children.push(ChildSpec {
                             kind: RowKind::Portal,
+                            node_kind: None,
                             title,
                             starmap_id: target_starmap_id,
                             segment: Some(RouteSegment::Portal {
@@ -447,6 +452,7 @@ impl StarmapTreeModelRust {
                         };
                         children.push(ChildSpec {
                             kind: RowKind::Node,
+                            node_kind: Some(node.kind),
                             title,
                             starmap_id: container_starmap_id.clone(),
                             segment: None,
@@ -539,6 +545,7 @@ impl StarmapTreeModelRust {
                     segments: child_segments,
                     parent_starmap_id: parent_starmap_id.clone(),
                     kind: spec.kind,
+                    node_kind: spec.node_kind,
                     object_id: spec.object_id,
                     asset_id: spec.asset_id,
                     object_key: child_object_key.clone(),
@@ -615,6 +622,7 @@ impl StarmapTreeModelRust {
             out.push(serde_json::json!({
                 "title": row.title,
                 "rowKind": row.kind.as_str(),
+                "nodeKind": row.node_kind,
                 "depth": row.depth,
                 "routeKey": row.route_key(),
                 "rootStarmapId": row.root_starmap_id,

@@ -911,6 +911,14 @@
         <source>重新指定</source>
         <translation>重新指定</translation>
     </message>
+    <message>
+        <source>节点模板</source>
+        <translation>节点模板</translation>
+    </message>
+    <message>
+        <source>节点正文（可选）</source>
+        <translation>节点正文（可选）</translation>
+    </message>
 </context>
 <context>
     <name>StarMapCard</name>
@@ -3451,6 +3459,34 @@
         <source>首行缩进宽度</source>
         <translation>首行缩进宽度</translation>
     </message>
+    <message>
+        <source>导入手写字体…</source>
+        <translation>导入手写字体…</translation>
+    </message>
+    <message>
+        <source>无法打开字体文件，已保留当前字体</source>
+        <translation>无法打开字体文件，已保留当前字体</translation>
+    </message>
+    <message>
+        <source>正文字体</source>
+        <translation>正文字体</translation>
+    </message>
+    <message>
+        <source>清除已导入字体</source>
+        <translation>清除已导入字体</translation>
+    </message>
+    <message>
+        <source>系统字体 · %1</source>
+        <translation>系统字体 · %1</translation>
+    </message>
+    <message>
+        <source>选择系统字体…</source>
+        <translation>选择系统字体…</translation>
+    </message>
+    <message>
+        <source>选择系统正文字体</source>
+        <translation>选择系统正文字体</translation>
+    </message>
 </context>
 <context>
     <name>AgentCliPicker</name>
@@ -4408,6 +4444,14 @@
         <source>重命名</source>
         <translation>重命名</translation>
     </message>
+    <message>
+        <source>全部节点</source>
+        <translation>全部节点</translation>
+    </message>
+    <message>
+        <source>按节点模板筛选</source>
+        <translation>按节点模板筛选</translation>
+    </message>
 </context>
 <context>
     <name>StarMapNodeMeasurer</name>
@@ -5180,6 +5224,216 @@
     <message>
         <source>图标出现时按原笔顺播放一次</source>
         <translation>图标出现时按原笔顺播放一次</translation>
+    </message>
+</context>
+<context>
+    <name>HandwritingPreferences</name>
+    <message>
+        <source>宋体 · 思源宋体</source>
+        <translation>宋体 · 思源宋体</translation>
+    </message>
+    <message>
+        <source>已导入的手写字体</source>
+        <translation>已导入的手写字体</translation>
+    </message>
+    <message>
+        <source>楷体 · 霞鹜文楷</source>
+        <translation>楷体 · 霞鹜文楷</translation>
+    </message>
+    <message>
+        <source>系统字体</source>
+        <translation>系统字体</translation>
+    </message>
+    <message>
+        <source>系统默认</source>
+        <translation>系统默认</translation>
+    </message>
+    <message>
+        <source>黑体 · 思源黑体</source>
+        <translation>黑体 · 思源黑体</translation>
+    </message>
+</context>
+<context>
+    <name>StarMapNodeTemplates</name>
+    <message>
+        <source>事件</source>
+        <translation>事件</translation>
+    </message>
+    <message>
+        <source>人物</source>
+        <translation>人物</translation>
+    </message>
+    <message>
+        <source>伏笔</source>
+        <translation>伏笔</translation>
+    </message>
+    <message>
+        <source>位置</source>
+        <translation>位置</translation>
+    </message>
+    <message>
+        <source>例外</source>
+        <translation>例外</translation>
+    </message>
+    <message>
+        <source>冲突</source>
+        <translation>冲突</translation>
+    </message>
+    <message>
+        <source>剧情</source>
+        <translation>剧情</translation>
+    </message>
+    <message>
+        <source>势力</source>
+        <translation>势力</translation>
+    </message>
+    <message>
+        <source>参与者</source>
+        <translation>参与者</translation>
+    </message>
+    <message>
+        <source>回收时机</source>
+        <translation>回收时机</translation>
+    </message>
+    <message>
+        <source>地点</source>
+        <translation>地点</translation>
+    </message>
+    <message>
+        <source>埋设位置</source>
+        <translation>埋设位置</translation>
+    </message>
+    <message>
+        <source>外观</source>
+        <translation>外观</translation>
+    </message>
+    <message>
+        <source>外貌</source>
+        <translation>外貌</translation>
+    </message>
+    <message>
+        <source>定义</source>
+        <translation>定义</translation>
+    </message>
+    <message>
+        <source>性格</source>
+        <translation>性格</translation>
+    </message>
+    <message>
+        <source>持有者</source>
+        <translation>持有者</translation>
+    </message>
+    <message>
+        <source>据点与影响范围</source>
+        <translation>据点与影响范围</translation>
+    </message>
+    <message>
+        <source>控制者</source>
+        <translation>控制者</translation>
+    </message>
+    <message>
+        <source>时间</source>
+        <translation>时间</translation>
+    </message>
+    <message>
+        <source>来历</source>
+        <translation>来历</translation>
+    </message>
+    <message>
+        <source>物品</source>
+        <translation>物品</translation>
+    </message>
+    <message>
+        <source>环境与外观</source>
+        <translation>环境与外观</translation>
+    </message>
+    <message>
+        <source>用途</source>
+        <translation>用途</translation>
+    </message>
+    <message>
+        <source>盟友与对手</source>
+        <translation>盟友与对手</translation>
+    </message>
+    <message>
+        <source>目标</source>
+        <translation>目标</translation>
+    </message>
+    <message>
+        <source>相关事件</source>
+        <translation>相关事件</translation>
+    </message>
+    <message>
+        <source>相关人物与事件</source>
+        <translation>相关人物与事件</translation>
+    </message>
+    <message>
+        <source>真实含义</source>
+        <translation>真实含义</translation>
+    </message>
+    <message>
+        <source>空白节点</source>
+        <translation>空白节点</translation>
+    </message>
+    <message>
+        <source>经过</source>
+        <translation>经过</translation>
+    </message>
+    <message>
+        <source>结果与影响</source>
+        <translation>结果与影响</translation>
+    </message>
+    <message>
+        <source>能力</source>
+        <translation>能力</translation>
+    </message>
+    <message>
+        <source>落点</source>
+        <translation>落点</translation>
+    </message>
+    <message>
+        <source>表面含义</source>
+        <translation>表面含义</translation>
+    </message>
+    <message>
+        <source>规则与限制</source>
+        <translation>规则与限制</translation>
+    </message>
+    <message>
+        <source>设定</source>
+        <translation>设定</translation>
+    </message>
+    <message>
+        <source>资源</source>
+        <translation>资源</translation>
+    </message>
+    <message>
+        <source>起因</source>
+        <translation>起因</translation>
+    </message>
+    <message>
+        <source>起点</source>
+        <translation>起点</translation>
+    </message>
+    <message>
+        <source>身份</source>
+        <translation>身份</translation>
+    </message>
+    <message>
+        <source>转折</source>
+        <translation>转折</translation>
+    </message>
+    <message>
+        <source>重要关系</source>
+        <translation>重要关系</translation>
+    </message>
+    <message>
+        <source>限制</source>
+        <translation>限制</translation>
+    </message>
+    <message>
+        <source>领导与成员</source>
+        <translation>领导与成员</translation>
     </message>
 </context>
 </TS>

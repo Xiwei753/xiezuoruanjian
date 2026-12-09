@@ -619,36 +619,56 @@ impl WriterCoreApi {
         tag_id: String,
         name: String,
     ) -> ApiResult<AnnotationTagDto> {
+        self.update_tag(project_id, tag_id, Some(name), None)
+    }
+
+    /// Update only the fields supplied. A present color with no value clears it.
+    pub fn update_tag(
+        &self,
+        project_id: String,
+        tag_id: String,
+        name: Option<String>,
+        color: Option<Option<String>>,
+    ) -> ApiResult<AnnotationTagDto> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        let name = name.trim();
-        if name.is_empty() || name.chars().any(char::is_control) {
+        let name = name.as_deref().map(str::trim);
+        if name.is_some_and(|name| name.is_empty() || name.chars().any(char::is_control)) {
             return Err(invalid_annotation("tag name must be non-empty text"));
         }
         let store = self.annotation_store(&project_id)?;
-        if store
-            .list_tags()?
-            .iter()
-            .any(|tag| tag.name == name && tag.tag_id != tag_id)
-        {
-            return Err(invalid_annotation(
-                "tag name already exists in this project",
-            ));
-        }
         let mut tag = store
             .get_tag(&tag_id)
             .map_err(WriterError::from)?
             .filter(|tag| tag.deleted_at_ms.is_none())
             .ok_or_else(|| invalid_annotation("tag does not exist"))?;
+        let next_name = name.unwrap_or(&tag.name);
+        if next_name != tag.name && store.list_tags()?.iter().any(|tag| tag.name == next_name) {
+            return Err(invalid_annotation(
+                "tag name already exists in this project",
+            ));
+        }
+        let next_color = color.map_or_else(
+            || tag.color.clone(),
+            |color| {
+                color
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+            },
+        );
+        if next_name == tag.name && next_color == tag.color {
+            return Ok(tag_to_dto(tag));
+        }
         let before = Self::annotation_snapshot(tag.updated_at_ms.to_string(), tag.name.clone());
-        tag.name = name.to_string();
+        tag.name = next_name.to_string();
+        tag.color = next_color;
         tag.updated_at_ms = chrono::Utc::now().timestamp_millis();
         let result = tag_to_dto(tag.clone());
         let after = Self::annotation_snapshot(tag.updated_at_ms.to_string(), tag.name.clone());
         let paths = store
             .apply_mutation(AnnotationMutation::UpsertTag(tag))
             .map_err(WriterError::from)?;
-        self.finish_annotation_write(&project_id, paths, "rename_annotation_tag");
+        self.finish_annotation_write(&project_id, paths, "update_annotation_tag");
         self.record_annotation_object(
             &project_id,
             crate::writing_stats::ContributionObjectType::Tag,

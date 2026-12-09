@@ -306,6 +306,7 @@ pub mod qobject {
             starmap_id: QString,
             title: QString,
             kind: QString,
+            body: QString,
             x: f64,
             y: f64,
         ) -> QString;
@@ -1239,10 +1240,11 @@ impl StarMapBackendRust {
         starmap_id: QString,
         title: QString,
         kind: QString,
+        body: QString,
         x: f64,
         y: f64,
     ) -> QString {
-        self.with_app_mut(|app| app.create_starmap_node_json(starmap_id, title, kind, x, y))
+        self.with_app_mut(|app| app.create_starmap_node_json(starmap_id, title, kind, body, x, y))
             .unwrap_or_else(|_| {
                 QString::from(crate::backend::json_utils::borrow_conflict_error_json())
             })
@@ -2081,6 +2083,7 @@ impl qobject::StarMapBackend {
         starmap_id: qobject::QString,
         title: qobject::QString,
         kind: qobject::QString,
+        body: qobject::QString,
         x: f64,
         y: f64,
     ) -> qobject::QString {
@@ -2088,6 +2091,7 @@ impl qobject::StarMapBackend {
             from_qstring(starmap_id),
             from_qstring(title),
             from_qstring(kind),
+            from_qstring(body),
             x,
             y,
         ))
@@ -2105,6 +2109,7 @@ impl qobject::StarMapBackend {
             from_qstring(starmap_id),
             from_qstring(title),
             from_qstring(kind),
+            QString::default(),
             x,
             y,
         ))

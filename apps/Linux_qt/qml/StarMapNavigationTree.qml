@@ -32,10 +32,12 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "StarMapNodeTemplates.js" as NodeTemplates
 import org.kde.kirigami as Kirigami
 
 Rectangle {
     id: root
+    objectName: "starMapNavigationTree"
 
     required property var dt
     property var starmapBackendRef: null
@@ -56,7 +58,10 @@ Rectangle {
     // 已经成功建出根行的根 ID；用于区分“首次/换根”与同一根普通刷新。
     property string loadedRootStarmapId: ""
     // 模型按展开状态输出的扁平行快照。
-    property var rows: []
+    property var unfilteredRows: []
+    readonly property var filterOptions: [{ kind: "", label: qsTr("全部节点"), fields: [] }].concat(NodeTemplates.options())
+    readonly property var rows: NodeTemplates.filterRows(unfilteredRows, typeFilter.currentValue)
+
     // 读取当前根失败时的真实错误；成功刷新会清空。
     property string loadError: ""
 
@@ -120,14 +125,14 @@ Rectangle {
         // 模型每次刷新会替换整份行快照，键盘焦点仍应留在同一个对象。
         const keyboardRow = treeList.activeFocus ? rows[treeList.currentIndex] : null
         if (!starmapTreeModel) {
-            rows = []
+            unfilteredRows = []
             return
         }
         try {
             var parsed = JSON.parse(String(starmapTreeModel.visible_rows_json() || "[]"))
-            rows = Array.isArray(parsed) ? parsed : []
+            unfilteredRows = Array.isArray(parsed) ? parsed : []
         } catch (e) {
-            rows = []
+            unfilteredRows = []
         }
         if (keyboardRow) {
             const index = rowIndexForObjectKey(keyboardRow.objectKey)
@@ -420,6 +425,17 @@ Rectangle {
             font.pixelSize: 11
         }
 
+        ComboBox {
+            id: typeFilter
+            objectName: "starMapNodeTypeFilter"
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            model: root.filterOptions
+            textRole: "label"
+            valueRole: "kind"
+            Accessible.name: qsTr("按节点模板筛选")
+        }
+
         ListView {
             id: treeList
             // Issue #1048 复审：Qt 6.9+ Flickable 默认接受左键拖动，会移动整个
@@ -441,6 +457,13 @@ Rectangle {
             delegate: StarMapTreeRow {
                 width: treeList.width
                 keyboardCurrent: treeList.activeFocus && ListView.isCurrentItem
+                typeLabel: {
+                    const kind = modelData.nodeKind
+                    if (!kind || kind === "Note")
+                        return ""
+                    const template = root.filterOptions.find(option => option.kind === kind)
+                    return template ? template.label : ""
+                }
                 selected: root.currentObjectKey !== ""
                     ? String(modelData.objectKey || "") === root.currentObjectKey
                     : (String(modelData.rowKind || "") !== "node"

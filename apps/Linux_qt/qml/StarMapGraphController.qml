@@ -914,17 +914,22 @@ QtObject {
     }
 
     // Issue #793 评论 5884923277: createNode 接收 title，不再写死"新节点"。
-    function createNode(title, wx, wy) {
-        if (!ensureBackend()) return;
-        var res = normalizeBackendResult(starmapBackendRef.create_starmap_node(starmapId, title, "Note", wx, wy), qsTr("创建节点失败"));
+    function createNode(title, wx, wy, kind, body) {
+        if (!ensureBackend()) return false;
+        const raw = (kind && kind !== "Note") || body
+            ? starmapBackendRef.create_starmap_node_json(starmapId, title, kind || "Note", body || "", wx, wy)
+            : starmapBackendRef.create_starmap_node(starmapId, title, "Note", wx, wy)
+        var res = normalizeBackendResult(raw, qsTr("创建节点失败"));
         if (res.success) {
             clearError();
             noteHumanActivity();
             loadGraph(true);
             selectNode(res.data.id);
             structureChanged();
+            return true;
         } else {
             setError(backendErrorText(res, qsTr("创建节点失败")));
+            return false;
         }
     }
 

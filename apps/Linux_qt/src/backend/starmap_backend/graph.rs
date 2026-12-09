@@ -110,6 +110,7 @@ impl AppBackend {
         starmap_id: QString,
         title: QString,
         kind: QString,
+        body: QString,
         x: f64,
         y: f64,
     ) -> QString {
@@ -118,7 +119,17 @@ impl AppBackend {
         let k = kind.to_string();
         let core = self.core_api();
         let raw = match core.as_ref() {
-            Some(core) => starmap_bridge::create_starmap_node(core, &sid, &t, &k, x, y),
+            Some(core) if body.is_empty() => {
+                starmap_bridge::create_starmap_node(core, &sid, &t, &k, x, y)
+            }
+            Some(core) => starmap_bridge::create_starmap_node_with_content(
+                core,
+                &sid,
+                &t,
+                &k,
+                &body.to_string(),
+                (x, y),
+            ),
             None => crate::backend::json_utils::envelope_error_json(
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),

@@ -207,6 +207,17 @@ pub fn create_starmap_node(
     x: f64,
     y: f64,
 ) -> String {
+    create_starmap_node_with_content(api, starmap_id, title, kind, "", (x, y))
+}
+
+pub fn create_starmap_node_with_content(
+    api: &WriterCoreApi,
+    starmap_id: &str,
+    title: &str,
+    kind: &str,
+    body: &str,
+    (x, y): (f64, f64),
+) -> String {
     let now = now_ms();
     let node = StarMapNodeDto {
         id: format!("n_{}", uuid::Uuid::new_v4()),
@@ -214,7 +225,15 @@ pub fn create_starmap_node(
         title: title.to_string(),
         kind: parse_node_kind(kind),
         payload: None,
-        content: StarMapNodeContentDto::default(),
+        content: if body.is_empty() {
+            StarMapNodeContentDto::default()
+        } else {
+            StarMapNodeContentDto {
+                kind: "inline".to_string(),
+                body: Some(body.to_string()),
+                ..Default::default()
+            }
+        },
         anchors: vec![],
         portal: None,
         // Core 收口后显示策略由平台端自理，DTO 只保留 position 坐标与 style 外观。

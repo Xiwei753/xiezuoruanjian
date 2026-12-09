@@ -1333,9 +1333,9 @@ Item {
         return false
     }
 
-    function createNodeWithName(name, sceneX, sceneY) {
+    function createNodeWithName(name, sceneX, sceneY, kind, body) {
         var spawn = findFreeSpawnPoint(sceneX, sceneY)
-        graphController.createNode(name, spawn.x, spawn.y)
+        return graphController.createNode(name, spawn.x, spawn.y, kind, body)
     }
     function createSubStarmapWithName(name, sceneX, sceneY) {
         var spawn = findFreeSpawnPoint(sceneX, sceneY)

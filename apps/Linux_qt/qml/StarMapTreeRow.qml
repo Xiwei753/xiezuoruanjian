@@ -21,6 +21,7 @@ Rectangle {
     readonly property var rowData: modelData
     property bool selected: false
     property bool keyboardCurrent: false
+    property string typeLabel: ""
 
     signal activated()
     signal menuRequested()
@@ -82,6 +83,12 @@ Rectangle {
                                 : Kirigami.Theme.textColor
             ToolTip.visible: rowMouse.containsMouse
             ToolTip.text: String(rowData.title || "")
+        }
+        Label {
+            visible: row.typeLabel !== ""
+            text: row.typeLabel
+            font.pixelSize: Kirigami.Units.gridUnit * 0.7
+            color: row.selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
         }
     }
 }

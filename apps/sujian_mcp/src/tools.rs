@@ -569,6 +569,24 @@ struct RenameTagParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdateTagParams {
+    project_id: String,
+    tag_id: String,
+    /// Omit to leave the name unchanged.
+    name: Option<String>,
+    /// Omit to keep the color, or pass null to clear it.
+    #[serde(default, deserialize_with = "present_tag_color")]
+    color: Option<Option<String>>,
+}
+
+fn present_tag_color<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct TagIdParams {
     project_id: String,
@@ -1920,6 +1938,23 @@ impl SujianMcpServer {
         let project_id = self.ctx().require_project_scope(Some(&params.project_id))?;
         self.ctx().write_audited("rename_tag", "", "", |api| {
             api.rename_tag(project_id, params.tag_id, params.name)
+        })
+    }
+
+    #[tool(
+        name = "update_tag",
+        description = "Change the name and/or color of an existing tag in the authorized project. Omit unchanged fields; use color: null to clear its color. Keeps all bindings."
+    )]
+    fn update_tag(
+        &self,
+        Parameters(params): Parameters<UpdateTagParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let project_id = self.ctx().require_project_scope(Some(&params.project_id))?;
+        if params.name.is_none() && params.color.is_none() {
+            return Err(invalid_params("supply name or color to update the tag"));
+        }
+        self.ctx().write_audited("update_tag", "", "", |api| {
+            api.update_tag(project_id, params.tag_id, params.name, params.color)
         })
     }
 

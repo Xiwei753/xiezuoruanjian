@@ -25,6 +25,18 @@ MCP 在独立进程中按当前授权作品和图集读取搜索索引来源；�
 
 在云端或本地开发环境构建后，可使用 `python3 apps/sujian_mcp/tests/stdio_read_smoke.py /path/to/sujian_mcp` 验证读取与分页。测试使用仓库合成样本，不调用正文写入。
 
+## 作品标签
+
+先用 `list_tags` 取授权作品的 `tagId`，再按 ID 修改或删除。工具限当前 MCP 会话授权的作品；标签和节点素材、章节正文各自独立。
+
+| 工具 | 功能 |
+| --- | --- |
+| `create_tag` | 用 `projectId`、`name` 和可选 `color` 创建作品标签；同名会返回错误。 |
+| `update_tag` | 用 `projectId`、`tagId` 更新名称和/或颜色。只传要改的字段，传 `color: null` 清除颜色。保留原标签 ID 和绑定。只改名称也可继续用 `rename_tag`。 |
+| `delete_tag` | 删除指定标签及其绑定，保留原节点和正文。重复删除返回 `deleted: false`。 |
+
+用 `python3 apps/sujian_mcp/tests/stdio_tag_crud.py /path/to/sujian_mcp` 验证真实 MCP 标签操作和作品隔离。
+
 ## 素材库本体
 
 素材本体保存共享标题、摘要和节点正文，画布实例只引用它，并各自保存位置。改本体会更新现有实例的共享内容；删除一个实例不会删除本体。这里的节点正文与章节正文无关，后者仍只读。
