@@ -261,7 +261,8 @@ pub unsafe extern "C" fn writer_core_save_chapter(
     chapter_id: *const c_char,
     content: *const c_char,
 ) -> *mut c_char {
-    save_chapter_json(project_id, volume_id, chapter_id, content, false)
+    // SAFETY: this entry point requires valid C strings for these arguments.
+    unsafe { save_chapter_json(project_id, volume_id, chapter_id, content, false) }
 }
 
 /// Issue #1054：带显式空覆盖意图的章节保存。
@@ -281,13 +282,16 @@ pub unsafe extern "C" fn writer_core_save_chapter_with_options(
     content: *const c_char,
     allow_empty_overwrite: bool,
 ) -> *mut c_char {
-    save_chapter_json(
-        project_id,
-        volume_id,
-        chapter_id,
-        content,
-        allow_empty_overwrite,
-    )
+    // SAFETY: callers provide valid C strings; clear mode does not read content.
+    unsafe {
+        save_chapter_json(
+            project_id,
+            volume_id,
+            chapter_id,
+            content,
+            allow_empty_overwrite,
+        )
+    }
 }
 
 unsafe fn save_chapter_json(
@@ -521,27 +525,33 @@ pub unsafe extern "C" fn writer_core_save_chapter_versioned_json(
         Err(_) => return err_json("INVALID_ARGUMENT", "baseContent contains NUL"),
     };
     if clear {
-        writer_core_clear_chapter_versioned(
-            c_project.as_ptr(),
-            c_volume.as_ptr(),
-            c_chapter.as_ptr(),
-            c_generation.as_ptr(),
-            revision,
-            c_sha.as_ptr(),
-            c_base.as_ptr(),
-        )
+        // SAFETY: all pointer arguments borrow local CStrings through this call.
+        unsafe {
+            writer_core_clear_chapter_versioned(
+                c_project.as_ptr(),
+                c_volume.as_ptr(),
+                c_chapter.as_ptr(),
+                c_generation.as_ptr(),
+                revision,
+                c_sha.as_ptr(),
+                c_base.as_ptr(),
+            )
+        }
     } else {
-        writer_core_save_chapter_versioned(
-            c_project.as_ptr(),
-            c_volume.as_ptr(),
-            c_chapter.as_ptr(),
-            c_content.as_ptr(),
-            c_generation.as_ptr(),
-            revision,
-            c_sha.as_ptr(),
-            c_base.as_ptr(),
-            allow_empty,
-        )
+        // SAFETY: all pointer arguments borrow local CStrings through this call.
+        unsafe {
+            writer_core_save_chapter_versioned(
+                c_project.as_ptr(),
+                c_volume.as_ptr(),
+                c_chapter.as_ptr(),
+                c_content.as_ptr(),
+                c_generation.as_ptr(),
+                revision,
+                c_sha.as_ptr(),
+                c_base.as_ptr(),
+                allow_empty,
+            )
+        }
     }
 }
 
@@ -564,18 +574,21 @@ pub unsafe extern "C" fn writer_core_save_chapter_versioned(
     base_content: *const c_char,
     allow_empty_overwrite: bool,
 ) -> *mut c_char {
-    save_chapter_versioned_json(
-        project_id,
-        volume_id,
-        chapter_id,
-        content,
-        expected_generation,
-        expected_revision,
-        expected_sha256,
-        base_content,
-        allow_empty_overwrite,
-        false,
-    )
+    // SAFETY: callers provide valid C strings; clear mode does not read content.
+    unsafe {
+        save_chapter_versioned_json(
+            project_id,
+            volume_id,
+            chapter_id,
+            content,
+            expected_generation,
+            expected_revision,
+            expected_sha256,
+            base_content,
+            allow_empty_overwrite,
+            false,
+        )
+    }
 }
 
 /// 完整版本 CAS 的章节清空。
@@ -592,18 +605,21 @@ pub unsafe extern "C" fn writer_core_clear_chapter_versioned(
     expected_sha256: *const c_char,
     base_content: *const c_char,
 ) -> *mut c_char {
-    save_chapter_versioned_json(
-        project_id,
-        volume_id,
-        chapter_id,
-        std::ptr::null(),
-        expected_generation,
-        expected_revision,
-        expected_sha256,
-        base_content,
-        true,
-        true,
-    )
+    // SAFETY: callers provide valid C strings; clear mode does not read content.
+    unsafe {
+        save_chapter_versioned_json(
+            project_id,
+            volume_id,
+            chapter_id,
+            std::ptr::null(),
+            expected_generation,
+            expected_revision,
+            expected_sha256,
+            base_content,
+            true,
+            true,
+        )
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

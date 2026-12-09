@@ -17,17 +17,18 @@ use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, BOOL, HANDLE, HLOCAL, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
+use windows::Win32::Security::Authorization::{
+    GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, SET_ACCESS,
+    SE_FILE_OBJECT, TRUSTEE_IS_GROUP, TRUSTEE_IS_SID, TRUSTEE_W,
+};
 use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows::Win32::Security::{
-    FreeSid, CreateWellKnownSid, ACL, ACE_FLAGS, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    CreateWellKnownSid, FreeSid, WinCapabilityInternetClientSid,
+    WinCapabilityPrivateNetworkClientServerSid, ACE_FLAGS, ACL, CONTAINER_INHERIT_ACE,
+    DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
     SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES, WELL_KNOWN_SID_TYPE,
-    DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE, CONTAINER_INHERIT_ACE,
-};
-use windows::Win32::Security::Authorization::{
-    GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W,
-    SET_ACCESS, TRUSTEE_W, TRUSTEE_IS_GROUP, TRUSTEE_IS_SID, SE_FILE_OBJECT,
 };
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
@@ -36,10 +37,11 @@ use windows::Win32::System::JobObjects::{
 };
 use windows::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, ResumeThread,
-    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED, EXTENDED_STARTUPINFO_PRESENT,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+    InitializeProcThreadAttributeList, ResumeThread, UpdateProcThreadAttribute,
+    WaitForSingleObject, CREATE_SUSPENDED, EXTENDED_STARTUPINFO_PRESENT,
+    LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    STARTUPINFOW,
 };
 
 const APPCONTAINER_PREFIX: &str = "Sujian.Agent.";
@@ -162,11 +164,8 @@ pub struct SandboxCapabilities<'a> {
 
 impl<'a> SandboxCapabilities<'a> {
     pub fn new(profile: &'a AppContainerProfile) -> Result<Self, String> {
-        let internet_client_sid =
-            WellKnownSid::new(WELL_KNOWN_SID_TYPE::WinCapabilityInternetClientSid)?;
-        let private_network_sid = WellKnownSid::new(
-            WELL_KNOWN_SID_TYPE::WinCapabilityPrivateNetworkClientServerSid,
-        )?;
+        let internet_client_sid = WellKnownSid::new(WinCapabilityInternetClientSid)?;
+        let private_network_sid = WellKnownSid::new(WinCapabilityPrivateNetworkClientServerSid)?;
 
         let capabilities = vec![
             SID_AND_ATTRIBUTES {
@@ -292,7 +291,11 @@ pub fn grant_directory_access(
             let mut new_acl: *mut ACL = ptr::null_mut();
             let merge_result = SetEntriesInAclW(
                 Some(&[explicit_access]),
-                if existing_dacl.is_null() { None } else { Some(existing_dacl) },
+                if existing_dacl.is_null() {
+                    None
+                } else {
+                    Some(existing_dacl)
+                },
                 &mut new_acl,
             );
             if merge_result.0 != 0 {
@@ -359,7 +362,8 @@ pub fn spawn_in_appcontainer(
     };
     let mut attr_list_buffer = vec![
         0usize;
-        (attr_list_size + std::mem::size_of::<usize>() - 1) / std::mem::size_of::<usize>()
+        (attr_list_size + std::mem::size_of::<usize>() - 1)
+            / std::mem::size_of::<usize>()
     ];
     startup_info.lpAttributeList =
         LPPROC_THREAD_ATTRIBUTE_LIST(attr_list_buffer.as_mut_ptr().cast());
@@ -398,8 +402,7 @@ pub fn spawn_in_appcontainer(
     }
 
     let (app_name, cmd_line) = if is_batch_file(program) {
-        let system_root = std::env::var("SystemRoot")
-            .unwrap_or_else(|_| "C:\\Windows".to_string());
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
         let cmd_exe = format!("{system_root}\\System32\\cmd.exe");
         let cmd_line = build_cmd_command_line(program, args);
         (cmd_exe, cmd_line)
@@ -411,11 +414,12 @@ pub fn spawn_in_appcontainer(
     let mut cmd_line_wide = wide(&cmd_line);
     let working_dir_wide = wide(&working_dir.to_string_lossy());
 
-    let job_handle = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
-        .map_err(|e| {
-            unsafe { DeleteProcThreadAttributeList(startup_info.lpAttributeList); }
-            format!("CreateJobObjectW: {e}")
-        })?;
+    let job_handle = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(|e| {
+        unsafe {
+            DeleteProcThreadAttributeList(startup_info.lpAttributeList);
+        }
+        format!("CreateJobObjectW: {e}")
+    })?;
 
     let mut job_info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     job_info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -451,10 +455,14 @@ pub fn spawn_in_appcontainer(
         )
     };
 
-    unsafe { DeleteProcThreadAttributeList(startup_info.lpAttributeList); }
+    unsafe {
+        DeleteProcThreadAttributeList(startup_info.lpAttributeList);
+    }
 
     if let Err(e) = create_result {
-        unsafe { let _ = CloseHandle(job_handle); }
+        unsafe {
+            let _ = CloseHandle(job_handle);
+        }
         return Err(format!("CreateProcessW: {e}"));
     }
 
@@ -723,7 +731,8 @@ mod tests {
 
     #[test]
     fn build_cmd_command_line_with_args() {
-        let result = build_cmd_command_line("script.cmd", &["arg1".to_string(), "arg2".to_string()]);
+        let result =
+            build_cmd_command_line("script.cmd", &["arg1".to_string(), "arg2".to_string()]);
         assert_eq!(result, "cmd.exe /d /s /c ^\"script.cmd arg1 arg2^\"");
     }
 
@@ -746,13 +755,8 @@ pub fn create_inheritable_pipe() -> Result<(HANDLE, HANDLE), String> {
     let mut read = INVALID_HANDLE_VALUE;
     let mut write = INVALID_HANDLE_VALUE;
     unsafe {
-        windows::Win32::System::Pipes::CreatePipe(
-            &mut read,
-            &mut write,
-            Some(&sa),
-            0,
-        )
-        .map_err(|e| format!("CreatePipe: {e}"))?;
+        windows::Win32::System::Pipes::CreatePipe(&mut read, &mut write, Some(&sa), 0)
+            .map_err(|e| format!("CreatePipe: {e}"))?;
     }
     Ok((read, write))
 }

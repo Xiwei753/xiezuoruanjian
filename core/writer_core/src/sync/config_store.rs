@@ -239,12 +239,11 @@ impl crate::sync::SyncService {
     /// 同步根是单个作品目录，`rel_path` 相对 `project_root`。
     /// 黑名单优先——先排除黑名单再检查白名单。
     ///
-    /// 同步语义按路径类型不同：
-    /// - `chapter.md`：章节正文，LWW 或三路比较
+    /// 白名单包含：
+    /// - `chapter.md`：章节正文
     /// - `project.json` / `volume.json` / `chapter.meta.json`：结构化元数据
     /// - `characters/`：角色数据
     /// - `correction/results/<chapter_id>/<record_key>.json`：作品级校对结果记录
-    ///   （不可变并集，远端删除不删本地）
     /// - `annotations/{tags,bindings,entries,anchors,links}/<id>.json`：独立注释对象
     /// - `app-meta/sync/manifest.sync.json`：同步清单
     ///
@@ -294,12 +293,11 @@ impl crate::sync::SyncService {
         if rel_path.starts_with("characters/") {
             return true;
         }
-        // 作品级校对结果记录：按 segment 的不可变并集同步，不参与 LWW，
-        // 远端删除也不会删除本地记录。
-        if crate::correction::is_synced_result_path(&rel_path) {
+        // 校对结果是独立对象；此处只判断路径是否准入。
+        if crate::correction::is_synced_result_path(rel_path) {
             return true;
         }
-        if Self::is_annotation_record_path(&rel_path) {
+        if Self::is_annotation_record_path(rel_path) {
             return true;
         }
 
@@ -384,7 +382,7 @@ impl crate::sync::SyncService {
     ///
     /// 查找顺序：`state.local.json` → 旧格式 `sync_state.json`（自动迁移后删除）→ 创建默认状态。
     /// 迁移时若 `device_id` 为空则生成新 UUID，保证每台设备有唯一标识。
-    /// `device_id` 用于 LWW 同步中区分不同设备的写入。
+    /// `device_id` 用于标记同步记录的写入来源。
     pub fn load_sync_state(sync_root: &Path) -> crate::Result<SyncState> {
         Self::load_sync_state_with_preferred_device_id(sync_root, None)
     }
@@ -547,7 +545,7 @@ impl crate::sync::SyncService {
             // 正式同步路径不能在 device identity
             // 持久化失败时继续跑。原先 `let _ =` 吞掉 save_sync_state 的 Err，
             // 磁盘写失败时返回 Ok(state)，调用方拿到一个只存在内存里的 device_id，
-            // 下次进程重启又会生成另一个 UUID，导致 LWW tie-break 漂移。
+            // 下次进程重启可能分配另一个 UUID，导致同一设备的来源身份漂移。
             // 现在用 `?` 让错误向上传播，调用方必须处理持久化失败。
             Self::save_sync_state(sync_root, &state)?;
         }

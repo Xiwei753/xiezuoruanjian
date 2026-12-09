@@ -577,7 +577,8 @@ impl AppBackend {
 
     pub(crate) fn delete_starmap_node_assets_json(&mut self, asset_ids_json: QString) -> QString {
         if let Some(core) = self.core_api() {
-            return starmap_bridge::delete_starmap_node_assets(&core, &asset_ids_json.to_string()).into();
+            return starmap_bridge::delete_starmap_node_assets(&core, &asset_ids_json.to_string())
+                .into();
         }
         crate::backend::json_utils::envelope_error_json(writer_core::api::WriterError::Other(
             "core api not available".to_string(),

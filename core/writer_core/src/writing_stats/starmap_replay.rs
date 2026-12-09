@@ -557,20 +557,15 @@ fn checkpoint_header_anchors(
     if position == 0 {
         return true;
     }
-    let Ok(index) = usize::try_from(position - 1) else {
+    let Ok(position) = usize::try_from(position) else {
         return false;
     };
-    if !validation
-        .valid
-        .get(position as usize)
-        .copied()
-        .unwrap_or(false)
-    {
+    if !validation.valid.get(position).copied().unwrap_or(false) {
         return false;
     }
     !event_chain_head.is_empty()
         && events
-            .get(index)
+            .get(position - 1)
             .and_then(|event| event.replay_delta.as_ref())
             .and_then(|delta| delta.event_hash.as_deref())
             .is_some_and(|hash| hash == event_chain_head)
@@ -596,7 +591,7 @@ pub struct StarMapReplaySession {
     /// 位置 0 基线无法被首条已签名事件独立证明时的持久错误。
     baseline_error: Option<String>,
     history_complete: bool,
-    cursor_position: u64,
+    cursor_position: usize,
     cursor_state: StarMapProofState,
     cursor_checkpoint_position: u64,
     baseline_state: StarMapProofState,
@@ -839,16 +834,19 @@ impl StarMapReplaySession {
 
     /// 指定回放位置的真实事件链头；position 0 为基线，返回空串。
     pub fn event_chain_head_at(&self, position: u64) -> String {
-        self.hash_at_position(position)
+        usize::try_from(position)
+            .ok()
+            .map(|position| self.hash_at_position(position))
+            .unwrap_or_default()
     }
 
-    fn resolve_target_position(&self, request: &StarMapReplayRequest) -> u64 {
-        let total = self.events.len() as u64;
+    fn resolve_target_position(&self, request: &StarMapReplayRequest) -> usize {
+        let total = self.events.len();
         if let Some(position) = request.target_position {
-            return position.min(total);
+            return usize::try_from(position).unwrap_or(total).min(total);
         }
         if let Some(index) = request.target_index {
-            return (index as u64 + 1).min(total);
+            return index.saturating_add(1).min(total);
         }
         if let Some(time_ms) = request.target_time_ms {
             // 前缀最大时间单调递增；只选「该前缀所有事件都不晚于目标时间」
@@ -856,7 +854,7 @@ impl StarMapReplaySession {
             let count = self
                 .time_index
                 .partition_point(|timestamp| *timestamp <= time_ms);
-            return (count.saturating_sub(1) as u64).min(total);
+            return count.saturating_sub(1).min(total);
         }
         total
     }
@@ -902,9 +900,7 @@ impl StarMapReplaySession {
     /// 向前验证时复用当前游标状态，只补 `cursor_position..position`；
     /// 向后验证才从基线重放，避免大跨度跳转每次都从 0 开始。
     fn reconstructed_state_hash(&self, position: u64) -> Option<String> {
-        if position > self.events.len() as u64 {
-            return None;
-        }
+        let position = usize::try_from(position).ok()?;
         if position == 0 {
             return Some(state_sha256(&self.baseline_state));
         }
@@ -913,8 +909,9 @@ impl StarMapReplaySession {
         } else {
             (0, &self.baseline_state)
         };
+        let events = self.events.get(start..position)?;
         let mut state = IndexedProofState::from_state(base);
-        for event in &self.events[start as usize..position as usize] {
+        for event in events {
             let delta = event.replay_delta.as_ref()?;
             state.apply_delta(delta).ok()?;
         }
@@ -974,6 +971,9 @@ impl StarMapReplaySession {
     }
 
     fn restore_checkpoint(&mut self, position: u64) -> bool {
+        let Ok(cursor_position) = usize::try_from(position) else {
+            return false;
+        };
         if !self.validate_checkpoint_at(position) {
             return false;
         }
@@ -982,8 +982,8 @@ impl StarMapReplaySession {
             return false;
         };
         self.cursor_state = checkpoint.state.clone();
-        self.cursor_position = position.min(self.events.len() as u64);
-        self.cursor_checkpoint_position = self.cursor_position;
+        self.cursor_position = cursor_position;
+        self.cursor_checkpoint_position = position;
         self.chain_head = self.hash_at_position(self.cursor_position);
         true
     }
@@ -1009,36 +1009,31 @@ impl StarMapReplaySession {
         self.reset_to_baseline();
     }
 
-    fn hash_at_position(&self, position: u64) -> String {
+    fn hash_at_position(&self, position: usize) -> String {
         position
             .checked_sub(1)
-            .and_then(|index| self.events.get(index as usize))
+            .and_then(|index| self.events.get(index))
             .and_then(|event| event.replay_delta.as_ref())
             .and_then(|delta| delta.event_hash.clone())
             .unwrap_or_default()
     }
 
-    fn apply_to(&mut self, target: u64) {
+    fn apply_to(&mut self, target: usize) {
         if target < self.cursor_position {
-            self.reset_cursor_to(target);
-        } else if target > self.cursor_position
-            && target - self.cursor_position >= STARMAP_CHECKPOINT_INTERVAL
-        {
+            self.reset_cursor_to(target as u64);
+        } else if (target - self.cursor_position) as u64 >= STARMAP_CHECKPOINT_INTERVAL {
             // 大跨度向前定位：只挑 `(cursor, target]` 中最新的检查点，
             // 校验一次后恢复，再应用剩余增量。相邻小步播放不读完整快照。
-            if let Some(position) =
-                self.latest_checkpoint_position_in_range(self.cursor_position + 1, target)
-            {
-                if self.validate_checkpoint_at(position) {
-                    self.restore_checkpoint(position);
-                }
+            if let Some(position) = self.latest_checkpoint_position_in_range(
+                (self.cursor_position + 1) as u64,
+                target as u64,
+            ) {
+                self.restore_checkpoint(position);
             }
         }
         // 连续向前播放只需要应用增量事件；既不读取整图快照，也不深拷贝
         // 检查点状态。检查点只用于回退/随机跳转/大跨度前进定位。
-        let from = self.cursor_position as usize;
-        let to = target as usize;
-        for index in from..to {
+        for index in self.cursor_position..target {
             let event = self.events[index].clone();
             let Some(delta) = event.replay_delta.clone() else {
                 self.errors.push(format!(
@@ -1153,31 +1148,29 @@ impl StarMapReplaySession {
     pub fn frame_at(&mut self, request: &StarMapReplayRequest) -> StarMapReplayFrame {
         let target = self.resolve_target_position(request);
         self.apply_to(target);
-        if let Some(error) = self.prefix_error_at(target) {
+        if let Some(error) = self.prefix_error_at(target as u64) {
             if !self.errors.iter().any(|existing| existing == &error) {
                 self.errors.push(error);
             }
         }
 
-        let event_info = target
+        let current_event = target
             .checked_sub(1)
-            .and_then(|index| self.events.get(index as usize))
-            .map(|event| StarMapReplayEventInfo {
-                event_id: event.event_id.clone(),
-                transaction_id: event.transaction_id.clone(),
-                replay_order: event.replay_order,
-                timestamp_ms: event.occurred_at_ms,
-                actor: event.actor,
-                entrypoint: event.entrypoint,
-                operation: event.operation,
-                object_type: event.object_type,
-                object_id: event.object_id.clone(),
-                text_input_kind: event.text_input_kind,
-            });
+            .and_then(|index| self.events.get(index));
+        let event_info = current_event.map(|event| StarMapReplayEventInfo {
+            event_id: event.event_id.clone(),
+            transaction_id: event.transaction_id.clone(),
+            replay_order: event.replay_order,
+            timestamp_ms: event.occurred_at_ms,
+            actor: event.actor,
+            entrypoint: event.entrypoint,
+            operation: event.operation,
+            object_type: event.object_type,
+            object_id: event.object_id.clone(),
+            text_input_kind: event.text_input_kind,
+        });
         let trajectory = if request.include_trajectory {
-            target
-                .checked_sub(1)
-                .and_then(|index| self.events.get(index as usize))
+            current_event
                 .and_then(|event| event.replay_delta.as_ref())
                 .map(|delta| delta.trajectory.clone())
                 .unwrap_or_default()
@@ -1186,10 +1179,7 @@ impl StarMapReplaySession {
         };
         let first_timestamp_ms = self.events.first().map(|event| event.occurred_at_ms);
         let last_timestamp_ms = self.events.last().map(|event| event.occurred_at_ms);
-        let next_timestamp_ms = self
-            .events
-            .get(target as usize)
-            .map(|event| event.occurred_at_ms);
+        let next_timestamp_ms = self.events.get(target).map(|event| event.occurred_at_ms);
         let mut errors = self.errors.clone();
         if let Some(error) = &self.baseline_error {
             if !errors.iter().any(|existing| existing == error) {
@@ -1206,7 +1196,7 @@ impl StarMapReplaySession {
                 STARMAP_PROOF_FORMAT_VERSION
             },
             legacy_event_count: self.legacy_event_count,
-            position: target,
+            position: target as u64,
             total_events: self.events.len() as u64,
             event: event_info,
             state: self.cursor_state.clone(),

@@ -143,7 +143,7 @@ impl<'a> ResolverGraphProvider<'a> {
         let meta = self.graph_metadata(starmap_id)?;
         // GraphMeta 为 None 表示空星图，对象不存在
         // GraphMeta 存在时，node_id 必须在 node_ids 列表中才视为合法
-        if let Some(ref m) = meta {
+        if let Some(m) = meta {
             if !m.node_ids.iter().any(|id| id == node_id) {
                 return Ok(None);
             }
@@ -198,7 +198,7 @@ impl<'a> ResolverGraphProvider<'a> {
         let meta = self.graph_metadata(starmap_id)?;
         // GraphMeta 为 None 表示空星图，对象不存在
         // GraphMeta 存在时，instance_id 必须在 embed_instance_ids 列表中才视为合法
-        if let Some(ref m) = meta {
+        if let Some(m) = meta {
             if !m.embed_instance_ids.iter().any(|id| id == instance_id) {
                 return Ok(None);
             }
@@ -326,19 +326,37 @@ type ResolveStatus = crate::starmap::semantic::StarMapTargetResolveStatus;
 
 trait RouteSource {
     fn check(&mut self, canvas: &str) -> Result<(), ResolveStatus>;
-    fn embed_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus>;
-    fn portal_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus>;
+    fn embed_destination(
+        &mut self,
+        canvas: &str,
+        entry: &str,
+    ) -> Result<Option<String>, ResolveStatus>;
+    fn portal_destination(
+        &mut self,
+        canvas: &str,
+        entry: &str,
+    ) -> Result<Option<String>, ResolveStatus>;
 }
 
 impl RouteSource for &GraphResolverContext {
     fn check(&mut self, canvas: &str) -> Result<(), ResolveStatus> {
         check_starmap_readable(self, canvas)
     }
-    fn embed_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus> {
+    fn embed_destination(
+        &mut self,
+        canvas: &str,
+        entry: &str,
+    ) -> Result<Option<String>, ResolveStatus> {
         Ok(lookup_embed(self, canvas, entry)?.map(|embed| embed.target_starmap_id))
     }
-    fn portal_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus> {
-        Ok(lookup_node(self, canvas, entry)?.and_then(|node| node.portal).map(|portal| portal.destination_starmap_id))
+    fn portal_destination(
+        &mut self,
+        canvas: &str,
+        entry: &str,
+    ) -> Result<Option<String>, ResolveStatus> {
+        Ok(lookup_node(self, canvas, entry)?
+            .and_then(|node| node.portal)
+            .map(|portal| portal.destination_starmap_id))
     }
 }
 
@@ -385,28 +403,51 @@ impl RouteSource for StoreRouteSource<'_> {
         if fully_loaded_store(self.stores, canvas).is_some() {
             return Ok(());
         }
-        match self.disk.starmap_exists_and_readable(canvas).map_err(map_read_error)? {
+        match self
+            .disk
+            .starmap_exists_and_readable(canvas)
+            .map_err(map_read_error)?
+        {
             true => Ok(()),
             false => Err(ResolveStatus::MissingStarmap),
         }
     }
 
-    fn embed_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus> {
+    fn embed_destination(
+        &mut self,
+        canvas: &str,
+        entry: &str,
+    ) -> Result<Option<String>, ResolveStatus> {
         if let Some(store) = fully_loaded_store(self.stores, canvas) {
             // 已完整装载的地图里缺失入口表示确实被删了，不能从旧磁盘复活。
-            return Ok(store.get_embed(entry).map(|embed| embed.target_starmap_id.clone()));
+            return Ok(store
+                .get_embed(entry)
+                .map(|embed| embed.target_starmap_id.clone()));
         }
-        Ok(self.disk.get_embed(canvas, entry).map_err(map_read_error)?
+        Ok(self
+            .disk
+            .get_embed(canvas, entry)
+            .map_err(map_read_error)?
             .map(|embed| embed.target_starmap_id))
     }
 
-    fn portal_destination(&mut self, canvas: &str, entry: &str) -> Result<Option<String>, ResolveStatus> {
+    fn portal_destination(
+        &mut self,
+        canvas: &str,
+        entry: &str,
+    ) -> Result<Option<String>, ResolveStatus> {
         if let Some(store) = fully_loaded_store(self.stores, canvas) {
-            return Ok(store.get_node(entry).and_then(|node| node.portal.as_ref())
+            return Ok(store
+                .get_node(entry)
+                .and_then(|node| node.portal.as_ref())
                 .map(|portal| portal.destination_starmap_id.clone()));
         }
-        Ok(self.disk.get_node(canvas, entry).map_err(map_read_error)?
-            .and_then(|node| node.portal).map(|portal| portal.destination_starmap_id))
+        Ok(self
+            .disk
+            .get_node(canvas, entry)
+            .map_err(map_read_error)?
+            .and_then(|node| node.portal)
+            .map(|portal| portal.destination_starmap_id))
     }
 }
 

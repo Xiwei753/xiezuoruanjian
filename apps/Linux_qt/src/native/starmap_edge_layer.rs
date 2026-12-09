@@ -678,20 +678,24 @@ impl StarMapEdgeLayer {
                 let (sx1, sy1) = ((b.x - anchor_x) as f32, (b.y - anchor_y) as f32);
                 let (dx, dy) = (b.x - a.x, b.y - a.y);
                 let len = dx.hypot(dy);
-                if !len.is_finite() || len <= 1e-12 ||
-                    ![sx0, sy0, sx1, sy1].iter().all(|value| value.is_finite()) {
+                if !len.is_finite()
+                    || len <= 1e-12
+                    || ![sx0, sy0, sx1, sy1].iter().all(|value| value.is_finite())
+                {
                     continue;
                 }
                 let (ufx, ufy) = ((dx / len) as f32, (dy / len) as f32);
 
                 // 每个路径段由 shader 以固定屏幕像素展开。
                 target.extend_from_slice(&[
-                    sx0, sy0, ufx, ufy, -0.5, -1.0, 0.0, sx0, sy0, ufx, ufy, -0.5, 1.0, 0.0,
-                    sx1, sy1, ufx, ufy, 0.5, 1.0, 0.0, sx0, sy0, ufx, ufy, -0.5, -1.0, 0.0,
-                    sx1, sy1, ufx, ufy, 0.5, 1.0, 0.0, sx1, sy1, ufx, ufy, 0.5, -1.0, 0.0,
+                    sx0, sy0, ufx, ufy, -0.5, -1.0, 0.0, sx0, sy0, ufx, ufy, -0.5, 1.0, 0.0, sx1,
+                    sy1, ufx, ufy, 0.5, 1.0, 0.0, sx0, sy0, ufx, ufy, -0.5, -1.0, 0.0, sx1, sy1,
+                    ufx, ufy, 0.5, 1.0, 0.0, sx1, sy1, ufx, ufy, 0.5, -1.0, 0.0,
                 ]);
             }
-            let Some((ux, uy)) = edge.end_tangent() else { continue };
+            let Some((ux, uy)) = edge.end_tangent() else {
+                continue;
+            };
             let (ufx, ufy) = (ux as f32, uy as f32);
 
             // 箭头：三个顶点都落在真实箭尖；aOffset 是屏幕像素偏移，
@@ -708,8 +712,27 @@ impl StarMapEdgeLayer {
             let length = EDGE_ARROW_LENGTH_PX as f32;
             let half_width = EDGE_ARROW_HALF_WIDTH_PX as f32;
             target.extend_from_slice(&[
-                tx, ty, ufx, ufy, 0.0, 0.0, 1.0, tx, ty, ufx, ufy, -length, half_width, 1.0, tx,
-                ty, ufx, ufy, -length, -half_width, 1.0,
+                tx,
+                ty,
+                ufx,
+                ufy,
+                0.0,
+                0.0,
+                1.0,
+                tx,
+                ty,
+                ufx,
+                ufy,
+                -length,
+                half_width,
+                1.0,
+                tx,
+                ty,
+                ufx,
+                ufy,
+                -length,
+                -half_width,
+                1.0,
             ]);
         }
         (normal, selected)

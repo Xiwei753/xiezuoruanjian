@@ -88,7 +88,10 @@ impl GitHttpsProvider {
                 });
             }
         }
-        *state = Some(ProbeState { remote, routed_head_unreported });
+        *state = Some(ProbeState {
+            remote,
+            routed_head_unreported,
+        });
         Ok(remote)
     }
 
@@ -348,9 +351,12 @@ impl SyncProvider for GitHttpsProvider {
             }],
             &format!("sujian: write {path}"),
         )?;
-        committed.path_versions.remove(path).ok_or_else(|| ProviderError::Other {
-            reason: "written Git blob is missing from the commit receipt".to_string(),
-        })
+        committed
+            .path_versions
+            .remove(path)
+            .ok_or_else(|| ProviderError::Other {
+                reason: "written Git blob is missing from the commit receipt".to_string(),
+            })
     }
 
     fn delete(&self, path: &str, precondition: DeletePrecondition) -> Result<(), ProviderError> {

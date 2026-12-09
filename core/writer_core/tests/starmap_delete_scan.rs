@@ -11,12 +11,7 @@ use writer_core::starmap::types::{
 };
 use writer_core::starmap::{create_starmap, find_starmap_references};
 
-fn seed(
-    root: &Path,
-    maps: usize,
-    nodes_per_map: usize,
-    include_embed: bool,
-) -> (String, String) {
+fn seed(root: &Path, maps: usize, nodes_per_map: usize, include_embed: bool) -> (String, String) {
     let target = create_starmap(root, "Target", "", None).unwrap().starmap_id;
     let mut host = String::new();
     let mut references = StarMapReferenceIndex {
@@ -77,7 +72,10 @@ fn whole_map_delete_preflight_and_commit() {
     let api = WriterCoreApi::new(root, root.join("projects"));
     let asset = serde_json::to_string(&StarMapAssetRef::starmap(&target)).unwrap();
     let start = std::time::Instant::now();
-    assert_eq!(api.list_starmap_asset_references_json(&asset).unwrap(), "[]");
+    assert_eq!(
+        api.list_starmap_asset_references_json(&asset).unwrap(),
+        "[]"
+    );
     let preflight = start.elapsed();
     let start = std::time::Instant::now();
     assert!(api.delete_starmap_library_asset_json(&asset).unwrap());
@@ -96,12 +94,17 @@ fn whole_map_reference_scan_validates_hosts_beyond_the_first() {
     fs::create_dir(root.join("projects")).unwrap();
     let (target, host) = seed(root, 3, 3, true);
     let refs = find_starmap_references(root, &target).unwrap();
-    assert!(refs.iter().any(|r| r.ref_type == "embed" && r.host_starmap_id == host));
+    assert!(refs
+        .iter()
+        .any(|r| r.ref_type == "embed" && r.host_starmap_id == host));
     let api = WriterCoreApi::new(root, root.join("projects"));
     assert!(api.delete_starmap(&target).is_err());
     assert!(api.get_starmap(&target).is_ok());
 
-    let host_node = root.join("starmaps").join(&host).join("nodes/06/n_0000.json");
+    let host_node = root
+        .join("starmaps")
+        .join(&host)
+        .join("nodes/06/n_0000.json");
     fs::write(host_node, "{").unwrap();
     assert!(find_starmap_references(root, &target).is_err());
     assert!(api.delete_starmap(&target).is_err());

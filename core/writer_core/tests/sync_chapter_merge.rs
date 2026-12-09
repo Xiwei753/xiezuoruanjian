@@ -43,36 +43,58 @@ fn merge_rejects_new_conflict_and_new_local_version_before_writing() {
     let chapter = api.create_chapter(&project, &volume, "Chapter").unwrap().id;
     let path = format!("volumes/{volume}/chapters/{chapter}/chapter.md");
     let root = projects.join(&project);
-    api.save_chapter_content(&project, &volume, &chapter, "local original").unwrap();
+    api.save_chapter_content(&project, &volume, &chapter, "local original")
+        .unwrap();
 
     record_conflict(&root, &path, "remote original");
-    let original = api.load_sync_conflict_preview("project", Some(&project), &path).unwrap();
+    let original = api
+        .load_sync_conflict_preview("project", Some(&project), &path)
+        .unwrap();
     let original_token = original.merge_token.unwrap();
 
     let new_remote_hash = record_conflict(&root, &path, "remote changed");
-    let replaced = api.load_sync_conflict_preview("project", Some(&project), &path).unwrap();
+    let replaced = api
+        .load_sync_conflict_preview("project", Some(&project), &path)
+        .unwrap();
     assert_eq!(original.created_at, replaced.created_at);
     assert_ne!(original.conflict_revision, replaced.conflict_revision);
     assert!(matches!(
         api.merge_sync_chapter_conflict(&project, &path, &original_token, "stale merge"),
         Err(WriterError::SyncConflict(_))
     ));
-    assert_eq!(fs::read_to_string(root.join(&path)).unwrap(), "local original");
-    assert_eq!(SyncService::list_conflicts(&root).unwrap()[0].remote_hash, new_remote_hash);
+    assert_eq!(
+        fs::read_to_string(root.join(&path)).unwrap(),
+        "local original"
+    );
+    assert_eq!(
+        SyncService::list_conflicts(&root).unwrap()[0].remote_hash,
+        new_remote_hash
+    );
 
     let replaced_token = replaced.merge_token.unwrap();
-    api.save_chapter_content(&project, &volume, &chapter, "local changed").unwrap();
+    api.save_chapter_content(&project, &volume, &chapter, "local changed")
+        .unwrap();
     assert!(matches!(
         api.merge_sync_chapter_conflict(&project, &path, &replaced_token, "stale merge"),
         Err(WriterError::SyncConflict(_))
     ));
-    assert_eq!(fs::read_to_string(root.join(&path)).unwrap(), "local changed");
-    assert_eq!(SyncService::list_conflicts(&root).unwrap()[0].remote_hash, new_remote_hash);
+    assert_eq!(
+        fs::read_to_string(root.join(&path)).unwrap(),
+        "local changed"
+    );
+    assert_eq!(
+        SyncService::list_conflicts(&root).unwrap()[0].remote_hash,
+        new_remote_hash
+    );
 
-    let current = api.load_sync_conflict_preview("project", Some(&project), &path).unwrap();
+    let current = api
+        .load_sync_conflict_preview("project", Some(&project), &path)
+        .unwrap();
     assert_eq!(current.local_content, "local changed");
     let token = current.merge_token.unwrap();
-    assert!(api.merge_sync_chapter_conflict(&project, &path, &token, "merged").unwrap());
+    assert!(api
+        .merge_sync_chapter_conflict(&project, &path, &token, "merged")
+        .unwrap());
     assert_eq!(fs::read_to_string(root.join(&path)).unwrap(), "merged");
     assert!(SyncService::list_conflicts(&root).unwrap().is_empty());
     assert!(matches!(

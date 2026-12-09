@@ -142,12 +142,14 @@ impl super::WriterCore {
         project_id: Option<&str>,
         path: &str,
     ) -> crate::error::Result<bool> {
-        let report = |stage| move |error: &crate::Error| {
-            crate::sync::conflict::record_resolution_failure(
-                "resolve_conflict_take_remote",
-                stage,
-                error,
-            );
+        let report = |stage| {
+            move |error: &crate::Error| {
+                crate::sync::conflict::record_resolution_failure(
+                    "resolve_conflict_take_remote",
+                    stage,
+                    error,
+                );
+            }
         };
         let root = self
             .conflict_target_root(target_kind, project_id)
@@ -158,7 +160,8 @@ impl super::WriterCore {
         let guard = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
             .inspect_err(report("lock_workspace"))?;
         if target_kind == "app" {
-            let group = self.app_conflict_group_for_path(path)
+            let group = self
+                .app_conflict_group_for_path(path)
                 .inspect_err(report("resolve_app_group"))?;
             crate::sync::SyncService::resolve_conflict_take_remote_for_group_with_guard(
                 &root,
@@ -436,7 +439,9 @@ impl super::WriterCore {
         let Some(state) = self.load_full_sync_state()? else {
             return Ok(None);
         };
-        Ok(self.load_latest_full_sync_report()?.filter(|report| state.matches_report(report)))
+        Ok(self
+            .load_latest_full_sync_report()?
+            .filter(|report| state.matches_report(report)))
     }
 
     /// 冷启动恢复中断的 `Syncing` 状态。

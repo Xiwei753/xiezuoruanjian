@@ -177,7 +177,7 @@ Item {
             for (var t = 0; t < tools.length; ++t) {
                 rows.push(messageRow(key + "tool:" + t, "tool",
                     String(tools[t].outputJson || tools[t].inputJson || ""),
-                    String(tools[t].name || "工具"), "", String(tools[t].status || "")))
+                    String(tools[t].name || qsTr("工具")), "", String(tools[t].status || "")))
             }
             if (turn.error)
                 rows.push(messageRow(key + "error", "error", String(turn.error)))

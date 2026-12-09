@@ -699,9 +699,9 @@ impl CorrectionScanner {
         drop(guard);
         // 在章节 slot 锁外先写独立待发布事实；失败保留内存待办并返回明确的
         // unfinished 快照，绝不把未持久化结果投影成已完成。
-        let publication_durable = self
-            .store
-            .enqueue_publication(&self.project_id, &self.chapter_id, &synced_records);
+        let publication_durable =
+            self.store
+                .enqueue_publication(&self.project_id, &self.chapter_id, &synced_records);
         if !publication_durable {
             log::warn!(
                 "[correction] publication enqueue incomplete chapter_digest={}",
@@ -711,7 +711,8 @@ impl CorrectionScanner {
             metrics.dirty_preserved_segments = dirty.len();
             // 仍持有扫描 token 完成第一次重放：若重放成功，等待中的下一个
             // 请求能从同步索引直接投影，不必为同一正文再跑模型。
-            self.store.retry_publications(&self.project_id, &self.chapter_id);
+            self.store
+                .retry_publications(&self.project_id, &self.chapter_id);
             let _ = scan_lease.finish();
             return self.unfinished_snapshot();
         }
@@ -728,7 +729,8 @@ impl CorrectionScanner {
             metrics.dirty_preserved_segments = dirty.len();
             // payload 已 durable；立即尝试发布，下一次 restore 可直接从索引
             // 投影，不为同一正文重跑模型。
-            self.store.retry_publications(&self.project_id, &self.chapter_id);
+            self.store
+                .retry_publications(&self.project_id, &self.chapter_id);
             return self.unfinished_snapshot();
         }
         // durable 后重新核对 session/revision/scanner 才允许投影。冻结结果
@@ -748,7 +750,8 @@ impl CorrectionScanner {
         let snapshot = self.assemble_snapshot(&guard)?;
         scan_lease.release(&mut guard);
         drop(guard);
-        self.store.retry_publications(&self.project_id, &self.chapter_id);
+        self.store
+            .retry_publications(&self.project_id, &self.chapter_id);
         Ok(snapshot)
     }
 
@@ -823,9 +826,7 @@ impl CorrectionScanner {
                     .segments
                     .iter()
                     .enumerate()
-                    .filter_map(|(index, _)| {
-                        self.synced_record_for_segment(&guard, index, text)
-                    })
+                    .filter_map(|(index, _)| self.synced_record_for_segment(&guard, index, text))
                     .collect()
             } else {
                 Vec::new()
@@ -847,19 +848,21 @@ impl CorrectionScanner {
             return Ok(snapshot);
         }
         drop(guard);
-        let durable = self
-            .store
-            .enqueue_publication(&self.project_id, &self.chapter_id, &legacy_records);
+        let durable =
+            self.store
+                .enqueue_publication(&self.project_id, &self.chapter_id, &legacy_records);
         if !durable {
             log::warn!(
                 "[correction] legacy pending migration enqueue incomplete chapter_digest={}",
                 content_fingerprint(&self.chapter_id)
             );
             metrics.result = "publication-pending";
-            self.store.retry_publications(&self.project_id, &self.chapter_id);
+            self.store
+                .retry_publications(&self.project_id, &self.chapter_id);
             return self.unfinished_snapshot();
         }
-        self.store.retry_publications(&self.project_id, &self.chapter_id);
+        self.store
+            .retry_publications(&self.project_id, &self.chapter_id);
         let mut guard = lock_slot(slot)?;
         // durable 后重新核对 session/revision/scanner；期间有编辑/新扫描时
         // 不能把旧投影写进新 cache。
@@ -1071,7 +1074,7 @@ impl CorrectionScanner {
                 }
                 if winner
                     .as_ref()
-                    .map_or(true, |(winner_key, _)| key < winner_key)
+                    .is_none_or(|(winner_key, _)| key < winner_key)
                 {
                     winner = Some((key.clone(), suggestions.clone()));
                 }

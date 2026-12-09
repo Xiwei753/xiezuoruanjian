@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::Path;
-use writer_core::api::WriterCoreApi;
 use writer_core::api::types::{StarMapNodeDto, StarMapNodeKindDto, StarMapPointDto};
-use writer_core::storage::git_repo_layout::{GitRepoLayout, open_repo};
+use writer_core::api::WriterCoreApi;
+use writer_core::storage::git_repo_layout::{open_repo, GitRepoLayout};
 use writer_core::storage::{ensure_workspace_repo, git_runtime};
 
 #[test]

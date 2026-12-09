@@ -943,7 +943,12 @@ pub unsafe extern "C" fn writer_core_route_starmap_edges(json: *const c_char) ->
     };
     let input = match serde_json::from_str::<crate::starmap::edge_routing::RouteInput>(&text) {
         Ok(input) => input,
-        Err(error) => return err_json("PARSE_ERROR", &format!("Invalid edge routing input: {error}")),
+        Err(error) => {
+            return err_json(
+                "PARSE_ERROR",
+                &format!("Invalid edge routing input: {error}"),
+            )
+        }
     };
     ok_json(crate::starmap::edge_routing::route(&input))
 }

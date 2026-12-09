@@ -476,11 +476,15 @@ impl WriterCoreApi {
         )?;
 
         self.commit_contribution_batch(&mut contribution_batch)?;
-        let pending_paths = self.core_read().pending_starmap_flush_paths(host_starmap_id);
+        let pending_paths = self
+            .core_read()
+            .pending_starmap_flush_paths(host_starmap_id);
         contribution_txn.prepare_paths(&pending_paths)?;
         let host_changed_paths = self.core_write().flush_starmap_store(host_starmap_id)?;
         let change_set = WriterCore::child_embed_change_set(&starmap_id, host_changed_paths)
-            .add_upsert(crate::starmap::library::library_entry_rel_path(&library_entry_id));
+            .add_upsert(crate::starmap::library::library_entry_rel_path(
+                &library_entry_id,
+            ));
         let git_layout = self.workspace_git_layout.read().map_err(|_| {
             crate::Error::Io(std::io::Error::other("workspace Git layout lock poisoned"))
         })?;
@@ -901,7 +905,8 @@ impl WriterCoreApi {
     ) -> ApiResult<(crate::api::types::StarMapGraphDto, Vec<String>)> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        let (graph, revision, missing_definitions) = self.core_write()
+        let (graph, revision, missing_definitions) = self
+            .core_write()
             .read_starmap_canvas_graph(starmap_id)
             .map_err(WriterError::from)?;
         let mut graph: crate::api::types::StarMapGraphDto = graph.into();
@@ -1005,9 +1010,10 @@ impl WriterCoreApi {
             .list_starmap_library(&scope)
             .map_err(WriterError::from)?;
         let mut mapped = Vec::with_capacity(entries.len());
-        for entry in entries.into_iter().filter(|entry| {
-            include_automatic || !entry.automatically_added
-        }) {
+        for entry in entries
+            .into_iter()
+            .filter(|entry| include_automatic || !entry.automatically_added)
+        {
             // 只有对象真实不存在才是“无标题”；素材读取/解析失败必须返回，
             // 不能把坏素材伪装成空标题继续列表。
             let title = crate::starmap::library::asset_title(&self.app_data_root, &entry.target)?
@@ -1093,7 +1099,10 @@ impl WriterCoreApi {
             return Self::json_string(&entry);
         }
         self.update_starmap_library_entry(
-            &entry.entry_id, &entry.scope, entry.parent_folder_id, Some(index),
+            &entry.entry_id,
+            &entry.scope,
+            entry.parent_folder_id,
+            Some(index),
         )
     }
 
@@ -1110,7 +1119,9 @@ impl WriterCoreApi {
             .file_name()
             .is_some_and(|name| name == std::ffi::OsStr::new(entry_id))
         {
-            return Err(WriterError::Other(format!("invalid library entry ID: {entry_id}")));
+            return Err(WriterError::Other(format!(
+                "invalid library entry ID: {entry_id}"
+            )));
         }
         let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
         let entry = {
@@ -1124,7 +1135,11 @@ impl WriterCoreApi {
                 None => library::ensure_library_index(&self.app_data_root)?,
             };
             library::move_entry_in_index(
-                &self.app_data_root, index, entry_id, scope, parent_folder_id,
+                &self.app_data_root,
+                index,
+                entry_id,
+                scope,
+                parent_folder_id,
             )?
         };
         let change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
@@ -1558,7 +1573,8 @@ impl WriterCoreApi {
             })
             .collect();
         paths.extend(entries.iter().map(|entry| {
-            self.app_data_root.join(library::library_entry_rel_path(&entry.entry_id))
+            self.app_data_root
+                .join(library::library_entry_rel_path(&entry.entry_id))
         }));
         transaction.prepare_paths(&paths)?;
         for id in definitions {
@@ -2478,9 +2494,7 @@ impl WriterCoreApi {
                 // 跳过，下一次显式重建/写操作会补齐。
                 if !matches!(error, crate::error::Error::Io(ref io) if io.kind() == std::io::ErrorKind::NotFound)
                 {
-                    log::warn!(
-                        "skip starmap search index refresh for {starmap_id}: {error}"
-                    );
+                    log::warn!("skip starmap search index refresh for {starmap_id}: {error}");
                 }
                 return;
             }
@@ -2498,9 +2512,7 @@ impl WriterCoreApi {
         let graph = match self.core_write().get_starmap_graph(starmap_id) {
             Ok(graph) => graph,
             Err(error) => {
-                log::warn!(
-                    "starmap {starmap_id} graph unavailable, indexing title only: {error}"
-                );
+                log::warn!("starmap {starmap_id} graph unavailable, indexing title only: {error}");
                 return;
             }
         };
@@ -2698,7 +2710,11 @@ impl WriterCoreApi {
         expected_revision: Option<u64>,
     ) -> ApiResult<crate::api::types::StarMapNodeDto> {
         self.update_starmap_node_expected_with_material(
-            starmap_id, node_id, patch, expected_revision, None,
+            starmap_id,
+            node_id,
+            patch,
+            expected_revision,
+            None,
         )
     }
 
@@ -2710,7 +2726,10 @@ impl WriterCoreApi {
         node_id: &str,
         patch: crate::api::types::StarMapNodePatchDto,
         expected_revision: Option<u64>,
-        material: Option<(&crate::starmap::types::StarMapAssetScope, &crate::starmap::types::StarMapNodeDefinition)>,
+        material: Option<(
+            &crate::starmap::types::StarMapAssetScope,
+            &crate::starmap::types::StarMapNodeDefinition,
+        )>,
     ) -> ApiResult<crate::api::types::StarMapNodeDto> {
         let _workspace_write_lock =
             crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
@@ -2817,7 +2836,10 @@ impl WriterCoreApi {
             let definition_after = crate::starmap::library::load_node_definition(
                 &self.app_data_root,
                 &definition_before.asset_id,
-            )?.ok_or_else(|| WriterError::Other("updated library material definition is missing".into()))?;
+            )?
+            .ok_or_else(|| {
+                WriterError::Other("updated library material definition is missing".into())
+            })?;
             self.record_starmap_node_asset(
                 scope.project_id(),
                 &definition_before.asset_id,
@@ -2830,9 +2852,15 @@ impl WriterCoreApi {
         let propagated_context = crate::writing_stats::MutationContext::system()
             .with_transaction_id(context.transaction_id().to_string());
         let (origin_context, origin_operation) = if material.is_some() {
-            (&propagated_context, crate::writing_stats::ContributionOperation::Link)
+            (
+                &propagated_context,
+                crate::writing_stats::ContributionOperation::Link,
+            )
         } else {
-            (&context, crate::writing_stats::ContributionOperation::Update)
+            (
+                &context,
+                crate::writing_stats::ContributionOperation::Update,
+            )
         };
         let mut origin_recorded = false;
         for (affected_starmap, affected_instance) in &affected_instances {
@@ -2900,8 +2928,8 @@ impl WriterCoreApi {
             )?;
         }
         self.commit_contribution_batch(&mut contribution_batch)?;
-        let mut history_paths =
-            self.finish_starmaps_contribution_transaction(&affected_starmaps, &mut contribution_txn)?;
+        let mut history_paths = self
+            .finish_starmaps_contribution_transaction(&affected_starmaps, &mut contribution_txn)?;
         if position_changed {
             history_paths.push(crate::starmap::package_storage::node_rel_path(
                 starmap_id, node_id,
@@ -2923,8 +2951,14 @@ impl WriterCoreApi {
         if before.nodes.iter().any(|node| {
             node.id == node_id
                 && (node.title != result.title
-                    || node.portal.as_ref().map(|portal| &portal.destination_starmap_id)
-                        != result.portal.as_ref().map(|portal| &portal.destination_starmap_id))
+                    || node
+                        .portal
+                        .as_ref()
+                        .map(|portal| &portal.destination_starmap_id)
+                        != result
+                            .portal
+                            .as_ref()
+                            .map(|portal| &portal.destination_starmap_id))
         }) {
             if let Err(error) = crate::storage::workspace_events::append_structure_event(
                 &self.app_data_root,
@@ -3447,10 +3481,9 @@ impl WriterCoreApi {
             segments: core_segments,
         };
 
-        let location = self.resolve_canvas_route(&route)
-            .map_err(|e| {
-                WriterError::Other(format!("resolve_starmap_navigation: resolve failed: {e:?}"))
-            })?;
+        let location = self.resolve_canvas_route(&route).map_err(|e| {
+            WriterError::Other(format!("resolve_starmap_navigation: resolve failed: {e:?}"))
+        })?;
 
         Ok(location.into())
     }
@@ -3479,12 +3512,12 @@ impl WriterCoreApi {
             root_starmap_id,
             segments: core_segments,
         };
-        route.segments.push(crate::starmap::types::reference::StarMapPathSegment::EnterEmbed {
-            instance_id,
-        });
-        let location = self.resolve_canvas_route(&route).map_err(|e| {
-            WriterError::Other(format!("enter_starmap_embed: enter failed: {e:?}"))
-        })?;
+        route
+            .segments
+            .push(crate::starmap::types::reference::StarMapPathSegment::EnterEmbed { instance_id });
+        let location = self
+            .resolve_canvas_route(&route)
+            .map_err(|e| WriterError::Other(format!("enter_starmap_embed: enter failed: {e:?}")))?;
         Ok(crate::api::types::EnterStarmapResultDto {
             route: route.into(),
             location: location.into(),
@@ -3515,9 +3548,9 @@ impl WriterCoreApi {
             root_starmap_id,
             segments: core_segments,
         };
-        route.segments.push(crate::starmap::types::reference::StarMapPathSegment::EnterPortal {
-            node_id,
-        });
+        route
+            .segments
+            .push(crate::starmap::types::reference::StarMapPathSegment::EnterPortal { node_id });
         let location = self.resolve_canvas_route(&route).map_err(|e| {
             WriterError::Other(format!("enter_starmap_portal: enter failed: {e:?}"))
         })?;
@@ -3530,11 +3563,19 @@ impl WriterCoreApi {
     fn resolve_canvas_route(
         &self,
         route: &crate::starmap::navigation::StarMapNavigationRoute,
-    ) -> Result<crate::starmap::navigation::StarMapNavigationLocation, crate::starmap::semantic::StarMapTargetResolveStatus> {
+    ) -> Result<
+        crate::starmap::navigation::StarMapNavigationLocation,
+        crate::starmap::semantic::StarMapTargetResolveStatus,
+    > {
         let core = self.core_read();
-        let stores = core.starmap_stores.lock().unwrap_or_else(|e| e.into_inner());
+        let stores = core
+            .starmap_stores
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         crate::starmap::graph::resolve::resolve_starmap_route_in_stores(
-            &self.app_data_root, &stores, route,
+            &self.app_data_root,
+            &stores,
+            route,
         )
     }
 
@@ -3544,9 +3585,13 @@ impl WriterCoreApi {
         route: crate::api::types::StarMapNavigationRouteDto,
     ) -> ApiResult<(Vec<String>, Vec<crate::api::types::StarMapEdgeDto>)> {
         let route: crate::starmap::navigation::StarMapNavigationRoute = route
-            .try_into().map_err(|e: crate::error::Error| WriterError::Other(e.to_string()))?;
+            .try_into()
+            .map_err(|e: crate::error::Error| WriterError::Other(e.to_string()))?;
         let core = self.core_read();
-        let stores = core.starmap_stores.lock().unwrap_or_else(|e| e.into_inner());
+        let stores = core
+            .starmap_stores
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         use crate::starmap::graph::resolve::{fully_loaded_store, resolve_starmap_route_in_stores};
         let location = resolve_starmap_route_in_stores(&self.app_data_root, &stores, &route)
             .map_err(|e| WriterError::Other(format!("project_ancestor_starmap_edges: {e:?}")))?;
@@ -3556,7 +3601,11 @@ impl WriterCoreApi {
             }
             crate::starmap::connections::load_graph_edges_from_disk(&self.app_data_root, id)
         })?;
-        let ancestors = location.traversed_starmap_ids.into_iter().take(route.segments.len()).collect();
+        let ancestors = location
+            .traversed_starmap_ids
+            .into_iter()
+            .take(route.segments.len())
+            .collect();
         Ok((ancestors, edges.into_iter().map(Into::into).collect()))
     }
 
@@ -3912,9 +3961,11 @@ impl WriterCoreApi {
             .nodes
             .iter()
             .find(|record| source(record))
-            .ok_or_else(|| WriterError::Other(format!(
-                "shared node source {starmap_id}/{node_id} missing after rebuilding references"
-            )))?
+            .ok_or_else(|| {
+                WriterError::Other(format!(
+                    "shared node source {starmap_id}/{node_id} missing after rebuilding references"
+                ))
+            })?
             .asset_id;
         let mut instances = index
             .nodes

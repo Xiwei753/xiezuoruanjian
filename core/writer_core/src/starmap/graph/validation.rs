@@ -239,9 +239,8 @@ fn validate_target_path(
         let status = resolve_target_path(context, path);
         use crate::starmap::semantic::StarMapTargetResolveStatus::*;
         match status {
-            MissingStarmap | MissingNode | MissingAnchor
-            | MissingEmbed | MissingPortal | InvalidRange | UnsupportedVersion | CorruptStarmap
-            | ReadFailed => {
+            MissingStarmap | MissingNode | MissingAnchor | MissingEmbed | MissingPortal
+            | InvalidRange | UnsupportedVersion | CorruptStarmap | ReadFailed => {
                 return Err(Error::Io(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     format!(

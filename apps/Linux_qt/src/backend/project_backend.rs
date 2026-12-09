@@ -105,11 +105,7 @@ pub mod qobject {
         ) -> QString;
 
         #[qinvokable]
-        fn create_new_volume(
-            self: Pin<&mut ProjectBackend>,
-            project_id: QString,
-            title: QString,
-        );
+        fn create_new_volume(self: Pin<&mut ProjectBackend>, project_id: QString, title: QString);
 
         #[qinvokable]
         fn create_new_chapter(
@@ -141,11 +137,7 @@ pub mod qobject {
         ) -> QString;
 
         #[qinvokable]
-        fn delete_volume(
-            self: Pin<&mut ProjectBackend>,
-            project_id: QString,
-            volume_id: QString,
-        );
+        fn delete_volume(self: Pin<&mut ProjectBackend>, project_id: QString, volume_id: QString);
 
         #[qinvokable]
         fn reorder_volumes(
@@ -193,11 +185,7 @@ pub mod qobject {
         fn select_project(self: Pin<&mut ProjectBackend>, project_id: QString);
 
         #[qinvokable]
-        fn select_volume(
-            self: Pin<&mut ProjectBackend>,
-            project_id: QString,
-            volume_id: QString,
-        );
+        fn select_volume(self: Pin<&mut ProjectBackend>, project_id: QString, volume_id: QString);
 
         #[qinvokable]
         fn select_chapter(
@@ -274,7 +262,9 @@ impl qobject::ProjectBackend {
     }
 
     fn refresh_tree_model_json(mut self: Pin<&mut Self>) -> qobject::QString {
-        let result = self.rust().with_app_mut(|app| app.refresh_tree_model_json());
+        let result = self
+            .rust()
+            .with_app_mut(|app| app.refresh_tree_model_json());
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
@@ -285,9 +275,7 @@ impl qobject::ProjectBackend {
         json_string_or_borrow_error(self.rust().with_app(|app| app.get_tree_model_json()))
     }
     fn get_project_summaries_json(mut self: Pin<&mut Self>) -> qobject::QString {
-        json_string_or_borrow_error(
-            self.rust().with_app(|app| app.get_project_summaries_json()),
-        )
+        json_string_or_borrow_error(self.rust().with_app(|app| app.get_project_summaries_json()))
     }
 
     fn create_project(
@@ -295,9 +283,9 @@ impl qobject::ProjectBackend {
         title: qobject::QString,
         action_id: qobject::QString,
     ) -> qobject::QString {
-        let result = self
-            .rust()
-            .with_app_mut(|app| app.create_project_json(from_qstring(title), from_qstring(action_id)));
+        let result = self.rust().with_app_mut(|app| {
+            app.create_project_json(from_qstring(title), from_qstring(action_id))
+        });
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
@@ -311,7 +299,11 @@ impl qobject::ProjectBackend {
         action_id: qobject::QString,
     ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
-            app.create_volume_json(from_qstring(project_id), from_qstring(title), from_qstring(action_id))
+            app.create_volume_json(
+                from_qstring(project_id),
+                from_qstring(title),
+                from_qstring(action_id),
+            )
         });
         if result.is_ok() {
             self.as_mut().emit_changed();
@@ -344,9 +336,9 @@ impl qobject::ProjectBackend {
         project_id: qobject::QString,
         action_id: qobject::QString,
     ) -> qobject::QString {
-        let result = self
-            .rust()
-            .with_app_mut(|app| app.delete_project_json(from_qstring(project_id), from_qstring(action_id)));
+        let result = self.rust().with_app_mut(|app| {
+            app.delete_project_json(from_qstring(project_id), from_qstring(action_id))
+        });
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
@@ -360,7 +352,11 @@ impl qobject::ProjectBackend {
         action_id: qobject::QString,
     ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
-            app.delete_volume_json(from_qstring(project_id), from_qstring(volume_id), from_qstring(action_id))
+            app.delete_volume_json(
+                from_qstring(project_id),
+                from_qstring(volume_id),
+                from_qstring(action_id),
+            )
         });
         if result.is_ok() {
             self.as_mut().emit_changed();
@@ -397,7 +393,9 @@ impl qobject::ProjectBackend {
         if self
             .rust()
             .with_app_mut(|app| {
-                if let Err(error) = app.create_new_volume(from_qstring(project_id), from_qstring(title)) {
+                if let Err(error) =
+                    app.create_new_volume(from_qstring(project_id), from_qstring(title))
+                {
                     app.set_error(&format!("创建分卷失败: {error}"));
                 }
             })
@@ -416,9 +414,11 @@ impl qobject::ProjectBackend {
         if self
             .rust()
             .with_app_mut(|app| {
-                if let Err(error) =
-                    app.create_new_chapter(from_qstring(project_id), from_qstring(volume_id), from_qstring(title))
-                {
+                if let Err(error) = app.create_new_chapter(
+                    from_qstring(project_id),
+                    from_qstring(volume_id),
+                    from_qstring(title),
+                ) {
                     app.set_error(&format!("创建章节失败: {error}"));
                 }
             })
@@ -433,9 +433,9 @@ impl qobject::ProjectBackend {
         project_id: qobject::QString,
         new_title: qobject::QString,
     ) -> qobject::QString {
-        let result = self
-            .rust()
-            .with_app_mut(|app| app.rename_project_json(from_qstring(project_id), from_qstring(new_title)));
+        let result = self.rust().with_app_mut(|app| {
+            app.rename_project_json(from_qstring(project_id), from_qstring(new_title))
+        });
         if result.is_ok() {
             self.as_mut().emit_changed();
         }
@@ -473,7 +473,11 @@ impl qobject::ProjectBackend {
         new_title: qobject::QString,
     ) -> qobject::QString {
         let result = self.rust().with_app_mut(|app| {
-            app.rename_volume_json(from_qstring(project_id), from_qstring(volume_id), from_qstring(new_title))
+            app.rename_volume_json(
+                from_qstring(project_id),
+                from_qstring(volume_id),
+                from_qstring(new_title),
+            )
         });
         if result.is_ok() {
             self.as_mut().emit_changed();
@@ -481,11 +485,17 @@ impl qobject::ProjectBackend {
         json_string_or_borrow_error(result)
     }
 
-    fn delete_volume(mut self: Pin<&mut Self>, project_id: qobject::QString, volume_id: qobject::QString) {
+    fn delete_volume(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+    ) {
         if self
             .rust()
             .with_app_mut(|app| {
-                if let Err(error) = app.delete_volume(from_qstring(project_id), from_qstring(volume_id)) {
+                if let Err(error) =
+                    app.delete_volume(from_qstring(project_id), from_qstring(volume_id))
+                {
                     app.set_error(&format!("删除分卷失败: {error}"));
                 }
             })
@@ -546,9 +556,11 @@ impl qobject::ProjectBackend {
         if self
             .rust()
             .with_app_mut(|app| {
-                if let Err(error) =
-                    app.delete_chapter(from_qstring(project_id), from_qstring(volume_id), from_qstring(chapter_id))
-                {
+                if let Err(error) = app.delete_chapter(
+                    from_qstring(project_id),
+                    from_qstring(volume_id),
+                    from_qstring(chapter_id),
+                ) {
                     app.set_error(&format!("删除章节失败: {error}"));
                 }
             })
@@ -629,7 +641,9 @@ impl qobject::ProjectBackend {
     ) {
         if self
             .rust()
-            .with_app_mut(|app| app.select_volume(from_qstring(project_id), from_qstring(volume_id)))
+            .with_app_mut(|app| {
+                app.select_volume(from_qstring(project_id), from_qstring(volume_id))
+            })
             .is_ok()
         {
             self.as_mut().selected_item_changed();
@@ -645,7 +659,11 @@ impl qobject::ProjectBackend {
         if self
             .rust()
             .with_app_mut(|app| {
-                app.select_chapter(from_qstring(project_id), from_qstring(volume_id), from_qstring(chapter_id))
+                app.select_chapter(
+                    from_qstring(project_id),
+                    from_qstring(volume_id),
+                    from_qstring(chapter_id),
+                )
             })
             .is_ok()
         {

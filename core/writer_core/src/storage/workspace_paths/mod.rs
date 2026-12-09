@@ -155,7 +155,9 @@ pub fn is_workspace_internal_path(path: &Path) -> bool {
 pub fn is_workspace_internal_path_str(path: &str) -> bool {
     matches!(
         classify_workspace_path_str(path),
-        WorkspacePathClass::Secret | WorkspacePathClass::Cache | WorkspacePathClass::InternalRuntime
+        WorkspacePathClass::Secret
+            | WorkspacePathClass::Cache
+            | WorkspacePathClass::InternalRuntime
     )
 }
 

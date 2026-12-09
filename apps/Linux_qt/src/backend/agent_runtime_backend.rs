@@ -153,7 +153,11 @@ pub mod qobject {
         fn mcp_status_changed(self: Pin<&mut AgentRuntimeBackend>);
 
         #[qinvokable]
-        fn set_project(self: Pin<&mut AgentRuntimeBackend>, project_id: QString, project_title: QString);
+        fn set_project(
+            self: Pin<&mut AgentRuntimeBackend>,
+            project_id: QString,
+            project_title: QString,
+        );
 
         #[qinvokable]
         fn set_scope(
@@ -218,7 +222,11 @@ pub mod qobject {
         fn refresh_models(self: Pin<&mut AgentRuntimeBackend>);
 
         #[qinvokable]
-        fn respond_to_permission(self: Pin<&mut AgentRuntimeBackend>, request_id: QString, option_id: QString);
+        fn respond_to_permission(
+            self: Pin<&mut AgentRuntimeBackend>,
+            request_id: QString,
+            option_id: QString,
+        );
 
         #[qinvokable]
         fn copy_mcp_config(self: Pin<&mut AgentRuntimeBackend>);
@@ -319,7 +327,7 @@ pub struct AgentRuntimeBackendRust {
 impl AgentRuntimeBackendRust {
     pub fn new(app_ref: AppRef) -> Self {
         Self {
-                        app_ref,
+            app_ref,
             runtime: Arc::new(Mutex::new(AgentSessionManager::new())),
             runtime_epoch: Arc::new(AtomicU64::new(0)),
             runtime_generation: 0,
@@ -371,13 +379,11 @@ impl AgentRuntimeBackendRust {
     }
 
     fn conversation_json(&self) -> String {
-        serde_json::to_string(&self.conversation)
-            .unwrap_or_else(|_| "null".to_string())
+        serde_json::to_string(&self.conversation).unwrap_or_else(|_| "null".to_string())
     }
 
     fn conversations_json(&self) -> String {
-        serde_json::to_string(&self.conversations)
-            .unwrap_or_else(|_| "[]".to_string())
+        serde_json::to_string(&self.conversations).unwrap_or_else(|_| "[]".to_string())
     }
 
     fn current_conversation_id(&self) -> String {
@@ -468,8 +474,7 @@ impl AgentRuntimeBackendRust {
     }
 
     fn models_json(&self) -> String {
-        serde_json::to_string(&self.available_models)
-            .unwrap_or_else(|_| "[]".to_string())
+        serde_json::to_string(&self.available_models).unwrap_or_else(|_| "[]".to_string())
     }
 
     fn models_state(&self) -> String {
@@ -578,7 +583,12 @@ impl AgentRuntimeBackendRust {
     }
 
     /// 模型目录探测结果回到主线程后落地。
-    fn apply_model_probe(&mut self, key: &str, epoch: u64, result: Result<ModelProbeResult, String>) {
+    fn apply_model_probe(
+        &mut self,
+        key: &str,
+        epoch: u64,
+        result: Result<ModelProbeResult, String>,
+    ) {
         if self.models_probed_for != key || self.model_probe_epoch.load(Ordering::SeqCst) != epoch {
             return;
         }
@@ -1096,9 +1106,8 @@ impl AgentRuntimeBackendRust {
 
         // 正在执行的轮次可能属于另一个 AI 工作区。此时只记录下一次发送要
         // 用的 scope，不关闭原生进程，也不把不属于调用方的轮次标成取消。
-        let turn_belongs_to_owner = !self.running_value
-            || self.turn_owner.is_empty()
-            || self.turn_owner == owner;
+        let turn_belongs_to_owner =
+            !self.running_value || self.turn_owner.is_empty() || self.turn_owner == owner;
 
         if self.project_id == project_id {
             self.project_title = project_title;
@@ -2378,7 +2387,6 @@ impl AgentRuntimeBackendRust {
         self.emit_conversation();
     }
 }
-
 
 /// Qt 侧实现：把后台结果排队回主线程，落地后再 flush 待发信号。
 struct QtAgentRuntimeDispatcher {

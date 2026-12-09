@@ -289,8 +289,6 @@ def _is_in_test_context(lines: list[str], index: int) -> bool:
             return True
         if stripped == "mod tests {" or stripped.startswith("mod tests"):
             return True
-    if len(lines) > 1 and lines[0].strip().startswith("#[cfg(test)]"):
-        return True
     return False
 
 
@@ -326,6 +324,10 @@ def _strip_line_comments(text: str) -> str:
 def scan_text(path: Path, text: str) -> list[Finding]:
     findings: list[Finding] = []
     lines = text.splitlines()
+    # A file-level inner attribute is enforced by rustc for the entire module.
+    # An outer #[cfg(test)] would gate only its next item, not the whole file.
+    first_code = next((line for line in lines if line.strip() and not line.lstrip().startswith("//")), "")
+    test_module = first_code.strip() == "#![cfg(test)]"
 
     for index, line in enumerate(lines):
         code = _code_part(line)
@@ -344,10 +346,10 @@ def scan_text(path: Path, text: str) -> list[Finding]:
                     if _has_nearby_deprecated(lines, index):
                         continue
                 if rule.name in _RULES_PRODUCTION_ONLY:
-                    if _is_in_test_context(lines, index):
+                    if test_module or _is_in_test_context(lines, index):
                         continue
                 if rule.name == "cpp-unsafe-call":
-                    if _is_in_test_context(lines, index):
+                    if test_module or _is_in_test_context(lines, index):
                         continue
                     if _is_cpp_unsafe_in_allowed_file(path):
                         continue

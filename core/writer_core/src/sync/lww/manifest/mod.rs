@@ -43,19 +43,6 @@ pub const SYNC_MANIFEST_PATH: &str = "app-meta/sync/manifest.sync.json";
 /// 清单分片目录（旧 v1 分片格式，相对同步根）。保留常量供旧迁移/排除使用。
 pub const SYNC_MANIFEST_SHARDS_DIR: &str = "app-meta/sync/manifest-shards";
 
-/// 获取 LWW 比较时间戳。
-///
-/// 对于 delete 操作，优先使用 `deleted_at_ms`（精确的删除时间），
-/// 回退到 `updated_at_ms`（删除操作记录的更新时间）。
-/// 对于 upsert 操作，直接使用 `updated_at_ms`。
-pub(super) fn lww_record_time(record: &ManifestFileRecord) -> i64 {
-    crate::sync::content_class::lww_effective_time(
-        &record.op,
-        record.updated_at_ms,
-        record.deleted_at_ms,
-    )
-}
-
 /// 本地投影与第一条无法证明删除的缺失路径。
 struct LocalSnapshot {
     records: HashMap<String, ManifestFileRecord>,
@@ -120,7 +107,8 @@ pub fn snapshot_app_group_records_read_only(
     group: &crate::sync::types::AppDataGroup,
     preferred_device_id: &str,
 ) -> crate::error::Result<HashMap<String, ManifestFileRecord>> {
-    let snapshot = build_local_snapshot(sync_root, SyncScope::App, preferred_device_id, Some(group))?;
+    let snapshot =
+        build_local_snapshot(sync_root, SyncScope::App, preferred_device_id, Some(group))?;
     if let Some(missing) = snapshot.first_missing {
         return Err(crate::Error::Io(std::io::Error::other(format!(
             "snapshot_app_group_records_read_only: local file {} missing without tombstone",
@@ -170,7 +158,7 @@ fn build_local_snapshot(
             manifest
                 .files
                 .into_iter()
-                .filter(|record| app_group.map_or(true, |group| group.owns_path(&record.path)))
+                .filter(|record| app_group.is_none_or(|group| group.owns_path(&record.path)))
                 .map(|r| (r.path.clone(), r))
                 .collect()
         })

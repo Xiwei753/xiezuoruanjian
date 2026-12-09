@@ -24,18 +24,17 @@ impl crate::facade::WriterCore {
     }
 
     fn remove_pending_deleted_by_prefix(&self, remote_prefix: &str) {
-        let pending = match crate::sync::pending_deleted::load_pending_deleted_targets(
-            &self.app_data_root,
-        ) {
-            Ok(pending) => pending,
-            Err(error) => {
-                log::warn!(
-                    "finalize_full_sync: load_pending_deleted_targets failed: {error} — \
+        let pending =
+            match crate::sync::pending_deleted::load_pending_deleted_targets(&self.app_data_root) {
+                Ok(pending) => pending,
+                Err(error) => {
+                    log::warn!(
+                        "finalize_full_sync: load_pending_deleted_targets failed: {error} — \
                      pending will be retried next sync"
-                );
-                return;
-            }
-        };
+                    );
+                    return;
+                }
+            };
         let Some(matched) = pending
             .iter()
             .find(|entry| entry.target.remote_prefix == remote_prefix)

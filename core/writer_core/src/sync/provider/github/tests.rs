@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::collections::VecDeque;
 
 use serde_json::json;
@@ -263,9 +265,17 @@ struct TreeTransport(Mutex<VecDeque<&'static str>>);
 impl SyncTransport for TreeTransport {
     fn execute(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
         assert!(request.url.contains("/git/trees/"));
-        let body = self.0.lock().unwrap().pop_front()
+        let body = self
+            .0
+            .lock()
+            .unwrap()
+            .pop_front()
             .ok_or_else(|| TransportError::new("test", "unexpected second request".into()))?;
-        Ok(HttpResponse { status: 200, headers: Vec::new(), body: body.as_bytes().to_vec() })
+        Ok(HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        })
     }
 }
 
@@ -273,8 +283,10 @@ fn provider(responses: Vec<&'static str>) -> GitHubProvider {
     GitHubProvider::new(
         GitHubRuntimeConfig {
             api_base_url: "https://example.test/repos/synthetic/workspace".into(),
-            token: String::new(), branch: "main".into(),
-            remote_url: String::new(), username: String::new(),
+            token: String::new(),
+            branch: "main".into(),
+            remote_url: String::new(),
+            username: String::new(),
         },
         Arc::new(TreeTransport(Mutex::new(responses.into()))),
     )

@@ -243,7 +243,11 @@ fn main_qml_routes_open_conflict_to_workspace() {
         "main.qml 必须接住 SyncPage 的 openConflict 信号"
     );
 
-    let route = window_from(&src, "function openConflictInProject(targetKind, projectId, path)", 1500);
+    let route = window_from(
+        &src,
+        "function openConflictInProject(targetKind, projectId, path)",
+        1500,
+    );
     assert!(
         route.contains("appController.openWriting("),
         "openConflict 必须打开对应作品，实际窗口:\n{route}"
@@ -287,7 +291,11 @@ fn main_qml_resolves_project_title_for_conflict_navigation() {
         src.contains("function projectTitleById(projectId)"),
         "main.qml 必须能按 projectId 解析作品标题"
     );
-    let route = window_from(&src, "function openConflictInProject(targetKind, projectId, path)", 900);
+    let route = window_from(
+        &src,
+        "function openConflictInProject(targetKind, projectId, path)",
+        900,
+    );
     assert!(
         route.contains("window.projectTitleById(projectId)"),
         "openWriting 必须带上真实作品标题，实际窗口:\n{route}"

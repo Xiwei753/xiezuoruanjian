@@ -67,7 +67,10 @@ fn legacy_github_https_allows_anonymous_but_api_route_requires_token() {
     let cap = api.get_sync_capability().unwrap();
     assert!(!cap.can_run);
     assert_eq!(cap.block_reason_code.as_deref(), Some("TOKEN_MISSING"));
-    assert_eq!(cap.block_message_key.as_deref(), Some("sync.block.token_missing"));
+    assert_eq!(
+        cap.block_message_key.as_deref(),
+        Some("sync.block.token_missing")
+    );
 }
 
 #[test]
@@ -87,10 +90,7 @@ fn test_get_sync_capability_remote_url_missing() {
 
     let cap = api.get_sync_capability().unwrap();
     assert!(!cap.can_run);
-    assert_eq!(
-        cap.block_reason_code.as_deref(),
-        Some("REMOTE_URL_MISSING")
-    );
+    assert_eq!(cap.block_reason_code.as_deref(), Some("REMOTE_URL_MISSING"));
 }
 
 #[test]
@@ -245,9 +245,13 @@ fn latest_sync_report_requires_matching_persisted_receipt_even_in_same_second() 
         completed_groups: 2,
         ..FullSyncReport::default()
     };
-    api.core_write().persist_full_sync_outcome(old_state, old_report);
+    api.core_write()
+        .persist_full_sync_outcome(old_state, old_report);
     assert_eq!(
-        api.load_full_sync_report_for_latest_state().unwrap().unwrap().completed_groups,
+        api.load_full_sync_report_for_latest_state()
+            .unwrap()
+            .unwrap()
+            .completed_groups,
         2
     );
 
@@ -261,13 +265,27 @@ fn latest_sync_report_requires_matching_persisted_receipt_even_in_same_second() 
     next.receipt_id = Some(uuid::Uuid::new_v4());
     api.core_write().save_full_sync_state(&next).unwrap();
     let reopened = WriterCoreApi::new(tmp.path(), &projects);
-    assert!(reopened.load_full_sync_report_for_latest_state().unwrap().is_none());
-    assert_eq!(reopened.load_latest_full_sync_report().unwrap().unwrap().completed_groups, 2);
+    assert!(reopened
+        .load_full_sync_report_for_latest_state()
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        reopened
+            .load_latest_full_sync_report()
+            .unwrap()
+            .unwrap()
+            .completed_groups,
+        2
+    );
 
     // A real early failure writes both halves, so its own details are shown.
-    reopened.record_full_sync_preflight_failure("recoverable_error".into(), "preflight".into())
+    reopened
+        .record_full_sync_preflight_failure("recoverable_error".into(), "preflight".into())
         .unwrap();
-    let latest = reopened.load_full_sync_report_for_latest_state().unwrap().unwrap();
+    let latest = reopened
+        .load_full_sync_report_for_latest_state()
+        .unwrap()
+        .unwrap();
     assert_eq!(latest.completed_groups, 0);
     assert_eq!(latest.failed_groups, 1);
 }

@@ -152,15 +152,20 @@ jobs:
         run: |
           set -euo pipefail
 
+          # The official skill moved the CLI to npm in 1.1.16 and removed
+          # service_account authentication. Pin the last compatible source
+          # while this non-interactive publisher still uses a service account.
+          skills_ref="ab606793c5101f1df368ec5199aa46dc80d7c88d"
           skills_root="$RUNNER_TEMP/harmonyos-agent-skills"
-          rm -rf "$skills_root"
-          git clone --depth 1             https://gitcode.com/HarmonyOS_Skills/harmonyos-agent-skills.git             "$skills_root"
-
-          cli_js="$(find "$skills_root"             -path '*/hmos-connect-api-cli-skill/scripts/connect-api-cli.js'             -type f -print -quit)"
-          if [ -z "$cli_js" ]; then
-            echo "Official HarmonyOS Agent Skills checkout does not contain connect-api-cli.js" >&2
-            exit 1
-          fi
+          git init --quiet "$skills_root"
+          git -C "$skills_root" fetch --quiet --depth=1 \
+            https://gitcode.com/HarmonyOS_Skills/harmonyos-agent-skills.git "$skills_ref"
+          test "$(git -C "$skills_root" rev-parse FETCH_HEAD)" = "$skills_ref"
+          cli_path="05-launch-and-distribute/hmos-connect-api-cli-skill/scripts/connect-api-cli.js"
+          cli_js="$RUNNER_TEMP/sujian-agc/connect-api-cli.cjs"
+          git -C "$skills_root" show "FETCH_HEAD:$cli_path" > "$cli_js"
+          echo "c92dcb2e6e2c0991f8d35e977593b3b23da717959e28f744fc3e0ed6fed00e03  $cli_js" \
+            | sha256sum --check --status
 
           body_path="$RUNNER_TEMP/sujian-agc/app-info.json"
           cat > "$body_path" <<'JSON'
@@ -177,7 +182,12 @@ jobs:
           }
           JSON
 
-          node "$cli_js" publish app-info-update             -a "$AGC_APP_ID"             --body "$body_path"             -r 1
+          response_path="$RUNNER_TEMP/sujian-agc/app-info-response.json"
+          node "$cli_js" publish app-info-update -a "$AGC_APP_ID" --body "$body_path" -r 1 > "$response_path"
+          if ! jq -e '(.ret.code | tostring) == "0"' "$response_path" > /dev/null; then
+            echo "HarmonyOS app metadata update did not return a successful response" >&2
+            exit 1
+          fi
 
           echo "AGC metadata ready: CN + phone(main) + tablet(adapter) + 工具/写作"
 

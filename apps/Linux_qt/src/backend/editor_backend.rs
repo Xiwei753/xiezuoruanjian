@@ -1368,9 +1368,7 @@ impl EditorBackendRust {
         project_id: String,
         completion: crate::backend::stats_writer::StatsQueryCallback,
     ) {
-        match self.with_app(|app| {
-            app.request_writing_status(request_id, project_id, completion)
-        }) {
+        match self.with_app(|app| app.request_writing_status(request_id, project_id, completion)) {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
                 self.push_event(EditorEvent::WritingStatusFailed(request_id, message.into()));
@@ -2558,8 +2556,13 @@ impl qobject::EditorBackend {
         self.as_mut().flush_events();
         from_qstring(value)
     }
-    fn list_correction_ignores(self: Pin<&mut Self>, project_id: qobject::QString) -> qobject::QString {
-        let result = self.rust().with_app(|app| app.list_correction_ignores(to_qstring(&project_id).to_string()));
+    fn list_correction_ignores(
+        self: Pin<&mut Self>,
+        project_id: qobject::QString,
+    ) -> qobject::QString {
+        let result = self
+            .rust()
+            .with_app(|app| app.list_correction_ignores(to_qstring(&project_id).to_string()));
         from_qstring(correction_ignores_json(result))
     }
 
@@ -2572,8 +2575,10 @@ impl qobject::EditorBackend {
     ) -> qobject::QString {
         let result = self.rust().with_app(|app| {
             app.remove_correction_ignore(
-                to_qstring(&project_id).to_string(), to_qstring(&scope).to_string(),
-                to_qstring(&rule_id).to_string(), to_qstring(&original).to_string(),
+                to_qstring(&project_id).to_string(),
+                to_qstring(&scope).to_string(),
+                to_qstring(&rule_id).to_string(),
+                to_qstring(&original).to_string(),
             )
         });
         from_qstring(correction_ignores_json(result))
@@ -3188,7 +3193,6 @@ impl AppBackend {
         self.set_word_count(count);
     }
 }
-
 
 fn correction_ignores_json<T: serde::Serialize>(
     result: Result<Result<T, String>, crate::backend::AppBorrowError>,

@@ -93,7 +93,7 @@ Rectangle {
     TextMetrics {
         id: lineMetrics
         font: Kirigami.Theme.defaultFont
-        text: "章节标题"
+        text: qsTr("章节标题")
     }
     readonly property real volumeRowHeight: Math.max(Kirigami.Units.gridUnit * 2, lineMetrics.height + Kirigami.Units.smallSpacing * 2)
     readonly property real chapterRowHeight: Math.max(Kirigami.Units.gridUnit * 1.8, lineMetrics.height + Kirigami.Units.smallSpacing * 2)

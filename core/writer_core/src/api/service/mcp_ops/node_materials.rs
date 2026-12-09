@@ -2,22 +2,28 @@
 
 use std::collections::HashSet;
 
-use super::{ApiResult, WriterCoreApi, invalid};
+use super::{invalid, ApiResult, WriterCoreApi};
 use crate::annotations::{AnnotationStore, ObjectRef};
 use crate::api::types::{
-    McpNodeMaterialDto, McpNodeMaterialLibrary, McpNodeMaterialPatch, McpStarmapMaterialPlacementDto,
-    McpStarmapMaterialScope, StarMapNodeContentDto, StarMapNodeKindDto, StarMapNodePatchDto, StarMapPointDto,
+    McpNodeMaterialDto, McpNodeMaterialLibrary, McpNodeMaterialPatch,
+    McpStarmapMaterialPlacementDto, McpStarmapMaterialScope, StarMapNodeContentDto,
+    StarMapNodeKindDto, StarMapNodePatchDto, StarMapPointDto,
 };
 use crate::starmap::library;
 use crate::starmap::semantic::{StarMapNodeContent, StarMapProvenance, StarMapSourceKind};
-use crate::starmap::types::{StarMapAssetKind, StarMapAssetRef, StarMapAssetScope, StarMapLibraryEntry, StarMapNodeDefinition, StarMapNodeReference};
-use crate::storage::{WorkspaceWriteLock, workspace_git::WorkspaceChangeSet};
+use crate::starmap::types::{
+    StarMapAssetKind, StarMapAssetRef, StarMapAssetScope, StarMapLibraryEntry,
+    StarMapNodeDefinition, StarMapNodeReference,
+};
+use crate::storage::{workspace_git::WorkspaceChangeSet, WorkspaceWriteLock};
 use crate::writing_stats::ContributionOperation;
 
 fn title(value: String) -> ApiResult<String> {
     let value = value.trim();
     if value.is_empty() || value.chars().any(char::is_control) {
-        return Err(invalid("material title must be non-empty text without control characters"));
+        return Err(invalid(
+            "material title must be non-empty text without control characters",
+        ));
     }
     Ok(value.to_string())
 }
@@ -38,7 +44,10 @@ fn dto(definition: &StarMapNodeDefinition, library: McpNodeMaterialLibrary) -> M
     }
 }
 
-fn apply_patch(definition: &mut StarMapNodeDefinition, patch: McpNodeMaterialPatch) -> ApiResult<bool> {
+fn apply_patch(
+    definition: &mut StarMapNodeDefinition,
+    patch: McpNodeMaterialPatch,
+) -> ApiResult<bool> {
     let mut changed = false;
     if let Some(value) = patch.title {
         let value = title(value)?;
@@ -49,10 +58,20 @@ fn apply_patch(definition: &mut StarMapNodeDefinition, patch: McpNodeMaterialPat
         let (old_summary, old_body) = match &definition.content {
             StarMapNodeContent::Empty => (None, None),
             StarMapNodeContent::Inline { summary, body } => (summary.clone(), body.clone()),
-            _ => return Err(invalid("material has linked content; only its title can be changed here")),
+            _ => {
+                return Err(invalid(
+                    "material has linked content; only its title can be changed here",
+                ))
+            }
         };
-        let summary = patch.summary.map_or_else(|| old_summary.clone(), |value| (!value.is_empty()).then_some(value));
-        let body = patch.body.map_or_else(|| old_body.clone(), |value| (!value.is_empty()).then_some(value));
+        let summary = patch.summary.map_or_else(
+            || old_summary.clone(),
+            |value| (!value.is_empty()).then_some(value),
+        );
+        let body = patch.body.map_or_else(
+            || old_body.clone(),
+            |value| (!value.is_empty()).then_some(value),
+        );
         if summary != old_summary || body != old_body {
             changed = true;
             definition.content = StarMapNodeContent::Inline { summary, body };
@@ -66,12 +85,19 @@ fn references_node_asset(reference: &ObjectRef, asset_id: &str) -> bool {
 }
 
 fn store_references_node_asset(store: &AnnotationStore, asset_id: &str) -> ApiResult<bool> {
-    if store.list_bindings()?.iter().any(|binding| references_node_asset(&binding.target, asset_id)) {
+    if store
+        .list_bindings()?
+        .iter()
+        .any(|binding| references_node_asset(&binding.target, asset_id))
+    {
         return Ok(true);
     }
     Ok(store.list_links()?.iter().any(|link| {
         references_node_asset(&link.source, asset_id)
-            || link.target.object_ref().is_some_and(|target| references_node_asset(target, asset_id))
+            || link
+                .target
+                .object_ref()
+                .is_some_and(|target| references_node_asset(target, asset_id))
     }))
 }
 
@@ -82,9 +108,12 @@ impl WriterCoreApi {
     ) -> ApiResult<StarMapAssetScope> {
         match library {
             McpNodeMaterialLibrary::Global => Ok(StarMapAssetScope::Global),
-            McpNodeMaterialLibrary::Project => scope.project_id.map(|project_id| {
-                StarMapAssetScope::Project { project_id: project_id.to_string() }
-            }).ok_or_else(|| invalid("this MCP session has no authorized project library")),
+            McpNodeMaterialLibrary::Project => scope
+                .project_id
+                .map(|project_id| StarMapAssetScope::Project {
+                    project_id: project_id.to_string(),
+                })
+                .ok_or_else(|| invalid("this MCP session has no authorized project library")),
         }
     }
 
@@ -100,11 +129,16 @@ impl WriterCoreApi {
         let _lock = WorkspaceWriteLock::acquire(&self.app_data_root)?;
         let library_scope = Self::mcp_node_library_scope(&scope, selected_library)?;
         let can_list_project = selected_library == McpNodeMaterialLibrary::Project
-            && scope.root_starmap_id.is_none() && starmap_id.is_none();
+            && scope.root_starmap_id.is_none()
+            && starmap_id.is_none();
         let ids = self.mcp_material_canvas_ids(scope)?;
         let witnessed = if let Some(starmap_id) = starmap_id {
             super::materials::require_canvas(&ids, starmap_id)?;
-            self.get_starmap_graph(starmap_id)?.nodes.into_iter().map(|node| node.asset_id).collect()
+            self.get_starmap_graph(starmap_id)?
+                .nodes
+                .into_iter()
+                .map(|node| node.asset_id)
+                .collect()
         } else {
             HashSet::new()
         };
@@ -167,17 +201,29 @@ impl WriterCoreApi {
         let mut batch = self.begin_contribution_batch();
         library::save_node_definition(&self.app_data_root, &definition)?;
         let entry = library::ensure_library_entry_persisted(
-            &self.app_data_root, &library_scope, StarMapAssetRef::node(&asset_id), None, timestamp,
+            &self.app_data_root,
+            &library_scope,
+            StarMapAssetRef::node(&asset_id),
+            None,
+            timestamp,
         )?;
         self.record_starmap_node_asset(
-            library_scope.project_id(), &asset_id, ContributionOperation::Create, None, Some(&definition),
+            library_scope.project_id(),
+            &asset_id,
+            ContributionOperation::Create,
+            None,
+            Some(&definition),
         )?;
         self.commit_contribution_batch(&mut batch)?;
         let changes = WorkspaceChangeSet::new()
             .add_upsert(def_path)
             .add_upsert(library::library_entry_rel_path(&entry.entry_id))
             .add_upsert(library::library_index_rel_path());
-        self.commit_library_transaction(&mut transaction, &changes, "mcp_create_node_library_material")?;
+        self.commit_library_transaction(
+            &mut transaction,
+            &changes,
+            "mcp_create_node_library_material",
+        )?;
         Ok(dto(&definition, selected_library))
     }
 
@@ -194,11 +240,15 @@ impl WriterCoreApi {
         let target = StarMapAssetRef::node(asset_id);
         let entry = library::find_library_entry(&self.app_data_root, &target)?
             .filter(|entry| entry.scope == expected_scope)
-            .ok_or_else(|| invalid("material not found in the authorized library; list materials again"))?;
+            .ok_or_else(|| {
+                invalid("material not found in the authorized library; list materials again")
+            })?;
         let definition = library::load_node_definition(&self.app_data_root, asset_id)?
             .ok_or_else(|| invalid("material definition no longer exists"))?;
         if definition.revision() != expected_revision {
-            return Err(invalid("material revision changed; list materials again before retrying"));
+            return Err(invalid(
+                "material revision changed; list materials again before retrying",
+            ));
         }
         Ok((entry, definition))
     }
@@ -206,12 +256,17 @@ impl WriterCoreApi {
     fn mcp_node_material_refs(&self, asset_id: &str) -> ApiResult<Vec<StarMapNodeReference>> {
         // A populated cached entry is insufficient: a sync can create another
         // instance without refreshing the derived inverse index.
-        let all = library::load_reference_index_when(&self.app_data_root, |_| false)
-            .map_err(|error| {
+        let all = library::load_reference_index_when(&self.app_data_root, |_| false).map_err(
+            |error| {
                 log::warn!("MCP material canvas reference scan failed: {error}");
                 invalid("could not verify canvas references; no material was changed")
-            })?;
-        Ok(all.nodes.into_iter().filter(|reference| reference.asset_id == asset_id).collect())
+            },
+        )?;
+        Ok(all
+            .nodes
+            .into_iter()
+            .filter(|reference| reference.asset_id == asset_id)
+            .collect())
     }
 
     /// Update shared properties. Existing placements keep their IDs and positions.
@@ -224,10 +279,18 @@ impl WriterCoreApi {
         patch: McpNodeMaterialPatch,
     ) -> ApiResult<McpNodeMaterialDto> {
         let _lock = WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        let (entry, before) = self.mcp_read_observed_node_material(&scope, selected_library, asset_id, expected_revision)?;
+        let (entry, before) = self.mcp_read_observed_node_material(
+            &scope,
+            selected_library,
+            asset_id,
+            expected_revision,
+        )?;
         let ids = self.mcp_material_canvas_ids(scope)?;
         let refs = self.mcp_node_material_refs(asset_id)?;
-        if refs.iter().any(|reference| !ids.contains(&reference.starmap_id)) {
+        if refs
+            .iter()
+            .any(|reference| !ids.contains(&reference.starmap_id))
+        {
             return Err(invalid("material is used outside this session's canvas scope; open an authorized library view to change it"));
         }
         let mut definition = before.clone();
@@ -251,24 +314,35 @@ impl WriterCoreApi {
                 trajectory: Vec::new(),
             };
             self.update_starmap_node_expected_with_material(
-                &reference.starmap_id, &reference.instance_id, patch, None, Some((&entry.scope, &before)),
+                &reference.starmap_id,
+                &reference.instance_id,
+                patch,
+                None,
+                Some((&entry.scope, &before)),
             )?;
             let definition = library::load_node_definition(&self.app_data_root, asset_id)?
                 .ok_or_else(|| invalid("updated material definition is missing"))?;
             return Ok(dto(&definition, selected_library));
         }
-        definition.updated_at = crate::starmap::now_epoch().max(before.revision().saturating_add(1));
+        definition.updated_at =
+            crate::starmap::now_epoch().max(before.revision().saturating_add(1));
         let def_path = library::node_definition_rel_path(asset_id);
         let mut transaction = self.begin_starmaps_contribution_transaction()?;
         transaction.prepare_paths(&[self.app_data_root.join(&def_path)])?;
         let mut batch = self.begin_contribution_batch();
         library::save_node_definition(&self.app_data_root, &definition)?;
         self.record_starmap_node_asset(
-            entry.scope.project_id(), asset_id, ContributionOperation::Update, Some(&before), Some(&definition),
+            entry.scope.project_id(),
+            asset_id,
+            ContributionOperation::Update,
+            Some(&before),
+            Some(&definition),
         )?;
         self.commit_contribution_batch(&mut batch)?;
         self.commit_library_transaction(
-            &mut transaction, &WorkspaceChangeSet::new().add_upsert(def_path), "mcp_update_node_library_material",
+            &mut transaction,
+            &WorkspaceChangeSet::new().add_upsert(def_path),
+            "mcp_update_node_library_material",
         )?;
         Ok(dto(&definition, selected_library))
     }
@@ -283,7 +357,12 @@ impl WriterCoreApi {
         expected_revision: u64,
     ) -> ApiResult<bool> {
         let _lock = WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        let (entry, definition) = self.mcp_read_observed_node_material(&scope, selected_library, asset_id, expected_revision)?;
+        let (entry, definition) = self.mcp_read_observed_node_material(
+            &scope,
+            selected_library,
+            asset_id,
+            expected_revision,
+        )?;
         self.mcp_material_canvas_ids(scope)?;
         if !self.mcp_node_material_refs(asset_id)?.is_empty() {
             return Err(invalid("material is still placed on a canvas; remove its instances before deleting the definition"));
@@ -310,16 +389,25 @@ impl WriterCoreApi {
         self.prepare_library_paths(&mut transaction)?;
         transaction.prepare_paths(&[self.app_data_root.join(&def_path)])?;
         let mut batch = self.begin_contribution_batch();
-        self.core_write().delete_starmap_library_asset(&entry.target)?;
+        self.core_write()
+            .delete_starmap_library_asset(&entry.target)?;
         self.record_starmap_node_asset(
-            entry.scope.project_id(), asset_id, ContributionOperation::Delete, Some(&definition), None,
+            entry.scope.project_id(),
+            asset_id,
+            ContributionOperation::Delete,
+            Some(&definition),
+            None,
         )?;
         self.commit_contribution_batch(&mut batch)?;
         let changes = WorkspaceChangeSet::new()
             .add_delete(def_path)
             .add_upsert(library::library_entry_rel_path(&entry.entry_id))
             .add_upsert(library::library_index_rel_path());
-        self.commit_library_transaction(&mut transaction, &changes, "mcp_delete_node_library_material")?;
+        self.commit_library_transaction(
+            &mut transaction,
+            &changes,
+            "mcp_delete_node_library_material",
+        )?;
         Ok(true)
     }
 
@@ -337,14 +425,23 @@ impl WriterCoreApi {
             return Err(invalid("material position must be finite"));
         }
         let _lock = WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        let (entry, _) = self.mcp_read_observed_node_material(&scope, selected_library, asset_id, expected_revision)?;
+        let (entry, _) = self.mcp_read_observed_node_material(
+            &scope,
+            selected_library,
+            asset_id,
+            expected_revision,
+        )?;
         super::materials::require_canvas(&self.mcp_material_canvas_ids(scope)?, target)?;
         if entry.automatically_added {
-            return Err(invalid("register the material before placing a shared reference"));
+            return Err(invalid(
+                "register the material before placing a shared reference",
+            ));
         }
         if let Some(project_id) = entry.scope.project_id() {
             if self.get_starmap(target)?.project_id.as_deref() != Some(project_id) {
-                return Err(invalid("a project material can only be placed on a canvas in that project"));
+                return Err(invalid(
+                    "a project material can only be placed on a canvas in that project",
+                ));
             }
         }
         let node = self.add_starmap_node_reference(target, asset_id, position.x, position.y)?;

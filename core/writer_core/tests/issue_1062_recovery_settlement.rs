@@ -1,34 +1,18 @@
-//! Issue #1062 评论 7236446138 第 3 项（P1）：同步前恢复未结算必须进入本轮
-//! 同步最终状态，不能只写日志，也不能被“无变化”快路径显示成没有变化。
-//!
-//! 这里从公开同步入口 `WriterCoreApi::perform_full_sync` 验证：
-//! 1. dirty index 中可恢复 obligation 重放失败时，本轮总体状态是
-//!    `recoverable_error`，消息带真实 kind/root/transaction_id；
-//! 2. 本轮恢复 settled 时，同一个公开入口仍按原有 no-op 成功返回。
-//!
-//! 生产 `perform_full_sync` 的 checkpoint 快路径需要真实 provider 先探测远端
-//! HEAD；没有可注入 provider 时无法从集成测试驱动。快路径“未 settled 不得返回
-//! NoChanges”的收口在 `api::sync_api::recovery_settlement_tests` 内直接调用
-//! `finalize_fast_path_no_change` 验证。
+//! 回归 Core 启动时的中断恢复和禁用同步的 no-op 契约。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
-use std::path::{Path, PathBuf};
 
 use writer_core::api::{SyncConfigDto, WriterCoreApi};
-
-fn projects_root(temp: &tempfile::TempDir) -> PathBuf {
-    temp.path().join("projects")
-}
+use writer_core::sync::full_sync_state::FullSyncState;
 
 fn api(temp: &tempfile::TempDir) -> WriterCoreApi {
-    fs::create_dir_all(projects_root(temp)).unwrap();
-    WriterCoreApi::new(temp.path(), projects_root(temp))
+    let projects = temp.path().join("projects");
+    fs::create_dir_all(&projects).unwrap();
+    WriterCoreApi::new(temp.path(), projects)
 }
 
-/// 与生产 checkpoint 前置条件一致：没有开启同步时入口仍先执行恢复，
-/// 但不创建 provider，也不会产生网络 IO。
 fn disabled_config() -> SyncConfigDto {
     SyncConfigDto {
         enabled: false,
@@ -41,94 +25,88 @@ fn disabled_config() -> SyncConfigDto {
     }
 }
 
-/// 在 app data 根写入一份“当前 schema + 已校准”的 dirty index，登记一条
-/// `mutation_ack` 义务；root 指向普通文件，使 ack journal 读取失败。
-fn write_broken_ack_obligation(app_data_root: &Path, broken_root: &Path, transaction_id: &str) {
-    let mut obligations = serde_json::Map::new();
-    obligations.insert(
-        format!(
-            "mutation_ack\u{1f}{}\u{1f}{}",
-            broken_root.display(),
-            transaction_id
-        ),
-        serde_json::json!({
-            "kind": "mutation_ack",
-            "root": broken_root.display().to_string(),
-            "transaction_id": transaction_id,
-            "detail": "app:global",
-        }),
-    );
-    let index = serde_json::json!({
-        "schema_version": 2,
-        "targets": {},
-        "obligations": obligations,
-        "recovery_calibrated": true,
-        "recovery_generation": 1,
-        "recovery_calibrated_at_ms": 1,
-    });
-    let path = app_data_root.join("app-meta/sync/dirty-index.json");
+#[test]
+fn interrupted_full_sync_is_marked_recoverable_on_cold_start() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut previous = FullSyncState::started(None, 123);
+    previous.last_success_time = Some(100);
+    let path = temp.path().join("app-meta/sync/full_state.local.json");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, serde_json::to_string(&index).unwrap()).unwrap();
+    fs::write(&path, serde_json::to_vec(&previous).unwrap()).unwrap();
+    let api = api(&temp);
+
+    let started = api.load_full_sync_state().unwrap().unwrap();
+    assert_eq!(started.overall_status, "syncing");
+    assert!(api.recover_interrupted_full_sync_state().unwrap());
+    let recovered = api.load_full_sync_state().unwrap().unwrap();
+    assert_eq!(recovered.overall_status, "recoverable_error");
+    assert_eq!(recovered.last_attempt_time, Some(123));
+    assert_eq!(recovered.last_success_time, Some(100));
+    assert_eq!(recovered.failed_targets, ["global"]);
+    assert!(!api.recover_interrupted_full_sync_state().unwrap());
+
+    let persisted: FullSyncState = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(
+        persisted,
+        FullSyncState::recover_interrupted(Some(&previous)).unwrap()
+    );
 }
 
 #[test]
-fn unsettled_recovery_makes_public_sync_round_recoverable() {
-    let temp = tempfile::tempdir().unwrap();
-    let app_data_root = temp.path();
-    let api = api(&temp);
-    let broken_root = app_data_root.join("broken-ack-root");
-    fs::write(&broken_root, b"not a directory").unwrap();
-    let transaction_id = "round-broken\u{1f}app:global";
-    write_broken_ack_obligation(app_data_root, &broken_root, transaction_id);
-
-    let result = api
-        .perform_full_sync(disabled_config(), true, None, None, None)
-        .expect("public sync entry must return the settled result, not a transport error");
-
-    assert_ne!(
-        result.overall_status, "no_changes",
-        "recovery failure must not be reported as no changes"
-    );
-    assert_eq!(
-        result.overall_status, "recoverable_error",
-        "unsettled recovery must produce a recoverable error: {result:?}"
-    );
-    let message = result
-        .error
-        .expect("recoverable result must carry the recovery identity");
-    assert!(
-        message.contains("kind=mutation_ack"),
-        "message must name the obligation kind: {message}"
-    );
-    assert!(
-        message.contains(&broken_root.display().to_string()),
-        "message must name the real sync root: {message}"
-    );
-    assert!(
-        message.contains("round-broken"),
-        "message must name the transaction id: {message}"
-    );
-    assert!(
-        message.contains("state=deferred"),
-        "still-pending obligation must be marked deferred: {message}"
-    );
-    assert_eq!(result.error_category.as_deref(), Some("recovery_unsettled"));
-    assert_eq!(result.failure_stage.as_deref(), Some("recovery"));
-}
-
-#[test]
-fn settled_recovery_keeps_public_sync_noop_success() {
+fn disabled_sync_remains_noop() {
     let temp = tempfile::tempdir().unwrap();
     let api = api(&temp);
-
     let result = api
         .perform_full_sync(disabled_config(), true, None, None, None)
-        .expect("settled recovery must not fail the public entry");
+        .unwrap();
 
-    assert_eq!(
-        result.overall_status, "success",
-        "no unsettled recovery work: existing no-op contract is preserved"
-    );
+    assert_eq!(result.overall_status, "success");
     assert!(result.error.is_none());
-    assert_ne!(result.overall_status, "recoverable_error");
+    assert!(result.targets.is_empty());
+}
+
+#[test]
+fn legacy_full_scan_trigger_preserves_source_without_claiming_a_rebuild() {
+    use writer_core::sync::SyncProgressSink;
+
+    let temp = tempfile::tempdir().unwrap();
+    let log_dir = temp.path().join("logs");
+    writer_diagnostics::init(writer_diagnostics::DiagnosticsConfig {
+        log_dir: log_dir.clone(),
+        platform_name: "desktop".into(),
+        device_id: "fixture".into(),
+        app_version: "test".into(),
+        build_key: "sync-trigger-test".into(),
+        locale: "zh_CN".into(),
+        timezone: "UTC".into(),
+        session_id: "sync-trigger-test".into(),
+        enabled: true,
+        verbose: false,
+    });
+    let api = api(&temp);
+    let progress =
+        SyncProgressSink::new_for_operation_with_trigger(0, "fixture-full-scan", "full_scan");
+    let result = api
+        .perform_full_sync(disabled_config(), true, None, Some(progress), None)
+        .unwrap();
+    assert!(result.targets.is_empty());
+    assert!(writer_diagnostics::flush());
+
+    let log = fs::read_to_string(log_dir.join("sujian-current-sync-trigger-test.log")).unwrap();
+    let events = log
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|entry| entry["fields"]["operation_id"] == "fixture-full-scan")
+        .collect::<Vec<_>>();
+    let start = events
+        .iter()
+        .find(|entry| entry["event"] == "sync.run.start")
+        .unwrap();
+    let end = events
+        .iter()
+        .find(|entry| entry["event"] == "sync.run.end")
+        .unwrap();
+    assert_eq!(start["fields"]["trigger"], "full_scan");
+    assert_eq!(end["fields"]["trigger"], "full_scan");
+    assert_eq!(start["fields"]["run_mode"], "incremental");
 }

@@ -54,7 +54,8 @@ impl SearchIndexService {
         context: &SearchContext,
     ) -> SearchResultPage {
         self.apply_queue();
-        self.backend.search_selected(query, scope, limit, cursor, context)
+        self.backend
+            .search_selected(query, scope, limit, cursor, context)
     }
 
     /// 在授权范围内搜索，并在分页前裁剪候选集。

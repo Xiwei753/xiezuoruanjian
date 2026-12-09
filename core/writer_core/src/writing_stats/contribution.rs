@@ -392,7 +392,9 @@ impl ContributionEvent {
         let (text_before, text_after) =
             if Self::records_text_change(object_type, operation, container_id.is_some()) {
                 (
-                    before.as_ref().and_then(|snapshot| snapshot.text.as_deref()),
+                    before
+                        .as_ref()
+                        .and_then(|snapshot| snapshot.text.as_deref()),
                     after.as_ref().and_then(|snapshot| snapshot.text.as_deref()),
                 )
             } else {
@@ -469,7 +471,9 @@ impl ContributionEvent {
     ) -> bool {
         !matches!(
             operation,
-            ContributionOperation::Copy | ContributionOperation::Link | ContributionOperation::Unlink
+            ContributionOperation::Copy
+                | ContributionOperation::Link
+                | ContributionOperation::Unlink
         ) && !(object_type == ContributionObjectType::StarMapNode
             && operation == ContributionOperation::Delete
             && has_container)
@@ -477,7 +481,11 @@ impl ContributionEvent {
 
     /// 旧版本可能把引用携带的原文计入字数；读取历史时也应用同一规则。
     pub(crate) fn count_text_change(&self) -> bool {
-        Self::records_text_change(self.object_type, self.operation, self.container_id.is_some())
+        Self::records_text_change(
+            self.object_type,
+            self.operation,
+            self.container_id.is_some(),
+        )
     }
 
     pub fn is_textual(&self) -> bool {

@@ -171,14 +171,21 @@ fn branch_device_metadata(events: &[WritingInputEvent]) -> (Option<Platform>, Op
     // of where a chapter edit was made. Legacy receipts can also carry a
     // platform default. Prefer metadata recorded on original edits.
     let by_relevance = || {
-        events.iter().rev().filter(|event| event.source != EventSource::SyncRemote)
-            .chain(events.iter().rev().filter(|event| event.source == EventSource::SyncRemote))
+        events
+            .iter()
+            .rev()
+            .filter(|event| event.source != EventSource::SyncRemote)
+            .chain(
+                events
+                    .iter()
+                    .rev()
+                    .filter(|event| event.source == EventSource::SyncRemote),
+            )
     };
     let platform = by_relevance()
         .find_map(|event| (event.platform != Platform::Unknown).then_some(event.platform));
-    let device_class = by_relevance().find_map(|event| {
-        (!event.device_class.is_empty()).then(|| event.device_class.clone())
-    });
+    let device_class = by_relevance()
+        .find_map(|event| (!event.device_class.is_empty()).then(|| event.device_class.clone()));
     (platform, device_class)
 }
 
@@ -245,21 +252,21 @@ fn load_chapter_events(
     store: &StatsStore,
     chapter_id: &str,
 ) -> crate::Result<BTreeMap<String, Vec<WritingInputEvent>>> {
-        let all_events = store.load_all_events()?;
-        let mut by_device: BTreeMap<String, Vec<WritingInputEvent>> = BTreeMap::new();
-        for event in all_events {
-            if event.chapter_id != chapter_id || event.proof.is_none() {
-                continue;
-            }
-            by_device
-                .entry(event.device_id.clone())
-                .or_default()
-                .push(event);
+    let all_events = store.load_all_events()?;
+    let mut by_device: BTreeMap<String, Vec<WritingInputEvent>> = BTreeMap::new();
+    for event in all_events {
+        if event.chapter_id != chapter_id || event.proof.is_none() {
+            continue;
         }
-        for events in by_device.values_mut() {
-            events.sort_by_key(|event| event.proof.as_ref().map_or(0, |proof| proof.seq));
-        }
-        Ok(by_device)
+        by_device
+            .entry(event.device_id.clone())
+            .or_default()
+            .push(event);
+    }
+    for events in by_device.values_mut() {
+        events.sort_by_key(|event| event.proof.as_ref().map_or(0, |proof| proof.seq));
+    }
+    Ok(by_device)
 }
 
 impl ProofReplaySession {
@@ -540,10 +547,9 @@ fn validate_full_chain(
         checkpoint_seq: 0,
         errors: Vec::new(),
     };
-    if let Some(baseline) = checkpoints
-        .iter()
-        .find(|checkpoint| checkpoint.seq == 0 && validated_checkpoint_position(checkpoint, events).is_some())
-    {
+    if let Some(baseline) = checkpoints.iter().find(|checkpoint| {
+        checkpoint.seq == 0 && validated_checkpoint_position(checkpoint, events).is_some()
+    }) {
         state.text = baseline.text.clone();
         state.digest = ContentDigest::from_text(&baseline.text);
         state.expected_content_hash = baseline.content_hash.clone();
@@ -814,10 +820,13 @@ fn validated_checkpoint_position(
     if checkpoint.seq == 0 {
         return (checkpoint.content_hash == content_hash_of_text(&checkpoint.text)
             && checkpoint.event_hash.is_empty())
-            .then_some(0);
+        .then_some(0);
     }
     let index = events.partition_point(|event| {
-        event.proof.as_ref().is_some_and(|proof| proof.seq < checkpoint.seq)
+        event
+            .proof
+            .as_ref()
+            .is_some_and(|proof| proof.seq < checkpoint.seq)
     });
     let proof = events
         .get(index)?
@@ -833,7 +842,7 @@ fn validated_checkpoint_position(
                 &checkpoint.text,
                 &checkpoint_digest,
             )))
-        .then_some(index + 1)
+    .then_some(index + 1)
 }
 
 fn apply_event(state: &mut ReplayState, event: &WritingInputEvent) {
@@ -997,21 +1006,34 @@ pub fn export_chapter_proof(
     })
 }
 
-
 #[cfg(test)]
 mod device_metadata_tests {
     use super::*;
 
     fn input(platform: Platform, device_class: &str) -> WritingInputEvent {
         WritingInputEvent::new(
-            "device", platform, device_class, "work", "volume", "chapter",
-            EventSource::HumanTyped, 1, 0, 0, 0, 0, "session",
+            "device",
+            platform,
+            device_class,
+            "work",
+            "volume",
+            "chapter",
+            EventSource::HumanTyped,
+            1,
+            0,
+            0,
+            0,
+            0,
+            "session",
         )
     }
 
     #[test]
     fn playback_branch_uses_recorded_device_metadata_without_guessing_legacy_identity() {
-        assert_eq!(branch_device_metadata(&[input(Platform::Unknown, "")]), (None, None));
+        assert_eq!(
+            branch_device_metadata(&[input(Platform::Unknown, "")]),
+            (None, None)
+        );
         assert_eq!(
             branch_device_metadata(&[
                 input(Platform::Harmony, "phone"),

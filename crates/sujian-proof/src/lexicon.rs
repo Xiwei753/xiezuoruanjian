@@ -101,7 +101,9 @@ impl ProtectedWordTrie {
     ) {
         let mut node = self;
         for (end, &(_, ch)) in chars.iter().enumerate().skip(start) {
-            let Some(next) = node.children.get(&ch) else { break };
+            let Some(next) = node.children.get(&ch) else {
+                break;
+            };
             node = next;
             if node.terminal {
                 let end_byte = chars.get(end + 1).map_or(text_len, |(byte, _)| *byte);

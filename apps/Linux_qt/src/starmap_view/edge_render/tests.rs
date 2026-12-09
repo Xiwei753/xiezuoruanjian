@@ -447,7 +447,11 @@ fn prospective_preview_matches_formal_edge_when_reverse_exists() {
         "已有反向边时候选边必须进入双向模式"
     );
     assert_render_matches(&preview, formal_ba, "已有反向边");
-    let formal_ab = batch.renders.iter().find(|r| r.edge_id == "edge_ab").unwrap();
+    let formal_ab = batch
+        .renders
+        .iter()
+        .find(|r| r.edge_id == "edge_ab")
+        .unwrap();
     assert!(
         (preview.label_y - formal_ab.label_y).abs() > 1.0,
         "反向边的几何必须分离，不能再重用居中的路径"
@@ -465,11 +469,18 @@ fn screen_hit_follows_routed_polyline_and_ignores_read_only_candidates_when_filt
     ];
     let local = make_render("local", (0.0, 23.0), (120.0, 23.0));
     let renders = [projected, local];
-    assert_eq!(hit_test_edge_renders_screen(60.0, 18.0, 1.0, 0.0, 0.0, &renders, 10.0)
-        .as_deref(), Some("projected"));
-    assert_eq!(hit_test_screen(60.0, 18.0, 1.0, 0.0, 0.0, renders[1..].iter(), 10.0)
-        .as_deref(), Some("local"));
-    assert_eq!(hit_test_edge_renders_screen(60.0, 40.0, 1.0, 0.0, 0.0, &renders, 10.0), None);
+    assert_eq!(
+        hit_test_edge_renders_screen(60.0, 18.0, 1.0, 0.0, 0.0, &renders, 10.0).as_deref(),
+        Some("projected")
+    );
+    assert_eq!(
+        hit_test_screen(60.0, 18.0, 1.0, 0.0, 0.0, renders[1..].iter(), 10.0).as_deref(),
+        Some("local")
+    );
+    assert_eq!(
+        hit_test_edge_renders_screen(60.0, 40.0, 1.0, 0.0, 0.0, &renders, 10.0),
+        None
+    );
 }
 
 /// 没有反向边时候选边预览 = 未偏移中线（不能无条件加偏移）。

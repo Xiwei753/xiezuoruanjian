@@ -515,7 +515,6 @@ fn parse_annotation_ranges(value: &str) -> Result<Vec<AnnotationEditDto>, String
 
 use super::{AppBackend, AppRef};
 
-
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 
@@ -1444,7 +1443,10 @@ impl qobject::AnnotationBackend {
     }
 
     fn list_named_entries_json(&self, project_id: qobject::QString) -> qobject::QString {
-        to_qstring(self.rust().list_named_entries_json(from_qstring(project_id)))
+        to_qstring(
+            self.rust()
+                .list_named_entries_json(from_qstring(project_id)),
+        )
     }
 
     fn create_tag_json(
@@ -1515,10 +1517,10 @@ impl qobject::AnnotationBackend {
         project_id: qobject::QString,
         target_json: qobject::QString,
     ) -> qobject::QString {
-        to_qstring(self.rust().list_bindings_for_target_json(
-            from_qstring(project_id),
-            from_qstring(target_json),
-        ))
+        to_qstring(
+            self.rust()
+                .list_bindings_for_target_json(from_qstring(project_id), from_qstring(target_json)),
+        )
     }
 
     fn create_text_anchor_json(
@@ -1592,10 +1594,10 @@ impl qobject::AnnotationBackend {
         source_json: qobject::QString,
         target_json: qobject::QString,
     ) -> qobject::QString {
-        to_qstring(self.rust().create_link_json(
-            from_qstring(source_json),
-            from_qstring(target_json),
-        ))
+        to_qstring(
+            self.rust()
+                .create_link_json(from_qstring(source_json), from_qstring(target_json)),
+        )
     }
 
     fn update_link_json(
@@ -1624,7 +1626,10 @@ impl qobject::AnnotationBackend {
         )
     }
 
-    fn annotation_reference_titles_json(&self, references_json: qobject::QString) -> qobject::QString {
+    fn annotation_reference_titles_json(
+        &self,
+        references_json: qobject::QString,
+    ) -> qobject::QString {
         to_qstring(
             self.rust()
                 .annotation_reference_titles_json(from_qstring(references_json)),

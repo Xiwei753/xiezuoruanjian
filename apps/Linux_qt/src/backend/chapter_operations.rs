@@ -68,7 +68,9 @@ impl AppBackend {
             self.debug_error(
                 "chapter",
                 "open_chapter_failed",
-                &format!("project_id={p}, volume_id={v}, chapter_id={c}, error=core_not_initialized"),
+                &format!(
+                    "project_id={p}, volume_id={v}, chapter_id={c}, error=core_not_initialized"
+                ),
             );
             return writer_core::api::ResultEnvelope::<()>::error(
                 writer_core::api::WriterError::Other("core api not available".to_string()),

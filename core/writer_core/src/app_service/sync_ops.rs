@@ -111,7 +111,8 @@ impl super::WriterAppService {
     #[cfg(feature = "harmony-ffi")]
     pub(crate) fn load_sync_run_profile(
         &self,
-    ) -> Result<crate::api::sync_api::SyncRunProfile, crate::api::sync_api::SyncProfileReadError> {
+    ) -> Result<crate::api::sync_api::SyncRunProfile, crate::api::sync_api::SyncProfileReadError>
+    {
         self.api.load_sync_run_profile()
     }
 
@@ -187,7 +188,8 @@ impl super::WriterAppService {
         expected_token: &str,
         content: &str,
     ) -> Result<bool, WriterError> {
-        self.api.merge_sync_chapter_conflict(project_id, path, expected_token, content)
+        self.api
+            .merge_sync_chapter_conflict(project_id, path, expected_token, content)
     }
 
     /// 加载冲突预览 — 返回本地/远端内容供平台层展示。

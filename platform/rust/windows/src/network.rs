@@ -5,6 +5,13 @@
 
 use std::sync::{Mutex, OnceLock};
 
+use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+use windows::Win32::Networking::NetworkListManager::{
+    NLM_CONNECTION_COST_UNKNOWN, NLM_CONNECTION_COST_UNRESTRICTED,
+};
+use windows::Win32::System::Com::{
+    CoInitializeEx, CoUninitialize, COINIT, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED,
+};
 use writer_platform_api::NetworkState;
 
 static CACHED_NETWORK_STATE: OnceLock<Mutex<NetworkState>> = OnceLock::new();
@@ -28,8 +35,7 @@ pub fn get_cached_network_state() -> NetworkState {
 }
 
 pub fn refresh_network_state() -> NetworkState {
-    let state = detect_network_state();
-    state
+    detect_network_state()
 }
 
 pub(crate) fn detect_network_state() -> NetworkState {
@@ -48,7 +54,7 @@ pub(crate) fn detect_network_state() -> NetworkState {
         Ok((is_connected, is_metered)) => {
             let state = NetworkState {
                 is_connected,
-                is_metered,
+                is_metered: is_metered.unwrap_or_else(|| get_cached_network_state().is_metered),
                 proxy_host,
                 proxy_port,
             };
@@ -68,57 +74,70 @@ pub(crate) fn detect_network_state() -> NetworkState {
 }
 
 struct ComGuard;
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        unsafe {
-            windows::Win32::System::Com::CoUninitialize();
+
+impl ComGuard {
+    fn initialize() -> windows::core::Result<Self> {
+        match Self::initialize_with(COINIT_MULTITHREADED) {
+            Err(err) if err.code() == RPC_E_CHANGED_MODE => {
+                Self::initialize_with(COINIT_APARTMENTTHREADED)
+            }
+            result => result,
         }
+    }
+
+    fn initialize_with(model: COINIT) -> windows::core::Result<Self> {
+        // SAFETY: None supplies the required null reserved pointer. A successful
+        // call, including S_FALSE, is paired with Drop on this same thread.
+        unsafe { CoInitializeEx(None, model) }.ok()?;
+        Ok(Self)
     }
 }
 
-fn query_network_status() -> Result<(bool, bool), ()> {
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        // SAFETY: the private guard remains on the calling thread, after its
+        // COM interface locals are dropped. Construction records one successful init.
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn query_network_status() -> Result<(bool, Option<bool>), ()> {
     use windows::core::Interface;
     use windows::Win32::Networking::NetworkListManager::{
         INetworkCostManager, INetworkListManager, NetworkListManager,
     };
-    use windows::Win32::System::Com::{
-        CLSCTX_ALL, CoCreateInstance, CoInitializeEx, COINIT_MULTITHREADED,
-    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 
-    let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    if hr.is_err() {
-        return Err(());
-    }
+    let _com_guard = ComGuard::initialize().map_err(|_| ())?;
 
-    let _com_guard = ComGuard;
+    // SAFETY: COM is initialized on this thread, the CLSID is static, and None
+    // disables aggregation. The returned interface is dropped before the guard.
+    let manager: INetworkListManager =
+        unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL) }.map_err(|_| ())?;
 
-    let manager: windows::core::Result<INetworkListManager> =
-        unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL) };
-
-    let manager = manager.map_err(|_| ())?;
-
-    let is_connected = unsafe {
-        manager.IsConnectedToInternet()
-    }
-    .map(|v| v.as_bool())
-    .map_err(|_| ())?;
+    // SAFETY: the interface remains live on its COM thread for the whole call.
+    let is_connected = unsafe { manager.IsConnectedToInternet() }
+        .map(|v| v.as_bool())
+        .map_err(|_| ())?;
 
     let is_metered = manager
         .cast::<INetworkCostManager>()
         .ok()
         .and_then(|cost_manager| {
             let mut cost_raw: u32 = 0;
-            let result = unsafe { cost_manager.GetCost(&mut cost_raw, std::ptr::null()) };
-            if result.is_ok() {
-                const NLM_COST_FLAG_UNRESTRICTED: u32 = 0x1;
-                Some(cost_raw & NLM_COST_FLAG_UNRESTRICTED == 0)
-            } else {
-                None
-            }
-        })
-        .unwrap_or(false);
+            // SAFETY: cost_raw is writable until return; a null destination asks
+            // NLM for the preferred machine-wide Internet connection.
+            unsafe { cost_manager.GetCost(&mut cost_raw, std::ptr::null()) }.ok()?;
+            metered_from_cost(cost_raw)
+        });
 
     Ok((is_connected, is_metered))
+}
+
+fn metered_from_cost(cost: u32) -> Option<bool> {
+    let unknown = NLM_CONNECTION_COST_UNKNOWN.0 as u32;
+    let unrestricted = NLM_CONNECTION_COST_UNRESTRICTED.0 as u32;
+    (cost != unknown).then_some(cost & unrestricted == 0)
 }
 
 fn parse_proxy(url_str: &str) -> (Option<String>, Option<u16>) {
@@ -131,4 +150,45 @@ fn parse_proxy(url_str: &str) -> (Option<String>, Option<u16>) {
     let port = parsed.port();
 
     (host, port)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Networking::NetworkListManager::{
+        NLM_CONNECTION_COST_FIXED, NLM_CONNECTION_COST_VARIABLE,
+    };
+
+    #[test]
+    fn distinguishes_unknown_from_metered_and_unmetered_cost() {
+        assert_eq!(
+            metered_from_cost(NLM_CONNECTION_COST_UNKNOWN.0 as u32),
+            None
+        );
+        assert_eq!(
+            metered_from_cost(NLM_CONNECTION_COST_UNRESTRICTED.0 as u32),
+            Some(false),
+        );
+        assert_eq!(
+            metered_from_cost(NLM_CONNECTION_COST_FIXED.0 as u32),
+            Some(true)
+        );
+        assert_eq!(
+            metered_from_cost(NLM_CONNECTION_COST_VARIABLE.0 as u32),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn accepts_existing_sta_without_releasing_its_owner() {
+        std::thread::spawn(|| {
+            let owner = ComGuard::initialize_with(COINIT_APARTMENTTHREADED).unwrap();
+            drop(ComGuard::initialize().unwrap());
+            let result = ComGuard::initialize_with(COINIT_MULTITHREADED);
+            assert_eq!(result.err().map(|err| err.code()), Some(RPC_E_CHANGED_MODE));
+            drop(owner);
+        })
+        .join()
+        .unwrap();
+    }
 }

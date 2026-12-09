@@ -135,13 +135,18 @@ fn labeled_projection_reads_only_the_selected_occurrence_and_ancestors() {
     api.get_starmap_graph(&root).unwrap();
     let filename = format!("{}.json", child.embed.instance_id);
     let embeds_dir = temp.path().join("starmaps").join(&root).join("embeds");
-    let file = std::fs::read_dir(embeds_dir).unwrap()
+    let file = std::fs::read_dir(embeds_dir)
+        .unwrap()
         .map(|dir| dir.unwrap().path().join(&filename))
-        .find(|path| path.is_file()).unwrap();
+        .find(|path| path.is_file())
+        .unwrap();
     std::fs::remove_file(file).unwrap();
     let correct = route(&child.embed.instance_id);
-    let hot = api.resolve_starmap_navigation(root.clone(), correct.segments.clone()).unwrap();
+    let hot = api
+        .resolve_starmap_navigation(root.clone(), correct.segments.clone())
+        .unwrap();
     assert_eq!(hot.current_starmap_id, grandchild.starmap.starmap_id);
-    assert!(cold.resolve_starmap_navigation(root.clone(), correct.segments).is_err());
-
+    assert!(cold
+        .resolve_starmap_navigation(root.clone(), correct.segments)
+        .is_err());
 }

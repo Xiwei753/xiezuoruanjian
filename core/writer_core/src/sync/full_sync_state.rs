@@ -316,7 +316,11 @@ impl FullSyncReport {
             failed_groups: 1,
             pending_groups: 0,
             failures: vec![FullSyncReportFailure::global(
-                failed_target, phase, error_category, raw_detail, now_epoch_seconds,
+                failed_target,
+                phase,
+                error_category,
+                raw_detail,
+                now_epoch_seconds,
                 (app_data_root, projects_root),
             )],
         }

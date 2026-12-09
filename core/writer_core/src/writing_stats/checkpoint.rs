@@ -489,8 +489,8 @@ pub fn latest_checkpoint_at_or_before(
     checkpoints
         .iter()
         .filter(|checkpoint| {
-            target_seq.map_or(true, |seq| checkpoint.seq <= seq)
-                && target_time_ms.map_or(true, |time| checkpoint.timestamp_ms <= time)
+            target_seq.is_none_or(|seq| checkpoint.seq <= seq)
+                && target_time_ms.is_none_or(|time| checkpoint.timestamp_ms <= time)
         })
         .max_by_key(|checkpoint| checkpoint.seq)
 }

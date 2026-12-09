@@ -112,9 +112,13 @@ fn window_between(source: &str, start_marker: &str, end_marker: &str) -> String 
 
 /// 顶层 QML 方法与命名块的结束位置由实际块边界决定，而不是历史字符数。
 fn qml_block<'a>(source: &'a str, marker: &str) -> &'a str {
-    let start = source.find(marker).unwrap_or_else(|| panic!("源码必须包含 {marker}"));
+    let start = source
+        .find(marker)
+        .unwrap_or_else(|| panic!("源码必须包含 {marker}"));
     let rest = &source[start..];
-    let end = rest.find("\n    }").unwrap_or_else(|| panic!("{marker} 必须有结束边界"));
+    let end = rest
+        .find("\n    }")
+        .unwrap_or_else(|| panic!("{marker} 必须有结束边界"));
     &rest[..end]
 }
 
@@ -129,7 +133,9 @@ fn has_pan_from_anchor(body: &str) -> bool {
 fn reads_world_anchor_from_displayed_camera(body: &str) -> bool {
     body.contains("zoomLevel")
         && ["X", "Y"].into_iter().all(|axis| {
-            body.contains(&format!("finiteQuotient(finiteDifference(screen{axis}, pan{axis}), z)"))
+            body.contains(&format!(
+                "finiteQuotient(finiteDifference(screen{axis}, pan{axis}), z)"
+            ))
         })
 }
 
@@ -179,8 +185,11 @@ fn viewport_motion_exposes_display_snapshots_only() {
         );
     }
     assert!(
-        src.contains("function beginEnter(fromCamera, toCamera, embedGeometry, parentRoute, childRoute)")
-            && src.contains("function beginExit(fromCamera, toCamera, embedGeometry, childRoute, parentRoute)"),
+        src.contains(
+            "function beginEnter(fromCamera, toCamera, embedGeometry, parentRoute, childRoute)"
+        ) && src.contains(
+            "function beginExit(fromCamera, toCamera, embedGeometry, childRoute, parentRoute)"
+        ),
         "进 / 退场只允许 beginEnter / beginExit 两个入口存展示快照"
     );
 
@@ -234,12 +243,16 @@ fn viewport_motion_has_one_timeline_for_camera_ring_and_reveal() {
     );
     let span: f64 = src
         .lines()
-        .find_map(|line| line.trim().strip_prefix("readonly property real contentSpan: "))
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("readonly property real contentSpan: ")
+        })
         .and_then(|value| value.trim().parse().ok())
         .expect("内容应有早于整段动画结束的进度上限");
     let content = qml_block(&src, "readonly property real contentProgress:");
     assert!(
-        span > 0.0 && span < 1.0
+        span > 0.0
+            && span < 1.0
             && content.contains("Math.min(1, progress / contentSpan)")
             && content.contains("p * p * (3 - 2 * p)"),
         "内容用两端平滑的曲线先停，圆环继续到整段过渡完成"
@@ -501,7 +514,8 @@ fn transition_moves_border_and_content_in_the_same_progress() {
     );
 
     assert!(
-        src.contains("function finishViewportMotion(") && src.contains("function settleViewportMotion("),
+        src.contains("function finishViewportMotion(")
+            && src.contains("function settleViewportMotion("),
         "过渡必须能被正常收尾（落最终镜头 + 销毁临时层）与立即收尾（新输入重定目标）"
     );
     let finish = qml_block(&src, "function finishViewportMotion(");
@@ -541,14 +555,12 @@ fn new_input_settles_the_transition_and_late_finish_cannot_pull_back() {
         "新输入必须先判断演出确实在播，再从当前已显示帧收尾旧演出，实际窗口:\n{settle}"
     );
     assert!(
-        !settle.contains("applyCamera(to)")
-            && !settle.contains("viewportMotion.toCamera"),
+        !settle.contains("applyCamera(to)") && !settle.contains("viewportMotion.toCamera"),
         "取消 / 打断路径不得落 toCamera（保留 cameraSnapshot() 的当前显示帧），实际窗口:\n{settle}"
     );
     let finish = function_window(&src, "function finishViewportMotion(", 1200);
     assert!(
-        finish.contains("var to = viewportMotion.toCamera")
-            && finish.contains("applyCamera(to)"),
+        finish.contains("var to = viewportMotion.toCamera") && finish.contains("applyCamera(to)"),
         "自然完成（generation 匹配的 finished 回调）才落 toCamera，实际窗口:\n{finish}"
     );
 
@@ -568,8 +580,9 @@ fn new_input_settles_the_transition_and_late_finish_cannot_pull_back() {
 fn scene_keeps_fixed_size_dots_inside_the_transition_ring() {
     let src = strip_line_comments(&read_src(ACTIVE_SCENE));
     assert!(
-        src.contains("reveal: scene.overviewDotsOnly ? 0 : scene.collapsingToOverview ? scene._reveal : 1")
-            && src.contains("revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS")
+        src.contains(
+            "reveal: scene.overviewDotsOnly ? 0 : scene.collapsingToOverview ? scene._reveal : 1"
+        ) && src.contains("revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS")
             && src.contains("visible: inViewport && !scene.overviewDotsOnly"),
         "转场圆内的节点和更深一层入口都用固定屏幕尺寸的点"
     );
@@ -624,7 +637,8 @@ fn overview_content_always_projects_fixed_size_dots() {
         "概览继续使用同一个批量对象层"
     );
     assert!(
-        src.contains("readonly property real fitScale:") && src.contains("readonly property var childBounds:"),
+        src.contains("readonly property real fitScale:")
+            && src.contains("readonly property var childBounds:"),
         "概览的 fitScale / childBounds 必须保留（进入连续性靠它）"
     );
 }
@@ -646,7 +660,9 @@ fn embed_keeps_its_shell_until_the_ring_leaves_the_viewport() {
     let src = strip_line_comments(&read_src(EMBED));
     assert!(
         src.contains("property real revealProgress: -1")
-            && src.contains("readonly property bool revealOnScreen: revealActive && revealProgress < 1"),
+            && src.contains(
+                "readonly property bool revealOnScreen: revealActive && revealProgress < 1"
+            ),
         "圆壳必须按过渡进度判断「还在不在可见视口里」，实际源码缺少"
     );
     assert!(
@@ -655,7 +671,8 @@ fn embed_keeps_its_shell_until_the_ring_leaves_the_viewport() {
     );
     assert!(
         src.contains("readonly property real _diameter: Math.min(root.width, root.height)")
-            && !src.contains("_embedDefaultWidth") && !src.contains("_embedDefaultHeight"),
+            && !src.contains("_embedDefaultWidth")
+            && !src.contains("_embedDefaultHeight"),
         "圆壳世界几何恒定（正圆，屏幕直径由父镜头投影）"
     );
 
@@ -875,7 +892,8 @@ fn exits_connect_from_the_currently_displayed_frame() {
         transition.contains("outgoingZoom = outgoingCam.zoom")
             && transition.contains("outgoingPanX = outgoingCam.panX")
             && transition.contains("outgoingPanY = outgoingCam.panY")
-            && transition.contains("var parentStartCam = parentCameraForChild(outgoingCam, context)"),
+            && transition
+                .contains("var parentStartCam = parentCameraForChild(outgoingCam, context)"),
         "出场保留当前子镜头作为第一帧，同时反推开始时的父镜头"
     );
     assert!(
@@ -892,7 +910,8 @@ fn exits_connect_from_the_currently_displayed_frame() {
     );
     assert!(
         exit.contains("beginCanvasTransition(false, childStarmapId, childRoute, childCamera,")
-            && exit.contains("parentTargetCam, exitGeometry, ctx, pendingAnchor, outgoingSnapshot)"),
+            && exit
+                .contains("parentTargetCam, exitGeometry, ctx, pendingAnchor, outgoingSnapshot)"),
         "出场必须把目标父帧 / 入口几何 / 同一鼠标锚点交给同一份演出，实际窗口:\n{exit}"
     );
     assert!(
@@ -937,8 +956,9 @@ fn exit_ring_starts_covering_the_viewport_and_ends_at_the_parent_entry() {
     assert!(
         begin_exit.contains(
             "_begin(false, fromCamera, toCamera, embedGeometry, childRoute, parentRoute)"
-        ) && init.contains("exitRingStartX = g.startScreenX !== undefined ? g.startScreenX : embedScreenX")
-            && init.contains("exitRingStartRadius = g.startScreenRadius !== undefined")
+        ) && init.contains(
+            "exitRingStartX = g.startScreenX !== undefined ? g.startScreenX : embedScreenX"
+        ) && init.contains("exitRingStartRadius = g.startScreenRadius !== undefined")
             && init.contains("? g.startScreenRadius : embedScreenRadius")
             && init.contains("exitRingEndRadius = embedScreenRadius"),
         "出场圆环端点必须由共用的过渡初始化入口写入，并保留有效的零值"
@@ -949,7 +969,8 @@ fn exit_ring_starts_covering_the_viewport_and_ends_at_the_parent_entry() {
     assert!(
         transition.contains("geometry.startScreenX = viewportMotion.ringTargetX")
             && transition.contains("geometry.startScreenY = viewportMotion.ringTargetY")
-            && transition.contains("geometry.startScreenRadius = viewportMotion.ringCornerDistance + 8")
+            && transition
+                .contains("geometry.startScreenRadius = viewportMotion.ringCornerDistance + 8")
             && canvas.contains("asynchronous: viewportMotion.entering"),
         "出场首帧用覆盖视口的圆及可立即绘制的原子图"
     );
@@ -965,7 +986,9 @@ fn exit_ring_starts_covering_the_viewport_and_ends_at_the_parent_entry() {
     let maybe_exit = qml_block(&canvas, "function maybeExitCanvas(");
     assert!(
         maybe_exit.contains("var virtualParentZoom = finiteQuotient(zoomLevel, ctx.ratio)")
-            && maybe_exit.contains("entryScaleForDiameter(finiteProduct(ctx.embedDiameter, virtualParentZoom))"),
+            && maybe_exit.contains(
+                "entryScaleForDiameter(finiteProduct(ctx.embedDiameter, virtualParentZoom))"
+            ),
         "退场判定仍必须用正在显示的投影直径反推父入口，实际窗口:\n{maybe_exit}"
     );
 }
@@ -1021,7 +1044,9 @@ fn transition_ring_clips_the_inside_scene_via_platform_circle_clip() {
     // 几何实现（不依赖私有头，也不往 Core 加 UI 坐标 / 状态）。
     let main = strip_line_comments(&read_src(MAIN_RS));
     assert!(
-        main.contains("qml_register_type::<StarMapCircleClip>(c\"Sujian\", 1, 0, c\"StarMapCircleClip\")"),
+        main.contains(
+            "qml_register_type::<StarMapCircleClip>(c\"Sujian\", 1, 0, c\"StarMapCircleClip\")"
+        ),
         "平台圆形裁剪容器必须在加载 QML 之前注册进 Sujian 1.0"
     );
     assert!(
@@ -1045,8 +1070,7 @@ fn transition_ring_clips_the_inside_scene_via_platform_circle_clip() {
         "圆形可见区域必须落在场景图裁剪节点的自定义圆形几何上（stencil），不是矩形裁剪"
     );
     assert!(
-        clip.contains("update_paint_node")
-            && clip.contains("fn geometry_changed"),
+        clip.contains("update_paint_node") && clip.contains("fn geometry_changed"),
         "几何参数必须在渲染线程同步阶段应用（update_paint_node），尺寸变化后重新应用"
     );
     for forbidden in [
@@ -1159,7 +1183,8 @@ fn button_exit_does_not_inherit_the_wheel_pending_and_thresholds_are_unchanged()
         button_at < pending_at,
         "按钮返回必须优先判定且不继承滚轮 pending（pending 只在 continuous 分支里接），实际窗口:\n{exit}"
     );
-    let button_branch = window_between(exit, "if (!continuous || !hasEntryGeometry) {", "} else if");
+    let button_branch =
+        window_between(exit, "if (!continuous || !hasEntryGeometry) {", "} else if");
     assert!(
         button_branch.contains("var cam = cameraStack[parentKey]")
             && button_branch.contains(": defaultCamera()")
@@ -1169,7 +1194,8 @@ fn button_exit_does_not_inherit_the_wheel_pending_and_thresholds_are_unchanged()
     );
 
     assert!(
-        qml_block(&canvas, "function enterDiameterPx(").contains("Math.max(width * 0.70, height * 0.90)")
+        qml_block(&canvas, "function enterDiameterPx(")
+            .contains("Math.max(width * 0.70, height * 0.90)")
             && qml_block(&canvas, "function entryScaleForDiameter(").contains("px / threshold")
             && canvas.contains("readonly property real _enterRatio: 1.0")
             && canvas.contains("readonly property real _exitRatio: 0.82"),
@@ -1246,7 +1272,8 @@ fn wheel_during_transition_keeps_the_visible_camera_following() {
     // 唯一时间线仍是唯一：Canvas 只有一个缩放补间、演出组件只有一个进度线；
     // 重定只改相机两端与 cameraProgress 参数，不重启进度。
     assert_eq!(
-        count_occurrences(&canvas, "FrameAnimation {") + count_occurrences(&canvas, "NumberAnimation {"),
+        count_occurrences(&canvas, "FrameAnimation {")
+            + count_occurrences(&canvas, "NumberAnimation {"),
         1,
         "过渡期滚轮不得给 Canvas 增加第二条动画（不排队互相打断的补间）"
     );
@@ -1397,14 +1424,15 @@ fn explicit_locate_replaces_the_running_camera_motion() {
     assert!(planned_zoom < settle && settle < pan && pan < reset);
 }
 
-
 #[test]
 fn frozen_outgoing_scene_does_not_rebuild_backend_geometry() {
     let canvas = strip_line_comments(&read_src(CANVAS));
     let exit = qml_block(&canvas, "function exitCanvasViaCore(");
     let enter = qml_block(&canvas, "function enterEmbedViaCore(");
     for route_change in [enter, exit] {
-        let snapshot = route_change.find(".snapshotForTransition()").expect("capture outgoing scene");
+        let snapshot = route_change
+            .find(".snapshotForTransition()")
+            .expect("capture outgoing scene");
         let apply_route = route_change.find("applyRoute(").expect("switch route");
         assert!(snapshot < apply_route);
     }
@@ -1415,13 +1443,17 @@ fn frozen_outgoing_scene_does_not_rebuild_backend_geometry() {
         .split_once("if (!ensureBackend())")
         .expect("frozen render path is handled before accessing the backend");
     assert!(frozen.contains("edgeRendersJson = frozenRenderState.edgeRendersJson"));
-    assert!(frozen.contains("loadedStarmapId = starmapId;
-            return;"));
-    assert!(!frozen.contains("buildModels("), "退出时不再重建整份节点模型");
+    assert!(frozen.contains(
+        "loadedStarmapId = starmapId;
+            return;"
+    ));
+    assert!(
+        !frozen.contains("buildModels("),
+        "退出时不再重建整份节点模型"
+    );
     assert!(frozen.contains("objectNodesJson = frozenRenderState.nodesJson"));
     assert!(regular.contains("refreshAncestorEdges(false)"));
 }
-
 
 #[test]
 fn ancestor_projections_are_bound_to_the_exact_route_and_source_snapshots() {

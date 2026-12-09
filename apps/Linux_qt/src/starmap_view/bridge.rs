@@ -17,8 +17,8 @@
 // - apps/Linux_qt/src/backend/starmap_backend.rs：命中/边渲染入口。
 // =============================================================================
 
-use writer_core::api::WriterError;
 use writer_core::api::types::StarMapTargetPathDto;
+use writer_core::api::WriterError;
 use writer_core::starmap::types::reference::StarMapTargetPath;
 
 use super::edge_render::{self, EdgeRenderParams};
@@ -277,14 +277,20 @@ mod prospective_edge_render_tests {
         assert_eq!(v["success"], true, "{raw}");
         assert_eq!(v["data"]["hasBidirectional"], true, "{raw}");
         let mut formal = graph;
-        formal.edges.push(edge(edge_render::PROSPECTIVE_EDGE_ID, "note_b", "note_a"));
-        let batch: serde_json::Value = serde_json::from_str(
-            &compute_edge_renders_json(&formal, nodes, "[]"),
-        ).unwrap();
+        formal
+            .edges
+            .push(edge(edge_render::PROSPECTIVE_EDGE_ID, "note_b", "note_a"));
+        let batch: serde_json::Value =
+            serde_json::from_str(&compute_edge_renders_json(&formal, nodes, "[]")).unwrap();
         let renders = batch["data"].as_array().unwrap();
-        let existing = renders.iter().find(|render| render["edgeId"] == "edge_ab").unwrap();
-        let candidate = renders.iter()
-            .find(|render| render["edgeId"] == edge_render::PROSPECTIVE_EDGE_ID).unwrap();
+        let existing = renders
+            .iter()
+            .find(|render| render["edgeId"] == "edge_ab")
+            .unwrap();
+        let candidate = renders
+            .iter()
+            .find(|render| render["edgeId"] == edge_render::PROSPECTIVE_EDGE_ID)
+            .unwrap();
         assert_eq!(v["data"]["points"], candidate["points"]);
         assert_ne!(candidate["startY"], existing["endY"]);
         assert_ne!(candidate["endY"], existing["startY"]);

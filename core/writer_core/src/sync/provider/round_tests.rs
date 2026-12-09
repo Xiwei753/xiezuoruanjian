@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 //! 批次发布按 Provider 已知格式区分真实 Git 版本和不透明版本。
 
 use super::*;

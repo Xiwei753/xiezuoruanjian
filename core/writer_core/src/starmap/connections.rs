@@ -226,11 +226,18 @@ pub(crate) fn project_ancestor_edges(
     mut load_edges: impl FnMut(&str) -> crate::error::Result<Vec<StarMapEdge>>,
 ) -> crate::error::Result<Vec<StarMapEdge>> {
     let mut projected = Vec::new();
-    for (depth, owner) in location.traversed_starmap_ids.iter().take(route.segments.len()).enumerate() {
+    for (depth, owner) in location
+        .traversed_starmap_ids
+        .iter()
+        .take(route.segments.len())
+        .enumerate()
+    {
         let suffix = &route.segments[depth..];
         let local = |path: &StarMapTargetPath| {
-            matches!(path.target, StarMapTargetDetail::Node { .. } | StarMapTargetDetail::Anchor { .. })
-                && route_aware_endpoint_matches(path, owner, suffix, None)
+            matches!(
+                path.target,
+                StarMapTargetDetail::Node { .. } | StarMapTargetDetail::Anchor { .. }
+            ) && route_aware_endpoint_matches(path, owner, suffix, None)
         };
         for mut edge in load_edges(owner)? {
             if local(&edge.from) && local(&edge.to) {

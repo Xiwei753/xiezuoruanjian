@@ -220,7 +220,8 @@ fn layer_starmap_id_only_comes_from_resolution() {
     );
     let reload = function_window(&active, "function reloadActiveGraph(", 400);
     assert!(
-        reload.find("graphController.starmapId = scene.starmapId")
+        reload
+            .find("graphController.starmapId = scene.starmapId")
             .zip(reload.find("graphController.loadGraph("))
             .is_some_and(|(set_id, load)| set_id < load),
         "解析出当前画布后才加载本画布图，实际窗口:\n{reload}"

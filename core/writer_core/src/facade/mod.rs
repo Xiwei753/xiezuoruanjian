@@ -41,7 +41,6 @@ mod writing_stats_ops;
 pub use starmap_ops::{StarMapAssetCopyResult, StarMapCopyResult};
 pub(crate) use sync_ops::commit::RoundPhaseFailure;
 
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};

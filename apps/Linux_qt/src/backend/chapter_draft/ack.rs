@@ -289,8 +289,8 @@ pub(crate) fn reconciled_ack_transactions(
     };
     let mut transactions = Vec::new();
     for chapter in chapters {
-        let chapter =
-            chapter.map_err(|error| format!("read draft chapters dir {}: {error}", root.display()))?;
+        let chapter = chapter
+            .map_err(|error| format!("read draft chapters dir {}: {error}", root.display()))?;
         let chapter_name = chapter.file_name();
         let Some(chapter_id) = chapter_name.to_str() else {
             continue;
@@ -304,14 +304,11 @@ pub(crate) fn reconciled_ack_transactions(
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(format!("read pending acks dir {}: {error}", dir.display()))
-            }
+            Err(error) => return Err(format!("read pending acks dir {}: {error}", dir.display())),
         };
         for entry in entries {
-            let entry = entry.map_err(|error| {
-                format!("read pending acks dir {}: {error}", dir.display())
-            })?;
+            let entry = entry
+                .map_err(|error| format!("read pending acks dir {}: {error}", dir.display()))?;
             let path = entry.path();
             if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
                 continue;
@@ -352,12 +349,7 @@ pub(crate) fn reconciled_ack(
             // 没有本地 ack 文件：没有可标记的事实，按幂等成功处理。
             return Ok(());
         }
-        Err(error) => {
-            return Err(format!(
-                "read pending ack {}: {error}",
-                path.display()
-            ))
-        }
+        Err(error) => return Err(format!("read pending ack {}: {error}", path.display())),
     };
     let mut ack = serde_json::from_str::<PendingAck>(&content)
         .map_err(|error| format!("decode pending ack {}: {error}", path.display()))?;

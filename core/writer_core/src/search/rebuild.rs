@@ -33,34 +33,67 @@ mod tests {
         let api = WriterCoreApi::new(data.path(), data.path().join("projects"));
         let project = api.create_project("测试作品").unwrap();
         let volume = api.create_volume(&project.id, "一卷").unwrap();
-        let chapter = api.create_chapter(&project.id, &volume.id, "测试章节").unwrap();
-        api.save_chapter_content(&project.id, &volume.id, &chapter.id, "正文有同步操作").unwrap();
+        let chapter = api
+            .create_chapter(&project.id, &volume.id, "测试章节")
+            .unwrap();
+        api.save_chapter_content(&project.id, &volume.id, &chapter.id, "正文有同步操作")
+            .unwrap();
         let map = api.create_starmap("测试星图", "", None).unwrap();
         let node = crate::starmap::types::StarMapNode {
-            id: "fixture-node".into(), asset_id: "fixture-node".into(),
-            title: "同步节点".into(), kind: crate::starmap::types::StarMapNodeKind::Note,
-            payload: None, content: Default::default(), anchors: Vec::new(),
-            portal: None, position: Default::default(), style: Default::default(),
-            provenance: Default::default(), created_at: 0, updated_at: 0, definition_revision: 0,
+            id: "fixture-node".into(),
+            asset_id: "fixture-node".into(),
+            title: "同步节点".into(),
+            kind: crate::starmap::types::StarMapNodeKind::Note,
+            payload: None,
+            content: Default::default(),
+            anchors: Vec::new(),
+            portal: None,
+            position: Default::default(),
+            style: Default::default(),
+            provenance: Default::default(),
+            created_at: 0,
+            updated_at: 0,
+            definition_revision: 0,
         };
-        api.add_starmap_node(&map.starmap_id, node.into(), 0.0, 0.0).unwrap();
+        api.add_starmap_node(&map.starmap_id, node.into(), 0.0, 0.0)
+            .unwrap();
         let legacy = r#"{"fontSize":55,"themeMode":"dark"}"#;
-        std::fs::write(data.path().join("settings.local.json"), r#"{"editorFontSize":16}"#).unwrap();
+        std::fs::write(
+            data.path().join("settings.local.json"),
+            r#"{"editorFontSize":16}"#,
+        )
+        .unwrap();
         std::fs::write(data.path().join("settings.sync.json"), legacy).unwrap();
         api.rebuild_search_index_json(None).unwrap();
         let search = |query, scope| -> Vec<SearchResult> {
             serde_json::from_str(&api.global_search_json(query, scope, 20, None).unwrap()).unwrap()
         };
         let mixed = search("同步", "all");
-        assert_eq!(mixed.iter().filter(|hit| hit.scope == SearchScope::Setting).count(), 1);
-        assert!(mixed.iter().any(|hit| hit.scope == SearchScope::StarmapNode));
-        assert!(mixed.iter().any(|hit| hit.scope == SearchScope::ChapterBody && hit.field == SearchField::Body));
+        assert_eq!(
+            mixed
+                .iter()
+                .filter(|hit| hit.scope == SearchScope::Setting)
+                .count(),
+            1
+        );
+        assert!(mixed
+            .iter()
+            .any(|hit| hit.scope == SearchScope::StarmapNode));
+        assert!(mixed
+            .iter()
+            .any(|hit| hit.scope == SearchScope::ChapterBody && hit.field == SearchField::Body));
         let font = search("字号", "setting");
         assert_eq!(font.len(), 1);
-        assert_eq!(font[0].target.setting_key.as_deref(), Some("editorFontSize"));
+        assert_eq!(
+            font[0].target.setting_key.as_deref(),
+            Some("editorFontSize")
+        );
         assert!(!font[0].summary.contains("editorFontSize"));
         assert!(search("旧版", "setting").is_empty());
-        assert_eq!(std::fs::read_to_string(data.path().join("settings.sync.json")).unwrap(), legacy);
+        assert_eq!(
+            std::fs::read_to_string(data.path().join("settings.sync.json")).unwrap(),
+            legacy
+        );
     }
     #[test]
     fn obsolete_diagnostics_preferences_are_preserved_but_not_search_results() {
@@ -73,19 +106,15 @@ mod tests {
 
         for query in ["日志", "统计设备标识"] {
             let results = api.global_search_json(query, "setting", 20, None).unwrap();
-            assert!(
-                serde_json::from_str::<Vec<SearchResult>>(&results)
-                    .unwrap()
-                    .is_empty()
-            );
+            assert!(serde_json::from_str::<Vec<SearchResult>>(&results)
+                .unwrap()
+                .is_empty());
         }
         let font = api.global_search_json("字号", "setting", 20, None).unwrap();
         let font = serde_json::from_str::<Vec<SearchResult>>(&font).unwrap();
-        assert!(
-            font.iter()
-                .any(|hit| hit.target.setting_key.as_deref() == Some("editorFontSize"))
-        );
+        assert!(font
+            .iter()
+            .any(|hit| hit.target.setting_key.as_deref() == Some("editorFontSize")));
         assert_eq!(std::fs::read_to_string(settings).unwrap(), json);
     }
-
 }

@@ -123,11 +123,17 @@ fn tree_entries_under(entries: &[RemoteEntry], prefix: &str) -> Vec<RemoteEntry>
     }
     let needle = format!("{prefix}/");
     let start = entries.partition_point(|entry| entry.path.as_str() < needle.as_str());
-    entries[start..].iter()
-        .map_while(|entry| entry.path.strip_prefix(&needle).map(|relative| RemoteEntry {
-            path: relative.to_owned(),
-            version: entry.version.clone(),
-        }))
+    entries[start..]
+        .iter()
+        .map_while(|entry| {
+            entry
+                .path
+                .strip_prefix(&needle)
+                .map(|relative| RemoteEntry {
+                    path: relative.to_owned(),
+                    version: entry.version.clone(),
+                })
+        })
         .collect()
 }
 
@@ -208,11 +214,15 @@ impl SyncProvider for GitHubProvider {
         let token = &self.config.token;
         // Different target rounds share this provider and the same immutable HEAD.
         // Do not cache a lookup by a moving branch name (including an unborn branch).
-        let revision = self.frozen_revision.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let revision = self
+            .frozen_revision
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
         let branch = revision.as_deref().unwrap_or(&self.config.branch);
-        let mut cache = revision.as_ref().map(|_| {
-            self.frozen_tree.lock().unwrap_or_else(|p| p.into_inner())
-        });
+        let mut cache = revision
+            .as_ref()
+            .map(|_| self.frozen_tree.lock().unwrap_or_else(|p| p.into_inner()));
         if let Some(entries) = cache.as_deref().and_then(Option::as_deref) {
             return Ok(tree_entries_under(entries, prefix));
         }
@@ -245,15 +255,18 @@ impl SyncProvider for GitHubProvider {
             });
         }
 
-        let mut entries: Vec<_> = tree.iter().filter_map(|item| {
-            if item["type"].as_str() != Some("blob") {
-                return None;
-            }
-            Some(RemoteEntry {
-                path: item["path"].as_str()?.to_owned(),
-                version: RemoteVersion(item["sha"].as_str()?.to_owned()),
+        let mut entries: Vec<_> = tree
+            .iter()
+            .filter_map(|item| {
+                if item["type"].as_str() != Some("blob") {
+                    return None;
+                }
+                Some(RemoteEntry {
+                    path: item["path"].as_str()?.to_owned(),
+                    version: RemoteVersion(item["sha"].as_str()?.to_owned()),
+                })
             })
-        }).collect();
+            .collect();
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         let selected = tree_entries_under(&entries, prefix);
         if let Some(cache) = cache.as_deref_mut() {

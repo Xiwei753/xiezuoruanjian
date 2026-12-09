@@ -1047,8 +1047,9 @@ mod tests {
         });
         // 没有选中作品也应能保存全局配置
         assert!(result);
-        let snapshot =
-            std::rc::Rc::new(std::cell::RefCell::new(super::super::DomainSnapshot::default()));
+        let snapshot = std::rc::Rc::new(std::cell::RefCell::new(
+            super::super::DomainSnapshot::default(),
+        ));
         backend.update_snapshot(&snapshot);
         assert!(!snapshot.borrow().has_sync_token);
         assert!(snapshot.borrow().sync_can_run);

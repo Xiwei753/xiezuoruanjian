@@ -69,7 +69,7 @@ fn load_conflicts_json_at_path(conflicts_path: &Path) -> crate::Result<Vec<SyncC
     if !conflicts_path.exists() {
         return Ok(Vec::new());
     }
-    let content = std::fs::read_to_string(&conflicts_path)?;
+    let content = std::fs::read_to_string(conflicts_path)?;
     serde_json::from_str(&content).map_err(|error| {
         crate::Error::Other(format!(
             "conflicts file {} is unreadable: {error}",
@@ -327,7 +327,7 @@ pub fn record_staging_conflicts_for_group(
 ) -> crate::Result<Vec<SyncConflict>> {
     let group_conflicts: Vec<SyncConflict> = existing_conflicts
         .iter()
-        .filter(|conflict| app_group.map_or(true, |group| group.owns_path(&conflict.local_path)))
+        .filter(|conflict| app_group.is_none_or(|group| group.owns_path(&conflict.local_path)))
         .cloned()
         .collect();
 
@@ -661,8 +661,10 @@ impl crate::sync::SyncService {
             ConflictChoice::TakeRemote => "resolve_conflict_take_remote",
             ConflictChoice::MarkMerged => "resolve_conflict_mark_merged",
         };
-        let report = |stage| move |error: &crate::Error| {
-            record_resolution_failure(operation, stage, error);
+        let report = |stage| {
+            move |error: &crate::Error| {
+                record_resolution_failure(operation, stage, error);
+            }
         };
         validate_group_conflict_path(group, path, operation)
             .inspect_err(report("validate_target"))?;
@@ -787,8 +789,10 @@ impl crate::sync::SyncService {
         guard: Option<&crate::storage::WorkspaceWriteLock>,
         app_data_root: Option<&Path>,
     ) -> crate::Result<bool> {
-        let report = |stage| move |error: &crate::Error| {
-            record_resolution_failure("resolve_conflict_take_remote", stage, error);
+        let report = |stage| {
+            move |error: &crate::Error| {
+                record_resolution_failure("resolve_conflict_take_remote", stage, error);
+            }
         };
         match conflict.kind {
             SyncConflictKind::RemoteDeleted => {
@@ -830,7 +834,9 @@ impl crate::sync::SyncService {
                         .insert(path.to_string(), chrono::Utc::now().timestamp_millis());
                 }
                 state.deleted_files.remove(path);
-                state.tombstones.retain(|tombstone| tombstone.original_path != path);
+                state
+                    .tombstones
+                    .retain(|tombstone| tombstone.original_path != path);
                 state.pending_take_remote.remove(path);
                 Self::settle_replaced_ledger(sync_root, path, state)
                     .inspect_err(report("settle_mutation_ledger"))?;
@@ -848,9 +854,7 @@ impl crate::sync::SyncService {
     ) -> crate::Result<()> {
         let seq = crate::sync::local_mutations::latest_ledger_seq(sync_root, path)?;
         if seq > 0 {
-            state
-                .confirmed_mutation_seq
-                .insert(path.to_string(), seq);
+            state.confirmed_mutation_seq.insert(path.to_string(), seq);
         }
         Ok(())
     }
@@ -963,15 +967,8 @@ impl crate::sync::SyncService {
     }
 
     pub fn resolve_conflict_keep_local(sync_root: &Path, path: &str) -> crate::Result<()> {
-        Self::resolve_object_conflict(
-            sync_root,
-            path,
-            None,
-            None,
-            None,
-            ConflictChoice::KeepLocal,
-        )
-        .map(|_| ())
+        Self::resolve_object_conflict(sync_root, path, None, None, None, ConflictChoice::KeepLocal)
+            .map(|_| ())
     }
 
     pub fn resolve_conflict_keep_local_for_group(

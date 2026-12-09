@@ -116,7 +116,9 @@ pub(crate) fn set_system_name(root: &Path, device_id: &str, name: &str) -> Resul
     if name.is_empty() {
         return Ok(None);
     }
-    update(root, device_id, |record| record.system_name = Some(name.to_owned()))
+    update(root, device_id, |record| {
+        record.system_name = Some(name.to_owned())
+    })
 }
 
 fn update(
@@ -130,7 +132,10 @@ fn update(
     let rel = record_path(device_id);
     let path = root.join(&rel);
     let old = read_record(&path)?;
-    let mut record = old.clone().unwrap_or(AliasRecord { name: None, system_name: None });
+    let mut record = old.clone().unwrap_or(AliasRecord {
+        name: None,
+        system_name: None,
+    });
     change(&mut record);
     if old.as_ref() == Some(&record) {
         return Ok(None);

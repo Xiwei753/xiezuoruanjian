@@ -70,7 +70,7 @@ Rectangle {
     TextMetrics {
         id: statusMetrics
         font: Kirigami.Theme.defaultFont
-        text: "00:00  字/时  0/2,000"
+        text: qsTr("00:00  字/时  0/2,000")
     }
 
     // 与正文纸面上缘呼应的一条分隔线。

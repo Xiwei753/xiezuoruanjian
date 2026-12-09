@@ -253,10 +253,8 @@ pub struct BackendRuntime {
     // Rust 只持有 UniquePtr 保证生命周期（不再使用 qmetaobject 的 QObjectBox）。
     search_backend: cxx::UniquePtr<search_backend::qobject::SearchBackend>,
     theme_controller: cxx::UniquePtr<linux_theme_controller::qobject::LinuxThemeController>,
-    global_library_model:
-        cxx::UniquePtr<starmap_library_model::qobject::StarmapLibraryModel>,
-    project_library_model:
-        cxx::UniquePtr<starmap_library_model::qobject::StarmapLibraryModel>,
+    global_library_model: cxx::UniquePtr<starmap_library_model::qobject::StarmapLibraryModel>,
+    project_library_model: cxx::UniquePtr<starmap_library_model::qobject::StarmapLibraryModel>,
     tree_backend: cxx::UniquePtr<starmap_tree_model::qobject::StarmapTreeModel>,
     agent_cli_backend: cxx::UniquePtr<agent_cli_backend::qobject::AgentCliBackend>,
     agent_runtime_backend: cxx::UniquePtr<agent_runtime_backend::qobject::AgentRuntimeBackend>,
@@ -294,10 +292,12 @@ impl BackendRuntime {
             starmap_backend: app_backend::starmap_backend::new_backend(app_ref.clone()),
             annotation_backend: annotation_backend::new_backend(app_ref.clone()),
             search_backend: search_backend::new_backend(search_bridge),
-            global_library_model:
-                starmap_library_model::StarmapLibraryModelRust::new_backend(app_ref.clone()),
-            project_library_model:
-                starmap_library_model::StarmapLibraryModelRust::new_backend(app_ref.clone()),
+            global_library_model: starmap_library_model::StarmapLibraryModelRust::new_backend(
+                app_ref.clone(),
+            ),
+            project_library_model: starmap_library_model::StarmapLibraryModelRust::new_backend(
+                app_ref.clone(),
+            ),
             tree_backend: starmap_tree_model::StarmapTreeModelRust::new_backend(app_ref.clone()),
             theme_controller: linux_theme_controller::new_backend(app_ref),
             agent_cli_backend: agent_cli_backend::new_backend(),

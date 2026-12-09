@@ -84,7 +84,10 @@ impl crate::facade::WriterCore {
             report_time,
         );
         let mut report = FullSyncReport::from_result(
-            &result, report_time, &self.app_data_root, &self.projects_root,
+            &result,
+            report_time,
+            &self.app_data_root,
+            &self.projects_root,
         );
         if let Some(failure) = round_phase_failure {
             let mut row = crate::sync::full_sync_state::FullSyncReportFailure::global(
@@ -108,7 +111,11 @@ impl crate::facade::WriterCore {
                 result.overall_status,
                 crate::sync::SyncStatus::Success | crate::sync::SyncStatus::LatestWinsApplied
             );
-        if successful_commit || committed_paths.iter().any(|path| is_search_source_path(path)) {
+        if successful_commit
+            || committed_paths
+                .iter()
+                .any(|path| is_search_source_path(path))
+        {
             if let Err(e) = self.rebuild_search_index(None) {
                 log::warn!("Failed to rebuild search index after full sync: {e}");
             }
@@ -207,7 +214,11 @@ impl crate::facade::WriterCore {
             failed_target,
         );
         let report = FullSyncReport::early_failure(
-            &report_status, failed_target, report_time, &self.app_data_root, &self.projects_root,
+            &report_status,
+            failed_target,
+            report_time,
+            &self.app_data_root,
+            &self.projects_root,
         );
         self.persist_full_sync_outcome(state, report);
     }
@@ -232,8 +243,14 @@ impl crate::facade::WriterCore {
             failed_target,
         );
         let report = FullSyncReport::early_failure_typed(
-            &report_status, failed_target, error_category, phase, detail, report_time,
-            &self.app_data_root, &self.projects_root,
+            &report_status,
+            failed_target,
+            error_category,
+            phase,
+            detail,
+            report_time,
+            &self.app_data_root,
+            &self.projects_root,
         );
         self.persist_full_sync_outcome(state, report);
     }
@@ -256,7 +273,11 @@ impl crate::facade::WriterCore {
             "cancelled",
         );
         let report = FullSyncReport::early_failure(
-            &status, "cancelled", report_time, &self.app_data_root, &self.projects_root,
+            &status,
+            "cancelled",
+            report_time,
+            &self.app_data_root,
+            &self.projects_root,
         );
         self.persist_full_sync_outcome(state, report);
     }

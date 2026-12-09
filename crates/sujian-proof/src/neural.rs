@@ -103,8 +103,8 @@ impl ProofreadingModel {
             MemoryType::Default,
         )
         .map_err(|error| CorrectionError::Model(error.to_string()))?;
-        let builder = Session::builder()
-            .map_err(|error| CorrectionError::Model(error.to_string()))?;
+        let builder =
+            Session::builder().map_err(|error| CorrectionError::Model(error.to_string()))?;
         // Linux GNU 上保留原模型与窗口，只关闭会抬高 RSS 的 CPU 权重预打包。
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         let builder = builder

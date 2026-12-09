@@ -76,8 +76,10 @@ struct EventFile {
 fn proof_generation_for_root(root: &Path) -> Arc<AtomicU64> {
     static GENERATIONS: OnceLock<Mutex<HashMap<PathBuf, Weak<AtomicU64>>>> = OnceLock::new();
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let mut generations = GENERATIONS.get_or_init(Default::default)
-        .lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut generations = GENERATIONS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(generation) = generations.get(&root).and_then(Weak::upgrade) {
         return generation;
     }
@@ -237,11 +239,7 @@ impl StatsStore {
 
     /// 追加事件；`sync` 为 false 时只写页缓存，由调用方在整批末尾统一
     /// `sync_all`，避免一条按键事件一次 fsync。
-    fn record_events_with_sync(
-        &self,
-        events: Vec<WritingInputEvent>,
-        sync: bool,
-    ) -> Result<usize> {
+    fn record_events_with_sync(&self, events: Vec<WritingInputEvent>, sync: bool) -> Result<usize> {
         if events.is_empty() {
             return Ok(0);
         }
@@ -384,15 +382,12 @@ impl StatsStore {
                 continue;
             }
             batch_ids.insert(event.event_id.clone(), identity);
-            let line = lines
-                .get(index)
-                .cloned()
-                .ok_or_else(|| {
-                    crate::Error::Other(format!(
-                        "stats event {} is missing its serialized line",
-                        event.event_id
-                    ))
-                })?;
+            let line = lines.get(index).cloned().ok_or_else(|| {
+                crate::Error::Other(format!(
+                    "stats event {} is missing its serialized line",
+                    event.event_id
+                ))
+            })?;
             fresh.push((line, event));
         }
         Ok(fresh)
@@ -439,7 +434,9 @@ impl StatsStore {
             };
             for event in self.parse_events_file(&file)? {
                 if ids.contains(&event.event_id)
-                    && !events.iter().any(|existing| existing.event_id == event.event_id)
+                    && !events
+                        .iter()
+                        .any(|existing| existing.event_id == event.event_id)
                 {
                     events.push(event);
                 }
@@ -592,14 +589,14 @@ impl StatsStore {
                     .and_then(|events| events.get(&event.event_id))
                     .cloned();
                 let Some(actual) = actual else {
-                    self.reset_proof_state_for(&mut *state, &involved);
+                    self.reset_proof_state_for(&mut state, &involved);
                     return Err(crate::Error::Other(format!(
                         "stats event {} is indexed as persisted but cannot be read back",
                         event.event_id
                     )));
                 };
                 if actual.business_identity_fingerprint()? != identity {
-                    self.reset_proof_state_for(&mut *state, &involved);
+                    self.reset_proof_state_for(&mut state, &involved);
                     return Err(crate::Error::Other(format!(
                         "stats event {} is already persisted with different business facts",
                         event.event_id
@@ -621,7 +618,7 @@ impl StatsStore {
             for (origin, date) in &touched {
                 self.confirm_event_partition_durable(origin, date)?;
             }
-            self.publish_proof_state(&mut *state, working);
+            self.publish_proof_state(&mut state, working);
             return Ok(0);
         }
 
@@ -647,7 +644,7 @@ impl StatsStore {
                 for key in &touched {
                     self.invalidate_written_ids(&format!("{}/{}", key.0, key.1));
                 }
-                self.reset_proof_state_for(&mut *state, &involved);
+                self.reset_proof_state_for(&mut state, &involved);
                 return Err(error);
             }
             written += lines.len();
@@ -665,11 +662,11 @@ impl StatsStore {
                 for key in &touched {
                     self.invalidate_written_ids(&format!("{}/{}", key.0, key.1));
                 }
-                self.reset_proof_state_for(&mut *state, &involved);
+                self.reset_proof_state_for(&mut state, &involved);
                 return Err(error);
             }
         }
-        self.publish_proof_state(&mut *state, working);
+        self.publish_proof_state(&mut state, working);
         drop(state);
         if written > 0 {
             self.proof_generation.fetch_add(1, Ordering::SeqCst);
@@ -2151,7 +2148,11 @@ impl StatsStore {
             vec![device_id.to_owned()]
         };
         for device in devices {
-            paths.push(checkpoint::checkpoint_path(&self.app_data_root, &device, chapter_id));
+            paths.push(checkpoint::checkpoint_path(
+                &self.app_data_root,
+                &device,
+                chapter_id,
+            ));
             paths.extend(checkpoint::continuity_gap_record_paths(
                 &self.app_data_root,
                 &device,
@@ -2172,7 +2173,11 @@ impl StatsStore {
                 .ok()
                 .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0, |duration| duration.as_nanos() as u64);
-            for byte in path.to_string_lossy().as_bytes().iter().copied()
+            for byte in path
+                .to_string_lossy()
+                .as_bytes()
+                .iter()
+                .copied()
                 .chain(metadata.len().to_le_bytes())
                 .chain(modified.to_le_bytes())
             {
@@ -2212,10 +2217,7 @@ impl StatsStore {
 
     /// 严格读取单个事件文件（任何一行解析失败都报错）。
     /// 初始化专用：原始分区末尾未写完的行忽略；其余严格解析。
-    fn parse_events_file_tolerant_tail(
-        &self,
-        file: &EventFile,
-    ) -> Result<Vec<WritingInputEvent>> {
+    fn parse_events_file_tolerant_tail(&self, file: &EventFile) -> Result<Vec<WritingInputEvent>> {
         let handle = File::open(&file.path)?;
         let mut reader: Box<dyn BufRead> = if file.compressed {
             Box::new(BufReader::new(
@@ -2702,7 +2704,10 @@ mod tests {
         // 写入路径不得把读取/解析失败当成“没有历史”继续追加；错误带路径与行号，
         // 原文件保持原样，修好历史后再重试仍能落盘。
         let error = store.record_events(vec![fresh.clone()]).unwrap_err();
-        assert!(error.to_string().contains(&path.display().to_string()), "{error}");
+        assert!(
+            error.to_string().contains(&path.display().to_string()),
+            "{error}"
+        );
         assert!(error.to_string().contains("line 1"), "{error}");
         assert_eq!(fs::read_to_string(&path).unwrap(), "{\"bad\":}\n");
 

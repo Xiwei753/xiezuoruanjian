@@ -2,8 +2,8 @@
 //!
 //! 本文件验证评论 5654817198 指出的 5 个问题已修复：
 //! 1. 后台同步线程用 with_layout_core_api + layout 快照，不再 bootstrap（静态分析）
-//! 2. SyncBackend 回调链 sync_qptr 一路传递不断链（静态分析）
-//! 3. diagnostics / dry-run 的 single-flight 生效，设置 current_sync_in_progress=true（静态分析）
+//! 2. SyncBackend 回调链保留 SyncUiRef（静态分析）
+//! 3. 手动同步与 diagnostics 在启动线程前设置共享 busy 状态（静态分析）
 //! 4. 卷/章节的 tombstone 写到 project_root 的 SyncState，不吞 load/save 错误（运行时）
 //! 5. known_files 缺失且无 tombstone 时不伪造 delete record，返回 Err（静态分析）
 //!
@@ -77,19 +77,14 @@ fn read_source(rel_path: &str) -> String {
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("读取 {path:?} 失败: {e}"))
 }
 
-/// 读整个 `sync_operations` 模块。
-///
-/// 源码结构门禁把原本 1157 行的 sync_operations.rs 拆成了主文件加
-/// sync_operations/{gc,dry_run,perform}.rs（GC maintenance / 预演 / 真实执行）。
-/// 本文件的守卫断言的是「同步执行这条链路」的性质（例如 sync 与 dry_run 各有
-/// 一处 with_layout_core_api），所以按模块整体读取，而不是只看主文件。
+/// 读取同步调度和真实执行。旧的独立 GC / 预演界面入口已移除。
 fn read_sync_operations_module() -> String {
-    let mut text = read_source("sync_operations.rs");
-    for sub in ["gc.rs", "dry_run.rs", "perform.rs"] {
-        text.push('\n');
-        text.push_str(&read_source(&format!("sync_operations/{sub}")));
-    }
-    text
+    format!(
+        "{}
+{}",
+        read_source("sync_operations.rs"),
+        read_source("sync_operations/perform.rs")
+    )
 }
 
 fn read_writer_core_source(rel_path: &str) -> String {
@@ -101,154 +96,66 @@ fn read_writer_core_source(rel_path: &str) -> String {
 // 问题 1：后台同步线程用 with_layout_core_api + layout 快照，不再 bootstrap
 // ===========================================================================
 
-/// 验证问题 1 已修复：perform_sync_internal / perform_sync_dry_run / perform_sync_diagnostics
-/// 的后台线程用 with_layout_core_api + layout 快照，不再调用 create_core_api（bootstrap）。
+/// 两种后台入口都从当前布局构造 API，不能重新 bootstrap 工作区。
 #[test]
 fn verify_problem1_backend_sync_thread_uses_layout_snapshot() {
-    let sync_ops = read_sync_operations_module();
-    let sync_backend = read_source("sync_backend.rs");
-
-    // 后台线程内不应再调用 create_core_api（bootstrap）。
-    // create_core_api 只能出现在非线程入口（如 core_api getter 的 fallback）。
-    // 验证 sync_operations.rs 和 sync_backend.rs 的线程内用 with_layout_core_api。
-    let ops_with_layout_count = sync_ops.matches("with_layout_core_api(").count();
-    let backend_with_layout_count = sync_backend.matches("with_layout_core_api(").count();
-
-    // sync_operations.rs 至少 2 处 with_layout_core_api（sync + dry_run 线程内）。
-    assert!(
-        ops_with_layout_count >= 2,
-        "sync_operations.rs 应至少有 2 处 with_layout_core_api 调用（sync + dry_run），实际: {ops_with_layout_count}"
-    );
-    // sync_backend.rs 至少 1 处 with_layout_core_api（diagnostics 线程内）。
-    assert!(
-        backend_with_layout_count >= 1,
-        "sync_backend.rs 应至少有 1 处 with_layout_core_api 调用（diagnostics），实际: {backend_with_layout_count}"
-    );
-
-    // 验证线程内不再用 create_core_api：thread::spawn 后不应有 create_core_api 调用。
-    // 检查 sync_operations.rs 中 create_core_api 不出现在 thread::spawn 闭包内。
-    let has_create_in_thread =
-        sync_ops.contains("thread::spawn(move ||") && sync_ops.contains("create_core_api(");
-    assert!(
-        !has_create_in_thread,
-        "sync_operations.rs 后台线程内不应再调用 create_core_api（问题 1 已修复）"
-    );
-
-    let has_create_in_backend_thread =
-        sync_backend.contains("thread::spawn(move ||") && sync_backend.contains("create_core_api(");
-    assert!(
-        !has_create_in_backend_thread,
-        "sync_backend.rs 后台线程内不应再调用 create_core_api（问题 1 已修复）"
-    );
-
-    // 验证无 layout 时返回错误（no_workspace_git_layout）。
-    assert!(
-        sync_ops.contains("no_workspace_git_layout"),
-        "sync_operations.rs 应在无 layout 时返回 no_workspace_git_layout 错误"
-    );
-    assert!(
-        sync_backend.contains("no_workspace_git_layout"),
-        "sync_backend.rs 应在无 layout 时返回 no_workspace_git_layout 错误"
-    );
-
-    eprintln!(
-        "[BUGFIX_VERIFY] problem1: 后台线程用 with_layout_core_api + layout 快照，不再 bootstrap"
-    );
+    for path in ["sync_operations/perform.rs", "sync_backend.rs"] {
+        let source = read_source(path);
+        let (_, worker) = source.split_once("thread::spawn(move ||").expect(path);
+        assert!(worker.contains("with_layout_core_api("), "{path}");
+        assert!(!worker.contains("create_core_api("), "{path}");
+        assert!(source.contains("no_workspace_git_layout"), "{path}");
+    }
 }
 
-// ===========================================================================
-// 问题 2：SyncBackend 回调链 sync_qptr 一路传递不断链
-// ===========================================================================
-
-/// 验证问题 2 已修复：handle_sync_outcome 接收 sync_qptr 参数，
-/// 排队 manual sync 时传递 sync_qptr（不再传 None）。
-/// Issue #729 评论 5763441474：自动同步方法(trigger_auto_sync / request_auto_sync /
-/// maybe_auto_sync_on_foreground)已从 Linux_Qt 移除，只保留显式手动同步。
+/// Qt 同步回执和待执行的手动同步都必须保留 UI 通知目标。
 #[test]
 fn verify_problem2_syncbackend_callback_chain_intact() {
-    let sync_ops = read_sync_operations_module();
-    let sync_backend = read_source("sync_backend.rs");
-
-    // handle_sync_outcome 不应再传 None 给排队的 manual sync。
-    let has_none_in_handle_outcome =
-        sync_ops.contains("self.perform_sync_internal(\"manual\", false, None)");
-    assert!(
-        !has_none_in_handle_outcome,
-        "handle_sync_outcome 中排队 manual sync 不应再传 None（问题 2 已修复）"
-    );
-
-    // handle_sync_outcome 应接收 sync_qptr 参数。
-    assert!(
-        sync_ops.contains("fn handle_sync_outcome(\n        &mut self,\n        outcome: SyncTaskOutcome,\n        sync_qptr: Option<QPointer<SyncBackend>>,\n    )"),
-        "handle_sync_outcome 应接收 sync_qptr 参数"
-    );
-
-    // Issue #729：自动同步方法应已从 sync_operations.rs 中移除。
-    assert!(
-        !sync_ops.contains("fn trigger_auto_sync("),
-        "trigger_auto_sync 应已移除（Issue #729：Linux_Qt 只保留手动同步）"
-    );
-    assert!(
-        !sync_ops.contains("fn request_auto_sync("),
-        "request_auto_sync 应已移除（Issue #729：Linux_Qt 只保留手动同步）"
-    );
-    assert!(
-        !sync_ops.contains("fn maybe_auto_sync_on_foreground("),
-        "maybe_auto_sync_on_foreground 应已移除（Issue #729：Linux_Qt 只保留手动同步）"
-    );
-    assert!(
-        !sync_ops.contains("fn can_start_auto_sync("),
-        "can_start_auto_sync 应已移除（Issue #729：Linux_Qt 只保留手动同步）"
-    );
-
-    // Issue #729：自动同步方法应已从 sync_backend.rs 中移除。
-    assert!(
-        !sync_backend.contains("fn request_auto_sync("),
-        "SyncBackend::request_auto_sync 应已移除（Issue #729）"
-    );
-    assert!(
-        !sync_backend.contains("fn maybe_auto_sync_on_foreground("),
-        "SyncBackend::maybe_auto_sync_on_foreground 应已移除（Issue #729）"
-    );
-
-    // SyncBackend::handle_outcome 应创建 QPointer 并传给 handle_sync_outcome。
-    assert!(
-        sync_backend.contains("app.handle_sync_outcome(outcome, Some(qptr))"),
-        "SyncBackend::handle_outcome 应传 Some(qptr) 给 handle_sync_outcome"
-    );
-
-    eprintln!("[BUGFIX_VERIFY] problem2: sync_qptr 一路传递，回调链不断（自动同步已移除）");
+    let ops = read_sync_operations_module();
+    let backend = read_source("sync_backend.rs");
+    assert!(backend.contains("app.handle_sync_outcome(outcome, self.sync_ui.clone())"));
+    let (_, queued) = ops.split_once("if self.manual_sync_pending {").unwrap();
+    let compact: String = queued.chars().filter(|ch| !ch.is_whitespace()).collect();
+    assert!(compact.contains(
+        "self.perform_sync_internal_with_id(\"manual\",false,sync_ui,queued_operation_id,true"
+    ));
+    for symbol in [
+        "fn trigger_auto_sync(",
+        "fn request_auto_sync(",
+        "fn maybe_auto_sync_on_foreground(",
+        "fn can_start_auto_sync(",
+    ] {
+        assert!(
+            !ops.contains(symbol) && !backend.contains(symbol),
+            "{symbol}"
+        );
+    }
 }
 
-// ===========================================================================
-// 问题 3：diagnostics / dry-run 的 single-flight 生效
-// ===========================================================================
-
-/// 验证问题 3 已修复：perform_sync_dry_run 和 perform_sync_diagnostics
-/// 在启动线程前设置 current_sync_in_progress=true，统一 single-flight。
+/// 真实执行和诊断共用同一忙碌状态：先检查，再标忙，最后启动线程。
 #[test]
-fn verify_problem3_diagnostics_dryrun_singleflight_effective() {
-    let sync_ops = read_sync_operations_module();
-    let sync_backend = read_source("sync_backend.rs");
-
-    // sync_operations.rs 应至少有 2 处 current_sync_in_progress = true
-    //（perform_sync_internal + perform_sync_dry_run）。
-    let in_progress_true_count_in_ops = sync_ops.matches("current_sync_in_progress = true").count();
-    assert!(
-        in_progress_true_count_in_ops >= 2,
-        "sync_operations.rs 应至少有 2 处 current_sync_in_progress = true（sync + dry_run），实际: {in_progress_true_count_in_ops}"
-    );
-
-    // sync_backend.rs 应至少有 1 处 current_sync_in_progress = true（diagnostics）。
-    let in_progress_true_count_in_backend = sync_backend
-        .matches("current_sync_in_progress = true")
-        .count();
-    assert!(
-        in_progress_true_count_in_backend >= 1,
-        "sync_backend.rs 应至少有 1 处 current_sync_in_progress = true（diagnostics），实际: {in_progress_true_count_in_backend}"
-    );
-
-    eprintln!("[BUGFIX_VERIFY] problem3: dry_run/diagnostics 设置 current_sync_in_progress=true，single-flight 生效");
+fn verify_problem3_sync_and_diagnostics_guard_worker_launch() {
+    for (path, entry) in [
+        (
+            "sync_operations/perform.rs",
+            "fn perform_sync_internal_with_id(",
+        ),
+        ("sync_backend.rs", "pub(crate) fn perform_sync_diagnostics("),
+    ] {
+        let source = read_source(path);
+        let (_, body) = source.split_once(entry).expect(entry);
+        let (prepare, _) = body.split_once("thread::spawn(move ||").expect(entry);
+        let busy_check = prepare
+            .find("if self.current_sync_in_progress")
+            .expect(entry);
+        let mark_busy = prepare
+            .find("self.current_sync_in_progress = true")
+            .expect(entry);
+        assert!(
+            busy_check < mark_busy,
+            "{entry}: busy state checked too late"
+        );
+    }
 }
 
 // ===========================================================================

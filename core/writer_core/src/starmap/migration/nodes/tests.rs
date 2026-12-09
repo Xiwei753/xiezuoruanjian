@@ -318,7 +318,10 @@ fn legacy_node_tags_are_migrated_before_instance_rewrite() {
     let bytes = std::fs::read(&node_path).unwrap();
 
     let plan = decode_node_object(dir.path(), starmap_id, node_id, &bytes, None).unwrap();
-    assert_eq!(plan.legacy_tags, vec!["人物".to_string(), "设定".to_string()]);
+    assert_eq!(
+        plan.legacy_tags,
+        vec!["人物".to_string(), "设定".to_string()]
+    );
     persist_node_object_plan(dir.path(), starmap_id, node_id, &plan).unwrap();
 
     let rewritten: Value = serde_json::from_slice(&std::fs::read(&node_path).unwrap()).unwrap();

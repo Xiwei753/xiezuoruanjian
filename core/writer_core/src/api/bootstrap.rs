@@ -1511,7 +1511,9 @@ pub fn bootstrap_workspace(
     // 工作区打开执行一次，编辑热路径取锁不再扫描目录。
     let _workspace_write_lock = crate::storage::WorkspaceWriteLock::acquire(app_data_root)?;
     let pending_histories =
-        crate::writing_stats::contribution_transaction::recover_pending_contributions(app_data_root)?;
+        crate::writing_stats::contribution_transaction::recover_pending_contributions(
+            app_data_root,
+        )?;
     let layout = ensure_workspace_git(app_data_root)?;
     recover_storage_transactions(app_data_root, &layout)?;
     for history in pending_histories {

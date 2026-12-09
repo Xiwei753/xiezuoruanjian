@@ -544,13 +544,10 @@ pub fn save_syncable_settings(config_dir: &Path, settings: &SyncableSettings) ->
 fn record_settings_mutation(config_dir: &Path) {
     use crate::sync::types::{AppDataGroup, SyncScope};
     let group = AppDataGroup::Global;
-    let device_id = crate::sync::SyncService::load_sync_state_read_only_for_group(
-        config_dir,
-        &group,
-        None,
-    )
-    .map(|state| state.device_id)
-    .unwrap_or_default();
+    let device_id =
+        crate::sync::SyncService::load_sync_state_read_only_for_group(config_dir, &group, None)
+            .map(|state| state.device_id)
+            .unwrap_or_default();
     let upserted = vec!["settings.sync.json".to_string()];
     let mutations = match crate::sync::local_mutations::records_for_committed_paths(
         config_dir,

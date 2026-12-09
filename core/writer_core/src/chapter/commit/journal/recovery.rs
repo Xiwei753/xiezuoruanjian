@@ -30,7 +30,10 @@ fn archived_conflict_complete(
     }
     // 删除冲突没有待发布正文；正文提交冲突的正文材料必须与决议摘要一致。
     if !manifest.deleted
-        && !file_digest_matches(&conflict_dir.join(BODY_FILE), &manifest.after.content_sha256)?
+        && !file_digest_matches(
+            &conflict_dir.join(BODY_FILE),
+            &manifest.after.content_sha256,
+        )?
     {
         return Ok(false);
     }
@@ -172,7 +175,12 @@ pub fn pending_chapter_proof_transactions(
             commit_sequence: manifest.commit_sequence,
         })
         .collect();
-    transactions.sort_by_key(|transaction| (transaction.key.chapter_id.clone(), transaction.commit_sequence));
+    transactions.sort_by_key(|transaction| {
+        (
+            transaction.key.chapter_id.clone(),
+            transaction.commit_sequence,
+        )
+    });
     Ok(transactions)
 }
 
@@ -282,7 +290,12 @@ pub(crate) fn pending_chapter_proof_payload(
     project_root: &Path,
     key: &ChapterKey,
     transaction_id: &str,
-) -> Result<Option<(Vec<super::ChapterProofProjection>, Vec<super::ChapterSyncProofFact>)>> {
+) -> Result<
+    Option<(
+        Vec<super::ChapterProofProjection>,
+        Vec<super::ChapterSyncProofFact>,
+    )>,
+> {
     let manifest_path =
         chapter_transaction_dir(project_root, key, transaction_id).join("manifest.json");
     let raw = match fs::read_to_string(&manifest_path) {
@@ -668,11 +681,9 @@ fn recover_chapter_commit_entries(
         match manifest.phase {
             ChapterCommitPhase::Prepared => {
                 // 未决议：live 从未被触碰；清理残留目录，不发布。
-                if let Err(error) = remove_transaction_dir(
-                    project_root,
-                    &manifest.key,
-                    &manifest.transaction_id,
-                ) {
+                if let Err(error) =
+                    remove_transaction_dir(project_root, &manifest.key, &manifest.transaction_id)
+                {
                     log::warn!("failed to clean prepared chapter commit: {error}");
                 }
                 continue;
@@ -715,7 +726,11 @@ fn recover_chapter_commit_entries(
                         superseded: true,
                         conflict_dir: Some(conflict_dir),
                     });
-                    if let Err(error) = remove_transaction_dir(project_root, &manifest.key, &manifest.transaction_id) {
+                    if let Err(error) = remove_transaction_dir(
+                        project_root,
+                        &manifest.key,
+                        &manifest.transaction_id,
+                    ) {
                         log::warn!(
                             "failed to clean delivered superseded chapter commit {}: {error}",
                             tx_dir.display()
@@ -728,7 +743,9 @@ fn recover_chapter_commit_entries(
                 // 正文已发布，只剩证明投影；事务目录由同章证明队列读取。
             }
             ChapterCommitPhase::Finished => {
-                if let Err(error) = remove_transaction_dir(project_root, &manifest.key, &manifest.transaction_id) {
+                if let Err(error) =
+                    remove_transaction_dir(project_root, &manifest.key, &manifest.transaction_id)
+                {
                     log::warn!(
                         "failed to clean finished chapter commit {}: {error}",
                         tx_dir.display()
@@ -758,7 +775,11 @@ fn recover_chapter_commit_entries(
                             superseded: true,
                             conflict_dir: Some(conflict_dir),
                         });
-                        if let Err(error) = remove_transaction_dir(project_root, &manifest.key, &manifest.transaction_id) {
+                        if let Err(error) = remove_transaction_dir(
+                            project_root,
+                            &manifest.key,
+                            &manifest.transaction_id,
+                        ) {
                             log::warn!(
                                 "failed to clean delivered superseded chapter commit {}: {error}",
                                 tx_dir.display()
@@ -793,7 +814,9 @@ fn recover_chapter_commit_entries(
         if manifest.pending_projections.is_empty() && manifest.draft_ack_projections.is_empty() {
             manifest.phase = ChapterCommitPhase::Finished;
             write_manifest(&tx_dir, &manifest)?;
-            if let Err(error) = remove_transaction_dir(project_root, &manifest.key, &manifest.transaction_id) {
+            if let Err(error) =
+                remove_transaction_dir(project_root, &manifest.key, &manifest.transaction_id)
+            {
                 log::warn!(
                     "failed to clean finished chapter commit {}: {error}",
                     tx_dir.display()

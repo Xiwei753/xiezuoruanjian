@@ -32,7 +32,11 @@ fn setup(root: &Path, unrelated: usize) -> WriterCoreApi {
             "scope": { "kind": "global" },
             "target": StarMapAssetRef::node(target)
         });
-        fs::write(root.join(ENTRIES).join(format!("{entry}.json")), value.to_string()).unwrap();
+        fs::write(
+            root.join(ENTRIES).join(format!("{entry}.json")),
+            value.to_string(),
+        )
+        .unwrap();
     }
     for i in 0..unrelated {
         let value = serde_json::json!({
@@ -40,7 +44,11 @@ fn setup(root: &Path, unrelated: usize) -> WriterCoreApi {
             "scope": { "kind": "global" },
             "name": format!("Synthetic folder {i}")
         });
-        fs::write(root.join(FOLDERS).join(format!("folder{i}.json")), value.to_string()).unwrap();
+        fs::write(
+            root.join(FOLDERS).join(format!("folder{i}.json")),
+            value.to_string(),
+        )
+        .unwrap();
     }
     library::save_library_index(root, &library::load_library_index(root).unwrap()).unwrap();
     WriterCoreApi::new(root, &projects)
@@ -59,7 +67,10 @@ fn deletes_only_selected_asset_and_all_its_live_entries() {
     let keep = root.join(ENTRIES).join("keep0.json");
     let before = (fs::read(&keep).unwrap(), fs::read(&folder).unwrap());
     let start = std::time::Instant::now();
-    assert_eq!(api.list_starmap_asset_references_json(TARGET).unwrap(), "[]");
+    assert_eq!(
+        api.list_starmap_asset_references_json(TARGET).unwrap(),
+        "[]"
+    );
     let preflight = start.elapsed();
     let start = std::time::Instant::now();
     assert!(api.delete_starmap_library_asset_json(TARGET).unwrap());
@@ -75,7 +86,8 @@ fn deletes_only_selected_asset_and_all_its_live_entries() {
     }
     assert_eq!(fs::read(keep).unwrap(), before.0);
     assert_eq!(fs::read(folder).unwrap(), before.1);
-    let cached: StarMapLibraryIndex = serde_json::from_slice(&fs::read(root.join(INDEX)).unwrap()).unwrap();
+    let cached: StarMapLibraryIndex =
+        serde_json::from_slice(&fs::read(root.join(INDEX)).unwrap()).unwrap();
     assert_eq!(cached.entries.len(), unrelated);
     assert_eq!(cached.folders.len(), unrelated);
 }
@@ -92,7 +104,10 @@ fn failed_cache_write_rolls_back_asset_and_entries() {
         root.join(ENTRIES).join("keep0.json"),
         root.join(FOLDERS).join("folder0.json"),
     ];
-    let before: Vec<_> = protected_paths.iter().map(|path| fs::read(path).unwrap()).collect();
+    let before: Vec<_> = protected_paths
+        .iter()
+        .map(|path| fs::read(path).unwrap())
+        .collect();
 
     // Saving the derived cache fails only after deleting the definition and writing
     // both tombstones, so this exercises rollback of the now file-scoped snapshots.
@@ -110,7 +125,10 @@ fn empty_preflight_does_not_authorize_deleting_newly_synced_instance() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let api = setup(root, 2);
-    assert_eq!(api.list_starmap_asset_references_json(TARGET).unwrap(), "[]");
+    assert_eq!(
+        api.list_starmap_asset_references_json(TARGET).unwrap(),
+        "[]"
+    );
     let nodes = root.join("starmaps/host/nodes");
     fs::create_dir_all(&nodes).unwrap();
     let instance = serde_json::json!({
@@ -145,7 +163,9 @@ fn legacy_library_is_migrated_before_deleting_asset_entries() {
 
 fn node_file(root: &Path, asset_id: &str) -> std::path::PathBuf {
     let bucket = asset_id.as_bytes()[0] >> 4;
-    root.join(format!("starmaps/library/nodes/{bucket:02x}/{asset_id}.json"))
+    root.join(format!(
+        "starmaps/library/nodes/{bucket:02x}/{asset_id}.json"
+    ))
 }
 
 #[test]
@@ -172,7 +192,10 @@ fn batch_deletes_unused_and_keeps_new_and_pending_references() {
     .unwrap();
 
     let ids = ["other1", "target", "other2", "other0", "other1"].map(str::to_owned);
-    assert_eq!(api.delete_starmap_node_assets(&ids).unwrap(), [0, 1, 0, 1, 0]);
+    assert_eq!(
+        api.delete_starmap_node_assets(&ids).unwrap(),
+        [0, 1, 0, 1, 0]
+    );
     for id in ["target", "other0", "other3"] {
         assert!(node_file(root, id).is_file(), "{id}");
     }

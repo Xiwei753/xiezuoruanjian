@@ -150,12 +150,8 @@ impl SujianEditorItem {
             // `EditorChangeDto`（`Insert`/`Delete`）。这里先按 Core 已有
             // `From<EditorChange> for EditorChangeDto` 转成 DTO，再发送 DTO 的 JSON，
             // 不再把内部枚举直接序列化后让接收端猜契约。
-            let changes: Vec<writer_core::api::EditorChangeDto> = result
-                .changes
-                .iter()
-                .cloned()
-                .map(Into::into)
-                .collect();
+            let changes: Vec<writer_core::api::EditorChangeDto> =
+                result.changes.iter().cloned().map(Into::into).collect();
             let changes_json = match serde_json::to_string(&changes) {
                 Ok(json) => json,
                 Err(error) => {

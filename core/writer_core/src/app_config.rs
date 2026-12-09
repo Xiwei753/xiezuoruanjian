@@ -657,5 +657,4 @@ mod tests {
         assert_eq!(get_project_daily_writing_goal("c"), 2000);
         assert_eq!(get_last_navigation_state().route, None);
     }
-
 }

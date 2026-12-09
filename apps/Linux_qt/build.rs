@@ -203,7 +203,10 @@ fn detect_qt6_from_pkg_config() -> Option<Qt6BuildInfo> {
     let mut library_paths = Vec::new();
     for module in QT6_MODULES {
         let lib = format!("Qt6{}", module);
-        match pkg_config::Config::new().atleast_version("6.10").probe(&lib) {
+        match pkg_config::Config::new()
+            .atleast_version("6.10")
+            .probe(&lib)
+        {
             Ok(library) => {
                 version.get_or_insert(library.version);
                 for path in library.include_paths {

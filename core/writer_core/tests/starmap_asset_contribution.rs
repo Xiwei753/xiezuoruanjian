@@ -1,8 +1,10 @@
-use writer_core::api::types::{StarMapNodeDto, StarMapNodeKindDto, StarMapNodePatchDto, StarMapPointDto};
+use writer_core::api::types::{
+    StarMapNodeDto, StarMapNodeKindDto, StarMapNodePatchDto, StarMapPointDto,
+};
 use writer_core::api::WriterCoreApi;
 use writer_core::writing_stats::contribution::{
-    ContributionEvent, ContributionObjectSnapshot, ContributionObjectType, ContributionOperation,
-    MutationContext, with_mutation_context,
+    with_mutation_context, ContributionEvent, ContributionObjectSnapshot, ContributionObjectType,
+    ContributionOperation, MutationContext,
 };
 use writer_core::writing_stats::projection::project_contribution_history;
 
@@ -18,22 +20,27 @@ fn shared_instances_do_not_multiply_contributed_text() -> Result<(), Box<dyn std
     let original = api.create_starmap("Original", "", None)?.starmap_id;
     let second = api.create_starmap("Second", "", None)?.starmap_id;
     let third = api.create_starmap("Third", "", None)?.starmap_id;
-    let node = api.add_starmap_node(&original, StarMapNodeDto {
-        id: "n_contribution_fixture".to_string(),
-        asset_id: String::new(),
-        title: "甲乙".to_string(),
-        kind: StarMapNodeKindDto::Note,
-        payload: None,
-        content: Default::default(),
-        anchors: Vec::new(),
-        portal: None,
-        position: StarMapPointDto { x: 0.0, y: 0.0 },
-        style: Default::default(),
-        provenance: Default::default(),
-        created_at: 0,
-        updated_at: 0,
-        definition_revision: 0,
-    }, 0.0, 0.0)?;
+    let node = api.add_starmap_node(
+        &original,
+        StarMapNodeDto {
+            id: "n_contribution_fixture".to_string(),
+            asset_id: String::new(),
+            title: "甲乙".to_string(),
+            kind: StarMapNodeKindDto::Note,
+            payload: None,
+            content: Default::default(),
+            anchors: Vec::new(),
+            portal: None,
+            position: StarMapPointDto { x: 0.0, y: 0.0 },
+            style: Default::default(),
+            provenance: Default::default(),
+            created_at: 0,
+            updated_at: 0,
+            definition_revision: 0,
+        },
+        0.0,
+        0.0,
+    )?;
     let query = |actor: Option<&str>| {
         api.get_contribution_stats(START, END, None, actor, Some("starmap_node"), None)
     };
@@ -74,19 +81,24 @@ fn shared_instances_do_not_multiply_contributed_text() -> Result<(), Box<dyn std
         assert!(api.delete_starmap_node(map, id)?);
     }
     let cold = WriterCoreApi::new(temp.path(), &projects);
-    let readback = cold.get_contribution_stats(
-        START, END, None, None, Some("starmap_node"), None,
-    )?;
+    let readback =
+        cold.get_contribution_stats(START, END, None, None, Some("starmap_node"), None)?;
     assert_eq!(readback.total.deleted_objects, 3);
     assert_eq!(readback.total.deleted_chars, 0);
     assert_eq!(readback.retained_total_chars, 3);
     assert_eq!(
-        readback.actors.iter().find(|actor| actor.actor == "human")
+        readback
+            .actors
+            .iter()
+            .find(|actor| actor.actor == "human")
             .map(|actor| actor.retained_chars),
         Some(2)
     );
     assert_eq!(
-        readback.actors.iter().find(|actor| actor.actor == "ai")
+        readback
+            .actors
+            .iter()
+            .find(|actor| actor.actor == "ai")
             .map(|actor| actor.retained_chars),
         Some(1)
     );
@@ -97,14 +109,24 @@ fn shared_instances_do_not_multiply_contributed_text() -> Result<(), Box<dyn std
 fn old_reference_copy_and_removal_facts_do_not_invent_text_changes() {
     let context = MutationContext::mcp();
     let mut placed = ContributionEvent::new(
-        &context, "", ContributionObjectType::StarMapNode, "placement",
-        ContributionOperation::Link, Some("synthetic".to_string()), None,
+        &context,
+        "",
+        ContributionObjectType::StarMapNode,
+        "placement",
+        ContributionOperation::Link,
+        Some("synthetic".to_string()),
+        None,
         Some(ContributionObjectSnapshot::text("1", "Shared", "已有文字")),
     );
     let mut removed = ContributionEvent::new(
-        &context, "", ContributionObjectType::StarMapNode, "placement",
-        ContributionOperation::Delete, Some("synthetic".to_string()),
-        Some(ContributionObjectSnapshot::text("1", "Shared", "已有文字")), None,
+        &context,
+        "",
+        ContributionObjectType::StarMapNode,
+        "placement",
+        ContributionOperation::Delete,
+        Some("synthetic".to_string()),
+        Some(ContributionObjectSnapshot::text("1", "Shared", "已有文字")),
+        None,
     );
     // 模拟旧版实际落盘的数据；不能只修当前新事件而让历史统计继续失真。
     placed.inserted_chars = 4;
@@ -113,8 +135,13 @@ fn old_reference_copy_and_removal_facts_do_not_invent_text_changes() {
     removed.text_before = Some("已有文字".to_string());
 
     let mut copied = ContributionEvent::new(
-        &context, "", ContributionObjectType::StarMapNode, "copied",
-        ContributionOperation::Copy, Some("synthetic".to_string()), None,
+        &context,
+        "",
+        ContributionObjectType::StarMapNode,
+        "copied",
+        ContributionOperation::Copy,
+        Some("synthetic".to_string()),
+        None,
         Some(ContributionObjectSnapshot::text("1", "Shared", "已有文字")),
     );
     copied.inserted_chars = 4;
@@ -129,29 +156,35 @@ fn old_reference_copy_and_removal_facts_do_not_invent_text_changes() {
 }
 
 #[test]
-fn canvas_identifies_and_removes_an_instance_whose_definition_is_absent() -> Result<(), Box<dyn std::error::Error>> {
+fn canvas_identifies_and_removes_an_instance_whose_definition_is_absent(
+) -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let projects = temp.path().join("projects");
     std::fs::create_dir(&projects)?;
     let api = WriterCoreApi::new(temp.path(), &projects);
     let map = api.create_starmap("Synthetic canvas", "", None)?.starmap_id;
     let add = |id: &str, title: &str| {
-        api.add_starmap_node(&map, StarMapNodeDto {
-            id: id.to_string(),
-            asset_id: String::new(),
-            title: title.to_string(),
-            kind: StarMapNodeKindDto::Note,
-            payload: None,
-            content: Default::default(),
-            anchors: Vec::new(),
-            portal: None,
-            position: StarMapPointDto { x: 0.0, y: 0.0 },
-            style: Default::default(),
-            provenance: Default::default(),
-            created_at: 0,
-            updated_at: 0,
-            definition_revision: 0,
-        }, 0.0, 0.0)
+        api.add_starmap_node(
+            &map,
+            StarMapNodeDto {
+                id: id.to_string(),
+                asset_id: String::new(),
+                title: title.to_string(),
+                kind: StarMapNodeKindDto::Note,
+                payload: None,
+                content: Default::default(),
+                anchors: Vec::new(),
+                portal: None,
+                position: StarMapPointDto { x: 0.0, y: 0.0 },
+                style: Default::default(),
+                provenance: Default::default(),
+                created_at: 0,
+                updated_at: 0,
+                definition_revision: 0,
+            },
+            0.0,
+            0.0,
+        )
     };
     let broken = add("n_test_missing", "Fixture with missing definition")?;
     let intact = add("n_test_intact", "n_test_intact")?;
@@ -160,9 +193,16 @@ fn canvas_identifies_and_removes_an_instance_whose_definition_is_absent() -> Res
     let cold = WriterCoreApi::new(temp.path(), &projects);
     let (before, missing) = cold.get_starmap_canvas_graph(&map)?;
     assert_eq!(missing, [broken.id.clone()]);
-    let instance = before.nodes.iter().find(|node| node.id == broken.id).unwrap();
+    let instance = before
+        .nodes
+        .iter()
+        .find(|node| node.id == broken.id)
+        .unwrap();
     assert_eq!(instance.title, broken.asset_id);
-    assert!(load_node_definition(temp.path(), &broken.asset_id)?.is_none(), "read-only view must not fabricate a definition");
+    assert!(
+        load_node_definition(temp.path(), &broken.asset_id)?.is_none(),
+        "read-only view must not fabricate a definition"
+    );
     assert!(cold.delete_starmap_node_expected(&map, &broken.id, Some(instance.updated_at))?);
     let reopened = WriterCoreApi::new(temp.path(), &projects);
     let (after, missing) = reopened.get_starmap_canvas_graph(&map)?;

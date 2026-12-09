@@ -708,11 +708,7 @@ pub fn load_latest_checkpoint_at_or_before(
 /// 返回 `Ok(false)` 只表示“确实没有可用的历史事实”：索引为空，或索引存在但
 /// 没有任何可用快照/旧 JSONL 同位置记录。索引或快照读取失败必须返回错误，
 /// 写路径不得据此补写基线覆盖既有事实。
-pub fn has_starmap_checkpoints(
-    root: &Path,
-    device_id: &str,
-    starmap_id: &str,
-) -> Result<bool> {
+pub fn has_starmap_checkpoints(root: &Path, device_id: &str, starmap_id: &str) -> Result<bool> {
     let headers = load_checkpoint_index(root, device_id, starmap_id)?;
     if headers.is_empty() {
         return Ok(false);
@@ -730,9 +726,11 @@ pub fn has_starmap_checkpoints(
     // 补建基线。旧 JSONL 中的同位置事实仍算有效来源。
     let legacy = read_legacy_checkpoints(root, device_id, starmap_id)?;
     Ok(legacy.is_some_and(|checkpoints| {
-        checkpoints
-            .iter()
-            .any(|checkpoint| headers.iter().any(|header| header.position == checkpoint.position))
+        checkpoints.iter().any(|checkpoint| {
+            headers
+                .iter()
+                .any(|header| header.position == checkpoint.position)
+        })
     }))
 }
 

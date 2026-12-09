@@ -65,7 +65,11 @@ impl SearchSelection {
             Self::Scope(All) => None,
             Self::Scope(scope) => Some(std::slice::from_ref(scope)),
             Self::Starmaps => Some(&[
-                StarmapTitle, StarmapNode, StarmapEdgeLabel, StarmapLink, StarmapEmbed,
+                StarmapTitle,
+                StarmapNode,
+                StarmapEdgeLabel,
+                StarmapLink,
+                StarmapEmbed,
             ]),
             Self::Titles => Some(&[ProjectTitle, VolumeTitle, ChapterTitle, StarmapTitle]),
         }

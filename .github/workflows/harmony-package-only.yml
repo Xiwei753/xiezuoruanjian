@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Exact revision from the reviewed codex/audit-dec7 branch
+        description: Exact commit SHA already merged into main at dispatch time
         required: true
         type: string
       sign_package:
@@ -26,22 +26,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Checkout
+      - name: Checkout dispatch main revision
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ inputs.source_sha }}
+          ref: ${{ github.sha }}
 
-      - name: Check reviewed source revision
+      - name: Select reviewed source revision
         shell: bash
         env:
           EXPECTED_SOURCE: ${{ inputs.source_sha }}
+          MAIN_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
-          [[ "$EXPECTED_SOURCE" =~ ^[a-f0-9]{40}$ ]]
+          if ! [[ "$EXPECTED_SOURCE" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Supply the full commit SHA from main."
+            exit 1
+          fi
+          test "$(git rev-parse HEAD)" = "$MAIN_REVISION"
+          if [[ "$EXPECTED_SOURCE" != "$MAIN_REVISION" ]]; then
+            if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+              git fetch --no-tags --unshallow origin "$MAIN_REVISION"
+            fi
+            if ! git merge-base --is-ancestor "$EXPECTED_SOURCE" "$MAIN_REVISION"; then
+              echo "::error::The requested commit was not on main when this workflow was dispatched."
+              exit 1
+            fi
+            git checkout --detach "$EXPECTED_SOURCE"
+          fi
           test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
-          git fetch --no-tags --depth=64 origin refs/heads/codex/audit-dec7
-          git merge-base --is-ancestor "$EXPECTED_SOURCE" FETCH_HEAD
 
       - name: Validate artifact recipient and install age
         shell: bash

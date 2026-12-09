@@ -38,7 +38,10 @@ fn removed_tail_does_not_repeat_previous_page() {
     service.enqueue_update(update("c", SearchIndexAction::Delete));
 
     let next = service.search_page("fixture", SCOPE, 2, Some(&cursor), &context);
-    assert!(next.items.is_empty(), "no results now sort after the boundary");
+    assert!(
+        next.items.is_empty(),
+        "no results now sort after the boundary"
+    );
     assert!(next.next_cursor.is_none());
 }
 
@@ -132,7 +135,13 @@ fn paged_paths_use_parent_titles_and_fall_back_to_the_result_title() {
     for (id, scope, title, body, target) in [
         ("project", SearchScope::ProjectTitle, "作品", "", project),
         ("volume", SearchScope::VolumeTitle, "卷一", "", volume),
-        ("title", SearchScope::ChapterTitle, "章一", "", chapter.clone()),
+        (
+            "title",
+            SearchScope::ChapterTitle,
+            "章一",
+            "",
+            chapter.clone(),
+        ),
         ("a", SearchScope::ChapterBody, "正文旧标题", "命中", chapter),
         ("b", SearchScope::ChapterBody, "章二", "命中", other_chapter),
     ] {
@@ -334,14 +343,26 @@ fn chapter_paths_use_full_owner_identity_when_imported_ids_repeat() {
         };
         for (name, scope, title, body, target) in [
             (
-                "project", SearchScope::ProjectTitle, project_title, "", project_target,
+                "project",
+                SearchScope::ProjectTitle,
+                project_title,
+                "",
+                project_target,
             ),
             ("volume", SearchScope::VolumeTitle, volume_title, "", volume),
             (
-                "chapter", SearchScope::ChapterTitle, chapter_title, "", chapter.clone(),
+                "chapter",
+                SearchScope::ChapterTitle,
+                chapter_title,
+                "",
+                chapter.clone(),
             ),
             (
-                "body", SearchScope::ChapterBody, "正文缓存旧标题", "唯一关键字", chapter,
+                "body",
+                SearchScope::ChapterBody,
+                "正文缓存旧标题",
+                "唯一关键字",
+                chapter,
             ),
         ] {
             index.enqueue_update(SearchIndexUpdate {
@@ -363,9 +384,12 @@ fn chapter_paths_use_full_owner_identity_when_imported_ids_repeat() {
         &SearchContext::default(),
     );
     let paths: Vec<_> = page.items.iter().map(|hit| hit.path.as_str()).collect();
-    assert_eq!(paths, [
-        "甲作品 / 次卷 / 次章",
-        "甲作品 / 甲卷 / 甲章",
-        "乙作品 / 乙卷 / 乙章",
-    ]);
+    assert_eq!(
+        paths,
+        [
+            "甲作品 / 次卷 / 次章",
+            "甲作品 / 甲卷 / 甲章",
+            "乙作品 / 乙卷 / 乙章",
+        ]
+    );
 }

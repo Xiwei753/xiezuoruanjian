@@ -137,7 +137,10 @@ fn project_rebuild_retains_failed_sources_and_other_projects() {
         },
     );
     assert_eq!(service.search("retained failure", BODY, 10, None).len(), 1);
-    assert_eq!(service.search("unchanged other book", BODY, 10, None).len(), 1);
+    assert_eq!(
+        service.search("unchanged other book", BODY, 10, None).len(),
+        1
+    );
     assert_eq!(service.search("new body", BODY, 10, None).len(), 1);
     assert!(service.search("stale entry", BODY, 10, None).is_empty());
     assert!(service.search("old title", TITLE, 10, None).is_empty());

@@ -80,7 +80,9 @@ fn load_seq_state(sync_root: &Path) -> crate::error::Result<MutationSeqState> {
             )))
         }),
         // 从未分配过序号是正常状态；其它读错误必须上报，不能当成 0。
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(MutationSeqState::default()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(MutationSeqState::default())
+        }
         Err(error) => Err(crate::Error::Io(std::io::Error::other(format!(
             "[sync] mutation seq state unreadable at {}: {error}",
             path.display()
@@ -505,7 +507,10 @@ pub(crate) fn append_batch(
         }
         let mut record = record.clone();
         record.seq = 0;
-        prospective.insert(record.path.clone(), LatestMutationFact::from_record(&record));
+        prospective.insert(
+            record.path.clone(),
+            LatestMutationFact::from_record(&record),
+        );
         fresh.push(record);
     }
     if fresh.is_empty() {
@@ -690,9 +695,9 @@ pub(crate) fn pending_records(
     // 读取路径悄悄重写账本、也避免拿空索引当作"没有待同步事实"（复审 #3）。
     let ledger = latest_ledger(sync_root)?;
     let state = match app_group {
-        Some(group) => crate::sync::SyncService::load_sync_state_read_only_for_group(
-            sync_root, group, None,
-        )?,
+        Some(group) => {
+            crate::sync::SyncService::load_sync_state_read_only_for_group(sync_root, group, None)?
+        }
         None => crate::sync::SyncService::load_sync_state_read_only(sync_root, None)?,
     };
     pending_records_in(&ledger, &state.confirmed_mutation_seq, scope, app_group)

@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 env:
-  CARGO_NDK_VERSION: "4.1.2"
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
 
 jobs:
   static-checks:
@@ -18,12 +19,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
+        id: source
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
+        id: rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          components: rustfmt, clippy
 
       - name: Cache cargo registry
         uses: actions/cache@v4
@@ -41,17 +44,119 @@ jobs:
           shared-key: static-analysis
           cache-on-failure: true
 
-      - name: Configure UTF-8 environment
-        run: |
-          echo "PYTHONUTF8=1" >> "$GITHUB_ENV"
-          echo "PYTHONIOENCODING=utf-8" >> "$GITHUB_ENV"
-
       # === Rust quality checks ===
       - name: Rust fmt 检查（格式或命名）
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo fmt --all --check
 
       - name: Rust all-features Clippy（代码复杂度 / Rust 安全与类型问题）
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo clippy --package writer_core --all-targets --all-features -- -D warnings
+
+      # === Source structure gate ===
+      - name: 源码结构自测
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/test_check_source_structure.py
+
+      - name: 源码结构门禁（文件/类过大 / 代码复杂度）
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/check_source_structure.py
+
+      # === Security / i18n / docs / token checks (preserved) ===
+      - name: Check no binary artifacts in tracked files
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: bash tools/check_no_binary_artifacts.sh
+
+      - name: Test documentation link checker
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/test_check_doc_links.py
+
+      - name: Check documentation links
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/check_doc_links.py
+
+      - name: Test Rust safety pattern checker
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/test_check_rust_safety_patterns.py
+
+      - name: Run Rust safety pattern scan on repository
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/check_rust_safety_patterns.py .
+
+      - name: Security audit Rust dependencies
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: |
+          if ! command -v cargo-audit &> /dev/null; then
+            cargo install cargo-audit --locked
+          fi
+          cargo audit
+
+      - name: Test the Qt required bindings checker
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/test_check_qml_required.py
+
+      - name: Set up Qt 6 QML analysis tools
+        id: qml_tools
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: bash tools/setup_qml_check_tools.sh "$RUNNER_TEMP/sujian-qml" >> "$GITHUB_ENV"
+
+      - name: Check UI tokens
+        if: ${{ !cancelled() && steps.qml_tools.outcome == 'success' }}
+        run: bash scripts/check_ui_tokens.sh
+
+      - name: Check QML DesignTokens (dt) passing
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/check_qml_dt.py
+
+      - name: Check starmap nested coords guard tests
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/test_check_starmap_nested_coords.py
+
+      - name: Check starmap nested coords guard
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/check_starmap_nested_coords.py
+
+      - name: Check i18n completeness
+        if: ${{ !cancelled() && steps.qml_tools.outcome == 'success' }}
+        run: python3 tools/check_i18n.py
+
+      - name: Run i18n check script tests
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/test_check_i18n.py
+
+      - name: Check HarmonyOS native bridge consistency
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/check_harmony_native_bridge.py
+
+      # Issue #1072：迁到 CXX-Qt 的 QObject 有两类只在运行期/链接期才暴露的坑
+      # （漏 #[qinvokable]、漏登记 CxxQtBuilder::files），先用静态守卫拦住。
+      - name: Test Qt CXX-Qt surface guard
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/test_check_qt_cxxqt_surface.py
+
+      - name: Check Qt CXX-Qt migration surface
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 tools/check_qt_cxxqt_surface.py
+
+  android-quality:
+    name: Android Quality Checks
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_NDK_VERSION: "4.1.2"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-static-analysis
+          cache-on-failure: true
 
       # === Android quality checks ===
       - name: Setup Java 17
@@ -109,13 +214,6 @@ jobs:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_ROOT }}
         run: ./gradlew lintNoAiDebug
 
-      # === Source structure gate ===
-      - name: 源码结构自测
-        run: python3 tools/test_check_source_structure.py
-
-      - name: 源码结构门禁（文件/类过大 / 代码复杂度）
-        run: python3 tools/check_source_structure.py
-
       # === Android architecture gate (plain source scan, #597 六/七) ===
       # 架构规则是普通源码扫描，不再伪装成 Android 单元测试。
       # NDK/cargo-ndk 仅因 lintNoAiDebug 传递依赖 buildNoAiDebugWriterNative 而安装，
@@ -126,57 +224,8 @@ jobs:
       - name: Android architecture check
         run: python3 tools/check_android_architecture.py
 
-      # === Security / i18n / docs / token checks (preserved) ===
-      - name: Check no binary artifacts in tracked files
-        run: bash tools/check_no_binary_artifacts.sh
-
-      - name: Check documentation links
-        run: python3 tools/check_doc_links.py
-
-      - name: Test Rust safety pattern checker
-        run: python3 tools/test_check_rust_safety_patterns.py
-
-      - name: Run Rust safety pattern scan on repository
-        run: python3 tools/check_rust_safety_patterns.py .
-
-      - name: Security audit Rust dependencies
-        run: |
-          if ! command -v cargo-audit &> /dev/null; then
-            cargo install cargo-audit --locked
-          fi
-          cargo audit
-
-      - name: Check UI tokens
-        run: bash scripts/check_ui_tokens.sh
-
-      - name: Check QML DesignTokens (dt) passing
-        run: python3 tools/check_qml_dt.py
-
-      - name: Check starmap nested coords guard tests
-        run: python3 tools/test_check_starmap_nested_coords.py
-
-      - name: Check starmap nested coords guard
-        run: python3 tools/check_starmap_nested_coords.py
-
       - name: Check Android i18n (no Chinese in Kotlin)
         run: python3 tools/check_android_i18n.py
-
-      - name: Check i18n completeness
-        run: python3 tools/check_i18n.py
-
-      - name: Run i18n check script tests
-        run: python3 tools/test_check_i18n.py
-
-      - name: Check HarmonyOS native bridge consistency
-        run: python3 tools/check_harmony_native_bridge.py
-
-      # Issue #1072：迁到 CXX-Qt 的 QObject 有两类只在运行期/链接期才暴露的坑
-      # （漏 #[qinvokable]、漏登记 CxxQtBuilder::files），先用静态守卫拦住。
-      - name: Test Qt CXX-Qt surface guard
-        run: python3 tools/test_check_qt_cxxqt_surface.py
-
-      - name: Check Qt CXX-Qt migration surface
-        run: python3 tools/check_qt_cxxqt_surface.py
 
       - name: Android workflow contract tests
         run: python3 tools/test_android_workflow_contracts.py

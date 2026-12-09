@@ -20,14 +20,14 @@ mod sync_operations;
 
 use self::sync_operations::{AutoSyncTrigger, SyncUiNotifier as _, SyncUiRef};
 
-use core::pin::Pin;
-use cxx_qt::CxxQtType;
 use super::*;
 use crate::backend::AppRef;
 use crate::backend::DomainSnapshot;
 use crate::sync_bridge::{
     determine_diagnostics_status, mask_sync_error, sync_error_category_from_code, SyncTaskOutcome,
 };
+use core::pin::Pin;
+use cxx_qt::CxxQtType;
 use writer_core::api::sync_api::{SyncProfileReadError, SyncRunProfile};
 
 pub(crate) struct SyncProfileDraft {
@@ -152,7 +152,11 @@ pub mod qobject {
         #[qinvokable]
         fn record_manual_sync_request(self: Pin<&mut SyncBackend>, source: QString) -> QString;
         #[qinvokable]
-        fn perform_sync(self: Pin<&mut SyncBackend>, source: QString, request_id: QString) -> QString;
+        fn perform_sync(
+            self: Pin<&mut SyncBackend>,
+            source: QString,
+            request_id: QString,
+        ) -> QString;
         #[qinvokable]
         fn auto_sync_due(self: Pin<&mut SyncBackend>, trigger: QString) -> bool;
         #[qinvokable]
@@ -168,17 +172,41 @@ pub mod qobject {
         #[qinvokable]
         fn copy_text_to_clipboard(self: Pin<&mut SyncBackend>, text: QString) -> QString;
         #[qinvokable]
-        fn list_sync_conflicts(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString) -> QString;
+        fn list_sync_conflicts(
+            self: Pin<&mut SyncBackend>,
+            target_kind: QString,
+            project_id: QString,
+        ) -> QString;
         #[qinvokable]
         fn list_all_sync_conflicts(self: Pin<&mut SyncBackend>) -> QString;
         #[qinvokable]
-        fn load_sync_conflict_preview(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString, path: QString) -> QString;
+        fn load_sync_conflict_preview(
+            self: Pin<&mut SyncBackend>,
+            target_kind: QString,
+            project_id: QString,
+            path: QString,
+        ) -> QString;
         #[qinvokable]
-        fn resolve_conflict_keep_local(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString, path: QString) -> QString;
+        fn resolve_conflict_keep_local(
+            self: Pin<&mut SyncBackend>,
+            target_kind: QString,
+            project_id: QString,
+            path: QString,
+        ) -> QString;
         #[qinvokable]
-        fn resolve_conflict_take_remote(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString, path: QString) -> QString;
+        fn resolve_conflict_take_remote(
+            self: Pin<&mut SyncBackend>,
+            target_kind: QString,
+            project_id: QString,
+            path: QString,
+        ) -> QString;
         #[qinvokable]
-        fn resolve_conflict_mark_merged(self: Pin<&mut SyncBackend>, target_kind: QString, project_id: QString, path: QString) -> QString;
+        fn resolve_conflict_mark_merged(
+            self: Pin<&mut SyncBackend>,
+            target_kind: QString,
+            project_id: QString,
+            path: QString,
+        ) -> QString;
     }
 
     impl cxx_qt::Threading for SyncBackend {}
@@ -241,17 +269,18 @@ impl SyncBackendRust {
         // StatusOnly 只表示 outcome 已成功进入 AppBackend 并完成处理、但无工作区内容变化，
         // 不能拿来表示基础设施失败。这与 main 原行为一致（仅 is_ok() 才发信号），
         // 避免把"handle_sync_outcome 根本没执行 / DomainSnapshot 没刷新"伪装成同步完成。
-        let effect = match self.with_app_mut(|app| app.handle_sync_outcome(outcome, self.sync_ui.clone())) {
-            Ok(effect) => effect,
-            Err(_) => {
-                crate::backend::app_backend::debug_error_static(
-                    "sync_backend",
-                    "BORROW_CONFLICT",
-                    "sync outcome skipped due to AppBackend borrow conflict",
-                );
-                return;
-            }
-        };
+        let effect =
+            match self.with_app_mut(|app| app.handle_sync_outcome(outcome, self.sync_ui.clone())) {
+                Ok(effect) => effect,
+                Err(_) => {
+                    crate::backend::app_backend::debug_error_static(
+                        "sync_backend",
+                        "BORROW_CONFLICT",
+                        "sync outcome skipped due to AppBackend borrow conflict",
+                    );
+                    return;
+                }
+            };
         // Issue #948 第 3 点：完成时只发通知，QML 的 getter（sync_operation_state /
         // last_sync_report / last_full_sync_state）重新直读 Core。运行终态与持久历史
         // 只有一个状态源，不在 Qt 侧另存一套同步历史。
@@ -298,7 +327,9 @@ impl SyncBackendRust {
         // 只有"明确读到没有报告"才算缺口；读取失败（借用冲突 / IO 错误）属于
         // 基础设施问题，不在这里误报成报告缺失。
         let report_missing = matches!(
-            self.with_app(|app| app.core_api().map(|api| api.load_full_sync_report_for_latest_state())),
+            self.with_app(|app| app
+                .core_api()
+                .map(|api| api.load_full_sync_report_for_latest_state())),
             Ok(Some(Ok(None)))
         );
         if !report_missing {
@@ -383,9 +414,10 @@ impl SyncBackendRust {
             .unwrap_or_default();
 
         let report_failures = self
-            .with_app(|app| app.core_api().and_then(|api| {
-                api.load_full_sync_report_for_latest_state().ok().flatten()
-            }))
+            .with_app(|app| {
+                app.core_api()
+                    .and_then(|api| api.load_full_sync_report_for_latest_state().ok().flatten())
+            })
             .ok()
             .flatten()
             .map(|report| {
@@ -578,8 +610,9 @@ impl SyncBackendRust {
             "perform_sync_request_received",
             &format!("request_id={}, source={}", request_id, source),
         );
-        let result =
-            self.with_app_mut(|app| app.perform_sync_for_request(self.sync_ui.clone(), &source, &request_id));
+        let result = self.with_app_mut(|app| {
+            app.perform_sync_for_request(self.sync_ui.clone(), &source, &request_id)
+        });
         match result {
             Ok((operation_id, started, queued, status)) => {
                 crate::backend::app_backend::debug_log_static(
@@ -1097,10 +1130,7 @@ impl AppBackend {
     }
 
     // AppBackend::perform_sync_diagnostics
-    pub(crate) fn perform_sync_diagnostics(
-        &mut self,
-        sync_ui: Option<SyncUiRef>,
-    ) -> QString {
+    pub(crate) fn perform_sync_diagnostics(&mut self, sync_ui: Option<SyncUiRef>) -> QString {
         self.debug_log("sync", "perform_sync_diagnostics_start", "");
         let data_root = self.current_data_root.clone();
         let projects_root = self.current_projects_root.clone();
@@ -1377,7 +1407,11 @@ impl AppBackend {
                 self.current_sync_branch = "main".to_string();
                 self.current_sync_interval = 300;
                 self.current_sync_status = "error".to_string();
-                self.report_sync_profile_result("load_config", key, Some(profile_error_text(&error)));
+                self.report_sync_profile_result(
+                    "load_config",
+                    key,
+                    Some(profile_error_text(&error)),
+                );
                 false
             }
         }
@@ -1391,16 +1425,27 @@ impl AppBackend {
         use writer_core::api::types::{ProviderConfigDto, ProviderSecretsDto};
         self.current_sync_requires_token = config.requires_access_token();
         let (url, branch, username) = match config.provider_config {
-            Some(ProviderConfigDto::GitHub { remote_url, branch, username, .. })
-            | Some(ProviderConfigDto::GitHttps { remote_url, branch, username }) => {
-                (remote_url, branch, username)
-            }
+            Some(ProviderConfigDto::GitHub {
+                remote_url,
+                branch,
+                username,
+                ..
+            })
+            | Some(ProviderConfigDto::GitHttps {
+                remote_url,
+                branch,
+                username,
+            }) => (remote_url, branch, username),
             None => (String::new(), String::new(), String::new()),
         };
         self.current_sync_enabled = config.enabled;
         self.current_sync_backend_type = config.active_provider;
         self.current_sync_remote_url = url;
-        self.current_sync_branch = if branch.is_empty() { "main".to_string() } else { branch };
+        self.current_sync_branch = if branch.is_empty() {
+            "main".to_string()
+        } else {
+            branch
+        };
         self.current_sync_username = username;
         self.current_sync_auto_sync = config.auto_sync;
         self.current_sync_interval = config.sync_interval_seconds;
@@ -1467,7 +1512,11 @@ impl AppBackend {
                     }
                     provider => {
                         config.active_provider = "git_https".to_string();
-                        *provider = Some(ProviderConfigDto::GitHttps { remote_url, branch, username });
+                        *provider = Some(ProviderConfigDto::GitHttps {
+                            remote_url,
+                            branch,
+                            username,
+                        });
                     }
                 }
             },
@@ -1477,15 +1526,27 @@ impl AppBackend {
         match result {
             Ok((config, secrets)) => {
                 self.apply_sync_profile(config, secrets);
-                self.report_sync_profile_result("save_config", "sync.result.save_config_success", None);
+                self.report_sync_profile_result(
+                    "save_config",
+                    "sync.result.save_config_success",
+                    None,
+                );
                 true
             }
             Err(error) => {
                 let (key, detail) = match error {
-                    LoadConfig(error) => ("error.load_sync_config_failed", profile_error_text(&error)),
-                    LoadSecrets(error) => ("error.load_sync_secrets_failed", profile_error_text(&error)),
-                    SaveConfig(error) => ("error.save_sync_config_failed", profile_error_text(&error)),
-                    SaveSecrets(error) => ("error.save_sync_secrets_failed", profile_error_text(&error)),
+                    LoadConfig(error) => {
+                        ("error.load_sync_config_failed", profile_error_text(&error))
+                    }
+                    LoadSecrets(error) => {
+                        ("error.load_sync_secrets_failed", profile_error_text(&error))
+                    }
+                    SaveConfig(error) => {
+                        ("error.save_sync_config_failed", profile_error_text(&error))
+                    }
+                    SaveSecrets(error) => {
+                        ("error.save_sync_secrets_failed", profile_error_text(&error))
+                    }
                     CredentialRequiredForNewOrigin => {
                         self.report_sync_profile_result(
                             "save_config",
@@ -1494,9 +1555,16 @@ impl AppBackend {
                         );
                         return false;
                     }
-                    RestoreSecretsAfterConfigError { config_error, restore_error } => (
+                    RestoreSecretsAfterConfigError {
+                        config_error,
+                        restore_error,
+                    } => (
                         "error.restore_sync_secrets_failed",
-                        format!("{}; {}", profile_error_text(&config_error), profile_error_text(&restore_error)),
+                        format!(
+                            "{}; {}",
+                            profile_error_text(&config_error),
+                            profile_error_text(&restore_error)
+                        ),
                     ),
                 };
                 self.report_sync_profile_result("save_config", key, Some(detail));
@@ -1613,7 +1681,6 @@ mod sync_conflict_fingerprint_tests {
     }
 }
 
-
 impl qobject::SyncBackend {
     /// 把业务层记账的 pending 信号一次性发出去。
     fn flush_pending(mut self: Pin<&mut Self>) {
@@ -1729,7 +1796,9 @@ impl qobject::SyncBackend {
 
     fn set_sync_status(mut self: Pin<&mut Self>, value: qobject::QString) {
         let value: String = value.into();
-        self.as_mut().rust_mut().set_sync_status(QString::from(value.as_str()));
+        self.as_mut()
+            .rust_mut()
+            .set_sync_status(QString::from(value.as_str()));
         self.as_mut().flush_pending();
     }
 
@@ -1762,24 +1831,45 @@ impl qobject::SyncBackend {
         result
     }
 
-    fn record_manual_sync_request(mut self: Pin<&mut Self>, source: qobject::QString) -> qobject::QString {
+    fn record_manual_sync_request(
+        mut self: Pin<&mut Self>,
+        source: qobject::QString,
+    ) -> qobject::QString {
         let source: String = source.into();
-        let text: String = self.as_mut().rust_mut().record_manual_sync_request(QString::from(source.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .record_manual_sync_request(QString::from(source.as_str()))
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
 
-    fn perform_sync(mut self: Pin<&mut Self>, source: qobject::QString, request_id: qobject::QString) -> qobject::QString {
+    fn perform_sync(
+        mut self: Pin<&mut Self>,
+        source: qobject::QString,
+        request_id: qobject::QString,
+    ) -> qobject::QString {
         let source: String = source.into();
         let request_id: String = request_id.into();
-        let text: String = self.as_mut().rust_mut().perform_sync(QString::from(source.as_str()), QString::from(request_id.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .perform_sync(
+                QString::from(source.as_str()),
+                QString::from(request_id.as_str()),
+            )
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
 
     fn auto_sync_due(mut self: Pin<&mut Self>, trigger: qobject::QString) -> bool {
         let trigger: String = trigger.into();
-        let result = self.as_mut().rust_mut().auto_sync_due(QString::from(trigger.as_str()));
+        let result = self
+            .as_mut()
+            .rust_mut()
+            .auto_sync_due(QString::from(trigger.as_str()));
         self.as_mut().flush_pending();
         result
     }
@@ -1791,7 +1881,11 @@ impl qobject::SyncBackend {
 
     fn start_auto_sync(mut self: Pin<&mut Self>, trigger: qobject::QString) -> qobject::QString {
         let trigger: String = trigger.into();
-        let text: String = self.as_mut().rust_mut().start_auto_sync(QString::from(trigger.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .start_auto_sync(QString::from(trigger.as_str()))
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
@@ -1813,17 +1907,35 @@ impl qobject::SyncBackend {
         self.as_mut().flush_pending();
     }
 
-    fn copy_text_to_clipboard(mut self: Pin<&mut Self>, text: qobject::QString) -> qobject::QString {
+    fn copy_text_to_clipboard(
+        mut self: Pin<&mut Self>,
+        text: qobject::QString,
+    ) -> qobject::QString {
         let text: String = text.into();
-        let text: String = self.as_mut().rust_mut().copy_text_to_clipboard(QString::from(text.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .copy_text_to_clipboard(QString::from(text.as_str()))
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
 
-    fn list_sync_conflicts(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString) -> qobject::QString {
+    fn list_sync_conflicts(
+        mut self: Pin<&mut Self>,
+        target_kind: qobject::QString,
+        project_id: qobject::QString,
+    ) -> qobject::QString {
         let target_kind: String = target_kind.into();
         let project_id: String = project_id.into();
-        let text: String = self.as_mut().rust_mut().list_sync_conflicts(QString::from(target_kind.as_str()), QString::from(project_id.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .list_sync_conflicts(
+                QString::from(target_kind.as_str()),
+                QString::from(project_id.as_str()),
+            )
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
@@ -1834,42 +1946,93 @@ impl qobject::SyncBackend {
         text.into()
     }
 
-    fn load_sync_conflict_preview(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString, path: qobject::QString) -> qobject::QString {
+    fn load_sync_conflict_preview(
+        mut self: Pin<&mut Self>,
+        target_kind: qobject::QString,
+        project_id: qobject::QString,
+        path: qobject::QString,
+    ) -> qobject::QString {
         let target_kind: String = target_kind.into();
         let project_id: String = project_id.into();
         let path: String = path.into();
-        let text: String = self.as_mut().rust_mut().load_sync_conflict_preview(QString::from(target_kind.as_str()), QString::from(project_id.as_str()), QString::from(path.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .load_sync_conflict_preview(
+                QString::from(target_kind.as_str()),
+                QString::from(project_id.as_str()),
+                QString::from(path.as_str()),
+            )
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
 
-    fn resolve_conflict_keep_local(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString, path: qobject::QString) -> qobject::QString {
+    fn resolve_conflict_keep_local(
+        mut self: Pin<&mut Self>,
+        target_kind: qobject::QString,
+        project_id: qobject::QString,
+        path: qobject::QString,
+    ) -> qobject::QString {
         let target_kind: String = target_kind.into();
         let project_id: String = project_id.into();
         let path: String = path.into();
-        let text: String = self.as_mut().rust_mut().resolve_conflict_keep_local(QString::from(target_kind.as_str()), QString::from(project_id.as_str()), QString::from(path.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .resolve_conflict_keep_local(
+                QString::from(target_kind.as_str()),
+                QString::from(project_id.as_str()),
+                QString::from(path.as_str()),
+            )
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
 
-    fn resolve_conflict_take_remote(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString, path: qobject::QString) -> qobject::QString {
+    fn resolve_conflict_take_remote(
+        mut self: Pin<&mut Self>,
+        target_kind: qobject::QString,
+        project_id: qobject::QString,
+        path: qobject::QString,
+    ) -> qobject::QString {
         let target_kind: String = target_kind.into();
         let project_id: String = project_id.into();
         let path: String = path.into();
-        let text: String = self.as_mut().rust_mut().resolve_conflict_take_remote(QString::from(target_kind.as_str()), QString::from(project_id.as_str()), QString::from(path.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .resolve_conflict_take_remote(
+                QString::from(target_kind.as_str()),
+                QString::from(project_id.as_str()),
+                QString::from(path.as_str()),
+            )
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
 
-    fn resolve_conflict_mark_merged(mut self: Pin<&mut Self>, target_kind: qobject::QString, project_id: qobject::QString, path: qobject::QString) -> qobject::QString {
+    fn resolve_conflict_mark_merged(
+        mut self: Pin<&mut Self>,
+        target_kind: qobject::QString,
+        project_id: qobject::QString,
+        path: qobject::QString,
+    ) -> qobject::QString {
         let target_kind: String = target_kind.into();
         let project_id: String = project_id.into();
         let path: String = path.into();
-        let text: String = self.as_mut().rust_mut().resolve_conflict_mark_merged(QString::from(target_kind.as_str()), QString::from(project_id.as_str()), QString::from(path.as_str())).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .resolve_conflict_mark_merged(
+                QString::from(target_kind.as_str()),
+                QString::from(project_id.as_str()),
+                QString::from(path.as_str()),
+            )
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
-
 }
 
 /// Qt 侧同步回投口：把后台结果排队回主线程。
@@ -1917,8 +2080,7 @@ pub(crate) fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::SyncBackend> {
         let mut pin = backend.pin_mut();
         let thread = cxx_qt::Threading::qt_thread(&*pin);
         pin.as_mut().rust_mut().app = app;
-        pin.as_mut().rust_mut().sync_ui =
-            Some(std::sync::Arc::new(QtSyncUiNotifier { thread }));
+        pin.as_mut().rust_mut().sync_ui = Some(std::sync::Arc::new(QtSyncUiNotifier { thread }));
     }
     backend
 }

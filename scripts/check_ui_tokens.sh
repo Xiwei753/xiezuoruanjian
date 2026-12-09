@@ -233,80 +233,26 @@ fi
 echo "9. Checking QML required property binding via qmllint..."
 QML_DIR="$REPO_ROOT/apps/Linux_qt/qml"
 
-# qmllint 通常不在 PATH（Fedora 装在 /usr/lib64/qt6/bin），按候选路径找；
-# 也允许用 QMLLINT 环境变量显式指定。
-find_qmllint() {
-    local candidate
-    for candidate in \
-        "${QMLLINT:-}" \
-        qmllint \
-        qmllint-qt6 \
-        qmllint6 \
-        /usr/lib64/qt6/bin/qmllint \
-        /usr/lib/qt6/bin/qmllint \
-        /run/host/usr/lib64/qt6/bin/qmllint \
-        /run/host/usr/bin/qmllint-qt6 \
-        /app/usr/lib64/qt6/bin/qmllint; do
-        if [[ -n "$candidate" ]] && command -v "$candidate" >/dev/null 2>&1; then
-            command -v "$candidate"
-            return 0
-        fi
-    done
-    return 1
-}
-
-QMLLINT_BIN="$(find_qmllint || true)"
-
-# 先取完整 help 再匹配：`| grep -q` 在 pipefail 下会被 SIGPIPE 打成假失败。
-QMLLINT_HELP=""
-if [[ -n "$QMLLINT_BIN" ]]; then
-    QMLLINT_HELP="$("$QMLLINT_BIN" --help 2>&1 || true)"
+if ! python3 "$REPO_ROOT/tools/check_qml_required.py" "$QML_DIR"; then
+    ERRORS=$((ERRORS + 1))
 fi
 
-if [[ -z "$QMLLINT_BIN" ]]; then
-    echo "   FAIL: qmllint not found — 无法验证 QML required property 是否绑定。"
-    echo "         安装 Qt6 declarative 开发工具（如 dnf install qt6-qtdeclarative-devel），"
-    echo "         或用 QMLLINT=/path/to/qmllint 指定。"
-    ERRORS=$((ERRORS + 1))
-elif ! grep -q -- '--required' <<< "$QMLLINT_HELP"; then
-    echo "   FAIL: $QMLLINT_BIN 不支持 --required（需要 Qt 6.5 及以上）。"
-    ERRORS=$((ERRORS + 1))
-else
-    mapfile -t QML_FILES < <(find "$QML_DIR" -type f -name '*.qml' -print | sort)
-    QMLLINT_OUT="$(mktemp)"
-    # --ignore-settings：忽略本地 .qmllint.ini，门禁结果只由命令行选项决定。
-    # --required=error：required 属性未绑定按 error 计，qmllint 返回非零。
-    if "$QMLLINT_BIN" \
-        --ignore-settings \
-        --required=error \
-        -I "$QML_DIR" \
-        "${QML_FILES[@]}" > "$QMLLINT_OUT" 2>&1; then
-        echo "   PASS (${#QML_FILES[@]} 个 QML 文件)"
-    else
-        echo "   FAIL: qmllint 报出 QML 错误："
-        grep -E '^Error' "$QMLLINT_OUT" || sed -n '1,40p' "$QMLLINT_OUT"
-        ERRORS=$((ERRORS + 1))
-    fi
-    rm -f "$QMLLINT_OUT"
-fi
-
-# --- Check 10: QML bare Text usage (should use AppText) ---
-echo "10. Checking QML bare Text usage (should use AppText with dt)..."
+# --- Check 10: standard UI uses themed Label; raw Text is deliberate in the graph renderer ---
+echo "10. Checking QML text widgets use Controls Label or a documented graph primitive..."
 QML_BARE_TEXT_ISSUES=""
-while IFS= read -r line; do
-    FILE=$(echo "$line" | cut -d: -f1)
-    LINENUM=$(echo "$line" | cut -d: -f2)
-    # Skip AppText.qml itself (it IS the Text wrapper)
-    if [[ "$FILE" == *"AppText.qml" ]]; then continue; fi
-    # Skip contentItem: AppText (Button contentItem patterns) — AppText is already used
-    if [[ "$line" == *"AppText {"* ]]; then continue; fi
-    # Skip if inside a Button/MenuItem contentItem (inline AppText usage)
-    if [[ "$line" == *"contentItem:"* ]]; then continue; fi
-    QML_BARE_TEXT_ISSUES="${QML_BARE_TEXT_ISSUES}  $line"$'\n'
-done < <(cd "$REPO_ROOT" && grep -rn 'Text {' apps/Linux_qt/qml/ 2>/dev/null | grep -v 'AppText {' | grep -v 'AppTextField {' | grep -v 'TextArea {' | grep -v 'TextField {' | grep -v 'TextInput {' || true)
+while IFS=: read -r file line content; do
+    # The star map needs native Text metrics for its painted layer and hidden probe.
+    # Require an annotation at the exact declaration; ordinary UI cannot opt out.
+    if [[ "$file" == */StarMapActiveScene.qml || "$file" == */StarMapNodeMeasurer.qml ]]; then
+        if (( line > 1 )) && sed -n "$((line - 1))p" "$REPO_ROOT/$file" | grep -q '// Native graph text:'; then
+            continue
+        fi
+    fi
+    QML_BARE_TEXT_ISSUES="${QML_BARE_TEXT_ISSUES}  $file:$line:$content"$'\n'
+done < <(cd "$REPO_ROOT" && grep -rnE '(^|[[:space:]:;{])Text[[:space:]]*\{' apps/Linux_qt/qml/ || true)
 
 if [[ -n "$QML_BARE_TEXT_ISSUES" ]]; then
-    echo "   FAIL: Found bare Text usage in QML (use AppText with dt instead):"
+    echo "   FAIL: Found bare Text in ordinary UI (use Qt Quick Controls Label):"
     echo "$QML_BARE_TEXT_ISSUES"
     ERRORS=$((ERRORS + 1))
 else

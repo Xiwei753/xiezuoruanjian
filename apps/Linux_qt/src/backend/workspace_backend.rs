@@ -25,7 +25,6 @@ use super::*;
 use crate::backend::AppRef;
 use crate::backend::DomainSnapshot;
 
-
 fn backend_link_broken_json() -> QString {
     QString::from(crate::backend::json_utils::borrow_conflict_error_json())
 }
@@ -348,7 +347,9 @@ impl WorkspaceBackendRust {
             "chapterId": state.chapter_id.unwrap_or_default(),
             "starmapId": state.starmap_id.unwrap_or_default(),
         });
-        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
+        serde_json::to_string(&json)
+            .unwrap_or_else(|_| "{}".to_string())
+            .into()
     }
     fn clear_last_navigation_state(&mut self) {
         let _ = writer_core::app_config::clear_last_navigation_state();
@@ -372,7 +373,9 @@ impl WorkspaceBackendRust {
                 Ok(()) => serde_json::json!({ "success": true }),
                 Err(message) => serde_json::json!({ "success": false, "rawError": message }),
             };
-        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
+        serde_json::to_string(&json)
+            .unwrap_or_else(|_| "{}".to_string())
+            .into()
     }
 
     /// 读取作品最后章节；`found` 区分“没有记录”和“记录为空”。
@@ -392,7 +395,9 @@ impl WorkspaceBackendRust {
                 "chapterId": "",
             }),
         };
-        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
+        serde_json::to_string(&json)
+            .unwrap_or_else(|_| "{}".to_string())
+            .into()
     }
 
     /// 保存章节光标/滚动位置。Qt 数值是 double/int，先收敛到合法范围，
@@ -421,7 +426,9 @@ impl WorkspaceBackendRust {
             Ok(()) => serde_json::json!({ "success": true }),
             Err(message) => serde_json::json!({ "success": false, "rawError": message }),
         };
-        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
+        serde_json::to_string(&json)
+            .unwrap_or_else(|_| "{}".to_string())
+            .into()
     }
 
     /// 读取章节阅读视口；`found` 为 false 时 QML 回落到顶部。
@@ -444,7 +451,9 @@ impl WorkspaceBackendRust {
                 "scrollY": 0.0,
             }),
         };
-        serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()).into()
+        serde_json::to_string(&json)
+            .unwrap_or_else(|_| "{}".to_string())
+            .into()
     }
 }
 
@@ -569,8 +578,14 @@ impl AppBackend {
             }
         };
 
-        if let Err(error) = api.register_proof_device_system_name(&crate::app_main_cpp::machine_host_name()) {
-            self.debug_warn("workspace", "register_proof_device_system_name_failed", &error.to_string());
+        if let Err(error) =
+            api.register_proof_device_system_name(&crate::app_main_cpp::machine_host_name())
+        {
+            self.debug_warn(
+                "workspace",
+                "register_proof_device_system_name_failed",
+                &error.to_string(),
+            );
         }
 
         // bootstrap 成功后再设置 current_data_root/current_projects_root
@@ -893,16 +908,30 @@ impl qobject::WorkspaceBackend {
         text.into()
     }
 
-    fn create_workspace_with_path(mut self: Pin<&mut Self>, path: qobject::QString) -> qobject::QString {
+    fn create_workspace_with_path(
+        mut self: Pin<&mut Self>,
+        path: qobject::QString,
+    ) -> qobject::QString {
         let path: qmetaobject::QString = String::from(&path).into();
-        let text: String = self.as_mut().rust_mut().create_workspace_with_path(path).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .create_workspace_with_path(path)
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
 
-    fn open_workspace_with_path(mut self: Pin<&mut Self>, path: qobject::QString) -> qobject::QString {
+    fn open_workspace_with_path(
+        mut self: Pin<&mut Self>,
+        path: qobject::QString,
+    ) -> qobject::QString {
         let path: qmetaobject::QString = String::from(&path).into();
-        let text: String = self.as_mut().rust_mut().open_workspace_with_path(path).into();
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .open_workspace_with_path(path)
+            .into();
         self.as_mut().flush_pending();
         text.into()
     }
@@ -986,9 +1015,10 @@ impl qobject::WorkspaceBackend {
         project_id: qobject::QString,
         goal: i32,
     ) -> bool {
-        if let Err(error) =
-            writer_core::app_config::save_project_daily_writing_goal(&String::from(&project_id), goal)
-        {
+        if let Err(error) = writer_core::app_config::save_project_daily_writing_goal(
+            &String::from(&project_id),
+            goal,
+        ) {
             log::warn!("[workspace] 保存每日字数目标失败：{error}");
             return false;
         }

@@ -36,7 +36,7 @@ impl ExtractionFailure {
 /// `partial` 中已填写的字段必须与 `actual` 一致；未填写表示该字段不参与匹配。
 fn target_covers(partial: &SearchTarget, actual: &SearchTarget) -> bool {
     fn same(left: Option<&str>, right: Option<&str>) -> bool {
-        left.map_or(true, |value| right == Some(value))
+        left.is_none_or(|value| right == Some(value))
     }
     same(partial.project_id.as_deref(), actual.project_id.as_deref())
         && same(partial.volume_id.as_deref(), actual.volume_id.as_deref())
@@ -206,7 +206,8 @@ pub(crate) fn extract_chapter_entries_for_scope(
             // Annotation extraction needs the app data root for shared node
             // definitions and canvas graphs. `projects_root` is normally
             // `<app_data_root>/projects`, so its parent is the workspace root.
-            match extract_annotation_entries_with_root(&project_path, &pid, projects_root.parent()) {
+            match extract_annotation_entries_with_root(&project_path, &pid, projects_root.parent())
+            {
                 Ok(entries) => report.entries.extend(entries),
                 Err(error) => {
                     let annotations_dir = project_path.join("annotations");
@@ -296,21 +297,14 @@ fn extract_chapter_entries_for_chapter(
         }
     };
     report.push(extract_chapter_title_entry(
-        project_id,
-        volume_id,
-        chapter_id,
-        &title,
+        project_id, volume_id, chapter_id, &title,
     ));
 
     if matches!(scope, SearchScope::All | SearchScope::ChapterBody) {
         let body_path = chapter_path.join("chapter.md");
         match std::fs::read_to_string(&body_path) {
             Ok(body) => report.push(extract_chapter_body_entry(
-                project_id,
-                volume_id,
-                chapter_id,
-                &title,
-                &body,
+                project_id, volume_id, chapter_id, &title, &body,
             )),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => report.fail(
@@ -325,11 +319,7 @@ fn extract_chapter_entries_for_chapter(
     if matches!(scope, SearchScope::All | SearchScope::ChapterNote) {
         if let Some(note) = note.as_deref().filter(|note| !note.is_empty()) {
             report.push(extract_chapter_note_entry(
-                project_id,
-                volume_id,
-                chapter_id,
-                &title,
-                note,
+                project_id, volume_id, chapter_id, &title, note,
             ));
         }
     }
@@ -457,8 +447,10 @@ pub fn annotation_search_updates_for_project(
     project_id: &str,
     existing_ids: &[String],
 ) -> Result<Vec<SearchIndexUpdate>> {
-    let AnnotationSearchProjection { entries, tombstones } =
-        annotation_search_projection(project_root, project_id, Some(app_data_root), true)?;
+    let AnnotationSearchProjection {
+        entries,
+        tombstones,
+    } = annotation_search_projection(project_root, project_id, Some(app_data_root), true)?;
     let mut updates = Vec::new();
     let mut active_ids = std::collections::HashSet::new();
 
@@ -684,15 +676,14 @@ fn object_ref_search_text(
                 )
             })
             .unwrap_or_else(fallback)),
-        ObjectRef::NodeAsset { object_id, .. } => Ok(
-            node_asset_search_text(app_data_root, object_id)?.unwrap_or_else(fallback),
-        ),
+        ObjectRef::NodeAsset { object_id, .. } => {
+            Ok(node_asset_search_text(app_data_root, object_id)?.unwrap_or_else(fallback))
+        }
         ObjectRef::NodeInstance {
             starmap_id,
             object_id,
         } => Ok(
-            canvas_node_search_text(app_data_root, starmap_id, object_id)?
-                .unwrap_or_else(fallback),
+            canvas_node_search_text(app_data_root, starmap_id, object_id)?.unwrap_or_else(fallback),
         ),
         ObjectRef::EmbedInstance {
             starmap_id,
@@ -743,10 +734,7 @@ fn canvas_route_search_text(route: &crate::object_ref::CanvasRoute) -> String {
 ///
 /// 只有素材真实不存在时返回 `Ok(None)`；素材库读取/解析失败向上传播，不能把
 /// 失败当成「该对象没有可搜索文本」。
-fn node_asset_search_text(
-    app_data_root: Option<&Path>,
-    asset_id: &str,
-) -> Result<Option<String>> {
+fn node_asset_search_text(app_data_root: Option<&Path>, asset_id: &str) -> Result<Option<String>> {
     let Some(app_data_root) = app_data_root else {
         return Ok(None);
     };
@@ -793,8 +781,7 @@ fn canvas_anchor_search_text(
     let Some(app_data_root) = app_data_root else {
         return Ok(None);
     };
-    let Some(definition) =
-        crate::starmap::library::load_node_definition(app_data_root, asset_id)?
+    let Some(definition) = crate::starmap::library::load_node_definition(app_data_root, asset_id)?
     else {
         return Ok(None);
     };
@@ -886,7 +873,10 @@ fn extract_starmap_entries_filtered(
     let mut report = ExtractionReport::default();
     let starmaps_dir = app_data_root.join("starmaps");
     let starmap_dirs = match starmap_ids {
-        Some(ids) => ids.iter().map(|id| (id.clone(), starmaps_dir.join(id))).collect(),
+        Some(ids) => ids
+            .iter()
+            .map(|id| (id.clone(), starmaps_dir.join(id)))
+            .collect(),
         None => scan_dirs(&starmaps_dir)?,
     };
 
@@ -1027,7 +1017,8 @@ fn extract_starmap_entries_filtered(
             match scan_json_files(&embeds_dir) {
                 Ok(embed_files) => {
                     for (eid, embed_file) in embed_files {
-                        match read_json_optional::<crate::starmap::types::StarMapEmbed>(&embed_file) {
+                        match read_json_optional::<crate::starmap::types::StarMapEmbed>(&embed_file)
+                        {
                             Ok(Some(embed)) => {
                                 let label = embed.label.as_deref().unwrap_or("");
                                 report.push(extract_starmap_embed_entry(
@@ -1073,9 +1064,18 @@ pub(crate) fn starmap_node_scope_update(
     project_id: Option<&str>,
     scope_changed: bool,
 ) -> Option<SearchIndexUpdate> {
-    let path = app_data_root.join(crate::starmap::package_storage::node_rel_path(starmap_id, node_id));
+    let path = app_data_root.join(crate::starmap::package_storage::node_rel_path(
+        starmap_id, node_id,
+    ));
     let mut report = ExtractionReport::default();
-    extract_starmap_node(&mut report, app_data_root, starmap_id, project_id, node_id, &path);
+    extract_starmap_node(
+        &mut report,
+        app_data_root,
+        starmap_id,
+        project_id,
+        node_id,
+        &path,
+    );
     if let Some(entry) = report.entries.pop() {
         return Some(SearchIndexUpdate {
             action: SearchIndexAction::Upsert,
@@ -1087,7 +1087,11 @@ pub(crate) fn starmap_node_scope_update(
         });
     }
     if let Some(failure) = report.failures.first() {
-        log::warn!("starmap search refresh: source {} failed ({})", failure.path.display(), failure.error);
+        log::warn!(
+            "starmap search refresh: source {} failed ({})",
+            failure.path.display(),
+            failure.error
+        );
         if !scope_changed {
             return None;
         }
@@ -1404,9 +1408,7 @@ fn extract_settings_file<T: serde::Serialize>(
             return;
         }
     };
-    report
-        .entries
-        .extend(settings_entries_from_value(&value));
+    report.entries.extend(settings_entries_from_value(&value));
 }
 
 pub fn extract_setting_entries(app_data_root: &Path) -> Result<ExtractionReport> {
@@ -1659,9 +1661,15 @@ pub fn now_epoch() -> u64 {
 
 fn read_dir_entries(dir: &Path) -> Result<Option<Vec<std::fs::DirEntry>>> {
     match std::fs::read_dir(dir) {
-        Ok(entries) => entries.collect::<std::io::Result<Vec<_>>>().map(Some).map_err(
-            |error| Error::Other(format!("failed to read directory {}: {error}", dir.display())),
-        ),
+        Ok(entries) => entries
+            .collect::<std::io::Result<Vec<_>>>()
+            .map(Some)
+            .map_err(|error| {
+                Error::Other(format!(
+                    "failed to read directory {}: {error}",
+                    dir.display()
+                ))
+            }),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(Error::Other(format!(
             "failed to read directory {}: {error}",
@@ -1780,8 +1788,8 @@ fn extract_node_search_text(content: &crate::starmap::semantic::StarMapNodeConte
 #[cfg(test)]
 mod scope_tests {
     use super::{
-        extract_authorized_starmap_entries, extract_chapter_entries, extract_chapter_entries_for_scope,
-        SearchScope,
+        extract_authorized_starmap_entries, extract_chapter_entries,
+        extract_chapter_entries_for_scope, SearchScope,
     };
     use crate::api::WriterCoreApi;
     use crate::storage::git_repo_layout::GitRepoLayout;
@@ -1842,7 +1850,10 @@ mod scope_tests {
         std::fs::create_dir(&projects).unwrap();
         let api = WriterCoreApi::new(root, &projects);
         let allowed = api.create_starmap("合成星图", "", None).unwrap().starmap_id;
-        let other = api.create_starmap("合成外部星图", "", None).unwrap().starmap_id;
+        let other = api
+            .create_starmap("合成外部星图", "", None)
+            .unwrap()
+            .starmap_id;
         let maps = root.join("starmaps");
         let nodes = maps.join(&allowed).join("nodes");
         std::fs::create_dir_all(&nodes).unwrap();
@@ -1891,12 +1902,18 @@ mod scope_tests {
         assert_eq!(all.failures.len(), categories.len());
         for (scope, subdir) in categories {
             let report = extract_authorized_starmap_entries(root, &ids, scope).unwrap();
-            assert_eq!(report.failures.len(), 1, "unrelated data read for {scope:?}");
+            assert_eq!(
+                report.failures.len(),
+                1,
+                "unrelated data read for {scope:?}"
+            );
             assert_eq!(report.failures[0].scope, scope);
-            assert_eq!(report.failures[0].path, map.join(subdir).join("broken.json"));
+            assert_eq!(
+                report.failures[0].path,
+                map.join(subdir).join("broken.json")
+            );
             assert_eq!(report.entries.len(), 1);
             assert_eq!(report.entries[0].scope, StarmapTitle);
         }
     }
-
 }

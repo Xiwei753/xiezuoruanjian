@@ -59,7 +59,10 @@ fn read_project_meta(path: &Path) -> Result<Option<Project>> {
         }
     };
     serde_json::from_str(&content).map(Some).map_err(|error| {
-        crate::error::Error::Other(format!("project meta {} is corrupt: {error}", path.display()))
+        crate::error::Error::Other(format!(
+            "project meta {} is corrupt: {error}",
+            path.display()
+        ))
     })
 }
 
@@ -244,7 +247,9 @@ pub fn list_project_summaries(projects_root: &Path) -> Result<Vec<ProjectSummary
             id: project.id,
             title: project.title,
             created_at: project.created_at,
-            updated_at: last_edited_at.map(|time| time.to_rfc3339()).unwrap_or_default(),
+            updated_at: last_edited_at
+                .map(|time| time.to_rfc3339())
+                .unwrap_or_default(),
             total_word_count: stats.total_word_count,
             volume_count: stats.volume_count,
             chapter_count: stats.chapter_count,

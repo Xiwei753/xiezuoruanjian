@@ -138,10 +138,7 @@ pub(crate) fn load_index(app_data_root: &Path) -> Result<StarMapIndexRecord> {
         }
     };
     let idx: StarMapIndexRecord = serde_json::from_str(&content).map_err(|error| {
-        crate::error::Error::Other(format!(
-            "corrupt starmap index {}: {error}",
-            path.display()
-        ))
+        crate::error::Error::Other(format!("corrupt starmap index {}: {error}", path.display()))
     })?;
     // 双重保险：迁移入口可能被别的调用方式绕开，反序列化后再断言一次版本。
     if idx.schema_version != migration::NEW_INDEX_SCHEMA_VERSION {
@@ -641,12 +638,11 @@ pub fn find_starmap_references(
         store
             .load_for_reference_scan(&mut node_bindings)
             .map_err(|error| scan_error("map.graph", id, error))?;
-        let references_target = |endpoint: &str,
-                                 object_id: &str,
-                                 path: &types::reference::StarMapTargetPath| {
-            target_path_references_starmap(&context, path, target_starmap_id)
-                .map_err(|error| scan_error(endpoint, object_id, error))
-        };
+        let references_target =
+            |endpoint: &str, object_id: &str, path: &types::reference::StarMapTargetPath| {
+                target_path_references_starmap(&context, path, target_starmap_id)
+                    .map_err(|error| scan_error(endpoint, object_id, error))
+            };
         // 1. Check embeds — target_starmap_id 和 host_path 都可能引用目标星图
         for embed in store.all_embeds() {
             if embed.target_starmap_id == target_starmap_id {

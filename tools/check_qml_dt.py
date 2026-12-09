@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 # 基础组件：调用处必须传 dt，且组件内部禁止创建 DesignTokens。
+# SyncPage 已迁移到 KDE FormCard / Kirigami，不声明或消费 dt。
 COMPONENTS_REQUIRING_DT = [
     "AppText",
     "AppButton",
@@ -26,7 +27,6 @@ COMPONENTS_REQUIRING_DT = [
     "HubPageHeader",
     "SettingsRow",
     "StatusPill",
-    "SyncPage",
     "EditorAnimationOverlay",
 ]
 

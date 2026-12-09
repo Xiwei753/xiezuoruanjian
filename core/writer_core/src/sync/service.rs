@@ -72,7 +72,6 @@ impl SyncService {
     ) -> crate::Result<SyncPlan> {
         scanner::build_sync_plan_for_target(sync_root, target)
     }
-
 }
 
 impl Default for SyncService {

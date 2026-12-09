@@ -207,14 +207,12 @@ pub fn list_chapters(project_root: &Path, volume_id: &str) -> Result<Vec<Chapter
                     ))))
                 }
             };
-            Some(
-                serde_json::from_str::<Chapter>(&content).map_err(|error| {
-                    crate::error::Error::Other(format!(
-                        "chapter meta {} is corrupt: {error}",
-                        meta_path.display()
-                    ))
-                }),
-            )
+            Some(serde_json::from_str::<Chapter>(&content).map_err(|error| {
+                crate::error::Error::Other(format!(
+                    "chapter meta {} is corrupt: {error}",
+                    meta_path.display()
+                ))
+            }))
         })
         .collect::<Result<Vec<_>>>()?;
 

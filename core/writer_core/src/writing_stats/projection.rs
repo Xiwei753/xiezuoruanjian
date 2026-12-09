@@ -1712,7 +1712,9 @@ impl TextObjectKey {
 
         if event.object_type == ContributionObjectType::StarMapNode {
             // 图回放保留实例到本体的真实身份，即使当初编辑的实例已被移除。
-            let asset_id = event.replay_delta.as_ref()
+            let asset_id = event
+                .replay_delta
+                .as_ref()
                 .and_then(|delta| delta.after.as_ref().or(delta.before.as_ref()))
                 .and_then(|object| match object {
                     StarMapProofObject::Node { node } => Some(node.resolved_asset_id()),
@@ -1730,7 +1732,9 @@ impl TextObjectKey {
     }
 
     fn from_snapshot(snapshot: &CurrentTextSnapshot) -> Self {
-        if snapshot.object_type == crate::writing_stats::contribution::ContributionObjectType::StarMapNode {
+        if snapshot.object_type
+            == crate::writing_stats::contribution::ContributionObjectType::StarMapNode
+        {
             return Self::node_asset(&snapshot.object_id);
         }
         Self {
@@ -1744,7 +1748,9 @@ impl TextObjectKey {
     fn node_asset(asset_id: &str) -> Self {
         Self {
             project_id: String::new(),
-            object_type: crate::writing_stats::contribution::ContributionObjectType::StarMapNode.as_str().to_string(),
+            object_type: crate::writing_stats::contribution::ContributionObjectType::StarMapNode
+                .as_str()
+                .to_string(),
             object_id: asset_id.to_string(),
             container_id: None,
         }

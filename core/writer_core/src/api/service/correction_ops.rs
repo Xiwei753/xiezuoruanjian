@@ -3,8 +3,7 @@ use std::path::Path;
 use crate::api::service::{ApiResult, WriterCoreApi};
 use crate::api::types::{
     CorrectionChapterSnapshotDto, CorrectionExactIgnoreDto, CorrectionExactIgnoresDto,
-    CorrectionIgnoreScopeDto, CorrectionModelPathStatusDto,
-    CorrectionResourceStatusDto,
+    CorrectionIgnoreScopeDto, CorrectionModelPathStatusDto, CorrectionResourceStatusDto,
 };
 use crate::correction::{CorrectionScanner, CorrectionStore};
 
@@ -332,7 +331,10 @@ impl WriterCoreApi {
                 "project id, chapter id, and correction rule id must be non-empty".into(),
             ));
         }
-        if matches!(scope, CorrectionIgnoreScopeDto::Permanent | CorrectionIgnoreScopeDto::Global) {
+        if matches!(
+            scope,
+            CorrectionIgnoreScopeDto::Permanent | CorrectionIgnoreScopeDto::Global
+        ) {
             self.require_correction_work(&project_id)?;
         }
         self.correction_store()?.ignore(
@@ -361,7 +363,10 @@ impl WriterCoreApi {
         Ok(())
     }
 
-    pub fn list_correction_ignores(&self, project_id: String) -> ApiResult<CorrectionExactIgnoresDto> {
+    pub fn list_correction_ignores(
+        &self,
+        project_id: String,
+    ) -> ApiResult<CorrectionExactIgnoresDto> {
         self.require_correction_work(&project_id)?;
         self.correction_store()?.list_exact_ignores(&project_id)
     }
@@ -375,7 +380,9 @@ impl WriterCoreApi {
     ) -> ApiResult<bool> {
         self.require_correction_work(&project_id)?;
         self.correction_store()?.remove_exact_ignore(
-            &project_id, scope, CorrectionExactIgnoreDto { rule_id, original },
+            &project_id,
+            scope,
+            CorrectionExactIgnoreDto { rule_id, original },
         )
     }
 

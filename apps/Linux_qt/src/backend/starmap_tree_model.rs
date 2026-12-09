@@ -376,7 +376,8 @@ impl StarmapTreeModelRust {
         let container_starmap_id = starmap_id.to_string();
         let raw = self.starmap_graph_json(starmap_id).ok()?;
         let mut data = Self::envelope_data(&raw)?;
-        let missing_definitions: HashSet<String> = data.get_mut("missingNodeDefinitionIds")
+        let missing_definitions: HashSet<String> = data
+            .get_mut("missingNodeDefinitionIds")
             .and_then(|ids| serde_json::from_value(ids.take()).ok())
             .unwrap_or_default();
         data.get_mut("graph")
@@ -708,7 +709,10 @@ mod tests {
                 backend.open_data_root_for_tests(workspace.path().to_str().expect("UTF-8 path"))
             })
             .expect("open app workspace");
-        assert!(StarmapTreeModelRust::envelope_data(&opened.to_string()).is_some(), "{opened}");
+        assert!(
+            StarmapTreeModelRust::envelope_data(&opened.to_string()).is_some(),
+            "{opened}"
+        );
         let core = app
             .with_app(|backend| backend.core_api())
             .expect("access app")
@@ -716,9 +720,7 @@ mod tests {
         let root = core
             .create_starmap("Directory", "", None)
             .expect("root map");
-        let other = core
-            .create_starmap("Other", "", None)
-            .expect("another map");
+        let other = core.create_starmap("Other", "", None).expect("another map");
         let first_node = crate::starmap_bridge::create_starmap_node(
             &core,
             &root.starmap_id,

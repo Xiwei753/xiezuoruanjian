@@ -122,8 +122,8 @@ pub(crate) fn freeze_batch_for(
         }
         // Issue #1069：不得只看最后一条 revision。相邻事实必须首尾相接，
         // 中间缺失时后面的正文不能带着断开的证明链提交成 durable。
-        let projection: serde_json::Value = serde_json::from_str(&parsed.projection_json)
-            .map_err(|error| {
+        let projection: serde_json::Value =
+            serde_json::from_str(&parsed.projection_json).map_err(|error| {
                 format!(
                     "draft fact projection decode failed: event={} path={}: {error}",
                     parsed.event_id,

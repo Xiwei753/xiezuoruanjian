@@ -161,12 +161,16 @@ impl ChapterTimeline {
             // If replay is already showing the downloaded version, the receipt
             // adds nothing. Returning to that version after another edit is a
             // visible change, even when the original edit is already in history.
-            let redundant_mirror = matched && steps.last().is_some_and(|&previous| {
-                let after = |step| {
-                    event_at(step).proof.as_ref().map(|proof| &proof.after_text_sha256)
-                };
-                after(previous) == after(step)
-            });
+            let redundant_mirror = matched
+                && steps.last().is_some_and(|&previous| {
+                    let after = |step| {
+                        event_at(step)
+                            .proof
+                            .as_ref()
+                            .map(|proof| &proof.after_text_sha256)
+                    };
+                    after(previous) == after(step)
+                });
             if redundant_mirror || !seen.insert(event.event_id.as_str()) {
                 continue;
             }
@@ -228,9 +232,11 @@ impl ChapterTimeline {
         } else {
             None
         };
-        branch_request.target_index = recovered_tail
-            .is_none()
-            .then_some(if position == 0 { step.event } else { step.event + 1 });
+        branch_request.target_index = recovered_tail.is_none().then_some(if position == 0 {
+            step.event
+        } else {
+            step.event + 1
+        });
         branch_request.target_seq = recovered_tail;
         branch_request.target_time_ms = None;
         let mut frame = session.frame_at(&branch_request);

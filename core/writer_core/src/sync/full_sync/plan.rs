@@ -84,10 +84,7 @@ pub fn build_full_sync_target_plan(
             target_kind: PlannedTargetKind::DeleteRemoteProject,
             project_id: Some(project_id),
             target_live_root: project_root,
-            baseline_root: pending
-                .baseline_root
-                .as_ref()
-                .map(std::path::PathBuf::from),
+            baseline_root: pending.baseline_root.as_ref().map(std::path::PathBuf::from),
         });
     }
 

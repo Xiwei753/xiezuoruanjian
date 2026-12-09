@@ -210,8 +210,7 @@ pub(super) fn handle_restore_project(
     // 顺序逐条消费。消费单位是候选自带的归档事务（`marker.archived_path`），
     // 同章多个不同事务各自处理一次；不因为本章/本会话已经处理过就跳过其余
     // 候选，也不因为本轮新增 kept/retry 目录而重新枚举。
-    let candidates =
-        super::super::chapter_draft::list_retries(&projects_root, &command.project_id);
+    let candidates = super::super::chapter_draft::list_retries(&projects_root, &command.project_id);
     // 每条归档事务只消费一次：身份取自候选自身的归档路径（marker 内容），
     // 不是 (volume, session, generation) 会话坐标，因此同章同会话的多个不同
     // 归档事务不会被当成重复。
@@ -240,10 +239,8 @@ pub(super) fn handle_restore_project(
     }
     // Issue #1067 复审第 7 项：候选消费完后只做一次活动草稿发现，处理活动
     // 槽位与 unreadable/scan_errors；这是本轮唯一的剩余枚举，不是循环推进。
-    match super::super::chapter_draft::discover_project_drafts(
-        &projects_root,
-        &command.project_id,
-    ) {
+    match super::super::chapter_draft::discover_project_drafts(&projects_root, &command.project_id)
+    {
         Ok(discovery) => {
             for error in &discovery.scan_errors {
                 counters.failed = counters.failed.saturating_add(1);
@@ -454,12 +451,8 @@ fn consume_retry_candidate(
         );
         return;
     }
-    let mut outcome = materialize_candidate(
-        projects_root,
-        &command.project_id,
-        candidate,
-        counters,
-    );
+    let mut outcome =
+        materialize_candidate(projects_root, &command.project_id, candidate, counters);
     if matches!(
         outcome,
         MaterializeOutcome::ActiveDraftOccupies | MaterializeOutcome::PendingAckOccupies
@@ -487,12 +480,7 @@ fn consume_retry_candidate(
             );
             return;
         }
-        outcome = materialize_candidate(
-            projects_root,
-            &command.project_id,
-            candidate,
-            counters,
-        );
+        outcome = materialize_candidate(projects_root, &command.project_id, candidate, counters);
     }
     if outcome != MaterializeOutcome::Moved {
         if matches!(
@@ -951,31 +939,28 @@ fn restore_draft_decision(
                 return;
             }
         };
-        let incoming = match api.replay_editor_proof_batch(
-            &plan.chapter_id,
-            &origin,
-            &plan.batch_json,
-        ) {
-            Ok(text) => text,
-            Err(error) => {
-                counters.kept += 1;
-                counters.note(
-                    &plan.chapter_id,
-                    format!("original_base_replay_failed kept (retryable): {error}"),
-                );
-                counters.keep(
-                    projects_root,
-                    &command.project_id,
-                    &plan.chapter_id,
-                    KeptDisposition::Retry {
-                        volume_id: plan.volume_id.clone(),
-                        reason: format!("original_base_replay_failed: {error}"),
-                        attempts: 0,
-                    },
-                );
-                return;
-            }
-        };
+        let incoming =
+            match api.replay_editor_proof_batch(&plan.chapter_id, &origin, &plan.batch_json) {
+                Ok(text) => text,
+                Err(error) => {
+                    counters.kept += 1;
+                    counters.note(
+                        &plan.chapter_id,
+                        format!("original_base_replay_failed kept (retryable): {error}"),
+                    );
+                    counters.keep(
+                        projects_root,
+                        &command.project_id,
+                        &plan.chapter_id,
+                        KeptDisposition::Retry {
+                            volume_id: plan.volume_id.clone(),
+                            reason: format!("original_base_replay_failed: {error}"),
+                            attempts: 0,
+                        },
+                    );
+                    return;
+                }
+            };
         let result = api.save_chapter_content_versioned_with_proof_batch(
             &command.project_id,
             &plan.volume_id,
@@ -1196,11 +1181,7 @@ fn restore_draft_decision(
                 }
             }
         }
-        match api.replay_editor_proof_batch(
-            &plan.chapter_id,
-            &opened.content,
-            &plan.batch_json,
-        ) {
+        match api.replay_editor_proof_batch(&plan.chapter_id, &opened.content, &plan.batch_json) {
             Ok(text) => {
                 if plan.text_revision == plan.event_end_revision {
                     if let Some(draft_text) = plan.text.as_ref() {

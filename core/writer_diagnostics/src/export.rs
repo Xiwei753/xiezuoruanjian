@@ -130,7 +130,10 @@ pub fn export_diagnostics(
     fs::write(&manifest_path, manifest_json).map_err(|e| format!("write manifest failed: {e}"))?;
 
     // 6. 打 zip 包。
-    let zip_name = format!("sujian-diagnostics-{timestamp}-{}.zip", uuid::Uuid::new_v4());
+    let zip_name = format!(
+        "sujian-diagnostics-{timestamp}-{}.zip",
+        uuid::Uuid::new_v4()
+    );
     let zip_path = output_dir.join(zip_name);
     let mut temporary_zip = tempfile::Builder::new()
         .prefix("sujian-diagnostics-")
@@ -309,9 +312,9 @@ fn zip_directory(source_dir: &Path, file: &mut fs::File) -> Result<(), String> {
         let zip_name = name.replace('\\', "/");
         zip.start_file(zip_name, options)
             .map_err(|e| format!("zip start_file failed: {e}"))?;
-        let mut source = fs::File::open(path).map_err(|e| format!("open zip source failed: {e}"))?;
-        std::io::copy(&mut source, &mut zip)
-            .map_err(|e| format!("zip write failed: {e}"))?;
+        let mut source =
+            fs::File::open(path).map_err(|e| format!("open zip source failed: {e}"))?;
+        std::io::copy(&mut source, &mut zip).map_err(|e| format!("zip write failed: {e}"))?;
     }
 
     zip.finish()

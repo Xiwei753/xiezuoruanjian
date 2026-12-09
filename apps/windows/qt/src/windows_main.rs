@@ -53,11 +53,7 @@ fn process_is_running(pid: u32) -> bool {
     const STILL_ACTIVE: u32 = 259;
 
     extern "system" {
-        fn OpenProcess(
-            dwDesiredAccess: u32,
-            bInheritHandle: i32,
-            dwProcessId: u32,
-        ) -> *mut c_void;
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> *mut c_void;
         fn GetExitCodeProcess(hProcess: *mut c_void, lpExitCode: *mut u32) -> i32;
         fn CloseHandle(hObject: *mut c_void) -> i32;
     }
@@ -164,11 +160,7 @@ fn last_qml_load_error() -> String {
         .unwrap_or_default()
 }
 
-extern "C" fn qt_message_handler(
-    msg_type: QtMsgType,
-    context: &QMessageLogContext,
-    msg: &QString,
-) {
+extern "C" fn qt_message_handler(msg_type: QtMsgType, context: &QMessageLogContext, msg: &QString) {
     let message = format!("{}", msg);
     // Issue #1073：与 Linux 入口一致，常驻 handler 记录运行期 QML 错误，
     // 只有启动加载期才写启动诊断/判启动失败。

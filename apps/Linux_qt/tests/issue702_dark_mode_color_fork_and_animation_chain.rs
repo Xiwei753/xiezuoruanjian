@@ -91,10 +91,7 @@ fn issue702_theme_controller_publishes_unified_theme_state_json() {
         "theme_state_json 应序列化统一快照"
     );
     let snapshot = read_src("src/backend/resolved_theme_snapshot.rs");
-    assert!(
-        snapshot.contains("pub is_dark: bool"),
-        "快照应包含 is_dark"
-    );
+    assert!(snapshot.contains("pub is_dark: bool"), "快照应包含 is_dark");
     assert!(snapshot.contains("pub colors:"), "快照应包含最终颜色集");
 }
 

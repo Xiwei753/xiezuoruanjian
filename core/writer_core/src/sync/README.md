@@ -6,7 +6,7 @@
 
 1. [full_sync](full_sync/mod.rs) 发现目标、规划、传输并汇总结果。[local_mutations.rs](local_mutations.rs) 记录本机已提交的 upsert/delete 及顺序；[staging/plan.rs](staging/plan.rs) 与 [manifest_delta.rs](manifest_delta.rs) 按本轮事实缩小传输范围。工作区保存与同步轮次有各自的提交边界。
 2. [manifest v2](lww/manifest/store.rs) 在原清单父目录的 `manifest/` 保存 `root.json`、命名空间索引和不可变对象，切换根及退休记录后延迟 GC。旧 `manifest.sync.json` 是读取迁移源；v2 损坏应返回错误。分组自己的清单缺失时可只读筛选旧聚合清单，读取失败不以文件时间代替。
-3. [staging/plan.rs](staging/plan.rs) 从固定 HEAD、已确认基线、未确认 mutation、磁盘与墓碑取得三侧事实。[compare_object](object_compare.rs) 输入均为 `Present(内容摘要)`、`Deleted`、`Absent`。相同内容跳过，双删确认，单方修改传播，双方不同修改或删改保留冲突。稀疏未传输、无权威索引和明确删除须分开。章节 meta 另有已确认业务字段投影，避免本机重建的 revision 等产生假变化。staging 不维护第二套提交分类；文件准入使用共享工作区路径规则。对象摘要与 Git blob OID、章节 SHA-256 有不同用途；设备时钟不决定本轮对象输赢。
+3. [staging/plan.rs](staging/plan.rs) 从固定 HEAD、已确认基线、未确认 mutation、磁盘与墓碑取得三侧事实。[compare_object](object_compare.rs) 输入均为 `Present(内容摘要)`、`Deleted`、`Absent`。相同内容跳过，双删确认，单方修改传播，双方不同修改或删改保留冲突。稀疏未传输、无权威索引和明确删除须分开。章节 meta 另有已确认业务字段投影，避免本机重建的 revision 等产生假变化。staging 不维护第二套提交分类；文件准入使用共享工作区路径规则。对象摘要与 Git blob OID、章节 SHA-256 有不同用途；设备时钟不决定本轮对象输赢。 路径分类只提供对象归类和准入，不维护旧的按时间戳取胜或校对专属合并规则。
 4. [RoundProvider](provider/round.rs) 固定该轮基线，缓存列表和写入覆盖，在 flush 时重核远端前置条件并尽量一次发布。只按真实发布回执结算本地账本。[facade 提交](../facade/sync_ops/commit.rs) 将 staging 计划发布到 live，章节正文与元数据走版本化提交，记录 SyncRemote 证明；不能在失败或取消后推进已确认版本。
 5. 已确认的远端章节正文与本机冲突时，[chapter_conflict_copies](commit_helpers/chapter_conflict_copies.rs) 在同卷保留可编辑副本，用原章和远端字节身份去重、避让同名编号；已确认/删除的副本有收据。冲突状态和对照材料由现有冲突入口读取，处理用户选择后才收敛。其他已完成目标可以成功，总体 `PartialConflict` 仍提示有冲突。读取、校验与写入失败向 [aggregate](full_sync/aggregate.rs) 汇总，区分暂时错误、致命失败、无变化与部分冲突。
 
@@ -35,7 +35,7 @@
 
 同步报告分开记录数据组处理结果与整轮发布、回执或取消失败。全局失败进入报告明细，不计作另一个数据组，也不更新最近成功时间。 Core 为每次终态和报告写同一个本地回执标识；Qt 只展示与最新终态匹配的报告，缺失、写入中断或旧轮报告都退回状态概览。无回执的旧数据只在时间戳与结果一致时显示明细，诊断导出仍保留最后一份原始报告。
 
-GitHub 的 Git 推送发生真实网络中断时，本轮最多切换一次 REST，从最新远端重新规划；不直接重放旧推送，未确认事实仍保留。同一逻辑轮的重试不受自动轮询退避限制。自动轮询在退避期不建立连接、不刷新最近成功时间，明确返回等待重试。各次尝试已在本地应用的变更仍交给平台刷新。
+GitHub 的 Git 推送发生真实网络中断时，本轮最多切换一次 REST，从最新远端重新规划；不直接重放旧推送，未确认事实仍保留。同一逻辑轮的重试不受自动轮询退避限制。自动轮询在退避期不建立连接、不刷新最近成功时间，明确返回等待重试。 诊断 `trigger` 保留平台来源；旧触发名 `rebuild` 或 `full_scan` 仍执行同一增量流程，不表示重建索引。各次尝试已在本地应用的变更仍交给平台刷新。
 
 Git HTTPS 复用路由读取的分支引用；本轮确认分支存在后，直接抓取，实际抓取的提交仍是本轮快照。诊断分别记录 refs、fetch 第一次收到字节、接收完对象与随后完成的耗时；接收与索引可能重叠，不能把前段全算作网络耗时。
 
@@ -54,3 +54,5 @@ Git 同步的提交阶段把远端冲突快照与冲突记录一并发布；预�
 `conflicts.json` 是可操作的冲突记录；`state.conflicts`、`conflicted_files` 根据它重建。用户选择保留本地或标记已合并后，Core 只按该对象更新已确认事实并登记本地 mutation；若远端已删，则保留的本地版本可在下一轮重新发布。旧记录的 Git blob SHA 不能当成内容 MD5，须用可核对的远端快照恢复基线。选择远端但缺少可用内容时保留队列和冲突，获取并实际应用后才清理。显式删除与另一方不同的修改仍是冲突，两个已删除版本才确认删除。不能因稀疏下载没有文件而删除 live。[conflict.rs](conflict.rs) · [staging/plan.rs](staging/plan.rs)
 
 Git 冲突决议失败会在共用诊断日志留下 `sync.conflict.resolve_failed`，记录操作、失败阶段、错误码及适用的 I/O 类型；不记录对象路径或内容。星图刷新失败与文件应用失败分别记录，便于判断错误发生在落盘前还是落盘后。
+
+同步中断后的启动恢复以持久同步状态和 commit decision 为准，不再读取旧的 dirty index。公开回归验证启动时标记可重试错误、保留最近成功时间，以及禁用同步时不发起网络操作。

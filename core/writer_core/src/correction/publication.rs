@@ -236,7 +236,6 @@ pub(crate) fn write_pending(
     Ok(())
 }
 
-
 /// 发布本章待发布事实；只删除实际发布成功的文件，新追加的文件不受影响。
 /// 返回本轮确认的记录数（0 表示没有待办）。
 pub(crate) fn publish_pending(

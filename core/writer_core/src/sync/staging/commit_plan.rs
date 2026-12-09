@@ -112,9 +112,9 @@ pub struct BaselineUpdate {
 ///
 /// 字段语义：
 /// - `rel_path`：incoming 内容在 staging_root 下的相对路径（也是 live target 下的相对路径）。
-/// - `kind`：冲突语义（`BothChanged` 双端修改 / `RemoteDeleted` 远端删除+本地修改）。
-///   `compute_commit_plan` 在 `ThreeWayResult::BothChanged` 分支按 `incoming.is_some()`
-///   显式区分，不再靠 `remote_snapshot_path` 是否存在猜语义（#757）。
+/// - `kind`：双端修改、远端删除且本地修改，或本地删除且远端修改。
+///   `compute_commit_plan` 使用统一对象比较给出的冲突类别，不根据
+///   `remote_snapshot_path` 是否存在猜测冲突语义。
 /// - `remote_snapshot_path`：提交阶段由 `plan_conflict_decisions` 确定，快照与冲突
 ///   记录随同一次文件裁决发布。该字段是相对 live_root 的路径（如
 ///   `volumes/v1/chapters/c1/chapter.md.remote-conflict-20260925-012345`）。
@@ -129,7 +129,7 @@ pub struct StagingConflict {
     pub base_hash: String,
     pub local_hash: String,
     pub incoming_hash: String,
-    /// 冲突语义：BothChanged（双端修改）或 RemoteDeleted（远端删除+本地修改）。
+    /// 双端修改，或任一端删除且另一端修改。
     /// 不再靠 remote_snapshot_path 是否存在猜语义。
     pub kind: crate::sync::types::SyncConflictKind,
     pub remote_snapshot_path: Option<String>,

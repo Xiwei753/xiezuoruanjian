@@ -396,7 +396,15 @@ pub fn create_starmap_edge_with_paths(
     kind: &str,
     label: &str,
 ) -> String {
-    create_starmap_edge_with_paths_id(api, starmap_id, from_path_json, to_path_json, kind, label, "")
+    create_starmap_edge_with_paths_id(
+        api,
+        starmap_id,
+        from_path_json,
+        to_path_json,
+        kind,
+        label,
+        "",
+    )
 }
 
 pub fn create_starmap_edge_with_paths_id(
@@ -410,7 +418,11 @@ pub fn create_starmap_edge_with_paths_id(
 ) -> String {
     let id = if reserved_id.is_empty() {
         format!("e_{}", uuid::Uuid::new_v4())
-    } else if reserved_id.strip_prefix("e_").and_then(|value| uuid::Uuid::parse_str(value).ok()).is_some() {
+    } else if reserved_id
+        .strip_prefix("e_")
+        .and_then(|value| uuid::Uuid::parse_str(value).ok())
+        .is_some()
+    {
         reserved_id.to_string()
     } else {
         return envelope_err_str("Invalid reserved edge ID");
@@ -479,10 +491,12 @@ pub fn project_ancestor_starmap_edges(
         Ok(segments) => segments,
         Err(error) => return envelope_err_str(&error.to_string()),
     };
-    let result = api.project_ancestor_starmap_edges(StarMapNavigationRouteDto {
-        root_starmap_id: root_starmap_id.to_string(),
-        segments,
-    }).map(|(ancestors, edges)| serde_json::json!({ "edges": edges, "ancestors": ancestors }));
+    let result = api
+        .project_ancestor_starmap_edges(StarMapNavigationRouteDto {
+            root_starmap_id: root_starmap_id.to_string(),
+            segments,
+        })
+        .map(|(ancestors, edges)| serde_json::json!({ "edges": edges, "ancestors": ancestors }));
     envelope(result)
 }
 
