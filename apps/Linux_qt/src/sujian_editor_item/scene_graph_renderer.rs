@@ -272,7 +272,23 @@ pub(crate) fn render_frame(
         } else {
             Vec::new()
         };
-    let handwriting_clip: Vec<_> = handwriting_glyphs.iter().map(|glyph| glyph.rect).collect();
+    use super::handwriting_layer::{uses_software_backend, PreparedSoftwareInk};
+    let software_ink = ((!handwriting_glyphs.is_empty() || !previous_handwriting_clip.is_empty())
+        && uses_software_backend(item_ptr))
+    .then(|| {
+        PreparedSoftwareInk::prepare(
+            item_ptr,
+            &handwriting_glyphs,
+            static_text.color,
+            static_text.scroll_y,
+            dpr,
+        )
+    });
+    let handwriting_clip: Vec<_> = if let Some(ink) = &software_ink {
+        ink.clips().to_vec()
+    } else {
+        handwriting_glyphs.iter().map(|glyph| glyph.rect).collect()
+    };
     let handwriting_clip_changed = handwriting_clip != *previous_handwriting_clip;
 
     let should_rebuild_static = static_text.needs_relayout
@@ -640,12 +656,16 @@ pub(crate) fn render_frame(
     if static_rebuild_ok {
         // Never advance ink against a different or rejected static tree.
         if !handwriting_glyphs.is_empty() || !previous_handwriting_clip.is_empty() {
-            super::handwriting_layer::render(
-                root_raw,
-                &handwriting_glyphs,
-                static_text.color,
-                static_text.scroll_y,
-            );
+            if let Some(ink) = software_ink {
+                ink.commit(root_raw);
+            } else {
+                super::handwriting_layer::render(
+                    root_raw,
+                    &handwriting_glyphs,
+                    static_text.color,
+                    static_text.scroll_y,
+                );
+            }
         }
         *previous_handwriting_clip = handwriting_clip;
     }

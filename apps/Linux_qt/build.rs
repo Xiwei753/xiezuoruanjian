@@ -730,6 +730,8 @@ fn main() {
         qmetaobject_dir.join("qmetaobject_rust.hpp").display()
     );
     config.include(qmetaobject_dir);
+    config.include("src/sujian_editor_item");
+    println!("cargo:rerun-if-changed=src/sujian_editor_item/handwriting_software.hpp");
     qt_info.apply_to(&mut config);
     // Issue #912: KDE 应用配色方案切换桥需要 KF6 ColorScheme 头文件与链接。
     configure_kf6_colorscheme(&mut config);

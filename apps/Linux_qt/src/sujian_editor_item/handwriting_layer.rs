@@ -1,6 +1,9 @@
 //! Typography-only animation of committed scalars from an imported SJHW face.
 
 use super::*;
+
+mod software;
+pub(crate) use software::{uses_software_backend, PreparedSoftwareInk};
 use std::{ops::Range, sync::Arc, time::Instant};
 use writer_core::handwriting_font::{Glyph, HandwritingFont, Point};
 
@@ -466,13 +469,6 @@ pub(crate) struct ResolvedGlyph {
     pub origin: [f64; 2],
     pub scale: f64,
     pub vertices: Vec<f32>,
-}
-
-pub(crate) fn vector_supported(item: *mut std::ffi::c_void) -> bool {
-    cpp!(unsafe [item as "QQuickItem*"] -> bool as "bool" {
-        const auto* window = item->window();
-        return window && window->rendererInterface()->graphicsApi() != QSGRendererInterface::Software;
-    })
 }
 
 pub(crate) fn locate(

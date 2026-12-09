@@ -65,6 +65,9 @@ fn main() {
 
     let mut config = cpp_build::Config::new();
     config.include(&qmetaobject_dir);
+    // The shared software ink header is read from its original location;
+    // the staging tree mirrors only Rust source.
+    config.include(Path::new(LINUX_QT_DIR).join("src/sujian_editor_item"));
     for include in &qt.include_paths {
         config.include(include);
     }

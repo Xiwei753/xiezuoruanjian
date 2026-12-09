@@ -493,8 +493,7 @@ impl QQuickItem for SujianEditorItem {
             // preedit, leave all clusters under native text ownership.
             if self.handwriting.has_tasks()
                 && (!self.pipeline.composition().preedit_text.is_empty()
-                    || self.current_is_scrolling
-                    || !handwriting_layer::vector_supported(item_ptr))
+                    || self.current_is_scrolling)
             {
                 self.handwriting.clear();
             }

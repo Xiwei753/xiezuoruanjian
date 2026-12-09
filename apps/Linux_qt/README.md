@@ -52,3 +52,5 @@ Qt 各入口共用手动同步状态；准备或执行同步时的重复点击�
 星图画布选中节点可用 Del 删除。尚缺共享本体的历史节点显示「节点内容缺失」，不会把内部 ID 当标题。
 
 章节回放可使用当前启用的动态 TTF 演绎真实的插入和删除。Qt 复用只读编辑器的原生布局及 SJHW 绘制层；擦除结束才重新排版，暂停、拖动时间轴或切到不可连续校验的段落时直接显示实际记录。
+
+逐笔回放的软件渲染和 RHI 共用笔迹时间轴、字形位置和静态排版。软件层的原生像素回归见 [qt_software_handwriting_scene.cpp](tests/qt_software_handwriting_scene.cpp)，可在 Qt 开发环境用 `c++ -std=c++20 -fPIC apps/Linux_qt/tests/qt_software_handwriting_scene.cpp $(pkg-config --cflags --libs Qt6Quick) -o /tmp/qt-ink-scene` 编译，再用 `QT_QPA_PLATFORM=offscreen /tmp/qt-ink-scene` 运行。
