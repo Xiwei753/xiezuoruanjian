@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../HarmonyAutoSyncScheduler.ets', import.me
 const script = stripTypeScriptTypes(source.slice(source.indexOf("const TAG =")).replace('export class ', 'class '))
 const drain = () => new Promise(resolve => setImmediate(resolve))
 
-function fixture() {
+function fixture(syncState) {
   const calls = []
   let mutationReads = 0
   const config = { enabled: true, autoSync: true, syncIntervalSeconds: 600 }
@@ -19,7 +19,7 @@ function fixture() {
       return { success: true, data: false }
     },
     async loadFullSyncState() {
-      return { success: true, data: {
+      return { success: true, data: syncState ?? {
         last_success_time: null,
         last_attempt_time: Math.floor(Date.now() / 1000),
         failed_targets: ['synthetic']
@@ -77,4 +77,26 @@ test('real background-to-foreground and network recovery can retry a failed hand
     ['auto', 'foreground_handoff'], ['auto', 'foreground_handoff'], ['auto', 'handoff_retry']
   ])
   assert.notEqual(scheduler.handoffPendingGeneration, 0)
+})
+
+test('a failed sync leaves the next timer wake to Core even with a recent success', async () => {
+  const now = Math.floor(Date.now() / 1000)
+  const { scheduler, calls } = fixture({
+    last_success_time: now - 120,
+    last_attempt_time: now - 61,
+    failed_targets: ['remote_probe']
+  })
+  await scheduler.runIfDue()
+  assert.deepEqual(calls, [['auto', 'auto_timer']])
+})
+
+test('a successful sync still honors the normal configured interval', async () => {
+  const now = Math.floor(Date.now() / 1000)
+  const { scheduler, calls } = fixture({
+    last_success_time: now - 120,
+    last_attempt_time: now - 120,
+    failed_targets: []
+  })
+  await scheduler.runIfDue()
+  assert.deepEqual(calls, [])
 })
