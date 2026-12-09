@@ -6,7 +6,7 @@ import { HanddrawnFrame } from './HanddrawnTheme'
 @ComponentV2
 export struct HanddrawnCanvas {
   @Param frame: HanddrawnFrame | null = null
-  @Param size: number = 24
+  @Param iconSize: number = 24
 
   private settings: RenderingContextSettings = new RenderingContextSettings(true)
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings)
@@ -42,15 +42,15 @@ export struct HanddrawnCanvas {
       return
     }
     const ctx = this.context
-    ctx.clearRect(0, 0, this.size, this.size)
+    ctx.clearRect(0, 0, this.iconSize, this.iconSize)
     const frame = this.frame
     if (frame === null) {
       return
     }
-    const scale = Math.min(this.size / frame.width, this.size / frame.height)
+    const scale = Math.min(this.iconSize / frame.width, this.iconSize / frame.height)
     const rgba = frame.color.rgba
     ctx.save()
-    ctx.translate((this.size - frame.width * scale) / 2, (this.size - frame.height * scale) / 2)
+    ctx.translate((this.iconSize - frame.width * scale) / 2, (this.iconSize - frame.height * scale) / 2)
     ctx.scale(scale, scale)
     if (frame.color.role === 'fixed' && rgba !== undefined) {
       ctx.fillStyle = `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${rgba[3] / 255})`
@@ -98,8 +98,8 @@ export struct HanddrawnCanvas {
 
   build() {
     Canvas(this.context)
-      .width(this.size)
-      .height(this.size)
+      .width(this.iconSize)
+      .height(this.iconSize)
       .hitTestBehavior(HitTestMode.None)
       .accessibilityLevel('no')
       .onReady(() => {

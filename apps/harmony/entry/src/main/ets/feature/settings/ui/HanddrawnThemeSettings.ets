@@ -181,7 +181,7 @@ export struct HanddrawnThemeSettings {
                 this.stop(true)
               }
             })
-          HanddrawnCanvas({ frame: this.frame, size: 64 })
+          HanddrawnCanvas({ frame: this.frame, iconSize: 64 })
         }
         .width('100%')
 

@@ -8,7 +8,7 @@ export struct HanddrawnLiveIcon {
   @Param resourceId: string = ''
   @Param restFrame: HanddrawnFrame | null = null
   @Param animate: boolean = false
-  @Param size: number = 24
+  @Param iconSize: number = 24
 
   @Local private frame: HanddrawnFrame | null = null
   private visible: boolean = false
@@ -77,6 +77,6 @@ export struct HanddrawnLiveIcon {
   }
 
   build() {
-    HanddrawnCanvas({ frame: this.frame, size: this.size })
+    HanddrawnCanvas({ frame: this.frame, iconSize: this.iconSize })
   }
 }

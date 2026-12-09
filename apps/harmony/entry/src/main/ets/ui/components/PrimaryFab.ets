@@ -185,7 +185,7 @@ export struct PrimaryFab {
   private PlusGlyph() {
     if (this.inkTheme.add !== null) {
       HanddrawnLiveIcon({ resourceId: 'icon.add', restFrame: this.inkTheme.add,
-        animate: this.inkTheme.selection?.animationsEnabled ?? false, size: 28 })
+        animate: this.inkTheme.selection?.animationsEnabled ?? false, iconSize: 28 })
     } else {
       SymbolGlyph($r('sys.symbol.plus'))
         .fontSize(28)

@@ -44,7 +44,7 @@ export struct WideTopActions {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 6 }) {
         if (slot.role === ActionRole.Search) {
-          HanddrawnSearchIcon({ size: 20, nativeColor: $r('sys.color.font_primary') })
+          HanddrawnSearchIcon({ iconSize: 20, nativeColor: $r('sys.color.font_primary') })
         } else {
           Image(this.iconOf(slot.role))
             .width(20)

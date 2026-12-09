@@ -5,3 +5,5 @@
 [HanddrawnCanvas](HanddrawnCanvas.ets) 用 ArkUI Canvas 按原比例绘制动态／静态共用的轮廓，随主题重取前景与强调色，固定色保留透明度。[文件选择器](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-file-picker/) 与[文件操作](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-file-fs/)只用于导入，不访问作品目录。
 
 实际搜索、新建按钮由 HanddrawnLiveIcon 执行单次播放。显示或开启动画时读取缓存包的逐笔时间帧；切换包、关闭开关或离开组件时取消旧播放。按钮自身的点击区域与原生回退不变。
+
+手绘画布和实际图标组件用 `iconSize` 指定图标边长，以区别于 ArkUI 自带的 `.size()` 布局属性。
