@@ -21,6 +21,7 @@ Rectangle {
     required property var starmapBackendRef
     property var starMapController: null
     property var appState: ({})
+    property var addInk: null
     property var starmaps: []
     property string filterProjectId: ""
 
@@ -79,6 +80,7 @@ Rectangle {
             Component {
                 id: createCover
                 HubCreateCard {
+                    ink: root.addInk
                     title: qsTr("新建星图")
                     onClicked: {
                         createDialog.starmapTitle = ""

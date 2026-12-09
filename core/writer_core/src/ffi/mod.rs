@@ -17,6 +17,7 @@ pub mod correction_ops;
 pub mod editor_conflict;
 pub mod editor_session_ops;
 pub mod handwriting_ops;
+pub mod handdrawn_ops;
 pub mod project_ops;
 pub mod search_ops;
 pub mod settings_ops;

@@ -5,6 +5,7 @@
 // 数据与副作用仍全部走现有 SettingsViewModel / 主题适配器 / 同步控制器，
 // 不复制窄屏 SectionContent 的视觉 builder。
 
+import { HanddrawnThemeSettings } from '../HanddrawnThemeSettings'
 import { BuiltinThemeDto, LocalSettings } from '../../../../corebridge/dto/SettingsDtos'
 import { SyncConfig } from '../../../../corebridge/dto/SyncDtos'
 import { ThemeMode } from '../../../../ui/theme/HarmonyThemeTypes'
@@ -118,6 +119,7 @@ export struct WideSettingsCategoryContent {
     Column({ space: 4 }) {
       if (this.sectionId === 'appearance') {
         this.AppearanceRows()
+        HanddrawnThemeSettings()
       } else if (this.sectionId === 'editor') {
         this.EditorRows()
       } else if (this.sectionId === 'save') {

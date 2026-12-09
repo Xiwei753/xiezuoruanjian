@@ -417,6 +417,10 @@ ScrollView {
                                 root.saveAndNotify()
                             }
                         }
+                        HanddrawnThemeSettings {
+                            Layout.fillWidth: true
+                            backend: root.settingsBackendRef
+                        }
                         FormCard.FormButtonDelegate {
                             text: qsTr("导入正文字体")
                             description: HandwritingPreferences.face.status === FontLoader.Ready

@@ -10,6 +10,7 @@
 // - 窄屏 / 中屏路由页（overlayLayout=false）保持 CompactSettingsHeader + CompactScreenLayout。
 // 设置内容、保存逻辑、主题逻辑仍然全部走现有 SettingsViewModel 和 backend。
 
+import { HanddrawnThemeSettings } from './HanddrawnThemeSettings'
 import { promptAction, ComponentContent } from '@kit.ArkUI'
 import hilog from '@ohos.hilog'
 import { LocalSettings, BuiltinThemeDto } from '../../../corebridge/dto/SettingsDtos'
@@ -1362,6 +1363,8 @@ export struct SettingsContent {
         .backgroundColor(this.settingHighlightColor('selectedBuiltinThemeId'))
         .margin({ bottom: 16 })
       }
+
+      HanddrawnThemeSettings()
 
       // 界面语言
       Row() {

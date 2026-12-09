@@ -6,6 +6,8 @@
 // Toggle 不承担业务点击，只由内部 Button 执行创建。低版本/不支持设备保留 #937 的玻璃效果。
 // 按住时锁住底栏的横向滑动切页，拖过阈值则不触发创建。
 
+import { HanddrawnLiveIcon } from '../../platform/handdrawn/HanddrawnLiveIcon'
+import { HanddrawnTheme } from '../../platform/handdrawn/HanddrawnTheme'
 import { hdsEffect } from '@kit.UIDesignKit'
 import { PRIMARY_FAB_SIZE_VP } from '../theme/LayoutTokens'
 import { HarmonyMaterialService } from '../../platform/material/HarmonyMaterialService'
@@ -17,6 +19,7 @@ const DRAG_SLOP_VP: number = 8
 
 @ComponentV2
 export struct PrimaryFab {
+  @Local private inkTheme: HanddrawnTheme = HanddrawnTheme.instance()
   /** 点击回调 */
   @Param onTap: () => void = () => {}
   /**
@@ -180,11 +183,16 @@ export struct PrimaryFab {
 
   @Builder
   private PlusGlyph() {
-    SymbolGlyph($r('sys.symbol.plus'))
-      .fontSize(28)
-      .fontColor([$r('sys.color.icon_primary')])
-      .hitTestBehavior(HitTestMode.None)
-      .accessibilityLevel('no')
+    if (this.inkTheme.add !== null) {
+      HanddrawnLiveIcon({ resourceId: 'icon.add', restFrame: this.inkTheme.add,
+        animate: this.inkTheme.selection?.animationsEnabled ?? false, size: 28 })
+    } else {
+      SymbolGlyph($r('sys.symbol.plus'))
+        .fontSize(28)
+        .fontColor([$r('sys.color.icon_primary')])
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityLevel('no')
+    }
   }
 
   @Builder

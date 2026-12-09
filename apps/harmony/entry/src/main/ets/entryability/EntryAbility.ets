@@ -7,6 +7,7 @@ import { getAdaptiveContext } from '../ui/adaptive/AdaptiveContext'
 import { ContinuationEntrypoint } from '../platform/continuity/ContinuationEntrypoint'
 import { NativeWriterCoreBridge } from '../corebridge/NativeWriterCoreBridge'
 import { HarmonyDeviceIdentity } from '../platform/identity/HarmonyDeviceIdentity'
+import { HanddrawnTheme } from '../platform/handdrawn/HanddrawnTheme'
 import { HarmonyThemeAdapter } from '../ui/theme/HarmonyThemeAdapter'
 import { HarmonyColorModeController } from '../ui/theme/HarmonyColorModeController'
 import { HarmonyCrashEventWatcher } from '../platform/diagnostics/HarmonyCrashEventWatcher'
@@ -65,6 +66,8 @@ export default class EntryAbility extends UIAbility {
 
     // Issue #767：首次启动注入当前系统 colorMode，避免一直靠默认值 0 先按亮色启动。
     this.initSystemColorMode()
+    // Device art needs neither a workspace nor a loaded editor session.
+    void HanddrawnTheme.instance().initialize(this.context)
 
     // Issue #773 评论 5844589231：订阅系统 HiAppEvent 崩溃事件，
     // 在下一次启动时把上一轮 crash fault log 补进 diagnostics/crashes/。

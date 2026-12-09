@@ -1315,6 +1315,180 @@ static napi_value Napi_nativeGlobalSearchPage(napi_env env, napi_callback_info i
     return NapiCoreAsyncSubmitJson(env, "nativeGlobalSearchPage", pack, NapiCall_nativeGlobalSearchPage, NapiCoreDeletePack<NapiPack_nativeGlobalSearchPage>);
 }
 
+// nativeHanddrawnThemeAnimation ← writer_core_handdrawn_theme_animation_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeHanddrawnThemeAnimation {
+    NapiStringArg arg0;
+    bool arg1;
+};
+}  // namespace
+static char* NapiCall_nativeHanddrawnThemeAnimation(void* pack) {
+    auto* args = static_cast<NapiPack_nativeHanddrawnThemeAnimation*>(pack);
+    return writer_core_handdrawn_theme_animation_json(args->arg0.get(), args->arg1);
+}
+static napi_value Napi_nativeHanddrawnThemeAnimation(napi_env env, napi_callback_info info) {
+    napi_value argv[2] = {nullptr};
+    size_t argc = 2;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeHanddrawnThemeAnimation();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_bool(env, argv[1], &pack->arg1)) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeHanddrawnThemeAnimation", pack, NapiCall_nativeHanddrawnThemeAnimation, NapiCoreDeletePack<NapiPack_nativeHanddrawnThemeAnimation>);
+}
+
+// nativeHanddrawnThemeEnable ← writer_core_handdrawn_theme_enable_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeHanddrawnThemeEnable {
+    NapiStringArg arg0;
+    bool arg1;
+};
+}  // namespace
+static char* NapiCall_nativeHanddrawnThemeEnable(void* pack) {
+    auto* args = static_cast<NapiPack_nativeHanddrawnThemeEnable*>(pack);
+    return writer_core_handdrawn_theme_enable_json(args->arg0.get(), args->arg1);
+}
+static napi_value Napi_nativeHanddrawnThemeEnable(napi_env env, napi_callback_info info) {
+    napi_value argv[2] = {nullptr};
+    size_t argc = 2;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeHanddrawnThemeEnable();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_bool(env, argv[1], &pack->arg1)) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeHanddrawnThemeEnable", pack, NapiCall_nativeHanddrawnThemeEnable, NapiCoreDeletePack<NapiPack_nativeHanddrawnThemeEnable>);
+}
+
+// nativeHanddrawnThemeFrame ← writer_core_handdrawn_theme_frame_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeHanddrawnThemeFrame {
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+    double arg2;
+    bool arg3;
+};
+}  // namespace
+static char* NapiCall_nativeHanddrawnThemeFrame(void* pack) {
+    auto* args = static_cast<NapiPack_nativeHanddrawnThemeFrame*>(pack);
+    return writer_core_handdrawn_theme_frame_json(args->arg0.get(), args->arg1.get(), args->arg2, args->arg3);
+}
+static napi_value Napi_nativeHanddrawnThemeFrame(napi_env env, napi_callback_info info) {
+    napi_value argv[4] = {nullptr};
+    size_t argc = 4;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeHanddrawnThemeFrame();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_string(env, argv[1], pack->arg1.out())
+        || !napi_arg_get_f64(env, argv[2], &pack->arg2)
+        || !napi_arg_get_bool(env, argv[3], &pack->arg3)) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeHanddrawnThemeFrame", pack, NapiCall_nativeHanddrawnThemeFrame, NapiCoreDeletePack<NapiPack_nativeHanddrawnThemeFrame>);
+}
+
+// nativeHanddrawnThemeImport ← writer_core_handdrawn_theme_import_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeHanddrawnThemeImport {
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+};
+}  // namespace
+static char* NapiCall_nativeHanddrawnThemeImport(void* pack) {
+    auto* args = static_cast<NapiPack_nativeHanddrawnThemeImport*>(pack);
+    return writer_core_handdrawn_theme_import_json(args->arg0.get(), args->arg1.get());
+}
+static napi_value Napi_nativeHanddrawnThemeImport(napi_env env, napi_callback_info info) {
+    napi_value argv[2] = {nullptr};
+    size_t argc = 2;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeHanddrawnThemeImport();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_string(env, argv[1], pack->arg1.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeHanddrawnThemeImport", pack, NapiCall_nativeHanddrawnThemeImport, NapiCoreDeletePack<NapiPack_nativeHanddrawnThemeImport>);
+}
+
+// nativeHanddrawnThemeReset ← writer_core_handdrawn_theme_reset_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeHanddrawnThemeReset {
+    NapiStringArg arg0;
+};
+}  // namespace
+static char* NapiCall_nativeHanddrawnThemeReset(void* pack) {
+    auto* args = static_cast<NapiPack_nativeHanddrawnThemeReset*>(pack);
+    return writer_core_handdrawn_theme_reset_json(args->arg0.get());
+}
+static napi_value Napi_nativeHanddrawnThemeReset(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeHanddrawnThemeReset();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeHanddrawnThemeReset", pack, NapiCall_nativeHanddrawnThemeReset, NapiCoreDeletePack<NapiPack_nativeHanddrawnThemeReset>);
+}
+
+// nativeHanddrawnThemeState ← writer_core_handdrawn_theme_state_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeHanddrawnThemeState {
+    NapiStringArg arg0;
+};
+}  // namespace
+static char* NapiCall_nativeHanddrawnThemeState(void* pack) {
+    auto* args = static_cast<NapiPack_nativeHanddrawnThemeState*>(pack);
+    return writer_core_handdrawn_theme_state_json(args->arg0.get());
+}
+static napi_value Napi_nativeHanddrawnThemeState(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeHanddrawnThemeState();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeHanddrawnThemeState", pack, NapiCall_nativeHanddrawnThemeState, NapiCoreDeletePack<NapiPack_nativeHanddrawnThemeState>);
+}
+
 // nativeHandwritingFontAvailable ← writer_core_handwriting_font_available_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
 namespace {
 struct NapiPack_nativeHandwritingFontAvailable {

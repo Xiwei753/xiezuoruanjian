@@ -1,6 +1,42 @@
 {
   "string": [
     {
+      "name": "handdrawn_theme",
+      "value": "手绘资源"
+    },
+    {
+      "name": "handdrawn_import",
+      "value": "导入手绘资源"
+    },
+    {
+      "name": "handdrawn_replace",
+      "value": "替换手绘资源"
+    },
+    {
+      "name": "handdrawn_animate",
+      "value": "手绘图标动画"
+    },
+    {
+      "name": "handdrawn_enable",
+      "value": "使用手绘资源"
+    },
+    {
+      "name": "handdrawn_stop",
+      "value": "停止播放"
+    },
+    {
+      "name": "handdrawn_play",
+      "value": "播放笔迹"
+    },
+    {
+      "name": "handdrawn_reset",
+      "value": "恢复默认图标"
+    },
+    {
+      "name": "handdrawn_error",
+      "value": "无法更新手绘资源，已保留当前选择。"
+    },
+    {
       "name": "editor_font_file",
       "value": "正文字体文件"
     },

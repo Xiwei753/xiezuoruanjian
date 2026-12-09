@@ -32,6 +32,7 @@ ColumnLayout {
     property var layoutState: null
     property string pageKey: "hub.projects"
     property var appState: ({})
+    property var handdrawnBackend: null
     property string starmapTitle: ""
     property bool starmapFocusIsRoot: true
     property real currentFontSize: 16
@@ -274,6 +275,7 @@ ColumnLayout {
                     anchors.verticalCenter: parent.verticalCenter
                     dt: root.dt
                     appState: root.appState
+                    handdrawnBackend: root.handdrawnBackend
                     syncSource: root.mode
                     compact: root.compactActions
                     onRequestSync: root.requestSync()

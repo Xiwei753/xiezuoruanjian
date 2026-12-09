@@ -20,6 +20,7 @@
 // 手势：按住胶囊任意位置（含按钮之间空隙与内边距）不得触发一级 Tabs 的横向滑动切页，
 // 与 PrimaryFab 共用 PrimaryTabGestureLock。
 
+import { HanddrawnSearchIcon } from '../../../../platform/handdrawn/HanddrawnSearchIcon'
 import { ActionSlot, ActionRole } from '../../ScreenSemantics'
 import { sortedHeaderTrailingActions } from '../../NavigationHeaderActionModel'
 import { NavigationHeaderActionDispatcher } from '../../NavigationHeaderActionDispatcher'
@@ -37,6 +38,7 @@ const DRAG_SLOP_VP: number = 8
 
 @ComponentV2
 export struct HeaderActionCapsule {
+
   /** 平台动作表下发的页头动作 */
   @Param actionSlots: ActionSlot[] = []
   @Local dragged: boolean = false
@@ -56,9 +58,6 @@ export struct HeaderActionCapsule {
   private iconOf(slot: ActionSlot): Resource {
     if (slot.role === ActionRole.Sync) {
       return $r('app.media.ic_refresh')
-    }
-    if (slot.role === ActionRole.Search) {
-      return $r('app.media.ic_search')
     }
     return $r('app.media.ic_settings')
   }
@@ -100,10 +99,14 @@ export struct HeaderActionCapsule {
     Row() {
       ForEach(sortedHeaderTrailingActions(this.actionSlots), (slot: ActionSlot) => {
         Button({ type: ButtonType.Normal }) {
-          Image(this.iconOf(slot))
-            .width(24)
-            .height(24)
-            .fillColor($r('sys.color.icon_primary'))
+          if (slot.role === ActionRole.Search) {
+            HanddrawnSearchIcon()
+          } else {
+            Image(this.iconOf(slot))
+              .width(24)
+              .height(24)
+              .fillColor($r('sys.color.icon_primary'))
+          }
         }
         .width(ACTION_BUTTON_SIZE_VP)
         .height(ACTION_BUTTON_SIZE_VP)

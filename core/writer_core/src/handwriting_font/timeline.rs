@@ -119,7 +119,7 @@ impl Stroke {
     }
 
     fn partial(&self, time: f64, out: &mut Vec<Vec<Point>>) {
-        let n = self.samples.partition_point(|s| s[2] <= time);
+        let n = crate::ink_timeline::prefix_len(&self.samples, time);
         if n == 0 || n == self.samples.len() {
             return;
         }

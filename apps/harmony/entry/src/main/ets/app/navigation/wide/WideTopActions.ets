@@ -3,6 +3,7 @@
 // Issue #972：宽屏顶栏从零重写为普通 ArkUI Button，不再使用 HDS HeaderActionCapsule
 // 或 systemMaterial。动作仍完全来自平台动作表 ScreenSemantics，并通过唯一 dispatcher 执行。
 
+import { HanddrawnSearchIcon } from '../../../platform/handdrawn/HanddrawnSearchIcon'
 import { ActionRole, ActionSlot } from '../ScreenSemantics'
 import { sortedHeaderTrailingActions } from '../NavigationHeaderActionModel'
 import { NavigationHeaderActionDispatcher } from '../NavigationHeaderActionDispatcher'
@@ -25,9 +26,6 @@ export struct WideTopActions {
     if (role === ActionRole.Sync) {
       return $r('app.media.ic_refresh')
     }
-    if (role === ActionRole.Search) {
-      return $r('app.media.ic_search')
-    }
     return $r('app.media.ic_settings')
   }
 
@@ -45,10 +43,14 @@ export struct WideTopActions {
   ActionButton(slot: ActionSlot) {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 6 }) {
-        Image(this.iconOf(slot.role))
-          .width(20)
-          .height(20)
-          .fillColor($r('sys.color.font_primary'))
+        if (slot.role === ActionRole.Search) {
+          HanddrawnSearchIcon({ size: 20, nativeColor: $r('sys.color.font_primary') })
+        } else {
+          Image(this.iconOf(slot.role))
+            .width(20)
+            .height(20)
+            .fillColor($r('sys.color.font_primary'))
+        }
 
         Text(this.labelOf(slot.role))
           .fontSize(14)
