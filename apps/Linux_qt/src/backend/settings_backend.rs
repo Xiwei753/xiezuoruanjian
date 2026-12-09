@@ -28,7 +28,9 @@ use crate::platform::linux_qt::desktop_settings;
 pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
+        include!("cxx-qt-lib/qurl.h");
 
+        type QUrl = cxx_qt_lib::QUrl;
         type QString = cxx_qt_lib::QString;
     }
 
@@ -185,10 +187,27 @@ pub mod qobject {
         fn list_builtin_themes_json(self: &SettingsBackend) -> QString;
 
         #[qinvokable]
+        fn handdrawn_state_json(self: &SettingsBackend) -> QString;
+
+        #[qinvokable]
+        fn handdrawn_frame_json(self: &SettingsBackend, id: QString, time_ms: f64, preview: bool) -> QString;
+
+        #[qinvokable]
+        fn update_handdrawn(self: Pin<&mut SettingsBackend>, operation: QString, source: QUrl, enabled: bool);
+
+        #[qsignal]
+        fn handdrawn_updated(self: Pin<&mut SettingsBackend>, error: QString);
+
+        #[qinvokable]
         fn refresh_theme_data(self: Pin<&mut SettingsBackend>);
 
     }
+
+    impl cxx_qt::Threading for SettingsBackend {}
 }
+
+#[path = "handdrawn_theme.rs"]
+mod handdrawn_theme;
 
 /// QML 可见的设置后端在 Rust 侧的状态（Issue #1072：CXX-Qt 迁移）。
 ///

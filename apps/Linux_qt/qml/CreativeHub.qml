@@ -34,6 +34,15 @@ Rectangle {
     property var starmapBackendRef: null
     property var starMapController: null
     property var appState: ({})
+    property var handdrawnBackend: null
+    readonly property var addInk: artPlayback.frame
+
+    HanddrawnPlayback {
+        id: artPlayback
+        backend: root.handdrawnBackend
+        resourceId: "icon.add"
+        active: root.visible
+    }
     property var tree: []
     // Issue #796 评论 5886483653: Hub tab 由 appController.hubTab 驱动，
     // 不要 Loader 重建后永远回默认 0。
@@ -80,7 +89,10 @@ Rectangle {
 
     onCurrentTabChanged: applyPageWidth()
     onLayoutStateChanged: applyPageWidth()
-    Component.onCompleted: applyPageWidth()
+    Component.onCompleted: {
+        applyPageWidth()
+        refreshAddIcon()
+    }
 
     // 顶栏已在 main.qml 统一绘制，本页内容从顶栏底线之下开始。
     // Issue #1014：导航与内容改为 Qt 原生 SplitView，左栏宽度按 Hub tab 分别保存。
@@ -187,6 +199,7 @@ Rectangle {
                 Layout.fillHeight: true
                 active: root.currentTab === 0
                 sourceComponent: ProjectHomePage {
+                    addInk: root.addInk
                     dt: root.dt
                     editorBackendRef: root.editorBackendRef
                     projectBackendRef: root.projectBackendRef
@@ -214,6 +227,7 @@ Rectangle {
                 Layout.fillHeight: true
                 active: root.currentTab === 1
                 sourceComponent: StarMapPage {
+                    addInk: root.addInk
                     dt: root.dt
                     starmapBackendRef: root.starmapBackendRef
                     starMapController: root.starMapController

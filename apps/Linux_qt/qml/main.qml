@@ -1864,6 +1864,7 @@ Kirigami.ApplicationWindow {
             layoutState: desktopLayout
             dt: designTokens
             appState: window.appState
+            handdrawnBackend: settingsBackend
             starmapTitle: appController.starmapTitle
             starmapFocusIsRoot: starmapWorkspaceLoader.item
                 && starmapWorkspaceLoader.item.focusIsRoot !== undefined
@@ -2001,6 +2002,7 @@ Kirigami.ApplicationWindow {
             anchors.fill: parent
             active: rootHasWorkspace && appController.route === "hub"
             sourceComponent: CreativeHub {
+                handdrawnBackend: settingsBackend
                 dt: designTokens
                 layoutState: desktopLayout
                 projectBackendRef: projectBackend

@@ -8,6 +8,7 @@ Rectangle {
 
     required property string title
 
+    property var ink: null
     property bool hovered: false
     property bool pressVisual: false
 
@@ -46,12 +47,23 @@ Rectangle {
         spacing: Kirigami.Units.smallSpacing
 
         Kirigami.Icon {
+            visible: !root.ink
             anchors.horizontalCenter: parent.horizontalCenter
             source: "list-add"
             fallback: Qt.resolvedUrl("qrc:/icons/starmap-add.svg")
             width: Kirigami.Units.iconSizes.huge
             height: width
             color: root.hovered ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+        }
+
+        HanddrawnCanvas {
+            visible: !!root.ink
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Kirigami.Units.iconSizes.huge
+            height: width
+            frame: root.ink
+            foreground: root.hovered ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+            accent: Kirigami.Theme.highlightColor
         }
 
         Label {

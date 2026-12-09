@@ -418,6 +418,57 @@
     </message>
 </context>
 <context>
+    <name>HanddrawnThemeSettings</name>
+    <message>
+        <source>无法更新手绘资源，已保留当前选择。</source>
+        <translation>无法更新手绘资源，已保留当前选择。</translation>
+    </message>
+    <message>
+        <source>导入手绘资源</source>
+        <translation>导入手绘资源</translation>
+    </message>
+    <message>
+        <source>手绘资源包 (*.sjart)</source>
+        <translation>手绘资源包 (*.sjart)</translation>
+    </message>
+    <message>
+        <source>替换手绘资源</source>
+        <translation>替换手绘资源</translation>
+    </message>
+    <message>
+        <source>选择手作导出的资源包</source>
+        <translation>选择手作导出的资源包</translation>
+    </message>
+    <message>
+        <source>使用手绘资源</source>
+        <translation>使用手绘资源</translation>
+    </message>
+    <message>
+        <source>恢复默认图标</source>
+        <translation>恢复默认图标</translation>
+    </message>
+    <message>
+        <source>预览资源</source>
+        <translation>预览资源</translation>
+    </message>
+    <message>
+        <source>播放笔迹</source>
+        <translation>播放笔迹</translation>
+    </message>
+    <message>
+        <source>停止播放</source>
+        <translation>停止播放</translation>
+    </message>
+    <message>
+        <source>手绘图标动画</source>
+        <translation>手绘图标动画</translation>
+    </message>
+    <message>
+        <source>图标出现时按原笔顺播放一次</source>
+        <translation>图标出现时按原笔顺播放一次</translation>
+    </message>
+</context>
+<context>
     <name>HubContentGrid</name>
     <message>
         <source>暂无数据</source>

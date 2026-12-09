@@ -32,6 +32,7 @@ Rectangle {
     property var editorBackendRef: null
     property var projectBackendRef: null
     property var appState: ({})
+    property var addInk: null
     property var tree: []
 
     property bool deletingProjects: false
@@ -136,6 +137,7 @@ Rectangle {
             Component {
                 id: createCover
                 HubCreateCard {
+                    ink: root.addInk
                     title: qsTr("新建作品")
                     onClicked: root.createProject()
                 }

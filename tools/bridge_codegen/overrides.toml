@@ -415,3 +415,27 @@ async = true
 [[functions]]
 rust = "writer_core_handwriting_font_available_json"
 async = true
+
+[[functions]]
+rust = "writer_core_handdrawn_theme_state_json"
+async = true
+
+[[functions]]
+rust = "writer_core_handdrawn_theme_import_json"
+async = true
+
+[[functions]]
+rust = "writer_core_handdrawn_theme_animation_json"
+async = true
+
+[[functions]]
+rust = "writer_core_handdrawn_theme_enable_json"
+async = true
+
+[[functions]]
+rust = "writer_core_handdrawn_theme_reset_json"
+async = true
+
+[[functions]]
+rust = "writer_core_handdrawn_theme_frame_json"
+async = true

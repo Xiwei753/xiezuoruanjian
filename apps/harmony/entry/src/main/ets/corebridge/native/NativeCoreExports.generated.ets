@@ -95,6 +95,12 @@ export interface NativeCoreExports {
   nativeGetWritingStatsHeatmap(year: number): Promise<string>
   nativeGetWritingStatsSummary(startDate: string | null, endDate: string | null): string
   nativeGlobalSearchPage(query: string | null, scope: string | null, limit: number, cursor: string | null, contextJson: string | null): Promise<string>
+  nativeHanddrawnThemeAnimation(root: string | null, enabled: boolean): Promise<string>
+  nativeHanddrawnThemeEnable(root: string | null, enabled: boolean): Promise<string>
+  nativeHanddrawnThemeFrame(root: string | null, id: string | null, timeMs: number, preview: boolean): Promise<string>
+  nativeHanddrawnThemeImport(root: string | null, source: string | null): Promise<string>
+  nativeHanddrawnThemeReset(root: string | null): Promise<string>
+  nativeHanddrawnThemeState(root: string | null): Promise<string>
   nativeHandwritingFontAvailable(path: string | null, family: string | null): Promise<string>
   nativeHandwritingReveal(path: string | null, family: string | null, scalar: number): Promise<string>
   nativeInit(appDataRoot: string | null, filesDir: string | null, cacheDir: string | null, deviceId: string | null, appVersion: string | null, locale: string | null, timezone: string | null, isConnected: number, isMetered: number): number

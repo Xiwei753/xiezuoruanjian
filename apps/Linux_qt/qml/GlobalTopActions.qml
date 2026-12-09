@@ -25,6 +25,15 @@ RowLayout {
     // 当前页面来源，用于把真实按钮点击与后续 request_id/source 关联起来。
     property string syncSource: "unknown"
     property bool compact: false
+    property var handdrawnBackend: null
+    readonly property var searchInk: artPlayback.frame
+
+    HanddrawnPlayback {
+        id: artPlayback
+        backend: root.handdrawnBackend
+        resourceId: "icon.search"
+        active: root.visible
+    }
 
     signal requestSync()
     signal requestSearch()
@@ -103,6 +112,7 @@ RowLayout {
 
     // 搜索按钮（固定显示）
     MotionToolButton {
+        visible: !root.searchInk
         icon.name: "search"
         icon.source: "qrc:/icons/top-search.svg"
         icon.color: Kirigami.Theme.textColor
@@ -113,6 +123,31 @@ RowLayout {
         ToolTip.visible: hovered
         ToolTip.text: qsTr("搜索")
         onClicked: root.requestSearch()
+    }
+
+    MotionToolButton {
+        id: searchButton
+        visible: !!root.searchInk
+        text: qsTr("搜索")
+        ToolTip.visible: hovered
+        ToolTip.text: text
+        onClicked: root.requestSearch()
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+            HanddrawnCanvas {
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: 20
+                Layout.preferredHeight: 20
+                frame: root.searchInk
+                foreground: Kirigami.Theme.textColor
+                accent: Kirigami.Theme.highlightColor
+            }
+            Label {
+                visible: !root.compact
+                text: searchButton.text
+                color: Kirigami.Theme.textColor
+            }
+        }
     }
 
     // 设置按钮

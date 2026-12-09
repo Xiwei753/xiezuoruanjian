@@ -311,6 +311,44 @@ char* writer_core_editor_session_undo(uint64_t session_id, uint64_t expected_rev
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_editor_session_update_composition(uint64_t session_id, uint64_t composition_session_id, uint64_t composition_generation, const char* new_preedit_text, uint32_t new_preedit_cursor_offset, uint64_t expected_revision);
 
+// ── core/writer_core/src/ffi/handdrawn_ops.rs ──
+// Toggle one-shot stroke animation in UI icons; explicit previews still work.
+//
+// Safety:
+// Non-null pointers must be live NUL-terminated UTF-8 strings. Free the result
+// with `writer_core_free_string`.
+char* writer_core_handdrawn_theme_animation_json(const char* root, bool enabled);
+// Toggle custom resources without discarding the installed package.
+//
+// Safety:
+// Non-null pointers must be live NUL-terminated UTF-8 strings. Free the result
+// with `writer_core_free_string`.
+char* writer_core_handdrawn_theme_enable_json(const char* root, bool enabled);
+// Sample the cached resource. Negative `time_ms` requests the final static frame.
+//
+// Safety:
+// Non-null pointers must be live NUL-terminated UTF-8 strings. Free the result
+// with `writer_core_free_string`.
+char* writer_core_handdrawn_theme_frame_json(const char* root, const char* id, double time_ms, bool preview);
+// Validate and commit a sandbox copy of the picked handdrawn package.
+//
+// Safety:
+// Non-null pointers must be live NUL-terminated UTF-8 strings. Free the result
+// with `writer_core_free_string`.
+char* writer_core_handdrawn_theme_import_json(const char* root, const char* source);
+// Remove the installed package and restore native icons.
+//
+// Safety:
+// Non-null pointers must be live NUL-terminated UTF-8 strings. Free the result
+// with `writer_core_free_string`.
+char* writer_core_handdrawn_theme_reset_json(const char* root);
+// Read the current device's handdrawn resource selection.
+//
+// Safety:
+// Non-null pointers must be live NUL-terminated UTF-8 strings. Free the result
+// with `writer_core_free_string`.
+char* writer_core_handdrawn_theme_state_json(const char* root);
+
 // ── core/writer_core/src/ffi/handwriting_ops.rs ──
 // Check whether a registered sandbox font has a playable SJHW table.
 //
