@@ -14,8 +14,8 @@ Version:        1.0.0
 Release:        1%{?dist}
 Summary:        素笺写作 — 跨平台写作软件
 
-# 仓库根目录 LICENSE 为 GNU GPL v3，此处使用 SPDX 表达式。
-License:        GPL-3.0-only
+# Qt 内置字体另按 SIL OFL 1.1 分发。
+License:        GPL-3.0-only AND OFL-1.1
 URL:            https://github.com/Xiwei753/xiezuoruanjian
 Source0:        %{name}-%{version}.tar.gz
 
@@ -148,6 +148,7 @@ ln -s libonnxruntime.so.1.22.0 %{buildroot}%{_libdir}/sujian/libonnxruntime.so
 %license LICENSE third_party/macbert4csc/LICENSE third_party/onnxruntime/LICENSE
 # Issue #1014：MCP 使用 AGPL-3.0-only，独立许可证正文随包提供。
 %license apps/sujian_mcp/LICENSE
+%license apps/Linux_qt/qml/fonts/OFL-*.txt
 %doc README.md packaging/correction/THIRD_PARTY_MODEL_NOTICES.md third_party/macbert4csc/NOTICE third_party/onnxruntime/NOTICE
 %{_bindir}/sujian
 %{_bindir}/sujian-mcp

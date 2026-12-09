@@ -82,6 +82,8 @@ cp "$BUNDLE_DIR/runtime/libonnxruntime.so."* "$APPDIR/usr/lib/sujian/libonnxrunt
 # Issue #1014：MCP 自身 AGPL 许可证随 AppImage 提供。
 mkdir -p "$APPDIR/usr/share/licenses/sujian/sujian_mcp"
 cp "$ROOT/apps/sujian_mcp/LICENSE" "$APPDIR/usr/share/licenses/sujian/sujian_mcp/LICENSE"
+mkdir -p "$APPDIR/usr/share/licenses/sujian/fonts"
+cp "$ROOT"/apps/Linux_qt/qml/fonts/OFL-*.txt "$APPDIR/usr/share/licenses/sujian/fonts/"
 
 echo "==> 部署 Qt 运行库/插件"
 # MCP 是独立 Rust ELF；把它也交给 linuxdeploy 处理动态库。

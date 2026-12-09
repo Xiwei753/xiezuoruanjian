@@ -35,10 +35,84 @@ ScrollView {
 
     FileDialog {
         id: handwritingPicker
+        objectName: "bodyFontImportPicker"
         title: qsTr("导入正文字体")
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("TrueType 字体 (*.ttf)")]
         onAccepted: HandwritingPreferences.selectFont(selectedFile)
+    }
+
+    FontDialog {
+        id: systemFontPicker
+        objectName: "bodyFontSystemPicker"
+        title: qsTr("选择系统正文字体")
+        onAccepted: HandwritingPreferences.selectPreset("system", selectedFont.family)
+    }
+
+    Dialog {
+        id: fontMenu
+        objectName: "bodyFontMenu"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent ? parent.width - 32 : 440, 440)
+        title: qsTr("正文字体")
+        modal: true
+
+        contentItem: ColumnLayout {
+            spacing: 4
+            Repeater {
+                model: ["default", "kai", "song", "sans"]
+                delegate: ItemDelegate {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    text: HandwritingPreferences.displayName(modelData)
+                    highlighted: HandwritingPreferences.selection === modelData
+                    onClicked: {
+                        HandwritingPreferences.selectPreset(modelData)
+                        fontMenu.close()
+                    }
+                }
+            }
+            ItemDelegate {
+                Layout.fillWidth: true
+                text: HandwritingPreferences.selection === "system"
+                    ? qsTr("系统字体 · %1").arg(HandwritingPreferences.systemFamily)
+                    : qsTr("选择系统字体…")
+                highlighted: HandwritingPreferences.selection === "system"
+                onClicked: {
+                    fontMenu.close()
+                    systemFontPicker.selectedFont = Qt.font({family: HandwritingPreferences.systemFamily})
+                    systemFontPicker.open()
+                }
+            }
+            ItemDelegate {
+                Layout.fillWidth: true
+                visible: HandwritingPreferences.fontUrl.toString() !== ""
+                text: HandwritingPreferences.displayName("imported")
+                highlighted: HandwritingPreferences.selection === "imported"
+                onClicked: {
+                    HandwritingPreferences.selectFont(HandwritingPreferences.fontUrl)
+                    fontMenu.close()
+                }
+            }
+            ItemDelegate {
+                Layout.fillWidth: true
+                text: qsTr("导入手写字体…")
+                onClicked: {
+                    fontMenu.close()
+                    handwritingPicker.open()
+                }
+            }
+            ItemDelegate {
+                Layout.fillWidth: true
+                visible: HandwritingPreferences.fontUrl.toString() !== ""
+                text: qsTr("清除已导入字体")
+                onClicked: {
+                    HandwritingPreferences.clearImportedFont()
+                    fontMenu.close()
+                }
+            }
+        }
     }
 
     clip: true
@@ -422,27 +496,24 @@ ScrollView {
                             backend: root.settingsBackendRef
                         }
                         FormCard.FormButtonDelegate {
-                            text: qsTr("导入正文字体")
+                            objectName: "bodyFontSetting"
+                            text: qsTr("正文字体")
                             description: HandwritingPreferences.fontImportFailed
-                                ? qsTr("无法打开字体文件") : HandwritingPreferences.fontName || qsTr("选择本机 TTF 字体")
-                            onClicked: handwritingPicker.open()
-                        }
-                        FormCard.FormButtonDelegate {
-                            text: qsTr("恢复默认正文字体")
-                            visible: HandwritingPreferences.fontUrl.toString() !== ""
-                            onClicked: HandwritingPreferences.selectFont("")
+                                ? qsTr("无法打开字体文件，已保留当前字体")
+                                : HandwritingPreferences.displayName(HandwritingPreferences.selection)
+                            onClicked: fontMenu.open()
                         }
                         FormCard.FormSwitchDelegate {
                             text: qsTr("动态手写")
                             description: qsTr("播放支持笔迹时间轴的字形，其他字形保持静态")
-                            enabled: HandwritingPreferences.fontName !== ""
+                            enabled: HandwritingPreferences.selection === "imported" && HandwritingPreferences.fontName !== ""
                             checked: HandwritingPreferences.dynamicInk
                             onToggled: HandwritingPreferences.dynamicInk = checked
                         }
                         UserValueSpinBoxDelegate {
                             label: qsTr("每字播放时间")
                             visible: HandwritingPreferences.dynamicInk
-                            enabled: HandwritingPreferences.fontName !== ""
+                            enabled: HandwritingPreferences.selection === "imported" && HandwritingPreferences.fontName !== ""
                             from: 70
                             to: 1200
                             stepSize: 10

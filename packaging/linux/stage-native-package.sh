@@ -49,6 +49,8 @@ ln -s libonnxruntime.so.1.22.0 "$STAGE/usr/lib/sujian/libonnxruntime.so"
 
 # 同 RPM 保留主程序和第三方模型/运行时的许可与声明。
 install -Dm0644 "$ROOT/LICENSE" "$STAGE/usr/share/licenses/sujian/LICENSE"
+mkdir -p "$STAGE/usr/share/licenses/sujian/fonts"
+cp "$ROOT"/apps/Linux_qt/qml/fonts/OFL-*.txt "$STAGE/usr/share/licenses/sujian/fonts/"
 # Issue #1014：MCP crate 使用 AGPL-3.0-only，随包提供其自身许可证正文。
 install -Dm0644 "$ROOT/apps/sujian_mcp/LICENSE" "$STAGE/usr/share/licenses/sujian/sujian_mcp/LICENSE"
 install -Dm0644 "$ROOT/third_party/macbert4csc/LICENSE" "$STAGE/usr/share/licenses/sujian/macbert4csc-LICENSE"

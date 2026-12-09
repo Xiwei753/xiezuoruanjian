@@ -318,6 +318,20 @@ fn generate_qrc_resources(translation: &Path) {
         push_entry(&mut entries, &mut aliases, &resource_path, &name);
     });
 
+    // 共用 Qt 正文字体和随附的 OFL 许可证。
+    collect_top_level_files(&linux_qml.join("fonts"), &mut |path| {
+        if matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("ttf" | "otf" | "txt")
+        ) {
+            let name = path
+                .file_name()
+                .expect("font resource name")
+                .to_string_lossy();
+            push_entry(&mut entries, &mut aliases, path, &format!("fonts/{name}"));
+        }
+    });
+
     // 星图 QSG 着色器（qsb 已包含 HLSL/D3D11 变体）。
     for name in [
         "starmap_edge.vert.qsb",

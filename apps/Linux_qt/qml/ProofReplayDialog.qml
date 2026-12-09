@@ -32,7 +32,8 @@ Dialog {
     property real playbackSpeed: 1.0
     property int playbackInterval: 260
     property bool exportFailed: false
-    readonly property bool useNativeReplayText: HandwritingPreferences.fontName !== ""
+    readonly property bool useNativeReplayText: HandwritingPreferences.selection !== "default"
+    onUseNativeReplayTextChanged: { if (visible) refreshReplayInk() }
     property bool replayInkReady: false
     property bool inkActive: false
     readonly property bool playbackActive: playing || (inkActive && !inkAnimation.paused)
@@ -421,6 +422,7 @@ Dialog {
                 wrapMode: TextArea.Wrap
                 text: root.frame ? String(root.frame.text || "") : ""
                 placeholderText: qsTr("该章节还没有可回放的编辑事件")
+                font.family: HandwritingPreferences.editorFontFamily
                 font.pixelSize: 15
             }
         }
