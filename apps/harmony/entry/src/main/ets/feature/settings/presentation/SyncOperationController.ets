@@ -351,6 +351,7 @@ export class SyncOperationController {
         async (scope: SyncBarrierScope): Promise<SyncOutcome> => {
           // 同步前刷新网络状态，让 Core 使用当前而非启动时的网络快照。
           await this.refreshNetworkState()
+          void this.recordSystemProxyState(trigger)
           // Issue #1058 / #1065：把触发原因传给 Core 诊断，并按触发类型决定是否
           // 只跳过 Core 的调度防抖；不改变对象级 LWW 与正文三路比较（force_sync
           // 语义仅"跳过防抖窗口"）。用户手动入口与交接类触发跳过防抖，周期 timer
@@ -717,6 +718,16 @@ export class SyncOperationController {
         'NETWORK_STATE_UPDATE_FAILED: native bridge exception, stage=query_bridge, errorType=%{public}s',
         e instanceof Error ? e.name : 'Unknown')
     }
+  }
+
+  // 诊断查询不阻塞同步，也不把系统代理存在误记为请求实际经过代理。
+  private async recordSystemProxyState(trigger: SyncTriggerReason): Promise<void> {
+    const state: string = await NetworkStatusService.getInstance().queryDefaultHttpProxyState()
+    const fields: DiagnosticField[] = [
+      { key: 'trigger', value: trigger },
+      { key: 'default_http_proxy', value: state }
+    ]
+    HarmonyDiagnosticEvents.record('Info', 'App', 'sync.network.context', 'SyncOperationController', fields)
   }
 
   /** 执行同步诊断 */

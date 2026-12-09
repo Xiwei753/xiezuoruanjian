@@ -41,10 +41,49 @@ impl SyncTransport for CountingTransport {
     fn execute(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
         let request_body_bytes = request.body.as_ref().map_or(0, Vec::len);
         self.accounting.record_request(request_body_bytes);
-        let response = self.inner.execute(request)?;
+        let started = std::time::Instant::now();
+        let response = self.inner.execute(request).inspect_err(|error| {
+            log::warn!(
+                "sync.github_transport_error: category={} duration_ms={}",
+                diagnostic_transport_category(&error.category),
+                started.elapsed().as_millis()
+            );
+        })?;
         self.accounting.record_bytes_received(response.body.len());
         Ok(response)
     }
+}
+
+// 平台传输返回的分类是字符串。只有稳定枚举可进入日志，不记录原始错误链。
+fn diagnostic_transport_category(category: &str) -> &str {
+    match category {
+        "dns_failed"
+        | "connect_failed"
+        | "connect_refused"
+        | "connect_reset"
+        | "connect_aborted"
+        | "connect_permission_denied"
+        | "network_unreachable"
+        | "host_unreachable"
+        | "timeout"
+        | "response_read"
+        | "network" => category,
+        _ => "unknown",
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn github_transport_diagnostics_accept_only_known_categories() {
+    assert_eq!(
+        diagnostic_transport_category("connect_refused"),
+        "connect_refused"
+    );
+    assert_eq!(diagnostic_transport_category("dns_failed"), "dns_failed");
+    assert_eq!(
+        diagnostic_transport_category("Bearer private-token"),
+        "unknown"
+    );
 }
 
 fn transport_err_to_provider(e: TransportError) -> ProviderError {

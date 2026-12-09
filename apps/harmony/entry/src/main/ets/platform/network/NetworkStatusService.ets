@@ -61,6 +61,16 @@ export class NetworkStatusService {
     }
   }
 
+  /** 只报告系统 HTTP 代理是否配置，不读取或记录其地址、端口和例外列表。 */
+  async queryDefaultHttpProxyState(): Promise<string> {
+    try {
+      const proxy: connection.HttpProxy = await connection.getDefaultHttpProxy()
+      return proxy.host.length > 0 ? 'configured' : 'not_configured'
+    } catch (_) {
+      return 'unknown'
+    }
+  }
+
   /** 查询当前网络状态。查询失败时 known=false，绝不返回伪造的在线状态。 */
   async query(): Promise<NetworkSnapshot> {
     try {
