@@ -291,10 +291,7 @@ fn write_batch(s: &'static WriterState, batch: &[String]) -> bool {
             return false;
         }
     }
-    if file.flush().is_err() {
-        return false;
-    }
-    true
+    file.flush().is_ok()
 }
 
 /// 当前文件超过 1 MiB 时移动到带时间戳的轮转文件，然后裁剪旧日志。

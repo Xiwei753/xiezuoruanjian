@@ -117,7 +117,7 @@ impl StarMapStore {
                     self.current_load_phase = Some(LoadPhase::GraphMeta);
                 }
                 LoadPhase::CurrentObjects => {
-                    self.load_current_objects(&mut diagnostics)?;
+                    self.load_current_objects()?;
                     self.current_load_phase = Some(LoadPhase::CurrentObjects);
                 }
                 LoadPhase::PrefetchNearbyObjects => {
@@ -184,10 +184,7 @@ impl StarMapStore {
     }
 
     #[allow(clippy::excessive_nesting)]
-    pub(in crate::starmap::store) fn load_current_objects(
-        &mut self,
-        diagnostics: &mut Vec<LoadDiagnostic>,
-    ) -> Result<()> {
+    pub(in crate::starmap::store) fn load_current_objects(&mut self) -> Result<()> {
         // 正常加载按 graph.json 成员；只有首次没有本地 graph 时，才从实际
         // 对象目录重建一次成员并交给正常保存入口持久化。
         if let Some(meta) = self.graph_meta.clone() {

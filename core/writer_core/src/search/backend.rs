@@ -1,28 +1,36 @@
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use super::types::*;
 use crate::editor::text_coordinates::clamp_to_char_boundary;
 
-/// 原文折叠大小写后的字节位置 -> 原始 UTF-8 字符范围映射。
+/// 折叠后的字符边界若与原文一致，命中可直接用原文偏移。
 ///
-/// `to_lowercase()` 可能改变字节长度（例如 `İ` 折叠为 `i\u{307}`），因此不能把
-/// 折叠文本上的偏移直接当作原文偏移。这里逐个折叠字节记录其来源字符的完整
-/// UTF-8 范围，命中跨越字符内部时也能还原为完整原文字符。
-fn fold_with_offsets(text: &str) -> (String, Vec<(usize, usize)>) {
+/// 大小写转换可能改变字节长度或产生多个字符（例如 `İ` → `i̇`）。
+/// 只在有这种变化时创建映射，并把命中还原到完整的原文字符范围。
+fn fold_with_offsets(text: &str) -> (String, Option<Vec<(usize, usize)>>) {
     let mut folded = String::with_capacity(text.len());
-    let mut map = Vec::with_capacity(text.len());
-    for (byte_index, ch) in text.char_indices() {
-        let char_end = byte_index + ch.len_utf8();
+    let mut preserves_boundaries = true;
+    for ch in text.chars() {
         let before = folded.len();
-        for lower in ch.to_lowercase() {
-            folded.push(lower);
-        }
-        for _ in before..folded.len() {
-            map.push((byte_index, char_end));
+        let mut lower = ch.to_lowercase();
+        folded.extend(lower.by_ref().take(1));
+        preserves_boundaries &= folded.len() - before == ch.len_utf8();
+        for extra in lower {
+            preserves_boundaries = false;
+            folded.push(extra);
         }
     }
+    let map = (!preserves_boundaries).then(|| {
+        let mut map = Vec::with_capacity(folded.len());
+        for (start, ch) in text.char_indices() {
+            let end = start + ch.len_utf8();
+            let folded_len = ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+            map.extend(std::iter::repeat_n((start, end), folded_len));
+        }
+        map
+    });
     (folded, map)
 }
 
@@ -42,7 +50,6 @@ fn find_all_occurrences(
         return Vec::new();
     }
     let mut matches = Vec::new();
-    let mut seen = HashSet::new();
     let mut search_from = 0;
     while search_from < folded.len() {
         let Some(relative) = folded[search_from..].find(needle) else {
@@ -65,10 +72,12 @@ fn find_all_occurrences(
             }
             None => (start, end),
         };
-        if orig_end > orig_start && seen.insert((orig_start, orig_end)) {
+        // Original starts and ends both increase monotonically, so any
+        // duplicate range from case folding is adjacent to the previous hit.
+        if orig_end > orig_start && matches.last() != Some(&(orig_start, orig_end)) {
             matches.push((orig_start, orig_end));
         }
-        // 允许重叠命中：下一次只前进一个原文字符，而不是跳过整个命中。
+        // 允许重叠命中：下一次只前进一个折叠后的字符。
         search_from = next_char_boundary(folded, start);
     }
     matches
@@ -253,40 +262,61 @@ fn context_boost(scope: SearchScope, target: &SearchTarget, context: &SearchCont
     boost
 }
 
-#[derive(Default)]
-struct PathLookup {
-    projects: HashMap<String, String>,
-    volumes: HashMap<String, String>,
-    chapters: HashMap<String, String>,
-    starmaps: HashMap<String, String>,
+type VolumePathKey<'a> = (Option<&'a str>, &'a str);
+type ChapterPathKey<'a> = (Option<&'a str>, Option<&'a str>, &'a str);
+
+fn volume_path_key(target: &SearchTarget) -> Option<VolumePathKey<'_>> {
+    Some((target.project_id.as_deref(), target.volume_id.as_deref()?))
 }
 
-impl PathLookup {
-    fn build(entries: &HashMap<String, IndexEntry>) -> Self {
+fn chapter_path_key(target: &SearchTarget) -> Option<ChapterPathKey<'_>> {
+    Some((
+        target.project_id.as_deref(),
+        target.volume_id.as_deref(),
+        target.chapter_id.as_deref()?,
+    ))
+}
+
+#[derive(Default)]
+struct PathLookup<'a> {
+    projects: HashMap<&'a str, &'a str>,
+    volumes: HashMap<VolumePathKey<'a>, &'a str>,
+    chapters: HashMap<ChapterPathKey<'a>, &'a str>,
+    starmaps: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> PathLookup<'a> {
+    /// 仅查看标题分类，并借用索引里的 ID 与标题；不复制整库路径材料。
+    fn build(
+        entries: &'a HashMap<String, IndexEntry>,
+        scope_index: &HashMap<SearchScope, Vec<String>>,
+    ) -> Self {
+        let titles = |scope| {
+            scope_index
+                .get(&scope)
+                .into_iter()
+                .flatten()
+                .filter_map(|id| entries.get(id))
+        };
         let mut lookup = Self::default();
-        for entry in entries.values() {
-            match entry.scope {
-                SearchScope::ProjectTitle => {
-                    if let Some(id) = entry.target.project_id.as_deref() {
-                        lookup.projects.insert(id.to_string(), entry.title.clone());
-                    }
-                }
-                SearchScope::VolumeTitle => {
-                    if let Some(id) = entry.target.volume_id.as_deref() {
-                        lookup.volumes.insert(id.to_string(), entry.title.clone());
-                    }
-                }
-                SearchScope::ChapterTitle => {
-                    if let Some(id) = entry.target.chapter_id.as_deref() {
-                        lookup.chapters.insert(id.to_string(), entry.title.clone());
-                    }
-                }
-                SearchScope::StarmapTitle => {
-                    if let Some(id) = entry.target.starmap_id.as_deref() {
-                        lookup.starmaps.insert(id.to_string(), entry.title.clone());
-                    }
-                }
-                _ => {}
+        for entry in titles(SearchScope::ProjectTitle) {
+            if let Some(id) = entry.target.project_id.as_deref() {
+                lookup.projects.insert(id, entry.title.as_str());
+            }
+        }
+        for entry in titles(SearchScope::VolumeTitle) {
+            if let Some(key) = volume_path_key(&entry.target) {
+                lookup.volumes.insert(key, entry.title.as_str());
+            }
+        }
+        for entry in titles(SearchScope::ChapterTitle) {
+            if let Some(key) = chapter_path_key(&entry.target) {
+                lookup.chapters.insert(key, entry.title.as_str());
+            }
+        }
+        for entry in titles(SearchScope::StarmapTitle) {
+            if let Some(id) = entry.target.starmap_id.as_deref() {
+                lookup.starmaps.insert(id, entry.title.as_str());
             }
         }
         lookup
@@ -298,29 +328,22 @@ impl PathLookup {
             .project_id
             .as_deref()
             .and_then(|id| self.projects.get(id))
-            .cloned();
+            .copied();
+        let title = entry.title.as_str();
         match entry.scope {
             SearchScope::ProjectTitle => entry.title.clone(),
-            SearchScope::VolumeTitle => join_path(&[project, Some(entry.title.clone())]),
-            SearchScope::ChapterTitle | SearchScope::ChapterBody | SearchScope::ChapterNote => {
-                let volume = entry
-                    .target
-                    .volume_id
-                    .as_deref()
-                    .and_then(|id| self.volumes.get(id))
-                    .cloned();
-                let chapter = entry
-                    .target
-                    .chapter_id
-                    .as_deref()
-                    .and_then(|id| self.chapters.get(id))
-                    .cloned()
-                    .unwrap_or_else(|| entry.title.clone());
-                join_path(&[project, volume, Some(chapter)])
+            SearchScope::VolumeTitle | SearchScope::StarmapTitle => {
+                join_path(&[project, Some(title)])
             }
-            SearchScope::StarmapTitle => {
-                let starmap = entry.title.clone();
-                join_path(&[project, Some(starmap)])
+            SearchScope::ChapterTitle | SearchScope::ChapterBody | SearchScope::ChapterNote => {
+                let volume = volume_path_key(&entry.target)
+                    .and_then(|key| self.volumes.get(&key))
+                    .copied();
+                let chapter = chapter_path_key(&entry.target)
+                    .and_then(|key| self.chapters.get(&key))
+                    .copied()
+                    .unwrap_or(title);
+                join_path(&[project, volume, Some(chapter)])
             }
             SearchScope::StarmapNode
             | SearchScope::StarmapEdgeLabel
@@ -331,7 +354,7 @@ impl PathLookup {
                     .starmap_id
                     .as_deref()
                     .and_then(|id| self.starmaps.get(id))
-                    .cloned();
+                    .copied();
                 join_path(&[project, starmap])
             }
             SearchScope::Setting => {
@@ -340,34 +363,26 @@ impl PathLookup {
                     .setting_section
                     .as_deref()
                     .map(settings_section_label);
-                join_path(&[Some("设置".to_string()), section, Some(entry.title.clone())])
+                join_path(&[Some("设置"), section, Some(title)])
             }
-            SearchScope::AnnotationTag => {
-                join_path(&[project, Some("标签".to_string()), Some(entry.title.clone())])
-            }
-            SearchScope::AnnotationEntry => join_path(&[
-                project,
-                Some("专有名词".to_string()),
-                Some(entry.title.clone()),
-            ]),
-            SearchScope::AnnotationLink => {
-                join_path(&[project, Some("链接".to_string()), Some(entry.title.clone())])
-            }
+            SearchScope::AnnotationTag => join_path(&[project, Some("标签"), Some(title)]),
+            SearchScope::AnnotationEntry => join_path(&[project, Some("专有名词"), Some(title)]),
+            SearchScope::AnnotationLink => join_path(&[project, Some("链接"), Some(title)]),
             SearchScope::All => entry.title.clone(),
         }
     }
 }
 
-fn join_path(parts: &[Option<String>]) -> String {
+fn join_path(parts: &[Option<&str>]) -> String {
     parts
         .iter()
-        .filter_map(|part| part.as_deref())
+        .filter_map(|part| *part)
         .filter(|part| !part.trim().is_empty())
         .collect::<Vec<_>>()
         .join(" / ")
 }
 
-fn settings_section_label(section: &str) -> String {
+fn settings_section_label(section: &str) -> &str {
     match section {
         "appearance" => "外观",
         "editor" => "编辑器和动画",
@@ -377,7 +392,6 @@ fn settings_section_label(section: &str) -> String {
         "about" => "关于",
         other => other,
     }
-    .to_string()
 }
 
 fn cursor_hash(
@@ -411,7 +425,7 @@ struct RankedHit<'a> {
 }
 
 impl RankedHit<'_> {
-    fn into_result(self, lookup: &PathLookup) -> SearchResult {
+    fn into_result(self, lookup: &PathLookup<'_>) -> SearchResult {
         let (summary, summary_match_ranges) = match self.field {
             SearchField::Title => (self.entry.title.clone(), vec![(self.start, self.end)]),
             SearchField::Body => body_summary(&self.entry.body, self.start, self.end),
@@ -430,6 +444,14 @@ impl RankedHit<'_> {
             target: self.entry.target.clone(),
         }
     }
+}
+
+fn compare_hits(a: &RankedHit<'_>, b: &RankedHit<'_>) -> std::cmp::Ordering {
+    b.score
+        .total_cmp(&a.score)
+        .then_with(|| a.entry.object_id.cmp(&b.entry.object_id))
+        .then_with(|| a.field.sort_rank().cmp(&b.field.sort_rank()))
+        .then_with(|| a.start.cmp(&b.start))
 }
 
 fn is_after_cursor(hit: &RankedHit<'_>, cursor: &SearchCursor) -> bool {
@@ -549,47 +571,38 @@ impl SearchBackend {
             return SearchResultPage::default();
         }
         let limit = limit.clamp(1, 200);
-        let (query_folded, _) = fold_with_offsets(query);
+        let query_folded: String = query.chars().flat_map(char::to_lowercase).collect();
         if query_folded.is_empty() {
             return SearchResultPage::default();
         }
 
-        let mut candidate_ids: Vec<&String> = match scope.scopes() {
-            None => self.entries.keys().collect(),
-            Some(scopes) => scopes
-                .iter()
-                .filter_map(|scope| self.scope_index.get(scope))
-                .flatten()
-                .collect(),
-        };
-        candidate_ids.sort();
-        if let Some(authorization) = authorization {
-            candidate_ids.retain(|id| {
-                self.entries
-                    .get(*id)
-                    .is_some_and(|entry| authorization.allows(&entry.target))
-            });
-        }
+        let scopes = scope.scopes();
+        let all_entries = scopes
+            .is_none()
+            .then_some(&self.entries)
+            .into_iter()
+            .flat_map(HashMap::values);
+        let scoped_entries = scopes
+            .into_iter()
+            .flatten()
+            .filter_map(|scope| self.scope_index.get(scope))
+            .flatten()
+            .filter_map(|id| self.entries.get(id));
 
         let mut hits = Vec::new();
-
-        for id in candidate_ids {
-            let Some(entry) = self.entries.get(id) else {
+        for entry in all_entries.chain(scoped_entries) {
+            if authorization.is_some_and(|authorization| !authorization.allows(&entry.target)) {
                 continue;
-            };
+            }
             let (search_title, mut search_body) = searchable_fields(entry.scope);
             // 设置命中后定位到控件，不按标题或说明的每个字符位置拆成多条。
             let once_per_item = entry.scope == SearchScope::Setting;
-            let mut seen: HashSet<(u8, usize, usize)> = HashSet::new();
 
             if search_title && !entry.title.is_empty() {
                 let (title_folded, title_map) = fold_with_offsets(&entry.title);
                 for (start, end) in
-                    find_all_occurrences(&title_folded, &query_folded, Some(&title_map))
+                    find_all_occurrences(&title_folded, &query_folded, title_map.as_deref())
                 {
-                    if !seen.insert((SearchField::Title.sort_rank() as u8, start, end)) {
-                        continue;
-                    }
                     let exact = entry.title.trim().eq_ignore_ascii_case(query);
                     let score = base_text_score(entry.scope, SearchField::Title)
                         + context_boost(entry.scope, &entry.target, context)
@@ -612,11 +625,8 @@ impl SearchBackend {
             {
                 let (body_folded, body_map) = fold_with_offsets(&entry.body);
                 for (start, end) in
-                    find_all_occurrences(&body_folded, &query_folded, Some(&body_map))
+                    find_all_occurrences(&body_folded, &query_folded, body_map.as_deref())
                 {
-                    if !seen.insert((SearchField::Body.sort_rank() as u8, start, end)) {
-                        continue;
-                    }
                     let score = base_text_score(entry.scope, SearchField::Body)
                         + context_boost(entry.scope, &entry.target, context);
                     hits.push(RankedHit {
@@ -633,32 +643,27 @@ impl SearchBackend {
             }
         }
 
-        hits.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then_with(|| a.entry.object_id.cmp(&b.entry.object_id))
-                .then_with(|| a.field.sort_rank().cmp(&b.field.sort_rank()))
-                .then_with(|| a.start.cmp(&b.start))
-        });
-
         let query_hash = cursor_hash(query, scope, context, authorization);
         let mut start_index = 0;
+        let mut sorted_for_legacy_cursor = false;
         if let Some(raw_cursor) = cursor {
-            // 查询身份匹配时按排序键继续，即使索引更新已删除那条命中。
-            // 排序键之后没有结果就是末页；只有查询身份变化时才从头开始。
-            if let Ok(parsed) = serde_json::from_str::<SearchCursor>(raw_cursor) {
-                if parsed.query_hash == query_hash {
-                    start_index = hits
-                        .iter()
-                        .position(|hit| is_after_cursor(hit, &parsed))
-                        .unwrap_or(hits.len());
+            match serde_json::from_str::<SearchCursor>(raw_cursor) {
+                Ok(parsed) if parsed.query_hash == query_hash => {
+                    // 沿排序键继续，即使索引更新已删除游标对应的命中。
+                    hits.retain(|hit| is_after_cursor(hit, &parsed));
                 }
-            } else if let Some(position) = hits
-                .iter()
-                .position(|hit| hit.entry.object_id == raw_cursor)
-            {
-                // 兼容旧版把 object_id 当游标的调用方。
-                start_index = position + 1;
+                Ok(_) => {} // 查询身份变化时从头开始。
+                Err(_) => {
+                    // 旧游标只给 ID，按完整排序后首次出现的位置继续。
+                    hits.sort_by(compare_hits);
+                    sorted_for_legacy_cursor = true;
+                    if let Some(position) = hits
+                        .iter()
+                        .position(|hit| hit.entry.object_id == raw_cursor)
+                    {
+                        start_index = position + 1;
+                    }
+                }
             }
         }
 
@@ -666,7 +671,15 @@ impl SearchBackend {
         if start_index == hits.len() {
             return SearchResultPage::default();
         }
-        let lookup = PathLookup::build(&self.entries);
+        if !sorted_for_legacy_cursor {
+            if has_more {
+                // 只找出当前页的命中，再对这部分排序。
+                hits.select_nth_unstable_by(limit, compare_hits);
+                hits.truncate(limit);
+            }
+            hits.sort_by(compare_hits);
+        }
+        let lookup = PathLookup::build(&self.entries, &self.scope_index);
         let items: Vec<_> = hits
             .into_iter()
             .skip(start_index)
@@ -716,30 +729,24 @@ impl SearchBackend {
         ids
     }
 
-    /// 当前索引条目的快照。重建索引时用于保留失败来源上一次有效的条目。
-    pub(crate) fn entries_snapshot(&self) -> Vec<IndexEntry> {
-        self.entries.values().cloned().collect()
-    }
-
-    /// 用一份完整条目集合一次性替换当前索引。
+    /// 在同一次独占更新中保留必要的旧条目、合并新条目、重建分类索引。
     ///
-    /// 与逐条 `remove`/`insert` 不同，这里先构建新映射与新范围索引，最后一起
-    /// 交换，重建期间不会出现「旧条目已删、新条目未入」的中间态。重复 ID 以后
-    /// 出现的条目为准（调用方把新提取的条目放在最后）。
-    pub(crate) fn replace_entries(&mut self, entries: Vec<IndexEntry>) {
-        let mut next = HashMap::with_capacity(entries.len());
-        for entry in entries {
-            next.insert(entry.object_id.clone(), entry);
+    /// 保留条目的正文仍由原索引持有，不复制。重复 ID 以最后插入的新条目为准。
+    pub(crate) fn rebuild_entries(
+        &mut self,
+        entries: Vec<IndexEntry>,
+        mut retain: impl FnMut(&IndexEntry) -> bool,
+    ) {
+        self.entries.retain(|_, entry| retain(entry));
+        self.entries.extend(
+            entries
+                .into_iter()
+                .map(|entry| (entry.object_id.clone(), entry)),
+        );
+        self.scope_index.clear();
+        for (id, entry) in &self.entries {
+            self.scope_index.entry(entry.scope).or_default().push(id.clone());
         }
-        let mut scope_index: HashMap<SearchScope, Vec<String>> = HashMap::new();
-        for entry in next.values() {
-            scope_index
-                .entry(entry.scope)
-                .or_default()
-                .push(entry.object_id.clone());
-        }
-        self.entries = next;
-        self.scope_index = scope_index;
     }
 
     pub fn clear(&mut self) {

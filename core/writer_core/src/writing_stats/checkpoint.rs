@@ -576,6 +576,28 @@ pub fn append_continuity_gap(
     Ok(true)
 }
 
+/// 列出回放依赖的缺口记录：读取与缓存核对使用同一个路径入口。
+pub(crate) fn continuity_gap_record_paths(
+    app_data_root: &Path,
+    device_id: &str,
+    chapter_id: &str,
+) -> crate::Result<Vec<PathBuf>> {
+    let dir = continuity_gap_dir(app_data_root, device_id, chapter_id);
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut paths = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().and_then(|value| value.to_str()) == Some("json") {
+            paths.push(path);
+        }
+    }
+    Ok(paths)
+}
+
 /// 读取本章节的全部缺口记录。任何损坏记录都必须显式报错，不能静默跳过，
 /// 否则同步会一直停在同一事务上。
 pub fn load_continuity_gaps(
@@ -583,22 +605,14 @@ pub fn load_continuity_gaps(
     device_id: &str,
     chapter_id: &str,
 ) -> crate::Result<Vec<ProofContinuityGap>> {
-    let dir = continuity_gap_dir(app_data_root, device_id, chapter_id);
     let mut gaps = Vec::new();
-    if dir.is_dir() {
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|value| value.to_str()) != Some("json") {
-                continue;
-            }
-            let text = fs::read_to_string(&path)?;
-            let gap: ProofContinuityGap = serde_json::from_str(&text).map_err(|error| {
-                crate::Error::Other(format!("连续性缺口记录损坏 {}: {error}", path.display()))
-            })?;
-            if gap.device_id == device_id && gap.chapter_id == chapter_id {
-                gaps.push(gap);
-            }
+    for path in continuity_gap_record_paths(app_data_root, device_id, chapter_id)? {
+        let text = fs::read_to_string(&path)?;
+        let gap: ProofContinuityGap = serde_json::from_str(&text).map_err(|error| {
+            crate::Error::Other(format!("连续性缺口记录损坏 {}: {error}", path.display()))
+        })?;
+        if gap.device_id == device_id && gap.chapter_id == chapter_id {
+            gaps.push(gap);
         }
     }
 

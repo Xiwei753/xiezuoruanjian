@@ -28,7 +28,8 @@ use writer_core::starmap::semantic::{StarMapNodeContent, StarMapTargetDetail};
 use writer_core::starmap::store::StarMapStore;
 use writer_core::starmap::types::reference::StarMapTargetPath;
 use writer_core::starmap::types::{
-    StarMapEmbed, StarMapNode, StarMapNodeKind, StarMapNodeStyle, StarMapPoint,
+    StarMapEmbed, StarMapNode, StarMapNodeDefinition, StarMapNodeKind, StarMapNodeStyle,
+    StarMapPoint,
 };
 
 // ---------------------------------------------------------------------------

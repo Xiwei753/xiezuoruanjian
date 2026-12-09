@@ -39,6 +39,14 @@ impl LinuxWritingSession {
     }
 }
 
+fn replay_read_error(message: String) -> serde_json::Value {
+    serde_json::json!({ "valid": false, "errors": [message] })
+}
+
+fn proof_export_error(message: String) -> serde_json::Value {
+    serde_json::json!({ "error": message })
+}
+
 impl AppBackend {
     fn enqueue_writing_activity_segments(
         &self,
@@ -286,90 +294,48 @@ impl AppBackend {
         }
     }
 
-    /// 手写证明回放：请求与结果均为 Core JSON，QML 只渲染返回的正文与选区。
-    ///
-    /// Issue #1075：这是实际被界面使用的历史读入口，直接读 Core 已落盘证明，
-    /// 不再因为前台时间切片还在排队而返回空结果。
-    pub(crate) fn replay_chapter_proof_object(&self, request_json: QString) -> QJsonObject {
-        let Some(core) = self.core_api() else {
-            return QJsonObject::default();
-        };
-        match core.replay_chapter_proof_json(&request_json.to_string()) {
-            Ok(value) => qjson_object_from_json(&value),
-            Err(error) => {
-                self.debug_error("stats", "replay_chapter_proof_failed", &error.to_string());
-                qjson_object_from_json(&format!(
-                    "{{\"valid\":false,\"errors\":[\"{}\"]}}",
-                    error.to_string().replace('\\', "\\\\").replace('"', "\\\"")
-                ))
-            }
-        }
-    }
-
-    /// 导出手写证明包。导出包含历史正文，调用方必须先向用户确认。
-    ///
-    /// Issue #1075：与回放同一口径，直接读已经 durable 的证明链，不受时间切片
-    /// 待写状态影响。
-    pub(crate) fn export_chapter_proof_object(
+    /// 正文与星图使用同一条只读通路：Core 生成 JSON，QML 解析一次。
+    fn read_proof_json(
         &self,
-        chapter_id: QString,
-        device_id: QString,
-    ) -> QJsonObject {
-        let Some(core) = self.core_api() else {
-            return QJsonObject::default();
-        };
-        match core.export_chapter_proof_json(&chapter_id.to_string(), &device_id.to_string()) {
-            Ok(value) => qjson_object_from_json(&value),
-            Err(error) => {
-                self.debug_error("stats", "export_chapter_proof_failed", &error.to_string());
-                qjson_object_from_json(&format!(
-                    "{{\"error\":\"{}\"}}",
-                    error.to_string().replace('\\', "\\\\").replace('"', "\\\"")
-                ))
-            }
-        }
-    }
-
-    /// 星图手写证明回放：按 starmapId + deviceId + position 取 Core 历史图状态。
-    ///
-    /// Issue #1072：返回 JSON 文本（QML 侧一次 JSON.parse），不再解析成 Qt JSON 对象。
-    pub(crate) fn replay_starmap_proof_object_json(&self, request_json: QString) -> QString {
-        let Some(core) = self.core_api() else {
-            return "{}".into();
-        };
-        match core.replay_starmap_proof_json(&request_json.to_string()) {
-            Ok(value) => value.into(),
-            Err(error) => {
-                self.debug_error("stats", "replay_starmap_proof_failed", &error.to_string());
-                format!(
-                    "{{\"valid\":false,\"errors\":[\"{}\"]}}",
-                    error.to_string().replace('\\', "\\\\").replace('"', "\\\"")
-                )
-                .into()
-            }
-        }
-    }
-
-    /// 导出星图证明包；包含历史图结构，UI 必须先提示用户。
-    pub(crate) fn export_starmap_proof_object_json(
-        &self,
-        starmap_id: QString,
-        device_id: QString,
+        event: &str,
+        query: impl FnOnce(&writer_core::api::WriterCoreApi) -> writer_core::api::service::ApiResult<String>,
+        error_data: impl FnOnce(String) -> serde_json::Value,
     ) -> QString {
-        let Some(core) = self.core_api() else {
+        let Some(core) = self.proof_reader.as_ref().filter(|_| self.current_has_data_root) else {
             return "{}".into();
         };
-        match core.export_starmap_proof_json(&starmap_id.to_string(), &device_id.to_string()) {
+        match query(core) {
             Ok(value) => value.into(),
             Err(error) => {
-                self.debug_error("stats", "export_starmap_proof_failed", &error.to_string());
-                format!(
-                    "{{\"error\":\"{}\"}}",
-                    error.to_string().replace('\\', "\\\\").replace('"', "\\\"")
-                )
-                .into()
+                let message = error.to_string();
+                self.debug_error("stats", event, &message);
+                error_data(message).to_string().into()
             }
         }
+    }
+
+    pub(crate) fn replay_chapter_proof_object(&self, request_json: QString) -> QString {
+        self.read_proof_json("replay_chapter_proof_failed",
+            |core| core.replay_chapter_proof_json(&request_json.to_string()), replay_read_error)
+    }
+
+    /// 导出包含历史正文；UI 必须先提示用户。
+    pub(crate) fn export_chapter_proof_object(&self, chapter_id: QString, device_id: QString) -> QString {
+        self.read_proof_json("export_chapter_proof_failed",
+            |core| core.export_chapter_proof_json(&chapter_id.to_string(), &device_id.to_string()),
+            proof_export_error)
+    }
+
+    pub(crate) fn replay_starmap_proof_object_json(&self, request_json: QString) -> QString {
+        self.read_proof_json("replay_starmap_proof_failed",
+            |core| core.replay_starmap_proof_json(&request_json.to_string()), replay_read_error)
+    }
+
+    /// 导出包含历史星图结构；UI 必须先提示用户。
+    pub(crate) fn export_starmap_proof_object_json(&self, starmap_id: QString, device_id: QString) -> QString {
+        self.read_proof_json("export_starmap_proof_failed",
+            |core| core.export_starmap_proof_json(&starmap_id.to_string(), &device_id.to_string()),
+            proof_export_error)
     }
 
     pub(crate) fn flush_recent_edits(&self) {

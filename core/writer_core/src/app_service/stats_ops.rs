@@ -12,6 +12,13 @@ impl super::WriterAppService {
         self.api.get_today_writing_stats_summary()
     }
 
+    pub(crate) fn get_today_project_writing_stats_summary(
+        &self,
+        project_id: &str,
+    ) -> Result<serde_json::Value, WriterError> {
+        self.api.get_today_project_writing_stats_summary(project_id)
+    }
+
     pub fn get_writing_stats_summary(
         &self,
         start_date: String,
@@ -76,6 +83,13 @@ impl super::WriterAppService {
     ) -> Result<SpeedCurveSummaryDto, WriterError> {
         self.api
             .get_writing_speed_curve(&start_date, &end_date, bucket_minutes)
+    }
+
+    pub(crate) fn sample_writing_session_pace(
+        &self,
+        launched_at_ms: i64,
+    ) -> Result<crate::api::types::WritingSessionPaceDto, WriterError> {
+        self.api.sample_and_checkpoint_writing_session_pace(launched_at_ms)
     }
 
     /// 实时写作速度（最近 `window_seconds` 秒）。
@@ -253,6 +267,15 @@ impl super::WriterAppService {
     ) -> Result<WritingStatsExplorerDto, WriterError> {
         self.api
             .get_writing_stats_explorer(&preset, custom_start.as_deref(), custom_end.as_deref())
+    }
+
+    pub(crate) fn get_elapsed_writing_stats_explorer(
+        &self,
+        preset: &str,
+        custom_start: Option<&str>,
+        custom_end: Option<&str>,
+    ) -> Result<WritingStatsExplorerDto, WriterError> {
+        self.api.writing_stats_explorer(preset, custom_start, custom_end, true)
     }
 
     /// 每日码字日历（#956）：指定公历年的逐日人工输入真值。

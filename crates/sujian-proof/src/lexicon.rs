@@ -46,11 +46,13 @@ pub struct Lexicon {
     work_entity_lexicon: WorkEntityLexicon,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct LexiconBaseCacheKey(Vec<(Option<PathBuf>, Option<u64>, Option<SystemTime>)>);
+type LexiconInputFingerprint = (Option<PathBuf>, Option<u64>, Option<SystemTime>);
 
-static LEXICON_BASE_CACHE: OnceLock<Mutex<Option<(LexiconBaseCacheKey, Arc<Lexicon>)>>> =
-    OnceLock::new();
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct LexiconBaseCacheKey(Vec<LexiconInputFingerprint>);
+
+type LexiconBaseCache = Mutex<Option<(LexiconBaseCacheKey, Arc<Lexicon>)>>;
+static LEXICON_BASE_CACHE: OnceLock<LexiconBaseCache> = OnceLock::new();
 
 fn lexicon_base_cache_key(paths: &LexiconPaths) -> io::Result<LexiconBaseCacheKey> {
     let paths = [
@@ -86,6 +88,27 @@ fn lexicon_base_cache_key(paths: &LexiconPaths) -> io::Result<LexiconBaseCacheKe
 struct ProtectedWordTrie {
     children: std::collections::HashMap<char, ProtectedWordTrie>,
     terminal: bool,
+}
+
+impl ProtectedWordTrie {
+    fn collect_matches(
+        &self,
+        chars: &[(usize, char)],
+        start: usize,
+        start_byte: usize,
+        text_len: usize,
+        ranges: &mut Vec<(usize, usize)>,
+    ) {
+        let mut node = self;
+        for (end, &(_, ch)) in chars.iter().enumerate().skip(start) {
+            let Some(next) = node.children.get(&ch) else { break };
+            node = next;
+            if node.terminal {
+                let end_byte = chars.get(end + 1).map_or(text_len, |(byte, _)| *byte);
+                ranges.push((start_byte, end_byte));
+            }
+        }
+    }
 }
 
 impl Lexicon {
@@ -133,10 +156,9 @@ impl Lexicon {
             (paths.person_name.as_ref(), NameKind::Person),
             (paths.place_name.as_ref(), NameKind::Place),
         ] {
-            if let Some(path) = path {
-                for (word, _) in read_word_freq(path)? {
-                    self.insert_named_span(word, kind);
-                }
+            let Some(path) = path else { continue };
+            for (word, _) in read_word_freq(path)? {
+                self.insert_named_span(word, kind);
             }
         }
         if let Some(path) = &paths.proper_name {
@@ -260,11 +282,9 @@ impl Lexicon {
         let ranges = self.protected_word_ranges_unmerged(text);
         let mut merged = Vec::<(usize, usize)>::with_capacity(ranges.len());
         for (start, end) in ranges {
-            if let Some(last) = merged.last_mut() {
-                if start <= last.1 {
-                    last.1 = last.1.max(end);
-                    continue;
-                }
+            if let Some(last) = merged.last_mut().filter(|last| start <= last.1) {
+                last.1 = last.1.max(end);
+                continue;
             }
             merged.push((start, end));
         }
@@ -300,22 +320,8 @@ impl Lexicon {
     ) -> Vec<(usize, usize)> {
         let chars = text.char_indices().collect::<Vec<_>>();
         let mut ranges = Vec::new();
-        for start in 0..chars.len() {
-            let Some(mut node) = index.children.get(&chars[start].1) else {
-                continue;
-            };
-            for end in start..chars.len() {
-                if end > start {
-                    let Some(next) = node.children.get(&chars[end].1) else {
-                        break;
-                    };
-                    node = next;
-                }
-                if node.terminal {
-                    let end_byte = chars.get(end + 1).map_or(text.len(), |(byte, _)| *byte);
-                    ranges.push((chars[start].0, end_byte));
-                }
-            }
+        for (start, &(start_byte, _)) in chars.iter().enumerate() {
+            index.collect_matches(&chars, start, start_byte, text.len(), &mut ranges);
         }
         ranges
     }
@@ -326,11 +332,9 @@ impl Lexicon {
 
     pub(crate) fn confusion_entries(&self) -> Vec<(String, String)> {
         let mut entries = self.custom_confusion.clone();
-        if let Some(base) = &self.base {
-            for (wrong, correct) in &base.custom_confusion {
-                if !entries.iter().any(|(existing, _)| existing == wrong) {
-                    entries.push((wrong.clone(), correct.clone()));
-                }
+        for (wrong, correct) in self.base.iter().flat_map(|base| &base.custom_confusion) {
+            if !entries.iter().any(|(existing, _)| existing == wrong) {
+                entries.push((wrong.clone(), correct.clone()));
             }
         }
         entries.sort_by(|left, right| left.0.cmp(&right.0));

@@ -121,8 +121,10 @@ fn rotate_then_prune_keeps_max_5_files() {
 
     // 创建当前 build 的日志文件，大小超过 1 MiB
     let current_file = log_dir.join("sujian-current-currentbuild.log");
-    let big_content = "x".repeat(MAX_FILE_SIZE as usize + 1);
-    fs::write(&current_file, &big_content).unwrap();
+    fs::File::create(&current_file)
+        .unwrap()
+        .set_len(MAX_FILE_SIZE + 1)
+        .unwrap();
     // 确保当前文件修改时间最新
     std::thread::sleep(std::time::Duration::from_millis(10));
 

@@ -100,14 +100,12 @@ impl AgentConversationStore {
                 continue;
             };
             conversation.migrate_legacy();
-            if let Some(project_id) = project_id {
-                if conversation.project_id != project_id {
-                    continue;
-                }
+            if project_id.is_some_and(|id| conversation.project_id != id) {
+                continue;
             }
             conversations.push(conversation);
         }
-        conversations.sort_by(|left, right| right.updated_at_ms.cmp(&left.updated_at_ms));
+        conversations.sort_by_key(|conversation| std::cmp::Reverse(conversation.updated_at_ms));
         Ok(conversations)
     }
 

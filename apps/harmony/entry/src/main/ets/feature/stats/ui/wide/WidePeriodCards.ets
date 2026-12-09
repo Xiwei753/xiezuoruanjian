@@ -164,7 +164,7 @@ export struct WidePeriodCards {
           .margin({ top: 10 })
 
         Text(card.hasMeasuredTiming
-          ? `实际计时 ${formatMeasuredDuration(card.measuredWritingSeconds)}`
+          ? `会话用时 ${formatMeasuredDuration(card.measuredWritingSeconds)}`
           : '仅统计新记录')
           .fontSize(13)
           .fontColor($r('sys.color.font_tertiary'))

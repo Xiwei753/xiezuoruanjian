@@ -198,7 +198,8 @@ jobs:
             gcc-c++ pkgconf-pkg-config openssl-devel \
             qt6-qtbase-devel \
             qt6-qtdeclarative-devel \
-            qt6-qttools-devel
+            qt6-qttools-devel \
+            kf6-kcolorscheme-devel
 
       - name: Checkout repository
         uses: actions/checkout@v7

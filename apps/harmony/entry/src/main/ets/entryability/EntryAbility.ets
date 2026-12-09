@@ -32,6 +32,22 @@ export default class EntryAbility extends UIAbility {
   private lifecycle: HarmonyLifecycle = HarmonyLifecycle.getInstance()
   private continuationEntrypoint: ContinuationEntrypoint = ContinuationEntrypoint.getInstance()
 
+  private writingPaceTimer: number = -1
+
+  private startWritingPaceCheckpoint(): void {
+    if (this.writingPaceTimer !== -1) { return }
+    this.writingPaceTimer = setInterval(() => {
+      void NativeWriterCoreBridge.getInstance().getWritingSessionPace()
+    }, 60000)
+  }
+
+  private stopWritingPaceCheckpoint(): void {
+    if (this.writingPaceTimer === -1) { return }
+    clearInterval(this.writingPaceTimer)
+    this.writingPaceTimer = -1
+    void NativeWriterCoreBridge.getInstance().getWritingSessionPace()
+  }
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(0x0000, 'EntryAbility', 'onCreate')
     getAppContext().setAbilityContext(this.context)
@@ -166,6 +182,7 @@ export default class EntryAbility extends UIAbility {
     HarmonyDiagnosticsArchiveWorkerClient.getInstance().terminate()
     // Issue #925：Ability 级解绑自动同步调度器（移除生命周期与网络恢复监听）。
     HarmonyAutoSyncScheduler.getInstance().detach(this.lifecycle)
+    this.stopWritingPaceCheckpoint()
     this.lifecycle.notifyDestroy()
   }
 
@@ -197,6 +214,7 @@ export default class EntryAbility extends UIAbility {
 
     HarmonyDiagnosticsCheckpoint.getInstance().onForeground()
     this.lifecycle.notifyForeground()
+    this.startWritingPaceCheckpoint()
   }
 
   // 接续恢复阶段的目标设备窗口初始化：与 onWindowStageCreate 等价的根页面装载。
@@ -227,6 +245,7 @@ export default class EntryAbility extends UIAbility {
 
     HarmonyDiagnosticsCheckpoint.getInstance().onForeground()
     this.lifecycle.notifyForeground()
+    this.startWritingPaceCheckpoint()
   }
 
   onWindowStageDestroy() {
@@ -239,6 +258,7 @@ export default class EntryAbility extends UIAbility {
     // 不删除任何生命周期事件。保存由平台短时任务托管，这里不 await 保存 Promise。
     HarmonyDiagnosticsCheckpoint.getInstance().onBackground()
     this.lifecycle.notifyBackground()
+    this.stopWritingPaceCheckpoint()
   }
 
   onForeground() {
@@ -246,6 +266,7 @@ export default class EntryAbility extends UIAbility {
     HarmonyDiagnosticEvents.record('Info', 'App', 'ability.foreground', 'EntryAbility', [])
     HarmonyDiagnosticsCheckpoint.getInstance().onForeground()
     this.lifecycle.notifyForeground()
+    this.startWritingPaceCheckpoint()
   }
 
   onBackground() {
@@ -255,6 +276,7 @@ export default class EntryAbility extends UIAbility {
     // Issue #927：保存和诊断收尾由 Lifecycle 的同一个短时任务托管；这里只派发一次
     // 全局事件，不在 UIAbility 回调中直接等待后台事务。
     this.lifecycle.notifyBackground()
+    this.stopWritingPaceCheckpoint()
   }
 
   // Issue #767 评论 5831067980：系统配置变更回调（深色模式切换等）。

@@ -474,30 +474,30 @@ impl AgentConversation {
             }
             changed = true;
         }
-        if self.native_sessions.is_empty() {
-            if let Some(native_session_id) = self.native_session_id.clone() {
-                if !legacy_agent_id.is_empty() {
-                    let synchronized = self
-                        .turns
-                        .iter()
-                        .rev()
-                        .find(|turn| {
-                            turn.agent_id == legacy_agent_id
-                                && turn.launch_path == legacy_launch_path
-                                && turn.status == AgentTurnStatus::Completed
-                        })
-                        .map(|turn| turn.id.clone());
-                    self.record_native_session(
-                        &legacy_agent_id,
-                        &legacy_launch_path,
-                        &native_session_id,
-                        legacy_model,
-                        synchronized,
-                        self.updated_at_ms,
-                    );
-                    changed = true;
-                }
-            }
+        let native_session = self
+            .native_session_id
+            .as_ref()
+            .filter(|_| self.native_sessions.is_empty() && !legacy_agent_id.is_empty());
+        if let Some(native_session_id) = native_session.cloned() {
+            let synchronized = self
+                .turns
+                .iter()
+                .rev()
+                .find(|turn| {
+                    turn.agent_id == legacy_agent_id
+                        && turn.launch_path == legacy_launch_path
+                        && turn.status == AgentTurnStatus::Completed
+                })
+                .map(|turn| turn.id.clone());
+            self.record_native_session(
+                &legacy_agent_id,
+                &legacy_launch_path,
+                &native_session_id,
+                legacy_model,
+                synchronized,
+                self.updated_at_ms,
+            );
+            changed = true;
         }
         changed
     }

@@ -1883,10 +1883,20 @@ impl ContributionStore {
     }
 
     pub fn load_all_events(&self) -> Result<Vec<ContributionEvent>> {
+        self.load_events_for_origins(None)
+    }
+
+    /// 只打开指定来源的日志；实时会话不依赖同步来的其他设备历史。
+    pub(crate) fn load_events_for_origin(&self, origin: &str) -> Result<Vec<ContributionEvent>> {
+        self.load_events_for_origins(Some(origin))
+    }
+
+    fn load_events_for_origins(&self, selected: Option<&str>) -> Result<Vec<ContributionEvent>> {
         self.recover_pending_events()?;
         let mut events = Vec::new();
         let mut seen: HashMap<String, u64> = HashMap::new();
-        for origin in self.list_origins()? {
+        let origins = self.list_origins()?;
+        for origin in origins.into_iter().filter(|origin| selected.is_none_or(|id| id == origin)) {
             let dir = self.events_root().join(&origin);
             let origin_entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,

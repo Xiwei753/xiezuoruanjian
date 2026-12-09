@@ -9,7 +9,7 @@
 // 不要手改 decoder：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
 //   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
 import { DecodeResult, ok, err, reqStr, optStr, reqNum, optNum, reqBool, optBool, nullStr, nullNum, nullObj, reqObj, optObj, reqArray, optArray, nullArray, reqStrArray, optStrArray, nullStrArray, reqNumArray, optNumArray, nullNumArray, decodeNumberTuple } from './WireDecodeSupport'
-import { ChapterContent, ChapterMeta, ChapterSaveReceipt, ChapterVersion, CurrentWritingSpeed, DateRange, MoveChapterOutcome, Project, ProjectStats, ProjectSummary, ProjectTree, ProjectWritingLifetimeStats, SpeedCurve, SpeedCurvePoint, Volume, VolumeTree, WritingStats } from '../dto/ProjectDtos'
+import { ChapterContent, ChapterMeta, ChapterSaveReceipt, ChapterVersion, DateRange, MoveChapterOutcome, Project, ProjectStats, ProjectSummary, ProjectTree, ProjectWritingLifetimeStats, SpeedCurve, SpeedCurvePoint, Volume, VolumeTree, WritingSessionPace, WritingStats } from '../dto/ProjectDtos'
 
 export function decodeChapterContent(data: Object): DecodeResult<ChapterContent> {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
@@ -127,26 +127,6 @@ export function decodeChapterVersion(data: Object): DecodeResult<ChapterVersion>
   const revision: number = revisionR.value
   const value: ChapterVersion = { contentSha256: contentSha256, objectGeneration: objectGeneration, revision: revision }
   return ok<ChapterVersion>(value)
-}
-
-export function decodeCurrentWritingSpeed(data: Object): DecodeResult<CurrentWritingSpeed> {
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    return err<CurrentWritingSpeed>('CurrentWritingSpeed: expected object')
-  }
-  const charsPerMinuteR = reqNum(data, 'charsPerMinute')
-  if (!charsPerMinuteR.ok || charsPerMinuteR.value === undefined) { return err<CurrentWritingSpeed>(`CurrentWritingSpeed.charsPerMinute: ${charsPerMinuteR.error ?? 'missing or wrong type'}`) }
-  const charsPerMinute: number = charsPerMinuteR.value
-  const charsTypedR = reqNum(data, 'charsTyped')
-  if (!charsTypedR.ok || charsTypedR.value === undefined) { return err<CurrentWritingSpeed>(`CurrentWritingSpeed.charsTyped: ${charsTypedR.error ?? 'missing or wrong type'}`) }
-  const charsTyped: number = charsTypedR.value
-  const sampledAtMsR = reqNum(data, 'sampledAtMs')
-  if (!sampledAtMsR.ok || sampledAtMsR.value === undefined) { return err<CurrentWritingSpeed>(`CurrentWritingSpeed.sampledAtMs: ${sampledAtMsR.error ?? 'missing or wrong type'}`) }
-  const sampledAtMs: number = sampledAtMsR.value
-  const windowSecondsR = reqNum(data, 'windowSeconds')
-  if (!windowSecondsR.ok || windowSecondsR.value === undefined) { return err<CurrentWritingSpeed>(`CurrentWritingSpeed.windowSeconds: ${windowSecondsR.error ?? 'missing or wrong type'}`) }
-  const windowSeconds: number = windowSecondsR.value
-  const value: CurrentWritingSpeed = { charsPerMinute: charsPerMinute, charsTyped: charsTyped, sampledAtMs: sampledAtMs, windowSeconds: windowSeconds }
-  return ok<CurrentWritingSpeed>(value)
 }
 
 export function decodeDateRange(data: Object): DecodeResult<DateRange> {
@@ -405,6 +385,23 @@ export function decodeVolumeTree(data: Object): DecodeResult<VolumeTree> {
   const volume: Volume = volumeDecoded.value
   const value: VolumeTree = { chapters: chapters, volume: volume }
   return ok<VolumeTree>(value)
+}
+
+export function decodeWritingSessionPace(data: Object): DecodeResult<WritingSessionPace> {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return err<WritingSessionPace>('WritingSessionPace: expected object')
+  }
+  const charsPerHourR = nullNum(data, 'charsPerHour')
+  if (!charsPerHourR.ok) { return err<WritingSessionPace>(`WritingSessionPace.charsPerHour: ${charsPerHourR.error ?? 'invalid'}`) }
+  const charsPerHour: number | null = charsPerHourR.value ?? null
+  const charsTypedR = reqNum(data, 'charsTyped')
+  if (!charsTypedR.ok || charsTypedR.value === undefined) { return err<WritingSessionPace>(`WritingSessionPace.charsTyped: ${charsTypedR.error ?? 'missing or wrong type'}`) }
+  const charsTyped: number = charsTypedR.value
+  const elapsedSecondsR = reqNum(data, 'elapsedSeconds')
+  if (!elapsedSecondsR.ok || elapsedSecondsR.value === undefined) { return err<WritingSessionPace>(`WritingSessionPace.elapsedSeconds: ${elapsedSecondsR.error ?? 'missing or wrong type'}`) }
+  const elapsedSeconds: number = elapsedSecondsR.value
+  const value: WritingSessionPace = { charsPerHour: charsPerHour, charsTyped: charsTyped, elapsedSeconds: elapsedSeconds }
+  return ok<WritingSessionPace>(value)
 }
 
 export function decodeWritingStats(data: Object): DecodeResult<WritingStats> {

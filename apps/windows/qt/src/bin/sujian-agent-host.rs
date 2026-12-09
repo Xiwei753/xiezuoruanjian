@@ -278,7 +278,9 @@ fn main() {
                 Err(_) => break,
             }
         }
-        unsafe { let _ = CloseHandle(stdin_handle) };
+        unsafe {
+            let _ = CloseHandle(stdin_handle);
+        }
     });
 
     let stdout_handle_raw = stdout_handle.0 as usize;
@@ -304,7 +306,9 @@ fn main() {
             }
             let _ = stdout.flush();
         }
-        unsafe { let _ = CloseHandle(stdout_handle) };
+        unsafe {
+            let _ = CloseHandle(stdout_handle);
+        }
     });
 
     let stderr_handle_raw = stderr_handle.0 as usize;
@@ -327,7 +331,9 @@ fn main() {
             }
             let _ = stderr.write_all(&buf[..read as usize]);
         }
-        unsafe { let _ = CloseHandle(stderr_handle) };
+        unsafe {
+            let _ = CloseHandle(stderr_handle);
+        }
     });
 
     unsafe {

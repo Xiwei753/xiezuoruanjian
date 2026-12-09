@@ -68,6 +68,9 @@ internal fun WriterException.toWireErrorCode(): String =
         is WriterException.VolumeNotFound -> "VOLUME_NOT_FOUND"
         is WriterException.ChapterNotFound -> "CHAPTER_NOT_FOUND"
         is WriterException.EmptyOverwriteBlocked -> "EMPTY_OVERWRITE_BLOCKED"
+        is WriterException.ChapterVersionConflict -> "CHAPTER_VERSION_CONFLICT"
+        is WriterException.ProofBatchIncomplete -> "PROOF_BATCH_INCOMPLETE"
+        is WriterException.ProofBatchMismatch -> "PROOF_BATCH_MISMATCH"
         is WriterException.NotImplemented -> "NOT_IMPLEMENTED"
         is WriterException.RefuseToDeleteRoot -> "REFUSE_DELETE_ROOT"
         is WriterException.InvalidDeleteTarget -> "INVALID_DELETE_TARGET"
@@ -79,6 +82,8 @@ internal fun WriterException.toWireErrorCode(): String =
         is WriterException.Conflict -> "CONFLICT"
         is WriterException.DirtyRepository -> "DIRTY_REPOSITORY"
         is WriterException.Protocol -> "PROTOCOL"
+        is WriterException.PreconditionFailed -> "PRECONDITION_FAILED"
+        is WriterException.SyncFailure -> "SYNC_FAILURE"
         is WriterException.Fatal -> "FATAL"
         is WriterException.Other -> "OTHER"
     }

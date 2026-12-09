@@ -33,6 +33,8 @@ BuildRequires:  kf6-kcolorscheme-devel
 BuildRequires:  rust
 BuildRequires:  cargo
 BuildRequires:  gcc-c++
+# qt-build-utils selects LLD instead of the unsupported ld.bfd default.
+BuildRequires:  lld
 BuildRequires:  cmake
 BuildRequires:  make
 BuildRequires:  openssl-devel

@@ -60,7 +60,8 @@ class StatsScreen {
   customEndDate = ''
   initialPickerDate() { return new Date(2026, 10, 3) }
   loadExplorer(...args) { this.explorerRequest = args }
-  loadHeatmap(year) { this.heatmapRequest = year }
+  annualCalendarRequests = []
+  loadHeatmap(year) { this.annualCalendarRequests.push(year) }
   ${screenCode}
 }
 return { AppContinuationService, StatsScreen, AppNavigation, stack }
@@ -81,15 +82,30 @@ test('custom stats picker immediately hands off both dates and the shown screen 
   stack.clear()
   const sender = new StatsScreen()
   await sender.aboutToAppear()
+  sender.heatmapYear = 2025
   sender.showEndDatePicker({ showDatePickerDialog: (p) => p.onDateAccept(new Date(2027, 0, 12)) }, '2026-11-03')
   const snapshot = wire.getCurrentPayload()
   assert.equal(snapshot.statsPeriod, 'custom')
   assert.equal(snapshot.statsExpandedPanel, 'range')
+  assert.equal(snapshot.statsHeatmapYear, 2025)
   const receiver = await restore(snapshot)
   assert.deepEqual(receiver.explorerRequest, ['custom', '2026-11-03', '2027-01-12'])
-  assert.equal(receiver.heatmapRequest, 2026)
+  assert.equal(receiver.heatmapYear, 2025)
+  assert.deepEqual(receiver.annualCalendarRequests, [], 'the expanded range has no annual calendar')
   receiver.closeExpandedPanel()
+  // ArkUI calls this watcher when the expanded panel changes.
+  receiver.onAnnualCalendarVisibilityChanged()
+  assert.deepEqual(receiver.annualCalendarRequests, [2025], 'the overview loads the restored year')
   assert.equal(wire.getCurrentPayload().statsExpandedPanel, 'none')
+})
+
+test('restoring the wide overview immediately loads its saved calendar year', async () => {
+  const receiver = await restore({
+    screen: 'stats', tabIndex: 2, statsPeriod: 'last7Days',
+    statsExpandedPanel: 'none', statsHeatmapYear: 2024,
+  })
+  assert.deepEqual(receiver.explorerRequest, ['last7Days', '', ''])
+  assert.deepEqual(receiver.annualCalendarRequests, [2024])
 })
 
 test('older or malformed stats handoffs request the default range', async () => {

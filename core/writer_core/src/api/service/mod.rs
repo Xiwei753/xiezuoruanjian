@@ -129,7 +129,7 @@ impl WriterCoreApi {
     ) {
         // 启动恢复需要发布 journal 投影，必须与写事务保持同一锁顺序。
         // 锁失败时不能继续恢复写盘，否则绕过跨进程互斥。
-        let workspace_lock = match crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+        let _workspace_lock = match crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
         {
             Ok(lock) => lock,
             Err(error) => {

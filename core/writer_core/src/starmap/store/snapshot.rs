@@ -226,7 +226,7 @@ impl StarMapStore {
     ) -> Result<()> {
         if !self.starmap_dir().join("graph.json").is_file() {
             // 首次无 graph：复用 phased 的目录建图与持久化路径。
-            self.load_current_objects(&mut Vec::new())?;
+            self.load_current_objects()?;
             return Ok(());
         }
         self.reload_graph_meta_if_stale()?;

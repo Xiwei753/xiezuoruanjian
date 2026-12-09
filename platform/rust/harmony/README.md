@@ -9,3 +9,5 @@
 `writer_core_init_diagnostics` 在 Ability 的首个事件前启动标准级日志，保留目录、设备与构建元数据。旧本地设置开关不再控制采集；现有 C ABI 参数仍校验，无需变更绑定或迁移设置文件。
 
 [Cargo.toml](Cargo.toml) 启用 Core 的 `harmony-ffi`，默认启用 `github-api` 和 `git-https-vendored-openssl`。前者复用[阻塞 HTTP 适配](../shared/README.md)，后者是 libgit2 的 Git HTTPS 通道。
+
+鸿蒙日志打包由 ArkTS 平台归档路径处理；Rust C ABI 只保留实际使用的日志落盘与事件上报等入口。

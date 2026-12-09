@@ -2,6 +2,7 @@ use super::*;
 // WritingStats DTOs
 
 /// 写作会话速度：本机启动后首笔真人输入至查询时刻，包含期间的休息。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WritingSessionPaceDto {

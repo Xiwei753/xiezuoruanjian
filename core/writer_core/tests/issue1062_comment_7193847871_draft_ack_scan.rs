@@ -29,6 +29,10 @@ fn journal_root(temp: &tempfile::TempDir) -> PathBuf {
     project_root(temp).join("app-meta/chapter-commits")
 }
 
+fn chapter_transactions_root(temp: &tempfile::TempDir) -> PathBuf {
+    journal_root(temp).join("chapters").join("v1").join("c1")
+}
+
 fn api(temp: &tempfile::TempDir) -> WriterCoreApi {
     WriterCoreApi::new(temp.path(), projects_root(temp))
 }
@@ -82,7 +86,7 @@ fn write_manifest(tx_dir: &Path, value: &serde_json::Value) {
 #[test]
 fn corrupt_manifest_fails_instead_of_hiding_pending_acks() {
     let temp = tempfile::tempdir().unwrap();
-    let tx_dir = journal_root(&temp).join("tx-corrupt");
+    let tx_dir = chapter_transactions_root(&temp).join("tx-corrupt");
     fs::create_dir_all(&tx_dir).unwrap();
     let manifest_path = tx_dir.join("manifest.json");
     fs::write(&manifest_path, "{\"schemaVersion\": 1, \"transactionId\": ").unwrap();
@@ -114,7 +118,7 @@ fn corrupt_manifest_fails_instead_of_hiding_pending_acks() {
 #[test]
 fn unreadable_manifest_entry_fails_instead_of_being_skipped() {
     let temp = tempfile::tempdir().unwrap();
-    let tx_dir = journal_root(&temp).join("tx-unreadable");
+    let tx_dir = chapter_transactions_root(&temp).join("tx-unreadable");
     fs::create_dir_all(tx_dir.join("manifest.json")).unwrap();
 
     let error = api(&temp)
@@ -136,7 +140,7 @@ fn unreadable_manifest_entry_fails_instead_of_being_skipped() {
 fn valid_applied_manifest_is_listed() {
     let temp = tempfile::tempdir().unwrap();
     let root = project_root(&temp);
-    let tx_dir = journal_root(&temp).join("tx-valid");
+    let tx_dir = chapter_transactions_root(&temp).join("tx-valid");
     write_manifest(
         &tx_dir,
         &manifest_json(&root, "tx-valid", &["evt-1", "evt-2"], 7),
@@ -160,7 +164,7 @@ fn valid_applied_manifest_is_listed() {
 fn residual_directory_without_manifest_is_skipped() {
     let temp = tempfile::tempdir().unwrap();
     let root = journal_root(&temp);
-    let tx_dir = root.join("tx-prepared");
+    let tx_dir = chapter_transactions_root(&temp).join("tx-prepared");
     fs::create_dir_all(&tx_dir).unwrap();
     fs::write(tx_dir.join("chapter.md"), "staged body").unwrap();
     // journal 根目录允许有非目录项（例如 pending.marker），扫描必须跳过。

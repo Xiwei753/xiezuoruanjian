@@ -24,25 +24,6 @@ pub(crate) fn read_staging_manifest(
     read_manifest_at(staging_root, crate::sync::lww::SYNC_MANIFEST_PATH)
 }
 
-/// 读取 live 的权威清单，作为本轮比较的本地版本事实。
-///
-/// 与 staging manifest 使用同一套解析规则（v2 存储优先，旧单文件只读回退）；
-/// 不存在返回 `Ok(None)`，损坏返回 `Err`，不能静默退回 mtime。
-pub(crate) fn read_live_manifest(
-    live_root: &Path,
-) -> Result<Option<std::collections::HashMap<String, ManifestRecord>>> {
-    read_manifest_at(live_root, crate::sync::lww::SYNC_MANIFEST_PATH)
-}
-
-/// 读取 live 中某个 App group 的持久 manifest，缺少分组 manifest 时
-/// 只读回退到聚合 manifest 并过滤出该组路径。
-pub(crate) fn read_live_manifest_for_group(
-    live_root: &Path,
-    group: &crate::sync::types::AppDataGroup,
-) -> Result<Option<std::collections::HashMap<String, ManifestRecord>>> {
-    read_manifest_for_group(live_root, group)
-}
-
 /// Read this App group's manifest, falling back to the aggregate manifest as a
 /// read-only migration source. Records outside the group are discarded.
 pub(crate) fn read_staging_manifest_for_group(

@@ -429,61 +429,6 @@ static napi_value NativeRecordDiagnosticEvent(napi_env env, napi_callback_info i
     return ret;
 }
 
-// NativeExportDiagnostics: Export diagnostics to a zip file. Returns string:
-//   - On success: the zip file path
-//   - On failure: a JSON error envelope string
-// Arguments: output_dir (string), attachments_json (string, JSON array of
-//   { relative_path: string, content: string (base64) }).
-static napi_value NativeExportDiagnostics(napi_env env, napi_callback_info info) {
-    size_t argc = 2;
-    napi_value args[2] = {nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-
-    if (argc < 2) {
-        OH_LOG_ERROR(LOG_APP, "NativeExportDiagnostics: expected 2 arguments, got %{public}zu", argc);
-        // 该 handler 的返回值是字符串路径或 JSON 错误信封，参数错误也返回信封。
-        return napi_arg_invalid_result(env);
-    }
-
-    // 目录与 attachments JSON 走统一长度读取，失败直接 INVALID_ARGUMENT，
-    // 不再按固定/未校验的读取继续导出。
-    char* output_dir = nullptr;
-    char* attachments_json = nullptr;
-    if (!napi_arg_get_string(env, args[0], &output_dir)
-        || !napi_arg_get_string(env, args[1], &attachments_json)
-        || output_dir == nullptr
-        || attachments_json == nullptr) {
-        delete[] output_dir;
-        delete[] attachments_json;
-        OH_LOG_ERROR(LOG_APP, "NativeExportDiagnostics: invalid string argument");
-        return napi_arg_invalid_result(env);
-    }
-
-    char* zip_path = writer_core_export_diagnostics(output_dir, attachments_json);
-
-    delete[] output_dir;
-    delete[] attachments_json;
-
-    if (zip_path == nullptr) {
-        // Return error JSON envelope
-        napi_value err;
-        if (napi_create_string_utf8(env, "{\"success\":false,\"errorCode\":\"EXPORT_FAILED\"}",
-                                    NAPI_AUTO_LENGTH, &err) != napi_ok) {
-            return ThrowNapiStringError(env, "Failed to create export error JSON string");
-        }
-        return err;
-    }
-
-    // Return zip path string, then free the core-allocated char*
-    napi_value result;
-    napi_status create_status = napi_create_string_utf8(env, zip_path, strlen(zip_path), &result);
-    writer_core_free_string(zip_path);
-    if (create_status != napi_ok) {
-        return ThrowNapiStringError(env, "Failed to create export path string");
-    }
-    return result;
-}
-
 // NativeGetLastError: Returns last error message, or empty string if none.
 static napi_value NativeGetLastError(napi_env env, napi_callback_info /*info*/) {
     char* err = writer_core_get_last_error();

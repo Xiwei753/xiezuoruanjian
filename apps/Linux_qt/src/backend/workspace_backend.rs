@@ -580,6 +580,7 @@ impl AppBackend {
         // Issue #729：递增 workspace generation，使任何正在运行的旧同步回调失效。
         // 旧同步回调捕获的是旧 generation，回调时校验不匹配会丢弃结果。
         self.current_workspace_generation = self.current_workspace_generation.wrapping_add(1);
+        self.proof_reader = None;
         // 保存 layout 快照，供普通 core_api() getter 和后台同步线程使用。
         self.current_workspace_git_layout = Some(layout.clone());
         // Issue #982：把当前工作区交给常驻搜索 worker。索引在该线程重建，
@@ -658,6 +659,7 @@ impl AppBackend {
             &format!("path={}, projects_root={}", path, projects_root_str),
         );
 
+        self.proof_reader = Some(api);
         workspace_success_json("OK")
     }
 
@@ -720,6 +722,7 @@ impl AppBackend {
         // b. 递增 workspace generation：使旧同步回调的 generation 校验不匹配而被丢弃。
         //    即使旧同步线程仍在运行，其回调进入 handle_sync_outcome 时会被 generation 拦截。
         self.current_workspace_generation = self.current_workspace_generation.wrapping_add(1);
+        self.proof_reader = None;
         // c. 清 in_progress：旧同步不再算作进行中，新工作区的 single-flight 不会被旧同步卡住。
         self.current_sync_in_progress = false;
         // 清进度共享状态：旧同步的进度 sink 不再有意义，丢弃避免诊断导出读到过期进度。

@@ -141,10 +141,10 @@ impl RuleSet {
     pub(crate) fn detect(&self, text: &str) -> Vec<RuleMatch> {
         let mut matches = Vec::new();
         for rule in &self.literal_rules {
-            for (start_byte, original) in text.match_indices(&rule.source) {
-                if self.is_exempt(text, start_byte, original.len(), &rule.exceptions) {
-                    continue;
-                }
+            let occurrences = text
+                .match_indices(&rule.source)
+                .filter(|(start, original)| !self.is_exempt(text, *start, original.len(), &rule.exceptions));
+            for (start_byte, original) in occurrences {
                 matches.push(RuleMatch {
                     start_byte,
                     end_byte: start_byte + original.len(),

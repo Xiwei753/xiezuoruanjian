@@ -357,6 +357,9 @@ pub struct AppBackend {
     /// 都重新 bootstrap（ensure .git + recover_storage_transactions）。
     /// 后台同步线程也 clone 此 layout 快照，避免每次同步都完整 bootstrap。
     current_workspace_git_layout: Option<writer_core::storage::git_repo_layout::GitRepoLayout>,
+    /// Keep the same Core reader throughout replay; the generic getter creates
+    /// a new Core each time and would throw away the proof timeline every step.
+    proof_reader: Option<WriterCoreApi>,
     /// Issue #843: 进程内唯一的异步统计写入器。
     /// UI 线程 enqueue，独立 worker thread 串行写盘，不阻塞输入热路径。
     /// workspace 切换时旧 writer drop（worker 自然退出），新 writer 用新 root 重建。

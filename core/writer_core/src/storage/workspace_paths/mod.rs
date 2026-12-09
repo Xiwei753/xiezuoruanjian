@@ -12,7 +12,7 @@
 //! - `Secret` / `Cache` / `InternalRuntime` → staging/history 都不进。
 //!
 //! 规则统一来源：
-//! - `sync/staging/commit_plan.rs::is_internal_git_artifact`：
+//! - [`is_internal_git_artifact`]：
 //!   `.git`、`.git/`、`.git.sujian-tmp-*`、`.git.sujian-migrate-source-*`；
 //! - `storage/workspace_git/history.rs::stage_dir_recursive` 排除规则：
 //!   `full-sync-staging`、`app-meta/transactions`、`secrets`、`app-meta/logs`、

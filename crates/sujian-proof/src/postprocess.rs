@@ -146,6 +146,8 @@ mod tests {
     use super::*;
     use crate::lexicon::LexiconPaths;
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
     fn prediction(start_byte: usize, ch: char, candidate: char) -> PositionPrediction {
         PositionPrediction {
             start_byte,
@@ -168,8 +170,8 @@ mod tests {
     }
 
     #[test]
-    fn protected_complete_name_is_not_changed() {
-        let mut lexicon = Lexicon::from_paths(&LexiconPaths::default()).expect("lexicon");
+    fn protected_complete_name_is_not_changed() -> TestResult {
+        let mut lexicon = Lexicon::from_paths(&LexiconPaths::default())?;
         lexicon.insert_protected_word("甲乙".to_string());
         let accepted = postprocess(
             "甲乙走了。",
@@ -178,11 +180,12 @@ mod tests {
             &calibrated(),
         );
         assert!(accepted.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn a_confident_unprotected_prediction_is_kept() {
-        let lexicon = Lexicon::from_paths(&LexiconPaths::default()).expect("lexicon");
+    fn a_confident_unprotected_prediction_is_kept() -> TestResult {
+        let lexicon = Lexicon::from_paths(&LexiconPaths::default())?;
         let accepted = postprocess(
             "拔草。",
             vec![prediction(0, '拔', '拨')],
@@ -192,14 +195,14 @@ mod tests {
         assert_eq!(accepted.len(), 1);
         assert_eq!(accepted[0].original, "拔");
         assert_eq!(accepted[0].replacement, "拨");
+        Ok(())
     }
 
     #[test]
-    fn ambiguous_pronoun_is_rejected_by_the_calibrated_probability() {
-        let lexicon = Lexicon::from_paths(&LexiconPaths::default()).expect("lexicon");
+    fn ambiguous_pronoun_is_rejected_by_the_calibrated_probability() -> TestResult {
+        let lexicon = Lexicon::from_paths(&LexiconPaths::default())?;
         let shipped =
-            Calibrator::from_json(include_str!("../assets/correction-data/calibrator.json"))
-                .expect("shipped calibrator");
+            Calibrator::from_json(include_str!("../assets/correction-data/calibrator.json"))?;
         let accepted = postprocess(
             "他画了一幅画。",
             vec![prediction(0, '他', '她')],
@@ -207,11 +210,12 @@ mod tests {
             &shipped,
         );
         assert!(accepted.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn pronoun_is_not_hard_blocked_before_calibration() {
-        let lexicon = Lexicon::from_paths(&LexiconPaths::default()).expect("lexicon");
+    fn pronoun_is_not_hard_blocked_before_calibration() -> TestResult {
+        let lexicon = Lexicon::from_paths(&LexiconPaths::default())?;
         let accepted = postprocess(
             "他画了一幅画。",
             vec![prediction(0, '他', '她')],
@@ -220,14 +224,16 @@ mod tests {
         );
         assert_eq!(accepted.len(), 1);
         assert_eq!(accepted[0].replacement, "她");
+        Ok(())
     }
 
     #[test]
-    fn low_margin_is_rejected_by_the_calibrator() {
-        let lexicon = Lexicon::from_paths(&LexiconPaths::default()).expect("lexicon");
+    fn low_margin_is_rejected_by_the_calibrator() -> TestResult {
+        let lexicon = Lexicon::from_paths(&LexiconPaths::default())?;
         let mut weak = prediction(0, '拔', '拨');
         weak.original_log_probability = -0.1;
         weak.candidate_log_probability = -0.2;
         assert!(postprocess("拔草。", vec![weak], &lexicon, &calibrated()).is_empty());
+        Ok(())
     }
 }

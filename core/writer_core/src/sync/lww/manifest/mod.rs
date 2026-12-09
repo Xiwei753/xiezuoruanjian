@@ -17,7 +17,7 @@ mod remote;
 mod root;
 mod store;
 
-pub(crate) use index::{namespace_for_path, validate_namespace, ManifestIndex};
+pub(crate) use index::{namespace_for_path, ManifestIndex};
 pub(crate) use objects::{is_sha256_hex, object_key, sha256_hex, ManifestObject};
 pub(crate) use remote::{
     fetch_remote_manifest as fetch_remote_manifest_v2, fetch_remote_manifest_at,

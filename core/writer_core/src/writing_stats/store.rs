@@ -42,7 +42,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// 统计事件根目录（相对 app_data_root）。
 const EVENTS_ROOT: &str = "stats/events";
@@ -71,6 +71,26 @@ struct EventFile {
     compressed: bool,
 }
 
+// Desktop edit, replay and sync workers own different Core instances. Retain
+// only a weak handle here so closing the workspace releases its generation.
+fn proof_generation_for_root(root: &Path) -> Arc<AtomicU64> {
+    static GENERATIONS: OnceLock<Mutex<HashMap<PathBuf, Weak<AtomicU64>>>> = OnceLock::new();
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let mut generations = GENERATIONS.get_or_init(Default::default)
+        .lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(generation) = generations.get(&root).and_then(Weak::upgrade) {
+        return generation;
+    }
+    generations.retain(|_, generation| generation.strong_count() != 0);
+    let generation = Arc::new(AtomicU64::new(0));
+    generations.insert(root, Arc::downgrade(&generation));
+    generation
+}
+
+pub(crate) fn invalidate_proof_generation(root: &Path) {
+    proof_generation_for_root(root).fetch_add(1, Ordering::SeqCst);
+}
+
 /// 写作统计事件存储。
 pub struct StatsStore {
     app_data_root: PathBuf,
@@ -83,7 +103,7 @@ pub struct StatsStore {
     /// 证明序号与每章节链头。首次写入时扫描已有事件重建。
     proof_state: Mutex<ProofStoreState>,
     /// 证明事件变化代数；回放缓存据此失效。
-    proof_generation: AtomicU64,
+    proof_generation: Arc<AtomicU64>,
 }
 
 #[derive(Debug, Clone)]
@@ -122,7 +142,7 @@ impl StatsStore {
             origin_device_id: Mutex::new(None),
             written_ids: Mutex::new(HashMap::new()),
             proof_state: Mutex::new(ProofStoreState::default()),
-            proof_generation: AtomicU64::new(0),
+            proof_generation: proof_generation_for_root(app_data_root),
         }
     }
 
@@ -2114,32 +2134,50 @@ impl StatsStore {
         calendar::utc_date_at(timestamp_ms)
     }
 
-    /// 事件文件集合的轻量指纹（路径、大小、修改时间），用于识别同步导入、
-    /// 归档切换等不经过 `record_events` 的外部变化，避免回放会话无限期陈旧。
-    pub(crate) fn storage_fingerprint(&self) -> Result<u64> {
+    /// 回放重查时跟踪事件以及目标章的检查点和连续性缺口。
+    pub(crate) fn replay_storage_fingerprint(
+        &self,
+        chapter_id: &str,
+        device_id: &str,
+    ) -> Result<u64> {
+        let mut paths: Vec<_> = self
+            .list_event_files()?
+            .into_iter()
+            .map(|file| file.path)
+            .collect();
+        let devices = if device_id.is_empty() {
+            checkpoint::list_proof_devices(&self.app_data_root, chapter_id)?
+        } else {
+            vec![device_id.to_owned()]
+        };
+        for device in devices {
+            paths.push(checkpoint::checkpoint_path(&self.app_data_root, &device, chapter_id));
+            paths.extend(checkpoint::continuity_gap_record_paths(
+                &self.app_data_root,
+                &device,
+                chapter_id,
+            )?);
+        }
+        paths.sort_unstable();
         let mut hash = 0xcbf29ce484222325u64;
-        let mut files = self.list_event_files()?;
-        files.sort_by(|left, right| left.path.cmp(&right.path));
-        for file in files {
-            let Ok(metadata) = fs::metadata(&file.path) else {
-                // 归档 rename/删除与查询并发时跳过瞬时缺失文件；下一次查询会
-                // 得到新的稳定指纹。
-                continue;
+        for path in paths {
+            let metadata = match fs::metadata(&path) {
+                Ok(metadata) => metadata,
+                // An atomic replace, archive rotation, or delete may race enumeration.
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
             };
             let modified = metadata
                 .modified()
                 .ok()
                 .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0, |duration| duration.as_nanos() as u64);
-            for byte in file.path.to_string_lossy().as_bytes() {
-                hash ^= u64::from(*byte);
+            for byte in path.to_string_lossy().as_bytes().iter().copied()
+                .chain(metadata.len().to_le_bytes())
+                .chain(modified.to_le_bytes())
+            {
+                hash ^= u64::from(byte);
                 hash = hash.wrapping_mul(0x100000001b3);
-            }
-            for value in [metadata.len(), modified] {
-                for byte in value.to_le_bytes() {
-                    hash ^= u64::from(byte);
-                    hash = hash.wrapping_mul(0x100000001b3);
-                }
             }
         }
         Ok(hash)

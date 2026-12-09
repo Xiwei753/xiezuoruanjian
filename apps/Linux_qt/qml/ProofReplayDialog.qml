@@ -33,6 +33,7 @@ Dialog {
     property bool exportFailed: false
     property bool replayInkReady: false
     property bool inkActive: false
+    readonly property bool playbackActive: playing || (inkActive && !inkAnimation.paused)
     property real inkProgress: 0
     property bool erasingInk: false
     onInkProgressChanged: {
@@ -92,6 +93,7 @@ Dialog {
 
     NumberAnimation {
         id: inkAnimation
+        objectName: "proofInkAnimation"
         target: root
         property: "inkProgress"
         from: 0
@@ -180,12 +182,23 @@ Dialog {
         return qsTr("起始正文")
     }
 
+    function clearReplayFrame() {
+        playing = false
+        frame = null
+        deviceAliases = ({})
+        currentPosition = 0
+        totalEvents = 0
+        currentTimestamp = 0
+        nextTimestamp = 0
+        replayText.reload_plain_text("")
+    }
+
     function loadFrame(position, animate) {
         finishInk()
         if (!editorBackendRef || !editorBackendRef.replay_chapter_proof_object || !chapterId)
             return false
         exportFailed = false
-        var request = {"chapterId": chapterId}
+        var request = {"chapterId": chapterId, "autoAdvance": animate === true}
         if (position !== null && position !== undefined && position >= 0)
             request.targetIndex = position
         var next = null
@@ -194,9 +207,9 @@ Dialog {
         } catch (error) {
             // 后端未返回一帧，统一暂停并保留上一帧。
         }
-        if (next && next.noProofRecords === true && !frame) {
+        if (next && next.noProofRecords === true) {
+            clearReplayFrame()
             hasNoProofRecords = true
-            playing = false
             errorLabel.replayError = ""
             return true
         }
@@ -228,13 +241,10 @@ Dialog {
 
     function openForChapter(chapter) {
         chapterId = String(chapter || "")
-        deviceAliases = ({})
-        playing = false
+        finishInk()
+        clearReplayFrame()
         exportFailed = false
-        frame = null
         hasNoProofRecords = false
-        totalEvents = 0
-        currentPosition = 0
         refreshReplayInk()
         loadFrame(null)
         open()
@@ -246,10 +256,22 @@ Dialog {
             loadFrame(next, animate)
     }
 
+    function pausePlayback() {
+        playing = false
+        if (inkActive)
+            inkAnimation.pause()
+    }
+
     function togglePlayback() {
-        if (playing) {
-            playing = false
-            finishInk()
+        if (playbackActive) {
+            pausePlayback()
+            return
+        }
+        // The frame is already committed. Resume its ink before considering a
+        // rewind, including when this is the last event on the timeline.
+        if (inkActive && inkAnimation.paused) {
+            inkAnimation.resume()
+            playing = currentPosition < totalEvents
             return
         }
         if (totalEvents === 0)
@@ -257,13 +279,12 @@ Dialog {
         // 弹窗打开显示最新正文；在末尾按播放才回到第一笔之前。
         if (currentPosition >= totalEvents && !loadFrame(0))
             return
-        playing = true
+        playing = currentPosition < totalEvents
     }
 
     onClosed: {
-        playing = false
         finishInk()
-        replayText.reload_plain_text("")
+        clearReplayFrame()
     }
 
     Connections {
@@ -298,7 +319,7 @@ Dialog {
             spacing: 8
 
             Button {
-                text: root.playing ? qsTr("暂停") : qsTr("播放")
+                text: root.playbackActive ? qsTr("暂停") : qsTr("播放")
                 enabled: root.totalEvents > 0
                 onClicked: root.togglePlayback()
             }
@@ -360,7 +381,7 @@ Dialog {
                 visible: !!root.settingsBackendRef
                 enabled: root.eventDeviceId.length > 0
                 onClicked: {
-                    root.playing = false
+                    root.pausePlayback()
                     aliasDialog.targetDeviceId = root.eventDeviceId
                     aliasInput.text = root.deviceAlias(aliasDialog.targetDeviceId)
                     aliasDialog.open()

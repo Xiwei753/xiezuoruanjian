@@ -68,7 +68,9 @@
 #![allow(unreachable_patterns)]
 #![recursion_limit = "8192"]
 
+// build.rs copies this module from the canonical Linux Qt source tree.
 #[cfg(windows)]
+#[rustfmt::skip]
 pub mod shared;
 
 #[cfg(windows)]

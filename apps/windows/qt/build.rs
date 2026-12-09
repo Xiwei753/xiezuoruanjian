@@ -72,6 +72,20 @@ fn main() {
     config.flag(MSVC_CORRECT_CPP_VERSION_FLAG);
     config.flag(MSVC_CONFORMING_MODE_FLAG);
     config.define("NOMINMAX", None);
+    // The shared rustcpp QML probe needs these declarations at file scope,
+    // just as on Linux; includes inside cpp! land in namespace rustcpp.
+    for header in [
+        "QByteArray",
+        "QMessageLogContext",
+        "QQmlComponent",
+        "QQmlContext",
+        "QQmlEngine",
+        "QQmlError",
+        "QStringList",
+        "QUrl",
+    ] {
+        config.flag(&format!("/FI{header}"));
+    }
 
     // Craft builds Breeze as a DLL-backed Qt resource library (SKIP_INSTALL_ICONS=ON).
     // Link the official library instead of expecting a share/icons/breeze directory.
@@ -92,7 +106,10 @@ fn main() {
         breeze_lib_dir.display()
     );
     config.include(&breeze_include);
-    println!("cargo:rustc-link-search=native={}", breeze_lib_dir.display());
+    println!(
+        "cargo:rustc-link-search=native={}",
+        breeze_lib_dir.display()
+    );
     println!("cargo:rustc-link-lib=dylib=KF6BreezeIcons");
 
     config.file("src/windows_overrides/windows_appearance.cpp");

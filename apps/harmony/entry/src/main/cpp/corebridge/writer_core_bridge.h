@@ -21,26 +21,6 @@ extern "C" {
 char* writer_core_annotation_call(const char* operation, const char* args_json);
 
 // ── platform/rust/harmony/src/diagnostics.rs ──
-// C-ABI: 导出诊断包到 `output_dir`，返回生成的 zip 文件路径。
-//
-// 参数:
-//
-// - `output_dir`: NUL-terminated UTF-8 C 字符串，导出目录路径
-// - `attachments_json`: NUL-terminated UTF-8 C 字符串，JSON 数组，
-// 每项为 `{ "relative_path": String, "content": String }`，
-// `content` 为 base64 编码的二进制数据
-//
-// 返回值:
-//
-// - 成功：heap-allocated C string（zip 文件路径），调用方须通过
-// `writer_core_free_string` 释放
-// - 失败：null
-//
-// Safety:
-//
-// 调用方必须保证非 null 参数指向有效的 NUL-terminated UTF-8 C 字符串。
-// 返回的非 null 指针必须通过 `writer_core_free_string` 释放，不可重复释放。
-char* writer_core_export_diagnostics(const char* output_dir, const char* attachments_json);
 // C-ABI: flush barrier — 阻塞直到前序日志落盘。
 //
 // 返回码:
@@ -871,10 +851,6 @@ char* writer_core_save_device_info(const char* device_info_json);
 // `config_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_save_sync_config(const char* config_json);
-// Safety:
-// `secrets_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
-// Returns a caller-owned C string. Free with `writer_core_free_string`.
-char* writer_core_save_sync_secrets(const char* secrets_json);
 // 是否还有尚未随远端提交确认的本地业务变更（Issue #1065）。
 //
 // 只读 mutation 账本，不触网、不扫描磁盘：平台端用它把"空闲只做轻量探测"
@@ -909,12 +885,6 @@ char* writer_core_export_chapter_proof_json(const char* chapter_id, const char* 
 // Safety:
 // `starmap_id` / `device_id` 必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串。
 char* writer_core_export_starmap_proof_json(const char* starmap_id, const char* device_id);
-// 「当前写作速度」：以调用时刻为终点的实时纯输入速度。
-//
-// Safety:
-// `window_seconds` 会被 Core 内部钳到至少 1 秒（0 秒窗口无意义且无法折算速度）。
-// Returns a caller-owned C string. Free with `writer_core_free_string`.
-char* writer_core_get_current_writing_speed(uint32_t window_seconds);
 // 单作品写作档案（#934）：开写日期、累计人工码字、单日最高纪录、写作天数。
 //
 // Safety:
@@ -927,13 +897,11 @@ char* writer_core_get_project_writing_lifetime_stats(const char* project_id);
 // `start_date` / `end_date` 必须是以 NUL 结尾的 UTF-8 C 字符串；
 // `project_id` 可为 NULL。返回调用方持有的 C 字符串。
 char* writer_core_get_starmap_stats_json(const char* start_date, const char* end_date, const char* project_id);
-// 「今天」的写作统计汇总。
-//
-// 「今天是哪一天」由 Core 的本地日历口径决定，平台端不传日期。
+// 当前作品的今日写作汇总；日期按 Core 本地日历确定。
 //
 // Safety:
-// 无参数。Returns a caller-owned C string. Free with `writer_core_free_string`.
-char* writer_core_get_today_writing_stats_summary(void);
+// project_id 必须指向合法 NUL 结尾 UTF-8 字符串。返回值由 writer_core_free_string 释放。
+char* writer_core_get_today_project_writing_stats_summary(const char* project_id);
 // 按调用方给定的日期区间和分桶粒度取写作速度曲线。
 //
 // Safety:
@@ -1017,6 +985,11 @@ char* writer_core_replay_chapter_proof_json(const char* request_json);
 // Safety:
 // `request_json` 必须指向合法的、以 NUL 结尾的 UTF-8 C 字符串。
 char* writer_core_replay_starmap_proof_json(const char* request_json);
+// 读取本次启动后的平均时速，同时保存已观测到的会话区间。
+//
+// Safety:
+// Returns a caller-owned C string. Free with `writer_core_free_string`.
+char* writer_core_sample_writing_session_pace(int64_t launched_at_ms);
 
 #ifdef __cplusplus
 }

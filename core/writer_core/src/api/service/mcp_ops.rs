@@ -640,7 +640,11 @@ impl WriterCoreApi {
             | SearchScope::AnnotationTag | SearchScope::AnnotationEntry | SearchScope::AnnotationLink)
         {
             if let Some(project_id) = project_id {
-                entries.extend(extractor::extract_chapter_entries(&self.projects_root, Some(project_id))?);
+                entries.extend(extractor::extract_chapter_entries_for_scope(
+                    &self.projects_root,
+                    Some(project_id),
+                    scope,
+                )?);
             }
         }
         if matches!(scope, SearchScope::All | SearchScope::StarmapTitle | SearchScope::StarmapNode
@@ -649,6 +653,7 @@ impl WriterCoreApi {
             entries.extend(extractor::extract_authorized_starmap_entries(
                 &self.app_data_root,
                 &authorization.starmap_ids,
+                scope,
             )?);
         }
         let mut search = SearchIndexService::new();

@@ -121,7 +121,7 @@ wire_types! {
     (crate::api::types::WritingStatsSummaryDto, "WritingStats", "ProjectDtos.ets", "out", "generated"),
     (crate::api::types::SpeedCurvePointDto, "SpeedCurvePoint", "ProjectDtos.ets", "out", "generated"),
     (crate::api::types::SpeedCurveSummaryDto, "SpeedCurve", "ProjectDtos.ets", "out", "generated"),
-    (crate::api::types::CurrentWritingSpeedDto, "CurrentWritingSpeed", "ProjectDtos.ets", "out", "generated"),
+    (crate::api::types::WritingSessionPaceDto, "WritingSessionPace", "ProjectDtos.ets", "out", "generated"),
     (crate::api::chapter_api::MoveChapterOutcome, "MoveChapterOutcome", "ProjectDtos.ets", "out", "generated"),
 
     // ─── 统计 Explorer（StatsDtos.ets） ───

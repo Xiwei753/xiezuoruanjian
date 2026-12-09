@@ -51,14 +51,6 @@ export interface ChapterVersion {
 }
 
 
-export interface CurrentWritingSpeed {
-  charsPerMinute: number
-  charsTyped: number
-  sampledAtMs: number
-  windowSeconds: number
-}
-
-
 export interface DateRange {
   endDate: string
   startDate: string
@@ -145,6 +137,13 @@ export interface Volume {
 export interface VolumeTree {
   chapters: ChapterMeta[]
   volume: Volume
+}
+
+
+export interface WritingSessionPace {
+  charsPerHour: number | null
+  charsTyped: number
+  elapsedSeconds: number
 }
 
 

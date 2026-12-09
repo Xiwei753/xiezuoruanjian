@@ -437,7 +437,7 @@ fn stage_all_with_excludes(repo: &git2::Repository, index: &mut git2::Index) -> 
 ///
 ///   底层规则统一到
 /// [`crate::storage::workspace_paths::is_workspace_history_path`]，
-/// 不再 `use crate::sync::staging::commit_plan::is_internal_git_artifact`，
+/// 同步 staging 和本地 Git 历史各自选择共享分类的适用集合，
 /// 消除 `storage/workspace_git -> sync/staging` 反向依赖。
 #[allow(clippy::excessive_nesting)]
 fn stage_dir_recursive(root: &Path, dir: &Path, index: &mut git2::Index) -> Result<()> {

@@ -1,4 +1,4 @@
-use std::os::raw::c_char;
+use std::{ffi::CString, os::raw::c_char};
 
 use super::{c_str_to_rust, err_json, ok_json, with_app_service};
 
@@ -38,20 +38,24 @@ unsafe fn read_date_pair(
     Some((start.to_string(), end.to_string()))
 }
 
-/// 「今天」的写作统计汇总。
-///
-/// 「今天是哪一天」由 Core 的本地日历口径决定，平台端不传日期。
+/// 当前作品的今日写作汇总；日期按 Core 本地日历确定。
 ///
 /// # Safety
-/// 无参数。Returns a caller-owned C string. Free with `writer_core_free_string`.
+/// project_id 必须指向合法 NUL 结尾 UTF-8 字符串。返回值由 writer_core_free_string 释放。
 #[no_mangle]
-pub unsafe extern "C" fn writer_core_get_today_writing_stats_summary() -> *mut c_char {
+pub unsafe extern "C" fn writer_core_get_today_project_writing_stats_summary(
+    project_id: *const c_char,
+) -> *mut c_char {
+    let project_id = match c_str_to_rust(project_id) {
+        Ok(value) if !value.is_empty() => value,
+        _ => return err_json("INVALID_ARGUMENT", "project_id is required"),
+    };
     match with_app_service(|svc| {
-        svc.get_today_writing_stats_summary()
-            .map_err(|e| format!("{}", e))
+        svc.get_today_project_writing_stats_summary(&project_id)
+            .map_err(|error| error.to_string())
     }) {
         Ok(data) => ok_json(data),
-        Err(e) => err_json("UNKNOWN_ERROR", &e),
+        Err(error) => err_json("UNKNOWN_ERROR", &error),
     }
 }
 
@@ -114,16 +118,14 @@ pub unsafe extern "C" fn writer_core_get_writing_speed_curve(
     }
 }
 
-/// 「当前写作速度」：以调用时刻为终点的实时纯输入速度。
+/// 读取本次启动后的平均时速，同时保存已观测到的会话区间。
 ///
 /// # Safety
-/// `window_seconds` 会被 Core 内部钳到至少 1 秒（0 秒窗口无意义且无法折算速度）。
 /// Returns a caller-owned C string. Free with `writer_core_free_string`.
 #[no_mangle]
-pub unsafe extern "C" fn writer_core_get_current_writing_speed(window_seconds: u32) -> *mut c_char {
+pub unsafe extern "C" fn writer_core_sample_writing_session_pace(launched_at_ms: i64) -> *mut c_char {
     match with_app_service(|svc| {
-        svc.get_current_writing_speed(window_seconds)
-            .map_err(|e| format!("{}", e))
+        svc.sample_writing_session_pace(launched_at_ms).map_err(|e| e.to_string())
     }) {
         Ok(data) => ok_json(data),
         Err(e) => err_json("UNKNOWN_ERROR", &e),
@@ -184,6 +186,17 @@ pub unsafe extern "C" fn writer_core_build_editor_proof_batch_json(
     }
 }
 
+/// Only wrap complete JSON serialized by Core (including its fixed empty-state
+/// object). Never use this for a string received directly from the caller.
+/// This avoids parsing the full chapter/map into a second tree on every frame.
+fn proof_json_envelope(result: Result<String, String>) -> *mut c_char {
+    match result {
+        Ok(json) => CString::new(format!(r#"{{"success":true,"data":{json}}}"#))
+            .map_or_else(|error| err_json("SERDE_ERROR", &error.to_string()), CString::into_raw),
+        Err(error) => err_json("UNKNOWN_ERROR", &error),
+    }
+}
+
 /// 按章节回放证明事件。请求/响应都是 JSON，播放器只渲染 Core 返回的状态。
 ///
 /// # Safety
@@ -198,16 +211,10 @@ pub unsafe extern "C" fn writer_core_replay_chapter_proof_json(
         Ok(value) => value,
         Err(error) => return err_json("INVALID_ARGUMENT", &error.to_string()),
     };
-    match with_app_service(|svc| {
+    proof_json_envelope(with_app_service(|svc| {
         svc.replay_chapter_proof_json(request_json)
             .map_err(|error| error.to_string())
-    }) {
-        Ok(json) => match serde_json::from_str::<serde_json::Value>(&json) {
-            Ok(value) => ok_json(value),
-            Err(error) => err_json("SERDE_ERROR", &error.to_string()),
-        },
-        Err(error) => err_json("UNKNOWN_ERROR", &error),
-    }
+    }))
 }
 
 /// 导出章节证明包。包内包含历史正文，调用方 UI 必须先明确提示用户。
@@ -229,16 +236,10 @@ pub unsafe extern "C" fn writer_core_export_chapter_proof_json(
         Ok(value) => value,
         Err(error) => return err_json("INVALID_ARGUMENT", &error.to_string()),
     };
-    match with_app_service(|svc| {
+    proof_json_envelope(with_app_service(|svc| {
         svc.export_chapter_proof_json(chapter_id, device_id)
             .map_err(|error| error.to_string())
-    }) {
-        Ok(json) => match serde_json::from_str::<serde_json::Value>(&json) {
-            Ok(value) => ok_json(value),
-            Err(error) => err_json("SERDE_ERROR", &error.to_string()),
-        },
-        Err(error) => err_json("UNKNOWN_ERROR", &error),
-    }
+    }))
 }
 
 /// 列出某设备/章节的完整正文检查点。
@@ -313,16 +314,10 @@ pub unsafe extern "C" fn writer_core_replay_starmap_proof_json(
         Ok(value) => value,
         Err(error) => return err_json("INVALID_ARGUMENT", &error.to_string()),
     };
-    match with_app_service(|svc| {
+    proof_json_envelope(with_app_service(|svc| {
         svc.replay_starmap_proof_json(request_json)
             .map_err(|error| error.to_string())
-    }) {
-        Ok(json) => match serde_json::from_str::<serde_json::Value>(&json) {
-            Ok(value) => ok_json(value),
-            Err(error) => err_json("SERDE_ERROR", &error.to_string()),
-        },
-        Err(error) => err_json("UNKNOWN_ERROR", &error),
-    }
+    }))
 }
 
 /// 导出星图证明包。包含历史图结构，UI 必须先提示用户。
@@ -342,16 +337,10 @@ pub unsafe extern "C" fn writer_core_export_starmap_proof_json(
         Ok(value) => value,
         Err(error) => return err_json("INVALID_ARGUMENT", &error.to_string()),
     };
-    match with_app_service(|svc| {
+    proof_json_envelope(with_app_service(|svc| {
         svc.export_starmap_proof_json(starmap_id, device_id)
             .map_err(|error| error.to_string())
-    }) {
-        Ok(json) => match serde_json::from_str::<serde_json::Value>(&json) {
-            Ok(value) => ok_json(value),
-            Err(error) => err_json("SERDE_ERROR", &error.to_string()),
-        },
-        Err(error) => err_json("UNKNOWN_ERROR", &error),
-    }
+    }))
 }
 
 /// 列出某设备/星图分支的回放检查点。
@@ -482,7 +471,7 @@ pub unsafe extern "C" fn writer_core_get_writing_stats_explorer(
         return err_json("INVALID_ARGUMENT", &e.to_string());
     }
     match with_app_service(|svc| {
-        svc.get_writing_stats_explorer(preset, custom_start, custom_end)
+        svc.get_elapsed_writing_stats_explorer(&preset, custom_start.as_deref(), custom_end.as_deref())
             .map_err(|e| format!("{}", e))
     }) {
         Ok(data) => ok_json(data),
@@ -570,6 +559,20 @@ mod tests {
     }
 
     #[test]
+    fn session_pace_ffi_preserves_null_before_first_input() {
+        ensure_core_init();
+        // SAFETY: this entry point takes a scalar, with no caller-owned pointers.
+        let response = unsafe { writer_core_sample_writing_session_pace(i64::MAX) };
+        // SAFETY: the successful initialized call returns an owned C string.
+        let response = unsafe { CString::from_raw(response) };
+        let value: serde_json::Value = serde_json::from_slice(response.as_bytes()).unwrap();
+        assert_eq!(value["success"], true);
+        assert_eq!(value["data"]["charsTyped"], 0);
+        assert_eq!(value["data"]["elapsedSeconds"], 0);
+        assert!(value["data"]["charsPerHour"].is_null());
+    }
+
+    #[test]
     fn explorer_ffi_maps_invalid_arguments_to_invalid_argument() {
         ensure_core_init();
         for (preset, start, end) in [
@@ -621,4 +624,20 @@ pub unsafe extern "C" fn writer_core_register_proof_device_system_name(name: *co
     };
     with_app_service(|svc| svc.register_proof_device_system_name(&name).map_err(|e| e.to_string()))
         .is_ok()
+}
+
+#[cfg(test)]
+mod proof_json_envelope_tests {
+    use super::*;
+
+    #[test]
+    fn serialized_proof_stays_an_object_and_preserves_text() {
+        let data = serde_json::json!({ "text": "正文\n\"反斜杠\\\0", "position": 2 });
+        let pointer = proof_json_envelope(Ok(data.to_string()));
+        // SAFETY: the helper returns one owned, non-null CString allocation.
+        let returned = unsafe { CString::from_raw(pointer) };
+        let parsed: serde_json::Value = serde_json::from_slice(returned.as_bytes()).unwrap();
+        assert_eq!(parsed["success"], true);
+        assert_eq!(parsed["data"], data);
+    }
 }

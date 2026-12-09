@@ -161,7 +161,7 @@ export struct WideLifetimeSummary {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.explorer.lifetime.hasMeasuredTiming
-          ? `写作 ${formatInt(this.explorer.lifetime.writingDays)} 天 · 实际计时 ${formatMeasuredDuration(this.explorer.lifetime.measuredWritingSeconds)}`
+          ? `写作 ${formatInt(this.explorer.lifetime.writingDays)} 天 · 会话用时 ${formatMeasuredDuration(this.explorer.lifetime.measuredWritingSeconds)}`
           : `写作 ${formatInt(this.explorer.lifetime.writingDays)} 天 · 仅统计新记录`)
           .fontSize(14)
           .fontColor($r('sys.color.font_tertiary'))

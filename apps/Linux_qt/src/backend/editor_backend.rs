@@ -1999,30 +1999,14 @@ impl EditorBackendRust {
         crate::backend::json_utils::qjson_object_to_json(&result).into()
     }
 
-    fn replay_chapter_proof_object_object(&self, request_json: QString) -> QJsonObject {
-        self.with_app(|app| app.replay_chapter_proof_object(request_json))
-            .unwrap_or_else(|_| {
-                qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
     fn replay_chapter_proof_object(&self, request_json: QString) -> QString {
-        let result = self.replay_chapter_proof_object_object(request_json);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
+        self.with_app(|app| app.replay_chapter_proof_object(request_json))
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
 
-    fn export_chapter_proof_object_object(
-        &self,
-        chapter_id: QString,
-        device_id: QString,
-    ) -> QJsonObject {
-        self.with_app(|app| app.export_chapter_proof_object(chapter_id, device_id))
-            .unwrap_or_else(|_| {
-                qjson_object_from_json(&crate::backend::json_utils::borrow_conflict_error_json())
-            })
-    }
     fn export_chapter_proof_object(&self, chapter_id: QString, device_id: QString) -> QString {
-        let result = self.export_chapter_proof_object_object(chapter_id, device_id);
-        crate::backend::json_utils::qjson_object_to_json(&result).into()
+        self.with_app(|app| app.export_chapter_proof_object(chapter_id, device_id))
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
     fn flush_recent_edits(&self) {
         if self.with_app(|app| app.flush_recent_edits()).is_err() {

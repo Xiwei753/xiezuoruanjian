@@ -14,7 +14,7 @@
 //! 下载，用实际内容建立第一版索引；远端索引存在时它是权威快照：索引里没有
 //! 的已确认对象表示远端删除。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::error::Result;
@@ -22,8 +22,6 @@ use crate::sync::provider::SyncProvider;
 use crate::sync::types::{
     AppDataGroup, ManifestFileRecord, SyncManifest, SyncState, SyncTarget,
 };
-
-use super::resolve::{read_staging_manifest, read_staging_manifest_for_group};
 
 /// 远端索引是否存在。缺索引时远端完整树列表才是"全集"，不能把本地独有
 /// 对象当成远端删除。
@@ -274,23 +272,4 @@ pub(crate) fn write_staging_blob(staging_root: &Path, rel: &str, content: &[u8])
         std::fs::create_dir_all(parent)?;
     }
     crate::storage::transaction::atomic_write_bytes(&path, content)
-}
-
-/// staging manifest 里的远端记录；提交阶段读取用。
-pub(crate) fn read_staged_remote_records(
-    target: &SyncTarget,
-    staging_root: &Path,
-) -> Result<BTreeMap<String, super::resolve::ManifestRecord>> {
-    let records = match &target.app_group {
-        Some(group) => read_staging_manifest_for_group(staging_root, group)?,
-        None => read_staging_manifest(staging_root)?,
-    };
-    Ok(records.unwrap_or_default().into_iter().collect())
-}
-
-/// 远端索引记录里出现的路径集合（包含 delete 记录）。
-pub(crate) fn staged_remote_paths(
-    records: &BTreeMap<String, super::resolve::ManifestRecord>,
-) -> BTreeSet<String> {
-    records.keys().cloned().collect()
 }

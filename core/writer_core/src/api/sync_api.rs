@@ -2186,7 +2186,7 @@ impl WriterCoreApi {
                             .as_ref()
                             .map(crate::sync::types::AppDataGroup::local_manifest_path)
                             .unwrap_or_else(|| crate::sync::lww::SYNC_MANIFEST_PATH.to_string());
-                        let mut target_round =
+                        let target_round =
                             crate::sync::provider::round::RoundProvider::new(
                                 provider,
                                 remote_revision
@@ -2931,6 +2931,9 @@ impl WriterCoreApi {
         core: &crate::facade::WriterCore,
         committed_paths: &[crate::sync::commit_helpers::CommittedPath],
     ) -> crate::error::Result<()> {
+        if committed_paths.iter().any(|item| item.path.starts_with("stats/events")) {
+            crate::writing_stats::store::invalidate_proof_generation(&core.app_data_root);
+        }
         let changed_starmap_ids = starmap_ids_for_committed_paths(
             core,
             committed_paths.iter().map(|path| path.path.as_path()),
@@ -3091,7 +3094,9 @@ impl WriterCoreApi {
         // 找出所有受影响的真实画布，不能把 `library` 当成一张星图。
         if applied {
             let conflict_path = std::path::Path::new(path);
-            if classify_starmap_committed_path(conflict_path).is_some() {
+            if conflict_path.starts_with("stats/events")
+                || classify_starmap_committed_path(conflict_path).is_some()
+            {
                 let core = self.core_write();
                 Self::coordinate_stores_after_commit(
                     &core,
@@ -3383,17 +3388,7 @@ impl WriterCoreApi {
         if applied {
             self.record_workspace_paths_history(&[std::path::PathBuf::from(&full)],
                 "peer_conflict_take_remote");
-            if let Some(relative) = full.strip_prefix("app/") {
-                let path = std::path::PathBuf::from(relative);
-                if classify_starmap_committed_path(&path).is_some() {
-                    let core = self.core_write();
-                    Self::coordinate_stores_after_commit(&core,
-                        &[crate::sync::commit_helpers::CommittedPath {
-                            path: path.clone(),
-                            deleted: !core.app_data_root.join(&path).exists(),
-                        }])?;
-                }
-            }
+            self.refresh_peer_commit_caches(&full)?;
         }
         Ok(applied)
     }
@@ -3410,19 +3405,26 @@ impl WriterCoreApi {
         if outcome.applied {
             self.record_workspace_paths_history(&[std::path::PathBuf::from(&request.path)],
                 "peer_commit_object");
-            if let Some(relative) = request.path.strip_prefix("app/") {
-                let path = std::path::PathBuf::from(relative);
-                if classify_starmap_committed_path(&path).is_some() {
-                    let core = self.core_write();
-                    Self::coordinate_stores_after_commit(&core,
-                        &[crate::sync::commit_helpers::CommittedPath {
-                            path: path.clone(),
-                            deleted: !core.app_data_root.join(&path).exists(),
-                        }])?;
-                }
-            }
+            self.refresh_peer_commit_caches(&request.path)?;
         }
         Ok(outcome)
+    }
+
+    fn refresh_peer_commit_caches(&self, path: &str) -> ApiResult<()> {
+        let Some(relative) = path.strip_prefix("app/") else {
+            return Ok(());
+        };
+        let path = std::path::Path::new(relative);
+        if !path.starts_with("stats/events") && classify_starmap_committed_path(path).is_none() {
+            return Ok(());
+        }
+        let core = self.core_write();
+        let committed = crate::sync::commit_helpers::CommittedPath {
+            path: path.to_path_buf(),
+            deleted: !core.app_data_root.join(path).exists(),
+        };
+        Self::coordinate_stores_after_commit(&core, &[committed])?;
+        Ok(())
     }
 
     fn migrate_legacy_peer_conflicts(&self) -> ApiResult<()> {
@@ -3854,6 +3856,40 @@ mod tests {
         let remaining = serde_json::json!({"device-b":"手机"});
         assert_eq!(aliases(&api_a), remaining);
         assert_eq!(aliases(&api_b), remaining);
+    }
+
+    #[test]
+    fn durable_sync_of_checkpoint_invalidates_an_open_chapter_timeline() {
+        use crate::writing_stats::{checkpoint, proof::content_hash_of_text};
+        let dir = tempfile::tempdir().unwrap();
+        let api = super::WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+        let make_checkpoint = |text: &str| {
+            checkpoint::ProofCheckpoint::new(
+                "chapter", "device-a", 0, "session", 1, text, &content_hash_of_text(text), "", "baseline",
+            )
+        };
+        checkpoint::append_checkpoint(dir.path(), &make_checkpoint("before")).unwrap();
+        let request = r#"{"chapterId":"chapter","deviceId":"device-a","targetIndex":0,"autoAdvance":true}"#;
+        let current = || -> serde_json::Value {
+            serde_json::from_str(&api.replay_chapter_proof_json(request).unwrap()).unwrap()
+        };
+        assert_eq!(current()["text"], "before");
+        let path = checkpoint::checkpoint_path(dir.path(), "device-a", "chapter");
+        std::fs::remove_file(&path).unwrap();
+        checkpoint::append_checkpoint(dir.path(), &make_checkpoint("after")).unwrap();
+        {
+            // Qt sync and replay can hold independent Core instances.
+            let sync_api = super::WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+            let core = sync_api.core_write();
+            super::WriterCoreApi::coordinate_stores_after_commit(
+                &core,
+                &[crate::sync::commit_helpers::CommittedPath {
+                    path: path.strip_prefix(dir.path()).unwrap().to_path_buf(),
+                    deleted: false,
+                }],
+            ).unwrap();
+        }
+        assert_eq!(current()["text"], "after");
     }
 
     #[test]

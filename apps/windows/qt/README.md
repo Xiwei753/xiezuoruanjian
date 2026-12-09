@@ -16,7 +16,7 @@ pwsh -File apps/windows/qt/scripts/build.ps1 -Configuration release -QtRoot <Cra
 
 ## 共享源码装配
 
-[build.rs](build.rs) 的 `prepare_shared_sources` 将 Linux Qt 的 Rust 源码复制到忽略目录 `src/shared`，按显式映射叠加 [windows_overrides](src/windows_overrides/)。两端都用[同一份 CXX-Qt 清单](../../Linux_qt/cxxqt_bridge_files.txt)驱动代码生成与 moc。[Cargo.toml](Cargo.toml) 把共享代码中的 `writer_platform_linux` crate 名映射到真实 [writer-platform-windows](../../../platform/rust/windows/README.md)。锁定的 Rust Qt 绑定见 [共享客户端说明](../../Linux_qt/README.md)。
+[build.rs](build.rs) 的 `prepare_shared_sources` 将 Linux Qt 的 Rust 源码复制到忽略目录 `src/shared`（格式检查使用共享源文件，不检查生成副本），按显式映射叠加 [windows_overrides](src/windows_overrides/)。两端都用[同一份 CXX-Qt 清单](../../Linux_qt/cxxqt_bridge_files.txt)驱动代码生成与 moc。[Cargo.toml](Cargo.toml) 把共享代码中的 `writer_platform_linux` crate 名映射到真实 [writer-platform-windows](../../../platform/rust/windows/README.md)。锁定的 Rust Qt 绑定见 [共享客户端说明](../../Linux_qt/README.md)。
 
 `generate_qrc_resources` 打包共享顶层 QML/JS、图标、着色器和本机 lrelease 生成的翻译。[windows_main.rs](src/windows_main.rs) 注册 Quick Item，持有 BackendRuntime 并向引擎加载同一根窗口。业务修改应进入[共享 QObject](../../Linux_qt/src/backend/README.md)、[编辑器](../../Linux_qt/src/sujian_editor_item/README.md)、[星图](../../Linux_qt/src/starmap_view/README.md)或 [QML](../../Linux_qt/qml/README.md)。
 

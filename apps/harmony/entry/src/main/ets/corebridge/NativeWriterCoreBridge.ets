@@ -1,7 +1,7 @@
 import { IWriterCoreBridge } from './IWriterCoreBridge'
 import { EditorTransactionCause, EditorChangeStatsInput } from './dto/EditorDtos'
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from './dto/EditorConflictDtos'
-import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, ProjectStats, ProjectWritingLifetimeStats, WritingStats, SpeedCurve, CurrentWritingSpeed } from './dto/ProjectDtos'
+import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, ProjectStats, ProjectWritingLifetimeStats, WritingStats, SpeedCurve, WritingSessionPace } from './dto/ProjectDtos'
 import { AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
 import { LocalSettings, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapPoint, StarMapTargetPath, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch, StarMapLibraryView, StarMapLibraryFolder, StarMapLibraryEntry, StarMapAssetReference } from './dto/StarMapDtos'
@@ -475,16 +475,16 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.statsBridge.getWritingStatsSummary(startDate, endDate)
   }
 
-  async getTodayWritingStatsSummary(): Promise<ResultEnvelope<WritingStats>> {
-    return this.statsBridge.getTodayWritingStatsSummary()
+  async getTodayProjectWritingStatsSummary(projectId: string): Promise<ResultEnvelope<WritingStats>> {
+    return this.statsBridge.getTodayProjectWritingStatsSummary(projectId)
   }
 
   async getWritingSpeedCurve(startDate: string, endDate: string, bucketMinutes: number): Promise<ResultEnvelope<SpeedCurve>> {
     return this.statsBridge.getWritingSpeedCurve(startDate, endDate, bucketMinutes)
   }
 
-  async getCurrentWritingSpeed(windowSeconds: number): Promise<ResultEnvelope<CurrentWritingSpeed>> {
-    return this.statsBridge.getCurrentWritingSpeed(windowSeconds)
+  async getWritingSessionPace(): Promise<ResultEnvelope<WritingSessionPace>> {
+    return this.statsBridge.getWritingSessionPace()
   }
 
   async recordEditorChangeStats(input: EditorChangeStatsInput): Promise<ResultEnvelope<boolean>> {

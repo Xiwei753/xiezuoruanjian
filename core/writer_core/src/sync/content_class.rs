@@ -15,10 +15,6 @@
 
 use crate::sync::types::ManifestFileRecord;
 
-/// 作品级校对结果记录的路径判定由 `correction` 模块维护（记录布局契约），
-/// 同步侧复用同一判定，避免多份路径规则。
-pub(crate) use crate::correction::is_synced_result_path;
-
 /// 内容分类 — 决定同步策略。
 ///
 /// - UserTextDocument：用户创作的文本（章节正文、笔记等），走三路比较，

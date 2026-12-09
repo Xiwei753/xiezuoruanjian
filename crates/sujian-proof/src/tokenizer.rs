@@ -206,7 +206,9 @@ impl BertTokenizer {
         let mut han_ids = Vec::new();
         for (index, token) in content.lines().enumerate() {
             let token = token.trim_end_matches('\r');
-            let id = index as i64;
+            let id = i64::try_from(index).map_err(|_| {
+                CorrectionError::Model("tokenizer vocabulary exceeds the supported ID range".to_string())
+            })?;
             if let Some(ch) = single_han(token) {
                 han_ids.push((id, ch));
             }
@@ -279,21 +281,14 @@ impl BertTokenizer {
                     start_byte,
                     end_byte,
                 } => {
-                    for (piece_start, piece) in wordpiece(
+                    let pieces = wordpiece(
                         &text,
                         self.unk_id,
                         &self.vocab,
                         &self.continuing_subword_prefix,
                         self.max_input_chars_per_word,
-                    ) {
-                        tokens.push(EncodedToken {
-                            id: piece,
-                            origin: TokenOrigin::Context,
-                            start_byte: start_byte + piece_start,
-                            end_byte,
-                            original: None,
-                        });
-                    }
+                    );
+                    tokens.extend(context_tokens(pieces, start_byte, end_byte));
                 }
             }
         }
@@ -303,6 +298,20 @@ impl BertTokenizer {
             sep_id: self.sep_id,
         }
     }
+}
+
+fn context_tokens(
+    pieces: Vec<(usize, i64)>,
+    start_byte: usize,
+    end_byte: usize,
+) -> impl Iterator<Item = EncodedToken> {
+    pieces.into_iter().map(move |(piece_start, id)| EncodedToken {
+        id,
+        origin: TokenOrigin::Context,
+        start_byte: start_byte + piece_start,
+        end_byte,
+        original: None,
+    })
 }
 
 enum BasicPiece {
@@ -484,48 +493,51 @@ fn is_bert_punctuation(ch: char) -> bool {
 mod tests {
     use super::*;
 
-    fn tokenizer() -> BertTokenizer {
+    fn tokenizer() -> Result<BertTokenizer, CorrectionError> {
         let mut vocab = String::new();
         vocab.push_str("[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\n");
         vocab.push_str("甲\n乙\n丙\n他\n她\n说\n。\n");
-        BertTokenizer::from_vocab(&vocab).expect("vocab")
+        BertTokenizer::from_vocab(&vocab)
     }
 
     #[test]
-    fn han_characters_map_to_exact_utf8_ranges() {
-        let encoded = tokenizer().encode("甲说。");
+    fn han_characters_map_to_exact_utf8_ranges() -> Result<(), CorrectionError> {
+        let encoded = tokenizer()?.encode("甲说。");
         assert_eq!(encoded.tokens.len(), 3);
         assert_eq!(encoded.tokens[0].original, Some('甲'));
         assert_eq!(encoded.tokens[0].start_byte, 0);
         assert_eq!(encoded.tokens[0].end_byte, 3);
         assert_eq!(encoded.tokens[1].start_byte, 3);
         assert_eq!(encoded.tokens[2].end_byte, "甲说。".len());
+        Ok(())
     }
 
     #[test]
-    fn context_tokens_never_get_a_han_mapping() {
-        let encoded = tokenizer().encode("hello甲");
+    fn context_tokens_never_get_a_han_mapping() -> Result<(), CorrectionError> {
+        let encoded = tokenizer()?.encode("hello甲");
         assert!(encoded.tokens.len() >= 2);
         assert_eq!(encoded.tokens.last().and_then(|t| t.original), Some('甲'));
         assert!(encoded.tokens[..encoded.tokens.len() - 1]
             .iter()
             .all(|token| token.original.is_none()));
+        Ok(())
     }
 
     #[test]
-    fn long_sentences_split_into_overlapping_windows() {
+    fn long_sentences_split_into_overlapping_windows() -> Result<(), CorrectionError> {
         let mut vocab = String::new();
         vocab.push_str("[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\n");
         for ch in '甲'..='龟' {
             vocab.push(ch);
             vocab.push('\n');
         }
-        let tokenizer = BertTokenizer::from_vocab(&vocab).expect("vocab");
+        let tokenizer = BertTokenizer::from_vocab(&vocab)?;
         let text = "甲".repeat(600);
         let windows = tokenizer.encode(&text).windows();
         assert!(windows.len() >= 2);
         assert!(windows
             .iter()
             .all(|window| window.input_ids.len() <= MAX_MODEL_POSITIONS));
+        Ok(())
     }
 }

@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::sync::provider::model::{
-    BatchMutation, DeletePrecondition, RemoteVersion, WritePrecondition,
+    DeletePrecondition, RemoteVersion, WritePrecondition,
 };
 use crate::sync::provider::SyncProvider;
 use crate::sync::types::{AppDataGroup, ManifestFileRecord, SyncManifest, SyncTarget};

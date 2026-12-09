@@ -6,7 +6,7 @@
 
 1. [full_sync](full_sync/mod.rs) 发现目标、规划、传输并汇总结果。[local_mutations.rs](local_mutations.rs) 记录本机已提交的 upsert/delete 及顺序；[staging/plan.rs](staging/plan.rs) 与 [manifest_delta.rs](manifest_delta.rs) 按本轮事实缩小传输范围。工作区保存与同步轮次有各自的提交边界。
 2. [manifest v2](lww/manifest/store.rs) 在原清单父目录的 `manifest/` 保存 `root.json`、命名空间索引和不可变对象，切换根及退休记录后延迟 GC。旧 `manifest.sync.json` 是读取迁移源；v2 损坏应返回错误。分组自己的清单缺失时可只读筛选旧聚合清单，读取失败不以文件时间代替。
-3. [staging/plan.rs](staging/plan.rs) 从固定 HEAD、已确认基线、未确认 mutation、磁盘与墓碑取得三侧事实。[compare_object](object_compare.rs) 输入均为 `Present(内容摘要)`、`Deleted`、`Absent`。相同内容跳过，双删确认，单方修改传播，双方不同修改或删改保留冲突。稀疏未传输、无权威索引和明确删除须分开。章节 meta 另有已确认业务字段投影，避免本机重建的 revision 等产生假变化。对象摘要与 Git blob OID、章节 SHA-256 有不同用途；设备时钟不决定本轮对象输赢。
+3. [staging/plan.rs](staging/plan.rs) 从固定 HEAD、已确认基线、未确认 mutation、磁盘与墓碑取得三侧事实。[compare_object](object_compare.rs) 输入均为 `Present(内容摘要)`、`Deleted`、`Absent`。相同内容跳过，双删确认，单方修改传播，双方不同修改或删改保留冲突。稀疏未传输、无权威索引和明确删除须分开。章节 meta 另有已确认业务字段投影，避免本机重建的 revision 等产生假变化。staging 不维护第二套提交分类；文件准入使用共享工作区路径规则。对象摘要与 Git blob OID、章节 SHA-256 有不同用途；设备时钟不决定本轮对象输赢。
 4. [RoundProvider](provider/round.rs) 固定该轮基线，缓存列表和写入覆盖，在 flush 时重核远端前置条件并尽量一次发布。只按真实发布回执结算本地账本。[facade 提交](../facade/sync_ops/commit.rs) 将 staging 计划发布到 live，章节正文与元数据走版本化提交，记录 SyncRemote 证明；不能在失败或取消后推进已确认版本。
 5. 已确认的远端章节正文与本机冲突时，[chapter_conflict_copies](commit_helpers/chapter_conflict_copies.rs) 在同卷保留可编辑副本，用原章和远端字节身份去重、避让同名编号；已确认/删除的副本有收据。冲突状态和对照材料由现有冲突入口读取，处理用户选择后才收敛。其他已完成目标可以成功，总体 `PartialConflict` 仍提示有冲突。读取、校验与写入失败向 [aggregate](full_sync/aggregate.rs) 汇总，区分暂时错误、致命失败、无变化与部分冲突。
 

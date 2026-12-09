@@ -1,7 +1,5 @@
 use std::os::raw::c_char;
 
-use serde::Serialize;
-
 use super::{c_str_to_rust, err_json, ok_json, with_app_service};
 use crate::api::types::{AppStateSummaryDto, ChapterLocationDto, RecentEditDto, VolumeLocationDto};
 

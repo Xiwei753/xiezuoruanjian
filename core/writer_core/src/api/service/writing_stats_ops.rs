@@ -510,15 +510,21 @@ impl WriterCoreApi {
 
     /// 按章节回放证明事件。`request_json` 为 `ProofReplayRequest` 的 camelCase
     /// JSON；返回目标时刻正文、选区、进度与链校验结果。播放器只渲染本结果，
-    /// 不在平台端推演编辑规则。
+    /// 不在平台端推演编辑规则。自动前进可额外传 `autoAdvance: true`。
     pub fn replay_chapter_proof_json(&self, request_json: &str) -> ApiResult<String> {
-        let request =
-            serde_json::from_str::<crate::writing_stats::replay::ProofReplayRequest>(request_json)
-                .map_err(WriterError::from)?;
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Request {
+            #[serde(flatten)]
+            proof: crate::writing_stats::replay::ProofReplayRequest,
+            #[serde(default)]
+            auto_advance: bool,
+        }
+        let request: Request = serde_json::from_str(request_json).map_err(WriterError::from)?;
         let result = self
             .core_write()
             .get_stats_api()
-            .replay_chapter_proof(&request);
+            .replay_chapter_proof_frame(&request.proof, request.auto_advance);
         let value = match result {
             Ok(frame) => frame,
             Err(crate::Error::ProofReplayUnavailable { .. }) => {
@@ -595,83 +601,22 @@ impl WriterCoreApi {
         serde_json::from_value(value).map_err(Into::into)
     }
 
-    pub fn get_today_writing_stats_summary_json(&self) -> ApiResult<String> {
-        let value = self.get_today_writing_stats_summary()?;
-        Self::json_string(&value)
+    /// 今日写作进度按作品汇总，与全局汇总使用同一日历口径。
+    pub fn get_today_project_writing_stats_summary(
+        &self,
+        project_id: &str,
+    ) -> ApiResult<serde_json::Value> {
+        self.core_write()
+            .get_stats_api()
+            .get_today_stats_summary_for_project(Some(project_id))
+            .map_err(Into::into)
     }
 
-    /// 今日写作进度按作品汇总，统计口径及结构与全局汇总相同。
     pub fn get_today_project_writing_stats_summary_json(
         &self,
         project_id: &str,
     ) -> ApiResult<String> {
-        let value = self
-            .core_write()
-            .get_stats_api()
-            .get_today_stats_summary_for_project(Some(project_id))
-            .map_err(Into::<WriterError>::into)?;
-        Self::json_string(&value)
-    }
-
-    pub fn get_writing_stats_summary_json(
-        &self,
-        start_date: &str,
-        end_date: &str,
-    ) -> ApiResult<String> {
-        let value = self
-            .core_write()
-            .get_writing_stats_summary(start_date, end_date)
-            .map_err(WriterError::from)?;
-        Self::json_string(&value)
-    }
-
-    pub fn get_writing_stats_by_project_json(
-        &self,
-        start_date: &str,
-        end_date: &str,
-    ) -> ApiResult<String> {
-        let value = self
-            .core_write()
-            .get_writing_stats_by_project(start_date, end_date)
-            .map_err(WriterError::from)?;
-        Self::json_string(&value)
-    }
-
-    pub fn get_writing_stats_by_chapter_json(
-        &self,
-        start_date: &str,
-        end_date: &str,
-    ) -> ApiResult<String> {
-        let value = self
-            .core_write()
-            .get_writing_stats_by_chapter(start_date, end_date)
-            .map_err(WriterError::from)?;
-        Self::json_string(&value)
-    }
-
-    pub fn get_writing_stats_by_device_json(
-        &self,
-        start_date: &str,
-        end_date: &str,
-    ) -> ApiResult<String> {
-        let value = self
-            .core_write()
-            .get_writing_stats_by_device(start_date, end_date)
-            .map_err(WriterError::from)?;
-        Self::json_string(&value)
-    }
-
-    pub fn get_writing_speed_curve_json(
-        &self,
-        start_date: &str,
-        end_date: &str,
-        bucket_minutes: u32,
-    ) -> ApiResult<String> {
-        let value = self
-            .core_write()
-            .get_writing_speed_curve(start_date, end_date, bucket_minutes)
-            .map_err(WriterError::from)?;
-        Self::json_string(&value)
+        Self::json_string(&self.get_today_project_writing_stats_summary(project_id)?)
     }
 
     /// 「当前写作速度」：以调用时刻为终点，回看 `window_seconds` 秒的纯输入速度。
@@ -707,9 +652,13 @@ impl WriterCoreApi {
             .map_err(Into::<WriterError>::into)
     }
 
-    pub fn get_current_writing_speed_json(&self, window_seconds: u32) -> ApiResult<String> {
-        let value = self.get_current_writing_speed(window_seconds)?;
-        Self::json_string(&value)
+    pub(crate) fn sample_and_checkpoint_writing_session_pace(
+        &self,
+        launched_at_ms: i64,
+    ) -> ApiResult<crate::api::types::WritingSessionPaceDto> {
+        self.core_write().get_stats_api()
+            .sample_and_checkpoint_elapsed_pace(launched_at_ms, chrono::Utc::now().timestamp_millis())
+            .map_err(Into::<WriterError>::into)
     }
 
     pub fn calculate_word_count(&self, text: &str) -> u32 {
@@ -802,11 +751,6 @@ impl WriterCoreApi {
         })
     }
 
-    pub fn get_project_writing_lifetime_stats_json(&self, project_id: &str) -> ApiResult<String> {
-        let value = self.get_project_writing_lifetime_stats(project_id)?;
-        Self::json_string(&value)
-    }
-
     /// 统计面板一次性快照（#935）：一次读取，今日 / 本周 / 本月 + 本周排行 + 曲线。
     pub fn get_writing_stats_dashboard(
         &self,
@@ -837,7 +781,7 @@ impl WriterCoreApi {
         self.writing_stats_explorer(preset, custom_start, custom_end, false)
     }
 
-    fn writing_stats_explorer(
+    pub(crate) fn writing_stats_explorer(
         &self,
         preset: &str,
         custom_start: Option<&str>,
@@ -862,16 +806,6 @@ impl WriterCoreApi {
         snapshot.star_map =
             Some(self.starmap_stats(&range.start_date, &range.end_date, None, Some(&history))?);
         Ok(snapshot)
-    }
-
-    pub fn get_writing_stats_explorer_json(
-        &self,
-        preset: &str,
-        custom_start: Option<&str>,
-        custom_end: Option<&str>,
-    ) -> ApiResult<String> {
-        let snapshot = self.get_writing_stats_explorer(preset, custom_start, custom_end)?;
-        Self::json_string(&snapshot)
     }
 
     pub fn get_elapsed_writing_stats_explorer_json(

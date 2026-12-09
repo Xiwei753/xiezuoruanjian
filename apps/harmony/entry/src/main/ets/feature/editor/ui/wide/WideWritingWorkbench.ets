@@ -94,7 +94,7 @@ export struct WideWritingWorkbench {
   @Param onRowWidthChange: (widthVp: number) => void = () => {}
 
   // ── 正文列底部状态 ──
-  @Param charsPerMinute: number = 0
+  @Param sessionCharsPerHour: number | null = null
   @Param progressCurrent: number = 0
   // Core 没有「目标字数」字段；默认 0 表示未设置，状态栏不伪造分母。
   @Param progressTarget: number = 0
@@ -286,7 +286,7 @@ export struct WideWritingWorkbench {
           })
 
           WideWritingStatus({
-            charsPerMinute: this.charsPerMinute,
+            sessionCharsPerHour: this.sessionCharsPerHour,
             progressCurrent: this.progressCurrent,
             progressTarget: this.progressTarget,
             clockText: this.clockText,

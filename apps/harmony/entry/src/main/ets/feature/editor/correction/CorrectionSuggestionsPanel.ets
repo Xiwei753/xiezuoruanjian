@@ -60,7 +60,8 @@ export struct CorrectionSuggestionsPanel {
   private async reloadExactIgnores(request: number): Promise<void> {
     this.ignoreBusy = true
     this.ignoreError = ''
-    const result = await this.onListExactIgnores?.()
+    const list = this.onListExactIgnores
+    const result = list === null ? undefined : await list()
     if (request !== this.ignoreRequest) {
       return
     }
@@ -79,7 +80,8 @@ export struct CorrectionSuggestionsPanel {
     const request = this.ignoreRequest
     this.ignoreBusy = true
     this.ignoreError = ''
-    const result = await this.onRemoveExactIgnore?.(scope, entry)
+    const remove = this.onRemoveExactIgnore
+    const result = remove === null ? undefined : await remove(scope, entry)
     if (request !== this.ignoreRequest) {
       return
     }

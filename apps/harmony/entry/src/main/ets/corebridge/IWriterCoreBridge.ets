@@ -1,6 +1,6 @@
 import { EditorTransactionCause, EditorChangeStatsInput } from './dto/EditorDtos'
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from './dto/EditorConflictDtos'
-import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, ProjectStats, ProjectWritingLifetimeStats, WritingStats, SpeedCurve, CurrentWritingSpeed } from './dto/ProjectDtos'
+import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, ProjectStats, ProjectWritingLifetimeStats, WritingStats, SpeedCurve, WritingSessionPace } from './dto/ProjectDtos'
 import { AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
 import { LocalSettings, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapPoint, StarMapTargetPath, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch, StarMapLibraryView, StarMapLibraryFolder, StarMapLibraryEntry, StarMapAssetReference } from './dto/StarMapDtos'
@@ -118,10 +118,10 @@ export interface IWriterCoreBridge {
   // Issue #829：带区间的汇总 / 速度曲线，供写作页状态栏读当日口径。
   getWritingStatsSummary(startDate: string, endDate: string): Promise<ResultEnvelope<WritingStats>>
   // Issue #829 评论10：「今天」由 Core 本地日历口径决定，端侧不传日期字符串。
-  getTodayWritingStatsSummary(): Promise<ResultEnvelope<WritingStats>>
+  getTodayProjectWritingStatsSummary(projectId: string): Promise<ResultEnvelope<WritingStats>>
   getWritingSpeedCurve(startDate: string, endDate: string, bucketMinutes: number): Promise<ResultEnvelope<SpeedCurve>>
   // Issue #829：实时写作速度（最近 windowSeconds 秒），状态栏左段「字/时」由其折算。
-  getCurrentWritingSpeed(windowSeconds: number): Promise<ResultEnvelope<CurrentWritingSpeed>>
+  getWritingSessionPace(): Promise<ResultEnvelope<WritingSessionPace>>
   // Issue #829 评论5：按编辑事务上报写作统计。透传 cause + contentDelta，
   // source 分类由 Core 决定，端侧不要自己拼 source 字符串。
   recordEditorChangeStats(input: EditorChangeStatsInput): Promise<ResultEnvelope<boolean>>

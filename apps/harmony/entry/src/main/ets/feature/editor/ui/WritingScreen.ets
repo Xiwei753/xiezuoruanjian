@@ -98,8 +98,6 @@ const EDITOR_MIN_WIDTH_VP: number = 360
 
 // 时钟刷新间隔（ms）。秒级跳动对手稿里的 HH:mm 没有意义，30s 对齐即可。
 const STATUS_CLOCK_INTERVAL_MS: number = 30000
-// Issue #829 评论3第2项：状态栏左段「字/时」的速度窗口（最近一分钟）。
-const WRITING_SPEED_WINDOW_SECONDS: number = 60
 
 interface HyperlinkChoice {
   target: AnnotationTargetDto
@@ -260,7 +258,7 @@ export struct WritingScreen {
   // Issue #829：底部状态栏的时钟（HH:mm），只做展示，不参与任何业务判定。
   @State clockText: string = ''
   // Issue #829 评论3第2项：状态栏两段进度数据都来自 Core，端侧不自己算。
-  @State latestCharsPerMinute: number = 0
+  @State sessionCharsPerHour: number | null = null
   @State todayTypedChars: number = 0
   @State expandedVolumes: Set<string> = new Set()
   @State isTreeLoading: boolean = false
@@ -758,14 +756,18 @@ export struct WritingScreen {
 
   // 两段状态都失败时保持旧值：状态栏是只读展示，查询失败不该把已有数字清零。
   private async refreshWritingStatusData(): Promise<void> {
-    const speed = await this.bridge.getCurrentWritingSpeed(WRITING_SPEED_WINDOW_SECONDS)
+    const speed = await this.bridge.getWritingSessionPace()
     if (speed.success && speed.data) {
-      this.latestCharsPerMinute = Math.round(speed.data.charsPerMinute)
+      this.sessionCharsPerHour = speed.data.charsPerHour
     }
 
     // 中段：今日纯输入字数。日历日语义只留在 Core 一处，端侧不自己拼日期。
-    const summary = await this.bridge.getTodayWritingStatsSummary()
-    if (summary.success && summary.data) {
+    const projectId = this.projectId
+    if (projectId.length === 0) {
+      return
+    }
+    const summary = await this.bridge.getTodayProjectWritingStatsSummary(projectId)
+    if (this.projectId === projectId && summary.success && summary.data) {
       this.todayTypedChars = summary.data.totalHumanTypedChars
     }
   }
@@ -1609,7 +1611,7 @@ export struct WritingScreen {
         onRowWidthChange: (widthVp: number): void => { this.handleWorkbenchRowWidth(widthVp) },
 
         // 硬约束 6：正文列底部只放状态信息，不承担页面导航。
-        charsPerMinute: this.latestCharsPerMinute,
+        sessionCharsPerHour: this.sessionCharsPerHour,
         progressCurrent: this.todayTypedChars,
         // Core 没有目标字数字段，不伪造分母；宽屏状态条会显示「目标未设置」。
         progressTarget: 0,

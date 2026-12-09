@@ -146,7 +146,7 @@ export struct WidePeriodExpanded {
         .margin({ top: 8 })
 
       Text(this.selected.hasMeasuredTiming
-        ? `写作 ${formatInt(this.selected.writingDays)} 天 · 实际计时 ${formatMeasuredDuration(this.selected.measuredWritingSeconds)}`
+        ? `写作 ${formatInt(this.selected.writingDays)} 天 · 会话用时 ${formatMeasuredDuration(this.selected.measuredWritingSeconds)}`
         : `写作 ${formatInt(this.selected.writingDays)} 天 · 仅统计新记录`)
         .fontSize(14)
         .fontColor($r('sys.color.font_tertiary'))

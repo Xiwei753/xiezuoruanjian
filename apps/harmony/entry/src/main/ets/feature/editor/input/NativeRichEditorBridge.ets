@@ -888,7 +888,7 @@ export class NativeRichEditorBridge {
     if (this.sessionState.getHealth() !== 'reconciling') {
       return false
     }
-    if (this.nativeInputInFlight()) {
+    if (this.isNativeInputInFlight()) {
       // 预编辑/原生变更未结算：镜像与 Core 都还不是稳定基线，等结算回调后重新合并。
       // 返回 true ≠ 已收敛：调用方不能在同一条微任务链上立即重排，否则会形成忙等循环。
       hilog.info(BRIDGE_LOG_DOMAIN, BRIDGE_LOG_TAG,
@@ -1014,7 +1014,7 @@ export class NativeRichEditorBridge {
       if (!this.reconcileSessionFactsIntact(localToken, coreSessionId)) {
         return false
       }
-      if (this.nativeInputInFlight()) {
+      if (this.isNativeInputInFlight()) {
         // 上一笔 await 期间原生又有新输入/预编辑：保留已提交事实，等结算后再继续。
         const currentSnap: EditorSessionSnapshot | null = this.coordinator.getSnapshot()
         this.saveInFlightMerge(localToken, coreSessionId, includedNativeBase,
@@ -1223,7 +1223,7 @@ export class NativeRichEditorBridge {
       return false
     }
     const targetText: string = snapshot.text
-    if (this.nativeInputInFlight()) {
+    if (this.isNativeInputInFlight()) {
       // 原生在判定期间又出现输入/预编辑：保留 receipt（原生基线仍是 observedNativeText），
       // 等真实结算后再收敛。
       this.saveInFlightMerge(localToken, coreSessionId, observedNativeText,
@@ -1322,7 +1322,7 @@ export class NativeRichEditorBridge {
   }
 
   // 原生是否有尚未结算的输入事实：任何 await 之后都必须复核。
-  private nativeInputInFlight(): boolean {
+  private isNativeInputInFlight(): boolean {
     return this.pendingNativeChange !== null || this.imeComposing
       || this.readPreviewTextState() === 'present'
   }

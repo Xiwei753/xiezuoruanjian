@@ -1,4 +1,4 @@
-import { WritingStats, SpeedCurve, CurrentWritingSpeed } from '../dto/ProjectDtos'
+import { WritingStats, SpeedCurve, WritingSessionPace } from '../dto/ProjectDtos'
 import { WritingStatsExplorer, WritingStatsHeatmap, WritingActivitySegmentInput } from '../dto/StatsDtos'
 import { EditorChangeStatsInput } from '../dto/EditorDtos'
 import { ResultEnvelope, RecentEdit } from '../dto/ResultEnvelope'
@@ -6,8 +6,11 @@ import { NativeCoreModule } from './NativeCoreModule'
 import { StatsWriteBarrierRegistry } from '../stats/StatsWriteBarrier'
 import { decodeArray } from '../codec/WireDecodeSupport'
 import { decodeWritingStatsExplorer, decodeWritingStatsHeatmap } from '../codec/StatsWireDecoders'
-import { decodeWritingStats, decodeSpeedCurve, decodeCurrentWritingSpeed } from '../codec/ProjectWireDecoders'
+import { decodeWritingStats, decodeSpeedCurve, decodeWritingSessionPace } from '../codec/ProjectWireDecoders'
 import { decodeRecentEdit } from '../codec/ResultEnvelopeWireDecoders'
+
+// NativeStatsBridge 随应用装配，切换页面与作品不会重置启动时刻。
+const WRITING_SESSION_LAUNCHED_AT_MS: number = Date.now()
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}
@@ -84,6 +87,7 @@ export class NativeStatsBridge {
       if (blocked !== null) {
         envelope = blocked
       } else {
+        await this.core.getNativeModule().nativeSampleWritingSessionPace(WRITING_SESSION_LAUNCHED_AT_MS)
         const jsonStr: string = await this.core.getNativeModule().nativeGetWritingStatsExplorer(preset, customStartDate, customEndDate)
         envelope = this.core.decodeEnvelope<WritingStatsExplorer>(jsonStr, decodeWritingStatsExplorer)
       }
@@ -162,17 +166,15 @@ export class NativeStatsBridge {
   // Issue #829 评论10：「今天是哪一天」由 Core 的本地日历口径决定，端侧不传日期。
   // 每日统计按事件发生地的本地午夜分桶，端侧自己拼 YYYY-MM-DD 一旦时区口径错开，
   // 凌晨就会出现「今日进度提前清零」。
-  async getTodayWritingStatsSummary(): Promise<ResultEnvelope<WritingStats>> {
+  async getTodayProjectWritingStatsSummary(projectId: string): Promise<ResultEnvelope<WritingStats>> {
     try {
-      const blocked = await this.statsWritesBlocked<WritingStats>()
-      if (blocked !== null) return blocked
-      const jsonStr: string = this.core.getNativeModule().nativeGetTodayWritingStatsSummary()
+      const jsonStr: string = await this.core.getNativeModule().nativeGetTodayProjectWritingStatsSummary(projectId)
       return this.core.decodeEnvelope<WritingStats>(jsonStr, decodeWritingStats)
     } catch (e) { return nativeError<WritingStats>(e) }
   }
 
   // Issue #829：历史写作速度曲线（按日期区间 + 分桶粒度）。曲线只负责历史形状，
-  // 状态栏左段的实时「字/时」由分钟速度折算。
+  // 状态栏时速使用独立的 Core 会话统计，不读取历史曲线。
   async getWritingSpeedCurve(startDate: string, endDate: string,
     bucketMinutes: number): Promise<ResultEnvelope<SpeedCurve>> {
     try {
@@ -183,17 +185,15 @@ export class NativeStatsBridge {
     } catch (e) { return nativeError<SpeedCurve>(e) }
   }
 
-  // Issue #829：状态栏左段的实时「字/时」由分钟速度折算。Core 以调用时刻为终点重算最近
-  // windowSeconds 秒的窗口速度，停笔超过一个窗口后自然回落到 0。
-  // 不读速度曲线最后一桶——曲线桶只生成到最后一个输入事件，停笔后会一直
-  // 挂着非零值。也不在这里判断桶是否过期或强制 flush 统计事件。
-  async getCurrentWritingSpeed(windowSeconds: number): Promise<ResultEnvelope<CurrentWritingSpeed>> {
+  // 复用统计队列与 Core 的会话时速；实际采样在线程池运行。
+  async getWritingSessionPace(): Promise<ResultEnvelope<WritingSessionPace>> {
+    if (!this.isInitialized) { return { success: false, errorCode: 'NOT_INITIALIZED' } }
     try {
-      const blocked = await this.statsWritesBlocked<CurrentWritingSpeed>()
+      const blocked = await this.statsWritesBlocked<WritingSessionPace>()
       if (blocked !== null) return blocked
-      const jsonStr: string = this.core.getNativeModule().nativeGetCurrentWritingSpeed(windowSeconds)
-      return this.core.decodeEnvelope<CurrentWritingSpeed>(jsonStr, decodeCurrentWritingSpeed)
-    } catch (e) { return nativeError<CurrentWritingSpeed>(e) }
+      const jsonStr: string = await this.core.getNativeModule().nativeSampleWritingSessionPace(WRITING_SESSION_LAUNCHED_AT_MS)
+      return this.core.decodeEnvelope<WritingSessionPace>(jsonStr, decodeWritingSessionPace)
+    } catch (e) { return nativeError<WritingSessionPace>(e) }
   }
 
   // Issue #829 评论5/7：按编辑事务上报写作统计。
@@ -226,12 +226,10 @@ export class NativeStatsBridge {
   }
 
   // Issue #1008：按章节回放手写证明。请求/响应都是 Core 定义的 JSON；
-  // 先等编辑事件落盘，避免回放读到缺事件的中间状态。
+  // 只读已落盘证明，与时长写入队列无关。
   async replayChapterProof(requestJson: string): Promise<ResultEnvelope<Object>> {
     try {
-      const blocked = await this.statsWritesBlocked<Object>()
-      if (blocked !== null) return blocked
-      const jsonStr: string = this.core.getNativeModule().nativeReplayChapterProof(requestJson)
+      const jsonStr: string = await this.core.getNativeModule().nativeReplayChapterProof(requestJson)
       return this.core.parseRawEnvelope(jsonStr)
     } catch (e) { return nativeError<Object>(e) }
   }
@@ -239,9 +237,7 @@ export class NativeStatsBridge {
   // Issue #1008：导出证明包。包内包含历史正文，调用方必须先向用户说明。
   async exportChapterProof(chapterId: string, deviceId: string): Promise<ResultEnvelope<Object>> {
     try {
-      const blocked = await this.statsWritesBlocked<Object>()
-      if (blocked !== null) return blocked
-      const jsonStr: string = this.core.getNativeModule().nativeExportChapterProof(chapterId, deviceId)
+      const jsonStr: string = await this.core.getNativeModule().nativeExportChapterProof(chapterId, deviceId)
       return this.core.parseRawEnvelope(jsonStr)
     } catch (e) { return nativeError<Object>(e) }
   }
@@ -267,9 +263,7 @@ export class NativeStatsBridge {
   // Issue #1036：星图手写证明回放。请求/响应均为 Core JSON。
   async replayStarMapProof(requestJson: string): Promise<ResultEnvelope<Object>> {
     try {
-      const blocked = await this.statsWritesBlocked<Object>()
-      if (blocked !== null) return blocked
-      const jsonStr: string = this.core.getNativeModule().nativeReplayStarMapProof(requestJson)
+      const jsonStr: string = await this.core.getNativeModule().nativeReplayStarMapProof(requestJson)
       return this.core.parseRawEnvelope(jsonStr)
     } catch (e) { return nativeError<Object>(e) }
   }
@@ -277,9 +271,7 @@ export class NativeStatsBridge {
   // Issue #1036：导出星图证明包。包含历史图结构，调用方必须先提示用户。
   async exportStarMapProof(starMapId: string, deviceId: string): Promise<ResultEnvelope<Object>> {
     try {
-      const blocked = await this.statsWritesBlocked<Object>()
-      if (blocked !== null) return blocked
-      const jsonStr: string = this.core.getNativeModule().nativeExportStarMapProof(starMapId, deviceId)
+      const jsonStr: string = await this.core.getNativeModule().nativeExportStarMapProof(starMapId, deviceId)
       return this.core.parseRawEnvelope(jsonStr)
     } catch (e) { return nativeError<Object>(e) }
   }

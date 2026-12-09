@@ -171,27 +171,21 @@ impl SearchIndexService {
 
     fn apply_rebuild(&mut self, project_id: Option<&str>, report: ExtractionReport) {
         self.is_rebuilding = true;
-        let mut entries = Vec::new();
-        let mut protected_counts = vec![0usize; report.failures.len()];
+        let ExtractionReport { entries, failures } = report;
+        let mut protected_counts = vec![0usize; failures.len()];
 
-        for entry in self.backend.entries_snapshot() {
-            let in_scope = project_id
-                .map_or(true, |pid| entry.target.project_id.as_deref() == Some(pid));
-            if !in_scope {
-                entries.push(entry);
-                continue;
+        self.backend.rebuild_entries(entries, |entry| {
+            if project_id.is_some_and(|pid| entry.target.project_id.as_deref() != Some(pid)) {
+                return true;
             }
-            if let Some(index) = report
-                .failures
-                .iter()
-                .position(|failure| failure.protects(&entry))
-            {
-                protected_counts[index] += 1;
-                entries.push(entry);
-            }
-        }
+            let Some(index) = failures.iter().position(|failure| failure.protects(entry)) else {
+                return false;
+            };
+            protected_counts[index] += 1;
+            true
+        });
 
-        for (failure, protected) in report.failures.iter().zip(protected_counts) {
+        for (failure, protected) in failures.iter().zip(protected_counts) {
             if protected == 0 {
                 log::warn!(
                     "search index rebuild: source {} failed ({}); no previous entries retained for scope {:?}",
@@ -209,11 +203,9 @@ impl SearchIndexService {
             }
         }
 
-        entries.extend(report.entries);
-        self.backend.replace_entries(entries);
         // 重建前已经入队的增量更新属于更新的事实，替换后再应用，不能清空。
         self.apply_queue();
-        self.last_rebuild_failures = report.failures;
+        self.last_rebuild_failures = failures;
         self.last_rebuild_at = super::extractor::now_epoch();
         self.is_rebuilding = false;
     }

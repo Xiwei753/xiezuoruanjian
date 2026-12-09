@@ -620,8 +620,6 @@ pub fn extract_path_dependency_facts(
     context: &GraphResolverContext,
     path: &StarMapTargetPath,
 ) -> Result<Vec<PathDependencyFact>, crate::error::Error> {
-    use crate::starmap::semantic::StarMapTargetResolveStatus as Status;
-
     let mut facts = Vec::new();
 
     // 起点检查

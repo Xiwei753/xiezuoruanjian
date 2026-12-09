@@ -18,6 +18,7 @@ Item {
         property string remoteClass: "phone"
         property bool legacySource: false
         property bool emptyIncludesValid: false
+        property bool removeHistory: false
         property string lastExportDevice: ""
         property string exportResponse: "{}"
         function export_chapter_proof_object(chapter, deviceId) {
@@ -27,7 +28,7 @@ Item {
         function replay_chapter_proof_object(raw) {
             const request = JSON.parse(raw)
             lastDeviceRequest = request.deviceId || ""
-            if (request.chapterId === "empty")
+            if (backend.removeHistory || request.chapterId === "empty")
                 return JSON.stringify(emptyIncludesValid ? {noProofRecords: true, valid: true}
                                                          : {noProofRecords: true})
             if (request.chapterId === "broken")
@@ -111,6 +112,7 @@ Item {
         function cleanup() {
             dialog.close()
             backend.failPosition = -1
+            backend.removeHistory = false
             backend.exportResponse = "{}"
             backend.malformedFrame = false
             backend.remotePlatform = "harmony"
@@ -131,6 +133,36 @@ Item {
                     return result
             }
             return null
+        }
+
+        function test_pause_during_last_ink_freezes_and_resumes_without_rewind() {
+            dialog.openForChapter("ordinary")
+            tryVerify(() => dialog.opened)
+            compare(dialog.currentPosition, dialog.totalEvents)
+            const ink = findChild(dialog, "proofInkAnimation")
+            verify(ink)
+            // Drive the production animation without requiring a local TTF.
+            const oldDuration = ink.duration
+            try {
+                ink.duration = 700
+                dialog.inkActive = true
+                ink.start()
+                tryVerify(() => dialog.inkProgress > 0 && dialog.inkProgress < 1)
+                mouseClick(findByText(dialog.contentItem, qsTr("暂停")))
+                const frozen = dialog.inkProgress
+                wait(120)
+                compare(dialog.currentPosition, dialog.totalEvents)
+                compare(dialog.inkActive, true)
+                compare(dialog.playing, false)
+                compare(dialog.inkProgress, frozen)
+                mouseClick(findByText(dialog.contentItem, qsTr("播放")))
+                compare(dialog.currentPosition, dialog.totalEvents)
+                tryCompare(dialog, "inkActive", false)
+                compare(dialog.inkProgress, 1)
+            } finally {
+                dialog.finishInk()
+                ink.duration = oldDuration
+            }
         }
 
         function test_replay_controls_stay_visible_in_short_window() {
@@ -261,6 +293,22 @@ Item {
             compare(dialog.currentPosition, 2)
             findByText(dialog.contentItem, "导出本步记录的证明包").clicked()
             compare(backend.lastExportDevice, "a-remote")
+        }
+
+        function test_history_removed_while_dialog_open_clears_the_previous_frame() {
+            dialog.openForChapter("ordinary")
+            tryVerify(() => dialog.opened)
+            verify(dialog.frame !== null)
+            verify(dialog.totalEvents > 0)
+            backend.removeHistory = true
+            verify(dialog.loadFrame(0))
+            compare(dialog.hasNoProofRecords, true)
+            compare(dialog.frame, null)
+            compare(dialog.totalEvents, 0)
+            compare(dialog.currentPosition, 0)
+            compare(dialog.playing, false)
+            const empty = findByText(dialog.contentItem, "暂无已保存的回放记录")
+            verify(empty && empty.visible)
         }
 
         function test_empty_proof_is_not_a_read_or_validation_error_data() {

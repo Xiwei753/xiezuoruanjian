@@ -91,11 +91,6 @@ custom = true
 handler = "NativeFlushDiagnostics"
 
 [[functions]]
-rust = "writer_core_export_diagnostics"
-custom = true
-handler = "NativeExportDiagnostics"
-
-[[functions]]
 rust = "writer_core_record_diagnostic_event_json"
 custom = true
 handler = "NativeRecordDiagnosticEvent"
@@ -284,10 +279,6 @@ rust = "writer_core_load_sync_secrets"
 async = true
 
 [[functions]]
-rust = "writer_core_save_sync_secrets"
-async = true
-
-[[functions]]
 rust = "writer_core_load_full_sync_state"
 async = true
 
@@ -332,6 +323,30 @@ napi = "nativeWriteEditorConflictMaterial"
 async = true
 
 # 统计：聚合/记录都要读合并后的事件库。
+[[functions]]
+rust = "writer_core_replay_chapter_proof_json"
+async = true
+
+[[functions]]
+rust = "writer_core_export_chapter_proof_json"
+async = true
+
+[[functions]]
+rust = "writer_core_replay_starmap_proof_json"
+async = true
+
+[[functions]]
+rust = "writer_core_export_starmap_proof_json"
+async = true
+
+[[functions]]
+rust = "writer_core_sample_writing_session_pace"
+async = true
+
+[[functions]]
+rust = "writer_core_get_today_project_writing_stats_summary"
+async = true
+
 [[functions]]
 rust = "writer_core_get_writing_stats_explorer"
 async = true

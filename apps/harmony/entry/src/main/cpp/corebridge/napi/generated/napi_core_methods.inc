@@ -989,59 +989,68 @@ static napi_value Napi_nativeEditorSessionUpdateComposition(napi_env env, napi_c
     return ReturnJsonString(env, writer_core_editor_session_update_composition(arg0, arg1, arg2, arg3.get(), arg4, arg5));
 }
 
-// nativeExportChapterProof ← writer_core_export_chapter_proof_json（同步）
+// nativeExportChapterProof ← writer_core_export_chapter_proof_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeExportChapterProof {
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+};
+}  // namespace
+static char* NapiCall_nativeExportChapterProof(void* pack) {
+    auto* args = static_cast<NapiPack_nativeExportChapterProof*>(pack);
+    return writer_core_export_chapter_proof_json(args->arg0.get(), args->arg1.get());
+}
 static napi_value Napi_nativeExportChapterProof(napi_env env, napi_callback_info info) {
     napi_value argv[2] = {nullptr};
     size_t argc = 2;
     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
         return napi_arg_invalid_result(env);
     }
-    NapiStringArg arg0;
-    NapiStringArg arg1;
-    if (!napi_arg_get_string(env, argv[0], arg0.out())
-        || !napi_arg_get_string(env, argv[1], arg1.out())) {
+    auto* pack = new (std::nothrow) NapiPack_nativeExportChapterProof();
+    if (pack == nullptr) {
         return napi_arg_invalid_result(env);
     }
-
-    return ReturnJsonString(env, writer_core_export_chapter_proof_json(arg0.get(), arg1.get()));
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_string(env, argv[1], pack->arg1.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeExportChapterProof", pack, NapiCall_nativeExportChapterProof, NapiCoreDeletePack<NapiPack_nativeExportChapterProof>);
 }
 
-// nativeExportStarMapProof ← writer_core_export_starmap_proof_json（同步）
+// nativeExportStarMapProof ← writer_core_export_starmap_proof_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeExportStarMapProof {
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+};
+}  // namespace
+static char* NapiCall_nativeExportStarMapProof(void* pack) {
+    auto* args = static_cast<NapiPack_nativeExportStarMapProof*>(pack);
+    return writer_core_export_starmap_proof_json(args->arg0.get(), args->arg1.get());
+}
 static napi_value Napi_nativeExportStarMapProof(napi_env env, napi_callback_info info) {
     napi_value argv[2] = {nullptr};
     size_t argc = 2;
     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
         return napi_arg_invalid_result(env);
     }
-    NapiStringArg arg0;
-    NapiStringArg arg1;
-    if (!napi_arg_get_string(env, argv[0], arg0.out())
-        || !napi_arg_get_string(env, argv[1], arg1.out())) {
+    auto* pack = new (std::nothrow) NapiPack_nativeExportStarMapProof();
+    if (pack == nullptr) {
         return napi_arg_invalid_result(env);
     }
-
-    return ReturnJsonString(env, writer_core_export_starmap_proof_json(arg0.get(), arg1.get()));
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_string(env, argv[1], pack->arg1.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeExportStarMapProof", pack, NapiCall_nativeExportStarMapProof, NapiCoreDeletePack<NapiPack_nativeExportStarMapProof>);
 }
 
 // nativeGetAppState ← writer_core_get_app_state（同步）
 static napi_value Napi_nativeGetAppState(napi_env env, napi_callback_info info) {
     (void)info;
     return ReturnJsonString(env, writer_core_get_app_state());
-}
-
-// nativeGetCurrentWritingSpeed ← writer_core_get_current_writing_speed（同步）
-static napi_value Napi_nativeGetCurrentWritingSpeed(napi_env env, napi_callback_info info) {
-    napi_value argv[1] = {nullptr};
-    size_t argc = 1;
-    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
-        return napi_arg_invalid_result(env);
-    }
-    uint32_t arg0 = 0;
-    if (!napi_arg_get_u32(env, argv[0], &arg0)) {
-        return napi_arg_invalid_result(env);
-    }
-
-    return ReturnJsonString(env, writer_core_get_current_writing_speed(arg0));
 }
 
 // nativeGetProjectStats ← writer_core_get_project_stats（同步）
@@ -1144,10 +1153,31 @@ static napi_value Napi_nativeGetStarMapStats(napi_env env, napi_callback_info in
     return ReturnJsonString(env, writer_core_get_starmap_stats_json(arg0.get(), arg1.get(), arg2.get()));
 }
 
-// nativeGetTodayWritingStatsSummary ← writer_core_get_today_writing_stats_summary（同步）
-static napi_value Napi_nativeGetTodayWritingStatsSummary(napi_env env, napi_callback_info info) {
-    (void)info;
-    return ReturnJsonString(env, writer_core_get_today_writing_stats_summary());
+// nativeGetTodayProjectWritingStatsSummary ← writer_core_get_today_project_writing_stats_summary（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeGetTodayProjectWritingStatsSummary {
+    NapiStringArg arg0;
+};
+}  // namespace
+static char* NapiCall_nativeGetTodayProjectWritingStatsSummary(void* pack) {
+    auto* args = static_cast<NapiPack_nativeGetTodayProjectWritingStatsSummary*>(pack);
+    return writer_core_get_today_project_writing_stats_summary(args->arg0.get());
+}
+static napi_value Napi_nativeGetTodayProjectWritingStatsSummary(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeGetTodayProjectWritingStatsSummary();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeGetTodayProjectWritingStatsSummary", pack, NapiCall_nativeGetTodayProjectWritingStatsSummary, NapiCoreDeletePack<NapiPack_nativeGetTodayProjectWritingStatsSummary>);
 }
 
 // nativeGetWritingSpeedCurve ← writer_core_get_writing_speed_curve（同步）
@@ -1984,34 +2014,58 @@ static napi_value Napi_nativeReorderVolumes(napi_env env, napi_callback_info inf
     return ReturnJsonString(env, writer_core_reorder_volumes(arg0.get(), arg1.get()));
 }
 
-// nativeReplayChapterProof ← writer_core_replay_chapter_proof_json（同步）
+// nativeReplayChapterProof ← writer_core_replay_chapter_proof_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeReplayChapterProof {
+    NapiStringArg arg0;
+};
+}  // namespace
+static char* NapiCall_nativeReplayChapterProof(void* pack) {
+    auto* args = static_cast<NapiPack_nativeReplayChapterProof*>(pack);
+    return writer_core_replay_chapter_proof_json(args->arg0.get());
+}
 static napi_value Napi_nativeReplayChapterProof(napi_env env, napi_callback_info info) {
     napi_value argv[1] = {nullptr};
     size_t argc = 1;
     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
         return napi_arg_invalid_result(env);
     }
-    NapiStringArg arg0;
-    if (!napi_arg_get_string(env, argv[0], arg0.out())) {
+    auto* pack = new (std::nothrow) NapiPack_nativeReplayChapterProof();
+    if (pack == nullptr) {
         return napi_arg_invalid_result(env);
     }
-
-    return ReturnJsonString(env, writer_core_replay_chapter_proof_json(arg0.get()));
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeReplayChapterProof", pack, NapiCall_nativeReplayChapterProof, NapiCoreDeletePack<NapiPack_nativeReplayChapterProof>);
 }
 
-// nativeReplayStarMapProof ← writer_core_replay_starmap_proof_json（同步）
+// nativeReplayStarMapProof ← writer_core_replay_starmap_proof_json（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeReplayStarMapProof {
+    NapiStringArg arg0;
+};
+}  // namespace
+static char* NapiCall_nativeReplayStarMapProof(void* pack) {
+    auto* args = static_cast<NapiPack_nativeReplayStarMapProof*>(pack);
+    return writer_core_replay_starmap_proof_json(args->arg0.get());
+}
 static napi_value Napi_nativeReplayStarMapProof(napi_env env, napi_callback_info info) {
     napi_value argv[1] = {nullptr};
     size_t argc = 1;
     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
         return napi_arg_invalid_result(env);
     }
-    NapiStringArg arg0;
-    if (!napi_arg_get_string(env, argv[0], arg0.out())) {
+    auto* pack = new (std::nothrow) NapiPack_nativeReplayStarMapProof();
+    if (pack == nullptr) {
         return napi_arg_invalid_result(env);
     }
-
-    return ReturnJsonString(env, writer_core_replay_starmap_proof_json(arg0.get()));
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeReplayStarMapProof", pack, NapiCall_nativeReplayStarMapProof, NapiCoreDeletePack<NapiPack_nativeReplayStarMapProof>);
 }
 
 // nativeResolveChapterLocation ← writer_core_resolve_chapter_location（同步）
@@ -2107,6 +2161,33 @@ static napi_value Napi_nativeRouteStarMapEdges(napi_env env, napi_callback_info 
     }
 
     return ReturnJsonString(env, writer_core_route_starmap_edges(arg0.get()));
+}
+
+// nativeSampleWritingSessionPace ← writer_core_sample_writing_session_pace（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeSampleWritingSessionPace {
+    int64_t arg0;
+};
+}  // namespace
+static char* NapiCall_nativeSampleWritingSessionPace(void* pack) {
+    auto* args = static_cast<NapiPack_nativeSampleWritingSessionPace*>(pack);
+    return writer_core_sample_writing_session_pace(args->arg0);
+}
+static napi_value Napi_nativeSampleWritingSessionPace(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeSampleWritingSessionPace();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_i64(env, argv[0], &pack->arg0)) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeSampleWritingSessionPace", pack, NapiCall_nativeSampleWritingSessionPace, NapiCoreDeletePack<NapiPack_nativeSampleWritingSessionPace>);
 }
 
 // nativeSaveAppSyncState ← writer_core_save_app_sync_state（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
@@ -2259,33 +2340,6 @@ static napi_value Napi_nativeSaveSyncConfig(napi_env env, napi_callback_info inf
         return napi_arg_invalid_result(env);
     }
     return NapiCoreAsyncSubmitJson(env, "nativeSaveSyncConfig", pack, NapiCall_nativeSaveSyncConfig, NapiCoreDeletePack<NapiPack_nativeSaveSyncConfig>);
-}
-
-// nativeSaveSyncSecrets ← writer_core_save_sync_secrets（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
-namespace {
-struct NapiPack_nativeSaveSyncSecrets {
-    NapiStringArg arg0;
-};
-}  // namespace
-static char* NapiCall_nativeSaveSyncSecrets(void* pack) {
-    auto* args = static_cast<NapiPack_nativeSaveSyncSecrets*>(pack);
-    return writer_core_save_sync_secrets(args->arg0.get());
-}
-static napi_value Napi_nativeSaveSyncSecrets(napi_env env, napi_callback_info info) {
-    napi_value argv[1] = {nullptr};
-    size_t argc = 1;
-    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
-        return napi_arg_invalid_result(env);
-    }
-    auto* pack = new (std::nothrow) NapiPack_nativeSaveSyncSecrets();
-    if (pack == nullptr) {
-        return napi_arg_invalid_result(env);
-    }
-    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
-        delete pack;
-        return napi_arg_invalid_result(env);
-    }
-    return NapiCoreAsyncSubmitJson(env, "nativeSaveSyncSecrets", pack, NapiCall_nativeSaveSyncSecrets, NapiCoreDeletePack<NapiPack_nativeSaveSyncSecrets>);
 }
 
 // nativeSaveSyncableSettings ← writer_core_save_syncable_settings（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）

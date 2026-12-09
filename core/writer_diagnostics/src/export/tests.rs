@@ -158,7 +158,7 @@ fn export_zip_uses_deflate_compression() {
     let mut found_log_entry = false;
     for i in 0..archive.len() {
         let entry = archive.by_index(i).unwrap();
-        let name = entry.name().to_string();
+        let name = entry.name().expect("valid ZIP member name").into_owned();
         if name.ends_with(".log") {
             found_log_entry = true;
             assert_eq!(
@@ -186,7 +186,7 @@ fn read_zip_entry(zip_path: &Path, name: &str) -> Vec<u8> {
     let mut archive = zip::ZipArchive::new(zip_file).expect("zip archive should be valid");
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();
-        if entry.name() == name {
+        if entry.name().expect("valid ZIP member name") == name {
             let mut buf = Vec::new();
             std::io::Read::read_to_end(&mut entry, &mut buf).unwrap();
             return buf;

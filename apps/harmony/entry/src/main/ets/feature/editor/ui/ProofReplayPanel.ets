@@ -80,6 +80,7 @@ export struct ProofReplayPanel {
   @State private noProofRecords: boolean = false
   private timerId: number = -1
   private requestVersion: number = 0
+  private playbackVersion: number = 0
 
   aboutToAppear(): void {
     this.inkFrame.action = (): void => this.drawReplayInk()
@@ -94,6 +95,10 @@ export struct ProofReplayPanel {
   }
 
   private stopPlayback(): void {
+    this.playbackVersion++
+    if (this.playing) {
+      this.requestedPosition = this.eventPosition
+    }
     this.playing = false
     this.clearReplayInk()
     if (this.timerId >= 0) {
@@ -102,17 +107,18 @@ export struct ProofReplayPanel {
     }
   }
 
-  private requestFrame(targetIndex: number): string {
+  private requestFrame(targetIndex: number, autoAdvance: boolean): string {
     if (targetIndex < 0) {
       return JSON.stringify({ chapterId: this.chapterId })
     }
     return JSON.stringify({
       chapterId: this.chapterId,
-      targetIndex: targetIndex
+      targetIndex: targetIndex,
+      autoAdvance: autoAdvance
     })
   }
 
-  private async loadFrame(targetIndex: number, animate: boolean = false): Promise<void> {
+  private async loadFrame(targetIndex: number, animate: boolean = false, playbackVersion: number = -1): Promise<void> {
     this.clearReplayInk()
     if (this.chapterId.length === 0 || this.coordinator === null) {
       return
@@ -121,8 +127,9 @@ export struct ProofReplayPanel {
     if (targetIndex >= 0) {
       this.requestedPosition = targetIndex
     }
-    const envelope = await this.coordinator.replayChapterProof(this.requestFrame(targetIndex))
-    if (requestVersion !== this.requestVersion) {
+    const envelope = await this.coordinator.replayChapterProof(this.requestFrame(targetIndex, animate))
+    if (requestVersion !== this.requestVersion ||
+        (playbackVersion >= 0 && playbackVersion !== this.playbackVersion)) {
       return
     }
     if (!envelope.success || envelope.data === undefined || envelope.data === null) {
@@ -175,7 +182,8 @@ export struct ProofReplayPanel {
         }
       }
     }
-    if (requestVersion !== this.requestVersion) {
+    if (requestVersion !== this.requestVersion ||
+        (playbackVersion >= 0 && playbackVersion !== this.playbackVersion)) {
       return
     }
     this.text = after
@@ -249,8 +257,8 @@ export struct ProofReplayPanel {
     return Math.max(40, Math.min(2000, Math.round(delta / Math.max(0.5, this.speed))))
   }
 
-  private scheduleNext(): void {
-    if (!this.playing) {
+  private scheduleNext(playbackVersion: number): void {
+    if (playbackVersion !== this.playbackVersion || !this.playing || this.timerId >= 0) {
       return
     }
     if (this.eventPosition >= this.totalEvents) {
@@ -260,11 +268,12 @@ export struct ProofReplayPanel {
     }
     const delay = this.playbackDelay()
     this.timerId = setTimeout((): void => {
-      if (!this.playing) {
+      if (playbackVersion !== this.playbackVersion) {
         return
       }
-      void this.loadFrame(this.eventPosition + 1, true).then((): void => {
-        this.scheduleNext()
+      this.timerId = -1
+      void this.loadFrame(this.eventPosition + 1, true, playbackVersion).then((): void => {
+        this.scheduleNext(playbackVersion)
       })
     }, delay)
   }
@@ -274,16 +283,29 @@ export struct ProofReplayPanel {
       return
     }
     this.playing = true
+    const playbackVersion = ++this.playbackVersion
     // 打开时展示最近正文；在末尾点击播放时先回到第一条事件之前。
     if (this.eventPosition >= this.totalEvents) {
-      const rewind = this.loadFrame(0)
+      const rewind = this.loadFrame(0, false, playbackVersion)
       const requestVersion = this.requestVersion
       await rewind
-      if (requestVersion !== this.requestVersion) {
+      if (requestVersion !== this.requestVersion || playbackVersion !== this.playbackVersion) {
         return
       }
     }
-    this.scheduleNext()
+    this.scheduleNext(playbackVersion)
+  }
+
+  private isPlaybackActive(): boolean {
+    return this.playing || this.inkPreviewText !== undefined
+  }
+
+  private togglePlayback(): void {
+    if (this.isPlaybackActive()) {
+      this.stopPlayback()
+    } else {
+      void this.startPlayback()
+    }
   }
 
   private selectSpeed(speed: number): void {
@@ -306,15 +328,9 @@ export struct ProofReplayPanel {
   private ReplayContent() {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
-        Button(this.playing ? '暂停' : '播放')
+        Button(this.isPlaybackActive() ? '暂停' : '播放')
           .enabled(this.totalEvents > 0)
-          .onClick(() => {
-            if (this.playing) {
-              this.stopPlayback()
-            } else {
-              void this.startPlayback()
-            }
-          })
+          .onClick(() => this.togglePlayback())
         Button('上一步')
           .enabled(this.requestedPosition > 0)
           .onClick(() => {

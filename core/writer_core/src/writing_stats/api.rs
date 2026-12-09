@@ -162,6 +162,17 @@ fn speed_buckets_json(projection: &StatsProjection) -> Vec<Value> {
         .collect()
 }
 
+// Only auto playback may reuse a recently checked disk view. Other processes may
+// still write the workspace, so even a continuously playing timeline rechecks it.
+const CHAPTER_REPLAY_RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
+struct CachedChapterReplay {
+    generation: u64,
+    disk_fingerprint: u64,
+    checked_at: std::time::Instant,
+    timeline: std::sync::Arc<crate::writing_stats::replay::ChapterReplay>,
+}
+
 /// 写作统计 API 入口 — 直接持有 `StatsStore`，所有查询走 projection。
 pub struct StatsApi {
     /// Qt creation timeline is a cross-device read projection, not a proof cache.
@@ -171,17 +182,8 @@ pub struct StatsApi {
     store: StatsStore,
     contribution_store: ContributionStore,
     ai_usage_store: AiUsageStore,
-    /// 章节回放会话缓存：(代数, 章节/设备 -> 有序索引 + 增量状态)。
-    replay_cache: std::sync::Mutex<
-        std::collections::HashMap<
-            String,
-            (
-                u64,
-                u64,
-                std::sync::Arc<crate::writing_stats::replay::ChapterReplay>,
-            ),
-        >,
-    >,
+    /// 章节/设备 → 已验证的时间线与磁盘检查时刻。
+    replay_cache: std::sync::Mutex<std::collections::HashMap<(String, String), CachedChapterReplay>>,
     /// 旧事件库迁移失败状态。
     ///
     /// 非空表示旧单机事件库尚未完整并入按设备分区的新事件库：
@@ -1394,39 +1396,68 @@ impl StatsApi {
         &self,
         request: &crate::writing_stats::replay::ProofReplayRequest,
     ) -> Result<crate::writing_stats::replay::ProofReplayFrame> {
+        self.replay_chapter_proof_frame(request, false)
+    }
+
+    pub(crate) fn replay_chapter_proof_frame(
+        &self,
+        request: &crate::writing_stats::replay::ProofReplayRequest,
+        auto_advance: bool,
+    ) -> Result<crate::writing_stats::replay::ProofReplayFrame> {
+        let device_id = request.device_id.as_str();
+        if matches!(device_id, "." | "..") || device_id.contains(['/', '\\']) {
+            return Err(crate::Error::Other("invalid proof replay device identifier".into()));
+        }
         self.ensure_migrated()?;
+        // Caller-provided text is not shared workspace state.
+        if request.baseline_text.is_some() {
+            let timeline = crate::writing_stats::replay::ChapterReplay::open(&self.store, request)?;
+            return Ok(timeline.frame_at(request));
+        }
         let generation = self.store.proof_generation();
-        let fingerprint = self.store.storage_fingerprint()?;
-        let key = format!(
-            "{}|{}",
-            request.chapter_id,
-            if request.device_id.is_empty() {
-                "__chapter_timeline"
-            } else {
-                &request.device_id
-            }
-        );
-        {
-            let cache = self
+        let key = (request.chapter_id.clone(), request.device_id.clone());
+        let use_recent_disk_view = auto_advance && request.target_index.is_some();
+        if use_recent_disk_view {
+            let cached = self
                 .replay_cache
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some((cached_generation, cached_fingerprint, session)) = cache.get(&key) {
-                if *cached_generation == generation && *cached_fingerprint == fingerprint {
-                    return Ok(session.frame_at(request));
-                }
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&key)
+                .filter(|cached| {
+                    cached.generation == generation
+                        && cached.checked_at.elapsed() < CHAPTER_REPLAY_RECHECK_INTERVAL
+                })
+                .map(|cached| cached.timeline.clone());
+            if let Some(timeline) = cached {
+                return Ok(timeline.frame_at(request));
             }
         }
-        let session = std::sync::Arc::new(crate::writing_stats::replay::ChapterReplay::open(
+        let checked_at = std::time::Instant::now();
+        let disk_fingerprint = self.store.replay_storage_fingerprint(&request.chapter_id, &request.device_id)?;
+        let cached = self
+            .replay_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_mut(&key)
+            .filter(|cached| {
+                cached.generation == generation && cached.disk_fingerprint == disk_fingerprint
+            })
+            .map(|cached| {
+                cached.checked_at = checked_at;
+                cached.timeline.clone()
+            });
+        if let Some(timeline) = cached {
+            return Ok(timeline.frame_at(request));
+        }
+        let timeline = std::sync::Arc::new(crate::writing_stats::replay::ChapterReplay::open(
             &self.store,
             request,
         )?);
-        let frame = session.frame_at(request);
-        let mut cache = self
-            .replay_cache
+        let frame = timeline.frame_at(request);
+        self.replay_cache
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        cache.insert(key, (generation, fingerprint, session));
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(key, CachedChapterReplay { generation, disk_fingerprint, checked_at, timeline });
         Ok(frame)
     }
 
@@ -1478,9 +1509,11 @@ impl StatsApi {
         let mut events = self
             .store
             .load_events_in_window_for_origin(start_ms, end_ms, origin)?;
-        let contributions: Vec<_> = self
-            .contribution_store
-            .load_all_events()?
+        let contributions = match origin {
+            Some(id) => self.contribution_store.load_events_for_origin(id)?,
+            None => self.contribution_store.load_all_events()?,
+        };
+        let contributions: Vec<_> = contributions
             .into_iter()
             .filter(|event| {
                 event.occurred_at_ms >= start_ms
@@ -1498,15 +1531,23 @@ impl StatsApi {
 
     /// 仅保存本次会话的时钟区间，字数仍从既有事实记录读取。
     pub(crate) fn checkpoint_elapsed_pace(&self, launched_at_ms: i64, now_ms: i64) -> Result<()> {
-        let Some(first_ms) = self.session_pace_sample(launched_at_ms, now_ms)?.0 else {
-            return Ok(());
+        self.sample_and_checkpoint_elapsed_pace(launched_at_ms, now_ms).map(|_| ())
+    }
+
+    pub(crate) fn sample_and_checkpoint_elapsed_pace(
+        &self, launched_at_ms: i64, now_ms: i64,
+    ) -> Result<WritingSessionPaceDto> {
+        let (first, chars) = self.session_pace_sample(launched_at_ms, now_ms)?;
+        let Some(first_ms) = first else {
+            return Ok(WritingSessionPaceDto::default());
         };
         let dir = self.elapsed_pace_dir();
         std::fs::create_dir_all(&dir)?;
         crate::storage::atomic_write_string(
             &dir.join(format!("{launched_at_ms}.json")),
             &serde_json::to_string(&(first_ms, now_ms))?,
-        )
+        )?;
+        Ok(writing_session_pace(first_ms, now_ms, chars))
     }
 
     fn elapsed_pace_days(
@@ -1568,12 +1609,7 @@ impl StatsApi {
         let Some(first_ms) = first_ms else {
             return Ok(WritingSessionPaceDto::default());
         };
-        let elapsed_seconds = now_ms.abs_diff(first_ms) / 1_000;
-        Ok(WritingSessionPaceDto {
-            chars_typed,
-            elapsed_seconds,
-            chars_per_hour: average_chars_per_hour(chars_typed, elapsed_seconds),
-        })
+        Ok(writing_session_pace(first_ms, now_ms, chars_typed))
     }
 
     fn session_pace_sample(&self, launched_at_ms: i64, now_ms: i64) -> Result<(Option<i64>, u64)> {
@@ -1802,6 +1838,15 @@ fn average_chars_per_day(total_chars: u64, calendar_days: u64) -> Option<f64> {
 ///
 /// 历史统计传入计时覆盖的输入和已测量秒数；实时会话传入会话输入和经过秒数。
 /// 没有计时样本时返回 null，界面显示「—」。
+fn writing_session_pace(first_ms: i64, now_ms: i64, chars_typed: u64) -> WritingSessionPaceDto {
+    let elapsed_seconds = now_ms.abs_diff(first_ms) / 1_000;
+    WritingSessionPaceDto {
+        chars_typed,
+        elapsed_seconds,
+        chars_per_hour: average_chars_per_hour(chars_typed, elapsed_seconds),
+    }
+}
+
 fn counts_for_pace(event: &WritingInputEvent, device_id: &str) -> bool {
     event.device_id == device_id
         && event.source == EventSource::HumanTyped
@@ -1844,5 +1889,67 @@ fn records_dto(stats: &RangeStatsAgg) -> WritingStatsRecordsDto {
         fastest_hour: record_dto(stats.fastest_hour.as_ref()),
         longest_session: record_dto(stats.longest_session.as_ref()),
         longest_streak: record_dto(stats.longest_streak.as_ref()),
+    }
+}
+
+#[cfg(test)]
+mod replay_disk_view_tests {
+    use super::{StatsApi, CHAPTER_REPLAY_RECHECK_INTERVAL};
+    use crate::writing_stats::{
+        checkpoint::{append_checkpoint, ProofCheckpoint},
+        proof::content_hash_of_text,
+        replay::ProofReplayRequest,
+    };
+
+    #[test]
+    fn manual_seek_detects_a_checkpoint_replaced_without_an_event_write() {
+        let root = tempfile::tempdir().unwrap();
+        let make_checkpoint = |text: &str| ProofCheckpoint::new(
+            "chapter", "desk", 0, "session", 1, text, &content_hash_of_text(text), "", "base",
+        );
+        append_checkpoint(root.path(), &make_checkpoint("start")).unwrap();
+        let stats = StatsApi::new(root.path());
+        let request = ProofReplayRequest {
+            chapter_id: "chapter".into(),
+            device_id: "desk".into(),
+            target_index: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(stats.replay_chapter_proof(&request).unwrap().text, "start");
+        let checkpoint_path =
+            crate::writing_stats::checkpoint::checkpoint_path(root.path(), "desk", "chapter");
+        std::fs::remove_file(checkpoint_path).unwrap();
+        append_checkpoint(root.path(), &make_checkpoint("new checkpoint")).unwrap();
+        assert_eq!(stats.replay_chapter_proof(&request).unwrap().text, "new checkpoint");
+    }
+
+    #[test]
+    fn automatic_replay_reuses_a_recent_view_but_rechecks_after_expiry() {
+        let root = tempfile::tempdir().unwrap();
+        let checkpoint = ProofCheckpoint::new(
+            "chapter", "desk", 0, "session", 1, "start", &content_hash_of_text("start"), "", "base",
+        );
+        append_checkpoint(root.path(), &checkpoint).unwrap();
+        let stats = StatsApi::new(root.path());
+        let request = ProofReplayRequest {
+            chapter_id: "chapter".into(),
+            device_id: "desk".into(),
+            target_index: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(stats.replay_chapter_proof(&request).unwrap().text, "start");
+        let key = ("chapter".to_owned(), "desk".to_owned());
+        let checked_at = || stats.replay_cache.lock().unwrap()[&key].checked_at;
+        let first = checked_at();
+        assert_eq!(stats.replay_chapter_proof_frame(&request, true).unwrap().text, "start");
+        assert_eq!(checked_at(), first, "automatic stepping must not renew the disk check");
+        let expired = first - CHAPTER_REPLAY_RECHECK_INTERVAL;
+        stats.replay_cache.lock().unwrap().get_mut(&key).unwrap().checked_at = expired;
+        stats.replay_chapter_proof_frame(&request, true).unwrap();
+        assert!(checked_at() > expired);
+        let recent = std::time::Instant::now() - std::time::Duration::from_millis(100);
+        stats.replay_cache.lock().unwrap().get_mut(&key).unwrap().checked_at = recent;
+        stats.replay_chapter_proof(&request).unwrap();
+        assert!(checked_at() > recent, "manual seeking always checks disk");
     }
 }

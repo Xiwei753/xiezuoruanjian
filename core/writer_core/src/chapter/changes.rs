@@ -850,7 +850,7 @@ fn build_move_change_set(
 /// manifest 在 live 文件改动前落盘；提交失败时 manifest 留在
 /// `app-meta/transactions/<id>/`（Prepared），恢复扫描按它重放剩余条目。
 fn apply_move_chapter_plan(project_root: &Path, plan: &ChapterMovePlan) -> Result<()> {
-    let mut tx = move_chapter_transaction(project_root, plan)?;
+    let tx = move_chapter_transaction(project_root, plan)?;
     commit_move_chapter_plan(tx, plan)
 }
 

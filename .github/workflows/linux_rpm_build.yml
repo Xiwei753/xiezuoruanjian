@@ -41,7 +41,7 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
             git tar gzip findutils which \
             rpm-build python3 \
-            rust cargo gcc-c++ cmake make pkgconf-pkg-config openssl-devel \
+            rust cargo gcc-c++ lld cmake make pkgconf-pkg-config openssl-devel \
             qt6-qtbase-devel \
             qt6-qtdeclarative-devel \
             qt6-qttools-devel \
@@ -52,8 +52,8 @@ jobs:
         with:
           # 构建参数由 Fedora 单代码生成单元/完整调试信息调整为普通 Release。
           # 单独缓存版本，避免复用旧 RUSTFLAGS 的依赖产物导致每次重编。
-          prefix-key: v2-rpm-fast-release
-          shared-key: linux-rpm-fedora43
+          prefix-key: v3-rpm-lld
+          shared-key: linux-rpm-fedora44
           workspaces: ". -> target/rpm-cargo"
           cache-workspace-crates: true
           cache-on-failure: true

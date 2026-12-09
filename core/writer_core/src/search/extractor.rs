@@ -147,6 +147,14 @@ fn read_json_optional<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
         .map_err(|error| Error::Other(format!("{} is corrupt: {error}", path.display())))
 }
 
+pub fn extract_chapter_entries(
+    projects_root: &Path,
+    project_id: Option<&str>,
+) -> Result<ExtractionReport> {
+    extract_chapter_entries_for_scope(projects_root, project_id, SearchScope::All)
+}
+
+/// 为指定搜索分类读取所需的资料；保留构造结果路径所需的上级标题。
 // TODO(#597): 既有代码可读性技术债，待后续重构拆分
 #[allow(
     clippy::too_many_lines,
@@ -155,9 +163,10 @@ fn read_json_optional<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     clippy::too_many_arguments,
     clippy::type_complexity
 )]
-pub fn extract_chapter_entries(
+pub(crate) fn extract_chapter_entries_for_scope(
     projects_root: &Path,
     project_id: Option<&str>,
+    scope: SearchScope,
 ) -> Result<ExtractionReport> {
     let mut report = ExtractionReport::default();
     let projects = scan_dirs(projects_root)?;
@@ -189,23 +198,32 @@ pub fn extract_chapter_entries(
             report.push(extract_project_title_entry(&pid, &project.title));
         }
 
-        // Annotation extraction needs the app data root for shared node
-        // definitions and canvas graphs. `projects_root` is normally
-        // `<app_data_root>/projects`, so its parent is the workspace root.
-        match extract_annotation_entries_with_root(&project_path, &pid, projects_root.parent()) {
-            Ok(entries) => report.entries.extend(entries),
-            Err(error) => {
-                let annotations_dir = project_path.join("annotations");
-                for scope in [
-                    SearchScope::AnnotationTag,
-                    SearchScope::AnnotationEntry,
-                    SearchScope::AnnotationLink,
-                ] {
-                    report.fail(&annotations_dir, &error, scope, target.clone());
+        let annotation_search = matches!(
+            scope,
+            SearchScope::AnnotationTag | SearchScope::AnnotationEntry | SearchScope::AnnotationLink
+        );
+        if scope == SearchScope::All || annotation_search {
+            // Annotation extraction needs the app data root for shared node
+            // definitions and canvas graphs. `projects_root` is normally
+            // `<app_data_root>/projects`, so its parent is the workspace root.
+            match extract_annotation_entries_with_root(&project_path, &pid, projects_root.parent()) {
+                Ok(entries) => report.entries.extend(entries),
+                Err(error) => {
+                    let annotations_dir = project_path.join("annotations");
+                    for scope in [
+                        SearchScope::AnnotationTag,
+                        SearchScope::AnnotationEntry,
+                        SearchScope::AnnotationLink,
+                    ] {
+                        report.fail(&annotations_dir, &error, scope, target.clone());
+                    }
                 }
             }
         }
 
+        if scope == SearchScope::ProjectTitle || annotation_search {
+            continue;
+        }
         let volumes_dir = project_path.join("volumes");
         let volumes = match scan_dirs(&volumes_dir) {
             Ok(volumes) => volumes,
@@ -228,6 +246,10 @@ pub fn extract_chapter_entries(
             };
             report.push(extract_volume_title_entry(&pid, &vid, &volume.title));
 
+            if scope == SearchScope::VolumeTitle {
+                continue;
+            }
+
             let chapters_dir = volume_path.join("chapters");
             let chapters = match scan_dirs(&chapters_dir) {
                 Ok(chapters) => chapters,
@@ -237,7 +259,14 @@ pub fn extract_chapter_entries(
                 }
             };
             for (cid, chapter_path) in chapters {
-                extract_chapter_entries_for_chapter(&mut report, &pid, &vid, &cid, &chapter_path);
+                extract_chapter_entries_for_chapter(
+                    &mut report,
+                    &pid,
+                    &vid,
+                    &cid,
+                    &chapter_path,
+                    scope,
+                );
             }
         }
     }
@@ -253,6 +282,7 @@ fn extract_chapter_entries_for_chapter(
     volume_id: &str,
     chapter_id: &str,
     chapter_path: &Path,
+    scope: SearchScope,
 ) {
     let target = chapter_target(project_id, volume_id, chapter_id);
     let meta_path = chapter_path.join("chapter.meta.json");
@@ -272,32 +302,36 @@ fn extract_chapter_entries_for_chapter(
         &title,
     ));
 
-    let body_path = chapter_path.join("chapter.md");
-    match std::fs::read_to_string(&body_path) {
-        Ok(body) => report.push(extract_chapter_body_entry(
-            project_id,
-            volume_id,
-            chapter_id,
-            &title,
-            &body,
-        )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => report.fail(
-            &body_path,
-            error,
-            SearchScope::ChapterBody,
-            chapter_target(project_id, volume_id, chapter_id),
-        ),
+    if matches!(scope, SearchScope::All | SearchScope::ChapterBody) {
+        let body_path = chapter_path.join("chapter.md");
+        match std::fs::read_to_string(&body_path) {
+            Ok(body) => report.push(extract_chapter_body_entry(
+                project_id,
+                volume_id,
+                chapter_id,
+                &title,
+                &body,
+            )),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => report.fail(
+                &body_path,
+                error,
+                SearchScope::ChapterBody,
+                chapter_target(project_id, volume_id, chapter_id),
+            ),
+        }
     }
 
-    if let Some(note) = note.as_deref().filter(|note| !note.is_empty()) {
-        report.push(extract_chapter_note_entry(
-            project_id,
-            volume_id,
-            chapter_id,
-            &title,
-            note,
-        ));
+    if matches!(scope, SearchScope::All | SearchScope::ChapterNote) {
+        if let Some(note) = note.as_deref().filter(|note| !note.is_empty()) {
+            report.push(extract_chapter_note_entry(
+                project_id,
+                volume_id,
+                chapter_id,
+                &title,
+                note,
+            ));
+        }
     }
 }
 
@@ -831,21 +865,23 @@ pub fn extract_starmap_entries(
     app_data_root: &Path,
     project_id: Option<&str>,
 ) -> Result<ExtractionReport> {
-    extract_starmap_entries_filtered(app_data_root, project_id, None)
+    extract_starmap_entries_filtered(app_data_root, project_id, None, SearchScope::All)
 }
 
-/// 仅打开明确授权的画布；不扫描其他作品或全局星图的目录。
+/// 仅打开明确授权的画布，并读取查询分类与显示路径所需的标题。
 pub(crate) fn extract_authorized_starmap_entries(
     app_data_root: &Path,
     starmap_ids: &std::collections::HashSet<String>,
+    scope: SearchScope,
 ) -> Result<ExtractionReport> {
-    extract_starmap_entries_filtered(app_data_root, None, Some(starmap_ids))
+    extract_starmap_entries_filtered(app_data_root, None, Some(starmap_ids), scope)
 }
 
 fn extract_starmap_entries_filtered(
     app_data_root: &Path,
     project_id: Option<&str>,
     starmap_ids: Option<&std::collections::HashSet<String>>,
+    scope: SearchScope,
 ) -> Result<ExtractionReport> {
     let mut report = ExtractionReport::default();
     let starmaps_dir = app_data_root.join("starmaps");
@@ -853,6 +889,8 @@ fn extract_starmap_entries_filtered(
         Some(ids) => ids.iter().map(|id| (id.clone(), starmaps_dir.join(id))).collect(),
         None => scan_dirs(&starmaps_dir)?,
     };
+
+    let includes = |category| scope == SearchScope::All || scope == category;
 
     for (sid, starmap_path) in starmap_dirs {
         let meta_path = starmaps_dir.join(format!("{}.meta.json", sid));
@@ -880,139 +918,147 @@ fn extract_starmap_entries_filtered(
             &meta.title,
         ));
 
-        let nodes_dir = starmap_path.join("nodes");
-        match scan_json_files(&nodes_dir) {
-            Ok(node_files) => {
-                for (nid, node_file) in node_files {
-                    extract_starmap_node(
-                        &mut report,
-                        app_data_root,
-                        &sid,
-                        bound_project,
-                        &nid,
-                        &node_file,
-                    );
+        if includes(SearchScope::StarmapNode) {
+            let nodes_dir = starmap_path.join("nodes");
+            match scan_json_files(&nodes_dir) {
+                Ok(node_files) => {
+                    for (nid, node_file) in node_files {
+                        extract_starmap_node(
+                            &mut report,
+                            app_data_root,
+                            &sid,
+                            bound_project,
+                            &nid,
+                            &node_file,
+                        );
+                    }
                 }
+                Err(error) => report.fail(
+                    &nodes_dir,
+                    error,
+                    SearchScope::StarmapNode,
+                    starmap_target(&sid),
+                ),
             }
-            Err(error) => report.fail(
-                &nodes_dir,
-                error,
-                SearchScope::StarmapNode,
-                starmap_target(&sid),
-            ),
         }
 
-        let edges_dir = starmap_path.join("edges");
-        match scan_json_files(&edges_dir) {
-            Ok(edge_files) => {
-                for (eid, edge_file) in edge_files {
-                    match read_json_optional::<crate::starmap::types::StarMapEdge>(&edge_file) {
-                        Ok(Some(edge)) => {
-                            if let Some(label) = edge.label.filter(|label| !label.is_empty()) {
-                                report.push(extract_starmap_edge_entry(
+        if includes(SearchScope::StarmapEdgeLabel) {
+            let edges_dir = starmap_path.join("edges");
+            match scan_json_files(&edges_dir) {
+                Ok(edge_files) => {
+                    for (eid, edge_file) in edge_files {
+                        match read_json_optional::<crate::starmap::types::StarMapEdge>(&edge_file) {
+                            Ok(Some(edge)) => {
+                                if let Some(label) = edge.label.filter(|label| !label.is_empty()) {
+                                    report.push(extract_starmap_edge_entry(
+                                        &sid,
+                                        &eid,
+                                        bound_project,
+                                        &label,
+                                    ));
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(error) => report.fail(
+                                &edge_file,
+                                error,
+                                SearchScope::StarmapEdgeLabel,
+                                SearchTarget {
+                                    project_id: bound_project.map(str::to_string),
+                                    starmap_id: Some(sid.clone()),
+                                    edge_id: Some(eid),
+                                    ..Default::default()
+                                },
+                            ),
+                        }
+                    }
+                }
+                Err(error) => report.fail(
+                    &edges_dir,
+                    error,
+                    SearchScope::StarmapEdgeLabel,
+                    starmap_target(&sid),
+                ),
+            }
+        }
+
+        if includes(SearchScope::StarmapLink) {
+            let links_dir = starmap_path.join("links");
+            match scan_json_files(&links_dir) {
+                Ok(link_files) => {
+                    for (lid, link_file) in link_files {
+                        match read_json_optional::<crate::starmap::types::StarMapLink>(&link_file) {
+                            Ok(Some(link)) => {
+                                if let Some(label) = link.label.filter(|label| !label.is_empty()) {
+                                    report.push(extract_starmap_link_entry(
+                                        &sid,
+                                        &lid,
+                                        bound_project,
+                                        &label,
+                                    ));
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(error) => report.fail(
+                                &link_file,
+                                error,
+                                SearchScope::StarmapLink,
+                                SearchTarget {
+                                    project_id: bound_project.map(str::to_string),
+                                    starmap_id: Some(sid.clone()),
+                                    link_id: Some(lid),
+                                    ..Default::default()
+                                },
+                            ),
+                        }
+                    }
+                }
+                Err(error) => report.fail(
+                    &links_dir,
+                    error,
+                    SearchScope::StarmapLink,
+                    starmap_target(&sid),
+                ),
+            }
+        }
+
+        if includes(SearchScope::StarmapEmbed) {
+            let embeds_dir = starmap_path.join("embeds");
+            match scan_json_files(&embeds_dir) {
+                Ok(embed_files) => {
+                    for (eid, embed_file) in embed_files {
+                        match read_json_optional::<crate::starmap::types::StarMapEmbed>(&embed_file) {
+                            Ok(Some(embed)) => {
+                                let label = embed.label.as_deref().unwrap_or("");
+                                report.push(extract_starmap_embed_entry(
                                     &sid,
                                     &eid,
                                     bound_project,
-                                    &label,
+                                    label,
                                 ));
                             }
+                            Ok(None) => {}
+                            Err(error) => report.fail(
+                                &embed_file,
+                                error,
+                                SearchScope::StarmapEmbed,
+                                SearchTarget {
+                                    project_id: bound_project.map(str::to_string),
+                                    starmap_id: Some(sid.clone()),
+                                    embed_id: Some(eid),
+                                    ..Default::default()
+                                },
+                            ),
                         }
-                        Ok(None) => {}
-                        Err(error) => report.fail(
-                            &edge_file,
-                            error,
-                            SearchScope::StarmapEdgeLabel,
-                            SearchTarget {
-                                project_id: bound_project.map(str::to_string),
-                                starmap_id: Some(sid.clone()),
-                                edge_id: Some(eid),
-                                ..Default::default()
-                            },
-                        ),
                     }
                 }
+                Err(error) => report.fail(
+                    &embeds_dir,
+                    error,
+                    SearchScope::StarmapEmbed,
+                    starmap_target(&sid),
+                ),
             }
-            Err(error) => report.fail(
-                &edges_dir,
-                error,
-                SearchScope::StarmapEdgeLabel,
-                starmap_target(&sid),
-            ),
-        }
-
-        let links_dir = starmap_path.join("links");
-        match scan_json_files(&links_dir) {
-            Ok(link_files) => {
-                for (lid, link_file) in link_files {
-                    match read_json_optional::<crate::starmap::types::StarMapLink>(&link_file) {
-                        Ok(Some(link)) => {
-                            if let Some(label) = link.label.filter(|label| !label.is_empty()) {
-                                report.push(extract_starmap_link_entry(
-                                    &sid,
-                                    &lid,
-                                    bound_project,
-                                    &label,
-                                ));
-                            }
-                        }
-                        Ok(None) => {}
-                        Err(error) => report.fail(
-                            &link_file,
-                            error,
-                            SearchScope::StarmapLink,
-                            SearchTarget {
-                                project_id: bound_project.map(str::to_string),
-                                starmap_id: Some(sid.clone()),
-                                link_id: Some(lid),
-                                ..Default::default()
-                            },
-                        ),
-                    }
-                }
-            }
-            Err(error) => report.fail(
-                &links_dir,
-                error,
-                SearchScope::StarmapLink,
-                starmap_target(&sid),
-            ),
-        }
-
-        let embeds_dir = starmap_path.join("embeds");
-        match scan_json_files(&embeds_dir) {
-            Ok(embed_files) => {
-                for (eid, embed_file) in embed_files {
-                    match read_json_optional::<crate::starmap::types::StarMapEmbed>(&embed_file) {
-                        Ok(Some(embed)) => {
-                            let label = embed.label.as_deref().unwrap_or("");
-                            report.push(extract_starmap_embed_entry(
-                                &sid,
-                                &eid,
-                                bound_project,
-                                label,
-                            ));
-                        }
-                        Ok(None) => {}
-                        Err(error) => report.fail(
-                            &embed_file,
-                            error,
-                            SearchScope::StarmapEmbed,
-                            SearchTarget {
-                                project_id: bound_project.map(str::to_string),
-                                starmap_id: Some(sid.clone()),
-                                embed_id: Some(eid),
-                                ..Default::default()
-                            },
-                        ),
-                    }
-                }
-            }
-            Err(error) => report.fail(
-                &embeds_dir,
-                error,
-                SearchScope::StarmapEmbed,
-                starmap_target(&sid),
-            ),
         }
     }
 
@@ -1729,4 +1775,128 @@ fn load_chapter_search_fields(meta_path: &Path) -> Result<Option<(String, Option
 
 fn extract_node_search_text(content: &crate::starmap::semantic::StarMapNodeContent) -> String {
     content.search_text()
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::{
+        extract_authorized_starmap_entries, extract_chapter_entries, extract_chapter_entries_for_scope,
+        SearchScope,
+    };
+    use crate::api::WriterCoreApi;
+    use crate::storage::git_repo_layout::GitRepoLayout;
+    use crate::storage::{ensure_workspace_repo, git_runtime};
+
+    #[test]
+    fn scoped_chapter_index_never_opens_an_unneeded_body() {
+        git_runtime::ensure_initialized().unwrap();
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path();
+        let projects = root.join("projects");
+        std::fs::create_dir_all(&projects).unwrap();
+        ensure_workspace_repo(&GitRepoLayout::new(root.to_path_buf())).unwrap();
+        let api = WriterCoreApi::new(root, &projects);
+        let project = api.create_project("合成作品").unwrap().id;
+        let volume = api.create_volume(&project, "合成卷").unwrap().id;
+        let chapter = api.create_chapter(&project, &volume, "合成章").unwrap().id;
+        let chapter_path = projects
+            .join(&project)
+            .join("volumes")
+            .join(&volume)
+            .join("chapters")
+            .join(chapter);
+        let body = chapter_path.join("chapter.md");
+        std::fs::write(&body, [0xFF]).unwrap();
+
+        for scope in [
+            SearchScope::ProjectTitle,
+            SearchScope::VolumeTitle,
+            SearchScope::ChapterTitle,
+            SearchScope::ChapterNote,
+        ] {
+            let report =
+                extract_chapter_entries_for_scope(&projects, Some(&project), scope).unwrap();
+            assert!(report.is_complete(), "{scope:?} read an unrelated body");
+            assert!(!report
+                .entries
+                .iter()
+                .any(|entry| entry.scope == SearchScope::ChapterBody));
+        }
+
+        for report in [
+            extract_chapter_entries(&projects, Some(&project)).unwrap(),
+            extract_chapter_entries_for_scope(&projects, Some(&project), SearchScope::ChapterBody)
+                .unwrap(),
+        ] {
+            assert!(report.failures.iter().any(|failure| {
+                failure.path == body && failure.scope == SearchScope::ChapterBody
+            }));
+        }
+    }
+
+    #[test]
+    fn scoped_starmap_titles_skip_contents_and_other_maps() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path();
+        let projects = root.join("projects");
+        std::fs::create_dir(&projects).unwrap();
+        let api = WriterCoreApi::new(root, &projects);
+        let allowed = api.create_starmap("合成星图", "", None).unwrap().starmap_id;
+        let other = api.create_starmap("合成外部星图", "", None).unwrap().starmap_id;
+        let maps = root.join("starmaps");
+        let nodes = maps.join(&allowed).join("nodes");
+        std::fs::create_dir_all(&nodes).unwrap();
+        let broken_node = nodes.join("broken.json");
+        std::fs::write(&broken_node, "{").unwrap();
+        std::fs::write(maps.join(format!("{other}.meta.json")), "{").unwrap();
+
+        let ids = std::iter::once(allowed.clone()).collect();
+        let titles =
+            extract_authorized_starmap_entries(root, &ids, SearchScope::StarmapTitle).unwrap();
+        assert!(titles.is_complete());
+        assert_eq!(titles.entries.len(), 1);
+        assert_eq!(
+            titles.entries[0].target.starmap_id.as_deref(),
+            Some(allowed.as_str())
+        );
+
+        let all = extract_authorized_starmap_entries(root, &ids, SearchScope::All).unwrap();
+        assert_eq!(all.failures.len(), 1);
+        assert_eq!(all.failures[0].scope, SearchScope::StarmapNode);
+        assert_eq!(all.failures[0].path, broken_node);
+    }
+    #[test]
+    fn scoped_starmap_extraction_reports_only_the_requested_category() {
+        use SearchScope::*;
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path();
+        let projects = root.join("projects");
+        std::fs::create_dir(&projects).unwrap();
+        let api = WriterCoreApi::new(root, &projects);
+        let id = api.create_starmap("合成星图", "", None).unwrap().starmap_id;
+        let map = root.join("starmaps").join(&id);
+        let categories = [
+            (StarmapNode, "nodes"),
+            (StarmapEdgeLabel, "edges"),
+            (StarmapLink, "links"),
+            (StarmapEmbed, "embeds"),
+        ];
+        for (_, subdir) in categories {
+            let path = map.join(subdir);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join("broken.json"), "{").unwrap();
+        }
+        let ids = std::iter::once(id).collect();
+        let all = extract_authorized_starmap_entries(root, &ids, All).unwrap();
+        assert_eq!(all.failures.len(), categories.len());
+        for (scope, subdir) in categories {
+            let report = extract_authorized_starmap_entries(root, &ids, scope).unwrap();
+            assert_eq!(report.failures.len(), 1, "unrelated data read for {scope:?}");
+            assert_eq!(report.failures[0].scope, scope);
+            assert_eq!(report.failures[0].path, map.join(subdir).join("broken.json"));
+            assert_eq!(report.entries.len(), 1);
+            assert_eq!(report.entries[0].scope, StarmapTitle);
+        }
+    }
+
 }

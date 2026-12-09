@@ -274,77 +274,12 @@ impl WriterCoreApi {
             chapter_id,
             target_index as usize,
         )?;
-        // 搜索索引 object_id 含 volume_id：先删旧卷三份条目，再按新卷补写。
-        for prefix in ["chapter_title", "chapter_body", "chapter_note"] {
-            self.enqueue_search_index_update(crate::search::SearchIndexUpdate {
-                action: crate::search::SearchIndexAction::Delete,
-                object_id: format!(
-                    "{}:{}:{}:{}",
-                    prefix, project_id, source_volume_id, chapter_id
-                ),
-                scope: crate::search::SearchScope::All,
-                title: String::new(),
-                body: String::new(),
-                target: None,
-            });
-        }
-        // Drop the read guard before queueing index updates, which take the Core write lock.
-        let content = self
-            .core_read()
-            .open_chapter(project_id, target_volume_id, chapter_id);
-        if let Ok(content) = content {
-            let title = content.meta.title.clone();
-            let title_entry = crate::search::extractor::extract_chapter_title_entry(
-                project_id,
-                target_volume_id,
-                chapter_id,
-                &title,
-            );
-            self.enqueue_search_index_update(crate::search::SearchIndexUpdate {
-                action: crate::search::SearchIndexAction::Upsert,
-                object_id: title_entry.object_id.clone(),
-                scope: title_entry.scope,
-                title: title_entry.title.clone(),
-                body: title_entry.body.clone(),
-                target: Some(title_entry.target.clone()),
-            });
-            if !content.content.is_empty() {
-                let body_entry = crate::search::extractor::extract_chapter_body_entry(
-                    project_id,
-                    target_volume_id,
-                    chapter_id,
-                    &title,
-                    &content.content,
-                );
-                self.enqueue_search_index_update(crate::search::SearchIndexUpdate {
-                    action: crate::search::SearchIndexAction::Upsert,
-                    object_id: body_entry.object_id.clone(),
-                    scope: body_entry.scope,
-                    title: body_entry.title.clone(),
-                    body: body_entry.body.clone(),
-                    target: Some(body_entry.target.clone()),
-                });
-            }
-            if let Some(ref note) = content.meta.note {
-                if !note.is_empty() {
-                    let note_entry = crate::search::extractor::extract_chapter_note_entry(
-                        project_id,
-                        target_volume_id,
-                        chapter_id,
-                        &title,
-                        note,
-                    );
-                    self.enqueue_search_index_update(crate::search::SearchIndexUpdate {
-                        action: crate::search::SearchIndexAction::Upsert,
-                        object_id: note_entry.object_id.clone(),
-                        scope: note_entry.scope,
-                        title: note_entry.title.clone(),
-                        body: note_entry.body.clone(),
-                        target: Some(note_entry.target.clone()),
-                    });
-                }
-            }
-        }
+        self.refresh_moved_chapter_search(
+            project_id,
+            source_volume_id,
+            target_volume_id,
+            chapter_id,
+        );
         // 文件事务已提交，磁盘上的章节已经属于目标卷。从这一刻起，即使
         // journal 推进或 workspace history 失败，也不能向平台返回“移动失败”：
         // 否则编辑器会继续绑定旧卷，形成磁盘与身份分裂。返回结构化
@@ -395,6 +330,77 @@ impl WriterCoreApi {
             );
         }
         Ok(outcome(false))
+    }
+
+    /// 章节的索引键包含卷 ID；删除源卷投影，再从目标卷正文和元数据重建。
+    fn refresh_moved_chapter_search(
+        &self,
+        project_id: &str,
+        source_volume_id: &str,
+        target_volume_id: &str,
+        chapter_id: &str,
+    ) {
+        use crate::search::extractor::{
+            extract_chapter_body_entry, extract_chapter_note_entry, extract_chapter_title_entry,
+        };
+        use crate::search::{IndexEntry, SearchIndexAction, SearchIndexUpdate, SearchScope};
+
+        for prefix in ["chapter_title", "chapter_body", "chapter_note"] {
+            self.enqueue_search_index_update(SearchIndexUpdate {
+                action: SearchIndexAction::Delete,
+                object_id: format!(
+                    "{}:{}:{}:{}",
+                    prefix, project_id, source_volume_id, chapter_id
+                ),
+                scope: SearchScope::All,
+                title: String::new(),
+                body: String::new(),
+                target: None,
+            });
+        }
+
+        // 暂存读取结果，让读锁在写索引之前释放。
+        let content = self
+            .core_read()
+            .open_chapter(project_id, target_volume_id, chapter_id);
+        let Ok(content) = content else {
+            return;
+        };
+        let upsert = |entry: IndexEntry| {
+            self.enqueue_search_index_update(SearchIndexUpdate {
+                action: SearchIndexAction::Upsert,
+                object_id: entry.object_id,
+                scope: entry.scope,
+                title: entry.title,
+                body: entry.body,
+                target: Some(entry.target),
+            });
+        };
+        let title = &content.meta.title;
+        upsert(extract_chapter_title_entry(
+            project_id,
+            target_volume_id,
+            chapter_id,
+            title,
+        ));
+        if !content.content.is_empty() {
+            upsert(extract_chapter_body_entry(
+                project_id,
+                target_volume_id,
+                chapter_id,
+                title,
+                &content.content,
+            ));
+        }
+        if let Some(note) = content.meta.note.as_deref().filter(|note| !note.is_empty()) {
+            upsert(extract_chapter_note_entry(
+                project_id,
+                target_volume_id,
+                chapter_id,
+                title,
+                note,
+            ));
+        }
     }
 
     /// 打开章节，返回正文内容和元数据。

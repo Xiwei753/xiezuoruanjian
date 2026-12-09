@@ -255,6 +255,10 @@ export struct StarMapProofReplayPanel {
   private async togglePlayback(): Promise<void> {
     if (this.playing) {
       this.stopPlayback()
+      // A native request cannot be withdrawn. Reject its reply so Pause freezes
+      // the visible frame and Resume continues from the visible position.
+      this.requestVersion++
+      this.requestedPosition = this.playhead
       return
     }
     if (this.totalEvents <= 0) {

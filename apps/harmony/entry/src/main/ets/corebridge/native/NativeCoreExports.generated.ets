@@ -73,12 +73,10 @@ export interface NativeCoreExports {
   nativeEditorSessionSnapshot(sessionId: number): string
   nativeEditorSessionUndo(sessionId: number, expectedRevision: number): string
   nativeEditorSessionUpdateComposition(sessionId: number, compositionSessionId: number, compositionGeneration: number, newPreeditText: string | null, newPreeditCursorOffset: number, expectedRevision: number): string
-  nativeExportChapterProof(chapterId: string | null, deviceId: string | null): string
-  nativeExportDiagnostics(outputDir: string | null, attachmentsJson: string | null): string
-  nativeExportStarMapProof(starmapId: string | null, deviceId: string | null): string
+  nativeExportChapterProof(chapterId: string | null, deviceId: string | null): Promise<string>
+  nativeExportStarMapProof(starmapId: string | null, deviceId: string | null): Promise<string>
   nativeFlushDiagnostics(): number
   nativeGetAppState(): string
-  nativeGetCurrentWritingSpeed(windowSeconds: number): string
   nativeGetHilogCaptureStats(): string
   nativeGetHilogSnapshot(): string
   nativeGetLastError(): string
@@ -90,7 +88,7 @@ export interface NativeCoreExports {
   nativeGetStarMap(starmapId: string | null): string
   nativeGetStarMapGraph(starmapId: string | null): string
   nativeGetStarMapStats(startDate: string | null, endDate: string | null, projectId: string | null): string
-  nativeGetTodayWritingStatsSummary(): string
+  nativeGetTodayProjectWritingStatsSummary(projectId: string | null): Promise<string>
   nativeGetWritingSpeedCurve(startDate: string | null, endDate: string | null, bucketMinutes: number): string
   nativeGetWritingStats(): string
   nativeGetWritingStatsExplorer(preset: string | null, customStart: string | null, customEnd: string | null): Promise<string>
@@ -136,20 +134,20 @@ export interface NativeCoreExports {
   nativeRenameVolume(projectId: string | null, volumeId: string | null, newName: string | null): string
   nativeReorderChapters(projectId: string | null, volumeId: string | null, orderedIdsJson: string | null): string
   nativeReorderVolumes(projectId: string | null, orderedIdsJson: string | null): string
-  nativeReplayChapterProof(requestJson: string | null): string
-  nativeReplayStarMapProof(requestJson: string | null): string
+  nativeReplayChapterProof(requestJson: string | null): Promise<string>
+  nativeReplayStarMapProof(requestJson: string | null): Promise<string>
   nativeResolveChapterLocation(chapterId: string | null): string
   nativeResolveStarMapPath(rootStarmapId: string | null, segmentsJson: string | null): string
   nativeResolveSyncConflict(targetKind: string | null, projectId: string | null, path: string | null, decision: string | null): Promise<string>
   nativeResolveVolumeLocation(volumeId: string | null): string
   nativeRouteStarMapEdges(json: string | null): string
+  nativeSampleWritingSessionPace(launchedAtMs: number): Promise<string>
   nativeSaveAppSyncState(stateJson: string | null): Promise<string>
   nativeSaveChapter(projectId: string | null, volumeId: string | null, chapterId: string | null, content: string | null): string
   nativeSaveChapterVersioned(payload: string | null): Promise<string>
   nativeSaveChapterWithOptions(projectId: string | null, volumeId: string | null, chapterId: string | null, content: string | null, allowEmptyOverwrite: boolean): string
   nativeSaveLocalSettings(settingsJson: string | null): Promise<string>
   nativeSaveSyncConfig(configJson: string | null): Promise<string>
-  nativeSaveSyncSecrets(secretsJson: string | null): Promise<string>
   nativeSaveSyncableSettings(settingsJson: string | null): Promise<string>
   nativeSyncDiagnostics(): Promise<string>
   nativeSyncDryRun(): Promise<string>

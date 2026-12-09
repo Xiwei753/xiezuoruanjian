@@ -35,13 +35,8 @@ impl Segmenter {
             }
             let mut end = byte + ch.len_utf8();
             // Consume a run of closing punctuation/quotes and repeated marks.
-            while let Some((next_byte, next)) = chars.peek().copied() {
-                if is_sentence_tail(next) {
-                    chars.next();
-                    end = next_byte + next.len_utf8();
-                } else {
-                    break;
-                }
+            while let Some((next_byte, next)) = chars.next_if(|&(_, ch)| is_sentence_tail(ch)) {
+                end = next_byte + next.len_utf8();
             }
             push_segment(text, start, end, &mut segments);
             start = end;

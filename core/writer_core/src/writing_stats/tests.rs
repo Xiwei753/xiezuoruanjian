@@ -1127,6 +1127,11 @@ fn test_session_pace_reuses_verified_local_events_and_includes_breaks() {
     api.record_contribution_events(vec![starmap.clone()]).unwrap();
     api.record_contribution_events(vec![starmap]).unwrap();
 
+    // 同步来的其他设备历史暂时不可读，不应阻塞本机底栏的时速。
+    let unavailable_objects = remote_dir.join(format!("{utc_date}.objects.jsonl"));
+    std::fs::write(&unavailable_objects, "{invalid json}\n").unwrap();
+    assert!(api.load_contribution_events().is_err());
+
     let sample = |now| api.get_session_pace_at(launched_at, now).unwrap();
     assert_eq!(sample(first_at - 1).chars_typed, 0);
     assert_eq!(sample(first_at).chars_typed, 60);

@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use writer_core::api::WriterCoreApi;
-use writer_core::storage::git_repo_layout::{GitRepoLayout, open_repo};
+use writer_core::storage::git_repo_layout::{open_repo, GitRepoLayout};
 use writer_core::storage::{ensure_workspace_repo, git_runtime};
 
 #[test]
@@ -24,6 +24,9 @@ fn chapter_move_reindexes_and_records_history_before_returning() {
     api.save_chapter_content(&project, &source, &chapter, body)
         .unwrap();
 
+    api.update_chapter_note(&project, &source, &chapter, "MemoToken")
+        .unwrap();
+
     let repo = open_repo(&layout).unwrap();
     let before = repo.head().unwrap().peel_to_commit().unwrap().id();
     let (send, receive) = mpsc::channel();
@@ -36,14 +39,37 @@ fn chapter_move_reindexes_and_records_history_before_returning() {
     let worker = std::thread::spawn(move || {
         send.send(api.move_chapter_to_volume(&p, &s, &t, &c, 0))
             .unwrap();
+        api
     });
     let outcome = receive
         .recv_timeout(Duration::from_secs(15))
         .expect("chapter move did not return; check for a Core lock held during indexing")
         .unwrap();
-    worker.join().unwrap();
+    let api = worker.join().unwrap();
     assert!(outcome.moved);
     assert!(!outcome.history_pending);
+    for (query, scope) in [
+        ("Chapter", "chapterTitle"),
+        ("Synthetic", "chapterBody"),
+        ("MemoToken", "chapterNote"),
+    ] {
+        let result = api.global_search_json(query, scope, 10, None).unwrap();
+        let matches: Vec<writer_core::search::SearchResult> =
+            serde_json::from_str(&result).unwrap();
+        assert_eq!(
+            matches.len(),
+            1,
+            "expected only the target volume for {scope}"
+        );
+        assert_eq!(
+            matches[0].target.volume_id.as_deref(),
+            Some(target.as_str())
+        );
+        assert_eq!(
+            matches[0].target.chapter_id.as_deref(),
+            Some(chapter.as_str())
+        );
+    }
 
     let relative_body = |volume: &str| {
         Path::new("projects")
@@ -104,7 +130,9 @@ fn failed_move_keeps_source_and_does_not_replay_another_transaction() {
     let other_body = other_dir.join("draft.txt");
     fs::write(&other_body, "before").unwrap();
     let mut other_transaction = SaveTransaction::new(&project_root);
-    other_transaction.add_file("other/draft.txt", "after").unwrap();
+    other_transaction
+        .add_file("other/draft.txt", "after")
+        .unwrap();
     let other_id = other_transaction.transaction_id().to_owned();
 
     // Real EACCES after the other transaction's manifest is durable.
@@ -147,7 +175,10 @@ fn failed_move_keeps_source_and_does_not_replay_another_transaction() {
     drop(api);
     let reopened = writer_core::api::bootstrap_core_api(root, &projects, None, None).unwrap();
     assert_eq!(
-        reopened.open_chapter(&project, &target, &chapter).unwrap().content,
+        reopened
+            .open_chapter(&project, &target, &chapter)
+            .unwrap()
+            .content,
         body
     );
     assert!(reopened.open_chapter(&project, &source, &chapter).is_err());
