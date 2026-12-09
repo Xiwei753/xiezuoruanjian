@@ -48,8 +48,6 @@ Rectangle {
     // 按住先记录候选源，位移达到 Qt 通用拖动阈值后才进入拖动；
     // 拖动期间真实 delegate 留在原位，只有 dragPreview 浮层跟随指针。
     property bool dragActive: false
-    // 拖动结束后吞掉随之而来的 onClicked，避免误开章节/误折叠卷。
-    property bool dragSuppressClick: false
     property string dragSourceId: ""
     property string dragSourceKind: ""
     property string dragSourceVolumeId: ""
@@ -68,6 +66,8 @@ Rectangle {
     property bool dropInsertAfter: false
     property bool dropTargetValid: false
     property real dropLineY: -1
+
+    readonly property real dragScrollEdge: chapterRowHeight
 
     // Qt 默认 startDragDistance 为 10 逻辑像素；QML 的 Qt.styleHints 属性
     // 未在 qmllint 类型信息中暴露，这里用同值常量，保持与 Qt 拖动阈值一致。
@@ -206,7 +206,8 @@ Rectangle {
         root.dragSourceTitle = title || ""
         root.dragPressX = mouseX
         root.dragPressY = mouseY
-        root.dragActive = false
+        root.dragPointerX = mouseX
+        root.dragPointerY = mouseY
     }
 
     function resetDragState() {
@@ -244,23 +245,68 @@ Rectangle {
                                && !isSelf
     }
 
-    // 超过阈值才进入拖动；contentYPos 是 ListView 内容坐标。
-    function updateDrag(mouseX, mouseY, contentYPos) {
+    // 指针始终用根组件坐标，滚动时不用再等下一次鼠标事件。
+    function updateDrag(mouseX, mouseY) {
         if (root.dragSourceId === "") return
+        root.dragPointerX = mouseX
+        root.dragPointerY = mouseY
         if (!root.dragActive) {
             var dx = mouseX - root.dragPressX
             var dy = mouseY - root.dragPressY
             if (Math.sqrt(dx * dx + dy * dy) < root.dragThreshold) return
             root.dragActive = true
         }
-        if (root.dragSourceKind === "volume") root.updateVolumeDropTarget(contentYPos)
-        else if (root.dragSourceKind === "chapter") root.updateChapterDropTarget(contentYPos)
+        root.refreshDropTarget()
+    }
+
+    function dragPointInList() {
+        return root.mapToItem(treeListView, root.dragPointerX, root.dragPointerY)
+    }
+
+    function pointInsideList(p) {
+        return treeListView.visible && p.x >= 0 && p.x < treeListView.width
+            && p.y >= 0 && p.y < treeListView.height
+    }
+
+    function scheduleDropTargetRefresh() {
+        if (root.dragActive) Qt.callLater(root.refreshDropTarget)
+    }
+
+    function refreshDropTarget() {
+        if (!root.dragActive) return
+        var p = root.dragPointInList()
+        if (!root.pointInsideList(p)) {
+            root.clearDropTarget()
+            return
+        }
+        var contentPoint = treeListView.mapToItem(treeListView.contentItem, p.x, p.y)
+        if (root.dragSourceKind === "volume") root.updateVolumeDropTarget(contentPoint.y)
+        else if (root.dragSourceKind === "chapter") root.updateChapterDropTarget(contentPoint.y)
+    }
+
+    Timer {
+        interval: 16
+        repeat: true
+        running: root.dragActive
+        onTriggered: {
+            var p = root.dragPointInList()
+            if (!root.pointInsideList(p)) return
+            var edge = Math.min(root.dragScrollEdge, treeListView.height / 3)
+            var distance = p.y < edge ? p.y - edge
+                          : Math.max(0, p.y - (treeListView.height - edge))
+            if (distance === 0) return
+            var from = treeListView.originY
+            var to = Math.max(from, from + treeListView.contentHeight - treeListView.height)
+            var next = Math.min(to, Math.max(from, treeListView.contentY + distance * 0.4))
+            if (next !== treeListView.contentY)
+                treeListView.contentY = next
+        }
     }
 
     // 卷拖动：以「卷块」为落点（卷头 + 其展开的章节）。落点在卷头上半 → 插到
     // 该卷之前；其余位置 → 插到下一个卷块之前；超出末尾 → 插到最后一个卷块后。
     function updateVolumeDropTarget(contentYPos) {
-        var y = 0
+        var y = treeListView.originY
         var lastVolumeRow = -1
         for (var i = 0; i < treeModel.count; i++) {
             var row = treeModel.get(i)
@@ -285,7 +331,22 @@ Rectangle {
     // 章节拖动：章节行按上下半区决定插到该行前/后；卷头行插到该卷最前；
     // 超出末尾追加到最后一个卷。
     function updateChapterDropTarget(contentYPos) {
-        var y = 0
+        // 命中已创建的行时使用 ListView 布局后的实际坐标。
+        var at = treeListView.indexAt(treeListView.width / 2, contentYPos)
+        var item = at >= 0 ? treeListView.itemAtIndex(at) : null
+        if (item) {
+            var row = treeModel.get(at)
+            if (row.rowType === "volume")
+                root.setDropTarget(at + 1, row.itemId, "volume", row.itemId,
+                                   false, item.y + item.height)
+            else {
+                var after = contentYPos > item.y + item.height / 2
+                root.setDropTarget(after ? at + 1 : at, row.itemId, "chapter",
+                                   row.itemVolumeId, after, after ? item.y + item.height : item.y)
+            }
+            return
+        }
+        var y = treeListView.originY
         var lastVolumeRow = -1
         for (var i = 0; i < treeModel.count; i++) {
             var row = treeModel.get(i)
@@ -313,12 +374,15 @@ Rectangle {
         }
     }
 
-    function endDrag() {
+    function endDrag(mouseX, mouseY) {
         if (!root.dragActive) {
             // 未达到阈值：按普通单击处理，不落盘。
             root.resetDragState()
             return
         }
+        root.dragPointerX = mouseX
+        root.dragPointerY = mouseY
+        root.refreshDropTarget()
         var sourceId = root.dragSourceId
         var sourceKind = root.dragSourceKind
         var sourceVolumeId = root.dragSourceVolumeId
@@ -328,14 +392,8 @@ Rectangle {
         var insertAfter = root.dropInsertAfter
         var valid = root.dropTargetValid
         root.resetDragState()
-        // 拖动结束后的 onClicked 不应再触发打开章节/折叠卷。
-        root.dragSuppressClick = true
-        Qt.callLater(function() { root.dragSuppressClick = false })
         if (valid) {
-            // 延后到当前鼠标事件处理结束再提交：Core 成功后左树会在本轮内
-            // 重建 model，如果在 delegate 的 released 处理器里同步 clear model，
-            // 可能销毁正在派发事件的 delegate。Qt.callLater 让提交发生在
-            // 事件循环下一拍，delegate 已不再参与事件派发。
+            // 等鼠标释放派发结束再提交；Core 成功会同步重建左树 model。
             Qt.callLater(function() {
                 root.commitReorder(sourceId, sourceKind, sourceVolumeId,
                                    targetId, targetKind, targetVolumeId, insertAfter)
@@ -517,9 +575,20 @@ Rectangle {
 
             ListView {
                 id: treeListView
+                objectName: "chapterDirectoryView"
                 model: treeModel
-                onVisibleChanged: root.scheduleChapterReveal()
-                onHeightChanged: root.scheduleChapterReveal()
+                onVisibleChanged: {
+                    root.scheduleDropTargetRefresh()
+                    root.scheduleChapterReveal()
+                }
+                onHeightChanged: {
+                    root.scheduleDropTargetRefresh()
+                    root.scheduleChapterReveal()
+                }
+                onWidthChanged: root.scheduleDropTargetRefresh()
+                onContentYChanged: root.scheduleDropTargetRefresh()
+                onOriginYChanged: root.scheduleDropTargetRefresh()
+                onContentHeightChanged: root.scheduleDropTargetRefresh()
                 // Issue #842: 桌面鼠标左键不能按住空白处拖页面，
                 // 保留滚轮/触摸板/滚动条/触屏滚动。
                 acceptedButtons: Qt.NoButton
@@ -559,45 +628,6 @@ Rectangle {
                                 treeContextMenu.itemVolumeId = model.itemId || ""
                                 treeContextMenu.popup(this, mouse.x, mouse.y)
                             }
-                        }
-                    }
-
-                    // Issue #1051：卷头左键按住可拖动排序。未进入拖动时点按仍
-                    // 切换展开（WritingTreeGroupHeader 内部 MouseArea 被这层
-                    // 左键 MouseArea 覆盖，所以折叠回调在这里补上）。
-                    MouseArea {
-                        visible: model.rowType === "volume"
-                        anchors.fill: parent
-                        // 让出右侧「+ 新章节」按钮的可点区域，保持原行为。
-                        anchors.rightMargin: Math.round(Kirigami.Units.gridUnit * 2)
-                        acceptedButtons: Qt.LeftButton
-                        hoverEnabled: true
-                        z: 5
-                        cursorShape: Qt.PointingHandCursor
-                        onPressed: function(mouse) {
-                            if (mouse.button !== Qt.LeftButton) return
-                            var p = mapToItem(root, mouse.x, mouse.y)
-                            root.dragPointerX = p.x
-                            root.dragPointerY = p.y
-                            root.beginDragCandidate("volume", model.itemId, model.itemId,
-                                                    model.itemTitle || "",
-                                                    mouse.x, mouse.y)
-                        }
-                        onPositionChanged: function(mouse) {
-                            if (!pressed) return
-                            var p = mapToItem(root, mouse.x, mouse.y)
-                            root.dragPointerX = p.x
-                            root.dragPointerY = p.y
-                            var contentPoint = mapToItem(treeListView.contentItem,
-                                                         mouse.x, mouse.y)
-                            root.updateDrag(mouse.x, mouse.y, contentPoint.y)
-                        }
-                        onReleased: root.endDrag()
-                        onCanceled: root.resetDragState()
-                        onClicked: function(mouse) {
-                            if (mouse.button !== Qt.LeftButton) return
-                            if (root.dragSuppressClick) return
-                            root.toggleVolumeExpanded(model.itemId)
                         }
                     }
 
@@ -675,70 +705,105 @@ Rectangle {
                             anchors.right: parent.right
                             anchors.rightMargin: Math.round(Kirigami.Units.gridUnit * 2)
                             hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            acceptedButtons: Qt.RightButton
                             cursorShape: Qt.PointingHandCursor
-                            // Issue #1051：左键按住可拖动章节排序；onClicked 只处理
-                            // 未进入拖动（未超过阈值）的单击。
-                            onPressed: function(mouse) {
-                                if (mouse.button !== Qt.LeftButton) return
-                                var p = mapToItem(root, mouse.x, mouse.y)
-                                root.dragPointerX = p.x
-                                root.dragPointerY = p.y
-                                root.beginDragCandidate("chapter", model.itemId,
-                                                        model.itemVolumeId,
-                                                        model.itemTitle || "",
-                                                        mouse.x, mouse.y)
-                            }
-                            onPositionChanged: function(mouse) {
-                                if (!pressed) return
-                                var p = mapToItem(root, mouse.x, mouse.y)
-                                root.dragPointerX = p.x
-                                root.dragPointerY = p.y
-                                var contentPoint = mapToItem(treeListView.contentItem,
-                                                             mouse.x, mouse.y)
-                                root.updateDrag(mouse.x, mouse.y, contentPoint.y)
-                            }
-                            onReleased: root.endDrag()
-                            onCanceled: root.resetDragState()
                             onClicked: function(mouse) {
-                                if (root.dragSuppressClick) return
-                                if (mouse.button === Qt.LeftButton) {
-                                    root.openChapter(model.itemProjectId || root.workspaceProjectId, model.itemVolumeId, model.itemId, model.itemTitle)
-                                } else if (mouse.button === Qt.RightButton) {
-                                    treeContextMenu.itemType = "chapter"
-                                    treeContextMenu.itemId = model.itemId
-                                    treeContextMenu.itemTitle = model.itemTitle
-                                    treeContextMenu.itemProjectId = model.itemProjectId || ""
-                                    treeContextMenu.itemVolumeId = model.itemVolumeId || ""
-                                    treeContextMenu.popup(chapterHover, mouse.x, mouse.y)
-                                }
-                            }
-                        }
-
-                        // 长按弹出菜单（触屏支持）
-                        TapHandler {
-                            onLongPressed: {
                                 treeContextMenu.itemType = "chapter"
                                 treeContextMenu.itemId = model.itemId
                                 treeContextMenu.itemTitle = model.itemTitle
                                 treeContextMenu.itemProjectId = model.itemProjectId || ""
                                 treeContextMenu.itemVolumeId = model.itemVolumeId || ""
-                                treeContextMenu.popup(chapterDelegateBg, point.position.x, point.position.y)
+                                treeContextMenu.popup(chapterHover, mouse.x, mouse.y)
                             }
                         }
+
                     }
                 }
 
-                // Issue #1051：拖动目标插入线。显式挂到 ListView 的 contentItem 上，
-                // Y 直接用内容坐标，滚动时跟着内容走（Qt 不会自动 parent 非 delegate 子项）。
+                // 鼠标抓取留在视口；自动滚动使源行离开屏幕时，ListView 可回收该行。
+                MouseArea {
+                    id: treeDragMouse
+                    parent: treeListView
+                    anchors.fill: parent
+                    anchors.rightMargin: Math.round(Kirigami.Units.gridUnit * 2)
+                    acceptedButtons: Qt.LeftButton
+                    z: 99
+                    cursorShape: Qt.PointingHandCursor
+                    property var pressedRow: null
+
+                    onPressed: function(mouse) {
+                        var p = mapToItem(treeListView.contentItem, mouse.x, mouse.y)
+                        var index = treeListView.indexAt(p.x, p.y)
+                        if (index < 0) {
+                            mouse.accepted = false
+                            return
+                        }
+                        var row = treeModel.get(index)
+                        var volume = row.rowType === "volume"
+                        if (!volume && mouse.x < Kirigami.Units.gridUnit * 2) {
+                            mouse.accepted = false
+                            return
+                        }
+                        pressedRow = {
+                            kind: row.rowType,
+                            id: row.itemId,
+                            volumeId: row.itemVolumeId,
+                            projectId: row.itemProjectId || root.workspaceProjectId,
+                            title: row.itemTitle || ""
+                        }
+                        var point = mapToItem(root, mouse.x, mouse.y)
+                        root.beginDragCandidate(row.rowType, row.itemId, row.itemVolumeId,
+                                                 row.itemTitle, point.x, point.y)
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (!pressed) return
+                        var p = mapToItem(root, mouse.x, mouse.y)
+                        root.updateDrag(p.x, p.y)
+                    }
+                    onReleased: function(mouse) {
+                        var row = pressedRow
+                        pressedRow = null
+                        var wasDrag = root.dragActive
+                        var p = mapToItem(root, mouse.x, mouse.y)
+                        root.endDrag(p.x, p.y)
+                        if (wasDrag || !row || !containsMouse) return
+                        var contentPoint = mapToItem(treeListView.contentItem, mouse.x, mouse.y)
+                        var index = treeListView.indexAt(contentPoint.x, contentPoint.y)
+                        if (index < 0 || treeModel.get(index).itemId !== row.id) return
+                        if (row.kind === "volume")
+                            root.toggleVolumeExpanded(row.id)
+                        else
+                            root.openChapter(row.projectId, row.volumeId, row.id, row.title)
+                    }
+                    onCanceled: {
+                        pressedRow = null
+                        root.resetDragState()
+                    }
+                    onPressAndHold: function(mouse) {
+                        if (root.dragActive || !pressedRow || pressedRow.kind !== "chapter") return
+                        var row = pressedRow
+                        pressedRow = null
+                        root.resetDragState()
+                        treeContextMenu.itemType = row.kind
+                        treeContextMenu.itemId = row.id
+                        treeContextMenu.itemTitle = row.title
+                        treeContextMenu.itemProjectId = row.projectId
+                        treeContextMenu.itemVolumeId = row.volumeId
+                        treeContextMenu.popup(treeDragMouse, mouse.x, mouse.y)
+                    }
+                }
+
+                // 首尾行部分可见时，仍需在视口边缘画出当前插入位置。
                 Rectangle {
                     id: dropIndicator
-                    parent: treeListView.contentItem
-                    visible: root.dragActive && root.dropLineY >= 0
+                    objectName: "chapterDropIndicator"
+                    parent: treeListView
+                    visible: root.dragActive && root.dropTargetIndex >= 0
                     x: Kirigami.Units.smallSpacing
                     width: Math.max(0, treeListView.width - Kirigami.Units.smallSpacing * 2)
                     height: 2
-                    y: root.dropLineY - 1
+                    y: Math.max(0, Math.min(treeListView.height - height,
+                                          root.dropLineY - treeListView.contentY - height / 2))
                     radius: 1
                     color: root.dropTargetValid ? Kirigami.Theme.highlightColor
                                                 : Kirigami.Theme.disabledTextColor
