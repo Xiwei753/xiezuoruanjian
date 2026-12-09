@@ -58,8 +58,8 @@ QtObject {
             return qsTr("未保存")
         return status
     }
-    // 本章字数：Core 在 statsTimer 防抖后计算 word_count，开章加载文本同样会触发刷新。
-    readonly property int chapterWordCount: editorBackendRef ? editorBackendRef.word_count : 0
+    // 打开／重载时直接统计 Core 返回的正文，后续输入由 statsTimer 防抖。
+    readonly property int chapterWordCount: chapterId && editorBackendRef ? editorBackendRef.word_count : 0
     property string syncFlushFailureReason: ""
 
     // Internal state
@@ -342,7 +342,8 @@ QtObject {
             var snapshot = controller.readCommittedEditorSnapshot("draft_autosave");
             var plainText = snapshot.ok ? snapshot.text : controller.getEditorPlainText();
             controller.editorBackendRef.calculate_word_count(plainText);
-            if (snapshot.ok) controller.updateActiveChapterDraft(snapshot, false);
+            if (snapshot.ok && !controller.saveGuardActive())
+                controller.updateActiveChapterDraft(snapshot, false);
         }
     }
 
@@ -1817,6 +1818,7 @@ QtObject {
         cachedDraftSha256 = "";
         cachedDraftAvailable = false;
         chapterSavePollTimer.stop();
+        statsTimer.stop();
         return true;
     }
 
@@ -1997,7 +1999,6 @@ QtObject {
     }
 
     function handlePlainTextChanged() {
-        if (controller.saveGuardActive()) return;
         // Issue #1069：切章/开章屏障期间编辑器已禁用输入。若仍有迟到的
         // text_changed，它属于旧文档且不在本次保存快照里，不能更新统计/自动
         // 保存计时，否则会和新文档正文互相覆盖。
@@ -2006,6 +2007,10 @@ QtObject {
                 "identity=" + editorDocumentIdentity());
             return;
         }
+        // 设置保存守卫不能冻住纯显示字数；重载和格式化走自己的已提交正文。
+        if (controller.isApplyingFormat) return;
+        controller.statsTimer.restart();
+        if (controller.settingsSaveGuardActive) return;
 
         // Issue #978: 每键只更新轻量事实并重启防抖计时器，不读取整章正文。
         // 空正文保护在 saveCurrentChapter / flushActiveEditorBeforeSync 等保存边界执行。
@@ -2020,8 +2025,6 @@ QtObject {
         if (isFinite(editorItemLength) && editorItemLength > 0) {
             controller.explicitEmptySavePending = false;
         }
-        // Debounce stats + word count — batch into 300ms timer instead of per-keystroke FFI
-        controller.statsTimer.restart();
         if (controller.chapterId && controller.editorBackendRef) {
             if (controller.settingsBackendRef && controller.settingsBackendRef.setting_auto_save_enabled) {
                 controller.autoSaveTimer.restart();
@@ -2864,6 +2867,8 @@ QtObject {
         syncCorrectionTracking(content, Number(targetEditorItem.text_revision),
             loadedProjectId, loadedChapterId);
         refreshCorrectionEntityNames(pId);
+        // load_document_text/reload_plain_text 在加载屏障内发出通知，不会启动统计表。
+        editorBackendRef.calculate_word_count(content);
         isLoadingChapter = false;
         // Issue #954/#1064：章节打开只恢复 Core 缓存中仍有效的校对结果，
         // 不立即加载模型；待检查区间交给开章 60s 后的周期或手动检查。
@@ -2943,6 +2948,7 @@ QtObject {
             cachedDraftSha256 = "";
             cachedDraftAvailable = false;
             chapterSavePollTimer.stop();
+            statsTimer.stop();
             clearEditorDocumentIdentity();
             correctionEntityNames = [];
             invalidateCorrectionResults();
@@ -3026,6 +3032,7 @@ QtObject {
                 // reload 建立新 EditorKernel，revision 从新文档起点重新开始；重新
                 // 绑定文档身份与已提交基线，避免旧 revision 被当成过期快照。
                 markEditorDocumentLoaded(projectId, volumeId, chapterId);
+                editorBackendRef.calculate_word_count(plain);
             } finally {
                 isApplyingFormat = false;
             }

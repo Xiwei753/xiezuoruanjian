@@ -27,6 +27,7 @@ Item {
         signal correction_edits_applied()
         property int word_count: 0
         property string save_status: ""
+        function calculate_word_count(text) { word_count = text.replace(/\s/g, "").length }
         function format_plain_text(text) { return appendPeriod ? text + "." : text }
     }
 
@@ -72,6 +73,7 @@ Item {
             tryCompare(controller, "formatTextInFlight", false)
             compare(editor.chapterText, "Add punctuation.")
             compare(editor.reloads, 1)
+            compare(backend.word_count, 15)
             compare(editor.undoClears, 1)
             compare(controller.savesAfterFormat, 1)
         }
