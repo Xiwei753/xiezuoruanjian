@@ -43,6 +43,18 @@ cpp! {{
         );
     }
 
+    // At a soft wrap the offset is shared by two lines. The upstream caret
+    // belongs after this line's last grapheme, not after the next line's first.
+    static double sujianCursorX(const QTextLayout& layout, const QTextLine& line,
+                               int pos, QTextLine::Edge edge) {
+        const int end = line.textStart() + line.textLength();
+        if (edge == QTextLine::Trailing && pos == end && line.textLength() > 0
+            && line.lineNumber() + 1 < layout.lineCount()) {
+            pos = layout.previousCursorPosition(pos);
+        }
+        return line.cursorToX(pos, edge) - line.x();
+    }
+
     /// 单行排版结果 — 跨 C++/Rust 边界的数据结构。
     ///
     /// 所有 QChar index 为 UTF-16 code unit offset（与 QTextLayout API 一致），
@@ -302,8 +314,8 @@ cpp! {{
             entry.ascent = line.ascent();
             entry.descent = line.descent();
             entry.y = line.y();
-            entry.xEndLeading = line.cursorToX(entry.qcharEnd, QTextLine::Leading) - line.x();
-            entry.xEndTrailing = line.cursorToX(entry.qcharEnd, QTextLine::Trailing) - line.x();
+            entry.xEndLeading = sujianCursorX(*layout, line, entry.qcharEnd, QTextLine::Leading);
+            entry.xEndTrailing = sujianCursorX(*layout, line, entry.qcharEnd, QTextLine::Trailing);
 
             double logical_w = wrap_w;
             double logical_h = line.height();
@@ -506,8 +518,8 @@ cpp! {{
             for (int qpos = entry.qcharStart; qpos <= entry.qcharEnd; qpos++) {
                 CursorXMapEntry me;
                 me.qcharPos = qpos;
-                me.xLeading = line.cursorToX(qpos, QTextLine::Leading) - line.x();
-                me.xTrailing = line.cursorToX(qpos, QTextLine::Trailing) - line.x();
+                me.xLeading = sujianCursorX(*layout, line, qpos, QTextLine::Leading);
+                me.xTrailing = sujianCursorX(*layout, line, qpos, QTextLine::Trailing);
                 g_cursor_x_map_buf.push_back(me);
                 entry.cursorXMapCount++;
             }

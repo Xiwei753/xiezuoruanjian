@@ -257,7 +257,26 @@ cpp! {{
         int pos = cursor_qchar;
         if (pos < line_start) pos = line_start;
         if (pos > line_end) pos = line_end;
-        return line.cursorToX(pos, use_trailing ? QTextLine::Trailing : QTextLine::Leading) - line.x();
+        return sujianCursorX(*layout, line, pos, use_trailing ? QTextLine::Trailing : QTextLine::Leading);
+    }
+
+    static int sujianXToCursor(const QTextLayout& layout, const QTextLine& line, double x) {
+        const int start = line.textStart();
+        const int end = start + line.textLength();
+        const int pos = qBound(start, line.xToCursor(x + line.x()), end);
+        if (start == end || line.lineNumber() + 1 >= layout.lineCount()) return pos;
+
+        // Qt can return the start of the last grapheme when clicking beyond
+        // it on a wrapped line. Preserve Qt's hit for other glyphs and honor
+        // the direction of this grapheme for bidirectional text.
+        const int last = layout.previousCursorPosition(end);
+        if (pos != last) return pos;
+        const double leading = sujianCursorX(layout, line, last, QTextLine::Leading);
+        const double trailing = sujianCursorX(layout, line, end, QTextLine::Trailing);
+        if ((leading < trailing && x >= trailing) || (leading > trailing && x <= trailing)) {
+            return end;
+        }
+        return pos;
     }
 
     int get_paragraph_layout_x_to_cursor_on_line(
@@ -268,12 +287,7 @@ cpp! {{
         if (qline < 0 || qline >= layout->lineCount()) return 0;
         QTextLine line = layout->lineAt(qline);
         if (!line.isValid()) return 0;
-        int line_start = line.textStart();
-        int line_end = line_start + line.textLength();
-        int pos = line.xToCursor(x + line.x());
-        if (pos < line_start) pos = line_start;
-        if (pos > line_end) pos = line_end;
-        return pos;
+        return sujianXToCursor(*layout, line, x);
     }
 
     // Issue #901 第三十轮问题1: 带 epoch 校验的 cursorToX。
@@ -292,7 +306,7 @@ cpp! {{
         int pos = cursor_qchar;
         if (pos < line_start) pos = line_start;
         if (pos > line_end) pos = line_end;
-        return line.cursorToX(pos, use_trailing ? QTextLine::Trailing : QTextLine::Leading) - line.x();
+        return sujianCursorX(*layout, line, pos, use_trailing ? QTextLine::Trailing : QTextLine::Leading);
     }
 
     // Issue #901 第三十轮问题1: 带 epoch 校验的 xToCursor。
@@ -306,12 +320,7 @@ cpp! {{
         if (qline < 0 || qline >= layout->lineCount()) return 0;
         QTextLine line = layout->lineAt(qline);
         if (!line.isValid()) return 0;
-        int line_start = line.textStart();
-        int line_end = line_start + line.textLength();
-        int pos = line.xToCursor(x + line.x());
-        if (pos < line_start) pos = line_start;
-        if (pos > line_end) pos = line_end;
-        return pos;
+        return sujianXToCursor(*layout, line, x);
     }
 
     // Issue #978: 只查询光标所在段落的 QTextLayout，判断给定 QChar offset

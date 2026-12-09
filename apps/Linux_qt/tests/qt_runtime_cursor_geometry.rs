@@ -434,3 +434,59 @@ fn qt_cursor_render_plan_drawn_caret_rect_writable() {
         println!("[BEHAVIOR_VERIFY] RenderPlan.drawn_caret_rect: writable and readback consistent");
     });
 }
+
+#[test]
+fn qt_cursor_soft_wrap_uses_end_of_current_row() {
+    run_on_qt_thread(|| {
+        for text in [
+            "甲乙补和「丙丁」戊己庚辛",
+            "ABCDEFGHIJKLMN",
+            "A\u{301}A\u{301}A\u{301}A\u{301}A\u{301}A\u{301}A\u{301}A\u{301}A\u{301}A\u{301}",
+        ] {
+            let params = LayoutParams {
+                width: 175.0,
+                font_size: 40.0,
+                ..default_params()
+            };
+            let mut wrapped = EditorLayout::default();
+            let snapshot = wrapped.snapshot(text, params.clone(), 1).clone();
+            let first = snapshot.resolve_line(0);
+            let boundary = first.byte_end;
+            assert!(
+                boundary > 0 && boundary < text.len(),
+                "{text:?} did not wrap"
+            );
+            let (row, x) = wrapped
+                .cursor_line_and_x(&snapshot, boundary, CaretAffinity::Upstream)
+                .expect("upstream caret");
+            let (next_row, next_x) = wrapped
+                .cursor_line_and_x(&snapshot, boundary, CaretAffinity::Downstream)
+                .expect("downstream caret");
+            let mut unwrapped = EditorLayout::default();
+            let reference = unwrapped
+                .snapshot(
+                    &text[..boundary],
+                    LayoutParams {
+                        width: 800.0,
+                        ..params
+                    },
+                    1,
+                )
+                .clone();
+            let (_, expected_x) = unwrapped
+                .cursor_line_and_x(&reference, boundary, CaretAffinity::Downstream)
+                .expect("unwrapped row end");
+            assert_eq!((row, next_row), (0, 1), "{text:?}");
+            assert_eq!(
+                wrapped.index_at_line_x(&snapshot, &first, x + 1.0),
+                boundary,
+                "{text:?}"
+            );
+            assert!(next_x.abs() < 0.5, "{text:?}: next row starts at {next_x}");
+            assert!(
+                (x - expected_x).abs() < 0.5,
+                "{text:?}: {x} != {expected_x}"
+            );
+        }
+    });
+}
