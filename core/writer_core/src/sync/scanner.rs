@@ -117,7 +117,7 @@ pub(crate) fn scan_for_sync_group(
 
 pub(crate) fn is_sync_path(path: &str, scope: SyncScope, app_group: Option<&AppDataGroup>) -> bool {
     SyncService::is_whitelisted_path(path, scope)
-        && app_group.map_or(true, |group| group.owns_path(path))
+        && app_group.is_none_or(|group| group.owns_path(path))
 }
 
 /// Enumerate the same paths without reading mtime or hashing file contents.
@@ -139,8 +139,12 @@ pub(crate) fn visit_sync_paths(
         // components so prefixes like starmaps/sm_a do not admit starmaps/sm_ab.
         walk_roots.iter().any(|root| {
             root == rel
-                || root.strip_prefix(rel).is_some_and(|suffix| suffix.starts_with('/'))
-                || rel.strip_prefix(root.as_str()).is_some_and(|suffix| suffix.starts_with('/'))
+                || root
+                    .strip_prefix(rel)
+                    .is_some_and(|suffix| suffix.starts_with('/'))
+                || rel
+                    .strip_prefix(root.as_str())
+                    .is_some_and(|suffix| suffix.starts_with('/'))
         })
     };
 

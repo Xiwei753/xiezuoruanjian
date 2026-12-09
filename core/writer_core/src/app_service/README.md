@@ -4,4 +4,4 @@
 
 [text_edit_session_ops.rs](text_edit_session_ops.rs) 将打开、编辑和重置请求分派给注册表并返回 DTO。普通业务操作按域转发，例如 [volume_chapter_ops.rs](volume_chapter_ops.rs) 连接章节持久化，[sync_ops.rs](sync_ops.rs) 连接全量同步，[annotation_ops.rs](annotation_ops.rs) 连接对象引用。输入、锁和 I/O 错误以 `WriterError` 返回。平台线程归属由绑定负责；会话注册表的锁仅保护其内部状态。
 
-新增平台调用优先检查[公共 API](../api/README.md)及相邻 `*_ops.rs`；生成接口与特例见[生成器说明](../../../../tools/bridge_codegen/README.md)。
+新增平台调用优先检查[公共 API](../api/README.md)及本目录对应的业务操作模块；生成接口与特例见[生成器说明](../../../../tools/bridge_codegen/README.md)。

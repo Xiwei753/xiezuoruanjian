@@ -20,8 +20,8 @@ use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 
 use windows_sandbox::{
-    create_inheritable_pipe, grant_directory_access, make_non_inheritable,
-    spawn_in_appcontainer, AppContainerProfile, SandboxCapabilities,
+    create_inheritable_pipe, grant_directory_access, make_non_inheritable, spawn_in_appcontainer,
+    AppContainerProfile, SandboxCapabilities,
 };
 
 fn parse_args() -> Result<
@@ -290,14 +290,7 @@ fn main() {
         let mut buf = [0u8; 4096];
         loop {
             let mut read: u32 = 0;
-            let result = unsafe {
-                ReadFile(
-                    stdout_handle,
-                    Some(&mut buf),
-                    Some(&mut read),
-                    None,
-                )
-            };
+            let result = unsafe { ReadFile(stdout_handle, Some(&mut buf), Some(&mut read), None) };
             if result.is_err() || read == 0 {
                 break;
             }
@@ -318,14 +311,7 @@ fn main() {
         let mut buf = [0u8; 4096];
         loop {
             let mut read: u32 = 0;
-            let result = unsafe {
-                ReadFile(
-                    stderr_handle,
-                    Some(&mut buf),
-                    Some(&mut read),
-                    None,
-                )
-            };
+            let result = unsafe { ReadFile(stderr_handle, Some(&mut buf), Some(&mut read), None) };
             if result.is_err() || read == 0 {
                 break;
             }

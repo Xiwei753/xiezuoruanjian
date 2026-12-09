@@ -67,8 +67,20 @@ NON_REPO_FILENAMES_BY_DOC = {
     'crates/sujian-proof/tools/calibration/README.md': {'stats.json'},
     'packaging/correction/README.md': MODEL_ASSET_FILENAMES,
     'packaging/correction/THIRD_PARTY_MODEL_NOTICES.md': MODEL_ASSET_FILENAMES,
-    'core/writer_core/src/storage/README.md': {'app_groups.sync.json', 'references.json'},
-    'core/writer_core/src/sync/README.md': {'app_groups.sync.json', 'targets.sync.json', 'sync_runtime.json'},
+    # Runtime formats and paths that are generated in the user's data directory.
+    'core/writer_core/src/storage/README.md': {
+        'app_groups.sync.json', 'references.json', 'current_device.json', 'meta.json',
+    },
+    'core/writer_core/src/sync/README.md': {
+        'app_groups.sync.json', 'targets.sync.json', 'sync_runtime.json',
+        'root.json', 'references.json', 'agreements.local.json',
+    },
+    'core/writer_core/src/settings/README.md': {'current_device.json'},
+    'core/writer_core/src/starmap/README.md': {'references.json', 'meta.json'},
+    'core/writer_core/src/correction/README.md': {'correction.local.json'},
+    'core/writer_core/src/writing_stats/README.md': {'checkpoints.index.json'},
+    'apps/Linux_qt/src/agent_cli/README.md': {'agent-cli.json'},
+    'apps/Linux_qt/src/platform/README.md': {'linux_qt_desktop.json', 'windows_qt_desktop.json'},
 }
 
 # Legacy files that are only allowed in specific contexts (AGENTS.md or lines with

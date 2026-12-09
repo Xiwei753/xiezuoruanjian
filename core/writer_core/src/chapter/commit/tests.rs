@@ -6,9 +6,9 @@ use chrono::Utc;
 use super::super::Chapter;
 use super::super::ChapterProofProjection;
 use super::journal::{
-    chapter_transaction_dir, journal_root, mark_chapter_commit_draft_ack, md5_hex, pending_chapter_draft_acks,
-    read_current, recover_pending_chapter_commits, sha256_hex, write_manifest,
-    ChapterCommitManifest, ChapterCommitPhase,
+    chapter_transaction_dir, journal_root, mark_chapter_commit_draft_ack, md5_hex,
+    pending_chapter_draft_acks, read_current, recover_pending_chapter_commits, sha256_hex,
+    write_manifest, ChapterCommitManifest, ChapterCommitPhase,
 };
 use super::{
     commit_chapter_with_guard, write_editor_conflict_material, ChapterCommitOutcome,
@@ -311,7 +311,10 @@ fn editor_conflict_material_writes_three_way_material_without_publishing_body() 
     };
     let receipt = write_editor_conflict_material(&project_root, &request).unwrap();
     let dir = Path::new(&receipt.conflict_dir);
-    assert!(dir.join("base.md").exists(), "empty base must still be written");
+    assert!(
+        dir.join("base.md").exists(),
+        "empty base must still be written"
+    );
     assert_eq!(fs::read_to_string(dir.join("base.md")).unwrap(), "");
     assert_eq!(
         fs::read_to_string(dir.join("local.md")).unwrap(),
@@ -325,10 +328,9 @@ fn editor_conflict_material_writes_three_way_material_without_publishing_body() 
     assert_eq!(receipt.native_content_sha256, sha256_hex("原生实际正文"));
     assert!(receipt.conflict_dir.ends_with(&receipt.transaction_id));
 
-    let metadata: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(dir.join("editor-session.json")).unwrap(),
-    )
-    .unwrap();
+    let metadata: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("editor-session.json")).unwrap())
+            .unwrap();
     assert_eq!(metadata["kind"].as_str(), Some("editor-session"));
     assert_eq!(metadata["coreSessionId"].as_u64(), Some(11));
     assert_eq!(metadata["localSessionId"].as_u64(), Some(5));

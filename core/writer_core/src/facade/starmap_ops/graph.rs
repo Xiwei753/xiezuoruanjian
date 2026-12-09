@@ -40,8 +40,7 @@ fn first_free_embed_position(
                 .map(|embed| &embed.position)
                 .chain(graph.nodes.iter().map(|node| &node.position));
             if occupied_positions.all(|position| {
-                (position.x - candidate.x).abs() > 1.0
-                    || (position.y - candidate.y).abs() > 1.0
+                (position.x - candidate.x).abs() > 1.0 || (position.y - candidate.y).abs() > 1.0
             }) {
                 return candidate;
             }
@@ -105,7 +104,11 @@ impl super::super::WriterCore {
                 nodes += store.node_count();
                 edges += store.edge_count();
                 links += store.link_count();
-                pending.extend(store.all_embeds().map(|embed| embed.target_starmap_id.clone()));
+                pending.extend(
+                    store
+                        .all_embeds()
+                        .map(|embed| embed.target_starmap_id.clone()),
+                );
             } else {
                 let ((n, e, l), children) =
                     StarMapStore::new(&self.app_data_root, &id).read_cover_parts()?;
@@ -159,7 +162,9 @@ impl super::super::WriterCore {
         self.ensure_starmap_loaded(store)?;
         let graph = store.to_starmap_graph();
         let missing_definitions = if include_missing_definitions {
-            graph.nodes.iter()
+            graph
+                .nodes
+                .iter()
                 // Avoid an extra file check for every ordinary node. A literal
                 // title equal to its asset ID is still verified against Core.
                 .filter(|node| node.title == node.resolved_asset_id())
@@ -1283,7 +1288,12 @@ impl super::super::WriterCore {
             self.flush_starmap_store(host_starmap_id)?,
         );
         tx.mark_embed_added_with_changes(change_set.clone())?;
-        Ok((child_meta, created_embed, change_set, tx.tx_id().to_string()))
+        Ok((
+            child_meta,
+            created_embed,
+            change_set,
+            tx.tx_id().to_string(),
+        ))
     }
 
     /// 创建子图并暂存宿主 Embed。调用方负责提供恢复边界，并在提交前 flush 宿主。
@@ -1296,7 +1306,10 @@ impl super::super::WriterCore {
         title: &str,
         position: crate::starmap::types::StarMapPoint,
         on_child_created: impl FnOnce() -> Result<()>,
-    ) -> Result<(crate::starmap::StarMapMeta, crate::starmap::types::StarMapEmbed)> {
+    ) -> Result<(
+        crate::starmap::StarMapMeta,
+        crate::starmap::types::StarMapEmbed,
+    )> {
         let child_meta = crate::starmap::create_nested_starmap_with_asset_entry(
             &self.app_data_root,
             child_starmap_id,
@@ -1335,7 +1348,9 @@ impl super::super::WriterCore {
 
         host_changed_paths.into_iter().fold(
             crate::storage::workspace_git::WorkspaceChangeSet::new()
-                .add_upsert(PathBuf::from(format!("starmaps/{child_starmap_id}.meta.json")))
+                .add_upsert(PathBuf::from(format!(
+                    "starmaps/{child_starmap_id}.meta.json"
+                )))
                 .add_upsert(PathBuf::from("starmaps/index.json")),
             |changes, path| changes.add_upsert(path),
         )
@@ -1380,7 +1395,11 @@ impl super::super::WriterCore {
         kind: crate::starmap::types::StarMapEdgeKind,
         label: Option<String>,
         payload: Option<serde_json::Value>,
-        planned: (String, crate::starmap::types::reference::StarMapTargetPath, crate::starmap::types::reference::StarMapTargetPath),
+        planned: (
+            String,
+            crate::starmap::types::reference::StarMapTargetPath,
+            crate::starmap::types::reference::StarMapTargetPath,
+        ),
     ) -> Result<CreateCrossCanvasEdgeResult> {
         self.create_cross_canvas_edge_inner(from, to, kind, label, payload, Some(planned))
     }
@@ -1392,7 +1411,11 @@ impl super::super::WriterCore {
         kind: crate::starmap::types::StarMapEdgeKind,
         label: Option<String>,
         payload: Option<serde_json::Value>,
-        planned: Option<(String, crate::starmap::types::reference::StarMapTargetPath, crate::starmap::types::reference::StarMapTargetPath)>,
+        planned: Option<(
+            String,
+            crate::starmap::types::reference::StarMapTargetPath,
+            crate::starmap::types::reference::StarMapTargetPath,
+        )>,
     ) -> Result<CreateCrossCanvasEdgeResult> {
         let root_starmap_id = from.route.root_starmap_id.clone();
         let mut stores = self
@@ -1413,12 +1436,13 @@ impl super::super::WriterCore {
             Some(planned) => planned,
             None => {
                 let context = self.build_resolver_context(&stores);
-                crate::starmap::connections::plan_cross_canvas_edge(&context, &from, &to)
-                    .map_err(|e| {
+                crate::starmap::connections::plan_cross_canvas_edge(&context, &from, &to).map_err(
+                    |e| {
                         crate::error::Error::Other(format!(
                             "create_cross_canvas_edge: plan failed: {e:?}"
                         ))
-                    })?
+                    },
+                )?
             }
         };
 

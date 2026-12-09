@@ -1109,7 +1109,10 @@ pub fn move_chapter_to_volume_with_changes(
         // manifest 尚未完成，由同一 journal 继续重试；不能重算另一份事务，
         // 否则可能跳过存储层的快照冲突检查。
         if !scan.errors.is_empty()
-            || scan.transactions.iter().any(|tx| !tx.missing_files.is_empty())
+            || scan
+                .transactions
+                .iter()
+                .any(|tx| !tx.missing_files.is_empty())
         {
             return Err(error);
         }

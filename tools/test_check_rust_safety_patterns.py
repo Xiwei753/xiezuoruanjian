@@ -87,6 +87,24 @@ const RAW: &str = r#"#[allow(dead_code)] and AssertUnwindSafe"#;
             )
             self.assertEqual(MODULE.scan_repository(root), [])
 
+    def test_rustc_gated_module_does_not_report_production_only_rule(self) -> None:
+        source = """
+// Test-only helper in a separate module file.
+#![cfg(test)]
+fn fake_provider() { FIXTURE.lock().unwrap(); }
+unsafe impl Send for Fake {}
+"""
+        rules = self.rule_names(source)
+        self.assertNotIn("production-lock-unwrap", rules)
+        self.assertIn("unsafe-impl-send-sync", rules)
+
+    def test_outer_cfg_and_test_filename_do_not_gate_other_items(self) -> None:
+        source = """#[cfg(test)]
+struct Fixture;
+fn production() { SHARED.lock().unwrap(); }
+"""
+        self.assertIn("production-lock-unwrap", self.rule_names(source, "fixture_tests.rs"))
+
     def test_flags_dead_code_allow_even_with_comment(self) -> None:
         source = r'''
 #[allow(dead_code)] // qmetaobject macro field used by Qt meta-object system

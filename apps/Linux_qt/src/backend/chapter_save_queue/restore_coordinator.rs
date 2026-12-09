@@ -62,12 +62,13 @@ pub(super) fn materialize_candidate(
             counters.note(&chapter_id, "retry archived copy missing (marker cleared)");
             MaterializeOutcome::Consumed
         }
-        Ok(super::super::chapter_draft::RetryMaterialize::NoMarker) => {
-            MaterializeOutcome::Consumed
-        }
+        Ok(super::super::chapter_draft::RetryMaterialize::NoMarker) => MaterializeOutcome::Consumed,
         Err(error) => {
             counters.failed = counters.failed.saturating_add(1);
-            counters.note(&chapter_id, format!("retry materialize failed kept: {error}"));
+            counters.note(
+                &chapter_id,
+                format!("retry materialize failed kept: {error}"),
+            );
             MaterializeOutcome::Consumed
         }
     }

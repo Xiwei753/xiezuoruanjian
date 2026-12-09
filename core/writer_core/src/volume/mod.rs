@@ -235,12 +235,7 @@ pub fn delete_volume(project_root: &Path, volume_id: &str, app_data_root: &Path)
     let rel_volume_dir = normalize_rel_path(&volume_dir, project_root);
     let rel_trash_path = normalize_rel_path(&trash_path, app_data_root);
 
-    crate::trash::generate_tombstones(
-        &mut state,
-        &trash_path,
-        &rel_volume_dir,
-        &rel_trash_path,
-    )?;
+    crate::trash::generate_tombstones(&mut state, &trash_path, &rel_volume_dir, &rel_trash_path)?;
     crate::sync::SyncService::save_sync_state(project_root, &state)?;
     Ok(())
 }

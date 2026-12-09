@@ -280,6 +280,20 @@ def test_skill_installed_script_path_whitelisted():
     assert not found, "skill 安装的脚本路径不应被报告为断链"
 
 
+def test_runtime_file_allowance_is_scoped_and_does_not_hide_bad_links():
+    """Runtime names in prose are valid only in the owning docs, not as links."""
+    doc = 'core/writer_core/src/settings/README.md'
+    broken, _ = _run_check_in_tmpdir({doc: '设备信息落盘到 `device/current_device.json`。'})
+    assert broken == 0
+    broken, output = _run_check_in_tmpdir({
+        doc: '设备信息落盘到 `device/current_device.json`。[坏链接](current_device.json)',
+        'docs/another.md': '修改源文件 `current_device.json`。',
+    })
+    assert broken == 2, output
+    assert any(f'Broken link in {doc}' in line for line in output)
+    assert any('Broken filename reference in docs/another.md' in line for line in output)
+
+
 def main():
     tests = [
         test_is_legacy_context,
@@ -303,6 +317,7 @@ def main():
         test_vendor_sources_are_not_scanned,
         test_generated_model_filenames_are_only_allowed_as_prose_in_model_docs,
         test_skill_installed_script_path_whitelisted,
+        test_runtime_file_allowance_is_scoped_and_does_not_hide_bad_links,
     ]
 
     passed = 0

@@ -61,6 +61,7 @@ Item {
         return Math.max(lineHeight, Math.min(measured, lineHeight * maxLines))
     }
 
+    // Native graph text: layout probe must use the same Text metrics as node rendering.
     Text {
         id: probe
         visible: false

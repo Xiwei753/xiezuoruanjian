@@ -16,6 +16,7 @@
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::ptr;
@@ -305,25 +306,24 @@ fn create_event() -> Result<HANDLE, String> {
 /// `stop_event` 用于通知 relay 线程停止；`SetEvent(stop_event)` + `CancelIoEx`
 /// 可靠取消所有未完成的 I/O。
 struct RelayWorker {
-    pipe_handle: HANDLE,
-    stop_event: HANDLE,
+    pipe_handle: OwnedHandle,
+    stop_event: OwnedHandle,
     relay_thread: Option<JoinHandle<()>>,
     child: Child,
-    _pipe_security: PipeSecurity,
 }
 
 impl Drop for RelayWorker {
     fn drop(&mut self) {
-        unsafe { let _ = SetEvent(self.stop_event); }
+        let stop_event = HANDLE(self.stop_event.as_raw_handle());
+        let pipe_handle = HANDLE(self.pipe_handle.as_raw_handle());
+        // SAFETY: both handles are owned by this worker until the relay joins.
+        unsafe { let _ = SetEvent(stop_event); }
         let _ = self.child.kill();
         let _ = self.child.wait();
-        unsafe { let _ = CancelIoEx(self.pipe_handle, None); }
+        // SAFETY: the owned pipe handle remains valid during cancellation.
+        unsafe { let _ = CancelIoEx(pipe_handle, None); }
         if let Some(thread) = self.relay_thread.take() {
             let _ = thread.join();
-        }
-        unsafe {
-            let _ = CloseHandle(self.stop_event);
-            let _ = CloseHandle(self.pipe_handle);
         }
     }
 }
@@ -387,10 +387,13 @@ pub fn prepare_mcp_brokers(
         };
 
         if pipe_handle == INVALID_HANDLE_VALUE {
-            drop(security);
             // workers' Drop will clean up previously created resources
             return Err(format!("CreateNamedPipeW 失败: {}", pipe_path));
         }
+        // The security descriptor is only needed while CreateNamedPipeW assigns the ACL.
+        drop(security);
+        // SAFETY: CreateNamedPipeW returned a valid, uniquely owned Win32 handle.
+        let pipe_handle = unsafe { OwnedHandle::from_raw_handle(pipe_handle.0) };
 
         let mut broker_cmd = Command::new(&server.command);
         broker_cmd
@@ -403,8 +406,6 @@ pub fn prepare_mcp_brokers(
         let mut child = match broker_cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
-                drop(security);
-                unsafe { let _ = CloseHandle(pipe_handle); }
                 return Err(format!("无法启动作品 MCP broker（{}）：{e}", server.command));
             }
         };
@@ -415,16 +416,16 @@ pub fn prepare_mcp_brokers(
         let stop_event = match create_event() {
             Ok(h) => h,
             Err(e) => {
-                drop(security);
                 let _ = child.kill();
                 let _ = child.wait();
-                unsafe { let _ = CloseHandle(pipe_handle); }
                 return Err(e);
             }
         };
 
-        let pipe_handle_raw = pipe_handle.0 as usize;
-        let stop_event_raw = stop_event.0 as usize;
+        // SAFETY: create_event returned a valid, uniquely owned Win32 handle.
+        let stop_event = unsafe { OwnedHandle::from_raw_handle(stop_event.0) };
+        let pipe_handle_raw = pipe_handle.as_raw_handle() as usize;
+        let stop_event_raw = stop_event.as_raw_handle() as usize;
         let relay_thread = thread::spawn(move || {
             let pipe_handle = HANDLE(pipe_handle_raw as *mut _);
             let stop_event = HANDLE(stop_event_raw as *mut _);
@@ -436,7 +437,6 @@ pub fn prepare_mcp_brokers(
             stop_event,
             relay_thread: Some(relay_thread),
             child,
-            _pipe_security: security,
         });
 
         bridges.push(McpServerLaunch {

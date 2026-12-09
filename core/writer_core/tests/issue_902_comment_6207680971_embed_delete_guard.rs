@@ -405,8 +405,12 @@ fn deleting_last_embed_preserves_existing_root_identity_and_target_data() {
     assert!(before.contains(&independent));
     assert!(!before.contains(&child.starmap.starmap_id));
 
-    assert!(api.delete_starmap_embed(&host, &child.embed.instance_id).unwrap());
-    assert!(api.delete_starmap_embed(&host, &reference.instance_id).unwrap());
+    assert!(api
+        .delete_starmap_embed(&host, &child.embed.instance_id)
+        .unwrap());
+    assert!(api
+        .delete_starmap_embed(&host, &reference.instance_id)
+        .unwrap());
     let reopened = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
     assert_eq!(root_ids(&reopened), before);
     assert!(reopened.get_starmap(&independent).is_ok());
@@ -445,7 +449,10 @@ fn child_creation_and_whole_map_deletion_update_persisted_root_membership() {
         BTreeSet::from_iter(created.starmap_ids),
         BTreeSet::from([host.clone(), standalone.clone(), child_id.clone()])
     );
-    assert_eq!(BTreeSet::from_iter(created.root_starmap_ids), expected_roots);
+    assert_eq!(
+        BTreeSet::from_iter(created.root_starmap_ids),
+        expected_roots
+    );
     let reopened = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
     let roots: BTreeSet<_> = reopened
         .list_root_starmaps()

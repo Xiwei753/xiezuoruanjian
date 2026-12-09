@@ -161,7 +161,10 @@ fn bootstrap_workspace_recovers_pending_child_embed_into_real_history() {
     for rel in &expected_paths {
         let rel = rel.to_string_lossy().replace('\\', "/");
         assert_eq!(
-            mutations.iter().filter(|fact| fact["path"] == rel && fact["op"] == "upsert").count(),
+            mutations
+                .iter()
+                .filter(|fact| fact["path"] == rel && fact["op"] == "upsert")
+                .count(),
             1,
             "子嵌入应只记录一条 {rel} 的同步变更事实",
         );
@@ -210,7 +213,10 @@ fn bootstrap_workspace_recovers_pending_child_embed_into_real_history() {
 
     // change-set 中的真实文件路径真的进入 commit tree。
     let head_tree = repo.head().unwrap().peel_to_tree().unwrap();
-    for rel in expected_paths.iter().chain(std::iter::once(&library_entry_path)) {
+    for rel in expected_paths
+        .iter()
+        .chain(std::iter::once(&library_entry_path))
+    {
         assert!(
             head_tree.get_path(rel).is_ok(),
             "补记 commit tree 应包含 {}",

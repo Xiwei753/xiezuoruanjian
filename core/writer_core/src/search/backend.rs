@@ -554,7 +554,14 @@ impl SearchBackend {
         context: &SearchContext,
         authorization: &SearchAuthorization,
     ) -> SearchResultPage {
-        self.search_with_authorization(query, scope.into(), limit, cursor, context, Some(authorization))
+        self.search_with_authorization(
+            query,
+            scope.into(),
+            limit,
+            cursor,
+            context,
+            Some(authorization),
+        )
     }
 
     fn search_with_authorization(
@@ -745,7 +752,10 @@ impl SearchBackend {
         );
         self.scope_index.clear();
         for (id, entry) in &self.entries {
-            self.scope_index.entry(entry.scope).or_default().push(id.clone());
+            self.scope_index
+                .entry(entry.scope)
+                .or_default()
+                .push(id.clone());
         }
     }
 

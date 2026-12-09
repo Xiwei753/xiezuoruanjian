@@ -935,7 +935,7 @@ ScrollView {
         Behavior on opacity {
             NumberAnimation { duration: motion.hoverMs; easing.type: Easing.OutCubic }
         }
-        Text {
+        Label {
             anchors.fill: parent
             anchors.leftMargin: Kirigami.Units.gridUnit
             anchors.rightMargin: Kirigami.Units.gridUnit

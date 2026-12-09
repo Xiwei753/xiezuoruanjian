@@ -333,28 +333,6 @@ impl Drop for SyncDiagnosticPhase {
     }
 }
 
-/// 一次同步的显式运行模式。
-///
-/// `force_sync` 只表示"绕过周期间隔/防抖"（手动、启动、交接、前台、网络恢复），
-/// 不再表示"绕过本地/远端版本比对"。真正需要重建索引或重新核对全树的场景
-/// （迁移、基线缺失、用户显式要求修复）走 [`SyncRunMode::RebuildIndex`]。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SyncRunMode {
-    Incremental,
-    RebuildIndex,
-}
-
-impl SyncRunMode {
-    /// 平台触发名 `rebuild` / `full_scan` 表示显式重建；其余一律增量。
-    fn from_trigger(trigger: &str) -> Self {
-        if trigger.eq_ignore_ascii_case("rebuild") || trigger.eq_ignore_ascii_case("full_scan") {
-            Self::RebuildIndex
-        } else {
-            Self::Incremental
-        }
-    }
-}
-
 /// 一轮编排的实际产出。
 ///
 /// 只返回 `FullSyncResultDto` 会让"本轮到底推送了哪个提交"丢失在内部函数里，
@@ -369,18 +347,7 @@ struct RoundOutcome {
     publish_succeeded: bool,
 }
 
-fn add_fingerprint_field(hasher: &mut Sha256, key: &str, value: &[u8]) {
-    hasher.update((key.len() as u64).to_le_bytes());
-    hasher.update(key.as_bytes());
-    hasher.update((value.len() as u64).to_le_bytes());
-    hasher.update(value);
-}
-
-/// 本轮开始前各 target 的未确认 mutation 快照（path → op/hash/seq）。
-///
-/// 推送成功后只按这份快照确认确实随本轮提交发布的事实；同步期间新写入的
-/// 更大序号保留为下一轮 outbox。
-
+/// 同步退避检查点按 provider 配置标识远端。
 fn repository_identity(config: &crate::sync::SyncConfig) -> Option<String> {
     match serde_json::to_vec(&(&config.active_provider, &config.provider_config)) {
         Ok(identity) => Some(format!("{:x}", Sha256::digest(identity))),
@@ -396,11 +363,13 @@ fn repository_identity(config: &crate::sync::SyncConfig) -> Option<String> {
 /// 仅当配置指向官方 `github.com` HTTPS 仓库、且本轮尚未判定 Git 不可达时成立。
 /// 认证/权限/证书/non-fast-forward 不会走到 `RetryableNetwork`，因此不会被重试。
 fn full_sync_has_network_failure(result: &FullSyncResultDto) -> bool {
-    matches!(result.error_category.as_deref(), Some("network" | "remote_publish_network"))
-        || result
-            .targets
-            .iter()
-            .any(|target| target.result.error_category.as_deref() == Some("network"))
+    matches!(
+        result.error_category.as_deref(),
+        Some("network" | "remote_publish_network")
+    ) || result
+        .targets
+        .iter()
+        .any(|target| target.result.error_category.as_deref() == Some("network"))
 }
 
 /// 远端版本在规划后变化，旧 batch 已不能安全提交。
@@ -412,11 +381,10 @@ fn full_sync_has_precondition_failure(result: &FullSyncResultDto) -> bool {
     matches!(
         result.error_category.as_deref(),
         Some("precondition_failed" | "remote_precondition_failed")
-    )
-        || result
-            .targets
-            .iter()
-            .any(|target| target.result.error_category.as_deref() == Some("precondition_failed"))
+    ) || result
+        .targets
+        .iter()
+        .any(|target| target.result.error_category.as_deref() == Some("precondition_failed"))
 }
 
 fn should_retry_full_sync_via_github_api(config: &crate::sync::SyncConfig) -> bool {
@@ -439,16 +407,24 @@ fn remote_publish_category(error: &crate::sync::provider::ProviderError) -> &'st
         ProviderError::Network { .. } => "remote_publish_network",
         ProviderError::PreconditionFailed { .. } => "remote_precondition_failed",
         ProviderError::RateLimited { .. } => "remote_rate_limited",
-        ProviderError::AuthFailed { .. } | ProviderError::PermissionDenied { .. } => "remote_auth_failed",
+        ProviderError::AuthFailed { .. } | ProviderError::PermissionDenied { .. } => {
+            "remote_auth_failed"
+        }
         _ => "remote_publish_failed",
     }
 }
 
 fn carry_committed_sync_changes(previous: FullSyncResultDto, next: &mut FullSyncResultDto) {
     next.local_content_changed |= previous.local_content_changed;
-    next.total_downloaded = next.total_downloaded.saturating_add(previous.total_downloaded);
-    next.total_overwritten = next.total_overwritten.saturating_add(previous.total_overwritten);
-    next.total_local_deletes = next.total_local_deletes.saturating_add(previous.total_local_deletes);
+    next.total_downloaded = next
+        .total_downloaded
+        .saturating_add(previous.total_downloaded);
+    next.total_overwritten = next
+        .total_overwritten
+        .saturating_add(previous.total_overwritten);
+    next.total_local_deletes = next
+        .total_local_deletes
+        .saturating_add(previous.total_local_deletes);
     let mut changes = previous.chapter_changes;
     for receipt in std::mem::take(&mut next.chapter_changes) {
         if let Some(first) = changes.iter_mut().find(|first| {
@@ -808,9 +784,7 @@ impl WriterCoreApi {
             {
                 let core = self.core_write();
                 if let Err(error) = Self::coordinate_stores_after_commit(&core, &committed) {
-                    log::warn!(
-                        "[sync] store coordination after commit recovery failed: {error}"
-                    );
+                    log::warn!("[sync] store coordination after commit recovery failed: {error}");
                 }
                 // 恢复发布同样可能留下 journal 证明投影；按回执所属 project
                 // root 结算，避免启动恢复后统计一直停在 pending。
@@ -827,8 +801,7 @@ impl WriterCoreApi {
                     }
                 }
                 for project_root in project_roots {
-                    if let Err(error) =
-                        core.retry_pending_chapter_proof_projections(&project_root)
+                    if let Err(error) = core.retry_pending_chapter_proof_projections(&project_root)
                     {
                         log::warn!(
                             "[sync] pending chapter proof retry after recovery failed for {}: {error}",
@@ -1089,15 +1062,14 @@ impl WriterCoreApi {
         // Issue #1066：同步前置不再做全工作区恢复扫描。对象事实只由本轮
         // 固定远端 HEAD + 持久对象索引比较得到；正文 journal 的投影由正文层
         // 自己的恢复入口负责。
-        // 平台触发原因只决定"是否绕过周期间隔"（force_sync），以及是否走显式
-        // 重建；它不再影响本地/远端版本比对，也不影响冲突裁决。
+        // trigger 只记录调用来源；force_sync 单独控制自动重试间隔。
+        // 所有触发来源都进入同一套对象比较。
         let trigger_label = progress_sink
             .as_ref()
             .and_then(SyncProgressSink::trigger)
             .or(trigger_override.as_deref())
             .unwrap_or(if force_sync { "manual" } else { "auto" })
             .to_string();
-        let run_mode = SyncRunMode::from_trigger(&trigger_label);
         record_sync_diagnostic("sync.run.start", "sync.run", {
             let mut fields = sync_diagnostic_fields(&operation_id, "prepare", None);
             fields.insert(
@@ -1106,24 +1078,17 @@ impl WriterCoreApi {
             );
             fields.insert(
                 "run_mode".to_string(),
-                serde_json::Value::String(
-                    match run_mode {
-                        SyncRunMode::Incremental => "incremental",
-                        SyncRunMode::RebuildIndex => "rebuild",
-                    }
-                    .to_string(),
-                ),
+                serde_json::Value::String("incremental".to_string()),
             );
             fields
         });
         // Resolve the legacy override only when no paired profile was supplied.
         // An explicitly empty profile stays empty, including on every retry.
-        let secrets = run_secrets
-            .unwrap_or_else(|| self.secrets_override_snapshot().unwrap_or_default());
+        let secrets =
+            run_secrets.unwrap_or_else(|| self.secrets_override_snapshot().unwrap_or_default());
         let mut result = self.perform_full_sync_once(
             (config.clone(), &secrets),
             force_sync,
-            run_mode,
             cancellation_token.clone(),
             progress_sink.clone(),
             target_progress,
@@ -1154,7 +1119,6 @@ impl WriterCoreApi {
                 let next = self.perform_full_sync_once(
                     (config.clone(), &secrets),
                     true, // 同一轮的重规划，不受上一次尝试刚写下的退避限制。
-                    run_mode,
                     cancellation_token.clone(),
                     progress_sink.clone(),
                     target_progress,
@@ -1182,7 +1146,6 @@ impl WriterCoreApi {
                 let next = self.perform_full_sync_once(
                     (config.clone(), &secrets),
                     true,
-                    run_mode,
                     cancellation_token.clone(),
                     progress_sink.clone(),
                     target_progress,
@@ -1200,14 +1163,7 @@ impl WriterCoreApi {
             .is_some_and(SyncCancellationToken::is_cancelled);
         fields.insert(
             "trigger".to_string(),
-            serde_json::Value::String(
-                progress_sink
-                    .as_ref()
-                    .and_then(SyncProgressSink::trigger)
-                    .or(trigger_override.as_deref())
-                    .unwrap_or(if force_sync { "manual" } else { "auto" })
-                    .to_string(),
-            ),
+            serde_json::Value::String(trigger_label),
         );
         fields.insert(
             "duration_ms".to_string(),
@@ -1343,15 +1299,16 @@ impl WriterCoreApi {
         match crate::sync::app_data_group_catalog::discover_local_app_data_groups(&app_data_root) {
             Ok(groups) => {
                 for group in groups {
-                    let confirmed = match crate::sync::SyncService::load_sync_state_read_only_for_group(
-                        &app_data_root,
-                        &group,
-                        None,
-                    ) {
-                        Ok(state) => state.confirmed_mutation_seq,
-                        // 状态读不到时保守地按"有变更"处理。
-                        Err(_) => return true,
-                    };
+                    let confirmed =
+                        match crate::sync::SyncService::load_sync_state_read_only_for_group(
+                            &app_data_root,
+                            &group,
+                            None,
+                        ) {
+                            Ok(state) => state.confirmed_mutation_seq,
+                            // 状态读不到时保守地按"有变更"处理。
+                            Err(_) => return true,
+                        };
                     let pending = crate::sync::local_mutations::pending_records_in(
                         &ledger,
                         &confirmed,
@@ -1387,29 +1344,11 @@ impl WriterCoreApi {
         }
     }
 
-    /// 收口一次“无变化”快路径。
-    ///
-    /// 只有本轮恢复 settled（业务 obligation 全部结算）时，
-    /// 聚合结果才允许停在 `NoChanges`/`Success`；否则由 finalize 升级为带
-    /// 事务/路径身份的 `RecoverableError`。targets 在 finalize 后清空，保持
-    /// 平台对 checkpoint no-op 的既有识别方式。
-    fn finalize_fast_path_no_change(
-        &self,
-        no_change_targets: Vec<crate::sync::types::TargetSyncResult>,
-    ) -> FullSyncResultDto {
-        let mut result = self
-            .core_write()
-            .finalize_full_sync(no_change_targets, None, false, &[]);
-        result.targets.clear();
-        result.into()
-    }
-
     #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
     fn perform_full_sync_once(
         &self,
         (config, secrets): (SyncConfigDto, &crate::sync::SyncSecrets),
         force_sync: bool,
-        run_mode: SyncRunMode,
         cancellation_token: Option<SyncCancellationToken>,
         progress_sink: Option<SyncProgressSink>,
         target_progress: Option<&crate::sync::full_sync::SyncProgressCallback>,
@@ -1662,7 +1601,8 @@ impl WriterCoreApi {
             provider.as_ref(),
         );
         let remote_project_ids =
-            match crate::sync::full_sync::discovery::discover_remote_project_ids(provider.as_ref()) {
+            match crate::sync::full_sync::discovery::discover_remote_project_ids(provider.as_ref())
+            {
                 Ok(ids) => ids,
                 Err(e) => {
                     remote_projects_phase.finish_with_provider("error", provider.as_ref());
@@ -1775,23 +1715,22 @@ impl WriterCoreApi {
         );
         // staging 只是本轮下载与裁决的临时目录：不再按对象裁剪 seed，
         // 也不再复制 live 快照（Issue #1066）。
-        let mut staging_runs =
-            match crate::sync::staging::prepare_staging_runs(&mut plan) {
-                Ok(runs) => runs,
-                Err(err) => {
-                    staging_phase.finish_with_provider("error", provider.as_ref());
-                    let status = crate::sync::full_sync::error_to_persist_status(&err);
-                    let error_category = core_sync_category(&err);
-                    let _ = self.record_full_sync_preflight_failure_typed(
-                        sync_status_to_wire(&status),
-                        "staging_seed".to_string(),
-                        error_category,
-                        "staging_seed".to_string(),
-                        err.to_string(),
-                    );
-                    return Err(err.into());
-                }
-            };
+        let staging_runs = match crate::sync::staging::prepare_staging_runs(&mut plan) {
+            Ok(runs) => runs,
+            Err(err) => {
+                staging_phase.finish_with_provider("error", provider.as_ref());
+                let status = crate::sync::full_sync::error_to_persist_status(&err);
+                let error_category = core_sync_category(&err);
+                let _ = self.record_full_sync_preflight_failure_typed(
+                    sync_status_to_wire(&status),
+                    "staging_seed".to_string(),
+                    error_category,
+                    "staging_seed".to_string(),
+                    err.to_string(),
+                );
+                return Err(err.into());
+            }
+        };
         staging_phase.finish_with_provider("success", provider.as_ref());
 
         // Issue #729：prepare_staging_runs 返回后检查取消令牌。
@@ -1891,7 +1830,6 @@ impl WriterCoreApi {
     /// 生产路径由 [`Self::perform_full_sync`] 在 Prepare / Seed 之后调用；
     /// 集成测试用 `MemoryProvider` + 手工 `FullSyncPlan` + `prepare_staging_runs`
     /// 驱动同一条编排。
-    #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
     #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
     fn perform_full_sync_with_provider_for_run(
         &self,
@@ -2177,21 +2115,22 @@ impl WriterCoreApi {
             // 批次；任何一步失败都只丢弃自己的局部批次。
             if !commit_failed {
                 if let Some(run) = staging_runs.get(target_index) {
-                    if target_batch.manifest.is_some() {
-                        let prefix =
-                            planned.target.remote_prefix.trim_end_matches('/').to_string();
+                    if let Some(manifest) = target_batch.manifest.as_ref() {
+                        let prefix = planned
+                            .target
+                            .remote_prefix
+                            .trim_end_matches('/')
+                            .to_string();
                         let manifest_rel = planned
                             .target
                             .app_group
                             .as_ref()
                             .map(crate::sync::types::AppDataGroup::local_manifest_path)
                             .unwrap_or_else(|| crate::sync::lww::SYNC_MANIFEST_PATH.to_string());
-                        let target_round =
-                            crate::sync::provider::round::RoundProvider::new(
-                                provider,
-                                remote_revision
-                                    .map(crate::sync::provider::model::RemoteVersion::new),
-                            );
+                        let target_round = crate::sync::provider::round::RoundProvider::new(
+                            provider,
+                            remote_revision.map(crate::sync::provider::model::RemoteVersion::new),
+                        );
                         let mut mapped = Vec::new();
                         for decision in &target_decisions {
                             let remote_path = match planned.project_id.as_deref() {
@@ -2212,10 +2151,8 @@ impl WriterCoreApi {
                             None
                         };
                         if delta_error.is_none() {
-                            match crate::sync::provider::SyncProvider::list(
-                                &target_round,
-                                &prefix,
-                            ) {
+                            match crate::sync::provider::SyncProvider::list(&target_round, &prefix)
+                            {
                                 Ok(entries) => {
                                     let remote_tree_files: std::collections::HashMap<
                                         String,
@@ -2224,16 +2161,14 @@ impl WriterCoreApi {
                                         .into_iter()
                                         .map(|entry| (entry.path, entry.version.0))
                                         .collect();
-                                    if let Err(error) =
-                                        crate::sync::lww::publish_remote_manifest(
-                                            &target_round,
-                                            &prefix,
-                                            run.target_live_root(),
-                                            &manifest_rel,
-                                            &remote_tree_files,
-                                            cancellation_token.as_ref(),
-                                        )
-                                    {
+                                    if let Err(error) = crate::sync::lww::publish_remote_manifest(
+                                        &target_round,
+                                        &prefix,
+                                        run.target_live_root(),
+                                        &manifest_rel,
+                                        &remote_tree_files,
+                                        cancellation_token.as_ref(),
+                                    ) {
                                         delta_error = Some(format!(
                                             "stage object index for {prefix} failed: {error}"
                                         ));
@@ -2261,10 +2196,7 @@ impl WriterCoreApi {
                                     &target_round,
                                     provider,
                                     &planned.target,
-                                    target_batch
-                                        .manifest
-                                        .as_ref()
-                                        .expect("target batch manifest checked"),
+                                    manifest,
                                     &legacy_sources,
                                 )
                             {
@@ -2724,9 +2656,7 @@ impl WriterCoreApi {
             );
         }
         match staging_runs.get(target_index) {
-            Some(run) => {
-                self.commit_target_after_transfer(run, target_sync_result, operation_id)
-            }
+            Some(run) => self.commit_target_after_transfer(run, target_sync_result, operation_id),
             None => (
                 target_sync_result.clone(),
                 Vec::new(),
@@ -2845,8 +2775,7 @@ impl WriterCoreApi {
                     project_roots.insert(project_root);
                 }
                 for project_root in project_roots {
-                    if let Err(error) =
-                        core.retry_pending_chapter_proof_projections(&project_root)
+                    if let Err(error) = core.retry_pending_chapter_proof_projections(&project_root)
                     {
                         log::warn!(
                             "pending chapter proof retry failed for {}: {error}",
@@ -2877,10 +2806,9 @@ impl WriterCoreApi {
             ) {
                 Ok(decisions) => decisions,
                 Err(error) => {
-                    target_with_conflicts.result.status =
-                        crate::sync::SyncStatus::RecoverableError(format!(
-                            "publish_decisions_failed: {error}"
-                        ));
+                    target_with_conflicts.result.status = crate::sync::SyncStatus::RecoverableError(
+                        format!("publish_decisions_failed: {error}"),
+                    );
                     target_with_conflicts.result.error =
                         Some(format!("publish decisions could not be frozen: {error}"));
                     return (
@@ -2931,23 +2859,27 @@ impl WriterCoreApi {
         core: &crate::facade::WriterCore,
         committed_paths: &[crate::sync::commit_helpers::CommittedPath],
     ) -> crate::error::Result<()> {
-        if committed_paths.iter().any(|item| item.path.starts_with("stats/events")) {
+        if committed_paths
+            .iter()
+            .any(|item| item.path.starts_with("stats/events"))
+        {
             crate::writing_stats::store::invalidate_proof_generation(&core.app_data_root);
         }
         let changed_starmap_ids = starmap_ids_for_committed_paths(
             core,
             committed_paths.iter().map(|path| path.path.as_path()),
         )?;
-        let mut shared_instances: std::collections::HashMap<String, Vec<(std::path::PathBuf, bool)>> =
-            std::collections::HashMap::new();
+        let mut shared_instances: std::collections::HashMap<
+            String,
+            Vec<(std::path::PathBuf, bool)>,
+        > = std::collections::HashMap::new();
         for path in committed_paths {
             if let Some(StarmapCommittedPath::SharedNode(asset_id)) =
                 classify_starmap_committed_path(&path.path)
             {
-                for instance in crate::starmap::library::instances_for_asset(
-                    &core.app_data_root,
-                    &asset_id,
-                )? {
+                for instance in
+                    crate::starmap::library::instances_for_asset(&core.app_data_root, &asset_id)?
+                {
                     shared_instances
                         .entry(instance.starmap_id.clone())
                         .or_default()
@@ -2965,7 +2897,12 @@ impl WriterCoreApi {
             let prefix = format!("starmaps/{starmap_id}/");
             let mut paths: Vec<(std::path::PathBuf, bool)> = committed_paths
                 .iter()
-                .filter(|path| path.path.to_string_lossy().replace('\\', "/").starts_with(&prefix))
+                .filter(|path| {
+                    path.path
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                        .starts_with(&prefix)
+                })
                 .map(|path| (path.path.clone(), path.deleted))
                 .collect();
             if let Some(extra) = shared_instances.get(starmap_id) {
@@ -3163,7 +3100,9 @@ impl WriterCoreApi {
         let root = self.conflict_lock_root("project", Some(project_id))?;
         crate::sync::state_lock::with_sync_state_lock(&root, || {
             let stale = || WriterError::SyncConflict("merge preview is no longer current".into());
-            let conflicts = self.core_read().list_sync_conflicts("project", Some(project_id))?;
+            let conflicts = self
+                .core_read()
+                .list_sync_conflicts("project", Some(project_id))?;
             let conflict = conflicts
                 .iter()
                 .find(|entry| entry.local_path == path)
@@ -3175,19 +3114,30 @@ impl WriterCoreApi {
                     WriterError::ChapterNotFound => stale(),
                     other => other,
                 })?;
-            if expected_token != chapter_conflict_merge_token(&conflict.revision_token(), &version) {
+            if expected_token != chapter_conflict_merge_token(&conflict.revision_token(), &version)
+            {
                 return Err(stale());
             }
             if content.is_empty() {
                 self.clear_chapter_content_versioned(
-                    project_id, &volume_id, &chapter_id, Some(version), None,
+                    project_id,
+                    &volume_id,
+                    &chapter_id,
+                    Some(version),
+                    None,
                 )?;
             } else {
                 self.save_chapter_content_versioned(
-                    project_id, &volume_id, &chapter_id, content, Some(version), None,
+                    project_id,
+                    &volume_id,
+                    &chapter_id,
+                    content,
+                    Some(version),
+                    None,
                 )?;
             }
-            self.core_write().resolve_conflict_mark_merged("project", Some(project_id), path)?;
+            self.core_write()
+                .resolve_conflict_mark_merged("project", Some(project_id), path)?;
             Ok(true)
         })
     }
@@ -3206,8 +3156,8 @@ impl WriterCoreApi {
     ) -> ApiResult<SyncConflictPreviewDto> {
         if target_kind.starts_with("peer_") {
             let peer_path = self.peer_conflict_path(target_kind, project_id, path)?;
-            let preview = crate::sync::peer::preview(
-                &self.app_data_root, &self.projects_root, &peer_path)?;
+            let preview =
+                crate::sync::peer::preview(&self.app_data_root, &self.projects_root, &peer_path)?;
             return Ok(SyncConflictPreviewDto {
                 path: preview.path,
                 kind: sync_conflict_kind_to_wire(&preview.kind),
@@ -3219,31 +3169,33 @@ impl WriterCoreApi {
                 remote_deleted: preview.remote_deleted,
             });
         }
-        let (preview, merge_token) =
-            if let Some((project_id, (volume_id, chapter_id))) = project_id
-                .filter(|_| target_kind == "project")
-                .and_then(|id| sync_merge_chapter_parts(id, path).map(|parts| (id, parts)))
-            {
-                use crate::api::error::WriterError;
-                let _workspace_lock =
-                    crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
-                        .map_err(WriterError::from)?;
-                // 先由章节入口恢复可能未发布完的正文，再读取预览。
-                let version = match self.read_chapter_version(project_id, &volume_id, &chapter_id) {
-                    Ok(version) => Some(version),
-                    Err(WriterError::ChapterNotFound) => None,
-                    Err(other) => return Err(other),
-                };
-                let preview = self.core_read().load_sync_conflict_preview(
-                    target_kind, Some(project_id), path,
-                )?;
-                let merge_token = version
-                    .filter(|_| !preview.remote_deleted)
-                    .map(|version| chapter_conflict_merge_token(&preview.conflict_revision, &version));
-                (preview, merge_token)
-            } else {
-                (self.core_read().load_sync_conflict_preview(target_kind, project_id, path)?, None)
+        let (preview, merge_token) = if let Some((project_id, (volume_id, chapter_id))) = project_id
+            .filter(|_| target_kind == "project")
+            .and_then(|id| sync_merge_chapter_parts(id, path).map(|parts| (id, parts)))
+        {
+            use crate::api::error::WriterError;
+            let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)
+                .map_err(WriterError::from)?;
+            // 先由章节入口恢复可能未发布完的正文，再读取预览。
+            let version = match self.read_chapter_version(project_id, &volume_id, &chapter_id) {
+                Ok(version) => Some(version),
+                Err(WriterError::ChapterNotFound) => None,
+                Err(other) => return Err(other),
             };
+            let preview =
+                self.core_read()
+                    .load_sync_conflict_preview(target_kind, Some(project_id), path)?;
+            let merge_token = version
+                .filter(|_| !preview.remote_deleted)
+                .map(|version| chapter_conflict_merge_token(&preview.conflict_revision, &version));
+            (preview, merge_token)
+        } else {
+            (
+                self.core_read()
+                    .load_sync_conflict_preview(target_kind, project_id, path)?,
+                None,
+            )
+        };
         Ok(SyncConflictPreviewDto {
             path: preview.path,
             kind: sync_conflict_kind_to_wire(&preview.kind),
@@ -3285,11 +3237,23 @@ impl WriterCoreApi {
                 if let Some(path) = conflict.path.strip_prefix("app/") {
                     ("peer_app", String::new(), String::new(), path.to_string())
                 } else if let Some(rest) = conflict.path.strip_prefix("projects/") {
-                    let Some((project_id, path)) = rest.split_once('/') else { continue };
-                    let title = projects.iter().find(|p| p.id == project_id)
-                        .map(|p| p.title.clone()).unwrap_or_default();
-                    ("peer_project", project_id.to_string(), title, path.to_string())
-                } else { continue };
+                    let Some((project_id, path)) = rest.split_once('/') else {
+                        continue;
+                    };
+                    let title = projects
+                        .iter()
+                        .find(|p| p.id == project_id)
+                        .map(|p| p.title.clone())
+                        .unwrap_or_default();
+                    (
+                        "peer_project",
+                        project_id.to_string(),
+                        title,
+                        path.to_string(),
+                    )
+                } else {
+                    continue;
+                };
             entries.push(AllSyncConflictEntryDto {
                 conflict_revision: conflict.revision_token(),
                 project_id,
@@ -3363,10 +3327,17 @@ impl WriterCoreApi {
     ) -> ApiResult<String> {
         let full = match target_kind {
             "peer_app" => format!("app/{path}"),
-            "peer_project" => format!("projects/{}/{path}", project_id.ok_or_else(||
-                crate::api::error::WriterError::Other("peer project id required".into()))?),
-            _ => return Err(crate::api::error::WriterError::Other(
-                "unknown Peer conflict target".into())),
+            "peer_project" => format!(
+                "projects/{}/{path}",
+                project_id.ok_or_else(|| crate::api::error::WriterError::Other(
+                    "peer project id required".into()
+                ))?
+            ),
+            _ => {
+                return Err(crate::api::error::WriterError::Other(
+                    "unknown Peer conflict target".into(),
+                ))
+            }
         };
         crate::sync::peer::target_for_path(&self.app_data_root, &self.projects_root, &full)?;
         Ok(full)
@@ -3382,12 +3353,20 @@ impl WriterCoreApi {
         self.migrate_legacy_peer_conflicts()?;
         let full = self.peer_conflict_path(target_kind, project_id, path)?;
         let workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        let applied = crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, ||
+        let applied = crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, || {
             crate::sync::peer::resolve(
-                &self.app_data_root, &self.projects_root, &full, decision, &workspace_lock))?;
+                &self.app_data_root,
+                &self.projects_root,
+                &full,
+                decision,
+                &workspace_lock,
+            )
+        })?;
         if applied {
-            self.record_workspace_paths_history(&[std::path::PathBuf::from(&full)],
-                "peer_conflict_take_remote");
+            self.record_workspace_paths_history(
+                &[std::path::PathBuf::from(&full)],
+                "peer_conflict_take_remote",
+            );
             self.refresh_peer_commit_caches(&full)?;
         }
         Ok(applied)
@@ -3399,12 +3378,19 @@ impl WriterCoreApi {
         request: &crate::sync::peer::PeerCommitRequest,
     ) -> ApiResult<crate::sync::peer::PeerCommitOutcome> {
         let workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        let outcome = crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, ||
-            crate::sync::peer::commit_object(&self.app_data_root, &self.projects_root,
-                request, &workspace_lock))?;
+        let outcome = crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, || {
+            crate::sync::peer::commit_object(
+                &self.app_data_root,
+                &self.projects_root,
+                request,
+                &workspace_lock,
+            )
+        })?;
         if outcome.applied {
-            self.record_workspace_paths_history(&[std::path::PathBuf::from(&request.path)],
-                "peer_commit_object");
+            self.record_workspace_paths_history(
+                &[std::path::PathBuf::from(&request.path)],
+                "peer_commit_object",
+            );
             self.refresh_peer_commit_caches(&request.path)?;
         }
         Ok(outcome)
@@ -3429,9 +3415,9 @@ impl WriterCoreApi {
 
     fn migrate_legacy_peer_conflicts(&self) -> ApiResult<()> {
         let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, ||
-            crate::sync::peer::migrate_legacy_conflicts(
-                &self.app_data_root, &self.projects_root))?;
+        crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, || {
+            crate::sync::peer::migrate_legacy_conflicts(&self.app_data_root, &self.projects_root)
+        })?;
         Ok(())
     }
 
@@ -3441,9 +3427,9 @@ impl WriterCoreApi {
         request: &crate::sync::peer::PeerAgreementRequest,
     ) -> ApiResult<()> {
         let _workspace_lock = crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
-        crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, ||
-            crate::sync::peer::confirm_agreement(
-                &self.app_data_root, &self.projects_root, request))?;
+        crate::sync::state_lock::with_sync_state_lock(&self.app_data_root, || {
+            crate::sync::peer::confirm_agreement(&self.app_data_root, &self.projects_root, request)
+        })?;
         Ok(())
     }
 
@@ -3491,7 +3477,8 @@ fn sync_merge_chapter_parts(project_id: &str, path: &str) -> Option<(String, Str
     use crate::sync::path::ValidatedSyncPath;
     let project = ValidatedSyncPath::new(project_id).ok()?;
     let validated_path = ValidatedSyncPath::new(path).ok()?;
-    if project.as_str() != project_id || project_id.contains('/') || validated_path.as_str() != path {
+    if project.as_str() != project_id || project_id.contains('/') || validated_path.as_str() != path
+    {
         return None;
     }
     crate::sync::SyncService::chapter_sync_path_parts(path)
@@ -3584,490 +3571,8 @@ fn starmap_ids_for_committed_paths<'a>(
 }
 
 #[cfg(test)]
-mod tests {
-    #[cfg(feature = "github-api")]
-    use super::*;
-    #[cfg(feature = "github-api")]
-    use tempfile::tempdir;
-
-    #[test]
-    fn publish_timeout_uses_network_retry_but_permissions_do_not() {
-        use super::*;
-        use crate::sync::provider::ProviderError;
-        let mut result = WriterCoreApi::full_sync_noop_result();
-        result.error_category = Some(remote_publish_category(&ProviderError::Network {
-            reason: "fixture upload timeout".into(),
-        }).into());
-        assert!(full_sync_has_network_failure(&result));
-        assert!(!full_sync_has_precondition_failure(&result));
-        result.error_category = Some(remote_publish_category(&ProviderError::PermissionDenied {
-            reason: "fixture denied".into(),
-        }).into());
-        assert!(!full_sync_has_network_failure(&result));
-        result.error_category = Some(remote_publish_category(&ProviderError::PreconditionFailed {
-            path: "fixture".into(),
-            reason: "branch moved".into(),
-        }).into());
-        assert!(full_sync_has_precondition_failure(&result));
-        assert!(!full_sync_has_network_failure(&result));
-    }
-
-    #[test]
-    fn backed_off_autosync_does_not_construct_provider_or_report_success() {
-        use super::*;
-        use crate::sync::{full_sync_state::FullSyncCheckpoint, SyncConfig};
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let api = WriterCoreApi::new(root, &root.join("projects"));
-        let config = SyncConfig {
-            enabled: true,
-            active_provider: "git_https".into(),
-            provider_config: None,
-            auto_sync: true,
-            sync_interval_seconds: 60,
-            has_network_permission: true,
-            has_network_state_permission: true,
-        };
-        // No provider: entering provider creation would fail, rather than return a backoff.
-        let checkpoint: FullSyncCheckpoint = serde_json::from_value(serde_json::json!({
-            "repository_identity": repository_identity(&config).unwrap(),
-            "remote_revision": "fixture-head",
-            "next_retry_at": chrono::Utc::now().timestamp() + 600,
-            "consecutive_failures": 1,
-        })).unwrap();
-        checkpoint.save(root).unwrap();
-        let result = api.perform_full_sync(config.into(), false, None, None, None).unwrap();
-        assert_eq!(result.overall_status, "recoverable_error");
-        assert_eq!(result.error_category.as_deref(), Some("retry_backoff"));
-        assert_eq!(result.message_key.as_deref(), Some("sync.result.retry_backoff"));
-        assert_eq!(FullSyncCheckpoint::load(root).unwrap().unwrap().next_retry_at, checkpoint.next_retry_at);
-    }
-
-    #[test]
-    fn global_push_failure_is_persisted_without_becoming_a_failed_data_group() {
-        use super::WriterCoreApi;
-        use crate::sync::{SyncResult, SyncStatus, TargetSyncResult};
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        let api = WriterCoreApi::new(root, &root.join("projects"));
-        let core = api.core_write();
-        let target = || TargetSyncResult {
-            target_kind: "app".into(),
-            project_id: None,
-            remote_prefix: "app".into(),
-            group_id: Some("global".into()),
-            failure_path: None,
-            failure_phase: None,
-            result: SyncResult::success(),
-        };
-        core.finalize_full_sync(vec![target()], None, true, &[]);
-        let previous = core.load_full_sync_state().unwrap().unwrap().last_success_time;
-        assert!(previous.is_some());
-        let result = core.finalize_full_sync(vec![target()], Some(crate::facade::RoundPhaseFailure {
-            phase: "remote_publish",
-            category: "remote_publish_network".into(),
-            message: "fixture upload timed out".into(),
-            message_key: Some("sync.result.network_failed".into()),
-        }), false, &[]);
-        let report = core.load_latest_full_sync_report().unwrap().unwrap();
-        assert!(matches!(result.overall_status, SyncStatus::RecoverableError(_)));
-        assert_eq!((report.completed_groups, report.failed_groups, report.pending_groups), (1, 0, 0));
-        assert_eq!(report.failures.len(), 1);
-        assert_eq!(report.failures[0].target_kind, "global");
-        assert_eq!(report.failures[0].phase, "remote_publish");
-        assert_eq!(report.failures[0].error_category, "remote_publish_network");
-        assert_eq!(core.load_full_sync_state().unwrap().unwrap().last_success_time, previous);
-    }
-
-    #[test]
-    fn replanning_keeps_the_local_changes_of_the_failed_publish_attempt() {
-        use super::*;
-        let mut first = WriterCoreApi::full_sync_noop_result();
-        first.local_content_changed = true;
-        first.total_downloaded = 1;
-        first.chapter_changes.push(ChapterChangeReceiptDto {
-            project_id: "fixture-project".into(),
-            volume_id: "fixture-volume".into(),
-            chapter_id: "fixture-chapter".into(),
-            before: None,
-            after: None,
-            content_changed: true,
-            deleted: true,
-            operation_id: "fixture-sync".into(),
-        });
-        let result = finish_replanned_sync(Ok(first.clone()), Ok(WriterCoreApi::full_sync_noop_result())).unwrap();
-        assert!(result.local_content_changed);
-        assert_eq!(result.total_downloaded, 1);
-        assert_eq!(result.chapter_changes, first.chapter_changes);
-        let result = finish_replanned_sync(Ok(first.clone()), Err(crate::api::error::WriterError::PreconditionFailed("fixture".into()))).unwrap();
-        assert_eq!(result.chapter_changes, first.chapter_changes);
-    }
-
-    #[test]
-    fn partial_sync_indexes_committed_star_map_definition() {
-        use super::WriterCoreApi;
-        use crate::starmap::types::{StarMapNodeDefinition, StarMapNodeInstance, StarMapNodeKind, StarMapPoint};
-        use crate::sync::{
-            full_sync::{FullSyncPlan, PlannedTarget},
-            provider::{memory::MemoryProvider, model::RemoteVersion, round::RoundProvider, SyncProvider},
-            types::{AppDataGroup, ManifestFileRecord, PlannedTargetKind, SyncManifest, SyncPolicy, SyncState, SyncTarget},
-        };
-        fn remote_file(target: &SyncTarget, rel: &str, bytes: Vec<u8>) -> [(String, Vec<u8>); 2] {
-            let manifest = SyncManifest {
-                files: vec![ManifestFileRecord {
-                    path: rel.into(), content_hash: crate::sync::hash::content_md5(&bytes),
-                    updated_at_ms: 123, deleted_at_ms: None, device_id: "search-test".into(),
-                    op: "upsert".into(), schema_version: 1,
-                }],
-            };
-            [
-                (target.remote_path(rel), bytes),
-                (target.remote_path(crate::sync::lww::SYNC_MANIFEST_PATH), serde_json::to_vec(&manifest).unwrap()),
-            ]
-        }
-
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let api = WriterCoreApi::new(root, &root.join("projects"));
-        let owner = api.create_starmap("Fixture", "", None).unwrap().starmap_id;
-        let canvas = SyncTarget::app_data_group(AppDataGroup::Starmap(owner.clone()));
-        let library = SyncTarget::app_data_group(AppDataGroup::StarmapIndex);
-        let mut instance = StarMapNodeInstance {
-            instance_id: "node-a".into(), asset_id: "asset-a".into(),
-            position: StarMapPoint { x: 1.0, y: 0.0 }, starmap_id: owner.clone(),
-            project_id: None, created_at: 1, updated_at: 2,
-        };
-        let old = serde_json::to_vec_pretty(&instance).unwrap();
-        instance.position.x = 2.0;
-        let rel = crate::starmap::package_storage::save_node_instance(root, &owner, &instance).unwrap();
-        let rel = rel.to_str().unwrap();
-        let mut state = SyncState::default();
-        state.known_files.insert(rel.into(), crate::sync::hash::content_md5(&old));
-        crate::sync::SyncService::save_sync_state_for_target(root, &canvas, &state).unwrap();
-        instance.position.x = 3.0;
-        let canvas_entries = remote_file(&canvas, rel, serde_json::to_vec_pretty(&instance).unwrap());
-
-        let definition = StarMapNodeDefinition {
-            asset_id: "asset-a".into(), title: "Lighthouse".into(), kind: StarMapNodeKind::Note,
-            payload: None, content: Default::default(), anchors: Vec::new(), portal: None,
-            style: Default::default(), provenance: Default::default(), created_at: 1, updated_at: 2,
-        };
-        let def_path = crate::starmap::library::node_definition_rel_path(&definition.asset_id);
-        let provider = MemoryProvider::with_entries(canvas_entries.into_iter().chain(remote_file(
-            &library, def_path.to_str().unwrap(), serde_json::to_vec_pretty(&definition).unwrap(),
-        )));
-        let sync = |targets: Vec<SyncTarget>| {
-            let mut plan = FullSyncPlan {
-                sync_policy: SyncPolicy { enabled: true, ..Default::default() },
-                force_sync: true,
-                app_data_root: root.into(),
-                targets: targets.into_iter().map(|target| PlannedTarget {
-                    target, local_root: root.into(), staging_root: None,
-                    target_kind: PlannedTargetKind::App, project_id: None,
-                    target_live_root: root.into(), baseline_root: None,
-                }).collect(),
-            };
-            let runs = crate::sync::staging::prepare_staging_runs(&mut plan).unwrap();
-            let revision = provider.remote_revision().unwrap();
-            let round = RoundProvider::new(&provider, revision.clone().map(RemoteVersion::new));
-            api.perform_full_sync_with_provider_for_run(
-                &provider, &round, &plan, runs, None, None, None, "search-test", revision.as_deref(),
-            ).unwrap().result
-        };
-        let search = |query| -> Vec<serde_json::Value> {
-            serde_json::from_str(&api.global_search_json(query, "starmapNode", 10, None).unwrap()).unwrap()
-        };
-        api.rebuild_search_index_json(None).unwrap();
-        assert!(search("Lighthouse").is_empty());
-        let cache_only = crate::search::SearchTarget {
-            starmap_id: Some(owner), node_id: Some("marker".into()), ..Default::default()
-        };
-        api.enqueue_search_index_update_public(
-            "upsert", "cache-only", "starmapNode", "Retainedmarker", "", Some(&cache_only),
-        ).unwrap();
-        assert_eq!(search("Retainedmarker").len(), 1);
-        let unchanged = sync(vec![canvas.clone()]);
-        assert_eq!(unchanged.overall_status, "partial_conflict");
-        assert_eq!(search("Retainedmarker").len(), 1);
-        assert!(!root.join(&def_path).exists());
-
-        let result = sync(vec![canvas, library]);
-        assert_eq!(result.overall_status, "partial_conflict");
-        assert!(result.local_content_changed);
-        assert!(root.join(&def_path).is_file());
-        assert_eq!(search("Lighthouse").len(), 1);
-    }
-
-    #[test]
-    fn proof_device_aliases_sync_independently_and_publish_reset() {
-        use crate::sync::{
-            full_sync::{FullSyncPlan, PlannedTarget},
-            provider::{memory::MemoryProvider, model::RemoteVersion, round::RoundProvider, SyncProvider},
-            types::{AppDataGroup, PlannedTargetKind, SyncPolicy, SyncTarget},
-        };
-        use super::WriterCoreApi;
-
-        fn sync(api: &WriterCoreApi, root: &std::path::Path, provider: &MemoryProvider) {
-            let mut plan = FullSyncPlan {
-                sync_policy: SyncPolicy { enabled: true, ..Default::default() },
-                force_sync: true,
-                app_data_root: root.into(),
-                targets: vec![PlannedTarget {
-                    target: SyncTarget::app_data_group(AppDataGroup::Global),
-                    local_root: root.into(),
-                    staging_root: None,
-                    target_kind: PlannedTargetKind::App,
-                    project_id: None,
-                    target_live_root: root.into(),
-                    baseline_root: None,
-                }],
-            };
-            let runs = crate::sync::staging::prepare_staging_runs(&mut plan).unwrap();
-            let revision = provider.remote_revision().unwrap();
-            let round = RoundProvider::new(provider, revision.clone().map(RemoteVersion::new));
-            let result = api.perform_full_sync_with_provider_for_run(
-                provider, &round, &plan, runs, None, None, None, "proof-alias-test", revision.as_deref(),
-            ).unwrap();
-            assert!(result.publish_succeeded);
-        }
-
-        fn aliases(api: &WriterCoreApi) -> serde_json::Value {
-            serde_json::from_str(&api.proof_device_aliases_json().unwrap()).unwrap()
-        }
-
-        let a = tempfile::tempdir().unwrap();
-        let b = tempfile::tempdir().unwrap();
-        let api_a = WriterCoreApi::new(a.path(), &a.path().join("projects"));
-        let api_b = WriterCoreApi::new(b.path(), &b.path().join("projects"));
-        let remote = MemoryProvider::new();
-
-        api_a.set_proof_device_alias("device-a", "书桌").unwrap();
-        api_b.set_proof_device_alias("device-b", "手机").unwrap();
-        sync(&api_a, a.path(), &remote);
-        sync(&api_b, b.path(), &remote);
-        sync(&api_a, a.path(), &remote);
-        let both = serde_json::json!({"device-a":"书桌", "device-b":"手机"});
-        assert_eq!(aliases(&api_a), both);
-        assert_eq!(aliases(&api_b), both);
-
-        api_b.set_proof_device_alias("device-a", "   ").unwrap();
-        sync(&api_b, b.path(), &remote);
-        sync(&api_a, a.path(), &remote);
-        let remaining = serde_json::json!({"device-b":"手机"});
-        assert_eq!(aliases(&api_a), remaining);
-        assert_eq!(aliases(&api_b), remaining);
-    }
-
-    #[test]
-    fn durable_sync_of_checkpoint_invalidates_an_open_chapter_timeline() {
-        use crate::writing_stats::{checkpoint, proof::content_hash_of_text};
-        let dir = tempfile::tempdir().unwrap();
-        let api = super::WriterCoreApi::new(dir.path(), dir.path().join("projects"));
-        let make_checkpoint = |text: &str| {
-            checkpoint::ProofCheckpoint::new(
-                "chapter", "device-a", 0, "session", 1, text, &content_hash_of_text(text), "", "baseline",
-            )
-        };
-        checkpoint::append_checkpoint(dir.path(), &make_checkpoint("before")).unwrap();
-        let request = r#"{"chapterId":"chapter","deviceId":"device-a","targetIndex":0,"autoAdvance":true}"#;
-        let current = || -> serde_json::Value {
-            serde_json::from_str(&api.replay_chapter_proof_json(request).unwrap()).unwrap()
-        };
-        assert_eq!(current()["text"], "before");
-        let path = checkpoint::checkpoint_path(dir.path(), "device-a", "chapter");
-        std::fs::remove_file(&path).unwrap();
-        checkpoint::append_checkpoint(dir.path(), &make_checkpoint("after")).unwrap();
-        {
-            // Qt sync and replay can hold independent Core instances.
-            let sync_api = super::WriterCoreApi::new(dir.path(), dir.path().join("projects"));
-            let core = sync_api.core_write();
-            super::WriterCoreApi::coordinate_stores_after_commit(
-                &core,
-                &[crate::sync::commit_helpers::CommittedPath {
-                    path: path.strip_prefix(dir.path()).unwrap().to_path_buf(),
-                    deleted: false,
-                }],
-            ).unwrap();
-        }
-        assert_eq!(current()["text"], "after");
-    }
-
-    #[test]
-    fn proof_device_aliases_are_fresh_checkpoint_replay_presentation() {
-        use crate::writing_stats::{checkpoint, proof::content_hash_of_text};
-        let dir = tempfile::tempdir().unwrap();
-        let api = super::WriterCoreApi::new(dir.path(), &dir.path().join("projects"));
-        let text = "临时正文";
-        let checkpoint = checkpoint::ProofCheckpoint::new(
-            "chapter", "device-a", 0, "session", 1, text, &content_hash_of_text(text), "", "baseline",
-        );
-        checkpoint::append_checkpoint(dir.path(), &checkpoint).unwrap();
-        let request = r#"{"chapterId":"chapter","deviceId":"device-a","targetIndex":0}"#;
-        let replay = || -> serde_json::Value {
-            serde_json::from_str(&api.replay_chapter_proof_json(request).unwrap()).unwrap()
-        };
-        let before = replay();
-        assert_eq!(before["branches"], serde_json::json!([]));
-        assert!(before.get("deviceAliases").is_none());
-        api.set_proof_device_alias("device-a", "书桌").unwrap();
-        api.set_proof_device_alias("unrelated", "其他设备").unwrap();
-        let named = replay();
-        assert_eq!(named["deviceAliases"], serde_json::json!({"device-a":"书桌"}));
-        let mut named_frame = named;
-        named_frame.as_object_mut().unwrap().remove("deviceAliases");
-        assert_eq!(named_frame, before);
-        api.set_proof_device_alias("device-a", "").unwrap();
-        assert_eq!(replay(), before);
-    }
-
-    #[test]
-    #[cfg(feature = "github-api")]
-    fn test_load_sync_secrets_global() {
-        let temp_dir = tempdir().unwrap();
-        std::fs::create_dir_all(temp_dir.path().join("projects")).unwrap();
-        let api = WriterCoreApi::new(temp_dir.path(), temp_dir.path().join("projects"));
-
-        // Test loading when no secrets exist (should return default/empty struct)
-        let loaded_empty = api.load_sync_secrets().unwrap();
-        assert!(loaded_empty.provider_secrets.is_none());
-
-        // Save some dummy secrets
-        let dummy_secrets = SyncSecretsDto {
-            provider_secrets: Some(ProviderSecretsDto::GitHub {
-                token: "ghp_dummy123".to_string(),
-            }),
-        };
-        api.save_sync_secrets(dummy_secrets.clone()).unwrap();
-
-        // Test loading the saved secrets
-        let loaded_secrets = api.load_sync_secrets().unwrap();
-        assert_eq!(
-            loaded_secrets.provider_secrets,
-            dummy_secrets.provider_secrets
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "github-api")]
-    fn save_sync_config_returns_true_on_success() {
-        let temp_dir = tempdir().unwrap();
-        std::fs::create_dir_all(temp_dir.path().join("projects")).unwrap();
-        let api = WriterCoreApi::new(temp_dir.path(), temp_dir.path().join("projects"));
-
-        let config = SyncConfigDto {
-            enabled: true,
-            active_provider: "github_api".to_string(),
-            provider_config: Some(ProviderConfigDto::GitHub {
-                remote_url: "https://github.com/test/repo.git".to_string(),
-                branch: "main".to_string(),
-                username: "".to_string(),
-                transport: "https_token".to_string(),
-            }),
-            auto_sync: false,
-            sync_interval_seconds: 300,
-            has_network_permission: true,
-            has_network_state_permission: true,
-        };
-
-        let result = api.save_sync_config(config);
-        assert!(result.unwrap());
-    }
-
-    #[test]
-    #[cfg(feature = "github-api")]
-    fn sync_profile_preserves_an_unchanged_credential_and_requires_one_for_a_new_origin() {
-        let dir = tempdir().unwrap();
-        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
-        let remote = |url: &str| ProviderConfigDto::GitHttps {
-            remote_url: url.to_string(),
-            branch: "main".to_string(),
-            username: String::new(),
-        };
-        let update = |url: &str, credential: Option<String>| {
-            api.update_sync_profile(
-                |config| config.provider_config = Some(remote(url)),
-                credential,
-            )
-        };
-        update("https://git.example/first", Some("fixture-token".to_string())).unwrap();
-
-        let path = dir.path().join("app-meta/sync/secrets.local.json");
-        let original = serde_json::to_vec(&api.load_sync_secrets().unwrap()).unwrap();
-        // Write compact native JSON so any redundant atomic save is observable.
-        let native: crate::sync::SyncSecrets = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        let compact = serde_json::to_vec(&native).unwrap();
-        std::fs::write(&path, &compact).unwrap();
-        update("https://git.example/second", None).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), compact);
-        assert_eq!(serde_json::to_vec(&api.load_sync_secrets().unwrap()).unwrap(), original);
-
-        assert!(matches!(
-            update("https://new.example/repo", None),
-            Err(SyncProfileUpdateError::CredentialRequiredForNewOrigin)
-        ));
-        assert_eq!(api.load_sync_config().unwrap().provider_config, Some(remote("https://git.example/second")));
-        update("https://new.example/repo", Some(String::new())).unwrap();
-        assert!(api.load_sync_secrets().unwrap().provider_secrets.is_none());
-    }
-
-    #[test]
-    #[cfg(feature = "github-api")]
-    fn sync_profile_does_not_overwrite_an_undecodable_secret() {
-        let dir = tempdir().unwrap();
-        let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
-        let path = dir.path().join("app-meta/sync/secrets.local.json");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let invalid = br#"{"provider_secrets":{"type":"git_https","secret":42}}"#;
-        std::fs::write(&path, invalid).unwrap();
-
-        assert!(matches!(
-            api.update_sync_profile(|config| config.enabled = true, Some("replacement".to_string())),
-            Err(SyncProfileUpdateError::LoadSecrets(_))
-        ));
-        assert!(!api.load_sync_config().unwrap().enabled);
-        assert_eq!(std::fs::read(&path).unwrap().as_slice(), invalid);
-    }
-
-    /// `classify_starmap_committed_path` 区分真实画布、共享定义和库索引。
-    #[test]
-    fn classify_starmap_committed_paths_keeps_library_out_of_canvases() {
-        use super::{classify_starmap_committed_path, StarmapCommittedPath};
-        use std::path::PathBuf;
-
-        let canvas = |path: &str| classify_starmap_committed_path(&PathBuf::from(path));
-        assert_eq!(
-            canvas("starmaps/sm_1.meta.json"),
-            Some(StarmapCommittedPath::Canvas("sm_1".to_string()))
-        );
-        assert_eq!(
-            canvas("starmaps/sm_1/graph.json"),
-            Some(StarmapCommittedPath::Canvas("sm_1".to_string()))
-        );
-        assert_eq!(
-            canvas("starmaps/sm_1/nodes/00/n1.json"),
-            Some(StarmapCommittedPath::Canvas("sm_1".to_string()))
-        );
-        assert_eq!(
-            canvas("starmaps/sm_1/edges/e1.json"),
-            Some(StarmapCommittedPath::Canvas("sm_1".to_string()))
-        );
-        assert_eq!(
-            canvas("starmaps/library/nodes/af/asset_1.json"),
-            Some(StarmapCommittedPath::SharedNode("asset_1".to_string()))
-        );
-        assert_eq!(
-            canvas("starmaps/library/index.json"),
-            Some(StarmapCommittedPath::LibraryIndex)
-        );
-        assert_eq!(
-            canvas("starmaps/library/references.json"),
-            Some(StarmapCommittedPath::LibraryIndex)
-        );
-        assert_eq!(canvas("starmaps/index.json"), None);
-        assert_eq!(canvas("projects/p1/chapter.json"), None);
-        assert_eq!(canvas("starmaps/"), None);
-    }
-}
+#[path = "sync_api_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 mod shared_definition_path_tests {

@@ -54,7 +54,7 @@ QtObject {
     readonly property string saveStatus: {
         var status = editorBackendRef ? editorBackendRef.save_status : ""
         // 后端文案记录上一次保存结果；新编辑以已提交事务和落盘回执的 revision 为准。
-        if (hasUnsavedEdits && (!status || status === "已保存" || status === "已清空"))
+        if (hasUnsavedEdits && (!status || status === QT_TR_NOOP("已保存") || status === QT_TR_NOOP("已清空")))
             return qsTr("未保存")
         return status
     }
@@ -1177,11 +1177,11 @@ QtObject {
     function correctionPositionsForBytes(text, byteOffsets) {
         var endpoints = [];
         for (var index = 0; index < byteOffsets.length; index += 1) {
-            var byte = Number(byteOffsets[index]);
-            if (!isFinite(byte) || Math.floor(byte) !== byte || byte < 0) {
+            var requestedByte = Number(byteOffsets[index]);
+            if (!isFinite(requestedByte) || Math.floor(requestedByte) !== requestedByte || requestedByte < 0) {
                 throw new Error("invalid proofreading byte range");
             }
-            endpoints.push({ byte: byte, index: index });
+            endpoints.push({ byte: requestedByte, index: index });
         }
         endpoints.sort(function(a, b) { return a.byte - b.byte || a.index - b.index; });
         var positions = new Array(byteOffsets.length);

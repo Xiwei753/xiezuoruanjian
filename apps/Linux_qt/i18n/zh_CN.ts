@@ -18,10 +18,6 @@
         <translation>Action 调试</translation>
     </message>
     <message>
-        <source>\n数据: </source>
-        <translation>\n数据: </translation>
-    </message>
-    <message>
         <source>共加载 </source>
         <translation>共加载 </translation>
     </message>
@@ -52,18 +48,6 @@
     <message>
         <source>只读</source>
         <translation>只读</translation>
-    </message>
-    <message>
-        <source>复制失败: </source>
-        <translation>复制失败: </translation>
-    </message>
-    <message>
-        <source>复制诊断</source>
-        <translation>复制诊断</translation>
-    </message>
-    <message>
-        <source>工作区诊断</source>
-        <translation>工作区诊断</translation>
     </message>
     <message>
         <source>应用 (Mutation)</source>
@@ -102,36 +86,12 @@
         <translation>清空结果</translation>
     </message>
     <message>
-        <source>点击「获取工作区诊断」查看详情...</source>
-        <translation>点击「获取工作区诊断」查看详情...</translation>
-    </message>
-    <message>
-        <source>获取工作区诊断</source>
-        <translation>获取工作区诊断</translation>
-    </message>
-    <message>
-        <source>获取当前工作区的详细状态信息，可用于排查新建作品失败等问题。</source>
-        <translation>获取当前工作区的详细状态信息，可用于排查新建作品失败等问题。</translation>
-    </message>
-    <message>
         <source>解析 Action 列表失败: </source>
         <translation>解析 Action 列表失败: </translation>
     </message>
     <message>
         <source>解析结果失败: </source>
         <translation>解析结果失败: </translation>
-    </message>
-    <message>
-        <source>解析诊断失败: </source>
-        <translation>解析诊断失败: </translation>
-    </message>
-    <message>
-        <source>诊断失败: </source>
-        <translation>诊断失败: </translation>
-    </message>
-    <message>
-        <source>诊断已复制</source>
-        <translation>诊断已复制</translation>
     </message>
 </context>
 <context>
@@ -188,6 +148,74 @@
         <source>返回工作台失败</source>
         <translation>返回工作台失败</translation>
     </message>
+    <message>
+        <source>作品不存在或已被删除</source>
+        <translation>作品不存在或已被删除</translation>
+    </message>
+    <message>
+        <source>作品状态格式异常</source>
+        <translation>作品状态格式异常</translation>
+    </message>
+    <message>
+        <source>删除目标无效</source>
+        <translation>删除目标无效</translation>
+    </message>
+    <message>
+        <source>刷新作品状态失败</source>
+        <translation>刷新作品状态失败</translation>
+    </message>
+    <message>
+        <source>卷不存在或已被删除</source>
+        <translation>卷不存在或已被删除</translation>
+    </message>
+    <message>
+        <source>同步冲突，请手动处理冲突文件后重试</source>
+        <translation>同步冲突，请手动处理冲突文件后重试</translation>
+    </message>
+    <message>
+        <source>同步失败，请检查网络和配置</source>
+        <translation>同步失败，请检查网络和配置</translation>
+    </message>
+    <message>
+        <source>复制失败：未找到可用的剪贴板后端</source>
+        <translation>复制失败：未找到可用的剪贴板后端</translation>
+    </message>
+    <message>
+        <source>已阻止空内容覆盖现有章节</source>
+        <translation>已阻止空内容覆盖现有章节</translation>
+    </message>
+    <message>
+        <source>拒绝删除根目录</source>
+        <translation>拒绝删除根目录</translation>
+    </message>
+    <message>
+        <source>数据文件格式异常，请检查工作区文件是否损坏</source>
+        <translation>数据文件格式异常，请检查工作区文件是否损坏</translation>
+    </message>
+    <message>
+        <source>数据解析失败</source>
+        <translation>数据解析失败</translation>
+    </message>
+    <message>
+        <source>文件读写失败，请检查工作区权限和磁盘状态</source>
+        <translation>文件读写失败，请检查工作区权限和磁盘状态</translation>
+    </message>
+    <message>
+        <source>核心模块错误</source>
+        <translation>核心模块错误</translation>
+    </message>
+    <message>
+        <source>章节不存在或已被删除</source>
+        <translation>章节不存在或已被删除</translation>
+    </message>
+    <message>
+        <source>该功能尚未实现</source>
+        <translation>该功能尚未实现</translation>
+    </message>
+    <message>
+        <source>读取作品状态失败</source>
+        <translation>读取作品状态失败</translation>
+    </message>
 </context>
 <context>
     <name>CardCollectionPage</name>
@@ -226,52 +254,12 @@
         <translation>作品</translation>
     </message>
     <message>
-        <source>冲突</source>
-        <translation>冲突</translation>
-    </message>
-    <message>
-        <source>切换工作区</source>
-        <translation>切换工作区</translation>
-    </message>
-    <message>
-        <source>同步中</source>
-        <translation>同步中</translation>
-    </message>
-    <message>
-        <source>同步冲突</source>
-        <translation>同步冲突</translation>
-    </message>
-    <message>
-        <source>同步失败</source>
-        <translation>同步失败</translation>
-    </message>
-    <message>
-        <source>已同步</source>
-        <translation>已同步</translation>
-    </message>
-    <message>
-        <source>已配置</source>
-        <translation>已配置</translation>
-    </message>
-    <message>
         <source>星图</source>
         <translation>星图</translation>
     </message>
     <message>
-        <source>正文冲突</source>
-        <translation>正文冲突</translation>
-    </message>
-    <message>
-        <source>素笺写作</source>
-        <translation>素笺写作</translation>
-    </message>
-    <message>
         <source>统计</source>
         <translation>统计</translation>
-    </message>
-    <message>
-        <source>设置</source>
-        <translation>设置</translation>
     </message>
 </context>
 <context>
@@ -292,6 +280,34 @@
         <source>粘贴</source>
         <translation>粘贴</translation>
     </message>
+    <message>
+        <source>名称</source>
+        <translation>名称</translation>
+    </message>
+    <message>
+        <source>所选正文</source>
+        <translation>所选正文</translation>
+    </message>
+    <message>
+        <source>本章</source>
+        <translation>本章</translation>
+    </message>
+    <message>
+        <source>查看引用</source>
+        <translation>查看引用</translation>
+    </message>
+    <message>
+        <source>标签</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>添加超链接</source>
+        <translation>添加超链接</translation>
+    </message>
+    <message>
+        <source>登记名称</source>
+        <translation>登记名称</translation>
+    </message>
 </context>
 <context>
     <name>EditorController</name>
@@ -311,12 +327,277 @@
         <source>当前章节已被删除，未保存的编辑已保留。</source>
         <translation>当前章节已被删除，未保存的编辑已保留。</translation>
     </message>
-</context>
-<context>
-    <name>EditorPage</name>
     <message>
-        <source>请在左侧选择或创建一个章节</source>
-        <translation>请在左侧选择或创建一个章节</translation>
+        <source>作品</source>
+        <translation>作品</translation>
+    </message>
+    <message>
+        <source>保存当前章节失败</source>
+        <translation>保存当前章节失败</translation>
+    </message>
+    <message>
+        <source>分卷</source>
+        <translation>分卷</translation>
+    </message>
+    <message>
+        <source>删除名称对应失败。</source>
+        <translation>删除名称对应失败。</translation>
+    </message>
+    <message>
+        <source>加入作品词典失败。</source>
+        <translation>加入作品词典失败。</translation>
+    </message>
+    <message>
+        <source>发现 %1 条建议</source>
+        <translation>发现 %1 条建议</translation>
+    </message>
+    <message>
+        <source>子星图</source>
+        <translation>子星图</translation>
+    </message>
+    <message>
+        <source>导入词库失败。</source>
+        <translation>导入词库失败。</translation>
+    </message>
+    <message>
+        <source>已作为人物加入作品词典，将在下次检查时生效。</source>
+        <translation>已作为人物加入作品词典，将在下次检查时生效。</translation>
+    </message>
+    <message>
+        <source>已作为地点加入作品词典，将在下次检查时生效。</source>
+        <translation>已作为地点加入作品词典，将在下次检查时生效。</translation>
+    </message>
+    <message>
+        <source>已作为普通术语加入作品词典，将在下次检查时生效。</source>
+        <translation>已作为普通术语加入作品词典，将在下次检查时生效。</translation>
+    </message>
+    <message>
+        <source>已保存</source>
+        <translation>已保存</translation>
+    </message>
+    <message>
+        <source>已停用此规则。</source>
+        <translation>已停用此规则。</translation>
+    </message>
+    <message>
+        <source>已删除名称对应关系，将在下次检查时生效。</source>
+        <translation>已删除名称对应关系，将在下次检查时生效。</translation>
+    </message>
+    <message>
+        <source>已在所有作品忽略此类建议。</source>
+        <translation>已在所有作品忽略此类建议。</translation>
+    </message>
+    <message>
+        <source>已在本章忽略此类建议。</source>
+        <translation>已在本章忽略此类建议。</translation>
+    </message>
+    <message>
+        <source>已在此作品忽略此类建议。</source>
+        <translation>已在此作品忽略此类建议。</translation>
+    </message>
+    <message>
+        <source>已导入词库：%1，将在下次检查时生效。</source>
+        <translation>已导入词库：%1，将在下次检查时生效。</translation>
+    </message>
+    <message>
+        <source>已应用建议。</source>
+        <translation>已应用建议。</translation>
+    </message>
+    <message>
+        <source>已忽略这一次。</source>
+        <translation>已忽略这一次。</translation>
+    </message>
+    <message>
+        <source>已恢复此类建议，下次校对时生效。</source>
+        <translation>已恢复此类建议，下次校对时生效。</translation>
+    </message>
+    <message>
+        <source>已清空</source>
+        <translation>已清空</translation>
+    </message>
+    <message>
+        <source>已登记为同一名称的别名，将在下次检查时生效。</source>
+        <translation>已登记为同一名称的别名，将在下次检查时生效。</translation>
+    </message>
+    <message>
+        <source>已登记为错误写法，将在下次检查时生效。</source>
+        <translation>已登记为错误写法，将在下次检查时生效。</translation>
+    </message>
+    <message>
+        <source>建议已过期或原文不匹配，请重新校对。</source>
+        <translation>建议已过期或原文不匹配，请重新校对。</translation>
+    </message>
+    <message>
+        <source>当前检查完成后将继续检查待校对区间…</source>
+        <translation>当前检查完成后将继续检查待校对区间…</translation>
+    </message>
+    <message>
+        <source>当前版本不支持导入词库。</source>
+        <translation>当前版本不支持导入词库。</translation>
+    </message>
+    <message>
+        <source>当前版本不支持校对。</source>
+        <translation>当前版本不支持校对。</translation>
+    </message>
+    <message>
+        <source>当前版本不支持读取词库状态。</source>
+        <translation>当前版本不支持读取词库状态。</translation>
+    </message>
+    <message>
+        <source>当前版本不支持选择校对模型。</source>
+        <translation>当前版本不支持选择校对模型。</translation>
+    </message>
+    <message>
+        <source>当前版本不支持配置校对模型。</source>
+        <translation>当前版本不支持配置校对模型。</translation>
+    </message>
+    <message>
+        <source>当前章节尚未成功保存，已阻止切换</source>
+        <translation>当前章节尚未成功保存，已阻止切换</translation>
+    </message>
+    <message>
+        <source>忽略建议失败。</source>
+        <translation>忽略建议失败。</translation>
+    </message>
+    <message>
+        <source>所选模型路径为空。</source>
+        <translation>所选模型路径为空。</translation>
+    </message>
+    <message>
+        <source>无法解析链接目标</source>
+        <translation>无法解析链接目标</translation>
+    </message>
+    <message>
+        <source>无法读取正文版本。</source>
+        <translation>无法读取正文版本。</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图嵌入</source>
+        <translation>星图嵌入</translation>
+    </message>
+    <message>
+        <source>星图节点</source>
+        <translation>星图节点</translation>
+    </message>
+    <message>
+        <source>星图节点实例</source>
+        <translation>星图节点实例</translation>
+    </message>
+    <message>
+        <source>未保存</source>
+        <translation>未保存</translation>
+    </message>
+    <message>
+        <source>未发现建议。</source>
+        <translation>未发现建议。</translation>
+    </message>
+    <message>
+        <source>本章已全部校对。</source>
+        <translation>本章已全部校对。</translation>
+    </message>
+    <message>
+        <source>校对失败。</source>
+        <translation>校对失败。</translation>
+    </message>
+    <message>
+        <source>格式化前保存失败，未改动正文</source>
+        <translation>格式化前保存失败，未改动正文</translation>
+    </message>
+    <message>
+        <source>检测到可疑空正文，已阻止保存</source>
+        <translation>检测到可疑空正文，已阻止保存</translation>
+    </message>
+    <message>
+        <source>模型路径已保存，将在下次检查时生效。</source>
+        <translation>模型路径已保存，将在下次检查时生效。</translation>
+    </message>
+    <message>
+        <source>模型路径设置失败。</source>
+        <translation>模型路径设置失败。</translation>
+    </message>
+    <message>
+        <source>正在后台检查待校对区间…</source>
+        <translation>正在后台检查待校对区间…</translation>
+    </message>
+    <message>
+        <source>正在检查待校对区间…</source>
+        <translation>正在检查待校对区间…</translation>
+    </message>
+    <message>
+        <source>正文位置</source>
+        <translation>正文位置</translation>
+    </message>
+    <message>
+        <source>正文已变化，请重新校对。</source>
+        <translation>正文已变化，请重新校对。</translation>
+    </message>
+    <message>
+        <source>正文已更新，本轮检查结果已跳过。</source>
+        <translation>正文已更新，本轮检查结果已跳过。</translation>
+    </message>
+    <message>
+        <source>正文标记响应无法读取</source>
+        <translation>正文标记响应无法读取</translation>
+    </message>
+    <message>
+        <source>正文标记暂不可用</source>
+        <translation>正文标记暂不可用</translation>
+    </message>
+    <message>
+        <source>正文标记未能更新</source>
+        <translation>正文标记未能更新</translation>
+    </message>
+    <message>
+        <source>登记名称</source>
+        <translation>登记名称</translation>
+    </message>
+    <message>
+        <source>登记名称对应失败。</source>
+        <translation>登记名称对应失败。</translation>
+    </message>
+    <message>
+        <source>目标作品尚未下载</source>
+        <translation>目标作品尚未下载</translation>
+    </message>
+    <message>
+        <source>章节</source>
+        <translation>章节</translation>
+    </message>
+    <message>
+        <source>编辑器正文快照与已提交版本不一致，已阻止保存</source>
+        <translation>编辑器正文快照与已提交版本不一致，已阻止保存</translation>
+    </message>
+    <message>
+        <source>请先打开一个章节。</source>
+        <translation>请先打开一个章节。</translation>
+    </message>
+    <message>
+        <source>请填写完整原名和对应写法。</source>
+        <translation>请填写完整原名和对应写法。</translation>
+    </message>
+    <message>
+        <source>请填写完整的作品词条。</source>
+        <translation>请填写完整的作品词条。</translation>
+    </message>
+    <message>
+        <source>读取所选模型路径失败。</source>
+        <translation>读取所选模型路径失败。</translation>
+    </message>
+    <message>
+        <source>读取词库状态失败。</source>
+        <translation>读取词库状态失败。</translation>
+    </message>
+    <message>
+        <source>链接目标</source>
+        <translation>链接目标</translation>
+    </message>
+    <message>
+        <source>链接目标已删除或不存在</source>
+        <translation>链接目标已删除或不存在</translation>
     </message>
 </context>
 <context>
@@ -347,128 +628,6 @@
     </message>
 </context>
 <context>
-    <name>ErrorMessages</name>
-    <message>
-        <source>不是有效的工作区</source>
-        <translation>不是有效的工作区</translation>
-    </message>
-    <message>
-        <source>作品不存在或已被删除</source>
-        <translation>作品不存在或已被删除</translation>
-    </message>
-    <message>
-        <source>删除目标无效</source>
-        <translation>删除目标无效</translation>
-    </message>
-    <message>
-        <source>卷不存在或已被删除</source>
-        <translation>卷不存在或已被删除</translation>
-    </message>
-    <message>
-        <source>同步冲突，请手动处理冲突文件后重试</source>
-        <translation>同步冲突，请手动处理冲突文件后重试</translation>
-    </message>
-    <message>
-        <source>同步失败，请检查网络和配置</source>
-        <translation>同步失败，请检查网络和配置</translation>
-    </message>
-    <message>
-        <source>复制失败：未找到可用的剪贴板后端</source>
-        <translation>复制失败：未找到可用的剪贴板后端</translation>
-    </message>
-    <message>
-        <source>已阻止空内容覆盖现有章节</source>
-        <translation>已阻止空内容覆盖现有章节</translation>
-    </message>
-    <message>
-        <source>拒绝删除工作区根目录</source>
-        <translation>拒绝删除工作区根目录</translation>
-    </message>
-    <message>
-        <source>拒绝删除根目录</source>
-        <translation>拒绝删除根目录</translation>
-    </message>
-    <message>
-        <source>操作失败</source>
-        <translation>操作失败</translation>
-    </message>
-    <message>
-        <source>数据文件格式异常，请检查工作区文件是否损坏</source>
-        <translation>数据文件格式异常，请检查工作区文件是否损坏</translation>
-    </message>
-    <message>
-        <source>数据解析失败</source>
-        <translation>数据解析失败</translation>
-    </message>
-    <message>
-        <source>文件读写失败，请检查工作区权限和磁盘状态</source>
-        <translation>文件读写失败，请检查工作区权限和磁盘状态</translation>
-    </message>
-    <message>
-        <source>核心模块错误</source>
-        <translation>核心模块错误</translation>
-    </message>
-    <message>
-        <source>章节不存在或已被删除</source>
-        <translation>章节不存在或已被删除</translation>
-    </message>
-    <message>
-        <source>该功能尚未实现</source>
-        <translation>该功能尚未实现</translation>
-    </message>
-</context>
-<context>
-    <name>HanddrawnThemeSettings</name>
-    <message>
-        <source>无法更新手绘资源，已保留当前选择。</source>
-        <translation>无法更新手绘资源，已保留当前选择。</translation>
-    </message>
-    <message>
-        <source>导入手绘资源</source>
-        <translation>导入手绘资源</translation>
-    </message>
-    <message>
-        <source>手绘资源包 (*.sjart)</source>
-        <translation>手绘资源包 (*.sjart)</translation>
-    </message>
-    <message>
-        <source>替换手绘资源</source>
-        <translation>替换手绘资源</translation>
-    </message>
-    <message>
-        <source>选择手作导出的资源包</source>
-        <translation>选择手作导出的资源包</translation>
-    </message>
-    <message>
-        <source>使用手绘资源</source>
-        <translation>使用手绘资源</translation>
-    </message>
-    <message>
-        <source>恢复默认图标</source>
-        <translation>恢复默认图标</translation>
-    </message>
-    <message>
-        <source>预览资源</source>
-        <translation>预览资源</translation>
-    </message>
-    <message>
-        <source>播放笔迹</source>
-        <translation>播放笔迹</translation>
-    </message>
-    <message>
-        <source>停止播放</source>
-        <translation>停止播放</translation>
-    </message>
-    <message>
-        <source>手绘图标动画</source>
-        <translation>手绘图标动画</translation>
-    </message>
-    <message>
-        <source>图标出现时按原笔顺播放一次</source>
-        <translation>图标出现时按原笔顺播放一次</translation>
-    </message>
-</context>
-<context>
     <name>HubContentGrid</name>
     <message>
         <source>暂无数据</source>
@@ -478,16 +637,16 @@
 <context>
     <name>ProjectCard</name>
     <message>
-        <source>今日</source>
-        <translation>今日</translation>
+        <source>%1万字</source>
+        <translation>%1万字</translation>
     </message>
     <message>
-        <source>总字数</source>
-        <translation>总字数</translation>
+        <source>%1卷 %2章</source>
+        <translation>%1卷 %2章</translation>
     </message>
     <message>
-        <source>未命名作品</source>
-        <translation>未命名作品</translation>
+        <source>%1字</source>
+        <translation>%1字</translation>
     </message>
 </context>
 <context>
@@ -528,18 +687,6 @@
 <context>
     <name>ProjectHomePage</name>
     <message>
-        <source>%1 部作品</source>
-        <translation>%1 部作品</translation>
-    </message>
-    <message>
-        <source>+ 新建作品</source>
-        <translation>+ 新建作品</translation>
-    </message>
-    <message>
-        <source>作品</source>
-        <translation>作品</translation>
-    </message>
-    <message>
         <source>作品名称</source>
         <translation>作品名称</translation>
     </message>
@@ -552,24 +699,12 @@
         <translation>取消</translation>
     </message>
     <message>
-        <source>开始你的创作之旅</source>
-        <translation>开始你的创作之旅</translation>
-    </message>
-    <message>
         <source>打开</source>
         <translation>打开</translation>
     </message>
     <message>
-        <source>暂无作品</source>
-        <translation>暂无作品</translation>
-    </message>
-    <message>
         <source>未命名作品</source>
         <translation>未命名作品</translation>
-    </message>
-    <message>
-        <source>点击「新建作品」开始创作</source>
-        <translation>点击「新建作品」开始创作</translation>
     </message>
     <message>
         <source>确定</source>
@@ -580,24 +715,16 @@
         <translation>重命名</translation>
     </message>
     <message>
-        <source>自动同步</source>
-        <translation>自动同步</translation>
-    </message>
-    <message>
-        <source>启用后按设定间隔自动执行同步</source>
-        <translation>启用后按设定间隔自动执行同步</translation>
-    </message>
-    <message>
-        <source>同步间隔</source>
-        <translation>同步间隔</translation>
-    </message>
-    <message>
-        <source> 分钟</source>
-        <translation> 分钟</translation>
-    </message>
-    <message>
         <source>重命名作品</source>
         <translation>重命名作品</translation>
+    </message>
+    <message>
+        <source>删除所选（%1）</source>
+        <translation>删除所选（%1）</translation>
+    </message>
+    <message>
+        <source>新建作品</source>
+        <translation>新建作品</translation>
     </message>
 </context>
 <context>
@@ -607,311 +734,47 @@
         <translation>AI</translation>
     </message>
     <message>
-        <source>AI 功能将在后续版本实现</source>
-        <translation>AI 功能将在后续版本实现</translation>
-    </message>
-    <message>
-        <source>AI 助手</source>
-        <translation>AI 助手</translation>
-    </message>
-    <message>
-        <source>写作设定</source>
-        <translation>写作设定</translation>
-    </message>
-    <message>
-        <source>字号、行距、主题等设置</source>
-        <translation>字号、行距、主题等设置</translation>
-    </message>
-    <message>
-        <source>打开设置</source>
-        <translation>打开设置</translation>
-    </message>
-    <message>
         <source>星图</source>
         <translation>星图</translation>
-    </message>
-    <message>
-        <source>星图功能将在后续版本实现</source>
-        <translation>星图功能将在后续版本实现</translation>
-    </message>
-    <message>
-        <source>星图正在施工</source>
-        <translation>星图正在施工</translation>
     </message>
     <message>
         <source>统计</source>
         <translation>统计</translation>
     </message>
     <message>
-        <source>设定</source>
-        <translation>设定</translation>
+        <source>冲突</source>
+        <translation>冲突</translation>
+    </message>
+    <message>
+        <source>子星图</source>
+        <translation>子星图</translation>
+    </message>
+    <message>
+        <source>星图节点</source>
+        <translation>星图节点</translation>
+    </message>
+    <message>
+        <source>星图节点实例</source>
+        <translation>星图节点实例</translation>
+    </message>
+    <message>
+        <source>标签</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>校对</source>
+        <translation>校对</translation>
     </message>
 </context>
 <context>
     <name>SettingsDialog</name>
     <message>
-        <source> 字符</source>
-        <translation> 字符</translation>
-    </message>
-    <message>
-        <source> 秒</source>
-        <translation> 秒</translation>
-    </message>
-    <message>
-        <source>AI</source>
-        <translation>AI</translation>
-    </message>
-    <message>
-        <source>Desktop Qt 客户端</source>
-        <translation>Desktop Qt 客户端</translation>
-    </message>
-    <message>
-        <source>Qt 桌面客户端</source>
-        <translation>Qt 桌面客户端</translation>
-    </message>
-    <message>
-        <source>切换到另一个工作区目录</source>
-        <translation>切换到另一个工作区目录</translation>
-    </message>
-    <message>
-        <source>完整模式：文字吐吞/位移与光标共用同一条时间线；关闭后恢复下方各自开关之前的设置</source>
-        <translation>完整模式：文字吐吞/位移与光标共用同一条时间线；关闭后恢复下方各自开关之前的设置</translation>
-    </message>
-    <message>
-        <source>光标动画持续时间</source>
-        <translation>光标动画持续时间</translation>
-    </message>
-    <message>
-        <source>文字动画持续时间</source>
-        <translation>文字动画持续时间</translation>
-    </message>
-    <message>
-        <source>日志 zip: </source>
-        <translation>日志 zip: </translation>
-    </message>
-    <message>
-        <source>导出目录: </source>
-        <translation>导出目录: </translation>
-    </message>
-    <message>
-        <source>打开目录失败：</source>
-        <translation>打开目录失败：</translation>
-    </message>
-    <message>
-        <source>主题模式</source>
-        <translation>主题模式</translation>
-    </message>
-    <message>
-        <source>保存</source>
-        <translation>保存</translation>
-    </message>
-    <message>
-        <source>作者</source>
-        <translation>作者</translation>
-    </message>
-    <message>
-        <source>保存和同步</source>
-        <translation>保存和同步</translation>
-    </message>
-    <message>
-        <source>光标与吐字动画协同移动</source>
-        <translation>光标与吐字动画协同移动</translation>
-    </message>
-    <message>
-        <source>光标移动更顺滑</source>
-        <translation>光标移动更顺滑</translation>
-    </message>
-    <message>
-        <source>关于</source>
-        <translation>关于</translation>
-    </message>
-    <message>
-        <source>关于/高级</source>
-        <translation>关于/高级</translation>
-    </message>
-    <message>
-        <source>关闭</source>
-        <translation>关闭</translation>
-    </message>
-    <message>
-        <source>切换系统、浅色或深色</source>
-        <translation>切换系统、浅色或深色</translation>
-    </message>
-    <message>
-        <source>动作注册表</source>
-        <translation>动作注册表</translation>
-    </message>
-    <message>
-        <source>协同光标动画</source>
-        <translation>协同光标动画</translation>
-    </message>
-    <message>
-        <source>同步</source>
-        <translation>同步</translation>
-    </message>
-    <message>
-        <source>启用 AI 功能</source>
-        <translation>启用 AI 功能</translation>
-    </message>
-    <message>
-        <source>回车时自动添加缩进</source>
-        <translation>回车时自动添加缩进</translation>
-    </message>
-    <message>
-        <source>外观</source>
-        <translation>外观</translation>
-    </message>
-    <message>
-        <source>字体大小</source>
-        <translation>字体大小</translation>
-    </message>
-    <message>
-        <source>导出</source>
-        <translation>导出</translation>
-    </message>
-    <message>
-        <source>导出失败</source>
-        <translation>导出失败</translation>
-    </message>
-    <message>
-        <source>导出失败：</source>
-        <translation>导出失败：</translation>
-    </message>
-    <message>
-        <source>导出日志</source>
-        <translation>导出日志</translation>
-    </message>
-    <message>
-        <source>工作区路径</source>
-        <translation>工作区路径</translation>
-    </message>
-    <message>
-        <source>平滑光标</source>
-        <translation>平滑光标</translation>
-    </message>
-    <message>
-        <source>平滑光标持续时间</source>
-        <translation>平滑光标持续时间</translation>
-    </message>
-    <message>
-        <source>应用名</source>
-        <translation>应用名</translation>
-    </message>
-    <message>
-        <source>开源协议</source>
-        <translation>开源协议</translation>
-    </message>
-    <message>
-        <source>打字动画</source>
-        <translation>打字动画</translation>
-    </message>
-    <message>
-        <source>打字动画持续时间</source>
-        <translation>打字动画持续时间</translation>
-    </message>
-    <message>
-        <source>协同动画（吞字/吐字）</source>
-        <translation>协同动画（吞字/吐字）</translation>
-    </message>
-    <message>
-        <source>协同动画持续时间</source>
-        <translation>协同动画持续时间</translation>
-    </message>
-    <message>
-        <source>文字与光标绑死共用一条时间线</source>
-        <translation>文字与光标绑死共用一条时间线</translation>
-    </message>
-    <message>
-        <source>控制 AI 功能入口显示</source>
-        <translation>控制 AI 功能入口显示</translation>
-    </message>
-    <message>
-        <source>整体动画时长</source>
-        <translation>整体动画时长</translation>
-    </message>
-    <message>
-        <source>未加载</source>
-        <translation>未加载</translation>
-    </message>
-    <message>
-        <source>查看已注册的动作</source>
-        <translation>查看已注册的动作</translation>
-    </message>
-    <message>
-        <source>浅色</source>
-        <translation>浅色</translation>
-    </message>
-    <message>
-        <source>深色</source>
-        <translation>深色</translation>
-    </message>
-    <message>
-        <source>版本信息</source>
-        <translation>版本信息</translation>
-    </message>
-    <message>
-        <source>编辑器</source>
-        <translation>编辑器</translation>
-    </message>
-    <message>
-        <source>编辑器和动画</source>
-        <translation>编辑器和动画</translation>
-    </message>
-    <message>
-        <source>编辑时自动保存到本地</source>
-        <translation>编辑时自动保存到本地</translation>
-    </message>
-    <message>
-        <source>自动保存</source>
-        <translation>自动保存</translation>
-    </message>
-    <message>
-        <source>自动保存延迟</source>
-        <translation>自动保存延迟</translation>
-    </message>
-    <message>
-        <source>自动首行缩进</source>
-        <translation>自动首行缩进</translation>
-    </message>
-    <message>
-        <source>行距倍数</source>
-        <translation>行距倍数</translation>
-    </message>
-    <message>
         <source>设置</source>
         <translation>设置</translation>
     </message>
     <message>
-        <source>诊断与日志</source>
-        <translation>诊断与日志</translation>
-    </message>
-    <message>
-        <source>跟随系统</source>
-        <translation>跟随系统</translation>
-    </message>
-    <message>
-        <source>输入时字符从光标处吐出</source>
-        <translation>输入时字符从光标处吐出</translation>
-    </message>
-    <message>
-        <source>项目地址</source>
-        <translation>项目地址</translation>
-    </message>
-    <message>
-        <source>首行缩进宽度</source>
-        <translation>首行缩进宽度</translation>
-    </message>
-    <message>
-        <source>使用 Android 同步主题色</source>
-        <translation>使用 Android 同步主题色</translation>
-    </message>
-    <message>
-        <source>使用从 Android 设备同步的莫奈调色板</source>
-        <translation>使用从 Android 设备同步的莫奈调色板</translation>
-    </message>
-    <message>
-        <source>Linux_qt 客户端</source>
-        <translation>Linux_qt 客户端</translation>
+        <source>设置未保存，无法切换工作区。请重试。</source>
+        <translation>设置未保存，无法切换工作区。请重试。</translation>
     </message>
 </context>
 <context>
@@ -921,36 +784,12 @@
         <translation>修改子星图名称</translation>
     </message>
     <message>
-        <source>修改节点标题</source>
-        <translation>修改节点标题</translation>
-    </message>
-    <message>
         <source>修改连线标签</source>
         <translation>修改连线标签</translation>
     </message>
     <message>
-        <source>入口节点</source>
-        <translation>入口节点</translation>
-    </message>
-    <message>
-        <source>写入子星图入口失败</source>
-        <translation>写入子星图入口失败</translation>
-    </message>
-    <message>
-        <source>创建入口节点失败</source>
-        <translation>创建入口节点失败</translation>
-    </message>
-    <message>
-        <source>右键空白处新建节点或子星图</source>
-        <translation>右键空白处新建节点或子星图</translation>
-    </message>
-    <message>
         <source>新建节点</source>
         <translation>新建节点</translation>
-    </message>
-    <message>
-        <source>标签（可选）</source>
-        <translation>标签（可选）</translation>
     </message>
     <message>
         <source>添加超链接</source>
@@ -961,24 +800,12 @@
         <translation>移动</translation>
     </message>
     <message>
-        <source>移动节点</source>
-        <translation>移动节点</translation>
-    </message>
-    <message>
         <source>编辑名称</source>
         <translation>编辑名称</translation>
     </message>
     <message>
         <source>编辑</source>
         <translation>编辑</translation>
-    </message>
-    <message>
-        <source>超链接</source>
-        <translation>超链接</translation>
-    </message>
-    <message>
-        <source>还没有节点，点击新增节点开始构建星图</source>
-        <translation>还没有节点，点击新增节点开始构建星图</translation>
     </message>
     <message>
         <source>重命名连线</source>
@@ -988,32 +815,108 @@
         <source>名称</source>
         <translation>名称</translation>
     </message>
+    <message>
+        <source>上层星图已不可用</source>
+        <translation>上层星图已不可用</translation>
+    </message>
+    <message>
+        <source>内部链接</source>
+        <translation>内部链接</translation>
+    </message>
+    <message>
+        <source>创作记录</source>
+        <translation>创作记录</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>删除连线</source>
+        <translation>删除连线</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>子星图</source>
+        <translation>子星图</translation>
+    </message>
+    <message>
+        <source>子星图预览尚未就绪</source>
+        <translation>子星图预览尚未就绪</translation>
+    </message>
+    <message>
+        <source>尚无内部链接，选择目标开始建立。</source>
+        <translation>尚无内部链接，选择目标开始建立。</translation>
+    </message>
+    <message>
+        <source>已链接到：</source>
+        <translation>已链接到：</translation>
+    </message>
+    <message>
+        <source>找不到这个星图对象，请刷新目录后重试</source>
+        <translation>找不到这个星图对象，请刷新目录后重试</translation>
+    </message>
+    <message>
+        <source>新建子星图</source>
+        <translation>新建子星图</translation>
+    </message>
+    <message>
+        <source>无法打开这个子星图，请刷新目录后重试</source>
+        <translation>无法打开这个子星图，请刷新目录后重试</translation>
+    </message>
+    <message>
+        <source>星图位置已不可用，请刷新目录后重试</source>
+        <translation>星图位置已不可用，请刷新目录后重试</translation>
+    </message>
+    <message>
+        <source>暂时无法返回父星图，请重试</source>
+        <translation>暂时无法返回父星图，请重试</translation>
+    </message>
+    <message>
+        <source>查看引用</source>
+        <translation>查看引用</translation>
+    </message>
+    <message>
+        <source>标签与引用</source>
+        <translation>标签与引用</translation>
+    </message>
+    <message>
+        <source>登记名称</source>
+        <translation>登记名称</translation>
+    </message>
+    <message>
+        <source>确定</source>
+        <translation>确定</translation>
+    </message>
+    <message>
+        <source>节点保存失败，请重试</source>
+        <translation>节点保存失败，请重试</translation>
+    </message>
+    <message>
+        <source>节点已删除，请先处理草稿</source>
+        <translation>节点已删除，请先处理草稿</translation>
+    </message>
+    <message>
+        <source>连线</source>
+        <translation>连线</translation>
+    </message>
+    <message>
+        <source>选择目标</source>
+        <translation>选择目标</translation>
+    </message>
+    <message>
+        <source>重新指定</source>
+        <translation>重新指定</translation>
+    </message>
 </context>
 <context>
     <name>StarMapCard</name>
     <message>
         <source>主星图</source>
         <translation>主星图</translation>
-    </message>
-    <message>
-        <source>关系</source>
-        <translation>关系</translation>
-    </message>
-    <message>
-        <source>分钟前</source>
-        <translation>分钟前</translation>
-    </message>
-    <message>
-        <source>刚刚</source>
-        <translation>刚刚</translation>
-    </message>
-    <message>
-        <source>天前</source>
-        <translation>天前</translation>
-    </message>
-    <message>
-        <source>小时前</source>
-        <translation>小时前</translation>
     </message>
     <message>
         <source>已绑定</source>
@@ -1028,20 +931,20 @@
         <translation>独立星图</translation>
     </message>
     <message>
-        <source>节点</source>
-        <translation>节点</translation>
+        <source>%1 关系 · %2 链接</source>
+        <translation>%1 关系 · %2 链接</translation>
     </message>
     <message>
-        <source>链接</source>
-        <translation>链接</translation>
+        <source>%1 节点</source>
+        <translation>%1 节点</translation>
+    </message>
+    <message>
+        <source>创作记录</source>
+        <translation>创作记录</translation>
     </message>
 </context>
 <context>
     <name>StarMapController</name>
-    <message>
-        <source>创建子星图失败</source>
-        <translation>创建子星图失败</translation>
-    </message>
     <message>
         <source>创建星图失败</source>
         <translation>创建星图失败</translation>
@@ -1058,17 +961,17 @@
         <source>重命名星图失败</source>
         <translation>重命名星图失败</translation>
     </message>
+    <message>
+        <source>后端调用失败: </source>
+        <translation>后端调用失败: </translation>
+    </message>
+    <message>
+        <source>归入宿主星图失败</source>
+        <translation>归入宿主星图失败</translation>
+    </message>
 </context>
 <context>
     <name>StarMapGraphController</name>
-    <message>
-        <source>保存布局失败</source>
-        <translation>保存布局失败</translation>
-    </message>
-    <message>
-        <source>创建子星图入口失败</source>
-        <translation>创建子星图入口失败</translation>
-    </message>
     <message>
         <source>创建节点失败</source>
         <translation>创建节点失败</translation>
@@ -1094,10 +997,6 @@
         <translation>加载星图数据失败</translation>
     </message>
     <message>
-        <source>新节点</source>
-        <translation>新节点</translation>
-    </message>
-    <message>
         <source>星图后端未初始化</source>
         <translation>星图后端未初始化</translation>
     </message>
@@ -1118,39 +1017,40 @@
         <translation>更新连线失败</translation>
     </message>
     <message>
-        <source>添加超链接失败</source>
-        <translation>添加超链接失败</translation>
+        <source>写入失败，请检查空间和权限</source>
+        <translation>写入失败，请检查空间和权限</translation>
     </message>
     <message>
-        <source>自动布局失败</source>
-        <translation>自动布局失败</translation>
-    </message>
-</context>
-<context>
-    <name>StarMapInspector</name>
-    <message>
-        <source>删除节点</source>
-        <translation>删除节点</translation>
+        <source>列出内部链接失败</source>
+        <translation>列出内部链接失败</translation>
     </message>
     <message>
-        <source>删除连线</source>
-        <translation>删除连线</translation>
+        <source>创建子星图失败</source>
+        <translation>创建子星图失败</translation>
     </message>
     <message>
-        <source>属性</source>
-        <translation>属性</translation>
+        <source>删除内部链接失败</source>
+        <translation>删除内部链接失败</translation>
     </message>
     <message>
-        <source>标签</source>
-        <translation>标签</translation>
+        <source>更新内部链接失败</source>
+        <translation>更新内部链接失败</translation>
     </message>
     <message>
-        <source>标题</source>
-        <translation>标题</translation>
+        <source>未命名</source>
+        <translation>未命名</translation>
     </message>
     <message>
-        <source>请在左侧选择节点或连线</source>
-        <translation>请在左侧选择节点或连线</translation>
+        <source>添加内部链接失败</source>
+        <translation>添加内部链接失败</translation>
+    </message>
+    <message>
+        <source>节点内容缺失</source>
+        <translation>节点内容缺失</translation>
+    </message>
+    <message>
+        <source>这个星图对象已更新，请重新确认后再试</source>
+        <translation>这个星图对象已更新，请重新确认后再试</translation>
     </message>
 </context>
 <context>
@@ -1170,10 +1070,6 @@
     <message>
         <source>全局</source>
         <translation>全局</translation>
-    </message>
-    <message>
-        <source>删除素材失败，请刷新后重试</source>
-        <translation>删除素材失败，请刷新后重试</translation>
     </message>
     <message>
         <source>删除素材本体</source>
@@ -1255,33 +1151,51 @@
         <source>链接</source>
         <translation>链接</translation>
     </message>
+    <message>
+        <source>%1：仍有 %2 个引用</source>
+        <translation>%1：仍有 %2 个引用</translation>
+    </message>
+    <message>
+        <source>%1：删除失败</source>
+        <translation>%1：删除失败</translation>
+    </message>
+    <message>
+        <source>%1：已不在当前列表</source>
+        <translation>%1：已不在当前列表</translation>
+    </message>
+    <message>
+        <source>%1：无法读取引用</source>
+        <translation>%1：无法读取引用</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>删除「%1」？仍在使用的素材会保留。</source>
+        <translation>删除「%1」？仍在使用的素材会保留。</translation>
+    </message>
+    <message>
+        <source>删除所选 (%1)</source>
+        <translation>删除所选 (%1)</translation>
+    </message>
+    <message>
+        <source>删除所选素材 (%1)</source>
+        <translation>删除所选素材 (%1)</translation>
+    </message>
+    <message>
+        <source>删除选中的 %1 项素材？仍在使用的素材会保留。</source>
+        <translation>删除选中的 %1 项素材？仍在使用的素材会保留。</translation>
+    </message>
+    <message>
+        <source>已删除 %1 项，保留 %2 项：
+%3</source>
+        <translation>已删除 %1 项，保留 %2 项：
+%3</translation>
+    </message>
 </context>
 <context>
     <name>StarMapPage</name>
-    <message>
-        <source>%1 个星图</source>
-        <translation>%1 个星图</translation>
-    </message>
-    <message>
-        <source>+ 新建星图</source>
-        <translation>+ 新建星图</translation>
-    </message>
-    <message>
-        <source>[ 施工中 ]</source>
-        <translation>[ 施工中 ]</translation>
-    </message>
-    <message>
-        <source>例如：人物关系图</source>
-        <translation>例如：人物关系图</translation>
-    </message>
-    <message>
-        <source>创建</source>
-        <translation>创建</translation>
-    </message>
-    <message>
-        <source>创建你的第一个星图，构建角色关系与故事脉络</source>
-        <translation>创建你的第一个星图，构建角色关系与故事脉络</translation>
-    </message>
     <message>
         <source>删除</source>
         <translation>删除</translation>
@@ -1295,52 +1209,16 @@
         <translation>取消</translation>
     </message>
     <message>
-        <source>子星图名称</source>
-        <translation>子星图名称</translation>
-    </message>
-    <message>
         <source>打开</source>
         <translation>打开</translation>
-    </message>
-    <message>
-        <source>描述（可选）</source>
-        <translation>描述（可选）</translation>
-    </message>
-    <message>
-        <source>新建子星图</source>
-        <translation>新建子星图</translation>
     </message>
     <message>
         <source>新建星图</source>
         <translation>新建星图</translation>
     </message>
     <message>
-        <source>星图</source>
-        <translation>星图</translation>
-    </message>
-    <message>
-        <source>星图功能正在施工中，敬请期待</source>
-        <translation>星图功能正在施工中，敬请期待</translation>
-    </message>
-    <message>
-        <source>星图名称</source>
-        <translation>星图名称</translation>
-    </message>
-    <message>
         <source>星图标题</source>
         <translation>星图标题</translation>
-    </message>
-    <message>
-        <source>暂无星图</source>
-        <translation>暂无星图</translation>
-    </message>
-    <message>
-        <source>构建你的创作宇宙</source>
-        <translation>构建你的创作宇宙</translation>
-    </message>
-    <message>
-        <source>点击「新建星图」开始构建</source>
-        <translation>点击「新建星图」开始构建</translation>
     </message>
     <message>
         <source>确定</source>
@@ -1351,20 +1229,36 @@
         <translation>确定删除「%1」吗？此操作不可撤销。</translation>
     </message>
     <message>
-        <source>简要描述这个星图的内容</source>
-        <translation>简要描述这个星图的内容</translation>
-    </message>
-    <message>
-        <source>还没有星图</source>
-        <translation>还没有星图</translation>
-    </message>
-    <message>
         <source>重命名</source>
         <translation>重命名</translation>
     </message>
     <message>
         <source>重命名星图</source>
         <translation>重命名星图</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>删除所选（%1）</source>
+        <translation>删除所选（%1）</translation>
+    </message>
+    <message>
+        <source>批量删除已停止。已删除 %1 张星图，其余 %2 张未删除。</source>
+        <translation>批量删除已停止。已删除 %1 张星图，其余 %2 张未删除。</translation>
+    </message>
+    <message>
+        <source>未命名星图</source>
+        <translation>未命名星图</translation>
+    </message>
+    <message>
+        <source>正在删除（%1/%2）…</source>
+        <translation>正在删除（%1/%2）…</translation>
+    </message>
+    <message>
+        <source>确定删除所选的 %1 张星图吗？此操作不可撤销。</source>
+        <translation>确定删除所选的 %1 张星图吗？此操作不可撤销。</translation>
     </message>
 </context>
 <context>
@@ -1425,56 +1319,104 @@
 <context>
     <name>StarMapWorkspace</name>
     <message>
-        <source>+ 新建节点</source>
-        <translation>+ 新建节点</translation>
+        <source>作品库暂无素材</source>
+        <translation>作品库暂无素材</translation>
     </message>
     <message>
-        <source>← 返回</source>
-        <translation>← 返回</translation>
+        <source>全局库暂无素材</source>
+        <translation>全局库暂无素材</translation>
     </message>
     <message>
-        <source>放大</source>
-        <translation>放大</translation>
+        <source>全局素材库</source>
+        <translation>全局素材库</translation>
     </message>
     <message>
-        <source>星图功能将在后续版本实现，敬请期待</source>
-        <translation>星图功能将在后续版本实现，敬请期待</translation>
+        <source>删除</source>
+        <translation>删除</translation>
     </message>
     <message>
-        <source>星图正在施工</source>
-        <translation>星图正在施工</translation>
+        <source>删除星图对象失败</source>
+        <translation>删除星图对象失败</translation>
     </message>
     <message>
-        <source>星图编辑器</source>
-        <translation>星图编辑器</translation>
+        <source>加入素材库失败</source>
+        <translation>加入素材库失败</translation>
     </message>
     <message>
-        <source>缩小</source>
-        <translation>缩小</translation>
+        <source>名称</source>
+        <translation>名称</translation>
     </message>
     <message>
-        <source>自动布局</source>
-        <translation>自动布局</translation>
+        <source>子星图</source>
+        <translation>子星图</translation>
     </message>
     <message>
-        <source>解析星图层级路径失败</source>
-        <translation>解析星图层级路径失败</translation>
+        <source>当前作品素材库</source>
+        <translation>当前作品素材库</translation>
     </message>
     <message>
-        <source>重置视图</source>
-        <translation>重置视图</translation>
+        <source>当前星图暂无素材引用</source>
+        <translation>当前星图暂无素材引用</translation>
+    </message>
+    <message>
+        <source>当前星图素材</source>
+        <translation>当前星图素材</translation>
+    </message>
+    <message>
+        <source>找不到这个星图对象，请刷新目录后重试</source>
+        <translation>找不到这个星图对象，请刷新目录后重试</translation>
+    </message>
+    <message>
+        <source>无法将该对象加入素材库。</source>
+        <translation>无法将该对象加入素材库。</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图对象</source>
+        <translation>星图对象</translation>
+    </message>
+    <message>
+        <source>星图节点</source>
+        <translation>星图节点</translation>
+    </message>
+    <message>
+        <source>星图节点实例</source>
+        <translation>星图节点实例</translation>
+    </message>
+    <message>
+        <source>未命名</source>
+        <translation>未命名</translation>
+    </message>
+    <message>
+        <source>登记名称</source>
+        <translation>登记名称</translation>
+    </message>
+    <message>
+        <source>确定删除“%1”？</source>
+        <translation>确定删除“%1”？</translation>
+    </message>
+    <message>
+        <source>节点内容缺失</source>
+        <translation>节点内容缺失</translation>
+    </message>
+    <message>
+        <source>这个星图对象已更新，请重新确认后再试</source>
+        <translation>这个星图对象已更新，请重新确认后再试</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>重命名星图对象失败</source>
+        <translation>重命名星图对象失败</translation>
     </message>
 </context>
 <context>
     <name>StatsPreviewPage</name>
-    <message>
-        <source>今日纯输入</source>
-        <translation>今日纯输入</translation>
-    </message>
-    <message>
-        <source>作品排行</source>
-        <translation>作品排行</translation>
-    </message>
     <message>
         <source>分</source>
         <translation>分</translation>
@@ -1484,80 +1426,8 @@
         <translation>字</translation>
     </message>
     <message>
-        <source>已记录 %1 段</source>
-        <translation>已记录 %1 段</translation>
-    </message>
-    <message>
         <source>时</source>
         <translation>时</translation>
-    </message>
-    <message>
-        <source>暂无数据</source>
-        <translation>暂无数据</translation>
-    </message>
-    <message>
-        <source>未命名</source>
-        <translation>未命名</translation>
-    </message>
-    <message>
-        <source>未知设备</source>
-        <translation>未知设备</translation>
-    </message>
-    <message>
-        <source>本周活跃时长</source>
-        <translation>本周活跃时长</translation>
-    </message>
-    <message>
-        <source>本周纯输入</source>
-        <translation>本周纯输入</translation>
-    </message>
-    <message>
-        <source>本月纯输入</source>
-        <translation>本月纯输入</translation>
-    </message>
-    <message>
-        <source>活跃写作</source>
-        <translation>活跃写作</translation>
-    </message>
-    <message>
-        <source>章节排行</source>
-        <translation>章节排行</translation>
-    </message>
-    <message>
-        <source>统计</source>
-        <translation>统计</translation>
-    </message>
-    <message>
-        <source>统计读取失败：</source>
-        <translation>统计读取失败：</translation>
-    </message>
-    <message>
-        <source>设备统计</source>
-        <translation>设备统计</translation>
-    </message>
-    <message>
-        <source>追踪你的写作节奏与习惯</source>
-        <translation>追踪你的写作节奏与习惯</translation>
-    </message>
-    <message>
-        <source>速度曲线</source>
-        <translation>速度曲线</translation>
-    </message>
-    <message>
-        <source>近七天</source>
-        <translation>近七天</translation>
-    </message>
-    <message>
-        <source>近三十天</source>
-        <translation>近三十天</translation>
-    </message>
-    <message>
-        <source>近半年</source>
-        <translation>近半年</translation>
-    </message>
-    <message>
-        <source>自选区间</source>
-        <translation>自选区间</translation>
     </message>
     <message>
         <source>生涯</source>
@@ -1568,16 +1438,8 @@
         <translation>暂无本机记录</translation>
     </message>
     <message>
-        <source>数据范围 %1 – %2（本周口径，与上方区间选择分开）</source>
-        <translation>数据范围 %1 – %2（本周口径，与上方区间选择分开）</translation>
-    </message>
-    <message>
         <source>统计数据读取失败</source>
         <translation>统计数据读取失败</translation>
-    </message>
-    <message>
-        <source>详细统计读取失败</source>
-        <translation>详细统计读取失败</translation>
     </message>
     <message>
         <source>平均 %1 字/时 · %2 字/天</source>
@@ -1604,32 +1466,8 @@
         <translation>暂无记录</translation>
     </message>
     <message>
-        <source>平均 %1 字/时 · %2 字/天 · 有写作 %3 天</source>
-        <translation>平均 %1 字/时 · %2 字/天 · 有写作 %3 天</translation>
-    </message>
-    <message>
         <source>素笺写作已陪伴您 %1 天</source>
         <translation>素笺写作已陪伴您 %1 天</translation>
-    </message>
-    <message>
-        <source>详细统计</source>
-        <translation>详细统计</translation>
-    </message>
-    <message>
-        <source>作品 / 章节 / 设备 · 本周速度</source>
-        <translation>作品 / 章节 / 设备 · 本周速度</translation>
-    </message>
-    <message>
-        <source>本周速度曲线</source>
-        <translation>本周速度曲线</translation>
-    </message>
-    <message>
-        <source>峰值 %1 字/时 · %2 段</source>
-        <translation>峰值 %1 字/时 · %2 段</translation>
-    </message>
-    <message>
-        <source> 字</source>
-        <translation> 字</translation>
     </message>
     <message>
         <source>选择自选区间</source>
@@ -1646,6 +1484,58 @@
     <message>
         <source>开始日期需早于或等于结束日期</source>
         <translation>开始日期需早于或等于结束日期</translation>
+    </message>
+    <message>
+        <source>上个月</source>
+        <translation>上个月</translation>
+    </message>
+    <message>
+        <source>下个月</source>
+        <translation>下个月</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>平均时速仅计入本机已记录会话内的输入</source>
+        <translation>平均时速仅计入本机已记录会话内的输入</translation>
+    </message>
+    <message>
+        <source>年份</source>
+        <translation>年份</translation>
+    </message>
+    <message>
+        <source>开始日期：%1</source>
+        <translation>开始日期：%1</translation>
+    </message>
+    <message>
+        <source>月份</source>
+        <translation>月份</translation>
+    </message>
+    <message>
+        <source>确定</source>
+        <translation>确定</translation>
+    </message>
+    <message>
+        <source>结束日期：%1</source>
+        <translation>结束日期：%1</translation>
+    </message>
+    <message>
+        <source>计时覆盖 %1 / %2 字 · 会话用时 %3</source>
+        <translation>计时覆盖 %1 / %2 字 · 会话用时 %3</translation>
+    </message>
+    <message>
+        <source>选择</source>
+        <translation>选择</translation>
+    </message>
+    <message>
+        <source>选择开始日期</source>
+        <translation>选择开始日期</translation>
+    </message>
+    <message>
+        <source>选择结束日期</source>
+        <translation>选择结束日期</translation>
     </message>
 </context>
 <context>
@@ -1727,10 +1617,6 @@
         <translation>保存配置</translation>
     </message>
     <message>
-        <source>分支名</source>
-        <translation>分支名</translation>
-    </message>
-    <message>
         <source>同步中</source>
         <translation>同步中</translation>
     </message>
@@ -1747,16 +1633,8 @@
         <translation>同步失败</translation>
     </message>
     <message>
-        <source>同步设置</source>
-        <translation>同步设置</translation>
-    </message>
-    <message>
         <source>复制冲突信息</source>
         <translation>复制冲突信息</translation>
-    </message>
-    <message>
-        <source>存在冲突</source>
-        <translation>存在冲突</translation>
     </message>
     <message>
         <source>已同步</source>
@@ -1769,10 +1647,6 @@
     <message>
         <source>已按较新版本合并</source>
         <translation>已按较新版本合并</translation>
-    </message>
-    <message>
-        <source>已设置（输入新 Token 以覆盖）</source>
-        <translation>已设置（输入新 Token 以覆盖）</translation>
     </message>
     <message>
         <source>已配置</source>
@@ -1795,22 +1669,6 @@
         <translation>未配置</translation>
     </message>
     <message>
-        <source>正在同步...
-正在拉取远端清单
-正在比较本地和远端
-正在下载远端较新文件
-正在上传本地较新文件</source>
-        <translation>正在同步...
-正在拉取远端清单
-正在比较本地和远端
-正在下载远端较新文件
-正在上传本地较新文件</translation>
-    </message>
-    <message>
-        <source>正在同步...\n正在拉取远端清单\n正在比较本地和远端\n正在下载远端较新文件\n正在上传本地较新文件</source>
-        <translation>正在同步...\n正在拉取远端清单\n正在比较本地和远端\n正在下载远端较新文件\n正在上传本地较新文件</translation>
-    </message>
-    <message>
         <source>正在诊断...</source>
         <translation>正在诊断...</translation>
     </message>
@@ -1819,40 +1677,20 @@
         <translation>网络连接失败</translation>
     </message>
     <message>
-        <source>访问 Token</source>
-        <translation>访问 Token</translation>
-    </message>
-    <message>
         <source>诊断成功</source>
         <translation>诊断成功</translation>
-    </message>
-    <message>
-        <source>请输入 GitHub Personal Access Token</source>
-        <translation>请输入 GitHub Personal Access Token</translation>
     </message>
     <message>
         <source>运行诊断</source>
         <translation>运行诊断</translation>
     </message>
     <message>
-        <source>远程仓库地址</source>
-        <translation>远程仓库地址</translation>
-    </message>
-    <message>
         <source>远程分支不存在</source>
         <translation>远程分支不存在</translation>
     </message>
     <message>
-        <source>部分同步，存在正文冲突</source>
-        <translation>部分同步，存在正文冲突</translation>
-    </message>
-    <message>
         <source>配置同步</source>
         <translation>配置同步</translation>
-    </message>
-    <message>
-        <source>配置远端仓库并查看同步状态</source>
-        <translation>配置远端仓库并查看同步状态</translation>
     </message>
     <message>
         <source>保存配置失败</source>
@@ -1887,59 +1725,412 @@
         <translation>覆盖: </translation>
     </message>
     <message>
-        <source>冲突: </source>
-        <translation>冲突: </translation>
+        <source> 分钟</source>
+        <translation> 分钟</translation>
     </message>
     <message>
-        <source>冲突文件:</source>
-        <translation>冲突文件:</translation>
+        <source>GitHub Token 无效或已过期，请检查 Token 是否正确</source>
+        <translation>GitHub Token 无效或已过期，请检查 Token 是否正确</translation>
     </message>
     <message>
-        <source>详细错误:</source>
-        <translation>详细错误:</translation>
-    </message>
-</context>
-<context>
-    <name>TopWritingToolbar</name>
-    <message>
-        <source>一键排版</source>
-        <translation>一键排版</translation>
+        <source>GitHub Token 权限不足，请为目标仓库授予 Contents 读写权限</source>
+        <translation>GitHub Token 权限不足，请为目标仓库授予 Contents 读写权限</translation>
     </message>
     <message>
-        <source>字号</source>
-        <translation>字号</translation>
+        <source>上次同步未完成，等待自动重试；也可手动同步</source>
+        <translation>上次同步未完成，等待自动重试；也可手动同步</translation>
     </message>
     <message>
-        <source>星图</source>
-        <translation>星图</translation>
+        <source>上次成功：%1</source>
+        <translation>上次成功：%1</translation>
     </message>
     <message>
-        <source>正文宽度</source>
-        <translation>正文宽度</translation>
+        <source>仅当服务器要求特定用户名或分支时填写</source>
+        <translation>仅当服务器要求特定用户名或分支时填写</translation>
     </message>
     <message>
-        <source>段落</source>
-        <translation>段落</translation>
+        <source>仓库 HTTPS 地址</source>
+        <translation>仓库 HTTPS 地址</translation>
     </message>
     <message>
-        <source>段落开头缩进两个字符</source>
-        <translation>段落开头缩进两个字符</translation>
+        <source>仓库不存在或无访问权限</source>
+        <translation>仓库不存在或无访问权限</translation>
     </message>
     <message>
-        <source>段落设置</source>
-        <translation>段落设置</translation>
+        <source>作品不存在</source>
+        <translation>作品不存在</translation>
     </message>
     <message>
-        <source>统计</source>
-        <translation>统计</translation>
+        <source>依赖数据组未完成</source>
+        <translation>依赖数据组未完成</translation>
     </message>
     <message>
-        <source>行距倍数</source>
-        <translation>行距倍数</translation>
+        <source>保存同步密钥失败</source>
+        <translation>保存同步密钥失败</translation>
     </message>
     <message>
-        <source>首行缩进</source>
-        <translation>首行缩进</translation>
+        <source>保存同步配置失败</source>
+        <translation>保存同步配置失败</translation>
+    </message>
+    <message>
+        <source>保存配置后按设定间隔自动执行同步；修改开关或间隔后需点击「保存配置」</source>
+        <translation>保存配置后按设定间隔自动执行同步；修改开关或间隔后需点击「保存配置」</translation>
+    </message>
+    <message>
+        <source>保存配置失败，原凭据未能恢复，请重新设置同步凭据</source>
+        <translation>保存配置失败，原凭据未能恢复，请重新设置同步凭据</translation>
+    </message>
+    <message>
+        <source>克隆失败</source>
+        <translation>克隆失败</translation>
+    </message>
+    <message>
+        <source>克隆并初始化成功</source>
+        <translation>克隆并初始化成功</translation>
+    </message>
+    <message>
+        <source>克隆成功但初始化失败</source>
+        <translation>克隆成功但初始化失败</translation>
+    </message>
+    <message>
+        <source>公开仓库可留空</source>
+        <translation>公开仓库可留空</translation>
+    </message>
+    <message>
+        <source>其他</source>
+        <translation>其他</translation>
+    </message>
+    <message>
+        <source>其余数据组已完成同步</source>
+        <translation>其余数据组已完成同步</translation>
+    </message>
+    <message>
+        <source>冲突</source>
+        <translation>冲突</translation>
+    </message>
+    <message>
+        <source>分支</source>
+        <translation>分支</translation>
+    </message>
+    <message>
+        <source>分支已恢复并同步完成</source>
+        <translation>分支已恢复并同步完成</translation>
+    </message>
+    <message>
+        <source>删除目标无效</source>
+        <translation>删除目标无效</translation>
+    </message>
+    <message>
+        <source>剪贴板不可用</source>
+        <translation>剪贴板不可用</translation>
+    </message>
+    <message>
+        <source>功能尚未实现</source>
+        <translation>功能尚未实现</translation>
+    </message>
+    <message>
+        <source>加载同步凭据失败</source>
+        <translation>加载同步凭据失败</translation>
+    </message>
+    <message>
+        <source>加载同步配置失败</source>
+        <translation>加载同步配置失败</translation>
+    </message>
+    <message>
+        <source>卷不存在</source>
+        <translation>卷不存在</translation>
+    </message>
+    <message>
+        <source>同步</source>
+        <translation>同步</translation>
+    </message>
+    <message>
+        <source>同步冲突，请手动处理冲突文件后重试</source>
+        <translation>同步冲突，请手动处理冲突文件后重试</translation>
+    </message>
+    <message>
+        <source>同步出错</source>
+        <translation>同步出错</translation>
+    </message>
+    <message>
+        <source>同步失败，请检查网络和配置</source>
+        <translation>同步失败，请检查网络和配置</translation>
+    </message>
+    <message>
+        <source>同步完成</source>
+        <translation>同步完成</translation>
+    </message>
+    <message>
+        <source>同步完成，存在冲突文件</source>
+        <translation>同步完成，存在冲突文件</translation>
+    </message>
+    <message>
+        <source>同步完成：成功 %1 组</source>
+        <translation>同步完成：成功 %1 组</translation>
+    </message>
+    <message>
+        <source>同步已取消</source>
+        <translation>同步已取消</translation>
+    </message>
+    <message>
+        <source>同步已禁用</source>
+        <translation>同步已禁用</translation>
+    </message>
+    <message>
+        <source>同步待处理：成功 %1 组，待处理 %2 组</source>
+        <translation>同步待处理：成功 %1 组，待处理 %2 组</translation>
+    </message>
+    <message>
+        <source>同步服务器已变更，请输入该服务器的凭据，或勾选清除原凭据</source>
+        <translation>同步服务器已变更，请输入该服务器的凭据，或勾选清除原凭据</translation>
+    </message>
+    <message>
+        <source>同步未完成：已处理 %1 组，失败 %2 组</source>
+        <translation>同步未完成：已处理 %1 组，失败 %2 组</translation>
+    </message>
+    <message>
+        <source>同步未完成：成功 %1 组，失败 %2 组</source>
+        <translation>同步未完成：成功 %1 组，失败 %2 组</translation>
+    </message>
+    <message>
+        <source>同步未开始：</source>
+        <translation>同步未开始：</translation>
+    </message>
+    <message>
+        <source>同步正在运行中</source>
+        <translation>同步正在运行中</translation>
+    </message>
+    <message>
+        <source>同步被阻止：本地有未提交的更改</source>
+        <translation>同步被阻止：本地有未提交的更改</translation>
+    </message>
+    <message>
+        <source>同步过程异常终止</source>
+        <translation>同步过程异常终止</translation>
+    </message>
+    <message>
+        <source>同步间隔</source>
+        <translation>同步间隔</translation>
+    </message>
+    <message>
+        <source>密码或访问令牌（可选）</source>
+        <translation>密码或访问令牌（可选）</translation>
+    </message>
+    <message>
+        <source>工作区目录无效</source>
+        <translation>工作区目录无效</translation>
+    </message>
+    <message>
+        <source>已设置（输入新值以覆盖）</source>
+        <translation>已设置（输入新值以覆盖）</translation>
+    </message>
+    <message>
+        <source>已配置，尚未测试</source>
+        <translation>已配置，尚未测试</translation>
+    </message>
+    <message>
+        <source>已阻止空内容覆盖</source>
+        <translation>已阻止空内容覆盖</translation>
+    </message>
+    <message>
+        <source>应用数据/星图（%1 处）</source>
+        <translation>应用数据/星图（%1 处）</translation>
+    </message>
+    <message>
+        <source>拒绝删除根目录</source>
+        <translation>拒绝删除根目录</translation>
+    </message>
+    <message>
+        <source>推送失败</source>
+        <translation>推送失败</translation>
+    </message>
+    <message>
+        <source>推送失败且保存配置失败</source>
+        <translation>推送失败且保存配置失败</translation>
+    </message>
+    <message>
+        <source>推送被拒绝：远端包含本地尚未同步的提交</source>
+        <translation>推送被拒绝：远端包含本地尚未同步的提交</translation>
+    </message>
+    <message>
+        <source>操作失败</source>
+        <translation>操作失败</translation>
+    </message>
+    <message>
+        <source>数据格式异常</source>
+        <translation>数据格式异常</translation>
+    </message>
+    <message>
+        <source>数据解析失败</source>
+        <translation>数据解析失败</translation>
+    </message>
+    <message>
+        <source>文件读写失败</source>
+        <translation>文件读写失败</translation>
+    </message>
+    <message>
+        <source>无需同步，本地与远端一致</source>
+        <translation>无需同步，本地与远端一致</translation>
+    </message>
+    <message>
+        <source>最近一次失败缺少对应的完整报告；现有报告来自更早的同步，不能作为本轮失败详情。</source>
+        <translation>最近一次失败缺少对应的完整报告；现有报告来自更早的同步，不能作为本轮失败详情。</translation>
+    </message>
+    <message>
+        <source>最近一次实际开始：%1</source>
+        <translation>最近一次实际开始：%1</translation>
+    </message>
+    <message>
+        <source>最近一次实际开始：未知</source>
+        <translation>最近一次实际开始：未知</translation>
+    </message>
+    <message>
+        <source>未打开工作区</source>
+        <translation>未打开工作区</translation>
+    </message>
+    <message>
+        <source>未能确认上传到远端</source>
+        <translation>未能确认上传到远端</translation>
+    </message>
+    <message>
+        <source>未设置访问 Token</source>
+        <translation>未设置访问 Token</translation>
+    </message>
+    <message>
+        <source>未设置远程仓库地址</source>
+        <translation>未设置远程仓库地址</translation>
+    </message>
+    <message>
+        <source>本地与远端仓库历史不相关，无法自动同步</source>
+        <translation>本地与远端仓库历史不相关，无法自动同步</translation>
+    </message>
+    <message>
+        <source>本地存储</source>
+        <translation>本地存储</translation>
+    </message>
+    <message>
+        <source>本地文件缺少删除记录</source>
+        <translation>本地文件缺少删除记录</translation>
+    </message>
+    <message>
+        <source>权限</source>
+        <translation>权限</translation>
+    </message>
+    <message>
+        <source>标题不能为空</source>
+        <translation>标题不能为空</translation>
+    </message>
+    <message>
+        <source>核心模块未初始化</source>
+        <translation>核心模块未初始化</translation>
+    </message>
+    <message>
+        <source>核心模块错误</source>
+        <translation>核心模块错误</translation>
+    </message>
+    <message>
+        <source>正在初始化 GitHub 连接...</source>
+        <translation>正在初始化 GitHub 连接...</translation>
+    </message>
+    <message>
+        <source>正在同步...</source>
+        <translation>正在同步...</translation>
+    </message>
+    <message>
+        <source>正在后台同步...</source>
+        <translation>正在后台同步...</translation>
+    </message>
+    <message>
+        <source>清除已保存的凭据</source>
+        <translation>清除已保存的凭据</translation>
+    </message>
+    <message>
+        <source>用户名</source>
+        <translation>用户名</translation>
+    </message>
+    <message>
+        <source>留空自动使用 git</source>
+        <translation>留空自动使用 git</translation>
+    </message>
+    <message>
+        <source>目录非空且不是工作区</source>
+        <translation>目录非空且不是工作区</translation>
+    </message>
+    <message>
+        <source>章节不存在</source>
+        <translation>章节不存在</translation>
+    </message>
+    <message>
+        <source>章节已在远端被删除，已刷新列表</source>
+        <translation>章节已在远端被删除，已刷新列表</translation>
+    </message>
+    <message>
+        <source>结果：%1</source>
+        <translation>结果：%1</translation>
+    </message>
+    <message>
+        <source>网络</source>
+        <translation>网络</translation>
+    </message>
+    <message>
+        <source>自动同步</source>
+        <translation>自动同步</translation>
+    </message>
+    <message>
+        <source>解析数据失败</source>
+        <translation>解析数据失败</translation>
+    </message>
+    <message>
+        <source>认证</source>
+        <translation>认证</translation>
+    </message>
+    <message>
+        <source>诊断失败</source>
+        <translation>诊断失败</translation>
+    </message>
+    <message>
+        <source>诊断完成</source>
+        <translation>诊断完成</translation>
+    </message>
+    <message>
+        <source>诊断过程异常终止</source>
+        <translation>诊断过程异常终止</translation>
+    </message>
+    <message>
+        <source>该目录已是 Git 仓库但不是工作区</source>
+        <translation>该目录已是 Git 仓库但不是工作区</translation>
+    </message>
+    <message>
+        <source>请求限流</source>
+        <translation>请求限流</translation>
+    </message>
+    <message>
+        <source>身份验证失败</source>
+        <translation>身份验证失败</translation>
+    </message>
+    <message>
+        <source>远端已收到更新，本地还未确认</source>
+        <translation>远端已收到更新，本地还未确认</translation>
+    </message>
+    <message>
+        <source>远端已配置，同步成功</source>
+        <translation>远端已配置，同步成功</translation>
+    </message>
+    <message>
+        <source>部分同步，存在未处理冲突</source>
+        <translation>部分同步，存在未处理冲突</translation>
+    </message>
+    <message>
+        <source>部分同步：成功 %1 组，失败 %2 组</source>
+        <translation>部分同步：成功 %1 组，失败 %2 组</translation>
+    </message>
+    <message>
+        <source>部分同步：非冲突文件已同步，{conflict_count} 个冲突待处理</source>
+        <translation>部分同步：非冲突文件已同步，{conflict_count} 个冲突待处理</translation>
+    </message>
+    <message>
+        <source>高级设置</source>
+        <translation>高级设置</translation>
     </message>
 </context>
 <context>
@@ -1960,24 +2151,9 @@
         <source>重命名失败：缺失节点 ID</source>
         <translation>重命名失败：缺失节点 ID</translation>
     </message>
-</context>
-<context>
-    <name>WritingWorkspace</name>
-    <message>
-        <source>作品</source>
-        <translation>作品</translation>
-    </message>
-    <message>
-        <source>保存被阻止</source>
-        <translation>保存被阻止</translation>
-    </message>
     <message>
         <source>删除</source>
         <translation>删除</translation>
-    </message>
-    <message>
-        <source>新卷</source>
-        <translation>新卷</translation>
     </message>
     <message>
         <source>新建卷</source>
@@ -1986,6 +2162,21 @@
     <message>
         <source>新建章节</source>
         <translation>新建章节</translation>
+    </message>
+    <message>
+        <source>暂无作品</source>
+        <translation>暂无作品</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>重命名</translation>
+    </message>
+</context>
+<context>
+    <name>WritingWorkspace</name>
+    <message>
+        <source>保存被阻止</source>
+        <translation>保存被阻止</translation>
     </message>
     <message>
         <source>确定</source>
@@ -2000,8 +2191,44 @@
         <translation>请选择或新建章节</translation>
     </message>
     <message>
-        <source>重命名</source>
-        <translation>重命名</translation>
+        <source>仍有未提交草稿待恢复；本次只处理完当前可恢复的一部分</source>
+        <translation>仍有未提交草稿待恢复；本次只处理完当前可恢复的一部分</translation>
+    </message>
+    <message>
+        <source>展开工具面板</source>
+        <translation>展开工具面板</translation>
+    </message>
+    <message>
+        <source>当前章节尚未成功保存，已阻止移动</source>
+        <translation>当前章节尚未成功保存，已阻止移动</translation>
+    </message>
+    <message>
+        <source>当前章节已被删除，未保存的编辑已保留。</source>
+        <translation>当前章节已被删除，未保存的编辑已保留。</translation>
+    </message>
+    <message>
+        <source>收起工具面板</source>
+        <translation>收起工具面板</translation>
+    </message>
+    <message>
+        <source>显示右侧工具栏</source>
+        <translation>显示右侧工具栏</translation>
+    </message>
+    <message>
+        <source>草稿扫描不完整，正在重试完整恢复；完成前不会打开章节</source>
+        <translation>草稿扫描不完整，正在重试完整恢复；完成前不会打开章节</translation>
+    </message>
+    <message>
+        <source>该章节有未能隔离的未提交草稿，已阻止打开以免覆盖；请查看日志与保留目录</source>
+        <translation>该章节有未能隔离的未提交草稿，已阻止打开以免覆盖；请查看日志与保留目录</translation>
+    </message>
+    <message>
+        <source>部分未提交草稿已归档保留；本章编辑将从已保存正文开始</source>
+        <translation>部分未提交草稿已归档保留；本章编辑将从已保存正文开始</translation>
+    </message>
+    <message>
+        <source>部分章节的未提交草稿未能隔离，已阻止打开这些章节，请查看日志与保留目录</source>
+        <translation>部分章节的未提交草稿未能隔离，已阻止打开这些章节，请查看日志与保留目录</translation>
     </message>
 </context>
 <context>
@@ -2169,6 +2396,326 @@
     <message>
         <source>重命名</source>
         <translation>重命名</translation>
+    </message>
+    <message>
+        <source>GitHub Token 无效或已过期，请检查 Token 是否正确</source>
+        <translation>GitHub Token 无效或已过期，请检查 Token 是否正确</translation>
+    </message>
+    <message>
+        <source>GitHub Token 权限不足，请为目标仓库授予 Contents 读写权限</source>
+        <translation>GitHub Token 权限不足，请为目标仓库授予 Contents 读写权限</translation>
+    </message>
+    <message>
+        <source>上次同步未完成，等待自动重试；也可手动同步</source>
+        <translation>上次同步未完成，等待自动重试；也可手动同步</translation>
+    </message>
+    <message>
+        <source>仓库不存在或无访问权限</source>
+        <translation>仓库不存在或无访问权限</translation>
+    </message>
+    <message>
+        <source>作品</source>
+        <translation>作品</translation>
+    </message>
+    <message>
+        <source>保存失败</source>
+        <translation>保存失败</translation>
+    </message>
+    <message>
+        <source>保存应用设置失败</source>
+        <translation>保存应用设置失败</translation>
+    </message>
+    <message>
+        <source>保存当前章节失败</source>
+        <translation>保存当前章节失败</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>写作统计尚未保存：%1</source>
+        <translation>写作统计尚未保存：%1</translation>
+    </message>
+    <message>
+        <source>分支已恢复并同步完成</source>
+        <translation>分支已恢复并同步完成</translation>
+    </message>
+    <message>
+        <source>别名：%1</source>
+        <translation>别名：%1</translation>
+    </message>
+    <message>
+        <source>同步出错</source>
+        <translation>同步出错</translation>
+    </message>
+    <message>
+        <source>同步失败</source>
+        <translation>同步失败</translation>
+    </message>
+    <message>
+        <source>同步完成</source>
+        <translation>同步完成</translation>
+    </message>
+    <message>
+        <source>同步完成，存在冲突文件</source>
+        <translation>同步完成，存在冲突文件</translation>
+    </message>
+    <message>
+        <source>同步已禁用</source>
+        <translation>同步已禁用</translation>
+    </message>
+    <message>
+        <source>同步服务当前不可用</source>
+        <translation>同步服务当前不可用</translation>
+    </message>
+    <message>
+        <source>同步未完成</source>
+        <translation>同步未完成</translation>
+    </message>
+    <message>
+        <source>同步未开始</source>
+        <translation>同步未开始</translation>
+    </message>
+    <message>
+        <source>同步未开始：%1</source>
+        <translation>同步未开始：%1</translation>
+    </message>
+    <message>
+        <source>同步状态</source>
+        <translation>同步状态</translation>
+    </message>
+    <message>
+        <source>同步被阻止：本地有未提交的更改</source>
+        <translation>同步被阻止：本地有未提交的更改</translation>
+    </message>
+    <message>
+        <source>同步请求已接收，正在确认执行状态</source>
+        <translation>同步请求已接收，正在确认执行状态</translation>
+    </message>
+    <message>
+        <source>同步过程异常终止</source>
+        <translation>同步过程异常终止</translation>
+    </message>
+    <message>
+        <source>工作区同步布局尚未就绪</source>
+        <translation>工作区同步布局尚未就绪</translation>
+    </message>
+    <message>
+        <source>工作区目录无效</source>
+        <translation>工作区目录无效</translation>
+    </message>
+    <message>
+        <source>已按较新版本合并</source>
+        <translation>已按较新版本合并</translation>
+    </message>
+    <message>
+        <source>已排队：当前同步结束后开始</source>
+        <translation>已排队：当前同步结束后开始</translation>
+    </message>
+    <message>
+        <source>已确认误写：%1</source>
+        <translation>已确认误写：%1</translation>
+    </message>
+    <message>
+        <source>已配置，尚未测试</source>
+        <translation>已配置，尚未测试</translation>
+    </message>
+    <message>
+        <source>当前同步正在运行，本次请求已排队</source>
+        <translation>当前同步正在运行，本次请求已排队</translation>
+    </message>
+    <message>
+        <source>当前章节尚未保存</source>
+        <translation>当前章节尚未保存</translation>
+    </message>
+    <message>
+        <source>您确定要删除所选的 %1 部作品及其所有分卷、章节吗？</source>
+        <translation>您确定要删除所选的 %1 部作品及其所有分卷、章节吗？</translation>
+    </message>
+    <message>
+        <source>批量删除已停止。已删除 %1 部作品，其余 %2 部未删除。</source>
+        <translation>批量删除已停止。已删除 %1 部作品，其余 %2 部未删除。</translation>
+    </message>
+    <message>
+        <source>推送被拒绝：远端包含本地尚未同步的提交</source>
+        <translation>推送被拒绝：远端包含本地尚未同步的提交</translation>
+    </message>
+    <message>
+        <source>操作失败</source>
+        <translation>操作失败</translation>
+    </message>
+    <message>
+        <source>无</source>
+        <translation>无</translation>
+    </message>
+    <message>
+        <source>无法定位正文锚点范围</source>
+        <translation>无法定位正文锚点范围</translation>
+    </message>
+    <message>
+        <source>无法定位该星图目标，请重新搜索</source>
+        <translation>无法定位该星图目标，请重新搜索</translation>
+    </message>
+    <message>
+        <source>无法打开目标作品，请重新搜索</source>
+        <translation>无法打开目标作品，请重新搜索</translation>
+    </message>
+    <message>
+        <source>无法打开目标章节：%1</source>
+        <translation>无法打开目标章节：%1</translation>
+    </message>
+    <message>
+        <source>无法打开该星图</source>
+        <translation>无法打开该星图</translation>
+    </message>
+    <message>
+        <source>无法打开链接目标章节：%1</source>
+        <translation>无法打开链接目标章节：%1</translation>
+    </message>
+    <message>
+        <source>无法查找星图目标</source>
+        <translation>无法查找星图目标</translation>
+    </message>
+    <message>
+        <source>无法离开当前章节：%1</source>
+        <translation>无法离开当前章节：%1</translation>
+    </message>
+    <message>
+        <source>无法记录同步请求</source>
+        <translation>无法记录同步请求</translation>
+    </message>
+    <message>
+        <source>无法读取星图目标</source>
+        <translation>无法读取星图目标</translation>
+    </message>
+    <message>
+        <source>无法读取正文锚点位置</source>
+        <translation>无法读取正文锚点位置</translation>
+    </message>
+    <message>
+        <source>无需同步，本地与远端一致</source>
+        <translation>无需同步，本地与远端一致</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图节点尚未保存。请关闭设置并保存草稿，再切换工作区。</source>
+        <translation>星图节点尚未保存。请关闭设置并保存草稿，再切换工作区。</translation>
+    </message>
+    <message>
+        <source>未命名作品</source>
+        <translation>未命名作品</translation>
+    </message>
+    <message>
+        <source>未打开工作区</source>
+        <translation>未打开工作区</translation>
+    </message>
+    <message>
+        <source>未知错误</source>
+        <translation>未知错误</translation>
+    </message>
+    <message>
+        <source>未能取得有效的同步请求编号</source>
+        <translation>未能取得有效的同步请求编号</translation>
+    </message>
+    <message>
+        <source>未能确认本次同步已启动或排队</source>
+        <translation>未能确认本次同步已启动或排队</translation>
+    </message>
+    <message>
+        <source>未能确认本次同步状态</source>
+        <translation>未能确认本次同步状态</translation>
+    </message>
+    <message>
+        <source>未设置访问 Token</source>
+        <translation>未设置访问 Token</translation>
+    </message>
+    <message>
+        <source>未设置远程仓库地址</source>
+        <translation>未设置远程仓库地址</translation>
+    </message>
+    <message>
+        <source>本地与远端仓库历史不相关，无法自动同步</source>
+        <translation>本地与远端仓库历史不相关，无法自动同步</translation>
+    </message>
+    <message>
+        <source>正在准备同步…</source>
+        <translation>正在准备同步…</translation>
+    </message>
+    <message>
+        <source>正在初始化同步连接</source>
+        <translation>正在初始化同步连接</translation>
+    </message>
+    <message>
+        <source>正在删除（%1/%2）…</source>
+        <translation>正在删除（%1/%2）…</translation>
+    </message>
+    <message>
+        <source>正在同步</source>
+        <translation>正在同步</translation>
+    </message>
+    <message>
+        <source>正文中自动链接已关闭</source>
+        <translation>正文中自动链接已关闭</translation>
+    </message>
+    <message>
+        <source>正文中自动链接已开启</source>
+        <translation>正文中自动链接已开启</translation>
+    </message>
+    <message>
+        <source>正文保存超时，已取消关闭</source>
+        <translation>正文保存超时，已取消关闭</translation>
+    </message>
+    <message>
+        <source>正文尚未保存，已取消关闭：%1</source>
+        <translation>正文尚未保存，已取消关闭：%1</translation>
+    </message>
+    <message>
+        <source>正文锚点已删除或不存在</source>
+        <translation>正文锚点已删除或不存在</translation>
+    </message>
+    <message>
+        <source>登记名称</source>
+        <translation>登记名称</translation>
+    </message>
+    <message>
+        <source>登记名称目标已删除或不存在</source>
+        <translation>登记名称目标已删除或不存在</translation>
+    </message>
+    <message>
+        <source>目标已不存在或已被删除</source>
+        <translation>目标已不存在或已被删除</translation>
+    </message>
+    <message>
+        <source>网络连接失败</source>
+        <translation>网络连接失败</translation>
+    </message>
+    <message>
+        <source>节点正文尚未保存，无法离开星图</source>
+        <translation>节点正文尚未保存，无法离开星图</translation>
+    </message>
+    <message>
+        <source>设置未保存。请重新打开设置并重试。</source>
+        <translation>设置未保存。请重新打开设置并重试。</translation>
+    </message>
+    <message>
+        <source>该结果没有可导航的目标</source>
+        <translation>该结果没有可导航的目标</translation>
+    </message>
+    <message>
+        <source>身份验证失败</source>
+        <translation>身份验证失败</translation>
+    </message>
+    <message>
+        <source>远程分支不存在</source>
+        <translation>远程分支不存在</translation>
+    </message>
+    <message>
+        <source>部分同步，仍有冲突待处理</source>
+        <translation>部分同步，仍有冲突待处理</translation>
     </message>
 </context>
 <context>
@@ -2401,210 +2948,6 @@
         <source>chapter.deleted_remotely_refreshed</source>
         <translation>章节已在远端被删除，已刷新列表</translation>
     </message>
-    <message>
-        <source>作品不存在</source>
-        <translation>作品不存在</translation>
-    </message>
-    <message>
-        <source>保存同步密钥失败</source>
-        <translation>保存同步密钥失败</translation>
-    </message>
-    <message>
-        <source>保存同步配置失败</source>
-        <translation>保存同步配置失败</translation>
-    </message>
-    <message>
-        <source>克隆失败</source>
-        <translation>克隆失败</translation>
-    </message>
-    <message>
-        <source>克隆并初始化成功</source>
-        <translation>克隆并初始化成功</translation>
-    </message>
-    <message>
-        <source>克隆成功但初始化失败</source>
-        <translation>克隆成功但初始化失败</translation>
-    </message>
-    <message>
-        <source>内置主题</source>
-        <translation>内置主题</translation>
-    </message>
-    <message>
-        <source>分支已恢复并同步完成</source>
-        <translation>分支已恢复并同步完成</translation>
-    </message>
-    <message>
-        <source>剪贴板不可用</source>
-        <translation>剪贴板不可用</translation>
-    </message>
-    <message>
-        <source>功能尚未实现</source>
-        <translation>功能尚未实现</translation>
-    </message>
-    <message>
-        <source>加载同步配置失败</source>
-        <translation>加载同步配置失败</translation>
-    </message>
-    <message>
-        <source>卷不存在</source>
-        <translation>卷不存在</translation>
-    </message>
-    <message>
-        <source>同步出错</source>
-        <translation>同步出错</translation>
-    </message>
-    <message>
-        <source>同步完成</source>
-        <translation>同步完成</translation>
-    </message>
-    <message>
-        <source>已按较新版本合并</source>
-        <translation>已按较新版本合并</translation>
-    </message>
-    <message>
-        <source>同步完成，存在冲突文件</source>
-        <translation>同步完成，存在冲突文件</translation>
-    </message>
-    <message>
-        <source>同步已取消：保存当前章节失败，请检查编辑器内容后重试</source>
-        <translation>同步已取消：保存当前章节失败，请检查编辑器内容后重试</translation>
-    </message>
-    <message>
-        <source>同步已禁用</source>
-        <translation>同步已禁用</translation>
-    </message>
-    <message>
-        <source>同步正在运行中</source>
-        <translation>同步正在运行中</translation>
-    </message>
-    <message>
-        <source>同步状态解析失败，请复制诊断信息反馈</source>
-        <translation>同步状态解析失败，请复制诊断信息反馈</translation>
-    </message>
-    <message>
-        <source>同步被阻止：本地有未提交的更改</source>
-        <translation>同步被阻止：本地有未提交的更改</translation>
-    </message>
-    <message>
-        <source>同步过程异常终止</source>
-        <translation>同步过程异常终止</translation>
-    </message>
-    <message>
-        <source>工作区目录无效</source>
-        <translation>工作区目录无效</translation>
-    </message>
-    <message>
-        <source>已配置，尚未测试</source>
-        <translation>已配置，尚未测试</translation>
-    </message>
-    <message>
-        <source>已阻止空内容覆盖</source>
-        <translation>已阻止空内容覆盖</translation>
-    </message>
-    <message>
-        <source>推送失败</source>
-        <translation>推送失败</translation>
-    </message>
-    <message>
-        <source>推送失败且保存配置失败</source>
-        <translation>推送失败且保存配置失败</translation>
-    </message>
-    <message>
-        <source>数据格式异常</source>
-        <translation>数据格式异常</translation>
-    </message>
-    <message>
-        <source>文件读写失败</source>
-        <translation>文件读写失败</translation>
-    </message>
-    <message>
-        <source>无冲突文件</source>
-        <translation>无冲突文件</translation>
-    </message>
-    <message>
-        <source>无需同步，本地与远端一致</source>
-        <translation>无需同步，本地与远端一致</translation>
-    </message>
-    <message>
-        <source>未设置访问 Token</source>
-        <translation>未设置访问 Token</translation>
-    </message>
-    <message>
-        <source>未设置远程仓库地址</source>
-        <translation>未设置远程仓库地址</translation>
-    </message>
-    <message>
-        <source>标题不能为空</source>
-        <translation>标题不能为空</translation>
-    </message>
-    <message>
-        <source>核心模块未初始化</source>
-        <translation>核心模块未初始化</translation>
-    </message>
-    <message>
-        <source>正在初始化 GitHub 连接...</source>
-        <translation>正在初始化 GitHub 连接...</translation>
-    </message>
-    <message>
-        <source>正在同步...</source>
-        <translation>正在同步...</translation>
-    </message>
-    <message>
-        <source>正在后台同步...</source>
-        <translation>正在后台同步...</translation>
-    </message>
-    <message>
-        <source>目录非空且不是工作区</source>
-        <translation>目录非空且不是工作区</translation>
-    </message>
-    <message>
-        <source>章节不存在</source>
-        <translation>章节不存在</translation>
-    </message>
-    <message>
-        <source>章节已在远端被删除，已刷新列表</source>
-        <translation>章节已在远端被删除，已刷新列表</translation>
-    </message>
-    <message>
-        <source>素笺默认</source>
-        <translation>素笺默认</translation>
-    </message>
-    <message>
-        <source>解析数据失败</source>
-        <translation>解析数据失败</translation>
-    </message>
-    <message>
-        <source>诊断信息可复制</source>
-        <translation>诊断信息可复制</translation>
-    </message>
-    <message>
-        <source>诊断失败</source>
-        <translation>诊断失败</translation>
-    </message>
-    <message>
-        <source>诊断完成</source>
-        <translation>诊断完成</translation>
-    </message>
-    <message>
-        <source>诊断过程异常终止</source>
-        <translation>诊断过程异常终止</translation>
-    </message>
-    <message>
-        <source>该目录已是 Git 仓库但不是工作区</source>
-        <translation>该目录已是 Git 仓库但不是工作区</translation>
-    </message>
-    <message>
-        <source>还有更多文件</source>
-        <translation>还有更多文件</translation>
-    </message>
-    <message>
-        <source>远端已配置，同步成功</source>
-        <translation>远端已配置，同步成功</translation>
-    </message>
-    <message>
-        <source>选择内置主题配色方案</source>
-        <translation>选择内置主题配色方案</translation>
-    </message>
 </context>
 <context>
     <name>SyncConflictPanel</name>
@@ -2680,12 +3023,48 @@
         <source>采用远端</source>
         <translation>采用远端</translation>
     </message>
+    <message>
+        <source>关闭</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>操作</source>
+        <translation>操作</translation>
+    </message>
 </context>
 <context>
     <name>GlobalTopActions</name>
     <message>
         <source>搜索</source>
         <translation>搜索</translation>
+    </message>
+    <message>
+        <source>同步</source>
+        <translation>同步</translation>
+    </message>
+    <message>
+        <source>同步中</source>
+        <translation>同步中</translation>
+    </message>
+    <message>
+        <source>同步冲突</source>
+        <translation>同步冲突</translation>
+    </message>
+    <message>
+        <source>同步失败</source>
+        <translation>同步失败</translation>
+    </message>
+    <message>
+        <source>已同步</source>
+        <translation>已同步</translation>
+    </message>
+    <message>
+        <source>立即同步</source>
+        <translation>立即同步</translation>
+    </message>
+    <message>
+        <source>设置</source>
+        <translation>设置</translation>
     </message>
 </context>
 <context>
@@ -2695,12 +3074,52 @@
         <translation>点击选择区间</translation>
     </message>
     <message>
-        <source>字/时</source>
-        <translation>字/时</translation>
-    </message>
-    <message>
         <source>字/天</source>
         <translation>字/天</translation>
+    </message>
+    <message>
+        <source>分</source>
+        <translation>分</translation>
+    </message>
+    <message>
+        <source>字</source>
+        <translation>字</translation>
+    </message>
+    <message>
+        <source>平均 %1 字/时</source>
+        <translation>平均 %1 字/时</translation>
+    </message>
+    <message>
+        <source>平均时速仅计入本机已记录会话内的输入</source>
+        <translation>平均时速仅计入本机已记录会话内的输入</translation>
+    </message>
+    <message>
+        <source>时</source>
+        <translation>时</translation>
+    </message>
+    <message>
+        <source>生涯</source>
+        <translation>生涯</translation>
+    </message>
+    <message>
+        <source>自选区间</source>
+        <translation>自选区间</translation>
+    </message>
+    <message>
+        <source>计时覆盖 %1 / %2 字 · 会话用时 %3</source>
+        <translation>计时覆盖 %1 / %2 字 · 会话用时 %3</translation>
+    </message>
+    <message>
+        <source>近七天</source>
+        <translation>近七天</translation>
+    </message>
+    <message>
+        <source>近三十天</source>
+        <translation>近三十天</translation>
+    </message>
+    <message>
+        <source>近半年</source>
+        <translation>近半年</translation>
     </message>
 </context>
 <context>
@@ -2712,14 +3131,6 @@
     <message>
         <source>最多码字日</source>
         <translation>最多码字日</translation>
-    </message>
-    <message>
-        <source>最快码字</source>
-        <translation>最快码字</translation>
-    </message>
-    <message>
-        <source>字/时</source>
-        <translation>字/时</translation>
     </message>
     <message>
         <source>最长码字</source>
@@ -2737,31 +3148,23 @@
         <source>暂无记录</source>
         <translation>暂无记录</translation>
     </message>
-</context>
-<context>
-    <name>StatsTrendChart</name>
     <message>
-        <source>趋势</source>
-        <translation>趋势</translation>
+        <source>分</source>
+        <translation>分</translation>
     </message>
     <message>
-        <source>按日</source>
-        <translation>按日</translation>
+        <source>单小时最多码字</source>
+        <translation>单小时最多码字</translation>
     </message>
     <message>
-        <source>按周</source>
-        <translation>按周</translation>
+        <source>字</source>
+        <translation>字</translation>
     </message>
     <message>
-        <source>按月</source>
-        <translation>按月</translation>
-    </message>
-    <message>
-        <source>单位：字</source>
-        <translation>单位：字</translation>
+        <source>时</source>
+        <translation>时</translation>
     </message>
 </context>
-
 <context>
     <name>KdeSettingsPage</name>
     <message>
@@ -2795,6 +3198,1988 @@
     <message>
         <source>每字播放时间</source>
         <translation>每字播放时间</translation>
+    </message>
+    <message>
+        <source> 字符</source>
+        <translation> 字符</translation>
+    </message>
+    <message>
+        <source> 秒</source>
+        <translation> 秒</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>Linux_qt 客户端</source>
+        <translation>Linux_qt 客户端</translation>
+    </message>
+    <message>
+        <source>主题模式</source>
+        <translation>主题模式</translation>
+    </message>
+    <message>
+        <source>作者</source>
+        <translation>作者</translation>
+    </message>
+    <message>
+        <source>保存和同步</source>
+        <translation>保存和同步</translation>
+    </message>
+    <message>
+        <source>光标移动更顺滑，与打字动画相互独立</source>
+        <translation>光标移动更顺滑，与打字动画相互独立</translation>
+    </message>
+    <message>
+        <source>关于</source>
+        <translation>关于</translation>
+    </message>
+    <message>
+        <source>内置主题</source>
+        <translation>内置主题</translation>
+    </message>
+    <message>
+        <source>切换到另一个工作区目录</source>
+        <translation>切换到另一个工作区目录</translation>
+    </message>
+    <message>
+        <source>切换工作区</source>
+        <translation>切换工作区</translation>
+    </message>
+    <message>
+        <source>切换系统、浅色或深色</source>
+        <translation>切换系统、浅色或深色</translation>
+    </message>
+    <message>
+        <source>动作注册表</source>
+        <translation>动作注册表</translation>
+    </message>
+    <message>
+        <source>协同动画时长</source>
+        <translation>协同动画时长</translation>
+    </message>
+    <message>
+        <source>协同动画（吞字/吐字）</source>
+        <translation>协同动画（吞字/吐字）</translation>
+    </message>
+    <message>
+        <source>启用 AI 功能</source>
+        <translation>启用 AI 功能</translation>
+    </message>
+    <message>
+        <source>回车时自动添加缩进</source>
+        <translation>回车时自动添加缩进</translation>
+    </message>
+    <message>
+        <source>外观</source>
+        <translation>外观</translation>
+    </message>
+    <message>
+        <source>字体大小</source>
+        <translation>字体大小</translation>
+    </message>
+    <message>
+        <source>完整模式：文字吐吞/位移与光标共用同一条时间线；关闭后恢复下方各自开关之前的设置</source>
+        <translation>完整模式：文字吐吞/位移与光标共用同一条时间线；关闭后恢复下方各自开关之前的设置</translation>
+    </message>
+    <message>
+        <source>导出失败</source>
+        <translation>导出失败</translation>
+    </message>
+    <message>
+        <source>导出失败：</source>
+        <translation>导出失败：</translation>
+    </message>
+    <message>
+        <source>导出日志</source>
+        <translation>导出日志</translation>
+    </message>
+    <message>
+        <source>导出目录: </source>
+        <translation>导出目录: </translation>
+    </message>
+    <message>
+        <source>展开或收起AI</source>
+        <translation>展开或收起AI</translation>
+    </message>
+    <message>
+        <source>展开或收起保存和同步</source>
+        <translation>展开或收起保存和同步</translation>
+    </message>
+    <message>
+        <source>展开或收起关于</source>
+        <translation>展开或收起关于</translation>
+    </message>
+    <message>
+        <source>展开或收起外观</source>
+        <translation>展开或收起外观</translation>
+    </message>
+    <message>
+        <source>展开或收起编辑器和动画</source>
+        <translation>展开或收起编辑器和动画</translation>
+    </message>
+    <message>
+        <source>工作区路径</source>
+        <translation>工作区路径</translation>
+    </message>
+    <message>
+        <source>平滑光标</source>
+        <translation>平滑光标</translation>
+    </message>
+    <message>
+        <source>平滑光标持续时间</source>
+        <translation>平滑光标持续时间</translation>
+    </message>
+    <message>
+        <source>应用名</source>
+        <translation>应用名</translation>
+    </message>
+    <message>
+        <source>开源协议</source>
+        <translation>开源协议</translation>
+    </message>
+    <message>
+        <source>打包日志与设备信息为 ZIP</source>
+        <translation>打包日志与设备信息为 ZIP</translation>
+    </message>
+    <message>
+        <source>打字动画</source>
+        <translation>打字动画</translation>
+    </message>
+    <message>
+        <source>打字动画持续时间</source>
+        <translation>打字动画持续时间</translation>
+    </message>
+    <message>
+        <source>打开目录失败：</source>
+        <translation>打开目录失败：</translation>
+    </message>
+    <message>
+        <source>控制 AI 功能入口显示</source>
+        <translation>控制 AI 功能入口显示</translation>
+    </message>
+    <message>
+        <source>搜索设置分组</source>
+        <translation>搜索设置分组</translation>
+    </message>
+    <message>
+        <source>日志 zip: </source>
+        <translation>日志 zip: </translation>
+    </message>
+    <message>
+        <source>未加载</source>
+        <translation>未加载</translation>
+    </message>
+    <message>
+        <source>未找到设置项：%1</source>
+        <translation>未找到设置项：%1</translation>
+    </message>
+    <message>
+        <source>未知错误</source>
+        <translation>未知错误</translation>
+    </message>
+    <message>
+        <source>查看已注册的动作</source>
+        <translation>查看已注册的动作</translation>
+    </message>
+    <message>
+        <source>浅色</source>
+        <translation>浅色</translation>
+    </message>
+    <message>
+        <source>深色</source>
+        <translation>深色</translation>
+    </message>
+    <message>
+        <source>版本信息</source>
+        <translation>版本信息</translation>
+    </message>
+    <message>
+        <source>素笺写作</source>
+        <translation>素笺写作</translation>
+    </message>
+    <message>
+        <source>编辑器和动画</source>
+        <translation>编辑器和动画</translation>
+    </message>
+    <message>
+        <source>编辑时自动保存到本地</source>
+        <translation>编辑时自动保存到本地</translation>
+    </message>
+    <message>
+        <source>自动保存</source>
+        <translation>自动保存</translation>
+    </message>
+    <message>
+        <source>自动保存延迟</source>
+        <translation>自动保存延迟</translation>
+    </message>
+    <message>
+        <source>自动首行缩进</source>
+        <translation>自动首行缩进</translation>
+    </message>
+    <message>
+        <source>行距倍数</source>
+        <translation>行距倍数</translation>
+    </message>
+    <message>
+        <source>设置项当前不可用：%1</source>
+        <translation>设置项当前不可用：%1</translation>
+    </message>
+    <message>
+        <source>诊断与日志</source>
+        <translation>诊断与日志</translation>
+    </message>
+    <message>
+        <source>跟随系统</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <source>输入时字符从光标处吐出；关闭后正文仍即时更新，平滑光标可独立生效</source>
+        <translation>输入时字符从光标处吐出；关闭后正文仍即时更新，平滑光标可独立生效</translation>
+    </message>
+    <message>
+        <source>选择内置主题配色方案</source>
+        <translation>选择内置主题配色方案</translation>
+    </message>
+    <message>
+        <source>项目地址</source>
+        <translation>项目地址</translation>
+    </message>
+    <message>
+        <source>首行缩进宽度</source>
+        <translation>首行缩进宽度</translation>
+    </message>
+</context>
+<context>
+    <name>AgentCliPicker</name>
+    <message>
+        <source>AI 命令行</source>
+        <translation>AI 命令行</translation>
+    </message>
+    <message>
+        <source>启动路径</source>
+        <translation>启动路径</translation>
+    </message>
+    <message>
+        <source>未检测到 CLI</source>
+        <translation>未检测到 CLI</translation>
+    </message>
+    <message>
+        <source>本机未检测到 AI 命令行工具</source>
+        <translation>本机未检测到 AI 命令行工具</translation>
+    </message>
+    <message>
+        <source>版本不兼容，未加入可选安装</source>
+        <translation>版本不兼容，未加入可选安装</translation>
+    </message>
+    <message>
+        <source>选择 CLI 安装路径</source>
+        <translation>选择 CLI 安装路径</translation>
+    </message>
+    <message>
+        <source>选择 OpenCode 或 Codex 可执行文件</source>
+        <translation>选择 OpenCode 或 Codex 可执行文件</translation>
+    </message>
+    <message>
+        <source>选择本机 CLI</source>
+        <translation>选择本机 CLI</translation>
+    </message>
+    <message>
+        <source>重新扫描</source>
+        <translation>重新扫描</translation>
+    </message>
+    <message>
+        <source>重新扫描本机 CLI</source>
+        <translation>重新扫描本机 CLI</translation>
+    </message>
+</context>
+<context>
+    <name>AiConversationView</name>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>%1 个模型</source>
+        <translation>%1 个模型</translation>
+    </message>
+    <message>
+        <source>Agent 正在回答…</source>
+        <translation>Agent 正在回答…</translation>
+    </message>
+    <message>
+        <source>MCP：%1</source>
+        <translation>MCP：%1</translation>
+    </message>
+    <message>
+        <source>上下文：%1</source>
+        <translation>上下文：%1</translation>
+    </message>
+    <message>
+        <source>会话</source>
+        <translation>会话</translation>
+    </message>
+    <message>
+        <source>使用 CLI 默认模型</source>
+        <translation>使用 CLI 默认模型</translation>
+    </message>
+    <message>
+        <source>停止</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>刷新模型目录</source>
+        <translation>刷新模型目录</translation>
+    </message>
+    <message>
+        <source>发送</source>
+        <translation>发送</translation>
+    </message>
+    <message>
+        <source>向 %1 发送第一条消息</source>
+        <translation>向 %1 发送第一条消息</translation>
+    </message>
+    <message>
+        <source>复制 MCP 接入信息</source>
+        <translation>复制 MCP 接入信息</translation>
+    </message>
+    <message>
+        <source>工具</source>
+        <translation>工具</translation>
+    </message>
+    <message>
+        <source>工具：%1（%2）</source>
+        <translation>工具：%1（%2）</translation>
+    </message>
+    <message>
+        <source>已显示缓存模型；刷新失败：%1</source>
+        <translation>已显示缓存模型；刷新失败：%1</translation>
+    </message>
+    <message>
+        <source>当前作品</source>
+        <translation>当前作品</translation>
+    </message>
+    <message>
+        <source>思考过程</source>
+        <translation>思考过程</translation>
+    </message>
+    <message>
+        <source>打开终端</source>
+        <translation>打开终端</translation>
+    </message>
+    <message>
+        <source>搜索或指定模型</source>
+        <translation>搜索或指定模型</translation>
+    </message>
+    <message>
+        <source>搜索模型，或输入完整 provider/model</source>
+        <translation>搜索模型，或输入完整 provider/model</translation>
+    </message>
+    <message>
+        <source>收起模型搜索</source>
+        <translation>收起模型搜索</translation>
+    </message>
+    <message>
+        <source>新会话</source>
+        <translation>新会话</translation>
+    </message>
+    <message>
+        <source>新建会话</source>
+        <translation>新建会话</translation>
+    </message>
+    <message>
+        <source>更多操作</source>
+        <translation>更多操作</translation>
+    </message>
+    <message>
+        <source>未标注供应商</source>
+        <translation>未标注供应商</translation>
+    </message>
+    <message>
+        <source>模型列表获取失败</source>
+        <translation>模型列表获取失败</translation>
+    </message>
+    <message>
+        <source>正在获取模型…</source>
+        <translation>正在获取模型…</translation>
+    </message>
+    <message>
+        <source>没有匹配模型；请从候选中选择，或输入完整的 provider/model。</source>
+        <translation>没有匹配模型；请从候选中选择，或输入完整的 provider/model。</translation>
+    </message>
+    <message>
+        <source>该 CLI 不提供模型列表</source>
+        <translation>该 CLI 不提供模型列表</translation>
+    </message>
+    <message>
+        <source>请先在下方选择一个本机已安装的 AI 命令行工具</source>
+        <translation>请先在下方选择一个本机已安装的 AI 命令行工具</translation>
+    </message>
+    <message>
+        <source>输入消息，Ctrl+Enter 发送</source>
+        <translation>输入消息，Ctrl+Enter 发送</translation>
+    </message>
+    <message>
+        <source>返回供应商</source>
+        <translation>返回供应商</translation>
+    </message>
+    <message>
+        <source>选择 CLI 安装路径</source>
+        <translation>选择 CLI 安装路径</translation>
+    </message>
+    <message>
+        <source>选择供应商</source>
+        <translation>选择供应商</translation>
+    </message>
+    <message>
+        <source>重新扫描本机 CLI</source>
+        <translation>重新扫描本机 CLI</translation>
+    </message>
+    <message>
+        <source>默认模型</source>
+        <translation>默认模型</translation>
+    </message>
+    <message>
+        <source>（未收录，仍将向该来源发送）</source>
+        <translation>（未收录，仍将向该来源发送）</translation>
+    </message>
+</context>
+<context>
+    <name>AnnotationLinkPicker</name>
+    <message>
+        <source>作品</source>
+        <translation>作品</translation>
+    </message>
+    <message>
+        <source>分卷</source>
+        <translation>分卷</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>子星图</source>
+        <translation>子星图</translation>
+    </message>
+    <message>
+        <source>对象</source>
+        <translation>对象</translation>
+    </message>
+    <message>
+        <source>已选 %1 个目标</source>
+        <translation>已选 %1 个目标</translation>
+    </message>
+    <message>
+        <source>搜索</source>
+        <translation>搜索</translation>
+    </message>
+    <message>
+        <source>搜索作品、章节、正文或星图对象</source>
+        <translation>搜索作品、章节、正文或星图对象</translation>
+    </message>
+    <message>
+        <source>搜索结果</source>
+        <translation>搜索结果</translation>
+    </message>
+    <message>
+        <source>搜索结果格式异常</source>
+        <translation>搜索结果格式异常</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图节点</source>
+        <translation>星图节点</translation>
+    </message>
+    <message>
+        <source>星图节点实例</source>
+        <translation>星图节点实例</translation>
+    </message>
+    <message>
+        <source>正文位置</source>
+        <translation>正文位置</translation>
+    </message>
+    <message>
+        <source>添加链接</source>
+        <translation>添加链接</translation>
+    </message>
+    <message>
+        <source>登记名称</source>
+        <translation>登记名称</translation>
+    </message>
+    <message>
+        <source>章节</source>
+        <translation>章节</translation>
+    </message>
+</context>
+<context>
+    <name>CorrectionPanel</name>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · %3</source>
+        <translation>%1 · %2 · %3</translation>
+    </message>
+    <message>
+        <source>⋯</source>
+        <translation>⋯</translation>
+    </message>
+    <message>
+        <source>上次检查 %1</source>
+        <translation>上次检查 %1</translation>
+    </message>
+    <message>
+        <source>人物</source>
+        <translation>人物</translation>
+    </message>
+    <message>
+        <source>停用此规则</source>
+        <translation>停用此规则</translation>
+    </message>
+    <message>
+        <source>全部已校对</source>
+        <translation>全部已校对</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>别名</source>
+        <translation>别名</translation>
+    </message>
+    <message>
+        <source>别名（保护，不提示）</source>
+        <translation>别名（保护，不提示）</translation>
+    </message>
+    <message>
+        <source>加入作品词典</source>
+        <translation>加入作品词典</translation>
+    </message>
+    <message>
+        <source>加入作品词典…</source>
+        <translation>加入作品词典…</translation>
+    </message>
+    <message>
+        <source>名称对应关系</source>
+        <translation>名称对应关系</translation>
+    </message>
+    <message>
+        <source>固定命名的 .txt</source>
+        <translation>固定命名的 .txt</translation>
+    </message>
+    <message>
+        <source>地点</source>
+        <translation>地点</translation>
+    </message>
+    <message>
+        <source>完整原名必须是作品词典中的人物或地点；此操作不会自动识别未登记的名字。</source>
+        <translation>完整原名必须是作品词典中的人物或地点；此操作不会自动识别未登记的名字。</translation>
+    </message>
+    <message>
+        <source>完整词条（可修改为作品中实际使用的完整名称）</source>
+        <translation>完整词条（可修改为作品中实际使用的完整名称）</translation>
+    </message>
+    <message>
+        <source>对应关系</source>
+        <translation>对应关系</translation>
+    </message>
+    <message>
+        <source>导入词库文件</source>
+        <translation>导入词库文件</translation>
+    </message>
+    <message>
+        <source>尚未读取缓存</source>
+        <translation>尚未读取缓存</translation>
+    </message>
+    <message>
+        <source>已准备</source>
+        <translation>已准备</translation>
+    </message>
+    <message>
+        <source>已校对区间 %1</source>
+        <translation>已校对区间 %1</translation>
+    </message>
+    <message>
+        <source>待准备</source>
+        <translation>待准备</translation>
+    </message>
+    <message>
+        <source>待校对</source>
+        <translation>待校对</translation>
+    </message>
+    <message>
+        <source>忽略一次</source>
+        <translation>忽略一次</translation>
+    </message>
+    <message>
+        <source>忽略本章</source>
+        <translation>忽略本章</translation>
+    </message>
+    <message>
+        <source>恢复</source>
+        <translation>恢复</translation>
+    </message>
+    <message>
+        <source>恢复对「%1」的校对提示</source>
+        <translation>恢复对「%1」的校对提示</translation>
+    </message>
+    <message>
+        <source>所有作品</source>
+        <translation>所有作品</translation>
+    </message>
+    <message>
+        <source>所有作品忽略</source>
+        <translation>所有作品忽略</translation>
+    </message>
+    <message>
+        <source>收起校对资源</source>
+        <translation>收起校对资源</translation>
+    </message>
+    <message>
+        <source>无法恢复这一项。</source>
+        <translation>无法恢复这一项。</translation>
+    </message>
+    <message>
+        <source>无法读取忽略项。</source>
+        <translation>无法读取忽略项。</translation>
+    </message>
+    <message>
+        <source>普通术语</source>
+        <translation>普通术语</translation>
+    </message>
+    <message>
+        <source>暂无忽略项</source>
+        <translation>暂无忽略项</translation>
+    </message>
+    <message>
+        <source>更多校对操作</source>
+        <translation>更多校对操作</translation>
+    </message>
+    <message>
+        <source>替换</source>
+        <translation>替换</translation>
+    </message>
+    <message>
+        <source>本地模型资源目录（含 model.onnx、vocab.txt 与 tokenizer.json）</source>
+        <translation>本地模型资源目录（含 model.onnx、vocab.txt 与 tokenizer.json）</translation>
+    </message>
+    <message>
+        <source>校对 · %1 条建议</source>
+        <translation>校对 · %1 条建议</translation>
+    </message>
+    <message>
+        <source>校对资源</source>
+        <translation>校对资源</translation>
+    </message>
+    <message>
+        <source>检查本章</source>
+        <translation>检查本章</translation>
+    </message>
+    <message>
+        <source>正在检查</source>
+        <translation>正在检查</translation>
+    </message>
+    <message>
+        <source>此作品</source>
+        <translation>此作品</translation>
+    </message>
+    <message>
+        <source>此作品忽略</source>
+        <translation>此作品忽略</translation>
+    </message>
+    <message>
+        <source>清除标注</source>
+        <translation>清除标注</translation>
+    </message>
+    <message>
+        <source>登记名称对应</source>
+        <translation>登记名称对应</translation>
+    </message>
+    <message>
+        <source>登记名称对应…</source>
+        <translation>登记名称对应…</translation>
+    </message>
+    <message>
+        <source>管理忽略项</source>
+        <translation>管理忽略项</translation>
+    </message>
+    <message>
+        <source>类型</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <source>设置路径</source>
+        <translation>设置路径</translation>
+    </message>
+    <message>
+        <source>输入别名或已确认的错误写法</source>
+        <translation>输入别名或已确认的错误写法</translation>
+    </message>
+    <message>
+        <source>输入完整词条</source>
+        <translation>输入完整词条</translation>
+    </message>
+    <message>
+        <source>输入已登记的正式名称</source>
+        <translation>输入已登记的正式名称</translation>
+    </message>
+    <message>
+        <source>选择模型</source>
+        <translation>选择模型</translation>
+    </message>
+    <message>
+        <source>错误写法</source>
+        <translation>错误写法</translation>
+    </message>
+    <message>
+        <source>错误写法（建议替换为原名）</source>
+        <translation>错误写法（建议替换为原名）</translation>
+    </message>
+</context>
+<context>
+    <name>DesktopTopBar</name>
+    <message>
+        <source>撤销</source>
+        <translation>撤销</translation>
+    </message>
+    <message>
+        <source>素笺</source>
+        <translation>素笺</translation>
+    </message>
+    <message>
+        <source>返回</source>
+        <translation>返回</translation>
+    </message>
+    <message>
+        <source>返回作品列表</source>
+        <translation>返回作品列表</translation>
+    </message>
+    <message>
+        <source>返回父星图</source>
+        <translation>返回父星图</translation>
+    </message>
+    <message>
+        <source>重做</source>
+        <translation>重做</translation>
+    </message>
+</context>
+<context>
+    <name>EditorViewport</name>
+    <message>
+        <source>无法打开链接</source>
+        <translation>无法打开链接</translation>
+    </message>
+    <message>
+        <source>无法打开链接目标</source>
+        <translation>无法打开链接目标</translation>
+    </message>
+    <message>
+        <source>此处有多个链接目标，请选择一个可用目标。</source>
+        <translation>此处有多个链接目标，请选择一个可用目标。</translation>
+    </message>
+    <message>
+        <source>选择链接目标</source>
+        <translation>选择链接目标</translation>
+    </message>
+    <message>
+        <source>链接目标</source>
+        <translation>链接目标</translation>
+    </message>
+    <message>
+        <source>（无法解析）</source>
+        <translation>（无法解析）</translation>
+    </message>
+    <message>
+        <source>（目标作品未下载）</source>
+        <translation>（目标作品未下载）</translation>
+    </message>
+    <message>
+        <source>（目标已删除）</source>
+        <translation>（目标已删除）</translation>
+    </message>
+</context>
+<context>
+    <name>GlobalSearchOverlay</name>
+    <message>
+        <source>专有名词</source>
+        <translation>专有名词</translation>
+    </message>
+    <message>
+        <source>作品</source>
+        <translation>作品</translation>
+    </message>
+    <message>
+        <source>全部</source>
+        <translation>全部</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>关闭搜索（Esc）</source>
+        <translation>关闭搜索（Esc）</translation>
+    </message>
+    <message>
+        <source>加载更多</source>
+        <translation>加载更多</translation>
+    </message>
+    <message>
+        <source>卷</source>
+        <translation>卷</translation>
+    </message>
+    <message>
+        <source>已显示 %1 条结果</source>
+        <translation>已显示 %1 条结果</translation>
+    </message>
+    <message>
+        <source>搜索作品、卷、章节、星图与设置…</source>
+        <translation>搜索作品、卷、章节、星图与设置…</translation>
+    </message>
+    <message>
+        <source>搜索失败：%1</source>
+        <translation>搜索失败：%1</translation>
+    </message>
+    <message>
+        <source>搜索结果格式异常</source>
+        <translation>搜索结果格式异常</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图 · 嵌入</source>
+        <translation>星图 · 嵌入</translation>
+    </message>
+    <message>
+        <source>星图 · 节点</source>
+        <translation>星图 · 节点</translation>
+    </message>
+    <message>
+        <source>星图 · 连线</source>
+        <translation>星图 · 连线</translation>
+    </message>
+    <message>
+        <source>星图 · 链接</source>
+        <translation>星图 · 链接</translation>
+    </message>
+    <message>
+        <source>未命名</source>
+        <translation>未命名</translation>
+    </message>
+    <message>
+        <source>标签</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>标题</source>
+        <translation>标题</translation>
+    </message>
+    <message>
+        <source>正在加载…</source>
+        <translation>正在加载…</translation>
+    </message>
+    <message>
+        <source>正文</source>
+        <translation>正文</translation>
+    </message>
+    <message>
+        <source>没有找到匹配内容</source>
+        <translation>没有找到匹配内容</translation>
+    </message>
+    <message>
+        <source>章节备注</source>
+        <translation>章节备注</translation>
+    </message>
+    <message>
+        <source>章节标题</source>
+        <translation>章节标题</translation>
+    </message>
+    <message>
+        <source>节点</source>
+        <translation>节点</translation>
+    </message>
+    <message>
+        <source>设置</source>
+        <translation>设置</translation>
+    </message>
+    <message>
+        <source>词条链接</source>
+        <translation>词条链接</translation>
+    </message>
+    <message>
+        <source>输入关键词开始搜索</source>
+        <translation>输入关键词开始搜索</translation>
+    </message>
+</context>
+<context>
+    <name>HubCoverCard</name>
+    <message>
+        <source>更多操作</source>
+        <translation>更多操作</translation>
+    </message>
+</context>
+<context>
+    <name>ProofReplayDialog</name>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>%1%2</source>
+        <translation>%1%2</translation>
+    </message>
+    <message>
+        <source>AI 插入</source>
+        <translation>AI 插入</translation>
+    </message>
+    <message>
+        <source>上一步</source>
+        <translation>上一步</translation>
+    </message>
+    <message>
+        <source>下一步</source>
+        <translation>下一步</translation>
+    </message>
+    <message>
+        <source>事件 %1 / %2</source>
+        <translation>事件 %1 / %2</translation>
+    </message>
+    <message>
+        <source>保存</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>导出失败</source>
+        <translation>导出失败</translation>
+    </message>
+    <message>
+        <source>导出本步记录的证明包</source>
+        <translation>导出本步记录的证明包</translation>
+    </message>
+    <message>
+        <source>平板</source>
+        <translation>平板</translation>
+    </message>
+    <message>
+        <source>手写证明回放</source>
+        <translation>手写证明回放</translation>
+    </message>
+    <message>
+        <source>手机</source>
+        <translation>手机</translation>
+    </message>
+    <message>
+        <source>播放</source>
+        <translation>播放</translation>
+    </message>
+    <message>
+        <source>无事件</source>
+        <translation>无事件</translation>
+    </message>
+    <message>
+        <source>无法保存设备名称</source>
+        <translation>无法保存设备名称</translation>
+    </message>
+    <message>
+        <source>无法读取回放数据</source>
+        <translation>无法读取回放数据</translation>
+    </message>
+    <message>
+        <source>暂停</source>
+        <translation>暂停</translation>
+    </message>
+    <message>
+        <source>暂无已保存的回放记录</source>
+        <translation>暂无已保存的回放记录</translation>
+    </message>
+    <message>
+        <source>未知</source>
+        <translation>未知</translation>
+    </message>
+    <message>
+        <source>本步记录校验未通过</source>
+        <translation>本步记录校验未通过</translation>
+    </message>
+    <message>
+        <source>本步记录校验通过</source>
+        <translation>本步记录校验通过</translation>
+    </message>
+    <message>
+        <source>本步设备名称</source>
+        <translation>本步设备名称</translation>
+    </message>
+    <message>
+        <source>来源：%1 · 事件时间未知</source>
+        <translation>来源：%1 · 事件时间未知</translation>
+    </message>
+    <message>
+        <source>来源：%1 · 发生时间 %2</source>
+        <translation>来源：%1 · 发生时间 %2</translation>
+    </message>
+    <message>
+        <source>正文检查点 · 记录时间 %1</source>
+        <translation>正文检查点 · 记录时间 %1</translation>
+    </message>
+    <message>
+        <source>此步起点与上一步不同，显示当时实际记录的版本</source>
+        <translation>此步起点与上一步不同，显示当时实际记录的版本</translation>
+    </message>
+    <message>
+        <source>电脑</source>
+        <translation>电脑</translation>
+    </message>
+    <message>
+        <source>粘贴</source>
+        <translation>粘贴</translation>
+    </message>
+    <message>
+        <source>苹果</source>
+        <translation>苹果</translation>
+    </message>
+    <message>
+        <source>设备</source>
+        <translation>设备</translation>
+    </message>
+    <message>
+        <source>设备名称</source>
+        <translation>设备名称</translation>
+    </message>
+    <message>
+        <source>设备名称会随工作区同步。留空恢复默认名称。</source>
+        <translation>设备名称会随工作区同步。留空恢复默认名称。</translation>
+    </message>
+    <message>
+        <source>证明包（包含历史正文，请确认后再分享）</source>
+        <translation>证明包（包含历史正文，请确认后再分享）</translation>
+    </message>
+    <message>
+        <source>该章节还没有可回放的编辑事件</source>
+        <translation>该章节还没有可回放的编辑事件</translation>
+    </message>
+    <message>
+        <source>起始正文</source>
+        <translation>起始正文</translation>
+    </message>
+    <message>
+        <source>输入设备名称</source>
+        <translation>输入设备名称</translation>
+    </message>
+    <message>
+        <source>远程同步</source>
+        <translation>远程同步</translation>
+    </message>
+    <message>
+        <source>部分历史未能连续回放</source>
+        <translation>部分历史未能连续回放</translation>
+    </message>
+    <message>
+        <source>链序号 %1</source>
+        <translation>链序号 %1</translation>
+    </message>
+    <message>
+        <source>键盘输入</source>
+        <translation>键盘输入</translation>
+    </message>
+    <message>
+        <source>鸿蒙</source>
+        <translation>鸿蒙</translation>
+    </message>
+</context>
+<context>
+    <name>StarMapActiveScene</name>
+    <message>
+        <source>保存</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>保存中…</source>
+        <translation>保存中…</translation>
+    </message>
+    <message>
+        <source>保存失败，请重试</source>
+        <translation>保存失败，请重试</translation>
+    </message>
+    <message>
+        <source>加载中…</source>
+        <translation>加载中…</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>名称不能为空</source>
+        <translation>名称不能为空</translation>
+    </message>
+    <message>
+        <source>引用内容仅支持修改名称</source>
+        <translation>引用内容仅支持修改名称</translation>
+    </message>
+    <message>
+        <source>未命名</source>
+        <translation>未命名</translation>
+    </message>
+    <message>
+        <source>节点已删除，草稿可复制</source>
+        <translation>节点已删除，草稿可复制</translation>
+    </message>
+    <message>
+        <source>节点已在别处修改，草稿已保留</source>
+        <translation>节点已在别处修改，草稿已保留</translation>
+    </message>
+    <message>
+        <source>输入节点内容</source>
+        <translation>输入节点内容</translation>
+    </message>
+</context>
+<context>
+    <name>StarMapNavigationTree</name>
+    <message>
+        <source>删除</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>刷新星图树</source>
+        <translation>刷新星图树</translation>
+    </message>
+    <message>
+        <source>加入素材库</source>
+        <translation>加入素材库</translation>
+    </message>
+    <message>
+        <source>在当前星图中新建</source>
+        <translation>在当前星图中新建</translation>
+    </message>
+    <message>
+        <source>新建子星图</source>
+        <translation>新建子星图</translation>
+    </message>
+    <message>
+        <source>新建节点</source>
+        <translation>新建节点</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图目录</source>
+        <translation>星图目录</translation>
+    </message>
+    <message>
+        <source>星图读取失败</source>
+        <translation>星图读取失败</translation>
+    </message>
+    <message>
+        <source>暂无星图</source>
+        <translation>暂无星图</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>重命名</translation>
+    </message>
+</context>
+<context>
+    <name>StarMapNodeMeasurer</name>
+    <message>
+        <source>未命名</source>
+        <translation>未命名</translation>
+    </message>
+</context>
+<context>
+    <name>StarMapProofReplayDialog</name>
+    <message>
+        <source> / </source>
+        <translation> / </translation>
+    </message>
+    <message>
+        <source> · 整段保存（非逐字）</source>
+        <translation> · 整段保存（非逐字）</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · %3%4</source>
+        <translation>%1 · %2 · %3%4</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>修改</source>
+        <translation>修改</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>子星图</source>
+        <translation>子星图</translation>
+    </message>
+    <message>
+        <source>子星图入口</source>
+        <translation>子星图入口</translation>
+    </message>
+    <message>
+        <source>平板</source>
+        <translation>平板</translation>
+    </message>
+    <message>
+        <source>手动</source>
+        <translation>手动</translation>
+    </message>
+    <message>
+        <source>手机</source>
+        <translation>手机</translation>
+    </message>
+    <message>
+        <source>播放</source>
+        <translation>播放</translation>
+    </message>
+    <message>
+        <source>新建</source>
+        <translation>新建</translation>
+    </message>
+    <message>
+        <source>无法读取星图创作记录</source>
+        <translation>无法读取星图创作记录</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图创作记录</source>
+        <translation>星图创作记录</translation>
+    </message>
+    <message>
+        <source>星图对象</source>
+        <translation>星图对象</translation>
+    </message>
+    <message>
+        <source>暂停</source>
+        <translation>暂停</translation>
+    </message>
+    <message>
+        <source>暂无星图操作记录</source>
+        <translation>暂无星图操作记录</translation>
+    </message>
+    <message>
+        <source>未知来源</source>
+        <translation>未知来源</translation>
+    </message>
+    <message>
+        <source>未知设备</source>
+        <translation>未知设备</translation>
+    </message>
+    <message>
+        <source>此前历史不完整（从现有记录开始）</source>
+        <translation>此前历史不完整（从现有记录开始）</translation>
+    </message>
+    <message>
+        <source>电脑</source>
+        <translation>电脑</translation>
+    </message>
+    <message>
+        <source>移动</source>
+        <translation>移动</translation>
+    </message>
+    <message>
+        <source>移除引用</source>
+        <translation>移除引用</translation>
+    </message>
+    <message>
+        <source>系统</source>
+        <translation>系统</translation>
+    </message>
+    <message>
+        <source>编辑</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
+        <source>节点</source>
+        <translation>节点</translation>
+    </message>
+    <message>
+        <source>设备</source>
+        <translation>设备</translation>
+    </message>
+    <message>
+        <source>起始状态</source>
+        <translation>起始状态</translation>
+    </message>
+    <message>
+        <source>返回上层记录</source>
+        <translation>返回上层记录</translation>
+    </message>
+    <message>
+        <source>进入子星图创作记录</source>
+        <translation>进入子星图创作记录</translation>
+    </message>
+    <message>
+        <source>连接</source>
+        <translation>连接</translation>
+    </message>
+    <message>
+        <source>连线</source>
+        <translation>连线</translation>
+    </message>
+    <message>
+        <source>速度</source>
+        <translation>速度</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>链接</source>
+        <translation>链接</translation>
+    </message>
+    <message>
+        <source>鸿蒙</source>
+        <translation>鸿蒙</translation>
+    </message>
+</context>
+<context>
+    <name>StarMapToolDrawer</name>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>标签与引用</source>
+        <translation>标签与引用</translation>
+    </message>
+    <message>
+        <source>素材库</source>
+        <translation>素材库</translation>
+    </message>
+</context>
+<context>
+    <name>StarMapToolRail</name>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>展开工具面板</source>
+        <translation>展开工具面板</translation>
+    </message>
+    <message>
+        <source>打开 AI 会话</source>
+        <translation>打开 AI 会话</translation>
+    </message>
+    <message>
+        <source>收起工具面板</source>
+        <translation>收起工具面板</translation>
+    </message>
+    <message>
+        <source>标签</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>管理本机 Agent</source>
+        <translation>管理本机 Agent</translation>
+    </message>
+    <message>
+        <source>素材库</source>
+        <translation>素材库</translation>
+    </message>
+</context>
+<context>
+    <name>StatsCalendarHeatmap</name>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>Core 未返回当天的 AI / 对象操作明细</source>
+        <translation>Core 未返回当天的 AI / 对象操作明细</translation>
+    </message>
+    <message>
+        <source>MCP</source>
+        <translation>MCP</translation>
+    </message>
+    <message>
+        <source>一</source>
+        <translation>一</translation>
+    </message>
+    <message>
+        <source>三</source>
+        <translation>三</translation>
+    </message>
+    <message>
+        <source>二</source>
+        <translation>二</translation>
+    </message>
+    <message>
+        <source>五</source>
+        <translation>五</translation>
+    </message>
+    <message>
+        <source>人工</source>
+        <translation>人工</translation>
+    </message>
+    <message>
+        <source>入口：</source>
+        <translation>入口：</translation>
+    </message>
+    <message>
+        <source>六</source>
+        <translation>六</translation>
+    </message>
+    <message>
+        <source>其他</source>
+        <translation>其他</translation>
+    </message>
+    <message>
+        <source>写作 %1 天</source>
+        <translation>写作 %1 天</translation>
+    </message>
+    <message>
+        <source>历史覆盖不完整，无法确认当天字数</source>
+        <translation>历史覆盖不完整，无法确认当天字数</translation>
+    </message>
+    <message>
+        <source>可信记录 %1/%2 次</source>
+        <translation>可信记录 %1/%2 次</translation>
+    </message>
+    <message>
+        <source>同步</source>
+        <translation>同步</translation>
+    </message>
+    <message>
+        <source>同步不完整</source>
+        <translation>同步不完整</translation>
+    </message>
+    <message>
+        <source>四</source>
+        <translation>四</translation>
+    </message>
+    <message>
+        <source>多</source>
+        <translation>多</translation>
+    </message>
+    <message>
+        <source>字（人工输入）</source>
+        <translation>字（人工输入）</translation>
+    </message>
+    <message>
+        <source>导入</source>
+        <translation>导入</translation>
+    </message>
+    <message>
+        <source>少</source>
+        <translation>少</translation>
+    </message>
+    <message>
+        <source>尚未到来</source>
+        <translation>尚未到来</translation>
+    </message>
+    <message>
+        <source>已同步设备记录</source>
+        <translation>已同步设备记录</translation>
+    </message>
+    <message>
+        <source>当天 AI / 对象操作（不计入人工码字）</source>
+        <translation>当天 AI / 对象操作（不计入人工码字）</translation>
+    </message>
+    <message>
+        <source>悬停或点击日期查看当天人工输入字数</source>
+        <translation>悬停或点击日期查看当天人工输入字数</translation>
+    </message>
+    <message>
+        <source>操作 %1 · 新增 %2 · 删除 %3</source>
+        <translation>操作 %1 · 新增 %2 · 删除 %3</translation>
+    </message>
+    <message>
+        <source>操作 %1 次 · 新增 %2 字 · 删除 %3 字 · 修改 %4 字</source>
+        <translation>操作 %1 次 · 新增 %2 字 · 删除 %3 字 · 修改 %4 字</translation>
+    </message>
+    <message>
+        <source>数据不完整</source>
+        <translation>数据不完整</translation>
+    </message>
+    <message>
+        <source>日</source>
+        <translation>日</translation>
+    </message>
+    <message>
+        <source>日均 %1 字 · 最高 %2 字 · 累计 %3 字</source>
+        <translation>日均 %1 字 · 最高 %2 字 · 累计 %3 字</translation>
+    </message>
+    <message>
+        <source>时段：</source>
+        <translation>时段：</translation>
+    </message>
+    <message>
+        <source>暂无每日写作数据</source>
+        <translation>暂无每日写作数据</translation>
+    </message>
+    <message>
+        <source>月</source>
+        <translation>月</translation>
+    </message>
+    <message>
+        <source>未知</source>
+        <translation>未知</translation>
+    </message>
+    <message>
+        <source>本机记录</source>
+        <translation>本机记录</translation>
+    </message>
+    <message>
+        <source>每日码字</source>
+        <translation>每日码字</translation>
+    </message>
+    <message>
+        <source>每日码字热力图</source>
+        <translation>每日码字热力图</translation>
+    </message>
+    <message>
+        <source>点击日期查看当天人工码字与 AI / 对象操作</source>
+        <translation>点击日期查看当天人工码字与 AI / 对象操作</translation>
+    </message>
+    <message>
+        <source>界面</source>
+        <translation>界面</translation>
+    </message>
+    <message>
+        <source>系统</source>
+        <translation>系统</translation>
+    </message>
+    <message>
+        <source>请求输入 %1 字 · 模型输出 %2 字 · 已记录 %3 条方向事件</source>
+        <translation>请求输入 %1 字 · 模型输出 %2 字 · 已记录 %3 条方向事件</translation>
+    </message>
+    <message>
+        <source>请求输入/模型输出未区分</source>
+        <translation>请求输入/模型输出未区分</translation>
+    </message>
+</context>
+<context>
+    <name>TagsPanel</name>
+    <message>
+        <source>作品</source>
+        <translation>作品</translation>
+    </message>
+    <message>
+        <source>修改目标</source>
+        <translation>修改目标</translation>
+    </message>
+    <message>
+        <source>分卷</source>
+        <translation>分卷</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>删除名称</source>
+        <translation>删除名称</translation>
+    </message>
+    <message>
+        <source>删除标签</source>
+        <translation>删除标签</translation>
+    </message>
+    <message>
+        <source>删除此标签及其所有绑定？</source>
+        <translation>删除此标签及其所有绑定？</translation>
+    </message>
+    <message>
+        <source>删除链接</source>
+        <translation>删除链接</translation>
+    </message>
+    <message>
+        <source>别名，以逗号分隔</source>
+        <translation>别名，以逗号分隔</translation>
+    </message>
+    <message>
+        <source>刷新</source>
+        <translation>刷新</translation>
+    </message>
+    <message>
+        <source>反向引用</source>
+        <translation>反向引用</translation>
+    </message>
+    <message>
+        <source>合并…</source>
+        <translation>合并…</translation>
+    </message>
+    <message>
+        <source>合并标签</source>
+        <translation>合并标签</translation>
+    </message>
+    <message>
+        <source>后端响应无法读取</source>
+        <translation>后端响应无法读取</translation>
+    </message>
+    <message>
+        <source>子星图</source>
+        <translation>子星图</translation>
+    </message>
+    <message>
+        <source>已选中的第一个标签会合并到目标标签。</source>
+        <translation>已选中的第一个标签会合并到目标标签。</translation>
+    </message>
+    <message>
+        <source>应用标签</source>
+        <translation>应用标签</translation>
+    </message>
+    <message>
+        <source>引用</source>
+        <translation>引用</translation>
+    </message>
+    <message>
+        <source>手动</source>
+        <translation>手动</translation>
+    </message>
+    <message>
+        <source>搜索标签</source>
+        <translation>搜索标签</translation>
+    </message>
+    <message>
+        <source>操作失败</source>
+        <translation>操作失败</translation>
+    </message>
+    <message>
+        <source>新建标签</source>
+        <translation>新建标签</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图节点</source>
+        <translation>星图节点</translation>
+    </message>
+    <message>
+        <source>星图节点实例</source>
+        <translation>星图节点实例</translation>
+    </message>
+    <message>
+        <source>星图连接点</source>
+        <translation>星图连接点</translation>
+    </message>
+    <message>
+        <source>暂无反向引用</source>
+        <translation>暂无反向引用</translation>
+    </message>
+    <message>
+        <source>暂无登记名称</source>
+        <translation>暂无登记名称</translation>
+    </message>
+    <message>
+        <source>暂无链接</source>
+        <translation>暂无链接</translation>
+    </message>
+    <message>
+        <source>标准名称</source>
+        <translation>标准名称</translation>
+    </message>
+    <message>
+        <source>标签与引用</source>
+        <translation>标签与引用</translation>
+    </message>
+    <message>
+        <source>正文中自动识别并链接</source>
+        <translation>正文中自动识别并链接</translation>
+    </message>
+    <message>
+        <source>正文位置</source>
+        <translation>正文位置</translation>
+    </message>
+    <message>
+        <source>没有匹配的标签</source>
+        <translation>没有匹配的标签</translation>
+    </message>
+    <message>
+        <source>添加</source>
+        <translation>添加</translation>
+    </message>
+    <message>
+        <source>添加超链接</source>
+        <translation>添加超链接</translation>
+    </message>
+    <message>
+        <source>登记名称</source>
+        <translation>登记名称</translation>
+    </message>
+    <message>
+        <source>登记名称、别名和自动链接</source>
+        <translation>登记名称、别名和自动链接</translation>
+    </message>
+    <message>
+        <source>目标作品尚未下载</source>
+        <translation>目标作品尚未下载</translation>
+    </message>
+    <message>
+        <source>确认的误写，以逗号分隔</source>
+        <translation>确认的误写，以逗号分隔</translation>
+    </message>
+    <message>
+        <source>章节</source>
+        <translation>章节</translation>
+    </message>
+    <message>
+        <source>编辑名称</source>
+        <translation>编辑名称</translation>
+    </message>
+    <message>
+        <source>编辑登记名称</source>
+        <translation>编辑登记名称</translation>
+    </message>
+    <message>
+        <source>自动</source>
+        <translation>自动</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>重命名标签</source>
+        <translation>重命名标签</translation>
+    </message>
+    <message>
+        <source>链接</source>
+        <translation>链接</translation>
+    </message>
+    <message>
+        <source>链接目标不存在</source>
+        <translation>链接目标不存在</translation>
+    </message>
+</context>
+<context>
+    <name>WritingChapterNavigation</name>
+    <message>
+        <source>删除</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>手写证明回放</source>
+        <translation>手写证明回放</translation>
+    </message>
+    <message>
+        <source>新卷</source>
+        <translation>新卷</translation>
+    </message>
+    <message>
+        <source>新建章节</source>
+        <translation>新建章节</translation>
+    </message>
+    <message>
+        <source>章节标题</source>
+        <translation>章节标题</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>重命名</translation>
+    </message>
+</context>
+<context>
+    <name>WritingFormatGroup</name>
+    <message>
+        <source>一键排版</source>
+        <translation>一键排版</translation>
+    </message>
+    <message>
+        <source>字号</source>
+        <translation>字号</translation>
+    </message>
+    <message>
+        <source>段落</source>
+        <translation>段落</translation>
+    </message>
+    <message>
+        <source>段落开头缩进两个字符</source>
+        <translation>段落开头缩进两个字符</translation>
+    </message>
+    <message>
+        <source>段落设置</source>
+        <translation>段落设置</translation>
+    </message>
+    <message>
+        <source>行距倍数</source>
+        <translation>行距倍数</translation>
+    </message>
+    <message>
+        <source>首行缩进</source>
+        <translation>首行缩进</translation>
+    </message>
+</context>
+<context>
+    <name>WritingStatusBar</name>
+    <message>
+        <source>00:00  字/时  0/2,000</source>
+        <translation>00:00  字/时  0/2,000</translation>
+    </message>
+    <message>
+        <source>今日写作进度 %1，编辑本作品每日目标</source>
+        <translation>今日写作进度 %1，编辑本作品每日目标</translation>
+    </message>
+    <message>
+        <source>从本次打开应用起计算，包含停笔和切到其他窗口的时间</source>
+        <translation>从本次打开应用起计算，包含停笔和切到其他窗口的时间</translation>
+    </message>
+    <message>
+        <source>保存</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>保存每日目标失败，请重试。</source>
+        <translation>保存每日目标失败，请重试。</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>本作品每日目标（字）</source>
+        <translation>本作品每日目标（字）</translation>
+    </message>
+    <message>
+        <source>本次平均 %1 字/时</source>
+        <translation>本次平均 %1 字/时</translation>
+    </message>
+    <message>
+        <source>本次平均 —</source>
+        <translation>本次平均 —</translation>
+    </message>
+    <message>
+        <source>本章 %1 字</source>
+        <translation>本章 %1 字</translation>
+    </message>
+    <message>
+        <source>每日写作目标</source>
+        <translation>每日写作目标</translation>
+    </message>
+    <message>
+        <source>编辑本作品每日目标</source>
+        <translation>编辑本作品每日目标</translation>
+    </message>
+</context>
+<context>
+    <name>WritingToolRail</name>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>冲突</source>
+        <translation>冲突</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>标签</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>校对</source>
+        <translation>校对</translation>
+    </message>
+    <message>
+        <source>隐藏右侧工具栏</source>
+        <translation>隐藏右侧工具栏</translation>
+    </message>
+</context>
+<context>
+    <name>HanddrawnThemeSettings</name>
+    <message>
+        <source>无法更新手绘资源，已保留当前选择。</source>
+        <translation>无法更新手绘资源，已保留当前选择。</translation>
+    </message>
+    <message>
+        <source>导入手绘资源</source>
+        <translation>导入手绘资源</translation>
+    </message>
+    <message>
+        <source>手绘资源包 (*.sjart)</source>
+        <translation>手绘资源包 (*.sjart)</translation>
+    </message>
+    <message>
+        <source>替换手绘资源</source>
+        <translation>替换手绘资源</translation>
+    </message>
+    <message>
+        <source>选择手作导出的资源包</source>
+        <translation>选择手作导出的资源包</translation>
+    </message>
+    <message>
+        <source>使用手绘资源</source>
+        <translation>使用手绘资源</translation>
+    </message>
+    <message>
+        <source>恢复默认图标</source>
+        <translation>恢复默认图标</translation>
+    </message>
+    <message>
+        <source>预览资源</source>
+        <translation>预览资源</translation>
+    </message>
+    <message>
+        <source>播放笔迹</source>
+        <translation>播放笔迹</translation>
+    </message>
+    <message>
+        <source>停止播放</source>
+        <translation>停止播放</translation>
+    </message>
+    <message>
+        <source>手绘图标动画</source>
+        <translation>手绘图标动画</translation>
+    </message>
+    <message>
+        <source>图标出现时按原笔顺播放一次</source>
+        <translation>图标出现时按原笔顺播放一次</translation>
     </message>
 </context>
 </TS>

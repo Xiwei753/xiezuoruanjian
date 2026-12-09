@@ -562,8 +562,7 @@ fn release_has_a_single_exit_for_click_move_and_connect() {
         );
     }
     assert!(
-        release.contains("owner.finishConnect()")
-            && release.contains("owner.finishMove()"),
+        release.contains("owner.finishConnect()") && release.contains("owner.finishMove()"),
         "结束 connect/move 必须走归属层的 finish 出口，实际窗口:\n{release}"
     );
     assert!(
@@ -673,7 +672,9 @@ fn connect_end_creates_the_edge_on_the_active_canvas_host() {
 
     let commit = function_window(&src, "function commitEdgeWithPaths(", 300);
     assert!(
-        commit.contains("return graphController.createEdgeWithPaths(fromPath, toPath, reserveConnectEdgeId())"),
+        commit.contains(
+            "return graphController.createEdgeWithPaths(fromPath, toPath, reserveConnectEdgeId())"
+        ),
         "活动画布的 commitEdgeWithPaths 必须把边交给自己的 GraphController，\
          实际窗口:\n{commit}"
     );
@@ -883,7 +884,8 @@ fn edge_hit_threshold_is_independent_of_visual_width() {
     let canvas = strip_line_comments(&read_src(CANVAS));
     assert!(
         canvas.contains("readonly property real _edgePreviewScreenWidth: 1.5")
-            && canvas.contains("readonly property real _edgeScreenStrokeWidth: _edgePreviewScreenWidth")
+            && canvas
+                .contains("readonly property real _edgeScreenStrokeWidth: _edgePreviewScreenWidth")
             && canvas.contains("ctx.lineWidth = canvasArea._edgeScreenStrokeWidth"),
         "连线预览线宽必须跟同一份屏幕像素常量，实际源码不符"
     );

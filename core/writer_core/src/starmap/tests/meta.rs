@@ -151,7 +151,9 @@ fn rename_starmap_same_title_raw_keeps_timestamp() {
     let unchanged = rename_starmap(dir.path(), &meta.starmap_id, &meta.title).unwrap();
     assert_eq!(unchanged.updated_at, meta.updated_at);
     assert_eq!(
-        get_starmap(dir.path(), &meta.starmap_id).unwrap().updated_at,
+        get_starmap(dir.path(), &meta.starmap_id)
+            .unwrap()
+            .updated_at,
         meta.updated_at
     );
 }
@@ -161,7 +163,7 @@ fn rename_starmap_same_title_api_keeps_timestamp_and_targets_by_id() {
     let dir = setup_temp_dir();
     let meta = create_starmap_with_fixed_rename_timestamp(dir.path());
     let other = create_starmap(dir.path(), &meta.title, "", None).unwrap();
-    let api = crate::api::WriterCoreApi::new(dir.path(), &dir.path().join("projects"));
+    let api = crate::api::WriterCoreApi::new(dir.path(), dir.path().join("projects"));
 
     let unchanged = api.rename_starmap(&meta.starmap_id, &meta.title).unwrap();
     assert_eq!(unchanged.updated_at, meta.updated_at);

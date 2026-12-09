@@ -132,7 +132,9 @@ impl SceneCache {
     /// 相机变化复用路由。移动改变了端点和障碍，按同一批次重路由；
     /// 同组边、受遮挡边和相关标签都按新几何重新排布。
     pub fn edge_renders(&mut self, move_override: Option<&SceneMoveOverride>) -> Vec<EdgeRender> {
-        let Some(graph) = self.graph.as_ref() else { return Vec::new() };
+        let Some(graph) = self.graph.as_ref() else {
+            return Vec::new();
+        };
         if self.routed && move_override == self.last_move.as_ref() {
             return self.edge_renders.clone();
         }
@@ -155,7 +157,11 @@ impl SceneCache {
             None => {}
         }
         let batch = edge_render::compute_measured_edge_renders(
-            &graph.edges, graph, &layout, &embeds, &EdgeRenderParams::default(),
+            &graph.edges,
+            graph,
+            &layout,
+            &embeds,
+            &EdgeRenderParams::default(),
             &self.display.label_metrics,
         );
         if !batch.diagnostics.is_empty() {
@@ -199,7 +205,8 @@ impl SceneCache {
     }
 
     fn editable_edges(&self) -> impl Iterator<Item = &EdgeRender> {
-        self.edge_renders.iter()
+        self.edge_renders
+            .iter()
             .filter(|r| !self.display.read_only_edge_ids.contains(&r.edge_id))
     }
 

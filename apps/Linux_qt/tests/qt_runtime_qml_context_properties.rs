@@ -75,11 +75,7 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
         // `extern "RustQt"` 时 Rust 编译照样通过，QML 调用才会在运行期报
         // “is not a function”。这里抽查每个已迁移域的 QML 入口。
         let expected: [(&str, *const std::ffi::c_void, &[&str]); 10] = [
-            (
-                "searchBackend",
-                backend.search_backend_ptr(),
-                &["search"],
-            ),
+            ("searchBackend", backend.search_backend_ptr(), &["search"]),
             (
                 "agentCliBackend",
                 backend.agent_cli_backend_ptr(),
@@ -95,7 +91,12 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
             (
                 "projectBackend",
                 backend.project_backend_ptr(),
-                &["select_chapter", "get_app_state", "create_project", "reorder_volumes"],
+                &[
+                    "select_chapter",
+                    "get_app_state",
+                    "create_project",
+                    "reorder_volumes",
+                ],
             ),
             (
                 "annotationBackend",
@@ -392,7 +393,11 @@ fn check_real_qml_engine(backend: &BackendRuntime) {
         let backend = backend;
         let qml_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
         let surfaces: [(&str, &str, *const std::ffi::c_void); 14] = [
-            ("searchBackend", "searchBackend", backend.search_backend_ptr()),
+            (
+                "searchBackend",
+                "searchBackend",
+                backend.search_backend_ptr(),
+            ),
             (
                 "agentCliBackend",
                 "agentCliBackend",
@@ -433,11 +438,7 @@ fn check_real_qml_engine(backend: &BackendRuntime) {
                 "agentRuntimeBackend",
                 backend.agent_runtime_backend_ptr(),
             ),
-            (
-                "syncBackend",
-                "syncBackend",
-                backend.sync_backend_ptr(),
-            ),
+            ("syncBackend", "syncBackend", backend.sync_backend_ptr()),
             (
                 "projectBackend",
                 "projectBackendRef",
@@ -486,4 +487,3 @@ fn check_real_qml_engine(backend: &BackendRuntime) {
         }
     }
 }
-

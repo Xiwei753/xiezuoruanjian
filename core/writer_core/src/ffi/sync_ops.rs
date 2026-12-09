@@ -201,12 +201,24 @@ fn perform_full_sync_with_preflight_diagnostics(
                 SyncProfileReadError::Config(error) => ("config_load", error),
                 SyncProfileReadError::Credentials(error) => {
                     record_sync_preflight_event(operation_id, "config_load", "success", None, None);
-                    record_sync_preflight_event(operation_id, "secrets_load", "started", None, None);
+                    record_sync_preflight_event(
+                        operation_id,
+                        "secrets_load",
+                        "started",
+                        None,
+                        None,
+                    );
                     ("secrets_load", error)
                 }
             };
             let category = sync_failure_category(&error, stage);
-            record_sync_preflight_event(operation_id, stage, "error", Some(&error), Some(&category));
+            record_sync_preflight_event(
+                operation_id,
+                stage,
+                "error",
+                Some(&error),
+                Some(&category),
+            );
             persist_sync_preflight_failure(svc, stage, &category);
             return Err(SyncOperationFailure {
                 error,
@@ -295,10 +307,14 @@ struct SyncProfileSaveRequest {
 
 fn save_sync_profile_response(request: SyncProfileSaveRequest) -> *mut c_char {
     use SyncProfileUpdateError::*;
-    let remote_url = request.config.provider_config.as_ref().map(|provider| match provider {
-        ProviderConfigDto::GitHttps { remote_url, .. }
-        | ProviderConfigDto::GitHub { remote_url, .. } => remote_url.as_str(),
-    });
+    let remote_url = request
+        .config
+        .provider_config
+        .as_ref()
+        .map(|provider| match provider {
+            ProviderConfigDto::GitHttps { remote_url, .. }
+            | ProviderConfigDto::GitHub { remote_url, .. } => remote_url.as_str(),
+        });
     let has_userinfo = remote_url
         .and_then(|url| url.split_once("://"))
         .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
@@ -714,9 +730,7 @@ pub unsafe extern "C" fn writer_core_commit_peer_object_json(
         Ok(v) => v,
         Err(e) => return err_json("INVALID_ARGUMENT", &e.to_string()),
     };
-    match with_app_service(|svc| {
-        svc.commit_peer_object(&request).map_err(|e| e.to_string())
-    }) {
+    match with_app_service(|svc| svc.commit_peer_object(&request).map_err(|e| e.to_string())) {
         Ok(data) => ok_json(data),
         Err(e) => err_json("PEER_COMMIT", &e),
     }
@@ -739,7 +753,8 @@ pub unsafe extern "C" fn writer_core_confirm_peer_agreement_json(
         Err(e) => return err_json("INVALID_ARGUMENT", &e.to_string()),
     };
     match with_app_service(|svc| {
-        svc.confirm_peer_agreement(&request).map_err(|e| e.to_string())?;
+        svc.confirm_peer_agreement(&request)
+            .map_err(|e| e.to_string())?;
         Ok(true)
     }) {
         Ok(data) => ok_json(data),
@@ -866,7 +881,14 @@ pub unsafe extern "C" fn writer_core_resolve_sync_conflict(
                 content: String,
             },
         }
-        let (Ok(MergeDecision::Chapter { merge_token, content }), "project", Some(project_id)) = (
+        let (
+            Ok(MergeDecision::Chapter {
+                merge_token,
+                content,
+            }),
+            "project",
+            Some(project_id),
+        ) = (
             serde_json::from_str(&decision_str),
             target_kind_str.as_str(),
             project_id_str.as_deref(),
@@ -1024,21 +1046,26 @@ mod tests {
             branch: "main".into(),
             username: String::new(),
         });
-        svc.save_sync_profile(config.clone(), Some("saved-test-credential".into())).unwrap();
+        svc.save_sync_profile(config.clone(), Some("saved-test-credential".into()))
+            .unwrap();
         let legacy_override = SyncSecretsDto {
             provider_secrets: Some(ProviderSecretsDto::GitHttps {
                 secret: "legacy-test-override".into(),
             }),
         };
-        svc.set_sync_secrets_override(legacy_override.clone()).unwrap();
+        svc.set_sync_secrets_override(legacy_override.clone())
+            .unwrap();
 
         let first = svc.load_sync_run_profile().unwrap();
-        svc.save_sync_profile(config.clone(), Some(String::new())).unwrap();
+        svc.save_sync_profile(config.clone(), Some(String::new()))
+            .unwrap();
         let (first_config, first_secrets) = first.into_settings();
         assert_eq!(first_config.provider_config, config.provider_config);
         assert_eq!(
             first_secrets.provider_secrets,
-            Some(ProviderSecretsDto::GitHttps { secret: "saved-test-credential".into() })
+            Some(ProviderSecretsDto::GitHttps {
+                secret: "saved-test-credential".into()
+            })
         );
         let (_, cleared_secrets) = svc.load_sync_run_profile().unwrap().into_settings();
         assert!(cleared_secrets.provider_secrets.is_none());

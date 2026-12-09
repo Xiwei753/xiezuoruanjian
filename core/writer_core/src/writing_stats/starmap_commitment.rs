@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{Error, Result};
 use crate::starmap::types::{StarMapEdge, StarMapEmbed, StarMapGraph, StarMapLink, StarMapNode};
 use crate::starmap::StarMapMeta;
-use crate::writing_stats::contribution::{ContributionObjectType, ContributionOperation};
+use crate::writing_stats::contribution::ContributionObjectType;
 use crate::writing_stats::starmap_proof::{
     proof_object_sha256, state_sha256, StarMapProofDelta, StarMapProofObject, StarMapProofState,
 };
@@ -62,9 +62,9 @@ impl<T: Clone> OrderedObjects<T> {
             .unwrap_or_default()
     }
 
-    /// 插入或更新；返回旧值、实际 order 和被影响的邻居 ID。
+    /// 插入或更新；返回旧值和受影响的对象 ID。
     fn upsert(&mut self, id: String, value: T, next_order: &mut u64) -> (Option<T>, Vec<String>) {
-        if let Some((order, existing)) = self.items.get_mut(&id) {
+        if let Some((_, existing)) = self.items.get_mut(&id) {
             let old = std::mem::replace(existing, value);
             return (Some(old), vec![id]);
         }
@@ -595,6 +595,7 @@ pub fn commitment_object_sha256(object: Option<&StarMapProofObject>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::writing_stats::contribution::ContributionOperation;
 
     fn node(id: &str) -> StarMapNode {
         serde_json::from_value(serde_json::json!({

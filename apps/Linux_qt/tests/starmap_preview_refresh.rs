@@ -28,25 +28,63 @@ fn ancestor_edge_projects_only_into_the_exact_matching_child_occurrence() {
     let child = api.create_starmap("Child", "", None).unwrap().starmap_id;
     let object_id = |raw: String, key: &str| {
         serde_json::from_str::<Value>(&raw).unwrap()["data"][key]
-            .as_str().unwrap().to_owned()
+            .as_str()
+            .unwrap()
+            .to_owned()
     };
-    let first = object_id(create_starmap_embed(&api, &parent, &child, "First", 0.0, 0.0), "instanceId");
-    let second = object_id(create_starmap_embed(&api, &parent, &child, "Second", 450.0, 0.0), "instanceId");
-    let a = object_id(create_starmap_node(&api, &child, "First node", "note", 0.0, 50.0), "id");
-    let b = object_id(create_starmap_node(&api, &child, "Second node", "note", 700.0, 440.0), "id");
+    let first = object_id(
+        create_starmap_embed(&api, &parent, &child, "First", 0.0, 0.0),
+        "instanceId",
+    );
+    let second = object_id(
+        create_starmap_embed(&api, &parent, &child, "Second", 450.0, 0.0),
+        "instanceId",
+    );
+    let a = object_id(
+        create_starmap_node(&api, &child, "First node", "note", 0.0, 50.0),
+        "id",
+    );
+    let b = object_id(
+        create_starmap_node(&api, &child, "Second node", "note", 700.0, 440.0),
+        "id",
+    );
     let seg = |id: &str| json!({"type":"enterEmbed", "instanceId":id});
-    let path = |instance: &str, node: &str| json!({
-        "starmapId": parent, "segments":[seg(instance)], "target":{"type":"node", "nodeId":node}
-    }).to_string();
-    let edge = object_id(create_starmap_edge_with_paths(
-        &api, &parent, &path(&first, &a), &path(&first, &b), "relatedTo", "Legacy relation",
-    ), "id");
-    let cross = object_id(create_starmap_edge_with_paths(
-        &api, &parent, &path(&first, &a), &path(&second, &b), "relatedTo", "Cross occurrence",
-    ), "id");
-    let read = |instance: &str| serde_json::from_str::<Value>(&project_ancestor_starmap_edges(
-        &api, &parent, &json!([seg(instance)]).to_string(),
-    )).unwrap();
+    let path = |instance: &str, node: &str| {
+        json!({
+            "starmapId": parent, "segments":[seg(instance)], "target":{"type":"node", "nodeId":node}
+        })
+        .to_string()
+    };
+    let edge = object_id(
+        create_starmap_edge_with_paths(
+            &api,
+            &parent,
+            &path(&first, &a),
+            &path(&first, &b),
+            "relatedTo",
+            "Legacy relation",
+        ),
+        "id",
+    );
+    let cross = object_id(
+        create_starmap_edge_with_paths(
+            &api,
+            &parent,
+            &path(&first, &a),
+            &path(&second, &b),
+            "relatedTo",
+            "Cross occurrence",
+        ),
+        "id",
+    );
+    let read = |instance: &str| {
+        serde_json::from_str::<Value>(&project_ancestor_starmap_edges(
+            &api,
+            &parent,
+            &json!([seg(instance)]).to_string(),
+        ))
+        .unwrap()
+    };
 
     let projected = read(&first);
     assert_eq!(projected["success"], true, "{projected}");
@@ -68,7 +106,11 @@ fn ancestor_edge_projects_only_into_the_exact_matching_child_occurrence() {
     let cold = WriterCoreApi::new(temp.path(), &projects);
     for reader in [&api, &cold] {
         let cover: Value = serde_json::from_str(&starmap_cover_counts(reader, &parent)).unwrap();
-        assert_eq!(cover["data"], json!({"nodeCount": 2, "edgeCount": 2, "linkCount": 0}), "{cover}");
+        assert_eq!(
+            cover["data"],
+            json!({"nodeCount": 2, "edgeCount": 2, "linkCount": 0}),
+            "{cover}"
+        );
     }
 }
 

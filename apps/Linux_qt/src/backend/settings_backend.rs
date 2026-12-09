@@ -125,7 +125,10 @@ pub mod qobject {
 
         fn set_setting_smooth_cursor_duration_ms(self: Pin<&mut SettingsBackend>, value: u32);
 
-        fn set_setting_coordinated_text_cursor_animation_enabled(self: Pin<&mut SettingsBackend>, value: bool);
+        fn set_setting_coordinated_text_cursor_animation_enabled(
+            self: Pin<&mut SettingsBackend>,
+            value: bool,
+        );
 
         fn set_ai_enabled(self: Pin<&mut SettingsBackend>, value: bool);
 
@@ -172,13 +175,27 @@ pub mod qobject {
         fn proof_device_aliases_json(self: &SettingsBackend) -> QString;
 
         #[qinvokable]
-        fn set_proof_device_alias(self: &SettingsBackend, device_id: QString, alias: QString) -> bool;
+        fn set_proof_device_alias(
+            self: &SettingsBackend,
+            device_id: QString,
+            alias: QString,
+        ) -> bool;
 
         #[qinvokable]
-        fn set_desktop_pane_width(self: Pin<&mut SettingsBackend>, page_key: QString, side: QString, value: f64);
+        fn set_desktop_pane_width(
+            self: Pin<&mut SettingsBackend>,
+            page_key: QString,
+            side: QString,
+            value: f64,
+        );
 
         #[qinvokable]
-        fn set_desktop_pane_collapsed(self: Pin<&mut SettingsBackend>, page_key: QString, part: QString, collapsed: bool);
+        fn set_desktop_pane_collapsed(
+            self: Pin<&mut SettingsBackend>,
+            page_key: QString,
+            part: QString,
+            collapsed: bool,
+        );
 
         #[qinvokable]
         fn export_diagnostics_pack(self: &SettingsBackend) -> QString;
@@ -190,10 +207,20 @@ pub mod qobject {
         fn handdrawn_state_json(self: &SettingsBackend) -> QString;
 
         #[qinvokable]
-        fn handdrawn_frame_json(self: &SettingsBackend, id: QString, time_ms: f64, preview: bool) -> QString;
+        fn handdrawn_frame_json(
+            self: &SettingsBackend,
+            id: QString,
+            time_ms: f64,
+            preview: bool,
+        ) -> QString;
 
         #[qinvokable]
-        fn update_handdrawn(self: Pin<&mut SettingsBackend>, operation: QString, source: QUrl, enabled: bool);
+        fn update_handdrawn(
+            self: Pin<&mut SettingsBackend>,
+            operation: QString,
+            source: QUrl,
+            enabled: bool,
+        );
 
         #[qsignal]
         fn handdrawn_updated(self: Pin<&mut SettingsBackend>, error: QString);
@@ -937,7 +964,6 @@ impl AppBackend {
                     "error.other".to_string()
                 };
                 error_msg = Some(format!("{} ({})", resolved_key, error_code));
-
             }
 
             let mut syncable = core.load_syncable_settings().unwrap_or_else(|_| {
@@ -973,7 +999,6 @@ impl AppBackend {
                     "error.other".to_string()
                 };
                 error_msg = Some(format!("{} ({})", resolved_key, error_code));
-
             }
         } else {
             error_msg = Some("Core 未初始化".to_string());
@@ -1090,17 +1115,31 @@ impl qobject::SettingsBackend {
         text.into()
     }
 
-    fn set_desktop_pane_width(mut self: Pin<&mut Self>, page_key: qobject::QString, side: qobject::QString, value: f64) {
+    fn set_desktop_pane_width(
+        mut self: Pin<&mut Self>,
+        page_key: qobject::QString,
+        side: qobject::QString,
+        value: f64,
+    ) {
         let page_key: qmetaobject::QString = String::from(&page_key).into();
         let side: qmetaobject::QString = String::from(&side).into();
-        self.as_mut().rust_mut().set_desktop_pane_width(page_key, side, value);
+        self.as_mut()
+            .rust_mut()
+            .set_desktop_pane_width(page_key, side, value);
         self.as_mut().flush_pending();
     }
 
-    fn set_desktop_pane_collapsed(mut self: Pin<&mut Self>, page_key: qobject::QString, part: qobject::QString, collapsed: bool) {
+    fn set_desktop_pane_collapsed(
+        mut self: Pin<&mut Self>,
+        page_key: qobject::QString,
+        part: qobject::QString,
+        collapsed: bool,
+    ) {
         let page_key: qmetaobject::QString = String::from(&page_key).into();
         let part: qmetaobject::QString = String::from(&part).into();
-        self.as_mut().rust_mut().set_desktop_pane_collapsed(page_key, part, collapsed);
+        self.as_mut()
+            .rust_mut()
+            .set_desktop_pane_collapsed(page_key, part, collapsed);
         self.as_mut().flush_pending();
     }
 
@@ -1118,7 +1157,6 @@ impl qobject::SettingsBackend {
         self.as_mut().rust_mut().refresh_theme_data();
         self.as_mut().flush_pending();
     }
-
 }
 
 // Issue #1072：属性 getter/setter 的 QObject 侧包装（业务实现仍在 SettingsBackendRust）。
@@ -1174,7 +1212,8 @@ impl qobject::SettingsBackend {
     }
 
     fn setting_coordinated_text_cursor_animation_enabled(&self) -> bool {
-        self.rust().setting_coordinated_text_cursor_animation_enabled()
+        self.rust()
+            .setting_coordinated_text_cursor_animation_enabled()
     }
 
     fn ai_available(&self) -> bool {
@@ -1208,57 +1247,82 @@ impl qobject::SettingsBackend {
     }
 
     fn set_setting_auto_save_enabled(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_setting_auto_save_enabled(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_auto_save_enabled(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_auto_save_delay_ms(mut self: Pin<&mut Self>, value: u32) {
-        self.as_mut().rust_mut().set_setting_auto_save_delay_ms(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_auto_save_delay_ms(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_auto_indent_enabled(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_setting_auto_indent_enabled(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_auto_indent_enabled(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_auto_indent_width(mut self: Pin<&mut Self>, value: f32) {
-        self.as_mut().rust_mut().set_setting_auto_indent_width(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_auto_indent_width(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_appearance_mode(mut self: Pin<&mut Self>, value: qobject::QString) {
-        self.as_mut().rust_mut().set_setting_appearance_mode(String::from(&value).into());
+        self.as_mut()
+            .rust_mut()
+            .set_setting_appearance_mode(String::from(&value).into());
         self.as_mut().flush_pending();
     }
 
     fn set_setting_selected_builtin_theme_id(mut self: Pin<&mut Self>, value: qobject::QString) {
-        self.as_mut().rust_mut().set_setting_selected_builtin_theme_id(String::from(&value).into());
+        self.as_mut()
+            .rust_mut()
+            .set_setting_selected_builtin_theme_id(String::from(&value).into());
         self.as_mut().flush_pending();
     }
 
     fn set_setting_typing_animation_enabled(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_setting_typing_animation_enabled(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_typing_animation_enabled(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_smooth_cursor_enabled(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_setting_smooth_cursor_enabled(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_smooth_cursor_enabled(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_typing_animation_duration_ms(mut self: Pin<&mut Self>, value: u32) {
-        self.as_mut().rust_mut().set_setting_typing_animation_duration_ms(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_typing_animation_duration_ms(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_smooth_cursor_duration_ms(mut self: Pin<&mut Self>, value: u32) {
-        self.as_mut().rust_mut().set_setting_smooth_cursor_duration_ms(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_smooth_cursor_duration_ms(value);
         self.as_mut().flush_pending();
     }
 
-    fn set_setting_coordinated_text_cursor_animation_enabled(mut self: Pin<&mut Self>, value: bool) {
-        self.as_mut().rust_mut().set_setting_coordinated_text_cursor_animation_enabled(value);
+    fn set_setting_coordinated_text_cursor_animation_enabled(
+        mut self: Pin<&mut Self>,
+        value: bool,
+    ) {
+        self.as_mut()
+            .rust_mut()
+            .set_setting_coordinated_text_cursor_animation_enabled(value);
         self.as_mut().flush_pending();
     }
 
@@ -1268,20 +1332,25 @@ impl qobject::SettingsBackend {
     }
 
     fn set_setting_desktop_sidebar_width(mut self: Pin<&mut Self>, value: f64) {
-        self.as_mut().rust_mut().set_setting_desktop_sidebar_width(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_desktop_sidebar_width(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_desktop_tool_pane_width(mut self: Pin<&mut Self>, value: f64) {
-        self.as_mut().rust_mut().set_setting_desktop_tool_pane_width(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_desktop_tool_pane_width(value);
         self.as_mut().flush_pending();
     }
 
     fn set_setting_desktop_editor_width(mut self: Pin<&mut Self>, value: f64) {
-        self.as_mut().rust_mut().set_setting_desktop_editor_width(value);
+        self.as_mut()
+            .rust_mut()
+            .set_setting_desktop_editor_width(value);
         self.as_mut().flush_pending();
     }
-
 }
 
 /// 确定诊断包导出目录
@@ -1574,14 +1643,12 @@ fn build_export_attachments(
         .unwrap_or(false);
     let auto_sync_effective_enabled = app.current_has_data_root
         && saved_sync_remote_ready
-        && saved_sync_config
-            .as_ref()
-            .is_some_and(|config| {
-                config.enabled
-                    && config.auto_sync
-                    && config.sync_interval_seconds > 0
-                    && (!config.requires_access_token() || !app.current_sync_token.trim().is_empty())
-            });
+        && saved_sync_config.as_ref().is_some_and(|config| {
+            config.enabled
+                && config.auto_sync
+                && config.sync_interval_seconds > 0
+                && (!config.requires_access_token() || !app.current_sync_token.trim().is_empty())
+        });
     let runtime = serde_json::json!({
         "syncInProgress": app.current_sync_in_progress,
         "operationId": operation_id,

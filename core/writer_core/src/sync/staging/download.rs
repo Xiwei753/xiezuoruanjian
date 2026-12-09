@@ -19,9 +19,7 @@ use std::path::Path;
 
 use crate::error::Result;
 use crate::sync::provider::SyncProvider;
-use crate::sync::types::{
-    AppDataGroup, ManifestFileRecord, SyncManifest, SyncState, SyncTarget,
-};
+use crate::sync::types::{AppDataGroup, ManifestFileRecord, SyncManifest, SyncState, SyncTarget};
 
 /// 远端索引是否存在。缺索引时远端完整树列表才是"全集"，不能把本地独有
 /// 对象当成远端删除。
@@ -63,9 +61,9 @@ fn load_known_files(
     target: &SyncTarget,
 ) -> Result<(BTreeMap<String, String>, std::collections::HashSet<String>)> {
     let state: SyncState = match &target.app_group {
-        Some(group) => crate::sync::SyncService::load_sync_state_read_only_for_group(
-            sync_root, group, None,
-        )?,
+        Some(group) => {
+            crate::sync::SyncService::load_sync_state_read_only_for_group(sync_root, group, None)?
+        }
         None => crate::sync::SyncService::load_sync_state_read_only(sync_root, None)?,
     };
     Ok((
@@ -138,7 +136,9 @@ pub(crate) fn stage_remote_changes(
     // 旧组独有对象，后续下载/裁决与正常对象完全一致。
     let (migrated_manifest, legacy_sources) =
         if matches!(target.app_group.as_ref(), Some(AppDataGroup::StarmapIndex)) {
-            match crate::sync::app_data_group_catalog::migrate_legacy_library_group(provider, target)? {
+            match crate::sync::app_data_group_catalog::migrate_legacy_library_group(
+                provider, target,
+            )? {
                 Some(migration) => (Some(migration.manifest), migration.sources),
                 None => (None, std::collections::BTreeMap::new()),
             }
@@ -206,8 +206,7 @@ pub(crate) fn stage_remote_changes(
             let local_present = known_root.join(&record.path).is_file();
             if !force_fetch
                 && local_present
-                && known.get(&record.path).map(String::as_str)
-                    == Some(record.content_hash.as_str())
+                && known.get(&record.path).map(String::as_str) == Some(record.content_hash.as_str())
             {
                 // 远端停在已确认基线且本地对象仍在：本轮未参与。
                 // 本地对象缺失时仍要取固定版本 blob，供提交阶段恢复内容。

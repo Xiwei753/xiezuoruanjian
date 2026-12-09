@@ -28,7 +28,8 @@ fn mcp_scoped_titles_keep_project_boundaries_and_parent_paths() {
         .unwrap();
     let other = api.create_project("检索外部").unwrap().id;
     let other_volume = api.create_volume(&other, "检索外部卷").unwrap().id;
-    api.create_chapter(&other, &other_volume, "检索外部章").unwrap();
+    api.create_chapter(&other, &other_volume, "检索外部章")
+        .unwrap();
 
     let query = |scope, cursor: Option<&str>| {
         api.mcp_search_page_scoped("检索", scope, 1, cursor, Some(&project), &[])
@@ -47,7 +48,10 @@ fn mcp_scoped_titles_keep_project_boundaries_and_parent_paths() {
     let second = query("chapterTitle", first.next_cursor.as_deref());
     assert!(first.next_cursor.is_some());
     assert!(second.next_cursor.is_none());
-    let mut titles = [first.items[0].title.as_str(), second.items[0].title.as_str()];
+    let mut titles = [
+        first.items[0].title.as_str(),
+        second.items[0].title.as_str(),
+    ];
     titles.sort_unstable();
     assert_eq!(titles, ["检索乙", "检索甲"]);
     for hit in first.items.iter().chain(&second.items) {

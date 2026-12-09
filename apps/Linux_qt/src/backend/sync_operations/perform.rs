@@ -427,7 +427,10 @@ impl AppBackend {
                             "unrelated_histories" => {
                                 Some("sync.result.unrelated_histories".to_string())
                             }
-                            _ => result.message_key.clone().or_else(|| Some("sync.result.generic_error".to_string())),
+                            _ => result
+                                .message_key
+                                .clone()
+                                .or_else(|| Some("sync.result.generic_error".to_string())),
                         };
 
                         let counts = writer_core::api::SyncOperationCountsDto {

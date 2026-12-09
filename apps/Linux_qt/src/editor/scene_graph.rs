@@ -1003,15 +1003,33 @@ pub(crate) fn update_text_decoration_layer(
         .collect();
     let highlight_vertex_ptrs: Vec<*const f64> = paragraphs
         .iter()
-        .map(|group| if group.highlight_vertices.is_empty() { std::ptr::null() } else { group.highlight_vertices.as_ptr() })
+        .map(|group| {
+            if group.highlight_vertices.is_empty() {
+                std::ptr::null()
+            } else {
+                group.highlight_vertices.as_ptr()
+            }
+        })
         .collect();
     let manual_link_vertex_ptrs: Vec<*const f64> = paragraphs
         .iter()
-        .map(|group| if group.manual_link_vertices.is_empty() { std::ptr::null() } else { group.manual_link_vertices.as_ptr() })
+        .map(|group| {
+            if group.manual_link_vertices.is_empty() {
+                std::ptr::null()
+            } else {
+                group.manual_link_vertices.as_ptr()
+            }
+        })
         .collect();
     let auto_name_vertex_ptrs: Vec<*const f64> = paragraphs
         .iter()
-        .map(|group| if group.auto_name_vertices.is_empty() { std::ptr::null() } else { group.auto_name_vertices.as_ptr() })
+        .map(|group| {
+            if group.auto_name_vertices.is_empty() {
+                std::ptr::null()
+            } else {
+                group.auto_name_vertices.as_ptr()
+            }
+        })
         .collect();
     let mut highlight_lengths = Vec::with_capacity(paragraphs.len());
     let mut manual_link_lengths = Vec::with_capacity(paragraphs.len());

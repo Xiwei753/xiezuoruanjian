@@ -143,7 +143,9 @@ impl RuleSet {
         for rule in &self.literal_rules {
             let occurrences = text
                 .match_indices(&rule.source)
-                .filter(|(start, original)| !self.is_exempt(text, *start, original.len(), &rule.exceptions));
+                .filter(|(start, original)| {
+                    !self.is_exempt(text, *start, original.len(), &rule.exceptions)
+                });
             for (start_byte, original) in occurrences {
                 matches.push(RuleMatch {
                     start_byte,

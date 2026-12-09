@@ -25,13 +25,8 @@ impl super::WriterAppService {
             .as_deref()
             .and_then(|json| serde_json::from_str::<crate::search::SearchContext>(json).ok())
             .unwrap_or_default();
-        self.api.global_search_page_json(
-            &query,
-            &scope,
-            limit,
-            cursor.as_deref(),
-            Some(&context),
-        )
+        self.api
+            .global_search_page_json(&query, &scope, limit, cursor.as_deref(), Some(&context))
     }
 
     pub fn rebuild_search_index(&self, project_id: Option<String>) -> Result<String, WriterError> {

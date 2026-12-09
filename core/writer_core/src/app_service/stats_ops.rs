@@ -89,7 +89,8 @@ impl super::WriterAppService {
         &self,
         launched_at_ms: i64,
     ) -> Result<crate::api::types::WritingSessionPaceDto, WriterError> {
-        self.api.sample_and_checkpoint_writing_session_pace(launched_at_ms)
+        self.api
+            .sample_and_checkpoint_writing_session_pace(launched_at_ms)
     }
 
     /// 实时写作速度（最近 `window_seconds` 秒）。
@@ -275,7 +276,8 @@ impl super::WriterAppService {
         custom_start: Option<&str>,
         custom_end: Option<&str>,
     ) -> Result<WritingStatsExplorerDto, WriterError> {
-        self.api.writing_stats_explorer(preset, custom_start, custom_end, true)
+        self.api
+            .writing_stats_explorer(preset, custom_start, custom_end, true)
     }
 
     /// 每日码字日历（#956）：指定公历年的逐日人工输入真值。

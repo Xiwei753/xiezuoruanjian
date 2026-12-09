@@ -21,17 +21,16 @@ mod recovery;
 pub(crate) use manifest::{
     AdditionalFilePlan, ChapterCommitManifest, ChapterCommitRecovery, ChapterSyncMutationPlan,
 };
+pub(crate) use recovery::pending_chapter_proof_payload;
+pub(crate) use recovery::pending_chapter_proof_transactions_for_key;
+pub(crate) use recovery::preserve_superseded_conflict;
 use recovery::{
     chapter_transaction_manifests, project_manifest_sync_mutations,
     recover_pending_chapter_commits_for_key,
 };
-pub(crate) use recovery::preserve_superseded_conflict;
-pub(crate) use recovery::pending_chapter_proof_transactions_for_key;
-pub(crate) use recovery::pending_chapter_proof_payload;
 pub use recovery::{
     pending_chapter_draft_acks, pending_chapter_proof_transactions,
-    recover_pending_chapter_commits,
-    replay_pending_sync_mutations,
+    recover_pending_chapter_commits, replay_pending_sync_mutations,
 };
 
 /// journal 阶段。
@@ -83,7 +82,9 @@ const CONFLICT_RECEIPT_FILE: &str = "conflict.json";
 
 /// 一笔事务的冲突归档目录（normal 归档与恢复归档共用同一路径）。
 pub(super) fn conflict_dir_path(project_root: &Path, transaction_id: &str) -> PathBuf {
-    journal_root(project_root).join(CONFLICT_DIR).join(transaction_id)
+    journal_root(project_root)
+        .join(CONFLICT_DIR)
+        .join(transaction_id)
 }
 
 fn project_id(project_root: &Path) -> String {
@@ -761,7 +762,10 @@ fn commit_chapter_from_state(
             None if matches!(
                 request.source,
                 super::ChapterCommitSource::Sync | super::ChapterCommitSource::Restore
-            ) => String::new(),
+            ) =>
+            {
+                String::new()
+            }
             None => Utc::now().to_rfc3339(),
         }
     } else {
@@ -1100,7 +1104,8 @@ fn build_chapter_sync_mutations(
     }
     for plan in additional {
         if !crate::sync::local_mutations::is_sync_business_path(
-            &plan.target_relative, crate::sync::types::SyncScope::Project,
+            &plan.target_relative,
+            crate::sync::types::SyncScope::Project,
         ) {
             continue;
         }

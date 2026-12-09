@@ -60,7 +60,11 @@ hdc -t "$target" install -r "$hap"
 
 ## AppGallery Connect 邀请测试
 
+GitHub 邀请测试发布暂时以服务账号运行。更新应用元数据的步骤固定并校验仍支持该认证的华为旧版 CLI；新版 npm CLI 不再支持服务账号。编译和上传仍是不同步骤，元数据更新失败会停止发布。
+
 送审上传已签名的 release APP；HAP 用于本地安装。自动送审走 [GitHub Actions 工作流](../../.github/workflows/harmony_test_publish.yml)，在 `main` 上符合路径过滤的鸿蒙或共享内核变更时触发，也可手动触发；纯 Android / Qt 改动不会触发。
+
+只打包取回可手动运行 [HarmonyOS Package Only](../../.github/workflows/harmony-package-only.yml)：填入触发时已在 `main` 上的完整提交 SHA 和 age 公钥，下载加密的 APP 产物。不填签名选项时构建未签名包；这个流程不上架、不送审。
 
 - **自动送审**：先验证签名、上传并等新版软件包编译成功，更新版本信息和测试群组，再清理旧测试版（仅发布类型 6）。草稿可直接删除；审核中的先撤销，正在测试或待生效的先停止。旧版预审中、状态未知或清理失败时，不送审新版。审核位尚未释放时只对同一 `versionId` 有限重试。
 - **Linux 本地送审**：在本机 `build-profile.json5` 为 `default` 配置 release 签名。AGC 可用服务账号（`AGC_AUTH_MODE=service_account`、`AGC_SA_CREDENTIALS` 指向仓库外的凭据文件）或 API Client（`AGC_CLIENT_ID` 和 `AGC_CLIENT_SECRET`）。可用 `AGC_APP_ID` 明确指定应用；有多个邀请测试群组时指定 `AGC_TEST_GROUP_ID`。凭据和签名不入库。

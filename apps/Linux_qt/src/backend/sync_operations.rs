@@ -593,4 +593,3 @@ impl AppBackend {
         (operation_id.into(), started, queued, status)
     }
 }
-

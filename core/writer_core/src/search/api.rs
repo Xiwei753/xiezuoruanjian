@@ -1099,7 +1099,11 @@ mod tests {
         assert_eq!(rebuild_body[0].title, "RebuildCh2");
         let rebuild_note =
             api.search_service_search("RebuildNote2", SearchScope::ChapterNote, 10, None);
-        assert_eq!(rebuild_note.len(), 1, "chapter note must survive index rebuild");
+        assert_eq!(
+            rebuild_note.len(),
+            1,
+            "chapter note must survive index rebuild"
+        );
         assert_eq!(rebuild_note[0].object_id, incremental_note[0].object_id);
         assert_eq!(
             rebuild_note[0].target.chapter_id.as_deref(),
@@ -1427,40 +1431,76 @@ mod tests {
         let project = api.create_project("Fixture").unwrap();
         let map = api.create_starmap("BoundMap", "", None).unwrap();
         if mode != "bind" {
-            api.bind_starmap_to_project(&map.starmap_id, &project.id).unwrap();
+            api.bind_starmap_to_project(&map.starmap_id, &project.id)
+                .unwrap();
         }
         let mut nodes = Vec::new();
-        for (id, title) in [("materialident", "Searchabletitle"), ("validident", "Validtitle")] {
+        for (id, title) in [
+            ("materialident", "Searchabletitle"),
+            ("validident", "Validtitle"),
+        ] {
             let node = crate::starmap::types::StarMapNode {
-                id: id.into(), asset_id: id.into(),
-                title: title.into(), kind: crate::starmap::types::StarMapNodeKind::Note,
-                payload: None, content: Default::default(), anchors: Vec::new(),
-                portal: None, position: Default::default(), style: Default::default(),
-                provenance: Default::default(), created_at: 0, updated_at: 0, definition_revision: 0,
+                id: id.into(),
+                asset_id: id.into(),
+                title: title.into(),
+                kind: crate::starmap::types::StarMapNodeKind::Note,
+                payload: None,
+                content: Default::default(),
+                anchors: Vec::new(),
+                portal: None,
+                position: Default::default(),
+                style: Default::default(),
+                provenance: Default::default(),
+                created_at: 0,
+                updated_at: 0,
+                definition_revision: 0,
             };
-            nodes.push(api.add_starmap_node(&map.starmap_id, node.into(), 0.0, 0.0).unwrap());
+            nodes.push(
+                api.add_starmap_node(&map.starmap_id, node.into(), 0.0, 0.0)
+                    .unwrap(),
+            );
         }
         let search = |query| -> Vec<crate::search::SearchResult> {
-            serde_json::from_str(&api.global_search_json(query, "starmapNode", 10, None).unwrap()).unwrap()
+            serde_json::from_str(
+                &api.global_search_json(query, "starmapNode", 10, None)
+                    .unwrap(),
+            )
+            .unwrap()
         };
         let old_scope = (mode != "bind").then_some(project.id.as_str());
         let new_scope = (mode == "bind").then_some(project.id.as_str());
-        assert_eq!(search("Searchabletitle")[0].target.project_id.as_deref(), old_scope);
+        assert_eq!(
+            search("Searchabletitle")[0].target.project_id.as_deref(),
+            old_scope
+        );
         api.close_starmap_store(&map.starmap_id).unwrap();
         let path = crate::starmap::library::node_definition_abs_path(root, &nodes[0].asset_id);
         let definition = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
 
         api.rebuild_search_index_json(None).unwrap();
-        assert_eq!(search("Searchabletitle")[0].target.project_id.as_deref(), old_scope);
+        assert_eq!(
+            search("Searchabletitle")[0].target.project_id.as_deref(),
+            old_scope
+        );
         assert!(search("materialident").is_empty());
         match mode {
-            "bind" => { api.bind_starmap_to_project(&map.starmap_id, &project.id).unwrap(); }
-            "unbind" => { api.unbind_starmap_from_project(&map.starmap_id).unwrap(); }
-            "delete" => { api.delete_project(&project.id).unwrap(); }
+            "bind" => {
+                api.bind_starmap_to_project(&map.starmap_id, &project.id)
+                    .unwrap();
+            }
+            "unbind" => {
+                api.unbind_starmap_from_project(&map.starmap_id).unwrap();
+            }
+            "delete" => {
+                api.delete_project(&project.id).unwrap();
+            }
             _ => unreachable!(),
         }
-        assert!(search("materialident").is_empty(), "placeholder was indexed: {mode}");
+        assert!(
+            search("materialident").is_empty(),
+            "placeholder was indexed: {mode}"
+        );
         assert!(search("Searchabletitle").is_empty());
         let valid = search("Validtitle");
         assert_eq!(valid.len(), 1);

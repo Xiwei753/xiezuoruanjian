@@ -69,8 +69,7 @@ impl crate::facade::WriterCore {
         let create_github_api = |provider_config: &crate::sync::provider::ProviderConfig| {
             #[cfg(feature = "github-api")]
             {
-                let transport =
-                    self.init_sync_transport_with_persist()?;
+                let transport = self.init_sync_transport_with_persist()?;
                 let crate::sync::provider::ProviderConfig::GitHub(github_config) = provider_config
                 else {
                     return Err(crate::Error::Other(

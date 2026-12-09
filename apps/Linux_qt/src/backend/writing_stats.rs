@@ -298,10 +298,16 @@ impl AppBackend {
     fn read_proof_json(
         &self,
         event: &str,
-        query: impl FnOnce(&writer_core::api::WriterCoreApi) -> writer_core::api::service::ApiResult<String>,
+        query: impl FnOnce(
+            &writer_core::api::WriterCoreApi,
+        ) -> writer_core::api::service::ApiResult<String>,
         error_data: impl FnOnce(String) -> serde_json::Value,
     ) -> QString {
-        let Some(core) = self.proof_reader.as_ref().filter(|_| self.current_has_data_root) else {
+        let Some(core) = self
+            .proof_reader
+            .as_ref()
+            .filter(|_| self.current_has_data_root)
+        else {
             return "{}".into();
         };
         match query(core) {
@@ -315,27 +321,45 @@ impl AppBackend {
     }
 
     pub(crate) fn replay_chapter_proof_object(&self, request_json: QString) -> QString {
-        self.read_proof_json("replay_chapter_proof_failed",
-            |core| core.replay_chapter_proof_json(&request_json.to_string()), replay_read_error)
+        self.read_proof_json(
+            "replay_chapter_proof_failed",
+            |core| core.replay_chapter_proof_json(&request_json.to_string()),
+            replay_read_error,
+        )
     }
 
     /// 导出包含历史正文；UI 必须先提示用户。
-    pub(crate) fn export_chapter_proof_object(&self, chapter_id: QString, device_id: QString) -> QString {
-        self.read_proof_json("export_chapter_proof_failed",
+    pub(crate) fn export_chapter_proof_object(
+        &self,
+        chapter_id: QString,
+        device_id: QString,
+    ) -> QString {
+        self.read_proof_json(
+            "export_chapter_proof_failed",
             |core| core.export_chapter_proof_json(&chapter_id.to_string(), &device_id.to_string()),
-            proof_export_error)
+            proof_export_error,
+        )
     }
 
     pub(crate) fn replay_starmap_proof_object_json(&self, request_json: QString) -> QString {
-        self.read_proof_json("replay_starmap_proof_failed",
-            |core| core.replay_starmap_proof_json(&request_json.to_string()), replay_read_error)
+        self.read_proof_json(
+            "replay_starmap_proof_failed",
+            |core| core.replay_starmap_proof_json(&request_json.to_string()),
+            replay_read_error,
+        )
     }
 
     /// 导出包含历史星图结构；UI 必须先提示用户。
-    pub(crate) fn export_starmap_proof_object_json(&self, starmap_id: QString, device_id: QString) -> QString {
-        self.read_proof_json("export_starmap_proof_failed",
+    pub(crate) fn export_starmap_proof_object_json(
+        &self,
+        starmap_id: QString,
+        device_id: QString,
+    ) -> QString {
+        self.read_proof_json(
+            "export_starmap_proof_failed",
             |core| core.export_starmap_proof_json(&starmap_id.to_string(), &device_id.to_string()),
-            proof_export_error)
+            proof_export_error,
+        )
     }
 
     pub(crate) fn flush_recent_edits(&self) {

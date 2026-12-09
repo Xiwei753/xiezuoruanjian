@@ -1651,9 +1651,7 @@ impl WriterCoreApi {
             (project_store, project_link)
         } else {
             let global_store = self.global_annotation_store();
-            let global_link = global_store
-                .get_link(&link_id)
-                .map_err(WriterError::from)?;
+            let global_link = global_store.get_link(&link_id).map_err(WriterError::from)?;
             if global_link.is_some() {
                 (global_store, global_link)
             } else {
@@ -1999,8 +1997,10 @@ impl WriterCoreApi {
                 let context = GraphResolverContext::new_disk_only(&self.app_data_root);
                 match resolve_target(&context, route) {
                     Ok(_) => AnnotationLinkResolutionStateDto::Exists,
-                    Err(MissingAnchor | MissingEmbed | MissingNode | MissingPortal | MissingStarmap
-                        | InvalidRange) => AnnotationLinkResolutionStateDto::Missing,
+                    Err(
+                        MissingAnchor | MissingEmbed | MissingNode | MissingPortal | MissingStarmap
+                        | InvalidRange,
+                    ) => AnnotationLinkResolutionStateDto::Missing,
                     Err(status) => {
                         log::warn!("Annotation canvas route could not be resolved: {status:?}");
                         return Err(invalid_annotation("暂时无法读取链接目标"));

@@ -19,8 +19,8 @@ use sha2::Digest;
 use crate::api::{
     AnnotationNamedEntryDto, CorrectionDictionaryEntryDto, CorrectionDictionaryEntryKindDto,
     CorrectionEntityNameDto, CorrectionEntityNameKindDto, CorrectionExactIgnoreDto,
-    CorrectionExactIgnoresDto, CorrectionIgnoreScopeDto,
-    CorrectionModelPathStatusDto, CorrectionResourceStatusDto, WriterError,
+    CorrectionExactIgnoresDto, CorrectionIgnoreScopeDto, CorrectionModelPathStatusDto,
+    CorrectionResourceStatusDto, WriterError,
 };
 
 mod engine;
@@ -1431,9 +1431,7 @@ impl CorrectionStore {
                     .synced_records
                     .lock()
                     .map_err(|_| {
-                        WriterError::Other(
-                            "correction synced record cache lock poisoned".into(),
-                        )
+                        WriterError::Other("correction synced record cache lock poisoned".into())
                     })?
                     .remove(&key);
                 return Ok(Arc::new(synced_results::SyncedResultIndex::default()));
@@ -3296,9 +3294,9 @@ impl CorrectionStore {
                     .ignored_permanently
                     .insert(item)
             }),
-            CorrectionIgnoreScopeDto::Global => self.update_preferences(|preferences| {
-                preferences.ignored_globally.insert(item)
-            }),
+            CorrectionIgnoreScopeDto::Global => {
+                self.update_preferences(|preferences| preferences.ignored_globally.insert(item))
+            }
             CorrectionIgnoreScopeDto::Rule => self.update_preferences(|preferences| {
                 preferences
                     .projects
@@ -3310,11 +3308,19 @@ impl CorrectionStore {
         }
     }
 
-    pub fn list_exact_ignores(&self, project_id: &str) -> Result<CorrectionExactIgnoresDto, WriterError> {
-        let preferences = self.inner.preferences.lock()
+    pub fn list_exact_ignores(
+        &self,
+        project_id: &str,
+    ) -> Result<CorrectionExactIgnoresDto, WriterError> {
+        let preferences = self
+            .inner
+            .preferences
+            .lock()
             .map_err(|_| WriterError::Other("correction preferences lock poisoned".into()))?;
         Ok(CorrectionExactIgnoresDto {
-            work: preferences.projects.get(project_id)
+            work: preferences
+                .projects
+                .get(project_id)
                 .map(|work| work.ignored_permanently.iter().cloned().collect())
                 .unwrap_or_default(),
             global: preferences.ignored_globally.iter().cloned().collect(),
@@ -3329,13 +3335,17 @@ impl CorrectionStore {
     ) -> Result<bool, WriterError> {
         match scope {
             CorrectionIgnoreScopeDto::Permanent => self.update_preferences(|preferences| {
-                preferences.projects.get_mut(project_id)
+                preferences
+                    .projects
+                    .get_mut(project_id)
                     .is_some_and(|work| work.ignored_permanently.remove(&item))
             }),
-            CorrectionIgnoreScopeDto::Global => self.update_preferences(|preferences| {
-                preferences.ignored_globally.remove(&item)
-            }),
-            _ => Err(WriterError::Other("scope does not identify a persisted exact ignore".into())),
+            CorrectionIgnoreScopeDto::Global => {
+                self.update_preferences(|preferences| preferences.ignored_globally.remove(&item))
+            }
+            _ => Err(WriterError::Other(
+                "scope does not identify a persisted exact ignore".into(),
+            )),
         }
     }
 

@@ -125,10 +125,14 @@ impl super::WriterCore {
                 return Ok(config);
             }
         } else if !has_legacy_top_level_github_fields(&raw)
-            || raw.get("provider_config").is_some_and(|value| !value.is_null())
+            || raw
+                .get("provider_config")
+                .is_some_and(|value| !value.is_null())
         {
             return decoded.map_err(|error| {
-                crate::Error::Io(std::io::Error::other(format!("sync_config_file_decode: {error}")))
+                crate::Error::Io(std::io::Error::other(format!(
+                    "sync_config_file_decode: {error}"
+                )))
             });
         }
 
@@ -366,12 +370,16 @@ impl super::WriterCore {
             }
         };
         let raw: serde_json::Value = serde_json::from_str(&content).map_err(|e| {
-            crate::Error::Io(std::io::Error::other(format!("sync_credentials_file_decode: {e}")))
+            crate::Error::Io(std::io::Error::other(format!(
+                "sync_credentials_file_decode: {e}"
+            )))
         })?;
         // 有新格式字段时，解码错误不可当成空的旧格式凭据。
         if raw.get("provider_secrets").is_some() || raw.get("token").is_none() {
             return serde_json::from_value::<crate::sync::SyncSecrets>(raw).map_err(|e| {
-                crate::Error::Io(std::io::Error::other(format!("sync_credentials_file_decode: {e}")))
+                crate::Error::Io(std::io::Error::other(format!(
+                    "sync_credentials_file_decode: {e}"
+                )))
             });
         }
         // 旧格式迁移：{"token":"...","ssh_private_key":null} → provider_secrets
@@ -456,9 +464,9 @@ impl super::WriterCore {
             .and_then(|bytes| std::str::from_utf8(bytes).ok())
             .is_some_and(|value| value == token);
         if !readback_matches {
-            return Err(crate::Error::Io(std::io::Error::other(format!(
-                "sync_credential_migration_secure_readback: mismatch"
-            ))));
+            return Err(crate::Error::Io(std::io::Error::other(
+                "sync_credential_migration_secure_readback: mismatch".to_string(),
+            )));
         }
         std::fs::remove_file(legacy_path).map_err(|error| {
             crate::Error::Io(std::io::Error::new(

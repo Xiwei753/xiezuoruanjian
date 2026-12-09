@@ -28,7 +28,9 @@ fn whole_map_reference_scan_skips_terminal_objects_but_checks_canvas_traversal()
             ..Default::default()
         },
     );
-    context.overlays.insert("child".into(), StarMapGraph::default());
+    context
+        .overlays
+        .insert("child".into(), StarMapGraph::default());
     let mut path = StarMapTargetPath {
         starmap_id: "host".into(),
         segments: vec![StarMapPathSegment::EnterEmbed {
@@ -42,7 +44,9 @@ fn whole_map_reference_scan_skips_terminal_objects_but_checks_canvas_traversal()
     assert!(target_path_references_starmap(&context, &path, "child").unwrap());
     assert!(!target_path_references_starmap(&context, &path, "other").unwrap());
 
-    path.segments[0] = StarMapPathSegment::EnterEmbed { instance_id: "bad_entry".into() };
+    path.segments[0] = StarMapPathSegment::EnterEmbed {
+        instance_id: "bad_entry".into(),
+    };
     assert!(target_path_references_starmap(&context, &path, "other").is_err());
     assert!(target_path_references_starmap(&context, &path, "host").unwrap());
     path.segments.clear();

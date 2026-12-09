@@ -374,7 +374,8 @@ mod tests {
 
     #[test]
     fn previous_disabled_settings_do_not_prevent_startup_logs() {
-        let root = std::env::temp_dir().join(format!("harmony-diagnostics-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("harmony-diagnostics-{}", uuid::Uuid::new_v4()));
         let data = root.join("data");
         let logs = root.join("logs");
         fs::create_dir_all(&data).unwrap();

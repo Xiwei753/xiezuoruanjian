@@ -57,7 +57,8 @@ fn selection_controller_file_exists_with_three_methods() {
     // 身份只能一次提交；分开写入会短暂选中错误对象。
     let select = function_window(&src, "function select(", 300);
     assert!(
-        select.contains("_identity = { scenePathKey: pathKey, kind: nextKind, itemId: nextItemId }"),
+        select
+            .contains("_identity = { scenePathKey: pathKey, kind: nextKind, itemId: nextItemId }"),
         "select 必须一次替换完整选中身份，实际窗口:\n{select}"
     );
     let clear = function_window(&src, "function clear()", 200);

@@ -17,9 +17,9 @@ use crate::writing_stats::contribution::{
 };
 use crate::writing_stats::jsonl;
 use crate::writing_stats::starmap_checkpoint::{
-    append_starmap_checkpoint, ensure_checkpoint_storage,
-    list_checkpoint_headers, load_checkpoint_at, StarMapProofCheckpoint,
-    CHECKPOINT_REASON_BASELINE_INCOMPLETE, CHECKPOINT_REASON_CREATED, STARMAP_CHECKPOINT_INTERVAL,
+    append_starmap_checkpoint, ensure_checkpoint_storage, list_checkpoint_headers,
+    load_checkpoint_at, StarMapProofCheckpoint, CHECKPOINT_REASON_BASELINE_INCOMPLETE,
+    CHECKPOINT_REASON_CREATED, STARMAP_CHECKPOINT_INTERVAL,
 };
 use crate::writing_stats::starmap_commitment::StateCommitment;
 use crate::writing_stats::starmap_proof::{
@@ -216,10 +216,7 @@ impl ContributionStore {
                 "failed to persist starmap branch count {}: {error}",
                 path.display()
             );
-            self.invalidate_branch_commitments(&[(
-                origin.to_string(),
-                starmap_id.to_string(),
-            )]);
+            self.invalidate_branch_commitments(&[(origin.to_string(), starmap_id.to_string())]);
         }
     }
 
@@ -522,9 +519,7 @@ impl ContributionStore {
         let mut identities: HashMap<String, PersistedEventIdentity> = HashMap::new();
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(HashMap::new())
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
             Err(error) => {
                 return Err(Error::Other(format!(
                     "failed to read contribution events dir {}: {error}",
@@ -592,11 +587,7 @@ impl ContributionStore {
     }
 
     /// 写成功后增量更新事件身份缓存，避免下一次记录再次全量扫描。
-    fn cache_written_event_identities(
-        &self,
-        origin: &str,
-        identities: &[(String, String, u64)],
-    ) {
+    fn cache_written_event_identities(&self, origin: &str, identities: &[(String, String, u64)]) {
         if identities.is_empty() {
             return;
         }
@@ -1441,8 +1432,8 @@ impl ContributionStore {
             }
             let identity = event.business_identity_fingerprint()?;
             let key = (event.origin_device_id.clone(), event.event_id.clone());
-            if let Some(stored) = self
-                .persisted_identity(&event.origin_device_id, &event.event_id)?
+            if let Some(stored) =
+                self.persisted_identity(&event.origin_device_id, &event.event_id)?
             {
                 if stored.identity == identity {
                     continue;
@@ -1578,10 +1569,8 @@ impl ContributionStore {
             self.repair_pending_event_tails(&events)?;
             for event in &mut events {
                 if event.event_id.is_empty() {
-                    event.event_id = format!(
-                        "legacy-{:016x}",
-                        event.business_identity_fingerprint()?
-                    );
+                    event.event_id =
+                        format!("legacy-{:016x}", event.business_identity_fingerprint()?);
                 }
             }
             if !events.is_empty() {
@@ -1816,10 +1805,11 @@ impl ContributionStore {
             match self.persisted_identity(&origin, &event.event_id)? {
                 Some(stored) if stored.identity == identity => continue,
                 Some(_) => {
-                    return Err(Error::Other(format!(
+                    let message = format!(
                         "contribution event {} is already persisted with a different business payload",
                         event.event_id
-                    )))
+                    );
+                    return Err(Error::Other(message));
                 }
                 None => {
                     batch_seen.insert(batch_key, identity);
@@ -1852,11 +1842,8 @@ impl ContributionStore {
             };
             // 检查点文件存在不等于可用：以实际读取到的历史头为准，读不出来
             // 时先补真实基线，而不是伪造“已有历史”。
-            let headers = list_checkpoint_headers(
-                &self.app_data_root,
-                &device_id,
-                &delta.starmap_id,
-            )?;
+            let headers =
+                list_checkpoint_headers(&self.app_data_root, &device_id, &delta.starmap_id)?;
             if !headers.is_empty() {
                 continue;
             }
@@ -1896,7 +1883,10 @@ impl ContributionStore {
         let mut events = Vec::new();
         let mut seen: HashMap<String, u64> = HashMap::new();
         let origins = self.list_origins()?;
-        for origin in origins.into_iter().filter(|origin| selected.is_none_or(|id| id == origin)) {
+        for origin in origins
+            .into_iter()
+            .filter(|origin| selected.is_none_or(|id| id == origin))
+        {
             let dir = self.events_root().join(&origin);
             let origin_entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,

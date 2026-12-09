@@ -53,7 +53,10 @@ fn remote_body(
     let Some(current) = records.last() else {
         return Ok(None);
     };
-    if let Some(bytes) = matching_body(read_if_present(&staging_root.join(path))?, &current.remote_hash) {
+    if let Some(bytes) = matching_body(
+        read_if_present(&staging_root.join(path))?,
+        &current.remote_hash,
+    ) {
         return Ok(Some(bytes));
     }
     for record in records.iter().rev() {
@@ -101,14 +104,25 @@ pub(super) fn prepare(
     decided_at_ms: i64,
 ) -> crate::error::Result<ConflictCopies> {
     let mut copies = ConflictCopies::default();
-    let Some(project_id) = target.project_id.as_deref().filter(|_| target.target_kind == "project")
+    let Some(project_id) = target
+        .project_id
+        .as_deref()
+        .filter(|_| target.target_kind == "project")
     else {
         return Ok(copies);
     };
     // 同路径新决定在后，旧记录只为同一个远端版本提供已保存的快照。
     let mut by_path = std::collections::BTreeMap::<String, Vec<&SyncConflict>>::new();
-    for record in conflicts.canonical.iter().chain(&conflicts.existing).chain(&conflicts.staging) {
-        by_path.entry(record.local_path.replace('\\', "/")).or_default().push(record);
+    for record in conflicts
+        .canonical
+        .iter()
+        .chain(&conflicts.existing)
+        .chain(&conflicts.staging)
+    {
+        by_path
+            .entry(record.local_path.replace('\\', "/"))
+            .or_default()
+            .push(record);
     }
     let live_root = run.target_live_root();
     let staging_root = run.staging_root();
@@ -116,14 +130,19 @@ pub(super) fn prepare(
     let mut volume_names = HashMap::<String, VolumeNames>::new();
     for (path, records) in by_path {
         let components = path.split('/').collect::<Vec<_>>();
-        let ["volumes", volume_id, "chapters", chapter_id, "chapter.md"] = components.as_slice() else {
+        let ["volumes", volume_id, "chapters", chapter_id, "chapter.md"] = components.as_slice()
+        else {
             continue;
         };
         ValidatedSyncPath::new(&path)?;
-        if !records.last().is_some_and(|record| record.kind == SyncConflictKind::BothChanged)
-            || pending_actions.iter().any(|action| matches!(action,
+        if !records
+            .last()
+            .is_some_and(|record| record.kind == SyncConflictKind::BothChanged)
+            || pending_actions.iter().any(|action| {
+                matches!(action,
                 CommitAction::Apply { rel_path, .. } | CommitAction::Delete { rel_path }
-                if rel_path.as_path() == Path::new(&path)))
+                if rel_path.as_path() == Path::new(&path))
+            })
         {
             continue;
         }
@@ -141,10 +160,15 @@ pub(super) fn prepare(
         let copy_body_path = PathBuf::from(format!("{copy_path}/chapter.md"));
         let copy_deleted = plan.decisions.iter().any(|decision| {
             decision.rel_path == copy_body_path
-                && matches!(decision.action, "publish_delete" | "apply_remote_delete" | "confirm_delete")
-        }) || plan.remote_manifest.as_ref().is_some_and(|manifest| manifest.files.iter().any(|record| {
-            record.op == "delete" && Path::new(&record.path) == copy_body_path.as_path()
-        }));
+                && matches!(
+                    decision.action,
+                    "publish_delete" | "apply_remote_delete" | "confirm_delete"
+                )
+        }) || plan.remote_manifest.as_ref().is_some_and(|manifest| {
+            manifest.files.iter().any(|record| {
+                record.op == "delete" && Path::new(&record.path) == copy_body_path.as_path()
+            })
+        });
         if copy_deleted {
             copies.settled_ids.push(id);
             continue;
@@ -153,8 +177,10 @@ pub(super) fn prepare(
             copies.settled_ids.push(id);
             continue;
         }
-        if pending_actions.iter().any(|action| matches!(action, CommitAction::Apply { rel_path, .. }
-            if rel_path == &copy_body_path)) {
+        if pending_actions.iter().any(|action| {
+            matches!(action, CommitAction::Apply { rel_path, .. }
+            if rel_path == &copy_body_path)
+        }) {
             // 同一稳定 ID 正在随正常同步下载，不再生成第二份。
             copies.settled_ids.push(id);
             continue;
@@ -192,7 +218,9 @@ pub(super) fn prepare(
         let Some(names) = volume_names.get_mut(*volume_id) else {
             continue;
         };
-        let original_meta_path = PathBuf::from(format!("volumes/{volume_id}/chapters/{chapter_id}/chapter.meta.json"));
+        let original_meta_path = PathBuf::from(format!(
+            "volumes/{volume_id}/chapters/{chapter_id}/chapter.meta.json"
+        ));
         let body_sha256 = crate::chapter::content_sha256(body_text);
         let mut original_title = original.title;
         let mut body_updated_at = None;
@@ -231,10 +259,17 @@ pub(super) fn prepare(
             content_sha256: body_sha256,
         };
         let source = sources
-            .get(&(project_id.to_string(), (*volume_id).to_string(), (*chapter_id).to_string()))
+            .get(&(
+                project_id.to_string(),
+                (*volume_id).to_string(),
+                (*chapter_id).to_string(),
+            ))
             .cloned()
             .unwrap_or_else(|| (String::new(), decided_at_ms));
-        copies.sources.insert((project_id.to_string(), (*volume_id).to_string(), id), source);
+        copies.sources.insert(
+            (project_id.to_string(), (*volume_id).to_string(), id),
+            source,
+        );
         copies.actions.push(CommitAction::Apply {
             rel_path: PathBuf::from(format!("{copy_path}/chapter.meta.json")),
             content: serde_json::to_vec_pretty(&meta)?,
@@ -264,7 +299,10 @@ mod tests {
     #[test]
     fn numbering_does_not_reuse_an_existing_title() {
         let mut names = VolumeNames {
-            titles: ["第一章", "第一章（1）", "第一章（3）"].into_iter().map(str::to_string).collect(),
+            titles: ["第一章", "第一章（1）", "第一章（3）"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
             last_order: 8,
         };
         assert_eq!(names.reserve("第一章"), "第一章（2）");
@@ -317,14 +355,18 @@ mod tests {
         assert_eq!(copy.content, "远端正文");
         assert_eq!(copy.meta.title, "第一章（1）");
         assert_ne!(current.meta.object_generation, copy.meta.object_generation);
-        assert!(first.chapter_changes.iter().any(|change| change.key.chapter_id == id));
+        assert!(first
+            .chapter_changes
+            .iter()
+            .any(|change| change.key.chapter_id == id));
         assert!(project.join(receipt_path(&id)).is_file());
         let latest = crate::sync::local_mutations::latest_ledger(&project).unwrap();
         assert!(latest.contains_key(&format!("volumes/v1/chapters/{id}/chapter.md")));
         assert!(latest.contains_key(&format!("volumes/v1/chapters/{id}/chapter.meta.json")));
         assert!(!latest.contains_key(&receipt_path(&id)));
 
-        let second = super::super::commit_object_plan(&run, &target, &plan, &guard, "op-2").unwrap();
+        let second =
+            super::super::commit_object_plan(&run, &target, &plan, &guard, "op-2").unwrap();
         assert!(matches!(second.result, TargetCommitResult::Ok));
         assert!(second.chapter_changes.is_empty());
 
@@ -333,6 +375,9 @@ mod tests {
         let third = super::super::commit_object_plan(&run, &target, &plan, &guard, "op-3").unwrap();
         assert!(matches!(third.result, TargetCommitResult::Ok));
         assert!(third.chapter_changes.is_empty());
-        assert_eq!(crate::chapter::list_chapters(&project, "v1").unwrap().len(), 1);
+        assert_eq!(
+            crate::chapter::list_chapters(&project, "v1").unwrap().len(),
+            1
+        );
     }
 }

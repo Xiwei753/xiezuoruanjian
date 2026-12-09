@@ -338,12 +338,8 @@ fn decode_instance(
     }
 
     if missing_asset {
-        instance.asset_id = resolve_instance_asset_id(
-            app_data_root,
-            starmap_id,
-            object_id,
-            existing_bindings,
-        );
+        instance.asset_id =
+            resolve_instance_asset_id(app_data_root, starmap_id, object_id, existing_bindings);
     }
     // 非空 `assetId` 是实例的权威身份：派生反向索引落后时由调用方按实例重建，
     // 不在这里把"索引与实例不一致"变成加载/同步阻断。

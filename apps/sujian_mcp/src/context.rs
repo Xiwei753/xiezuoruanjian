@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use writer_core::api::WriterError;
 use writer_core::api::service::WriterCoreApi;
 use writer_core::api::types::{
-    AnnotationObjectRefDto, AnnotationTargetDto, McpNodeMaterialLibrary, McpStarmapMaterialScope, StarMapMetaDto,
-    StarMapPathSegmentDto,
+    AnnotationObjectRefDto, AnnotationTargetDto, McpNodeMaterialLibrary, McpStarmapMaterialScope,
+    StarMapMetaDto, StarMapPathSegmentDto,
 };
 use writer_core::writing_stats::{MutationContext, with_mutation_context};
 
@@ -193,19 +193,31 @@ impl McpContext {
     /// Only assets returned by this session's listing or creation can be
     /// addressed by the ID-based material tools.
     pub fn remember_node_material(&self, asset_id: &str, library: McpNodeMaterialLibrary) {
-        self.observed_node_materials.lock().unwrap_or_else(|error| error.into_inner())
+        self.observed_node_materials
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
             .insert(asset_id.to_string(), library);
     }
 
     pub fn observed_node_materials(&self, library: McpNodeMaterialLibrary) -> HashSet<String> {
-        self.observed_node_materials.lock().unwrap_or_else(|error| error.into_inner())
-            .iter().filter(|(_, seen_library)| **seen_library == library)
-            .map(|(asset_id, _)| asset_id.clone()).collect()
+        self.observed_node_materials
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .filter(|(_, seen_library)| **seen_library == library)
+            .map(|(asset_id, _)| asset_id.clone())
+            .collect()
     }
 
-    pub fn require_observed_node_material(&self, asset_id: &str) -> Result<McpNodeMaterialLibrary, ErrorData> {
-        self.observed_node_materials.lock().unwrap_or_else(|error| error.into_inner())
-            .get(asset_id).copied()
+    pub fn require_observed_node_material(
+        &self,
+        asset_id: &str,
+    ) -> Result<McpNodeMaterialLibrary, ErrorData> {
+        self.observed_node_materials
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(asset_id)
+            .copied()
             .ok_or_else(|| scope_error("先在当前 MCP 会话列出或新建该素材，再操作本体"))
     }
 
@@ -301,14 +313,16 @@ impl McpContext {
         cursor: Option<&str>,
     ) -> Result<writer_core::search::SearchResultPage, ErrorData> {
         let starmap_ids = self.authorized_starmap_ids()?;
-        read(|| self.api().mcp_search_page_scoped(
-            query,
-            scope,
-            limit,
-            cursor,
-            self.project_id_opt(),
-            &starmap_ids,
-        ))
+        read(|| {
+            self.api().mcp_search_page_scoped(
+                query,
+                scope,
+                limit,
+                cursor,
+                self.project_id_opt(),
+                &starmap_ids,
+            )
+        })
     }
 
     /// 校验来源对象和链接目标都属于授权作品。

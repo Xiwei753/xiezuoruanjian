@@ -1519,6 +1519,7 @@ Item {
                 color: scene._surfaceContainer
             }
 
+            // Native graph text: preserve the metrics and rendering of the canvas typography.
             Text {
                 id: edgeLabelText
                 anchors.centerIn: parent
@@ -1746,6 +1747,7 @@ Item {
                     height: Math.max(0, nodeItem.cardHeight
                                      - StarMapNodeMetrics.PADDING * 2)
 
+                    // Native graph text: preserve the metrics and rendering of the canvas typography.
                     Text {
                         id: titleLabel
                         width: parent.width
@@ -1763,6 +1765,7 @@ Item {
                         lineHeight: StarMapNodeMetrics.TITLE_LINE_HEIGHT
                     }
 
+                    // Native graph text: preserve the metrics and rendering of the canvas typography.
                     Text {
                         id: bodyPreview
                         y: titleLabel.height + StarMapNodeMetrics.TITLE_BODY_GAP
@@ -2312,6 +2315,7 @@ Item {
             font: bodyEdit.font
         }
 
+        // Native graph text: preserve the metrics and rendering of the canvas typography.
         Text {
             id: titlePreview
             x: editOverlay._padding
@@ -2399,6 +2403,7 @@ Item {
             }
         }
 
+        // Native graph text: preserve the metrics and rendering of the canvas typography.
         Text {
             anchors.left: parent.left
             anchors.leftMargin: 10
@@ -2430,6 +2435,7 @@ Item {
             // 让 TextEdit 独占文本点击、选区与拖动；正文滚动由滚轮和光标可见性驱动。
             interactive: false
 
+            // Native graph text: preserve the metrics and rendering of the canvas typography.
             Text {
                 x: 3
                 y: 2
@@ -2529,6 +2535,7 @@ Item {
             }
         }
 
+        // Native graph text: preserve the metrics and rendering of the canvas typography.
         Text {
             id: editErrorText
             anchors.left: parent.left
@@ -2583,6 +2590,7 @@ Item {
     }
 
     // ── 加载 / 错误提示 ──
+    // Native graph text: preserve the metrics and rendering of the canvas typography.
     Text {
         anchors.centerIn: parent
         visible: scene.starmapId !== "" && !scene.ready && scene.errorMessage === ""

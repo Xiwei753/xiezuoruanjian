@@ -1272,9 +1272,7 @@ fn is_legacy_external_link_record(content: &str) -> bool {
         return false;
     };
     target.get("kind").and_then(serde_json::Value::as_str) == Some("externalUrl")
-        || target
-            .get("externalUrl")
-            .is_some_and(|url| !url.is_null())
+        || target.get("externalUrl").is_some_and(|url| !url.is_null())
 }
 
 fn invalid_annotation(message: &str) -> crate::error::Error {

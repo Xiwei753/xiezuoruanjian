@@ -207,7 +207,9 @@ impl BertTokenizer {
         for (index, token) in content.lines().enumerate() {
             let token = token.trim_end_matches('\r');
             let id = i64::try_from(index).map_err(|_| {
-                CorrectionError::Model("tokenizer vocabulary exceeds the supported ID range".to_string())
+                CorrectionError::Model(
+                    "tokenizer vocabulary exceeds the supported ID range".to_string(),
+                )
             })?;
             if let Some(ch) = single_han(token) {
                 han_ids.push((id, ch));
@@ -305,13 +307,15 @@ fn context_tokens(
     start_byte: usize,
     end_byte: usize,
 ) -> impl Iterator<Item = EncodedToken> {
-    pieces.into_iter().map(move |(piece_start, id)| EncodedToken {
-        id,
-        origin: TokenOrigin::Context,
-        start_byte: start_byte + piece_start,
-        end_byte,
-        original: None,
-    })
+    pieces
+        .into_iter()
+        .map(move |(piece_start, id)| EncodedToken {
+            id,
+            origin: TokenOrigin::Context,
+            start_byte: start_byte + piece_start,
+            end_byte,
+            original: None,
+        })
 }
 
 enum BasicPiece {

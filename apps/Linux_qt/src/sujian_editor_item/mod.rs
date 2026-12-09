@@ -29,8 +29,8 @@ pub(crate) mod edit_motion;
 pub(crate) mod edit_snapshot;
 pub(crate) mod editing;
 pub(crate) mod frame_submission;
-pub(crate) mod ime_visual;
 pub(crate) mod handwriting_layer;
+pub(crate) mod ime_visual;
 pub use handwriting_layer::register_preferences as register_handwriting_preferences;
 pub(crate) mod input_host;
 pub(crate) mod layout_ops;
@@ -412,11 +412,13 @@ pub struct SujianEditorItem {
     ),
 
     #[allow(dead_code)]
-    configure_handwriting_font: qt_method!(fn(&mut self, source: QString, enabled: bool, duration: u32)),
+    configure_handwriting_font:
+        qt_method!(fn(&mut self, source: QString, enabled: bool, duration: u32)),
     #[allow(dead_code)]
     proof_ink_available: qt_method!(fn(&self) -> bool),
     #[allow(dead_code)]
-    begin_proof_ink: qt_method!(fn(&mut self, byte_offset: u32, edited: QString, erase: bool) -> bool),
+    begin_proof_ink:
+        qt_method!(fn(&mut self, byte_offset: u32, edited: QString, erase: bool) -> bool),
     #[allow(dead_code)]
     set_proof_ink_progress: qt_method!(fn(&mut self, progress: f64)),
     #[allow(dead_code)]

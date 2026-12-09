@@ -180,8 +180,11 @@ fn search_worker_loop(rx: Receiver<SearchCommand>) {
                 projects_root,
                 layout,
             } => {
-                let api =
-                    crate::backend::app_backend::with_layout_core_api(&data_root, &projects_root, &layout);
+                let api = crate::backend::app_backend::with_layout_core_api(
+                    &data_root,
+                    &projects_root,
+                    &layout,
+                );
                 state.api = Some(api);
                 if let Err(error) = state.rebuild() {
                     log::warn!("global search index rebuild failed on open: {error}");
@@ -206,13 +209,7 @@ fn search_worker_loop(rx: Receiver<SearchCommand>) {
                 append,
                 reply,
             } => {
-                let result = state.query(
-                    &query,
-                    &scope,
-                    limit,
-                    cursor.as_deref(),
-                    &context_json,
-                );
+                let result = state.query(&query, &scope, limit, cursor.as_deref(), &context_json);
                 let (page_json, error) = match result {
                     Ok(page) => (page, String::new()),
                     Err(error) => (String::new(), error),
@@ -334,7 +331,11 @@ impl qobject::SearchBackend {
             String::from(query),
             String::from(scope),
             limit,
-            if cursor.is_empty() { None } else { Some(cursor) },
+            if cursor.is_empty() {
+                None
+            } else {
+                Some(cursor)
+            },
             String::from(context_json),
             append,
             Box::new(callback),
@@ -364,7 +365,9 @@ mod tests {
                 false,
                 Box::new(move |reply| reply_tx.send(reply).unwrap()),
             );
-            let reply = reply_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
+            let reply = reply_rx
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .unwrap();
             assert_eq!(reply.request_id, request_id);
             assert_eq!(reply.error, "search.index.not_ready");
             assert!(bridge.tx.get().is_some_and(Option::is_some));

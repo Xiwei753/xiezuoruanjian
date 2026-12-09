@@ -206,11 +206,7 @@ pub mod qobject {
         fn refresh_inventory(self: Pin<&mut AgentCliBackend>);
 
         #[qinvokable]
-        fn select_agent(
-            self: Pin<&mut AgentCliBackend>,
-            agent_id: QString,
-            launch_path: QString,
-        );
+        fn select_agent(self: Pin<&mut AgentCliBackend>, agent_id: QString, launch_path: QString);
 
         #[qinvokable]
         fn add_custom_executable(self: Pin<&mut AgentCliBackend>, path: QString);
@@ -387,7 +383,8 @@ impl qobject::AgentCliBackend {
         let selection_changed = String::from(self.rust().selected_agent_id.clone()) != selected.0
             || String::from(self.rust().selected_launch_path.clone()) != selected.1;
         if selection_changed {
-            self.as_mut().set_selected_agent_id(selected.0.clone().into());
+            self.as_mut()
+                .set_selected_agent_id(selected.0.clone().into());
             self.as_mut()
                 .set_selected_launch_path(selected.1.clone().into());
             {
@@ -400,8 +397,7 @@ impl qobject::AgentCliBackend {
             }
         }
 
-        let inventory_json =
-            serde_json::to_string(&inventory).unwrap_or_else(|_| "{}".to_string());
+        let inventory_json = serde_json::to_string(&inventory).unwrap_or_else(|_| "{}".to_string());
         {
             let mut rust = self.as_mut().rust_mut();
             rust.inventory = inventory;
@@ -464,7 +460,10 @@ impl qobject::AgentCliBackend {
             }
             let inventory_json =
                 serde_json::to_string(&rust.inventory).unwrap_or_else(|_| "{}".to_string());
-            (inventory_json, agent_cli::preferences::save(&rust.preferences))
+            (
+                inventory_json,
+                agent_cli::preferences::save(&rust.preferences),
+            )
         };
         self.as_mut().set_inventory_json(error.0.into());
         match error.1 {
@@ -476,7 +475,8 @@ impl qobject::AgentCliBackend {
     fn add_custom_executable(mut self: Pin<&mut Self>, path: qobject::QString) {
         let path = String::from(path);
         if path.is_empty() {
-            self.as_mut().update_last_error("可执行文件路径为空".to_string());
+            self.as_mut()
+                .update_last_error("可执行文件路径为空".to_string());
             return;
         }
         // 只规范化为绝对路径，不解析符号链接：npm/pipx/cargo 的 shim 往往

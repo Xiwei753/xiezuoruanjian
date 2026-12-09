@@ -153,9 +153,9 @@ impl super::WriterCore {
             .starmap_stores
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let store = stores
-            .entry(starmap_id.to_string())
-            .or_insert_with(|| crate::starmap::store::StarMapStore::new(&self.app_data_root, starmap_id));
+        let store = stores.entry(starmap_id.to_string()).or_insert_with(|| {
+            crate::starmap::store::StarMapStore::new(&self.app_data_root, starmap_id)
+        });
         store.apply_committed_paths(paths)?;
         Ok(())
     }

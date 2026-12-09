@@ -185,13 +185,13 @@ pub(super) fn reconcile_core_acks(
                     }
                 }
                 match acknowledge_one(
-                        api,
-                        project_id,
-                        &ack.volume_id,
-                        &ack.chapter_id,
-                        &ack.transaction_id,
-                        &ack.event_ids,
-                    ) {
+                    api,
+                    project_id,
+                    &ack.volume_id,
+                    &ack.chapter_id,
+                    &ack.transaction_id,
+                    &ack.event_ids,
+                ) {
                     Ok(()) => {
                         // 本地没有草稿可应用：Core 已确认，顺手回收可能残留
                         // 的本地 ack 文件，避免永久孤儿。
@@ -367,13 +367,13 @@ pub(super) fn flush_reconciled_acks(
     let mut failures = Vec::new();
     for (ack, _path) in acks {
         match acknowledge_one(
-                        api,
-                        project_id,
-                        volume_id,
-                        chapter_id,
-                        &ack.transaction_id,
-                        &ack.event_ids,
-                    ) {
+            api,
+            project_id,
+            volume_id,
+            chapter_id,
+            &ack.transaction_id,
+            &ack.event_ids,
+        ) {
             Ok(()) => {
                 chapter_draft::complete_pending_ack(
                     root,
@@ -425,7 +425,16 @@ pub(super) fn acknowledge_core_transaction(
         );
         return false;
     }
-    if acknowledge_one(api, project_id, volume_id, chapter_id, transaction_id, event_ids).is_ok() {
+    if acknowledge_one(
+        api,
+        project_id,
+        volume_id,
+        chapter_id,
+        transaction_id,
+        event_ids,
+    )
+    .is_ok()
+    {
         chapter_draft::complete_pending_ack(
             Path::new(projects_root),
             project_id,

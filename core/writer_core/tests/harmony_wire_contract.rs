@@ -670,14 +670,20 @@ fn harmony_wire_contract_matches_fixture() {
     });
     let save_profile = |config: &Value, credential: Option<&str>| {
         let request = serde_json::json!({ "config": config, "credentialUpdate": credential });
-        let result = call1(sync::writer_core_save_sync_config, &cstr(&request.to_string()));
+        let result = call1(
+            sync::writer_core_save_sync_config,
+            &cstr(&request.to_string()),
+        );
         serde_json::from_str::<Value>(&result).expect("sync profile envelope")
     };
     let saved = save_profile(&config, Some("fixture-secret"));
     assert_eq!(saved["data"], Value::Bool(true));
     config["providerConfig"]["remote_url"] = Value::from("https://second.example.invalid/fixture");
     let blocked = save_profile(&config, None);
-    assert_eq!(blocked["errorCode"], "SYNC_CREDENTIAL_REQUIRED_FOR_NEW_ORIGIN");
+    assert_eq!(
+        blocked["errorCode"],
+        "SYNC_CREDENTIAL_REQUIRED_FOR_NEW_ORIGIN"
+    );
     let retained: Value = serde_json::from_str(&call0(sync::writer_core_load_sync_config)).unwrap();
     assert_eq!(
         retained["data"]["providerConfig"]["remote_url"],

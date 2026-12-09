@@ -7,7 +7,6 @@
 
 use serde::{Deserialize, Serialize};
 
-
 use super::layout_types::{StarMapEmbedSceneRect, StarMapLayout};
 use std::collections::BTreeMap;
 use writer_core::starmap::edge_routing::{self, Anchor, Edge, Point, RouteInput, Shape};
@@ -123,8 +122,14 @@ impl EdgeRender {
 
     pub fn segments(&self) -> impl DoubleEndedIterator<Item = (PathPoint, PathPoint)> + '_ {
         let legacy = (self.points.len() < 2).then_some((
-            PathPoint { x: self.start_x, y: self.start_y },
-            PathPoint { x: self.end_x, y: self.end_y },
+            PathPoint {
+                x: self.start_x,
+                y: self.start_y,
+            },
+            PathPoint {
+                x: self.end_x,
+                y: self.end_y,
+            },
         ));
         self.points.windows(2).map(|p| (p[0], p[1])).chain(legacy)
     }
@@ -446,7 +451,11 @@ fn visible_anchor_id(path: &StarMapTargetPath, graph: &StarMapGraph) -> String {
         }
         None => match &path.target {
             StarMapTargetDetail::Node { node_id } | StarMapTargetDetail::Anchor { node_id, .. } => {
-                if graph.nodes.iter().any(|n| n.id == *node_id && n.portal.is_some()) {
+                if graph
+                    .nodes
+                    .iter()
+                    .any(|n| n.id == *node_id && n.portal.is_some())
+                {
                     format!("embed:legacy-portal:{node_id}")
                 } else {
                     format!("node:{node_id}")
@@ -464,7 +473,11 @@ fn routing_anchor(id: String, shape: EndpointShape) -> Anchor {
         center: Point { x, y },
         half_width: shape.width / 2.0,
         half_height: shape.height / 2.0,
-        shape: if shape.is_embed { Shape::Circle } else { Shape::Rect },
+        shape: if shape.is_embed {
+            Shape::Circle
+        } else {
+            Shape::Rect
+        },
     }
 }
 
@@ -482,7 +495,14 @@ pub fn compute_edge_renders_from_paths(
     embed_rects: &[StarMapEmbedSceneRect],
     params: &EdgeRenderParams,
 ) -> EdgeRenderBatch {
-    compute_measured_edge_renders(edges, graph, layout, embed_rects, params, &LabelMetrics::new())
+    compute_measured_edge_renders(
+        edges,
+        graph,
+        layout,
+        embed_rects,
+        params,
+        &LabelMetrics::new(),
+    )
 }
 
 pub fn compute_measured_edge_renders(
@@ -538,31 +558,61 @@ pub fn compute_measured_edge_renders(
     }
 
     let mut by_id = BTreeMap::new();
-    let portal_ids: std::collections::BTreeSet<_> = graph.nodes.iter()
-        .filter(|node| node.portal.is_some()).map(|node| node.id.as_str()).collect();
+    let portal_ids: std::collections::BTreeSet<_> = graph
+        .nodes
+        .iter()
+        .filter(|node| node.portal.is_some())
+        .map(|node| node.id.as_str())
+        .collect();
     for n in &layout.nodes {
         let id = format!("node:{}", n.node_id);
         if portal_ids.contains(n.node_id.as_str()) {
             continue; // 旧 Portal 的布局副本与归一 Embed 是同一个障碍
         }
-        by_id.insert(id.clone(), routing_anchor(id, EndpointShape {
-            x: f64::from(n.x), y: f64::from(n.y),
-            width: f64::from(n.width), height: f64::from(n.height), is_embed: false,
-        }));
+        by_id.insert(
+            id.clone(),
+            routing_anchor(
+                id,
+                EndpointShape {
+                    x: f64::from(n.x),
+                    y: f64::from(n.y),
+                    width: f64::from(n.width),
+                    height: f64::from(n.height),
+                    is_embed: false,
+                },
+            ),
+        );
     }
     for e in embed_rects {
         let id = format!("embed:{}", e.instance_id);
-        by_id.insert(id.clone(), routing_anchor(id, EndpointShape {
-            x: f64::from(e.x), y: f64::from(e.y),
-            width: f64::from(e.width), height: f64::from(e.height), is_embed: true,
-        }));
+        by_id.insert(
+            id.clone(),
+            routing_anchor(
+                id,
+                EndpointShape {
+                    x: f64::from(e.x),
+                    y: f64::from(e.y),
+                    width: f64::from(e.width),
+                    height: f64::from(e.height),
+                    is_embed: true,
+                },
+            ),
+        );
     }
     for edge in &resolved_edges {
         for (id, shape) in [(&edge.from_id, edge.from), (&edge.to_id, edge.to)] {
-            by_id.entry(id.clone()).or_insert_with(|| routing_anchor(id.clone(), shape));
+            by_id
+                .entry(id.clone())
+                .or_insert_with(|| routing_anchor(id.clone(), shape));
         }
     }
-    compute_renders_from_resolved(&resolved_edges, by_id.into_values().collect(), labels, params, &mut renders);
+    compute_renders_from_resolved(
+        &resolved_edges,
+        by_id.into_values().collect(),
+        labels,
+        params,
+        &mut renders,
+    );
 
     EdgeRenderBatch {
         renders,
@@ -588,8 +638,17 @@ pub fn compute_prospective_edge_render(
     embed_rects: &[StarMapEmbedSceneRect],
     params: &EdgeRenderParams,
 ) -> Result<EdgeRender, EdgeAnchorDiagnostic> {
-    compute_prospective_batch(from_path, to_path, graph, layout, embed_rects, params, &LabelMetrics::new(), PROSPECTIVE_EDGE_ID)
-        .map(|batch| batch.candidate)
+    compute_prospective_batch(
+        from_path,
+        to_path,
+        graph,
+        layout,
+        embed_rects,
+        params,
+        &LabelMetrics::new(),
+        PROSPECTIVE_EDGE_ID,
+    )
+    .map(|batch| batch.candidate)
 }
 
 #[derive(Serialize)]
@@ -622,15 +681,16 @@ pub fn compute_prospective_batch(
     let mut edges = graph.edges.clone();
     edges.push(candidate);
 
-    let mut batch = compute_measured_edge_renders(&edges, graph, layout, embed_rects, params, labels);
-    let index = batch
-        .renders
-        .iter()
-        .position(|r| r.edge_id == reserved_id);
+    let mut batch =
+        compute_measured_edge_renders(&edges, graph, layout, embed_rects, params, labels);
+    let index = batch.renders.iter().position(|r| r.edge_id == reserved_id);
     match index {
         Some(i) => {
             let candidate = batch.renders.remove(i);
-            Ok(ProspectiveBatch { candidate, existing: batch.renders })
+            Ok(ProspectiveBatch {
+                candidate,
+                existing: batch.renders,
+            })
         }
         None => Err(batch
             .diagnostics
@@ -652,47 +712,83 @@ fn compute_renders_from_resolved(
     params: &EdgeRenderParams,
     renders: &mut Vec<EdgeRender>,
 ) {
-    let by_id: BTreeMap<_, _> = resolved_edges.iter()
-        .map(|edge| (edge.id.as_str(), edge)).collect();
-    let pairs: std::collections::BTreeSet<_> = resolved_edges.iter()
-        .map(|edge| (edge.from_id.as_str(), edge.to_id.as_str())).collect();
+    let by_id: BTreeMap<_, _> = resolved_edges
+        .iter()
+        .map(|edge| (edge.id.as_str(), edge))
+        .collect();
+    let pairs: std::collections::BTreeSet<_> = resolved_edges
+        .iter()
+        .map(|edge| (edge.from_id.as_str(), edge.to_id.as_str()))
+        .collect();
     let input = RouteInput {
         anchors,
-        edges: resolved_edges.iter().map(|edge| {
-            let [label_width, label_height] = labels.get(&edge.id).copied().unwrap_or([0., 0.]);
-            Edge { id: edge.id.clone(), from: edge.from_id.clone(), to: edge.to_id.clone(),
-                   label_width, label_height }
-        }).collect(),
+        edges: resolved_edges
+            .iter()
+            .map(|edge| {
+                let [label_width, label_height] = labels.get(&edge.id).copied().unwrap_or([0., 0.]);
+                Edge {
+                    id: edge.id.clone(),
+                    from: edge.from_id.clone(),
+                    to: edge.to_id.clone(),
+                    label_width,
+                    label_height,
+                }
+            })
+            .collect(),
     };
     for (route, label_fits) in edge_routing::route_with_inline_labels(&input) {
-        let Some(edge) = by_id.get(route.id.as_str()) else { continue };
-        let Some(start) = route.points.first() else { continue };
-        let Some(end) = route.points.last() else { continue };
+        let Some(edge) = by_id.get(route.id.as_str()) else {
+            continue;
+        };
+        let Some(start) = route.points.first() else {
+            continue;
+        };
+        let Some(end) = route.points.last() else {
+            continue;
+        };
         let (fx, fy) = edge.from.center();
         let (tx, ty) = edge.to.center();
-        let angle = route.points.windows(2).rev().find_map(|p| {
-            let dx = p[1].x - p[0].x;
-            let dy = p[1].y - p[0].y;
-            (dx.hypot(dy) > 1e-12).then(|| dy.atan2(dx))
-        }).unwrap_or(0.);
+        let angle = route
+            .points
+            .windows(2)
+            .rev()
+            .find_map(|p| {
+                let dx = p[1].x - p[0].x;
+                let dy = p[1].y - p[0].y;
+                (dx.hypot(dy) > 1e-12).then(|| dy.atan2(dx))
+            })
+            .unwrap_or(0.);
         let half_spread = std::f64::consts::PI / 6.0;
         let al = params.arrow_length;
         renders.push(EdgeRender {
             edge_id: edge.id.clone(),
-            from_cx: fx, from_cy: fy, to_cx: tx, to_cy: ty,
-            start_x: start.x, start_y: start.y, end_x: end.x, end_y: end.y,
-            offset_x: 0., offset_y: 0.,
-            arrow_tip_x: end.x, arrow_tip_y: end.y,
+            from_cx: fx,
+            from_cy: fy,
+            to_cx: tx,
+            to_cy: ty,
+            start_x: start.x,
+            start_y: start.y,
+            end_x: end.x,
+            end_y: end.y,
+            offset_x: 0.,
+            offset_y: 0.,
+            arrow_tip_x: end.x,
+            arrow_tip_y: end.y,
             arrow_left_x: end.x - al * (angle - half_spread).cos(),
             arrow_left_y: end.y - al * (angle - half_spread).sin(),
             arrow_right_x: end.x - al * (angle + half_spread).cos(),
             arrow_right_y: end.y - al * (angle + half_spread).sin(),
-            label_x: route.label.x, label_y: route.label.y,
+            label_x: route.label.x,
+            label_y: route.label.y,
             label: edge.label.clone(),
             label_fits,
             has_bidirectional: edge.from_id != edge.to_id
                 && pairs.contains(&(edge.to_id.as_str(), edge.from_id.as_str())),
-            points: route.points.iter().map(|p| PathPoint { x: p.x, y: p.y }).collect(),
+            points: route
+                .points
+                .iter()
+                .map(|p| PathPoint { x: p.x, y: p.y })
+                .collect(),
             from_anchor_id: edge.from_id.clone(),
             to_anchor_id: edge.to_id.clone(),
         });
@@ -772,15 +868,27 @@ pub(super) fn hit_test_screen<'a>(
     let mut closest_id = None;
 
     for r in renders {
-        let shaft = r.segments().map(|(a, b)| point_to_segment_distance_f64(
-            x, y, pan_x + a.x * zoom, pan_y + a.y * zoom,
-            pan_x + b.x * zoom, pan_y + b.y * zoom,
-        )).fold(f64::MAX, f64::min);
+        let shaft = r
+            .segments()
+            .map(|(a, b)| {
+                point_to_segment_distance_f64(
+                    x,
+                    y,
+                    pan_x + a.x * zoom,
+                    pan_y + a.y * zoom,
+                    pan_x + b.x * zoom,
+                    pan_y + b.y * zoom,
+                )
+            })
+            .fold(f64::MAX, f64::min);
 
         let tip_x = pan_x + r.arrow_tip_x * zoom;
         let tip_y = pan_y + r.arrow_tip_y * zoom;
         let mut arrow = f64::MAX;
-        if let Some((ux, uy)) = r.end_tangent().filter(|_| tip_x.is_finite() && tip_y.is_finite()) {
+        if let Some((ux, uy)) = r
+            .end_tangent()
+            .filter(|_| tip_x.is_finite() && tip_y.is_finite())
+        {
             let nx = -uy;
             let ny = ux;
             let base_x = tip_x - ux * EDGE_ARROW_LENGTH_PX;
@@ -789,9 +897,7 @@ pub(super) fn hit_test_screen<'a>(
             let left_y = base_y + ny * EDGE_ARROW_HALF_WIDTH_PX;
             let right_x = base_x - nx * EDGE_ARROW_HALF_WIDTH_PX;
             let right_y = base_y - ny * EDGE_ARROW_HALF_WIDTH_PX;
-            arrow = if point_in_triangle_f64(
-                x, y, tip_x, tip_y, left_x, left_y, right_x, right_y,
-            ) {
+            arrow = if point_in_triangle_f64(x, y, tip_x, tip_y, left_x, left_y, right_x, right_y) {
                 0.0
             } else {
                 point_to_segment_distance_f64(x, y, tip_x, tip_y, left_x, left_y)
@@ -822,9 +928,10 @@ pub(super) fn hit_test_screen<'a>(
 fn distance_to_edge_render(x: f32, y: f32, r: &EdgeRender) -> f64 {
     let px = f64::from(x);
     let py = f64::from(y);
-    let shaft = r.segments().map(|(a, b)| point_to_segment_distance_f64(
-        px, py, a.x, a.y, b.x, b.y,
-    )).fold(f64::MAX, f64::min);
+    let shaft = r
+        .segments()
+        .map(|(a, b)| point_to_segment_distance_f64(px, py, a.x, a.y, b.x, b.y))
+        .fold(f64::MAX, f64::min);
     shaft.min(arrow_triangle_distance(px, py, r))
 }
 
@@ -843,14 +950,7 @@ fn arrow_triangle_distance(px: f64, py: f64, r: &EdgeRender) -> f64 {
 }
 
 /// 边几何在生成处保持 f64；命中测试同样不能先落到 f32 再恢复。
-fn point_to_segment_distance_f64(
-    px: f64,
-    py: f64,
-    ax: f64,
-    ay: f64,
-    bx: f64,
-    by: f64,
-) -> f64 {
+fn point_to_segment_distance_f64(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let dx = bx - ax;
     let dy = by - ay;
     let len_sq = dx * dx + dy * dy;

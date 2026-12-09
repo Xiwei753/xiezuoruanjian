@@ -330,7 +330,7 @@ Dialog {
                                     graphCanvas.width, graphCanvas.height)
                     width: 96
                     height: 44
-                    radius: 8
+                    radius: root.dt ? root.dt.radiusSm : Kirigami.Units.smallSpacing
                     color: active
                            ? (root.dt ? root.dt.accentSoft : "#dbe4ff")
                            : (root.dt ? root.dt.card : "#ffffff")
@@ -363,7 +363,7 @@ Dialog {
                                     graphCanvas.width, graphCanvas.height) - 4
                     width: 52
                     height: 52
-                    radius: 26
+                    radius: width / 2
                     color: "transparent"
                     border.width: 2
                     border.color: root.dt ? root.dt.accent : "#6f7fd8"

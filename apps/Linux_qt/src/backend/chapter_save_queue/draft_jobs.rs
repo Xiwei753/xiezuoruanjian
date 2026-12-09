@@ -43,8 +43,7 @@ fn new_draft_base(
         let accepted = match before_text_sha256 {
             Some(before) => receipt.matches_before(before),
             None => {
-                receipt.version.object_generation == local.0
-                    && receipt.version.revision > local.1
+                receipt.version.object_generation == local.0 && receipt.version.revision > local.1
             }
         };
         if accepted {
@@ -271,7 +270,10 @@ pub(super) fn handle_record_fact(state: &mut ChapterSaveWorkerState, command: Ch
             &command.volume_id,
             &command.chapter_id,
         ) {
-            Ok(opened) => Some(ChainReceipt::from_committed(opened.version, &opened.content)),
+            Ok(opened) => Some(ChainReceipt::from_committed(
+                opened.version,
+                &opened.content,
+            )),
             Err(_) => None,
         }
     } else {
@@ -297,7 +299,11 @@ pub(super) fn handle_record_fact(state: &mut ChapterSaveWorkerState, command: Ch
         revision,
         &event_id,
         &input_json,
-        (&effective_base.0, effective_base.1, effective_base.2.as_str()),
+        (
+            &effective_base.0,
+            effective_base.1,
+            effective_base.2.as_str(),
+        ),
     ) {
         // Issue #1069：原始事实没有落盘就不能继续投影——一旦投影被写成
         // 事实文件，它就成了不可从 spool 恢复的唯一副本。立即停止，并把
@@ -513,7 +519,11 @@ pub(super) fn handle_draft_text(
             snapshot.text.clone(),
             snapshot.revision,
             &snapshot.sha256,
-            (&effective_base.0, effective_base.1, effective_base.2.as_str()),
+            (
+                &effective_base.0,
+                effective_base.1,
+                effective_base.2.as_str(),
+            ),
             snapshot.editor_base_revision,
         );
         log::debug!(

@@ -44,9 +44,9 @@ impl ChainReceipt {
     pub(super) fn from_committed(version: ChapterVersionDto, text: &str) -> Self {
         Self {
             version,
-            proof_digest: Arc::from(
-                writer_core::writing_stats::proof::content_digest_of_text(text),
-            ),
+            proof_digest: Arc::from(writer_core::writing_stats::proof::content_digest_of_text(
+                text,
+            )),
             legacy_digest: Arc::from(writer_core::writing_stats::proof::text_sha256(text)),
         }
     }
@@ -578,8 +578,9 @@ fn handle_chapter_save(state: &mut ChapterSaveWorkerState, request_id: u32) {
                 chain.proof_digest = Arc::from(
                     writer_core::writing_stats::proof::content_digest_of_text(&request.content),
                 );
-                chain.legacy_digest =
-                    Arc::from(writer_core::writing_stats::proof::text_sha256(&request.content));
+                chain.legacy_digest = Arc::from(writer_core::writing_stats::proof::text_sha256(
+                    &request.content,
+                ));
                 chain.receipt = Some(receipt.version.clone());
                 chain.text = Arc::clone(&request.content);
                 chain.snapshot_revision = chain

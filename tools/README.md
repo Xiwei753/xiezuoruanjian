@@ -10,3 +10,7 @@
 | 历史 Android 构建 | [build_android.sh](build_android.sh)对接 Gradle 变体、ABI、原生库和绑定生成；维护状态见 [Android](../apps/android/README.md)。 |
 
 现有维护检查按目标归属：如 [Rust 安全约束](check_rust_safety_patterns.py)、[文档链接](check_doc_links.py)、[Qt CXX-Qt 边界](check_qt_cxxqt_surface.py)、[鸿蒙 DTO](check_harmony_dto_contract.py)、[鸿蒙 Native 桥](check_harmony_native_bridge.py)及[历史 Android 分层](check_android_architecture.py)。同目录的 test 脚本是各工具的回归用例。变更公共构建选项时，对照调用该脚本的[工作流](../.github/workflows/)和对应模块 README。
+
+[Qt 静态检查工具](setup_qml_check_tools.sh) 在 Linux x86_64 CI 临时目录准备固定版本的 Qt 6 和 Kirigami 类型资料。下载校验 SHA-256，不安装系统包；正式应用仍由平台构建流程装配模块。
+
+Rust 安全扫描仅对文件开头由编译器强制的 `#![cfg(test)]` 测试模块跳过生产专用规则；文件名或第一个条目的外层属性不会替整份源码跳过。非生产专用的规则在测试模块仍执行。

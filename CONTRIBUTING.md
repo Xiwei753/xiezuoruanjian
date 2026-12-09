@@ -22,3 +22,8 @@
 ## 许可
 
 提交代码即表示同意以 [GPL-3.0](LICENSE) 发布贡献。
+
+
+## GitHub 静态检查
+
+[静态检查工作流](.github/workflows/static_analysis.yml)的 `Lint & Security Audit` 保留共享门禁。格式、严格 Clippy、依赖审计以及文档、Qt 和鸿蒙契约检查在各自前置条件满足时继续运行，任一失败仍记为失败。安卓的 Gradle、架构和翻译专项在 `Android Quality Checks` 单独报告；Linux Qt Clippy 继续独立运行。共享脚本仍扫描其原有范围。

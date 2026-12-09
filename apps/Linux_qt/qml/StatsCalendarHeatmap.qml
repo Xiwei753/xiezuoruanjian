@@ -41,6 +41,7 @@ Item {
     property string historyScope: ""
     property bool weeklyBars: false
     property var periodSummary: null
+    readonly property real cellCornerRadius: 2
 
     readonly property var dayByDate: {
         var map = ({})
@@ -570,13 +571,13 @@ Item {
                             var y0 = root.gridOffsetY + root.topGutter + r * step
                             if (day.status === "unknown") {
                                 ctx.beginPath()
-                                roundedRect(ctx, x0 + 0.5, y0 + 0.5, cell - 1, cell - 1, 2)
+                                roundedRect(ctx, x0 + 0.5, y0 + 0.5, cell - 1, cell - 1, root.cellCornerRadius)
                                 ctx.strokeStyle = unknownColor
                                 ctx.lineWidth = 1
                                 ctx.stroke()
                             } else {
                                 ctx.beginPath()
-                                roundedRect(ctx, x0, y0, cell, cell, 2)
+                                roundedRect(ctx, x0, y0, cell, cell, root.cellCornerRadius)
                                 ctx.fillStyle = root.intensityColor(day.intensity)
                                 ctx.fill()
                             }
@@ -760,7 +761,7 @@ Item {
                     required property var modelData
                     implicitWidth: 12
                     implicitHeight: 12
-                    radius: 2
+                    radius: root.cellCornerRadius
                     color: root.intensityColor(modelData)
                 }
             }
@@ -774,7 +775,7 @@ Item {
             Rectangle {
                 implicitWidth: 12
                 implicitHeight: 12
-                radius: 2
+                radius: root.cellCornerRadius
                 color: "transparent"
                 border.color: Kirigami.Theme.disabledTextColor
                 border.width: 1

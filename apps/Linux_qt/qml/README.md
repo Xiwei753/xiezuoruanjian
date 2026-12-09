@@ -15,7 +15,7 @@
 
 [同步历史](SyncPage.qml) 将远端发布失败、本地回执未确认或取消显示为整轮未完成，业务数据组的计数仍按报告原样显示。
 
-表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
+普通界面文本使用主题 Label，星图画布和测量探针保留显式标注的原生 Text 以保持排版一致。表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
 
@@ -64,3 +64,5 @@
 外观设置通过 [HanddrawnThemeSettings](HanddrawnThemeSettings.qml) 导入、预览、启停和恢复设备本地的手绘资源包。预览可显式播放、停止并回到静态轮廓；[HanddrawnCanvas](HanddrawnCanvas.qml) 在实际全局搜索图标和作品／星图新建封面复用该轮廓。资源 ID 缺失、未开启或首帧尚未就绪时，保留原主题图标。
 
 手绘搜索及新建图标共享 HanddrawnPlayback 控制器：实际图标显示时根据外观的动画开关启动单次笔迹播放；未提供动态笔迹或关闭动画时直接显示最终帧。
+
+[外观门禁](../../../scripts/check_ui_tokens.sh) 使用 Qt 6 qmllint 的 JSON 结果判断语法和 required 绑定；用 QMLLINT 指定工具，必要时以 QMLLINT_IMPORT_PATH 补充模块搜索路径。外部模块未解析时仍需完整 Qt 构建核对。

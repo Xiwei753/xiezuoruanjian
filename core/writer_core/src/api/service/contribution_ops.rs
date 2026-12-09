@@ -559,10 +559,7 @@ impl WriterCoreApi {
     }
 
     /// 本批第一个证明事件是否需要基线；已存在可用检查点时不伪造基线。
-    pub(super) fn starmap_baseline_needed(
-        &self,
-        starmap_id: &str,
-    ) -> super::ApiResult<bool> {
+    pub(super) fn starmap_baseline_needed(&self, starmap_id: &str) -> super::ApiResult<bool> {
         if starmap_created_in_active_batch(starmap_id) {
             return Ok(false);
         }
@@ -752,7 +749,8 @@ impl WriterCoreApi {
             let Some(definition) = crate::starmap::library::load_node_definition(
                 &self.app_data_root,
                 &entry.target.asset_id,
-            )? else {
+            )?
+            else {
                 continue;
             };
             snapshots.push(CurrentTextSnapshot {

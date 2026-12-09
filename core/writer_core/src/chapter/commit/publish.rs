@@ -181,7 +181,7 @@ pub(super) fn publish_decided(
             let existing = fs::read(&body_path)?;
             if sha256_bytes(&existing) != manifest.after.content_sha256 {
                 return mark_superseded(
-                project_root,
+                    project_root,
                     tx_dir,
                     manifest,
                     "chapter body appeared with different content during create".to_string(),
@@ -195,7 +195,7 @@ pub(super) fn publish_decided(
                 || existing.content_sha256 != manifest.after.content_sha256
             {
                 return mark_superseded(
-                project_root,
+                    project_root,
                     tx_dir,
                     manifest,
                     "chapter meta appeared with different version during create".to_string(),

@@ -231,7 +231,9 @@ impl ContributionTransaction {
     ) -> Result<()> {
         use crate::storage::journal::starmap_child_embed::StarMapChildEmbedPhase;
         if !self.owns_transaction {
-            return Err(Error::Other("child embed must own its contribution transaction".into()));
+            return Err(Error::Other(
+                "child embed must own its contribution transaction".into(),
+            ));
         }
         self.child_embed_intent = Some(ChildEmbedIntent {
             embed: StarMapChildEmbedJournal {
@@ -457,7 +459,10 @@ impl ContributionTransaction {
         Ok(records)
     }
 
-    fn sync_root_for<'a>(sync_roots: &'a [SyncRoot], path: &Path) -> Option<(&'a SyncRoot, String)> {
+    fn sync_root_for<'a>(
+        sync_roots: &'a [SyncRoot],
+        path: &Path,
+    ) -> Option<(&'a SyncRoot, String)> {
         let mut best: Option<(&SyncRoot, String)> = None;
         for sync_root in sync_roots {
             let Ok(relative) = path.strip_prefix(&sync_root.root) else {
@@ -470,7 +475,7 @@ impl ContributionTransaction {
             // 作品根位于 App 根之下时，取更精确（相对路径更短）的根。
             if best
                 .as_ref()
-                .map_or(true, |(_, existing)| relative.len() < existing.len())
+                .is_none_or(|(_, existing)| relative.len() < existing.len())
             {
                 best = Some((sync_root, relative));
             }
@@ -884,8 +889,8 @@ pub(crate) fn recover_pending_contributions(
                 manifest_path.display()
             ))
         })?;
-        let mut manifest: ContributionTransactionManifest =
-            serde_json::from_str(&content).map_err(|error| {
+        let mut manifest: ContributionTransactionManifest = serde_json::from_str(&content)
+            .map_err(|error| {
                 Error::Other(format!(
                     "corrupt contribution transaction manifest {}: {error}",
                     manifest_path.display()
@@ -907,7 +912,9 @@ pub(crate) fn recover_pending_contributions(
                 let report = restore::restore_manifest(app_data_root, &dir, &manifest)?;
                 if let Some(intent) = &manifest.child_embed_intent {
                     if let Some(changes) = intent.embed.resume_contribution_embed(
-                        app_data_root, &intent.library_entry_id, manifest.created_at_ms,
+                        app_data_root,
+                        &intent.library_entry_id,
+                        manifest.created_at_ms,
                     )? {
                         manifest.mutations =
                             capture_recovered_child_embed_mutations(app_data_root, &manifest)?;
@@ -915,9 +922,12 @@ pub(crate) fn recover_pending_contributions(
                         manifest.child_embed_history = Some(changes);
                         manifest.child_embed_intent = None;
                         atomic_write_string(&manifest_path, &serde_json::to_string(&manifest)?)?;
-                        if let Some(history) =
-                            recover_applied_contribution(app_data_root, dir, manifest_path, manifest)?
-                        {
+                        if let Some(history) = recover_applied_contribution(
+                            app_data_root,
+                            dir,
+                            manifest_path,
+                            manifest,
+                        )? {
                             pending_histories.push(history);
                         }
                         continue;
@@ -1055,7 +1065,10 @@ mod child_embed_tests {
         let lock = crate::storage::WorkspaceWriteLock::acquire(root).unwrap();
         let mut transaction = api
             .begin_starmap_child_embed_contribution_transaction(
-                &host.starmap_id, child, &embed, &entry,
+                &host.starmap_id,
+                child,
+                &embed,
+                &entry,
             )
             .unwrap();
         transaction
@@ -1069,7 +1082,12 @@ mod child_embed_tests {
             )
             .unwrap();
         crate::starmap::create_nested_starmap_with_asset_entry(
-            root, child, "子图", "", None, Some(&entry),
+            root,
+            child,
+            "子图",
+            "",
+            None,
+            Some(&entry),
         )
         .unwrap();
 

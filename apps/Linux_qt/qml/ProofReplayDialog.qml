@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 import Sujian 1.0
 
 Dialog {
@@ -464,7 +465,7 @@ Dialog {
             property string replayError: ""
             text: root.exportFailed ? qsTr("导出失败") : replayError
             Layout.fillWidth: true
-            color: "#c0392b"
+            color: root.dt ? root.dt.error : Kirigami.Theme.negativeTextColor
             wrapMode: Text.Wrap
             visible: text.length > 0
         }
@@ -477,7 +478,9 @@ Dialog {
                 text: !root.frame || !root.frame.valid ? qsTr("本步记录校验未通过")
                       : root.frame.historyComplete === false ? qsTr("部分历史未能连续回放")
                       : qsTr("本步记录校验通过")
-                color: root.frame && root.frame.valid ? "#2d7d46" : "#b9770e"
+                color: root.frame && root.frame.valid
+                       ? (root.dt ? root.dt.success : Kirigami.Theme.positiveTextColor)
+                       : (root.dt ? root.dt.warning : Kirigami.Theme.neutralTextColor)
             }
             Button {
                 text: qsTr("导出本步记录的证明包")
@@ -535,7 +538,7 @@ Dialog {
             Label {
                 id: aliasError
                 text: ""
-                color: "#c0392b"
+                color: root.dt ? root.dt.error : Kirigami.Theme.negativeTextColor
                 visible: text.length > 0
             }
         }

@@ -287,7 +287,9 @@ impl StatsWriterHandle {
                         checkpoint();
                         next_checkpoint = now + interval;
                     }
-                    let msg = match receiver.recv_timeout(next_checkpoint.saturating_duration_since(now)) {
+                    let msg = match receiver
+                        .recv_timeout(next_checkpoint.saturating_duration_since(now))
+                    {
                         Ok(msg) => msg,
                         Err(mpsc::RecvTimeoutError::Timeout) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -296,8 +298,7 @@ impl StatsWriterHandle {
                         StatsWriterMessage::Record(input) => {
                             // 先补写更早的失败切片，保持事件顺序；仍有可重试
                             // 失败时新切片排到队尾，等下一次写入或 barrier 再试。
-                            let remaining =
-                                flush_pending_segments(&api, &mut pending_segments);
+                            let remaining = flush_pending_segments(&api, &mut pending_segments);
                             if remaining == 0 {
                                 match try_record_segment(&api, &input) {
                                     Ok(()) => {}
@@ -317,8 +318,7 @@ impl StatsWriterHandle {
                         StatsWriterMessage::Barrier(ack) => {
                             // Barrier 只表达“当前待写队列是否已经写盘”：历史丢失
                             // 只记诊断，不能让后续 Barrier 永久失败、锁死退出。
-                            let remaining =
-                                flush_pending_segments(&api, &mut pending_segments);
+                            let remaining = flush_pending_segments(&api, &mut pending_segments);
                             let result = if remaining > 0 {
                                 Err(format!(
                                     "stats-writer: {remaining} 条写作时间切片尚未写盘成功"

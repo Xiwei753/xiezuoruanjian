@@ -173,9 +173,9 @@ impl WriterCoreApi {
     fn require_mcp_link_target_exists(&self, target: &AnnotationTargetDto) -> ApiResult<()> {
         match self.resolve_link(target.clone())?.state {
             AnnotationLinkResolutionStateDto::Exists => Ok(()),
-            AnnotationLinkResolutionStateDto::Missing => {
-                Err(invalid("link target does not exist; choose an existing object"))
-            }
+            AnnotationLinkResolutionStateDto::Missing => Err(invalid(
+                "link target does not exist; choose an existing object",
+            )),
             AnnotationLinkResolutionStateDto::ProjectNotDownloaded => {
                 Err(invalid("link target project is not downloaded"))
             }
@@ -624,7 +624,9 @@ impl WriterCoreApi {
         project_id: Option<&str>,
         authorized_starmap_ids: &[String],
     ) -> ApiResult<crate::search::SearchResultPage> {
-        use crate::search::{SearchAuthorization, SearchContext, SearchIndexService, SearchScope, extractor};
+        use crate::search::{
+            extractor, SearchAuthorization, SearchContext, SearchIndexService, SearchScope,
+        };
 
         let scope = super::search_ops::parse_scope(scope);
         let authorization = SearchAuthorization {
@@ -635,10 +637,18 @@ impl WriterCoreApi {
         if query.trim().is_empty() {
             return Ok(crate::search::SearchResultPage::default());
         }
-        if matches!(scope, SearchScope::All | SearchScope::ChapterBody | SearchScope::ChapterTitle
-            | SearchScope::ChapterNote | SearchScope::ProjectTitle | SearchScope::VolumeTitle
-            | SearchScope::AnnotationTag | SearchScope::AnnotationEntry | SearchScope::AnnotationLink)
-        {
+        if matches!(
+            scope,
+            SearchScope::All
+                | SearchScope::ChapterBody
+                | SearchScope::ChapterTitle
+                | SearchScope::ChapterNote
+                | SearchScope::ProjectTitle
+                | SearchScope::VolumeTitle
+                | SearchScope::AnnotationTag
+                | SearchScope::AnnotationEntry
+                | SearchScope::AnnotationLink
+        ) {
             if let Some(project_id) = project_id {
                 entries.extend(extractor::extract_chapter_entries_for_scope(
                     &self.projects_root,
@@ -647,9 +657,15 @@ impl WriterCoreApi {
                 )?);
             }
         }
-        if matches!(scope, SearchScope::All | SearchScope::StarmapTitle | SearchScope::StarmapNode
-            | SearchScope::StarmapEdgeLabel | SearchScope::StarmapLink | SearchScope::StarmapEmbed)
-        {
+        if matches!(
+            scope,
+            SearchScope::All
+                | SearchScope::StarmapTitle
+                | SearchScope::StarmapNode
+                | SearchScope::StarmapEdgeLabel
+                | SearchScope::StarmapLink
+                | SearchScope::StarmapEmbed
+        ) {
             entries.extend(extractor::extract_authorized_starmap_entries(
                 &self.app_data_root,
                 &authorization.starmap_ids,

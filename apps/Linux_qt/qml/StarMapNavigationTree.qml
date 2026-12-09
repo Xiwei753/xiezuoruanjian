@@ -410,7 +410,7 @@ Rectangle {
             opacity: 0.35
         }
 
-        Text {
+        Label {
             visible: root.loadError !== ""
             Layout.fillWidth: true
             Layout.margins: 8

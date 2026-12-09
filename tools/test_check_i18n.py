@@ -8,15 +8,19 @@ test_check_i18n.py — check_i18n.py 核心函数单元测试
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 # 将 tools 目录加入 path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_i18n import (
     RE_QSTR,
     check_chinese_in_qstr,
+    check_lupdate_ts_comparison,
+    collect_message_keys_from_ts,
     check_qstr_in_ts,
     collect_qstr_sources_from_qml,
     collect_sources_from_ts,
@@ -137,6 +141,21 @@ class TestChineseInQstr(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    def test_inline_comments_do_not_hide_strings_or_require_translation(self):
+        path = _write_temp_qml(
+            'Label { text: qsTr("你好") } // 注释\n'
+            'Label { text: "https://example.test/中文" } /* 注释 */\n'
+            '/* qsTr("旧文案") */\n'
+            'Label { text: QT_TR_NOOP("后端值") }\n'
+        )
+        try:
+            errors = check_chinese_in_qstr([path])
+            self.assertEqual(len(errors), 1)
+            self.assertIn("https://example.test/中文", errors[0])
+            self.assertEqual(collect_qstr_sources_from_qml([path]), {"你好", "后端值"})
+        finally:
+            os.unlink(path)
+
     def test_debug_line(self):
         """console.log/debugLog 行中的中文不报错"""
         path = _write_temp_qml('console.log("调试信息")\n')
@@ -160,7 +179,7 @@ class TestRE_QSTR(unittest.TestCase):
         """RE_QSTR 正则能正确匹配单引号 qsTr"""
         m = RE_QSTR.search("qsTr('中文文本')")
         self.assertIsNotNone(m, "应匹配单引号 qsTr")
-        self.assertEqual(m.group(1), "中文文本")
+        self.assertEqual(m.group(2), "中文文本")
 
 
 class TestTsSourceCollection(unittest.TestCase):
@@ -208,6 +227,27 @@ class TestCollectQstrSourcesFromQml(unittest.TestCase):
             self.assertNotIn("hello", sources)  # 不含中文，不应被收集
         finally:
             os.unlink(path)
+
+
+class TestLupdate(unittest.TestCase):
+    def test_matches_catalog_context(self):
+        path = _write_temp_ts(["同名"])
+        try:
+            self.assertEqual(collect_message_keys_from_ts(path), {("TestContext", "同名", "", "")})
+        finally:
+            os.unlink(path)
+
+    def test_exit_zero_does_not_hide_qml_parse_errors(self):
+        version = subprocess.CompletedProcess([], 0, "lupdate version 6.8.3", "")
+        extraction = subprocess.CompletedProcess(
+            [], 0, "Found 0 source text(s)", "Broken.qml:2:4: error: Expected token `identifier`."
+        )
+        with patch.dict(os.environ, {"LUPDATE": "/fixture/lupdate"}), \
+             patch("check_i18n.shutil.which", return_value="/fixture/lupdate"), \
+             patch("check_i18n.subprocess.run", side_effect=[version, extraction]):
+            errors, skipped = check_lupdate_ts_comparison("/fixture/qml", "/fixture/zh_CN.ts")
+        self.assertFalse(skipped)
+        self.assertIn("Expected token", errors[0])
 
 
 if __name__ == "__main__":

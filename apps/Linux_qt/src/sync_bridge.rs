@@ -348,4 +348,3 @@ pub fn determine_diagnostics_status(result: &SyncDiagnosticsResultDto) -> String
         )
     }
 }
-

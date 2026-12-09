@@ -20,9 +20,7 @@ use crate::sync::types::{AppDataGroup, ManifestFileRecord, SyncManifest, SyncSco
 use super::commit_plan::{
     BaselineUpdate, CommitAction, CommitPlan, ObjectDecision, PublishObject, StagingConflict,
 };
-use super::resolve::{
-    read_staging_manifest, read_staging_manifest_for_group, ManifestRecord,
-};
+use super::resolve::{read_staging_manifest, read_staging_manifest_for_group, ManifestRecord};
 use super::run::StagingRun;
 
 /// 计算本轮提交决议。
@@ -114,7 +112,7 @@ pub(crate) fn compute(
     //    本机统计分区。普通已知对象在没有版本差异时不再逐轮重读。
     let mut paths: BTreeSet<String> = BTreeSet::new();
     let mut insert = |path: &str| {
-        if group.as_ref().map_or(true, |group| group.owns_path(path))
+        if group.as_ref().is_none_or(|group| group.owns_path(path))
             && !is_engine_path(path, group.as_ref())
         {
             paths.insert(path.to_string());
@@ -140,9 +138,9 @@ pub(crate) fn compute(
         }
     }
     for (path, record) in &remote_records {
-        let changed = known.get(path).map_or(true, |base| {
-            record.op == "delete" || record.content_hash != *base
-        });
+        let changed = known
+            .get(path)
+            .is_none_or(|base| record.op == "delete" || record.content_hash != *base);
         if changed {
             insert(path);
         }
@@ -266,8 +264,9 @@ pub(crate) fn compute(
             (Some(baseline), Some(bytes)) => {
                 match serde_json::from_slice::<crate::chapter::Chapter>(bytes) {
                     Ok(meta)
-                        if crate::sync::chapter_mutation_plan::chapter_meta_fields_hash(&meta, &meta)?
-                            == baseline.local_fields_hash =>
+                        if crate::sync::chapter_mutation_plan::chapter_meta_fields_hash(
+                            &meta, &meta,
+                        )? == baseline.local_fields_hash =>
                     {
                         &base_side
                     }
@@ -379,7 +378,13 @@ fn chapter_delete_peer(path: &str) -> Option<String> {
     let (directory, name) = path.rsplit_once('/')?;
     let mut parts = directory.split('/');
     if !matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next(), parts.next()),
+        (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next()
+        ),
         (Some("volumes"), Some(_), Some("chapters"), Some(_), None)
     ) {
         return None;
@@ -431,13 +436,13 @@ fn apply_verdict(
     // 只报告"发现了什么"，不再宣称对象已经本地删除。
     let deletion_source = match verdict {
         ObjectVerdict::PublishDelete => Some("local_tombstone"),
-        ObjectVerdict::ApplyRemoteDelete | ObjectVerdict::ConfirmDelete => Some(
-            match remote_meta {
+        ObjectVerdict::ApplyRemoteDelete | ObjectVerdict::ConfirmDelete => {
+            Some(match remote_meta {
                 Some(_) => "remote_index_delete",
                 None if remote_index_present => "remote_index_missing",
                 None => "remote_absent",
-            },
-        ),
+            })
+        }
         _ => None,
     };
     plan.decisions.push(ObjectDecision {
@@ -473,7 +478,11 @@ fn apply_verdict(
                 plan.settlements.push(mutation_fact(
                     path,
                     record,
-                    if record.is_delete() { "delete" } else { "upsert" },
+                    if record.is_delete() {
+                        "delete"
+                    } else {
+                        "upsert"
+                    },
                 ));
             }
             match remote_meta {
@@ -551,9 +560,9 @@ fn apply_verdict(
             }
             let record = remote_meta
                 .filter(|record| record.op != "delete")
-                .ok_or_else(|| crate::Error::Other(format!(
-                    "remote index lost upsert record for {path}"
-                )))?;
+                .ok_or_else(|| {
+                    crate::Error::Other(format!("remote index lost upsert record for {path}"))
+                })?;
             let bytes = incoming_bytes.ok_or_else(|| {
                 crate::Error::Other(format!(
                     "remote object blob missing for {path}; fixed HEAD content was not downloaded"
@@ -589,8 +598,7 @@ fn apply_verdict(
         ObjectVerdict::ConfirmDelete => {
             plan.noop.push(rel.to_path_buf());
             if let Some(record) = pending {
-                plan.settlements
-                    .push(mutation_fact(path, record, "delete"));
+                plan.settlements.push(mutation_fact(path, record, "delete"));
             }
             final_records.remove(path);
             plan.confirmations.push(BaselineUpdate {
@@ -682,9 +690,9 @@ fn manifest_rel(group: Option<&AppDataGroup>) -> PathBuf {
 
 fn load_state(run: &StagingRun, live_root: &Path) -> Result<SyncState> {
     match run.app_group() {
-        Some(group) => crate::sync::SyncService::load_sync_state_read_only_for_group(
-            live_root, group, None,
-        ),
+        Some(group) => {
+            crate::sync::SyncService::load_sync_state_read_only_for_group(live_root, group, None)
+        }
         None => crate::sync::SyncService::load_sync_state_read_only(live_root, None),
     }
 }
@@ -741,121 +749,5 @@ fn delete_record(state: &SyncState, path: &str) -> ManifestFileRecord {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn plans_untracked_stats_files_in_an_initialized_partition_only_on_origin() {
-        let workspace = tempfile::tempdir().unwrap();
-        let live = workspace.path();
-        let group = AppDataGroup::StatsDevice("fixture-origin".to_string());
-        let state = live.join(group.local_state_path());
-        std::fs::create_dir_all(state.parent().unwrap()).unwrap();
-        let new_paths = [
-            "stats/events/fixture-origin/2026-12-07.events.jsonl",
-            "stats/events/fixture-origin/proof/archive/2026-12-06.events.jsonl.zst",
-        ];
-        let known_path = "stats/events/fixture-origin/2026-12-05.events.jsonl";
-        let known_content = b"confirmed statistics";
-        let known_hash = crate::sync::hash::content_md5(known_content);
-        let mut baseline = SyncState::default();
-        baseline
-            .known_files
-            .insert(known_path.to_string(), known_hash.clone());
-        std::fs::write(state, serde_json::to_vec(&baseline).unwrap()).unwrap();
-        for path in new_paths {
-            let file = live.join(path);
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, b"synthetic statistics").unwrap();
-        }
-        std::fs::write(live.join(known_path), known_content).unwrap();
-        let manifest_rel = group.local_manifest_path();
-        let run = StagingRun::create_for_app_group(live, live.to_path_buf(), group).unwrap();
-        let manifest = run.staging_root().join(manifest_rel);
-        std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
-        std::fs::write(
-            manifest,
-            serde_json::to_vec(&SyncManifest {
-                files: vec![upsert_record(&baseline, known_path, &known_hash)],
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        let save_identity = |device_id: &str| {
-            crate::settings::save_device_info(
-                live,
-                &crate::settings::DeviceInfo {
-                    device_id: device_id.to_string(),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        };
-
-        save_identity("fixture-other");
-        let remote_plan = run.compute_commit_plan(live, &HashMap::new()).unwrap();
-        assert!(remote_plan.uploads.is_empty());
-
-        save_identity("fixture-origin");
-        let owner_plan = run.compute_commit_plan(live, &HashMap::new()).unwrap();
-        assert_eq!(
-            owner_plan
-                .uploads
-                .iter()
-                .map(|object| object.rel_path.as_path())
-                .collect::<Vec<_>>(),
-            new_paths.map(Path::new)
-        );
-        assert!(owner_plan.publish_deletes.is_empty());
-
-        // 同一天继续输入时，远端与已确认版本相同也必须发现更长的本机日志。
-        std::fs::write(live.join(known_path), b"confirmed statistics\nmore").unwrap();
-        let appended = run.compute_commit_plan(live, &HashMap::new()).unwrap();
-        assert_eq!(appended.uploads.len(), 3);
-        assert_eq!(appended.uploads[0].rel_path, Path::new(known_path));
-        assert!(appended.uploads[0].base_hash.is_some());
-    }
-
-    #[test]
-    fn plans_first_pull_without_a_local_project_directory() {
-        for projects_dir_exists in [false, true] {
-            let workspace = tempfile::tempdir().unwrap();
-            let projects = workspace.path().join("projects");
-            if projects_dir_exists {
-                std::fs::create_dir(&projects).unwrap();
-            }
-            let live = projects.join("fixture-project");
-            let run = StagingRun::create(workspace.path(), live.clone()).unwrap();
-            let staging = run.staging_root();
-            let project = br#"{"id":"fixture-project","title":"Fixture","created_at":"","updated_at":""}"#;
-            std::fs::write(staging.join("project.json"), project).unwrap();
-            let manifest = staging.join(crate::sync::lww::SYNC_MANIFEST_PATH);
-            std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
-            std::fs::write(
-                manifest,
-                serde_json::to_vec(&serde_json::json!({
-                    "files": [{
-                        "path": "project.json",
-                        "content_hash": crate::sync::hash::content_md5(project),
-                        "updated_at_ms": 1,
-                        "device_id": "fixture-device",
-                        "op": "upsert"
-                    }]
-                }))
-                .unwrap(),
-            )
-            .unwrap();
-
-            let plan = run.compute_commit_plan(&live, &HashMap::new()).unwrap();
-            assert!(matches!(
-                plan.content_actions.as_slice(),
-                [CommitAction::Apply { rel_path, content }]
-                    if rel_path == Path::new("project.json") && content.as_slice() == project
-            ));
-            assert!(plan.uploads.is_empty());
-            assert!(plan.publish_deletes.is_empty());
-            assert!(plan.conflict.is_empty());
-            assert!(!live.exists());
-        }
-    }
-}
+#[path = "plan_tests.rs"]
+mod tests;

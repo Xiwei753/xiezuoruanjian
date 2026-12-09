@@ -85,7 +85,6 @@ pub struct McpStarmapMaterialSelection<'a> {
     pub expected_definition_revision: u64,
 }
 
-
 /// Public MCP representation of a newly created material folder.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

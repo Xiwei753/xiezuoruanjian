@@ -325,8 +325,10 @@ mod tests {
             Ok(text
                 .char_indices()
                 .filter_map(|(byte, ch)| {
-                    let &(_, candidate, original_log_probability, candidate_log_probability) =
-                        self.proposals.iter().find(|(original, _, _, _)| *original == ch)?;
+                    let &(_, candidate, original_log_probability, candidate_log_probability) = self
+                        .proposals
+                        .iter()
+                        .find(|(original, _, _, _)| *original == ch)?;
                     Some(PositionPrediction {
                         start_byte: byte,
                         end_byte: byte + ch.len_utf8(),
@@ -377,8 +379,8 @@ mod tests {
     fn protected_complete_work_name_is_never_rewritten() -> TestResult {
         let mut lexicon = Lexicon::from_paths(&crate::LexiconPaths::default())?;
         lexicon.insert_protected_word("甲乙".to_string());
-        let diagnostics = engine(lexicon, vec![('甲', '假', -3.0, -0.1)])?
-            .scan("甲乙走进了房间。")?;
+        let diagnostics =
+            engine(lexicon, vec![('甲', '假', -3.0, -0.1)])?.scan("甲乙走进了房间。")?;
         assert!(diagnostics.is_empty());
         Ok(())
     }
@@ -386,8 +388,8 @@ mod tests {
     #[test]
     fn a_confident_unprotected_character_is_reported_with_calibrated_confidence() -> TestResult {
         let lexicon = Lexicon::from_paths(&crate::LexiconPaths::default())?;
-        let diagnostics = engine(lexicon, vec![('幅', '副', -3.0, -0.1)])?
-            .scan("他画了一幅画。")?;
+        let diagnostics =
+            engine(lexicon, vec![('幅', '副', -3.0, -0.1)])?.scan("他画了一幅画。")?;
         assert!(diagnostics.iter().any(|diagnostic| {
             diagnostic.original == "幅"
                 && diagnostic.replacement == "副"
@@ -400,8 +402,7 @@ mod tests {
     #[test]
     fn weak_model_proposals_are_suppressed() -> TestResult {
         let lexicon = Lexicon::from_paths(&crate::LexiconPaths::default())?;
-        let diagnostics = engine(lexicon, vec![('她', '他', -0.1, -0.2)])?
-            .scan("她笑了。")?;
+        let diagnostics = engine(lexicon, vec![('她', '他', -0.1, -0.2)])?.scan("她笑了。")?;
         assert!(diagnostics.is_empty());
         Ok(())
     }

@@ -1106,9 +1106,8 @@ impl SyncPlan {
 ///
 /// `op` 区分 upsert（新增/修改）和 delete（删除）两种操作。
 /// `content_hash` 为 MD5 十六进制摘要，用于三路比较和变更检测。
-/// `deleted_at_ms` 仅在 `op == "delete"` 时有值，记录精确的删除时间戳，
-/// 优先于 `updated_at_ms` 作为 LWW 比较时间（见 `lww_record_time`）。
-/// `device_id` 用于 LWW 平局决胜：时间戳相同时字典序大的 device_id 获胜。
+/// `deleted_at_ms` 记录删除时刻，供版本追溯；`device_id` 记录来源。
+/// 这些字段不用于比较对象版本的胜负。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ManifestFileRecord {
     pub path: String,

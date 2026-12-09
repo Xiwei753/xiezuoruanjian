@@ -64,8 +64,7 @@ impl super::WriterCore {
             let parsed = std::fs::read_to_string(&path)
                 .map_err(crate::Error::from)
                 .and_then(|text| {
-                    serde_json::from_str::<LegacySyncProofRecord>(&text)
-                        .map_err(crate::Error::from)
+                    serde_json::from_str::<LegacySyncProofRecord>(&text).map_err(crate::Error::from)
                 });
             match parsed {
                 Ok(record) if record.format_version == 1 && !record.event_id.is_empty() => {
@@ -213,10 +212,7 @@ fn legacy_sync_proof_live_state(
     }
 }
 
-fn move_legacy_sync_proof_record(
-    path: &std::path::Path,
-    archive_root: &std::path::Path,
-) -> bool {
+fn move_legacy_sync_proof_record(path: &std::path::Path, archive_root: &std::path::Path) -> bool {
     let Some(file_name) = path.file_name() else {
         return false;
     };
@@ -654,7 +650,8 @@ impl super::WriterCore {
         &self,
         project_root: &std::path::Path,
     ) -> Result<()> {
-        let transactions = crate::chapter::commit::pending_chapter_proof_transactions(project_root)?;
+        let transactions =
+            crate::chapter::commit::pending_chapter_proof_transactions(project_root)?;
         // 同一章前序 journal 投影失败时，后续 journal 不能越过它；其他章
         // 仍继续结算。进程内失败集只用于本轮，durable journal 仍是事实来源。
         let mut blocked_chapters = std::collections::HashSet::new();
@@ -693,10 +690,8 @@ impl super::WriterCore {
         project_root: &std::path::Path,
         key: &crate::chapter::ChapterKey,
     ) -> Result<()> {
-        let chain = crate::chapter::commit::pending_chapter_proof_transactions_for_key(
-            project_root,
-            key,
-        )?;
+        let chain =
+            crate::chapter::commit::pending_chapter_proof_transactions_for_key(project_root, key)?;
         if chain.is_empty() {
             // 事务已确认/已清理：没有待投影事实。
             return Ok(());

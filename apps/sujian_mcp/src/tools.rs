@@ -12,10 +12,9 @@ use writer_core::api::WriterError;
 use writer_core::api::service::WriterCoreApi;
 use writer_core::api::types::{
     AnnotationObjectKindDto, AnnotationObjectRefDto, AnnotationTargetDto, McpNodeMaterialLibrary,
-    McpNodeMaterialPatch, McpStarmapMaterialSelection,
-    StarMapAnchorDto,
-    StarMapEdgeDto, StarMapEdgeKindDto, StarMapEdgePatchDto, StarMapEmbedDto, StarMapEmbedPatchDto,
-    StarMapLinkDto, StarMapLinkPatchDto, StarMapNodeContentDto, StarMapNodeDto, StarMapNodeKindDto,
+    McpNodeMaterialPatch, McpStarmapMaterialSelection, StarMapAnchorDto, StarMapEdgeDto,
+    StarMapEdgeKindDto, StarMapEdgePatchDto, StarMapEmbedDto, StarMapEmbedPatchDto, StarMapLinkDto,
+    StarMapLinkPatchDto, StarMapNodeContentDto, StarMapNodeDto, StarMapNodeKindDto,
     StarMapNodePatchDto, StarMapNodeStyleDto, StarMapPointDto, StarMapProvenanceDto,
     StarMapReviewStatusDto, StarMapSourceKindDto, StarMapTargetPathDto,
 };
@@ -210,8 +209,8 @@ mod starmap_patch_tests {
 
     #[test]
     fn node_patch_preserves_omitted_values_and_clears_explicit_nulls() {
-        let omitted = parse_node_patch(json!({ "title": "next" }), "patch", true)
-            .expect("valid node patch");
+        let omitted =
+            parse_node_patch(json!({ "title": "next" }), "patch", true).expect("valid node patch");
         assert_eq!(omitted.payload, None);
         assert_eq!(omitted.portal, None);
 
@@ -228,7 +227,10 @@ mod starmap_patch_tests {
         .expect("valid node patch");
         assert_eq!(replacement.payload, Some(Some("{}".into())));
         assert_eq!(
-            replacement.portal.flatten().map(|portal| portal.destination_starmap_id),
+            replacement
+                .portal
+                .flatten()
+                .map(|portal| portal.destination_starmap_id),
             Some("map".into())
         );
         assert!(patch_clears(&json!({ "label": null }), "label"));
@@ -861,9 +863,8 @@ impl SujianMcpServer {
             .search(&params.query, scope, limit, params.cursor.as_deref())?;
         let Json(structured) = to_json(&page)?;
         // Older text-only clients still receive the original JSON array.
-        let mut result = CallToolResult::success(vec![ContentBlock::text(
-            structured["items"].to_string(),
-        )]);
+        let mut result =
+            CallToolResult::success(vec![ContentBlock::text(structured["items"].to_string())]);
         result.structured_content = Some(structured);
         Ok(result)
     }
@@ -911,7 +912,12 @@ impl SujianMcpServer {
         let observed = context.observed_node_materials(library);
         let api = context.api();
         let materials = crate::context::read(|| {
-            api.mcp_list_node_library_materials(scope, library, params.starmap_id.as_deref(), &observed)
+            api.mcp_list_node_library_materials(
+                scope,
+                library,
+                params.starmap_id.as_deref(),
+                &observed,
+            )
         })?;
         for material in &materials {
             context.remember_node_material(&material.asset_id, library);
@@ -935,7 +941,14 @@ impl SujianMcpServer {
             None => StarMapNodeKindDto::Note,
         };
         let result = context.write_audited("create_starmap_library_material", "", "", |api| {
-            api.mcp_create_node_library_material(scope, library, params.title, kind, params.summary, params.body)
+            api.mcp_create_node_library_material(
+                scope,
+                library,
+                params.title,
+                kind,
+                params.summary,
+                params.body,
+            )
         })?;
         if let Some(asset_id) = result.0.get("assetId").and_then(Value::as_str) {
             context.remember_node_material(asset_id, library);
@@ -954,9 +967,19 @@ impl SujianMcpServer {
         let context = self.ctx();
         let library = context.require_observed_node_material(&params.asset_id)?;
         let scope = context.starmap_material_scope()?;
-        let patch = McpNodeMaterialPatch { title: params.title, body: params.body, summary: params.summary };
+        let patch = McpNodeMaterialPatch {
+            title: params.title,
+            body: params.body,
+            summary: params.summary,
+        };
         context.write_audited("update_starmap_library_material", "", "", |api| {
-            api.mcp_update_node_library_material(scope, library, &params.asset_id, params.expected_revision, patch)
+            api.mcp_update_node_library_material(
+                scope,
+                library,
+                &params.asset_id,
+                params.expected_revision,
+                patch,
+            )
         })
     }
 
@@ -972,7 +995,12 @@ impl SujianMcpServer {
         let library = context.require_observed_node_material(&params.asset_id)?;
         let scope = context.starmap_material_scope()?;
         context.write_audited("delete_starmap_library_material", "", "", |api| {
-            let deleted = api.mcp_delete_node_library_material(scope, library, &params.asset_id, params.expected_revision)?;
+            let deleted = api.mcp_delete_node_library_material(
+                scope,
+                library,
+                &params.asset_id,
+                params.expected_revision,
+            )?;
             Ok(json!({"assetId": params.asset_id, "deleted": deleted}))
         })
     }
@@ -988,10 +1016,25 @@ impl SujianMcpServer {
         let context = self.ctx();
         let library = context.require_observed_node_material(&params.asset_id)?;
         let scope = context.starmap_material_scope()?;
-        let position = StarMapPointDto { x: params.x.unwrap_or_default(), y: params.y.unwrap_or_default() };
-        context.write_audited("insert_starmap_library_material_reference", &params.starmap_id, &params.starmap_id, |api| {
-            api.mcp_place_node_library_material(scope, library, &params.asset_id, params.expected_revision, &params.starmap_id, position)
-        })
+        let position = StarMapPointDto {
+            x: params.x.unwrap_or_default(),
+            y: params.y.unwrap_or_default(),
+        };
+        context.write_audited(
+            "insert_starmap_library_material_reference",
+            &params.starmap_id,
+            &params.starmap_id,
+            |api| {
+                api.mcp_place_node_library_material(
+                    scope,
+                    library,
+                    &params.asset_id,
+                    params.expected_revision,
+                    &params.starmap_id,
+                    position,
+                )
+            },
+        )
     }
 
     #[tool(
@@ -1008,7 +1051,8 @@ impl SujianMcpServer {
             api.mcp_list_global_starmap_materials(scope, &params.starmap_id)
         })?;
         for material in &materials {
-            self.ctx().remember_node_material(&material.asset_id, McpNodeMaterialLibrary::Global);
+            self.ctx()
+                .remember_node_material(&material.asset_id, McpNodeMaterialLibrary::Global);
         }
         to_json(&materials)
     }
@@ -1025,7 +1069,9 @@ impl SujianMcpServer {
         let api = self.ctx().api();
         to_json(&crate::context::read(|| {
             api.mcp_list_global_starmap_material_references(
-                scope, &params.starmap_id, &params.node_id,
+                scope,
+                &params.starmap_id,
+                &params.node_id,
             )
         })?)
     }
@@ -1040,10 +1086,16 @@ impl SujianMcpServer {
     ) -> Result<Json<Value>, ErrorData> {
         let scope = self.ctx().starmap_material_scope()?;
         self.ctx().write_audited(
-            "create_global_starmap_material_folder", &params.starmap_id, &params.starmap_id,
-            |api| api.mcp_create_global_starmap_material_folder(
-                scope, &params.starmap_id, &params.name,
-            ),
+            "create_global_starmap_material_folder",
+            &params.starmap_id,
+            &params.starmap_id,
+            |api| {
+                api.mcp_create_global_starmap_material_folder(
+                    scope,
+                    &params.starmap_id,
+                    &params.name,
+                )
+            },
         )
     }
 
@@ -1057,10 +1109,17 @@ impl SujianMcpServer {
     ) -> Result<Json<Value>, ErrorData> {
         let scope = self.ctx().starmap_material_scope()?;
         self.ctx().write_audited(
-            "register_global_starmap_material", &params.source.starmap_id, &params.source.starmap_id,
-            |api| api.mcp_register_global_starmap_material(
-                scope, params.source.selection(), params.expected_library_revision, params.folder_id,
-            ),
+            "register_global_starmap_material",
+            &params.source.starmap_id,
+            &params.source.starmap_id,
+            |api| {
+                api.mcp_register_global_starmap_material(
+                    scope,
+                    params.source.selection(),
+                    params.expected_library_revision,
+                    params.folder_id,
+                )
+            },
         )
     }
 
@@ -1074,11 +1133,20 @@ impl SujianMcpServer {
     ) -> Result<Json<Value>, ErrorData> {
         let scope = self.ctx().starmap_material_scope()?;
         self.ctx().write_audited(
-            "insert_global_starmap_material_reference", &params.target_starmap_id, &params.target_starmap_id,
-            |api| api.mcp_insert_global_starmap_material_reference(
-                scope, params.source.selection(), &params.target_starmap_id,
-                StarMapPointDto { x: params.x, y: params.y },
-            ),
+            "insert_global_starmap_material_reference",
+            &params.target_starmap_id,
+            &params.target_starmap_id,
+            |api| {
+                api.mcp_insert_global_starmap_material_reference(
+                    scope,
+                    params.source.selection(),
+                    &params.target_starmap_id,
+                    StarMapPointDto {
+                        x: params.x,
+                        y: params.y,
+                    },
+                )
+            },
         )
     }
 
@@ -1170,7 +1238,8 @@ impl SujianMcpServer {
             .ctx()
             .require_project_scope(params.project_id.as_deref())?;
         let parse_date = |field: &str, value: &str| {
-            let invalid_date = || invalid_params(format!("{field} must be a valid YYYY-MM-DD date"));
+            let invalid_date =
+                || invalid_params(format!("{field} must be a valid YYYY-MM-DD date"));
             let date = writer_core::writing_stats::calendar::parse_date(value)
                 .map_err(|_| invalid_date())?;
             if date.format("%Y-%m-%d").to_string() != value {

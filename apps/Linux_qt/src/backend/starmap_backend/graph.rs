@@ -16,7 +16,9 @@ fn patch_only_moves_position(patch: &str) -> bool {
     let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(patch) else {
         return false;
     };
-    fields.get("position").is_some_and(serde_json::Value::is_object)
+    fields
+        .get("position")
+        .is_some_and(serde_json::Value::is_object)
         && fields.keys().all(|key| {
             matches!(
                 key.as_str(),
@@ -243,12 +245,22 @@ impl AppBackend {
         }
     }
 
-    pub(crate) fn project_ancestor_starmap_edges(&self, root: QString, segments: QString) -> QString {
+    pub(crate) fn project_ancestor_starmap_edges(
+        &self,
+        root: QString,
+        segments: QString,
+    ) -> QString {
         match self.core_api() {
-            Some(core) => starmap_bridge::project_ancestor_starmap_edges(&core, &root.to_string(), &segments.to_string()).into(),
+            Some(core) => starmap_bridge::project_ancestor_starmap_edges(
+                &core,
+                &root.to_string(),
+                &segments.to_string(),
+            )
+            .into(),
             None => crate::backend::json_utils::envelope_error_json(
                 writer_core::api::WriterError::Other("core api not available".to_string()),
-            ).into(),
+            )
+            .into(),
         }
     }
 
@@ -403,11 +415,15 @@ impl AppBackend {
         let l = label.to_string();
         let core = self.core_api();
         let raw = match core.as_ref() {
-            Some(core) => {
-                starmap_bridge::create_starmap_edge_with_paths_id(
-                    core, &sid, &fp, &tp, &k, &l, &reserved_id.to_string(),
-                )
-            }
+            Some(core) => starmap_bridge::create_starmap_edge_with_paths_id(
+                core,
+                &sid,
+                &fp,
+                &tp,
+                &k,
+                &l,
+                &reserved_id.to_string(),
+            ),
             None => crate::backend::json_utils::envelope_error_json(
                 writer_core::api::WriterError::Other("core api not available".to_string()),
             ),
@@ -658,7 +674,6 @@ impl AppBackend {
         raw.into()
     }
 }
-
 
 #[cfg(test)]
 mod position_patch_tests {

@@ -9,10 +9,10 @@
 //! Explorer 一次性快照（#944）返回强类型 DTO，由服务层统一转 JSON。
 
 use crate::api::types::{
-    DateRangeDto, WritingSessionPaceDto, WritingStatsExplorerDto, WritingStatsHeatmapDayDto, WritingStatsHeatmapDto,
-    WritingStatsLifetimeDto, WritingStatsPeriodCardDto, WritingStatsRecordDto,
-    WritingStatsRecordsDto, WritingStatsSelectedPeriodDto, WritingStatsTrendDto,
-    WritingStatsTrendPointDto,
+    DateRangeDto, WritingSessionPaceDto, WritingStatsExplorerDto, WritingStatsHeatmapDayDto,
+    WritingStatsHeatmapDto, WritingStatsLifetimeDto, WritingStatsPeriodCardDto,
+    WritingStatsRecordDto, WritingStatsRecordsDto, WritingStatsSelectedPeriodDto,
+    WritingStatsTrendDto, WritingStatsTrendPointDto,
 };
 use crate::error::Result;
 use crate::writing_stats::ai_usage::AiUsageEvent;
@@ -176,14 +176,19 @@ struct CachedChapterReplay {
 /// 写作统计 API 入口 — 直接持有 `StatsStore`，所有查询走 projection。
 pub struct StatsApi {
     /// Qt creation timeline is a cross-device read projection, not a proof cache.
-    starmap_creation_history: std::sync::Mutex<Option<(
-        u64, String, crate::writing_stats::starmap_creation_history::CreationHistory,
-    )>>,
+    starmap_creation_history: std::sync::Mutex<
+        Option<(
+            u64,
+            String,
+            crate::writing_stats::starmap_creation_history::CreationHistory,
+        )>,
+    >,
     store: StatsStore,
     contribution_store: ContributionStore,
     ai_usage_store: AiUsageStore,
     /// 章节/设备 → 已验证的时间线与磁盘检查时刻。
-    replay_cache: std::sync::Mutex<std::collections::HashMap<(String, String), CachedChapterReplay>>,
+    replay_cache:
+        std::sync::Mutex<std::collections::HashMap<(String, String), CachedChapterReplay>>,
     /// 旧事件库迁移失败状态。
     ///
     /// 非空表示旧单机事件库尚未完整并入按设备分区的新事件库：
@@ -707,24 +712,44 @@ impl StatsApi {
         if elapsed_pace {
             let days = self.elapsed_pace_days(&events)?;
             let project = |range: Option<&DateRangeDto>| {
-                let (chars, ms) = days.iter()
-                    .filter(|(day, _)| range.is_none_or(|r| {
-                        **day >= r.start_date && **day <= r.end_date
-                    }))
-                    .fold((0u64, 0u64), |(chars, ms), (_, &(c, t))| (chars + c, ms + t));
+                let (chars, ms) = days
+                    .iter()
+                    .filter(|(day, _)| {
+                        range.is_none_or(|r| **day >= r.start_date && **day <= r.end_date)
+                    })
+                    .fold((0u64, 0u64), |(chars, ms), (_, &(c, t))| {
+                        (chars + c, ms + t)
+                    });
                 let seconds = ms / 1_000;
-                (chars, seconds, average_chars_per_hour(chars, seconds), seconds > 0)
+                (
+                    chars,
+                    seconds,
+                    average_chars_per_hour(chars, seconds),
+                    seconds > 0,
+                )
             };
             let lifetime = &mut snapshot.lifetime;
-            (lifetime.timed_human_typed_chars, lifetime.measured_writing_seconds,
-                lifetime.average_chars_per_hour, lifetime.has_measured_timing) = project(None);
+            (
+                lifetime.timed_human_typed_chars,
+                lifetime.measured_writing_seconds,
+                lifetime.average_chars_per_hour,
+                lifetime.has_measured_timing,
+            ) = project(None);
             let selected = &mut snapshot.selected;
-            (selected.timed_human_typed_chars, selected.measured_writing_seconds,
-                selected.average_chars_per_hour, selected.has_measured_timing) = project(Some(&selected.range));
+            (
+                selected.timed_human_typed_chars,
+                selected.measured_writing_seconds,
+                selected.average_chars_per_hour,
+                selected.has_measured_timing,
+            ) = project(Some(&selected.range));
             for card in &mut snapshot.period_cards {
                 if let Some(range) = &card.range {
-                    (card.timed_human_typed_chars, card.measured_writing_seconds,
-                        card.average_chars_per_hour, card.has_measured_timing) = project(Some(range));
+                    (
+                        card.timed_human_typed_chars,
+                        card.measured_writing_seconds,
+                        card.average_chars_per_hour,
+                        card.has_measured_timing,
+                    ) = project(Some(range));
                 }
             }
         }
@@ -1101,7 +1126,14 @@ impl StatsApi {
         let events = self
             .contribution_store
             .load_events_range(start_date, end_date)?;
-        self.starmap_stats_from_history(start_date, end_date, project_id, current_texts, metas, &events)
+        self.starmap_stats_from_history(
+            start_date,
+            end_date,
+            project_id,
+            current_texts,
+            metas,
+            &events,
+        )
     }
 
     /// The projection also accepts complete history: it applies the same business-date bounds.
@@ -1131,17 +1163,25 @@ impl StatsApi {
         request: &crate::writing_stats::starmap_creation_history::CreationHistoryRequest,
     ) -> Result<String> {
         let generation = self.contribution_store.storage_fingerprint();
-        let mut cache = self.starmap_creation_history.lock()
+        let mut cache = self
+            .starmap_creation_history
+            .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !cache.as_ref().is_some_and(|(cached, id, _)| *cached == generation && id == &request.starmap_id) {
+        if !cache
+            .as_ref()
+            .is_some_and(|(cached, id, _)| *cached == generation && id == &request.starmap_id)
+        {
             *cache = Some((
-                generation, request.starmap_id.clone(),
+                generation,
+                request.starmap_id.clone(),
                 crate::writing_stats::starmap_creation_history::CreationHistory::open(
-                    &self.contribution_store, &request.starmap_id,
+                    &self.contribution_store,
+                    &request.starmap_id,
                 )?,
             ));
         }
-        let (_, _, session) = cache.as_mut()
+        let (_, _, session) = cache
+            .as_mut()
             .ok_or_else(|| crate::error::Error::Other("missing creation history session".into()))?;
         Ok(serde_json::to_string(&session.frame(request)?)?)
     }
@@ -1233,7 +1273,14 @@ impl StatsApi {
     ) -> Result<ContributionStatsAgg> {
         let all_events = self.contribution_store.load_all_events()?;
         self.contribution_stats_from_history(
-            start_date, end_date, project_id, actor, object_type, device_id, current_texts, &all_events,
+            start_date,
+            end_date,
+            project_id,
+            actor,
+            object_type,
+            device_id,
+            current_texts,
+            &all_events,
         )
     }
 
@@ -1251,8 +1298,7 @@ impl StatsApi {
     ) -> Result<ContributionStatsAgg> {
         // 当前保留内容来自完整历史；素材归属以当前快照为准，原先在其它
         // 项目或设备发生的编辑不能丢掉。日期、项目、设备只过滤历史操作量。
-        let retained =
-            project_contribution_retained(all_events, current_texts, actor, object_type);
+        let retained = project_contribution_retained(all_events, current_texts, actor, object_type);
 
         // 历史操作量按查询条件过滤；范围外事件仍保留在保留来源投影中。
         let mut events: Vec<_> = all_events
@@ -1406,7 +1452,9 @@ impl StatsApi {
     ) -> Result<crate::writing_stats::replay::ProofReplayFrame> {
         let device_id = request.device_id.as_str();
         if matches!(device_id, "." | "..") || device_id.contains(['/', '\\']) {
-            return Err(crate::Error::Other("invalid proof replay device identifier".into()));
+            return Err(crate::Error::Other(
+                "invalid proof replay device identifier".into(),
+            ));
         }
         self.ensure_migrated()?;
         // Caller-provided text is not shared workspace state.
@@ -1433,7 +1481,9 @@ impl StatsApi {
             }
         }
         let checked_at = std::time::Instant::now();
-        let disk_fingerprint = self.store.replay_storage_fingerprint(&request.chapter_id, &request.device_id)?;
+        let disk_fingerprint = self
+            .store
+            .replay_storage_fingerprint(&request.chapter_id, &request.device_id)?;
         let cached = self
             .replay_cache
             .lock()
@@ -1457,7 +1507,15 @@ impl StatsApi {
         self.replay_cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(key, CachedChapterReplay { generation, disk_fingerprint, checked_at, timeline });
+            .insert(
+                key,
+                CachedChapterReplay {
+                    generation,
+                    disk_fingerprint,
+                    checked_at,
+                    timeline,
+                },
+            );
         Ok(frame)
     }
 
@@ -1526,16 +1584,22 @@ impl StatsApi {
     }
 
     fn elapsed_pace_dir(&self) -> std::path::PathBuf {
-        self.store.app_data_root().join("stats").join("elapsed-pace.local")
+        self.store
+            .app_data_root()
+            .join("stats")
+            .join("elapsed-pace.local")
     }
 
     /// 仅保存本次会话的时钟区间，字数仍从既有事实记录读取。
     pub(crate) fn checkpoint_elapsed_pace(&self, launched_at_ms: i64, now_ms: i64) -> Result<()> {
-        self.sample_and_checkpoint_elapsed_pace(launched_at_ms, now_ms).map(|_| ())
+        self.sample_and_checkpoint_elapsed_pace(launched_at_ms, now_ms)
+            .map(|_| ())
     }
 
     pub(crate) fn sample_and_checkpoint_elapsed_pace(
-        &self, launched_at_ms: i64, now_ms: i64,
+        &self,
+        launched_at_ms: i64,
+        now_ms: i64,
     ) -> Result<WritingSessionPaceDto> {
         let (first, chars) = self.session_pace_sample(launched_at_ms, now_ms)?;
         let Some(first_ms) = first else {
@@ -1551,7 +1615,8 @@ impl StatsApi {
     }
 
     fn elapsed_pace_days(
-        &self, events: &[WritingInputEvent],
+        &self,
+        events: &[WritingInputEvent],
     ) -> Result<std::collections::BTreeMap<String, (u64, u64)>> {
         let Some(device_id) = self.store.load_origin_device_id() else {
             return Ok(Default::default());
@@ -1583,13 +1648,20 @@ impl StatsApi {
             while cursor < end {
                 let day = chrono::DateTime::from_timestamp_millis(cursor)
                     .ok_or_else(|| crate::Error::Other("invalid elapsed pace timestamp".into()))?
-                    .with_timezone(&chrono::Local).format("%Y-%m-%d").to_string();
-                let next = super::session::next_local_midnight_ms(cursor)?.unwrap_or(end).min(end);
+                    .with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d")
+                    .to_string();
+                let next = super::session::next_local_midnight_ms(cursor)?
+                    .unwrap_or(end)
+                    .min(end);
                 days.entry(day).or_default().1 += next.abs_diff(cursor);
                 cursor = next;
             }
         }
-        for event in events.iter().filter(|event| counts_for_pace(event, &device_id)) {
+        for event in events
+            .iter()
+            .filter(|event| counts_for_pace(event, &device_id))
+        {
             let time = event.timestamp_ms;
             let index = union.partition_point(|&(start, _)| start <= time);
             if index > 0 && time <= union[index - 1].1 {
@@ -1621,10 +1693,15 @@ impl StatsApi {
             return Ok((None, 0));
         }
         let events = self.load_global_events_in_window(launched_at_ms, now_ms, Some(&device_id))?;
-        Ok(events.iter().filter(|event| counts_for_pace(event, &device_id))
+        Ok(events
+            .iter()
+            .filter(|event| counts_for_pace(event, &device_id))
             .fold((None, 0u64), |(first_ms, chars), event| {
                 let first_ms = first_ms.unwrap_or(event.timestamp_ms);
-                (Some(first_ms.min(event.timestamp_ms)), chars + u64::from(event.inserted_chars))
+                (
+                    Some(first_ms.min(event.timestamp_ms)),
+                    chars + u64::from(event.inserted_chars),
+                )
             }))
     }
 
@@ -1904,9 +1981,19 @@ mod replay_disk_view_tests {
     #[test]
     fn manual_seek_detects_a_checkpoint_replaced_without_an_event_write() {
         let root = tempfile::tempdir().unwrap();
-        let make_checkpoint = |text: &str| ProofCheckpoint::new(
-            "chapter", "desk", 0, "session", 1, text, &content_hash_of_text(text), "", "base",
-        );
+        let make_checkpoint = |text: &str| {
+            ProofCheckpoint::new(
+                "chapter",
+                "desk",
+                0,
+                "session",
+                1,
+                text,
+                &content_hash_of_text(text),
+                "",
+                "base",
+            )
+        };
         append_checkpoint(root.path(), &make_checkpoint("start")).unwrap();
         let stats = StatsApi::new(root.path());
         let request = ProofReplayRequest {
@@ -1920,14 +2007,25 @@ mod replay_disk_view_tests {
             crate::writing_stats::checkpoint::checkpoint_path(root.path(), "desk", "chapter");
         std::fs::remove_file(checkpoint_path).unwrap();
         append_checkpoint(root.path(), &make_checkpoint("new checkpoint")).unwrap();
-        assert_eq!(stats.replay_chapter_proof(&request).unwrap().text, "new checkpoint");
+        assert_eq!(
+            stats.replay_chapter_proof(&request).unwrap().text,
+            "new checkpoint"
+        );
     }
 
     #[test]
     fn automatic_replay_reuses_a_recent_view_but_rechecks_after_expiry() {
         let root = tempfile::tempdir().unwrap();
         let checkpoint = ProofCheckpoint::new(
-            "chapter", "desk", 0, "session", 1, "start", &content_hash_of_text("start"), "", "base",
+            "chapter",
+            "desk",
+            0,
+            "session",
+            1,
+            "start",
+            &content_hash_of_text("start"),
+            "",
+            "base",
         );
         append_checkpoint(root.path(), &checkpoint).unwrap();
         let stats = StatsApi::new(root.path());
@@ -1941,14 +2039,36 @@ mod replay_disk_view_tests {
         let key = ("chapter".to_owned(), "desk".to_owned());
         let checked_at = || stats.replay_cache.lock().unwrap()[&key].checked_at;
         let first = checked_at();
-        assert_eq!(stats.replay_chapter_proof_frame(&request, true).unwrap().text, "start");
-        assert_eq!(checked_at(), first, "automatic stepping must not renew the disk check");
+        assert_eq!(
+            stats
+                .replay_chapter_proof_frame(&request, true)
+                .unwrap()
+                .text,
+            "start"
+        );
+        assert_eq!(
+            checked_at(),
+            first,
+            "automatic stepping must not renew the disk check"
+        );
         let expired = first - CHAPTER_REPLAY_RECHECK_INTERVAL;
-        stats.replay_cache.lock().unwrap().get_mut(&key).unwrap().checked_at = expired;
+        stats
+            .replay_cache
+            .lock()
+            .unwrap()
+            .get_mut(&key)
+            .unwrap()
+            .checked_at = expired;
         stats.replay_chapter_proof_frame(&request, true).unwrap();
         assert!(checked_at() > expired);
         let recent = std::time::Instant::now() - std::time::Duration::from_millis(100);
-        stats.replay_cache.lock().unwrap().get_mut(&key).unwrap().checked_at = recent;
+        stats
+            .replay_cache
+            .lock()
+            .unwrap()
+            .get_mut(&key)
+            .unwrap()
+            .checked_at = recent;
         stats.replay_chapter_proof(&request).unwrap();
         assert!(checked_at() > recent, "manual seeking always checks disk");
     }

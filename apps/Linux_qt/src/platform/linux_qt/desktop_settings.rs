@@ -354,7 +354,10 @@ mod tests {
             let saved = serde_json::to_string(&layout).unwrap();
             let reloaded: DesktopSettings = serde_json::from_str(&saved).unwrap();
             let page = &reloaded.page_collapsed["writing"];
-            assert!(page.right, "unmodified writing tools stay folded after reload");
+            assert!(
+                page.right,
+                "unmodified writing tools stay folded after reload"
+            );
             assert_eq!(page.left, part == "left");
             assert_eq!(page.top_bar, part == "topBar");
         }

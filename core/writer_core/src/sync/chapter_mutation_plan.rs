@@ -24,7 +24,9 @@ pub(crate) fn chapter_meta_fields_hash(
         fields.order,
         &fields.note,
     );
-    Ok(crate::sync::hash::content_md5(&serde_json::to_vec(&fields)?))
+    Ok(crate::sync::hash::content_md5(&serde_json::to_vec(
+        &fields,
+    )?))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

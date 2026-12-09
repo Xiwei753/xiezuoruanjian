@@ -421,11 +421,7 @@ fn last_qml_load_error() -> String {
         .unwrap_or_default()
 }
 
-extern "C" fn qt_message_handler(
-    msg_type: QtMsgType,
-    context: &QMessageLogContext,
-    msg: &QString,
-) {
+extern "C" fn qt_message_handler(msg_type: QtMsgType, context: &QMessageLogContext, msg: &QString) {
     let message = format!("{}", msg);
     // Issue #1073：运行期 QML 错误没有经过诊断入口。常驻 handler 保留
     // Qt 原始 severity、QML 文件/行/函数与 category；启动专用判断只在
@@ -475,7 +471,11 @@ extern "C" fn qt_message_handler(
     } else {
         eprintln!("[Qt DEBUG] {message}");
         debug_log_static("app", "qml_debug", &detail);
-        record_qt_event(writer_diagnostics::DiagnosticLevel::Debug, "qml_debug", &detail);
+        record_qt_event(
+            writer_diagnostics::DiagnosticLevel::Debug,
+            "qml_debug",
+            &detail,
+        );
     }
 }
 

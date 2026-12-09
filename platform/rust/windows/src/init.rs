@@ -30,6 +30,7 @@ fn windows_locale() -> String {
     use windows::Win32::Globalization::GetUserDefaultLocaleName;
 
     let mut buf = [0u16; 85];
+    // SAFETY: the binding passes the length of this writable UTF-16 buffer.
     let len = unsafe { GetUserDefaultLocaleName(&mut buf) };
     if len > 0 {
         let locale = String::from_utf16_lossy(&buf[..(len - 1) as usize]);

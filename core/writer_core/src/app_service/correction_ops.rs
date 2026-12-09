@@ -248,14 +248,22 @@ impl super::WriterAppService {
         )
     }
 
-    pub fn list_correction_ignores(&self, project_id: String) -> Result<crate::api::CorrectionExactIgnoresDto, WriterError> {
+    pub fn list_correction_ignores(
+        &self,
+        project_id: String,
+    ) -> Result<crate::api::CorrectionExactIgnoresDto, WriterError> {
         self.api.list_correction_ignores(project_id)
     }
 
     pub fn remove_correction_ignore(
-        &self, project_id: String, scope: CorrectionIgnoreScopeDto, rule_id: String, original: String,
+        &self,
+        project_id: String,
+        scope: CorrectionIgnoreScopeDto,
+        rule_id: String,
+        original: String,
     ) -> Result<bool, WriterError> {
-        self.api.remove_correction_ignore(project_id, scope, rule_id, original)
+        self.api
+            .remove_correction_ignore(project_id, scope, rule_id, original)
     }
 
     pub fn add_correction_dictionary_entry(

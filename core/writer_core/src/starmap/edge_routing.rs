@@ -67,7 +67,10 @@ pub struct Route {
 
 impl Point {
     fn normal(self) -> Self {
-        Self { x: -self.y, y: self.x }
+        Self {
+            x: -self.y,
+            y: self.x,
+        }
     }
 
     fn length(self) -> f64 {
@@ -93,7 +96,10 @@ impl Add for Point {
     type Output = Self;
 
     fn add(self, other: Self) -> Self {
-        Self { x: self.x + other.x, y: self.y + other.y }
+        Self {
+            x: self.x + other.x,
+            y: self.y + other.y,
+        }
     }
 }
 
@@ -101,7 +107,10 @@ impl Sub for Point {
     type Output = Self;
 
     fn sub(self, other: Self) -> Self {
-        Self { x: self.x - other.x, y: self.y - other.y }
+        Self {
+            x: self.x - other.x,
+            y: self.y - other.y,
+        }
     }
 }
 
@@ -109,15 +118,25 @@ impl Mul<f64> for Point {
     type Output = Self;
 
     fn mul(self, scale: f64) -> Self {
-        Self { x: self.x * scale, y: self.y * scale }
+        Self {
+            x: self.x * scale,
+            y: self.y * scale,
+        }
     }
 }
 
 impl Anchor {
     fn valid(&self) -> bool {
-        [self.center.x, self.center.y, self.half_width, self.half_height]
-            .into_iter().all(f64::is_finite)
-            && self.half_width > 0.0 && self.half_height > 0.0
+        [
+            self.center.x,
+            self.center.y,
+            self.half_width,
+            self.half_height,
+        ]
+        .into_iter()
+        .all(f64::is_finite)
+            && self.half_width > 0.0
+            && self.half_height > 0.0
     }
 
     /// Ray intersection; platform sends equal half-extents for a circle.
@@ -141,13 +160,21 @@ struct Bounds {
 
 impl Bounds {
     fn around(center: Point, half_width: f64, half_height: f64) -> Self {
-        let extents = Point { x: half_width, y: half_height };
-        Self { min: center - extents, max: center + extents }
+        let extents = Point {
+            x: half_width,
+            y: half_height,
+        };
+        Self {
+            min: center - extents,
+            max: center + extents,
+        }
     }
 
     fn overlaps(self, other: Self) -> bool {
-        self.min.x < other.max.x && self.max.x > other.min.x
-            && self.min.y < other.max.y && self.max.y > other.min.y
+        self.min.x < other.max.x
+            && self.max.x > other.min.x
+            && self.min.y < other.max.y
+            && self.max.y > other.min.y
     }
 
     fn inside(self, p: Point) -> bool {
@@ -157,9 +184,15 @@ impl Bounds {
     fn corners(self) -> [Point; 4] {
         [
             self.min,
-            Point { x: self.max.x, y: self.min.y },
+            Point {
+                x: self.max.x,
+                y: self.min.y,
+            },
             self.max,
-            Point { x: self.min.x, y: self.max.y },
+            Point {
+                x: self.min.x,
+                y: self.max.y,
+            },
         ]
     }
 
@@ -210,7 +243,10 @@ impl PartialOrd for Frontier {
 
 impl Ord for Frontier {
     fn cmp(&self, other: &Self) -> Ordering {
-        other.estimate.total_cmp(&self.estimate).then_with(|| other.vertex.cmp(&self.vertex))
+        other
+            .estimate
+            .total_cmp(&self.estimate)
+            .then_with(|| other.vertex.cmp(&self.vertex))
     }
 }
 
@@ -229,8 +265,11 @@ fn detour(a: Point, b: Point, obstacles: &[Bounds], result: &mut Vec<Point>) {
     }
     let mut active: Vec<_> = obstacles.iter().map(|o| o.cuts(a, b)).collect();
     loop {
-        let relevant: Vec<_> = obstacles.iter().zip(&active)
-            .filter_map(|(o, selected)| selected.then_some(*o)).collect();
+        let relevant: Vec<_> = obstacles
+            .iter()
+            .zip(&active)
+            .filter_map(|(o, selected)| selected.then_some(*o))
+            .collect();
         let Some(path) = shortest_visible(a, b, &relevant) else {
             // Overlapping cards can enclose a port. Preserve the relationship
             // instead of replacing it with an absent label or an invisible edge.
@@ -257,14 +296,21 @@ fn detour(a: Point, b: Point, obstacles: &[Bounds], result: &mut Vec<Point>) {
 
 fn shortest_visible(a: Point, b: Point, obstacles: &[Bounds]) -> Option<Vec<Point>> {
     let mut vertices = vec![a, b];
-    vertices.extend(obstacles.iter().flat_map(|o| o.corners())
-        .filter(|&p| !obstacles.iter().any(|o| o.inside(p))));
+    vertices.extend(
+        obstacles
+            .iter()
+            .flat_map(|o| o.corners())
+            .filter(|&p| !obstacles.iter().any(|o| o.inside(p))),
+    );
     let mut distances = vec![f64::INFINITY; vertices.len()];
     let mut parent = vec![0; vertices.len()];
     let mut visited = vec![false; vertices.len()];
     let mut queue = BinaryHeap::new();
     distances[0] = 0.0;
-    queue.push(Frontier { vertex: 0, estimate: (b - a).length() });
+    queue.push(Frontier {
+        vertex: 0,
+        estimate: (b - a).length(),
+    });
     while let Some(Frontier { vertex, .. }) = queue.pop() {
         if visited[vertex] {
             continue;
@@ -289,7 +335,10 @@ fn shortest_visible(a: Point, b: Point, obstacles: &[Bounds]) -> Option<Vec<Poin
             if length < distances[next_vertex] && visible(current, next, obstacles) {
                 distances[next_vertex] = length;
                 parent[next_vertex] = vertex;
-                queue.push(Frontier { vertex: next_vertex, estimate: length + (b - next).length() });
+                queue.push(Frontier {
+                    vertex: next_vertex,
+                    estimate: length + (b - next).length(),
+                });
             }
         }
     }
@@ -297,7 +346,9 @@ fn shortest_visible(a: Point, b: Point, obstacles: &[Bounds]) -> Option<Vec<Poin
 }
 
 fn route_waypoints(waypoints: &[Point], obstacles: &[Bounds]) -> Vec<Point> {
-    let Some((&start, rest)) = waypoints.split_first() else { return Vec::new() };
+    let Some((&start, rest)) = waypoints.split_first() else {
+        return Vec::new();
+    };
     let mut result = vec![start];
     let mut previous = start;
     for (i, &next) in rest.iter().enumerate() {
@@ -316,8 +367,14 @@ fn route_waypoints(waypoints: &[Point], obstacles: &[Bounds]) -> Vec<Point> {
     result
 }
 
-fn endpoints(a: &Anchor, b: &Anchor, lane: f64, normalized_lane: f64,
-    a_port: PortFan, b_port: PortFan) -> Vec<Point> {
+fn endpoints(
+    a: &Anchor,
+    b: &Anchor,
+    lane: f64,
+    normalized_lane: f64,
+    a_port: PortFan,
+    b_port: PortFan,
+) -> Vec<Point> {
     let span = b.center - a.center;
     let direction = span.unit();
     let normal = direction.normal();
@@ -368,7 +425,10 @@ struct PortFan {
 
 impl Default for PortFan {
     fn default() -> Self {
-        Self { offset: 0.0, spread: 0.54 }
+        Self {
+            offset: 0.0,
+            spread: 0.54,
+        }
     }
 }
 
@@ -411,17 +471,20 @@ fn port_fans<'a>(
             let center = f64::from(index) * sector;
             // Unwrap relative to the sector center before sorting.
             for (_, angle) in &mut bucket {
-                *angle = (*angle - center + std::f64::consts::PI)
-                    .rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                *angle = (*angle - center + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
             }
             bucket.sort_by(|l, r| l.1.total_cmp(&r.1).then_with(|| l.0.cmp(r.0)));
             let width = sector / bucket.len() as f64;
             for (i, (destination, relative)) in bucket.into_iter().enumerate() {
                 let slot = -sector * 0.5 + (i as f64 + 0.5) * width;
-                fans.insert((source, destination), PortFan {
-                    offset: slot - relative,
-                    spread: width * 0.40,
-                });
+                fans.insert(
+                    (source, destination),
+                    PortFan {
+                        offset: slot - relative,
+                        spread: width * 0.40,
+                    },
+                );
             }
         }
     }
@@ -430,7 +493,10 @@ fn port_fans<'a>(
 
 fn position_at(points: &[Point], ratio: f64) -> (Point, Point) {
     let start = points.first().copied().unwrap_or_default();
-    let total: f64 = points.windows(2).map(|pair| (pair[1] - pair[0]).length()).sum();
+    let total: f64 = points
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).length())
+        .sum();
     let mut remaining = total * ratio;
     for pair in points.windows(2) {
         let span = pair[1] - pair[0];
@@ -453,8 +519,10 @@ fn place_label(
     other_labels: &mut Vec<Bounds>,
 ) -> Point {
     let (middle, _) = position_at(points, 0.5);
-    if !edge.label_width.is_finite() || !edge.label_height.is_finite()
-        || edge.label_width <= 0.0 || edge.label_height <= 0.0
+    if !edge.label_width.is_finite()
+        || !edge.label_height.is_finite()
+        || edge.label_width <= 0.0
+        || edge.label_height <= 0.0
     {
         return middle;
     }
@@ -468,7 +536,11 @@ fn place_label(
             let clearance = normal.x.abs() * hw + normal.y.abs() * hh;
             let candidate = center + normal * (level * (clearance * 2.0 + LABEL_CLEARANCE));
             let bounds = Bounds::around(candidate, hw, hh);
-            if !card_bounds.iter().chain(other_labels.iter()).any(|b| b.overlaps(bounds)) {
+            if !card_bounds
+                .iter()
+                .chain(other_labels.iter())
+                .any(|b| b.overlaps(bounds))
+            {
                 other_labels.push(bounds);
                 return candidate;
             }
@@ -501,7 +573,11 @@ fn place_inline_label(
     for ratio in [0.5, 0.42, 0.58, 0.33, 0.67, 0.24, 0.76, 0.15, 0.85] {
         let (center, _) = position_at(points, ratio);
         let bounds = Bounds::around(center, hw, hh);
-        if !card_bounds.iter().chain(other_labels.iter()).any(|b| b.overlaps(bounds)) {
+        if !card_bounds
+            .iter()
+            .chain(other_labels.iter())
+            .any(|b| b.overlaps(bounds))
+        {
             other_labels.push(bounds);
             return (center, true);
         }
@@ -512,7 +588,10 @@ fn place_inline_label(
 /// Route the full visible-edge batch. Stable visible IDs, not coordinates or
 /// document target IDs, determine which relations share a channel group.
 pub fn route(input: &RouteInput) -> Vec<Route> {
-    route_batch(input, false).into_iter().map(|(route, _)| route).collect()
+    route_batch(input, false)
+        .into_iter()
+        .map(|(route, _)| route)
+        .collect()
 }
 
 /// Keep text centers on their own polyline. The boolean identifies whether
@@ -523,8 +602,12 @@ pub fn route_with_inline_labels(input: &RouteInput) -> Vec<(Route, bool)> {
 
 #[allow(clippy::cast_precision_loss)]
 fn route_batch(input: &RouteInput, inline_labels: bool) -> Vec<(Route, bool)> {
-    let anchors: BTreeMap<_, _> = input.anchors.iter().filter(|a| a.valid())
-        .map(|a| (a.id.as_str(), a)).collect();
+    let anchors: BTreeMap<_, _> = input
+        .anchors
+        .iter()
+        .filter(|a| a.valid())
+        .map(|a| (a.id.as_str(), a))
+        .collect();
     let mut groups: BTreeMap<(&str, &str), Vec<&Edge>> = BTreeMap::new();
     for edge in &input.edges {
         let (from, to) = (edge.from.as_str(), edge.to.as_str());
@@ -534,8 +617,10 @@ fn route_batch(input: &RouteInput, inline_labels: bool) -> Vec<(Route, bool)> {
         let pair = if from <= to { (from, to) } else { (to, from) };
         groups.entry(pair).or_default().push(edge);
     }
-    let card_bounds: Vec<_> = anchors.values()
-        .map(|a| Bounds::around(a.center, a.half_width, a.half_height)).collect();
+    let card_bounds: Vec<_> = anchors
+        .values()
+        .map(|a| Bounds::around(a.center, a.half_width, a.half_height))
+        .collect();
     let fans = port_fans(&anchors, groups.keys().copied());
     let mut labels = Vec::new();
     let mut result = Vec::with_capacity(input.edges.len());
@@ -545,9 +630,16 @@ fn route_batch(input: &RouteInput, inline_labels: bool) -> Vec<(Route, bool)> {
         let b_port = fans.get(&(b_id, a_id)).copied().unwrap_or_default();
         edges.sort_by(|l, r| (l.from != a_id, &l.id).cmp(&(r.from != a_id, &r.id)));
         let half = (edges.len() - 1) as f64 * 0.5;
-        let obstacles: Vec<_> = anchors.iter().filter(|(&id, _)| id != a_id && id != b_id)
-            .map(|(_, anchor)| Bounds::around(anchor.center,
-                anchor.half_width + EDGE_CLEARANCE, anchor.half_height + EDGE_CLEARANCE))
+        let obstacles: Vec<_> = anchors
+            .iter()
+            .filter(|(&id, _)| id != a_id && id != b_id)
+            .map(|(_, anchor)| {
+                Bounds::around(
+                    anchor.center,
+                    anchor.half_width + EDGE_CLEARANCE,
+                    anchor.half_height + EDGE_CLEARANCE,
+                )
+            })
             .collect();
         for (i, edge) in edges.into_iter().enumerate() {
             let index = i as f64;
@@ -557,8 +649,14 @@ fn route_batch(input: &RouteInput, inline_labels: bool) -> Vec<(Route, bool)> {
             } else {
                 centered
             };
-            let waypoints = endpoints(a, b, level * LANE_GAP, centered / half.max(1.0),
-                a_port, b_port);
+            let waypoints = endpoints(
+                a,
+                b,
+                level * LANE_GAP,
+                centered / half.max(1.0),
+                a_port,
+                b_port,
+            );
             let mut points = route_waypoints(&waypoints, &obstacles);
             if points.len() < 2 {
                 continue;
@@ -571,7 +669,14 @@ fn route_batch(input: &RouteInput, inline_labels: bool) -> Vec<(Route, bool)> {
             } else {
                 (place_label(&points, edge, &card_bounds, &mut labels), true)
             };
-            result.push((Route { id: edge.id.clone(), points, label }, fits));
+            result.push((
+                Route {
+                    id: edge.id.clone(),
+                    points,
+                    label,
+                },
+                fits,
+            ));
         }
     }
     result

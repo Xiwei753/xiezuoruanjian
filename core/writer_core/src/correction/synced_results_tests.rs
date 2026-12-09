@@ -21,7 +21,10 @@ fn record(text: &str, context: &str) -> SyncedCorrectionRecord {
 fn record_key_is_stable_and_isolated() {
     let empty_payload = payload_digest(&[]);
     let base = record_key("p", "c", MODE_MODEL, "s", "t", "ctx", &empty_payload);
-    assert_eq!(base, record_key("p", "c", MODE_MODEL, "s", "t", "ctx", &empty_payload));
+    assert_eq!(
+        base,
+        record_key("p", "c", MODE_MODEL, "s", "t", "ctx", &empty_payload)
+    );
     assert_eq!(base.len(), 64);
     assert!(base
         .bytes()
@@ -99,14 +102,18 @@ fn load_keeps_valid_records_and_reports_bad_files() {
     assert_eq!(loaded.records.len(), 1);
     assert_eq!(loaded.records[0].text_sha256, "t3");
     // 身份不匹配仍是正常缓存失效，静默跳过，不算损坏。
-    assert!(load_records(root, "project-a", "chapter-1", MODE_RULES, "stable-a")
-        .unwrap()
-        .records
-        .is_empty());
-    assert!(load_records(root, "project-a", "chapter-1", MODE_MODEL, "stable-b")
-        .unwrap()
-        .records
-        .is_empty());
+    assert!(
+        load_records(root, "project-a", "chapter-1", MODE_RULES, "stable-a")
+            .unwrap()
+            .records
+            .is_empty()
+    );
+    assert!(
+        load_records(root, "project-a", "chapter-1", MODE_MODEL, "stable-b")
+            .unwrap()
+            .records
+            .is_empty()
+    );
     // 非法章节 id 不产生目录，按“没有可用记录”返回空；目录整体不可读仍是 Err。
     let invalid = load_records(root, "project-a", "", MODE_MODEL, "stable-a").unwrap();
     assert!(invalid.records.is_empty() && invalid.failures.is_empty());

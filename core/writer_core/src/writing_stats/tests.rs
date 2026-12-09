@@ -1075,7 +1075,12 @@ fn test_session_pace_reuses_verified_local_events_and_includes_breaks() {
         .unwrap()
         .timestamp_millis();
     let first_at = launched_at + 30_000;
-    assert_eq!(api.get_session_pace_at(launched_at, first_at).unwrap().chars_per_hour, None);
+    assert_eq!(
+        api.get_session_pace_at(launched_at, first_at)
+            .unwrap()
+            .chars_per_hour,
+        None
+    );
     let device_id = api.store().resolve_origin_device_id().unwrap();
     let local_event = |timestamp, count| {
         let mut event = speed_test_event(timestamp, count);
@@ -1095,7 +1100,15 @@ fn test_session_pace_reuses_verified_local_events_and_includes_breaks() {
     second.project_id = "another-book".into();
     assert_eq!(
         api.store()
-            .record_events(vec![old, first.clone(), first, paste, ai, unverified, second])
+            .record_events(vec![
+                old,
+                first.clone(),
+                first,
+                paste,
+                ai,
+                unverified,
+                second
+            ])
             .unwrap(),
         6
     );
@@ -1124,7 +1137,8 @@ fn test_session_pace_reuses_verified_local_events_and_includes_breaks() {
     starmap.occurred_at_ms = first_at + 30_000;
     starmap.inserted_chars = 10;
     starmap.text_input_kind = Some(ContributionTextInputKind::Typed);
-    api.record_contribution_events(vec![starmap.clone()]).unwrap();
+    api.record_contribution_events(vec![starmap.clone()])
+        .unwrap();
     api.record_contribution_events(vec![starmap]).unwrap();
 
     // 同步来的其他设备历史暂时不可读，不应阻塞本机底栏的时速。
@@ -1156,18 +1170,26 @@ fn test_elapsed_explorer_uses_persisted_session_clock_and_existing_input() {
         event.device_id = device.clone();
         event
     };
-    api.store().record_events(vec![
-        input(launched - 1, 90), input(first, 40), input(first + 2_000, 60),
-        input(now - 3_500_000, 100),
-    ]).unwrap();
+    api.store()
+        .record_events(vec![
+            input(launched - 1, 90),
+            input(first, 40),
+            input(first + 2_000, 60),
+            input(now - 3_500_000, 100),
+        ])
+        .unwrap();
     let old = api.get_explorer_snapshot("lifetime", None, None).unwrap();
     assert_eq!(old.lifetime.average_chars_per_hour, None);
     assert_eq!(old.lifetime.measured_writing_seconds, 0);
 
-    api.checkpoint_elapsed_pace(launched, first + 60_000).unwrap();
-    api.checkpoint_elapsed_pace(launched, first + 3_600_000).unwrap();
+    api.checkpoint_elapsed_pace(launched, first + 60_000)
+        .unwrap();
+    api.checkpoint_elapsed_pace(launched, first + 3_600_000)
+        .unwrap();
     let reopened = StatsApi::new(dir.path());
-    let (snapshot, _) = reopened.get_explorer_snapshot_with_history("lifetime", None, None, true).unwrap();
+    let (snapshot, _) = reopened
+        .get_explorer_snapshot_with_history("lifetime", None, None, true)
+        .unwrap();
     assert_eq!(snapshot.lifetime.total_human_typed_chars, 290);
     assert_eq!(snapshot.lifetime.timed_human_typed_chars, 100);
     assert_eq!(snapshot.lifetime.measured_writing_seconds, 3600);
@@ -1177,12 +1199,21 @@ fn test_elapsed_explorer_uses_persisted_session_clock_and_existing_input() {
     assert_eq!(snapshot.period_cards[0].average_chars_per_hour, Some(100.0));
 
     let second_launch = now - 3_600_000;
-    reopened.checkpoint_elapsed_pace(second_launch, now - 3_500_000).unwrap();
-    reopened.checkpoint_elapsed_pace(second_launch, now).unwrap();
-    let (updated, _) = reopened.get_explorer_snapshot_with_history("lifetime", None, None, true).unwrap();
+    reopened
+        .checkpoint_elapsed_pace(second_launch, now - 3_500_000)
+        .unwrap();
+    reopened
+        .checkpoint_elapsed_pace(second_launch, now)
+        .unwrap();
+    let (updated, _) = reopened
+        .get_explorer_snapshot_with_history("lifetime", None, None, true)
+        .unwrap();
     assert_eq!(updated.lifetime.timed_human_typed_chars, 200);
     assert_eq!(updated.lifetime.measured_writing_seconds, 7100);
-    assert_eq!(updated.lifetime.average_chars_per_hour, Some(200.0 * 3600.0 / 7100.0));
+    assert_eq!(
+        updated.lifetime.average_chars_per_hour,
+        Some(200.0 * 3600.0 / 7100.0)
+    );
 }
 
 #[test]

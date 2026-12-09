@@ -336,7 +336,7 @@ pub(crate) fn publish_records(
             .and_then(|state| state.known_files.get(&rel_path))
             .is_some_and(|known_hash| known_hash == &content_hash);
         let mutation_needed = !confirmed
-            && latest.get(&rel_path).map_or(true, |previous| {
+            && latest.get(&rel_path).is_none_or(|previous| {
                 !previous.is_upsert() || previous.content_hash != content_hash
             });
         if mutation_needed && mutation_paths.insert(rel_path.clone()) {
