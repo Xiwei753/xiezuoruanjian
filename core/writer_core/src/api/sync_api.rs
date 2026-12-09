@@ -1,6 +1,7 @@
 use super::service::{ApiResult, WriterCoreApi};
 use super::types::*;
 use crate::sync::cancellation_token::{SyncCancellationToken, SyncProgressSink};
+use crate::sync::provider::router::SyncRoute;
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 
@@ -360,7 +361,7 @@ fn repository_identity(config: &crate::sync::SyncConfig) -> Option<String> {
 
 /// GitHub 仓库是否还值得在完整同步失败后改用 API 重试。
 ///
-/// 仅当配置指向官方 `github.com` HTTPS 仓库、且本轮尚未判定 Git 不可达时成立。
+/// 完整同步中的网络故障；跨传输重试由本轮路由选择控制。
 /// 认证/权限/证书/non-fast-forward 不会走到 `RetryableNetwork`，因此不会被重试。
 fn full_sync_has_network_failure(result: &FullSyncResultDto) -> bool {
     matches!(
@@ -390,9 +391,6 @@ fn full_sync_has_precondition_failure(result: &FullSyncResultDto) -> bool {
 fn should_retry_full_sync_via_github_api(config: &crate::sync::SyncConfig) -> bool {
     use crate::sync::provider::{router, ProviderConfig};
 
-    if router::is_git_known_unreachable() {
-        return false;
-    }
     match config.provider_config.as_ref() {
         Some(ProviderConfig::GitHttps(git)) => router::is_github_https_remote(&git.remote_url),
         #[cfg(feature = "github-api")]
@@ -920,6 +918,7 @@ impl WriterCoreApi {
                 sync_transport.as_ref(),
                 &sync_config,
                 &secrets,
+                &mut SyncRoute::default(),
             ) {
                 Ok(p) => p,
                 Err(e) => {
@@ -1086,8 +1085,9 @@ impl WriterCoreApi {
         // An explicitly empty profile stays empty, including on every retry.
         let secrets =
             run_secrets.unwrap_or_else(|| self.secrets_override_snapshot().unwrap_or_default());
+        let mut route = SyncRoute::default();
         let mut result = self.perform_full_sync_once(
-            (config.clone(), &secrets),
+            (config.clone(), &secrets, &mut route),
             force_sync,
             cancellation_token.clone(),
             progress_sink.clone(),
@@ -1095,18 +1095,17 @@ impl WriterCoreApi {
             &operation_id,
         );
         let sync_config: crate::sync::SyncConfig = config.clone().into();
-        let mut retried_via_github_api = false;
         let mut replanned_after_precondition = false;
 
         loop {
             // Issue #990：GitHub 仓库在传输中途才暴露网络不可达时，不能沿用
-            // 旧的前置条件和半途结果。标记 Git 不可达后从 Prepare 阶段重新
-            // 开始完整同步，由 router 改走 api.github.com。每轮最多一次。
+            // 旧的前置条件和半途结果。本轮切换到 API，从 Prepare 阶段重新
+            // 开始完整同步，下一轮仍从 Git 开始。
             let cancelled = cancellation_token
                 .as_ref()
                 .is_some_and(SyncCancellationToken::is_cancelled);
             let retry_via_api = cfg!(feature = "github-api")
-                && !retried_via_github_api
+                && route == SyncRoute::GitFirst
                 && !cancelled
                 && match &result {
                     Err(error) => writer_error_is_retryable_network(error),
@@ -1114,10 +1113,9 @@ impl WriterCoreApi {
                 }
                 && should_retry_full_sync_via_github_api(&sync_config);
             if retry_via_api {
-                crate::sync::provider::router::mark_git_unreachable();
-                retried_via_github_api = true;
+                route = SyncRoute::GithubApi;
                 let next = self.perform_full_sync_once(
-                    (config.clone(), &secrets),
+                    (config.clone(), &secrets, &mut route),
                     true, // 同一轮的重规划，不受上一次尝试刚写下的退避限制。
                     cancellation_token.clone(),
                     progress_sink.clone(),
@@ -1144,7 +1142,7 @@ impl WriterCoreApi {
                 );
                 replanned_after_precondition = true;
                 let next = self.perform_full_sync_once(
-                    (config.clone(), &secrets),
+                    (config.clone(), &secrets, &mut route),
                     true,
                     cancellation_token.clone(),
                     progress_sink.clone(),
@@ -1347,7 +1345,7 @@ impl WriterCoreApi {
     #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
     fn perform_full_sync_once(
         &self,
-        (config, secrets): (SyncConfigDto, &crate::sync::SyncSecrets),
+        (config, secrets, route): (SyncConfigDto, &crate::sync::SyncSecrets, &mut SyncRoute),
         force_sync: bool,
         cancellation_token: Option<SyncCancellationToken>,
         progress_sink: Option<SyncProgressSink>,
@@ -1423,6 +1421,7 @@ impl WriterCoreApi {
             sync_transport.as_ref(),
             &sync_config,
             secrets,
+            route,
         );
         let provider = match provider_result {
             Ok(provider) => provider,

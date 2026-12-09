@@ -8,8 +8,6 @@
 //! - 一次完整同步只使用一种传输；后备时重新读取远端状态并重新规划。
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
 
 #[cfg(feature = "github-api")]
 use crate::sync::provider::error::ProviderError;
@@ -20,36 +18,34 @@ use crate::sync::provider::{ProviderConfig, SyncProvider};
 use crate::sync::types::{SyncConfig, SyncSecrets};
 use crate::sync::url::sanitize_remote_url;
 
-/// Git 连接不可达的缓存窗口。网络环境变化或重连后重新探测。
-const UNREACHABLE_TTL: Duration = Duration::from_secs(10 * 60);
 const GIT_CACHE_DIR: &str = "app-meta/sync/git-cache";
 
-static GIT_UNREACHABLE_UNTIL: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
-
-fn unreachable_cache() -> &'static Mutex<Option<Instant>> {
-    GIT_UNREACHABLE_UNTIL.get_or_init(|| Mutex::new(None))
+/// Routing choice for a single sync operation. Replanning within that operation
+/// keeps its chosen transport; the next operation starts with Git again.
+#[derive(Default, PartialEq, Eq)]
+pub(crate) enum SyncRoute {
+    #[default]
+    GitFirst,
+    GithubApi,
 }
 
-pub(crate) fn is_git_known_unreachable() -> bool {
-    let Ok(guard) = unreachable_cache().lock() else {
-        return false;
-    };
-    match *guard {
-        Some(until) if Instant::now() < until => true,
-        Some(_) => false,
-        None => false,
-    }
-}
-
-pub(crate) fn mark_git_unreachable() {
-    if let Ok(mut guard) = unreachable_cache().lock() {
-        *guard = Some(Instant::now() + UNREACHABLE_TTL);
-    }
-}
-
-pub(crate) fn clear_git_unreachable() {
-    if let Ok(mut guard) = unreachable_cache().lock() {
-        *guard = None;
+impl SyncRoute {
+    #[cfg(feature = "github-api")]
+    fn probe_git(
+        &mut self,
+        probe: impl FnOnce() -> Result<(), ProviderError>,
+    ) -> Result<Option<String>, ProviderError> {
+        if *self == Self::GithubApi {
+            return Ok(None);
+        }
+        match probe() {
+            Ok(()) => Ok(None),
+            Err(ProviderError::Network { reason }) => {
+                *self = Self::GithubApi;
+                Ok(Some(reason))
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -138,14 +134,29 @@ where
         &crate::sync::provider::ProviderConfig,
     ) -> crate::error::Result<Box<dyn SyncProvider>>,
 {
+    create_provider_with_route(
+        config,
+        secrets,
+        app_data_root,
+        &mut SyncRoute::default(),
+        create_github_api,
+    )
+}
+
+pub(crate) fn create_provider_with_route<F>(
+    config: &SyncConfig,
+    secrets: &SyncSecrets,
+    app_data_root: &Path,
+    route: &mut SyncRoute,
+    create_github_api: F,
+) -> crate::error::Result<Box<dyn SyncProvider>>
+where
+    F: FnOnce(&ProviderConfig) -> crate::error::Result<Box<dyn SyncProvider>>,
+{
     match config.provider_config.as_ref() {
-        Some(ProviderConfig::GitHttps(git_config)) => create_git_or_fallback(
-            git_config,
-            secrets,
-            app_data_root,
-            config,
-            create_github_api,
-        ),
+        Some(ProviderConfig::GitHttps(git_config)) => {
+            create_git_or_fallback(git_config, secrets, app_data_root, route, create_github_api)
+        }
         #[cfg(feature = "github-api")]
         Some(ProviderConfig::GitHub(github_config)) => {
             // 旧 GitHub 配置：HTTPS 仓库优先走 Git，其余（SSH/Enterprise）保持 API。
@@ -159,7 +170,7 @@ where
                     &git_config,
                     secrets,
                     app_data_root,
-                    config,
+                    route,
                     create_github_api,
                 )
             } else {
@@ -179,7 +190,7 @@ fn create_git_or_fallback<F>(
     git_config: &GitHttpsProviderConfig,
     secrets: &SyncSecrets,
     app_data_root: &Path,
-    _config: &SyncConfig,
+    route: &mut SyncRoute,
     create_github_api: F,
 ) -> crate::error::Result<Box<dyn SyncProvider>>
 where
@@ -197,28 +208,23 @@ where
 
     #[cfg(feature = "github-api")]
     {
-        if is_git_known_unreachable() {
-            log::warn!(
-                "sync.route: provider=github_api host_class=github fallback=true phase=git_probe git_operation=probe reason_code=network_cached"
-            );
-            return fallback_to_github_api(git_config, create_github_api, None);
-        }
-        match provider.probe_for_route() {
-            Ok(()) => {
-                clear_git_unreachable();
+        match route.probe_git(|| provider.probe_for_route()) {
+            Ok(reason) if *route == SyncRoute::GithubApi => {
+                let reason_code = if reason.is_some() {
+                    "network"
+                } else {
+                    "operation_replan"
+                };
+                log::warn!(
+                    "sync.route: provider=github_api host_class=github fallback=true phase=git_probe reason_code={reason_code}"
+                );
+                fallback_to_github_api(git_config, create_github_api, reason)
+            }
+            Ok(_) => {
                 log::info!(
                     "sync.route: provider=git_https host_class=github fallback=false phase=git_probe"
                 );
                 Ok(Box::new(provider))
-            }
-            // 仅底层传输不可达（DNS/连接/超时/握手中断）允许 REST 后备。
-            // TLS 证书、CA、认证、本地缓存与 remote 配置错误必须原样上报。
-            Err(ProviderError::Network { reason }) => {
-                mark_git_unreachable();
-                log::warn!(
-                    "sync.route: provider=github_api host_class=github fallback=true phase=git_probe git_operation=probe reason_code=network"
-                );
-                fallback_to_github_api(git_config, create_github_api, Some(reason))
             }
             Err(error) => {
                 log::warn!(
@@ -232,7 +238,7 @@ where
 
     #[cfg(not(feature = "github-api"))]
     {
-        let _ = create_github_api;
+        let _ = (create_github_api, route);
         match provider.probe_for_route() {
             Ok(()) => {
                 log::info!(
@@ -294,5 +300,56 @@ where
                 None => Err(api_error),
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "github-api"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn github_fallback_stays_within_the_current_operation() {
+        let mut first_run = SyncRoute::default();
+        assert_eq!(
+            first_run
+                .probe_git(|| Err(ProviderError::Network {
+                    reason: "connection reset".into(),
+                }))
+                .unwrap()
+                .as_deref(),
+            Some("connection reset")
+        );
+        assert!(first_run == SyncRoute::GithubApi);
+        assert_eq!(
+            first_run
+                .probe_git(|| panic!("API replan must stay on API"))
+                .unwrap(),
+            None
+        );
+
+        let mut next_run = SyncRoute::default();
+        let mut probed = false;
+        assert_eq!(
+            next_run
+                .probe_git(|| {
+                    probed = true;
+                    Ok(())
+                })
+                .unwrap(),
+            None
+        );
+        assert!(probed && next_run == SyncRoute::GitFirst);
+    }
+
+    #[test]
+    fn github_authentication_error_does_not_switch_routes() {
+        let mut route = SyncRoute::default();
+        let failure = route.probe_git(|| {
+            Err(ProviderError::AuthFailed {
+                reason: "credentials rejected".into(),
+            })
+        });
+        assert!(matches!(failure, Err(ProviderError::AuthFailed { .. })));
+        assert!(route == SyncRoute::GitFirst);
     }
 }
