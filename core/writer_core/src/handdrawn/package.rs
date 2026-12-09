@@ -179,21 +179,26 @@ impl Resource {
         let mut previous_time = 0.0;
         let mut total = 0;
         for stroke in &self.strokes {
-            if stroke.points.is_empty() {
-                return Err(self.invalid("empty stroke"));
-            }
+            previous_time = self.validate_stroke(stroke, previous_time)?;
             total += stroke.points.len();
-            for &[x, y, time, radius] in &stroke.points {
-                if !self.canvas.contains_ink(x, y, radius) {
-                    return Err(self.invalid("ink goes outside the canvas"));
-                }
-                if !time.is_finite() || time < previous_time || time > MAX_TIME_MS {
-                    return Err(self.invalid("invalid or unsequenced time"));
-                }
-                previous_time = time;
-            }
         }
         Ok(total)
+    }
+
+    fn validate_stroke(&self, stroke: &Stroke, mut previous_time: f32) -> Result<f32, ThemeError> {
+        if stroke.points.is_empty() {
+            return Err(self.invalid("empty stroke"));
+        }
+        for &[x, y, time, radius] in &stroke.points {
+            if !self.canvas.contains_ink(x, y, radius) {
+                return Err(self.invalid("ink goes outside the canvas"));
+            }
+            if !time.is_finite() || time < previous_time || time > MAX_TIME_MS {
+                return Err(self.invalid("invalid or unsequenced time"));
+            }
+            previous_time = time;
+        }
+        Ok(previous_time)
     }
 
     fn duration_ms(&self) -> f32 {

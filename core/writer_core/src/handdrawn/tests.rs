@@ -208,3 +208,27 @@ fn live_motion_is_opt_in_persistent_and_independent_of_preview() {
     assert_eq!(reopened.frame("icon.search", Some(0.0), false), Some(still));
     assert!(!ThemeStore::open(&root).unwrap().state().animations_enabled);
 }
+
+#[test]
+fn rejects_time_reversal_across_strokes_without_replacing_the_theme() {
+    let (temp, mut store) = import_fixture();
+    let path = temp.path().join("backwards.sjart");
+    let mut invalid = sample_value();
+    let search = invalid["resources"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|resource| resource["id"] == "icon.search")
+        .unwrap();
+    search["strokes"][2]["points"][0][2] = json!(0);
+    let previous = store.state();
+    fs::write(&path, invalid.to_string()).unwrap();
+    assert!(matches!(
+        store.import(&path),
+        Err(ThemeError::Resource {
+            reason: "invalid or unsequenced time",
+            ..
+        })
+    ));
+    assert_eq!(store.state(), previous);
+}
