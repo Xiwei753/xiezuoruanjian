@@ -25,6 +25,7 @@ export struct WideChapterTree {
   @Param onCreateVolume: () => void = () => {}
   @Param onCreateChapter: (volumeId: string) => void = () => {}
   @Param onDeleteVolume: (volumeId: string) => void = () => {}
+  @Param onChapterLinks: (chapterId: string, title: string) => void = () => {}
   @Param onDeleteChapter: (chapterId: string) => void = () => {}
   @Param onRetry: () => void = () => {}
 
@@ -201,6 +202,10 @@ export struct WideChapterTree {
       .borderRadius(DesignTokens.radiusPill)
       .backgroundColor(Color.Transparent)
       .bindMenu([
+        {
+          value: '超链接…',
+          action: (): void => { this.onChapterLinks(chapter.id, chapter.title) }
+        },
         {
           value: '删除章节',
           action: (): void => {

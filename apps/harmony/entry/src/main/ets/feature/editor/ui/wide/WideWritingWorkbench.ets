@@ -66,6 +66,7 @@ export struct WideWritingWorkbench {
   @Param onCreateVolume: () => void = () => {}
   @Param onCreateChapter: (volumeId: string) => void = () => {}
   @Param onDeleteVolume: (volumeId: string) => void = () => {}
+  @Param onChapterLinks: (chapterId: string, title: string) => void = () => {}
   @Param onDeleteChapter: (chapterId: string) => void = () => {}
   @Param onRetryTree: () => void = () => {}
 
@@ -131,6 +132,9 @@ export struct WideWritingWorkbench {
       },
       onDeleteVolume: (volumeId: string): void => {
         this.onDeleteVolume(volumeId)
+      },
+      onChapterLinks: (chapterId: string, title: string): void => {
+        this.onChapterLinks(chapterId, title)
       },
       onDeleteChapter: (chapterId: string): void => {
         this.onDeleteChapter(chapterId)

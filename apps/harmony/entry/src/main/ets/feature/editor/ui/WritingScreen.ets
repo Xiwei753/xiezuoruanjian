@@ -1,3 +1,4 @@
+import { openChapterLinksDialog } from '../annotation/ChapterLinksDialog'
 import { Routes, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode, WIDE_LEFT_PANE_WIDTH_VP, WIDE_RIGHT_CONTENT_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
@@ -1544,6 +1545,10 @@ export struct WritingScreen {
         onCreateVolume: (): void => { this.createVolume() },
         onCreateChapter: (volumeId: string): void => { this.createChapter(volumeId) },
         onDeleteVolume: (volumeId: string): void => { this.deleteVolume(volumeId) },
+        onChapterLinks: (chapterId: string, title: string): void => {
+          openChapterLinksDialog(this.getUIContext(), this.projectId, chapterId, title,
+            (param: StarMapRouteParams): void => { this.navPathStack.pushPath({ name: Routes.StarMap, param }) })
+        },
         onDeleteChapter: (chapterId: string): void => { this.deleteChapter(chapterId) },
         onRetryTree: (): void => {
           void this.ensureWorkbenchProjectTree()

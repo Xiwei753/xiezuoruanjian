@@ -1,4 +1,5 @@
-import { Routes, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
+import { openChapterLinksDialog } from '../../editor/annotation/ChapterLinksDialog'
+import { Routes, WorkspaceRouteParams, WritingRouteParams, StarMapRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import emitter from '@ohos.events.emitter'
@@ -59,6 +60,7 @@ export struct WorkspaceScreen {
   @Local adaptiveState: AdaptiveState = getAdaptiveState()
   // Issue #768 评论5835171266 第3项：API23+ 时用 HdsNavDestination 替代 NavDestination，
   // 获得 HDS 沉浸光感材质效果。
+  @Local chapterMenuTitle: string = ''
   @Local useHdsNav: boolean = false
   // Issue #784 评论5857397503 第4点：API < 23 时通过 ScreenPolicy 加载 HeaderTrailing 动作，
   // 传入 NavDestination .menus() 渲染右上角操作项。
@@ -647,6 +649,7 @@ export struct WorkspaceScreen {
         .margin({ left: 8 })
         .onClick(() => {
           this.viewModel.currentMenuChapterId = chapterState.chapterId
+          this.chapterMenuTitle = chapterState.chapterTitle
         })
         .bindMenu(this.ChapterMoreMenu)
     }
@@ -672,6 +675,12 @@ export struct WorkspaceScreen {
   @Builder
   ChapterMoreMenu() {
     Menu() {
+      MenuItem({ content: '超链接…' }).onClick(() => {
+        const chapterId = this.viewModel.currentMenuChapterId
+        if (!chapterId) return
+        openChapterLinksDialog(this.getUIContext(), this.viewModel.projectId, chapterId, this.chapterMenuTitle,
+          (param: StarMapRouteParams): void => { this.navPathStack.pushPath({ name: Routes.StarMap, param }) })
+      })
       ForEach(this.viewModel.getContextActions(ActionTarget.Chapter), (slot: ActionSlot) => {
         MenuItem({ content: this.getActionLabel(slot.role) })
           .onClick(() => this.handleChapterContextAction(slot))
