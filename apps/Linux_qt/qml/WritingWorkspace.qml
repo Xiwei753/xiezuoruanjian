@@ -448,6 +448,27 @@ Rectangle {
         }
     }
 
+    ChapterLinksDialog {
+        id: chapterLinksDialog
+        dt: root.dt
+        annotationBackendRef: root.annotationBackendRef
+        searchBackendRef: root.searchBackendRef
+        onLinkRecordsChanged: editorController.refreshChapterAnnotations()
+        onTargetRequested: function(target) {
+            root.flushActiveEditorBeforeSync(function(ok) {
+                chapterLinksDialog.navigating = false
+                if (!chapterLinksDialog.visible) return
+                if (!ok) {
+                    chapterLinksDialog.errorText = root.preSyncFlushFailureReason
+                        || qsTr("当前章节尚未保存")
+                    return
+                }
+                chapterLinksDialog.close()
+                root.annotationTargetRequested(target)
+            })
+        }
+    }
+
     Dialog {
         id: emptySaveDialog
         modal: true
@@ -1098,6 +1119,9 @@ Rectangle {
                 // 右键菜单可以在不切换编辑器章节的情况下回放目标章。
                 onChapterReplayRequested: function(chapterId) {
                     proofReplayDialog.openForChapter(chapterId)
+                }
+                onChapterLinksRequested: function(pId, cId, title) {
+                    chapterLinksDialog.openForChapter(pId, cId, title)
                 }
                 onRenameItemRequested: function(itemData) {
                     root.renameItemRequested(itemData)

@@ -609,6 +609,7 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/GlobalTopActions.qml");
     println!("cargo:rerun-if-changed=qml/GlobalSearchOverlay.qml");
     println!("cargo:rerun-if-changed=qml/EditorContextMenu.qml");
+    println!("cargo:rerun-if-changed=qml/ChapterLinksDialog.qml");
     println!("cargo:rerun-if-changed=qml/TagsPanel.qml");
     println!("cargo:rerun-if-changed=qml/AnnotationLinkPicker.qml");
     println!("cargo:rerun-if-changed=qml/StarMapToolRail.qml");

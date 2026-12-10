@@ -19,7 +19,7 @@
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
 
-[写作目录](WritingChapterNavigation.qml) 调整卷或卷内章节顺序失败时保留原顺序，由窗口用本地化错误键提示原因。卷的右键菜单首项新建章节，章节菜单首项回放，菜单不为不适用的操作留空行。
+[写作目录](WritingChapterNavigation.qml) 调整卷或卷内章节顺序失败时保留原顺序，由窗口用本地化错误键提示原因。卷的右键菜单首项新建章节，章节菜单首项回放，也可从「超链接」添加、打开或移除该章链接。可同时选中星图和节点，不改写正文；菜单不为不适用的操作留空行。
 
 [链接选择器](AnnotationLinkPicker.qml) 对仅有 nodeId 的搜索命中保存「所属图 + 节点实例 ID」，打开时直接定位该画布实例；明确提供 assetId 的命中仍可指向共享素材。链接整张星图时保留目标图自身的作品归属，独立图保持全局。
 
