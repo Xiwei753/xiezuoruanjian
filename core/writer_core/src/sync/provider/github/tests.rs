@@ -568,3 +568,46 @@ fn unchanged_ref_can_pin_the_round_without_a_second_head_request() {
     assert_eq!(provider.remote_revision().unwrap(), Some(original));
     assert_eq!(transport.requests.lock().unwrap().len(), 3);
 }
+
+#[test]
+fn complete_tree_is_reused_only_for_the_same_workspace_and_head() {
+    let storage = tempfile::tempdir().unwrap();
+    let separate = tempfile::tempdir().unwrap();
+    let original = "a".repeat(40);
+    let changed = "b".repeat(40);
+    let tree = |file: &str| {
+        response(
+            200,
+            json!({"truncated": false, "tree": [
+                {"type": "blob", "path": file, "sha": "e".repeat(40)}
+            ]}),
+        )
+    };
+    let round = |root: &Path, head: &str, reply| {
+        let mut replies = vec![
+            response(200, json!({"hash_algorithm":"sha1"})),
+            response(200, json!({"object":{"sha":head}})),
+        ];
+        replies.extend(reply);
+        let (provider, _) = fixture(API, replies);
+        let provider = provider.with_manifest_cache(root);
+        assert_eq!(provider.remote_revision().unwrap().as_deref(), Some(head));
+        provider
+    };
+    let first = round(storage.path(), &original, Some(tree("projects/p/a")));
+    assert_eq!(first.list("projects/p").unwrap()[0].path, "a");
+    assert_eq!(first.network_metrics().request_count, 3);
+    drop(first);
+
+    let reused = round(storage.path(), &original, None);
+    assert_eq!(reused.list("projects/p").unwrap()[0].path, "a");
+    assert_eq!(reused.network_metrics().request_count, 2);
+
+    let new_head = round(storage.path(), &changed, Some(tree("projects/p/b")));
+    assert_eq!(new_head.list("projects/p").unwrap()[0].path, "b");
+    assert_eq!(new_head.network_metrics().request_count, 3);
+
+    let other = round(separate.path(), &changed, Some(tree("projects/p/c")));
+    assert_eq!(other.list("projects/p").unwrap()[0].path, "c");
+    assert_eq!(other.network_metrics().request_count, 3);
+}
