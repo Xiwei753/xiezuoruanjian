@@ -178,6 +178,20 @@ fn record_sync_phase_failure(
 }
 
 /// 把冻结的远端对象索引写成临时 v2 存储，供发布阶段读取。
+/// Sync checkpoints, manifests and conflict receipts may be persisted without
+/// changing any content presented to an editor.
+fn sync_changes_workspace_content(path: &std::path::Path) -> bool {
+    let relative = if let Ok(project_path) = path.strip_prefix("projects") {
+        let mut components = project_path.components();
+        let _ = components.next(); // Project id; classify relative to its root.
+        components.as_path()
+    } else {
+        path
+    };
+    !relative.as_os_str().is_empty()
+        && crate::storage::workspace_paths::is_workspace_history_path(relative)
+}
+
 fn sync_target_digest(target: &str) -> String {
     format!("{:x}", Sha256::digest(target.as_bytes()))
 }
@@ -2648,7 +2662,9 @@ impl WriterCoreApi {
             None
         };
         let deletions_confirmed = publish_succeeded && publish_ack_unsettled == 0;
-        let local_content_changed = !all_committed_paths.is_empty();
+        let local_content_changed = all_committed_paths
+            .iter()
+            .any(|path| sync_changes_workspace_content(path));
         let result = {
             let core = self.core_write();
             core.finalize_full_sync(

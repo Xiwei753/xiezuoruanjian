@@ -340,7 +340,11 @@ fn proof_device_aliases_sync_independently_and_publish_reset() {
         types::{AppDataGroup, PlannedTargetKind, SyncPolicy, SyncTarget},
     };
 
-    fn sync(api: &WriterCoreApi, root: &std::path::Path, provider: &MemoryProvider) {
+    fn sync(
+        api: &WriterCoreApi,
+        root: &std::path::Path,
+        provider: &MemoryProvider,
+    ) -> super::RoundOutcome {
         let mut plan = FullSyncPlan {
             sync_policy: SyncPolicy {
                 enabled: true,
@@ -375,6 +379,7 @@ fn proof_device_aliases_sync_independently_and_publish_reset() {
             )
             .unwrap();
         assert!(result.publish_succeeded);
+        result
     }
 
     fn aliases(api: &WriterCoreApi) -> serde_json::Value {
@@ -389,9 +394,30 @@ fn proof_device_aliases_sync_independently_and_publish_reset() {
 
     api_a.set_proof_device_alias("device-a", "书桌").unwrap();
     api_b.set_proof_device_alias("device-b", "手机").unwrap();
-    sync(&api_a, a.path(), &remote);
+    let published = sync(&api_a, a.path(), &remote);
+    assert!(published.published_revision.is_some());
+    assert!(published.result.total_uploaded > 0);
+    assert!(!api_a.sync_has_pending_mutations());
+
+    // Same device, same workspace, and nobody has touched the remote.
+    let before_repeat = remote.list("").unwrap();
+    let saved = a.path().join("settings/proof-device-aliases/device-device-a.json");
+    let saved_stamp = std::fs::metadata(&saved).unwrap().modified().unwrap();
+    let saved_bytes = std::fs::read(&saved).unwrap();
+    let repeat = sync(&api_a, a.path(), &remote);
+    assert_eq!(repeat.result.total_downloaded, 0);
+    assert_eq!(repeat.result.total_uploaded, 0);
+    assert_eq!(repeat.result.total_conflicts, 0);
+    assert!(!repeat.result.local_content_changed);
+    assert!(repeat.published_revision.is_none());
+    assert_eq!(remote.list("").unwrap(), before_repeat);
+    assert_eq!(std::fs::read(&saved).unwrap(), saved_bytes);
+    assert_eq!(std::fs::metadata(&saved).unwrap().modified().unwrap(), saved_stamp);
+
     sync(&api_b, b.path(), &remote);
-    sync(&api_a, a.path(), &remote);
+    let imported = sync(&api_a, a.path(), &remote);
+    assert!(imported.result.total_downloaded > 0);
+    assert!(imported.result.local_content_changed);
     let both = serde_json::json!({"device-a":"书桌", "device-b":"手机"});
     assert_eq!(aliases(&api_a), both);
     assert_eq!(aliases(&api_b), both);
@@ -647,4 +673,24 @@ fn classify_starmap_committed_paths_keeps_library_out_of_canvases() {
     assert_eq!(canvas("starmaps/index.json"), None);
     assert_eq!(canvas("projects/p1/chapter.json"), None);
     assert_eq!(canvas("starmaps/"), None);
+}
+
+
+#[test]
+fn local_content_signal_distinguishes_editor_data_from_sync_bookkeeping() {
+    use std::path::Path;
+    for path in [
+        "app-meta/sync/groups/global/state.local.json",
+        "projects/p/app-meta/sync/state.local.json",
+        "projects/p/app-meta/sync/conflicts.json",
+    ] {
+        assert!(!super::sync_changes_workspace_content(Path::new(path)), "{path}");
+    }
+    for path in [
+        "settings/proof-device-aliases/device-example.json",
+        "projects/p/volumes/v/chapters/c/chapter.md",
+        "starmaps/demo/nodes/example.json",
+    ] {
+        assert!(super::sync_changes_workspace_content(Path::new(path)), "{path}");
+    }
 }
