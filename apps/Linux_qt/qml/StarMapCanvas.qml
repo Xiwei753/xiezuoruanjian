@@ -346,8 +346,8 @@ Item {
             currentStarmapId = res.data.currentStarmapId
         } else {
             reportRouteResolutionFailure(res)
-            // 根层 route 没有穿越段，退化身份就是根图；子层解析失败则不加载。
-            currentStarmapId = normalized.segments.length === 0 ? normalized.rootStarmapId : ""
+            // 解析失败也可能是根图本体被删除，不能用旧 ID 创建空白画布。
+            currentStarmapId = ""
         }
         emitRouteChanged(normalized)
     }
@@ -377,7 +377,8 @@ Item {
             return
         var segments = currentRoute.segments
         var affected = events.some(function(event) {
-            return (event.objectType === "starmap" && event.objectId === rootId)
+            return (event.objectType === "starmap"
+                    && (event.objectId === rootId || event.objectId === currentStarmapId))
                 || segments.some(function(segment) {
                     return event.objectId === (segment.type === "enterEmbed"
                                              ? segment.instanceId : segment.nodeId)
@@ -391,18 +392,15 @@ Item {
         if (routeKey !== expectedKey || !starmapBackendRef)
             return
         var location = resolveExitAncestor(currentRoute)
-        if (!location)
+        if (!location) {
+            var rootStatus = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+                                            currentRoute.rootStarmapId, "[]"))
+            if (rootStatus && rootStatus.errorCode === "STARMAP_MISSING"
+                    && flushPendingNodeEdit())
+                navigationRootUnavailable()
             return
-        var route = location.route
-        if (route.segments.length === 0) {
-            // 空路径能解析出根 ID，但不能证明这张图仍存在。
-            var meta = JSON.parse(starmapBackendRef.get_starmap_json(route.rootStarmapId))
-            if (!meta.success) {
-                if (flushPendingNodeEdit())
-                    navigationRootUnavailable()
-                return
-            }
         }
+        var route = location.route
         if (location.skipped || location.result.data.currentStarmapId !== currentStarmapId)
             navigateToTreeRoute(route.rootStarmapId, JSON.stringify(route.segments), "")
     }

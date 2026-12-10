@@ -280,6 +280,14 @@ Item {
             projectLibraryPanel.reload()
     }
 
+    function refreshAfterStarMapsDeleted(ids) {
+        navigationTree.reload()
+        starMapTools.refreshReferenceTitles()
+        if (ids.includes(canvas.currentRoute.rootStarmapId)
+                || ids.includes(canvas.currentStarmapId))
+            canvas.reconcileWorkspaceRoute(canvas.routeKey)
+    }
+
     function reportRenderedPane(side, pane) {        if (!root.layoutState || !pane)
             return
         root.layoutState.setRenderedPaneWidth(root.pageKey, side,
@@ -894,6 +902,7 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
+                                onStarMapsDeleted: ids => root.refreshAfterStarMapsDeleted(ids)
                             },
 
                             Rectangle {
@@ -931,6 +940,7 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
+                                onStarMapsDeleted: ids => root.refreshAfterStarMapsDeleted(ids)
                             },
 
                             ColumnLayout {
