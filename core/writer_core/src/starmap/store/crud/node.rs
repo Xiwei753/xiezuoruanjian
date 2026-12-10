@@ -452,12 +452,14 @@ impl StarMapStore {
 
         // 级联删除的链接必须写 annotations 仓库 tombstone（唯一持久化所有者），
         // 不能只从投影移除，否则仓库里的活动链接会在下次加载时复活。
-        let link_ids: Vec<String> = cascade.link_ids.clone();
-        for lid in &link_ids {
-            self.delete_link_projected(lid)?;
+        if !cascade.link_ids.is_empty() {
+            for lid in &cascade.link_ids {
+                self.delete_link_projected(lid)?;
+            }
+            // 只有真的写了链接墓碑才刷新投影。普通节点删除不会改变链接仓库，
+            // 不应让下一次读图丢弃已构建的全库路径依赖索引。
+            self.invalidate_link_projection_version();
         }
-        // 本批 tombstone 已写仓库：失效版本，下一次读取按仓库重建投影。
-        self.invalidate_link_projection_version();
 
         Ok(deleted)
     }

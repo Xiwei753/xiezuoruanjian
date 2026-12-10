@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::starmap::connections::{
     load_graph_edges, load_graph_embeds, route_aware_endpoint_matches, StarMapConnectionInfo,
@@ -456,31 +456,49 @@ fn is_same_source(
         && s.source_id == source_id
 }
 
-/// 读取一张画布的活动导航链接，用于构建跨画布引用索引。
-///
-/// 链接唯一持久化在 annotations 仓库：已全量加载的 Store 通过 overlay 提供
-/// 内存投影，其余画布按归属作品/全局域直接读注解链接记录。这里不再读
-/// `starmaps/<id>/links/*.json`（该目录已退出星图包）。
-fn load_index_canvas_links(
-    context: &GraphResolverContext,
-    starmap_id: &str,
-) -> crate::error::Result<Vec<StarMapLink>> {
-    if let Some(graph) = context.overlays.get(starmap_id) {
-        return Ok(graph.links.clone());
-    }
-    let store = crate::starmap::store::link_repository::annotation_store_for_canvas_at(
-        &context.app_data_root,
-        starmap_id,
-    )?;
-    let mut links = Vec::new();
-    for link in store.list_links_for_starmap(starmap_id)? {
-        if let Some(projected) =
-            crate::starmap::store::link_repository::project_object_link(starmap_id, &link)
-        {
-            links.push(projected);
+/// One rebuild-local snapshot of the persisted links, keyed by repository and
+/// source canvas. A project can own hundreds of canvases, but each uses the
+/// same annotations directory. Reading it once per canvas repeatedly opens and
+/// deserializes every link; rebuilding the reverse index must read it once per
+/// repository instead. Fully loaded graph overlays still win over disk.
+#[derive(Default)]
+struct IndexCanvasLinks {
+    by_repository: HashMap<String, HashMap<String, Vec<StarMapLink>>>,
+}
+
+impl IndexCanvasLinks {
+    fn load_for_canvas(
+        &mut self,
+        context: &GraphResolverContext,
+        starmap_id: &str,
+    ) -> crate::error::Result<Vec<StarMapLink>> {
+        if let Some(graph) = context.overlays.get(starmap_id) {
+            return Ok(graph.links.clone());
         }
+        let store = super::link_repository::annotation_store_for_canvas_at(
+            &context.app_data_root,
+            starmap_id,
+        )?;
+        let canvases = match self.by_repository.entry(store.project_id().to_owned()) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let mut canvases: HashMap<String, Vec<StarMapLink>> = HashMap::new();
+                for record in store.list_links()? {
+                    let Some(owner) = record.source.starmap_id() else {
+                        continue;
+                    };
+                    // project_object_link only projects a link for its source canvas.
+                    // A target-only lookup cannot produce a projected link.
+                    if let Some(link) = super::link_repository::project_object_link(owner, &record)
+                    {
+                        canvases.entry(owner.to_owned()).or_default().push(link);
+                    }
+                }
+                entry.insert(canvases)
+            }
+        };
+        Ok(canvases.get(starmap_id).cloned().unwrap_or_default())
     }
-    Ok(links)
 }
 
 /// 反向依赖索引：按 `(host_starmap_id, kind, object_id)` 查询依赖该对象的路径来源。
@@ -533,6 +551,7 @@ impl PathDependencyIndex {
         embed_ids: Option<&HashSet<String>>,
     ) -> crate::error::Result<PathDependencyIndex> {
         let mut index = PathDependencyIndex::default();
+        let mut canvas_links = IndexCanvasLinks::default();
 
         for starmap_id in starmap_ids {
             // Edge 两端
@@ -558,7 +577,7 @@ impl PathDependencyIndex {
             }
 
             // Link 两端（来自 annotations 链接投影，不读星图包内链接文件）
-            for link in load_index_canvas_links(context, starmap_id)? {
+            for link in canvas_links.load_for_canvas(context, starmap_id)? {
                 index.add_path(
                     starmap_id,
                     CrossCanvasRefSourceKind::LinkSource,
@@ -1102,6 +1121,103 @@ mod tests {
     use crate::starmap::types::{
         StarMapEdge, StarMapEdgeKind, StarMapEmbed, StarMapGraph, StarMapPoint,
     };
+
+    #[test]
+    fn cold_index_reuses_one_disk_snapshot_per_annotation_repository() {
+        use crate::annotations::{AnnotationStore, LinkOrigin, LinkTarget, ObjectLink};
+        use crate::object_ref::ObjectRef;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let ids: Vec<_> = (0..32)
+            .map(|i| {
+                crate::starmap::create_starmap(root, &format!("Graph {i}"), "", None)
+                    .unwrap()
+                    .starmap_id
+            })
+            .collect();
+        let store = AnnotationStore::global(root);
+        std::fs::create_dir_all(store.links_dir()).unwrap();
+        for (i, canvas) in ids.iter().enumerate() {
+            for n in 0..16 {
+                let record = ObjectLink {
+                    link_id: format!("l{i}_{n}"),
+                    source: ObjectRef::NodeInstance {
+                        starmap_id: canvas.clone(),
+                        object_id: format!("n{n}"),
+                    },
+                    target: LinkTarget::CanvasNavigation(StarMapTargetPath {
+                        starmap_id: ids[(i + 1) % ids.len()].clone(),
+                        segments: Vec::new(),
+                        target: StarMapTargetDetail::Starmap,
+                    }),
+                    origin: LinkOrigin::Manual,
+                    label: None,
+                    created_at_ms: 1,
+                    updated_at_ms: 1,
+                    deleted_at_ms: (n == 15).then_some(1),
+                };
+                std::fs::write(
+                    store.links_dir().join(format!("{}.json", record.link_id)),
+                    serde_json::to_vec(&record).unwrap(),
+                )
+                .unwrap();
+            }
+        }
+        let context = GraphResolverContext {
+            app_data_root: root.to_owned(),
+            overlays: HashMap::new(),
+        };
+
+        // Compare to the pre-change read path. Timing is reported, not used as
+        // a flaky wall-clock assertion; results and number of repositories are.
+        let start = std::time::Instant::now();
+        let old: Vec<Vec<_>> = ids
+            .iter()
+            .map(|id| {
+                store
+                    .list_links_for_starmap(id)
+                    .unwrap()
+                    .into_iter()
+                    .filter_map(|record| {
+                        super::super::link_repository::project_object_link(id, &record)
+                    })
+                    .map(|link| link.link_id)
+                    .collect()
+            })
+            .collect();
+        let old_elapsed = start.elapsed();
+
+        let start = std::time::Instant::now();
+        let mut snapshot = IndexCanvasLinks::default();
+        let new: Vec<Vec<_>> = ids
+            .iter()
+            .map(|id| {
+                snapshot
+                    .load_for_canvas(&context, id)
+                    .unwrap()
+                    .into_iter()
+                    .map(|link| link.link_id)
+                    .collect()
+            })
+            .collect();
+        let new_elapsed = start.elapsed();
+        assert_eq!(new, old);
+        assert!(new.iter().all(|ids| ids.len() == 15));
+        assert_eq!(snapshot.by_repository.len(), 1);
+        eprintln!("32 canvases, 512 link records: {old_elapsed:?} before; {new_elapsed:?} after");
+
+        // An already loaded canvas must use its in-memory projection even when
+        // another canvas has initialized the disk snapshot.
+        let mut context = context;
+        context
+            .overlays
+            .insert(ids[0].clone(), StarMapGraph::default());
+        assert!(snapshot
+            .load_for_canvas(&context, &ids[0])
+            .unwrap()
+            .is_empty());
+    }
 
     /// 问题1：CanvasEndpoint 漏线修复。
     ///

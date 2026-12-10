@@ -3158,25 +3158,21 @@ impl WriterCoreApi {
             Some(&before),
         )?;
         self.commit_contribution_batch(&mut contribution_batch)?;
-        self.finish_starmap_contribution_transaction(starmap_id, &mut contribution_txn)?;
-        let mut change_set = crate::storage::workspace_git::WorkspaceChangeSet::new();
-        for path in deleted_paths.0 {
-            change_set = change_set.add_delete(path);
-        }
-        // 链接墓碑写的是 annotations 记录（文件仍在），按 upsert 登记。
-        for path in deleted_paths.1 {
-            change_set = change_set.add_upsert(path);
-        }
-        let change_set = change_set
-            .add_upsert(crate::starmap::package_storage::graph_meta_rel_path(
-                starmap_id,
-            ))
-            .add_upsert(crate::starmap::library::reference_index_rel_path());
-        if let Err(error) =
-            self.record_workspace_change_set_history(&change_set, "delete_starmap_node")
-        {
-            log::warn!("delete_starmap_node history failed: {error}");
-        }
+        let mut history_paths = self.finish_starmaps_contribution_transaction(
+            &[starmap_id.to_string()],
+            &mut contribution_txn,
+        )?;
+        // The flush and the directly written link tombstones/reference index
+        // are one durable deletion. Publish history and sync facts once.
+        history_paths.extend(deleted_paths.0);
+        history_paths.extend(deleted_paths.1);
+        history_paths.push(crate::starmap::package_storage::graph_meta_rel_path(
+            starmap_id,
+        ));
+        history_paths.push(crate::starmap::library::reference_index_rel_path());
+        history_paths.sort_unstable();
+        history_paths.dedup();
+        self.record_workspace_paths_history(&history_paths, "delete_starmap_node");
         Ok(true)
     }
 

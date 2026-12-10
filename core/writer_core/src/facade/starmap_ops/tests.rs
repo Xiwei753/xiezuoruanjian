@@ -349,6 +349,24 @@ fn delete_node_blocked_by_cross_canvas_link_reference() {
 
 use crate::starmap::store::PathDependencyIndex;
 
+/// A node without any links to tombstone must not invalidate the warm path index.
+#[test]
+fn deleting_unlinked_node_preserves_warm_path_dependency_index() {
+    let temp = tempdir().unwrap();
+    let core = new_core(temp.path());
+    let canvas = create_starmap(&core, "Node deletion performance");
+    add_node(&core, &canvas, "first");
+    add_node(&core, &canvas, "second");
+
+    core.delete_starmap_node(&canvas, "first").unwrap();
+    let graph = core.get_starmap_graph(&canvas).unwrap();
+    assert_eq!(graph.nodes.len(), 1);
+    assert!(core.path_dependency_index.lock().unwrap().is_some());
+    core.delete_starmap_node(&canvas, "second").unwrap();
+    assert!(core.get_starmap_graph(&canvas).unwrap().nodes.is_empty());
+    assert!(core.path_dependency_index.lock().unwrap().is_some());
+}
+
 /// `remove_starmap_store` 同时移除 Store 并失效索引（整图删除场景）。
 #[test]
 fn remove_starmap_store_invalidates_index() {
