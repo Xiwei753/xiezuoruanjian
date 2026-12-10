@@ -265,7 +265,6 @@ export struct WritingScreen {
   @State leftPaneCollapsed: boolean = false
   @State rightPaneCollapsed: boolean = true
   @State toolRailHidden: boolean = false
-  @State chapterNavWidthVp: number = WIDE_LEFT_PANE_WIDTH_VP
   @State toolPaneWidthVp: number = WIDE_RIGHT_CONTENT_WIDTH_VP
   @State workbenchRowWidthVp: number = 0
   // Issue #829：手稿把最右 ToolRail 固定成“星图 / AI”。
@@ -1136,10 +1135,6 @@ export struct WritingScreen {
     return this.toolRailHidden ? 0 : WIDE_TOOL_RAIL_WIDTH_VP
   }
 
-  private minimumChapterNavWidthVp(): number {
-    return 200
-  }
-
   private minimumToolPaneWidthVp(): number {
     return 200
   }
@@ -1148,20 +1143,12 @@ export struct WritingScreen {
     return this.getWorkbenchWidthVp() - EDITOR_MIN_WIDTH_VP - this.toolRailWidthVp() - PANE_HANDLE_WIDTH_VP * 2
   }
 
-  private maximumChapterNavWidthVp(): number {
-    return Math.max(this.minimumChapterNavWidthVp(), Math.min(480, this.paneBudgetVp()))
-  }
-
-  private renderedChapterNavWidthVp(): number {
-    return Math.min(this.chapterNavWidthVp, this.maximumChapterNavWidthVp())
-  }
-
   private chapterNavIsShown(): boolean {
-    return !this.leftPaneCollapsed && this.paneBudgetVp() >= this.minimumChapterNavWidthVp()
+    return !this.leftPaneCollapsed && this.paneBudgetVp() >= WIDE_LEFT_PANE_WIDTH_VP
   }
 
   private remainingToolPaneWidthVp(): number {
-    return this.paneBudgetVp() - (this.chapterNavIsShown() ? this.renderedChapterNavWidthVp() : 0)
+    return this.paneBudgetVp() - (this.chapterNavIsShown() ? WIDE_LEFT_PANE_WIDTH_VP : 0)
   }
 
   private maximumToolPaneWidthVp(): number {
@@ -1195,13 +1182,7 @@ export struct WritingScreen {
     this.leftPaneCollapsed = true
   }
 
-  // 拖动是唯一修改期望宽度的操作；临时布局限制不回写。
-  private resizeChapterNavigation(widthVp: number): void {
-    const maximum: number = this.maximumChapterNavWidthVp()
-    const minimum: number = this.minimumChapterNavWidthVp()
-    this.chapterNavWidthVp = Math.max(minimum, Math.min(maximum, widthVp))
-  }
-
+  // 拖动只修改右侧工具面板的期望宽度。
   private resizeToolPane(widthVp: number): void {
     const maximum: number = this.maximumToolPaneWidthVp()
     const minimum: number = this.minimumToolPaneWidthVp()
@@ -1572,9 +1553,6 @@ export struct WritingScreen {
         leftPaneCollapsed: !this.chapterNavIsShown(),
         rightPaneCollapsed: !this.toolPaneIsShown(),
         toolRailHidden: this.toolRailHidden,
-        chapterNavWidthVp: this.renderedChapterNavWidthVp(),
-        chapterNavMinWidthVp: this.minimumChapterNavWidthVp(),
-        chapterNavMaxWidthVp: this.maximumChapterNavWidthVp(),
         toolPaneWidthVp: this.renderedToolPaneWidthVp(),
         toolPaneMinWidthVp: this.minimumToolPaneWidthVp(),
         toolPaneMaxWidthVp: this.maximumToolPaneWidthVp(),
@@ -1588,7 +1566,6 @@ export struct WritingScreen {
         onOpenStarMap: (starmapId: string, starmapTitle: string): void => {
           this.openStarMapFromWorkbench(starmapId, starmapTitle)
         },
-        onChapterNavResize: (widthVp: number): void => { this.resizeChapterNavigation(widthVp) },
         onToolPaneResize: (widthVp: number): void => { this.resizeToolPane(widthVp) },
         onCollapseChapterTree: (): void => { this.closeChapterNavigation() },
         onExpandChapterTree: (): void => { this.requestChapterNavigationOpen() },

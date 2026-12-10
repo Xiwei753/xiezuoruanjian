@@ -22,7 +22,7 @@ import { ActionRole, ActionSlot } from '../../../../app/navigation/ScreenSemanti
 import { VolumeTree } from '../../../../corebridge/dto/ProjectDtos'
 import { AnnotationObjectRefDto } from '../../../../corebridge/dto/AnnotationDtos'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
-import { WIDE_TOOL_RAIL_WIDTH_VP } from '../../../../app/navigation/wide/WideLayoutMode'
+import { WIDE_LEFT_PANE_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../../app/navigation/wide/WideLayoutMode'
 import { WideChapterTree } from './WideChapterTree'
 import { WidePaneDivider } from './WidePaneDivider'
 import { WideToolPanel } from './WideToolPanel'
@@ -74,9 +74,6 @@ export struct WideWritingWorkbench {
   @Param leftPaneCollapsed: boolean = false
   @Param rightPaneCollapsed: boolean = false
   @Param toolRailHidden: boolean = false
-  @Param chapterNavWidthVp: number = 0
-  @Param chapterNavMinWidthVp: number = 0
-  @Param chapterNavMaxWidthVp: number = 0
   @Param toolPaneWidthVp: number = 0
   @Param toolPaneMinWidthVp: number = 0
   @Param toolPaneMaxWidthVp: number = 0
@@ -86,7 +83,6 @@ export struct WideWritingWorkbench {
   @Param onAnnotationChanged: () => void = () => {}
   @Param onOpenStarMap: (starmapId: string, starmapTitle: string) => void =
     (_starmapId: string, _starmapTitle: string): void => {}
-  @Param onChapterNavResize: (widthVp: number) => void = () => {}
   @Param onToolPaneResize: (widthVp: number) => void = () => {}
   @Param onCollapseChapterTree: () => void = () => {}
   @Param onExpandChapterTree: () => void = () => {}
@@ -143,7 +139,7 @@ export struct WideWritingWorkbench {
         this.onRetryTree()
       }
     })
-      .width(this.chapterNavWidthVp)
+      .width(WIDE_LEFT_PANE_WIDTH_VP)
       .height('100%')
   }
 
@@ -167,8 +163,6 @@ export struct WideWritingWorkbench {
         WidePaneDivider({
           side: 'left',
           collapsed: true,
-          minWidthVp: this.chapterNavMinWidthVp,
-          maxWidthVp: this.chapterNavMaxWidthVp,
           onExpand: (): void => {
             this.onExpandChapterTree()
           }
@@ -179,12 +173,6 @@ export struct WideWritingWorkbench {
         WidePaneDivider({
           side: 'left',
           collapsed: false,
-          widthVp: this.chapterNavWidthVp,
-          minWidthVp: this.chapterNavMinWidthVp,
-          maxWidthVp: this.chapterNavMaxWidthVp,
-          onResize: (widthVp: number): void => {
-            this.onChapterNavResize(widthVp)
-          },
           onCollapse: (): void => {
             this.onCollapseChapterTree()
           }
@@ -247,8 +235,6 @@ export struct WideWritingWorkbench {
           WidePaneDivider({
             side: 'right',
             collapsed: true,
-            minWidthVp: this.toolPaneMinWidthVp,
-            maxWidthVp: this.toolPaneMaxWidthVp,
             onExpand: (): void => {
               this.onExpandToolPane()
             }
@@ -302,7 +288,7 @@ export struct WideWritingWorkbench {
       if (!this.topBarCollapsed) {
         WideWritingToolbar({
           safeTopVp: this.safeTopVp,
-          leadingWidthVp: this.leftPaneCollapsed ? 0 : this.chapterNavWidthVp,
+          leadingWidthVp: this.leftPaneCollapsed ? 0 : WIDE_LEFT_PANE_WIDTH_VP,
           headerActions: this.headerActions,
           lineSpacing: this.lineSpacing,
           onBack: (): void => {
