@@ -71,6 +71,8 @@ Item {
             mouseClick(row)
             compare(navigation.count, 1)
             compare(navigation.signalArguments[0][0].objectRef, chapter)
+            overlay.anchorRect = {x: 130, y: 115, width: 470, height: 56}
+            tryVerify(() => panel.y > 171)
             overlay.anchorRect = {x: -180, y: 115, width: 100, height: 56}
             tryCompare(panel, "visible", false)
         }

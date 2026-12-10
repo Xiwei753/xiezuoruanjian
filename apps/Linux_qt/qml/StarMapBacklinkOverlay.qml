@@ -22,10 +22,19 @@ Item {
     readonly property real margin: Kirigami.Units.smallSpacing * 2
     readonly property bool anchorOnScreen: anchorRect && anchorRect.x + anchorRect.width > 0
         && anchorRect.y + anchorRect.height > 0 && anchorRect.x < width && anchorRect.y < height
-    readonly property bool useRightSide: anchorRect && (anchorRect.x + anchorRect.width
-        + panel.width + 3 * margin <= width || anchorRect.x < width / 2)
-    readonly property real linkStart: mapOverview || !anchorRect ? margin
-        : Math.max(0, Math.min(width, useRightSide ? anchorRect.x + anchorRect.width : anchorRect.x))
+    readonly property real roomLeft: anchorRect ? anchorRect.x : 0
+    readonly property real roomRight: anchorRect ? width - anchorRect.x - anchorRect.width : 0
+    readonly property real roomAbove: anchorRect ? anchorRect.y : 0
+    readonly property real roomBelow: anchorRect ? height - anchorRect.y - anchorRect.height : 0
+    readonly property real gap: 2 * margin
+    readonly property bool useRightSide: roomRight >= roomLeft
+    readonly property bool useBottomSide: roomBelow >= roomAbove
+    readonly property bool attachVertically: !mapOverview && anchorOnScreen
+        && Math.max(roomLeft, roomRight) < panel.width + gap + margin
+
+    function clamp(value, low, high) {
+        return Math.max(low, Math.min(high, value))
+    }
 
     function schedule() {
         requestId = ""
@@ -73,34 +82,37 @@ Item {
     Item {
         id: guide
         visible: panel.visible && !root.mapOverview
-        readonly property real startX: root.linkStart
-        readonly property real endX: root.useRightSide ? panel.x : panel.x + panel.width
-        readonly property real hingeX: (startX + endX) / 2
-        readonly property real endY: panel.y + panel.headingHeight / 2
-        readonly property real startY: root.anchorRect
-            ? Math.max(0, Math.min(root.height, Math.max(root.anchorRect.y,
-                Math.min(endY, root.anchorRect.y + root.anchorRect.height)))) : 0
+        readonly property real startX: root.anchorRect ? root.clamp(root.attachVertically
+            ? root.anchorRect.x + root.anchorRect.width / 2
+            : (root.useRightSide ? root.anchorRect.x + root.anchorRect.width : root.anchorRect.x),
+            0, root.width) : 0
+        readonly property real endX: root.attachVertically
+            ? root.clamp(startX, panel.x + root.margin, panel.x + panel.width - root.margin)
+            : (root.useRightSide ? panel.x : panel.x + panel.width)
+        readonly property real endY: root.attachVertically
+            ? (root.useBottomSide ? panel.y : panel.y + panel.height)
+            : panel.y + panel.headingHeight / 2
+        readonly property real startY: root.anchorRect ? root.clamp(root.attachVertically
+            ? (root.useBottomSide ? root.anchorRect.y + root.anchorRect.height : root.anchorRect.y)
+            : root.clamp(endY, root.anchorRect.y, root.anchorRect.y + root.anchorRect.height),
+            0, root.height) : 0
+        readonly property real jointX: root.attachVertically ? startX : (startX + endX) / 2
+        readonly property real jointY: root.attachVertically ? (startY + endY) / 2 : startY
+        readonly property real lastX: root.attachVertically ? endX : jointX
+        readonly property real lastY: root.attachVertically ? jointY : endY
 
-        Rectangle {
-            x: Math.min(guide.startX, guide.hingeX)
-            y: guide.startY
-            width: Math.abs(guide.hingeX - guide.startX)
-            height: 1
-            color: Kirigami.Theme.highlightColor
-        }
-        Rectangle {
-            x: guide.hingeX
-            y: Math.min(guide.startY, guide.endY)
-            width: 1
-            height: Math.abs(guide.endY - guide.startY)
-            color: Kirigami.Theme.highlightColor
-        }
-        Rectangle {
-            x: Math.min(guide.hingeX, guide.endX)
-            y: guide.endY
-            width: Math.abs(guide.endX - guide.hingeX)
-            height: 1
-            color: Kirigami.Theme.highlightColor
+        Repeater {
+            model: [[guide.startX, guide.startY, guide.jointX, guide.jointY],
+                [guide.jointX, guide.jointY, guide.lastX, guide.lastY],
+                [guide.lastX, guide.lastY, guide.endX, guide.endY]]
+            Rectangle {
+                required property var modelData
+                x: Math.min(modelData[0], modelData[2])
+                y: Math.min(modelData[1], modelData[3])
+                width: Math.max(1, Math.abs(modelData[2] - modelData[0]))
+                height: Math.max(1, Math.abs(modelData[3] - modelData[1]))
+                color: Kirigami.Theme.highlightColor
+            }
         }
         Rectangle {
             x: guide.startX - width / 2
@@ -117,17 +129,22 @@ Item {
         objectName: "starMapBacklinks"
         visible: root.drawingAllowed && root.rows.length > 0
               && (root.mapOverview || root.anchorOnScreen)
-        width: Math.min(235, Math.max(0, root.width - 2 * root.margin))
+        width: Math.min(235, Math.max(0, root.width - 2 * root.margin),
+                        Math.max(140, root.width * 0.55))
         height: topPadding + bottomPadding + heading.implicitHeight
             + list.Layout.preferredHeight + Kirigami.Units.smallSpacing
             + (notice.visible ? notice.implicitHeight + Kirigami.Units.smallSpacing : 0)
         readonly property real headingHeight: heading.implicitHeight + topPadding
-        x: root.mapOverview ? root.margin
-            : Math.max(root.margin, Math.min(root.width - width - root.margin,
-                root.useRightSide ? root.linkStart + 2 * root.margin
-                                  : root.linkStart - width - 2 * root.margin))
-        y: root.mapOverview || !root.anchorRect ? root.margin
-            : Math.max(root.margin, Math.min(root.height - height - root.margin, root.anchorRect.y))
+        x: root.mapOverview || !root.anchorRect ? root.margin : root.clamp(
+            root.attachVertically ? guide.startX - width / 2
+                : root.useRightSide ? root.anchorRect.x + root.anchorRect.width + root.gap
+                                    : root.anchorRect.x - width - root.gap,
+            root.margin, root.width - width - root.margin)
+        y: root.mapOverview || !root.anchorRect ? root.margin : root.clamp(
+            root.attachVertically ? (root.useBottomSide
+                ? root.anchorRect.y + root.anchorRect.height + root.gap
+                : root.anchorRect.y - height - root.gap) : root.anchorRect.y,
+            root.margin, root.height - height - root.margin)
         padding: Kirigami.Units.smallSpacing
         background: Rectangle {
             color: Kirigami.Theme.alternateBackgroundColor
