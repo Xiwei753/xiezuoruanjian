@@ -305,6 +305,14 @@ pub(crate) fn commit_batch_via_git_database(
     commit_batch_via_git_database_at(transport, api_base, token, branch, None, mutations, message)
 }
 
+fn unchanged_revision(head: String) -> BatchCommitResult {
+    BatchCommitResult {
+        revision: RemoteVersion(head),
+        touched_paths: Vec::new(),
+        path_versions: std::collections::BTreeMap::new(),
+    }
+}
+
 /// 带远端基线校验的 Git Database 提交。
 ///
 /// `expected_head` 是整轮规划使用的 branch HEAD。提交前重新 GET ref 后必须
@@ -338,6 +346,10 @@ pub(crate) fn commit_batch_via_git_database_at(
         }
     }
 
+    if mutations.is_empty() {
+        return Ok(unchanged_revision(head_sha));
+    }
+
     // 2. GET /git/commits/<head_sha> → tree SHA
     let commit_resp = get_commit(transport, api_base, token, &head_sha)?;
     let commit_body = String::from_utf8(commit_resp.body).unwrap_or_default();
@@ -355,6 +367,12 @@ pub(crate) fn commit_batch_via_git_database_at(
     // 3. 每个 Put 先 POST /git/blobs 拿 blob SHA，再构造 tree entries。
     let tree_entries = mutations_to_tree_entries(transport, api_base, token, mutations)?;
 
+    // A check-only batch has already validated the remote snapshot. Do not
+    // send a write request merely to rediscover that nothing changed.
+    if tree_entries.is_empty() {
+        return Ok(unchanged_revision(head_sha));
+    }
+
     // 4. POST /git/trees（base_tree + tree entries）→ 新 tree SHA
     let trees_resp = post_trees(transport, api_base, token, &base_tree_sha, &tree_entries)?;
     let trees_body = String::from_utf8(trees_resp.body).unwrap_or_default();
@@ -370,11 +388,7 @@ pub(crate) fn commit_batch_via_git_database_at(
     // No-change rounds must not create an empty commit or PATCH the ref.  The
     // GitHub tree API returns the same SHA when the complete tree is unchanged.
     if new_tree_sha == base_tree_sha {
-        return Ok(BatchCommitResult {
-            revision: RemoteVersion(head_sha),
-            touched_paths: Vec::new(),
-            path_versions: std::collections::BTreeMap::new(),
-        });
+        return Ok(unchanged_revision(head_sha));
     }
 
     // 5. POST /git/commits（parent=head, tree=新 tree）→ 新 commit SHA

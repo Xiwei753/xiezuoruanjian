@@ -441,3 +441,91 @@ fn mutations_to_tree_entries_delete_uses_null_sha_without_blob_upload() {
     assert_eq!(entries[0]["sha"], serde_json::Value::Null);
     assert!(transport.requests().is_empty(), "Delete 不得上传 blob");
 }
+
+#[test]
+fn empty_and_check_only_batches_never_write_to_github() {
+    let empty = CannedTransport::new(success_responses().into_iter().take(1).collect());
+    let result = commit_batch_via_git_database_at(
+        &empty,
+        API_BASE,
+        "tok",
+        "main",
+        Some("head_c"),
+        &[],
+        "no changes",
+    )
+    .unwrap();
+    assert_eq!(result.revision.as_str(), "head_c");
+    assert_eq!(empty.requests().len(), 1);
+    assert_eq!(empty.requests()[0].method, "GET");
+
+    let mut responses: Vec<_> = success_responses().into_iter().take(2).collect();
+    responses.push(json_response(
+        200,
+        r#"{"tree":[{"path":"one","type":"blob","sha":"original"}]}"#,
+    ));
+    let checked = CannedTransport::new(responses);
+    let result = commit_batch_via_git_database_at(
+        &checked,
+        API_BASE,
+        "tok",
+        "main",
+        Some("head_c"),
+        &[BatchMutation::CheckObject {
+            path: "one".into(),
+            expected_version: Some(RemoteVersion("original".into())),
+        }],
+        "check remote",
+    )
+    .unwrap();
+    assert_eq!(result.revision.as_str(), "head_c");
+    assert!(result.touched_paths.is_empty());
+    let requests = checked.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests.iter().all(|r| r.method == "GET"));
+}
+
+#[test]
+fn same_tree_never_creates_commit_or_advances_ref() {
+    let mut responses: Vec<_> = success_responses().into_iter().take(3).collect();
+    responses.push(json_response(201, r#"{"sha":"base_t","tree":[]}"#));
+    let transport = CannedTransport::new(responses);
+    let result = commit_batch_via_git_database_at(
+        &transport,
+        API_BASE,
+        "tok",
+        "main",
+        Some("head_c"),
+        &sample_mutations(),
+        "same tree",
+    )
+    .unwrap();
+    assert_eq!(result.revision.as_str(), "head_c");
+    assert!(result.touched_paths.is_empty());
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests.last().unwrap().url,
+        format!("{API_BASE}/git/trees")
+    );
+}
+
+#[test]
+fn moving_head_stops_publication_before_upload() {
+    let transport = CannedTransport::new(success_responses().into_iter().take(1).collect());
+    let result = commit_batch_via_git_database_at(
+        &transport,
+        API_BASE,
+        "tok",
+        "main",
+        Some("earlier_head"),
+        &sample_mutations(),
+        "stale write",
+    );
+    assert!(matches!(
+        result,
+        Err(ProviderError::PreconditionFailed { .. })
+    ));
+    assert_eq!(transport.requests().len(), 1);
+    assert_eq!(transport.requests()[0].method, "GET");
+}
