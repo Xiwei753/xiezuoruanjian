@@ -562,3 +562,58 @@ fn certificate_error_wins_over_interrupted_transport() {
 
     assert!(matches!(error, ProviderError::TlsCertificateInvalid { .. }));
 }
+
+#[test]
+fn no_libgit2_diagnostic_is_distinct_only_while_opening_the_connection() {
+    for message in ["no error", "an unknown git error occurred"] {
+        assert_eq!(
+            map_git_error(
+                git2::Error::new(ErrorCode::GenericError, ErrorClass::None, message),
+                "connect_auth",
+            ),
+            ProviderError::ConnectWithoutDiagnostic
+        );
+        for operation in ["create_detached_remote", "fetch", "push", "list"] {
+            assert!(matches!(
+                classify_git_error(
+                    operation,
+                    message,
+                    ErrorCode::GenericError,
+                    ErrorClass::None
+                ),
+                ProviderError::Other { .. }
+            ));
+        }
+    }
+    for (code, class, message) in [
+        (ErrorCode::GenericError, ErrorClass::Ssl, "no error"),
+        (
+            ErrorCode::GenericError,
+            ErrorClass::None,
+            "another Git error",
+        ),
+    ] {
+        assert!(matches!(
+            classify_git_error("connect_auth", message, code, class),
+            ProviderError::Other { .. }
+        ));
+    }
+    assert!(matches!(
+        classify_git_error(
+            "connect_auth",
+            "no error",
+            ErrorCode::Auth,
+            ErrorClass::None
+        ),
+        ProviderError::AuthFailed { .. }
+    ));
+    assert!(matches!(
+        classify_git_error(
+            "connect_auth",
+            "no error",
+            ErrorCode::Certificate,
+            ErrorClass::None
+        ),
+        ProviderError::TlsCertificateInvalid { .. }
+    ));
+}

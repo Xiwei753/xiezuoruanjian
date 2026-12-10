@@ -3,7 +3,7 @@
 //! 用户不选择传输方式；只配置仓库地址、分支、用户名与密码/令牌。
 //! - 非 `github.com` 仓库始终使用标准 Git Smart HTTP。
 //! - 官方 `github.com` 仓库先探测 Git HTTPS；只有连接/传输不可达
-//!   （DNS、超时、连接重置、代理拒绝）才改用 `api.github.com`。
+//!   （DNS、超时、连接重置、代理拒绝）或 Git 连接未提供错误细节时，才改用 `api.github.com`。
 //! - 认证失败、权限不足、TLS 证书错误、non-fast-forward 不做 API 后备。
 //! - 一次完整同步只使用一种传输；后备时重新读取远端状态并重新规划。
 
@@ -34,15 +34,21 @@ impl SyncRoute {
     fn probe_git(
         &mut self,
         probe: impl FnOnce() -> Result<(), ProviderError>,
-    ) -> Result<Option<String>, ProviderError> {
+    ) -> Result<Option<(&'static str, String)>, ProviderError> {
         if *self == Self::GithubApi {
             return Ok(None);
         }
         match probe() {
             Ok(()) => Ok(None),
-            Err(ProviderError::Network { reason }) => {
+            Err(error @ ProviderError::Network { .. })
+            | Err(error @ ProviderError::ConnectWithoutDiagnostic) => {
                 *self = Self::GithubApi;
-                Ok(Some(reason))
+                let code = error.stable_code();
+                let reason = match error {
+                    ProviderError::Network { reason } => reason,
+                    other => other.to_string(),
+                };
+                Ok(Some((code, reason)))
             }
             Err(error) => Err(error),
         }
@@ -122,7 +128,7 @@ fn github_api_config(
 /// 统一 provider 工厂。
 ///
 /// `create_github_api` 由 facade 注入：完成 transport 初始化并构造 GitHubProvider。
-/// 只有 Git HTTPS 因传输不可达失败时才调用，且每次完整同步最多调用一次。
+/// 只在 Git HTTPS 探测符合后备条件时调用。
 pub fn create_provider<F>(
     config: &SyncConfig,
     secrets: &SyncSecrets,
@@ -210,15 +216,17 @@ where
     {
         match route.probe_git(|| provider.probe_for_route()) {
             Ok(reason) if *route == SyncRoute::GithubApi => {
-                let reason_code = if reason.is_some() {
-                    "network"
-                } else {
-                    "operation_replan"
-                };
+                let reason_code = reason
+                    .as_ref()
+                    .map_or("operation_replan", |(code, _)| *code);
                 log::warn!(
                     "sync.route: provider=github_api host_class=github fallback=true phase=git_probe reason_code={reason_code}"
                 );
-                fallback_to_github_api(git_config, create_github_api, reason)
+                fallback_to_github_api(
+                    git_config,
+                    create_github_api,
+                    reason.map(|(_, reason)| reason),
+                )
             }
             Ok(_) => {
                 log::info!(
@@ -316,8 +324,9 @@ mod tests {
                     reason: "connection reset".into(),
                 }))
                 .unwrap()
-                .as_deref(),
-            Some("connection reset")
+                .as_ref()
+                .map(|(code, reason)| (*code, reason.as_str())),
+            Some(("network", "connection reset"))
         );
         assert!(first_run == SyncRoute::GithubApi);
         assert_eq!(
@@ -339,6 +348,28 @@ mod tests {
             None
         );
         assert!(probed && next_run == SyncRoute::GitFirst);
+    }
+
+    #[test]
+    fn github_probe_without_a_diagnostic_switches_only_that_operation() {
+        let mut route = SyncRoute::default();
+        let reason = route
+            .probe_git(|| Err(ProviderError::ConnectWithoutDiagnostic))
+            .unwrap()
+            .unwrap();
+        assert_eq!(reason.0, "connect_without_diagnostic");
+        assert!(route == SyncRoute::GithubApi);
+        assert_eq!(
+            route.probe_git(|| panic!("must not re-probe Git")).unwrap(),
+            None
+        );
+
+        let mut next = SyncRoute::default();
+        let error = ProviderError::Other {
+            reason: "unrelated probe error".into(),
+        };
+        assert_eq!(next.probe_git(|| Err(error.clone())), Err(error));
+        assert!(next == SyncRoute::GitFirst);
     }
 
     #[test]

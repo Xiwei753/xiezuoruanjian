@@ -40,6 +40,10 @@ pub enum ProviderError {
     #[error("network error: {reason}")]
     Network { reason: String },
 
+    /// 建立 Git 连接失败，但底层未提供任何错误细节。
+    #[error("Git connection failed without a diagnostic")]
+    ConnectWithoutDiagnostic,
+
     /// 远端临时不可用（5xx 但非网络层错误）。可重试。
     #[error("temporary unavailable: {reason}")]
     TemporaryUnavailable { reason: String },
@@ -84,6 +88,7 @@ impl ProviderError {
             ProviderError::Network { .. }
             | ProviderError::RateLimited { .. }
             | ProviderError::TemporaryUnavailable { .. }
+            | ProviderError::ConnectWithoutDiagnostic
             | ProviderError::Other { .. } => true,
             ProviderError::AuthFailed { .. }
             | ProviderError::PermissionDenied { .. }
@@ -111,6 +116,7 @@ impl ProviderError {
             ProviderError::PreconditionFailed { .. } => "precondition_failed",
             ProviderError::RateLimited { .. } => "rate_limited",
             ProviderError::Network { .. } => "network",
+            ProviderError::ConnectWithoutDiagnostic => "connect_without_diagnostic",
             ProviderError::TemporaryUnavailable { .. } => "temporary_unavailable",
             ProviderError::GitRuntimeInit { .. } => "git_runtime_init",
             ProviderError::TlsCaUnavailable { .. } => "tls_ca_unavailable",
@@ -136,6 +142,7 @@ impl ProviderError {
             | ProviderError::TlsCertificateInvalid { .. }
             | ProviderError::LocalGitCache { .. }
             | ProviderError::RemoteConfig { .. }
+            | ProviderError::ConnectWithoutDiagnostic
             | ProviderError::Other { .. } => SyncErrorCategory::Other,
         }
     }
@@ -207,6 +214,7 @@ impl From<ProviderError> for crate::Error {
                 status: 0,
                 body_preview: reason,
             },
+            ProviderError::ConnectWithoutDiagnostic => crate::Error::Other(err.to_string()),
             ProviderError::Other { reason } => crate::Error::Other(reason),
         }
     }

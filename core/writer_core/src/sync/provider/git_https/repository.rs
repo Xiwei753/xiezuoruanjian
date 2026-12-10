@@ -1083,6 +1083,16 @@ fn classify_git_error(
         _ => {}
     }
 
+    // libgit2 can return GIT_ERROR without setting git_error_last(). Match the
+    // exact empty-diagnostic sentinel, only while opening a remote connection.
+    if operation == "connect_auth"
+        && code == ErrorCode::GenericError
+        && class == ErrorClass::None
+        && matches!(raw_message, "no error" | "an unknown git error occurred")
+    {
+        return ProviderError::ConnectWithoutDiagnostic;
+    }
+
     // Issue #1011：网络操作在 TLS/套接字读写时被信号打断（EINTR）时，
     // libgit2/OpenSSL 可能没有对应错误码，只把错误归到 `Net`/`Ssl`/`Http`
     // class；真机日志里同一文本也可能落到 `Os`。此时在一个已经出错的会话上
