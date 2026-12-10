@@ -115,11 +115,10 @@ Dialog {
             visible: root.picking
             objectName: "chapterLinkPicker"
             dt: root.dt
-            starMapTargetsOnly: true
             searchBackendRef: root.searchBackendRef
             sourceRef: root.sourceRef
             projectId: sourceRef ? sourceRef.projectId : ""
-            onCancelled: root.picking = false
+            onCancelled: root.close()
             onTargetsSelected: function(targets) { root.addLinks(targets) }
         }
 

@@ -1076,7 +1076,14 @@ Kirigami.ApplicationWindow {
         if (ref.kind === "project" || ref.kind === "volume" || ref.kind === "chapter") {
             if (!projectId) return false
             if (!window.flushStarmapBeforeRouteChange()) return false
+            if (ref.kind === "volume") {
+                window.pendingAnnotationChapter = {
+                    projectId: projectId, volumeId: String(ref.objectId), chapterId: ""
+                }
+            }
             appController.openWriting(projectId, window.projectTitleById(projectId) || qsTr("作品"))
+            if (ref.kind === "volume")
+                window.applyPendingAnnotationChapter()
             if (ref.kind === "chapter") {
                 var chapter = null
                 var tree = window.appState && window.appState.tree ? window.appState.tree : []
@@ -1190,6 +1197,11 @@ Kirigami.ApplicationWindow {
         var pending = window.pendingAnnotationChapter
         var workspace = writingWorkspaceLoader.item
         if (!pending || !workspace || workspace.workspaceProjectId !== pending.projectId) return false
+        if (!pending.chapterId) {
+            if (!workspace.revealAnnotationVolume(pending.volumeId)) return false
+            window.pendingAnnotationChapter = null
+            return true
+        }
         if (!pending.volumeId) {
             var tree = window.appState && window.appState.tree ? window.appState.tree : []
             for (var i = 0; i < tree.length; ++i) {

@@ -3757,12 +3757,12 @@
         <translation>章节</translation>
     </message>
     <message>
-        <source>搜索星图或节点</source>
-        <translation>搜索星图或节点</translation>
+        <source>没有可链接的匹配对象</source>
+        <translation>没有可链接的匹配对象</translation>
     </message>
     <message>
-        <source>没有匹配的星图或节点</source>
-        <translation>没有匹配的星图或节点</translation>
+        <source>更多结果</source>
+        <translation>更多结果</translation>
     </message>
 </context>
 <context>
@@ -4461,8 +4461,8 @@
         <translation>全部节点</translation>
     </message>
     <message>
-        <source>按节点模板筛选</source>
-        <translation>按节点模板筛选</translation>
+        <source>按节点类型筛选</source>
+        <translation>按节点类型筛选</translation>
     </message>
 </context>
 <context>
@@ -5272,6 +5272,22 @@
 <context>
     <name>StarMapNodeTemplates</name>
     <message>
+        <source>主题</source>
+        <translation>主题</translation>
+    </message>
+    <message>
+        <source>时间线</source>
+        <translation>时间线</translation>
+    </message>
+    <message>
+        <source>章节</source>
+        <translation>章节</translation>
+    </message>
+    <message>
+        <source>自定义</source>
+        <translation>自定义</translation>
+    </message>
+    <message>
         <source>事件</source>
         <translation>事件</translation>
     </message>
@@ -5505,6 +5521,26 @@
     <message>
         <source>链接目标不存在</source>
         <translation>链接目标不存在</translation>
+    </message>
+</context>
+
+<context>
+    <name>StarMapBacklinkOverlay</name>
+    <message>
+        <source>链接到此星图</source>
+        <translation>链接到此星图</translation>
+    </message>
+    <message>
+        <source>链接到此处</source>
+        <translation>链接到此处</translation>
+    </message>
+    <message>
+        <source>未命名</source>
+        <translation>未命名</translation>
+    </message>
+    <message>
+        <source>链接来源已不存在或尚未下载</source>
+        <translation>链接来源已不存在或尚未下载</translation>
     </message>
 </context>
 </TS>

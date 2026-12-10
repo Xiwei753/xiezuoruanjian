@@ -234,6 +234,9 @@ Rectangle {
                     aiEnabled: root.aiEnabled
                     embedded: true
                     onAnnotationToolRequested: function(toolKey) { root.toolRequested(toolKey) }
+                    onAnnotationTargetRequested: function(target) {
+                        root.annotationTargetActivated(target)
+                    }
 
                     onBackClicked: {
                         root.embeddedStarmapId = ""

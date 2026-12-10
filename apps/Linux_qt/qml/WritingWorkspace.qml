@@ -884,6 +884,11 @@ Rectangle {
     // Issue #1062 1.3：打开章节支持“先保存当前章节再打开”。
     // onOpened(ok, result) 可选：立即打开 / 保存回执后续开都会恰好回调一次。
     // 返回值只表示“已发起或已打开”，最终失败通过 onOpened(false) 通知。
+    function revealAnnotationVolume(volumeId) {
+        root.setPaneCollapsed("left", false)
+        return sidebarRect.revealVolume(volumeId)
+    }
+
     function openChapter(pId, vId, cId, cTitle, onOpened) {
         var notify = typeof onOpened === "function" ? onOpened : null
         if (!pId || !vId || !cId) {
@@ -1337,7 +1342,12 @@ Rectangle {
                         starMapControllerRef: root.starMapControllerRef
                         appState: root.appState
                         onAnnotationTargetActivated: function(target) {
-                            root.annotationTargetRequested(target)
+                            root.flushActiveEditorBeforeSync(function(ok) {
+                                if (ok)
+                                    root.annotationTargetRequested(target)
+                                else if (root.editorBackendRef)
+                                    root.editorBackendRef.save_status = root.preSyncFlushFailureReason
+                            })
                         }
                         onToolRequested: function(toolKey) {
                             root.requestToolPaneOpen(toolKey, true)

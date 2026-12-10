@@ -403,6 +403,35 @@ Item {
         return { kind: "starMap", projectId: projectId, objectId: sceneId }
     }
 
+    function backlinkMapRef(id, projectId) {
+        return { kind: "starMap", projectId: projectId || null, objectId: id }
+    }
+
+    readonly property var backlinkSelection: {
+        var scene = canvas.activeScene()
+        if (!root.visible || !scene || !scene.ready || scene.scenePathKey !== canvas.routeKey)
+            return null
+        var selected = sharedSelectionController.identity
+        var activeId = String(canvas.currentStarmapId)
+        if (selected.scenePathKey !== canvas.routeKey || !selected.itemId)
+            return { refs: [backlinkMapRef(activeId, root.annotationProjectId)] }
+        if (selected.kind === "node")
+            return { kind: "node", id: selected.itemId, refs: [
+                { kind: "nodeInstance", starmapId: activeId, objectId: selected.itemId }
+            ] }
+        if (selected.kind === "embed") {
+            var embed = scene.hitEmbed(selected.itemId)
+            if (!embed) return null
+            var refs = []
+            if (!embed.legacyPortalNodeId)
+                refs.push({ kind: "embedInstance", starmapId: activeId, objectId: selected.itemId })
+            if (embed.targetStarmapId)
+                refs.push(backlinkMapRef(embed.targetStarmapId, projectIdForStarmap(embed.targetStarmapId)))
+            return { kind: "embed", id: selected.itemId, refs: refs }
+        }
+        return null
+    }
+
     // Issue #984：对壳层暴露星图节点编辑的离开前保存入口。
     // 搜索跳章节/根图等会让 Loader 失活的导航必须先确认这里返回 true。
     function flushPendingNodeEdit() {
@@ -796,6 +825,30 @@ Item {
                     onVisibleChanged: {
                         if (!visible)
                             canvas.resetInteraction()
+                    }
+                }
+
+                StarMapBacklinkOverlay {
+                    id: backlinkOverlay
+                    width: canvas.interactiveWidth
+                    height: canvas.height
+                    z: 5
+                    annotationBackendRef: root.annotationBackendRef
+                    query: {
+                        var selected = root.backlinkSelection
+                        return selected ? JSON.stringify(selected.refs) : ""
+                    }
+                    mapOverview: !!root.backlinkSelection && !root.backlinkSelection.kind
+                    anchorRect: {
+                        var selected = root.backlinkSelection
+                        var scene = canvas.activeScene()
+                        return selected && selected.kind && scene
+                            ? scene.backlinkAnchorRect(selected.kind, selected.id) : null
+                    }
+                    drawingAllowed: root.visible && !canvas.hasActiveNodeEdit()
+                    onTargetActivated: function(target) {
+                        if (canvas.flushPendingNodeEdit())
+                            root.annotationTargetRequested(target)
                     }
                 }
 

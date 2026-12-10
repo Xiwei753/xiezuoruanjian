@@ -572,6 +572,7 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/MotionDisclosure.qml");
     println!("cargo:rerun-if-changed=qml/StarMapPage.qml");
     println!("cargo:rerun-if-changed=qml/StarMapWorkspace.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapBacklinkOverlay.qml");
     // Issue #822: 递归内容容器，替代已删除的 StarMapScene.qml
     println!("cargo:rerun-if-changed=qml/StarMapSceneContent.qml");
     println!("cargo:rerun-if-changed=qml/StarMapCanvas.qml");

@@ -1177,6 +1177,24 @@ impl WriterCoreApi {
                 "status_code".to_string(),
                 serde_json::Value::String(output.overall_status.clone()),
             );
+            fields.insert("target_count".to_string(), output.targets.len().into());
+            fields.insert("uploaded".to_string(), output.total_uploaded.into());
+            fields.insert("downloaded".to_string(), output.total_downloaded.into());
+            fields.insert(
+                "local_deletes".to_string(),
+                output.total_local_deletes.into(),
+            );
+            fields.insert(
+                "remote_deletes".to_string(),
+                output.total_remote_deletes.into(),
+            );
+            fields.insert("conflicts".to_string(), output.total_conflicts.into());
+            if let Some(stage) = &output.failure_stage {
+                fields.insert("failure_stage".to_string(), stage.clone().into());
+            }
+            if let Some(category) = &output.error_category {
+                fields.insert("error_category".to_string(), category.clone().into());
+            }
         } else if let Err(error) = &result {
             fields.insert(
                 "error_code".to_string(),

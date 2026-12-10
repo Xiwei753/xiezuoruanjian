@@ -11,10 +11,11 @@ Rectangle {
     property string projectId: ""
     property var sourceRef: null
     property var initialTargets: []
-    property bool starMapTargetsOnly: false
     property var results: []
     property var selectedTargets: []
     property string pendingRequestId: ""
+    property string searchQuery: ""
+    property string nextCursor: ""
     property string errorText: ""
     property bool loading: false
     property bool searched: false
@@ -25,18 +26,22 @@ Rectangle {
     color: Kirigami.Theme.alternateBackgroundColor
 
     function startSearch() {
-        if (!searchBackendRef || searchField.text.trim().length === 0) {
-            results = []
-            pendingRequestId = ""
-            loading = false
-            searched = false
-            return
-        }
+        searchQuery = searchField.text.trim()
+        results = []
+        nextCursor = ""
+        searched = false
+        pendingRequestId = ""
+        loading = false
+        if (searchQuery) requestPage(false)
+    }
+
+    function requestPage(append) {
+        if (!searchBackendRef || loading) return
         loading = true
         errorText = ""
         pendingRequestId = searchBackendRef.search(
-            searchField.text.trim(), starMapTargetsOnly ? "starmaps" : "all", 40, "",
-            JSON.stringify({ currentProjectId: projectId }), false)
+            searchQuery, "all", 40, append ? nextCursor : "",
+            JSON.stringify({ currentProjectId: projectId }), append)
     }
 
     function objectRefKindLabel(kind) {
@@ -53,6 +58,8 @@ Rectangle {
 
     function resetSearch() {
         searchField.clear()
+        searchQuery = ""
+        nextCursor = ""
         searched = false
         pendingRequestId = ""
         loading = false
@@ -64,7 +71,11 @@ Rectangle {
     function targetForResult(result) {
         var objectId = String(result && result.objectId ? result.objectId : "")
         var t = result && result.target ? result.target : ({})
-        if (starMapTargetsOnly && (!t.starmapId || t.edgeId || t.linkId))
+        // These search hits describe a setting, relation or existing link, not
+        // a registered ObjectRef. Do not substitute their owning map or work.
+        var scope = result && result.scope
+        if (t.edgeId || t.linkId || t.settingKey || t.settingSection
+                || scope === "annotationTag" || scope === "annotationLink")
             return null
         var targetProjectId = String(t.projectId || "")
         var p = targetProjectId || projectId
@@ -76,8 +87,8 @@ Rectangle {
         if (t.nodeId && t.starmapId) {
             // nodeId 是画布实例 ID；只在明确带 assetId 时链接共享素材。
             var assetId = String(t.assetId || "")
-            if (assetId && !starMapTargetsOnly)
-                return { objectRef: { kind: "nodeAsset", projectId: p, objectId: assetId } }
+            if (assetId)
+                return { objectRef: { kind: "nodeAsset", projectId: targetProjectId || null, objectId: assetId } }
             return { objectRef: { kind: "nodeInstance",
                                   starmapId: String(t.starmapId), objectId: String(t.nodeId) } }
         }
@@ -101,15 +112,23 @@ Rectangle {
     function sameTarget(a, b) {
         var left = a && a.objectRef
         var right = b && b.objectRef
-        // 已有链接来自 Core；按对象归属与 ID 比较，忽略无关的可选字段。
-        if (left && right && left.kind === right.kind) {
-            if (left.kind === "embedInstance" || left.kind === "nodeInstance")
-                return left.starmapId === right.starmapId && left.objectId === right.objectId
-            if (left.kind === "starMap")
-                return left.objectId === right.objectId
-                    && (left.projectId || null) === (right.projectId || null)
-        }
+        if (left && right)
+            return left.kind === right.kind && left.objectId === right.objectId
+                && (left.projectId || null) === (right.projectId || null)
+                && (left.starmapId || null) === (right.starmapId || null)
+                && (left.anchorId || null) === (right.anchorId || null)
         return JSON.stringify(a) === JSON.stringify(b)
+    }
+
+    function linkableResults(items) {
+        var seen = []
+        return items.filter(function(item) {
+            const target = targetForResult(item)
+            if (!target || seen.some(function(previous) { return sameTarget(previous, target) }))
+                return false
+            seen.push(target)
+            return true
+        })
     }
 
     function isSelected(target) {
@@ -138,15 +157,13 @@ Rectangle {
             root.pendingRequestId = ""
             if (error && String(error).length) {
                 root.errorText = String(error)
-                root.results = []
                 return
             }
             try {
                 var page = JSON.parse(String(pageJson || "{}"))
                 var items = page && page.items ? page.items : []
-                root.results = root.starMapTargetsOnly
-                    ? items.filter(function(item) { return root.targetForResult(item) !== null })
-                    : items
+                root.results = root.linkableResults(append ? root.results.concat(items) : items)
+                root.nextCursor = String(page && page.nextCursor || "")
             } catch (e) {
                 root.errorText = qsTr("搜索结果格式异常")
                 root.results = []
@@ -168,8 +185,7 @@ Rectangle {
                 id: searchField
                 objectName: "annotationLinkSearchField"
                 Layout.fillWidth: true
-                placeholderText: root.starMapTargetsOnly ? qsTr("搜索星图或节点")
-                    : qsTr("搜索作品、章节、正文或星图对象")
+                placeholderText: qsTr("搜索作品、章节、正文或星图对象")
                 onAccepted: root.startSearch()
             }
             Button { text: qsTr("搜索"); onClicked: root.startSearch() }
@@ -217,9 +233,9 @@ Rectangle {
 
         Label {
             Layout.fillWidth: true
-            visible: root.starMapTargetsOnly && root.searched && !root.loading
-                && root.results.length === 0 && !root.errorText
-            text: qsTr("没有匹配的星图或节点")
+            visible: root.searched && !root.loading
+                && root.results.length === 0 && !root.errorText && !root.nextCursor
+            text: qsTr("没有可链接的匹配对象")
         }
 
         Label {
@@ -233,7 +249,14 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Label { Layout.fillWidth: true; text: qsTr("已选 %1 个目标").arg(root.selectedTargets.length) }
-            Button { text: qsTr("取消"); onClicked: root.cancelled() }
+            Button {
+                objectName: "moreAnnotationLinkResults"
+                text: qsTr("更多结果")
+                visible: root.nextCursor.length > 0
+                enabled: !root.loading
+                onClicked: root.requestPage(true)
+            }
+            Button { objectName: "cancelAnnotationLinks"; text: qsTr("取消"); onClicked: root.cancelled() }
             Button {
                 objectName: "confirmAnnotationLinks"
                 text: qsTr("添加链接")

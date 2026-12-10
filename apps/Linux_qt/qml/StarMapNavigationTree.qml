@@ -59,8 +59,19 @@ Rectangle {
     property string loadedRootStarmapId: ""
     // 模型按展开状态输出的扁平行快照。
     property var unfilteredRows: []
-    readonly property var filterOptions: [{ kind: "", label: qsTr("全部节点") }].concat(NodeTemplates.options())
-    readonly property var rows: NodeTemplates.filterRows(unfilteredRows, typeFilter.currentValue)
+    readonly property var nodeKinds: NodeTemplates.options()
+    readonly property var availableNodeKinds: NodeTemplates.availableOptions(unfilteredRows, nodeKinds)
+    readonly property var filterOptions: [{ kind: "", label: qsTr("全部节点") }].concat(availableNodeKinds)
+    property string selectedNodeKind: ""
+    readonly property int nodeKindFilterIndex: Math.max(0,
+        filterOptions.findIndex(option => option.kind === selectedNodeKind))
+    readonly property var rows: NodeTemplates.filterRows(unfilteredRows, filterOptions[nodeKindFilterIndex].kind)
+
+    // 行变化可能使原来的类型消失；回到“全部”，不要留下空目录或错选其它类型。
+    onAvailableNodeKindsChanged: {
+        if (selectedNodeKind !== "" && !availableNodeKinds.some(option => option.kind === selectedNodeKind))
+            selectedNodeKind = ""
+    }
 
     // 读取当前根失败时的真实错误；成功刷新会清空。
     property string loadError: ""
@@ -430,10 +441,13 @@ Rectangle {
             objectName: "starMapNodeTypeFilter"
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
+            visible: root.availableNodeKinds.length > 0
             model: root.filterOptions
             textRole: "label"
             valueRole: "kind"
-            Accessible.name: qsTr("按节点模板筛选")
+            currentIndex: root.nodeKindFilterIndex
+            onActivated: index => { root.selectedNodeKind = valueAt(index) }
+            Accessible.name: qsTr("按节点类型筛选")
         }
 
         ListView {
@@ -461,8 +475,8 @@ Rectangle {
                     const kind = modelData.nodeKind
                     if (!kind || kind === "Note")
                         return ""
-                    const template = root.filterOptions.find(option => option.kind === kind)
-                    return template ? template.label : ""
+                    const option = root.nodeKinds.find(option => option.kind === kind)
+                    return option ? option.label : ""
                 }
                 selected: root.currentObjectKey !== ""
                     ? String(modelData.objectKey || "") === root.currentObjectKey
