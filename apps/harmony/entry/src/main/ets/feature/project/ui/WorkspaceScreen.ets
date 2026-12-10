@@ -1,5 +1,5 @@
 import { openChapterLinksDialog } from '../../editor/annotation/ChapterLinksDialog'
-import { Routes, WorkspaceRouteParams, WritingRouteParams, StarMapRouteParams } from '../../../app/navigation/Routes'
+import { Routes, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import emitter from '@ohos.events.emitter'
@@ -678,8 +678,7 @@ export struct WorkspaceScreen {
       MenuItem({ content: '超链接…' }).onClick(() => {
         const chapterId = this.viewModel.currentMenuChapterId
         if (!chapterId) return
-        openChapterLinksDialog(this.getUIContext(), this.viewModel.projectId, chapterId, this.chapterMenuTitle,
-          (param: StarMapRouteParams): void => { this.navPathStack.pushPath({ name: Routes.StarMap, param }) })
+        openChapterLinksDialog(this.getUIContext(), this.viewModel.projectId, chapterId, this.chapterMenuTitle, this.navPathStack)
       })
       ForEach(this.viewModel.getContextActions(ActionTarget.Chapter), (slot: ActionSlot) => {
         MenuItem({ content: this.getActionLabel(slot.role) })

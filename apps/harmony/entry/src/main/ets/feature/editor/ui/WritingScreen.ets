@@ -1546,8 +1546,7 @@ export struct WritingScreen {
         onCreateChapter: (volumeId: string): void => { this.createChapter(volumeId) },
         onDeleteVolume: (volumeId: string): void => { this.deleteVolume(volumeId) },
         onChapterLinks: (chapterId: string, title: string): void => {
-          openChapterLinksDialog(this.getUIContext(), this.projectId, chapterId, title,
-            (param: StarMapRouteParams): void => { this.navPathStack.pushPath({ name: Routes.StarMap, param }) })
+          openChapterLinksDialog(this.getUIContext(), this.projectId, chapterId, title, this.navPathStack)
         },
         onDeleteChapter: (chapterId: string): void => { this.deleteChapter(chapterId) },
         onRetryTree: (): void => {

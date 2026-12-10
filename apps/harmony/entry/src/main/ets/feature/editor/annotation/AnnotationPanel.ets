@@ -1,3 +1,4 @@
+import { linkableObjectForSearchResult } from './AnnotationLinkTargets'
 import { NativeAnnotationBridge } from '../../../corebridge/native/NativeAnnotationBridge'
 import {
   AnnotationNamedEntryDto, AnnotationObjectLinkDto, AnnotationObjectRefDto,
@@ -259,38 +260,12 @@ export struct AnnotationPanel {
       this.searchResults = []
       return
     }
-    this.searchResults = result.data.items
+    this.searchResults = result.data.items.filter((item) => linkableObjectForSearchResult(item, this.projectId) !== null)
     this.errorMessage = ''
   }
 
-  private objectRefForResult(result: SearchResult): AnnotationObjectRefDto | null {
-    const target = result.target
-    const projectId = target.projectId ?? this.projectId
-    if (projectId.length === 0) return null
-    const entryPrefix = `annotation:${projectId}:entry:`
-    if (result.objectId.startsWith(entryPrefix)) {
-      return { kind: 'namedEntry', projectId: projectId,
-        objectId: result.objectId.substring(entryPrefix.length) }
-    }
-    // #1060：搜索结果指向画布实例，实例必须带 starmapId 才能定位所在画布。
-    if (target.nodeId !== null) {
-      if (target.starmapId === null) return null
-      return { kind: 'nodeInstance', projectId: projectId, starmapId: target.starmapId,
-        objectId: target.nodeId }
-    }
-    if (target.embedId !== null) {
-      if (target.starmapId === null) return null
-      return { kind: 'embedInstance', projectId: projectId, starmapId: target.starmapId,
-        objectId: target.embedId }
-    }
-    if (target.starmapId !== null) return { kind: 'starMap', projectId: projectId, objectId: target.starmapId }
-    if (target.chapterId !== null) return { kind: 'chapter', projectId: projectId, objectId: target.chapterId }
-    if (target.volumeId !== null) return { kind: 'volume', projectId: projectId, objectId: target.volumeId }
-    return { kind: 'project', projectId: projectId, objectId: projectId }
-  }
-
   private async addObjectLink(result: SearchResult): Promise<void> {
-    const ref = this.objectRefForResult(result)
+    const ref = linkableObjectForSearchResult(result, this.projectId)
     if (ref === null) return
     this.busy = true
     const created = await this.bridge.createLink(this.target, { objectRef: ref })
@@ -474,7 +449,7 @@ export struct AnnotationPanel {
                 .maxLines(2)
             }
               .width('100%')
-              .enabled(!this.busy && this.objectRefForResult(result) !== null)
+              .enabled(!this.busy && linkableObjectForSearchResult(result, this.projectId) !== null)
               .onClick(() => { void this.addObjectLink(result) })
           }, (result: SearchResult) => result.objectId)
 
