@@ -751,6 +751,9 @@ fn full_sync_failure_stage(r: &crate::sync::types::FullSyncResult) -> Option<Str
         }
     }
 
+    if let Some(phase) = &r.round_failure_phase {
+        return Some(phase.clone());
+    }
     let overall_priority = priority(&r.overall_status);
     if overall_priority == 0 {
         return None;

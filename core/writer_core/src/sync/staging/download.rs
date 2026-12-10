@@ -3,8 +3,8 @@
 //! 传输层只做三件事：
 //!
 //! 1. 读远端固定 HEAD 上的对象索引（manifest）；
-//! 2. 只下载裁决需要的 blob：远端版本与已确认基线不同，或旧冲突记录要求
-//!    采用远端；版本比较先于内容读取，缺失 blob 是真实读失败；
+//! 2. 已确认基线命中直接跳过；本地内容已等于新远端版本时复用该内容。
+//!    其余变化或明确要求采用远端的对象才下载；缺失的远端 blob 是真实读失败；
 //! 3. 把远端索引记录原样写进 staging manifest，供提交阶段做唯一一次裁决。
 //!
 //! 这里不做业务合并、不做 LWW 裁决、不复制本地整棵目录：裁决只在
@@ -122,7 +122,7 @@ pub(crate) fn read_remote_tree(
 /// 增量下载远端变化对象到 staging，并把远端索引记录写进 staging manifest。
 ///
 /// - 远端内容与已确认基线相同 → 不下载（未参与本轮）；
-/// - 远端内容不同 → 只下载这一个 blob；
+/// - 远端版本变化且本地已有同版字节 → 用本地副本做 staging，不重复下载；
 /// - 旧冲突记录要求采用远端 → 即使停在基线也下载，供提交阶段直接落地；
 /// - 远端索引记录了 delete → 只写记录，不读 blob。
 pub(crate) fn stage_remote_changes(
@@ -195,6 +195,7 @@ pub(crate) fn stage_remote_changes(
     // 有索引时只下载真正变化的 blob；无索引时上面已经按远端完整树下载过。
     if has_index {
         let mut downloads = Vec::new();
+        let canonical_root = std::cell::OnceCell::new();
         for record in records.values() {
             if record.op == "delete" {
                 outcome.remote_deletes.push(record.path.clone());
@@ -203,8 +204,10 @@ pub(crate) fn stage_remote_changes(
             if record.content_hash.is_empty() {
                 continue;
             }
+            let validated = crate::sync::path::ValidatedSyncPath::new(&record.path)?;
             let force_fetch = pending_take_remote.contains(&record.path);
-            let local_present = known_root.join(&record.path).is_file();
+            let local_path = validated.join_under(known_root);
+            let local_present = local_path.is_file();
             if !force_fetch
                 && local_present
                 && known.get(&record.path).map(String::as_str) == Some(record.content_hash.as_str())
@@ -213,7 +216,23 @@ pub(crate) fn stage_remote_changes(
                 // 本地对象缺失时仍要取固定版本 blob，供提交阶段恢复内容。
                 continue;
             }
-            let validated = crate::sync::path::ValidatedSyncPath::new(&record.path)?;
+            // A remote write may already have succeeded even though the
+            // previous response was lost. Freeze an identical local copy in
+            // staging: if live changes before commit, the pinned bytes are
+            // still available for conflict comparison or applying the remote.
+            if !force_fetch && local_present {
+                let root = canonical_root.get_or_init(|| known_root.canonicalize().ok());
+                if let (Some(root), Ok(candidate)) = (root, local_path.canonicalize()) {
+                    if candidate.starts_with(root) {
+                        if let Ok(bytes) = std::fs::read(candidate) {
+                            if crate::sync::hash::content_md5(&bytes) == record.content_hash {
+                                write_staging_blob(staging_root, validated.as_str(), &bytes)?;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
             let remote_path = format!(
                 "{}/{}",
                 target.remote_prefix.trim_end_matches('/'),

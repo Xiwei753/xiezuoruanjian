@@ -54,6 +54,9 @@ pub struct TargetSyncPlan {
 /// `total_*` 为上传/下载/删除/冲突的聚合统计。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FullSyncResult {
+    /// Failure of the overall round, when it determines the returned status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round_failure_phase: Option<String>,
     pub overall_status: SyncStatus,
     pub targets: Vec<TargetSyncResult>,
     pub total_uploaded: u32,

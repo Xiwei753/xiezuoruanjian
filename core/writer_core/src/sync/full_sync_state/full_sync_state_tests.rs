@@ -7,6 +7,7 @@ mod tests {
 
     fn success_result() -> FullSyncResult {
         FullSyncResult {
+            round_failure_phase: None,
             overall_status: SyncStatus::Success,
             targets: vec![crate::sync::types::TargetSyncResult {
                 target_kind: "app".to_string(),
@@ -32,6 +33,7 @@ mod tests {
 
     fn partial_failure_result() -> FullSyncResult {
         FullSyncResult {
+            round_failure_phase: None,
             overall_status: SyncStatus::Error("one_or_more_targets_failed".to_string()),
             targets: vec![
                 crate::sync::types::TargetSyncResult {

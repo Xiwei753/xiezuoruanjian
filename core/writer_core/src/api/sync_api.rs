@@ -2043,9 +2043,8 @@ impl WriterCoreApi {
                 );
             }
 
-            // Local live/state commit is delayed until the single remote
-            // publication succeeds.  This keeps known_files from advancing for
-            // content that was never pushed.
+            // Defer the live commit to the next stage. Remote writes are
+            // published as a single batch after the durable local decisions.
             completed_transfer_results.push(target_sync_result.clone());
             pending_commits.push(PendingTargetCommit {
                 target_index,
@@ -2099,6 +2098,7 @@ impl WriterCoreApi {
         // 每个 target 的完整发布增量：只在提交成功后生成，包含实际成功的
         // 对象决议与对应远端索引；三者一起进入同一次 Git 提交。
         struct TargetPublishDelta<'p> {
+            result_index: usize,
             round: crate::sync::provider::round::RoundProvider<'p>,
             decisions: Vec<(String, crate::sync::decision::DurableObjectDecision)>,
             objects: Vec<crate::sync::staging::PublishObject>,
@@ -2157,6 +2157,10 @@ impl WriterCoreApi {
                 &target_sync_result,
                 diagnostic_operation_id,
             );
+            // Transfer and local commit can only stage remote writes. Count them
+            // below once the remote provider returns a successful publish receipt.
+            target_with_conflicts.result.uploaded_files.clear();
+            target_with_conflicts.result.remote_deletes.clear();
             let commit_failed = matches!(
                 target_with_conflicts.result.status,
                 crate::sync::SyncStatus::RecoverableError(_)
@@ -2272,6 +2276,7 @@ impl WriterCoreApi {
                         match (delta_error, resolved) {
                             (None, Some((sync_root, sync_target))) => {
                                 target_deltas.push(TargetPublishDelta {
+                                    result_index: all_targets.len(),
                                     round: target_round,
                                     decisions: mapped,
                                     objects: target_batch.objects.clone(),
@@ -2373,18 +2378,14 @@ impl WriterCoreApi {
                 );
             }
             let sync_result = &target_with_conflicts.result;
-            let uploaded = sync_result.uploaded_files.len();
             let downloaded = sync_result.downloaded_files.len();
             let local_deleted = sync_result.local_deletes.len();
-            let remote_deleted = sync_result.remote_deletes.len();
             let overwritten = sync_result.overwritten_files.len();
             let ignored = sync_result.ignored_files.len();
             let conflicts = sync_result.conflicts.len();
             for (name, value) in [
-                ("uploaded", uploaded),
                 ("downloaded", downloaded),
                 ("local_deleted", local_deleted),
-                ("remote_deleted", remote_deleted),
                 ("overwritten", overwritten),
                 ("ignored", ignored),
                 ("conflicts", conflicts),
@@ -2398,10 +2399,8 @@ impl WriterCoreApi {
             }
             let decision_summary = if conflicts > 0 {
                 "conflict"
-            } else if downloaded > 0 || remote_deleted > 0 {
+            } else if downloaded > 0 || local_deleted > 0 {
                 "remote_change_applied"
-            } else if uploaded > 0 || local_deleted > 0 {
-                "local_change_published"
             } else if overwritten > 0 {
                 "overwritten"
             } else if ignored > 0 {
@@ -2487,18 +2486,18 @@ impl WriterCoreApi {
                     if outcome.committed {
                         published_revision = Some(outcome.result.revision.0.clone());
                     }
-                    let outcome = if outcome.committed {
+                    let publish_outcome = if outcome.committed {
                         "committed"
                     } else {
                         "no_changes"
                     };
                     log::info!(
                         "[sync] full-sync remote publish: outcome={} buffered_paths={} duration_ms={}",
-                        outcome,
+                        publish_outcome,
                         pending_paths,
                         publish_started_at.elapsed().as_millis()
                     );
-                    publish_phase.finish_with_provider(outcome, provider);
+                    publish_phase.finish_with_provider(publish_outcome, provider);
                     // 远端提交成功：只用本轮实际裁决 + 发布回执结算账本事实，
                     // 不再从 preflight 快照/known_files 二次猜测。
                     let mut receipt_by_path: std::collections::HashMap<
@@ -2508,7 +2507,14 @@ impl WriterCoreApi {
                     for receipt in &publish_receipts {
                         receipt_by_path.insert(receipt.path.as_str(), receipt);
                     }
+                    let written: std::collections::HashSet<&str> = outcome
+                        .result
+                        .touched_paths
+                        .iter()
+                        .map(String::as_str)
+                        .collect();
                     for delta in &target_deltas {
+                        let target = &mut all_targets[delta.result_index].result;
                         let mut published = Vec::new();
                         let mut unconfirmed = false;
                         for (remote_path, decision) in &delta.decisions {
@@ -2537,6 +2543,16 @@ impl WriterCoreApi {
                                 continue;
                             }
                             let identity = identity.to_string();
+                            if written.contains(remote_path.as_str()) {
+                                match decision.op {
+                                    crate::sync::decision::DecisionOp::Upsert => {
+                                        target.uploaded_files.push(identity.clone());
+                                    }
+                                    crate::sync::decision::DecisionOp::Delete => {
+                                        target.remote_deletes.push(identity.clone());
+                                    }
+                                }
+                            }
                             let mutation = match decision.op {
                                 crate::sync::decision::DecisionOp::Upsert => delta
                                     .objects
@@ -2887,21 +2903,7 @@ impl WriterCoreApi {
                     );
                 }
             };
-            // Issue #1073：删除计数只报本轮真实发布/真实落盘的对象，不再把
-            // transfer 阶段读到的"远端删除事实"直接当成远程删除动作。
-            // - remote_deletes：本轮真正删除到远端的对象（publish delete）；
-            // - local_deletes：本轮由远端结论在本地真删除的文件（committed_paths）。
-            target_with_conflicts.result.uploaded_files.extend(
-                decisions
-                    .iter()
-                    .filter(|decision| decision.op == crate::sync::decision::DecisionOp::Upsert)
-                    .map(|decision| decision.identity.clone()),
-            );
-            target_with_conflicts.result.remote_deletes = decisions
-                .iter()
-                .filter(|decision| decision.op == crate::sync::decision::DecisionOp::Delete)
-                .map(|decision| decision.identity.clone())
-                .collect();
+            // 本地删除来自已经落盘的路径；远端计数留到发布回执返回后。
             target_with_conflicts.result.local_deletes = committed_paths
                 .iter()
                 .filter(|path| path.deleted)
@@ -2991,6 +2993,7 @@ impl WriterCoreApi {
     /// Issue #729：Prepare / Seed / 编排各阶段边界检查取消令牌后复用，避免重复构造。
     fn full_sync_noop_result() -> FullSyncResultDto {
         crate::sync::types::FullSyncResult {
+            round_failure_phase: None,
             overall_status: crate::sync::SyncStatus::Success,
             targets: Vec::new(),
             total_uploaded: 0,

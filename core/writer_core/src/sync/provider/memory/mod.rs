@@ -42,6 +42,8 @@ const LOCK_POISONED: &str = "memory provider lock poisoned";
 #[derive(Debug, Default)]
 pub struct MemoryProvider {
     store: Mutex<Store>,
+    #[cfg(test)]
+    lose_next_write_receipt: std::sync::atomic::AtomicBool,
 }
 
 impl MemoryProvider {
@@ -49,7 +51,15 @@ impl MemoryProvider {
     pub fn new() -> Self {
         Self {
             store: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            lose_next_write_receipt: Default::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn lose_next_write_receipt(&self) {
+        self.lose_next_write_receipt
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// 从初始条目创建内存 Provider（用于测试夹具）。
@@ -287,6 +297,16 @@ impl SyncProvider for MemoryProvider {
         }
         // 全部 mutation 成功后才提交，保证 batch 原子性。
         *store = next;
+        #[cfg(test)]
+        if !touched.is_empty()
+            && self
+                .lose_next_write_receipt
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(ProviderError::Network {
+                reason: "response lost after remote commit".to_string(),
+            });
+        }
         Ok(BatchCommitResult {
             revision: txn_revision,
             touched_paths: touched,

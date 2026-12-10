@@ -52,6 +52,7 @@ pub fn aggregate_full_sync_result(targets: Vec<TargetSyncResult>) -> FullSyncRes
         build_protocol_error_fields(&targets)
     {
         return FullSyncResult {
+            round_failure_phase: None,
             overall_status,
             targets,
             total_uploaded,
@@ -108,6 +109,7 @@ pub fn aggregate_full_sync_result(targets: Vec<TargetSyncResult>) -> FullSyncRes
     }
 
     FullSyncResult {
+        round_failure_phase: None,
         overall_status,
         targets,
         total_uploaded,

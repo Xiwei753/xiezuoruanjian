@@ -329,58 +329,55 @@ fn partial_sync_indexes_committed_star_map_definition() {
     assert_eq!(search("Lighthouse").len(), 1);
 }
 
-#[test]
-fn proof_device_aliases_sync_independently_and_publish_reset() {
-    use super::WriterCoreApi;
+fn sync_global_test_target(
+    api: &super::WriterCoreApi,
+    root: &std::path::Path,
+    provider: &crate::sync::provider::memory::MemoryProvider,
+) -> super::RoundOutcome {
     use crate::sync::{
         full_sync::{FullSyncPlan, PlannedTarget},
-        provider::{
-            memory::MemoryProvider, model::RemoteVersion, round::RoundProvider, SyncProvider,
-        },
+        provider::{model::RemoteVersion, round::RoundProvider, SyncProvider},
         types::{AppDataGroup, PlannedTargetKind, SyncPolicy, SyncTarget},
     };
 
-    fn sync(
-        api: &WriterCoreApi,
-        root: &std::path::Path,
-        provider: &MemoryProvider,
-    ) -> super::RoundOutcome {
-        let mut plan = FullSyncPlan {
-            sync_policy: SyncPolicy {
-                enabled: true,
-                ..Default::default()
-            },
-            force_sync: true,
-            app_data_root: root.into(),
-            targets: vec![PlannedTarget {
-                target: SyncTarget::app_data_group(AppDataGroup::Global),
-                local_root: root.into(),
-                staging_root: None,
-                target_kind: PlannedTargetKind::App,
-                project_id: None,
-                target_live_root: root.into(),
-                baseline_root: None,
-            }],
-        };
-        let runs = crate::sync::staging::prepare_staging_runs(&mut plan).unwrap();
-        let revision = provider.remote_revision().unwrap();
-        let round = RoundProvider::new(provider, revision.clone().map(RemoteVersion::new));
-        let result = api
-            .perform_full_sync_with_provider_for_run(
-                provider,
-                &round,
-                &plan,
-                runs,
-                None,
-                None,
-                None,
-                "proof-alias-test",
-                revision.as_deref(),
-            )
-            .unwrap();
-        assert!(result.publish_succeeded);
-        result
-    }
+    let mut plan = FullSyncPlan {
+        sync_policy: SyncPolicy {
+            enabled: true,
+            ..Default::default()
+        },
+        force_sync: true,
+        app_data_root: root.into(),
+        targets: vec![PlannedTarget {
+            target: SyncTarget::app_data_group(AppDataGroup::Global),
+            local_root: root.into(),
+            staging_root: None,
+            target_kind: PlannedTargetKind::App,
+            project_id: None,
+            target_live_root: root.into(),
+            baseline_root: None,
+        }],
+    };
+    let runs = crate::sync::staging::prepare_staging_runs(&mut plan).unwrap();
+    let revision = provider.remote_revision().unwrap();
+    let round = RoundProvider::new(provider, revision.clone().map(RemoteVersion::new));
+    api.perform_full_sync_with_provider_for_run(
+        provider,
+        &round,
+        &plan,
+        runs,
+        None,
+        None,
+        None,
+        "proof-alias-test",
+        revision.as_deref(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn proof_device_aliases_sync_independently_and_publish_reset() {
+    use super::WriterCoreApi;
+    use crate::sync::provider::{memory::MemoryProvider, SyncProvider};
 
     fn aliases(api: &WriterCoreApi) -> serde_json::Value {
         serde_json::from_str(&api.proof_device_aliases_json().unwrap()).unwrap()
@@ -394,17 +391,19 @@ fn proof_device_aliases_sync_independently_and_publish_reset() {
 
     api_a.set_proof_device_alias("device-a", "书桌").unwrap();
     api_b.set_proof_device_alias("device-b", "手机").unwrap();
-    let published = sync(&api_a, a.path(), &remote);
+    let published = sync_global_test_target(&api_a, a.path(), &remote);
     assert!(published.published_revision.is_some());
     assert!(published.result.total_uploaded > 0);
     assert!(!api_a.sync_has_pending_mutations());
 
     // Same device, same workspace, and nobody has touched the remote.
     let before_repeat = remote.list("").unwrap();
-    let saved = a.path().join("settings/proof-device-aliases/device-device-a.json");
+    let saved = a
+        .path()
+        .join("settings/proof-device-aliases/device-device-a.json");
     let saved_stamp = std::fs::metadata(&saved).unwrap().modified().unwrap();
     let saved_bytes = std::fs::read(&saved).unwrap();
-    let repeat = sync(&api_a, a.path(), &remote);
+    let repeat = sync_global_test_target(&api_a, a.path(), &remote);
     assert_eq!(repeat.result.total_downloaded, 0);
     assert_eq!(repeat.result.total_uploaded, 0);
     assert_eq!(repeat.result.total_conflicts, 0);
@@ -412,10 +411,13 @@ fn proof_device_aliases_sync_independently_and_publish_reset() {
     assert!(repeat.published_revision.is_none());
     assert_eq!(remote.list("").unwrap(), before_repeat);
     assert_eq!(std::fs::read(&saved).unwrap(), saved_bytes);
-    assert_eq!(std::fs::metadata(&saved).unwrap().modified().unwrap(), saved_stamp);
+    assert_eq!(
+        std::fs::metadata(&saved).unwrap().modified().unwrap(),
+        saved_stamp
+    );
 
-    sync(&api_b, b.path(), &remote);
-    let imported = sync(&api_a, a.path(), &remote);
+    sync_global_test_target(&api_b, b.path(), &remote);
+    let imported = sync_global_test_target(&api_a, a.path(), &remote);
     assert!(imported.result.total_downloaded > 0);
     assert!(imported.result.local_content_changed);
     let both = serde_json::json!({"device-a":"书桌", "device-b":"手机"});
@@ -423,11 +425,57 @@ fn proof_device_aliases_sync_independently_and_publish_reset() {
     assert_eq!(aliases(&api_b), both);
 
     api_b.set_proof_device_alias("device-a", "   ").unwrap();
-    sync(&api_b, b.path(), &remote);
-    sync(&api_a, a.path(), &remote);
+    sync_global_test_target(&api_b, b.path(), &remote);
+    sync_global_test_target(&api_a, a.path(), &remote);
     let remaining = serde_json::json!({"device-b":"手机"});
     assert_eq!(aliases(&api_a), remaining);
     assert_eq!(aliases(&api_b), remaining);
+}
+
+#[test]
+fn lost_publish_response_does_not_republish_or_reload_identical_content() {
+    use crate::sync::provider::{memory::MemoryProvider, SyncProvider};
+
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let api = super::WriterCoreApi::new(root, root.join("projects"));
+    let remote = MemoryProvider::new();
+    api.set_proof_device_alias("device-a", "书桌").unwrap();
+    let saved = root.join("settings/proof-device-aliases/device-device-a.json");
+    let original = std::fs::read(&saved).unwrap();
+    let original_stamp = std::fs::metadata(&saved).unwrap().modified().unwrap();
+
+    remote.lose_next_write_receipt();
+    let lost = sync_global_test_target(&api, root, &remote);
+    assert!(!lost.publish_succeeded);
+    assert_eq!(lost.result.total_uploaded, 0);
+    assert_eq!(lost.result.total_remote_deletes, 0);
+    assert_eq!(
+        lost.result.error_category.as_deref(),
+        Some("remote_publish_network")
+    );
+    assert_eq!(lost.result.failure_stage.as_deref(), Some("remote_publish"));
+    assert!(api.sync_has_pending_mutations());
+    let published = remote.list("").unwrap();
+    assert!(published.iter().any(|entry| remote
+        .read(&entry.path)
+        .unwrap()
+        .is_some_and(|object| object.content == original)));
+
+    let retry = sync_global_test_target(&api, root, &remote);
+    assert!(retry.publish_succeeded, "{:?}", retry.result);
+    assert_eq!(retry.result.total_conflicts, 0);
+    assert_eq!(retry.result.total_uploaded, 0);
+    assert_eq!(retry.result.total_downloaded, 0);
+    assert!(!retry.result.local_content_changed);
+    assert!(retry.published_revision.is_none());
+    assert!(!api.sync_has_pending_mutations());
+    assert_eq!(remote.list("").unwrap(), published);
+    assert_eq!(std::fs::read(&saved).unwrap(), original);
+    assert_eq!(
+        std::fs::metadata(&saved).unwrap().modified().unwrap(),
+        original_stamp
+    );
 }
 
 #[test]
@@ -675,7 +723,6 @@ fn classify_starmap_committed_paths_keeps_library_out_of_canvases() {
     assert_eq!(canvas("starmaps/"), None);
 }
 
-
 #[test]
 fn local_content_signal_distinguishes_editor_data_from_sync_bookkeeping() {
     use std::path::Path;
@@ -684,13 +731,19 @@ fn local_content_signal_distinguishes_editor_data_from_sync_bookkeeping() {
         "projects/p/app-meta/sync/state.local.json",
         "projects/p/app-meta/sync/conflicts.json",
     ] {
-        assert!(!super::sync_changes_workspace_content(Path::new(path)), "{path}");
+        assert!(
+            !super::sync_changes_workspace_content(Path::new(path)),
+            "{path}"
+        );
     }
     for path in [
         "settings/proof-device-aliases/device-example.json",
         "projects/p/volumes/v/chapters/c/chapter.md",
         "starmaps/demo/nodes/example.json",
     ] {
-        assert!(super::sync_changes_workspace_content(Path::new(path)), "{path}");
+        assert!(
+            super::sync_changes_workspace_content(Path::new(path)),
+            "{path}"
+        );
     }
 }

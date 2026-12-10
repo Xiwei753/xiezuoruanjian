@@ -62,6 +62,7 @@ impl crate::facade::WriterCore {
             ) {
                 result.overall_status =
                     crate::sync::SyncStatus::RecoverableError(failure.category.clone());
+                result.round_failure_phase = Some(failure.phase.to_string());
                 result.error = Some(failure.message.clone());
                 result.error_category = Some(failure.category.clone());
                 if failure.message_key.is_some() {
