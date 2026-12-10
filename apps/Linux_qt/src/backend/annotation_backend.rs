@@ -11,7 +11,7 @@ use writer_core::api::types::{
 };
 use writer_core::api::{ResultEnvelope, WriterCoreApi, WriterError};
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, OnceLock};
 use std::time::{Duration, Instant};
@@ -109,7 +109,7 @@ fn map_backlink_rows(
     references: Vec<AnnotationObjectRefDto>,
 ) -> Result<Vec<serde_json::Value>, WriterError> {
     let mut sources = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = BTreeSet::new();
     for reference in references {
         for link in api.find_backlinks(AnnotationTargetDto {
             object_ref: Some(reference),
