@@ -107,13 +107,13 @@ Rectangle {
         !root.leftPaneCollapsed && root.workbenchFitsFor(true, false)
     readonly property bool toolRailShown: !root.toolRailHidden
         && root.width >= root.editorMinWidth + root.toolRailWidth + root.splitHandleWidth
-            + (root.chapterNavigationShown ? root.listPaneMinWidth + root.splitHandleWidth : 0)
+            + (root.chapterNavigationShown ? root.chapterPaneWidth + root.splitHandleWidth : 0)
     readonly property bool drawerOpen:
         root.toolRailShown && !root.rightPaneCollapsed
         && root.workbenchFitsFor(root.chapterNavigationShown, true)
 
     // ── Issue #920 / #971：桌面 SplitView 尺寸与次要栏的有效可见状态 ──
-    readonly property int listPaneMinWidth: 200
+    readonly property int chapterPaneWidth: root.layoutState ? root.layoutState.defaultLeftWidth : 240
     // Issue #1016：右栏总最小宽度 = 内容 200 + 工具轨 56，避免 SplitView
     // 最小值 200 把工具内容挤到 144。
     readonly property int toolPaneContentMinWidth: 200
@@ -128,7 +128,7 @@ Rectangle {
     // Issue #1014：右栏宽度已包含 56vp 工具轨，不再单独给工具轨预留宽度。
     // 每个可见 pane 的预算都包含其原生 SplitView 分隔线。
     function workbenchFitsFor(chapterVisible, toolVisible) {
-        var needed = (chapterVisible ? root.listPaneMinWidth + root.splitHandleWidth : 0)
+        var needed = (chapterVisible ? root.chapterPaneWidth + root.splitHandleWidth : 0)
                    + (toolVisible ? root.toolPaneMinWidth + root.splitHandleWidth : 0)
                    + root.editorMinWidth
         return root.width >= needed
@@ -138,9 +138,6 @@ Rectangle {
     // 空间不足时始终优先保留正文，再让右工具栏、左章节栏依次让位。
     readonly property bool paneEdgeHandlesVisible: true
 
-    // Issue #1014：SplitView.preferredWidth 直接来自 DesktopLayoutState 的页面宽度，
-    // 页面切换 / 窗口缩放都不会反向改写用户拖动后的覆盖值。只有拖动结束才调用
-    // layoutState.setDraggedWidth()，正常布局重算不写持久化。
     // Issue #1016：每次实际布局把真实 pane 宽度/可见状态上报给顶栏，顶栏不再
     // 读取“期望宽度”造成与下方 SplitView 错位。
     function reportRenderedPane(side, pane) {
@@ -1056,21 +1053,80 @@ Rectangle {
 
     // Issue #977：顶栏已上移到 main.qml 的 DesktopTopBar。本页只负责顶栏以下的
     // 写作主体：「章节导航 | 正文 | 右侧可收起工具容器（工具内容 + 56vp rail）」。
-    // Issue #1014：内容区使用 Qt 原生 SplitView 管理三栏；右侧工具容器作为一个
-    // 整体 pane 参与拖动，宽度包含 RightDrawer 与 WritingToolRail。
+    // 章节栏独立停靠；SplitView 仅在正文与右侧工具容器之间处理拖动。
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
-            // SplitView 始终承载章节树、正文与右侧工具容器；次要 pane 按有效宽度让位。
+            WritingChapterNavigation {
+                id: sidebarRect
+                visible: root.chapterNavigationShown
+                Layout.preferredWidth: root.chapterPaneWidth
+                Layout.minimumWidth: Layout.preferredWidth
+                Layout.maximumWidth: Layout.preferredWidth
+                Layout.fillHeight: true
+                onWidthChanged: root.reportRenderedPane("left", sidebarRect)
+                onVisibleChanged: root.reportRenderedPane("left", sidebarRect)
+
+                dt: root.dt
+                tree: root.tree
+                workspaceProjectId: root.workspaceProjectId
+                workspaceProjectTitle: root.workspaceProjectTitle
+                currentChapterId: editorController.chapterId
+                // Issue #1051：左树拖动排序/跨卷移动通过 ProjectBackend 落盘。
+                projectBackendRef: root.projectBackendRef
+
+                onOpenChapter: function(pId, vId, cId, cTitle) {
+                    root.openChapter(pId, vId, cId, cTitle)
+                }
+                // Issue #1051 复审：跨卷移动先落盘当前正文，再交给 Core 移动；
+                // 成功后只迁移编辑器卷身份，不重新载入正文。
+                onChapterMoveRequested: function(pId, sourceVolumeId,
+                                                 targetVolumeId, cId, targetIndex) {
+                    root.requestChapterMove(pId, sourceVolumeId, targetVolumeId,
+                                            cId, targetIndex)
+                }
+                onReorderFailed: function(messageKey) {
+                    root.chapterNavigationReorderFailed(messageKey)
+                }
+                onCreateVolumeRequested: function(pId) {
+                    root.createVolumeRequested(pId)
+                }
+                onCreateChapterRequested: function(pId, vId) {
+                    root.createChapterRequested(pId, vId)
+                }
+                // 右键菜单可以在不切换编辑器章节的情况下回放目标章。
+                onChapterReplayRequested: function(chapterId) {
+                    proofReplayDialog.openForChapter(chapterId)
+                }
+                onRenameItemRequested: function(itemData) {
+                    root.renameItemRequested(itemData)
+                }
+                onDeleteItemRequested: function(itemData) {
+                    root.deleteItemRequested(itemData)
+                }
+            }
+
+            Item {
+                id: chapterDivider
+                visible: sidebarRect.visible
+                Layout.preferredWidth: root.layoutState ? root.layoutState.splitHandleWidth : 6
+                Layout.fillHeight: true
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 1
+                    height: parent.height
+                    color: Kirigami.Theme.disabledTextColor
+                    opacity: 0.3
+                }
+            }
+
             SplitView {
                 id: paneSplitView
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 orientation: Qt.Horizontal
-                // 拖动开始时记录两侧宽度，结束前后对比，只把真正被拖动的一侧
-                // 写成该页面的用户覆盖宽度。
-                property real resizeStartLeftWidth: 0
                 property real resizeStartRightWidth: 0
 
                 // Issue #922：原生分隔线。纯视觉 Rectangle，不手工放 MouseArea /
@@ -1105,79 +1161,21 @@ Rectangle {
                 // Issue #1014：只保存实际被拖动的那一侧；普通布局重算不落盘。
                 onResizingChanged: {
                     if (paneSplitView.resizing) {
-                        paneSplitView.resizeStartLeftWidth = sidebarRect.width
                         paneSplitView.resizeStartRightWidth = rightPaneContainer.width
                         return
                     }
                     if (!root.layoutState)
                         return
-                    var leftChanged = Math.abs(sidebarRect.width
-                                               - paneSplitView.resizeStartLeftWidth) > 0.5
                     var rightChanged = Math.abs(rightPaneContainer.width
                                                 - paneSplitView.resizeStartRightWidth) > 0.5
-                    if (leftChanged && sidebarRect.visible)
-                        root.layoutState.setDraggedWidth(root.pageKey, "left", sidebarRect.width)
                     if (rightChanged && root.drawerOpen)
-                        root.layoutState.setDraggedWidth(root.pageKey, "right",
+                        root.layoutState.setDraggedRightWidth(root.pageKey,
                                                          rightPaneContainer.width)
-                }
-
-                // Left sidebar: volume/chapter tree
-                // 章节导航作为 SplitView 子项，宽度由 preferredWidth 表达。
-                WritingChapterNavigation {
-                    id: sidebarRect
-                    visible: root.chapterNavigationShown
-                    // Issue #1014：用户拖动的宽度来自共享布局状态；SplitView 负责
-                    // 在当前窗口内做安全钳制，不会把临时变窄写回持久值。
-                    SplitView.minimumWidth: root.listPaneMinWidth
-                    SplitView.preferredWidth: root.layoutState
-                        ? root.layoutState.paneWidth(root.pageKey, "left")
-                        : root.listPaneMinWidth
-                    onWidthChanged: root.reportRenderedPane("left", sidebarRect)
-                    onVisibleChanged: root.reportRenderedPane("left", sidebarRect)
-
-                    dt: root.dt
-                    tree: root.tree
-                    workspaceProjectId: root.workspaceProjectId
-                    workspaceProjectTitle: root.workspaceProjectTitle
-                    currentChapterId: editorController.chapterId
-                    // Issue #1051：左树拖动排序/跨卷移动通过 ProjectBackend 落盘。
-                    projectBackendRef: root.projectBackendRef
-
-                    onOpenChapter: function(pId, vId, cId, cTitle) {
-                        root.openChapter(pId, vId, cId, cTitle)
-                    }
-                    // Issue #1051 复审：跨卷移动先落盘当前正文，再交给 Core 移动；
-                    // 成功后只迁移编辑器卷身份，不重新载入正文。
-                    onChapterMoveRequested: function(pId, sourceVolumeId,
-                                                     targetVolumeId, cId, targetIndex) {
-                        root.requestChapterMove(pId, sourceVolumeId, targetVolumeId,
-                                                cId, targetIndex)
-                    }
-                    onReorderFailed: function(messageKey) {
-                        root.chapterNavigationReorderFailed(messageKey)
-                    }
-                    onCreateVolumeRequested: function(pId) {
-                        root.createVolumeRequested(pId)
-                    }
-                    onCreateChapterRequested: function(pId, vId) {
-                        root.createChapterRequested(pId, vId)
-                    }
-                    // 右键菜单可以在不切换编辑器章节的情况下回放目标章。
-                    onChapterReplayRequested: function(chapterId) {
-                        proofReplayDialog.openForChapter(chapterId)
-                    }
-                    onRenameItemRequested: function(itemData) {
-                        root.renameItemRequested(itemData)
-                    }
-                    onDeleteItemRequested: function(itemData) {
-                        root.deleteItemRequested(itemData)
-                    }
                 }
 
                 // Middle Area: Toolbar + Editor
                 ColumnLayout {
-                    // 正文列吃满剩余宽度，左右拖动都会改变它；工具轨和正文优先保留。
+                    // 正文列吃满剩余宽度；工具轨和正文优先保留。
                     SplitView.fillWidth: true
                     SplitView.minimumWidth: root.editorMinWidth
                     spacing: 0
