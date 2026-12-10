@@ -2670,13 +2670,6 @@ pub(crate) fn commit_single_target_staging(
             let conflicts = publication.conflicts.or(recovered_conflicts);
 
             let publish = if matches!(&publication.result, TargetCommitResult::Ok) {
-                let deleted = committed_paths.iter().filter(|path| path.deleted).count();
-                log::info!(
-                    "[sync] target commit decision {} published {} object(s) ({} delete(s))",
-                    run.run_id(),
-                    committed_paths.len(),
-                    deleted
-                );
                 invalidate_correction_result_caches(
                     run.app_data_root(),
                     live_root,
