@@ -429,3 +429,97 @@ fn damaged_cached_manifest_uses_the_network_and_non_manifest_objects_are_not_cac
     assert_eq!(p.read(chapter).unwrap().unwrap().content, bytes);
     assert_eq!(p.network_metrics().request_count, 5);
 }
+
+#[test]
+fn sync_stages_large_stats_file_from_raw_contents_at_the_pinned_head() {
+    use crate::sync::types::{AppDataGroup, ManifestFileRecord, SyncManifest, SyncTarget};
+
+    let live = tempfile::tempdir().unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    let target = SyncTarget::app_data_group(AppDataGroup::StatsDevice("test-device".into()));
+    let path = "stats/events/test-device/2026-12-09.events.jsonl";
+    let bytes = b"{\"synthetic_fixture\":true}\n".repeat(50_000);
+    assert!(bytes.len() > 1_048_576);
+    let head = "a".repeat(40);
+    let oid = git_blob_oid(&bytes, GitObjectFormat::Sha1).unwrap();
+    let manifest = SyncManifest {
+        files: vec![ManifestFileRecord {
+            path: path.into(),
+            content_hash: crate::sync::hash::content_md5(&bytes),
+            updated_at_ms: 1,
+            deleted_at_ms: None,
+            device_id: "test-device".into(),
+            op: "upsert".into(),
+            schema_version: 1,
+        }],
+    };
+    let manifest = serde_json::to_vec(&manifest).unwrap();
+    let (provider, transport) = fixture(
+        API,
+        vec![
+            response(200, json!({"hash_algorithm": "sha1"})),
+            response(200, json!({"object": {"sha": head}})),
+            response(404, json!({})),
+            manifest_response(&manifest, "manifest"),
+            response(
+                200,
+                json!({"type":"file","encoding":"none","content":"","size":bytes.len(),"sha":oid}),
+            ),
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: bytes.clone(),
+            }),
+        ],
+    );
+    provider.remote_revision().unwrap();
+    let result = crate::sync::staging::download::stage_remote_changes(
+        &provider,
+        &target,
+        live.path(),
+        staging.path(),
+    )
+    .unwrap();
+    assert_eq!(result.downloaded, [path]);
+    assert_eq!(std::fs::read(staging.path().join(path)).unwrap(), bytes);
+    let requests = transport.requests.lock().unwrap();
+    let expected = format!("{API}/contents/{}?ref={head}", target.remote_path(path));
+    assert_eq!(requests[4].url, expected);
+    assert_eq!(requests[5].url, expected);
+    assert!(requests[4]
+        .headers
+        .iter()
+        .any(|(k, v)| k == "Accept" && v == "application/vnd.github.object+json"));
+    assert!(requests[5]
+        .headers
+        .iter()
+        .any(|(k, v)| k == "Accept" && v == "application/vnd.github.raw+json"));
+}
+
+#[test]
+fn incomplete_contents_never_looks_like_a_real_empty_file() {
+    let (provider, _) = fixture(
+        API,
+        vec![
+            response(
+                200,
+                json!({"type":"file","encoding":"base64","size":0,"content":""}),
+            ),
+            response(200, json!({"type":"file","encoding":"base64","size":7})),
+            response(200, json!({"type":"file","encoding":"none","size":7})),
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: vec![],
+            }),
+        ],
+    );
+    assert!(provider
+        .read("genuine-empty")
+        .unwrap()
+        .unwrap()
+        .content
+        .is_empty());
+    assert!(provider.read("missing-content").is_err());
+    assert!(provider.read("truncated-raw").is_err());
+}

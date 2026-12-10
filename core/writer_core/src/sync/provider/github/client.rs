@@ -97,16 +97,22 @@ pub(crate) fn execute_get(
     url: &str,
     token: &str,
 ) -> Result<HttpResponse, ProviderError> {
+    execute_get_with_accept(transport, url, token, "application/vnd.github+json")
+}
+
+fn execute_get_with_accept(
+    transport: &dyn SyncTransport,
+    url: &str,
+    token: &str,
+    accept: &str,
+) -> Result<HttpResponse, ProviderError> {
     let request = HttpRequest {
         method: "GET".to_string(),
         url: url.to_string(),
         headers: vec![
             ("Authorization".to_string(), format!("Bearer {}", token)),
             ("User-Agent".to_string(), "WriterApp/1.0".to_string()),
-            (
-                "Accept".to_string(),
-                "application/vnd.github+json".to_string(),
-            ),
+            ("Accept".to_string(), accept.to_string()),
         ],
         body: None,
     };
@@ -163,34 +169,80 @@ pub(crate) fn get_content(
     path: &str,
 ) -> Result<GitHubContent, ProviderError> {
     let url = format!("{}/contents/{}?ref={}", api_base, path, branch);
-    let resp = execute_get(transport, &url, token)?;
-    let status = resp.status;
-    let body = String::from_utf8(resp.body).unwrap_or_default();
-    if status == 404 {
+    let Some(json) = get_content_object(transport, &url, token, path)? else {
+        return Ok(None);
+    };
+    let sha = json["sha"].as_str().map(str::to_owned);
+    let bytes = match json["encoding"].as_str() {
+        // GitHub omits inline content for files over 1 MB. Request the bytes
+        // from the same API URL and pinned revision, never a download_url from
+        // the response (which could be on a different host or ref).
+        Some("none") => {
+            let raw =
+                execute_get_with_accept(transport, &url, token, "application/vnd.github.raw+json")?;
+            if raw.status != 200 {
+                return Err(map_http_error(
+                    &format!("get raw contents {path}"),
+                    raw.status,
+                    String::from_utf8_lossy(&raw.body).into_owned(),
+                ));
+            }
+            raw.body
+        }
+        Some("base64") | None => {
+            let content = json["content"]
+                .as_str()
+                .ok_or_else(|| ProviderError::Other {
+                    reason: format!("contents response missing file bytes for {path}"),
+                })?;
+            base64::engine::general_purpose::STANDARD
+                .decode(content.replace('\n', "").as_bytes())
+                .map_err(|e| ProviderError::Other {
+                    reason: format!("invalid base64 for {path}: {e}"),
+                })?
+        }
+        Some(encoding) => {
+            return Err(ProviderError::Other {
+                reason: format!("unsupported contents encoding for {path}: {encoding}"),
+            })
+        }
+    };
+    if let Some(size) = json["size"].as_u64() {
+        if bytes.len() as u64 != size {
+            return Err(ProviderError::Other {
+                reason: format!(
+                    "contents size mismatch for {path}: expected {size}, received {}",
+                    bytes.len()
+                ),
+            });
+        }
+    }
+    Ok(Some((bytes, sha)))
+}
+
+fn get_content_object(
+    transport: &dyn SyncTransport,
+    url: &str,
+    token: &str,
+    path: &str,
+) -> Result<Option<serde_json::Value>, ProviderError> {
+    let resp =
+        execute_get_with_accept(transport, url, token, "application/vnd.github.object+json")?;
+    if resp.status == 404 {
         return Ok(None);
     }
-    if !is_success_status(status) {
+    if !is_success_status(resp.status) {
         return Err(map_http_error(
-            &format!("get contents {}", path),
-            status,
-            body,
+            &format!("get contents {path}"),
+            resp.status,
+            String::from_utf8_lossy(&resp.body).into_owned(),
         ));
     }
-    let json: serde_json::Value =
-        serde_json::from_str(&body).map_err(|e| ProviderError::Other {
-            reason: format!("invalid contents json for {}: {}", path, e),
-        })?;
-    let sha = json["sha"].as_str().map(|s| s.to_string());
-    let content_b64 = json["content"]
-        .as_str()
-        .unwrap_or_default()
-        .replace('\n', "");
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(content_b64.as_bytes())
+    serde_json::from_slice(&resp.body)
+        .map(Some)
         .map_err(|e| ProviderError::Other {
-            reason: format!("invalid base64 for {}: {}", path, e),
-        })?;
-    Ok(Some((bytes, sha)))
+            reason: format!("invalid contents json for {path}: {e}"),
+        })
 }
 
 /// 仅获取远程文件的 SHA，不下载内容。用于 DELETE 操作的前置查询。
@@ -201,7 +253,9 @@ pub(crate) fn get_content_sha(
     branch: &str,
     path: &str,
 ) -> Result<Option<String>, ProviderError> {
-    Ok(get_content(transport, api_base, token, branch, path)?.and_then(|(_, sha)| sha))
+    let url = format!("{api_base}/contents/{path}?ref={branch}");
+    Ok(get_content_object(transport, &url, token, path)?
+        .and_then(|json| json["sha"].as_str().map(str::to_owned)))
 }
 
 /// 上传或更新远程文件（单次尝试）。
