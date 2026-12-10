@@ -133,7 +133,6 @@ QtObject {
     property bool correctionPeriodicScanQueued: false
     property bool correctionManualScanQueued: false
     readonly property int correctionPeriodicIntervalMs: 60000
-    property string correctionTrackedText: ""
     property double correctionTrackedRevision: -1
     property string correctionTrackedProjectId: ""
     property string correctionTrackedChapterId: ""
@@ -600,9 +599,12 @@ QtObject {
 
     function applyTextDecorations() {
         if (!targetEditorItem || !targetEditorItem.set_text_decorations_json) return;
-        var spans = proofreadingDecorations.concat(annotationDecorations);
-        var decorationsJson = JSON.stringify(spans);
         var revision = Number(targetEditorItem.text_revision);
+        // Native rejects an entire batch if even one span is from an old revision.
+        var spans = proofreadingDecorations.concat(annotationDecorations).filter(function(span) {
+            return Number(span.textRevision) === revision;
+        });
+        var decorationsJson = JSON.stringify(spans);
         // 标注与校对可能为同一 revision 连续要求刷新；native 几何已经一致时
         // 不再全量重建。
         if (decorationsJson === lastAppliedDecorationJson
@@ -982,20 +984,18 @@ QtObject {
         correctionStatus = "";
     }
 
-    function syncCorrectionTracking(text, revision, trackedProjectId, trackedChapterId) {
-        correctionTrackedText = text;
+    function syncCorrectionTracking(revision, trackedProjectId, trackedChapterId) {
         correctionTrackedRevision = Number(revision);
         correctionTrackedProjectId = trackedProjectId === undefined ? projectId : trackedProjectId;
         correctionTrackedChapterId = trackedChapterId === undefined ? chapterId : trackedChapterId;
     }
 
-    function ensureCorrectionTracking(text, revision) {
-        if (correctionTrackedText === text
-                && correctionTrackedRevision === Number(revision)
+    function ensureCorrectionTracking(revision) {
+        if (correctionTrackedRevision === Number(revision)
                 && correctionTrackedProjectId === projectId
                 && correctionTrackedChapterId === chapterId) return true;
         updateCorrectionSuggestions([]);
-        syncCorrectionTracking(text, revision);
+        syncCorrectionTracking(revision);
         return false;
     }
 
@@ -1069,7 +1069,7 @@ QtObject {
             return false;
         }
         var snapshotText = getEditorPlainText();
-        ensureCorrectionTracking(snapshotText, revision);
+        ensureCorrectionTracking(revision);
 
         correctionRequestSerial += 1;
         if (correctionRequestSerial > 2147483000) correctionRequestSerial = 1;
@@ -1135,7 +1135,7 @@ QtObject {
         var snapshotText = getEditorPlainText();
         var revision = Number(targetEditorItem.text_revision);
         if (!isFinite(revision) || revision < 0) return;
-        ensureCorrectionTracking(snapshotText, revision);
+        ensureCorrectionTracking(revision);
         // Issue #1055：空白章节没有任何可恢复的波线，不必为它排一次后台
         // 校对任务；Core 的空章快照本来也是空建议。
         if (snapshotText.length === 0) {
@@ -1234,17 +1234,102 @@ QtObject {
             endpoints.push(startByte, endByte);
         }
         var positions = correctionPositionsForBytes(text, endpoints);
-        for (var suggestionIndex = 0; suggestionIndex < suggestions.length; suggestionIndex += 1) {
-            var item = suggestions[suggestionIndex];
-            item.startUtf16 = positions[suggestionIndex * 2].utf16;
-            item.startChar = positions[suggestionIndex * 2].char;
-            item.endUtf16 = positions[suggestionIndex * 2 + 1].utf16;
-            item.endChar = positions[suggestionIndex * 2 + 1].char;
-            if (text.slice(item.startUtf16, item.endUtf16) !== item.original) {
+        var paragraphStartUtf16 = -1;
+        var paragraphEndUtf16 = -1;
+        var paragraphStartByte = 0;
+        var paragraphEndByte = 0;
+        for (var i = 0; i < suggestions.length; i += 1) {
+            var item = suggestions[i];
+            var start = positions[i * 2].utf16;
+            var end = positions[i * 2 + 1].utf16;
+            if (text.slice(start, end) !== item.original) {
                 throw new Error("proofreading source does not match byte range");
             }
+            if (start > paragraphEndUtf16 || end > paragraphEndUtf16) {
+                paragraphStartUtf16 = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
+                paragraphEndUtf16 = text.indexOf("\n", end);
+                if (paragraphEndUtf16 < 0) paragraphEndUtf16 = text.length;
+                paragraphStartByte = item.startByte - utf8ByteLength(text.slice(paragraphStartUtf16, start));
+                paragraphEndByte = item.endByte + utf8ByteLength(text.slice(end, paragraphEndUtf16));
+            }
+            item.paragraphStartByte = paragraphStartByte;
+            item.paragraphEndByte = paragraphEndByte;
         }
         return suggestions;
+    }
+
+    function utf8ByteLength(text) {
+        var bytes = 0;
+        for (var i = 0; i < text.length; ++i) {
+            var unit = text.charCodeAt(i);
+            if (unit < 0x80) bytes += 1;
+            else if (unit < 0x800) bytes += 2;
+            else if (unit >= 0xd800 && unit <= 0xdbff) { bytes += 4; ++i; }
+            else bytes += 3;
+        }
+        return bytes;
+    }
+
+    // Keep displayed suggestions aligned with the committed editor transaction.
+    // Drop only touched paragraphs (including edits to their line boundaries).
+    // Core still owns scanning, cached results and ignore rules.
+    function remapVisibleCorrections(base, next, patchRangesJson) {
+        if (!correctionSuggestions.length) return;
+        var edits;
+        try {
+            edits = JSON.parse(patchRangesJson);
+            if (!Array.isArray(edits)) throw new Error("invalid edit ranges");
+            edits.sort(function(a, b) { return a[0] - b[0] || a[2] - b[2]; });
+            var previousEnd = 0;
+            var totalDelta = 0;
+            for (var i = 0; i < edits.length; ++i) {
+                var range = edits[i];
+                if (!Array.isArray(range) || range.length !== 4
+                        || !range.every(function(n) { return Number.isInteger(n) && n >= 0; })
+                        || range[0] < previousEnd || range[1] < range[0]
+                        || range[2] !== range[0] + totalDelta || range[3] < range[2]) {
+                    throw new Error("invalid edit mapping");
+                }
+                previousEnd = range[1];
+                totalDelta += range[3] - range[2] - (range[1] - range[0]);
+            }
+        } catch (e) {
+            updateCorrectionSuggestions([]);
+            logWriterWarning("correction_display_remap_failed", "base=" + base + ", revision=" + next);
+            return;
+        }
+        var remaining = [];
+        for (var index = 0; index < correctionSuggestions.length; ++index) {
+            var item = correctionSuggestions[index];
+            if (item.textRevision !== base || !Number.isInteger(item.paragraphStartByte)
+                    || !Number.isInteger(item.paragraphEndByte)) continue;
+            var offset = 0;
+            var touched = false;
+            for (var e = 0; e < edits.length; ++e) {
+                var edit = edits[e];
+                if (edit[1] < item.paragraphStartByte) {
+                    offset += edit[3] - edit[2] - (edit[1] - edit[0]);
+                } else if (edit[0] <= item.paragraphEndByte) {
+                    touched = true;
+                    break;
+                } else {
+                    break;
+                }
+            }
+            if (!touched) remaining.push(Object.assign({}, item, {
+                startByte: item.startByte + offset,
+                endByte: item.endByte + offset,
+                paragraphStartByte: item.paragraphStartByte + offset,
+                paragraphEndByte: item.paragraphEndByte + offset,
+                textRevision: next
+            }));
+        }
+        if (remaining.length !== correctionSuggestions.length) {
+            if (!correctionCheckPending) correctionStatus = "";
+            logWriterInfo("correction_display_remapped", "revision=" + next
+                + ", kept=" + remaining.length + ", dropped=" + (correctionSuggestions.length - remaining.length));
+        }
+        updateCorrectionSuggestions(remaining);
     }
 
     // Issue #954/#1064：编辑事务只做轻量段落位置映射与脏区标记，不读取/
@@ -1274,9 +1359,8 @@ QtObject {
             return;
         }
 
-        correctionTrackedRevision = next;
-        correctionTrackedProjectId = projectId;
-        correctionTrackedChapterId = chapterId;
+        syncCorrectionTracking(next);
+        remapVisibleCorrections(base, next, String(patchRangesJson || "[]"));
         // Issue #954/#978: 只把 patch/revision 交给 Core 更新内存段索引，
         // 不复制整章正文。Issue #1032：QML 不再同步等待；Rust 校对队列按
         // 章节 FIFO 执行，完成结果通过 correction_edits_applied 带回。
@@ -1361,7 +1445,7 @@ QtObject {
             suggestions.sort(function(a, b) { return a.startByte - b.startByte; });
             annotateCorrectionPositions(currentText, suggestions);
             updateCorrectionSuggestions(suggestions);
-            syncCorrectionTracking(currentText, textRevision);
+            syncCorrectionTracking(textRevision);
             // Issue #1064：restore-only 只证明缓存结果可显示，不证明当前
             // revision 的待检查区间已经过模型；只有快照明确报告没有未检查段
             // 才把本章视为已校对。窗口中止/过期任务同样会带 true。
@@ -1413,8 +1497,13 @@ QtObject {
                 && Number(suggestion.textRevision) === correctionTrackedRevision
                 && projectId === correctionTrackedProjectId
                 && chapterId === correctionTrackedChapterId)) return false;
-        var currentText = getEditorPlainText();
-        return currentText.slice(suggestion.startUtf16, suggestion.endUtf16) === suggestion.original;
+        try {
+            var text = getEditorPlainText();
+            var range = correctionPositionsForBytes(text, [suggestion.startByte, suggestion.endByte]);
+            return text.slice(range[0].utf16, range[1].utf16) === suggestion.original;
+        } catch (e) {
+            return false;
+        }
     }
 
     // The dictionary stores complete, author-confirmed words, never the
@@ -1426,13 +1515,15 @@ QtObject {
         if (selected.length > 0) return selected;
         if (!suggestion) return "";
         var text = getEditorPlainText();
-        var start = Number(suggestion.startUtf16);
-        var end = Number(suggestion.endUtf16);
-        if (isFinite(start) && isFinite(end) && start >= 0 && end >= start && end <= text.length) {
+        try {
+            var range = correctionPositionsForBytes(text, [suggestion.startByte, suggestion.endByte]);
+            var start = range[0].utf16;
+            var end = range[1].utf16;
             var before = text.slice(Math.max(0, start - 4), start).replace(/[\r\n\u2028\u2029]/g, " ");
             var after = text.slice(end, Math.min(text.length, end + 4)).replace(/[\r\n\u2028\u2029]/g, " ");
-            return (before + String(suggestion.original || "") + after).trim();
-        }
+            if (text.slice(start, end) === suggestion.original)
+                return (before + suggestion.original + after).trim();
+        } catch (e) {}
         return String(suggestion.original || "").trim();
     }
 
@@ -1484,8 +1575,7 @@ QtObject {
 
     function acceptCorrection(suggestion) {
         if (!suggestionIsCurrent(suggestion)) {
-            invalidateCorrectionResults(true);
-            correctionStatus = qsTr("正文已变化，请重新校对。");
+            correctionStatus = qsTr("建议已过期或原文不匹配，请重新校对。");
             return false;
         }
         var applied = targetEditorItem.accept_correction(
@@ -1495,7 +1585,6 @@ QtObject {
             suggestion.replacement,
             suggestion.textRevision);
         if (!applied) {
-            invalidateCorrectionResults(true);
             correctionStatus = qsTr("建议已过期或原文不匹配，请重新校对。");
             return false;
         }
@@ -1506,8 +1595,7 @@ QtObject {
 
     function ignoreCorrection(suggestion, scope) {
         if (!suggestionIsCurrent(suggestion)) {
-            invalidateCorrectionResults(true);
-            correctionStatus = qsTr("正文已变化，请重新校对。");
+            correctionStatus = qsTr("建议已过期或原文不匹配，请重新校对。");
             return false;
         }
         if (!editorBackendRef || !editorBackendRef.ignore_correction) return false;
@@ -2864,7 +2952,7 @@ QtObject {
         lastPotentialExplicitClearAtMs = 0;
         releaseCorrectionSession(controller.projectId, controller.chapterId);
         invalidateCorrectionResults();
-        syncCorrectionTracking(content, Number(targetEditorItem.text_revision),
+        syncCorrectionTracking(Number(targetEditorItem.text_revision),
             loadedProjectId, loadedChapterId);
         refreshCorrectionEntityNames(pId);
         // load_document_text/reload_plain_text 在加载屏障内发出通知，不会启动统计表。
@@ -2952,7 +3040,7 @@ QtObject {
             clearEditorDocumentIdentity();
             correctionEntityNames = [];
             invalidateCorrectionResults();
-            syncCorrectionTracking("", targetEditorItem ? Number(targetEditorItem.text_revision) : -1, "", "");
+            syncCorrectionTracking(targetEditorItem ? Number(targetEditorItem.text_revision) : -1, "", "");
         } finally {
             isLoadingChapter = false;
         }
@@ -3039,7 +3127,7 @@ QtObject {
             // 格式化重建了正文与 revision：旧结果失效并重新标脏，先恢复缓存显示，
             // 实际扫描等下一个周期或手动请求。
             invalidateCorrectionResults(true);
-            syncCorrectionTracking(plain, Number(targetEditorItem.text_revision));
+            syncCorrectionTracking(Number(targetEditorItem.text_revision));
             requestCorrectionSnapshot();
             saveCurrentChapter();
         });

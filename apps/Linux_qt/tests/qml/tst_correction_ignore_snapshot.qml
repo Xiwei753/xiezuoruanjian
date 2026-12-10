@@ -63,7 +63,7 @@ Item {
             controller.invalidateCorrectionResults(true)
             backend.requests = []
             backend.ignoreSucceeds = true
-            controller.syncCorrectionTracking(editor.plain_text, 7)
+            controller.syncCorrectionTracking(7)
             controller.updateCorrectionSuggestions([ignoredSuggestion])
         }
 
