@@ -532,6 +532,12 @@ Item {
             return null
         return { x: item.x, y: item.y, width: item.width, height: item.height }
     }
+    function backlinkAnchorRect(kind, id) {
+        if (kind === "node" && editingNodeId === id && nodePreviewOnly)
+            return editOverlay._presentedRect
+        var bounds = itemSceneRect(kind, id)
+        return bounds ? projectWorldRect(bounds.x, bounds.y, bounds.width, bounds.height) : null
+    }
     function selectNode(nodeId) { graphController.selectNode(nodeId) }
     function selectEdge(edgeId) { graphController.selectEdge(edgeId) }
     function selectEmbed(instanceId) { graphController.selectEmbed(instanceId) }

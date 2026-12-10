@@ -11,7 +11,7 @@ use writer_core::api::types::{
 };
 use writer_core::api::{ResultEnvelope, WriterCoreApi, WriterError};
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, OnceLock};
 use std::time::{Duration, Instant};
@@ -79,6 +79,7 @@ struct AnnotationApplyJob {
 enum AnnotationJob {
     Refresh(AnnotationRefreshJob),
     Apply(AnnotationApplyJob),
+    Backlinks(AnnotationContext, BacklinkQuery),
 }
 
 enum AnnotationWorkerEvent {
@@ -101,6 +102,33 @@ enum AnnotationWorkerEvent {
 }
 
 type AnnotationWorkerCallback = Box<dyn FnOnce(AnnotationWorkerEvent) + Send>;
+type BacklinkQuery = Box<dyn FnOnce(&WriterCoreApi) + Send>;
+
+fn map_backlink_rows(
+    api: &WriterCoreApi,
+    references: Vec<AnnotationObjectRefDto>,
+) -> Result<Vec<serde_json::Value>, WriterError> {
+    let mut sources = Vec::new();
+    let mut seen = HashSet::new();
+    for reference in references {
+        for link in api.find_backlinks(AnnotationTargetDto {
+            object_ref: Some(reference),
+            canvas_route: None,
+        })? {
+            if seen.insert(link.source.clone()) {
+                sources.push(link.source);
+            }
+        }
+    }
+    let titles = api.annotation_reference_titles(sources.iter().cloned().map(Some).collect())?;
+    Ok(sources
+        .into_iter()
+        .zip(titles)
+        .filter_map(|(source, title)| {
+            title.map(|title| serde_json::json!({ "source": source, "title": title }))
+        })
+        .collect())
+}
 
 #[derive(Clone)]
 struct AnnotationSession {
@@ -160,6 +188,11 @@ fn annotation_worker_loop(receiver: mpsc::Receiver<AnnotationJob>) {
         match job {
             AnnotationJob::Refresh(job) => handle_annotation_refresh(&mut state, job),
             AnnotationJob::Apply(job) => handle_annotation_apply(&mut state, job),
+            AnnotationJob::Backlinks(context, query) => {
+                if let Some(api) = state.api_state(&context).api.as_ref() {
+                    query(api);
+                }
+            }
         }
     }
 }
@@ -669,6 +702,19 @@ pub mod qobject {
 
         #[qinvokable]
         fn resolve_link_json(&self, target_json: QString) -> QString;
+
+        #[qsignal]
+        fn starmap_backlinks_ready(
+            self: Pin<&mut AnnotationBackend>,
+            request_id: QString,
+            rows_json: QString,
+        );
+
+        #[qinvokable]
+        fn request_starmap_backlinks(
+            self: Pin<&mut AnnotationBackend>,
+            references_json: QString,
+        ) -> QString;
 
         #[qinvokable]
         fn find_backlinks_json(&self, target_json: QString) -> QString;
@@ -1289,6 +1335,45 @@ impl qobject::AnnotationBackend {
                 ),
             },
         }
+    }
+
+    fn request_starmap_backlinks(
+        self: Pin<&mut Self>,
+        references_json: qobject::QString,
+    ) -> qobject::QString {
+        static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+        let Ok(references) =
+            serde_json::from_str::<Vec<AnnotationObjectRefDto>>(&String::from(&references_json))
+        else {
+            return "".into();
+        };
+        let Ok(Some((data_root, projects_root, layout))) =
+            self.rust().with_app(|app| app.annotation_task_context())
+        else {
+            return "".into();
+        };
+        let context = AnnotationContext::new(&data_root, &projects_root, &layout);
+        let request = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed).to_string();
+        let response_id = request.clone();
+        let qt_thread = self.qt_thread();
+        let query = Box::new(move |api: &WriterCoreApi| {
+            let result = map_backlink_rows(api, references);
+            if let Err(error) = &result {
+                log::warn!("could not load star map hyperlinks: {error}");
+            }
+            let response = ResultEnvelope::from_api_result(result).to_json_string();
+            let _ = qt_thread.queue(move |mut obj| {
+                obj.as_mut()
+                    .starmap_backlinks_ready(response_id.into(), response.into());
+            });
+        });
+        if annotation_worker()
+            .send(AnnotationJob::Backlinks(context, query))
+            .is_err()
+        {
+            return "".into();
+        }
+        request.into()
     }
 
     fn request_chapter_annotations(

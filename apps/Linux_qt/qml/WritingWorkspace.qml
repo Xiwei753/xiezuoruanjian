@@ -1342,7 +1342,12 @@ Rectangle {
                         starMapControllerRef: root.starMapControllerRef
                         appState: root.appState
                         onAnnotationTargetActivated: function(target) {
-                            root.annotationTargetRequested(target)
+                            root.flushActiveEditorBeforeSync(function(ok) {
+                                if (ok)
+                                    root.annotationTargetRequested(target)
+                                else if (root.editorBackendRef)
+                                    root.editorBackendRef.save_status = root.preSyncFlushFailureReason
+                            })
                         }
                         onToolRequested: function(toolKey) {
                             root.requestToolPaneOpen(toolKey, true)

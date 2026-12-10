@@ -5507,4 +5507,24 @@
         <translation>链接目标不存在</translation>
     </message>
 </context>
+
+<context>
+    <name>StarMapBacklinkOverlay</name>
+    <message>
+        <source>链接到此星图</source>
+        <translation>链接到此星图</translation>
+    </message>
+    <message>
+        <source>链接到此处</source>
+        <translation>链接到此处</translation>
+    </message>
+    <message>
+        <source>未命名</source>
+        <translation>未命名</translation>
+    </message>
+    <message>
+        <source>链接来源已不存在或尚未下载</source>
+        <translation>链接来源已不存在或尚未下载</translation>
+    </message>
+</context>
 </TS>
