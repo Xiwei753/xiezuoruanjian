@@ -1444,3 +1444,94 @@ fn reload_plain_text_preserves_non_empty_selection() {
         println!("[BEHAVIOR_VERIFY] #919 reload_plain_text 保留非空选区 ok");
     });
 }
+
+cpp! {{
+    #include <QtCore/QCoreApplication>
+    #include <QtGui/QInputMethodEvent>
+    #include <QtGui/QKeyEvent>
+    #include <QtQuick/QQuickItem>
+}}
+
+// Deliver real Qt events through the same filter and Rust editor used by the app.
+#[test]
+fn qt_runtime_contextual_quotes_follow_paragraph_and_preserve_ime_pairs() {
+    run_on_qt_thread(|| {
+        struct Surface(*mut std::ffi::c_void);
+        impl Drop for Surface {
+            fn drop(&mut self) {
+                let ptr = self.0;
+                cpp!(unsafe [ptr as "QQuickItem*"] { delete ptr; });
+            }
+        }
+        let mut editor = SujianEditorItem::default();
+        let surface = Surface(cpp!(unsafe [] -> *mut std::ffi::c_void as "QQuickItem*" {
+            return new QQuickItem();
+        }));
+        crate::editor::input::install_event_filter(
+            surface.0,
+            (&mut editor as *mut SujianEditorItem).cast(),
+        );
+        let ptr = surface.0;
+        let quote_key = || {
+            cpp!(unsafe [ptr as "QQuickItem*"] {
+                QKeyEvent event(QEvent::KeyPress, Qt::Key_QuoteDbl, Qt::ShiftModifier,
+                                QString(QChar(0x22)));
+                QCoreApplication::sendEvent(ptr, &event);
+            });
+        };
+        let ime_commit = |commit: &str| {
+            let qtext: QString = commit.into();
+            let text = &qtext as *const QString;
+            cpp!(unsafe [ptr as "QQuickItem*", text as "const QString*"] {
+                QInputMethodEvent event;
+                event.setCommitString(*text);
+                QCoreApplication::sendEvent(ptr, &event);
+            });
+        };
+
+        let first = format!("她说：“{}。", "这句话很长".repeat(10));
+        editor.set_plain_text(QString::from(first.as_str()));
+        assert!(editor.layout_snapshot(125.0).lines.len() > 1);
+        assert!(editor.set_cursor_position_chars(first.chars().count() as u32));
+        let revision = editor.text_revision();
+        quote_key();
+        assert_eq!(editor.text_revision(), revision + 1);
+        assert_eq!(editor.get_plain_text().to_string(), format!("{first}”"));
+        editor.undo();
+        assert_eq!(editor.get_plain_text().to_string(), first);
+
+        let text = "“尚未闭合的引文\n　　下一段";
+        editor.set_plain_text(QString::from(text));
+        // Input method would alternate and send a right quote here.
+        assert!(editor.set_cursor_position_chars("“尚未闭合的引文\n　　".chars().count() as u32));
+        ime_commit("”");
+        let opening = "“尚未闭合的引文\n　　“下一段";
+        assert_eq!(editor.get_plain_text().to_string(), opening);
+        // The same key now closes the quote, despite the original left quote from IME.
+        assert!(editor.set_cursor_position_chars(opening.chars().count() as u32));
+        ime_commit("“");
+        assert_eq!(editor.get_plain_text().to_string(), format!("{opening}”"));
+        ime_commit("“”");
+        ime_commit("“词组”");
+        assert_eq!(
+            editor.get_plain_text().to_string(),
+            format!("{opening}”“”“词组”")
+        );
+
+        editor.set_plain_text(QString::from("“还没结束"));
+        assert!(editor.set_cursor_position_chars(5));
+        cpp!(unsafe [ptr as "QQuickItem*"] {
+            QKeyEvent event(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier,
+                            QString(QChar(0x0d)));
+            QCoreApplication::sendEvent(ptr, &event);
+        });
+        quote_key();
+        assert_eq!(editor.get_plain_text().to_string(), "“还没结束\n“");
+
+        // Non-keyboard insertion uses the existing literal text transaction.
+        editor.set_plain_text(QString::from("她说："));
+        assert!(editor.set_cursor_position_chars(3));
+        editor.insert_text_with_cause(QString::from("\""), Some(EditorTransactionCause::Paste));
+        assert_eq!(editor.get_plain_text().to_string(), "她说：\"");
+    });
+}

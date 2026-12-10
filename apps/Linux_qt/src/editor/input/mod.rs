@@ -15,6 +15,7 @@
 //! │   - Linux IME 语义只存在 Layer 2，正文编辑和动画不关心具体输入法    │
 //! └──────────────────────────────────────────────────────────────────────┘
 
+pub(crate) mod contextual_quote;
 pub mod controller;
 pub mod events;
 pub mod platform;
