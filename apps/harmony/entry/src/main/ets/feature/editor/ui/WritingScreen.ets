@@ -1,5 +1,5 @@
 import { Routes, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
-import { WideLayoutMode } from '../../../app/navigation/wide/WideLayoutMode'
+import { WideLayoutMode, WIDE_LEFT_PANE_WIDTH_VP, WIDE_RIGHT_CONTENT_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import { emitter } from '@kit.BasicServicesKit'
 import { NavigationTransactionCoordinator } from '../../../app/navigation/NavigationTransactionCoordinator'
@@ -88,13 +88,8 @@ import { AnnotationPanel } from '../annotation/AnnotationPanel'
 // Issue #932 / #972 复核：宽窄形态统一由 PrimaryTabShell 传入的 WideLayoutMode 判定，
 // 不再维护写作页私有的宽屏断点（原 WORKBENCH_MIN_WIDTH_VP = 696 已删除）。
 // 下面是平台自己的面板尺寸与正文最小宽度（vp），不再从 Core 的 WorkbenchLayoutPlan 取。
-// 参考图：章节树占工作台约 18%，工具面板约 14%，最右工具轨约 3.8%。
-const CHAPTER_NAV_WIDTH_RATIO: number = 0.18
-const TOOL_PANE_WIDTH_RATIO: number = 0.14
-const TOOL_RAIL_WIDTH_RATIO: number = 0.038
-// 分隔条只占面板边缘，拖动手势不会覆盖正文或移动窗口。
-// 参考图分栏线约 2vp；视觉把手溢出，不额外占正文宽度。
-const EDITOR_MIN_WIDTH_VP: number = 360
+// 宽屏外壳与各页面共用默认栏宽；显式拖动才修改写作页的期望宽度。
+const EDITOR_MIN_WIDTH_VP: number = 240
 
 // 时钟刷新间隔（ms）。秒级跳动对手稿里的 HH:mm 没有意义，30s 对齐即可。
 const STATUS_CLOCK_INTERVAL_MS: number = 30000
@@ -270,8 +265,8 @@ export struct WritingScreen {
   @State leftPaneCollapsed: boolean = false
   @State rightPaneCollapsed: boolean = true
   @State toolRailHidden: boolean = false
-  @State chapterNavWidthVp: number = 0
-  @State toolPaneWidthVp: number = 0
+  @State chapterNavWidthVp: number = WIDE_LEFT_PANE_WIDTH_VP
+  @State toolPaneWidthVp: number = WIDE_RIGHT_CONTENT_WIDTH_VP
   @State workbenchRowWidthVp: number = 0
   // Issue #829：手稿把最右 ToolRail 固定成“星图 / AI”。
   @State selectedToolKey: string = 'starmap'
@@ -446,8 +441,6 @@ export struct WritingScreen {
     // 不按布局创建第二份同步会话）；同步事务从这里取得保存屏障与同步后的会话回填入口。
     this.activeSessionToken = ActiveWritingSessionRegistry.getInstance().register(this.writingWorkflow)
 
-    // 宽屏左右栏初始宽度从当前工作台宽度按参考图比例推导，不写死某一台平板的 vp。
-    this.initializeWidePaneWidths()
 
     if (params) {
       // 只要有 projectId 就加载目录树；有有效 chapterId 才加载正文和打开编辑会话。
@@ -471,7 +464,6 @@ export struct WritingScreen {
       self.adaptiveState = state
       // Issue #825 复核第1项：窗口从窄变宽时第一次进入 Workbench 也要补一次目录树。
       self.ensureWorkbenchProjectTree()
-      self.reconcilePaneSpace()
     })
     AdaptiveContext.getInstance().addObserver(this.adaptiveObserver!)
 
@@ -1120,96 +1112,56 @@ export struct WritingScreen {
   }
 
   private toolRailWidthVp(): number {
-    return this.getWorkbenchWidthVp() * TOOL_RAIL_WIDTH_RATIO
+    return this.toolRailHidden ? 0 : WIDE_TOOL_RAIL_WIDTH_VP
   }
 
-  private initializeWidePaneWidths(): void {
-    const width: number = this.getWorkbenchWidthVp()
-    if (!(this.layoutMode === WideLayoutMode.Wide) || width <= 0) {
-      return
-    }
-    if (this.chapterNavWidthVp <= 0) {
-      this.chapterNavWidthVp = width * CHAPTER_NAV_WIDTH_RATIO
-    }
-    if (this.toolPaneWidthVp <= 0) {
-      this.toolPaneWidthVp = width * TOOL_PANE_WIDTH_RATIO
-    }
+  private minimumChapterNavWidthVp(): number {
+    return 200
   }
 
-  private canKeepBothPanesOpen(): boolean {
-    const requiredWidth: number = this.chapterNavWidthVp + this.toolPaneWidthVp +
-      PANE_HANDLE_WIDTH_VP * 2 + EDITOR_MIN_WIDTH_VP + this.toolRailWidthVp()
-    return this.getWorkbenchWidthVp() >= requiredWidth
+  private minimumToolPaneWidthVp(): number {
+    return 200
+  }
+
+  private paneBudgetVp(): number {
+    return this.getWorkbenchWidthVp() - EDITOR_MIN_WIDTH_VP - this.toolRailWidthVp() - PANE_HANDLE_WIDTH_VP * 2
   }
 
   private maximumChapterNavWidthVp(): number {
-    const rightWidth: number = this.rightPaneCollapsed
-      ? PANE_HANDLE_WIDTH_VP
-      : this.toolPaneWidthVp + PANE_HANDLE_WIDTH_VP
-    const available: number = this.getWorkbenchWidthVp() - EDITOR_MIN_WIDTH_VP - this.toolRailWidthVp() -
-      rightWidth - PANE_HANDLE_WIDTH_VP
-    const minimum: number = this.getWorkbenchWidthVp() * 0.14
-    const maximum: number = this.getWorkbenchWidthVp() * 0.34
-    return Math.max(minimum, Math.min(maximum, available))
+    return Math.max(this.minimumChapterNavWidthVp(), Math.min(480, this.paneBudgetVp()))
+  }
+
+  private renderedChapterNavWidthVp(): number {
+    return Math.min(this.chapterNavWidthVp, this.maximumChapterNavWidthVp())
+  }
+
+  private chapterNavIsShown(): boolean {
+    return !this.leftPaneCollapsed && this.paneBudgetVp() >= this.minimumChapterNavWidthVp()
+  }
+
+  private remainingToolPaneWidthVp(): number {
+    return this.paneBudgetVp() - (this.chapterNavIsShown() ? this.renderedChapterNavWidthVp() : 0)
   }
 
   private maximumToolPaneWidthVp(): number {
-    const leftWidth: number = this.leftPaneCollapsed
-      ? PANE_HANDLE_WIDTH_VP
-      : this.chapterNavWidthVp + PANE_HANDLE_WIDTH_VP
-    const available: number = this.getWorkbenchWidthVp() - EDITOR_MIN_WIDTH_VP - this.toolRailWidthVp() -
-      leftWidth - PANE_HANDLE_WIDTH_VP
-    const minimum: number = this.getWorkbenchWidthVp() * 0.1
-    const maximum: number = this.getWorkbenchWidthVp() * 0.28
-    return Math.max(minimum, Math.min(maximum, available))
+    return Math.max(this.minimumToolPaneWidthVp(), Math.min(464, this.remainingToolPaneWidthVp()))
   }
 
-  private reconcilePaneSpace(): void {
-    const available: number = this.workbenchRowWidthVp
-    if (available <= 0 || !(this.layoutMode === WideLayoutMode.Wide)) {
-      return
-    }
-
-    if (!this.leftPaneCollapsed && !this.rightPaneCollapsed && !this.canKeepBothPanesOpen()) {
-      // Keep chapter navigation available when a resized window can no longer fit both panes.
-      this.rightPaneCollapsed = true
-    }
-    if (!this.leftPaneCollapsed && available < available * 0.14 + PANE_HANDLE_WIDTH_VP * 2 +
-      EDITOR_MIN_WIDTH_VP + this.toolRailWidthVp()) {
-      this.leftPaneCollapsed = true
-    }
-    if (!this.rightPaneCollapsed && available < available * 0.1 + PANE_HANDLE_WIDTH_VP * 2 +
-      EDITOR_MIN_WIDTH_VP + this.toolRailWidthVp()) {
-      this.rightPaneCollapsed = true
-    }
-
-    if (!this.leftPaneCollapsed) {
-      this.chapterNavWidthVp = Math.min(this.chapterNavWidthVp, this.maximumChapterNavWidthVp())
-    }
-    if (!this.rightPaneCollapsed) {
-      this.toolPaneWidthVp = Math.min(this.toolPaneWidthVp, this.maximumToolPaneWidthVp())
-    }
+  private renderedToolPaneWidthVp(): number {
+    return Math.min(this.toolPaneWidthVp, this.maximumToolPaneWidthVp())
   }
 
-  // 展开/收起和栏宽均为 ArkUI 状态，不进入 Core；展开另一侧仅在当前栏宽会挤占正文时让位。
+  private toolPaneIsShown(): boolean {
+    return !this.rightPaneCollapsed && this.remainingToolPaneWidthVp() >= this.minimumToolPaneWidthVp()
+  }
+
+  // 正文空间不足时仅临时让工具面板让位。开关另一侧或改变窗口大小不改目录宽度。
   private requestToolPaneOpen(toolKey: string): void {
-    if (!(this.layoutMode === WideLayoutMode.Wide)) {
-      return
-    }
     this.selectedToolKey = toolKey
-    if (this.rightPaneCollapsed && !this.leftPaneCollapsed && !this.canKeepBothPanesOpen()) {
-      this.leftPaneCollapsed = true
-    }
     this.rightPaneCollapsed = false
   }
 
   private requestChapterNavigationOpen(): void {
-    if (!(this.layoutMode === WideLayoutMode.Wide)) {
-      return
-    }
-    if (this.leftPaneCollapsed && !this.rightPaneCollapsed && !this.canKeepBothPanesOpen()) {
-      this.rightPaneCollapsed = true
-    }
     this.leftPaneCollapsed = false
   }
 
@@ -1222,26 +1174,24 @@ export struct WritingScreen {
     this.leftPaneCollapsed = true
   }
 
-  // 拖拽分隔条：宽度仍由页面持有，组件只上报目标宽度；这里再套一次现有上下限，
-  // 然后跑原有 reconcile，避免拖到挤掉正文或两侧互相重叠。
+  // 拖动是唯一修改期望宽度的操作；临时布局限制不回写。
   private resizeChapterNavigation(widthVp: number): void {
     const maximum: number = this.maximumChapterNavWidthVp()
-    const minimum: number = this.getWorkbenchWidthVp() * 0.14
+    const minimum: number = this.minimumChapterNavWidthVp()
     this.chapterNavWidthVp = Math.max(minimum, Math.min(maximum, widthVp))
-    this.reconcilePaneSpace()
   }
 
   private resizeToolPane(widthVp: number): void {
     const maximum: number = this.maximumToolPaneWidthVp()
-    const minimum: number = this.getWorkbenchWidthVp() * 0.1
+    const minimum: number = this.minimumToolPaneWidthVp()
     this.toolPaneWidthVp = Math.max(minimum, Math.min(maximum, widthVp))
-    this.reconcilePaneSpace()
   }
 
   // 宽屏工作台内容行宽度变化：只更新平台侧布局状态，不改编辑会话。
   private handleWorkbenchRowWidth(widthVp: number): void {
-    this.workbenchRowWidthVp = widthVp
-    this.reconcilePaneSpace()
+    if (widthVp > 0 && Math.abs(this.workbenchRowWidthVp - widthVp) >= 0.5) {
+      this.workbenchRowWidthVp = widthVp
+    }
   }
 
   // Issue #880 复核第 2 项：宽屏工作台目录树只有这一个加载入口，在途请求复用同一个 Promise。
@@ -1553,6 +1503,7 @@ export struct WritingScreen {
       // Issue #972：宽屏只挂一个整页工作台。上下左右都是同一个布局流，
       // 折叠/拖动只改变列宽；编辑会话仍是本页唯一的 coordinator/dispatcher/IME。
       WideWritingWorkbench({
+        safeTopVp: this.adaptiveState.safeTopVp,
         topBarCollapsed: this.wideTopBarCollapsed,
         onToggleTopBar: (): void => { this.wideTopBarCollapsed = !this.wideTopBarCollapsed },
         headerActions: this.headerActions,
@@ -1597,14 +1548,14 @@ export struct WritingScreen {
         },
 
         hasChapter: this.chapterId.length > 0,
-        leftPaneCollapsed: this.leftPaneCollapsed,
-        rightPaneCollapsed: this.rightPaneCollapsed,
+        leftPaneCollapsed: !this.chapterNavIsShown(),
+        rightPaneCollapsed: !this.toolPaneIsShown(),
         toolRailHidden: this.toolRailHidden,
-        chapterNavWidthVp: this.chapterNavWidthVp,
-        chapterNavMinWidthVp: this.getWorkbenchWidthVp() * 0.14,
+        chapterNavWidthVp: this.renderedChapterNavWidthVp(),
+        chapterNavMinWidthVp: this.minimumChapterNavWidthVp(),
         chapterNavMaxWidthVp: this.maximumChapterNavWidthVp(),
-        toolPaneWidthVp: this.toolPaneWidthVp,
-        toolPaneMinWidthVp: this.getWorkbenchWidthVp() * 0.1,
+        toolPaneWidthVp: this.renderedToolPaneWidthVp(),
+        toolPaneMinWidthVp: this.minimumToolPaneWidthVp(),
         toolPaneMaxWidthVp: this.maximumToolPaneWidthVp(),
         selectedToolKey: this.selectedToolKey,
         projectId: this.projectId,

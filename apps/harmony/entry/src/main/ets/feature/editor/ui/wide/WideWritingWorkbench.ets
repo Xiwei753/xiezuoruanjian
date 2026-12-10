@@ -22,6 +22,7 @@ import { ActionRole, ActionSlot } from '../../../../app/navigation/ScreenSemanti
 import { VolumeTree } from '../../../../corebridge/dto/ProjectDtos'
 import { AnnotationObjectRefDto } from '../../../../corebridge/dto/AnnotationDtos'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
+import { WIDE_TOOL_RAIL_WIDTH_VP } from '../../../../app/navigation/wide/WideLayoutMode'
 import { WideChapterTree } from './WideChapterTree'
 import { WidePaneDivider } from './WidePaneDivider'
 import { WideToolPanel } from './WideToolPanel'
@@ -29,8 +30,6 @@ import { WideToolRail } from './WideToolRail'
 import { WideWritingStatus } from './WideWritingStatus'
 import { WideWritingToolbar } from './WideWritingToolbar'
 
-// 工具轨宽度按工作台宽度比例收缩，参考图约占 3.8%。
-const TOOL_RAIL_WIDTH_RATIO: string = '3.8%'
 const TOP_BAR_HANDLE_HEIGHT_VP: number = 28
 // 正文纸面直接铺满分隔条之间的区域，参考图没有额外的左右留白。
 const EDITOR_PAPER_MARGIN_VP: number = 0
@@ -40,6 +39,7 @@ export struct WideWritingWorkbench {
   // ── 顶部工具条 ──
   @Param topBarCollapsed: boolean = false
   @Param onToggleTopBar: () => void = () => {}
+  @Param safeTopVp: number = 0
   @Param headerActions: ActionSlot[] = []
   @Param lineSpacing: number = 0
   @Param onBack: () => void = () => {}
@@ -155,7 +155,7 @@ export struct WideWritingWorkbench {
         this.onSelectTool(key)
       }
     })
-      .width(TOOL_RAIL_WIDTH_RATIO)
+      .width(WIDE_TOOL_RAIL_WIDTH_VP)
       .height('100%')
   }
 
@@ -301,6 +301,8 @@ export struct WideWritingWorkbench {
     Column() {
       if (!this.topBarCollapsed) {
         WideWritingToolbar({
+          safeTopVp: this.safeTopVp,
+          leadingWidthVp: this.leftPaneCollapsed ? 0 : this.chapterNavWidthVp,
           headerActions: this.headerActions,
           lineSpacing: this.lineSpacing,
           onBack: (): void => {
@@ -343,7 +345,7 @@ export struct WideWritingWorkbench {
         }
         .width(48)
         .height(TOP_BAR_HANDLE_HEIGHT_VP)
-        .margin({ top: 4 })
+        .margin({ top: this.topBarCollapsed ? this.safeTopVp + 4 : 4 })
         .borderRadius(DesignTokens.radiusPill)
         .backgroundColor($r('sys.color.comp_background_gray'))
         .accessibilityText(this.topBarCollapsed ? '展开写作顶栏' : '收起写作顶栏')

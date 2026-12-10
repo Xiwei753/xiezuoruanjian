@@ -16,9 +16,6 @@ import { SyncStatusStrip } from '../../../ui/components/SyncStatusStrip'
 
 const SYNC_STRIP_TOP_GAP_VP: number = 8
 const SYNC_STRIP_MAX_WIDTH_VP: number = 560
-// 参考图统一页头：品牌与右侧动作共用同一高度和同一条底部分隔线。
-// 用窗口高度比例而不是某台平板的 vp 数值。
-const WIDE_HEADER_HEIGHT_RATIO: string = '14.2%'
 
 @Component
 export struct WideAppShell {
@@ -82,7 +79,6 @@ export struct WideAppShell {
         WidePrimaryRail({
           currentTab: this.currentTab,
           safeTopVp: this.safeTopVp,
-          headerHeight: WIDE_HEADER_HEIGHT_RATIO,
           onTabRequest: (index: number): void => {
             this.onTabRequest(index)
           }
@@ -99,7 +95,6 @@ export struct WideAppShell {
         if (this.showPrimaryNavigation) {
           WideTopActions({
             actionSlots: this.headerActions,
-            headerHeight: WIDE_HEADER_HEIGHT_RATIO,
             safeTopVp: this.safeTopVp,
             visible: true
           })

@@ -7,13 +7,14 @@
 //
 // 这里是普通 ArkUI Button，不再用 HDS 的 HeaderActionCapsule / systemMaterial：
 // 宽屏整页由 WideWritingWorkbench 自己排版，顶部是一条贯通工具带，
-// 高度由内容自然撑开（约 61vp，接近参考图的 62vp），不按设备写死。
+// 高度与一级页面和星图详情共用固定基准。
 // 所有动作都由 WritingScreen 注入：
 //   - onBack / onUndo / onRedo / 字号 / 行距是现有编辑命令；
 //   - onHeaderAction 直接转给 NavigationHeaderActionDispatcher（与窄屏页头同一条路径）。
 
 import { ActionRole, ActionSlot } from '../../../../app/navigation/ScreenSemantics'
 import { sortedHeaderTrailingActions } from '../../../../app/navigation/NavigationHeaderActionModel'
+import { WIDE_TOP_BAR_HEIGHT_VP } from '../../../../app/navigation/wide/WideLayoutMode'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 
 const TOOLBAR_EDGE_PADDING_VP: number = 16
@@ -24,6 +25,8 @@ const LINE_SPACING_MAX: number = 3
 
 @ComponentV2
 export struct WideWritingToolbar {
+  @Param safeTopVp: number = 0
+  @Param leadingWidthVp: number = 0
   @Param headerActions: ActionSlot[] = []
   /** Core 设置里的真实行距倍率。 */
   @Param lineSpacing: number = 0
@@ -230,6 +233,7 @@ export struct WideWritingToolbar {
             this.onRedo()
           })
         }
+        .width(Math.max(132, this.leadingWidthVp - TOOLBAR_EDGE_PADDING_VP))
         .alignItems(VerticalAlign.Center)
 
         // ── 中：段落 / 替换 ──
@@ -279,18 +283,14 @@ export struct WideWritingToolbar {
         .alignItems(VerticalAlign.Center)
       }
       .width('100%')
+      .height(WIDE_TOP_BAR_HEIGHT_VP + this.safeTopVp)
       .padding({
         left: TOOLBAR_EDGE_PADDING_VP,
         right: TOOLBAR_EDGE_PADDING_VP,
-        top: 10,
-        bottom: 10
+        top: this.safeTopVp
       })
       .alignItems(VerticalAlign.Center)
-
-      Column()
-        .width('100%')
-        .height(1)
-        .backgroundColor($r('sys.color.comp_divider'))
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     }
     .width('100%')
     .backgroundColor($r('sys.color.background_secondary'))

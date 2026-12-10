@@ -1,5 +1,5 @@
 import { Routes, StarMapRouteParams } from '../../../app/navigation/Routes'
-import { WideLayoutMode, WideLayoutState } from '../../../app/navigation/wide/WideLayoutMode'
+import { WideLayoutMode, WideLayoutState, WIDE_LEFT_PANE_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { StarMapGraph, StarMapNode, StarMapPathSegment, StarMapPoint, StarMapTargetPath, StarMapAssetRef, StarMapAssetReference } from '../../../corebridge/dto/StarMapDtos'
@@ -40,6 +40,7 @@ import { StarMapProofReplayPanel } from './StarMapProofReplayPanel'
 import { CompactPageState, CompactPageStateKind } from '../../../ui/components/CompactPageState'
 import { AnnotationObjectRefDto, nodeAssetRef } from '../../../corebridge/dto/AnnotationDtos'
 import { AnnotationPanel } from '../../editor/annotation/AnnotationPanel'
+import { WideTopActions } from '../../../app/navigation/wide/WideTopActions'
 import { WideStarMapToolRail } from './wide/WideStarMapHome'
 import { DesignTokens } from '../../../ui/theme/DesignTokens'
 
@@ -242,9 +243,7 @@ export struct StarMapScreen {
     }
 
     this.useHdsNav = PlatformApiResolver.getInstance().isApiAtLeast(23)
-    if (!this.useHdsNav) {
-      this.headerActions = resolveScreenPolicy(ScreenRole.StarMapDetail).actionSlots
-    }
+    this.headerActions = resolveScreenPolicy(ScreenRole.StarMapDetail).actionSlots
 
     const self = this
     this.themeObserver = new ThemeObserverImpl((theme: ThemeConfig) => {
@@ -1203,7 +1202,7 @@ export struct StarMapScreen {
       })
         .layoutWeight(1)
     }
-    .width(248)
+    .width(WIDE_LEFT_PANE_WIDTH_VP)
     .height('100%')
     .backgroundColor($r('sys.color.background_secondary'))
     .border({ width: { right: 1 }, color: $r('sys.color.comp_divider') })
@@ -1212,30 +1211,42 @@ export struct StarMapScreen {
   @Builder
   StarMapContent() {
     if (this.isWideLayout()) {
-      Row() {
-        this.LibraryColumn()
-        this.StarMapCanvas()
+      Column() {
+        WideTopActions({
+          actionSlots: this.headerActions,
+          safeTopVp: this.adaptiveState.safeTopVp,
+          showBackButton: true,
+          leadingTitle: this.rootStarmapTitle,
+          onBack: (): void => { this.handleBack() }
+        })
 
-        if (this.starMapToolPanelOpen) {
-          Column() {
-            this.StarMapToolPanel()
-          }
+        Row() {
+          this.LibraryColumn()
+          this.StarMapCanvas()
+
+          if (this.starMapToolPanelOpen) {
+            Column() {
+              this.StarMapToolPanel()
+            }
             .width(320)
             .height('100%')
-        }
-
-        WideStarMapToolRail({
-          selectedToolKey: this.selectedStarMapTool,
-          panelVisible: this.starMapToolPanelOpen,
-          onSelectTool: (key: string): void => {
-            this.selectStarMapTool(key)
-          },
-          onTogglePanel: (): void => {
-            this.toggleStarMapToolPanel()
           }
-        })
-          .width(56)
+
+          WideStarMapToolRail({
+            selectedToolKey: this.selectedStarMapTool,
+            panelVisible: this.starMapToolPanelOpen,
+            onSelectTool: (key: string): void => {
+              this.selectStarMapTool(key)
+            },
+            onTogglePanel: (): void => {
+              this.toggleStarMapToolPanel()
+            }
+          })
+          .width(WIDE_TOOL_RAIL_WIDTH_VP)
           .height('100%')
+        }
+        .width('100%')
+        .layoutWeight(1)
       }
       .width('100%')
       .height('100%')
@@ -1532,6 +1543,7 @@ export struct StarMapScreen {
         screenRole: ScreenRole.StarMapDetail,
         screenTabIndex: this.screenTabIndex,
         isRoot: false,
+        showTitleBar: !this.isWideLayout(),
         onBack: () => this.handleBack()
       }) {
         this.StarMapContent()
@@ -1540,7 +1552,7 @@ export struct StarMapScreen {
       NavDestination() {
         this.StarMapContent()
       }
-      .hideTitleBar(false)
+      .hideTitleBar(this.isWideLayout())
       .hideBackButton(false)
       .onBackPressed(() => this.handleBack())
       .title(this.rootStarmapTitle)

@@ -10,6 +10,12 @@
 
 import { getAdaptiveState, WIDTH_WIDE_MIN_VP } from '../../../ui/adaptive/AdaptiveContext'
 
+// 默认尺寸与 Qt 的 DesktopLayoutState 一致；只有正文吸收剩余宽度。
+export const WIDE_TOP_BAR_HEIGHT_VP: number = 64
+export const WIDE_LEFT_PANE_WIDTH_VP: number = 240
+export const WIDE_RIGHT_CONTENT_WIDTH_VP: number = 240
+export const WIDE_TOOL_RAIL_WIDTH_VP: number = 56
+
 /** 外壳布局模式。宽屏页面只接收这一个模式，不接收第二套“是否宽屏”标志。 */
 export enum WideLayoutMode {
   Compact = 'Compact',
