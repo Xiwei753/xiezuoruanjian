@@ -23,6 +23,12 @@ export function isHandoffTrigger(trigger: SyncTriggerReason): boolean {
     trigger === 'background_handoff' || trigger === 'handoff_retry'
 }
 
+// 仅回前台没有产生新的本地写入；同步中的拉取由当前轮覆盖。
+export function needsSyncAfterCurrentRun(trigger: SyncTriggerReason): boolean {
+  return trigger === 'startup' || trigger === 'background_handoff' ||
+    trigger === 'handoff_retry' || trigger === 'durable_commit'
+}
+
 // Issue #1065：force_sync 只表示"跳过 Core 的调度防抖窗口"，不表示"重建索引"，
 // 也不绕过本地/远端对象版本比对。用户手动入口与交接类触发跳过防抖；周期 timer
 // 的到期判断已经由调度器完成，仍走 Core 防抖。

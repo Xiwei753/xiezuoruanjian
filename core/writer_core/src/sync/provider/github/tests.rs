@@ -546,3 +546,25 @@ fn incomplete_contents_never_looks_like_a_real_empty_file() {
     assert!(provider.read("missing-content").is_err());
     assert!(provider.read("truncated-raw").is_err());
 }
+
+#[test]
+fn unchanged_ref_can_pin_the_round_without_a_second_head_request() {
+    let original = "a".repeat(40);
+    let newer = "b".repeat(40);
+    let (provider, transport) = fixture(
+        API,
+        vec![
+            response(200, json!({"hash_algorithm": "sha1"})),
+            response(200, json!({"object": {"sha": original}})),
+            response(200, json!({"object": {"sha": newer}})),
+        ],
+    );
+    let confirmed = provider.probe_remote_revision().unwrap().unwrap();
+    assert_eq!(confirmed, original);
+    assert!(provider.warm_snapshot_from_cache(&confirmed));
+    assert_eq!(provider.remote_revision().unwrap(), Some(original.clone()));
+    assert_eq!(transport.requests.lock().unwrap().len(), 2);
+    assert_eq!(provider.probe_remote_revision().unwrap(), Some(newer));
+    assert_eq!(provider.remote_revision().unwrap(), Some(original));
+    assert_eq!(transport.requests.lock().unwrap().len(), 3);
+}

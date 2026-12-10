@@ -264,6 +264,17 @@ impl SyncProvider for GitHubProvider {
         )
     }
 
+    fn warm_snapshot_from_cache(&self, revision: &str) -> bool {
+        // The core just verified this HEAD with an authenticated ref probe.
+        // REST reads can address that commit directly, unlike Git which
+        // needs a locally available commit object before it can skip fetch.
+        if !valid_oid_filename(revision) {
+            return false;
+        }
+        self.freeze_revision(revision);
+        true
+    }
+
     /// 用 compare API 取 base..HEAD 的变化路径（Issue #1065 复审 #5）：
     /// 与 git_https 的 tree 差异契约一致，拿不到可靠差异时返回 None。
     fn changed_paths_since(&self, base: &str) -> Result<Option<Vec<String>>, ProviderError> {

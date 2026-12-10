@@ -13,7 +13,7 @@ import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
 import { NativeWriterCoreBridge } from '../../../corebridge/NativeWriterCoreBridge'
 import { NetworkStatusService, NetworkSnapshot } from '../../../platform/network/NetworkStatusService'
 import { HarmonyDiagnosticEvents, DiagnosticField } from '../../../platform/diagnostics/HarmonyDiagnosticEvents'
-import { SyncOutcome, SyncTriggerReason, bypassSyncDebounce, isHandoffTrigger } from './SyncRunTypes'
+import { SyncOutcome, SyncTriggerReason, bypassSyncDebounce, needsSyncAfterCurrentRun } from './SyncRunTypes'
 import { SyncEntrySource, SyncRunPresentationState } from './SyncRunPresentationState'
 import {
   ActiveWritingSessionRegistry,
@@ -126,15 +126,13 @@ export class SyncOperationController {
   /**
    * 执行同步 — 一次只运行一个事务；开始快照先于保存屏障和 NAPI。
    *
-   * 触发原因（Issue #1058）：manual/auto_timer 维持原有「运行中则合并到当前任务」语义；
-   * 交接类触发（startup / foreground_handoff / background_handoff / handoff_retry）在运行中时
-   * 不并入旧任务——旧任务可能已越过保存/快照边界，退后台的新保存不会被它上传——
-   * 而是合并为至多一个后续同步，等旧任务结束后重新经过保存屏障再执行。
+   * 单纯回前台的拉取请求复用当前任务。退后台已保存的内容、durable 提交和
+   * 未完成的交接仍可以排一个后续任务，以免当前快照已越过保存边界。
    */
   performSync(source: SyncEntrySource = 'manual',
     trigger: SyncTriggerReason = 'manual'): Promise<SyncOutcome> {
     if (this.currentOperation !== null) {
-      if (!isHandoffTrigger(trigger)) {
+      if (!needsSyncAfterCurrentRun(trigger)) {
         if (source === 'manual') {
           SyncRunPresentationState.getInstance().revealProgress()
         }
