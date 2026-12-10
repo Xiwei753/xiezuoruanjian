@@ -77,7 +77,8 @@ impl SyncCapabilities {
             server_timestamp: true,
             directory_semantics: false,
             remote_history: true,
-            max_parallel_downloads: 4,
+            // The fetched Git snapshot already has local objects; no network waits to overlap.
+            max_parallel_downloads: 1,
         }
     }
 

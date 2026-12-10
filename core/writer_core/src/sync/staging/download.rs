@@ -194,6 +194,7 @@ pub(crate) fn stage_remote_changes(
 
     // 有索引时只下载真正变化的 blob；无索引时上面已经按远端完整树下载过。
     if has_index {
+        let mut downloads = Vec::new();
         for record in records.values() {
             if record.op == "delete" {
                 outcome.remote_deletes.push(record.path.clone());
@@ -222,22 +223,32 @@ pub(crate) fn stage_remote_changes(
                 .get(&record.path)
                 .map(|source| format!("{}/{}", source.prefix, record.path))
                 .unwrap_or_else(|| remote_path.clone());
-            let Some(object) = provider.read(&source_path)? else {
-                // 索引声明存在但 blob 读不到：本轮该对象读失败，同步不能成功。
-                return Err(crate::Error::Other(format!(
-                    "remote object blob missing at {source_path}: fixed HEAD index declares {}",
-                    record.path
-                )));
-            };
-            let actual = crate::sync::hash::content_md5(&object.content);
-            if actual != record.content_hash {
-                return Err(crate::Error::Other(format!(
-                    "remote object content hash mismatch: path={} expected={} actual={actual}",
-                    record.path, record.content_hash
-                )));
-            }
-            write_staging_blob(staging_root, &record.path, &object.content)?;
-            outcome.downloaded.push(record.path.clone());
+            downloads.push((record, source_path));
+        }
+
+        // Each object comes from the same pinned snapshot. Overlap API waits
+        // without increasing the number of requests or allowing unbounded reads.
+        let limit = provider.capabilities().max_parallel_downloads.clamp(1, 4);
+        for batch in downloads.chunks(limit) {
+            download_batch(batch, |(record, source_path)| {
+                let Some(object) = provider.read(source_path)? else {
+                    return Err(crate::Error::Other(format!(
+                        "remote object blob missing at {source_path}: fixed HEAD index declares {}",
+                        record.path
+                    )));
+                };
+                let actual = crate::sync::hash::content_md5(&object.content);
+                if actual != record.content_hash {
+                    return Err(crate::Error::Other(format!(
+                        "remote object content hash mismatch: path={} expected={} actual={actual}",
+                        record.path, record.content_hash
+                    )));
+                }
+                write_staging_blob(staging_root, &record.path, &object.content)
+            })?;
+            outcome
+                .downloaded
+                .extend(batch.iter().map(|(record, _)| record.path.clone()));
         }
     }
 
@@ -263,6 +274,65 @@ pub(crate) fn stage_remote_changes(
     let state_content = serde_json::json!({ "hasIndex": has_index }).to_string();
     crate::storage::transaction::atomic_write_bytes(&index_state, state_content.as_bytes())?;
     Ok(outcome)
+}
+
+fn download_batch<T: Sync>(items: &[T], download: impl Fn(&T) -> Result<()> + Sync) -> Result<()> {
+    if items.len() <= 1 {
+        return items.iter().try_for_each(download);
+    }
+    std::thread::scope(|scope| {
+        let workers = items
+            .iter()
+            .map(|item| std::thread::Builder::new().spawn_scoped(scope, || download(item)))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        // Join the whole batch before returning an error. Staging can then be
+        // cleaned up by the caller without any worker still writing into it.
+        workers
+            .into_iter()
+            .map(|worker| {
+                worker.join().unwrap_or_else(|_| {
+                    Err(crate::Error::Other("sync download worker panicked".into()))
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .collect()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::download_batch;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn staged_downloads_overlap_and_join_after_a_failure() {
+        use std::sync::{Condvar, Mutex};
+        use std::time::Duration;
+        let arrived = (Mutex::new(0), Condvar::new());
+        let finished = AtomicUsize::new(0);
+        let result = download_batch(&[false, true, false, false], |&fail| {
+            let (count, wake) = &arrived;
+            let mut count = count.lock().unwrap();
+            *count += 1;
+            wake.notify_all();
+            let (_guard, timeout) = wake
+                .wait_timeout_while(count, Duration::from_secs(2), |n| *n < 4)
+                .unwrap();
+            assert!(!timeout.timed_out(), "all four reads should overlap");
+            finished.fetch_add(1, Ordering::SeqCst);
+            if fail {
+                Err(crate::Error::Other("synthetic transport failure".into()))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("synthetic transport failure"));
+        assert_eq!(finished.load(Ordering::SeqCst), 4);
+    }
 }
 
 pub(crate) fn write_staging_blob(staging_root: &Path, rel: &str, content: &[u8]) -> Result<()> {
