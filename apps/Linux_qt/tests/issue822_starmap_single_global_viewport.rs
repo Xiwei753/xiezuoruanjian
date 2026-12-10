@@ -764,12 +764,12 @@ fn node_title_is_edited_inline_with_a_text_input() {
         "编辑层只在场景会话存在时显示并接管输入，实际源码缺少"
     );
 
-    let begin = function_window(&src, "function beginInlineEdit(", 2400);
+    let begin = function_window(&src, "function openNodePresentation(", 2900);
     assert!(
-        begin.contains("if (editingNodeId !== \"\" && !commitActiveNodeEdit())")
+        begin.contains("if (!commitActiveNodeEdit())")
             && begin.contains("return false")
             && begin.contains("editingNodeId = nodeId")
-            && begin.contains("editOverlay.requestActivation()"),
+            && begin.contains("editOverlay.requestActivation(hitPoint, true)"),
         "打开新节点前必须先提交旧会话，失败保留原编辑；再建立唯一会话，实际窗口:\n{begin}"
     );
     let commit = slice_between(
@@ -807,15 +807,23 @@ fn node_title_is_edited_inline_with_a_text_input() {
         "无变化提交只退出编辑，不应产生 content 补丁，实际窗口:\n{unchanged}"
     );
 
-    // 名称 Enter 移到正文；Ctrl+Enter 提交；Esc 取消；正文 Enter 保留换行。
+    // 名称 Enter 移到正文；Ctrl+Enter/Escape 保存并结束，正文 Enter 保留换行。
     assert!(
         src.contains("Keys.onReturnPressed:")
             && src.contains("Keys.onEnterPressed:")
             && src.contains("Keys.onEscapePressed:")
             && src.contains("event.modifiers & Qt.ControlModifier")
-            && src.contains("editOverlay.commitEdit()")
+            && src.contains("return editOverlay.commitEdit(true) === true")
             && src.contains("scene.finishActiveNodeEdit()"),
-        "提交/取消必须绑定名称输入与 Ctrl+Enter / Esc"
+        "结束编辑的按键必须先尝试保存"
+    );
+    assert!(
+        src.contains("onTriggered: editOverlay.commitEdit(false)")
+            && src.contains("editOverlay.scheduleAutosave()")
+            && src.contains("onInputMethodComposingChanged:")
+            && !src.contains("id: saveButton")
+            && !src.contains("id: cancelButton"),
+        "节点内容应自动保存，同时移除手动保存和取消按钮"
     );
     assert!(
         !src.contains("onAccepted:")

@@ -160,8 +160,7 @@ Item {
                 "button": button,
                 "gesture": gestureId
             })
-            canvas.cancelNodeEdit()
-            return "free"
+            return canvas.cancelNodeEdit() ? "free" : "blocked"
         }
         if (pointInsideNodeEditor(point)) {
             canvas.logInteraction("node_edit_pointer_claimed", "node", "", {
@@ -1196,16 +1195,14 @@ Item {
         }
     }
 
-    // Issue #834：armed 态下 Escape 取消（空白取消已在 handleSingleTap 处理）。
-    // 内联编辑会话同样用 Escape 无条件取消：不触发名称非空/保存校验，随后
-    // 正常 node/edge/pan 命中立即恢复。Shortcut 不抢 TextInput 焦点。
+    // Escape 结束内联编辑前先保存；连线与预览仍只关闭当前交互。
     Shortcut {
         sequence: "Escape"
         enabled: router.ic && (router.ic.linkArmed || router.ic.connectArmed
                                || router.canvas.hasActiveNodeEdit() || router.canvas.hasNodePreview())
         onActivated: {
             if (router.canvas.hasActiveNodeEdit()) {
-                router.canvas.cancelNodeEdit()
+                router.canvas.flushPendingNodeEdit()
                 return
             }
             if (router.ic.linkArmed || router.ic.connectArmed)

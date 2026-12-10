@@ -1739,7 +1739,7 @@ Item {
         return !!scene && scene.hasActiveNodeEdit === true
     }
 
-    // Escape / 取消按钮的公共入口：无条件放弃草稿，不经过名称非空或保存校验。
+    // 仅丢弃未能激活、且尚未产生草稿的编辑会话。
     function cancelNodeEdit() {
         var scene = activeScene()
         if (!scene || typeof scene.cancelActiveNodeEdit !== "function")
