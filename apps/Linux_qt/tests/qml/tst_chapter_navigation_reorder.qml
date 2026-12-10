@@ -50,6 +50,12 @@ Item {
     }
 
     SignalSpy {
+        id: linksSpy
+        target: navigation
+        signalName: "chapterLinksRequested"
+    }
+
+    SignalSpy {
         id: openSpy
         target: navigation
         signalName: "openChapter"
@@ -103,11 +109,33 @@ Item {
             tryVerify(() => action.visible)
             const menu = findChild(navigation, "writingDirectoryContextMenu")
             verify(menu)
-            compare(menu.count, 4)
+            compare(menu.count, 5)
             compare(menu.itemAt(0), action)
             mouseClick(action)
             compare(replaySpy.count, 1)
             compare(replaySpy.signalArguments[0][0], "two")
+            compare(openSpy.count, 0)
+            compare(navigation.currentChapterId, "one")
+        }
+
+        function test_right_click_links_an_inactive_chapter() {
+            linksSpy.clear()
+            openSpy.clear()
+            navigation.setVolumeExpanded("first", true)
+            tryVerify(() => !!findVisualItem(navigation, "chapterRow-two"))
+            const row = findVisualItem(navigation, "chapterRow-two")
+            for (let i = 0; i < 2; ++i) {
+                mouseClick(row, row.width / 2, row.height / 2, Qt.RightButton)
+                const menu = findChild(navigation, "writingDirectoryContextMenu")
+                tryCompare(menu, "count", 5)
+                const action = menu.itemAt(1)
+                compare(action.objectName, "chapterLinksAction")
+                tryVerify(() => action.visible && action.height > 0)
+                mouseClick(action)
+                compare(linksSpy.count, i + 1)
+                compare(Array.from(linksSpy.signalArguments[i]), ["work", "two", "Two"])
+                tryCompare(menu, "visible", false)
+            }
             compare(openSpy.count, 0)
             compare(navigation.currentChapterId, "one")
         }

@@ -98,11 +98,7 @@ Item {
 
     readonly property int toolRailWidth: 56
     readonly property int splitHandleWidth: 6
-    readonly property int leftPaneMinWidth: 200
-    // 左栏只跟随全局骨架宽度；本页不再提供自由拖拽。
-    readonly property int leftPaneWidth: root.layoutState
-        ? root.layoutState.paneWidth(root.pageKey, "left")
-        : root.leftPaneMinWidth
+    readonly property int leftPaneWidth: root.layoutState ? root.layoutState.defaultLeftWidth : 240
     // Issue #1016：右栏总最小宽度 = 内容 200 + 工具轨 56。
     readonly property int rightPaneContentMinWidth: 200
     readonly property int rightPaneMinWidth: rightPaneContentMinWidth + toolRailWidth
@@ -278,6 +274,14 @@ Item {
             globalLibraryPanel.reload()
         if (projectLibraryPanel)
             projectLibraryPanel.reload()
+    }
+
+    function refreshAfterStarMapsDeleted(ids) {
+        navigationTree.reload()
+        starMapTools.refreshReferenceTitles()
+        if (ids.includes(canvas.currentRoute.rootStarmapId)
+                || ids.includes(canvas.currentStarmapId))
+            canvas.reconcileWorkspaceRoute(canvas.routeKey)
     }
 
     function reportRenderedPane(side, pane) {        if (!root.layoutState || !pane)
@@ -617,9 +621,86 @@ Item {
         anchors.fill: parent
         color: Kirigami.Theme.backgroundColor
 
+        // ── 左栏：星图目录 ──
+        Rectangle {
+            id: leftPaneContainer
+            visible: !root.embedded && !root.leftPaneCollapsed
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: visible ? root.directoryDockWidth : 0
+            onWidthChanged: root.reportRenderedPane("left", leftPaneContainer)
+            onVisibleChanged: root.reportRenderedPane("left", leftPaneContainer)
+            color: "transparent"
+            clip: true
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
+
+                StarMapNavigationTree {
+                    id: navigationTree
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    dt: root.dt
+                    starmapBackendRef: root.starmapBackendRef
+                    treeBackendRef: root.treeBackendRef
+                    workspaceRootStarmapId: canvas.currentRoute.rootStarmapId || root.starmapId
+                    selectedObjectKey: canvas.treeSelectionObjectKey
+                    onRowsChanged: {
+                        // 目录的根行已包含 Core 最新标题；只更新壳层显示，不重新打开画布。
+                        var entry = navigationTree.rows[0]
+                        if (entry && entry.starmapId === root.starmapId
+                                && entry.title && entry.title !== root.starmapTitle)
+                            root.rootStarmapTitleUpdated(entry.starmapId, entry.title)
+                    }
+                    onRouteActivated: function(rootStarmapId, segmentsJson, routeKey) {
+                        root.activateTreeRoute(rootStarmapId, segmentsJson, routeKey)
+                    }
+                    onObjectActivated: function(rootStarmapId, segmentsJson,
+                                                kind, objectId, objectKey) {
+                        canvas.revealTreeObject(rootStarmapId, segmentsJson,
+                                                kind, objectId, objectKey)
+                    }
+                    onCreateObjectRequested: function(mode) {
+                        root.createObject(mode)
+                    }
+                    onSaveToLibraryRequested: function(rowInfo) {
+                        root.addTreeAssetToLibrary(rowInfo)
+                    }
+                    onRenameRequested: function(rowInfo) {
+                        root.beginRenameTreeRow(rowInfo)
+                    }
+                    onDeleteRequested: function(rowInfo) {
+                        root.beginDeleteTreeRow(rowInfo)
+                    }
+                }
+            }
+        }
+
+        Item {
+            id: directoryDivider
+            anchors.left: leftPaneContainer.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: leftPaneContainer.visible ? root.splitHandleWidth : 0
+            visible: width > 0
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 1
+                height: parent.height
+                color: Kirigami.Theme.disabledTextColor
+                opacity: 0.3
+            }
+        }
+
         SplitView {
             id: paneSplitView
-            anchors.fill: parent
+            anchors.left: directoryDivider.right
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
             orientation: Qt.Horizontal
 
             property real resizeStartRightWidth: 0
@@ -653,69 +734,11 @@ Item {
                 }
                 if (!root.layoutState || root.compactTools)
                     return
-                // 左栏固定跟随全局 paneWidth，只有右栏拖动结果写回持久化。
                 var rightChanged = Math.abs(rightPaneSlot.width
                                             - paneSplitView.resizeStartRightWidth) > 0.5
                 if (rightChanged && rightPaneSlot.visible)
-                    root.layoutState.setDraggedWidth(root.pageKey, "right",
+                    root.layoutState.setDraggedRightWidth(root.pageKey,
                                                      rightPaneSlot.width)
-            }
-
-            // ── 左栏：星图目录 ──
-            Rectangle {
-                id: leftPaneContainer
-                visible: !root.embedded && !root.leftPaneCollapsed
-                // 窄窗缩小实际占位，不改全局保存的宽度。
-                SplitView.minimumWidth: root.directoryDockWidth
-                SplitView.preferredWidth: root.directoryDockWidth
-                SplitView.maximumWidth: root.directoryDockWidth
-                onWidthChanged: root.reportRenderedPane("left", leftPaneContainer)
-                onVisibleChanged: root.reportRenderedPane("left", leftPaneContainer)
-                color: "transparent"
-                clip: true
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    spacing: 0
-
-                    StarMapNavigationTree {
-                        id: navigationTree
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        dt: root.dt
-                        starmapBackendRef: root.starmapBackendRef
-                        treeBackendRef: root.treeBackendRef
-                        workspaceRootStarmapId: canvas.currentRoute.rootStarmapId || root.starmapId
-                        selectedObjectKey: canvas.treeSelectionObjectKey
-                        onRowsChanged: {
-                            // 目录的根行已包含 Core 最新标题；只更新壳层显示，不重新打开画布。
-                            var entry = navigationTree.rows[0]
-                            if (entry && entry.starmapId === root.starmapId
-                                    && entry.title && entry.title !== root.starmapTitle)
-                                root.rootStarmapTitleUpdated(entry.starmapId, entry.title)
-                        }
-                        onRouteActivated: function(rootStarmapId, segmentsJson, routeKey) {
-                            root.activateTreeRoute(rootStarmapId, segmentsJson, routeKey)
-                        }
-                        onObjectActivated: function(rootStarmapId, segmentsJson,
-                                                    kind, objectId, objectKey) {
-                            canvas.revealTreeObject(rootStarmapId, segmentsJson,
-                                                    kind, objectId, objectKey)
-                        }
-                        onCreateObjectRequested: function(mode) {
-                            root.createObject(mode)
-                        }
-                        onSaveToLibraryRequested: function(rowInfo) {
-                            root.addTreeAssetToLibrary(rowInfo)
-                        }
-                        onRenameRequested: function(rowInfo) {
-                            root.beginRenameTreeRow(rowInfo)
-                        }
-                        onDeleteRequested: function(rowInfo) {
-                            root.beginDeleteTreeRow(rowInfo)
-                        }
-                    }
-                }
             }
 
             // ── 中栏：唯一一块星图画布；DropArea 作为覆盖层留在同一窗格内 ──
@@ -894,6 +917,7 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
+                                onStarMapsDeleted: ids => root.refreshAfterStarMapsDeleted(ids)
                             },
 
                             Rectangle {
@@ -931,6 +955,7 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
+                                onStarMapsDeleted: ids => root.refreshAfterStarMapsDeleted(ids)
                             },
 
                             ColumnLayout {
@@ -1020,7 +1045,7 @@ Item {
         x: root.leftPaneCollapsed
            ? Kirigami.Units.smallSpacing
            : Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing,
-                                  paneSplitView.x + leftPaneContainer.x
+                                  leftPaneContainer.x
                                   + leftPaneContainer.width - width / 2))
         y: Math.round((root.height - height) / 2)
 

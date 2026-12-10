@@ -86,6 +86,7 @@ internal fun WriterException.toWireErrorCode(): String =
         is WriterException.SyncFailure -> "SYNC_FAILURE"
         is WriterException.Fatal -> "FATAL"
         is WriterException.Other -> "OTHER"
+        is WriterException.StarMapRoute -> "STARMAP_ROUTE_UNAVAILABLE"
     }
 
 /**

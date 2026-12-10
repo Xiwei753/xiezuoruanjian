@@ -375,7 +375,7 @@ Item {
     property string editingBodyDraft: ""
     property string editingError: ""
     property bool editingSaving: false
-    // Issue #989：打开编辑时的节点快照。外部刷新不能清掉已有输入；
+    // 最近一次确认落盘的编辑基准。外部刷新不能清掉已有输入；
     // 节点被删除后，有内容变化的草稿可以留在编辑器内复制。
     property var editingNodeSnapshot: null
     // 打开编辑时的稳定 world 锚点。编辑器矩形永远由这份 world 矩形现投影，
@@ -397,6 +397,7 @@ Item {
     }
 
     function finishActiveNodeEdit(preservePresentation) {
+        nodeAutosave.stop()
         if (!preservePresentation && editOverlay)
             editOverlay.abortTransition()
         editingNodeId = ""
@@ -589,7 +590,7 @@ Item {
             })
             return false
         }
-        return editOverlay.commitEdit() === true
+        return editOverlay.commitEdit(true) === true
     }
 
     // Issue #996：只让有效编辑会话认领当前动画帧矩形；关闭快照纯作视觉过渡。
@@ -618,7 +619,7 @@ Item {
     }
 
     function cancelActiveNodeEdit() {
-        if (editingNodeId === "")
+        if (editingNodeId === "" || editOverlay.hasDraftChanges)
             return false
         editOverlay.closeEdit()
         return true
@@ -1910,7 +1911,7 @@ Item {
             var bodyHeight = StarMapNodeMetrics.canEditBody(editingNode)
                     ? Math.max(bodyLineMetrics.height, bodyEdit.contentHeight)
                     : bodyLineMetrics.height
-            var desired = _bodyTop + bodyHeight + _footerHeight + _errorHeight + _padding
+            var desired = _bodyTop + bodyHeight + _errorHeight + _padding
             var availableH = Math.max(0, scene.height - r.y)
             var h = Math.min(desired, Math.max(r.height, availableH))
             return { x: r.x, y: r.y, width: w, height: h }
@@ -2201,7 +2202,19 @@ Item {
                 titleInput.forceActiveFocus()
         }
 
-        function commitEdit() {
+        function scheduleAutosave() {
+            if (_inputReady && hasDraftChanges)
+                nodeAutosave.restart()
+        }
+
+        Timer {
+            id: nodeAutosave
+            interval: 400
+            onTriggered: editOverlay.commitEdit(false)
+        }
+
+        function commitEdit(closeAfterSave) {
+            nodeAutosave.stop()
             if (scene.editingNodeId === "")
                 return true
             if (_closing)
@@ -2229,7 +2242,8 @@ Item {
                     "gesture": scene.editingGestureId,
                     "button": scene.editingGestureButton
                 })
-                titleInput.forceActiveFocus()
+                if (closeAfterSave)
+                    titleInput.forceActiveFocus()
                 return false
             }
             var node = graphController.getNode(scene.editingNodeId)
@@ -2266,7 +2280,9 @@ Item {
                     "gesture": scene.editingGestureId,
                     "button": scene.editingGestureButton
                 })
-                closeEdit()
+                scene.editingError = ""
+                if (closeAfterSave)
+                    closeEdit()
                 return true
             }
             scene.editingSaving = true
@@ -2292,23 +2308,32 @@ Item {
                 "gesture": scene.editingGestureId,
                 "button": scene.editingGestureButton
             })
-            closeEdit()
+            // Rebase only successfully written fields. An external change to some
+            // other field must not be picked up as a new local edit.
+            scene.editingNodeSnapshot = {
+                title: titleChanged ? nextTitle : initial.title,
+                content: {
+                    type: StarMapNodeMetrics.contentTypeOf(initial),
+                    body: bodyChanged ? nextBody : initialBody
+                }
+            }
+            if (closeAfterSave)
+                closeEdit()
             return true
         }
 
         readonly property bool hasDraftChanges: editingNode !== null
-            && (scene.editingTitleDraft !== editingNode.title
+            && (scene.editingTitleDraft.trim() !== editingNode.title.trim()
                 || scene.editingBodyDraft !== StarMapNodeMetrics.bodyOf(editingNode)
                 || titleInput.inputMethodComposing || bodyEdit.inputMethodComposing)
         readonly property string editStatusText: scene.editingNodeMissing
             ? qsTr("节点已删除，草稿可复制") : scene.editingError
-        readonly property real _footerHeight: scene.hasActiveNodeEdit ? 38 : 0
         readonly property real _errorHeight: editStatusText.length > 0
             ? Math.max(18, editErrorText.implicitHeight) : 0
         readonly property real _titleHeight: Math.max(titlePreview.implicitHeight, titleInput.implicitHeight)
         readonly property real _bodyTop: _padding + _titleHeight + StarMapNodeMetrics.TITLE_BODY_GAP * scene._safeZoom
         readonly property real _bodyHeight: Math.max(0,
-            height - _bodyTop - _footerHeight - _errorHeight - _padding)
+            height - _bodyTop - _errorHeight - _padding)
 
         FontMetrics {
             id: bodyLineMetrics
@@ -2360,9 +2385,12 @@ Item {
             onTextChanged: {
                 if (editOverlay._inputReady && !editOverlay._syncingInputs) {
                     scene.editingTitleDraft = text
-                    if (scene.editingError.length > 0)
-                        scene.editingError = ""
+                    editOverlay.scheduleAutosave()
                 }
+            }
+            onInputMethodComposingChanged: {
+                if (!inputMethodComposing)
+                    editOverlay.scheduleAutosave()
             }
             onTextEdited: {
                 if (editOverlay._inputReady && !editOverlay._titleInputReported) {
@@ -2379,26 +2407,26 @@ Item {
                 if (titleInput.inputMethodComposing)
                     return
                 if (event.modifiers & Qt.ControlModifier)
-                    editOverlay.commitEdit()
+                    scene.commitActiveNodeEdit()
                 else if (StarMapNodeMetrics.canEditBody(editOverlay.editingNode))
                     bodyEdit.forceActiveFocus()
                 else
-                    editOverlay.commitEdit()
+                    scene.commitActiveNodeEdit()
                 event.accepted = true
             }
             Keys.onEnterPressed: function(event) {
                 if (titleInput.inputMethodComposing)
                     return
                 if (event.modifiers & Qt.ControlModifier)
-                    editOverlay.commitEdit()
+                    scene.commitActiveNodeEdit()
                 else if (StarMapNodeMetrics.canEditBody(editOverlay.editingNode))
                     bodyEdit.forceActiveFocus()
                 else
-                    editOverlay.commitEdit()
+                    scene.commitActiveNodeEdit()
                 event.accepted = true
             }
             Keys.onEscapePressed: function(event) {
-                editOverlay.closeEdit()
+                scene.commitActiveNodeEdit()
                 event.accepted = true
             }
         }
@@ -2493,9 +2521,12 @@ Item {
                 onTextChanged: {
                     if (editOverlay._inputReady && !editOverlay._syncingInputs) {
                         scene.editingBodyDraft = text
-                        if (scene.editingError.length > 0)
-                            scene.editingError = ""
+                        editOverlay.scheduleAutosave()
                     }
+                }
+                onInputMethodComposingChanged: {
+                    if (!inputMethodComposing)
+                        editOverlay.scheduleAutosave()
                 }
                 onTextEdited: {
                     if (editOverlay._inputReady && !editOverlay._bodyInputReported) {
@@ -2525,10 +2556,10 @@ Item {
                 Keys.onPressed: function(event) {
                     if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                             && (event.modifiers & Qt.ControlModifier)) {
-                        editOverlay.commitEdit()
+                        scene.commitActiveNodeEdit()
                         event.accepted = true
                     } else if (event.key === Qt.Key_Escape) {
-                        editOverlay.closeEdit()
+                        scene.commitActiveNodeEdit()
                         event.accepted = true
                     }
                 }
@@ -2542,7 +2573,8 @@ Item {
             anchors.leftMargin: 10
             anchors.right: parent.right
             anchors.rightMargin: 10
-            anchors.bottom: editFooter.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: editOverlay._padding
             height: editOverlay._errorHeight
             visible: editOverlay._inputVisible && editOverlay.editStatusText.length > 0
             text: editOverlay.editStatusText
@@ -2552,41 +2584,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
         }
 
-        Item {
-            id: editFooter
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: 8
-            height: editOverlay._footerHeight
-            visible: editOverlay._inputVisible
 
-            Controls.Button {
-                id: cancelButton
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                height: parent.height
-                width: Math.min(Math.max(52, implicitWidth), Math.max(0, (parent.width - 6) / 2))
-                text: qsTr("取消")
-                font.pixelSize: 12
-                padding: 0
-                enabled: !scene.editingSaving
-                onClicked: editOverlay.closeEdit()
-            }
-            Controls.Button {
-                id: saveButton
-                anchors.right: cancelButton.left
-                anchors.rightMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                height: parent.height
-                width: Math.min(Math.max(52, implicitWidth), Math.max(0, (parent.width - 6) / 2))
-                text: scene.editingSaving ? qsTr("保存中…") : qsTr("保存")
-                font.pixelSize: 12
-                padding: 0
-                enabled: !scene.editingSaving && !scene.editingNodeMissing
-                onClicked: editOverlay.commitEdit()
-            }
-        }
     }
 
     // ── 加载 / 错误提示 ──

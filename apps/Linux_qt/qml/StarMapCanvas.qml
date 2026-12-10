@@ -41,7 +41,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "StarMapNodeMetrics.js" as StarMapNodeMetrics
-import "StarMapNodeTemplates.js" as NodeTemplates
 import org.kde.kirigami as Kirigami
 // Issue #949 复核：平台侧圆形裁剪容器（过渡期把子场景 Loader 裁到圆环内）。
 import Sujian 1.0
@@ -347,8 +346,8 @@ Item {
             currentStarmapId = res.data.currentStarmapId
         } else {
             reportRouteResolutionFailure(res)
-            // 根层 route 没有穿越段，退化身份就是根图；子层解析失败则不加载。
-            currentStarmapId = normalized.segments.length === 0 ? normalized.rootStarmapId : ""
+            // 解析失败也可能是根图本体被删除，不能用旧 ID 创建空白画布。
+            currentStarmapId = ""
         }
         emitRouteChanged(normalized)
     }
@@ -378,7 +377,8 @@ Item {
             return
         var segments = currentRoute.segments
         var affected = events.some(function(event) {
-            return (event.objectType === "starmap" && event.objectId === rootId)
+            return (event.objectType === "starmap"
+                    && (event.objectId === rootId || event.objectId === currentStarmapId))
                 || segments.some(function(segment) {
                     return event.objectId === (segment.type === "enterEmbed"
                                              ? segment.instanceId : segment.nodeId)
@@ -392,18 +392,15 @@ Item {
         if (routeKey !== expectedKey || !starmapBackendRef)
             return
         var location = resolveExitAncestor(currentRoute)
-        if (!location)
+        if (!location) {
+            var rootStatus = JSON.parse(starmapBackendRef.resolve_starmap_navigation(
+                                            currentRoute.rootStarmapId, "[]"))
+            if (rootStatus && rootStatus.errorCode === "STARMAP_MISSING"
+                    && flushPendingNodeEdit())
+                navigationRootUnavailable()
             return
-        var route = location.route
-        if (route.segments.length === 0) {
-            // 空路径能解析出根 ID，但不能证明这张图仍存在。
-            var meta = JSON.parse(starmapBackendRef.get_starmap_json(route.rootStarmapId))
-            if (!meta.success) {
-                if (flushPendingNodeEdit())
-                    navigationRootUnavailable()
-                return
-            }
         }
+        var route = location.route
         if (location.skipped || location.result.data.currentStarmapId !== currentStarmapId)
             navigateToTreeRoute(route.rootStarmapId, JSON.stringify(route.segments), "")
     }
@@ -1742,7 +1739,7 @@ Item {
         return !!scene && scene.hasActiveNodeEdit === true
     }
 
-    // Escape / 取消按钮的公共入口：无条件放弃草稿，不经过名称非空或保存校验。
+    // 仅丢弃未能激活、且尚未产生草稿的编辑会话。
     function cancelNodeEdit() {
         var scene = activeScene()
         if (!scene || typeof scene.cancelActiveNodeEdit !== "function")
@@ -3054,12 +3051,9 @@ Item {
         modal: true
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        property var templates: NodeTemplates.options()
-        property var fieldValues: ({})
-        readonly property var template: templates[createTemplate.currentIndex] || templates[0]
         objectName: "starMapCreatePopup"
         width: createMode === "node" ? 420 : 300
-        height: createMode === "node" ? 420 : 160
+        height: createMode === "node" ? 276 : 160
         anchors.centerIn: Overlay.overlay
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.32) }
         background: Rectangle {
@@ -3103,46 +3097,18 @@ Item {
                 Keys.onEscapePressed: createDialog.close()
             }
 
-            ComboBox {
-                id: createTemplate
-                objectName: "starMapNodeTemplate"
-                visible: createMode === "node"
-                Layout.fillWidth: true
-                model: createDialog.templates
-                textRole: "label"
-                Accessible.name: qsTr("节点模板")
-            }
-
             ScrollView {
-                id: templateDetails
                 visible: createMode === "node"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
                 clip: true
-                ColumnLayout {
-                    width: templateDetails.availableWidth
-                    Repeater {
-                        model: createDialog.template.fields
-                        delegate: TextField {
-                            required property string modelData
-                            required property int index
-                            objectName: "starMapNodeField" + index
-                            Layout.fillWidth: true
-                            placeholderText: modelData
-                            Accessible.name: modelData
-                            text: createDialog.fieldValues[modelData] || ""
-                            onTextEdited: createDialog.fieldValues[modelData] = text
-                        }
-                    }
-                    TextArea {
-                        id: createBody
-                        objectName: "starMapNodeTemplateBody"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 74
-                        wrapMode: TextEdit.Wrap
-                        placeholderText: qsTr("节点正文（可选）")
-                    }
+
+                TextArea {
+                    id: createBody
+                    objectName: "starMapNodeCreateBody"
+                    wrapMode: TextEdit.Wrap
+                    placeholderText: qsTr("节点正文（可选）")
                 }
             }
 
@@ -3189,9 +3155,7 @@ Item {
             contextMenuSceneX = sceneX
             contextMenuSceneY = sceneY
             createInput.text = ""
-            createTemplate.currentIndex = 0
             createBody.text = ""
-            fieldValues = ({})
             visible = true
             createInput.forceActiveFocus()
         }
@@ -3210,7 +3174,7 @@ Item {
             // 不做圆内安全区 clamp。
             if (createMode === "node") {
                 if (!menuOwnerContent.createNodeWithName(name, contextMenuSceneX, contextMenuSceneY,
-                        template.kind, NodeTemplates.bodyFor(template, fieldValues, createBody.text)))
+                        "Note", createBody.text.trim()))
                     return
             } else if (createMode === "starmap")
                 menuOwnerContent.createSubStarmapWithName(name, contextMenuSceneX, contextMenuSceneY)

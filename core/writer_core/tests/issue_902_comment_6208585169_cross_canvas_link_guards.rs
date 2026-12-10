@@ -88,7 +88,7 @@ fn path(
 /// R 存有 Link，路径终点落在 B 的 b1；删除 b1 必须被 Link 来源拦下。
 #[test]
 fn cross_canvas_link_blocks_target_node_removal() {
-    let (_tmp, api) = make_api();
+    let (tmp, api) = make_api();
 
     let r = api.create_starmap("根图", "", None).unwrap().starmap_id;
     let b_child = api
@@ -129,6 +129,11 @@ fn cross_canvas_link_blocks_target_node_removal() {
         "R 的真实图数据必须包含 Link l1"
     );
 
+    // Reopen so the first delete must discover the cross-canvas reference
+    // from the persisted annotation repository with no loaded source overlay.
+    drop(api);
+    let api = WriterCoreApi::new(tmp.path(), &tmp.path().join("projects"));
+
     // 删除 B 的 b1：Link target 是外部（owner=R）依赖。
     let error = api
         .delete_starmap_node(&b, "b1")
@@ -167,4 +172,62 @@ fn cross_canvas_link_blocks_target_node_removal() {
             .all(|n| n.id != "b1"),
         "b1 必须已被删除"
     );
+}
+
+#[test]
+fn delete_node_and_local_link_tombstone_share_one_history_commit() {
+    use writer_core::storage::git_repo_layout::{open_repo, GitRepoLayout};
+    use writer_core::storage::{ensure_workspace_repo, git_runtime};
+
+    git_runtime::ensure_initialized().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let projects = tmp.path().join("projects");
+    std::fs::create_dir_all(&projects).unwrap();
+    let layout = GitRepoLayout::new(tmp.path().to_path_buf());
+    ensure_workspace_repo(&layout).unwrap();
+    let api = WriterCoreApi::new(tmp.path(), &projects);
+    let canvas = api.create_starmap("History", "", None).unwrap().starmap_id;
+    api.add_starmap_node(&canvas, node("remove-me"), 0.0, 0.0)
+        .unwrap();
+    api.add_starmap_node(&canvas, node("keep-me"), 0.0, 0.0)
+        .unwrap();
+    let link = api
+        .add_starmap_link(
+            &canvas,
+            StarMapLinkDto {
+                link_id: "delete-cascade".into(),
+                source: path(&canvas, vec![], node_target("remove-me")),
+                target: path(&canvas, vec![], node_target("keep-me")),
+                label: None,
+                created_at: 0,
+                updated_at: 0,
+            },
+        )
+        .unwrap();
+    let repo = open_repo(&layout).unwrap();
+    let before = repo.head().unwrap().peel_to_commit().unwrap();
+    assert!(api.delete_starmap_node(&canvas, "remove-me").unwrap());
+    let after = repo.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(after.parent_id(0).unwrap(), before.id());
+    assert_eq!(after.message().unwrap().trim(), "delete_starmap_node");
+    let diff = repo
+        .diff_tree_to_tree(
+            Some(&before.tree().unwrap()),
+            Some(&after.tree().unwrap()),
+            None,
+        )
+        .unwrap();
+    let removed = std::path::PathBuf::from(format!("starmaps/{canvas}/nodes"));
+    let tombstone = std::path::PathBuf::from(format!("annotations/links/{}.json", link.link_id));
+    assert!(diff.deltas().any(|d| d.status() == git2::Delta::Deleted
+        && d.old_file().path().is_some_and(|p| p.starts_with(&removed)
+            && p.file_name().is_some_and(|name| name == "remove-me.json"))));
+    assert!(diff
+        .deltas()
+        .any(|d| d.status() == git2::Delta::Modified
+            && d.new_file().path() == Some(tombstone.as_path())));
+    let graph = api.get_starmap_graph(&canvas).unwrap();
+    assert_eq!(graph.nodes.len(), 1);
+    assert_eq!(graph.nodes[0].id, "keep-me");
+    assert!(graph.links.is_empty());
 }

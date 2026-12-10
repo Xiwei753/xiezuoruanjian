@@ -1014,10 +1014,15 @@ impl WriterCoreApi {
             .into_iter()
             .filter(|entry| include_automatic || !entry.automatically_added)
         {
-            // 只有对象真实不存在才是“无标题”；素材读取/解析失败必须返回，
-            // 不能把坏素材伪装成空标题继续列表。
-            let title = crate::starmap::library::asset_title(&self.app_data_root, &entry.target)?
-                .unwrap_or_default();
+            let title = crate::starmap::library::asset_title(&self.app_data_root, &entry.target)?;
+            // 同步或旧版可能留下尚未清理的库登记。没有星图本体的记
+            // 录不能成为空白名称的跳转入口；实际读取错误仍向外返回。
+            if title.is_none()
+                && entry.target.kind == crate::starmap::types::StarMapAssetKind::StarMap
+            {
+                continue;
+            }
+            let title = title.unwrap_or_default();
             mapped.push(crate::api::types::StarMapLibraryEntryViewDto { entry, title });
         }
         // Issue #1077：库快照改为具名线路 DTO，字段由 Rust 序列化契约决定，
@@ -1495,8 +1500,16 @@ impl WriterCoreApi {
         ) {
             // 星图本体删除必须走完整 durable 删除事务；该入口自身会做引用保护，
             // 并在成功后清理素材库归属与实例映射。
-            self.delete_starmap(&target.asset_id)?;
-            return Ok(true);
+            log::info!(target: "starmap.library", "delete_asset phase=request kind=starmap");
+            let result = self.delete_starmap(&target.asset_id);
+            match &result {
+                Ok(_) => {
+                    log::info!(target: "starmap.library", "delete_asset phase=committed kind=starmap")
+                }
+                Err(error) => log::warn!(target: "starmap.library",
+                    "delete_asset phase=failed kind=starmap error_code={}", error.code()),
+            }
+            return result;
         }
         let count = self.delete_starmap_node_assets(&[target.asset_id])?[0];
         if count != 0 {
@@ -2015,12 +2028,34 @@ impl WriterCoreApi {
         // 先 flush 全部 dirty starmap stores，确保引用扫描读到最新磁盘数据。
         self.core_write().flush_all_starmap_stores()?;
         self.core_write().remove_starmap_store(starmap_id);
-        let (change_set, planned) = crate::storage::journal::starmap_delete::plan_delete_starmap(
-            &self.app_data_root,
-            starmap_id,
-            &device_id,
-        )
-        .map_err(WriterError::from)?;
+        let (mut change_set, planned) =
+            crate::storage::journal::starmap_delete::plan_delete_starmap(
+                &self.app_data_root,
+                starmap_id,
+                &device_id,
+            )
+            .map_err(WriterError::from)?;
+        // 登记与本体一起提交；不可在删除成功之后尽力而为地清理。
+        use crate::starmap::library;
+        let target = crate::starmap::types::StarMapAssetRef::starmap(starmap_id);
+        let library_index = library::ensure_library_index(&self.app_data_root)?;
+        let entry_paths: Vec<_> = library_index
+            .entries
+            .iter()
+            .filter(|entry| entry.target == target)
+            .map(|entry| library::library_entry_rel_path(&entry.entry_id))
+            .collect();
+        if !entry_paths.is_empty() {
+            let mut rollback_paths: Vec<_> = entry_paths
+                .iter()
+                .map(|path| self.app_data_root.join(path))
+                .collect();
+            rollback_paths.push(library::library_index_abs_path(&self.app_data_root));
+            contribution_txn.prepare_paths(&rollback_paths)?;
+            for path in entry_paths {
+                change_set = change_set.add_upsert(path);
+            }
+        }
         // 先落盘 journal（phase=Pending，包含完整 facts/固定 trash path），确保崩溃后能恢复。
         let planned_workspace = planned.to_workspace_planned();
         let journal =
@@ -2040,6 +2075,7 @@ impl WriterCoreApi {
                 );
                 WriterError::Other(format!("delete_starmap: save_pending journal failed: {e}"))
             })?;
+        library::remove_entries_for_asset_from_index(&self.app_data_root, &target, &library_index)?;
         // journal 落盘成功，执行物理删除（消费 plan 中固定的 trash 路径和 facts）。
         if let Err(e) = crate::storage::journal::starmap_delete::apply_planned_delete_starmap(
             &self.app_data_root,
@@ -2148,13 +2184,6 @@ impl WriterCoreApi {
             starmap_id,
         ) {
             log::warn!("failed to append delete_starmap structure event: {error}");
-        }
-        let library_target =
-            crate::starmap::types::StarMapAssetRef::starmap(starmap_id.to_string());
-        if let Err(error) =
-            crate::starmap::library::remove_entries_for_asset(&self.app_data_root, &library_target)
-        {
-            log::warn!("delete_starmap: failed to remove library entry: {error}");
         }
         if let Err(error) = crate::starmap::library::remove_starmap_instance_records(
             &self.app_data_root,
@@ -3158,25 +3187,21 @@ impl WriterCoreApi {
             Some(&before),
         )?;
         self.commit_contribution_batch(&mut contribution_batch)?;
-        self.finish_starmap_contribution_transaction(starmap_id, &mut contribution_txn)?;
-        let mut change_set = crate::storage::workspace_git::WorkspaceChangeSet::new();
-        for path in deleted_paths.0 {
-            change_set = change_set.add_delete(path);
-        }
-        // 链接墓碑写的是 annotations 记录（文件仍在），按 upsert 登记。
-        for path in deleted_paths.1 {
-            change_set = change_set.add_upsert(path);
-        }
-        let change_set = change_set
-            .add_upsert(crate::starmap::package_storage::graph_meta_rel_path(
-                starmap_id,
-            ))
-            .add_upsert(crate::starmap::library::reference_index_rel_path());
-        if let Err(error) =
-            self.record_workspace_change_set_history(&change_set, "delete_starmap_node")
-        {
-            log::warn!("delete_starmap_node history failed: {error}");
-        }
+        let mut history_paths = self.finish_starmaps_contribution_transaction(
+            &[starmap_id.to_string()],
+            &mut contribution_txn,
+        )?;
+        // The flush and the directly written link tombstones/reference index
+        // are one durable deletion. Publish history and sync facts once.
+        history_paths.extend(deleted_paths.0);
+        history_paths.extend(deleted_paths.1);
+        history_paths.push(crate::starmap::package_storage::graph_meta_rel_path(
+            starmap_id,
+        ));
+        history_paths.push(crate::starmap::library::reference_index_rel_path());
+        history_paths.sort_unstable();
+        history_paths.dedup();
+        self.record_workspace_paths_history(&history_paths, "delete_starmap_node");
         Ok(true)
     }
 
@@ -3481,8 +3506,10 @@ impl WriterCoreApi {
             segments: core_segments,
         };
 
-        let location = self.resolve_canvas_route(&route).map_err(|e| {
-            WriterError::Other(format!("resolve_starmap_navigation: resolve failed: {e:?}"))
+        let location = self.resolve_canvas_route(&route).map_err(|status| {
+            log::info!(target: "starmap.navigation",
+                "resolve_route phase=rejected reason={status:?} depth={}", route.segments.len());
+            WriterError::StarMapRoute(status)
         })?;
 
         Ok(location.into())

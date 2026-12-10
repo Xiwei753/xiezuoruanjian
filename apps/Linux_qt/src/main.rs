@@ -212,6 +212,7 @@ qmetaobject::qrc!(qml_resources, "/" {
     // WritingFormatGroup 仍是 DesktopTopBar 的写作中间组。
     "qml/WritingFormatGroup.qml" as "WritingFormatGroup.qml",
     "qml/EditorContextMenu.qml" as "EditorContextMenu.qml",
+    "qml/ChapterLinksDialog.qml" as "ChapterLinksDialog.qml",
     "qml/TagsPanel.qml" as "TagsPanel.qml",
     "qml/AnnotationLinkPicker.qml" as "AnnotationLinkPicker.qml",
     "qml/StarMapToolRail.qml" as "StarMapToolRail.qml",

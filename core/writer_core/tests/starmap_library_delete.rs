@@ -223,3 +223,83 @@ fn failed_definition_delete_rolls_back_entire_node_batch() {
     assert_eq!(fs::read_to_string(deleted_first).unwrap(), "first");
     assert_eq!(library::load_library_index(root).unwrap().entries.len(), 4);
 }
+
+#[test]
+fn detached_child_library_delete_retires_exact_map_and_all_registrations() {
+    use writer_core::api::types::{StarMapPathSegmentDto, StarMapPointDto};
+    use writer_core::starmap::types::StarMapAssetScope;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let projects = root.join("projects");
+    fs::create_dir(&projects).unwrap();
+    let api = WriterCoreApi::new(root, &projects);
+    let host = api.create_starmap("Host", "", None).unwrap().starmap_id;
+    let child = api
+        .create_starmap_child_embed(&host, "Same title", StarMapPointDto { x: 0.0, y: 0.0 })
+        .unwrap();
+    let sibling = api
+        .create_starmap("Same title", "", None)
+        .unwrap()
+        .starmap_id;
+    let target =
+        serde_json::to_string(&StarMapAssetRef::starmap(&child.starmap.starmap_id)).unwrap();
+    api.show_starmap_library_asset_json(&target).unwrap();
+    let twin_target = serde_json::to_string(&StarMapAssetRef::starmap(&sibling)).unwrap();
+    api.show_starmap_library_asset_json(&twin_target).unwrap();
+    let entry =
+        library::find_library_entry(root, &StarMapAssetRef::starmap(&child.starmap.starmap_id))
+            .unwrap()
+            .unwrap();
+    let entry_path = root.join(ENTRIES).join(format!("{}.json", entry.entry_id));
+    let old_registration = fs::read(&entry_path).unwrap();
+    let route = vec![StarMapPathSegmentDto {
+        kind: "enterEmbed".into(),
+        instance_id: Some(child.embed.instance_id.clone()),
+        node_id: None,
+    }];
+    assert!(api
+        .resolve_starmap_navigation(host.clone(), route.clone())
+        .is_ok());
+    assert!(
+        api.delete_starmap_library_asset_json(&target).is_err(),
+        "live graph references must be made explicit before deleting the body"
+    );
+    assert!(api
+        .delete_starmap_embed(&host, &child.embed.instance_id)
+        .unwrap());
+    assert!(api.delete_starmap_library_asset_json(&target).unwrap());
+
+    let cold = WriterCoreApi::new(root, &projects);
+    assert_eq!(
+        cold.resolve_starmap_navigation(host, route)
+            .unwrap_err()
+            .code(),
+        "STARMAP_EMBED_MISSING"
+    );
+    assert_eq!(
+        cold.resolve_starmap_navigation(child.starmap.starmap_id.clone(), vec![])
+            .unwrap_err()
+            .code(),
+        "STARMAP_MISSING"
+    );
+    assert!(cold
+        .resolve_starmap_navigation(sibling.clone(), vec![])
+        .is_ok());
+    let tombstone: StarMapLibraryEntry =
+        serde_json::from_slice(&fs::read(&entry_path).unwrap()).unwrap();
+    assert!(tombstone.deleted_at.is_some());
+
+    // Exercise the stale object-file registration synced from an old build.
+    fs::write(entry_path, old_registration).unwrap();
+    let scope = serde_json::to_string(&StarMapAssetScope::Global).unwrap();
+    let snapshot: serde_json::Value =
+        serde_json::from_str(&cold.list_starmap_library_json(&scope).unwrap()).unwrap();
+    let entries = snapshot["entries"].as_array().unwrap();
+    assert!(entries
+        .iter()
+        .all(|e| e["entry"]["target"]["assetId"] != child.starmap.starmap_id));
+    assert!(entries
+        .iter()
+        .any(|e| e["entry"]["target"]["assetId"] == sibling));
+}

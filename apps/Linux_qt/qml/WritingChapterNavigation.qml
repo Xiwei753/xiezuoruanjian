@@ -82,6 +82,7 @@ Rectangle {
     signal createVolumeRequested(string projectId)
     signal createChapterRequested(string projectId, string volumeId)
     signal chapterReplayRequested(string chapterId)
+    signal chapterLinksRequested(string projectId, string chapterId, string title)
     signal renameItemRequested(var itemData)
     signal deleteItemRequested(var itemData)
 
@@ -852,6 +853,21 @@ Rectangle {
                         root.createChapterRequested(treeContextMenu.itemProjectId, treeContextMenu.itemId)
                 }
             }
+            // Instantiate the action only in chapter menus; no empty volume-menu row.
+            Instantiator {
+                model: treeContextMenu.itemType === "chapter" ? 1 : 0
+                delegate: MenuItem {
+                    objectName: "chapterLinksAction"
+                    text: qsTr("超链接…")
+                    icon.name: "insert-link"
+                    onTriggered: root.chapterLinksRequested(
+                        treeContextMenu.itemProjectId || root.workspaceProjectId,
+                        treeContextMenu.itemId, treeContextMenu.itemTitle)
+                }
+                onObjectAdded: function(index, item) { treeContextMenu.insertItem(1, item) }
+                onObjectRemoved: function(index, item) { treeContextMenu.removeItem(item) }
+            }
+
             MenuSeparator {}
             MenuItem {
                 id: renameMenuItem

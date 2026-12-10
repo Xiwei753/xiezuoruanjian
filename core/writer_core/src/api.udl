@@ -557,7 +557,8 @@ enum WriterError {
     "PreconditionFailed",
     "SyncFailure",
     "Fatal",
-    "Other"
+    "Other",
+    "StarMapRoute"
 };
 
 [Error]

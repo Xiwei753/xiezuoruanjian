@@ -2238,6 +2238,10 @@
         <source>部分章节的未提交草稿未能隔离，已阻止打开这些章节，请查看日志与保留目录</source>
         <translation>部分章节的未提交草稿未能隔离，已阻止打开这些章节，请查看日志与保留目录</translation>
     </message>
+    <message>
+        <source>当前章节尚未保存</source>
+        <translation>当前章节尚未保存</translation>
+    </message>
 </context>
 <context>
     <name>main</name>
@@ -3752,6 +3756,14 @@
         <source>章节</source>
         <translation>章节</translation>
     </message>
+    <message>
+        <source>搜索星图或节点</source>
+        <translation>搜索星图或节点</translation>
+    </message>
+    <message>
+        <source>没有匹配的星图或节点</source>
+        <translation>没有匹配的星图或节点</translation>
+    </message>
 </context>
 <context>
     <name>CorrectionPanel</name>
@@ -5065,6 +5077,10 @@
         <source>重命名</source>
         <translation>重命名</translation>
     </message>
+    <message>
+        <source>超链接…</source>
+        <translation>超链接…</translation>
+    </message>
 </context>
 <context>
     <name>WritingFormatGroup</name>
@@ -5434,6 +5450,61 @@
     <message>
         <source>领导与成员</source>
         <translation>领导与成员</translation>
+    </message>
+</context>
+<context>
+    <name>ChapterLinksDialog</name>
+    <message>
+        <source>关闭</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>删除链接</source>
+        <translation>删除链接</translation>
+    </message>
+    <message>
+        <source>无法删除链接</source>
+        <translation>无法删除链接</translation>
+    </message>
+    <message>
+        <source>无法打开链接</source>
+        <translation>无法打开链接</translation>
+    </message>
+    <message>
+        <source>无法读取章节链接</source>
+        <translation>无法读取章节链接</translation>
+    </message>
+    <message>
+        <source>未命名链接</source>
+        <translation>未命名链接</translation>
+    </message>
+    <message>
+        <source>本章还没有链接</source>
+        <translation>本章还没有链接</translation>
+    </message>
+    <message>
+        <source>添加链接</source>
+        <translation>添加链接</translation>
+    </message>
+    <message>
+        <source>目标作品尚未下载</source>
+        <translation>目标作品尚未下载</translation>
+    </message>
+    <message>
+        <source>移除</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>超链接：%1</source>
+        <translation>超链接：%1</translation>
+    </message>
+    <message>
+        <source>部分链接未能添加，可以重试</source>
+        <translation>部分链接未能添加，可以重试</translation>
+    </message>
+    <message>
+        <source>链接目标不存在</source>
+        <translation>链接目标不存在</translation>
     </message>
 </context>
 </TS>

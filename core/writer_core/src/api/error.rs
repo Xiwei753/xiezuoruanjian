@@ -98,6 +98,8 @@ pub enum WriterError {
     Fatal(String),
     #[error("Other error: {0}")]
     Other(String),
+    #[error("StarMap route unavailable: {0:?}")]
+    StarMapRoute(crate::starmap::semantic::StarMapTargetResolveStatus),
 }
 
 impl WriterError {
@@ -128,6 +130,18 @@ impl WriterError {
             WriterError::PreconditionFailed(_) => "PRECONDITION_FAILED",
             WriterError::SyncFailure { .. } => "SYNC_FAILURE",
             WriterError::Fatal(_) => "FATAL",
+            WriterError::StarMapRoute(status) => match status {
+                crate::starmap::semantic::StarMapTargetResolveStatus::MissingStarmap => {
+                    "STARMAP_MISSING"
+                }
+                crate::starmap::semantic::StarMapTargetResolveStatus::MissingEmbed => {
+                    "STARMAP_EMBED_MISSING"
+                }
+                crate::starmap::semantic::StarMapTargetResolveStatus::MissingPortal => {
+                    "STARMAP_PORTAL_MISSING"
+                }
+                _ => "STARMAP_ROUTE_UNAVAILABLE",
+            },
             WriterError::Other(_) => "OTHER",
         }
     }
@@ -160,7 +174,7 @@ impl WriterError {
             WriterError::PreconditionFailed(_) => "error.sync_conflict",
             WriterError::SyncFailure { .. } => "error.sync_failed",
             WriterError::Fatal(_) => "error.sync_fatal",
-            WriterError::Other(_) => "error.other",
+            WriterError::StarMapRoute(_) | WriterError::Other(_) => "error.other",
         }
     }
 

@@ -40,6 +40,13 @@ Rectangle {
     signal copyRequested(string targetJson, string scopeJson, string title)
     signal referenceJumpRequested(var reference)
     signal libraryChanged()
+    signal starMapsDeleted(var ids)
+
+    function logDelete(phase, fields) {
+        if (root.starmapBackendRef && root.starmapBackendRef.record_interaction)
+            root.starmapBackendRef.record_interaction("library_delete_" + phase, "", "",
+                                                      "", "", JSON.stringify(fields))
+    }
 
     // Issue #1048：拖拽只移动独立的 ghost 代理，真实 ListView delegate 永远留在原位。
     // payload 在按住时快照，避免拖动过程中模型刷新导致 ghost 读取到别的行。
@@ -260,6 +267,15 @@ Rectangle {
         return null
     }
 
+    function envelopeErrorCode(raw) {
+        try {
+            const value = JSON.parse(String(raw || "{}"))
+            return value.success === true ? "" : String(value.errorCode || "INVALID_RESULT")
+        } catch (e) {
+            return "INVALID_RESULT"
+        }
+    }
+
     function readReferences(targetJson) {
         var refs = root.envelopeData(
                     root.starmapBackendRef.list_starmap_asset_references_json(targetJson))
@@ -341,9 +357,10 @@ Rectangle {
         // 单项保留引用明细；多选中的节点素材共享一次 Core 核验。
         const nodes = assets.length > 1 ? assets.filter(asset => asset.kind === "node") : []
         const individual = nodes.length ? assets.filter(asset => asset.kind !== "node") : assets
+        root.logDelete("confirmed", { count: assets.length })
         root.deleteBatch = { nodes: nodes, individual: individual, total: assets.length,
                              scope: scope, backend: root.starmapBackendRef, revision: -1,
-                             visible: null, index: 0, removed: new Set(), failures: [] }
+                             visible: null, index: 0, removed: new Set(), removedStarMaps: [], failures: [] }
         deleteNext.start()
     }
 
@@ -373,7 +390,12 @@ Rectangle {
             batch.failures.push(qsTr("%1：已不在当前列表").arg(asset.title))
         } else {
             // 只有明确的空引用列表才允许删除，Core 仍负责最终校验。
-            const refs = root.envelopeData(batch.backend.list_starmap_asset_references_json(asset.targetJson))
+            const rawRefs = batch.backend.list_starmap_asset_references_json(asset.targetJson)
+            const refs = root.envelopeData(rawRefs)
+            root.logDelete("preflight", {
+                kind: asset.kind, referenceCount: Array.isArray(refs) ? refs.length : -1,
+                errorCode: root.envelopeErrorCode(rawRefs)
+            })
             if (!Array.isArray(refs)) {
                 batch.failures.push(qsTr("%1：无法读取引用").arg(asset.title))
             } else if (refs.length > 0) {
@@ -383,11 +405,18 @@ Rectangle {
                     return
                 }
                 batch.failures.push(qsTr("%1：仍有 %2 个引用").arg(asset.title).arg(refs.length))
-            } else if (root.envelopeData(batch.backend
-                                        .delete_starmap_library_asset_json(asset.targetJson)) !== true) {
-                batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
             } else {
-                batch.removed.add(asset.entryId)
+                const response = batch.backend.delete_starmap_library_asset_json(asset.targetJson)
+                const ok = root.envelopeData(response) === true
+                root.logDelete("result", { kind: asset.kind, success: ok,
+                                           errorCode: root.envelopeErrorCode(response) })
+                if (ok) {
+                    batch.removed.add(asset.entryId)
+                    if (asset.kind === "starmap")
+                        batch.removedStarMaps.push(asset.assetId)
+                } else {
+                    batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
+                }
             }
         }
         if (batch.index === batch.individual.length)
@@ -429,6 +458,10 @@ Rectangle {
             // 工作区统一刷新两个库，批量操作成功后只通知一次。
             root.libraryChanged()
             reconcileSelection()
+            if (batch.removedStarMaps.length > 0)
+                root.starMapsDeleted(batch.removedStarMaps)
+            root.logDelete("refresh", { removed: batch.removed.size,
+                                        starMaps: batch.removedStarMaps.length })
         }
         if (showFailures && batch.failures.length > 0)
             root.showLibraryError(qsTr("已删除 %1 项，保留 %2 项：\n%3")

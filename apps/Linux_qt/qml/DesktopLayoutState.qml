@@ -2,14 +2,14 @@
 // DesktopLayoutState.qml — Linux 桌面统一页面骨架尺寸与折叠状态
 // =============================================================================
 //
-// Issue #1014：所有主页面共享同一套顶栏 / 左栏 / 右栏默认尺寸；用户手动拖动
-// 后只保存当前页面的覆盖宽度。页面切换、窗口缩放等普通布局重算不写持久化。
+// Issue #1014：所有主页面共享固定的顶栏 / 左栏尺寸；右栏可拖动，
+// 只保存当前页面的右栏宽度。页面切换、窗口缩放等普通布局重算不写持久化。
 //
 // 页面 key：
 //   hub.projects / hub.starmaps / hub.stats / writing / starmap.workspace
 //
 // 宽度语义：
-//   - left：完整左栏宽度；
+//   - left：完整左栏固定宽度；
 //   - right：完整右栏宽度，包含 56vp 工具轨与工具内容；
 //   - 默认右栏 296 = 240 内容 + 56 工具轨。
 //
@@ -28,13 +28,12 @@ QtObject {
     readonly property int defaultRightWidth: 296
     readonly property int toolRailWidth: 56
     readonly property int splitHandleWidth: 6
-    readonly property int minLeftWidth: 200
     readonly property int minRightContentWidth: 200
     // 右栏总宽度 = 内容最小宽度 + 56vp 工具轨；SplitView 的最小值必须用总宽度，
     // 否则 200 会被工具轨挤占成 144 内容。
     readonly property int minRightWidth: minRightContentWidth + toolRailWidth
 
-    // { pageKey: { left: number, right: number } }
+    // { pageKey: { right: number } }；旧设置中的 left 不参与布局。
     property var paneOverrides: ({})
     // Issue #1016：本次窗口布局真实渲染宽度（不持久化）。0 表示该侧当前不可见。
     // 与用户拖动偏好分开：窗口缩窄只改这里，不覆盖 paneOverrides。
@@ -74,12 +73,13 @@ QtObject {
     }
 
     function paneWidth(pageKey, side) {
-        var fallback = side === "left" ? defaultLeftWidth : defaultRightWidth
+        if (side === "left")
+            return defaultLeftWidth
         var page = paneOverrides[pageKey]
         if (!page)
-            return fallback
-        var value = page[side]
-        return typeof value === "number" && value > 0 ? value : fallback
+            return defaultRightWidth
+        var value = page.right
+        return typeof value === "number" && value > 0 ? value : defaultRightWidth
     }
 
     // 右栏内容宽度（不含工具轨）。
@@ -112,7 +112,7 @@ QtObject {
         return paneWidth(pageKey, side)
     }
 
-    function setDraggedWidth(pageKey, side, value) {
+    function setDraggedRightWidth(pageKey, value) {
         if (!pageKey || !settingsBackendRef)
             return
         var width = Math.round(value)
@@ -120,11 +120,11 @@ QtObject {
             return
         var next = Object.assign({}, paneOverrides)
         var page = Object.assign({}, next[pageKey] || ({}))
-        page[side] = width
+        page.right = width
         next[pageKey] = page
         paneOverrides = next
-        // 只在这里写盘；调用方只在用户拖动结束 / 点击折叠时调用。
-        settingsBackendRef.set_desktop_pane_width(pageKey, side, width)
+        // 拖动完成后一次写盘。
+        settingsBackendRef.set_desktop_pane_width(pageKey, "right", width)
     }
 
     function isCollapsed(pageKey, part) {

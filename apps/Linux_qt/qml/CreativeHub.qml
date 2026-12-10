@@ -15,8 +15,7 @@
 //
 // Issue #977：顶栏与品牌区上移到 main.qml 的 DesktopTopBar。本页只负责
 // 「一级导航 + 当前 tab 内容」，不再自绘第二条 64px 顶栏或独立 divider。
-// Issue #1014：导航改为 SplitView 左 pane，宽度从 DesktopLayoutState 按
-// Hub tab 读取；拖动结束才保存覆盖值，切页 / 窗口缩放只更新显示宽度。
+// 一级导航宽度来自公共桌面布局状态，切换标签页时保持固定。
 // =============================================================================
 
 import QtQuick
@@ -69,16 +68,6 @@ Rectangle {
 
     color: Kirigami.Theme.backgroundColor
 
-    // Issue #1014：切页 / 注入布局状态时只把 SplitView 显示宽度切到该页保存值，
-    // 不调用 setDraggedWidth，避免把布局重算误记成用户拖动。
-    function applyPageWidth() {
-        if (!root.layoutState)
-            return
-        navigationPane.SplitView.preferredWidth =
-            root.layoutState.paneWidth(root.currentPageKey, "left")
-        root.reportRenderedPane()
-    }
-
     // Issue #1016：顶栏品牌区读取本次真实渲染宽度，而不是期望宽度。
     function reportRenderedPane() {
         if (!root.layoutState || !navigationPane)
@@ -87,50 +76,17 @@ Rectangle {
             navigationPane.visible ? navigationPane.width : 0)
     }
 
-    onCurrentTabChanged: applyPageWidth()
-    onLayoutStateChanged: applyPageWidth()
+    onCurrentTabChanged: reportRenderedPane()
+    onLayoutStateChanged: reportRenderedPane()
     Component.onCompleted: {
-        applyPageWidth()
+        reportRenderedPane()
         refreshAddIcon()
     }
 
     // 顶栏已在 main.qml 统一绘制，本页内容从顶栏底线之下开始。
-    // Issue #1014：导航与内容改为 Qt 原生 SplitView，左栏宽度按 Hub tab 分别保存。
-    SplitView {
-        id: hubSplitView
+    RowLayout {
         anchors.fill: parent
-        orientation: Qt.Horizontal
-
-        // 原生 6vp 分隔线：只画视觉，不挂 MouseArea / DragHandler，拖动由
-        // Qt SplitView 自己接管。命中区用 containmentMask 扩到 14vp，
-        // 不改变 6vp 的视觉宽度。
-        handle: Rectangle {
-            id: splitHandle
-            implicitWidth: 6
-            containmentMask: Item {
-                x: (splitHandle.width - width) / 2
-                width: 14
-                height: hubSplitView.height
-            }
-            color: SplitHandle.pressed
-                   ? Kirigami.Theme.highlightColor
-                   : (SplitHandle.hovered ? Kirigami.Theme.focusColor : "transparent")
-            Rectangle {
-                anchors.centerIn: parent
-                width: 1
-                height: parent.height
-                color: Kirigami.Theme.disabledTextColor
-                opacity: 0.3
-            }
-        }
-
-        // 只有用户拖动结束才持久化一次；普通切页 / 窗口缩放不写覆盖值。
-        onResizingChanged: {
-            if (hubSplitView.resizing || !root.layoutState)
-                return
-            root.layoutState.setDraggedWidth(root.currentPageKey, "left",
-                                             navigationPane.width)
-        }
+        spacing: 0
 
         // Issue #829：宽屏一级导航只放左侧。这里就是手稿里的“作品 / 星图 / 统计”纵栏，
         // 作品/星图/统计仍复用原来的 currentTab + 三个 Loader，不另做第二套路由。
@@ -139,11 +95,10 @@ Rectangle {
         // 固定 160px 的窄栏里。
         Rectangle {
             id: navigationPane
-            SplitView.minimumWidth: root.layoutState ? root.layoutState.minLeftWidth : 200
-            SplitView.preferredWidth: root.layoutState
-                ? root.layoutState.paneWidth(root.currentPageKey, "left") : 240
-            SplitView.maximumWidth: 480
-            SplitView.fillHeight: true
+            Layout.preferredWidth: root.layoutState ? root.layoutState.defaultLeftWidth : 240
+            Layout.minimumWidth: Layout.preferredWidth
+            Layout.maximumWidth: Layout.preferredWidth
+            Layout.fillHeight: true
             onWidthChanged: root.reportRenderedPane()
             onVisibleChanged: root.reportRenderedPane()
             color: Kirigami.Theme.alternateBackgroundColor
@@ -188,10 +143,25 @@ Rectangle {
             }
         }
 
+        Item {
+            id: navigationDivider
+            visible: navigationPane.visible
+            Layout.preferredWidth: root.layoutState ? root.layoutState.splitHandleWidth : 6
+            Layout.fillHeight: true
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 1
+                height: parent.height
+                color: Kirigami.Theme.disabledTextColor
+                opacity: 0.3
+            }
+        }
+
         // Content：三个 tab 仍复用原 Loader，不因顶栏上移重建页面状态。
         StackLayout {
-            SplitView.fillWidth: true
-            SplitView.fillHeight: true
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             currentIndex: root.currentTab
 
             Loader {

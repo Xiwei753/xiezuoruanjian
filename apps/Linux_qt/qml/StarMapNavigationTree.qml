@@ -59,7 +59,7 @@ Rectangle {
     property string loadedRootStarmapId: ""
     // 模型按展开状态输出的扁平行快照。
     property var unfilteredRows: []
-    readonly property var filterOptions: [{ kind: "", label: qsTr("全部节点"), fields: [] }].concat(NodeTemplates.options())
+    readonly property var filterOptions: [{ kind: "", label: qsTr("全部节点") }].concat(NodeTemplates.options())
     readonly property var rows: NodeTemplates.filterRows(unfilteredRows, typeFilter.currentValue)
 
     // 读取当前根失败时的真实错误；成功刷新会清空。
