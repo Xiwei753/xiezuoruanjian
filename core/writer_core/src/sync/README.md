@@ -37,6 +37,8 @@
 
 GitHub 的 Git 推送发生真实网络中断时，本轮最多切换一次 REST，从最新远端重新规划；不直接重放旧推送，未确认事实仍保留。同一逻辑轮的重试不受自动轮询退避限制。自动轮询在退避期不建立连接、不刷新最近成功时间，明确返回等待重试。 诊断 `trigger` 保留平台来源；旧触发名 `rebuild` 或 `full_scan` 仍执行同一增量流程，不表示重建索引。各次尝试已在本地应用的变更仍交给平台刷新。
 
+Qt 和鸿蒙的默认诊断按同一个操作 ID 记录 Git 探测、GitHub API 初始化、远端目录、整轮分组传输、落盘及发布。分组传输及落盘总耗时包含各组明细，不重复相加。GitHub API 的 `http_execute_ms` 累计平台 HTTP 调用耗时（包括失败），可与阶段耗时一起看；它不是纯网络耗时，也不可与 Git 的操作次数直接比较。跳过 Git 探测的重规划不写探测事件。
+
 Git HTTPS 复用路由读取的分支引用；本轮确认分支存在后，直接抓取，实际抓取的提交仍是本轮快照。诊断分别记录 refs、fetch 第一次收到字节、接收完对象与随后完成的耗时；接收与索引可能重叠，不能把前段全算作网络耗时。
 
 [router.rs](provider/router.rs) 优先标准 Git HTTPS（[git2 0.21.0](https://docs.rs/git2/0.21.0/git2/)）；对官方 github.com 的传输不可达，启用 github-api 的构建可重新规划并选 REST。认证、证书、权限、non-fast-forward 保留实际错误。一次轮次固定一种传输。GitHub 后端通过平台注入 HTTP 服务操作 blobs/tree/commit/ref；Git HTTPS 在自己的缓存仓库操作。远端格式由 Git 协议或 GitHub 仓库元数据确认，缓存、读写及批次去重都按该格式使用完整 SHA-1/SHA-256 对象 ID；内容 MD5、章节摘要及本地历史格式独立不变。同一目标的版本前置条件和错误分类在 [provider](provider/mod.rs) 统一，新增传输沿用该接口与取消机制。[GitHub Git Database API](https://docs.github.com/en/rest/git) · [引用更新](https://docs.github.com/en/rest/git/refs)

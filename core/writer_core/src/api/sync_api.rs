@@ -269,6 +269,9 @@ impl SyncDiagnosticPhase {
         let start = self.network_metrics_start.take().unwrap_or_default();
         self.network_metrics_delta = Some(crate::sync::provider::ProviderNetworkMetrics {
             request_count: end.request_count.saturating_sub(start.request_count),
+            http_execute_us: end
+                .http_execute_us
+                .map(|total| total.saturating_sub(start.http_execute_us.unwrap_or(0))),
             bytes_received: end.bytes_received.saturating_sub(start.bytes_received),
             bytes_sent: end.bytes_sent.saturating_sub(start.bytes_sent),
             operation_id: end.operation_id,
@@ -310,6 +313,9 @@ impl SyncDiagnosticPhase {
                     "bytes_sent".to_string(),
                     serde_json::Value::Number(serde_json::Number::from(metrics.bytes_sent)),
                 );
+                if let Some(us) = metrics.http_execute_us {
+                    fields.insert("http_execute_ms".to_string(), (us / 1000).into());
+                }
                 fields.insert(
                     "metric_scope".to_string(),
                     serde_json::Value::String(metrics.metric_scope.clone()),
@@ -919,6 +925,7 @@ impl WriterCoreApi {
                 &sync_config,
                 &secrets,
                 &mut SyncRoute::default(),
+                None,
             ) {
                 Ok(p) => p,
                 Err(e) => {
@@ -1394,6 +1401,7 @@ impl WriterCoreApi {
             &sync_config,
             secrets,
             route,
+            Some(diagnostic_operation_id),
         );
         let provider = match provider_result {
             Ok(provider) => provider,
@@ -1432,7 +1440,7 @@ impl WriterCoreApi {
             }
         };
         provider.set_operation_id(Some(diagnostic_operation_id));
-        provider_phase.finish("success");
+        provider_phase.finish_with_provider("success", provider.as_ref());
 
         let (app_data_root, projects_root, previous_full_sync_state) = {
             let core = self.core_write();
@@ -1853,6 +1861,12 @@ impl WriterCoreApi {
         let mut completed_transfer_results: Vec<crate::sync::types::TargetSyncResult> = Vec::new();
         let total_targets = u32::try_from(plan.targets.len()).unwrap_or(u32::MAX);
 
+        let aggregate_phase = SyncDiagnosticPhase::start_with_provider(
+            diagnostic_operation_id,
+            "target_transfer_total",
+            None,
+            provider,
+        );
         for target_index in 0..plan.targets.len() {
             // Issue #729：每个 target 前检查取消令牌。
             if Self::sync_cancelled(cancellation_token.as_ref()) {
@@ -2013,6 +2027,15 @@ impl WriterCoreApi {
             });
         }
 
+        aggregate_phase.finish_with_provider(
+            if Self::sync_cancelled(cancellation_token.as_ref()) {
+                "cancelled"
+            } else {
+                "completed"
+            },
+            provider,
+        );
+
         // Issue #1012: cancellation discards this round's remote writes.  A
         // target error that makes the merged tree incomplete also blocks the
         // final publish instead of pushing a partial round.
@@ -2054,6 +2077,12 @@ impl WriterCoreApi {
         }
         let mut target_deltas: Vec<TargetPublishDelta<'_>> = Vec::new();
         let total_commits = u32::try_from(pending_commits.len()).unwrap_or(u32::MAX);
+        let aggregate_phase = SyncDiagnosticPhase::start_with_provider(
+            diagnostic_operation_id,
+            "local_commit_total",
+            None,
+            provider,
+        );
         for (commit_index, pending) in pending_commits.into_iter().enumerate() {
             let PendingTargetCommit {
                 target_index,
@@ -2365,6 +2394,15 @@ impl WriterCoreApi {
             all_targets.push(target_with_conflicts);
             all_committed_paths.extend(target_committed_paths.into_iter().map(|path| path.path));
         }
+
+        aggregate_phase.finish_with_provider(
+            if Self::sync_cancelled(cancellation_token.as_ref()) {
+                "cancelled"
+            } else {
+                "completed"
+            },
+            provider,
+        );
 
         // 冲突/失败是落盘终态，不阻断其它独立对象的发布。
         // 取消只阻止远端发布，已经落盘的本地结果仍要收口。

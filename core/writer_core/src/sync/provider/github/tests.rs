@@ -304,6 +304,29 @@ fn all_target_prefixes_share_one_frozen_tree_request() {
 }
 
 #[test]
+fn http_elapsed_accounts_for_failures_but_not_cached_reads() {
+    let p = provider(vec![TREE]);
+    p.set_operation_id(Some("first"));
+    assert_eq!(p.network_metrics().http_execute_us, None);
+    p.freeze_revision("frozen");
+    assert_eq!(p.list("groups/a").unwrap().len(), 1);
+    let after_network = p.network_metrics();
+    assert!(after_network.http_execute_us.is_some());
+    assert_eq!(after_network.request_count, 1);
+
+    assert_eq!(p.list("groups/b").unwrap().len(), 1);
+    assert_eq!(p.network_metrics(), after_network);
+
+    p.set_operation_id(Some("second"));
+    assert_eq!(p.network_metrics().http_execute_us, None);
+    assert_eq!(p.network_metrics().request_count, 0);
+    let p = provider(Vec::new());
+    assert!(p.list("").is_err());
+    assert!(p.network_metrics().http_execute_us.is_some());
+    assert_eq!(p.network_metrics().request_count, 1);
+}
+
+#[test]
 fn branch_lookup_stays_live_and_truncated_tree_does_not_poison_cache() {
     let p = provider(vec![TREE, r#"{"truncated":true,"tree":[]}"#, TREE]);
     assert_eq!(p.list("groups/a").unwrap().len(), 1);

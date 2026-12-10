@@ -69,6 +69,8 @@ pub enum ProviderSecrets {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ProviderNetworkMetrics {
     pub request_count: u64,
+    #[serde(skip)]
+    pub http_execute_us: Option<u64>,
     pub bytes_received: u64,
     pub bytes_sent: u64,
     pub operation_id: Option<String>,
@@ -79,6 +81,7 @@ impl Default for ProviderNetworkMetrics {
     fn default() -> Self {
         Self {
             request_count: 0,
+            http_execute_us: None,
             bytes_received: 0,
             bytes_sent: 0,
             operation_id: None,
@@ -109,6 +112,7 @@ impl ProviderNetworkAccounting {
     pub(crate) fn set_operation_id(&self, operation_id: Option<&str>) {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         state.request_count = 0;
+        state.http_execute_us = None;
         state.bytes_received = 0;
         state.bytes_sent = 0;
         state.operation_id = operation_id.map(str::to_string);
@@ -121,6 +125,18 @@ impl ProviderNetworkAccounting {
         state.bytes_sent = state
             .bytes_sent
             .saturating_add(u64::try_from(bytes_sent).unwrap_or(u64::MAX));
+    }
+
+    #[cfg(feature = "github-api")]
+    pub(crate) fn record_http_execute(&self, elapsed: std::time::Duration) {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let elapsed_us = u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX);
+        state.http_execute_us = Some(
+            state
+                .http_execute_us
+                .unwrap_or(0)
+                .saturating_add(elapsed_us),
+        );
     }
 
     pub(crate) fn record_bytes_received(&self, bytes: usize) {
@@ -141,6 +157,7 @@ impl ProviderNetworkAccounting {
         let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         ProviderNetworkMetrics {
             request_count: state.request_count,
+            http_execute_us: state.http_execute_us,
             bytes_received: state.bytes_received,
             bytes_sent: state.bytes_sent,
             operation_id: state.operation_id.clone(),

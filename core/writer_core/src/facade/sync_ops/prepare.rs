@@ -112,6 +112,7 @@ impl crate::facade::WriterCore {
         config: &crate::sync::SyncConfig,
         secrets: &crate::sync::SyncSecrets,
         route: &mut crate::sync::provider::router::SyncRoute,
+        operation_id: Option<&str>,
     ) -> crate::error::Result<Box<dyn crate::sync::provider::SyncProvider>> {
         #[cfg(not(feature = "github-api"))]
         let _ = sync_transport;
@@ -148,6 +149,7 @@ impl crate::facade::WriterCore {
             secrets,
             app_data_root,
             route,
+            operation_id,
             create_github_api,
         )
     }

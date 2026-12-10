@@ -42,11 +42,14 @@ impl SyncTransport for CountingTransport {
         let request_body_bytes = request.body.as_ref().map_or(0, Vec::len);
         self.accounting.record_request(request_body_bytes);
         let started = std::time::Instant::now();
-        let response = self.inner.execute(request).inspect_err(|error| {
+        let response = self.inner.execute(request);
+        let elapsed = started.elapsed();
+        self.accounting.record_http_execute(elapsed);
+        let response = response.inspect_err(|error| {
             log::warn!(
                 "sync.github_transport_error: category={} duration_ms={}",
                 diagnostic_transport_category(&error.category),
-                started.elapsed().as_millis()
+                elapsed.as_millis()
             );
         })?;
         self.accounting.record_bytes_received(response.body.len());

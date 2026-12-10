@@ -145,6 +145,7 @@ where
         secrets,
         app_data_root,
         &mut SyncRoute::default(),
+        None,
         create_github_api,
     )
 }
@@ -154,15 +155,21 @@ pub(crate) fn create_provider_with_route<F>(
     secrets: &SyncSecrets,
     app_data_root: &Path,
     route: &mut SyncRoute,
+    operation_id: Option<&str>,
     create_github_api: F,
 ) -> crate::error::Result<Box<dyn SyncProvider>>
 where
     F: FnOnce(&ProviderConfig) -> crate::error::Result<Box<dyn SyncProvider>>,
 {
     match config.provider_config.as_ref() {
-        Some(ProviderConfig::GitHttps(git_config)) => {
-            create_git_or_fallback(git_config, secrets, app_data_root, route, create_github_api)
-        }
+        Some(ProviderConfig::GitHttps(git_config)) => create_git_or_fallback(
+            git_config,
+            secrets,
+            app_data_root,
+            route,
+            operation_id,
+            create_github_api,
+        ),
         #[cfg(feature = "github-api")]
         Some(ProviderConfig::GitHub(github_config)) => {
             // 旧 GitHub 配置：HTTPS 仓库优先走 Git，其余（SSH/Enterprise）保持 API。
@@ -177,10 +184,13 @@ where
                     secrets,
                     app_data_root,
                     route,
+                    operation_id,
                     create_github_api,
                 )
             } else {
-                create_github_api(&ProviderConfig::GitHub(github_config.clone()))
+                time_route_step(operation_id, "github_api_init", || {
+                    create_github_api(&ProviderConfig::GitHub(github_config.clone()))
+                })
             }
         }
         None if config.active_provider == "git_https" => Err(crate::Error::Other(
@@ -197,6 +207,7 @@ fn create_git_or_fallback<F>(
     secrets: &SyncSecrets,
     app_data_root: &Path,
     route: &mut SyncRoute,
+    operation_id: Option<&str>,
     create_github_api: F,
 ) -> crate::error::Result<Box<dyn SyncProvider>>
 where
@@ -214,7 +225,9 @@ where
 
     #[cfg(feature = "github-api")]
     {
-        match route.probe_git(|| provider.probe_for_route()) {
+        match route
+            .probe_git(|| time_route_step(operation_id, "git_probe", || provider.probe_for_route()))
+        {
             Ok(reason) if *route == SyncRoute::GithubApi => {
                 let reason_code = reason
                     .as_ref()
@@ -224,6 +237,7 @@ where
                 );
                 fallback_to_github_api(
                     git_config,
+                    operation_id,
                     create_github_api,
                     reason.map(|(_, reason)| reason),
                 )
@@ -247,7 +261,7 @@ where
     #[cfg(not(feature = "github-api"))]
     {
         let _ = (create_github_api, route);
-        match provider.probe_for_route() {
+        match time_route_step(operation_id, "git_probe", || provider.probe_for_route()) {
             Ok(()) => {
                 log::info!(
                     "sync.route: provider=git_https host_class=github fallback=false phase=git_probe"
@@ -265,9 +279,46 @@ where
     }
 }
 
+// Measure the underlying probe itself: a skipped probe on an API replan emits nothing.
+fn time_route_step<T, E>(
+    operation_id: Option<&str>,
+    phase: &'static str,
+    step: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let Some(operation_id) = operation_id else {
+        return step();
+    };
+    let started = std::time::Instant::now();
+    let result = step();
+    writer_diagnostics::record_event(writer_diagnostics::DiagnosticEvent {
+        timestamp_ms: chrono::Utc::now().timestamp_millis(),
+        sequence: 0,
+        session_id: String::new(),
+        level: writer_diagnostics::DiagnosticLevel::Info,
+        origin: writer_diagnostics::DiagnosticOrigin::App,
+        event: "sync.phase.end".to_string(),
+        target: "sync.run".to_string(),
+        message: None,
+        fields: std::collections::BTreeMap::from([
+            ("operation_id".to_string(), operation_id.into()),
+            ("phase".to_string(), phase.into()),
+            (
+                "duration_ms".to_string(),
+                (started.elapsed().as_millis() as u64).into(),
+            ),
+            (
+                "outcome".to_string(),
+                if result.is_ok() { "success" } else { "error" }.into(),
+            ),
+        ]),
+    });
+    result
+}
+
 #[cfg(feature = "github-api")]
 fn fallback_to_github_api<F>(
     git_config: &GitHttpsProviderConfig,
+    operation_id: Option<&str>,
     create_github_api: F,
     git_error: Option<String>,
 ) -> crate::error::Result<Box<dyn SyncProvider>>
@@ -278,7 +329,9 @@ where
     log::info!(
         "sync.route: provider=github_api host_class=github fallback=true phase=github_api_fallback_init"
     );
-    match create_github_api(&ProviderConfig::GitHub(api_config)) {
+    match time_route_step(operation_id, "github_api_init", || {
+        create_github_api(&ProviderConfig::GitHub(api_config))
+    }) {
         Ok(provider) => {
             log::info!(
                 "sync.route: provider=github_api host_class=github fallback=true phase=github_api_fallback_init result=ok"
