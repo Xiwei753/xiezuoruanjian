@@ -5,13 +5,13 @@ import { runInNewContext } from 'node:vm'
 
 const source = readFileSync(new URL('../qml/StarMapNodeTemplates.js', import.meta.url), 'utf8')
   .replace(/^\.pragma library\s*/, '')
-const { options, filterRows } = runInNewContext(
-  source + '\n;({ options, filterRows })', { qsTranslate: (_, source) => source }
+const { options, availableOptions, filterRows } = runInNewContext(
+  source + '\n;({ options, availableOptions, filterRows })', { qsTranslate: (_, source) => source }
 )
 
 test('existing node-kind filters keep their persisted ids', () => {
   assert.deepEqual(Array.from(options(), option => option.kind),
-    ['Note', 'Character', 'Organization', 'Location', 'Event', 'Item', 'Concept', 'Plot', 'Foreshadowing'])
+    ['Note', 'Character', 'Organization', 'Location', 'Event', 'Item', 'Concept', 'Plot', 'Foreshadowing', 'Theme', 'Timeline', 'Chapter', 'Custom'])
 })
 
 test('the create dialog submits an ordinary node without a template or tag selector', () => {
@@ -37,4 +37,16 @@ test('filter uses persisted types, preserves navigation and does not reorder row
   assert.deepEqual(filterRows(rows, 'Character').map(x => x.title),
                    ['根', '人物甲', '子星图', '人物丙'])
   assert.deepEqual(filterRows(rows, 'Organization').map(x => x.title), ['根', '子星图', '势力乙'])
+})
+
+test('the directory offers only useful choices from actual node rows', () => {
+  const root = { rowKind: 'root' }
+  const note = { rowKind: 'node', nodeKind: 'Note' }
+  const chapter = { rowKind: 'node', nodeKind: 'Chapter' }
+  const embed = { rowKind: 'embed', nodeKind: 'Theme' }
+  const kinds = options()
+  assert.deepEqual(Array.from(availableOptions([root, embed], kinds)), [])
+  assert.deepEqual(Array.from(availableOptions([root, note, note, embed], kinds)), [])
+  assert.deepEqual(Array.from(availableOptions([root, note, chapter, embed], kinds), x => x.kind),
+                   ['Note', 'Chapter'])
 })

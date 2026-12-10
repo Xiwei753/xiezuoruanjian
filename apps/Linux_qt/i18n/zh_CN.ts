@@ -4461,8 +4461,8 @@
         <translation>全部节点</translation>
     </message>
     <message>
-        <source>按节点模板筛选</source>
-        <translation>按节点模板筛选</translation>
+        <source>按节点类型筛选</source>
+        <translation>按节点类型筛选</translation>
     </message>
 </context>
 <context>
@@ -5271,6 +5271,22 @@
 </context>
 <context>
     <name>StarMapNodeTemplates</name>
+    <message>
+        <source>主题</source>
+        <translation>主题</translation>
+    </message>
+    <message>
+        <source>时间线</source>
+        <translation>时间线</translation>
+    </message>
+    <message>
+        <source>章节</source>
+        <translation>章节</translation>
+    </message>
+    <message>
+        <source>自定义</source>
+        <translation>自定义</translation>
+    </message>
     <message>
         <source>事件</source>
         <translation>事件</translation>
