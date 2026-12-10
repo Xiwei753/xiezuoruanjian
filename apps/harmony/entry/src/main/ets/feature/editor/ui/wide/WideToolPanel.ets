@@ -3,7 +3,7 @@
 // 星图页签读取当前作品真实的星图列表：数据来自 Core 的
 // listStarMapsForProject(projectId)，点击条目由 WritingScreen push 现有星图详情路由。
 // AI 页签没有既有能力，明确显示“未启用”，不伪造生成结果或占位数据。
-// 面板收起动作仍回到 onToggleToolPane。
+// 面板关闭只收起内容区，不隐藏工具轨。
 
 import { getBridge } from '../../../../app/AppContext'
 import { IWriterCoreBridge } from '../../../../corebridge/IWriterCoreBridge'

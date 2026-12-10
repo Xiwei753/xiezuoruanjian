@@ -475,6 +475,14 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.statsBridge.getWritingStatsSummary(startDate, endDate)
   }
 
+  async getProjectDailyWritingGoal(projectId: string): Promise<ResultEnvelope<number>> {
+    return this.settingsBridge.getProjectDailyWritingGoal(projectId)
+  }
+
+  async saveProjectDailyWritingGoal(projectId: string, goal: number): Promise<ResultEnvelope<boolean>> {
+    return this.settingsBridge.saveProjectDailyWritingGoal(projectId, goal)
+  }
+
   async getTodayProjectWritingStatsSummary(projectId: string): Promise<ResultEnvelope<WritingStats>> {
     return this.statsBridge.getTodayProjectWritingStatsSummary(projectId)
   }

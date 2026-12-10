@@ -440,7 +440,8 @@ export struct WideSettingsCategoryContent {
         .fontColor($r('sys.color.font_secondary'))
         .width('100%')
 
-      if (this.deviceSync.displayState === 'empty') {
+      if (this.deviceSync.displayState === 'empty' ||
+        (this.deviceSync.supported && this.deviceSync.connectionState === 'error')) {
         Button('刷新设备')
           .fontSize(12)
           .height(32)

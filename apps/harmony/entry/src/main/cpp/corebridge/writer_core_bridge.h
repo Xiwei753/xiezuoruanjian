@@ -547,6 +547,10 @@ char* writer_core_rebuild_search_index(const char* project_id);
 
 // ── core/writer_core/src/ffi/settings_ops.rs ──
 // Safety:
+// `project_id` must be a valid null-terminated UTF-8 string. Free the returned string with
+// `writer_core_free_string`.
+char* writer_core_get_project_daily_writing_goal(const char* project_id);
+// Safety:
 //
 // This function does not take any pointer arguments, so there are no additional
 // safety requirements beyond those inherent to FFI boundary calls.
@@ -561,6 +565,10 @@ char* writer_core_load_syncable_settings(void);
 // `settings_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_save_local_settings(const char* settings_json);
+// Safety:
+// `project_id` must be a valid null-terminated UTF-8 string. Free the returned string with
+// `writer_core_free_string`.
+char* writer_core_save_project_daily_writing_goal(const char* project_id, int32_t goal);
 // Safety:
 // `settings_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.

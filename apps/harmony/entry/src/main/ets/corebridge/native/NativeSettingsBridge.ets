@@ -32,6 +32,20 @@ export class NativeSettingsBridge {
     return task
   }
 
+  async getProjectDailyWritingGoal(projectId: string): Promise<ResultEnvelope<number>> {
+    try {
+      const jsonStr = await this.core.getNativeModule().nativeGetProjectDailyWritingGoal(projectId)
+      return this.core.parseEnvelope<number>(jsonStr)
+    } catch (e) { return nativeError<number>(e) }
+  }
+
+  async saveProjectDailyWritingGoal(projectId: string, goal: number): Promise<ResultEnvelope<boolean>> {
+    try {
+      const jsonStr = await this.core.getNativeModule().nativeSaveProjectDailyWritingGoal(projectId, goal)
+      return this.core.parseEnvelope<boolean>(jsonStr)
+    } catch (e) { return nativeError<boolean>(e) }
+  }
+
   async getLocalSettings(): Promise<ResultEnvelope<LocalSettings>> {
     try {
       const jsonStr: string = await (this.core.getNativeModule().nativeLoadLocalSettings() as Promise<string>)

@@ -28,6 +28,7 @@ import { ConflictRecoveryResult } from '../session/editor_reconcile_logic'
 import { SujianEditor } from './SujianEditor'
 import { EditorFontFile } from '../../../platform/font/EditorFontFile'
 import { ProofReplayPanel } from './ProofReplayPanel'
+import { PANE_HANDLE_WIDTH_VP } from './wide/WidePaneDivider'
 import { WideWritingWorkbench } from './wide/WideWritingWorkbench'
 // Issue #825 复核8第 3 点：订阅"刚落盘的 LocalSettings"广播，
 // 让宽屏设置浮层的改动实时回流到本页（对齐 Linux 的 settingsBackend.onSettings_changed）。
@@ -93,7 +94,6 @@ const TOOL_PANE_WIDTH_RATIO: number = 0.14
 const TOOL_RAIL_WIDTH_RATIO: number = 0.038
 // 分隔条只占面板边缘，拖动手势不会覆盖正文或移动窗口。
 // 参考图分栏线约 2vp；视觉把手溢出，不额外占正文宽度。
-const PANE_HANDLE_WIDTH_VP: number = 2
 const EDITOR_MIN_WIDTH_VP: number = 360
 
 // 时钟刷新间隔（ms）。秒级跳动对手稿里的 HH:mm 没有意义，30s 对齐即可。
@@ -260,13 +260,16 @@ export struct WritingScreen {
   // Issue #829 评论3第2项：状态栏两段进度数据都来自 Core，端侧不自己算。
   @State sessionCharsPerHour: number | null = null
   @State todayTypedChars: number = 0
+  @State dailyWritingGoal: number = 0
   @State expandedVolumes: Set<string> = new Set()
   @State isTreeLoading: boolean = false
   // Issue #880 修复2：目录树加载失败标志，WideChapterTree 据此显示错误提示和重试按钮。
   @State projectTreeError: boolean = false
   // Issue #920 A：左右 pane 的展开状态只属于 ArkUI，纯平台 UI 状态，不进 Core。
+  @State wideTopBarCollapsed: boolean = false
   @State leftPaneCollapsed: boolean = false
   @State rightPaneCollapsed: boolean = true
+  @State toolRailHidden: boolean = false
   @State chapterNavWidthVp: number = 0
   @State toolPaneWidthVp: number = 0
   @State workbenchRowWidthVp: number = 0
@@ -450,6 +453,7 @@ export struct WritingScreen {
       // 只要有 projectId 就加载目录树；有有效 chapterId 才加载正文和打开编辑会话。
       this.ensureWorkbenchProjectTree()
       this.refreshWritingStatusData()
+      void this.loadDailyWritingGoal()
       if (this.chapterId.length > 0) {
         this.loadWritingContent()
       } else {
@@ -776,6 +780,15 @@ export struct WritingScreen {
   private async loadWritingContent(): Promise<void> {
     await this.loadSettings()
     await this.writingWorkflow.loadChapter()
+  }
+
+  private async loadDailyWritingGoal(): Promise<void> {
+    const projectId = this.projectId
+    if (projectId.length === 0) return
+    const result = await this.bridge.getProjectDailyWritingGoal(projectId)
+    if (this.projectId === projectId && result.success && result.data !== undefined) {
+      this.dailyWritingGoal = result.data
+    }
   }
 
   // 恢复接续编辑器状态。在 coordinator.open 成功后由协调器回调进入。
@@ -1540,6 +1553,8 @@ export struct WritingScreen {
       // Issue #972：宽屏只挂一个整页工作台。上下左右都是同一个布局流，
       // 折叠/拖动只改变列宽；编辑会话仍是本页唯一的 coordinator/dispatcher/IME。
       WideWritingWorkbench({
+        topBarCollapsed: this.wideTopBarCollapsed,
+        onToggleTopBar: (): void => { this.wideTopBarCollapsed = !this.wideTopBarCollapsed },
         headerActions: this.headerActions,
         // Issue #825 复核8第 3 点：步进器显示并基于"编辑中草稿"，不是最后一次已落盘值。
         lineSpacing: this.editorFormatDraftLineSpacing,
@@ -1584,6 +1599,7 @@ export struct WritingScreen {
         hasChapter: this.chapterId.length > 0,
         leftPaneCollapsed: this.leftPaneCollapsed,
         rightPaneCollapsed: this.rightPaneCollapsed,
+        toolRailHidden: this.toolRailHidden,
         chapterNavWidthVp: this.chapterNavWidthVp,
         chapterNavMinWidthVp: this.getWorkbenchWidthVp() * 0.14,
         chapterNavMaxWidthVp: this.maximumChapterNavWidthVp(),
@@ -1607,14 +1623,20 @@ export struct WritingScreen {
         onCollapseToolPane: (): void => { this.closeToolPane() },
         onExpandToolPane: (): void => { this.requestToolPaneOpen(this.selectedToolKey || 'starmap') },
         onSelectTool: (key: string): void => { this.onSelectTool(key) },
-        onToggleToolPane: (): void => { this.onToggleToolPane() },
+        onToolRailHiddenChange: (hidden: boolean): void => { this.toolRailHidden = hidden },
         onRowWidthChange: (widthVp: number): void => { this.handleWorkbenchRowWidth(widthVp) },
 
         // 硬约束 6：正文列底部只放状态信息，不承担页面导航。
         sessionCharsPerHour: this.sessionCharsPerHour,
         progressCurrent: this.todayTypedChars,
-        // Core 没有目标字数字段，不伪造分母；宽屏状态条会显示「目标未设置」。
-        progressTarget: 0,
+        progressTarget: this.dailyWritingGoal,
+        onSaveDailyGoal: async (goal: number): Promise<boolean> => {
+          const projectId = this.projectId
+          const result = await this.bridge.saveProjectDailyWritingGoal(projectId, goal)
+          if (this.projectId !== projectId || !result.success) return false
+          this.dailyWritingGoal = goal
+          return true
+        },
         clockText: this.clockText,
         saveStatus: this.getSaveStatusText(),
         saveStatusColor: this.getSaveStatusColor()
@@ -1698,14 +1720,6 @@ export struct WritingScreen {
       await this.openAnnotationPanel()
     }
     this.requestToolPaneOpen(key)
-  }
-
-  private onToggleToolPane(): void {
-    if (this.rightPaneCollapsed) {
-      this.requestToolPaneOpen(this.selectedToolKey || 'starmap')
-    } else {
-      this.closeToolPane()
-    }
   }
 
   // Issue #972：旧宽屏分隔条 / 收起把手 / 右侧工具面板已迁到

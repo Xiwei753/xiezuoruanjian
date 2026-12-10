@@ -439,3 +439,12 @@ async = true
 [[functions]]
 rust = "writer_core_handdrawn_theme_frame_json"
 async = true
+
+
+[[functions]]
+rust = "writer_core_get_project_daily_writing_goal"
+async = true
+
+[[functions]]
+rust = "writer_core_save_project_daily_writing_goal"
+async = true

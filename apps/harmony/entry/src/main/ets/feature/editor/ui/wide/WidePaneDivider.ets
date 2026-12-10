@@ -12,12 +12,10 @@
 
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 
-// 参考图里的分栏线只有约 2vp；布局上不再额外占一条 12vp 的空白带。
-// 视觉按钮可以溢出到线两侧，命中区通过 responseRegion 扩到 18vp。
-const PANE_HANDLE_WIDTH_VP: number = 2
+// 分隔线保持 1vp；布局留出真实的 24vp 命中带，避免可见按钮溢出父节点后点不到。
+export const PANE_HANDLE_WIDTH_VP: number = 24
 const PANE_HANDLE_VISUAL_WIDTH_VP: number = 14
 const PANE_HANDLE_HEIGHT_VP: number = 48
-const PANE_HANDLE_HIT_WIDTH_VP: number = 18
 
 @ComponentV2
 export struct WidePaneDivider {
@@ -56,7 +54,7 @@ export struct WidePaneDivider {
         .height('100%')
         .backgroundColor($r('sys.color.comp_divider'))
 
-      // 视觉把手向两侧溢出，不参与 Row 的宽度分配；命中区由外层 Stack 扩展。
+      // 箭头随分隔线居中；视觉胶囊比实际按钮窄。
       Button({ type: ButtonType.Normal, stateEffect: true }) {
         Column() {
           Text(this.handleGlyph())
@@ -70,24 +68,16 @@ export struct WidePaneDivider {
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
       }
-      .width(PANE_HANDLE_VISUAL_WIDTH_VP)
+      .width(PANE_HANDLE_WIDTH_VP)
       .height(PANE_HANDLE_HEIGHT_VP)
       .backgroundColor(Color.Transparent)
-      .hitTestBehavior(HitTestMode.None)
-      .position({ x: -(PANE_HANDLE_VISUAL_WIDTH_VP - PANE_HANDLE_WIDTH_VP) / 2 })
+      .accessibilityText(this.side === 'left'
+        ? (this.collapsed ? '展开章节目录' : '收起章节目录')
+        : (this.collapsed ? '展开工具面板' : '收起工具面板'))
+      .onClick(() => { this.triggerHandle() })
     }
     .width(PANE_HANDLE_WIDTH_VP)
     .height('100%')
-    // 布局只占 2vp，横向命中区扩到 18vp，折叠后仍可从贴边把手拖开。
-    .responseRegion({
-      x: -(PANE_HANDLE_HIT_WIDTH_VP - PANE_HANDLE_WIDTH_VP) / 2,
-      y: 0,
-      width: PANE_HANDLE_HIT_WIDTH_VP,
-      height: '100%'
-    })
-    .onClick(() => {
-      this.triggerHandle()
-    })
     .gesture(
       PanGesture()
         .onActionStart(() => {

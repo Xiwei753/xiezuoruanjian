@@ -31,13 +31,15 @@ import { WideWritingToolbar } from './WideWritingToolbar'
 
 // 工具轨宽度按工作台宽度比例收缩，参考图约占 3.8%。
 const TOOL_RAIL_WIDTH_RATIO: string = '3.8%'
-const EDITOR_FOLD_STRIP_HEIGHT_VP: number = 28
+const TOP_BAR_HANDLE_HEIGHT_VP: number = 28
 // 正文纸面直接铺满分隔条之间的区域，参考图没有额外的左右留白。
 const EDITOR_PAPER_MARGIN_VP: number = 0
 
 @ComponentV2
 export struct WideWritingWorkbench {
   // ── 顶部工具条 ──
+  @Param topBarCollapsed: boolean = false
+  @Param onToggleTopBar: () => void = () => {}
   @Param headerActions: ActionSlot[] = []
   @Param lineSpacing: number = 0
   @Param onBack: () => void = () => {}
@@ -71,6 +73,7 @@ export struct WideWritingWorkbench {
   @Param hasChapter: boolean = false
   @Param leftPaneCollapsed: boolean = false
   @Param rightPaneCollapsed: boolean = false
+  @Param toolRailHidden: boolean = false
   @Param chapterNavWidthVp: number = 0
   @Param chapterNavMinWidthVp: number = 0
   @Param chapterNavMaxWidthVp: number = 0
@@ -90,7 +93,7 @@ export struct WideWritingWorkbench {
   @Param onCollapseToolPane: () => void = () => {}
   @Param onExpandToolPane: () => void = () => {}
   @Param onSelectTool: (key: string) => void = () => {}
-  @Param onToggleToolPane: () => void = () => {}
+  @Param onToolRailHiddenChange: (hidden: boolean) => void = (_hidden: boolean) => {}
   @Param onRowWidthChange: (widthVp: number) => void = () => {}
 
   // ── 正文列底部状态 ──
@@ -98,6 +101,7 @@ export struct WideWritingWorkbench {
   @Param progressCurrent: number = 0
   // Core 没有「目标字数」字段；默认 0 表示未设置，状态栏不伪造分母。
   @Param progressTarget: number = 0
+  @Param onSaveDailyGoal: (goal: number) => Promise<boolean> = async (_goal: number): Promise<boolean> => false
   @Param clockText: string = ''
   @Param saveStatus: string = ''
   @Param saveStatusColor: ResourceColor = '#0A59F7'
@@ -107,14 +111,6 @@ export struct WideWritingWorkbench {
   emptyEditor() {}
 
   @BuilderParam editorContent: () => void = this.emptyEditor
-
-  private toggleChapterTree(): void {
-    if (this.leftPaneCollapsed) {
-      this.onExpandChapterTree()
-    } else {
-      this.onCollapseChapterTree()
-    }
-  }
 
   @Builder
   ChapterTreeSlot() {
@@ -155,151 +151,98 @@ export struct WideWritingWorkbench {
   ToolRailSlot() {
     WideToolRail({
       selectedToolKey: this.selectedToolKey,
-      toolPaneVisible: !this.rightPaneCollapsed,
       onSelectTool: (key: string): void => {
         this.onSelectTool(key)
-      },
-      onToggleToolPane: (): void => {
-        this.onToggleToolPane()
       }
     })
       .width(TOOL_RAIL_WIDTH_RATIO)
       .height('100%')
   }
 
-  build() {
-    Column() {
-      WideWritingToolbar({
-        headerActions: this.headerActions,
-        lineSpacing: this.lineSpacing,
-        onBack: (): void => {
-          this.onBack()
-        },
-        onUndo: (): void => {
-          this.onUndo()
-        },
-        onRedo: (): void => {
-          this.onRedo()
-        },
-        onLineSpacingChange: (value: number): void => {
-          this.onLineSpacingChange(value)
-        },
-        onHeaderAction: (role: ActionRole): void => {
-          this.onHeaderAction(role)
-        },
-        proofingSuggestionCount: this.proofingSuggestionCount,
-        isProofing: this.isProofing,
-        onOpenProofing: (): void => {
-          this.onOpenProofing()
-        },
-        onOpenAnnotation: (): void => {
-          this.onOpenAnnotation()
-        },
-        onOpenProofReplay: (): void => {
-          this.onOpenProofReplay()
-        }
-      })
-        .width('100%')
+  @Builder
+  WritingColumns() {
+    Row() {
+      // 左：章节树 / 收起后的贴边 handle
+      if (this.leftPaneCollapsed) {
+        WidePaneDivider({
+          side: 'left',
+          collapsed: true,
+          minWidthVp: this.chapterNavMinWidthVp,
+          maxWidthVp: this.chapterNavMaxWidthVp,
+          onExpand: (): void => {
+            this.onExpandChapterTree()
+          }
+        })
+      } else {
+        this.ChapterTreeSlot()
 
-      Row() {
-        // 左：章节树 / 收起后的贴边 handle
-        if (this.leftPaneCollapsed) {
-          WidePaneDivider({
-            side: 'left',
-            collapsed: true,
-            minWidthVp: this.chapterNavMinWidthVp,
-            maxWidthVp: this.chapterNavMaxWidthVp,
-            onExpand: (): void => {
-              this.onExpandChapterTree()
-            }
-          })
-        } else {
-          this.ChapterTreeSlot()
+        WidePaneDivider({
+          side: 'left',
+          collapsed: false,
+          widthVp: this.chapterNavWidthVp,
+          minWidthVp: this.chapterNavMinWidthVp,
+          maxWidthVp: this.chapterNavMaxWidthVp,
+          onResize: (widthVp: number): void => {
+            this.onChapterNavResize(widthVp)
+          },
+          onCollapse: (): void => {
+            this.onCollapseChapterTree()
+          }
+        })
+      }
 
-          WidePaneDivider({
-            side: 'left',
-            collapsed: false,
-            widthVp: this.chapterNavWidthVp,
-            minWidthVp: this.chapterNavMinWidthVp,
-            maxWidthVp: this.chapterNavMaxWidthVp,
-            onResize: (widthVp: number): void => {
-              this.onChapterNavResize(widthVp)
-            },
-            onCollapse: (): void => {
-              this.onCollapseChapterTree()
-            }
-          })
-        }
-
-        // 中：正文列（纸张面 + 底部状态）。editorContent 是页面唯一的 EditorBody。
+      // 中：正文列（纸张面 + 底部状态）。editorContent 是页面唯一的 EditorBody。
+      Column() {
+        // 纸张感正文面：折叠/拖拽只改变这里的可用宽度，不重建编辑会话。
         Column() {
-          // 正文列顶部折叠带：与手稿一样在正文顶部居中留一个展开/收起章节树的入口。
-          Row() {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Text(this.leftPaneCollapsed ? '⌃' : '⌄')
-                .fontSize(14)
-                .fontColor($r('sys.color.icon_secondary'))
+          if (this.hasChapter) {
+            this.editorContent()
+          } else {
+            Column() {
+              Text('从左侧选择或新建章节')
+                .fontSize(16)
+                .fontColor($r('sys.color.font_secondary'))
             }
-            .width(32)
-            .height(24)
-            .borderRadius(DesignTokens.radiusPill)
-            .backgroundColor(Color.Transparent)
-            .onClick(() => {
-              this.toggleChapterTree()
-            })
-          }
-          .width('100%')
-          .height(EDITOR_FOLD_STRIP_HEIGHT_VP)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-
-          // 纸张感正文面：折叠/拖拽只改变这里的可用宽度，不重建编辑会话。
-          Column() {
-            if (this.hasChapter) {
-              this.editorContent()
-            } else {
-              Column() {
-                Text('从左侧选择或新建章节')
-                  .fontSize(16)
-                  .fontColor($r('sys.color.font_secondary'))
-              }
-              .width('100%')
-              .height('100%')
-              .justifyContent(FlexAlign.Center)
-              .alignItems(HorizontalAlign.Center)
-            }
-          }
-          .width('100%')
-          .layoutWeight(1)
-          .margin({
-            left: EDITOR_PAPER_MARGIN_VP,
-            right: EDITOR_PAPER_MARGIN_VP,
-            bottom: EDITOR_PAPER_MARGIN_VP
-          })
-          .borderRadius(DesignTokens.radiusLg)
-          .clip(true)
-          .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
-          .shadow({
-            radius: DesignTokens.shadowLight.radius,
-            color: DesignTokens.shadowLight.color,
-            offsetY: DesignTokens.shadowLight.offsetY
-          })
-
-          WideWritingStatus({
-            sessionCharsPerHour: this.sessionCharsPerHour,
-            progressCurrent: this.progressCurrent,
-            progressTarget: this.progressTarget,
-            clockText: this.clockText,
-            saveStatus: this.saveStatus,
-            saveStatusColor: this.saveStatusColor
-          })
             .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+          }
         }
+        .width('100%')
         .layoutWeight(1)
-        .height('100%')
-        .backgroundColor($r('sys.color.background_secondary'))
+        .margin({
+          left: EDITOR_PAPER_MARGIN_VP,
+          right: EDITOR_PAPER_MARGIN_VP,
+          bottom: EDITOR_PAPER_MARGIN_VP
+        })
+        .borderRadius(DesignTokens.radiusLg)
+        .clip(true)
+        .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
+        .shadow({
+          radius: DesignTokens.shadowLight.radius,
+          color: DesignTokens.shadowLight.color,
+          offsetY: DesignTokens.shadowLight.offsetY
+        })
 
-        // 右：工具面板 / 收起后的 handle，之后永远保留最右工具轨
+        WideWritingStatus({
+          sessionCharsPerHour: this.sessionCharsPerHour,
+          progressCurrent: this.progressCurrent,
+          progressTarget: this.progressTarget,
+          onSaveDailyGoal: this.onSaveDailyGoal,
+          toolRailHidden: this.toolRailHidden,
+          clockText: this.clockText,
+          saveStatus: this.saveStatus,
+          saveStatusColor: this.saveStatusColor
+        })
+          .width('100%')
+      }
+      .layoutWeight(1)
+      .height('100%')
+      .backgroundColor($r('sys.color.background_secondary'))
+
+      if (!this.toolRailHidden) {
+        // 分隔线只控制面板展开状态；隐藏右侧时保留这个状态。
         if (this.rightPaneCollapsed) {
           WidePaneDivider({
             side: 'right',
@@ -345,14 +288,94 @@ export struct WideWritingWorkbench {
 
         this.ToolRailSlot()
       }
+    }
+    .width('100%')
+    .height('100%')
+    .onAreaChange((_oldArea: Area, newArea: Area): void => {
+      this.onRowWidthChange(Number(newArea.width))
+    })
+  }
+
+  @Builder
+  WorkbenchContent() {
+    Column() {
+      if (!this.topBarCollapsed) {
+        WideWritingToolbar({
+          headerActions: this.headerActions,
+          lineSpacing: this.lineSpacing,
+          onBack: (): void => {
+            this.onBack()
+          },
+          onUndo: (): void => {
+            this.onUndo()
+          },
+          onRedo: (): void => {
+            this.onRedo()
+          },
+          onLineSpacingChange: (value: number): void => {
+            this.onLineSpacingChange(value)
+          },
+          onHeaderAction: (role: ActionRole): void => {
+            this.onHeaderAction(role)
+          },
+          proofingSuggestionCount: this.proofingSuggestionCount,
+          isProofing: this.isProofing,
+          onOpenProofing: (): void => {
+            this.onOpenProofing()
+          },
+          onOpenAnnotation: (): void => {
+            this.onOpenAnnotation()
+          },
+          onOpenProofReplay: (): void => {
+            this.onOpenProofReplay()
+          }
+        })
+          .width('100%')
+      }
+
+      Stack({ alignContent: Alignment.Top }) {
+        this.WritingColumns()
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          SymbolGlyph(this.topBarCollapsed ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_up'))
+            .fontSize(14)
+            .fontColor([$r('sys.color.icon_secondary')])
+        }
+        .width(48)
+        .height(TOP_BAR_HANDLE_HEIGHT_VP)
+        .margin({ top: 4 })
+        .borderRadius(DesignTokens.radiusPill)
+        .backgroundColor($r('sys.color.comp_background_gray'))
+        .accessibilityText(this.topBarCollapsed ? '展开写作顶栏' : '收起写作顶栏')
+        .onClick(() => { this.onToggleTopBar() })
+      }
       .width('100%')
       .layoutWeight(1)
-      .onAreaChange((_oldArea: Area, newArea: Area): void => {
-        this.onRowWidthChange(Number(newArea.width))
-      })
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('sys.color.background_secondary'))
   }
+  build() {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      this.WorkbenchContent()
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        SymbolGlyph(this.toolRailHidden ? $r('sys.symbol.chevron_left') : $r('sys.symbol.chevron_right'))
+          .fontSize(16)
+          .fontColor([$r('sys.color.icon_primary')])
+      }
+      .width(32)
+      .height(32)
+      .margin({ right: 8, bottom: 8 })
+      .borderRadius(DesignTokens.radiusPill)
+      .backgroundColor($r('sys.color.background_secondary'))
+      .border({ width: 1, color: $r('sys.color.comp_divider') })
+      .zIndex(10)
+      .accessibilityText(this.toolRailHidden ? '显示右侧工具栏' : '隐藏右侧工具栏')
+      .onClick(() => { this.onToolRailHiddenChange(!this.toolRailHidden) })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
 }

@@ -271,7 +271,6 @@ export struct SettingsContent {
     })
 
     // 先让设置页沿用既有 Core 读取路径完成加载，再读取 Core 的持久化同步状态。
-    this.deviceSync.refresh()
     void this.loadSettingsAndSyncState()
 
     // Issue #926：打开设置页时从 Core 全局冲突列表取一次真实剩余数，冲突入口据此显示。
@@ -1643,7 +1642,8 @@ export struct SettingsContent {
         .fontColor($r('sys.color.font_secondary'))
         .width('100%')
 
-      if (this.deviceSync.displayState === 'empty') {
+      if (this.deviceSync.displayState === 'empty' ||
+        (this.deviceSync.supported && this.deviceSync.connectionState === 'error')) {
         Button('刷新设备')
           .fontSize(12)
           .height(32)

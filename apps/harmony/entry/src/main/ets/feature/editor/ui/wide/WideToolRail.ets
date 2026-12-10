@@ -1,10 +1,4 @@
-// WideToolRail — 宽屏写作工作台最右常驻工具轨（Issue #972）。
-//
-// 手稿固定为「星图 / AI」两轨 + 底部折叠按钮：
-//   - 选中工具与 WritingScreen.selectedToolKey 对齐；
-//   - 底部按钮与 toolPaneVisible / onToggleToolPane 对齐；
-//   - 右侧工具面板收起后这条 rail 仍然保留，是重新展开面板的入口之一。
-// rail 不承载同步 / 搜索 / 设置，那些只在顶部贯通工具条里。
+// 宽屏工作台右侧工具轨。
 
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 
@@ -16,9 +10,7 @@ interface ToolRailEntry {
 @ComponentV2
 export struct WideToolRail {
   @Param selectedToolKey: string = 'starmap'
-  @Param toolPaneVisible: boolean = false
   @Param onSelectTool: (key: string) => void = () => {}
-  @Param onToggleToolPane: () => void = () => {}
 
   private tools: ToolRailEntry[] = [
     { key: 'starmap', label: '星图' },
@@ -54,20 +46,6 @@ export struct WideToolRail {
         this.ToolButton(entry)
       }, (entry: ToolRailEntry) => entry.key)
 
-      Blank()
-
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-        Text(this.toolPaneVisible ? '›' : '‹')
-          .fontSize(16)
-          .fontColor($r('sys.color.icon_secondary'))
-      }
-      .width(32)
-      .height(32)
-      .borderRadius(DesignTokens.radiusPill)
-      .backgroundColor($r('sys.color.comp_background_gray'))
-      .onClick(() => {
-        this.onToggleToolPane()
-      })
     }
     .width('100%')
     .height('100%')

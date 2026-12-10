@@ -13,6 +13,39 @@ use std::os::raw::c_char;
 use super::{c_str_to_rust, err_json, ok_json, patch_dto, with_app_service};
 
 /// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 string. Free the returned string with
+/// `writer_core_free_string`.
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_get_project_daily_writing_goal(
+    project_id: *const c_char,
+) -> *mut c_char {
+    match c_str_to_rust(project_id) {
+        Ok(id) if !id.trim().is_empty() => {
+            ok_json(crate::app_config::get_project_daily_writing_goal(&id))
+        }
+        _ => err_json("INVALID_ARGUMENT", "A project ID is required"),
+    }
+}
+
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 string. Free the returned string with
+/// `writer_core_free_string`.
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_save_project_daily_writing_goal(
+    project_id: *const c_char,
+    goal: i32,
+) -> *mut c_char {
+    let id = match c_str_to_rust(project_id) {
+        Ok(id) => id,
+        Err(_) => return err_json("INVALID_ARGUMENT", "A project ID is required"),
+    };
+    match crate::app_config::save_project_daily_writing_goal(&id, goal) {
+        Ok(()) => ok_json(true),
+        Err(error) => err_json("SETTINGS_INVALID", &error),
+    }
+}
+
+/// # Safety
 /// Returns a caller-owned C string. Free with `writer_core_free_string`.
 #[no_mangle]
 pub unsafe extern "C" fn writer_core_load_local_settings() -> *mut c_char {

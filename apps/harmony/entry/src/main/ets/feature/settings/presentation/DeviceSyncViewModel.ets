@@ -58,7 +58,11 @@ export class DeviceSyncViewModel {
       this.updatePeerStatus(status)
     }
     coordinator.setStatusHandler(handler)
-    this.refresh()
+    this.supported = TrustedDeviceService.getInstance().isSupported()
+    if (!this.supported) {
+      this.connectionState = 'unsupported'
+      this.statusMessage = '当前系统不支持附近设备同步'
+    }
   }
 
   refresh(): void {
@@ -67,7 +71,8 @@ export class DeviceSyncViewModel {
 
   private async refreshDevices(): Promise<void> {
     this.isRefreshing = true
-    if (this.connectionState === 'idle') {
+    if (this.connectionState === 'idle' || this.connectionState === 'error') {
+      this.connectionState = 'idle'
       this.statusMessage = '正在刷新附近设备'
     }
     this.supported = TrustedDeviceService.getInstance().isSupported()

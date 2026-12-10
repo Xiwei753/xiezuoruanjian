@@ -955,6 +955,8 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
             request.chapterId, request.text, request.baseVersion, request.baseContent, false,
             request.revision, proofBatchJson)
       if (!result.success || !result.data) {
+        hilog.error(0x0000, 'WritingWorkflowCoordinator',
+          'chapter commit failed code=%{public}s', result.errorCode ?? 'MISSING_SAVE_RECEIPT')
         if (this.isRequestCurrent(request)) {
           this.lastSaveFailed = true
           // 空覆盖被 Core 安全机制拒绝时给出可区分的原因，不把合法清空和存储错误混在一起。

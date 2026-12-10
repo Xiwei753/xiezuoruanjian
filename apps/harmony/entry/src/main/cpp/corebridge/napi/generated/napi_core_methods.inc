@@ -1053,6 +1053,33 @@ static napi_value Napi_nativeGetAppState(napi_env env, napi_callback_info info) 
     return ReturnJsonString(env, writer_core_get_app_state());
 }
 
+// nativeGetProjectDailyWritingGoal ← writer_core_get_project_daily_writing_goal（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeGetProjectDailyWritingGoal {
+    NapiStringArg arg0;
+};
+}  // namespace
+static char* NapiCall_nativeGetProjectDailyWritingGoal(void* pack) {
+    auto* args = static_cast<NapiPack_nativeGetProjectDailyWritingGoal*>(pack);
+    return writer_core_get_project_daily_writing_goal(args->arg0.get());
+}
+static napi_value Napi_nativeGetProjectDailyWritingGoal(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeGetProjectDailyWritingGoal();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeGetProjectDailyWritingGoal", pack, NapiCall_nativeGetProjectDailyWritingGoal, NapiCoreDeletePack<NapiPack_nativeGetProjectDailyWritingGoal>);
+}
+
 // nativeGetProjectStats ← writer_core_get_project_stats（同步）
 static napi_value Napi_nativeGetProjectStats(napi_env env, napi_callback_info info) {
     napi_value argv[1] = {nullptr};
@@ -2487,6 +2514,35 @@ static napi_value Napi_nativeSaveLocalSettings(napi_env env, napi_callback_info 
         return napi_arg_invalid_result(env);
     }
     return NapiCoreAsyncSubmitJson(env, "nativeSaveLocalSettings", pack, NapiCall_nativeSaveLocalSettings, NapiCoreDeletePack<NapiPack_nativeSaveLocalSettings>);
+}
+
+// nativeSaveProjectDailyWritingGoal ← writer_core_save_project_daily_writing_goal（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeSaveProjectDailyWritingGoal {
+    NapiStringArg arg0;
+    int32_t arg1;
+};
+}  // namespace
+static char* NapiCall_nativeSaveProjectDailyWritingGoal(void* pack) {
+    auto* args = static_cast<NapiPack_nativeSaveProjectDailyWritingGoal*>(pack);
+    return writer_core_save_project_daily_writing_goal(args->arg0.get(), args->arg1);
+}
+static napi_value Napi_nativeSaveProjectDailyWritingGoal(napi_env env, napi_callback_info info) {
+    napi_value argv[2] = {nullptr};
+    size_t argc = 2;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeSaveProjectDailyWritingGoal();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_i32(env, argv[1], &pack->arg1)) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeSaveProjectDailyWritingGoal", pack, NapiCall_nativeSaveProjectDailyWritingGoal, NapiCoreDeletePack<NapiPack_nativeSaveProjectDailyWritingGoal>);
 }
 
 // nativeSaveSyncConfig ← writer_core_save_sync_config（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）

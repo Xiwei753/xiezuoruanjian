@@ -81,6 +81,7 @@ export interface NativeCoreExports {
   nativeGetHilogSnapshot(): string
   nativeGetLastError(): string
   nativeGetLoadStatus(): string
+  nativeGetProjectDailyWritingGoal(projectId: string | null): Promise<string>
   nativeGetProjectStats(projectId: string | null): string
   nativeGetProjectTree(projectId: string | null): string
   nativeGetProjectWritingLifetimeStats(projectId: string | null): string
@@ -153,6 +154,7 @@ export interface NativeCoreExports {
   nativeSaveChapterVersioned(payload: string | null): Promise<string>
   nativeSaveChapterWithOptions(projectId: string | null, volumeId: string | null, chapterId: string | null, content: string | null, allowEmptyOverwrite: boolean): string
   nativeSaveLocalSettings(settingsJson: string | null): Promise<string>
+  nativeSaveProjectDailyWritingGoal(projectId: string | null, goal: number): Promise<string>
   nativeSaveSyncConfig(configJson: string | null): Promise<string>
   nativeSaveSyncableSettings(settingsJson: string | null): Promise<string>
   nativeSyncDiagnostics(): Promise<string>
