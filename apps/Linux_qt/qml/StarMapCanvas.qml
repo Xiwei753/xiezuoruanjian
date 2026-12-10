@@ -41,7 +41,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "StarMapNodeMetrics.js" as StarMapNodeMetrics
-import "StarMapNodeTemplates.js" as NodeTemplates
 import org.kde.kirigami as Kirigami
 // Issue #949 复核：平台侧圆形裁剪容器（过渡期把子场景 Loader 裁到圆环内）。
 import Sujian 1.0
@@ -3054,12 +3053,9 @@ Item {
         modal: true
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        property var templates: NodeTemplates.options()
-        property var fieldValues: ({})
-        readonly property var template: templates[createTemplate.currentIndex] || templates[0]
         objectName: "starMapCreatePopup"
         width: createMode === "node" ? 420 : 300
-        height: createMode === "node" ? 420 : 160
+        height: createMode === "node" ? 276 : 160
         anchors.centerIn: Overlay.overlay
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.32) }
         background: Rectangle {
@@ -3103,46 +3099,18 @@ Item {
                 Keys.onEscapePressed: createDialog.close()
             }
 
-            ComboBox {
-                id: createTemplate
-                objectName: "starMapNodeTemplate"
-                visible: createMode === "node"
-                Layout.fillWidth: true
-                model: createDialog.templates
-                textRole: "label"
-                Accessible.name: qsTr("节点模板")
-            }
-
             ScrollView {
-                id: templateDetails
                 visible: createMode === "node"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
                 clip: true
-                ColumnLayout {
-                    width: templateDetails.availableWidth
-                    Repeater {
-                        model: createDialog.template.fields
-                        delegate: TextField {
-                            required property string modelData
-                            required property int index
-                            objectName: "starMapNodeField" + index
-                            Layout.fillWidth: true
-                            placeholderText: modelData
-                            Accessible.name: modelData
-                            text: createDialog.fieldValues[modelData] || ""
-                            onTextEdited: createDialog.fieldValues[modelData] = text
-                        }
-                    }
-                    TextArea {
-                        id: createBody
-                        objectName: "starMapNodeTemplateBody"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 74
-                        wrapMode: TextEdit.Wrap
-                        placeholderText: qsTr("节点正文（可选）")
-                    }
+
+                TextArea {
+                    id: createBody
+                    objectName: "starMapNodeCreateBody"
+                    wrapMode: TextEdit.Wrap
+                    placeholderText: qsTr("节点正文（可选）")
                 }
             }
 
@@ -3189,9 +3157,7 @@ Item {
             contextMenuSceneX = sceneX
             contextMenuSceneY = sceneY
             createInput.text = ""
-            createTemplate.currentIndex = 0
             createBody.text = ""
-            fieldValues = ({})
             visible = true
             createInput.forceActiveFocus()
         }
@@ -3210,7 +3176,7 @@ Item {
             // 不做圆内安全区 clamp。
             if (createMode === "node") {
                 if (!menuOwnerContent.createNodeWithName(name, contextMenuSceneX, contextMenuSceneY,
-                        template.kind, NodeTemplates.bodyFor(template, fieldValues, createBody.text)))
+                        "Note", createBody.text.trim()))
                     return
             } else if (createMode === "starmap")
                 menuOwnerContent.createSubStarmapWithName(name, contextMenuSceneX, contextMenuSceneY)
