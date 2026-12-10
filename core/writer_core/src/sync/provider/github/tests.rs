@@ -313,3 +313,119 @@ fn branch_lookup_stays_live_and_truncated_tree_does_not_poison_cache() {
     assert_eq!(p.list("").unwrap().len(), 3);
     assert_eq!(p.network_metrics().request_count, 3);
 }
+
+fn manifest_response(content: &[u8], oid: &str) -> Result<HttpResponse, TransportError> {
+    use base64::Engine as _;
+    response(
+        200,
+        json!({"content": base64::engine::general_purpose::STANDARD.encode(content), "sha": oid}),
+    )
+}
+
+#[test]
+fn warm_manifest_cache_skips_150_unchanged_objects_and_fetches_only_the_changed_one() {
+    let storage = tempfile::tempdir().unwrap();
+
+    for (format, algorithm, head_len) in [
+        (GitObjectFormat::Sha1, "sha1", 40),
+        (GitObjectFormat::Sha256, "sha256", 64),
+    ] {
+        let paths: Vec<_> = (0..151)
+            .map(|i| format!("projects/p{i}/app-meta/sync/manifest/root.json"))
+            .collect();
+        let absent = "projects/deleted/app-meta/sync/manifest/root.json";
+        let mk_round = |new: bool| {
+            let head = if new { "b" } else { "a" }.repeat(head_len);
+            let mut tree = Vec::new();
+            let mut reads = Vec::new();
+            for (i, path) in paths.iter().enumerate() {
+                let changed = new && i == 150;
+                let body = format!(r#"{{"synthetic_group":{i},"modified":{changed}}}"#);
+                let oid = git_blob_oid(body.as_bytes(), format).unwrap();
+                tree.push(json!({"path": path, "type": "blob", "sha": oid}));
+                if !new || changed {
+                    reads.push(manifest_response(body.as_bytes(), &oid));
+                }
+            }
+            let mut replies = vec![
+                response(200, json!({"hash_algorithm":algorithm})),
+                response(200, json!({"object":{"sha":head}})),
+                response(200, json!({"truncated":false,"tree":tree})),
+            ];
+            replies.extend(reads);
+            let (provider, transport) = fixture(API, replies);
+            (provider.with_manifest_cache(storage.path()), transport)
+        };
+
+        let (cold, _) = mk_round(false);
+        cold.remote_revision().unwrap();
+        assert_eq!(cold.list("projects").unwrap().len(), 151);
+        for path in &paths {
+            assert!(cold.read(path).unwrap().is_some());
+        }
+        assert_eq!(cold.network_metrics().request_count, 154);
+        let old_version = cold.read(paths.last().unwrap()).unwrap().unwrap().version;
+        let dir = cold.manifest_cache.clone().unwrap();
+        assert!(dir.join(old_version.as_str()).exists());
+        assert!(cold.read(absent).unwrap().is_none());
+        assert_eq!(cold.network_metrics().request_count, 154);
+        drop(cold);
+
+        let (warm, transport) = mk_round(true);
+        warm.remote_revision().unwrap();
+        warm.list("projects").unwrap();
+        for path in &paths {
+            let bytes = warm.read(path).unwrap().unwrap().content;
+            let manifest: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(manifest["modified"], path == paths.last().unwrap());
+        }
+        assert!(warm.read(absent).unwrap().is_none());
+        assert!(!dir.join(old_version.as_str()).exists());
+        assert_eq!(warm.network_metrics().request_count, 4);
+        assert_eq!(
+            transport
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|request| request.url.contains("/contents/"))
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn damaged_cached_manifest_uses_the_network_and_non_manifest_objects_are_not_cached() {
+    let storage = tempfile::tempdir().unwrap();
+    let manifest = "projects/p/app-meta/sync/manifest/root.json";
+    let chapter = "projects/p/volumes/v/chapters/chapter.md";
+    let bytes = b"synthetic";
+    let oid = git_blob_oid(bytes, GitObjectFormat::Sha1).unwrap();
+    let (p, _) = fixture(
+        API,
+        vec![
+            response(200, json!({"hash_algorithm":"sha1"})),
+            response(200, json!({"object":{"sha":"a".repeat(40)}})),
+            response(
+                200,
+                json!({"truncated":false,"tree":[
+                    {"path":manifest,"type":"blob","sha":oid},
+                    {"path":chapter,"type":"blob","sha":oid}
+                ]}),
+            ),
+            manifest_response(bytes, &oid),
+            manifest_response(bytes, &oid),
+        ],
+    );
+    let p = p.with_manifest_cache(storage.path());
+    let dir = p.manifest_cache.as_ref().unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(&oid), b"corrupted").unwrap();
+    p.remote_revision().unwrap();
+    p.list("projects").unwrap();
+    assert_eq!(p.read(manifest).unwrap().unwrap().content, bytes);
+    assert_eq!(p.read(manifest).unwrap().unwrap().content, bytes);
+    assert_eq!(p.read(chapter).unwrap().unwrap().content, bytes);
+    assert_eq!(p.network_metrics().request_count, 5);
+}

@@ -13,13 +13,15 @@
 //! 运行时配置 [`GitHubRuntimeConfig`]（含 token + 推导的 api_base_url）由
 //! `GitHubRuntimeConfig::from_persisted` 在构造 Provider 时从持久化配置 + secrets 推导。
 
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use writer_platform_api::SyncTransport;
 
 use self::config::GitHubRuntimeConfig;
 use self::error::map_http_error;
-use crate::sync::hash::GitObjectFormat;
+use crate::sync::hash::{git_blob_oid, GitObjectFormat};
 use crate::sync::provider::capabilities::SyncCapabilities;
 use crate::sync::provider::error::ProviderError;
 use crate::sync::provider::model::{
@@ -37,6 +39,11 @@ pub mod config;
 pub mod error;
 pub mod git_database;
 
+struct FrozenTree {
+    entries: Vec<RemoteEntry>,
+    complete: bool,
+}
+
 /// GitHub Provider — 基于 GitHub REST API 的同步后端。
 ///
 /// 由 `GitHubRuntimeConfig` + `SyncTransport` 构造，实现 `SyncProvider` trait。
@@ -53,7 +60,8 @@ pub struct GitHubProvider {
     /// 只缓存成功探测的结果。内部的 None 表示仓库可访问但服务未提供格式接口。
     object_format: Mutex<Option<Option<GitObjectFormat>>>,
     /// Complete recursive tree of the immutable revision pinned for this round.
-    frozen_tree: Mutex<Option<Vec<RemoteEntry>>>,
+    frozen_tree: Mutex<Option<FrozenTree>>,
+    manifest_cache: Option<PathBuf>,
 }
 
 impl GitHubProvider {
@@ -74,6 +82,59 @@ impl GitHubProvider {
             frozen_revision: Mutex::new(None),
             object_format: Mutex::new(None),
             frozen_tree: Mutex::new(None),
+            manifest_cache: None,
+        }
+    }
+
+    /// Cache only immutable manifest blobs. The authenticated tree at the
+    /// current pinned revision always supplies the expected object ID.
+    pub(crate) fn with_manifest_cache(mut self, app_data_root: &Path) -> Self {
+        use sha2::{Digest, Sha256};
+        let scope = format!("{}\n{}", self.config.api_base_url, self.config.branch);
+        let key = format!("{:x}", Sha256::digest(scope.as_bytes()));
+        self.manifest_cache = Some(
+            app_data_root
+                .join("app-meta/sync/github-manifests")
+                .join(key),
+        );
+        self
+    }
+
+    fn cached_manifest_version(&self, path: &str) -> Option<Option<RemoteVersion>> {
+        self.manifest_cache.as_ref()?;
+        if !is_manifest_blob(path) {
+            return None;
+        }
+        let tree = self.frozen_tree.lock().ok()?;
+        let entries = &tree.as_ref().filter(|tree| tree.complete)?.entries;
+        Some(
+            entries
+                .binary_search_by(|entry| entry.path.as_str().cmp(path))
+                .ok()
+                .map(|index| entries[index].version.clone()),
+        )
+    }
+
+    fn prune_manifest_cache(&self, entries: &[RemoteEntry]) {
+        let Some(dir) = &self.manifest_cache else {
+            return;
+        };
+        let Ok(files) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let live: HashSet<_> = entries
+            .iter()
+            .filter(|entry| is_manifest_blob(&entry.path))
+            .map(|entry| entry.version.as_str())
+            .collect();
+        for entry in files.flatten() {
+            let name = entry.file_name();
+            if name
+                .to_str()
+                .is_some_and(|oid| valid_oid_filename(oid) && !live.contains(oid))
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
         }
     }
 
@@ -115,6 +176,19 @@ impl GitHubProvider {
         }
         Ok(())
     }
+}
+
+fn is_manifest_blob(path: &str) -> bool {
+    // All current and legacy manifests have an app-meta/sync/ parent.
+    path.split_once("/app-meta/sync/").is_some_and(|(_, rel)| {
+        rel == "manifest.sync.json"
+            || rel.starts_with("manifest/")
+            || rel.starts_with("manifest-shards/")
+    })
+}
+
+fn valid_oid_filename(oid: &str) -> bool {
+    matches!(oid.len(), 40 | 64) && oid.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn tree_entries_under(entries: &[RemoteEntry], prefix: &str) -> Vec<RemoteEntry> {
@@ -223,8 +297,8 @@ impl SyncProvider for GitHubProvider {
         let mut cache = revision
             .as_ref()
             .map(|_| self.frozen_tree.lock().unwrap_or_else(|p| p.into_inner()));
-        if let Some(entries) = cache.as_deref().and_then(Option::as_deref) {
-            return Ok(tree_entries_under(entries, prefix));
+        if let Some(tree) = cache.as_deref().and_then(Option::as_ref) {
+            return Ok(tree_entries_under(&tree.entries, prefix));
         }
 
         let resp = client::get_tree_recursive(transport, api_base, token, branch)?;
@@ -255,27 +329,67 @@ impl SyncProvider for GitHubProvider {
             });
         }
 
+        let mut complete = json["truncated"].as_bool() == Some(false);
         let mut entries: Vec<_> = tree
             .iter()
             .filter_map(|item| {
                 if item["type"].as_str() != Some("blob") {
                     return None;
                 }
+                let (Some(path), Some(oid)) = (item["path"].as_str(), item["sha"].as_str()) else {
+                    complete = false;
+                    return None;
+                };
                 Some(RemoteEntry {
-                    path: item["path"].as_str()?.to_owned(),
-                    version: RemoteVersion(item["sha"].as_str()?.to_owned()),
+                    path: path.to_owned(),
+                    version: RemoteVersion(oid.to_owned()),
                 })
             })
             .collect();
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         let selected = tree_entries_under(&entries, prefix);
         if let Some(cache) = cache.as_deref_mut() {
-            *cache = Some(entries);
+            if complete {
+                self.prune_manifest_cache(&entries);
+            }
+            *cache = Some(FrozenTree { entries, complete });
         }
         Ok(selected)
     }
 
     fn read(&self, path: &str) -> Result<Option<RemoteObject>, ProviderError> {
+        let version = match self.cached_manifest_version(path) {
+            // A complete pinned tree proves absence without a Contents API 404.
+            Some(None) => return Ok(None),
+            Some(Some(version)) => Some(version),
+            None => None,
+        };
+        let cache = version.as_ref().and_then(|version| {
+            let oid = version.as_str();
+            if !valid_oid_filename(oid) {
+                return None;
+            }
+            Some((
+                self.manifest_cache.as_ref()?.join(oid),
+                self.git_object_format()?,
+                oid,
+            ))
+        });
+        let matches_oid = |bytes: &[u8], format, oid: &str| {
+            git_blob_oid(bytes, format).is_ok_and(|actual| actual.eq_ignore_ascii_case(oid))
+        };
+        if let (Some((file, format, oid)), Some(version)) = (&cache, &version) {
+            if let Ok(content) = std::fs::read(file) {
+                if matches_oid(&content, *format, oid) {
+                    return Ok(Some(RemoteObject {
+                        path: path.to_string(),
+                        content,
+                        version: version.clone(),
+                    }));
+                }
+            }
+        }
+
         let transport = self.transport();
         // 读取固定本轮快照：与 list / compare 使用同一个提交。
         let reference = self.effective_ref();
@@ -286,6 +400,12 @@ impl SyncProvider for GitHubProvider {
             &reference,
             path,
         )?;
+        if let (Some((file, format, oid)), Some((content, _))) = (&cache, &result) {
+            if matches_oid(content, *format, oid) {
+                // This cache is disposable. A local I/O failure must not fail sync.
+                let _ = crate::storage::transaction::atomic_write_bytes(file, content);
+            }
+        }
         match result {
             Some((content, sha)) => Ok(Some(RemoteObject {
                 path: path.to_string(),

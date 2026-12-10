@@ -131,10 +131,10 @@ impl crate::facade::WriterCore {
                         secrets.provider_secrets.as_ref(),
                     )
                     .map_err(crate::Error::from)?;
-                Ok(Box::new(crate::sync::provider::github::GitHubProvider::new(
-                    runtime, transport,
-                ))
-                    as Box<dyn crate::sync::provider::SyncProvider>)
+                let provider =
+                    crate::sync::provider::github::GitHubProvider::new(runtime, transport)
+                        .with_manifest_cache(app_data_root);
+                Ok(Box::new(provider) as Box<dyn crate::sync::provider::SyncProvider>)
             }
             #[cfg(not(feature = "github-api"))]
             {
