@@ -54,13 +54,18 @@ export class NavigationChromeStore {
   // Issue #906：按实际到达的 onShown 上报 nav.destination_shown。角色缓存相等不代表页面未重新显示
   // （连续两个同 ScreenRole 页面、或离开后重显同类型页面都是真实显示事件），不能用 previousRole === role 吞掉。
   reportScreenRole(role: ScreenRole, tabIndex: number): void {
-    this.tabRoles.set(tabIndex, role)
+    this.prepareScreenRole(role, tabIndex)
     const fields: DiagnosticField[] = [
       { key: 'screenRole', value: String(role) },
       { key: 'tabIndex', value: String(tabIndex) },
       { key: 'isActiveTab', value: String(tabIndex === this.activeTab) }
     ]
     HarmonyDiagnosticEvents.record('Info', 'App', 'nav.destination_shown', 'NavigationChromeStore', fields)
+  }
+
+  /** 切换宽屏内容时先排好外壳；只有 onShown 才记录到达事件。 */
+  prepareScreenRole(role: ScreenRole, tabIndex: number): void {
+    this.tabRoles.set(tabIndex, role)
     if (tabIndex === this.activeTab) {
       this.publish(role)
     }

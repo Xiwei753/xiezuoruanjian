@@ -159,10 +159,12 @@ export struct WorkspaceScreen {
       projectId: this.viewModel.projectId,
       volumeId: volumeId
     }
+    const wide: boolean = this.layoutMode === WideLayoutMode.Wide
+    if (wide) NavigationChromeStore.getInstance().prepareScreenRole(ScreenRole.Writing, 0)
     this.navPathStack.pushPath({
       name: Routes.Writing,
       param: writingParam
-    })
+    }, !wide)
   }
 
   private chapterSavedHandler = (event: emitter.EventData): void => {
