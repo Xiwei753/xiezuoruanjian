@@ -39,6 +39,15 @@ pub mod config;
 pub mod error;
 pub mod git_database;
 
+// Keep one complete, immutable tree per recently used workspace across rounds. Each round must still
+// authenticate and resolve its own HEAD before it can use this cache.
+struct ReusableTree {
+    scope: PathBuf,
+    revision: String,
+    tree: Arc<FrozenTree>,
+}
+static REUSABLE_TREES: Mutex<Vec<ReusableTree>> = Mutex::new(Vec::new());
+
 struct FrozenTree {
     entries: Vec<RemoteEntry>,
     complete: bool,
@@ -60,7 +69,7 @@ pub struct GitHubProvider {
     /// 只缓存成功探测的结果。内部的 None 表示仓库可访问但服务未提供格式接口。
     object_format: Mutex<Option<Option<GitObjectFormat>>>,
     /// Complete recursive tree of the immutable revision pinned for this round.
-    frozen_tree: Mutex<Option<FrozenTree>>,
+    frozen_tree: Mutex<Option<Arc<FrozenTree>>>,
     manifest_cache: Option<PathBuf>,
 }
 
@@ -312,6 +321,24 @@ impl SyncProvider for GitHubProvider {
             return Ok(tree_entries_under(&tree.entries, prefix));
         }
 
+        if let (Some(revision), Some(scope), Some(cache)) = (
+            revision.as_ref(),
+            self.manifest_cache.as_ref(),
+            cache.as_deref_mut(),
+        ) {
+            let shared = REUSABLE_TREES.lock().ok().and_then(|entries| {
+                entries
+                    .iter()
+                    .find(|entry| &entry.scope == scope && &entry.revision == revision)
+                    .map(|entry| Arc::clone(&entry.tree))
+            });
+            if let Some(tree) = shared {
+                let selected = tree_entries_under(&tree.entries, prefix);
+                *cache = Some(tree);
+                return Ok(selected);
+            }
+        }
+
         let resp = client::get_tree_recursive(transport, api_base, token, branch)?;
         let status = resp.status;
         let body = String::from_utf8(resp.body).unwrap_or_default();
@@ -360,10 +387,26 @@ impl SyncProvider for GitHubProvider {
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         let selected = tree_entries_under(&entries, prefix);
         if let Some(cache) = cache.as_deref_mut() {
+            let tree = Arc::new(FrozenTree { entries, complete });
             if complete {
-                self.prune_manifest_cache(&entries);
+                self.prune_manifest_cache(&tree.entries);
+                if let (Some(revision), Some(scope), Ok(mut shared)) = (
+                    revision,
+                    self.manifest_cache.as_ref(),
+                    REUSABLE_TREES.lock(),
+                ) {
+                    shared.retain(|entry| &entry.scope != scope);
+                    if shared.len() == 4 {
+                        shared.remove(0);
+                    }
+                    shared.push(ReusableTree {
+                        scope: scope.clone(),
+                        revision,
+                        tree: Arc::clone(&tree),
+                    });
+                }
             }
-            *cache = Some(FrozenTree { entries, complete });
+            *cache = Some(tree);
         }
         Ok(selected)
     }
