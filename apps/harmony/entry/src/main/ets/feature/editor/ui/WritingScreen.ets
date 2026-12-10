@@ -729,11 +729,32 @@ export struct WritingScreen {
   // 标题栏返回按钮始终走 requestLeave（退出页面）。
   // 系统返回手势在 IME 打开时先收键盘（dismissForBack），再次手势才退出页面。
   private handleTitleBack(): void {
-    this.writingWorkflow.requestLeave()
+    void this.leaveWriting()
   }
 
   private handleSystemBack(): void {
-    this.writingWorkflow.requestLeave()
+    void this.leaveWriting()
+  }
+
+  private leaveWriting(): Promise<boolean> {
+    if (this.layoutMode !== WideLayoutMode.Wide) {
+      return this.writingWorkflow.requestLeave()
+    }
+    return this.writingWorkflow.requestLeave(false, (): void => {
+      // 退栈前同步外壳；保存被拒绝时不会执行。
+      const names: string[] = this.navPathStack.getAllPathName()
+      const parent: string | undefined = names[names.length - 2]
+      let role: ScreenRole = ScreenRole.ProjectList
+      if (parent === Routes.Workspace) {
+        role = ScreenRole.ProjectWorkspace
+      } else if (parent === Routes.Writing) {
+        role = ScreenRole.Writing
+      } else if (parent !== undefined && parent !== Routes.Home) {
+        // 其他路由由目标页面自己的 onShown 发布。
+        return
+      }
+      NavigationChromeStore.getInstance().prepareScreenRole(role, 0)
+    })
   }
 
   // 宽屏工具面板里的星图条目复用现有星图详情路由和 Core 数据，不另造详情页。
@@ -1374,7 +1395,7 @@ export struct WritingScreen {
         return
       }
     }
-    await this.writingWorkflow.requestLeave()
+    await this.leaveWriting()
   }
 
   private firstChapterInTree(): ChapterMeta | null {
