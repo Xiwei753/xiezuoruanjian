@@ -24,6 +24,49 @@ use crate::api::{
 };
 use crate::app_service::WriterAppService;
 
+use crate::sync::{cancellation_token::SyncPhaseProgressDto, SyncProgressSink};
+use std::sync::Mutex;
+
+// Only observation: the existing sync lock remains responsible for execution.
+static ACTIVE_SYNC_PROGRESS: Mutex<Option<SyncProgressSink>> = Mutex::new(None);
+
+struct ActiveSyncProgress(SyncProgressSink);
+
+impl ActiveSyncProgress {
+    fn observe(sink: SyncProgressSink) -> Self {
+        let mut active = ACTIVE_SYNC_PROGRESS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if active.is_none() {
+            *active = Some(sink.clone());
+        }
+        Self(sink)
+    }
+}
+
+impl Drop for ActiveSyncProgress {
+    fn drop(&mut self) {
+        let mut active = ACTIVE_SYNC_PROGRESS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if active.as_ref() == Some(&self.0) {
+            *active = None;
+        }
+    }
+}
+
+/// Read live sync progress without touching any workspace data or performing I/O.
+#[no_mangle]
+pub extern "C" fn writer_core_sync_phase_progress() -> *mut c_char {
+    let progress: SyncPhaseProgressDto = ACTIVE_SYNC_PROGRESS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(SyncProgressSink::presentation_snapshot)
+        .unwrap_or_default();
+    ok_json(progress)
+}
+
 struct SyncFailureContext {
     operation_id: String,
     stage: String,
@@ -184,7 +227,7 @@ fn perform_full_sync_with_preflight_diagnostics(
     svc: &WriterAppService,
     operation_id: &str,
     force_sync: bool,
-    trigger: &str,
+    progress: SyncProgressSink,
 ) -> Result<crate::api::FullSyncResultDto, SyncOperationFailure> {
     record_sync_preflight_event(operation_id, "config_load", "started", None, None);
     // Both reads happen under the same short workspace guard. Report their
@@ -234,12 +277,7 @@ fn perform_full_sync_with_preflight_diagnostics(
     let repository_unconfigured =
         profile.config().enabled && !sync_config_has_remote_url(profile.config());
     record_sync_preflight_event(operation_id, "core_enter", "started", None, None);
-    let result = svc.perform_full_sync_after_preflight(
-        profile,
-        force_sync,
-        operation_id.to_string(),
-        trigger.to_string(),
-    );
+    let result = svc.perform_full_sync_after_preflight(profile, force_sync, progress);
     match result {
         Ok(result) => {
             record_sync_preflight_event(operation_id, "core_enter", "success", None, None);
@@ -504,13 +542,16 @@ pub unsafe extern "C" fn writer_core_perform_full_sync_with_options(
 
 fn perform_full_sync_entry(force_sync: bool, trigger: &str) -> *mut c_char {
     let operation_id = uuid::Uuid::new_v4().to_string();
+    let progress = SyncProgressSink::new_for_operation_with_trigger(0, &operation_id, trigger);
+    progress.set_global_phase("prepare");
+    let _active_progress = ActiveSyncProgress::observe(progress.clone());
     record_sync_preflight_event(&operation_id, "operation", "started", None, None);
     let inner_result = with_app_service(|svc| {
         Ok(perform_full_sync_with_preflight_diagnostics(
             svc,
             &operation_id,
             force_sync,
-            trigger,
+            progress,
         ))
     });
     match inner_result {
@@ -1070,5 +1111,43 @@ mod tests {
         let (_, cleared_secrets) = svc.load_sync_run_profile().unwrap().into_settings();
         assert!(cleared_secrets.provider_secrets.is_none());
         assert_eq!(svc.load_sync_secrets().unwrap(), legacy_override);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    use std::ffi::{CStr, CString};
+
+    fn read_progress() -> serde_json::Value {
+        let ptr = writer_core_sync_phase_progress();
+        // The FFI above returns a valid owned CString on every path.
+        let json = unsafe {
+            let result = serde_json::from_slice(CStr::from_ptr(ptr).to_bytes()).unwrap();
+            drop(CString::from_raw(ptr));
+            result
+        };
+        json
+    }
+
+    #[test]
+    fn harmony_progress_observes_one_run_without_exposing_identifiers() {
+        assert_eq!(read_progress()["data"]["phase"], serde_json::Value::Null);
+        let sink = SyncProgressSink::new_for_operation_with_trigger(0, "private-id", "manual");
+        let guard = ActiveSyncProgress::observe(sink.clone());
+        sink.set_global_phase("provider_init");
+        assert_eq!(read_progress()["data"]["phase"], "provider_init");
+        let duplicate = ActiveSyncProgress::observe(SyncProgressSink::default());
+        drop(duplicate);
+
+        sink.update_target_start("private/path", Some("private-project"), "transfer", 1, 3);
+        assert_eq!(
+            read_progress()["data"],
+            serde_json::json!({
+                "phase": "transfer", "finished_targets": 1, "total_targets": 3
+            })
+        );
+        drop(guard);
+        assert_eq!(read_progress()["data"]["phase"], serde_json::Value::Null);
     }
 }

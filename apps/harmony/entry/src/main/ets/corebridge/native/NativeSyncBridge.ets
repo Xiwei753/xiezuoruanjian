@@ -1,8 +1,8 @@
 import { ResultEnvelope } from '../dto/ResultEnvelope'
-import { FullSyncDiagnosticsResult, FullSyncResult, SyncConfig, SyncSecrets, SyncState, FullSyncState, FullSyncReport, AllSyncConflictEntry, SyncConflictPreview } from '../dto/SyncDtos'
+import { FullSyncDiagnosticsResult, FullSyncResult, SyncPhaseProgress, SyncConfig, SyncSecrets, SyncState, FullSyncState, FullSyncReport, AllSyncConflictEntry, SyncConflictPreview } from '../dto/SyncDtos'
 import { NativeCoreModule } from './NativeCoreModule'
 import { DecodeResult, decodeArray } from '../codec/WireDecodeSupport'
-import { decodeSyncConfig, decodeSyncState, decodeFullSyncResult, decodeFullSyncDiagnosticsResult, decodeSyncSecrets, decodeFullSyncState, decodeFullSyncReport, decodeAllSyncConflictEntry, decodeSyncConflictPreview } from '../codec/SyncWireDecoders'
+import { decodeSyncPhaseProgress, decodeSyncConfig, decodeSyncState, decodeFullSyncResult, decodeFullSyncDiagnosticsResult, decodeSyncSecrets, decodeFullSyncState, decodeFullSyncReport, decodeAllSyncConflictEntry, decodeSyncConflictPreview } from '../codec/SyncWireDecoders'
 
 /**
  * 构造 NATIVE_ERROR 信封，仅用于真正的 JS 异常（如 native 模块不存在）。
@@ -78,6 +78,15 @@ export class NativeSyncBridge {
       // catch 只处理真正的 JS 异常（如 native 模块不存在）。
       return this.core.decodeEnvelope<FullSyncResult>(jsonStr, decodeFullSyncResult)
     } catch (e) { return nativeError<FullSyncResult>(e) }
+  }
+
+  readSyncProgress(): SyncPhaseProgress | null {
+    try {
+      const json: string = this.core.getNativeModule().nativeSyncPhaseProgress()
+      return this.core.decodeEnvelope<SyncPhaseProgress>(json, decodeSyncPhaseProgress).data ?? null
+    } catch (_) {
+      return null
+    }
   }
 
   async syncDiagnostics(): Promise<ResultEnvelope<FullSyncDiagnosticsResult>> {

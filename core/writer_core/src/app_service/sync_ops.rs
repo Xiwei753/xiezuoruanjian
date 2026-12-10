@@ -133,21 +133,16 @@ impl super::WriterAppService {
     }
 
     /// Full-sync entry for the Harmony FFI after it has recorded config/secrets preflight.
-    /// Core phases reuse the same operation id for cross-log correlation.
-    ///
-    /// `force_sync` only bypasses Core's periodic-interval debounce; it does not change
-    /// LWW conflict resolution. `trigger` is the caller-reported reason (e.g. `manual`,
-    /// `auto_timer`, `foreground_handoff`) and is carried into diagnostics only.
+    /// The shared progress sink also carries the preflight diagnostic operation id.
     #[cfg(feature = "harmony-ffi")]
     pub(crate) fn perform_full_sync_after_preflight(
         &self,
         profile: crate::api::sync_api::SyncRunProfile,
         force_sync: bool,
-        operation_id: String,
-        trigger: String,
+        progress: crate::sync::SyncProgressSink,
     ) -> Result<FullSyncResultDto, WriterError> {
         self.api
-            .perform_full_sync_for_operation_id(profile, force_sync, operation_id, &trigger)
+            .perform_full_sync_with_profile(profile, force_sync, None, Some(progress), None)
     }
 
     pub fn resolve_conflict_keep_local(

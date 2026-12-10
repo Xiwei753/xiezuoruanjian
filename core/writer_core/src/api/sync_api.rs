@@ -994,8 +994,6 @@ impl WriterCoreApi {
             cancellation_token,
             progress_sink,
             target_progress,
-            None,
-            None,
         )
     }
 
@@ -1013,29 +1011,6 @@ impl WriterCoreApi {
             cancellation_token,
             progress_sink,
             target_progress,
-            None,
-            None,
-        )
-    }
-
-    /// Harmony C ABI entry that has already recorded local preflight stages.
-    /// Reuse its operation id so Core's detailed phases join the FFI diagnostics.
-    #[cfg(feature = "harmony-ffi")]
-    pub(crate) fn perform_full_sync_for_operation_id(
-        &self,
-        profile: SyncRunProfile,
-        force_sync: bool,
-        operation_id: String,
-        trigger: &str,
-    ) -> ApiResult<FullSyncResultDto> {
-        self.perform_full_sync_internal(
-            (profile.config, Some(profile.secrets)),
-            force_sync,
-            None,
-            None,
-            None,
-            Some(operation_id),
-            Some(trigger.to_string()),
         )
     }
 
@@ -1046,16 +1021,11 @@ impl WriterCoreApi {
         cancellation_token: Option<SyncCancellationToken>,
         progress_sink: Option<SyncProgressSink>,
         target_progress: Option<&crate::sync::full_sync::SyncProgressCallback>,
-        operation_id_override: Option<String>,
-        trigger_override: Option<String>,
     ) -> ApiResult<FullSyncResultDto> {
-        let operation_id = operation_id_override
-            .or_else(|| {
-                progress_sink
-                    .as_ref()
-                    .and_then(SyncProgressSink::operation_id)
-                    .map(str::to_string)
-            })
+        let operation_id = progress_sink
+            .as_ref()
+            .and_then(SyncProgressSink::operation_id)
+            .map(str::to_string)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let started_at = Instant::now();
         // Issue #1066：同步前置不再做全工作区恢复扫描。对象事实只由本轮
@@ -1066,7 +1036,6 @@ impl WriterCoreApi {
         let trigger_label = progress_sink
             .as_ref()
             .and_then(SyncProgressSink::trigger)
-            .or(trigger_override.as_deref())
             .unwrap_or(if force_sync { "manual" } else { "auto" })
             .to_string();
         record_sync_diagnostic("sync.run.start", "sync.run", {
@@ -1391,6 +1360,9 @@ impl WriterCoreApi {
         // 1a. 短读锁：只 snapshot 平台路径与 transport factory。
         // provider 构造（transport 初始化、Git 探测、GitHub API 初始化）在锁外执行，
         // 避免手动同步期间长时间占用 Core 锁阻塞设置/正文读取。
+        if let Some(ref sink) = progress_sink {
+            sink.set_global_phase("provider_init");
+        }
         let provider_phase =
             SyncDiagnosticPhase::start(diagnostic_operation_id, "provider_init", None);
         let (app_data_root, sync_transport) = {
@@ -1497,6 +1469,9 @@ impl WriterCoreApi {
 
         // A. 轻量远端探测：只读远端 refs。HEAD 与上次消费的提交一致且本地对象版本
         // 也一致时，本轮不 fetch、不建 plan、不 staging、不发布，直接结束。
+        if let Some(ref sink) = progress_sink {
+            sink.set_global_phase("remote_probe");
+        }
         let revision_phase = SyncDiagnosticPhase::start_with_provider(
             diagnostic_operation_id,
             "remote_probe",
@@ -1543,6 +1518,9 @@ impl WriterCoreApi {
             if let Some(checkpoint) = checkpoint.as_ref() {
                 provider.warm_snapshot_from_cache(&checkpoint.remote_revision);
             }
+        }
+        if let Some(ref sink) = progress_sink {
+            sink.set_global_phase("remote_revision");
         }
         let revision_phase = SyncDiagnosticPhase::start_with_provider(
             diagnostic_operation_id,
@@ -1593,6 +1571,9 @@ impl WriterCoreApi {
         // 1b. 无锁：列出远端仍有普通对象的作品（网络 IO，只读目录）。
         // 发现失败结束本次同步，不构造空列表继续 plan——把网络失败当成
         // "远端没有作品"会让下一轮把本机作品当新作品重传。
+        if let Some(ref sink) = progress_sink {
+            sink.set_global_phase("remote_projects");
+        }
         let remote_projects_phase = SyncDiagnosticPhase::start_with_provider(
             diagnostic_operation_id,
             "remote_projects",
@@ -1638,6 +1619,9 @@ impl WriterCoreApi {
         // 避免阻塞正文/作品读取。
         self.core_write().persist_full_sync_started();
         // 写锁已释放。锁外构建 plan（list_projects / pending / device / planner / scan）。
+        if let Some(ref sink) = progress_sink {
+            sink.set_global_phase("plan");
+        }
         let plan_phase = SyncDiagnosticPhase::start_with_provider(
             diagnostic_operation_id,
             "plan",
@@ -1706,6 +1690,9 @@ impl WriterCoreApi {
                 return make_noop_result();
             }
         }
+        if let Some(ref sink) = progress_sink {
+            sink.set_global_phase("staging");
+        }
         let staging_phase = SyncDiagnosticPhase::start_with_provider(
             diagnostic_operation_id,
             "staging",
@@ -1751,6 +1738,9 @@ impl WriterCoreApi {
         // perform_generation_gc_maintenance 异步调用（独立 maintenance token，
         // 不复用用户同步 token），避免 GC detached thread 和下一轮用户同步同时写
         // 同一 branch 导致 PreconditionFailed。
+        if let Some(ref sink) = progress_sink {
+            sink.set_global_phase("transfer");
+        }
         let RoundOutcome {
             result,
             published_revision,
@@ -1922,7 +1912,7 @@ impl WriterCoreApi {
 
             // 1. sink.update_target_start — 标记开始处理该 target（Transfer 阶段）。
             if let Some(ref sink) = progress_sink {
-                let finished = u32::try_from(target_index).unwrap_or(u32::MAX);
+                let finished = u32::try_from(completed_transfer_results.len()).unwrap_or(u32::MAX);
                 sink.update_target_start(
                     &planned.target.remote_prefix,
                     planned.project_id.as_deref(),
@@ -2063,7 +2053,8 @@ impl WriterCoreApi {
             prefix: String,
         }
         let mut target_deltas: Vec<TargetPublishDelta<'_>> = Vec::new();
-        for pending in pending_commits {
+        let total_commits = u32::try_from(pending_commits.len()).unwrap_or(u32::MAX);
+        for (commit_index, pending) in pending_commits.into_iter().enumerate() {
             let PendingTargetCommit {
                 target_index,
                 prepared_failure,
@@ -2077,10 +2068,12 @@ impl WriterCoreApi {
             let planned = &plan.targets[target_index];
 
             if let Some(ref sink) = progress_sink {
-                sink.set_target_phase(
+                sink.update_target_start(
                     &planned.target.remote_prefix,
                     planned.project_id.as_deref(),
                     "commit",
+                    u32::try_from(commit_index).unwrap_or(u32::MAX),
+                    total_commits,
                 );
             }
 
@@ -2244,12 +2237,12 @@ impl WriterCoreApi {
                 crate::api::types::sync_status_to_wire(&target_with_conflicts.result.status);
             commit_phase.finish_with_provider(&commit_outcome, provider);
             if let Some(ref sink) = progress_sink {
-                let finished = u32::try_from(target_index + 1).unwrap_or(u32::MAX);
+                let finished = u32::try_from(commit_index + 1).unwrap_or(u32::MAX);
                 sink.update_target_finish(
                     &planned.target.remote_prefix,
                     planned.project_id.as_deref(),
                     finished,
-                    total_targets,
+                    total_commits,
                 );
             }
 
@@ -2404,6 +2397,9 @@ impl WriterCoreApi {
             // Issue #1012：整轮 target 的写入在此合并为一次 Git commit + push。
             // 只有真正改变了 tree/catalog 时才 push；完全相同则直接结束。
             // 该 phase 单独记录耗时与网络请求数，日志可区分“传输慢”和“真实失败”。
+            if let Some(ref sink) = progress_sink {
+                sink.set_global_phase("remote_publish");
+            }
             let publish_phase = SyncDiagnosticPhase::start_with_provider(
                 diagnostic_operation_id,
                 "remote_publish",

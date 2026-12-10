@@ -1,7 +1,7 @@
 // SyncStatusStrip — reusable visual summary of the current sync run.
 // The caller owns observation, navigation, and sync behavior; this component only renders a snapshot.
 
-import { SyncRunSnapshot } from '../../feature/settings/presentation/SyncRunPresentationState'
+import { SyncRunSnapshot, syncProgressLabel } from '../../feature/settings/presentation/SyncRunPresentationState'
 import { SyncOutcome } from '../../feature/settings/presentation/SyncRunTypes'
 import { SyncOutcomePresenter } from '../../feature/settings/presentation/SyncOutcomePresenter'
 import { DesignTokens } from '../theme/DesignTokens'
@@ -42,7 +42,7 @@ export struct SyncStatusStrip {
 
   private statusTitle(): string {
     if (this.snapshot.phase === 'in_progress') {
-      return this.snapshot.source === 'auto' ? '正在自动同步…' : '正在同步…'
+      return syncProgressLabel(this.snapshot.progress)
     }
     if (this.snapshot.outcome?.errorCode === 'SYNC_SESSION_UNALIGNED' ||
       this.snapshot.outcome?.messageKey === 'sync.result.session_unaligned') {

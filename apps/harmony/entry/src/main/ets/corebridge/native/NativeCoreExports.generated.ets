@@ -158,6 +158,7 @@ export interface NativeCoreExports {
   nativeSyncDiagnostics(): Promise<string>
   nativeSyncDryRun(): Promise<string>
   nativeSyncHasPendingMutations(): Promise<string>
+  nativeSyncPhaseProgress(): string
   nativeUpdateNetworkState(isConnected: number, isMetered: number): number
   nativeUpdateStarMapEmbed(starmapId: string | null, instanceId: string | null, patchJson: string | null): string
   nativeUpdateStarMapNodeDefinition(starmapId: string | null, nodeId: string | null, patchJson: string | null): string

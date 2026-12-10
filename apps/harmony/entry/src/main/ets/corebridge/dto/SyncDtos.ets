@@ -228,6 +228,13 @@ export interface SyncOperationState {
 }
 
 
+export interface SyncPhaseProgress {
+  finished_targets: number
+  phase: string | null
+  total_targets: number
+}
+
+
 export interface SyncPlan {
   conflicts: string[]
   filesToDeleteLocal: string[]

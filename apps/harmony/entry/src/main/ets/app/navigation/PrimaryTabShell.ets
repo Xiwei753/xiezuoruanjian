@@ -253,7 +253,7 @@ export struct PrimaryTabShell {
   private onSyncRunSnapshotChanged(previous: SyncRunSnapshot, next: SyncRunSnapshot): void {
     // Issue #952：自动同步全程静默——不显示状态条、不弹 Toast。
     // 过程与终态仍由 SyncRunPresentationState 与 Core 保存，设置页同步分类被动可查。
-    if (next.source === 'auto') {
+    if (next.source === 'auto' && next.requestedByUser !== true) {
       this.clearSyncStatusHideTimer()
       this.syncStatusVisible = false
       return
@@ -277,7 +277,7 @@ export struct PrimaryTabShell {
       this.syncStatusVisible = false
     }
 
-    if (next.phase === 'in_progress' && previous.phase !== 'in_progress') {
+    if (next.source === 'manual' && next.phase === 'in_progress' && previous.phase !== 'in_progress') {
       this.showSyncToast('同步开始…')
     }
     if (previous.phase === 'in_progress' && next.finishedAtMs !== null && next.outcome !== null) {

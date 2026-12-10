@@ -7,7 +7,7 @@ import hilog from '@ohos.hilog'
 import emitter from '@ohos.events.emitter'
 import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { ChapterChangeReceipt, FullSyncResult, FullSyncTargetResult, FullSyncDiagnosticsResult,
-  SyncConfig, SyncConflict } from '../../../corebridge/dto/SyncDtos'
+  SyncConfig, SyncConflict, SyncPhaseProgress } from '../../../corebridge/dto/SyncDtos'
 import { NativeSyncBridge } from '../../../corebridge/native/NativeSyncBridge'
 import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
 import { NativeWriterCoreBridge } from '../../../corebridge/NativeWriterCoreBridge'
@@ -135,6 +135,9 @@ export class SyncOperationController {
     trigger: SyncTriggerReason = 'manual'): Promise<SyncOutcome> {
     if (this.currentOperation !== null) {
       if (!isHandoffTrigger(trigger)) {
+        if (source === 'manual') {
+          SyncRunPresentationState.getInstance().revealProgress()
+        }
         hilog.warn(DOMAIN, TAG,
           'sync already in progress, waiting for existing operation: trigger=%{public}s', trigger)
         return this.currentOperation
@@ -342,6 +345,22 @@ export class SyncOperationController {
   // Issue #923：同步是一个统一事务——活跃章节保存屏障 → 网络状态刷新 → Core 全量同步
   // → 按终态回填活跃会话（下载内容替换 live 正文时重开同一编辑会话）→ 事务结束 → 内容变化通知。
   // 所有手动（顶栏/设置页）与自动同步都必须经过这里（performSync 是唯一对外入口）。
+  private async performNativeSyncWithProgress(trigger: SyncTriggerReason, forceSync: boolean):
+    Promise<ResultEnvelope<FullSyncResult>> {
+    const state: SyncRunPresentationState = SyncRunPresentationState.getInstance()
+    const timer: number = setInterval((): void => {
+      const progress: SyncPhaseProgress | null = this.syncBridge.readSyncProgress()
+      if (progress !== null) {
+        state.updateProgress(progress)
+      }
+    }, 500)
+    try {
+      return await this.syncBridge.performSync(trigger, forceSync)
+    } finally {
+      clearInterval(timer)
+    }
+  }
+
   private async executeSync(startedAtMs: number, trigger: SyncTriggerReason): Promise<SyncOutcome> {
     hilog.info(DOMAIN, TAG, 'performSync: starting trigger=%{public}s', trigger)
     let contentChanged: boolean = false
@@ -357,7 +376,7 @@ export class SyncOperationController {
           // 语义仅"跳过防抖窗口"）。用户手动入口与交接类触发跳过防抖，周期 timer
           // 与 durable_commit 唤醒由调度器/间隔合并决定，仍走 Core 防抖。
           const forceSync: boolean = bypassSyncDebounce(trigger)
-          const result = await this.syncBridge.performSync(trigger, forceSync)
+          const result = await this.performNativeSyncWithProgress(trigger, forceSync)
           if (!result.success) {
             // Issue #1017：失败必须带稳定阶段/分类/operationId/耗时，HiLog 不记 rawError。
             const failureStage: string = result.failureStage ?? 'core_sync'

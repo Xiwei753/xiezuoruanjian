@@ -10,7 +10,7 @@
 //   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
 import { DecodeResult, ok, err, reqStr, optStr, reqNum, optNum, reqBool, optBool, nullStr, nullNum, nullObj, reqObj, optObj, reqArray, optArray, nullArray, reqStrArray, optStrArray, nullStrArray, reqNumArray, optNumArray, nullNumArray, decodeNumberTuple } from './WireDecodeSupport'
 import { ChapterVersion } from '../dto/ProjectDtos'
-import { AllSyncConflictEntry, ChapterChangeReceipt, FullSyncDiagnosticsResult, FullSyncDryRunResult, FullSyncReport, FullSyncReportFailure, FullSyncResult, FullSyncState, FullSyncTargetPlan, FullSyncTargetResult, ProviderConfig, ProviderSecrets, SyncCapability, SyncConfig, SyncConflict, SyncConflictPreview, SyncCurrentTarget, SyncDiagnosticsResult, SyncOperationCounts, SyncOperationState, SyncPlan, SyncResult, SyncSecrets, SyncState } from '../dto/SyncDtos'
+import { AllSyncConflictEntry, ChapterChangeReceipt, FullSyncDiagnosticsResult, FullSyncDryRunResult, FullSyncReport, FullSyncReportFailure, FullSyncResult, FullSyncState, FullSyncTargetPlan, FullSyncTargetResult, ProviderConfig, ProviderSecrets, SyncCapability, SyncConfig, SyncConflict, SyncConflictPreview, SyncCurrentTarget, SyncDiagnosticsResult, SyncOperationCounts, SyncOperationState, SyncPhaseProgress, SyncPlan, SyncResult, SyncSecrets, SyncState } from '../dto/SyncDtos'
 import { decodeChapterVersion } from './ProjectWireDecoders'
 
 export function decodeAllSyncConflictEntry(data: Object): DecodeResult<AllSyncConflictEntry> {
@@ -604,6 +604,23 @@ export function decodeSyncOperationState(data: Object): DecodeResult<SyncOperati
   const totalTargets: number = totalTargetsR.value
   const value: SyncOperationState = { counts: counts, currentTarget: currentTarget, finishedTargets: finishedTargets, localContentChanged: localContentChanged, operationId: operationId, operationKind: operationKind, phaseKey: phaseKey, rawError: rawError, statusCode: statusCode, summaryArgs: summaryArgs, summaryKey: summaryKey, totalTargets: totalTargets }
   return ok<SyncOperationState>(value)
+}
+
+export function decodeSyncPhaseProgress(data: Object): DecodeResult<SyncPhaseProgress> {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return err<SyncPhaseProgress>('SyncPhaseProgress: expected object')
+  }
+  const finished_targetsR = reqNum(data, 'finished_targets')
+  if (!finished_targetsR.ok || finished_targetsR.value === undefined) { return err<SyncPhaseProgress>(`SyncPhaseProgress.finished_targets: ${finished_targetsR.error ?? 'missing or wrong type'}`) }
+  const finished_targets: number = finished_targetsR.value
+  const phaseR = nullStr(data, 'phase')
+  if (!phaseR.ok) { return err<SyncPhaseProgress>(`SyncPhaseProgress.phase: ${phaseR.error ?? 'invalid'}`) }
+  const phase: string | null = phaseR.value ?? null
+  const total_targetsR = reqNum(data, 'total_targets')
+  if (!total_targetsR.ok || total_targetsR.value === undefined) { return err<SyncPhaseProgress>(`SyncPhaseProgress.total_targets: ${total_targetsR.error ?? 'missing or wrong type'}`) }
+  const total_targets: number = total_targetsR.value
+  const value: SyncPhaseProgress = { finished_targets: finished_targets, phase: phase, total_targets: total_targets }
+  return ok<SyncPhaseProgress>(value)
 }
 
 export function decodeSyncPlan(data: Object): DecodeResult<SyncPlan> {

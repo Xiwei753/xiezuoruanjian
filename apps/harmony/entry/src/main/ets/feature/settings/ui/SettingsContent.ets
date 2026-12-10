@@ -26,7 +26,7 @@ import { MessageKeyMapper } from '../../../ui/i18n/MessageKeyMapper'
 import { SyncOutcomePresenter } from '../presentation/SyncOutcomePresenter'
 import { SyncDiagnosticsPresenter } from '../presentation/SyncDiagnosticsPresenter'
 import { SyncOutcome } from '../presentation/SyncRunTypes'
-import { SyncRunPresentationState, SyncRunSnapshot } from '../presentation/SyncRunPresentationState'
+import { SyncRunPresentationState, SyncRunSnapshot, syncProgressLabel } from '../presentation/SyncRunPresentationState'
 import { SyncOperationController } from '../presentation/SyncOperationController'
 import { SettingsViewModel, SettingsSectionId } from '../presentation/SettingsViewModel'
 import { EditorFontSizeSlider } from './EditorFontSizeSlider'
@@ -732,7 +732,7 @@ export struct SettingsContent {
 
   private syncBriefStatusText(): string {
     if (this.syncRunSnapshot.phase === 'in_progress') {
-      return `最近状态：${this.syncSourceLabel(this.syncRunSnapshot.source)}同步进行中…`
+      return `最近状态：${this.syncSourceLabel(this.syncRunSnapshot.source)}${syncProgressLabel(this.syncRunSnapshot.progress)}`
     }
     if (this.syncRunSnapshot.phase !== 'idle' && this.syncRunSnapshot.outcome !== null) {
       return `最近状态：${this.syncSourceLabel(this.syncRunSnapshot.source)}${SyncOutcomePresenter.present(getContext(this), this.syncRunSnapshot.outcome)}`

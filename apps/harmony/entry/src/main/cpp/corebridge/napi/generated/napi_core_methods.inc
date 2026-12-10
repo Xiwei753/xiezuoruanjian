@@ -2612,6 +2612,12 @@ static napi_value Napi_nativeSyncHasPendingMutations(napi_env env, napi_callback
     return NapiCoreAsyncSubmitJson(env, "nativeSyncHasPendingMutations", pack, NapiCall_nativeSyncHasPendingMutations, NapiCoreDeletePack<NapiPack_nativeSyncHasPendingMutations>);
 }
 
+// nativeSyncPhaseProgress ← writer_core_sync_phase_progress（同步）
+static napi_value Napi_nativeSyncPhaseProgress(napi_env env, napi_callback_info info) {
+    (void)info;
+    return ReturnJsonString(env, writer_core_sync_phase_progress());
+}
+
 // nativeUpdateStarMapEmbed ← writer_core_update_starmap_embed（同步）
 static napi_value Napi_nativeUpdateStarMapEmbed(napi_env env, napi_callback_info info) {
     napi_value argv[3] = {nullptr};

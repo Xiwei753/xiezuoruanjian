@@ -78,6 +78,15 @@ pub struct SyncTargetProgressDto {
     pub total_targets: u32,
 }
 
+/// Public presentation fields; paths, identifiers and diagnostic data stay in Core.
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
+pub struct SyncPhaseProgressDto {
+    pub phase: Option<String>,
+    pub finished_targets: u32,
+    pub total_targets: u32,
+}
+
 /// 同步进度共享状态 — 后台线程写，主线程读，用于诊断包导出时获取实时 target 进度。
 ///
 /// 核心职责：
@@ -143,6 +152,16 @@ impl SyncProgressSink {
     /// 锁中毒时返回默认空进度，不 panic（同步线程 panic 不应让诊断导出也崩）。
     pub fn snapshot(&self) -> SyncTargetProgressDto {
         self.inner.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn presentation_snapshot(&self) -> SyncPhaseProgressDto {
+        let snapshot = self.snapshot();
+        SyncPhaseProgressDto {
+            phase: snapshot.current_phase,
+            finished_targets: snapshot.finished_targets,
+            total_targets: snapshot.total_targets,
+        }
     }
 
     /// 标记开始处理某个 target。

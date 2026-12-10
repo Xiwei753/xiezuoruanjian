@@ -150,6 +150,7 @@ static const napi_property_descriptor kNapiCoreDescriptors[] = {
     {"nativeSyncDiagnostics", nullptr, Napi_nativeSyncDiagnostics, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSyncDryRun", nullptr, Napi_nativeSyncDryRun, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSyncHasPendingMutations", nullptr, Napi_nativeSyncHasPendingMutations, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeSyncPhaseProgress", nullptr, Napi_nativeSyncPhaseProgress, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeUpdateNetworkState", nullptr, NativeUpdateNetworkState, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeUpdateStarMapEmbed", nullptr, Napi_nativeUpdateStarMapEmbed, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeUpdateStarMapNodeDefinition", nullptr, Napi_nativeUpdateStarMapNodeDefinition, nullptr, nullptr, nullptr, napi_default, nullptr},

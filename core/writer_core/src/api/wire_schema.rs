@@ -194,6 +194,7 @@ wire_types! {
 
     // ─── 同步（SyncDtos.ets） ───
     (crate::api::types::ProviderConfigDto, "ProviderConfig", "SyncDtos.ets", "out", "custom"),
+    (crate::sync::cancellation_token::SyncPhaseProgressDto, "SyncPhaseProgress", "SyncDtos.ets", "out", "generated"),
     (crate::api::types::SyncConfigDto, "SyncConfig", "SyncDtos.ets", "out", "generated"),
     (crate::api::types::ProviderSecretsDto, "ProviderSecrets", "SyncDtos.ets", "out", "custom"),
     (crate::api::types::SyncSecretsDto, "SyncSecrets", "SyncDtos.ets", "out", "generated"),

@@ -898,6 +898,8 @@ char* writer_core_save_sync_config(const char* config_json);
 // Safety:
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_sync_has_pending_mutations(void);
+// Read live sync progress without touching any workspace data or performing I/O.
+char* writer_core_sync_phase_progress(void);
 
 // ── core/writer_core/src/ffi/writing_stats_ops.rs ──
 // 把一批编辑事实投影成 Core 定义的证明批次（Issue #1069）。

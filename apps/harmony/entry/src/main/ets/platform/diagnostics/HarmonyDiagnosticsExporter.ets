@@ -19,7 +19,7 @@ import bundleManager from '@ohos.bundle.bundleManager'
 import { BUILD_GIT_SHA } from '../../generated/BuildRevision'
 
 import { IWriterCoreBridge } from '../../corebridge/IWriterCoreBridge'
-import { FullSyncReport, FullSyncReportFailure, FullSyncState } from '../../corebridge/dto/SyncDtos'
+import { FullSyncReport, FullSyncReportFailure, FullSyncState, SyncPhaseProgress } from '../../corebridge/dto/SyncDtos'
 import { NativeCoreModule } from '../../corebridge/native/NativeCoreModule'
 import { NativeDiagnosticsBridge } from '../../corebridge/native/NativeDiagnosticsBridge'
 import { NativeSyncBridge } from '../../corebridge/native/NativeSyncBridge'
@@ -103,6 +103,7 @@ interface FullSyncReportAttachment {
 // sync_operation_runtime.json — 进程内同步运行快照的安全展示字段。
 interface SyncOperationRuntimeAttachment {
   phase: SyncDisplayPhase
+  progress: SyncPhaseProgress | null
   source: SyncEntrySource
   startedAtMs: number | null
   finishedAtMs: number | null
@@ -650,6 +651,7 @@ export class HarmonyDiagnosticsExporter {
       }
       const runtime: SyncOperationRuntimeAttachment = {
         phase: snapshot.phase,
+        progress: snapshot.progress ?? null,
         source: snapshot.source,
         startedAtMs: snapshot.startedAtMs,
         finishedAtMs: snapshot.finishedAtMs,
