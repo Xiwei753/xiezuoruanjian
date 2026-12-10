@@ -3757,12 +3757,12 @@
         <translation>章节</translation>
     </message>
     <message>
-        <source>搜索星图或节点</source>
-        <translation>搜索星图或节点</translation>
+        <source>没有可链接的匹配对象</source>
+        <translation>没有可链接的匹配对象</translation>
     </message>
     <message>
-        <source>没有匹配的星图或节点</source>
-        <translation>没有匹配的星图或节点</translation>
+        <source>更多结果</source>
+        <translation>更多结果</translation>
     </message>
 </context>
 <context>

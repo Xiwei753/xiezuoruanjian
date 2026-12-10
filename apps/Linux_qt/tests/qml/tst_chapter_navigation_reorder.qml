@@ -79,6 +79,16 @@ Item {
             errors = []
         }
 
+        function test_reveal_linked_volume_expands_without_opening_a_chapter() {
+            openSpy.clear()
+            navigation.setVolumeExpanded("second", false)
+            verify(navigation.revealVolume("second"))
+            verify(navigation.isVolumeExpanded("second"))
+            verify(!navigation.revealVolume("missing"))
+            compare(navigation.currentChapterId, "one")
+            compare(openSpy.count, 0)
+        }
+
         function test_volume_failure() {
             navigation.commitReorder("first", "volume", "first", "second", "volume", "second", true)
             compare(backend.calls, [{projectId: "work", order: "second,first"}])

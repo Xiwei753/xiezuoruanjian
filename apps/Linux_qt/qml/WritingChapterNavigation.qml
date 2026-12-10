@@ -134,6 +134,23 @@ Rectangle {
         root.volumeExpandedMap = next
     }
 
+    function revealVolume(volumeId) {
+        if (!volumesArray().some(function(volume) { return volume.id === volumeId }))
+            return false
+        root.pendingRevealChapterId = ""
+        root.setVolumeExpanded(volumeId, true)
+        Qt.callLater(function() {
+            for (var i = 0; i < treeModel.count; ++i) {
+                if (treeModel.get(i).rowType !== "volume" || treeModel.get(i).itemId !== volumeId)
+                    continue
+                treeListView.forceLayout()
+                treeListView.positionViewAtIndex(i, ListView.Contain)
+                break
+            }
+        })
+        return true
+    }
+
     // 恢复上次章节时定位一次。树数据与目录布局可能晚于正文就绪。
     function revealRestoredChapter(chapterId) {
         root.pendingRevealChapterId = chapterId

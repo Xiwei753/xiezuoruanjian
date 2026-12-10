@@ -36,15 +36,28 @@ Item {
     QtObject {
         id: searchBackend
         property string scopeUsed: ""
+        property string cursorUsed: ""
         signal results_ready(string id, string page, bool append, string error)
         function search(query, scope, limit, cursor, context, append) {
             scopeUsed = scope
+            cursorUsed = cursor
             const items = [
                 {title: "Test map", target: {starmapId: "test-map"}},
-                {title: "Test node", target: {starmapId: "test-map", nodeId: "test-node", assetId: "shared"}},
-                {title: "Not a match", target: {starmapId: "test-map", edgeId: "edge"}}
+                {title: "Test node", target: {starmapId: "test-map", nodeId: "test-node"}},
+                {title: "Other chapter", scope: "chapterTitle",
+                    target: {projectId: "other-work", chapterId: "other-chapter"}},
+                {title: "Other chapter body", scope: "chapterBody",
+                    target: {projectId: "other-work", chapterId: "other-chapter"}},
+                {title: "Other volume", target: {projectId: "other-work", volumeId: "other-volume"}},
+                {title: "Other work", target: {projectId: "other-work"}},
+                {title: "Registered name", objectId: "annotation:other-work:entry:name",
+                    scope: "annotationEntry", target: {projectId: "other-work"}},
+                {title: "Not a match", target: {starmapId: "test-map", edgeId: "edge"}},
+                {title: "Tag", scope: "annotationTag", target: {projectId: "other-work"}}
             ]
-            Qt.callLater(() => results_ready("test", JSON.stringify({items: items}), false, ""))
+            const page = append ? {items: items.slice(3)}
+                : {items: items.slice(0, 3), nextCursor: "second-page"}
+            Qt.callLater(() => results_ready("test", JSON.stringify(page), append, ""))
             return "test"
         }
     }
@@ -62,37 +75,53 @@ Item {
         name: "ChapterLinks"
         when: windowShown
 
-        function test_choose_both_reopen_follow_and_unlink() {
+        function test_cancel_closes_link_dialog_directly() {
+            dialog.openForChapter("work", "cancel-test", "Cancel")
+            tryCompare(dialog, "visible", true)
+            mouseClick(findChild(dialog.contentItem, "cancelAnnotationLinks"))
+            tryCompare(dialog, "visible", false)
+            compare(backend.records.length, 0)
+        }
+
+        function test_choose_mixed_reopen_follow_and_unlink() {
             dialog.openForChapter("work", "chapter-2", "Chapter Two")
             tryCompare(dialog, "visible", true)
             const field = findChild(dialog.contentItem, "annotationLinkSearchField")
             field.forceActiveFocus()
             field.text = "Test"
             keyClick(Qt.Key_Return)
-            tryCompare(searchBackend, "scopeUsed", "starmaps")
+            tryCompare(searchBackend, "scopeUsed", "all")
             const picker = findChild(dialog.contentItem, "chapterLinkPicker")
             tryCompare(picker, "loading", false)
-            compare(picker.results.length, 2)
+            compare(picker.results.length, 3)
             const add = findChild(dialog.contentItem, "confirmAnnotationLinks")
             const map = findChild(picker, "annotationLinkCandidate-test-map")
             const node = findChild(picker, "annotationLinkCandidate-test-node")
             mouseClick(map)
             mouseClick(node)
+            mouseClick(findChild(picker, "moreAnnotationLinkResults"))
+            tryCompare(searchBackend, "cursorUsed", "second-page")
+            tryCompare(picker, "loading", false)
+            compare(picker.results.length, 6)
+            compare(picker.selectedTargets.length, 2)
+            mouseClick(findChild(picker, "annotationLinkCandidate-other-chapter"))
             tryCompare(add, "enabled", true)
             mouseClick(add)
             tryCompare(dialog, "picking", false)
-            compare(backend.records.length, 2)
+            compare(backend.records.length, 3)
             compare(backend.records[0].source, {kind: "chapter", projectId: "work", objectId: "chapter-2"})
             compare(backend.records[0].target.objectRef.kind, "starMap")
             compare(backend.records[1].target.objectRef,
                     {kind: "nodeInstance", starmapId: "test-map", objectId: "test-node"})
+            compare(backend.records[2].target.objectRef,
+                    {kind: "chapter", projectId: "other-work", objectId: "other-chapter"})
             dialog.addLinks(backend.records.map(record => record.target))
-            compare(backend.records.length, 2)
+            compare(backend.records.length, 3)
 
             dialog.close()
             dialog.openForChapter("work", "chapter-2", "Chapter Two")
             tryCompare(dialog, "visible", true)
-            compare(dialog.links.length, 2)
+            compare(dialog.links.length, 3)
             const openNode = findChild(dialog.contentItem, "openChapterLink-1")
             backend.missing = true
             mouseClick(openNode)
@@ -107,7 +136,7 @@ Item {
             const remove = findChild(dialog.contentItem, "removeChapterLink-1")
             mouseClick(remove)
             tryCompare(dialog, "links", backend.records)
-            compare(dialog.links.length, 1)
+            compare(dialog.links.length, 2)
             compare(backend.records[0].target.objectRef.kind, "starMap")
             dialog.close()
         }
