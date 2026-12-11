@@ -585,7 +585,7 @@ export function edgeArrowPoints(points: PlatformPoint[], size: number): Platform
 }
 
 /** 缩小时标签等比收缩，并在不可读时隐藏；几何与关系身份不变。 */
-export const EDGE_LABEL_FONT_SIZE: number = 11
+export const EDGE_LABEL_FONT_SIZE: number = 14
 export const EDGE_LABEL_MIN_SCALE: number = 0.65
 export const EDGE_ARROW_SIZE: number = 10
 
@@ -1072,7 +1072,7 @@ export const EDGE_HIT_TOLERANCE_VP = 10
  * 命中时才会走到这里。否则一条端点贴着节点的边会把节点的点击抢走。
  *
  * @param tolerance 画布坐标下的容差；不是 vp，调用方负责除以本层 scale。
- * @param includeArrow 只有活动画布绘制箭头，嵌入预览只命中线身与标签。
+ * @param includeArrow 只有活动画布绘制箭头，嵌入预览只命中线身。
  */
 export function hitTestEdge(
   edges: PlatformEdgeRender[],
@@ -1082,7 +1082,7 @@ export function hitTestEdge(
   sceneScale: number,
   includeArrow: boolean
 ): PlatformEdgeRender | null {
-  const labelFactor: number = edgeLabelWorldFactor(sceneScale)
+  const labelFactor: number = includeArrow ? edgeLabelWorldFactor(sceneScale) : 0
   if (labelFactor > 0) {
     // 标签写在各自的包围盒中心，先按标签拾取，避免正下方的其他边抢走点击。
     for (let index: number = edges.length - 1; index >= 0; index -= 1) {

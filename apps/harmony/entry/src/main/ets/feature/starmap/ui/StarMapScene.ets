@@ -408,7 +408,7 @@ export struct StarMapScene {
    *
    * 根 Scene 不用它：根就是相机本体，比例直接是 cameraScale。
    */
-  @Prop @Watch('onTransformChange') inheritedScale: number = 1
+  @Prop @Watch('onInheritedScaleChange') inheritedScale: number = 1
 
   /**
    * 改全局相机的回调。只有根 Scene 会调，一路传到 StarMapScreen 写回相机。
@@ -501,7 +501,7 @@ export struct StarMapScene {
   /** 节点显示矩形列表（含 Embed） */
   @State nodeRects: PlatformNodeRect[] = []
   /** 边渲染几何列表 */
-  @State localEdgeRenders: PlatformEdgeRender[] = []
+  private localEdgeRenders: PlatformEdgeRender[] = []
   /** 当前手势模式 */
   @State gestureMode: StarMapGestureMode = 'idle'
   /** 是否显示节点菜单 */
@@ -1393,6 +1393,12 @@ private refitAfterContentAdded(): void {
     this.notifySceneGeometryReady()
   }
 
+  onInheritedScaleChange(): void {
+    // 内嵌预览的 Canvas 已在父图的圆框里整体缩放。只更新命中几何，
+    // 不为根相机的每个刻度重新绘制所有后代的线。
+    this.syncSceneHandle()
+  }
+
   onGraphChange() {
     this.recomputeLayoutAndGeometry()
     // 图第一次到位时布局区可能已经有尺寸了，onAreaChange 不一定还会再来一次
@@ -1470,7 +1476,7 @@ private refitAfterContentAdded(): void {
     if (cached !== undefined) return cached
     const context: UIContext = this.getUIContext()
     const size: SizeOptions = context.getMeasureUtils().measureTextSize({
-      textContent: label, fontFamily: 'HarmonyOS Sans', fontSize: EDGE_LABEL_FONT_SIZE
+      textContent: label, fontFamily: 'sans-serif', fontSize: EDGE_LABEL_FONT_SIZE
     })
     const result: PlatformPoint = { x: context.px2vp(Number(size.width)), y: context.px2vp(Number(size.height)) }
     this.labelMeasureCache.set(label, result)
@@ -2586,18 +2592,21 @@ private refitAfterContentAdded(): void {
    * 绘制边：使用本地 localEdgeRenders。
    * 边路径与节点共享同一 box 变换。
    *
-   * #821：Canvas 是本 Scene 的 `100%×100%`，随祖先链一起被 `.scale()` 放大，
-   * 所以坐标用**盒子坐标**（`boxScale()` / `boxOffsetX/Y`）；反过来线宽和字号要除掉
-   * 这段祖先缩放（`boxUnitVp()`），才能在**屏幕上**保持恒定粗细 ——
-   * 否则相机一放大，线条和标签就跟着一起变粗。
+   * 内嵌预览沿用 Qt 的线条概览：不绘制箭头和文字，画布整体随圆框缩放。
+   * 当前打开的图按视口绘制箭头和标签。
    */
   drawEdges() {
     if (!this.canvasActive || !this.canvasReady || !this.graph) return
     const ctx: CanvasRenderingContext2D = this.canvasCtx
     ctx.clearRect(0, 0, ctx.width, ctx.height)
+    const active: boolean = this.isCameraScene()
     const scale: number = this.viewportScaleValue()
-    const unitVp: number = this.boxUnitVp()
-    const labelFactor: number = edgeLabelWorldFactor(scale)
+    const labelFactor: number = active ? edgeLabelWorldFactor(scale) : 0
+    if (labelFactor > 0) {
+      ctx.font = `${EDGE_LABEL_FONT_SIZE * labelFactor * this.boxScale()}vp sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+    }
     const renders: PlatformEdgeRender[] = this.routedPreviewRenders === null ?
       this.localEdgeRenders : this.routedPreviewRenders
 
@@ -2605,24 +2614,21 @@ private refitAfterContentAdded(): void {
       const isPreview: boolean = edge.edgeId === this.routedPreviewId
       const isSelected: boolean = this.selectionState.isSelected(this.scenePath, 'edge', edge.edgeId)
       ctx.strokeStyle = isPreview || isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.outline
-      ctx.lineWidth = (isSelected ? 2.5 : 1.5) * unitVp
+      ctx.lineWidth = active ? (isSelected ? 2.5 : 1.5) : (isSelected ? 1.5 : 0.75)
       if (isPreview || edge.kind === 'DependsOn' || edge.kind === 'ConflictsWith') {
-        ctx.setLineDash([6 * unitVp, 4 * unitVp])
+        ctx.setLineDash([6, 4])
       } else {
         ctx.setLineDash([])
       }
       this.strokeEdgePath(ctx, edge.points)
       ctx.setLineDash([])
-      if (this.isCameraScene()) {
+      if (active) {
         this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / scale))
       }
 
       if (edge.label !== null && edge.label.length > 0 && labelFactor > 0) {
         const point: PlatformPoint = this.edgePointInBox(edge.labelPoint)
-        ctx.font = `${EDGE_LABEL_FONT_SIZE * labelFactor * this.boxScale()}px HarmonyOS Sans`
         ctx.fillStyle = isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.onSurfaceVariant
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
         ctx.fillText(edge.label, point.x, point.y)
       }
     }
