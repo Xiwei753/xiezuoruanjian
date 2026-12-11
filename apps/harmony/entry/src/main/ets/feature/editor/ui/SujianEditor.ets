@@ -1399,7 +1399,7 @@ export struct SujianEditor {
         .height('100%')
         .padding(0)
         .attributeModifier(this.punctuationModifier)
-        .barState(BarState.Auto)
+        .barState(BarState.Off)
         .clipShape(this.inkClip)
         // 自绘光标可见时隐藏原生光标，避免出现两个光标；其余情况恢复原生颜色。
         .caretColor(this.caretVisual.visible ? Color.Transparent : this.caretColor)
