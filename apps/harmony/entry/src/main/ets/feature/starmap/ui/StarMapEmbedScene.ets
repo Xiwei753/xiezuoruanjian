@@ -15,7 +15,6 @@ import {
   StarMapGraph, StarMapEmbed, StarMapPoint, StarMapPathSegment
 } from '../../../corebridge/dto/StarMapDtos'
 import { ThemeConfig } from '../../../ui/theme/HarmonyThemeAdapter'
-import { PlatformMotionConfig } from '../platform/StarMapMotion'
 import { StarMapGestureStateTracker } from '../platform/StarMapGestureState'
 import { StarMapSceneRegistry } from '../platform/StarMapViewport'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
@@ -80,12 +79,6 @@ export struct StarMapEmbedScene {
     },
     fontSize: 14, fontFamily: 'HarmonyOS Sans', lineHeight: 1.5
   }
-  @Prop motionConfig: PlatformMotionConfig = {
-    enabled: true, reduceMotion: false,
-    idleWobbleEnabled: true, idleAmplitudeVp: 2.0,
-    idlePeriodMs: 4200, dragLiftScale: 1.04
-  }
-  @Prop motionProgress: number = 0
 
   @Prop cameraScale: number = 1
   @Prop cameraOffsetX: number = 0
@@ -246,8 +239,8 @@ export struct StarMapEmbedScene {
         onEnterEmbed: this.onEnterEmbed,
         bridge: this.bridge,
         themeConfig: this.themeConfig,
-        motionConfig: this.motionConfig,
-        motionProgress: this.motionProgress,
+
+
         gestureTracker: this.gestureTracker,
         selectionState: this.selectionState,
         sceneRegistry: this.sceneRegistry,
