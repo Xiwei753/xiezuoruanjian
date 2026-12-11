@@ -29,7 +29,7 @@ import {
 } from '../platform/StarMapVisualLod'
 import {
   StarMapSceneRegistry,
-  computeCameraZoomAround, computeContentBounds, computeFittedViewport
+  computeCameraZoomAround, computeContentBounds, computeFittedViewport, ContentBounds
 } from '../platform/StarMapViewport'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
 import { StarMapSelectionKind } from '../platform/StarMapSelectionState'
@@ -75,6 +75,7 @@ interface RouteEntryContext {
   parentCenterX: number
   parentCenterY: number
   parentDiameter: number
+  childBounds: ContentBounds | null
 }
 
 interface RouteArtworkTransform {
@@ -602,8 +603,11 @@ export struct StarMapScreen {
       : canvasToScreen(entry.x + entry.width / 2, entry.y + entry.height / 2,
         this.cameraScale, this.cameraOffsetX, this.cameraOffsetY)
     const diameter: number = entry === undefined ? 0 : Math.min(entry.width, entry.height) * this.cameraScale
+    const preview = this.sceneRegistry.find(path)
+    const childBounds: ContentBounds | null = preview === null ? null : computeContentBounds(preview.rects)
     this.routeEntryContexts.set(describeScenePath(path), {
-      exitScale: exitScale, parentCenterX: center.x, parentCenterY: center.y, parentDiameter: diameter
+      exitScale: exitScale, parentCenterX: center.x, parentCenterY: center.y, parentDiameter: diameter,
+      childBounds: childBounds
     })
     this.routeCameras.set(describeScenePath(path), target)
     // 先丢掉上一张图的几何，避免新 route 的 scenePath 与旧 graph 混一帧。
@@ -803,8 +807,9 @@ export struct StarMapScreen {
   private childOverviewCamera(): RouteCameraState | null {
     if (this.activePath.length === 0 || this.canvasWidth <= 48 || this.canvasHeight <= 48) return null
     const scene = this.sceneRegistry.find(this.activePath)
-    if (scene === null) return null
-    const bounds = computeContentBounds(scene.rects)
+    const liveBounds: ContentBounds | null = scene === null ? null : computeContentBounds(scene.rects)
+    const entry = this.routeEntryContexts.get(describeScenePath(this.activePath))
+    const bounds: ContentBounds | null = liveBounds ?? entry?.childBounds ?? null
     if (bounds === null) return null
     const fit = computeFittedViewport(bounds, this.canvasWidth, this.canvasHeight, 24,
       this.canvasWidth, this.canvasHeight)
@@ -1056,6 +1061,9 @@ export struct StarMapScreen {
         return
       }
       const overview = this.childOverviewCamera()
+      if (overview === null && (this.graph === null || this.graph.nodes.length > 0 || this.graph.embeds.length > 0)) {
+        return
+      }
       const exitScale: number = overview === null
         ? entry.exitScale : Math.min(entry.exitScale, overview.scale * ROUTE_EXIT_RATIO)
       if (nextScale <= exitScale) {

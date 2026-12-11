@@ -624,9 +624,10 @@ export class StarMapSceneRegistry {
   }
 
   /** 注销一层 Scene。 */
-  unregister(scenePath: StarMapPathSegment[]): void {
+  unregister(scenePath: StarMapPathSegment[], owner: StarMapSceneNode): void {
     const key: string = describeScenePath(scenePath)
-    this.handles.delete(key)
+    // 圆内预览与刚打开的活动图会在交接时短暂拥有同一路径。
+    if (this.handles.get(key) === owner) this.handles.delete(key)
   }
 
   /** 按绝对路径查 Scene 句柄；没挂载或没加载完返回 null。 */

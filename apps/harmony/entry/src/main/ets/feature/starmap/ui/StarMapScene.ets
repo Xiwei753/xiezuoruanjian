@@ -789,8 +789,8 @@ export struct StarMapScene {
   }
 
   private unregisterSceneHandle(): void {
-    if (this.sceneRegistry !== null && this.hasRegisteredScene) {
-      this.sceneRegistry.unregister(this.registeredScenePath)
+    if (this.sceneRegistry !== null && this.hasRegisteredScene && this.sceneHandle !== null) {
+      this.sceneRegistry.unregister(this.registeredScenePath, this.sceneHandle)
     }
     this.registeredScenePath = []
     this.hasRegisteredScene = false
