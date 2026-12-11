@@ -122,6 +122,16 @@ impl crate::facade::WriterCore {
             }
         }
 
+        // 最近编辑的每设备分区会随 Global 组下载/删除；同步提交后清掉进程
+        // 缓存，下一次首页读取才能看到其他设备写下的记录。
+        if successful_commit
+            || committed_paths
+                .iter()
+                .any(|path| path.starts_with("recent_edits/"))
+        {
+            crate::recent_edits::invalidate_recent_edits_cache();
+        }
+
         result
     }
 

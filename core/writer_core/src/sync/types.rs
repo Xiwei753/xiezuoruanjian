@@ -239,6 +239,7 @@ impl AppDataGroup {
             Self::Global => {
                 crate::settings::proof_device_aliases::is_record_path(&path)
                     || is_agent_conversation_path(&path)
+                    || is_recent_edits_device_path(&path)
                     || crate::sync::SyncService::is_annotation_record_path(&path)
             }
             Self::StarmapIndex => {
@@ -270,6 +271,7 @@ impl AppDataGroup {
             Self::Global => vec![
                 "agent/conversations".to_string(),
                 "annotations".to_string(),
+                "recent_edits/devices".to_string(),
                 crate::settings::proof_device_aliases::DIRECTORY.to_string(),
             ],
             Self::StarmapIndex => vec!["starmaps/library".to_string()],
@@ -328,6 +330,24 @@ fn validate_group_segment(value: &str) -> bool {
         && value != ".."
         && !value.contains('/')
         && !value.contains('\\')
+}
+
+/// 认最近编辑的每设备分区：`recent_edits/devices/<安全 id>.json`。
+///
+/// 单文件 `recent_edits.json` 是本机聚合视图，不参与同步；只有按设备分区
+/// 的文件才是跨设备对象，避免两台设备互相覆盖。
+pub(crate) fn is_recent_edits_device_path(rel_path: &str) -> bool {
+    let path = rel_path.replace('\\', "/");
+    let Some(name) = path.strip_prefix("recent_edits/devices/") else {
+        return false;
+    };
+    let Some(id) = name.strip_suffix(".json") else {
+        return false;
+    };
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 /// 认 Agent 会话文件：`agent/conversations/<安全 id>.json`。

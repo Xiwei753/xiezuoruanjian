@@ -21,11 +21,11 @@
 | 目标 | 路由与有效内容 |
 | --- | --- |
 | Project | 本地 `projects_root/<id>/` → 远端 `projects/<id>/`。作品/卷/章元数据、纯文本、角色、注释五种独立记录、已发布的章节校对结果及协议清单。作品删除由生命周期清单和显式墓碑传播。 |
-| App Global | 合规的 `agent/conversations/<id>.json`，以及 `annotations/{tags,bindings,entries,anchors,links}/<id>.json` 全局注解记录。本机设置（含字号）、最近编辑、日志、缓存、设备配色、密钥与同步配置都不在此组。`settings.sync.json` 仅作为旧文件保留在本机，不再进入同步扫描。 |
+| App Global | 合规的 `agent/conversations/<id>.json`、`annotations/{tags,bindings,entries,anchors,links}/<id>.json` 全局注解记录，以及 `recent_edits/devices/<device>.json` 每设备最近编辑分区。本机设置（含字号）、`recent_edits.json` 聚合视图、日志、缓存、设备配色、密钥与同步配置都不在此组。`settings.sync.json` 仅作为旧文件保留在本机，不再进入同步扫描。 |
 | App 星图 | 每图一组，包含 meta 与对象。聚合索引和素材库由 `starmap_index` 负责；图内 `graph.json` 和可重建的 library/references.json 排除。索引发布需考虑其他图组的完成状态。 |
 | App 统计 | `stats_device:<id>` → `stats-device-<hex>`，只允许[设备分区](../writing_stats/README.md)定义的事件、计时、贡献、AI、检查点、缺口与归档。来源设备独占写入，下载到其他设备供读取。 |
 
-[config_store.rs](config_store.rs) 管理 target 的允许/排除规则，[AppDataGroup](types.rs) 另检查组归属与可遍历路径。[分组扫描器](scanner.rs) 只经过扫描根的祖先并遍历扫描根的全部子目录；文件仍经过组白名单，不因位于同名路径前缀或派生目录而纳入同步。全局注解与作品注解共用五种独立记录的路径校验；全局记录归 Global 组，从应用数据根的 `annotations/` 扫描，既有记录在下次同步时作为独立对象纳入。新功能必须同时核对分类、组所有权、扫描根与本地 mutation。旧 Android 配色文件不生成远端清理墓碑。旧 `settings.sync.json` 中的设备色键、字号和主题模式只在本机迁移读取，不再计算同步摘要。
+[config_store.rs](config_store.rs) 管理 target 的允许/排除规则，[AppDataGroup](types.rs) 另检查组归属与可遍历路径。[分组扫描器](scanner.rs) 只经过扫描根的祖先并遍历扫描根的全部子目录；文件仍经过组白名单，不因位于同名路径前缀或派生目录而纳入同步。全局注解与作品注解共用五种独立记录的路径校验；全局记录归 Global 组，从应用数据根的 `annotations/` 扫描，既有记录在下次同步时作为独立对象纳入。最近编辑只同步 `recent_edits/devices/` 下的每设备分区，本机聚合 `recent_edits.json` 始终不同步；同步提交后 Core 失效最近编辑缓存，平台首页重读。新功能必须同时核对分类、组所有权、扫描根与本地 mutation。旧 Android 配色文件不生成远端清理墓碑。旧 `settings.sync.json` 中的设备色键、字号和主题模式只在本机迁移读取，不再计算同步摘要。
 
 [AppDataGroupCatalog](app_data_group_catalog.rs) 当前 schema 3，`app/app-meta/sync/app_groups.sync.json` 记每组的当前布局。稳定组读写 `app/__groups__/<storage_key>/`；带旧 generation 的记录读对应 `__generations__/<generation>/`，旧 flat `app/` 仅在相应迁移状态下读取。升级应协调停用旧写端，保留旧布局作为迁移输入。各组有自己的 manifest、`state.local.json` 与 `conflicts.json`。本机全局配置在 `app-meta/sync/config.local.json`，最近报告和失败组影响统计历史范围。
 

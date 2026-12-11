@@ -1,5 +1,8 @@
 use super::*;
 
+use crate::sync::types::AppDataGroup;
+use crate::sync::SyncService;
+
 fn stats_record(path: &str, device_id: &str) -> ManifestFileRecord {
     ManifestFileRecord {
         path: path.to_string(),
@@ -296,4 +299,23 @@ fn test_transitional_sidecar_is_folded_into_schema_three_and_deleted() {
     assert!(record.tree_snapshot);
     assert!(record.active_generation.is_none());
     assert!(!reloaded.is_transitional_stable(&group));
+}
+
+#[test]
+fn test_recent_edits_device_partitions_belong_to_global() {
+    let group = AppDataGroup::Global;
+    assert!(group.owns_path("recent_edits/devices/device-abc.json"));
+    assert!(group.owns_path("recent_edits/devices/device_abc-1.json"));
+    assert!(!group.owns_path("recent_edits.json"));
+    assert!(!group.owns_path("recent_edits/devices/../device-abc.json"));
+    assert!(!group.owns_path("recent_edits/devices/device-abc.json/extra"));
+    assert!(!group.owns_path("recent_edits/devices/device abc.json"));
+    assert!(SyncService::is_whitelisted_app_group_path(
+        "recent_edits/devices/device-abc.json",
+        &group
+    ));
+    assert!(!SyncService::is_whitelisted_app_group_path(
+        "recent_edits.json",
+        &group
+    ));
 }

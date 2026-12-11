@@ -14,6 +14,8 @@ import com.xiwei.sujian.feature.sync.data.model.SyncResult
  *   - starmaps/ prefix -> 失效星图缓存
  *
  * 设置（字号、外观、主题）按设备保存，不进入 Git/近场同步，因此这里不再重载设置。
+ * 最近编辑按设备分区同步，Core 在同步提交后失效缓存；首页由
+ * `fullSyncCompleted` 收集器重读，不经过本屏障。
  *
  * Issue #1005：`themes/palettes/` 已不在 Git/近场同步白名单，旧远端设备配色文件
  * 即使出现在变更列表也直接忽略，不重新读取任何跨端调色板。

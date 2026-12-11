@@ -169,7 +169,7 @@ impl crate::sync::SyncService {
             return true;
         }
 
-        // 本地设置/最近编辑（设备专属）
+        // 本地设置/最近编辑聚合视图（设备专属；设备分区在 recent_edits/devices/ 同步）
         if rel_path == "settings.local.json" || rel_path.ends_with("/settings.local.json") {
             return true;
         }
@@ -346,6 +346,11 @@ impl crate::sync::SyncService {
 
         // Agent 会话历史（Core 持久化，Global 数据组）
         if is_agent_conversation_path(rel_path) {
+            return true;
+        }
+
+        // 最近编辑按设备分区同步；本机聚合 recent_edits.json 仍不同步。
+        if crate::sync::types::is_recent_edits_device_path(rel_path) {
             return true;
         }
 
