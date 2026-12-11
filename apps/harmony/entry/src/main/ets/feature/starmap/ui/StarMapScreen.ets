@@ -697,9 +697,8 @@ export struct StarMapScreen {
     this.saveRouteCamera(this.activePath)
     const entryCamera: RouteCameraState | null = this.entryCameraForRoute(path)
     const target: RouteCameraState = this.initialChildCamera(path, fromZoom)
-    const previous: RouteEntryContext | undefined = this.routeEntryContexts.get(describeScenePath(path))
     const readableBaseline: number = Math.min(1, target.scale)
-    const exitScale: number = previous?.exitScale ?? readableBaseline * ROUTE_EXIT_RATIO
+    const exitScale: number = readableBaseline * ROUTE_EXIT_RATIO
     const parent = this.sceneRegistry.find(this.activePath)
     const entryId: string = this.routeSegmentObjectId(path[path.length - 1])
     const entry = parent?.rects.find((rect: PlatformNodeRect): boolean => rect.nodeId === entryId)
@@ -1193,8 +1192,9 @@ export struct StarMapScreen {
       const exitScale: number | null = this.childExitScale()
       if (exitScale !== null && scale <= exitScale && this.gestureTracker.isPinching()) {
         // 固定退场起点到阈值；超出的缩放量在父图继续，双指无需松开。
-        const portion: number = (previousScale - exitScale) / (previousScale - scale)
-        this.cameraScale = exitScale
+        const crossingScale: number = Math.min(previousScale, exitScale)
+        const portion: number = (previousScale - crossingScale) / (previousScale - scale)
+        this.cameraScale = crossingScale
         this.cameraOffsetX += (offsetX - this.cameraOffsetX) * portion
         this.cameraOffsetY += (offsetY - this.cameraOffsetY) * portion
         void this.exitActiveCanvas(true)
