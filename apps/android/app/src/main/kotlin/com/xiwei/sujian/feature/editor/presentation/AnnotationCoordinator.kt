@@ -22,23 +22,41 @@ import uniffi.writer_core.AnnotationObjectKindDto
 import uniffi.writer_core.AnnotationObjectRefDto
 import uniffi.writer_core.AnnotationLinkResolutionStateDto
 import uniffi.writer_core.AnnotationTargetDto
+import uniffi.writer_core.ChapterAnnotationsDto
 import uniffi.writer_core.EditorTransactionCauseDto
+import uniffi.writer_core.StarMapTargetPathDto
 
+/**
+ * 注解/链接可指向的对象种类 — 与 Core `AnnotationObjectKindDto` 一一对应（Issue #1060）。
+ *
+ * 共享素材 [NodeAsset] 与画布实例 [NodeInstance]/[EmbedInstance]/[CanvasAnchor] 是不同身份：
+ * 标签和链接按 assetId 绑定到共享素材；画布实例必须同时带 `starmapId` 才能定位。
+ */
 enum class AnnotationObjectKind {
     Project,
     Volume,
     Chapter,
     TextAnchor,
     StarMap,
-    StarMapNode,
-    StarMapEmbed,
+    NodeAsset,
+    NodeInstance,
+    EmbedInstance,
+    CanvasAnchor,
     NamedEntry,
 }
 
+/**
+ * 平台侧稳定对象引用。
+ *
+ * `projectId` 为空表示全局素材域；`starmapId` 只用于画布实例和画布锚点；
+ * `anchorId` 只用于画布锚点。
+ */
 data class AnnotationObjectRef(
     val kind: AnnotationObjectKind,
     val projectId: String,
     val objectId: String,
+    val starmapId: String? = null,
+    val anchorId: String? = null,
 )
 
 data class AnnotationUiTag(
@@ -63,10 +81,23 @@ enum class AnnotationLinkOrigin {
     Automatic,
 }
 
+/**
+ * 链接目标 — 对象引用或画布导航路径（Issue #1060）。
+ *
+ * Core 的 [AnnotationTargetDto] 二选一：`objectRef` 指向稳定对象，
+ * `canvasRoute` 保留从当前画布到目标节点的完整穿越路径。两者都为空表示无效目标。
+ */
 data class AnnotationUiLinkTarget(
     val ref: AnnotationObjectRef? = null,
     val label: String,
-)
+    val canvasRoute: StarMapTargetPathDto? = null,
+) {
+    fun toDto(): AnnotationTargetDto =
+        AnnotationTargetDto(
+            objectRef = ref?.toDto(),
+            canvasRoute = canvasRoute,
+        )
+}
 
 data class AnnotationUiLinkedRange(
     val range: AnnotationUiRange,
@@ -229,9 +260,10 @@ class AnnotationCoordinator(
         val manual = hitRanges.filter { it.origin == AnnotationLinkOrigin.Manual }
         val selectedRanges = manual.ifEmpty { hitRanges.filter { it.origin == AnnotationLinkOrigin.Automatic } }
         val origin = if (manual.isNotEmpty()) AnnotationLinkOrigin.Manual else AnnotationLinkOrigin.Automatic
-        val targets = selectedRanges.flatMap { it.targets }.distinctBy { target ->
-            target.ref?.let { "${it.kind}:${it.projectId}:${it.objectId}" } ?: ""
-        }
+        val targets = selectedRanges
+            .flatMap { it.targets }
+            .filter { it.ref != null || it.canvasRoute != null }
+            .distinctBy { it.stableKey() }
         if (targets.isEmpty()) return
 
         scope.launch {
@@ -239,8 +271,7 @@ class AnnotationCoordinator(
                 runCatching {
                     withContext(Dispatchers.IO) {
                         targets.mapNotNull { target ->
-                            val ref = target.ref ?: return@mapNotNull null
-                            val dto = AnnotationTargetDto(objectRef = ref.toDto())
+                            val dto = target.toDto()
                             val resolution = requireData(bridge.resolveLink(dto))
                             AnnotationResolvedLinkTarget(target, resolution.state)
                         }
@@ -303,7 +334,7 @@ class AnnotationCoordinator(
                     val ref = ensureObjectRef() ?: error("Select a chapter range or object first")
                     val selected = _state.value.selectedTagIds.toMutableSet()
                     if (enabled) selected += tagId else selected -= tagId
-                    requireData(bridge.setTagBindings(ref.projectId, ref.toDto(), selected.toList()))
+                    requireData(bridge.setTagBindings(ref.requireProjectId(), ref, selected.toList()))
                     Unit
                 }
             }
@@ -321,7 +352,7 @@ class AnnotationCoordinator(
                     val ref = ensureObjectRef()
                     if (ref != null) {
                         val tagIds = _state.value.selectedTagIds + created.tagId
-                        requireData(bridge.setTagBindings(context.projectId, ref.toDto(), tagIds.toList()))
+                        requireData(bridge.setTagBindings(context.projectId, ref, tagIds.toList()))
                     }
                     Unit
                 }
@@ -336,8 +367,8 @@ class AnnotationCoordinator(
                     val source = ensureObjectRef() ?: error("Select a chapter range or object first")
                     requireData(
                         bridge.createLink(
-                            source.toDto(),
-                            AnnotationTargetDto(objectRef = target.toDto()),
+                            source,
+                            AnnotationTargetDto(objectRef = target.toDto(), canvasRoute = null),
                         ),
                     )
                     Unit
@@ -522,7 +553,7 @@ class AnnotationCoordinator(
             if (ref != null) {
                 requireData(
                     bridge.findBacklinks(
-                        AnnotationTargetDto(objectRef = ref.toDto()),
+                        AnnotationTargetDto(objectRef = ref.toDto(), canvasRoute = null),
                     ),
                 )
             } else {
@@ -550,12 +581,8 @@ class AnnotationCoordinator(
                     val anchor = anchorById[anchorId]?.takeIf { it.deletedAtMs == null } ?: return@forEach
                     val range = anchor.toUiRange(text) ?: return@forEach
                     val targets =
-                        links.map { link ->
-                            val objectRef = link.target.objectRef.toUi()
-                            AnnotationUiLinkTarget(
-                                ref = objectRef,
-                                label = namedEntriesById[objectRef.objectId]?.canonicalName ?: objectRef.objectId,
-                            )
+                        links.mapNotNull { link ->
+                            linkTargetToUi(link.target, link.label, namedEntriesById)
                         }
                     if (targets.isNotEmpty()) add(AnnotationUiLinkedRange(range, targets, AnnotationLinkOrigin.Manual))
                 }
@@ -639,9 +666,25 @@ class AnnotationCoordinator(
         val projectId = target.projectId ?: return null
         val ref =
             when {
-                target.nodeId != null -> AnnotationObjectRef(AnnotationObjectKind.StarMapNode, projectId, target.nodeId)
-                target.embedId != null ->
-                    AnnotationObjectRef(AnnotationObjectKind.StarMapEmbed, projectId, target.embedId)
+                // #1060：搜索结果指向画布实例，实例必须带 starmapId 才能定位所在画布。
+                target.nodeId != null -> {
+                    val starmapId = target.starmapId ?: return null
+                    AnnotationObjectRef(
+                        AnnotationObjectKind.NodeInstance,
+                        projectId,
+                        target.nodeId,
+                        starmapId = starmapId,
+                    )
+                }
+                target.embedId != null -> {
+                    val starmapId = target.starmapId ?: return null
+                    AnnotationObjectRef(
+                        AnnotationObjectKind.EmbedInstance,
+                        projectId,
+                        target.embedId,
+                        starmapId = starmapId,
+                    )
+                }
                 target.chapterId != null ->
                     AnnotationObjectRef(AnnotationObjectKind.Chapter, projectId, target.chapterId)
                 target.volumeId != null -> AnnotationObjectRef(AnnotationObjectKind.Volume, projectId, target.volumeId)
@@ -674,12 +717,16 @@ private fun AnnotationObjectRef.toDto(): AnnotationObjectRefDto =
                 AnnotationObjectKind.Chapter -> AnnotationObjectKindDto.CHAPTER
                 AnnotationObjectKind.TextAnchor -> AnnotationObjectKindDto.TEXT_ANCHOR
                 AnnotationObjectKind.StarMap -> AnnotationObjectKindDto.STAR_MAP
-                AnnotationObjectKind.StarMapNode -> AnnotationObjectKindDto.STAR_MAP_NODE
-                AnnotationObjectKind.StarMapEmbed -> AnnotationObjectKindDto.STAR_MAP_EMBED
+                AnnotationObjectKind.NodeAsset -> AnnotationObjectKindDto.NODE_ASSET
+                AnnotationObjectKind.NodeInstance -> AnnotationObjectKindDto.NODE_INSTANCE
+                AnnotationObjectKind.EmbedInstance -> AnnotationObjectKindDto.EMBED_INSTANCE
+                AnnotationObjectKind.CanvasAnchor -> AnnotationObjectKindDto.CANVAS_ANCHOR
                 AnnotationObjectKind.NamedEntry -> AnnotationObjectKindDto.NAMED_ENTRY
             },
-        projectId = projectId,
+        projectId = projectId.takeIf { it.isNotEmpty() },
+        starmapId = starmapId?.takeIf { it.isNotEmpty() },
         objectId = objectId,
+        anchorId = anchorId?.takeIf { it.isNotEmpty() },
     )
 
 private fun uniffi.writer_core.AnnotationObjectRefDto.toUi(): AnnotationObjectRef =
@@ -691,20 +738,57 @@ private fun uniffi.writer_core.AnnotationObjectRefDto.toUi(): AnnotationObjectRe
                 AnnotationObjectKindDto.CHAPTER -> AnnotationObjectKind.Chapter
                 AnnotationObjectKindDto.TEXT_ANCHOR -> AnnotationObjectKind.TextAnchor
                 AnnotationObjectKindDto.STAR_MAP -> AnnotationObjectKind.StarMap
-                AnnotationObjectKindDto.STAR_MAP_NODE -> AnnotationObjectKind.StarMapNode
-                AnnotationObjectKindDto.STAR_MAP_EMBED -> AnnotationObjectKind.StarMapEmbed
+                AnnotationObjectKindDto.NODE_ASSET -> AnnotationObjectKind.NodeAsset
+                AnnotationObjectKindDto.NODE_INSTANCE -> AnnotationObjectKind.NodeInstance
+                AnnotationObjectKindDto.EMBED_INSTANCE -> AnnotationObjectKind.EmbedInstance
+                AnnotationObjectKindDto.CANVAS_ANCHOR -> AnnotationObjectKind.CanvasAnchor
                 AnnotationObjectKindDto.NAMED_ENTRY -> AnnotationObjectKind.NamedEntry
             },
-        projectId = projectId,
+        projectId = projectId.orEmpty(),
         objectId = objectId,
+        starmapId = starmapId,
+        anchorId = anchorId,
     )
 
-private fun uniffi.writer_core.AnnotationObjectLinkDto.toUi(): AnnotationUiLink =
-    AnnotationUiLink(
+/**
+ * 链接目标转 UI — 对象引用与画布导航路径都可能存在（Issue #1060）。
+ *
+ * 展示标签优先使用 Core 记录的 label；对象引用再回退到专名；画布导航回退到终点 ID。
+ */
+private fun linkTargetToUi(
+    target: AnnotationTargetDto,
+    label: String?,
+    namedEntriesById: Map<String, uniffi.writer_core.AnnotationNamedEntryDto>,
+): AnnotationUiLinkTarget? {
+    val ref = target.objectRef?.toUi()
+    val route = target.canvasRoute
+    if (ref == null && route == null) return null
+    val displayLabel =
+        label?.takeIf { it.isNotEmpty() }
+            ?: ref?.let { namedEntriesById[it.objectId]?.canonicalName ?: it.objectId }
+            ?: route?.let { "星图跳转 · ${it.target.nodeId ?: it.target.anchorId ?: it.starmapId}" }
+            ?: "链接目标"
+    return AnnotationUiLinkTarget(ref = ref, label = displayLabel, canvasRoute = route)
+}
+
+private fun AnnotationUiLinkTarget.stableKey(): String =
+    ref?.let {
+        "${it.kind}:${it.projectId}:${it.starmapId.orEmpty()}:${it.objectId}:${it.anchorId.orEmpty()}"
+    } ?: "route:${canvasRoute?.starmapId}:${canvasRoute?.target?.nodeId.orEmpty()}"
+
+private fun uniffi.writer_core.AnnotationObjectLinkDto.toUi(): AnnotationUiLink {
+    val ref = target.objectRef?.toUi()
+    val displayLabel =
+        label?.takeIf { it.isNotEmpty() }
+            ?: ref?.objectId
+            ?: target.canvasRoute?.let { "星图跳转 · ${it.target.nodeId ?: it.target.anchorId ?: it.starmapId}" }
+            ?: "链接目标"
+    return AnnotationUiLink(
         id = linkId,
-        label = target.objectRef.objectId,
-        target = target.objectRef.toUi(),
+        label = displayLabel,
+        target = ref,
     )
+}
 
 private fun uniffi.writer_core.AnnotationTextAnchorDto.toUiRange(text: String): AnnotationUiRange? {
     val range = TextOffsetUtils.utf16TextRangeForUtf8(text, startByte.toInt(), endByte.toInt())
@@ -722,6 +806,9 @@ private fun <T> requireData(result: BridgeResult<T>): T =
         is BridgeResult.Error -> error(result.envelope.rawError ?: result.message)
         BridgeResult.NotLoaded -> error("Annotation service is unavailable")
     }
+
+private fun AnnotationObjectRefDto.requireProjectId(): String =
+    projectId ?: error("Annotation object is missing projectId")
 
 private fun annotationEditRanges(
     oldText: String,

@@ -15,8 +15,6 @@ import { NavigationChromeStore } from '../../../app/navigation/NavigationChromeS
 import { PlatformApiResolver } from '../../../platform/version/PlatformApiResolver'
 import { HdsAppDestinationApi23 } from '../../../app/navigation/impl/api23/HdsAppDestinationApi23'
 import { buildNavMenuItems } from '../../../app/navigation/NavigationHeaderActionMenu'
-import { PlatformMotionConfig, defaultMotionConfig, shouldAnimate } from '../platform/StarMapMotion'
-import { AnimatorResult } from '@ohos.animator'
 import { StarMapGestureStateTracker } from '../platform/StarMapGestureState'
 import {
   RecursiveSceneSource, EmbedFocusProbe,
@@ -133,9 +131,6 @@ export struct StarMapScreen {
   @State headerActions: ActionSlot[] = []
 
   // 运动配置和动画
-  @State motionConfig: PlatformMotionConfig = defaultMotionConfig()
-  @State @Watch('onMotionProgressChange') motionProgress: number = 0
-  private wobbleAnimator: AnimatorResult | null = null
 
   // Canvas 生命周期
   @State canvasActive: boolean = false
@@ -270,17 +265,12 @@ export struct StarMapScreen {
     AdaptiveContext.getInstance().addObserver(this.adaptiveObserver)
     this.adaptiveState = AdaptiveContext.getInstance().getCurrentState()
 
-    // Canvas 激活：在启动 wobble 之前设置
     this.canvasActive = true
-
-    // 启动 wobble 动画：用 Animator onFrame 逐帧回调驱动 motionProgress
-    this.startWobbleAnimation()
   }
 
   aboutToDisappear() {
     this.canvasActive = false
     this.backlinkGeneration++
-    this.stopWobbleAnimation()
     if (this.unregisterPeerSync !== null) {
       this.unregisterPeerSync()
       this.unregisterPeerSync = null
@@ -296,42 +286,6 @@ export struct StarMapScreen {
     }
     if (this.adaptiveObserver) {
       AdaptiveContext.getInstance().removeObserver(this.adaptiveObserver)
-    }
-  }
-
-  /**
-   * 用 ArkUI Animator 的 onFrame 逐帧回调驱动 motionProgress ∈ [0, 1]。
-   * Animator 的 begin=0, end=1, iterations=-1（无限循环），easing='linear'。
-   * onFrame 每帧把 progress 写入 @State motionProgress，触发 StarMapScene 重画 Canvas 边。
-   */
-  startWobbleAnimation() {
-    if (!shouldAnimate(this.motionConfig)) {
-      return
-    }
-    this.wobbleAnimator = this.getUIContext().createAnimator({
-      duration: this.motionConfig.idlePeriodMs,
-      iterations: -1,
-      easing: 'linear',
-      begin: 0,
-      end: 1,
-      delay: 0,
-      fill: 'none',
-      direction: 'normal'
-    })
-    this.wobbleAnimator.onFrame = (progress: number) => {
-      this.motionProgress = progress
-    }
-    this.wobbleAnimator.play()
-  }
-
-  /**
-   * 停止 wobble Animator，释放动画资源。
-   * 页面退出时调用，避免动画继续持有页面状态。
-   */
-  stopWobbleAnimation() {
-    if (this.wobbleAnimator) {
-      this.wobbleAnimator.cancel()
-      this.wobbleAnimator = null
     }
   }
 
@@ -1173,10 +1127,6 @@ export struct StarMapScreen {
       this.cameraScale / ZOOM_FACTOR)
   }
 
-  onMotionProgressChange() {
-    // motionProgress 变化时由 StarMapScene 的 @Watch 自动处理重画
-  }
-
   private libraryScopeJson(projectId: string): string {
     return projectId.length > 0
       ? JSON.stringify({ kind: 'project', projectId: projectId })
@@ -1367,6 +1317,9 @@ export struct StarMapScreen {
         cameraScale: this.cameraScale,
         cameraOffsetX: this.cameraOffsetX,
         cameraOffsetY: this.cameraOffsetY,
+        readRootCameraOffset: (): StarMapPoint => ({
+          x: this.cameraOffsetX, y: this.cameraOffsetY
+        }),
         onCameraChanged: (scale: number, offsetX: number, offsetY: number) => {
           this.applyCamera(scale, offsetX, offsetY)
         },
@@ -1397,8 +1350,8 @@ export struct StarMapScreen {
         },
         bridge: this.bridge,
         themeConfig: this.themeConfig,
-        motionConfig: this.motionConfig,
-        motionProgress: this.motionProgress,
+
+
         gestureTracker: this.gestureTracker,
         // 全树共用的选中状态和 Scene 注册表：从根一路传到每个子 Scene（#816）
         selectionState: this.selectionState,

@@ -7,7 +7,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/主题/全部作品。
+ * #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/全部作品。
  *
  * 旧的 project/app 独立性测试已不再适用（双份状态已合并为单一 syncConfig/syncSecrets）。
  * 本测试覆盖单一 SyncConfig/SyncSecrets SaveCommand 携带字段、UpdateSyncConfig/UpdateSyncSecrets

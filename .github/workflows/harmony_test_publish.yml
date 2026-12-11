@@ -17,10 +17,15 @@ on:
       - 'tools/setup_harmony_build_profile.sh'
       - 'tools/publish_harmony_test.py'
   workflow_dispatch:
+    inputs:
+      existing_version_id:
+        description: '已上传的邀请测试草稿 ID；留空则构建和提交新版'
+        type: string
+        required: false
 
 concurrency:
   group: harmony-test-publish
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -39,6 +44,7 @@ jobs:
         id: secrets
         shell: bash
         env:
+          EXISTING_VERSION_ID: ${{ inputs.existing_version_id }}
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
           AGC_SA_CREDENTIALS_B64: ${{ secrets.AGC_SA_CREDENTIALS_B64 }}
           HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
@@ -52,13 +58,22 @@ jobs:
           required=(
             AGC_APP_ID
             AGC_SA_CREDENTIALS_B64
-            HARMONY_SIGN_P12_B64
-            HARMONY_SIGN_CER_B64
-            HARMONY_SIGN_PROFILE_B64
-            HARMONY_SIGN_STORE_PASSWORD
-            HARMONY_SIGN_KEY_ALIAS
-            HARMONY_SIGN_KEY_PASSWORD
           )
+          if [ -n "$EXISTING_VERSION_ID" ]; then
+            if [[ ! "$EXISTING_VERSION_ID" =~ ^[0-9]+$ ]]; then
+              echo '::error::Expected a numeric AGC draft version ID' >&2
+              exit 1
+            fi
+          else
+            required+=(
+              HARMONY_SIGN_P12_B64
+              HARMONY_SIGN_CER_B64
+              HARMONY_SIGN_PROFILE_B64
+              HARMONY_SIGN_STORE_PASSWORD
+              HARMONY_SIGN_KEY_ALIAS
+              HARMONY_SIGN_KEY_PASSWORD
+            )
+          fi
           missing=()
           for name in "${required[@]}"; do
             if [ -z "${!name:-}" ]; then
@@ -66,6 +81,10 @@ jobs:
             fi
           done
           if [ "${#missing[@]}" -ne 0 ]; then
+            if [ -n "$EXISTING_VERSION_ID" ]; then
+              printf '::error::Missing AGC Actions secrets: %s\n' "${missing[*]}"
+              exit 1
+            fi
             printf '::warning::HarmonyOS test publish skipped; missing Actions secrets: %s\n' "${missing[*]}"
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -105,7 +124,7 @@ jobs:
           PY
 
       - name: Prepare HarmonyOS release signing
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         shell: bash
         env:
           HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
@@ -127,12 +146,12 @@ jobs:
           echo "HARMONY_SIGN_PROFILE_FILE=$sign_dir/release.p7b" >> "$GITHUB_ENV"
 
       - name: Generate local build-profile.json5
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         shell: bash
         run: bash tools/setup_harmony_build_profile.sh
 
       - name: Install HarmonyOS CLI
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         shell: bash
         run: |
           set -euo pipefail
@@ -142,13 +161,9 @@ jobs:
           echo "$HARMONY_CLI_HOME/tool/node/bin" >> "$GITHUB_PATH"
           echo "$HARMONY_CLI_HOME/bin" >> "$GITHUB_PATH"
 
-      - name: Ensure AGC HarmonyOS app metadata
+      - name: Prepare pinned AGC CLI
         if: steps.secrets.outputs.ready == 'true'
         shell: bash
-        env:
-          AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
-          AGC_AUTH_MODE: service_account
-          AGC_SA_CREDENTIALS: ${{ runner.temp }}/sujian-agc/service-account.json
         run: |
           set -euo pipefail
 
@@ -167,6 +182,46 @@ jobs:
           echo "c92dcb2e6e2c0991f8d35e977593b3b23da717959e28f744fc3e0ed6fed00e03  $cli_js" \
             | sha256sum --check --status
 
+      - name: Submit existing AGC invitation test draft
+        if: steps.secrets.outputs.ready == 'true' && inputs.existing_version_id != ''
+        shell: bash
+        env:
+          AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
+          AGC_AUTH_MODE: service_account
+          AGC_SA_CREDENTIALS: ${{ runner.temp }}/sujian-agc/service-account.json
+          AGC_VERSION_ID: ${{ inputs.existing_version_id }}
+        run: |
+          set -euo pipefail
+          cli_js="$RUNNER_TEMP/sujian-agc/connect-api-cli.cjs"
+          response="$RUNNER_TEMP/sujian-agc/test-submit-response.json"
+          for delay in 0 5 10 15 20 25; do
+            sleep "$delay"
+            rc=0
+            node "$cli_js" test version-submit -a "$AGC_APP_ID" -v "$AGC_VERSION_ID" > "$response" || rc=$?
+            code="$(jq -r '.ret.code // empty' "$response" || true)"
+            if [ "$rc" -eq 0 ] && [ "$code" = "0" ]; then
+              echo "AGC accepted test version $AGC_VERSION_ID for review."
+              exit 0
+            fi
+            if [ "$code" != "204144692" ]; then
+              echo "::error::AGC did not accept draft $AGC_VERSION_ID (code=${code:-unknown}, exit=$rc)." >&2
+              exit 1
+            fi
+            echo "::warning::AGC test review queue is full; retaining draft $AGC_VERSION_ID."
+          done
+          echo "::error::AGC review queue is still full. Dispatch again with draft $AGC_VERSION_ID." >&2
+          exit 1
+
+      - name: Ensure AGC HarmonyOS app metadata
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        shell: bash
+        env:
+          AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
+          AGC_AUTH_MODE: service_account
+          AGC_SA_CREDENTIALS: ${{ runner.temp }}/sujian-agc/service-account.json
+        run: |
+          set -euo pipefail
+          cli_js="$RUNNER_TEMP/sujian-agc/connect-api-cli.cjs"
           body_path="$RUNNER_TEMP/sujian-agc/app-info.json"
           cat > "$body_path" <<'JSON'
           {
@@ -192,13 +247,13 @@ jobs:
           echo "AGC metadata ready: CN + phone(main) + tablet(adapter) + 工具/写作"
 
       - name: Install HarmonyOS project dependencies
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         working-directory: apps/harmony
         shell: bash
         run: ohpm install
 
       - name: Ensure Rust toolchain
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         shell: bash
         run: |
           set -euo pipefail
@@ -206,7 +261,7 @@ jobs:
           rustup default stable
 
       - name: Build and sign HarmonyOS APP
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         id: build
         shell: bash
         env:
@@ -230,7 +285,7 @@ jobs:
           PY
 
       - name: Deploy to AGC invitation testing
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         id: agc
         shell: bash
         env:
@@ -329,140 +384,7 @@ jobs:
           # Only retire older versions once the replacement package has been
           # compiled and its test metadata updated. This avoids withdrawing a
           # working test when building or uploading the next one fails.
-          submit_anchor = "  const body: SubmitTestVersionRequest = { versionId }"
-          submit_replacement = """  // Use version-list only to discover IDs; its 'state' values are not
-          // the app-info 'releaseState' values. Read each status from app-info.
-          const versionList = await client.post<any>(
-            '/publish/v3/version/brief-info/list',
-            {},
-            { appId }
-          )
-          if (String(versionList?.ret?.code) !== '0') {
-            throw new Error('Cannot query AGC versions; refusing to retire existing tests')
-          }
-          const olderIds = new Set<string>()
-          function collectTestVersionIds(value: any): void {
-            if (Array.isArray(value)) {
-              value.forEach(collectTestVersionIds)
-              return
-            }
-            if (!value || typeof value !== 'object') return
-            if (value.versionId != null && String(value.releaseType) === '6' &&
-                String(value.versionId) !== versionId) {
-              olderIds.add(String(value.versionId))
-            }
-            Object.values(value).forEach(collectTestVersionIds)
-          }
-          collectTestVersionIds(versionList)
-
-          // Query and validate every candidate *before* making any destructive
-          // calls. API calls below only apply to releaseType=6 (test release).
-          const olderTests: Array<{ id: string; state: number }> = []
-          for (const oldVersionId of olderIds) {
-            const detail = await client.get<any>(
-              '/publish/v3/app-info',
-              { appId, releaseType: '6', versionId: oldVersionId }
-            )
-            if (String(detail?.ret?.code) !== '0' ||
-                !Number.isInteger(detail?.appInfo?.releaseState) ||
-                (detail.appInfo.versionId != null &&
-                  String(detail.appInfo.versionId) !== oldVersionId)) {
-              throw new Error(
-                'AGC returned an invalid test-version state for ' + oldVersionId +
-                '; refusing partial test replacement'
-              )
-            }
-            olderTests.push({ id: oldVersionId, state: detail.appInfo.releaseState })
-          }
-
-          // Huawei releaseType=6 statuses: 7=draft, 4=reviewing,
-          // 0=testing, 3=waiting to start, 12=pre-review.
-          // Validate all candidates before any withdrawal/deletion.
-          const recognizedStates = new Set([0, 1, 2, 3, 4, 7, 10, 11, 12, 13])
-          for (const old of olderTests) {
-            if (!recognizedStates.has(old.state)) {
-              throw new Error('Unknown AGC test releaseState=' + old.state +
-                ' for version ' + old.id + '; refusing to delete')
-            }
-          }
-          if (olderTests.some(t => t.state === 12)) {
-            throw new Error('Older test version in pre-review (12); official cancel API does not support this state. No old version was changed.')
-          }
-
-          for (const old of olderTests) {
-            if (old.state === 4) {
-              core.info('Withdrawing old HarmonyOS test under review: ' + old.id)
-              const cancelled = await client.put<any>(
-                '/publish/v3/version/on-shelf/cancel',
-                { versionId: old.id },
-                undefined,
-                { appId }
-              )
-              if (Number(cancelled?.ret?.code) !== 0) {
-                throw new Error('Cannot cancel old test review ' + old.id +
-                  ': AGC code=' + cancelled?.ret?.code)
-              }
-              core.info('Review withdrawn: ' + old.id)
-            } else if (old.state === 0 || old.state === 3) {
-              core.info('Stopping old active/scheduled HarmonyOS test: ' + old.id)
-              const stopped = await client.post<any>(
-                '/publish/v2/test/version/stop',
-                { versionId: old.id },
-                undefined,
-                { appId }
-              )
-              if (Number(stopped?.ret?.code) !== 0) {
-                throw new Error('Cannot stop old test ' + old.id +
-                  ': AGC code=' + stopped?.ret?.code)
-              }
-              core.info('Old test stopped: ' + old.id)
-            } else {
-              core.info('Deleting old draft/inactive test ' + old.id +
-                ' (state=' + old.state + ')')
-            }
-
-            // An audit cancellation or test stop can propagate asynchronously.
-            // Delete the previous version, retrying the same ID, never the
-            // replacement. Failure stops the workflow BEFORE new submission.
-            let removed = false
-            let lastDeletionError = ''
-            for (let attempt = 1; attempt <= 6; attempt++) {
-              try {
-                const result = await client.delete<any>(
-                  '/publish/v2/test/app/version',
-                  { versionId: old.id, appId }
-                )
-                if (Number(result?.ret?.code) === 0) {
-                  removed = true
-                  break
-                }
-                lastDeletionError = 'code=' + result?.ret?.code +
-                  ' msg=' + result?.ret?.msg
-              } catch (error) {
-                lastDeletionError = String(error)
-              }
-              if (attempt < 6) {
-                core.warning('Old version ' + old.id + ' not deletable yet (' +
-                  lastDeletionError + '); retrying ' + attempt + '/6')
-                await new Promise<void>(resolve => setTimeout(resolve, 5000 * attempt))
-              }
-            }
-            if (!removed) {
-              throw new Error('Cannot delete old HarmonyOS test ' + old.id +
-                ': ' + lastDeletionError + '. New version NOT submitted.')
-            }
-            core.info('Deleted old HarmonyOS test version: ' + old.id)
-          }
-          core.info('Old HarmonyOS tests cleaned; submitting replacement: ' + versionId)
-          const body: SubmitTestVersionRequest = { versionId }"""
-          if source.count(submit_anchor) != 1:
-              raise SystemExit(
-                  f"Pinned upstream submit anchor count={source.count(submit_anchor)}; refusing blind patch"
-              )
-          source = source.replace(submit_anchor, submit_replacement, 1)
-
-          # Huawei review slots may not be released instantly after cancellation.
-          # Retry only that exact business failure, without creating another draft.
+          # Retry only when Huawei's review queue is full, using the same draft.
           submit_call_anchor = """  const resp = await client.post<SubmitTestVersionResponse>(
               '/publish/v2/test/app/version/submit',
               body,
@@ -494,30 +416,6 @@ jobs:
               )
           source = source.replace(submit_call_anchor, submit_call_replacement, 1)
 
-          # The pinned upstream AGC client exposes GET/POST/PUT, but deletion
-          # of old test versions requires Huawei's documented DELETE method.
-          client_path = path.with_name("agc-client.ts")
-          client_source = client_path.read_text(encoding="utf-8")
-          delete_anchor = "  async put<T>(\n"
-          delete_extension = """  async delete<T>(
-            path: string,
-            query?: Record<string, string>,
-            extraHeaders?: Record<string, string>
-          ): Promise<T> {
-            let url = `${BASE_URL}${path}`
-            if (query) {
-              const params = new URLSearchParams(query)
-              url += `?${params.toString()}`
-            }
-            const headers = { ...this.defaultHeaders(), ...extraHeaders }
-            return this.rawRequest<T>('DELETE', url, undefined, headers)
-          }
-
-            async put<T>(
-          """
-          if client_source.count(delete_anchor) != 1:
-              raise SystemExit("Pinned AGC client delete method injection anchor missing")
-          client_path.write_text(client_source.replace(delete_anchor, delete_extension, 1), encoding="utf-8")
           path.write_text(source, encoding="utf-8")
           PY
 
@@ -527,7 +425,7 @@ jobs:
           env             "INPUT_SERVICE-ACCOUNT-JSON=$AGC_SERVICE_ACCOUNT_JSON"             "INPUT_APP-ID=$AGC_APP_ID"             "INPUT_APP-PATH=$AGC_APP_PATH"             "INPUT_LANGUAGE=zh-Hans"             "INPUT_TEST-DESC=素笺自动测试版"             "INPUT_RELEASE-TYPE=6"             "INPUT_TEST-TYPE=3"             "INPUT_TEST-GROUP-NAME=Sujian CI"             "INPUT_GENERATE-INVITE-CODE=false"             node "$action_dir/dist/index.js"
 
       - name: Print AGC result
-        if: steps.secrets.outputs.ready == 'true' && success()
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id && success()
         shell: bash
         run: |
           echo "Version ID: ${{ steps.agc.outputs.version-id }}"

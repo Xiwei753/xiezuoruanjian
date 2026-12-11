@@ -159,6 +159,7 @@ internal class StarMapSnapshotCache {
                 embeds = cache.embeds.values.toList(),
                 links = cache.links.values.toList(),
                 assetBindings = meta.assetBindings,
+                packageRevision = cache.packageRevision,
             )
     }
 

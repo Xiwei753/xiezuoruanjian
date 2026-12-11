@@ -2,7 +2,7 @@ package com.xiwei.sujian.feature.settings.ui
 
 // ! # 设置保存操作（从 SettingsRoute 拆分）
 //
-// #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/主题/全部作品。
+// #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/全部作品。
 
 import com.xiwei.sujian.R
 import com.xiwei.sujian.feature.settings.data.CoreSettingsEvents
@@ -23,7 +23,7 @@ fun SettingsViewModel.loadInitial() {
 }
 
 /**
- * #600 评论 #7 / #618 三: 外部同步拉取设置/主题后, 重新从 Core 加载设置状态.
+ * #600 评论 #7 / #618 三: 外部同步拉取设置后, 重新从 Core 加载设置状态.
  * 只监听 externalSettingsChanged（外部同步拉取）触发, 复用 loadInitial 的字段集,
  * 不新建第二套事件系统。本机保存不再回环触发本函数。
  *

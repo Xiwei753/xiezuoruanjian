@@ -1,8 +1,10 @@
 package com.xiwei.sujian.app.theme.interop
 
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.xiwei.sujian.app.theme.model.ThemeColorScheme
 import com.xiwei.sujian.app.theme.model.ThemePaletteRecord
-import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.pow
@@ -15,36 +17,41 @@ import kotlin.math.pow
  * 指纹算法也与旧 Core 保持一致，旧 `selectedPaletteId` 仍能定位到迁移后的记录。
  */
 internal object ThemePaletteRecordJson {
-    fun encode(record: ThemePaletteRecord): String =
-        JSONObject()
-            .put("schemaVersion", record.schemaVersion.toInt())
-            .put("paletteId", record.paletteId)
-            .put("paletteFingerprint", record.paletteFingerprint)
-            .put("source", record.source)
-            .put("sourcePlatform", record.sourcePlatform)
-            .put("sourceDeviceId", record.sourceDeviceId)
-            .put("sourceDeviceClass", record.sourceDeviceClass)
-            .put("capturedAtMs", record.capturedAtMs)
-            .put("variant", record.variant)
-            .put("lightScheme", schemeToJson(record.lightScheme))
-            .put("darkScheme", schemeToJson(record.darkScheme))
-            .toString()
+    private val gson = Gson()
+
+    fun encode(record: ThemePaletteRecord): String {
+        val root =
+            JsonObject().apply {
+                addProperty("schemaVersion", record.schemaVersion.toInt())
+                addProperty("paletteId", record.paletteId)
+                addProperty("paletteFingerprint", record.paletteFingerprint)
+                addProperty("source", record.source)
+                addProperty("sourcePlatform", record.sourcePlatform)
+                addProperty("sourceDeviceId", record.sourceDeviceId)
+                addProperty("sourceDeviceClass", record.sourceDeviceClass)
+                addProperty("capturedAtMs", record.capturedAtMs)
+                addProperty("variant", record.variant)
+                add("lightScheme", schemeToJson(record.lightScheme))
+                add("darkScheme", schemeToJson(record.darkScheme))
+            }
+        return gson.toJson(root)
+    }
 
     fun decode(json: String): ThemePaletteRecord? =
         try {
-            val root = JSONObject(json)
-            val light = root.optJSONObject("lightScheme") ?: return null
-            val dark = root.optJSONObject("darkScheme") ?: return null
+            val root = JsonParser.parseString(json).asJsonObject
+            val light = root.getAsJsonObject("lightScheme") ?: return null
+            val dark = root.getAsJsonObject("darkScheme") ?: return null
             ThemePaletteRecord(
-                schemaVersion = root.optInt("schemaVersion", 0).toUInt(),
-                paletteId = root.optString("paletteId"),
-                paletteFingerprint = root.optString("paletteFingerprint"),
-                source = root.optString("source"),
-                sourcePlatform = root.optString("sourcePlatform"),
-                sourceDeviceId = root.optString("sourceDeviceId"),
-                sourceDeviceClass = root.optString("sourceDeviceClass"),
-                capturedAtMs = root.optLong("capturedAtMs", 0L),
-                variant = root.optString("variant"),
+                schemaVersion = root.intOrZero("schemaVersion").toUInt(),
+                paletteId = root.stringOrEmpty("paletteId"),
+                paletteFingerprint = root.stringOrEmpty("paletteFingerprint"),
+                source = root.stringOrEmpty("source"),
+                sourcePlatform = root.stringOrEmpty("sourcePlatform"),
+                sourceDeviceId = root.stringOrEmpty("sourceDeviceId"),
+                sourceDeviceClass = root.stringOrEmpty("sourceDeviceClass"),
+                capturedAtMs = root.longOrZero("capturedAtMs"),
+                variant = root.stringOrEmpty("variant"),
                 lightScheme = schemeFromJson(light),
                 darkScheme = schemeFromJson(dark),
             )
@@ -75,107 +82,108 @@ internal object ThemePaletteRecordJson {
             isSchemeComplete(record.lightScheme) &&
             isSchemeComplete(record.darkScheme)
 
-    private fun schemeToJson(scheme: ThemeColorScheme): JSONObject =
-        JSONObject()
-            .put("primary", scheme.primary)
-            .put("onPrimary", scheme.onPrimary)
-            .put("primaryContainer", scheme.primaryContainer)
-            .put("onPrimaryContainer", scheme.onPrimaryContainer)
-            .put("inversePrimary", scheme.inversePrimary)
-            .put("secondary", scheme.secondary)
-            .put("onSecondary", scheme.onSecondary)
-            .put("secondaryContainer", scheme.secondaryContainer)
-            .put("onSecondaryContainer", scheme.onSecondaryContainer)
-            .put("tertiary", scheme.tertiary)
-            .put("onTertiary", scheme.onTertiary)
-            .put("tertiaryContainer", scheme.tertiaryContainer)
-            .put("onTertiaryContainer", scheme.onTertiaryContainer)
-            .put("background", scheme.background)
-            .put("onBackground", scheme.onBackground)
-            .put("surface", scheme.surface)
-            .put("onSurface", scheme.onSurface)
-            .put("surfaceVariant", scheme.surfaceVariant)
-            .put("onSurfaceVariant", scheme.onSurfaceVariant)
-            .put("surfaceTint", scheme.surfaceTint)
-            .put("surfaceDim", scheme.surfaceDim)
-            .put("surfaceBright", scheme.surfaceBright)
-            .put("surfaceContainerLowest", scheme.surfaceContainerLowest)
-            .put("surfaceContainerLow", scheme.surfaceContainerLow)
-            .put("surfaceContainer", scheme.surfaceContainer)
-            .put("surfaceContainerHigh", scheme.surfaceContainerHigh)
-            .put("surfaceContainerHighest", scheme.surfaceContainerHighest)
-            .put("inverseSurface", scheme.inverseSurface)
-            .put("inverseOnSurface", scheme.inverseOnSurface)
-            .put("error", scheme.error)
-            .put("onError", scheme.onError)
-            .put("errorContainer", scheme.errorContainer)
-            .put("onErrorContainer", scheme.onErrorContainer)
-            .put("outline", scheme.outline)
-            .put("outlineVariant", scheme.outlineVariant)
-            .put("scrim", scheme.scrim)
-            .put("primaryFixed", scheme.primaryFixed)
-            .put("primaryFixedDim", scheme.primaryFixedDim)
-            .put("onPrimaryFixed", scheme.onPrimaryFixed)
-            .put("onPrimaryFixedVariant", scheme.onPrimaryFixedVariant)
-            .put("secondaryFixed", scheme.secondaryFixed)
-            .put("secondaryFixedDim", scheme.secondaryFixedDim)
-            .put("onSecondaryFixed", scheme.onSecondaryFixed)
-            .put("onSecondaryFixedVariant", scheme.onSecondaryFixedVariant)
-            .put("tertiaryFixed", scheme.tertiaryFixed)
-            .put("tertiaryFixedDim", scheme.tertiaryFixedDim)
-            .put("onTertiaryFixed", scheme.onTertiaryFixed)
-            .put("onTertiaryFixedVariant", scheme.onTertiaryFixedVariant)
+    private fun schemeToJson(scheme: ThemeColorScheme): JsonObject =
+        JsonObject().apply {
+            addProperty("primary", scheme.primary)
+            addProperty("onPrimary", scheme.onPrimary)
+            addProperty("primaryContainer", scheme.primaryContainer)
+            addProperty("onPrimaryContainer", scheme.onPrimaryContainer)
+            addProperty("inversePrimary", scheme.inversePrimary)
+            addProperty("secondary", scheme.secondary)
+            addProperty("onSecondary", scheme.onSecondary)
+            addProperty("secondaryContainer", scheme.secondaryContainer)
+            addProperty("onSecondaryContainer", scheme.onSecondaryContainer)
+            addProperty("tertiary", scheme.tertiary)
+            addProperty("onTertiary", scheme.onTertiary)
+            addProperty("tertiaryContainer", scheme.tertiaryContainer)
+            addProperty("onTertiaryContainer", scheme.onTertiaryContainer)
+            addProperty("background", scheme.background)
+            addProperty("onBackground", scheme.onBackground)
+            addProperty("surface", scheme.surface)
+            addProperty("onSurface", scheme.onSurface)
+            addProperty("surfaceVariant", scheme.surfaceVariant)
+            addProperty("onSurfaceVariant", scheme.onSurfaceVariant)
+            addProperty("surfaceTint", scheme.surfaceTint)
+            addProperty("surfaceDim", scheme.surfaceDim)
+            addProperty("surfaceBright", scheme.surfaceBright)
+            addProperty("surfaceContainerLowest", scheme.surfaceContainerLowest)
+            addProperty("surfaceContainerLow", scheme.surfaceContainerLow)
+            addProperty("surfaceContainer", scheme.surfaceContainer)
+            addProperty("surfaceContainerHigh", scheme.surfaceContainerHigh)
+            addProperty("surfaceContainerHighest", scheme.surfaceContainerHighest)
+            addProperty("inverseSurface", scheme.inverseSurface)
+            addProperty("inverseOnSurface", scheme.inverseOnSurface)
+            addProperty("error", scheme.error)
+            addProperty("onError", scheme.onError)
+            addProperty("errorContainer", scheme.errorContainer)
+            addProperty("onErrorContainer", scheme.onErrorContainer)
+            addProperty("outline", scheme.outline)
+            addProperty("outlineVariant", scheme.outlineVariant)
+            addProperty("scrim", scheme.scrim)
+            addProperty("primaryFixed", scheme.primaryFixed)
+            addProperty("primaryFixedDim", scheme.primaryFixedDim)
+            addProperty("onPrimaryFixed", scheme.onPrimaryFixed)
+            addProperty("onPrimaryFixedVariant", scheme.onPrimaryFixedVariant)
+            addProperty("secondaryFixed", scheme.secondaryFixed)
+            addProperty("secondaryFixedDim", scheme.secondaryFixedDim)
+            addProperty("onSecondaryFixed", scheme.onSecondaryFixed)
+            addProperty("onSecondaryFixedVariant", scheme.onSecondaryFixedVariant)
+            addProperty("tertiaryFixed", scheme.tertiaryFixed)
+            addProperty("tertiaryFixedDim", scheme.tertiaryFixedDim)
+            addProperty("onTertiaryFixed", scheme.onTertiaryFixed)
+            addProperty("onTertiaryFixedVariant", scheme.onTertiaryFixedVariant)
+        }
 
-    private fun schemeFromJson(value: JSONObject): ThemeColorScheme =
+    private fun schemeFromJson(value: JsonObject): ThemeColorScheme =
         ThemeColorScheme(
-            primary = value.optString("primary"),
-            onPrimary = value.optString("onPrimary"),
-            primaryContainer = value.optString("primaryContainer"),
-            onPrimaryContainer = value.optString("onPrimaryContainer"),
-            inversePrimary = value.optString("inversePrimary"),
-            secondary = value.optString("secondary"),
-            onSecondary = value.optString("onSecondary"),
-            secondaryContainer = value.optString("secondaryContainer"),
-            onSecondaryContainer = value.optString("onSecondaryContainer"),
-            tertiary = value.optString("tertiary"),
-            onTertiary = value.optString("onTertiary"),
-            tertiaryContainer = value.optString("tertiaryContainer"),
-            onTertiaryContainer = value.optString("onTertiaryContainer"),
-            background = value.optString("background"),
-            onBackground = value.optString("onBackground"),
-            surface = value.optString("surface"),
-            onSurface = value.optString("onSurface"),
-            surfaceVariant = value.optString("surfaceVariant"),
-            onSurfaceVariant = value.optString("onSurfaceVariant"),
-            surfaceTint = value.optString("surfaceTint"),
-            surfaceDim = value.optString("surfaceDim"),
-            surfaceBright = value.optString("surfaceBright"),
-            surfaceContainerLowest = value.optString("surfaceContainerLowest"),
-            surfaceContainerLow = value.optString("surfaceContainerLow"),
-            surfaceContainer = value.optString("surfaceContainer"),
-            surfaceContainerHigh = value.optString("surfaceContainerHigh"),
-            surfaceContainerHighest = value.optString("surfaceContainerHighest"),
-            inverseSurface = value.optString("inverseSurface"),
-            inverseOnSurface = value.optString("inverseOnSurface"),
-            error = value.optString("error"),
-            onError = value.optString("onError"),
-            errorContainer = value.optString("errorContainer"),
-            onErrorContainer = value.optString("onErrorContainer"),
-            outline = value.optString("outline"),
-            outlineVariant = value.optString("outlineVariant"),
-            scrim = value.optString("scrim"),
-            primaryFixed = value.optString("primaryFixed"),
-            primaryFixedDim = value.optString("primaryFixedDim"),
-            onPrimaryFixed = value.optString("onPrimaryFixed"),
-            onPrimaryFixedVariant = value.optString("onPrimaryFixedVariant"),
-            secondaryFixed = value.optString("secondaryFixed"),
-            secondaryFixedDim = value.optString("secondaryFixedDim"),
-            onSecondaryFixed = value.optString("onSecondaryFixed"),
-            onSecondaryFixedVariant = value.optString("onSecondaryFixedVariant"),
-            tertiaryFixed = value.optString("tertiaryFixed"),
-            tertiaryFixedDim = value.optString("tertiaryFixedDim"),
-            onTertiaryFixed = value.optString("onTertiaryFixed"),
-            onTertiaryFixedVariant = value.optString("onTertiaryFixedVariant"),
+            primary = value.stringOrEmpty("primary"),
+            onPrimary = value.stringOrEmpty("onPrimary"),
+            primaryContainer = value.stringOrEmpty("primaryContainer"),
+            onPrimaryContainer = value.stringOrEmpty("onPrimaryContainer"),
+            inversePrimary = value.stringOrEmpty("inversePrimary"),
+            secondary = value.stringOrEmpty("secondary"),
+            onSecondary = value.stringOrEmpty("onSecondary"),
+            secondaryContainer = value.stringOrEmpty("secondaryContainer"),
+            onSecondaryContainer = value.stringOrEmpty("onSecondaryContainer"),
+            tertiary = value.stringOrEmpty("tertiary"),
+            onTertiary = value.stringOrEmpty("onTertiary"),
+            tertiaryContainer = value.stringOrEmpty("tertiaryContainer"),
+            onTertiaryContainer = value.stringOrEmpty("onTertiaryContainer"),
+            background = value.stringOrEmpty("background"),
+            onBackground = value.stringOrEmpty("onBackground"),
+            surface = value.stringOrEmpty("surface"),
+            onSurface = value.stringOrEmpty("onSurface"),
+            surfaceVariant = value.stringOrEmpty("surfaceVariant"),
+            onSurfaceVariant = value.stringOrEmpty("onSurfaceVariant"),
+            surfaceTint = value.stringOrEmpty("surfaceTint"),
+            surfaceDim = value.stringOrEmpty("surfaceDim"),
+            surfaceBright = value.stringOrEmpty("surfaceBright"),
+            surfaceContainerLowest = value.stringOrEmpty("surfaceContainerLowest"),
+            surfaceContainerLow = value.stringOrEmpty("surfaceContainerLow"),
+            surfaceContainer = value.stringOrEmpty("surfaceContainer"),
+            surfaceContainerHigh = value.stringOrEmpty("surfaceContainerHigh"),
+            surfaceContainerHighest = value.stringOrEmpty("surfaceContainerHighest"),
+            inverseSurface = value.stringOrEmpty("inverseSurface"),
+            inverseOnSurface = value.stringOrEmpty("inverseOnSurface"),
+            error = value.stringOrEmpty("error"),
+            onError = value.stringOrEmpty("onError"),
+            errorContainer = value.stringOrEmpty("errorContainer"),
+            onErrorContainer = value.stringOrEmpty("onErrorContainer"),
+            outline = value.stringOrEmpty("outline"),
+            outlineVariant = value.stringOrEmpty("outlineVariant"),
+            scrim = value.stringOrEmpty("scrim"),
+            primaryFixed = value.stringOrEmpty("primaryFixed"),
+            primaryFixedDim = value.stringOrEmpty("primaryFixedDim"),
+            onPrimaryFixed = value.stringOrEmpty("onPrimaryFixed"),
+            onPrimaryFixedVariant = value.stringOrEmpty("onPrimaryFixedVariant"),
+            secondaryFixed = value.stringOrEmpty("secondaryFixed"),
+            secondaryFixedDim = value.stringOrEmpty("secondaryFixedDim"),
+            onSecondaryFixed = value.stringOrEmpty("onSecondaryFixed"),
+            onSecondaryFixedVariant = value.stringOrEmpty("onSecondaryFixedVariant"),
+            tertiaryFixed = value.stringOrEmpty("tertiaryFixed"),
+            tertiaryFixedDim = value.stringOrEmpty("tertiaryFixedDim"),
+            onTertiaryFixed = value.stringOrEmpty("onTertiaryFixed"),
+            onTertiaryFixedVariant = value.stringOrEmpty("onTertiaryFixedVariant"),
         )
 
     private fun isSchemeComplete(scheme: ThemeColorScheme): Boolean =
@@ -240,7 +248,7 @@ internal object ThemePaletteRecordJson {
 
     /**
      * 手写字段顺序，保证与 Rust serde 生成的紧凑 camelCase JSON 一致；
-     * `JSONObject` 不保证 key 顺序，不能用于指纹计算。
+     * Gson 的 JsonObject 不保证 key 顺序，不能用于指纹计算。
      */
     private fun canonicalSchemeJson(scheme: ThemeColorScheme): String =
         buildString {
@@ -302,8 +310,41 @@ internal object ThemePaletteRecordJson {
         first: Boolean = false,
     ) {
         if (!first) append(',')
-        append(JSONObject.quote(name))
+        append(quoteJson(name))
         append(':')
-        append(JSONObject.quote(value))
+        append(quoteJson(value))
     }
+
+    private fun JsonObject.stringOrEmpty(name: String): String =
+        get(name)?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+
+    private fun JsonObject.intOrZero(name: String): Int =
+        get(name)?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+
+    private fun JsonObject.longOrZero(name: String): Long =
+        get(name)?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+
+    private fun quoteJson(value: String): String =
+        buildString(value.length + 2) {
+            append('"')
+            for (character in value) {
+                when (character) {
+                    '"' -> append("\\\"")
+                    '\\' -> append("\\\\")
+                    '\b' -> append("\\b")
+                    '\u000C' -> append("\\f")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else ->
+                        if (character < ' ') {
+                            append("\\u")
+                            append(character.code.toString(16).padStart(4, '0'))
+                        } else {
+                            append(character)
+                        }
+                }
+            }
+            append('"')
+        }
 }

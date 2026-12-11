@@ -1072,13 +1072,15 @@ export const EDGE_HIT_TOLERANCE_VP = 10
  * 命中时才会走到这里。否则一条端点贴着节点的边会把节点的点击抢走。
  *
  * @param tolerance 画布坐标下的容差；不是 vp，调用方负责除以本层 scale。
+ * @param includeArrow 只有活动画布绘制箭头，嵌入预览只命中线身与标签。
  */
 export function hitTestEdge(
   edges: PlatformEdgeRender[],
   x: number,
   y: number,
   tolerance: number,
-  sceneScale: number
+  sceneScale: number,
+  includeArrow: boolean
 ): PlatformEdgeRender | null {
   const labelFactor: number = edgeLabelWorldFactor(sceneScale)
   if (labelFactor > 0) {
@@ -1095,8 +1097,10 @@ export function hitTestEdge(
   let best: PlatformEdgeRender | null = null
   let bestDistance: number = tolerance
   for (const edge of edges) {
-    const wings: PlatformPoint[] = edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / sceneScale)
-    const distance: number = Math.min(distanceToEdgePath(edge.points, x, y), distanceToEdgePath(wings, x, y))
+    const shaftDistance: number = distanceToEdgePath(edge.points, x, y)
+    const distance: number = includeArrow
+      ? Math.min(shaftDistance, distanceToEdgePath(edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / sceneScale), x, y))
+      : shaftDistance
     // 严格小于：完全同距离时保留先遍历到的那条，和上面写的注释一致。
     // 写成 <= 会让后面那条直接覆盖掉先遍历到的，实际效果和注释正好相反
     //（#816 复审第 8 条）。
@@ -1146,7 +1150,7 @@ export function resolveRecursiveHit(
       // 容差按本层 scale 换算，缩放得再小边也还是屏幕上那么粗的一根，好点。
       const edgeTolerance: number = current.scale > 0 ? EDGE_HIT_TOLERANCE_VP / current.scale : EDGE_HIT_TOLERANCE_VP
       const edge: PlatformEdgeRender | null = hitTestEdge(
-        current.edges, canvasPoint.x, canvasPoint.y, edgeTolerance, current.scale
+        current.edges, canvasPoint.x, canvasPoint.y, edgeTolerance, current.scale, embedPath.length === 0
       )
       if (edge !== null) {
         return {

@@ -9,7 +9,7 @@ import com.xiwei.sujian.feature.sync.data.model.SyncTrigger
 
 // ! # 设置页类型声明（从 SettingsRoute 拆分）
 //
-// #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/主题/全部作品，
+// #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/全部作品，
 // 不再区分作品级与应用级两套 UI 状态/Intent/SaveCommand。
 
 // #630 评论16：同步配置/凭据 Intent 用 transform 函数，每个 row 不需要抓住整份 config。
@@ -78,7 +78,7 @@ internal fun com.xiwei.sujian.feature.sync.data.SyncProfileReadResult.toSyncProf
 data class SettingsUiState(
     val settings: LocalSettings = LocalSettings(),
     val fontSize: Float = 16f,
-    // 同步（全量：设置/星图/主题/全部作品，单一一份）
+    // 同步（全量：设置/星图/全部作品，单一一份）
     val syncConfig: com.xiwei.sujian.feature.sync.data.model.SyncConfig =
         com.xiwei.sujian.feature.sync.data.model.SyncConfig(),
     val syncSecrets: com.xiwei.sujian.feature.sync.data.model.SyncSecrets =

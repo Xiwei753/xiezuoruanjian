@@ -2,6 +2,11 @@ name: Sujian Windows Qt x64 Build
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/windows/qt/**'
+      - '.github/workflows/windows_qt_build.yml'
   push:
     branches:
       - main
@@ -240,6 +245,8 @@ jobs:
           if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
             throw "Windows package archive missing: $archive"
           }
+          & $sevenZip t $archive
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip integrity test failed: exit code $LASTEXITCODE" }
           $packedBytes = (Get-Item -LiteralPath $archive).Length
           Write-Host ("Windows portable archive: {0:N1} MiB (was {1:N1} MiB)" -f ($packedBytes / 1MB), ($total / 1MB))
 

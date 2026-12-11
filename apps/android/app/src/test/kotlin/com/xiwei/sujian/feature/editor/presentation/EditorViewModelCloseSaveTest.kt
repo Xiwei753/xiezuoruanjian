@@ -19,6 +19,7 @@ import com.xiwei.sujian.feature.project.data.ChapterRepository
 import com.xiwei.sujian.feature.project.data.ProjectRepository
 import com.xiwei.sujian.feature.project.data.RecentEditsRepository
 import com.xiwei.sujian.feature.project.data.model.ChapterSaveReceipt
+import com.xiwei.sujian.feature.project.data.model.ChapterVersion
 import com.xiwei.sujian.feature.settings.data.SettingsRepository
 import com.xiwei.sujian.feature.stats.data.WritingStatsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -105,11 +106,19 @@ class EditorViewModelCloseSaveTest {
             volumeId: String,
             chapterId: String,
             content: String,
+            expectedVersion: ChapterVersion?,
         ): BridgeResult<ChapterSaveReceipt> {
             calls++
             savedContent = content
             return nextResult
         }
+
+        override suspend fun clearChapterContent(
+            projectId: String,
+            volumeId: String,
+            chapterId: String,
+            expectedVersion: ChapterVersion?,
+        ): BridgeResult<ChapterSaveReceipt> = nextResult
     }
 
     /** 可控 snapshot 注入 fake — querySnapshotForSession 由测试安装。 */

@@ -16,6 +16,8 @@ class EditResultTest {
                 newRevision = 1,
                 replaceByteStart = 2,
                 replaceByteEndExclusive = 2,
+                insertedByteStart = 2,
+                insertedByteEndExclusive = 3,
                 insertedText = "c",
                 resultingSelectionStart = 3,
                 resultingSelectionEnd = 3,
@@ -37,7 +39,17 @@ class EditResultTest {
                 newRevision = 1,
                 displayPatches =
                     listOf(
-                        DisplayPatch(0, 1, 2, 2, "c", 3, 3),
+                        DisplayPatch(
+                            baseRevision = 0,
+                            newRevision = 1,
+                            replaceByteStart = 2,
+                            replaceByteEndExclusive = 2,
+                            insertedByteStart = 2,
+                            insertedByteEndExclusive = 3,
+                            insertedText = "c",
+                            resultingSelectionStart = 3,
+                            resultingSelectionEnd = 3,
+                        ),
                     ),
                 oldSelectionAnchor = 2,
                 oldSelectionHead = 2,
@@ -91,6 +103,9 @@ class EditorContentDeltaConsumptionTest {
                         insertedNonWhitespaceChars = 1u,
                         deletedNonWhitespaceChars = 2u,
                     ),
+                changes = emptyList(),
+                beforeTextSha256 = "",
+                afterTextSha256 = "",
                 composition = null,
             )
         val result = EditResult.fromDto(dto)

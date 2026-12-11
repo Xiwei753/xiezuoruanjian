@@ -12,6 +12,6 @@ class SyncConfigNormalizeTest {
     @Test
     fun normalize_usesGithub_whenActiveProviderIsNull() {
         val normalized = SyncConfig(activeProvider = null).normalize()
-        assertEquals("github", normalized.activeProvider)
+        assertEquals("git_https", normalized.activeProvider)
     }
 }

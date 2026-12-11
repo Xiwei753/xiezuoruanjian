@@ -15,7 +15,6 @@ import {
   StarMapGraph, StarMapEmbed, StarMapPoint, StarMapPathSegment
 } from '../../../corebridge/dto/StarMapDtos'
 import { ThemeConfig } from '../../../ui/theme/HarmonyThemeAdapter'
-import { PlatformMotionConfig } from '../platform/StarMapMotion'
 import { StarMapGestureStateTracker } from '../platform/StarMapGestureState'
 import { StarMapSceneRegistry } from '../platform/StarMapViewport'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
@@ -80,24 +79,14 @@ export struct StarMapEmbedScene {
     },
     fontSize: 14, fontFamily: 'HarmonyOS Sans', lineHeight: 1.5
   }
-  @Prop motionConfig: PlatformMotionConfig = {
-    enabled: true, reduceMotion: false,
-    idleWobbleEnabled: true, idleAmplitudeVp: 2.0,
-    idlePeriodMs: 4200, dragLiftScale: 1.04
-  }
-  @Prop motionProgress: number = 0
 
-  @Prop cameraScale: number = 1
-  @Prop cameraOffsetX: number = 0
-  @Prop cameraOffsetY: number = 0
   @Prop inheritedScale: number = 1
 
   bridge: IWriterCoreBridge | null = null
   gestureTracker: StarMapGestureStateTracker = new StarMapGestureStateTracker()
   @State selectionState: StarMapSelectionState = new StarMapSelectionState()
   sceneRegistry: StarMapSceneRegistry | null = null
-  onCameraChanged: (scale: number, offsetX: number, offsetY: number) => void =
-    (_scale: number, _offsetX: number, _offsetY: number) => {}
+  readRootCameraOffset: () => StarMapPoint = (): StarMapPoint => ({ x: 0, y: 0 })
   onCameraPanTo: (offsetX: number, offsetY: number) => void =
     (_offsetX: number, _offsetY: number) => {}
   onEnterEmbed: (path: StarMapPathSegment[]) => void = (_path: StarMapPathSegment[]) => {}
@@ -234,10 +223,7 @@ export struct StarMapEmbedScene {
         starmapId: this.finalStarmapId,
         graph: $childGraph,
         embedTargetTitles: this.embedTargetTitles,
-        cameraScale: this.cameraScale,
-        cameraOffsetX: this.cameraOffsetX,
-        cameraOffsetY: this.cameraOffsetY,
-        onCameraChanged: this.onCameraChanged,
+        readRootCameraOffset: this.readRootCameraOffset,
         onCameraPanTo: this.onCameraPanTo,
         inheritedScale: this.inheritedScale,
         sceneDepth: this.sceneDepth + 1,
@@ -246,8 +232,6 @@ export struct StarMapEmbedScene {
         onEnterEmbed: this.onEnterEmbed,
         bridge: this.bridge,
         themeConfig: this.themeConfig,
-        motionConfig: this.motionConfig,
-        motionProgress: this.motionProgress,
         gestureTracker: this.gestureTracker,
         selectionState: this.selectionState,
         sceneRegistry: this.sceneRegistry,

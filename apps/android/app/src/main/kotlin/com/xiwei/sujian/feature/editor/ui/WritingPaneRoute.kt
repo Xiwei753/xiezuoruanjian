@@ -636,7 +636,14 @@ private fun openResolvedAnnotationTarget(
         AnnotationLinkResolutionStateDto.EXISTS -> {
             val ref = target.target.ref
             if (ref == null) {
-                onError("Link target is unavailable")
+                // Issue #1060：链接目标也可能是画布导航路径；Android 暂不消费嵌套路径。
+                onError(
+                    if (target.target.canvasRoute != null) {
+                        "画布导航链接暂不支持在 Android 打开"
+                    } else {
+                        "Link target is unavailable"
+                    },
+                )
             } else if (ref.kind == AnnotationObjectKind.NamedEntry) {
                 coordinator.openObject(ref, target.target.label)
             } else if (!onAnnotationTargetOpen(ref, target.target.label)) {

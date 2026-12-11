@@ -178,6 +178,10 @@ fn prepare_shared_sources() {
             "src/shared/agent_runtime/windows_sandbox.rs",
         ),
         (
+            "src/windows_overrides/agent_runtime/windows_sandbox/windows_sandbox_tests.rs",
+            "src/shared/agent_runtime/windows_sandbox/windows_sandbox_tests.rs",
+        ),
+        (
             "src/windows_overrides/backend/desktop_integration.rs",
             "src/shared/backend/desktop_integration.rs",
         ),

@@ -452,7 +452,7 @@ private fun DrawScope.drawAnnotationBackgrounds(
         if (range.start >= range.end || range.start < 0 || range.end > textLength) return@forEach
         runCatching { layout.pathForRawRange(range) }.getOrNull()?.let { path ->
             withTransform({ translate(top = -scrollY.toFloat()) }) {
-                drawPath(fillColor.copy(alpha = 0.18f), path)
+                drawPath(path = path, color = fillColor.copy(alpha = 0.18f))
             }
         }
     }

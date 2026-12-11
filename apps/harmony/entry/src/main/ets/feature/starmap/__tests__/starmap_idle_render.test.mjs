@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+function component(name) {
+  return readFileSync(new URL(`../ui/${name}.ets`, import.meta.url), 'utf8')
+}
+
+test('idle star map does not push frame-clock state down the nested scene tree', () => {
+  const screen = component('StarMapScreen')
+  assert.doesNotMatch(screen, /iterations\s*:\s*-1/)
+  for (const componentName of ['StarMapScreen', 'StarMapEmbedScene', 'StarMapScene']) {
+    assert.doesNotMatch(component(componentName), /motionProgress|moveEdgeWithWobble/)
+  }
+})
+
+test('normal drawing and hit geometry share the routed edges, with a separate connection preview', () => {
+  const scene = component('StarMapScene')
+  assert.match(scene, /sceneHandle\.sync\(\s*this\.nodeRects, this\.getEmbedInstanceIds\(\), this\.localEdgeRenders,/)
+  assert.match(scene, /this\.routedPreviewRenders === null \?\s*this\.localEdgeRenders : this\.routedPreviewRenders/)
+  assert.match(scene, /\bDRAG_LIFT_SCALE: number = 1\.04/)
+})
+
+test('embedded connection preview draws the same shaft and dash, but no arrowhead', () => {
+  const body = component('StarMapScene').split('  drawEdges() {')[1]
+    .split('  private edgePointInBox')[0].trimEnd().slice(0, -1)
+    .replace(/(const\s+\w+): [\w\[\]]+(?=\s*=)/g, '$1')
+  const arrow = [{ x: 3, y: 2 }, { x: 5, y: 0 }, { x: 3, y: -2 }]
+  const drawEdges = new Function('edgeLabelWorldFactor', 'edgeArrowPoints', 'EDGE_ARROW_SIZE',
+    'EDGE_LABEL_FONT_SIZE', body)
+  const points = [{ x: 0, y: 0 }, { x: 5, y: 0 }]
+  function draw(isActive) {
+    const strokes = []
+    const dashes = []
+    const calls = []
+    const scene = {
+      canvasActive: true, canvasReady: true, graph: {},
+      canvasCtx: { clearRect() {}, setLineDash(pattern) { dashes.push(pattern) } },
+      viewportScaleValue: () => 1, boxUnitVp: () => 1, boxScale: () => 1,
+      selectionState: { isSelected: () => false },
+      themeConfig: { colors: { outline: '#000' } },
+      routedPreviewId: '', routedPreviewRenders: null,
+      localEdgeRenders: [{ edgeId: 'e', kind: 'DependsOn', points, label: null }],
+      strokeEdgePath(_, path) { strokes.push(path) }, isCameraScene: () => isActive
+    }
+    drawEdges.call(scene, () => 1, (path) => { calls.push(path); return arrow }, 8, 12)
+    return { strokes, dashes, calls }
+  }
+  assert.deepEqual(draw(false), { strokes: [points], dashes: [[6, 4], []], calls: [] })
+  assert.deepEqual(draw(true), { strokes: [points, arrow], dashes: [[6, 4], []], calls: [points] })
+})
+
+test('edge hit testing skips the arrowhead in an embedded preview', () => {
+  const source = readFileSync(new URL('../platform/StarMapGeometry.ets', import.meta.url), 'utf8')
+  const body = source.split('export function hitTestEdge(')[1]
+    .split('): PlatformEdgeRender | null {')[1]
+    .split('\n}\n\nfunction distanceToEdgePath')[0]
+    .replace(/((?:const|let)\s+\w+): [\w\[\] |]+(?= =)/g, '$1')
+  const hit = new Function('edges', 'x', 'y', 'tolerance', 'sceneScale', 'includeArrow',
+    'edgeLabelWorldFactor', 'edgeArrowPoints', 'distanceToEdgePath', 'EDGE_ARROW_SIZE', body)
+  const call = (includeArrow, shaftDistance) => {
+    const points = []
+    const arrow = []
+    const edge = { points, label: null }
+    const result = hit([edge], 0, 0, 4, 1, includeArrow, () => 1, () => arrow,
+      (path) => path === arrow ? 0 : shaftDistance, 8)
+    return result === edge
+  }
+  assert.equal(call(false, 1), true)
+  assert.equal(call(false, 6), false)
+  assert.equal(call(true, 6), true)
+  assert.match(source, /current\.edges, canvasPoint\.x, canvasPoint\.y, edgeTolerance, current\.scale, embedPath\.length === 0/)
+})

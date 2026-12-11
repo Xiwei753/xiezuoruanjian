@@ -192,6 +192,40 @@ jobs:
           fi
           echo "UniFFI bindings verified successfully."
 
+      - name: Cache Robolectric Android runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-all-4.14.1-java17-v1
+
+      - name: Prefetch Robolectric Android runtime
+        run: |
+          set -euo pipefail
+          fetch_android_all() {
+            local version="$1"
+            local dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/${version}"
+            local jar="${dir}/android-all-instrumented-${version}.jar"
+            if [ -s "${jar}" ]; then
+              return
+            fi
+            mkdir -p "${dir}"
+            for attempt in 1 2 3 4 5; do
+              if curl --fail --location --silent --show-error \
+                --retry 5 --retry-delay 10 --retry-all-errors \
+                --output "${jar}.tmp" \
+                "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/${version}/android-all-instrumented-${version}.jar"; then
+                mv "${jar}.tmp" "${jar}"
+                return
+              fi
+              sleep $((attempt * 10))
+            done
+            echo "::error::Failed to prefetch Robolectric runtime ${version}" >&2
+            exit 1
+          }
+          # 与测试 @Config 的 SDK 33/34 对应；升级 Robolectric 时同步更新。
+          fetch_android_all 14-robolectric-10818077-i7
+          fetch_android_all 13-robolectric-9030017-i7
+
       - name: Android 通用单元测试（Android 平台错误）
         working-directory: apps/android
         run: ./gradlew testNoAiDebugUnitTest -x buildNoAiDebugWriterNative -x generateNoAiDebugWriterUniffi
@@ -231,6 +265,40 @@ jobs:
             exit 1
           fi
           echo "AI UniFFI bindings verified successfully."
+
+      - name: Cache Robolectric Android runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-all-4.14.1-java17-v1
+
+      - name: Prefetch Robolectric Android runtime
+        run: |
+          set -euo pipefail
+          fetch_android_all() {
+            local version="$1"
+            local dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/${version}"
+            local jar="${dir}/android-all-instrumented-${version}.jar"
+            if [ -s "${jar}" ]; then
+              return
+            fi
+            mkdir -p "${dir}"
+            for attempt in 1 2 3 4 5; do
+              if curl --fail --location --silent --show-error \
+                --retry 5 --retry-delay 10 --retry-all-errors \
+                --output "${jar}.tmp" \
+                "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/${version}/android-all-instrumented-${version}.jar"; then
+                mv "${jar}.tmp" "${jar}"
+                return
+              fi
+              sleep $((attempt * 10))
+            done
+            echo "::error::Failed to prefetch Robolectric runtime ${version}" >&2
+            exit 1
+          }
+          # 与测试 @Config 的 SDK 33/34 对应；升级 Robolectric 时同步更新。
+          fetch_android_all 14-robolectric-10818077-i7
+          fetch_android_all 13-robolectric-9030017-i7
 
       - name: Android AI 专项测试（AI 专项错误）
         working-directory: apps/android

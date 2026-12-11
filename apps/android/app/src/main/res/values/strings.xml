@@ -53,7 +53,7 @@
     <string name="pref_category_sync_credentials">凭据与仓库</string>
     <string name="pref_category_sync_interval">同步间隔</string>
     <string name="pref_category_sync_actions">同步操作</string>
-    <string name="sync_github_api_hint">同步设置、星图、主题与全部作品。支持标准 Git HTTPS（GitLab、Gitee、Gitea、Forgejo、Bitbucket 与自建服务器）；GitHub 无法通过 Git 连接时自动改用 GitHub API。</string>
+    <string name="sync_github_api_hint">同步设置、星图与全部作品。支持标准 Git HTTPS（GitLab、Gitee、Gitea、Forgejo、Bitbucket 与自建服务器）；GitHub 无法通过 Git 连接时自动改用 GitHub API。</string>
     <string name="pref_category_app_sync">应用数据同步</string>
     <string name="pref_category_ai">AI</string>
 

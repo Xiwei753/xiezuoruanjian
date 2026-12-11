@@ -825,7 +825,7 @@ mod tests {
     }
 
     ///   应用级白名单/黑名单正确过滤路径。
-    /// 应用级同步根 = app_data_root，白名单 settings.sync.json/starmaps/themes，
+    /// 应用级同步根 = app_data_root，白名单 settings.sync.json/starmaps，
     /// 黑名单 作品目录/日志/导出/备份/settings.local.json/sync secrets/device/缓存统计。
     #[test]
     fn test_app_level_whitelist_blacklist() {

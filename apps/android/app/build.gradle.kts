@@ -526,6 +526,8 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            // 完整 Robolectric/Compose 套件沿用默认 512m 会在中途耗尽测试进程内存。
+            all { it.maxHeapSize = "1g" }
         }
     }
 }
