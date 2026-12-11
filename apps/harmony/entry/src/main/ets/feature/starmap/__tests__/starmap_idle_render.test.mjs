@@ -96,3 +96,41 @@ test('node and embed visuals meet the canvas edge endpoint after pan and zoom', 
     }
   }
 })
+
+test('zoom enters the centered direct child even when an offscreen sibling comes first', () => {
+  const source = component('StarMapScreen')
+  const body = source.split('  private maybeTraverseByZoom(previousScale: number, nextScale: number): void {')[1]
+    .split('\n  }')[0]
+    .replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
+  const traverse = new Function('previousScale', 'nextScale', 'FOCUS_ENTER_COVERAGE',
+    'FOCUS_CENTER_ENTER_RATIO', 'canvasToScreen', body)
+  const parent = [{ type: 'enterEmbed', instanceId: 'parent', nodeId: null }]
+  const input = {
+    activePath: parent, canvasWidth: 400, canvasHeight: 600, isLoading: false,
+    sceneRegistry: { find(path) {
+      assert.deepEqual(path, parent)
+      return {
+        scale: 2, offsetX: -40, offsetY: 30,
+        embedInstanceIds: new Set(['offscreen', 'near', 'focused']),
+        rects: [
+          { nodeId: 'offscreen', x: -400, y: 35, width: 200, height: 200 },
+          { nodeId: 'near', x: -5, y: 35, width: 200, height: 200 },
+          { nodeId: 'focused', x: 20, y: 35, width: 200, height: 200 }
+        ]
+      }
+    } }, enterEmbedRoute(path) { this.entered = path }
+  }
+  const project = (x, y, s, ox, oy) => ({ x: x * s + ox, y: y * s + oy })
+  traverse.call(input, 1.5, 2, 0.7, 0.30, project)
+  assert.deepEqual(input.entered, [...parent, { type: 'enterEmbed', instanceId: 'focused', nodeId: null }])
+})
+
+test('ancestor zoom updates preview hit geometry without repainting child canvas', () => {
+  const source = component('StarMapScene')
+  assert.match(source, /@Watch\('onInheritedScaleChange'\) inheritedScale/)
+  const callback = source.split('  onInheritedScaleChange(): void {')[1].split('\n  }')[0]
+  let updated = 0
+  new Function(callback).call({ syncSceneHandle() { updated += 1 } })
+  assert.equal(updated, 1)
+  assert.match(source, /EDGE_LABEL_FONT_SIZE \* labelFactor \* this\.boxScale\(\)\}vp sans-serif/)
+})

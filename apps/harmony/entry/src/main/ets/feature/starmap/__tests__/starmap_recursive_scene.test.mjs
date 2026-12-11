@@ -3345,7 +3345,7 @@ console.log('38. #1009：无固定缩放阈值，无 LOD/预览/外壳档位，�
   assert(screenSource.includes('ancestorStarmapIds: this.activeStarmapIds'),
     '页面把完整 starmap 链交给投影层；重复 starmapId 是合法路径')
   assert(screenSource.includes('maybeTraverseByZoom') &&
-    screenSource.includes('probe.segments') &&
+    screenSource.includes('this.sceneRegistry.find(this.activePath)') &&
     screenSource.includes('FOCUS_ENTER_COVERAGE') &&
     screenSource.includes('routeEntryContexts'),
   '缩放穿越按真实入口 projection + 完整实例 route 进入/退出')
