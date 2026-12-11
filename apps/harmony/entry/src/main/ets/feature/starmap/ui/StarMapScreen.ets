@@ -1162,8 +1162,10 @@ export struct StarMapScreen {
       return
     }
     // ArkUI 的 scale 是从双指落下累计；换层后从跨越阈值时的比例接着算。
-    this.pinchBaseRatio = this.routePinchRatio
-    if (this.pinchRatio !== this.pinchBaseRatio) this.applyCanvasPinch()
+    // 读图期间积累的长段手势不可在同一帧倾倒到新图；已交接后的移动仍按原比例。
+    const carry: number = Math.min(1.15, Math.max(0.87, this.pinchRatio / this.routePinchRatio))
+    this.pinchBaseRatio = this.pinchRatio / carry
+    if (carry !== 1) this.applyCanvasPinch()
   }
 
   private endCanvasPinch(): void {

@@ -124,6 +124,15 @@ export type NodeTextHeightMeasure = (
   fontWeight: number
 ) => number
 
+// 卡片只显示几行，别把整篇正文交给排版器。编辑器仍使用原文。
+export function nodeCardPreviewText(text: string): string {
+  const limit: number = 480
+  if (text.length <= limit) return text
+  const code: number = text.charCodeAt(limit - 1)
+  const end: number = code >= 0xD800 && code <= 0xDBFF ? limit - 1 : limit
+  return text.slice(0, end) + '…'
+}
+
 /**
  * 按标题 + 正文内容计算普通节点卡片度量（#984）。
  *
@@ -146,7 +155,7 @@ export function measureStarMapNodeCardByContent(
   let titleHeight: number = NODE_CARD_TITLE_LINE_HEIGHT
   if (title.length > 0 && measureTextHeight !== undefined) {
     titleHeight = Math.max(0, measureTextHeight(
-      title,
+      nodeCardPreviewText(title),
       NODE_CARD_TITLE_FONT_SIZE,
       NODE_CARD_TITLE_LINE_HEIGHT,
       titleMaxWidth,
@@ -169,7 +178,7 @@ export function measureStarMapNodeCardByContent(
   if (body.length > 0) {
     if (measureTextHeight !== undefined) {
       bodyHeight = Math.max(0, measureTextHeight(
-        body,
+        nodeCardPreviewText(body),
         NODE_CARD_BODY_FONT_SIZE,
         NODE_CARD_BODY_LINE_HEIGHT,
         bodyMaxWidth,

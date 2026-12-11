@@ -96,7 +96,7 @@ import {
   RecursiveSceneContext, RecursiveSceneSource, RecursiveHit,
   deriveNodeRectFromLayoutNode,
   buildEdgeRenders, routingAnchor, routingEdge, routingEndpointId,
-  edgeArrowPoints, edgeLabelWorldFactor, EDGE_LABEL_FONT_SIZE, EDGE_ARROW_SIZE, EDGE_ARROW_MIN_SCALE,
+  edgeArrowPoints, edgeLabelWorldFactor, EDGE_LABEL_FONT_SIZE, EDGE_ARROW_SIZE, buildPreviewEdgeRenders,
   screenToCanvas, canvasToScreen, buildCircleResponseBands,
   buildRecursiveSceneContext, resolveRecursiveHit, convertPointToRoot,
   buildTargetPathForHost, describeScenePath, describeTargetPath,
@@ -110,7 +110,7 @@ import {
   DEFAULT_EMBED_DIAMETER,
   DEFAULT_NODE_RADIUS, measureStarMapNodeCard, measureStarMapNodeCardByContent,
   StarMapNodeCardMetrics, NodeTextHeightMeasure,
-  NODE_CARD_PADDING, NODE_CARD_TITLE_FONT_SIZE, NODE_CARD_TITLE_LINE_HEIGHT,
+  nodeCardPreviewText, NODE_CARD_PADDING, NODE_CARD_TITLE_FONT_SIZE, NODE_CARD_TITLE_LINE_HEIGHT,
   NODE_CARD_TITLE_MAX_LINES, NODE_CARD_BODY_FONT_SIZE, NODE_CARD_BODY_LINE_HEIGHT,
   NODE_CARD_BODY_PREVIEW_MAX_LINES, NODE_CARD_TITLE_BODY_GAP,
   NODE_CARD_ACCENT_SIZE, NODE_CARD_ACCENT_GAP
@@ -345,7 +345,7 @@ export struct StarMapScene {
   /** 当前活动画布的完整入口路径（根画布为空数组） */
   @Prop @Watch('onRouteIdentityChange') scenePath: StarMapPathSegment[] = []
   /** 当前活动画布对应的星图 ID */
-  @Prop @Watch('onRouteIdentityChange') starmapId: string = ''
+  @Prop starmapId: string = ''
   /**
    * 当前 Scene 的深度。活动画布模型下始终由页面传 0；
    * 保留该字段给独立复用的测试 / 预览调用点，不再参与循环递归展开。
@@ -594,9 +594,11 @@ export struct StarMapScene {
     this.registerSceneHandle()
     this.maybeFitView()
     this.notifySceneGeometryReady()
-    this.starMapWritingHeartbeat = setInterval(() => {
-      this.starMapWritingSession.heartbeat()
-    }, 30000)
+    if (this.isCameraScene()) {
+      this.starMapWritingHeartbeat = setInterval(() => {
+        this.starMapWritingSession.heartbeat()
+      }, 30000)
+    }
   }
 
   aboutToDisappear() {
@@ -1292,6 +1294,13 @@ private refitAfterContentAdded(): void {
   // ─── @Watch 处理 ───
 
   onTransformChange() {
+    if (this.isCameraScene()) {
+      const scale: number = this.boxScale()
+      const title: boolean = scale >= 0.32
+      const body: boolean = scale >= 0.55
+      if (this.showCardTitle !== title) this.showCardTitle = title
+      if (this.showCardBody !== body) this.showCardBody = body
+    }
     // 相机变了（#818）：递归命中和坐标换算读的是注册表里的快照，
     // 不同步的话缩放之后命中判定就一直用的是旧视口（#816 复审第 2 条）。
     this.syncSceneHandle()
@@ -1338,7 +1347,8 @@ private refitAfterContentAdded(): void {
       this.routingInput = { anchors: [], edges: [] }
       return
     }
-    this.platformLayoutNodes = buildFreeformLayout(this.graph.nodes, this.nodeTextHeightMeasure())
+    this.platformLayoutNodes = buildFreeformLayout(this.graph.nodes,
+      this.isCameraScene() ? this.nodeTextHeightMeasure() : undefined)
     this.embedLayoutNodes = buildEmbedLayoutNodes(this.graph.embeds)
     this.recomputeGeometry()
   }
@@ -1357,6 +1367,13 @@ private refitAfterContentAdded(): void {
     const nodeRects: PlatformNodeRect[] = this.platformLayoutNodes.map((ln: PlatformLayoutNode) => deriveNodeRectFromLayoutNode(ln))
     const embedRects: PlatformNodeRect[] = this.embedLayoutNodes.map((ln: PlatformLayoutNode) => deriveNodeRectFromLayoutNode(ln))
     this.nodeRects = nodeRects.concat(embedRects)
+    if (!this.isCameraScene()) {
+      this.routingInput = { anchors: [], edges: [] }
+      this.localEdgeRenders = buildPreviewEdgeRenders(this.nodeRects, this.graph.edges, this.starmapId)
+      this.buildSceneHandle()
+      this.drawEdges()
+      return
+    }
     const anchors: StarMapEdgeRoutingAnchor[] = nodeRects.map((rect: PlatformNodeRect) => routingAnchor(rect, false))
     for (const rect of embedRects) anchors.push(routingAnchor(rect, true))
     const edges: StarMapEdgeRoutingEdge[] = []
@@ -2002,7 +2019,7 @@ private refitAfterContentAdded(): void {
    */
   private nodePreviewBody(node: StarMapNode): string {
     if (node.content.type === 'inline' || node.content.type === 'empty') {
-      return node.content.body ?? ''
+      return nodeCardPreviewText(node.content.body ?? '')
     }
     return ''
   }
@@ -2504,7 +2521,6 @@ private refitAfterContentAdded(): void {
     ctx.clearRect(0, 0, ctx.width, ctx.height)
     const active: boolean = this.isCameraScene()
     const scale: number = this.viewportScaleValue()
-    const showArrows: boolean = active && scale >= EDGE_ARROW_MIN_SCALE
     const labelFactor: number = active ? edgeLabelWorldFactor(scale) : 0
     if (labelFactor > 0) {
       ctx.font = `${EDGE_LABEL_FONT_SIZE * labelFactor * this.boxScale()}vp sans-serif`
@@ -2526,8 +2542,8 @@ private refitAfterContentAdded(): void {
       }
       this.strokeEdgePath(ctx, edge.points)
       ctx.setLineDash([])
-      if (showArrows) {
-        this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / scale))
+      if (active) {
+        this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE))
       }
 
       if (edge.label !== null && edge.label.length > 0 && labelFactor > 0) {
@@ -2604,6 +2620,9 @@ private refitAfterContentAdded(): void {
    * 双击卡片或节点菜单"编辑节点"进入窗口层级编辑器。
    * 所有 `gestureTracker.begin*` 调用传入 this.scenePath 作为 ownerScenePath。
    */
+  @State showCardTitle: boolean = true
+  @State showCardBody: boolean = true
+
   @Builder
   StarMapNodeItem(node: StarMapNode) {
     Column() {
@@ -2613,20 +2632,22 @@ private refitAfterContentAdded(): void {
           // 小点缀与标题首行视觉居中，不参与正文卡片主体
           .margin({ top: (NODE_CARD_TITLE_LINE_HEIGHT - NODE_CARD_ACCENT_SIZE) / 2 })
 
-        Text(node.title)
-          .fontSize(NODE_CARD_TITLE_FONT_SIZE)
-          .lineHeight(NODE_CARD_TITLE_LINE_HEIGHT)
-          .fontWeight(this.isNodeSelected(node.id) ? FontWeight.Bold : FontWeight.Medium)
-          .fontColor(this.themeConfig.colors.onSurface)
-          .maxLines(NODE_CARD_TITLE_MAX_LINES)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-          .margin({ left: NODE_CARD_ACCENT_GAP })
+        if (this.showCardTitle) {
+          Text(nodeCardPreviewText(node.title))
+            .fontSize(NODE_CARD_TITLE_FONT_SIZE)
+            .lineHeight(NODE_CARD_TITLE_LINE_HEIGHT)
+            .fontWeight(this.isNodeSelected(node.id) ? FontWeight.Bold : FontWeight.Medium)
+            .fontColor(this.themeConfig.colors.onSurface)
+            .maxLines(NODE_CARD_TITLE_MAX_LINES)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+            .margin({ left: NODE_CARD_ACCENT_GAP })
+        }
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
 
-      if (this.nodePreviewBody(node).length > 0) {
+      if (this.showCardBody && this.nodePreviewBody(node).length > 0) {
         // 正文预览：保留 \n 与连续空行，超出预览行数用省略号；完整正文仍在 Core。
         Text(this.nodePreviewBody(node))
           .fontSize(NODE_CARD_BODY_FONT_SIZE)

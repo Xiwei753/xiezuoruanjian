@@ -562,6 +562,28 @@ export function buildEdgeRenders(
   return result
 }
 
+// 圆内的缩略图没有文字和卡片：点之间只需连线，不运行活动图的避障与标签布局。
+export function buildPreviewEdgeRenders(
+  rects: PlatformNodeRect[], edges: StarMapEdge[], starmapId: string
+): PlatformEdgeRender[] {
+  const centers: Map<string, PlatformPoint> = new Map<string, PlatformPoint>()
+  for (const rect of rects) {
+    centers.set(rect.nodeId, { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+  }
+  const renders: PlatformEdgeRender[] = []
+  for (const edge of edges) {
+    const endpoints: StarMapEdgeRoutingEdge | null = routingEdge(edge, starmapId, { x: 0, y: 0 })
+    if (endpoints === null) continue
+    const from: PlatformPoint | undefined = centers.get(endpoints.from)
+    const to: PlatformPoint | undefined = centers.get(endpoints.to)
+    if (from === undefined || to === undefined) continue
+    renders.push({ edgeId: edge.id, fromId: endpoints.from, toId: endpoints.to, kind: edge.kind,
+      points: [from, to], label: null, labelWidth: 0, labelHeight: 0,
+      labelPoint: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 } })
+  }
+  return renders
+}
+
 /** 使用末端真实切线；绘制和命中共用。 */
 export function edgeArrowPoints(points: PlatformPoint[], size: number): PlatformPoint[] {
   const tip: PlatformPoint = points[points.length - 1]
@@ -587,9 +609,8 @@ export function edgeArrowPoints(points: PlatformPoint[], size: number): Platform
 /** 缩小时标签等比收缩，并在不可读时隐藏；几何与关系身份不变。 */
 export const EDGE_LABEL_FONT_SIZE: number = 14
 export const EDGE_LABEL_MIN_SCALE: number = 0.65
-export const EDGE_ARROW_SIZE: number = 10
-// 缩成总览时不要让屏幕固定大小的箭头盖过整个节点。
-export const EDGE_ARROW_MIN_SCALE: number = 0.1
+// 世界坐标长度，与线段使用相同的画布缩放。
+export const EDGE_ARROW_SIZE: number = 7
 
 
 export function edgeLabelWorldFactor(sceneScale: number): number {
@@ -1105,8 +1126,8 @@ export function hitTestEdge(
   let bestDistance: number = tolerance
   for (const edge of edges) {
     const shaftDistance: number = distanceToEdgePath(edge.points, x, y)
-    const distance: number = includeArrow && sceneScale >= EDGE_ARROW_MIN_SCALE
-      ? Math.min(shaftDistance, distanceToEdgePath(edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / sceneScale), x, y))
+    const distance: number = includeArrow
+      ? Math.min(shaftDistance, distanceToEdgePath(edgeArrowPoints(edge.points, EDGE_ARROW_SIZE), x, y))
       : shaftDistance
     // 严格小于：完全同距离时保留先遍历到的那条，和上面写的注释一致。
     // 写成 <= 会让后面那条直接覆盖掉先遍历到的，实际效果和注释正好相反
