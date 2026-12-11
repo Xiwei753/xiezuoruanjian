@@ -49,8 +49,6 @@ const EDITOR_EXPECTED_TEXT_ALIGN_LABEL = 'Start'
 // compressLeadingPunctuation 自 API 23 起可用，punctuationOverflow 自 API 26 起可用。
 const EDITOR_COMPRESS_LEADING_PUNCTUATION_MIN_API = 23
 const EDITOR_PUNCTUATION_OVERFLOW_MIN_API = 26
-// Issue #1056：光标一次跨越超过该距离（vp）视为远距离跳转，直接定位而不做跨屏插值。
-const EDITOR_SMOOTH_CARET_JUMP_DISTANCE_VP = 120
 // getCaretRect 自 API 18 起支持；低版本设备不启用自绘光标，保持原生 caretColor。
 const EDITOR_SMOOTH_CARET_MIN_API = 18
 // 滚动期逐帧追踪：几何连续稳定这么多帧视为惯性滚动结束。
@@ -1309,7 +1307,7 @@ export struct SujianEditor {
       this.hideSmoothCaret()
       return
     }
-    this.applyCaretGeometrySample(this.readCaretGeometrySample(), forceJump)
+    this.applyCaretGeometrySample(this.readCaretGeometrySample(), forceJump || this.scrollCaretTracking)
   }
 
   private applyCaretGeometrySample(sample: CaretGeometrySample, forceJump: boolean): void {
@@ -1318,10 +1316,8 @@ export struct SujianEditor {
       return
     }
     const previous: SmoothCaretVisual = this.caretVisual
-    const distanceJump: boolean = previous.visible &&
-      (Math.abs(sample.x - previous.x) > EDITOR_SMOOTH_CARET_JUMP_DISTANCE_VP ||
-        Math.abs(sample.y - previous.y) > EDITOR_SMOOTH_CARET_JUMP_DISTANCE_VP)
-    const jump: boolean = forceJump || !previous.visible || distanceJump
+    // 点击距离不决定动画模式；真正换章、滚动、布局变化才直接定位。
+    const jump: boolean = forceJump || !previous.visible
     // 几何没有变化时不重复写状态：连续触摸/滚动事件不能堆积无意义的浮层重渲染。
     if (previous.visible && previous.x === sample.x && previous.y === sample.y &&
       previous.width === sample.width && previous.height === sample.height) {
@@ -1498,6 +1494,8 @@ export struct SujianEditor {
           this.onEditorTouch(event)
         })
         .onClick((event: ClickEvent) => {
+          // 点击打断此前的滚动追踪，不能再由旧的滚动帧把新光标位置直接跳过去。
+          this.stopScrollCaretTracking()
           this.handleContentClick(event)
           this.scheduleCaretGeometryRefresh(false)
         })
