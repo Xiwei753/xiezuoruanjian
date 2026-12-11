@@ -1112,6 +1112,19 @@ export struct StarMapScreen {
       offsetY = overview.offsetY
       this.holdChildOverviewUntilPinchEnds = this.gestureTracker.isPinching()
     }
+    if (scale < previousScale && this.gestureTracker.isPinching() &&
+        !this.holdChildOverviewUntilPinchEnds && this.activePath.length > 0) {
+      const exitScale: number | null = this.childExitScale()
+      if (exitScale !== null && scale <= exitScale) {
+        // 手还在捏时停在退场阈值。后面的收拢只由圆形过渡完成。
+        this.pendingChildPinchExit = true
+        if (previousScale <= exitScale) return
+        const portion: number = (previousScale - exitScale) / (previousScale - scale)
+        scale = exitScale
+        offsetX = this.cameraOffsetX + (offsetX - this.cameraOffsetX) * portion
+        offsetY = this.cameraOffsetY + (offsetY - this.cameraOffsetY) * portion
+      }
+    }
     this.cameraScale = scale
     this.cameraOffsetX = offsetX
     this.cameraOffsetY = offsetY
@@ -1159,6 +1172,16 @@ export struct StarMapScreen {
     this.maybeTraverseByZoom(previous, next)
   }
 
+  private childExitScale(): number | null {
+    const entry: RouteEntryContext | undefined =
+      this.routeEntryContexts.get(describeScenePath(this.activePath))
+    if (entry === undefined) return null
+    const overview: RouteCameraState | null = this.childOverviewCamera()
+    if (overview !== null) return Math.min(entry.exitScale, overview.scale * ROUTE_EXIT_RATIO)
+    return this.graph !== null && this.graph.nodes.length === 0 && this.graph.embeds.length === 0
+      ? entry.exitScale : null
+  }
+
   /**
    * 用真实投影覆盖率驱动进入/退出，而不是独立于画布的固定层级按钮。
    *
@@ -1174,17 +1197,8 @@ export struct StarMapScreen {
       return
     }
     if (nextScale < previousScale && this.activePath.length > 0) {
-      const entry: RouteEntryContext | undefined =
-        this.routeEntryContexts.get(describeScenePath(this.activePath))
-      if (entry === undefined) {
-        return
-      }
-      const overview = this.childOverviewCamera()
-      if (overview === null && (this.graph === null || this.graph.nodes.length > 0 || this.graph.embeds.length > 0)) {
-        return
-      }
-      const exitScale: number = overview === null
-        ? entry.exitScale : Math.min(entry.exitScale, overview.scale * ROUTE_EXIT_RATIO)
+      const exitScale: number | null = this.childExitScale()
+      if (exitScale === null) return
       if (nextScale <= exitScale && !this.gestureTracker.isPinching()) {
         this.exitActiveCanvas()
       } else if (nextScale <= exitScale) {
