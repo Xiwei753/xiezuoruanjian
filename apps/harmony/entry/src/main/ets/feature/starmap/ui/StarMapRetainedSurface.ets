@@ -1,7 +1,8 @@
 import { EDGE_ARROW_SIZE, edgeArrowPoints } from '../platform/StarMapGeometry'
 import { NODE_CARD_PADDING, NODE_CARD_TITLE_FONT_SIZE, NODE_CARD_BODY_FONT_SIZE, NODE_CARD_BODY_PREVIEW_MAX_LINES } from '../platform/StarMapLayout'
-import { DrawContext, FrameNode, NodeController, RenderNode, UIContext } from '@kit.ArkUI'
-import { drawing, text } from '@kit.ArkGraphics2D'
+import { LightTheme, ThemeColors } from '../../../ui/theme/HarmonyThemeAdapter'
+import { ColorMetrics, DrawContext, FrameNode, NodeController, RenderNode, UIContext } from '@kit.ArkUI'
+import { common2D, drawing, text } from '@kit.ArkGraphics2D'
 
 export interface RetainedCamera {
   zoom: number
@@ -91,6 +92,11 @@ export function retainedZoomAt(camera: RetainedCamera, center: RetainedPoint, zo
   return { zoom: zoom, x: center.x - anchor.x * zoom, y: center.y - anchor.y * zoom }
 }
 
+function nativeColor(value: string): common2D.Color {
+  const color: ColorMetrics = ColorMetrics.resourceColor(value)
+  return { alpha: color.alpha, red: color.red, green: color.green, blue: color.blue }
+}
+
 class StarMapWorldRenderNode extends RenderNode {
   private edges: drawing.Path = new drawing.Path()
   private dashes: drawing.Path = new drawing.Path()
@@ -106,6 +112,8 @@ class StarMapWorldRenderNode extends RenderNode {
   private readonly cardPen: drawing.Pen = new drawing.Pen()
   private readonly dashPen: drawing.Pen = new drawing.Pen()
   private readonly labelBackground: drawing.Brush = new drawing.Brush()
+  private foreground: common2D.Color = nativeColor(LightTheme.onSurface)
+  private secondaryForeground: common2D.Color = nativeColor(LightTheme.onSurfaceVariant)
   private readonly dotBrush: drawing.Brush = new drawing.Brush()
 
   constructor(ui: UIContext) {
@@ -113,20 +121,26 @@ class StarMapWorldRenderNode extends RenderNode {
     this.ui = ui
     this.pivot = { x: 0, y: 0 }
     this.clipToFrame = false
-    this.edgePen.setColor(0xff6a778a)
     this.edgePen.setStrokeWidth(ui.vp2px(1.25))
     this.edgePen.setAntiAlias(true)
-    this.dashPen.setColor(0xff6a778a)
     this.dashPen.setStrokeWidth(ui.vp2px(1.25))
     this.dashPen.setAntiAlias(true)
     this.dashPen.setPathEffect(drawing.PathEffect.createDashPathEffect([ui.vp2px(6), ui.vp2px(4)], 0))
-    this.labelBackground.setColor(0xfff3f5f8)
-    this.dotBrush.setColor(0xff45566c)
-    this.cardBrush.setColor(0xfff0f4fa)
     this.cardBrush.setAntiAlias(true)
-    this.cardPen.setColor(0xff52617a)
     this.cardPen.setStrokeWidth(ui.vp2px(1))
     this.cardPen.setAntiAlias(true)
+  }
+
+  setColors(colors: ThemeColors): void {
+    this.foreground = nativeColor(colors.onSurface)
+    this.secondaryForeground = nativeColor(colors.onSurfaceVariant)
+    const edge: common2D.Color = nativeColor(colors.outline)
+    this.edgePen.setColor(edge)
+    this.dashPen.setColor(edge)
+    this.labelBackground.setColor(nativeColor(colors.surface))
+    this.dotBrush.setColor(this.secondaryForeground)
+    this.cardBrush.setColor(nativeColor(colors.surfaceContainerLowest))
+    this.cardPen.setColor(nativeColor(colors.outlineVariant))
   }
 
   replaceScene(scene: RetainedScene): void {
@@ -140,6 +154,10 @@ class StarMapWorldRenderNode extends RenderNode {
     }
     this.previews = scene.previews
     this.cards = scene.cards
+    this.replaceText(scene)
+  }
+
+  replaceText(scene: RetainedScene): void {
     this.textPaints = []
     for (const card of scene.cards) {
       const w: number = Math.max(1, card.width - 2 * NODE_CARD_PADDING)
@@ -148,14 +166,14 @@ class StarMapWorldRenderNode extends RenderNode {
         this.textPaints.push({ paragraph: title, x: this.ui.vp2px(card.x + NODE_CARD_PADDING),
           y: this.ui.vp2px(card.y + (card.circular ? 13 : NODE_CARD_PADDING)), clipCard: card })
         if (!card.circular && card.body.length > 0) {
-          const body: text.Paragraph = this.layoutText(card.body, w, NODE_CARD_BODY_FONT_SIZE, NODE_CARD_BODY_PREVIEW_MAX_LINES, false)
+          const body: text.Paragraph = this.layoutText(card.body, w, NODE_CARD_BODY_FONT_SIZE, NODE_CARD_BODY_PREVIEW_MAX_LINES, false, this.secondaryForeground)
           this.textPaints.push({ paragraph: body, x: this.ui.vp2px(card.x + NODE_CARD_PADDING),
             y: this.ui.vp2px(card.y + NODE_CARD_PADDING + 4) + title.getHeight(), clipCard: card })
         }
       }
     }
     for (const label of scene.labels) {
-      const paragraph: text.Paragraph = this.layoutText(label.value, 144, 11, 1, false)
+      const paragraph: text.Paragraph = this.layoutText(label.value, 144, 11, 1, false, this.secondaryForeground)
       const width: number = Math.min(this.ui.vp2px(144), paragraph.getLongestLine())
       this.textPaints.push({ paragraph: paragraph, x: this.ui.vp2px(label.at.x) - width / 2,
         y: this.ui.vp2px(label.at.y) - paragraph.getHeight() / 2, backgroundWidth: width })
@@ -193,9 +211,9 @@ class StarMapWorldRenderNode extends RenderNode {
     canvas.detachBrush()
   }
 
-  private layoutText(value: string, width: number, font: number, lines: number, center: boolean): text.Paragraph {
-    const style: text.TextStyle = { fontSize: this.ui.vp2px(font), ellipsis: '…',
-      color: { alpha: 255, red: 26, green: 42, blue: 62 } }
+  private layoutText(value: string, width: number, font: number, lines: number, center: boolean,
+    color: common2D.Color = this.foreground): text.Paragraph {
+    const style: text.TextStyle = { fontSize: this.ui.vp2px(font), ellipsis: '…', color: color }
     const builder: text.ParagraphBuilder = new text.ParagraphBuilder({
       maxLines: lines, align: center ? text.TextAlign.CENTER : text.TextAlign.START, textStyle: style
     }, this.fonts)
@@ -264,6 +282,7 @@ export class StarMapRetainedController extends NodeController {
   private root: FrameNode | null = null
   private world: StarMapWorldRenderNode | null = null
   private scene: RetainedScene | null = null
+  private colors: ThemeColors = LightTheme
   private camera: RetainedCamera = { zoom: 1, x: 0, y: 0 }
 
   makeNode(ui: UIContext): FrameNode {
@@ -272,6 +291,7 @@ export class StarMapRetainedController extends NodeController {
     this.root = root
     this.world = world
     root.getRenderNode()?.appendChild(world)
+    world.setColors(this.colors)
     if (this.scene !== null) world.replaceScene(this.scene)
     world.moveCamera(this.camera)
     return root
@@ -280,6 +300,12 @@ export class StarMapRetainedController extends NodeController {
   setScene(scene: RetainedScene): void {
     this.scene = scene
     this.world?.replaceScene(scene)
+  }
+
+  setColors(colors: ThemeColors): void {
+    this.colors = colors
+    this.world?.setColors(colors)
+    if (this.scene !== null) this.world?.replaceText(this.scene)
   }
 
   draws(): number { return this.world?.drawCount ?? 0 }

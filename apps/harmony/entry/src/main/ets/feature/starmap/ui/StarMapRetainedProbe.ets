@@ -1,4 +1,6 @@
 import { AnimatorResult, CircleShape, RectShape } from '@kit.ArkUI'
+import { LightTheme, ThemeColors } from '../../../ui/theme/HarmonyThemeAdapter'
+import { STARMAP_SELECTED_STROKE_COLOR } from './StarMapVisualTokens'
 import hilog from '@ohos.hilog'
 import {
   RetainedCamera, RetainedCard, RetainedPoint, RetainedScene,
@@ -27,6 +29,7 @@ interface RetainedSelectionBox {
 
 @Component
 export struct StarMapRetainedProbe {
+  @Prop @Watch('applyColors') colors: ThemeColors = LightTheme
   @Prop data: StarMapRetainedProbeData | null = null
   onClose: () => void = () => {}
   onResolveChild: (mapId: string, cardId: string) => Promise<RetainedScene | null> = () => Promise.resolve(null)
@@ -61,6 +64,15 @@ export struct StarMapRetainedProbe {
   @State inChild: boolean = false
   @State cover: boolean = false
   @State circle: ProbeCircle = { x: 0, y: 0, radius: 0 }
+
+  aboutToAppear(): void {
+    this.applyColors()
+  }
+
+  private applyColors(): void {
+    this.parentSurface.setColors(this.colors)
+    this.childSurface.setColors(this.colors)
+  }
 
   aboutToDisappear(): void {
     this.active = false
@@ -348,26 +360,27 @@ export struct StarMapRetainedProbe {
           .width('100%').height('100%')
       }
       .width('100%').height('100%')
-      .backgroundColor('#F3F5F8')
+      .backgroundColor(this.colors.surface)
       .clipShape(this.shape())
       .visibility(this.inChild || this.cover ? Visibility.Visible : Visibility.Hidden)
       if (this.selectionBox !== null) {
         Row() {}
           .width(this.selectionBox.width).height(this.selectionBox.height)
           .borderRadius(this.selectionBox.radius)
-          .border({ width: 2, color: '#295DFF' })
+          .border({ width: 2, color: STARMAP_SELECTED_STROKE_COLOR })
           .position({ x: this.selectionBox.x, y: this.selectionBox.y })
           .hitTestBehavior(HitTestMode.None)
       }
       Button('退出绘制对照')
         .height(32).fontSize(12)
+        .backgroundColor(this.colors.surfaceContainerHigh).fontColor(this.colors.onSurface)
         .position({ x: 12, y: 12 })
         .onClick(() => this.onClose())
       Text(this.inChild ? '对照 · 子星图' : '对照 · 父星图')
-        .fontSize(12).fontColor('#14243C').position({ x: 12, y: 54 })
+        .fontSize(12).fontColor(this.colors.onSurface).position({ x: 12, y: 54 })
     }
     .width('100%').height('100%').clip(true)
-    .backgroundColor('#F3F5F8')
+    .backgroundColor(this.colors.surface)
     .onAreaChange((_old: Area, next: Area) => this.place(Number(next.width), Number(next.height)))
     .priorityGesture(GestureGroup(GestureMode.Parallel,
       PinchGesture({ fingers: 2, distance: 1 })

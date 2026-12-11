@@ -1810,6 +1810,7 @@ export struct StarMapScreen {
       Column() {
         StarMapRetainedProbe({
           data: this.retainedProbe,
+          colors: this.themeConfig.colors,
           onResolveChild: (mapId: string, cardId: string): Promise<RetainedScene | null> =>
             this.resolveRetainedChild(mapId, cardId),
           onMove: (scene: RetainedScene, card: RetainedCard, dx: number, dy: number): Promise<RetainedScene | null> =>

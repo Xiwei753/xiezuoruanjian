@@ -130,7 +130,7 @@ import {
   logSelectionChanged, logConnectBegin, logConnectEnd
 } from '../platform/StarMapDiagnostics'
 import {
-  STARMAP_EMBED_FIT_PADDING_VP, starmapNodeColor
+  STARMAP_EMBED_FIT_PADDING_VP, STARMAP_SELECTED_STROKE_COLOR, starmapNodeColor
 } from './StarMapVisualTokens'
 import { StarMapEmbedScene } from './StarMapEmbedScene'
 
@@ -348,13 +348,6 @@ export function createStarMapNodeEditDialogContent(
 // EMBED_TITLE_HIT_HEIGHT / EMBED_BORDER_HIT_WIDTH 直接 import 自 StarMapGeometry，
 // 不在本文件再抄一份。命中测试和真实触摸必须用同一份数值：曾经几何用 3vp、
 // UI 用 4vp，于是手指按这一圈会判成外层边框，而把线拖到同一点松手却判成子图内部。
-
-/**
- * 星图选中描边色。普通节点和 Embed 共用这一个值。
- * 不能用 themeConfig.colors.primary：主题主色跟着配色走，深色主题下可能和
- * 子星图外壳底色接近，选中描边会糊成"边贴边"，选中态直接消失（Issue #813 复审、#818）。
- */
-const STARMAP_SELECTED_STROKE_COLOR: string = '#FF6B6B'
 
 // ─── 视口常量 ───
 
