@@ -17,13 +17,6 @@ export const STARMAP_EMBED_FIT_PADDING_VP: number = 8
 
 // ─── 节点颜色 ───
 
-/**
- * 星图选中描边色。普通节点和 Embed 共用这一个值。
- * 不能用 themeConfig.colors.primary：主题主色跟着配色走，深色主题下可能和
- * 子星图外壳底色接近，选中描边会糊成"边贴边"，选中态直接消失（Issue #813 复审、#818）。
- */
-export const STARMAP_SELECTED_STROKE_COLOR: string = '#FF6B6B'
-
 /** 未知 kind 的兜底色。 */
 export const STARMAP_NODE_FALLBACK_COLOR: string = '#4A90D9'
 

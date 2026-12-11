@@ -130,7 +130,7 @@ import {
   logSelectionChanged, logConnectBegin, logConnectEnd
 } from '../platform/StarMapDiagnostics'
 import {
-  STARMAP_EMBED_FIT_PADDING_VP, STARMAP_SELECTED_STROKE_COLOR, starmapNodeColor
+  STARMAP_EMBED_FIT_PADDING_VP, starmapNodeColor
 } from './StarMapVisualTokens'
 import { StarMapEmbedScene } from './StarMapEmbedScene'
 
@@ -2626,7 +2626,7 @@ private refitAfterContentAdded(): void {
     .border({
       width: this.isNodeSelected(node.id) ? 2 : 1,
       color: this.isNodeSelected(node.id)
-        ? STARMAP_SELECTED_STROKE_COLOR
+        ? $r('sys.color.ohos_id_color_emphasize')
         : this.themeConfig.colors.outlineVariant
     })
     .shadow({
@@ -2976,12 +2976,12 @@ private refitAfterContentAdded(): void {
     // 跟随主题：写死黑色时浅色主题下整颗子星图是一块黑饼，标题白字也压不出来（#818）
     .backgroundColor(this.themeConfig.colors.surfaceContainer)
     // 未选中也要有一条细描边，否则圆壳在同色底上看不出边界；选中时加粗。
-    // 选中色用 STARMAP_SELECTED_STROKE_COLOR（和普通节点一致），不能取 themeConfig.colors.primary：
+    // 选中描边和普通节点一样，使用系统强调色。
     // 主色跟着配色走，可能和外壳底色接近，选中态就糊了。
     .border({
       width: this.isEmbedSelected(embed.instanceId) ? 3 : 1,
       color: this.isEmbedSelected(embed.instanceId)
-        ? STARMAP_SELECTED_STROKE_COLOR
+        ? $r('sys.color.ohos_id_color_emphasize')
         : this.themeConfig.colors.outlineVariant
     })
     // 圆壳和线条共享左上角坐标，缩放时不重新计算圆框布局尺寸。

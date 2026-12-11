@@ -1,6 +1,5 @@
 import { AnimatorResult, CircleShape, RectShape } from '@kit.ArkUI'
 import { LightTheme, ThemeColors } from '../../../ui/theme/HarmonyThemeAdapter'
-import { STARMAP_SELECTED_STROKE_COLOR } from './StarMapVisualTokens'
 import hilog from '@ohos.hilog'
 import {
   RetainedCamera, RetainedCard, RetainedPoint, RetainedScene,
@@ -367,7 +366,7 @@ export struct StarMapRetainedProbe {
         Row() {}
           .width(this.selectionBox.width).height(this.selectionBox.height)
           .borderRadius(this.selectionBox.radius)
-          .border({ width: 2, color: STARMAP_SELECTED_STROKE_COLOR })
+          .border({ width: 2, color: $r('sys.color.ohos_id_color_emphasize') })
           .position({ x: this.selectionBox.x, y: this.selectionBox.y })
           .hitTestBehavior(HitTestMode.None)
       }
