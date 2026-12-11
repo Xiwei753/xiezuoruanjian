@@ -560,8 +560,13 @@ export struct StarMapScreen {
   }
 
   private async readRouteGraph(starmapId: string): Promise<StarMapGraph | null> {
-    const result = await this.bridge.getStarMapGraph(starmapId)
-    return result.success && result.data !== undefined ? result.data : null
+    try {
+      const result = await this.bridge.getStarMapGraph(starmapId)
+      return result.success && result.data !== undefined ? result.data : null
+    } catch (error) {
+      hilog.warn(0x0000, 'StarMapScreen', 'route graph read failed')
+      return null
+    }
   }
 
   private async freezeRouteArtwork(): Promise<image.PixelMap | undefined> {
@@ -621,7 +626,7 @@ export struct StarMapScreen {
       if (request !== this.routeRequestGeneration || !this.canvasActive) return
       this.getUIContext().animateTo({
         duration: ROUTE_MOTION_MS,
-        curve: Curve.EaseInOutCubic,
+        curve: Curve.EaseInOut,
         onFinish: (): void => {
           if (request !== this.routeRequestGeneration) return
           this.routeArtworkPlaying = false
