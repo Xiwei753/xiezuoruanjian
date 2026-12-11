@@ -12,6 +12,19 @@
 - Linux Qt：已发布的安装包见 [GitHub Releases](https://github.com/Xiwei753/xiezuoruanjian/releases)，从源码构建见 [Linux Qt 构建说明](apps/Linux_qt/README.md)。
 - Windows Qt：便携包由 [Windows Qt 工作流](https://github.com/Xiwei753/xiezuoruanjian/actions/workflows/windows_qt_build.yml) 生成，从源码构建见 [Windows Qt 构建说明](apps/windows/qt/README.md)。
 
+## 寻找原生客户端贡献者 / Native client contributors wanted
+
+欢迎 Windows 和 Apple 设备用户自愿参与原生客户端开发。接受使用 AI 辅助或编写代码，也欢迎通过实机使用、问题反馈和界面改进参与贡献。
+
+- **Windows**：开发基于 WinUI 3 的原生客户端。
+- **Apple**：开发基于 SwiftUI 的 macOS、iOS 和 iPadOS 原生客户端。
+
+以现有 [HarmonyOS 客户端](apps/harmony/README.md)为功能与界面参考，可使用 DevEco Studio 模拟器对照，并遵循目标平台的原生交互习惯。复用现有 Rust Core 及其绑定接口，统一数据格式、同步协议与业务逻辑；需要补充的绑定与平台适配也在本仓库中实现。
+
+原生客户端统一在素笺主仓库内协作维护，通过 Fork 和 Pull Request 提交贡献。参与完全自愿，无偿，无需承诺长期维护，欢迎从一个可运行的初版开始。有兴趣请在 [Issues](https://github.com/Xiwei753/xiezuoruanjian/issues) 中联系，开发前可阅读[架构索引](ARCHITECTURE.md)和[贡献指南](CONTRIBUTING.md)。
+
+Volunteers are welcome to develop native Windows (WinUI 3) and Apple (SwiftUI for macOS, iOS and iPadOS) clients. AI-assisted development is welcome. Use the HarmonyOS client as a functional and visual reference, reuse the shared Rust core, and contribute through pull requests to this repository. This is unpaid, voluntary open-source collaboration; a long-term maintenance commitment is not required. Interested? Open an [issue](https://github.com/Xiwei753/xiezuoruanjian/issues).
+
 ## Linux 安装包中的 MCP
 
 RPM、DEB、Arch 安装包与 AppImage 都内置 stdio MCP Server，可注册到 OpenCode、Codex 等客户端。
