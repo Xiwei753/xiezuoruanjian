@@ -176,14 +176,41 @@ test('child route starts readable, exits at its readable threshold, and animates
   assert.equal(t.scale * (target.scale * 200 + target.offsetX) + t.x, from.scale * 200 + from.offsetX)
   const traversal = source.split('  private maybeTraverseByZoom(previousScale: number, nextScale: number): void {')[1]
     .split('\n  }')[0].replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
-  const zoom = new Function('previousScale', 'nextScale', 'describeScenePath', traversal)
+  const zoom = new Function('previousScale', 'nextScale', 'describeScenePath', 'ROUTE_EXIT_RATIO', traversal)
   let exits = 0
   Object.assign(screen, { activePath: [{}], routeEntryContexts: new Map([['child', { exitScale: .82 }]]),
-    exitActiveCanvas() { exits += 1 } })
-  zoom.call(screen, 1, .9, () => 'child')
+    childOverviewCamera: () => ({ scale: .25 }), exitActiveCanvas() { exits += 1 } })
+  zoom.call(screen, 1, .25, () => 'child', .82)
   assert.equal(exits, 0)
-  zoom.call(screen, .9, .8, () => 'child')
+  zoom.call(screen, .25, .18, () => 'child', .82)
   assert.equal(exits, 1)
   assert.match(source, /\.scale\(\{ x: this\.routeArtworkScale[^\n]*centerX: '0%'/)
   assert.match(source, /animateTo\(\{\s*duration: ROUTE_MOTION_MS/)
+})
+
+
+test('one deep pinch pauses at the full child graph before it can exit', () => {
+  const source = component('StarMapScreen')
+  const extract = (signature) => source.split(signature)[1].split('\n  }')[0]
+    .replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
+  const snap = new Function('scale', extract('  private snapChildOverview(scale: number): RouteCameraState | null {'))
+  const apply = new Function('scale', 'offsetX', 'offsetY',
+    extract('  applyCamera(scale: number, offsetX: number, offsetY: number) {'))
+  const overview = { scale: .18, offsetX: 30, offsetY: 45 }
+  const submitted = []
+  const screen = {
+    cameraScale: 1, cameraOffsetX: 0, cameraOffsetY: 0,
+    routeTransitioning: false, holdChildOverviewUntilPinchEnds: false,
+    childOverviewCamera: () => overview, snapChildOverview: snap,
+    gestureTracker: { isPinching: () => true },
+    recomputeVisualFocus() {}, updateContinuationSnapshot() {},
+    scheduleZoomTraversal(prev, next) { submitted.push([prev, next]) }
+  }
+  apply.call(screen, .06, 11, 12)
+  assert.deepEqual([screen.cameraScale, screen.cameraOffsetX, screen.cameraOffsetY], [.18, 30, 45])
+  apply.call(screen, .04, 11, 12)
+  assert.deepEqual(submitted, [[1, .18]])
+  screen.holdChildOverviewUntilPinchEnds = false
+  apply.call(screen, .12, 11, 12)
+  assert.deepEqual(submitted, [[1, .18], [.18, .12]])
 })

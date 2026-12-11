@@ -29,7 +29,7 @@ import {
 } from '../platform/StarMapVisualLod'
 import {
   StarMapSceneRegistry,
-  computeCameraZoomAround, computeContentBounds
+  computeCameraZoomAround, computeContentBounds, computeFittedViewport
 } from '../platform/StarMapViewport'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
 import { StarMapSelectionKind } from '../platform/StarMapSelectionState'
@@ -159,6 +159,7 @@ export struct StarMapScreen {
   private routeEntryContexts: Map<string, RouteEntryContext> = new Map<string, RouteEntryContext>()
   /** route 加载/镜头恢复期间不触发缩放穿越，避免反馈环。 */
   private routeTransitioning: boolean = false
+  private holdChildOverviewUntilPinchEnds: boolean = false
   private zoomTraversalTimerId: number = -1
   private pendingZoomPrevious: number = -1
   private pendingZoomNext: number = -1
@@ -576,6 +577,7 @@ export struct StarMapScreen {
   private async openActiveRoute(path: StarMapPathSegment[]): Promise<void> {
     if (this.routeTransitioning) return
     this.routeTransitioning = true
+    this.holdChildOverviewUntilPinchEnds = false
     const request: number = ++this.routeRequestGeneration
     const ids: string[] | null = await this.resolveStarmapIdChain(path)
     if (request !== this.routeRequestGeneration || ids === null) {
@@ -628,6 +630,7 @@ export struct StarMapScreen {
       return
     }
     this.routeTransitioning = true
+    this.holdChildOverviewUntilPinchEnds = false
     const request: number = ++this.routeRequestGeneration
     this.saveRouteCamera(this.activePath)
     const parentPath: StarMapPathSegment[] = this.activePath.slice(0, -1)
@@ -796,6 +799,26 @@ export struct StarMapScreen {
     }
   }
 
+  /** 用当前打开的图和全屏视口算总览；不使用父圆内的小预览尺寸。 */
+  private childOverviewCamera(): RouteCameraState | null {
+    if (this.activePath.length === 0 || this.canvasWidth <= 48 || this.canvasHeight <= 48) return null
+    const scene = this.sceneRegistry.find(this.activePath)
+    if (scene === null) return null
+    const bounds = computeContentBounds(scene.rects)
+    if (bounds === null) return null
+    const fit = computeFittedViewport(bounds, this.canvasWidth, this.canvasHeight, 24,
+      this.canvasWidth, this.canvasHeight)
+    return { scale: fit.zoomScale, offsetX: fit.offsetX, offsetY: fit.offsetY }
+  }
+
+  /** 第一次缩到全图时给这一轮手势一个停点；下一轮继续缩才允许退层。 */
+  private snapChildOverview(scale: number): RouteCameraState | null {
+    if (scale >= this.cameraScale) return null
+    const overview = this.childOverviewCamera()
+    if (overview === null || this.cameraScale <= overview.scale || scale > overview.scale) return null
+    return overview
+  }
+
   /**
    * Issue #982：搜索结果跳转星图对象。
    * 不把「打开星图」当成功：必须把稳定 Core id 解析成当前根 Scene 的画布几何，
@@ -954,6 +977,17 @@ export struct StarMapScreen {
     if (this.routeTransitioning || (scale === this.cameraScale &&
         offsetX === this.cameraOffsetX && offsetY === this.cameraOffsetY)) return
     const previousScale: number = this.cameraScale
+    if (this.holdChildOverviewUntilPinchEnds) {
+      if (scale <= previousScale) return
+      this.holdChildOverviewUntilPinchEnds = false
+    }
+    const overview = this.snapChildOverview(scale)
+    if (overview !== null) {
+      scale = overview.scale
+      offsetX = overview.offsetX
+      offsetY = overview.offsetY
+      this.holdChildOverviewUntilPinchEnds = this.gestureTracker.isPinching()
+    }
     this.cameraScale = scale
     this.cameraOffsetX = offsetX
     this.cameraOffsetY = offsetY
@@ -1008,7 +1042,7 @@ export struct StarMapScreen {
    * 达到短边 70% 时，按它的完整入口 route 进入下一层。先进入最近一层，
    * 不跳过中间投影。
    *
-   * 缩小：用子图可读视角的 82% 作为退场点，而不是把微缩预览倍率拿来充当退场线。
+   * 缩小：先留出能看完整张图的总览，再继续缩小才退场。
    */
   private maybeTraverseByZoom(previousScale: number, nextScale: number): void {
     if (this.routeTransitioning || this.isLoading ||
@@ -1021,7 +1055,10 @@ export struct StarMapScreen {
       if (entry === undefined) {
         return
       }
-      if (nextScale <= entry.exitScale) {
+      const overview = this.childOverviewCamera()
+      const exitScale: number = overview === null
+        ? entry.exitScale : Math.min(entry.exitScale, overview.scale * ROUTE_EXIT_RATIO)
+      if (nextScale <= exitScale) {
         this.exitActiveCanvas()
       }
       return
@@ -1378,6 +1415,7 @@ export struct StarMapScreen {
           // 捏合结束时再判一次焦点：捏合过程中每帧都会改相机，
           // 但那一帧的投影可能还没稳定，手势收尾才是干净的时机。
           onFocusRecomputeRequested: () => {
+            this.holdChildOverviewUntilPinchEnds = false
             this.recomputeVisualFocus()
             this.consumePendingZoomTraversal()
           },
