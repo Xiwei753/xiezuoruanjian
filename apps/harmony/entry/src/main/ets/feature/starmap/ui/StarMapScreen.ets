@@ -1,5 +1,5 @@
 import { starMapCardTextMeasure, starMapEdgeLabelMeasure } from './StarMapCanvasMetrics'
-import { AnimatorResult, CircleShape, RectShape } from '@kit.ArkUI'
+import { AnimatorResult, CircleShape, ComponentContent, RectShape } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
 import { NativeAnnotationBridge } from '../../../corebridge/native/NativeAnnotationBridge'
 import { annotationObjectKey } from '../../editor/annotation/AnnotationLinkTargets'
@@ -9,7 +9,7 @@ import { Routes, StarMapRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode, WideLayoutState, WIDE_LEFT_PANE_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
-import { StarMapGraph, StarMapNode, StarMapEdge, StarMapEdgeRoutingAnchor, StarMapEdgeRoutingEdge, StarMapPathSegment, StarMapPoint, StarMapTargetPath, StarMapAssetRef, StarMapAssetReference } from '../../../corebridge/dto/StarMapDtos'
+import { StarMapGraph, StarMapNode, StarMapEdge, StarMapNodeUpdatePatch, StarMapEmbed, StarMapEdgeRoutingAnchor, StarMapEdgeRoutingEdge, StarMapPathSegment, StarMapPoint, StarMapTargetPath, StarMapAssetRef, StarMapAssetReference } from '../../../corebridge/dto/StarMapDtos'
 import { HarmonyThemeAdapter, ThemeConfig, ThemeObserver, ThemeObserverImpl } from '../../../ui/theme/HarmonyThemeAdapter'
 import { getBridge } from '../../../app/AppContext'
 import { AdaptiveContext, AdaptiveState, AdaptiveObserver, SimpleAdaptiveObserver, getAdaptiveState } from '../../../ui/adaptive/AdaptiveContext'
@@ -41,7 +41,8 @@ import { StarMapSelectionKind } from '../platform/StarMapSelectionState'
 import { StarMapSyncBarrier } from '../platform/StarMapSyncBarrier'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
-import { StarMapScene } from './StarMapScene'
+import { StarMapScene, StarMapNodeEditDialogArgs, createStarMapNodeEditDialogContent,
+  makeStarMapNodeEditPatch } from './StarMapScene'
 import { nodeCardPreviewText, buildFreeformLayout, buildEmbedLayoutNodes, PlatformLayoutNode } from '../platform/StarMapLayout'
 import { StarMapRetainedProbe, StarMapRetainedProbeData } from './StarMapRetainedProbe'
 import { RetainedCard, RetainedPoint, RetainedScene, RetainedLabel, RetainedEdge, RetainedPreview } from './StarMapRetainedSurface'
@@ -1654,7 +1655,8 @@ export struct StarMapScreen {
           at: { x: edge.labelPoint.x - minX, y: edge.labelPoint.y - minY } })
       }
     }
-    return { width: maxX - minX, height: maxY - minY, cards: cards, edges: edges, labels: labels, previews: [] }
+    return { mapId: graph.starmapId, originX: minX, originY: minY, width: maxX - minX, height: maxY - minY,
+      cards: cards, edges: edges, labels: labels, previews: [] }
   }
 
   private retainedChildGeometry(graph: StarMapGraph, mapId: string): RetainedScene | null {
@@ -1721,11 +1723,101 @@ export struct StarMapScreen {
     this.retainedProbe = { parent: geometry, child: childGeometry, portal: portal }
   }
 
+  private async resolveRetainedChild(mapId: string, cardId: string): Promise<RetainedScene | null> {
+    const graph: StarMapGraph | null = await this.readRouteGraph(mapId)
+    const embed: StarMapEmbed | undefined = graph?.embeds.find((item: StarMapEmbed): boolean => item.instanceId === cardId)
+    if (embed === undefined) return null
+    const child: StarMapGraph | null = await this.readRouteGraph(embed.targetStarmapId)
+    return child !== null ? this.retainedChildGeometry(child, embed.targetStarmapId) : null
+  }
+
+  private async moveRetainedObject(scene: RetainedScene, card: RetainedCard, dx: number, dy: number): Promise<RetainedScene | null> {
+    const barrier: StarMapSyncBarrier = StarMapSyncBarrier.getInstance()
+    await barrier.beginWrite()
+    try {
+      const graph: StarMapGraph | null = await this.readRouteGraph(scene.mapId)
+      if (graph === null) return null
+      const position: StarMapPoint = { x: card.x + scene.originX + dx, y: card.y + scene.originY + dy }
+      if (card.circular) {
+        const result = await this.bridge.updateStarMapEmbed(scene.mapId, card.id, position)
+        if (!result.success) {
+          this.showSearchFocusToast(result.userMessage ?? '子星图移动失败')
+          return null
+        }
+      } else {
+        const node: StarMapNode | undefined = graph.nodes.find((item: StarMapNode): boolean => item.id === card.id)
+        if (node === undefined) return null
+        const result = await this.bridge.moveStarMapNode(scene.mapId, card.id, position, node.updatedAt)
+        if (!result.success) {
+          this.showSearchFocusToast(result.userMessage ?? '节点移动失败')
+          return null
+        }
+      }
+      return await this.refreshRetainedGeometry(scene)
+    } finally {
+      barrier.endWrite()
+    }
+  }
+
+  private async refreshRetainedGeometry(previous: RetainedScene): Promise<RetainedScene | null> {
+    const graph: StarMapGraph | null = await this.readRouteGraph(previous.mapId)
+    if (graph === null) return null
+    const next: RetainedScene | null = this.retainedChildGeometry(graph, previous.mapId)
+    if (next !== null) next.previews = previous.previews
+    return next
+  }
+
+  private async editRetainedNode(scene: RetainedScene, card: RetainedCard): Promise<RetainedScene | null> {
+    const graph: StarMapGraph | null = await this.readRouteGraph(scene.mapId)
+    const node: StarMapNode | undefined = graph?.nodes.find((item: StarMapNode): boolean => item.id === card.id)
+    if (!this.canvasActive || this.retainedProbe === null || node === undefined) return null
+    const editable: boolean = node.content.type === 'inline' || node.content.type === 'empty'
+    return new Promise<RetainedScene | null>((resolve) => {
+      const ui: UIContext = this.getUIContext()
+      let saved: RetainedScene | null = null
+      const dialog: ComponentContent<StarMapNodeEditDialogArgs> = createStarMapNodeEditDialogContent(ui, {
+        initialTitle: node.title, initialBody: editable ? node.content.body ?? '' : '', showBody: editable,
+        onSave: async (title: string, body: string): Promise<string | null> => {
+          if (title.trim().length === 0) return '名称不能为空'
+          const patch: StarMapNodeUpdatePatch | null = makeStarMapNodeEditPatch(node, title, body, editable)
+          if (patch === null) return null
+          const barrier: StarMapSyncBarrier = StarMapSyncBarrier.getInstance()
+          await barrier.beginWrite()
+          try {
+            const result = await this.bridge.updateStarMapNodeDefinition(scene.mapId, node.id, patch)
+            if (!result.success) return result.userMessage ?? '节点保存失败'
+            saved = await this.refreshRetainedGeometry(scene)
+            return null
+          } finally {
+            barrier.endWrite()
+          }
+        },
+        onCancel: (): void => { void ui.getPromptAction().closeCustomDialog(dialog) }
+      })
+      void ui.getPromptAction().openCustomDialog(dialog, {
+        alignment: DialogAlignment.Center, autoCancel: false, maskColor: '#80000000',
+        onDidDisappear: (): void => { resolve(saved) }
+      }).catch((): void => { resolve(null) })
+    })
+  }
+
   @Builder
   StarMapCanvas() {
     if (this.retainedProbe !== null) {
       Column() {
-        StarMapRetainedProbe({ data: this.retainedProbe, onClose: (): void => { this.retainedProbe = null } })
+        StarMapRetainedProbe({
+          data: this.retainedProbe,
+          onResolveChild: (mapId: string, cardId: string): Promise<RetainedScene | null> =>
+            this.resolveRetainedChild(mapId, cardId),
+          onMove: (scene: RetainedScene, card: RetainedCard, dx: number, dy: number): Promise<RetainedScene | null> =>
+            this.moveRetainedObject(scene, card, dx, dy),
+          onEdit: (scene: RetainedScene, card: RetainedCard): Promise<RetainedScene | null> =>
+            this.editRetainedNode(scene, card),
+          onClose: (): void => {
+            this.retainedProbe = null
+            void this.loadStarMap()
+          }
+        })
       }
       .width('100%')
       .layoutWeight(1)

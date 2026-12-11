@@ -145,7 +145,34 @@ const DRAG_LIFT_SCALE: number = 1.04
  * `showBody === false` 用于 chapterRef / entityRef：只改名称，
  * 不发送 content，绝不把引用型内容覆盖成 inline。
  */
-interface StarMapNodeEditDialogArgs {
+function buildInlineNodeContent(node: StarMapNode, body: string): StarMapNodeContent {
+    return {
+      type: 'inline',
+      summary: node.content.summary,
+      body: body,
+      projectId: node.content.projectId,
+      volumeId: node.content.volumeId,
+      chapterId: node.content.chapterId,
+      rangeStart: node.content.rangeStart,
+      rangeEnd: node.content.rangeEnd,
+      entityType: node.content.entityType,
+      entityId: node.content.entityId
+    }
+  }
+
+export function makeStarMapNodeEditPatch(node: StarMapNode, title: string, body: string,
+  editable: boolean): StarMapNodeUpdatePatch | null {
+  const cleaned: string = title.trim()
+  const titleChanged: boolean = cleaned !== node.title
+  const bodyChanged: boolean = editable && body !== (node.content.body ?? '')
+  if (!titleChanged && !bodyChanged) return null
+  const patch: StarMapNodeUpdatePatch = { expectedDefinitionRevision: node.definitionRevision }
+  if (titleChanged) patch.title = cleaned
+  if (bodyChanged) patch.content = buildInlineNodeContent(node, body)
+  return patch
+}
+
+export interface StarMapNodeEditDialogArgs {
   initialTitle: string
   initialBody: string
   showBody: boolean
@@ -307,7 +334,7 @@ function StarMapNodeEditDialogBuilder(args: StarMapNodeEditDialogArgs) {
 }
 
 /** 构造节点编辑对话框的 ComponentContent（窗口层级打开，见调用点）。 */
-function createStarMapNodeEditDialogContent(
+export function createStarMapNodeEditDialogContent(
   uiContext: UIContext,
   args: StarMapNodeEditDialogArgs
 ): ComponentContent<StarMapNodeEditDialogArgs> {
@@ -2058,20 +2085,7 @@ private refitAfterContentAdded(): void {
    * 保留原 summary 与引用字段；type 字段是 Core JSON 的判别式（不是 kind）。
    * body 原样写入，绝不 trim。
    */
-  private buildInlineNodeContent(node: StarMapNode, body: string): StarMapNodeContent {
-    return {
-      type: 'inline',
-      summary: node.content.summary,
-      body: body,
-      projectId: node.content.projectId,
-      volumeId: node.content.volumeId,
-      chapterId: node.content.chapterId,
-      rangeStart: node.content.rangeStart,
-      rangeEnd: node.content.rangeEnd,
-      entityType: node.content.entityType,
-      entityId: node.content.entityId
-    }
-  }
+
 
   /**
    * 打开节点编辑对话框（#984）：双击节点或节点菜单"编辑节点"进入。
@@ -2171,27 +2185,10 @@ private refitAfterContentAdded(): void {
     if (trimmedTitle.length === 0) {
       return { success: false, message: '名称不能为空' }
     }
-    // 名称与正文分别更新：只有正文确实变化才发送 content。
-    // 原样比较（含换行），不 trim；empty 节点新增正文时才转 inline。
-    const titleChanged: boolean = trimmedTitle !== node.title
-    const originalBody: string = node.content !== null ? (node.content.body ?? '') : ''
-    const bodyChanged: boolean = editContent && body !== originalBody
-    if (!titleChanged && !bodyChanged) {
-      return { success: true, message: '' }
-    }
-    // #1060：内容编辑走共享素材本体命令，expectedDefinitionRevision 取当前节点
-    // 读到的 definitionRevision；不带 position，位置只由 saveNodePosition 负责。
-    const patch: StarMapNodeUpdatePatch = {
-      expectedDefinitionRevision: node.definitionRevision
-    }
-    if (titleChanged) {
-      patch.title = trimmedTitle
-    }
-    let nextContent: StarMapNodeContent = node.content
-    if (bodyChanged) {
-      nextContent = this.buildInlineNodeContent(node, body)
-      patch.content = nextContent
-    }
+    const patch: StarMapNodeUpdatePatch | null = makeStarMapNodeEditPatch(node, title, body, editContent)
+    if (patch === null) return { success: true, message: '' }
+    const nextContent: StarMapNodeContent = patch.content ?? node.content
+    const bodyChanged: boolean = patch.content !== undefined
     const result = await this.withPeerWriteBarrier(
       async () => bridge.updateStarMapNodeDefinition(this.starmapId, nodeId, patch))
     if (!result.success) {

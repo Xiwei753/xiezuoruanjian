@@ -52,6 +52,9 @@ interface RetainedTextPaint {
 }
 
 export interface RetainedScene {
+  mapId: string
+  originX: number
+  originY: number
   width: number
   height: number
   cards: RetainedCard[]
@@ -68,8 +71,9 @@ export function retainedHitCard(scene: RetainedScene, camera: RetainedCamera, sc
   const p: RetainedPoint = retainedWorldPoint(camera, screen)
   for (let i: number = scene.cards.length - 1; i >= 0; i--) {
     const card: RetainedCard = scene.cards[i]
-    if (p.x >= card.x && p.x <= card.x + card.width &&
-      p.y >= card.y && p.y <= card.y + card.height) return card.id
+    if (p.x < card.x || p.x > card.x + card.width || p.y < card.y || p.y > card.y + card.height) continue
+    if (!card.circular || Math.hypot(p.x - card.x - card.width / 2, p.y - card.y - card.height / 2)
+      <= card.width / 2) return card.id
   }
   return ''
 }
