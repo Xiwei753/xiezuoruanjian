@@ -29,25 +29,26 @@ test('embedded connection preview draws the same shaft and dash, but no arrowhea
   const drawEdges = new Function('edgeLabelWorldFactor', 'edgeArrowPoints', 'EDGE_ARROW_SIZE',
     'EDGE_LABEL_FONT_SIZE', 'EDGE_ARROW_MIN_SCALE', body)
   const points = [{ x: 0, y: 0 }, { x: 5, y: 0 }]
-  function draw(isActive) {
+  function draw(isActive, scale = 1) {
     const strokes = []
     const dashes = []
     const calls = []
     const scene = {
       canvasActive: true, canvasReady: true, graph: {},
       canvasCtx: { clearRect() {}, setLineDash(pattern) { dashes.push(pattern) } },
-      viewportScaleValue: () => 1, boxUnitVp: () => 1, boxScale: () => 1,
+      viewportScaleValue: () => scale, boxUnitVp: () => 1, boxScale: () => 1,
       selectionState: { isSelected: () => false },
       themeConfig: { colors: { outline: '#000' } },
       routedPreviewId: '', routedPreviewRenders: null,
       localEdgeRenders: [{ edgeId: 'e', kind: 'DependsOn', points, label: null }],
       strokeEdgePath(_, path) { strokes.push(path) }, drawOverviewDots() {}, isCameraScene: () => isActive
     }
-    drawEdges.call(scene, () => 1, (path) => { calls.push(path); return arrow }, 8, 12, 0.1)
+    drawEdges.call(scene, () => 1, (path, size) => { calls.push([path, size]); return arrow }, 7, 12, 0.1)
     return { strokes, dashes, calls }
   }
   assert.deepEqual(draw(false), { strokes: [points], dashes: [[6, 4], []], calls: [] })
-  assert.deepEqual(draw(true), { strokes: [points, arrow], dashes: [[6, 4], []], calls: [points] })
+  assert.deepEqual(draw(true), { strokes: [points, arrow], dashes: [[6, 4], []], calls: [[points, 7]] })
+  assert.deepEqual(draw(true, .12).calls, [[points, 7]])
 })
 
 test('edge hit testing skips the arrowhead in an embedded preview', () => {
@@ -215,7 +216,7 @@ test('the same pinch switches at the threshold and rebases to the new canvas wit
   assert.ok(Math.abs(screen.cameraOffsetX - 10) < 1e-9)
   resume.call(screen)
   assert.equal(screen.pinchBase.scale, .8)
-  assert.equal(screen.pinchBaseRatio, .8)
+  assert.ok(Math.abs(screen.pinchBaseRatio - (.5 / .87)) < 1e-9)
   assert.equal(updates, 1)
   screen.pinchEpoch++
   resume.call(screen)
