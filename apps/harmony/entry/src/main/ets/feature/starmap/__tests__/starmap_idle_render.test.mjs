@@ -160,3 +160,113 @@ test('embedded overview shares geometry and moves the retained layer without rec
     y: camera.y + packets[0].overviewDots[0].y * camera.zoom
   })), [{ x: 15.5, y: 4 }, { x: 28, y: 14 }])
 })
+test('child route starts readable, exits at its readable threshold, and animates only the artwork', () => {
+  const source = component('StarMapScreen')
+  const viewBody = source.split('  private initialChildCamera(path: StarMapPathSegment[], fromZoom: boolean): RouteCameraState {')[1]
+    .split('\n  }')[0].replace(/(const\s+\w+): [\w |]+(?= =)/g, '$1')
+  const screen = {
+    canvasWidth: 400, canvasHeight: 700,
+    routeCameras: new Map([['child', { scale: .12, offsetX: 999, offsetY: 999 }]]),
+    sceneRegistry: { find: () => ({ rects: [{}] }) }
+  }
+  const readable = new Function('path', 'fromZoom', 'describeScenePath', 'computeContentBounds', 'computeFittedViewport', viewBody)
+  const target = readable.call(screen, [], true, () => 'child', () => ({ minX: 30, minY: -80, width: 300, height: 400 }), () => ({ zoomScale: .7 }))
+  assert.equal(target.scale, .7)
+  assert.ok(Math.abs(target.offsetX - 74) < 1e-9)
+  assert.ok(Math.abs(target.offsetY - 266) < 1e-9)
+  const artwork = source.split('  private artworkBetween(from: RouteCameraState, to: RouteCameraState): RouteArtworkTransform {')[1]
+    .split('\n  }')[0].replace('const scale: number', 'const scale')
+  const from = { scale: .12, offsetX: 178, offsetY: 306 }
+  const t = new Function('from', 'to', artwork)(from, target)
+  assert.ok(Math.abs(t.scale * (target.scale * 200 + target.offsetX) + t.x - from.scale * 200 - from.offsetX) < 1e-9)
+  const traversal = source.split('  private maybeTraverseByZoom(previousScale: number, nextScale: number): void {')[1]
+    .split('\n  }')[0].replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
+  const zoom = new Function('previousScale', 'nextScale', 'describeScenePath', 'ROUTE_EXIT_RATIO', traversal)
+  let exits = 0
+  Object.assign(screen, { activePath: [{}], routeEntryContexts: new Map([['child', { exitScale: .82 }]]),
+    childExitScale: () => .25 * .82, exitActiveCanvas() { exits += 1 } })
+  zoom.call(screen, 1, .25, () => 'child', .82)
+  assert.equal(exits, 0)
+  zoom.call(screen, .25, .18, () => 'child', .82)
+  assert.equal(exits, 1)
+  assert.match(source, /this\.portalFrame\.scale/)
+  assert.match(source, /createAnimator\(\{\s*duration: ROUTE_MOTION_MS/)
+})
+
+
+test('the same pinch switches at the threshold and rebases to the new canvas without lifting', () => {
+  const source = component('StarMapScreen')
+  const extract = (signature) => source.split(signature)[1].split('\n  }')[0]
+    .replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
+  const apply = new Function('scale', 'offsetX', 'offsetY',
+    extract('  applyCamera(scale: number, offsetX: number, offsetY: number): void {'))
+  const resume = new Function(extract('  private resumePinchAfterRoute(): void {'))
+  let exits = 0
+  let updates = 0
+  const screen = {
+    activePath: [{}], cameraScale: .25, cameraOffsetX: 0, cameraOffsetY: 0,
+    routeTransitioning: false, childExitScale: () => .2,
+    gestureTracker: { isPinching: () => true },
+    exitActiveCanvas() { exits++ },
+    currentRouteCamera: () => ({ scale: .8, offsetX: 120, offsetY: 130 }),
+    applyCanvasPinch() { updates++ },
+    pinchEpoch: 1, routePinchEpoch: 1, pinchRatio: .5, routePinchRatio: .8
+  }
+  apply.call(screen, .05, 40, 80)
+  assert.equal(exits, 1)
+  assert.equal(screen.cameraScale, .2)
+  assert.ok(Math.abs(screen.cameraOffsetX - 10) < 1e-9)
+  screen.cameraScale = .12
+  apply.call(screen, .08, 40, 80)
+  assert.equal(exits, 2)
+  assert.equal(screen.cameraScale, .12)
+  assert.ok(Math.abs(screen.cameraOffsetX - 10) < 1e-9)
+  resume.call(screen)
+  assert.equal(screen.pinchBase.scale, .8)
+  assert.ok(Math.abs(screen.pinchBaseRatio - (.5 / .87)) < 1e-9)
+  assert.equal(updates, 1)
+  screen.pinchEpoch++
+  resume.call(screen)
+  assert.equal(screen.pinchBaseRatio, .5)
+  assert.equal(updates, 1)
+  assert.equal((source.match(/PinchGesture\(\{/g) ?? []).length, 1)
+  assert.doesNotMatch(component('StarMapScene'), /PinchGesture\(\{/)
+})
+
+test('a stale viewport registration cannot recurse into itself or an ancestor during route handoff', () => {
+  const source = readFileSync(new URL('../platform/StarMapGeometry.ets', import.meta.url), 'utf8')
+  const body = source.split('export function buildRecursiveSceneContext(root: RecursiveSceneSource): RecursiveSceneContext {')[1]
+    .split('\n}\n')[0]
+    .replace(/((?:const|let)\s+\w+): [\w\[\]<>, ]+(?= =)/g, '$1')
+    .replace('new Map<string, RecursiveSceneContext>()', 'new Map()')
+  const key = (segments) => segments.map((segment) => segment.instanceId).join('/')
+  const render = new Function('root', 'describeScenePath', 'describeLastEmbedInstanceId', 'cloneScenePath',
+    'buildRecursiveSceneContext', body)
+  const walk = (r) => render(r, key, (p) => p.at(-1)?.instanceId ?? '', (p) => [...p], walk)
+  const route = [{ type: 'enterEmbed', instanceId: 'june' }]
+  const root = { scenePath: route, starmapId: 'reused-map' }
+  const realChild = { scenePath: [...route, { type: 'enterEmbed', instanceId: 'july' }],
+    starmapId: 'reused-map', getChildEmbeds: () => [root, realChild] }
+  const foreign = { scenePath: [{ instanceId: 'other' }, { instanceId: 'july' }],
+    getChildEmbeds() { throw new Error('sibling must never be followed') } }
+  root.getChildEmbeds = () => [root, realChild, foreign]
+  const result = walk(root)
+  assert.deepEqual([...result.children.keys()], ['july'])
+  assert.equal(result.children.get('july').children.size, 0)
+})
+
+test('pinch exit lands below entry coverage and keeps the child content center anchored', () => {
+  const body = component('StarMapScreen').split(
+    '  private parentCameraForExit(context: RouteEntryContext, child: RouteCameraState): RouteCameraState {')[1]
+    .split('\n  }')[0].replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
+  const compute = new Function('context', 'child', 'FOCUS_ENTER_COVERAGE', 'ROUTE_EXIT_RATIO', body)
+  const target = compute.call({ canvasWidth: 360, canvasHeight: 820 }, {
+    parentCamera: { scale: 4, offsetX: -400, offsetY: -500 },
+    parentCenterX: 200, parentCenterY: 318, parentDiameter: 800,
+    entryCamera: { scale: .4 },
+    childBounds: { minX: 0, minY: 0, width: 200, height: 300 }
+  }, { scale: .12, offsetX: 165, offsetY: 310 }, .7, .82)
+  assert.ok(target.scale * 800 / 4 <= 360 * .7 * .82 + 1e-9)
+  assert.ok(Math.abs(target.offsetX + 150 * target.scale - 177) < 1e-9)
+  assert.ok(Math.abs(target.offsetY + 204.5 * target.scale - 328) < 1e-9)
+})
