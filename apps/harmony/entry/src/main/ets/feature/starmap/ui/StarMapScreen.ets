@@ -78,6 +78,7 @@ interface RouteEntryContext {
   parentCenterX: number
   parentCenterY: number
   parentDiameter: number
+  parentCamera: RouteCameraState
   childBounds: ContentBounds | null
   entryCamera: RouteCameraState | null
 }
@@ -646,7 +647,6 @@ export struct StarMapScreen {
       return
     }
     const from: RoutePortalFrame = this.portalFrame
-    const to: RoutePortalFrame = this.portalEnd
     const entering: boolean = this.routeArtworkEntering
     this.routeMotionTimer = setTimeout((): void => {
       this.routeMotionTimer = -1
@@ -658,7 +658,7 @@ export struct StarMapScreen {
       this.routeAnimator = animator
       animator.onFrame = (value: number): void => {
         if (this.routeAnimator !== animator) return
-        this.portalFrame = routePortalFrame(from, to, value, entering)
+        this.portalFrame = routePortalFrame(from, this.portalEnd, value, entering)
       }
       animator.onFinish = (): void => {
         if (this.routeAnimator !== animator) return
@@ -712,7 +712,7 @@ export struct StarMapScreen {
     const childBounds: ContentBounds | null = preview === null ? null : computeContentBounds(preview.rects)
     this.routeEntryContexts.set(describeScenePath(path), {
       exitScale: exitScale, parentCenterX: center.x, parentCenterY: center.y, parentDiameter: diameter,
-      childBounds: childBounds, entryCamera: entryCamera
+      childBounds: childBounds, entryCamera: entryCamera, parentCamera: this.currentRouteCamera()
     })
     const artwork: Promise<image.PixelMap | undefined> = this.freezeRouteArtwork(diameter)
     const data: StarMapGraph | null = await this.readRouteGraph(targetStarmapId)
@@ -745,7 +745,7 @@ export struct StarMapScreen {
   }
 
   /** 退出当前活动画布：只移除 route 最后一段，回到进入前的入口实例。 */
-  private async exitActiveCanvas(): Promise<void> {
+  private async exitActiveCanvas(fromZoom: boolean = false): Promise<void> {
     if (this.routeTransitioning) return
     if (this.activePath.length === 0) {
       this.navPathStack.pop()
@@ -759,8 +759,6 @@ export struct StarMapScreen {
     const parentPath: StarMapPathSegment[] = this.activePath.slice(0, -1)
     const parentStarmapId: string = this.activeStarmapIds[parentPath.length] ?? this.rootStarmapId
     const context: RouteEntryContext | undefined = this.routeEntryContexts.get(describeScenePath(this.activePath))
-    const centerX: number = context?.parentCenterX ?? 0
-    const centerY: number = context?.parentCenterY ?? 0
     const diameter: number = context?.parentDiameter ?? 0
     const artwork: Promise<image.PixelMap | undefined> = this.freezeRouteArtwork(diameter)
     const data: StarMapGraph | null = await this.readRouteGraph(parentStarmapId)
@@ -773,9 +771,25 @@ export struct StarMapScreen {
     }
     const childCamera: RouteCameraState = { scale: this.cameraScale,
       offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY }
-    const entryCamera: RouteCameraState | null = context?.entryCamera ?? null
-    this.stageRouteArtwork(false, centerX, centerY, diameter,
-      entryCamera === null ? null : this.artworkBetween(entryCamera, childCamera), frozen)
+    if (fromZoom && context !== undefined) {
+      this.routeCameras.set(describeScenePath(parentPath), this.parentCameraForExit(context, childCamera))
+    }
+    const parentCamera: RouteCameraState | undefined = this.routeCameras.get(describeScenePath(parentPath))
+    if (context !== undefined && parentCamera !== undefined) {
+      const transform: RouteArtworkTransform = this.artworkBetween(parentCamera, context.parentCamera)
+      const centerX: number = context.parentCenterX * transform.scale + transform.x
+      const centerY: number = context.parentCenterY * transform.scale + transform.y
+      const entryCamera: RouteCameraState | null = context.entryCamera
+      let projection: RouteArtworkTransform | null = null
+      if (entryCamera !== null) {
+        projection = this.artworkBetween({
+          scale: entryCamera.scale * transform.scale,
+          offsetX: entryCamera.offsetX * transform.scale + transform.x,
+          offsetY: entryCamera.offsetY * transform.scale + transform.y
+        }, childCamera)
+      }
+      this.stageRouteArtwork(false, centerX, centerY, diameter * transform.scale, projection, frozen)
+    }
     this.activePath = parentPath
     this.activeStarmapIds = this.activeStarmapIds.slice(0, -1)
     this.starmapId = parentStarmapId
@@ -787,6 +801,23 @@ export struct StarMapScreen {
     hilog.info(0x0000, 'StarMapGesture', 'route_switch depth=%{public}d pinch=%{public}s scale=%{public}s',
       this.activePath.length, String(this.gestureTracker.isPinching()), this.cameraScale.toFixed(3))
     this.resumePinchAfterRoute()
+  }
+
+  private parentCameraForExit(context: RouteEntryContext, child: RouteCameraState): RouteCameraState {
+    const previous: RouteCameraState = context.parentCamera
+    const entry: RouteCameraState | null = context.entryCamera
+    const cap: number = previous.scale * ROUTE_EXIT_RATIO *
+      Math.min(1, Math.min(this.canvasWidth, this.canvasHeight) * FOCUS_ENTER_COVERAGE / context.parentDiameter)
+    const ratio: number = entry !== null ? entry.scale / previous.scale : 0
+    const scale: number = ratio > 0 ? Math.min(child.scale / ratio, cap) : cap
+    const worldX: number = (context.parentCenterX - previous.offsetX) / previous.scale
+    const worldY: number = (context.parentCenterY - previous.offsetY) / previous.scale
+    const bounds: ContentBounds | null = context.childBounds
+    const x: number = bounds === null ? context.parentCenterX :
+      child.offsetX + (bounds.minX + bounds.width / 2) * child.scale
+    const y: number = bounds === null ? context.parentCenterY :
+      child.offsetY + (bounds.minY + bounds.height / 2) * child.scale
+    return { scale: scale, offsetX: x - worldX * scale, offsetY: y - worldY * scale }
   }
 
   private isWideLayout(): boolean {
@@ -1164,9 +1195,17 @@ export struct StarMapScreen {
         this.cameraScale = exitScale
         this.cameraOffsetX += (offsetX - this.cameraOffsetX) * portion
         this.cameraOffsetY += (offsetY - this.cameraOffsetY) * portion
-        void this.exitActiveCanvas()
+        void this.exitActiveCanvas(true)
         return
       }
+    }
+    if (this.routeArtworkPlaying && !this.routeArtworkEntering) {
+      const end: RoutePortalFrame = this.portalEnd
+      const k: number = scale / this.cameraScale
+      const dx: number = offsetX - this.cameraOffsetX * k
+      const dy: number = offsetY - this.cameraOffsetY * k
+      this.portalEnd = { x: end.x * k + dx, y: end.y * k + dy, diameter: end.diameter * k,
+        scale: end.scale * k, offsetX: end.offsetX * k + dx, offsetY: end.offsetY * k + dy }
     }
     this.cameraScale = scale
     this.cameraOffsetX = offsetX
@@ -1242,7 +1281,7 @@ export struct StarMapScreen {
     if (nextScale < previousScale && this.activePath.length > 0) {
       const exitScale: number | null = this.childExitScale()
       if (exitScale === null) return
-      if (nextScale <= exitScale) void this.exitActiveCanvas()
+      if (nextScale <= exitScale) void this.exitActiveCanvas(true)
       return
     }
     if (nextScale <= previousScale) {

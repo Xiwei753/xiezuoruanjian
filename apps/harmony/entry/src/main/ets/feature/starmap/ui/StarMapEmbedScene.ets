@@ -20,6 +20,34 @@ import { StarMapSceneRegistry } from '../platform/StarMapViewport'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
 import { StarMapScene } from './StarMapScene'
 
+// 每个时隙只启动一个预览。创建父图外壳时不在同一帧做完所有 Core 读取。
+class EmbedPreviewQueue {
+  private tasks: Array<() => void> = []
+  private timer: number = -1
+
+  add(task: () => void): void {
+    this.tasks.push(task)
+    this.requestTick()
+  }
+
+  remove(task: () => void): void {
+    const index: number = this.tasks.indexOf(task)
+    if (index >= 0) this.tasks.splice(index, 1)
+  }
+
+  private requestTick(): void {
+    if (this.timer >= 0 || this.tasks.length === 0) return
+    this.timer = setTimeout((): void => {
+      this.timer = -1
+      const next: (() => void) | undefined = this.tasks.shift()
+      if (next !== undefined) next()
+      this.requestTick()
+    }, 24)
+  }
+}
+
+const embedPreviewQueue: EmbedPreviewQueue = new EmbedPreviewQueue()
+
 @Component
 export struct StarMapEmbedScene {
   @Prop @Watch('onProjectionInputsChange') rootStarmapId: string = ''
@@ -111,14 +139,21 @@ export struct StarMapEmbedScene {
    */
   private loadGeneration: number = 0
 
-  async aboutToAppear() {
-    // 首次创建时 @Watch 不会触发；初始化由生命周期负责。
-    await this.reloadChildProjection()
+  private loadPreview: () => void = (): void => { void this.reloadChildProjection() }
+
+  aboutToAppear(): void {
+    this.onProjectionInputsChange()
   }
 
-  /** @Prop 更新：重建 childScenePath，并按新 route 重新解析/加载目标。 */
+  aboutToDisappear(): void {
+    embedPreviewQueue.remove(this.loadPreview)
+    this.loadGeneration++
+  }
+
   private onProjectionInputsChange(): void {
-    void this.reloadChildProjection()
+    this.loadGeneration++
+    embedPreviewQueue.remove(this.loadPreview)
+    embedPreviewQueue.add(this.loadPreview)
   }
 
   private async reloadChildProjection(): Promise<void> {
@@ -192,15 +227,7 @@ export struct StarMapEmbedScene {
 
   build() {
     if (this.isLoading) {
-      Column() {
-        LoadingProgress()
-          .width(24)
-          .height(24)
-      }
-      .width('100%')
-      .height('100%')
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
+      Blank().width('100%').height('100%')
     } else if (this.isCycleBoundary) {
       Column() {
       }
