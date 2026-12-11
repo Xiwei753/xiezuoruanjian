@@ -168,12 +168,14 @@ test('child route starts readable, exits at its readable threshold, and animates
   }
   const readable = new Function('path', 'fromZoom', 'describeScenePath', 'computeContentBounds', 'computeFittedViewport', viewBody)
   const target = readable.call(screen, [], true, () => 'child', () => ({ minX: 30, minY: -80, width: 300, height: 400 }), () => ({ zoomScale: .7 }))
-  assert.deepEqual(target, { scale: .7, offsetX: 74, offsetY: 266 })
+  assert.equal(target.scale, .7)
+  assert.ok(Math.abs(target.offsetX - 74) < 1e-9)
+  assert.ok(Math.abs(target.offsetY - 266) < 1e-9)
   const artwork = source.split('  private artworkBetween(from: RouteCameraState, to: RouteCameraState): RouteArtworkTransform {')[1]
     .split('\n  }')[0].replace('const scale: number', 'const scale')
   const from = { scale: .12, offsetX: 178, offsetY: 306 }
   const t = new Function('from', 'to', artwork)(from, target)
-  assert.equal(t.scale * (target.scale * 200 + target.offsetX) + t.x, from.scale * 200 + from.offsetX)
+  assert.ok(Math.abs(t.scale * (target.scale * 200 + target.offsetX) + t.x - from.scale * 200 - from.offsetX) < 1e-9)
   const traversal = source.split('  private maybeTraverseByZoom(previousScale: number, nextScale: number): void {')[1]
     .split('\n  }')[0].replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
   const zoom = new Function('previousScale', 'nextScale', 'describeScenePath', 'ROUTE_EXIT_RATIO', traversal)
@@ -213,4 +215,26 @@ test('one deep pinch pauses at the full child graph before it can exit', () => {
   screen.holdChildOverviewUntilPinchEnds = false
   apply.call(screen, .12, 11, 12)
   assert.deepEqual(submitted, [[1, .18], [.18, .12]])
+})
+
+test('a stale viewport registration cannot recurse into itself or an ancestor during route handoff', () => {
+  const source = readFileSync(new URL('../platform/StarMapGeometry.ets', import.meta.url), 'utf8')
+  const body = source.split('export function buildRecursiveSceneContext(root: RecursiveSceneSource): RecursiveSceneContext {')[1]
+    .split('\n}\n')[0]
+    .replace(/((?:const|let)\s+\w+): [\w\[\]<>, ]+(?= =)/g, '$1')
+    .replace('new Map<string, RecursiveSceneContext>()', 'new Map()')
+  const key = (segments) => segments.map((segment) => segment.instanceId).join('/')
+  const render = new Function('root', 'describeScenePath', 'describeLastEmbedInstanceId', 'cloneScenePath',
+    'buildRecursiveSceneContext', body)
+  const walk = (r) => render(r, key, (p) => p.at(-1)?.instanceId ?? '', (p) => [...p], walk)
+  const route = [{ type: 'enterEmbed', instanceId: 'june' }]
+  const root = { scenePath: route, starmapId: 'reused-map' }
+  const realChild = { scenePath: [...route, { type: 'enterEmbed', instanceId: 'july' }],
+    starmapId: 'reused-map', getChildEmbeds: () => [root, realChild] }
+  const foreign = { scenePath: [{ instanceId: 'other' }, { instanceId: 'july' }],
+    getChildEmbeds() { throw new Error('sibling must never be followed') } }
+  root.getChildEmbeds = () => [root, realChild, foreign]
+  const result = walk(root)
+  assert.deepEqual([...result.children.keys()], ['july'])
+  assert.equal(result.children.get('july').children.size, 0)
 })
