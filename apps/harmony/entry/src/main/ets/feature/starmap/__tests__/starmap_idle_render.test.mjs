@@ -23,11 +23,11 @@ test('normal drawing and hit geometry share the routed edges, with a separate co
 
 test('embedded connection preview draws the same shaft and dash, but no arrowhead', () => {
   const body = component('StarMapScene').split('  drawEdges() {')[1]
-    .split('  private edgePointInBox')[0].trimEnd().slice(0, -1)
+    .split('  private drawOverviewDots')[0].split('  /** 跟桌面端一样')[0].trimEnd().slice(0, -1)
     .replace(/(const\s+\w+): [\w\[\]]+(?=\s*=)/g, '$1')
   const arrow = [{ x: 3, y: 2 }, { x: 5, y: 0 }, { x: 3, y: -2 }]
   const drawEdges = new Function('edgeLabelWorldFactor', 'edgeArrowPoints', 'EDGE_ARROW_SIZE',
-    'EDGE_LABEL_FONT_SIZE', body)
+    'EDGE_LABEL_FONT_SIZE', 'EDGE_ARROW_MIN_SCALE', body)
   const points = [{ x: 0, y: 0 }, { x: 5, y: 0 }]
   function draw(isActive) {
     const strokes = []
@@ -41,9 +41,9 @@ test('embedded connection preview draws the same shaft and dash, but no arrowhea
       themeConfig: { colors: { outline: '#000' } },
       routedPreviewId: '', routedPreviewRenders: null,
       localEdgeRenders: [{ edgeId: 'e', kind: 'DependsOn', points, label: null }],
-      strokeEdgePath(_, path) { strokes.push(path) }, isCameraScene: () => isActive
+      strokeEdgePath(_, path) { strokes.push(path) }, drawOverviewDots() {}, isCameraScene: () => isActive
     }
-    drawEdges.call(scene, () => 1, (path) => { calls.push(path); return arrow }, 8, 12)
+    drawEdges.call(scene, () => 1, (path) => { calls.push(path); return arrow }, 8, 12, 0.1)
     return { strokes, dashes, calls }
   }
   assert.deepEqual(draw(false), { strokes: [points], dashes: [[6, 4], []], calls: [] })
@@ -57,13 +57,13 @@ test('edge hit testing skips the arrowhead in an embedded preview', () => {
     .split('\n}\n\nfunction distanceToEdgePath')[0]
     .replace(/((?:const|let)\s+\w+): [\w\[\] |]+(?= =)/g, '$1')
   const hit = new Function('edges', 'x', 'y', 'tolerance', 'sceneScale', 'includeArrow',
-    'edgeLabelWorldFactor', 'edgeArrowPoints', 'distanceToEdgePath', 'EDGE_ARROW_SIZE', body)
+    'edgeLabelWorldFactor', 'edgeArrowPoints', 'distanceToEdgePath', 'EDGE_ARROW_SIZE', 'EDGE_ARROW_MIN_SCALE', body)
   const call = (includeArrow, shaftDistance) => {
     const points = []
     const arrow = []
     const edge = { points, label: null }
     const result = hit([edge], 0, 0, 4, 1, includeArrow, () => 1, () => arrow,
-      (path) => path === arrow ? 0 : shaftDistance, 8)
+      (path) => path === arrow ? 0 : shaftDistance, 8, 0.1)
     return result === edge
   }
   assert.equal(call(false, 1), true)
@@ -140,4 +140,50 @@ test('ancestor zoom refreshes child hit geometry on lookup without invalidating 
   assert.equal(new Function('scenePath', 'describeScenePath', find).call(registry, [], () => 'child'), handle)
   assert.deepEqual([handle.scale, handle.offsetX, handle.offsetY], [0.8, 120, 180])
   assert.match(source, /EDGE_LABEL_FONT_SIZE \* labelFactor \* this\.boxScale\(\)\}vp sans-serif/)
+})
+
+test('previews paint overview dots on canvas; only an open graph builds text cards', () => {
+  const source = component('StarMapScene')
+  assert.match(source, /if \(!active\) this\.drawOverviewDots\(ctx\)/)
+  assert.match(source, /if \(this\.graph && this\.isCameraScene\(\)\) \{\s*ForEach\(this\.graph\.nodes/)
+  const draw = source.split('  private drawOverviewDots(ctx: CanvasRenderingContext2D): void {')[1]
+    .split('\n  }')[0].replace(/(const\s+\w+): \w+(?= =)/g, '$1')
+  const dots = []
+  new Function('ctx', draw).call({
+    nodeRects: [{ x: 20, y: 30, width: 60, height: 20 }],
+    edgePointInBox: ({ x, y }) => ({ x: x * .25 + 3, y: y * .25 - 6 }),
+    themeConfig: { colors: { onSurfaceVariant: '#333' } }
+  }, { beginPath() {}, moveTo() {}, arc(x, y, r) { dots.push([x, y, r]) }, fill() {} })
+  assert.deepEqual(dots, [[15.5, 4, 1.5]])
+})
+
+test('child route starts readable, exits at its readable threshold, and animates only the artwork', () => {
+  const source = component('StarMapScreen')
+  const viewBody = source.split('  private readableChildCamera(path: StarMapPathSegment[]): RouteCameraState {')[1]
+    .split('\n  }')[0].replace(/(const\s+\w+): [\w |]+(?= =)/g, '$1')
+  const screen = {
+    canvasWidth: 400, canvasHeight: 700,
+    routeCameras: new Map([['child', { scale: .12, offsetX: 999, offsetY: 999 }]]),
+    sceneRegistry: { find: () => ({ rects: [{}] }) }
+  }
+  const readable = new Function('path', 'describeScenePath', 'computeContentBounds', 'ROUTE_EXIT_RATIO', viewBody)
+  const target = readable.call(screen, [], () => 'child', () => ({ minX: 30, minY: -80, width: 300, height: 400 }), .82)
+  assert.deepEqual(target, { scale: 1, offsetX: 20, offsetY: 230 })
+  const artwork = source.split('  private artworkBetween(from: RouteCameraState, to: RouteCameraState): RouteArtworkTransform {')[1]
+    .split('\n  }')[0].replace('const scale: number', 'const scale')
+  const from = { scale: .12, offsetX: 178, offsetY: 306 }
+  const t = new Function('from', 'to', artwork)(from, target)
+  assert.equal(t.scale * (target.scale * 200 + target.offsetX) + t.x, from.scale * 200 + from.offsetX)
+  const traversal = source.split('  private maybeTraverseByZoom(previousScale: number, nextScale: number): void {')[1]
+    .split('\n  }')[0].replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
+  const zoom = new Function('previousScale', 'nextScale', 'describeScenePath', traversal)
+  let exits = 0
+  Object.assign(screen, { activePath: [{}], routeEntryContexts: new Map([['child', { exitScale: .82 }]]),
+    exitActiveCanvas() { exits += 1 } })
+  zoom.call(screen, 1, .9, () => 'child')
+  assert.equal(exits, 0)
+  zoom.call(screen, .9, .8, () => 'child')
+  assert.equal(exits, 1)
+  assert.match(source, /\.scale\(\{ x: this\.routeArtworkScale[^\n]*centerX: '0%'/)
+  assert.match(source, /animateTo\(\{\s*duration: ROUTE_MOTION_MS/)
 })

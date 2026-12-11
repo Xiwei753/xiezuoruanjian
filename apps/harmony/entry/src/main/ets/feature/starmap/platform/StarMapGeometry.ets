@@ -588,6 +588,9 @@ export function edgeArrowPoints(points: PlatformPoint[], size: number): Platform
 export const EDGE_LABEL_FONT_SIZE: number = 14
 export const EDGE_LABEL_MIN_SCALE: number = 0.65
 export const EDGE_ARROW_SIZE: number = 10
+// 缩成总览时不要让屏幕固定大小的箭头盖过整个节点。
+export const EDGE_ARROW_MIN_SCALE: number = 0.1
+
 
 export function edgeLabelWorldFactor(sceneScale: number): number {
   return sceneScale < EDGE_LABEL_MIN_SCALE ? 0 : Math.min(1, 1 / sceneScale)
@@ -1098,7 +1101,7 @@ export function hitTestEdge(
   let bestDistance: number = tolerance
   for (const edge of edges) {
     const shaftDistance: number = distanceToEdgePath(edge.points, x, y)
-    const distance: number = includeArrow
+    const distance: number = includeArrow && sceneScale >= EDGE_ARROW_MIN_SCALE
       ? Math.min(shaftDistance, distanceToEdgePath(edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / sceneScale), x, y))
       : shaftDistance
     // 严格小于：完全同距离时保留先遍历到的那条，和上面写的注释一致。

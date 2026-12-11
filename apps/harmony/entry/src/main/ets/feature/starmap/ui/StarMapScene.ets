@@ -96,7 +96,7 @@ import {
   RecursiveSceneContext, RecursiveSceneSource, RecursiveHit,
   deriveNodeRectFromLayoutNode,
   buildEdgeRenders, routingAnchor, routingEdge, routingEndpointId,
-  edgeArrowPoints, edgeLabelWorldFactor, EDGE_LABEL_FONT_SIZE, EDGE_ARROW_SIZE,
+  edgeArrowPoints, edgeLabelWorldFactor, EDGE_LABEL_FONT_SIZE, EDGE_ARROW_SIZE, EDGE_ARROW_MIN_SCALE,
   screenToCanvas, canvasToScreen, buildCircleResponseBands,
   buildRecursiveSceneContext, resolveRecursiveHit, convertPointToRoot,
   buildTargetPathForHost, describeScenePath, describeTargetPath,
@@ -1393,6 +1393,7 @@ private refitAfterContentAdded(): void {
    * 不触发任何拒绝或递归展开。
    */
   onRouteIdentityChange() {
+    this.endUnifiedPinch()
     this.unregisterSceneHandle()
     this.hasFittedView = false
     this.recomputeLayoutAndGeometry()
@@ -2581,6 +2582,7 @@ private refitAfterContentAdded(): void {
     ctx.clearRect(0, 0, ctx.width, ctx.height)
     const active: boolean = this.isCameraScene()
     const scale: number = this.viewportScaleValue()
+    const showArrows: boolean = active && scale >= EDGE_ARROW_MIN_SCALE
     const labelFactor: number = active ? edgeLabelWorldFactor(scale) : 0
     if (labelFactor > 0) {
       ctx.font = `${EDGE_LABEL_FONT_SIZE * labelFactor * this.boxScale()}vp sans-serif`
@@ -2602,7 +2604,7 @@ private refitAfterContentAdded(): void {
       }
       this.strokeEdgePath(ctx, edge.points)
       ctx.setLineDash([])
-      if (active) {
+      if (showArrows) {
         this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / scale))
       }
 
@@ -2617,6 +2619,22 @@ private refitAfterContentAdded(): void {
         ctx.fillText(edge.label, point.x, point.y)
       }
     }
+    if (!active) this.drawOverviewDots(ctx)
+  }
+
+  /** 跟桌面端一样，圆内只画关系线和概览点，不创建正文卡片或孙层画布。 */
+  private drawOverviewDots(ctx: CanvasRenderingContext2D): void {
+    const radius: number = 1.5
+    ctx.fillStyle = this.themeConfig.colors.onSurfaceVariant
+    ctx.beginPath()
+    for (const rect of this.nodeRects) {
+      const position: PlatformPoint = this.edgePointInBox({
+        x: rect.x + rect.width / 2, y: rect.y + rect.height / 2
+      })
+      ctx.moveTo(position.x + radius, position.y)
+      ctx.arc(position.x, position.y, radius, 0, Math.PI * 2)
+    }
+    ctx.fill()
   }
 
   private edgePointInBox(point: PlatformPoint): PlatformPoint {
@@ -3418,8 +3436,8 @@ private refitAfterContentAdded(): void {
           this.drawEdges()
         })
 
-      // 2. 节点层
-      if (this.graph) {
+      // 2. 可编辑卡片只属于当前打开的图；嵌入层由 Canvas 画概览。
+      if (this.graph && this.isCameraScene()) {
         ForEach(this.graph.nodes, (node: StarMapNode) => {
           this.StarMapNodeItem(node)
         }, (node: StarMapNode) => node.id)
