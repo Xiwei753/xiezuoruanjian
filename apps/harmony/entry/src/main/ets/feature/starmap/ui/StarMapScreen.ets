@@ -18,6 +18,7 @@ import { PlatformApiResolver } from '../../../platform/version/PlatformApiResolv
 import { HdsAppDestinationApi23 } from '../../../app/navigation/impl/api23/HdsAppDestinationApi23'
 import { buildNavMenuItems } from '../../../app/navigation/NavigationHeaderActionMenu'
 import { StarMapGestureStateTracker } from '../platform/StarMapGestureState'
+import { logPinchBegin, logPinchEnd } from '../platform/StarMapDiagnostics'
 import {
   RecursiveSceneSource, EmbedFocusProbe,
   PlatformEdgeRender, PlatformNodeRect, resolveEdgeEndpointAnchor,
@@ -31,7 +32,7 @@ import {
 } from '../platform/StarMapVisualLod'
 import {
   StarMapSceneRegistry,
-  computeCameraZoomAround, computeContentBounds, computeFittedViewport, ContentBounds
+  computeCameraPinch, computeCameraZoomAround, computeContentBounds, computeFittedViewport, ContentBounds
 } from '../platform/StarMapViewport'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
 import { StarMapSelectionKind } from '../platform/StarMapSelectionState'
@@ -188,8 +189,14 @@ export struct StarMapScreen {
   private routeEntryContexts: Map<string, RouteEntryContext> = new Map<string, RouteEntryContext>()
   /** route 加载/镜头恢复期间不触发缩放穿越，避免反馈环。 */
   private routeTransitioning: boolean = false
-  private holdChildOverviewUntilPinchEnds: boolean = false
-  private pendingChildPinchExit: boolean = false
+  @State pinchEpoch: number = 0
+  private pinchBase: RouteCameraState = { scale: 1, offsetX: 0, offsetY: 0 }
+  private pinchBaseRatio: number = 1
+  private pinchRatio: number = 1
+  private pinchX: number = 0
+  private pinchY: number = 0
+  private routePinchRatio: number = 1
+  private routePinchEpoch: number = 0
   private zoomTraversalTimerId: number = -1
   private pendingZoomPrevious: number = -1
   private pendingZoomNext: number = -1
@@ -313,6 +320,7 @@ export struct StarMapScreen {
     this.routeArtworkPlaying = false
     this.routeFrame = undefined
     this.routeRequestGeneration++
+    this.gestureTracker.endPinch()
     this.backlinkGeneration++
     if (this.unregisterPeerSync !== null) {
       this.unregisterPeerSync()
@@ -590,8 +598,8 @@ export struct StarMapScreen {
     }
   }
 
-  private async freezeRouteArtwork(): Promise<image.PixelMap | undefined> {
-    if (!this.canvasActive) return undefined
+  private async freezeRouteArtwork(diameter: number): Promise<image.PixelMap | undefined> {
+    if (diameter <= 0 || !this.canvasActive) return undefined
     try {
       return await this.getUIContext().getComponentSnapshot().get(ROUTE_ARTWORK_ID, { scale: 0.65 })
     } catch (error) {
@@ -674,8 +682,8 @@ export struct StarMapScreen {
   private async openActiveRoute(path: StarMapPathSegment[], fromZoom: boolean): Promise<void> {
     if (this.routeTransitioning) return
     this.routeTransitioning = true
-    this.holdChildOverviewUntilPinchEnds = false
-    this.pendingChildPinchExit = false
+    this.routePinchRatio = this.pinchRatio
+    this.routePinchEpoch = this.pinchEpoch
     const request: number = ++this.routeRequestGeneration
     const ids: string[] | null = await this.resolveStarmapIdChain(path)
     if (request !== this.routeRequestGeneration || ids === null) {
@@ -706,20 +714,19 @@ export struct StarMapScreen {
       exitScale: exitScale, parentCenterX: center.x, parentCenterY: center.y, parentDiameter: diameter,
       childBounds: childBounds, entryCamera: entryCamera
     })
+    const artwork: Promise<image.PixelMap | undefined> = this.freezeRouteArtwork(diameter)
     const data: StarMapGraph | null = await this.readRouteGraph(targetStarmapId)
+    const frozen: image.PixelMap | undefined = await artwork
     if (request !== this.routeRequestGeneration || !this.canvasActive) return
     if (data === null) {
       this.routeTransitioning = false
       this.showSearchFocusToast('无法加载子星图')
       return
     }
-    const frozen: image.PixelMap | undefined = diameter > 0 ? await this.freezeRouteArtwork() : undefined
-    if (request !== this.routeRequestGeneration || !this.canvasActive) return
     this.routeCameras.set(describeScenePath(path), target)
     this.stageRouteArtwork(true, center.x, center.y, diameter,
       entryCamera === null ? null : this.artworkBetween(entryCamera, target), frozen)
     // 先丢掉上一张图的几何，避免新 route 的 scenePath 与旧 graph 混一帧。
-    this.graph = null
     this.activePath = path
     this.activeStarmapIds = ids
     this.starmapId = targetStarmapId
@@ -728,6 +735,7 @@ export struct StarMapScreen {
     this.restoreRouteCamera(path)
     void this.loadStarMap(data)
     this.finishRouteWithMotion(request)
+    this.resumePinchAfterRoute()
   }
 
   private enterEmbedRoute(path: StarMapPathSegment[], fromZoom: boolean = false): void {
@@ -742,43 +750,30 @@ export struct StarMapScreen {
       return
     }
     this.routeTransitioning = true
-    this.holdChildOverviewUntilPinchEnds = false
-    this.pendingChildPinchExit = false
+    this.routePinchRatio = this.pinchRatio
+    this.routePinchEpoch = this.pinchEpoch
     const request: number = ++this.routeRequestGeneration
     this.saveRouteCamera(this.activePath)
     const parentPath: StarMapPathSegment[] = this.activePath.slice(0, -1)
-    let parentStarmapId: string = this.rootStarmapId
-    if (parentPath.length > 0) {
-      const resolved = await this.bridge.resolveStarMapPath(this.rootStarmapId, parentPath)
-      if (request !== this.routeRequestGeneration) {
-        return
-      }
-      if (!resolved.success || !resolved.data || !resolved.data.finalStarmapId) {
-        this.routeTransitioning = false
-        this.showSearchFocusToast('无法返回上层星图')
-        return
-      }
-      parentStarmapId = resolved.data.finalStarmapId
-    }
+    const parentStarmapId: string = this.activeStarmapIds[parentPath.length] ?? this.rootStarmapId
     const context: RouteEntryContext | undefined = this.routeEntryContexts.get(describeScenePath(this.activePath))
+    const centerX: number = context?.parentCenterX ?? 0
+    const centerY: number = context?.parentCenterY ?? 0
+    const diameter: number = context?.parentDiameter ?? 0
+    const artwork: Promise<image.PixelMap | undefined> = this.freezeRouteArtwork(diameter)
     const data: StarMapGraph | null = await this.readRouteGraph(parentStarmapId)
+    const frozen: image.PixelMap | undefined = await artwork
     if (request !== this.routeRequestGeneration || !this.canvasActive) return
     if (data === null) {
       this.routeTransitioning = false
       this.showSearchFocusToast('无法加载上层星图')
       return
     }
-    const centerX: number = context?.parentCenterX ?? 0
-    const centerY: number = context?.parentCenterY ?? 0
-    const diameter: number = context?.parentDiameter ?? 0
-    const frozen: image.PixelMap | undefined = diameter > 0 ? await this.freezeRouteArtwork() : undefined
-    if (request !== this.routeRequestGeneration || !this.canvasActive) return
     const childCamera: RouteCameraState = { scale: this.cameraScale,
       offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY }
     const entryCamera: RouteCameraState | null = context?.entryCamera ?? null
     this.stageRouteArtwork(false, centerX, centerY, diameter,
       entryCamera === null ? null : this.artworkBetween(entryCamera, childCamera), frozen)
-    this.graph = null
     this.activePath = parentPath
     this.activeStarmapIds = this.activeStarmapIds.slice(0, -1)
     this.starmapId = parentStarmapId
@@ -787,6 +782,7 @@ export struct StarMapScreen {
     this.restoreRouteCamera(parentPath)
     void this.loadStarMap(data)
     this.finishRouteWithMotion(request)
+    this.resumePinchAfterRoute()
   }
 
   private isWideLayout(): boolean {
@@ -1093,36 +1089,77 @@ export struct StarMapScreen {
     }
   }
 
-  /**
-   * 改全局相机。Scene 层（根或子）都通过根 Scene 的回调调到这里。
-   */
-  applyCamera(scale: number, offsetX: number, offsetY: number) {
-    if (this.routeTransitioning || (scale === this.cameraScale &&
+  private currentRouteCamera(): RouteCameraState {
+    return { scale: this.cameraScale, offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY }
+  }
+
+  private startCanvasPinch(event: GestureEvent): void {
+    if (this.isLoading || this.starMapProofVisible) return
+    this.pinchBase = this.currentRouteCamera()
+    this.pinchBaseRatio = 1
+    this.pinchRatio = 1
+    this.pinchEpoch++
+    this.gestureTracker.beginPinch(event.pinchCenterX, event.pinchCenterY)
+    logPinchBegin(event.pinchCenterX, event.pinchCenterY, this.cameraScale)
+  }
+
+  private updateCanvasPinch(event: GestureEvent): void {
+    if (!this.gestureTracker.isPinching() || !Number.isFinite(event.scale) || event.scale <= 0) return
+    this.pinchRatio = event.scale
+    this.pinchX = event.pinchCenterX
+    this.pinchY = event.pinchCenterY
+    this.applyCanvasPinch()
+  }
+
+  private applyCanvasPinch(): void {
+    const next = computeCameraPinch(this.pinchBase, this.pinchBase.scale,
+      this.pinchBaseRatio, this.pinchRatio, this.pinchX, this.pinchY)
+    this.applyCamera(next.scale, next.offsetX, next.offsetY)
+  }
+
+  private resumePinchAfterRoute(): void {
+    if (!this.gestureTracker.isPinching()) return
+    this.pinchBase = this.currentRouteCamera()
+    if (this.pinchEpoch !== this.routePinchEpoch) {
+      this.pinchBaseRatio = this.pinchRatio
+      return
+    }
+    // ArkUI 的 scale 是从双指落下累计；换层后从跨越阈值时的比例接着算。
+    this.pinchBaseRatio = this.routePinchRatio
+    if (this.pinchRatio !== this.pinchBaseRatio) this.applyCanvasPinch()
+  }
+
+  private endCanvasPinch(): void {
+    if (!this.gestureTracker.isPinching()) return
+    this.gestureTracker.endPinch()
+    logPinchEnd(this.cameraScale)
+    this.recomputeVisualFocus()
+    this.consumePendingZoomTraversal()
+  }
+
+  applyCamera(scale: number, offsetX: number, offsetY: number): void {
+    if ((this.routeTransitioning && !this.routeArtworkPlaying) || (scale === this.cameraScale &&
         offsetX === this.cameraOffsetX && offsetY === this.cameraOffsetY)) return
     const previousScale: number = this.cameraScale
-    if (scale > previousScale) this.pendingChildPinchExit = false
-    if (this.holdChildOverviewUntilPinchEnds) {
-      if (scale <= previousScale) return
-      this.holdChildOverviewUntilPinchEnds = false
+    // 缩小经过全览后可在同一手势继续退出；按钮缩小仍保留全览停点。
+    if (!this.routeTransitioning && !this.gestureTracker.isPinching()) {
+      const overview: RouteCameraState | null = this.snapChildOverview(scale)
+      if (overview !== null) {
+        scale = overview.scale
+        offsetX = overview.offsetX
+        offsetY = overview.offsetY
+      }
     }
-    const overview = this.snapChildOverview(scale)
-    if (overview !== null) {
-      scale = overview.scale
-      offsetX = overview.offsetX
-      offsetY = overview.offsetY
-      this.holdChildOverviewUntilPinchEnds = this.gestureTracker.isPinching()
-    }
-    if (scale < previousScale && this.gestureTracker.isPinching() &&
-        !this.holdChildOverviewUntilPinchEnds && this.activePath.length > 0) {
+    if (!this.routeTransitioning && scale < previousScale && this.activePath.length > 0) {
       const exitScale: number | null = this.childExitScale()
-      if (exitScale !== null && scale <= exitScale) {
-        // 手还在捏时停在退场阈值。后面的收拢只由圆形过渡完成。
-        this.pendingChildPinchExit = true
-        if (previousScale <= exitScale) return
+      if (exitScale !== null && scale <= exitScale && this.gestureTracker.isPinching()) {
+        // 固定退场起点到阈值；超出的缩放量在父图继续，双指无需松开。
         const portion: number = (previousScale - exitScale) / (previousScale - scale)
-        scale = exitScale
-        offsetX = this.cameraOffsetX + (offsetX - this.cameraOffsetX) * portion
-        offsetY = this.cameraOffsetY + (offsetY - this.cameraOffsetY) * portion
+        this.cameraScale = exitScale
+        this.cameraOffsetX += (offsetX - this.cameraOffsetX) * portion
+        this.cameraOffsetY += (offsetY - this.cameraOffsetY) * portion
+        void this.exitActiveCanvas()
+        return
       }
     }
     this.cameraScale = scale
@@ -1199,13 +1236,7 @@ export struct StarMapScreen {
     if (nextScale < previousScale && this.activePath.length > 0) {
       const exitScale: number | null = this.childExitScale()
       if (exitScale === null) return
-      if (nextScale <= exitScale && !this.gestureTracker.isPinching()) {
-        this.exitActiveCanvas()
-      } else if (nextScale <= exitScale) {
-        this.pendingChildPinchExit = true
-      } else {
-        this.pendingChildPinchExit = false
-      }
+      if (nextScale <= exitScale) void this.exitActiveCanvas()
       return
     }
     if (nextScale <= previousScale) {
@@ -1563,19 +1594,7 @@ export struct StarMapScreen {
             onEnterEmbed: (path: StarMapPathSegment[]): void => {
               this.enterEmbedRoute(path)
             },
-            // 捏合结束时再判一次焦点：捏合过程中每帧都会改相机，
-            // 但那一帧的投影可能还没稳定，手势收尾才是干净的时机。
-            onFocusRecomputeRequested: () => {
-              this.holdChildOverviewUntilPinchEnds = false
-              const exit: boolean = this.pendingChildPinchExit
-              this.pendingChildPinchExit = false
-              if (exit) {
-                void this.exitActiveCanvas()
-                return
-              }
-              this.recomputeVisualFocus()
-              this.consumePendingZoomTraversal()
-            },
+            pinchEpoch: this.pinchEpoch,
             // Issue #982：根 Scene 完成几何重算后通知页面把搜索目标解析成相机/选中。
             onSceneGeometryReady: () => {
               this.scheduleSearchFocus()
@@ -1772,6 +1791,13 @@ export struct StarMapScreen {
       }
     }
     .alignContent(Alignment.BottomEnd)
+    .priorityGesture(
+      PinchGesture({ fingers: 2, distance: 1 })
+        .onActionStart((event: GestureEvent): void => this.startCanvasPinch(event))
+        .onActionUpdate((event: GestureEvent): void => this.updateCanvasPinch(event))
+        .onActionEnd((): void => this.endCanvasPinch())
+        .onActionCancel((): void => this.endCanvasPinch())
+    )
     .clip(true)
     .layoutWeight(1)
     .width('100%')

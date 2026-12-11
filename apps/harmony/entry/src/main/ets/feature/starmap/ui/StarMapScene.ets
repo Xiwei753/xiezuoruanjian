@@ -121,12 +121,11 @@ import { StarMapSyncBarrier } from '../platform/StarMapSyncBarrier'
 import {
   StarMapSceneNode, StarMapSceneRegistry, Viewport,
   ContentBounds, computeContentBounds, computeFittedViewport,
-  computeCameraPinch, GlobalCameraTransform,
   finiteMultiply, finiteAdd, finiteSubtract,
   clampItemToEmbedSafeArea, computeEmbedInnerContentSafeSide, CIRCLE_INNER_SAFE_RATIO
 } from '../platform/StarMapViewport'
 import {
-  logPinchBegin, logPinchEnd, logRecursiveHit, logViewportState, logCreateResult,
+  logRecursiveHit, logCreateResult,
   logSelectionChanged, logConnectBegin, logConnectEnd
 } from '../platform/StarMapDiagnostics'
 import {
@@ -428,7 +427,6 @@ export struct StarMapScene {
    * 单独留一个回调而不是让 Scene 自己改 focusScenePath：焦点住在 StarMapScreen，
    * Scene 只报告"树变了、相机稳了，该重判一次了"。
    */
-  onFocusRecomputeRequested: () => void = () => {}
 
   /**
    * Issue #982：根 Scene 完成几何重算后通知页面。
@@ -561,17 +559,6 @@ export struct StarMapScene {
   /** 上一次注册使用的路径。活动画布切换时要按旧路径注销，不能按新路径找。 */
   private registeredScenePath: StarMapPathSegment[] = []
   private hasRegisteredScene: boolean = false
-
-  // ─── 全局相机双指缩放状态（只在根 Scene 上被改） ───
-  /** 两指抬起到只剩 0 指 */
-  private pinchWasActive: boolean = false
-  /** 双指落下那一刻的全局相机比例（每一帧都从它算，不吃上一帧的结果） */
-  private pinchBaseScale: number = 1
-  /** 双指落下那一刻的全局相机偏移 */
-  private pinchBaseOffsetX: number = 0
-  private pinchBaseOffsetY: number = 0
-  // 捏合幅度直接来自 PinchGesture 事件的 event.scale（相对手势起点的累计比例），
-  // 不再自己记两指距离。之前那套 fingerMap / fingerPoints 裸触摸模拟已整体删除（#818 复审）。
 
   // ─── 跨层连线状态 ───
   /** connect 起点：相对根星图的完整 StarMapTargetPath（#816 跨层连线靠它） */
@@ -1193,83 +1180,16 @@ private refitAfterContentAdded(): void {
     return { x: node.width, y: node.height }
   }
 
-  // ─── 高优先级双指缩放入口 = 全局相机（只在根 Scene 上生效，#818） ───
+  @Prop @Watch('onCanvasPinchStart') pinchEpoch: number = 0
 
-  /**
-   * Pinch 认领：记下全局相机起点，并**原子接管**之前单指留下的业务状态（#818 复审）。
-   *
-   * 真机上第一根手指落下时，节点 / Embed / 空白各自的 Tap、LongPress、Pan 就已经
-   * 在竞争了，第二根手指才让 Pinch 认领——也就是说我们接手时现场可能已经有：
-   * 选中态、节点菜单、创建菜单、连线的预览线、甚至正在拖的画布。这些必须一起收掉，
-   * 否则用户会看到"捏合的同时弹了个菜单""捏着捏着连上了线"。
-   *
-   * 之后所有单指回调入口都有 `if (this.gestureTracker.isPinching()) return` 兜底，
-   * 而 tracker 的单指 begin* 也拒绝在 pinch 期间改写 mode，双向都堵住。
-   */
-  private beginPriorityPinch(event: GestureEvent): void {
-    if (!this.isCameraScene()) {
-      return
-    }
-    const centerX: number = event.pinchCenterX
-    const centerY: number = event.pinchCenterY
-    this.pinchWasActive = true
-    this.pinchBaseScale = this.cameraViewport.zoomScale > 0 ? this.cameraViewport.zoomScale : 1
-    this.pinchBaseOffsetX = this.cameraViewport.offsetX
-    this.pinchBaseOffsetY = this.cameraViewport.offsetY
-    // beginPinch 会重建整个 GestureState，原子覆盖掉当时的 pan / 菜单 / 连线 / 移动
-    this.gestureTracker.beginPinch(centerX, centerY)
+  private onCanvasPinchStart(): void {
+    if (!this.isCameraScene() || !this.gestureTracker.isPinching()) return
     this.closeSupersededConnectIfNeeded()
     this.clearConnectVisualState()
     this.panActive = false
     this.showNodeMenu = false
     this.showCreateMenu = false
     this.nodeMenuNodeId = ''
-    logViewportState(this.pinchBaseScale, this.pinchBaseOffsetX, this.pinchBaseOffsetY)
-    logPinchBegin(centerX, centerY, this.pinchBaseScale)
-  }
-
-  /**
-   * Pinch 移动：改全局相机。
-   *
-   * `event.scale` 是相对本次手势起点的累计比例（1.0 = 两指刚落下），
-   * 每一帧都拿它和 `pinchBaseScale` 重算，而不是在上一帧的结果上继续叠。
-   * 锚点是 `event.pinchCenterX / pinchCenterY`，也就是双指中点在根组件坐标系里的位置。
-   */
-  private updatePriorityPinch(event: GestureEvent): void {
-    if (!this.isCameraScene() || !this.pinchWasActive) {
-      return
-    }
-    const ratio: number = event.scale
-    if (!Number.isFinite(ratio) || ratio <= 0) {
-      return
-    }
-    const next: GlobalCameraTransform = computeCameraPinch(
-      {
-        scale: this.pinchBaseScale,
-        offsetX: this.pinchBaseOffsetX,
-        offsetY: this.pinchBaseOffsetY
-      },
-      this.pinchBaseScale,
-      1,
-      ratio,
-      event.pinchCenterX,
-      event.pinchCenterY
-    )
-    this.applyCameraTransform(next.scale, next.offsetX, next.offsetY)
-  }
-
-  /** 双指抬起：清掉手势状态，避免下次沿用上一次的比例基准。 */
-  private endUnifiedPinch(): void {
-    if (!this.pinchWasActive) {
-      return
-    }
-    logPinchEnd(this.cameraViewport.zoomScale)
-    this.pinchWasActive = false
-    this.gestureTracker.endPinch()
-    // 捏合收尾：投影比例稳下来了，再判一次视觉焦点（#820）。
-    // 捏合过程中每帧都在改相机，但子 Scene 可能正在按新比例重建实例，
-    // 手势结束那一刻注册表里的树才和最终相机一致。
-    this.onFocusRecomputeRequested()
   }
 
   /** 连线路由只允许写入或预览在 Core 指定的宿主，不能退回其他画布。 */
@@ -1396,7 +1316,6 @@ private refitAfterContentAdded(): void {
    * 不触发任何拒绝或递归展开。
    */
   onRouteIdentityChange() {
-    this.endUnifiedPinch()
     this.unregisterSceneHandle()
     this.hasFittedView = false
     this.recomputeLayoutAndGeometry()
@@ -3141,7 +3060,7 @@ private refitAfterContentAdded(): void {
     // 所以这里显式声明：被命中的那个 Embed 输入节点继续参加竞争
     // （FORWARD_COMPETITION = 把事件投给它，同时系统仍决定要不要投给别的兄弟），
     // 根的两指链不被截断；子 Scene 的单指手势也仍然留在竞争里。
-    // 注意这只做"事件分发"，不新增任何双指识别器——两指仍然只有根那一份 PinchGesture。
+    // 注意这只做"事件分发"，不新增任何双指识别器——两指仍然只有画布外壳的一份 PinchGesture。
     .onChildTouchTest((children: TouchTestInfo[]): TouchResult => {
       return this.routeChildTouchTest(children)
     })
@@ -3298,7 +3217,7 @@ private refitAfterContentAdded(): void {
     }
   }
 
-  /** 根 Scene 的最外层 Stack：唯一挂高优先级 PinchGesture 的地方。 */
+  /** 根 Scene 的最外层 Stack：手势由不随 route 更换的画布外壳接收。 */
   @Builder
   RootSceneStack() {
     Stack() {
@@ -3306,23 +3225,6 @@ private refitAfterContentAdded(): void {
     }
     .width('100%')
     .height('100%')
-    // priorityGesture 让父组件优先识别这个手势，抢在节点 / Embed / 空白各自的
-    // Tap、LongPress、Pan 之前。普通 gesture() 是反过来：子组件优先（#818 复审）。
-    .priorityGesture(
-      PinchGesture({ fingers: 2, distance: 1 })
-        .onActionStart((event: GestureEvent) => {
-          this.beginPriorityPinch(event)
-        })
-        .onActionUpdate((event: GestureEvent) => {
-          this.updatePriorityPinch(event)
-        })
-        .onActionEnd(() => {
-          this.endUnifiedPinch()
-        })
-        .onActionCancel(() => {
-          this.endUnifiedPinch()
-        })
-    )
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       this.handleSceneAreaChange(newArea)
     })
@@ -3362,7 +3264,7 @@ private refitAfterContentAdded(): void {
         //
         // Pinch 不在这里（#816/#818 复审）：这个 Column 只是 Stack 里的一个兄弟节点，
         // 手指落在子星图上时根本收不到事件。双指统一走根 Scene 最外层 Stack 的
-        // priorityGesture(PinchGesture)，那里才拿得到跨层的双指事件。
+        // 画布外壳的 PinchGesture，那里才拿得到跨层的双指事件。
         GestureGroup(GestureMode.Parallel,
           TapGesture()
             .onAction((event: GestureEvent) => {
