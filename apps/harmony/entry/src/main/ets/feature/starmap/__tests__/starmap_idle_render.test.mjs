@@ -19,7 +19,9 @@ test('normal drawing and hit geometry share the routed edges, with a separate co
   const scene = component('StarMapScene')
   assert.match(scene, /sceneHandle\.sync\(\s*this\.nodeRects, this\.getEmbedInstanceIds\(\), this\.localEdgeRenders,/)
   assert.match(scene, /this\.routedPreviewRenders === null \?\s*this\.localEdgeRenders : this\.routedPreviewRenders/)
-  assert.match(scene, /\bDRAG_LIFT_SCALE: number = 1\.04/)
+  assert.match(scene, /NodeContainer\(this\.retainedSurface\)/)
+  assert.doesNotMatch(scene, /Canvas\(this\.canvasCtx\)/)
+  assert.doesNotMatch(component('StarMapScreen'), /绘制对照|retainedProbe/)
 })
 
 test('retained embedded preview keeps dashed paths but records no arrowheads', () => {
@@ -28,8 +30,10 @@ test('retained embedded preview keeps dashed paths but records no arrowheads', (
   const record = new Function('scene', 'drawing', 'edgeArrowPoints', 'EDGE_ARROW_SIZE', stripTypeScriptTypes(body))
   const points = [{ x: 0, y: 0 }, { x: 5, y: 0 }]
   const arrow = [{ x: 3, y: 2 }, { x: 5, y: 0 }, { x: 3, y: -2 }]
-  const scene = { width: 10, height: 10, cards: [], previews: [], edges: [{ points, dashed: true }] }
-  const world = { recordPath(path, coords) { path.points = coords }, replaceText() {} }
+  const scene = { width: 10, height: 10, overviewUnit: 1, cards: [], edges: [{ points, dashed: true }] }
+  const pen = { setStrokeWidth() {} }
+  const world = { recordPath(path, coords) { path.points = coords }, replaceText() {}, ui: { vp2px: x => x },
+    edgePen: pen, dashPen: pen, emphasisPen: pen, emphasisDashPen: pen }
   const drawing = { Path: class {} }
   record.call(world, { ...scene, overviewDots: [] }, drawing, () => arrow, 7)
   assert.equal(world.dashes.points, points)
@@ -71,7 +75,7 @@ test('node and embed visuals meet the canvas edge endpoint after pan and zoom', 
   }
   const scene = { getPlatformLayoutNode: () => ({ x: 887, y: -143 }) }
   const edgePointInBox = method('edgePointInBox', 'point')
-  assert.equal((source.match(/centerX: '0%', centerY: '0%'/g) ?? []).length, 3)
+  assert.equal((source.match(/centerX: '0%', centerY: '0%'/g) ?? []).length, 2)
   for (const [scale, ox, oy] of [[0.23, -149, 354], [2.1, 97, -605], [0.07, 22, 104]]) {
     Object.assign(scene, { boxScale: () => scale, boxOffsetX: () => ox, boxOffsetY: () => oy })
     const edge = edgePointInBox({ x: 887, y: -143 })
@@ -128,37 +132,43 @@ test('ancestor zoom refreshes child hit geometry on lookup without invalidating 
   const registry = { handles: new Map([['child', handle]]) }
   assert.equal(new Function('scenePath', 'describeScenePath', find).call(registry, [], () => 'child'), handle)
   assert.deepEqual([handle.scale, handle.offsetX, handle.offsetY], [0.8, 120, 180])
-  assert.match(source, /EDGE_LABEL_FONT_SIZE \* labelFactor \* this\.boxScale\(\)\}vp sans-serif/)
+  const transform = source.split('  onTransformChange() {')[1].split('\n  }')[0]
+  assert.match(transform, /this\.moveRetainedCamera\(\)/)
+  assert.doesNotMatch(transform, /drawEdges|setScene/)
 })
 
 test('embedded overview shares geometry and moves the retained layer without recording again', () => {
   const source = component('StarMapScene')
-  assert.match(source, /NodeContainer\(this\.overviewSurface\)/)
+  assert.match(source, /NodeContainer\(this\.retainedSurface\)/)
   assert.match(source, /if \(this\.graph && this\.isCameraScene\(\)\) \{\s*ForEach\(this\.graph\.nodes/)
-  const body = source.split('  private updateRetainedOverview(renders: PlatformEdgeRender[]): void {')[1].split('\n  }')[0]
-  const update = new Function('renders', 'computeContentBounds', stripTypeScriptTypes(body))
+  const body = source.split('  private updateRetainedScene(renders: PlatformEdgeRender[]): void {')[1].split('\n  }')[0]
+  const update = new Function('renders', 'computeContentBounds', 'starmapNodeColor', stripTypeScriptTypes(body))
   const packets = []
   const cameras = []
   const renders = [{ edgeId: 'e', kind: 'DependsOn', points: [{ x: -9, y: 11 }, { x: 23, y: 38 }] }]
   let zoom = .25
+  let offsetX = 3
   const scene = {
     nodeRects: [{ x: 20, y: 30, width: 60, height: 20 }],
-    selectionState: { isSelected: () => false }, routedPreviewId: '',
-    boxScale: () => zoom, boxOffsetX: () => 3, boxOffsetY: () => -6,
-    overviewSurface: { setScene: packet => packets.push(packet), setCamera: camera => cameras.push(camera) }
+    selectionState: { isSelected: () => false }, routedPreviewId: '', isCameraScene: () => false,
+    boxScale: () => zoom, boxOffsetX: () => offsetX, boxOffsetY: () => -6,
+    moveRetainedCamera() {
+      this.retainedSurface.setCamera({ zoom, x: offsetX + this.retainedOrigin.x * zoom, y: -6 + this.retainedOrigin.y * zoom })
+    },
+    retainedSurface: { setScene: packet => packets.push(packet), setCamera: camera => cameras.push(camera) }
   }
   const bounds = () => ({ minX: 20, minY: 30, width: 60, height: 20 })
   update.call(scene, renders, bounds)
-  zoom = .5
+  offsetX = 8
   update.call(scene, renders, bounds)
   assert.equal(packets.length, 1)
-  assert.deepEqual(packets[0].overviewDots, [{ x: 63, y: 33 }])
-  assert.deepEqual(packets[0].edges[0].points[0], { x: 4, y: 4 })
+  assert.deepEqual(packets[0].overviewDots, [{ x: 75, y: 45 }])
+  assert.deepEqual(packets[0].edges[0].points[0], { x: 16, y: 16 })
   assert.equal(packets[0].edges[0].dashed, true)
   assert.deepEqual(cameras.map(camera => ({
     x: camera.x + packets[0].overviewDots[0].x * camera.zoom,
     y: camera.y + packets[0].overviewDots[0].y * camera.zoom
-  })), [{ x: 15.5, y: 4 }, { x: 28, y: 14 }])
+  })), [{ x: 15.5, y: 4 }, { x: 20.5, y: 4 }])
 })
 test('child route starts readable, exits at its readable threshold, and animates only the artwork', () => {
   const source = component('StarMapScreen')

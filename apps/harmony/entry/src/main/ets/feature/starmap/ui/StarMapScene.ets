@@ -1,4 +1,4 @@
-import { RetainedEdge, RetainedPoint, StarMapRetainedController } from './StarMapRetainedSurface'
+import { RetainedCard, RetainedEdge, RetainedLabel, RetainedPoint, StarMapRetainedController } from './StarMapRetainedSurface'
 import { starMapCardTextMeasure, starMapEdgeLabelMeasure } from './StarMapCanvasMetrics'
 // ─── StarMapScene.ets ───
 // 星图活动画布组件：负责当前 route 对应星图的完整显示和交互。
@@ -98,7 +98,7 @@ import {
   RecursiveSceneContext, RecursiveSceneSource, RecursiveHit,
   deriveNodeRectFromLayoutNode,
   buildEdgeRenders, routingAnchor, routingEdge, routingEndpointId,
-  edgeArrowPoints, edgeLabelWorldFactor, EDGE_LABEL_FONT_SIZE, EDGE_ARROW_SIZE, buildPreviewEdgeRenders,
+  edgeLabelWorldFactor, buildPreviewEdgeRenders,
   screenToCanvas, canvasToScreen, buildCircleResponseBands,
   buildRecursiveSceneContext, resolveRecursiveHit, convertPointToRoot,
   buildTargetPathForHost, describeScenePath, describeTargetPath,
@@ -110,12 +110,10 @@ import {
   PlatformLayoutNode, PlatformPoint,
   buildFreeformLayout, buildEmbedLayoutNodes, applyFreeformLayout,
   DEFAULT_EMBED_DIAMETER,
-  DEFAULT_NODE_RADIUS, measureStarMapNodeCard, measureStarMapNodeCardByContent,
+  measureStarMapNodeCard, measureStarMapNodeCardByContent,
   StarMapNodeCardMetrics, NodeTextHeightMeasure,
-  nodeCardPreviewText, NODE_CARD_PADDING, NODE_CARD_TITLE_FONT_SIZE, NODE_CARD_TITLE_LINE_HEIGHT,
-  NODE_CARD_TITLE_MAX_LINES, NODE_CARD_BODY_FONT_SIZE, NODE_CARD_BODY_LINE_HEIGHT,
-  NODE_CARD_BODY_PREVIEW_MAX_LINES, NODE_CARD_TITLE_BODY_GAP,
-  NODE_CARD_ACCENT_SIZE, NODE_CARD_ACCENT_GAP
+  nodeCardPreviewText,
+
 } from '../platform/StarMapLayout'
 import { GestureState, StarMapGestureMode, StarMapGestureStateTracker } from '../platform/StarMapGestureState'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
@@ -134,8 +132,6 @@ import {
   STARMAP_EMBED_FIT_PADDING_VP, starmapNodeColor
 } from './StarMapVisualTokens'
 import { StarMapEmbedScene } from './StarMapEmbedScene'
-
-const DRAG_LIFT_SCALE: number = 1.04
 
 // ─── 节点编辑对话框（#984）───
 
@@ -544,7 +540,6 @@ export struct StarMapScene {
   /** 新建菜单位置（画布坐标）：新建项落在哪张星图的哪个位置 */
   @State createMenuCanvasPosition: PlatformPoint = { x: 0, y: 0 }
   /** Canvas 是否就绪 */
-  @State canvasReady: boolean = false
   /** 预览 Canvas 是否就绪 */
   @State previewCanvasReady: boolean = false
   /** Canvas 是否激活 */
@@ -599,15 +594,15 @@ export struct StarMapScene {
   private nodeEditDialogContent: ComponentContent<StarMapNodeEditDialogArgs> | null = null
 
   // ─── Canvas 上下文 ───
-  private readonly overviewSurface: StarMapRetainedController = new StarMapRetainedController()
-  private overviewRenders: PlatformEdgeRender[] | null = null
-  private overviewRects: PlatformNodeRect[] | null = null
-  private overviewSelected: string = ''
-  private overviewPreview: string = ''
-  private overviewOrigin: PlatformPoint = { x: 0, y: 0 }
+  private readonly retainedSurface: StarMapRetainedController = new StarMapRetainedController()
+  private retainedRenders: PlatformEdgeRender[] | null = null
+  private retainedRects: PlatformNodeRect[] | null = null
+  private retainedNodeSelected: string = ''
+  private retainedEdgeSelected: string = ''
+  private retainedPreview: string = ''
+  private retainedOverviewUnit: number = 0
+  private retainedOrigin: PlatformPoint = { x: 0, y: 0 }
 
-  private canvasSettings: RenderingContextSettings = new RenderingContextSettings(true)
-  private canvasCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.canvasSettings)
   private previewCanvasSettings: RenderingContextSettings = new RenderingContextSettings(true)
   private previewCanvasCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.previewCanvasSettings)
 
@@ -1324,15 +1319,10 @@ private refitAfterContentAdded(): void {
   // ─── @Watch 处理 ───
 
   onTransformChange() {
-    if (this.isCameraScene()) {
-      const scale: number = this.boxScale()
-      const body: boolean = scale >= 0.38
-      if (this.showCardBody !== body) this.showCardBody = body
-    }
     // 相机变了（#818）：递归命中和坐标换算读的是注册表里的快照，
     // 不同步的话缩放之后命中判定就一直用的是旧视口（#816 复审第 2 条）。
     this.syncSceneHandle()
-    this.drawEdges()
+    this.moveRetainedCamera()
     if (this.gestureMode === 'connect') this.drawPreviewLine()
     // 相机只改视角：布局矩形、authored position 和显示形态一律不动。
     // 通知页面“本帧投影已同步”，缩放穿越必须用这一帧的真实覆盖率判断。
@@ -2473,20 +2463,26 @@ private refitAfterContentAdded(): void {
   // ─── 画布绘制 ───
 
   onThemeChanged(): void {
-    if (this.isCameraScene()) this.drawEdges()
-    else this.overviewSurface.setColors(this.themeConfig.colors)
+    this.retainedSurface.setColors(this.themeConfig.colors)
   }
 
-  /** 子图概览沿用当前路由的几何；父相机移动只改变 RenderNode 变换。 */
-  private updateRetainedOverview(renders: PlatformEdgeRender[]): void {
+  /** 正式画布和概览共用布局、走线和命中几何。 */
+  private updateRetainedScene(renders: PlatformEdgeRender[]): void {
     const selectionId: string = renders.find((edge: PlatformEdgeRender): boolean =>
       this.selectionState.isSelected(this.scenePath, 'edge', edge.edgeId))?.edgeId ?? ''
-    if (renders !== this.overviewRenders || this.nodeRects !== this.overviewRects ||
-        selectionId !== this.overviewSelected || this.routedPreviewId !== this.overviewPreview) {
-      this.overviewRenders = renders
-      this.overviewRects = this.nodeRects
-      this.overviewSelected = selectionId
-      this.overviewPreview = this.routedPreviewId
+    const active: boolean = this.isCameraScene()
+    const overviewUnit: number = active ? 1 : 1 / this.boxScale()
+    const nodes: StarMapNode[] = active ? this.graph?.nodes ?? [] : []
+    const nodeSelected: string = nodes.find((node: StarMapNode): boolean => this.isNodeSelected(node.id))?.id ?? ''
+    if (renders !== this.retainedRenders || this.nodeRects !== this.retainedRects ||
+        selectionId !== this.retainedEdgeSelected || nodeSelected !== this.retainedNodeSelected ||
+        this.routedPreviewId !== this.retainedPreview || overviewUnit !== this.retainedOverviewUnit) {
+      this.retainedRenders = renders
+      this.retainedRects = this.nodeRects
+      this.retainedEdgeSelected = selectionId
+      this.retainedNodeSelected = nodeSelected
+      this.retainedPreview = this.routedPreviewId
+      this.retainedOverviewUnit = overviewUnit
       const bounds: ContentBounds | null = computeContentBounds(this.nodeRects)
       // 包含走线的拐点；节点外的路径仍由父入口的圆形 clip 裁剪。
       let left: number = bounds?.minX ?? 0
@@ -2500,27 +2496,55 @@ private refitAfterContentAdded(): void {
           right = Math.max(right, point.x)
           bottom = Math.max(bottom, point.y)
         }
+        if (active && edge.label !== null && edge.label.length > 0) {
+          left = Math.min(left, edge.labelPoint.x - edge.labelWidth / 2 - 4)
+          right = Math.max(right, edge.labelPoint.x + edge.labelWidth / 2 + 4)
+          top = Math.min(top, edge.labelPoint.y - edge.labelHeight / 2 - 4)
+          bottom = Math.max(bottom, edge.labelPoint.y + edge.labelHeight / 2 + 4)
+        }
       }
-      const origin: PlatformPoint = { x: left - 4, y: top - 4 }
-      this.overviewOrigin = origin
+      const origin: PlatformPoint = { x: left - 4 * overviewUnit, y: top - 4 * overviewUnit }
+      this.retainedOrigin = origin
       const toLocal = (point: PlatformPoint): RetainedPoint => ({ x: point.x - origin.x, y: point.y - origin.y })
       const edges: RetainedEdge[] = renders.map((edge: PlatformEdgeRender): RetainedEdge => ({
         points: edge.points.map(toLocal),
         dashed: edge.edgeId === this.routedPreviewId || edge.kind === 'DependsOn' || edge.kind === 'ConflictsWith',
         emphasis: edge.edgeId === selectionId || edge.edgeId === this.routedPreviewId
       }))
-      this.overviewSurface.setScene({
-        mapId: this.starmapId, originX: origin.x, originY: origin.y,
-        width: right - origin.x + 4, height: bottom - origin.y + 4,
-        cards: [], previews: [], labels: [], edges: edges,
-        overviewDots: this.nodeRects.map((rect: PlatformNodeRect): RetainedPoint =>
+      const cards: RetainedCard[] = []
+      const labels: RetainedLabel[] = []
+      if (active) {
+        const definitions: Map<string, StarMapNode> = new Map<string, StarMapNode>()
+        for (const node of nodes) definitions.set(node.id, node)
+        for (const rect of this.nodeRects) {
+          const node: StarMapNode | undefined = definitions.get(rect.nodeId)
+          if (node === undefined) continue
+          cards.push({ id: node.id, x: rect.x - origin.x, y: rect.y - origin.y, width: rect.width,
+            height: rect.height, selected: node.id === nodeSelected, accent: starmapNodeColor(node.kind),
+            title: nodeCardPreviewText(node.title), body: this.nodePreviewBody(node) })
+        }
+        for (const edge of renders) {
+          if (edge.label === null || edge.label.length === 0) continue
+          labels.push({ value: edge.label, at: toLocal(edge.labelPoint), width: edge.labelWidth,
+            emphasis: edge.edgeId === selectionId })
+        }
+      }
+      this.retainedSurface.setScene({
+        width: right - origin.x + 4 * overviewUnit, height: bottom - origin.y + 4 * overviewUnit,
+        cards: cards, labels: labels, edges: edges, overviewUnit: overviewUnit,
+        overviewDots: active ? undefined : this.nodeRects.map((rect: PlatformNodeRect): RetainedPoint =>
           toLocal({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }))
       })
     }
+    this.moveRetainedCamera()
+  }
+
+  private moveRetainedCamera(): void {
     const zoom: number = this.boxScale()
-    this.overviewSurface.setCamera({
-      zoom: zoom, x: this.boxOffsetX() + this.overviewOrigin.x * zoom,
-      y: this.boxOffsetY() + this.overviewOrigin.y * zoom
+    this.retainedSurface.setLabelVisibility(this.isCameraScene() && edgeLabelWorldFactor(zoom) > 0)
+    this.retainedSurface.setCamera({
+      zoom: zoom, x: this.boxOffsetX() + this.retainedOrigin.x * zoom,
+      y: this.boxOffsetY() + this.retainedOrigin.y * zoom
     })
   }
 
@@ -2528,56 +2552,12 @@ private refitAfterContentAdded(): void {
     this.previewCanvasReady = false
   }
 
-  /**
-   * 绘制边：使用本地 localEdgeRenders。
-   * 边路径与节点共享同一 box 变换。
-   *
-   * 内嵌预览沿用 Qt 的线条概览：不绘制箭头和文字，画布整体随圆框缩放。
-   * 当前打开的图按视口绘制箭头和标签。
-   */
-  drawEdges() {
+  /** 正式画布与子图概览均将稳定内容留在 RenderNode，只更新相机变换。 */
+  drawEdges(): void {
     if (!this.canvasActive) return
     const renders: PlatformEdgeRender[] = this.routedPreviewRenders === null ?
       this.localEdgeRenders : this.routedPreviewRenders
-    if (!this.isCameraScene()) {
-      this.updateRetainedOverview(renders)
-      return
-    }
-    if (!this.canvasReady) return
-    const ctx: CanvasRenderingContext2D = this.canvasCtx
-    ctx.clearRect(0, 0, ctx.width, ctx.height)
-    const scale: number = this.viewportScaleValue()
-    const labelFactor: number = edgeLabelWorldFactor(scale)
-    if (labelFactor > 0) {
-      ctx.font = `${EDGE_LABEL_FONT_SIZE * labelFactor * this.boxScale()}vp sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-    }
-    for (const edge of renders) {
-      const isPreview: boolean = edge.edgeId === this.routedPreviewId
-      const isSelected: boolean = this.selectionState.isSelected(this.scenePath, 'edge', edge.edgeId)
-      ctx.strokeStyle = isPreview || isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.outline
-      ctx.lineWidth = isSelected ? 2.5 : 1.5
-      if (isPreview || edge.kind === 'DependsOn' || edge.kind === 'ConflictsWith') {
-        ctx.setLineDash([6, 4])
-      } else {
-        ctx.setLineDash([])
-      }
-      this.strokeEdgePath(ctx, edge.points)
-      ctx.setLineDash([])
-      this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE))
-
-      if (edge.label !== null && edge.label.length > 0 && labelFactor > 0) {
-        const point: PlatformPoint = this.edgePointInBox(edge.labelPoint)
-        const labelScale: number = labelFactor * this.boxScale()
-        const width: number = edge.labelWidth * labelScale + 6
-        const height: number = edge.labelHeight * labelScale + 2
-        ctx.fillStyle = this.themeConfig.colors.surface
-        ctx.fillRect(point.x - width / 2, point.y - height / 2, width, height)
-        ctx.fillStyle = isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.onSurfaceVariant
-        ctx.fillText(edge.label, point.x, point.y)
-      }
-    }
+    this.updateRetainedScene(renders)
   }
 
   private edgePointInBox(point: PlatformPoint): PlatformPoint {
@@ -2625,78 +2605,16 @@ private refitAfterContentAdded(): void {
    * 双击卡片或节点菜单"编辑节点"进入窗口层级编辑器。
    * 所有 `gestureTracker.begin*` 调用传入 this.scenePath 作为 ownerScenePath。
    */
-  @State showCardBody: boolean = true
-
   @Builder
   StarMapNodeItem(node: StarMapNode) {
-    Column() {
-      Row() {
-        Circle({ width: NODE_CARD_ACCENT_SIZE, height: NODE_CARD_ACCENT_SIZE })
-          .fill(starmapNodeColor(node.kind))
-          // 小点缀与标题首行视觉居中，不参与正文卡片主体
-          .margin({ top: (NODE_CARD_TITLE_LINE_HEIGHT - NODE_CARD_ACCENT_SIZE) / 2 })
-
-        Text(nodeCardPreviewText(node.title))
-          .fontSize(NODE_CARD_TITLE_FONT_SIZE)
-          .lineHeight(NODE_CARD_TITLE_LINE_HEIGHT)
-          .fontWeight(this.isNodeSelected(node.id) ? FontWeight.Bold : FontWeight.Medium)
-          .fontColor(this.themeConfig.colors.onSurface)
-          .maxLines(NODE_CARD_TITLE_MAX_LINES)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-          .margin({ left: NODE_CARD_ACCENT_GAP })
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Top)
-
-      if (this.showCardBody && this.nodePreviewBody(node).length > 0) {
-        // 正文预览：保留 \n 与连续空行，超出预览行数用省略号；完整正文仍在 Core。
-        Text(this.nodePreviewBody(node))
-          .fontSize(NODE_CARD_BODY_FONT_SIZE)
-          .lineHeight(NODE_CARD_BODY_LINE_HEIGHT)
-          .fontColor(this.themeConfig.colors.onSurfaceVariant)
-          .maxLines(NODE_CARD_BODY_PREVIEW_MAX_LINES)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .margin({ top: NODE_CARD_TITLE_BODY_GAP })
-      }
-    }
+    // ArkUI 管理交互与无障碍；可见卡片只由保留图层绘制。
+    Column() {}
     .width(this.nodeCardWidth(node))
     .height(this.nodeCardHeight(node))
-    .padding(NODE_CARD_PADDING)
-    .alignItems(HorizontalAlign.Start)
-    .justifyContent(FlexAlign.Start)
-    .borderRadius(DEFAULT_NODE_RADIUS)
-    // 卡片底色跟随主题；选中时用统一选中色加粗描边。
-    .backgroundColor(this.themeConfig.colors.surfaceContainerLowest)
-    .border({
-      width: this.isNodeSelected(node.id) ? 2 : 1,
-      color: this.isNodeSelected(node.id)
-        ? $r('sys.color.ohos_id_color_emphasize')
-        : this.themeConfig.colors.outlineVariant
-    })
-    .shadow({
-      radius: this.gestureTracker.isDraggingNode() && this.gestureTracker.getState().activeItemId === node.id ?
-        DesignTokens.shadowStrong.radius :
-        (this.isNodeSelected(node.id) ? DesignTokens.shadowMedium.radius : DesignTokens.shadowLight.radius),
-      color: this.gestureTracker.isDraggingNode() && this.gestureTracker.getState().activeItemId === node.id ?
-        '#40000000' :
-        (this.isNodeSelected(node.id) ? '#40FF6B6B' : '#20000000'),
-      offsetX: 0,
-      offsetY: this.gestureTracker.isDraggingNode() && this.gestureTracker.getState().activeItemId === node.id ?
-        DesignTokens.shadowStrong.offsetY : DesignTokens.shadowLight.offsetY
-    })
-    // #821：尺寸是局部基准（每节点实测宽高），缩放只走 .scale()；
-    // .position() 与 Canvas 共用左上角；不要用固定卡片宽高反算缩放中心。
-    .position({
-      x: this.getNodeBoxX(node.id),
-      y: this.getNodeBoxY(node.id)
-    })
-    .scale(
-      this.gestureTracker.isDraggingNode() && this.gestureTracker.getState().activeItemId === node.id
-        ? { x: this.boxScale() * DRAG_LIFT_SCALE, y: this.boxScale() * DRAG_LIFT_SCALE, centerX: '0%', centerY: '0%' }
-        : { x: this.boxScale(), y: this.boxScale(), centerX: '0%', centerY: '0%' }
-    )
+    .accessibilityText(node.title)
+    .hitTestBehavior(HitTestMode.Default)
+    .position({ x: this.getNodeBoxX(node.id), y: this.getNodeBoxY(node.id) })
+    .scale({ x: this.boxScale(), y: this.boxScale(), centerX: '0%', centerY: '0%' })
     .onClick(() => {
               // 双指已接管 / 正在编辑时不再改选中态（#818 复审、#984）
               if (this.gestureTracker.isPinching()) return
@@ -3354,21 +3272,11 @@ private refitAfterContentAdded(): void {
       )
       .hitTestBehavior(HitTestMode.Default)
 
-      if (this.isCameraScene()) {
-        Canvas(this.canvasCtx)
-          .width('100%').height('100%')
-          .hitTestBehavior(HitTestMode.None)
-          .onReady(() => {
-            this.canvasReady = true
-            this.drawEdges()
-          })
-      } else {
-        NodeContainer(this.overviewSurface)
-          .width('100%').height('100%')
-          .hitTestBehavior(HitTestMode.None)
-      }
+      NodeContainer(this.retainedSurface)
+        .width('100%').height('100%')
+        .hitTestBehavior(HitTestMode.None)
 
-      // 2. 可编辑卡片只属于当前打开的图；嵌入层由 Canvas 画概览。
+      // 只在当前活动图放置交互热区与子图入口。
       if (this.graph && this.isCameraScene()) {
         ForEach(this.graph.nodes, (node: StarMapNode) => {
           this.StarMapNodeItem(node)

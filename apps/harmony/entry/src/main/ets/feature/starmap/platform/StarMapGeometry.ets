@@ -614,7 +614,7 @@ export const EDGE_ARROW_SIZE: number = 7
 
 
 export function edgeLabelWorldFactor(sceneScale: number): number {
-  return sceneScale < EDGE_LABEL_MIN_SCALE ? 0 : Math.min(1, 1 / sceneScale)
+  return sceneScale < EDGE_LABEL_MIN_SCALE ? 0 : 1
 }
 
 // ─── 递归 Scene 上下文与递归命中（Issue #816） ───
