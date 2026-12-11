@@ -1,4 +1,4 @@
-import { CircleShape, RectShape } from '@kit.ArkUI'
+import { AnimatorResult, CircleShape, RectShape } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
 import { NativeAnnotationBridge } from '../../../corebridge/native/NativeAnnotationBridge'
 import { annotationObjectKey } from '../../editor/annotation/AnnotationLinkTargets'
@@ -78,12 +78,35 @@ interface RouteEntryContext {
   parentCenterY: number
   parentDiameter: number
   childBounds: ContentBounds | null
+  entryCamera: RouteCameraState | null
 }
 
 interface RouteArtworkTransform {
   scale: number
   x: number
   y: number
+}
+
+interface RoutePortalFrame {
+  x: number
+  y: number
+  diameter: number
+  scale: number
+  offsetX: number
+  offsetY: number
+}
+
+function routePortalFrame(from: RoutePortalFrame, to: RoutePortalFrame, t: number,
+  entering: boolean): RoutePortalFrame {
+  const p: number = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+  const q: number = Math.min(1, (entering ? p : 1 - p) / 0.8)
+  const eased: number = q * q * (3 - 2 * q)
+  const content: number = entering ? eased : 1 - eased
+  return { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p,
+    diameter: from.diameter + (to.diameter - from.diameter) * p,
+    scale: from.scale + (to.scale - from.scale) * content,
+    offsetX: from.offsetX + (to.offsetX - from.offsetX) * content,
+    offsetY: from.offsetY + (to.offsetY - from.offsetY) * content }
 }
 
 const ROUTE_EXIT_RATIO: number = 0.82
@@ -138,15 +161,12 @@ export struct StarMapScreen {
   @State headerActions: ActionSlot[] = []
 
   // 只动画画布外层；不在动画的每帧重算节点、命中或子图。
-  @State routeArtworkScale: number = 1
-  @State routeArtworkX: number = 0
-  @State routeArtworkY: number = 0
   @State routeArtworkPlaying: boolean = false
   @State routeArtworkEntering: boolean = true
   @State routeFrame: image.PixelMap | undefined = undefined
-  @State routeRingDiameter: number = 0
-  @State routeRingX: number = 0
-  @State routeRingY: number = 0
+  @State portalFrame: RoutePortalFrame = { x: 0, y: 0, diameter: 0, scale: 1, offsetX: 0, offsetY: 0 }
+  private portalEnd: RoutePortalFrame = { x: 0, y: 0, diameter: 0, scale: 1, offsetX: 0, offsetY: 0 }
+  private routeAnimator: AnimatorResult | null = null
   private routeMotionTimer: number = -1
 
   // Canvas 生命周期
@@ -554,9 +574,10 @@ export struct StarMapScreen {
   private resetRouteArtwork(): void {
     if (this.routeMotionTimer >= 0) clearTimeout(this.routeMotionTimer)
     this.routeMotionTimer = -1
-    this.routeArtworkScale = 1
-    this.routeArtworkX = 0
-    this.routeArtworkY = 0
+    const animator: AnimatorResult | null = this.routeAnimator
+    this.routeAnimator = null
+    animator?.cancel()
+    this.portalFrame = { x: 0, y: 0, diameter: 0, scale: 1, offsetX: 0, offsetY: 0 }
   }
 
   private async readRouteGraph(starmapId: string): Promise<StarMapGraph | null> {
@@ -580,36 +601,35 @@ export struct StarMapScreen {
   }
 
   private routeCircle(): CircleShape {
-    return new CircleShape({ width: this.routeRingDiameter, height: this.routeRingDiameter })
-      .position({ x: this.routeRingX - this.routeRingDiameter / 2,
-        y: this.routeRingY - this.routeRingDiameter / 2 })
+    const frame: RoutePortalFrame = this.portalFrame
+    return new CircleShape({ width: frame.diameter, height: frame.diameter }).position({
+      x: frame.x - frame.diameter / 2, y: frame.y - frame.diameter / 2
+    })
   }
 
   private incomingRouteClip(): CircleShape | RectShape {
-    if (this.routeArtworkPlaying && this.routeArtworkEntering && this.routeFrame !== undefined) {
-      return this.routeCircle()
-    }
+    if (this.routeArtworkPlaying && this.routeArtworkEntering) return this.routeCircle()
     return new RectShape({ width: this.canvasWidth, height: this.canvasHeight })
   }
 
   private stageRouteArtwork(entering: boolean, entryX: number, entryY: number, diameter: number,
-    from: RouteArtworkTransform | null, frame: image.PixelMap | undefined): void {
-    if (diameter <= 0 || this.canvasWidth <= 0 || this.canvasHeight <= 0) return
-    const cover: number = Math.hypot(this.canvasWidth, this.canvasHeight) + 8
+    projection: RouteArtworkTransform | null, frame: image.PixelMap | undefined): void {
+    if (frame === undefined || diameter <= 0 || this.canvasWidth <= 0 || this.canvasHeight <= 0) return
+    const full: RoutePortalFrame = {
+      x: this.canvasWidth / 2, y: this.canvasHeight / 2,
+      diameter: Math.max(diameter, Math.hypot(this.canvasWidth, this.canvasHeight) + 8),
+      scale: 1, offsetX: 0, offsetY: 0
+    }
+    const portal: RoutePortalFrame = { x: entryX, y: entryY, diameter: diameter,
+      scale: projection?.scale ?? 1, offsetX: projection?.x ?? 0, offsetY: projection?.y ?? 0 }
     this.routeArtworkEntering = entering
     this.routeFrame = frame
-    this.routeRingX = entering ? entryX : this.canvasWidth / 2
-    this.routeRingY = entering ? entryY : this.canvasHeight / 2
-    this.routeRingDiameter = entering ? diameter : cover
-    if (from !== null) {
-      this.routeArtworkScale = from.scale
-      this.routeArtworkX = from.x
-      this.routeArtworkY = from.y
-    }
+    this.portalFrame = entering ? portal : full
+    this.portalEnd = entering ? full : portal
     this.routeArtworkPlaying = true
   }
 
-  private finishRouteWithMotion(request: number, entryX: number, entryY: number, diameter: number): void {
+  private finishRouteWithMotion(request: number): void {
     if (request !== this.routeRequestGeneration) return
     if (!this.routeArtworkPlaying || !this.canvasActive) {
       this.resetRouteArtwork()
@@ -617,29 +637,31 @@ export struct StarMapScreen {
       this.routeTransitioning = false
       return
     }
+    const from: RoutePortalFrame = this.portalFrame
+    const to: RoutePortalFrame = this.portalEnd
     const entering: boolean = this.routeArtworkEntering
-    const cover: number = Math.hypot(this.canvasWidth, this.canvasHeight) + 8
-    // Graph is ready before the switch. Give the compositor a chance to commit
-    // the start shape, then move only the two visual layers and the outline.
     this.routeMotionTimer = setTimeout((): void => {
       this.routeMotionTimer = -1
       if (request !== this.routeRequestGeneration || !this.canvasActive) return
-      this.getUIContext().animateTo({
-        duration: ROUTE_MOTION_MS,
-        curve: Curve.EaseInOut,
-        onFinish: (): void => {
-          if (request !== this.routeRequestGeneration) return
-          this.routeArtworkPlaying = false
-          this.routeFrame = undefined
-          this.routeTransitioning = false
-        }
-      }, () => {
-        this.resetRouteArtwork()
-        this.routeRingX = entering ? this.canvasWidth / 2 : entryX
-        this.routeRingY = entering ? this.canvasHeight / 2 : entryY
-        this.routeRingDiameter = entering ? cover : diameter
+      const animator: AnimatorResult = this.getUIContext().createAnimator({
+        duration: ROUTE_MOTION_MS, easing: 'linear', delay: 0, fill: 'forwards',
+        direction: 'normal', iterations: 1, begin: 0, end: 1
       })
-    }, 20)
+      this.routeAnimator = animator
+      animator.onFrame = (value: number): void => {
+        if (this.routeAnimator !== animator) return
+        this.portalFrame = routePortalFrame(from, to, value, entering)
+      }
+      animator.onFinish = (): void => {
+        if (this.routeAnimator !== animator) return
+        this.routeAnimator = null
+        this.resetRouteArtwork()
+        this.routeArtworkPlaying = false
+        this.routeFrame = undefined
+        this.routeTransitioning = false
+      }
+      animator.play()
+    }, 16)
   }
 
   /**
@@ -682,7 +704,7 @@ export struct StarMapScreen {
     const childBounds: ContentBounds | null = preview === null ? null : computeContentBounds(preview.rects)
     this.routeEntryContexts.set(describeScenePath(path), {
       exitScale: exitScale, parentCenterX: center.x, parentCenterY: center.y, parentDiameter: diameter,
-      childBounds: childBounds
+      childBounds: childBounds, entryCamera: entryCamera
     })
     const data: StarMapGraph | null = await this.readRouteGraph(targetStarmapId)
     if (request !== this.routeRequestGeneration || !this.canvasActive) return
@@ -705,7 +727,7 @@ export struct StarMapScreen {
     this.selectionState.clear()
     this.restoreRouteCamera(path)
     void this.loadStarMap(data)
-    this.finishRouteWithMotion(request, center.x, center.y, diameter)
+    this.finishRouteWithMotion(request)
   }
 
   private enterEmbedRoute(path: StarMapPathSegment[], fromZoom: boolean = false): void {
@@ -751,7 +773,11 @@ export struct StarMapScreen {
     const diameter: number = context?.parentDiameter ?? 0
     const frozen: image.PixelMap | undefined = diameter > 0 ? await this.freezeRouteArtwork() : undefined
     if (request !== this.routeRequestGeneration || !this.canvasActive) return
-    this.stageRouteArtwork(false, centerX, centerY, diameter, null, frozen)
+    const childCamera: RouteCameraState = { scale: this.cameraScale,
+      offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY }
+    const entryCamera: RouteCameraState | null = context?.entryCamera ?? null
+    this.stageRouteArtwork(false, centerX, centerY, diameter,
+      entryCamera === null ? null : this.artworkBetween(entryCamera, childCamera), frozen)
     this.graph = null
     this.activePath = parentPath
     this.activeStarmapIds = this.activeStarmapIds.slice(0, -1)
@@ -760,7 +786,7 @@ export struct StarMapScreen {
     this.selectionState.clear()
     this.restoreRouteCamera(parentPath)
     void this.loadStarMap(data)
-    this.finishRouteWithMotion(request, centerX, centerY, diameter)
+    this.finishRouteWithMotion(request)
   }
 
   private isWideLayout(): boolean {
@@ -1560,8 +1586,14 @@ export struct StarMapScreen {
         }
         .width('100%')
         .height('100%')
-        .scale({ x: this.routeArtworkScale, y: this.routeArtworkScale, centerX: '0%', centerY: '0%' })
-        .translate({ x: this.routeArtworkX, y: this.routeArtworkY })
+        .scale({
+          x: this.routeArtworkEntering ? this.portalFrame.scale : 1,
+          y: this.routeArtworkEntering ? this.portalFrame.scale : 1, centerX: '0%', centerY: '0%'
+        })
+        .translate({
+          x: this.routeArtworkEntering ? this.portalFrame.offsetX : 0,
+          y: this.routeArtworkEntering ? this.portalFrame.offsetY : 0
+        })
       }
       .width('100%').height('100%')
       .backgroundColor($r('sys.color.background_secondary'))
@@ -1569,18 +1601,24 @@ export struct StarMapScreen {
       .clipShape(this.incomingRouteClip())
       .enabled(!this.routeArtworkPlaying)
       if (this.routeArtworkPlaying && !this.routeArtworkEntering && this.routeFrame !== undefined) {
-        Image(this.routeFrame)
-          .width('100%').height('100%').objectFit(ImageFit.Fill)
-          .clipShape(this.routeCircle())
-          .hitTestBehavior(HitTestMode.None)
+        Stack() {
+          Image(this.routeFrame)
+            .width('100%').height('100%').objectFit(ImageFit.Fill)
+            .scale({ x: this.portalFrame.scale, y: this.portalFrame.scale, centerX: '0%', centerY: '0%' })
+            .translate({ x: this.portalFrame.offsetX, y: this.portalFrame.offsetY })
+        }
+        .width('100%').height('100%')
+        .backgroundColor($r('sys.color.background_secondary'))
+        .clipShape(this.routeCircle())
+        .hitTestBehavior(HitTestMode.None)
       }
       if (this.routeArtworkPlaying) {
-        Circle({ width: this.routeRingDiameter, height: this.routeRingDiameter })
+        Circle({ width: this.portalFrame.diameter, height: this.portalFrame.diameter })
           .fill(Color.Transparent)
           .stroke(this.themeConfig.colors.outlineVariant)
           .strokeWidth(2)
-          .position({ x: this.routeRingX - this.routeRingDiameter / 2,
-            y: this.routeRingY - this.routeRingDiameter / 2 })
+          .position({ x: this.portalFrame.x - this.portalFrame.diameter / 2,
+            y: this.portalFrame.y - this.portalFrame.diameter / 2 })
           .hitTestBehavior(HitTestMode.None)
       }
 
