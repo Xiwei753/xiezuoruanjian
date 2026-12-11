@@ -105,7 +105,7 @@ Write-Host "MSVC x64 CRT 已部署：$CrtDir"
 # 必须从 CraftRoot 随包复制，并通过 qt.conf 的 QmlImports = qml 定位。
 #
 # 使用 dumpbin /DEPENDENTS 递归解析 PE 依赖闭包，只复制实际需要的 DLL。
-# KDE QML 以 main.qml 的实际 import 模块为入口，不扫描整个 Craft QML 树。
+# 以已放进发布包的 EXE/DLL 为入口，涵盖 windeployqt 自动发现的间接 QML 插件。
 if (-not $CraftRoot) {
     throw "需要 -CraftRoot 或环境变量 CRAFT_ROOT 指向 KDE Craft 安装，以便随包部署 Kirigami 运行时。"
 }
@@ -220,7 +220,7 @@ function Resolve-DllClosure {
                       (Test-Path -LiteralPath $systemDll -PathType Leaf)) {
                 continue
             } else {
-                $unresolved.Add($dep) | Out-Null
+                $unresolved.Add("${dep}（由 $file 导入）") | Out-Null
             }
         }
     }
@@ -239,18 +239,7 @@ if (-not $Dumpbin) {
 }
 Write-Host "使用 dumpbin：$Dumpbin"
 
-# 1. 确定根文件集
-$RootFiles = [System.Collections.Generic.List[string]]::new()
-$RootFiles.Add($Exe)
-$RootFiles.Add($McpExe)
-$RootFiles.Add($AgentHostExe)
-$RootFiles.Add($McpBridgeExe)
-
-# KDE QML 模块入口：只收集实际 import 的模块目录下的 DLL
-# 从 main.qml 及其他 QML 文件的 import 语句确定的模块列表：
-#   org.kde.kirigami, org.kde.kirigamiaddons.formcard,
-#   org.kde.kirigamiaddons.delegates, org.kde.kirigamiaddons.dateandtime,
-#   org.kde.desktop, org.kde.qqc2desktopstyle
+# 仅显式补复制这些 KDE 模块；windeployqt 可能已通过间接 import 放入其他模块。
 if (-not (Test-Path -LiteralPath (Join-Path $CraftQml "org\kde\kirigami\qmldir") -PathType Leaf)) {
     throw "Craft 安装缺少 org.kde.kirigami QML 模块：$CraftQml（请先 craft 安装 kde/frameworks/tier1/kirigami）"
 }
@@ -262,41 +251,9 @@ $KdeQmlModules = @(
     "org\kde\desktop",
     "org\kde\qqc2desktopstyle"
 )
-foreach ($mod in $KdeQmlModules) {
-    $modDir = Join-Path $CraftQml $mod
-    if (Test-Path -LiteralPath $modDir -PathType Container) {
-        $modDlls = Get-ChildItem -LiteralPath $modDir -Filter "*.dll" -Recurse -ErrorAction SilentlyContinue
-        foreach ($dll in $modDlls) { $RootFiles.Add($dll.FullName) }
-    } else {
-        Write-Host "警告：KDE QML 模块目录不存在：$modDir"
-    }
-}
-
-# Qt 插件入口：只收集实际需要的插件目录下的 DLL
 $NeededPluginDirs = @("imageformats", "iconengines", "styles")
-if (Test-Path -LiteralPath $CraftPlugins -PathType Container) {
-    foreach ($pluginDir in $NeededPluginDirs) {
-        $srcDir = Join-Path $CraftPlugins $pluginDir
-        if (Test-Path -LiteralPath $srcDir -PathType Container) {
-            $pluginDlls = Get-ChildItem -LiteralPath $srcDir -Filter "*.dll" -ErrorAction SilentlyContinue
-            foreach ($dll in $pluginDlls) { $RootFiles.Add($dll.FullName) }
-        }
-    }
-}
 
-# 2. 解析 PE 依赖闭包
-$CraftDllsToCopy = Resolve-DllClosure -RootFiles $RootFiles -CraftBin $CraftBin -OutputDir $OutputDir -Dumpbin $Dumpbin
-
-foreach ($dllName in $CraftDllsToCopy) {
-    $src = Join-Path $CraftBin $dllName
-    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
-        throw "Craft DLL 消失（解析时存在，复制时缺失）：$src"
-    }
-    Copy-Item -LiteralPath $src -Destination $OutputDir -Force
-}
-Write-Host "已复制 $($CraftDllsToCopy.Count) 个 DLL 从 $CraftBin（dumpbin PE 依赖闭包）"
-
-# 3. 复制 KDE QML 模块（只复制实际需要的模块）
+# 复制 KDE QML 模块
 $KdeQmlTarget = Join-Path $OutputDir "qml"
 New-Item -ItemType Directory -Force -Path $KdeQmlTarget | Out-Null
 foreach ($mod in $KdeQmlModules) {
@@ -322,7 +279,7 @@ foreach ($rel in @(
     }
 }
 
-# 4. 复制 Qt 插件（只复制实际需要的插件目录）
+# 复制额外的 Qt 插件
 if (Test-Path -LiteralPath $CraftPlugins -PathType Container) {
     foreach ($pluginDir in $NeededPluginDirs) {
         $srcDir = Join-Path $CraftPlugins $pluginDir
@@ -334,7 +291,7 @@ if (Test-Path -LiteralPath $CraftPlugins -PathType Container) {
     }
 }
 
-# 5. 复制许可证
+# 复制许可证
 $LicenseSource = Join-Path $CraftRootPath "share\licenses"
 if (Test-Path -LiteralPath $LicenseSource -PathType Container) {
     $LicenseTarget = Join-Path $OutputDir "share\licenses"
@@ -370,5 +327,26 @@ if (-not (Test-Path -LiteralPath $QtConfig -PathType Leaf)) {
     throw "缺少 Windows Qt 便携包的 qt.conf：$QtConfig"
 }
 Copy-Item -LiteralPath $QtConfig -Destination (Join-Path $OutputDir "qt.conf") -Force
+
+# 扫描发布目录中的真实二进制。间接加载的 QML 插件（如
+# kirigamiaddons/components）虽已被 windeployqt 复制，其 KDE DLL 仍可能缺失。
+$RootFiles = @(
+    (Join-Path $OutputDir (Split-Path -Leaf $Exe))
+    (Join-Path $OutputDir (Split-Path -Leaf $McpExe))
+    (Join-Path $OutputDir (Split-Path -Leaf $AgentHostExe))
+    (Join-Path $OutputDir (Split-Path -Leaf $McpBridgeExe))
+)
+# 顶层 DLL 已由 Resolve-DllClosure 加入队列，子目录中的插件以完整路径加入，
+# 不能按文件名去重：不同 QML 模块的插件可能同名。
+$OutputRoot = (Resolve-Path -LiteralPath $OutputDir).Path
+$RootFiles += @(Get-ChildItem -LiteralPath $OutputRoot -Recurse -File -Filter "*.dll" |
+    Where-Object { $_.DirectoryName -ne $OutputRoot } |
+    ForEach-Object { $_.FullName })
+
+$CraftDllsToCopy = @(Resolve-DllClosure -RootFiles $RootFiles -CraftBin $CraftBin -OutputDir $OutputDir -Dumpbin $Dumpbin)
+foreach ($dllName in $CraftDllsToCopy) {
+    Copy-Item -LiteralPath (Join-Path $CraftBin $dllName) -Destination $OutputDir -Force
+}
+Write-Host "已复制 $($CraftDllsToCopy.Count) 个 DLL 从 $CraftBin（发布目录 PE 依赖闭包）"
 
 Write-Host "Windows Qt 发布目录：$OutputDir"
