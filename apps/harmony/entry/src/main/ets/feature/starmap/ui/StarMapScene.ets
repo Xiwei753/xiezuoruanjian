@@ -1,3 +1,4 @@
+import { starMapCardTextMeasure, starMapEdgeLabelMeasure } from './StarMapCanvasMetrics'
 // ─── StarMapScene.ets ───
 // 星图活动画布组件：负责当前 route 对应星图的完整显示和交互。
 // 由 StarMapScreen 直接挂载一份；完整 route 变化时复用本实例并切换到新星图。
@@ -1393,11 +1394,7 @@ private refitAfterContentAdded(): void {
     if (label === null || label.length === 0) return { x: 0, y: 0 }
     const cached: PlatformPoint | undefined = this.labelMeasureCache.get(label)
     if (cached !== undefined) return cached
-    const context: UIContext = this.getUIContext()
-    const size: SizeOptions = context.getMeasureUtils().measureTextSize({
-      textContent: label, fontFamily: 'sans-serif', fontSize: EDGE_LABEL_FONT_SIZE
-    })
-    const result: PlatformPoint = { x: context.px2vp(Number(size.width)), y: context.px2vp(Number(size.height)) }
+    const result: PlatformPoint = starMapEdgeLabelMeasure(this.getUIContext(), label)
     this.labelMeasureCache.set(label, result)
     return result
   }
@@ -2030,35 +2027,8 @@ private refitAfterContentAdded(): void {
    * 再交给 ArkUI 的 MeasureUtils 排版。布局、命中、边端点、概览都读这份结果，
    * 不再按字符宽度估算行数。
    */
-  private measureNodeTextHeight(
-    text: string,
-    fontSize: number,
-    lineHeight: number,
-    maxWidth: number,
-    maxLines: number,
-    fontWeight: number
-  ): number {
-    if (text.length === 0 || maxWidth <= 0) {
-      return 0
-    }
-    const uiContext: UIContext = this.getUIContext()
-    const size: SizeOptions = uiContext.getMeasureUtils().measureTextSize({
-      textContent: text,
-      constraintWidth: maxWidth,
-      fontSize: fontSize,
-      lineHeight: lineHeight,
-      maxLines: maxLines,
-      fontWeight: fontWeight
-    })
-    return uiContext.px2vp(Number(size.height))
-  }
-
-  /** 传给布局模块的测量回调；箭头函数保留 this，避免方法引用丢失 UIContext。 */
   private nodeTextHeightMeasure(): NodeTextHeightMeasure {
-    return (text: string, fontSize: number, lineHeight: number, maxWidth: number,
-      maxLines: number, fontWeight: number): number => {
-      return this.measureNodeTextHeight(text, fontSize, lineHeight, maxWidth, maxLines, fontWeight)
-    }
+    return starMapCardTextMeasure(this.getUIContext())
   }
 
   /**

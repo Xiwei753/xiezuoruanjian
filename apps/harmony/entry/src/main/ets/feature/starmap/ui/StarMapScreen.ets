@@ -1,3 +1,4 @@
+import { starMapCardTextMeasure, starMapEdgeLabelMeasure } from './StarMapCanvasMetrics'
 import { AnimatorResult, CircleShape, RectShape } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
 import { NativeAnnotationBridge } from '../../../corebridge/native/NativeAnnotationBridge'
@@ -8,7 +9,7 @@ import { Routes, StarMapRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode, WideLayoutState, WIDE_LEFT_PANE_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
-import { StarMapGraph, StarMapNode, StarMapPathSegment, StarMapPoint, StarMapTargetPath, StarMapAssetRef, StarMapAssetReference } from '../../../corebridge/dto/StarMapDtos'
+import { StarMapGraph, StarMapNode, StarMapEdge, StarMapEdgeRoutingAnchor, StarMapEdgeRoutingEdge, StarMapPathSegment, StarMapPoint, StarMapTargetPath, StarMapAssetRef, StarMapAssetReference } from '../../../corebridge/dto/StarMapDtos'
 import { HarmonyThemeAdapter, ThemeConfig, ThemeObserver, ThemeObserverImpl } from '../../../ui/theme/HarmonyThemeAdapter'
 import { getBridge } from '../../../app/AppContext'
 import { AdaptiveContext, AdaptiveState, AdaptiveObserver, SimpleAdaptiveObserver, getAdaptiveState } from '../../../ui/adaptive/AdaptiveContext'
@@ -22,6 +23,7 @@ import { logPinchBegin, logPinchEnd } from '../platform/StarMapDiagnostics'
 import {
   RecursiveSceneSource, EmbedFocusProbe,
   PlatformEdgeRender, PlatformNodeRect, resolveEdgeEndpointAnchor,
+  deriveNodeRectFromLayoutNode, routingAnchor, routingEdge, buildEdgeRenders,
   buildRecursiveSceneContext, collectEmbedFocusProbes,
   canvasToScreen, convertPointToRoot, describeScenePath
 } from '../platform/StarMapGeometry'
@@ -40,7 +42,7 @@ import { StarMapSyncBarrier } from '../platform/StarMapSyncBarrier'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 import { StarMapScene } from './StarMapScene'
-import { nodeCardPreviewText } from '../platform/StarMapLayout'
+import { nodeCardPreviewText, buildFreeformLayout, buildEmbedLayoutNodes, PlatformLayoutNode } from '../platform/StarMapLayout'
 import { StarMapRetainedProbe, StarMapRetainedProbeData } from './StarMapRetainedProbe'
 import { RetainedCard, RetainedPoint, RetainedScene, RetainedLabel } from './StarMapRetainedSurface'
 import { StarMapLibraryPanel } from './StarMapLibraryPanel'
@@ -1606,23 +1608,24 @@ export struct StarMapScreen {
 
   @State retainedProbe: StarMapRetainedProbeData | null = null
 
-  private retainedReadOnlyScene(scene: StarMapSceneNode, bounds: ContentBounds, graph: StarMapGraph): RetainedScene {
+  private retainedReadOnlyScene(rects: PlatformNodeRect[], routed: PlatformEdgeRender[],
+    embedIds: Set<string>, bounds: ContentBounds, graph: StarMapGraph): RetainedScene {
     const nodes: Map<string, StarMapNode> = new Map<string, StarMapNode>()
     for (const node of graph.nodes) nodes.set(node.id, node)
     const titles: Map<string, string> = new Map<string, string>()
     for (const embed of graph.embeds) titles.set(embed.instanceId,
       embed.label ?? this.embedTargetTitles.get(embed.targetStarmapId) ?? '')
-    const cards: RetainedCard[] = scene.rects.map((rect: PlatformNodeRect): RetainedCard => {
+    const cards: RetainedCard[] = rects.map((rect: PlatformNodeRect): RetainedCard => {
       const node: StarMapNode | undefined = nodes.get(rect.nodeId)
       const body: string = node !== undefined && (node.content.type === 'inline' || node.content.type === 'empty')
         ? node.content.body ?? '' : ''
       return { id: rect.nodeId, x: rect.x - bounds.minX, y: rect.y - bounds.minY, width: rect.width,
-        height: rect.height, circular: scene.embedInstanceIds.has(rect.nodeId),
+        height: rect.height, circular: embedIds.has(rect.nodeId),
         title: nodeCardPreviewText(node?.title ?? titles.get(rect.nodeId) ?? ''), body: nodeCardPreviewText(body) }
     })
     const edges: RetainedPoint[][] = []
     const labels: RetainedLabel[] = []
-    for (const edge of scene.edges) {
+    for (const edge of routed) {
       edges.push(edge.points.map((point: StarMapPoint): RetainedPoint =>
         ({ x: point.x - bounds.minX, y: point.y - bounds.minY })))
       const value: string | null | undefined = edge.label ?? graph.edges.find((candidate) => candidate.id === edge.edgeId)?.label
@@ -1632,6 +1635,29 @@ export struct StarMapScreen {
       }
     }
     return { width: bounds.width + 2, height: bounds.height + 2, cards: cards, edges: edges, labels: labels }
+  }
+
+  private retainedChildGeometry(graph: StarMapGraph, mapId: string): RetainedScene | null {
+    const ui: UIContext = this.getUIContext()
+    const nodes: PlatformNodeRect[] = buildFreeformLayout(graph.nodes, starMapCardTextMeasure(ui))
+      .map((node: PlatformLayoutNode): PlatformNodeRect => deriveNodeRectFromLayoutNode(node))
+    const embeds: PlatformNodeRect[] = buildEmbedLayoutNodes(graph.embeds)
+      .map((node: PlatformLayoutNode): PlatformNodeRect => deriveNodeRectFromLayoutNode(node))
+    const rects: PlatformNodeRect[] = nodes.concat(embeds)
+    const bounds: ContentBounds | null = computeContentBounds(rects)
+    if (bounds === null) return null
+    const ids: Set<string> = new Set<string>(graph.embeds.map((item): string => item.instanceId))
+    const anchors: StarMapEdgeRoutingAnchor[] = nodes.map((rect: PlatformNodeRect) => routingAnchor(rect, false))
+    for (const rect of embeds) anchors.push(routingAnchor(rect, true))
+    const edges: StarMapEdgeRoutingEdge[] = []
+    for (const edge of graph.edges) {
+      const input: StarMapEdgeRoutingEdge | null = routingEdge(edge, mapId, starMapEdgeLabelMeasure(ui, edge.label))
+      if (input !== null) edges.push(input)
+    }
+    const response = this.bridge.routeStarMapEdges({ anchors: anchors, edges: edges })
+    const routed: PlatformEdgeRender[] = response.success && response.data !== undefined
+      ? buildEdgeRenders(response.data, edges, graph.edges) : []
+    return this.retainedReadOnlyScene(rects, routed, ids, bounds, graph)
   }
 
   private async openRetainedProbe(): Promise<void> {
@@ -1645,17 +1671,19 @@ export struct StarMapScreen {
     }
     const child: StarMapSceneNode | null = this.sceneRegistry.findChildEmbed(this.activePath, firstJune.instanceId)
     const parentBounds: ContentBounds | null = computeContentBounds(parent.rects)
-    const childBounds: ContentBounds | null = child === null ? null : computeContentBounds(child.rects)
-    if (parentBounds === null || childBounds === null || child === null) {
+    if (parentBounds === null || child === null) {
       this.showSearchFocusToast('等六月预览加载完成后再试')
       return
     }
     const childGraph: StarMapGraph | null = await this.readRouteGraph(child.starmapId)
     if (!this.canvasActive || this.graph !== graph || this.activePath.length !== 0 || childGraph === null) return
-    const geometry: RetainedScene = this.retainedReadOnlyScene(parent, parentBounds, graph)
+    const geometry: RetainedScene = this.retainedReadOnlyScene(
+      parent.rects, parent.edges, parent.embedInstanceIds, parentBounds, graph)
+    const childGeometry: RetainedScene | null = this.retainedChildGeometry(childGraph, child.starmapId)
+    if (childGeometry === null) return
     const portal: RetainedCard | undefined = geometry.cards.find((card: RetainedCard): boolean => card.id === firstJune.instanceId)
     if (portal === undefined) return
-    this.retainedProbe = { parent: geometry, child: this.retainedReadOnlyScene(child, childBounds, childGraph), portal: portal }
+    this.retainedProbe = { parent: geometry, child: childGeometry, portal: portal }
   }
 
   @Builder

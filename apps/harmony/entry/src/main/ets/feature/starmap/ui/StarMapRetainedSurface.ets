@@ -1,3 +1,4 @@
+import { NODE_CARD_PADDING, NODE_CARD_TITLE_FONT_SIZE, NODE_CARD_BODY_FONT_SIZE, NODE_CARD_BODY_PREVIEW_MAX_LINES } from '../platform/StarMapLayout'
 import { DrawContext, FrameNode, NodeController, RenderNode, UIContext } from '@kit.ArkUI'
 import { drawing, text } from '@kit.ArkGraphics2D'
 
@@ -32,6 +33,7 @@ interface RetainedTextPaint {
   paragraph: text.Paragraph
   x: number
   y: number
+  clipCard?: RetainedCard
 }
 
 export interface RetainedScene {
@@ -99,15 +101,15 @@ class StarMapWorldRenderNode extends RenderNode {
     this.cards = scene.cards
     this.textPaints = []
     for (const card of scene.cards) {
-      const w: number = Math.max(1, card.width - 16)
+      const w: number = Math.max(1, card.width - 2 * NODE_CARD_PADDING)
       if (card.title.length > 0) {
-        const title: text.Paragraph = this.layoutText(card.title, w, 14, 2, true)
-        this.textPaints.push({ paragraph: title, x: this.ui.vp2px(card.x + 8),
-          y: this.ui.vp2px(card.y + (card.circular ? 13 : 7)) })
+        const title: text.Paragraph = this.layoutText(card.title, w, NODE_CARD_TITLE_FONT_SIZE, 2, true)
+        this.textPaints.push({ paragraph: title, x: this.ui.vp2px(card.x + NODE_CARD_PADDING),
+          y: this.ui.vp2px(card.y + (card.circular ? 13 : NODE_CARD_PADDING)), clipCard: card })
         if (!card.circular && card.body.length > 0) {
-          const body: text.Paragraph = this.layoutText(card.body, w, 12, 6, false)
-          this.textPaints.push({ paragraph: body, x: this.ui.vp2px(card.x + 8),
-            y: this.ui.vp2px(card.y + 10) + title.getHeight() })
+          const body: text.Paragraph = this.layoutText(card.body, w, NODE_CARD_BODY_FONT_SIZE, NODE_CARD_BODY_PREVIEW_MAX_LINES, false)
+          this.textPaints.push({ paragraph: body, x: this.ui.vp2px(card.x + NODE_CARD_PADDING),
+            y: this.ui.vp2px(card.y + NODE_CARD_PADDING + 4) + title.getHeight(), clipCard: card })
         }
       }
     }
@@ -157,7 +159,16 @@ class StarMapWorldRenderNode extends RenderNode {
     }
     canvas.detachPen()
     canvas.detachBrush()
-    for (const paint of this.textPaints) paint.paragraph.paint(canvas, paint.x, paint.y)
+    for (const paint of this.textPaints) {
+      const card: RetainedCard | undefined = paint.clipCard
+      if (card !== undefined) {
+        canvas.save()
+        canvas.clipRect({ left: this.ui.vp2px(card.x), top: this.ui.vp2px(card.y),
+          right: this.ui.vp2px(card.x + card.width), bottom: this.ui.vp2px(card.y + card.height - 3) })
+      }
+      paint.paragraph.paint(canvas, paint.x, paint.y)
+      if (card !== undefined) canvas.restore()
+    }
   }
 }
 
