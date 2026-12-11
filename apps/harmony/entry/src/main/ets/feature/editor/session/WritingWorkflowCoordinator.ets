@@ -222,7 +222,20 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   private isSaving: boolean = false
   private isAutoSaving: boolean = false
   private lastSaveFailed: boolean = false
-  private saveMessage: string = ''
+  private saveMessageText: string = ''
+  private saveMessageTimer: number = -1
+
+  private get saveMessage(): string {
+    return this.saveMessageText
+  }
+
+  private set saveMessage(message: string) {
+    if (this.saveMessageTimer !== -1) {
+      clearTimeout(this.saveMessageTimer)
+      this.saveMessageTimer = -1
+    }
+    this.saveMessageText = message
+  }
   // Issue #1063 复审评论第 4 条：最近一次 Core 成功回执的冲突材料目录/事务身份。
   // 保存失败时随状态回流给页面；成功保存或切换会话时清空，避免旧章材料串到新章。
   private lastConflictMaterialDir: string = ''
@@ -1622,7 +1635,8 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
 
   // 保存 / 清空成功提示 2s 后自动清除（与页面原行为一致）。
   private scheduleSaveMessageClear(): void {
-    setTimeout(() => {
+    this.saveMessageTimer = setTimeout(() => {
+      this.saveMessageTimer = -1
       this.saveMessage = ''
       this.emit(null, null)
     }, 2000)
