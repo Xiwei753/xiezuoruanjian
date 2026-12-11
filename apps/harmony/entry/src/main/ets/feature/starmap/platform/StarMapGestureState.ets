@@ -92,6 +92,14 @@ function copyPath(path: StarMapPathSegment[]): StarMapPathSegment[] {
   }))
 }
 
+interface ObjectTap {
+  path: StarMapPathSegment[]
+  kind: 'node' | 'embed'
+  id: string
+  time: number
+  point: PlatformPoint
+}
+
 /**
  * 星图触屏状态管理类
  *
@@ -101,9 +109,34 @@ function copyPath(path: StarMapPathSegment[]): StarMapPathSegment[] {
 export class StarMapGestureStateTracker {
   /** 内部状态，外部通过 getState() 读取 */
   private state: GestureState = emptyState()
+  private lastObjectTap: ObjectTap | null = null
+
+  clearObjectTap(): void {
+    this.lastObjectTap = null
+  }
+
+  /** 同一触点可能由不同的触摸层递交，但只给同一个对象记一次。 */
+  registerObjectTap(path: StarMapPathSegment[], kind: 'node' | 'embed', id: string,
+    time: number, point: PlatformPoint): boolean {
+    if (this.state.mode !== 'idle') return false
+    const previous: ObjectTap | null = this.lastObjectTap
+    if (previous !== null && previous.kind === kind && previous.id === id &&
+        isSameScenePath(previous.path, path) &&
+        Math.hypot(point.x - previous.point.x, point.y - previous.point.y) <= 18) {
+      const elapsed: number = time - previous.time
+      if (elapsed >= 0 && elapsed < 40) return false
+      if (elapsed >= 40 && elapsed <= 360) {
+        this.clearObjectTap()
+        return true
+      }
+    }
+    this.lastObjectTap = { path: copyPath(path), kind: kind, id: id, time: time, point: point }
+    return false
+  }
 
   /** 回到 idle，清空所有状态 */
   reset(): void {
+    this.clearObjectTap()
     this.state = emptyState()
   }
 
@@ -124,6 +157,7 @@ export class StarMapGestureStateTracker {
     if (this.isPinchingState()) {
       return
     }
+    this.clearObjectTap()
     const next = emptyState()
     next.mode = 'panCanvas'
     next.ownerScenePath = copyPath(ownerScenePath)
@@ -138,6 +172,7 @@ export class StarMapGestureStateTracker {
     if (this.isPinchingState()) {
       return
     }
+    this.clearObjectTap()
     const next = emptyState()
     next.mode = 'nodeMenu'
     next.activeItemId = nodeId
@@ -154,6 +189,7 @@ export class StarMapGestureStateTracker {
     if (this.isPinchingState()) {
       return
     }
+    this.clearObjectTap()
     const next = emptyState()
     next.mode = 'connect'
     next.activeItemId = nodeId
@@ -172,6 +208,7 @@ export class StarMapGestureStateTracker {
     if (this.isPinchingState()) {
       return
     }
+    this.clearObjectTap()
     const next = emptyState()
     next.mode = 'moveNode'
     next.activeItemId = nodeId
@@ -188,6 +225,7 @@ export class StarMapGestureStateTracker {
     if (this.isPinchingState()) {
       return
     }
+    this.clearObjectTap()
     const next = emptyState()
     next.mode = 'moveEmbed'
     next.activeItemId = embedInstanceId
@@ -206,6 +244,7 @@ export class StarMapGestureStateTracker {
    * 这里只负责把 mode 切成 pinch，让"有别的 Scene 正在拖画布/连线"这件事能被观察到。
    */
   beginPinch(centerX: number, centerY: number): void {
+    this.clearObjectTap()
     const next = emptyState()
     next.mode = 'pinch'
     // 双指只在根 Scene 的 Stack 上统一接收，归属恒为根（空路径）。

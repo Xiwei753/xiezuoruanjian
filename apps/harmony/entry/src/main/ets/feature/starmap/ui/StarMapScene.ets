@@ -597,6 +597,8 @@ export struct StarMapScene {
   private readonly retainedSurface: StarMapRetainedController = new StarMapRetainedController()
   private retainedRenders: PlatformEdgeRender[] | null = null
   private retainedRects: PlatformNodeRect[] | null = null
+  private sceneRefreshQueued: boolean = false
+  private sceneRouteDirty: boolean = false
   private retainedNodeSelected: string = ''
   private retainedEdgeSelected: string = ''
   private retainedPreview: string = ''
@@ -1281,7 +1283,7 @@ private refitAfterContentAdded(): void {
    * 根本到不了背景层。
    */
   /** 空白层单击：入参是**盒子坐标**（#821），交给 geometry 前先换算到累计屏幕空间。 */
-  private handleBlankTap(boxX: number, boxY: number) {
+  private handleBlankTap(boxX: number, boxY: number, event: GestureEvent) {
     // 双指已接管时单击不能再改选中态（#818 复审）
     if (this.gestureTracker.isPinching()) {
       return
@@ -1299,6 +1301,19 @@ private refitAfterContentAdded(): void {
       this.clearSelection()
       return
     }
+    if (hit.target.objectKind === 'embed') {
+      if (this.isDoubleObjectTap(hit.target.scenePath, 'embed', hit.target.objectId, event)) {
+        this.onEnterEmbed(hit.target.scenePath.concat({
+          type: 'enterEmbed', instanceId: hit.target.objectId, nodeId: null
+        }))
+        return
+      }
+    } else if (hit.target.objectKind === 'node' && this.isSamePath(hit.target.scenePath, this.scenePath)) {
+      this.handleNodeTap(hit.target.objectId, event)
+      return
+    } else {
+      this.gestureTracker.clearObjectTap()
+    }
     this.selectionState.select(hit.target.scenePath, hit.target.objectKind, hit.target.objectId)
     logSelectionChanged(
       describeScenePath(hit.target.scenePath), hit.target.objectKind, hit.target.objectId
@@ -1308,6 +1323,7 @@ private refitAfterContentAdded(): void {
 
   /** 点空白：清空全树选中。 */
   private clearSelection(): void {
+    this.gestureTracker.clearObjectTap()
     if (!this.selectionState.hasSelection()) {
       return
     }
@@ -1329,25 +1345,36 @@ private refitAfterContentAdded(): void {
     this.notifySceneGeometryReady()
   }
 
-  onGraphChange() {
-    this.recomputeLayoutAndGeometry()
-    // 图第一次到位时布局区可能已经有尺寸了，onAreaChange 不一定还会再来一次
-    this.maybeFitView()
+  onGraphChange(): void {
+    this.scheduleSceneRefresh()
   }
 
-  /**
-   * 活动画布切换：同一个 StarMapScene 实例改挂到新的完整 route。
-   *
-   * 先用旧路径注销注册表，再用新路径注册；不能沿用旧句柄，否则选择/连线
-   * 仍会带着上一层的 scenePath。重复 starmap_id 在这里只是不同的入口身份，
-   * 不触发任何拒绝或递归展开。
-   */
-  onRouteIdentityChange() {
-    this.unregisterSceneHandle()
-    this.hasFittedView = false
-    this.recomputeLayoutAndGeometry()
-    this.registerSceneHandle()
-    this.notifySceneGeometryReady()
+  onRouteIdentityChange(): void {
+    this.sceneRouteDirty = true
+    this.scheduleSceneRefresh()
+  }
+
+  /** route、地图 ID 和图数据同次写入；三个 Watch 只用最终快照布局一次。 */
+  private scheduleSceneRefresh(): void {
+    if (this.sceneRefreshQueued) return
+    this.sceneRefreshQueued = true
+    void Promise.resolve().then((): void => {
+      this.sceneRefreshQueued = false
+      if (!this.canvasActive) return
+      if (this.graph !== null && this.graph.starmapId !== this.starmapId) return
+      const routeChanged: boolean = this.sceneRouteDirty
+      this.sceneRouteDirty = false
+      if (routeChanged) {
+        this.unregisterSceneHandle()
+        this.hasFittedView = false
+      }
+      this.recomputeLayoutAndGeometry(!routeChanged)
+      if (routeChanged) {
+        this.registerSceneHandle()
+        this.notifySceneGeometryReady()
+      }
+      this.maybeFitView()
+    })
   }
 
   // ─── 布局与几何计算 ───
@@ -1356,7 +1383,7 @@ private refitAfterContentAdded(): void {
    * 从 graph 重建布局节点和几何数据。
    * 在 graph 变化、节点/Embed 移动后调用。
    */
-  recomputeLayoutAndGeometry() {
+  recomputeLayoutAndGeometry(announce: boolean = true) {
     if (!this.graph) {
       this.platformLayoutNodes = []
       this.embedLayoutNodes = []
@@ -1368,14 +1395,14 @@ private refitAfterContentAdded(): void {
     this.platformLayoutNodes = buildFreeformLayout(this.graph.nodes,
       this.isCameraScene() ? this.nodeTextHeightMeasure() : undefined)
     this.embedLayoutNodes = buildEmbedLayoutNodes(this.graph.embeds)
-    this.recomputeGeometry()
+    this.recomputeGeometry(announce)
   }
 
   /**
    * 重新计算几何：nodeRects + localEdgeRenders。
    * 在节点位置变化、graph 加载后调用。
    */
-  recomputeGeometry() {
+  recomputeGeometry(announce: boolean = true) {
     if (!this.graph) {
       this.nodeRects = []
       this.localEdgeRenders = []
@@ -1406,7 +1433,7 @@ private refitAfterContentAdded(): void {
     // 布局变了就同步快照：递归命中要读的是最新 rects
     this.buildSceneHandle()
     this.drawEdges()
-    this.notifySceneGeometryReady()
+    if (announce) this.notifySceneGeometryReady()
   }
 
   private measureEdgeLabel(label: string | null): PlatformPoint {
@@ -2605,6 +2632,22 @@ private refitAfterContentAdded(): void {
    * 双击卡片或节点菜单"编辑节点"进入窗口层级编辑器。
    * 所有 `gestureTracker.begin*` 调用传入 this.scenePath 作为 ownerScenePath。
    */
+  private isDoubleObjectTap(path: StarMapPathSegment[], kind: 'node' | 'embed', id: string,
+    event: GestureEvent): boolean {
+    const finger = event.fingerList[0]
+    if (finger === undefined) return false
+    return this.gestureTracker.registerObjectTap(path, kind, id, Date.now(), {
+      x: finger.globalX, y: finger.globalY
+    })
+  }
+
+  private handleNodeTap(id: string, event: GestureEvent): void {
+    if (this.gestureTracker.isPinching() || this.isEditingNode(id)) return
+    const open: boolean = this.isDoubleObjectTap(this.scenePath, 'node', id, event)
+    this.selectItem('node', id)
+    if (open) this.openNodeEditDialog(id)
+  }
+
   @Builder
   StarMapNodeItem(node: StarMapNode) {
     // ArkUI 管理交互与无障碍；可见卡片只由保留图层绘制。
@@ -2615,26 +2658,13 @@ private refitAfterContentAdded(): void {
     .hitTestBehavior(HitTestMode.Default)
     .position({ x: this.getNodeBoxX(node.id), y: this.getNodeBoxY(node.id) })
     .scale({ x: this.boxScale(), y: this.boxScale(), centerX: '0%', centerY: '0%' })
-    .onClick(() => {
-              // 双指已接管 / 正在编辑时不再改选中态（#818 复审、#984）
-              if (this.gestureTracker.isPinching()) return
-              if (this.isEditingNode(node.id)) return
-              this.selectItem('node', node.id)
-            })
     // 菜单不挂在本 Column 上：bindMenu 按被绑定组件定位，节点本体位置会随节点移动而变化，
     // 而且 Scene 栈里的 1vp 锚点才能让菜单贴着实际长按的手指位置弹出（见 build() 的锚点）。
     // 这里只负责翻转 showNodeMenu 并记下锚点，菜单内容通过 this.nodeMenuNodeId 区分节点 / Embed。
     .gesture(
       GestureGroup(GestureMode.Exclusive,
-        // 双击节点 → 进入编辑（#984）。放在最前面，不改变下面长按 / 拖动 / 连线的手势序列；
-        // 单击仍由 onClick 负责选中，双击第二次按下不会再触发单击识别。
-        TapGesture({ count: 2 })
-          .onAction(() => {
-            if (this.gestureTracker.isPinching()) return
-            if (this.isEditingNode(node.id)) return
-            this.selectItem('node', node.id)
-            this.openNodeEditDialog(node.id)
-          }),
+        TapGesture({ count: 1, distanceThreshold: 3 })
+          .onAction((event: GestureEvent) => this.handleNodeTap(node.id, event)),
         // 长按 → 菜单（连线预备态）→ 继续拖动 → connect
         GestureGroup(GestureMode.Sequence,
           LongPressGesture({ repeat: false, duration: 500 })
@@ -2744,7 +2774,7 @@ private refitAfterContentAdded(): void {
    * 所有 onActionStart 检查 isOwnedByScene，防止别层正在用手势时覆盖 owner。
    *
    * 单击标题/圆环只选中入口；双击标题/圆环作为缩放穿越之外的备用进入方式。
-   * 双击声明在单击之前，第二次按下不会触发单击识别。
+   * 入口和圆内转发的点击由共享状态机识别，不让两个 TapGesture 相互竞争。
    */
   /** 按当前入口实例追加一段 route；A→A 也只会多一段，不走 starmapId 去重。 */
   private enterEmbedByInstance(embed: StarMapEmbed): void {
@@ -2755,17 +2785,14 @@ private refitAfterContentAdded(): void {
 
   private embedGestureGroup(embed: StarMapEmbed): GestureGroupInterface {
     return GestureGroup(GestureMode.Exclusive,
-      // 双击标题/圆环 → 进入入口（缩放穿越之外的备用入口）
-      TapGesture({ count: 2 })
-        .onAction(() => {
+      TapGesture({ count: 1, distanceThreshold: 3 })
+        .onAction((event: GestureEvent) => {
           if (this.gestureTracker.isPinching()) return
-          this.enterEmbedByInstance(embed)
-        }),
-      // 单击标题/圆环 → 选中入口；内部真实子 Scene 的事件由 onTouchIntercept 放行
-      TapGesture({ count: 1 })
-        .onAction(() => {
-          if (this.gestureTracker.isPinching()) return
-          this.selectItem('embed', embed.instanceId)
+          if (this.isDoubleObjectTap(this.scenePath, 'embed', embed.instanceId, event)) {
+            this.enterEmbedByInstance(embed)
+          } else {
+            this.selectItem('embed', embed.instanceId)
+          }
         }),
       // 长按 → 菜单（连线预备态）→ 继续拖动 → connect
       GestureGroup(GestureMode.Sequence,
@@ -3211,12 +3238,12 @@ private refitAfterContentAdded(): void {
         // 手指落在子星图上时根本收不到事件。双指统一走根 Scene 最外层 Stack 的
         // 画布外壳的 PinchGesture，那里才拿得到跨层的双指事件。
         GestureGroup(GestureMode.Parallel,
-          TapGesture()
+          TapGesture({ count: 1, distanceThreshold: 3 })
             .onAction((event: GestureEvent) => {
               // 空白层单击：选中递归命中的目标（含子层里的边），没有目标就清选中。
               // 节点 / Embed 在 Stack 上层，事件被它们收走，不会走到这里（#816）。
               const point = this.gestureScreenPoint(event, 0, 0)
-              this.handleBlankTap(point.x, point.y)
+              this.handleBlankTap(point.x, point.y, event)
             }),
           PanGesture()
             .onActionStart((event: GestureEvent) => {
