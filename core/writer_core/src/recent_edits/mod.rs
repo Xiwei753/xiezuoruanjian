@@ -356,7 +356,7 @@ pub fn get_recent_edits(app_data_root: &Path, projects_root: &Path) -> Result<Ve
     };
 
     let recent_path = recent_edits_path(app_data_root);
-    let (local_raw, edits) = if let Some(edits) = cache.get(&key) {
+    let (local_raw, raw) = if let Some(edits) = cache.get(&key) {
         (None, edits.clone())
     } else {
         let (local_raw, merged) = load_merged_recent_edits(app_data_root, projects_root)?;
@@ -364,13 +364,19 @@ pub fn get_recent_edits(app_data_root: &Path, projects_root: &Path) -> Result<Ve
         (Some(local_raw), merged)
     };
 
+    // 即使命中缓存也要按当前作品树重新规范化：章节可能在缓存建立后被
+    // 删除或移动，缓存不能绕过失效条目清理。
+    let edits = normalize_recent_edits(projects_root, raw.clone())?;
+
     // 规范化结果与聚合文件不同（含重复 alias、失效条目、新设备分区条目、
     // 未排序等）时，用原子写把本机聚合视图改干净，避免下次启动又读旧视图。
-    if let Some(local_raw) = local_raw {
-        if edits != local_raw {
-            let content = serde_json::to_string_pretty(&edits)?;
-            crate::storage::atomic_write_string(&recent_path, &content)?;
-        }
+    let should_write = match &local_raw {
+        Some(local_raw) => &edits != local_raw,
+        None => edits != raw,
+    };
+    if should_write {
+        let content = serde_json::to_string_pretty(&edits)?;
+        crate::storage::atomic_write_string(&recent_path, &content)?;
     }
 
     cache.insert(key, edits.clone());
