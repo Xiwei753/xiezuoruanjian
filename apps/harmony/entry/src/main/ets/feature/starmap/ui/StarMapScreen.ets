@@ -1737,8 +1737,10 @@ export struct StarMapScreen {
     try {
       const graph: StarMapGraph | null = await this.readRouteGraph(scene.mapId)
       if (graph === null) return null
-      const position: StarMapPoint = { x: card.x + scene.originX + dx, y: card.y + scene.originY + dy }
       if (card.circular) {
+        const embed: StarMapEmbed | undefined = graph.embeds.find((item: StarMapEmbed): boolean => item.instanceId === card.id)
+        if (embed === undefined) return null
+        const position: StarMapPoint = { x: embed.position.x + dx, y: embed.position.y + dy }
         const result = await this.bridge.updateStarMapEmbed(scene.mapId, card.id, position)
         if (!result.success) {
           this.showSearchFocusToast(result.userMessage ?? '子星图移动失败')
@@ -1747,6 +1749,7 @@ export struct StarMapScreen {
       } else {
         const node: StarMapNode | undefined = graph.nodes.find((item: StarMapNode): boolean => item.id === card.id)
         if (node === undefined) return null
+        const position: StarMapPoint = { x: node.position.x + dx, y: node.position.y + dy }
         const result = await this.bridge.moveStarMapNode(scene.mapId, card.id, position, node.updatedAt)
         if (!result.success) {
           this.showSearchFocusToast(result.userMessage ?? '节点移动失败')

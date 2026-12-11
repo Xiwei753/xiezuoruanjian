@@ -393,8 +393,8 @@ export struct StarMapRetainedProbe {
         .onActionEnd(() => { if (!this.panActive) void this.stopPan(false) })
         .onActionCancel(() => { if (!this.panActive) void this.stopPan(false) }),
       GestureGroup(GestureMode.Exclusive,
-        TapGesture({ count: 2 }).onAction((event: GestureEvent) => { void this.doubleObject(event) }),
-        TapGesture({ count: 1 }).onAction((event: GestureEvent) => this.tapObject(event))
+        TapGesture({ count: 2, distanceThreshold: 3 }).onAction((event: GestureEvent) => { void this.doubleObject(event) }),
+        TapGesture({ count: 1, distanceThreshold: 3 }).onAction((event: GestureEvent) => this.tapObject(event))
       )
     ))
   }
