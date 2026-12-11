@@ -152,8 +152,8 @@ fn safe_device_file_id(device_id: &str) -> String {
 
 /// 当前设备的分区文件路径。
 fn current_device_file_path(app_data_root: &Path) -> PathBuf {
-    recent_edits_device_dir(app_data_root)
-        .join(format!("{}.json", current_recent_edits_device_id(app_data_root)))
+    let device_id = current_recent_edits_device_id(app_data_root);
+    recent_edits_device_dir(app_data_root).join(format!("{device_id}.json"))
 }
 
 /// 读取本机聚合文件；不存在视为空列表，损坏返回错误。
@@ -230,9 +230,9 @@ fn has_device_partitions(app_data_root: &Path) -> bool {
     let Ok(entries) = fs::read_dir(&dir) else {
         return false;
     };
-    entries.flatten().any(|entry| {
-        entry.path().extension().and_then(|ext| ext.to_str()) == Some("json")
-    })
+    entries
+        .flatten()
+        .any(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("json"))
 }
 
 /// 读取当前设备分区；文件不存在时返回空列表。
@@ -241,10 +241,7 @@ fn read_current_device_recent_edits(app_data_root: &Path) -> Vec<RecentEdit> {
 }
 
 /// 原子写当前设备分区。
-fn write_current_device_recent_edits(
-    app_data_root: &Path,
-    edits: &[RecentEdit],
-) -> Result<()> {
+fn write_current_device_recent_edits(app_data_root: &Path, edits: &[RecentEdit]) -> Result<()> {
     let path = current_device_file_path(app_data_root);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
