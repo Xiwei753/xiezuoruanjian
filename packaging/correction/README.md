@@ -27,7 +27,7 @@ macbert4csc/
 | Linux 原生包 | 在 /usr/share/sujian/models/macbert4csc 安装模型，库位于发行版的 lib 或 lib64 下的 sujian 目录。清单从官方 ONNX Runtime 1.22.0 Linux x64 wheel 提取共享库；无需随包安装 Python。由[启动器](../linux/sujian-launcher.sh)选择库路径。 |
 | AppImage | [AppRun](../linux/AppRun-appimage.sh)设置 AppDir、Qt 插件和 QML 搜索路径，再进入启动器。SUJIAN_CORRECTION_MODEL_DIR 和 SUJIAN_ONNXRUNTIME_LIB 指向 AppDir 内的模型和共享库。 |
 | Windows x64 | [build.ps1](../../apps/windows/qt/scripts/build.ps1)获取 1.22.0 官方 ZIP，[deploy.ps1](../../apps/windows/qt/scripts/deploy.ps1)将模型放至 models/macbert4csc，onnxruntime.dll 和 onnxruntime_providers_shared.dll 放至便携包根。 |
-| HarmonyOS arm64 | [运行库构建记录](../../third_party/onnxruntime/harmony/BUILDINFO.txt)固定 ORT 1.26.0 源提交、Native SDK 26.0.0.105 和 Clang 15.0.4。补丁处理 SONAME、编译告警、线程亲和与 BF16/NEON FP16。构建时按清单校验该目标的 .so，NAPI 初始化提供路径，Rust 打开模型时动态加载。设备实测以内存、加载和延迟记录为准。 |
+| HarmonyOS arm64 | [运行库构建记录](../../third_party/onnxruntime/harmony/BUILDINFO.txt)固定 ORT 1.26.0 源提交、Native SDK 26.0.0.105 和 Clang 15.0.4。补丁处理 SONAME、编译告警、线程亲和与 BF16/NEON FP16。构建时从固定 Git 提交下载 .so，按清单校验大小和 SHA-256 后缓存，缓存命中可离线复用，NAPI 初始化提供路径，Rust 打开模型时动态加载。设备实测以内存、加载和延迟记录为准。 |
 | Android（暂停维护） | [Gradle](../../apps/android/app/build.gradle.kts)将模型作为 assets/correction/macbert4csc 随包交付，运行库来自官方 Android AAR 1.22.0。客户端首次使用时将模型准备到私有目录并校验。 |
 
 FP32 权重约 474 MB；既有安装包预算为 1 GB。Android 若采用 Play Asset Delivery，应保留安装后本地可用的资源契约。打包产物的体积与运行时内存需分别衡量。

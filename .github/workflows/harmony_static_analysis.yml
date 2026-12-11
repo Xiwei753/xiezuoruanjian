@@ -13,6 +13,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'tools/build_harmony*'
+      - 'crates/sujian-proof/assets/model_manifest.json'
+      - 'crates/sujian-proof/tools/*fetch_model.py'
       - 'tools/setup_harmony_cli.sh'
       - 'tools/setup_harmony_build_profile.sh'
       - 'tools/publish_harmony_test.py'
@@ -39,6 +41,9 @@ jobs:
 
       - name: Test HarmonyOS AGC publisher helpers
         run: python3 tools/test_publish_harmony_test.py
+
+      - name: Test native runtime download and cache
+        run: python3 crates/sujian-proof/tools/test_fetch_model.py
 
       - name: Setup HarmonyOS CLI
         run: |

@@ -77,7 +77,9 @@
     },
     "harmony-arm64": {
       "version": "1.26.0-harmony-sdk26.0.0.105",
-      "local_library": "third_party/onnxruntime/harmony/arm64-v8a/libonnxruntime.so",
+      "url": "https://raw.githubusercontent.com/Xiwei753/xiezuoruanjian/fee9efdffeef1de3122ba1af18fa10e8dbac7078/third_party/onnxruntime/harmony/arm64-v8a/libonnxruntime.so",
+      "format": "raw",
+      "library": "libonnxruntime.so",
       "bytes": 16744224,
       "sha256": "10130b64cf38fc5f55c4009b1baaa5c7b7b72ab16907e4623c7dd5b2735130c5",
       "provenance": "Microsoft ONNX Runtime 1.26.0 official source, commit 8c546c37b43caaca1fa25db430dab94b901cf277, built for HarmonyOS Native SDK 26.0.0.105 with Clang 15.0.4; CPU profile with BF16 and NEON FP16 acceleration disabled",

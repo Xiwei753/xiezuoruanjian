@@ -154,7 +154,7 @@ export CXXFLAGS_aarch64_unknown_linux_ohos="--target=$CLANG_TARGET --sysroot=$SY
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_RUSTFLAGS="-C link-arg=--target=$CLANG_TARGET -C link-arg=--sysroot=$SYSROOT -C link-arg=-Wl,-soname,libwriter_core_ffi.so"
 
 # -----------------------------------------------------------------------------
-# 4. 从仓库准备鸿蒙目标 ONNX Runtime（按 manifest 校验 SHA-256）
+# 4. 从缓存或固定下载地址准备鸿蒙 ONNX Runtime（按 manifest 校验 SHA-256）
 # -----------------------------------------------------------------------------
 mkdir -p "$PREBUILT_DIR"
 echo "准备 OHOS arm64 ONNX Runtime ..."
