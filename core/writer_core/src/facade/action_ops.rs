@@ -78,9 +78,7 @@ impl super::WriterCore {
                     Ok(ActionResult {
                         success: true,
                         message: Some("Font size updated".to_string()),
-                        data: Some(
-                            serde_json::json!({ "fontSize": font_size, "source": "local" }),
-                        ),
+                        data: Some(serde_json::json!({ "fontSize": font_size, "source": "local" })),
                         proposed_ui: None,
                         requires_confirmation: None,
                     })

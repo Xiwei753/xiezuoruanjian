@@ -944,7 +944,6 @@ impl AppBackend {
                 };
                 error_msg = Some(format!("{} ({})", resolved_key, error_code));
             }
-
         } else {
             error_msg = Some("Core 未初始化".to_string());
         }

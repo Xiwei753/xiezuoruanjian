@@ -750,8 +750,7 @@ pub fn get_effective_font_size(config_dir: &Path) -> f64 {
 pub fn set_editor_font_size(config_dir: &Path, font_size: f64) -> Result<()> {
     // 读取失败直接返回，不能用默认设置覆盖已有本地字段。
     let mut local = load_local_settings(config_dir)?;
-    local.editor_font_size =
-        (font_size as f32).clamp(ranges::FONT_SIZE_MIN, ranges::FONT_SIZE_MAX);
+    local.editor_font_size = (font_size as f32).clamp(ranges::FONT_SIZE_MIN, ranges::FONT_SIZE_MAX);
     save_local_settings(config_dir, &local)
 }
 
@@ -958,7 +957,9 @@ mod inline_tests {
         let temp_dir = tempdir().unwrap();
         set_editor_font_size(temp_dir.path(), 999.0).unwrap();
         assert_eq!(
-            load_local_settings(temp_dir.path()).unwrap().editor_font_size,
+            load_local_settings(temp_dir.path())
+                .unwrap()
+                .editor_font_size,
             ranges::FONT_SIZE_MAX
         );
     }
