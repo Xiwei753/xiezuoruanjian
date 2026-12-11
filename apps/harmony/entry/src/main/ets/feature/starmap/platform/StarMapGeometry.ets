@@ -818,7 +818,11 @@ export function describeTargetPath(path: StarMapTargetPath): string {
 export function buildRecursiveSceneContext(root: RecursiveSceneSource): RecursiveSceneContext {
   const children: Map<string, RecursiveSceneContext> = new Map<string, RecursiveSceneContext>()
   const sourceChildren: RecursiveSceneSource[] = root.getChildEmbeds()
+  const rootKey: string = describeScenePath(root.scenePath)
   for (const child of sourceChildren) {
+    // 换层交接时只认当前路径的直接子实例，不沿着旧句柄或错挂的祖先继续走。
+    if (child.scenePath.length !== root.scenePath.length + 1 ||
+        describeScenePath(child.scenePath.slice(0, -1)) !== rootKey) continue
     const instanceId: string = describeLastEmbedInstanceId(child.scenePath)
     if (instanceId === '') {
       continue

@@ -752,10 +752,11 @@ export struct StarMapScene {
    */
   private buildSceneHandle(): StarMapSceneNode {
     if (this.sceneHandle === null) {
+      const registeredPath: StarMapPathSegment[] = this.scenePath.slice()
       this.sceneHandle = new StarMapSceneNode(
-        this.scenePath,
+        registeredPath,
         this.starmapId,
-        (): RecursiveSceneSource[] => this.collectChildEmbeds(),
+        (): RecursiveSceneSource[] => this.collectChildEmbeds(registeredPath),
         (from: StarMapTargetPath, to: StarMapTargetPath, edgeId: string): Promise<boolean> => {
           return this.createEdgeBetween(from, to, edgeId)
         },
@@ -802,14 +803,16 @@ export struct StarMapScene {
    * 子图还没加载完就没有对应项，此时递归命中会停在"点在这个 Embed 上"，
    * 行为等价于"点子星图标题选中它"，不会退化成选空白。
    */
-  private collectChildEmbeds(): RecursiveSceneSource[] {
+  private collectChildEmbeds(registeredPath: StarMapPathSegment[]): RecursiveSceneSource[] {
     const out: RecursiveSceneSource[] = []
-    if (this.sceneRegistry === null || !this.graph) {
+    // 概览只画点和线，根本没有下一层组件。已经换路径的旧句柄也不能再读新的图。
+    if (!this.isCameraScene() || this.sceneRegistry === null || !this.graph ||
+        describeScenePath(this.scenePath) !== describeScenePath(registeredPath)) {
       return out
     }
     for (const embed of this.graph.embeds) {
       const child: StarMapSceneNode | null =
-        this.sceneRegistry.findChildEmbed(this.scenePath, embed.instanceId)
+        this.sceneRegistry.findChildEmbed(registeredPath, embed.instanceId)
       if (child !== null) {
         out.push(child)
       }

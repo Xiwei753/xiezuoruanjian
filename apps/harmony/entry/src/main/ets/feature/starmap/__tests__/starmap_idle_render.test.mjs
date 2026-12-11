@@ -159,16 +159,16 @@ test('previews paint overview dots on canvas; only an open graph builds text car
 
 test('child route starts readable, exits at its readable threshold, and animates only the artwork', () => {
   const source = component('StarMapScreen')
-  const viewBody = source.split('  private readableChildCamera(path: StarMapPathSegment[]): RouteCameraState {')[1]
+  const viewBody = source.split('  private initialChildCamera(path: StarMapPathSegment[], fromZoom: boolean): RouteCameraState {')[1]
     .split('\n  }')[0].replace(/(const\s+\w+): [\w |]+(?= =)/g, '$1')
   const screen = {
     canvasWidth: 400, canvasHeight: 700,
     routeCameras: new Map([['child', { scale: .12, offsetX: 999, offsetY: 999 }]]),
     sceneRegistry: { find: () => ({ rects: [{}] }) }
   }
-  const readable = new Function('path', 'describeScenePath', 'computeContentBounds', 'ROUTE_EXIT_RATIO', viewBody)
-  const target = readable.call(screen, [], () => 'child', () => ({ minX: 30, minY: -80, width: 300, height: 400 }), .82)
-  assert.deepEqual(target, { scale: 1, offsetX: 20, offsetY: 230 })
+  const readable = new Function('path', 'fromZoom', 'describeScenePath', 'computeContentBounds', 'computeFittedViewport', viewBody)
+  const target = readable.call(screen, [], true, () => 'child', () => ({ minX: 30, minY: -80, width: 300, height: 400 }), () => ({ zoomScale: .7 }))
+  assert.deepEqual(target, { scale: .7, offsetX: 74, offsetY: 266 })
   const artwork = source.split('  private artworkBetween(from: RouteCameraState, to: RouteCameraState): RouteArtworkTransform {')[1]
     .split('\n  }')[0].replace('const scale: number', 'const scale')
   const from = { scale: .12, offsetX: 178, offsetY: 306 }

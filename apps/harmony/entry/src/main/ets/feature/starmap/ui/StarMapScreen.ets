@@ -517,15 +517,22 @@ export struct StarMapScreen {
     }
   }
 
-  /** 第一次打开用作者尺寸，而不是继承圆壳里为了塞下全图而用的微缩镜头。 */
-  private readableChildCamera(path: StarMapPathSegment[]): RouteCameraState {
+  /** 默认给子图全览。手动打开才恢复记忆的查看位置；捏合穿越不跳到旧大倍率。 */
+  private initialChildCamera(path: StarMapPathSegment[], fromZoom: boolean): RouteCameraState {
     const remembered: RouteCameraState | undefined = this.routeCameras.get(describeScenePath(path))
-    if (remembered !== undefined && remembered.scale >= ROUTE_EXIT_RATIO) return remembered
+    if (!fromZoom && remembered !== undefined) return remembered
     const child = this.sceneRegistry.find(path)
     const bounds = child === null ? null : computeContentBounds(child.rects)
-    const centerX: number = bounds === null ? 0 : bounds.minX + bounds.width / 2
-    const centerY: number = bounds === null ? 0 : bounds.minY + bounds.height / 2
-    return { scale: 1, offsetX: this.canvasWidth / 2 - centerX, offsetY: this.canvasHeight / 2 - centerY }
+    if (bounds === null || this.canvasWidth <= 48 || this.canvasHeight <= 48) {
+      return { scale: 1, offsetX: this.canvasWidth / 2, offsetY: this.canvasHeight / 2 }
+    }
+    const fit = computeFittedViewport(bounds, this.canvasWidth, this.canvasHeight, 24,
+      this.canvasWidth, this.canvasHeight)
+    const scale: number = Math.min(1, fit.zoomScale)
+    const centerX: number = bounds.minX + bounds.width / 2
+    const centerY: number = bounds.minY + bounds.height / 2
+    return { scale: scale, offsetX: this.canvasWidth / 2 - centerX * scale,
+      offsetY: this.canvasHeight / 2 - centerY * scale }
   }
 
   private artworkBetween(from: RouteCameraState, to: RouteCameraState): RouteArtworkTransform {
@@ -575,7 +582,7 @@ export struct StarMapScreen {
    * 任意多个路径位置，这里不做“已访问”拒绝。离开当前画布前先保存相机，
    * 返回时恢复原画布视角。
    */
-  private async openActiveRoute(path: StarMapPathSegment[]): Promise<void> {
+  private async openActiveRoute(path: StarMapPathSegment[], fromZoom: boolean): Promise<void> {
     if (this.routeTransitioning) return
     this.routeTransitioning = true
     this.holdChildOverviewUntilPinchEnds = false
@@ -591,7 +598,7 @@ export struct StarMapScreen {
     const targetStarmapId: string = ids[ids.length - 1]
     this.saveRouteCamera(this.activePath)
     const entryCamera: RouteCameraState | null = this.entryCameraForRoute(path)
-    const target: RouteCameraState = this.readableChildCamera(path)
+    const target: RouteCameraState = this.initialChildCamera(path, fromZoom)
     const previous: RouteEntryContext | undefined = this.routeEntryContexts.get(describeScenePath(path))
     const readableBaseline: number = Math.min(1, target.scale)
     const exitScale: number = previous?.exitScale ?? readableBaseline * ROUTE_EXIT_RATIO
@@ -622,8 +629,8 @@ export struct StarMapScreen {
     this.finishRouteWithMotion(request, entryCamera === null ? null : this.artworkBetween(entryCamera, target))
   }
 
-  private enterEmbedRoute(path: StarMapPathSegment[]): void {
-    void this.openActiveRoute(path)
+  private enterEmbedRoute(path: StarMapPathSegment[], fromZoom: boolean = false): void {
+    void this.openActiveRoute(path, fromZoom)
   }
 
   /** 退出当前活动画布：只移除 route 最后一段，回到进入前的入口实例。 */
@@ -1100,7 +1107,7 @@ export struct StarMapScreen {
       }
     }
     if (bestId.length > 0) {
-      this.enterEmbedRoute(this.activePath.concat([{ type: 'enterEmbed', instanceId: bestId, nodeId: null }]))
+      this.enterEmbedRoute(this.activePath.concat([{ type: 'enterEmbed', instanceId: bestId, nodeId: null }]), true)
     }
   }
 
