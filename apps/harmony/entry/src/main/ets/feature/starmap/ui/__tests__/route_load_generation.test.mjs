@@ -4,9 +4,15 @@ import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
 
 const src = readFileSync(new URL('../StarMapScreen.ets', import.meta.url), 'utf8')
-const load = src.slice(src.indexOf('  async loadStarMap()'), src.indexOf('  /**\n   * 入口段'))
+const load = src.slice(src.indexOf('  async loadStarMap('), src.indexOf('  /**\n   * 入口段'))
 const routes = src.slice(src.indexOf('  private async openActiveRoute('), src.indexOf('  private isWideLayout('))
-const Screen = new Function('return ' + stripTypeScriptTypes(`class Screen {
+assert.ok(load.includes('async loadStarMap('))
+assert.ok(routes.includes('async openActiveRoute('))
+const Screen = new Function('return ' + stripTypeScriptTypes(`(() => {
+const describeScenePath = path => path.join('/')
+const ROUTE_EXIT_RATIO = 0.8
+const hilog = { info() {} }
+return class Screen {
   routeRequestGeneration = 0
   graphLoadGeneration = 0
   rootStarmapId = 'root'
@@ -14,9 +20,23 @@ const Screen = new Function('return ' + stripTypeScriptTypes(`class Screen {
   activePath = []
   activeStarmapIds = ['root']
   selectionState = { clear() {} }
+  sceneRegistry = { find() { return null } }
+  gestureTracker = { isPinching() { return false } }
+  routeCameras = new Map()
+  routeEntryContexts = new Map()
+  cameraScale = 1
+  canvasActive = true
+  routeTransitioning = false
+  readRouteGraph = async id => (await this.bridge.getStarMapGraph(id)).data ?? null
+  initialChildCamera() { return { scale: 1, offsetX: 0, offsetY: 0 } }
+  freezeRouteArtwork() { return Promise.resolve(undefined) }
+  stageRouteArtwork() {}
+  finishRouteWithMotion() { this.routeTransitioning = false }
+  currentRouteCamera() { return this.initialChildCamera() }
+  resumePinchAfterRoute() {}
   saveRouteCamera() {}
   entryCameraForRoute() { return null }
-  rememberEntryContext() {}
+  routeSegmentObjectId(segment) { return segment }
   restoreRouteCamera() {}
   updateContinuationSnapshot() { this.snapshots++ }
   refreshBacklinks() { this.backlinkRuns++ }
@@ -26,7 +46,7 @@ const Screen = new Function('return ' + stripTypeScriptTypes(`class Screen {
   focusRuns = 0
   ${load}
   ${routes}
-}`))()
+} })()`))()
 const ok = data => ({ success: true, data })
 const deferred = () => {
   let resolve
@@ -53,6 +73,10 @@ for (const exiting of [false, true]) {
       old = view.openActiveRoute(['A'])
       await Promise.resolve()
     }
+    // Simulate a route reset (for example, leaving and reopening the screen)
+    // while the previous read is still pending.
+    view.routeRequestGeneration++
+    view.routeTransitioning = false
     const newer = view.openActiveRoute(['B'])
     currentGraph.resolve(ok({ nodes: [] }))
     await old
