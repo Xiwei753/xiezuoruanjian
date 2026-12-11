@@ -25,7 +25,7 @@ import {
 import {
   VisualLodContext, FocusCandidate, ProjectedEmbedMetrics,
   projectEmbedMetrics, resolveFocusScenePath,
-  FOCUS_ENTER_COVERAGE, FOCUS_EXIT_COVERAGE
+  FOCUS_CENTER_ENTER_RATIO, FOCUS_ENTER_COVERAGE, FOCUS_EXIT_COVERAGE
 } from '../platform/StarMapVisualLod'
 import {
   StarMapSceneRegistry,
@@ -987,35 +987,33 @@ export struct StarMapScreen {
     if (nextScale <= previousScale) {
       return
     }
-    const rootScene: RecursiveSceneSource | null = this.sceneRegistry.getRoot()
-    if (rootScene === null) {
+    const root = this.sceneRegistry.find(this.activePath)
+    if (root === null) {
       return
     }
-    const probes: EmbedFocusProbe[] = collectEmbedFocusProbes(
-      buildRecursiveSceneContext(rootScene), this.canvasWidth, this.canvasHeight)
-    const context: VisualLodContext = {
-      viewportWidthVp: this.canvasWidth,
-      viewportHeightVp: this.canvasHeight,
-      focusScenePath: this.focusScenePath
-    }
-    const activeKey: string = describeScenePath(this.activePath)
-    let best: EmbedFocusProbe | null = null
-    let bestCoverage: number = FOCUS_ENTER_COVERAGE
-    for (const probe of probes) {
-      if (probe.segments.length !== this.activePath.length + 1) {
+    const shortSide: number = Math.min(this.canvasWidth, this.canvasHeight)
+    let bestId: string = ''
+    let nearest: number = Number.POSITIVE_INFINITY
+    for (const rect of root.rects) {
+      const coverage: number = Math.min(rect.width, rect.height) * root.scale / shortSide
+      if (!root.embedInstanceIds.has(rect.nodeId) || coverage < FOCUS_ENTER_COVERAGE) {
         continue
       }
-      if (describeScenePath(probe.segments.slice(0, this.activePath.length)) !== activeKey) {
-        continue
-      }
-      const metrics: ProjectedEmbedMetrics = projectEmbedMetrics(probe.ownerScale, context)
-      if (metrics.coverage > bestCoverage) {
-        best = probe
-        bestCoverage = metrics.coverage
+      const center = canvasToScreen(rect.x + rect.width / 2, rect.y + rect.height / 2,
+        root.scale, root.offsetX, root.offsetY)
+      const dx: number = center.x / this.canvasWidth - 0.5
+      const dy: number = center.y / this.canvasHeight - 0.5
+      // 只进入用户正在放大的入口。相同直径的圆框不能按存储顺序任选一颗。
+      const limit: number = 0.5 - FOCUS_CENTER_ENTER_RATIO
+      if (Math.abs(dx) > limit || Math.abs(dy) > limit) continue
+      const distance: number = dx * dx + dy * dy
+      if (distance < nearest) {
+        bestId = rect.nodeId
+        nearest = distance
       }
     }
-    if (best !== null) {
-      this.enterEmbedRoute(best.segments.slice())
+    if (bestId.length > 0) {
+      this.enterEmbedRoute(this.activePath.concat([{ type: 'enterEmbed', instanceId: bestId, nodeId: null }]))
     }
   }
 
