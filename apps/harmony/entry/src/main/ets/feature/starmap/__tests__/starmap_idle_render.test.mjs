@@ -20,6 +20,8 @@ test('normal drawing and hit geometry share the routed edges, with a separate co
   assert.match(scene, /sceneHandle\.sync\(\s*this\.nodeRects, this\.getEmbedInstanceIds\(\), this\.localEdgeRenders,/)
   assert.match(scene, /this\.routedPreviewRenders === null \?\s*this\.localEdgeRenders : this\.routedPreviewRenders/)
   assert.match(scene, /NodeContainer\(this\.retainedSurface\)/)
+  const layers = scene.split('  SceneLayers() {')[1]
+  assert.ok(layers.indexOf('NodeContainer(this.retainedSurface)') < layers.indexOf('Column() {}'))
   assert.doesNotMatch(scene, /Canvas\(this\.canvasCtx\)/)
   assert.doesNotMatch(component('StarMapScreen'), /绘制对照|retainedProbe/)
 })

@@ -3194,9 +3194,13 @@ private refitAfterContentAdded(): void {
   /** 背景层、画布、节点、Embed、连线预览和菜单锚点，根层与子层完全一致。 */
   @Builder
   SceneLayers() {
-      // 0. 背景命中层（只处理当前 Scene 空白区域的 Pinch/Pan/LongPress）
-      // 位于 Stack 最底层，子组件在上层优先接收触摸事件
-      // 空白区域的触摸事件穿透到此层
+      // 保留绘制层必须在透明触摸层下方；在真机上 NodeContainer
+      // 即使配置了 HitTestMode.None，放在触摸层上方也会吞掉空白处的单指滑动。
+      NodeContainer(this.retainedSurface)
+        .width('100%').height('100%')
+        .hitTestBehavior(HitTestMode.None)
+
+      // 空白区触摸层在绘制层之上，节点和子图入口之下。
       Column() {}
       .width('100%')
       .height('100%')
@@ -3271,10 +3275,6 @@ private refitAfterContentAdded(): void {
         )
       )
       .hitTestBehavior(HitTestMode.Default)
-
-      NodeContainer(this.retainedSurface)
-        .width('100%').height('100%')
-        .hitTestBehavior(HitTestMode.None)
 
       // 只在当前活动图放置交互热区与子图入口。
       if (this.graph && this.isCameraScene()) {
