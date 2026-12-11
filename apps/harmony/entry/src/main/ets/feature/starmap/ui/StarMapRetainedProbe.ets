@@ -70,13 +70,17 @@ export struct StarMapRetainedProbe {
       radius: card.width * this.parentCamera.zoom / 2 }
   }
 
-  private transition(enter: boolean): void {
+  private animatePortal(enter: boolean): void {
     if (this.animator !== null || this.data === null) return
+    if (!enter) {
+      const anchor: ProbeCircle = this.portalCircle()
+      this.parentCamera = retainedZoomAt(this.parentCamera, { x: anchor.x, y: anchor.y }, this.parentCamera.zoom * .82)
+      this.parentSurface.setCamera(this.parentCamera)
+    }
     const portal: ProbeCircle = this.portalCircle()
     const full: ProbeCircle = { x: this.widthVp / 2, y: this.heightVp / 2,
       radius: Math.hypot(this.widthVp, this.heightVp) / 2 + 3 }
     const from: ProbeCircle = enter ? portal : full
-    const to: ProbeCircle = enter ? full : portal
     this.circle = from
     this.cover = true
     this.inChild = enter
@@ -92,13 +96,24 @@ export struct StarMapRetainedProbe {
     hilog.info(0, 'StarMapRetainedQA', 'transition begin enter=%{public}s', String(enter))
     animator.onFrame = (t: number): void => {
       if (this.animator !== animator) return
-      this.circle = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t,
-        radius: from.radius + (to.radius - from.radius) * t }
+      const edge: ProbeCircle = this.portalCircle()
+      const progress: number = enter ? t : 1 - t
+      this.circle = { x: edge.x + (full.x - edge.x) * progress, y: edge.y + (full.y - edge.y) * progress,
+        radius: edge.radius + (full.radius - edge.radius) * progress }
+      const scene: RetainedScene | undefined = this.data?.child
+      if (scene !== undefined) {
+        const z: number = edge.radius * Math.SQRT2 / Math.max(scene.width, scene.height)
+        const x: number = edge.x - z * scene.width / 2
+        const y: number = edge.y - z * scene.height / 2
+        this.childSurface.setCamera({ zoom: z + (this.childCamera.zoom - z) * progress,
+          x: x + (this.childCamera.x - x) * progress, y: y + (this.childCamera.y - y) * progress })
+      }
     }
     animator.onFinish = (): void => {
       if (this.animator !== animator) return
       this.animator = null
       this.cover = false
+      if (enter) this.childSurface.setCamera(this.childCamera)
       hilog.info(0, 'StarMapRetainedQA', 'transition end enter=%{public}s redraws=%{public}d/%{public}d',
         String(enter), this.parentSurface.draws() - rootDraws, this.childSurface.draws() - childDraws)
     }
@@ -113,13 +128,13 @@ export struct StarMapRetainedProbe {
     const next: RetainedCamera = retainedZoomAt(this.baseline, p, zoom)
     if (this.inChild) {
       this.childCamera = next
-      this.childSurface.setCamera(next)
-      if (this.animator === null && zoom <= this.childFit * .82) this.transition(false)
+      if (this.animator === null) this.childSurface.setCamera(next)
+      if (this.animator === null && zoom <= this.childFit * .82) this.animatePortal(false)
     } else {
       this.parentCamera = next
       this.parentSurface.setCamera(next)
       if (this.animator === null && this.portalCircle().radius * 2 >= Math.min(this.widthVp, this.heightVp) * .7) {
-        this.transition(true)
+        this.animatePortal(true)
       }
     }
   }
