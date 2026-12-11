@@ -1270,55 +1270,36 @@ private refitAfterContentAdded(): void {
     this.sceneRegistry.redrawAllEdges()
   }
 
-  /**
-   * 空白层单击：选中递归命中的目标，没有目标就清掉选中。
-   *
-   * 这一条同时补上了 #816 两个一直没闭环的地方：
-   * - 边以前有选中状态、有选中画法，但**没有任何输入入口**能把它设成选中；
-   * - clearSelection() 以前定义了但全项目没有调用点，点空白不会清选中。
-   *
-   * 两者共用同一个递归命中：点的位置换算到根坐标，resolveRecursiveHit 返回什么
-   * 就选什么（含子层里的边，scenePath 自然是子层路径），返回 null 就清掉。
-   * 节点 / Embed 自己的单击不走这里——它们各自组件在 Stack 上层，事件被它们收走，
-   * 根本到不了背景层。
-   */
-  /** 空白层单击：入参是**盒子坐标**（#821），交给 geometry 前先换算到累计屏幕空间。 */
-  private handleBlankTap(boxX: number, boxY: number, event: GestureEvent) {
-    // 双指已接管时单击不能再改选中态（#818 复审）
-    if (this.gestureTracker.isPinching()) {
-      return
-    }
+  /** 活动画布处理所有点按；子图预览不抢自己的点击识别。 */
+  private handleCanvasTap(event: GestureEvent): void {
+    if (this.gestureTracker.isPinching()) return
     const context: RecursiveSceneContext | null = this.getRootContext()
-    if (context === null) {
-      return
-    }
-    const viewportPoint: PlatformPoint = this.boxPointToViewport({ x: boxX, y: boxY })
-    const rootPoint: PlatformPoint = convertPointToRoot(
-      context, this.scenePath, viewportPoint.x, viewportPoint.y
-    )
-    const hit: RecursiveHit = resolveRecursiveHit(context, rootPoint.x, rootPoint.y)
-    if (hit.target === null) {
-      this.clearSelection()
-      return
-    }
-    if (hit.target.objectKind === 'embed') {
-      if (this.isDoubleObjectTap(hit.target.scenePath, 'embed', hit.target.objectId, event)) {
-        this.onEnterEmbed(hit.target.scenePath.concat({
-          type: 'enterEmbed', instanceId: hit.target.objectId, nodeId: null
-        }))
+    if (context === null) return
+    const point: PlatformPoint = this.gestureScreenPoint(event, 0, 0)
+    const hit: RecursiveHit = resolveRecursiveHit(context, point.x, point.y)
+    // 点中了缩略图内部的线、点或空白，都归到当前可见的第一个圆形入口。
+    const embedId: string = hit.embedPath[0]?.instanceId ??
+      (hit.target?.objectKind === 'embed' ? hit.target.objectId : '')
+    if (embedId !== '') {
+      const embed: StarMapEmbed | undefined = this.graph?.embeds.find(
+        (item: StarMapEmbed): boolean => item.instanceId === embedId)
+      if (embed !== undefined) {
+        if (this.isDoubleObjectTap(this.scenePath, 'embed', embed.instanceId, event)) {
+          this.enterEmbedByInstance(embed)
+        } else {
+          this.selectItem('embed', embed.instanceId)
+        }
         return
       }
-    } else if (hit.target.objectKind === 'node' && this.isSamePath(hit.target.scenePath, this.scenePath)) {
-      this.handleNodeTap(hit.target.objectId, event)
-      return
-    } else {
-      this.gestureTracker.clearObjectTap()
     }
-    this.selectionState.select(hit.target.scenePath, hit.target.objectKind, hit.target.objectId)
-    logSelectionChanged(
-      describeScenePath(hit.target.scenePath), hit.target.objectKind, hit.target.objectId
-    )
-    this.redrawAllSceneEdges()
+    if (hit.target === null) {
+      this.clearSelection()
+    } else if (hit.target.objectKind === 'node') {
+      this.handleNodeTap(hit.target.objectId, event)
+    } else if (hit.target.objectKind === 'edge') {
+      this.gestureTracker.clearObjectTap()
+      this.selectItem('edge', hit.target.objectId)
+    }
   }
 
   /** 点空白：清空全树选中。 */
@@ -2663,8 +2644,6 @@ private refitAfterContentAdded(): void {
     // 这里只负责翻转 showNodeMenu 并记下锚点，菜单内容通过 this.nodeMenuNodeId 区分节点 / Embed。
     .gesture(
       GestureGroup(GestureMode.Exclusive,
-        TapGesture({ count: 1, distanceThreshold: 3 })
-          .onAction((event: GestureEvent) => this.handleNodeTap(node.id, event)),
         // 长按 → 菜单（连线预备态）→ 继续拖动 → connect
         GestureGroup(GestureMode.Sequence,
           LongPressGesture({ repeat: false, duration: 500 })
@@ -2785,15 +2764,6 @@ private refitAfterContentAdded(): void {
 
   private embedGestureGroup(embed: StarMapEmbed): GestureGroupInterface {
     return GestureGroup(GestureMode.Exclusive,
-      TapGesture({ count: 1, distanceThreshold: 3 })
-        .onAction((event: GestureEvent) => {
-          if (this.gestureTracker.isPinching()) return
-          if (this.isDoubleObjectTap(this.scenePath, 'embed', embed.instanceId, event)) {
-            this.enterEmbedByInstance(embed)
-          } else {
-            this.selectItem('embed', embed.instanceId)
-          }
-        }),
       // 长按 → 菜单（连线预备态）→ 继续拖动 → connect
       GestureGroup(GestureMode.Sequence,
         LongPressGesture({ repeat: false, duration: 500 })
@@ -3193,6 +3163,8 @@ private refitAfterContentAdded(): void {
     }
     .width('100%')
     .height('100%')
+    .parallelGesture(TapGesture({ count: 1, distanceThreshold: 3 })
+      .onAction((event: GestureEvent) => this.handleCanvasTap(event)))
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       this.handleSceneAreaChange(newArea)
     })
@@ -3238,13 +3210,6 @@ private refitAfterContentAdded(): void {
         // 手指落在子星图上时根本收不到事件。双指统一走根 Scene 最外层 Stack 的
         // 画布外壳的 PinchGesture，那里才拿得到跨层的双指事件。
         GestureGroup(GestureMode.Parallel,
-          TapGesture({ count: 1, distanceThreshold: 3 })
-            .onAction((event: GestureEvent) => {
-              // 空白层单击：选中递归命中的目标（含子层里的边），没有目标就清选中。
-              // 节点 / Embed 在 Stack 上层，事件被它们收走，不会走到这里（#816）。
-              const point = this.gestureScreenPoint(event, 0, 0)
-              this.handleBlankTap(point.x, point.y, event)
-            }),
           PanGesture()
             .onActionStart((event: GestureEvent) => {
               if (this.gestureTracker.isPinching()) return

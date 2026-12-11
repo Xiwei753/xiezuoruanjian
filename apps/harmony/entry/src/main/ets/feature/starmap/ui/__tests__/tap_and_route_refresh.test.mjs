@@ -58,3 +58,11 @@ test('route and graph watchers relayout once, after the correct graph arrives', 
   await Promise.resolve()
   assert.deepEqual(scene.calls, ['unregister', ['layout', false], 'register', 'ready', 'fit'])
 })
+
+
+test('only the active root owns tap detection, including the inside of preview circles', () => {
+  const scene = readFileSync(new URL('../StarMapScene.ets', import.meta.url), 'utf8')
+  assert.equal((scene.match(/TapGesture\(\{/g) ?? []).length, 1)
+  assert.match(scene, /parallelGesture\(TapGesture[\s\S]*?this\.handleCanvasTap\(event\)/)
+  assert.match(scene, /hit\.embedPath\[0\]\?\.instanceId/)
+})
