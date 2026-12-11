@@ -246,3 +246,19 @@ test('a stale viewport registration cannot recurse into itself or an ancestor du
   assert.deepEqual([...result.children.keys()], ['july'])
   assert.equal(result.children.get('july').children.size, 0)
 })
+
+test('pinch exit lands below entry coverage and keeps the child content center anchored', () => {
+  const body = component('StarMapScreen').split(
+    '  private parentCameraForExit(context: RouteEntryContext, child: RouteCameraState): RouteCameraState {')[1]
+    .split('\n  }')[0].replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
+  const compute = new Function('context', 'child', 'FOCUS_ENTER_COVERAGE', 'ROUTE_EXIT_RATIO', body)
+  const target = compute.call({ canvasWidth: 360, canvasHeight: 820 }, {
+    parentCamera: { scale: 4, offsetX: -400, offsetY: -500 },
+    parentCenterX: 200, parentCenterY: 318, parentDiameter: 800,
+    entryCamera: { scale: .4 },
+    childBounds: { minX: 0, minY: 0, width: 200, height: 300 }
+  }, { scale: .12, offsetX: 165, offsetY: 310 }, .7, .82)
+  assert.ok(target.scale * 800 / 4 <= 360 * .7 * .82 + 1e-9)
+  assert.ok(Math.abs(target.offsetX + 150 * target.scale - 177) < 1e-9)
+  assert.ok(Math.abs(target.offsetY + 204.5 * target.scale - 328) < 1e-9)
+})
