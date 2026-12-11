@@ -527,7 +527,16 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             // 完整 Robolectric/Compose 套件沿用默认 512m 会在中途耗尽测试进程内存。
-            all { it.maxHeapSize = "1g" }
+            all {
+                it.maxHeapSize = "1g"
+                // Robolectric 的 MavenArtifactFetcher 不读 Gradle 仓库配置，
+                // 直接走 Maven Central 时会被 429 限流。显式指定 Google 镜像。
+                it.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    "https://maven-central.storage-download.googleapis.com/maven2/",
+                )
+                it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+            }
         }
     }
 }
