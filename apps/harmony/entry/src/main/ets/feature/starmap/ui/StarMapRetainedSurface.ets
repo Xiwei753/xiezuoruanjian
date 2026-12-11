@@ -1,3 +1,4 @@
+import { EDGE_ARROW_SIZE, edgeArrowPoints } from '../platform/StarMapGeometry'
 import { NODE_CARD_PADDING, NODE_CARD_TITLE_FONT_SIZE, NODE_CARD_BODY_FONT_SIZE, NODE_CARD_BODY_PREVIEW_MAX_LINES } from '../platform/StarMapLayout'
 import { DrawContext, FrameNode, NodeController, RenderNode, UIContext } from '@kit.ArkUI'
 import { drawing, text } from '@kit.ArkGraphics2D'
@@ -24,6 +25,19 @@ export interface RetainedCard {
   body: string
 }
 
+export interface RetainedEdge {
+  points: RetainedPoint[]
+  dashed: boolean
+}
+
+export interface RetainedPreview {
+  cardId: string
+  width: number
+  height: number
+  dots: RetainedPoint[]
+  edges: RetainedPoint[][]
+}
+
 export interface RetainedLabel {
   value: string
   at: RetainedPoint
@@ -34,13 +48,15 @@ interface RetainedTextPaint {
   x: number
   y: number
   clipCard?: RetainedCard
+  backgroundWidth?: number
 }
 
 export interface RetainedScene {
   width: number
   height: number
   cards: RetainedCard[]
-  edges: RetainedPoint[][]
+  edges: RetainedEdge[]
+  previews: RetainedPreview[]
   labels: RetainedLabel[]
 }
 
@@ -65,6 +81,9 @@ export function retainedZoomAt(camera: RetainedCamera, center: RetainedPoint, zo
 
 class StarMapWorldRenderNode extends RenderNode {
   private edges: drawing.Path = new drawing.Path()
+  private dashes: drawing.Path = new drawing.Path()
+  private arrowheads: drawing.Path = new drawing.Path()
+  private previews: RetainedPreview[] = []
   private cards: RetainedCard[] = []
   drawCount: number = 0
   private textPaints: RetainedTextPaint[] = []
@@ -73,6 +92,9 @@ class StarMapWorldRenderNode extends RenderNode {
   private readonly edgePen: drawing.Pen = new drawing.Pen()
   private readonly cardBrush: drawing.Brush = new drawing.Brush()
   private readonly cardPen: drawing.Pen = new drawing.Pen()
+  private readonly dashPen: drawing.Pen = new drawing.Pen()
+  private readonly labelBackground: drawing.Brush = new drawing.Brush()
+  private readonly dotBrush: drawing.Brush = new drawing.Brush()
 
   constructor(ui: UIContext) {
     super()
@@ -82,22 +104,28 @@ class StarMapWorldRenderNode extends RenderNode {
     this.edgePen.setColor(0xff6a778a)
     this.edgePen.setStrokeWidth(ui.vp2px(1.25))
     this.edgePen.setAntiAlias(true)
+    this.dashPen.setColor(0xff6a778a)
+    this.dashPen.setStrokeWidth(ui.vp2px(1.25))
+    this.dashPen.setAntiAlias(true)
+    this.dashPen.setPathEffect(drawing.PathEffect.createDashPathEffect([ui.vp2px(6), ui.vp2px(4)], 0))
+    this.labelBackground.setColor(0xfff3f5f8)
+    this.dotBrush.setColor(0xff45566c)
     this.cardBrush.setColor(0xfff0f4fa)
     this.cardPen.setColor(0xff52617a)
     this.cardPen.setStrokeWidth(ui.vp2px(1))
+    this.cardPen.setAntiAlias(true)
   }
 
   replaceScene(scene: RetainedScene): void {
     this.frame = { x: 0, y: 0, width: scene.width, height: scene.height }
-    const edges: drawing.Path = new drawing.Path()
-    for (const segment of scene.edges) {
-      if (segment.length < 2) continue
-      edges.moveTo(this.ui.vp2px(segment[0].x), this.ui.vp2px(segment[0].y))
-      for (let i: number = 1; i < segment.length; i++) {
-        edges.lineTo(this.ui.vp2px(segment[i].x), this.ui.vp2px(segment[i].y))
-      }
+    this.edges = new drawing.Path()
+    this.dashes = new drawing.Path()
+    this.arrowheads = new drawing.Path()
+    for (const edge of scene.edges) {
+      this.recordPath(edge.dashed ? this.dashes : this.edges, edge.points)
+      if (edge.points.length > 1) this.recordPath(this.arrowheads, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE))
     }
-    this.edges = edges
+    this.previews = scene.previews
     this.cards = scene.cards
     this.textPaints = []
     for (const card of scene.cards) {
@@ -114,11 +142,42 @@ class StarMapWorldRenderNode extends RenderNode {
       }
     }
     for (const label of scene.labels) {
-      const paragraph: text.Paragraph = this.layoutText(label.value, 144, 11, 1, true)
-      this.textPaints.push({ paragraph: paragraph, x: this.ui.vp2px(label.at.x - 72),
-        y: this.ui.vp2px(label.at.y - 8) })
+      const paragraph: text.Paragraph = this.layoutText(label.value, 144, 11, 1, false)
+      const width: number = Math.min(this.ui.vp2px(144), paragraph.getLongestLine())
+      this.textPaints.push({ paragraph: paragraph, x: this.ui.vp2px(label.at.x) - width / 2,
+        y: this.ui.vp2px(label.at.y) - paragraph.getHeight() / 2, backgroundWidth: width })
     }
     this.invalidate()
+  }
+
+  private recordPath(path: drawing.Path, points: RetainedPoint[]): void {
+    if (points.length < 2) return
+    path.moveTo(this.ui.vp2px(points[0].x), this.ui.vp2px(points[0].y))
+    for (let i: number = 1; i < points.length; i++) {
+      path.lineTo(this.ui.vp2px(points[i].x), this.ui.vp2px(points[i].y))
+    }
+  }
+
+  private drawPreview(canvas: drawing.Canvas, card: RetainedCard, preview: RetainedPreview): void {
+    const centerX: number = card.x + card.width / 2
+    const centerY: number = card.y + card.height / 2 + 10
+    const fit: number = Math.max(1, card.width * .58) / Math.max(1, preview.width, preview.height)
+    const x: number = centerX - preview.width * fit / 2
+    const y: number = centerY - preview.height * fit / 2
+    const path: drawing.Path = new drawing.Path()
+    for (const line of preview.edges) {
+      this.recordPath(path, line.map((pt: RetainedPoint): RetainedPoint => ({
+        x: x + pt.x * fit, y: y + pt.y * fit
+      })))
+    }
+    canvas.attachPen(this.cardPen)
+    canvas.drawPath(path)
+    canvas.detachPen()
+    canvas.attachBrush(this.dotBrush)
+    for (const point of preview.dots) {
+      canvas.drawCircle(this.ui.vp2px(x + point.x * fit), this.ui.vp2px(y + point.y * fit), this.ui.vp2px(1.65))
+    }
+    canvas.detachBrush()
   }
 
   private layoutText(value: string, width: number, font: number, lines: number, center: boolean): text.Paragraph {
@@ -145,6 +204,10 @@ class StarMapWorldRenderNode extends RenderNode {
     const canvas: drawing.Canvas = context.canvas
     canvas.attachPen(this.edgePen)
     canvas.drawPath(this.edges)
+    canvas.drawPath(this.arrowheads)
+    canvas.detachPen()
+    canvas.attachPen(this.dashPen)
+    canvas.drawPath(this.dashes)
     canvas.detachPen()
     canvas.attachBrush(this.cardBrush)
     canvas.attachPen(this.cardPen)
@@ -159,12 +222,23 @@ class StarMapWorldRenderNode extends RenderNode {
     }
     canvas.detachPen()
     canvas.detachBrush()
+    for (const preview of this.previews) {
+      const card: RetainedCard | undefined = this.cards.find((item: RetainedCard): boolean => item.id === preview.cardId)
+      if (card !== undefined) this.drawPreview(canvas, card, preview)
+    }
     for (const paint of this.textPaints) {
       const card: RetainedCard | undefined = paint.clipCard
       if (card !== undefined) {
         canvas.save()
         canvas.clipRect({ left: this.ui.vp2px(card.x), top: this.ui.vp2px(card.y),
           right: this.ui.vp2px(card.x + card.width), bottom: this.ui.vp2px(card.y + card.height - 3) })
+      }
+      if (paint.backgroundWidth !== undefined) {
+        const pad: number = this.ui.vp2px(3)
+        canvas.attachBrush(this.labelBackground)
+        canvas.drawRect({ left: paint.x - pad, top: paint.y, right: paint.x + paint.backgroundWidth + pad,
+          bottom: paint.y + paint.paragraph.getHeight() })
+        canvas.detachBrush()
       }
       paint.paragraph.paint(canvas, paint.x, paint.y)
       if (card !== undefined) canvas.restore()

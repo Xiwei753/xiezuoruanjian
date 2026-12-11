@@ -44,7 +44,7 @@ import { ContinuationPayload } from '../../../platform/continuity/ContinuationPa
 import { StarMapScene } from './StarMapScene'
 import { nodeCardPreviewText, buildFreeformLayout, buildEmbedLayoutNodes, PlatformLayoutNode } from '../platform/StarMapLayout'
 import { StarMapRetainedProbe, StarMapRetainedProbeData } from './StarMapRetainedProbe'
-import { RetainedCard, RetainedPoint, RetainedScene, RetainedLabel } from './StarMapRetainedSurface'
+import { RetainedCard, RetainedPoint, RetainedScene, RetainedLabel, RetainedEdge, RetainedPreview } from './StarMapRetainedSurface'
 import { StarMapLibraryPanel } from './StarMapLibraryPanel'
 import { StarMapProofReplayPanel } from './StarMapProofReplayPanel'
 import { CompactPageState, CompactPageStateKind } from '../../../ui/components/CompactPageState'
@@ -1610,6 +1610,25 @@ export struct StarMapScreen {
 
   private retainedReadOnlyScene(rects: PlatformNodeRect[], routed: PlatformEdgeRender[],
     embedIds: Set<string>, bounds: ContentBounds, graph: StarMapGraph): RetainedScene {
+    // 连线可能绕出节点外接框，原生层要包含整条路径，不能按卡片边界截断。
+    let minX: number = bounds.minX - 8
+    let minY: number = bounds.minY - 8
+    let maxX: number = bounds.minX + bounds.width + 8
+    let maxY: number = bounds.minY + bounds.height + 8
+    for (const edge of routed) {
+      for (const pt of edge.points) {
+        minX = Math.min(minX, pt.x - 8)
+        minY = Math.min(minY, pt.y - 8)
+        maxX = Math.max(maxX, pt.x + 8)
+        maxY = Math.max(maxY, pt.y + 8)
+      }
+      if (edge.label !== null && edge.label.length > 0) {
+        minX = Math.min(minX, edge.labelPoint.x - 75)
+        maxX = Math.max(maxX, edge.labelPoint.x + 75)
+        minY = Math.min(minY, edge.labelPoint.y - 12)
+        maxY = Math.max(maxY, edge.labelPoint.y + 12)
+      }
+    }
     const nodes: Map<string, StarMapNode> = new Map<string, StarMapNode>()
     for (const node of graph.nodes) nodes.set(node.id, node)
     const titles: Map<string, string> = new Map<string, string>()
@@ -1619,22 +1638,23 @@ export struct StarMapScreen {
       const node: StarMapNode | undefined = nodes.get(rect.nodeId)
       const body: string = node !== undefined && (node.content.type === 'inline' || node.content.type === 'empty')
         ? node.content.body ?? '' : ''
-      return { id: rect.nodeId, x: rect.x - bounds.minX, y: rect.y - bounds.minY, width: rect.width,
+      return { id: rect.nodeId, x: rect.x - minX, y: rect.y - minY, width: rect.width,
         height: rect.height, circular: embedIds.has(rect.nodeId),
         title: nodeCardPreviewText(node?.title ?? titles.get(rect.nodeId) ?? ''), body: nodeCardPreviewText(body) }
     })
-    const edges: RetainedPoint[][] = []
+    const edges: RetainedEdge[] = []
     const labels: RetainedLabel[] = []
     for (const edge of routed) {
-      edges.push(edge.points.map((point: StarMapPoint): RetainedPoint =>
-        ({ x: point.x - bounds.minX, y: point.y - bounds.minY })))
+      edges.push({ points: edge.points.map((point: StarMapPoint): RetainedPoint =>
+        ({ x: point.x - minX, y: point.y - minY })),
+        dashed: edge.kind === 'DependsOn' || edge.kind === 'ConflictsWith' })
       const value: string | null | undefined = edge.label ?? graph.edges.find((candidate) => candidate.id === edge.edgeId)?.label
       if (value !== undefined && value !== null && value.length > 0) {
         labels.push({ value: nodeCardPreviewText(value),
-          at: { x: edge.labelPoint.x - bounds.minX, y: edge.labelPoint.y - bounds.minY } })
+          at: { x: edge.labelPoint.x - minX, y: edge.labelPoint.y - minY } })
       }
     }
-    return { width: bounds.width + 2, height: bounds.height + 2, cards: cards, edges: edges, labels: labels }
+    return { width: maxX - minX, height: maxY - minY, cards: cards, edges: edges, labels: labels, previews: [] }
   }
 
   private retainedChildGeometry(graph: StarMapGraph, mapId: string): RetainedScene | null {
@@ -1683,6 +1703,21 @@ export struct StarMapScreen {
     if (childGeometry === null) return
     const portal: RetainedCard | undefined = geometry.cards.find((card: RetainedCard): boolean => card.id === firstJune.instanceId)
     if (portal === undefined) return
+    for (const embed of graph.embeds) {
+      const preview: StarMapSceneNode | null = this.sceneRegistry.findChildEmbed(this.activePath, embed.instanceId)
+      if (preview === null) continue
+      const bounds: ContentBounds | null = computeContentBounds(preview.rects)
+      if (bounds === null) continue
+      const overview: RetainedPreview = {
+        cardId: embed.instanceId, width: bounds.width, height: bounds.height,
+        dots: preview.rects.map((rect: PlatformNodeRect): RetainedPoint =>
+          ({ x: rect.x + rect.width / 2 - bounds.minX, y: rect.y + rect.height / 2 - bounds.minY })),
+        edges: preview.edges.map((edge: PlatformEdgeRender): RetainedPoint[] =>
+          edge.points.map((point: StarMapPoint): RetainedPoint =>
+            ({ x: point.x - bounds.minX, y: point.y - bounds.minY })))
+      }
+      geometry.previews.push(overview)
+    }
     this.retainedProbe = { parent: geometry, child: childGeometry, portal: portal }
   }
 
