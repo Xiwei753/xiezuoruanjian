@@ -839,6 +839,7 @@ Rectangle {
             Layout.rightMargin: Kirigami.Units.smallSpacing
             flat: true
             text: qsTr("新卷")
+            Kirigami.MnemonicData.enabled: false
             icon.name: "list-add"
             icon.width: Kirigami.Units.iconSizes.smallMedium
             icon.height: Kirigami.Units.iconSizes.smallMedium
