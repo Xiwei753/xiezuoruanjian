@@ -116,10 +116,6 @@ import {
   NODE_CARD_BODY_PREVIEW_MAX_LINES, NODE_CARD_TITLE_BODY_GAP,
   NODE_CARD_ACCENT_SIZE, NODE_CARD_ACCENT_GAP
 } from '../platform/StarMapLayout'
-import {
-  PlatformMotionConfig,
-  wobbleXFromProgress, wobbleYFromProgress
-} from '../platform/StarMapMotion'
 import { GestureState, StarMapGestureMode, StarMapGestureStateTracker } from '../platform/StarMapGestureState'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
 import { StarMapSyncBarrier } from '../platform/StarMapSyncBarrier'
@@ -139,11 +135,7 @@ import {
 } from './StarMapVisualTokens'
 import { StarMapEmbedScene } from './StarMapEmbedScene'
 
-/** wobble 视觉偏移（dx, dy）：只影响显示，不写回 Core。 */
-interface WobbleOffset {
-  dx: number
-  dy: number
-}
+const DRAG_LIFT_SCALE: number = 1.04
 
 // ─── 节点编辑对话框（#984）───
 
@@ -397,14 +389,6 @@ export struct StarMapScene {
     fontFamily: 'HarmonyOS Sans',
     lineHeight: 1.5
   }
-  /** 运动配置 */
-  @Prop motionConfig: PlatformMotionConfig = {
-    enabled: true, reduceMotion: false,
-    idleWobbleEnabled: true, idleAmplitudeVp: 2.0,
-    idlePeriodMs: 4200, dragLiftScale: 1.04
-  }
-  /** 动画进度 */
-  @Prop @Watch('onMotionProgressChange') motionProgress: number = 0
 
   // ─── @Link：与父组件双向绑定 ───
   /** 当前星图的图数据 */
@@ -543,7 +527,6 @@ export struct StarMapScene {
   private previewHost: StarMapSceneNode | null = null
   private routingInput: StarMapEdgeRoutingInput = { anchors: [], edges: [] }
   private labelMeasureCache: Map<string, PlatformPoint> = new Map<string, PlatformPoint>()
-  private displayedEdgeRenders: PlatformEdgeRender[] = []
   /** 预览连线终点 */
   @State previewLineTo: PlatformPoint = { x: 0, y: 0 }
   /** 是否显示新建菜单 */
@@ -823,7 +806,7 @@ export struct StarMapScene {
       )
     }
     this.sceneHandle.sync(
-      this.nodeRects, this.getEmbedInstanceIds(), this.displayedEdgeRenders,
+      this.nodeRects, this.getEmbedInstanceIds(), this.localEdgeRenders,
       this.viewportScaleValue(), this.viewportOffsetX(), this.viewportOffsetY()
     )
     return this.sceneHandle
@@ -975,7 +958,7 @@ export struct StarMapScene {
       return
     }
     this.sceneHandle.sync(
-      this.nodeRects, this.getEmbedInstanceIds(), this.displayedEdgeRenders,
+      this.nodeRects, this.getEmbedInstanceIds(), this.localEdgeRenders,
       this.viewportScaleValue(), this.viewportOffsetX(), this.viewportOffsetY()
     )
   }
@@ -1351,9 +1334,7 @@ private refitAfterContentAdded(): void {
    *
    * 边的高亮是 drawEdges 里读 selectionState 画的，而 ArkUI 的 Canvas onReady 只在
    * 首次准备好时触发一次，外部状态变化之后不会自动重放之前的绘图命令。原来能触发
-   * 重画的只有视口变化、动画帧、图更新和首次 onReady —— 选中边以后如果动画是关的
-   * （reduce motion / shouldAnimate 为 false），线可以一直停在旧颜色旧线宽，直到下一次
-   * 缩放或平移才被改对。
+   * 因此选中边以后需要显式重画，不能等到下一次缩放或平移。
    * 更要紧的是选中是整棵树共享的一份：先选子层的边再点根层的节点，子层那条高亮也得
    * 擦掉，所以只重画当前这层不够，必须遍历注册表里所有已注册的 Scene。
    */
@@ -1427,15 +1408,6 @@ private refitAfterContentAdded(): void {
     this.notifySceneGeometryReady()
   }
 
-  onMotionProgressChange() {
-    this.updateDisplayedEdges()
-    this.syncSceneHandle()
-    this.drawEdges()
-    if (this.gestureMode === 'connect') {
-      this.drawPreviewLine()
-    }
-  }
-
   onGraphChange() {
     this.recomputeLayoutAndGeometry()
     // 图第一次到位时布局区可能已经有尺寸了，onAreaChange 不一定还会再来一次
@@ -1469,7 +1441,6 @@ private refitAfterContentAdded(): void {
       this.embedLayoutNodes = []
       this.nodeRects = []
       this.localEdgeRenders = []
-      this.displayedEdgeRenders = []
       this.routingInput = { anchors: [], edges: [] }
       return
     }
@@ -1486,7 +1457,6 @@ private refitAfterContentAdded(): void {
     if (!this.graph) {
       this.nodeRects = []
       this.localEdgeRenders = []
-      this.displayedEdgeRenders = []
       this.routingInput = { anchors: [], edges: [] }
       return
     }
@@ -1503,7 +1473,6 @@ private refitAfterContentAdded(): void {
     // 拖动会移动一个端口或障碍物。一次更新所有受影响的通道，不能保留其中一条旧路线。
     this.routingInput = { anchors: anchors, edges: edges }
     this.localEdgeRenders = this.routeEdges(this.routingInput)
-    this.updateDisplayedEdges()
     // 布局变了就同步快照：递归命中要读的是最新 rects
     this.buildSceneHandle()
     this.drawEdges()
@@ -1533,38 +1502,6 @@ private refitAfterContentAdded(): void {
     return buildEdgeRenders(result.data, input.edges, this.graph.edges)
   }
 
-  private edgeWobble(anchorId: string): WobbleOffset {
-    if (!anchorId.startsWith('node:')) return { dx: 0, dy: 0 }
-    const nodeId: string = anchorId.substring(5)
-    const activeId: string = this.gestureTracker.getState().activeItemId
-    return {
-      dx: wobbleXFromProgress(nodeId, this.motionProgress, this.motionConfig, activeId),
-      dy: wobbleYFromProgress(nodeId, this.motionProgress, this.motionConfig, activeId)
-    }
-  }
-
-  // Wobble 是显示变换，不重新布线；命中和绘制读取同一份变换后的路径。
-  private moveEdgeWithWobble(edge: PlatformEdgeRender): PlatformEdgeRender {
-    const from: WobbleOffset = this.edgeWobble(edge.fromId)
-    const to: WobbleOffset = this.edgeWobble(edge.toId)
-    if (from.dx === 0 && from.dy === 0 && to.dx === 0 && to.dy === 0) return edge
-    const length: number = edge.points.length - 1
-    const points: PlatformPoint[] = edge.points.map((point: PlatformPoint, index: number): PlatformPoint => {
-      const t: number = index / length
-      return { x: point.x + from.dx * (1 - t) + to.dx * t, y: point.y + from.dy * (1 - t) + to.dy * t }
-    })
-    return {
-      edgeId: edge.edgeId, points: points, kind: edge.kind, fromId: edge.fromId, toId: edge.toId,
-      label: edge.label, labelWidth: edge.labelWidth, labelHeight: edge.labelHeight,
-      labelPoint: { x: edge.labelPoint.x + (from.dx + to.dx) / 2, y: edge.labelPoint.y + (from.dy + to.dy) / 2 }
-    }
-  }
-
-  private updateDisplayedEdges(): void {
-    this.displayedEdgeRenders = this.localEdgeRenders.map(
-      (edge: PlatformEdgeRender): PlatformEdgeRender => this.moveEdgeWithWobble(edge))
-  }
-
   /** 只有根 Scene 需要向页面报告几何就绪；子 Scene 的布局由父层负责。 */
   private notifySceneGeometryReady(): void {
     if (this.sceneDepth === 0) {
@@ -1583,7 +1520,7 @@ private refitAfterContentAdded(): void {
   }
 
   /**
-   * 节点在**本 Scene 盒子坐标系**里的 x（含 fit / camera 变换与 wobble）。
+   * 节点在**本 Scene 盒子坐标系**里的 x（含 fit / camera 变换）。
    *
    * #821：返回盒子坐标而不是累计屏幕坐标。组件用 `.width(常量).scale(boxScale)`
    * 渲染，`.position()` 要的就是盒子坐标（见 boxPositionX）。
@@ -1592,16 +1529,14 @@ private refitAfterContentAdded(): void {
   private getNodeBoxX(nodeId: string): number {
     const ln = this.getPlatformLayoutNode(nodeId)
     const baseX = ln ? ln.x : 0
-    const wobbleDx = wobbleXFromProgress(nodeId, this.motionProgress, this.motionConfig, this.gestureTracker.getState().activeItemId)
-    return finiteAdd(finiteMultiply(baseX + wobbleDx, this.boxScale()), this.boxOffsetX())
+    return finiteAdd(finiteMultiply(baseX, this.boxScale()), this.boxOffsetX())
   }
 
   /** `getNodeBoxX` 的 Y 版本。 */
   private getNodeBoxY(nodeId: string): number {
     const ln = this.getPlatformLayoutNode(nodeId)
     const baseY = ln ? ln.y : 0
-    const wobbleDy = wobbleYFromProgress(nodeId, this.motionProgress, this.motionConfig, this.gestureTracker.getState().activeItemId)
-    return finiteAdd(finiteMultiply(baseY + wobbleDy, this.boxScale()), this.boxOffsetY())
+    return finiteAdd(finiteMultiply(baseY, this.boxScale()), this.boxOffsetY())
   }
 
   /** 在宿主层将候选线与既有线一起路由，使用同一个即将持久化的边 ID。 */
@@ -1678,7 +1613,7 @@ private refitAfterContentAdded(): void {
       const routes: PlatformEdgeRender[] = this.routeEdges({
         anchors: [...this.routingInput.anchors, pointerAnchor], edges: [edge]
       })
-      if (routes.length > 0) this.freePreviewPoints = this.moveEdgeWithWobble(routes[0]).points
+      if (routes.length > 0) this.freePreviewPoints = routes[0].points
     }
     this.drawPreviewLine()
   }
@@ -1690,14 +1625,14 @@ private refitAfterContentAdded(): void {
     this.freePreviewPoints = []
   }
 
-  /** Embed 在**本 Scene 盒子坐标系**里的 x（无 wobble）。 */
+  /** Embed 在**本 Scene 盒子坐标系**里的 x。 */
   private getEmbedBoxX(embedId: string): number {
     const ln = this.getPlatformLayoutNode(embedId)
     const baseX = ln ? ln.x : 0
     return finiteAdd(finiteMultiply(baseX, this.boxScale()), this.boxOffsetX())
   }
 
-  /** Embed 在**本 Scene 盒子坐标系**里的 y（无 wobble）。 */
+  /** Embed 在**本 Scene 盒子坐标系**里的 y。 */
   private getEmbedBoxY(embedId: string): number {
     const ln = this.getPlatformLayoutNode(embedId)
     const baseY = ln ? ln.y : 0
@@ -2664,7 +2599,7 @@ private refitAfterContentAdded(): void {
 
   /**
    * 绘制边：使用本地 localEdgeRenders。
-   * wobble 偏移在节点位置计算中已包含，此处只需应用 box 变换。
+   * 边路径与节点共享同一 box 变换。
    *
    * #821：Canvas 是本 Scene 的 `100%×100%`，随祖先链一起被 `.scale()` 放大，
    * 所以坐标用**盒子坐标**（`boxScale()` / `boxOffsetX/Y`）；反过来线宽和字号要除掉
@@ -2679,8 +2614,7 @@ private refitAfterContentAdded(): void {
     const unitVp: number = this.boxUnitVp()
     const labelFactor: number = edgeLabelWorldFactor(scale)
     const renders: PlatformEdgeRender[] = this.routedPreviewRenders === null ?
-      this.displayedEdgeRenders :
-      this.routedPreviewRenders.map((edge: PlatformEdgeRender): PlatformEdgeRender => this.moveEdgeWithWobble(edge))
+      this.localEdgeRenders : this.routedPreviewRenders
 
     for (const edge of renders) {
       const isPreview: boolean = edge.edgeId === this.routedPreviewId
@@ -2819,7 +2753,7 @@ private refitAfterContentAdded(): void {
     })
     .scale(
       this.gestureTracker.isDraggingNode() && this.gestureTracker.getState().activeItemId === node.id
-        ? { x: this.boxScale() * this.motionConfig.dragLiftScale, y: this.boxScale() * this.motionConfig.dragLiftScale }
+        ? { x: this.boxScale() * DRAG_LIFT_SCALE, y: this.boxScale() * DRAG_LIFT_SCALE }
         : { x: this.boxScale(), y: this.boxScale() }
     )
     .onClick(() => {
@@ -3103,8 +3037,6 @@ private refitAfterContentAdded(): void {
           ancestorStarmapIds: this.ancestorStarmapIds,
           allowCycleProjection: this.allowCycleProjection,
           themeConfig: this.themeConfig,
-          motionConfig: this.motionConfig,
-          motionProgress: this.motionProgress,
           bridge: this.bridge,
           gestureTracker: this.gestureTracker,
           selectionState: this.selectionState,
