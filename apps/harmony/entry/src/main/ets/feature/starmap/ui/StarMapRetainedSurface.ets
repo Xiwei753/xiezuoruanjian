@@ -1,5 +1,5 @@
 import { DrawContext, FrameNode, NodeController, RenderNode, UIContext } from '@kit.ArkUI'
-import { drawing } from '@kit.ArkGraphics2D'
+import { drawing, text } from '@kit.ArkGraphics2D'
 
 export interface RetainedCamera {
   zoom: number
@@ -19,6 +19,19 @@ export interface RetainedCard {
   width: number
   height: number
   circular: boolean
+  title: string
+  body: string
+}
+
+export interface RetainedLabel {
+  value: string
+  at: RetainedPoint
+}
+
+interface RetainedTextPaint {
+  paragraph: text.Paragraph
+  x: number
+  y: number
 }
 
 export interface RetainedScene {
@@ -26,7 +39,7 @@ export interface RetainedScene {
   height: number
   cards: RetainedCard[]
   edges: RetainedPoint[][]
-  verifyPoint?: RetainedPoint
+  labels: RetainedLabel[]
 }
 
 export function retainedWorldPoint(camera: RetainedCamera, screen: RetainedPoint): RetainedPoint {
@@ -52,8 +65,8 @@ class StarMapWorldRenderNode extends RenderNode {
   private edges: drawing.Path = new drawing.Path()
   private cards: RetainedCard[] = []
   drawCount: number = 0
-  private verifyPoint: RetainedPoint | undefined = undefined
-  private readonly verifyBrush: drawing.Brush = new drawing.Brush()
+  private textPaints: RetainedTextPaint[] = []
+  private readonly fonts: text.FontCollection = new text.FontCollection()
   private readonly ui: UIContext
   private readonly edgePen: drawing.Pen = new drawing.Pen()
   private readonly cardBrush: drawing.Brush = new drawing.Brush()
@@ -64,7 +77,6 @@ class StarMapWorldRenderNode extends RenderNode {
     this.ui = ui
     this.pivot = { x: 0, y: 0 }
     this.clipToFrame = false
-    this.verifyBrush.setColor(0xffff00a8)
     this.edgePen.setColor(0xff6a778a)
     this.edgePen.setStrokeWidth(ui.vp2px(1.25))
     this.edgePen.setAntiAlias(true)
@@ -85,8 +97,39 @@ class StarMapWorldRenderNode extends RenderNode {
     }
     this.edges = edges
     this.cards = scene.cards
-    this.verifyPoint = scene.verifyPoint
+    this.textPaints = []
+    for (const card of scene.cards) {
+      const w: number = Math.max(1, card.width - 16)
+      if (card.title.length > 0) {
+        const title: text.Paragraph = this.layoutText(card.title, w, 14, 2, true)
+        this.textPaints.push({ paragraph: title, x: this.ui.vp2px(card.x + 8),
+          y: this.ui.vp2px(card.y + (card.circular ? 13 : 7)) })
+        if (!card.circular && card.body.length > 0) {
+          const body: text.Paragraph = this.layoutText(card.body, w, 12, 6, false)
+          this.textPaints.push({ paragraph: body, x: this.ui.vp2px(card.x + 8),
+            y: this.ui.vp2px(card.y + 10) + title.getHeight() })
+        }
+      }
+    }
+    for (const label of scene.labels) {
+      const paragraph: text.Paragraph = this.layoutText(label.value, 144, 11, 1, true)
+      this.textPaints.push({ paragraph: paragraph, x: this.ui.vp2px(label.at.x - 72),
+        y: this.ui.vp2px(label.at.y - 8) })
+    }
     this.invalidate()
+  }
+
+  private layoutText(value: string, width: number, font: number, lines: number, center: boolean): text.Paragraph {
+    const style: text.TextStyle = { fontSize: this.ui.vp2px(font), ellipsis: '…',
+      color: { alpha: 255, red: 26, green: 42, blue: 62 } }
+    const builder: text.ParagraphBuilder = new text.ParagraphBuilder({
+      maxLines: lines, align: center ? text.TextAlign.CENTER : text.TextAlign.START, textStyle: style
+    }, this.fonts)
+    builder.pushStyle(style)
+    builder.addText(value)
+    const paragraph: text.Paragraph = builder.build()
+    paragraph.layoutSync(this.ui.vp2px(width))
+    return paragraph
   }
 
   moveCamera(camera: RetainedCamera): void {
@@ -114,12 +157,7 @@ class StarMapWorldRenderNode extends RenderNode {
     }
     canvas.detachPen()
     canvas.detachBrush()
-    const marker: RetainedPoint | undefined = this.verifyPoint
-    if (marker !== undefined) {
-      canvas.attachBrush(this.verifyBrush)
-      canvas.drawCircle(this.ui.vp2px(marker.x), this.ui.vp2px(marker.y), this.ui.vp2px(8))
-      canvas.detachBrush()
-    }
+    for (const paint of this.textPaints) paint.paragraph.paint(canvas, paint.x, paint.y)
   }
 }
 

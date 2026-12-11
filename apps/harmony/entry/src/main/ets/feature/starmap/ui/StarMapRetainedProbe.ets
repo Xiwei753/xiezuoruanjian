@@ -25,6 +25,9 @@ export struct StarMapRetainedProbe {
   private readonly childSurface: StarMapRetainedController = new StarMapRetainedController()
   private parentCamera: RetainedCamera = { zoom: 1, x: 0, y: 0 }
   private childCamera: RetainedCamera = { zoom: 1, x: 0, y: 0 }
+  private panBaseline: RetainedCamera = { zoom: 1, x: 0, y: 0 }
+  private pinching: boolean = false
+  private panActive: boolean = false
   private baseline: RetainedCamera = { zoom: 1, x: 0, y: 0 }
   private widthVp: number = 0
   private heightVp: number = 0
@@ -49,12 +52,8 @@ export struct StarMapRetainedProbe {
     this.widthVp = width
     this.heightVp = height
     const p: RetainedCard = this.data.portal
-    this.parentSurface.setScene({ width: this.data.parent.width, height: this.data.parent.height,
-      cards: this.data.parent.cards, edges: this.data.parent.edges,
-      verifyPoint: { x: p.x + p.width / 2, y: p.y + p.height / 2 } })
-    this.childSurface.setScene({ width: this.data.child.width, height: this.data.child.height,
-      cards: this.data.child.cards, edges: this.data.child.edges,
-      verifyPoint: { x: this.data.child.width / 2, y: this.data.child.height / 2 } })
+    this.parentSurface.setScene(this.data.parent)
+    this.childSurface.setScene(this.data.child)
     this.parentCamera = { zoom: 1, x: width / 2 - p.x - p.width / 2,
       y: height / 2 - p.y - p.height / 2 }
     this.childFit = Math.min(1, (width - 40) / this.data.child.width, (height - 50) / this.data.child.height)
@@ -125,6 +124,33 @@ export struct StarMapRetainedProbe {
     animator.play()
   }
 
+  private startPan(): void {
+    if (!this.initialized || this.pinching || this.animator !== null) return
+    this.panBaseline = this.inChild ? this.childCamera : this.parentCamera
+    this.panActive = true
+  }
+
+  private pan(event: GestureEvent): void {
+    if (!this.panActive || this.pinching) return
+    const next: RetainedCamera = { zoom: this.panBaseline.zoom,
+      x: this.panBaseline.x + event.offsetX, y: this.panBaseline.y + event.offsetY }
+    if (this.inChild) {
+      this.childCamera = next
+      this.childSurface.setCamera(next)
+    } else {
+      this.parentCamera = next
+      this.parentSurface.setCamera(next)
+    }
+  }
+
+  private stopPan(): void {
+    if (!this.panActive) return
+    this.panActive = false
+    const next: RetainedCamera = this.inChild ? this.childCamera : this.parentCamera
+    hilog.info(0, 'StarMapRetainedQA', 'pan child=%{public}s delta=%{public}s,%{public}s',
+      String(this.inChild), (next.x - this.panBaseline.x).toFixed(1), (next.y - this.panBaseline.y).toFixed(1))
+  }
+
   private pinch(event: GestureEvent): void {
     if (!this.initialized || !Number.isFinite(event.scale) || event.scale <= 0) return
     this.ratio = event.scale
@@ -173,13 +199,24 @@ export struct StarMapRetainedProbe {
     .width('100%').height('100%').clip(true)
     .backgroundColor('#F3F5F8')
     .onAreaChange((_old: Area, next: Area) => this.place(Number(next.width), Number(next.height)))
-    .priorityGesture(PinchGesture({ fingers: 2, distance: 1 })
-      .onActionStart(() => {
-        this.baseline = this.inChild ? this.childCamera : this.parentCamera
-        this.ratio = 1
-        this.ratioBase = 1
-      })
-      .onActionUpdate((event: GestureEvent) => this.pinch(event)))
+    .priorityGesture(GestureGroup(GestureMode.Parallel,
+      PinchGesture({ fingers: 2, distance: 1 })
+        .onActionStart(() => {
+          this.pinching = true
+          this.panActive = false
+          this.baseline = this.inChild ? this.childCamera : this.parentCamera
+          this.ratio = 1
+          this.ratioBase = 1
+        })
+        .onActionUpdate((event: GestureEvent) => this.pinch(event))
+        .onActionEnd(() => { this.pinching = false })
+        .onActionCancel(() => { this.pinching = false }),
+      PanGesture({ fingers: 1, direction: PanDirection.All, distance: 3 })
+        .onActionStart(() => this.startPan())
+        .onActionUpdate((event: GestureEvent) => this.pan(event))
+        .onActionEnd(() => this.stopPan())
+        .onActionCancel(() => this.stopPan())
+    ))
     .onClick((event: ClickEvent) => {
       if (this.data === null) return
       const id: string = retainedHitCard(this.inChild ? this.data.child : this.data.parent,

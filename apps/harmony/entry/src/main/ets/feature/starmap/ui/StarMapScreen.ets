@@ -40,8 +40,9 @@ import { StarMapSyncBarrier } from '../platform/StarMapSyncBarrier'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 import { StarMapScene } from './StarMapScene'
+import { nodeCardPreviewText } from '../platform/StarMapLayout'
 import { StarMapRetainedProbe, StarMapRetainedProbeData } from './StarMapRetainedProbe'
-import { RetainedCard, RetainedPoint, RetainedScene } from './StarMapRetainedSurface'
+import { RetainedCard, RetainedPoint, RetainedScene, RetainedLabel } from './StarMapRetainedSurface'
 import { StarMapLibraryPanel } from './StarMapLibraryPanel'
 import { StarMapProofReplayPanel } from './StarMapProofReplayPanel'
 import { CompactPageState, CompactPageStateKind } from '../../../ui/components/CompactPageState'
@@ -1605,20 +1606,39 @@ export struct StarMapScreen {
 
   @State retainedProbe: StarMapRetainedProbeData | null = null
 
-  private retainedReadOnlyScene(scene: StarMapSceneNode, bounds: ContentBounds): RetainedScene {
-    const cards: RetainedCard[] = scene.rects.map((rect: PlatformNodeRect): RetainedCard => ({
-      id: rect.nodeId, x: rect.x - bounds.minX, y: rect.y - bounds.minY, width: rect.width,
-      height: rect.height, circular: scene.embedInstanceIds.has(rect.nodeId)
-    }))
-    const edges: RetainedPoint[][] = scene.edges.map((edge: PlatformEdgeRender): RetainedPoint[] =>
-      edge.points.map((point: StarMapPoint): RetainedPoint => ({ x: point.x - bounds.minX, y: point.y - bounds.minY })))
-    return { width: bounds.width + 2, height: bounds.height + 2, cards: cards, edges: edges }
+  private retainedReadOnlyScene(scene: StarMapSceneNode, bounds: ContentBounds, graph: StarMapGraph): RetainedScene {
+    const nodes: Map<string, StarMapNode> = new Map<string, StarMapNode>()
+    for (const node of graph.nodes) nodes.set(node.id, node)
+    const titles: Map<string, string> = new Map<string, string>()
+    for (const embed of graph.embeds) titles.set(embed.instanceId,
+      embed.label ?? this.embedTargetTitles.get(embed.targetStarmapId) ?? '')
+    const cards: RetainedCard[] = scene.rects.map((rect: PlatformNodeRect): RetainedCard => {
+      const node: StarMapNode | undefined = nodes.get(rect.nodeId)
+      const body: string = node !== undefined && (node.content.type === 'inline' || node.content.type === 'empty')
+        ? node.content.body ?? '' : ''
+      return { id: rect.nodeId, x: rect.x - bounds.minX, y: rect.y - bounds.minY, width: rect.width,
+        height: rect.height, circular: scene.embedInstanceIds.has(rect.nodeId),
+        title: nodeCardPreviewText(node?.title ?? titles.get(rect.nodeId) ?? ''), body: nodeCardPreviewText(body) }
+    })
+    const edges: RetainedPoint[][] = []
+    const labels: RetainedLabel[] = []
+    for (const edge of scene.edges) {
+      edges.push(edge.points.map((point: StarMapPoint): RetainedPoint =>
+        ({ x: point.x - bounds.minX, y: point.y - bounds.minY })))
+      const value: string | null | undefined = edge.label ?? graph.edges.find((candidate) => candidate.id === edge.edgeId)?.label
+      if (value !== undefined && value !== null && value.length > 0) {
+        labels.push({ value: nodeCardPreviewText(value),
+          at: { x: edge.labelPoint.x - bounds.minX, y: edge.labelPoint.y - bounds.minY } })
+      }
+    }
+    return { width: bounds.width + 2, height: bounds.height + 2, cards: cards, edges: edges, labels: labels }
   }
 
-  private openRetainedProbe(): void {
-    if (this.graph === null) return
+  private async openRetainedProbe(): Promise<void> {
+    const graph: StarMapGraph | null = this.graph
+    if (graph === null) return
     const parent: StarMapSceneNode | null = this.sceneRegistry.find(this.activePath)
-    const firstJune = this.graph.embeds.find((item) => item.label === '六月')
+    const firstJune = graph.embeds.find((item) => item.label === '六月')
     if (parent === null || firstJune === undefined) {
       this.showSearchFocusToast('对照入口只读取六月子星图')
       return
@@ -1630,10 +1650,12 @@ export struct StarMapScreen {
       this.showSearchFocusToast('等六月预览加载完成后再试')
       return
     }
-    const geometry: RetainedScene = this.retainedReadOnlyScene(parent, parentBounds)
+    const childGraph: StarMapGraph | null = await this.readRouteGraph(child.starmapId)
+    if (!this.canvasActive || this.graph !== graph || this.activePath.length !== 0 || childGraph === null) return
+    const geometry: RetainedScene = this.retainedReadOnlyScene(parent, parentBounds, graph)
     const portal: RetainedCard | undefined = geometry.cards.find((card: RetainedCard): boolean => card.id === firstJune.instanceId)
     if (portal === undefined) return
-    this.retainedProbe = { parent: geometry, child: this.retainedReadOnlyScene(child, childBounds), portal: portal }
+    this.retainedProbe = { parent: geometry, child: this.retainedReadOnlyScene(child, childBounds, childGraph), portal: portal }
   }
 
   @Builder
@@ -1862,7 +1884,7 @@ export struct StarMapScreen {
       if (this.activePath.length === 0) {
         Button('绘制对照').height(32).fontSize(12)
           .position({ x: 120, y: 12 })
-          .onClick(() => this.openRetainedProbe())
+          .onClick(() => { void this.openRetainedProbe() })
       }
 
       // Issue #1036：星图创作记录入口（只读回放 Core 历史帧）。
