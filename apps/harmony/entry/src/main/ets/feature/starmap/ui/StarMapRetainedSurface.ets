@@ -26,6 +26,7 @@ export interface RetainedScene {
   height: number
   cards: RetainedCard[]
   edges: RetainedPoint[][]
+  verifyPoint?: RetainedPoint
 }
 
 export function retainedWorldPoint(camera: RetainedCamera, screen: RetainedPoint): RetainedPoint {
@@ -51,6 +52,8 @@ class StarMapWorldRenderNode extends RenderNode {
   private edges: drawing.Path = new drawing.Path()
   private cards: RetainedCard[] = []
   drawCount: number = 0
+  private verifyPoint: RetainedPoint | undefined = undefined
+  private readonly verifyBrush: drawing.Brush = new drawing.Brush()
   private readonly ui: UIContext
   private readonly edgePen: drawing.Pen = new drawing.Pen()
   private readonly cardBrush: drawing.Brush = new drawing.Brush()
@@ -61,6 +64,7 @@ class StarMapWorldRenderNode extends RenderNode {
     this.ui = ui
     this.pivot = { x: 0, y: 0 }
     this.clipToFrame = false
+    this.verifyBrush.setColor(0xffff00a8)
     this.edgePen.setColor(0xff6a778a)
     this.edgePen.setStrokeWidth(ui.vp2px(1.25))
     this.edgePen.setAntiAlias(true)
@@ -81,12 +85,14 @@ class StarMapWorldRenderNode extends RenderNode {
     }
     this.edges = edges
     this.cards = scene.cards
+    this.verifyPoint = scene.verifyPoint
     this.invalidate()
   }
 
   moveCamera(camera: RetainedCamera): void {
     this.scale = { x: camera.zoom, y: camera.zoom }
-    this.translation = { x: camera.x, y: camera.y }
+    // RenderNode translation crosses directly into RenderService pixel coordinates.
+    this.translation = { x: this.ui.vp2px(camera.x), y: this.ui.vp2px(camera.y) }
   }
 
   draw(context: DrawContext): void {
@@ -108,6 +114,12 @@ class StarMapWorldRenderNode extends RenderNode {
     }
     canvas.detachPen()
     canvas.detachBrush()
+    const marker: RetainedPoint | undefined = this.verifyPoint
+    if (marker !== undefined) {
+      canvas.attachBrush(this.verifyBrush)
+      canvas.drawCircle(this.ui.vp2px(marker.x), this.ui.vp2px(marker.y), this.ui.vp2px(8))
+      canvas.detachBrush()
+    }
   }
 }
 

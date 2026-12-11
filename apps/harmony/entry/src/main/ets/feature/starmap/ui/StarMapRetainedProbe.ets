@@ -48,9 +48,13 @@ export struct StarMapRetainedProbe {
     this.initialized = true
     this.widthVp = width
     this.heightVp = height
-    this.parentSurface.setScene(this.data.parent)
-    this.childSurface.setScene(this.data.child)
     const p: RetainedCard = this.data.portal
+    this.parentSurface.setScene({ width: this.data.parent.width, height: this.data.parent.height,
+      cards: this.data.parent.cards, edges: this.data.parent.edges,
+      verifyPoint: { x: p.x + p.width / 2, y: p.y + p.height / 2 } })
+    this.childSurface.setScene({ width: this.data.child.width, height: this.data.child.height,
+      cards: this.data.child.cards, edges: this.data.child.edges,
+      verifyPoint: { x: this.data.child.width / 2, y: this.data.child.height / 2 } })
     this.parentCamera = { zoom: 1, x: width / 2 - p.x - p.width / 2,
       y: height / 2 - p.y - p.height / 2 }
     this.childFit = Math.min(1, (width - 40) / this.data.child.width, (height - 50) / this.data.child.height)
@@ -58,8 +62,9 @@ export struct StarMapRetainedProbe {
       y: (height - this.data.child.height * this.childFit) / 2 }
     this.parentSurface.setCamera(this.parentCamera)
     this.childSurface.setCamera(this.childCamera)
-    hilog.info(0, 'StarMapRetainedQA', 'ready parent=%{public}d child=%{public}d fit=%{public}s',
-      this.data.parent.cards.length, this.data.child.cards.length, this.childFit.toFixed(3))
+    hilog.info(0, 'StarMapRetainedQA', 'ready parent=%{public}d child=%{public}d fit=%{public}s center=%{public}s,%{public}s',
+      this.data.parent.cards.length, this.data.child.cards.length, this.childFit.toFixed(3),
+      (width / 2).toFixed(2), (height / 2).toFixed(2))
   }
 
   private portalCircle(): ProbeCircle {
@@ -163,7 +168,7 @@ export struct StarMapRetainedProbe {
         .position({ x: 12, y: 12 })
         .onClick(() => this.onClose())
       Text(this.inChild ? '对照 · 子星图' : '对照 · 父星图')
-        .fontSize(12).position({ x: 12, y: 54 })
+        .fontSize(12).fontColor('#14243C').position({ x: 12, y: 54 })
     }
     .width('100%').height('100%').clip(true)
     .backgroundColor('#F3F5F8')
