@@ -25,6 +25,14 @@ export interface RetainedCard {
   body: string
 }
 
+// HarmonyOS regular card radius (vp), scaled with the world transform.
+const RETAINED_CARD_RADIUS_VP: number = 16
+
+export function retainedCardRadius(card: RetainedCard): number {
+  const halfSide: number = Math.min(card.width, card.height) / 2
+  return card.circular ? halfSide : Math.min(RETAINED_CARD_RADIUS_VP, halfSide)
+}
+
 export interface RetainedEdge {
   points: RetainedPoint[]
   dashed: boolean
@@ -115,6 +123,7 @@ class StarMapWorldRenderNode extends RenderNode {
     this.labelBackground.setColor(0xfff3f5f8)
     this.dotBrush.setColor(0xff45566c)
     this.cardBrush.setColor(0xfff0f4fa)
+    this.cardBrush.setAntiAlias(true)
     this.cardPen.setColor(0xff52617a)
     this.cardPen.setStrokeWidth(ui.vp2px(1))
     this.cardPen.setAntiAlias(true)
@@ -218,11 +227,12 @@ class StarMapWorldRenderNode extends RenderNode {
     for (const card of this.cards) {
       if (card.circular) {
         canvas.drawCircle(this.ui.vp2px(card.x + card.width / 2),
-          this.ui.vp2px(card.y + card.height / 2), this.ui.vp2px(card.width / 2))
+          this.ui.vp2px(card.y + card.height / 2), this.ui.vp2px(retainedCardRadius(card)))
         continue
       }
-      canvas.drawRect({ left: this.ui.vp2px(card.x), top: this.ui.vp2px(card.y),
-        right: this.ui.vp2px(card.x + card.width), bottom: this.ui.vp2px(card.y + card.height) })
+      const radius: number = this.ui.vp2px(retainedCardRadius(card))
+      canvas.drawRoundRect(new drawing.RoundRect({ left: this.ui.vp2px(card.x), top: this.ui.vp2px(card.y),
+        right: this.ui.vp2px(card.x + card.width), bottom: this.ui.vp2px(card.y + card.height) }, radius, radius))
     }
     canvas.detachPen()
     canvas.detachBrush()

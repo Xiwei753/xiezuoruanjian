@@ -2,7 +2,7 @@ import { AnimatorResult, CircleShape, RectShape } from '@kit.ArkUI'
 import hilog from '@ohos.hilog'
 import {
   RetainedCamera, RetainedCard, RetainedPoint, RetainedScene,
-  StarMapRetainedController, retainedHitCard, retainedZoomAt
+  StarMapRetainedController, retainedCardRadius, retainedHitCard, retainedZoomAt
 } from './StarMapRetainedSurface'
 
 export interface StarMapRetainedProbeData {
@@ -22,7 +22,7 @@ interface RetainedSelectionBox {
   y: number
   width: number
   height: number
-  circular: boolean
+  radius: number
 }
 
 @Component
@@ -177,7 +177,7 @@ export struct StarMapRetainedProbe {
     }
     const cam: RetainedCamera = this.cameraInView()
     this.selectionBox = { x: cam.x + found.x * cam.zoom + this.dragX, y: cam.y + found.y * cam.zoom + this.dragY,
-      width: found.width * cam.zoom, height: found.height * cam.zoom, circular: found.circular }
+      width: found.width * cam.zoom, height: found.height * cam.zoom, radius: retainedCardRadius(found) * cam.zoom }
   }
 
   private tapObject(event: GestureEvent): void {
@@ -354,7 +354,7 @@ export struct StarMapRetainedProbe {
       if (this.selectionBox !== null) {
         Row() {}
           .width(this.selectionBox.width).height(this.selectionBox.height)
-          .borderRadius(this.selectionBox.circular ? this.selectionBox.width / 2 : 6)
+          .borderRadius(this.selectionBox.radius)
           .border({ width: 2, color: '#295DFF' })
           .position({ x: this.selectionBox.x, y: this.selectionBox.y })
           .hitTestBehavior(HitTestMode.None)
