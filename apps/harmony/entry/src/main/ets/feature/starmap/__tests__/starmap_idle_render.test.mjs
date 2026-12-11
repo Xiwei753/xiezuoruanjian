@@ -214,6 +214,11 @@ test('the same pinch switches at the threshold and rebases to the new canvas wit
   assert.equal(exits, 1)
   assert.equal(screen.cameraScale, .2)
   assert.ok(Math.abs(screen.cameraOffsetX - 10) < 1e-9)
+  screen.cameraScale = .12
+  apply.call(screen, .08, 40, 80)
+  assert.equal(exits, 2)
+  assert.equal(screen.cameraScale, .12)
+  assert.ok(Math.abs(screen.cameraOffsetX - 10) < 1e-9)
   resume.call(screen)
   assert.equal(screen.pinchBase.scale, .8)
   assert.ok(Math.abs(screen.pinchBaseRatio - (.5 / .87)) < 1e-9)
