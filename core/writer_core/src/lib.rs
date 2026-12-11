@@ -34,7 +34,7 @@
 //! | `project` | 作品 CRUD、统计、排序、删除 | 删除走 `delete_guard` |
 //! | `volume` | 卷 CRUD、排序、删除 | 删除走 `delete_guard` |
 //! | `chapter` | 章节 CRUD、内容读写、验证保存 | 正文永远是纯文本 |
-//! | `settings` | 本地设置 & 可同步设置 | 分为 LocalSettings / SyncableSettings |
+//! | `settings` | 本地设置与旧同步设置兼容 | 字号等设置只存 LocalSettings；SyncableSettings 仅读旧文件 |
 //! | `sync` | 同步配置、密钥、状态、诊断、实际同步（合并了 sync） | 唯一同步模块 |
 
 //! | `starmap` | 星图（元数据、图、布局）- 正式图谱路线 | 唯一推荐图谱接口 |

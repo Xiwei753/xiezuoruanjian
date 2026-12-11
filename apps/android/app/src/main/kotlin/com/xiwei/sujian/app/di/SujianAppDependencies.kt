@@ -78,7 +78,6 @@ class DefaultAppServiceContainer(context: Context) : AppServiceContainer {
     private val appSyncDataBarrier: AppSyncDataBarrier =
         AppSyncDataBarrier(
             starmapBridge = appServiceBridge.starMapBridge,
-            reloadSettings = { settingsRepository.notifySyncableSettingsChangedExternally() },
             invalidateStarmapCache = { starmapRepository.invalidateCache() },
         )
     override val syncCoordinator: SyncCoordinator =

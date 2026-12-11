@@ -1,6 +1,6 @@
 use crate::recent_edits::{
-    flush_recent_edits, get_recent_edits, record_recent_edit, RecentEdit, RecentEditsCacheKey,
-    RECENT_EDITS_CACHE,
+    flush_recent_edits, get_recent_edits, invalidate_recent_edits_cache, record_recent_edit,
+    RecentEdit, RecentEditsCacheKey, RECENT_EDITS_CACHE,
 };
 use std::fs;
 use tempfile::tempdir;
@@ -432,4 +432,109 @@ fn test_flush_recent_edits_creates_directory() {
     assert_eq!(parsed_edits[0]["volume_id"], "vol_1");
     assert_eq!(parsed_edits[0]["chapter_id"], "ch_1");
     assert!(parsed_edits[0]["timestamp"].is_string());
+}
+
+#[test]
+fn test_get_recent_edits_merges_device_partitions() {
+    let dir = tempdir().unwrap();
+    let app_data_root = dir.path();
+    let projects_root = dir.path().join("projects");
+    write_chapter_meta(&projects_root, "p1", "v1", "c1");
+    write_chapter_meta(&projects_root, "p2", "v2", "c2");
+
+    let device_dir = app_data_root.join("recent_edits/devices");
+    fs::create_dir_all(&device_dir).unwrap();
+    fs::write(
+        device_dir.join("device-a.json"),
+        serde_json::to_string(&vec![RecentEdit {
+            project_id: "p1".to_string(),
+            volume_id: "v1".to_string(),
+            chapter_id: "c1".to_string(),
+            timestamp: "2026-01-01T00:00:00Z".to_string(),
+        }])
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        app_data_root.join("recent_edits.json"),
+        serde_json::to_string(&vec![RecentEdit {
+            project_id: "p2".to_string(),
+            volume_id: "v2".to_string(),
+            chapter_id: "c2".to_string(),
+            timestamp: "2026-01-02T00:00:00Z".to_string(),
+        }])
+        .unwrap(),
+    )
+    .unwrap();
+
+    let edits = get_recent_edits(app_data_root, &projects_root).unwrap();
+    assert_eq!(edits.len(), 2);
+    assert_eq!(edits[0].project_id, "p2");
+    assert_eq!(edits[1].project_id, "p1");
+
+    // 合并视图会回写到本机聚合文件，供不支持分区的旧版本读取。
+    let local: Vec<RecentEdit> =
+        serde_json::from_str(&fs::read_to_string(app_data_root.join("recent_edits.json")).unwrap())
+            .unwrap();
+    assert_eq!(local.len(), 2);
+}
+
+#[test]
+fn test_record_recent_edit_writes_current_device_partition() {
+    let dir = tempdir().unwrap();
+    let app_data_root = dir.path();
+    let projects_root = dir.path().join("projects");
+    write_chapter_meta(&projects_root, "p1", "v1", "c1");
+
+    record_recent_edit(app_data_root, &projects_root, "p1", "v1", "c1").unwrap();
+
+    let device_dir = app_data_root.join("recent_edits/devices");
+    let mut files = fs::read_dir(&device_dir)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"));
+    let device_path = files.next().expect("device partition must be written");
+    assert!(files.next().is_none());
+    let edits: Vec<RecentEdit> =
+        serde_json::from_str(&fs::read_to_string(&device_path).unwrap()).unwrap();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].project_id, "p1");
+    assert_eq!(edits[0].chapter_id, "c1");
+}
+
+#[test]
+fn test_invalidate_recent_edits_cache_reloads_device_partition() {
+    let dir = tempdir().unwrap();
+    let app_data_root = dir.path();
+    let projects_root = dir.path().join("projects");
+    write_chapter_meta(&projects_root, "p1", "v1", "c1");
+
+    assert!(get_recent_edits(app_data_root, &projects_root)
+        .unwrap()
+        .is_empty());
+
+    let device_dir = app_data_root.join("recent_edits/devices");
+    fs::create_dir_all(&device_dir).unwrap();
+    fs::write(
+        device_dir.join("device-b.json"),
+        serde_json::to_string(&vec![RecentEdit {
+            project_id: "p1".to_string(),
+            volume_id: "v1".to_string(),
+            chapter_id: "c1".to_string(),
+            timestamp: "2026-01-03T00:00:00Z".to_string(),
+        }])
+        .unwrap(),
+    )
+    .unwrap();
+
+    // 缓存命中时仍返回旧视图，模拟同步前已加载首页。
+    assert!(get_recent_edits(app_data_root, &projects_root)
+        .unwrap()
+        .is_empty());
+
+    invalidate_recent_edits_cache();
+    let edits = get_recent_edits(app_data_root, &projects_root).unwrap();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].project_id, "p1");
 }

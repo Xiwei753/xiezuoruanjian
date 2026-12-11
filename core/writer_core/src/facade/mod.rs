@@ -532,28 +532,14 @@ mod tests {
         assert!(loaded_local.auto_save_enabled);
         assert_eq!(loaded_local.editor_font_size, 14.0);
 
-        let mut syncable_settings = core.load_syncable_settings().unwrap();
-        syncable_settings.font_size = 18.0;
-        #[allow(deprecated)]
-        {
-            syncable_settings.theme_mode = "system".to_string();
-        }
-        core.save_syncable_settings(&syncable_settings).unwrap();
-
-        let loaded_syncable = core.load_syncable_settings().unwrap();
-        assert_eq!(loaded_syncable.font_size, 18.0);
-        #[allow(deprecated)]
-        {
-            assert_eq!(loaded_syncable.theme_mode, "system");
-        }
-
         let get_result = core
             .execute_action("settings.editor.font_size.get", "", "")
             .unwrap();
         assert!(get_result.success);
         let data = get_result.data.unwrap();
-        assert_eq!(data.get("fontSize").unwrap().as_f64().unwrap(), 18.0);
-        assert_eq!(data.get("source").unwrap().as_str().unwrap(), "syncable");
+        // 字号只读本机设置，不读旧 settings.sync.json。
+        assert_eq!(data.get("fontSize").unwrap().as_f64().unwrap(), 14.0);
+        assert_eq!(data.get("source").unwrap().as_str().unwrap(), "local");
     }
 
     #[test]
@@ -825,16 +811,22 @@ mod tests {
     }
 
     ///   应用级白名单/黑名单正确过滤路径。
-    /// 应用级同步根 = app_data_root，白名单 settings.sync.json/starmaps，
-    /// 黑名单 作品目录/日志/导出/备份/settings.local.json/sync secrets/device/缓存统计。
+    /// 应用级同步根 = app_data_root，白名单全局注解/星图/统计，
+    /// 黑名单 作品目录/日志/导出/备份/settings.local.json/sync secrets/device/缓存统计；
+    /// settings.sync.json 已从白名单移除，仅作旧文件保留。
     #[test]
     fn test_app_level_whitelist_blacklist() {
         use crate::sync::SyncScope;
         use crate::sync::SyncService;
 
         // ── 应用级白名单 ──
-        assert!(SyncService::is_whitelisted_path(
+        // Issue: 设置（含字号）只按设备保存，不参与任何同步。
+        assert!(!SyncService::is_whitelisted_path(
             "settings.sync.json",
+            SyncScope::App
+        ));
+        assert!(!SyncService::is_whitelisted_path(
+            "settings.local.json",
             SyncScope::App
         ));
         assert!(SyncService::is_whitelisted_path(

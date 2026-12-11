@@ -237,9 +237,9 @@ impl AppDataGroup {
         let path = path.replace('\\', "/");
         match self {
             Self::Global => {
-                path == "settings.sync.json"
-                    || crate::settings::proof_device_aliases::is_record_path(&path)
+                crate::settings::proof_device_aliases::is_record_path(&path)
                     || is_agent_conversation_path(&path)
+                    || is_recent_edits_device_path(&path)
                     || crate::sync::SyncService::is_annotation_record_path(&path)
             }
             Self::StarmapIndex => {
@@ -264,13 +264,14 @@ impl AppDataGroup {
     ///
     /// 扫描器用它剪枝：一个 group 只下探自己拥有的目录，不再为每个 App 数据组
     /// 重复遍历整个 app 根（星图图组与统计分区数量随数据增长，全根遍历是
-    /// 空闲同步的主要空转源）。单文件所在目录（如 `settings.sync.json`）不出现在
-    /// 这里，由 WalkDir 的顶层文件条目直接匹配。
+    /// 空闲同步的主要空转源）。单文件所在目录不出现在这里，由 WalkDir 的顶层
+    /// 文件条目直接匹配。
     pub fn local_walk_roots(&self) -> Vec<String> {
         match self {
             Self::Global => vec![
                 "agent/conversations".to_string(),
                 "annotations".to_string(),
+                "recent_edits/devices".to_string(),
                 crate::settings::proof_device_aliases::DIRECTORY.to_string(),
             ],
             Self::StarmapIndex => vec!["starmaps/library".to_string()],
@@ -329,6 +330,24 @@ fn validate_group_segment(value: &str) -> bool {
         && value != ".."
         && !value.contains('/')
         && !value.contains('\\')
+}
+
+/// 认最近编辑的每设备分区：`recent_edits/devices/<安全 id>.json`。
+///
+/// 单文件 `recent_edits.json` 是本机聚合视图，不参与同步；只有按设备分区
+/// 的文件才是跨设备对象，避免两台设备互相覆盖。
+pub(crate) fn is_recent_edits_device_path(rel_path: &str) -> bool {
+    let path = rel_path.replace('\\', "/");
+    let Some(name) = path.strip_prefix("recent_edits/devices/") else {
+        return false;
+    };
+    let Some(id) = name.strip_suffix(".json") else {
+        return false;
+    };
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 /// 认 Agent 会话文件：`agent/conversations/<安全 id>.json`。

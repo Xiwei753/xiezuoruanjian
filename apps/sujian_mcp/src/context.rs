@@ -82,6 +82,7 @@ impl McpContext {
         }
         let looks_like_workspace = self.app_data_root.join("app-meta").is_dir()
             || self.app_data_root.join("starmaps").is_dir()
+            || self.app_data_root.join("settings.local.json").is_file()
             || self.app_data_root.join("settings.sync.json").is_file()
             || !self.scope.project_id.is_empty()
             || !self.scope.root_starmap_id.is_empty();

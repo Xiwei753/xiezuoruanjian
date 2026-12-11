@@ -6,9 +6,10 @@
 //!    - 自动保存开关、字号、行距、自动缩进、动画开关等
 //!    - 文件路径：`<app_data_root>/settings.local.json`
 //!
-//! 2. **SyncableSettings（可同步设置）**：跨设备同步候选
-//!    - 字号、旧版主题模式（仅兼容读取）
-//!    - 文件路径：`<app_data_root>/settings.sync.json`（应用级，不随作品仓库同步）
+//! 2. **SyncableSettings（旧版同步设置）**：仅保留旧文件兼容读取
+//!    - `fontSize` 是历史字段，加载旧文件时会被读入但不再作为字号来源，也不再写出；字号只以 LocalSettings 为准
+//!    - 旧版主题模式仅兼容读取，不再参与同步
+//!    - 文件路径：`<app_data_root>/settings.sync.json`，已退出同步白名单
 //!    - Android Monet 设备配色只保存在 Android 本地，不进入此文件
 //!
 //! ## 职责边界
@@ -315,7 +316,9 @@ pub struct ThemeColorScheme {
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncableSettings {
-    #[serde(default)]
+    /// Legacy: editor font size is now a local-only setting.
+    /// Read for old file compatibility only; never written back.
+    #[serde(default, skip_serializing)]
     pub font_size: f64,
     /// Deprecated: appearance_mode is now per-device in LocalSettings.
     /// Retained for backward-compatible reading and migration.
@@ -728,34 +731,27 @@ pub fn reconcile_platform_identity(
     Ok(info)
 }
 
-/// Returns the effective editor font size.
-/// Primary source: SyncableSettings.font_size
-/// Fallback: LocalSettings.editor_font_size (when syncable <= 0)
-/// Final default: 16.0
+/// Returns the effective editor font size from local settings.
+///
+/// Font size is deliberately per-device: display density and reading distance
+/// differ across devices, so a value synced from another device is not useful.
+/// The legacy `SyncableSettings.font_size` field is ignored entirely.
 pub fn get_effective_font_size(config_dir: &Path) -> f64 {
-    let syncable = load_syncable_settings(config_dir);
-    if let Ok(s) = syncable {
-        if s.font_size > 0.0 {
-            return s.font_size;
-        }
+    match load_local_settings(config_dir) {
+        Ok(settings) if settings.editor_font_size > 0.0 => f64::from(settings.editor_font_size),
+        _ => 16.0,
     }
-    let local = load_local_settings(config_dir);
-    if let Ok(s) = local {
-        if s.editor_font_size > 0.0 {
-            return f64::from(s.editor_font_size);
-        }
-    }
-    16.0
 }
 
-/// Sets the editor font size in SyncableSettings.
-/// Does NOT modify LocalSettings.editor_font_size (preserved for backward compatibility).
+/// Persists the editor font size in `LocalSettings`.
+///
+/// This writes only `settings.local.json`; it never creates or updates
+/// `settings.sync.json`.
 pub fn set_editor_font_size(config_dir: &Path, font_size: f64) -> Result<()> {
-    // 只改目标字段，其余同步设置原样保留；读取失败直接返回，不能用
-    // 默认设置覆盖已有字段。
-    let mut syncable = load_syncable_settings(config_dir)?;
-    syncable.font_size = font_size;
-    save_syncable_settings(config_dir, &syncable)
+    // 读取失败直接返回，不能用默认设置覆盖已有本地字段。
+    let mut local = load_local_settings(config_dir)?;
+    local.editor_font_size = (font_size as f32).clamp(ranges::FONT_SIZE_MIN, ranges::FONT_SIZE_MAX);
+    save_local_settings(config_dir, &local)
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -887,14 +883,20 @@ mod inline_tests {
     use tempfile::tempdir;
 
     #[test]
-    fn test_get_effective_font_size_syncable_primary() {
+    fn test_get_effective_font_size_ignores_legacy_syncable() {
         let temp_dir = tempdir().unwrap();
-        let mut syncable = load_syncable_settings(temp_dir.path()).unwrap_or_default();
-        syncable.font_size = 20.0;
-        save_syncable_settings(temp_dir.path(), &syncable).unwrap();
+        // 模拟旧版本留下的可同步字号；新逻辑必须完全忽略它。
+        std::fs::write(
+            temp_dir.path().join("settings.sync.json"),
+            r#"{"fontSize":20.0}"#,
+        )
+        .unwrap();
+        let mut local = LocalSettings::default();
+        local.editor_font_size = 18.0;
+        save_local_settings(temp_dir.path(), &local).unwrap();
 
         let size = get_effective_font_size(temp_dir.path());
-        assert_eq!(size, 20.0);
+        assert_eq!(size, 18.0);
     }
 
     #[test]
@@ -941,40 +943,39 @@ mod inline_tests {
     }
 
     #[test]
-    fn test_get_effective_font_size_syncable_zero_uses_local() {
-        let temp_dir = tempdir().unwrap();
-        let mut syncable = SyncableSettings::default();
-        syncable.font_size = 0.0;
-        save_syncable_settings(temp_dir.path(), &syncable).unwrap();
-
-        let mut local = LocalSettings::default();
-        local.editor_font_size = 22.0;
-        save_local_settings(temp_dir.path(), &local).unwrap();
-
-        let size = get_effective_font_size(temp_dir.path());
-        assert_eq!(size, 22.0);
-    }
-
-    #[test]
-    fn test_set_editor_font_size_writes_syncable() {
+    fn test_set_editor_font_size_writes_local() {
         let temp_dir = tempdir().unwrap();
         set_editor_font_size(temp_dir.path(), 24.0).unwrap();
 
-        let syncable = load_syncable_settings(temp_dir.path()).unwrap();
-        assert_eq!(syncable.font_size, 24.0);
+        let local = load_local_settings(temp_dir.path()).unwrap();
+        assert_eq!(local.editor_font_size, 24.0);
+        assert!(!temp_dir.path().join("settings.sync.json").exists());
     }
 
     #[test]
-    fn test_set_editor_font_size_does_not_modify_local() {
+    fn test_set_editor_font_size_clamps_to_range() {
         let temp_dir = tempdir().unwrap();
-        let mut local = LocalSettings::default();
-        local.editor_font_size = 14.0;
-        save_local_settings(temp_dir.path(), &local).unwrap();
+        set_editor_font_size(temp_dir.path(), 999.0).unwrap();
+        assert_eq!(
+            load_local_settings(temp_dir.path())
+                .unwrap()
+                .editor_font_size,
+            ranges::FONT_SIZE_MAX
+        );
+    }
+
+    #[test]
+    fn test_set_editor_font_size_does_not_touch_legacy_syncable_file() {
+        let temp_dir = tempdir().unwrap();
+        let legacy = r#"{"fontSize":14.0}"#;
+        std::fs::write(temp_dir.path().join("settings.sync.json"), legacy).unwrap();
 
         set_editor_font_size(temp_dir.path(), 30.0).unwrap();
 
-        let local_after = load_local_settings(temp_dir.path()).unwrap();
-        assert_eq!(local_after.editor_font_size, 14.0);
+        assert_eq!(
+            std::fs::read_to_string(temp_dir.path().join("settings.sync.json")).unwrap(),
+            legacy
+        );
     }
 
     #[test]

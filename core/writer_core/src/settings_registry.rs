@@ -132,7 +132,8 @@ impl SettingsRegistry {
                 value_type: SettingValueType::Number,
                 default_value: SettingValue::Number(16.0),
                 current_value: None,
-                is_syncable: true,
+                // Issue: 字号按设备保存，不同屏幕尺寸/密度不应同步。
+                is_syncable: false,
                 is_sensitive: false,
                 min_value: Some(10.0),
                 max_value: Some(72.0),

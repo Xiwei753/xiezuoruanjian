@@ -225,7 +225,7 @@ async = true
 rust = "writer_core_list_root_starmaps"
 async = true
 
-# 设置：本地/可同步设置读写要落盘。
+# 设置：本地设置与旧同步设置兼容读写要落盘。
 [[functions]]
 rust = "writer_core_load_local_settings"
 async = true

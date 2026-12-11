@@ -403,7 +403,6 @@ class SyncCoordinatorTest {
                         projectsRoot = "/home/xiwei/.cache/agent-tmp/sujian-test-preflight-projects",
                     ),
                 ),
-            reloadSettings = { },
             invalidateStarmapCache = { },
         ) {
         override fun flushBeforeSync(): Boolean = false

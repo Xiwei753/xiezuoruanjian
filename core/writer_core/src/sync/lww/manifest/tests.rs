@@ -1465,12 +1465,13 @@ fn app_group_read_only_falls_back_to_aggregate_legacy_manifest() {
 
     let tmp = TempDir::new().unwrap();
     let sync_root = tmp.path();
-    let content = b"{\"theme\":\"x\"}";
-    std::fs::write(sync_root.join("settings.sync.json"), content).unwrap();
+    let content = b"{\"tag\":\"x\"}";
+    std::fs::create_dir_all(sync_root.join("annotations/tags")).unwrap();
+    std::fs::write(sync_root.join("annotations/tags/tag-1.json"), content).unwrap();
     let content_hash = format!("{:x}", md5::compute(content));
     let aggregate = SyncManifest {
         files: vec![ManifestFileRecord {
-            path: "settings.sync.json".to_string(),
+            path: "annotations/tags/tag-1.json".to_string(),
             content_hash: content_hash.clone(),
             updated_at_ms: 1000,
             deleted_at_ms: None,
@@ -1491,7 +1492,7 @@ fn app_group_read_only_falls_back_to_aggregate_legacy_manifest() {
     let records =
         snapshot_app_group_records_read_only(sync_root, &group, "current-device").unwrap();
     let record = records
-        .get("settings.sync.json")
+        .get("annotations/tags/tag-1.json")
         .expect("聚合旧清单记录应被只读回退采用");
     assert_eq!(record.content_hash, content_hash);
     assert_eq!(record.device_id, "aggregate-device");

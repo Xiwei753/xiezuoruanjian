@@ -148,6 +148,9 @@ private fun SujianAppInitialization(
     LaunchedEffect(deps, vm) {
         deps.syncCoordinator.fullSyncCompleted.collect {
             vm.refreshProjectSummaries()
+            // 最近编辑按设备分区同步；同步完成后重读，首页"继续写作"
+            // 才能切到另一台设备最后编辑的章节。
+            vm.refreshRecentEdits()
         }
     }
 }

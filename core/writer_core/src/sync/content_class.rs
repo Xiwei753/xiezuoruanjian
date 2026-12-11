@@ -59,6 +59,11 @@ pub(crate) fn classify_content_path(raw_path: &str) -> ContentClass {
         return ContentClass::StarMap;
     }
 
+    // 最近编辑的每设备分区是应用级元数据，按文件级 LWW 同步。
+    if crate::sync::types::is_recent_edits_device_path(&path) {
+        return ContentClass::Metadata;
+    }
+
     // Annotation records are independent JSON files, not a project-wide snapshot.
     // This includes the global annotation domain (`app_data_root/annotations/...`):
     // navigation links live here now, so project and global link records both
@@ -109,7 +114,6 @@ pub(crate) fn classify_content_path(raw_path: &str) -> ContentClass {
             "project.json"
                 | "volume.json"
                 | "chapter.meta.json"
-                | "settings.sync.json"
                 | "starmap.json"
                 | "writing_stats.json"
         ) {

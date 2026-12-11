@@ -4,6 +4,7 @@ use crate::settings::{
 use tempfile::tempdir;
 
 #[test]
+#[allow(deprecated)]
 fn test_settings() {
     let dir = tempdir().unwrap();
     let data_root = dir.path();
@@ -34,14 +35,21 @@ fn test_settings() {
     save_syncable_settings(data_root, &syncable).unwrap();
 
     let loaded_syncable = load_syncable_settings(data_root).unwrap();
-    assert_eq!(loaded_syncable.font_size, 20.0);
+    // 字号是设备本地设置，保存 syncable 设置时不再写出 fontSize。
     #[allow(deprecated)]
     {
+        assert_eq!(loaded_syncable.font_size, 0.0);
         assert_eq!(loaded_syncable.theme_mode, "system");
     }
+    let saved: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(data_root.join("settings.sync.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(saved.get("fontSize").is_none());
 }
 
 #[test]
+#[allow(deprecated)]
 fn test_legacy_device_color_fields_are_normalized_on_load() {
     let dir = tempdir().unwrap();
     let data_root = dir.path();
@@ -100,6 +108,7 @@ fn test_legacy_device_color_fields_are_normalized_on_load() {
 }
 
 #[test]
+#[allow(deprecated)]
 fn test_snake_case_syncable_fields_are_normalized_on_load() {
     let dir = tempdir().unwrap();
     let data_root = dir.path();
@@ -140,6 +149,7 @@ fn test_snake_case_syncable_fields_are_normalized_on_load() {
 }
 
 #[test]
+#[allow(deprecated)]
 fn test_canonical_syncable_settings_file_is_not_rewritten_on_load() {
     let dir = tempdir().unwrap();
     let data_root = dir.path();
@@ -153,6 +163,10 @@ fn test_canonical_syncable_settings_file_is_not_rewritten_on_load() {
     let before = std::fs::read(&path).unwrap();
 
     let loaded = load_syncable_settings(data_root).unwrap();
-    assert_eq!(loaded.font_size, 20.0);
+    // 旧的 fontSize 不再写回；文件只保留 themeMode。
+    #[allow(deprecated)]
+    {
+        assert_eq!(loaded.font_size, 0.0);
+    }
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }

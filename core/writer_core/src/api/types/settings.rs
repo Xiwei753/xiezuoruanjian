@@ -94,6 +94,8 @@ impl From<LocalSettingsDto> for crate::settings::LocalSettings {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncableSettingsDto {
+    /// Legacy wire field. The value is ignored when saving and never read by
+    /// the editor; font size is a local setting.
     pub font_size: f64,
     pub theme_mode: String,
 }
