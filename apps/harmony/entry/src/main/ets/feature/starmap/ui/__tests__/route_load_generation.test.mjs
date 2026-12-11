@@ -58,10 +58,14 @@ for (const exiting of [false, true]) {
   test(`old ${exiting ? 'exit' : 'entry'} cannot release the new route transition`, async () => {
     const view = new Screen()
     const currentGraph = deferred()
+    const oldReadStarted = deferred()
     const newRoute = deferred()
     view.resolveStarmapIdChain = path => path[0] === 'B' ? newRoute.promise : Promise.resolve(['root', 'A'])
     view.bridge = {
-      getStarMapGraph: () => currentGraph.promise,
+      getStarMapGraph: () => {
+        oldReadStarted.resolve()
+        return currentGraph.promise
+      },
       getStarMap: async () => ok({ projectId: '' }),
     }
     let old
@@ -71,8 +75,8 @@ for (const exiting of [false, true]) {
       old = view.exitActiveCanvas()
     } else {
       old = view.openActiveRoute(['A'])
-      await Promise.resolve()
     }
+    await oldReadStarted.promise
     // Simulate a route reset (for example, leaving and reopening the screen)
     // while the previous read is still pending.
     view.routeRequestGeneration++
@@ -91,13 +95,20 @@ for (const exiting of [false, true]) {
 test('old metadata does not reschedule focus or snapshot for a newer graph', async () => {
   const view = new Screen()
   const oldMeta = deferred()
+  const oldMetaStarted = deferred()
   view.bridge = {
     getStarMapGraph: async id => ok({ id }),
-    getStarMap: id => id === 'old' ? oldMeta.promise : Promise.resolve(ok({ projectId: 'new-project' })),
+    getStarMap: id => {
+      if (id === 'old') {
+        oldMetaStarted.resolve()
+        return oldMeta.promise
+      }
+      return Promise.resolve(ok({ projectId: 'new-project' }))
+    },
   }
   view.starmapId = 'old'
   const first = view.loadStarMap()
-  await Promise.resolve()
+  await oldMetaStarted.promise
   view.starmapId = 'new'
   await view.loadStarMap()
   oldMeta.resolve(ok({ projectId: 'old-project' }))
