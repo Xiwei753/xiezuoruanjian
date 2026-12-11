@@ -28,6 +28,7 @@ internal fun StarMapPhasedSnapshotDto.toRawCache(): StarMapRawCache =
                 embeds = embeds,
                 links = links,
                 assetBindings = assetBindings,
+                packageRevision = packageRevision,
             ),
         nodes = nodes.associateByTo(mutableMapOf()) { it.id },
         edges = edges.associateByTo(mutableMapOf()) { it.id },

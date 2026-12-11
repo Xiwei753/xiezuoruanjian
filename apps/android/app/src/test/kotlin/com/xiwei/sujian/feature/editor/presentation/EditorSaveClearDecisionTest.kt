@@ -18,6 +18,7 @@ import com.xiwei.sujian.feature.project.data.ChapterRepository
 import com.xiwei.sujian.feature.project.data.ProjectRepository
 import com.xiwei.sujian.feature.project.data.RecentEditsRepository
 import com.xiwei.sujian.feature.project.data.model.ChapterSaveReceipt
+import com.xiwei.sujian.feature.project.data.model.ChapterVersion
 import com.xiwei.sujian.feature.settings.data.SettingsRepository
 import com.xiwei.sujian.feature.stats.data.WritingStatsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -102,6 +103,7 @@ class EditorSaveClearDecisionTest {
             volumeId: String,
             chapterId: String,
             content: String,
+            expectedVersion: ChapterVersion?,
         ): BridgeResult<ChapterSaveReceipt> {
             calls++
             savedContent = content
@@ -116,6 +118,23 @@ class EditorSaveClearDecisionTest {
                 ),
             )
         }
+
+        override suspend fun clearChapterContent(
+            projectId: String,
+            volumeId: String,
+            chapterId: String,
+            expectedVersion: ChapterVersion?,
+        ): BridgeResult<ChapterSaveReceipt> =
+            BridgeResult.Success(
+                ChapterSaveReceipt(
+                    chapterRelativePath = "chapters/a.md",
+                    contentLen = 0L,
+                    contentHash = "",
+                    metaHash = "meta-A",
+                    updatedAt = "2026-08-07T00:00:00Z",
+                    wordCount = 0,
+                ),
+            )
     }
 
     private lateinit var bridge: AppServiceBridge

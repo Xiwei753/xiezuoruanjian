@@ -791,9 +791,10 @@ private fun StarMapCanvas(
                 annotationCoordinator.openObject(
                     ref =
                         AnnotationObjectRef(
-                            AnnotationObjectKind.StarMapNode,
-                            annotationProjectId,
-                            selectedAnnotationNode.id,
+                            kind = AnnotationObjectKind.NodeInstance,
+                            projectId = annotationProjectId,
+                            objectId = selectedAnnotationNode.id,
+                            starmapId = starmapId,
                         ),
                     label = selectedAnnotationNode.title,
                 )

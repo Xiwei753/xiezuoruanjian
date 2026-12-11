@@ -132,7 +132,13 @@ class SearchController(
                         searchContext = searchContext,
                     )
                 }
-            applyPage(query, generation, page, append)
+            val pageWithLocalSettings =
+                if (!append && AndroidSettingsSearchCatalog.acceptsScope(scope)) {
+                    page.copy(items = AndroidSettingsSearchCatalog.hits(query) + page.items)
+                } else {
+                    page
+                }
+            applyPage(query, generation, pageWithLocalSettings, append)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

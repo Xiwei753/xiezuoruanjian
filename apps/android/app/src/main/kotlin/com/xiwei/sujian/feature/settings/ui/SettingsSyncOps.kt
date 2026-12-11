@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 
 // ! # 设置同步事务操作（从 SettingsRoute 拆分）
 //
-// #630 评论 #1+#2：全量同步只有一份事务 — 覆盖设置/星图/主题/全部作品，
+// #630 评论 #1+#2：全量同步只有一份事务 — 覆盖设置/星图/全部作品，
 // 不再区分作品级与应用级两套事务命令/状态字段。
 
 // #597 同步事务协议字符串 — 提取为常量避免 StringLiteralDuplication
@@ -179,7 +179,7 @@ suspend fun SettingsViewModel.executeSyncTransaction(command: SettingsTransactio
             }
         },
     ) { _, _ ->
-        // #630 评论 #1：全量同步 — 设置页同步覆盖设置/星图/主题/全部作品。
+        // #630 评论 #1：全量同步 — 设置页同步覆盖设置/星图/全部作品。
         syncCoordinator.runFullSync(command.trigger).toIoResult()
     }
 }

@@ -145,6 +145,9 @@ class BridgeMapperTest {
                 "2023-01-02T00:00:00Z",
                 7U,
                 ChapterVersionDto("gen-1", 4U, "sha256"),
+                transactionId = "tx-1",
+                pendingProjections = listOf("sync"),
+                commitSequence = 9UL,
             )
         val model = dto.toModel()
         assertEquals("projects/p1/volumes/v1/chapters/ch1.md", model.chapterRelativePath)
@@ -153,6 +156,8 @@ class BridgeMapperTest {
         assertEquals("def456", model.metaHash)
         assertEquals("2023-01-02T00:00:00Z", model.updatedAt)
         assertEquals(7, model.wordCount)
+        assertEquals("tx-1", model.transactionId)
+        assertEquals(listOf("sync"), model.pendingProjections)
     }
 
     @Test

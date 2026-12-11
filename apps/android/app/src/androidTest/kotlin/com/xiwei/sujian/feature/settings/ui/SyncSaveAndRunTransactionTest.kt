@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
  *
  * 使用真实 Core 工作区（TestDependenciesRule），config 经 Core 持久化往返。
  *
- * #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/主题/全部作品，
+ * #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/全部作品，
  * 不再区分作品级与应用级两套 UI 状态/Intent/SaveCommand。测试已迁移到当前
  * 单一同步配置 API：UpdateSyncConfig(transform) / performSyncState / loadSyncConfig()。
  */

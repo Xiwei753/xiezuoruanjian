@@ -165,7 +165,7 @@ data class TargetSyncPlan(
 /**
  * #630 评论 #1：全量同步聚合结果。
  *
- * 一次 `performFullSync` 同时同步 App target（设置/星图/主题）和所有 Project target，
+ * 一次 `performFullSync` 同时同步 App target（设置/星图）和所有 Project target，
  * 每个目标独立返回 [TargetSyncResult]，[overallStatus] 是 Core 聚合后的总体状态。
  */
 data class FullSyncResult(

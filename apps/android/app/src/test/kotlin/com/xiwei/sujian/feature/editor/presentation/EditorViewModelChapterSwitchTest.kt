@@ -21,6 +21,7 @@ import com.xiwei.sujian.feature.project.data.ChapterRepository
 import com.xiwei.sujian.feature.project.data.ProjectRepository
 import com.xiwei.sujian.feature.project.data.RecentEditsRepository
 import com.xiwei.sujian.feature.project.data.model.ChapterSaveReceipt
+import com.xiwei.sujian.feature.project.data.model.ChapterVersion
 import com.xiwei.sujian.feature.settings.data.SettingsRepository
 import com.xiwei.sujian.feature.stats.data.WritingStatsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -324,6 +325,7 @@ class EditorViewModelChapterSwitchTest {
                         volumeId: String,
                         chapterId: String,
                         content: String,
+                        expectedVersion: ChapterVersion?,
                     ): BridgeResult<ChapterSaveReceipt> {
                         saveCalls++
                         saveGate.await()
@@ -331,6 +333,16 @@ class EditorViewModelChapterSwitchTest {
                             ChapterSaveReceipt("c", 0L, "h", "m", "t", 0),
                         )
                     }
+
+                    override suspend fun clearChapterContent(
+                        projectId: String,
+                        volumeId: String,
+                        chapterId: String,
+                        expectedVersion: ChapterVersion?,
+                    ): BridgeResult<ChapterSaveReceipt> =
+                        BridgeResult.Success(
+                            ChapterSaveReceipt("c", 0L, "h", "m", "t", 0),
+                        )
                 }
 
             var cancellationSeen = false
@@ -461,12 +473,23 @@ class EditorViewModelChapterSwitchTest {
                         volumeId: String,
                         chapterId: String,
                         content: String,
+                        expectedVersion: ChapterVersion?,
                     ): BridgeResult<ChapterSaveReceipt> {
                         savedContent = content
                         return BridgeResult.Success(
                             ChapterSaveReceipt("c", 0L, "h", "m", "t", 0),
                         )
                     }
+
+                    override suspend fun clearChapterContent(
+                        projectId: String,
+                        volumeId: String,
+                        chapterId: String,
+                        expectedVersion: ChapterVersion?,
+                    ): BridgeResult<ChapterSaveReceipt> =
+                        BridgeResult.Success(
+                            ChapterSaveReceipt("c", 0L, "h", "m", "t", 0),
+                        )
                 }
             vm._uiState.value = vm._uiState.value.copy(content = whitespaceBody)
             vm.enterChapterForTest("p", "v", "a", "A")
@@ -511,12 +534,23 @@ class EditorViewModelChapterSwitchTest {
                         volumeId: String,
                         chapterId: String,
                         content: String,
+                        expectedVersion: ChapterVersion?,
                     ): BridgeResult<ChapterSaveReceipt> {
                         savedContent = content
                         return BridgeResult.Success(
                             ChapterSaveReceipt("c", 0L, "h", "m", "t", 0),
                         )
                     }
+
+                    override suspend fun clearChapterContent(
+                        projectId: String,
+                        volumeId: String,
+                        chapterId: String,
+                        expectedVersion: ChapterVersion?,
+                    ): BridgeResult<ChapterSaveReceipt> =
+                        BridgeResult.Success(
+                            ChapterSaveReceipt("c", 0L, "h", "m", "t", 0),
+                        )
                 }
 
             // 切换到 B：保存阶段必须真实执行（无 native → 新章节加载失败返回
@@ -550,12 +584,23 @@ class EditorViewModelChapterSwitchTest {
                         volumeId: String,
                         chapterId: String,
                         content: String,
+                        expectedVersion: ChapterVersion?,
                     ): BridgeResult<ChapterSaveReceipt> {
                         saveCalls++
                         return BridgeResult.Success(
                             ChapterSaveReceipt("c", 0L, "h", "m", "t", 0),
                         )
                     }
+
+                    override suspend fun clearChapterContent(
+                        projectId: String,
+                        volumeId: String,
+                        chapterId: String,
+                        expectedVersion: ChapterVersion?,
+                    ): BridgeResult<ChapterSaveReceipt> =
+                        BridgeResult.Success(
+                            ChapterSaveReceipt("c", 0L, "h", "m", "t", 0),
+                        )
                 }
             vm._uiState.value = vm._uiState.value.copy(content = "正文A")
             vm.enterChapterForTest("p", "v", "a", "A")
@@ -590,11 +635,22 @@ class EditorViewModelChapterSwitchTest {
                         volumeId: String,
                         chapterId: String,
                         content: String,
+                        expectedVersion: ChapterVersion?,
                     ): BridgeResult<ChapterSaveReceipt> {
                         return BridgeResult.Success(
                             ChapterSaveReceipt("c", 0L, "hash-A", "m", "t", 0),
                         )
                     }
+
+                    override suspend fun clearChapterContent(
+                        projectId: String,
+                        volumeId: String,
+                        chapterId: String,
+                        expectedVersion: ChapterVersion?,
+                    ): BridgeResult<ChapterSaveReceipt> =
+                        BridgeResult.Success(
+                            ChapterSaveReceipt("c", 0L, "hash-A", "m", "t", 0),
+                        )
                 }
 
             val result = vm.switchChapter("p", "v", "b", "B")
@@ -660,6 +716,7 @@ class EditorViewModelChapterSwitchTest {
                         volumeId: String,
                         chapterId: String,
                         content: String,
+                        expectedVersion: ChapterVersion?,
                     ): BridgeResult<ChapterSaveReceipt> {
                         saveCalls++
                         savedContents.add(content)
@@ -686,6 +743,16 @@ class EditorViewModelChapterSwitchTest {
                             ChapterSaveReceipt("c", 0L, "hash-latest", "m", "t", 0),
                         )
                     }
+
+                    override suspend fun clearChapterContent(
+                        projectId: String,
+                        volumeId: String,
+                        chapterId: String,
+                        expectedVersion: ChapterVersion?,
+                    ): BridgeResult<ChapterSaveReceipt> =
+                        BridgeResult.Success(
+                            ChapterSaveReceipt("c", 0L, "hash-latest", "m", "t", 0),
+                        )
                 }
 
             val result = vm.switchChapter("p", "v", "b", "B")
@@ -732,6 +799,7 @@ class EditorViewModelChapterSwitchTest {
                         volumeId: String,
                         chapterId: String,
                         content: String,
+                        expectedVersion: ChapterVersion?,
                     ): BridgeResult<ChapterSaveReceipt> {
                         saveCalls++
                         saveGate.await()
@@ -739,6 +807,16 @@ class EditorViewModelChapterSwitchTest {
                             ChapterSaveReceipt("c", 0L, "hash-s", "m", "t", 0),
                         )
                     }
+
+                    override suspend fun clearChapterContent(
+                        projectId: String,
+                        volumeId: String,
+                        chapterId: String,
+                        expectedVersion: ChapterVersion?,
+                    ): BridgeResult<ChapterSaveReceipt> =
+                        BridgeResult.Success(
+                            ChapterSaveReceipt("c", 0L, "hash-s", "m", "t", 0),
+                        )
                 }
 
             val first = async { vm.requestOpenChapter("p", "v", "b", "B") }

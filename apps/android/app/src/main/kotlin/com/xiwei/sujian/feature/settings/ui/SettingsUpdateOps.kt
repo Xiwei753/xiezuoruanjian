@@ -2,7 +2,7 @@ package com.xiwei.sujian.feature.settings.ui
 
 // ! # 设置更新/入队/调色板/初始 profile 操作（#6003 detekt 从 SettingsViewModel 与 SettingsSyncOps/SettingsSaveOps 拆分，降低 TooManyFunctions）
 //
-// #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/主题/全部作品。
+// #630 评论 #1+#2：同步配置只有一份 — 全量同步覆盖设置/星图/全部作品。
 
 import com.xiwei.sujian.feature.sync.data.SyncRepository
 import com.xiwei.sujian.feature.sync.data.model.SyncTrigger

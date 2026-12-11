@@ -30,7 +30,7 @@ class SujianTopLevelBackStackTest {
     ): SujianTopLevelBackStack {
         val worksKeys: List<NavKey> = worksInitial
         val works = NavBackStack<NavKey>(*worksKeys.toTypedArray())
-        val starMap = NavBackStack<NavKey>(SujianRoute.StarMap)
+        val starMap = NavBackStack<NavKey>(SujianRoute.StarMap())
         val stats = NavBackStack<NavKey>(SujianRoute.Stats)
         return SujianTopLevelBackStack(works, starMap, stats, mutableStateOf(initialTopLevel))
     }
@@ -55,7 +55,7 @@ class SujianTopLevelBackStackTest {
 
         stack.addTopLevel(SujianDestination.StarMap)
         assertSame("切 StarMap 后 backStack 必须引用 starMapStack", stack.starMapStack, stack.backStack)
-        assertEquals(listOf<SujianRoute>(SujianRoute.StarMap), stack.backStack.toList())
+        assertEquals(listOf<SujianRoute>(SujianRoute.StarMap()), stack.backStack.toList())
 
         stack.addTopLevel(SujianDestination.Stats)
         assertSame("切 Stats 后 backStack 必须引用 statsStack", stack.statsStack, stack.backStack)
@@ -136,7 +136,7 @@ class SujianTopLevelBackStackTest {
 
         assertEquals(
             "切到 StarMap 后 starMapStack 内容仍为 [StarMap]，不受 Works 栈影响",
-            listOf<SujianRoute>(SujianRoute.StarMap),
+            listOf<SujianRoute>(SujianRoute.StarMap()),
             stack.starMapStack.toList(),
         )
         assertEquals(

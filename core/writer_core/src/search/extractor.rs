@@ -1207,31 +1207,10 @@ const SETTINGS_CATALOG: &[SettingCatalogEntry] = &[
         section: "appearance",
     },
     SettingCatalogEntry {
-        key: "colorSource",
-        title: "颜色来源",
-        aliases: "配色 动态取色 内置主题 color source",
-        description: "选择动态取色或内置主题配色",
-        section: "appearance",
-    },
-    SettingCatalogEntry {
-        key: "dynamicColorEnabled",
-        title: "动态取色",
-        aliases: "壁纸 配色 monet dynamic color",
-        description: "根据系统壁纸自动生成界面配色",
-        section: "appearance",
-    },
-    SettingCatalogEntry {
         key: "selectedBuiltinThemeId",
         title: "内置主题",
         aliases: "配色 主题 builtin theme",
         description: "选择内置主题",
-        section: "appearance",
-    },
-    SettingCatalogEntry {
-        key: "selectedPaletteId",
-        title: "已保存配色",
-        aliases: "调色板 主题 palette",
-        description: "选择已保存的配色方案",
         section: "appearance",
     },
     SettingCatalogEntry {
