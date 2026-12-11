@@ -1,3 +1,5 @@
+import { CircleShape, RectShape } from '@kit.ArkUI'
+import { image } from '@kit.ImageKit'
 import { NativeAnnotationBridge } from '../../../corebridge/native/NativeAnnotationBridge'
 import { annotationObjectKey } from '../../editor/annotation/AnnotationLinkTargets'
 import { annotationLinkRoute, annotationObjectTitle } from '../../editor/annotation/AnnotationLinkNavigation'
@@ -85,7 +87,8 @@ interface RouteArtworkTransform {
 }
 
 const ROUTE_EXIT_RATIO: number = 0.82
-const ROUTE_MOTION_MS: number = 240
+const ROUTE_MOTION_MS: number = 260
+const ROUTE_ARTWORK_ID: string = 'sujian-starmap-route-artwork'
 
 @Component
 export struct StarMapScreen {
@@ -139,6 +142,11 @@ export struct StarMapScreen {
   @State routeArtworkX: number = 0
   @State routeArtworkY: number = 0
   @State routeArtworkPlaying: boolean = false
+  @State routeArtworkEntering: boolean = true
+  @State routeFrame: image.PixelMap | undefined = undefined
+  @State routeRingDiameter: number = 0
+  @State routeRingX: number = 0
+  @State routeRingY: number = 0
   private routeMotionTimer: number = -1
 
   // Canvas 生命周期
@@ -161,6 +169,7 @@ export struct StarMapScreen {
   /** route 加载/镜头恢复期间不触发缩放穿越，避免反馈环。 */
   private routeTransitioning: boolean = false
   private holdChildOverviewUntilPinchEnds: boolean = false
+  private pendingChildPinchExit: boolean = false
   private zoomTraversalTimerId: number = -1
   private pendingZoomPrevious: number = -1
   private pendingZoomNext: number = -1
@@ -282,6 +291,8 @@ export struct StarMapScreen {
     this.canvasActive = false
     this.resetRouteArtwork()
     this.routeArtworkPlaying = false
+    this.routeFrame = undefined
+    this.routeRequestGeneration++
     this.backlinkGeneration++
     if (this.unregisterPeerSync !== null) {
       this.unregisterPeerSync()
@@ -375,23 +386,23 @@ export struct StarMapScreen {
     }
   }
 
-  async loadStarMap() {
+  async loadStarMap(preloaded: StarMapGraph | null = null) {
     const generation = ++this.graphLoadGeneration
     const requestedStarmapId = this.starmapId
 
-    this.isLoading = true
+    this.isLoading = preloaded === null
     this.errorMessage = ''
 
     try {
-      const result = await this.bridge.getStarMapGraph(requestedStarmapId)
+      const data: StarMapGraph | null = preloaded ?? await this.readRouteGraph(requestedStarmapId)
 
       if (generation !== this.graphLoadGeneration ||
           requestedStarmapId !== this.starmapId) {
         return
       }
 
-      if (result.success && result.data) {
-        this.graph = result.data
+      if (data !== null) {
+        this.graph = data
         const metaResult = await this.bridge.getStarMap(requestedStarmapId)
         if (generation !== this.graphLoadGeneration || requestedStarmapId !== this.starmapId) {
           return
@@ -548,30 +559,81 @@ export struct StarMapScreen {
     this.routeArtworkY = 0
   }
 
-  private finishRouteWithMotion(request: number, from: RouteArtworkTransform | null): void {
+  private async readRouteGraph(starmapId: string): Promise<StarMapGraph | null> {
+    const result = await this.bridge.getStarMapGraph(starmapId)
+    return result.success && result.data !== undefined ? result.data : null
+  }
+
+  private async freezeRouteArtwork(): Promise<image.PixelMap | undefined> {
+    if (!this.canvasActive) return undefined
+    try {
+      return await this.getUIContext().getComponentSnapshot().get(ROUTE_ARTWORK_ID, { scale: 0.65 })
+    } catch (error) {
+      hilog.warn(0x0000, 'StarMapScreen', 'route artwork unavailable')
+      return undefined
+    }
+  }
+
+  private routeCircle(): CircleShape {
+    return new CircleShape({ width: this.routeRingDiameter, height: this.routeRingDiameter })
+      .position({ x: this.routeRingX - this.routeRingDiameter / 2,
+        y: this.routeRingY - this.routeRingDiameter / 2 })
+  }
+
+  private incomingRouteClip(): CircleShape | RectShape {
+    if (this.routeArtworkPlaying && this.routeArtworkEntering && this.routeFrame !== undefined) {
+      return this.routeCircle()
+    }
+    return new RectShape({ width: this.canvasWidth, height: this.canvasHeight })
+  }
+
+  private stageRouteArtwork(entering: boolean, entryX: number, entryY: number, diameter: number,
+    from: RouteArtworkTransform | null, frame: image.PixelMap | undefined): void {
+    if (diameter <= 0 || this.canvasWidth <= 0 || this.canvasHeight <= 0) return
+    const cover: number = Math.hypot(this.canvasWidth, this.canvasHeight) + 8
+    this.routeArtworkEntering = entering
+    this.routeFrame = frame
+    this.routeRingX = entering ? entryX : this.canvasWidth / 2
+    this.routeRingY = entering ? entryY : this.canvasHeight / 2
+    this.routeRingDiameter = entering ? diameter : cover
+    if (from !== null) {
+      this.routeArtworkScale = from.scale
+      this.routeArtworkX = from.x
+      this.routeArtworkY = from.y
+    }
+    this.routeArtworkPlaying = true
+  }
+
+  private finishRouteWithMotion(request: number, entryX: number, entryY: number, diameter: number): void {
     if (request !== this.routeRequestGeneration) return
-    if (this.graph === null || from === null || !this.canvasActive) {
+    if (!this.routeArtworkPlaying || !this.canvasActive) {
       this.resetRouteArtwork()
+      this.routeFrame = undefined
       this.routeTransitioning = false
       return
     }
-    this.routeArtworkPlaying = true
-    this.routeArtworkScale = from.scale
-    this.routeArtworkX = from.x
-    this.routeArtworkY = from.y
+    const entering: boolean = this.routeArtworkEntering
+    const cover: number = Math.hypot(this.canvasWidth, this.canvasHeight) + 8
+    // Graph is ready before the switch. Give the compositor a chance to commit
+    // the start shape, then move only the two visual layers and the outline.
     this.routeMotionTimer = setTimeout((): void => {
       this.routeMotionTimer = -1
       if (request !== this.routeRequestGeneration || !this.canvasActive) return
       this.getUIContext().animateTo({
         duration: ROUTE_MOTION_MS,
-        curve: Curve.EaseInOut,
+        curve: Curve.EaseInOutCubic,
         onFinish: (): void => {
-          if (request === this.routeRequestGeneration) {
-            this.routeArtworkPlaying = false
-            this.routeTransitioning = false
-          }
+          if (request !== this.routeRequestGeneration) return
+          this.routeArtworkPlaying = false
+          this.routeFrame = undefined
+          this.routeTransitioning = false
         }
-      }, () => this.resetRouteArtwork())
+      }, () => {
+        this.resetRouteArtwork()
+        this.routeRingX = entering ? this.canvasWidth / 2 : entryX
+        this.routeRingY = entering ? this.canvasHeight / 2 : entryY
+        this.routeRingDiameter = entering ? cover : diameter
+      })
     }, 20)
   }
 
@@ -586,6 +648,7 @@ export struct StarMapScreen {
     if (this.routeTransitioning) return
     this.routeTransitioning = true
     this.holdChildOverviewUntilPinchEnds = false
+    this.pendingChildPinchExit = false
     const request: number = ++this.routeRequestGeneration
     const ids: string[] | null = await this.resolveStarmapIdChain(path)
     if (request !== this.routeRequestGeneration || ids === null) {
@@ -616,7 +679,18 @@ export struct StarMapScreen {
       exitScale: exitScale, parentCenterX: center.x, parentCenterY: center.y, parentDiameter: diameter,
       childBounds: childBounds
     })
+    const data: StarMapGraph | null = await this.readRouteGraph(targetStarmapId)
+    if (request !== this.routeRequestGeneration || !this.canvasActive) return
+    if (data === null) {
+      this.routeTransitioning = false
+      this.showSearchFocusToast('无法加载子星图')
+      return
+    }
+    const frozen: image.PixelMap | undefined = diameter > 0 ? await this.freezeRouteArtwork() : undefined
+    if (request !== this.routeRequestGeneration || !this.canvasActive) return
     this.routeCameras.set(describeScenePath(path), target)
+    this.stageRouteArtwork(true, center.x, center.y, diameter,
+      entryCamera === null ? null : this.artworkBetween(entryCamera, target), frozen)
     // 先丢掉上一张图的几何，避免新 route 的 scenePath 与旧 graph 混一帧。
     this.graph = null
     this.activePath = path
@@ -625,8 +699,8 @@ export struct StarMapScreen {
     this.focusScenePath = 'root'
     this.selectionState.clear()
     this.restoreRouteCamera(path)
-    await this.loadStarMap()
-    this.finishRouteWithMotion(request, entryCamera === null ? null : this.artworkBetween(entryCamera, target))
+    void this.loadStarMap(data)
+    this.finishRouteWithMotion(request, center.x, center.y, diameter)
   }
 
   private enterEmbedRoute(path: StarMapPathSegment[], fromZoom: boolean = false): void {
@@ -642,6 +716,7 @@ export struct StarMapScreen {
     }
     this.routeTransitioning = true
     this.holdChildOverviewUntilPinchEnds = false
+    this.pendingChildPinchExit = false
     const request: number = ++this.routeRequestGeneration
     this.saveRouteCamera(this.activePath)
     const parentPath: StarMapPathSegment[] = this.activePath.slice(0, -1)
@@ -659,14 +734,19 @@ export struct StarMapScreen {
       parentStarmapId = resolved.data.finalStarmapId
     }
     const context: RouteEntryContext | undefined = this.routeEntryContexts.get(describeScenePath(this.activePath))
-    // 退场从画布中心的大圆收回父图入口。只移动合成层，不再把正文卡片缩到不可读才返回。
-    let artwork: RouteArtworkTransform | null = null
-    if (context !== undefined && context.parentDiameter > 0) {
-      const cover: number = Math.sqrt(this.canvasWidth * this.canvasWidth + this.canvasHeight * this.canvasHeight)
-      const scale: number = Math.max(1, cover / context.parentDiameter)
-      artwork = { scale: scale, x: this.canvasWidth / 2 - context.parentCenterX * scale,
-        y: this.canvasHeight / 2 - context.parentCenterY * scale }
+    const data: StarMapGraph | null = await this.readRouteGraph(parentStarmapId)
+    if (request !== this.routeRequestGeneration || !this.canvasActive) return
+    if (data === null) {
+      this.routeTransitioning = false
+      this.showSearchFocusToast('无法加载上层星图')
+      return
     }
+    const centerX: number = context?.parentCenterX ?? 0
+    const centerY: number = context?.parentCenterY ?? 0
+    const diameter: number = context?.parentDiameter ?? 0
+    const frozen: image.PixelMap | undefined = diameter > 0 ? await this.freezeRouteArtwork() : undefined
+    if (request !== this.routeRequestGeneration || !this.canvasActive) return
+    this.stageRouteArtwork(false, centerX, centerY, diameter, null, frozen)
     this.graph = null
     this.activePath = parentPath
     this.activeStarmapIds = this.activeStarmapIds.slice(0, -1)
@@ -674,8 +754,8 @@ export struct StarMapScreen {
     this.focusScenePath = 'root'
     this.selectionState.clear()
     this.restoreRouteCamera(parentPath)
-    await this.loadStarMap()
-    this.finishRouteWithMotion(request, artwork)
+    void this.loadStarMap(data)
+    this.finishRouteWithMotion(request, centerX, centerY, diameter)
   }
 
   private isWideLayout(): boolean {
@@ -989,6 +1069,7 @@ export struct StarMapScreen {
     if (this.routeTransitioning || (scale === this.cameraScale &&
         offsetX === this.cameraOffsetX && offsetY === this.cameraOffsetY)) return
     const previousScale: number = this.cameraScale
+    if (scale > previousScale) this.pendingChildPinchExit = false
     if (this.holdChildOverviewUntilPinchEnds) {
       if (scale <= previousScale) return
       this.holdChildOverviewUntilPinchEnds = false
@@ -1073,8 +1154,12 @@ export struct StarMapScreen {
       }
       const exitScale: number = overview === null
         ? entry.exitScale : Math.min(entry.exitScale, overview.scale * ROUTE_EXIT_RATIO)
-      if (nextScale <= exitScale) {
+      if (nextScale <= exitScale && !this.gestureTracker.isPinching()) {
         this.exitActiveCanvas()
+      } else if (nextScale <= exitScale) {
+        this.pendingChildPinchExit = true
+      } else {
+        this.pendingChildPinchExit = false
       }
       return
     }
@@ -1396,71 +1481,103 @@ export struct StarMapScreen {
   @Builder
   StarMapCanvas() {
     Stack() {
-      Stack() {
-        StarMapScene({
-          rootStarmapId: this.rootStarmapId,
-          // 当前活动画布的完整 route；根画布为空数组。
-          scenePath: this.activePath,
-          starmapId: this.starmapId,
-          projectId: this.annotationProjectId,
-          graph: $graph,
-          embedTargetTitles: this.embedTargetTitles,
-          // 全局相机：根 Scene 是相机本体（#818）
-          cameraViewport: {
-            zoomScale: this.cameraScale, offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY
-          },
-          readRootCameraOffset: (): StarMapPoint => ({
-            x: this.cameraOffsetX, y: this.cameraOffsetY
-          }),
-          onCameraChanged: (scale: number, offsetX: number, offsetY: number) => {
-            this.applyCamera(scale, offsetX, offsetY)
-          },
-          // 任意一层空白处的单指拖动都汇回根相机（#818 复审：子星图不是独立窗口）
-          onCameraPanTo: (offsetX: number, offsetY: number) => {
-            this.panCameraTo(offsetX, offsetY)
-          },
-          // 活动画布既画本层真实内容，也把直接子图投影进入口圆壳。
-          // ancestorStarmapIds 只控制循环投影最多展开一层，不参与 route 合法性判断。
-          sceneDepth: 0,
-          ancestorStarmapIds: this.activeStarmapIds,
-          allowCycleProjection: true,
-          onEnterEmbed: (path: StarMapPathSegment[]): void => {
-            this.enterEmbedRoute(path)
-          },
-          // 捏合结束时再判一次焦点：捏合过程中每帧都会改相机，
-          // 但那一帧的投影可能还没稳定，手势收尾才是干净的时机。
-          onFocusRecomputeRequested: () => {
-            this.holdChildOverviewUntilPinchEnds = false
-            this.recomputeVisualFocus()
-            this.consumePendingZoomTraversal()
-          },
-          // Issue #982：根 Scene 完成几何重算后通知页面把搜索目标解析成相机/选中。
-          onSceneGeometryReady: () => {
-            this.scheduleSearchFocus()
-            this.consumePendingZoomTraversal()
-            this.scheduleEmbedTargetTitles()
-            if (!this.backlinkOverview && this.backlinks.length > 0) this.backlinkAnchorEpoch++
-          },
-          bridge: this.bridge,
-          themeConfig: this.themeConfig,
-
-
-          gestureTracker: this.gestureTracker,
-          // 全树共用的选中状态和 Scene 注册表：从根一路传到每个子 Scene（#816）
-          selectionState: this.selectionState,
-          sceneRegistry: this.sceneRegistry,
-          onCreateNode: (_path: StarMapPathSegment[], _starmapId: string, _title: string, _pos: StarMapPoint) => {},
-          onCreateEmbed: (_path: StarMapPathSegment[], _starmapId: string, _title: string, _pos: StarMapPoint) => {},
-          onCreateEdge: (_path: StarMapPathSegment[], _starmapId: string, _from: string, _to: string) => {},
-          onMoveNode: (_path: StarMapPathSegment[], _starmapId: string, _nodeId: string, _pos: StarMapPoint) => {},
-          onMoveEmbed: (_path: StarMapPathSegment[], _starmapId: string, _embedId: string, _pos: StarMapPoint) => {},
-        })
+      if (this.routeArtworkPlaying && this.routeArtworkEntering && this.routeFrame !== undefined) {
+        Image(this.routeFrame)
+          .width('100%').height('100%').objectFit(ImageFit.Fill)
+          .hitTestBehavior(HitTestMode.None)
       }
-      .width('100%')
-      .height('100%')
-      .scale({ x: this.routeArtworkScale, y: this.routeArtworkScale, centerX: '0%', centerY: '0%' })
-      .translate({ x: this.routeArtworkX, y: this.routeArtworkY })
+      Stack() {
+        Stack() {
+          StarMapScene({
+            rootStarmapId: this.rootStarmapId,
+            // 当前活动画布的完整 route；根画布为空数组。
+            scenePath: this.activePath,
+            starmapId: this.starmapId,
+            projectId: this.annotationProjectId,
+            graph: $graph,
+            embedTargetTitles: this.embedTargetTitles,
+            // 全局相机：根 Scene 是相机本体（#818）
+            cameraViewport: {
+              zoomScale: this.cameraScale, offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY
+            },
+            readRootCameraOffset: (): StarMapPoint => ({
+              x: this.cameraOffsetX, y: this.cameraOffsetY
+            }),
+            onCameraChanged: (scale: number, offsetX: number, offsetY: number) => {
+              this.applyCamera(scale, offsetX, offsetY)
+            },
+            // 任意一层空白处的单指拖动都汇回根相机（#818 复审：子星图不是独立窗口）
+            onCameraPanTo: (offsetX: number, offsetY: number) => {
+              this.panCameraTo(offsetX, offsetY)
+            },
+            // 活动画布既画本层真实内容，也把直接子图投影进入口圆壳。
+            // ancestorStarmapIds 只控制循环投影最多展开一层，不参与 route 合法性判断。
+            sceneDepth: 0,
+            ancestorStarmapIds: this.activeStarmapIds,
+            allowCycleProjection: true,
+            onEnterEmbed: (path: StarMapPathSegment[]): void => {
+              this.enterEmbedRoute(path)
+            },
+            // 捏合结束时再判一次焦点：捏合过程中每帧都会改相机，
+            // 但那一帧的投影可能还没稳定，手势收尾才是干净的时机。
+            onFocusRecomputeRequested: () => {
+              this.holdChildOverviewUntilPinchEnds = false
+              const exit: boolean = this.pendingChildPinchExit
+              this.pendingChildPinchExit = false
+              if (exit) {
+                void this.exitActiveCanvas()
+                return
+              }
+              this.recomputeVisualFocus()
+              this.consumePendingZoomTraversal()
+            },
+            // Issue #982：根 Scene 完成几何重算后通知页面把搜索目标解析成相机/选中。
+            onSceneGeometryReady: () => {
+              this.scheduleSearchFocus()
+              this.consumePendingZoomTraversal()
+              this.scheduleEmbedTargetTitles()
+              if (!this.backlinkOverview && this.backlinks.length > 0) this.backlinkAnchorEpoch++
+            },
+            bridge: this.bridge,
+            themeConfig: this.themeConfig,
+
+
+            gestureTracker: this.gestureTracker,
+            // 全树共用的选中状态和 Scene 注册表：从根一路传到每个子 Scene（#816）
+            selectionState: this.selectionState,
+            sceneRegistry: this.sceneRegistry,
+            onCreateNode: (_path: StarMapPathSegment[], _starmapId: string, _title: string, _pos: StarMapPoint) => {},
+            onCreateEmbed: (_path: StarMapPathSegment[], _starmapId: string, _title: string, _pos: StarMapPoint) => {},
+            onCreateEdge: (_path: StarMapPathSegment[], _starmapId: string, _from: string, _to: string) => {},
+            onMoveNode: (_path: StarMapPathSegment[], _starmapId: string, _nodeId: string, _pos: StarMapPoint) => {},
+            onMoveEmbed: (_path: StarMapPathSegment[], _starmapId: string, _embedId: string, _pos: StarMapPoint) => {},
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .scale({ x: this.routeArtworkScale, y: this.routeArtworkScale, centerX: '0%', centerY: '0%' })
+        .translate({ x: this.routeArtworkX, y: this.routeArtworkY })
+      }
+      .width('100%').height('100%')
+      .backgroundColor($r('sys.color.background_secondary'))
+      .id(ROUTE_ARTWORK_ID)
+      .clipShape(this.incomingRouteClip())
       .enabled(!this.routeArtworkPlaying)
+      if (this.routeArtworkPlaying && !this.routeArtworkEntering && this.routeFrame !== undefined) {
+        Image(this.routeFrame)
+          .width('100%').height('100%').objectFit(ImageFit.Fill)
+          .clipShape(this.routeCircle())
+          .hitTestBehavior(HitTestMode.None)
+      }
+      if (this.routeArtworkPlaying) {
+        Circle({ width: this.routeRingDiameter, height: this.routeRingDiameter })
+          .fill(Color.Transparent)
+          .stroke(this.themeConfig.colors.outlineVariant)
+          .strokeWidth(2)
+          .position({ x: this.routeRingX - this.routeRingDiameter / 2,
+            y: this.routeRingY - this.routeRingDiameter / 2 })
+          .hitTestBehavior(HitTestMode.None)
+      }
 
       if (this.activePath.length > 0) {
         Button('返回上层')
