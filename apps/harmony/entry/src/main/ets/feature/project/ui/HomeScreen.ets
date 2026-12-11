@@ -175,7 +175,7 @@ export struct HomeScreen {
   // 目录读取成功后的统一入栈：用作品 Tab 的固定栈（getTabStack(0)）而非全局活动栈，
   // 避免异步等待期间用户切到星图/统计 Tab 后 push 到错误的一级导航。
   // push 前确认当前仍在作品 Tab（getNavPathStack === getTabStack(0)），不在则放弃打开。
-  // push 后立即递增 generation 消费本次意图，防止动画未完成时再次点击重复入栈。
+  // push 后立即递增 generation 消费本次意图，防止界面切换前再次点击重复入栈。
   private pushWritingRoute(target: ProjectOpenTarget): void {
     const homeStack: NavPathStack | null = this.navCoordinator.getTabStack(0)
     if (!homeStack) {
@@ -194,8 +194,11 @@ export struct HomeScreen {
       volumeId: target.volumeId.length > 0 ? target.volumeId : undefined,
       initialProjectTree: target.projectTree
     }
-    homeStack.pushPath({ name: Routes.Writing, param: writingParam })
-    // 消费本次导航意图，防止 push 已执行但 Navigation 动画尚未切走时再次点击又入栈
+    // 宽屏把正文当作同一工作区的内容切换，保留路由与编辑会话，但不播放整页入场。
+    const wide: boolean = this.layoutMode === WideLayoutMode.Wide
+    if (wide) NavigationChromeStore.getInstance().prepareScreenRole(ScreenRole.Writing, 0)
+    homeStack.pushPath({ name: Routes.Writing, param: writingParam }, !wide)
+    // 消费本次导航意图，防止 push 已执行但 界面尚未切走时再次点击又入栈
     this.openNavigationGeneration++
   }
 

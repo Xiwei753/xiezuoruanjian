@@ -465,7 +465,8 @@ export class NavigationTransactionCoordinator {
 
   // Issue #768：安全的 pop（显式目标栈版本）。
   // 接受显式 targetStack，不再从 activeTabStack 猜，避免全局活动栈与当前页面持有的栈不对齐时弹错栈。
-  safePopWithStack(targetStack: NavPathStack): Promise<boolean> {
+  safePopWithStack(targetStack: NavPathStack, animated: boolean = true,
+    beforePop?: () => void): Promise<boolean> {
     const topRoute: string = this.stackTopRoute(targetStack)
     // Issue #1054：目标页面也进入去重键；同一栈上不同页面的 pop 不能共用一笔任务。
     const intent: NavigationIntent = { kind: 'Pop', dedupeKey: `pop:${topRoute}` }
@@ -475,7 +476,8 @@ export class NavigationTransactionCoordinator {
       if (topRoute.length === 0 || this.stackTopRoute(targetStack) !== topRoute) {
         return false
       }
-      targetStack.pop()
+      beforePop?.()
+      targetStack.pop(animated)
       return true
     })
   }

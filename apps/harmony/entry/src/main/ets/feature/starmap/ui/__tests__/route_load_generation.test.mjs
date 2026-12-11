@@ -19,6 +19,8 @@ const Screen = new Function('return ' + stripTypeScriptTypes(`class Screen {
   rememberEntryContext() {}
   restoreRouteCamera() {}
   updateContinuationSnapshot() { this.snapshots++ }
+  refreshBacklinks() { this.backlinkRuns++ }
+  backlinkRuns = 0
   scheduleSearchFocus() { this.focusRuns++ }
   snapshots = 0
   focusRuns = 0
@@ -80,4 +82,5 @@ test('old metadata does not reschedule focus or snapshot for a newer graph', asy
   assert.equal(view.annotationProjectId, 'new-project')
   assert.equal(view.snapshots, 1)
   assert.equal(view.focusRuns, 1)
+  assert.equal(view.backlinkRuns, 1)
 })

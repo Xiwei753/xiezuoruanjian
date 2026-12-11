@@ -1,5 +1,9 @@
+import { NativeAnnotationBridge } from '../../../corebridge/native/NativeAnnotationBridge'
+import { annotationObjectKey } from '../../editor/annotation/AnnotationLinkTargets'
+import { annotationLinkRoute, annotationObjectTitle } from '../../editor/annotation/AnnotationLinkNavigation'
+import { StarMapBacklinkOverlay, StarMapBacklinkRow } from './StarMapBacklinkOverlay'
 import { Routes, StarMapRouteParams } from '../../../app/navigation/Routes'
-import { WideLayoutMode, WideLayoutState } from '../../../app/navigation/wide/WideLayoutMode'
+import { WideLayoutMode, WideLayoutState, WIDE_LEFT_PANE_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { StarMapGraph, StarMapNode, StarMapPathSegment, StarMapPoint, StarMapTargetPath, StarMapAssetRef, StarMapAssetReference } from '../../../corebridge/dto/StarMapDtos'
@@ -40,6 +44,7 @@ import { StarMapProofReplayPanel } from './StarMapProofReplayPanel'
 import { CompactPageState, CompactPageStateKind } from '../../../ui/components/CompactPageState'
 import { AnnotationObjectRefDto, nodeAssetRef } from '../../../corebridge/dto/AnnotationDtos'
 import { AnnotationPanel } from '../../editor/annotation/AnnotationPanel'
+import { WideTopActions } from '../../../app/navigation/wide/WideTopActions'
 import { WideStarMapToolRail } from './wide/WideStarMapHome'
 import { DesignTokens } from '../../../ui/theme/DesignTokens'
 
@@ -176,6 +181,14 @@ export struct StarMapScreen {
   @State focusScenePath: string = 'root'
 
   // 共享对象
+  @State private backlinks: StarMapBacklinkRow[] = []
+  @State private backlinkOverview: boolean = true
+  @State private backlinkAnchorEpoch: number = 0
+  @State private backlinkNamedEntry: AnnotationObjectRefDto | null = null
+  private backlinkGeneration: number = 0
+  private backlinkBusy: boolean = false
+  private annotations: NativeAnnotationBridge = new NativeAnnotationBridge()
+
   private bridge: IWriterCoreBridge = getBridge()
   private themeAdapter: HarmonyThemeAdapter = HarmonyThemeAdapter.getInstance()
   private themeObserver: ThemeObserver | null = null
@@ -203,6 +216,7 @@ export struct StarMapScreen {
     // Issue #988：用户点选节点/Embed/边时立即冻结当前星图快照，而不是只等相机变化。
     this.selectionState.setChangedListener((): void => {
       this.updateContinuationSnapshot()
+      void this.refreshBacklinks()
     })
     const paramsArr = this.navPathStack.getParamByName(Routes.StarMap) as StarMapRouteParams[]
     const params = paramsArr && paramsArr.length > 0 ? paramsArr[paramsArr.length - 1] : null
@@ -242,9 +256,7 @@ export struct StarMapScreen {
     }
 
     this.useHdsNav = PlatformApiResolver.getInstance().isApiAtLeast(23)
-    if (!this.useHdsNav) {
-      this.headerActions = resolveScreenPolicy(ScreenRole.StarMapDetail).actionSlots
-    }
+    this.headerActions = resolveScreenPolicy(ScreenRole.StarMapDetail).actionSlots
 
     const self = this
     this.themeObserver = new ThemeObserverImpl((theme: ThemeConfig) => {
@@ -267,6 +279,7 @@ export struct StarMapScreen {
 
   aboutToDisappear() {
     this.canvasActive = false
+    this.backlinkGeneration++
     this.stopWobbleAnimation()
     if (this.unregisterPeerSync !== null) {
       this.unregisterPeerSync()
@@ -421,6 +434,7 @@ export struct StarMapScreen {
           this.annotationProjectId = metaResult.data.projectId ?? ''
         }
         this.updateContinuationSnapshot()
+        void this.refreshBacklinks()
         // Issue #982：子 Scene 完成布局后会回调 onSceneGeometryReady；这里先排一次，
         // 视口尺寸或图数据哪个先到位都能触发同一条幂等定位。
         this.scheduleSearchFocus()
@@ -663,6 +677,87 @@ export struct StarMapScreen {
 
   private toggleStarMapToolPanel(): void {
     this.starMapToolPanelOpen = !this.starMapToolPanelOpen
+  }
+
+  private async refreshBacklinks(): Promise<void> {
+    const generation = ++this.backlinkGeneration
+    this.backlinks = []
+    this.backlinkNamedEntry = null
+    if (this.graph === null || this.graph.starmapId !== this.starmapId) return
+
+    const selection = this.selectionState.getSelection()
+    const isInActiveScene = describeScenePath(selection.scenePath) === describeScenePath(this.activePath)
+    const isObject = isInActiveScene && (selection.kind === 'node' || selection.kind === 'embed')
+    this.backlinkOverview = !isObject
+    const refs: AnnotationObjectRefDto[] = []
+    if (!isObject) {
+      refs.push({ kind: 'starMap', projectId: this.annotationProjectId, objectId: this.starmapId })
+    } else {
+      const kind = selection.kind === 'embed' ? 'embedInstance' : 'nodeInstance'
+      refs.push({ kind: kind, projectId: '', starmapId: this.starmapId, objectId: selection.itemId })
+      const childId = selection.kind === 'embed'
+        ? this.graph.embeds.find((item) => item.instanceId === selection.itemId)?.targetStarmapId
+        : this.graph.nodes.find((item) => item.id === selection.itemId)?.portal?.destinationStarmapId
+      if (childId !== undefined && childId.length > 0) {
+        const child = await this.bridge.getStarMap(childId)
+        if (generation !== this.backlinkGeneration) return
+        if (child.data !== undefined) refs.push({ kind: 'starMap', projectId: child.data.projectId ?? '', objectId: childId })
+      }
+    }
+
+    const incoming = await Promise.all(refs.map((ref) => this.annotations.findBacklinks({ objectRef: ref })))
+    if (generation !== this.backlinkGeneration) return
+    const sources: Map<string, AnnotationObjectRefDto> = new Map()
+    for (const result of incoming) {
+      for (const link of result.data ?? []) {
+        sources.set(annotationObjectKey(link.source), link.source)
+      }
+    }
+    const entries: StarMapBacklinkRow[] = await Promise.all(Array.from(sources.entries()).map(
+      async (entry): Promise<StarMapBacklinkRow> => ({
+        source: entry[1], key: entry[0], title: await annotationObjectTitle(entry[1], this.annotations)
+      })))
+    if (generation === this.backlinkGeneration) this.backlinks = entries
+  }
+
+  // Read the selected card's geometry through the same camera as StarMapScene.
+  private backlinkAnchor(scale: number, offsetX: number, offsetY: number, _geometryEpoch: number): PlatformNodeRect | null {
+    if (this.backlinkOverview) return null
+    const selection = this.selectionState.getSelection()
+    if (describeScenePath(selection.scenePath) !== describeScenePath(this.activePath)) return null
+    const scene = this.sceneRegistry.find(this.activePath)
+    const rect = scene?.rects.find((item) => item.nodeId === selection.itemId)
+    if (rect === undefined) return null
+    const position = canvasToScreen(rect.x, rect.y, scale, offsetX, offsetY)
+    return { nodeId: rect.nodeId, x: position.x, y: position.y,
+      width: rect.width * scale, height: rect.height * scale, radius: rect.radius * scale }
+  }
+
+  private async openBacklink(source: AnnotationObjectRefDto): Promise<void> {
+    if (this.backlinkBusy) return
+    this.backlinkBusy = true
+    const generation = this.backlinkGeneration
+    try {
+      const result = await this.annotations.resolveLink({ objectRef: source })
+      if (generation !== this.backlinkGeneration) return
+      if (result.data?.state !== 'exists') {
+        this.showSearchFocusToast('链接来源已不存在或尚未下载')
+        return
+      }
+      if (result.data.target.objectRef?.kind === 'namedEntry') {
+        this.backlinkNamedEntry = result.data.target.objectRef
+        return
+      }
+      const route = await annotationLinkRoute(result.data.target, this.annotations)
+      if (generation !== this.backlinkGeneration) return
+      if (route === null) {
+        this.showSearchFocusToast('无法打开链接来源')
+        return
+      }
+      this.navPathStack.pushPath({ name: route.name, param: route.param })
+    } finally {
+      this.backlinkBusy = false
+    }
   }
 
   private selectedStarMapAnnotationTarget(): AnnotationObjectRefDto {
@@ -1203,7 +1298,7 @@ export struct StarMapScreen {
       })
         .layoutWeight(1)
     }
-    .width(248)
+    .width(WIDE_LEFT_PANE_WIDTH_VP)
     .height('100%')
     .backgroundColor($r('sys.color.background_secondary'))
     .border({ width: { right: 1 }, color: $r('sys.color.comp_divider') })
@@ -1212,30 +1307,42 @@ export struct StarMapScreen {
   @Builder
   StarMapContent() {
     if (this.isWideLayout()) {
-      Row() {
-        this.LibraryColumn()
-        this.StarMapCanvas()
+      Column() {
+        WideTopActions({
+          actionSlots: this.headerActions,
+          safeTopVp: this.adaptiveState.safeTopVp,
+          showBackButton: true,
+          leadingTitle: this.rootStarmapTitle,
+          onBack: (): void => { this.handleBack() }
+        })
 
-        if (this.starMapToolPanelOpen) {
-          Column() {
-            this.StarMapToolPanel()
-          }
+        Row() {
+          this.LibraryColumn()
+          this.StarMapCanvas()
+
+          if (this.starMapToolPanelOpen) {
+            Column() {
+              this.StarMapToolPanel()
+            }
             .width(320)
             .height('100%')
-        }
-
-        WideStarMapToolRail({
-          selectedToolKey: this.selectedStarMapTool,
-          panelVisible: this.starMapToolPanelOpen,
-          onSelectTool: (key: string): void => {
-            this.selectStarMapTool(key)
-          },
-          onTogglePanel: (): void => {
-            this.toggleStarMapToolPanel()
           }
-        })
-          .width(56)
+
+          WideStarMapToolRail({
+            selectedToolKey: this.selectedStarMapTool,
+            panelVisible: this.starMapToolPanelOpen,
+            onSelectTool: (key: string): void => {
+              this.selectStarMapTool(key)
+            },
+            onTogglePanel: (): void => {
+              this.toggleStarMapToolPanel()
+            }
+          })
+          .width(WIDE_TOOL_RAIL_WIDTH_VP)
           .height('100%')
+        }
+        .width('100%')
+        .layoutWeight(1)
       }
       .width('100%')
       .height('100%')
@@ -1286,6 +1393,7 @@ export struct StarMapScreen {
           this.scheduleSearchFocus()
           this.consumePendingZoomTraversal()
           this.scheduleEmbedTargetTitles()
+          if (!this.backlinkOverview && this.backlinks.length > 0) this.backlinkAnchorEpoch++
         },
         bridge: this.bridge,
         themeConfig: this.themeConfig,
@@ -1350,6 +1458,33 @@ export struct StarMapScreen {
         }
         .align(Alignment.TopStart)
         .padding(12)
+      }
+
+      if (!this.isLoading && !this.routeTransitioning && !this.libraryDrawerOpen &&
+          !this.compactAnnotationPanelOpen && !this.starMapProofVisible && this.backlinks.length > 0) {
+        StarMapBacklinkOverlay({
+          rows: this.backlinks,
+          overview: this.backlinkOverview,
+          anchor: this.backlinkAnchor(this.cameraScale, this.cameraOffsetX, this.cameraOffsetY, this.backlinkAnchorEpoch),
+          viewportWidth: this.canvasWidth,
+          viewportHeight: this.canvasHeight,
+          overviewTop: this.isWideLayout() ? (this.activePath.length > 0 ? 56 : 10) :
+            (this.activePath.length > 0 ? 104 : 56),
+          accent: this.themeConfig.colors.primary,
+          surface: this.themeConfig.colors.surfaceContainerHigh,
+          foreground: this.themeConfig.colors.onSurface,
+          onOpen: (source: AnnotationObjectRefDto): void => { void this.openBacklink(source) }
+        })
+        if (this.backlinkNamedEntry !== null) {
+          Column() {
+            AnnotationPanel({ projectId: this.backlinkNamedEntry.projectId, target: this.backlinkNamedEntry })
+              .layoutWeight(1)
+            Button('关闭').onClick(() => { this.backlinkNamedEntry = null })
+          }
+          .width('90%').height('75%').constraintSize({ maxWidth: 480 })
+          .padding(12).align(Alignment.Center)
+          .backgroundColor(this.themeConfig.colors.surfaceContainerHigh)
+        }
       }
 
       // 缩放控件：独立锚定右下角
@@ -1532,7 +1667,9 @@ export struct StarMapScreen {
         screenRole: ScreenRole.StarMapDetail,
         screenTabIndex: this.screenTabIndex,
         isRoot: false,
-        onBack: () => this.handleBack()
+        showTitleBar: !this.isWideLayout(),
+        onBack: () => this.handleBack(),
+        onShown: () => { void this.refreshBacklinks() }
       }) {
         this.StarMapContent()
       }
@@ -1540,13 +1677,14 @@ export struct StarMapScreen {
       NavDestination() {
         this.StarMapContent()
       }
-      .hideTitleBar(false)
+      .hideTitleBar(this.isWideLayout())
       .hideBackButton(false)
       .onBackPressed(() => this.handleBack())
       .title(this.rootStarmapTitle)
       .menus(buildNavMenuItems(this.headerActions))
       .onShown(() => {
         NavigationChromeStore.getInstance().reportScreenRole(ScreenRole.StarMapDetail, this.screenTabIndex)
+        void this.refreshBacklinks()
       })
     }
   }

@@ -1,14 +1,4 @@
-// WidePaneDivider — 宽屏写作工作台的可拖动面板分隔条（Issue #972）。
-//
-// 左右各一条真实分隔条：
-//   - 左条只改变 chapterNavWidthVp；
-//   - 右条只改变 toolPaneWidthVp。
-// 拖动用 PanGesture 累计位移 + 起手宽度计算目标值，不每帧叠加增量。
-// 宽度上下限由 WritingScreen 传入（现有 CHAPTER_NAV_* / TOOL_PANE_* 常量），
-// 松开后 WritingScreen 仍会跑原有 reconcilePaneSpace。
-//
-// 面板折叠后本组件变成贴边 handle：左栏折叠仍可从最左边重新拉开，
-// 右栏折叠仍保留这条 handle 与最右常驻工具轨。
+// 左侧分隔条只保留收展按钮；右侧工具面板展开时仍可拖动调宽。
 
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 
@@ -47,7 +37,8 @@ export struct WidePaneDivider {
     }
   }
 
-  build() {
+  @Builder
+  DividerContent() {
     Stack({ alignContent: Alignment.Center }) {
       Column()
         .width(1)
@@ -78,21 +69,28 @@ export struct WidePaneDivider {
     }
     .width(PANE_HANDLE_WIDTH_VP)
     .height('100%')
-    .gesture(
-      PanGesture()
-        .onActionStart(() => {
-          this.dragStartWidthVp = this.widthVp
-        })
-        .onActionUpdate((event: GestureEvent) => {
-          if (this.collapsed) {
-            return
-          }
-          // 左条向右拖变宽；右条向左拖变宽。event.offsetX 是相对起手点的累计位移。
-          const delta: number = this.side === 'left' ? event.offsetX : -event.offsetX
-          const target: number = this.dragStartWidthVp + delta
-          const clamped: number = Math.max(this.minWidthVp, Math.min(this.maxWidthVp, target))
-          this.onResize(clamped)
-        })
-    )
+  }
+
+  build() {
+    if (this.side === 'right' && !this.collapsed) {
+      Stack() {
+        this.DividerContent()
+      }
+      .width(PANE_HANDLE_WIDTH_VP)
+      .height('100%')
+      .gesture(
+        PanGesture({ direction: PanDirection.Horizontal })
+          .onActionStart(() => {
+            this.dragStartWidthVp = this.widthVp
+          })
+          .onActionUpdate((event: GestureEvent) => {
+            const target: number = this.dragStartWidthVp - event.offsetX
+            const clamped: number = Math.max(this.minWidthVp, Math.min(this.maxWidthVp, target))
+            this.onResize(clamped)
+          })
+      )
+    } else {
+      this.DividerContent()
+    }
   }
 }

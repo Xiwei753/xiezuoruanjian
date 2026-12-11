@@ -22,6 +22,7 @@ import { ActionRole, ActionSlot } from '../../../../app/navigation/ScreenSemanti
 import { VolumeTree } from '../../../../corebridge/dto/ProjectDtos'
 import { AnnotationObjectRefDto } from '../../../../corebridge/dto/AnnotationDtos'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
+import { WIDE_LEFT_PANE_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../../app/navigation/wide/WideLayoutMode'
 import { WideChapterTree } from './WideChapterTree'
 import { WidePaneDivider } from './WidePaneDivider'
 import { WideToolPanel } from './WideToolPanel'
@@ -29,8 +30,6 @@ import { WideToolRail } from './WideToolRail'
 import { WideWritingStatus } from './WideWritingStatus'
 import { WideWritingToolbar } from './WideWritingToolbar'
 
-// 工具轨宽度按工作台宽度比例收缩，参考图约占 3.8%。
-const TOOL_RAIL_WIDTH_RATIO: string = '3.8%'
 const TOP_BAR_HANDLE_HEIGHT_VP: number = 28
 // 正文纸面直接铺满分隔条之间的区域，参考图没有额外的左右留白。
 const EDITOR_PAPER_MARGIN_VP: number = 0
@@ -40,6 +39,7 @@ export struct WideWritingWorkbench {
   // ── 顶部工具条 ──
   @Param topBarCollapsed: boolean = false
   @Param onToggleTopBar: () => void = () => {}
+  @Param safeTopVp: number = 0
   @Param headerActions: ActionSlot[] = []
   @Param lineSpacing: number = 0
   @Param onBack: () => void = () => {}
@@ -66,6 +66,7 @@ export struct WideWritingWorkbench {
   @Param onCreateVolume: () => void = () => {}
   @Param onCreateChapter: (volumeId: string) => void = () => {}
   @Param onDeleteVolume: (volumeId: string) => void = () => {}
+  @Param onChapterLinks: (chapterId: string, title: string) => void = () => {}
   @Param onDeleteChapter: (chapterId: string) => void = () => {}
   @Param onRetryTree: () => void = () => {}
 
@@ -74,9 +75,6 @@ export struct WideWritingWorkbench {
   @Param leftPaneCollapsed: boolean = false
   @Param rightPaneCollapsed: boolean = false
   @Param toolRailHidden: boolean = false
-  @Param chapterNavWidthVp: number = 0
-  @Param chapterNavMinWidthVp: number = 0
-  @Param chapterNavMaxWidthVp: number = 0
   @Param toolPaneWidthVp: number = 0
   @Param toolPaneMinWidthVp: number = 0
   @Param toolPaneMaxWidthVp: number = 0
@@ -86,7 +84,6 @@ export struct WideWritingWorkbench {
   @Param onAnnotationChanged: () => void = () => {}
   @Param onOpenStarMap: (starmapId: string, starmapTitle: string) => void =
     (_starmapId: string, _starmapTitle: string): void => {}
-  @Param onChapterNavResize: (widthVp: number) => void = () => {}
   @Param onToolPaneResize: (widthVp: number) => void = () => {}
   @Param onCollapseChapterTree: () => void = () => {}
   @Param onExpandChapterTree: () => void = () => {}
@@ -136,6 +133,9 @@ export struct WideWritingWorkbench {
       onDeleteVolume: (volumeId: string): void => {
         this.onDeleteVolume(volumeId)
       },
+      onChapterLinks: (chapterId: string, title: string): void => {
+        this.onChapterLinks(chapterId, title)
+      },
       onDeleteChapter: (chapterId: string): void => {
         this.onDeleteChapter(chapterId)
       },
@@ -143,7 +143,7 @@ export struct WideWritingWorkbench {
         this.onRetryTree()
       }
     })
-      .width(this.chapterNavWidthVp)
+      .width(WIDE_LEFT_PANE_WIDTH_VP)
       .height('100%')
   }
 
@@ -155,7 +155,7 @@ export struct WideWritingWorkbench {
         this.onSelectTool(key)
       }
     })
-      .width(TOOL_RAIL_WIDTH_RATIO)
+      .width(WIDE_TOOL_RAIL_WIDTH_VP)
       .height('100%')
   }
 
@@ -167,8 +167,6 @@ export struct WideWritingWorkbench {
         WidePaneDivider({
           side: 'left',
           collapsed: true,
-          minWidthVp: this.chapterNavMinWidthVp,
-          maxWidthVp: this.chapterNavMaxWidthVp,
           onExpand: (): void => {
             this.onExpandChapterTree()
           }
@@ -179,12 +177,6 @@ export struct WideWritingWorkbench {
         WidePaneDivider({
           side: 'left',
           collapsed: false,
-          widthVp: this.chapterNavWidthVp,
-          minWidthVp: this.chapterNavMinWidthVp,
-          maxWidthVp: this.chapterNavMaxWidthVp,
-          onResize: (widthVp: number): void => {
-            this.onChapterNavResize(widthVp)
-          },
           onCollapse: (): void => {
             this.onCollapseChapterTree()
           }
@@ -247,8 +239,6 @@ export struct WideWritingWorkbench {
           WidePaneDivider({
             side: 'right',
             collapsed: true,
-            minWidthVp: this.toolPaneMinWidthVp,
-            maxWidthVp: this.toolPaneMaxWidthVp,
             onExpand: (): void => {
               this.onExpandToolPane()
             }
@@ -301,6 +291,8 @@ export struct WideWritingWorkbench {
     Column() {
       if (!this.topBarCollapsed) {
         WideWritingToolbar({
+          safeTopVp: this.safeTopVp,
+          leadingWidthVp: this.leftPaneCollapsed ? 0 : WIDE_LEFT_PANE_WIDTH_VP,
           headerActions: this.headerActions,
           lineSpacing: this.lineSpacing,
           onBack: (): void => {
@@ -343,7 +335,7 @@ export struct WideWritingWorkbench {
         }
         .width(48)
         .height(TOP_BAR_HANDLE_HEIGHT_VP)
-        .margin({ top: 4 })
+        .margin({ top: this.topBarCollapsed ? this.safeTopVp + 4 : 4 })
         .borderRadius(DesignTokens.radiusPill)
         .backgroundColor($r('sys.color.comp_background_gray'))
         .accessibilityText(this.topBarCollapsed ? '展开写作顶栏' : '收起写作顶栏')

@@ -1454,13 +1454,13 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   // Issue #629 评论9 第3项 + 评论11 第3项：统一的离开请求入口。
   // 走 NavigationTransactionCoordinator.safePopWithStack（内部先 await leaveGuard=performGracefulClose），
   // 成功才 pop；失败留在本页并提示。
-  requestLeave(): Promise<boolean> {
+  requestLeave(animated: boolean = true, beforePop?: () => void): Promise<boolean> {
     if (this.leaveTask !== null) {
       return this.leaveTask
     }
 
     const task: Promise<boolean> = (async () => {
-      const ok = await this.navigation.safePopWithStack(this.navPathStack)
+      const ok = await this.navigation.safePopWithStack(this.navPathStack, animated, beforePop)
 
       if (!ok) {
         hilog.error(0x0000, 'WritingWorkflowCoordinator', 'requestLeave: graceful close rejected')

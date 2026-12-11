@@ -9,18 +9,21 @@ import { sortedHeaderTrailingActions } from '../NavigationHeaderActionModel'
 import { NavigationHeaderActionDispatcher } from '../NavigationHeaderActionDispatcher'
 import { DesignTokens } from '../../../ui/theme/DesignTokens'
 
+import { WIDE_TOP_BAR_HEIGHT_VP } from './WideLayoutMode'
+
 const TOP_ACTION_HEIGHT_VP: number = 40
 
 @Component
 export struct WideTopActions {
   /** 平台动作表下发的页头动作槽 */
   @Prop actionSlots: ActionSlot[] = []
-  /** 与左侧品牌共用的页头高度；由 WideAppShell 唯一决定 */
-  @Prop headerHeight: string = '14.2%'
   /** 顶部安全区高度（vp） */
   @Prop safeTopVp: number = 0
   /** 是否显示右上同步 / 搜索 / 设置。写作页等由壳层整体隐藏一级导航时不会渲染。 */
   @Prop visible: boolean = true
+  @Prop showBackButton: boolean = false
+  @Prop leadingTitle: string = ''
+  onBack: () => void = () => {}
 
   private iconOf(role: ActionRole): Resource {
     if (role === ActionRole.Sync) {
@@ -72,12 +75,34 @@ export struct WideTopActions {
   build() {
     if (this.visible) {
       Row({ space: 4 }) {
+        if (this.showBackButton) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            SymbolGlyph($r('sys.symbol.chevron_left'))
+              .fontSize(24)
+              .fontColor([$r('sys.color.icon_primary')])
+          }
+          .width(TOP_ACTION_HEIGHT_VP)
+          .height(TOP_ACTION_HEIGHT_VP)
+          .backgroundColor(Color.Transparent)
+          .accessibilityText('返回')
+          .onClick(() => { this.onBack() })
+        }
+        if (this.leadingTitle.length > 0) {
+          Text(this.leadingTitle)
+            .fontSize(20)
+            .fontColor($r('sys.color.font_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        } else {
+          Blank()
+        }
         ForEach(sortedHeaderTrailingActions(this.actionSlots), (slot: ActionSlot) => {
           this.ActionButton(slot)
         }, (slot: ActionSlot) => `${slot.role}`)
       }
       .width('100%')
-      .height(this.headerHeight)
+      .height(WIDE_TOP_BAR_HEIGHT_VP + this.safeTopVp)
       .padding({
         left: 24,
         right: 24,
