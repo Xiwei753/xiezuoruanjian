@@ -726,7 +726,7 @@ export struct StarMapScreen {
     this.routeCameras.set(describeScenePath(path), target)
     this.stageRouteArtwork(true, center.x, center.y, diameter,
       entryCamera === null ? null : this.artworkBetween(entryCamera, target), frozen)
-    // 先丢掉上一张图的几何，避免新 route 的 scenePath 与旧 graph 混一帧。
+    // 一次交付新 route 和预载图，避免清空、重建两遍。
     this.activePath = path
     this.activeStarmapIds = ids
     this.starmapId = targetStarmapId
@@ -735,6 +735,8 @@ export struct StarMapScreen {
     this.restoreRouteCamera(path)
     void this.loadStarMap(data)
     this.finishRouteWithMotion(request)
+    hilog.info(0x0000, 'StarMapGesture', 'route_switch depth=%{public}d pinch=%{public}s scale=%{public}s',
+      this.activePath.length, String(this.gestureTracker.isPinching()), this.cameraScale.toFixed(3))
     this.resumePinchAfterRoute()
   }
 
@@ -782,6 +784,8 @@ export struct StarMapScreen {
     this.restoreRouteCamera(parentPath)
     void this.loadStarMap(data)
     this.finishRouteWithMotion(request)
+    hilog.info(0x0000, 'StarMapGesture', 'route_switch depth=%{public}d pinch=%{public}s scale=%{public}s',
+      this.activePath.length, String(this.gestureTracker.isPinching()), this.cameraScale.toFixed(3))
     this.resumePinchAfterRoute()
   }
 
@@ -1112,7 +1116,9 @@ export struct StarMapScreen {
   }
 
   private applyCanvasPinch(): void {
-    const next = computeCameraPinch(this.pinchBase, this.pinchBase.scale,
+    const next = computeCameraPinch({
+      scale: this.pinchBase.scale, offsetX: this.pinchBase.offsetX, offsetY: this.pinchBase.offsetY
+    }, this.pinchBase.scale,
       this.pinchBaseRatio, this.pinchRatio, this.pinchX, this.pinchY)
     this.applyCamera(next.scale, next.offsetX, next.offsetY)
   }
