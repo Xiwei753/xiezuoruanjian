@@ -181,40 +181,48 @@ test('child route starts readable, exits at its readable threshold, and animates
   const zoom = new Function('previousScale', 'nextScale', 'describeScenePath', 'ROUTE_EXIT_RATIO', traversal)
   let exits = 0
   Object.assign(screen, { activePath: [{}], routeEntryContexts: new Map([['child', { exitScale: .82 }]]),
-    childOverviewCamera: () => ({ scale: .25 }), exitActiveCanvas() { exits += 1 } })
+    childExitScale: () => .25 * .82, exitActiveCanvas() { exits += 1 } })
   zoom.call(screen, 1, .25, () => 'child', .82)
   assert.equal(exits, 0)
   zoom.call(screen, .25, .18, () => 'child', .82)
   assert.equal(exits, 1)
-  assert.match(source, /\.scale\(\{ x: this\.routeArtworkScale[^\n]*centerX: '0%'/)
-  assert.match(source, /animateTo\(\{\s*duration: ROUTE_MOTION_MS/)
+  assert.match(source, /this\.portalFrame\.scale/)
+  assert.match(source, /createAnimator\(\{\s*duration: ROUTE_MOTION_MS/)
 })
 
 
-test('one deep pinch pauses at the full child graph before it can exit', () => {
+test('the same pinch switches at the threshold and rebases to the new canvas without lifting', () => {
   const source = component('StarMapScreen')
   const extract = (signature) => source.split(signature)[1].split('\n  }')[0]
     .replace(/((?:const|let)\s+\w+): [\w[\] |]+(?= =)/g, '$1')
-  const snap = new Function('scale', extract('  private snapChildOverview(scale: number): RouteCameraState | null {'))
   const apply = new Function('scale', 'offsetX', 'offsetY',
-    extract('  applyCamera(scale: number, offsetX: number, offsetY: number) {'))
-  const overview = { scale: .18, offsetX: 30, offsetY: 45 }
-  const submitted = []
+    extract('  applyCamera(scale: number, offsetX: number, offsetY: number): void {'))
+  const resume = new Function(extract('  private resumePinchAfterRoute(): void {'))
+  let exits = 0
+  let updates = 0
   const screen = {
-    cameraScale: 1, cameraOffsetX: 0, cameraOffsetY: 0,
-    routeTransitioning: false, holdChildOverviewUntilPinchEnds: false,
-    childOverviewCamera: () => overview, snapChildOverview: snap,
+    activePath: [{}], cameraScale: .25, cameraOffsetX: 0, cameraOffsetY: 0,
+    routeTransitioning: false, childExitScale: () => .2,
     gestureTracker: { isPinching: () => true },
-    recomputeVisualFocus() {}, updateContinuationSnapshot() {},
-    scheduleZoomTraversal(prev, next) { submitted.push([prev, next]) }
+    exitActiveCanvas() { exits++ },
+    currentRouteCamera: () => ({ scale: .8, offsetX: 120, offsetY: 130 }),
+    applyCanvasPinch() { updates++ },
+    pinchEpoch: 1, routePinchEpoch: 1, pinchRatio: .5, routePinchRatio: .8
   }
-  apply.call(screen, .06, 11, 12)
-  assert.deepEqual([screen.cameraScale, screen.cameraOffsetX, screen.cameraOffsetY], [.18, 30, 45])
-  apply.call(screen, .04, 11, 12)
-  assert.deepEqual(submitted, [[1, .18]])
-  screen.holdChildOverviewUntilPinchEnds = false
-  apply.call(screen, .12, 11, 12)
-  assert.deepEqual(submitted, [[1, .18], [.18, .12]])
+  apply.call(screen, .05, 40, 80)
+  assert.equal(exits, 1)
+  assert.equal(screen.cameraScale, .2)
+  assert.ok(Math.abs(screen.cameraOffsetX - 10) < 1e-9)
+  resume.call(screen)
+  assert.equal(screen.pinchBase.scale, .8)
+  assert.equal(screen.pinchBaseRatio, .8)
+  assert.equal(updates, 1)
+  screen.pinchEpoch++
+  resume.call(screen)
+  assert.equal(screen.pinchBaseRatio, .5)
+  assert.equal(updates, 1)
+  assert.equal((source.match(/PinchGesture\(\{/g) ?? []).length, 1)
+  assert.doesNotMatch(component('StarMapScene'), /PinchGesture\(\{/)
 })
 
 test('a stale viewport registration cannot recurse into itself or an ancestor during route handoff', () => {
