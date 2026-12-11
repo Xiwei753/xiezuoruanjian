@@ -1621,5 +1621,4 @@ impl<'a, T: Clone> IntoIterator for &'a mut PersistentChunkedVec<T> {
 // ══════════════════════════════════════════════════════════════════════════
 
 #[cfg(test)]
-#[path = "chunked_vec_tests.rs"]
-mod tests;
+mod chunked_vec_tests;

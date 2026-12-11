@@ -702,5 +702,4 @@ impl qobject::StarmapTreeModel {
 }
 
 #[cfg(test)]
-#[path = "starmap_tree_model_tests.rs"]
-mod tests;
+mod starmap_tree_model_tests;

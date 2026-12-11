@@ -246,5 +246,4 @@ pub(crate) enum MoveOutcome {
 }
 
 #[cfg(test)]
-#[path = "pointer_gesture_tests.rs"]
-mod tests;
+mod pointer_gesture_tests;

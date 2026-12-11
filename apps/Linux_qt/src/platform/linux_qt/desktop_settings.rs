@@ -333,5 +333,4 @@ pub fn update(data_root: &Path, f: impl FnOnce(&mut DesktopSettings)) -> Result<
 }
 
 #[cfg(test)]
-#[path = "desktop_settings_tests.rs"]
-mod tests;
+mod desktop_settings_tests;

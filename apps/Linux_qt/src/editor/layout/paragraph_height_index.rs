@@ -604,5 +604,4 @@ impl ParagraphOffsetIndex {
     }
 }
 #[cfg(test)]
-#[path = "paragraph_height_index_tests.rs"]
-mod tests;
+mod paragraph_height_index_tests;
