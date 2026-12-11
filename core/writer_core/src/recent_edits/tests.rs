@@ -510,7 +510,9 @@ fn test_invalidate_recent_edits_cache_reloads_device_partition() {
     let projects_root = dir.path().join("projects");
     write_chapter_meta(&projects_root, "p1", "v1", "c1");
 
-    assert!(get_recent_edits(app_data_root, &projects_root).unwrap().is_empty());
+    assert!(get_recent_edits(app_data_root, &projects_root)
+        .unwrap()
+        .is_empty());
 
     let device_dir = app_data_root.join("recent_edits/devices");
     fs::create_dir_all(&device_dir).unwrap();
@@ -527,7 +529,9 @@ fn test_invalidate_recent_edits_cache_reloads_device_partition() {
     .unwrap();
 
     // 缓存命中时仍返回旧视图，模拟同步前已加载首页。
-    assert!(get_recent_edits(app_data_root, &projects_root).unwrap().is_empty());
+    assert!(get_recent_edits(app_data_root, &projects_root)
+        .unwrap()
+        .is_empty());
 
     invalidate_recent_edits_cache();
     let edits = get_recent_edits(app_data_root, &projects_root).unwrap();
