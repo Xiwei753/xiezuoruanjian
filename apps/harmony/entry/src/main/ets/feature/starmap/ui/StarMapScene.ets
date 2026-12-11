@@ -2636,7 +2636,9 @@ private refitAfterContentAdded(): void {
       }
       this.strokeEdgePath(ctx, edge.points)
       ctx.setLineDash([])
-      this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / scale))
+      if (this.isCameraScene()) {
+        this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE / scale))
+      }
 
       if (edge.label !== null && edge.label.length > 0 && labelFactor > 0) {
         const point: PlatformPoint = this.edgePointInBox(edge.labelPoint)
