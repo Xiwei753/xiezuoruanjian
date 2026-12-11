@@ -57,8 +57,7 @@
 //     绝不把组件树撑成无限递归。身份始终是完整路径 + 入口实例。
 // 22. 放大必须走**显示变换**，不许撑大布局：节点 / Embed 的 `.width()/.height()`
 //     和 `.fontSize()` 一律保持局部基准尺寸（普通节点用每节点卡片度量（#984），
-//     Embed 用固定直径），缩放只通过 `.scale()`（配合 boxPosition
-//     的中心补偿）实现。旧写法 `.width(160 * viewportScaleValue())` 在相机放大到几十倍时
+//     Embed 用固定直径），缩放只通过 `.scale()`（以左上角为锚点）实现。旧写法 `.width(160 * viewportScaleValue())` 在相机放大到几十倍时
 //     会让 RenderService 按巨大的组件缓冲去分配。
 // 23. 活动画布的盒子尺寸是屏幕画布视口；入口内子 Scene 的盒子是 Embed 局部尺寸，
 //     两者都只通过同一 authored 几何 + 显示变换投影。
@@ -398,21 +397,12 @@ export struct StarMapScene {
   // 只有活动根 Scene 接收这些响应式值；子 Scene 随父圆壳平移。
   /** 同一次手势的比例和偏移一起更新，连线只绘制一次完整的相机状态。 */
   @Prop @Watch('onTransformChange') cameraViewport: Viewport = { zoomScale: 1, offsetX: 0, offsetY: 0 }
-  /**
-   * 祖先累计显示比例：父 Scene 的 viewportScaleValue()。
-   *
-   * 子 Scene 在屏幕上真正显示出来的比例 = `fitScale * inheritedScale`，
-   * 也就是把"父层已经吃下的相机 + 父层局部适配"一起乘进来。
-   * 没有这一份累计值，相机放大时只有外层圆壳变大，圆里的节点还是原尺寸，
-   * 只是在一个更大的圆里重新居中——那不是缩放视角，是放大容器（#818 复审）。
-   *
-   * 根 Scene 不用它：根就是相机本体，比例直接是 cameraScale。
-   */
-  @Prop @Watch('onInheritedScaleChange') inheritedScale: number = 1
+  /** 圆内图形随父组件缩放，命中和穿越在需要投影时才取祖先倍率。 */
+  readParentScale: () => number = () => 1
 
   /**
    * 改全局相机的回调。只有根 Scene 会调，一路传到 StarMapScreen 写回相机。
-   * 子 Scene 的缩放由 inheritedScale 描述，不订阅根相机偏移。
+   * 子 Scene 随父组件缩放，不订阅根相机。
    */
   onCameraChanged: (scale: number, offsetX: number, offsetY: number) => void =
     (_scale: number, _offsetX: number, _offsetY: number) => {}
@@ -683,18 +673,10 @@ export struct StarMapScene {
   }
 
   /**
-   * 节点、圆框和连线先共享同一个坐标投影。ArkUI 的 .scale() 绕组件中心，
-   * 传给 .position() 时只补偿中心位移，不能再应用一次相机或局部 fit。
-   */
-  private boxPosition(projectedOrigin: number, baseSize: number): number {
-    return finiteSubtract(projectedOrigin, finiteMultiply(baseSize, (this.boxScale() - 1) / 2))
-  }
-
-  /**
    * 本 Scene 的**累计**有效比例：相机（或 local fit）× 全部祖先比例。
    *
    * 几何、命中、注册表、边渲染换算全部用这个累计值；界面上不允许再直接读
-   * cameraScale / fitScale 当比例用。子 Scene 要乘 inheritedScale，否则相机放大时
+   * cameraScale / fitScale 当比例用。子 Scene 要乘祖先比例，否则相机放大时
    * 只有外层圆壳变大、圆里的节点纹丝不动。
    *
    * #821：`boxScale() × parentScale()` 就是这个累计值的等价形式（telescoping）：
@@ -731,7 +713,8 @@ export struct StarMapScene {
    * 递归命中全部算成 NaN，所以这里兜回 1（等价于"没有祖先缩放"）。
    */
   private parentScale(): number {
-    return this.inheritedScale > 0 ? this.inheritedScale : 1
+    const scale: number = this.readParentScale()
+    return scale > 0 ? scale : 1
   }
 
   /**
@@ -781,7 +764,10 @@ export struct StarMapScene {
         },
         (from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string): boolean => {
           return this.setRoutedPreview(from, to, edgeId)
-        }
+        },
+        (): Viewport => ({
+          zoomScale: this.viewportScaleValue(), offsetX: this.viewportOffsetX(), offsetY: this.viewportOffsetY()
+        })
       )
     }
     this.sceneHandle.sync(
@@ -1393,12 +1379,6 @@ private refitAfterContentAdded(): void {
     this.notifySceneGeometryReady()
   }
 
-  onInheritedScaleChange(): void {
-    // 内嵌预览的 Canvas 已在父图的圆框里整体缩放。只更新命中几何，
-    // 不为根相机的每个刻度重新绘制所有后代的线。
-    this.syncSceneHandle()
-  }
-
   onGraphChange() {
     this.recomputeLayoutAndGeometry()
     // 图第一次到位时布局区可能已经有尺寸了，onAreaChange 不一定还会再来一次
@@ -1514,7 +1494,7 @@ private refitAfterContentAdded(): void {
    * 节点在**本 Scene 盒子坐标系**里的 x（含 fit / camera 变换）。
    *
    * #821：返回盒子坐标而不是累计屏幕坐标。组件用 `.width(常量).scale(boxScale)`
-   * 渲染，`.position()` 要的就是盒子坐标（见 boxPosition）。
+   * 渲染，`.position()` 直接接收盒子坐标。
    * 要累计屏幕坐标时乘一次 `parentScale()`，等价于 `viewportScaleValue()`。
    */
   private getNodeBoxX(nodeId: string): number {
@@ -2628,6 +2608,11 @@ private refitAfterContentAdded(): void {
 
       if (edge.label !== null && edge.label.length > 0 && labelFactor > 0) {
         const point: PlatformPoint = this.edgePointInBox(edge.labelPoint)
+        const labelScale: number = labelFactor * this.boxScale()
+        const width: number = edge.labelWidth * labelScale + 6
+        const height: number = edge.labelHeight * labelScale + 2
+        ctx.fillStyle = this.themeConfig.colors.surface
+        ctx.fillRect(point.x - width / 2, point.y - height / 2, width, height)
         ctx.fillStyle = isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.onSurfaceVariant
         ctx.fillText(edge.label, point.x, point.y)
       }
@@ -2739,15 +2724,15 @@ private refitAfterContentAdded(): void {
         DesignTokens.shadowStrong.offsetY : DesignTokens.shadowLight.offsetY
     })
     // #821：尺寸是局部基准（每节点实测宽高），缩放只走 .scale()；
-    // .position() 用盒子坐标 + 该节点自己的中心补偿，见 boxPosition。
+    // .position() 与 Canvas 共用左上角；不要用固定卡片宽高反算缩放中心。
     .position({
-      x: this.boxPosition(this.getNodeBoxX(node.id), this.nodeCardWidth(node)),
-      y: this.boxPosition(this.getNodeBoxY(node.id), this.nodeCardHeight(node))
+      x: this.getNodeBoxX(node.id),
+      y: this.getNodeBoxY(node.id)
     })
     .scale(
       this.gestureTracker.isDraggingNode() && this.gestureTracker.getState().activeItemId === node.id
-        ? { x: this.boxScale() * DRAG_LIFT_SCALE, y: this.boxScale() * DRAG_LIFT_SCALE }
-        : { x: this.boxScale(), y: this.boxScale() }
+        ? { x: this.boxScale() * DRAG_LIFT_SCALE, y: this.boxScale() * DRAG_LIFT_SCALE, centerX: '0%', centerY: '0%' }
+        : { x: this.boxScale(), y: this.boxScale(), centerX: '0%', centerY: '0%' }
     )
     .onClick(() => {
               // 双指已接管 / 正在编辑时不再改选中态（#818 复审、#984）
@@ -3035,7 +3020,7 @@ private refitAfterContentAdded(): void {
           readRootCameraOffset: this.readRootCameraOffset,
           onCameraPanTo: this.onCameraPanTo,
           onEnterEmbed: this.onEnterEmbed,
-          inheritedScale: this.viewportScaleValue(),
+          readParentScale: (): number => this.viewportScaleValue(),
         })
       }
       .width('100%')
@@ -3082,12 +3067,11 @@ private refitAfterContentAdded(): void {
         ? STARMAP_SELECTED_STROKE_COLOR
         : this.themeConfig.colors.outlineVariant
     })
-    // 显示变换：.scale() 以组件中心缩放，.position() 补上中心偏移，
-    // 于是视觉左上角正好等于 canvas * boxScale + boxOffset（见 boxPosition）。
-    .scale({ x: this.boxScale(), y: this.boxScale() })
+    // 圆壳和线条共享左上角坐标，缩放时不重新计算圆框布局尺寸。
+    .scale({ x: this.boxScale(), y: this.boxScale(), centerX: '0%', centerY: '0%' })
     .position({
-      x: this.boxPosition(this.getEmbedBoxX(embed.instanceId), DEFAULT_EMBED_DIAMETER),
-      y: this.boxPosition(this.getEmbedBoxY(embed.instanceId), DEFAULT_EMBED_DIAMETER)
+      x: this.getEmbedBoxX(embed.instanceId),
+      y: this.getEmbedBoxY(embed.instanceId)
     })
     // 内部必须真正被裁到圆内，否则溢出圆外看起来还是方形
     .clip(true)

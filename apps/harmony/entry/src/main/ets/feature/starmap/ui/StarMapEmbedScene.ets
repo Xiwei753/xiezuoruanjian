@@ -80,7 +80,7 @@ export struct StarMapEmbedScene {
     fontSize: 14, fontFamily: 'HarmonyOS Sans', lineHeight: 1.5
   }
 
-  @Prop inheritedScale: number = 1
+  readParentScale: () => number = () => 1
 
   bridge: IWriterCoreBridge | null = null
   gestureTracker: StarMapGestureStateTracker = new StarMapGestureStateTracker()
@@ -225,7 +225,7 @@ export struct StarMapEmbedScene {
         embedTargetTitles: this.embedTargetTitles,
         readRootCameraOffset: this.readRootCameraOffset,
         onCameraPanTo: this.onCameraPanTo,
-        inheritedScale: this.inheritedScale,
+        readParentScale: this.readParentScale,
         sceneDepth: this.sceneDepth + 1,
         ancestorStarmapIds: this.childAncestorStarmapIds,
         allowCycleProjection: this.childAllowCycleProjection,

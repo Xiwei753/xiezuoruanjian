@@ -2301,7 +2301,7 @@ console.log('24i. 契约 5e：子图起手读取实时相机，无须订阅每�
   assert((sceneSource.match(/this\.capturePanCameraOrigin\(\)/g) || []).length === 3,
     '普通节点、子图外壳、画布空白三种起手都读当前偏移')
   assert(screenSource.includes('scenePath: this.activePath') &&
-    sceneSource.includes('inheritedScale: this.viewportScaleValue()'),
+    sceneSource.includes('readParentScale: (): number => this.viewportScaleValue()'),
     '活动路径与子图的累计缩放保持不变')
 }
 

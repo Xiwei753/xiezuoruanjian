@@ -525,6 +525,7 @@ export class StarMapSceneNode implements RecursiveSceneSource {
   private createEdgeFn: (from: StarMapTargetPath, to: StarMapTargetPath, edgeId: string) => Promise<boolean>
   private redrawEdgesFn: () => void
   private previewEdgeFn: (from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string) => boolean
+  private readProjection: (() => Viewport) | null
 
   constructor(
     scenePath: StarMapPathSegment[],
@@ -532,7 +533,8 @@ export class StarMapSceneNode implements RecursiveSceneSource {
     getChildren: () => RecursiveSceneSource[],
     createEdgeFn: (from: StarMapTargetPath, to: StarMapTargetPath, edgeId: string) => Promise<boolean>,
     redrawEdgesFn: () => void,
-    previewEdgeFn: (from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string) => boolean
+    previewEdgeFn: (from: StarMapTargetPath | null, to: StarMapTargetPath | null, edgeId: string) => boolean,
+    readProjection: (() => Viewport) | null = null
   ) {
     this.scenePath = scenePath
     this.starmapId = starmapId
@@ -540,6 +542,16 @@ export class StarMapSceneNode implements RecursiveSceneSource {
     this.createEdgeFn = createEdgeFn
     this.redrawEdgesFn = redrawEdgesFn
     this.previewEdgeFn = previewEdgeFn
+    this.readProjection = readProjection
+  }
+
+  /** 取当前视口，不把根相机的变化广播给整棵预览组件树。 */
+  refreshProjection(): void {
+    if (this.readProjection === null) return
+    const viewport: Viewport = this.readProjection()
+    this.scale = viewport.zoomScale
+    this.offsetX = viewport.offsetX
+    this.offsetY = viewport.offsetY
   }
 
   /**
@@ -620,7 +632,9 @@ export class StarMapSceneRegistry {
   /** 按绝对路径查 Scene 句柄；没挂载或没加载完返回 null。 */
   find(scenePath: StarMapPathSegment[]): StarMapSceneNode | null {
     const handle: StarMapSceneNode | undefined = this.handles.get(describeScenePath(scenePath))
-    return handle !== undefined ? handle : null
+    if (handle === undefined) return null
+    handle.refreshProjection()
+    return handle
   }
 
   /**
@@ -634,7 +648,7 @@ export class StarMapSceneRegistry {
     this.handles.forEach((handle: StarMapSceneNode): void => {
       if (root === null || handle.scenePath.length < root.scenePath.length) root = handle
     })
-    return root
+    return root === null ? null : this.find((root as StarMapSceneNode).scenePath)
   }
 
   /**

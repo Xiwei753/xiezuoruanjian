@@ -82,16 +82,15 @@ test('node and embed visuals meet the canvas edge endpoint after pan and zoom', 
   }
   const scene = { getPlatformLayoutNode: () => ({ x: 887, y: -143 }) }
   const edgePointInBox = method('edgePointInBox', 'point')
-  const boxPosition = method('boxPosition', 'projectedOrigin', 'baseSize')
+  assert.equal((source.match(/centerX: '0%', centerY: '0%'/g) ?? []).length, 3)
   for (const [scale, ox, oy] of [[0.23, -149, 354], [2.1, 97, -605], [0.07, 22, 104]]) {
     Object.assign(scene, { boxScale: () => scale, boxOffsetX: () => ox, boxOffsetY: () => oy })
     const edge = edgePointInBox({ x: 887, y: -143 })
     for (const kind of ['Node', 'Embed']) {
-      for (const [axis, size] of [['X', 200], ['Y', 120]]) {
-        assert.match(source, new RegExp(`this\\.boxPosition\\(this\\.get${kind}Box${axis}\\(`))
+      for (const axis of ['X', 'Y']) {
+        assert.match(source, new RegExp(`${axis.toLowerCase()}: this\\.get${kind}Box${axis}\\(`))
         const boxOrigin = method(`get${kind}Box${axis}`, kind === 'Node' ? 'nodeId' : 'embedId')('item')
-        const visualOrigin = boxPosition(boxOrigin, size) + size * (scale - 1) / 2
-        assert.ok(Math.abs(visualOrigin - edge[axis.toLowerCase()]) < 1e-9)
+        assert.ok(Math.abs(boxOrigin - edge[axis.toLowerCase()]) < 1e-9)
       }
     }
   }
@@ -125,12 +124,20 @@ test('zoom enters the centered direct child even when an offscreen sibling comes
   assert.deepEqual(input.entered, [...parent, { type: 'enterEmbed', instanceId: 'focused', nodeId: null }])
 })
 
-test('ancestor zoom updates preview hit geometry without repainting child canvas', () => {
+test('ancestor zoom refreshes child hit geometry on lookup without invalidating its canvas', () => {
   const source = component('StarMapScene')
-  assert.match(source, /@Watch\('onInheritedScaleChange'\) inheritedScale/)
-  const callback = source.split('  onInheritedScaleChange(): void {')[1].split('\n  }')[0]
-  let updated = 0
-  new Function(callback).call({ syncSceneHandle() { updated += 1 } })
-  assert.equal(updated, 1)
+  assert.doesNotMatch(source, /@Prop[^\n]*inheritedScale/)
+  assert.match(source, /readParentScale: \(\): number => this\.viewportScaleValue\(\)/)
+  const viewport = readFileSync(new URL('../platform/StarMapViewport.ets', import.meta.url), 'utf8')
+  const refresh = viewport.split('  refreshProjection(): void {')[1].split('\n  }')[0]
+    .replace('const viewport: Viewport', 'const viewport')
+  const find = viewport.split('  find(scenePath: StarMapPathSegment[]): StarMapSceneNode | null {')[1].split('\n  }')[0]
+    .replace('const handle: StarMapSceneNode | undefined', 'const handle')
+  const handle = { scale: 0.2, offsetX: 30, offsetY: 45,
+    readProjection: () => ({ zoomScale: 0.8, offsetX: 120, offsetY: 180 }),
+    refreshProjection: new Function(refresh) }
+  const registry = { handles: new Map([['child', handle]]) }
+  assert.equal(new Function('scenePath', 'describeScenePath', find).call(registry, [], () => 'child'), handle)
+  assert.deepEqual([handle.scale, handle.offsetX, handle.offsetY], [0.8, 120, 180])
   assert.match(source, /EDGE_LABEL_FONT_SIZE \* labelFactor \* this\.boxScale\(\)\}vp sans-serif/)
 })
