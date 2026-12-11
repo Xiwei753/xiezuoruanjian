@@ -1369,7 +1369,8 @@ private refitAfterContentAdded(): void {
     this.nodeRects = nodeRects.concat(embedRects)
     if (!this.isCameraScene()) {
       this.routingInput = { anchors: [], edges: [] }
-      this.localEdgeRenders = buildPreviewEdgeRenders(this.nodeRects, this.graph.edges, this.starmapId)
+      this.localEdgeRenders = buildPreviewEdgeRenders(
+        this.nodeRects, this.graph.edges, this.starmapId, this.getEmbedInstanceIds())
       this.buildSceneHandle()
       this.drawEdges()
       return

@@ -564,11 +564,11 @@ export function buildEdgeRenders(
 
 // 圆内的缩略图没有文字和卡片：点之间只需连线，不运行活动图的避障与标签布局。
 export function buildPreviewEdgeRenders(
-  rects: PlatformNodeRect[], edges: StarMapEdge[], starmapId: string
+  rects: PlatformNodeRect[], edges: StarMapEdge[], starmapId: string, embedIds: Set<string>
 ): PlatformEdgeRender[] {
   const centers: Map<string, PlatformPoint> = new Map<string, PlatformPoint>()
   for (const rect of rects) {
-    centers.set(rect.nodeId, { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+    centers.set((embedIds.has(rect.nodeId) ? 'embed:' : 'node:') + rect.nodeId, { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
   }
   const renders: PlatformEdgeRender[] = []
   for (const edge of edges) {
