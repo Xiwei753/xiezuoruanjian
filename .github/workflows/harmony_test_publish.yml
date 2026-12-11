@@ -3,8 +3,9 @@ name: HarmonyOS Test Publish
 on:
   push:
     branches:
-      - main
+      - fix/agc-resume-invitation-test
     paths:
+      - '.github/workflows/harmony_test_publish.yml'
       - 'apps/harmony/**'
       - 'platform/rust/harmony/**'
       - 'core/writer_core/**'
@@ -32,6 +33,9 @@ permissions:
 
 jobs:
   publish:
+    if: github.ref != 'refs/heads/fix/agc-resume-invitation-test' || github.event_name != 'push' || github.event.before == 'c411da6a19395fe43a7c5461bf86ae2c7cabf1fd'
+    env:
+      EXISTING_VERSION_ID: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/fix/agc-resume-invitation-test' && '2102937287175227072') || inputs.existing_version_id }}
     name: Build and publish HarmonyOS test
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -44,7 +48,6 @@ jobs:
         id: secrets
         shell: bash
         env:
-          EXISTING_VERSION_ID: ${{ inputs.existing_version_id }}
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
           AGC_SA_CREDENTIALS_B64: ${{ secrets.AGC_SA_CREDENTIALS_B64 }}
           HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
@@ -124,7 +127,7 @@ jobs:
           PY
 
       - name: Prepare HarmonyOS release signing
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == ''
         shell: bash
         env:
           HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
@@ -146,12 +149,12 @@ jobs:
           echo "HARMONY_SIGN_PROFILE_FILE=$sign_dir/release.p7b" >> "$GITHUB_ENV"
 
       - name: Generate local build-profile.json5
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == ''
         shell: bash
         run: bash tools/setup_harmony_build_profile.sh
 
       - name: Install HarmonyOS CLI
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == ''
         shell: bash
         run: |
           set -euo pipefail
@@ -183,13 +186,13 @@ jobs:
             | sha256sum --check --status
 
       - name: Submit existing AGC invitation test draft
-        if: steps.secrets.outputs.ready == 'true' && inputs.existing_version_id != ''
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID != ''
         shell: bash
         env:
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
           AGC_AUTH_MODE: service_account
           AGC_SA_CREDENTIALS: ${{ runner.temp }}/sujian-agc/service-account.json
-          AGC_VERSION_ID: ${{ inputs.existing_version_id }}
+          AGC_VERSION_ID: ${{ env.EXISTING_VERSION_ID }}
         run: |
           set -euo pipefail
           cli_js="$RUNNER_TEMP/sujian-agc/connect-api-cli.cjs"
@@ -213,7 +216,7 @@ jobs:
           exit 1
 
       - name: Ensure AGC HarmonyOS app metadata
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == ''
         shell: bash
         env:
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
@@ -247,13 +250,13 @@ jobs:
           echo "AGC metadata ready: CN + phone(main) + tablet(adapter) + 工具/写作"
 
       - name: Install HarmonyOS project dependencies
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == ''
         working-directory: apps/harmony
         shell: bash
         run: ohpm install
 
       - name: Ensure Rust toolchain
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == ''
         shell: bash
         run: |
           set -euo pipefail
@@ -261,7 +264,7 @@ jobs:
           rustup default stable
 
       - name: Build and sign HarmonyOS APP
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == ''
         id: build
         shell: bash
         env:
@@ -285,7 +288,7 @@ jobs:
           PY
 
       - name: Deploy to AGC invitation testing
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == ''
         id: agc
         shell: bash
         env:
@@ -425,7 +428,7 @@ jobs:
           env             "INPUT_SERVICE-ACCOUNT-JSON=$AGC_SERVICE_ACCOUNT_JSON"             "INPUT_APP-ID=$AGC_APP_ID"             "INPUT_APP-PATH=$AGC_APP_PATH"             "INPUT_LANGUAGE=zh-Hans"             "INPUT_TEST-DESC=素笺自动测试版"             "INPUT_RELEASE-TYPE=6"             "INPUT_TEST-TYPE=3"             "INPUT_TEST-GROUP-NAME=Sujian CI"             "INPUT_GENERATE-INVITE-CODE=false"             node "$action_dir/dist/index.js"
 
       - name: Print AGC result
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id && success()
+        if: steps.secrets.outputs.ready == 'true' && env.EXISTING_VERSION_ID == '' && success()
         shell: bash
         run: |
           echo "Version ID: ${{ steps.agc.outputs.version-id }}"
