@@ -18,6 +18,7 @@ export interface RetainedCard {
   y: number
   width: number
   height: number
+  circular: boolean
 }
 
 export interface RetainedScene {
@@ -49,6 +50,7 @@ export function retainedZoomAt(camera: RetainedCamera, center: RetainedPoint, zo
 class StarMapWorldRenderNode extends RenderNode {
   private edges: drawing.Path = new drawing.Path()
   private cards: RetainedCard[] = []
+  drawCount: number = 0
   private readonly ui: UIContext
   private readonly edgePen: drawing.Pen = new drawing.Pen()
   private readonly cardBrush: drawing.Brush = new drawing.Brush()
@@ -88,6 +90,7 @@ class StarMapWorldRenderNode extends RenderNode {
   }
 
   draw(context: DrawContext): void {
+    this.drawCount++
     const canvas: drawing.Canvas = context.canvas
     canvas.attachPen(this.edgePen)
     canvas.drawPath(this.edges)
@@ -95,6 +98,11 @@ class StarMapWorldRenderNode extends RenderNode {
     canvas.attachBrush(this.cardBrush)
     canvas.attachPen(this.cardPen)
     for (const card of this.cards) {
+      if (card.circular) {
+        canvas.drawCircle(this.ui.vp2px(card.x + card.width / 2),
+          this.ui.vp2px(card.y + card.height / 2), this.ui.vp2px(card.width / 2))
+        continue
+      }
       canvas.drawRect({ left: this.ui.vp2px(card.x), top: this.ui.vp2px(card.y),
         right: this.ui.vp2px(card.x + card.width), bottom: this.ui.vp2px(card.y + card.height) })
     }
@@ -124,6 +132,8 @@ export class StarMapRetainedController extends NodeController {
     this.scene = scene
     this.world?.replaceScene(scene)
   }
+
+  draws(): number { return this.world?.drawCount ?? 0 }
 
   setCamera(camera: RetainedCamera): void {
     this.camera = camera

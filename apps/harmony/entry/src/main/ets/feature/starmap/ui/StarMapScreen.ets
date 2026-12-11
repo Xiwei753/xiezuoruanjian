@@ -31,7 +31,7 @@ import {
   FOCUS_CENTER_ENTER_RATIO, FOCUS_ENTER_COVERAGE
 } from '../platform/StarMapVisualLod'
 import {
-  StarMapSceneRegistry,
+  StarMapSceneRegistry, StarMapSceneNode,
   computeCameraPinch, computeCameraZoomAround, computeContentBounds, computeFittedViewport, ContentBounds
 } from '../platform/StarMapViewport'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
@@ -40,6 +40,8 @@ import { StarMapSyncBarrier } from '../platform/StarMapSyncBarrier'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 import { StarMapScene } from './StarMapScene'
+import { StarMapRetainedProbe, StarMapRetainedProbeData } from './StarMapRetainedProbe'
+import { RetainedCard, RetainedPoint, RetainedScene } from './StarMapRetainedSurface'
 import { StarMapLibraryPanel } from './StarMapLibraryPanel'
 import { StarMapProofReplayPanel } from './StarMapProofReplayPanel'
 import { CompactPageState, CompactPageStateKind } from '../../../ui/components/CompactPageState'
@@ -1601,8 +1603,54 @@ export struct StarMapScreen {
     }
   }
 
+  @State retainedProbe: StarMapRetainedProbeData | null = null
+
+  private retainedReadOnlyScene(scene: StarMapSceneNode, bounds: ContentBounds): RetainedScene {
+    const cards: RetainedCard[] = scene.rects.map((rect: PlatformNodeRect): RetainedCard => ({
+      id: rect.nodeId, x: rect.x - bounds.minX, y: rect.y - bounds.minY, width: rect.width,
+      height: rect.height, circular: scene.embedInstanceIds.has(rect.nodeId)
+    }))
+    const edges: RetainedPoint[][] = scene.edges.map((edge: PlatformEdgeRender): RetainedPoint[] =>
+      edge.points.map((point: StarMapPoint): RetainedPoint => ({ x: point.x - bounds.minX, y: point.y - bounds.minY })))
+    return { width: bounds.width + 2, height: bounds.height + 2, cards: cards, edges: edges }
+  }
+
+  private openRetainedProbe(): void {
+    if (this.graph === null) return
+    const parent: StarMapSceneNode | null = this.sceneRegistry.find(this.activePath)
+    const firstJune = this.graph.embeds.find((item) => item.label === '六月')
+    if (parent === null || firstJune === undefined) {
+      this.showSearchFocusToast('对照入口只读取六月子星图')
+      return
+    }
+    const child: StarMapSceneNode | null = this.sceneRegistry.findChildEmbed(this.activePath, firstJune.instanceId)
+    const parentBounds: ContentBounds | null = computeContentBounds(parent.rects)
+    const childBounds: ContentBounds | null = child === null ? null : computeContentBounds(child.rects)
+    if (parentBounds === null || childBounds === null || child === null) {
+      this.showSearchFocusToast('等六月预览加载完成后再试')
+      return
+    }
+    const geometry: RetainedScene = this.retainedReadOnlyScene(parent, parentBounds)
+    const portal: RetainedCard | undefined = geometry.cards.find((card: RetainedCard): boolean => card.id === firstJune.instanceId)
+    if (portal === undefined) return
+    this.retainedProbe = { parent: geometry, child: this.retainedReadOnlyScene(child, childBounds), portal: portal }
+  }
+
   @Builder
   StarMapCanvas() {
+    if (this.retainedProbe !== null) {
+      Column() {
+        StarMapRetainedProbe({ data: this.retainedProbe, onClose: (): void => { this.retainedProbe = null } })
+      }
+      .width('100%')
+      .layoutWeight(1)
+    } else {
+      this.StandardStarMapCanvas()
+    }
+  }
+
+  @Builder
+  StandardStarMapCanvas() {
     Stack() {
       if (this.routeArtworkPlaying && this.routeArtworkEntering && this.routeFrame !== undefined) {
         Image(this.routeFrame)
@@ -1809,6 +1857,12 @@ export struct StarMapScreen {
         .backgroundColor($r('sys.color.background_secondary'))
         .width('100%')
         .height('100%')
+      }
+
+      if (this.activePath.length === 0) {
+        Button('绘制对照').height(32).fontSize(12)
+          .position({ x: 120, y: 12 })
+          .onClick(() => this.openRetainedProbe())
       }
 
       // Issue #1036：星图创作记录入口（只读回放 Core 历史帧）。
