@@ -57,7 +57,7 @@
 //     绝不把组件树撑成无限递归。身份始终是完整路径 + 入口实例。
 // 22. 放大必须走**显示变换**，不许撑大布局：节点 / Embed 的 `.width()/.height()`
 //     和 `.fontSize()` 一律保持局部基准尺寸（普通节点用每节点卡片度量（#984），
-//     Embed 用固定直径），缩放只通过 `.scale()`（配合 boxPositionX/Y
+//     Embed 用固定直径），缩放只通过 `.scale()`（配合 boxPosition
 //     的中心补偿）实现。旧写法 `.width(160 * viewportScaleValue())` 在相机放大到几十倍时
 //     会让 RenderService 按巨大的组件缓冲去分配。
 // 23. 活动画布的盒子尺寸是屏幕画布视口；入口内子 Scene 的盒子是 Embed 局部尺寸，
@@ -396,12 +396,8 @@ export struct StarMapScene {
   // ─── @Prop：全局视角相机（#818）───
   // 整棵递归星图只有一台相机，状态由 StarMapScreen 持有。
   // 只有活动根 Scene 接收这些响应式值；子 Scene 随父圆壳平移。
-  /** 全局相机比例 */
-  @Prop @Watch('onTransformChange') cameraScale: number = 1
-  /** 全局相机 X 偏移（根 Scene 局部屏幕坐标） */
-  @Prop @Watch('onTransformChange') cameraOffsetX: number = 0
-  /** 全局相机 Y 偏移（根 Scene 局部屏幕坐标） */
-  @Prop @Watch('onTransformChange') cameraOffsetY: number = 0
+  /** 同一次手势的比例和偏移一起更新，连线只绘制一次完整的相机状态。 */
+  @Prop @Watch('onTransformChange') cameraViewport: Viewport = { zoomScale: 1, offsetX: 0, offsetY: 0 }
   /**
    * 祖先累计显示比例：父 Scene 的 viewportScaleValue()。
    *
@@ -662,17 +658,17 @@ export struct StarMapScene {
    * 几何 / 命中 / 注册表那一侧仍然读累计值 `viewportScaleValue()`。
    */
   private boxScale(): number {
-    return this.isCameraScene() ? this.cameraScale : this.fitScale
+    return this.isCameraScene() ? this.cameraViewport.zoomScale : this.fitScale
   }
 
   /** 本 Scene 盒子坐标系的 X 原点（局部坐标）。 */
   private boxOffsetX(): number {
-    return this.isCameraScene() ? this.cameraOffsetX : this.fitOffsetX
+    return this.isCameraScene() ? this.cameraViewport.offsetX : this.fitOffsetX
   }
 
   /** 本 Scene 盒子坐标系的 Y 原点（局部坐标）。 */
   private boxOffsetY(): number {
-    return this.isCameraScene() ? this.cameraOffsetY : this.fitOffsetY
+    return this.isCameraScene() ? this.cameraViewport.offsetY : this.fitOffsetY
   }
 
   /**
@@ -687,30 +683,11 @@ export struct StarMapScene {
   }
 
   /**
-   * 组件 `.position()` 用的 X：把画布坐标搬进盒子坐标系，并补偿 `.scale()` 的中心缩放。
-   *
-   * ArkUI 的 `.scale()` 是绕组件中心缩放的，而 `.position()` 给的是组件**左上角**，
-   * 所以直接摆 `canvasX * s` 会让组件视觉左上角跑偏 `base * (s - 1) / 2`，
-   * 缩得越大偏得越多。减掉这一项之后，视觉位置恰好等于 `canvasX * s + offset`。
-   *
-   * @param canvasX 本 Scene 画布坐标里的 X（= 布局节点 x）
-   * @param baseWidth 组件的局部布局宽度（常量，不含缩放）
+   * 节点、圆框和连线先共享同一个坐标投影。ArkUI 的 .scale() 绕组件中心，
+   * 传给 .position() 时只补偿中心位移，不能再应用一次相机或局部 fit。
    */
-  private boxPositionX(canvasX: number, baseWidth: number): number {
-    const scale: number = this.boxScale()
-    return finiteSubtract(
-      finiteAdd(finiteMultiply(canvasX, scale), this.boxOffsetX()),
-      finiteMultiply(baseWidth, (scale - 1) / 2)
-    )
-  }
-
-  /** `boxPositionX` 的 Y 版本。@param baseHeight 组件的局部布局高度（常量） */
-  private boxPositionY(canvasY: number, baseHeight: number): number {
-    const scale: number = this.boxScale()
-    return finiteSubtract(
-      finiteAdd(finiteMultiply(canvasY, scale), this.boxOffsetY()),
-      finiteMultiply(baseHeight, (scale - 1) / 2)
-    )
+  private boxPosition(projectedOrigin: number, baseSize: number): number {
+    return finiteSubtract(projectedOrigin, finiteMultiply(baseSize, (this.boxScale() - 1) / 2))
   }
 
   /**
@@ -729,17 +706,17 @@ export struct StarMapScene {
    * 只有 @ComponentV2 才支持 getter（HomeScreen.ets 那种写法），这里是 V1，别改回去。
    */
   private viewportScaleValue(): number {
-    return this.isCameraScene() ? this.cameraScale : finiteMultiply(this.fitScale, this.parentScale())
+    return this.isCameraScene() ? this.cameraViewport.zoomScale : finiteMultiply(this.fitScale, this.parentScale())
   }
 
   /** 本 Scene 的累计视口偏移 X：根用全局相机，子用 `局部 fit 偏移 × 祖先累计`。 */
   private viewportOffsetX(): number {
-    return this.isCameraScene() ? this.cameraOffsetX : finiteMultiply(this.fitOffsetX, this.parentScale())
+    return this.isCameraScene() ? this.cameraViewport.offsetX : finiteMultiply(this.fitOffsetX, this.parentScale())
   }
 
   /** 本 Scene 的累计视口偏移 Y：根用全局相机，子用 `局部 fit 偏移 × 祖先累计`。 */
   private viewportOffsetY(): number {
-    return this.isCameraScene() ? this.cameraOffsetY : finiteMultiply(this.fitOffsetY, this.parentScale())
+    return this.isCameraScene() ? this.cameraViewport.offsetY : finiteMultiply(this.fitOffsetY, this.parentScale())
   }
 
   /** 本 Scene 是不是相机本体（全树只有根 Scene 是）。 */
@@ -905,8 +882,8 @@ export struct StarMapScene {
     this.applyFittedLocalViewport(this.sceneWidth, this.sceneHeight)
     // fitScale 变了，递归命中/坐标换算读的就是这份快照，必须立刻同步
     this.syncSceneHandle()
-    // 局部 fit 变了只需要同步句柄：布局矩形恒定，不需要重建；
-    // 当前挂载的子 Scene 也只读这份真实几何。
+    // fit 可能发生在 Canvas 已经就绪之后，必须让已画出的线和节点一起移动。
+    this.drawEdges()
   }
 
   /**
@@ -995,7 +972,7 @@ export struct StarMapScene {
    */
   private applyCameraPanTo(offsetX: number, offsetY: number): void {
     if (this.isCameraScene()) {
-      this.applyCameraTransform(this.cameraScale, offsetX, offsetY)
+      this.applyCameraTransform(this.cameraViewport.zoomScale, offsetX, offsetY)
       return
     }
     this.onCameraPanTo(offsetX, offsetY)
@@ -1247,9 +1224,9 @@ private refitAfterContentAdded(): void {
     const centerX: number = event.pinchCenterX
     const centerY: number = event.pinchCenterY
     this.pinchWasActive = true
-    this.pinchBaseScale = this.cameraScale > 0 ? this.cameraScale : 1
-    this.pinchBaseOffsetX = this.cameraOffsetX
-    this.pinchBaseOffsetY = this.cameraOffsetY
+    this.pinchBaseScale = this.cameraViewport.zoomScale > 0 ? this.cameraViewport.zoomScale : 1
+    this.pinchBaseOffsetX = this.cameraViewport.offsetX
+    this.pinchBaseOffsetY = this.cameraViewport.offsetY
     // beginPinch 会重建整个 GestureState，原子覆盖掉当时的 pan / 菜单 / 连线 / 移动
     this.gestureTracker.beginPinch(centerX, centerY)
     this.closeSupersededConnectIfNeeded()
@@ -1297,7 +1274,7 @@ private refitAfterContentAdded(): void {
     if (!this.pinchWasActive) {
       return
     }
-    logPinchEnd(this.cameraScale)
+    logPinchEnd(this.cameraViewport.zoomScale)
     this.pinchWasActive = false
     this.gestureTracker.endPinch()
     // 捏合收尾：投影比例稳下来了，再判一次视觉焦点（#820）。
@@ -1531,7 +1508,7 @@ private refitAfterContentAdded(): void {
    * 节点在**本 Scene 盒子坐标系**里的 x（含 fit / camera 变换）。
    *
    * #821：返回盒子坐标而不是累计屏幕坐标。组件用 `.width(常量).scale(boxScale)`
-   * 渲染，`.position()` 要的就是盒子坐标（见 boxPositionX）。
+   * 渲染，`.position()` 要的就是盒子坐标（见 boxPosition）。
    * 要累计屏幕坐标时乘一次 `parentScale()`，等价于 `viewportScaleValue()`。
    */
   private getNodeBoxX(nodeId: string): number {
@@ -2756,10 +2733,10 @@ private refitAfterContentAdded(): void {
         DesignTokens.shadowStrong.offsetY : DesignTokens.shadowLight.offsetY
     })
     // #821：尺寸是局部基准（每节点实测宽高），缩放只走 .scale()；
-    // .position() 用盒子坐标 + 该节点自己的中心补偿，见 boxPositionX/Y。
+    // .position() 用盒子坐标 + 该节点自己的中心补偿，见 boxPosition。
     .position({
-      x: this.boxPositionX(this.getNodeBoxX(node.id), this.nodeCardWidth(node)),
-      y: this.boxPositionY(this.getNodeBoxY(node.id), this.nodeCardHeight(node))
+      x: this.boxPosition(this.getNodeBoxX(node.id), this.nodeCardWidth(node)),
+      y: this.boxPosition(this.getNodeBoxY(node.id), this.nodeCardHeight(node))
     })
     .scale(
       this.gestureTracker.isDraggingNode() && this.gestureTracker.getState().activeItemId === node.id
@@ -3100,11 +3077,11 @@ private refitAfterContentAdded(): void {
         : this.themeConfig.colors.outlineVariant
     })
     // 显示变换：.scale() 以组件中心缩放，.position() 补上中心偏移，
-    // 于是视觉左上角正好等于 canvas * boxScale + boxOffset（见 boxPositionX）。
+    // 于是视觉左上角正好等于 canvas * boxScale + boxOffset（见 boxPosition）。
     .scale({ x: this.boxScale(), y: this.boxScale() })
     .position({
-      x: this.boxPositionX(this.getEmbedBoxX(embed.instanceId), DEFAULT_EMBED_DIAMETER),
-      y: this.boxPositionY(this.getEmbedBoxY(embed.instanceId), DEFAULT_EMBED_DIAMETER)
+      x: this.boxPosition(this.getEmbedBoxX(embed.instanceId), DEFAULT_EMBED_DIAMETER),
+      y: this.boxPosition(this.getEmbedBoxY(embed.instanceId), DEFAULT_EMBED_DIAMETER)
     })
     // 内部必须真正被裁到圆内，否则溢出圆外看起来还是方形
     .clip(true)

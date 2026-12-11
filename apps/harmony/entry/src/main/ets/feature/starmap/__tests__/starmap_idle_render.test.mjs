@@ -71,3 +71,28 @@ test('edge hit testing skips the arrowhead in an embedded preview', () => {
   assert.equal(call(true, 6), true)
   assert.match(source, /current\.edges, canvasPoint\.x, canvasPoint\.y, edgeTolerance, current\.scale, embedPath\.length === 0/)
 })
+
+test('node and embed visuals meet the canvas edge endpoint after pan and zoom', () => {
+  const source = component('StarMapScene')
+  const math = [(a, b) => a + b, (a, b) => a - b, (a, b) => a * b]
+  function method(name, ...args) {
+    const match = source.match(new RegExp(`  private ${name}\\([^\\n]*\\) *: [^\\n]* \\{([\\s\\S]*?)\\n  \\}`))
+    assert.ok(match, name)
+    return new Function('finiteAdd', 'finiteSubtract', 'finiteMultiply', ...args, match[1]).bind(scene, ...math)
+  }
+  const scene = { getPlatformLayoutNode: () => ({ x: 887, y: -143 }) }
+  const edgePointInBox = method('edgePointInBox', 'point')
+  const boxPosition = method('boxPosition', 'projectedOrigin', 'baseSize')
+  for (const [scale, ox, oy] of [[0.23, -149, 354], [2.1, 97, -605], [0.07, 22, 104]]) {
+    Object.assign(scene, { boxScale: () => scale, boxOffsetX: () => ox, boxOffsetY: () => oy })
+    const edge = edgePointInBox({ x: 887, y: -143 })
+    for (const kind of ['Node', 'Embed']) {
+      for (const [axis, size] of [['X', 200], ['Y', 120]]) {
+        assert.match(source, new RegExp(`this\\.boxPosition\\(this\\.get${kind}Box${axis}\\(`))
+        const boxOrigin = method(`get${kind}Box${axis}`, kind === 'Node' ? 'nodeId' : 'embedId')('item')
+        const visualOrigin = boxPosition(boxOrigin, size) + size * (scale - 1) / 2
+        assert.ok(Math.abs(visualOrigin - edge[axis.toLowerCase()]) < 1e-9)
+      }
+    }
+  }
+})

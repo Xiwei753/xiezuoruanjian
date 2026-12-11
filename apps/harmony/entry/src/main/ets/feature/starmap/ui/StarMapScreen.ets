@@ -1314,9 +1314,9 @@ export struct StarMapScreen {
         graph: $graph,
         embedTargetTitles: this.embedTargetTitles,
         // 全局相机：根 Scene 是相机本体（#818）
-        cameraScale: this.cameraScale,
-        cameraOffsetX: this.cameraOffsetX,
-        cameraOffsetY: this.cameraOffsetY,
+        cameraViewport: {
+          zoomScale: this.cameraScale, offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY
+        },
         readRootCameraOffset: (): StarMapPoint => ({
           x: this.cameraOffsetX, y: this.cameraOffsetY
         }),
