@@ -2959,7 +2959,7 @@ private refitAfterContentAdded(): void {
     .gesture(this.embedGestureGroup(embed))
     // 动态事件分流（坐标是相对本组件的局部坐标，圆心即 直径/2）：
     // - 圆外：不属于 Embed，热区已排除，这里再兜一层，事件落回父星图
-    // - title / 圆环：Block，由本层外壳手势选中入口；双击标题/圆环作为单击进入的备用入口
+    // - title / 圆环：Default，保留外壳的长按与根画布的点按
     // - 内部内容：None，把事件交给圆内真实子 Scene，子节点/连线照常直接命中。
     .onTouchIntercept((event: TouchEvent): HitTestMode => {
       const touch = event.changedTouches[0]
@@ -2987,7 +2987,8 @@ private refitAfterContentAdded(): void {
       const metrics: EmbedHitMetrics = this.embedLocalHitMetrics(radius)
       const inTitle: boolean = localY <= metrics.titleHitHeight
       const inBorder: boolean = dist >= radius - metrics.borderHitWidth
-      return (inTitle || inBorder) ? HitTestMode.Block : HitTestMode.None
+      // Block 会连祖先一起截断，统一点按在根画布上就无法命中标题或圆边。
+      return (inTitle || inBorder) ? HitTestMode.Default : HitTestMode.None
     })
     // 父子触摸竞争（#818 复审）：
     // 上面 onTouchIntercept 只决定"要不要让 child 参与"，它管不了"深层 child 被 touch-test

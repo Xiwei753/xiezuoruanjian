@@ -3141,9 +3141,9 @@ console.log('35. 输入节点 id 与 onChildTouchTest：命中的子图继续参
     'onTouchIntercept 不再把标题热区乘 viewportScaleValue（那一层坐标已经是屏幕 vp）')
   assert(!/EMBED_BORDER_HIT_WIDTH\s*\*\s*this\.viewportScaleValue\(\)/.test(interceptBody),
     'onTouchIntercept 不再把边框热区乘 viewportScaleValue')
-  // #1009 复审：title / 圆环由外壳 Block，圆内内容区 None 交给真实子 Scene。
-  assert(interceptBody.includes('return (inTitle || inBorder) ? HitTestMode.Block : HitTestMode.None'),
-    'title / 圆环 Block、入口内部 None，真实子 Scene 能直接命中和选中节点')
+  // 标题和圆环仍可长按，也要允许根画布统一识别点击。
+  assert(interceptBody.includes('return (inTitle || inBorder) ? HitTestMode.Default : HitTestMode.None'),
+    'title / 圆环 Default 不阻断根点按，入口内部仍可下探')
   assert(sceneSource.includes('this.embedLocalHitMetrics(radius)'),
     '标题 / 圆环命中与递归命中复用同一份 24/12vp 口径')
   assert(!/embedHitMetricsForScene\(\s*1\s*,/.test(sceneSource),
