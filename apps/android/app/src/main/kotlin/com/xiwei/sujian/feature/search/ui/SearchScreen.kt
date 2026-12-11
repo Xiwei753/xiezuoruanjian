@@ -73,6 +73,7 @@ fun SearchScreen(
                     repository = deps.searchRepository,
                     scope = scope,
                     searchContext = searchContext,
+                    context = context.applicationContext,
                 ),
         )
     val state by controller.state.collectAsStateWithLifecycle()

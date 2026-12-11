@@ -1,10 +1,10 @@
 package com.xiwei.sujian.feature.stats.data
 import com.xiwei.sujian.core.interop.common.BridgeResult
 import com.xiwei.sujian.feature.stats.data.interop.StatsBridge
-import com.xiwei.sujian.feature.stats.data.model.ProjectWritingStatsSummary
 import com.xiwei.sujian.feature.stats.data.model.ContributionActorStats
 import com.xiwei.sujian.feature.stats.data.model.ContributionCounts
 import com.xiwei.sujian.feature.stats.data.model.ContributionStats
+import com.xiwei.sujian.feature.stats.data.model.ProjectWritingStatsSummary
 import com.xiwei.sujian.feature.stats.data.model.WritingStatsSummary
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -230,20 +230,21 @@ class WritingStatsRepository(
     private fun parseContributionStats(json: String): ContributionStats {
         val root = JSONObject(json)
         val actorsJson = root.optJSONArray("actors")
-        val actors = buildList {
-            if (actorsJson != null) {
-                for (index in 0 until actorsJson.length()) {
-                    val item = actorsJson.getJSONObject(index)
-                    add(
-                        ContributionActorStats(
-                            actor = item.optString("actor"),
-                            counts = parseContributionCounts(item.optJSONObject("counts")),
-                            retainedChars = item.optLong("retainedChars"),
-                        ),
-                    )
+        val actors =
+            buildList {
+                if (actorsJson != null) {
+                    for (index in 0 until actorsJson.length()) {
+                        val item = actorsJson.getJSONObject(index)
+                        add(
+                            ContributionActorStats(
+                                actor = item.optString("actor"),
+                                counts = parseContributionCounts(item.optJSONObject("counts")),
+                                retainedChars = item.optLong("retainedChars"),
+                            ),
+                        )
+                    }
                 }
             }
-        }
         return ContributionStats(
             total = parseContributionCounts(root.optJSONObject("total")),
             actors = actors,
@@ -283,12 +284,12 @@ class WritingStatsRepository(
             val ids = ArrayList<String>()
             var highest = 0L
             for (ref in recentProofRefs) {
-                if (ref.projectId == projectId && ref.volumeId == volumeId &&
-                    ref.chapterId == chapterId && ref.newRevision <= snapshotRevision
-                ) {
-                    ids.add(ref.eventId)
-                    highest = maxOf(highest, ref.newRevision)
+                if (ref.projectId != projectId || ref.volumeId != volumeId || ref.chapterId != chapterId) {
+                    continue
                 }
+                if (ref.newRevision > snapshotRevision) continue
+                ids.add(ref.eventId)
+                highest = maxOf(highest, ref.newRevision)
             }
             return ProofBatchSnapshot(highest, ids)
         }
@@ -363,6 +364,31 @@ class WritingStatsRepository(
                 ),
             )
         }
+    }
+
+    fun recordStarMapWritingSegment(
+        starmapId: String,
+        projectId: String?,
+        sessionId: String,
+        startAtMs: Long,
+        endAtMs: Long,
+        pauseReason: String,
+        eventId: String,
+    ) {
+        recordWritingActivitySegment(
+            WritingActivitySegmentInputDto(
+                platform = "android",
+                projectId = projectId.orEmpty(),
+                volumeId = "",
+                chapterId = "",
+                starmapId = starmapId,
+                sessionId = sessionId,
+                startAtMs = startAtMs,
+                endAtMs = endAtMs,
+                pauseReason = pauseReason,
+                eventId = eventId,
+            ),
+        )
     }
 
     /** Issue #981：计时片段也走同一 actor，保证与编辑事件同序，查询 barrier 覆盖它。 */

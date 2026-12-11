@@ -2,6 +2,7 @@ package com.xiwei.sujian.core.interop.project
 import com.xiwei.sujian.core.interop.app.WriterAppServiceHolder
 import com.xiwei.sujian.core.interop.common.BridgeResult
 import com.xiwei.sujian.core.interop.diagnostics.DiagnosticsInterop
+import com.xiwei.sujian.feature.editor.session.ChapterProofBatch
 import com.xiwei.sujian.feature.project.data.model.ChapterMeta
 import com.xiwei.sujian.feature.project.data.model.ChapterOpenResult
 import com.xiwei.sujian.feature.project.data.model.ChapterSaveReceipt
@@ -129,8 +130,7 @@ class ChapterBridge internal constructor(
         chapterId: String,
         content: String,
         expectedVersion: com.xiwei.sujian.feature.project.data.model.ChapterVersion?,
-        proofSnapshotRevision: Long,
-        proofEventIds: List<String>,
+        proofBatch: ChapterProofBatch,
     ): BridgeResult<ChapterSaveReceipt> =
         holder.wrapResult {
             holder.service.saveChapterContentVersionedWithBatch(
@@ -146,8 +146,8 @@ class ChapterBridge internal constructor(
                     )
                 },
                 null,
-                proofSnapshotRevision.toULong(),
-                proofEventIds,
+                proofBatch.snapshotRevision.toULong(),
+                proofBatch.eventIds,
                 false,
             ).toModel()
         }.also { result ->

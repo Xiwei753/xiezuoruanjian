@@ -1,5 +1,6 @@
 package com.xiwei.sujian.feature.search.data
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -39,6 +40,7 @@ class SearchController(
     private val repository: SearchRepository,
     private val scope: String,
     private val searchContext: SearchContext,
+    private val context: Context,
     private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SearchUiState())
@@ -134,7 +136,7 @@ class SearchController(
                 }
             val pageWithLocalSettings =
                 if (!append && AndroidSettingsSearchCatalog.acceptsScope(scope)) {
-                    page.copy(items = AndroidSettingsSearchCatalog.hits(query) + page.items)
+                    page.copy(items = AndroidSettingsSearchCatalog.hits(context, query) + page.items)
                 } else {
                     page
                 }
@@ -199,10 +201,11 @@ class SearchController(
         private val repository: SearchRepository,
         private val scope: String,
         private val searchContext: SearchContext,
+        private val context: Context,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            SearchController(repository, scope, searchContext) as T
+            SearchController(repository, scope, searchContext, context) as T
     }
 
     private companion object {

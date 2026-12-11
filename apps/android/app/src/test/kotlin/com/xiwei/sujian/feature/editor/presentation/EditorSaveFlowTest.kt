@@ -62,6 +62,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@Suppress("StringLiteralDuplication")
 class EditorSaveFlowTest {
     private companion object {
         const val TARGET_ID = "chapter-body:p:v:a"

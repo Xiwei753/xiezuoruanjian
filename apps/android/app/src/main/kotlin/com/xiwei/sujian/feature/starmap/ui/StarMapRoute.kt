@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -42,9 +45,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -57,6 +57,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,11 +65,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xiwei.sujian.R
 import com.xiwei.sujian.app.di.LocalSujianAppDependencies
 import com.xiwei.sujian.core.designsystem.component.SujianListItem
+import com.xiwei.sujian.core.designsystem.theme.LocalSujianDimensions
 import com.xiwei.sujian.core.interop.common.BridgeResult
 import com.xiwei.sujian.feature.editor.presentation.AnnotationCoordinator
 import com.xiwei.sujian.feature.editor.presentation.AnnotationObjectKind
 import com.xiwei.sujian.feature.editor.presentation.AnnotationObjectRef
 import com.xiwei.sujian.feature.editor.ui.AnnotationSheet
+import com.xiwei.sujian.feature.editor.ui.AnnotationSheetActions
 import com.xiwei.sujian.feature.starmap.data.StarMapRepository
 import com.xiwei.sujian.feature.starmap.data.model.StarMapData
 import com.xiwei.sujian.feature.starmap.data.model.StarMapGraphEdge
@@ -82,6 +85,7 @@ import com.xiwei.sujian.feature.starmap.data.model.StarMapTargetPathData
 import com.xiwei.sujian.feature.starmap.data.model.ownerCenter
 import com.xiwei.sujian.feature.starmap.data.model.positionForPath
 import com.xiwei.sujian.feature.starmap.data.model.resolveSelectionTarget
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -196,7 +200,7 @@ private fun StarMapRootScreen(
                             onClick = { onOpenStarmap(map.starmapId, map.projectId) },
                             trailingContent = {
                                 TextButton(onClick = { proofStarMapId = map.starmapId }) {
-                                    Text("创作记录")
+                                    Text(stringResource(R.string.starmap_creation_record))
                                 }
                             },
                         )
@@ -210,6 +214,15 @@ private fun StarMapRootScreen(
         StarMapProofReplayDialog(starMapId = id, onDismiss = { proofStarMapId = null })
     }
 }
+
+/** 详情页的宿主依赖与对外回调；聚合后画布、素材库不再重复传同样几组参数。 */
+private data class StarMapDetailHost(
+    val starmapId: String,
+    val projectId: String?,
+    val repository: StarMapRepository,
+    val onOpenStarmap: (starmapId: String, projectId: String?) -> Unit,
+    val onOpenReference: (starmapId: String, instanceId: String, kind: String, assetId: String) -> Unit,
+)
 
 /** 星图详情 — 加载 phased snapshot 后由 Canvas 绘制。 */
 @Composable
@@ -243,83 +256,111 @@ private fun StarMapDetailScreen(
                 modifier = modifier.fillMaxSize(),
             )
         is StarMapDetailState.Ready ->
-            run {
-                val writingSession = rememberStarMapWritingSession(starmapId, projectId)
-                val libraryScope = rememberCoroutineScope()
-                var librarySheetOpen by remember { mutableStateOf(false) }
-                val isWideLayout = LocalConfiguration.current.screenWidthDp >= 840
-                val insertLibraryTarget: (StarMapLibraryTarget) -> Unit = { target ->
-                    libraryScope.launch {
-                        val inserted = withContext(Dispatchers.IO) {
-                            if (target.isStarmap) {
-                                repository.addStarmapReference(starmapId, target.assetId, 0f, 0f)
-                            } else {
-                                repository.addStarmapNodeReference(starmapId, target.assetId, 0f, 0f)
-                            }
-                        }
-                        if (inserted is BridgeResult.Success) {
-                            librarySheetOpen = false
-                            reloadToken++
-                        }
-                    }
-                }
-                val openLibraryTarget: (StarMapLibraryTarget) -> Unit = { target ->
-                    if (target.isStarmap) {
-                        librarySheetOpen = false
-                        onOpenStarmap(target.assetId, target.projectId ?: projectId)
-                    }
-                }
-                Row(modifier = modifier.fillMaxSize()) {
-                    if (isWideLayout) {
-                        StarMapLibraryPane(
-                            repository = repository,
-                            projectId = projectId,
-                            onOpen = openLibraryTarget,
-                            onInsert = insertLibraryTarget,
-                            onOpenReference = onOpenReference,
-                        )
-                    }
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        StarMapCanvas(
-                            starmapId = starmapId,
-                            projectId = projectId,
-                            repository = repository,
-                            data = current.data,
-                            target = target,
-                            onNodeUpdated = { updated ->
-                                // 只有真实写操作成功后才开启/延续星图计时；选择、平移、
-                                // 捏合和误触都不会从画布手势层直接开始计时。
-                                writingSession.start()
-                                // Issue #984：保存后立即用 Core 返回的节点刷新当前画布。
-                                state = StarMapDetailState.Ready(current.data.withUpdatedNode(updated))
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        if (!isWideLayout) {
-                            TextButton(
-                                onClick = { librarySheetOpen = true },
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(16.dp),
-                            ) {
-                                Text("素材库")
-                            }
-                        }
-                    }
-                }
-                if (librarySheetOpen) {
-                    StarMapLibrarySheet(
-                        repository = repository,
-                        projectId = projectId,
-                        onDismiss = { librarySheetOpen = false },
-                        onOpen = openLibraryTarget,
-                        onInsert = insertLibraryTarget,
-                        onOpenReference = onOpenReference,
-                    )
-                }
-            }
+            StarMapDetailContent(
+                host = StarMapDetailHost(starmapId, projectId, repository, onOpenStarmap, onOpenReference),
+                data = current.data,
+                target = target,
+                onReload = { reloadToken++ },
+                onNodeUpdated = { updated ->
+                    state = StarMapDetailState.Ready(current.data.withUpdatedNode(updated))
+                },
+                modifier = modifier,
+            )
     }
 }
+
+/** 加载成功后的详情内容：宽屏固定素材栏，窄屏抽屉，两条路径共用同一份 Core 数据。 */
+@Composable
+private fun StarMapDetailContent(
+    host: StarMapDetailHost,
+    data: StarMapData,
+    target: StarMapSelectionTarget?,
+    onReload: () -> Unit,
+    onNodeUpdated: (StarMapGraphNode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val writingSession = rememberStarMapWritingSession(host.starmapId, host.projectId)
+    val libraryScope = rememberCoroutineScope()
+    var librarySheetOpen by remember { mutableStateOf(false) }
+    val isWideLayout = LocalConfiguration.current.screenWidthDp >= 840
+    val libraryActions =
+        StarMapLibraryActions(
+            onOpen = { libraryTarget ->
+                if (libraryTarget.isStarmap) {
+                    librarySheetOpen = false
+                    host.onOpenStarmap(libraryTarget.assetId, libraryTarget.projectId ?: host.projectId)
+                }
+            },
+            onInsert = { libraryTarget ->
+                libraryScope.launch {
+                    val inserted = insertLibraryTarget(host.repository, host.starmapId, libraryTarget)
+                    if (inserted is BridgeResult.Success) {
+                        librarySheetOpen = false
+                        onReload()
+                    }
+                }
+            },
+            onOpenReference = host.onOpenReference,
+        )
+
+    Row(modifier = modifier.fillMaxSize()) {
+        if (isWideLayout) {
+            StarMapLibraryPane(
+                repository = host.repository,
+                projectId = host.projectId,
+                actions = libraryActions,
+            )
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            StarMapCanvas(
+                host = host,
+                data = data,
+                target = target,
+                onNodeUpdated = { updated ->
+                    // 只有真实写操作成功后才开启/延续星图计时；选择、平移、
+                    // 捏合和误触都不会从画布手势层直接开始计时。
+                    writingSession.start()
+                    // Issue #984：保存后立即用 Core 返回的节点刷新当前画布。
+                    onNodeUpdated(updated)
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (!isWideLayout) {
+                TextButton(
+                    onClick = { librarySheetOpen = true },
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(16.dp),
+                ) {
+                    Text(stringResource(R.string.starmap_library_title))
+                }
+            }
+        }
+    }
+    if (librarySheetOpen) {
+        StarMapLibrarySheet(
+            repository = host.repository,
+            projectId = host.projectId,
+            onDismiss = { librarySheetOpen = false },
+            actions = libraryActions,
+        )
+    }
+}
+
+/** 把素材库条目插入当前星图；写操作统一走 IO 调度，返回值用于判断是否刷新。 */
+private suspend fun insertLibraryTarget(
+    repository: StarMapRepository,
+    starmapId: String,
+    target: StarMapLibraryTarget,
+): BridgeResult<*> =
+    withContext(Dispatchers.IO) {
+        if (target.isStarmap) {
+            repository.addStarmapReference(starmapId, target.assetId, 0f, 0f)
+        } else {
+            repository.addStarmapNodeReference(starmapId, target.assetId, 0f, 0f)
+        }
+    }
 
 private sealed interface StarMapListState {
     data object Loading : StarMapListState
@@ -397,13 +438,12 @@ private data class StarMapCamera(
 
 // Issue #984：普通节点是文字卡片。卡片尺寸按内容测量，position 始终是左上角。
 private val StarMapCardWidth = 200.dp
-private val StarMapCardMinHeight = 56.dp
 private val StarMapCardPadding = 12.dp
 private val StarMapCardTitleBodyGap = 6.dp
 private val StarMapCardCorner = 10.dp
-private const val StarMapCardTitleMaxLines = 2
-private const val StarMapCardBodyMaxLines = 5
-private const val StarMapCardBodyPreviewMinScale = 0.55f
+private const val STAR_MAP_CARD_TITLE_MAX_LINES = 2
+private const val STAR_MAP_CARD_BODY_MAX_LINES = 5
+private const val STAR_MAP_CARD_BODY_PREVIEW_MIN_SCALE = 0.55f
 
 private data class StarMapNodeCard(
     val node: StarMapGraphNode,
@@ -418,13 +458,14 @@ private fun buildNodeCards(
     nodes: List<StarMapGraphNode>,
     textMeasurer: TextMeasurer,
     density: Density,
+    minHeight: Dp,
     titleStyle: TextStyle,
     bodyStyle: TextStyle,
 ): List<StarMapNodeCard> {
     val width = with(density) { StarMapCardWidth.toPx() }
     val padding = with(density) { StarMapCardPadding.toPx() }
     val gap = with(density) { StarMapCardTitleBodyGap.toPx() }
-    val minHeight = with(density) { StarMapCardMinHeight.toPx() }
+    val minHeightPx = with(density) { minHeight.toPx() }
     val maxTextWidth = (width - padding * 2f).roundToInt().coerceAtLeast(1)
     val constraints = Constraints(maxWidth = maxTextWidth)
 
@@ -434,7 +475,7 @@ private fun buildNodeCards(
                 text = node.title,
                 style = titleStyle,
                 overflow = TextOverflow.Ellipsis,
-                maxLines = StarMapCardTitleMaxLines,
+                maxLines = STAR_MAP_CARD_TITLE_MAX_LINES,
                 constraints = constraints,
             )
         // 正文只来自 empty / inline 内容；按原文本测量，保留 \n 与连续空行。
@@ -442,21 +483,23 @@ private fun buildNodeCards(
             node.contentBody
                 ?.takeIf {
                     it.isNotEmpty() &&
-                        (node.contentKind == null ||
-                            node.contentKind == StarMapNodeContentData.TYPE_EMPTY ||
-                            node.contentKind == StarMapNodeContentData.TYPE_INLINE)
+                        (
+                            node.contentKind == null ||
+                                node.contentKind == StarMapNodeContentData.TYPE_EMPTY ||
+                                node.contentKind == StarMapNodeContentData.TYPE_INLINE
+                        )
                 }
                 ?.let { bodyText ->
                     textMeasurer.measure(
                         text = bodyText,
                         style = bodyStyle,
                         overflow = TextOverflow.Ellipsis,
-                        maxLines = StarMapCardBodyMaxLines,
+                        maxLines = STAR_MAP_CARD_BODY_MAX_LINES,
                         constraints = constraints,
                     )
                 }
         val contentHeight = title.size.height + (body?.let { gap + it.size.height } ?: 0f)
-        val height = max(minHeight, contentHeight + padding * 2f)
+        val height = max(minHeightPx, contentHeight + padding * 2f)
         val contentTop = node.position.y + padding
         StarMapNodeCard(
             node = node,
@@ -478,9 +521,7 @@ private fun buildNodeCards(
 @Suppress("LongMethod", "CyclomaticComplexMethod", "CognitiveComplexMethod")
 @Composable
 private fun StarMapCanvas(
-    starmapId: String,
-    projectId: String?,
-    repository: StarMapRepository,
+    host: StarMapDetailHost,
     data: StarMapData,
     target: StarMapSelectionTarget?,
     onNodeUpdated: (StarMapGraphNode) -> Unit,
@@ -507,6 +548,7 @@ private fun StarMapCanvas(
 
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val dimensions = LocalSujianDimensions.current
     val nodeRadius = with(density) { 20.dp.toPx() }
     val nodeLabelStyle =
         TextStyle(
@@ -533,11 +575,12 @@ private fun StarMapCanvas(
             fontSize = 10.sp,
         )
     val nodeCards =
-        remember(data.graph.nodes, textMeasurer, density, nodeTitleStyle, nodeBodyStyle) {
+        remember(data.graph.nodes, textMeasurer, density, dimensions.space56, nodeTitleStyle, nodeBodyStyle) {
             buildNodeCards(
                 nodes = data.graph.nodes,
                 textMeasurer = textMeasurer,
                 density = density,
+                minHeight = dimensions.space56,
                 titleStyle = nodeTitleStyle,
                 bodyStyle = nodeBodyStyle,
             )
@@ -725,7 +768,7 @@ private fun StarMapCanvas(
                         textLayoutResult = card.title,
                         topLeft = card.titleTopLeft,
                     )
-                    if (camera.scale >= StarMapCardBodyPreviewMinScale) {
+                    if (camera.scale >= STAR_MAP_CARD_BODY_PREVIEW_MIN_SCALE) {
                         card.body?.let { body ->
                             drawText(
                                 textLayoutResult = body,
@@ -774,8 +817,8 @@ private fun StarMapCanvas(
 
         editingNode?.let { node ->
             StarMapNodeEditorDialog(
-                starmapId = starmapId,
-                repository = repository,
+                starmapId = host.starmapId,
+                repository = host.repository,
                 node = node,
                 onDismiss = { editingNode = null },
                 onSaved = { updated ->
@@ -785,7 +828,7 @@ private fun StarMapCanvas(
             )
         }
         val selectedAnnotationNode = annotationNode
-        val annotationProjectId = projectId
+        val annotationProjectId = host.projectId
         if (selectedAnnotationNode != null && annotationProjectId != null) {
             LaunchedEffect(selectedAnnotationNode.id, annotationProjectId) {
                 annotationCoordinator.openObject(
@@ -794,13 +837,13 @@ private fun StarMapCanvas(
                             kind = AnnotationObjectKind.NodeInstance,
                             projectId = annotationProjectId,
                             objectId = selectedAnnotationNode.id,
-                            starmapId = starmapId,
+                            starmapId = host.starmapId,
                         ),
                     label = selectedAnnotationNode.title,
                 )
             }
         }
-        annotationNode?.takeIf { projectId == null }?.let { node ->
+        annotationNode?.takeIf { host.projectId == null }?.let { node ->
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -812,53 +855,65 @@ private fun StarMapCanvas(
         if (annotationState.isSheetOpen) {
             AnnotationSheet(
                 state = annotationState,
-                onDismiss = { annotationCoordinator.dismissSheet(); annotationNode = null },
-                onTagToggled = annotationCoordinator::toggleTag,
-                onCreateTag = annotationCoordinator::createTag,
-                onRegisterName = annotationCoordinator::registerName,
-                onNameChanged = annotationCoordinator::onNameDraftChanged,
-                onSearchChanged = annotationCoordinator::onLinkSearchChanged,
-                onObjectLink = annotationCoordinator::addObjectLink,
-                onDeleteLink = annotationCoordinator::deleteLink,
+                actions =
+                    AnnotationSheetActions(
+                        onDismiss = {
+                            annotationCoordinator.dismissSheet()
+                            annotationNode = null
+                        },
+                        onTagToggled = annotationCoordinator::toggleTag,
+                        onCreateTag = annotationCoordinator::createTag,
+                        onRegisterName = annotationCoordinator::registerName,
+                        onNameChanged = annotationCoordinator::onNameDraftChanged,
+                        onSearchChanged = annotationCoordinator::onLinkSearchChanged,
+                        onObjectLink = annotationCoordinator::addObjectLink,
+                        onDeleteLink = annotationCoordinator::deleteLink,
+                    ),
             )
         }
     }
 }
 
-@Suppress("LongMethod")
-@Composable
-private fun StarMapNodeEditorDialog(
-    starmapId: String,
-    repository: StarMapRepository,
-    node: StarMapGraphNode,
-    onDismiss: () -> Unit,
-    onSaved: (StarMapGraphNode) -> Unit,
+/**
+ * 节点编辑对话框的可变状态与保存流程。
+ *
+ * 从 Composable 局部函数提出来，输入校验、脏检查与错误映射各自成组，
+ * 界面函数只负责读状态和转发点击；字段仍跟随 node 变化重置。
+ */
+private class StarMapNodeEditorState(
+    private val starmapId: String,
+    private val repository: StarMapRepository,
+    private val node: StarMapGraphNode,
+    private val scope: CoroutineScope,
 ) {
-    val scope = rememberCoroutineScope()
-    var title by remember(node.id, node.title) { mutableStateOf(node.title) }
-    var body by remember(node.id, node.contentBody) { mutableStateOf(node.contentBody.orEmpty()) }
-    var saving by remember(node.id) { mutableStateOf(false) }
-    var errorDetail by remember(node.id) { mutableStateOf<String?>(null) }
-    val trimmedTitle = title.trim()
+    var title by mutableStateOf(node.title)
+    var body by mutableStateOf(node.contentBody.orEmpty())
+    var saving by mutableStateOf(false)
+    var errorDetail by mutableStateOf<String?>(null)
+
     // 引用类型只允许改名称；保存时不传 content，Core 会保留原引用。
-    val editableBody =
+    val editableBody: Boolean =
         node.contentKind == null ||
             node.contentKind == StarMapNodeContentData.TYPE_EMPTY ||
             node.contentKind == StarMapNodeContentData.TYPE_INLINE
-    val originalBody = node.contentBody.orEmpty()
+    val trimmedTitle: String get() = title.trim()
+    val canSave: Boolean get() = trimmedTitle.isNotEmpty() && !saving
 
-    fun save() {
-        if (saving || trimmedTitle.isEmpty()) return
-        val titleChanged = trimmedTitle != node.title
+    fun save(
+        onDismiss: () -> Unit,
+        onSaved: (StarMapGraphNode) -> Unit,
+    ) {
+        if (saving) return
+        val trimmed = trimmedTitle
+        if (trimmed.isEmpty()) return
+        val titleChanged = trimmed != node.title
         // 名称与正文分别更新：只有正文确实变化才发送 content。
         // 原样比较（含换行），不做 trim；empty 节点新增正文时才转 inline。
-        val bodyChanged = editableBody && body != originalBody
+        val bodyChanged = editableBody && body != node.contentBody.orEmpty()
         if (!titleChanged && !bodyChanged) {
             onDismiss()
             return
         }
-        saving = true
-        errorDetail = null
         val content =
             if (bodyChanged) {
                 StarMapNodeContentData(
@@ -870,82 +925,60 @@ private fun StarMapNodeEditorDialog(
             } else {
                 null
             }
+        saving = true
+        errorDetail = null
         scope.launch {
             val result =
                 withContext(Dispatchers.IO) {
                     repository.updateStarmapNode(
                         starmapId = starmapId,
                         nodeId = node.id,
-                        title = if (titleChanged) trimmedTitle else null,
+                        title = if (titleChanged) trimmed else null,
                         content = content,
                     )
                 }
-            when (result) {
-                is BridgeResult.Success -> {
-                    saving = false
-                    onSaved(result.data)
-                }
-                is BridgeResult.Error -> {
-                    saving = false
-                    errorDetail = result.envelope.rawError ?: result.message
-                }
-                is BridgeResult.NotLoaded -> {
-                    saving = false
-                    errorDetail = result.envelope.rawError ?: result.envelope.errorCode
-                }
-            }
+            saving = false
+            applySaveResult(result, onSaved)
         }
     }
 
+    private fun applySaveResult(
+        result: BridgeResult<StarMapGraphNode>,
+        onSaved: (StarMapGraphNode) -> Unit,
+    ) {
+        when (result) {
+            is BridgeResult.Success -> onSaved(result.data)
+            is BridgeResult.Error -> errorDetail = result.envelope.rawError ?: result.message
+            is BridgeResult.NotLoaded -> errorDetail = result.envelope.rawError ?: result.envelope.errorCode
+        }
+    }
+}
+
+@Composable
+private fun StarMapNodeEditorDialog(
+    starmapId: String,
+    repository: StarMapRepository,
+    node: StarMapGraphNode,
+    onDismiss: () -> Unit,
+    onSaved: (StarMapGraphNode) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val state =
+        remember(node.id, node.title, node.contentBody, node.contentKind) {
+            StarMapNodeEditorState(starmapId, repository, node, scope)
+        }
+
     AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = { if (!state.saving) onDismiss() },
         title = { Text(stringResource(R.string.starmap_node_edit_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.starmap_node_name_label)) },
-                    singleLine = true,
-                    isError = trimmedTitle.isEmpty(),
-                    supportingText =
-                        if (trimmedTitle.isEmpty()) {
-                            { Text(stringResource(R.string.starmap_node_title_required)) }
-                        } else {
-                            null
-                        },
-                )
-                if (editableBody) {
-                    OutlinedTextField(
-                        value = body,
-                        onValueChange = { body = it },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 120.dp),
-                        label = { Text(stringResource(R.string.starmap_node_body_label)) },
-                        singleLine = false,
-                        minLines = 4,
-                        maxLines = 8,
-                    )
-                }
-                errorDetail?.let { detail ->
-                    Text(
-                        text = stringResource(R.string.error_save_failed, detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
+        text = { StarMapNodeEditorFields(state) },
         confirmButton = {
             TextButton(
-                onClick = ::save,
-                enabled = trimmedTitle.isNotEmpty() && !saving,
+                onClick = { state.save(onDismiss, onSaved) },
+                enabled = state.canSave,
             ) {
                 Text(
-                    if (saving) {
+                    if (state.saving) {
                         stringResource(R.string.status_saving)
                     } else {
                         stringResource(R.string.action_save)
@@ -954,11 +987,52 @@ private fun StarMapNodeEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving) {
+            TextButton(onClick = onDismiss, enabled = !state.saving) {
                 Text(stringResource(R.string.action_cancel))
             }
         },
     )
+}
+
+@Composable
+private fun StarMapNodeEditorFields(state: StarMapNodeEditorState) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = state.title,
+            onValueChange = { state.title = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.starmap_node_name_label)) },
+            singleLine = true,
+            isError = state.trimmedTitle.isEmpty(),
+            supportingText =
+                if (state.trimmedTitle.isEmpty()) {
+                    { Text(stringResource(R.string.starmap_node_title_required)) }
+                } else {
+                    null
+                },
+        )
+        if (state.editableBody) {
+            OutlinedTextField(
+                value = state.body,
+                onValueChange = { state.body = it },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp),
+                label = { Text(stringResource(R.string.starmap_node_body_label)) },
+                singleLine = false,
+                minLines = 4,
+                maxLines = 8,
+            )
+        }
+        state.errorDetail?.let { detail ->
+            Text(
+                text = stringResource(R.string.error_save_failed, detail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
 }
 
 private fun StarMapPointData.toScreen(camera: StarMapCamera): Offset =

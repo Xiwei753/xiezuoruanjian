@@ -19,9 +19,9 @@ import androidx.compose.ui.unit.dp
 import com.xiwei.sujian.app.SujianAppState
 import com.xiwei.sujian.app.di.LocalSujianAppDependencies
 import com.xiwei.sujian.app.navigation.SujianWorkbenchDimensions
+import com.xiwei.sujian.feature.editor.presentation.AnnotationObjectRef
 import com.xiwei.sujian.feature.editor.ui.LocalEditorWindowHost
 import com.xiwei.sujian.feature.editor.ui.SujianEditorHost
-import com.xiwei.sujian.feature.editor.presentation.AnnotationObjectRef
 import com.xiwei.sujian.feature.project.data.ProjectRepository
 
 /**

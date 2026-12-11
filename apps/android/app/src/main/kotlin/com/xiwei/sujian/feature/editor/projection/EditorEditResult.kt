@@ -1,10 +1,10 @@
 package com.xiwei.sujian.feature.editor.projection
 
 import uniffi.writer_core.DisplayPatchDto
+import uniffi.writer_core.EditorChangeDto
 import uniffi.writer_core.EditorContentDeltaDto
 import uniffi.writer_core.EditorEditOutcomeDto
 import uniffi.writer_core.EditorEditResultDto
-import uniffi.writer_core.EditorChangeDto
 import uniffi.writer_core.EditorOperationKindDto
 import uniffi.writer_core.EditorTransactionCauseDto
 import uniffi.writer_core.OffsetMapDto

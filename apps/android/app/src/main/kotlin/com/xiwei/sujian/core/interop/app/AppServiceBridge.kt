@@ -6,6 +6,7 @@ import com.xiwei.sujian.core.interop.project.ProjectBridge
 import com.xiwei.sujian.core.interop.project.RecentEditsBridge
 import com.xiwei.sujian.core.interop.search.SearchBridge
 import com.xiwei.sujian.core.interop.settings.SettingsBridge
+import com.xiwei.sujian.feature.editor.session.ChapterProofBatch
 import com.xiwei.sujian.feature.settings.data.model.LocalSettings
 import com.xiwei.sujian.feature.settings.data.model.SyncableSettings
 import com.xiwei.sujian.feature.starmap.data.interop.StarMapBridge
@@ -198,16 +199,14 @@ open class AppServiceBridge(
         chapterId: String,
         content: String,
         expectedVersion: com.xiwei.sujian.feature.project.data.model.ChapterVersion?,
-        proofSnapshotRevision: Long,
-        proofEventIds: List<String>,
+        proofBatch: ChapterProofBatch,
     ) = chapterBridge.saveChapterContentWithProofBatch(
         projectId,
         volumeId,
         chapterId,
         content,
         expectedVersion,
-        proofSnapshotRevision,
-        proofEventIds,
+        proofBatch,
     )
 
     fun clearChapterContentWithProofBatch(

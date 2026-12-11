@@ -10,9 +10,9 @@ package com.xiwei.sujian.feature.editor.presentation
 // ! 纯 selection/cursor-only（contentChanged=false）不进持久化状态机。
 
 import com.xiwei.sujian.feature.editor.session.EditorAppliedEvent
-import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * #624 评论9/10：轻量编辑应用入口 — 替代旧 onContentChanged(newContent: String)。

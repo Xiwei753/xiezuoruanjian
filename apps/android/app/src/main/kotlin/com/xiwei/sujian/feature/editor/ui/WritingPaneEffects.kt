@@ -497,6 +497,16 @@ internal fun rememberChapterSwitchSync(
 
 // ── 视觉意图收集 ──────────────────────────────────────────────
 
+/** Core 编辑事实收集所需的绑定 — 聚合参数，避免长参数列表。 */
+internal data class EditFactEventInputs(
+    val viewModel: EditorViewModel,
+    val targetId: String,
+    val visualState: ComposeEditorVisualState,
+    val annotationCoordinator: AnnotationCoordinator,
+    val projectId: String,
+    val chapterId: String,
+)
+
 /**
  * Issue #735 评论 5771063665：收集 Core 编辑事实事件，映射为 [EditorEditFact] 喂给 [ComposeEditorVisualState]。
  *
@@ -510,32 +520,32 @@ internal fun rememberChapterSwitchSync(
  * -> 平台 motion -> 平台 render。
  */
 @Composable
-internal fun CollectEditFactEvents(
-    viewModel: EditorViewModel,
-    targetId: String,
-    visualState: ComposeEditorVisualState,
-    coordinator: EditorWindowHost,
-    annotationCoordinator: AnnotationCoordinator,
-    projectId: String,
-    chapterId: String,
-) {
-    LaunchedEffect(viewModel, targetId, annotationCoordinator, projectId, chapterId) {
-        viewModel.editFactEvents
+internal fun CollectEditFactEvents(inputs: EditFactEventInputs) {
+    LaunchedEffect(
+        inputs.viewModel,
+        inputs.targetId,
+        inputs.annotationCoordinator,
+        inputs.projectId,
+        inputs.chapterId,
+    ) {
+        inputs.viewModel.editFactEvents
             .collect { event ->
-                if (event.targetId != targetId) return@collect
+                if (event.targetId != inputs.targetId) return@collect
                 // Issue #735 评论 5773604666 问题1：所有 cause 都走同一个 EditorEditFact 入口 —
                 // 不再用 isLocalInputCause() 跳过本地输入 cause，统一送进 ComposeVisualFrameCoordinator。
                 val editFact = mapCoreEditFactToEditorEditFact(event)
-                visualState.onEditFact(editFact)
-                annotationCoordinator.onEditFact(
-                    projectId = projectId,
-                    chapterId = chapterId,
-                    baseRevision = event.baseRevision,
-                    newRevision = event.newRevision,
-                    cause = event.cause,
-                    oldText = event.oldText,
-                    newText = event.newText,
-                    offsetMap = event.offsetMap,
+                inputs.visualState.onEditFact(editFact)
+                inputs.annotationCoordinator.onEditFact(
+                    com.xiwei.sujian.feature.editor.presentation.AnnotationEditFact(
+                        projectId = inputs.projectId,
+                        chapterId = inputs.chapterId,
+                        baseRevision = event.baseRevision,
+                        newRevision = event.newRevision,
+                        cause = event.cause,
+                        oldText = event.oldText,
+                        newText = event.newText,
+                        offsetMap = event.offsetMap,
+                    ),
                 )
             }
     }

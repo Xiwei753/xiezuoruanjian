@@ -21,6 +21,7 @@ package com.xiwei.sujian.feature.editor.presentation
 
 import android.app.Application
 import com.xiwei.sujian.R
+import com.xiwei.sujian.core.interop.common.BridgeResult
 import com.xiwei.sujian.feature.editor.session.ChapterProofBatchSavePort
 import com.xiwei.sujian.feature.editor.session.ChapterSavedSignal
 import com.xiwei.sujian.feature.editor.session.DocumentOperationLease
@@ -28,6 +29,7 @@ import com.xiwei.sujian.feature.editor.session.DocumentVersion
 import com.xiwei.sujian.feature.editor.session.commitSavedLease
 import com.xiwei.sujian.feature.editor.session.documentCommittedVersionFor
 import com.xiwei.sujian.feature.editor.session.toSaveToken
+import com.xiwei.sujian.feature.project.data.model.ChapterSaveReceipt
 import com.xiwei.sujian.feature.project.data.model.ChapterVersion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -338,6 +340,100 @@ private sealed interface SaveAttemptResult {
     data class Finished(val success: Boolean) : SaveAttemptResult
 }
 
+/** 一次保存尝试对证明批次的选择结果。 */
+private sealed interface ProofBatchSavePlan {
+    /** 没有可用的证明批次端口或没有待提交批次 — 走普通 CAS 保存。 */
+    data object None : ProofBatchSavePlan
+
+    /** 有批次但证明事件尚未全部进入 Core — 本轮必须失败，不能提交正文。 */
+    data object PendingWrites : ProofBatchSavePlan
+
+    /** 冻结批次可用，正文/清空都必须携带同一 revision 与 event IDs。 */
+    data class Ready(
+        val batchPort: ChapterProofBatchSavePort,
+        val snapshotRevision: Long,
+        val eventIds: List<String>,
+    ) : ProofBatchSavePlan
+}
+
+/**
+ * 先快照证明批次，再决定普通保存还是批次保存。
+ *
+ * 只要存在批次端口且批次 revision 有效，就必须等本批证明事件全部进入 Core；
+ * 等待失败时返回 [ProofBatchSavePlan.PendingWrites]，调用方不得回退到普通保存 —
+ * 否则正文前进后事件无法再归属到正确批次。
+ */
+private suspend fun EditorViewModel.prepareProofBatchSave(
+    session: EditorSession,
+    lease: DocumentOperationLease,
+): ProofBatchSavePlan {
+    val proofBatch =
+        statsRepository.snapshotProofBatch(
+            session.projectId,
+            session.volumeId,
+            session.chapterId,
+            lease.rustRevision,
+        )
+    val batchPort = effectiveChapterSavePort as? ChapterProofBatchSavePort ?: return ProofBatchSavePlan.None
+    if (proofBatch.snapshotRevision <= 0) return ProofBatchSavePlan.None
+    if (!statsRepository.awaitPendingWrites()) return ProofBatchSavePlan.PendingWrites
+    return ProofBatchSavePlan.Ready(
+        batchPort = batchPort,
+        snapshotRevision = proofBatch.snapshotRevision,
+        eventIds = proofBatch.eventIds,
+    )
+}
+
+/** 按冻结批次（若有）把正文/清空请求发给章节保存端口，保持原有 CAS 语义。 */
+private suspend fun EditorViewModel.sendChapterSaveRequest(
+    contentToSave: String,
+    session: EditorSession,
+    lease: DocumentOperationLease,
+    plan: ProofBatchSavePlan.Ready?,
+): BridgeResult<ChapterSaveReceipt> {
+    val expectedVersion = lease.committedVersion.toChapterVersion()
+    if (plan != null) {
+        return if (contentToSave.isEmpty()) {
+            plan.batchPort.clearChapterContentWithProofBatch(
+                session.projectId,
+                session.volumeId,
+                session.chapterId,
+                expectedVersion,
+                plan.snapshotRevision,
+                plan.eventIds,
+            )
+        } else {
+            plan.batchPort.saveChapterContentWithProofBatch(
+                session.projectId,
+                session.volumeId,
+                session.chapterId,
+                contentToSave,
+                expectedVersion,
+                com.xiwei.sujian.feature.editor.session.ChapterProofBatch(
+                    snapshotRevision = plan.snapshotRevision,
+                    eventIds = plan.eventIds,
+                ),
+            )
+        }
+    }
+    return if (contentToSave.isEmpty()) {
+        effectiveChapterSavePort.clearChapterContent(
+            session.projectId,
+            session.volumeId,
+            session.chapterId,
+            expectedVersion,
+        )
+    } else {
+        effectiveChapterSavePort.saveChapterContent(
+            session.projectId,
+            session.volumeId,
+            session.chapterId,
+            contentToSave,
+            expectedVersion,
+        )
+    }
+}
+
 private suspend fun EditorViewModel.saveChapterAttempt(
     contentToSave: String,
     session: EditorSession,
@@ -353,72 +449,22 @@ private suspend fun EditorViewModel.saveChapterAttempt(
     }
     _uiState.value = currentState.copy(saveStatus = SaveStatus.Saving)
     return try {
-        val expectedVersion = lease.committedVersion.toChapterVersion()
-        val batchPort = effectiveChapterSavePort as? ChapterProofBatchSavePort
-        val proofBatch = statsRepository.snapshotProofBatch(
-            session.projectId,
-            session.volumeId,
-            session.chapterId,
-            lease.rustRevision,
-        )
-        if (batchPort != null && proofBatch.snapshotRevision > 0 &&
-            !statsRepository.awaitPendingWrites()
-        ) {
+        val plan = prepareProofBatchSave(session, lease)
+        if (plan is ProofBatchSavePlan.PendingWrites) {
             // 本批证明事件没有全部进入 Core：不提交正文，避免正文前进后
             // 无法再把事件归属到正确批次。下次自动保存会重试。
             _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SaveFailed)
             return SaveAttemptResult.Finished(false)
         }
-        val useBatch = batchPort != null && proofBatch.snapshotRevision > 0
-        val result =
-            if (contentToSave.isEmpty()) {
-                if (batchPort != null && proofBatch.snapshotRevision > 0) {
-                    batchPort.clearChapterContentWithProofBatch(
-                        session.projectId,
-                        session.volumeId,
-                        session.chapterId,
-                        expectedVersion,
-                        proofBatch.snapshotRevision,
-                        proofBatch.eventIds,
-                    )
-                } else {
-                    effectiveChapterSavePort.clearChapterContent(
-                        session.projectId,
-                        session.volumeId,
-                        session.chapterId,
-                        expectedVersion,
-                    )
-                }
-            } else if (batchPort != null && proofBatch.snapshotRevision > 0) {
-                batchPort.saveChapterContentWithProofBatch(
-                    session.projectId,
-                    session.volumeId,
-                    session.chapterId,
-                    contentToSave,
-                    expectedVersion,
-                    proofBatch.snapshotRevision,
-                    proofBatch.eventIds,
-                )
-            } else {
-                effectiveChapterSavePort.saveChapterContent(
-                    session.projectId,
-                    session.volumeId,
-                    session.chapterId,
-                    contentToSave,
-                    expectedVersion,
-                )
-            }
+        val readyPlan = plan as? ProofBatchSavePlan.Ready
+        val result = sendChapterSaveRequest(contentToSave, session, lease, readyPlan)
+        if (readyPlan != null && result is BridgeResult.Success) {
+            statsRepository.acknowledgeProofEvents(readyPlan.eventIds)
+        }
         when (result) {
-            is com.xiwei.sujian.core.interop.common.BridgeResult.Success -> {
-                if (useBatch) {
-                    statsRepository.acknowledgeProofEvents(proofBatch.eventIds)
-                }
-                handleSaveSuccess(result, contentToSave, session, lease, saveStartedAt)
-            }
-            is com.xiwei.sujian.core.interop.common.BridgeResult.Error ->
-                handleSaveError(result, contentToSave, session, isAutoSave, saveStartedAt)
-            com.xiwei.sujian.core.interop.common.BridgeResult.NotLoaded ->
-                handleSaveNotLoaded(contentToSave, session, isAutoSave, saveStartedAt)
+            is BridgeResult.Success -> handleSaveSuccess(result, contentToSave, session, lease, saveStartedAt)
+            is BridgeResult.Error -> handleSaveError(result, contentToSave, session, isAutoSave, saveStartedAt)
+            BridgeResult.NotLoaded -> handleSaveNotLoaded(contentToSave, session, isAutoSave, saveStartedAt)
         }
     } catch (e: Throwable) {
         _uiState.value = _uiState.value.copy(saveStatus = SaveStatus.SaveFailed)

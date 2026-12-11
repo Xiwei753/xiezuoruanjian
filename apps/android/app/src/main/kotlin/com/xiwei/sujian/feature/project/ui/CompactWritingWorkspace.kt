@@ -12,8 +12,8 @@ import com.xiwei.sujian.R
 import com.xiwei.sujian.core.designsystem.component.SujianIconButton
 import com.xiwei.sujian.core.designsystem.component.SujianTopAppBar
 import com.xiwei.sujian.core.designsystem.icon.SujianIcons
-import com.xiwei.sujian.feature.editor.ui.SujianEditorHost
 import com.xiwei.sujian.feature.editor.presentation.AnnotationObjectRef
+import com.xiwei.sujian.feature.editor.ui.SujianEditorHost
 
 /**
  * #641 评论 问题6：窄屏（SinglePane）写作工作区 — 完整写作顶栏 + 唯一 SujianEditorHost。

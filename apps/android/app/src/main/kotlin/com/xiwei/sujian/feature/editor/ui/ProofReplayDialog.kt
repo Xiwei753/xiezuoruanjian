@@ -26,15 +26,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.xiwei.sujian.R
 import com.xiwei.sujian.feature.stats.data.WritingStatsRepository
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * Issue #1008：手写证明回放。
@@ -48,96 +50,51 @@ internal fun ProofReplayDialog(
     repository: WritingStatsRepository,
     onDismiss: () -> Unit,
 ) {
-    var deviceId by remember(chapterId) { mutableStateOf("") }
-    var branches by remember(chapterId) { mutableStateOf(emptyList<String>()) }
-    var currentPosition by remember(chapterId) { mutableIntStateOf(-1) }
-    var totalEvents by remember(chapterId) { mutableIntStateOf(0) }
-    var framePosition by remember(chapterId) { mutableIntStateOf(-1) }
-    var timestampMs by remember(chapterId) { mutableLongStateOf(0L) }
-    var nextTimestampMs by remember(chapterId) { mutableLongStateOf(0L) }
-    var playbackSpeed by remember(chapterId) { mutableFloatStateOf(1f) }
-    var text by remember(chapterId) { mutableStateOf("") }
-    var source by remember(chapterId) { mutableStateOf("") }
-    var valid by remember(chapterId) { mutableStateOf(false) }
-    var errors by remember(chapterId) { mutableStateOf("") }
-    var playing by remember(chapterId) { mutableStateOf(false) }
-    var exportJson by remember(chapterId) { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+    val state = remember(chapterId) { ProofReplayState() }
+    val parseError = stringResource(R.string.proof_replay_parse_failed)
+    val exportFailed = stringResource(R.string.proof_replay_export_failed)
 
-    fun applyFrame(raw: String?) {
-        if (raw == null) return
-        runCatching {
-            val frame = JSONObject(raw)
-            val frameErrors = frame.optJSONArray("errors")
-            val message =
-                if (frameErrors == null) {
-                    ""
-                } else {
-                    (0 until frameErrors.length()).joinToString("\n") {
-                        frameErrors.optString(it)
-                    }
-                }
-            text = frame.optString("text")
-            val branchArray = frame.optJSONArray("branches")
-            branches =
-                if (branchArray == null) {
-                    emptyList()
-                } else {
-                    (0 until branchArray.length()).mapNotNull {
-                        branchArray.optJSONObject(it)?.optString("deviceId")?.takeIf { id -> id.isNotEmpty() }
-                    }
-                }
-            currentPosition = frame.optInt("position", 0)
-            framePosition = currentPosition
-            totalEvents = frame.optInt("totalEvents", 0)
-            timestampMs = frame.optLong("timestampMs", 0L)
-            nextTimestampMs = frame.optLong("nextTimestampMs", 0L)
-            source = frame.optString("source")
-            valid = frame.optBoolean("valid")
-            errors = message
-        }.onFailure { errors = it.message ?: "回放数据解析失败" }
-    }
-
-    LaunchedEffect(chapterId, deviceId, currentPosition) {
+    LaunchedEffect(chapterId, state.deviceId, state.currentPosition) {
         val request =
             JSONObject()
                 .put("chapterId", chapterId)
-                .put("deviceId", deviceId)
-        if (currentPosition >= 0) {
-            request.put("targetIndex", currentPosition)
+                .put("deviceId", state.deviceId)
+        if (state.currentPosition >= 0) {
+            request.put("targetIndex", state.currentPosition)
         }
-        applyFrame(repository.replayChapterProof(request.toString()))
+        state.applyFrame(repository.replayChapterProof(request.toString()), parseError)
     }
 
     LaunchedEffect(
-        playing,
-        currentPosition,
-        framePosition,
-        totalEvents,
-        playbackSpeed,
-        timestampMs,
-        nextTimestampMs,
+        state.playing,
+        state.currentPosition,
+        state.framePosition,
+        state.totalEvents,
+        state.playbackSpeed,
+        state.timestampMs,
+        state.nextTimestampMs,
     ) {
-        if (!playing) return@LaunchedEffect
-        if (currentPosition < 0) {
-            currentPosition = 0
-            return@LaunchedEffect
-        }
-        if (currentPosition != framePosition) return@LaunchedEffect
-        while (playing) {
-            if (currentPosition >= totalEvents) {
-                playing = false
-                break
-            }
-            val delta = nextTimestampMs - timestampMs
-            val baseDelay = if (delta in 1L..60_000L) delta else 260L
-            val wait = (baseDelay / playbackSpeed).toLong().coerceIn(40L, 2_000L)
-            delay(wait)
-            if (!playing) break
-            currentPosition += 1
-        }
+        advancePlayback(state)
     }
 
+    ProofReplayContent(
+        state = state,
+        chapterId = chapterId,
+        repository = repository,
+        exportFailed = exportFailed,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun ProofReplayContent(
+    state: ProofReplayState,
+    chapterId: String,
+    repository: WritingStatsRepository,
+    exportFailed: String,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = MaterialTheme.shapes.large,
@@ -148,159 +105,376 @@ internal fun ProofReplayDialog(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("手写证明回放", style = MaterialTheme.typography.titleLarge)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Button(
-                        onClick = {
-                            if (!playing && currentPosition < 0) currentPosition = 0
-                            playing = !playing
-                        },
-                        enabled = totalEvents > 0,
-                    ) { Text(if (playing) "暂停" else "播放") }
-                    OutlinedButton(
-                        onClick = {
-                            playing = false
-                            if (currentPosition > 0) currentPosition -= 1
-                        },
-                        enabled = currentPosition > 0,
-                    ) { Text("上一步") }
-                    OutlinedButton(
-                        onClick = {
-                            playing = false
-                            if (currentPosition < totalEvents) currentPosition += 1
-                        },
-                        enabled = currentPosition < totalEvents,
-                    ) { Text("下一步") }
+                Text(stringResource(R.string.proof_replay_title), style = MaterialTheme.typography.titleLarge)
+                ProofReplayTransportControls(
+                    playing = state.playing,
+                    totalEvents = state.totalEvents,
+                    currentPosition = state.currentPosition,
+                    onToggle = state::togglePlay,
+                    onPrevious = state::previous,
+                    onNext = state::next,
+                )
+                if (state.branches.size > 1) {
+                    ProofReplayBranchSelector(
+                        branches = state.branches,
+                        selectedDeviceId = state.deviceId,
+                        onSelect = state::selectBranch,
+                    )
                 }
-                if (branches.size > 1) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("设备分支", style = MaterialTheme.typography.bodySmall)
-                        branches.forEach { id ->
-                            TextButton(
-                                onClick = {
-                                    playing = false
-                                    deviceId = id
-                                    currentPosition = -1
-                                },
-                            ) {
-                                Text(
-                                    id,
-                                    color =
-                                        if (deviceId == id) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("倍速", style = MaterialTheme.typography.bodySmall)
-                    listOf(0.5f, 1f, 2f, 4f).forEach { speed ->
-                        TextButton(onClick = { playbackSpeed = speed }) {
-                            Text(
-                                if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x",
-                                color =
-                                    if (playbackSpeed == speed) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                            )
-                        }
-                    }
-                }
+                ProofReplaySpeedSelector(
+                    playbackSpeed = state.playbackSpeed,
+                    onSpeedSelected = state::setSpeed,
+                )
                 Slider(
-                    value = currentPosition.coerceAtLeast(0).toFloat(),
-                    onValueChange = {
-                        playing = false
-                        currentPosition = it.toInt()
+                    value = state.currentPosition.coerceAtLeast(0).toFloat(),
+                    onValueChange = state::seek,
+                    valueRange = 0f..state.totalEvents.coerceAtLeast(1).toFloat(),
+                    steps = (state.totalEvents - 1).coerceAtLeast(0),
+                    enabled = state.totalEvents > 0,
+                )
+                ProofReplayStatus(
+                    currentPosition = state.currentPosition,
+                    totalEvents = state.totalEvents,
+                    source = state.source,
+                    timestampMs = state.timestampMs,
+                )
+                ProofReplayFrameBody(text = state.text, errors = state.errors)
+                ProofReplayValidation(valid = state.valid)
+                ProofReplayExport(exportJson = state.exportJson)
+                ProofReplayFooter(
+                    enabled = state.totalEvents > 0,
+                    onExport = {
+                        scope.launch {
+                            state.exportJson =
+                                repository.exportChapterProof(chapterId, state.deviceId)
+                                    ?: exportFailed
+                        }
                     },
-                    valueRange = 0f..totalEvents.coerceAtLeast(1).toFloat(),
-                    steps = (totalEvents - 1).coerceAtLeast(0),
-                    enabled = totalEvents > 0,
+                    onDismiss = onDismiss,
                 )
-                Text(
-                    "事件 ${currentPosition.coerceAtLeast(0)} / $totalEvents · 来源 $source",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    if (timestampMs > 0) {
-                        "发生时间 " + DateFormat.getDateTimeInstance().format(Date(timestampMs))
-                    } else {
-                        "事件时间未知"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    text = text.ifEmpty { "该章节还没有可回放的编辑事件" },
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 220.dp, max = 420.dp)
-                            .verticalScroll(rememberScrollState()),
-                )
-                if (errors.isNotEmpty()) {
-                    Text(
-                        errors,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Text(
-                    if (valid) "哈希链校验通过" else "校验未通过或记录不完整",
-                    color =
-                        if (valid) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (exportJson.isNotEmpty()) {
-                    Text(
-                        exportJson,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 160.dp)
-                                .verticalScroll(rememberScrollState()),
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                // 证明包包含历史正文；按钮文案已明确提示。
-                                exportJson =
-                                    repository.exportChapterProof(chapterId, deviceId)
-                                        ?: "导出失败"
-                            }
-                        },
-                        enabled = totalEvents > 0,
-                    ) { Text("导出证明包（含历史正文）") }
-                    TextButton(
-                        onClick = onDismiss,
-                    ) { Text("关闭") }
-                }
             }
         }
+    }
+}
+
+@Composable
+private fun ProofReplayTransportControls(
+    playing: Boolean,
+    totalEvents: Int,
+    currentPosition: Int,
+    onToggle: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Button(onClick = onToggle, enabled = totalEvents > 0) {
+            Text(
+                if (playing) {
+                    stringResource(R.string.proof_replay_pause)
+                } else {
+                    stringResource(R.string.proof_replay_play)
+                },
+            )
+        }
+        OutlinedButton(onClick = onPrevious, enabled = currentPosition > 0) {
+            Text(stringResource(R.string.proof_replay_previous))
+        }
+        OutlinedButton(onClick = onNext, enabled = currentPosition < totalEvents) {
+            Text(stringResource(R.string.proof_replay_next))
+        }
+    }
+}
+
+@Composable
+private fun ProofReplayBranchSelector(
+    branches: List<String>,
+    selectedDeviceId: String,
+    onSelect: (String) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(R.string.proof_replay_branches), style = MaterialTheme.typography.bodySmall)
+        branches.forEach { id ->
+            TextButton(onClick = { onSelect(id) }) {
+                Text(
+                    id,
+                    color =
+                        if (selectedDeviceId == id) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProofReplaySpeedSelector(
+    playbackSpeed: Float,
+    onSpeedSelected: (Float) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(R.string.proof_replay_speed), style = MaterialTheme.typography.bodySmall)
+        listOf(0.5f, 1f, 2f, 4f).forEach { speed ->
+            TextButton(onClick = { onSpeedSelected(speed) }) {
+                Text(
+                    if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x",
+                    color =
+                        if (playbackSpeed == speed) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProofReplayStatus(
+    currentPosition: Int,
+    totalEvents: Int,
+    source: String,
+    timestampMs: Long,
+) {
+    Text(
+        stringResource(
+            R.string.proof_replay_position,
+            currentPosition.coerceAtLeast(0),
+            totalEvents,
+            source,
+        ),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        if (timestampMs > 0) {
+            stringResource(
+                R.string.proof_replay_occurred_at,
+                DateFormat.getDateTimeInstance().format(Date(timestampMs)),
+            )
+        } else {
+            stringResource(R.string.proof_replay_time_unknown)
+        },
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun ProofReplayFrameBody(
+    text: String,
+    errors: String,
+) {
+    Text(
+        text = text.ifEmpty { stringResource(R.string.proof_replay_empty) },
+        style = MaterialTheme.typography.bodyLarge,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 220.dp, max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+    )
+    if (errors.isNotEmpty()) {
+        Text(
+            errors,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun ProofReplayExport(exportJson: String) {
+    if (exportJson.isEmpty()) return
+    Text(
+        exportJson,
+        fontFamily = FontFamily.Monospace,
+        style = MaterialTheme.typography.bodySmall,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 160.dp)
+                .verticalScroll(rememberScrollState()),
+    )
+}
+
+@Composable
+private fun ProofReplayValidation(valid: Boolean) {
+    Text(
+        if (valid) {
+            stringResource(R.string.proof_replay_valid)
+        } else {
+            stringResource(R.string.proof_replay_invalid)
+        },
+        color =
+            if (valid) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.error
+            },
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun ProofReplayFooter(
+    enabled: Boolean,
+    onExport: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.End,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        TextButton(onClick = onExport, enabled = enabled) {
+            Text(stringResource(R.string.proof_replay_export))
+        }
+        TextButton(onClick = onDismiss) {
+            Text(stringResource(R.string.proof_replay_close))
+        }
+    }
+}
+
+private suspend fun advancePlayback(state: ProofReplayState) {
+    if (!state.playing) return
+    if (state.currentPosition < 0) {
+        state.currentPosition = 0
+        return
+    }
+    if (state.currentPosition != state.framePosition) return
+    while (state.playing) {
+        if (state.currentPosition >= state.totalEvents) {
+            state.playing = false
+            break
+        }
+        val delta = state.nextTimestampMs - state.timestampMs
+        val baseDelay = if (delta in 1L..60_000L) delta else 260L
+        val wait = (baseDelay / state.playbackSpeed).toLong().coerceIn(40L, 2_000L)
+        delay(wait)
+        if (!state.playing) break
+        state.currentPosition += 1
+    }
+}
+
+private data class ProofReplayFrame(
+    val text: String,
+    val branches: List<String>,
+    val position: Int,
+    val totalEvents: Int,
+    val timestampMs: Long,
+    val nextTimestampMs: Long,
+    val source: String,
+    val valid: Boolean,
+    val errors: String,
+)
+
+private fun parseProofReplayFrame(raw: String): ProofReplayFrame {
+    val frame = JSONObject(raw)
+    val frameErrors = frame.optJSONArray("errors")
+    val message =
+        if (frameErrors == null) {
+            ""
+        } else {
+            (0 until frameErrors.length()).joinToString("\n") { frameErrors.optString(it) }
+        }
+    val branchArray = frame.optJSONArray("branches")
+    val branches =
+        if (branchArray == null) {
+            emptyList()
+        } else {
+            (0 until branchArray.length()).mapNotNull {
+                branchArray.optJSONObject(it)?.optString("deviceId")?.takeIf(String::isNotEmpty)
+            }
+        }
+    return ProofReplayFrame(
+        text = frame.optString("text"),
+        branches = branches,
+        position = frame.optInt("position", 0),
+        totalEvents = frame.optInt("totalEvents", 0),
+        timestampMs = frame.optLong("timestampMs", 0L),
+        nextTimestampMs = frame.optLong("nextTimestampMs", 0L),
+        source = frame.optString("source"),
+        valid = frame.optBoolean("valid"),
+        errors = message,
+    )
+}
+
+private class ProofReplayState {
+    var deviceId by mutableStateOf("")
+    var branches by mutableStateOf(emptyList<String>())
+    var currentPosition by mutableIntStateOf(-1)
+    var totalEvents by mutableIntStateOf(0)
+    var framePosition by mutableIntStateOf(-1)
+    var timestampMs by mutableLongStateOf(0L)
+    var nextTimestampMs by mutableLongStateOf(0L)
+    var playbackSpeed by mutableFloatStateOf(1f)
+    var text by mutableStateOf("")
+    var source by mutableStateOf("")
+    var valid by mutableStateOf(false)
+    var errors by mutableStateOf("")
+    var playing by mutableStateOf(false)
+    var exportJson by mutableStateOf("")
+
+    fun applyFrame(
+        raw: String?,
+        parseErrorMessage: String,
+    ) {
+        if (raw == null) return
+        val frame =
+            runCatching { parseProofReplayFrame(raw) }
+                .getOrElse {
+                    errors = parseErrorMessage
+                    return
+                }
+        text = frame.text
+        branches = frame.branches
+        currentPosition = frame.position
+        framePosition = frame.position
+        totalEvents = frame.totalEvents
+        timestampMs = frame.timestampMs
+        nextTimestampMs = frame.nextTimestampMs
+        source = frame.source
+        valid = frame.valid
+        errors = frame.errors
+    }
+
+    fun togglePlay() {
+        if (!playing && currentPosition < 0) currentPosition = 0
+        playing = !playing
+    }
+
+    fun previous() {
+        playing = false
+        if (currentPosition > 0) currentPosition -= 1
+    }
+
+    fun next() {
+        playing = false
+        if (currentPosition < totalEvents) currentPosition += 1
+    }
+
+    fun selectBranch(id: String) {
+        playing = false
+        deviceId = id
+        currentPosition = -1
+    }
+
+    fun setSpeed(speed: Float) {
+        playbackSpeed = speed
+    }
+
+    fun seek(position: Float) {
+        playing = false
+        currentPosition = position.toInt()
     }
 }

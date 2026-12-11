@@ -453,4 +453,108 @@
     <string name="annotation_link_choose_target">选择链接目标</string>
     <string name="annotation_link_choose_name_target">选择同名目标</string>
     <string name="annotation_link_unavailable_title">链接不可用</string>
+
+    <!-- 手写证明回放 -->
+    <string name="proof_replay_title">手写证明回放</string>
+    <string name="proof_replay_parse_failed">回放数据解析失败</string>
+    <string name="proof_replay_pause">暂停</string>
+    <string name="proof_replay_play">播放</string>
+    <string name="proof_replay_previous">上一步</string>
+    <string name="proof_replay_next">下一步</string>
+    <string name="proof_replay_branches">设备分支</string>
+    <string name="proof_replay_speed">倍速</string>
+    <string name="proof_replay_position">事件 %1$d / %2$d · 来源 %3$s</string>
+    <string name="proof_replay_occurred_at">发生时间 %1$s</string>
+    <string name="proof_replay_time_unknown">事件时间未知</string>
+    <string name="proof_replay_empty">该章节还没有可回放的编辑事件</string>
+    <string name="proof_replay_valid">哈希链校验通过</string>
+    <string name="proof_replay_invalid">校验未通过或记录不完整</string>
+    <string name="proof_replay_export">导出证明包（含历史正文）</string>
+    <string name="proof_replay_export_failed">导出失败</string>
+    <string name="proof_replay_close">关闭</string>
+
+    <!-- 本机设置搜索 -->
+    <string name="search_setting_appearance_path">设置 / 外观</string>
+    <string name="search_setting_color_source_title">颜色来源</string>
+    <string name="search_setting_color_source_aliases">配色 动态取色 内置主题 莫奈 monet dynamic color 壁纸 color source</string>
+    <string name="search_setting_color_source_description">选择 Android 动态取色或内置主题配色</string>
+    <string name="search_setting_dynamic_color_title">动态取色</string>
+    <string name="search_setting_dynamic_color_aliases">莫奈 monet 壁纸 dynamic color android dynamic material you</string>
+    <string name="search_setting_dynamic_color_description">根据 Android 系统壁纸生成界面配色（仅本机）</string>
+    <string name="search_setting_saved_palette_title">已保存配色</string>
+    <string name="search_setting_saved_palette_aliases">调色板 主题 palette saved palette</string>
+    <string name="search_setting_saved_palette_description">选择本机保存的配色方案</string>
+
+    <!-- 星图统计 -->
+    <string name="stats_starmap_recent_title">星图创作（近 30 天）</string>
+    <string name="stats_starmap_summary">星图当前文字 %1$d 字 · 操作 %2$d 次</string>
+    <string name="stats_starmap_breakdown">人工 %1$d · AI %2$d · 前台 %3$s</string>
+    <string name="stats_starmap_item">%1$s · %2$d 字 · %3$d 次</string>
+    <string name="workspace_open_link_failed">无法打开正文链接</string>
+
+    <!-- 星图素材库 -->
+    <string name="starmap_library_title">素材库</string>
+    <string name="starmap_library_action_failed">操作失败</string>
+    <string name="starmap_library_core_not_loaded">Core 尚未加载</string>
+    <string name="starmap_library_reference_resolve_failed">引用位置解析失败</string>
+    <string name="starmap_library_reference_read_failed">读取引用位置失败</string>
+    <string name="starmap_library_missing_entry_id">素材记录缺少 entryId</string>
+    <string name="starmap_library_hint">单击打开素材；插入、复制、移动和引用位置在条目菜单中操作。</string>
+    <string name="starmap_library_global_title">全局素材库</string>
+    <string name="starmap_library_project_title">当前作品素材库</string>
+    <string name="starmap_library_no_project_hint">当前入口没有作品归属，仅显示全局素材库。</string>
+    <string name="starmap_library_new_folder">新建素材文件夹</string>
+    <string name="starmap_library_new_subfolder">新建子文件夹</string>
+    <string name="starmap_library_folder_name">文件夹名称</string>
+    <string name="starmap_library_move_to_folder">移动“%1$s”到文件夹</string>
+    <string name="starmap_library_root">素材库根目录</string>
+    <string name="starmap_library_reference_title">引用位置 · %1$s</string>
+    <string name="starmap_library_no_reference">没有画布引用</string>
+    <string name="starmap_library_scope_global">全局</string>
+    <string name="starmap_library_scope_project">作品 %1$s</string>
+    <string name="starmap_library_scope_starmap_embed">星图 %1$s / 嵌入 %2$s</string>
+    <string name="starmap_library_scope_starmap_node">星图 %1$s / 节点 %2$s</string>
+    <string name="starmap_library_current">当前</string>
+    <string name="starmap_library_empty">暂无素材</string>
+    <string name="starmap_library_folder_suffix">夹</string>
+    <string name="starmap_library_folder_actions">文件夹操作</string>
+    <string name="starmap_library_graph_suffix">图</string>
+    <string name="starmap_library_point_suffix">点</string>
+    <string name="starmap_library_asset_actions">素材操作</string>
+    <string name="starmap_library_insert_canvas">插入当前画布</string>
+    <string name="starmap_library_move_global">移动到全局库</string>
+    <string name="starmap_library_move_project">移动到当前作品库</string>
+    <string name="starmap_library_move_folder">移动到文件夹</string>
+    <string name="starmap_library_view_reference">查看引用位置</string>
+    <string name="starmap_library_new_folder_plain">新建文件夹</string>
+    <string name="starmap_library_missing_entries">素材库数据缺少 entries</string>
+    <string name="starmap_library_folder">文件夹</string>
+    <string name="starmap_library_parse_failed">素材库解析失败</string>
+    <string name="action_copy">复制</string>
+    <string name="action_close">关闭</string>
+
+    <!-- 星图创作记录回放 -->
+    <string name="starmap_proof_read_failed">无法读取星图创作记录</string>
+    <string name="starmap_proof_format_error">星图创作记录格式错误</string>
+    <string name="starmap_proof_title">星图创作记录</string>
+    <string name="starmap_proof_pause">暂停</string>
+    <string name="starmap_proof_play">播放</string>
+    <string name="starmap_proof_whole_saved_suffix"> · 整段保存（非逐字）</string>
+    <string name="starmap_proof_initial_state">起始状态</string>
+    <string name="starmap_proof_legacy_events">包含 %1$d 条旧格式事件：历史和逐字证明不完整</string>
+    <string name="starmap_proof_history_incomplete">此前历史不完整（从真实基线开始）</string>
+    <string name="starmap_proof_validation_failed">证明校验失败：%1$s</string>
+    <string name="starmap_proof_jump_to_time">跳到该时刻</string>
+    <string name="starmap_proof_close">关闭</string>
+    <string name="starmap_creation_record">创作记录</string>
+
+    <!-- 正文链接与写作回放 -->
+    <string name="writing_replay_title">写作回放</string>
+    <string name="canvas_link_unsupported_android">画布导航链接暂不支持在 Android 打开</string>
+    <string name="link_target_available">目标可访问</string>
+    <string name="link_target_not_downloaded">目标作品尚未下载</string>
+    <string name="link_target_missing">目标不存在或已删除</string>
+    <string name="annotation_starmap_jump">星图跳转 · %1$s</string>
+    <string name="annotation_link_target">链接目标</string>
+    <string name="editor_correction_model_builtin">内置 MacBERT4CSC</string>
 </resources>

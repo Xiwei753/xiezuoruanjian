@@ -203,11 +203,12 @@ internal fun SyncConfig.toDto(): SyncConfigDto {
 
 internal fun SyncSecretsDto.toModel(): SyncSecrets {
     val providerSecrets = providerSecrets
-    val secret = when (providerSecrets) {
-        is ProviderSecretsDto.GitHttps -> providerSecrets.secret
-        is ProviderSecretsDto.GitHub -> providerSecrets.token
-        null -> null
-    }
+    val secret =
+        when (providerSecrets) {
+            is ProviderSecretsDto.GitHttps -> providerSecrets.secret
+            is ProviderSecretsDto.GitHub -> providerSecrets.token
+            null -> null
+        }
     return SyncSecrets(secret)
 }
 

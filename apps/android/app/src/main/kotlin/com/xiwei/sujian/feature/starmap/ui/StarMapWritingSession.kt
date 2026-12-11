@@ -11,7 +11,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xiwei.sujian.app.di.LocalSujianAppDependencies
 import com.xiwei.sujian.feature.stats.data.WritingStatsRepository
 import kotlinx.coroutines.delay
-import uniffi.writer_core.WritingActivitySegmentInputDto
 import java.util.UUID
 
 /**
@@ -45,19 +44,14 @@ internal class StarMapWritingSession(
         val endMono = SystemClock.elapsedRealtime()
         val endWall = System.currentTimeMillis()
         if (endMono > startAtMonoMs && sessionId.isNotEmpty()) {
-            repository.recordWritingActivitySegment(
-                WritingActivitySegmentInputDto(
-                    platform = "android",
-                    projectId = projectId.orEmpty(),
-                    volumeId = "",
-                    chapterId = "",
-                    starmapId = starMapId,
-                    sessionId = sessionId,
-                    startAtMs = startAtWallMs,
-                    endAtMs = endWall,
-                    pauseReason = reason,
-                    eventId = UUID.randomUUID().toString(),
-                ),
+            repository.recordStarMapWritingSegment(
+                starmapId = starMapId,
+                projectId = projectId,
+                sessionId = sessionId,
+                startAtMs = startAtWallMs,
+                endAtMs = endWall,
+                pauseReason = reason,
+                eventId = UUID.randomUUID().toString(),
             )
         }
         startAtMonoMs = endMono
@@ -85,9 +79,10 @@ internal fun rememberStarMapWritingSession(
 ): StarMapWritingSession {
     val repository = LocalSujianAppDependencies.current.statsRepository
     val lifecycleOwner = LocalLifecycleOwner.current
-    val session = remember(starMapId, projectId) {
-        StarMapWritingSession(starMapId, projectId, repository)
-    }
+    val session =
+        remember(starMapId, projectId) {
+            StarMapWritingSession(starMapId, projectId, repository)
+        }
     LaunchedEffect(session) {
         while (true) {
             delay(30_000)
@@ -95,11 +90,12 @@ internal fun rememberStarMapWritingSession(
         }
     }
     DisposableEffect(session, lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                session.pause("background")
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    session.pause("background")
+                }
             }
-        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)

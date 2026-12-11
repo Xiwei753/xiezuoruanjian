@@ -99,11 +99,12 @@ private suspend fun SettingsViewModel.runCommandTransaction(
         // 刷新失败必须走现有同步结果展示，不能让旧 profile 冒充刷新成功。
         _uiState.update {
             it.copy(
-                syncResult = StructuredSyncResult(
-                    statusCode = SYNC_STATUS_ERROR,
-                    messageKey = MSG_UNEXPECTED_ERROR,
-                    sanitizedDiagnostic = e.message,
-                ),
+                syncResult =
+                    StructuredSyncResult(
+                        statusCode = SYNC_STATUS_ERROR,
+                        messageKey = MSG_UNEXPECTED_ERROR,
+                        sanitizedDiagnostic = e.message,
+                    ),
             )
         }
     }
@@ -273,11 +274,12 @@ suspend fun SettingsViewModel.executeDiagnosticsTransaction(
         // 能力/安全存储状态刷新失败走现有同步结果展示，不静默保留旧值。
         _uiState.update {
             it.copy(
-                syncResult = StructuredSyncResult(
-                    statusCode = SYNC_STATUS_ERROR,
-                    messageKey = MSG_UNEXPECTED_ERROR,
-                    sanitizedDiagnostic = e.message,
-                ),
+                syncResult =
+                    StructuredSyncResult(
+                        statusCode = SYNC_STATUS_ERROR,
+                        messageKey = MSG_UNEXPECTED_ERROR,
+                        sanitizedDiagnostic = e.message,
+                    ),
             )
         }
     }

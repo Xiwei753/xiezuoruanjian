@@ -75,30 +75,29 @@ import com.xiwei.sujian.feature.editor.session.DocumentSaveReceiptTracker
 import com.xiwei.sujian.feature.editor.session.EditorAppliedEvent
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionAcceptResult
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionCoordinator
-import com.xiwei.sujian.feature.editor.session.EditorCorrectionIgnoreScope
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionIdentity
+import com.xiwei.sujian.feature.editor.session.EditorCorrectionIgnoreScope
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionState
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionSuggestion
 import com.xiwei.sujian.feature.editor.session.EditorDocumentUpdate
 import com.xiwei.sujian.feature.editor.session.EditorEditSource
-import com.xiwei.sujian.feature.editor.session.toEditorOperationKind
-import com.xiwei.sujian.feature.editor.session.toSessionDelta
 import com.xiwei.sujian.feature.editor.session.EditorSessionCoordinator
 import com.xiwei.sujian.feature.editor.session.TargetDocumentFact
 import com.xiwei.sujian.feature.editor.session.applyLocalEdit
+import com.xiwei.sujian.feature.editor.session.toEditorOperationKind
+import com.xiwei.sujian.feature.editor.session.toSessionDelta
 import com.xiwei.sujian.feature.project.data.ChapterRepository
 import com.xiwei.sujian.feature.project.data.ProjectRepository
 import com.xiwei.sujian.feature.project.data.RecentEditsRepository
 import com.xiwei.sujian.feature.settings.data.SettingsRepository
 import com.xiwei.sujian.feature.stats.data.WritingStatsRepository
 import com.xiwei.sujian.feature.sync.data.SyncRepository
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -106,6 +105,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import java.io.File
 
 @Suppress("TooManyFunctions")
 class EditorViewModel(
@@ -129,16 +129,16 @@ class EditorViewModel(
      */
     internal var _appServiceBridge: AppServiceBridge? = null
 
-    private var correctionCoordinator: EditorCorrectionCoordinator? = null
-    private val correctionResourceRepository = CorrectionResourceRepository(application)
-    private val _correctionResourceState = MutableStateFlow(EditorCorrectionResourceState())
+    internal var correctionCoordinator: EditorCorrectionCoordinator? = null
+    internal val correctionResourceRepository = CorrectionResourceRepository(application)
+    internal val _correctionResourceState = MutableStateFlow(EditorCorrectionResourceState())
     val correctionResourceState: StateFlow<EditorCorrectionResourceState> = _correctionResourceState.asStateFlow()
     private var correctionResourcesLoaded = false
     private val emptyCorrectionState = MutableStateFlow(EditorCorrectionState())
     val correctionState: StateFlow<EditorCorrectionState>
         get() = correctionCoordinator?.state ?: emptyCorrectionState.asStateFlow()
 
-    private val _correctionHintEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    internal val _correctionHintEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val correctionHintEvents = _correctionHintEvents.asSharedFlow()
 
     /**
@@ -146,7 +146,7 @@ class EditorViewModel(
      * 按 targetId 生命周期创建/释放，不每次重组重新创建。
      * WritingPane 通过 [bridgeForTarget] 消费同一实例。
      */
-    private val _bridges = mutableMapOf<String, EditorTextFieldStateBridge>()
+    internal val _bridges = mutableMapOf<String, EditorTextFieldStateBridge>()
 
     internal val projectRepository: ProjectRepository
         get() =
@@ -209,31 +209,17 @@ class EditorViewModel(
     ) {
         // #630 评论 5327560790: 首次注入 SettingsRepository 后立刻启动一次初始设置读取，
         // 不等 ON_RESUME 事件 — 保证首帧 typography snapshot 来自持久化权威设置。
-        val firstSettingsRepositoryAttach = _settingsRepository == null
-        if (_projectRepository == null) _projectRepository = projectRepo
-        if (_settingsRepository == null) _settingsRepository = settingsRepo
-        if (syncRepo != null && _syncRepository == null) _syncRepository = syncRepo
-        if (chapterRepo != null) _chapterRepository = chapterRepo
-        if (recentEditsRepo != null) _recentEditsRepository = recentEditsRepo
-        if (statsRepo != null) _statsRepository = statsRepo
-        if (syncStatusRepo != null && _syncStatusRepository !== syncStatusRepo) {
-            _syncStatusRepository = syncStatusRepo
-            restartSyncObserver()
-        }
-        if (sessionCoordinator != null && _sessionCoordinator !== sessionCoordinator) {
-            _sessionCoordinator = sessionCoordinator
-        }
-        if (appServiceBridge != null) {
-            _appServiceBridge = appServiceBridge
-        }
-        if (correctionCoordinator == null && _sessionCoordinator != null && _appServiceBridge != null) {
-            correctionCoordinator =
-                EditorCorrectionCoordinator(
-                    appServiceBridge = _appServiceBridge!!,
-                    sessionCoordinator = _sessionCoordinator!!,
-                    currentIdentity = ::currentCorrectionIdentity,
-                )
-        }
+        val firstSettingsRepositoryAttach =
+            this.applyInjectedRepositories(
+                projectRepo = projectRepo,
+                settingsRepo = settingsRepo,
+                syncRepo = syncRepo,
+                syncStatusRepo = syncStatusRepo,
+                chapterRepo = chapterRepo,
+                recentEditsRepo = recentEditsRepo,
+                statsRepo = statsRepo,
+            )
+        this.applyInjectedSessionServices(sessionCoordinator, appServiceBridge)
         if (firstSettingsRepositoryAttach) {
             viewModelScope.launch {
                 val snapshot = loadEditorSettingsSnapshot()
@@ -248,23 +234,7 @@ class EditorViewModel(
             }
         }
         // #595 三/四：同步前统一 flush 活动正文（ActiveDocumentGate）。
-        registerActiveDocumentGateIfNeeded()
-    }
-
-    // #595 三/四：同步前统一 flush 活动正文（ActiveDocumentGate）。
-    // 注册携带 owner token（本 VM 实例）：旧实例 onCleared 只能关闭自己的
-    // 注册，不能清掉新实例的 flusher（Activity 重建/生命周期交错防护）。
-    private fun registerActiveDocumentGateIfNeeded() {
-        if (gateRegistration != null) return
-        gateRegistration =
-            ActiveDocumentGate.register(
-                this,
-                flush = { requestSave().await() },
-                documentIdentity = {
-                    val lease = _sessionCoordinator?.currentInputLease()
-                    if (lease != null) "${lease.targetId}:${lease.sessionId}:${lease.epoch}" else null
-                },
-            )
+        this.registerActiveDocumentGateIfNeeded()
     }
 
     /**
@@ -308,6 +278,7 @@ class EditorViewModel(
     internal var currentSession: EditorSession? = null
 
     internal var initialWordCount = 0
+
     /** 本次打开章节的正文基线，仅首条证明事件上报一次。 */
     internal var proofBaselineText: String = ""
     internal var proofBaselineSent: Boolean = false
@@ -451,27 +422,7 @@ class EditorViewModel(
      * - 空正文 + 已编辑但未清空 → 防御性失败（磁盘与屏幕不一致）。
      */
 
-    fun updateChapterNote(newNote: String) {
-        val session = currentSession ?: return
-
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                chapterRepository.updateChapterNote(session.projectId, session.volumeId, session.chapterId, newNote)
-                launch(kotlinx.coroutines.Dispatchers.Main) {
-                    _uiState.value = _uiState.value.copy(chapterNote = newNote)
-                }
-            } catch (e: Throwable) {
-                launch(kotlinx.coroutines.Dispatchers.Main) {
-                    emitErrorEvent(
-                        getApplication<Application>().getString(
-                            R.string.error_update_chapter_note_failed,
-                            e.message ?: "",
-                        ),
-                    )
-                }
-            }
-        }
-    }
+    fun updateChapterNote(newNote: String) = this.updateChapterNoteAsync(newNote)
 
     /**
      * #641 评论1 第2节：获取或创建 target 对应的 [EditorTextFieldStateBridge]。
@@ -495,47 +446,7 @@ class EditorViewModel(
     fun bridgeForTarget(
         targetId: String,
         initialText: String,
-    ): EditorTextFieldStateBridge {
-        _bridges[targetId]?.let { return it }
-
-        val coordinator =
-            _sessionCoordinator
-                ?: error(
-                    "EditorViewModel.bridgeForTarget: sessionCoordinator not injected " + // i18n-exempt
-                        "— must be created via Factory(SujianAppDependencies)",
-                )
-        val bridge =
-            _appServiceBridge
-                ?: error(
-                    "EditorViewModel.bridgeForTarget: appServiceBridge not injected " + // i18n-exempt
-                        "— must be created via Factory(SujianAppDependencies)",
-                )
-
-        val snapshot = coordinator.queryTargetSnapshot(targetId)
-        val initialSelection =
-            if (snapshot != null) {
-                TextOffsetUtils.utf16TextRangeForUtf8(
-                    snapshot.text,
-                    snapshot.selectionAnchorUtf8,
-                    snapshot.selectionHeadUtf8,
-                )
-            } else {
-                TextRange(0, 0)
-            }
-        val effectiveInitialText = snapshot?.text ?: initialText
-
-        val commitToCore: (CommittedTextEdit) -> CommitResult = { edit ->
-            commitEditToCore(targetId, coordinator, bridge, edit)
-        }
-
-        return _bridges.getOrPut(targetId) {
-            EditorTextFieldStateBridge(
-                initialText = effectiveInitialText,
-                initialSelection = initialSelection,
-                commitToCore = commitToCore,
-            )
-        }
-    }
+    ): EditorTextFieldStateBridge = this.obtainBridgeForTarget(targetId, initialText)
 
     /**
      * Issue #1064：开章/回前台/同步回流只恢复 Core 的缓存快照，不触发扫描；
@@ -543,7 +454,7 @@ class EditorViewModel(
      */
     fun restoreCorrectionSnapshot(targetId: String) {
         if (inputFrozen || isLoadingChapter) return
-        val identity = currentCorrectionIdentity() ?: return
+        val identity = this.currentCorrectionIdentity() ?: return
         if (identity.targetId != targetId) return
         val correction = correctionCoordinator ?: return
         viewModelScope.launch {
@@ -556,7 +467,7 @@ class EditorViewModel(
      * 连续输入不重置；同一章节重复调用是幂等的。
      */
     fun startCorrectionSchedule(targetId: String) {
-        val identity = currentCorrectionIdentity() ?: return
+        val identity = this.currentCorrectionIdentity() ?: return
         if (identity.targetId != targetId) return
         correctionCoordinator?.startPeriodicScan(identity)
     }
@@ -574,138 +485,11 @@ class EditorViewModel(
      * Issue #1064 手动校对：立即提交当前已结算正文的增量检查（复用同一单飞入口）；
      * 扫描进行中时合并待办，不并行跑模型，也不自动修改正文。
      */
-    fun requestCorrectionChapter(targetId: String) {
-        if (inputFrozen || isLoadingChapter) return
-        val identity = currentCorrectionIdentity() ?: return
-        if (identity.targetId != targetId) return
-        val correction = correctionCoordinator ?: return
-        viewModelScope.launch {
-            try {
-                correction.checkChapter(identity)
-            } finally {
-                withContext(NonCancellable + Dispatchers.IO) { removeReleasedCorrectionModels() }
-            }
-        }
-    }
+    fun requestCorrectionChapter(targetId: String) = this.requestCorrectionChapterScan(targetId)
 
-    fun importCorrectionModel(uri: Uri) {
-        if (_correctionResourceState.value.preparing) return
-        viewModelScope.launch {
-            _correctionResourceState.value = _correctionResourceState.value.copy(preparing = true, feedback = null)
-            var importedModel: ImportedCorrectionModel? = null
-            try {
-                val model = withContext(Dispatchers.IO) { correctionResourceRepository.stageModel(uri) }
-                importedModel = model
-                val result =
-                    withContext(Dispatchers.IO) {
-                        _appServiceBridge?.setCorrectionModelPath(model.file.absolutePath)
-                    }
-                when (result) {
-                    is com.xiwei.sujian.core.interop.common.BridgeResult.Success -> {
-                        withContext(Dispatchers.IO) { correctionResourceRepository.setActiveModel(model) }
-                        withContext(Dispatchers.IO) { removeReleasedCorrectionModels() }
-                        // Issue #1064: model identity changed — only mark the
-                        // chapter dirty; the next periodic/manual check revalidates.
-                        correctionCoordinator?.markScanPending()
-                        refreshCorrectionResourceState(
-                            CorrectionResourceFeedback(
-                                CorrectionResourceFeedbackLevel.Success,
-                                getApplication<Application>().getString(
-                                    R.string.editor_correction_resource_model_configured_feedback,
-                                ),
-                            ),
-                        )
-                    }
-                    is com.xiwei.sujian.core.interop.common.BridgeResult.Error,
-                    com.xiwei.sujian.core.interop.common.BridgeResult.NotLoaded,
-                    null -> {
-                        withContext(Dispatchers.IO) { correctionResourceRepository.discardModel(model) }
-                        refreshCorrectionResourceState(
-                            CorrectionResourceFeedback(
-                                CorrectionResourceFeedbackLevel.Error,
-                                getApplication<Application>().getString(R.string.editor_correction_resource_model_failed),
-                            ),
-                        )
-                    }
-                }
-            } catch (_: Exception) {
-                importedModel?.let { model ->
-                    withContext(Dispatchers.IO) { correctionResourceRepository.discardModel(model) }
-                }
-                refreshCorrectionResourceState(
-                    CorrectionResourceFeedback(
-                        CorrectionResourceFeedbackLevel.Error,
-                        getApplication<Application>().getString(R.string.editor_correction_resource_model_failed),
-                    ),
-                )
-            }
-        }
-    }
+    fun importCorrectionModel(uri: Uri) = this.importCorrectionModelFromUri(uri)
 
-    /** Removes superseded model copies only when Core confirms no active or leased reference. */
-    private fun removeReleasedCorrectionModels() {
-        val bridge = _appServiceBridge ?: return
-        val activePath = correctionResourceRepository.activeModelFile()
-            ?.let { runCatching { it.canonicalFile }.getOrNull() ?: it }
-        val previousModels = correctionResourceRepository.installedModels()
-            .filter { file -> activePath == null || runCatching { file.canonicalFile }.getOrNull() != activePath }
-        previousModels.forEach { file ->
-            val statusResult =
-                runCatching { bridge.getCorrectionModelPathStatus(file.absolutePath) }.getOrNull()
-            if (statusResult is com.xiwei.sujian.core.interop.common.BridgeResult.Success) {
-                runCatching {
-                    correctionResourceRepository.deleteModelIfCoreReleased(
-                        file = file,
-                        configured = statusResult.data.configured,
-                        inUse = statusResult.data.inUse,
-                        deletionEligible = statusResult.data.deletionEligible,
-                    )
-                }
-            }
-        }
-    }
-
-    fun importCorrectionDictionaries(uris: List<Uri>) {
-        if (_correctionResourceState.value.preparing || uris.isEmpty()) return
-        viewModelScope.launch {
-            _correctionResourceState.value = _correctionResourceState.value.copy(preparing = true, feedback = null)
-            try {
-                val result = withContext(Dispatchers.IO) { correctionResourceRepository.importDictionaries(uris) }
-                val feedback =
-                    when {
-                        result.importedFiles.isEmpty() -> CorrectionResourceFeedback(
-                            CorrectionResourceFeedbackLevel.Warning,
-                            getApplication<Application>().getString(R.string.editor_correction_resource_dictionary_unsupported),
-                        )
-                        result.unsupportedFiles.isNotEmpty() -> CorrectionResourceFeedback(
-                            CorrectionResourceFeedbackLevel.Warning,
-                            getApplication<Application>().getString(
-                                R.string.editor_correction_resource_dictionary_partial,
-                                result.importedFiles.distinct().size,
-                                result.unsupportedFiles.size,
-                            ),
-                        )
-                        else -> CorrectionResourceFeedback(
-                            CorrectionResourceFeedbackLevel.Success,
-                            getApplication<Application>().getString(R.string.editor_correction_resource_dictionary_imported),
-                        )
-                    }
-                if (result.importedFiles.isNotEmpty()) {
-                    // Issue #1064: dictionary resources changed the scanner
-                    // fingerprint — mark dirty and wait for the periodic round.
-                    correctionCoordinator?.markScanPending()
-                }
-                refreshCorrectionResourceState(feedback)
-            } catch (_: Exception) {
-                refreshCorrectionResourceState(
-                    CorrectionResourceFeedback(
-                        CorrectionResourceFeedbackLevel.Error,
-                        getApplication<Application>().getString(R.string.editor_correction_resource_dictionary_failed),
-                    ),
-                )
-            }
-        }
-    }
+    fun importCorrectionDictionaries(uris: List<Uri>) = this.importCorrectionDictionariesFromUris(uris)
 
     /**
      * #985：启动时准备内置 MacBERT4CSC ONNX 资源包 — 随 APK 打包的模型在首次
@@ -715,64 +499,17 @@ class EditorViewModel(
      * 自动切换到内置 ONNX 资源。任何一步失败都静默跳过，Core 继续使用固定
      * 规则纠错，不阻断编辑。
      */
-    private suspend fun prepareBundledCorrectionModelIfNeeded() {
-        val active = correctionResourceRepository.activeModelFile()
-        if (active != null && File(active, "model.onnx").isFile &&
-            File(active, "vocab.txt").isFile && File(active, "tokenizer.json").isFile
-        ) {
-            return
-        }
-        val model =
-            try {
-                withContext(Dispatchers.IO) { correctionResourceRepository.ensureBundledModel() }
-            } catch (_: Exception) {
-                return
-            }
-        val result =
-            withContext(Dispatchers.IO) {
-                runCatching { _appServiceBridge?.setCorrectionModelPath(model.absolutePath) }.getOrNull()
-            }
-        if (result !is com.xiwei.sujian.core.interop.common.BridgeResult.Success) {
-            // 内置模型交给 Core 失败时不写任何应用状态：Core 继续用规则纠错。
-            return
-        }
-        withContext(Dispatchers.IO) {
-            correctionResourceRepository.setActiveModel(
-                ImportedCorrectionModel(
-                    file = model,
-                    displayName = "内置 MacBERT4CSC",
-                    contentHash = "",
-                    createdByImport = false,
-                ),
-            )
-        }
-    }
+    private suspend fun prepareBundledCorrectionModelIfNeeded() = this.ensureBundledCorrectionModel()
 
-    private suspend fun refreshCorrectionResourceState(feedback: CorrectionResourceFeedback? = null) {
-        val files = withContext(Dispatchers.IO) { correctionResourceRepository.currentFiles() }
-        val coreStatus = withContext(Dispatchers.IO) {
-            when (val result = _appServiceBridge?.getCorrectionResourceStatus()) {
-                is com.xiwei.sujian.core.interop.common.BridgeResult.Success -> result.data
-                else -> null
-            }
-        }
-        _correctionResourceState.value =
-            EditorCorrectionResourceState(
-                activeModelDisplayName = files.activeModelDisplayName,
-                modelConfigured = coreStatus?.modelConfigured ?: files.activeModelDisplayName != null,
-                modelFileAvailable = coreStatus?.modelFileAvailable ?: files.activeModelDisplayName != null,
-                bundledLexiconAvailable = coreStatus?.bundledLexiconAvailable ?: false,
-                dictionaryFiles = coreStatus?.installedDictionaryFiles ?: files.dictionaryFiles,
-                feedback = feedback,
-            )
-    }
+    private suspend fun refreshCorrectionResourceState(feedback: CorrectionResourceFeedback? = null) =
+        this.loadCorrectionResourceState(feedback)
 
     fun ignoreCorrectionSuggestion(
         targetId: String,
         suggestion: EditorCorrectionSuggestion,
         scope: EditorCorrectionIgnoreScope,
     ) {
-        val identity = currentCorrectionIdentity() ?: return
+        val identity = this.currentCorrectionIdentity() ?: return
         if (identity.targetId != targetId) return
         val correction = correctionCoordinator ?: return
         viewModelScope.launch {
@@ -784,8 +521,11 @@ class EditorViewModel(
         }
     }
 
-    fun addCorrectionDictionaryEntry(targetId: String, entry: String) {
-        val identity = currentCorrectionIdentity() ?: return
+    fun addCorrectionDictionaryEntry(
+        targetId: String,
+        entry: String,
+    ) {
+        val identity = this.currentCorrectionIdentity() ?: return
         if (identity.targetId != targetId) return
         val correction = correctionCoordinator ?: return
         viewModelScope.launch {
@@ -801,211 +541,7 @@ class EditorViewModel(
     fun acceptCorrectionSuggestion(
         targetId: String,
         suggestion: EditorCorrectionSuggestion,
-    ) {
-        if (inputFrozen || isLoadingChapter) return
-        val identity = currentCorrectionIdentity() ?: return
-        if (identity.targetId != targetId) return
-        val correction = correctionCoordinator ?: return
-        viewModelScope.launch {
-            when (val result = correction.accept(identity, suggestion)) {
-                is EditorCorrectionAcceptResult.Applied -> {
-                    applyAuthoritativeToBridge(
-                        targetId,
-                        result.after.text,
-                        result.after.selectionAnchorUtf8,
-                        result.after.selectionHeadUtf8,
-                    )
-                    val edit = result.edit
-                    onEditorApplied(
-                        EditorAppliedEvent(
-                            revision = edit.newRevision,
-                            transactionId = edit.transactionId,
-                            operationKind = edit.operationKind.toEditorOperationKind(),
-                            source = EditorEditSource.PROGRAMMATIC,
-                            cause = edit.cause,
-                            contentChanged = edit.displayPatches.isNotEmpty(),
-                            contentDelta = edit.contentDelta.toSessionDelta(),
-                            selectionAnchorUtf8 = edit.newSelectionAnchor,
-                            selectionHeadUtf8 = edit.newSelectionHead,
-                            oldSelectionAnchorUtf8 = edit.oldSelectionAnchor,
-                            oldSelectionHeadUtf8 = edit.oldSelectionHead,
-                            changes = edit.changes,
-                            beforeTextSha256 = edit.beforeTextSha256,
-                            afterTextSha256 = edit.afterTextSha256,
-                        ),
-                    )
-                    _editFactEvents.send(
-                        CoreEditFactEvent(
-                            targetId = targetId,
-                            transactionId = edit.transactionId,
-                            baseRevision = edit.baseRevision,
-                            newRevision = edit.newRevision,
-                            oldText = result.before.text,
-                            newText = result.after.text,
-                            cause = edit.cause,
-                            operationKind = result.edit.operationKind,
-                            offsetMap = edit.offsetMap,
-                            oldSelectionHeadUtf8 = edit.oldSelectionHead,
-                            newSelectionHeadUtf8 = edit.newSelectionHead,
-                        ),
-                    )
-                    _correctionHintEvents.tryEmit(
-                        getApplication<Application>().getString(R.string.editor_correction_applied),
-                    )
-                }
-                EditorCorrectionAcceptResult.Stale,
-                EditorCorrectionAcceptResult.Rejected,
-                -> Unit
-            }
-        }
-    }
-
-    private fun currentCorrectionIdentity(): EditorCorrectionIdentity? {
-        if (inputFrozen || isLoadingChapter) return null
-        val session = currentSession ?: return null
-        return EditorCorrectionIdentity(
-            projectId = session.projectId,
-            volumeId = session.volumeId,
-            chapterId = session.chapterId,
-            targetId = chapterTargetId(session.projectId, session.volumeId, session.chapterId),
-        )
-    }
-
-    /**
-     * #641 评论1 第2节：bridge commitToCore 实现 — UTF-16→UTF-8 偏移转换后调
-     * Core replace，成功时 applyLocalEdit 推进 session，失败时回退到权威正文。
-     * 从 [bridgeForTarget] 提取以控制方法长度与认知复杂度。
-     *
-     * 注意：Core 的 newAffectedByteRanges 在 CJK/emoji/多行上依赖完整 newText
-     * 做 UTF-8 byte→UTF-16 换算；displayPatches.firstOrNull()?.insertedText 只是
-     * 插入片段，不是完整正文，会导致 range 错位。必须用完整 old/new 文本。
-     */
-    private fun commitEditToCore(
-        targetId: String,
-        coordinator: EditorSessionCoordinator,
-        bridge: AppServiceBridge,
-        edit: CommittedTextEdit,
-    ): CommitResult {
-        // #641 评论 问题4d：第二层 frozen 守卫 — 章节切换期间 inputFrozen=true，
-        // 即使 BasicTextField 的 readOnly 门控失效（重组时序/状态竞争），
-        // 也不把输入写进 Core。读取权威 Core snapshot 返回 Rejected，
-        // 由 EditorTextFieldStateBridge.applyAuthoritativeText 把 TextFieldState 拉回权威正文。
-        if (inputFrozen) {
-            val frozenSnapshot = coordinator.queryTargetSnapshot(targetId)
-            if (frozenSnapshot != null) {
-                return CommitResult.Rejected(
-                    frozenSnapshot.text,
-                    TextOffsetUtils.utf16TextRangeForUtf8(
-                        frozenSnapshot.text,
-                        frozenSnapshot.selectionAnchorUtf8,
-                        frozenSnapshot.selectionHeadUtf8,
-                    ),
-                )
-            }
-        }
-        val lease = coordinator.currentInputLease()
-        if (lease == null || lease.targetId != targetId) {
-            return CommitResult.Rejected(edit.oldText, edit.selection)
-        }
-        val byteStart = TextOffsetUtils.utf8OffsetForCharIndex(edit.oldText, edit.replaceStart)
-        val byteEndExclusive = TextOffsetUtils.utf8OffsetForCharIndex(edit.oldText, edit.replaceEndExclusive)
-        val kernelBridge = TextEditSessionBridge(bridge, lease.sessionId)
-        val currentSnapshot = coordinator.queryTargetSnapshot(targetId)
-        val expectedRevision = currentSnapshot?.revision ?: 0L
-        val result =
-            kernelBridge.replace(
-                byteStart = byteStart,
-                byteEndExclusive = byteEndExclusive,
-                replacementText = edit.newText,
-                originalText = edit.oldText,
-                cause = uniffi.writer_core.EditorTransactionCauseDto.TYPING,
-                expectedRevision = expectedRevision,
-            )
-        if (result != null) {
-            coordinator.applyLocalEdit(
-                EditorDocumentUpdate.LocalInput(
-                    targetId = targetId,
-                    revision = result.newRevision.toLong(),
-                    transactionId = result.transactionId.toLong(),
-                    selectionAnchorUtf8 = result.newSelectionAnchor.toInt(),
-                    selectionHeadUtf8 = result.newSelectionHead.toInt(),
-                    lease = lease,
-                    contentChanged = result.displayPatches.isNotEmpty(),
-                ),
-            )
-            // #735 评论 5771063665：Core 返回编辑事实 — 发布纯数据事件到通道，UI 层
-            // （WritingPaneEditorContent）收集后映射为 EditorEditFact 喂给
-            // ComposeEditorVisualState.onEditFact。
-            // 必须用完整 old/new 文本：删除范围用完整 oldText，插入/移动范围用完整 newText。
-            val editResult = com.xiwei.sujian.feature.editor.projection.EditResult.fromDto(result)
-            // Issue #1008：普通 IME/键盘提交同样进入统计与手写证明入口，
-            // 携带 Core 返回的实际 changes 与前后选区，不再只走校对事件通道。
-            onEditorApplied(
-                EditorAppliedEvent(
-                    revision = result.newRevision.toLong(),
-                    transactionId = result.transactionId.toLong(),
-                    operationKind = editResult.operationKind.toEditorOperationKind(),
-                    source = EditorEditSource.NORMAL,
-                    cause = editResult.cause,
-                    contentChanged = result.displayPatches.isNotEmpty(),
-                    contentDelta = editResult.contentDelta.toSessionDelta(),
-                    selectionAnchorUtf8 = result.newSelectionAnchor.toInt(),
-                    selectionHeadUtf8 = result.newSelectionHead.toInt(),
-                    oldSelectionAnchorUtf8 = result.oldSelectionAnchor.toInt(),
-                    oldSelectionHeadUtf8 = result.oldSelectionHead.toInt(),
-                    changes = editResult.changes,
-                    beforeTextSha256 = editResult.beforeTextSha256,
-                    afterTextSha256 = editResult.afterTextSha256,
-                ),
-            )
-            // 完整提交后的正文；校对增量请求必须带事务时捕获的文本，避免排队期间
-            // Core 内核已推进后重新读取到更新版本而丢失本地增量。
-            val fullNewText =
-                buildString {
-                    append(edit.oldText.substring(0, edit.replaceStart))
-                    append(edit.newText)
-                    append(edit.oldText.substring(edit.replaceEndExclusive))
-                }
-            val correctionIdentity = currentCorrectionIdentity()
-            if (correctionIdentity != null && correctionIdentity.targetId == targetId &&
-                editResult.displayPatches.isNotEmpty()
-            ) {
-                // Issue #1064: queue only the stage-one dirty ranges; the model
-                // runs on the foreground chapter's 60s round or a manual check.
-                correctionCoordinator?.enqueueEdits(correctionIdentity, editResult, lease)
-            }
-            viewModelScope.launch {
-                _editFactEvents.send(
-                    CoreEditFactEvent(
-                        targetId = targetId,
-                        transactionId = editResult.transactionId,
-                        baseRevision = editResult.baseRevision,
-                        newRevision = editResult.newRevision,
-                        oldText = edit.oldText,
-                        newText = fullNewText,
-                        cause = editResult.cause,
-                        operationKind = editResult.operationKind,
-                        offsetMap = editResult.offsetMap,
-                        oldSelectionHeadUtf8 = result.oldSelectionHead.toInt(),
-                        newSelectionHeadUtf8 = result.newSelectionHead.toInt(),
-                    ),
-                )
-            }
-            return CommitResult.Accepted
-        }
-        val fallbackText = currentSnapshot?.text ?: edit.oldText
-        val fallbackSelection =
-            if (currentSnapshot != null) {
-                TextOffsetUtils.utf16TextRangeForUtf8(
-                    fallbackText,
-                    currentSnapshot.selectionAnchorUtf8,
-                    currentSnapshot.selectionHeadUtf8,
-                )
-            } else {
-                edit.selection
-            }
-        return CommitResult.Rejected(fallbackText, fallbackSelection)
-    }
+    ) = this.performAcceptCorrectionSuggestion(targetId, suggestion)
 
     /**
      * #641 评论1 第2节：切章节/返回时在 save/close 前调用 bridge.flushForClose，
@@ -1156,6 +692,566 @@ class EditorViewModel(
                 deps.appServiceBridge,
             )
             return vm as T
+        }
+    }
+}
+
+/**
+ * 注入 Repository 依赖（幂等）— 返回本次是否为首次注入 SettingsRepository，
+ * 调用方据此决定是否立刻启动首帧设置读取。
+ */
+private fun EditorViewModel.applyInjectedRepositories(
+    projectRepo: ProjectRepository,
+    settingsRepo: SettingsRepository,
+    syncRepo: SyncRepository?,
+    syncStatusRepo: com.xiwei.sujian.feature.sync.data.SyncStatusRepository?,
+    chapterRepo: ChapterRepository?,
+    recentEditsRepo: RecentEditsRepository?,
+    statsRepo: WritingStatsRepository?,
+): Boolean {
+    val firstSettingsRepositoryAttach = _settingsRepository == null
+    if (_projectRepository == null) _projectRepository = projectRepo
+    if (_settingsRepository == null) _settingsRepository = settingsRepo
+    if (syncRepo != null && _syncRepository == null) _syncRepository = syncRepo
+    if (chapterRepo != null) _chapterRepository = chapterRepo
+    if (recentEditsRepo != null) _recentEditsRepository = recentEditsRepo
+    if (statsRepo != null) _statsRepository = statsRepo
+    if (syncStatusRepo != null && _syncStatusRepository !== syncStatusRepo) {
+        _syncStatusRepository = syncStatusRepo
+        this.restartSyncObserver()
+    }
+    return firstSettingsRepositoryAttach
+}
+
+/** 注入会话协调器 / Core 桥，并据此创建一次纠错协调器（幂等）。 */
+private fun EditorViewModel.applyInjectedSessionServices(
+    sessionCoordinator: EditorSessionCoordinator?,
+    appServiceBridge: AppServiceBridge?,
+) {
+    if (sessionCoordinator != null && _sessionCoordinator !== sessionCoordinator) {
+        _sessionCoordinator = sessionCoordinator
+    }
+    if (appServiceBridge != null) {
+        _appServiceBridge = appServiceBridge
+    }
+    if (correctionCoordinator == null && _sessionCoordinator != null && _appServiceBridge != null) {
+        correctionCoordinator =
+            EditorCorrectionCoordinator(
+                appServiceBridge = _appServiceBridge!!,
+                sessionCoordinator = _sessionCoordinator!!,
+                currentIdentity = { this.currentCorrectionIdentity() },
+            )
+    }
+}
+
+// #595 三/四：同步前统一 flush 活动正文（ActiveDocumentGate）。
+// 注册携带 owner token（本 VM 实例）：旧实例 onCleared 只能关闭自己的
+// 注册，不能清掉新实例的 flusher（Activity 重建/生命周期交错防护）。
+private fun EditorViewModel.registerActiveDocumentGateIfNeeded() {
+    if (gateRegistration != null) return
+    gateRegistration =
+        ActiveDocumentGate.register(
+            this,
+            flush = { this.requestSave().await() },
+            documentIdentity = {
+                val lease = _sessionCoordinator?.currentInputLease()
+                if (lease != null) "${lease.targetId}:${lease.sessionId}:${lease.epoch}" else null
+            },
+        )
+}
+
+private fun EditorViewModel.updateChapterNoteAsync(newNote: String) {
+    val session = currentSession ?: return
+    val viewModel = this
+    this.viewModelScope.launch(Dispatchers.IO) {
+        try {
+            chapterRepository.updateChapterNote(session.projectId, session.volumeId, session.chapterId, newNote)
+            launch(Dispatchers.Main) {
+                viewModel._uiState.value = viewModel._uiState.value.copy(chapterNote = newNote)
+            }
+        } catch (e: Throwable) {
+            launch(Dispatchers.Main) {
+                viewModel.emitErrorEvent(
+                    viewModel.getApplication<Application>().getString(
+                        R.string.error_update_chapter_note_failed,
+                        e.message ?: "",
+                    ),
+                )
+            }
+        }
+    }
+}
+
+private fun EditorViewModel.obtainBridgeForTarget(
+    targetId: String,
+    initialText: String,
+): EditorTextFieldStateBridge {
+    _bridges[targetId]?.let { return it }
+
+    val coordinator =
+        _sessionCoordinator
+            ?: error(
+                "EditorViewModel.bridgeForTarget: sessionCoordinator not injected " + // i18n-exempt
+                    "— must be created via Factory(SujianAppDependencies)",
+            )
+    val bridge =
+        _appServiceBridge
+            ?: error(
+                "EditorViewModel.bridgeForTarget: appServiceBridge not injected " + // i18n-exempt
+                    "— must be created via Factory(SujianAppDependencies)",
+            )
+
+    val snapshot = coordinator.queryTargetSnapshot(targetId)
+    val initialSelection =
+        if (snapshot != null) {
+            TextOffsetUtils.utf16TextRangeForUtf8(
+                snapshot.text,
+                snapshot.selectionAnchorUtf8,
+                snapshot.selectionHeadUtf8,
+            )
+        } else {
+            TextRange(0, 0)
+        }
+    val effectiveInitialText = snapshot?.text ?: initialText
+
+    val commitToCore: (CommittedTextEdit) -> CommitResult = { edit ->
+        this.commitEditToCore(targetId, coordinator, bridge, edit)
+    }
+
+    return _bridges.getOrPut(targetId) {
+        EditorTextFieldStateBridge(
+            initialText = effectiveInitialText,
+            initialSelection = initialSelection,
+            commitToCore = commitToCore,
+        )
+    }
+}
+
+/**
+ * #641 评论1 第2节：bridge commitToCore 实现 — UTF-16→UTF-8 偏移转换后调
+ * Core replace，成功时 applyLocalEdit 推进 session，失败时回退到权威正文。
+ *
+ * 注意：Core 的 newAffectedByteRanges 在 CJK/emoji/多行上依赖完整 newText
+ * 做 UTF-8 byte→UTF-16 换算；displayPatches.firstOrNull()?.insertedText 只是
+ * 插入片段，不是完整正文，会导致 range 错位。必须用完整 old/new 文本。
+ */
+private fun EditorViewModel.commitEditToCore(
+    targetId: String,
+    coordinator: EditorSessionCoordinator,
+    bridge: AppServiceBridge,
+    edit: CommittedTextEdit,
+): CommitResult {
+    // #641 评论 问题4d：第二层 frozen 守卫 — 章节切换期间 inputFrozen=true，
+    // 即使 BasicTextField 的 readOnly 门控失效（重组时序/状态竞争），
+    // 也不把输入写进 Core。读取权威 Core snapshot 返回 Rejected，
+    // 由 EditorTextFieldStateBridge.applyAuthoritativeText 把 TextFieldState 拉回权威正文。
+    if (inputFrozen) {
+        val frozenSnapshot = coordinator.queryTargetSnapshot(targetId)
+        if (frozenSnapshot != null) {
+            return CommitResult.Rejected(
+                frozenSnapshot.text,
+                TextOffsetUtils.utf16TextRangeForUtf8(
+                    frozenSnapshot.text,
+                    frozenSnapshot.selectionAnchorUtf8,
+                    frozenSnapshot.selectionHeadUtf8,
+                ),
+            )
+        }
+    }
+    val lease = coordinator.currentInputLease()
+    if (lease == null || lease.targetId != targetId) {
+        return CommitResult.Rejected(edit.oldText, edit.selection)
+    }
+    val byteStart = TextOffsetUtils.utf8OffsetForCharIndex(edit.oldText, edit.replaceStart)
+    val byteEndExclusive = TextOffsetUtils.utf8OffsetForCharIndex(edit.oldText, edit.replaceEndExclusive)
+    val kernelBridge = TextEditSessionBridge(bridge, lease.sessionId)
+    val currentSnapshot = coordinator.queryTargetSnapshot(targetId)
+    val expectedRevision = currentSnapshot?.revision ?: 0L
+    val result =
+        kernelBridge.replace(
+            byteStart = byteStart,
+            byteEndExclusive = byteEndExclusive,
+            replacementText = edit.newText,
+            originalText = edit.oldText,
+            cause = uniffi.writer_core.EditorTransactionCauseDto.TYPING,
+            expectedRevision = expectedRevision,
+        )
+    if (result != null) {
+        coordinator.applyLocalEdit(
+            EditorDocumentUpdate.LocalInput(
+                targetId = targetId,
+                revision = result.newRevision.toLong(),
+                transactionId = result.transactionId.toLong(),
+                selectionAnchorUtf8 = result.newSelectionAnchor.toInt(),
+                selectionHeadUtf8 = result.newSelectionHead.toInt(),
+                lease = lease,
+                contentChanged = result.displayPatches.isNotEmpty(),
+            ),
+        )
+        // #735 评论 5771063665：Core 返回编辑事实 — 发布纯数据事件到通道，UI 层
+        // （WritingPaneEditorContent）收集后映射为 EditorEditFact 喂给
+        // ComposeEditorVisualState.onEditFact。
+        // 必须用完整 old/new 文本：删除范围用完整 oldText，插入/移动范围用完整 newText。
+        val editResult = com.xiwei.sujian.feature.editor.projection.EditResult.fromDto(result)
+        // Issue #1008：普通 IME/键盘提交同样进入统计与手写证明入口，
+        // 携带 Core 返回的实际 changes 与前后选区，不再只走校对事件通道。
+        this.onEditorApplied(
+            EditorAppliedEvent(
+                revision = result.newRevision.toLong(),
+                transactionId = result.transactionId.toLong(),
+                operationKind = editResult.operationKind.toEditorOperationKind(),
+                source = EditorEditSource.NORMAL,
+                cause = editResult.cause,
+                contentChanged = result.displayPatches.isNotEmpty(),
+                contentDelta = editResult.contentDelta.toSessionDelta(),
+                selectionAnchorUtf8 = result.newSelectionAnchor.toInt(),
+                selectionHeadUtf8 = result.newSelectionHead.toInt(),
+                oldSelectionAnchorUtf8 = result.oldSelectionAnchor.toInt(),
+                oldSelectionHeadUtf8 = result.oldSelectionHead.toInt(),
+                changes = editResult.changes,
+                beforeTextSha256 = editResult.beforeTextSha256,
+                afterTextSha256 = editResult.afterTextSha256,
+            ),
+        )
+        // 完整提交后的正文；校对增量请求必须带事务时捕获的文本，避免排队期间
+        // Core 内核已推进后重新读取到更新版本而丢失本地增量。
+        val fullNewText =
+            buildString {
+                append(edit.oldText.substring(0, edit.replaceStart))
+                append(edit.newText)
+                append(edit.oldText.substring(edit.replaceEndExclusive))
+            }
+        val correctionIdentity = this.currentCorrectionIdentity()
+        if (correctionIdentity != null && correctionIdentity.targetId == targetId &&
+            editResult.displayPatches.isNotEmpty()
+        ) {
+            // Issue #1064: queue only the stage-one dirty ranges; the model
+            // runs on the foreground chapter's 60s round or a manual check.
+            correctionCoordinator?.enqueueEdits(correctionIdentity, editResult, lease)
+        }
+        this.viewModelScope.launch {
+            _editFactEvents.send(
+                CoreEditFactEvent(
+                    targetId = targetId,
+                    transactionId = editResult.transactionId,
+                    baseRevision = editResult.baseRevision,
+                    newRevision = editResult.newRevision,
+                    oldText = edit.oldText,
+                    newText = fullNewText,
+                    cause = editResult.cause,
+                    operationKind = editResult.operationKind,
+                    offsetMap = editResult.offsetMap,
+                    oldSelectionHeadUtf8 = result.oldSelectionHead.toInt(),
+                    newSelectionHeadUtf8 = result.newSelectionHead.toInt(),
+                ),
+            )
+        }
+        return CommitResult.Accepted
+    }
+    val fallbackText = currentSnapshot?.text ?: edit.oldText
+    val fallbackSelection =
+        if (currentSnapshot != null) {
+            TextOffsetUtils.utf16TextRangeForUtf8(
+                fallbackText,
+                currentSnapshot.selectionAnchorUtf8,
+                currentSnapshot.selectionHeadUtf8,
+            )
+        } else {
+            edit.selection
+        }
+    return CommitResult.Rejected(fallbackText, fallbackSelection)
+}
+
+private fun EditorViewModel.currentCorrectionIdentity(): EditorCorrectionIdentity? {
+    if (inputFrozen || isLoadingChapter) return null
+    val session = currentSession ?: return null
+    return EditorCorrectionIdentity(
+        projectId = session.projectId,
+        volumeId = session.volumeId,
+        chapterId = session.chapterId,
+        targetId = chapterTargetId(session.projectId, session.volumeId, session.chapterId),
+    )
+}
+
+private fun EditorViewModel.requestCorrectionChapterScan(targetId: String) {
+    if (inputFrozen || isLoadingChapter) return
+    val identity = this.currentCorrectionIdentity() ?: return
+    if (identity.targetId != targetId) return
+    val correction = correctionCoordinator ?: return
+    val viewModel = this
+    this.viewModelScope.launch {
+        try {
+            correction.checkChapter(identity)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                viewModel.removeReleasedCorrectionModelCopies()
+            }
+        }
+    }
+}
+
+private fun EditorViewModel.importCorrectionModelFromUri(uri: Uri) {
+    if (_correctionResourceState.value.preparing) return
+    val viewModel = this
+    this.viewModelScope.launch {
+        _correctionResourceState.value = _correctionResourceState.value.copy(preparing = true, feedback = null)
+        var importedModel: ImportedCorrectionModel? = null
+        try {
+            val model = withContext(Dispatchers.IO) { correctionResourceRepository.stageModel(uri) }
+            importedModel = model
+            val result =
+                withContext(Dispatchers.IO) {
+                    _appServiceBridge?.setCorrectionModelPath(model.file.absolutePath)
+                }
+            when (result) {
+                is com.xiwei.sujian.core.interop.common.BridgeResult.Success -> {
+                    withContext(Dispatchers.IO) { correctionResourceRepository.setActiveModel(model) }
+                    withContext(Dispatchers.IO) { viewModel.removeReleasedCorrectionModelCopies() }
+                    // Issue #1064: model identity changed — only mark the
+                    // chapter dirty; the next periodic/manual check revalidates.
+                    correctionCoordinator?.markScanPending()
+                    viewModel.loadCorrectionResourceState(
+                        CorrectionResourceFeedback(
+                            CorrectionResourceFeedbackLevel.Success,
+                            viewModel.getApplication<Application>().getString(
+                                R.string.editor_correction_resource_model_configured_feedback,
+                            ),
+                        ),
+                    )
+                }
+                is com.xiwei.sujian.core.interop.common.BridgeResult.Error,
+                com.xiwei.sujian.core.interop.common.BridgeResult.NotLoaded,
+                null,
+                -> {
+                    withContext(Dispatchers.IO) { correctionResourceRepository.discardModel(model) }
+                    viewModel.loadCorrectionResourceState(
+                        CorrectionResourceFeedback(
+                            CorrectionResourceFeedbackLevel.Error,
+                            viewModel.getApplication<Application>().getString(
+                                R.string.editor_correction_resource_model_failed,
+                            ),
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            importedModel?.let { model ->
+                withContext(Dispatchers.IO) { correctionResourceRepository.discardModel(model) }
+            }
+            viewModel.loadCorrectionResourceState(
+                CorrectionResourceFeedback(
+                    CorrectionResourceFeedbackLevel.Error,
+                    viewModel.getApplication<Application>().getString(R.string.editor_correction_resource_model_failed),
+                ),
+            )
+        }
+    }
+}
+
+/** Removes superseded model copies only when Core confirms no active or leased reference. */
+private fun EditorViewModel.removeReleasedCorrectionModelCopies() {
+    val bridge = _appServiceBridge ?: return
+    val activePath =
+        correctionResourceRepository.activeModelFile()
+            ?.let { runCatching { it.canonicalFile }.getOrNull() ?: it }
+    val previousModels =
+        correctionResourceRepository.installedModels()
+            .filter { file -> activePath == null || runCatching { file.canonicalFile }.getOrNull() != activePath }
+    previousModels.forEach { file ->
+        val statusResult =
+            runCatching { bridge.getCorrectionModelPathStatus(file.absolutePath) }.getOrNull()
+        if (statusResult is com.xiwei.sujian.core.interop.common.BridgeResult.Success) {
+            runCatching {
+                correctionResourceRepository.deleteModelIfCoreReleased(
+                    file = file,
+                    configured = statusResult.data.configured,
+                    inUse = statusResult.data.inUse,
+                    deletionEligible = statusResult.data.deletionEligible,
+                )
+            }
+        }
+    }
+}
+
+private fun EditorViewModel.importCorrectionDictionariesFromUris(uris: List<Uri>) {
+    if (_correctionResourceState.value.preparing || uris.isEmpty()) return
+    val viewModel = this
+    this.viewModelScope.launch {
+        _correctionResourceState.value = _correctionResourceState.value.copy(preparing = true, feedback = null)
+        try {
+            val result = withContext(Dispatchers.IO) { correctionResourceRepository.importDictionaries(uris) }
+            val feedback =
+                when {
+                    result.importedFiles.isEmpty() ->
+                        CorrectionResourceFeedback(
+                            CorrectionResourceFeedbackLevel.Warning,
+                            viewModel.getApplication<Application>().getString(
+                                R.string.editor_correction_resource_dictionary_unsupported,
+                            ),
+                        )
+                    result.unsupportedFiles.isNotEmpty() ->
+                        CorrectionResourceFeedback(
+                            CorrectionResourceFeedbackLevel.Warning,
+                            viewModel.getApplication<Application>().getString(
+                                R.string.editor_correction_resource_dictionary_partial,
+                                result.importedFiles.distinct().size,
+                                result.unsupportedFiles.size,
+                            ),
+                        )
+                    else ->
+                        CorrectionResourceFeedback(
+                            CorrectionResourceFeedbackLevel.Success,
+                            viewModel.getApplication<Application>().getString(
+                                R.string.editor_correction_resource_dictionary_imported,
+                            ),
+                        )
+                }
+            if (result.importedFiles.isNotEmpty()) {
+                // Issue #1064: dictionary resources changed the scanner
+                // fingerprint — mark dirty and wait for the periodic round.
+                correctionCoordinator?.markScanPending()
+            }
+            viewModel.loadCorrectionResourceState(feedback)
+        } catch (_: Exception) {
+            viewModel.loadCorrectionResourceState(
+                CorrectionResourceFeedback(
+                    CorrectionResourceFeedbackLevel.Error,
+                    viewModel.getApplication<Application>().getString(
+                        R.string.editor_correction_resource_dictionary_failed,
+                    ),
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * #985：启动时准备内置 MacBERT4CSC ONNX 资源包 — 随 APK 打包的模型在首次
+ * 使用时复制到应用私有目录（只复制一次），再交给 Core 作为离线纠错模型。
+ *
+ * 用户自行导入且完整的模型目录始终优先；旧版 `.klm` 配置视为待迁移，
+ * 自动切换到内置 ONNX 资源。任何一步失败都静默跳过，Core 继续使用固定
+ * 规则纠错，不阻断编辑。
+ */
+private suspend fun EditorViewModel.ensureBundledCorrectionModel() {
+    val active = correctionResourceRepository.activeModelFile()
+    if (active.isCompleteCorrectionModelDirectory()) return
+    val model =
+        try {
+            withContext(Dispatchers.IO) { correctionResourceRepository.ensureBundledModel() }
+        } catch (_: Exception) {
+            return
+        }
+    val result =
+        withContext(Dispatchers.IO) {
+            runCatching { _appServiceBridge?.setCorrectionModelPath(model.absolutePath) }.getOrNull()
+        }
+    if (result !is com.xiwei.sujian.core.interop.common.BridgeResult.Success) {
+        // 内置模型交给 Core 失败时不写任何应用状态：Core 继续用规则纠错。
+        return
+    }
+    withContext(Dispatchers.IO) {
+        correctionResourceRepository.setActiveModel(
+            ImportedCorrectionModel(
+                file = model,
+                displayName = getApplication<Application>().getString(R.string.editor_correction_model_builtin),
+                contentHash = "",
+                createdByImport = false,
+            ),
+        )
+    }
+}
+
+private fun File?.isCompleteCorrectionModelDirectory(): Boolean {
+    val directory = this ?: return false
+    val requiredFiles =
+        listOf(
+            CorrectionResourceRepository.MODEL_FILE_NAME,
+            CorrectionResourceRepository.VOCAB_FILE_NAME,
+            CorrectionResourceRepository.TOKENIZER_FILE_NAME,
+        )
+    return requiredFiles.all { fileName -> File(directory, fileName).isFile }
+}
+
+private suspend fun EditorViewModel.loadCorrectionResourceState(feedback: CorrectionResourceFeedback? = null) {
+    val files = withContext(Dispatchers.IO) { correctionResourceRepository.currentFiles() }
+    val coreStatus =
+        withContext(Dispatchers.IO) {
+            when (val result = _appServiceBridge?.getCorrectionResourceStatus()) {
+                is com.xiwei.sujian.core.interop.common.BridgeResult.Success -> result.data
+                else -> null
+            }
+        }
+    _correctionResourceState.value =
+        EditorCorrectionResourceState(
+            activeModelDisplayName = files.activeModelDisplayName,
+            modelConfigured = coreStatus?.modelConfigured ?: files.activeModelDisplayName != null,
+            modelFileAvailable = coreStatus?.modelFileAvailable ?: files.activeModelDisplayName != null,
+            bundledLexiconAvailable = coreStatus?.bundledLexiconAvailable ?: false,
+            dictionaryFiles = coreStatus?.installedDictionaryFiles ?: files.dictionaryFiles,
+            feedback = feedback,
+        )
+}
+
+private fun EditorViewModel.performAcceptCorrectionSuggestion(
+    targetId: String,
+    suggestion: EditorCorrectionSuggestion,
+) {
+    if (inputFrozen || isLoadingChapter) return
+    val identity = this.currentCorrectionIdentity() ?: return
+    if (identity.targetId != targetId) return
+    val correction = correctionCoordinator ?: return
+    val viewModel = this
+    this.viewModelScope.launch {
+        when (val result = correction.accept(identity, suggestion)) {
+            is EditorCorrectionAcceptResult.Applied -> {
+                viewModel.applyAuthoritativeToBridge(
+                    targetId,
+                    result.after.text,
+                    result.after.selectionAnchorUtf8,
+                    result.after.selectionHeadUtf8,
+                )
+                val edit = result.edit
+                viewModel.onEditorApplied(
+                    EditorAppliedEvent(
+                        revision = edit.newRevision,
+                        transactionId = edit.transactionId,
+                        operationKind = edit.operationKind.toEditorOperationKind(),
+                        source = EditorEditSource.PROGRAMMATIC,
+                        cause = edit.cause,
+                        contentChanged = edit.displayPatches.isNotEmpty(),
+                        contentDelta = edit.contentDelta.toSessionDelta(),
+                        selectionAnchorUtf8 = edit.newSelectionAnchor,
+                        selectionHeadUtf8 = edit.newSelectionHead,
+                        oldSelectionAnchorUtf8 = edit.oldSelectionAnchor,
+                        oldSelectionHeadUtf8 = edit.oldSelectionHead,
+                        changes = edit.changes,
+                        beforeTextSha256 = edit.beforeTextSha256,
+                        afterTextSha256 = edit.afterTextSha256,
+                    ),
+                )
+                _editFactEvents.send(
+                    CoreEditFactEvent(
+                        targetId = targetId,
+                        transactionId = edit.transactionId,
+                        baseRevision = edit.baseRevision,
+                        newRevision = edit.newRevision,
+                        oldText = result.before.text,
+                        newText = result.after.text,
+                        cause = edit.cause,
+                        operationKind = result.edit.operationKind,
+                        offsetMap = edit.offsetMap,
+                        oldSelectionHeadUtf8 = edit.oldSelectionHead,
+                        newSelectionHeadUtf8 = edit.newSelectionHead,
+                    ),
+                )
+                _correctionHintEvents.tryEmit(
+                    getApplication<Application>().getString(R.string.editor_correction_applied),
+                )
+            }
+            EditorCorrectionAcceptResult.Stale,
+            EditorCorrectionAcceptResult.Rejected,
+            -> Unit
         }
     }
 }

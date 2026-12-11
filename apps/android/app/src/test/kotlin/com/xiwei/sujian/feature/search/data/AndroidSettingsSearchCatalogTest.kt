@@ -1,14 +1,23 @@
 package com.xiwei.sujian.feature.search.data
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AndroidSettingsSearchCatalogTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
     @Test
     fun monetQueryReturnsAndroidOnlySettings() {
-        val hits = AndroidSettingsSearchCatalog.hits("莫奈")
+        val hits = AndroidSettingsSearchCatalog.hits(context, "莫奈")
 
         assertEquals(
             listOf("colorSource", "dynamicColorEnabled"),
@@ -26,6 +35,6 @@ class AndroidSettingsSearchCatalogTest {
 
     @Test
     fun emptyQueryReturnsNothing() {
-        assertTrue(AndroidSettingsSearchCatalog.hits("   ").isEmpty())
+        assertTrue(AndroidSettingsSearchCatalog.hits(context, "   ").isEmpty())
     }
 }

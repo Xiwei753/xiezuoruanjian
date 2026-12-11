@@ -15,7 +15,11 @@ import kotlin.math.pow
  * 设备配色只留在当前 Android 设备，不再通过 Core 调色板目录跨端读写。
  * 新存储沿用旧 Core catalog 的 camelCase 结构，升级时可无转换导入旧快照；
  * 指纹算法也与旧 Core 保持一致，旧 `selectedPaletteId` 仍能定位到迁移后的记录。
+ *
+ * JSON 字段名必须在 encode/decode/canonical 三处保持一致；抽 48 个常量反而
+ * 让字段映射更难对照。这里只豁免重复字面量，其余 detekt 规则照常检查。
  */
+@Suppress("StringLiteralDuplication")
 internal object ThemePaletteRecordJson {
     private val gson = Gson()
 
@@ -318,11 +322,9 @@ internal object ThemePaletteRecordJson {
     private fun JsonObject.stringOrEmpty(name: String): String =
         get(name)?.takeIf { it.isJsonPrimitive }?.asString ?: ""
 
-    private fun JsonObject.intOrZero(name: String): Int =
-        get(name)?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+    private fun JsonObject.intOrZero(name: String): Int = get(name)?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
 
-    private fun JsonObject.longOrZero(name: String): Long =
-        get(name)?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+    private fun JsonObject.longOrZero(name: String): Long = get(name)?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
 
     private fun quoteJson(value: String): String =
         buildString(value.length + 2) {

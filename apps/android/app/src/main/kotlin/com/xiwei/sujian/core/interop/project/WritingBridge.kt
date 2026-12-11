@@ -1,6 +1,7 @@
 package com.xiwei.sujian.core.interop.project
 import com.xiwei.sujian.core.interop.app.AppServiceBridge
 import com.xiwei.sujian.core.interop.common.BridgeResult
+import com.xiwei.sujian.feature.editor.session.ChapterProofBatch
 import com.xiwei.sujian.feature.project.data.model.ChapterContent
 import com.xiwei.sujian.feature.project.data.model.ChapterSaveReceipt
 import com.xiwei.sujian.feature.project.data.model.ChapterVersion
@@ -30,8 +31,7 @@ class WritingBridge(private val appService: AppServiceBridge) {
         chapterId: String,
         content: String,
         expectedVersion: ChapterVersion?,
-        proofSnapshotRevision: Long,
-        proofEventIds: List<String>,
+        proofBatch: ChapterProofBatch,
     ): BridgeResult<ChapterSaveReceipt> {
         return appService.saveChapterContentWithProofBatch(
             projectId,
@@ -39,8 +39,7 @@ class WritingBridge(private val appService: AppServiceBridge) {
             chapterId,
             content,
             expectedVersion,
-            proofSnapshotRevision,
-            proofEventIds,
+            proofBatch,
         )
     }
 

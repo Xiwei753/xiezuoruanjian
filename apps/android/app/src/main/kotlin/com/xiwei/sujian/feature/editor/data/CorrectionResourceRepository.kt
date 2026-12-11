@@ -59,67 +59,54 @@ class CorrectionResourceRepository(context: Context) {
      */
     @Throws(IOException::class)
     fun stageModel(treeUri: Uri): ImportedCorrectionModel {
-        val directory =
-            DocumentFile.fromTreeUri(appContext, treeUri)
-                ?: throw IOException("Unable to open the selected model directory")
-        val displayName = directory.name?.takeIf(String::isNotBlank) ?: "correction-model"
-        val modelDocument = directory.findFile(MODEL_FILE_NAME)
-        val vocabDocument = directory.findFile(VOCAB_FILE_NAME)
-        val tokenizerDocument = directory.findFile(TOKENIZER_FILE_NAME)
-        if (modelDocument?.isFile != true || vocabDocument?.isFile != true ||
-            tokenizerDocument?.isFile != true
-        ) {
-            throw IOException(
-                "The selected directory must contain model.onnx, vocab.txt and tokenizer.json"
+        val source = openCorrectionModelSource(appContext, treeUri)
+        ensureDirectory(
+            modelStagingDirectory,
+            "Unable to create the private correction model staging directory",
+        )
+        ensureDirectory(
+            modelDirectory,
+            "Unable to create the private correction model directory",
+        )
+        val stagingDirectory =
+            createStagingDirectory(
+                modelStagingDirectory,
+                "Unable to create the correction model staging directory",
             )
-        }
-        if (!modelStagingDirectory.isDirectory && !modelStagingDirectory.mkdirs()) {
-            throw IOException("Unable to create the private correction model staging directory")
-        }
-        if (!modelDirectory.isDirectory && !modelDirectory.mkdirs()) {
-            throw IOException("Unable to create the private correction model directory")
-        }
-
-        val stagingDirectory = File(modelStagingDirectory, "${UUID.randomUUID()}.part")
-        if (!stagingDirectory.mkdirs()) {
-            throw IOException("Unable to create the correction model staging directory")
-        }
         try {
-            for (name in MODEL_BUNDLE_FILES) {
-                val document = directory.findFile(name) ?: continue
-                if (!document.isFile) continue
-                copyDocument(document.uri, File(stagingDirectory, name))
-            }
-            val stagedModel = File(stagingDirectory, MODEL_FILE_NAME)
-            val stagedVocab = File(stagingDirectory, VOCAB_FILE_NAME)
-            if (!stagedModel.isFile || stagedModel.length() == 0L || !stagedVocab.isFile) {
-                throw IOException("The selected model bundle is incomplete")
-            }
-            val contentHash = hashFile(stagedModel)
-
-            return synchronized(modelImportLock) {
-                val duplicate = findModelWithHash(contentHash)
-                if (duplicate != null) {
-                    ImportedCorrectionModel(duplicate, displayName, contentHash, createdByImport = false)
-                } else {
-                    val target =
-                        File(
-                            modelDirectory,
-                            "model-${contentHash.take(HASH_DIRECTORY_CHARS)}",
-                        )
-                    if (target.exists() && !target.deleteRecursively()) {
-                        throw IOException("Unable to replace the staged correction model")
-                    }
-                    if (!stagingDirectory.renameTo(target)) {
-                        throw IOException("Unable to install the staged correction model")
-                    }
-                    ImportedCorrectionModel(target, displayName, contentHash, createdByImport = true)
-                }
-            }
+            copyModelBundle(appContext, source.directory, stagingDirectory)
+            validateStagedModel(stagingDirectory)
+            val contentHash = hashFile(File(stagingDirectory, MODEL_FILE_NAME))
+            return installStagedModel(stagingDirectory, source.displayName, contentHash)
         } finally {
             if (stagingDirectory.exists()) stagingDirectory.deleteRecursively()
         }
     }
+
+    private fun installStagedModel(
+        stagingDirectory: File,
+        displayName: String,
+        contentHash: String,
+    ): ImportedCorrectionModel =
+        synchronized(modelImportLock) {
+            val duplicate = findModelWithHash(contentHash)
+            if (duplicate != null) {
+                ImportedCorrectionModel(duplicate, displayName, contentHash, createdByImport = false)
+            } else {
+                val target =
+                    File(
+                        modelDirectory,
+                        "model-${contentHash.take(HASH_DIRECTORY_CHARS)}",
+                    )
+                replaceStagedDirectory(
+                    stagingDirectory = stagingDirectory,
+                    target = target,
+                    replaceFailure = "Unable to replace the staged correction model",
+                    installFailure = "Unable to install the staged correction model",
+                )
+                ImportedCorrectionModel(target, displayName, contentHash, createdByImport = true)
+            }
+        }
 
     fun setActiveModel(model: ImportedCorrectionModel) {
         require(model.file.parentFile == modelDirectory && isModelBundle(model.file)) {
@@ -140,35 +127,39 @@ class CorrectionResourceRepository(context: Context) {
     fun ensureBundledModel(): File {
         synchronized(modelImportLock) {
             val target = File(modelDirectory, BUNDLED_MODEL_DIRECTORY_NAME)
-            if (isModelBundle(target)) {
-                val model = File(target, MODEL_FILE_NAME)
-                if (model.length() == BUNDLED_MODEL_SIZE && hashFile(model) == BUNDLED_MODEL_SHA256) {
-                    return target
-                }
-            }
-            if (!modelDirectory.isDirectory && !modelDirectory.mkdirs()) {
-                throw IOException("Unable to create the private correction model directory")
-            }
-            if (!modelStagingDirectory.isDirectory && !modelStagingDirectory.mkdirs()) {
-                throw IOException("Unable to create the private correction model staging directory")
-            }
-            val stagingDirectory = File(modelStagingDirectory, "${UUID.randomUUID()}.part")
-            if (!stagingDirectory.mkdirs()) {
-                throw IOException("Unable to create the bundled model staging directory")
-            }
+            if (isBundledModelCurrent(target)) return target
+            ensureDirectory(
+                modelDirectory,
+                "Unable to create the private correction model directory",
+            )
+            ensureDirectory(
+                modelStagingDirectory,
+                "Unable to create the private correction model staging directory",
+            )
+            val stagingDirectory =
+                createStagingDirectory(
+                    modelStagingDirectory,
+                    "Unable to create the bundled model staging directory",
+                )
             try {
                 copyBundledBundle(stagingDirectory)
-                if (target.exists() && !target.deleteRecursively()) {
-                    throw IOException("Unable to replace the existing bundled correction model")
-                }
-                if (!stagingDirectory.renameTo(target)) {
-                    throw IOException("Unable to install the bundled correction model")
-                }
+                replaceStagedDirectory(
+                    stagingDirectory = stagingDirectory,
+                    target = target,
+                    replaceFailure = "Unable to replace the existing bundled correction model",
+                    installFailure = "Unable to install the bundled correction model",
+                )
                 return target
             } finally {
                 if (stagingDirectory.exists()) stagingDirectory.deleteRecursively()
             }
         }
+    }
+
+    private fun isBundledModelCurrent(target: File): Boolean {
+        if (!isModelBundle(target)) return false
+        val model = File(target, MODEL_FILE_NAME)
+        return model.length() == BUNDLED_MODEL_SIZE && hashFile(model) == BUNDLED_MODEL_SHA256
     }
 
     /** Lists installed model bundles, excluding temporary candidates under the staging directory. */
@@ -202,12 +193,11 @@ class CorrectionResourceRepository(context: Context) {
     }
 
     fun discardModel(model: ImportedCorrectionModel) {
-        if (model.createdByImport && model.file.parentFile == modelDirectory &&
-            model.file.name != BUNDLED_MODEL_DIRECTORY_NAME &&
-            preferences.getString(KEY_ACTIVE_MODEL, null) != model.file.name
-        ) {
-            model.file.deleteRecursively()
-        }
+        if (!model.createdByImport) return
+        if (model.file.parentFile != modelDirectory) return
+        if (model.file.name == BUNDLED_MODEL_DIRECTORY_NAME) return
+        if (preferences.getString(KEY_ACTIVE_MODEL, null) == model.file.name) return
+        model.file.deleteRecursively()
     }
 
     @Throws(IOException::class)
@@ -231,23 +221,18 @@ class CorrectionResourceRepository(context: Context) {
     }
 
     private fun queryDisplayName(uri: Uri): String {
-        val cursor =
-            appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-        cursor?.use {
-            if (it.moveToFirst()) {
-                val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (column >= 0) {
-                    it.getString(column)?.takeIf(String::isNotBlank)?.let { name -> return name }
-                }
-            }
-        }
+        queryDocumentDisplayName(appContext, uri)?.let { return it }
         return uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank)
             ?: throw IOException("The selected file has no display name")
     }
 
-    private fun copyAtomically(uri: Uri, target: File) {
-        val input = appContext.contentResolver.openInputStream(uri)
-            ?: throw IOException("Unable to open the selected file")
+    private fun copyAtomically(
+        uri: Uri,
+        target: File,
+    ) {
+        val input =
+            appContext.contentResolver.openInputStream(uri)
+                ?: throw IOException("Unable to open the selected file")
         val atomicFile = AtomicFile(target)
         var output: java.io.FileOutputStream? = null
         try {
@@ -262,14 +247,6 @@ class CorrectionResourceRepository(context: Context) {
             output?.let(atomicFile::failWrite)
             if (error is IOException) throw error
             throw IOException("Unable to copy the selected correction resource", error)
-        }
-    }
-
-    private fun copyDocument(uri: Uri, target: File) {
-        val input = appContext.contentResolver.openInputStream(uri)
-            ?: throw IOException("Unable to open $target")
-        input.use { source ->
-            target.outputStream().use { output -> source.copyTo(output) }
         }
     }
 
@@ -358,13 +335,136 @@ class CorrectionResourceRepository(context: Context) {
                 "calibrator.json",
             )
 
-        val SUPPORTED_DICTIONARIES = listOf(
-            "word_freq.txt",
-            "custom_confusion.txt",
-            "person_name.txt",
-            "place_name.txt",
-            "proper_name.txt",
-            "ignored_words.txt",
+        val SUPPORTED_DICTIONARIES =
+            listOf(
+                "word_freq.txt",
+                "custom_confusion.txt",
+                "person_name.txt",
+                "place_name.txt",
+                "proper_name.txt",
+                "ignored_words.txt",
+            )
+    }
+}
+
+/** 目录选择器返回的模型来源：资源包目录 + 用于展示/持久化的名称。 */
+private data class CorrectionModelSource(
+    val directory: DocumentFile,
+    val displayName: String,
+)
+
+/** ONNX 资源包的必需文件；与 [CorrectionResourceRepository.stageModel] 的校验保持一致。 */
+private val MODEL_REQUIRED_FILES =
+    listOf(
+        CorrectionResourceRepository.MODEL_FILE_NAME,
+        CorrectionResourceRepository.VOCAB_FILE_NAME,
+        CorrectionResourceRepository.TOKENIZER_FILE_NAME,
+    )
+
+/** 打开并校验用户选择的模型目录，不接触私有目录。 */
+@Throws(IOException::class)
+private fun openCorrectionModelSource(
+    context: Context,
+    treeUri: Uri,
+): CorrectionModelSource {
+    val directory =
+        DocumentFile.fromTreeUri(context, treeUri)
+            ?: throw IOException("Unable to open the selected model directory")
+    val displayName = directory.name?.takeIf(String::isNotBlank) ?: "correction-model"
+    val complete =
+        MODEL_REQUIRED_FILES.all { fileName ->
+            directory.findFile(fileName)?.isFile == true
+        }
+    if (!complete) {
+        throw IOException(
+            "The selected directory must contain model.onnx, vocab.txt and tokenizer.json",
         )
+    }
+    return CorrectionModelSource(directory, displayName)
+}
+
+private fun ensureDirectory(
+    directory: File,
+    failureMessage: String,
+) {
+    if (!directory.isDirectory && !directory.mkdirs()) {
+        throw IOException(failureMessage)
+    }
+}
+
+private fun createStagingDirectory(
+    parent: File,
+    failureMessage: String,
+): File {
+    val stagingDirectory = File(parent, "${UUID.randomUUID()}.part")
+    if (!stagingDirectory.mkdirs()) {
+        throw IOException(failureMessage)
+    }
+    return stagingDirectory
+}
+
+@Throws(IOException::class)
+private fun copyModelBundle(
+    context: Context,
+    directory: DocumentFile,
+    stagingDirectory: File,
+) {
+    for (name in CorrectionResourceRepository.MODEL_BUNDLE_FILES) {
+        val document = directory.findFile(name) ?: continue
+        if (!document.isFile) continue
+        copyDocument(context, document.uri, File(stagingDirectory, name))
+    }
+}
+
+@Throws(IOException::class)
+private fun validateStagedModel(stagingDirectory: File) {
+    val stagedModel = File(stagingDirectory, CorrectionResourceRepository.MODEL_FILE_NAME)
+    val stagedVocab = File(stagingDirectory, CorrectionResourceRepository.VOCAB_FILE_NAME)
+    if (!stagedModel.isFile || stagedModel.length() == 0L || !stagedVocab.isFile) {
+        throw IOException("The selected model bundle is incomplete")
+    }
+}
+
+@Throws(IOException::class)
+private fun replaceStagedDirectory(
+    stagingDirectory: File,
+    target: File,
+    replaceFailure: String,
+    installFailure: String,
+) {
+    if (target.exists() && !target.deleteRecursively()) {
+        throw IOException(replaceFailure)
+    }
+    if (!stagingDirectory.renameTo(target)) {
+        throw IOException(installFailure)
+    }
+}
+
+@Throws(IOException::class)
+private fun copyDocument(
+    context: Context,
+    uri: Uri,
+    target: File,
+) {
+    val input =
+        context.contentResolver.openInputStream(uri)
+            ?: throw IOException("Unable to open $target")
+    input.use { source ->
+        target.outputStream().use { output -> source.copyTo(output) }
+    }
+}
+
+private fun queryDocumentDisplayName(
+    context: Context,
+    uri: Uri,
+): String? {
+    val cursor =
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?: return null
+    return cursor.use {
+        if (!it.moveToFirst()) return@use null
+        val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (column < 0) return@use null
+        it.getString(column)?.takeIf(String::isNotBlank)
     }
 }

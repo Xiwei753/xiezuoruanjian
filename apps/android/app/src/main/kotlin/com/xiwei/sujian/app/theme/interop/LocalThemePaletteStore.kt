@@ -88,18 +88,11 @@ class LocalThemePaletteStore(
         }
         var completed = true
         try {
-            legacyRoot.listFiles()?.filter { it.isDirectory }?.forEach { deviceDir ->
-                deviceDir.listFiles()?.filter { it.isFile && it.extension == "json" }?.forEach { file ->
-                    if (!fileFor(root, deviceDir.name, file.nameWithoutExtension).exists()) {
-                        val record = readRecord(file)
-                        if (record == null) {
-                            completed = false
-                        } else if (!writeRecord(root, record)) {
-                            completed = false
-                        }
-                    }
+            legacyRoot.listFiles()
+                ?.filter { it.isDirectory }
+                ?.forEach { deviceDir ->
+                    completed = migrateDeviceDirLocked(deviceDir) && completed
                 }
-            }
         } catch (e: Exception) {
             warn("Failed to migrate legacy palette records", e)
             return
@@ -108,6 +101,21 @@ class LocalThemePaletteStore(
         if (!completed) {
             warn("Legacy palette migration incomplete; will retry on next access")
         }
+    }
+
+    private fun migrateDeviceDirLocked(deviceDir: File): Boolean {
+        var completed = true
+        deviceDir.listFiles()
+            ?.filter { it.isFile && it.extension == "json" }
+            ?.forEach { file ->
+                if (!fileFor(root, deviceDir.name, file.nameWithoutExtension).exists()) {
+                    val record = readRecord(file)
+                    if (record == null || !writeRecord(root, record)) {
+                        completed = false
+                    }
+                }
+            }
+        return completed
     }
 
     private fun readRecord(file: File): ThemePaletteRecord? {

@@ -5,26 +5,32 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.contextmenu.builder.TextContextMenuBuilderScope
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange as ComposeTextRange
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
@@ -37,6 +43,7 @@ import com.xiwei.sujian.feature.editor.visual.ComposeEditorVisualState
 import com.xiwei.sujian.feature.editor.visual.EditorTextFieldDrawLayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.TextRange as ComposeTextRange
 
 /** 正文编辑器内容参数 — 提取以降低 [WritingEditorContent] 参数列表长度。 */
 data class WritingEditorContentParams(
@@ -188,29 +195,54 @@ fun WritingEditorSurface(
 }
 
 /**
- * 正文编辑器内容 — 提取以降低 [WritingEditorSurface] 的认知复杂度。
+ * 编辑器内容在同一轮组合内共享的运行时对象 —
+ * 聚合 outputTransformation、权威布局快照与最新链接回调，避免长参数列表。
+ */
+private data class WritingEditorRuntime(
+    val authoritativeTextLayout: MutableState<TextLayoutResult?>,
+    val outputTransformation: OutputTransformation,
+    val latestOnLinkedTextClick: State<((Int) -> Unit)?>,
+    val annotationTagsLinksLabel: String,
+    val annotationRegisterNameLabel: String,
+    val scope: CoroutineScope,
+)
+
+/**
+ * 正文编辑器内容 — 只负责把 draw 层与 [BasicTextField] 组合起来。
+ *
+ * #644 评论 5462826712 第2节：viewportState 管滚动/视口，onSurfaceReady 完成 attach。
+ * 手势/右键菜单/OutputTransformation 分别拆到 [WritingEditorBasicTextField] 与
+ * [rememberWritingEditorRuntime]，控制单函数长度与认知复杂度。
  */
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
 private fun WritingEditorContent(params: WritingEditorContentParams) {
+    val runtime = rememberWritingEditorRuntime(params)
+    // #698 评论 5698296237 / 5697612595 / 5699401353：统一 draw 层 —
+    // EditorTextFieldDrawLayer 真正包住 BasicTextField（content lambda），
+    // 用 drawWithContent 对 hiddenRanges 做 ClipOp.Difference 裁切后画动画字和 caret。
+    EditorTextFieldDrawLayer(
+        visualState = params.visualState,
+        scrollY = params.viewportState.scrollState.value,
+        textColor = params.textColor,
+        cursorColor = params.cursorColor,
+        tagRanges = params.tagHighlights,
+        linkRanges = params.linkHighlights,
+        tagFillColor = androidx.compose.material3.MaterialTheme.colorScheme.tertiaryContainer,
+        linkColor = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+        modifier = params.modifier.fillMaxSize(),
+    ) {
+        WritingEditorBasicTextField(params = params, runtime = runtime)
+    }
+}
+
+/**
+ * 编辑器运行时对象构造 —
+ * 提取以降低 [WritingEditorContent] 的认知复杂度与长度。
+ */
+@Composable
+private fun rememberWritingEditorRuntime(params: WritingEditorContentParams): WritingEditorRuntime {
     val bridge = params.bridge
-    val visualState = params.visualState
-    val viewportState = params.viewportState
-    val textStyle = params.textStyle
-    val textColor = params.textColor
-    val cursorColor = params.cursorColor
-    val inputEnabled = params.inputEnabled
-    val onSurfaceReady = params.onSurfaceReady
-    val searchHighlights = params.searchHighlights
-    val searchHighlightColor = params.searchHighlightColor
-    val correctionHighlights = params.correctionHighlights
-    val correctionHighlightColor = params.correctionHighlightColor
-    val tagHighlights = params.tagHighlights
-    val linkHighlights = params.linkHighlights
-    val onAnnotationSelectionAction = params.onAnnotationSelectionAction
-    val onLinkedTextClick = params.onLinkedTextClick
-    val latestOnLinkedTextClick = rememberUpdatedState(onLinkedTextClick)
-    val modifier = params.modifier
+    val latestOnLinkedTextClick = rememberUpdatedState(params.onLinkedTextClick)
     val scope = rememberCoroutineScope()
     val authoritativeTextLayout = remember(bridge) { mutableStateOf<TextLayoutResult?>(null) }
 
@@ -220,10 +252,10 @@ private fun WritingEditorContent(params: WritingEditorContentParams) {
     // 不再用 EditorSoftBreakProjection / EditorSoftBreakLayoutBinding 做 raw↔display 映射，
     // BasicTextField 直接消费 TextLayoutResult，正文始终是纯文本。
     // OutputTransformation 只应用搜索背景与校对下划线，不改变正文坐标。
-    val latestSearchHighlights = rememberUpdatedState(searchHighlights)
-    val latestSearchHighlightColor = rememberUpdatedState(searchHighlightColor)
-    val latestCorrectionHighlights = rememberUpdatedState(correctionHighlights)
-    val latestCorrectionHighlightColor = rememberUpdatedState(correctionHighlightColor)
+    val latestSearchHighlights = rememberUpdatedState(params.searchHighlights)
+    val latestSearchHighlightColor = rememberUpdatedState(params.searchHighlightColor)
+    val latestCorrectionHighlights = rememberUpdatedState(params.correctionHighlights)
+    val latestCorrectionHighlightColor = rememberUpdatedState(params.correctionHighlightColor)
 
     val outputTransformation =
         remember(bridge) {
@@ -237,112 +269,164 @@ private fun WritingEditorContent(params: WritingEditorContentParams) {
             }
         }
 
-    val annotationMenuLabel = stringResource(R.string.annotation_context_tags_links)
-    val registerNameMenuLabel = stringResource(R.string.annotation_context_register_name)
+    return WritingEditorRuntime(
+        authoritativeTextLayout = authoritativeTextLayout,
+        outputTransformation = outputTransformation,
+        latestOnLinkedTextClick = latestOnLinkedTextClick,
+        annotationTagsLinksLabel = stringResource(R.string.annotation_context_tags_links),
+        annotationRegisterNameLabel = stringResource(R.string.annotation_context_register_name),
+        scope = scope,
+    )
+}
 
-    // #698 评论 5698296237 / 5697612595 / 5699401353：统一 draw 层 —
-    // EditorTextFieldDrawLayer 真正包住 BasicTextField（content lambda），
-    // 用 drawWithContent 对 hiddenRanges 做 ClipOp.Difference 裁切后画动画字和 caret。
-    // Issue #728 评论 5754045689：系统 caret 透明（cursorBrush = Color.Transparent），
-    // caret 由 EditorTextFieldDrawLayer 用统一 motion 的 caretRect 画。
-    EditorTextFieldDrawLayer(
-        visualState = visualState,
-        scrollY = viewportState.scrollState.value,
-        textColor = textColor,
-        cursorColor = cursorColor,
-        tagRanges = tagHighlights,
-        linkRanges = linkHighlights,
-        tagFillColor = androidx.compose.material3.MaterialTheme.colorScheme.tertiaryContainer,
-        linkColor = androidx.compose.material3.MaterialTheme.colorScheme.primary,
-        modifier = modifier.fillMaxSize(),
-    ) {
-        BasicTextField(
-            state = bridge.state,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .testTag(com.xiwei.sujian.core.designsystem.testing.SujianSemanticIds.EditorContent)
-                    .pointerInput(bridge, linkHighlights) {
-                        if (latestOnLinkedTextClick.value == null || linkHighlights.isEmpty()) return@pointerInput
-                        awaitEachGesture {
-                            val down =
-                                awaitFirstDown(
-                                    requireUnconsumed = false,
-                                    pass = PointerEventPass.Initial,
-                                )
-                            var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
-                            while (up == null) {
-                                val event = awaitPointerEvent(PointerEventPass.Final)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) up = change
-                            }
-                            val released = up ?: return@awaitEachGesture
-                            val travel = (released.position - down.position).getDistance()
-                            if (travel > viewConfiguration.touchSlop ||
-                                released.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
-                            ) {
-                                return@awaitEachGesture
-                            }
-                            val layout = authoritativeTextLayout.value ?: return@awaitEachGesture
-                            val contentPosition =
-                                Offset(
-                                    x = released.position.x,
-                                    y = released.position.y + viewportState.scrollState.value,
-                                )
-                            latestOnLinkedTextClick.value?.invoke(layout.getOffsetForPosition(contentPosition))
-                        }
+/**
+ * 唯一一个 state-based [BasicTextField] — 输入、selection、软换行、命中测试由
+ * Android Foundation 负责，动画只消费最终 [TextLayoutResult]。
+ *
+ * Issue #728 评论 5754045689：系统 caret 透明（cursorBrush = Color.Transparent），
+ * caret 由 [EditorTextFieldDrawLayer] 用统一 motion 的 caretRect 画。
+ */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun WritingEditorBasicTextField(
+    params: WritingEditorContentParams,
+    runtime: WritingEditorRuntime,
+) {
+    val bridge = params.bridge
+    val latestOnLinkedTextClick = runtime.latestOnLinkedTextClick
+    val onAnnotationSelectionAction = params.onAnnotationSelectionAction
+    BasicTextField(
+        state = bridge.state,
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .testTag(com.xiwei.sujian.core.designsystem.testing.SujianSemanticIds.EditorContent)
+                .pointerInput(bridge, params.linkHighlights) {
+                    if (latestOnLinkedTextClick.value == null || params.linkHighlights.isEmpty()) {
+                        return@pointerInput
                     }
-                    .appendTextContextMenuComponents {
-                        if (!bridge.state.selection.collapsed && onAnnotationSelectionAction != null) {
-                            separator()
-                            item(key = AnnotationTagsLinksMenuKey, label = annotationMenuLabel) {
-                                val selection = bridge.state.selection
-                                val range =
-                                    ComposeTextRange(
-                                        minOf(selection.start, selection.end),
-                                        maxOf(selection.start, selection.end),
-                                    )
-                                val selectedText = bridge.state.text.substring(range.start, range.end)
-                                onAnnotationSelectionAction(AnnotationSelectionAction.TagsAndLinks, range, selectedText)
-                                close()
-                            }
-                            item(key = AnnotationRegisterNameMenuKey, label = registerNameMenuLabel) {
-                                val selection = bridge.state.selection
-                                val range =
-                                    ComposeTextRange(
-                                        minOf(selection.start, selection.end),
-                                        maxOf(selection.start, selection.end),
-                                    )
-                                val selectedText = bridge.state.text.substring(range.start, range.end)
-                                onAnnotationSelectionAction(AnnotationSelectionAction.RegisterName, range, selectedText)
-                                close()
-                            }
-                        }
-                    },
-            readOnly = !inputEnabled,
-            lineLimits = TextFieldLineLimits.MultiLine(),
-            scrollState = viewportState.scrollState,
-            textStyle = textStyle.copy(color = textColor),
-            outputTransformation = outputTransformation,
-            // Issue #728 评论 5754045689：系统 caret 透明 —
-            // caret 由 EditorTextFieldDrawLayer 用统一 motion 的 caretRect 画，
-            // 不再由 BasicTextField 自己画。
-            cursorBrush = SolidColor(Color.Transparent),
-            onTextLayout = { getResult ->
-                getResult()?.let { result ->
-                    authoritativeTextLayout.value = result
-                    onTextLayoutResult(
-                        result = result,
-                        viewportState = viewportState,
-                        visualState = visualState,
-                        bridge = bridge,
-                        scope = scope,
-                        onSurfaceReady = onSurfaceReady,
+                    awaitLinkedTextTap(
+                        layout = { runtime.authoritativeTextLayout.value },
+                        scrollY = { params.viewportState.scrollState.value },
+                        onTap = { offset -> latestOnLinkedTextClick.value?.invoke(offset) },
                     )
                 }
-            },
-        )
+                .appendTextContextMenuComponents {
+                    if (!bridge.state.selection.collapsed && onAnnotationSelectionAction != null) {
+                        annotationContextMenuItems(
+                            bridge = bridge,
+                            onAnnotationSelectionAction = onAnnotationSelectionAction,
+                            tagsLinksLabel = runtime.annotationTagsLinksLabel,
+                            registerNameLabel = runtime.annotationRegisterNameLabel,
+                        )
+                    }
+                },
+        readOnly = !params.inputEnabled,
+        lineLimits = TextFieldLineLimits.MultiLine(),
+        scrollState = params.viewportState.scrollState,
+        textStyle = params.textStyle.copy(color = params.textColor),
+        outputTransformation = runtime.outputTransformation,
+        cursorBrush = SolidColor(Color.Transparent),
+        onTextLayout = { getResult ->
+            getResult()?.let { result ->
+                runtime.authoritativeTextLayout.value = result
+                onTextLayoutResult(
+                    result = result,
+                    viewportState = params.viewportState,
+                    visualState = params.visualState,
+                    bridge = bridge,
+                    scope = runtime.scope,
+                    onSurfaceReady = params.onSurfaceReady,
+                )
+            }
+        },
+    )
+}
+
+/**
+ * 批注右键菜单项 — 非折叠选区提供「标签与链接」「注册名称」两条动作。
+ * 点击时重新读取选区与正文，与提取前一致。
+ */
+private fun TextContextMenuBuilderScope.annotationContextMenuItems(
+    bridge: EditorTextFieldStateBridge,
+    onAnnotationSelectionAction: (AnnotationSelectionAction, ComposeTextRange, String) -> Unit,
+    tagsLinksLabel: String,
+    registerNameLabel: String,
+) {
+    separator()
+    item(key = AnnotationTagsLinksMenuKey, label = tagsLinksLabel) {
+        val selection = bridge.state.annotationSelectionSnapshot()
+        onAnnotationSelectionAction(AnnotationSelectionAction.TagsAndLinks, selection.range, selection.text)
+        close()
     }
+    item(key = AnnotationRegisterNameMenuKey, label = registerNameLabel) {
+        val selection = bridge.state.annotationSelectionSnapshot()
+        onAnnotationSelectionAction(AnnotationSelectionAction.RegisterName, selection.range, selection.text)
+        close()
+    }
+}
+
+/** 非折叠选区快照 — 上下文菜单动作共用。 */
+private data class EditorSelectionSnapshot(
+    val range: ComposeTextRange,
+    val text: String,
+)
+
+/** 当前选区（UTF-16 范围 + 选区文本）— 提取以降低上下文菜单动作的重复。 */
+private fun TextFieldState.annotationSelectionSnapshot(): EditorSelectionSnapshot {
+    val selection = this.selection
+    val range =
+        ComposeTextRange(
+            minOf(selection.start, selection.end),
+            maxOf(selection.start, selection.end),
+        )
+    return EditorSelectionSnapshot(
+        range = range,
+        text = text.substring(range.start, range.end),
+    )
+}
+
+/**
+ * 链接文字点按 — 只接受未拖拽、未长按的单击，命中位置换算为正文 UTF-16 offset。
+ * 提取以降低 [WritingEditorBasicTextField] 的认知复杂度。
+ */
+private suspend fun PointerInputScope.awaitLinkedTextTap(
+    layout: () -> TextLayoutResult?,
+    scrollY: () -> Int,
+    onTap: (Int) -> Unit,
+) {
+    awaitEachGesture {
+        val down =
+            awaitFirstDown(
+                requireUnconsumed = false,
+                pass = PointerEventPass.Initial,
+            )
+        val released = awaitPointerRelease(down) ?: return@awaitEachGesture
+        val travel = (released.position - down.position).getDistance()
+        val heldTooLong =
+            released.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+        if (travel > viewConfiguration.touchSlop || heldTooLong) {
+            return@awaitEachGesture
+        }
+        val textLayout = layout() ?: return@awaitEachGesture
+        val contentPosition =
+            Offset(
+                x = released.position.x,
+                y = released.position.y + scrollY(),
+            )
+        onTap(textLayout.getOffsetForPosition(contentPosition))
+    }
+}
+
+/** 等待指针抬起；指针消失（change 不再出现）时返回 null。 */
+private suspend fun AwaitPointerEventScope.awaitPointerRelease(down: PointerInputChange): PointerInputChange? {
+    var up: PointerInputChange? = null
+    while (up == null) {
+        val event = awaitPointerEvent(PointerEventPass.Final)
+        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+        if (!change.pressed) up = change
+    }
+    return up
 }
 
 private data object AnnotationTagsLinksMenuKey

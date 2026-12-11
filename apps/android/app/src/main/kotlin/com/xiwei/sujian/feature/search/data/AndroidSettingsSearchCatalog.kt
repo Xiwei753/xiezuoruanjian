@@ -1,5 +1,8 @@
 package com.xiwei.sujian.feature.search.data
 
+import android.content.Context
+import androidx.annotation.StringRes
+import com.xiwei.sujian.R
 import com.xiwei.sujian.feature.search.data.model.SearchHit
 import com.xiwei.sujian.feature.search.data.model.SearchTarget
 import java.util.Locale
@@ -14,9 +17,9 @@ import java.util.Locale
 internal object AndroidSettingsSearchCatalog {
     private data class Entry(
         val key: String,
-        val title: String,
-        val aliases: String,
-        val description: String,
+        @StringRes val titleRes: Int,
+        @StringRes val aliasesRes: Int,
+        @StringRes val descriptionRes: Int,
         val section: String,
     )
 
@@ -24,48 +27,58 @@ internal object AndroidSettingsSearchCatalog {
         listOf(
             Entry(
                 key = "colorSource",
-                title = "颜色来源",
-                aliases = "配色 动态取色 内置主题 莫奈 monet dynamic color 壁纸 color source",
-                description = "选择 Android 动态取色或内置主题配色",
-                section = "appearance",
+                titleRes = R.string.search_setting_color_source_title,
+                aliasesRes = R.string.search_setting_color_source_aliases,
+                descriptionRes = R.string.search_setting_color_source_description,
+                section = SECTION_APPEARANCE,
             ),
             Entry(
                 key = "dynamicColorEnabled",
-                title = "动态取色",
-                aliases = "莫奈 monet 壁纸 dynamic color android dynamic material you",
-                description = "根据 Android 系统壁纸生成界面配色（仅本机）",
-                section = "appearance",
+                titleRes = R.string.search_setting_dynamic_color_title,
+                aliasesRes = R.string.search_setting_dynamic_color_aliases,
+                descriptionRes = R.string.search_setting_dynamic_color_description,
+                section = SECTION_APPEARANCE,
             ),
             Entry(
                 key = "selectedPaletteId",
-                title = "已保存配色",
-                aliases = "调色板 主题 palette saved palette",
-                description = "选择本机保存的配色方案",
-                section = "appearance",
+                titleRes = R.string.search_setting_saved_palette_title,
+                aliasesRes = R.string.search_setting_saved_palette_aliases,
+                descriptionRes = R.string.search_setting_saved_palette_description,
+                section = SECTION_APPEARANCE,
             ),
         )
 
     /** 设置命中只在“全部”或“设置”范围返回，避免混入正文/星图查询。 */
-    fun acceptsScope(scope: String): Boolean = scope == "all" || scope == "setting"
+    fun acceptsScope(scope: String): Boolean = scope == SCOPE_ALL || scope == SCOPE_SETTING
 
-    fun hits(query: String): List<SearchHit> {
+    fun hits(
+        context: Context,
+        query: String,
+    ): List<SearchHit> {
         val terms = query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotBlank() }
         if (terms.isEmpty()) return emptyList()
+        val path = context.getString(R.string.search_setting_appearance_path)
         return entries
-            .filter { entry ->
-                val haystack =
-                    "${entry.title} ${entry.aliases} ${entry.description}"
-                        .lowercase(Locale.ROOT)
+            .map { entry ->
+                entry to
+                    listOf(
+                        context.getString(entry.titleRes),
+                        context.getString(entry.aliasesRes),
+                        context.getString(entry.descriptionRes),
+                    )
+            }
+            .filter { (_, values) ->
+                val haystack = values.joinToString(" ").lowercase(Locale.ROOT)
                 terms.all { it in haystack }
             }
-            .map { entry ->
+            .map { (entry, values) ->
                 SearchHit(
                     objectId = "setting:local:${entry.key}",
-                    title = entry.title,
-                    path = "设置 / 外观",
-                    summary = entry.description,
-                    field = "setting",
-                    scope = "setting",
+                    title = values[0],
+                    path = path,
+                    summary = values[2],
+                    field = SCOPE_SETTING,
+                    scope = SCOPE_SETTING,
                     score = 1.0,
                     target =
                         SearchTarget(
@@ -75,4 +88,8 @@ internal object AndroidSettingsSearchCatalog {
                 )
             }
     }
+
+    private const val SECTION_APPEARANCE = "appearance"
+    private const val SCOPE_ALL = "all"
+    private const val SCOPE_SETTING = "setting"
 }

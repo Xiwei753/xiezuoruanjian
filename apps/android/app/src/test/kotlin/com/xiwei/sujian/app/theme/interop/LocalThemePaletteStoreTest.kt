@@ -18,6 +18,7 @@ import java.io.File
 /** Issue #1005：旧 Android 本地 Core catalog 升级导入测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@Suppress("StringLiteralDuplication")
 class LocalThemePaletteStoreTest {
     private lateinit var context: Context
     private lateinit var store: LocalThemePaletteStore

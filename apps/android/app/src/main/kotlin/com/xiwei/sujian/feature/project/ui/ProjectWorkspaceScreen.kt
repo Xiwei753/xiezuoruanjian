@@ -11,14 +11,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xiwei.sujian.R
 import com.xiwei.sujian.app.SujianAppState
 import com.xiwei.sujian.app.di.LocalSujianAppDependencies
+import com.xiwei.sujian.core.interop.annotations.getTextAnchor
 import com.xiwei.sujian.core.interop.common.BridgeResult
-import com.xiwei.sujian.feature.editor.presentation.ChapterSwitchResult
-import com.xiwei.sujian.feature.editor.presentation.EditorViewModel
 import com.xiwei.sujian.feature.editor.presentation.AnnotationObjectKind
 import com.xiwei.sujian.feature.editor.presentation.AnnotationObjectRef
+import com.xiwei.sujian.feature.editor.presentation.ChapterSwitchResult
+import com.xiwei.sujian.feature.editor.presentation.EditorViewModel
 import com.xiwei.sujian.feature.editor.presentation.requestOpenChapter
 import com.xiwei.sujian.feature.editor.ui.EditorSearchReveal
 import com.xiwei.sujian.feature.editor.ui.EditorSearchRevealGate
@@ -75,6 +78,7 @@ internal fun ProjectWorkspaceScreen(
     editorCallbacks: EditorWorkspaceCallbacks? = null,
     modifier: Modifier = Modifier,
 ) {
+    val openLinkFailed = stringResource(R.string.workspace_open_link_failed)
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val deps = LocalSujianAppDependencies.current
@@ -194,7 +198,16 @@ internal fun ProjectWorkspaceScreen(
         }
 
     val onAnnotationTargetOpen: (AnnotationObjectRef, String) -> Boolean =
-        remember(coroutineScope, editorViewModel, editorHost, appState, workspaceNavState, projectRepository, openChapter, deps) {
+        remember(
+            coroutineScope,
+            editorViewModel,
+            editorHost,
+            appState,
+            workspaceNavState,
+            projectRepository,
+            openChapter,
+            deps,
+        ) {
             { ref, label ->
                 when (ref.kind) {
                     AnnotationObjectKind.Project -> {
@@ -215,10 +228,12 @@ internal fun ProjectWorkspaceScreen(
                     AnnotationObjectKind.Volume -> {
                         coroutineScope.launch {
                             runCatching {
-                                val volume = projectRepository.getVolumes(ref.projectId).firstOrNull { it.id == ref.objectId }
-                                    ?: error("Volume is unavailable")
-                                val project = projectRepository.getProjectSummaries().firstOrNull { it.id == ref.projectId }
-                                    ?: error("Project is unavailable")
+                                val volume =
+                                    projectRepository.getVolumes(ref.projectId).firstOrNull { it.id == ref.objectId }
+                                        ?: error("Volume is unavailable")
+                                val project =
+                                    projectRepository.getProjectSummaries().firstOrNull { it.id == ref.projectId }
+                                        ?: error("Project is unavailable")
                                 volume to project
                             }.onSuccess { (volume, project) ->
                                 appState.selectProject(project.id, project.title)
@@ -233,8 +248,9 @@ internal fun ProjectWorkspaceScreen(
                     AnnotationObjectKind.Chapter -> {
                         coroutineScope.launch {
                             runCatching {
-                                val project = projectRepository.getProjectSummaries().firstOrNull { it.id == ref.projectId }
-                                    ?: error("Project is unavailable")
+                                val project =
+                                    projectRepository.getProjectSummaries().firstOrNull { it.id == ref.projectId }
+                                        ?: error("Project is unavailable")
                                 val chapter =
                                     projectRepository.getVolumes(ref.projectId).firstNotNullOfOrNull { volume ->
                                         projectRepository.getChapters(ref.projectId, volume.id)
@@ -255,7 +271,13 @@ internal fun ProjectWorkspaceScreen(
                             runCatching {
                                 withContext(Dispatchers.IO) {
                                     val anchor =
-                                        when (val result = deps.appServiceBridge.annotationBridge.getTextAnchor(ref.projectId, ref.objectId)) {
+                                        when (
+                                            val result =
+                                                deps.appServiceBridge.annotationBridge.getTextAnchor(
+                                                    ref.projectId,
+                                                    ref.objectId,
+                                                )
+                                        ) {
                                             is BridgeResult.Success -> result.data ?: error("正文链接已不存在或被删除")
                                             is BridgeResult.Error -> error(result.envelope.rawError ?: "无法读取正文链接")
                                             BridgeResult.NotLoaded -> error("原生服务尚未加载")
@@ -287,7 +309,7 @@ internal fun ProjectWorkspaceScreen(
                                     null,
                                 )
                             }.onFailure { error ->
-                                appState.reportWorkspaceError(error.message ?: "无法打开正文链接")
+                                appState.reportWorkspaceError(error.message ?: openLinkFailed)
                             }
                         }
                         true

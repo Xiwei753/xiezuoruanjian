@@ -1,6 +1,21 @@
 package com.xiwei.sujian.feature.editor.presentation
 
 import com.xiwei.sujian.core.interop.annotations.AnnotationBridge
+import com.xiwei.sujian.core.interop.annotations.AnnotationEditContext
+import com.xiwei.sujian.core.interop.annotations.applyAnnotationEdits
+import com.xiwei.sujian.core.interop.annotations.createLink
+import com.xiwei.sujian.core.interop.annotations.createNamedEntry
+import com.xiwei.sujian.core.interop.annotations.createTag
+import com.xiwei.sujian.core.interop.annotations.createTextAnchor
+import com.xiwei.sujian.core.interop.annotations.deleteLink
+import com.xiwei.sujian.core.interop.annotations.findBacklinks
+import com.xiwei.sujian.core.interop.annotations.getChapterAnnotations
+import com.xiwei.sujian.core.interop.annotations.listBindingsForTarget
+import com.xiwei.sujian.core.interop.annotations.listLinksForSource
+import com.xiwei.sujian.core.interop.annotations.listNamedEntries
+import com.xiwei.sujian.core.interop.annotations.listTags
+import com.xiwei.sujian.core.interop.annotations.resolveLink
+import com.xiwei.sujian.core.interop.annotations.setTagBindings
 import com.xiwei.sujian.core.interop.common.BridgeResult
 import com.xiwei.sujian.feature.editor.input.TextOffsetUtils
 import com.xiwei.sujian.feature.search.data.SearchRepository
@@ -9,18 +24,18 @@ import com.xiwei.sujian.feature.search.data.model.SearchHit
 import com.xiwei.sujian.feature.search.data.model.SearchScopes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import uniffi.writer_core.AnnotationEditDto
+import uniffi.writer_core.AnnotationLinkResolutionStateDto
 import uniffi.writer_core.AnnotationObjectKindDto
 import uniffi.writer_core.AnnotationObjectRefDto
-import uniffi.writer_core.AnnotationLinkResolutionStateDto
 import uniffi.writer_core.AnnotationTargetDto
 import uniffi.writer_core.ChapterAnnotationsDto
 import uniffi.writer_core.EditorTransactionCauseDto
@@ -142,6 +157,29 @@ data class AnnotationCoordinatorState(
     val error: String? = null,
 )
 
+private const val NO_ANNOTATION_TARGET_ERROR = "No annotation target is open"
+
+data class AnnotationSelectionRequest(
+    val projectId: String,
+    val chapterId: String,
+    val revision: Long,
+    val text: String,
+    val startByte: Int,
+    val endByte: Int,
+    val chapterTitle: String,
+)
+
+data class AnnotationEditFact(
+    val projectId: String,
+    val chapterId: String,
+    val baseRevision: Long,
+    val newRevision: Long,
+    val cause: EditorTransactionCauseDto,
+    val oldText: String,
+    val newText: String,
+    val offsetMap: com.xiwei.sujian.feature.editor.projection.OffsetMap?,
+)
+
 /** Maps Core annotation snapshots and committed editor transactions for the active chapter. */
 class AnnotationCoordinator(
     private val bridge: AnnotationBridge,
@@ -151,6 +189,7 @@ class AnnotationCoordinator(
     private val _state = MutableStateFlow(AnnotationCoordinatorState())
     val state: StateFlow<AnnotationCoordinatorState> = _state.asStateFlow()
     private val mutationMutex = Mutex()
+    private val snapshotLoader = AnnotationSnapshotLoader(bridge)
     private var targetContext: TargetContext? = null
     private var requestGeneration = 0L
 
@@ -183,34 +222,26 @@ class AnnotationCoordinator(
         _state.update { it.copy(isSheetOpen = true, targetLabel = title) }
     }
 
-    fun openSelection(
-        projectId: String,
-        chapterId: String,
-        revision: Long,
-        text: String,
-        startByte: Int,
-        endByte: Int,
-        chapterTitle: String,
-    ) {
-        val start = minOf(startByte, endByte).coerceAtLeast(0)
-        val end = maxOf(startByte, endByte).coerceAtLeast(start)
-        val selection = TextOffsetUtils.utf16TextRangeForUtf8(text, start, end)
+    fun openSelection(request: AnnotationSelectionRequest) {
+        val start = minOf(request.startByte, request.endByte).coerceAtLeast(0)
+        val end = maxOf(request.startByte, request.endByte).coerceAtLeast(start)
+        val selection = TextOffsetUtils.utf16TextRangeForUtf8(request.text, start, end)
         targetContext =
             TargetContext(
-                projectId = projectId,
-                chapterId = chapterId,
-                revision = revision,
-                text = text,
+                projectId = request.projectId,
+                chapterId = request.chapterId,
+                revision = request.revision,
+                text = request.text,
                 selectedByteRange = start to end,
-                targetLabel = chapterTitle,
+                targetLabel = request.chapterTitle,
             )
         _state.update {
             it.copy(
                 isSheetOpen = true,
-                projectId = projectId,
-                targetLabel = chapterTitle,
-                selectedText = text.substring(selection.start, selection.end),
-                nameDraft = text.substring(selection.start, selection.end),
+                projectId = request.projectId,
+                targetLabel = request.chapterTitle,
+                selectedText = request.text.substring(selection.start, selection.end),
+                nameDraft = request.text.substring(selection.start, selection.end),
                 error = null,
             )
         }
@@ -253,17 +284,19 @@ class AnnotationCoordinator(
     ) {
         val context = targetContext ?: return
         val linkedRanges = _state.value.linkedRanges
-        val hitRanges = linkedRanges.filter { linkedRange ->
-            utf16Offset in linkedRange.range.start until linkedRange.range.end ||
-                (utf16Offset > 0 && utf16Offset - 1 in linkedRange.range.start until linkedRange.range.end)
-        }
+        val hitRanges =
+            linkedRanges.filter { linkedRange ->
+                utf16Offset in linkedRange.range.start until linkedRange.range.end ||
+                    (utf16Offset > 0 && utf16Offset - 1 in linkedRange.range.start until linkedRange.range.end)
+            }
         val manual = hitRanges.filter { it.origin == AnnotationLinkOrigin.Manual }
         val selectedRanges = manual.ifEmpty { hitRanges.filter { it.origin == AnnotationLinkOrigin.Automatic } }
         val origin = if (manual.isNotEmpty()) AnnotationLinkOrigin.Manual else AnnotationLinkOrigin.Automatic
-        val targets = selectedRanges
-            .flatMap { it.targets }
-            .filter { it.ref != null || it.canvasRoute != null }
-            .distinctBy { it.stableKey() }
+        val targets =
+            selectedRanges
+                .flatMap { it.targets }
+                .filter { it.ref != null || it.canvasRoute != null }
+                .distinctBy { it.stableKey() }
         if (targets.isEmpty()) return
 
         scope.launch {
@@ -280,12 +313,7 @@ class AnnotationCoordinator(
                     _state.update { it.copy(error = error.message ?: "Could not resolve link target") }
                     return@launch
                 }
-            val latest = targetContext
-            if (latest?.projectId == context.projectId &&
-                latest.chapterId == context.chapterId &&
-                latest.revision == context.revision &&
-                latest.text == context.text
-            ) {
+            if (sameAnnotationTarget(targetContext, context)) {
                 onResolved(AnnotationLinkOpenResult(origin, resolved))
             }
         }
@@ -315,7 +343,7 @@ class AnnotationCoordinator(
                                     currentProjectId = context.projectId,
                                     currentChapterId = context.chapterId,
                                 ),
-                        ).items.mapNotNull(::toSearchTarget)
+                        ).items.mapNotNull { hit -> toAnnotationSearchTarget(hit, targetContext?.objectRef) }
                     }
                 }.getOrElse { error ->
                     _state.update { it.copy(error = error.message ?: "Search failed") }
@@ -327,7 +355,10 @@ class AnnotationCoordinator(
         }
     }
 
-    fun toggleTag(tagId: String, enabled: Boolean) {
+    fun toggleTag(
+        tagId: String,
+        enabled: Boolean,
+    ) {
         scope.launch {
             mutationMutex.withLock {
                 mutate {
@@ -347,7 +378,7 @@ class AnnotationCoordinator(
         scope.launch {
             mutationMutex.withLock {
                 mutate {
-                    val context = targetContext ?: error("No annotation target is open")
+                    val context = targetContext ?: error(NO_ANNOTATION_TARGET_ERROR)
                     val created = requireData(bridge.createTag(context.projectId, cleanedName))
                     val ref = ensureObjectRef()
                     if (ref != null) {
@@ -381,7 +412,7 @@ class AnnotationCoordinator(
         scope.launch {
             mutationMutex.withLock {
                 mutate {
-                    val context = targetContext ?: error("No annotation target is open")
+                    val context = targetContext ?: error(NO_ANNOTATION_TARGET_ERROR)
                     requireData(bridge.deleteLink(context.projectId, linkId))
                     Unit
                 }
@@ -395,7 +426,7 @@ class AnnotationCoordinator(
         scope.launch {
             mutationMutex.withLock {
                 mutate {
-                    val context = targetContext ?: error("No annotation target is open")
+                    val context = targetContext ?: error(NO_ANNOTATION_TARGET_ERROR)
                     requireData(bridge.createNamedEntry(context.projectId, canonicalName))
                     Unit
                 }
@@ -404,37 +435,20 @@ class AnnotationCoordinator(
     }
 
     /** Called for every committed Core edit; range remapping uses its actual offset map. */
-    suspend fun onEditFact(
-        projectId: String,
-        chapterId: String,
-        baseRevision: Long,
-        newRevision: Long,
-        cause: EditorTransactionCauseDto,
-        oldText: String,
-        newText: String,
-        offsetMap: com.xiwei.sujian.feature.editor.projection.OffsetMap?,
-    ) {
-        if (offsetMap == null || oldText == newText) return
-        val edits = annotationEditRanges(oldText, newText, offsetMap)
-        if (edits.isEmpty()) return
-        var context = targetContext?.takeIf { it.projectId == projectId && it.chapterId == chapterId } ?: return
+    suspend fun onEditFact(fact: AnnotationEditFact) {
+        val projectId = fact.projectId
+        val chapterId = fact.chapterId
+        val baseRevision = fact.baseRevision
+        val newRevision = fact.newRevision
+        val cause = fact.cause
+        val oldText = fact.oldText
+        val newText = fact.newText
+        val edits = fact.toAnnotationEdits() ?: return
+        var context = targetContext.matchingChapter(projectId, chapterId) ?: return
         val baselineId =
-            context.baselineId ?: try {
-                withContext(Dispatchers.IO) {
-                    loadChapterAnnotations(
-                        projectId,
-                        chapterId,
-                        baseRevision,
-                        oldText,
-                        context.baselineId,
-                    ).baselineId
-                }
-            } catch (error: Exception) {
-                _state.update { it.copy(error = error.message ?: "Could not establish annotation baseline") }
-                return
-            }
-        val latestContext = targetContext?.takeIf { it.projectId == projectId && it.chapterId == chapterId } ?: return
-        if (latestContext.revision != context.revision || latestContext.text != context.text) return
+            resolveAnnotationBaseline(snapshotLoader, _state, baseRevision, oldText, context) ?: return
+        val latestContext = targetContext.matchingChapter(projectId, chapterId) ?: return
+        if (!latestContext.sameRevisionAndText(context)) return
         context = latestContext.copy(baselineId = latestContext.baselineId ?: baselineId)
         targetContext = context
         val activeBaselineId = context.baselineId ?: return
@@ -442,11 +456,13 @@ class AnnotationCoordinator(
             withContext(Dispatchers.IO) {
                 requireData(
                     bridge.applyAnnotationEdits(
-                        projectId,
-                        chapterId,
-                        activeBaselineId,
-                        baseRevision,
-                        newRevision,
+                        AnnotationEditContext(
+                            projectId = projectId,
+                            chapterId = chapterId,
+                            baselineId = activeBaselineId,
+                            baseRevision = baseRevision,
+                            textRevision = newRevision,
+                        ),
                         cause,
                         edits,
                     ),
@@ -457,7 +473,7 @@ class AnnotationCoordinator(
             return
         }
         val updatedContext = targetContext
-        if (updatedContext?.projectId == projectId && updatedContext.chapterId == chapterId) {
+        if (updatedContext != null && updatedContext.matchesChapter(projectId, chapterId)) {
             targetContext = updatedContext.copy(revision = newRevision, text = newText)
             reload()
         }
@@ -503,124 +519,16 @@ class AnnotationCoordinator(
         _state.value = data.copy(isSheetOpen = _state.value.isSheetOpen)
     }
 
-    private suspend fun loadChapterAnnotations(
-        projectId: String,
-        chapterId: String,
-        revision: Long,
-        text: String,
-        baselineId: String?,
-    ): ChapterAnnotationsDto {
-        suspend fun fetch(id: String): ChapterAnnotationsDto =
-            withContext(Dispatchers.IO) {
-                requireData(bridge.getChapterAnnotations(projectId, chapterId, revision, text, id))
-            }
-
-        return try {
-            fetch(baselineId.orEmpty())
-        } catch (error: Exception) {
-            if (baselineId.isNullOrEmpty()) throw error
-            fetch("")
-        }
-    }
-
-    private suspend fun loadSnapshot(context: TargetContext): AnnotationCoordinatorState {
-        val tags = requireData(bridge.listTags(context.projectId)).filter { it.deletedAtMs == null }
-        val chapterSnapshot =
-            if (context.chapterId != null && context.text != null) {
-                loadChapterAnnotations(
-                    context.projectId,
-                    context.chapterId,
-                    context.revision,
-                    context.text,
-                    context.baselineId,
-                )
-            } else {
-                null
-            }
-        if (chapterSnapshot != null && targetContext === context) {
-            targetContext = context.copy(baselineId = chapterSnapshot.baselineId)
-        }
-        val ref = context.objectRef ?: chapterSnapshot?.anchors?.firstOrNull { anchor ->
-            context.selectedByteRange?.let { (start, end) ->
-                anchor.startByte.toInt() == start && anchor.endByte.toInt() == end && anchor.deletedAtMs == null
-            } ?: false
-        }?.let { AnnotationObjectRef(AnnotationObjectKind.TextAnchor, context.projectId, it.anchorId) }
-        val bindings =
-            if (ref != null) requireData(bridge.listBindingsForTarget(context.projectId, ref.toDto())) else emptyList()
-        val outgoing =
-            if (ref != null) requireData(bridge.listLinksForSource(ref.toDto())) else emptyList()
-        val backlinks =
-            if (ref != null) {
-                requireData(
-                    bridge.findBacklinks(
-                        AnnotationTargetDto(objectRef = ref.toDto(), canvasRoute = null),
-                    ),
-                )
-            } else {
-                emptyList()
-            }
-        val entries = requireData(bridge.listNamedEntries(context.projectId)).filter { it.deletedAtMs == null }
-        val text = context.text.orEmpty()
-        val anchorById = chapterSnapshot?.anchors.orEmpty().associateBy { it.anchorId }
-        val activeBindings = chapterSnapshot?.bindings.orEmpty().filter { it.deletedAtMs == null }
-        val activeTagIds = tags.mapTo(mutableSetOf()) { it.tagId }
-        val tagRanges =
-            chapterSnapshot?.anchors.orEmpty().mapNotNull { anchor ->
-                val hasTag =
-                    activeBindings.any { binding ->
-                        binding.target.objectId == anchor.anchorId && binding.tagId in activeTagIds
-                    }
-                if (!hasTag || anchor.deletedAtMs != null) null else anchor.toUiRange(text)
-            }
-        val namedEntriesById = entries.associateBy { it.entryId }
-        val linkedRanges = buildList {
-            chapterSnapshot?.links.orEmpty()
-                .filter { it.deletedAtMs == null && it.source.kind == AnnotationObjectKindDto.TEXT_ANCHOR }
-                .groupBy { it.source.objectId }
-                .forEach { (anchorId, links) ->
-                    val anchor = anchorById[anchorId]?.takeIf { it.deletedAtMs == null } ?: return@forEach
-                    val range = anchor.toUiRange(text) ?: return@forEach
-                    val targets =
-                        links.mapNotNull { link ->
-                            linkTargetToUi(link.target, link.label, namedEntriesById)
-                        }
-                    if (targets.isNotEmpty()) add(AnnotationUiLinkedRange(range, targets, AnnotationLinkOrigin.Manual))
+    private suspend fun loadSnapshot(context: TargetContext): AnnotationCoordinatorState =
+        snapshotLoader.load(
+            context = context,
+            uiState = { _state.value },
+            onChapterSnapshot = { baselineId ->
+                if (targetContext === context) {
+                    targetContext = context.copy(baselineId = baselineId)
                 }
-            chapterSnapshot?.autoMatches.orEmpty().forEach { match ->
-                val range = match.toUiRange(text) ?: return@forEach
-                val targets =
-                    match.candidates.map { candidate ->
-                        val ref = candidate.toUi()
-                        AnnotationUiLinkTarget(
-                            ref = ref,
-                            label = namedEntriesById[ref.objectId]?.canonicalName ?: ref.objectId,
-                        )
-                    }
-                if (targets.isNotEmpty()) add(AnnotationUiLinkedRange(range, targets, AnnotationLinkOrigin.Automatic))
-            }
-        }
-        val linkRanges = linkedRanges.map { it.range }
-        val selectedIds = bindings.filter { it.deletedAtMs == null }.map { it.tagId }.toSet()
-        return AnnotationCoordinatorState(
-            isSheetOpen = _state.value.isSheetOpen,
-            projectId = context.projectId,
-            targetLabel = context.targetLabel,
-            selectedText = _state.value.selectedText,
-            nameDraft = _state.value.nameDraft,
-            tags = tags.map { AnnotationUiTag(it.tagId, it.name, it.color) },
-            selectedTagIds = selectedIds,
-            outgoingLinks = outgoing.filter { it.deletedAtMs == null }.map { it.toUi() },
-            backlinks = backlinks.filter { it.deletedAtMs == null }.map { it.toUi() },
-            namedEntries = entries.map { it.canonicalName },
-            tagRanges = tagRanges,
-            linkRanges = linkRanges,
-            linkedRanges = linkedRanges,
-            linkSearchQuery = _state.value.linkSearchQuery,
-            linkSearchResults = _state.value.linkSearchResults,
-            isLoading = false,
-            isSaving = false,
+            },
         )
-    }
 
     private suspend fun ensureObjectRef(): AnnotationObjectRefDto? {
         val context = targetContext ?: return null
@@ -629,7 +537,7 @@ class AnnotationCoordinator(
         val chapter = context.chapterId ?: return null
         val text = context.text ?: return null
         val matchingAnchor =
-            loadChapterAnnotations(
+            snapshotLoader.loadChapterAnnotations(
                 context.projectId,
                 chapter,
                 context.revision,
@@ -660,52 +568,275 @@ class AnnotationCoordinator(
         targetContext = context.copy(objectRef = ref)
         return ref.toDto()
     }
+}
 
-    private fun toSearchTarget(hit: SearchHit): AnnotationSearchTarget? {
-        val target = hit.target
-        val projectId = target.projectId ?: return null
-        val ref =
-            when {
-                // #1060：搜索结果指向画布实例，实例必须带 starmapId 才能定位所在画布。
-                target.nodeId != null -> {
-                    val starmapId = target.starmapId ?: return null
-                    AnnotationObjectRef(
-                        AnnotationObjectKind.NodeInstance,
-                        projectId,
-                        target.nodeId,
-                        starmapId = starmapId,
-                    )
-                }
-                target.embedId != null -> {
-                    val starmapId = target.starmapId ?: return null
-                    AnnotationObjectRef(
-                        AnnotationObjectKind.EmbedInstance,
-                        projectId,
-                        target.embedId,
-                        starmapId = starmapId,
-                    )
-                }
-                target.chapterId != null ->
-                    AnnotationObjectRef(AnnotationObjectKind.Chapter, projectId, target.chapterId)
-                target.volumeId != null -> AnnotationObjectRef(AnnotationObjectKind.Volume, projectId, target.volumeId)
-                target.starmapId != null ->
-                    AnnotationObjectRef(AnnotationObjectKind.StarMap, projectId, target.starmapId)
-                else -> AnnotationObjectRef(AnnotationObjectKind.Project, projectId, projectId)
+private fun toAnnotationSearchTarget(
+    hit: SearchHit,
+    currentObjectRef: AnnotationObjectRef?,
+): AnnotationSearchTarget? {
+    val target = hit.target
+    val projectId = target.projectId ?: return null
+    val ref =
+        when {
+            // #1060：搜索结果指向画布实例，实例必须带 starmapId 才能定位所在画布。
+            target.nodeId != null -> {
+                val starmapId = target.starmapId ?: return null
+                AnnotationObjectRef(
+                    AnnotationObjectKind.NodeInstance,
+                    projectId,
+                    target.nodeId,
+                    starmapId = starmapId,
+                )
             }
-        if (targetContext?.objectRef == ref) return null
-        return AnnotationSearchTarget(hit.title, hit.path, ref)
+            target.embedId != null -> {
+                val starmapId = target.starmapId ?: return null
+                AnnotationObjectRef(
+                    AnnotationObjectKind.EmbedInstance,
+                    projectId,
+                    target.embedId,
+                    starmapId = starmapId,
+                )
+            }
+            target.chapterId != null ->
+                AnnotationObjectRef(AnnotationObjectKind.Chapter, projectId, target.chapterId)
+            target.volumeId != null -> AnnotationObjectRef(AnnotationObjectKind.Volume, projectId, target.volumeId)
+            target.starmapId != null ->
+                AnnotationObjectRef(AnnotationObjectKind.StarMap, projectId, target.starmapId)
+            else -> AnnotationObjectRef(AnnotationObjectKind.Project, projectId, projectId)
+        }
+    if (currentObjectRef == ref) return null
+    return AnnotationSearchTarget(hit.title, hit.path, ref)
+}
+
+/** 当前注解目标上下文（章节/对象/选区 + Core baseline）。 */
+private data class TargetContext(
+    val projectId: String,
+    val chapterId: String? = null,
+    val revision: Long = 0L,
+    val text: String? = null,
+    val selectedByteRange: Pair<Int, Int>? = null,
+    val objectRef: AnnotationObjectRef? = null,
+    val targetLabel: String,
+    val baselineId: String? = null,
+)
+
+/**
+ * 注解快照加载 — 只负责 Core 查询与 UI 状态组装，不持有协调器可变状态；
+ * 章节 baseline 回写与错误展示由调用方通过回调完成。
+ */
+private class AnnotationSnapshotLoader(private val bridge: AnnotationBridge) {
+    suspend fun loadChapterAnnotations(
+        projectId: String,
+        chapterId: String,
+        revision: Long,
+        text: String,
+        baselineId: String?,
+    ): ChapterAnnotationsDto {
+        suspend fun fetch(id: String): ChapterAnnotationsDto =
+            withContext(Dispatchers.IO) {
+                requireData(bridge.getChapterAnnotations(projectId, chapterId, revision, text, id))
+            }
+
+        return try {
+            fetch(baselineId.orEmpty())
+        } catch (error: Exception) {
+            if (baselineId.isNullOrEmpty()) throw error
+            fetch("")
+        }
     }
 
-    private data class TargetContext(
-        val projectId: String,
-        val chapterId: String? = null,
-        val revision: Long = 0L,
-        val text: String? = null,
-        val selectedByteRange: Pair<Int, Int>? = null,
-        val objectRef: AnnotationObjectRef? = null,
-        val targetLabel: String,
-        val baselineId: String? = null,
-    )
+    suspend fun load(
+        context: TargetContext,
+        uiState: () -> AnnotationCoordinatorState,
+        onChapterSnapshot: (String?) -> Unit,
+    ): AnnotationCoordinatorState {
+        val tags = requireData(bridge.listTags(context.projectId)).filter { it.deletedAtMs == null }
+        val chapterSnapshot = loadChapterSnapshot(context)
+        if (chapterSnapshot != null) onChapterSnapshot(chapterSnapshot.baselineId)
+        val ref = resolveRef(context, chapterSnapshot)
+        val bindings = loadBindings(context, ref)
+        val outgoing = loadOutgoingLinks(ref)
+        val backlinks = loadBacklinks(ref)
+        val entries = requireData(bridge.listNamedEntries(context.projectId)).filter { it.deletedAtMs == null }
+        val text = context.text.orEmpty()
+        val namedEntriesById = entries.associateBy { it.entryId }
+        val activeTagIds = tags.mapTo(mutableSetOf()) { it.tagId }
+        val tagRanges = buildTagRanges(chapterSnapshot, activeTagIds, text)
+        val linkedRanges = buildLinkedRanges(chapterSnapshot, text, namedEntriesById)
+        val linkRanges = linkedRanges.map { it.range }
+        val selectedIds = bindings.filter { it.deletedAtMs == null }.map { it.tagId }.toSet()
+        val currentState = uiState()
+        return AnnotationCoordinatorState(
+            isSheetOpen = currentState.isSheetOpen,
+            projectId = context.projectId,
+            targetLabel = context.targetLabel,
+            selectedText = currentState.selectedText,
+            nameDraft = currentState.nameDraft,
+            tags = tags.map { AnnotationUiTag(it.tagId, it.name, it.color) },
+            selectedTagIds = selectedIds,
+            outgoingLinks = outgoing.filter { it.deletedAtMs == null }.map { it.toUi() },
+            backlinks = backlinks.filter { it.deletedAtMs == null }.map { it.toUi() },
+            namedEntries = entries.map { it.canonicalName },
+            tagRanges = tagRanges,
+            linkRanges = linkRanges,
+            linkedRanges = linkedRanges,
+            linkSearchQuery = currentState.linkSearchQuery,
+            linkSearchResults = currentState.linkSearchResults,
+            isLoading = false,
+            isSaving = false,
+        )
+    }
+
+    private suspend fun loadChapterSnapshot(context: TargetContext): ChapterAnnotationsDto? {
+        if (context.chapterId == null || context.text == null) return null
+        return loadChapterAnnotations(
+            context.projectId,
+            context.chapterId,
+            context.revision,
+            context.text,
+            context.baselineId,
+        )
+    }
+
+    private fun resolveRef(
+        context: TargetContext,
+        chapterSnapshot: ChapterAnnotationsDto?,
+    ): AnnotationObjectRef? {
+        context.objectRef?.let { return it }
+        val anchors = chapterSnapshot?.anchors ?: return null
+        val (start, end) = context.selectedByteRange ?: return null
+        val anchor =
+            anchors.firstOrNull {
+                it.startByte.toInt() == start && it.endByte.toInt() == end && it.deletedAtMs == null
+            } ?: return null
+        return AnnotationObjectRef(AnnotationObjectKind.TextAnchor, context.projectId, anchor.anchorId)
+    }
+
+    private suspend fun loadBindings(
+        context: TargetContext,
+        ref: AnnotationObjectRef?,
+    ) = if (ref != null) requireData(bridge.listBindingsForTarget(context.projectId, ref.toDto())) else emptyList()
+
+    private suspend fun loadOutgoingLinks(ref: AnnotationObjectRef?) =
+        if (ref != null) requireData(bridge.listLinksForSource(ref.toDto())) else emptyList()
+
+    private suspend fun loadBacklinks(ref: AnnotationObjectRef?) =
+        if (ref != null) {
+            requireData(
+                bridge.findBacklinks(
+                    AnnotationTargetDto(objectRef = ref.toDto(), canvasRoute = null),
+                ),
+            )
+        } else {
+            emptyList()
+        }
+
+    private fun buildLinkedRanges(
+        chapterSnapshot: ChapterAnnotationsDto?,
+        text: String,
+        namedEntriesById: Map<String, uniffi.writer_core.AnnotationNamedEntryDto>,
+    ): List<AnnotationUiLinkedRange> =
+        buildManualLinkedRanges(chapterSnapshot, text, namedEntriesById) +
+            buildAutoLinkedRanges(chapterSnapshot, text, namedEntriesById)
+
+    private fun buildManualLinkedRanges(
+        chapterSnapshot: ChapterAnnotationsDto?,
+        text: String,
+        namedEntriesById: Map<String, uniffi.writer_core.AnnotationNamedEntryDto>,
+    ): List<AnnotationUiLinkedRange> {
+        val anchorById = chapterSnapshot?.anchors.orEmpty().associateBy { it.anchorId }
+        return buildList {
+            chapterSnapshot?.links.orEmpty()
+                .filter { it.deletedAtMs == null && it.source.kind == AnnotationObjectKindDto.TEXT_ANCHOR }
+                .groupBy { it.source.objectId }
+                .forEach { (anchorId, links) ->
+                    manualLinkedRange(anchorById, anchorId, links, text, namedEntriesById)?.let(::add)
+                }
+        }
+    }
+
+    private fun manualLinkedRange(
+        anchorById: Map<String, uniffi.writer_core.AnnotationTextAnchorDto>,
+        anchorId: String,
+        links: List<uniffi.writer_core.AnnotationObjectLinkDto>,
+        text: String,
+        namedEntriesById: Map<String, uniffi.writer_core.AnnotationNamedEntryDto>,
+    ): AnnotationUiLinkedRange? {
+        val anchor = anchorById[anchorId]?.takeIf { it.deletedAtMs == null } ?: return null
+        val range = anchor.toUiRange(text) ?: return null
+        val targets =
+            links.mapNotNull { link ->
+                linkTargetToUi(link.target, link.label, namedEntriesById)
+            }
+        if (targets.isEmpty()) return null
+        return AnnotationUiLinkedRange(range, targets, AnnotationLinkOrigin.Manual)
+    }
+
+    private fun buildAutoLinkedRanges(
+        chapterSnapshot: ChapterAnnotationsDto?,
+        text: String,
+        namedEntriesById: Map<String, uniffi.writer_core.AnnotationNamedEntryDto>,
+    ): List<AnnotationUiLinkedRange> =
+        buildList {
+            chapterSnapshot?.autoMatches.orEmpty().forEach { match ->
+                autoLinkedRange(match, text, namedEntriesById)?.let(::add)
+            }
+        }
+
+    private fun autoLinkedRange(
+        match: uniffi.writer_core.AnnotationAutoMatchDto,
+        text: String,
+        namedEntriesById: Map<String, uniffi.writer_core.AnnotationNamedEntryDto>,
+    ): AnnotationUiLinkedRange? {
+        val range = match.toUiRange(text) ?: return null
+        val targets =
+            match.candidates.map { candidate ->
+                val ref = candidate.toUi()
+                AnnotationUiLinkTarget(
+                    ref = ref,
+                    label = namedEntriesById[ref.objectId]?.canonicalName ?: ref.objectId,
+                )
+            }
+        if (targets.isEmpty()) return null
+        return AnnotationUiLinkedRange(range, targets, AnnotationLinkOrigin.Automatic)
+    }
+}
+
+/** 目标上下文仍是发起请求时的同一章节版本 — 防止晚到结果覆盖新目标。 */
+private fun sameAnnotationTarget(
+    latest: TargetContext?,
+    context: TargetContext,
+): Boolean {
+    if (latest == null) return false
+    if (latest.projectId != context.projectId) return false
+    if (latest.chapterId != context.chapterId) return false
+    if (latest.revision != context.revision) return false
+    return latest.text == context.text
+}
+
+private suspend fun resolveAnnotationBaseline(
+    loader: AnnotationSnapshotLoader,
+    state: MutableStateFlow<AnnotationCoordinatorState>,
+    baseRevision: Long,
+    oldText: String,
+    context: TargetContext,
+): String? {
+    context.baselineId?.let { return it }
+    val chapterId = context.chapterId ?: return null
+    return try {
+        withContext(Dispatchers.IO) {
+            loader.loadChapterAnnotations(
+                projectId = context.projectId,
+                chapterId = chapterId,
+                revision = baseRevision,
+                text = oldText,
+                baselineId = null,
+            ).baselineId
+        }
+    } catch (error: Exception) {
+        state.update { it.copy(error = error.message ?: "Could not establish annotation baseline") }
+        null
+    }
 }
 
 private fun AnnotationObjectRef.toDto(): AnnotationObjectRefDto =
@@ -766,8 +897,8 @@ private fun linkTargetToUi(
     val displayLabel =
         label?.takeIf { it.isNotEmpty() }
             ?: ref?.let { namedEntriesById[it.objectId]?.canonicalName ?: it.objectId }
-            ?: route?.let { "星图跳转 · ${it.target.nodeId ?: it.target.anchorId ?: it.starmapId}" }
-            ?: "链接目标"
+            ?: route?.let { "星图跳转 · ${it.target.nodeId ?: it.target.anchorId ?: it.starmapId}" } // i18n-exempt
+            ?: "链接目标" // i18n-exempt
     return AnnotationUiLinkTarget(ref = ref, label = displayLabel, canvasRoute = route)
 }
 
@@ -781,8 +912,8 @@ private fun uniffi.writer_core.AnnotationObjectLinkDto.toUi(): AnnotationUiLink 
     val displayLabel =
         label?.takeIf { it.isNotEmpty() }
             ?: ref?.objectId
-            ?: target.canvasRoute?.let { "星图跳转 · ${it.target.nodeId ?: it.target.anchorId ?: it.starmapId}" }
-            ?: "链接目标"
+            ?: target.canvasRoute?.let { "星图跳转 · ${it.target.nodeId ?: it.target.anchorId ?: it.starmapId}" } // i18n-exempt
+            ?: "链接目标" // i18n-exempt
     return AnnotationUiLink(
         id = linkId,
         label = displayLabel,
@@ -823,12 +954,13 @@ private fun annotationEditRanges(
         val oldStart = entry.oldByteOffset.coerceAtLeast(oldCursor)
         val newStart = entry.newByteOffset.coerceAtLeast(newCursor)
         if (oldStart != oldCursor || newStart != newCursor) {
-            result += AnnotationEditDto(
-                oldStartByte = oldCursor.toUInt(),
-                oldEndByte = oldStart.toUInt(),
-                newStartByte = newCursor.toUInt(),
-                newEndByte = newStart.toUInt(),
-            )
+            result +=
+                AnnotationEditDto(
+                    oldStartByte = oldCursor.toUInt(),
+                    oldEndByte = oldStart.toUInt(),
+                    newStartByte = newCursor.toUInt(),
+                    newEndByte = newStart.toUInt(),
+                )
         }
         oldCursor = oldStart + entry.length
         newCursor = newStart + entry.length
@@ -836,12 +968,47 @@ private fun annotationEditRanges(
     val oldLength = oldText.toByteArray(Charsets.UTF_8).size
     val newLength = newText.toByteArray(Charsets.UTF_8).size
     if (oldCursor != oldLength || newCursor != newLength) {
-        result += AnnotationEditDto(
-            oldStartByte = oldCursor.toUInt(),
-            oldEndByte = oldLength.toUInt(),
-            newStartByte = newCursor.toUInt(),
-            newEndByte = newLength.toUInt(),
-        )
+        result +=
+            AnnotationEditDto(
+                oldStartByte = oldCursor.toUInt(),
+                oldEndByte = oldLength.toUInt(),
+                newStartByte = newCursor.toUInt(),
+                newEndByte = newLength.toUInt(),
+            )
     }
     return result
 }
+
+private fun buildTagRanges(
+    chapterSnapshot: ChapterAnnotationsDto?,
+    activeTagIds: Set<String>,
+    text: String,
+): List<AnnotationUiRange> {
+    val activeBindings = chapterSnapshot?.bindings.orEmpty().filter { it.deletedAtMs == null }
+    return chapterSnapshot?.anchors.orEmpty().mapNotNull { anchor ->
+        val hasTag =
+            activeBindings.any { binding ->
+                binding.target.objectId == anchor.anchorId && binding.tagId in activeTagIds
+            }
+        if (!hasTag || anchor.deletedAtMs != null) null else anchor.toUiRange(text)
+    }
+}
+
+private fun AnnotationEditFact.toAnnotationEdits(): List<AnnotationEditDto>? {
+    val offsetMap = offsetMap ?: return null
+    if (oldText == newText) return null
+    return annotationEditRanges(oldText, newText, offsetMap).takeIf { it.isNotEmpty() }
+}
+
+private fun TargetContext?.matchingChapter(
+    projectId: String,
+    chapterId: String,
+): TargetContext? = this?.takeIf { it.matchesChapter(projectId, chapterId) }
+
+private fun TargetContext.matchesChapter(
+    projectId: String,
+    chapterId: String,
+): Boolean = this.projectId == projectId && this.chapterId == chapterId
+
+private fun TargetContext.sameRevisionAndText(other: TargetContext): Boolean =
+    revision == other.revision && text == other.text

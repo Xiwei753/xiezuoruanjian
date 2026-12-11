@@ -7,6 +7,7 @@ import com.xiwei.sujian.core.interop.common.MessageKeyMapper
 import com.xiwei.sujian.core.interop.common.RepositoryException
 import com.xiwei.sujian.core.interop.project.WritingBridge
 import com.xiwei.sujian.feature.editor.session.ChapterContentSavePort
+import com.xiwei.sujian.feature.editor.session.ChapterProofBatch
 import com.xiwei.sujian.feature.editor.session.ChapterProofBatchSavePort
 import com.xiwei.sujian.feature.project.data.model.ChapterMeta
 import com.xiwei.sujian.feature.project.data.model.ChapterSaveReceipt
@@ -32,8 +33,8 @@ class ChapterRepository(
     private val context: Context,
     private val appBridge: AppServiceBridge,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-)
-    : ChapterContentSavePort, ChapterProofBatchSavePort {
+) :
+    ChapterContentSavePort, ChapterProofBatchSavePort {
     private val writingBridge = WritingBridge(appBridge)
 
     private fun BridgeResult.Error.localizedMessage(): String {
@@ -131,8 +132,7 @@ class ChapterRepository(
         chapterId: String,
         content: String,
         expectedVersion: ChapterVersion?,
-        proofSnapshotRevision: Long,
-        proofEventIds: List<String>,
+        proofBatch: ChapterProofBatch,
     ): BridgeResult<ChapterSaveReceipt> =
         withContext(ioDispatcher) {
             writingBridge.saveChapterContentWithProofBatch(
@@ -141,8 +141,7 @@ class ChapterRepository(
                 chapterId,
                 content,
                 expectedVersion,
-                proofSnapshotRevision,
-                proofEventIds,
+                proofBatch,
             )
         }
 

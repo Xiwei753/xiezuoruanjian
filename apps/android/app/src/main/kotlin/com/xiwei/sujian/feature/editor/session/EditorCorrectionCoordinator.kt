@@ -112,8 +112,10 @@ class EditorCorrectionCoordinator(
     private val _state = MutableStateFlow(EditorCorrectionState())
     val state: StateFlow<EditorCorrectionState> = _state.asStateFlow()
     private val pendingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     /** Invalidated on session close so queued edit mappings cannot target a reopened chapter. */
     private val applyEpoch = AtomicLong(0L)
+
     /**
      * Stage-one edit mappings must reach Core in transaction order. A single
      * consumer applies them sequentially. No model scan is scheduled here any
@@ -121,22 +123,27 @@ class EditorCorrectionCoordinator(
      */
     private val applyChannel = Channel<PendingApply>(Channel.UNLIMITED)
     private val applyScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     /**
      * Issue #1064 单飞扫描入口的待办标志：编辑事务/资源变化置位，周期或手动
      * 提交一次增量检查，Core 返回仍有无待检查段时保持置位。
      */
     private val scanWorkPending = AtomicBoolean(false)
     private val scanGate = Any()
+
     /** 唤醒扫描泵的合并信号 — 只在有待办时发送，重复触发合并成一个。 */
     private val scanSignals = Channel<Unit>(Channel.CONFLATED)
+
     /** 下一次增量检查的原因；扫描中只更新该标志，结束后补跑一轮。 */
     private var pendingScanTrigger: EditorCorrectionScanTrigger? = null
     private val scanWaiters = mutableListOf<CompletableDeferred<Unit>>()
+
     /** 当前在跑的增量检查 Job — restore/采纳建议/清空时取消，不与新检查并行。 */
     @Volatile
     private var inFlightScanJob: Job? = null
     private var periodicScanJob: Job? = null
     private var periodicScanTargetId: String? = null
+
     /** Set once the owning ViewModel is destroyed; no later work may publish or enqueue. */
     private val disposed = AtomicBoolean(false)
 
@@ -200,16 +207,18 @@ class EditorCorrectionCoordinator(
         // 周期检查或手动校对会在下一次轮到时提交增量检查。
         if (edits.isNotEmpty()) scanWorkPending.set(true)
         if (!_state.value.matchesIdentity(identity)) {
-            _state.value = EditorCorrectionState(
-                targetId = identity.targetId,
-                projectId = identity.projectId,
-                chapterId = identity.chapterId,
-            )
+            _state.value =
+                EditorCorrectionState(
+                    targetId = identity.targetId,
+                    projectId = identity.projectId,
+                    chapterId = identity.chapterId,
+                )
         }
-        _state.value = _state.value.copy(
-            sessionId = lease.sessionId,
-            hasPendingScanWork = scanWorkPending.get(),
-        )
+        _state.value =
+            _state.value.copy(
+                sessionId = lease.sessionId,
+                hasPendingScanWork = scanWorkPending.get(),
+            )
         applyChannel.trySend(
             PendingApply(
                 identity = identity,
@@ -246,7 +255,7 @@ class EditorCorrectionCoordinator(
                 // Dirty windows stay with Core; the next periodic/manual round
                 // reconciles whatever this queued mapping could not record.
                 scanWorkPending.set(true)
-                syncPendingScanFlag()
+                syncPendingScanFlag(_state, scanWorkPending.get(), disposed.get())
                 return
             }
         }
@@ -345,8 +354,8 @@ class EditorCorrectionCoordinator(
         val before =
             withContext(Dispatchers.IO) { sessionCoordinator.queryTargetSnapshot(identity.targetId) }
                 ?: return
-        if (!snapshotMatchesLease(before, lease)) return
-        markScanInProgress(identity, lease)
+        if (!snapshotMatchesLease(sessionCoordinator.sessionState, before, lease)) return
+        markScanInProgress(_state, identity, lease)
         try {
             val response =
                 withContext(Dispatchers.IO) {
@@ -372,9 +381,13 @@ class EditorCorrectionCoordinator(
             if (sessionCoordinator.sessionState.revision != before.revision) return
             if (snapshot.textRevision.toLong() != before.revision) return
             scanWorkPending.set(snapshot.hasUncheckedSegments)
-            publishSnapshot(identity, lease, before.text, before.revision, snapshot, trigger)
+            publishScanSnapshot(
+                _state,
+                scanWorkPending.get(),
+                CorrectionSnapshotPublishRequest(identity, lease, before.text, before.revision, snapshot, trigger),
+            )
         } finally {
-            clearScanInProgress(identity)
+            clearScanInProgress(_state, identity)
         }
     }
 
@@ -393,13 +406,19 @@ class EditorCorrectionCoordinator(
                 pendingScope.launch {
                     while (isActive) {
                         delay(CORRECTION_SCAN_PERIOD_MS)
-                        val lease = sessionCoordinator.currentInputLease() ?: continue
-                        if (lease.targetId != identity.targetId) return@launch
-                        if (currentIdentity() != identity) continue
-                        submitScan(EditorCorrectionScanTrigger.PERIODIC)
+                        if (!runPeriodicScanTick(identity)) return@launch
                     }
                 }
         }
+    }
+
+    /** 周期的一轮：目标/租约已失效时结束或跳过，不重置 60s 周期。 */
+    private suspend fun runPeriodicScanTick(identity: EditorCorrectionIdentity): Boolean {
+        val lease = sessionCoordinator.currentInputLease() ?: return true
+        if (lease.targetId != identity.targetId) return false
+        if (currentIdentity() != identity) return true
+        submitScan(EditorCorrectionScanTrigger.PERIODIC)
+        return true
     }
 
     /** 后台/切章/页面销毁停止本章定时器；脏区与缓存都保留。 */
@@ -416,7 +435,7 @@ class EditorCorrectionCoordinator(
     fun markScanPending() {
         if (disposed.get()) return
         scanWorkPending.set(true)
-        syncPendingScanFlag()
+        syncPendingScanFlag(_state, scanWorkPending.get(), disposed.get())
     }
 
     /**
@@ -444,7 +463,7 @@ class EditorCorrectionCoordinator(
         if (lease.targetId != identity.targetId || currentIdentity() != identity) return
         val generation = requestGeneration.incrementAndGet()
         val before = withContext(Dispatchers.IO) { sessionCoordinator.queryTargetSnapshot(identity.targetId) } ?: return
-        if (!snapshotMatchesLease(before, lease)) return
+        if (!snapshotMatchesLease(sessionCoordinator.sessionState, before, lease)) return
 
         val response =
             withContext(Dispatchers.IO) {
@@ -466,13 +485,17 @@ class EditorCorrectionCoordinator(
         if (snapshot.textRevision.toLong() != before.revision) return
 
         scanWorkPending.set(snapshot.hasUncheckedSegments)
-        publishSnapshot(
-            identity = identity,
-            lease = lease,
-            text = before.text,
-            revision = before.revision,
-            snapshot = snapshot,
-            trigger = null,
+        publishScanSnapshot(
+            _state,
+            scanWorkPending.get(),
+            CorrectionSnapshotPublishRequest(
+                identity = identity,
+                lease = lease,
+                text = before.text,
+                revision = before.revision,
+                snapshot = snapshot,
+                trigger = null,
+            ),
         )
     }
 
@@ -486,12 +509,10 @@ class EditorCorrectionCoordinator(
         if (lease.targetId != identity.targetId || currentIdentity() != identity) {
             return EditorCorrectionAcceptResult.Stale
         }
-        val before = withContext(Dispatchers.IO) { sessionCoordinator.queryTargetSnapshot(identity.targetId) }
-            ?: return EditorCorrectionAcceptResult.Stale
-        if (!snapshotMatchesLease(before, lease) || before.revision != suggestion.textRevision ||
-            !validByteRange(before.text, suggestion.startByte, suggestion.endByte) ||
-            rangeText(before.text, suggestion.startByte, suggestion.endByte) != suggestion.original
-        ) {
+        val before =
+            withContext(Dispatchers.IO) { sessionCoordinator.queryTargetSnapshot(identity.targetId) }
+                ?: return EditorCorrectionAcceptResult.Stale
+        if (!suggestionStillMatches(sessionCoordinator.sessionState, before, lease, suggestion)) {
             return EditorCorrectionAcceptResult.Stale
         }
 
@@ -528,8 +549,9 @@ class EditorCorrectionCoordinator(
                 contentDelta = dto.contentDelta.toSessionDelta(),
             ),
         )
-        val after = withContext(Dispatchers.IO) { sessionCoordinator.queryTargetSnapshot(identity.targetId) }
-            ?: return EditorCorrectionAcceptResult.Rejected
+        val after =
+            withContext(Dispatchers.IO) { sessionCoordinator.queryTargetSnapshot(identity.targetId) }
+                ?: return EditorCorrectionAcceptResult.Rejected
         if (after.revision != edit.newRevision ||
             sessionCoordinator.currentInputLease() != lease ||
             currentIdentity() != identity
@@ -541,19 +563,20 @@ class EditorCorrectionCoordinator(
         // previous revision no longer describes this text, so it is pending
         // again for the next periodic round or a manual check.
         scanWorkPending.set(true)
-        val previous = baseStateFor(identity)
-        _state.value = EditorCorrectionState(
-            targetId = identity.targetId,
-            projectId = identity.projectId,
-            chapterId = identity.chapterId,
-            sessionId = lease.sessionId,
-            textRevision = after.revision,
-            totalByteCount = after.text.toByteArray(Charsets.UTF_8).size,
-            hasUncheckedSegments = true,
-            hasPendingScanWork = true,
-            lastScanCompletedAtMillis = previous.lastScanCompletedAtMillis,
-            lastScanTrigger = previous.lastScanTrigger,
-        )
+        val previous = baseStateFor(_state.value, identity)
+        _state.value =
+            EditorCorrectionState(
+                targetId = identity.targetId,
+                projectId = identity.projectId,
+                chapterId = identity.chapterId,
+                sessionId = lease.sessionId,
+                textRevision = after.revision,
+                totalByteCount = after.text.toByteArray(Charsets.UTF_8).size,
+                hasUncheckedSegments = true,
+                hasPendingScanWork = true,
+                lastScanCompletedAtMillis = previous.lastScanCompletedAtMillis,
+                lastScanTrigger = previous.lastScanTrigger,
+            )
         return EditorCorrectionAcceptResult.Applied(identity, before, after, edit)
     }
 
@@ -568,10 +591,7 @@ class EditorCorrectionCoordinator(
         val snapshot =
             withContext(Dispatchers.IO) { sessionCoordinator.queryTargetSnapshot(identity.targetId) }
                 ?: return false
-        if (!snapshotMatchesLease(snapshot, lease) || snapshot.revision != suggestion.textRevision ||
-            !validByteRange(snapshot.text, suggestion.startByte, suggestion.endByte) ||
-            rangeText(snapshot.text, suggestion.startByte, suggestion.endByte) != suggestion.original
-        ) {
+        if (!suggestionStillMatches(sessionCoordinator.sessionState, snapshot, lease, suggestion)) {
             return false
         }
         val response =
@@ -604,17 +624,22 @@ class EditorCorrectionCoordinator(
         return ignored
     }
 
-    suspend fun addDictionaryEntry(identity: EditorCorrectionIdentity, entry: String): Boolean {
+    suspend fun addDictionaryEntry(
+        identity: EditorCorrectionIdentity,
+        entry: String,
+    ): Boolean {
         if (currentIdentity() != identity || entry.isBlank()) return false
         requestGeneration.incrementAndGet()
-        val added = withContext(Dispatchers.IO) {
-            (appServiceBridge.addCorrectionDictionaryEntry(identity.projectId, entry) as? BridgeResult.Success)
-                ?.data == true
-        }
+        val added =
+            withContext(Dispatchers.IO) {
+                (appServiceBridge.addCorrectionDictionaryEntry(identity.projectId, entry) as? BridgeResult.Success)
+                    ?.data == true
+            }
         if (added && currentIdentity() == identity && _state.value.projectId == identity.projectId) {
-            _state.value = _state.value.copy(
-                suggestions = _state.value.suggestions.filterNot { it.original == entry },
-            )
+            _state.value =
+                _state.value.copy(
+                    suggestions = _state.value.suggestions.filterNot { it.original == entry },
+                )
         }
         if (added) markScanPending()
         return added
@@ -648,140 +673,181 @@ class EditorCorrectionCoordinator(
         pendingScope.cancel()
         _state.value = EditorCorrectionState()
     }
+}
 
-    private fun snapshotMatchesLease(
-        snapshot: com.xiwei.sujian.feature.editor.session.TargetSnapshot,
-        lease: com.xiwei.sujian.feature.editor.session.EditorInputLease,
-    ): Boolean =
-        sessionCoordinator.sessionState.activeTargetId == lease.targetId &&
-            sessionCoordinator.sessionState.sessionId == lease.sessionId &&
-            sessionCoordinator.sessionState.revision == snapshot.revision
+private fun snapshotMatchesLease(
+    sessionState: EditorSessionState,
+    snapshot: TargetSnapshot,
+    lease: EditorInputLease,
+): Boolean =
+    sessionState.activeTargetId == lease.targetId &&
+        sessionState.sessionId == lease.sessionId &&
+        sessionState.revision == snapshot.revision
 
-    /** 同一章节上一份状态（保留“最近检查”展示），身份不符时从空状态开始。 */
-    private fun baseStateFor(identity: EditorCorrectionIdentity): EditorCorrectionState =
-        _state.value.takeIf { it.matchesIdentity(identity) } ?: EditorCorrectionState()
+/** 同一章节上一份状态（保留“最近检查”展示），身份不符时从空状态开始。 */
+private fun baseStateFor(
+    state: EditorCorrectionState,
+    identity: EditorCorrectionIdentity,
+): EditorCorrectionState = state.takeIf { it.matchesIdentity(identity) } ?: EditorCorrectionState()
 
-    private fun markScanInProgress(
-        identity: EditorCorrectionIdentity,
-        lease: EditorInputLease,
-    ) {
-        val base = baseStateFor(identity)
-        _state.value = base.copy(
+private fun markScanInProgress(
+    state: MutableStateFlow<EditorCorrectionState>,
+    identity: EditorCorrectionIdentity,
+    lease: EditorInputLease,
+) {
+    val base = baseStateFor(state.value, identity)
+    state.value =
+        base.copy(
             targetId = identity.targetId,
             projectId = identity.projectId,
             chapterId = identity.chapterId,
             sessionId = lease.sessionId,
             scanInProgress = true,
         )
-    }
+}
 
-    private fun clearScanInProgress(identity: EditorCorrectionIdentity) {
-        val current = _state.value
-        if (current.matchesIdentity(identity) && current.scanInProgress) {
-            _state.value = current.copy(scanInProgress = false)
-        }
+private fun clearScanInProgress(
+    state: MutableStateFlow<EditorCorrectionState>,
+    identity: EditorCorrectionIdentity,
+) {
+    val current = state.value
+    if (current.matchesIdentity(identity) && current.scanInProgress) {
+        state.value = current.copy(scanInProgress = false)
     }
+}
 
-    private fun syncPendingScanFlag() {
-        if (disposed.get()) return
-        val current = _state.value
-        if (current.hasPendingScanWork != scanWorkPending.get()) {
-            _state.value = current.copy(hasPendingScanWork = scanWorkPending.get())
-        }
+private fun syncPendingScanFlag(
+    state: MutableStateFlow<EditorCorrectionState>,
+    pending: Boolean,
+    disposed: Boolean,
+) {
+    if (disposed) return
+    val current = state.value
+    if (current.hasPendingScanWork != pending) {
+        state.value = current.copy(hasPendingScanWork = pending)
     }
+}
 
-    /**
-     * Issue #1064：把一次 Core 快照发布成面板状态。restore（[trigger] 为 null）
-     * 只更新缓存结果与进度，不算一次“检查完成”；扫描会同时记录最近检查时间
-     * 与触发来源。
-     */
-    private fun publishSnapshot(
-        identity: EditorCorrectionIdentity,
-        lease: EditorInputLease,
-        text: String,
-        revision: Long,
-        snapshot: uniffi.writer_core.CorrectionChapterSnapshotDto,
-        trigger: EditorCorrectionScanTrigger?,
-    ) {
-        val totalBytes = text.toByteArray(Charsets.UTF_8).size
-        val checkedBytes =
-            snapshot.checkedRanges
-                .sumOf { range ->
-                    val start = range.startByte.toLong().coerceIn(0L, totalBytes.toLong())
-                    val end = range.endByte.toLong().coerceIn(0L, totalBytes.toLong())
-                    (end - start).coerceAtLeast(0L)
-                }.coerceAtMost(totalBytes.toLong())
-                .toInt()
-        val previous = baseStateFor(identity)
-        _state.value = EditorCorrectionState(
-            targetId = identity.targetId,
-            projectId = identity.projectId,
-            chapterId = identity.chapterId,
-            sessionId = lease.sessionId,
-            textRevision = revision,
-            suggestions = mappedSuggestions(text, revision, snapshot.suggestions),
+/** 一次 Core 快照发布需要的不可变参数。 */
+private data class CorrectionSnapshotPublishRequest(
+    val identity: EditorCorrectionIdentity,
+    val lease: EditorInputLease,
+    val text: String,
+    val revision: Long,
+    val snapshot: uniffi.writer_core.CorrectionChapterSnapshotDto,
+    val trigger: EditorCorrectionScanTrigger?,
+)
+
+/**
+ * Issue #1064：把一次 Core 快照发布成面板状态。restore（[trigger] 为 null）
+ * 只更新缓存结果与进度，不算一次“检查完成”；扫描会同时记录最近检查时间
+ * 与触发来源。
+ */
+private fun publishScanSnapshot(
+    state: MutableStateFlow<EditorCorrectionState>,
+    pendingScanWork: Boolean,
+    request: CorrectionSnapshotPublishRequest,
+) {
+    val totalBytes = request.text.toByteArray(Charsets.UTF_8).size
+    val checkedBytes =
+        request.snapshot.checkedRanges
+            .sumOf { range ->
+                val start = range.startByte.toLong().coerceIn(0L, totalBytes.toLong())
+                val end = range.endByte.toLong().coerceIn(0L, totalBytes.toLong())
+                (end - start).coerceAtLeast(0L)
+            }.coerceAtMost(totalBytes.toLong())
+            .toInt()
+    val previous = baseStateFor(state.value, request.identity)
+    state.value =
+        EditorCorrectionState(
+            targetId = request.identity.targetId,
+            projectId = request.identity.projectId,
+            chapterId = request.identity.chapterId,
+            sessionId = request.lease.sessionId,
+            textRevision = request.revision,
+            suggestions = mappedSuggestions(request.text, request.revision, request.snapshot.suggestions),
             checkedByteCount = checkedBytes,
             totalByteCount = totalBytes,
-            hasUncheckedSegments = snapshot.hasUncheckedSegments,
-            hasPendingScanWork = scanWorkPending.get(),
+            hasUncheckedSegments = request.snapshot.hasUncheckedSegments,
+            hasPendingScanWork = pendingScanWork,
             scanInProgress = false,
             lastScanCompletedAtMillis =
-                if (trigger != null) System.currentTimeMillis() else previous.lastScanCompletedAtMillis,
-            lastScanTrigger = trigger ?: previous.lastScanTrigger,
+                if (request.trigger != null) System.currentTimeMillis() else previous.lastScanCompletedAtMillis,
+            lastScanTrigger = request.trigger ?: previous.lastScanTrigger,
         )
-    }
-
-    private fun validByteRange(text: String, startByte: Int, endByte: Int): Boolean {
-        val bytes = text.toByteArray(Charsets.UTF_8).size
-        if (startByte < 0 || endByte <= startByte || endByte > bytes) return false
-        val startUtf16 = TextOffsetUtils.utf16OffsetForUtf8Byte(text, startByte)
-        val endUtf16 = TextOffsetUtils.utf16OffsetForUtf8Byte(text, endByte)
-        return TextOffsetUtils.utf8OffsetForCharIndex(text, startUtf16) == startByte &&
-            TextOffsetUtils.utf8OffsetForCharIndex(text, endUtf16) == endByte
-    }
-
-    private fun rangeText(text: String, startByte: Int, endByte: Int): String? {
-        if (!validByteRange(text, startByte, endByte)) return null
-        val start = TextOffsetUtils.utf16OffsetForUtf8Byte(text, startByte)
-        val end = TextOffsetUtils.utf16OffsetForUtf8Byte(text, endByte)
-        return text.substring(start, end)
-    }
-
-    private fun mappedSuggestions(
-        text: String,
-        revision: Long,
-        suggestions: List<uniffi.writer_core.CorrectionSuggestionDto>,
-    ): List<EditorCorrectionSuggestion> =
-        suggestions.mapNotNull { suggestion ->
-            val start = suggestion.startByte.toInt()
-            val end = suggestion.endByte.toInt()
-            if (suggestion.textRevision.toLong() != revision ||
-                !validByteRange(text, start, end) ||
-                rangeText(text, start, end) != suggestion.original
-            ) {
-                null
-            } else {
-                EditorCorrectionSuggestion(
-                    startByte = start,
-                    endByte = end,
-                    original = suggestion.original,
-                    replacement = suggestion.replacement,
-                    source = suggestion.source,
-                    ruleId = suggestion.ruleId,
-                    severity = suggestion.severity,
-                    textRevision = suggestion.textRevision.toLong(),
-                )
-            }
-        }
-
-    private fun EditorCorrectionState.matchesIdentity(identity: EditorCorrectionIdentity): Boolean =
-        targetId == identity.targetId && projectId == identity.projectId && chapterId == identity.chapterId
-
-    private fun EditorCorrectionIgnoreScope.toDto(): uniffi.writer_core.CorrectionIgnoreScopeDto =
-        when (this) {
-            EditorCorrectionIgnoreScope.ONCE -> uniffi.writer_core.CorrectionIgnoreScopeDto.ONCE
-            EditorCorrectionIgnoreScope.CHAPTER -> uniffi.writer_core.CorrectionIgnoreScopeDto.CHAPTER
-            EditorCorrectionIgnoreScope.PERMANENT -> uniffi.writer_core.CorrectionIgnoreScopeDto.PERMANENT
-            EditorCorrectionIgnoreScope.RULE -> uniffi.writer_core.CorrectionIgnoreScopeDto.RULE
-        }
 }
+
+private fun validByteRange(
+    text: String,
+    startByte: Int,
+    endByte: Int,
+): Boolean {
+    val bytes = text.toByteArray(Charsets.UTF_8).size
+    if (startByte < 0 || endByte <= startByte || endByte > bytes) return false
+    val startUtf16 = TextOffsetUtils.utf16OffsetForUtf8Byte(text, startByte)
+    val endUtf16 = TextOffsetUtils.utf16OffsetForUtf8Byte(text, endByte)
+    return TextOffsetUtils.utf8OffsetForCharIndex(text, startUtf16) == startByte &&
+        TextOffsetUtils.utf8OffsetForCharIndex(text, endUtf16) == endByte
+}
+
+private fun rangeText(
+    text: String,
+    startByte: Int,
+    endByte: Int,
+): String? {
+    if (!validByteRange(text, startByte, endByte)) return null
+    val start = TextOffsetUtils.utf16OffsetForUtf8Byte(text, startByte)
+    val end = TextOffsetUtils.utf16OffsetForUtf8Byte(text, endByte)
+    return text.substring(start, end)
+}
+
+private fun mappedSuggestions(
+    text: String,
+    revision: Long,
+    suggestions: List<uniffi.writer_core.CorrectionSuggestionDto>,
+): List<EditorCorrectionSuggestion> =
+    suggestions.mapNotNull { suggestion ->
+        val start = suggestion.startByte.toInt()
+        val end = suggestion.endByte.toInt()
+        if (suggestion.textRevision.toLong() != revision ||
+            !validByteRange(text, start, end) ||
+            rangeText(text, start, end) != suggestion.original
+        ) {
+            null
+        } else {
+            EditorCorrectionSuggestion(
+                startByte = start,
+                endByte = end,
+                original = suggestion.original,
+                replacement = suggestion.replacement,
+                source = suggestion.source,
+                ruleId = suggestion.ruleId,
+                severity = suggestion.severity,
+                textRevision = suggestion.textRevision.toLong(),
+            )
+        }
+    }
+
+/** 建议仍指向当前 lease 的同一 revision/原始文本，才允许采纳或忽略。 */
+private fun suggestionStillMatches(
+    sessionState: EditorSessionState,
+    snapshot: TargetSnapshot,
+    lease: EditorInputLease,
+    suggestion: EditorCorrectionSuggestion,
+): Boolean {
+    if (!snapshotMatchesLease(sessionState, snapshot, lease)) return false
+    if (snapshot.revision != suggestion.textRevision) return false
+    if (!validByteRange(snapshot.text, suggestion.startByte, suggestion.endByte)) return false
+    return rangeText(snapshot.text, suggestion.startByte, suggestion.endByte) == suggestion.original
+}
+
+private fun EditorCorrectionState.matchesIdentity(identity: EditorCorrectionIdentity): Boolean =
+    targetId == identity.targetId && projectId == identity.projectId && chapterId == identity.chapterId
+
+private fun EditorCorrectionIgnoreScope.toDto(): uniffi.writer_core.CorrectionIgnoreScopeDto =
+    when (this) {
+        EditorCorrectionIgnoreScope.ONCE -> uniffi.writer_core.CorrectionIgnoreScopeDto.ONCE
+        EditorCorrectionIgnoreScope.CHAPTER -> uniffi.writer_core.CorrectionIgnoreScopeDto.CHAPTER
+        EditorCorrectionIgnoreScope.PERMANENT -> uniffi.writer_core.CorrectionIgnoreScopeDto.PERMANENT
+        EditorCorrectionIgnoreScope.RULE -> uniffi.writer_core.CorrectionIgnoreScopeDto.RULE
+    }

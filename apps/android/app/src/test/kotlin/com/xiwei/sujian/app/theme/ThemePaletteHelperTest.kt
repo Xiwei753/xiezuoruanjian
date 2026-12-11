@@ -2,7 +2,6 @@ package com.xiwei.sujian.app.theme
 
 import com.xiwei.sujian.app.theme.interop.ThemePaletteRecordJson
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 

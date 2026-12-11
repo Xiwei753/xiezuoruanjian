@@ -59,13 +59,14 @@ fun StatsScreen(modifier: Modifier = Modifier) {
     // 时间范围；端侧只展示 Core 返回的数字，不重算操作/字数/时长。
     val starMapStatsJson by produceState<String?>(initialValue = null, deps.statsRepository) {
         val today = LocalDate.now()
-        value = withContext(Dispatchers.IO) {
-            deps.statsRepository.getStarMapStats(
-                startDate = today.minusDays(29).toString(),
-                endDate = today.toString(),
-                projectId = null,
-            )
-        }
+        value =
+            withContext(Dispatchers.IO) {
+                deps.statsRepository.getStarMapStats(
+                    startDate = today.minusDays(29).toString(),
+                    endDate = today.toString(),
+                    projectId = null,
+                )
+            }
     }
 
     if (uiState.loading) {
@@ -75,9 +76,10 @@ fun StatsScreen(modifier: Modifier = Modifier) {
         return
     }
 
-    val starMapStats = remember(starMapStatsJson) {
-        starMapStatsJson?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
-    }
+    val starMapStats =
+        remember(starMapStatsJson) {
+            starMapStatsJson?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+        }
 
     LazyColumn(
         contentPadding = PaddingValues(horizontal = dims.space16, vertical = dims.space8),
@@ -170,16 +172,25 @@ fun StatsScreen(modifier: Modifier = Modifier) {
                     modifier = Modifier.fillMaxWidth().padding(bottom = dims.space12),
                 ) {
                     Column(modifier = Modifier.padding(dims.space16)) {
-                        Text("星图创作（近 30 天）", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "星图当前文字 ${stats.optLong("currentChars")} 字 · "
-                                + "操作 ${stats.optLong("totalOperations")} 次",
+                            stringResource(R.string.stats_starmap_recent_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(
+                                R.string.stats_starmap_summary,
+                                stats.optLong("currentChars"),
+                                stats.optLong("totalOperations"),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
-                            "人工 ${stats.optLong("humanOperations")} · "
-                                + "AI ${stats.optLong("aiOperations")} · "
-                                + "前台 ${formatDuration(stats.optLong("activeSeconds"), context)}",
+                            stringResource(
+                                R.string.stats_starmap_breakdown,
+                                stats.optLong("humanOperations"),
+                                stats.optLong("aiOperations"),
+                                formatDuration(stats.optLong("activeSeconds"), context),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         val starMaps = stats.optJSONArray("starmaps")
@@ -187,9 +198,12 @@ fun StatsScreen(modifier: Modifier = Modifier) {
                             for (index in 0 until minOf(3, starMaps.length())) {
                                 val mapItem = starMaps.optJSONObject(index) ?: continue
                                 Text(
-                                    "${mapItem.optString("title")} · "
-                                        + "${mapItem.optLong("currentChars")} 字 · "
-                                        + "${mapItem.optLong("totalOperations")} 次",
+                                    stringResource(
+                                        R.string.stats_starmap_item,
+                                        mapItem.optString("title"),
+                                        mapItem.optLong("currentChars"),
+                                        mapItem.optLong("totalOperations"),
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }

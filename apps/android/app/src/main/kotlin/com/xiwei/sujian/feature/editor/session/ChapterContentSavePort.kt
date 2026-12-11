@@ -29,6 +29,11 @@ interface ChapterContentSavePort {
  * 可选的显式证明批次保存能力。保存流程在端口支持时携带冻结的 event IDs，
  * 不支持时仍走旧版本 CAS 入口（Core 只做正文摘要校验）。
  */
+data class ChapterProofBatch(
+    val snapshotRevision: Long,
+    val eventIds: List<String>,
+)
+
 interface ChapterProofBatchSavePort {
     suspend fun saveChapterContentWithProofBatch(
         projectId: String,
@@ -36,8 +41,7 @@ interface ChapterProofBatchSavePort {
         chapterId: String,
         content: String,
         expectedVersion: ChapterVersion?,
-        proofSnapshotRevision: Long,
-        proofEventIds: List<String>,
+        proofBatch: ChapterProofBatch,
     ): BridgeResult<ChapterSaveReceipt>
 
     suspend fun clearChapterContentWithProofBatch(

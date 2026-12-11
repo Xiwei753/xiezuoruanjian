@@ -3,10 +3,9 @@ package com.xiwei.sujian.feature.editor.presentation
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import com.xiwei.sujian.feature.stats.data.WritingStatsRepository
-import java.util.UUID
 import uniffi.writer_core.EditorTransactionCauseDto
 import uniffi.writer_core.WritingActivitySegmentInputDto
+import java.util.UUID
 
 /**
  * Issue #981：真实前台写作会话计时。
@@ -38,17 +37,18 @@ internal class WritingSessionTracker(
     private var completedActiveMs = 0L
     private val handler = Handler(Looper.getMainLooper())
 
-    private val heartbeat = object : Runnable {
-        override fun run() {
-            if (state != State.Writing) return
-            val now = SystemClock.elapsedRealtime()
-            if (now - sliceStartMonoMs >= FLUSH_INTERVAL_MS) {
-                flush(now, "heartbeat")
-                sliceStartMonoMs = now
+    private val heartbeat =
+        object : Runnable {
+            override fun run() {
+                if (state != State.Writing) return
+                val now = SystemClock.elapsedRealtime()
+                if (now - sliceStartMonoMs >= FLUSH_INTERVAL_MS) {
+                    flush(now, "heartbeat")
+                    sliceStartMonoMs = now
+                }
+                handler.postDelayed(this, FLUSH_INTERVAL_MS)
             }
-            handler.postDelayed(this, FLUSH_INTERVAL_MS)
         }
-    }
 
     /** 真人编辑事务入口。章节切换先结算旧章节，再从当前时刻开新片段。 */
     fun onHumanEdit(
@@ -146,7 +146,10 @@ internal class WritingSessionTracker(
         handler.removeCallbacks(heartbeat)
     }
 
-    private fun flush(monoMs: Long, reason: String) {
+    private fun flush(
+        monoMs: Long,
+        reason: String,
+    ) {
         val durationMs = monoMs - sliceStartMonoMs
         if (durationMs <= 0L || sessionId.isEmpty() || chapterId.isEmpty()) return
         completedActiveMs += durationMs
