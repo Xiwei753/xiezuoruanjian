@@ -67,7 +67,7 @@ function readStarmapSource(relativePath) {
 //      Screen @State → StarMapScene @Prop → StarMapEmbedScene @Prop → child Scene @Prop。
 //      页面切换 route 时先保存当前画布相机，返回时恢复同一 route 的视角。
 //      —— @State cameraScale/Offset (ui/StarMapScreen.ets)
-//         @Prop cameraScale/Offset (ui/StarMapScene.ets / StarMapEmbedScene.ets)
+//         @Prop cameraScale/Offset (活动根 StarMapScene)；子图起手按需读取
 //
 //   6. 全树唯一选中态：选中身份 = scenePath + kind + itemId。
 //      选中子节点时父 Embed 立刻失选；同名 item 在不同层不互相命中
@@ -2263,96 +2263,46 @@ console.log('24h. 空子星图第一次新建也要守边界：先 clamp 再整�
 }
 
 console.log('')
-console.log('24i. 契约 5e：相机状态链不能断在中间层，子 Scene 起手 Pan 必须读到当前全局 offset（#818 复审）')
-
-// 真机时序：根层先拖到 cameraOffsetX = 100，此时 EmbedScene 的普通字段还停在初始化时的 0；
-// 再在子星图里起手 Pan，panBaseCameraOffsetX 拿到旧值 0，第一帧 +5 就把全局相机写成 5。
-// 模拟这条链：@Prop 是持续同步，普通字段只做一次初始化。
+console.log('24i. 契约 5e：子图起手读取实时相机，无须订阅每帧偏移（#818 复审）')
 {
-  const makePropChain = () => {
-    const screen = { cameraScale: 1, cameraOffsetX: 0, cameraOffsetY: 0 }
-    const root = createSceneView({ sceneDepth: 0 })
-    const embedScene = { cameraScale: 1, cameraOffsetX: 0, cameraOffsetY: 0 }
-    const child = createSceneView({ sceneDepth: 1, inheritedScale: 1, sceneWidth: 200, sceneHeight: 200 })
-    child.fitView([{ nodeId: 'n', x: 0, y: 0, width: 100, height: 100, radius: 0 }])
-    const onCameraPanTo = (offsetX, offsetY) => {
-      screen.cameraOffsetX = offsetX
-      screen.cameraOffsetY = offsetY
-      syncFromScreen()
-    }
-    // @Prop 语义：父值一变，子值跟着变。真实 ArkUI 里这是框架保证的同步，
-    // 这里把它显式建模出来，才能看出中间层写成普通字段会断在哪。
-    const syncFromScreen = () => {
-      root.cameraScale = screen.cameraScale
-      root.cameraOffsetX = screen.cameraOffsetX
-      root.cameraOffsetY = screen.cameraOffsetY
-      embedScene.cameraScale = root.cameraScale
-      embedScene.cameraOffsetX = root.cameraOffsetX
-      embedScene.cameraOffsetY = root.cameraOffsetY
-      child.cameraScale = embedScene.cameraScale
-      child.cameraOffsetX = embedScene.cameraOffsetX
-      child.cameraOffsetY = embedScene.cameraOffsetY
-    }
-    // 模拟"普通字段只拿父值做一次初始化，之后不再同步"的那一层
-    const syncFromScreenBroken = () => {
-      root.cameraScale = screen.cameraScale
-      root.cameraOffsetX = screen.cameraOffsetX
-      root.cameraOffsetY = screen.cameraOffsetY
-      // embedScene 这一层只有初始化，之后父值改了不同步
-      child.cameraScale = embedScene.cameraScale
-      child.cameraOffsetX = embedScene.cameraOffsetX
-      child.cameraOffsetY = embedScene.cameraOffsetY
-    }
-    return { screen, root, embedScene, child, onCameraPanTo, syncFromScreen, syncFromScreenBroken }
-  }
-
-  const panFromChild = (chain, sync) => {
-    let baseX = chain.child.cameraOffsetX
-    let baseY = chain.child.cameraOffsetY
-    for (const frame of [{ dx: 5, dy: 0 }]) {
-      chain.child.applyCameraPanTo(baseX + frame.dx, baseY + frame.dy, chain.onCameraPanTo)
-      sync()
-    }
-  }
-
-  // 正常链：根层先拖到 100，再从子星图起手
-  const ok = makePropChain()
-  ok.screen.cameraOffsetX = 100
-  ok.screen.cameraOffsetY = 60
-  ok.syncFromScreen()
-  assert(ok.child.cameraOffsetX === 100 && ok.child.cameraOffsetY === 60,
-    '中间层是 @Prop：根层拖到 100/60 之后，child 读到的是 100/60')
-  panFromChild(ok, ok.syncFromScreen)
-  assert(ok.screen.cameraOffsetX === 105 && ok.screen.cameraOffsetY === 60,
-    '从子星图起手 Pan +5：全局相机是 105/60，绝不跳回 5')
-
-  // 断链对照：中间层写成普通字段，child 停在初始化时的旧值
-  const broken = makePropChain()
-  broken.screen.cameraOffsetX = 100
-  broken.syncFromScreenBroken()
-  assert(broken.child.cameraOffsetX === 0, '对照：中间层是普通字段 → child 还停在 0（这就是要防的 bug）')
-  panFromChild(broken, broken.syncFromScreenBroken)
-  assert(broken.screen.cameraOffsetX === 5,
-    '对照：旧基准 0 + 5 = 5，全局相机从 100 跳回 5（复现真机症状）')
-
-  // 结构守卫：#1009 复审起，父画布仍把真实子图投影进 Embed 圆内；
-  // 相机经 Screen @State → 根 Scene @Prop → EmbedScene @Prop → child Scene @Prop 同步。
   const screenSource = readStarmapSource('ui/StarMapScreen.ets')
   const sceneSource = readStarmapSource('ui/StarMapScene.ets')
   const embedSource = readStarmapSource('ui/StarMapEmbedScene.ets')
-  for (const field of ['cameraScale', 'cameraOffsetX', 'cameraOffsetY']) {
-    assert(new RegExp(`@State\\s+${field}\\s*:`).test(screenSource),
-      `StarMapScreen.ets 里 ${field} 仍是页面级 @State`)
-    assert(new RegExp(`@Prop\\s+${field}\\s*:`).test(embedSource),
-      `StarMapEmbedScene.ets 里 ${field} 仍是 @Prop`)
-    assert(new RegExp(`@Prop\\s+@Watch\\('onTransformChange'\\)\\s+${field}\\s*:`).test(sceneSource),
-      `StarMapScene.ets 里 ${field} 仍是 @Prop（ArkUI V1 父→子单向同步）`)
+  // 直接执行生产代码的取基准方法，沿用两层透传的同一个实时读取函数。
+  const originBody = sceneSource.match(/private capturePanCameraOrigin\(\): void \{([^}]+)\}/)?.[1]
+  assert(originBody, '生产手势必须有独立的取基准入口')
+  const captureOrigin = new Function(originBody.replace(': StarMapPoint', ''))
+  const camera = { x: 0, y: 0 }
+  const embed = { readRootCameraOffset: () => ({ ...camera }) }
+  const child = createSceneView({ sceneDepth: 1, inheritedScale: 1 })
+  child.readRootCameraOffset = embed.readRootCameraOffset
+  const moveRoot = (x, y) => Object.assign(camera, { x, y })
+  moveRoot(100, 60)
+  for (const [expected, updates] of [
+    [{ x: 105, y: 59 }, [{ x: 2, y: 0 }, { x: 5, y: -1 }]],
+    [{ x: 113, y: 62 }, [{ x: 8, y: 3 }]]
+  ]) {
+    captureOrigin.call(child)
+    for (const delta of updates) {
+      child.applyCameraPanTo(child.panBaseCameraOffsetX + delta.x,
+        child.panBaseCameraOffsetY + delta.y, moveRoot)
+    }
+    assert(camera.x === expected.x && camera.y === expected.y,
+      '从子图连续拖动，以当前根位置为基准应用累计位移')
   }
-  assert(screenSource.includes('scenePath: this.activePath'),
-    'Screen 把活动画布的完整 route 传给唯一的 StarMapScene')
-  assert(sceneSource.includes('StarMapEmbedScene({') &&
+  assert(/readRootCameraOffset:\s*\(\): StarMapPoint => \(\{\s*x: this.cameraOffsetX, y: this.cameraOffsetY/.test(screenSource),
+    '页面读取当前全局偏移')
+  assert(sceneSource.includes('readRootCameraOffset: this.readRootCameraOffset') &&
+    embedSource.includes('readRootCameraOffset: this.readRootCameraOffset'),
+    '中间两层转发同一个函数而不是传递相机偏移')
+  assert(!/camera(?:Scale|OffsetX|OffsetY)/.test(embedSource) &&
+    !/cameraOffset[XY]: this.cameraOffset[XY]/.test(sceneSource),
+    '相机平移不再沿嵌套组件传播')
+  assert((sceneSource.match(/this\.capturePanCameraOrigin\(\)/g) || []).length === 3,
+    '普通节点、子图外壳、画布空白三种起手都读当前偏移')
+  assert(screenSource.includes('scenePath: this.activePath') &&
     sceneSource.includes('inheritedScale: this.viewportScaleValue()'),
-  '父画布把真实子图投影进圆内，并把累计显示比例传给子 Scene')
+    '活动路径与子图的累计缩放保持不变')
 }
 
 console.log('')

@@ -395,7 +395,7 @@ export struct StarMapScene {
   @Link @Watch('onGraphChange') graph: StarMapGraph | null
   // ─── @Prop：全局视角相机（#818）───
   // 整棵递归星图只有一台相机，状态由 StarMapScreen 持有。
-  // 子 Scene 也拿到同一份值：它们只是相机里的内容，不能有自己独立的用户缩放。
+  // 只有活动根 Scene 接收这些响应式值；子 Scene 随父圆壳平移。
   /** 全局相机比例 */
   @Prop @Watch('onTransformChange') cameraScale: number = 1
   /** 全局相机 X 偏移（根 Scene 局部屏幕坐标） */
@@ -416,10 +416,12 @@ export struct StarMapScene {
 
   /**
    * 改全局相机的回调。只有根 Scene 会调，一路传到 StarMapScreen 写回相机。
-   * 子 Scene 没有可改的缩放，所以它们只是把 cameraScale/Offset 原样往下传。
+   * 子 Scene 的缩放由 inheritedScale 描述，不订阅根相机偏移。
    */
   onCameraChanged: (scale: number, offsetX: number, offsetY: number) => void =
     (_scale: number, _offsetX: number, _offsetY: number) => {}
+  /** 手势起手时从页面读当前偏移，不订阅每一帧的平移。 */
+  readRootCameraOffset: () => StarMapPoint = (): StarMapPoint => ({ x: 0, y: 0 })
 
   /**
    * 拖动画布的回调：只改根全局相机（#818 复审）。
@@ -969,6 +971,12 @@ export struct StarMapScene {
       return
     }
     this.onCameraChanged(scale, offsetX, offsetY)
+  }
+
+  private capturePanCameraOrigin(): void {
+    const offset: StarMapPoint = this.readRootCameraOffset()
+    this.panBaseCameraOffsetX = offset.x
+    this.panBaseCameraOffsetY = offset.y
   }
 
   /**
@@ -2838,8 +2846,7 @@ private refitAfterContentAdded(): void {
               const point = this.gestureScreenPoint(event, 0, 0)
               this.gestureTracker.beginPanCanvas(this.scenePath, point.x, point.y)
               this.gestureMode = 'panCanvas'
-              this.panBaseCameraOffsetX = this.cameraOffsetX
-              this.panBaseCameraOffsetY = this.cameraOffsetY
+              this.capturePanCameraOrigin()
             }
           })
           .onActionUpdate((event: GestureEvent) => {
@@ -2966,8 +2973,7 @@ private refitAfterContentAdded(): void {
             const point = this.gestureScreenPoint(event, 0, 0)
             this.gestureTracker.beginPanCanvas(this.scenePath, point.x, point.y)
             this.gestureMode = 'panCanvas'
-            this.panBaseCameraOffsetX = this.cameraOffsetX
-            this.panBaseCameraOffsetY = this.cameraOffsetY
+            this.capturePanCameraOrigin()
           }
         })
         .onActionUpdate((event: GestureEvent) => {
@@ -3041,10 +3047,7 @@ private refitAfterContentAdded(): void {
           gestureTracker: this.gestureTracker,
           selectionState: this.selectionState,
           sceneRegistry: this.sceneRegistry,
-          cameraScale: this.cameraScale,
-          cameraOffsetX: this.cameraOffsetX,
-          cameraOffsetY: this.cameraOffsetY,
-          onCameraChanged: this.onCameraChanged,
+          readRootCameraOffset: this.readRootCameraOffset,
           onCameraPanTo: this.onCameraPanTo,
           onEnterEmbed: this.onEnterEmbed,
           inheritedScale: this.viewportScaleValue(),
@@ -3386,8 +3389,7 @@ private refitAfterContentAdded(): void {
               const point = this.gestureScreenPoint(event, 0, 0)
               this.gestureTracker.beginPanCanvas(this.scenePath, point.x, point.y)
               this.gestureMode = 'panCanvas'
-              this.panBaseCameraOffsetX = this.cameraOffsetX
-              this.panBaseCameraOffsetY = this.cameraOffsetY
+              this.capturePanCameraOrigin()
             })
             .onActionUpdate((event: GestureEvent) => {
               if (this.gestureTracker.isPinching()) return

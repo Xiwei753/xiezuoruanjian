@@ -6,9 +6,9 @@
 | --- | --- |
 | [StarMapLayout](platform/StarMapLayout.ets)、[StarMapGeometry](platform/StarMapGeometry.ets) | `measureStarMapNodeCard` 使用当前 UI 的文字度量构造卡片矩形。标题最多两行、正文预览最多五行；卡片左上角是文档位置。布局结果供命中、边端点及嵌入投影使用。拖动时将触点反变换到对象所属画布。 |
 | [StarMapViewport](platform/StarMapViewport.ets)、[StarMapVisualLod](platform/StarMapVisualLod.ets) | 捏合围绕双指中心下的世界坐标，工具栏围绕锚点乘法缩放。直径 200 的 Embed 以实际投影直径除以视口短边计算覆盖率，进入参考值 0.70，退出为 0.55；手动进入小入口时还需继续缩小。阈值参与导航与焦点判断。 |
-| [StarMapScene](ui/StarMapScene.ets)、[StarMapEmbedScene](ui/StarMapEmbedScene.ets) | Canvas 使用 Rust 批量路由返回的折线、末端切线和标签位置。布局变化刷新端口与障碍物，平移缩放只变换缓存路径。拉线吸附时将候选关系添加到宿主批次，预览和保存使用同一个边 ID。圆内概览和活动画布共用此渲染流程。 |
+| [StarMapScene](ui/StarMapScene.ets)、[StarMapEmbedScene](ui/StarMapEmbedScene.ets) | Canvas 使用 Rust 批量路由返回的折线、末端切线和标签位置。布局变化刷新端口与障碍物，平移缩放只变换缓存路径。拉线吸附时将候选关系添加到宿主批次，预览和保存使用同一个边 ID。圆内概览和活动画布共用此渲染流程。全局平移只更新活动根画布，子图由父圆壳带动；子图起手拖动时读取当前根相机偏移，仍按累计比例绘制。 |
 | [StarMapSyncBarrier](platform/StarMapSyncBarrier.ets) | 附近设备提交涉及活动星图时阻挡新写入、等待在途写入并关闭相关 Core 缓存；提交后通知页面重载。 |
 
-双击或菜单进入 `openNodeEditDialog`。当前端用居中的 `ComponentContent` 对话框，输入交给 `TextInput/TextArea`。普通节点保存时仅发送变化字段，保留完整正文的换行和空白；引用节点仅编辑名称。保存失败时草稿和对话框保留，取消后释放。动画实例由该页面的 `UIContext.createAnimator` 创建，离页时取消。节点和连线端点的漂浮都以当前手势的活动节点为准，操作中的节点不漂浮。[UIContext API](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-apis-uicontext-uicontext/) · [SDK 矩阵](../../platform/API_MATRIX.md)
+双击或菜单进入 `openNodeEditDialog`。当前端用居中的 `ComponentContent` 对话框，输入交给 `TextInput/TextArea`。普通节点保存时仅发送变化字段，保留完整正文的换行和空白；引用节点仅编辑名称。保存失败时草稿和对话框保留，取消后释放。静置时画布不逐帧重绘，拖动物件时保留手势反馈。[UIContext API](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-apis-uicontext-uicontext/) · [SDK 矩阵](../../platform/API_MATRIX.md)
 
 [星图创作记录](ui/StarMapProofReplayPanel.ets) 使用以当前图为根的 Core 混合时间线，显示每一步的设备类型和编辑来源，并自动绘制事件所在的历史画布。此操作不会切换实时画布。暂停保留当前可见帧，丢弃尚未返回的自动下一帧或末尾回卷；继续播放从可见位置开始。跨图连线落在当前画布可见的第一个入口，桥接保留路径枚举里的原始 ID 字段。

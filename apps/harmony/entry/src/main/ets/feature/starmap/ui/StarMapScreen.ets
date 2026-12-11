@@ -1210,6 +1210,9 @@ export struct StarMapScreen {
         cameraScale: this.cameraScale,
         cameraOffsetX: this.cameraOffsetX,
         cameraOffsetY: this.cameraOffsetY,
+        readRootCameraOffset: (): StarMapPoint => ({
+          x: this.cameraOffsetX, y: this.cameraOffsetY
+        }),
         onCameraChanged: (scale: number, offsetX: number, offsetY: number) => {
           this.applyCamera(scale, offsetX, offsetY)
         },
