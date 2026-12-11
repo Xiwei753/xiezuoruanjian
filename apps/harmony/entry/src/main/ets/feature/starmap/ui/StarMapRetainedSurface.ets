@@ -37,6 +37,7 @@ export function retainedCardRadius(card: RetainedCard): number {
 export interface RetainedEdge {
   points: RetainedPoint[]
   dashed: boolean
+  emphasis?: boolean
 }
 
 export interface RetainedPreview {
@@ -70,6 +71,7 @@ export interface RetainedScene {
   edges: RetainedEdge[]
   previews: RetainedPreview[]
   labels: RetainedLabel[]
+  overviewDots?: RetainedPoint[]
 }
 
 export function retainedWorldPoint(camera: RetainedCamera, screen: RetainedPoint): RetainedPoint {
@@ -100,6 +102,9 @@ function nativeColor(value: string): common2D.Color {
 class StarMapWorldRenderNode extends RenderNode {
   private edges: drawing.Path = new drawing.Path()
   private dashes: drawing.Path = new drawing.Path()
+  private emphasizedEdges: drawing.Path = new drawing.Path()
+  private emphasizedDashes: drawing.Path = new drawing.Path()
+  private overviewDots: RetainedPoint[] = []
   private arrowheads: drawing.Path = new drawing.Path()
   private previews: RetainedPreview[] = []
   private cards: RetainedCard[] = []
@@ -111,6 +116,8 @@ class StarMapWorldRenderNode extends RenderNode {
   private readonly cardBrush: drawing.Brush = new drawing.Brush()
   private readonly cardPen: drawing.Pen = new drawing.Pen()
   private readonly dashPen: drawing.Pen = new drawing.Pen()
+  private readonly emphasisPen: drawing.Pen = new drawing.Pen()
+  private readonly emphasisDashPen: drawing.Pen = new drawing.Pen()
   private readonly labelBackground: drawing.Brush = new drawing.Brush()
   private foreground: common2D.Color = nativeColor(LightTheme.onSurface)
   private secondaryForeground: common2D.Color = nativeColor(LightTheme.onSurfaceVariant)
@@ -126,6 +133,11 @@ class StarMapWorldRenderNode extends RenderNode {
     this.dashPen.setStrokeWidth(ui.vp2px(1.25))
     this.dashPen.setAntiAlias(true)
     this.dashPen.setPathEffect(drawing.PathEffect.createDashPathEffect([ui.vp2px(6), ui.vp2px(4)], 0))
+    this.emphasisPen.setStrokeWidth(ui.vp2px(2.5))
+    this.emphasisPen.setAntiAlias(true)
+    this.emphasisDashPen.setStrokeWidth(ui.vp2px(2.5))
+    this.emphasisDashPen.setAntiAlias(true)
+    this.emphasisDashPen.setPathEffect(drawing.PathEffect.createDashPathEffect([ui.vp2px(6), ui.vp2px(4)], 0))
     this.cardBrush.setAntiAlias(true)
     this.cardPen.setStrokeWidth(ui.vp2px(1))
     this.cardPen.setAntiAlias(true)
@@ -137,6 +149,9 @@ class StarMapWorldRenderNode extends RenderNode {
     const edge: common2D.Color = nativeColor(colors.outline)
     this.edgePen.setColor(edge)
     this.dashPen.setColor(edge)
+    const emphasis: common2D.Color = nativeColor(colors.primary)
+    this.emphasisPen.setColor(emphasis)
+    this.emphasisDashPen.setColor(emphasis)
     this.labelBackground.setColor(nativeColor(colors.surface))
     this.dotBrush.setColor(this.secondaryForeground)
     this.cardBrush.setColor(nativeColor(colors.surfaceContainerLowest))
@@ -148,9 +163,17 @@ class StarMapWorldRenderNode extends RenderNode {
     this.edges = new drawing.Path()
     this.dashes = new drawing.Path()
     this.arrowheads = new drawing.Path()
+    this.emphasizedEdges = new drawing.Path()
+    this.emphasizedDashes = new drawing.Path()
+    this.overviewDots = scene.overviewDots ?? []
     for (const edge of scene.edges) {
-      this.recordPath(edge.dashed ? this.dashes : this.edges, edge.points)
-      if (edge.points.length > 1) this.recordPath(this.arrowheads, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE))
+      const shaft: drawing.Path = edge.emphasis === true
+        ? (edge.dashed ? this.emphasizedDashes : this.emphasizedEdges)
+        : (edge.dashed ? this.dashes : this.edges)
+      this.recordPath(shaft, edge.points)
+      if (scene.overviewDots === undefined && edge.points.length > 1) {
+        this.recordPath(this.arrowheads, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE))
+      }
     }
     this.previews = scene.previews
     this.cards = scene.cards
@@ -240,6 +263,17 @@ class StarMapWorldRenderNode extends RenderNode {
     canvas.attachPen(this.dashPen)
     canvas.drawPath(this.dashes)
     canvas.detachPen()
+    canvas.attachPen(this.emphasisPen)
+    canvas.drawPath(this.emphasizedEdges)
+    canvas.detachPen()
+    canvas.attachPen(this.emphasisDashPen)
+    canvas.drawPath(this.emphasizedDashes)
+    canvas.detachPen()
+    canvas.attachBrush(this.dotBrush)
+    for (const dot of this.overviewDots) {
+      canvas.drawCircle(this.ui.vp2px(dot.x), this.ui.vp2px(dot.y), this.ui.vp2px(1.5))
+    }
+    canvas.detachBrush()
     canvas.attachBrush(this.cardBrush)
     canvas.attachPen(this.cardPen)
     for (const card of this.cards) {

@@ -1,3 +1,4 @@
+import { RetainedEdge, RetainedPoint, StarMapRetainedController } from './StarMapRetainedSurface'
 import { starMapCardTextMeasure, starMapEdgeLabelMeasure } from './StarMapCanvasMetrics'
 // ─── StarMapScene.ets ───
 // 星图活动画布组件：负责当前 route 对应星图的完整显示和交互。
@@ -377,7 +378,7 @@ export struct StarMapScene {
   /** 是否允许把已出现在祖先链上的目标再投影一层。 */
   @Prop allowCycleProjection: boolean = true
   /** 主题配置 */
-  @Prop themeConfig: ThemeConfig = {
+  @Prop @Watch('onThemeChanged') themeConfig: ThemeConfig = {
     mode: 'light',
     selectedBuiltinThemeId: '',
     colors: {
@@ -598,6 +599,13 @@ export struct StarMapScene {
   private nodeEditDialogContent: ComponentContent<StarMapNodeEditDialogArgs> | null = null
 
   // ─── Canvas 上下文 ───
+  private readonly overviewSurface: StarMapRetainedController = new StarMapRetainedController()
+  private overviewRenders: PlatformEdgeRender[] | null = null
+  private overviewRects: PlatformNodeRect[] | null = null
+  private overviewSelected: string = ''
+  private overviewPreview: string = ''
+  private overviewOrigin: PlatformPoint = { x: 0, y: 0 }
+
   private canvasSettings: RenderingContextSettings = new RenderingContextSettings(true)
   private canvasCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.canvasSettings)
   private previewCanvasSettings: RenderingContextSettings = new RenderingContextSettings(true)
@@ -611,6 +619,7 @@ export struct StarMapScene {
 
   aboutToAppear() {
     this.canvasActive = true
+    this.onThemeChanged()
     this.recomputeLayoutAndGeometry()
     this.registerSceneHandle()
     this.maybeFitView()
@@ -2461,7 +2470,59 @@ private refitAfterContentAdded(): void {
     }, true)
   }
 
-  // ─── Canvas 绘制 ───
+  // ─── 画布绘制 ───
+
+  onThemeChanged(): void {
+    if (this.isCameraScene()) this.drawEdges()
+    else this.overviewSurface.setColors(this.themeConfig.colors)
+  }
+
+  /** 子图概览沿用当前路由的几何；父相机移动只改变 RenderNode 变换。 */
+  private updateRetainedOverview(renders: PlatformEdgeRender[]): void {
+    const selectionId: string = renders.find((edge: PlatformEdgeRender): boolean =>
+      this.selectionState.isSelected(this.scenePath, 'edge', edge.edgeId))?.edgeId ?? ''
+    if (renders !== this.overviewRenders || this.nodeRects !== this.overviewRects ||
+        selectionId !== this.overviewSelected || this.routedPreviewId !== this.overviewPreview) {
+      this.overviewRenders = renders
+      this.overviewRects = this.nodeRects
+      this.overviewSelected = selectionId
+      this.overviewPreview = this.routedPreviewId
+      const bounds: ContentBounds | null = computeContentBounds(this.nodeRects)
+      // 包含走线的拐点；节点外的路径仍由父入口的圆形 clip 裁剪。
+      let left: number = bounds?.minX ?? 0
+      let top: number = bounds?.minY ?? 0
+      let right: number = left + (bounds?.width ?? 0)
+      let bottom: number = top + (bounds?.height ?? 0)
+      for (const edge of renders) {
+        for (const point of edge.points) {
+          left = Math.min(left, point.x)
+          top = Math.min(top, point.y)
+          right = Math.max(right, point.x)
+          bottom = Math.max(bottom, point.y)
+        }
+      }
+      const origin: PlatformPoint = { x: left - 4, y: top - 4 }
+      this.overviewOrigin = origin
+      const toLocal = (point: PlatformPoint): RetainedPoint => ({ x: point.x - origin.x, y: point.y - origin.y })
+      const edges: RetainedEdge[] = renders.map((edge: PlatformEdgeRender): RetainedEdge => ({
+        points: edge.points.map(toLocal),
+        dashed: edge.edgeId === this.routedPreviewId || edge.kind === 'DependsOn' || edge.kind === 'ConflictsWith',
+        emphasis: edge.edgeId === selectionId || edge.edgeId === this.routedPreviewId
+      }))
+      this.overviewSurface.setScene({
+        mapId: this.starmapId, originX: origin.x, originY: origin.y,
+        width: right - origin.x + 4, height: bottom - origin.y + 4,
+        cards: [], previews: [], labels: [], edges: edges,
+        overviewDots: this.nodeRects.map((rect: PlatformNodeRect): RetainedPoint =>
+          toLocal({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }))
+      })
+    }
+    const zoom: number = this.boxScale()
+    this.overviewSurface.setCamera({
+      zoom: zoom, x: this.boxOffsetX() + this.overviewOrigin.x * zoom,
+      y: this.boxOffsetY() + this.overviewOrigin.y * zoom
+    })
+  }
 
   private deactivatePreviewCanvas(): void {
     this.previewCanvasReady = false
@@ -2475,25 +2536,28 @@ private refitAfterContentAdded(): void {
    * 当前打开的图按视口绘制箭头和标签。
    */
   drawEdges() {
-    if (!this.canvasActive || !this.canvasReady || !this.graph) return
+    if (!this.canvasActive) return
+    const renders: PlatformEdgeRender[] = this.routedPreviewRenders === null ?
+      this.localEdgeRenders : this.routedPreviewRenders
+    if (!this.isCameraScene()) {
+      this.updateRetainedOverview(renders)
+      return
+    }
+    if (!this.canvasReady) return
     const ctx: CanvasRenderingContext2D = this.canvasCtx
     ctx.clearRect(0, 0, ctx.width, ctx.height)
-    const active: boolean = this.isCameraScene()
     const scale: number = this.viewportScaleValue()
-    const labelFactor: number = active ? edgeLabelWorldFactor(scale) : 0
+    const labelFactor: number = edgeLabelWorldFactor(scale)
     if (labelFactor > 0) {
       ctx.font = `${EDGE_LABEL_FONT_SIZE * labelFactor * this.boxScale()}vp sans-serif`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
     }
-    const renders: PlatformEdgeRender[] = this.routedPreviewRenders === null ?
-      this.localEdgeRenders : this.routedPreviewRenders
-
     for (const edge of renders) {
       const isPreview: boolean = edge.edgeId === this.routedPreviewId
       const isSelected: boolean = this.selectionState.isSelected(this.scenePath, 'edge', edge.edgeId)
       ctx.strokeStyle = isPreview || isSelected ? this.themeConfig.colors.primary : this.themeConfig.colors.outline
-      ctx.lineWidth = active ? (isSelected ? 2.5 : 1.5) : (isSelected ? 1.5 : 0.75)
+      ctx.lineWidth = isSelected ? 2.5 : 1.5
       if (isPreview || edge.kind === 'DependsOn' || edge.kind === 'ConflictsWith') {
         ctx.setLineDash([6, 4])
       } else {
@@ -2501,9 +2565,7 @@ private refitAfterContentAdded(): void {
       }
       this.strokeEdgePath(ctx, edge.points)
       ctx.setLineDash([])
-      if (active) {
-        this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE))
-      }
+      this.strokeEdgePath(ctx, edgeArrowPoints(edge.points, EDGE_ARROW_SIZE))
 
       if (edge.label !== null && edge.label.length > 0 && labelFactor > 0) {
         const point: PlatformPoint = this.edgePointInBox(edge.labelPoint)
@@ -2516,22 +2578,6 @@ private refitAfterContentAdded(): void {
         ctx.fillText(edge.label, point.x, point.y)
       }
     }
-    if (!active) this.drawOverviewDots(ctx)
-  }
-
-  /** 跟桌面端一样，圆内只画关系线和概览点，不创建正文卡片或孙层画布。 */
-  private drawOverviewDots(ctx: CanvasRenderingContext2D): void {
-    const radius: number = 1.5
-    ctx.fillStyle = this.themeConfig.colors.onSurfaceVariant
-    ctx.beginPath()
-    for (const rect of this.nodeRects) {
-      const position: PlatformPoint = this.edgePointInBox({
-        x: rect.x + rect.width / 2, y: rect.y + rect.height / 2
-      })
-      ctx.moveTo(position.x + radius, position.y)
-      ctx.arc(position.x, position.y, radius, 0, Math.PI * 2)
-    }
-    ctx.fill()
   }
 
   private edgePointInBox(point: PlatformPoint): PlatformPoint {
@@ -3308,15 +3354,19 @@ private refitAfterContentAdded(): void {
       )
       .hitTestBehavior(HitTestMode.Default)
 
-      // 1. Canvas：绘制当前层的边（只负责画，不参与触摸测试）
-      Canvas(this.canvasCtx)
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.None)
-        .onReady(() => {
-          this.canvasReady = true
-          this.drawEdges()
-        })
+      if (this.isCameraScene()) {
+        Canvas(this.canvasCtx)
+          .width('100%').height('100%')
+          .hitTestBehavior(HitTestMode.None)
+          .onReady(() => {
+            this.canvasReady = true
+            this.drawEdges()
+          })
+      } else {
+        NodeContainer(this.overviewSurface)
+          .width('100%').height('100%')
+          .hitTestBehavior(HitTestMode.None)
+      }
 
       // 2. 可编辑卡片只属于当前打开的图；嵌入层由 Canvas 画概览。
       if (this.graph && this.isCameraScene()) {
