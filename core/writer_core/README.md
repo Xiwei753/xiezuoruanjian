@@ -21,7 +21,7 @@ WriterCoreApi ──→ WriterCore（根路径、缓存、注入能力）──�
 | [starmap](src/starmap/README.md)、[annotations](src/annotations/README.md) | 画布实例、共享本体、路由、标签和持久链接；共享身份见 [object_ref.rs](src/object_ref.rs) |
 | [correction](src/correction/README.md)、[search](src/search/README.md) | 校对资源和增量扫描、派生搜索索引 |
 | [writing_stats](src/writing_stats/README.md)、[recent_edits](src/recent_edits/README.md) | 写作事实、回放、计时和本机继续写作入口 |
-| [settings](src/settings/README.md)、[agent](src/agent/README.md) | 本地与可同步设置、AI 请求与 Agent 会话 |
+| [settings](src/settings/README.md)、[agent](src/agent/README.md) | 本机设置与旧同步设置兼容、AI 请求与 Agent 会话 |
 
 [app_config.rs](src/app_config.rs) 与 [settings_registry.rs](src/settings_registry.rs) 提供配置及设置项定义，[action_registry.rs](src/action_registry.rs) 定义动作，[ai_service.rs](src/ai_service.rs) 组织 AI 请求；文件删除边界集中在 [delete_guard.rs](src/delete_guard.rs)。Rust 平台能力从 [writer_platform_api](../writer_platform_api/README.md) 注入。
 

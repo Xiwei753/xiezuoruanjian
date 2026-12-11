@@ -71,7 +71,7 @@ object AndroidPrivateDataRoot {
     /**
      * `sujian/local-theme-palettes/` — Android 设备配色快照（Issue #1005）。
      *
-     * 仅当前设备使用，不进入 Git 同步、近场同步或 `settings.sync.json`。
+     * 仅当前设备使用，不进入 Git 同步、近场同步或旧 `settings.sync.json`。
      */
     fun localThemePalettes(context: Context): File = File(root(context), LOCAL_THEME_PALETTES_DIR_NAME)
 

@@ -11,7 +11,7 @@ import com.xiwei.sujian.feature.settings.data.model.SyncableSettings
 /**
  * 设置 领域 Bridge。
  *
- * 从 AppServiceBridge 拆出，负责本地设置和可同步设置相关操作。
+ * 从 AppServiceBridge 拆出，负责本地设置和旧同步设置兼容读取。
  */
 class SettingsBridge internal constructor(private val holder: WriterAppServiceHolder) {
     fun loadLocalSettings(): BridgeResult<LocalSettings> =

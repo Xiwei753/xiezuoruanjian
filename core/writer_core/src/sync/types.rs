@@ -237,8 +237,7 @@ impl AppDataGroup {
         let path = path.replace('\\', "/");
         match self {
             Self::Global => {
-                path == "settings.sync.json"
-                    || crate::settings::proof_device_aliases::is_record_path(&path)
+                crate::settings::proof_device_aliases::is_record_path(&path)
                     || is_agent_conversation_path(&path)
                     || crate::sync::SyncService::is_annotation_record_path(&path)
             }
@@ -264,8 +263,8 @@ impl AppDataGroup {
     ///
     /// 扫描器用它剪枝：一个 group 只下探自己拥有的目录，不再为每个 App 数据组
     /// 重复遍历整个 app 根（星图图组与统计分区数量随数据增长，全根遍历是
-    /// 空闲同步的主要空转源）。单文件所在目录（如 `settings.sync.json`）不出现在
-    /// 这里，由 WalkDir 的顶层文件条目直接匹配。
+    /// 空闲同步的主要空转源）。单文件所在目录不出现在这里，由 WalkDir 的顶层
+    /// 文件条目直接匹配。
     pub fn local_walk_roots(&self) -> Vec<String> {
         match self {
             Self::Global => vec![

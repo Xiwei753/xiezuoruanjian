@@ -9,7 +9,7 @@
 // 干什么的：
 // - 实现 SettingsBackend 结构体，作为 QML 中 "settingsBackend" 对象的桥梁。
 // - 维护并对外公开与设置 schema 强类型匹配的 Qt 属性，如字号、行距、自动保存延迟、首行缩进宽度和内置主题。
-// - 支持对本地不随云端同步的本地设置（LocalSettingsDto，如侧边栏 sidebar 宽度、打字动画开关）以及自动随网络同步的全局设置（SyncableSettingsDto，如作品的字体偏好）进行强类型校验的加载（load_local_settings）与安全性持久化落盘（save_local_settings）。
+// - 支持对本地设置（LocalSettingsDto，如字号、行距、自动保存、动画开关）进行强类型校验的加载（load_local_settings）与安全性持久化落盘（save_local_settings）。字号按设备保存，不参与同步。
 //
 // 被什么引用：
 // - 被 apps/Linux_qt/src/backend/mod.rs 引用，用于实例化设置后端并绑定为 QML 全局上下文属性。
@@ -831,48 +831,27 @@ impl AppBackend {
                 self.current_setting_coordinated_text_cursor_animation_enabled =
                     settings.editor_coordinated_text_cursor_animation_enabled;
                 self.current_ai_enabled = settings.ai_enabled;
-                // 旧配置关过日志也恢复记录，仅保留原有详细程度。
-                writer_diagnostics::set_config(true, settings.diagnostics_verbose);
-            }
-
-            let syncable_load = core.load_syncable_settings();
-            self.debug_log(
-                "settings",
-                "load_syncable_settings_result",
-                &format!("success={}", syncable_load.is_ok()),
-            );
-            if let Ok(sync_settings) = syncable_load {
-                self.current_setting_font_size = sync_settings.font_size as f32;
-                if self.current_setting_font_size <= 0.0 {
-                    if let Ok(local) = core.load_local_settings() {
-                        self.current_setting_font_size = local.editor_font_size;
-                    }
-                    if self.current_setting_font_size <= 0.0 {
-                        self.current_setting_font_size = 16.0;
-                    }
-                }
-                if let Ok(local) = core.load_local_settings() {
-                    // Issue #705: current_setting_theme_mode 已删除。
-                    // 运行时只认 current_setting_appearance_mode。
-                    // Issue #1005: 不再读取 color_source/saved_palette；Android
-                    // 设备配色不会进入 Qt 主题解析。
-                    self.current_setting_appearance_mode = local.appearance_mode.clone();
-                    if self.current_setting_appearance_mode.is_empty() {
-                        self.current_setting_appearance_mode = "system".to_string();
-                    }
-                    self.current_setting_selected_builtin_theme_id =
-                        local.selected_builtin_theme_id.clone();
-                }
-            } else {
-                self.current_setting_appearance_mode = "system".to_string();
-                self.current_setting_selected_builtin_theme_id = String::new();
-                if let Ok(local) = core.load_local_settings() {
-                    self.current_setting_font_size = local.editor_font_size;
-                }
+                // 字号是设备本地设置，不读旧 settings.sync.json。
+                self.current_setting_font_size = settings.editor_font_size;
                 if self.current_setting_font_size <= 0.0 {
                     self.current_setting_font_size = 16.0;
                 }
                 // Issue #705: current_setting_theme_mode 已删除。
+                // 运行时只认 current_setting_appearance_mode。
+                // Issue #1005: 不再读取 color_source/saved_palette；Android
+                // 设备配色不会进入 Qt 主题解析。
+                self.current_setting_appearance_mode = settings.appearance_mode.clone();
+                if self.current_setting_appearance_mode.is_empty() {
+                    self.current_setting_appearance_mode = "system".to_string();
+                }
+                self.current_setting_selected_builtin_theme_id =
+                    settings.selected_builtin_theme_id.clone();
+                // 旧配置关过日志也恢复记录，仅保留原有详细程度。
+                writer_diagnostics::set_config(true, settings.diagnostics_verbose);
+            } else {
+                self.current_setting_font_size = 16.0;
+                self.current_setting_appearance_mode = "system".to_string();
+                self.current_setting_selected_builtin_theme_id = String::new();
             }
 
             self.debug_log(
@@ -966,40 +945,6 @@ impl AppBackend {
                 error_msg = Some(format!("{} ({})", resolved_key, error_code));
             }
 
-            let mut syncable = core.load_syncable_settings().unwrap_or_else(|_| {
-                writer_core::api::types::SyncableSettingsDto::from(
-                    writer_core::settings::SyncableSettings::default(),
-                )
-            });
-            syncable.font_size = f64::from(self.current_setting_font_size);
-
-            let syncable_result = core.save_syncable_settings(syncable);
-            let syncable_envelope = match syncable_result {
-                Ok(data) => writer_core::api::ResultEnvelope::success_with_changes(
-                    data,
-                    vec!["settings.sync.json".to_string()],
-                    vec![writer_core::api::ChangedEntityDto {
-                        entity_type: "SettingsSaved".to_string(),
-                        entity_id: None,
-                    }],
-                ),
-                Err(error) => writer_core::api::ResultEnvelope::<bool>::error(error),
-            };
-            self.debug_log(
-                "settings",
-                "save_syncable_settings_result",
-                &format!("success={}", syncable_envelope.success),
-            );
-            if !syncable_envelope.success {
-                let error_code = syncable_envelope.error_code.as_deref().unwrap_or("UNKNOWN");
-                let message_key = syncable_envelope.message_key.as_deref().unwrap_or("");
-                let resolved_key = if !message_key.is_empty() {
-                    crate::backend::message_key_mapper::resolve_message_key(message_key).to_string()
-                } else {
-                    "error.other".to_string()
-                };
-                error_msg = Some(format!("{} ({})", resolved_key, error_code));
-            }
         } else {
             error_msg = Some("Core 未初始化".to_string());
         }

@@ -27,6 +27,7 @@ data class LocalSettings(
     val experimentalFullscreenMode: Boolean = false,
 )
 
+/** 旧版同步设置兼容模型；字号已改为本机设置，不再读写这里的 fontSize。 */
 data class SyncableSettings(
     val fontSize: Double = 0.0,
     val themeMode: String = "",

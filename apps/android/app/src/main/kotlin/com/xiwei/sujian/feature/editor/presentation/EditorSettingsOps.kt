@@ -29,11 +29,9 @@ fun EditorViewModel.isSystemReduceMotionEnabled(): Boolean {
 @Suppress("RedundantSuspendModifier")
 suspend fun EditorViewModel.loadEditorSettingsSnapshot(): EditorSettingsState {
     val settings = settingsRepository.getLocalSettings()
-    val syncable = settingsRepository.getSyncableSettings()
+    // 字号只来自本机设置；不同设备的屏幕尺寸/密度不同，不能跨设备同步。
     val effectiveFontSize =
-        if (syncable.fontSize > 0.0) {
-            syncable.fontSize.toFloat()
-        } else if (settings.editorFontSize > 0.0f) {
+        if (settings.editorFontSize > 0.0f) {
             settings.editorFontSize
         } else {
             16f

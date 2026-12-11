@@ -34,7 +34,7 @@ use std::path::Path;
 pub enum WorkspacePathClass {
     /// 用户内容（projects/...、starmaps/... 等）。可进 staging 与本地 Git history。
     UserContent,
-    /// 用户设置（settings.local.json、settings.sync.json 等）。可进 staging 与本地 Git history。
+    /// 用户设置（settings.local.json、旧 settings.sync.json 等）。可进 staging 与本地 Git history。
     UserSetting,
     /// 同步引擎运行状态（app-meta/sync/manifest.sync.json、state.local.json、
     /// config.local.json、conflicts.json、full_state.local.json、

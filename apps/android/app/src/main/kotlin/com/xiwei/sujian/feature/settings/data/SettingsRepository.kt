@@ -1,4 +1,5 @@
 package com.xiwei.sujian.feature.settings.data
+
 import android.content.Context
 import androidx.core.content.edit
 import com.xiwei.sujian.core.interop.app.AppServiceBridge
@@ -7,7 +8,6 @@ import com.xiwei.sujian.core.interop.diagnostics.DiagnosticsInterop
 import com.xiwei.sujian.core.interop.diagnostics.SettingsDiagnosticsEvents
 import com.xiwei.sujian.core.platform.storage.AndroidPrivateDataRoot
 import com.xiwei.sujian.feature.settings.data.model.LocalSettings
-import com.xiwei.sujian.feature.settings.data.model.SyncableSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +22,7 @@ import java.io.IOException
  * - ViewModel/Activity → SettingsRepository → SettingsBridge/SyncBridge → legacy internal adapter → JNI → Rust Core
  *
  * ## 职责边界
- * - **做**：加载/保存本地设置、可同步设置、同步配置和密钥
+ * - **做**：加载/保存本地设置（字号等按设备保存）、同步配置和密钥
  * - **不做**：业务逻辑（只做类型转换和错误处理）
  *
  * ## 使用场景
@@ -151,43 +151,7 @@ class SettingsRepository(
         }
     }
 
-    fun getSyncableSettings(): SyncableSettings {
-        return when (val result = settingsBridge.getSyncableSettings()) {
-            is BridgeResult.Success -> result.data ?: SyncableSettings()
-            is BridgeResult.Error -> {
-                warn("Failed to load syncable settings: ${result.fullEnvelope}")
-                val defaultSettings = SyncableSettings()
-                defaultSettings
-            }
-            BridgeResult.NotLoaded -> SyncableSettings()
-        }
-    }
-
-    fun saveSyncableSettings(settings: SyncableSettings): SettingsSaveResult {
-        return when (val result = settingsBridge.saveSyncableSettings(settings)) {
-            is BridgeResult.Success -> {
-                // #618 三：本机保存只通知编辑器需要的更新（字体大小），不触发外部重读/主题重载。
-                CoreSettingsEvents.notifyLocalEditorSettingsChanged()
-                SettingsDiagnosticsEvents.settingsSaved("font_size", "ok")
-                SettingsSaveResult.Success
-            }
-            is BridgeResult.Error -> {
-                warn("Failed to save syncable settings: ${result.fullEnvelope}")
-                SettingsDiagnosticsEvents.settingsSaved("font_size", "error")
-                SettingsSaveResult.Failed(listOf(SaveFailure(SaveField.FONT_SIZE, 0L)))
-            }
-            BridgeResult.NotLoaded -> {
-                SettingsDiagnosticsEvents.settingsSaved("font_size", "not_loaded")
-                SettingsSaveResult.Failed(listOf(SaveFailure(SaveField.FONT_SIZE, 0L)))
-            }
-        }
-    }
-
     fun getEffectiveFontSize(): Float {
-        val syncable = getSyncableSettings()
-        if (syncable.fontSize > 0.0) {
-            return syncable.fontSize.toFloat()
-        }
         val local = getLocalSettings()
         if (local.editorFontSize > 0.0f) {
             return local.editorFontSize
@@ -195,16 +159,23 @@ class SettingsRepository(
         return 16f
     }
 
+    /**
+     * 字号是设备本地设置：同一账号在不同分辨率/尺寸的设备上需要不同字号，
+     * 因此只写 `settings.local.json`，不进入同步文件。
+     */
     fun setFontSize(fontSize: Float): SettingsSaveResult {
-        val syncable = getSyncableSettings()
-        return saveSyncableSettings(syncable.copy(fontSize = fontSize.toDouble()))
+        val result = saveLocalSettings(getLocalSettings().copy(editorFontSize = fontSize))
+        if (result is SettingsSaveResult.Success) {
+            CoreSettingsEvents.notifyLocalEditorSettingsChanged()
+        }
+        return result
     }
 
     /**
-     * #600 评论 #7 / #618 三：外部同步拉取后通知设置已变化 — 走 externalSettingsChanged，
-     * 让 SettingsViewModel 从 Core 重新读取最新设置（不再发给 ThemeController）。
+     * 同步拉取完成后通知设置页重新读取本机设置。设置本身已不参与同步，
+     * 这个入口只用于星图/注解等数据同步后的统一刷新。
      */
-    fun notifySyncableSettingsChangedExternally() {
+    fun notifyExternalSettingsChanged() {
         CoreSettingsEvents.notifyExternalSettingsChanged()
     }
 

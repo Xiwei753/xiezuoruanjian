@@ -391,7 +391,7 @@ export class PeerObjectStore {
   }
 
   private collectAppObjects(objects: Map<string, PeerStoredObject>): void {
-    // 必须带 `app/` 前缀扫描；否则 settings.sync.json 会被错误截成 ings.sync.json。
+    // 必须带 `app/` 前缀扫描；否则 starmaps/index.json 会被错误截成 armaps/index.json。
     this.scanDirectory(this.root, 'app/', false, objects, new Set<string>())
     this.collectGroupManifests(objects)
     this.collectLegacyManifest(objects)
@@ -640,9 +640,6 @@ export class PeerObjectStore {
   }
 
   private appGroupStorageKey(relativePath: string): string {
-    if (relativePath === 'settings.sync.json') {
-      return 'global'
-    }
     if (relativePath === 'starmaps/index.json') {
       return 'starmap-index'
     }
@@ -701,7 +698,8 @@ export class PeerObjectStore {
   }
 
   private isAppWhitelisted(path: string): boolean {
-    if (path === 'settings.sync.json' || path === 'app-meta/sync/manifest.sync.json') {
+    // 设置按设备保存，不进入近场同步；只同步全局注解、星图和统计事件。
+    if (path === 'app-meta/sync/manifest.sync.json') {
       return true
     }
     if (isPeerAnnotationPath(`app/${path}`)) {

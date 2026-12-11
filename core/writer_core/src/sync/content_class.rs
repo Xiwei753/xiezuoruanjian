@@ -109,7 +109,6 @@ pub(crate) fn classify_content_path(raw_path: &str) -> ContentClass {
             "project.json"
                 | "volume.json"
                 | "chapter.meta.json"
-                | "settings.sync.json"
                 | "starmap.json"
                 | "writing_stats.json"
         ) {

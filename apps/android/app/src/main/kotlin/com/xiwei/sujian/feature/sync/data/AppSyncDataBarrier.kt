@@ -12,17 +12,17 @@ import com.xiwei.sujian.feature.sync.data.model.SyncResult
  *   避免同步引擎读到内存中未持久化的星图数据.
  * - [reloadAfterSync]: 同步成功后根据下载文件列表失效对应缓存:
  *   - starmaps/ prefix -> 失效星图缓存
- *   - settings.sync.json -> 重载设置
+ *
+ * 设置（字号、外观、主题）按设备保存，不进入 Git/近场同步，因此这里不再重载设置。
  *
  * Issue #1005：`themes/palettes/` 已不在 Git/近场同步白名单，旧远端设备配色文件
  * 即使出现在变更列表也直接忽略，不重新读取任何跨端调色板。
  *
- * 屏障通过 lambda 注入重载回调, 不直接依赖具体 Repository/Store,
+ * 屏障通过 lambda 注入星图缓存失效回调, 不直接依赖具体 Repository/Store,
  * 便于测试和避免循环依赖.
  */
 open class AppSyncDataBarrier(
     private val starmapBridge: StarMapBridge,
-    private val reloadSettings: suspend () -> Unit,
     private val invalidateStarmapCache: suspend () -> Unit,
 ) {
     /**
@@ -62,13 +62,6 @@ open class AppSyncDataBarrier(
                 DiagnosticsInterop.w(TAG, "invalidate starmap cache failed", e)
             }
         }
-        if (allChanged.any { it == "settings.sync.json" }) {
-            try {
-                reloadSettings()
-            } catch (e: Exception) {
-                DiagnosticsInterop.w(TAG, "reload settings failed", e)
-            }
-        }
     }
 
     /**
@@ -89,13 +82,6 @@ open class AppSyncDataBarrier(
                 invalidateStarmapCache()
             } catch (e: Exception) {
                 DiagnosticsInterop.w(TAG, "invalidate starmap cache failed", e)
-            }
-        }
-        if (allChanged.any { it == "settings.sync.json" }) {
-            try {
-                reloadSettings()
-            } catch (e: Exception) {
-                DiagnosticsInterop.w(TAG, "reload settings failed", e)
             }
         }
     }

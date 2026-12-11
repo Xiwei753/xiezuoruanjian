@@ -8,7 +8,7 @@
 | 作品目录 | `volumes/<卷>/chapters/<章>/{chapter.md,chapter.meta.json}` | [纯文本与版本](../chapter/README.md)；`app-meta/chapter-commits/` 内的提交决议、确认和冲突材料约束恢复 |
 | 作品目录 | `characters/`、`annotations/`、`correction/{pending,results}/` | 角色对象、[标签与链接](../annotations/README.md)、[校对](../correction/README.md)；pending 只在本机发布 |
 | 应用数据根 | `.git/`、`workspace.write.lock`、`app-meta/transactions/`、`app-meta/delete-journals/`、`sync/trash/` | 本地 Git、进程间写锁、事务与回收目录 |
-| 应用数据根 | `settings.local.json`、`settings.sync.json`、`device/current_device.json`、`recent_edits.json` | [设置与设备](../settings/README.md)，最近编辑为[本机记录](../recent_edits/README.md) |
+| 应用数据根 | `settings.local.json`、旧 `settings.sync.json`、`device/current_device.json`、`recent_edits.json` | [设置与设备](../settings/README.md)，最近编辑为[本机记录](../recent_edits/README.md) |
 | 应用数据根 | `starmaps/index.json`、`starmaps/<id>.meta.json`、`starmaps/<id>/{graph.json,nodes/,edges/,embeds/}`、`starmaps/library/`、`annotations/` | [星图](../starmap/README.md)逐对象写入，本体、实例与仓库域的链接各有所有者 |
 | 应用数据根 | `agent/conversations/<id>.json`、`stats/events/<设备>/`、`app-meta/stats/` | [Agent 会话](../agent/README.md)、[写作事件与证明](../writing_stats/README.md)；旧统计迁移标记、本机冲突诊断与统计分区分开 |
 | 应用/作品目录 | `app-meta/sync/` | 各 target 的状态、冲突和 manifest；全局用户配置、分组目录 `groups/<key>/` 与最近总体报告在应用根。路径规则、远端映射和清单 v2 见[同步](../sync/README.md) |

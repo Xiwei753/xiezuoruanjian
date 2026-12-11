@@ -336,12 +336,11 @@ impl crate::sync::SyncService {
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
     }
 
-    /// 应用级白名单：设置/全局注解/星图/统计事件分区/应用级同步清单。
+    /// 应用级白名单：全局注解/星图/统计事件分区/应用级同步清单。
+    ///
+    /// 设置不参与同步：字号、外观和主题都按设备各自保存。
     fn is_app_whitelisted_path(rel_path: &str) -> bool {
-        // 可同步设置
-        if rel_path == "settings.sync.json"
-            || crate::settings::proof_device_aliases::is_record_path(rel_path)
-        {
+        if crate::settings::proof_device_aliases::is_record_path(rel_path) {
             return true;
         }
 

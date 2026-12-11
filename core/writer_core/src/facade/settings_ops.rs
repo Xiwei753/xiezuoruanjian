@@ -30,7 +30,7 @@ impl super::WriterCore {
         settings::save_local_settings_with_changes(&self.app_data_root, settings)
     }
 
-    /// 保存可同步设置并返回变更集。
+    /// 保存旧同步设置兼容文件并返回变更集；该文件不再进入同步扫描。
     pub fn save_syncable_settings_with_changes(
         &self,
         settings: &SyncableSettings,
