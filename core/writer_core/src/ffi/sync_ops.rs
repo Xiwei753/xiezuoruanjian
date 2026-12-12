@@ -965,7 +965,8 @@ mod progress_tests {
 
     fn read_progress() -> serde_json::Value {
         let ptr = writer_core_sync_phase_progress();
-        // The FFI above returns a valid owned CString on every path.
+        // SAFETY: the FFI above returns a valid owned CString on every path;
+        // CStr::from_ptr only reads it before CString::from_raw takes ownership.
         let json = unsafe {
             let result = serde_json::from_slice(CStr::from_ptr(ptr).to_bytes()).unwrap();
             drop(CString::from_raw(ptr));
