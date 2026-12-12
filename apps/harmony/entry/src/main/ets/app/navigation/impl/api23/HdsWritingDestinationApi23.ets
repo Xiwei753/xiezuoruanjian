@@ -26,7 +26,6 @@ import { ActionSlot } from '../../ScreenSemantics'
 export struct HdsWritingDestinationApi23 {
   @BuilderParam contentBuilder: () => void
   @BuilderParam writingActionBuilder: () => void
-  @Param title: string | Resource = ''
   // Issue #783 评论5855754605：分离两个返回意图。
   @Param onTitleBack: (() => void) | null = null
   @Param onSystemBack: (() => void) | null = null
@@ -45,7 +44,7 @@ export struct HdsWritingDestinationApi23 {
   @Builder
   headerTitleBar() {
     HeaderTitleBarStack({
-      title: this.title,
+      backgroundBlurRadiusVp: 24,
       headerActions: this.headerActions,
       hasExtraAction: true,
       extraActionBuilder: (): void => { this.writingActionBuilder() },
@@ -100,8 +99,8 @@ export struct HdsWritingDestinationApi23 {
         }
       },
       style: {
-        // RichEditor 自己滚动，不绑定一个没有驱动的 Scroller。原生渐变模糊
-        // 直接采样顶栏下方，软化滑进来的字，标题与按钮保持清晰。
+        // 整条顶栏由 HeaderTitleBarStack 做背景模糊；这里保留原生渐变，
+        // 只负责把下沿和正文接起来，避免露出硬边。
         scrollEffectOpts: {
           enableScrollEffect: false,
           scrollEffectType: ScrollEffectType.GRADIENT_BLUR

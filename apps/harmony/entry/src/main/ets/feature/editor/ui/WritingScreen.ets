@@ -1680,7 +1680,6 @@ export struct WritingScreen {
     // Issue #768 评论5835171266 第3项：API23+ 用 HdsNavDestination，API < 23 保持普通 NavDestination。
     if (this.useHdsNav) {
       HdsWritingDestinationApi23({
-        title: this.chapterTitle,
         onTitleBack: () => { this.handleTitleBack() },
         onSystemBack: () => { this.handleSystemBack() },
         onShown: () => {
@@ -1707,12 +1706,7 @@ export struct WritingScreen {
               .height(40)
               .onClick(() => this.handleTitleBack())
 
-              Text(this.chapterTitle)
-                .fontSize(20)
-                .margin({ left: 12 })
-                .layoutWeight(1)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Blank().layoutWeight(1)
 
               Row() {
                 this.CompactOperationsButton()
