@@ -39,7 +39,7 @@ test('the compact HDS title bar uses a native gradient without an opaque title b
   assert.match(hds, /enableComponentSafeArea: true/)
   assert.match(hds, /avoidLayoutSafeArea: true/)
   assert.match(hds, /enableScrollEffect: false,\s*scrollEffectType: ScrollEffectType\.GRADIENT_BLUR/)
-  assert.match(hds, /backgroundStyle: \{ backgroundColor: Color\.Transparent, blurRadius: \d+, maskExtraHeight: \d+ \}/)
+  assert.match(hds, /backgroundStyle: \{\s*backgroundColor: Color\.Transparent, blurRadius: \d+, maskExtraHeight: this\.bodyScrolled \? 32 : 0\s*\}/)
   assert.doesNotMatch(hds, /bindToScrollable/)
   assert.match(screen, /EditorPane\(\) \{[\s\S]*?\.clip\(false\)[\s\S]*?sys\.color\.background_secondary/)
 })
@@ -59,4 +59,11 @@ test('compact writing uses only the native title background blur and does not dr
   assert.doesNotMatch(hds, /@Param title:|title: this\.title/)
   assert.doesNotMatch(screen, /Text\(this\.chapterTitle\)|HdsWritingDestinationApi23\(\{\s*title:/)
   assert.match(stack, /if \(this\.title === ''\) \{\s*Blank\(\)\.layoutWeight\(1\)/)
+})
+
+test('the native mask stays above first-line text until the chapter scrolls', () => {
+  assert.match(hds, /@Param bodyScrolled: boolean = false/)
+  assert.match(screen, /this\.bodyScrolled = viewport\.topVisibleByteOffset > 0/)
+  assert.match(screen, /this\.chapterId = state\.chapterId\s*this\.bodyScrolled = false/)
+  assert.match(screen, /bodyScrolled: this\.bodyScrolled/)
 })

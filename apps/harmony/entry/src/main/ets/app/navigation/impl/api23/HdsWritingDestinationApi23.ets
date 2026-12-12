@@ -37,6 +37,7 @@ export struct HdsWritingDestinationApi23 {
   // 标题 + 尾部胶囊，高度也不等于工作台工具条，两者并存就会出现两套返回、
   // 两套尾部动作和两条工具条带。Issue #920 D：这条工具条带由 ArkUI 自适应布局决定。
   @Param showTitleBar: boolean = true
+  @Param bodyScrolled: boolean = false
 
   // stackBuilder 是 CustomBuilder，组件调用必须写在 @Builder 里。
   // 直接在箭头函数体里写 HeaderTitleBarStack({...}) 会被当普通函数调用，运行时崩：
@@ -105,7 +106,10 @@ export struct HdsWritingDestinationApi23 {
           scrollEffectType: ScrollEffectType.GRADIENT_BLUR
         },
         originalStyle: {
-          backgroundStyle: { backgroundColor: Color.Transparent, blurRadius: 20, maskExtraHeight: 32 }
+          // maskExtraHeight 从标题栏下沿扩展；页首时不让它盖到第一行。
+          backgroundStyle: {
+            backgroundColor: Color.Transparent, blurRadius: 20, maskExtraHeight: this.bodyScrolled ? 32 : 0
+          }
         },
         // ADAPTIVE 是官方《沉浸光感》示例里的值，标题栏的按压光要靠它。
         systemMaterialEffect: {
