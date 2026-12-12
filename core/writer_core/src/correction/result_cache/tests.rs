@@ -5,8 +5,8 @@ use super::*;
 fn checked_segment(start: usize, end: usize, text: &str) -> CachedSegment {
     let (context_start, context_end) = context_range(text, start, end);
     CachedSegment {
-        start_byte: start as u32,
-        end_byte: end as u32,
+        start_byte: u32::try_from(start).unwrap_or(u32::MAX),
+        end_byte: u32::try_from(end).unwrap_or(u32::MAX),
         text_fingerprint: content_fingerprint(&text[start..end]),
         context_fingerprint: content_fingerprint(&text[context_start..context_end]),
         synced_record_key: None,

@@ -241,7 +241,7 @@ fn starmap_stats_dto(
             end_date: end_date.to_string(),
         },
         project_id: project_id.map(str::to_string),
-        total_records: aggregate.records.len() as u32,
+        total_records: u32::try_from(aggregate.records.len()).unwrap_or(u32::MAX),
         current_chars: aggregate.current_chars,
         inserted_chars: aggregate.inserted_chars,
         deleted_chars: aggregate.deleted_chars,

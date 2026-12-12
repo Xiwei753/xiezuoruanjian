@@ -235,7 +235,7 @@ pub fn content_sha256(text: &str) -> String {
 }
 
 pub fn calculate_word_count(text: &str) -> u32 {
-    text.chars().filter(|c| !c.is_whitespace()).count() as u32
+    u32::try_from(text.chars().filter(|c| !c.is_whitespace()).count()).unwrap_or(u32::MAX)
 }
 
 /// 创建章节。`order` 自动递增（当前最大 order + 1）。

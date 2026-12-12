@@ -400,14 +400,14 @@ impl super::WriterCore {
         let inserted_chars: u32 = changes
             .iter()
             .filter_map(|change| match change {
-                EditorChange::Insert { text, .. } => Some(text.chars().count() as u32),
+                EditorChange::Insert { text, .. } => Some(u32::try_from(text.chars().count()).unwrap_or(u32::MAX)),
                 EditorChange::Delete { .. } => None,
             })
             .sum();
         let deleted_chars: u32 = changes
             .iter()
             .filter_map(|change| match change {
-                EditorChange::Delete { text, .. } => Some(text.chars().count() as u32),
+                EditorChange::Delete { text, .. } => Some(u32::try_from(text.chars().count()).unwrap_or(u32::MAX)),
                 EditorChange::Insert { .. } => None,
             })
             .sum();

@@ -207,11 +207,14 @@ impl WriterCoreApi {
                 slot.borrow()
                     .as_ref()
                     .map(|batch| {
-                        batch
-                            .events
-                            .iter()
-                            .filter(|event| event.replay_delta.is_some())
-                            .count() as u32
+                        u32::try_from(
+                            batch
+                                .events
+                                .iter()
+                                .filter(|event| event.replay_delta.is_some())
+                                .count(),
+                        )
+                        .unwrap_or(u32::MAX)
                     })
                     .unwrap_or(0)
             });

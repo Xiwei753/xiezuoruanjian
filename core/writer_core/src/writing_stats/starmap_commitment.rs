@@ -261,12 +261,12 @@ fn object_leaf_value(
     let mut bytes = Vec::new();
     bytes.push(0x11);
     bytes.push(kind);
-    bytes.extend_from_slice(&(id.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&(u32::try_from(id.len()).unwrap_or(u32::MAX)).to_le_bytes());
     bytes.extend_from_slice(id.as_bytes());
     bytes.extend_from_slice(&content);
-    bytes.extend_from_slice(&(prev.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&(u32::try_from(prev.len()).unwrap_or(u32::MAX)).to_le_bytes());
     bytes.extend_from_slice(prev.as_bytes());
-    bytes.extend_from_slice(&(next.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&(u32::try_from(next.len()).unwrap_or(u32::MAX)).to_le_bytes());
     bytes.extend_from_slice(next.as_bytes());
     hash_bytes(&bytes)
 }
