@@ -12,3 +12,5 @@
 双击或菜单进入 `openNodeEditDialog`。当前端用居中的 `ComponentContent` 对话框，输入交给 `TextInput/TextArea`。普通节点保存时仅发送变化字段，保留完整正文的换行和空白；引用节点仅编辑名称。保存失败时草稿和对话框保留，取消后释放。静置时画布不逐帧重绘，拖动物件时保留手势反馈。[UIContext API](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-apis-uicontext-uicontext/) · [SDK 矩阵](../../platform/API_MATRIX.md)
 
 [星图创作记录](ui/StarMapProofReplayPanel.ets) 使用以当前图为根的 Core 混合时间线，显示每一步的设备类型和编辑来源，并自动绘制事件所在的历史画布。此操作不会切换实时画布。暂停保留当前可见帧，丢弃尚未返回的自动下一帧或末尾回卷；继续播放从可见位置开始。跨图连线落在当前画布可见的第一个入口，桥接保留路径枚举里的原始 ID 字段。
+
+活动画布换层时，交互热区等布局完成后一次接收同路径的节点、入口和按 ID 索引的尺寸。热区不直接跟图数据分两次刷新，也不在组件挂载时再次量字；圆内概览、动画和双指接续仍走原来的绘制与导航。
