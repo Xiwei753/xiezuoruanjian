@@ -52,6 +52,8 @@ cpp! {{
         // 同槽位可能被新一代 layout 复用，只有 content hash 相同但 epoch 变了
         // 也必须重建，否则会画到旧 layout 的 text node。
         uint64_t applied_epoch;
+        // 字色在创建正文节点时写入；主题切换不会改变段落布局身份。
+        QColor applied_text_color;
         // Issue #904 复核 1: 本段当前实际应用的“整体 y 偏移”。
         // 矩阵 y 取 para_y + applied_y_offset，偏移变化也要更新矩阵/标记脏。
         double applied_y_offset;
@@ -890,6 +892,7 @@ cpp! {{
         //     - para_y 变化 → 只更新 transform_node 矩阵（不重建子节点）
         //     - content_revision 变化 → 重建子节点（内容变了）
         //     - filtered clip signature 变化 → 重建子节点（裁剪变了）
+        //     - 字色变化 → 重建子节点（复用已排版的 QTextLayout）
         //     - 都不变 → 真正跳过
         for (int i = 0; i < para_count; i++) {
             uint64_t id = paragraph_id_arr[i];
@@ -949,7 +952,8 @@ cpp! {{
                 bool clip_changed = (it->second.applied_clip_xy != para_clip_xy) ||
                                     (it->second.applied_clip_wh != para_clip_wh) ||
                                     (it->second.applied_vl_qtextline_idxs != para_vl_qtextline_idxs);
-                bool need_rebuild = force_full_update || content_changed || clip_changed;
+                bool color_changed = it->second.applied_text_color != textColor;
+                bool need_rebuild = force_full_update || content_changed || clip_changed || color_changed;
 
                 if (!need_rebuild) {
                     continue;
@@ -993,6 +997,7 @@ cpp! {{
                 it->second.applied_content_revision = content_revision;
                 it->second.applied_cache_idx = cacheIdx;
                 it->second.applied_epoch = para_epoch_arr[i];
+                it->second.applied_text_color = textColor;
                 it->second.applied_clip_xy = para_clip_xy;
                 it->second.applied_clip_wh = para_clip_wh;
                 it->second.applied_vl_qtextline_idxs = para_vl_qtextline_idxs;
@@ -1045,6 +1050,7 @@ cpp! {{
                 info.applied_content_revision = content_revision;
                 info.applied_cache_idx = cacheIdx;
                 info.applied_epoch = para_epoch_arr[i];
+                info.applied_text_color = textColor;
                 info.applied_clip_xy = para_clip_xy;
                 info.applied_clip_wh = para_clip_wh;
                 info.applied_vl_qtextline_idxs = para_vl_qtextline_idxs;
