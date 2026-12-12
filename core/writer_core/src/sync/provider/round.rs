@@ -421,7 +421,7 @@ impl<'a> RoundProvider<'a> {
     ///
     /// `decisions` 里的内容在提交阶段已冻结：这里只做"用决议内容替换缓冲"，
     /// 不再回读 live，也不猜测。纯远端消费的决议从批次移除。
-    pub fn apply_durable_decisions(
+    pub(crate) fn apply_durable_decisions(
         &self,
         decisions: &[(String, crate::sync::decision::DurableObjectDecision)],
     ) -> crate::sync::decision::DecisionApplyOutcome {
@@ -484,7 +484,7 @@ impl<'a> RoundProvider<'a> {
     /// transfer 阶段预生成的普通对象条目不能自行进入发布：没有决议的对象
     /// 保持远端原值（评审 #7214314073 第 2 项）。生命周期的 catalog/
     /// generation/GC 元数据不是业务对象，由各自流程直接写入。
-    pub fn retain_decided_objects(
+    pub(crate) fn retain_decided_objects(
         &self,
         decisions: &[(String, crate::sync::decision::DurableObjectDecision)],
     ) -> usize {

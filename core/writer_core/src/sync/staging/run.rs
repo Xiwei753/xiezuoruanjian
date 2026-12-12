@@ -144,7 +144,7 @@ impl StagingRun {
         self.run_root.join(STAGING_SUBDIR)
     }
 
-    pub fn compute_commit_plan(
+    pub(crate) fn compute_commit_plan(
         &self,
         live_root: &Path,
         ledger: &std::collections::HashMap<

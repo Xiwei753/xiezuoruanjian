@@ -21,6 +21,7 @@ mod manifest;
 mod recovery;
 
 pub(crate) use commit_flow::{commit_chapter_with_guard, prepare_chapter_commit};
+#[cfg(test)]
 pub(crate) use ack::mark_chapter_commit_draft_ack;
 pub(crate) use manifest::{
     AdditionalFilePlan, ChapterCommitManifest, ChapterCommitRecovery, ChapterSyncMutationPlan,

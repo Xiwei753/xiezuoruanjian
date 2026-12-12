@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use super::result_cache::{content_fingerprint, ChapterCorrectionCacheState};
 
-pub(super) struct CorrectionScanMetrics {
+pub(crate) struct CorrectionScanMetrics {
     pub(super) started_at: Instant,
     pub(super) session_id: u64,
     pub(super) text_revision: u64,

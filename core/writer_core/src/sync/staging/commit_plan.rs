@@ -25,10 +25,10 @@ pub struct CommitPlan {
     pub confirmations: Vec<BaselineUpdate>,
     /// 本轮裁决已经确认、不需要再发布的本地账本事实（相同内容 / 双删 /
     /// 被远端覆盖）。与内容/索引在同一个 SaveTransaction 里结算序号。
-    pub settlements: Vec<crate::sync::local_mutations::PublishedMutation>,
+    pub(crate) settlements: Vec<crate::sync::local_mutations::PublishedMutation>,
     /// 本轮要发布删除的账本事实元数据（与 `publish_deletes` 一一对应），
     /// 推送回执确认后用于结算序号。
-    pub delete_facts: Vec<crate::sync::local_mutations::PublishedMutation>,
+    pub(crate) delete_facts: Vec<crate::sync::local_mutations::PublishedMutation>,
     /// 本轮提交后远端应具有的对象索引（固定远端索引 + 本次真实决议）。
     /// 发布阶段直接用它生成远端清单，不再从 live 存储反推。
     pub remote_manifest: Option<crate::sync::types::SyncManifest>,

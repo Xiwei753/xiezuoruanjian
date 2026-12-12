@@ -24,9 +24,9 @@ pub(crate) use remote::{
     publish_remote_manifest,
 };
 pub(crate) use root::ManifestRoot;
-pub(crate) use store::{
-    is_manifest_rel_path, is_manifest_storage_path, ManifestStore, ManifestWritePlan,
-};
+#[cfg(test)]
+pub(crate) use store::is_manifest_rel_path;
+pub(crate) use store::{is_manifest_storage_path, ManifestStore, ManifestWritePlan};
 
 /// 同步清单文件路径——旧单文件清单（v1）。记录本地所有文件的哈希、操作
 /// 类型和时间戳。

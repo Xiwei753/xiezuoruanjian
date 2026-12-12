@@ -524,7 +524,7 @@ pub unsafe extern "C" fn writer_core_register_proof_device_system_name(
     name: *const c_char,
 ) -> bool {
     // SAFETY: the caller supplies a valid C string.
-    let Ok(name) = (unsafe { c_str_to_rust(name) }) else {
+    let Ok(name) = c_str_to_rust(name) else {
         return false;
     };
     with_app_service(|svc| {

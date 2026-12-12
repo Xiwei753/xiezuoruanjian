@@ -371,8 +371,10 @@ fn split(root: NodeRef, offset: usize) -> crate::Result<(NodeRef, NodeRef)> {
         right_priority = 1;
     }
     let right_node = make_leaf(Arc::from(right_text), right_priority);
-    left_node = merge(node.left.clone(), Some(left_node)).expect("left text node");
-    let right_node = merge(Some(right_node), node.right.clone()).expect("right text node");
+    left_node = merge(node.left.clone(), Some(left_node))
+        .ok_or_else(|| crate::Error::Other("内容摘要左子树无法合并".into()))?;
+    let right_node = merge(Some(right_node), node.right.clone())
+        .ok_or_else(|| crate::Error::Other("内容摘要右子树无法合并".into()))?;
     Ok((Some(left_node), Some(right_node)))
 }
 

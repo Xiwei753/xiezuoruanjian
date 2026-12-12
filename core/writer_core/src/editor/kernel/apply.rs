@@ -820,7 +820,6 @@ impl EditorKernel {
         prefix
     }
 
-    #[allow(clippy::too_many_arguments)]
     #[allow(
         clippy::too_many_lines,
         clippy::cognitive_complexity,
@@ -999,7 +998,6 @@ impl EditorKernel {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     #[allow(
         clippy::too_many_lines,
         clippy::cognitive_complexity,

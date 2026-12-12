@@ -423,7 +423,7 @@ struct ModelIdentity {
 
 /// One model bundle's single-flight load state. Waiting callers park on the
 /// condvar instead of hashing/opening the same 474 MB session twice.
-struct ModelLoadSlot {
+pub(crate) struct ModelLoadSlot {
     state: Mutex<ModelLoadState>,
     wake: Condvar,
 }

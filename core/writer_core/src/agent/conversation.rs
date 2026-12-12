@@ -307,11 +307,12 @@ impl AgentConversation {
 
     pub fn begin_turn(&mut self, user_message: impl Into<String>, at_ms: i64) -> &mut AgentTurn {
         let sequence = u32::try_from(self.turns.len()).unwrap_or(u32::MAX);
+        let turn_index = self.turns.len();
         self.turns
             .push(AgentTurn::new(sequence, user_message.into(), at_ms));
         self.status = AgentConversationStatus::Running;
         self.updated_at_ms = at_ms;
-        self.turns.last_mut().expect("turn was just pushed")
+        &mut self.turns[turn_index]
     }
 
     pub fn turn_mut(&mut self, turn_id: &str) -> Option<&mut AgentTurn> {

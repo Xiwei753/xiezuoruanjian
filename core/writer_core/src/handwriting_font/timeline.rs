@@ -147,9 +147,9 @@ impl Stroke {
                 out.push(
                     self.end_cap
                         .iter()
-                        .map(|p| Point {
-                            x: center.x + (p[0] - last[0]) * scale,
-                            y: center.y + (p[1] - last[1]) * scale,
+                        .map(|point| Point {
+                            x: center.x + (point[0] - last[0]) * scale,
+                            y: center.y + (point[1] - last[1]) * scale,
                         })
                         .collect(),
                 );
@@ -157,21 +157,28 @@ impl Stroke {
         }
     }
 
-    fn boundary(&self, i: usize, left: bool) -> [f64; 2] {
+    fn boundary(&self, sample_index: usize, left: bool) -> [f64; 2] {
         if !self.left.is_empty() {
-            return if left { self.left[i] } else { self.right[i] };
+            return if left {
+                self.left[sample_index]
+            } else {
+                self.right[sample_index]
+            };
         }
         // The spec permits circular strokes to omit boundary pairs.
-        let [x, y, _, r] = self.samples[i];
-        let a = self.samples[i.saturating_sub(1)];
-        let b = self.samples[(i + 1).min(self.samples.len() - 1)];
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let len = dx.hypot(dy);
-        let sign = if left { 1.0 } else { -1.0 };
-        if len == 0.0 {
-            [x, y + sign * r]
+        let [center_x, center_y, _, radius] = self.samples[sample_index];
+        let previous = self.samples[sample_index.saturating_sub(1)];
+        let next = self.samples[(sample_index + 1).min(self.samples.len() - 1)];
+        let (delta_x, delta_y) = (next[0] - previous[0], next[1] - previous[1]);
+        let length = delta_x.hypot(delta_y);
+        let direction = if left { 1.0 } else { -1.0 };
+        if length == 0.0 {
+            [center_x, center_y + direction * radius]
         } else {
-            [x - sign * r * dy / len, y + sign * r * dx / len]
+            [
+                center_x - direction * radius * delta_y / length,
+                center_y + direction * radius * delta_x / length,
+            ]
         }
     }
 }
@@ -180,7 +187,7 @@ fn clockwise(contour: &mut [Point]) {
     let area: f64 = contour
         .iter()
         .zip(contour.iter().cycle().skip(1))
-        .map(|(a, b)| a.x * b.y - b.x * a.y)
+        .map(|(previous, next)| previous.x * next.y - next.x * previous.y)
         .sum();
     if area > 0.0 {
         contour.reverse();

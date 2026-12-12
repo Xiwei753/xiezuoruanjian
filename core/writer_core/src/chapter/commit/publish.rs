@@ -38,7 +38,6 @@ fn mark_superseded(
 /// 当前正文或元数据既不是 before 也不是 after 时拒绝写入（返回 `false`），
 /// 由调用方标记 Superseded 并保留冲突材料；绝不用旧 staging 覆盖新正文。
 /// 缺失正文与 IO 错误必须区分：缺失表示章节已被删除，不能当作空正文复活。
-
 /// 发布删除决议：把整章目录移动到 journal 预先固定的 trash 路径，并把
 /// tombstone 写入 sync state。rename 与 state 写之间崩溃时，journal 仍在
 /// Decided，恢复会按同一 trash_path 幂等补全。
