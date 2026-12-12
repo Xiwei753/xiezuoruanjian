@@ -7,6 +7,8 @@
 //! 从宿主进程角度看，`sujian-agent-host.exe` 与直接启动 CLI 行为一致：
 //! stdin/stdout/stderr 是标准管道，退出码反映 CLI 真实退出状态。
 
+// 子模块按 windows_sandbox.rs 所在目录解析；rustfmt 对 #[path] 父模块会误判，跳过该树。
+#[rustfmt::skip]
 #[path = "../windows_overrides/agent_runtime/windows_sandbox.rs"]
 mod windows_sandbox;
 
