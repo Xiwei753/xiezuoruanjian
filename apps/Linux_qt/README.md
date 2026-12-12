@@ -33,7 +33,7 @@ Qt 版本门槛与构建选项以 [build.rs](build.rs) 为准；发行版依赖�
 
 ## 依赖和构建边界
 
-- Qt 版本由本机开发包决定。[build.rs](build.rs) 探测 Core、Gui、Qml、Quick、QuickControls2，最低 6.10，以 C++17 编译 `cpp!` 与 KF6 配色桥，使用 `lrelease` 生成翻译。QML 引入的 Kirigami、Kirigami Addons、Qt Quick Controls 样式等运行时模块也必须随系统或发行包提供。[Qt 6.10](https://doc.qt.io/qt-6.10/) · [Kirigami API](https://api.kde.org/kirigami-index.html)
+- Qt 版本由本机开发包决定。[build.rs](build.rs) 探测 Core、Gui、Qml、Quick、QuickControls2，最低 6.10，以 C++17 编译 `cpp!` 与 KF6 配色桥，使用 `lrelease` 生成翻译；探测、翻译、KF6、着色器校验与构建身份注入按职责分在 [build_support/](build_support/)，构建流程与 rerun 清单仍留在 [build.rs](build.rs)。QML 引入的 Kirigami、Kirigami Addons、Qt Quick Controls 样式等运行时模块也必须随系统或发行包提供。[Qt 6.10](https://doc.qt.io/qt-6.10/) · [Kirigami API](https://api.kde.org/kirigami-index.html)
 - [Cargo.toml](Cargo.toml) 选择 `writer_core/git-https`、`github-api` 和 Linux 适配层，`ai` 单独映射 Core 同名 feature。[Cargo.lock](../../Cargo.lock) 锁定 cxx 1.0.205、cxx-qt/cxx-qt-lib/cxx-qt-build 0.10.0、qmetaobject 0.2.10、cpp 0.5.11。CXX-Qt 为领域 QObject/模型生成元对象代码；qmetaobject 仍负责 QML 引擎、QRC 和手写 Quick Item。[CXX-Qt 0.10.0 API](https://docs.rs/cxx-qt/0.10.0/cxx_qt/) · [CXX-Qt 示例与构建说明](https://kdab.github.io/cxx-qt/book/)
 - 两端的构建脚本读取同一份 [CXX-Qt 源码清单](cxxqt_bridge_files.txt)。新增桥登记一次；新增 QML 资源须进入 Linux 的 QRC 和 Windows 的资源装配。着色器源和入包的 `.qsb` 在 [native/shaders](src/native/shaders/)。
 

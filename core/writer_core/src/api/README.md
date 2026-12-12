@@ -1,6 +1,6 @@
 # 公共业务 API
 
-[WriterCoreApi](service/mod.rs) 用显式数据根、作品根、平台服务构造，长期持有 `RwLock<WriterCore>`、工作区 Git 布局及进程内凭据覆盖。新工作区从 [bootstrap.rs](bootstrap.rs) 完成 Git 初始化与事务恢复。公开服务按域组织于 [service](service/)，章节、设置、同步、诊断各有相邻的 API 文件。
+[WriterCoreApi](service/mod.rs) 用显式数据根、作品根、平台服务构造，长期持有 `RwLock<WriterCore>`、工作区 Git 布局及进程内凭据覆盖。新工作区从 [bootstrap.rs](bootstrap.rs) 完成 Git 初始化与事务恢复；恢复本身按职责拆在 [starmap_object_delete.rs](bootstrap/starmap_object_delete.rs)（星图对象删除）、[workspace_change_phase.rs](bootstrap/workspace_change_phase.rs)（统一变更事务的阶段推进）和 [local_delete.rs](bootstrap/local_delete.rs)（本地删除落地与目标迁移）。公开服务按域组织于 [service](service/)，章节、设置、同步、诊断各有相邻的 API 文件；[writing_stats_ops.rs](service/writing_stats_ops.rs) 只保留子模块声明与回归测试，编辑事实与证明、统计查询、贡献与星图统计分别在 [editor_facts](service/writing_stats_ops/editor_facts.rs)、[stats_query](service/writing_stats_ops/stats_query.rs)、[contribution_starmap](service/writing_stats_ops/contribution_starmap.rs)。
 
 [types](types/mod.rs) 定义跨端 DTO，领域结构体在公共边界转换，`ApiResult<T>` 使用 [WriterError](error.rs) 向客户端提供错误码、消息键与上下文。需要 JSON 响应的绑定使用 [envelope.rs](envelope.rs)。鸿蒙端消费的线路类型在 [wire_schema.rs](wire_schema.rs) 登记，由 `wire-schema` feature 导出 Schema，供 [bridge_codegen](../../../../tools/bridge_codegen/README.md) 生成 ArkTS DTO/decoder。例如平台冻结正文和证明批次 → [chapter_proof_save.rs](chapter_proof_save.rs) → [章节提交](../chapter/README.md) → 版本回执；跨卷移动的 `MoveChapterOutcome` 分开表达目录已移动与历史待补记。 搜索投影先清理源卷的标题、正文及备注，再按目标卷重建；读取目标章节的锁在写索引前释放。
 

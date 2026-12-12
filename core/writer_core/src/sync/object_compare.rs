@@ -106,19 +106,17 @@ pub(crate) fn compare_object(
 
     // 本地没有该对象（文件丢失/尚未下载）而远端有内容：采用远端是恢复，
     // 不是删除本地事实。
-    if matches!(local, ObjectSide::Absent) {
-        if matches!(remote, ObjectSide::Present(_)) {
+    if matches!(local, ObjectSide::Absent)
+        && matches!(remote, ObjectSide::Present(_)) {
             return ObjectVerdict::ApplyRemoteUpsert;
         }
-    }
 
     // 从未同步过的本地新对象：完整远端树里的"不存在"不是对它的删除，
     // 远端没有可覆盖的版本，直接上传。
-    if matches!(base, ObjectSide::Absent) {
-        if matches!(local, ObjectSide::Present(_)) && matches!(remote, ObjectSide::Deleted) {
+    if matches!(base, ObjectSide::Absent)
+        && matches!(local, ObjectSide::Present(_)) && matches!(remote, ObjectSide::Deleted) {
             return ObjectVerdict::PublishUpsert;
         }
-    }
 
     let local_changed = local != base;
     let remote_changed = remote != base;

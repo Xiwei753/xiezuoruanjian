@@ -126,11 +126,7 @@ impl<'a> RoundProvider<'a> {
     fn current_version(&self, path: &str) -> Result<Option<RemoteVersion>, ProviderError> {
         let buffered = {
             let state = self.lock_state()?;
-            if let Some(entry) = state.entries.get(path) {
-                Some(Self::buffered_version_for(entry))
-            } else {
-                None
-            }
+            state.entries.get(path).map(Self::buffered_version_for)
         };
         if let Some(version) = buffered {
             return Ok(version);

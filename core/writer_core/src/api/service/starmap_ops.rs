@@ -4051,7 +4051,7 @@ impl WriterCoreApi {
             match flushed {
                 Ok(paths) => changed_paths.extend(paths),
                 Err(error) => {
-                    let _ = self.core_write().remove_starmap_store(starmap_id);
+                    self.core_write().remove_starmap_store(starmap_id);
                     return Err(WriterError::from(error));
                 }
             }
@@ -4109,7 +4109,7 @@ impl WriterCoreApi {
             transaction.prepare_paths(&paths)?;
         }
         if let Err(error) = self.flush_starmap_store(starmap_id) {
-            let _ = self.core_write().remove_starmap_store(starmap_id);
+            self.core_write().remove_starmap_store(starmap_id);
             return Err(error);
         }
         transaction.commit()?;

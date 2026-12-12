@@ -1303,7 +1303,7 @@ impl StatsStore {
     ) -> WritingInputEvent {
         let now = chrono::Utc::now().timestamp_millis();
         let platform = template
-            .map(|event| event.platform.clone())
+            .map(|event| event.platform)
             .unwrap_or(writer_platform_api::PlatformKind::Desktop);
         let device_class = template.map_or("desktop", |event| event.device_class.as_str());
         let mut event = WritingInputEvent::with_identity(

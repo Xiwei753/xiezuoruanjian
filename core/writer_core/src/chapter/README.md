@@ -4,7 +4,7 @@
 
 [commit.rs](commit.rs) 定义 `ChapterKey`、`ChapterVersion`、`ChapterCommitRequest` 与回执。版本同时含对象 generation、revision 和正文摘要，用于区分删除后重建、同章新提交和正文差异。[save.rs](save.rs) 将编辑器保存路由到 `commit_chapter`，在工作区写锁内核对期望版本、空覆盖许可和 no-op。版本冲突保留双方处理所需材料，由服务层向平台返回；合法清空走显式入口。
 
-实际写入顺序从 [journal](commit/journal.rs) 到 [publish](commit/publish.rs)。journal 保存 before/after 事实及待发布的附件、证明和 ack；重启时按摘要与进度重放，避免旧暂存覆盖更新的正文。[changes.rs](changes.rs) 将已改变的路径交给工作区历史。扩展写入口时应复用这个协议，同时考虑 no-op、失败重试与调用侧的草稿确认。[存储与恢复](../storage/README.md) · [写作证明](../writing_stats/README.md)
+实际写入顺序从 [journal](commit/journal.rs) 到 [publish](commit/publish.rs)。journal 保存 before/after 事实及待发布的附件、证明和 ack；重启时按摘要与进度重放，避免旧暂存覆盖更新的正文。journal 门面保留 durable 清单、阶段发布与恢复入口，提交主流程在 [commit_flow.rs](commit/journal/commit_flow.rs) 里裁决并落盘，投影确认在 [ack.rs](commit/journal/ack.rs)。[changes.rs](changes.rs) 将已改变的路径交给工作区历史，跨卷移动的完整计划、journal 事务与来源目录清理在 [move_ops.rs](changes/move_ops.rs)。扩展写入口时应复用这个协议，同时考虑 no-op、失败重试与调用侧的草稿确认。[存储与恢复](../storage/README.md) · [写作证明](../writing_stats/README.md)
 
 跨卷移动提交失败时，原地恢复只重放移动 journal 记录的事务 ID；目标文件未持久化时不删除源文件或另开事务重放，作品内其他待恢复事务由各自入口处理。
 

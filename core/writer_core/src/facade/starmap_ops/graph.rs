@@ -31,8 +31,8 @@ fn first_free_embed_position(
     for row in 0..100 {
         for column in 0..4 {
             let candidate = crate::starmap::types::StarMapPoint {
-                x: column as f64 * COLUMN_STEP,
-                y: row as f64 * ROW_STEP,
+                x: f64::from(column) * COLUMN_STEP,
+                y: f64::from(row) * ROW_STEP,
             };
             let mut occupied_positions = graph
                 .embeds

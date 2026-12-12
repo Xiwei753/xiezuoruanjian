@@ -7,6 +7,9 @@ use super::*;
 /// 回执、没有材料的旧目录。这里以 durable manifest（before/after 身份、正文与
 /// 附加文件摘要）加真实字节摘要判定；身份不符、半套材料或旧回执一律按
 /// “未完成”处理，由 [`preserve_superseded_conflict`] 覆盖重建。
+mod legacy_migration;
+use legacy_migration::migrate_legacy_transactions;
+
 fn archived_conflict_complete(
     conflict_dir: &Path,
     manifest: &ChapterCommitManifest,
@@ -376,7 +379,7 @@ pub(super) fn project_manifest_sync_mutations(
             updated_at_ms: plan.updated_at_ms,
             deleted_at_ms: plan.deleted_at_ms,
             device_id: plan.device_id.clone(),
-            object_revision: plan.object_revision.clone(),
+            object_revision: plan.object_revision,
             seq: 0,
         });
     }
@@ -587,77 +590,6 @@ pub(super) fn chapter_transaction_manifests(
     Ok(manifests)
 }
 
-/// 启动恢复时把旧的扁平事务目录一次性迁入每章目录；旧布局只在这里出现。
-fn migrate_legacy_transactions(project_root: &Path) -> Result<()> {
-    let root = journal_root(project_root);
-    let entries = match fs::read_dir(&root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => {
-            return Err(Error::Other(format!(
-                "failed to read chapter commit journal root {}: {error}",
-                root.display()
-            )))
-        }
-    };
-    for entry in entries {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let dir = entry.path();
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name == CHAPTERS_DIR || name == CONFLICT_DIR {
-            continue;
-        }
-        let manifest_path = dir.join("manifest.json");
-        let raw = match fs::read_to_string(&manifest_path) {
-            Ok(raw) => raw,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                fs::remove_dir_all(&dir)?;
-                continue;
-            }
-            Err(error) => {
-                return Err(Error::Other(format!(
-                    "failed to read chapter commit manifest {}: {error}",
-                    manifest_path.display()
-                )))
-            }
-        };
-        let manifest: ChapterCommitManifest = serde_json::from_str(&raw).map_err(|error| {
-            Error::Other(format!(
-                "legacy chapter commit manifest {} is corrupt: {error}",
-                manifest_path.display()
-            ))
-        })?;
-        let target = chapter_transaction_dir(project_root, &manifest.key, &manifest.transaction_id);
-        if target.exists() {
-            return Err(Error::Other(format!(
-                "legacy chapter commit {} conflicts with existing transaction {}",
-                dir.display(),
-                target.display()
-            )));
-        }
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::rename(&dir, &target).map_err(|error| {
-            Error::Other(format!(
-                "failed to migrate legacy chapter commit {} -> {}: {error}",
-                dir.display(),
-                target.display()
-            ))
-        })?;
-    }
-    let legacy_locator = root.join("chapter-pending");
-    if legacy_locator.exists() {
-        fs::remove_dir_all(&legacy_locator)?;
-    }
-    Ok(())
-}
-
-/// 读取/提交当前章时只读该章事务目录，找到未发布的正文决议。
 fn recover_chapter_transactions(
     project_root: &Path,
     key: &ChapterKey,

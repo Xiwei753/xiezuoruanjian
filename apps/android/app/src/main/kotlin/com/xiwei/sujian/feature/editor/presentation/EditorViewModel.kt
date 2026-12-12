@@ -50,6 +50,13 @@ package com.xiwei.sujian.feature.editor.presentation
 // ! 正文更新事实携带 [com.xiwei.sujian.feature.editor.session.DocumentVersion]
 // ! （Repository contentHash + 同步 manifest 锚点），不再使用进程内 contentVersion
 // ! 计数器；新旧判断由会话层 reducer 按版本锚点 + localDirty 完成。
+// !
+// ! ## 文件拆分
+// !
+// ! 依赖注入、校对交互与校对资源分别在同 package 的
+// ! EditorViewModelInjections.kt / EditorViewModelCorrection.kt /
+// ! EditorViewModelCorrectionResources.kt；保存与章节事务见 EditorSaveOps.kt /
+// ! EditorChapterOps.kt，副作用见 EditorContentOps.kt / EditorSettingsOps.kt。
 
 import android.app.Application
 import android.net.Uri
@@ -64,7 +71,6 @@ import com.xiwei.sujian.app.di.SujianAppDependencies
 import com.xiwei.sujian.app.state.ActiveDocumentGate
 import com.xiwei.sujian.core.interop.app.AppServiceBridge
 import com.xiwei.sujian.feature.editor.data.CorrectionResourceRepository
-import com.xiwei.sujian.feature.editor.data.ImportedCorrectionModel
 import com.xiwei.sujian.feature.editor.input.CommitResult
 import com.xiwei.sujian.feature.editor.input.CommittedTextEdit
 import com.xiwei.sujian.feature.editor.input.EditorTextFieldStateBridge
@@ -73,9 +79,7 @@ import com.xiwei.sujian.feature.editor.interop.TextEditSessionBridge
 import com.xiwei.sujian.feature.editor.session.CoreEditFactEvent
 import com.xiwei.sujian.feature.editor.session.DocumentSaveReceiptTracker
 import com.xiwei.sujian.feature.editor.session.EditorAppliedEvent
-import com.xiwei.sujian.feature.editor.session.EditorCorrectionAcceptResult
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionCoordinator
-import com.xiwei.sujian.feature.editor.session.EditorCorrectionIdentity
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionIgnoreScope
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionState
 import com.xiwei.sujian.feature.editor.session.EditorCorrectionSuggestion
@@ -94,7 +98,6 @@ import com.xiwei.sujian.feature.stats.data.WritingStatsRepository
 import com.xiwei.sujian.feature.sync.data.SyncRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,8 +107,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withContext
-import java.io.File
 
 @Suppress("TooManyFunctions")
 class EditorViewModel(
@@ -960,298 +961,4 @@ private fun EditorViewModel.commitEditToCore(
             edit.selection
         }
     return CommitResult.Rejected(fallbackText, fallbackSelection)
-}
-
-private fun EditorViewModel.currentCorrectionIdentity(): EditorCorrectionIdentity? {
-    if (inputFrozen || isLoadingChapter) return null
-    val session = currentSession ?: return null
-    return EditorCorrectionIdentity(
-        projectId = session.projectId,
-        volumeId = session.volumeId,
-        chapterId = session.chapterId,
-        targetId = chapterTargetId(session.projectId, session.volumeId, session.chapterId),
-    )
-}
-
-private fun EditorViewModel.requestCorrectionChapterScan(targetId: String) {
-    if (inputFrozen || isLoadingChapter) return
-    val identity = this.currentCorrectionIdentity() ?: return
-    if (identity.targetId != targetId) return
-    val correction = correctionCoordinator ?: return
-    val viewModel = this
-    this.viewModelScope.launch {
-        try {
-            correction.checkChapter(identity)
-        } finally {
-            withContext(NonCancellable + Dispatchers.IO) {
-                viewModel.removeReleasedCorrectionModelCopies()
-            }
-        }
-    }
-}
-
-private fun EditorViewModel.importCorrectionModelFromUri(uri: Uri) {
-    if (_correctionResourceState.value.preparing) return
-    val viewModel = this
-    this.viewModelScope.launch {
-        _correctionResourceState.value = _correctionResourceState.value.copy(preparing = true, feedback = null)
-        var importedModel: ImportedCorrectionModel? = null
-        try {
-            val model = withContext(Dispatchers.IO) { correctionResourceRepository.stageModel(uri) }
-            importedModel = model
-            val result =
-                withContext(Dispatchers.IO) {
-                    _appServiceBridge?.setCorrectionModelPath(model.file.absolutePath)
-                }
-            when (result) {
-                is com.xiwei.sujian.core.interop.common.BridgeResult.Success -> {
-                    withContext(Dispatchers.IO) { correctionResourceRepository.setActiveModel(model) }
-                    withContext(Dispatchers.IO) { viewModel.removeReleasedCorrectionModelCopies() }
-                    // Issue #1064: model identity changed — only mark the
-                    // chapter dirty; the next periodic/manual check revalidates.
-                    correctionCoordinator?.markScanPending()
-                    viewModel.loadCorrectionResourceState(
-                        CorrectionResourceFeedback(
-                            CorrectionResourceFeedbackLevel.Success,
-                            viewModel.getApplication<Application>().getString(
-                                R.string.editor_correction_resource_model_configured_feedback,
-                            ),
-                        ),
-                    )
-                }
-                is com.xiwei.sujian.core.interop.common.BridgeResult.Error,
-                com.xiwei.sujian.core.interop.common.BridgeResult.NotLoaded,
-                null,
-                -> {
-                    withContext(Dispatchers.IO) { correctionResourceRepository.discardModel(model) }
-                    viewModel.loadCorrectionResourceState(
-                        CorrectionResourceFeedback(
-                            CorrectionResourceFeedbackLevel.Error,
-                            viewModel.getApplication<Application>().getString(
-                                R.string.editor_correction_resource_model_failed,
-                            ),
-                        ),
-                    )
-                }
-            }
-        } catch (_: Exception) {
-            importedModel?.let { model ->
-                withContext(Dispatchers.IO) { correctionResourceRepository.discardModel(model) }
-            }
-            viewModel.loadCorrectionResourceState(
-                CorrectionResourceFeedback(
-                    CorrectionResourceFeedbackLevel.Error,
-                    viewModel.getApplication<Application>().getString(R.string.editor_correction_resource_model_failed),
-                ),
-            )
-        }
-    }
-}
-
-/** Removes superseded model copies only when Core confirms no active or leased reference. */
-private fun EditorViewModel.removeReleasedCorrectionModelCopies() {
-    val bridge = _appServiceBridge ?: return
-    val activePath =
-        correctionResourceRepository.activeModelFile()
-            ?.let { runCatching { it.canonicalFile }.getOrNull() ?: it }
-    val previousModels =
-        correctionResourceRepository.installedModels()
-            .filter { file -> activePath == null || runCatching { file.canonicalFile }.getOrNull() != activePath }
-    previousModels.forEach { file ->
-        val statusResult =
-            runCatching { bridge.getCorrectionModelPathStatus(file.absolutePath) }.getOrNull()
-        if (statusResult is com.xiwei.sujian.core.interop.common.BridgeResult.Success) {
-            runCatching {
-                correctionResourceRepository.deleteModelIfCoreReleased(
-                    file = file,
-                    configured = statusResult.data.configured,
-                    inUse = statusResult.data.inUse,
-                    deletionEligible = statusResult.data.deletionEligible,
-                )
-            }
-        }
-    }
-}
-
-private fun EditorViewModel.importCorrectionDictionariesFromUris(uris: List<Uri>) {
-    if (_correctionResourceState.value.preparing || uris.isEmpty()) return
-    val viewModel = this
-    this.viewModelScope.launch {
-        _correctionResourceState.value = _correctionResourceState.value.copy(preparing = true, feedback = null)
-        try {
-            val result = withContext(Dispatchers.IO) { correctionResourceRepository.importDictionaries(uris) }
-            val feedback =
-                when {
-                    result.importedFiles.isEmpty() ->
-                        CorrectionResourceFeedback(
-                            CorrectionResourceFeedbackLevel.Warning,
-                            viewModel.getApplication<Application>().getString(
-                                R.string.editor_correction_resource_dictionary_unsupported,
-                            ),
-                        )
-                    result.unsupportedFiles.isNotEmpty() ->
-                        CorrectionResourceFeedback(
-                            CorrectionResourceFeedbackLevel.Warning,
-                            viewModel.getApplication<Application>().getString(
-                                R.string.editor_correction_resource_dictionary_partial,
-                                result.importedFiles.distinct().size,
-                                result.unsupportedFiles.size,
-                            ),
-                        )
-                    else ->
-                        CorrectionResourceFeedback(
-                            CorrectionResourceFeedbackLevel.Success,
-                            viewModel.getApplication<Application>().getString(
-                                R.string.editor_correction_resource_dictionary_imported,
-                            ),
-                        )
-                }
-            if (result.importedFiles.isNotEmpty()) {
-                // Issue #1064: dictionary resources changed the scanner
-                // fingerprint — mark dirty and wait for the periodic round.
-                correctionCoordinator?.markScanPending()
-            }
-            viewModel.loadCorrectionResourceState(feedback)
-        } catch (_: Exception) {
-            viewModel.loadCorrectionResourceState(
-                CorrectionResourceFeedback(
-                    CorrectionResourceFeedbackLevel.Error,
-                    viewModel.getApplication<Application>().getString(
-                        R.string.editor_correction_resource_dictionary_failed,
-                    ),
-                ),
-            )
-        }
-    }
-}
-
-/**
- * #985：启动时准备内置 MacBERT4CSC ONNX 资源包 — 随 APK 打包的模型在首次
- * 使用时复制到应用私有目录（只复制一次），再交给 Core 作为离线纠错模型。
- *
- * 用户自行导入且完整的模型目录始终优先；旧版 `.klm` 配置视为待迁移，
- * 自动切换到内置 ONNX 资源。任何一步失败都静默跳过，Core 继续使用固定
- * 规则纠错，不阻断编辑。
- */
-private suspend fun EditorViewModel.ensureBundledCorrectionModel() {
-    val active = correctionResourceRepository.activeModelFile()
-    if (active.isCompleteCorrectionModelDirectory()) return
-    val model =
-        try {
-            withContext(Dispatchers.IO) { correctionResourceRepository.ensureBundledModel() }
-        } catch (_: Exception) {
-            return
-        }
-    val result =
-        withContext(Dispatchers.IO) {
-            runCatching { _appServiceBridge?.setCorrectionModelPath(model.absolutePath) }.getOrNull()
-        }
-    if (result !is com.xiwei.sujian.core.interop.common.BridgeResult.Success) {
-        // 内置模型交给 Core 失败时不写任何应用状态：Core 继续用规则纠错。
-        return
-    }
-    withContext(Dispatchers.IO) {
-        correctionResourceRepository.setActiveModel(
-            ImportedCorrectionModel(
-                file = model,
-                displayName = getApplication<Application>().getString(R.string.editor_correction_model_builtin),
-                contentHash = "",
-                createdByImport = false,
-            ),
-        )
-    }
-}
-
-private fun File?.isCompleteCorrectionModelDirectory(): Boolean {
-    val directory = this ?: return false
-    val requiredFiles =
-        listOf(
-            CorrectionResourceRepository.MODEL_FILE_NAME,
-            CorrectionResourceRepository.VOCAB_FILE_NAME,
-            CorrectionResourceRepository.TOKENIZER_FILE_NAME,
-        )
-    return requiredFiles.all { fileName -> File(directory, fileName).isFile }
-}
-
-private suspend fun EditorViewModel.loadCorrectionResourceState(feedback: CorrectionResourceFeedback? = null) {
-    val files = withContext(Dispatchers.IO) { correctionResourceRepository.currentFiles() }
-    val coreStatus =
-        withContext(Dispatchers.IO) {
-            when (val result = _appServiceBridge?.getCorrectionResourceStatus()) {
-                is com.xiwei.sujian.core.interop.common.BridgeResult.Success -> result.data
-                else -> null
-            }
-        }
-    _correctionResourceState.value =
-        EditorCorrectionResourceState(
-            activeModelDisplayName = files.activeModelDisplayName,
-            modelConfigured = coreStatus?.modelConfigured ?: files.activeModelDisplayName != null,
-            modelFileAvailable = coreStatus?.modelFileAvailable ?: files.activeModelDisplayName != null,
-            bundledLexiconAvailable = coreStatus?.bundledLexiconAvailable ?: false,
-            dictionaryFiles = coreStatus?.installedDictionaryFiles ?: files.dictionaryFiles,
-            feedback = feedback,
-        )
-}
-
-private fun EditorViewModel.performAcceptCorrectionSuggestion(
-    targetId: String,
-    suggestion: EditorCorrectionSuggestion,
-) {
-    if (inputFrozen || isLoadingChapter) return
-    val identity = this.currentCorrectionIdentity() ?: return
-    if (identity.targetId != targetId) return
-    val correction = correctionCoordinator ?: return
-    val viewModel = this
-    this.viewModelScope.launch {
-        when (val result = correction.accept(identity, suggestion)) {
-            is EditorCorrectionAcceptResult.Applied -> {
-                viewModel.applyAuthoritativeToBridge(
-                    targetId,
-                    result.after.text,
-                    result.after.selectionAnchorUtf8,
-                    result.after.selectionHeadUtf8,
-                )
-                val edit = result.edit
-                viewModel.onEditorApplied(
-                    EditorAppliedEvent(
-                        revision = edit.newRevision,
-                        transactionId = edit.transactionId,
-                        operationKind = edit.operationKind.toEditorOperationKind(),
-                        source = EditorEditSource.PROGRAMMATIC,
-                        cause = edit.cause,
-                        contentChanged = edit.displayPatches.isNotEmpty(),
-                        contentDelta = edit.contentDelta.toSessionDelta(),
-                        selectionAnchorUtf8 = edit.newSelectionAnchor,
-                        selectionHeadUtf8 = edit.newSelectionHead,
-                        oldSelectionAnchorUtf8 = edit.oldSelectionAnchor,
-                        oldSelectionHeadUtf8 = edit.oldSelectionHead,
-                        changes = edit.changes,
-                        beforeTextSha256 = edit.beforeTextSha256,
-                        afterTextSha256 = edit.afterTextSha256,
-                    ),
-                )
-                _editFactEvents.send(
-                    CoreEditFactEvent(
-                        targetId = targetId,
-                        transactionId = edit.transactionId,
-                        baseRevision = edit.baseRevision,
-                        newRevision = edit.newRevision,
-                        oldText = result.before.text,
-                        newText = result.after.text,
-                        cause = edit.cause,
-                        operationKind = result.edit.operationKind,
-                        offsetMap = edit.offsetMap,
-                        oldSelectionHeadUtf8 = edit.oldSelectionHead,
-                        newSelectionHeadUtf8 = edit.newSelectionHead,
-                    ),
-                )
-                _correctionHintEvents.tryEmit(
-                    getApplication<Application>().getString(R.string.editor_correction_applied),
-                )
-            }
-            EditorCorrectionAcceptResult.Stale,
-            EditorCorrectionAcceptResult.Rejected,
-            -> Unit
-        }
-    }
 }

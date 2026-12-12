@@ -4,7 +4,7 @@
 
 - [edit_flow.rs](edit_flow.rs) 的 `apply_edit_with_visuals` 统一处理编辑和视觉结果。[pipeline.rs](pipeline.rs) 将命令交给 `EditorKernel::apply`，`CommittedTextMirror::apply_edit_result` 校验 base revision 并按结果更新 Qt 的纯文本镜像和 UTF-8 选区。编辑事实携带新旧 revision、变更 DTO 和选区，经 `editor_change_applied` 送给后端。光标移动与预编辑重绘本身不会产生正文变更事实。
 - [layout_ops.rs](layout_ops.rs)、[layout_snapshot.rs](layout_snapshot.rs) 给命中、光标矩形和渲染准备布局。[cursor_controller.rs](cursor_controller.rs)、[ime_visual.rs](ime_visual.rs) 使用显示几何。编辑动画有独立视觉结果；动画跳过时 Core 已确认的文本仍然有效。
-- [qquickitem_impl.rs](qquickitem_impl.rs) 在 `component_complete` 安装输入及窗口连接，在 `update_paint_node` 消费当前渲染计划。[scene_graph_renderer.rs](scene_graph_renderer.rs) 组织正文、光标、选区、预编辑及动画图层。[qt_text_node.rs](qt_text_node.rs) 通过 `QQuickWindow::createTextNode`、`QSGTextNode::addTextLayout` 绘制已排版段落，复用段转换节点、内容 revision、槽位和 epoch；滚动可只改变变换。动画接管区域有单独的裁剪与视觉资源。[Qt 6.10 QQuickWindow](https://doc.qt.io/qt-6.10/qquickwindow.html)
+- [qquickitem_impl.rs](qquickitem_impl.rs) 在 `component_complete` 安装输入及窗口连接，在 `update_paint_node` 消费当前渲染计划。[scene_graph_renderer.rs](scene_graph_renderer.rs) 组织正文、光标、选区、预编辑及动画图层；各层节点更新在 [editor/scene_graph/](../editor/scene_graph/)。[qt_text_node.rs](qt_text_node.rs) 通过 `QQuickWindow::createTextNode`、`QSGTextNode::addTextLayout` 绘制已排版段落，复用段转换节点、内容 revision、槽位和 epoch；滚动可只改变变换。C++ 场景图节点与增量更新在 [qt_text_node/cpp_layer.rs](qt_text_node/cpp_layer.rs)，父文件保留 Rust 入口。动画接管区域有单独的裁剪与视觉资源。[Qt 6.10 QQuickWindow](https://doc.qt.io/qt-6.10/qquickwindow.html)
 - QSG 节点只在场景图同步/渲染回调操作。窗口关联的帧连接随窗口切换解绑；[FrameSubmissionMailbox](frame_submission.rs) 把提交帧的标识交回对象线程，场景图失效时清除相关索引。扩展视觉时区分已提交的 Core revision、段布局代次和已提交给窗口的帧。[Qt 6.10 QQuickItem](https://doc.qt.io/qt-6.10/qquickitem.html)
 
 ### 动态手写字体

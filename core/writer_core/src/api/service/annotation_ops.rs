@@ -181,7 +181,7 @@ impl WriterCoreApi {
             ObjectScope::Project {
                 project_id: target_project,
             } => {
-                if &target_project != project_id {
+                if target_project != project_id {
                     return Err(invalid_annotation(
                         "project tag can only be bound to objects of its own project",
                     ));

@@ -370,7 +370,7 @@ impl super::super::WriterCore {
             .collect::<HashMap<_, _>>();
             let graph = source_graphs
                 .get(starmap_id)
-                .expect("graph collected with starmap");
+                .ok_or_else(|| crate::Error::Other("graph collected with starmap".into()))?;
             for node in &graph.nodes {
                 let asset_id = bindings
                     .get(&node.id)
@@ -488,10 +488,10 @@ impl super::super::WriterCore {
         for starmap_id in &order {
             let source = source_metas
                 .get(starmap_id)
-                .expect("source meta collected with graph");
+                .ok_or_else(|| crate::Error::Other("source meta collected with graph".into()))?;
             let new_starmap_id = starmap_map
                 .get(starmap_id)
-                .expect("copy map covers collected starmaps")
+                .ok_or_else(|| crate::Error::Other("copy map covers collected starmaps".into()))?
                 .clone();
             let is_copy_root =
                 starmap_id == source_starmap_id || source_root_ids.contains(starmap_id);
@@ -544,22 +544,22 @@ impl super::super::WriterCore {
         for starmap_id in &order {
             let new_starmap_id = starmap_map
                 .get(starmap_id)
-                .expect("copy map covers collected starmaps")
+                .ok_or_else(|| crate::Error::Other("copy map covers collected starmaps".into()))?
                 .clone();
             let graph = source_graphs
                 .get(starmap_id)
-                .expect("graph collected with starmap");
+                .ok_or_else(|| crate::Error::Other("graph collected with starmap".into()))?;
             let nodes = node_maps
                 .get(starmap_id)
-                .expect("node map built for each copied starmap");
+                .ok_or_else(|| crate::Error::Other("node map built for each copied starmap".into()))?;
             for node in &graph.nodes {
-                let node_id = nodes.get(&node.id).expect("node id assigned").clone();
+                let node_id = nodes.get(&node.id).ok_or_else(|| crate::Error::Other("node id assigned".into()))?.clone();
                 let source_asset_id = source_instance_assets
                     .get(&(starmap_id.clone(), node.id.clone()))
-                    .expect("source asset collected for every node instance");
+                    .ok_or_else(|| crate::Error::Other("source asset collected for every node instance".into()))?;
                 let new_asset_id = asset_map
                     .get(source_asset_id)
-                    .expect("new asset id assigned for every source asset");
+                    .ok_or_else(|| crate::Error::Other("new asset id assigned for every source asset".into()))?;
                 self.add_starmap_node_reference(
                     &new_starmap_id,
                     new_asset_id,
@@ -585,14 +585,14 @@ impl super::super::WriterCore {
         for starmap_id in &order {
             let new_starmap_id = starmap_map
                 .get(starmap_id)
-                .expect("copy map covers collected starmaps")
+                .ok_or_else(|| crate::Error::Other("copy map covers collected starmaps".into()))?
                 .clone();
             let graph = source_graphs
                 .get(starmap_id)
-                .expect("graph collected with starmap");
+                .ok_or_else(|| crate::Error::Other("graph collected with starmap".into()))?;
             let nodes = node_maps
                 .get(starmap_id)
-                .expect("node map built for each copied starmap");
+                .ok_or_else(|| crate::Error::Other("node map built for each copied starmap".into()))?;
             for node in &graph.nodes {
                 let Some(mut portal) = node.portal.clone() else {
                     continue;
@@ -628,7 +628,7 @@ impl super::super::WriterCore {
                 };
                 self.update_starmap_node(
                     &new_starmap_id,
-                    nodes.get(&node.id).expect("node id assigned"),
+                    nodes.get(&node.id).ok_or_else(|| crate::Error::Other("node id assigned".into()))?,
                     patch,
                 )?;
             }
@@ -638,19 +638,19 @@ impl super::super::WriterCore {
         for starmap_id in &order {
             let new_starmap_id = starmap_map
                 .get(starmap_id)
-                .expect("copy map covers collected starmaps")
+                .ok_or_else(|| crate::Error::Other("copy map covers collected starmaps".into()))?
                 .clone();
             let graph = source_graphs
                 .get(starmap_id)
-                .expect("graph collected with starmap");
+                .ok_or_else(|| crate::Error::Other("graph collected with starmap".into()))?;
             let embeds = embed_maps
                 .get(starmap_id)
-                .expect("embed map built for each copied starmap");
+                .ok_or_else(|| crate::Error::Other("embed map built for each copied starmap".into()))?;
             for embed in &graph.embeds {
                 let mut copied = embed.clone();
                 copied.instance_id = embeds
                     .get(&embed.instance_id)
-                    .expect("embed id assigned")
+                    .ok_or_else(|| crate::Error::Other("embed id assigned".into()))?
                     .clone();
                 if let Some(mapped) = starmap_map.get(&embed.target_starmap_id) {
                     copied.target_starmap_id = mapped.clone();
@@ -681,11 +681,11 @@ impl super::super::WriterCore {
         for starmap_id in &order {
             let new_starmap_id = starmap_map
                 .get(starmap_id)
-                .expect("copy map covers collected starmaps")
+                .ok_or_else(|| crate::Error::Other("copy map covers collected starmaps".into()))?
                 .clone();
             let graph = source_graphs
                 .get(starmap_id)
-                .expect("graph collected with starmap");
+                .ok_or_else(|| crate::Error::Other("graph collected with starmap".into()))?;
             for edge in &graph.edges {
                 let mut copied = edge.clone();
                 copied.id = format!("edge_{}", uuid::Uuid::new_v4());
@@ -720,11 +720,11 @@ impl super::super::WriterCore {
         for starmap_id in &order {
             let new_starmap_id = starmap_map
                 .get(starmap_id)
-                .expect("copy map covers collected starmaps")
+                .ok_or_else(|| crate::Error::Other("copy map covers collected starmaps".into()))?
                 .clone();
             let graph = source_graphs
                 .get(starmap_id)
-                .expect("graph collected with starmap");
+                .ok_or_else(|| crate::Error::Other("graph collected with starmap".into()))?;
             for link in &graph.links {
                 let mut copied = link.clone();
                 copied.link_id = format!("link_{}", uuid::Uuid::new_v4());
@@ -761,7 +761,7 @@ impl super::super::WriterCore {
 
         let new_root_id = starmap_map
             .get(source_starmap_id)
-            .expect("root starmap copied")
+            .ok_or_else(|| crate::Error::Other("root starmap copied".into()))?
             .clone();
         let meta = crate::starmap::get_starmap(&self.app_data_root, &new_root_id)?;
         result.starmap_map = starmap_map;

@@ -1901,11 +1901,10 @@ pub fn project_starmap_stats(
                     title: starmap_id.to_string(),
                     ..StarMapStatsRecordAgg::default()
                 });
-        if !event.project_id.is_empty() {
-            if record.project_id.is_none() || project_id.is_some() {
+        if !event.project_id.is_empty()
+            && (record.project_id.is_none() || project_id.is_some()) {
                 record.project_id = Some(event.project_id.clone());
             }
-        }
         if event.object_type == crate::writing_stats::ContributionObjectType::StarMap {
             if let Some(summary) = event
                 .after_summary
@@ -1964,11 +1963,10 @@ pub fn project_starmap_stats(
                     title: starmap_id.to_string(),
                     ..StarMapStatsRecordAgg::default()
                 });
-        if !segment.project_id.is_empty() {
-            if record.project_id.is_none() || project_id.is_some() {
+        if !segment.project_id.is_empty()
+            && (record.project_id.is_none() || project_id.is_some()) {
                 record.project_id = Some(segment.project_id.clone());
             }
-        }
     }
 
     // 当前仍存在的星图用真实 meta 覆盖标题/归属；已删除星图保留历史标题。

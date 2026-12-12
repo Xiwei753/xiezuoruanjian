@@ -363,7 +363,7 @@ pub fn verify_event_chain(events: &[WritingInputEvent], baseline_text: &str) -> 
                 ));
             }
         }
-        if &proof.prev_event_hash != &previous_event_hash {
+        if proof.prev_event_hash != previous_event_hash {
             result.valid = false;
             result
                 .errors
