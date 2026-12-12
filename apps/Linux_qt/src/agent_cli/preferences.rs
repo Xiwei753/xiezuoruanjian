@@ -13,20 +13,11 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct AgentCliPreferences {
     pub selected_agent_id: String,
     pub selected_launch_path: String,
     pub custom_executables: Vec<String>,
-}
-
-impl Default for AgentCliPreferences {
-    fn default() -> Self {
-        Self {
-            selected_agent_id: String::new(),
-            selected_launch_path: String::new(),
-            custom_executables: Vec::new(),
-        }
-    }
 }
 
 pub fn config_path() -> PathBuf {

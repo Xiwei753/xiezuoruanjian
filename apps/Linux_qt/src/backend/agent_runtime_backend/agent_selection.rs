@@ -10,7 +10,7 @@ use super::*;
 
 impl AgentRuntimeBackendRust {
     pub(super) fn current_agent_id(&self) -> String {
-        self.agent_id.clone().into()
+        self.agent_id.clone()
     }
 
     pub(super) fn current_executor_identity(&self) -> String {

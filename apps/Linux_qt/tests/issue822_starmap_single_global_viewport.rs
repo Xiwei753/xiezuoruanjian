@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Qt 星图仍有效的源码级装配检查。
 //!
 //! 实际鼠标点击、拖线、缩放和编辑框中的滚轮归属见

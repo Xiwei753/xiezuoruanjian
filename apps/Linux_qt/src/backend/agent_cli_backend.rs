@@ -332,10 +332,7 @@ impl qobject::AgentCliBackend {
         let callback = move |result: ScanResult| {
             // QObject 已销毁时 queue() 返回错误，直接丢弃。
             // Issue #1072 评论 C9：QObject 已销毁时 queue() 返回 Err，记录后丢弃。
-            if qt_thread
-                .queue(move |mut obj| obj.apply_scan(result))
-                .is_err()
-            {
+            if qt_thread.queue(move |obj| obj.apply_scan(result)).is_err() {
                 log::debug!("agent cli scan result dropped: QObject already destroyed");
             }
         };

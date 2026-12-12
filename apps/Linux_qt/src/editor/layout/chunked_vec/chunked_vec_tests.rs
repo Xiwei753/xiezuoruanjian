@@ -1,4 +1,5 @@
 use super::*;
+use crate::editor::layout::types::ParagraphId;
 
 // ── ChunkedPrefixSum<f64> 测试 ──
 
@@ -800,7 +801,7 @@ fn pcv_repeated_head_insert_block_count_linear() {
     // 块数应约为 (n+1)/B，远小于 n。
     let block_count = v.chunks.len();
     // 允许 4 倍裕度：块数 ≤ 4*(n/B) + 4（首尾边界块 + 合并裕度）。
-    let expected = (n + 1 + b - 1) / b;
+    let expected = (n + 1).div_ceil(b);
     assert!(
         block_count <= expected * 4 + 4,
         "块数 {} 远超预期 {}，连续头部插入退化为大量单元素块",
@@ -881,7 +882,7 @@ fn pcv_splice_repeated_tail_insert_block_count() {
         assert_eq!(vec[i], i);
     }
     let block_count = v.chunks.len();
-    let expected = (n + b - 1) / b;
+    let expected = n.div_ceil(b);
     assert!(
         block_count <= expected * 4 + 4,
         "尾部插入块数 {} 远超预期 {}",
@@ -904,7 +905,7 @@ fn pcv_splice_repeated_middle_insert_block_count() {
     }
     assert_eq!(v.len(), n + 1);
     let block_count = v.chunks.len();
-    let expected = (n + 1 + b - 1) / b;
+    let expected = (n + 1).div_ceil(b);
     assert!(
         block_count <= expected * 4 + 4,
         "中间插入块数 {} 远超预期 {}",
@@ -931,7 +932,7 @@ fn pcv_splice_alternating_insert_delete_no_degradation() {
     }
     assert_eq!(v.len(), 200);
     let block_count = v.chunks.len();
-    let expected = (200 + b - 1) / b;
+    let expected = 200_usize.div_ceil(b);
     assert!(
         block_count <= expected * 4 + 4,
         "交替插入删除块数 {} 远超预期 {}",

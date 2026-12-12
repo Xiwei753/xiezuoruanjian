@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #819 中仍有效的 edit outcome 和左键手势守卫。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -5,7 +7,7 @@
 #[path = "common/source_guard.rs"]
 mod source_guard;
 
-use source_guard::{function_window, read_src};
+use source_guard::read_src;
 
 // =========================================================================
 // 编辑 outcome 与左键手势

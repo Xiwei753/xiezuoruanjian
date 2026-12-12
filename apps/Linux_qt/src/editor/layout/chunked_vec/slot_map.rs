@@ -440,7 +440,7 @@ impl ChunkedSlotMap {
         let mut lo = 0usize;
         let mut hi = n;
         while lo < hi {
-            let mid = (lo + hi + 1) / 2;
+            let mid = (lo + hi).div_ceil(2);
             if starts[mid] <= index {
                 lo = mid;
             } else {

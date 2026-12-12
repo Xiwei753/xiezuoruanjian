@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #814 评论 5946366104 — 父层背景 Handler 不得吞掉子星图内部命中（守卫更新为 #822 架构）。
 //!
 //! 评论 5946366104 复核发现父层背景 Handler 仍把 child content 当背景：四个背景

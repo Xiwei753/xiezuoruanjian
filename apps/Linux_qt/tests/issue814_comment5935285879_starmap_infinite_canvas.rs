@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #814 评论 5935285879 — 星图无限画布坐标模型重构守卫（主体功能 A）。
 //!
 //! WHITE_BOX 验证：读取 QML 源码，确定性断言无限画布重构的不变量，防止回退。

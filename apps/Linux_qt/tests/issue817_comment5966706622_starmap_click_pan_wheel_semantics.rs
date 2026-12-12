@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #817 评论 5966706622 → 5967085589 → 5967339186 逐轮复核收窄后的
 //! 星图输入归属守卫。
 //!
@@ -45,7 +47,7 @@
 #[path = "common/source_guard.rs"]
 mod source_guard;
 
-use source_guard::{count_occurrences, function_window, read_src, starmap_node_delegate_src};
+use source_guard::{function_window, read_src, starmap_node_delegate_src};
 
 const CANVAS: &str = "qml/StarMapCanvas.qml";
 const EMBED: &str = "qml/StarMapEmbed.qml";

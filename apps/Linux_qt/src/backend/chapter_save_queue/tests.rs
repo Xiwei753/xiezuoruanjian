@@ -207,7 +207,6 @@ mod restore_draft_tests {
     }
 
     #[test]
-    #[test]
     fn empty_baseline_is_a_real_baseline() {
         // Issue #1062 评论 7192111899 第 3 项：空章的基线是合法空串。
         assert_eq!(
@@ -570,7 +569,7 @@ mod restore_contract_tests {
     /// 正文必须收口，不能留下“无事实 + 旧正文”的僵尸草稿。
     #[test]
     fn committed_text_is_settled_and_draft_directory_removed() {
-        let (temp, api, project_id, volume_id, chapter_id) = workspace();
+        let (temp, _api, project_id, volume_id, chapter_id) = workspace();
         let projects_root = temp.path().join("projects");
         let root = projects_root.as_path();
         let text = "已提交正文";

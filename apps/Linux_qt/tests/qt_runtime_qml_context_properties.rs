@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #1072 — CXX-Qt 迁移后的后端注入 QML 时必须仍是 QObject。
 //!
 //! 编译通过只证明 Rust↔C++ 绑定一致；`QVariant::fromValue(QObject*)` 写错

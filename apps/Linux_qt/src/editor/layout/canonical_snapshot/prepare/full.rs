@@ -111,8 +111,9 @@ fn build_height_index_from_lines(lines: &[VisualLine]) -> ParagraphHeightIndex {
     let mut para_start_to_idx: HashMap<usize, usize> = HashMap::new();
     let mut para_starts: Vec<usize> = Vec::new();
     for vl in lines {
-        if !para_start_to_idx.contains_key(&vl.para_start) {
-            para_start_to_idx.insert(vl.para_start, para_starts.len());
+        if let std::collections::hash_map::Entry::Vacant(e) = para_start_to_idx.entry(vl.para_start)
+        {
+            e.insert(para_starts.len());
             para_starts.push(vl.para_start);
         }
     }
@@ -240,7 +241,7 @@ pub(super) fn prepare_document_visual_snapshot_impl(
     let mut visual_lines = Vec::new();
     let mut y: f64 = padding;
     let mut paragraph_start: usize = 0;
-    let mut paragraph_qchar_start: usize = 0;
+    let mut _paragraph_qchar_start: usize = 0;
     let mut line_id: usize = 0;
     let mut paragraph_idx: i32 = 0;
     // Issue #901 第十四轮问题1: 段内相对存储 — 追踪段顶 y 用于计算相对 y。
@@ -313,7 +314,7 @@ pub(super) fn prepare_document_visual_snapshot_impl(
             });
 
             paragraph_start += paragraph.byte_len();
-            paragraph_qchar_start += paragraph.qchar_len();
+            _paragraph_qchar_start += paragraph.qchar_len();
             paragraph_idx += 1;
             continue;
         }
@@ -406,7 +407,7 @@ pub(super) fn prepare_document_visual_snapshot_impl(
         }
 
         paragraph_start += paragraph.byte_len();
-        paragraph_qchar_start += paragraph.qchar_len();
+        _paragraph_qchar_start += paragraph.qchar_len();
 
         paragraphs.push(canonical);
     }
@@ -559,8 +560,9 @@ fn extract_paragraph_heights(visual_lines: &[VisualLine]) -> Vec<f64> {
     let mut para_start_to_idx: HashMap<usize, usize> = HashMap::new();
     let mut para_starts: Vec<usize> = Vec::new();
     for vl in visual_lines {
-        if !para_start_to_idx.contains_key(&vl.para_start) {
-            para_start_to_idx.insert(vl.para_start, para_starts.len());
+        if let std::collections::hash_map::Entry::Vacant(e) = para_start_to_idx.entry(vl.para_start)
+        {
+            e.insert(para_starts.len());
             para_starts.push(vl.para_start);
         }
     }
@@ -901,7 +903,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
     let affected = paragraph_store.compute_affected_paragraphs_via_index(
         affected_byte_start,
         affected_byte_end,
-        &*prev.paragraph_offset_index,
+        &prev.paragraph_offset_index,
     );
 
     // Issue #901 问题5: 段落身份用 paragraph_store 的 ParagraphId 匹配，
@@ -1188,7 +1190,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
         .take(vl_end_idx.saturating_sub(vl_start_idx))
         .map(|vl| vl.height)
         .sum();
-    let old_affected_byte_start: usize = visual_lines
+    let _old_affected_byte_start: usize = visual_lines
         .get(vl_start_idx)
         .map(|vl| vl.byte_start)
         .unwrap_or(0);
@@ -1238,7 +1240,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
         padding
     };
 
-    // 计算受影响段落的起始 paragraph_start 和 paragraph_qchar_start
+    // 计算受影响段落的起始 paragraph_start 和 _paragraph_qchar_start
     // Issue #901 第五轮阻塞2: 用新段范围 new_layout_start 计算起始偏移
     // Issue #901 第二十轮阻塞5: 用 prev 的 paragraph_offset_index 查询前缀和，
     // 替代遍历 new_paras 前缀段。前缀段（0..new_layout_start）内容不变（编辑点之前），
@@ -1250,7 +1252,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
     let mut paragraph_start: usize = prev
         .paragraph_offset_index
         .paragraph_byte_start(new_layout_start);
-    let mut paragraph_qchar_start: usize = prev
+    let mut _paragraph_qchar_start: usize = prev
         .paragraph_offset_index
         .paragraph_qchar_start(new_layout_start);
 
@@ -1353,7 +1355,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
 
             // Issue #1063: byte/qchar 推进都用正文 + 真实分隔符长度。
             paragraph_start += span.byte_len();
-            paragraph_qchar_start +=
+            _paragraph_qchar_start +=
                 writer_core::editor::text_coordinates::utf16_len(paragraph_text)
                     + separator_qchar_len;
             paragraph_idx += 1;
@@ -1387,7 +1389,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
             false,
         );
 
-        let line_start_for_store = line_id;
+        let _line_start_for_store = line_id;
         let mut para_height = 0.0f64;
         let line_count = canonical.lines.len();
 
@@ -1457,7 +1459,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
 
         // Issue #1063: byte/qchar 推进都用正文 + 真实分隔符长度。
         paragraph_start += span.byte_len();
-        paragraph_qchar_start +=
+        _paragraph_qchar_start +=
             writer_core::editor::text_coordinates::utf16_len(paragraph_text) + separator_qchar_len;
 
         new_paragraphs.push(canonical);
@@ -1485,7 +1487,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
     let splice_para_start = old_splice_start.min(prev_paragraphs.len());
     let splice_para_end = old_splice_end.min(prev_paragraphs.len());
     prev_paragraphs.splice(splice_para_start..splice_para_end, new_paragraphs);
-    let mut paragraphs = prev_paragraphs;
+    let paragraphs = prev_paragraphs;
 
     // Issue #901 第十四轮问题1: 移除后缀绝对坐标就地更新循环。
     // 段内相对存储后，后缀段的 y/byte/qchar/id/para_start 全部是段内相对坐标，
@@ -2154,7 +2156,7 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
     let mut visual_lines = Vec::new();
     let mut y: f64 = padding;
     let mut paragraph_start: usize = 0;
-    let mut paragraph_qchar_start: usize = 0;
+    let mut _paragraph_qchar_start: usize = 0;
     let mut line_id: usize = 0;
     let mut current_para_idx: usize = 0;
 
@@ -2209,7 +2211,7 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
                         };
                         let byte_offset =
                             paragraph_start as i64 - prev_para_byte_start_actual as i64;
-                        let qchar_offset = paragraph_qchar_start as i64
+                        let qchar_offset = _paragraph_qchar_start as i64
                             - first_prev.qchar_start as i64
                             + first_prev.para_qchar_start as i64;
                         for mut vl in prev_lines {
@@ -2294,8 +2296,8 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
                         id: line_id,
                         byte_start: paragraph_start,
                         byte_end: paragraph_start,
-                        qchar_start: paragraph_qchar_start,
-                        qchar_end: paragraph_qchar_start,
+                        qchar_start: _paragraph_qchar_start,
+                        qchar_end: _paragraph_qchar_start,
                         hard_break,
                         x: padding + indent,
                         y,
@@ -2352,8 +2354,8 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
                             id: line_id,
                             byte_start: canonical_line.document_byte_start,
                             byte_end: canonical_line.document_byte_end,
-                            qchar_start: canonical_line.qchar_start + paragraph_qchar_start,
-                            qchar_end: canonical_line.qchar_end + paragraph_qchar_start,
+                            qchar_start: canonical_line.qchar_start + _paragraph_qchar_start,
+                            qchar_end: canonical_line.qchar_end + _paragraph_qchar_start,
                             hard_break: hard_break && line_idx == canonical.lines.len() - 1,
                             x: padding + canonical_line.x_pos,
                             y,
@@ -2391,7 +2393,7 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
             }
 
             paragraph_start += paragraph.byte_len();
-            paragraph_qchar_start += paragraph.qchar_len();
+            _paragraph_qchar_start += paragraph.qchar_len();
             current_para_idx += 1;
             continue;
         }
@@ -2404,8 +2406,8 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
                 id: line_id,
                 byte_start: paragraph_start,
                 byte_end: paragraph_start,
-                qchar_start: paragraph_qchar_start,
-                qchar_end: paragraph_qchar_start,
+                qchar_start: _paragraph_qchar_start,
+                qchar_end: _paragraph_qchar_start,
                 hard_break,
                 x: padding + indent,
                 y,
@@ -2449,7 +2451,7 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
             });
 
             paragraph_start += paragraph.byte_len();
-            paragraph_qchar_start += paragraph.qchar_len();
+            _paragraph_qchar_start += paragraph.qchar_len();
             current_para_idx += 1;
             continue;
         }
@@ -2483,8 +2485,8 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
                 id: line_id,
                 byte_start: canonical_line.document_byte_start,
                 byte_end: canonical_line.document_byte_end,
-                qchar_start: canonical_line.qchar_start + paragraph_qchar_start,
-                qchar_end: canonical_line.qchar_end + paragraph_qchar_start,
+                qchar_start: canonical_line.qchar_start + _paragraph_qchar_start,
+                qchar_end: canonical_line.qchar_end + _paragraph_qchar_start,
                 hard_break: hard_break && line_idx == canonical.lines.len() - 1,
                 x: padding + canonical_line.x_pos,
                 y,
@@ -2520,7 +2522,7 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
         }
 
         paragraph_start += paragraph.byte_len();
-        paragraph_qchar_start += paragraph.qchar_len();
+        _paragraph_qchar_start += paragraph.qchar_len();
 
         paragraphs.push(canonical);
         current_para_idx += 1;

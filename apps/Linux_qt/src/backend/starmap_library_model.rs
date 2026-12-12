@@ -20,7 +20,7 @@ use crate::backend::AppRef;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::pin::Pin;
 
 #[cxx_qt::bridge]
@@ -351,7 +351,7 @@ impl StarmapLibraryModelRust {
 }
 
 impl qobject::StarmapLibraryModel {
-    fn row_count(self: &Self, parent: &QModelIndex) -> i32 {
+    fn row_count(&self, parent: &QModelIndex) -> i32 {
         // Qt 扁平模型契约：有效父索引下没有子行。
         if parent.is_valid() {
             return 0;
@@ -359,7 +359,7 @@ impl qobject::StarmapLibraryModel {
         self.rust().state.borrow().rows.len() as i32
     }
 
-    fn data(self: &Self, index: &QModelIndex, role: i32) -> QVariant {
+    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
         let rust = self.rust();
         let Some(row_index) = rust.row_for_index(index) else {
             return QVariant::default();
@@ -385,7 +385,7 @@ impl qobject::StarmapLibraryModel {
         }
     }
 
-    fn role_names(self: &Self) -> QHash<QHashPair_i32_QByteArray> {
+    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
         let mut names = QHash::<QHashPair_i32_QByteArray>::default();
         names.insert(ROLE_TITLE, cxx_qt_lib::QByteArray::from("title"));
         names.insert(ROLE_SUBTITLE, cxx_qt_lib::QByteArray::from("subtitle"));

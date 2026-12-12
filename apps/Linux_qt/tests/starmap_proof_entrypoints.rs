@@ -1,3 +1,6 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 集成测试夹具。
 #[test]
 fn both_star_map_shelves_pass_the_backend_to_creation_history() {
     let page = include_str!("../qml/StarMapPage.qml");

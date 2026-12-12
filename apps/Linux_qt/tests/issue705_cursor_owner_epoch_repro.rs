@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #705 评论 5717380886 复现测试 — 活动正文事务仍会无条件抢回光标所有权。
 //!
 //! 本测试为 WHITE_BOX 结构守卫复现:验证当前实现中,活动正文(Insert/Delete)
@@ -352,6 +354,7 @@ fn issue705_repro_e_no_cursor_owner_epoch_mechanism_exists_anywhere() {
 /// 可能根本不调 bump)。本断言适配两种修复后形态:
 ///  - bump 存在且在 check 之后 → PASS
 ///  - bump 不存在(no-op 路径不调 begin_manual_cursor_move) → PASS
+///
 /// 修复前 bump 在 check 之前 → 断言 FAIL → 复现成功。
 #[allow(clippy::unwrap_used)]
 fn assert_bump_after_check(

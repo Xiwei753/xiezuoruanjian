@@ -1558,7 +1558,7 @@ impl qobject::StarMapBackend {
             // QObject 已销毁时 queue() 返回错误，直接丢弃。
             // Issue #1072 评论 C9：QObject 已销毁时 queue() 返回 Err，记录后丢弃。
             if qt_thread
-                .queue(move |mut obj| obj.dispatch_preview_event(event))
+                .queue(move |obj| obj.dispatch_preview_event(event))
                 .is_err()
             {
                 log::debug!("starmap preview event dropped: QObject already destroyed");
@@ -1619,7 +1619,7 @@ impl qobject::StarMapBackend {
         let callback = move |event: crate::starmap_view::preview_cache::PreviewEvent| {
             // Issue #1072 评论 C9：QObject 已销毁时 queue() 返回 Err，记录后丢弃。
             if qt_thread
-                .queue(move |mut obj| obj.dispatch_preview_event(event))
+                .queue(move |obj| obj.dispatch_preview_event(event))
                 .is_err()
             {
                 log::debug!("starmap preview event dropped: QObject already destroyed");
@@ -1705,7 +1705,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         title: qobject::QString,
         description: qobject::QString,
         accent_color: qobject::QString,
@@ -1718,7 +1718,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         title: qobject::QString,
         description: qobject::QString,
         accent_color: qobject::QString,
@@ -1731,7 +1731,7 @@ impl qobject::StarMapBackend {
     }
 
     fn rename_starmap_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         new_title: qobject::QString,
     ) -> qobject::QString {
@@ -1741,17 +1741,14 @@ impl qobject::StarMapBackend {
         )
     }
 
-    fn delete_starmap_json(
-        mut self: Pin<&mut Self>,
-        starmap_id: qobject::QString,
-    ) -> qobject::QString {
+    fn delete_starmap_json(self: Pin<&mut Self>, starmap_id: qobject::QString) -> qobject::QString {
         to_qstring(
             self.rust_mut()
                 .delete_starmap_json(from_qstring(starmap_id)),
         )
     }
 
-    fn delete_starmap(mut self: Pin<&mut Self>, starmap_id: qobject::QString) -> qobject::QString {
+    fn delete_starmap(self: Pin<&mut Self>, starmap_id: qobject::QString) -> qobject::QString {
         to_qstring(
             self.rust_mut()
                 .delete_starmap_json(from_qstring(starmap_id)),
@@ -1759,7 +1756,7 @@ impl qobject::StarMapBackend {
     }
 
     fn bind_starmap_to_project_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         project_id: qobject::QString,
     ) -> qobject::QString {
@@ -1770,7 +1767,7 @@ impl qobject::StarMapBackend {
     }
 
     fn set_main_starmap_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         project_id: qobject::QString,
     ) -> qobject::QString {
@@ -1784,10 +1781,7 @@ impl qobject::StarMapBackend {
         to_qstring(self.rust().get_main_starmap_json(from_qstring(project_id)))
     }
 
-    fn unbind_starmap_json(
-        mut self: Pin<&mut Self>,
-        starmap_id: qobject::QString,
-    ) -> qobject::QString {
+    fn unbind_starmap_json(self: Pin<&mut Self>, starmap_id: qobject::QString) -> qobject::QString {
         to_qstring(
             self.rust_mut()
                 .unbind_starmap_json(from_qstring(starmap_id)),
@@ -1802,7 +1796,7 @@ impl qobject::StarMapBackend {
     }
 
     fn show_starmap_library_asset_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         target_json: qobject::QString,
     ) -> qobject::QString {
         to_qstring(
@@ -1812,7 +1806,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_library_folder_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         scope_json: qobject::QString,
         parent_folder_id: qobject::QString,
         name: qobject::QString,
@@ -1825,7 +1819,7 @@ impl qobject::StarMapBackend {
     }
 
     fn move_starmap_library_entry_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         entry_id: qobject::QString,
         scope_json: qobject::QString,
         parent_folder_id: qobject::QString,
@@ -1838,7 +1832,7 @@ impl qobject::StarMapBackend {
     }
 
     fn add_starmap_node_reference_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         asset_id: qobject::QString,
         x: f64,
@@ -1853,7 +1847,7 @@ impl qobject::StarMapBackend {
     }
 
     fn add_starmap_reference_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         host_starmap_id: qobject::QString,
         target_starmap_id: qobject::QString,
         x: f64,
@@ -1868,7 +1862,7 @@ impl qobject::StarMapBackend {
     }
 
     fn copy_starmap_library_asset_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         target_json: qobject::QString,
         scope_json: qobject::QString,
         title: qobject::QString,
@@ -1891,7 +1885,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_library_asset_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         target_json: qobject::QString,
     ) -> qobject::QString {
         to_qstring(
@@ -1901,7 +1895,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_node_assets_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         asset_ids_json: qobject::QString,
     ) -> qobject::QString {
         to_qstring(
@@ -1911,7 +1905,7 @@ impl qobject::StarMapBackend {
     }
 
     fn remove_starmap_instance_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         instance_id: qobject::QString,
         is_embed: bool,
@@ -2079,7 +2073,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_node_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         title: qobject::QString,
         kind: qobject::QString,
@@ -2098,7 +2092,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_node(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         title: qobject::QString,
         kind: qobject::QString,
@@ -2116,7 +2110,7 @@ impl qobject::StarMapBackend {
     }
 
     fn update_starmap_node_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         node_id: qobject::QString,
         patch_json: qobject::QString,
@@ -2129,7 +2123,7 @@ impl qobject::StarMapBackend {
     }
 
     fn update_starmap_node(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         node_id: qobject::QString,
         patch_json: qobject::QString,
@@ -2142,7 +2136,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_node_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         node_id: qobject::QString,
         expected_revision: u64,
@@ -2155,7 +2149,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_node(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         node_id: qobject::QString,
         expected_revision: u64,
@@ -2168,7 +2162,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_edge_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         from_node_id: qobject::QString,
         to_node_id: qobject::QString,
@@ -2185,7 +2179,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_edge(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         from_node_id: qobject::QString,
         to_node_id: qobject::QString,
@@ -2202,7 +2196,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_edge_with_paths_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         from_path_json: qobject::QString,
         to_path_json: qobject::QString,
@@ -2220,7 +2214,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_edge_with_paths(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         from_path_json: qobject::QString,
         to_path_json: qobject::QString,
@@ -2257,7 +2251,7 @@ impl qobject::StarMapBackend {
     }
 
     fn update_starmap_edge_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         edge_id: qobject::QString,
         patch_json: qobject::QString,
@@ -2270,7 +2264,7 @@ impl qobject::StarMapBackend {
     }
 
     fn update_starmap_edge(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         edge_id: qobject::QString,
         patch_json: qobject::QString,
@@ -2283,7 +2277,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_edge_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         edge_id: qobject::QString,
         expected_revision: u64,
@@ -2296,7 +2290,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_edge(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         edge_id: qobject::QString,
         expected_revision: u64,
@@ -2309,7 +2303,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_embed_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         target_starmap_id: qobject::QString,
         label: qobject::QString,
@@ -2326,7 +2320,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_embed(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         target_starmap_id: qobject::QString,
         label: qobject::QString,
@@ -2343,7 +2337,7 @@ impl qobject::StarMapBackend {
     }
 
     fn embed_existing_starmap_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         host_starmap_id: qobject::QString,
         child_starmap_id: qobject::QString,
         x: f64,
@@ -2358,7 +2352,7 @@ impl qobject::StarMapBackend {
     }
 
     fn embed_existing_starmap(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         host_starmap_id: qobject::QString,
         child_starmap_id: qobject::QString,
         x: f64,
@@ -2373,7 +2367,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_child_embed_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         host_starmap_id: qobject::QString,
         title: qobject::QString,
         x: f64,
@@ -2388,7 +2382,7 @@ impl qobject::StarMapBackend {
     }
 
     fn create_starmap_child_embed(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         host_starmap_id: qobject::QString,
         title: qobject::QString,
         x: f64,
@@ -2403,7 +2397,7 @@ impl qobject::StarMapBackend {
     }
 
     fn update_starmap_embed_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         instance_id: qobject::QString,
         patch_json: qobject::QString,
@@ -2416,7 +2410,7 @@ impl qobject::StarMapBackend {
     }
 
     fn update_starmap_embed(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         instance_id: qobject::QString,
         patch_json: qobject::QString,
@@ -2429,7 +2423,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_embed_json(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         instance_id: qobject::QString,
         expected_revision: u64,
@@ -2442,7 +2436,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_embed(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         instance_id: qobject::QString,
         expected_revision: u64,
@@ -2662,7 +2656,7 @@ impl qobject::StarMapBackend {
     }
 
     fn add_starmap_link(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         link_json: qobject::QString,
     ) -> qobject::QString {
@@ -2673,7 +2667,7 @@ impl qobject::StarMapBackend {
     }
 
     fn update_starmap_link(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         link_id: qobject::QString,
         patch_json: qobject::QString,
@@ -2686,7 +2680,7 @@ impl qobject::StarMapBackend {
     }
 
     fn delete_starmap_link(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         starmap_id: qobject::QString,
         link_id: qobject::QString,
         expected_revision: u64,

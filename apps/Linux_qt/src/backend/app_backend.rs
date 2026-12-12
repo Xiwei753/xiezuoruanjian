@@ -17,7 +17,6 @@
 // - 被 apps/Linux_qt/src/main.rs 注册为 QML 内命名空间 "SujianApp" 下的 "AppBackend"。
 // =============================================================================
 
-use core::pin::Pin;
 use cpp::cpp;
 use cxx_qt::CxxQtType;
 use qmetaobject::prelude::*;
@@ -846,8 +845,6 @@ pub use workspace_backend::WorkspaceBackend;
 
 #[cfg(test)]
 mod tests {
-    use core::pin::Pin;
-    use cxx_qt::CxxQtType;
 
     use super::*;
     use crate::sync_bridge::SyncTaskOutcome;

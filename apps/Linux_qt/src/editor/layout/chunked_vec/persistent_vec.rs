@@ -34,7 +34,7 @@ use super::DEFAULT_CHUNK_CAPACITY;
 /// | push | O(1) amortized | O(1) amortized |
 pub struct PersistentChunkedVec<T: Clone> {
     /// 分块列表，每块 `Arc<Vec<T>>`，clone 时 Arc 共享。
-    chunks: Arc<Vec<Arc<Vec<T>>>>,
+    pub(crate) chunks: Arc<Vec<Arc<Vec<T>>>>,
     /// 块起始索引前缀和：`chunk_starts[i]` = 前 i 块的元素总数。
     /// `chunk_starts[0] == 0`，`chunk_starts[len] == total_len`。
     chunk_starts: Arc<Vec<usize>>,
@@ -101,7 +101,7 @@ impl<T: Clone> PersistentChunkedVec<T> {
         if total_len == 0 {
             return Self::with_capacity(cap);
         }
-        let num_chunks = (total_len + cap - 1) / cap;
+        let num_chunks = total_len.div_ceil(cap);
         let mut chunks: Vec<Arc<Vec<T>>> = Vec::with_capacity(num_chunks);
         let mut chunk_starts: Vec<usize> = Vec::with_capacity(num_chunks + 1);
         chunk_starts.push(0);
@@ -196,9 +196,7 @@ impl<T: Clone> PersistentChunkedVec<T> {
         let chunks = Arc::make_mut(&mut self.chunks);
         let starts = Arc::make_mut(&mut self.chunk_starts);
         // 若最后一块未满，追加到最后一块；否则新建一块。
-        let need_new_chunk = chunks
-            .last()
-            .map_or(true, |c| c.len() >= self.chunk_capacity);
+        let need_new_chunk = chunks.last().is_none_or(|c| c.len() >= self.chunk_capacity);
         self.total_len += 1;
         if need_new_chunk {
             chunks.push(Arc::new(vec![value]));
@@ -449,7 +447,7 @@ impl<T: Clone> PersistentChunkedVec<T> {
     ) {
         let half_cap = (capacity / 2).max(1);
         loop {
-            let need_merge = affected.last().map_or(false, |c| c.len() < half_cap);
+            let need_merge = affected.last().is_some_and(|c| c.len() < half_cap);
             if !need_merge || *suffix_start >= old_chunks.len() {
                 break;
             }
@@ -483,7 +481,7 @@ impl<T: Clone> PersistentChunkedVec<T> {
     ) {
         let half_cap = (capacity / 2).max(1);
         loop {
-            let need_merge = affected.first().map_or(false, |c| c.len() < half_cap);
+            let need_merge = affected.first().is_some_and(|c| c.len() < half_cap);
             if !need_merge || *prefix_end == 0 {
                 break;
             }

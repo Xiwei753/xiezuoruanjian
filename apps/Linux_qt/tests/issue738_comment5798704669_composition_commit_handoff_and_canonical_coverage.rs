@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #738 评论 5798704669 复现测试 — 验证两个直接影响连续动画的结构缺陷
 //! 在当前代码中确实存在。
 //!

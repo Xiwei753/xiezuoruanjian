@@ -39,9 +39,9 @@ impl MoveBatch {
         self.raw_move_count = self.raw_move_count.saturating_add(1);
 
         let now = Instant::now();
-        let should_sample = self.last_sample_at.map_or(true, |last| {
-            now.saturating_duration_since(last) >= MOVE_SAMPLE_INTERVAL
-        });
+        let should_sample = self
+            .last_sample_at
+            .is_none_or(|last| now.saturating_duration_since(last) >= MOVE_SAMPLE_INTERVAL);
         if !should_sample {
             return;
         }

@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #762 评论 5826175490 — 同步冲突状态全局入口的 QML 接线守卫。
 //!
 //! WHITE_BOX 验证策略：QML 无法在本仓库的 Rust 测试里实例化（

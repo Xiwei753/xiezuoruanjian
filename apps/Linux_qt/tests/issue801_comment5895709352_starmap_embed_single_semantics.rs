@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #801 评论 5895709352 — 子星图入口单一语义守卫。
 //!
 //! WHITE_BOX 验证策略：QML 无法在本仓库的 Rust 测试里实例化（组件依赖

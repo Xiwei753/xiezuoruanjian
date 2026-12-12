@@ -18,7 +18,6 @@
 //     基类；这里只保留普通 QObject 的六个业务方法。
 // =============================================================================
 
-use super::*;
 use crate::backend::AppRef;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
@@ -682,20 +681,20 @@ impl qobject::StarmapTreeModel {
         }
     }
 
-    fn ensure_children_loaded(self: &Self, route_key: &QString) -> bool {
+    fn ensure_children_loaded(&self, route_key: &QString) -> bool {
         let key: String = route_key.into();
         self.rust().ensure_children_loaded(&key)
     }
 
-    fn expanded_keys_json(self: &Self) -> QString {
+    fn expanded_keys_json(&self) -> QString {
         self.rust().expanded_keys_json().into()
     }
 
-    fn visible_rows_json(self: &Self) -> QString {
+    fn visible_rows_json(&self) -> QString {
         self.rust().visible_rows_json().into()
     }
 
-    fn set_expanded(self: &Self, route_key: &QString, expanded: bool) {
+    fn set_expanded(&self, route_key: &QString, expanded: bool) {
         let key: String = route_key.into();
         self.rust().set_expanded(&key, expanded);
     }

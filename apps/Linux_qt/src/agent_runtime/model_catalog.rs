@@ -248,7 +248,7 @@ fn json_preview(value: &Value) -> String {
     let text = value.to_string();
     let mut preview: String = text.chars().take(500).collect();
     if preview.len() < text.len() {
-        preview.push_str("…");
+        preview.push('…');
     }
     preview
 }

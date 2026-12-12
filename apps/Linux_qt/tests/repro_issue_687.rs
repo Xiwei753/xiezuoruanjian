@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #687 修复验证测试 — Linux Qt 协同吞吐动画已生效、删除光标不再回抽、写作区宽度设置已修复。
 //!
 //! WHITE_BOX 验证策略：通过读取项目源文件内容，确定性断言三个缺陷模式已在代码中消除。

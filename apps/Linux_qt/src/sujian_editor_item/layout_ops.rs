@@ -837,7 +837,7 @@ impl SujianEditorItem {
                         .paragraphs
                         .get(slot)
                         .and_then(|para| para.lines.get(l.qtextline_idx as usize))
-                        .map_or(true, |canonical_line| canonical_line.image.is_none())
+                        .is_none_or(|canonical_line| canonical_line.image.is_none())
                 })
                 .map(|(i, _)| i)
                 .collect();

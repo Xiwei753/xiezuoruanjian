@@ -289,7 +289,7 @@ impl<T: PrefixNum> ChunkedPrefixSum<T> {
         let need_new_block = self
             .chunks
             .last()
-            .map_or(true, |last| last.values.len() >= cap);
+            .is_none_or(|last| last.values.len() >= cap);
         if need_new_block {
             self.chunks.push(Self::build_chunk(vec![value]));
         } else {

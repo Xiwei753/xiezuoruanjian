@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #801 评论 5900350140 — root starmap + 路径段的当前层解析/加载守卫。
 //!
 //! WHITE_BOX + 真实运行验证评论 5900350140 的要求：
@@ -443,20 +445,20 @@ fn leaving_starmap_commits_pending_node_edit_first() {
         "保存未确认前不得通过搜索切换工作区，实际窗口:\n{search}"
     );
 
-    let switchWorkspace = function_window(&main, "onSwitchWorkspaceRequested:", 900);
+    let switch_workspace = function_window(&main, "onSwitchWorkspaceRequested:", 900);
     assert!(
-        switchWorkspace.contains("window.flushStarmapBeforeRouteChange()")
-            && switchWorkspace.contains("appController.switchWorkspace()"),
-        "设置页切换工作区必须先提交星图节点编辑，实际窗口:\n{switchWorkspace}"
+        switch_workspace.contains("window.flushStarmapBeforeRouteChange()")
+            && switch_workspace.contains("appController.switch_workspace()"),
+        "设置页切换工作区必须先提交星图节点编辑，实际窗口:\n{switch_workspace}"
     );
     assert!(
-        switchWorkspace
+        switch_workspace
             .find("window.flushStarmapBeforeRouteChange()")
             .unwrap()
-            < switchWorkspace
-                .find("appController.switchWorkspace()")
+            < switch_workspace
+                .find("appController.switch_workspace()")
                 .unwrap(),
-        "保存失败时不得切换工作区，实际窗口:\n{switchWorkspace}"
+        "保存失败时不得切换工作区，实际窗口:\n{switch_workspace}"
     );
 
     let conflict = function_window(

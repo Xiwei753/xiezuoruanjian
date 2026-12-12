@@ -1,3 +1,6 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 集成测试夹具。
 //! Issue #948: Qt 的当前同步与 Core 持久历史分开。
 //!
 //! 此处只核对 CXX-Qt 属性/信号、同步入口和诊断导出的接线。

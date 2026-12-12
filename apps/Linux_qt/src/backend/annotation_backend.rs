@@ -3,7 +3,6 @@
 //! All annotation state is owned by `WriterCoreApi`; this QObject only converts
 //! JSON arguments/results for QML and never keeps a second copy of that state.
 
-use qmetaobject::prelude::*;
 use qmetaobject::QString;
 use serde::{de::DeserializeOwned, Serialize};
 use writer_core::api::types::{
@@ -224,7 +223,7 @@ fn prune_annotation_sessions(api_state: &mut AnnotationApiState, keep_key: &str)
         let pending_empty = api_state
             .pending
             .get(key)
-            .map_or(true, |queue| queue.is_empty());
+            .is_none_or(|queue| queue.is_empty());
         if !pending_empty {
             continue;
         }
@@ -238,7 +237,7 @@ fn prune_annotation_sessions(api_state: &mut AnnotationApiState, keep_key: &str)
         if api_state
             .pending
             .get(&key)
-            .map_or(true, |queue| queue.is_empty())
+            .is_none_or(|queue| queue.is_empty())
         {
             api_state.pending.remove(&key);
         }
@@ -1418,7 +1417,7 @@ impl qobject::AnnotationBackend {
             // Issue #1072 评论 C9：queue() 只在 QObject 已销毁时返回 Err，
             // 不 unwrap（先 is_destroyed 再 unwrap 有析构竞态），显式记录后丢弃。
             if qt_thread
-                .queue(move |mut obj| obj.dispatch_worker_event(event))
+                .queue(move |obj| obj.dispatch_worker_event(event))
                 .is_err()
             {
                 log::debug!("annotation worker event dropped: QObject already destroyed");
@@ -1491,7 +1490,7 @@ impl qobject::AnnotationBackend {
             // Issue #1072 评论 C9：queue() 只在 QObject 已销毁时返回 Err，
             // 不 unwrap（先 is_destroyed 再 unwrap 有析构竞态），显式记录后丢弃。
             if qt_thread
-                .queue(move |mut obj| obj.dispatch_worker_event(event))
+                .queue(move |obj| obj.dispatch_worker_event(event))
                 .is_err()
             {
                 log::debug!("annotation worker event dropped: QObject already destroyed");

@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #826 评论 33 修复后守卫测试 — Pipeline layout revision 链。
 //!
 //! 取代已失效的 Issue #738 评论 5793319451 source guard：那个文件还在查 #826 已经

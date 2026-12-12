@@ -555,7 +555,7 @@ fn hit_test_edge_render_covers_arrow_triangle() {
         shaft_only
     );
     assert!(
-        !point_in_triangle(91.5, 2.5, 100.0, 0.0, 90.0, 5.0, 90.0, -5.0) == false,
+        point_in_triangle(91.5, 2.5, 100.0, 0.0, 90.0, 5.0, 90.0, -5.0),
         "前提：该点确实在箭头三角形内部"
     );
     assert_eq!(

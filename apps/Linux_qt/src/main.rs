@@ -120,7 +120,7 @@ use sujian_linux_qt::sujian_editor_item;
 
 use backend::app_backend::{debug_error_static, debug_log_static, debug_warn_static};
 use backend::diagnostics;
-use backend::{AppBackend, BackendRuntime};
+use backend::BackendRuntime;
 
 qmetaobject::qrc!(qml_resources, "/" {
     // Pages

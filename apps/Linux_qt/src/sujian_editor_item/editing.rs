@@ -200,7 +200,7 @@ impl SujianEditorItem {
         let retargeting = self
             .last_drawn_local_frame
             .as_ref()
-            .map_or(false, |frame| frame.session == session);
+            .is_some_and(|frame| frame.session == session);
 
         let motion = if text_animation_requested {
             let viewport = super::layout_snapshot::SourceRect {

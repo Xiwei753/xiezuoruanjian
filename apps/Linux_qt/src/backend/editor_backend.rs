@@ -1268,8 +1268,7 @@ impl EditorBackendRust {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
                 self.push_event(EditorEvent::WritingStatsDashboardFailed(
-                    request_id,
-                    message.into(),
+                    request_id, message,
                 ));
             }
             Err(_) => {
@@ -1309,10 +1308,7 @@ impl EditorBackendRust {
         }) {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
-                self.push_event(EditorEvent::WritingStatsExplorerFailed(
-                    request_id,
-                    message.into(),
-                ));
+                self.push_event(EditorEvent::WritingStatsExplorerFailed(request_id, message));
             }
             Err(_) => {
                 crate::backend::app_backend::debug_error_static(
@@ -1342,10 +1338,7 @@ impl EditorBackendRust {
         {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
-                self.push_event(EditorEvent::WritingStatsCalendarFailed(
-                    request_id,
-                    message.into(),
-                ));
+                self.push_event(EditorEvent::WritingStatsCalendarFailed(request_id, message));
             }
             Err(_) => {
                 crate::backend::app_backend::debug_error_static(
@@ -1371,7 +1364,7 @@ impl EditorBackendRust {
         match self.with_app(|app| app.request_writing_status(request_id, project_id, completion)) {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
-                self.push_event(EditorEvent::WritingStatusFailed(request_id, message.into()));
+                self.push_event(EditorEvent::WritingStatusFailed(request_id, message));
             }
             Err(_) => {
                 crate::backend::app_backend::debug_error_static(
@@ -1528,14 +1521,14 @@ impl EditorBackendRust {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    message.into(),
+                    message,
                 ));
             }
             Err(error) => {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    error.to_string().into(),
+                    error.to_string(),
                 ));
             }
         }
@@ -1573,14 +1566,14 @@ impl EditorBackendRust {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    message.into(),
+                    message,
                 ));
             }
             Err(error) => {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    error.to_string().into(),
+                    error.to_string(),
                 ));
             }
         }
@@ -1614,14 +1607,14 @@ impl EditorBackendRust {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    message.into(),
+                    message,
                 ));
             }
             Err(error) => {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    error.to_string().into(),
+                    error.to_string(),
                 ));
             }
         }
@@ -1659,14 +1652,14 @@ impl EditorBackendRust {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    message.into(),
+                    message,
                 ));
             }
             Err(error) => {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    error.to_string().into(),
+                    error.to_string(),
                 ));
             }
         }
@@ -1684,8 +1677,8 @@ impl EditorBackendRust {
 
         completion: super::correction_operations::CorrectionQueryCallback,
     ) {
-        let project = project_id.to_string();
-        let chapter = chapter_id.to_string();
+        let _project = project_id.to_string();
+        let _chapter = chapter_id.to_string();
 
         let result = self.with_app(|app| {
             app.request_correction_edits_apply(
@@ -1764,14 +1757,14 @@ impl EditorBackendRust {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    message.into(),
+                    message,
                 ));
             }
             Err(error) => {
                 self.push_event(EditorEvent::CorrectionCheckFailed(
                     request_id,
                     text_revision,
-                    error.to_string().into(),
+                    error.to_string(),
                 ));
             }
         }

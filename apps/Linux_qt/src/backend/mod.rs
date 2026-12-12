@@ -395,6 +395,7 @@ impl BackendRuntime {
 /// 注入；`QVariant::fromValue(QObject*)` 与 `setContextProperty` 的
 /// QObject* 重载等价，QML 仍按 `property var` 绑定并使用全部属性和信号。
 fn qobject_variant(object: *const std::ffi::c_void) -> QVariant {
+    // SAFETY: object 是 QML 注入的 QObject 指针；未注册类型按空 QVariant 处理。
     unsafe {
         cpp!([object as "const void *"] -> QVariant as "QVariant" {
             auto* qobject = static_cast<QObject*>(const_cast<void*>(object));
@@ -413,6 +414,7 @@ fn qobject_variant_class_is(variant: &QVariant, expected: &str) -> bool {
     use std::ffi::CString;
     let expected = CString::new(expected).expect("类名不含 NUL");
     let expected_ptr = expected.as_ptr();
+    // SAFETY: pointer 来自仍存活的 CString，cpp! 只读取。
     unsafe {
         cpp!([variant as "const QVariant *", expected_ptr as "const char *"] -> bool as "bool" {
             QObject* object = variant->value<QObject*>();
@@ -435,6 +437,7 @@ fn qobject_variant_has_method(variant: &QVariant, method: &str) -> bool {
     use std::ffi::CString;
     let method = CString::new(method).expect("方法名不含 NUL");
     let method_ptr = method.as_ptr();
+    // SAFETY: pointer 来自仍存活的 CString，cpp! 只读取。
     unsafe {
         cpp!([variant as "const QVariant *", method_ptr as "const char *"] -> bool as "bool" {
             QObject* object = variant->value<QObject*>();
@@ -470,6 +473,7 @@ fn qobject_variant_has_property(variant: &QVariant, name: &str) -> bool {
     use std::ffi::CString;
     let name = CString::new(name).expect("属性名不含 NUL");
     let name_ptr = name.as_ptr();
+    // SAFETY: pointer 来自仍存活的 CString，cpp! 只读取。
     unsafe {
         cpp!([variant as "const QVariant *", name_ptr as "const char *"] -> bool as "bool" {
             QObject* object = variant->value<QObject*>();
@@ -487,6 +491,7 @@ fn qobject_variant_has_signal(variant: &QVariant, signature: &str) -> bool {
     use std::ffi::CString;
     let signature = CString::new(signature).expect("信号签名不含 NUL");
     let signature_ptr = signature.as_ptr();
+    // SAFETY: pointer 来自仍存活的 CString，cpp! 只读取。
     unsafe {
         cpp!([variant as "const QVariant *", signature_ptr as "const char *"] -> bool as "bool" {
             QObject* object = variant->value<QObject*>();
@@ -570,6 +575,7 @@ pub fn qml_surface_problems(
     };
     let property_ptr = property.as_ptr();
     let qml_ptr = qml.as_ptr();
+    // SAFETY: object/property/qml 指向调用方仍持有的 QObject 与 CString。
     let messages: QString = unsafe {
         cpp!([
             object as "const void *",

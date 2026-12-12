@@ -256,7 +256,7 @@ impl qobject::ProjectBackend {
         self.as_mut().workspace_content_changed();
     }
     // Issue #765：只读 snapshot — 不调用 reload_tree，直接序列化 cached_tree_json。
-    fn get_app_state(mut self: Pin<&mut Self>) -> qobject::QString {
+    fn get_app_state(self: Pin<&mut Self>) -> qobject::QString {
         let state = self.rust().with_app(|app| app.get_app_state_json());
         json_string_or_borrow_error(state)
     }
@@ -271,10 +271,10 @@ impl qobject::ProjectBackend {
         json_string_or_borrow_error(result)
     }
 
-    fn get_tree_model_json(mut self: Pin<&mut Self>) -> qobject::QString {
+    fn get_tree_model_json(self: Pin<&mut Self>) -> qobject::QString {
         json_string_or_borrow_error(self.rust().with_app(|app| app.get_tree_model_json()))
     }
-    fn get_project_summaries_json(mut self: Pin<&mut Self>) -> qobject::QString {
+    fn get_project_summaries_json(self: Pin<&mut Self>) -> qobject::QString {
         json_string_or_borrow_error(self.rust().with_app(|app| app.get_project_summaries_json()))
     }
 

@@ -63,18 +63,10 @@ struct RequestStats {
     disconnects: u64,
 }
 
+#[derive(Default)]
 struct LifecycleState {
     closed: Option<CloseReason>,
     stats: RequestStats,
-}
-
-impl Default for LifecycleState {
-    fn default() -> Self {
-        Self {
-            closed: None,
-            stats: RequestStats::default(),
-        }
-    }
 }
 
 struct PendingRequest {

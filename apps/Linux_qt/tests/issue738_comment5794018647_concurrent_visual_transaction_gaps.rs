@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #738 评论 5794018647 修复后守卫测试 — 验证 2 个并发视觉事务剩余几何缺陷
 //! 已被正确修复。
 //!

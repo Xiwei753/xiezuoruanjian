@@ -10,7 +10,7 @@ use super::*;
 
 impl AgentRuntimeBackendRust {
     pub(super) fn current_model(&self) -> String {
-        self.current_model_value().unwrap_or_default().into()
+        self.current_model_value().unwrap_or_default()
     }
 
     fn current_model_value(&self) -> Option<String> {

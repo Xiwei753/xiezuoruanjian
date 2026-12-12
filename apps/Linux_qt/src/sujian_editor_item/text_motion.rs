@@ -518,6 +518,7 @@ impl TextMotion {
             } else {
                 None
             };
+            #[allow(clippy::unnecessary_unwrap)]
             let last_merged = if last_shift_exact.is_none() && old_span_match.is_some() {
                 let idx = old_span_match.unwrap().0;
                 find_merged_shift(

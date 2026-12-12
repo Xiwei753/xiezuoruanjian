@@ -16,7 +16,6 @@
 //!
 //! 与 `EditorLayout` 相同，仅在 GUI 线程中使用，不跨线程共享。
 
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -918,7 +917,7 @@ impl ParagraphLayoutStore {
         }
 
         let old_affected_count = old_splice_end - old_splice_start;
-        let new_count = old_count - old_affected_count + new_affected_count;
+        let _new_count = old_count - old_affected_count + new_affected_count;
 
         // 1. 收集被删除旧 entries 的 handle 到 retired_slots。
         //    前缀/后缀段的 handle 保留（entries 原地保留），不回收。
@@ -1060,7 +1059,7 @@ impl ParagraphLayoutStore {
         if let Some(slot) = self.id_to_slot_cache.slot(id) {
             // 验证缓存一致性（debug 模式下断言）
             debug_assert!(
-                self.entries.get(slot).map_or(true, |e| e.id == id),
+                self.entries.get(slot).is_none_or(|e| e.id == id),
                 "id_to_slot_cache 不一致: id={:?} cache_slot={} entry_id={:?}",
                 id,
                 slot,
@@ -1903,8 +1902,7 @@ impl ParagraphLayoutStore {
             // Issue #901 第十五轮问题4: lines 中的行坐标已经是段内相对坐标
             //（y 从段顶 0 起、byte/qchar 相对段首、para_start = 段落编号、id = 段内行索引）。
             // 直接 clone 为 relative_lines，不再二次归零。
-            let relative_lines: Vec<VisualLine> =
-                lines[line_start..line_end].iter().cloned().collect();
+            let relative_lines: Vec<VisualLine> = lines[line_start..line_end].to_vec();
 
             // Issue #901 第三十二轮复核缺口2: 先用只读借用读取 entry 的
             // paragraph_text_len / cache_slot，计算 new_slot 和 epoch 后释放借用，
@@ -1914,7 +1912,7 @@ impl ParagraphLayoutStore {
             let is_empty = self
                 .entries
                 .get(idx)
-                .map_or(false, |e| e.paragraph_text_len == 0);
+                .is_some_and(|e| e.paragraph_text_len == 0);
             if is_empty {
                 // Issue #901 第三十轮问题2: 空段不分配物理槽。
                 // 空段用 is_empty_laid_out 标记，不设 cache_slot/epoch。

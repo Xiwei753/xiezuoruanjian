@@ -4,10 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::layout_snapshot::SourceRect;
-use super::render_plan::{
-    CursorRenderState, CursorStyle, PreparedEditorFrame, SelectionPreeditPlan,
-    SelectionPreeditStyle,
-};
+use super::render_plan::{PreparedEditorFrame, SelectionPreeditPlan};
 use super::text_motion::SliceMotion;
 use super::*;
 use crate::editor::layout::{run_on_qt_thread, LayoutParams};

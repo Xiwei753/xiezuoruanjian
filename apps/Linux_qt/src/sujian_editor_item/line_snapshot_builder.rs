@@ -38,7 +38,7 @@ fn paragraph_top_and_height(
 ) -> (f64, f64) {
     let slot = logical_slot.max(0) as usize;
     (
-        f64::from(doc_snapshot.padding) + doc_snapshot.height_index.paragraph_top_y(slot),
+        doc_snapshot.padding + doc_snapshot.height_index.paragraph_top_y(slot),
         doc_snapshot.height_index.height_at(slot),
     )
 }
@@ -147,7 +147,7 @@ impl LineSnapshotBuilder {
 
                 // Issue #826 评论 42：真实 drawn caret top/height（不贴行顶）。
                 let (caret_top, caret_height) =
-                    cursor_rect_for_line(&line, doc_snapshot.font_size, &doc_snapshot.font_family);
+                    cursor_rect_for_line(line, doc_snapshot.font_size, &doc_snapshot.font_family);
 
                 let (para_top, para_h) = paragraph_top_and_height(line.logical_slot, doc_snapshot);
 
@@ -208,7 +208,7 @@ impl LineSnapshotBuilder {
                     .map(|cl| {
                         Self::build_clusters_from_canonical(
                             cl,
-                            &line,
+                            line,
                             &canonical.index_map,
                             para_byte_start,
                         )
@@ -292,7 +292,7 @@ impl LineSnapshotBuilder {
             // 映射（Arc clone，O(1)），不再每笔编辑复制一份整章锚点表。
             paragraph_height_index: Some(std::sync::Arc::clone(&doc_snapshot.height_index)),
             paragraph_slot_map: Some(std::sync::Arc::clone(&doc_snapshot.paragraph_id_to_slot)),
-            paragraph_padding: f64::from(doc_snapshot.padding),
+            paragraph_padding: doc_snapshot.padding,
             caret_rect: None,
             caret_rect_doc: None,
             caret_affinity: crate::editor::layout::CaretAffinity::Downstream,
@@ -553,7 +553,7 @@ impl LineSnapshotBuilder {
             // 映射（Arc clone，O(1)），不再每笔编辑复制一份整章锚点表。
             paragraph_height_index: Some(std::sync::Arc::clone(&doc_snapshot.height_index)),
             paragraph_slot_map: Some(std::sync::Arc::clone(&doc_snapshot.paragraph_id_to_slot)),
-            paragraph_padding: f64::from(doc_snapshot.padding),
+            paragraph_padding: doc_snapshot.padding,
             caret_rect: None,
             caret_rect_doc: None,
             caret_affinity: crate::editor::layout::CaretAffinity::Downstream,

@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #722 中仍有效的文档坐标和滚动坐标守卫。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]

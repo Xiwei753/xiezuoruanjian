@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #722 的仍有效复现：光标文档坐标、滚动偏移和软换行边界。
 //! 旧的“光标就是正文动画边界”模型已由 Issue #853 的独立正文与光标状态取代。
 

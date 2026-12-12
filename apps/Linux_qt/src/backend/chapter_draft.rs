@@ -56,15 +56,12 @@ pub(crate) use ack::{
     record_pending_ack, replay_pending_acks, PendingAck,
 };
 pub(crate) use ack_commit::{
-    mark_committed, mark_committed_with_settlement, text_ready_for_commit, TextSettlement,
+    mark_committed_with_settlement, text_ready_for_commit, TextSettlement,
 };
 pub(crate) use freeze::freeze_batch_for;
 pub(crate) use ownership::{archived_draft_ownership, draft_event_ownership, DraftEventOwnership};
 pub(crate) use pending::{clear_pending_input, pending_inputs, spool_failed_input};
-pub(crate) use restore::{
-    discover_project_drafts, list_project_drafts, restore_plan, restore_plan_strict, snapshot,
-    DiscoveryIntegrity, DraftDiscovery, UnreadableDraft,
-};
+pub(crate) use restore::{discover_project_drafts, restore_plan_strict, snapshot};
 pub(crate) use retry::{
     clear_retry_intent, list_retries, list_retries_strict, materialize_retry,
     materialize_retry_candidate, record_retry, remove_marker, retry_chapters,
@@ -695,7 +692,7 @@ pub(crate) fn persist_current(
         let due = force
             || state
                 .last_persist
-                .map_or(true, |last| last.elapsed() >= DRAFT_PERSIST_INTERVAL);
+                .is_none_or(|last| last.elapsed() >= DRAFT_PERSIST_INTERVAL);
         if !due {
             return Ok(());
         }

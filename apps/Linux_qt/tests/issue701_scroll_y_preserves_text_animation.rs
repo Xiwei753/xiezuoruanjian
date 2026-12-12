@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #701 评论 5705239656 结构守卫 — 程序化光标跟随滚动不清文字动画。
 //!
 //! WHITE_BOX 验证：set_scroll_y() 不再无条件 clear_active_text_animations() /

@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #738 评论 5797637204 修复后守卫测试 — 验证 composition commit 路径
 //! `record_composition_commit_transaction` 已走 canonical basis 闭环，与普通正文路径
 //! `pipeline.rs::prepare_edit_motion` 结构一致。

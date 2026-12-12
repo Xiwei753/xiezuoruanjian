@@ -1,3 +1,5 @@
+#![allow(clippy::doc_lazy_continuation)]
+#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 #![allow(clippy::unwrap_used)]
 
 use serde_json::{json, Value};

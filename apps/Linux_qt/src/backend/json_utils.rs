@@ -124,6 +124,7 @@ pub(crate) fn qjson_array_data_from_json(raw: &str) -> QJsonArray {
 /// Issue #1072 A2：CXX-Qt 的 QML 边界只能传 `QString`（cxx-qt-lib 没有
 /// QJsonObject），返回给 QML 的结构化数据统一走 JSON 文本。
 pub(crate) fn qjson_object_to_json(object: &qmetaobject::QJsonObject) -> String {
+    // SAFETY: caller 保证 object 指向有效的 QJsonObject；cpp! 只读该对象。
     unsafe {
         cpp!([object as "const QJsonObject *"] -> QString as "QString" {
             return QString::fromUtf8(

@@ -830,11 +830,11 @@ impl QQuickItem for SujianEditorItem {
             );
             fields.insert(
                 "item_width".to_string(),
-                serde_json::json!(f64::from(self.bounding_width())),
+                serde_json::json!(self.bounding_width()),
             );
             fields.insert(
                 "item_height".to_string(),
-                serde_json::json!(f64::from(self.bounding_height())),
+                serde_json::json!(self.bounding_height()),
             );
             fields.insert(
                 "scroll_y".to_string(),
