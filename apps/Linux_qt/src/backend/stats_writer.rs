@@ -115,12 +115,32 @@ fn push_pending(queue: &mut VecDeque<PendingSegment>, input: WritingActivitySegm
 /// 只在切片的写入真正成功后才出队并扣减计数。
 fn pop_pending(queue: &mut VecDeque<PendingSegment>) -> Option<PendingSegment> {
     let segment = queue.pop_front()?;
-    let _ = PENDING_BYTES.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-        Some(current.saturating_sub(segment.bytes))
-    });
-    let _ = PENDING_RECORDS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-        Some(current.saturating_sub(1))
-    });
+    let mut current = PENDING_BYTES.load(Ordering::Relaxed);
+    loop {
+        let next = current.saturating_sub(segment.bytes);
+        match PENDING_BYTES.compare_exchange_weak(
+            current,
+            next,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => break,
+            Err(actual) => current = actual,
+        }
+    }
+    let mut current = PENDING_RECORDS.load(Ordering::Relaxed);
+    loop {
+        let next = current.saturating_sub(1);
+        match PENDING_RECORDS.compare_exchange_weak(
+            current,
+            next,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => break,
+            Err(actual) => current = actual,
+        }
+    }
     Some(segment)
 }
 

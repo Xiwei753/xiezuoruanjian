@@ -532,7 +532,7 @@ pub(crate) fn render(
 ) {
     let mut vertices = Vec::new();
     for glyph in glyphs {
-        vertices.extend(glyph.vertices.chunks_exact(2).flat_map(|p| {
+        vertices.extend(glyph.vertices.as_chunks::<2>().0.iter().flat_map(|p| {
             [
                 (glyph.origin[0] + f64::from(p[0]) * glyph.scale) as f32,
                 (glyph.origin[1] - f64::from(p[1]) * glyph.scale - scroll_y) as f32,
