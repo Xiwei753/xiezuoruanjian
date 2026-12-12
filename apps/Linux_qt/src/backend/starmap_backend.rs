@@ -18,7 +18,6 @@
 use super::*;
 use crate::backend::AppRef;
 
-#[allow(non_snake_case)]
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 
@@ -759,6 +758,7 @@ impl StarMapBackendRust {
 
     /// 记录星图写操作的真实业务结果（按 JSON envelope 的 success/errorCode/messageKey/rawError/data.* 字段），
     /// 不再用 with_app_mut().is_ok() 代表业务成功。
+    #[allow(dead_code)]
     fn log_starmap_envelope(operation: &str, starmap_id: &str, object_id: &str, raw_json: &str) {
         let v: serde_json::Value = match serde_json::from_str(raw_json) {
             Ok(v) => v,

@@ -76,12 +76,10 @@ struct AnimationLayerPrep {
 /// 纯滚动帧用此范围判断视口是否跨出已加载集合
 /// （`new_start < loaded_start || new_end > loaded_end`），跨出则触发 rebuild，
 /// 否则只更新 `QSGTransformNode` 位移矩阵。
-
 /// Issue #904：动画覆盖层不再从整章 `CanvasDrawPlan` 推导，而是由
 /// `text_motion::TextMotion::sample()` 直接产出局部 `TextAnimationGlyphInfo`。
 /// 静态排除孔洞同样由 `TextMotionFrame.static_holes` 提供，不再有整屏
 /// pixel-contribution 归属表。
-
 /// 静态正文层的渲染参数 — 交给 QSGTextNode（Qt 6.7+ 公开 API）。
 ///
 /// `layout_snapshot` 提供已排好的 VisualLine 数据（唯一 canonical 排版源）；

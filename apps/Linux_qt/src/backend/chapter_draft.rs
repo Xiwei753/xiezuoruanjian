@@ -62,6 +62,7 @@ pub(crate) use freeze::freeze_batch_for;
 pub(crate) use ownership::{archived_draft_ownership, draft_event_ownership, DraftEventOwnership};
 pub(crate) use pending::{clear_pending_input, pending_inputs, spool_failed_input};
 pub(crate) use restore::{discover_project_drafts, restore_plan_strict, snapshot};
+#[allow(unused_imports)] // materialize_retry/remove_marker 供测试与恢复调用。
 pub(crate) use retry::{
     clear_retry_intent, list_retries, list_retries_strict, materialize_retry,
     materialize_retry_candidate, record_retry, remove_marker, retry_chapters,
@@ -87,6 +88,7 @@ pub(super) const MIXED_SESSION_ERROR: &str =
     "draft has uncommitted facts from another session/generation; restore first";
 
 /// 活动草稿目录是否仍然存在（恢复协调器判断“本入口是否已处理完该章”）。
+#[allow(dead_code)]
 pub(crate) fn draft_active_dir_exists(
     projects_root: &Path,
     project_id: &str,
@@ -132,6 +134,7 @@ struct DraftFactIndex {
 
 /// 一章草稿的轻量摘要；`list_project_drafts` 与恢复过滤使用。
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub(crate) struct ChapterDraft {
     pub volume_id: String,
     pub chapter_id: String,
@@ -159,6 +162,7 @@ pub(crate) struct ChapterDraft {
 
 impl ChapterDraft {
     /// 草稿读不出来时写进恢复状态，便于在不删草稿的前提下定位原因。
+    #[allow(dead_code)]
     pub(crate) fn diagnostic_summary(&self) -> String {
         format!(
             "volume={} base={}@{} sha={} textRevision={} textSha={} facts={} session={} generation={} updatedAtMs={}",
@@ -493,6 +497,7 @@ pub(super) fn projection_after_text_sha256(projection_json: &str) -> String {
 /// Issue #1062 复审第 3 项：首次事实写入前必须先落事务头。否则事实文件
 /// 已经在 facts/ 里、meta 还没有时崩溃，`read_new_state` 会返回 None，
 /// 恢复列表完全看不到这批事件。已有 meta 时只做存在性检查，不重写。
+#[allow(private_interfaces)]
 pub(super) fn ensure_meta_header(
     location: &DraftLocation,
     volume_id: &str,

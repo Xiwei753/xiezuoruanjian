@@ -80,6 +80,7 @@ pub(crate) struct ChapterFactCommand {
 /// 直接改写草稿 registry：GUI 把它们放进 [`super::DRAFT_TEXT_MAILBOX`] 的最新
 /// 快照，worker 处理到本命令时在 actor 线程按顺序写入草稿；`force` 表示保存/
 /// 关窗/离开作品边界的立即写入。
+#[allow(dead_code)]
 pub(crate) struct ChapterDraftTextCommand {
     pub context: ChapterSaveContext,
     pub project_id: String,

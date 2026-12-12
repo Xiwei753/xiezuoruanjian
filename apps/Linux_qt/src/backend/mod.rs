@@ -240,6 +240,7 @@ impl Default for AppRef {
 /// `app` MUST be the last field so that all domain backends
 /// (which hold AppRef clones pointing into app) are dropped first.
 /// See <https://doc.rust-lang.org/reference/destructors.html>.
+#[allow(dead_code)]
 pub struct BackendRuntime {
     workspace_backend: cxx::UniquePtr<app_backend::workspace_backend::qobject::WorkspaceBackend>,
     project_backend: cxx::UniquePtr<ProjectBackend>,

@@ -361,6 +361,7 @@ pub struct ParagraphSpliceRanges {
 ///   `id_to_slot_cache` 中被删段移除，后续段 slot -1。
 /// - **宽度/字体/字号/行距变化**：全局失效，所有段落的 `cache_key` 失效。
 #[derive(Clone, Debug, Default)]
+#[allow(clippy::doc_lazy_continuation)]
 pub struct ParagraphLayoutStore {
     /// 按文档顺序排列的段落缓存条目。
     ///

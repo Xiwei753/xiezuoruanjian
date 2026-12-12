@@ -788,6 +788,7 @@ pub fn acquire_physical_slot_for_generation(gen: u64) -> i32 {
 ///
 /// SAFETY: GUI thread only; gen/slot 应是之前 set_paragraph_layout_slot_gen 写入的。
 #[deprecated(note = "使用 retain_layout_ref 替代，后者校验 epoch 且要求 slot 有有效布局")]
+#[allow(dead_code)]
 pub fn add_layout_ref(gen: u64, slot: i32) -> u64 {
     cpp!(unsafe [gen as "uint64_t", slot as "int"] -> u64 as "uint64_t" {
         return add_layout_ref(gen, slot);

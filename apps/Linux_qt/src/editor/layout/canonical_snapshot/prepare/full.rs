@@ -190,6 +190,7 @@ fn build_line_count_index_from_lines(visual_lines: &[VisualLine]) -> ParagraphLi
 /// 建立 `ParagraphId → slot` 映射。用于增量排版路径，`paragraph_store` 持有
 /// 拆段/合段后的最新 ParagraphId → slot 关系。
 /// Issue #901 第三十四轮缺口2: 返回 ChunkedSlotMap，按 slot 顺序收集 ID 用 from_ids 构建。
+#[allow(dead_code)]
 fn build_paragraph_id_to_slot_from_store(
     paragraph_store: &ParagraphLayoutStore,
     paragraph_count: usize,
@@ -203,6 +204,8 @@ fn build_paragraph_id_to_slot_from_store(
     ChunkedSlotMap::from_ids(ids)
 }
 
+#[allow(dead_code)]
+#[allow(unused_assignments)]
 pub(super) fn prepare_document_visual_snapshot_impl(
     text: &str,
     text_revision: u64,
@@ -625,6 +628,7 @@ fn extract_affected_height_updates(
 ///（`paragraphs[i].paragraph_text` + `paragraph_offset_index` 中记录的真实分隔符长度）
 /// 逐段比较。段落数、每段正文和分隔符长度（`LF`/`CRLF`/`U+2029`）都相同才返回 true。
 /// O(n) 但只在 `no_affected_range` 边界情况调用，不影响常规编辑性能。
+#[allow(clippy::doc_lazy_continuation)]
 fn prev_snapshot_text_matches(prev: &CanonicalDocumentVisualSnapshot, text: &str) -> bool {
     let new_paras = split_paragraphs_with_separator(text);
     let prev_para_count = prev.paragraphs.len();
@@ -655,6 +659,7 @@ fn prev_snapshot_text_matches(prev: &CanonicalDocumentVisualSnapshot, text: &str
 /// - 段落数变化时按段落 splice；段落数不变时只更新受影响段。
 /// - byte 长度 = `content_len + separator_len`（`\n`=1、`CRLF`=2、`U+2029`=3）。
 /// - qchar 长度 = `utf16_len(content) + utf16_len(separator)`
+///
 ///  （CRLF 是 2 byte / 2 unit、U+2029 是 3 byte / 1 unit，不能拿 byte 长度代替）。
 fn update_offset_index_incremental(
     mut idx: Arc<ParagraphOffsetIndex>,
@@ -1260,6 +1265,7 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
     let mut line_id: usize = vl_start_idx;
     let mut paragraph_idx: i32 = new_layout_start as i32;
     // Issue #901 第十四轮问题1: 段内相对存储 — 追踪段顶 y 用于计算相对 y。
+    #[allow(unused_assignments)]
     let mut paragraph_top_y: f64 = y_start;
 
     // Issue #901 第五轮阻塞2: 用新段范围 new_layout_start..new_layout_end 建立新段

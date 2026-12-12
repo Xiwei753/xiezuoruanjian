@@ -261,6 +261,7 @@ pub(crate) struct LegacyData {
     pub(crate) facts: Vec<(DraftFactIndex, String)>,
 }
 
+#[allow(dead_code)]
 pub(crate) fn read_legacy(path: &Path, project_id: &str, chapter_id: &str) -> Option<LegacyData> {
     match read_legacy_checked(path, project_id, chapter_id) {
         Ok(legacy) => legacy,

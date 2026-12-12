@@ -208,6 +208,7 @@ fn try_record_segment(
 ///
 /// 健康队列为空时只做一次 O(1) 检查，不遍历历史；有积压时只尝试队首，
 /// 可重试失败立即停止（保序），非可重试失败记诊断后继续处理下一条。
+#[allow(clippy::while_let_loop)]
 fn flush_pending_segments(
     api: &writer_core::api::WriterCoreApi,
     pending: &mut VecDeque<PendingSegment>,

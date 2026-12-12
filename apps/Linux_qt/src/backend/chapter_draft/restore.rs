@@ -244,6 +244,7 @@ pub(crate) fn discover_project_drafts(
 }
 
 /// 兼容 UI 的宽松入口：扫描失败只记日志，语义由 `discover_project_drafts` 决定。
+#[allow(dead_code)]
 pub(crate) fn list_project_drafts(projects_root: &Path, project_id: &str) -> Vec<ChapterDraft> {
     match discover_project_drafts(projects_root, project_id) {
         Ok(discovery) => {
@@ -351,6 +352,7 @@ pub(crate) fn restore_plan_strict(
 }
 
 /// 兼容入口：调用方只关心“是否有可恢复计划”。
+#[allow(clippy::doc_lazy_continuation, dead_code)]
 pub(crate) fn restore_plan(
     projects_root: &Path,
     project_id: &str,
@@ -367,7 +369,6 @@ pub(crate) fn restore_plan(
 }
 
 /// 内存占用：内存索引事实条数、正文总字节数（不含 projection 历史）。
-
 fn read_projection(
     location: &DraftLocation,
     fact: &DraftFactIndex,

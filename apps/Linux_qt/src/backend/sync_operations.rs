@@ -259,6 +259,7 @@ impl AppBackend {
             &format!("tree_reloaded={tree_reloaded}"),
         );
     }
+    #[allow(dead_code)]
     pub(crate) fn perform_sync(&mut self, sync_ui: Option<SyncUiRef>) -> QString {
         self.perform_sync_internal("manual", false, sync_ui, true)
     }

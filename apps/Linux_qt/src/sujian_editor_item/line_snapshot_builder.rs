@@ -564,6 +564,7 @@ impl LineSnapshotBuilder {
     /// `Result<(EditorLayoutSnapshot, EditorLayoutSnapshot), String>`。
     ///
     /// old 或 new 任一构建失败时返回 `Err`，调用方据此 fallback。
+    #[allow(dead_code)]
     pub fn build_old_new_from_canonical(
         old_doc: &CanonicalDocumentVisualSnapshot,
         new_doc: &CanonicalDocumentVisualSnapshot,

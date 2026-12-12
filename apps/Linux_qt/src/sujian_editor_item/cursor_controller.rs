@@ -62,6 +62,7 @@ pub enum CursorMoveSource {
 /// - `HiddenBySelection`：因 has_selection 隐藏，但 visual_x/visual_y 保留为
 ///   选区 head 的视觉位置，选区收起后从此位置恢复 Tween
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::doc_lazy_continuation)]
 pub enum CursorVisibilityState {
     Uninitialized,
     Visible,
@@ -76,9 +77,11 @@ pub enum CursorVisibilityState {
 /// - `current_visual_line_id`：光标所在 visual line 的 ID，用于判断是否跨行移动
 /// - `force_snap_next`：下次更新强制 Snap（跳过 Tween），用于章节加载、滚动恢复等场景
 /// - `blink_reset_requested`：编辑操作后请求重置闪烁（使光标重新可见）
+///
 /// Issue #826: `cursor_owner_epoch` 已删除。视觉光标 Tween 现在与文字动画完全解耦，
 /// 逻辑 caret 先立即变成 Core 的 selection，视觉位置由 `CursorAnimationState` 独立追到
 /// 新的 caret rect，不再需要"哪笔事务拥有这条 caret"的判定。
+#[allow(private_interfaces)]
 pub struct CursorController {
     pub target_x: f64,
     pub target_y: f64,

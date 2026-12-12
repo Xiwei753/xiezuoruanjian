@@ -56,6 +56,7 @@ pub(crate) fn serde_to_qjson_object(value: serde_json::Value) -> QJsonObject {
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn serde_to_qjson_array(value: serde_json::Value) -> QJsonArray {
     if let serde_json::Value::Array(values) = value {
         let mut arr = QJsonArray::default();
@@ -107,6 +108,7 @@ pub(crate) fn qjson_object_from_json(raw: &str) -> QJsonObject {
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn qjson_array_data_from_json(raw: &str) -> QJsonArray {
     match serde_json::from_str::<serde_json::Value>(raw) {
         Ok(value) => serde_to_qjson_array(

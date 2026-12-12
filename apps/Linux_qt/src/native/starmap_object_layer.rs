@@ -40,6 +40,7 @@ use diagnostics::{
 };
 
 const FLOATS_PER_VERTEX: usize = 8;
+#[allow(dead_code)]
 const VERTICES_PER_OBJECT: usize = 6;
 
 #[derive(Clone, Deserialize)]

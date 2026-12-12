@@ -371,6 +371,7 @@ impl<T: PrefixNum> ChunkedPrefixSum<T> {
     }
 
     /// 转为扁平 Vec（用于兼容需要 Vec 的消费方）。O(n)。
+    #[allow(dead_code)]
     pub fn to_vec(&self) -> Vec<T> {
         let mut result = Vec::with_capacity(self.total_len);
         for c in &self.chunks {

@@ -880,6 +880,7 @@ impl SujianEditorItem {
         }
     }
 
+    #[allow(clippy::doc_lazy_continuation)]
     pub(crate) fn handle_key(&mut self, key: i32, modifiers: i32) -> bool {
         input::handle_key(self, key, modifiers)
     }
@@ -890,6 +891,7 @@ impl SujianEditorItem {
     /// 1. `hit_test` 得到目标 byte index 与 affinity；
     /// 2. `set_selection` 立即改 Core selection；
     /// 3. `update_cursor_visual_position()` 更新唯一 CursorController。
+    ///
     /// 正文过渡独立运行，不因点击而提前结束。
     ///
     /// 旧路线的 caret handover / detach / epoch ownership 全部删除：光标与文字

@@ -400,6 +400,7 @@ impl AppBackend {
     /// Issue #765：reload + snapshot。只供真正需要重扫 Core 的场景调用
     ///（QML 侧 reloadProjectState：工作区打开/切换/创建、restoreWorkspace 首次恢复）。
     /// 不再调用 build_tree_model_json 做第二遍全量扫描。
+    #[allow(dead_code)]
     pub(crate) fn refresh_app_state_json(&mut self) -> QString {
         let _ = self.reload_tree();
         if self.last_tree_error.is_some() {

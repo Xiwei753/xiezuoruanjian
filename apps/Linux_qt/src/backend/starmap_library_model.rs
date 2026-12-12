@@ -15,7 +15,6 @@
 //     `StarmapLibraryModelRust` 上，override 只做类型转换与基类通知。
 // =============================================================================
 
-use super::*;
 use crate::backend::AppRef;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
@@ -168,6 +167,7 @@ impl StarmapLibraryModelRust {
         value.get("data").cloned()
     }
 
+    #[allow(private_interfaces)]
     pub(crate) fn compute_rows(&self) -> Result<Vec<LibraryRow>, String> {
         let scope_json = self.state.borrow().scope_json.clone();
         // 没有作品归属时「空素材库」是正常状态，不查 Core、也不报错。

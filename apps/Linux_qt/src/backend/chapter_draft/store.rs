@@ -161,6 +161,7 @@ impl MetaData {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn read_meta(dir: &Path, project_id: &str, chapter_id: &str) -> Option<MetaData> {
     read_meta_checked(dir, project_id, chapter_id).ok()
 }

@@ -18,7 +18,7 @@
 
 mod sync_operations;
 
-use self::sync_operations::{AutoSyncTrigger, SyncUiNotifier as _, SyncUiRef};
+use self::sync_operations::{AutoSyncTrigger, SyncUiRef};
 
 use super::*;
 use crate::backend::AppRef;

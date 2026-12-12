@@ -127,6 +127,7 @@ fn same_workspace_other_chapter_volume_or_project_does_not_supersede() {
 }
 
 #[test]
+#[allow(unused_imports)]
 fn prune_rotates_past_undelivered_head_and_reclaims_delivered_entries() {
     let mut store = ChapterSaveStore::default();
     // 最老条目仍是未交付的 Pending：不能因为它而让整张表停止回收。
@@ -152,7 +153,7 @@ fn prune_rotates_past_undelivered_head_and_reclaims_delivered_entries() {
 mod restore_draft_tests {
     use super::super::restore_draft::{
         base_matches_plan, baseline_text_from_projection, draft_dir_is_empty, original_base_text,
-        restore_commit_revision, unchanged_baseline, version_display,
+        restore_commit_revision, unchanged_baseline,
     };
     use crate::backend::chapter_draft::{ChapterDraftRestorePlan, LoadedFact};
     use writer_core::api::types::ChapterVersionDto;

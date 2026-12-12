@@ -406,6 +406,7 @@ pub fn rebuild_text_node_from_paragraphs(
 ///
 /// # Safety
 /// `root_raw` 和 `item_ptr` 必须是有效的 Qt 场景图指针。
+#[allow(dead_code)]
 pub fn update_affected_text_nodes(
     root_raw: *mut std::ffi::c_void,
     item_ptr: *mut std::ffi::c_void,
@@ -765,6 +766,7 @@ pub fn update_paragraph_motion_transforms(
 ///
 /// # Safety
 /// `item_ptr` 必须是有效的 QQuickItem 指针或 null（null 时无操作）。
+#[allow(dead_code)]
 pub fn clear_incremental_para_map(item_ptr: *mut std::ffi::c_void) {
     if item_ptr.is_null() {
         return;

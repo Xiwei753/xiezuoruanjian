@@ -25,6 +25,7 @@ fn link_search_update(
     Some(AppBackend::search_upsert_from_entry(entry))
 }
 
+#[allow(dead_code)]
 impl AppBackend {
     // AppBackend::add_starmap_link_json
     pub(crate) fn add_starmap_link_json(
@@ -52,6 +53,7 @@ impl AppBackend {
     }
 
     // AppBackend::add_starmap_link
+    #[allow(dead_code)]
     pub(crate) fn add_starmap_link(
         &mut self,
         starmap_id: QString,
@@ -91,6 +93,7 @@ impl AppBackend {
     }
 
     // AppBackend::update_starmap_link
+    #[allow(dead_code)]
     pub(crate) fn update_starmap_link(
         &mut self,
         starmap_id: QString,

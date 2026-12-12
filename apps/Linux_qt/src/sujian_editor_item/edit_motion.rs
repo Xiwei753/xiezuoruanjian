@@ -96,6 +96,7 @@ pub(crate) struct CursorRect {
 /// 这些路径没有真正的 `EditorEditResult`，但 `record_transaction` 需要一个
 /// `&EditorEditResult` 来构建 summary 和派生动画策略。合成结果的 `display_patches`
 /// 为空（不产生动画），`cause` / `operation_kind` 由调用方指定。
+#[allow(dead_code)]
 pub(crate) fn synthetic_edit_result(
     old_text: &str,
     new_text: &str,

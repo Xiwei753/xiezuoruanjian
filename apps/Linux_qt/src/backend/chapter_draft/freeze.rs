@@ -164,7 +164,6 @@ pub(crate) fn freeze_batch_for(
 
 /// journal 确认后删除已 ack 的前缀事实文件并推进基线；正文与剩余事实保留。
 ///
-
 fn select_prefix(
     facts: &[DraftFactIndex],
     session_id: u64,

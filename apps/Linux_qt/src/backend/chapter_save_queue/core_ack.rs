@@ -80,6 +80,7 @@ impl ReconcileError {
         Self { failures, message }
     }
 
+    #[allow(dead_code)]
     pub(super) fn message(&self) -> &str {
         &self.message
     }

@@ -13,6 +13,7 @@ const SPOOL_SCHEMA_VERSION: u32 = 2;
 
 /// 尚未构造出证明投影的原始编辑命令（raw accepted event）。
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub(crate) struct PendingFactInput {
     pub event_id: String,
     pub revision: u64,

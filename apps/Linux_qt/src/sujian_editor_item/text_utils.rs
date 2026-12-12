@@ -22,6 +22,7 @@ pub fn normalize_plain_text(text: &str) -> String {
 /// （`next_grapheme_boundary` / `previous_grapheme_boundary`），生产路径不再
 /// 按 Unicode scalar 步进。此函数只保留给本模块既有单元测试，语义不变。
 #[cfg(test)]
+#[allow(dead_code)]
 pub fn prev_char_boundary(text: &str, index: usize) -> Option<usize> {
     if index == 0 || text.is_empty() {
         return None;

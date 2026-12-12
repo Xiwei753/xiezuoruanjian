@@ -19,7 +19,7 @@
 
 use cpp::cpp;
 use cxx_qt::CxxQtType;
-use qmetaobject::prelude::*;
+
 use qmetaobject::{QJsonArray, QJsonObject, QString};
 use rfd::FileDialog;
 use std::collections::HashSet;
@@ -1340,6 +1340,7 @@ pub fn new_app_backend_object(
     backend
 }
 
+#[allow(dead_code)]
 fn to_qstring(value: &cxx_qt_lib::QString) -> QString {
     let text = String::from(value);
     text.as_str().into()

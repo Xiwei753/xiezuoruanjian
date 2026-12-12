@@ -296,6 +296,7 @@ impl StarMapGridItem {
         (w, h)
     }
 
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
     fn spacing(&self) -> Option<f64> {
         let zoom = self.zoom_level;
         if !(zoom > 0.0) || !zoom.is_finite() {
@@ -313,6 +314,7 @@ impl StarMapGridItem {
         (spacing > 0.0).then_some(spacing)
     }
 
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
     fn camera_phase(&self, spacing: f64) -> (f64, f64) {
         if !(spacing > 0.0) || !spacing.is_finite() {
             return (0.0, 0.0);

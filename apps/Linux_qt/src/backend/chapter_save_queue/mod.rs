@@ -299,6 +299,7 @@ pub(crate) struct ChapterSaveSnapshot {
     pub delivered_now: bool,
 }
 
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum ChapterSaveWait {
     Found(ChapterSaveSnapshot),
     Timeout,
@@ -700,6 +701,7 @@ pub(crate) fn abandon_session_results(session_id: u64) {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ChapterSaveJob {
     /// 只传 request id；完整快照在 store.mailbox，worker 认领时原子取走。
     Save(u32),

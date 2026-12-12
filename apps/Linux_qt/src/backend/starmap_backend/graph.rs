@@ -103,6 +103,7 @@ fn embed_search_update(
     Some(AppBackend::search_upsert_from_entry(entry))
 }
 
+#[allow(dead_code)]
 impl AppBackend {
     // AppBackend::create_starmap_node_json
     pub(crate) fn create_starmap_node_json(
@@ -222,6 +223,7 @@ impl AppBackend {
     }
 
     // AppBackend::resolve_starmap_path
+    #[allow(dead_code)]
     pub(crate) fn resolve_starmap_path(
         &self,
         root_starmap_id: QString,
@@ -276,6 +278,7 @@ impl AppBackend {
     }
 
     // AppBackend::resolve_starmap_navigation
+    #[allow(dead_code)]
     pub(crate) fn resolve_starmap_navigation(
         &self,
         root_starmap_id: QString,

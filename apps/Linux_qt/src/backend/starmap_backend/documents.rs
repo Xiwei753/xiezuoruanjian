@@ -11,6 +11,7 @@ use writer_core::api::WriterCoreApi;
 use writer_core::search::extractor;
 use writer_core::search::{IndexEntry, SearchIndexAction, SearchIndexUpdate, SearchScope};
 
+#[allow(dead_code)]
 impl AppBackend {
     /// 仅在增量索引查询失败时兜底：重建受影响项目；根星图则完整重建。
     pub(crate) fn reindex_starmap_after_mutation(&mut self, starmap_id: &str) {
@@ -143,6 +144,7 @@ impl AppBackend {
     }
 
     // AppBackend::list_starmaps
+    #[allow(dead_code)]
     pub(crate) fn list_starmaps(&self) -> QJsonArray {
         if let Some(core) = self.core_api() {
             qjson_array_data_from_json(&starmap_bridge::list_starmaps(&core))
@@ -162,6 +164,7 @@ impl AppBackend {
     }
 
     // AppBackend::list_root_starmaps
+    #[allow(dead_code)]
     pub(crate) fn list_root_starmaps(&self) -> QJsonArray {
         if let Some(core) = self.core_api() {
             qjson_array_data_from_json(&starmap_bridge::list_root_starmaps_json(&core))

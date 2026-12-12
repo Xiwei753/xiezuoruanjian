@@ -209,6 +209,7 @@ impl SliceMotion {
 /// 记录本帧实际显示的 `VisualSlice`、文档坐标 rect、有效 clip 矩形、运动类别
 /// 和所属字节范围，供下一笔编辑从当前可见画面继续。
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub(crate) struct DrawnSlice {
     pub slice: VisualSlice,
     /// 当前可见宽度（视口裁剪后，用于判断旧图是否仍在途）。
@@ -234,6 +235,7 @@ pub(crate) struct DrawnSlice {
 
 /// Issue #919：上一次真正提交显示的局部画面。
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub(crate) struct LocalDrawnFrame {
     pub session: u64,
     pub revision: u64,

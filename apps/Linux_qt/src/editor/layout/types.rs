@@ -158,6 +158,7 @@ pub struct LayoutParams {
 /// text_ptr/text_len 用于快速判断文本缓冲区是否变更（指针+长度双重校验）。
 /// 缓存失效条件：revision、指针、长度、宽度、字号、字体、行距、缩进或内边距任一变化。
 #[derive(Clone, Debug)]
+#[allow(clippy::doc_lazy_continuation)]
 pub struct LayoutSnapshot {
     pub text_revision: u64,
     pub text_ptr: usize,
@@ -218,6 +219,7 @@ impl LayoutSnapshot {
     /// Issue #826: 单元测试里构造一个不带任何行的空布局快照。
     ///
     /// 遮罩前沿 / Reflow 的测试只关心 cluster 几何，不需要真实排版结果。
+    #[allow(dead_code)]
     pub(crate) fn empty_for_tests() -> Self {
         Self {
             text_revision: 0,
