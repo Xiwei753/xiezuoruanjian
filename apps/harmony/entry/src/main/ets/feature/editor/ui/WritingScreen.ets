@@ -30,6 +30,7 @@ import { SujianEditor } from './SujianEditor'
 import { EditorFontFile } from '../../../platform/font/EditorFontFile'
 import { ProofReplayPanel } from './ProofReplayPanel'
 import { PANE_HANDLE_WIDTH_VP } from './wide/WidePaneDivider'
+import { WritingOperationsButton } from './WritingOperationsButton'
 import { WideWritingWorkbench } from './wide/WideWritingWorkbench'
 // Issue #825 复核8第 3 点：订阅"刚落盘的 LocalSettings"广播，
 // 让宽屏设置浮层的改动实时回流到本页（对齐 Linux 的 settingsBackend.onSettings_changed）。
@@ -1521,10 +1522,7 @@ export struct WritingScreen {
         },
         proofingSuggestionCount: this.correctionSuggestions.length,
         isProofing: this.correctionIsChecking,
-        onOpenProofing: (): void => {
-          void this.correctionCoordinator.refreshResourceState()
-          this.correctionSheetOpen = true
-        },
+        onOpenProofing: (): void => { this.openProofingSheet() },
         onOpenAnnotation: (): void => {
           void this.openAnnotationPanel()
         },
@@ -1690,7 +1688,7 @@ export struct WritingScreen {
         },
         headerActions: this.headerActions,
         contentBuilder: (): void => { this.NavContent() },
-        writingActionsBuilder: (): void => { this.CompactWritingActions() },
+        writingActionBuilder: (): void => { this.CompactOperationsButton() },
         // Issue #920 A / #972：宽屏由 WideWritingWorkbench 整页排版，HDS 标题栏必须让位。
         showTitleBar: !(this.layoutMode === WideLayoutMode.Wide)
       })
@@ -1716,21 +1714,27 @@ export struct WritingScreen {
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-              this.CompactWritingActions()
-
-              ForEach(sortedHeaderTrailingActions(this.headerActions), (slot: ActionSlot) => {
-                Button({ type: ButtonType.Circle, stateEffect: true }) {
-                  Image(this.getHeaderActionIcon(slot.role))
-                    .width(24)
-                    .height(24)
-                    .fillColor($r('sys.color.icon_primary'))
-                }
-                .width(40)
-                .height(40)
-                .onClick(() => {
-                  NavigationHeaderActionDispatcher.getInstance().dispatchAction(slot.role)
-                })
-              }, (slot: ActionSlot) => slot.role)
+              Row() {
+                ForEach(sortedHeaderTrailingActions(this.headerActions), (slot: ActionSlot) => {
+                  Button({ type: ButtonType.Circle, stateEffect: true }) {
+                    Image(this.getHeaderActionIcon(slot.role))
+                      .width(24)
+                      .height(24)
+                      .fillColor($r('sys.color.icon_primary'))
+                  }
+                  .width(40)
+                  .height(40)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    NavigationHeaderActionDispatcher.getInstance().dispatchAction(slot.role)
+                  })
+                }, (slot: ActionSlot) => slot.role)
+                this.CompactOperationsButton()
+              }
+              .height(44)
+              .padding({ left: 4, right: 4 })
+              .borderRadius(22)
+              .backgroundColor($r('sys.color.comp_background_gray'))
             }
             .width('100%')
             .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -1765,67 +1769,22 @@ export struct WritingScreen {
     })
   }
 
-  private proofingEntryLabel(): string {
-    if (this.correctionIsChecking) {
-      return '校对中'
-    }
-    return this.correctionSuggestions.length > 0 ? `校对 ${this.correctionSuggestions.length}` : '校对'
-  }
-
-  @Builder
-  CompactProofingButton() {
-    Button(this.proofingEntryLabel(), { type: ButtonType.Normal, stateEffect: true })
-      .height(36)
-      .padding({ left: 8, right: 8 })
-      .fontSize(13)
-      .fontColor($r('sys.color.font_primary'))
-      .borderRadius(18)
-      .backgroundColor($r('sys.color.comp_background_gray'))
-      .enabled(this.chapterId.length > 0)
-      .onClick(() => {
-        // Issue #1054：打开校对面板时主动读取 Core 资源状态，界面不再只有空白建议列表。
-        void this.correctionCoordinator.refreshResourceState()
-        this.correctionSheetOpen = true
-      })
-  }
-
-  @Builder
-  WritingOperationsMenu() {
-    Menu() {
-      MenuItem({ content: '标注' })
-        .onClick(() => {
-          void this.openAnnotationPanel()
-        })
-      MenuItem({ content: '写作回放' })
-        .onClick(() => {
-          this.proofReplayOpen = true
-        })
-    }
+  private openProofingSheet(): void {
+    // Issue #1054：显示面板时刷新校对资源状态。
+    void this.correctionCoordinator.refreshResourceState()
+    this.correctionSheetOpen = true
   }
 
   @Builder
   CompactOperationsButton() {
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
-      Text('⋯')
-        .fontSize(20)
-        .fontColor($r('sys.color.icon_primary'))
-    }
-    .width(36)
-    .height(36)
-    .borderRadius(18)
-    .backgroundColor($r('sys.color.comp_background_gray'))
-    .accessibilityText('更多写作操作')
-    .bindMenu(this.WritingOperationsMenu)
-  }
-
-  // 窄屏 HDS 与普通导航都把这两个按钮放进既有标题栏，不在正文上方再占一行。
-  @Builder
-  CompactWritingActions() {
-    Row({ space: 6 }) {
-      this.CompactProofingButton()
-      this.CompactOperationsButton()
-    }
-    .margin({ left: 6, right: 6 })
+    WritingOperationsButton({
+      hasChapter: this.chapterId.length > 0,
+      suggestionCount: this.correctionSuggestions.length,
+      isChecking: this.correctionIsChecking,
+      onProofing: (): void => { this.openProofingSheet() },
+      onAnnotation: (): void => { void this.openAnnotationPanel() },
+      onReplay: (): void => { this.proofReplayOpen = true }
+    })
   }
 
   // Issue #1017：校对面板只在用户点击“校对”后以 sheet 出现，正文不再被常驻面板挤占。

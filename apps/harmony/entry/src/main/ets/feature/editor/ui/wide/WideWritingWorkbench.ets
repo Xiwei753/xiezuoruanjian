@@ -310,6 +310,7 @@ export struct WideWritingWorkbench {
           onHeaderAction: (role: ActionRole): void => {
             this.onHeaderAction(role)
           },
+          hasChapter: this.hasChapter,
           proofingSuggestionCount: this.proofingSuggestionCount,
           isProofing: this.isProofing,
           onOpenProofing: (): void => {
