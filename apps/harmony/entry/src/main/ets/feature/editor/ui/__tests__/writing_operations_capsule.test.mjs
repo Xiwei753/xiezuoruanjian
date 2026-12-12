@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const button = source('../WritingOperationsButton.ets')
 const screen = source('../WritingScreen.ets')
+const editor = source('../SujianEditor.ets')
 const wide = source('../wide/WideWritingToolbar.ets')
 const workbench = source('../wide/WideWritingWorkbench.ets')
 const hds = source('../../../../app/navigation/impl/api23/HdsWritingDestinationApi23.ets')
@@ -34,11 +35,18 @@ test('fallback and wide layouts group more with existing top-right actions', () 
   assert.match(workbench, /WideWritingToolbar\(\{[\s\S]*?hasChapter: this\.hasChapter/)
 })
 
-test('the compact HDS title bar uses a native gradient without an opaque fill or unused scroller', () => {
+test('the compact HDS title bar uses a native gradient with the page tint and no unused scroller', () => {
   assert.match(hds, /enableComponentSafeArea: true/)
   assert.match(hds, /avoidLayoutSafeArea: true/)
   assert.match(hds, /enableScrollEffect: false,\s*scrollEffectType: ScrollEffectType\.GRADIENT_BLUR/)
-  assert.match(hds, /backgroundStyle: \{ backgroundColor: Color\.Transparent, blurRadius: \d+, maskExtraHeight: \d+ \}/)
-  assert.doesNotMatch(hds, /bindToScrollable|sys\.color\.background_secondary/)
+  assert.match(hds, /backgroundStyle: \{ backgroundColor: \$r\('sys\.color\.background_secondary'\), blurRadius: \d+, maskExtraHeight: \d+ \}/)
+  assert.doesNotMatch(hds, /bindToScrollable/)
   assert.match(screen, /EditorPane\(\) \{[\s\S]*?\.clip\(false\)[\s\S]*?sys\.color\.background_secondary/)
+})
+
+test('only compact HDS writing uses a reduced top inset and unclipped editor edge', () => {
+  assert.match(screen, /immersiveTopEdge: this\.useHdsNav && this\.layoutMode !== WideLayoutMode\.Wide/)
+  assert.match(editor, /RichEditor\([\s\S]*?\.clip\(this\.immersiveTopEdge \? false : undefined\)/)
+  assert.match(editor, /top: this\.immersiveTopEdge \? 8 : EDITOR_TOP_PADDING_VP/)
+  assert.match(hds, /if \(this\.showTitleBar\) \{[\s\S]*?\.ignoreLayoutSafeArea\(\[LayoutSafeAreaType\.SYSTEM\], \[LayoutSafeAreaEdge\.TOP\]\)[\s\S]*?\.hitTestBehavior\(HitTestMode\.None\)/)
 })

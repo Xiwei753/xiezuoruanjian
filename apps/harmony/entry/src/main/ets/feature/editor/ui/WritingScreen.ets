@@ -1892,6 +1892,7 @@ export struct WritingScreen {
           SujianEditor({
             editorCoordinator: this.editorCoordinator,
             richEditorBridge: this.richEditorBridge,
+            immersiveTopEdge: this.useHdsNav && this.layoutMode !== WideLayoutMode.Wide,
             // Issue #1063 评论第 6 条：真实视口回调（滚动/布局/输入，约 200ms 节流）。
             onViewportChange: (viewport: EditorViewportState): void => {
               this.handleEditorViewportChanged(viewport)

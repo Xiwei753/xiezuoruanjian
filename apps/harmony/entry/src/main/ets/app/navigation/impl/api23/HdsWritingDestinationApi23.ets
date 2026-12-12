@@ -55,7 +55,20 @@ export struct HdsWritingDestinationApi23 {
 
   build() {
     HdsNavDestination() {
-      this.contentBuilder()
+      Stack() {
+        if (this.showTitleBar) {
+          // 给渐变采样层铺同一页底色；只扩展背景，不移正文或操作按钮。
+          Column()
+            .width(LayoutPolicy.matchParent)
+            .height(LayoutPolicy.matchParent)
+            .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
+            .backgroundColor($r('sys.color.background_secondary'))
+            .hitTestBehavior(HitTestMode.None)
+        }
+        this.contentBuilder()
+      }
+      .width('100%')
+      .height('100%')
     }
     .hideTitleBar(!this.showTitleBar)
     .titleBar({
@@ -94,7 +107,7 @@ export struct HdsWritingDestinationApi23 {
           scrollEffectType: ScrollEffectType.GRADIENT_BLUR
         },
         originalStyle: {
-          backgroundStyle: { backgroundColor: Color.Transparent, blurRadius: 16, maskExtraHeight: 20 }
+          backgroundStyle: { backgroundColor: $r('sys.color.background_secondary'), blurRadius: 20, maskExtraHeight: 22 }
         },
         // ADAPTIVE 是官方《沉浸光感》示例里的值，标题栏的按压光要靠它。
         systemMaterialEffect: {
