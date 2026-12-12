@@ -304,7 +304,9 @@ fn time_route_step<T, E>(
             ("phase".to_string(), phase.into()),
             (
                 "duration_ms".to_string(),
-                (started.elapsed().as_millis() as u64).into(),
+                u64::try_from(started.elapsed().as_millis())
+                    .unwrap_or(u64::MAX)
+                    .into(),
             ),
             (
                 "outcome".to_string(),

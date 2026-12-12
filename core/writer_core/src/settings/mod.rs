@@ -747,6 +747,7 @@ pub fn get_effective_font_size(config_dir: &Path) -> f64 {
 ///
 /// This writes only `settings.local.json`; it never creates or updates
 /// `settings.sync.json`.
+#[allow(clippy::cast_possible_truncation)] // 字号先裁剪到设置范围再保存，精度损失不影响显示。
 pub fn set_editor_font_size(config_dir: &Path, font_size: f64) -> Result<()> {
     // 读取失败直接返回，不能用默认设置覆盖已有本地字段。
     let mut local = load_local_settings(config_dir)?;

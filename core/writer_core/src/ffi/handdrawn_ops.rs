@@ -135,6 +135,8 @@ pub unsafe extern "C" fn writer_core_handdrawn_theme_frame_json(
     let Ok(id) = c_str_to_rust(id) else {
         return err_json("INVALID_ARGUMENT", "Expected a semantic resource ID");
     };
+    // 毫秒时间戳只用于手写采样展示，f64→f32 的精度损失在有限范围内可接受。
+    #[allow(clippy::cast_possible_truncation)]
     let time = (time_ms >= 0.0 && time_ms.is_finite()).then_some(time_ms as f32);
     with_theme(root, |theme| Ok(theme.frame(&id, time, preview)))
 }

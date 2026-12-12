@@ -2172,7 +2172,9 @@ impl StatsStore {
                 .modified()
                 .ok()
                 .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |duration| duration.as_nanos() as u64);
+                .map_or(0, |duration| {
+                    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+                });
             for byte in path
                 .to_string_lossy()
                 .as_bytes()

@@ -956,7 +956,7 @@ fn map_offset(position: usize, edits: &[EditRange], is_end: bool) -> usize {
         }
         return if is_end { edit.new_end } else { edit.new_start };
     }
-    (position as i128 + shift).max(0) as usize
+    usize::try_from((position as i128 + shift).max(0)).unwrap_or(0)
 }
 
 /// Applies the edit transaction's real change ranges to the committed index:

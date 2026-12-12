@@ -107,7 +107,6 @@ fn set_ssl_cert_locations(
     dir: Option<&std::path::Path>,
 ) -> Result<(), String> {
     use std::ffi::CString;
-    use std::os::raw::c_int;
 
     fn c_path(path: &std::path::Path) -> Result<CString, String> {
         CString::new(path.to_string_lossy().into_owned())
