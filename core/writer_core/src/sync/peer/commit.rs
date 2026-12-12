@@ -201,9 +201,8 @@ pub fn commit_object(
             verdict,
             ObjectVerdict::ApplyRemoteUpsert | ObjectVerdict::ApplyRemoteDelete
         ) || matches!(local, ObjectSide::Absent) && !request.deleted
-    } else if local_bytes.is_none() {
-        true
-    } else if matches!(base, ObjectSide::Present(ref hash)
+    } else if local_bytes.is_none()
+        || matches!(base, ObjectSide::Present(ref hash)
             if local_hash.as_deref() == Some(hash.as_str()))
     {
         true

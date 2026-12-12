@@ -108,10 +108,10 @@ impl StarMapStore {
     /// 提交前把实例刷新为磁盘上的持久版本，并检测外部更新。
     ///
     /// 同步或另一个进程可能已经改过坐标：
-    /// - 未 dirty 的实例直接以磁盘记录替换缓存，后续 expected 校验读到的就是
-    ///   持久 revision，而不是缓存里的旧值；
-    /// - dirty 的实例保留内存版本，但磁盘 revision 更新时返回显式冲突，
-    ///   绝不能让下一次 flush 静默覆盖外部已落盘的坐标。
+    ///       - 未 dirty 的实例直接以磁盘记录替换缓存，后续 expected 校验读到的就是
+    ///       持久 revision，而不是缓存里的旧值；
+    ///       - dirty 的实例保留内存版本，但磁盘 revision 更新时返回显式冲突，
+    ///         绝不能让下一次 flush 静默覆盖外部已落盘的坐标。
     /// 新对象尚未落盘时没有持久 revision，不构成冲突。
     fn refresh_instance_for_write(&mut self, instance_id: &str) -> Result<()> {
         let instance_rel =
@@ -256,11 +256,11 @@ impl StarMapStore {
     /// Issue #1062 评论 #7236446138 第 2 项：状态按权威材料显式给出，不用
     /// `title`/`kind`/`content` 猜测：
     ///
-    /// - 素材库里有该 `asset_id` 的本体 → [`NodeDefinitionState::Resolved`]；
-    /// - 没有本体、但画布实例文件已落盘 → 实例先于本体存在，
-    ///   [`NodeDefinitionState::ProvisionalMissingDefinition`]；
-    /// - 没有本体、画布实例也还没有文件 → 本地新建，
-    ///   [`NodeDefinitionState::LocalNew`]（本轮 upsert 的显式创建路径）。
+    ///       - 素材库里有该 `asset_id` 的本体 → [`NodeDefinitionState::Resolved`]；
+    ///       - 没有本体、但画布实例文件已落盘 → 实例先于本体存在，
+    ///       [`NodeDefinitionState::ProvisionalMissingDefinition`]；
+    ///       - 没有本体、画布实例也还没有文件 → 本地新建，
+    ///       [`NodeDefinitionState::LocalNew`]（本轮 upsert 的显式创建路径）。
     ///
     /// 状态只属于读模型，不进入节点 JSON / 星图快照 / 同步 manifest。
     pub fn node_definition_state(&self, instance_id: &str) -> NodeDefinitionState {

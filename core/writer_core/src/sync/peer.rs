@@ -265,9 +265,9 @@ fn save_conflicts(app_data_root: &Path, file: &PeerConflictFile) -> crate::Resul
 /// Peer 决议沿用接收端现有 V1 清单路径，让下一轮对象枚举看到恢复或墓碑。
 fn peer_manifest_path(root: &Path, app: bool, relative: &str) -> PathBuf {
     if app {
-        let group = if relative == "starmaps/index.json" {
-            AppDataGroup::StarmapIndex
-        } else if relative.starts_with("starmaps/library/") {
+        let group = if relative == "starmaps/index.json"
+            || relative.starts_with("starmaps/library/")
+        {
             AppDataGroup::StarmapIndex
         } else if let Some(rest) = relative.strip_prefix("starmaps/") {
             let segment = rest.split('/').next().unwrap_or_default();

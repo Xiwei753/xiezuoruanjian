@@ -644,7 +644,7 @@ impl crate::sync::SyncService {
     ///   `RemoteChanged` → `DeleteLocal`，把用户保留的本地正文移进 trash。
     /// - **`BothChanged`**：只有 `canonical_known_hash()` 返回可证明的远端 MD5
     ///   时才覆盖 `known_files`。返回 `None` 时不拿本地 hash 冒充远端 hash。
-    /// 用户在冲突列表里的三种选择 — 都只应用当前对象的决议。
+    ///   用户在冲突列表里的三种选择 — 都只应用当前对象的决议。
     ///
     /// 选择结果通过一次正常对象事务写回：更新本地已确认版本 / 删除事实，
     /// 不在同步时另加"用户选过了"的状态。

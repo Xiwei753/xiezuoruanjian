@@ -59,7 +59,7 @@ pub(crate) fn local_manifest_storage_with_base(
 /// 稀疏轮的增量发布视图：只返回本 delta 涉及的 objects/indexes 与根。
 ///
 /// merge 已把 `ManifestDelta` 持久化进本地 [`ManifestStore`]（`apply_delta`
-/// + 一次事务，本地根已指向新索引/对象）。因此发布端不能再调
+/// 并完成一次事务，本地根已指向新索引/对象。因此发布端不能再调
 /// `plan_write_all` 展开完整可达集合，也不重新 `apply_delta`（那会重算全量
 /// 可达集合、且只报告根变化）：这里只按 delta 涉及的 namespace/object_key
 /// 从当前根取出变化文件的 identity 与字节。
