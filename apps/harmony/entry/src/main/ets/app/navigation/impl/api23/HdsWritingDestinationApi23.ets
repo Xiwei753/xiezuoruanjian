@@ -99,13 +99,13 @@ export struct HdsWritingDestinationApi23 {
       },
       style: {
         // HDS 在背景层整宽采样正文，下沿渐退；原生返回键和胶囊在上方。
-        // stackBuilder 不加二次模糊，否则会采样到先绘制的原生返回键。
+        // 顶栏不铺底色，也不叠加模糊层；只对身后的页面做原生渐变模糊。
         scrollEffectOpts: {
           enableScrollEffect: false,
           scrollEffectType: ScrollEffectType.GRADIENT_BLUR
         },
         originalStyle: {
-          backgroundStyle: { backgroundColor: $r('sys.color.background_secondary'), blurRadius: 20, maskExtraHeight: 22 }
+          backgroundStyle: { backgroundColor: Color.Transparent, blurRadius: 20, maskExtraHeight: 32 }
         },
         // ADAPTIVE 是官方《沉浸光感》示例里的值，标题栏的按压光要靠它。
         systemMaterialEffect: {

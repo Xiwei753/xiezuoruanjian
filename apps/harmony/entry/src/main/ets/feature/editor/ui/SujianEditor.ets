@@ -19,7 +19,6 @@ import { CommittedInk, NativeRichEditorBridge, NativeEditorStateEvent } from '..
 import { EditorSessionCoordinator } from '../session/EditorSessionCoordinator'
 import { TextOffsetMapper } from '../input/TextOffsetMapper'
 import { EditorViewportState } from '../render/EditorViewportState'
-import { writingTopEdgeBlurStops } from '../render/WritingTopEdgeBlur'
 import { getHandwritingRanges, GlyphRange, handwritingClip } from '../render/HandwritingReveal'
 import {
   StyledParagraphIndentOptions,
@@ -44,7 +43,6 @@ const EDITOR_TOP_PADDING_VP = 20
 const EDITOR_BOTTOM_PADDING_VP = 32
 const COMPACT_EDITOR_TOP_PADDING_VP = 8
 const COMPACT_EDITOR_BOTTOM_PADDING_VP = 12
-const COMPACT_EDITOR_EDGE_BLUR_RADIUS = 16
 // 快照是内存态更新，150ms 合并一次即可；落盘仍由 Checkpoint/Worker 合并。
 const EDITOR_SNAPSHOT_DEBOUNCE_MS = 150
 // 中文标点排版使用系统正常断行 + 高质量换行策略，不能再用 BREAK_ALL 覆盖系统断行。
@@ -229,8 +227,6 @@ export struct SujianEditor {
   private inkRanges: GlyphRange[] = []
   private editorWidthVp: number = 0
   private editorHeightVp: number = 0
-  @State private compactEdgeScrolled: boolean = false
-  @State private compactEdgeHeightVp: number = 0
   private punctuationModifier: RichEditorPunctuationModifier = new RichEditorPunctuationModifier()
   // 非热路径读取到的实际段落样式（诊断报告真实值）。
   private appliedWordBreakLabel: string = 'unknown'
@@ -979,9 +975,6 @@ export struct SujianEditor {
     }
     const text: string = this.richEditorBridge !== null ? this.richEditorBridge.getCurrentText() : ''
     const geometry: EditorViewportGeometry = this.sampleViewportGeometry(text)
-    if (this.immersiveTopEdge && geometry.topVisibleByteOffset >= 0) {
-      this.compactEdgeScrolled = geometry.topVisibleByteOffset > 0
-    }
     const widthPx: number = Math.max(0, this.vpToPx(this.editorWidthVp))
     const heightPx: number = Math.max(0, this.vpToPx(this.editorHeightVp))
     // 本编辑器正文纵向流式排版、不横向滚动：内容宽度按视口宽度上报，不伪造横向范围。
@@ -1398,16 +1391,6 @@ export struct SujianEditor {
     this.clearInk()
   }
 
-  private compactTopEdgeBlur(): LinearGradientBlurOptions | undefined {
-    if (!this.immersiveTopEdge || !this.compactEdgeScrolled || this.compactEdgeHeightVp <= 0) {
-      return undefined
-    }
-    return {
-      direction: GradientDirection.Bottom,
-      fractionStops: writingTopEdgeBlurStops(this.compactEdgeHeightVp)
-    }
-  }
-
   build() {
     Stack() {
       RichEditor({ controller: this.richEditorController })
@@ -1418,9 +1401,6 @@ export struct SujianEditor {
         .barState(BarState.Off)
         .clip(this.immersiveTopEdge ? false : undefined)
         .clipShape(this.inkClip)
-        // 在原生正文裁切线之前衰减墨迹；不采样顶栏控件，也不调整正文布局或命中。
-        .linearGradientBlur(this.immersiveTopEdge && this.compactEdgeScrolled && this.compactEdgeHeightVp > 0
-          ? COMPACT_EDITOR_EDGE_BLUR_RADIUS : undefined, this.compactTopEdgeBlur())
         // 自绘光标可见时隐藏原生光标，避免出现两个光标；其余情况恢复原生颜色。
         .caretColor(this.caretVisual.visible ? Color.Transparent : this.caretColor)
         .onReady(() => {
@@ -1497,9 +1477,6 @@ export struct SujianEditor {
           this.clearInk()
           this.editorWidthVp = Number(newArea.width)
           this.editorHeightVp = Number(newArea.height)
-          if (this.immersiveTopEdge) {
-            this.compactEdgeHeightVp = this.editorHeightVp
-          }
           this.scheduleCaretGeometryRefresh(true)
           this.scheduleRuntimeSnapshot()
           // 宽度变化会重新换行：行高前缀和失效，采样组件尺寸 + 视口锚点。
