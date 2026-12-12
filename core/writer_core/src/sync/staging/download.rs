@@ -319,6 +319,14 @@ fn download_batch<T: Sync>(items: &[T], download: impl Fn(&T) -> Result<()> + Sy
     })
 }
 
+pub(crate) fn write_staging_blob(staging_root: &Path, rel: &str, content: &[u8]) -> Result<()> {
+    let path = staging_root.join(rel);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::storage::transaction::atomic_write_bytes(&path, content)
+}
+
 #[cfg(test)]
 mod tests {
     use super::download_batch;
@@ -352,12 +360,4 @@ mod tests {
             .contains("synthetic transport failure"));
         assert_eq!(finished.load(Ordering::SeqCst), 4);
     }
-}
-
-pub(crate) fn write_staging_blob(staging_root: &Path, rel: &str, content: &[u8]) -> Result<()> {
-    let path = staging_root.join(rel);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    crate::storage::transaction::atomic_write_bytes(&path, content)
 }

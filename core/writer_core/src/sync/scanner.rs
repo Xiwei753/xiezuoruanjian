@@ -188,77 +188,6 @@ pub(crate) fn visit_sync_paths(
     Ok(())
 }
 
-#[cfg(test)]
-mod global_annotation_tests {
-    use super::*;
-
-    #[test]
-    fn starmap_group_walks_owned_buckets_without_entering_sibling_graphs() {
-        let root = tempfile::tempdir().unwrap();
-        let owned = "starmaps/sm_a/nodes/no/node-a.json";
-        let sibling = "starmaps/sm_ab/nodes/no/node-b.json";
-        let derived = "starmaps/sm_a/graph.json";
-        for path in [owned, sibling, derived] {
-            let absolute = root.path().join(path);
-            std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
-            std::fs::write(absolute, b"{}").unwrap();
-        }
-        let group = AppDataGroup::Starmap("sm_a".into());
-        let target = SyncTarget::app_data_group(group.clone());
-        let mut visited = Vec::new();
-        visit_sync_paths(root.path(), Some(&group), |_, path| {
-            visited.push(path);
-            Ok(())
-        })
-        .unwrap();
-        assert!(visited.iter().any(|path| path == owned));
-        assert!(!visited.iter().any(|path| path == sibling));
-        let uploads: Vec<_> = scan_for_sync_target(root.path(), &target)
-            .unwrap()
-            .into_iter()
-            .filter(|entry| matches!(entry.sync_kind, SyncKind::Upload))
-            .map(|entry| entry.relative_path)
-            .collect();
-        assert_eq!(uploads, vec![owned]);
-    }
-
-    #[test]
-    fn global_group_scans_existing_annotation_records_without_admitting_other_files() {
-        let root = tempfile::tempdir().expect("temporary app data root");
-        for path in [
-            "annotations/tags/tag_1.json",
-            "annotations/links/link-1.json",
-            "annotations/links/local.tmp",
-            "annotations/notes/note_1.json",
-        ] {
-            let absolute = root.path().join(path);
-            std::fs::create_dir_all(absolute.parent().expect("record parent"))
-                .expect("create annotation directory");
-            std::fs::write(absolute, b"{}").expect("write annotation record");
-        }
-
-        let target = SyncTarget::app_data_group(AppDataGroup::Global);
-        let mut uploads = scan_for_sync_target(root.path(), &target)
-            .expect("scan app global group")
-            .into_iter()
-            .filter(|entry| matches!(entry.sync_kind, SyncKind::Upload))
-            .map(|entry| entry.relative_path)
-            .collect::<Vec<_>>();
-        uploads.sort();
-        assert_eq!(
-            uploads,
-            vec![
-                "annotations/links/link-1.json".to_string(),
-                "annotations/tags/tag_1.json".to_string(),
-            ]
-        );
-        assert_eq!(
-            crate::sync::config_store::app_data_group_for_path("annotations/links/link-1.json"),
-            Some(AppDataGroup::Global)
-        );
-    }
-}
-
 /// 基于扫描结果和同步状态构建 `SyncPlan`。
 ///
 /// - 首次同步：所有白名单文件上传
@@ -394,4 +323,75 @@ fn build_sync_plan_for_scope(
     }
 
     Ok(plan)
+}
+
+#[cfg(test)]
+mod global_annotation_tests {
+    use super::*;
+
+    #[test]
+    fn starmap_group_walks_owned_buckets_without_entering_sibling_graphs() {
+        let root = tempfile::tempdir().unwrap();
+        let owned = "starmaps/sm_a/nodes/no/node-a.json";
+        let sibling = "starmaps/sm_ab/nodes/no/node-b.json";
+        let derived = "starmaps/sm_a/graph.json";
+        for path in [owned, sibling, derived] {
+            let absolute = root.path().join(path);
+            std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
+            std::fs::write(absolute, b"{}").unwrap();
+        }
+        let group = AppDataGroup::Starmap("sm_a".into());
+        let target = SyncTarget::app_data_group(group.clone());
+        let mut visited = Vec::new();
+        visit_sync_paths(root.path(), Some(&group), |_, path| {
+            visited.push(path);
+            Ok(())
+        })
+        .unwrap();
+        assert!(visited.iter().any(|path| path == owned));
+        assert!(!visited.iter().any(|path| path == sibling));
+        let uploads: Vec<_> = scan_for_sync_target(root.path(), &target)
+            .unwrap()
+            .into_iter()
+            .filter(|entry| matches!(entry.sync_kind, SyncKind::Upload))
+            .map(|entry| entry.relative_path)
+            .collect();
+        assert_eq!(uploads, vec![owned]);
+    }
+
+    #[test]
+    fn global_group_scans_existing_annotation_records_without_admitting_other_files() {
+        let root = tempfile::tempdir().expect("temporary app data root");
+        for path in [
+            "annotations/tags/tag_1.json",
+            "annotations/links/link-1.json",
+            "annotations/links/local.tmp",
+            "annotations/notes/note_1.json",
+        ] {
+            let absolute = root.path().join(path);
+            std::fs::create_dir_all(absolute.parent().expect("record parent"))
+                .expect("create annotation directory");
+            std::fs::write(absolute, b"{}").expect("write annotation record");
+        }
+
+        let target = SyncTarget::app_data_group(AppDataGroup::Global);
+        let mut uploads = scan_for_sync_target(root.path(), &target)
+            .expect("scan app global group")
+            .into_iter()
+            .filter(|entry| matches!(entry.sync_kind, SyncKind::Upload))
+            .map(|entry| entry.relative_path)
+            .collect::<Vec<_>>();
+        uploads.sort();
+        assert_eq!(
+            uploads,
+            vec![
+                "annotations/links/link-1.json".to_string(),
+                "annotations/tags/tag_1.json".to_string(),
+            ]
+        );
+        assert_eq!(
+            crate::sync::config_store::app_data_group_for_path("annotations/links/link-1.json"),
+            Some(AppDataGroup::Global)
+        );
+    }
 }

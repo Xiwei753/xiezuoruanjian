@@ -132,7 +132,7 @@ fn cross_canvas_link_blocks_target_node_removal() {
     // Reopen so the first delete must discover the cross-canvas reference
     // from the persisted annotation repository with no loaded source overlay.
     drop(api);
-    let api = WriterCoreApi::new(tmp.path(), &tmp.path().join("projects"));
+    let api = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
 
     // 删除 B 的 b1：Link target 是外部（owner=R）依赖。
     let error = api
