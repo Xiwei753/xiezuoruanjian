@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #954 / #964 white-box QML wiring guards.
 //!
 //! The QML components need the full Kirigami/qrc runtime, so these tests assert

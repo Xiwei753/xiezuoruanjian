@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #835 评论 6020436389 — 宽屏写作区 / 设置页 QML 接线守卫。
 //!
 //! WHITE_BOX 验证策略：QML 无法在本仓库的 Rust 测试里实例化（组件依赖
@@ -70,14 +69,6 @@ fn slice_between(src: &str, start_marker: &str, end_marker: &str) -> String {
         .find(end_marker)
         .unwrap_or_else(|| panic!("end marker `{end_marker}` must exist after `{start_marker}`"));
     rest[..end].to_string()
-}
-
-/// 取 `start_marker`（含）到文件结尾之间的源码。
-fn slice_from(src: &str, start_marker: &str) -> String {
-    let start = src
-        .find(start_marker)
-        .unwrap_or_else(|| panic!("start marker `{start_marker}` must exist"));
-    src[start..].to_string()
 }
 
 // ─────────────────────────────────────────────────────────────────────────

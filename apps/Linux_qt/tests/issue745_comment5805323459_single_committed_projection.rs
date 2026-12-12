@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #745 评论 5805323459 — 正文状态收口为单一平台投影。
 //!
 //! WHITE_BOX 守卫：Qt 端只允许两份正文状态 —— Core `EditorKernel`（业务真相）

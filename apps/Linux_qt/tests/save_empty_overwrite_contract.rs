@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use tempfile::tempdir;
 use writer_core::api::error::WriterError;

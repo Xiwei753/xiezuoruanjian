@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! The Qt sync worker opens a different Core instance from the settings page.
 //! The saved profile is then passed by value to diagnostics, preview or sync.
 #![allow(clippy::unwrap_used)]

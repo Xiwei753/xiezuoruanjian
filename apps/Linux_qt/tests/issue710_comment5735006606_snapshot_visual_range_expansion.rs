@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #710 评论 5735006606 snapshot 视觉范围扩展守卫。
 //!
 //! Issue #826/#901: 旧 composition 坐标契约（compute_affected_paragraph_ranges

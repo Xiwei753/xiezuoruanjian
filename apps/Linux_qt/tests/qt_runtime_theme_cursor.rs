@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #707 评论 5724685300 — 深色模式真实 Qt 行为测试。
 //!
 //! 本测试直接构造 `LinuxThemeController` 生产对象，调用其 pub 方法

@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #902 — StarMap authored 坐标升级为 f64，Qt 桥接层不得再截断成 f32。
 //!
 //! 背景：Core 已把 `StarMapPoint` / `StarMapPointDto` 从 f32 升级为 f64，让远离

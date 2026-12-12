@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #738 评论 5789470425 修复验证测试 — 验证改法已落实：
 //! 1. Issue #904 清理后 canonical document snapshot 由 EditorLayout 单一持有，
 //!    Pipeline 不再有第二份 canonical / reconcile 链（旧 current_canonical_snapshot、

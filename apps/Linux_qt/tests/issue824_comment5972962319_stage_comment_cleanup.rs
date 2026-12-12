@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #824 评论 5972962319 结构守卫 — 生产代码里不得再描述已删除的
 //! 「旧 route 串行 + 新旧 stage 混在一条 track」模型。
 //!

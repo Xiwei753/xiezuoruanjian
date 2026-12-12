@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #722 中仍有效的文档坐标和滚动坐标守卫。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -36,22 +35,6 @@ fn function_window(src: &str, fn_marker: &str, window_chars: usize) -> String {
     src[pos..window_end].to_string()
 }
 
-/// 在 `src` 中定位 `anchor`，返回 anchor 之后 `window_chars` 字符的窗口。
-fn window_after(src: &str, anchor: &str, window_chars: usize) -> String {
-    let pos = src
-        .find(anchor)
-        .unwrap_or_else(|| panic!("anchor not found: {}", anchor));
-    let end = pos + anchor.len() + window_chars;
-    let safe_end = (0..=end.min(src.len()))
-        .rev()
-        .find(|&e| src.is_char_boundary(e))
-        .unwrap_or(pos);
-    if safe_end > pos {
-        src[pos..safe_end].to_string()
-    } else {
-        src[pos..].to_string()
-    }
-}
 
 // =========================================================================
 // 问题1: 正文事务的 caret 仍然是旧 scroll_y 下的视口坐标

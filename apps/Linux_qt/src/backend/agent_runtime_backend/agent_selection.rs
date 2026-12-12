@@ -169,7 +169,6 @@ impl AgentRuntimeBackendRust {
         self.start_model_probe(false);
     }
 
-    #[allow(dead_code)]
     pub(super) fn switch_agent(
         &mut self,
         agent_id: String,

@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #705 结构守卫 — 旧字段不能重新出现。
 //!
 //! 本测试只保留"旧字段不能重新出现"的结构守卫。能通过真实行为覆盖的

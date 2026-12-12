@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #738 评论 5797637204 修复后守卫测试 — 验证 composition commit 路径
 //! `record_composition_commit_transaction` 已走 canonical basis 闭环，与普通正文路径
 //! `pipeline.rs::prepare_edit_motion` 结构一致。
@@ -59,7 +58,9 @@ fn function_window(src: &str, fn_marker: &str, window_size: usize) -> String {
 // 用实际方法调用标记（带 `(`）区分注释中的方法名提及。
 // 注释里写 `reconcile_active_transactions_with_canonical 的新 canonical` 不带 `(`，
 // 实际调用 `.reconcile_active_transactions_with_canonical(` 带 `(`。
+#[allow(dead_code)] // 保留给未启用分支的源码断言。
 const RECONCILE_CALL: &str = ".reconcile_active_transactions_with_canonical(";
+#[allow(dead_code)] // 保留给未启用分支的源码断言。
 const HANDLE_CALL: &str = ".handle_composition_commit_or_cancel(";
 
 // =========================================================================

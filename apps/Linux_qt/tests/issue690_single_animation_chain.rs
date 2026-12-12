@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #690 的仍有效守卫：独立光标动画、光标闪烁、空正文布局兜底和低频 QML 定时器。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]

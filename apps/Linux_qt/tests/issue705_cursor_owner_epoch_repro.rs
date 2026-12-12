@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #705 评论 5717380886 复现测试 — 活动正文事务仍会无条件抢回光标所有权。
 //!
 //! 本测试为 WHITE_BOX 结构守卫复现:验证当前实现中,活动正文(Insert/Delete)

@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #814 评论 5935285879 — 星图共享选中 + 递归坐标模型守卫（主体功能 B）。
 //!
 //! WHITE_BOX 验证：读取 QML 源码，确定性断言共享选中与递归下传的不变量，防止回退。

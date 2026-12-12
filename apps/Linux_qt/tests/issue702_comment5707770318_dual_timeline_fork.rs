@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #702 评论 5707770318 仍有效的光标时间线结构守卫。
 //!
 //! WHITE_BOX 结构守卫：这些结构的不存在即证实了缺陷已被消除（修复成功）。

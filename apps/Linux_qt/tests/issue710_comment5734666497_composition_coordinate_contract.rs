@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #710 评论 5734666497 调用层坐标契约守卫。
 //!
 //! WHITE_BOX 验证：composition commit/cancel 调用层把 old/new 坐标正确分开。

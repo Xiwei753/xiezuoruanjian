@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #826 评论 33 修复后守卫测试 — Pipeline layout revision 链。
 //!
 //! 取代已失效的 Issue #738 评论 5793319451 source guard：那个文件还在查 #826 已经
@@ -50,12 +49,6 @@ fn function_window(src: &str, fn_marker: &str, window_size: usize) -> String {
     src[pos..window_end].to_string()
 }
 
-/// 真正的提交语句形态（12 空格缩进）。
-///
-/// 必须用带缩进的语句形态定位：`prepare_edit_motion` 的文档注释里还有一处
-/// 提到 `self.layout_revision = new_revision;` 字面量的说明，用裸字符串 `find`
-/// 会命中那句注释，守卫就分不清「语句存在」和「注释里提到过」。
-const COMMIT_STMT: &str = "\n            self.layout_revision = new_revision;";
 
 fn prepare_edit_motion_window() -> String {
     // #901 重写后 prepare_edit_motion 已删除，编辑结果通过 text_motion.begin_or_retarget

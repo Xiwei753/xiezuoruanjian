@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #710 评论 5735006606 零长度 range 段落扩展修复的 WHITE_BOX 守卫测试。
 //!
 //! 这个测试文件最初在 reproduction 阶段确认 bug 存在（零长度 range 不生成动画视觉）。

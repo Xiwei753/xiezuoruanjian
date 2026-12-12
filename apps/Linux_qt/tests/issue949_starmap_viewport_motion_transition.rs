@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #949 — Linux_Qt 星图连续缩放镜头 + 子星图穿越过渡守卫。
 //!
 //! 诊断包（2026-10-18 18:42）记录多次 `starmap.scene_enter` / `scene_exit`：

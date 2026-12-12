@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #832 评论 5998365709 — Linux_Qt 星图单一输入路由 + 显式根/嵌套身份守卫。
 //!
 //! 诊断包显示：同一次手势被根 Canvas 的递归命中与 Node/Embed 自带的

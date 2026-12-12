@@ -261,17 +261,6 @@ pub(crate) struct LegacyData {
     pub(crate) facts: Vec<(DraftFactIndex, String)>,
 }
 
-#[allow(dead_code)]
-pub(crate) fn read_legacy(path: &Path, project_id: &str, chapter_id: &str) -> Option<LegacyData> {
-    match read_legacy_checked(path, project_id, chapter_id) {
-        Ok(legacy) => legacy,
-        Err(error) => {
-            log::warn!("{error}");
-            None
-        }
-    }
-}
-
 /// 严格读取旧格式单文件：区分“不存在”与“存在但读不出/身份不符”。
 pub(crate) fn read_legacy_checked(
     path: &Path,

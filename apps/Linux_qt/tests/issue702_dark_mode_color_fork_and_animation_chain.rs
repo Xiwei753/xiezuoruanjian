@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #702 修复验证 — 深色模式颜色分叉与编辑器动画绘制链失效。
 //!
 //! 本测试只保留确实只能做静态架构约束的检查。能通过对象行为测试的部分
@@ -126,21 +125,6 @@ fn issue702_text_visual_operation_kind_no_cursor_variant() {
             rel
         );
     }
-}
-
-fn function_window(src: &str, fn_marker: &str, window_chars: usize) -> String {
-    let pos = src
-        .find(fn_marker)
-        .unwrap_or_else(|| panic!("{} 必须存在", fn_marker));
-    let target_end = pos + window_chars;
-    let window_end = src
-        .char_indices()
-        .take_while(|(i, _)| *i < target_end)
-        .last()
-        .map(|(i, c)| i + c.len_utf8())
-        .unwrap_or(src.len())
-        .min(src.len());
-    src[pos..window_end].to_string()
 }
 
 #[test]

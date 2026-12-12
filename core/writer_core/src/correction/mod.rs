@@ -2932,12 +2932,21 @@ impl CorrectionStore {
     }
 
     fn next_lexicon_version(&self) -> Result<u64, WriterError> {
-        self.inner
-            .next_lexicon_version
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |version| {
-                version.checked_add(1)
-            })
-            .map_err(|_| WriterError::Other("correction lexicon version exhausted".into()))
+        let mut current = self.inner.next_lexicon_version.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(1)
+                .ok_or_else(|| WriterError::Other("correction lexicon version exhausted".into()))?;
+            match self.inner.next_lexicon_version.compare_exchange_weak(
+                current,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Ok(next),
+                Err(actual) => current = actual,
+            }
+        }
     }
 
     /// Resolve the configured model into a single process-shared session.

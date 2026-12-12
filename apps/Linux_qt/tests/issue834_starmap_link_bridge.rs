@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #834 — Linux_Qt 星图：超链接改内部跳转 Link、右键补连线、子星图改反色圆形视觉。
 //!
 //! 本文件锁住本轮结构不变量，防止回退：

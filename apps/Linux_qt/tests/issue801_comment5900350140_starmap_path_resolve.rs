@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #801 评论 5900350140 — root starmap + 路径段的当前层解析/加载守卫。
 //!
 //! WHITE_BOX + 真实运行验证评论 5900350140 的要求：

@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #727 中仍有效的光标坐标、自动跟随和主题边界守卫。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]

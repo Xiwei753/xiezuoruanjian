@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #824 评论 5972388049 结构守卫 — PointerClick 只解绑 caret，文字继续收口。
 //!
 //! 复核结论：主路线（patch 驱动分类 / retarget 新 route / 单次全局 easing /

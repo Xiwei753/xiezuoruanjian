@@ -1,5 +1,4 @@
 #![allow(clippy::doc_lazy_continuation)]
-#![allow(dead_code)] // 集成测试常量按用例裁剪后可能未用。
 //! Issue #738 评论 5798704669 复现测试 — 验证两个直接影响连续动画的结构缺陷
 //! 在当前代码中确实存在。
 //!
@@ -74,7 +73,6 @@ fn function_window(src: &str, fn_marker: &str, window_size: usize) -> String {
 
 // 用实际方法调用标记（带 `(`）区分注释中的方法名提及。
 const CANCEL_CALL: &str = ".cancel_active_composition(";
-const HANDLE_CALL: &str = ".handle_composition_commit_or_cancel(";
 
 // =========================================================================
 // 缺陷1: record_composition_commit_transaction 先 cancel 旧 composition 再采 handoff
