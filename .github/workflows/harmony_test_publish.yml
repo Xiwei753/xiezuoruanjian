@@ -16,6 +16,8 @@ on:
       - 'tools/setup_harmony_cli.sh'
       - 'tools/setup_harmony_build_profile.sh'
       - 'tools/publish_harmony_test.py'
+      - 'tools/agc/stream-upload.ts'
+      - '.github/workflows/harmony_test_publish.yml'
   workflow_dispatch:
     inputs:
       existing_version_id:
@@ -287,6 +289,7 @@ jobs:
       - name: Deploy to AGC invitation testing
         if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         id: agc
+        timeout-minutes: 40
         shell: bash
         env:
           AGC_SERVICE_ACCOUNT_JSON: ${{ steps.agc_credentials.outputs.json }}
@@ -301,6 +304,7 @@ jobs:
           git -C "$action_dir" rev-parse HEAD
           test "$(git -C "$action_dir" rev-parse HEAD)" = "e3ea3b6b1c30864f4e4f8fbeb3e6322580ee9330"
 
+          cp tools/agc/stream-upload.ts "$action_dir/src/stream-upload.ts"
           python3 - "$action_dir/src/testing.ts" <<'PY'
           import sys
           from pathlib import Path
@@ -312,7 +316,8 @@ jobs:
           import_replacement = """import * as core from '@actions/core'
           import * as fs from 'fs'
           import * as nodePath from 'path'
-          import { computeFileSha256, getUploadUrl, uploadFile } from './upload'
+          import { computeFileSha256, getUploadUrl } from './upload'
+          import { uploadWithRetry } from './stream-upload'
           """
           if source.count(import_anchor) != 1:
               raise SystemExit(
@@ -356,16 +361,11 @@ jobs:
           }
           const iconStats = fs.statSync(iconPath)
           const iconSha256 = await computeFileSha256(iconPath)
-          const iconUpload = await getUploadUrl(
-            client,
-            appId,
-            nodePath.basename(iconPath),
-            iconStats.size,
-            iconSha256,
-            6
+          const iconUpload = await uploadWithRetry(iconPath, async () =>
+            (await getUploadUrl(client, appId, nodePath.basename(iconPath),
+              iconStats.size, iconSha256, 6)).urlInfo
           )
-          await uploadFile(iconUpload.urlInfo, iconPath)
-          const iconObjectId = iconUpload.urlInfo.objectId
+          const iconObjectId = iconUpload.objectId
           core.info('Uploaded HarmonyOS test-version app icon')
 
           // HarmonyOS multi-device test submission requires version-level language metadata.
@@ -381,9 +381,6 @@ jobs:
             ]
           }]"""
           source = source[:language_start] + language_replacement + source[language_end:]
-          # Only retire older versions once the replacement package has been
-          # compiled and its test metadata updated. This avoids withdrawing a
-          # working test when building or uploading the next one fails.
           # Retry only when Huawei's review queue is full, using the same draft.
           submit_call_anchor = """  const resp = await client.post<SubmitTestVersionResponse>(
               '/publish/v2/test/app/version/submit',
@@ -417,9 +414,27 @@ jobs:
           source = source.replace(submit_call_anchor, submit_call_replacement, 1)
 
           path.write_text(source, encoding="utf-8")
+
+          main_path = path.with_name("main.ts")
+          main = main_path.read_text(encoding="utf-8")
+          upload_import = "import { computeFileSha256, getUploadUrl, uploadFile } from './upload'"
+          upload_start = main.index("    // 5. Get upload URL")
+          upload_end = main.index("    // 7. Create test version", upload_start)
+          if main.count(upload_import) != 1:
+              raise SystemExit("Pinned upstream upload import missing")
+          main = main[:upload_start] + """    const urlInfo = await uploadWithRetry(resolvedAppPath, async () =>
+                (await getUploadUrl(client, appId, fileName, contentLength, sha256, releaseType)).urlInfo
+              )
+
+          """ + main[upload_end:]
+          main = main.replace(upload_import, "import { computeFileSha256, getUploadUrl } from './upload'\n"
+              "import { uploadWithRetry } from './stream-upload'", 1)
+          main_path.write_text(main, encoding="utf-8")
           PY
 
           npm --prefix "$action_dir" ci
+          npm --prefix "$action_dir" run build
+          AGC_UPLOAD_MODULE="$action_dir/lib/stream-upload.js" node --test tools/agc/stream-upload.test.cjs
           npm --prefix "$action_dir" run package
 
           env             "INPUT_SERVICE-ACCOUNT-JSON=$AGC_SERVICE_ACCOUNT_JSON"             "INPUT_APP-ID=$AGC_APP_ID"             "INPUT_APP-PATH=$AGC_APP_PATH"             "INPUT_LANGUAGE=zh-Hans"             "INPUT_TEST-DESC=素笺自动测试版"             "INPUT_RELEASE-TYPE=6"             "INPUT_TEST-TYPE=3"             "INPUT_TEST-GROUP-NAME=Sujian CI"             "INPUT_GENERATE-INVITE-CODE=false"             node "$action_dir/dist/index.js"
