@@ -41,6 +41,11 @@ GENERATED_PATH_PREFIXES: tuple[str, ...] = (
     "apps/android/app/build/",
     "apps/android/core/designsystem/build/",
     "apps/android/core/platform/build/",
+    # Windows Qt 的 src/shared 由 apps/windows/qt/build.rs 在构建时从
+    # apps/Linux_qt/src 镜像生成，不是手工维护的生产源码。
+    "apps/windows/qt/src/shared/",
+    # 第三方 vendored 代码不参与本仓库源码结构治理。
+    "third_party/",
     "bindings/",
     "target/",
 )

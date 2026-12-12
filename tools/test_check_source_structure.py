@@ -426,6 +426,10 @@ fn mixed() {
         self.assertFalse(MODULE.is_production_source(Path("src/foo_tests.rs")))
         self.assertFalse(MODULE.is_production_source(Path("target/x.rs")))
         self.assertFalse(MODULE.is_production_source(Path("bindings/x.rs")))
+        self.assertFalse(
+            MODULE.is_production_source(Path("apps/windows/qt/src/shared/editor/scene_graph.rs"))
+        )
+        self.assertFalse(MODULE.is_production_source(Path("third_party/libgit2-sys/lib.rs")))
 
     def test_is_production_source_kotlin(self) -> None:
         self.assertTrue(

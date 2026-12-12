@@ -11,8 +11,6 @@
 // author-confirmed alias or misspelling relation. There is no automatic
 // similarity scan and no unknown-name recognition.
 
-#![allow(dead_code)]
-
 /// Upper bound for an author-confirmed work entity. This is only a sanity
 /// limit for the inventory; exact protection handles arbitrary text.
 const MAX_ENTITY_CHARS: usize = 64;
@@ -109,10 +107,14 @@ impl WorkEntityLexicon {
         true
     }
 
+    // 供测试与后续实体一致性检查读取；当前生产路径尚未调用。
+    #[allow(dead_code)]
     pub(crate) fn entities(&self) -> &[WorkEntity] {
         &self.entities
     }
 
+    // 供测试与后续实体一致性检查读取；当前生产路径尚未调用。
+    #[allow(dead_code)]
     pub(crate) fn aliases(&self) -> &[String] {
         &self.aliases
     }
@@ -123,6 +125,8 @@ impl WorkEntityLexicon {
         &self.misspellings
     }
 
+    // 供测试与后续实体一致性检查读取；当前生产路径尚未调用。
+    #[allow(dead_code)]
     pub(crate) fn is_empty(&self) -> bool {
         self.entities.is_empty() && self.aliases.is_empty() && self.misspellings.is_empty()
     }
