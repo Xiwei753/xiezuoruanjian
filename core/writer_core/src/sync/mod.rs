@@ -51,6 +51,8 @@ pub(crate) mod hash;
 /// 成功 Core 事务留下的本地对象变更事实（同步版本投影的提交时间/设备来源）。
 pub(crate) mod local_mutations;
 pub mod lww;
+/// 工作区本地维护：Git 对象库整理与过期 staging 目录清理。
+pub mod maintenance;
 pub(crate) mod manifest_delta;
 pub(crate) mod object_compare;
 ///   待删除同步 target 的持久化（provider-neutral）。

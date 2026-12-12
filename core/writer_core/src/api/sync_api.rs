@@ -1220,7 +1220,30 @@ impl WriterCoreApi {
             );
         }
         record_sync_diagnostic("sync.run.end", "sync.run", fields);
+        // 本地维护在同步线程内、同步终态之后执行：没有并发同步，可以安全地
+        // 重新打包工作区历史仓库与同步缓存仓库，并清掉遗留的 staging run。
+        // 7 天节流（到期才整库重新打包）；维护失败只记日志，不改变本次同步结果。
+        self.maintain_workspace_after_sync();
         result
+    }
+
+    /// 同步终态后的本地维护入口：Git 对象库整理 + 过期 staging 清理。
+    ///
+    /// 只删除可重建的缓存与已被新 pack 覆盖的对象，不触碰作品正文、设置和
+    /// 本地历史提交；失败不影响同步结果。
+    fn maintain_workspace_after_sync(&self) {
+        let Some(layout) = self.workspace_git_layout_snapshot() else {
+            log::warn!("[maintenance] workspace git layout unavailable: skipping maintenance");
+            return;
+        };
+        match crate::sync::maintenance::maintain_workspace(&self.app_data_root, &layout, false) {
+            Ok(report) => {
+                if let Some(reason) = report.skipped_reason {
+                    log::debug!("[maintenance] workspace maintenance skipped: {reason}");
+                }
+            }
+            Err(error) => log::warn!("[maintenance] workspace maintenance failed: {error}"),
+        }
     }
 
     /// 持久化 checkpoint：只记录退避与"已消费的远端 HEAD"。

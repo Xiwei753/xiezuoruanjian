@@ -64,3 +64,11 @@ Git 同步的提交阶段把远端冲突快照与冲突记录一并发布；预�
 Git 冲突决议失败会在共用诊断日志留下 `sync.conflict.resolve_failed`，记录操作、失败阶段、错误码及适用的 I/O 类型；不记录对象路径或内容。星图刷新失败与文件应用失败分别记录，便于判断错误发生在落盘前还是落盘后。
 
 同步中断后的启动恢复以持久同步状态和 commit decision 为准，不再读取旧的 dirty index。公开回归验证启动时标记可重试错误、保留最近成功时间，以及禁用同步时不发起网络操作。
+
+## 本地维护与空间回收
+
+每轮 full sync 在终态之后、同一同步线程内调用 [maintenance.rs](maintenance.rs) 做一次本地维护。维护失败只记日志，不改变同步结果，也不把同步标成失败。整理对象是工作区本地历史仓库、`app-meta/sync/git-cache/<url 哈希>` 下的同步缓存仓库，以及 `full-sync-staging/<run_id>` 里超过 24 小时的遗留 run；作品正文、用户设置和本地历史提交都不在其中。
+
+[storage::git_gc](../storage/git_gc.rs) 补上 libgit2 没有的 `git gc`：把对象库里的对象（可达对象按 revwalk 顺序、其余合并进去）重新打成一个 pack，再删除对象全集已被这个新 pack 覆盖的旧 pack（连同 `.idx`/`.rev`）与新 pack 里已有的 loose 副本。不可达对象只被合并、不被删除，等价于 `git repack -a -d` 而不做 `git prune`。判断依据只有对象身份，不按"看起来不可达"猜删除，任何一步失败都停在删除之前。没有这一步时，每次保存提交的 loose object 与每轮 fetch 追加的 pack 会一直累积，工作区和缓存仓库会持续膨胀。
+
+最近一次成功整理时间记在 `app-meta/sync/gc_maintenance.local.json`（本机同步运行态，不参与同步与本地历史）。默认 7 天内最多整理一次，且只有 loose object 数量或体积达到阈值的仓库才真正重新打包，因此同步结束后不会每次都重写整个对象库。

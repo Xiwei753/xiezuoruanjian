@@ -6,6 +6,7 @@ pub mod journal;
 pub mod migration;
 pub mod transaction;
 
+pub mod git_gc;
 pub mod git_repo_layout;
 pub mod git_runtime;
 pub mod workspace_events;

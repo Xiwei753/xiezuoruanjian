@@ -119,6 +119,20 @@ impl WriterCoreApi {
         }
     }
 
+    /// 当前工作区本地 Git 布局的快照。
+    ///
+    /// 供同步终态后的本地维护（Git 对象库整理）使用；Android 可能把 git_dir
+    /// 放在外置目录，所以不能直接用 `app_data_root/.git`。锁中毒时返回 `None`，
+    /// 由调用方跳过维护。
+    pub(crate) fn workspace_git_layout_snapshot(
+        &self,
+    ) -> Option<crate::storage::git_repo_layout::GitRepoLayout> {
+        self.workspace_git_layout
+            .read()
+            .ok()
+            .map(|guard| guard.clone())
+    }
+
     /// 注入平台提供的稳定设备标识和当前运行平台，转发给 `WriterCore`。
     /// 平台初始化（`WriterAppService`）时调用，保证写作统计事件分区
     /// 首次解析来源设备时直接采用平台身份，且同步事件不会退化成 Desktop。

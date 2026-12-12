@@ -11,7 +11,7 @@
 | 应用数据根 | `settings.local.json`、旧 `settings.sync.json`、`device/current_device.json`、`recent_edits.json`、`recent_edits/devices/<device>.json` | [设置与设备](../settings/README.md)，最近编辑见[本机聚合与设备分区](../recent_edits/README.md) |
 | 应用数据根 | `starmaps/index.json`、`starmaps/<id>.meta.json`、`starmaps/<id>/{graph.json,nodes/,edges/,embeds/}`、`starmaps/library/`、`annotations/` | [星图](../starmap/README.md)逐对象写入，本体、实例与仓库域的链接各有所有者 |
 | 应用数据根 | `agent/conversations/<id>.json`、`stats/events/<设备>/`、`app-meta/stats/` | [Agent 会话](../agent/README.md)、[写作事件与证明](../writing_stats/README.md)；旧统计迁移标记、本机冲突诊断与统计分区分开 |
-| 应用/作品目录 | `app-meta/sync/` | 各 target 的状态、冲突和 manifest；全局用户配置、分组目录 `groups/<key>/` 与最近总体报告在应用根。路径规则、远端映射和清单 v2 见[同步](../sync/README.md) |
+| 应用/作品目录 | `app-meta/sync/` | 各 target 的状态、冲突和 manifest；全局用户配置、分组目录 `groups/<key>/` 与最近总体报告在应用根。`gc_maintenance.local.json` 记本机 Git 对象库整理时间，`git-cache/<url 哈希>/` 是可重建的 bare 缓存仓库。路径规则、远端映射和清单 v2 见[同步](../sync/README.md) |
 
 `chapter.meta.json` 的 `updated_at` 供界面显示正文最后编辑时间。同步只有在来源元数据与收到的正文摘要匹配时才沿用该时间；未写正文或无可确认的来源时间时留空。改名、备注、排序和下载落盘不计作正文编辑。
 
@@ -22,6 +22,6 @@
 3. 跨领域的删除、建立子图入口与工作区变更有各自的 [journal](journal/mod.rs)。保存阶段写入所需事实，后续历史、墓碑和贡献事件按 token/进度确认，恢复依据已落盘状态幂等重放；发生内容冲突时保留材料。通用事务检查快照，按提交顺序重放并在首个写入错误后保留余项，[章节恢复](../chapter/commit/journal/recovery.rs) 核对 before/after 摘要。
 4. 启动从 bootstrap 在工作区锁内恢复待处理贡献、确保本地 Git、处理存储 journal，再补记待确认的历史。[workspace_git](workspace_git/mod.rs) 区分 HEAD/index 恢复、提交与回滚。部分恢复失败会保留 journal 并写诊断，下次打开可重试；应看具体返回/报告判断完成状态。
 
-新增历史与 staging 路径复用 [workspace_paths](workspace_paths/mod.rs) 分类。用户内容和两类设置可以进入本地历史，运行态、凭据和缓存排除；同步引擎状态可供 staging 使用。远端业务白名单另由 sync 按 target 过滤。`git_runtime` 配置 vendored libgit2，Git 操作使用 [git2 0.20.4 Repository](https://docs.rs/git2/0.20.4/git2/struct.Repository.html)，升级时同时核对[本仓系统库补丁](../../../../third_party/README.md)。
+新增历史与 staging 路径复用 [workspace_paths](workspace_paths/mod.rs) 分类。用户内容和两类设置可以进入本地历史，运行态、凭据和缓存排除；同步引擎状态可供 staging 使用。远端业务白名单另由 sync 按 target 过滤。`git_runtime` 配置 vendored libgit2，Git 操作使用 [git2 0.21.0 Repository](https://docs.rs/git2/0.21.0/git2/struct.Repository.html)，升级时同时核对[本仓系统库补丁](../../../../third_party/README.md)。libgit2 不提供 `git gc`，[git_gc](git_gc.rs) 用同一套对象库把 refs 可达对象重新打成一个 pack，只删除已被这个新 pack 完全覆盖的旧 pack 与 loose 副本；调用时机与节流见[同步本地维护](../sync/README.md)。
 
 [workspace_paths](workspace_paths/mod.rs) 对已经使用 `/` 的路径借用 `str`，只有输入含反斜杠时构造规范化字符串；本地历史与 staging 共用同一分类入口，减少扫描一棵作品树时的重复分配。[Cow](https://doc.rust-lang.org/std/borrow/enum.Cow.html)
