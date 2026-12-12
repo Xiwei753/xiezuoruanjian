@@ -47,7 +47,8 @@ test('the compact HDS title bar uses a native gradient with the page tint and no
 test('only compact HDS writing uses a reduced top inset and unclipped editor edge', () => {
   assert.match(screen, /immersiveTopEdge: this\.useHdsNav && this\.layoutMode !== WideLayoutMode\.Wide/)
   assert.match(editor, /RichEditor\([\s\S]*?\.clip\(this\.immersiveTopEdge \? false : undefined\)/)
-  assert.match(editor, /top: this\.immersiveTopEdge \? 8 : EDITOR_TOP_PADDING_VP/)
+  assert.match(editor, /top: this\.immersiveTopEdge \? COMPACT_EDITOR_TOP_PADDING_VP : EDITOR_TOP_PADDING_VP/)
+  assert.match(editor, /bottom: this\.immersiveTopEdge \? COMPACT_EDITOR_BOTTOM_PADDING_VP : EDITOR_BOTTOM_PADDING_VP/)
   assert.match(hds, /if \(this\.showTitleBar\) \{[\s\S]*?\.ignoreLayoutSafeArea\(\[LayoutSafeAreaType\.SYSTEM\], \[LayoutSafeAreaEdge\.TOP\]\)[\s\S]*?\.hitTestBehavior\(HitTestMode\.None\)/)
 })
 
