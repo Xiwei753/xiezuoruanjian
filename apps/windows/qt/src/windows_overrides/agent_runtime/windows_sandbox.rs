@@ -598,6 +598,7 @@ fn quote_arg(arg: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "windows_sandbox/windows_sandbox_tests.rs"]
 mod windows_sandbox_tests;
 
 /// 创建可继承的管道句柄对。

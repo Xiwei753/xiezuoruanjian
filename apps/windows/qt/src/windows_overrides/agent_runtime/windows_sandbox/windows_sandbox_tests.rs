@@ -130,8 +130,7 @@ fn build_cmd_command_line_simple() {
 
 #[test]
 fn build_cmd_command_line_with_args() {
-    let result =
-        build_cmd_command_line("script.cmd", &["arg1".to_string(), "arg2".to_string()]);
+    let result = build_cmd_command_line("script.cmd", &["arg1".to_string(), "arg2".to_string()]);
     assert_eq!(result, "cmd.exe /d /s /c ^\"script.cmd arg1 arg2^\"");
 }
 

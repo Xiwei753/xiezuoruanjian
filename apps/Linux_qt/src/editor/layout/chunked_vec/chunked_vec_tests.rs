@@ -671,8 +671,7 @@ fn pcv_truncate_within_block() {
 #[test]
 fn pcv_truncate_then_access() {
     // truncate 后继续 get/get_mut/index 应正确。
-    let mut v =
-        PersistentChunkedVec::from_vec_with_capacity(vec![1, 2, 3, 4, 5, 6, 7, 8, 9], 3);
+    let mut v = PersistentChunkedVec::from_vec_with_capacity(vec![1, 2, 3, 4, 5, 6, 7, 8, 9], 3);
     v.truncate(6); // 块边界：保留 [1,2,3],[4,5,6]
     assert_eq!(v.to_vec(), vec![1, 2, 3, 4, 5, 6]);
     assert_eq!(v[5], 6);
