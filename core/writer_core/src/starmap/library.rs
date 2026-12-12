@@ -276,7 +276,7 @@ pub fn migrate_library(app_data_root: &Path) -> Result<StarMapLibraryIndex> {
     let now = crate::starmap::now_epoch();
     let mut index = load_library_index(app_data_root)?;
     index.updated_at = now;
-    let refs = StarMapReferenceIndex {
+    let mut refs = StarMapReferenceIndex {
         updated_at: now,
         ..StarMapReferenceIndex::default()
     };
