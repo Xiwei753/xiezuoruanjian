@@ -142,7 +142,7 @@ test('ancestor zoom refreshes child hit geometry on lookup without invalidating 
 test('embedded overview shares geometry and moves the retained layer without recording again', () => {
   const source = component('StarMapScene')
   assert.match(source, /NodeContainer\(this\.retainedSurface\)/)
-  assert.match(source, /if \(this\.graph && this\.isCameraScene\(\)\) \{\s*ForEach\(this\.graph\.nodes/)
+  assert.match(source, /if \(this\.isCameraScene\(\)\) \{\s*ForEach\(this\.interactionLayout\.nodes/)
   const body = source.split('  private updateRetainedScene(renders: PlatformEdgeRender[]): void {')[1].split('\n  }')[0]
   const update = new Function('renders', 'computeContentBounds', 'starmapNodeColor', stripTypeScriptTypes(body))
   const packets = []
@@ -281,4 +281,35 @@ test('pinch exit lands below entry coverage and keeps the child content center a
   assert.ok(target.scale * 800 / 4 <= 360 * .7 * .82 + 1e-9)
   assert.ok(Math.abs(target.offsetX + 150 * target.scale - 177) < 1e-9)
   assert.ok(Math.abs(target.offsetY + 204.5 * target.scale - 328) < 1e-9)
+})
+
+test('a route publishes hot zones together with matching measured geometry', () => {
+  const source = component('StarMapScene')
+  const body = source.split('  private publishInteractionLayout(): void {')[1]?.split('\n  }')[0]
+  assert.ok(body, 'publish a single snapshot after the new layout exists')
+  const publish = new Function('describeScenePath', stripTypeScriptTypes(body))
+  const lookupBody = source.split('  private getPlatformLayoutNode(nodeId: string): PlatformLayoutNode | undefined {')[1]
+    .split('\n  }')[0]
+  const lookup = new Function('nodeId', lookupBody)
+  const view = {
+    scenePath: ['child'], graph: { nodes: [{ id: 'c' }], embeds: [] },
+    platformLayoutNodes: [{ nodeId: 'c', x: 9, width: 120 }], embedLayoutNodes: []
+  }
+  const publishView = () => publish.call(view, (route) => route.join('/') || 'root')
+  publishView()
+  view.scenePath = []
+  view.graph = { nodes: [{ id: 'p' }], embeds: [{ instanceId: 'child' }] }
+  assert.deepEqual(view.interactionLayout.nodes.map((node) => node.id), ['c'])
+  assert.equal(lookup.call(view, 'p'), undefined)
+  view.platformLayoutNodes = [{ nodeId: 'p', x: 72, width: 250 }]
+  view.embedLayoutNodes = [{ nodeId: 'child', x: 420, width: 200 }]
+  publishView()
+  assert.equal(view.interactionLayout.routeKey, 'root')
+  assert.deepEqual(view.interactionLayout.nodes.map((node) => node.id), ['p'])
+  assert.equal(lookup.call(view, 'c'), undefined)
+  assert.equal(lookup.call(view, 'p').width, 250)
+  assert.equal(lookup.call(view, 'child').x, 420)
+  view.platformLayoutNodes = [{ nodeId: 'p', x: 150, width: 250 }]
+  publishView()
+  assert.equal(lookup.call(view, 'p').x, 150)
 })

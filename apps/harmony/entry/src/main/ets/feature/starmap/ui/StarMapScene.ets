@@ -110,7 +110,7 @@ import {
   PlatformLayoutNode, PlatformPoint,
   buildFreeformLayout, buildEmbedLayoutNodes, applyFreeformLayout,
   DEFAULT_EMBED_DIAMETER,
-  measureStarMapNodeCard, measureStarMapNodeCardByContent,
+  measureStarMapNodeCardByContent,
   StarMapNodeCardMetrics, NodeTextHeightMeasure,
   nodeCardPreviewText,
 
@@ -176,6 +176,13 @@ export interface StarMapNodeEditDialogArgs {
   /** 返回 null 表示保存成功；返回字符串表示失败原因，对话框保持打开并显示。 */
   onSave: (title: string, body: string) => Promise<string | null>
   onCancel: () => void
+}
+
+interface StarMapInteractionLayout {
+  routeKey: string
+  nodes: StarMapNode[]
+  embeds: StarMapEmbed[]
+  byId: Map<string, PlatformLayoutNode>
 }
 
 /** 节点编辑保存结果：失败时 message 交给对话框展示，草稿不销毁。 */
@@ -501,9 +508,13 @@ export struct StarMapScene {
   /** 局部适配的居中偏移 Y（子 Scene 用） */
   @State fitOffsetY: number = 0
   /** 平台层布局节点（普通节点） */
-  @State platformLayoutNodes: PlatformLayoutNode[] = []
+  private platformLayoutNodes: PlatformLayoutNode[] = []
   /** 平台层布局节点（Embed） */
-  @State embedLayoutNodes: PlatformLayoutNode[] = []
+  private embedLayoutNodes: PlatformLayoutNode[] = []
+  // 热区的图数据、路径和尺寸一起发布，避免换层先挂新组件、随后用新布局重挂/量字。
+  @State private interactionLayout: StarMapInteractionLayout = {
+    routeKey: '', nodes: [], embeds: [], byId: new Map<string, PlatformLayoutNode>()
+  }
   /** 节点显示矩形列表（含 Embed） */
   @State nodeRects: PlatformNodeRect[] = []
   /** 边渲染几何列表 */
@@ -1014,7 +1025,7 @@ export struct StarMapScene {
    * 只用 embed.instanceId 当 ForEach key 会让组件沿用上一层的派生状态。
    */
   private embedComponentKey(embed: StarMapEmbed): string {
-    return `${describeScenePath(this.scenePath)}#embed:${embed.instanceId}`
+    return `${this.interactionLayout.routeKey}#embed:${embed.instanceId}`
   }
 
   /**
@@ -1368,9 +1379,7 @@ private refitAfterContentAdded(): void {
     if (!this.graph) {
       this.platformLayoutNodes = []
       this.embedLayoutNodes = []
-      this.nodeRects = []
-      this.localEdgeRenders = []
-      this.routingInput = { anchors: [], edges: [] }
+      this.recomputeGeometry(announce)
       return
     }
     this.platformLayoutNodes = buildFreeformLayout(this.graph.nodes,
@@ -1384,6 +1393,7 @@ private refitAfterContentAdded(): void {
    * 在节点位置变化、graph 加载后调用。
    */
   recomputeGeometry(announce: boolean = true) {
+    this.publishInteractionLayout()
     if (!this.graph) {
       this.nodeRects = []
       this.localEdgeRenders = []
@@ -1448,9 +1458,18 @@ private refitAfterContentAdded(): void {
   /**
    * 获取平台层布局节点（普通节点或 Embed）
    */
+  private publishInteractionLayout(): void {
+    const byId: Map<string, PlatformLayoutNode> = new Map<string, PlatformLayoutNode>()
+    for (const layout of this.embedLayoutNodes) byId.set(layout.nodeId, layout)
+    for (const layout of this.platformLayoutNodes) byId.set(layout.nodeId, layout)
+    this.interactionLayout = {
+      routeKey: describeScenePath(this.scenePath), nodes: this.graph?.nodes ?? [],
+      embeds: this.graph?.embeds ?? [], byId: byId
+    }
+  }
+
   private getPlatformLayoutNode(nodeId: string): PlatformLayoutNode | undefined {
-    const node = this.platformLayoutNodes.find(ln => ln.nodeId === nodeId)
-    return node !== undefined ? node : this.embedLayoutNodes.find(ln => ln.nodeId === nodeId)
+    return this.interactionLayout.byId.get(nodeId)
   }
 
   /**
@@ -2059,27 +2078,6 @@ private refitAfterContentAdded(): void {
   }
 
   /**
-   * 节点卡片宽度（#984）：优先读平台布局里该节点的 width，保证 UI 与命中 / 边端点
-   * 用的是同一个矩形；布局尚未建立时退回同一份度量函数，绝不另写一套尺寸。
-   */
-  private nodeCardWidth(node: StarMapNode): number {
-    const layoutNode: PlatformLayoutNode | undefined = this.getPlatformLayoutNode(node.id)
-    if (layoutNode !== undefined) {
-      return layoutNode.width
-    }
-    return measureStarMapNodeCard(node, this.nodeTextHeightMeasure()).width
-  }
-
-  /** 节点卡片高度（#984）：取自平台布局矩形，布局未建立时退回同一份度量函数。 */
-  private nodeCardHeight(node: StarMapNode): number {
-    const layoutNode: PlatformLayoutNode | undefined = this.getPlatformLayoutNode(node.id)
-    if (layoutNode !== undefined) {
-      return layoutNode.height
-    }
-    return measureStarMapNodeCard(node, this.nodeTextHeightMeasure()).height
-  }
-
-  /**
    * 用标题 + 正文构造 inline 内容（#984）。
    *
    * 保留原 summary 与引用字段；type 字段是 Core JSON 的判别式（不是 kind）。
@@ -2633,8 +2631,8 @@ private refitAfterContentAdded(): void {
   StarMapNodeItem(node: StarMapNode) {
     // ArkUI 管理交互与无障碍；可见卡片只由保留图层绘制。
     Column() {}
-    .width(this.nodeCardWidth(node))
-    .height(this.nodeCardHeight(node))
+    .width(this.getPlatformLayoutNode(node.id)?.width ?? 0)
+    .height(this.getPlatformLayoutNode(node.id)?.height ?? 0)
     .accessibilityText(node.title)
     .hitTestBehavior(HitTestMode.Default)
     .position({ x: this.getNodeBoxX(node.id), y: this.getNodeBoxY(node.id) })
@@ -3270,13 +3268,13 @@ private refitAfterContentAdded(): void {
       .hitTestBehavior(HitTestMode.Default)
 
       // 只在当前活动图放置交互热区与子图入口。
-      if (this.graph && this.isCameraScene()) {
-        ForEach(this.graph.nodes, (node: StarMapNode) => {
+      if (this.isCameraScene()) {
+        ForEach(this.interactionLayout.nodes, (node: StarMapNode) => {
           this.StarMapNodeItem(node)
         }, (node: StarMapNode) => node.id)
 
         // 3. Embed 层
-        ForEach(this.graph.embeds, (embed: StarMapEmbed) => {
+        ForEach(this.interactionLayout.embeds, (embed: StarMapEmbed) => {
           this.StarMapEmbedItem(embed)
         }, (embed: StarMapEmbed) => this.embedComponentKey(embed))
       }
