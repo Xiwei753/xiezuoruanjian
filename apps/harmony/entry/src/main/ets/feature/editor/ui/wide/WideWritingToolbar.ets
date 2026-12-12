@@ -15,6 +15,7 @@
 import { ActionRole, ActionSlot } from '../../../../app/navigation/ScreenSemantics'
 import { sortedHeaderTrailingActions } from '../../../../app/navigation/NavigationHeaderActionModel'
 import { WIDE_TOP_BAR_HEIGHT_VP } from '../../../../app/navigation/wide/WideLayoutMode'
+import { WritingOperationsButton } from '../WritingOperationsButton'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 
 const TOOLBAR_EDGE_PADDING_VP: number = 16
@@ -35,19 +36,12 @@ export struct WideWritingToolbar {
   @Param onRedo: () => void = () => {}
   @Param onLineSpacingChange: (value: number) => void = () => {}
   @Param onHeaderAction: (role: ActionRole) => void = () => {}
-  /** Issue #1017：轻量校对入口和建议数量；具体面板由 WritingScreen 的 sheet 承载。 */
+  @Param hasChapter: boolean = false
   @Param proofingSuggestionCount: number = 0
   @Param isProofing: boolean = false
   @Param onOpenProofing: () => void = () => {}
   @Param onOpenAnnotation: () => void = () => {}
   @Param onOpenProofReplay: () => void = () => {}
-
-  private proofingLabel(): string {
-    if (this.isProofing) {
-      return '校对中'
-    }
-    return this.proofingSuggestionCount > 0 ? `校对 ${this.proofingSuggestionCount}` : '校对'
-  }
 
   private clampLineSpacing(value: number): number {
     const clamped: number = Math.min(LINE_SPACING_MAX, Math.max(LINE_SPACING_MIN, value))
@@ -153,59 +147,10 @@ export struct WideWritingToolbar {
     .height(36)
     .padding({ left: 10, right: 10 })
     .borderRadius(DesignTokens.radiusPill)
-    .backgroundColor($r('sys.color.comp_background_gray'))
-    .margin({ left: 8 })
+    .backgroundColor(Color.Transparent)
     .onClick(() => {
       this.onHeaderAction(slot.role)
     })
-  }
-
-  @Builder
-  ProofingButton() {
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
-      Text(this.proofingLabel())
-        .fontSize(13)
-        .fontColor($r('sys.color.font_primary'))
-        .maxLines(1)
-    }
-    .height(36)
-    .padding({ left: 10, right: 10 })
-    .borderRadius(DesignTokens.radiusPill)
-    .backgroundColor($r('sys.color.comp_background_gray'))
-    .margin({ left: 8 })
-    .onClick(() => {
-      this.onOpenProofing()
-    })
-  }
-
-  @Builder
-  WritingOperationsMenu() {
-    Menu() {
-      MenuItem({ content: '标注' })
-        .onClick(() => {
-          this.onOpenAnnotation()
-        })
-      MenuItem({ content: '写作回放' })
-        .onClick(() => {
-          this.onOpenProofReplay()
-        })
-    }
-  }
-
-  @Builder
-  OperationsButton() {
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
-      Text('⋯')
-        .fontSize(20)
-        .fontColor($r('sys.color.icon_primary'))
-    }
-    .width(TOOLBAR_ICON_SIZE_VP)
-    .height(TOOLBAR_ICON_SIZE_VP)
-    .borderRadius(DesignTokens.radiusPill)
-    .backgroundColor($r('sys.color.comp_background_gray'))
-    .margin({ left: 8 })
-    .accessibilityText('更多写作操作')
-    .bindMenu(this.WritingOperationsMenu)
   }
 
   build() {
@@ -271,15 +216,24 @@ export struct WideWritingToolbar {
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
 
-        // ── 右：校对 / 更多 / 同步 / 搜索 / 设置（普通 Button，不走 HDS 胶囊）──
+        // 宽屏保留文字动作，使用普通 ArkUI 背板，不调用标题栏专用沉浸材质。
         Row() {
-          this.ProofingButton()
-          this.OperationsButton()
-
+          WritingOperationsButton({
+            sizeVp: TOOLBAR_ICON_SIZE_VP,
+            hasChapter: this.hasChapter,
+            suggestionCount: this.proofingSuggestionCount,
+            isChecking: this.isProofing,
+            onProofing: (): void => { this.onOpenProofing() },
+            onAnnotation: (): void => { this.onOpenAnnotation() },
+            onReplay: (): void => { this.onOpenProofReplay() }
+          })
           ForEach(sortedHeaderTrailingActions(this.headerActions), (slot: ActionSlot) => {
             this.HeaderActionButton(slot)
           }, (slot: ActionSlot) => slot.role)
         }
+        .padding({ left: 4, right: 4 })
+        .borderRadius(DesignTokens.radiusPill)
+        .backgroundColor($r('sys.color.comp_background_gray'))
         .alignItems(VerticalAlign.Center)
       }
       .width('100%')

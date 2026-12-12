@@ -31,34 +31,45 @@ const BACK_BUTTON_GAP_VP: number = 4
 @ComponentV2
 export struct HeaderTitleBarStack {
   @Param title: string | Resource = ''
+  @Param backgroundBlurRadiusVp: number = 0
   @Param headerActions: ActionSlot[] = []
   /** 标题栏是否显示返回按钮；显示时左侧要让出返回按钮的槽位 */
   @Param showBackButton: boolean = false
-  @BuilderParam extraActionsBuilder: () => void = this.emptyExtraActions
+  @Param hasExtraAction: boolean = false
+  @BuilderParam extraActionBuilder: () => void = this.emptyExtraAction
 
   @Builder
-  emptyExtraActions() {}
+  emptyExtraAction() {}
 
   build() {
     Row() {
-      Text(this.title)
-        .layoutWeight(1)
-        .fontSize(26)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('sys.color.font_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-      this.extraActionsBuilder()
+      if (this.title === '') {
+        Blank().layoutWeight(1)
+      } else {
+        Text(this.title)
+          .layoutWeight(1)
+          .fontSize(26)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('sys.color.font_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
 
       // Issue #825 复核第1项：HeaderTrailing 动作恒显示（工作台顶栏的尾部组）。
       // Issue #932：没有任何 HeaderTrailing 动作时（如设置页 headerActions=[]）
       // 不渲染空胶囊，避免在标题右侧留一块空的材质圆角面。
-      if (sortedHeaderTrailingActions(this.headerActions).length > 0) {
-        HeaderActionCapsule({ actionSlots: this.headerActions })
+      if (this.hasExtraAction || sortedHeaderTrailingActions(this.headerActions).length > 0) {
+        HeaderActionCapsule({
+          actionSlots: this.headerActions,
+          extraActionBuilder: (): void => { this.extraActionBuilder() }
+        })
       }
     }
     .width('100%')
+    // Only writing asks for a uniform blur across the entire title area.
+    // Backdrop blur samples behind the row and leaves its buttons sharp.
+    .height(this.backgroundBlurRadiusVp > 0 ? '100%' : undefined)
+    .backdropBlur(this.backgroundBlurRadiusVp > 0 ? this.backgroundBlurRadiusVp : undefined)
     .alignItems(VerticalAlign.Center)
     .padding({
       left: this.showBackButton

@@ -171,6 +171,7 @@ class EditorScrollCaretFrameCallback extends FrameCallback {
 export struct SujianEditor {
   editorCoordinator: EditorSessionCoordinator | null = null
   richEditorBridge: NativeRichEditorBridge | null = null
+  @Prop immersiveTopEdge: boolean = false
   hasHyperlinkAt: (utf16Offset: number, revision: number, text: string) => boolean =
     (_utf16Offset: number, _revision: number, _text: string): boolean => false
   onHyperlinkTap: (utf16Offset: number, revision: number, text: string) => boolean =
@@ -1396,6 +1397,7 @@ export struct SujianEditor {
         .padding(0)
         .attributeModifier(this.punctuationModifier)
         .barState(BarState.Off)
+        .clip(this.immersiveTopEdge ? false : undefined)
         .clipShape(this.inkClip)
         // 自绘光标可见时隐藏原生光标，避免出现两个光标；其余情况恢复原生颜色。
         .caretColor(this.caretVisual.visible ? Color.Transparent : this.caretColor)
@@ -1535,7 +1537,7 @@ export struct SujianEditor {
     .padding({
       left: EDITOR_HORIZONTAL_PADDING_VP,
       right: EDITOR_HORIZONTAL_PADDING_VP,
-      top: EDITOR_TOP_PADDING_VP,
+      top: this.immersiveTopEdge ? 8 : EDITOR_TOP_PADDING_VP,
       bottom: EDITOR_BOTTOM_PADDING_VP
     })
   }

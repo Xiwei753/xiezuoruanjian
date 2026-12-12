@@ -41,6 +41,7 @@ export struct HeaderActionCapsule {
 
   /** 平台动作表下发的页头动作 */
   @Param actionSlots: ActionSlot[] = []
+  @BuilderParam extraActionBuilder: () => void = this.emptyExtraAction
   @Local dragged: boolean = false
 
   private downX: number = 0
@@ -93,10 +94,14 @@ export struct HeaderActionCapsule {
     PrimaryTabGestureLock.getInstance().setLocked(false)
   }
 
+  @Builder
+  emptyExtraAction() {}
+
   build() {
     // HDS 原生标题栏 stackBuilder 区域：systemMaterial 挂在整棵 Row 上，
     // 这是标题栏特殊区域的写法。这里也是胶囊唯一实际挂载处。
     Row() {
+      this.extraActionBuilder()
       ForEach(sortedHeaderTrailingActions(this.actionSlots), (slot: ActionSlot) => {
         Button({ type: ButtonType.Normal }) {
           if (slot.role === ActionRole.Search) {
