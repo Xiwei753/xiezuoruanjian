@@ -223,10 +223,12 @@ impl StarMapStore {
                 self.embeds.insert(embed_id, embed);
             }
             self.graph_meta = Some(meta);
-            let mut dirty = super::super::types::FlushDirtySet::default();
-            dirty.nodes = self.nodes.keys().cloned().collect();
-            dirty.edges = self.edges.keys().cloned().collect();
-            dirty.embeds = self.embeds.keys().cloned().collect();
+            let dirty = super::super::types::FlushDirtySet {
+                nodes: self.nodes.keys().cloned().collect(),
+                edges: self.edges.keys().cloned().collect(),
+                embeds: self.embeds.keys().cloned().collect(),
+                ..super::super::types::FlushDirtySet::default()
+            };
             self.update_graph_meta_file(&dirty)?;
         }
         // 链接唯一持久化在 annotations 仓库：集合以仓库为准全量重建投影，

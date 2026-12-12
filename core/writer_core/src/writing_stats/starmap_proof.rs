@@ -274,8 +274,10 @@ pub struct StarMapProofState {
 
 impl StarMapProofState {
     pub fn empty(starmap_id: &str) -> Self {
-        let mut graph = StarMapGraph::default();
-        graph.starmap_id = starmap_id.to_string();
+        let graph = StarMapGraph {
+            starmap_id: starmap_id.to_string(),
+            ..StarMapGraph::default()
+        };
         Self {
             meta: None,
             graph,

@@ -409,6 +409,7 @@ pub fn clear_chapter_content_verified(
 /// 1. 通过 `SaveTransaction` 原子写入 `chapter.md` 和 `chapter.meta.json`
 /// 2. 写入后重新读取文件并计算 hash，与预期 hash 比对
 /// 3. 验证失败返回错误，但文件已被事务提交（无法自动回滚）
+///
 /// 保存章节正文并核对调用方 base 版本。
 ///
 /// `expected_version` 与磁盘当前版本不一致时返回
