@@ -658,7 +658,7 @@ fn chapter_orders_are_contiguous(chapters: &[crate::chapter::Chapter]) -> bool {
     chapters
         .iter()
         .enumerate()
-        .all(|(index, chapter)| chapter.order == index as i32)
+        .all(|(index, chapter)| chapter.order == i32::try_from(index).unwrap_or(i32::MAX))
 }
 
 /// 递归列出章节目录下的所有文件，返回 `(章节目录内相对路径, 绝对路径)`。

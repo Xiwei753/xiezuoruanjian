@@ -120,7 +120,7 @@ fn set_ssl_cert_locations(
     // libgit2 只读取指针内容，不保留指针。
     let result = unsafe {
         libgit2_sys::git_libgit2_opts(
-            libgit2_sys::GIT_OPT_SET_SSL_CERT_LOCATIONS as c_int,
+            i32::try_from(libgit2_sys::GIT_OPT_SET_SSL_CERT_LOCATIONS).unwrap_or(0),
             file.as_ref()
                 .map_or(std::ptr::null(), |value| value.as_ptr()),
             directory

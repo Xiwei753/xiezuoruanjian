@@ -598,7 +598,7 @@ impl AnnotationStore {
                 .modified()
                 .ok()
                 .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|duration| duration.as_nanos().min(u128::from(u64::MAX)) as u64)
+                .map(|duration| u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX))
                 .unwrap_or(0);
             fingerprint.push((
                 entry.file_name().to_string_lossy().to_string(),

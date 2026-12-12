@@ -55,7 +55,7 @@ mod replay_absence_tests {
         for (i, (before, after, inserted)) in
             [("", "a", "a"), ("a", "ab", "b")].into_iter().enumerate()
         {
-            let time = time + i as i64;
+            let time = time + i64::try_from(i).unwrap_or(i64::MAX);
             let mut event = WritingInputEvent::with_identity(
                 format!("typing-{i}"),
                 time,

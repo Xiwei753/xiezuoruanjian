@@ -464,7 +464,7 @@ fn port_fans<'a>(
         for (destination, angle) in destinations {
             // Sector 0 is centered on 0 (rather than starting at 0), so
             // perfectly horizontal edges don't jump between the wrap sides.
-            let index = ((angle / sector + 0.5).floor() as u8) % 16;
+            let index = u8::try_from((angle / sector + 0.5).floor() as i64).unwrap_or(0) % 16;
             sectors.entry(index).or_default().push((destination, angle));
         }
         for (index, mut bucket) in sectors {
