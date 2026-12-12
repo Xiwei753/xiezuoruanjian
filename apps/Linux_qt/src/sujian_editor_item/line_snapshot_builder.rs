@@ -560,26 +560,6 @@ impl LineSnapshotBuilder {
         })
     }
 
-    /// Issue #810 评论 5932233052 问题2: 返回
-    /// `Result<(EditorLayoutSnapshot, EditorLayoutSnapshot), String>`。
-    ///
-    /// old 或 new 任一构建失败时返回 `Err`，调用方据此 fallback。
-    #[allow(dead_code)]
-    pub fn build_old_new_from_canonical(
-        old_doc: &CanonicalDocumentVisualSnapshot,
-        new_doc: &CanonicalDocumentVisualSnapshot,
-        old_revision: LayoutRevision,
-        new_revision: LayoutRevision,
-        scroll_y: f64,
-        viewport_h: f64,
-    ) -> Result<(EditorLayoutSnapshot, EditorLayoutSnapshot), String> {
-        let old_layout =
-            Self::build_from_canonical_document(old_revision, old_doc, scroll_y, viewport_h, None)?;
-        let new_layout =
-            Self::build_from_canonical_document(new_revision, new_doc, scroll_y, viewport_h, None)?;
-        Ok((old_layout, new_layout))
-    }
-
     /// Issue #901 第十五轮问题3: 增加 `para_byte_start` 参数，将 cluster 的
     /// `document_byte_start/end`（段内相对偏移）转换为全文绝对 byte 坐标。
     /// LineSnapshot 外层 `byte_start/end` 是全文绝对值，cluster 也必须一致。

@@ -108,16 +108,8 @@ impl WorkEntityLexicon {
     }
 
     // 供测试与后续实体一致性检查读取；当前生产路径尚未调用。
-    #[allow(dead_code)]
-    pub(crate) fn entities(&self) -> &[WorkEntity] {
-        &self.entities
-    }
 
     // 供测试与后续实体一致性检查读取；当前生产路径尚未调用。
-    #[allow(dead_code)]
-    pub(crate) fn aliases(&self) -> &[String] {
-        &self.aliases
-    }
 
     /// Exact wrong-spelling relations. `original` is not protected text; the
     /// replacement is an author-confirmed canonical name.

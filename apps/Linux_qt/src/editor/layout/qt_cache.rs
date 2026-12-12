@@ -774,27 +774,6 @@ pub fn acquire_physical_slot_for_generation(gen: u64) -> i32 {
     })
 }
 
-/// Issue #901 第二十八轮复核问题3: 增加布局引用计数，返回当前 epoch。
-///
-/// 用于 snapshot/动画帧/Store 持有额外引用。调用方应保存返回的 `epoch`，
-/// 释放时传给 [`release_layout_ref`]`(gen, slot, epoch)`。
-/// 若 generation/slot 不存在则返回 0。
-///
-/// # Deprecated
-///
-/// 此函数不校验传入 epoch，也不验证 slot 有有效布局。
-/// 新代码应使用 [`retain_layout_ref`] 替代 — 后者要求 epoch 匹配且 slot 有有效布局
-/// 才增加引用，防止旧帧误绑定到新文字。
-///
-/// SAFETY: GUI thread only; gen/slot 应是之前 set_paragraph_layout_slot_gen 写入的。
-#[deprecated(note = "使用 retain_layout_ref 替代，后者校验 epoch 且要求 slot 有有效布局")]
-#[allow(dead_code)]
-pub fn add_layout_ref(gen: u64, slot: i32) -> u64 {
-    cpp!(unsafe [gen as "uint64_t", slot as "int"] -> u64 as "uint64_t" {
-        return add_layout_ref(gen, slot);
-    })
-}
-
 /// Issue #901 第三十轮问题3: 安全的引用计数增加 — 校验 epoch 且要求 slot 有有效布局。
 ///
 /// 只有 **epoch 完全一致且 slot 有有效布局** 才增加引用，返回 `true`。

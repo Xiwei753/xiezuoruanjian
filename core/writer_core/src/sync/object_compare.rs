@@ -33,16 +33,6 @@ impl ObjectSide {
             Self::Deleted | Self::Absent => None,
         }
     }
-
-    #[allow(dead_code)]
-    pub(crate) fn is_present(&self) -> bool {
-        matches!(self, Self::Present(_))
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn is_deleted(&self) -> bool {
-        matches!(self, Self::Deleted)
-    }
 }
 
 /// 真实双端冲突的种类（只描述用户需要看到的事实，不含业务分类）。
@@ -77,12 +67,7 @@ pub(crate) enum ObjectVerdict {
     Unparticipated,
 }
 
-impl ObjectVerdict {
-    #[allow(dead_code)]
-    pub(crate) fn is_conflict(&self) -> bool {
-        matches!(self, Self::Conflict(_))
-    }
-}
+impl ObjectVerdict {}
 
 /// 统一对象比较入口。
 ///
@@ -170,12 +155,6 @@ pub(crate) fn side_from_content(content: Option<&[u8]>) -> ObjectSide {
         Some(bytes) => ObjectSide::Present(crate::sync::hash::content_md5(bytes)),
         None => ObjectSide::Absent,
     }
-}
-
-/// 内容摘要（MD5）作为版本比较用的规范形式。
-#[allow(dead_code)]
-pub(crate) fn content_hash(content: &[u8]) -> String {
-    crate::sync::hash::content_md5(content)
 }
 
 #[cfg(test)]

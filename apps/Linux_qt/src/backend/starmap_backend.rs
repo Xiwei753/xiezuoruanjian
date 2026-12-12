@@ -756,41 +756,6 @@ impl StarMapBackendRust {
         self.app.with_app_mut(f)
     }
 
-    /// 记录星图写操作的真实业务结果（按 JSON envelope 的 success/errorCode/messageKey/rawError/data.* 字段），
-    /// 不再用 with_app_mut().is_ok() 代表业务成功。
-    #[allow(dead_code)]
-    fn log_starmap_envelope(operation: &str, starmap_id: &str, object_id: &str, raw_json: &str) {
-        let v: serde_json::Value = match serde_json::from_str(raw_json) {
-            Ok(v) => v,
-            Err(_) => {
-                log::info!(
-                    "starmap_op operation={} starmapId={} success=false error=invalid_envelope_json",
-                    operation, starmap_id
-                );
-                return;
-            }
-        };
-        let success = v.get("success").and_then(|s| s.as_bool()).unwrap_or(false);
-        let error_code = v.get("errorCode").and_then(|x| x.as_str()).unwrap_or("");
-        let message_key = v.get("messageKey").and_then(|x| x.as_str()).unwrap_or("");
-        let raw_error = v.get("rawError").and_then(|x| x.as_str()).unwrap_or("");
-        // data.id / data.nodeId / data.edgeId 都尝试读
-        let data_id = v
-            .get("data")
-            .and_then(|d| {
-                d.get("id")
-                    .or_else(|| d.get("nodeId"))
-                    .or_else(|| d.get("edgeId"))
-                    .or_else(|| d.get("starmapId"))
-            })
-            .and_then(|i| i.as_str())
-            .unwrap_or("");
-        log::info!(
-            "starmap_op operation={} starmapId={} objectId={} dataId={} success={} errorCode={} messageKey={} rawError={}",
-            operation, starmap_id, object_id, data_id, success, error_code, message_key, raw_error
-        );
-    }
-
     fn list_starmaps_json(&self) -> QString {
         self.with_app(|app| app.list_starmaps_json())
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())

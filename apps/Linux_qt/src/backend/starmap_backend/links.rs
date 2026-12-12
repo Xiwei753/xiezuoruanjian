@@ -53,17 +53,6 @@ impl AppBackend {
     }
 
     // AppBackend::add_starmap_link
-    #[allow(dead_code)]
-    pub(crate) fn add_starmap_link(
-        &mut self,
-        starmap_id: QString,
-        link_json: QString,
-    ) -> QJsonObject {
-        let raw = self
-            .add_starmap_link_json(starmap_id, link_json)
-            .to_string();
-        qjson_object_from_json(&raw)
-    }
 
     // AppBackend::update_starmap_link_json
     pub(crate) fn update_starmap_link_json(
@@ -93,18 +82,6 @@ impl AppBackend {
     }
 
     // AppBackend::update_starmap_link
-    #[allow(dead_code)]
-    pub(crate) fn update_starmap_link(
-        &mut self,
-        starmap_id: QString,
-        link_id: QString,
-        patch_json: QString,
-    ) -> QJsonObject {
-        let raw = self
-            .update_starmap_link_json(starmap_id, link_id, patch_json)
-            .to_string();
-        qjson_object_from_json(&raw)
-    }
 
     // AppBackend::delete_starmap_link_json
     pub(crate) fn delete_starmap_link_json(

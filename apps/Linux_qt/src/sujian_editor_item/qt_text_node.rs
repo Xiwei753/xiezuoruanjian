@@ -394,113 +394,6 @@ pub fn rebuild_text_node_from_paragraphs(
     success
 }
 
-/// Issue #901 第五轮阻塞5: 只重建受影响段落的 QSGTextNode，不全文重建。
-///
-/// 与 `rebuild_text_node_from_paragraphs` 的区别：不删除和重建所有段落的节点，
-/// 只对 `affected_indices` 中列出的段落删除旧 QSGTextNode 并创建新的。
-/// 不在列表中的段落保持原节点不变，避免全文重建的开销。
-///
-/// **前提**：staticLayer 的子节点数必须等于 `paragraphs.len()`，且子节点按
-/// 段落顺序排列。如果不匹配（如首次渲染或段落数变化），返回 `false`，
-/// 调用方应回退到 `rebuild_text_node_from_paragraphs` 全量重建。
-///
-/// # Safety
-/// `root_raw` 和 `item_ptr` 必须是有效的 Qt 场景图指针。
-#[allow(dead_code)]
-pub fn update_affected_text_nodes(
-    root_raw: *mut std::ffi::c_void,
-    item_ptr: *mut std::ffi::c_void,
-    paragraphs: &[ParagraphLineInfo],
-    affected_indices: &[usize],
-    scroll_y: f64,
-    color: &str,
-    origin_x: f64,
-    generation: u64,
-) -> bool {
-    // Issue #901 第五轮阻塞2: 防御性空指针检查 — 如果 Qt 场景图根节点或
-    // item 指针为空，说明场景图尚未初始化（如首次渲染前或组件销毁后），
-    // 直接返回 false 让调用方回退到全量重建路径，避免 C++ 侧解引用空指针。
-    if root_raw.is_null() || item_ptr.is_null() {
-        return false;
-    }
-
-    if affected_indices.is_empty() {
-        // 没有受影响段落，只更新滚动位移
-        update_scroll_transform(root_raw, scroll_y);
-        return true;
-    }
-
-    let font_size = paragraphs.first().map(|p| p.font_size).unwrap_or(16.0);
-    let font_family_owned: String = paragraphs
-        .first()
-        .map(|p| p.font_family.clone())
-        .unwrap_or_else(|| "Noto Sans CJK SC".to_string());
-    let font_family = &font_family_owned;
-
-    let font_family_q: qmetaobject::QString = font_family.clone().into();
-    let color_q: qmetaobject::QString = color.to_string().into();
-
-    let text_ptrs: Vec<*const u8> = paragraphs
-        .iter()
-        .map(|p| p.paragraph_text.as_ptr())
-        .collect();
-    let text_lens: Vec<i32> = paragraphs
-        .iter()
-        .map(|p| p.paragraph_text.len() as i32)
-        .collect();
-    let cache_idxs: Vec<i32> = paragraphs.iter().map(|p| p.cache_idx).collect();
-    // Issue #901 第三十轮问题1: 构造 epoch 数组，传给 C++ 校验 layout。
-    let para_epochs: Vec<u64> = paragraphs.iter().map(|p| p.layout_epoch).collect();
-    let para_y: Vec<f64> = paragraphs.iter().map(|p| p.y).collect();
-
-    let affected_idxs: Vec<i32> = affected_indices.iter().map(|&i| i as i32).collect();
-
-    let para_count = paragraphs.len() as i32;
-    let affected_count = affected_idxs.len() as i32;
-
-    let text_ptrs_ptr = text_ptrs.as_ptr();
-    let text_lens_ptr = text_lens.as_ptr();
-    let cache_idxs_ptr = cache_idxs.as_ptr();
-    let para_epochs_ptr = para_epochs.as_ptr();
-    let para_y_ptr = para_y.as_ptr();
-    let affected_idxs_ptr = affected_idxs.as_ptr();
-
-    let success = cpp!(unsafe [
-        root_raw as "QSGNode*",
-        item_ptr as "QQuickItem*",
-        text_ptrs_ptr as "const char**",
-        text_lens_ptr as "const int*",
-        cache_idxs_ptr as "const int*",
-        para_epochs_ptr as "const uint64_t*",
-        para_y_ptr as "const double*",
-        para_count as "int",
-        affected_idxs_ptr as "const int*",
-        affected_count as "int",
-        font_size as "float",
-        font_family_q as "QString",
-        scroll_y as "double",
-        color_q as "QString",
-        origin_x as "double",
-        generation as "uint64_t"
-    ] -> bool as "bool" {
-        return update_affected_paragraph_nodes(
-            root_raw, item_ptr,
-            text_ptrs_ptr, text_lens_ptr,
-            cache_idxs_ptr,
-            para_epochs_ptr,
-            para_y_ptr,
-            para_count,
-            affected_idxs_ptr, affected_count,
-            font_size, font_family_q,
-            scroll_y, color_q,
-            origin_x,
-            generation
-        );
-    });
-
-    success
-}
-
 /// 滚动帧：只更新静态正文层的 QSGTransformNode 位移矩阵。
 ///
 /// 不出现 clear()、QTextLayout、createLine()、addTextLayout()。
@@ -757,25 +650,6 @@ pub fn update_paragraph_motion_transforms(
     ] -> bool as "bool" {
         return update_paragraph_motion_transforms(root_raw, item_ptr, offset_id_ptr, offset_val_ptr, offset_count);
     })
-}
-
-/// Issue #901 第十轮问题4: 清理指定 item 的 ParagraphId→QSGNode 映射。
-///
-/// 在渲染线程调用（如 sceneGraphInvalidated 回调），避免全局 map 中残留悬空指针。
-/// 不删除 QSGNode（由 Qt 场景图自行管理），只清理 map 条目。
-///
-/// # Safety
-/// `item_ptr` 必须是有效的 QQuickItem 指针或 null（null 时无操作）。
-#[allow(dead_code)]
-pub fn clear_incremental_para_map(item_ptr: *mut std::ffi::c_void) {
-    if item_ptr.is_null() {
-        return;
-    }
-    cpp!(unsafe [
-        item_ptr as "QQuickItem*"
-    ] {
-        clear_incremental_para_map(item_ptr);
-    });
 }
 
 /// Issue #901 第十三轮问题5: 在 GUI 线程调用，通过 QQuickWindow::scheduleRenderJob

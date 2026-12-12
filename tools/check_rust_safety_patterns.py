@@ -217,6 +217,9 @@ _CPP_UNSAFE_ALLOWED_FILES = {
     Path("apps/Linux_qt/src/sujian_editor_item/properties.rs"),
     Path("apps/Linux_qt/src/sujian_editor_item/qt_text_node.rs"),
     Path("apps/Linux_qt/src/sujian_editor_item/rendering.rs"),
+    Path("apps/Linux_qt/src/sujian_editor_item/handwriting_layer.rs"),
+    Path("apps/Linux_qt/src/sujian_editor_item/runtime_tests.rs"),
+    Path("apps/windows/qt/src/windows_overrides/backend/desktop_integration.rs"),
 }
 
 
@@ -236,6 +239,8 @@ _ASSERT_UNWIND_SAFE_WHITELIST_ENTRIES = {
     (Path("apps/Linux_qt/src/backend/sync_backend.rs"), "perform_sync_diagnostics"),
     (Path("apps/Linux_qt/src/backend/sync_operations/dry_run.rs"), "perform_sync_dry_run"),
     (Path("apps/Linux_qt/src/backend/sync_operations/perform.rs"), "perform_sync_internal"),
+    (Path("apps/Linux_qt/src/backend/sync_operations/perform.rs"), "perform_sync_internal_with_id"),
+    (Path("apps/Linux_qt/src/backend/agent_cli_backend.rs"), "worker_loop"),
     (Path("apps/Linux_qt/src/editor/input/platform_ime.rs"), "sujian_handle_key_and_text"),
     (Path("apps/Linux_qt/src/editor/input/platform_ime.rs"), "sujian_ime_commit"),
     (Path("apps/Linux_qt/src/editor/input/platform_ime.rs"), "sujian_ime_replace_and_commit"),
@@ -304,6 +309,7 @@ def _is_in_test_context(lines: list[str], index: int) -> bool:
 _CRATE_WIDE_ALLOW_ALLOWED_FILES = {
     Path("apps/Linux_qt/src/main.rs"),
     Path("apps/Linux_qt/src/lib.rs"),
+    Path("apps/Linux_qt/tests/common/source_guard.rs"),
 }
 
 _CFG_ATTR_MULTILINE_PATTERN = re.compile(

@@ -18,7 +18,7 @@
 //! - `decoder`：`generated`（生成逐字段 decoder）或 `custom`（保留手写业务适配）。
 
 use schemars::generate::SchemaSettings;
-use serde_json::{json, Map, Value};
+use serde_json::json;
 
 /// 一条线路类型登记。
 #[derive(Debug, Clone, Copy)]
@@ -74,24 +74,6 @@ macro_rules! wire_types {
                 }
             });
             serde_json::to_string_pretty(&document).map_err(|err| err.to_string())
-        }
-
-        /// 只导出某套契约的 `$defs`，供测试或诊断工具使用。
-        #[allow(dead_code)]
-        pub fn export_contract_defs(direction: &str) -> Result<Map<String, Value>, String> {
-            if direction == "out" {
-                let mut generator = SchemaSettings::default().for_serialize().into_generator();
-                $( if $direction == "out" { let _ = generator.subschema_for::<$ty>(); } )*
-                Ok(generator.definitions().clone())
-            } else {
-                let mut generator = SchemaSettings::default().into_generator();
-                $(
-                    if $direction == "in" || $direction == "out" {
-                        let _ = generator.subschema_for::<$ty>();
-                    }
-                )*
-                Ok(generator.definitions().clone())
-            }
         }
     };
 }

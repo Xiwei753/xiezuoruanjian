@@ -223,17 +223,6 @@ impl AppBackend {
     }
 
     // AppBackend::resolve_starmap_path
-    #[allow(dead_code)]
-    pub(crate) fn resolve_starmap_path(
-        &self,
-        root_starmap_id: QString,
-        segments_json: QString,
-    ) -> QJsonObject {
-        let raw = self
-            .resolve_starmap_path_json(root_starmap_id, segments_json)
-            .to_string();
-        qjson_object_from_json(&raw)
-    }
 
     // -------------------------------------------------------------------------
     // 星图导航路由（独立画布）— Issue #902 / #929
@@ -278,17 +267,6 @@ impl AppBackend {
     }
 
     // AppBackend::resolve_starmap_navigation
-    #[allow(dead_code)]
-    pub(crate) fn resolve_starmap_navigation(
-        &self,
-        root_starmap_id: QString,
-        segments_json: QString,
-    ) -> QJsonObject {
-        let raw = self
-            .resolve_starmap_navigation_json(root_starmap_id, segments_json)
-            .to_string();
-        qjson_object_from_json(&raw)
-    }
 
     // AppBackend::enter_starmap_embed_json
     /// 从当前 route 追加一个 Embed 段进入子画布，返回 EnterStarmapResultDto。

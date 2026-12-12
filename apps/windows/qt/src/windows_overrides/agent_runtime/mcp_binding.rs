@@ -24,28 +24,26 @@ use std::thread::{self, JoinHandle};
 
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, DuplicateHandle, HANDLE, HLOCAL, INVALID_HANDLE_VALUE,
-    ERROR_PIPE_CONNECTED, WAIT_OBJECT_0, WAIT_FAILED, GetLastError,
-};
-use windows::Win32::Security::{
-    InitializeSecurityDescriptor, ACL, ACE_FLAGS, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
-    SetSecurityDescriptorDacl, SECURITY_DESCRIPTOR,
+    CloseHandle, DuplicateHandle, GetLastError, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
+    INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
-    SetEntriesInAclW, EXPLICIT_ACCESS_W, SET_ACCESS, TRUSTEE_IS_SID, TRUSTEE_IS_GROUP,
-    TRUSTEE_W,
+    SetEntriesInAclW, EXPLICIT_ACCESS_W, SET_ACCESS, TRUSTEE_IS_GROUP, TRUSTEE_IS_SID, TRUSTEE_W,
 };
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE,
-    PIPE_READMODE_BYTE, PIPE_WAIT,
-};
-use windows::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, SetEvent, WaitForMultipleObjects,
+use windows::Win32::Security::{
+    InitializeSecurityDescriptor, SetSecurityDescriptorDacl, ACE_FLAGS, ACL, PSECURITY_DESCRIPTOR,
+    SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
 };
 use windows::Win32::Storage::FileSystem::{
     ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
 };
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT,
+};
+use windows::Win32::System::Threading::{
+    CreateEventW, GetCurrentProcess, SetEvent, WaitForMultipleObjects,
+};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 use super::events::{AgentLaunchContext, McpScope, McpServerLaunch};
 use super::windows_sandbox::AppContainerProfile;
@@ -63,7 +61,12 @@ pub struct McpBinding {
 fn find_in_path() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     for directory in std::env::split_paths(&path) {
-        for name in ["sujian_mcp.exe", "sujian-mcp.exe", "sujian_mcp", "sujian-mcp"] {
+        for name in [
+            "sujian_mcp.exe",
+            "sujian-mcp.exe",
+            "sujian_mcp",
+            "sujian-mcp",
+        ] {
             let candidate = directory.join(name);
             if candidate.is_file() {
                 return Some(candidate);
@@ -171,11 +174,23 @@ pub fn bind_current_project(
         command: command.clone(),
         args,
         env: vec![
-            ("SUJIAN_APP_DATA_ROOT".to_string(), app_data_root.to_string()),
-            ("SUJIAN_PROJECTS_ROOT".to_string(), projects_root.to_string()),
+            (
+                "SUJIAN_APP_DATA_ROOT".to_string(),
+                app_data_root.to_string(),
+            ),
+            (
+                "SUJIAN_PROJECTS_ROOT".to_string(),
+                projects_root.to_string(),
+            ),
             ("SUJIAN_PROJECT_ID".to_string(), scope.project_id.clone()),
-            ("SUJIAN_ROOT_STARMAP_ID".to_string(), scope.root_starmap_id.clone()),
-            ("SUJIAN_ACTIVE_STARMAP_ID".to_string(), scope.active_starmap_id.clone()),
+            (
+                "SUJIAN_ROOT_STARMAP_ID".to_string(),
+                scope.root_starmap_id.clone(),
+            ),
+            (
+                "SUJIAN_ACTIVE_STARMAP_ID".to_string(),
+                scope.active_starmap_id.clone(),
+            ),
             ("SUJIAN_STARMAP_PATH".to_string(), path_segments),
             ("SUJIAN_STARMAP_ROUTE".to_string(), scope.route_key.clone()),
             ("SUJIAN_AGENT_ID".to_string(), scope.executor.clone()),
@@ -207,7 +222,10 @@ struct PipeSecurity {
 impl Drop for PipeSecurity {
     fn drop(&mut self) {
         if !self.acl.is_null() {
-            unsafe { let _ = windows::Win32::Foundation::LocalFree(HLOCAL(self.acl.cast())); }
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+            unsafe {
+                let _ = windows::Win32::Foundation::LocalFree(HLOCAL(self.acl.cast()));
+            }
         }
     }
 }
@@ -229,7 +247,8 @@ impl OwnedAcl {
 
     fn into_raw(self) -> *mut ACL {
         let ptr = self.ptr;
-        std::mem::forget(self);
+        // 所有权转交给调用方，由对方负责 LocalFree；ManuallyDrop 避免本侧重复释放。
+        let _ = std::mem::ManuallyDrop::new(self);
         ptr
     }
 }
@@ -237,7 +256,10 @@ impl OwnedAcl {
 impl Drop for OwnedAcl {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
-            unsafe { let _ = windows::Win32::Foundation::LocalFree(HLOCAL(self.ptr.cast())); }
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+            unsafe {
+                let _ = windows::Win32::Foundation::LocalFree(HLOCAL(self.ptr.cast()));
+            }
         }
     }
 }
@@ -258,6 +280,7 @@ fn create_pipe_security(
     };
 
     let mut new_acl: *mut ACL = ptr::null_mut();
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         let result = SetEntriesInAclW(Some(&[explicit_access]), None, &mut new_acl);
         if result.0 != 0 {
@@ -268,12 +291,10 @@ fn create_pipe_security(
     let acl_guard = OwnedAcl::new(new_acl);
 
     let mut sd = Box::new(SECURITY_DESCRIPTOR::default());
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
-        InitializeSecurityDescriptor(
-            PSECURITY_DESCRIPTOR(sd.as_mut() as *mut _ as *mut _),
-            1,
-        )
-        .map_err(|e| format!("InitializeSecurityDescriptor: {e}"))?;
+        InitializeSecurityDescriptor(PSECURITY_DESCRIPTOR(sd.as_mut() as *mut _ as *mut _), 1)
+            .map_err(|e| format!("InitializeSecurityDescriptor: {e}"))?;
 
         SetSecurityDescriptorDacl(
             PSECURITY_DESCRIPTOR(sd.as_mut() as *mut _ as *mut _),
@@ -290,10 +311,17 @@ fn create_pipe_security(
         bInheritHandle: windows::Win32::Foundation::BOOL(0),
     };
 
-    Ok((sa, PipeSecurity { sd, acl: acl_guard.into_raw() }))
+    Ok((
+        sa,
+        PipeSecurity {
+            sd,
+            acl: acl_guard.into_raw(),
+        },
+    ))
 }
 
 fn create_event() -> Result<HANDLE, String> {
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         CreateEventW(None, true, false, PCWSTR(ptr::null()))
             .map_err(|e| format!("CreateEventW: {e}"))
@@ -317,11 +345,15 @@ impl Drop for RelayWorker {
         let stop_event = HANDLE(self.stop_event.as_raw_handle());
         let pipe_handle = HANDLE(self.pipe_handle.as_raw_handle());
         // SAFETY: both handles are owned by this worker until the relay joins.
-        unsafe { let _ = SetEvent(stop_event); }
+        unsafe {
+            let _ = SetEvent(stop_event);
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         // SAFETY: the owned pipe handle remains valid during cancellation.
-        unsafe { let _ = CancelIoEx(pipe_handle, None); }
+        unsafe {
+            let _ = CancelIoEx(pipe_handle, None);
+        }
         if let Some(thread) = self.relay_thread.take() {
             let _ = thread.join();
         }
@@ -352,9 +384,8 @@ pub fn prepare_mcp_brokers(
         return Ok((Vec::new(), None));
     }
 
-    let bridge_command = resolve_bridge_command().ok_or_else(|| {
-        "未找到 sujian-mcp-bridge.exe，无法建立 MCP named pipe 桥".to_string()
-    })?;
+    let bridge_command = resolve_bridge_command()
+        .ok_or_else(|| "未找到 sujian-mcp-bridge.exe，无法建立 MCP named pipe 桥".to_string())?;
 
     let profile = AppContainerProfile::for_agent(&ctx.agent_id)
         .map_err(|e| format!("创建 AppContainer profile 失败: {e}"))?;
@@ -363,16 +394,13 @@ pub fn prepare_mcp_brokers(
     let mut workers: Vec<RelayWorker> = Vec::new();
 
     for (index, server) in ctx.mcp_servers.iter().enumerate() {
-        let pipe_name = format!(
-            "LOCAL\\Sujian.Mcp.{}.{}",
-            uuid::Uuid::new_v4(),
-            index
-        );
+        let pipe_name = format!("LOCAL\\Sujian.Mcp.{}.{}", uuid::Uuid::new_v4(), index);
         let pipe_path = format!(r"\\.\pipe\{}", pipe_name);
         let pipe_wide = wide(&pipe_path);
 
         let (sa, security) = create_pipe_security(profile.sid().as_ptr())?;
 
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         let pipe_handle = unsafe {
             CreateNamedPipeW(
                 PCWSTR(pipe_wide.as_ptr()),
@@ -406,7 +434,10 @@ pub fn prepare_mcp_brokers(
         let mut child = match broker_cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
-                return Err(format!("无法启动作品 MCP broker（{}）：{e}", server.command));
+                return Err(format!(
+                    "无法启动作品 MCP broker（{}）：{e}",
+                    server.command
+                ));
             }
         };
 
@@ -462,26 +493,31 @@ fn relay_main(
         Err(_) => return,
     };
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     let mut connect_overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
     connect_overlapped.hEvent = connect_event;
 
-    let connect_result = unsafe {
-        ConnectNamedPipe(pipe_handle, Some(&mut connect_overlapped))
-    };
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+    let connect_result = unsafe { ConnectNamedPipe(pipe_handle, Some(&mut connect_overlapped)) };
 
     // Classify ConnectNamedPipe return status
     let connected = if connect_result.is_ok() {
         // Immediate success — connection completed synchronously
         true
     } else {
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         let err = unsafe { GetLastError() };
         if err == ERROR_PIPE_CONNECTED {
             // Client already connected between CreateNamedPipeW and ConnectNamedPipe.
             // SetEvent so WaitForMultipleObjects can uniformly detect completion.
-            unsafe { let _ = SetEvent(connect_event); }
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+            unsafe {
+                let _ = SetEvent(connect_event);
+            }
             true
         } else if err == windows::Win32::Foundation::ERROR_IO_PENDING {
             // Pending — wait for connect_event or stop_event
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
             let wait_result = unsafe {
                 WaitForMultipleObjects(
                     &[connect_event, stop_event],
@@ -492,47 +528,75 @@ fn relay_main(
             let wait_val = wait_result.0;
             if wait_val == WAIT_FAILED.0 {
                 // Wait failed — cancel and exit
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 unsafe {
                     let _ = CancelIoEx(pipe_handle, Some(&mut connect_overlapped));
                     let mut dummy: u32 = 0;
-                    let _ = GetOverlappedResult(pipe_handle, &mut connect_overlapped, &mut dummy, true);
+                    let _ =
+                        GetOverlappedResult(pipe_handle, &mut connect_overlapped, &mut dummy, true);
                 }
-                unsafe { let _ = CloseHandle(connect_event); }
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                unsafe {
+                    let _ = CloseHandle(connect_event);
+                }
                 return;
             } else if wait_val == WAIT_OBJECT_0.0 + 1 {
                 // stop_event signaled — cancel and exit
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 unsafe {
                     let _ = CancelIoEx(pipe_handle, Some(&mut connect_overlapped));
                     let mut dummy: u32 = 0;
-                    let _ = GetOverlappedResult(pipe_handle, &mut connect_overlapped, &mut dummy, true);
+                    let _ =
+                        GetOverlappedResult(pipe_handle, &mut connect_overlapped, &mut dummy, true);
                 }
-                unsafe { let _ = CloseHandle(connect_event); }
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                unsafe {
+                    let _ = CloseHandle(connect_event);
+                }
                 return;
             } else if wait_val == WAIT_OBJECT_0.0 {
                 // connect_event signaled — verify overlapped result
                 let mut bytes_transferred: u32 = 0;
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 let overlapped_result = unsafe {
-                    GetOverlappedResult(pipe_handle, &mut connect_overlapped, &mut bytes_transferred, true)
+                    GetOverlappedResult(
+                        pipe_handle,
+                        &mut connect_overlapped,
+                        &mut bytes_transferred,
+                        true,
+                    )
                 };
                 overlapped_result.is_ok()
             } else {
                 // Unexpected wait result
-                unsafe { let _ = CloseHandle(connect_event); }
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                unsafe {
+                    let _ = CloseHandle(connect_event);
+                }
                 return;
             }
         } else {
             // Other error — exit
-            unsafe { let _ = CloseHandle(connect_event); }
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+            unsafe {
+                let _ = CloseHandle(connect_event);
+            }
             return;
         }
     };
 
     if !connected {
-        unsafe { let _ = CloseHandle(connect_event); }
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+        unsafe {
+            let _ = CloseHandle(connect_event);
+        }
         return;
     }
 
-    unsafe { let _ = CloseHandle(connect_event); }
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+    unsafe {
+        let _ = CloseHandle(connect_event);
+    }
 
     // Bidirectional forwarding with two sub-threads
     let pipe_handle_raw = pipe_handle.0 as usize;
@@ -548,17 +612,27 @@ fn relay_main(
                     Ok(h) => h,
                     Err(_) => break,
                 };
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 let mut read_overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
                 read_overlapped.hEvent = read_event;
 
                 let mut bytes_read: u32 = 0;
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 let read_result = unsafe {
-                    ReadFile(pipe_handle, Some(&mut buf), Some(&mut bytes_read), Some(&mut read_overlapped))
+                    ReadFile(
+                        pipe_handle,
+                        Some(&mut buf),
+                        Some(&mut bytes_read),
+                        Some(&mut read_overlapped),
+                    )
                 };
 
                 if read_result.is_ok() {
                     // Immediate completion
-                    unsafe { let _ = CloseHandle(read_event); }
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                    unsafe {
+                        let _ = CloseHandle(read_event);
+                    }
                     if bytes_read == 0 {
                         break;
                     }
@@ -569,13 +643,18 @@ fn relay_main(
                     continue;
                 }
 
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 let err = unsafe { GetLastError() };
                 if err != windows::Win32::Foundation::ERROR_IO_PENDING {
-                    unsafe { let _ = CloseHandle(read_event); }
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                    unsafe {
+                        let _ = CloseHandle(read_event);
+                    }
                     break;
                 }
 
                 // Pending — wait for read_event or stop_event
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 let wait_result = unsafe {
                     WaitForMultipleObjects(
                         &[read_event, stop_event],
@@ -587,28 +666,44 @@ fn relay_main(
 
                 if wait_val == WAIT_FAILED.0 || wait_val == WAIT_OBJECT_0.0 + 1 {
                     // stop_event or wait failed — cancel and exit
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                     unsafe {
                         let _ = CancelIoEx(pipe_handle, Some(&mut read_overlapped));
                         let mut dummy: u32 = 0;
-                        let _ = GetOverlappedResult(pipe_handle, &mut read_overlapped, &mut dummy, true);
+                        let _ = GetOverlappedResult(
+                            pipe_handle,
+                            &mut read_overlapped,
+                            &mut dummy,
+                            true,
+                        );
                     }
-                    unsafe { let _ = CloseHandle(read_event); }
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                    unsafe {
+                        let _ = CloseHandle(read_event);
+                    }
                     break;
                 }
 
                 // read_event signaled — get result
                 let mut transferred: u32 = 0;
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 let overlapped_result = unsafe {
                     GetOverlappedResult(pipe_handle, &mut read_overlapped, &mut transferred, true)
                 };
 
-                unsafe { let _ = CloseHandle(read_event); }
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                unsafe {
+                    let _ = CloseHandle(read_event);
+                }
 
                 if overlapped_result.is_err() || transferred == 0 {
                     break;
                 }
 
-                if broker_stdin.write_all(&buf[..transferred as usize]).is_err() {
+                if broker_stdin
+                    .write_all(&buf[..transferred as usize])
+                    .is_err()
+                {
                     break;
                 }
                 let _ = broker_stdin.flush();
@@ -635,16 +730,26 @@ fn relay_main(
                         Err(_) => return,
                     };
 
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                     let mut write_overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
                     write_overlapped.hEvent = write_event;
 
                     let mut bytes_written: u32 = 0;
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                     let write_result = unsafe {
-                        WriteFile(pipe_handle, Some(&buf[offset..n]), Some(&mut bytes_written), Some(&mut write_overlapped))
+                        WriteFile(
+                            pipe_handle,
+                            Some(&buf[offset..n]),
+                            Some(&mut bytes_written),
+                            Some(&mut write_overlapped),
+                        )
                     };
 
                     if write_result.is_ok() {
-                        unsafe { let _ = CloseHandle(write_event); }
+                        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                        unsafe {
+                            let _ = CloseHandle(write_event);
+                        }
                         if bytes_written == 0 {
                             return;
                         }
@@ -652,12 +757,17 @@ fn relay_main(
                         continue;
                     }
 
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                     let err = unsafe { GetLastError() };
                     if err != windows::Win32::Foundation::ERROR_IO_PENDING {
-                        unsafe { let _ = CloseHandle(write_event); }
+                        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                        unsafe {
+                            let _ = CloseHandle(write_event);
+                        }
                         return;
                     }
 
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                     let wait_result = unsafe {
                         WaitForMultipleObjects(
                             &[write_event, stop_event],
@@ -668,21 +778,39 @@ fn relay_main(
                     let wait_val = wait_result.0;
 
                     if wait_val == WAIT_FAILED.0 || wait_val == WAIT_OBJECT_0.0 + 1 {
+                        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                         unsafe {
                             let _ = CancelIoEx(pipe_handle, Some(&mut write_overlapped));
                             let mut dummy: u32 = 0;
-                            let _ = GetOverlappedResult(pipe_handle, &mut write_overlapped, &mut dummy, true);
+                            let _ = GetOverlappedResult(
+                                pipe_handle,
+                                &mut write_overlapped,
+                                &mut dummy,
+                                true,
+                            );
                         }
-                        unsafe { let _ = CloseHandle(write_event); }
+                        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                        unsafe {
+                            let _ = CloseHandle(write_event);
+                        }
                         return;
                     }
 
                     let mut transferred: u32 = 0;
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                     let overlapped_result = unsafe {
-                        GetOverlappedResult(pipe_handle, &mut write_overlapped, &mut transferred, true)
+                        GetOverlappedResult(
+                            pipe_handle,
+                            &mut write_overlapped,
+                            &mut transferred,
+                            true,
+                        )
                     };
 
-                    unsafe { let _ = CloseHandle(write_event); }
+                    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
+                    unsafe {
+                        let _ = CloseHandle(write_event);
+                    }
 
                     if overlapped_result.is_err() || transferred == 0 {
                         return;

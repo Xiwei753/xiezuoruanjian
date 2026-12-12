@@ -144,14 +144,6 @@ impl AppBackend {
     }
 
     // AppBackend::list_starmaps
-    #[allow(dead_code)]
-    pub(crate) fn list_starmaps(&self) -> QJsonArray {
-        if let Some(core) = self.core_api() {
-            qjson_array_data_from_json(&starmap_bridge::list_starmaps(&core))
-        } else {
-            QJsonArray::default()
-        }
-    }
 
     // AppBackend::list_root_starmaps_json
     /// 一级星图页：只列根星图（未被嵌入且非 legacy child）。
@@ -164,14 +156,6 @@ impl AppBackend {
     }
 
     // AppBackend::list_root_starmaps
-    #[allow(dead_code)]
-    pub(crate) fn list_root_starmaps(&self) -> QJsonArray {
-        if let Some(core) = self.core_api() {
-            qjson_array_data_from_json(&starmap_bridge::list_root_starmaps_json(&core))
-        } else {
-            QJsonArray::default()
-        }
-    }
 
     // AppBackend::list_starmaps_for_project_json
     pub(crate) fn list_starmaps_for_project_json(&self, project_id: QString) -> QString {

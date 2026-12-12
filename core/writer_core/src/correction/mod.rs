@@ -48,43 +48,6 @@ pub(crate) fn invalidate_synced_results(app_data_root: &Path, project_id: &str, 
     }
 }
 
-/// Core 同步前恢复入口：重放所有作品的独立校对待发布文件。
-///
-/// 由同步恢复路径在 fast path 之前调用；失败保留原件，不阻断其它作品。
-#[allow(dead_code)]
-pub(crate) fn retry_pending_publications(
-    app_data_root: &Path,
-    projects_root: &Path,
-) -> Result<usize, WriterError> {
-    let mut settled = 0usize;
-    let mut disk_published: Vec<(String, String)> = Vec::new();
-    let mut disk_error: Option<crate::Error> = None;
-    match publication::retry_all_pending(app_data_root, projects_root) {
-        Ok(chapters) => {
-            settled = settled.saturating_add(chapters.len());
-            disk_published = chapters;
-        }
-        Err(error) => disk_error = Some(error),
-    }
-    // 首次 pending 写盘失败只留在内存；同步入口也要排空它，否则切章后
-    // 永远等不到同章 scanner/retry。
-    settled = settled.saturating_add(settle_store_publications(
-        app_data_root,
-        projects_root,
-        &disk_published,
-    ));
-    match disk_error {
-        Some(error) => Err(WriterError::from(error)),
-        None => Ok(settled),
-    }
-}
-
-/// 只排空内存中尚未落盘的待发布结果（不扫描磁盘目录）。
-#[allow(dead_code)]
-pub(crate) fn drain_memory_publications(app_data_root: &Path, projects_root: &Path) -> usize {
-    settle_store_publications(app_data_root, projects_root, &[])
-}
-
 #[allow(dead_code)]
 fn settle_store_publications(
     app_data_root: &Path,

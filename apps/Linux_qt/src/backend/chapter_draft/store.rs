@@ -161,11 +161,6 @@ impl MetaData {
     }
 }
 
-#[allow(dead_code)]
-pub(super) fn read_meta(dir: &Path, project_id: &str, chapter_id: &str) -> Option<MetaData> {
-    read_meta_checked(dir, project_id, chapter_id).ok()
-}
-
 /// 区分“没有 meta”（Ok(None)）与“meta 存在但不可用/身份不符”（Err）。
 ///
 /// Issue #1062 复审：恢复链必须把后者当成未决状态并保留磁盘文件，不能与

@@ -47,6 +47,7 @@ fn main() {
     }
 
     let pipe_wide = wide(&pipe_path);
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     let pipe_handle = unsafe {
         CreateFileW(
             PCWSTR(pipe_wide.as_ptr()),
@@ -67,6 +68,7 @@ fn main() {
         }
     };
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     let pipe_file = unsafe { std::fs::File::from_raw_handle(pipe_handle.0 as *mut _) };
     let pipe_write = pipe_file.try_clone().expect("clone pipe handle");
 

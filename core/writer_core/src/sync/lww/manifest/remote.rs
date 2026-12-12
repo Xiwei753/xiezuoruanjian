@@ -215,47 +215,6 @@ pub(crate) fn remote_rel_for(store: &ManifestStore, local_rel: &str) -> crate::R
 
 // ── 读取 ──
 
-/// 按远端 tree 选择清单来源后严格读取。
-///
-/// 根存在 → 只读 v2；否则旧单文件；否则旧分片目录；都没有 → 空清单。
-#[allow(dead_code)]
-pub(crate) fn fetch_remote_manifest(
-    provider: &dyn SyncProvider,
-    remote_prefix: &str,
-    remote_tree_files: &HashMap<String, String>,
-) -> crate::Result<SyncManifest> {
-    let root_rel = remote_root_rel();
-    if remote_tree_files.contains_key(&root_rel) {
-        let root_bytes = read_required(provider, remote_prefix, &root_rel, "root")?;
-        return read_v2_manifest(provider, remote_prefix, &root_bytes);
-    }
-    if remote_tree_files.contains_key(SYNC_MANIFEST_PATH) {
-        return Ok(read_legacy_single(provider, remote_prefix)?.unwrap_or_default());
-    }
-    let shard_prefix = legacy_shards_prefix();
-    let mut shard_paths: Vec<String> = remote_tree_files
-        .keys()
-        .filter(|path| path.starts_with(&shard_prefix))
-        .cloned()
-        .collect();
-    if shard_paths.is_empty() {
-        return Ok(SyncManifest::default());
-    }
-    shard_paths.sort();
-    read_legacy_shards(provider, remote_prefix, &shard_paths)
-}
-
-/// 读取远端 v2 清单根的 canonical sha256（不存在返回 None）。
-///
-/// 发布根用它在 `previousRoot` 记录本轮固定 base 的已发布上一代。
-#[allow(dead_code)]
-pub(crate) fn fetch_remote_root_identity(
-    provider: &dyn SyncProvider,
-    remote_prefix: &str,
-) -> crate::Result<Option<String>> {
-    Ok(fetch_remote_root_state(provider, remote_prefix)?.map(|(sha, _)| sha))
-}
-
 /// 读取远端 v2 根的 canonical sha256 与解析后的根（命名空间映射）。
 #[allow(dead_code)]
 pub(crate) fn fetch_remote_root_state(

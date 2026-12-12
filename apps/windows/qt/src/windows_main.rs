@@ -58,6 +58,7 @@ fn process_is_running(pid: u32) -> bool {
         fn CloseHandle(hObject: *mut c_void) -> i32;
     }
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {

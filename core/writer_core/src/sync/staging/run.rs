@@ -125,11 +125,6 @@ impl StagingRun {
         self.baseline_root = root;
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn baseline_root(&self) -> Option<&Path> {
-        self.baseline_root.as_deref()
-    }
-
     /// 记录目标级失败原因。
     pub fn record_prepare_error(&mut self, message: String) {
         self.prepare_error = Some(message);

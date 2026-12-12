@@ -58,10 +58,6 @@ fn function_window(src: &str, fn_marker: &str, window_size: usize) -> String {
 // 用实际方法调用标记（带 `(`）区分注释中的方法名提及。
 // 注释里写 `reconcile_active_transactions_with_canonical 的新 canonical` 不带 `(`，
 // 实际调用 `.reconcile_active_transactions_with_canonical(` 带 `(`。
-#[allow(dead_code)] // 保留给未启用分支的源码断言。
-const RECONCILE_CALL: &str = ".reconcile_active_transactions_with_canonical(";
-#[allow(dead_code)] // 保留给未启用分支的源码断言。
-const HANDLE_CALL: &str = ".handle_composition_commit_or_cancel(";
 
 // =========================================================================
 // 守卫1: record_composition_commit_transaction 内有 canonical basis 闭环

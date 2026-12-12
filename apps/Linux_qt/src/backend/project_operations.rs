@@ -397,39 +397,6 @@ impl AppBackend {
         state.to_string().into()
     }
 
-    /// Issue #765：reload + snapshot。只供真正需要重扫 Core 的场景调用
-    ///（QML 侧 reloadProjectState：工作区打开/切换/创建、restoreWorkspace 首次恢复）。
-    /// 不再调用 build_tree_model_json 做第二遍全量扫描。
-    #[allow(dead_code)]
-    pub(crate) fn refresh_app_state_json(&mut self) -> QString {
-        let _ = self.reload_tree();
-        if self.last_tree_error.is_some() {
-            return self.tree_reload_error_json();
-        }
-        let tree_json = self.cached_tree_to_json();
-        let state = serde_json::json!({
-            "hasWorkspace": self.current_has_data_root,
-            "workspacePath": self.current_data_root,
-            "saveStatus": self.current_save_status,
-            "selected": {
-                "projectId": self.selected_project_id.clone().unwrap_or_default(),
-                "volumeId": self.selected_volume_id.clone().unwrap_or_default(),
-                "chapterId": self.selected_chapter_id.clone().unwrap_or_default()
-            },
-            "tree": tree_json,
-            "settings": {
-                "fontSize": self.current_setting_font_size,
-                // Issue #705: themeMode 字段改读 appearance_mode(诊断日志用)。
-                // setting_theme_mode() 方法已删除,运行时只认 appearance_mode。
-                "themeMode": self.current_setting_appearance_mode.clone()
-            },
-            "sync": {
-                "status": self.current_sync_status
-            }
-        });
-        state.to_string().into()
-    }
-
     fn current_app_state_value(&self) -> serde_json::Value {
         serde_json::json!({
             "hasWorkspace": self.current_has_data_root,

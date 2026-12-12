@@ -215,37 +215,7 @@ pub struct LayoutSnapshot {
 }
 
 #[cfg(test)]
-impl LayoutSnapshot {
-    /// Issue #826: 单元测试里构造一个不带任何行的空布局快照。
-    ///
-    /// 遮罩前沿 / Reflow 的测试只关心 cluster 几何，不需要真实排版结果。
-    #[allow(dead_code)]
-    pub(crate) fn empty_for_tests() -> Self {
-        Self {
-            text_revision: 0,
-            text_ptr: 0,
-            text_len: 0,
-            width: 600.0,
-            font_size: 16.0,
-            font_family: String::new(),
-            line_spacing: 0.0,
-            text_indent: 0.0,
-            padding: 0.0,
-            lines: Arc::new(super::chunked_vec::PersistentChunkedVec::new()),
-            paragraph_offset_index: std::sync::Arc::new(
-                super::paragraph_height_index::ParagraphOffsetIndex::new(),
-            ),
-            height_index: std::sync::Arc::new(
-                super::paragraph_height_index::ParagraphHeightIndex::new(),
-            ),
-            layout_generation: 0,
-            paragraph_id_to_slot: std::sync::Arc::new(super::chunked_vec::ChunkedSlotMap::new()),
-            paragraph_line_count_index: std::sync::Arc::new(
-                super::paragraph_height_index::ParagraphLineCountIndex::new(),
-            ),
-        }
-    }
-}
+impl LayoutSnapshot {}
 
 impl LayoutSnapshot {
     /// Issue #901 第十四轮问题1: 将段内相对坐标物化为文档级绝对坐标。

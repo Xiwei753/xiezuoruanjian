@@ -7,11 +7,6 @@
 //! - `CursorRect`：纯几何值类型，供现有光标 Tween 使用。
 //! - `synthetic_edit_result`：`load_text` 等不经过 `kernel.apply()` 路径的合成结果。
 
-use writer_core::editor::{
-    EditorCursor, EditorEditResult, EditorOperationKind, EditorRevision, EditorSelection,
-    EditorTransactionCause, OffsetMap,
-};
-
 // ── CompositionSession ──────────────────────────────────────────────────────
 
 /// Issue #735: Linux 私有组合会话 — 替代已变为 `pub(crate)` 的 Core `CompositionSessionState`。
@@ -90,47 +85,3 @@ pub(crate) struct CursorRect {
 }
 
 // ── 辅助：从 EditorEditResult 提取 cause ─────────────────────────────────────
-
-/// 构造合成 `EditorEditResult`——用于 `load_text` 等不经过 `kernel.apply()` 的路径。
-///
-/// 这些路径没有真正的 `EditorEditResult`，但 `record_transaction` 需要一个
-/// `&EditorEditResult` 来构建 summary 和派生动画策略。合成结果的 `display_patches`
-/// 为空（不产生动画），`cause` / `operation_kind` 由调用方指定。
-#[allow(dead_code)]
-pub(crate) fn synthetic_edit_result(
-    old_text: &str,
-    new_text: &str,
-    old_cursor: usize,
-    new_cursor: usize,
-    cause: EditorTransactionCause,
-    operation_kind: EditorOperationKind,
-) -> EditorEditResult {
-    let old_selection = EditorSelection {
-        anchor: EditorCursor::new(old_text, old_cursor),
-        head: EditorCursor::new(old_text, old_cursor),
-    };
-    let new_selection = EditorSelection {
-        anchor: EditorCursor::new(new_text, new_cursor),
-        head: EditorCursor::new(new_text, new_cursor),
-    };
-    let offset_map = if old_text != new_text {
-        Some(OffsetMap::build(old_text, new_text))
-    } else {
-        None
-    };
-    EditorEditResult {
-        transaction_id: 0,
-        base_revision: EditorRevision::new(0),
-        new_revision: EditorRevision::new(1),
-        display_patches: Vec::new(),
-        old_selection,
-        new_selection,
-        cause,
-        operation_kind,
-        offset_map,
-        content_delta: writer_core::editor::EditorContentDelta::default(),
-        changes: Vec::new(),
-        before_text_sha256: String::new(),
-        after_text_sha256: String::new(),
-    }
-}

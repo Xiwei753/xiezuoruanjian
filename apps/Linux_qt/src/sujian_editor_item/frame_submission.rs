@@ -215,18 +215,6 @@ impl FrameSubmissionMailbox {
         ids
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn oldest_unconfirmed_revision(&self) -> Option<LayoutRevision> {
-        let state = self.lock_state();
-        state
-            .pending_sync
-            .iter()
-            .chain(state.synchronized.iter())
-            .chain(state.submitted.iter())
-            .map(|frame| frame.ticket.layout_revision)
-            .min()
-    }
-
     fn lock_state(&self) -> std::sync::MutexGuard<'_, FrameMailboxState> {
         self.state
             .lock()

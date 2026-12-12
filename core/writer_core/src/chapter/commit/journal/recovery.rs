@@ -399,66 +399,6 @@ pub(super) fn project_manifest_sync_mutations(
     }
 }
 
-/// 重放所有事务目录里尚未 durable 投影的同步事实（同步入口在任何 fast path
-/// 之前调用）。返回成功投影的事务数；仍有未完成事务时返回错误，调用方据此
-/// 保持对应 target 为待处理（复审 #3、#4）。
-#[allow(dead_code)]
-pub fn replay_pending_sync_mutations(project_root: &Path) -> Result<usize> {
-    let root = journal_root(project_root);
-    match fs::metadata(&root) {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(error) => {
-            return Err(Error::Other(format!(
-                "failed to inspect chapter commit journal root {}: {error}",
-                root.display()
-            )))
-        }
-    }
-    let mut replayed = 0usize;
-    let mut failures: Vec<String> = Vec::new();
-    for (tx_dir, mut manifest) in chapter_transaction_manifests(project_root)? {
-        if manifest.sync_projection_done || manifest.phase != ChapterCommitPhase::Applied {
-            continue;
-        }
-        match project_manifest_sync_mutations(project_root, &tx_dir, &mut manifest)? {
-            true => {
-                replayed += 1;
-                // 同步账本已 durable；没有其它待确认投影时按现有完成逻辑
-                // 结算并删除空事务。
-                if manifest.pending_projections.is_empty()
-                    && manifest.draft_ack_projections.is_empty()
-                {
-                    manifest.phase = ChapterCommitPhase::Finished;
-                    write_manifest(&tx_dir, &manifest)?;
-                    if let Err(error) = remove_transaction_dir(
-                        project_root,
-                        &manifest.key,
-                        &manifest.transaction_id,
-                    ) {
-                        log::warn!(
-                            "failed to clean finished chapter commit {}: {error}",
-                            tx_dir.display()
-                        );
-                    }
-                }
-            }
-            false => failures.push(format!(
-                "{}: sync projection not durable",
-                manifest.transaction_id
-            )),
-        }
-    }
-    if failures.is_empty() {
-        Ok(replayed)
-    } else {
-        Err(crate::error::Error::Other(format!(
-            "chapter sync projection replay incomplete: {}",
-            failures.join("; ")
-        )))
-    }
-}
-
 pub fn recover_pending_chapter_commits(project_root: &Path) -> Result<Vec<ChapterCommitRecovery>> {
     recover_pending_chapter_commits_filtered(project_root, None)
 }

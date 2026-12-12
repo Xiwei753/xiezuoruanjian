@@ -16,23 +16,6 @@ pub fn normalize_plain_text(text: &str) -> String {
     writer_core::editor::text_document_rules::normalize_inserted_text(text)
 }
 
-/// 返回 `index` 之前最近的 char boundary（UTF-8 byte offset）。
-///
-/// Issue #1063：光标/删除已统一改用 Core grapheme 边界
-/// （`next_grapheme_boundary` / `previous_grapheme_boundary`），生产路径不再
-/// 按 Unicode scalar 步进。此函数只保留给本模块既有单元测试，语义不变。
-#[cfg(test)]
-#[allow(dead_code)]
-pub fn prev_char_boundary(text: &str, index: usize) -> Option<usize> {
-    if index == 0 || text.is_empty() {
-        return None;
-    }
-    text.char_indices()
-        .map(|(idx, _)| idx)
-        .take_while(|idx| *idx < index)
-        .last()
-}
-
 /// 返回 `index` 之后最近的 char boundary（UTF-8 byte offset）。
 ///
 /// Issue #1063：生产路径已统一改用 Core grapheme 边界；此函数只保留给本模块

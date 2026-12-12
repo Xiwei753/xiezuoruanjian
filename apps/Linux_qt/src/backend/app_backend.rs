@@ -38,8 +38,7 @@ use crate::starmap_bridge;
 // 这些 JSON 工具由 app_backend 的子模块（editor_backend / chapter_operations /
 // writing_stats 等）通过 `use super::*` 消费，导入放在父模块统一提供。
 use super::json_utils::{
-    bridge_error_object, bridge_success_object, qjson_array_data_from_json, qjson_object_from_json,
-    serde_to_qjson_object,
+    bridge_error_object, bridge_success_object, qjson_object_from_json, serde_to_qjson_object,
 };
 
 cpp! {{
@@ -1338,12 +1337,6 @@ pub fn new_app_backend_object(
     let mut backend = app_backend_qobject::app_backend_object_new();
     backend.pin_mut().rust_mut().app = app;
     backend
-}
-
-#[allow(dead_code)]
-fn to_qstring(value: &cxx_qt_lib::QString) -> QString {
-    let text = String::from(value);
-    text.as_str().into()
 }
 
 fn from_qstring(value: QString) -> cxx_qt_lib::QString {

@@ -25,13 +25,6 @@ pub(super) fn sync_result_from_error(err: crate::Error) -> SyncResult {
     )
 }
 
-#[allow(dead_code)]
-pub(super) fn sync_result_from_provider_error(
-    err: crate::sync::provider::ProviderError,
-) -> SyncResult {
-    sync_result_from_error(crate::Error::from(err))
-}
-
 /// 统一对象传输（Issue #1066）：只把远端变化对象下载进 staging。
 ///
 /// 远端索引记录与下载结果都写进 staging，由提交阶段用同一套对象比较做唯一一次裁决。

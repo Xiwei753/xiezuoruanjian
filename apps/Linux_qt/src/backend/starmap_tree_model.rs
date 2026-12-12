@@ -71,40 +71,20 @@ pub mod qobject {
 }
 
 #[allow(dead_code)]
-const ROLE_TITLE: i32 = 257;
-#[allow(dead_code)]
-const ROLE_STARMAP_ID: i32 = 258;
-#[allow(dead_code)]
-const ROLE_ROOT_STARMAP_ID: i32 = 259;
-#[allow(dead_code)]
 const ROLE_ROUTE_SEGMENTS: i32 = 260;
-#[allow(dead_code)]
-const ROLE_ROUTE_KEY: i32 = 261;
 #[allow(dead_code)]
 const ROLE_HAS_CHILDREN: i32 = 262;
 #[allow(dead_code)]
-const ROLE_EXPANDED: i32 = 263;
-#[allow(dead_code)]
 const ROLE_ROW_KIND: i32 = 264;
-#[allow(dead_code)]
-const ROLE_PARENT_STARMAP_ID: i32 = 265;
 #[allow(dead_code)]
 const ROLE_INSTANCE_ID: i32 = 266;
 #[allow(dead_code)]
-const ROLE_NODE_ID: i32 = 267;
-#[allow(dead_code)]
 const ROLE_REVISION: i32 = 268;
-#[allow(dead_code)]
-const ROLE_DEPTH: i32 = 269;
 #[allow(dead_code)]
 const ROLE_OBJECT_KEY: i32 = 270;
 #[allow(dead_code)]
-const ROLE_OBJECT_ID: i32 = 271;
-#[allow(dead_code)]
 const ROLE_ASSET_ID: i32 = 272;
 
-#[allow(dead_code)]
-const QT_DISPLAY_ROLE: i32 = 0;
 #[allow(dead_code)]
 const QT_EDIT_ROLE: i32 = 2;
 

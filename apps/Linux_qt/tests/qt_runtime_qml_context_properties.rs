@@ -391,7 +391,6 @@ fn check_real_qml_engine(backend: &BackendRuntime) {
     );
 
     {
-        let backend = backend;
         let qml_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
         let surfaces: [(&str, &str, *const std::ffi::c_void); 14] = [
             (

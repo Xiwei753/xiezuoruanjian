@@ -380,42 +380,6 @@ pub(crate) fn mark_recovery_pending(sync_root: &Path, reason: &str) {
     }
 }
 
-/// 清除恢复标记（本轮所有重放都成功）。
-#[allow(dead_code)]
-pub(crate) fn clear_recovery_pending(sync_root: &Path) {
-    let path = sync_root.join(RECOVERY_PENDING_PATH);
-    match fs::remove_file(&path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => log::warn!(
-            "[sync] cannot clear recovery-pending marker at {}: {error}",
-            path.display()
-        ),
-    }
-}
-
-/// 当前恢复责任的代次；没有责任时返回 `None`。
-///
-/// 恢复开始时记下代次，全部结算成功后只在代次未变时清除：中途又产生新的
-/// 责任时保留标记，下一轮继续。
-#[allow(dead_code)]
-pub(crate) fn recovery_pending_generation(sync_root: &Path) -> Option<i64> {
-    let path = sync_root.join(RECOVERY_PENDING_PATH);
-    let text = fs::read_to_string(path).ok()?;
-    serde_json::from_str::<serde_json::Value>(&text)
-        .ok()?
-        .get("generation")?
-        .as_i64()
-}
-
-/// 仅在代次未变时清除恢复标记。
-#[allow(dead_code)]
-pub(crate) fn clear_recovery_pending_if_generation(sync_root: &Path, generation: Option<i64>) {
-    if generation.is_some() && recovery_pending_generation(sync_root) == generation {
-        clear_recovery_pending(sync_root);
-    }
-}
-
 /// 是否存在未完成的恢复；有则 target 不可增量。
 #[allow(dead_code)]
 pub(crate) fn recovery_pending(sync_root: &Path) -> bool {
@@ -427,20 +391,6 @@ pub(crate) fn recovery_pending(sync_root: &Path) -> bool {
 /// 只做两次 stat，供同步入口在空闲轮快速判定，不必读取整份账本。
 pub(crate) fn needs_ledger_recovery(sync_root: &Path) -> bool {
     ledger_path(sync_root).exists() && !seq_state_path(sync_root).exists()
-}
-
-/// 显式恢复入口：归档损坏账本、补齐旧账本序号。
-///
-/// 只在同步入口（任何 fast path / target 过滤之前）调用，并且持账本写锁；
-/// 普通读取查询一律不做恢复。返回是否发生了重建，调用方据此把相关 target
-/// 当作"需要完整核对"。
-#[allow(dead_code)]
-pub(crate) fn recover_ledger(sync_root: &Path) -> crate::error::Result<bool> {
-    let _lock = ledger_write_lock(sync_root)?;
-    let rebuilt = repair_corrupt_ledger(sync_root)?;
-    let mut records = load_records(sync_root)?;
-    ensure_sequences(sync_root, &mut records)?;
-    Ok(rebuilt)
 }
 
 /// 读取账本最新事实（按 path 取最后一条）。

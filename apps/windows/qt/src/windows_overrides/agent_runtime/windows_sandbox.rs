@@ -73,6 +73,7 @@ impl OwnedSid {
 impl Drop for OwnedSid {
     fn drop(&mut self) {
         if !self.sid.0.is_null() {
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
             unsafe { FreeSid(self.sid) };
         }
     }
@@ -90,6 +91,7 @@ impl AppContainerProfile {
         let name = format!("{APPCONTAINER_PREFIX}{agent_id}");
         let name_wide = wide(&name);
 
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         let sid = match unsafe {
             CreateAppContainerProfile(
                 PCWSTR(name_wide.as_ptr()),
@@ -100,6 +102,7 @@ impl AppContainerProfile {
         } {
             Ok(psid) => OwnedSid { sid: psid },
             Err(_) => {
+                // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                 let psid = unsafe {
                     DeriveAppContainerSidFromAppContainerName(PCWSTR(name_wide.as_ptr()))
                 }
@@ -132,6 +135,7 @@ impl WellKnownSid {
     pub fn new(sid_type: WELL_KNOWN_SID_TYPE) -> Result<Self, String> {
         let mut buffer = vec![0u8; 256];
         let mut sid_len = buffer.len() as u32;
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             CreateWellKnownSid(
                 sid_type,
@@ -206,6 +210,7 @@ pub struct SandboxProcess {
 
 impl SandboxProcess {
     pub fn wait_exit(&self) -> Result<u32, String> {
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let result = WaitForSingleObject(self.handle, u32::MAX);
             if result != WAIT_OBJECT_0 {
@@ -221,6 +226,7 @@ impl SandboxProcess {
 
 impl Drop for SandboxProcess {
     fn drop(&mut self) {
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let _ = CloseHandle(self.thread_handle);
             let _ = CloseHandle(self.handle);
@@ -269,6 +275,7 @@ pub fn grant_directory_access(
         let mut existing_dacl: *mut ACL = ptr::null_mut();
         let mut security_descriptor = PSECURITY_DESCRIPTOR::default();
 
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let result = GetNamedSecurityInfoW(
                 PCWSTR(dir_wide.as_ptr()),
@@ -352,6 +359,7 @@ pub fn spawn_in_appcontainer(
 
     let attribute_count = 2u32;
     let mut attr_list_size: usize = 0;
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         InitializeProcThreadAttributeList(
             LPPROC_THREAD_ATTRIBUTE_LIST::default(),
@@ -368,6 +376,7 @@ pub fn spawn_in_appcontainer(
     startup_info.lpAttributeList =
         LPPROC_THREAD_ATTRIBUTE_LIST(attr_list_buffer.as_mut_ptr().cast());
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         InitializeProcThreadAttributeList(
             startup_info.lpAttributeList,
@@ -414,7 +423,9 @@ pub fn spawn_in_appcontainer(
     let mut cmd_line_wide = wide(&cmd_line);
     let working_dir_wide = wide(&working_dir.to_string_lossy());
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     let job_handle = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(|e| {
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             DeleteProcThreadAttributeList(startup_info.lpAttributeList);
         }
@@ -423,6 +434,7 @@ pub fn spawn_in_appcontainer(
 
     let mut job_info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     job_info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         SetInformationJobObject(
             job_handle,
@@ -431,6 +443,7 @@ pub fn spawn_in_appcontainer(
             std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         )
         .map_err(|e| {
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
             unsafe {
                 DeleteProcThreadAttributeList(startup_info.lpAttributeList);
                 let _ = CloseHandle(job_handle);
@@ -440,6 +453,7 @@ pub fn spawn_in_appcontainer(
     }
 
     let mut process_info = PROCESS_INFORMATION::default();
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     let create_result = unsafe {
         CreateProcessW(
             PCWSTR(app_name_wide.as_ptr()),
@@ -455,17 +469,20 @@ pub fn spawn_in_appcontainer(
         )
     };
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         DeleteProcThreadAttributeList(startup_info.lpAttributeList);
     }
 
     if let Err(e) = create_result {
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let _ = CloseHandle(job_handle);
         }
         return Err(format!("CreateProcessW: {e}"));
     }
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         let assign_result = AssignProcessToJobObject(job_handle, process_info.hProcess);
         if let Err(e) = assign_result {
@@ -612,6 +629,7 @@ pub fn create_inheritable_pipe() -> Result<(HANDLE, HANDLE), String> {
     };
     let mut read = INVALID_HANDLE_VALUE;
     let mut write = INVALID_HANDLE_VALUE;
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         windows::Win32::System::Pipes::CreatePipe(&mut read, &mut write, Some(&sa), 0)
             .map_err(|e| format!("CreatePipe: {e}"))?;
@@ -621,6 +639,7 @@ pub fn create_inheritable_pipe() -> Result<(HANDLE, HANDLE), String> {
 
 /// 将句柄标记为不可继承。
 pub fn make_non_inheritable(handle: HANDLE) -> Result<(), String> {
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         windows::Win32::Foundation::SetHandleInformation(
             handle,

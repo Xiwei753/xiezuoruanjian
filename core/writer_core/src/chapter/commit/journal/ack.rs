@@ -11,21 +11,6 @@
 use super::super::publish::publish_decided;
 use super::*;
 
-/// 确认一个投影完成。所有投影确认后 journal 进入 Finished 并清理。
-///
-/// 当前编辑保存路径在 receipt 返回后补写统计/证明；平台端重发同一批事件时
-/// 可调用本函数推进 journal。调用方应在工作区写锁内调用；已有外层 guard 时
-/// 本入口复用同一把锁，保证整个读改写过程受锁保护。
-#[allow(dead_code)]
-pub fn mark_chapter_commit_projection(
-    project_root: &Path,
-    key: &ChapterKey,
-    transaction_id: &str,
-    projection_id: &str,
-) -> Result<bool> {
-    confirm_pending_projections_in_workspace(project_root, key, transaction_id, &[projection_id])
-}
-
 /// 一次确认同一事务的多个 Core 统计投影，只读一次 manifest、只写一次。
 ///
 /// 编辑保存/恢复轮里同一批证明事件按因果顺序批量落盘后，用这个入口批量

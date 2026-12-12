@@ -56,7 +56,7 @@ fn is_light_color(hex: &str) -> bool {
     let g = u8::from_str_radix(&hex[3..5], 16).unwrap_or(0);
     let b = u8::from_str_radix(&hex[5..7], 16).unwrap_or(0);
     // 浅色文字: RGB 分量平均值 > 128
-    (r as u32 + g as u32 + b as u32) / 3 > 128
+    (u32::from(r) + u32::from(g) + u32::from(b)) / 3 > 128
 }
 
 /// 判断 on_surface 颜色是否为深色文字（浅色方案）。
@@ -258,35 +258,29 @@ fn qt_theme_system_mode_payload_switches_with_system_is_dark() {
 #[test]
 fn qt_theme_compute_is_dark_three_way_match() {
     run_on_qt_thread(|| {
-        assert_eq!(
+        assert!(
             LinuxThemeController::compute_is_dark("dark", false),
-            true,
-            "compute_is_dark(dark, _) == true"
+            "expected dark"
         );
-        assert_eq!(
+        assert!(
             LinuxThemeController::compute_is_dark("dark", true),
-            true,
-            "compute_is_dark(dark, _) == true"
+            "expected dark"
         );
-        assert_eq!(
-            LinuxThemeController::compute_is_dark("light", false),
-            false,
-            "compute_is_dark(light, _) == false"
+        assert!(
+            !LinuxThemeController::compute_is_dark("light", false),
+            "expected light"
         );
-        assert_eq!(
-            LinuxThemeController::compute_is_dark("light", true),
-            false,
-            "compute_is_dark(light, _) == false"
+        assert!(
+            !LinuxThemeController::compute_is_dark("light", true),
+            "expected light"
         );
-        assert_eq!(
-            LinuxThemeController::compute_is_dark("system", false),
-            false,
-            "compute_is_dark(system, false) == false"
+        assert!(
+            !LinuxThemeController::compute_is_dark("system", false),
+            "expected light"
         );
-        assert_eq!(
+        assert!(
             LinuxThemeController::compute_is_dark("system", true),
-            true,
-            "compute_is_dark(system, true) == true"
+            "expected dark"
         );
         println!("[BEHAVIOR_VERIFY] compute_is_dark: dark=>true, light=>false, system=>sys_dark");
     });
@@ -329,7 +323,7 @@ fn qt_theme_state_json_always_valid_with_is_dark_and_scheme() {
                 mode
             );
             assert!(
-                !v["colors"].as_object().map_or(true, |m| m.is_empty()),
+                !v["colors"].as_object().is_none_or(|m| m.is_empty()),
                 "{} 模式下 colors 不能是空对象 {{}} — core_api 必须已初始化",
                 mode
             );
@@ -389,7 +383,7 @@ fn qt_theme_rebuild_resolved_state_has_all_fields() {
             serde_json::to_value(scheme).expect("scheme 必须能序列化为 JSON");
         assert!(parsed.is_object(), "scheme 必须是 JSON 对象");
         assert!(
-            !parsed.as_object().map_or(true, |m| m.is_empty()),
+            !parsed.as_object().is_none_or(|m| m.is_empty()),
             "scheme 不能是空对象 {{}} — core_api 必须已初始化并加载 builtin theme"
         );
         println!(

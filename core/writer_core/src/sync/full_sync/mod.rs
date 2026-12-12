@@ -83,18 +83,6 @@ pub struct PlannedTarget {
     pub baseline_root: Option<std::path::PathBuf>,
 }
 
-/// target 在 checkpoint/dirty 索引里的稳定键（App 组按组 id，作品按作品 id）。
-#[allow(dead_code)]
-pub(crate) fn sync_target_checkpoint_key(target: &PlannedTarget) -> Option<String> {
-    if let Some(group) = target.target.app_group.as_ref() {
-        return Some(format!("app:{}", group.id()));
-    }
-    target
-        .project_id
-        .as_ref()
-        .map(|project_id| format!("project:{project_id}"))
-}
-
 impl PlannedTarget {
     /// 是否为待删除 target（pending delete target）。
     pub fn is_deleted_target(&self) -> bool {

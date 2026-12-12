@@ -47,6 +47,7 @@ mod retry;
 mod scheduler;
 mod store;
 #[cfg(test)]
+#[allow(unused_must_use)] // 测试里部分 store 调用只为副作用，显式忽略返回值。
 mod tests;
 
 #[cfg(test)]
@@ -86,17 +87,6 @@ pub(super) const PENDING_INPUTS_DIR: &str = "pending-inputs";
 pub(crate) const PENDING_INPUTS_UNREADABLE: &str = "chapter draft pending inputs unreadable (kept)";
 pub(super) const MIXED_SESSION_ERROR: &str =
     "draft has uncommitted facts from another session/generation; restore first";
-
-/// 活动草稿目录是否仍然存在（恢复协调器判断“本入口是否已处理完该章”）。
-#[allow(dead_code)]
-pub(crate) fn draft_active_dir_exists(
-    projects_root: &Path,
-    project_id: &str,
-    chapter_id: &str,
-) -> bool {
-    store::DraftLocation::new(projects_root, project_id, chapter_id)
-        .is_some_and(|location| location.dir.exists())
-}
 
 /// 一条尚未随正文 durable 的原始证明事实。
 #[derive(Clone, Debug)]
@@ -160,25 +150,7 @@ pub(crate) struct ChapterDraft {
     pub updated_at_ms: i64,
 }
 
-impl ChapterDraft {
-    /// 草稿读不出来时写进恢复状态，便于在不删草稿的前提下定位原因。
-    #[allow(dead_code)]
-    pub(crate) fn diagnostic_summary(&self) -> String {
-        format!(
-            "volume={} base={}@{} sha={} textRevision={} textSha={} facts={} session={} generation={} updatedAtMs={}",
-            self.volume_id,
-            self.base_generation,
-            self.base_revision,
-            self.base_sha256,
-            self.text_revision,
-            self.text_sha256,
-            self.fact_count,
-            self.session_id,
-            self.generation,
-            self.updated_at_ms
-        )
-    }
-}
+impl ChapterDraft {}
 
 /// 恢复查询结果（UI 线程只读）。
 #[derive(Clone, Debug)]

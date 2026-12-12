@@ -370,16 +370,6 @@ impl<T: PrefixNum> ChunkedPrefixSum<T> {
         offset
     }
 
-    /// 转为扁平 Vec（用于兼容需要 Vec 的消费方）。O(n)。
-    #[allow(dead_code)]
-    pub fn to_vec(&self) -> Vec<T> {
-        let mut result = Vec::with_capacity(self.total_len);
-        for c in &self.chunks {
-            result.extend_from_slice(&c.values);
-        }
-        result
-    }
-
     // ── 内部辅助方法 ──
 
     /// 找到 `index` 所在块号和块内偏移。

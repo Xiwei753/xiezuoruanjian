@@ -347,39 +347,6 @@ impl IndexedProofState {
         self.links.insert(link.link_id.clone(), (order, link));
     }
 
-    #[allow(dead_code)]
-    fn object_for_delta(
-        &self,
-        delta: &crate::writing_stats::starmap_proof::StarMapProofDelta,
-    ) -> Option<StarMapProofObject> {
-        match delta.object_type {
-            ContributionObjectType::StarMap => self
-                .meta
-                .clone()
-                .map(|meta| StarMapProofObject::Meta { meta }),
-            ContributionObjectType::StarMapNode => self
-                .nodes
-                .get(&delta.object_id)
-                .map(|(_, node)| StarMapProofObject::Node { node: node.clone() }),
-            ContributionObjectType::StarMapEdge => self
-                .edges
-                .get(&delta.object_id)
-                .map(|(_, edge)| StarMapProofObject::Edge { edge: edge.clone() }),
-            ContributionObjectType::StarMapEmbed => {
-                self.embeds
-                    .get(&delta.object_id)
-                    .map(|(_, embed)| StarMapProofObject::Embed {
-                        embed: embed.clone(),
-                    })
-            }
-            ContributionObjectType::StarMapLink => self
-                .links
-                .get(&delta.object_id)
-                .map(|(_, link)| StarMapProofObject::Link { link: link.clone() }),
-            _ => None,
-        }
-    }
-
     fn apply_delta(
         &mut self,
         delta: &crate::writing_stats::starmap_proof::StarMapProofDelta,

@@ -208,39 +208,6 @@ pub(crate) fn upsert_conflict(
     }
 }
 
-/// 对齐 `state.conflicts` / `conflicted_files` 与 `conflicts.json`，使后者成为
-/// 唯一事实源（canonical record），前者完全由后者重建。
-///
-/// `conflicts.json` 是用户可见/可解决的 canonical record（`list_conflicts` /
-/// `load_conflict_preview` 读它）。`state.conflicts` + `conflicted_files` 是
-/// 同步引擎 mirror，每次 merge 入口直接用 canonical record **重建 mirror**，
-/// 不做 state -> json 回填：
-/// - `conflicts.json` 有、`state.conflicts` 缺 → 自然补回 state；
-/// - `conflicts.json` 和 `state.conflicts` 同 path 内容不同 → JSON 覆盖 state；
-/// - `state.conflicts` 有、`conflicts.json` 缺 → 丢掉 stale mirror，不复活；
-/// - 只有 `conflicted_files` 的孤儿 path → 丢掉，不再永久 skip。
-///
-/// 如果 JSON 曾经真的丢了一条未解决冲突，也不从旧 mirror 猜着复活；下一轮正常
-/// 三路比较会重新根据 local/remote/base 检出真实冲突并重新生成完整 `SyncConflict`。
-#[allow(dead_code)]
-pub(crate) fn align_conflict_state_mirror(
-    state: &mut crate::sync::types::SyncState,
-    conflicts_json: &mut Vec<SyncConflict>,
-) {
-    // 1. 先按 local_path 给 conflicts.json 去重（保留最后一条）。
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    conflicts_json.retain(|c| seen.insert(c.local_path.clone()));
-
-    // 2. state.conflicts 直接用 canonical record 重建。
-    state.conflicts = conflicts_json.clone();
-
-    // 3. state.conflicted_files 直接用 canonical record 重建。
-    state.conflicted_files = conflicts_json
-        .iter()
-        .map(|c| c.local_path.clone())
-        .collect();
-}
-
 /// 合并两批冲突，按 `local_path` 去重。
 ///
 /// `incoming` 中的记录覆盖 `existing` 中同路径的旧记录（外层同路径覆盖旧记录即可）。
@@ -524,37 +491,6 @@ impl crate::sync::SyncService {
         }
         // 3. 都不行 → None，不伪造内容哈希（不读本地文件冒充远端 hash）。
         None
-    }
-
-    /// BothChanged 分支共用：把可证明的远端 MD5 写入 `known_files` /
-    /// `known_files_updated_at`。`canonical_known_hash` 返回 `None` 时不写入
-    /// （不拿本地 hash 冒充远端 hash）。`known_files_updated_at` 沿用远端
-    /// `remote_path` 对应的时间戳。
-    ///
-    /// 抽成 helper 是为了降低 `resolve_conflict_keep_local` / `mark_merged` 里
-    /// `if let Some(conflict) → match kind → BothChanged → if let Some(hash)` 的
-    /// 嵌套层级，满足 clippy `excessive_nesting` 守卫。
-    #[allow(dead_code)]
-    fn apply_both_changed_known_base(
-        sync_root: &Path,
-        path: &str,
-        state: &mut crate::sync::types::SyncState,
-        conflict: &SyncConflict,
-    ) {
-        // 写 known_files 前做 MD5 规范化：旧冲突记录的 remote_hash 可能是
-        // 40 位 Git blob SHA，直接写进 known_files 会再次污染基线。
-        // canonical_known_hash 只返回可证明的远端 MD5（remote_hash 或 snapshot），
-        // 返回 None 时跳过 known_files 写入（不 insert 污染值）。
-        if let Some(hash) = Self::canonical_known_hash(sync_root, path, conflict) {
-            state.known_files.insert(path.to_string(), hash);
-        }
-        if let Some(t) = state
-            .known_files_updated_at
-            .get(&conflict.remote_path)
-            .cloned()
-        {
-            state.known_files_updated_at.insert(path.to_string(), t);
-        }
     }
 
     /// 记录同步冲突——将冲突元数据追加到 `app-meta/sync/conflicts.json`，

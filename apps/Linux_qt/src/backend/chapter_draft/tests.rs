@@ -1,4 +1,3 @@
-#![allow(unused_must_use)] // 测试里部分 store 调用只为副作用，显式忽略返回值。
 use super::ack_commit::mark_committed;
 use super::restore::{list_project_drafts, restore_plan};
 use super::retry::materialize_retry;

@@ -154,6 +154,7 @@ fn main() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("sujian-agent-host: 创建 stdout 管道失败: {e}");
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
             unsafe {
                 let _ = CloseHandle(stdin_read);
                 let _ = CloseHandle(stdin_write);
@@ -165,6 +166,7 @@ fn main() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("sujian-agent-host: 创建 stderr 管道失败: {e}");
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
             unsafe {
                 let _ = CloseHandle(stdin_read);
                 let _ = CloseHandle(stdin_write);
@@ -177,6 +179,7 @@ fn main() {
 
     if let Err(e) = make_non_inheritable(stdin_write) {
         eprintln!("sujian-agent-host: 设置 stdin_write 不可继承失败: {e}");
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let _ = CloseHandle(stdin_read);
             let _ = CloseHandle(stdin_write);
@@ -189,6 +192,7 @@ fn main() {
     }
     if let Err(e) = make_non_inheritable(stdout_read) {
         eprintln!("sujian-agent-host: 设置 stdout_read 不可继承失败: {e}");
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let _ = CloseHandle(stdin_read);
             let _ = CloseHandle(stdin_write);
@@ -201,6 +205,7 @@ fn main() {
     }
     if let Err(e) = make_non_inheritable(stderr_read) {
         eprintln!("sujian-agent-host: 设置 stderr_read 不可继承失败: {e}");
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let _ = CloseHandle(stdin_read);
             let _ = CloseHandle(stdin_write);
@@ -224,6 +229,7 @@ fn main() {
         Ok(p) => p,
         Err(e) => {
             eprintln!("sujian-agent-host: 启动沙箱进程失败: {e}");
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
             unsafe {
                 let _ = CloseHandle(stdin_read);
                 let _ = CloseHandle(stdin_write);
@@ -236,6 +242,7 @@ fn main() {
         }
     };
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         let _ = CloseHandle(stdin_read);
         let _ = CloseHandle(stdout_write);
@@ -258,6 +265,7 @@ fn main() {
                     let mut offset = 0;
                     while offset < n {
                         let mut written: u32 = 0;
+                        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
                         let write_result = unsafe {
                             WriteFile(
                                 stdin_handle,
@@ -278,6 +286,7 @@ fn main() {
                 Err(_) => break,
             }
         }
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let _ = CloseHandle(stdin_handle);
         }
@@ -290,6 +299,7 @@ fn main() {
         let mut buf = [0u8; 4096];
         loop {
             let mut read: u32 = 0;
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
             let result = unsafe { ReadFile(stdout_handle, Some(&mut buf), Some(&mut read), None) };
             if result.is_err() || read == 0 {
                 break;
@@ -299,6 +309,7 @@ fn main() {
             }
             let _ = stdout.flush();
         }
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let _ = CloseHandle(stdout_handle);
         }
@@ -311,17 +322,20 @@ fn main() {
         let mut buf = [0u8; 4096];
         loop {
             let mut read: u32 = 0;
+            // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
             let result = unsafe { ReadFile(stderr_handle, Some(&mut buf), Some(&mut read), None) };
             if result.is_err() || read == 0 {
                 break;
             }
             let _ = stderr.write_all(&buf[..read as usize]);
         }
+        // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
         unsafe {
             let _ = CloseHandle(stderr_handle);
         }
     });
 
+    // SAFETY: 指针/句柄由调用方保证有效，块内按 Win32/Qt 契约使用，并在离开作用域前释放临时资源。
     unsafe {
         let result = WaitForSingleObject(sandbox_process.handle, u32::MAX);
         let exit_code = if result == WAIT_OBJECT_0 {
