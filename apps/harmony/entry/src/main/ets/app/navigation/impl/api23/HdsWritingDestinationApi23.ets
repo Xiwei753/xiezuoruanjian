@@ -31,8 +31,6 @@ export struct HdsWritingDestinationApi23 {
   @Param onTitleBack: (() => void) | null = null
   @Param onSystemBack: (() => void) | null = null
   @Param onShown: (() => void) | null = null
-  // Issue #778 任务8：接收父级传入的 scroller，绑定到 HdsNavDestination 做沉浸联动。
-  @Param scroller: Scroller = new Scroller()
   // Issue #784 评论5857397503：动作表解析结果由 WritingScreen 统一持有并透传。
   @Param headerActions: ActionSlot[] = []
   // Issue #825 复核第 3 项：宽屏由 WideWritingToolbar 画整条工具条带
@@ -89,21 +87,14 @@ export struct HdsWritingDestinationApi23 {
         }
       },
       style: {
-        // Issue #932 复核：官方文档明确模糊样式类型（COMMON_BLUR / GRADUAL_BLUR）
-        // 下，标题栏背板默认值本来就是透明色——原先这里写 Color.Transparent 属于 no-op，
-        // 不改变任何可见像素，也去不掉白条；白条来自标题栏区域背后没有承接层、
-        // 直接露出 HDS 自己的 surface。现改为把背板填成页面底色
-        // （sys.color.background_secondary），让标题栏与页面同底，HDS surface 不再透出。
-        // 仍然保留真正的 HDS 标题栏节点——自绘标题与动作胶囊挂在
-        // titleBar.content.stackBuilder 下，不隐藏标题栏、不把胶囊挪到内容层 Stack。
-        // 历史真机结论（Issue #932）：backgroundColor 不能设在 HdsNavDestination 本体上，
-        // 会被 HDS surface 覆盖；背板是标题栏自己的样式入口，不是给 NavDestination 设 backgroundColor。
+        // RichEditor 自己滚动，不绑定一个没有驱动的 Scroller。原生渐变模糊
+        // 直接采样顶栏下方，软化滑进来的字，标题与按钮保持清晰。
         scrollEffectOpts: {
           enableScrollEffect: false,
-          scrollEffectType: ScrollEffectType.COMMON_BLUR
+          scrollEffectType: ScrollEffectType.GRADIENT_BLUR
         },
         originalStyle: {
-          backgroundStyle: { backgroundColor: $r('sys.color.background_secondary') }
+          backgroundStyle: { backgroundColor: Color.Transparent, blurRadius: 16, maskExtraHeight: 20 }
         },
         // ADAPTIVE 是官方《沉浸光感》示例里的值，标题栏的按压光要靠它。
         systemMaterialEffect: {
@@ -112,7 +103,6 @@ export struct HdsWritingDestinationApi23 {
         }
       }
     } as HdsNavigationTitleBarOptions)
-    .bindToScrollable([this.scroller])
     .onBackPressed(() => {
       // Issue #783 评论5855754605：.onBackPressed 只处理系统返回手势（全面屏侧滑返回），
       // 不再让默认 HDS 返回按钮和系统手势共用一个回调。

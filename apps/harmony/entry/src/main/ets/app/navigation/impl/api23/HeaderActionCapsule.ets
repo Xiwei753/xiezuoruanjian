@@ -101,6 +101,7 @@ export struct HeaderActionCapsule {
     // HDS 原生标题栏 stackBuilder 区域：systemMaterial 挂在整棵 Row 上，
     // 这是标题栏特殊区域的写法。这里也是胶囊唯一实际挂载处。
     Row() {
+      this.extraActionBuilder()
       ForEach(sortedHeaderTrailingActions(this.actionSlots), (slot: ActionSlot) => {
         Button({ type: ButtonType.Normal }) {
           if (slot.role === ActionRole.Search) {
@@ -125,7 +126,6 @@ export struct HeaderActionCapsule {
           NavigationHeaderActionDispatcher.getInstance().dispatchAction(slot.role)
         })
       }, (slot: ActionSlot) => `${slot.region}_${slot.role}`)
-      this.extraActionBuilder()
     }
     .alignItems(VerticalAlign.Center)
     .padding({ left: CAPSULE_PADDING_VP, right: CAPSULE_PADDING_VP + ACTION_GAP_VP })

@@ -218,9 +218,6 @@ export struct WideWritingToolbar {
 
         // 宽屏保留文字动作，使用普通 ArkUI 背板，不调用标题栏专用沉浸材质。
         Row() {
-          ForEach(sortedHeaderTrailingActions(this.headerActions), (slot: ActionSlot) => {
-            this.HeaderActionButton(slot)
-          }, (slot: ActionSlot) => slot.role)
           WritingOperationsButton({
             sizeVp: TOOLBAR_ICON_SIZE_VP,
             hasChapter: this.hasChapter,
@@ -230,6 +227,9 @@ export struct WideWritingToolbar {
             onAnnotation: (): void => { this.onOpenAnnotation() },
             onReplay: (): void => { this.onOpenProofReplay() }
           })
+          ForEach(sortedHeaderTrailingActions(this.headerActions), (slot: ActionSlot) => {
+            this.HeaderActionButton(slot)
+          }, (slot: ActionSlot) => slot.role)
         }
         .padding({ left: 4, right: 4 })
         .borderRadius(DesignTokens.radiusPill)

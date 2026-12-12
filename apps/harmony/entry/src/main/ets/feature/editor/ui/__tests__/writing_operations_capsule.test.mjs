@@ -25,11 +25,20 @@ test('the extra HDS action renders inside the existing capsule only on the writi
   assert.match(hds, /hasExtraAction: true,\s*extraActionBuilder: \(\): void => \{ this\.writingActionBuilder\(\) \}/)
   assert.match(stack, /hasExtraAction: boolean = false/)
   assert.match(stack, /HeaderActionCapsule\(\{[\s\S]*?extraActionBuilder: \(\): void => \{ this\.extraActionBuilder\(\) \}/)
-  assert.match(capsule, /Row\(\) \{[\s\S]*?ForEach\(sortedHeaderTrailingActions[\s\S]*?this\.extraActionBuilder\(\)\s*\}[\s\S]*?\.systemMaterial\(/)
+  assert.match(capsule, /Row\(\) \{[\s\S]*?this\.extraActionBuilder\(\)\s*ForEach\(sortedHeaderTrailingActions[\s\S]*?\.systemMaterial\(/)
 })
 
 test('fallback and wide layouts group more with existing top-right actions', () => {
-  assert.match(screen, /ForEach\(sortedHeaderTrailingActions\(this\.headerActions\)[\s\S]*?this\.CompactOperationsButton\(\)\s*\}\s*\.height\(44\)/)
-  assert.match(wide, /ForEach\(sortedHeaderTrailingActions\(this\.headerActions\)[\s\S]*?WritingOperationsButton\(\{[\s\S]*?hasChapter: this\.hasChapter,[\s\S]*?\.borderRadius\(DesignTokens\.radiusPill\)/)
+  assert.match(screen, /this\.CompactOperationsButton\(\)\s*ForEach\(sortedHeaderTrailingActions\(this\.headerActions\)[\s\S]*?\.height\(44\)/)
+  assert.match(wide, /WritingOperationsButton\(\{[\s\S]*?hasChapter: this\.hasChapter,[\s\S]*?ForEach\(sortedHeaderTrailingActions\(this\.headerActions\)[\s\S]*?\.borderRadius\(DesignTokens\.radiusPill\)/)
   assert.match(workbench, /WideWritingToolbar\(\{[\s\S]*?hasChapter: this\.hasChapter/)
+})
+
+test('the compact HDS title bar uses a native gradient without an opaque fill or unused scroller', () => {
+  assert.match(hds, /enableComponentSafeArea: true/)
+  assert.match(hds, /avoidLayoutSafeArea: true/)
+  assert.match(hds, /enableScrollEffect: false,\s*scrollEffectType: ScrollEffectType\.GRADIENT_BLUR/)
+  assert.match(hds, /backgroundStyle: \{ backgroundColor: Color\.Transparent, blurRadius: \d+, maskExtraHeight: \d+ \}/)
+  assert.doesNotMatch(hds, /bindToScrollable|sys\.color\.background_secondary/)
+  assert.match(screen, /EditorPane\(\) \{[\s\S]*?\.clip\(false\)[\s\S]*?sys\.color\.background_secondary/)
 })

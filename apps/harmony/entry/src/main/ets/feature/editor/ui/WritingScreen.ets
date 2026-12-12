@@ -1715,6 +1715,7 @@ export struct WritingScreen {
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
 
               Row() {
+                this.CompactOperationsButton()
                 ForEach(sortedHeaderTrailingActions(this.headerActions), (slot: ActionSlot) => {
                   Button({ type: ButtonType.Circle, stateEffect: true }) {
                     Image(this.getHeaderActionIcon(slot.role))
@@ -1729,7 +1730,6 @@ export struct WritingScreen {
                     NavigationHeaderActionDispatcher.getInstance().dispatchAction(slot.role)
                   })
                 }, (slot: ActionSlot) => slot.role)
-                this.CompactOperationsButton()
               }
               .height(44)
               .padding({ left: 4, right: 4 })
@@ -2739,7 +2739,9 @@ export struct WritingScreen {
     }
     .width('100%')
     .height('100%')
-    // Issue #932 复核：窄屏编辑区根容器补页面底色，避免 HDS NavDestination 的内部 surface 透出白底。
+    // HDS 将标题栏设为组件安全区：正文起始位置避让顶栏，滚动时下方内容可以进入模糊区。
+    .clip(false)
+    // 页面底色放在正文侧，标题栏本身不再铺一条不透明色。
     .backgroundColor($r('sys.color.background_secondary'))
   }
 }
