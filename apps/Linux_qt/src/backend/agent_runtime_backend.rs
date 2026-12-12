@@ -396,8 +396,9 @@ pub(crate) fn new_backend(app_ref: AppRef) -> cxx::UniquePtr<qobject::AgentRunti
         let mut pin = backend.pin_mut();
         let thread = cxx_qt::Threading::qt_thread(&*pin);
         pin.as_mut().rust_mut().app_ref = app_ref;
-        pin.as_mut().rust_mut().dispatcher =
-            Some(std::sync::Arc::new(events::QtAgentRuntimeDispatcher::new(thread)));
+        pin.as_mut().rust_mut().dispatcher = Some(std::sync::Arc::new(
+            events::QtAgentRuntimeDispatcher::new(thread),
+        ));
     }
     backend
 }

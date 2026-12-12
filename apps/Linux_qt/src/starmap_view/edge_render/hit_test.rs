@@ -160,7 +160,14 @@ pub(crate) fn arrow_triangle_distance(px: f64, py: f64, r: &EdgeRender) -> f64 {
 }
 
 /// 边几何在生成处保持 f64；命中测试同样不能先落到 f32 再恢复。
-pub(crate) fn point_to_segment_distance_f64(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+pub(crate) fn point_to_segment_distance_f64(
+    px: f64,
+    py: f64,
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+) -> f64 {
     let dx = bx - ax;
     let dy = by - ay;
     let len_sq = dx * dx + dy * dy;
@@ -197,4 +204,3 @@ pub(crate) fn point_in_triangle_f64(
     let has_pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
     !(has_neg && has_pos)
 }
-

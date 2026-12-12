@@ -55,7 +55,11 @@ impl AgentRuntimeBackendRust {
 
     /// OpenCode 的实际启动选择必须来自已确认 major=2 的候选；不能只相信
     /// QML 传来的路径字符串。Codex 继续使用原有选择规则。
-    pub(super) fn validate_agent_selection(&self, agent_id: &str, launch_path: &str) -> Result<(), String> {
+    pub(super) fn validate_agent_selection(
+        &self,
+        agent_id: &str,
+        launch_path: &str,
+    ) -> Result<(), String> {
         if agent_id != "opencode" {
             return Ok(());
         }

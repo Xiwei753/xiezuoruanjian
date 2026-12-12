@@ -24,7 +24,10 @@ impl AgentRuntimeBackendRust {
             .unwrap_or_default()
     }
 
-    pub(super) fn conversation_matches_current_agent(&self, conversation: &AgentConversation) -> bool {
+    pub(super) fn conversation_matches_current_agent(
+        &self,
+        conversation: &AgentConversation,
+    ) -> bool {
         conversation.agent_id == self.agent_id
             && conversation.launch_path == self.launch_path
             && conversation.agent_protocol == self.protocol

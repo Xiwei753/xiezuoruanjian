@@ -742,8 +742,7 @@ pub fn ensure_editor_layers(root_raw: *mut std::ffi::c_void, item_ptr: *mut std:
 }
 
 pub use animation_layer::{
-    clear_animation_layer, commit_animation_layer, discard_animation_layer,
-    prepare_animation_layer,
+    clear_animation_layer, commit_animation_layer, discard_animation_layer, prepare_animation_layer,
 };
 pub use cursor_layer::update_cursor_node;
 pub(crate) use decoration_layer::{update_text_decoration_layer, update_text_decoration_scroll};

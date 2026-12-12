@@ -9,7 +9,12 @@
 use super::*;
 
 impl AgentRuntimeBackendRust {
-    pub(super) fn record_usage(&self, conversation: &AgentConversation, turn_id: &str, response: bool) {
+    pub(super) fn record_usage(
+        &self,
+        conversation: &AgentConversation,
+        turn_id: &str,
+        response: bool,
+    ) {
         let Some(api) = self.core_api() else {
             return;
         };
@@ -359,7 +364,11 @@ impl AgentRuntimeBackendRust {
     }
 
     /// 停止请求的结果回到主线程后结算。
-    pub(super) fn apply_cancel_outcome(&mut self, turn_id: &str, result: Result<CancelOutcome, String>) {
+    pub(super) fn apply_cancel_outcome(
+        &mut self,
+        turn_id: &str,
+        result: Result<CancelOutcome, String>,
+    ) {
         if self.cancelling_turn_id != turn_id {
             return;
         }

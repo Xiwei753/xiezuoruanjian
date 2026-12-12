@@ -35,11 +35,11 @@ use crate::starmap_view::edge_render::{
 mod diagnostics;
 mod shaders;
 
+pub use diagnostics::render_statistics_json;
 use diagnostics::{
     EdgeDiagnostics, EDGE_CAMERA_UPDATES, EDGE_DIAGNOSTICS, EDGE_GEOMETRY_UPDATES,
     EDGE_VERTEX_UPLOADS,
 };
-pub use diagnostics::render_statistics_json;
 
 /// 星图连线批量图层（QML 类型 `Sujian.StarMapEdgeLayer`）。
 #[derive(QObject, Default)]

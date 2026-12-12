@@ -30,6 +30,7 @@ mod diagnostics;
 mod geometry;
 mod shaders;
 
+pub use diagnostics::render_statistics_json;
 use diagnostics::{
     ObjectDiagnostics, OBJECT_ACTIVE_GEOMETRY_UPDATES, OBJECT_ACTIVE_VERTEX_UPLOADS,
     OBJECT_CAMERA_UPDATES, OBJECT_DIAGNOSTICS, OBJECT_GEOMETRY_UPDATES,
@@ -37,8 +38,6 @@ use diagnostics::{
     OBJECT_TEXT_DESTROYED, OBJECT_VERTEX_UPLOADS, OBJECT_ZOOM_FRAME_COUNT,
     OBJECT_ZOOM_FRAME_MAX_US, OBJECT_ZOOM_FRAME_TOTAL_US,
 };
-pub use diagnostics::render_statistics_json;
-
 
 const FLOATS_PER_VERTEX: usize = 8;
 const VERTICES_PER_OBJECT: usize = 6;
@@ -61,8 +60,6 @@ struct EmbedRect {
     width: f64,
     height: f64,
 }
-
-
 
 /// 星图对象批量图层（QML 类型 `Sujian.StarMapObjectLayer`）。
 #[derive(QObject, Default)]
@@ -491,7 +488,6 @@ impl StarMapObjectLayer {
             None => false,
         }
     }
-
 }
 
 impl QQuickItem for StarMapObjectLayer {
