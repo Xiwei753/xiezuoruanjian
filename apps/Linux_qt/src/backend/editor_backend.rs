@@ -522,7 +522,7 @@ fn from_qstring(value: QString) -> cxx_qt_lib::QString {
 /// 业务层不再是 QObject，不能直接发信号；信号改成事件入队，包装层在一次
 /// 调用返回后统一 flush，保证信号仍然从 GUI 线程、按调用顺序发出。
 #[derive(Debug)]
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) enum EditorEvent {
     SaveStatusChanged,
     WordCountChanged,

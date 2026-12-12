@@ -45,7 +45,7 @@ pub(crate) fn scan_for_sync(
 }
 
 /// Scan a target, restricting App paths to the target's independently published group.
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn scan_for_sync_target(
     sync_root: &Path,
     target: &SyncTarget,

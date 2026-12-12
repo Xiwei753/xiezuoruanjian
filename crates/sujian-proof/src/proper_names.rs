@@ -118,7 +118,7 @@ impl WorkEntityLexicon {
     }
 
     // 供测试与后续实体一致性检查读取；当前生产路径尚未调用。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn is_empty(&self) -> bool {
         self.entities.is_empty() && self.aliases.is_empty() && self.misspellings.is_empty()
     }

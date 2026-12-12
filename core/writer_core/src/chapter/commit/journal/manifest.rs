@@ -118,7 +118,7 @@ pub struct ChapterCommitRecovery {
     pub after: ChapterVersion,
     pub pending_projections: Vec<String>,
     /// 仍需平台草稿确认的原始证明事件 ID（与 pending_projections 分开）。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub draft_ack_projections: Vec<String>,
     pub superseded: bool,
     pub conflict_dir: Option<String>,

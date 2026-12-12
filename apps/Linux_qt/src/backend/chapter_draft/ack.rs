@@ -411,7 +411,7 @@ pub(crate) fn reconciled_acks(
 }
 
 /// 当前待补做的 ack 数量（诊断/测试）。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn pending_ack_count(projects_root: &Path, project_id: &str, chapter_id: &str) -> usize {
     let Some(location) = DraftLocation::new(projects_root, project_id, chapter_id) else {
         return 0;

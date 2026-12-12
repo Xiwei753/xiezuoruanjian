@@ -484,7 +484,7 @@ impl<'a> RoundProvider<'a> {
     /// transfer 阶段预生成的普通对象条目不能自行进入发布：没有决议的对象
     /// 保持远端原值（评审 #7214314073 第 2 项）。生命周期的 catalog/
     /// generation/GC 元数据不是业务对象，由各自流程直接写入。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn retain_decided_objects(
         &self,
         decisions: &[(String, crate::sync::decision::DurableObjectDecision)],
@@ -900,7 +900,7 @@ mod tests;
 /// 同步清单（v2 根/索引/对象，以及迁移期的旧单文件与 namespace 分片）
 /// 与业务对象属于同一次发布提交：根切换必须和本轮对象决议一起落远端，
 /// 因此这些路径不能被决议过滤掉（评论 #7219676521 第一项）。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 fn is_lifecycle_publish_path(path: &str, is_delete: bool) -> bool {
     path.ends_with("/app-meta/sync/targets.sync.json")
         || is_manifest_publish_path(path, is_delete)
@@ -915,7 +915,7 @@ fn is_lifecycle_publish_path(path: &str, is_delete: bool) -> bool {
 /// v2 `manifest/` 的根/索引/对象是同一 durable 提交的派生路径，允许随业务
 /// 对象一起发布。旧单文件与旧 `manifest-shards/` 只在迁移清理时**删除**，
 /// 不再允许把旧单文件本身当作新的发布依据（评论 #7219676521 第一项）。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 fn is_manifest_publish_path(path: &str, is_delete: bool) -> bool {
     let v2 =
         path.contains("/app-meta/sync/manifest/") || path.starts_with("app-meta/sync/manifest/");

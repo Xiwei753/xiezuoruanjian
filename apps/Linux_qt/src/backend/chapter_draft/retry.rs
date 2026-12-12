@@ -360,7 +360,7 @@ fn read_marker(path: &std::path::Path) -> Result<DraftRetryMarker, String> {
 }
 
 /// 某个索引目录下的全部可读标记；读坏的标记只记录日志（严格扫描另行报告）。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 fn markers_in(dir: &std::path::Path) -> Vec<RetryCandidate> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -521,7 +521,7 @@ pub(crate) fn list_retries_strict(
 }
 
 /// 取某章最早登记的重试事务（同章多份时按事务逐次 materialize）。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 fn oldest_marker_in(dir: &Path) -> Option<RetryCandidate> {
     markers_in(dir).into_iter().min_by(|left, right| {
         (left.marker.updated_at_ms, &left.marker.stamp)
@@ -546,7 +546,7 @@ pub(crate) enum RetryMaterialize {
     ArchivedMissing,
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn materialize_retry(
     projects_root: &Path,
     project_id: &str,

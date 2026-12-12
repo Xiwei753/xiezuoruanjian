@@ -87,7 +87,7 @@ fn confirm_pending_projections(
 /// 统计投影都清空后 journal 才 Finished。
 ///
 /// `guard` 必须覆盖整个读改写过程；本函数不重新取锁。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub fn mark_chapter_commit_draft_ack(
     project_root: &Path,
     guard: &crate::storage::WorkspaceWriteLock,

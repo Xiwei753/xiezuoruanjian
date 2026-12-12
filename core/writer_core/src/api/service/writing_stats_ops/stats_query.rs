@@ -69,7 +69,7 @@ impl WriterCoreApi {
             .map_err(Into::<WriterError>::into)
     }
 
-    #[allow(dead_code)] // 平台端按特性裁剪后仍保留的统计入口。
+    #[allow(dead_code)] // 保留入口: 平台端按特性裁剪后仍保留的统计入口。
     pub(crate) fn sample_and_checkpoint_writing_session_pace(
         &self,
         launched_at_ms: i64,

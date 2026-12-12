@@ -103,7 +103,7 @@ fn embed_search_update(
     Some(AppBackend::search_upsert_from_entry(entry))
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 impl AppBackend {
     // AppBackend::create_starmap_node_json
     pub(crate) fn create_starmap_node_json(

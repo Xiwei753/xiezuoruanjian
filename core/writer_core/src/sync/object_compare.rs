@@ -149,7 +149,7 @@ pub(crate) fn compare_object(
 /// 从 `Option<&[u8]>` 构造对象状态：`Some` = 存在内容，`None` = 没有该侧内容
 /// （调用方按是否存在显式删除事实选择 [`ObjectSide::Deleted`] 或
 /// [`ObjectSide::Absent`]）。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn side_from_content(content: Option<&[u8]>) -> ObjectSide {
     match content {
         Some(bytes) => ObjectSide::Present(crate::sync::hash::content_md5(bytes)),

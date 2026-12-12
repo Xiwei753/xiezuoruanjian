@@ -216,7 +216,7 @@ pub(crate) fn remote_rel_for(store: &ManifestStore, local_rel: &str) -> crate::R
 // ── 读取 ──
 
 /// 读取远端 v2 根的 canonical sha256 与解析后的根（命名空间映射）。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn fetch_remote_root_state(
     provider: &dyn SyncProvider,
     remote_prefix: &str,
@@ -268,7 +268,7 @@ pub(crate) fn fetch_remote_manifest_at(
 /// 受影响 object_key 的对象，不读未涉及的索引/对象；记录再按请求路径过滤。
 /// 根不存在时回退 [`fetch_remote_manifest_at`] 的完整读取（旧单文件 / 旧分片
 /// 目录一次性迁移），与完整入口保持同一严格校验语义。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn fetch_remote_manifest_for_paths(
     provider: &dyn SyncProvider,
     remote_prefix: &str,
@@ -472,7 +472,7 @@ fn read_v2_manifest(
     })
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 fn read_legacy_single(
     provider: &dyn SyncProvider,
     remote_prefix: &str,

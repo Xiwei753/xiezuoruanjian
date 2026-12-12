@@ -9,7 +9,7 @@
 ///
 /// cursor 和 selection_anchor 均为 UTF-8 byte offset。
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub struct EditorSnapshot {
     pub text: String,
     pub cursor: usize,

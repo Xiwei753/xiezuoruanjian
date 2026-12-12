@@ -80,7 +80,7 @@ impl ReconcileError {
         Self { failures, message }
     }
 
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(super) fn message(&self) -> &str {
         &self.message
     }

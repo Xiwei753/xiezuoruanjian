@@ -66,7 +66,7 @@ pub(crate) struct SubmittedFrameTicket {
 /// （供 `active_snapshot_ids` 决定哪些 QImage 不能释放）。整章
 /// `PresentedScene` / ownership / handoff / 进度字段已随 #901 状态机删除。
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) struct SubmittedVisualFrame {
     pub ticket: SubmittedFrameTicket,
     /// 该帧引用的行快照 id 列表（局部新旧源纹理）。

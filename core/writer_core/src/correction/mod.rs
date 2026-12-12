@@ -48,7 +48,7 @@ pub(crate) fn invalidate_synced_results(app_data_root: &Path, project_id: &str, 
     }
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 fn settle_store_publications(
     app_data_root: &Path,
     projects_root: &Path,
@@ -69,7 +69,7 @@ fn settle_store_publications(
 }
 
 /// 按待发布目录的单章定位发布（不遍历 projects 根）。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn publish_pending_chapter(
     app_data_root: &Path,
     projects_root: &Path,
@@ -1627,7 +1627,7 @@ impl CorrectionStore {
     /// 逐个章节调用既有 [`Self::retry_publications`]：它按精确 record_key
     /// 写入独立 pending 文件并只删除成功的 key；失败时内存待办会放回，
     /// 因此这里重复执行是幂等的，也不会重新加载模型。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn retry_memory_publications(&self) -> usize {
         let keys = match self.inner.pending_publications.lock() {
             Ok(memory) => memory.keys().cloned().collect::<Vec<_>>(),

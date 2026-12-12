@@ -178,6 +178,14 @@ def _is_struct_level_allow(lines: list[str], index: int) -> bool:
     return False
 
 
+def _has_intentional_dead_code_reason(lines: list[str], index: int) -> bool:
+    """成员级 dead_code 例外必须显式写明“保留入口”及原因。"""
+    line = lines[index]
+    if "保留入口:" in line:
+        return True
+    return index > 0 and "保留入口:" in lines[index - 1]
+
+
 def _is_qmetaobject_macro_field(lines: list[str], index: int) -> bool:
     if _is_struct_level_allow(lines, index):
         return False
@@ -356,6 +364,8 @@ def scan_text(path: Path, text: str) -> list[Finding]:
                         continue
                 if rule.name == "broad-dead-code-allow":
                     if _is_qmetaobject_macro_field(lines, index):
+                        continue
+                    if _has_intentional_dead_code_reason(lines, index):
                         continue
                 if rule.name in _RULES_WITH_DEPRECATED:
                     if _has_nearby_deprecated(lines, index):

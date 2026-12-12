@@ -3,7 +3,7 @@
 use super::*;
 
 /// 本轮读取的远端 base 根。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn local_manifest_storage(
     store: &ManifestStore,
     manifest: Option<&SyncManifest>,
@@ -12,7 +12,7 @@ pub(crate) fn local_manifest_storage(
 }
 
 /// 完整发布视图，但根按本轮固定远端 base 根填写 `previousRoot`。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn local_manifest_storage_with_published_base(
     store: &ManifestStore,
     manifest: Option<&SyncManifest>,
@@ -73,7 +73,7 @@ pub(crate) fn local_manifest_storage_with_base(
 ///   没有携带固定远端 base 根身份，因此这里不冒充任何已发布上一代（留空），
 ///   且不携带本地血缘（`localPreviousRoot` = None）；generation 由最终
 ///   namespace 映射内容派生，同一份清单内容稳定。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn local_manifest_storage_for_delta(
     store: &ManifestStore,
     delta: &ManifestDelta,
@@ -82,7 +82,7 @@ pub(crate) fn local_manifest_storage_for_delta(
 }
 
 /// 稀疏发布视图；`previous_published_root` 为本轮固定远端 base 根的 sha256。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn local_manifest_storage_for_delta_with_base(
     store: &ManifestStore,
     delta: &ManifestDelta,

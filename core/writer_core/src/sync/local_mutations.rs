@@ -381,7 +381,7 @@ pub(crate) fn mark_recovery_pending(sync_root: &Path, reason: &str) {
 }
 
 /// 是否存在未完成的恢复；有则 target 不可增量。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn recovery_pending(sync_root: &Path) -> bool {
     sync_root.join(RECOVERY_PENDING_PATH).exists()
 }
@@ -713,7 +713,7 @@ pub(crate) fn pending_records_in(
 ///
 /// 平台把它当作"还有没有未确认修改"的轻量判据，不需要理解对象内容；
 /// 同一批待同步事实在任意一轮调度里得到同一个代次。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn pending_digest(records: &BTreeMap<String, LocalMutationRecord>) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();

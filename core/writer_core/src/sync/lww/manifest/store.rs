@@ -86,13 +86,13 @@ pub(crate) struct ManifestWritePlan {
     pub deletes: Vec<String>,
     /// root.json 相对 sync_root 的路径。
     // 发布端要按这个路径单独上传/替换根，当前主链路只消费 writes/deletes。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub root_rel: String,
     /// 本计划生成后的全部可达文件（objects + indexes + root）。
     ///
     /// 只有 `plan_write_all` 会完整计算；`apply_delta` 点更新不构造全量可达集合，
     /// 这里为空。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub reachable: BTreeSet<String>,
 }
 
@@ -362,7 +362,7 @@ impl ManifestStore {
     ///
     /// root 不存在时回退 [`Self::load_all`]（旧格式迁移路径由
     /// [`Self::load_or_legacy`]/`plan_write_all` 负责；这里与旧行为一致返回空清单）。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn load_records_for_paths(
         &self,
         paths: &BTreeSet<String>,
@@ -810,7 +810,7 @@ impl ManifestStore {
     ///   时只移除条目，不报错。
     ///
     /// 当前根不存在时没有可信的代次边界，直接 `Ok(0)`，不猜测、不删除。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn collect_manifest_garbage(&self) -> crate::Result<usize> {
         let Some(root) = self.load_root()? else {
             return Ok(0);
@@ -914,7 +914,7 @@ impl ManifestStore {
     ///
     /// 内容寻址对象/索引直接按路径命中；旧固定路径索引（`index/<ns>.json`）
     /// 按"当前根是否仍用同一 sha 引用该 namespace"判定。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     fn gc_entry_still_referenced(
         &self,
         referenced: &BTreeSet<String>,
@@ -937,7 +937,7 @@ impl ManifestStore {
     }
 
     /// GC 只允许删除清单存储内的对象/索引文件（含旧固定路径索引）。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     fn is_manifest_gc_candidate(&self, rel: &str) -> bool {
         if rel == self.root_rel() || rel == self.gc_journal_rel() {
             return false;
@@ -971,7 +971,7 @@ impl ManifestStore {
     ///
     /// 稀疏发布视图只读 delta 涉及的 namespace，用它取 object_key → object
     /// sha256，不展开完整可达集合。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn load_publish_index(
         &self,
         namespace: &str,

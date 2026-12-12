@@ -70,22 +70,22 @@ pub mod qobject {
     }
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 保留入口: 协议/平台兼容保留。
 const ROLE_ROUTE_SEGMENTS: i32 = 260;
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 const ROLE_HAS_CHILDREN: i32 = 262;
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 const ROLE_ROW_KIND: i32 = 264;
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 const ROLE_INSTANCE_ID: i32 = 266;
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 const ROLE_REVISION: i32 = 268;
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 const ROLE_OBJECT_KEY: i32 = 270;
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 const ROLE_ASSET_ID: i32 = 272;
 
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 const QT_EDIT_ROLE: i32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

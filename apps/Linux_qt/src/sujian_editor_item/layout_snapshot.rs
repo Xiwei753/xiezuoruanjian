@@ -80,7 +80,7 @@ impl ShapingIdentity {
 /// 一次排版的完整视觉记录。事务进入 `Completed` 或 `Cancelled` 前，所有被 slice 引用的
 /// 视觉资源必须保持有效。
 #[derive(Clone)]
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) struct PreparedLineSnapshot {
     pub id: LineSnapshotId,
     /// Issue #904 复核 8：产出该行的 **稳定 ParagraphId**（`VisualLine.paragraph_id`）。
@@ -174,7 +174,7 @@ impl PreparedLineSnapshot {
     /// 那样只能验证「source_lines 里带了正确的 snapshot_id」，验证不了
     /// `prepare_visual_edit_textures` 真的把它插进了 `TextureCache`。
     #[cfg(test)]
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn with_test_image(mut self, image: qmetaobject::QImage) -> Self {
         self.image = Some(super::line_snapshot::LineImage::shared(image));
         self
@@ -203,7 +203,7 @@ impl PreparedLineSnapshot {
     /// 「这些 cluster 属于这段范围」—— Qt shaping 的 cluster 本来就可能覆盖多个
     /// 字符（fi 连字、e + 组合音标、emoji ZWJ），重叠查询会把整块 cluster 一起
     /// 带出来。动画层要按 cluster 归属时必须用下面两个语义更明确的入口。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub fn clusters_overlapping_range(
         &self,
         byte_start: usize,
@@ -219,7 +219,7 @@ impl PreparedLineSnapshot {
     ///
     /// 视觉 owner 只认这种。若逻辑改动只覆盖某个 cluster 的一部分，cluster 仍是
     /// 不可拆的绘制单元，整块由 `VisualEditState` 做视觉交接，不能按 byte 比例裁切。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub fn clusters_contained_in_range(
         &self,
         byte_start: usize,
@@ -237,7 +237,7 @@ impl PreparedLineSnapshot {
     /// 一个子范围 —— 那正是评论 24 的根因：`f` 已经被最新 shaping 合进 `fi`，
     /// 却还拿整块 `fi` 当 `f` 的视觉资源，于是同一个 cluster 同时被 carry 和
     /// scalar Reveal 控制。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub fn cluster_exact_for_range(&self, range: (usize, usize)) -> Option<&LineClusterSnapshot> {
         self.clusters
             .iter()
@@ -283,7 +283,7 @@ impl std::fmt::Debug for EditorLayoutSnapshot {
 }
 
 impl EditorLayoutSnapshot {
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub fn new(
         _layout_snapshot: LayoutSnapshot,
         line_snapshots: Vec<PreparedLineSnapshot>,
@@ -338,7 +338,7 @@ impl EditorLayoutSnapshot {
             .map(ParagraphId::as_u64)
     }
 
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub fn lines_in_byte_range(
         &self,
         byte_start: usize,

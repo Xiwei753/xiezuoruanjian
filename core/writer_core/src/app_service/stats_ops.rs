@@ -12,7 +12,7 @@ impl super::WriterAppService {
         self.api.get_today_writing_stats_summary()
     }
 
-    #[allow(dead_code)] // 平台端按特性裁剪后仍保留的统计入口。
+    #[allow(dead_code)] // 保留入口: 平台端按特性裁剪后仍保留的统计入口。
     pub(crate) fn get_today_project_writing_stats_summary(
         &self,
         project_id: &str,
@@ -86,7 +86,7 @@ impl super::WriterAppService {
             .get_writing_speed_curve(&start_date, &end_date, bucket_minutes)
     }
 
-    #[allow(dead_code)] // 平台端按特性裁剪后仍保留的统计入口。
+    #[allow(dead_code)] // 保留入口: 平台端按特性裁剪后仍保留的统计入口。
     pub(crate) fn sample_writing_session_pace(
         &self,
         launched_at_ms: i64,
@@ -272,7 +272,7 @@ impl super::WriterAppService {
             .get_writing_stats_explorer(&preset, custom_start.as_deref(), custom_end.as_deref())
     }
 
-    #[allow(dead_code)] // 平台端按特性裁剪后仍保留的统计入口。
+    #[allow(dead_code)] // 保留入口: 平台端按特性裁剪后仍保留的统计入口。
     pub(crate) fn get_elapsed_writing_stats_explorer(
         &self,
         preset: &str,

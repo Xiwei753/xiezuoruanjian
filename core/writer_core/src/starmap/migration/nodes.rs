@@ -93,7 +93,7 @@ impl NodeObjectPlan {
     }
 
     /// 画布节点实例文件的规范 JSON bytes。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn instance_bytes(&self) -> Result<Vec<u8>> {
         Ok(serde_json::to_vec_pretty(&self.instance)?)
     }
@@ -152,7 +152,7 @@ impl NodeObjectBindings {
     ///
     /// 文件不存在视为空索引；索引损坏/版本落后时按已确认实例重建（Issue #1073：
     /// 这是派生缓存，实例文件才是身份权威）。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn load_reference_bindings(app_data_root: &Path) -> Result<Self> {
         // Issue #1073：派生索引不可读时按实例重建，实例始终是身份权威。
         Ok(Self::from_reference_index(
@@ -203,7 +203,7 @@ impl NodeObjectBindings {
     }
 
     /// 增加一个额外本体根目录（如 full-sync 的 staging/base 根）。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     pub(crate) fn with_definition_root(mut self, root: impl Into<PathBuf>) -> Self {
         let root = root.into();
         if !self.definition_roots.contains(&root) {

@@ -124,7 +124,7 @@ struct DraftFactIndex {
 
 /// 一章草稿的轻量摘要；`list_project_drafts` 与恢复过滤使用。
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) struct ChapterDraft {
     pub volume_id: String,
     pub chapter_id: String,

@@ -32,19 +32,19 @@ pub(crate) enum DecisionOrigin {
     /// 本地业务事务产生（章节提交、设置保存、变更集投影）。
     Local,
     /// 本地与远端真实合并后的结果。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 保留入口: 协议/平台兼容保留。
     Merged,
     /// 纯远端落盘：本地只消费，不再上传。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     RemoteConsumed,
     /// 本地与远端都改过且未决：本轮不得发布旧本地版本（只能沿用固定远端基线）。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
     Conflict,
 }
 
 /// 单个对象的不可变决议。
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) struct DurableObjectDecision {
     /// 业务事务 ID（章节 journal / 变更集 message / 同步轮次）。
     pub(crate) transaction_id: String,

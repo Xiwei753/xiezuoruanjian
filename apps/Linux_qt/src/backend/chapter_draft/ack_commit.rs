@@ -42,7 +42,7 @@ impl DraftAckDecision {
 }
 
 /// 只结算事实与 base；正文收口由 [`mark_committed_with_settlement`] 承担。
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) fn mark_committed(
     projects_root: &Path,
     project_id: &str,

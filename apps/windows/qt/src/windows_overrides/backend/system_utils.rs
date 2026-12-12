@@ -71,7 +71,7 @@ fn get_or_create_arboard() -> Option<std::sync::MutexGuard<'static, Option<arboa
     Some(guard)
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 pub(crate) enum ClipboardBackend {
     WlCopy,
     Xclip,

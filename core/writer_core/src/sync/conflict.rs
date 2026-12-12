@@ -393,7 +393,7 @@ pub fn record_staging_conflicts_for_group(
 /// `crate::sync::commit_helpers::StarmapIdentityFacts` 字段一致，
 /// 此处仅需反序列化。
 #[derive(serde::Deserialize)]
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 struct StarmapIdentityFacts {
     is_root: bool,
     main_for_projects: Vec<String>,

@@ -11,7 +11,7 @@ use writer_core::api::WriterCoreApi;
 use writer_core::search::extractor;
 use writer_core::search::{IndexEntry, SearchIndexAction, SearchIndexUpdate, SearchScope};
 
-#[allow(dead_code)]
+#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 impl AppBackend {
     /// 仅在增量索引查询失败时兜底：重建受影响项目；根星图则完整重建。
     pub(crate) fn reindex_starmap_after_mutation(&mut self, starmap_id: &str) {
