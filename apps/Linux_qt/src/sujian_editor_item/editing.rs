@@ -732,10 +732,56 @@ impl SujianEditorItem {
         }
     }
 
-    /// Apply a proofreading suggestion as the editor's ordinary Core Replace
+    /// Find literal, nonoverlapping matches with the same semantics as Core ReplaceAll.
+    pub(crate) fn chapter_matches(&self, query: QString) -> QString {
+        let query = query.to_string();
+        if query.is_empty() {
+            return QString::from("[]");
+        }
+        let ranges: Vec<[usize; 2]> = self
+            .pipeline
+            .committed_text()
+            .match_indices(query.as_str())
+            .map(|(start, text)| [start, start + text.len()])
+            .collect();
+        QString::from(serde_json::json!(ranges).to_string())
+    }
+
+    /// Apply a single Core batch, so one undo restores all occurrences.
+    pub(crate) fn replace_all_text_matches(
+        &mut self,
+        query: QString,
+        replacement: QString,
+        expected_revision: u64,
+    ) -> bool {
+        let query = query.to_string();
+        let replacement = replacement.to_string();
+        if query.is_empty()
+            || query == replacement
+            || !self.current_editor_enabled
+            || clipboard_read_window_active()
+            || self.pipeline.text_revision() != expected_revision
+        {
+            return false;
+        }
+
+        let outcome = self.apply_edit_with_visuals(
+            EditOp::ReplaceAll { query, replacement },
+            EditorTransactionCause::Programmatic,
+            None,
+        );
+        if outcome.applied {
+            self.cursor_ctrl.last_move_source =
+                cursor_controller::CursorMoveSource::TextTransaction;
+            self.emit_content_changed();
+        }
+        outcome.applied
+    }
+
+    /// Apply a validated text match as the editor's ordinary Core Replace
     /// transaction. Both revision and source text are checked on the GUI thread
     /// immediately before the transaction is submitted.
-    pub(crate) fn accept_correction(
+    pub(crate) fn replace_text_match(
         &mut self,
         start_byte: u32,
         end_byte: u32,
@@ -778,9 +824,9 @@ impl SujianEditorItem {
         outcome.applied
     }
 
-    /// Reveal a proofreading span without editing text. Selection, caret and
+    /// Reveal a text match without editing text. Selection, caret and
     /// repaint only; revision, undo history and word statistics stay unchanged.
-    pub(crate) fn reveal_correction(
+    pub(crate) fn reveal_text_match(
         &mut self,
         start_byte: u32,
         end_byte: u32,
@@ -1383,6 +1429,33 @@ impl SujianEditorItem {
         self.selection_changed();
         // Issue #679 评论 5657313927 (7a): CursorOnly 的创建统一放到
         // update_cursor_visual_position() 里，这里不再手动调 handle_cursor_only。
+        let _ = self.update_cursor_visual_position();
+        self.request_static_repaint();
+    }
+
+    /// Chapter boundaries are UTF-8 offsets into committed text, independent of wrapping.
+    pub(crate) fn move_to_chapter_edge(&mut self, end: bool, extend: bool) {
+        let (head, affinity) = if end {
+            (self.pipeline.committed_text().len(), CaretAffinity::Upstream)
+        } else {
+            (0, CaretAffinity::Downstream)
+        };
+        let anchor = if extend { self.pipeline.selection_anchor() } else { head };
+        if (anchor, head, affinity)
+            == (self.pipeline.selection_anchor(), self.pipeline.cursor(), self.cursor_ctrl.affinity)
+        {
+            // Bring the caret into view even if the user only scrolled away from it.
+            self.cursor_position_changed();
+            return;
+        }
+        if self.pipeline.set_selection(anchor, head).is_none() {
+            return;
+        }
+        self.cursor_ctrl.last_move_source = cursor_controller::CursorMoveSource::KeyboardNavigation;
+        self.cursor_ctrl.affinity = affinity;
+        self.bump_visual_revision();
+        self.cursor_position_changed();
+        self.selection_changed();
         let _ = self.update_cursor_visual_position();
         self.request_static_repaint();
     }

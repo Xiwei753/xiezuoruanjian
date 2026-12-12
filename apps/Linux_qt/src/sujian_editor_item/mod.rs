@@ -451,9 +451,9 @@ pub struct SujianEditorItem {
     select_all: qt_method!(fn(&mut self)),
     #[allow(dead_code)]
     selected_text: qt_method!(fn(&self) -> QString),
-    /// Accepts one proofreading marker through the normal Core Replace transaction.
+    /// Replaces one validated text match through the normal Core Replace transaction.
     #[allow(dead_code)]
-    accept_correction: qt_method!(
+    replace_text_match: qt_method!(
         fn(
             &mut self,
             start_byte: u32,
@@ -466,9 +466,9 @@ pub struct SujianEditorItem {
     /// Issue #951：更新与当前正文 revision 绑定的文字装饰范围。
     #[allow(dead_code)]
     set_text_decorations_json: qt_method!(fn(&mut self, decorations_json: QString)),
-    /// Issue #964：滚动/选中校对建议对应的正文范围，不修改正文。
+    /// Reveal a validated text range without changing the document.
     #[allow(dead_code)]
-    reveal_correction: qt_method!(
+    reveal_text_match: qt_method!(
         fn(
             &mut self,
             start_byte: u32,
@@ -476,6 +476,14 @@ pub struct SujianEditorItem {
             original: QString,
             expected_revision: u64,
         ) -> bool
+    ),
+    /// Finds nonoverlapping literal matches in the live chapter, in UTF-8 bytes.
+    #[allow(dead_code)]
+    chapter_matches: qt_method!(fn(&self, query: QString) -> QString),
+    /// Replaces all matches in the current chapter as one undoable Core edit.
+    #[allow(dead_code)]
+    replace_all_text_matches: qt_method!(
+        fn(&mut self, query: QString, replacement: QString, expected_revision: u64) -> bool
     ),
     #[allow(dead_code)]
     undo: qt_method!(fn(&mut self)),
@@ -759,9 +767,11 @@ impl Default for SujianEditorItem {
             delete_selection: Default::default(),
             select_all: Default::default(),
             selected_text: Default::default(),
-            accept_correction: Default::default(),
+            replace_text_match: Default::default(),
             set_text_decorations_json: Default::default(),
-            reveal_correction: Default::default(),
+            reveal_text_match: Default::default(),
+            chapter_matches: Default::default(),
+            replace_all_text_matches: Default::default(),
             undo: Default::default(),
             redo: Default::default(),
             handle_key: Default::default(),

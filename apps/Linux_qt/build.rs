@@ -152,6 +152,7 @@ fn main() {
     // Issue #822 评论 5972557963: 跨层连线的宿主规划（纯路径算法）
     println!("cargo:rerun-if-changed=qml/StarMapPathPlanner.js");
     println!("cargo:rerun-if-changed=qml/WritingWorkspace.qml");
+    println!("cargo:rerun-if-changed=qml/ChapterFindBar.qml");
     println!("cargo:rerun-if-changed=qml/WritingTreeController.qml");
     // Issue #833 复核3：章节导航内容组件，与 WritingWorkspace 同批重编译。
     println!("cargo:rerun-if-changed=qml/WritingChapterNavigation.qml");

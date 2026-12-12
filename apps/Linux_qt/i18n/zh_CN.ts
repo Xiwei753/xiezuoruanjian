@@ -5469,6 +5469,53 @@
     </message>
 </context>
 <context>
+    <name>ChapterFindBar</name>
+    <message>
+        <source>已替换 1 处</source>
+        <translation>已替换 1 处</translation>
+    </message>
+    <message>
+        <source>已替换 %1 处</source>
+        <translation>已替换 %1 处</translation>
+    </message>
+    <message>
+        <source>查找本章正文</source>
+        <translation>查找本章正文</translation>
+    </message>
+    <message>
+        <source>%1 / %2</source>
+        <translation>%1 / %2</translation>
+    </message>
+    <message>
+        <source>未找到</source>
+        <translation>未找到</translation>
+    </message>
+    <message>
+        <source>上一处</source>
+        <translation>上一处</translation>
+    </message>
+    <message>
+        <source>下一处</source>
+        <translation>下一处</translation>
+    </message>
+    <message>
+        <source>关闭查找</source>
+        <translation>关闭查找</translation>
+    </message>
+    <message>
+        <source>替换为</source>
+        <translation>替换为</translation>
+    </message>
+    <message>
+        <source>替换</source>
+        <translation>替换</translation>
+    </message>
+    <message>
+        <source>全部替换</source>
+        <translation>全部替换</translation>
+    </message>
+</context>
+<context>
     <name>ChapterLinksDialog</name>
     <message>
         <source>关闭</source>

@@ -11,7 +11,7 @@ Item {
         signal text_changed()
         signal editor_change_applied()
         function set_text_decorations_json(payload) { decorations = JSON.parse(payload) }
-        function reveal_correction(start, end, original, revision) {
+        function reveal_text_match(start, end, original, revision) {
             return controller.suggestionIsCurrent({startByte: start, endByte: end,
                 original: original, textRevision: revision})
         }

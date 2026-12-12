@@ -212,6 +212,22 @@ Rectangle {
         }
     }
 
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: root.visible && chapterFind.ready
+            && (editorViewport.editorItem.activeFocus || chapterFind.activeFocus)
+        autoRepeat: false
+        onActivated: chapterFind.openFind(false)
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Replace]
+        enabled: root.visible && chapterFind.ready
+            && (editorViewport.editorItem.activeFocus || chapterFind.activeFocus)
+        autoRepeat: false
+        onActivated: chapterFind.openFind(true)
+    }
+
     function undoActiveEditor() {
         editorViewport.undo()
     }
@@ -1231,10 +1247,24 @@ Rectangle {
                         // Paper background 跟随正文列的可用宽度。
                         // 编辑区组件（SujianEditorItem）跟随 paperBg 宽度；
                         // 编辑器交互由 EditorController + SujianEditorItem 直接管理。
+                        ChapterFindBar {
+                            id: chapterFind
+                            anchors.top: parent.top
+                            width: parent.width
+                            editor: editorViewport.editorItem
+                            chapterIdentity: editorController.editorDocumentIdentity()
+                            ready: editorController.chapterId !== ""
+                                && !editorController.saveGuardActive()
+                                && chapterIdentity === editorController.loadedEditorDocumentIdentity()
+                            onRevealRequested: editorViewport.scrollCurrentCaretIntoView()
+                            onClosed: editorViewport.requestEditorFocus()
+                        }
+
                         Rectangle {
                             id: paperBg
+                            anchors.top: chapterFind.visible ? chapterFind.bottom : parent.top
+                            anchors.bottom: parent.bottom
                             width: parent.width
-                            height: parent.height
                             anchors.horizontalCenter: parent.horizontalCenter
                             color: dt.editorBackground
                             radius: Kirigami.Units.cornerRadius
