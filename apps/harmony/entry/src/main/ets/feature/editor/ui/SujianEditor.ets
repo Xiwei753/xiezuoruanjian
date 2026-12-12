@@ -41,6 +41,8 @@ const EDITOR_LOG_TAG = 'SujianEditor'
 const EDITOR_HORIZONTAL_PADDING_VP = 20
 const EDITOR_TOP_PADDING_VP = 20
 const EDITOR_BOTTOM_PADDING_VP = 32
+const COMPACT_EDITOR_TOP_PADDING_VP = 8
+const COMPACT_EDITOR_BOTTOM_PADDING_VP = 12
 // 快照是内存态更新，150ms 合并一次即可；落盘仍由 Checkpoint/Worker 合并。
 const EDITOR_SNAPSHOT_DEBOUNCE_MS = 150
 // 中文标点排版使用系统正常断行 + 高质量换行策略，不能再用 BREAK_ALL 覆盖系统断行。
@@ -1537,8 +1539,8 @@ export struct SujianEditor {
     .padding({
       left: EDITOR_HORIZONTAL_PADDING_VP,
       right: EDITOR_HORIZONTAL_PADDING_VP,
-      top: this.immersiveTopEdge ? 8 : EDITOR_TOP_PADDING_VP,
-      bottom: EDITOR_BOTTOM_PADDING_VP
+      top: this.immersiveTopEdge ? COMPACT_EDITOR_TOP_PADDING_VP : EDITOR_TOP_PADDING_VP,
+      bottom: this.immersiveTopEdge ? COMPACT_EDITOR_BOTTOM_PADDING_VP : EDITOR_BOTTOM_PADDING_VP
     })
   }
 }

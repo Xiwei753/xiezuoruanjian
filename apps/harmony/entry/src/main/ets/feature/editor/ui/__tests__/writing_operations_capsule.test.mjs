@@ -35,11 +35,11 @@ test('fallback and wide layouts group more with existing top-right actions', () 
   assert.match(workbench, /WideWritingToolbar\(\{[\s\S]*?hasChapter: this\.hasChapter/)
 })
 
-test('the compact HDS title bar uses a native gradient with the page tint and no unused scroller', () => {
+test('the compact HDS title bar uses a native gradient without an opaque title bar fill and no unused scroller', () => {
   assert.match(hds, /enableComponentSafeArea: true/)
   assert.match(hds, /avoidLayoutSafeArea: true/)
   assert.match(hds, /enableScrollEffect: false,\s*scrollEffectType: ScrollEffectType\.GRADIENT_BLUR/)
-  assert.match(hds, /backgroundStyle: \{ backgroundColor: \$r\('sys\.color\.background_secondary'\), blurRadius: \d+, maskExtraHeight: \d+ \}/)
+  assert.match(hds, /backgroundStyle: \{\s*backgroundColor: Color\.Transparent, blurRadius: \d+, maskExtraHeight: this\.bodyScrolled \? 32 : 0\s*\}/)
   assert.doesNotMatch(hds, /bindToScrollable/)
   assert.match(screen, /EditorPane\(\) \{[\s\S]*?\.clip\(false\)[\s\S]*?sys\.color\.background_secondary/)
 })
@@ -47,14 +47,23 @@ test('the compact HDS title bar uses a native gradient with the page tint and no
 test('only compact HDS writing uses a reduced top inset and unclipped editor edge', () => {
   assert.match(screen, /immersiveTopEdge: this\.useHdsNav && this\.layoutMode !== WideLayoutMode\.Wide/)
   assert.match(editor, /RichEditor\([\s\S]*?\.clip\(this\.immersiveTopEdge \? false : undefined\)/)
-  assert.match(editor, /top: this\.immersiveTopEdge \? 8 : EDITOR_TOP_PADDING_VP/)
+  assert.match(editor, /top: this\.immersiveTopEdge \? COMPACT_EDITOR_TOP_PADDING_VP : EDITOR_TOP_PADDING_VP/)
+  assert.match(editor, /bottom: this\.immersiveTopEdge \? COMPACT_EDITOR_BOTTOM_PADDING_VP : EDITOR_BOTTOM_PADDING_VP/)
   assert.match(hds, /if \(this\.showTitleBar\) \{[\s\S]*?\.ignoreLayoutSafeArea\(\[LayoutSafeAreaType\.SYSTEM\], \[LayoutSafeAreaEdge\.TOP\]\)[\s\S]*?\.hitTestBehavior\(HitTestMode\.None\)/)
 })
 
-test('compact writing owns full-width backdrop blur and does not draw a chapter title', () => {
-  assert.match(hds, /HeaderTitleBarStack\(\{\s*backgroundBlurRadiusVp: 24,/)
+test('compact writing uses only the native title background blur and does not draw a chapter title', () => {
+  assert.doesNotMatch(stack, /\.backdropBlur\(/)
+  assert.doesNotMatch(editor, /\.linearGradientBlur\(/)
+  assert.doesNotMatch(hds, /\.backdropBlur\(/)
   assert.doesNotMatch(hds, /@Param title:|title: this\.title/)
   assert.doesNotMatch(screen, /Text\(this\.chapterTitle\)|HdsWritingDestinationApi23\(\{\s*title:/)
   assert.match(stack, /if \(this\.title === ''\) \{\s*Blank\(\)\.layoutWeight\(1\)/)
-  assert.match(stack, /\.width\('100%'\)\s*(?:\/\/[^\n]*\n\s*)*\.height\(this\.backgroundBlurRadiusVp > 0 \? '100%' : undefined\)\s*\.backdropBlur\(this\.backgroundBlurRadiusVp > 0 \? this\.backgroundBlurRadiusVp : undefined\)/)
+})
+
+test('the native mask stays above first-line text until the chapter scrolls', () => {
+  assert.match(hds, /@Param bodyScrolled: boolean = false/)
+  assert.match(screen, /this\.bodyScrolled = viewport\.topVisibleByteOffset > 0/)
+  assert.match(screen, /this\.chapterId = state\.chapterId\s*this\.bodyScrolled = false/)
+  assert.match(screen, /bodyScrolled: this\.bodyScrolled/)
 })

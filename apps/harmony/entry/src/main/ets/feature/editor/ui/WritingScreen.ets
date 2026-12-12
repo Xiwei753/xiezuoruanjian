@@ -274,6 +274,7 @@ export struct WritingScreen {
   // 当前 UI 滚动位置（viewport），接续恢复时只设 UI，不写 Core。
   // Issue #1063 评论第 6 条：由 SujianEditor 的真实视口回调持续更新。
   @State currentViewport: EditorViewportState | null = null
+  @State private bodyScrolled: boolean = false
   // 视口变化写接续 payload 的节流句柄（避免每次 200ms 采样都整章算 hash）。
   private viewportContinuationTimer: number = -1
   // Issue #768 评论5835171266 第3项：API23+ 时用 HdsNavDestination 替代 NavDestination。
@@ -545,6 +546,7 @@ export struct WritingScreen {
     const state = update.state
     if (state.chapterId !== this.chapterId) {
       this.chapterId = state.chapterId
+      this.bodyScrolled = false
       this.annotationBaselineId = ''
       this.annotationBaselineRevision = -1
       this.annotationBaselineRefresh = Promise.resolve()
@@ -944,6 +946,8 @@ export struct WritingScreen {
   // Issue #1063 评论第 6 条：编辑器上报的真实视口 → 更新接续状态。
   // 视口采样约 200ms 一次，这里先更新内存态，再节流写接续 payload（payload 会整章算 snapshotHash）。
   private handleEditorViewportChanged(viewport: EditorViewportState): void {
+    // RichEditor 没有供 HDS 绑定的 Scroller，复用已采样的正文首个可见字。
+    this.bodyScrolled = viewport.topVisibleByteOffset > 0
     const previous = this.currentViewport
     if (previous !== null && previous.equals(viewport)) {
       return
@@ -1689,7 +1693,8 @@ export struct WritingScreen {
         contentBuilder: (): void => { this.NavContent() },
         writingActionBuilder: (): void => { this.CompactOperationsButton() },
         // Issue #920 A / #972：宽屏由 WideWritingWorkbench 整页排版，HDS 标题栏必须让位。
-        showTitleBar: !(this.layoutMode === WideLayoutMode.Wide)
+        showTitleBar: !(this.layoutMode === WideLayoutMode.Wide),
+        bodyScrolled: this.bodyScrolled
       })
     } else {
       NavDestination() {
