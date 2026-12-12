@@ -51,10 +51,10 @@ test('only compact HDS writing uses a reduced top inset and unclipped editor edg
   assert.match(hds, /if \(this\.showTitleBar\) \{[\s\S]*?\.ignoreLayoutSafeArea\(\[LayoutSafeAreaType\.SYSTEM\], \[LayoutSafeAreaEdge\.TOP\]\)[\s\S]*?\.hitTestBehavior\(HitTestMode\.None\)/)
 })
 
-test('compact writing owns full-width backdrop blur and does not draw a chapter title', () => {
-  assert.match(hds, /HeaderTitleBarStack\(\{\s*backgroundBlurRadiusVp: 24,/)
+test('compact writing uses only the native title background blur and does not draw a chapter title', () => {
+  assert.doesNotMatch(stack, /\.backdropBlur\(/)
+  assert.doesNotMatch(hds, /\.backdropBlur\(/)
   assert.doesNotMatch(hds, /@Param title:|title: this\.title/)
   assert.doesNotMatch(screen, /Text\(this\.chapterTitle\)|HdsWritingDestinationApi23\(\{\s*title:/)
   assert.match(stack, /if \(this\.title === ''\) \{\s*Blank\(\)\.layoutWeight\(1\)/)
-  assert.match(stack, /\.width\('100%'\)\s*(?:\/\/[^\n]*\n\s*)*\.height\(this\.backgroundBlurRadiusVp > 0 \? '100%' : undefined\)\s*\.backdropBlur\(this\.backgroundBlurRadiusVp > 0 \? this\.backgroundBlurRadiusVp : undefined\)/)
 })

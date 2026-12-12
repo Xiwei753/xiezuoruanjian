@@ -44,7 +44,6 @@ export struct HdsWritingDestinationApi23 {
   @Builder
   headerTitleBar() {
     HeaderTitleBarStack({
-      backgroundBlurRadiusVp: 24,
       headerActions: this.headerActions,
       hasExtraAction: true,
       extraActionBuilder: (): void => { this.writingActionBuilder() },
@@ -99,8 +98,8 @@ export struct HdsWritingDestinationApi23 {
         }
       },
       style: {
-        // 整条顶栏由 HeaderTitleBarStack 做背景模糊；这里保留原生渐变，
-        // 只负责把下沿和正文接起来，避免露出硬边。
+        // HDS 在背景层整宽采样正文，下沿渐退；原生返回键和胶囊在上方。
+        // stackBuilder 不加二次模糊，否则会采样到先绘制的原生返回键。
         scrollEffectOpts: {
           enableScrollEffect: false,
           scrollEffectType: ScrollEffectType.GRADIENT_BLUR

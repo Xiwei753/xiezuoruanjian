@@ -31,7 +31,6 @@ const BACK_BUTTON_GAP_VP: number = 4
 @ComponentV2
 export struct HeaderTitleBarStack {
   @Param title: string | Resource = ''
-  @Param backgroundBlurRadiusVp: number = 0
   @Param headerActions: ActionSlot[] = []
   /** 标题栏是否显示返回按钮；显示时左侧要让出返回按钮的槽位 */
   @Param showBackButton: boolean = false
@@ -66,10 +65,6 @@ export struct HeaderTitleBarStack {
       }
     }
     .width('100%')
-    // Only writing asks for a uniform blur across the entire title area.
-    // Backdrop blur samples behind the row and leaves its buttons sharp.
-    .height(this.backgroundBlurRadiusVp > 0 ? '100%' : undefined)
-    .backdropBlur(this.backgroundBlurRadiusVp > 0 ? this.backgroundBlurRadiusVp : undefined)
     .alignItems(VerticalAlign.Center)
     .padding({
       left: this.showBackButton
