@@ -19,10 +19,7 @@ mod store;
 
 pub(crate) use index::{namespace_for_path, ManifestIndex};
 pub(crate) use objects::{is_sha256_hex, object_key, sha256_hex, ManifestObject};
-pub(crate) use remote::{
-    fetch_remote_manifest_at,
-    publish_remote_manifest,
-};
+pub(crate) use remote::{fetch_remote_manifest_at, publish_remote_manifest};
 pub(crate) use root::ManifestRoot;
 #[cfg(test)]
 pub(crate) use store::is_manifest_rel_path;
@@ -460,6 +457,7 @@ fn build_local_snapshot(
 /// 所有远端路径在进入同步逻辑前必须通过 [`ValidatedSyncPath`] 验证；
 /// 非法路径（绝对路径、`..` 穿越、Windows prefix 等）直接返回错误，
 /// 不做"清洗后继续用"。
+#[allow(dead_code)]
 pub(super) fn build_remote_records(
     remote_manifest: SyncManifest,
     remote_tree_files: &HashMap<String, String>,

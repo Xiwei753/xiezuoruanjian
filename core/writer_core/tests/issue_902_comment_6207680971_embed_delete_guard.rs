@@ -473,8 +473,11 @@ fn child_creation_and_whole_map_deletion_update_persisted_root_membership() {
     assert!(reopened.delete_starmap(&standalone).unwrap());
 
     let deleted = read_index();
-    assert_eq!(deleted.starmap_ids, [host.clone()]);
-    assert_eq!(deleted.root_starmap_ids, [host.clone()]);
+    assert_eq!(deleted.starmap_ids.as_slice(), std::slice::from_ref(&host));
+    assert_eq!(
+        deleted.root_starmap_ids.as_slice(),
+        std::slice::from_ref(&host)
+    );
     let reopened = WriterCoreApi::new(tmp.path(), tmp.path().join("projects"));
     let all: Vec<_> = reopened
         .list_starmaps()
@@ -488,6 +491,6 @@ fn child_creation_and_whole_map_deletion_update_persisted_root_membership() {
         .into_iter()
         .map(|map| map.starmap_id)
         .collect();
-    assert_eq!(all, [host.clone()]);
-    assert_eq!(roots, [host]);
+    assert_eq!(all.as_slice(), std::slice::from_ref(&host));
+    assert_eq!(roots.as_slice(), std::slice::from_ref(&host));
 }

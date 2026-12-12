@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 测试/基准夹具允许直接解包。
 //! Issue #1062 评论 #7213634487 第 C 项：`references.json` 是派生视图。
 //!
 //! 旧索引首次用于查询引用时批量补齐；日常素材库列表不扫描画布，

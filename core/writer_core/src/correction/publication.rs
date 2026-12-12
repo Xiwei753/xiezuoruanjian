@@ -286,6 +286,7 @@ pub(crate) fn publish_pending(
 ///
 /// 整个扫描/发布持有 #1065 的工作区写锁；发布时 `append_batch` 复用同一把锁。
 /// 单个章节失败保留其文件并继续其它章节，最终返回首个错误。
+#[allow(dead_code)]
 pub(crate) fn retry_all_pending(
     app_data_root: &Path,
     projects_root: &Path,

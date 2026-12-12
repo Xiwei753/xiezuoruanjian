@@ -656,10 +656,14 @@ impl From<crate::editor::EditorEditOutcome> for EditorEditResultDto {
             base_revision: r.base_revision.value(),
             new_revision: r.new_revision.value(),
             display_patches: r.display_patches.into_iter().map(Into::into).collect(),
-            old_selection_anchor: u32::try_from(r.old_selection.anchor.index.value()).unwrap_or(u32::MAX),
-            old_selection_head: u32::try_from(r.old_selection.head.index.value()).unwrap_or(u32::MAX),
-            new_selection_anchor: u32::try_from(r.new_selection.anchor.index.value()).unwrap_or(u32::MAX),
-            new_selection_head: u32::try_from(r.new_selection.head.index.value()).unwrap_or(u32::MAX),
+            old_selection_anchor: u32::try_from(r.old_selection.anchor.index.value())
+                .unwrap_or(u32::MAX),
+            old_selection_head: u32::try_from(r.old_selection.head.index.value())
+                .unwrap_or(u32::MAX),
+            new_selection_anchor: u32::try_from(r.new_selection.anchor.index.value())
+                .unwrap_or(u32::MAX),
+            new_selection_head: u32::try_from(r.new_selection.head.index.value())
+                .unwrap_or(u32::MAX),
             cause: r.cause.into(),
             operation_kind: r.operation_kind.into(),
             offset_map: r.offset_map.map(Into::into),
@@ -683,10 +687,14 @@ impl From<crate::editor::EditorEditResult> for EditorEditResultDto {
             base_revision: r.base_revision.value(),
             new_revision: r.new_revision.value(),
             display_patches: r.display_patches.into_iter().map(Into::into).collect(),
-            old_selection_anchor: u32::try_from(r.old_selection.anchor.index.value()).unwrap_or(u32::MAX),
-            old_selection_head: u32::try_from(r.old_selection.head.index.value()).unwrap_or(u32::MAX),
-            new_selection_anchor: u32::try_from(r.new_selection.anchor.index.value()).unwrap_or(u32::MAX),
-            new_selection_head: u32::try_from(r.new_selection.head.index.value()).unwrap_or(u32::MAX),
+            old_selection_anchor: u32::try_from(r.old_selection.anchor.index.value())
+                .unwrap_or(u32::MAX),
+            old_selection_head: u32::try_from(r.old_selection.head.index.value())
+                .unwrap_or(u32::MAX),
+            new_selection_anchor: u32::try_from(r.new_selection.anchor.index.value())
+                .unwrap_or(u32::MAX),
+            new_selection_head: u32::try_from(r.new_selection.head.index.value())
+                .unwrap_or(u32::MAX),
             cause: r.cause.into(),
             operation_kind: r.operation_kind.into(),
             offset_map: r.offset_map.map(Into::into),

@@ -33,16 +33,15 @@ const DEFAULT_HIT_THRESHOLD: f32 = 10.0;
 
 mod hit_test;
 
-pub use hit_test::{
-    hit_test_edge_renders, hit_test_edge_renders_screen, hit_test_edge_renders_with_threshold,
-};
-pub(crate) use hit_test::{hit_test_screen, hit_test_world};
 #[cfg(test)]
 pub(crate) use hit_test::{
     arrow_triangle_distance, cross_f64, distance_to_edge_render, point_in_triangle_f64,
     point_to_segment_distance_f64,
 };
-
+pub use hit_test::{
+    hit_test_edge_renders, hit_test_edge_renders_screen, hit_test_edge_renders_with_threshold,
+};
+pub(crate) use hit_test::{hit_test_screen, hit_test_world};
 
 /// 边端点锚点解析失败的诊断信息。
 ///

@@ -218,6 +218,7 @@ pub(crate) fn remote_rel_for(store: &ManifestStore, local_rel: &str) -> crate::R
 /// 按远端 tree 选择清单来源后严格读取。
 ///
 /// 根存在 → 只读 v2；否则旧单文件；否则旧分片目录；都没有 → 空清单。
+#[allow(dead_code)]
 pub(crate) fn fetch_remote_manifest(
     provider: &dyn SyncProvider,
     remote_prefix: &str,
@@ -247,6 +248,7 @@ pub(crate) fn fetch_remote_manifest(
 /// 读取远端 v2 清单根的 canonical sha256（不存在返回 None）。
 ///
 /// 发布根用它在 `previousRoot` 记录本轮固定 base 的已发布上一代。
+#[allow(dead_code)]
 pub(crate) fn fetch_remote_root_identity(
     provider: &dyn SyncProvider,
     remote_prefix: &str,
@@ -255,6 +257,7 @@ pub(crate) fn fetch_remote_root_identity(
 }
 
 /// 读取远端 v2 根的 canonical sha256 与解析后的根（命名空间映射）。
+#[allow(dead_code)]
 pub(crate) fn fetch_remote_root_state(
     provider: &dyn SyncProvider,
     remote_prefix: &str,
@@ -306,6 +309,7 @@ pub(crate) fn fetch_remote_manifest_at(
 /// 受影响 object_key 的对象，不读未涉及的索引/对象；记录再按请求路径过滤。
 /// 根不存在时回退 [`fetch_remote_manifest_at`] 的完整读取（旧单文件 / 旧分片
 /// 目录一次性迁移），与完整入口保持同一严格校验语义。
+#[allow(dead_code)]
 pub(crate) fn fetch_remote_manifest_for_paths(
     provider: &dyn SyncProvider,
     remote_prefix: &str,
@@ -509,6 +513,7 @@ fn read_v2_manifest(
     })
 }
 
+#[allow(dead_code)]
 fn read_legacy_single(
     provider: &dyn SyncProvider,
     remote_prefix: &str,

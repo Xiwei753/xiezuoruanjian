@@ -211,11 +211,11 @@ pub struct StatsApi {
 
 mod dto_helpers;
 use dto_helpers::*;
-mod starmap_stats;
-mod proof_stats;
-mod pace;
-mod summary_stats;
 mod explorer;
+mod pace;
+mod proof_stats;
+mod starmap_stats;
+mod summary_stats;
 
 impl StatsApi {
     pub fn new(app_data_root: &Path) -> Self {

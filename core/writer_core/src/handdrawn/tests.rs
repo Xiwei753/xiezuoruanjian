@@ -60,6 +60,7 @@ fn handmade_sample_renders_matching_final_frames_and_pen_up_gaps() {
         .iter()
         .find(|r| r["id"] == "icon.search")
         .unwrap()["strokes"][0]["points"];
+    #[allow(clippy::cast_possible_truncation)]
     let end = first.as_array().unwrap().last().unwrap()[2]
         .as_f64()
         .unwrap() as f32;

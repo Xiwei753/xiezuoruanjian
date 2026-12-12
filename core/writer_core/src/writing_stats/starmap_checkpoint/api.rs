@@ -364,4 +364,3 @@ pub fn has_branch_baseline(
 pub const fn proof_format_version() -> u32 {
     STARMAP_PROOF_FORMAT_VERSION
 }
-

@@ -299,5 +299,4 @@ impl StatsApi {
         self.ensure_migrated()?;
         self.store.record_activity_segments(segments)
     }
-
 }

@@ -241,6 +241,7 @@ fn normalize(record: &SyncedCorrectionRecord) -> SyncedCorrectionRecord {
 ///
 /// 文件已存在且内容等价时返回 `Ok(false)`，不重写（避免没有变化的同步提交）；
 /// 目录不存在时创建；写入走仓库统一的原子写入。
+#[allow(dead_code)]
 pub(crate) fn write_record(
     project_root: &Path,
     record: &SyncedCorrectionRecord,
@@ -565,6 +566,7 @@ pub(crate) fn load_records(
 /// 显式作品级回收：删除一个章节的全部同步记录文件。
 ///
 /// 不接入每台设备的章节删除路径；同步对象删除语义由同步并集分支决定。
+#[allow(dead_code)]
 pub(crate) fn remove_chapter_records(
     project_root: &Path,
     chapter_id: &str,
@@ -593,6 +595,7 @@ pub(crate) fn remove_chapter_records(
 }
 
 /// 显式作品级回收：只保留 `keep_keys` 中的记录文件。
+#[allow(dead_code)]
 pub(crate) fn prune_records(
     project_root: &Path,
     chapter_id: &str,

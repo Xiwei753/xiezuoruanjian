@@ -160,4 +160,3 @@ pub(crate) fn perform_full_sync_with_preflight_diagnostics(
         }
     }
 }
-

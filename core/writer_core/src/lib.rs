@@ -3,6 +3,7 @@
 //! 本 crate 是整个应用的**唯一事实来源**（Single Source of Truth）。
 //! 所有文件 I/O、项目管理、同步、格式化、设置规则都在此实现。
 //!
+#![allow(clippy::result_large_err, clippy::large_enum_variant)] // 保留既有错误类型与枚举布局，不为 Clippy 尺寸建议改动公共契约。
 #![cfg_attr(
     test,
     allow(

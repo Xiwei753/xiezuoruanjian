@@ -392,8 +392,7 @@ pub(crate) use journal::read_chapter_state;
 pub(crate) use journal::write_editor_conflict_material;
 pub(crate) use journal::{commit_chapter_with_guard, prepare_chapter_commit};
 pub use journal::{
-    mark_chapter_commit_draft_acks,
-    mark_chapter_commit_projections, pending_chapter_draft_acks,
+    mark_chapter_commit_draft_acks, mark_chapter_commit_projections, pending_chapter_draft_acks,
     pending_chapter_proof_transactions, read_chapter_state_recovering, read_chapter_version,
     read_chapter_version_recovering, recover_pending_chapter_commits,
 };

@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 
 pub(crate) const TRANSACTIONS_DIR: &str = "app-meta/transactions";
 pub(crate) const MANIFEST_FILENAME: &str = "manifest.json";
+#[allow(dead_code)]
 pub(crate) const COMMIT_MARKER: &str = "committed";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -20,9 +20,9 @@ mod commit_flow;
 mod manifest;
 mod recovery;
 
-pub(crate) use commit_flow::{commit_chapter_with_guard, prepare_chapter_commit};
 #[cfg(test)]
 pub(crate) use ack::mark_chapter_commit_draft_ack;
+pub(crate) use commit_flow::{commit_chapter_with_guard, prepare_chapter_commit};
 pub(crate) use manifest::{
     AdditionalFilePlan, ChapterCommitManifest, ChapterCommitRecovery, ChapterSyncMutationPlan,
 };
@@ -34,8 +34,7 @@ use recovery::{
     recover_pending_chapter_commits_for_key,
 };
 pub use recovery::{
-    pending_chapter_draft_acks, pending_chapter_proof_transactions,
-    recover_pending_chapter_commits,
+    pending_chapter_draft_acks, pending_chapter_proof_transactions, recover_pending_chapter_commits,
 };
 
 /// journal 阶段。
@@ -555,10 +554,7 @@ fn remove_transaction_dir(
 }
 
 mod ack;
-pub use ack::{
-    mark_chapter_commit_draft_acks,
-    mark_chapter_commit_projections,
-};
+pub use ack::{mark_chapter_commit_draft_acks, mark_chapter_commit_projections};
 
 /// 把一次提交决议要投影的同步对象整理成 durable 材料（复审 #1）。
 ///

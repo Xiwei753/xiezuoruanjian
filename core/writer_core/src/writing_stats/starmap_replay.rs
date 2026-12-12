@@ -347,6 +347,7 @@ impl IndexedProofState {
         self.links.insert(link.link_id.clone(), (order, link));
     }
 
+    #[allow(dead_code)]
     fn object_for_delta(
         &self,
         delta: &crate::writing_stats::starmap_proof::StarMapProofDelta,

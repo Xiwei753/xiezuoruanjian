@@ -219,8 +219,10 @@ fn multiple_disjoint_edits_translate_segments_in_document_order() {
     let new_first = "开头句";
     let old_sixth = "第6句";
     let new_sixth = "第六句话";
-    let delta_first = new_first.len() as i64 - old_first.len() as i64;
-    let second_new_start = (sixth as i64 + delta_first) as usize;
+    let delta_first = i64::try_from(new_first.len()).unwrap_or(i64::MAX)
+        - i64::try_from(old_first.len()).unwrap_or(i64::MAX);
+    let second_new_start =
+        usize::try_from(i64::try_from(sixth).unwrap_or(i64::MAX) + delta_first).unwrap_or(0);
     let new_text = format!(
         "{}开头句{}第六句话{}",
         &text[..first],

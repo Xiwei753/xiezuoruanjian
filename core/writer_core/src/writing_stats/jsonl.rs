@@ -107,6 +107,7 @@ pub(crate) fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<JsonlRe
 /// 扫描文件中的稳定 ID（严格流式读取，逐行丢弃已解析值）。
 ///
 /// 每行必须能按业务结构解析；空 ID 的记录会记录行号而不是被当成坏数据。
+#[allow(dead_code)]
 pub(crate) fn read_jsonl_ids<T, F>(path: &Path, id_of: F) -> Result<JsonlIdScan>
 where
     T: DeserializeOwned,

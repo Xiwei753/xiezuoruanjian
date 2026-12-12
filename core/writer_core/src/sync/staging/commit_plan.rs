@@ -90,12 +90,12 @@ pub struct PublishObject {
 
 /// 一次提交冻结的发布事实：上传对象、远端删除与最终远端索引。
 #[derive(Debug, Default)]
-pub struct PublishBatch {
-    pub objects: Vec<PublishObject>,
-    pub deletes: Vec<PathBuf>,
+pub(crate) struct PublishBatch {
+    pub(crate) objects: Vec<PublishObject>,
+    pub(crate) deletes: Vec<PathBuf>,
     /// 与 `deletes` 对应的账本事实（回执确认后结算序号）。
-    pub delete_mutations: Vec<crate::sync::local_mutations::PublishedMutation>,
-    pub manifest: Option<crate::sync::types::SyncManifest>,
+    pub(crate) delete_mutations: Vec<crate::sync::local_mutations::PublishedMutation>,
+    pub(crate) manifest: Option<crate::sync::types::SyncManifest>,
 }
 
 /// 已一致对象的基线推进。

@@ -106,8 +106,8 @@ pub fn commit_object(
         (Some(_), _) => std::fs::metadata(root.join(&relative))?
             .modified()?
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as i64,
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(i64::MAX),
         (None, record) => record
             .map(|record| record.deleted_at_ms.unwrap_or(record.updated_at_ms))
             .unwrap_or(0),

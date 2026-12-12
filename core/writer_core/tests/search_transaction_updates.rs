@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 测试/基准夹具允许直接解包。
 #[test]
 fn transaction_search_index_keeps_the_last_action_per_object() {
     use writer_core::search::{

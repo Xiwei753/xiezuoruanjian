@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)] // 基准夹具在准备数据时允许直接 expect。
 #![allow(clippy::unwrap_used)]
 //! 星图包全量加载基准。
 //!

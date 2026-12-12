@@ -65,4 +65,3 @@ impl From<SyncSecretsDto> for crate::sync::SyncSecrets {
         }
     }
 }
-

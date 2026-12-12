@@ -117,7 +117,11 @@ impl ManifestStore {
         Ok(())
     }
 
-    pub(crate) fn read_verified_object(&self, key: &str, expected_sha: &str) -> crate::Result<ManifestObject> {
+    pub(crate) fn read_verified_object(
+        &self,
+        key: &str,
+        expected_sha: &str,
+    ) -> crate::Result<ManifestObject> {
         if !is_sha256_hex(expected_sha) {
             return Err(crate::Error::Other(format!(
                 "manifest object key {key} references invalid sha256 {expected_sha}"

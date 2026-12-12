@@ -66,6 +66,7 @@ pub(crate) fn is_md5_content_hash(s: &str) -> bool {
 ///
 /// 40 个 ASCII hex 字符。用于识别 `SyncState.known_files` 里误存的旧 Git blob
 /// OID，归一化时转成 MD5。
+#[allow(dead_code)]
 pub(crate) fn is_legacy_git_blob_oid(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -97,6 +98,7 @@ pub(crate) fn is_legacy_git_blob_oid(s: &str) -> bool {
 ///
 /// `git2` 在 `core/writer_core/Cargo.toml` 是无条件依赖，`Oid::hash_object_ext` 不需要
 /// HTTPS feature，因此本函数始终能计算本地 Git blob OID（步骤 1 + 步骤 2 都可用）。
+#[allow(dead_code)]
 pub(crate) fn normalize_legacy_base_hash(
     base_hash: &str,
     remote_content_hash: &str,
@@ -128,6 +130,7 @@ pub(crate) fn normalize_legacy_base_hash(
 ///
 /// 读本地文件算 Git blob OID，与旧 base 比较：相等则把 base 改成本地 MD5，
 /// 否则保持原值。`git2` 无条件依赖，不需要 feature gate。
+#[allow(dead_code)]
 fn normalize_via_local_blob_oid(
     base_hash: &str,
     local_content_opt: Option<&str>,

@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 测试/基准夹具允许直接解包。
 //! Issue #1062 二.1：旧格式画布节点在加载时经统一迁移入口拆成
 //! 共享本体（`starmaps/library/nodes/**`）+ 画布实例。
 

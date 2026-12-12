@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 集成测试夹具。
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;

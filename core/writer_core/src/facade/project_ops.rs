@@ -614,16 +614,18 @@ impl super::WriterCore {
         // 正文保存不以历史证明为前提：旧投影由各自 chapter journal 保留，
         // 本次正文 durable 之后只投影本次事务，A 章旧证明失败不能阻断 B 章。
         let pending_proof = self.pending_editor_proof_for(project_id, volume_id, chapter_id)?;
-        if proof_snapshot_revision.is_some() && proof_event_ids.is_empty()
-            && !pending_proof.is_empty() {
-                return Err(crate::error::Error::ProofBatchIncomplete {
-                    chapter_id: chapter_id.to_string(),
-                    missing: pending_proof
-                        .iter()
-                        .map(|event| event.event_id().to_string())
-                        .collect(),
-                });
-            }
+        if proof_snapshot_revision.is_some()
+            && proof_event_ids.is_empty()
+            && !pending_proof.is_empty()
+        {
+            return Err(crate::error::Error::ProofBatchIncomplete {
+                chapter_id: chapter_id.to_string(),
+                missing: pending_proof
+                    .iter()
+                    .map(|event| event.event_id().to_string())
+                    .collect(),
+            });
+        }
         let proof_events = select_pending_editor_proof(
             pending_proof,
             "",

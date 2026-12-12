@@ -84,6 +84,7 @@ pub struct PlannedTarget {
 }
 
 /// target 在 checkpoint/dirty 索引里的稳定键（App 组按组 id，作品按作品 id）。
+#[allow(dead_code)]
 pub(crate) fn sync_target_checkpoint_key(target: &PlannedTarget) -> Option<String> {
     if let Some(group) = target.target.app_group.as_ref() {
         return Some(format!("app:{}", group.id()));

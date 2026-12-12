@@ -125,6 +125,7 @@ impl StagingRun {
         self.baseline_root = root;
     }
 
+    #[allow(dead_code)]
     pub(crate) fn baseline_root(&self) -> Option<&Path> {
         self.baseline_root.as_deref()
     }

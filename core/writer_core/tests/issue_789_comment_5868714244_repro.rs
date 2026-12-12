@@ -15,7 +15,11 @@
 //! 5. 非法 patch 返回失败 envelope，不静默成功。
 
 #![cfg(feature = "harmony-ffi")]
-#![allow(clippy::expect_used, clippy::undocumented_unsafe_blocks)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::undocumented_unsafe_blocks
+)]
 
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;

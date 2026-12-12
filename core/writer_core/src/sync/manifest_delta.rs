@@ -18,6 +18,7 @@ pub(crate) struct ManifestDelta {
 }
 
 impl ManifestDelta {
+    #[allow(dead_code)]
     pub(crate) fn is_empty(&self) -> bool {
         self.upserts.is_empty() && self.deletes.is_empty()
     }
@@ -33,6 +34,7 @@ impl ManifestDelta {
     ///
     /// `final_files` 可以只包含 affected 范围内的最终记录；未涉及的基线记录
     /// 不需要传进来，也不会被当成删除。
+    #[allow(dead_code)]
     pub(crate) fn between(
         base: &SyncManifest,
         final_files: &[ManifestFileRecord],

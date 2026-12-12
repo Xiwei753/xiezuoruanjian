@@ -1901,10 +1901,9 @@ pub fn project_starmap_stats(
                     title: starmap_id.to_string(),
                     ..StarMapStatsRecordAgg::default()
                 });
-        if !event.project_id.is_empty()
-            && (record.project_id.is_none() || project_id.is_some()) {
-                record.project_id = Some(event.project_id.clone());
-            }
+        if !event.project_id.is_empty() && (record.project_id.is_none() || project_id.is_some()) {
+            record.project_id = Some(event.project_id.clone());
+        }
         if event.object_type == crate::writing_stats::ContributionObjectType::StarMap {
             if let Some(summary) = event
                 .after_summary
@@ -1963,10 +1962,9 @@ pub fn project_starmap_stats(
                     title: starmap_id.to_string(),
                     ..StarMapStatsRecordAgg::default()
                 });
-        if !segment.project_id.is_empty()
-            && (record.project_id.is_none() || project_id.is_some()) {
-                record.project_id = Some(segment.project_id.clone());
-            }
+        if !segment.project_id.is_empty() && (record.project_id.is_none() || project_id.is_some()) {
+            record.project_id = Some(segment.project_id.clone());
+        }
     }
 
     // 当前仍存在的星图用真实 meta 覆盖标题/归属；已删除星图保留历史标题。
@@ -2052,7 +2050,9 @@ pub fn project_starmap_stats(
             merged_ms += end - start;
         }
         if let Some(record) = records.get_mut(starmap_id) {
-            record.active_seconds += (merged_ms / 1000) as u64;
+            // active_seconds 是展示用整数，截断/符号损失在负值裁剪后可接受。
+            let active_seconds = u64::try_from((merged_ms / 1000).max(0)).unwrap_or(u64::MAX);
+            record.active_seconds += active_seconds;
         }
     }
 

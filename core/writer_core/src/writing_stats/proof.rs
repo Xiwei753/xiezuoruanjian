@@ -420,8 +420,10 @@ pub fn verify_event_chain(events: &[WritingInputEvent], baseline_text: &str) -> 
         previous_event_hash = proof.event_hash.clone();
         previous_content_hash = Some(proof.after_content_hash.clone());
         result.last_seq = proof.seq;
-        result.final_selection_anchor = u32::try_from(proof.new_selection.anchor.index.value()).unwrap_or(u32::MAX);
-        result.final_selection_head = u32::try_from(proof.new_selection.head.index.value()).unwrap_or(u32::MAX);
+        result.final_selection_anchor =
+            u32::try_from(proof.new_selection.anchor.index.value()).unwrap_or(u32::MAX);
+        result.final_selection_head =
+            u32::try_from(proof.new_selection.head.index.value()).unwrap_or(u32::MAX);
         result.events_checked += 1;
     }
 

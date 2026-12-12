@@ -408,7 +408,9 @@ pub(super) fn apply_event_metadata(
 ) {
     state.event_id.clone_from(&event.event_id);
     state.timestamp_ms = event.timestamp_ms;
-    state.selection_anchor = u32::try_from(proof.new_selection.anchor.index.value()).unwrap_or(u32::MAX);
-    state.selection_head = u32::try_from(proof.new_selection.head.index.value()).unwrap_or(u32::MAX);
+    state.selection_anchor =
+        u32::try_from(proof.new_selection.anchor.index.value()).unwrap_or(u32::MAX);
+    state.selection_head =
+        u32::try_from(proof.new_selection.head.index.value()).unwrap_or(u32::MAX);
     state.source = event.source.clone();
 }

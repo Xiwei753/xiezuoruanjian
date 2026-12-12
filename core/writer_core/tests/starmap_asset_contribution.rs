@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 测试/基准夹具允许直接解包。
 use writer_core::api::types::{
     StarMapNodeDto, StarMapNodeKindDto, StarMapNodePatchDto, StarMapPointDto,
 };
@@ -192,7 +193,7 @@ fn canvas_identifies_and_removes_an_instance_whose_definition_is_absent(
     delete_node_definition(temp.path(), &broken.asset_id)?;
     let cold = WriterCoreApi::new(temp.path(), &projects);
     let (before, missing) = cold.get_starmap_canvas_graph(&map)?;
-    assert_eq!(missing, [broken.id.clone()]);
+    assert_eq!(missing.as_slice(), std::slice::from_ref(&broken.id));
     let instance = before
         .nodes
         .iter()

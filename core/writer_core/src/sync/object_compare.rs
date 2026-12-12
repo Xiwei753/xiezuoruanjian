@@ -34,10 +34,12 @@ impl ObjectSide {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn is_present(&self) -> bool {
         matches!(self, Self::Present(_))
     }
 
+    #[allow(dead_code)]
     pub(crate) fn is_deleted(&self) -> bool {
         matches!(self, Self::Deleted)
     }
@@ -76,6 +78,7 @@ pub(crate) enum ObjectVerdict {
 }
 
 impl ObjectVerdict {
+    #[allow(dead_code)]
     pub(crate) fn is_conflict(&self) -> bool {
         matches!(self, Self::Conflict(_))
     }
@@ -106,17 +109,18 @@ pub(crate) fn compare_object(
 
     // 本地没有该对象（文件丢失/尚未下载）而远端有内容：采用远端是恢复，
     // 不是删除本地事实。
-    if matches!(local, ObjectSide::Absent)
-        && matches!(remote, ObjectSide::Present(_)) {
-            return ObjectVerdict::ApplyRemoteUpsert;
-        }
+    if matches!(local, ObjectSide::Absent) && matches!(remote, ObjectSide::Present(_)) {
+        return ObjectVerdict::ApplyRemoteUpsert;
+    }
 
     // 从未同步过的本地新对象：完整远端树里的"不存在"不是对它的删除，
     // 远端没有可覆盖的版本，直接上传。
     if matches!(base, ObjectSide::Absent)
-        && matches!(local, ObjectSide::Present(_)) && matches!(remote, ObjectSide::Deleted) {
-            return ObjectVerdict::PublishUpsert;
-        }
+        && matches!(local, ObjectSide::Present(_))
+        && matches!(remote, ObjectSide::Deleted)
+    {
+        return ObjectVerdict::PublishUpsert;
+    }
 
     let local_changed = local != base;
     let remote_changed = remote != base;
@@ -160,6 +164,7 @@ pub(crate) fn compare_object(
 /// 从 `Option<&[u8]>` 构造对象状态：`Some` = 存在内容，`None` = 没有该侧内容
 /// （调用方按是否存在显式删除事实选择 [`ObjectSide::Deleted`] 或
 /// [`ObjectSide::Absent`]）。
+#[allow(dead_code)]
 pub(crate) fn side_from_content(content: Option<&[u8]>) -> ObjectSide {
     match content {
         Some(bytes) => ObjectSide::Present(crate::sync::hash::content_md5(bytes)),
@@ -168,6 +173,7 @@ pub(crate) fn side_from_content(content: Option<&[u8]>) -> ObjectSide {
 }
 
 /// 内容摘要（MD5）作为版本比较用的规范形式。
+#[allow(dead_code)]
 pub(crate) fn content_hash(content: &[u8]) -> String {
     crate::sync::hash::content_md5(content)
 }

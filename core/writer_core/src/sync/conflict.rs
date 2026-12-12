@@ -222,6 +222,7 @@ pub(crate) fn upsert_conflict(
 ///
 /// 如果 JSON 曾经真的丢了一条未解决冲突，也不从旧 mirror 猜着复活；下一轮正常
 /// 三路比较会重新根据 local/remote/base 检出真实冲突并重新生成完整 `SyncConflict`。
+#[allow(dead_code)]
 pub(crate) fn align_conflict_state_mirror(
     state: &mut crate::sync::types::SyncState,
     conflicts_json: &mut Vec<SyncConflict>,
@@ -425,6 +426,7 @@ pub fn record_staging_conflicts_for_group(
 /// `crate::sync::commit_helpers::StarmapIdentityFacts` 字段一致，
 /// 此处仅需反序列化。
 #[derive(serde::Deserialize)]
+#[allow(dead_code)]
 struct StarmapIdentityFacts {
     is_root: bool,
     main_for_projects: Vec<String>,
@@ -532,6 +534,7 @@ impl crate::sync::SyncService {
     /// 抽成 helper 是为了降低 `resolve_conflict_keep_local` / `mark_merged` 里
     /// `if let Some(conflict) → match kind → BothChanged → if let Some(hash)` 的
     /// 嵌套层级，满足 clippy `excessive_nesting` 守卫。
+    #[allow(dead_code)]
     fn apply_both_changed_known_base(
         sync_root: &Path,
         path: &str,

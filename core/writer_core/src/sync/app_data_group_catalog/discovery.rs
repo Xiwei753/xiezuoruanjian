@@ -204,4 +204,3 @@ pub fn discover_local_app_data_groups(root: &std::path::Path) -> crate::Result<V
 
     Ok(groups.into_values().collect())
 }
-

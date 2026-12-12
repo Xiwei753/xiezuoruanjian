@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 测试/基准夹具允许直接解包。
 //! Issue #1062 评论 7193847871 第 1 项：扫描 journal 时，manifest 损坏或
 //! 存在但读不出来必须让 `list_pending_chapter_draft_acks` 返回 Err，不能
 //! 静默跳过并返回 Ok 空列表——否则 Core 已 durable 但 manifest 暂时损坏的

@@ -12,7 +12,11 @@
 //! `WRITE_HARMONY_WIRE_CONTRACT=1 cargo test -p writer_core --features harmony-ffi --test harmony_wire_contract`
 
 #![cfg(feature = "harmony-ffi")]
-#![allow(clippy::expect_used, clippy::undocumented_unsafe_blocks)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::undocumented_unsafe_blocks
+)]
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};

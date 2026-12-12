@@ -572,7 +572,10 @@ mod tests {
         let context = make_overlay_context(overlays);
         let location = resolve_navigation_route(&context, &route).unwrap();
         assert_eq!(location.current_starmap_id, format!("sm_{}", depth));
-        assert_eq!(location.traversed_starmap_ids.len(), depth as usize + 1);
+        assert_eq!(
+            location.traversed_starmap_ids.len(),
+            usize::try_from(depth).unwrap_or(0) + 1
+        );
     }
 
     // -----------------------------------------------------------------------

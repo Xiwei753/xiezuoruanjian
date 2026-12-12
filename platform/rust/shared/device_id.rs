@@ -54,10 +54,7 @@ fn try_publish_device_id(
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            Err(io::Error::new(
-                io::ErrorKind::Other,
-                "device_id file exists but cannot be read",
-            ))
+            Err(io::Error::other("device_id file exists but cannot be read"))
         }
         Err(e) => Err(e),
     }

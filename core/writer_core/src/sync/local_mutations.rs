@@ -381,6 +381,7 @@ pub(crate) fn mark_recovery_pending(sync_root: &Path, reason: &str) {
 }
 
 /// 清除恢复标记（本轮所有重放都成功）。
+#[allow(dead_code)]
 pub(crate) fn clear_recovery_pending(sync_root: &Path) {
     let path = sync_root.join(RECOVERY_PENDING_PATH);
     match fs::remove_file(&path) {
@@ -397,6 +398,7 @@ pub(crate) fn clear_recovery_pending(sync_root: &Path) {
 ///
 /// 恢复开始时记下代次，全部结算成功后只在代次未变时清除：中途又产生新的
 /// 责任时保留标记，下一轮继续。
+#[allow(dead_code)]
 pub(crate) fn recovery_pending_generation(sync_root: &Path) -> Option<i64> {
     let path = sync_root.join(RECOVERY_PENDING_PATH);
     let text = fs::read_to_string(path).ok()?;
@@ -407,6 +409,7 @@ pub(crate) fn recovery_pending_generation(sync_root: &Path) -> Option<i64> {
 }
 
 /// 仅在代次未变时清除恢复标记。
+#[allow(dead_code)]
 pub(crate) fn clear_recovery_pending_if_generation(sync_root: &Path, generation: Option<i64>) {
     if generation.is_some() && recovery_pending_generation(sync_root) == generation {
         clear_recovery_pending(sync_root);
@@ -414,6 +417,7 @@ pub(crate) fn clear_recovery_pending_if_generation(sync_root: &Path, generation:
 }
 
 /// 是否存在未完成的恢复；有则 target 不可增量。
+#[allow(dead_code)]
 pub(crate) fn recovery_pending(sync_root: &Path) -> bool {
     sync_root.join(RECOVERY_PENDING_PATH).exists()
 }
@@ -430,6 +434,7 @@ pub(crate) fn needs_ledger_recovery(sync_root: &Path) -> bool {
 /// 只在同步入口（任何 fast path / target 过滤之前）调用，并且持账本写锁；
 /// 普通读取查询一律不做恢复。返回是否发生了重建，调用方据此把相关 target
 /// 当作"需要完整核对"。
+#[allow(dead_code)]
 pub(crate) fn recover_ledger(sync_root: &Path) -> crate::error::Result<bool> {
     let _lock = ledger_write_lock(sync_root)?;
     let rebuilt = repair_corrupt_ledger(sync_root)?;
@@ -758,6 +763,7 @@ pub(crate) fn pending_records_in(
 ///
 /// 平台把它当作"还有没有未确认修改"的轻量判据，不需要理解对象内容；
 /// 同一批待同步事实在任意一轮调度里得到同一个代次。
+#[allow(dead_code)]
 pub(crate) fn pending_digest(records: &BTreeMap<String, LocalMutationRecord>) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();

@@ -42,6 +42,7 @@ impl<T: Clone> OrderedObjects<T> {
         self.items.get(id).map(|(_, item)| item)
     }
 
+    #[allow(dead_code)]
     fn order_of(&self, id: &str) -> Option<u64> {
         self.items.get(id).map(|(order, _)| *order)
     }

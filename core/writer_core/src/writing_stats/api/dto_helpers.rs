@@ -32,4 +32,3 @@ pub(super) fn records_dto(stats: &RangeStatsAgg) -> WritingStatsRecordsDto {
         longest_streak: record_dto(stats.longest_streak.as_ref()),
     }
 }
-

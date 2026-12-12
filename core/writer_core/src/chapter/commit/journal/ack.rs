@@ -16,6 +16,7 @@ use super::*;
 /// 当前编辑保存路径在 receipt 返回后补写统计/证明；平台端重发同一批事件时
 /// 可调用本函数推进 journal。调用方应在工作区写锁内调用；已有外层 guard 时
 /// 本入口复用同一把锁，保证整个读改写过程受锁保护。
+#[allow(dead_code)]
 pub fn mark_chapter_commit_projection(
     project_root: &Path,
     key: &ChapterKey,
@@ -101,6 +102,7 @@ fn confirm_pending_projections(
 /// 统计投影都清空后 journal 才 Finished。
 ///
 /// `guard` 必须覆盖整个读改写过程；本函数不重新取锁。
+#[allow(dead_code)]
 pub fn mark_chapter_commit_draft_ack(
     project_root: &Path,
     guard: &crate::storage::WorkspaceWriteLock,

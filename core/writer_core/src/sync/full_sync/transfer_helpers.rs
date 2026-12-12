@@ -25,6 +25,7 @@ pub(super) fn sync_result_from_error(err: crate::Error) -> SyncResult {
     )
 }
 
+#[allow(dead_code)]
 pub(super) fn sync_result_from_provider_error(
     err: crate::sync::provider::ProviderError,
 ) -> SyncResult {

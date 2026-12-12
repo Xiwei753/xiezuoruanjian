@@ -42,6 +42,7 @@ pub(crate) struct SyncedChapterChange {
     pub(crate) mutation: SyncedChapterMutation,
     pub(crate) body: Option<String>,
     pub(crate) meta: Option<Chapter>,
+    #[allow(dead_code)]
     pub(crate) action_index: usize,
 }
 
@@ -231,6 +232,7 @@ pub(crate) fn plan_synced_chapter_mutations(
 }
 
 /// 章节在 project 内的正文相对路径。
+#[allow(dead_code)]
 pub(crate) fn chapter_body_rel_path(key: &ChapterKey) -> PathBuf {
     PathBuf::from("volumes")
         .join(&key.volume_id)
@@ -239,6 +241,7 @@ pub(crate) fn chapter_body_rel_path(key: &ChapterKey) -> PathBuf {
         .join("chapter.md")
 }
 
+#[allow(dead_code)]
 pub(crate) fn chapter_meta_rel_path(key: &ChapterKey) -> PathBuf {
     PathBuf::from("volumes")
         .join(&key.volume_id)

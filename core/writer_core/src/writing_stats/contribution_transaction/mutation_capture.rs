@@ -227,5 +227,3 @@ pub(super) fn remove_path(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-
-

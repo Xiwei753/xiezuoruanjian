@@ -265,19 +265,18 @@ fn save_conflicts(app_data_root: &Path, file: &PeerConflictFile) -> crate::Resul
 /// Peer 决议沿用接收端现有 V1 清单路径，让下一轮对象枚举看到恢复或墓碑。
 fn peer_manifest_path(root: &Path, app: bool, relative: &str) -> PathBuf {
     if app {
-        let group = if relative == "starmaps/index.json"
-            || relative.starts_with("starmaps/library/")
-        {
-            AppDataGroup::StarmapIndex
-        } else if let Some(rest) = relative.strip_prefix("starmaps/") {
-            let segment = rest.split('/').next().unwrap_or_default();
-            let id = segment.strip_suffix(".meta.json").unwrap_or(segment);
-            AppDataGroup::Starmap(id.to_string())
-        } else if let Some(rest) = relative.strip_prefix("stats/events/") {
-            AppDataGroup::StatsDevice(rest.split('/').next().unwrap_or_default().to_string())
-        } else {
-            AppDataGroup::Global
-        };
+        let group =
+            if relative == "starmaps/index.json" || relative.starts_with("starmaps/library/") {
+                AppDataGroup::StarmapIndex
+            } else if let Some(rest) = relative.strip_prefix("starmaps/") {
+                let segment = rest.split('/').next().unwrap_or_default();
+                let id = segment.strip_suffix(".meta.json").unwrap_or(segment);
+                AppDataGroup::Starmap(id.to_string())
+            } else if let Some(rest) = relative.strip_prefix("stats/events/") {
+                AppDataGroup::StatsDevice(rest.split('/').next().unwrap_or_default().to_string())
+            } else {
+                AppDataGroup::Global
+            };
         root.join(group.local_manifest_path())
     } else {
         root.join("app-meta/sync/manifest.sync.json")
@@ -373,8 +372,8 @@ pub fn record_conflict(
         owner_device_id: request.owner_device_id.clone(),
         created_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64,
+            .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+            .unwrap_or(i64::MAX),
         description: request.description.clone(),
         kind: if request.deleted {
             SyncConflictKind::RemoteDeleted
@@ -753,8 +752,8 @@ pub fn confirm_agreement(
     }
     device.updated_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64;
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(i64::MAX);
     let bytes = serde_json::to_vec(&file).map_err(|e| crate::Error::Other(e.to_string()))?;
     crate::storage::atomic_write_bytes(&path, &bytes)
 }

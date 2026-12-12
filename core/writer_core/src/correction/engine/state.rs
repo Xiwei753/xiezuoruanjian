@@ -244,7 +244,11 @@ impl CorrectionScanner {
     /// 确定性赢家（同输入身份的不同 payload 按 record_key 字典序取最小）。
     /// 索引已在 scanner 构造时（章节 slot 锁外）构建，本函数不读盘、不复制
     /// 历史建议全集，只取当前内容键的候选。
-    pub(crate) fn restore_synced_records(&self, guard: &mut ChapterCorrectionCacheState, text: &str) {
+    pub(crate) fn restore_synced_records(
+        &self,
+        guard: &mut ChapterCorrectionCacheState,
+        text: &str,
+    ) {
         let has_missing_keys = guard
             .segments
             .iter()

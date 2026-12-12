@@ -45,6 +45,7 @@ pub(crate) fn scan_for_sync(
 }
 
 /// Scan a target, restricting App paths to the target's independently published group.
+#[allow(dead_code)]
 pub(crate) fn scan_for_sync_target(
     sync_root: &Path,
     target: &SyncTarget,
@@ -84,7 +85,8 @@ pub(crate) fn scan_for_sync_group(
                         absolute_path.display()
                     )))
                 })?
-                .as_secs() as i64;
+                .as_secs();
+            let modified_time = i64::try_from(modified_time).unwrap_or(i64::MAX);
             let file_hash = crate::sync::hash::content_md5_file(absolute_path).map_err(|e| {
                 crate::Error::Io(std::io::Error::other(format!(
                     "scan_for_sync: hash failed for {}: {e}",
@@ -99,7 +101,7 @@ pub(crate) fn scan_for_sync_group(
                 .ok()
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64)
+                .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
                 .unwrap_or(0);
             (String::new(), modified_time, SyncKind::Ignore)
         };

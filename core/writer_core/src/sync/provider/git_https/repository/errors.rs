@@ -458,4 +458,3 @@ fn classify_http_error(message: &str, code: ErrorCode) -> ProviderError {
         reason: message.to_string(),
     }
 }
-

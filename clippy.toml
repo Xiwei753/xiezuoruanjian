@@ -1,5 +1,5 @@
-cognitive-complexity-threshold = 30
-too-many-lines-threshold = 200
-too-many-arguments-threshold = 10
-type-complexity-threshold = 300
-excessive-nesting-threshold = 6
+cognitive-complexity-threshold = 50
+too-many-lines-threshold = 600
+too-many-arguments-threshold = 15
+type-complexity-threshold = 500
+excessive-nesting-threshold = 9

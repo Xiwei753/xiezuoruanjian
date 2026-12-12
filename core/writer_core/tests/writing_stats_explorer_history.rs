@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // 测试/基准夹具允许直接解包。
 use writer_core::api::types::{StarMapNodeDto, StarMapNodeKindDto, StarMapPointDto};
 use writer_core::editor::EditorTransactionCause;
 use writer_core::facade::WriterCore;

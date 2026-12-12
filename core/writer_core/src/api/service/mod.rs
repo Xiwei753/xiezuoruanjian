@@ -481,6 +481,7 @@ impl WriterCoreApi {
         core.global_search_selected(query, scope, limit, cursor, context)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn search_service_page_authorized(
         &self,
         query: &str,

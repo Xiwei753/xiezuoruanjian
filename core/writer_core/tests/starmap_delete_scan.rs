@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // 集成测试在准备夹具时允许直接 unwrap。
 use std::fs;
 use std::path::Path;
 

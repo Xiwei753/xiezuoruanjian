@@ -537,7 +537,9 @@ fn starmap_id_for_path(path: &str) -> Option<String> {
         let directory_id = suffix.split('/').next()?;
         if suffix.contains('/') {
             directory_id
-        } else { suffix.strip_suffix(".meta.json")? }
+        } else {
+            suffix.strip_suffix(".meta.json")?
+        }
     };
     if id.is_empty() || id == "index.json" || id == "." || id == ".." {
         return None;
