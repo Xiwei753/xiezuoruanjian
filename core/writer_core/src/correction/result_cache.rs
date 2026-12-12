@@ -627,8 +627,8 @@ pub(crate) fn reconcile_full(text: &str, state: &mut ChapterCorrectionCacheState
             None => (None, None),
         };
         segments.push(CachedSegment {
-            start_byte: start as u32,
-            end_byte: end as u32,
+            start_byte: u32::try_from(start).unwrap_or(u32::MAX),
+            end_byte: u32::try_from(end).unwrap_or(u32::MAX),
             text_fingerprint,
             context_fingerprint,
             synced_record_key,
@@ -775,8 +775,8 @@ pub(crate) fn apply_edits_light(
         let start = map_offset(segment.start_byte as usize, edits, false);
         let end = map_offset(segment.end_byte as usize, edits, true);
         if start < end {
-            segment.start_byte = start as u32;
-            segment.end_byte = end as u32;
+            segment.start_byte = u32::try_from(start).unwrap_or(u32::MAX);
+            segment.end_byte = u32::try_from(end).unwrap_or(u32::MAX);
             translated.push(segment);
         } else if was_checked {
             semantic_dropped = true;
@@ -989,8 +989,8 @@ pub(crate) fn reconcile_edits(
             && text.is_char_boundary(start)
             && text.is_char_boundary(end)
         {
-            segment.start_byte = start as u32;
-            segment.end_byte = end as u32;
+            segment.start_byte = u32::try_from(start).unwrap_or(u32::MAX);
+            segment.end_byte = u32::try_from(end).unwrap_or(u32::MAX);
             translated.push(segment);
         } else if was_checked {
             // The segment no longer exists in the edited text; its persisted

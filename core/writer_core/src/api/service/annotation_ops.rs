@@ -2501,8 +2501,8 @@ impl WriterCoreApi {
             .matches
             .into_iter()
             .map(|matched| AnnotationAutoMatchDto {
-                start_byte: matched.start_byte as u32,
-                end_byte: matched.end_byte as u32,
+                start_byte: u32::try_from(matched.start_byte).unwrap_or(u32::MAX),
+                end_byte: u32::try_from(matched.end_byte).unwrap_or(u32::MAX),
                 matched_text: matched.matched_text,
                 entry_ids: matched.candidate_entry_ids.clone(),
                 candidates: matched
