@@ -115,6 +115,9 @@ fn main() {
     );
     println!("cargo:rustc-link-lib=dylib=KF6BreezeIcons");
 
+    // Shared scene-graph implementation includes the image-node factory directly.
+    config.include(Path::new(LINUX_QT_DIR).join("src/editor/scene_graph"));
+
     config.file("src/windows_overrides/windows_appearance.cpp");
     println!("cargo:rustc-link-lib=imm32");
     config.build("src/lib.rs");

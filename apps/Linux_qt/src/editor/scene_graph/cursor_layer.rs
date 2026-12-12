@@ -66,29 +66,25 @@ pub fn update_cursor_node(
         }
         opacityNode->setOpacity(static_cast<float>(opacity));
 
-        // Get or create the solid-color image node under opacity
-        QSGImageNode *rectNode = nullptr;
-        if (opacityNode->childCount() > 0) {
-            rectNode = static_cast<QSGImageNode*>(opacityNode->firstChild());
-        }
-        if (!rectNode) {
-            rectNode = item_ptr->window()->createImageNode();
-            rectNode->setFiltering(QSGTexture::Nearest);
-            rectNode->setOwnsTexture(true);
-            opacityNode->appendChildNode(rectNode);
-        }
-
-        // Create a 1x1 solid color QImage and scale it
         QString qColorStr = QString::fromUtf8(color_str, static_cast<int>(color_len));
-        QColor color(qColorStr);
         QImage cursorImg(static_cast<int>(cursor_w + 0.5), static_cast<int>(cursor_h + 0.5), QImage::Format_RGBA8888);
-        cursorImg.fill(color);
+        cursorImg.fill(QColor(qColorStr));
+        auto *window = item_ptr->window();
+        auto *texture = window->createTextureFromImage(cursorImg);
+        if (!texture)
+            return;
+        texture->setFiltering(QSGTexture::Nearest);
 
-        rectNode->setRect(static_cast<qreal>(cursor_x), static_cast<qreal>(cursor_y),
-                          static_cast<qreal>(cursor_w), static_cast<qreal>(cursor_h));
-        QSGTexture *tex = item_ptr->window()->createTextureFromImage(cursorImg);
-        tex->setFiltering(QSGTexture::Nearest);
-        rectNode->setTexture(tex);
-        rectNode->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
+        const QRectF rect(cursor_x, cursor_y, cursor_w, cursor_h);
+        if (auto *rectNode = static_cast<QSGImageNode*>(opacityNode->firstChild())) {
+            rectNode->setTexture(texture);
+            rectNode->setRect(rect);
+            rectNode->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
+        } else if (auto *rectNode = sujian_create_initialized_image_node(
+                       window, texture, rect, QRectF(), QSGTexture::Nearest, true)) {
+            opacityNode->appendChildNode(rectNode);
+        } else {
+            delete texture;
+        }
     })
 }
