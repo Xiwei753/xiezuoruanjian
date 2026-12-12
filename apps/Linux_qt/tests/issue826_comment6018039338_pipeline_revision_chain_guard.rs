@@ -49,7 +49,6 @@ fn function_window(src: &str, fn_marker: &str, window_size: usize) -> String {
     src[pos..window_end].to_string()
 }
 
-
 fn prepare_edit_motion_window() -> String {
     // #901 重写后 prepare_edit_motion 已删除，编辑结果通过 text_motion.begin_or_retarget
     // 统一处理。layout revision 在 editing.rs 的 record_composition_commit_transaction 中提交。

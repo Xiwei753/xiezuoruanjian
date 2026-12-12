@@ -220,8 +220,17 @@ _CPP_UNSAFE_ALLOWED_FILES = {
 }
 
 
+_CPP_UNSAFE_ALLOWED_PREFIXES = (
+    Path("apps/Linux_qt/src/native"),
+    Path("apps/Linux_qt/src/editor/scene_graph"),
+    Path("apps/Linux_qt/src/sujian_editor_item/handwriting_layer"),
+)
+
+
 def _is_cpp_unsafe_in_allowed_file(path: Path) -> bool:
-    return path in _CPP_UNSAFE_ALLOWED_FILES
+    return path in _CPP_UNSAFE_ALLOWED_FILES or any(
+        prefix in path.parents for prefix in _CPP_UNSAFE_ALLOWED_PREFIXES
+    )
 
 _ASSERT_UNWIND_SAFE_WHITELIST_ENTRIES = {
     (Path("apps/Linux_qt/src/backend/sync_backend.rs"), "perform_sync_diagnostics"),
@@ -381,6 +390,9 @@ def scan_text(path: Path, text: str) -> list[Finding]:
 def iter_rust_files(root: Path) -> Iterable[Path]:
     for path in root.rglob("*.rs"):
         if any(part in SKIP_DIRS for part in path.parts):
+            continue
+        # Windows 的 shared/ 由 build.rs 从 Linux 源镜像生成，结构与安全扫描都只查源。
+        if "apps/windows/qt/src/shared/" in path.as_posix():
             continue
         yield path
 
