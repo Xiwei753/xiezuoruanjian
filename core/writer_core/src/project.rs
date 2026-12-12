@@ -101,16 +101,13 @@ fn list_projects_inner(projects_root: &Path) -> Result<Vec<Project>> {
             continue;
         }
         let meta_path = path.join("project.json");
-        match read_project_meta(&meta_path)? {
-            Some(project) => {
-                //   纯读取，不触发迁移。
-                // 旧作品（无 .git/）的 Git 迁移由 `sync::staging::prepare_staging_runs`
-                // 在已释放 Core 写锁之后执行，不堵住冷启动卷章读取。
-                // 作品不再各自养 Git 仓库，list 永远只读元数据。
-                projects.push(project);
-            }
-            // 没有 project.json 的目录不是作品，按现有含义略过。
-            None => {}
+        //   纯读取，不触发迁移。
+        // 旧作品（无 .git/）的 Git 迁移由 `sync::staging::prepare_staging_runs`
+        // 在已释放 Core 写锁之后执行，不堵住冷启动卷章读取。
+        // 作品不再各自养 Git 仓库，list 永远只读元数据。
+        // 没有 project.json 的目录不是作品，按现有含义略过。
+        if let Some(project) = read_project_meta(&meta_path)? {
+            projects.push(project);
         }
     }
     projects.sort_by_key(|p| p.order);

@@ -485,20 +485,17 @@ fn apply_verdict(
                     },
                 ));
             }
-            match remote_meta {
-                Some(record) => {
-                    final_records.insert(path.to_string(), to_file_record(record));
-                    // 双方内容已一致但基线还停在旧版本：本轮直接确认。
-                    if record.op != "delete" && known.get(path) != Some(&record.content_hash) {
-                        plan.confirmations.push(BaselineUpdate {
-                            rel_path: rel.to_path_buf(),
-                            content_hash: Some(record.content_hash.clone()),
-                        });
-                    }
+            // 远端索引里没有该对象时不能凭空声明它存在：只有本轮真正
+            // 上传/应用的对象才进入远端清单。
+            if let Some(record) = remote_meta {
+                final_records.insert(path.to_string(), to_file_record(record));
+                // 双方内容已一致但基线还停在旧版本：本轮直接确认。
+                if record.op != "delete" && known.get(path) != Some(&record.content_hash) {
+                    plan.confirmations.push(BaselineUpdate {
+                        rel_path: rel.to_path_buf(),
+                        content_hash: Some(record.content_hash.clone()),
+                    });
                 }
-                // 远端索引里没有该对象时不能凭空声明它存在：只有本轮真正
-                // 上传/应用的对象才进入远端清单。
-                None => {}
             }
         }
         ObjectVerdict::Unparticipated => {
