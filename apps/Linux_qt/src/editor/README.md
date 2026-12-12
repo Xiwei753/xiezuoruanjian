@@ -8,3 +8,7 @@
 3. [layout/engine.rs](layout/engine.rs) 对每段用 `QTextLayout` 完成换行、字体塑形和行几何；[layout/hit_test.rs](layout/hit_test.rs) 复用该段的 `QTextLine::xToCursor/cursorToX`。折行边界需携带光标 affinity。[layout/paragraph_layout_store.rs](layout/paragraph_layout_store.rs) 缓存段身份和槽位，前缀高度索引支持从滚动位置求可见段。[layout/chunked_vec.rs](layout/chunked_vec.rs) 的分块前缀和、slot 映射与持久向量分别拆在 [layout/chunked_vec/](layout/chunked_vec/)。编辑发生后按受影响的段重排，字体或宽度变化会使相应布局失效。[Qt 6.10 QTextLayout](https://doc.qt.io/qt-6.10/qtextlayout.html)
 
 [EditorLayout](layout/mod.rs) 管理 GUI 侧的布局代次、Qt 缓存及快照所需的租约；渲染侧在场景图同步时读取已准备好的段落。[scene_graph.rs](scene_graph.rs) 维护六层场景图骨架与 C++ 图层辅助函数，光标、动画、文本装饰、选区/预编辑的逐帧更新分别在 [scene_graph/](scene_graph/) 的子模块。扩展命中或字符位置查询时沿用现有布局和坐标换算，新增编辑语义则从 [Core editor](../../../../core/writer_core/src/editor/README.md) 的命令与结果进入。
+
+动画剪裁片段和光标通过 [initialized_image_node.hpp](scene_graph/initialized_image_node.hpp) 初始化纹理及矩形后再挂入场景树。Qt 软件渲染器在收到节点挂载通知时会同步读取纹理；纹理就绪前不发布节点。
+
+软件渲染回归见 [qt_software_image_scene.cpp](../../tests/qt_software_image_scene.cpp)：用 Qt 6 Quick 编译此程序，并设置 `QT_QPA_PLATFORM=offscreen` 运行，验证已显示的画布反复挂载和卸载动画及光标贴图时仍能正确绘制。

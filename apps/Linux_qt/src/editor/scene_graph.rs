@@ -30,6 +30,7 @@ cpp! {{
     #include <QtCore/QSet>
     #include <QtCore/QVector>
     #include <QDebug>
+    #include "initialized_image_node.hpp"
     #include <algorithm>
     #include <climits>
     #include <cmath>
@@ -192,39 +193,28 @@ cpp! {{
                 const double *sr = m_prepared_source_rects.constData() + i * 4;
                 double sx = sr[0], sy = sr[1], sw = sr[2], sh = sr[3];
 
-                QSGOpacityNode *opNode = nullptr;
-                QSGImageNode *imgNode = nullptr;
+                const QRectF targetRect(gx, gy, gw, gh);
+                const QRectF sourceRect = sw > 0.0 && sh > 0.0 ? QRectF(sx, sy, sw, sh) : QRectF();
+                auto *texture = m_prepared_resolved[i];
 
-                if (i < childCount()) {
-                    opNode = dynamic_cast<QSGOpacityNode*>(child_at(this, i));
-                    if (opNode && opNode->childCount() > 0) {
-                        imgNode = static_cast<QSGImageNode*>(opNode->firstChild());
-                    }
-                } else {
-                    opNode = new QSGOpacityNode;
-                    appendChildNode(opNode);
-
-                    imgNode = m_item_window->createImageNode();
-                    imgNode->setFiltering(QSGTexture::Linear);
-                    imgNode->setOwnsTexture(false);
+                if (i >= childCount()) {
+                    auto *imgNode = sujian_create_initialized_image_node(
+                        m_item_window, texture, targetRect, sourceRect, QSGTexture::Linear, false);
+                    if (!imgNode)
+                        continue;
+                    auto *opNode = new QSGOpacityNode;
+                    opNode->setOpacity(static_cast<float>(gopacity));
                     opNode->appendChildNode(imgNode);
+                    appendChildNode(opNode);
+                    continue;
                 }
 
-                if (!opNode || !imgNode) continue;
-
+                auto *opNode = static_cast<QSGOpacityNode*>(child_at(this, i));
+                auto *imgNode = static_cast<QSGImageNode*>(opNode->firstChild());
                 opNode->setOpacity(static_cast<float>(gopacity));
-
-                imgNode->setRect(static_cast<qreal>(gx), static_cast<qreal>(gy),
-                                static_cast<qreal>(gw), static_cast<qreal>(gh));
-
-                if (sw > 0.0 && sh > 0.0) {
-                    imgNode->setSourceRect(static_cast<qreal>(sx), static_cast<qreal>(sy),
-                                           static_cast<qreal>(sw), static_cast<qreal>(sh));
-                } else {
-                    imgNode->setSourceRect(0, 0, 0, 0);
-                }
-
-                imgNode->setTexture(m_prepared_resolved[i]);
+                imgNode->setTexture(texture);
+                imgNode->setRect(targetRect);
+                imgNode->setSourceRect(sourceRect);
                 imgNode->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
             }
 
