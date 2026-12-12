@@ -276,8 +276,10 @@ pub fn migrate_library(app_data_root: &Path) -> Result<StarMapLibraryIndex> {
     let now = crate::starmap::now_epoch();
     let mut index = load_library_index(app_data_root)?;
     index.updated_at = now;
-    let mut refs = StarMapReferenceIndex::default();
-    refs.updated_at = now;
+    let refs = StarMapReferenceIndex {
+        updated_at: now,
+        ..StarMapReferenceIndex::default()
+    };
 
     let mut legacy_instances: Vec<StarMapNodeInstance> = Vec::new();
     let mut seen_assets: HashSet<String> = index

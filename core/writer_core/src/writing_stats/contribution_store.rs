@@ -960,10 +960,8 @@ impl ContributionStore {
                 cache.remove(&key);
                 continue;
             }
-            if let Some(entry) = cache.get_mut(&key) {
-                if let BranchCommitmentState::Ready(entry) = entry {
-                    entry.committed = true;
-                }
+            if let Some(BranchCommitmentState::Ready(entry)) = cache.get_mut(&key) {
+                entry.committed = true;
             }
         }
     }

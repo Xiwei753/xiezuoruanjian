@@ -440,7 +440,9 @@ fn decode_hex_segment(encoded: &str) -> Option<String> {
         return None;
     }
     let bytes: Option<Vec<u8>> = encoded
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| Some((hex_nibble(pair[0])? << 4) | hex_nibble(pair[1])?))
         .collect();
     String::from_utf8(bytes?).ok()

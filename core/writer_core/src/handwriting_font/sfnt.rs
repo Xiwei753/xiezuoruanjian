@@ -30,7 +30,7 @@ pub(super) fn owned_tables(data: &[u8]) -> Result<Option<(u16, Range<usize>)>, F
     let directory = data.get(12..end).ok_or(FontError::Malformed)?;
     let mut handwriting = None;
     let mut head = None;
-    for entry in directory.chunks_exact(16) {
+    for entry in directory.as_chunks::<16>().0 {
         let destination = match &entry[..4] {
             b"SJHW" => &mut handwriting,
             b"head" => &mut head,

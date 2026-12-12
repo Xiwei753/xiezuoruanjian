@@ -829,12 +829,10 @@ pub(crate) fn apply_edits_light(
                 }
             }
             windows.push((window_start, window_end));
-            for index in group_start..=group_end {
-                // The replaced segment is re-segmented from this window and
-                // rescanned; its stale checked results are recovered by that
-                // scan, so replacing them alone does not dirty the file.
-                replaced[index] = true;
-            }
+            // The replaced segment is re-segmented from this window and
+            // rescanned; its stale checked results are recovered by that
+            // scan, so replacing them alone does not dirty the file.
+            replaced[group_start..=group_end].fill(true);
         }
         kept.extend(
             translated
@@ -1056,12 +1054,10 @@ pub(crate) fn reconcile_edits(
                 }
             }
             windows.push((window_start, window_end));
-            for index in group_start..=group_end {
-                // The window is re-segmented into dirty segments below; the
-                // replaced segment's checked results are superseded by the
-                // rescan, so dropping them does not require rewriting the file.
-                replaced[index] = true;
-            }
+            // The window is re-segmented into dirty segments below; the
+            // replaced segment's checked results are superseded by the
+            // rescan, so dropping them does not require rewriting the file.
+            replaced[group_start..=group_end].fill(true);
         }
         kept.extend(
             translated

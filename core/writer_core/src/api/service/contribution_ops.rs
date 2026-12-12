@@ -534,8 +534,10 @@ impl WriterCoreApi {
         if operation == ContributionOperation::Create {
             // 新星图从空白开始：位置 0 的空基线同时充当“已开始记录”标记，
             // 之后的普通写操作不会再误判为旧星图而补历史基线。
-            let mut graph = StarMapGraph::default();
-            graph.starmap_id = starmap_id.to_string();
+            let graph = StarMapGraph {
+                starmap_id: starmap_id.to_string(),
+                ..StarMapGraph::default()
+            };
             delta = delta.with_baseline(StarMapProofBaseline {
                 meta: None,
                 graph,

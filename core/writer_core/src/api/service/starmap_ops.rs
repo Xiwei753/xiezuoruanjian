@@ -1350,12 +1350,14 @@ impl WriterCoreApi {
                 let mut copy_batch = self.begin_contribution_batch();
                 // 素材本体创建独立于画布：记录一次 Copy，容器为空。Copy 只
                 // 进入证明链，不进入写作字数投影；后续拖入画布只记录 Link。
-                let mut graph = crate::starmap::types::StarMapGraph::default();
-                graph.starmap_id = String::new();
-                graph.nodes.push(definition.instantiate(
-                    &asset.asset_id,
-                    crate::starmap::types::StarMapPoint { x: 0.0, y: 0.0 },
-                ));
+                let graph = crate::starmap::types::StarMapGraph {
+                    starmap_id: String::new(),
+                    nodes: vec![definition.instantiate(
+                        &asset.asset_id,
+                        crate::starmap::types::StarMapPoint { x: 0.0, y: 0.0 },
+                    )],
+                    ..crate::starmap::types::StarMapGraph::default()
+                };
                 let delta = crate::writing_stats::starmap_proof::StarMapProofDelta::for_object(
                     "",
                     crate::writing_stats::ContributionObjectType::StarMapNode,

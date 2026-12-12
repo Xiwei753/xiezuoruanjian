@@ -68,7 +68,7 @@ impl HandwritingFont {
         }
         let payload_start = 8 + count * 12;
         let mut index = Vec::with_capacity(count);
-        for entry in entries.chunks_exact(12).take(count) {
+        for entry in entries.as_chunks::<12>().0.iter().take(count) {
             let scalar = char::from_u32(u32_at(entry, 0)?).ok_or(FontError::Malformed)?;
             let offset = u32_at(entry, 4)? as usize;
             let len = u32_at(entry, 8)? as usize;
