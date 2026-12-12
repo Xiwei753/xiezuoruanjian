@@ -256,11 +256,13 @@ impl StarMapStore {
     /// Issue #1062 评论 #7236446138 第 2 项：状态按权威材料显式给出，不用
     /// `title`/`kind`/`content` 猜测：
     ///
-    ///       - 素材库里有该 `asset_id` 的本体 → [`NodeDefinitionState::Resolved`]；
-    ///       - 没有本体、但画布实例文件已落盘 → 实例先于本体存在，
-    ///       [`NodeDefinitionState::ProvisionalMissingDefinition`]；
-    ///       - 没有本体、画布实例也还没有文件 → 本地新建，
-    ///       [`NodeDefinitionState::LocalNew`]（本轮 upsert 的显式创建路径）。
+    /// ```text
+    /// - 素材库里有该 `asset_id` 的本体 → [`NodeDefinitionState::Resolved`]；
+    /// - 没有本体、但画布实例文件已落盘 → 实例先于本体存在，
+    ///   [`NodeDefinitionState::ProvisionalMissingDefinition`]；
+    /// - 没有本体、画布实例也还没有文件 → 本地新建，
+    ///   [`NodeDefinitionState::LocalNew`]（本轮 upsert 的显式创建路径）。
+    /// ```
     ///
     /// 状态只属于读模型，不进入节点 JSON / 星图快照 / 同步 manifest。
     pub fn node_definition_state(&self, instance_id: &str) -> NodeDefinitionState {
