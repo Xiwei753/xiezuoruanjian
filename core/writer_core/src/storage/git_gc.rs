@@ -113,7 +113,7 @@ impl GitGcReport {
                 self.packed_objects,
                 self.packs_removed,
                 self.loose_removed,
-                self.freed_bytes
+                self.freed_bytes,
             ),
         }
     }
@@ -125,6 +125,50 @@ struct LooseObject {
     path: PathBuf,
     size: u64,
     modified: SystemTime,
+}
+
+/// 轻量统计 loose object 数量：只读目录项、不读对象内容，供"是否值得整理"的便宜判断。
+///
+/// 与 [`collect_garbage`] 的完整扫描不同，本函数不做每个文件的 metadata stat，
+/// 成本是 `objects/` 下 256 个散列目录的 readdir；每轮同步调用一次可以接受。
+pub fn loose_object_count(repo_path: &Path) -> crate::Result<usize> {
+    crate::storage::git_runtime::ensure_initialized()?;
+    let repo = Repository::open(repo_path).map_err(|err| map_git_error("open", err))?;
+    let objects_dir = repo.path().join("objects");
+    count_loose_entries(&objects_dir)
+}
+
+fn count_loose_entries(objects_dir: &Path) -> crate::Result<usize> {
+    let entries = match fs::read_dir(objects_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(Error::Io(error)),
+    };
+    let mut count = 0usize;
+    for entry in entries {
+        let entry = entry?;
+        let directory_name = entry.file_name().to_string_lossy().into_owned();
+        if directory_name.len() != 2
+            || !directory_name.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            continue;
+        }
+        if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(files) = fs::read_dir(entry.path()) else {
+            continue;
+        };
+        count += files
+            .flatten()
+            .filter(|file| {
+                let name = file.file_name().to_string_lossy().into_owned();
+                (name.len() == 38 || name.len() == 62)
+                    && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .count();
+    }
+    Ok(count)
 }
 
 /// 整理 `repo_path` 的对象库。工作区仓库与 bare 仓库都适用。
@@ -224,7 +268,7 @@ pub fn collect_garbage(repo_path: &Path, policy: &GitGcPolicy) -> crate::Result<
             Err(error) => {
                 log::warn!(
                     "[maintenance] git_gc: remove loose object {} failed: {error}",
-                    object.path.display()
+                    object.path.display(),
                 );
             }
         }
@@ -476,7 +520,7 @@ fn remove_pack(index_path: &Path) -> Option<u64> {
             Err(error) => {
                 log::warn!(
                     "[maintenance] git_gc: remove pack file {} failed: {error}",
-                    path.display()
+                    path.display(),
                 );
             }
         }

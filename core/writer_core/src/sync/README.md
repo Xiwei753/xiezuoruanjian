@@ -71,4 +71,4 @@ Git 冲突决议失败会在共用诊断日志留下 `sync.conflict.resolve_fail
 
 [storage::git_gc](../storage/git_gc.rs) 补上 libgit2 没有的 `git gc`：把对象库里的对象（可达对象按 revwalk 顺序、其余合并进去）重新打成一个 pack，再删除对象全集已被这个新 pack 覆盖的旧 pack（连同 `.idx`/`.rev`）与新 pack 里已有的 loose 副本。不可达对象只被合并、不被删除，等价于 `git repack -a -d` 而不做 `git prune`。判断依据只有对象身份，不按"看起来不可达"猜删除，任何一步失败都停在删除之前。没有这一步时，每次保存提交的 loose object 与每轮 fetch 追加的 pack 会一直累积，工作区和缓存仓库会持续膨胀。
 
-最近一次成功整理时间记在 `app-meta/sync/gc_maintenance.local.json`（本机同步运行态，不参与同步与本地历史）。默认 7 天内最多整理一次，且只有 loose object 数量或体积达到阈值的仓库才真正重新打包，因此同步结束后不会每次都重写整个对象库。
+整理时机与 `git gc --auto` 的 `gc.auto` 同一思路，按 loose object 数量而不是天数：每轮同步结束只做一次便宜的目录计数（`objects/` 下 256 个散列目录的 readdir，不读对象），达到阈值才整库重新打包，两次重新打包之间至少间隔 1 小时。仓库体积的上界因此是“阈值个 loose object”，不是“多少天没整理”。最近一次实际重新打包时间记在 `app-meta/sync/gc_maintenance.local.json`（本机同步运行态，不参与同步与本地历史）；只有真的打包过才更新它，避免最小间隔把下一次整理挡在门外。

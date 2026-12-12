@@ -1222,7 +1222,8 @@ impl WriterCoreApi {
         record_sync_diagnostic("sync.run.end", "sync.run", fields);
         // 本地维护在同步线程内、同步终态之后执行：没有并发同步，可以安全地
         // 重新打包工作区历史仓库与同步缓存仓库，并清掉遗留的 staging run。
-        // 7 天节流（到期才整库重新打包）；维护失败只记日志，不改变本次同步结果。
+        // 按 loose object 阈值触发（达到阈值才整库重新打包）；维护失败只记日志，
+        // 不改变本次同步结果。
         self.maintain_workspace_after_sync();
         result
     }
