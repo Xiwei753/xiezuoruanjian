@@ -5,7 +5,7 @@
 | 功能 | 页面、控制器与公共组件 |
 | --- | --- |
 | 工作台、作品与导航 | [CreativeHub](CreativeHub.qml)、[ProjectHomePage](ProjectHomePage.qml)、ProjectCard、CreateProjectDialog；[EmptyWorkspace](EmptyWorkspace.qml) 选择目录后使用后端的 QUrl 本地路径转换。DesktopTopBar、GlobalTopActions、DesktopLayoutState 连接窗口操作与布局。 |
-| 正文、章节、校对 | [WritingWorkspace](WritingWorkspace.qml)、WritingTreeController、WritingChapterNavigation、[EditorController](EditorController.qml)、[EditorViewport](EditorViewport.qml)、EditorContextMenu、CorrectionPanel、WritingStatusBar；正文 Item 与 IME 见[编辑器](../src/sujian_editor_item/README.md)。 |
+| 正文、章节、校对 | [WritingWorkspace](WritingWorkspace.qml)、WritingTreeController、WritingChapterNavigation、[EditorController](EditorController.qml)、[EditorViewport](EditorViewport.qml)、EditorContextMenu、CorrectionPanel、[ChapterFindBar](ChapterFindBar.qml)、WritingStatusBar；正文 Item 与 IME 见[编辑器](../src/sujian_editor_item/README.md)。 |
 | 星图、标注与搜索 | [StarMapWorkspace](StarMapWorkspace.qml) 装配工具栏、图书库和树；StarMapCanvas、StarMapActiveScene、StarMapInputRouter 分管镜头、场景和手势。TagsPanel、AnnotationLinkPicker、GlobalSearchOverlay 服务标签、链接与搜索。[视口及渲染实现](../src/starmap_view/README.md) |
 | 统计、创作证明与同步 | [StatsPreviewPage](StatsPreviewPage.qml)、StatsCalendarHeatmap、StatsPeriodCard、StatsRecordPanel、ProofReplayDialog、StarMapProofReplayDialog；[SyncPage](SyncPage.qml)、SyncConflictPanel、SyncMessageKeys 对接领域状态和冲突操作。 |
 | AI 与设置 | [AiToolPanel](AiToolPanel.qml)、AiConversationView、AgentCliPicker；SettingsDialog、[KdeSettingsPage](KdeSettingsPage.qml)、ActionRegistryPage。平台协议见[会话运行时](../src/agent_runtime/README.md)。 |
@@ -30,6 +30,8 @@
 [Qt 设置页](KdeSettingsPage.qml) 仅在用户编辑数值时写回该项；关闭只提交待保存改动，不把显示精度或旧的控件值写回。首行缩进允许为零。设置写入失败时保留待保存状态；切换工作区会等保存成功，关闭后可重新打开重试。
 
 [全局搜索](GlobalSearchOverlay.qml) 每次打开默认搜「全部」，可按「星图」「节点」「标题」「设置」「正文」筛选。星图包含图名和图内对象，节点仅搜星图节点，标题包含作品、卷、章节和星图的名称。关键词或筛选变化时清空旧结果与分页游标，忽略迟到的回执；切换筛选保留关键词并立即重新查询。取消搜索回到原控件，打开结果由目标页决定焦点。
+
+章内查找读取当前编辑器的未保存正文，用 UTF-8 范围展示字面匹配，并在切章后关闭；替换使用与校对共用的单处替换命令或 Core 批量替换事务。
 
 一键排版的结果与原文相同时，继续保留当前会话和撤销记录。
 

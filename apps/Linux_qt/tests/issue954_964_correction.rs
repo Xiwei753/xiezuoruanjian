@@ -46,7 +46,7 @@ fn chapter_open_restores_cache_and_manual_check_remains() {
     assert!(controller.contains("requestCorrectionSnapshot();"));
     assert!(controller.contains("function requestCorrectionChapter()"));
     assert!(controller.contains("function jumpToCorrection(suggestion)"));
-    assert!(controller.contains("targetEditorItem.reveal_correction("));
+    assert!(controller.contains("targetEditorItem.reveal_text_match("));
     assert!(controller.contains("editorViewportRef.revealCurrentCaret()"));
 }
 

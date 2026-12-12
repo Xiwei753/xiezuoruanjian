@@ -280,6 +280,11 @@ Item {
     // then leave the existing minimal scroll-follow logic in charge.
     function revealCurrentCaret() {
         requestEditorFocus();
+        scrollCurrentCaretIntoView();
+    }
+
+    // 章内查找需要显示匹配位置，但焦点应留在查找栏。
+    function scrollCurrentCaretIntoView() {
         var flick = editorScroll.contentItem;
         if (flick) {
             var caretY = Number(sujianEditor.cursor_rect_y) + Number(flick.contentY);

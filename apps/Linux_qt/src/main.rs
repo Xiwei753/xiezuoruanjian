@@ -202,6 +202,7 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/ProjectController.qml" as "ProjectController.qml",
     "qml/StarMapController.qml" as "StarMapController.qml",
     "qml/WritingWorkspace.qml" as "WritingWorkspace.qml",
+    "qml/ChapterFindBar.qml" as "ChapterFindBar.qml",
     "qml/WritingTreeController.qml" as "WritingTreeController.qml",
     // Issue #833 复核3：章节导航内容组件，WritingWorkspace 直接实例化，
     // 漏登记时开发目录碰巧能找到，打包后组件不存在。

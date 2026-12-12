@@ -1532,3 +1532,65 @@ fn qt_runtime_contextual_quotes_follow_paragraph_and_preserve_ime_pairs() {
         assert_eq!(editor.get_plain_text().to_string(), "她说：\"");
     });
 }
+
+#[test]
+fn chapter_find_replacement_validates_utf8_and_batches_undo() {
+    run_on_qt_thread(|| {
+        let mut item = SujianEditorItem::default();
+        item.set_typing_animation_enabled(false);
+        item.load_document_text(QString::from("甲🦊乙\n🦊甲"));
+        item.set_editor_enabled(true);
+        let query = QString::from("🦊");
+        let revision = item.text_revision();
+
+        assert_eq!(
+            item.chapter_matches(query.clone()).to_string(),
+            "[[3,7],[11,15]]"
+        );
+        assert!(item.reveal_text_match(3, 7, query.clone(), revision));
+        assert_eq!(item.selected_text().to_string(), "🦊");
+        assert_eq!(item.text_revision(), revision);
+        assert!(!item.replace_all_text_matches(query.clone(), QString::from("雪"), revision + 1));
+        assert!(item.replace_all_text_matches(query.clone(), QString::from(""), revision));
+        assert_eq!(item.get_plain_text().to_string(), "甲乙\n甲");
+        item.undo();
+        assert_eq!(item.get_plain_text().to_string(), "甲🦊乙\n🦊甲");
+
+        let current = item.text_revision();
+        assert!(item.replace_text_match(11, 15, query, QString::from("雪"), current));
+        assert_eq!(item.get_plain_text().to_string(), "甲🦊乙\n雪甲");
+    });
+}
+
+#[test]
+fn chapter_edges_preserve_byte_offsets_selection_anchor_and_text_revision() {
+    use crate::editor::input::events::{CTRL_MODIFIER, KEY_END, KEY_HOME, SHIFT_MODIFIER};
+
+    run_on_qt_thread(|| {
+        let mut item = SujianEditorItem::default();
+        let text = "首🦊行\n中段\n末尾🙂\n";
+        let anchor = "首🦊".len();
+        item.set_plain_text(QString::from(text));
+        assert!(item.pipeline.set_selection(anchor, anchor).is_some());
+        let revision = item.pipeline.text_revision();
+
+        assert!(input::handle_key(&mut item, KEY_HOME, CTRL_MODIFIER | SHIFT_MODIFIER));
+        assert_eq!(item.pipeline.cursor(), 0);
+        assert_eq!(item.pipeline.selection_anchor(), anchor);
+        assert_eq!(item.pipeline.selected_text(), "首🦊");
+
+        assert!(input::handle_key(&mut item, KEY_END, CTRL_MODIFIER | SHIFT_MODIFIER));
+        assert_eq!(item.pipeline.cursor(), text.len());
+        assert_eq!(item.pipeline.selection_anchor(), anchor);
+        assert_eq!(item.pipeline.selected_text(), &text[anchor..]);
+
+        assert!(input::handle_key(&mut item, KEY_END, CTRL_MODIFIER));
+        assert_eq!(item.pipeline.cursor(), text.len());
+        assert_eq!(item.pipeline.selection_anchor(), text.len());
+        assert!(input::handle_key(&mut item, KEY_HOME, CTRL_MODIFIER));
+        assert_eq!(item.pipeline.cursor(), 0);
+        assert_eq!(item.pipeline.selection_anchor(), 0);
+        assert_eq!(item.pipeline.committed_text(), text);
+        assert_eq!(item.pipeline.text_revision(), revision);
+    });
+}

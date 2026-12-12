@@ -1530,7 +1530,7 @@ QtObject {
     // Issue #982：把 Core 搜索结果中的原始 UTF-8 字节范围映射为编辑器选区。
     // 使用与校对跳转相同的字节校验路径，不依赖 QML 自行换算正文位置。
     function revealSearchRange(startByte, endByte) {
-        if (!targetEditorItem || !targetEditorItem.reveal_correction) return false;
+        if (!targetEditorItem || !targetEditorItem.reveal_text_match) return false;
         var start = Number(startByte);
         var end = Number(endByte);
         if (!isFinite(start) || !isFinite(end) || start < 0 || end < start) return false;
@@ -1543,7 +1543,7 @@ QtObject {
             var original = text.slice(startUtf16, endUtf16);
             var revision = Number(targetEditorItem.text_revision);
             if (!isFinite(revision) || revision < 0) return false;
-            var revealed = targetEditorItem.reveal_correction(
+            var revealed = targetEditorItem.reveal_text_match(
                 start,
                 end,
                 original,
@@ -1560,8 +1560,8 @@ QtObject {
 
     function jumpToCorrection(suggestion) {
         if (!suggestion || !suggestionIsCurrent(suggestion)) return false;
-        if (!targetEditorItem || !targetEditorItem.reveal_correction) return false;
-        var revealed = targetEditorItem.reveal_correction(
+        if (!targetEditorItem || !targetEditorItem.reveal_text_match) return false;
+        var revealed = targetEditorItem.reveal_text_match(
             Number(suggestion.startByte),
             Number(suggestion.endByte),
             String(suggestion.original),
@@ -1578,7 +1578,7 @@ QtObject {
             correctionStatus = qsTr("建议已过期或原文不匹配，请重新校对。");
             return false;
         }
-        var applied = targetEditorItem.accept_correction(
+        var applied = targetEditorItem.replace_text_match(
             suggestion.startByte,
             suggestion.endByte,
             suggestion.original,

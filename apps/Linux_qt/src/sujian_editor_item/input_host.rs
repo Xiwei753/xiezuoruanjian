@@ -281,6 +281,12 @@ impl EditorInputHost for SujianEditorItem {
         self.move_to_line_edge(end, extend);
     }
 
+    fn input_move_to_chapter_edge(&mut self, end: bool, extend: bool) {
+        if self.body_write_allowed() {
+            self.move_to_chapter_edge(end, extend);
+        }
+    }
+
     /// 清除预输入临时层，不改变正文过渡。
     fn input_clear_preedit(&mut self) {
         // Issue #1052: 剪贴板只读窗口内不允许同步回调结束 composition，

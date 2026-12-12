@@ -1168,6 +1168,16 @@ impl LinuxEditorPipeline {
         self.apply_kernel_outcome_typed(outcome)
     }
 
+    /// Use the existing Core literal replacement command and preserve the normal patch receipt.
+    pub fn replace_all(&mut self, query: String, replacement: String) -> PipelineEditOutcome {
+        let outcome = self.kernel.apply(EditorCommand::ReplaceAll {
+            search: query,
+            replacement,
+            expected_revision: EditorRevision::new(self.mirror.revision()),
+        });
+        self.apply_kernel_outcome_typed(outcome)
+    }
+
     /// 原子 IME commit — Qt `QInputMethodEvent` 两步语义的原子执行：
     /// 1. 先删除 selection `[selection_byte_start, selection_byte_end)`；
     /// 2. 再在删完 selection 后的文本（base_text）上删除

@@ -42,6 +42,10 @@ pub(crate) enum EditOp {
         text: String,
         pipeline_cause: EditorTransactionCause,
     },
+    ReplaceAll {
+        query: String,
+        replacement: String,
+    },
     Delete {
         start: usize,
         end: usize,
@@ -246,6 +250,7 @@ impl SujianEditorItem {
         let op_kind_label = match &op {
             EditOp::Insert { .. } => "Insert",
             EditOp::Replace { .. } => "Replace",
+            EditOp::ReplaceAll { .. } => "ReplaceAll",
             EditOp::Delete { .. } => "Delete",
             EditOp::ImeCommit { .. } => "ImeCommit",
         };
@@ -264,6 +269,9 @@ impl SujianEditorItem {
             } => self
                 .pipeline
                 .replace_range(start, end, &text, pipeline_cause),
+            EditOp::ReplaceAll { query, replacement } => {
+                self.pipeline.replace_all(query, replacement)
+            }
             EditOp::Delete {
                 start,
                 end,

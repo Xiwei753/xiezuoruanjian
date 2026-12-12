@@ -63,6 +63,8 @@ pub(crate) trait EditorInputHost {
     fn input_move_cursor_horizontal(&mut self, forward: bool, extend: bool);
     fn input_move_cursor_vertical(&mut self, down: bool, extend: bool);
     fn input_move_to_line_edge(&mut self, end: bool, extend: bool);
+    /// 跳到当前章节正文的边界；extend 为真时保留原选区锚点。
+    fn input_move_to_chapter_edge(&mut self, end: bool, extend: bool);
     fn input_clear_preedit(&mut self);
     /// Issue #704: 用户按 ESC 请求取消当前输入法组合态。
     ///
@@ -117,6 +119,10 @@ pub(crate) fn handle_key<H: EditorInputHost + ?Sized>(
     }
     if ctrl {
         match key {
+            KEY_HOME | KEY_END if !has_alt(modifiers) && !has_meta(modifiers) => {
+                host.input_move_to_chapter_edge(key == KEY_END, shift);
+                return true;
+            }
             KEY_A => {
                 host.input_select_all();
                 return true;
