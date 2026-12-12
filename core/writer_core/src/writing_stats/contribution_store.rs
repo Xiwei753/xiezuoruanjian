@@ -253,7 +253,8 @@ impl ContributionStore {
     }
 
     fn bump_replay_generation(&self) -> u64 {
-        let value = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default() as u64;
+        let value = u64::try_from(chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default())
+            .unwrap_or(0);
         let path = self.generation_path();
         if let Err(error) = atomic_write_string(&path, &value.to_string()) {
             log::warn!(
@@ -673,7 +674,7 @@ impl ContributionStore {
                 }
                 events.push(event);
             }
-            if events.len() as u64 >= wanted {
+            if u64::try_from(events.len()).unwrap_or(u64::MAX) >= wanted {
                 break;
             }
         }
@@ -695,7 +696,8 @@ impl ContributionStore {
             }
             expected = expected.saturating_add(1);
         }
-        (events.len() as u64 == wanted && expected == target).then_some(events)
+        (u64::try_from(events.len()).unwrap_or(u64::MAX) == wanted && expected == target)
+            .then_some(events)
     }
 
     fn expected_event_hash(
@@ -2003,7 +2005,8 @@ pub fn invalidate_stats_event_store(app_data_root: &Path) {
     let path = app_data_root
         .join(EVENTS_ROOT)
         .join(".contribution-generation");
-    let value = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default() as u64;
+    let value =
+        u64::try_from(chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()).unwrap_or(0);
     if let Err(error) = atomic_write_string(&path, &value.to_string()) {
         // 代数只是回放缓存失效信号：写失败记录真实路径，调用方仍会清缓存。
         log::warn!(
