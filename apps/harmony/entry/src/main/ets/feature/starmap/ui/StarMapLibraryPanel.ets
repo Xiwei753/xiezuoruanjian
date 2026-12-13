@@ -5,7 +5,8 @@
 // 当前画布引用；删除素材是释放语义：节点先让每个引用改绑独立本体再删
 // 原素材，星图只退出素材库，星图本身和画布入口保留。
 
-import { StarMapAssetReference, StarMapAssetRef, StarMapLibraryEntryView, StarMapLibraryFolder, StarMapLibraryView } from '../../../corebridge/dto/StarMapDtos'
+import { StarMapAssetReference, StarMapAssetRef, StarMapLibraryEntryView, StarMapLibraryFolder } from '../../../corebridge/dto/StarMapDtos'
+import { emptyLibrarySnapshot, StarMapLibrarySnapshot } from '../platform/StarMapLibrarySnapshots'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { getBridge } from '../../../app/AppContext'
 import { CompactTextDialogArgs, openCompactTextDialog } from '../../../ui/components/CompactDialogs'
@@ -17,9 +18,10 @@ export struct StarMapLibraryPanel {
   @Param scopeLabel: string = '全局素材库'
   @Param otherScopeJson: string = ''
   @Param canInsert: boolean = true
-  /** 页面级刷新纪元：登记/释放后两个素材面板一起重读 Core 快照。 */
-  @Param refreshVersion: number = 0
-  @Param onReleased: () => void = (): void => {}
+  @Param snapshot: StarMapLibrarySnapshot = emptyLibrarySnapshot()
+  @Param loading: boolean = false
+  @Param onChanged: () => void = (): void => {}
+  @Param onReleased: (isNode: boolean) => void = (_isNode: boolean): void => {}
   @Param onInsert: (target: StarMapAssetRef, title: string) => void =
     (_target: StarMapAssetRef, _title: string): void => {}
   @Param onOpen: (target: StarMapAssetRef, title: string) => void =
@@ -27,10 +29,7 @@ export struct StarMapLibraryPanel {
   @Param onReferenceJump: (reference: StarMapAssetReference) => void =
     (_reference: StarMapAssetReference): void => {}
 
-  @Local entries: StarMapLibraryEntryView[] = []
-  @Local folders: StarMapLibraryFolder[] = []
   @Local errorMessage: string = ''
-  @Local loading: boolean = false
   @Local selectedFolderId: string = ''
   @Local menuEntry: StarMapLibraryEntryView | null = null
   @Local referencesSheetVisible: boolean = false
@@ -39,42 +38,12 @@ export struct StarMapLibraryPanel {
 
   private bridge: IWriterCoreBridge = getBridge()
 
-  aboutToAppear(): void {
-    this.reload()
+  private get entries(): StarMapLibraryEntryView[] {
+    return this.snapshot.view?.entries ?? []
   }
 
-  @Monitor('scopeJson')
-  private onScopeChanged(): void {
-    this.reload()
-  }
-
-  @Monitor('refreshVersion')
-  private onRefreshVersionChanged(): void {
-    this.reload()
-  }
-
-  private async reload(): Promise<void> {
-    if (this.scopeJson.length === 0) {
-      this.entries = []
-      this.folders = []
-      return
-    }
-    this.loading = true
-    this.errorMessage = ''
-    try {
-      const result = await this.bridge.listStarMapLibrary(this.scopeJson)
-      if (result.success && result.data !== undefined) {
-        const view: StarMapLibraryView = result.data
-        this.entries = view.entries
-        this.folders = view.folders
-      } else {
-        this.errorMessage = result.userMessage ?? '加载素材库失败'
-      }
-    } catch (e) {
-      this.errorMessage = '加载素材库失败'
-    } finally {
-      this.loading = false
-    }
+  private get folders(): StarMapLibraryFolder[] {
+    return this.snapshot.view?.folders ?? []
   }
 
   private folderName(folderId: string | null): string {
@@ -122,7 +91,8 @@ export struct StarMapLibraryPanel {
       this.errorMessage = result.userMessage ?? '新建文件夹失败'
       return
     }
-    await this.reload()
+    this.errorMessage = ''
+    this.onChanged()
   }
 
   private async showReferences(target: StarMapAssetRef, title: string): Promise<void> {
@@ -143,7 +113,8 @@ export struct StarMapLibraryPanel {
       this.errorMessage = result.userMessage ?? '复制素材失败'
       return
     }
-    await this.reload()
+    this.errorMessage = ''
+    this.onChanged()
   }
 
   private async moveEntryToFolder(item: StarMapLibraryEntryView): Promise<void> {
@@ -153,7 +124,8 @@ export struct StarMapLibraryPanel {
       this.errorMessage = result.userMessage ?? '移动素材失败'
       return
     }
-    await this.reload()
+    this.errorMessage = ''
+    this.onChanged()
   }
 
   private async moveEntryToOtherScope(item: StarMapLibraryEntryView): Promise<void> {
@@ -167,7 +139,8 @@ export struct StarMapLibraryPanel {
       this.errorMessage = result.userMessage ?? '移动素材归属失败'
       return
     }
-    await this.reload()
+    this.errorMessage = ''
+    this.onChanged()
   }
 
   private deleteEntry(item: StarMapLibraryEntryView): void {
@@ -197,8 +170,8 @@ export struct StarMapLibraryPanel {
       this.errorMessage = result.userMessage ?? '删除素材失败'
       return
     }
-    await this.reload()
-    this.onReleased()
+    this.errorMessage = ''
+    this.onReleased(item.entry.target.kind === 'node')
   }
 
 
@@ -371,10 +344,17 @@ export struct StarMapLibraryPanel {
       .width('100%')
       .height(36)
 
+      if (this.errorMessage.length > 0) {
+        Text(this.errorMessage)
+          .fontSize(11)
+          .fontColor($r('sys.color.warning'))
+          .maxLines(4)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
       if (this.loading) {
         Text('加载中…').fontSize(12).fontColor($r('sys.color.font_secondary')).height(32)
-      } else if (this.errorMessage.length > 0) {
-        Text(this.errorMessage)
+      } else if (this.snapshot.error.length > 0) {
+        Text(this.snapshot.error)
           .fontSize(11)
           .fontColor($r('sys.color.warning'))
           .maxLines(4)

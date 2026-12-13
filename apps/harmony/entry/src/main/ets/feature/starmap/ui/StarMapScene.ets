@@ -475,7 +475,6 @@ export struct StarMapScene {
    * 普通共享本体（自动归属）不算素材。由 StarMapScreen 统一刷新。
    */
   @Prop registeredNodeAssetIds: string[] = []
-  @Prop registeredStarMapAssetIds: string[] = []
   /** 菜单登记素材；由页面统一写 Core 并刷新库快照，Scene 不自己维护库状态。 */
   onRegisterAsset: (kind: string, assetId: string, scopeJson: string) => void =
     (_kind: string, _assetId: string, _scopeJson: string) => {}
