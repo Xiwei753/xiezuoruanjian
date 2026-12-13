@@ -80,7 +80,9 @@ export interface IWriterCoreBridge {
   planStarMapCrossLayerConnection(from: StarMapTargetPath, to: StarMapTargetPath): ResultEnvelope<StarMapCrossLayerConnectionPlan>
 
   // StarMap 素材库（#1037）：库目录保存归属，画布保存引用实例。
+  // listStarMapLibrary 只返回显式登记的可复用素材；自动归属由 Core 过滤。
   listStarMapLibrary(scopeJson: string): Promise<ResultEnvelope<StarMapLibraryView>>
+  showStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<StarMapLibraryEntry>>
   createStarMapLibraryFolder(scopeJson: string, parentFolderId: string, name: string): Promise<ResultEnvelope<StarMapLibraryFolder>>
   moveStarMapLibraryEntry(entryId: string, scopeJson: string, parentFolderId: string): Promise<ResultEnvelope<StarMapLibraryEntry>>
   addStarMapNodeReference(starmapId: string, assetId: string, position: StarMapPoint): Promise<ResultEnvelope<StarMapNode>>
@@ -88,6 +90,8 @@ export interface IWriterCoreBridge {
   copyStarMapLibraryAsset(targetJson: string, scopeJson: string, title: string): Promise<ResultEnvelope<string>>
   listStarMapAssetReferences(targetJson: string): Promise<ResultEnvelope<StarMapAssetReference[]>>
   deleteStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<boolean>>
+  releaseStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<boolean>>
+  detachStarMapNodeInstance(starmapId: string, instanceId: string): Promise<ResultEnvelope<StarMapNode>>
   removeStarMapInstance(starmapId: string, instanceId: string, isEmbed: boolean): Promise<ResultEnvelope<boolean>>
 
   // Settings

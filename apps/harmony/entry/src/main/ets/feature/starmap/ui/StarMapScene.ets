@@ -470,6 +470,18 @@ export struct StarMapScene {
   bridge: IWriterCoreBridge | null = null
   /** 星图所属项目；独立星图为空。用于统计归属，不参与渲染。 */
   @Prop projectId: string = ''
+  /**
+   * 当前可见库域里显式登记过的素材 ID。画布菜单只据此显示“取消同步”，
+   * 普通共享本体（自动归属）不算素材。由 StarMapScreen 统一刷新。
+   */
+  @Prop registeredNodeAssetIds: string[] = []
+  @Prop registeredStarMapAssetIds: string[] = []
+  /** 菜单登记素材；由页面统一写 Core 并刷新库快照，Scene 不自己维护库状态。 */
+  onRegisterAsset: (kind: string, assetId: string, scopeJson: string) => void =
+    (_kind: string, _assetId: string, _scopeJson: string) => {}
+  /** 单个节点实例取消同步；由页面调用 Core 后重载画布。 */
+  onDetachNode: (starmapId: string, instanceId: string) => void =
+    (_starmapId: string, _instanceId: string) => {}
   /** Issue #1036：星图前台计时（第一次真实人工操作才开始）。 */
   private starMapWritingSession: StarMapWritingSessionTracker = new StarMapWritingSessionTracker()
   private starMapWritingHeartbeat: number = -1
@@ -3052,6 +3064,67 @@ private refitAfterContentAdded(): void {
     this.showCreateMenu = false
   }
 
+  /** 菜单里的普通节点对应的共享素材 ID；Embed 或图未加载时为空。 */
+  private nodeMenuAssetId(): string {
+    if (this.graph === null || this.nodeMenuNodeId.length === 0 || this.isEmbed(this.nodeMenuNodeId)) {
+      return ''
+    }
+    for (const node of this.graph.nodes) {
+      if (node.id === this.nodeMenuNodeId) {
+        return node.assetId.length > 0 ? node.assetId : ''
+      }
+    }
+    return ''
+  }
+
+  private nodeMenuIsRegistered(): boolean {
+    const assetId: string = this.nodeMenuAssetId()
+    return assetId.length > 0 && this.registeredNodeAssetIds.includes(assetId)
+  }
+
+  /** 菜单里的 Embed 对应的目标星图素材 ID。 */
+  private embedMenuTargetStarmapId(): string {
+    if (this.graph === null || this.nodeMenuNodeId.length === 0) {
+      return ''
+    }
+    for (const embed of this.graph.embeds) {
+      if (embed.instanceId === this.nodeMenuNodeId) {
+        return embed.targetStarmapId.length > 0 ? embed.targetStarmapId : ''
+      }
+    }
+    return ''
+  }
+
+  private projectLibraryScopeJson(): string {
+    return this.projectId.length > 0
+      ? JSON.stringify({ kind: 'project', projectId: this.projectId })
+      : ''
+  }
+
+  private requestRegisterNode(assetId: string, scopeJson: string): void {
+    if (assetId.length > 0 && scopeJson.length > 0) {
+      this.onRegisterAsset('node', assetId, scopeJson)
+    }
+  }
+
+  private requestRegisterEmbed(assetId: string, scopeJson: string): void {
+    if (assetId.length > 0 && scopeJson.length > 0) {
+      this.onRegisterAsset('starMap', assetId, scopeJson)
+    }
+  }
+
+  private requestRegisterCurrentStarMap(starmapId: string, scopeJson: string): void {
+    if (starmapId.length > 0 && scopeJson.length > 0) {
+      this.onRegisterAsset('starMap', starmapId, scopeJson)
+    }
+  }
+
+  private requestDetachNode(instanceId: string): void {
+    if (this.starmapId.length > 0 && instanceId.length > 0) {
+      this.onDetachNode(this.starmapId, instanceId)
+    }
+  }
+
   // ─── @Builder：节点菜单（bindMenu 内容） ───
 
   /**
@@ -3073,6 +3146,23 @@ private refitAfterContentAdded(): void {
             this.gestureMode = 'moveEmbed'
             this.showNodeMenu = false
           })
+        if (this.projectId.length > 0 && this.embedMenuTargetStarmapId().length > 0) {
+          MenuItem({ content: '注册为当前作品素材' })
+            .onClick(() => {
+              const assetId: string = this.embedMenuTargetStarmapId()
+              const scopeJson: string = this.projectLibraryScopeJson()
+              this.showNodeMenu = false
+              this.requestRegisterEmbed(assetId, scopeJson)
+            })
+        }
+        if (this.embedMenuTargetStarmapId().length > 0) {
+          MenuItem({ content: '注册为全局素材' })
+            .onClick(() => {
+              const assetId: string = this.embedMenuTargetStarmapId()
+              this.showNodeMenu = false
+              this.requestRegisterEmbed(assetId, '{"kind":"global"}')
+            })
+        }
       } else {
         // #984：普通节点菜单增加"编辑节点"，双击节点也走同一个窗口层级编辑器。
         MenuItem({ content: $r('app.string.edit_node') })
@@ -3086,6 +3176,32 @@ private refitAfterContentAdded(): void {
             this.gestureMode = 'moveNode'
             this.showNodeMenu = false
           })
+        if (this.projectId.length > 0 && this.nodeMenuAssetId().length > 0) {
+          MenuItem({ content: '注册为当前作品素材' })
+            .onClick(() => {
+              const assetId: string = this.nodeMenuAssetId()
+              const scopeJson: string = this.projectLibraryScopeJson()
+              this.showNodeMenu = false
+              this.requestRegisterNode(assetId, scopeJson)
+            })
+        }
+        if (this.nodeMenuAssetId().length > 0) {
+          MenuItem({ content: '注册为全局素材' })
+            .onClick(() => {
+              const assetId: string = this.nodeMenuAssetId()
+              this.showNodeMenu = false
+              this.requestRegisterNode(assetId, '{"kind":"global"}')
+            })
+        }
+        // 只有显式登记过的节点素材才有“取消同步”；普通共享本体不提供。
+        if (this.nodeMenuIsRegistered()) {
+          MenuItem({ content: '取消同步' })
+            .onClick(() => {
+              const instanceId: string = this.nodeMenuNodeId
+              this.showNodeMenu = false
+              this.requestDetachNode(instanceId)
+            })
+        }
       }
     }
   }
@@ -3093,7 +3209,7 @@ private refitAfterContentAdded(): void {
   // ─── @Builder：新建菜单（bindMenu 内容） ───
 
   /**
-   * 空白处新建菜单内容：只有"新建节点"和"新建子星图"两项。
+   * 空白处菜单：新建节点/子星图，或把当前星图登记成当前作品/全局素材。
    * 点击后先关菜单，再打开窗口层级的对话框（不会被 Embed 的 clip 裁掉）。
    */
   @Builder
@@ -3110,6 +3226,24 @@ private refitAfterContentAdded(): void {
           this.showCreateMenu = false
           this.openCreateEmbedDialog()
         })
+
+      if (this.projectId.length > 0 && this.starmapId.length > 0) {
+        MenuItem({ content: '注册为当前作品素材' })
+          .onClick(() => {
+            const starmapId: string = this.starmapId
+            const scopeJson: string = this.projectLibraryScopeJson()
+            this.showCreateMenu = false
+            this.requestRegisterCurrentStarMap(starmapId, scopeJson)
+          })
+      }
+      if (this.starmapId.length > 0) {
+        MenuItem({ content: '注册为全局素材' })
+          .onClick(() => {
+            const starmapId: string = this.starmapId
+            this.showCreateMenu = false
+            this.requestRegisterCurrentStarMap(starmapId, '{"kind":"global"}')
+          })
+      }
     }
   }
 

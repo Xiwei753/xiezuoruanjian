@@ -514,6 +514,23 @@ static napi_value Napi_nativeDeleteVolume(napi_env env, napi_callback_info info)
     return ReturnJsonString(env, writer_core_delete_volume(arg0.get(), arg1.get()));
 }
 
+// nativeDetachStarMapNodeInstance ← writer_core_detach_starmap_node_instance_json（同步）
+static napi_value Napi_nativeDetachStarMapNodeInstance(napi_env env, napi_callback_info info) {
+    napi_value argv[2] = {nullptr};
+    size_t argc = 2;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+    if (!napi_arg_get_string(env, argv[0], arg0.out())
+        || !napi_arg_get_string(env, argv[1], arg1.out())) {
+        return napi_arg_invalid_result(env);
+    }
+
+    return ReturnJsonString(env, writer_core_detach_starmap_node_instance_json(arg0.get(), arg1.get()));
+}
+
 // nativeEditorSessionBeginComposition ← writer_core_editor_session_begin_composition（同步）
 static napi_value Napi_nativeEditorSessionBeginComposition(napi_env env, napi_callback_info info) {
     napi_value argv[4] = {nullptr};
@@ -1681,6 +1698,21 @@ static napi_value Napi_nativeListStarMapLibrary(napi_env env, napi_callback_info
     return ReturnJsonString(env, writer_core_list_starmap_library_json(arg0.get()));
 }
 
+// nativeListStarMapLibraryForReuse ← writer_core_list_starmap_library_for_reuse_json（同步）
+static napi_value Napi_nativeListStarMapLibraryForReuse(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    NapiStringArg arg0;
+    if (!napi_arg_get_string(env, argv[0], arg0.out())) {
+        return napi_arg_invalid_result(env);
+    }
+
+    return ReturnJsonString(env, writer_core_list_starmap_library_for_reuse_json(arg0.get()));
+}
+
 // nativeListStarMaps ← writer_core_list_starmaps（同步）
 static napi_value Napi_nativeListStarMaps(napi_env env, napi_callback_info info) {
     (void)info;
@@ -2084,6 +2116,21 @@ static napi_value Napi_nativeRegisterProofDeviceSystemName(napi_env env, napi_ca
         return nullptr;
     }
     return result;
+}
+
+// nativeReleaseStarMapLibraryAsset ← writer_core_release_starmap_library_asset_json（同步）
+static napi_value Napi_nativeReleaseStarMapLibraryAsset(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    NapiStringArg arg0;
+    if (!napi_arg_get_string(env, argv[0], arg0.out())) {
+        return napi_arg_invalid_result(env);
+    }
+
+    return ReturnJsonString(env, writer_core_release_starmap_library_asset_json(arg0.get()));
 }
 
 // nativeRemoveStarMapInstance ← writer_core_remove_starmap_instance（同步）
@@ -2597,6 +2644,21 @@ static napi_value Napi_nativeSaveSyncableSettings(napi_env env, napi_callback_in
         return napi_arg_invalid_result(env);
     }
     return NapiCoreAsyncSubmitJson(env, "nativeSaveSyncableSettings", pack, NapiCall_nativeSaveSyncableSettings, NapiCoreDeletePack<NapiPack_nativeSaveSyncableSettings>);
+}
+
+// nativeShowStarMapLibraryAsset ← writer_core_show_starmap_library_asset_json（同步）
+static napi_value Napi_nativeShowStarMapLibraryAsset(napi_env env, napi_callback_info info) {
+    napi_value argv[1] = {nullptr};
+    size_t argc = 1;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    NapiStringArg arg0;
+    if (!napi_arg_get_string(env, argv[0], arg0.out())) {
+        return napi_arg_invalid_result(env);
+    }
+
+    return ReturnJsonString(env, writer_core_show_starmap_library_asset_json(arg0.get()));
 }
 
 // nativeSyncDiagnostics ← writer_core_full_sync_diagnostics（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）

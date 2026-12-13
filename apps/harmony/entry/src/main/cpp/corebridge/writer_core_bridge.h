@@ -641,6 +641,10 @@ char* writer_core_delete_starmap(const char* starmap_id);
 char* writer_core_delete_starmap_library_asset_json(const char* target_json);
 // Safety:
 //
+// The caller must ensure all pointers point to valid, null-terminated C strings.
+char* writer_core_detach_starmap_node_instance_json(const char* starmap_id, const char* instance_id);
+// Safety:
+//
 // The caller must ensure `json` points to a valid, null-terminated C string.
 // Passing a null pointer or an invalid pointer is undefined behavior.
 char* writer_core_enter_starmap_embed(const char* json);
@@ -696,6 +700,10 @@ char* writer_core_list_starmap_connections(const char* json);
 // Safety:
 //
 // The caller must ensure `scope_json` points to a valid, null-terminated C string.
+char* writer_core_list_starmap_library_for_reuse_json(const char* scope_json);
+// Safety:
+//
+// The caller must ensure `scope_json` points to a valid, null-terminated C string.
 char* writer_core_list_starmap_library_json(const char* scope_json);
 // Safety:
 //
@@ -725,6 +733,10 @@ char* writer_core_move_starmap_node(const char* starmap_id, const char* node_id,
 char* writer_core_plan_cross_layer_connection(const char* json);
 // Safety:
 //
+// The caller must ensure `target_json` points to a valid, null-terminated C string.
+char* writer_core_release_starmap_library_asset_json(const char* target_json);
+// Safety:
+//
 // The caller must ensure all pointers point to valid, null-terminated C strings.
 char* writer_core_remove_starmap_instance(const char* starmap_id, const char* instance_id, bool is_embed);
 // Safety:
@@ -749,6 +761,10 @@ char* writer_core_resolve_starmap_path(const char* root_starmap_id, const char* 
 //
 // `json` must point to a valid, null-terminated UTF-8 string.
 char* writer_core_route_starmap_edges(const char* json);
+// Safety:
+//
+// The caller must ensure `target_json` points to a valid, null-terminated C string.
+char* writer_core_show_starmap_library_asset_json(const char* target_json);
 // Safety:
 //
 // The caller must ensure `starmap_id`, `instance_id`, and `patch_json` all point to

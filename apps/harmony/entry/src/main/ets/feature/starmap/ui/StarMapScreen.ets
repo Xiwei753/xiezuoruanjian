@@ -8,7 +8,7 @@ import { Routes, StarMapRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode, WideLayoutState, WIDE_LEFT_PANE_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
-import { StarMapGraph, StarMapNode, StarMapEdge, StarMapNodeUpdatePatch, StarMapEmbed, StarMapEdgeRoutingAnchor, StarMapEdgeRoutingEdge, StarMapPathSegment, StarMapPoint, StarMapTargetPath, StarMapAssetRef, StarMapAssetReference } from '../../../corebridge/dto/StarMapDtos'
+import { StarMapGraph, StarMapNode, StarMapEdge, StarMapNodeUpdatePatch, StarMapEmbed, StarMapEdgeRoutingAnchor, StarMapEdgeRoutingEdge, StarMapPathSegment, StarMapPoint, StarMapTargetPath, StarMapAssetRef, StarMapAssetReference, StarMapAssetScope, StarMapLibraryView } from '../../../corebridge/dto/StarMapDtos'
 import { HarmonyThemeAdapter, ThemeConfig, ThemeObserver, ThemeObserverImpl } from '../../../ui/theme/HarmonyThemeAdapter'
 import { getBridge } from '../../../app/AppContext'
 import { AdaptiveContext, AdaptiveState, AdaptiveObserver, SimpleAdaptiveObserver, getAdaptiveState } from '../../../ui/adaptive/AdaptiveContext'
@@ -148,6 +148,11 @@ export struct StarMapScreen {
   @State private starMapProofVisible: boolean = false
   /** 窄屏素材库抽屉；宽屏直接常驻左栏。 */
   @State private libraryDrawerOpen: boolean = false
+  /** 素材库显式登记快照；只用于菜单显示“取消同步”，普通归属不进入。 */
+  @State private registeredNodeAssetIds: string[] = []
+  @State private registeredStarMapAssetIds: string[] = []
+  /** 两个素材面板共用的刷新纪元；登记、释放、取消同步后一起重载。 */
+  @State private libraryRefreshVersion: number = 0
 
   // 全局视角相机（#818/#1009）：当前活动画布只有这一台相机。
   // 工具栏 +/- 和画布双指捏合改的都是它；节点和入口都只是这张画布里的内容。
@@ -440,6 +445,7 @@ export struct StarMapScreen {
           this.annotationProjectId = metaResult.data.projectId ?? ''
         }
         this.updateContinuationSnapshot()
+        void this.refreshRegisteredAssets()
         void this.refreshBacklinks()
         // Issue #982：子 Scene 完成布局后会回调 onSceneGeometryReady；这里先排一次，
         // 视口尺寸或图数据哪个先到位都能触发同一条幂等定位。
@@ -1433,6 +1439,111 @@ export struct StarMapScreen {
       : ''
   }
 
+  private sameLibraryScope(scopeJson: string, scope: StarMapAssetScope): boolean {
+    try {
+      const left = JSON.parse(scopeJson) as StarMapAssetScope
+      if (left.kind !== scope.kind) {
+        return false
+      }
+      if (left.kind === 'project') {
+        return (left.projectId ?? '') === (scope.projectId ?? '')
+      }
+      return true
+    } catch (_e) {
+      return false
+    }
+  }
+
+  private collectRegisteredScope(view: StarMapLibraryView | undefined, nodes: Set<string>,
+    maps: Set<string>): void {
+    if (view === undefined) {
+      return
+    }
+    for (const item of view.entries) {
+      const target: StarMapAssetRef = item.entry.target
+      if (target.assetId.length === 0) {
+        continue
+      }
+      if (target.kind === 'node') {
+        nodes.add(target.assetId)
+      } else if (target.kind === 'starMap') {
+        maps.add(target.assetId)
+      }
+    }
+  }
+
+  /**
+   * 刷新“哪些对象是显式素材”的快照。独立图只读全局库；作品图再合并当前作品库。
+   * Core 的 for_reuse 快照已经过滤自动归属，端侧不再按 automaticallyAdded 二次判断。
+   */
+  private async refreshRegisteredAssets(): Promise<void> {
+    this.registeredNodeAssetIds = []
+    this.registeredStarMapAssetIds = []
+    const nodes: Set<string> = new Set<string>()
+    const maps: Set<string> = new Set<string>()
+    const global = await this.bridge.listStarMapLibrary('{"kind":"global"}')
+    if (global.success) {
+      this.collectRegisteredScope(global.data, nodes, maps)
+    }
+    const projectScope: string = this.libraryScopeJson(this.annotationProjectId)
+    if (projectScope.length > 0) {
+      const project = await this.bridge.listStarMapLibrary(projectScope)
+      if (project.success) {
+        this.collectRegisteredScope(project.data, nodes, maps)
+      }
+    }
+    this.registeredNodeAssetIds = Array.from(nodes)
+    this.registeredStarMapAssetIds = Array.from(maps)
+  }
+
+  private refreshLibraryPanels(): void {
+    this.libraryRefreshVersion++
+  }
+
+  /**
+   * 显式登记素材：先让 Core 把自动归属转成正式库条目，再按目标作用域移动。
+   * 同作用域不移动，避免把已有文件夹里的素材挪回根目录。
+   */
+  private async registerLibraryAsset(kind: string, assetId: string, scopeJson: string): Promise<void> {
+    if (assetId.length === 0 || scopeJson.length === 0) {
+      return
+    }
+    const targetJson: string = JSON.stringify({ kind: kind, assetId: assetId })
+    const shown = await this.bridge.showStarMapLibraryAsset(targetJson)
+    if (!shown.success || shown.data === undefined) {
+      this.showSearchFocusToast(shown.userMessage ?? '注册素材失败')
+      return
+    }
+    if (!this.sameLibraryScope(scopeJson, shown.data.scope)) {
+      const moved = await this.bridge.moveStarMapLibraryEntry(shown.data.entryId, scopeJson, '')
+      if (!moved.success) {
+        this.showSearchFocusToast(moved.userMessage ?? '无法把素材归入目标素材库')
+        return
+      }
+    }
+    await this.refreshRegisteredAssets()
+    this.refreshLibraryPanels()
+  }
+
+  /** 单个实例取消同步；只改绑当前实例，素材和其它引用保持不动。 */
+  private async detachNodeInstance(starmapId: string, instanceId: string): Promise<void> {
+    const result = await this.bridge.detachStarMapNodeInstance(starmapId, instanceId)
+    if (!result.success) {
+      this.showSearchFocusToast(result.userMessage ?? '取消同步失败')
+      return
+    }
+    await this.loadStarMap()
+    await this.refreshRegisteredAssets()
+    this.refreshLibraryPanels()
+  }
+
+  /** 素材库释放后：画布节点可能已改绑，重新读取当前图并刷新登记快照。 */
+  private async afterLibraryReleased(): Promise<void> {
+    await this.loadStarMap()
+    await this.refreshRegisteredAssets()
+    this.refreshLibraryPanels()
+  }
+
   /** 从库中插入引用：只新增当前画布实例，共享本体仍由 Core 管理。 */
   private async insertLibraryAsset(target: StarMapAssetRef, title: string): Promise<void> {
     if (this.starmapId.length === 0) {
@@ -1517,6 +1628,10 @@ export struct StarMapScreen {
         scopeLabel: '全局素材库',
         otherScopeJson: this.libraryScopeJson(this.annotationProjectId),
         canInsert: this.starmapId.length > 0,
+        refreshVersion: this.libraryRefreshVersion,
+        onReleased: (): void => {
+          void this.afterLibraryReleased()
+        },
         onInsert: (target: StarMapAssetRef, title: string): void => {
           this.insertLibraryAsset(target, title)
         },
@@ -1536,6 +1651,10 @@ export struct StarMapScreen {
         scopeLabel: '当前作品素材库',
         otherScopeJson: '{"kind":"global"}',
         canInsert: this.starmapId.length > 0,
+        refreshVersion: this.libraryRefreshVersion,
+        onReleased: (): void => {
+          void this.afterLibraryReleased()
+        },
         onInsert: (target: StarMapAssetRef, title: string): void => {
           this.insertLibraryAsset(target, title)
         },
@@ -1617,6 +1736,14 @@ export struct StarMapScreen {
             scenePath: this.activePath,
             starmapId: this.starmapId,
             projectId: this.annotationProjectId,
+            registeredNodeAssetIds: this.registeredNodeAssetIds,
+            registeredStarMapAssetIds: this.registeredStarMapAssetIds,
+            onRegisterAsset: (kind: string, assetId: string, scopeJson: string): void => {
+              void this.registerLibraryAsset(kind, assetId, scopeJson)
+            },
+            onDetachNode: (starmapId: string, instanceId: string): void => {
+              void this.detachNodeInstance(starmapId, instanceId)
+            },
             graph: $graph,
             embedTargetTitles: this.embedTargetTitles,
             // 全局相机：根 Scene 是相机本体（#818）

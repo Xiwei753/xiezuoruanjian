@@ -400,12 +400,21 @@ export class NativeStarMapBridge {
   }
 
   // ─── 素材库（#1037）───
-  // 库目录只保存归属与分类；加入画布产生引用实例，正文写回共享本体。
+  // 库目录只保存显式登记归属与分类；Core 自动归属不是可复用素材，读取时直接
+  // 走 for_reuse 快照，画布和素材库都不再自行过滤 automaticallyAdded。
   async listStarMapLibrary(scopeJson: string): Promise<ResultEnvelope<StarMapLibraryView>> {
     try {
-      const jsonStr: string = this.core.getNativeModule().nativeListStarMapLibrary(scopeJson)
+      const jsonStr: string = this.core.getNativeModule().nativeListStarMapLibraryForReuse(scopeJson)
       return this.core.decodeEnvelope<StarMapLibraryView>(jsonStr, decodeStarMapLibraryView)
     } catch (e) { return nativeError<StarMapLibraryView>(e) }
+  }
+
+  /** 把画布上已存在的对象登记成素材；已登记时返回原条目，不复制本体。 */
+  async showStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<StarMapLibraryEntry>> {
+    try {
+      const jsonStr: string = this.core.getNativeModule().nativeShowStarMapLibraryAsset(targetJson)
+      return this.core.decodeEnvelope<StarMapLibraryEntry>(jsonStr, decodeStarMapLibraryEntry)
+    } catch (e) { return nativeError<StarMapLibraryEntry>(e) }
   }
 
   async createStarMapLibraryFolder(scopeJson: string, parentFolderId: string, name: string): Promise<ResultEnvelope<StarMapLibraryFolder>> {
@@ -456,6 +465,23 @@ export class NativeStarMapBridge {
       const jsonStr: string = this.core.getNativeModule().nativeDeleteStarMapLibraryAsset(targetJson)
       return this.core.parseEnvelope<boolean>(jsonStr)
     } catch (e) { return nativeError<boolean>(e) }
+  }
+
+  /** 释放素材：节点引用各自独立，星图只退出素材库；均由 Core 决定。 */
+  async releaseStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<boolean>> {
+    try {
+      const jsonStr: string = this.core.getNativeModule().nativeReleaseStarMapLibraryAsset(targetJson)
+      return this.core.parseEnvelope<boolean>(jsonStr)
+    } catch (e) { return nativeError<boolean>(e) }
+  }
+
+  /** 单个节点实例取消同步，改绑到独立本体。 */
+  async detachStarMapNodeInstance(starmapId: string, instanceId: string): Promise<ResultEnvelope<StarMapNode>> {
+    try {
+      const jsonStr: string = this.core.getNativeModule().nativeDetachStarMapNodeInstance(
+        starmapId, instanceId)
+      return this.core.decodeEnvelope<StarMapNode>(jsonStr, decodeStarMapNode)
+    } catch (e) { return nativeError<StarMapNode>(e) }
   }
 
   async removeStarMapInstance(starmapId: string, instanceId: string, isEmbed: boolean): Promise<ResultEnvelope<boolean>> {

@@ -50,6 +50,7 @@ export interface NativeCoreExports {
   nativeDeleteStarMap(starmapId: string | null): string
   nativeDeleteStarMapLibraryAsset(targetJson: string | null): string
   nativeDeleteVolume(projectId: string | null, volumeId: string | null): string
+  nativeDetachStarMapNodeInstance(starmapId: string | null, instanceId: string | null): string
   nativeEditorSessionBeginComposition(sessionId: number, replaceStart: number, replaceEndExclusive: number, expectedRevision: number): string
   nativeEditorSessionCancelComposition(sessionId: number, compositionSessionId: number, compositionGeneration: number, expectedRevision: number): string
   nativeEditorSessionClose(sessionId: number): string
@@ -114,6 +115,7 @@ export interface NativeCoreExports {
   nativeListRootStarMaps(): Promise<string>
   nativeListStarMapAssetReferences(targetJson: string | null): string
   nativeListStarMapLibrary(scopeJson: string | null): string
+  nativeListStarMapLibraryForReuse(scopeJson: string | null): string
   nativeListStarMaps(): string
   nativeListStarMapsForProject(projectId: string | null): string
   nativeListVolumes(projectId: string | null): string
@@ -134,6 +136,7 @@ export interface NativeCoreExports {
   nativeRecordEditorChangeStats(eventJson: string | null): Promise<boolean>
   nativeRecordWritingActivitySegment(segmentJson: string | null): Promise<boolean>
   nativeRegisterProofDeviceSystemName(name: string | null): boolean
+  nativeReleaseStarMapLibraryAsset(targetJson: string | null): string
   nativeRemoveStarMapInstance(starmapId: string | null, instanceId: string | null, isEmbed: boolean): string
   nativeRenameChapter(projectId: string | null, volumeId: string | null, chapterId: string | null, newName: string | null): string
   nativeRenameProject(projectId: string | null, newName: string | null): string
@@ -157,6 +160,7 @@ export interface NativeCoreExports {
   nativeSaveProjectDailyWritingGoal(projectId: string | null, goal: number): Promise<string>
   nativeSaveSyncConfig(configJson: string | null): Promise<string>
   nativeSaveSyncableSettings(settingsJson: string | null): Promise<string>
+  nativeShowStarMapLibraryAsset(targetJson: string | null): string
   nativeSyncDiagnostics(): Promise<string>
   nativeSyncDryRun(): Promise<string>
   nativeSyncHasPendingMutations(): Promise<string>

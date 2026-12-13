@@ -127,6 +127,16 @@ impl super::WriterAppService {
         self.api.list_starmap_library_json(&scope_json)
     }
 
+    /// 面向复用侧（画布素材区、素材库）的库快照：过滤 Core 自动生成的归属，
+    /// 只返回用户显式登记过的素材。平台端不得自行按 `automaticallyAdded`
+    /// 再实现一套过滤规则。
+    pub fn list_starmap_library_for_reuse_json(
+        &self,
+        scope_json: String,
+    ) -> Result<String, WriterError> {
+        self.api.list_starmap_library_for_reuse_json(&scope_json)
+    }
+
     pub fn create_starmap_library_folder_json(
         &self,
         scope_json: String,
@@ -145,6 +155,14 @@ impl super::WriterAppService {
     ) -> Result<String, WriterError> {
         self.api
             .move_starmap_library_entry_json(&entry_id, &scope_json, parent_folder_id)
+    }
+
+    /// 把画布上已存在的对象显式登记为可复用素材；已经登记过的条目原样返回。
+    pub fn show_starmap_library_asset_json(
+        &self,
+        target_json: String,
+    ) -> Result<String, WriterError> {
+        self.api.show_starmap_library_asset_json(&target_json)
     }
 
     pub fn add_starmap_node_reference(
@@ -191,6 +209,25 @@ impl super::WriterAppService {
         target_json: String,
     ) -> Result<bool, WriterError> {
         self.api.delete_starmap_library_asset_json(&target_json)
+    }
+
+    /// 释放素材：节点素材让每个已有画布引用改绑独立本体后再删除原素材；
+    /// 星图素材只删除库归属，保留星图本体。平台端不得先查引用再自己决定删除。
+    pub fn release_starmap_library_asset_json(
+        &self,
+        target_json: String,
+    ) -> Result<bool, WriterError> {
+        self.api.release_starmap_library_asset_json(&target_json)
+    }
+
+    /// 让单个画布节点实例脱离共享素材，改绑到独立本体；其它引用不变。
+    pub fn detach_starmap_node_instance_json(
+        &self,
+        starmap_id: String,
+        instance_id: String,
+    ) -> Result<String, WriterError> {
+        self.api
+            .detach_starmap_node_instance_json(&starmap_id, &instance_id)
     }
 
     pub fn remove_starmap_instance(

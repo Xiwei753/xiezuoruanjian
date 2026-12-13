@@ -372,6 +372,10 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.starMapBridge.listStarMapLibrary(scopeJson)
   }
 
+  async showStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<StarMapLibraryEntry>> {
+    return this.starMapBridge.showStarMapLibraryAsset(targetJson)
+  }
+
   async createStarMapLibraryFolder(scopeJson: string, parentFolderId: string, name: string): Promise<ResultEnvelope<StarMapLibraryFolder>> {
     return this.starMapBridge.createStarMapLibraryFolder(scopeJson, parentFolderId, name)
   }
@@ -398,6 +402,14 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
 
   async deleteStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<boolean>> {
     return this.starMapBridge.deleteStarMapLibraryAsset(targetJson)
+  }
+
+  async releaseStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<boolean>> {
+    return this.starMapBridge.releaseStarMapLibraryAsset(targetJson)
+  }
+
+  async detachStarMapNodeInstance(starmapId: string, instanceId: string): Promise<ResultEnvelope<StarMapNode>> {
+    return this.starMapBridge.detachStarMapNodeInstance(starmapId, instanceId)
   }
 
   async removeStarMapInstance(starmapId: string, instanceId: string, isEmbed: boolean): Promise<ResultEnvelope<boolean>> {

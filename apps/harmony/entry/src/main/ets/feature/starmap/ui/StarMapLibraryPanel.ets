@@ -2,7 +2,8 @@
 //
 // 只展示一个作用域的库目录：全局库或当前作品库。条目是「库归属」，
 // 单击打开原素材（星图进入原画布，节点定位引用），拖入/菜单插入才创建
-// 当前画布引用；删除库条目不会删除共享本体。
+// 当前画布引用；删除素材是释放语义：节点先让每个引用改绑独立本体再删
+// 原素材，星图只退出素材库，星图本身和画布入口保留。
 
 import { StarMapAssetReference, StarMapAssetRef, StarMapLibraryEntryView, StarMapLibraryFolder, StarMapLibraryView } from '../../../corebridge/dto/StarMapDtos'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
@@ -16,6 +17,9 @@ export struct StarMapLibraryPanel {
   @Param scopeLabel: string = '全局素材库'
   @Param otherScopeJson: string = ''
   @Param canInsert: boolean = true
+  /** 页面级刷新纪元：登记/释放后两个素材面板一起重读 Core 快照。 */
+  @Param refreshVersion: number = 0
+  @Param onReleased: () => void = (): void => {}
   @Param onInsert: (target: StarMapAssetRef, title: string) => void =
     (_target: StarMapAssetRef, _title: string): void => {}
   @Param onOpen: (target: StarMapAssetRef, title: string) => void =
@@ -41,6 +45,11 @@ export struct StarMapLibraryPanel {
 
   @Monitor('scopeJson')
   private onScopeChanged(): void {
+    this.reload()
+  }
+
+  @Monitor('refreshVersion')
+  private onRefreshVersionChanged(): void {
     this.reload()
   }
 
@@ -161,19 +170,37 @@ export struct StarMapLibraryPanel {
     await this.reload()
   }
 
-  private async deleteEntry(item: StarMapLibraryEntryView): Promise<void> {
-    const refs = await this.bridge.listStarMapAssetReferences(JSON.stringify(item.entry.target))
-    if (refs.success && refs.data !== undefined && refs.data.length > 0) {
-      await this.showReferences(item.entry.target, item.title)
-      return
-    }
-    const result = await this.bridge.deleteStarMapLibraryAsset(JSON.stringify(item.entry.target))
+  private deleteEntry(item: StarMapLibraryEntryView): void {
+    const isStarMap: boolean = item.entry.target.kind === 'starMap'
+    AlertDialog.show({
+      title: isStarMap ? '退出素材库' : '删除素材',
+      message: isStarMap
+        ? '星图本身和画布里的入口都会保留，只是不再作为素材显示。'
+        : '画布中已引用的节点会各自独立，不再跟随这个素材同步；其它素材不受影响。',
+      primaryButton: { value: '取消', action: (): void => {} },
+      secondaryButton: {
+        value: isStarMap ? '退出' : '删除',
+        action: (): void => {
+          void this.releaseEntry(item)
+        }
+      }
+    })
+  }
+
+  /**
+   * 删除素材走释放语义：节点素材由 Core 先把每个引用改绑到独立本体，
+   * 再删除原本体；星图素材只删除库归属，不删除星图。
+   */
+  private async releaseEntry(item: StarMapLibraryEntryView): Promise<void> {
+    const result = await this.bridge.releaseStarMapLibraryAsset(JSON.stringify(item.entry.target))
     if (!result.success) {
-      this.errorMessage = result.userMessage ?? '删除素材本体失败'
+      this.errorMessage = result.userMessage ?? '删除素材失败'
       return
     }
     await this.reload()
+    this.onReleased()
   }
+
 
   @Builder
   EntryRow(item: StarMapLibraryEntryView) {
@@ -274,7 +301,7 @@ export struct StarMapLibraryPanel {
             this.showReferences(this.menuEntry.entry.target, this.menuEntry.title)
           }
         })
-      MenuItem({ content: '删除素材本体' })
+      MenuItem({ content: '删除素材' })
         .onClick(() => {
           if (this.menuEntry !== null) {
             this.deleteEntry(this.menuEntry)

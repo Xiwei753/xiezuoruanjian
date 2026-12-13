@@ -984,6 +984,34 @@ pub unsafe extern "C" fn writer_core_list_starmap_library_json(
 #[no_mangle]
 /// # Safety
 ///
+/// The caller must ensure `scope_json` points to a valid, null-terminated C string.
+pub unsafe extern "C" fn writer_core_list_starmap_library_for_reuse_json(
+    scope_json: *const c_char,
+) -> *mut c_char {
+    let scope = match c_str_to_rust(scope_json) {
+        Ok(s) => s,
+        Err(e) => {
+            return err_json(
+                "INVALID_ARGUMENT",
+                &format!("Invalid scope_json: error {}", e),
+            )
+        }
+    };
+    match with_app_service(|svc| {
+        svc.list_starmap_library_for_reuse_json(scope)
+            .map_err(|e| format!("{}", e))
+    }) {
+        Ok(json) => match serde_json::from_str::<serde_json::Value>(&json) {
+            Ok(value) => ok_json(value),
+            Err(error) => err_json("SERDE_ERROR", &error.to_string()),
+        },
+        Err(e) => err_json("STARMAP_LIBRARY_ERROR", &e),
+    }
+}
+
+#[no_mangle]
+/// # Safety
+///
 /// The caller must ensure all pointers point to valid, null-terminated C strings.
 pub unsafe extern "C" fn writer_core_create_starmap_library_folder_json(
     scope_json: *const c_char,
@@ -1072,6 +1100,34 @@ pub unsafe extern "C" fn writer_core_move_starmap_library_entry_json(
     };
     match with_app_service(|svc| {
         svc.move_starmap_library_entry_json(entry_id, scope, parent)
+            .map_err(|e| format!("{}", e))
+    }) {
+        Ok(json) => match serde_json::from_str::<serde_json::Value>(&json) {
+            Ok(value) => ok_json(value),
+            Err(error) => err_json("SERDE_ERROR", &error.to_string()),
+        },
+        Err(e) => err_json("STARMAP_LIBRARY_ERROR", &e),
+    }
+}
+
+#[no_mangle]
+/// # Safety
+///
+/// The caller must ensure `target_json` points to a valid, null-terminated C string.
+pub unsafe extern "C" fn writer_core_show_starmap_library_asset_json(
+    target_json: *const c_char,
+) -> *mut c_char {
+    let target = match c_str_to_rust(target_json) {
+        Ok(s) => s,
+        Err(e) => {
+            return err_json(
+                "INVALID_ARGUMENT",
+                &format!("Invalid target_json: error {}", e),
+            )
+        }
+    };
+    match with_app_service(|svc| {
+        svc.show_starmap_library_asset_json(target)
             .map_err(|e| format!("{}", e))
     }) {
         Ok(json) => match serde_json::from_str::<serde_json::Value>(&json) {
@@ -1239,6 +1295,69 @@ pub unsafe extern "C" fn writer_core_delete_starmap_library_asset_json(
             .map_err(|e| format!("{}", e))
     }) {
         Ok(data) => ok_json(data),
+        Err(e) => err_json("STARMAP_LIBRARY_ERROR", &e),
+    }
+}
+
+#[no_mangle]
+/// # Safety
+///
+/// The caller must ensure `target_json` points to a valid, null-terminated C string.
+pub unsafe extern "C" fn writer_core_release_starmap_library_asset_json(
+    target_json: *const c_char,
+) -> *mut c_char {
+    let target = match c_str_to_rust(target_json) {
+        Ok(s) => s,
+        Err(e) => {
+            return err_json(
+                "INVALID_ARGUMENT",
+                &format!("Invalid target_json: error {}", e),
+            )
+        }
+    };
+    match with_app_service(|svc| {
+        svc.release_starmap_library_asset_json(target)
+            .map_err(|e| format!("{}", e))
+    }) {
+        Ok(data) => ok_json(data),
+        Err(e) => err_json("STARMAP_LIBRARY_ERROR", &e),
+    }
+}
+
+#[no_mangle]
+/// # Safety
+///
+/// The caller must ensure all pointers point to valid, null-terminated C strings.
+pub unsafe extern "C" fn writer_core_detach_starmap_node_instance_json(
+    starmap_id: *const c_char,
+    instance_id: *const c_char,
+) -> *mut c_char {
+    let sid = match c_str_to_rust(starmap_id) {
+        Ok(s) => s,
+        Err(e) => {
+            return err_json(
+                "INVALID_ARGUMENT",
+                &format!("Invalid starmap_id: error {}", e),
+            )
+        }
+    };
+    let iid = match c_str_to_rust(instance_id) {
+        Ok(s) => s,
+        Err(e) => {
+            return err_json(
+                "INVALID_ARGUMENT",
+                &format!("Invalid instance_id: error {}", e),
+            )
+        }
+    };
+    match with_app_service(|svc| {
+        svc.detach_starmap_node_instance_json(sid, iid)
+            .map_err(|e| format!("{}", e))
+    }) {
+        Ok(json) => match serde_json::from_str::<serde_json::Value>(&json) {
+            Ok(value) => ok_json(value),
+            Err(error) => err_json("SERDE_ERROR", &error.to_string()),
+        },
         Err(e) => err_json("STARMAP_LIBRARY_ERROR", &e),
     }
 }
