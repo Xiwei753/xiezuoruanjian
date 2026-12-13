@@ -2,7 +2,7 @@ import { openChapterLinksDialog } from '../annotation/ChapterLinksDialog'
 import { Routes, StarMapRouteParams, WorkspaceRouteParams, WritingRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode, WIDE_LEFT_PANE_WIDTH_VP, WIDE_RIGHT_CONTENT_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
 import hilog from '@ohos.hilog'
-import { emitter } from '@kit.BasicServicesKit'
+import { emitter, pasteboard } from '@kit.BasicServicesKit'
 import { NavigationTransactionCoordinator } from '../../../app/navigation/NavigationTransactionCoordinator'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { LocalSettings, ThemeMode } from '../../../corebridge/dto/SettingsDtos'
@@ -731,17 +731,53 @@ export struct WritingScreen {
   // Issue #783 评论5855754605：把"标题栏返回"和"系统返回手势"分成两个意图。
   // 标题栏返回按钮始终走 requestLeave（退出页面）。
   // 系统返回手势在 IME 打开时先收键盘（dismissForBack），再次手势才退出页面。
+  private leaveWarningOpen: boolean = false
+
   private handleTitleBack(): void {
-    void this.leaveWriting()
+    void this.tryLeaveWriting()
   }
 
   private handleSystemBack(): void {
-    void this.leaveWriting()
+    void this.tryLeaveWriting()
   }
 
-  private leaveWriting(): Promise<boolean> {
+  private async tryLeaveWriting(): Promise<void> {
+    if (this.leaveWarningOpen || await this.leaveWriting() || this.leaveWarningOpen) {
+      return
+    }
+    const chapterId = this.chapterId
+    this.leaveWarningOpen = true
+    AlertDialog.show({
+      title: '正文未能保存',
+      message: '你可以留在本页重试，或复制当前正文后返回。复制的内容只在本机剪贴板，请及时粘贴到别处。',
+      autoCancel: false,
+      primaryButton: { value: '留在本页', action: (): void => { this.leaveWarningOpen = false } },
+      secondaryButton: { value: '复制正文并返回', action: (): void => {
+        void this.copyAndLeaveWriting(chapterId)
+      } }
+    })
+  }
+
+  private async copyAndLeaveWriting(chapterId: string): Promise<void> {
+    try {
+      if (chapterId !== this.chapterId || !await this.leaveWriting(async (text: string): Promise<boolean> => {
+        const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text)
+        const property = data.getProperty()
+        property.shareOption = pasteboard.ShareOption.LOCALDEVICE
+        data.setProperty(property)
+        await pasteboard.getSystemPasteboard().setData(data)
+        return true
+      })) {
+        this.showWritingToast('未能安全返回，正文仍留在本页')
+      }
+    } finally {
+      this.leaveWarningOpen = false
+    }
+  }
+
+  private leaveWriting(backup?: (text: string) => Promise<boolean>): Promise<boolean> {
     if (this.layoutMode !== WideLayoutMode.Wide) {
-      return this.writingWorkflow.requestLeave()
+      return this.writingWorkflow.requestLeave(true, undefined, backup)
     }
     return this.writingWorkflow.requestLeave(false, (): void => {
       // 退栈前同步外壳；保存被拒绝时不会执行。
@@ -757,7 +793,7 @@ export struct WritingScreen {
         return
       }
       NavigationChromeStore.getInstance().prepareScreenRole(role, 0)
-    })
+    }, backup)
   }
 
   // 宽屏工具面板里的星图条目复用现有星图详情路由和 Core 数据，不另造详情页。

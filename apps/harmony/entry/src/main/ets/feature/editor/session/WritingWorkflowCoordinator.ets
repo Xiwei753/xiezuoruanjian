@@ -1383,7 +1383,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   // Issue #629 评论6 Part G + 评论7 第5项 + 评论8 第2/3项：统一幂等关闭事务。
   // finishActiveComposition → whenIdle → save → closeAsync。
   // 幂等：closeTask 复用同一 Promise；失败后重置允许重试。
-  async performGracefulClose(): Promise<boolean> {
+  async performGracefulClose(backup?: (text: string) => Promise<boolean>): Promise<boolean> {
     // 没有打开的编辑会话（零章节工作台 / 加载失败 / 删除活动章节后已关闭）：
     // 没有正文或预编辑需要结算，直接允许离开/切章。
     if (this.editorCoordinator.getSessionId() === null) {
@@ -1392,7 +1392,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     if (this.closeTask !== null) {
       return this.closeTask
     }
-    const task: Promise<boolean> = this.closeWithConflictRecovery()
+    const task: Promise<boolean> = this.closeWithConflictRecovery(backup)
     this.closeTask = task
     task.then(
       (closed: boolean) => {
@@ -1413,7 +1413,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   // Issue #1063 复审评论第 2 条：关闭前先在当前会话内重试一次冲突恢复。
   // 不可合并冲突返回 false 并保留会话（页面留在本页，可再次尝试），
   // 绝不用 beginSession 清 pendingEdits 来“解锁”关闭。
-  private async closeWithConflictRecovery(): Promise<boolean> {
+  private async closeWithConflictRecovery(backup?: (text: string) => Promise<boolean>): Promise<boolean> {
     const conflictFailure = await this.recoverConflictForBarrier('graceful-close')
     if (conflictFailure !== null) {
       this.recordSaveFailure('close_conflict', conflictFailure.errorCode)
@@ -1422,12 +1422,12 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
           + ` code=${conflictFailure.errorCode}`)
       return false
     }
-    return this.doGracefulClose()
+    return this.doGracefulClose(backup)
   }
 
   // Issue #629 评论7 第5项：真实关闭逻辑（拆出，由 performGracefulClose 幂等包装）。
   // 顺序：finishActiveComposition → whenIdle → save → closeAsync。
-  private async doGracefulClose(): Promise<boolean> {
+  private async doGracefulClose(backup?: (text: string) => Promise<boolean>): Promise<boolean> {
     try {
       // 1. finish 当前 composition：最后的中文 preedit 提交进 committed 正文。
       const finishResult = await this.finishActiveComposition()
@@ -1454,10 +1454,20 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       //    即使全文与上次相同也要调用：输入后还原会留下尚未 durable 的证明批次，
       //    Core 需要建仅事件 journal。
       const savedText: string = afterFinish.text
+      const sessionId = this.editorCoordinator.getSessionId()
+      const epoch = this.sessionEpoch
       const settled: boolean = await this.ensureSnapshotSaved(
         savedText, false, false, this.snapshotSaveSource(afterFinish))
       if (!settled) {
-        return false
+        // 用户显式选择「复制正文并返回」时才能走这条退路。只复制刚刚结算的正文，
+        // 复制前后都确认仍是同一会话和内容；复制失败不关闭，且绝不标记正文已保存。
+        if (backup === undefined || savedText.length === 0 ||
+          !this.backupSnapshotStillCurrent(afterFinish, sessionId, epoch)) {
+          return false
+        }
+        if (!await backup(savedText) || !this.backupSnapshotStillCurrent(afterFinish, sessionId, epoch)) {
+          return false
+        }
       }
       // 5. 关闭编辑会话。Issue #629 评论9 第2项：先 closeAsync。
       // Issue #629 评论11 第3项：close 必须 success===true && data===true 才算成功。
@@ -1473,15 +1483,46 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     }
   }
 
+  private backupSnapshotStillCurrent(snapshot: EditorSessionSnapshot, sessionId: number | null,
+    epoch: number): boolean {
+    const latest = this.editorCoordinator.getSnapshot()
+    return sessionId !== null && this.editorCoordinator.getSessionId() === sessionId &&
+      epoch === this.sessionEpoch && latest !== null && latest.revision === snapshot.revision &&
+      latest.text === snapshot.text && (latest.composition === null || latest.composition === undefined)
+  }
+
+  private backupLeaveRouteKey(): string {
+    const names = this.navPathStack.getAllPathName()
+    if (names.length === 0 || names[names.length - 1] !== Routes.Writing) {
+      return ''
+    }
+    const writings = this.navPathStack.getParamByName(Routes.Writing) as WritingRouteParams[]
+    const target = writings.length > 0 ? writings[writings.length - 1] : undefined
+    if (target === undefined || target.chapterId !== this.chapterId ||
+      target.projectId !== this.projectId || target.volumeId !== this.volumeId) {
+      return ''
+    }
+    return JSON.stringify([names.length, target.projectId, target.volumeId, target.chapterId])
+  }
+
   // Issue #629 评论9 第3项 + 评论11 第3项：统一的离开请求入口。
   // 走 NavigationTransactionCoordinator.safePopWithStack（内部先 await leaveGuard=performGracefulClose），
   // 成功才 pop；失败留在本页并提示。
-  requestLeave(animated: boolean = true, beforePop?: () => void): Promise<boolean> {
+  requestLeave(animated: boolean = true, beforePop?: () => void,
+    backup?: (text: string) => Promise<boolean>): Promise<boolean> {
     if (this.leaveTask !== null) {
       return this.leaveTask
     }
 
     const task: Promise<boolean> = (async () => {
+      if (backup !== undefined) {
+        // 备份授权只用于这次显式返回，不向其他导航的离开守卫泄漏。
+        const route = this.backupLeaveRouteKey()
+        if (route.length === 0 || !await this.performGracefulClose(backup) ||
+          this.backupLeaveRouteKey() !== route) {
+          return false
+        }
+      }
       const ok = await this.navigation.safePopWithStack(this.navPathStack, animated, beforePop)
 
       if (!ok) {

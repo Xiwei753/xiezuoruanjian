@@ -10,7 +10,7 @@ const methods = [
   'isRequestCurrent', 'ensureSnapshotSaved', 'enqueueSaveRequest', 'findReusableSaveEntry',
   'refreshSaveIndicators', 'startSaveDrain', 'finishSaveDrain', 'drainSaveQueue',
   'executeSaveRequest', 'receiptMatchesRequest', 'applySaveReceipt', 'advanceSuccessors',
-  'recordSaveFailure', 'performBackgroundSave', 'performGracefulClose', 'closeWithConflictRecovery', 'doGracefulClose'
+  'recordSaveFailure', 'performBackgroundSave', 'performGracefulClose', 'closeWithConflictRecovery', 'doGracefulClose', 'backupSnapshotStillCurrent'
 ].map(name => {
   const start = source.search(new RegExp(`^  (?:private )?(?:async )?${name}\\(`, 'm'))
   assert.notEqual(start, -1, name)
@@ -155,4 +155,32 @@ test('close behind autosave keeps newer text and commits only unacknowledged pro
   assert.equal(actor.lastSavedContent, '甲乙')
   assert.equal(actor.hasUnsavedChanges, false)
   emitted.splice(0)
+})
+
+
+test('explicit copy closes after local commit fails and keeps the disk version unchanged', async () => {
+  const { actor, calls, fail, initialVersion } = setup('磁盘正文', '还没保存')
+  const copied = []
+  const close = actor.performGracefulClose(async text => { copied.push(text); return true })
+  await waitFor(() => calls.length === 1)
+  fail()
+  assert.equal(await close, true)
+  assert.deepEqual(copied, ['还没保存'])
+  assert.equal(actor.lastSavedVersion, initialVersion)
+  assert.deepEqual(calls.map(call => call.kind), ['save', 'close'])
+})
+
+test('the copy fallback keeps the editor open when copying fails or the snapshot advances', async () => {
+  for (const failure of ['clipboard', 'new_edit']) {
+    const { actor, calls, fail, edit } = setup('旧', '新')
+    const close = actor.performGracefulClose(async () => {
+      if (failure === 'new_edit') edit('更新内容', 2)
+      return failure === 'new_edit'
+    })
+    await waitFor(() => calls.length === 1)
+    fail()
+    assert.equal(await close, false)
+    assert.deepEqual(calls.map(call => call.kind), ['save'])
+    assert.equal(actor.hasUnsavedChanges, true)
+  }
 })
