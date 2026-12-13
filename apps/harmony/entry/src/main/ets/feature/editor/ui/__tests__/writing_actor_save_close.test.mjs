@@ -79,7 +79,7 @@ function setup(initialText, snapshotText = initialText) {
         version: ver, contentLen: Buffer.byteLength(text), transactionId, wordCount: [...text].length
       }))
     },
-    fail() { pendingSave({ success: false, errorCode: 'SAVE_FAILED' }) }
+    fail(errorCode = 'SAVE_FAILED') { pendingSave({ success: false, errorCode }) }
   }
 }
 
@@ -154,5 +154,69 @@ test('close behind autosave keeps newer text and commits only unacknowledged pro
   assert.deepEqual(proof, [])
   assert.equal(actor.lastSavedContent, '甲乙')
   assert.equal(actor.hasUnsavedChanges, false)
+  emitted.splice(0)
+})
+
+
+test('a rejected replay batch still persists the same nonempty text before closing', async () => {
+  const { actor, calls, proof, fail, complete } = setup('磁盘', '没保存的编辑')
+  proof.push({ eventId: 'old-proof', seq: 1 })
+  const task = actor.performGracefulClose()
+  await waitFor(() => calls.length === 1)
+  fail('PROOF_BATCH_MISMATCH')
+  await waitFor(() => calls.length === 2)
+  assert.deepEqual(calls[1], { ...calls[0], proof: [] })
+  complete('没保存的编辑', version(1, 'stored'), 'body-only')
+  assert.equal(await task, true)
+  assert.deepEqual(calls.map(call => call.kind), ['save', 'save', 'close'])
+  assert.deepEqual(proof, [])
+  assert.equal(actor.lastSavedContent, '没保存的编辑')
+  assert.equal(actor.hasUnsavedChanges, false)
+  assert.deepEqual(diagnostics.splice(0), [[
+    'Warn', 'App', 'editor.save.proof_skipped', 'WritingWorkflowCoordinator',
+    [{ key: 'errorCode', value: 'PROOF_BATCH_MISMATCH' }]
+  ]])
+  emitted.splice(0)
+})
+
+test('the recovery write must actually succeed; version rejection keeps the original editing session', async () => {
+  const { actor, calls, proof, fail, initialVersion } = setup('磁盘', '修改')
+  proof.push({ eventId: 'pending', seq: 1 })
+  const task = actor.performGracefulClose()
+  await waitFor(() => calls.length === 1)
+  fail('PROOF_BATCH_INCOMPLETE')
+  await waitFor(() => calls.length === 2)
+  fail('CHAPTER_VERSION_CONFLICT')
+  assert.equal(await task, false)
+  assert.deepEqual(calls.map(call => call.kind), ['save', 'save'])
+  assert.equal(actor.lastSavedVersion, initialVersion)
+  assert.equal(actor.hasUnsavedChanges, true)
+  assert.deepEqual(proof.map(event => event.eventId), ['pending'])
+  diagnostics.splice(0)
+})
+
+test('a zero-byte overwrite does not use the proof fallback', async () => {
+  const { actor, calls, fail } = setup('保留正文', '')
+  const task = actor.performGracefulClose()
+  await waitFor(() => calls.length === 1)
+  fail('EMPTY_OVERWRITE_BLOCKED')
+  assert.equal(await task, false)
+  assert.deepEqual(calls.map(call => call.kind), ['save'])
+  assert.equal(actor.lastSavedContent, '保留正文')
+  diagnostics.splice(0)
+})
+
+test('failure to build a replay batch does not stop a valid body from reaching disk', async () => {
+  const { actor, calls, proof, complete } = setup('旧', '新正文')
+  proof.push({ eventId: 'unavailable', seq: 1 })
+  actor.buildProofBatch = async () => null
+  const task = actor.performGracefulClose()
+  await waitFor(() => calls.length === 1)
+  assert.deepEqual(calls[0].proof, [])
+  complete('新正文', version(1, 'stored'), 'body-only')
+  assert.equal(await task, true)
+  assert.deepEqual(calls.map(call => call.kind), ['save', 'close'])
+  assert.deepEqual(proof, [])
+  diagnostics.splice(0)
   emitted.splice(0)
 })

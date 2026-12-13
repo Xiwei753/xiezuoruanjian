@@ -791,7 +791,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   }
 
   // 让 Core 把冻结的编辑事实投影成显式证明批次。空输入表示这次保存确实没有编辑事实；
-  // 其余失败返回 null，由调用方保留事实并让本次保存失败（绝不传空批次绕过）。
+  // 其余失败返回 null；非空正文仍按原版本写入，失败的回放事实不混入正式时间线。
   private async buildProofBatch(inputs: EditorChangeStatsInput[]): Promise<string | null> {
     if (inputs.length === 0) {
       return ''
@@ -949,15 +949,18 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     const proofInputs: EditorChangeStatsInput[] = this.statsQueue.freezeProofBatchThrough(
       request.proofBarrier, request.projectId, request.volumeId, request.chapterId)
     const proofBatchJson: string | null = await this.buildProofBatch(proofInputs)
-    if (proofBatchJson === null) {
+    // 只对非空正文降级；清空仍走原有显式入口和保护。显式 [] 跳过旧式暂存证明查询。
+    const canSaveWithoutProof = request.text.length > 0 && !request.allowEmptyOverwrite
+    if (proofBatchJson === null && !canSaveWithoutProof) {
       this.recordSaveFailure('proof_batch', 'PROOF_BATCH_BUILD_FAILED')
-      // 批次生成失败：本次保存不提交正文，冻结事实保留，下次保存重取同一批。
       if (this.isRequestCurrent(request)) {
         this.lastSaveFailed = true
         this.saveMessage = this.textProvider(WritingTextKey.SaveError)
       }
       return false
     }
+    let skippedProofCode = proofBatchJson === null ? 'PROOF_BATCH_BUILD_FAILED' : ''
+    const firstBatch: string = proofBatchJson ?? '[]'
     // 生成批次期间可能切章/重载：这份请求已不属于当前章节，不能再写盘。
     if (!this.isRequestCurrent(request)) {
       hilog.warn(0x0000, 'WritingWorkflowCoordinator',
@@ -970,13 +973,22 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     try {
       // 空正文只有在入队时已确认的授权下才走显式 clear 入口；
       // 保存/清空都携带同一份 Core 生成的证明批次。
-      const result = request.allowEmptyOverwrite
+      let result = request.allowEmptyOverwrite
         ? await this.bridge.clearChapterVersioned(
             request.chapterId, request.baseVersion, request.baseContent,
-            request.revision, proofBatchJson)
+            request.revision, firstBatch)
         : await this.bridge.saveChapterVersioned(
             request.chapterId, request.text, request.baseVersion, request.baseContent, false,
-            request.revision, proofBatchJson)
+            request.revision, firstBatch.length > 0 ? firstBatch : '[]')
+      if (!result.success && canSaveWithoutProof && skippedProofCode.length === 0 &&
+        (result.errorCode === 'PROOF_BATCH_INCOMPLETE' || result.errorCode === 'PROOF_BATCH_MISMATCH') &&
+        this.isRequestCurrent(request)) {
+        // 证明校验在正文提交决议前拒绝；原样重试同一版本、同一正文，不绕过任何正文校验。
+        skippedProofCode = result.errorCode
+        result = await this.bridge.saveChapterVersioned(
+          request.chapterId, request.text, request.baseVersion, request.baseContent, false,
+          request.revision, '[]')
+      }
       if (!result.success || !result.data) {
         this.recordSaveFailure('commit', result.errorCode ?? 'MISSING_SAVE_RECEIPT')
         hilog.error(0x0000, 'WritingWorkflowCoordinator',
@@ -1023,7 +1035,23 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       }
       // 正文已 durable：只释放本次执行时实际提交的证明事实；不能按累计 revision
       // 清空，否则并发新编辑会丢失，也不能把前驱已确认的事件重复带走。
-      this.statsQueue.acknowledgeProofEvents(this.proofEventIdsOfBatch(proofBatchJson))
+      if (skippedProofCode.length > 0) {
+        // 正文确实落盘后才移出无法并入时间线的这批事实；不把它们写成虚假的回放。
+        const skippedIds: string[] = []
+        for (const fact of proofInputs) {
+          if (fact.eventId !== undefined && fact.eventId.length > 0) {
+            skippedIds.push(fact.eventId)
+          }
+        }
+        this.statsQueue.acknowledgeProofEvents(skippedIds)
+        this.proofBaselineSent = false
+        this.saveMessage = '正文已保存，部分回放记录未能写入'
+        this.scheduleSaveMessageClear()
+        HarmonyDiagnosticEvents.record('Warn', 'App', 'editor.save.proof_skipped', 'WritingWorkflowCoordinator',
+          [{ key: 'errorCode', value: skippedProofCode }])
+      } else {
+        this.statsQueue.acknowledgeProofEvents(this.proofEventIdsOfBatch(firstBatch))
+      }
       // 只有这次回执能推进直接后继的冻结 base；外部同步/切章/删除不会走到这里。
       this.advanceSuccessors(request, receipt.version)
       return true
