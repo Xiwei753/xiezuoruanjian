@@ -4,10 +4,14 @@
 //
 // 这里不再从 Kirigami.Units.shortDuration / longDuration 派生：那些值会被
 // KDE 平台插件按系统「动画速度 / 关闭动画」改写，导致同一份界面在不同桌面
-// 行为不同。本应用的选择是**固定时长、不跟随系统**，再由设置页的
-// 「界面动画」开关统一关闭（关闭后所有时长归 0，过渡立即完成）。
+// 行为不同。本应用自绘的过渡统一用**固定时长、不跟随系统**，再由设置页的
+// 「界面动画」开关统一关闭（关闭后本文件所有时长归 0，过渡立即完成）。
 //
-// 新增动画请使用这里的 pressMs / hoverMs / menuMs / dialogMs，
+// 注意边界：KDE/Qt 控件样式自带的淡入（如普通 Dialog、Menu、Popup、ComboBox
+// 下拉、ToolTip）读的是 Kirigami.Units / 系统动画设置，不受本文件控制；
+// 需要使用固定时长的组件请包一层 MotionDialog / MotionMenu。
+//
+// 新增自绘动画请使用这里的 pressMs / hoverMs / menuMs / dialogMs，
 // 不要再写裸毫秒数或 Kirigami.Units.*Duration。
 
 import QtQuick

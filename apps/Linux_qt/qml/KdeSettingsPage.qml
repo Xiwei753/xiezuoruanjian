@@ -618,8 +618,8 @@ ScrollView {
                         // 动画设置（见 MotionTokens.qml）；关闭后所有过渡立即完成。
                         FormCard.FormSwitchDelegate {
                             id: uiAnimations
-                            text: qsTr("界面动画（不跟随系统）")
-                            description: qsTr("面板、弹窗、菜单的过渡使用应用内置时长，与系统的“关闭动画”开关无关；关闭后立即完成")
+                            text: qsTr("界面动画（应用内过渡，不跟随系统）")
+                            description: qsTr("面板折叠、星图、应用自绘的弹窗/菜单使用内置时长；系统控件（下拉框、部分控件自带的淡入）仍由系统控制。关闭后应用内过渡立即完成")
                             onToggled: root.setSwitchValue(uiAnimations, "ui_animations_enabled", uiAnimations.checked)
                         }
                         FormCard.FormSwitchDelegate {
