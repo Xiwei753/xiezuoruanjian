@@ -23,7 +23,8 @@ use super::layout_snapshot::{
 };
 use crate::editor::layout::ParagraphHeightIndex;
 use crate::editor::layout::{
-    cursor_rect_for_line, CanonicalDocumentVisualSnapshot, CanonicalLineSnapshot, VisualLine,
+    cursor_rect_for_line, viewport_prefetch_margin, CanonicalDocumentVisualSnapshot,
+    CanonicalLineSnapshot, VisualLine,
 };
 use crate::editor::paragraph_index_map::ParagraphIndexMap;
 
@@ -102,7 +103,12 @@ impl LineSnapshotBuilder {
         let resolved_lines: Vec<VisualLine> = if doc_snapshot.height_index.is_empty() {
             doc_snapshot.resolved_visual_lines().into_owned()
         } else {
-            let margin = viewport_h.max(100.0);
+            // 视口预取边距与其余排版路径共用同一口径（至少一屏 + 两行）。
+            let margin = viewport_prefetch_margin(
+                doc_snapshot.font_size,
+                doc_snapshot.line_spacing,
+                viewport_h,
+            );
             let (vp_first, vp_last_excl) = doc_snapshot
                 .height_index
                 .paragraphs_in_y_range(scroll_y - margin, scroll_y + viewport_h + margin);
@@ -338,9 +344,15 @@ impl LineSnapshotBuilder {
         // 视口在文档坐标系中的 y 范围：[scroll_y, scroll_y + viewport_h]。
         // 加边距确保边缘行不被遗漏。
         let affected_slots = affected_paragraph_slot_range(doc_snapshot, affected_range);
-        let max_line_h = doc_snapshot.font_size * doc_snapshot.line_spacing * 2.0 + 8.0;
-        let viewport_top = scroll_y - max_line_h;
-        let viewport_bottom = scroll_y + viewport_h + max_line_h;
+        // 视口预取边距与 `build_from_canonical_document` 共用同一函数，
+        // 不再单独维护一套“两行 + 8px”的公式。
+        let prefetch_margin = viewport_prefetch_margin(
+            doc_snapshot.font_size,
+            doc_snapshot.line_spacing,
+            viewport_h,
+        );
+        let viewport_top = scroll_y - prefetch_margin;
+        let viewport_bottom = scroll_y + viewport_h + prefetch_margin;
 
         // 用高度索引找到视口顶部和底部对应的段落索引
         let first_para_idx = height_index.y_to_paragraph(viewport_top.max(0.0));

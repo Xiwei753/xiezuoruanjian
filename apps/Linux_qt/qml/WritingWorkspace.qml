@@ -39,6 +39,8 @@ import org.kde.kirigami as Kirigami
 Rectangle {
     id: root
     required property var dt
+
+    MotionTokens { id: motion }
     property var editorBackendRef: null
     property var projectBackendRef: null
     // Issue #709 评论 issue-body-709: 传入 themeController 给 EditorController，
@@ -1550,8 +1552,8 @@ Rectangle {
            : Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing, sidebarRect.width - width / 2))
         y: Math.round((root.height - height) / 2)
 
-        Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
-        Behavior on border.color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+        Behavior on color { ColorAnimation { duration: motion.hoverMs } }
+        Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
 
         Kirigami.Icon {
             anchors.centerIn: parent
@@ -1592,8 +1594,8 @@ Rectangle {
         border.color: rightPaneHandleHover.containsMouse ? Kirigami.Theme.focusColor
                                                          : Kirigami.Theme.disabledTextColor
         border.width: 1
-        Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
-        Behavior on border.color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+        Behavior on color { ColorAnimation { duration: motion.hoverMs } }
+        Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
 
         // 始终跟随右侧容器的左边缘，包括只剩工具轨时。
         x: root.toolRailShown

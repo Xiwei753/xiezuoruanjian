@@ -135,8 +135,8 @@ impl SettingsRegistry {
                 // Issue: 字号按设备保存，不同屏幕尺寸/密度不应同步。
                 is_syncable: false,
                 is_sensitive: false,
-                min_value: Some(10.0),
-                max_value: Some(72.0),
+                min_value: Some(f64::from(crate::settings::ranges::FONT_SIZE_MIN)),
+                max_value: Some(f64::from(crate::settings::ranges::FONT_SIZE_MAX)),
                 step_value: Some(1.0),
                 ui_control_suggestion: Some("slider".to_string()),
                 requires_restart: false,

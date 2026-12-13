@@ -808,7 +808,10 @@ impl Default for SujianEditorItem {
             // Issue #819 评论 5956495850 第 6 节：状态机初始 Idle。
             pointer_gesture: pointer_gesture::PointerGestureState::default(),
             pointer_diagnostics: pointer_diagnostics::PointerDiagnostics::default(),
-            current_font_pixel_size: 22.0,
+            // 首帧兜底字号必须与 Core `writer_core::settings` 的默认
+            // `editor_font_size = 16.0` 一致：QML 在设置加载后才会把真实字号绑定进来，
+            // 若这里沿用旧默认，设置页显示 16 时首帧会先按 22 排版，出现闪动和错位。
+            current_font_pixel_size: 16.0,
             current_font_family: QString::from("Noto Sans CJK SC"),
             handwriting: Default::default(),
             handwriting_source: Default::default(),
@@ -821,9 +824,13 @@ impl Default for SujianEditorItem {
             current_selected_text_color: editor_color_fallback::SELECTED_TEXT_COLOR.into(),
             current_cursor_color: editor_color_fallback::CURSOR_COLOR.into(),
             current_smooth_cursor_enabled: true,
-            current_cursor_animation_duration_ms: 120,
+            // 与 Core `default_editor_smooth_cursor_duration_ms() = 80` 一致；
+            // QML 设置绑定到达前按同一值播放，避免首帧先用旧节奏再被设置页覆盖。
+            current_cursor_animation_duration_ms: 80,
             current_typing_animation_enabled: true,
-            current_typing_animation_duration_ms: 160,
+            // 与 Core `default_editor_typing_animation_duration_ms() = 100` 一致；
+            // 运行期由 QML 从设置绑定覆盖，首帧不再使用与设置页不同的时长。
+            current_typing_animation_duration_ms: 100,
             // Issue #756: 协同动画默认 true（与 Core default_editor_coordinated_text_cursor_animation_enabled 一致）。
             current_coordinated_animation_enabled: true,
             current_scroll_y: 0.0,

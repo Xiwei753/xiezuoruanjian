@@ -22,6 +22,8 @@ import org.kde.kirigami as Kirigami
 Kirigami.ShadowedRectangle {
     id: root
 
+    MotionTokens { id: motion }
+
     /// Core Explorer 快照中的时段卡对象；加载完成前为 null。
     property var periodSummary: null
     /// 是否处于展开态（左侧摘要条形态）。
@@ -38,8 +40,8 @@ Kirigami.ShadowedRectangle {
     border.color: expanded || hoverArea.containsMouse ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
     border.width: 1
 
-    Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
-    Behavior on border.color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+    Behavior on color { ColorAnimation { duration: motion.hoverMs } }
+    Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
 
     // 从对象读数值；字段缺失或非数字返回 null（交给 format* 显示 "—"，不伪造 0）。
     function val(obj, key) {

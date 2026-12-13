@@ -53,6 +53,8 @@ Item {
     // 根星图 ID：整条导航路由的起点（Core 的 rootStarmapId）。
     property string starmapId: ""
     required property var dt
+    // Issue #1062 后续：缩放等界面动画时长统一走 MotionTokens。
+    MotionTokens { id: motion }
     required property color canvasBackgroundColor
     // 浮动工具覆盖的右侧只影响交互边界，不改变画布、镜头或渲染宽度。
     property real interactiveWidth: width
@@ -72,7 +74,8 @@ Item {
     readonly property color _textMuted: dt.textMuted
     readonly property color _error: dt.error
     readonly property color _onError: dt.onError
-    readonly property color _scrim: dt.scrim
+    // 弹窗遮罩只从 DesignTokens 取，不在这里硬编码 Qt.rgba(0, 0, 0, alpha)。
+    readonly property color _scrimOverlay: dt.scrimOverlay
     readonly property int _radiusXs: dt.radiusXs
     readonly property int _radiusSm: dt.radiusSm
     readonly property int _dialogRadius: dt.dialogRadius
@@ -1026,11 +1029,11 @@ Item {
             zoomTween.stop()
     }
 
-    // KDE 一致性：缩放用 shortDuration 量级；关闭动画时 0（直接落到目标帧）。
+    // KDE 一致性：缩放用 100ms 量级；画布或应用动画关闭时 0（直接落到目标帧）。
     function zoomTweenDuration() {
-        if (!viewportMotion.animationsEnabled)
+        if (!viewportMotion.animationsEnabled || !viewportMotion.appAnimationsEnabled)
             return 0
-        return Kirigami.Units.shortDuration
+        return motion.hoverMs
     }
 
     // 切画布 / 复位后，本轮缩放的锚点与目标属于旧画布：整体复位到新显示帧。
@@ -2924,7 +2927,7 @@ Item {
         width: 300
         height: 160
         anchors.centerIn: Overlay.overlay
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.32) }
+        Overlay.modal: Rectangle { color: _scrimOverlay }
         background: Rectangle {
             color: _card
             border.color: _border
@@ -3055,7 +3058,7 @@ Item {
         width: createMode === "node" ? 420 : 300
         height: createMode === "node" ? 276 : 160
         anchors.centerIn: Overlay.overlay
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.32) }
+        Overlay.modal: Rectangle { color: _scrimOverlay }
         background: Rectangle {
             color: _card
             border.color: _border
@@ -3197,7 +3200,7 @@ Item {
         width: 360
         height: 320
         anchors.centerIn: Overlay.overlay
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.32) }
+        Overlay.modal: Rectangle { color: _scrimOverlay }
         background: Rectangle {
             color: _card
             border.color: _border

@@ -503,6 +503,8 @@ fn retarget(
         100,
         session,
         viewport(),
+        16.0,
+        1.5,
     ) {
         Some(motion) => motion,
         None => panic!("expected TextMotion, got None"),
@@ -515,8 +517,19 @@ fn cursor_only_edit_without_content_returns_none() {
     let new_layout = snapshot(vec![]);
     let edit = make_edit("", "", 0, 0, (0, 0), (0, 0), "");
     assert!(
-        TextMotion::begin_or_retarget(&edit, None, &new_layout, None, 0.0, 100, 1, viewport(),)
-            .is_none()
+        TextMotion::begin_or_retarget(
+            &edit,
+            None,
+            &new_layout,
+            None,
+            0.0,
+            100,
+            1,
+            viewport(),
+            16.0,
+            1.5,
+        )
+        .is_none()
     );
 }
 
@@ -1517,8 +1530,19 @@ fn offscreen_edit_without_visible_slices_returns_none() {
     )]);
     let edit = make_edit("", "甲", 0, 3, (0, 0), (0, 3), "甲");
     assert!(
-        TextMotion::begin_or_retarget(&edit, None, &new_layout, None, 0.0, 100, 1, viewport(),)
-            .is_none(),
+        TextMotion::begin_or_retarget(
+            &edit,
+            None,
+            &new_layout,
+            None,
+            0.0,
+            100,
+            1,
+            viewport(),
+            16.0,
+            1.5,
+        )
+        .is_none(),
         "视口外编辑不应创建局部动画"
     );
 }

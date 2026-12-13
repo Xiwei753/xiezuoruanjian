@@ -106,9 +106,23 @@ pub struct ProofInkEdit {
     /// Same offset in UTF-16 code units for the platform text controller.
     pub utf16_offset: usize,
     /// The actual inserted or removed text, not synthesized from a diff.
+    ///
+    /// 超过 `MAX_INK_REPLAY_CHARS` 的运行仍保留整段原文：这是一整块步骤，
+    /// 平台按整段原文核对相邻帧后只对开头一段字形播放笔迹，其余字符静态显示。
     pub text: String,
 }
 
+/// 各平台单步墨迹上限里较小的一个：鸿蒙 `getHandwritingRanges` 只绘制前 8 个
+/// 字形，Qt `start_replay` 绘制前 32 个字形。长编辑因此只动画开头一段，其余
+/// 字符留在重新排版的正文里静态显示；`ink_edit` 仍把整段原文作为一整块步骤
+/// 记录，并用这个保守值作为长编辑提示的落点校验宽度，不再按长度静默丢弃。
+const MAX_INK_REPLAY_CHARS: usize = 8;
+
+/// 从一条已校验的输入事件生成单步墨迹提示。
+///
+/// 只有单个变更、来源是人工键入/删除的编辑适合回放画墨迹；这类编辑超过
+/// 平台单次动画上限时仍返回提示，作为一整块步骤交给平台，由平台只对开头
+/// 一段字形播放笔迹。
 fn ink_edit(event: &WritingInputEvent, after: &str) -> Option<ProofInkEdit> {
     if !matches!(event.source, EventSource::HumanTyped | EventSource::Deleted) {
         return None;
@@ -134,10 +148,20 @@ fn ink_edit(event: &WritingInputEvent, after: &str) -> Option<ProofInkEdit> {
     let byte_offset = change.index().value();
     // One edit changes nothing before its offset, including for deletions.
     let utf16_offset = after.get(..byte_offset)?.encode_utf16().count();
-    if text.is_empty() || text.chars().take(9).count() > 8 || text.contains(['\n', '\r']) {
+    if text.is_empty() || text.contains(['\n', '\r']) {
+        // 回放只画单行墨迹；带换行的编辑仍作为普通正文步骤出现，只是不提供
+        // 笔迹提示。
         return None;
     }
-    if !erase && !after.get(byte_offset..)?.starts_with(text) {
+    // 落点校验：短编辑的锚点就是全文；长编辑只核对开头
+    // `MAX_INK_REPLAY_CHARS` 个字符（各平台都会绘制的保守前缀）。整段原文与
+    // 相邻帧的一致性由平台播放前自己核对（Qt 和鸿蒙都要求提示文本等于整段
+    // 变更），Core 这里只需确认提示起点确实落在正文的这个位置。
+    let anchor_bytes = text
+        .char_indices()
+        .nth(MAX_INK_REPLAY_CHARS)
+        .map_or(text.len(), |(byte, _)| byte);
+    if !erase && !after.get(byte_offset..)?.starts_with(&text[..anchor_bytes]) {
         return None;
     }
     Some(ProofInkEdit {
@@ -756,5 +780,53 @@ mod ink_edit_tests {
         );
         assert!(ink_edit(&paste, "0").is_none());
         assert!(ink_edit(&multiple, "00").is_none());
+    }
+
+    /// 超过平台单次墨迹上限的长编辑也要记录成一整块步骤，不能静默丢弃，
+    /// 否则回放里看不到这一段历史。
+    #[test]
+    fn long_single_edits_are_recorded_as_one_block_step() {
+        // 12 个字符，明显超过 MAX_INK_REPLAY_CHARS。
+        let long = "一二三四五六七八九十甲乙";
+        let insertion = event(
+            EditorTransactionCause::TypingCommit,
+            EventSource::HumanTyped,
+            vec![EditorChange::Insert {
+                index: Utf8ByteOffset::try_new("", 0).unwrap(),
+                text: long.into(),
+            }],
+        );
+        let i = ink_edit(&insertion, long).expect("长插入仍要记录为整块步骤");
+        assert!(!i.erase);
+        assert_eq!((i.byte_offset, i.utf16_offset), (0, 0));
+        assert_eq!(i.text, long);
+
+        let deletion = event(
+            EditorTransactionCause::Delete,
+            EventSource::Deleted,
+            vec![EditorChange::Delete {
+                index: Utf8ByteOffset::try_new("", 0).unwrap(),
+                text: long.into(),
+            }],
+        );
+        let d = ink_edit(&deletion, "末").expect("长删除仍要记录为整块步骤");
+        assert!(d.erase);
+        assert_eq!((d.byte_offset, d.utf16_offset), (0, 0));
+        assert_eq!(d.text, long);
+    }
+
+    /// 回放只画单行墨迹，带换行的编辑仍不提供笔迹提示。
+    #[test]
+    fn multiline_edits_are_not_ink_steps() {
+        let text = "第一行\n第二行";
+        let insertion = event(
+            EditorTransactionCause::TypingCommit,
+            EventSource::HumanTyped,
+            vec![EditorChange::Insert {
+                index: Utf8ByteOffset::try_new("", 0).unwrap(),
+                text: text.into(),
+            }],
+        );
+        assert!(ink_edit(&insertion, text).is_none());
     }
 }

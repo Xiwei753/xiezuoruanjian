@@ -97,7 +97,6 @@ Item {
         id: panel
         width: 320
         height: parent.height
-        dt: ({})
         starmapBackendRef: backend
         libraryModel: fixtureModel
         onLibraryChanged: reload()

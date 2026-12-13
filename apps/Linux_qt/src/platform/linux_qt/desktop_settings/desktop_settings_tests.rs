@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn default_desktop_settings_are_sane() {
     let d = DesktopSettings::default();
-    assert_eq!(d.window_width, 1100.0);
-    assert_eq!(d.window_height, 768.0);
+    assert_eq!(d.window_width, 0.0);
+    assert_eq!(d.window_height, 0.0);
     assert_eq!(d.desktop_sidebar_width, 240.0);
     assert_eq!(d.desktop_tool_pane_width, 240.0);
     assert_eq!(d.desktop_editor_width, 0.0);

@@ -10,6 +10,7 @@ use super::chunked_vec::PersistentChunkedVec;
 use super::engine::{get_font_ascent, get_font_descent, prepare_paragraph_visual_snapshot};
 use super::paragraph_height_index::{ParagraphHeightIndex, ParagraphOffsetIndex};
 use super::types::{CaretAffinity, CaretRect, ParagraphId, VisualLine};
+use super::viewport_prefetch_margin;
 
 // ── Qt 文本布局模块：Canonical document visual snapshot ──
 
@@ -303,7 +304,7 @@ impl CanonicalDocumentVisualSnapshot {
     ///
     /// 用 `ParagraphHeightIndex` 二分找到可见段范围 `[first_para, last_para_excl)`，
     /// 再用 `cache_slot` 在未物化的 `visual_lines` 上二分查找定位行索引范围，
-    /// 只物化可见段内的行（加 `viewport_h.max(100.0)` 边距）。
+    /// 只物化可见段内的行（加 `viewport_prefetch_margin` 边距）。
     ///
     /// 与 `resolved_visual_lines` 的区别：只物化视口附近行，不物化整章。
     /// 返回的行可能包含少量视口外的边缘行（首尾段落的边缘行），
@@ -314,7 +315,7 @@ impl CanonicalDocumentVisualSnapshot {
         if self.visual_lines.is_empty() {
             return Vec::new();
         }
-        let margin = viewport_h.max(100.0);
+        let margin = viewport_prefetch_margin(self.font_size, self.line_spacing, viewport_h);
         let visible_top = scroll_y - margin;
         let visible_bottom = scroll_y + viewport_h + margin;
 
@@ -380,7 +381,7 @@ impl CanonicalDocumentVisualSnapshot {
             return self.resolved_visual_lines().into_owned();
         }
 
-        let margin = viewport_h.max(100.0);
+        let margin = viewport_prefetch_margin(self.font_size, self.line_spacing, viewport_h);
         let (mut first, mut last_excl) = self
             .height_index
             .paragraphs_in_y_range(scroll_y - margin, scroll_y + viewport_h + margin);

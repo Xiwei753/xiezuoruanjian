@@ -46,8 +46,7 @@ const core = new NativeCoreModule()
 
 export async function getHandwritingRanges(family: string, ink: CommittedInk): Promise<GlyphRange[]> {
   const path = EditorFontFile.sourceForFamily(family)
-  if (path.length === 0 || ink.text.length > MAX_GLYPHS * 2 ||
-      /[\r\n]/.test(ink.text)) {
+  if (path.length === 0 || /[\r\n]/.test(ink.text)) {
     return []
   }
   const result: GlyphRange[] = []
@@ -56,8 +55,14 @@ export async function getHandwritingRanges(family: string, ink: CommittedInk): P
   const ends: number[] = []
   for (let i = 0; i < ink.text.length;) {
     const scalar = ink.text.codePointAt(i)
-    if (scalar === undefined || jobs.length === MAX_GLYPHS) {
+    if (scalar === undefined) {
       return []
+    }
+    // 长编辑（输入法整句上屏、整段替换/删除）也只给前 MAX_GLYPHS 个字形生成
+    // 墨迹范围：其余字符已由本帧正文一次性换行显示，不再逐个字形绘制，也不
+    // 整步丢弃。range 只覆盖前缀，place() 仍按同一份正文索引定位，不会错位。
+    if (jobs.length === MAX_GLYPHS) {
+      break
     }
     i += scalar > 0xffff ? 2 : 1
     ends.push(ink.start + i)

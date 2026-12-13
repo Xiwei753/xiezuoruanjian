@@ -532,6 +532,9 @@ impl QQuickItem for SujianEditorItem {
                 height_index: Some(self.editor_layout.height_index()),
                 scroll_y,
                 viewport_height: vp_h,
+                // 视口预取边距按“至少两行正文”计算，需要与排版一致的字号/行距。
+                font_size: f64::from(self.current_font_pixel_size),
+                line_spacing: f64::from(self.current_line_spacing),
                 color: &self.current_text_color.to_string(),
                 needs_relayout: frame_needs_relayout,
                 force_full_relayout,

@@ -26,6 +26,8 @@ Rectangle {
     id: root
     required property var dt
 
+    MotionTokens { id: motion }
+
     // Core 给 ToolRail 的宽度（由 WritingWorkspace 从 workbench plan 注入）。
     property real railWidth: 56
     property bool hasConflicts: false
@@ -77,7 +79,7 @@ Rectangle {
                 scale: pressed ? 0.97 : 1.0
                 Behavior on scale {
                     NumberAnimation {
-                        duration: 140
+                        duration: motion.menuMs
                         easing.type: Easing.OutCubic
                     }
                 }
@@ -96,7 +98,7 @@ Rectangle {
                     opacity: root.selectedTool === modelData.key ? 1.0 : 0.0
                     Behavior on opacity {
                         NumberAnimation {
-                            duration: 180
+                            duration: motion.paneMs
                             easing.type: Easing.OutCubic
                         }
                     }

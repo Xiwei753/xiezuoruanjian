@@ -1,7 +1,7 @@
 use super::qt_text_node;
 use super::render_plan::RenderPlan;
 use super::texture_cache::TextureCache;
-use crate::editor::layout::{LayoutSnapshot, ParagraphHeightIndex};
+use crate::editor::layout::{viewport_prefetch_margin, LayoutSnapshot, ParagraphHeightIndex};
 use crate::editor::scene_graph;
 use std::hash::{Hash, Hasher};
 
@@ -93,6 +93,13 @@ pub(crate) struct StaticTextParams<'a> {
     pub height_index: Option<&'a ParagraphHeightIndex>,
     pub scroll_y: f64,
     pub viewport_height: f64,
+    /// 当前正文字号（逻辑像素），与 `layout_snapshot` 使用同一排版参数。
+    ///
+    /// 视口预取边距要按“至少两行正文”计算；缺字号就只能退回固定像素兜底，
+    /// 小字号/窄视口下的预取范围会失真，所以由装配处显式传入。
+    pub font_size: f64,
+    /// 当前行距倍数，与 `layout_snapshot.line_spacing` 同一口径。
+    pub line_spacing: f64,
     pub color: &'a str,
     pub needs_relayout: bool,
     /// Issue #901 第十四轮问题2: 真正全局变化（字体/宽度/字号变化）时为 true。
@@ -171,7 +178,8 @@ fn paragraph_top_document_y(
 /// 返回 `None` 表示无可用 `height_index` 或 `layout_snapshot`，调用方应跳过
 /// 跨出检测（退化为旧行为）。
 ///
-/// 视口边距与 `render_frame` rebuild 分支保持一致：`margin = viewport_height`，
+/// 视口边距与 `render_frame` rebuild 分支共用 `viewport_prefetch_margin`：
+/// 至少一屏 + 两行正文（并以 100 逻辑像素兜底），
 /// `visible_top = scroll_y - margin`，`visible_bottom = scroll_y + viewport_height + margin`。
 /// 这样"已加载范围"与 rebuild 实际建立的段落集合一致，跨出判断才准确。
 ///
@@ -183,7 +191,11 @@ fn compute_viewport_para_range(static_text: &StaticTextParams<'_>) -> Option<(us
     // 但调用方通常同时提供两者。此处不强制要求 layout_snapshot。
     let viewport_top = static_text.scroll_y;
     let viewport_bottom = static_text.scroll_y + static_text.viewport_height;
-    let margin = static_text.viewport_height.max(100.0);
+    let margin = viewport_prefetch_margin(
+        static_text.font_size,
+        static_text.line_spacing,
+        static_text.viewport_height,
+    );
     let visible_top = viewport_top - margin;
     let visible_bottom = viewport_bottom + margin;
     let (first_para, last_para_excl) = hi.paragraphs_in_y_range(visible_top, visible_bottom);
@@ -328,11 +340,15 @@ pub(crate) fn render_frame(
             //
             // Issue #901 第五轮阻塞5：只遍历视口内的行，不全文重建。
             // 长章中只有视口附近的行需要处理，成本与视口大小相关，
-            // 而不是和全章长度相关。扩展一个视口高度的 margin 避免滚动时
-            // 频繁重建边界段落。
+            // 而不是和全章长度相关。扩展 `viewport_prefetch_margin` 计算的边距
+            //（至少一屏 + 两行）避免滚动时频繁重建边界段落。
             let viewport_top = static_text.scroll_y;
             let viewport_bottom = static_text.scroll_y + static_text.viewport_height;
-            let margin = static_text.viewport_height.max(100.0);
+            let margin = viewport_prefetch_margin(
+                static_text.font_size,
+                static_text.line_spacing,
+                static_text.viewport_height,
+            );
             let visible_top = viewport_top - margin;
             let visible_bottom = viewport_bottom + margin;
 

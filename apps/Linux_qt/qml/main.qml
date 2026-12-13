@@ -62,11 +62,28 @@ Kirigami.ApplicationWindow {
     // 避免从手动深色切回跟随系统时拿到错误的“系统深浅”。
     readonly property bool kdePaletteIsDark: colorLuminance(Kirigami.Theme.backgroundColor) < colorLuminance(Kirigami.Theme.textColor)
 
-    // ── Issue #692 评论 5692612221: 初始窗口尺寸收口（一次性） ──
-    // 等窗口真正关联到所属屏幕后，按当前屏幕 availableGeometry 收口默认尺寸。
+    // ── 初始窗口尺寸：记住上次尺寸，首次按屏幕可用区的 70% ──
+    // 旧实现把 1100×768 当上限（min(1100, 屏幕宽)），2K/4K 屏上也只开这么大。
+    // 现在：DesktopSettings 里存有上次窗口宽高（0 = 尚未记录），有就恢复，
+    // 没有就取当前屏幕 availableGeometry 的 70%。两者都夹到当前屏幕可用区内，
+    // 避免换到更小的屏幕后窗口超出可见区域。
     // initialWindowSizeApplied 之后不再跟随多屏切换强制改窗口大小；窗口跨屏后的
     // DPR / fractional scaling 完全交给 Qt。
     property bool initialWindowSizeApplied: false
+
+    // 窗口尺寸稳定 500ms 后写回，合并拖动过程中的连续变化。
+    Timer {
+        id: windowSizeSaveTimer
+        interval: 500
+        repeat: false
+        onTriggered: {
+            if (settingsBackend)
+                settingsBackend.set_desktop_window_size(window.width, window.height)
+        }
+    }
+
+    onWidthChanged: if (initialWindowSizeApplied) windowSizeSaveTimer.restart()
+    onHeightChanged: if (initialWindowSizeApplied) windowSizeSaveTimer.restart()
 
     function applyInitialWindowSize() {
         if (initialWindowSizeApplied)
@@ -89,8 +106,19 @@ Kirigami.ApplicationWindow {
         if (aw <= 0 || ah <= 0)
             return
 
-        window.width = Math.min(1100, Math.max(320, aw))
-        window.height = Math.min(768, Math.max(240, ah))
+        var saved = null
+        if (settingsBackend) {
+            try {
+                saved = JSON.parse(settingsBackend.desktop_layout_json())
+            } catch (e) {
+                saved = null
+            }
+        }
+        // 0 表示还没记录过（首次启动）→ 屏幕可用区的 70%。
+        var savedW = (saved && saved.windowWidth > 0) ? saved.windowWidth : Math.round(aw * 0.7)
+        var savedH = (saved && saved.windowHeight > 0) ? saved.windowHeight : Math.round(ah * 0.7)
+        window.width = Math.min(aw, Math.max(320, savedW))
+        window.height = Math.min(ah, Math.max(240, savedH))
         initialWindowSizeApplied = true
     }
 
@@ -1636,6 +1664,11 @@ Kirigami.ApplicationWindow {
         if (!designTokens) {
             console.error("[STARTUP GUARD] designTokens is null!")
         }
+        // 窗口尺寸要从本地 DesktopSettings 恢复；工作区打开前的这次加载只读
+        // 平台本地设置（XDG 配置文件），不依赖工作区数据根，因此可以在
+        // applyInitialWindowSize() 之前执行，避免首帧先按 70% 显示再跳尺寸。
+        if (settingsBackend)
+            settingsBackend.load_local_settings()
         window.verifyBackendRuntime();
         window.debugLog("app", "qml_completed", "QML components fully loaded");
         // Issue #668 评论 5646458592 问题 2: 启动时把真实系统 colorScheme
@@ -2594,6 +2627,7 @@ Kirigami.ApplicationWindow {
     // Issue #982：全局搜索浮层放在最上层；只有点击结果才触发导航。
     GlobalSearchOverlay {
         id: globalSearchOverlay
+        dt: designTokens
         searchBackendRef: searchBackend
         onResultActivated: function(result) {
             window.navigateToSearchResult(result)

@@ -93,6 +93,8 @@ MotionDialog {
 
     KdeSettingsPage {
         id: settingsPage
+        // 遮罩等子页需要的设计 token 由主窗口注入的 theme 透传。
+        dt: root.theme
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: workspaceSwitchHint.bottom

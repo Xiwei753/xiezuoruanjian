@@ -25,7 +25,9 @@ use super::edge_render::{self, EdgeRender, EdgeRenderParams};
 use super::hittest;
 use super::layout_types::{StarMapEmbedSceneRect, StarMapLayout, StarMapLayoutNode};
 
-const DEFAULT_NODE_RADIUS: f32 = 30.0;
+/// 节点圆角兜底值：与 Kirigami.Units.cornerRadius 默认值（5）一致；
+/// 该字段只是序列化兜底，界面圆角以 QML token 为准。
+const DEFAULT_NODE_RADIUS: f32 = 5.0;
 
 #[cfg(test)]
 mod tests;

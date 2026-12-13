@@ -22,11 +22,10 @@
 //   - 进场保持固定大小的概览圆点；出场保留可读的当前子图，最后一段
 //     才将卡片收为同样大小的概览点。
 //
-// KDE 一致性：时间从 Kirigami.Units.veryLongDuration 派生，缓动 InOutCubic，
-//   不加弹簧；系统 / 应用关闭动画或有效时长为 0 时直接落到最终状态。
+// 时间口径：固定 480ms（应用自己的时长，不读取系统/KDE 动画设置），缓动 InOutCubic，
+//   不加弹簧；设置页「界面动画」关闭或有效时长为 0 时直接落到最终状态。
 
 import QtQuick
-import org.kde.kirigami.platform as Kirigami
 
 QtObject {
     id: motion
@@ -149,15 +148,18 @@ QtObject {
     // 应用侧开关：宿主（StarMapCanvas）可用它整体关掉演出。
     property bool animationsEnabled: true
 
-    // 演出时长：veryLongDuration 再留少量穿越余量。Kirigami.Units 的时长已经
-    // 带系统动画速度因子（KDE 关闭动画时为 0），这里只把有效时长归一到 0，
-    // 让 _begin 直接完成到 1。
-    readonly property int effectiveDuration: {
-        if (!animationsEnabled)
-            return 0
-        var d = Kirigami.Units.veryLongDuration
-        return d > 0 ? Math.round(d * 1.2) : 0
+    // 设置页「界面动画」总开关；未注入 settingsBackend 时按开启处理。
+    readonly property bool appAnimationsEnabled: {
+        if (typeof settingsBackend === "undefined" || settingsBackend === null)
+            return true
+        return settingsBackend.ui_animations_enabled !== false
     }
+
+    // 演出时长：固定 480ms（= 原 veryLongDuration 400 × 1.2 的穿越余量）。
+    // 不再读 Kirigami 时长，避免跟随系统动画倍率；关闭动画时归一到 0，
+    // 让 _begin 直接完成到 1。
+    readonly property int effectiveDuration:
+        (animationsEnabled && appAnimationsEnabled) ? 480 : 0
 
     // ── 唯一时间线：一个 NumberAnimation on progress，三部分共用 ──
     property NumberAnimation timeline: NumberAnimation {

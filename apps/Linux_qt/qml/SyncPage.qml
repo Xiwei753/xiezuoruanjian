@@ -30,6 +30,9 @@ ColumnLayout {
     property int lastSyncResultLen: -1
     property double lastSyncStatusLogTime: 0
     property var syncBackendRef: null
+    // 设计 token 由调用方注入；未注入时遮罩退回同值的 32% 黑兜底，避免设置页
+    // 在 main.qml 接线前打开就因读 null 属性而报错。
+    property var dt: null
     // Issue #754 评论 5814866116 改动4: has_workspace 改读 workspaceBackendRef，
     // SyncBackend 不再暴露 has_workspace property。
     property var workspaceBackendRef: null
@@ -1068,7 +1071,9 @@ ColumnLayout {
         height: Math.max(1, Math.min(720, (parent ? parent.height : 720) - Kirigami.Units.gridUnit * 4))
         x: Math.round((parent.width - width) / 2)
         y: Math.round((parent.height - height) / 2)
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.32) }
+        Overlay.modal: Rectangle {
+            color: root.dt ? root.dt.scrimOverlay : Qt.rgba(0, 0, 0, 0.32)
+        }
         background: Rectangle {
             color: Kirigami.Theme.backgroundColor
             border.color: Kirigami.Theme.disabledTextColor

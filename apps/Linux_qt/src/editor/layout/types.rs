@@ -365,7 +365,7 @@ impl LayoutSnapshot {
     ///
     /// 用 `ParagraphHeightIndex` 二分找到可见段范围 `[first_para, last_para_excl)`，
     /// 再用 `cache_slot` 在未物化的 `lines` 上二分查找定位行索引范围，
-    /// 只物化可见段内的行（加 `viewport_h.max(100.0)` 边距）。
+    /// 只物化可见段内的行（加 `viewport_prefetch_margin` 边距）。
     ///
     /// 与 `resolved_lines` 的区别：只物化视口附近行，不物化整章。
     /// 返回的行可能包含少量视口外的边缘行（首尾段落的边缘行），
@@ -376,7 +376,13 @@ impl LayoutSnapshot {
         if self.lines.is_empty() {
             return Vec::new();
         }
-        let margin = viewport_h.max(100.0);
+        // 预取范围至少一屏 + 两行，并保留 100 逻辑像素兜底；
+        // 单位是逻辑像素，与文档坐标 1:1（DPR 不参与）。
+        let margin = super::viewport_prefetch_margin(
+            f64::from(self.font_size),
+            f64::from(self.line_spacing),
+            viewport_h,
+        );
         let visible_top = scroll_y - margin;
         let visible_bottom = scroll_y + viewport_h + margin;
 

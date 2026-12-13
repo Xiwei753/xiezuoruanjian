@@ -1,6 +1,7 @@
 use super::layout_revision::LayoutRevision;
 use super::layout_snapshot::EditorLayoutSnapshot;
 use super::*;
+use crate::editor::layout::viewport_prefetch_margin;
 // Issue #901 第九轮阻塞5: Arc 共享视觉行数据。
 use std::sync::Arc;
 
@@ -396,9 +397,14 @@ impl SujianEditorItem {
         // 该入口无高度索引时才退化为全章物化（首帧/参数失效后的边界情况）。
         let (affected_start, affected_end) = affected_range.unwrap_or((0, 0));
 
-        let max_line_h = doc_snapshot.font_size * doc_snapshot.line_spacing * 2.0 + 8.0;
-        let vp_top = scroll_y - max_line_h;
-        let vp_bottom = scroll_y + viewport_h + max_line_h;
+        // 视口预取边距与快照构建共用同一函数（至少一屏 + 两行 + 100px 兜底）。
+        let prefetch_margin = viewport_prefetch_margin(
+            doc_snapshot.font_size,
+            doc_snapshot.line_spacing,
+            viewport_h,
+        );
+        let vp_top = scroll_y - prefetch_margin;
+        let vp_bottom = scroll_y + viewport_h + prefetch_margin;
 
         let resolved = doc_snapshot.resolve_viewport_and_affected_visual_lines(
             scroll_y,

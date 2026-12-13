@@ -9,6 +9,7 @@ use super::super::canonical_snapshot::{
     CanonicalClusterSnapshot, CanonicalLineSnapshot, CanonicalParagraphSnapshot, CursorXMapEntry,
 };
 use super::super::types::VisualLine;
+use super::super::CANONICAL_LINE_HEIGHT_MIN_EXTRA_PX;
 use cpp::cpp;
 use qmetaobject::QString;
 
@@ -141,6 +142,8 @@ pub fn prepare_paragraph_visual_snapshot(
         let fs = font_size as f32;
         let ff: QString = font_family.to_string().into();
         let ls = line_spacing;
+        // canonical 行高的 4px 保底由 Rust 常量传给 C++，两端共用一份数值。
+        let min_extra_px = CANONICAL_LINE_HEIGHT_MIN_EXTRA_PX;
         // SAFETY: GUI thread only; cache_slot 是文档段落索引，由调用方保证有效。
         cpp!(unsafe [
             para as "QString",
@@ -153,9 +156,10 @@ pub fn prepare_paragraph_visual_snapshot(
             cache_slot as "int",
             ls as "double",
             generation as "uint64_t",
-            generate_animation_visuals as "bool"
+            generate_animation_visuals as "bool",
+            min_extra_px as "double"
         ] {
-            editor_prepare_paragraph_visual_snapshot(para, fs, ff, wrap_w, indent_w, dpr, color, cache_slot, ls, generation, generate_animation_visuals);
+            editor_prepare_paragraph_visual_snapshot(para, fs, ff, wrap_w, indent_w, dpr, color, cache_slot, ls, generation, generate_animation_visuals, min_extra_px);
         });
         return CanonicalParagraphSnapshot {
             paragraph_text: paragraph_text.to_string(),
@@ -169,6 +173,8 @@ pub fn prepare_paragraph_visual_snapshot(
     let fs = font_size as f32;
     let ff: QString = font_family.to_string().into();
     let ls = line_spacing;
+    // canonical 行高的 4px 保底由 Rust 常量传给 C++，两端共用一份数值。
+    let min_extra_px = CANONICAL_LINE_HEIGHT_MIN_EXTRA_PX;
 
     // SAFETY: pointer from Qt scene graph/QML engine; valid while owning QQuickItem/node alive; GUI thread only; null-checked or guaranteed non-null by caller.
     let line_count = cpp!(unsafe [
@@ -182,9 +188,10 @@ pub fn prepare_paragraph_visual_snapshot(
         cache_slot as "int",
         ls as "double",
         generation as "uint64_t",
-        generate_animation_visuals as "bool"
+        generate_animation_visuals as "bool",
+        min_extra_px as "double"
     ] -> i32 as "int" {
-        editor_prepare_paragraph_visual_snapshot(para, fs, ff, wrap_w, indent_w, dpr, color, cache_slot, ls, generation, generate_animation_visuals);
+        editor_prepare_paragraph_visual_snapshot(para, fs, ff, wrap_w, indent_w, dpr, color, cache_slot, ls, generation, generate_animation_visuals, min_extra_px);
         return static_cast<int>(g_canonical_line_buf.size());
     });
 

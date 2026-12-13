@@ -14,6 +14,13 @@ use std::io::{self, BufRead};
 // character was typed twice needs whole-sentence model evidence (see
 // corrector.rs) and is never inferred from adjacency alone.
 
+/// 例外短语两侧各取多少个字符作为上下文。
+///
+/// 窗口只用于判断“例外短语是否靠近匹配点”：太大容易把远处无关文字里的词
+/// 当成例外，太小则比窗口更长的例外短语永远匹配不到。左右必须取同样多的
+/// 字符；旧实现左侧用 `rev().nth(8)` 实际取到第 9 个字符，比右侧多一格。
+const EXCEPTION_CONTEXT_CHARS: usize = 8;
+
 #[derive(Clone, Debug)]
 pub struct RuleSet {
     literal_rules: Vec<LiteralRule>,
@@ -172,27 +179,47 @@ impl RuleSet {
         matches
     }
 
+    /// 匹配点附近是否出现规则自带的例外短语。
+    ///
+    /// 只在匹配点左右各取 `EXCEPTION_CONTEXT_CHARS` 个字符；例外短语本身更长
+    /// 时，窗口至少放宽到能完整容纳该短语，否则长例外永远匹配不到。窗口仍以
+    /// 匹配点为中心，所以“靠近匹配点”的要求不变。
     fn is_exempt(&self, text: &str, start: usize, len: usize, exceptions: &[String]) -> bool {
         if exceptions.is_empty() {
             return false;
         }
-        let context_start = text[..start]
-            .char_indices()
-            .rev()
-            .nth(8)
-            .map(|(byte, _)| byte)
-            .unwrap_or(0);
         let after_match = start + len;
-        let context_end = text[after_match..]
-            .char_indices()
-            .nth(8)
-            .map(|(byte, _)| after_match + byte)
-            .unwrap_or(text.len());
-        let context = &text[context_start..context_end];
-        exceptions
-            .iter()
-            .any(|exception| context.contains(exception))
+        exceptions.iter().any(|exception| {
+            // 每个例外短语各自决定窗口宽度：短语比固定窗口长时必须能完整装下。
+            let context_chars = EXCEPTION_CONTEXT_CHARS.max(exception.chars().count());
+            let context_start = context_start_before(text, start, context_chars);
+            let context_end = context_end_after(text, after_match, context_chars);
+            text[context_start..context_end].contains(exception)
+        })
     }
+}
+
+/// `at` 之前 `chars` 个字符的起始字节；不足 `chars` 个时从全文开头开始。
+///
+/// `chars` 按至少 1 个字符处理：调用方总是传入非零的上下文宽度。
+fn context_start_before(text: &str, at: usize, chars: usize) -> usize {
+    let chars = chars.max(1);
+    text[..at]
+        .char_indices()
+        .rev()
+        .nth(chars - 1)
+        .map_or(0, |(byte, _)| byte)
+}
+
+/// `at` 之后 `chars` 个字符的结束字节；不足 `chars` 个时到全文末尾为止。
+///
+/// `chars` 按至少 1 个字符处理，与 `context_start_before` 保持一致。
+fn context_end_after(text: &str, at: usize, chars: usize) -> usize {
+    let chars = chars.max(1);
+    text[at..]
+        .char_indices()
+        .nth(chars)
+        .map_or(text.len(), |(byte, _)| at + byte)
 }
 
 fn detect_repeated_punctuation(text: &str) -> Vec<RuleMatch> {
@@ -330,5 +357,52 @@ mod tests {
         assert_eq!(matches[0].rule_id, "punctuation.repeated");
         assert_eq!(matches[0].severity, "hint");
         assert_eq!(matches[0].replacement, "？");
+    }
+
+    fn rule_with_exceptions(exceptions: &[&str]) -> RuleSet {
+        let mut rules = RuleSet::empty();
+        rules.add_literal(
+            "fixed.should",
+            "因该",
+            "应该",
+            "error",
+            exceptions.iter().copied(),
+        );
+        rules
+    }
+
+    /// 例外窗口左右对称：第 8 个字符内的例外生效，第 9 个字符处不再算
+    /// “靠近匹配点”。旧实现左侧多取一格，会把左侧第 9 个字符的例外也吞掉。
+    #[test]
+    fn exception_context_is_symmetric_on_both_sides() {
+        let rules = rule_with_exceptions(&["本来"]);
+        for text in [
+            "本来因该",
+            "本来一二三四五六因该",
+            "因该本来",
+            "因该一二三四五六本来",
+        ] {
+            let matches = rules.detect(text);
+            assert!(matches.is_empty(), "{text} 的例外应生效: {matches:?}");
+        }
+        for text in ["本来一二三四五六七因该", "因该一二三四五六七本来"] {
+            let matches = rules.detect(text);
+            assert_eq!(matches.len(), 1, "{text} 的例外已超出窗口: {matches:?}");
+        }
+    }
+
+    /// 例外短语比固定窗口长时，窗口至少放宽到短语长度，否则长例外永远
+    /// 匹配不到；但窗口之外仍然不豁免。
+    #[test]
+    fn long_exception_phrase_gets_a_window_wide_enough_to_match() {
+        let long = "一二三四五六本来七八九十";
+        assert_eq!(long.chars().count(), 12);
+        let rules = rule_with_exceptions(&[long]);
+        for text in [format!("{long}因该"), format!("因该{long}")] {
+            let matches = rules.detect(&text);
+            assert!(matches.is_empty(), "{text} 的长例外应生效: {matches:?}");
+        }
+        let far = format!("{long}一二三四五六七八九十十一十二因该");
+        assert_eq!(rules.detect(&far).len(), 1, "窗口之外的例外不应生效");
     }
 }

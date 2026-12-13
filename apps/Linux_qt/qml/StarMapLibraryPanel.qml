@@ -17,7 +17,8 @@ import org.kde.kirigami as Kirigami
 Rectangle {
     id: root
 
-    required property var dt
+    // 本组件没有消费设计 token 的地方（字号仍是既有裸值 10/11/12），
+    // 因此不声明 dt，调用方也不需要再传。
     property var starmapBackendRef: null
     property var annotationBackendRef: null
     property string scopeJson: "{\"kind\":\"global\"}"

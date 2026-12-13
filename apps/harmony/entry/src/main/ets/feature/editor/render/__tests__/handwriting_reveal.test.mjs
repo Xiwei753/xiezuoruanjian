@@ -55,7 +55,14 @@ test('UTF-16 offsets retain whole scalars and skip unimplemented glyphs', async 
   assert.deepEqual(Array.from(ranges, (r) => [r.start, r.end]), [[9, 10], [11, 13], [13, 14]])
   assert.equal((await api.getHandwritingRanges('', { start: 9, text: '01' })).length, 0)
   assert.equal((await api.getHandwritingRanges(family, { start: 9, text: '01\n' })).length, 0)
-  assert.equal((await api.getHandwritingRanges(family, { start: 9, text: '0'.repeat(12) })).length, 0)
+})
+
+test('a run longer than MAX_GLYPHS keeps the leading ranges instead of dropping the step', async () => {
+  // 长编辑（输入法整句上屏、整段替换/删除）只画前 8 个字形，其余字符
+  // 随正文静态显示；不再整步返回空范围。
+  const ranges = await api.getHandwritingRanges(family, { start: 9, text: '0'.repeat(12) })
+  assert.deepEqual(Array.from(ranges, (r) => [r.start, r.end]),
+    [[9, 10], [10, 11], [11, 12], [12, 13], [13, 14], [14, 15], [15, 16], [16, 17]])
 })
 
 test('clip uses native positions, reveals increasing ink and is removed at completion', async () => {

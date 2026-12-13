@@ -527,8 +527,11 @@ impl LinuxEditorPipeline {
             clipboard_adapter: LinuxQtClipboardFocusAdapter::new(),
             text_revision: 0,
             visual_revision: 0,
-            typing_animation_duration_ms: 160,
-            cursor_animation_duration_ms: 120,
+            // 与 Core `writer_core::settings` 的默认动画时长保持一致
+            //（typing=100ms、smooth cursor=80ms）。`SujianEditorItem` 的同名字段
+            // 在 QML 设置绑定到达前也用这一组值，避免"设置页 80/100、首帧 120/160"。
+            typing_animation_duration_ms: 100,
+            cursor_animation_duration_ms: 80,
             current_layout_snapshot: None,
             layout_revision: LayoutRevision::initial(),
             pending_promoted_layout: None,

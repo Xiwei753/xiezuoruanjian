@@ -65,10 +65,14 @@ impl super::WriterCore {
             }
             "settings.editor.font_size.set" => {
                 if let Some(font_size) = args.get("fontSize").and_then(|v| v.as_f64()) {
-                    if !(10.0..=72.0).contains(&font_size) {
+                    // 与 LocalSettings::validate 使用同一组范围常量；否则这里放行 10/11，
+                    // 写入后会被钳制成 12，调用方看到 success 但字号没有生效。
+                    let min = f64::from(crate::settings::ranges::FONT_SIZE_MIN);
+                    let max = f64::from(crate::settings::ranges::FONT_SIZE_MAX);
+                    if !(min..=max).contains(&font_size) {
                         return Ok(ActionResult {
                             success: false,
-                            message: Some("Font size must be between 10 and 72".to_string()),
+                            message: Some(format!("Font size must be between {min} and {max}")),
                             data: None,
                             proposed_ui: None,
                             requires_confirmation: None,

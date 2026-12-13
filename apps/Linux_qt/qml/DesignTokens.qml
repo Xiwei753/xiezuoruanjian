@@ -22,7 +22,7 @@ QtObject {
     // - applyThemeState() 一次性构建新 theme 对象并整体替换 resolvedTheme，
     //   QML 引擎在下一帧统一更新所有绑定，不在帧内暴露混合中间态。
     // - 派生色（success/warning/info 等）继续从 resolvedTheme 派生。
-    // - 组合色（bg/paper/border/editorText 等）继续从 resolvedTheme 派生。
+    // - 组合色（bg/border/card 等）继续从 resolvedTheme 派生。
 
     /// theme_state_json 字符串（来自 Rust 侧）。
     property string themeStateJson: ""
@@ -189,171 +189,69 @@ QtObject {
     property color primary: qcolor(resolvedTheme.primary)
     property color onPrimary: qcolor(resolvedTheme.on_primary)
     property color primaryContainer: qcolor(resolvedTheme.primary_container)
-    property color onPrimaryContainer: qcolor(resolvedTheme.on_primary_container)
     property color secondary: qcolor(resolvedTheme.secondary)
-    property color onSecondary: qcolor(resolvedTheme.on_secondary)
-    property color secondaryContainer: qcolor(resolvedTheme.secondary_container)
-    property color onSecondaryContainer: qcolor(resolvedTheme.on_secondary_container)
     property color tertiary: qcolor(resolvedTheme.tertiary)
-    property color onTertiary: qcolor(resolvedTheme.on_tertiary)
-    property color tertiaryContainer: qcolor(resolvedTheme.tertiary_container)
-    property color onTertiaryContainer: qcolor(resolvedTheme.on_tertiary_container)
     property color background: qcolor(resolvedTheme.background)
-    property color onBackground: qcolor(resolvedTheme.on_background)
     property color surface: qcolor(resolvedTheme.surface)
     property color onSurface: qcolor(resolvedTheme.on_surface)
-    property color surfaceVariant: qcolor(resolvedTheme.surface_variant)
     property color onSurfaceVariant: qcolor(resolvedTheme.on_surface_variant)
-    property color surfaceTint: qcolor(resolvedTheme.surface_tint)
-    property color surfaceDim: qcolor(resolvedTheme.surface_dim)
-    property color surfaceBright: qcolor(resolvedTheme.surface_bright)
-    property color surfaceContainerLowest: qcolor(resolvedTheme.surface_container_lowest)
     property color surfaceContainerLow: qcolor(resolvedTheme.surface_container_low)
     property color surfaceContainer: qcolor(resolvedTheme.surface_container)
-    property color surfaceContainerHigh: qcolor(resolvedTheme.surface_container_high)
-    property color surfaceContainerHighest: qcolor(resolvedTheme.surface_container_highest)
     property color inverseSurface: qcolor(resolvedTheme.inverse_surface)
-    property color inverseOnSurface: qcolor(resolvedTheme.inverse_on_surface)
-    property color inversePrimary: qcolor(resolvedTheme.inverse_primary)
     property color error: qcolor(resolvedTheme.error)
     property color onError: qcolor(resolvedTheme.on_error)
     property color errorContainer: qcolor(resolvedTheme.error_container)
-    property color onErrorContainer: qcolor(resolvedTheme.on_error_container)
     property color outline: qcolor(resolvedTheme.outline)
-    property color outlineVariant: qcolor(resolvedTheme.outline_variant)
     property color scrim: qcolor(resolvedTheme.scrim)
+    // 弹窗遮罩的唯一来源：32% 黑。页面 Popup.Overlay.modal 与全屏搜索背景
+    // 统一读这里；透明度只维护这一处，避免各文件各写一份 Qt.rgba() 后漂移。
+    property color scrimOverlay: Qt.rgba(scrim.r, scrim.g, scrim.b, 0.32)
 
     // 派生色：没有直接对应的 scheme 字段，继续用 isDark 派生
     property color success: isDark ? Qt.rgba(0.561, 0.839, 0.639, 1) : Qt.rgba(0.122, 0.478, 0.271, 1)
-    property color onSuccess: isDark ? Qt.rgba(0.000, 0.224, 0.114, 1) : Qt.rgba(1.000, 1.000, 1.000, 1)
-    property color successContainer: isDark ? Qt.rgba(0.059, 0.353, 0.188, 1) : Qt.rgba(0.725, 0.941, 0.784, 1)
-    property color onSuccessContainer: isDark ? Qt.rgba(0.725, 0.941, 0.784, 1) : Qt.rgba(0.000, 0.129, 0.059, 1)
     property color warning: isDark ? Qt.rgba(0.957, 0.773, 0.416, 1) : Qt.rgba(0.478, 0.345, 0.000, 1)
-    property color onWarning: isDark ? Qt.rgba(0.251, 0.176, 0.000, 1) : Qt.rgba(1.000, 1.000, 1.000, 1)
-    property color warningContainer: isDark ? Qt.rgba(0.365, 0.259, 0.000, 1) : Qt.rgba(1.000, 0.886, 0.659, 1)
-    property color onWarningContainer: isDark ? Qt.rgba(1.000, 0.886, 0.659, 1) : Qt.rgba(0.149, 0.102, 0.000, 1)
     property color info: primary
-    property color onInfo: onPrimary
-    property color infoContainer: primaryContainer
-    property color onInfoContainer: onPrimaryContainer
 
     // 组合色：基于绑定后的基础色计算
     property color bg: background
-    property color paper: surfaceContainerLow
     property color border: isDark ? Qt.rgba(outline.r, outline.g, outline.b, 0.42) : Qt.rgba(outline.r, outline.g, outline.b, 0.34)
-    property color borderStrong: outline
     property color sidebar: surfaceContainer
     property color card: surfaceContainerLow
-    property color cardHover: surfaceContainer
     property color selected: primaryContainer
-    property color selectedText: onPrimaryContainer
     // Issue #736 评论 5777408243 问题2: textPrimary/textSecondary/editorText/editorBackground
     // 直接读 resolvedTheme 里的语义色字段，不再 textPrimary: onSurface → onSurface: qcolor(...) 多层派生。
     property color textPrimary: qcolor(resolvedTheme.text_primary)
     property color textSecondary: qcolor(resolvedTheme.text_secondary)
     property color textMuted: outline
-    property color textDisabled: isDark ? Qt.rgba(onSurface.r, onSurface.g, onSurface.b, 0.38) : Qt.rgba(onSurface.r, onSurface.g, onSurface.b, 0.38)
-    property color defaultAccent: primary
     property color defaultAccentHover: isDark ? Qt.lighter(primary, 1.08) : Qt.darker(primary, 1.08)
-    property color defaultAccentText: primary
     property color accent: primary
     property color accentSoft: primaryContainer
     property color accentHover: defaultAccentHover
-    property color accentText: onPrimaryContainer
     property color danger: error
     property color dangerContainer: errorContainer
-    property color onDangerContainer: onErrorContainer
 
     property color editorBackground: qcolor(resolvedTheme.editor_background)
     property color editorText: qcolor(resolvedTheme.editor_text)
 
-    // Issue #736 评论 5777408243 问题2: 原始 hex 字符串属性，给 Rust/Q_PROPERTY 字符串消费者直接用，
-    // 避免 QString -> QML color -> toString() -> QString 绕一圈。
-    // 值直接从 resolvedTheme（最终 token snapshot）读取，不再经多层 color 属性派生。
-    // Issue #736 评论 5778543593 修改2: 去掉字符串属性的静默 fallback（|| "" 或 || other_field）。
-    // 字段坏了就明确暴露（undefined），不偷偷继承另一字段。Rust 侧已保证 colors 包含所有字段的最终值。
-    property string onSurfaceHex: resolvedTheme.on_surface
-    property string onSurfaceVariantHex: resolvedTheme.on_surface_variant
-    property string textPrimaryHex: resolvedTheme.text_primary
-    property string textSecondaryHex: resolvedTheme.text_secondary
+    // 原始 hex 字符串，给 Rust/Q_PROPERTY 字符串消费者直接用；值直接取
+    // resolvedTheme 的最终 token，不再经 color → toString 绕一圈。
     property string editorTextHex: resolvedTheme.editor_text
-    property string editorBackgroundHex: resolvedTheme.editor_background
     property string primaryHex: resolvedTheme.primary
     property string selectedTextHex: resolvedTheme.on_primary_container
 
-    property color surfaceFallback: isDark ? "#1A1D23" : "#FCFCFF"
-    property color surfaceContainerLowFallback: isDark ? "#1F2229" : "#F6F8FC"
-    property color borderFallback: isDark ? "#2A2E36" : "#CBD5E1"
-    property color borderWithAlpha: isDark ? Qt.rgba(0.165, 0.173, 0.192, 0.26) : Qt.rgba(0.443, 0.471, 0.502, 0.34)
-    property color primaryFallback: isDark ? "#92CCFF" : "#006497"
-    property color primaryContainerFallback: isDark ? "#004A77" : "#CCE5FF"
-    property color hoverOverlay: isDark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.04)
-    property color pressOverlay: isDark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.08)
-    property color disabledOverlay: isDark ? Qt.rgba(1, 1, 1, 0.04) : Qt.rgba(0, 0, 0, 0.02)
-    property color divider: isDark ? Qt.rgba(0.165, 0.173, 0.192, 0.26) : Qt.rgba(0.839, 0.859, 0.886, 0.52)
-    property color starMapNodeChapter: isDark ? "#4CAF50" : "#2E7D32"
-    property color starMapNodeCharacter: isDark ? "#2196F3" : "#1565C0"
-    property color starMapNodeLocation: isDark ? "#FF9800" : "#E65100"
-    property color starMapNodeEvent: isDark ? "#F44336" : "#C62828"
-    property color starMapNodeConcept: isDark ? "#9C27B0" : "#6A1B9A"
-
-    property var projectAccentColors: isDark
-        ? ["#7B8CDE", "#DE8C7B", "#7BDE8C", "#DE7BC4", "#7BC4DE", "#C4DE7B"]
-        : ["#5B6CAE", "#BE6C5B", "#5BBE6C", "#BE5BA4", "#5BA4BE", "#A4BE5B"]
-
     property int radiusXs: 4
     property int radiusSm: 8
-    property int radiusMd: 12
-    property int radiusLg: 16
     property int radiusXl: 28
-    property int radiusPill: 999
-    property int radiusCard: radiusLg
-    property int radiusPanel: radiusXl
 
-    property int cardRadius: radiusLg
     property int dialogRadius: radiusXl
-    property int fabRadius: radiusLg
-    property int bottomBarRadius: 0
-    property int inputFieldRadius: radiusMd
 
-    property real elevation0: 0
-    property real elevation1: 1
-    property real elevation2: 3
-    property real elevation3: 6
-
-    property int sp4: 4
-    property int sp6: 6
-    property int sp8: 8
-    property int sp10: 10
     property int sp12: 12
     property int sp16: 16
     property int sp20: 20
-    property int sp24: 24
-    property int sp32: 32
-    property int sp40: 40
-    property int sp48: 48
-    property int sp64: 64
-    property int statusDotSize: 7
 
-    property int pageMarginWide: 48
-    property int pageMarginNarrow: 24
     property int maxContentWidth: 1240
-    property int pageHeaderHeight: 76
-    property int cardGap: 16
     property int gridGap: 16
-    property int actionButtonHeight: 40
-    property int actionButtonRadius: 12
-    property int settingsRowHeight: 68
-    property int settingsControlHeight: 40
 
-    property color controlBorder: border
-    property color borderFocus: primary
-    property color inputBg: surfaceContainerLow
-    property color switchTrackOn: primary
-    property color switchTrackOff: surfaceVariant
-    property color switchThumb: isDark ? Qt.rgba(0.847, 0.937, 1.000, 1) : Qt.rgba(1.000, 1.000, 1.000, 1)
-
-    property string fontFamily: "sans-serif"
     // ── 逻辑像素字号（pixelSize，设备相关）──
     // 保留供非字体逻辑像素用途；字体应优先使用下面的 *Pt pointSize token。
     property int display: 28
@@ -362,43 +260,11 @@ QtObject {
     property int body: 14
     property int label: 13
     property int caption: 12
-    property int fontXs: 11
-    property int fontSm: 12
-    property int fontMd: 14
-    property int fontLg: 16
-    property int fontXl: 18
-    property int fontXxl: 22
-    property int fontTitle: 26
 
-    // ── High-DPI：字体 pointSize token（设备无关，跟随桌面 logical DPI / 字体缩放）──
-    // Issue #692: Qt 6 High-DPI 模型下 font.pointSize 才是设备无关字号。
-    // 按旧 pixelSize × 0.75 (72/96) 换算并微调，不简单把旧数字原样当 pt。
-    // 旧 px → 新 pt:  28→21  24→18  18→13.5  14→10.5  13→10  12→9
-    //                 11→8.5  12→9  14→10.5  16→12  18→13.5  22→16  26→19
-    property real displayPt: 21       // 28px → 21pt
-    property real titlePt: 18         // 24px → 18pt
-    property real subtitlePt: 13.5    // 18px → 13.5pt
     property real bodyPt: 10.5        // 14px → 10.5pt
     property real labelPt: 10         // 13px → 9.75pt ≈ 10pt
-    property real captionPt: 9        // 12px → 9pt
-    property real fontXsPt: 8.5       // 11px → 8.25pt ≈ 8.5pt
     property real fontSmPt: 9         // 12px → 9pt
-    property real fontMdPt: 10.5      // 14px → 10.5pt
     property real fontLgPt: 12        // 16px → 12pt
-    property real fontXlPt: 13.5      // 18px → 13.5pt
-    property real fontXxlPt: 16       // 22px → 16.5pt ≈ 16pt
-    property real fontTitlePt: 19     // 26px → 19.5pt ≈ 19pt
-    // 装饰性大字号（emoji / 大图标），旧 32/36/48 px
-    property real fontEmojiSmPt: 24   // 32px → 24pt
-    property real fontEmojiMdPt: 27   // 36px → 27pt
-    property real fontEmojiLgPt: 36   // 48px → 36pt
-
-    property color shadowLight: isDark ? Qt.rgba(0, 0, 0, 0.25) : Qt.rgba(0, 0, 0, 0.06)
-    property color shadowMedium: isDark ? Qt.rgba(0, 0, 0, 0.4) : Qt.rgba(0, 0, 0, 0.10)
-    property color shadowDrawer: isDark ? Qt.rgba(0, 0, 0, 0.5) : Qt.rgba(0, 0, 0, 0.12)
-
-    property int animFast: 120
-    property int animNormal: 200
 
     // Issue #724 评论 5751573705 问题3: themeStateJson 变化时一次性解析并整体替换 resolvedTheme。
     // 这是唯一的颜色更新入口，不再有独立 binding 到 themeControllerRef.*_hex。

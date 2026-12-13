@@ -58,6 +58,9 @@ pub mod qobject {
         #[qproperty(u32, setting_typing_animation_duration_ms, READ = setting_typing_animation_duration_ms, WRITE = set_setting_typing_animation_duration_ms, NOTIFY = settings_changed)]
         #[qproperty(u32, setting_smooth_cursor_duration_ms, READ = setting_smooth_cursor_duration_ms, WRITE = set_setting_smooth_cursor_duration_ms, NOTIFY = settings_changed)]
         #[qproperty(bool, setting_coordinated_text_cursor_animation_enabled, READ = setting_coordinated_text_cursor_animation_enabled, WRITE = set_setting_coordinated_text_cursor_animation_enabled, NOTIFY = settings_changed)]
+        // 界面动画开关（Qt 本地设置）：false 时 QML 过渡时长为 0。
+        // 与 KDE/系统的动画设置无关，见 MotionTokens.qml。
+        #[qproperty(bool, ui_animations_enabled, READ = ui_animations_enabled, WRITE = set_ui_animations_enabled, NOTIFY = settings_changed)]
         #[qproperty(bool, ai_available, READ = ai_available, NOTIFY = ai_available_changed)]
         #[qproperty(bool, ai_enabled, READ = ai_enabled, WRITE = set_ai_enabled, NOTIFY = ai_enabled_changed)]
         #[qproperty(f64, setting_desktop_sidebar_width, READ = setting_desktop_sidebar_width, WRITE = set_setting_desktop_sidebar_width, NOTIFY = settings_changed)]
@@ -90,6 +93,8 @@ pub mod qobject {
         fn setting_smooth_cursor_duration_ms(self: &SettingsBackend) -> u32;
 
         fn setting_coordinated_text_cursor_animation_enabled(self: &SettingsBackend) -> bool;
+
+        fn ui_animations_enabled(self: &SettingsBackend) -> bool;
 
         fn ai_available(self: &SettingsBackend) -> bool;
 
@@ -129,6 +134,8 @@ pub mod qobject {
             self: Pin<&mut SettingsBackend>,
             value: bool,
         );
+
+        fn set_ui_animations_enabled(self: Pin<&mut SettingsBackend>, value: bool);
 
         fn set_ai_enabled(self: Pin<&mut SettingsBackend>, value: bool);
 
@@ -195,6 +202,15 @@ pub mod qobject {
             page_key: QString,
             part: QString,
             collapsed: bool,
+        );
+
+        /// 记录上次窗口尺寸（vp）。main.qml 在窗口大小稳定后调用，
+        /// 下次启动按 DesktopSettings.window_width/height 恢复。
+        #[qinvokable]
+        fn set_desktop_window_size(
+            self: Pin<&mut SettingsBackend>,
+            width: f64,
+            height: f64,
         );
 
         #[qinvokable]
@@ -417,6 +433,20 @@ impl SettingsBackendRust {
             self.settings_changed_pending.set(true);
         }
     }
+    // 界面动画开关：与 DesktopSettings 同一份存储，不进 Core 的设置同步。
+    fn ui_animations_enabled(&self) -> bool {
+        self.with_app(|app| app.current_desktop_layout.ui_animations_enabled)
+            .unwrap_or(true)
+    }
+    fn set_ui_animations_enabled(&mut self, val: bool) {
+        if self
+            .with_app_mut(|app| app.current_desktop_layout.ui_animations_enabled = val)
+            .is_ok()
+        {
+            self.settings_changed_pending.set(true);
+            self.debounced_save_local_settings();
+        }
+    }
     // Issue #756: 协同动画显式模式开关 getter/setter。
     fn setting_coordinated_text_cursor_animation_enabled(&self) -> bool {
         self.snap()
@@ -579,6 +609,23 @@ impl SettingsBackendRust {
             .with_app_mut(|app| {
                 app.current_desktop_layout
                     .set_page_part_collapsed(&page_key, &part, collapsed);
+            })
+            .is_ok();
+        if ok {
+            self.debounced_save_local_settings();
+        }
+    }
+
+    fn set_desktop_window_size(&mut self, width: f64, height: f64) {
+        // 与 main.qml 的最小窗口尺寸保持一致；非法/0 尺寸不落盘，
+        // 避免下次启动把窗口恢复成一个不可见的小条。
+        if !width.is_finite() || !height.is_finite() || width < 320.0 || height < 240.0 {
+            return;
+        }
+        let ok = self
+            .with_app_mut(|app| {
+                app.current_desktop_layout.window_width = width;
+                app.current_desktop_layout.window_height = height;
             })
             .is_ok();
         if ok {
@@ -1087,6 +1134,13 @@ impl qobject::SettingsBackend {
         self.as_mut().flush_pending();
     }
 
+    fn set_desktop_window_size(mut self: Pin<&mut Self>, width: f64, height: f64) {
+        self.as_mut()
+            .rust_mut()
+            .set_desktop_window_size(width, height);
+        self.as_mut().flush_pending();
+    }
+
     fn export_diagnostics_pack(&self) -> qobject::QString {
         let text: String = self.rust().export_diagnostics_pack().into();
         text.into()
@@ -1158,6 +1212,10 @@ impl qobject::SettingsBackend {
     fn setting_coordinated_text_cursor_animation_enabled(&self) -> bool {
         self.rust()
             .setting_coordinated_text_cursor_animation_enabled()
+    }
+
+    fn ui_animations_enabled(&self) -> bool {
+        self.rust().ui_animations_enabled()
     }
 
     fn ai_available(&self) -> bool {
@@ -1267,6 +1325,11 @@ impl qobject::SettingsBackend {
         self.as_mut()
             .rust_mut()
             .set_setting_coordinated_text_cursor_animation_enabled(value);
+        self.as_mut().flush_pending();
+    }
+
+    fn set_ui_animations_enabled(mut self: Pin<&mut Self>, value: bool) {
+        self.as_mut().rust_mut().set_ui_animations_enabled(value);
         self.as_mut().flush_pending();
     }
 

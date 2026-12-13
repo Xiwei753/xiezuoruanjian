@@ -49,6 +49,8 @@ Item {
     property string starmapId: ""
     property string starmapTitle: qsTr("星图")
     required property var dt
+    // Issue #1062 后续：界面动画时长统一走 MotionTokens 并按设置开关归零。
+    MotionTokens { id: motion }
     property var starmapBackendRef: null
     property var workspaceGeneration: 0
     // Issue #1072：全局库 / 作品库各一个模型实例，状态互不覆盖。
@@ -948,7 +950,6 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.preferredHeight: 1
-                                dt: root.dt
                                 starmapBackendRef: root.starmapBackendRef
                                 annotationBackendRef: root.annotationBackendRef
                                 libraryModel: root.globalLibraryModelRef
@@ -986,7 +987,6 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Layout.preferredHeight: 1
-                                dt: root.dt
                                 starmapBackendRef: root.starmapBackendRef
                                 annotationBackendRef: root.annotationBackendRef
                                 libraryModel: root.projectLibraryModelRef
@@ -1102,8 +1102,8 @@ Item {
                                   + leftPaneContainer.width - width / 2))
         y: Math.round((root.height - height) / 2)
 
-        Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
-        Behavior on border.color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+        Behavior on color { ColorAnimation { duration: motion.hoverMs } }
+        Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
 
         Kirigami.Icon {
             anchors.centerIn: parent
@@ -1144,8 +1144,8 @@ Item {
                                   paneSplitView.x + rightPaneSlot.x - width / 2))
         y: Math.round((root.height - height) / 2)
 
-        Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
-        Behavior on border.color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+        Behavior on color { ColorAnimation { duration: motion.hoverMs } }
+        Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
 
         Kirigami.Icon {
             anchors.centerIn: parent

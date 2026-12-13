@@ -15,7 +15,7 @@
 
 [同步历史](SyncPage.qml) 将远端发布失败、本地回执未确认或取消显示为整轮未完成，业务数据组的计数仍按报告原样显示。
 
-普通界面文本使用主题 Label，星图画布和测量探针保留显式标注的原生 Text 以保持排版一致。表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
+普通界面文本使用主题 Label，星图画布和测量探针保留显式标注的原生 Text 以保持排版一致。表单复用 Qt Quick Controls 与 Kirigami Addons FormCard，色彩、图标和间距从 Kirigami.Theme、Icon、Units 获取；圆角优先用 `Kirigami.Units.cornerRadius`，界面过渡时长统一从 [MotionTokens](MotionTokens.qml) 取固定值并由设置页「界面动画」开关归零，不跟随系统动画倍率。行列排版使用 QtQuick.Layouts；展开等局部变化使用 Behavior/NumberAnimation。列表优先绑定相关角色或带 NOTIFY 的属性，避免单项变化使整页重新解析数据；高频指针由已有 Pointer Handler 路由，星图批量几何交给 QSG 图层。[Kirigami](https://api.kde.org/kirigami-index.html) · [Qt Quick 性能](https://doc.qt.io/qt-6.10/qtquick-performance.html)
 
 目录选择使用 QtQuick.Dialogs 的 `FolderDialog.selectedFolder`；该组件从 Qt 6.3 可用，仓库要求的 6.10 已具备。新增顶层页面进入 [Linux QRC](../src/main.rs)，Windows 的 [generate_qrc_resources](../../windows/qt/build.rs) 自动收录本目录非测试顶层 QML/JS。[Qt 6.10 FolderDialog](https://doc.qt.io/qt-6.10/qml-qtquick-dialogs-folderdialog.html)
 
@@ -35,7 +35,7 @@
 
 一键排版的结果与原文相同时，继续保留当前会话和撤销记录。
 
-在左侧目录右键章节名或从同一行的「⋯」菜单[回放整章](ProofReplayDialog.qml)，不会切换当前打开的章节。时间线随章节；每步显示来源设备和发生时间，「本步设备名称」可设置随工作区同步的别名。导出使用本步的证明记录。读帧失败时暂停并保留上一个显示成功的画面；Core 明确返回无记录时清空旧画面并显示空态。逐笔绘制期间暂停会保留当前位置及当前墨迹，继续时从冻结处接着画（最后一步也一样）。仅有检查点时没有可播放的事件。自动向前时允许 Core 短时复用已检查的磁盘视图；打开或手动定位重新检查。
+在左侧目录右键章节名或从同一行的「⋯」菜单[回放整章](ProofReplayDialog.qml)，不会切换当前打开的章节。时间线随章节；每步显示来源设备和发生时间，「本步设备名称」可设置随工作区同步的别名。导出使用本步的证明记录。读帧失败时暂停并保留上一个显示成功的画面；Core 明确返回无记录时清空旧画面并显示空态。逐笔绘制期间暂停会保留当前位置及当前墨迹，继续时从冻结处接着画（最后一步也一样）。单步编辑较长时只对开头一段字形播放笔迹（前 `MAX_ACTIVE` 个字形），其余字符随换行后的正文静态显示，整步仍会回放，不再因为超过 8 个字就丢弃。仅有检查点时没有可播放的事件。自动向前时允许 Core 短时复用已检查的磁盘视图；打开或手动定位重新检查。
 
 [星图创作记录](StarMapProofReplayDialog.qml)使用同一根星图在各设备上的创作时间轴，每步注明原设备，并自动切到该步实际编辑的画布。进度条支持方向键逐事件移动。手动查看当前历史帧可达的子图或返回上层时保留时间位置。设备级证明链和导出不变。读帧失败时暂停并保留最后成功的帧，用户可手动继续。历史帧的跨图连线落在当前图路径的第一个入口；回放直接读取 Core 路径枚举的 ID 字段。切换活动画布时，退场层直接复用旧画布已经发布的节点排版、几何、连线和预览，不再构建一份可编辑模型。祖先连线投影只在完整入口路径和祖先快照都相同的情况下复用；目录已有对应展开项时只更新路由高亮和定位。
 
@@ -55,7 +55,7 @@
 
 [写作统计页](StatsPreviewPage.qml)在完成构造且可见时请求一次快照，隐藏的写作侧栏不提前查询。统计页保留最近成功的总览；热力图、纪录和逐日明细只使用与展开时段（包括自选日期）相同的快照。
 
-[桌面布局](DesktopLayoutState.qml)的首次折叠记录也沿用未修改栏的页面默认，写作页右工具面板默认收起，保存后重开仍保持。
+[桌面布局](DesktopLayoutState.qml)的首次折叠记录也沿用未修改栏的页面默认，写作页右工具面板默认收起，保存后重开仍保持。窗口尺寸首次按屏幕可用区的 70% 打开，之后把用户调整后的尺寸写回本地 DesktopSettings 并在下次启动恢复。
 
 诊断导出反馈将归档路径和错误原因当作纯文本显示，保留路径中的标点。
 

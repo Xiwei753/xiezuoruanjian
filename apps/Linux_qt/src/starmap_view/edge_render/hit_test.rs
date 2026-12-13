@@ -133,8 +133,8 @@ pub(crate) fn hit_test_screen<'a>(
 /// 点到"画出来的边"的最短距离：箭杆 + 箭头三角形。
 ///
 /// 箭头是边的一部分（QML 会 fill 出三角形），只测箭杆会在高倍缩放下出现
-/// "点在箭头上却点不中"：箭头长 10 world、半角 30°，翼尖离主线可达
-/// `10 * sin(30°) = 5 world`，远大于放大后的屏幕折算阈值。
+/// "点在箭头上却点不中"：世界兜底箭头长 `EDGE_ARROW_LENGTH_PX`、半角 30°，
+/// 翼尖离主线可达 `7 * sin(30°) = 3.5 world`，远大于放大后的屏幕折算阈值。
 pub(crate) fn distance_to_edge_render(x: f32, y: f32, r: &EdgeRender) -> f64 {
     let px = f64::from(x);
     let py = f64::from(y);

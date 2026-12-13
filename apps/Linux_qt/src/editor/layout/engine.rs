@@ -96,7 +96,8 @@ cpp! {{
 
     static PreparedParagraphLayoutCore prepare_paragraph_layout_core(
         const QString& paraText, const QFont& font,
-        double wrap_w, double indent_w, double fs, double line_spacing, double metrics_h
+        double wrap_w, double indent_w, double fs, double line_spacing, double metrics_h,
+        double min_extra_px
     ) {
         PreparedParagraphLayoutCore result;
         result.layout = new QTextLayout(paraText, font);
@@ -115,11 +116,14 @@ cpp! {{
             if (!line.isValid()) break;
             double lineWrap = first ? (wrap_w - indent_w) : wrap_w;
             line.setLineWidth(lineWrap);
-            // canonical 行高公式与 Rust 侧 actual_line_h 完全一致：
-            // max(font_size * line_spacing, font_size + 4.0, metrics_h, line.ascent()+line.descent())
+            // canonical 行高公式与 Rust 侧 canonical_line_height 完全一致：
+            // max(font_size * line_spacing, font_size + min_extra_px, metrics_h,
+            //     line.ascent()+line.descent())。
+            // 4px 保底由 Rust 常量 CANONICAL_LINE_HEIGHT_MIN_EXTRA_PX 经参数传入，
+            // C++ 不再写字面量，避免两端行高口径各自漂移。
             double qt_metrics_h = line.ascent() + line.descent();
             double canonical_line_h = std::max(fs * line_spacing,
-                std::max(fs + 4.0, std::max(metrics_h, qt_metrics_h)));
+                std::max(fs + min_extra_px, std::max(metrics_h, qt_metrics_h)));
             double line_x = first ? indent_w : 0.0;
             line.setPosition(QPointF(line_x, local_y));
             local_y += canonical_line_h;
@@ -265,7 +269,8 @@ cpp! {{
         int cache_slot,
         double line_spacing,
         uint64_t generation,
-        bool generate_animation_visuals
+        bool generate_animation_visuals,
+        double min_extra_px
     ) {
         g_canonical_line_buf.clear();
         g_canonical_cluster_buf.clear();
@@ -297,7 +302,7 @@ cpp! {{
         // 从这一个已排好版（含 setPosition）的 layout 同时提取 line/cluster/cursor 数据，
         // 然后存入 g_layout_generations[generation]，供 rebuild_text_node_from_paragraphs() 消费。
         auto core = prepare_paragraph_layout_core(
-            paraText, font, wrap_w, indent_w, fs, line_spacing, metrics_h);
+            paraText, font, wrap_w, indent_w, fs, line_spacing, metrics_h, min_extra_px);
         auto* layout = core.layout;
         QVector<QTextLine>& textLines = core.textLines;
 

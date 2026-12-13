@@ -28,25 +28,56 @@ fn first_free_embed_position(
 ) -> crate::starmap::types::StarMapPoint {
     const COLUMN_STEP: f64 = 320.0;
     const ROW_STEP: f64 = 220.0;
+    const POSITION_TOLERANCE: f64 = 1.0;
+    // 占用判定按“同一个落点”比较：首页网格的行列间距远大于容差，所以
+    // 这里等价于判断候选坐标是否已经落在某个节点/嵌入的位置上。
+    let is_occupied = |candidate: &crate::starmap::types::StarMapPoint| {
+        graph
+            .embeds
+            .iter()
+            .map(|embed| &embed.position)
+            .chain(graph.nodes.iter().map(|node| &node.position))
+            .any(|position| {
+                (position.x - candidate.x).abs() <= POSITION_TOLERANCE
+                    && (position.y - candidate.y).abs() <= POSITION_TOLERANCE
+            })
+    };
     for row in 0..100 {
         for column in 0..4 {
             let candidate = crate::starmap::types::StarMapPoint {
                 x: f64::from(column) * COLUMN_STEP,
                 y: f64::from(row) * ROW_STEP,
             };
-            let mut occupied_positions = graph
-                .embeds
-                .iter()
-                .map(|embed| &embed.position)
-                .chain(graph.nodes.iter().map(|node| &node.position));
-            if occupied_positions.all(|position| {
-                (position.x - candidate.x).abs() > 1.0 || (position.y - candidate.y).abs() > 1.0
-            }) {
+            if !is_occupied(&candidate) {
                 return candidate;
             }
         }
     }
-    crate::starmap::types::StarMapPoint::default()
+    // 兜底而不是正常路径：100 行 × 4 列的首页网格全部被占满时，旧实现返回
+    // `StarMapPoint::default()`，即 (0,0)，必然和已有对象完全重合。这里把新
+    // 嵌入放到所有现有节点/嵌入的最低点下方空出一行，x 仍从 0 开始：结果只由
+    // 图本身决定，同一张图重复拖放不会漂移，也不会和任何现有位置重合。
+    let lowest_y = graph
+        .embeds
+        .iter()
+        .map(|embed| embed.position.y)
+        .chain(graph.nodes.iter().map(|node| node.position.y))
+        .reduce(f64::max);
+    let mut fallback = crate::starmap::types::StarMapPoint {
+        x: 0.0,
+        y: lowest_y.map_or(0.0, |lowest| lowest + ROW_STEP),
+    };
+    // 最低点再加一行已经高于所有现有位置，正常数据一次就空出；这里仍逐行
+    // 下移并限制次数，只是防 f64 精度已经无法再加 ROW_STEP 的异常坐标把
+    // 调用方卡死。
+    let max_attempts = graph.nodes.len() + graph.embeds.len();
+    for _ in 0..=max_attempts {
+        if !is_occupied(&fallback) {
+            break;
+        }
+        fallback.y += ROW_STEP;
+    }
+    fallback
 }
 
 /// Portal 目的地或 anchor ID 集合是否变化。
@@ -1748,4 +1779,69 @@ fn collect_external_refs(
             label: dep.label.clone(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node_at(id: &str, x: f64, y: f64) -> crate::starmap::types::StarMapNode {
+        crate::starmap::types::StarMapNode {
+            id: id.to_string(),
+            asset_id: id.to_string(),
+            title: id.to_string(),
+            kind: crate::starmap::types::StarMapNodeKind::Character,
+            payload: None,
+            content: crate::starmap::semantic::StarMapNodeContent::Empty,
+            anchors: Vec::new(),
+            portal: None,
+            position: crate::starmap::types::StarMapPoint { x, y },
+            style: crate::starmap::types::StarMapNodeStyle::default(),
+            provenance: crate::starmap::semantic::StarMapProvenance::default(),
+            created_at: 0,
+            updated_at: 0,
+            definition_revision: 0,
+        }
+    }
+
+    /// 首页网格 100 行 × 4 列全占满时，兜底坐标落在所有现有对象下方，
+    /// 不再退回 (0,0) 与已有对象完全重合。
+    #[test]
+    fn full_home_grid_falls_back_below_lowest_object() {
+        let mut graph = crate::starmap::types::StarMapGraph::default();
+        for row in 0..100 {
+            for column in 0..4 {
+                graph.nodes.push(node_at(
+                    &format!("n_{row}_{column}"),
+                    f64::from(column) * 320.0,
+                    f64::from(row) * 220.0,
+                ));
+            }
+        }
+
+        let position = first_free_embed_position(&graph);
+
+        assert_eq!(position.x, 0.0);
+        // 网格最低一行是 y = 99 * 220 = 21780，兜底再让出一行。
+        assert_eq!(position.y, 22000.0);
+        assert!(
+            graph
+                .nodes
+                .iter()
+                .all(|node| node.position != position),
+            "兜底坐标不能与任何现有对象完全重合"
+        );
+    }
+
+    /// 网格有空位时仍走原有布局路径，不会多让出一行。
+    #[test]
+    fn free_home_grid_slot_keeps_original_position() {
+        let mut graph = crate::starmap::types::StarMapGraph::default();
+        graph.nodes.push(node_at("n_origin", 0.0, 0.0));
+
+        assert_eq!(
+            first_free_embed_position(&graph),
+            crate::starmap::types::StarMapPoint { x: 320.0, y: 0.0 }
+        );
+    }
 }

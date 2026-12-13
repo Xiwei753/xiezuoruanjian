@@ -218,6 +218,9 @@ impl SujianEditorItem {
                 self.current_typing_animation_duration_ms,
                 self.document_session,
                 viewport,
+                // 局部段落位移的视口预取边距需要与当前排版相同的字号/行距。
+                f64::from(self.current_font_pixel_size),
+                f64::from(self.current_line_spacing),
             )
         } else {
             None

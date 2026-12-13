@@ -36,6 +36,7 @@
 
 import QtQuick
 import QtQuick.Controls as Controls
+import org.kde.kirigami.platform as Kirigami
 import Sujian 1.0
 import "StarMapPathPlanner.js" as StarMapPathPlanner
 import "StarMapNodeMetrics.js" as StarMapNodeMetrics
@@ -44,6 +45,8 @@ Item {
     id: scene
 
     required property var dt
+    // Issue #1062 后续：节点展开/收起动画时长统一走 MotionTokens。
+    MotionTokens { id: motion }
     readonly property int _nodeTitlePixelSize: Math.max(1, Math.round(StarMapNodeMetrics.TITLE_FONT_SIZE * _safeZoom))
     readonly property int _nodeBodyPixelSize: Math.max(1, Math.round(StarMapNodeMetrics.BODY_FONT_SIZE * _safeZoom))
     required property color canvasBackgroundColor
@@ -1589,7 +1592,9 @@ Item {
         anchorY: scene._worldAnchorY
         reveal: scene.overviewDotsOnly ? 0 : scene.collapsingToOverview ? scene._reveal : 1
         revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS
-        cornerRadius: scene.dt.radiusSm
+        // KDE 标准圆角：与按钮和其他矩形元素共享，平台插件可覆盖；
+        // 不再读 DesignTokens.radiusSm（8），避免节点与原生 KDE 控件不一致。
+        cornerRadius: Kirigami.Units.cornerRadius
         visibleTextCount: scene._visibleTextInstances
         nodeFillHex: String(scene.overviewDotsOnly ? scene.dt.textSecondary : scene._surfaceContainer)
         nodeBorderHex: String(scene.overviewDotsOnly ? scene.dt.textSecondary : scene._border)
@@ -2036,7 +2041,9 @@ Item {
                 finishCollapse()
                 return
             }
-            collapseAnimation.duration = Math.max(70, Math.round(180 * transitionProgress))
+            collapseAnimation.duration = motion.enabled
+                    ? Math.max(1, Math.round(motion.paneMs * transitionProgress))
+                    : 0
             collapseAnimation.start()
         }
 
@@ -2045,7 +2052,7 @@ Item {
             target: editOverlay
             property: "transitionProgress"
             to: 1
-            duration: 190
+            duration: motion.paneMs
             easing.type: Easing.OutCubic
             onFinished: {
                 if (scene.editingNodeId === "" || editOverlay._closing
@@ -2061,7 +2068,7 @@ Item {
             target: editOverlay
             property: "transitionProgress"
             to: 0
-            duration: 180
+            duration: motion.paneMs
             easing.type: Easing.InCubic
             onFinished: {
                 if (editOverlay._closing

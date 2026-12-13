@@ -20,6 +20,7 @@
 // - paragraph_layout_store: Issue #901 稳定段落身份 + 布局缓存
 // - paragraph_height_index: Issue #901 Fenwick 树段落前缀高度索引
 // - chunked_vec: Issue #901 第三十三轮问题3 分块前缀和 + 分块 slot 映射
+// - 模块根部: 跨 Rust/C++/渲染共用的排版口径（canonical 行高、视口预取边距）
 
 mod canonical_snapshot;
 // Issue #901 第三十四轮缺口2: chunked_vec 对 crate 可见，供 pipeline/tests.rs 等构造 ChunkedSlotMap。
@@ -74,6 +75,47 @@ pub use types::{
     CaretAffinity, CaretRect, CursorLayoutRect, LayoutParams, LayoutSnapshot, ParagraphId,
     PreparedLayoutHandle, PromotedLayout, QtLayoutId, QtLayoutLease, VisualLine,
 };
+
+// ── 共享排版口径 ──
+//
+// 这些数值同时被 Rust 的 canonical 排版、C++ 的 QTextLine::setPosition、视口裁剪和
+// 动画/渲染的预取范围使用。集中在本模块根部，避免各调用点各写一套字面量后漂移。
+
+/// Canonical 行高在“字号 + 额外间距”上的最小保底（逻辑像素）。
+///
+/// Rust 的 canonical 排版与 `engine.rs` 中 C++ `QTextLine::setPosition` 必须
+/// 使用同一份行高公式，否则同一段落的两层几何会错位。把 4.0 收成一个常量后，
+/// C++ 侧通过 `cpp!` 参数接收，不再各自写字面量。
+pub const CANONICAL_LINE_HEIGHT_MIN_EXTRA_PX: f64 = 4.0;
+
+/// Canonical 行高：`max(font_size * line_spacing, font_size + 4px, 字体度量高)`。
+///
+/// `metrics_h` 是字体 ascent + descent；字体度量可能高于行距倍数，
+/// 取最大值保证字形不会被行裁切。数值口径与改动前完全一致。
+pub fn canonical_line_height(font_size: f64, line_spacing: f64, metrics_h: f64) -> f64 {
+    (font_size * line_spacing)
+        .max(font_size + CANONICAL_LINE_HEIGHT_MIN_EXTRA_PX)
+        .max(metrics_h)
+}
+
+/// 视口预取边距的下限（逻辑像素）。
+///
+/// 保留原有的 100 逻辑像素兜底：极矮窗口或首帧排版时，即使一屏和两行都很小，
+/// 也预取附近内容，避免滚动进入视口时先露白再补排。
+pub const MIN_PREFETCH_PX: f64 = 100.0;
+
+/// 视口预取边距（逻辑像素）。
+///
+/// 取 `viewport_h`（至少覆盖一屏，滚动时上下各有整屏余量）、
+/// `font_size * line_spacing * 2.0`（至少覆盖两行正文，窄视口下仍能预排下一行）
+/// 与 `MIN_PREFETCH_PX` 的最大值。调用方把它加在视口上下两侧；
+/// 这里的单位是逻辑像素：编辑器文档坐标与逻辑像素 1:1，
+/// DPR 只影响纹理栅格化，不参与预取范围计算。
+pub fn viewport_prefetch_margin(font_size: f64, line_spacing: f64, viewport_h: f64) -> f64 {
+    viewport_h
+        .max(font_size * line_spacing * 2.0)
+        .max(MIN_PREFETCH_PX)
+}
 
 /// Issue #1061 第 1 项：一次 [`EditorLayout::snapshot`] 的正文增量布局指标。
 ///

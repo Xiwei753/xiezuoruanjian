@@ -195,7 +195,13 @@ pub fn redact_secrets_from_message(
 
     // 2. Redact known token if provided
     if let Some(token) = known_token {
-        if !token.is_empty() && token.len() >= 4 {
+        // token 是调用方已知的本次凭证，长度不能作为“是否值得脱敏”的依据：
+        // 旧实现要求至少 4 字节，1–3 个字符的凭证会原样留在错误日志里，和
+        // “redact every occurrence”的约定相反；而 `len()` 是字节数，两个汉字
+        // 的短密码反而会被当成“够长”。这里只跳过空 token——空串做替换会在
+        // 每个字符之间插入掩码。短 token 可能顺带掩盖消息里相同的普通片段，
+        // 这是可接受的代价：宁可多打码，也不能把凭证写进日志。
+        if !token.is_empty() {
             result = result.replace(token, "***REDACTED***");
         }
     }
@@ -275,5 +281,30 @@ mod tests {
             "https://github.com/repo.git"
         );
         assert_eq!(mask_token_in_url("Just some text"), "Just some text");
+    }
+
+    #[test]
+    fn short_known_tokens_are_still_redacted() {
+        // 1–3 个字符的凭证同样会出现在 git 错误里，不能因为短就不脱敏。
+        assert_eq!(
+            redact_secrets_from_message(
+                "fatal: authentication failed, bad credentials ab1",
+                Some("ab1"),
+                None,
+            ),
+            "fatal: authentication failed, bad credentials ***REDACTED***"
+        );
+        // 旧门槛按字节数判断，单个汉字的短密码反而漏掉；这里同样整段打码。
+        assert_eq!(
+            redact_secrets_from_message("密码错误：密", Some("密"), None),
+            "***REDACTED***码错误：***REDACTED***"
+        );
+    }
+
+    #[test]
+    fn empty_known_token_does_not_rewrite_the_message() {
+        // 空串做替换会在每个字符之间插入掩码，所以只跳过空 token。
+        let message = "fatal: unable to access the remote";
+        assert_eq!(redact_secrets_from_message(message, Some(""), None), message);
     }
 }

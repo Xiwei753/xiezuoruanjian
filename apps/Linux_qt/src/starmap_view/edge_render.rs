@@ -19,11 +19,16 @@ use writer_core::starmap::types::StarMapGraph;
 #[cfg(test)]
 use super::hittest::{point_in_triangle, point_to_segment_distance};
 
-const DEFAULT_ARROW_LENGTH: f64 = 10.0;
-/// 边命中容差（屏幕像素）。线宽与箭头尺寸同样按屏幕像素定义，
-/// 命中与显示必须使用同一组常量。
+/// 边命中容差（屏幕像素）。
+///
+/// 屏幕命中与原生 QSG 箭头都按屏幕像素工作；世界坐标命中另有
+/// `DEFAULT_HIT_THRESHOLD` 的兜底阈值，两者不混用。
 pub const EDGE_HIT_THRESHOLD_PX: f64 = 10.0;
-/// 边箭头在屏幕上的固定尺寸；原生 QSG 与命中测试共用。
+/// 边箭头在屏幕上的固定长度（逻辑像素）——箭头尺寸的唯一来源。
+///
+/// 原生 QSG 图层和屏幕命中都按这个长度绘制/判定固定像素箭头；
+/// `EdgeRender.arrow_*` 的 world 三角形由同一常量生成，只作为
+/// zoom=1 时与屏幕箭头同尺寸的兜底几何，不再单独维护第二套长度。
 pub const EDGE_ARROW_LENGTH_PX: f64 = 7.0;
 pub const EDGE_ARROW_HALF_WIDTH_PX: f64 = 4.0;
 /// 边命中的兜底阈值（world 单位，仅供无缩放的 Rust 调用方/测试使用）。
@@ -81,7 +86,12 @@ pub struct EdgeRenderBatch {
 /// `from_cx/cy`、`to_cx/cy`：端点形状中心点。
 /// `start_x/y`、`end_x/y`：边线段起止点 = 各自形状（Node 矩形 / Embed 圆周）与
 ///   连线的真实边界交点，含双向偏移。
-/// `arrow_tip/left/right`：箭头三角形的三个顶点。
+/// `arrow_tip/left/right`：箭头三角形的三个顶点，世界坐标。
+///
+/// 箭头视觉尺寸只有 `EDGE_ARROW_LENGTH_PX` 一个来源：世界坐标三角形以
+/// `arrow_length = EDGE_ARROW_LENGTH_PX` 生成，所以只在 zoom=1 时与屏幕上的
+/// 固定像素箭头同尺寸。原生 QSG 绘制与屏幕命中都在投影后按固定像素重建箭头，
+/// 不直接消费这三个 world 顶点；它们是无缩放 Rust 世界命中与测试的兜底几何。
 /// `label_x/y`：落在实际折线上的标签定位点。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -159,18 +169,22 @@ impl EdgeRender {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EdgeRenderParams {
+    /// 世界坐标兜底箭头长度；默认值就是 `EDGE_ARROW_LENGTH_PX`。
+    ///
+    /// 只在 zoom=1 时与屏幕上的固定像素箭头同尺寸，不另设第二套 world 默认值。
     #[serde(default = "default_arrow_length")]
     pub arrow_length: f64,
 }
 
+/// serde 缺省值：直接复用屏幕箭头长度，避免两套默认值漂移。
 fn default_arrow_length() -> f64 {
-    DEFAULT_ARROW_LENGTH
+    EDGE_ARROW_LENGTH_PX
 }
 
 impl Default for EdgeRenderParams {
     fn default() -> Self {
         Self {
-            arrow_length: DEFAULT_ARROW_LENGTH,
+            arrow_length: EDGE_ARROW_LENGTH_PX,
         }
     }
 }

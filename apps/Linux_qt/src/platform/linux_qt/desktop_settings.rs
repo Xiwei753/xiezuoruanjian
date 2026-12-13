@@ -63,9 +63,10 @@ pub struct DesktopSettings {
     /// 布局迁移版本；全新配置直接写入当前版本，旧文件缺少时为 0。
     #[serde(default)]
     pub layout_version: u32,
-    /// 上次窗口宽度（vp）。0 表示未记录，由 QML 按屏幕可用几何决定。
+    /// 上次窗口宽度（vp）。0 表示首次启动、尚未记录，由 QML 取屏幕可用宽度的 70%。
+    /// 非 0 时 main.qml 直接恢复该尺寸（仍夹到当前屏幕可用区内）。
     pub window_width: f64,
-    /// 上次窗口高度（vp）。0 表示未记录。
+    /// 上次窗口高度（vp）。0 表示首次启动、尚未记录。
     pub window_height: f64,
     /// 章节导航 / 列表侧栏宽度（vp）。
     pub desktop_sidebar_width: f64,
@@ -73,6 +74,9 @@ pub struct DesktopSettings {
     pub desktop_tool_pane_width: f64,
     /// 编辑器正文列宽度（vp）。0 表示不额外限宽。
     pub desktop_editor_width: f64,
+    /// 界面动画开关。false 时 QML 过渡时长为 0（立即完成）。
+    /// 这是应用自己的开关：不读取 KDE/系统的动画设置，也不跟随其缩放。
+    pub ui_animations_enabled: bool,
     /// Issue #1014：各页面手动拖动后的栏宽覆盖。页面 key 见 `DesktopLayoutState.qml`。
     pub page_pane_overrides: BTreeMap<String, PagePaneWidths>,
     /// Issue #1014：各页面左栏 / 右栏 / 顶栏的折叠状态。
@@ -83,14 +87,17 @@ impl Default for DesktopSettings {
     fn default() -> Self {
         Self {
             layout_version: CURRENT_LAYOUT_VERSION,
-            // 与 main.qml 的初始窗口尺寸默认值一致。
-            window_width: 1100.0,
-            window_height: 768.0,
+            // 0 = 尚未记录：首次启动由 main.qml 按屏幕可用尺寸决定（70%），
+            // 之后每次改变窗口大小都会写回这两个字段并在下次启动恢复。
+            window_width: 0.0,
+            window_height: 0.0,
             // 与旧 Core LayoutMetrics.list_pane_width_dp 一致的合理默认。
             desktop_sidebar_width: 240.0,
             // Issue #922：右工具 pane 宽度默认 240（与 LeftDrawer / 主题一致）。
             desktop_tool_pane_width: 240.0,
             desktop_editor_width: 0.0,
+            // 界面动画默认开启；这是应用自己的开关，不读取系统动画设置。
+            ui_animations_enabled: true,
             page_pane_overrides: BTreeMap::new(),
             page_collapsed: BTreeMap::new(),
         }

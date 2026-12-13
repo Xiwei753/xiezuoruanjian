@@ -30,9 +30,10 @@ use super::layout_types::{
 /// 平台端显示层常量：节点默认圆角。
 ///
 /// Core 只保存 `StarMapNode.position`（节点左上角坐标），不含宽高/圆角——
-/// 那是纯显示参数，按「Core 不管显示层」契约归平台端。QML 侧
-/// `buildModels()` 用同样的默认值，两处必须一致。
-const DEFAULT_NODE_RADIUS: f32 = 30.0;
+/// 那是纯显示参数，按「Core 不管显示层」契约归平台端。
+/// 取值与 Kirigami.Units.cornerRadius 默认值（5）一致；该字段只是序列化兜底，
+/// 界面圆角以 QML token 为准。
+const DEFAULT_NODE_RADIUS: f32 = 5.0;
 
 /// 成功结果的 envelope 包装。
 fn envelope_ok<T: serde::Serialize>(data: T) -> String {

@@ -313,8 +313,11 @@ impl SujianEditorItem {
     ) -> bool {
         let edited = edited.to_string();
         let offset = byte_offset as usize;
+        // 长编辑（输入法整句上屏、整段替换/删除）也要有回放动画：`start_replay`
+        // 只给前 MAX_ACTIVE 个字形建立任务，其余字符留在已重新排版的正文里静态
+        // 显示，整步仍按一次编辑播放。这里只拒绝空文本和落点对不上的提示，
+        // 不再按长度整步丢弃。
         if edited.is_empty()
-            || edited.chars().take(9).count() > 8
             || !self
                 .pipeline
                 .committed_text()

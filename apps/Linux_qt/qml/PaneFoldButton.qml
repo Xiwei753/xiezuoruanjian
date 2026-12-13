@@ -24,6 +24,8 @@ import org.kde.kirigami as Kirigami
 ToolButton {
     id: root
 
+    MotionTokens { id: motion }
+
     // 调用方注入的 DesignTokens（Issue #900 后不再读取，仅保留属性签名）。
     required property var dt
 
@@ -53,7 +55,7 @@ ToolButton {
             rotation: root.glyph === "\u2303" ? 180 : 0
             Behavior on rotation {
                 NumberAnimation {
-                    duration: 180
+                    duration: motion.paneMs
                     easing.type: Easing.OutCubic
                 }
             }

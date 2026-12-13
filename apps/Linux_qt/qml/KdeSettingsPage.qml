@@ -134,6 +134,8 @@ ScrollView {
     property var syncBackendRef: null
     property var editorBackendRef: null
     property var themeControllerRef: null
+    // 设计 token；设置页本身走 KDE 原生控件，这里只透传给需要遮罩/颜色的子页。
+    property var dt: null
     // Issue #1014：AI 设置组与写作栏 AI 面板共享同一份 Agent CLI 清单/选择。
     property var beforeSyncHook: null
     // 宽屏顶部搜索关键词：只做分组过滤，不改任何设置读取/保存路径。
@@ -235,6 +237,7 @@ ScrollView {
         updatingValues = true
         autoSave.checked = settingsBackendRef.setting_auto_save_enabled
         typingAnim.checked = settingsBackendRef.setting_typing_animation_enabled
+        uiAnimations.checked = settingsBackendRef.ui_animations_enabled !== false
         smoothCursor.checked = settingsBackendRef.setting_smooth_cursor_enabled
         coordinatedAnim.checked = settingsBackendRef.setting_coordinated_text_cursor_animation_enabled
         aiSwitch.checked = settingsBackendRef.ai_enabled
@@ -611,6 +614,14 @@ ScrollView {
 
                     FormCard.FormCard {
                         Layout.fillWidth: true
+                        // 应用自己的界面动画总开关。应用固定时长、不读取系统/KDE
+                        // 动画设置（见 MotionTokens.qml）；关闭后所有过渡立即完成。
+                        FormCard.FormSwitchDelegate {
+                            id: uiAnimations
+                            text: qsTr("界面动画（不跟随系统）")
+                            description: qsTr("面板、弹窗、菜单的过渡使用应用内置时长，与系统的“关闭动画”开关无关；关闭后立即完成")
+                            onToggled: root.setSwitchValue(uiAnimations, "ui_animations_enabled", uiAnimations.checked)
+                        }
                         FormCard.FormSwitchDelegate {
                             id: autoIndent
                             text: qsTr("自动首行缩进")
@@ -828,6 +839,7 @@ ScrollView {
                     SyncPage {
                         // Issue #900 复核：与「保存和同步」卡片一起折叠。
                         Layout.fillWidth: true
+                        dt: root.dt
                         syncBackendRef: root.syncBackendRef
                         workspaceBackendRef: root.workspaceBackendRef
                         beforeSyncHook: function() {

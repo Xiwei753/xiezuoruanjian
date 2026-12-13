@@ -13,6 +13,8 @@ use super::super::super::paragraph_layout_store::{
 };
 // Issue #901 第三十四轮缺口2: ChunkedSlotMap 替代 HashMap<ParagraphId, usize>。
 use super::super::super::chunked_vec::{ChunkedSlotMap, PersistentChunkedVec};
+// canonical 行高公式收口在 layout 模块根部，C++/Rust 共用同一份 4px 保底口径。
+use super::super::super::canonical_line_height;
 // Issue #901 第十三轮问题1+2+6: 引入 ParagraphOffsetIndex 作为段首坐标权威来源。
 use super::super::super::paragraph_height_index::ParagraphHeightIndex;
 use super::super::super::paragraph_height_index::ParagraphLineCountIndex;
@@ -235,9 +237,8 @@ pub(super) fn prepare_document_visual_snapshot_impl(
 
     let metrics_h = get_font_ascent(font_family, font_size as f32)
         + get_font_descent(font_family, font_size as f32);
-    let line_height = (font_size * line_spacing)
-        .max(font_size + 4.0)
-        .max(metrics_h);
+    // 行高口径与 C++ 侧 QTextLine::setPosition 共用同一函数，避免两层几何错位。
+    let line_height = canonical_line_height(font_size, line_spacing, metrics_h);
     let available = (width - padding * 2.0).max(font_size);
 
     let mut paragraphs = Vec::new();
@@ -757,9 +758,8 @@ pub(super) fn prepare_incremental_visual_snapshot_impl(
 ) -> CanonicalDocumentVisualSnapshot {
     let metrics_h = get_font_ascent(font_family, font_size as f32)
         + get_font_descent(font_family, font_size as f32);
-    let line_height = (font_size * line_spacing)
-        .max(font_size + 4.0)
-        .max(metrics_h);
+    // 行高口径与 C++ 侧 QTextLine::setPosition 共用同一函数，避免两层几何错位。
+    let line_height = canonical_line_height(font_size, line_spacing, metrics_h);
     let available = (width - padding * 2.0).max(font_size);
 
     // ── 1. 判断是否需要全局重排 ──
@@ -2127,9 +2127,8 @@ pub fn prepare_affected_paragraphs_visual_snapshot(
 ) -> CanonicalDocumentVisualSnapshot {
     let metrics_h = get_font_ascent(font_family, font_size as f32)
         + get_font_descent(font_family, font_size as f32);
-    let line_height = (font_size * line_spacing)
-        .max(font_size + 4.0)
-        .max(metrics_h);
+    // 行高口径与 C++ 侧 QTextLine::setPosition 共用同一函数，避免两层几何错位。
+    let line_height = canonical_line_height(font_size, line_spacing, metrics_h);
     let available = (width - padding * 2.0).max(font_size);
 
     let mut affected_para_indices: Vec<usize> = Vec::new();

@@ -21,6 +21,9 @@ Item {
     z: 1000
 
     property var searchBackendRef: null
+    // 设计 token 由调用方注入；搜索浮层是可独立加载的全屏 Item，未接线时
+    // 用 32% 黑兜底，保证遮罩仍可渲染且不读 null 的属性。
+    property var dt: null
     property var context: ({})
     property string selectedScope: "all"
     readonly property var searchScopes: [
@@ -229,7 +232,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.38)
+        // 遮罩统一取 DesignTokens.scrimOverlay（32% 黑）；此前单独写 0.38，
+        // 与星图/同步弹窗的 0.32 不一致。
+        color: root.dt ? root.dt.scrimOverlay : Qt.rgba(0, 0, 0, 0.32)
         MouseArea {
             anchors.fill: parent
             onClicked: root.close(true)

@@ -23,6 +23,7 @@ use super::layout_snapshot::{EditorLayoutSnapshot, ShapingIdentity, SourceRect};
 use super::qt_text_node::AnimationClipRect;
 use super::render_plan::TextAnimationGlyphInfo;
 use super::snapshot_id::LineSnapshotId;
+use crate::editor::layout::viewport_prefetch_margin;
 use writer_core::editor::EditorEditResult;
 
 /// Issue #904：字形片段使用的本地矩形（文档坐标），与静态层同坐标系。
@@ -327,6 +328,9 @@ impl TextMotion {
         duration_ms: u32,
         session: u64,
         viewport: LocalRect,
+        // 视口预取边距按字号/行距计算（至少两行正文），与排版同一口径。
+        font_size: f64,
+        line_spacing: f64,
     ) -> Option<Self> {
         let (old_start, old_end, new_start, new_end) = edit_ranges(edit)?;
         if old_start == old_end && new_start == new_end {
@@ -373,11 +377,17 @@ impl TextMotion {
         // 集合（旧/新版分别找，不把 layout_spans 扩展取到的未改后续行算成内容已改）。
         let content_changed_ids = content_changed_paragraph_ids(edit, old_layout, new_layout);
         // collect_paragraph_moves 只输出未变内容、纯整体移动的段落。
-        let paragraph_moves =
-            collect_paragraph_moves(old_layout, new_layout, &viewport, &affected_ids)
-                .into_iter()
-                .filter(|m| !content_changed_ids.contains(&m.paragraph_id))
-                .collect::<Vec<_>>();
+        let paragraph_moves = collect_paragraph_moves(
+            old_layout,
+            new_layout,
+            &viewport,
+            &affected_ids,
+            font_size,
+            line_spacing,
+        )
+        .into_iter()
+        .filter(|m| !content_changed_ids.contains(&m.paragraph_id))
+        .collect::<Vec<_>>();
         // moved_paragraphs 直接取最终的 paragraph_moves，不再过滤一份、渲染另一份。
         // 同一段落只能由一种位移路径接管。
         let moved_paragraphs: Vec<u64> = paragraph_moves.iter().map(|m| m.paragraph_id).collect();
@@ -1189,12 +1199,15 @@ fn collect_paragraph_moves(
     new_layout: &EditorLayoutSnapshot,
     viewport: &LocalRect,
     affected_ids: &[u64],
+    font_size: f64,
+    line_spacing: f64,
 ) -> Vec<ParagraphMove> {
     let Some(old_layout) = old_layout else {
         return Vec::new();
     };
 
-    let margin = viewport.h.max(100.0);
+    // 与视口快照构建共用同一预取口径（至少一屏 + 两行）。
+    let margin = viewport_prefetch_margin(font_size, line_spacing, viewport.h);
     let y_start = viewport.y - margin;
     let y_end = viewport.y + viewport.h + margin;
     let mut candidate_ids: Vec<u64> = Vec::new();
