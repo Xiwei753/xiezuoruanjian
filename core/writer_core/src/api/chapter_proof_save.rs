@@ -124,7 +124,7 @@ impl WriterCoreApi {
                 draft_ack_required,
             )
             .map_err(WriterError::from)?;
-        self.finalize_chapter_content_save(
+        Ok(self.finalize_chapter_content_save(
             project_id,
             volume_id,
             chapter_id,
@@ -133,10 +133,11 @@ impl WriterCoreApi {
             pending_annotations,
             &change_set,
             receipt,
-        )
+        ))
     }
 
-    /// 正文落盘后的统一收尾：搜索索引、标注会话、workspace history。
+    /// 正文已 durable 后的收尾。派生索引、会话缓存或贡献记录失败不可撤销提交，
+    /// 也不可让平台误判失败、用已过期的 base 重试。
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn finalize_chapter_content_save(
         &self,
@@ -148,7 +149,7 @@ impl WriterCoreApi {
         pending_annotations: Option<crate::api::service::PreparedAnnotationEditSave>,
         change_set: &crate::storage::workspace_git::WorkspaceChangeSet,
         receipt: crate::chapter::ChapterSaveReceipt,
-    ) -> ApiResult<(ChapterSaveReceiptDto, crate::chapter::ChapterSaveReceipt)> {
+    ) -> (ChapterSaveReceiptDto, crate::chapter::ChapterSaveReceipt) {
         if clear_content {
             self.enqueue_search_index_update(crate::search::SearchIndexUpdate {
                 action: crate::search::SearchIndexAction::Delete,
@@ -173,8 +174,11 @@ impl WriterCoreApi {
             });
         }
         if let Some(pending) = pending_annotations {
-            if pending.baseline_id.is_some() {
-                self.finish_annotation_edit_save(&pending)?;
+            if let Err(error) = self.finish_annotation_edit_save(&pending) {
+                log::warn!(
+                    "chapter annotation post-commit bookkeeping failed: code={}",
+                    error.code()
+                );
             }
             self.refresh_annotation_search_index(project_id, "save_chapter_content");
         }
@@ -190,7 +194,7 @@ impl WriterCoreApi {
                 },
             );
         }
-        Ok((receipt.clone().into(), receipt))
+        (receipt.clone().into(), receipt)
     }
 
     /// 列出 Core journal 中仍需平台草稿确认的提交（Issue #1062）。
