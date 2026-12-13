@@ -33,6 +33,25 @@ hvigorw --mode module -p module=entry@default -p product=default -p buildMode=de
 
 也可以用 DevEco Studio 打开本目录；如使用 DevEco CLI，可在本地用 `devecocli signature generate` 生成签名配置。编译 HAP 前仍须准备 Core 动态库，默认产物为 `entry/src/main/prebuilt/arm64-v8a/libwriter_core_ffi.so`；[build_harmony.sh](../../tools/build_harmony.sh) 也可在 macOS 交叉编译 Rust，Windows 使用 [build_harmony.ps1](../../tools/build_harmony.ps1)。CI 的 `CompileArkTS` 不覆盖 Native 链接；完整链接需要 `assembleHap`。
 
+### 本地静态检查
+
+Linux 可以使用独立的 Command Line Tools；本机常见位置是 `$HOME/.harmony-cli`（以实际解压目录为准）。仅把 `bin` 放进 `PATH` 还不够，`devecocli` 需要显式设置 `DEVECO_CLI_CLT_PATH` 才能定位内嵌 SDK；否则 `hms_setup` 可能误报没有工具链。
+
+```bash
+export HARMONY_CLI_HOME="$HOME/.harmony-cli"
+export DEVECO_CLI_CLT_PATH="$HARMONY_CLI_HOME"
+export DEVECO_SDK_HOME="$HARMONY_CLI_HOME/sdk"
+export PATH="$HARMONY_CLI_HOME/tool/node/bin:$HARMONY_CLI_HOME/bin:$PATH"
+
+cd apps/harmony
+node validate.mjs
+codelinter -f json -o /tmp/codelinter-report.json
+python3 ../../tools/check_codelinter_report.py /tmp/codelinter-report.json
+hvigorw --mode module -p module=entry@default -p product=default -p buildMode=debug default@CompileArkTS
+```
+
+CI 的鸿蒙静态门禁以 `validate.mjs`、`codelinter` 报告和 `CompileArkTS` 为准。`devecocli check arkts` 不套用 target 的 `sourceRoots`，会把 `entry/ets/...` 形式的 Provider import 误报为找不到模块（例如 `ShoulderSurfingProvider`）；不要据此改回相对 import，否则会破坏 default/acl 的 target 覆盖。
+
 普通 `default` 包不含 DLP 防窥。具备签名权限时，使用 `hvigorw --mode project -p product=acl -p buildMode=debug assembleApp --no-daemon` 构建包含 HAP 与 `privacy_acl` HSP 的完整受限包；单独的 entry HAP 不能替代它。签名及系统 API 边界见 [AGENTS.md](AGENTS.md) 和 [平台能力矩阵](entry/src/main/ets/platform/API_MATRIX.md)。
 
 ## 真机无线安装
