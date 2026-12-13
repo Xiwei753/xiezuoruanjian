@@ -82,6 +82,9 @@ Item {
 
     property var starmapBackendRef: null
     property string annotationProjectId: ""
+    // 只有显式登记过的素材才是可复用素材；普通画布节点不显示注册/取消同步入口。
+    property string libraryProjectScopeJson: ""
+    property var registeredNodeAssetIds: ({})
     // Issue #814 评论 5935285879: 整棵星图共享的唯一选中状态控制器。
     property var selectionController: null
 
@@ -108,6 +111,8 @@ Item {
     // Issue #982：活动画布图数据/几何可用，供全局搜索按真实就绪时机定位。
     signal sceneGeometryReady(string starmapId, string routeKey)
     signal annotationActionRequested(string action, var targetRef, string title)
+    signal assetRegistrationRequested(string kind, string assetId, string scopeJson)
+    signal nodeDetachRequested(string starmapId, string instanceId)
     signal revealViewportRequested(real minimumWidth)
 
     readonly property string errorMessage:
@@ -264,6 +269,26 @@ Item {
             return ""
         var node = scene.hitNode(String(instanceId))
         return node && node.assetId ? String(node.assetId) : ""
+    }
+
+    // 只有显式登记过的节点素材才提供「取消同步」；普通画布节点没有可取消的
+    // 素材同步关系，不能把每个共享本体都当成素材。
+    function nodeAssetIdForMenu() {
+        return selectedNodeForMenu ? resolveNodeAssetId(selectedNodeForMenu.id) : ""
+    }
+
+    function nodeIsRegisteredAsset(instanceId) {
+        var assetId = resolveNodeAssetId(instanceId)
+        return assetId !== "" && registeredNodeAssetIds
+            && registeredNodeAssetIds[assetId] === true
+    }
+
+    // 改绑后立即刷新活动画布；目录行标题不变，但实例的素材身份已变。
+    function refreshAfterAssetBinding() {
+        var scene = activeScene()
+        if (scene)
+            scene.reloadActiveGraph(true)
+        treeStructureChanged()
     }
 
     function annotationRef(kind, objectId) {
@@ -2546,6 +2571,20 @@ Item {
 
         MenuSeparator {}
         MenuItem {
+            text: qsTr("注册为当前作品素材")
+            visible: libraryProjectScopeJson !== ""
+            enabled: currentStarmapId !== ""
+            onTriggered: assetRegistrationRequested("starMap", currentStarmapId,
+                                                     libraryProjectScopeJson)
+        }
+        MenuItem {
+            text: qsTr("注册为全局素材")
+            enabled: currentStarmapId !== ""
+            onTriggered: assetRegistrationRequested("starMap", currentStarmapId,
+                                                     "{\"kind\":\"global\"}")
+        }
+        MenuSeparator {}
+        MenuItem {
             text: qsTr("标签与引用")
             onTriggered: requestAnnotationAction("tags", "starMap", currentStarmapId, "")
         }
@@ -2592,6 +2631,26 @@ Item {
             }
         }
 
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("注册为当前作品素材")
+            visible: libraryProjectScopeJson !== ""
+            enabled: selectedNodeForMenu !== null && nodeAssetIdForMenu() !== ""
+            onTriggered: assetRegistrationRequested("node", nodeAssetIdForMenu(),
+                                                     libraryProjectScopeJson)
+        }
+        MenuItem {
+            text: qsTr("注册为全局素材")
+            enabled: selectedNodeForMenu !== null && nodeAssetIdForMenu() !== ""
+            onTriggered: assetRegistrationRequested("node", nodeAssetIdForMenu(),
+                                                     "{\"kind\":\"global\"}")
+        }
+        MenuItem {
+            text: qsTr("取消同步")
+            visible: selectedNodeForMenu !== null
+                && nodeIsRegisteredAsset(selectedNodeForMenu.id)
+            onTriggered: nodeDetachRequested(currentStarmapId, selectedNodeForMenu.id)
+        }
         MenuSeparator {}
         MenuItem {
             text: qsTr("标签与引用")
@@ -2821,6 +2880,27 @@ Item {
             onTriggered: requestAnnotationAction("viewReferences", "starMapEmbed",
                 selectedEmbedForMenu ? selectedEmbedForMenu.instanceId : "", "")
         }
+
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("注册为当前作品素材")
+            visible: libraryProjectScopeJson !== ""
+            enabled: selectedEmbedForMenu !== null
+                && String(selectedEmbedForMenu.targetStarmapId || "") !== ""
+            onTriggered: assetRegistrationRequested("starMap",
+                                                     selectedEmbedForMenu.targetStarmapId,
+                                                     libraryProjectScopeJson)
+        }
+        MenuItem {
+            text: qsTr("注册为全局素材")
+            enabled: selectedEmbedForMenu !== null
+                && String(selectedEmbedForMenu.targetStarmapId || "") !== ""
+            onTriggered: assetRegistrationRequested("starMap",
+                                                     selectedEmbedForMenu.targetStarmapId,
+                                                     "{\"kind\":\"global\"}")
+        }
+
+        MenuSeparator {}
 
         MenuItem {
             id: embedMenuItemMove

@@ -304,3 +304,126 @@ fn detached_child_library_delete_retires_exact_map_and_all_registrations() {
         .iter()
         .any(|e| e["entry"]["target"]["assetId"] == sibling));
 }
+
+fn node_fixture(id: &str, title: &str) -> writer_core::starmap::types::StarMapNode {
+    writer_core::starmap::types::StarMapNode {
+        id: id.to_string(),
+        asset_id: id.to_string(),
+        title: title.to_string(),
+        kind: writer_core::starmap::types::StarMapNodeKind::Note,
+        payload: None,
+        content: Default::default(),
+        anchors: Vec::new(),
+        portal: None,
+        position: Default::default(),
+        style: Default::default(),
+        provenance: Default::default(),
+        created_at: 0,
+        updated_at: 0,
+        definition_revision: 0,
+    }
+}
+
+fn title_patch(title: &str) -> writer_core::api::types::StarMapNodePatchDto {
+    writer_core::api::types::StarMapNodePatchDto {
+        title: Some(title.to_string()),
+        kind: None,
+        payload: None,
+        content: None,
+        anchors: None,
+        portal: None,
+        position: None,
+        style: None,
+        provenance: None,
+        expected_definition_revision: None,
+        trajectory: Vec::new(),
+    }
+}
+
+#[test]
+fn detach_instance_stops_shared_updates_without_moving_or_recreating_instance() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("projects")).unwrap();
+    let api = WriterCoreApi::new(root, &root.join("projects"));
+    let map = api.create_starmap("Map", "", None).unwrap().starmap_id;
+    api.add_starmap_node(&map, node_fixture("n1", "Shared").into(), 0.0, 0.0)
+        .unwrap();
+    let target = serde_json::to_string(&StarMapAssetRef::node("n1")).unwrap();
+    api.show_starmap_library_asset_json(&target).unwrap();
+    let second = api
+        .add_starmap_node_reference(&map, "n1", 120.0, 80.0)
+        .unwrap();
+    api.update_starmap_node(&map, "n1", title_patch("Changed"))
+        .unwrap();
+    let graph = api.get_starmap_graph(&map).unwrap();
+    assert!(graph.nodes.iter().all(|node| node.title == "Changed"));
+
+    let independent_asset = api.detach_starmap_node_instance_json(&map, "n1").unwrap();
+    assert_ne!(independent_asset, "n1");
+    api.update_starmap_node(&map, "n1", title_patch("Independent"))
+        .unwrap();
+
+    let graph = api.get_starmap_graph(&map).unwrap();
+    let first = graph.nodes.iter().find(|node| node.id == "n1").unwrap();
+    let second = graph.nodes.iter().find(|node| node.id == second.id).unwrap();
+    assert_eq!(first.title, "Independent");
+    assert_eq!(first.position.x, 0.0);
+    assert_eq!(second.title, "Changed");
+    assert_ne!(first.asset_id, second.asset_id);
+}
+
+#[test]
+fn release_node_asset_detaches_every_reference_then_removes_definition() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("projects")).unwrap();
+    let api = WriterCoreApi::new(root, &root.join("projects"));
+    let map = api.create_starmap("Map", "", None).unwrap().starmap_id;
+    api.add_starmap_node(&map, node_fixture("n1", "Shared").into(), 0.0, 0.0)
+        .unwrap();
+    let target = serde_json::to_string(&StarMapAssetRef::node("n1")).unwrap();
+    api.show_starmap_library_asset_json(&target).unwrap();
+    let second = api
+        .add_starmap_node_reference(&map, "n1", 120.0, 80.0)
+        .unwrap();
+
+    assert!(api.release_starmap_library_asset_json(&target).unwrap());
+    assert!(library::load_node_definition(root, "n1").unwrap().is_none());
+    assert!(library::find_library_entry(root, &StarMapAssetRef::node("n1"))
+        .unwrap()
+        .is_none());
+
+    let graph = api.get_starmap_graph(&map).unwrap();
+    let first = graph.nodes.iter().find(|node| node.id == "n1").unwrap();
+    let second = graph.nodes.iter().find(|node| node.id == second.id).unwrap();
+    assert_ne!(first.asset_id, "n1");
+    assert_ne!(second.asset_id, "n1");
+    assert_ne!(first.asset_id, second.asset_id);
+    assert_eq!(first.title, second.title);
+
+    api.update_starmap_node(&map, "n1", title_patch("OnlyFirst"))
+        .unwrap();
+    let graph = api.get_starmap_graph(&map).unwrap();
+    let first = graph.nodes.iter().find(|node| node.id == "n1").unwrap();
+    let second = graph.nodes.iter().find(|node| node.id == second.id).unwrap();
+    assert_eq!(first.title, "OnlyFirst");
+    assert_eq!(second.title, "Shared");
+}
+
+#[test]
+fn release_starmap_asset_only_unregisters_and_keeps_canvas() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("projects")).unwrap();
+    let api = WriterCoreApi::new(root, &root.join("projects"));
+    let map = api.create_starmap("Kept map", "", None).unwrap().starmap_id;
+    let target = serde_json::to_string(&StarMapAssetRef::starmap(&map)).unwrap();
+    api.show_starmap_library_asset_json(&target).unwrap();
+
+    assert!(api.release_starmap_library_asset_json(&target).unwrap());
+    assert!(api.get_starmap(&map).is_ok());
+    assert!(library::find_library_entry(root, &StarMapAssetRef::starmap(&map))
+        .unwrap()
+        .is_none());
+}

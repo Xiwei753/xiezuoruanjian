@@ -61,35 +61,22 @@ Item {
     QtObject {
         id: backend
         property string readReply: ""
-        property string deleteReply: ""
+        property string releaseReply: '{"success":true,"data":true}'
         property int scans: 0
         property int removes: 0
-        property int nodeBatches: 0
-        property string nodeBatchFailure: ""
-        property string referencedId: ""
         property var removedIds: []
         function list_starmap_asset_references_json(target) {
             scans += 1
-            if (JSON.parse(target).assetId === referencedId)
-                return '{"success":true,"data":[{"starmapId":"map","referenceType":"node"}]}'
             return readReply
         }
-        function delete_starmap_node_assets_json(idsJson) {
-            nodeBatches += 1
-            if (nodeBatchFailure)
-                return nodeBatchFailure
-            const counts = JSON.parse(idsJson).map(id => {
-                if (id === referencedId)
-                    return 1
-                removedIds = removedIds.concat(id)
-                return 0
-            })
-            return JSON.stringify({success: true, data: counts})
-        }
-        function delete_starmap_library_asset_json(target) {
+        // Core 的删除素材是“释放”语义：已有引用由 Core 先改绑成独立本体，
+        // 平台只确认整项成功；这里不再预检引用数量。
+        function release_starmap_library_asset_json(target) {
             removes += 1
+            if (releaseReply.indexOf('"success":true') < 0)
+                return releaseReply
             removedIds = removedIds.concat(JSON.parse(target).assetId)
-            return deleteReply
+            return releaseReply
         }
     }
 
@@ -152,12 +139,9 @@ Item {
             fixtureModel.resetRows()
             tryCompare(findChild(panel, "libraryList"), "count", 5)
             backend.readReply = '{"success":true,"data":[]}'
-            backend.deleteReply = '{"success":true,"data":true}'
+            backend.releaseReply = '{"success":true,"data":true}'
             backend.scans = 0
             backend.removes = 0
-            backend.nodeBatches = 0
-            backend.nodeBatchFailure = ""
-            backend.referencedId = ""
             backend.removedIds = []
             fixtureModel.refreshes = 0
             changed.clear()
@@ -172,17 +156,13 @@ Item {
             panel.clearSelection()
         }
 
-        function test_failed_or_malformed_scan_skips_delete() {
-            for (const reply of ["not json", "[]", '{"success":false,"rawError":"/private"}',
-                                 '{"success":true,"data":{}}']) {
-                backend.readReply = reply
-                removeFixture()
-                verify(dialog(false).text.includes("无法读取引用"))
-                dialog(false).close()
-                compare(backend.removes, 0)
-                compare(changed.count, 0)
-            }
-            verify(dialog(false) !== null)
+        function test_delete_does_not_preflight_references() {
+            backend.readReply = 'not json'
+            removeFixture()
+            compare(backend.removes, 1)
+            compare(backend.scans, 0)
+            compare(backend.removedIds, ["a"])
+            compare(changed.count, 1)
         }
 
         function test_view_refs_distinguishes_failure_from_no_refs() {
@@ -200,17 +180,18 @@ Item {
             compare(dialog(true).references.length, 0)
         }
 
-        function test_referenced_asset_displays_same_snapshot_without_second_scan() {
+        function test_referenced_asset_delete_keeps_canvas_instances() {
             backend.readReply = '{"success":true,"data":[{"starmapId":"map","instanceId":"node","referenceType":"node","projectId":null}]}'
             removeFixture()
-            compare(backend.scans, 1)
-            compare(backend.removes, 0)
-            verify(dialog(true) !== null)
-            compare(dialog(true).references.length, 1)
+            compare(backend.scans, 0)
+            compare(backend.removes, 1)
+            compare(backend.removedIds, ["a"])
+            compare(changed.count, 1)
+            compare(dialog(true).visible, false)
         }
 
         function test_delete_feedback_does_not_show_raw_details() {
-            backend.deleteReply = '{"success":false,"rawError":"IO: /private/local/path"}'
+            backend.releaseReply = '{"success":false,"rawError":"IO: /private/local/path"}'
             removeFixture()
             compare(backend.removes, 1)
             compare(changed.count, 0)
@@ -219,10 +200,10 @@ Item {
             verify(!dialog(false).text.includes("/private"))
         }
 
-        function test_confirmed_empty_refs_and_success_refreshes_once() {
+        function test_confirmed_delete_refreshes_once() {
             removeFixture()
             compare(backend.removes, 1)
-            compare(backend.scans, 1)
+            compare(backend.scans, 0)
             compare(fixtureModel.refreshes, 1)
             compare(changed.count, 1)
         }
@@ -245,11 +226,10 @@ Item {
             compare(panel.selectedEntryIds, ["c"])
         }
 
-        function test_confirm_and_keep_blocked_item() {
+        function test_confirm_deletes_all_selected_items() {
             clickRow(0, Qt.NoModifier)
             clickRow(3, Qt.ShiftModifier)
             compare(panel.selectedEntryIds, ["a", "b", "c"])
-            backend.referencedId = "b"
             keyClick(Qt.Key_Delete)
             tryCompare(deleteDialog(), "visible", true)
             compare(backend.scans, 0)
@@ -258,14 +238,12 @@ Item {
             compare(backend.removes, 0)
             keyClick(Qt.Key_Delete)
             acceptDelete()
-            compare(backend.removedIds, ["a", "c"])
-            compare(backend.nodeBatches, 1)
+            compare(backend.removedIds, ["a", "b", "c"])
             compare(backend.scans, 0)
-            compare(backend.removes, 0)
-            compare(panel.selectedEntryIds, ["b"])
+            compare(backend.removes, 3)
+            compare(panel.selectedEntryIds, [])
             compare(changed.count, 1)
             compare(fixtureModel.refreshes, 1)
-            verify(dialog(false).text.includes("b：仍有 1 个引用"))
         }
 
         function test_collapsed_assets_are_not_deleted() {
@@ -278,22 +256,21 @@ Item {
             compare(backend.removedIds, ["a", "c"])
         }
 
-        function test_mixed_nodes_and_graph_keep_graph_on_original_path() {
+        function test_mixed_nodes_and_graph_release_each() {
             fixtureModel.appendAsset("graph", "starmap")
             panel.requestDelete(["a", "c", "graph"])
             acceptDelete()
-            compare(backend.nodeBatches, 1)
-            compare(backend.scans, 1)
-            compare(backend.removes, 1)
+            compare(backend.scans, 0)
+            compare(backend.removes, 3)
             compare(backend.removedIds, ["a", "c", "graph"])
             compare(changed.count, 1)
         }
 
-        function test_failed_batch_keeps_entries_and_hides_raw_error() {
-            backend.nodeBatchFailure = '{"success":false,"rawError":"/private"}'
+        function test_failed_release_keeps_entries_and_hides_raw_error() {
+            backend.releaseReply = '{"success":false,"rawError":"/private"}'
             panel.requestDelete(["a", "c"])
             acceptDelete()
-            compare(backend.nodeBatches, 1)
+            compare(backend.removes, 2)
             compare(backend.removedIds, [])
             compare(changed.count, 0)
             verify(dialog(false).text.includes("删除失败"))

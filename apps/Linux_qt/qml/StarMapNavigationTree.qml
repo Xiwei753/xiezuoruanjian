@@ -24,7 +24,8 @@
 //   - 单击根行：返回根画布；
 //   - 单击节点、子星图或传送门：在对象所在的画布选中并居中；
 //   - 展开箭头：只有 Embed / Portal 行可展开，第一次展开时才加载下一层；
-//   - 右键行：重命名 / 删除，交给 Workspace 复用 starmapBackend 的方法；
+//   - 右键行：登记为当前作品 / 全局素材、重命名、删除，交给 Workspace
+//     复用 starmapBackend 的方法；普通画布内容不自动成为素材；
 //   - 顶部 +：在当前画布新建节点或子星图，不再创建独立根星图。
 //   - 目录行本身不可拖动；滚轮只滚动 ListView，不改变任何行的几何或排序。
 // =============================================================================
@@ -41,6 +42,9 @@ Rectangle {
 
     required property var dt
     property var starmapBackendRef: null
+    // 显式登记素材时才给出的目标作品库；空字符串表示当前图没有作品归属，
+    // 右键菜单只保留全局素材库入口。
+    property string libraryProjectScopeJson: ""
 
     // Workspace 根绑定：只负责触发首次加载与换根提示；目录实际根以 Canvas
     // 当前 route 根（currentRootStarmapId）为准，见 Issue #1057。
@@ -89,7 +93,8 @@ Rectangle {
     signal createObjectRequested(string mode)
     signal renameRequested(var rowInfo)
     signal deleteRequested(var rowInfo)
-    signal saveToLibraryRequested(var rowInfo)
+    // 右键目录行显式登记素材；scopeJson 由工作区决定，避免目录自己猜归属。
+    signal registerAssetRequested(var rowInfo, string scopeJson)
 
     color: Kirigami.Theme.alternateBackgroundColor
 
@@ -519,10 +524,21 @@ Rectangle {
         id: rowMenu
 
         MenuItem {
-            text: qsTr("加入素材库")
+            text: qsTr("注册为当前作品素材")
+            visible: root.libraryProjectScopeJson !== ""
             enabled: root.contextRow !== null && root.contextRow.assetId !== ""
-            onTriggered: root.saveToLibraryRequested(root.contextRow)
+            onTriggered: root.registerAssetRequested(root.contextRow,
+                                                     root.libraryProjectScopeJson)
         }
+
+        MenuItem {
+            text: qsTr("注册为全局素材")
+            enabled: root.contextRow !== null && root.contextRow.assetId !== ""
+            onTriggered: root.registerAssetRequested(root.contextRow,
+                                                     "{\"kind\":\"global\"}")
+        }
+
+        MenuSeparator {}
 
         MenuItem {
             text: qsTr("重命名")

@@ -562,6 +562,37 @@ impl AppBackend {
         }
     }
 
+    pub(crate) fn release_starmap_library_asset_json(&mut self, target_json: QString) -> QString {
+        if let Some(core) = self.core_api() {
+            starmap_bridge::release_starmap_library_asset(&core, &target_json.to_string()).into()
+        } else {
+            crate::backend::json_utils::envelope_error_json(writer_core::api::WriterError::Other(
+                "core api not available".to_string(),
+            ))
+            .into()
+        }
+    }
+
+    pub(crate) fn detach_starmap_node_instance_json(
+        &mut self,
+        starmap_id: QString,
+        instance_id: QString,
+    ) -> QString {
+        if let Some(core) = self.core_api() {
+            starmap_bridge::detach_starmap_node_instance(
+                &core,
+                &starmap_id.to_string(),
+                &instance_id.to_string(),
+            )
+            .into()
+        } else {
+            crate::backend::json_utils::envelope_error_json(writer_core::api::WriterError::Other(
+                "core api not available".to_string(),
+            ))
+            .into()
+        }
+    }
+
     pub(crate) fn delete_starmap_node_assets_json(&mut self, asset_ids_json: QString) -> QString {
         if let Some(core) = self.core_api() {
             return starmap_bridge::delete_starmap_node_assets(&core, &asset_ids_json.to_string())

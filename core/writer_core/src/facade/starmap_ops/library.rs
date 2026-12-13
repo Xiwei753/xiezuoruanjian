@@ -165,6 +165,38 @@ impl super::super::WriterCore {
         }
     }
 
+    /// 把当前画布实例改绑到新的共享本体，并同步派生反向引用索引。
+    ///
+    /// 调用方负责先在同一来源事务内落盘新本体并登记回滚路径；本入口只改
+    /// 已加载 Store 的实例身份，实际写盘由来源事务的 flush 完成。
+    pub(crate) fn rebind_starmap_node_instance(
+        &self,
+        starmap_id: &str,
+        instance_id: &str,
+        definition: &crate::starmap::types::StarMapNodeDefinition,
+    ) -> Result<crate::starmap::types::StarMapNode> {
+        let mut stores = self
+            .starmap_stores
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let store = stores.entry(starmap_id.to_string()).or_insert_with(|| {
+            crate::starmap::store::StarMapStore::new(&self.app_data_root, starmap_id)
+        });
+        store.ensure_object_loaded(instance_id)?;
+        let node = store.rebind_node_instance(instance_id, definition)?;
+        let project_id = crate::starmap::get_starmap(&self.app_data_root, starmap_id)
+            .ok()
+            .and_then(|meta| meta.project_id);
+        crate::starmap::library::record_node_reference(
+            &self.app_data_root,
+            starmap_id,
+            project_id.as_deref(),
+            instance_id,
+            &definition.asset_id,
+        )?;
+        Ok(node)
+    }
+
     /// 删除素材本体。存在画布引用时拒绝，由平台先展示引用位置。
     pub fn delete_starmap_library_asset(
         &self,

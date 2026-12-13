@@ -4,9 +4,9 @@
 //
 // 层级：Linux_qt UI 层
 // 职责：显示一个 scope 的素材库目录。单击选中，双击或按回车定位，拖到画布插入引用。
-//   右键复制、移动归属、查看全部引用或删除本体。
+//   右键复制、移动归属、查看全部引用或删除素材。
 //
-// 边界：归属、复制、引用保护全部由 Core 决定；此文件只发请求并刷新目录。
+// 边界：归属、复制、删除时的引用改绑全部由 Core 决定；此文件只发请求并刷新目录。
 // =============================================================================
 
 import QtQuick
@@ -41,7 +41,8 @@ Rectangle {
     signal copyRequested(string targetJson, string scopeJson, string title)
     signal referenceJumpRequested(var reference)
     signal libraryChanged()
-    signal starMapsDeleted(var ids)
+    // 删除节点素材会改绑画布实例；工作区据此立即重载活动画布。
+    signal nodeAssetsReleased()
 
     function logDelete(phase, fields) {
         if (root.starmapBackendRef && root.starmapBackendRef.record_interaction)
@@ -355,13 +356,12 @@ Rectangle {
         if (!root.starmapBackendRef || root.scopeJson !== scope || !root.visible
                 || root.deleteBatch !== null)
             return
-        // 单项保留引用明细；多选中的节点素材共享一次 Core 核验。
-        const nodes = assets.length > 1 ? assets.filter(asset => asset.kind === "node") : []
-        const individual = nodes.length ? assets.filter(asset => asset.kind !== "node") : assets
+        // 删除素材是“释放”语义：节点已有引用会各自独立，星图只退出库。
         root.logDelete("confirmed", { count: assets.length })
-        root.deleteBatch = { nodes: nodes, individual: individual, total: assets.length,
+        root.deleteBatch = { assets: assets, total: assets.length,
                              scope: scope, backend: root.starmapBackendRef, revision: -1,
-                             visible: null, index: 0, removed: new Set(), removedStarMaps: [], failures: [] }
+                             visible: null, index: 0, removed: new Set(),
+                             nodeAttempts: 0, failures: [] }
         deleteNext.start()
     }
 
@@ -377,78 +377,27 @@ Rectangle {
             batch.visible = new Map(visibleAssets().map(asset => [asset.entryId, asset.targetJson]))
             batch.revision = visibleRowsRevision
         }
-        if (batch.nodes.length) {
-            root.deleteNodeAssets(batch)
-            batch.nodes = []
-            if (batch.individual.length === 0)
-                root.finishDelete(batch, true)
-            else
-                deleteNext.start()
-            return
-        }
-        const asset = batch.individual[batch.index++]
+        const asset = batch.assets[batch.index++]
         if (batch.visible.get(asset.entryId) !== asset.targetJson) {
             batch.failures.push(qsTr("%1：已不在当前列表").arg(asset.title))
         } else {
-            // 只有明确的空引用列表才允许删除，Core 仍负责最终校验。
-            const rawRefs = batch.backend.list_starmap_asset_references_json(asset.targetJson)
-            const refs = root.envelopeData(rawRefs)
-            root.logDelete("preflight", {
-                kind: asset.kind, referenceCount: Array.isArray(refs) ? refs.length : -1,
-                errorCode: root.envelopeErrorCode(rawRefs)
-            })
-            if (!Array.isArray(refs)) {
-                batch.failures.push(qsTr("%1：无法读取引用").arg(asset.title))
-            } else if (refs.length > 0) {
-                if (batch.total === 1) {
-                    root.finishDelete(batch, false)
-                    root.showReferenceList(refs, asset.title)
-                    return
-                }
-                batch.failures.push(qsTr("%1：仍有 %2 个引用").arg(asset.title).arg(refs.length))
-            } else {
-                const response = batch.backend.delete_starmap_library_asset_json(asset.targetJson)
-                const ok = root.envelopeData(response) === true
-                root.logDelete("result", { kind: asset.kind, success: ok,
-                                           errorCode: root.envelopeErrorCode(response) })
-                if (ok) {
-                    batch.removed.add(asset.entryId)
-                    if (asset.kind === "starmap")
-                        batch.removedStarMaps.push(asset.assetId)
-                } else {
-                    batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
-                }
-            }
+            // Core 先把每个引用实例改绑成独立本体，再删除原本体；
+            // 星图素材只写归属 tombstone，不碰星图本身。
+            if (asset.kind === "node")
+                batch.nodeAttempts += 1
+            const response = batch.backend.release_starmap_library_asset_json(asset.targetJson)
+            const ok = root.envelopeData(response) === true
+            root.logDelete("result", { kind: asset.kind, success: ok,
+                                       errorCode: root.envelopeErrorCode(response) })
+            if (ok) {
+                batch.removed.add(asset.entryId)
+            } else
+                batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
         }
-        if (batch.index === batch.individual.length)
+        if (batch.index === batch.assets.length)
             root.finishDelete(batch, true)
         else
             deleteNext.start()
-    }
-
-    function deleteNodeAssets(batch) {
-        const current = batch.nodes.filter(asset => {
-            if (batch.visible.get(asset.entryId) === asset.targetJson)
-                return true
-            batch.failures.push(qsTr("%1：已不在当前列表").arg(asset.title))
-            return false
-        })
-        if (current.length === 0)
-            return
-        const counts = root.envelopeData(batch.backend.delete_starmap_node_assets_json(
-                                             JSON.stringify(current.map(asset => asset.assetId))))
-        const valid = Array.isArray(counts) && counts.length === current.length
-        for (let i = 0; i < current.length; ++i) {
-            const asset = current[i]
-            if (!valid)
-                batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
-            else if (counts[i] > 0)
-                batch.failures.push(qsTr("%1：仍有 %2 个引用").arg(asset.title).arg(counts[i]))
-            else if (counts[i] === 0)
-                batch.removed.add(asset.entryId)
-            else
-                batch.failures.push(qsTr("%1：删除失败").arg(asset.title))
-        }
     }
 
     function finishDelete(batch, showFailures) {
@@ -459,18 +408,19 @@ Rectangle {
             // 工作区统一刷新两个库，批量操作成功后只通知一次。
             root.libraryChanged()
             reconcileSelection()
-            if (batch.removedStarMaps.length > 0)
-                root.starMapsDeleted(batch.removedStarMaps)
-            root.logDelete("refresh", { removed: batch.removed.size,
-                                        starMaps: batch.removedStarMaps.length })
+            root.logDelete("refresh", { removed: batch.removed.size })
         }
+        // 节点释放可能已改绑了部分实例；即使整项报错也重载画布，避免
+        // 画布继续显示旧的素材绑定。
+        if (batch.nodeAttempts > 0)
+            root.nodeAssetsReleased()
         if (showFailures && batch.failures.length > 0)
             root.showLibraryError(qsTr("已删除 %1 项，保留 %2 项：\n%3")
                                   .arg(batch.removed.size).arg(batch.failures.length)
                                   .arg(batch.failures.join("\n")))
     }
 
-    // 节点合批删除；整图仍按项归还事件循环。
+    // 删除按项归还事件循环，避免大库一次卡住界面。
     Timer {
         id: deleteNext
         interval: 1
@@ -805,7 +755,7 @@ Rectangle {
             objectName: "deleteLibraryAssetsMenuItem"
             text: contextMenu.entryIds.length > 1
                   ? qsTr("删除所选素材 (%1)").arg(contextMenu.entryIds.length)
-                  : qsTr("删除素材本体")
+                  : qsTr("删除素材")
             visible: contextMenu.entryIds.length > 0
             palette.text: Kirigami.Theme.negativeTextColor
             palette.highlightedText: Kirigami.Theme.negativeTextColor
@@ -824,16 +774,24 @@ Rectangle {
         objectName: "deleteLibraryAssetsDialog"
         property var assets: []
         property string scope: ""
-        title: qsTr("删除素材本体")
+        title: qsTr("删除素材")
         modal: true
         anchors.centerIn: Overlay.overlay
         width: Math.min(440, Overlay.overlay ? Overlay.overlay.width - 48 : 440)
+        readonly property bool singleStarMap: assets.length === 1
+            && String(assets[0].kind || "") === "starmap"
         onAccepted: root.deleteConfirmed(assets, scope)
         contentItem: Label {
-            text: deleteDialog.assets.length === 1
-                  ? qsTr("删除「%1」？仍在使用的素材会保留。").arg(deleteDialog.assets[0].title)
-                  : qsTr("删除选中的 %1 项素材？仍在使用的素材会保留。")
+            text: {
+                if (deleteDialog.singleStarMap)
+                    return qsTr("从素材库移除「%1」？星图本身和已有入口都会保留。")
+                        .arg(deleteDialog.assets[0].title)
+                if (deleteDialog.assets.length === 1)
+                    return qsTr("删除「%1」？星图中已经引用的节点会保留，但不再与素材同步。")
+                        .arg(deleteDialog.assets[0].title)
+                return qsTr("删除所选 %1 项素材？星图中已经引用的节点会保留，但不再与素材同步。")
                     .arg(deleteDialog.assets.length)
+            }
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
         }

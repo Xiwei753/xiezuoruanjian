@@ -1493,11 +1493,194 @@ impl WriterCoreApi {
         Self::json_string(&refs)
     }
 
+    /// 取消一个画布实例与共享素材的同步：把实例改绑到独立本体。
+    ///
+    /// 内容在改绑瞬间复制一份，之后两边互不影响；实例 ID、位置与连线保持
+    /// 不变，标签/链接仍按素材身份跟随原素材。返回新本体 ID。该操作只动
+    /// 一个实例，素材库登记保持不变。
+    pub fn detach_starmap_node_instance_json(
+        &self,
+        starmap_id: &str,
+        instance_id: &str,
+    ) -> ApiResult<String> {
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        let mut contribution_txn = self.begin_starmap_store_transaction(starmap_id)?;
+        let mut contribution_batch = self.begin_contribution_batch();
+        let before = self.get_starmap_graph_snapshot(starmap_id)?;
+        let before_node = before
+            .nodes
+            .iter()
+            .find(|node| node.id == instance_id)
+            .cloned()
+            .ok_or_else(|| {
+                WriterError::Other(format!("starmap node not found: {instance_id}"))
+            })?;
+        let old_asset_id = before_node.resolved_asset_id().to_string();
+        let source = crate::starmap::library::load_node_definition(
+            &self.app_data_root,
+            &old_asset_id,
+        )?
+        .ok_or_else(|| {
+            WriterError::Other(format!("node asset not found: {old_asset_id}"))
+        })?;
+        let now = crate::starmap::now_epoch();
+        let new_asset_id = format!("n_{}", uuid::Uuid::new_v4());
+        let new_definition = crate::starmap::types::StarMapNodeDefinition {
+            asset_id: new_asset_id.clone(),
+            created_at: now,
+            updated_at: now,
+            ..source
+        };
+        contribution_txn.prepare_paths(&[
+            crate::starmap::library::node_definition_abs_path(
+                &self.app_data_root,
+                &new_asset_id,
+            ),
+            self.app_data_root
+                .join(crate::starmap::package_storage::node_rel_path(
+                    starmap_id,
+                    instance_id,
+                )),
+            crate::starmap::library::reference_index_abs_path(&self.app_data_root),
+        ])?;
+        crate::starmap::library::save_node_definition(
+            &self.app_data_root,
+            &new_definition,
+        )
+        .map_err(WriterError::from)?;
+        self.core_write()
+            .rebind_starmap_node_instance(starmap_id, instance_id, &new_definition)
+            .map_err(WriterError::from)?;
+        let after = self.get_starmap_graph_snapshot(starmap_id)?;
+        let project_id = get_starmap_project_id(self, starmap_id)?;
+        self.record_starmap_object(
+            project_id.as_deref(),
+            starmap_id,
+            crate::writing_stats::ContributionObjectType::StarMapNode,
+            instance_id,
+            crate::writing_stats::ContributionOperation::Update,
+            Some(&before),
+            Some(&after),
+        )?;
+        self.commit_contribution_batch(&mut contribution_batch)?;
+        self.finish_starmap_contribution_transaction(starmap_id, &mut contribution_txn)?;
+        let change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
+            .add_upsert(crate::starmap::library::node_definition_rel_path(
+                &new_asset_id,
+            ))
+            .add_upsert(crate::starmap::package_storage::node_rel_path(
+                starmap_id,
+                instance_id,
+            ))
+            .add_upsert(crate::starmap::package_storage::graph_meta_rel_path(
+                starmap_id,
+            ))
+            .add_upsert(crate::starmap::library::reference_index_rel_path());
+        if let Err(error) =
+            self.record_workspace_change_set_history(&change_set, "detach_starmap_node_instance")
+        {
+            log::warn!("detach_starmap_node_instance history failed: {error}");
+        }
+        Ok(new_asset_id)
+    }
+
+    /// 删除素材：节点素材先让每个已有引用各自独立，再删除原本体与库归属；
+    /// 星图素材只退出素材库，不删除星图本身。
+    ///
+    /// 与 [`Self::delete_starmap_library_asset_json`] 的“引用保护”语义不同：
+    /// 本入口服务用户从素材库删除，已有引用必须保留；硬删除仍由旧入口负责。
+    pub fn release_starmap_library_asset_json(&self, target_json: &str) -> ApiResult<bool> {
+        let target: crate::starmap::types::StarMapAssetRef =
+            serde_json::from_str(target_json).map_err(WriterError::from)?;
+        match &target.kind {
+            crate::starmap::types::StarMapAssetKind::Node => {
+                let references = self
+                    .core_write()
+                    .list_starmap_asset_references(&target)
+                    .map_err(WriterError::from)?;
+                for reference in references {
+                    if reference.reference_type != "node" {
+                        return Err(WriterError::Other(format!(
+                            "unsupported node asset reference type: {}",
+                            reference.reference_type
+                        )));
+                    }
+                    let instance_path = self.app_data_root.join(
+                        crate::starmap::package_storage::node_rel_path(
+                            &reference.starmap_id,
+                            &reference.instance_id,
+                        ),
+                    );
+                    // 派生索引可能残留已删除实例或旧绑定；只对真实存在且仍指向
+                    // 目标素材的实例改绑，避免误改已经换绑过的其它素材。
+                    if !instance_path.is_file() {
+                        continue;
+                    }
+                    let graph = self.get_starmap_graph_snapshot(&reference.starmap_id)?;
+                    let still_target = graph.nodes.iter().any(|node| {
+                        node.id.as_str() == reference.instance_id.as_str()
+                            && node.resolved_asset_id() == target.asset_id.as_str()
+                    });
+                    if !still_target {
+                        continue;
+                    }
+                    self.detach_starmap_node_instance_json(
+                        &reference.starmap_id,
+                        &reference.instance_id,
+                    )?;
+                }
+                // 反向索引是派生视图；按磁盘实例收敛后再确认零引用。
+                crate::starmap::library::rebuild_reference_index(&self.app_data_root)?;
+                self.delete_starmap_library_asset_json(target_json)
+            }
+            crate::starmap::types::StarMapAssetKind::StarMap => {
+                let _workspace_write_lock =
+                    crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+                let index = crate::starmap::library::ensure_library_index(
+                    &self.app_data_root,
+                )?;
+                let entries: Vec<_> = index
+                    .entries
+                    .iter()
+                    .filter(|entry| &entry.target == &target)
+                    .collect();
+                let mut paths = vec![crate::starmap::library::library_index_abs_path(
+                    &self.app_data_root,
+                )];
+                for entry in &entries {
+                    paths.push(crate::starmap::library::library_entry_abs_path(
+                        &self.app_data_root,
+                        &entry.entry_id,
+                    ));
+                }
+                let mut contribution_txn =
+                    self.begin_starmaps_contribution_transaction()?;
+                contribution_txn.prepare_paths(&paths)?;
+                let written = crate::starmap::library::tombstone_library_entries(
+                    &self.app_data_root,
+                    entries,
+                )?;
+                let mut change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
+                    .add_upsert(crate::starmap::library::library_index_rel_path());
+                for path in written {
+                    change_set = change_set.add_upsert(path);
+                }
+                self.commit_library_transaction(
+                    &mut contribution_txn,
+                    &change_set,
+                    "release_starmap_library_asset",
+                )?;
+                Ok(true)
+            }
+        }
+    }
+
     pub fn delete_starmap_library_asset_json(&self, target_json: &str) -> ApiResult<bool> {
         let target: crate::starmap::types::StarMapAssetRef =
             serde_json::from_str(target_json).map_err(WriterError::from)?;
         if matches!(
-            target.kind,
+            &target.kind,
             crate::starmap::types::StarMapAssetKind::StarMap
         ) {
             // 星图本体删除必须走完整 durable 删除事务；该入口自身会做引用保护，

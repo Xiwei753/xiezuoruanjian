@@ -149,6 +149,11 @@ Item {
         ? JSON.stringify({ "kind": "project", "projectId": root.libraryProjectId })
         : ""
 
+    // 显式登记过的素材集合。普通画布节点也有共享本体，但只有这些条目才是
+    // 用户所说的“素材”；“当前星图素材”和「取消同步」都只认这里。
+    property var registeredNodeAssetIds: ({})
+    property var registeredStarMapAssetIds: ({})
+
     // 独立图没有作品库；下半区展示真正放进当前画布的素材引用。
     readonly property var activeMaterialRows: {
         if (root.selectedTool !== "library" || root.libraryProjectId !== "")
@@ -158,12 +163,13 @@ Item {
             return []
         var rows = []
         for (var node of (graph.nodes || [])) {
-            if (node.assetId && node.assetId !== node.id
+            if (node.assetId && root.registeredNodeAssetIds[node.assetId] === true
                     && !(node.portal && node.portal.destinationStarmapId))
                 rows.push({ title: node.title, target: { nodeId: node.id } })
         }
         for (var embed of (graph.embeds || [])) {
-            if (embed.targetStarmapId)
+            if (embed.targetStarmapId
+                    && root.registeredStarMapAssetIds[embed.targetStarmapId] === true)
                 rows.push({ title: embed.label, target: { embedId: embed.instanceId } })
         }
         return rows
@@ -202,20 +208,110 @@ Item {
         canvas.insertLibraryAssetAtScreen(kind, assetId)
     }
 
-    function addTreeAssetToLibrary(rowInfo) {
-        if (!root.starmapBackendRef)
+    function sameLibraryScope(scopeJson, scope) {
+        if (!scopeJson || !scope)
+            return false
+        try {
+            var left = JSON.parse(scopeJson)
+            if (left.kind !== scope.kind)
+                return false
+            if (left.kind === "project")
+                return String(left.projectId || "") === String(scope.projectId || "")
+            return true
+        } catch (e) {
+            return false
+        }
+    }
+
+    // 只收集当前可见库域内的显式登记项：独立图读全局库，作品图再合并
+    // 当前作品库。Core 内部的自动归属不是可复用素材，桥接层已经过滤。
+    function collectRegisteredScope(scopeJson, nodes, maps) {
+        var envelope = root.backendEnvelope(
+            root.starmapBackendRef.list_starmap_library_json(scopeJson))
+        var entries = envelope && envelope.success === true && envelope.data
+            && Array.isArray(envelope.data.entries) ? envelope.data.entries : []
+        for (var i = 0; i < entries.length; ++i) {
+            var target = entries[i] && entries[i].entry ? entries[i].entry.target : null
+            if (!target || !target.assetId)
+                continue
+            if (target.kind === "node")
+                nodes[target.assetId] = true
+            else if (target.kind === "starMap")
+                maps[target.assetId] = true
+        }
+    }
+
+    function refreshRegisteredAssets() {
+        if (!root.starmapBackendRef
+                || !root.starmapBackendRef.list_starmap_library_json) {
+            root.registeredNodeAssetIds = ({})
+            root.registeredStarMapAssetIds = ({})
+            return
+        }
+        var nodes = ({})
+        var maps = ({})
+        root.collectRegisteredScope('{"kind":"global"}', nodes, maps)
+        if (root.projectLibraryScopeJson !== "")
+            root.collectRegisteredScope(root.projectLibraryScopeJson, nodes, maps)
+        root.registeredNodeAssetIds = nodes
+        root.registeredStarMapAssetIds = maps
+    }
+
+    // 右键显式登记素材；scopeJson 由当前根图的真实作品归属决定。
+    function registerLibraryAsset(kind, assetId, scopeJson) {
+        if (!root.starmapBackendRef || !assetId || !scopeJson)
+            return
+        var targetJson = JSON.stringify({ kind: kind, assetId: assetId })
+        var shown = root.backendEnvelope(
+            root.starmapBackendRef.show_starmap_library_asset_json(targetJson))
+        if (!shown || shown.success !== true || !shown.data) {
+            root.showLibraryError(qsTr("注册素材失败"),
+                                  qsTr("无法将该对象注册为素材。"))
+            return
+        }
+        var entry = shown.data
+        if (!root.sameLibraryScope(scopeJson, entry.scope || {})) {
+            var moved = root.backendEnvelope(
+                root.starmapBackendRef.move_starmap_library_entry_json(
+                    String(entry.entryId || ""), scopeJson, ""))
+            if (!moved || moved.success !== true) {
+                root.showLibraryError(qsTr("注册素材失败"),
+                                      qsTr("无法把素材归入目标素材库。"))
+                return
+            }
+        }
+        root.reloadLibraryPanels()
+        root.requestToolPane("library")
+    }
+
+    function registerTreeAsset(rowInfo, scopeJson) {
+        if (!rowInfo || !rowInfo.assetId)
             return
         const kind = rowInfo.rowKind === "root" || rowInfo.rowKind === "embed"
             ? "starMap" : "node"
-        const targetJson = JSON.stringify({ kind: kind, assetId: rowInfo.assetId })
-        const result = root.backendEnvelope(
-            root.starmapBackendRef.show_starmap_library_asset_json(targetJson))
-        if (result && result.success === true) {
-            root.reloadLibraryPanels()
-            root.requestToolPane("library")
-        } else {
-            libraryError.open()
+        root.registerLibraryAsset(kind, rowInfo.assetId, scopeJson)
+    }
+
+    // 单个画布实例改绑到独立本体；素材本身、其它引用和库归属都不动。
+    function detachNodeInstance(starmapId, instanceId) {
+        if (!root.starmapBackendRef || !starmapId || !instanceId)
+            return
+        var envelope = root.backendEnvelope(
+            root.starmapBackendRef.detach_starmap_node_instance_json(
+                starmapId, instanceId))
+        if (!envelope || envelope.success !== true) {
+            root.showLibraryError(qsTr("取消同步失败"),
+                                  qsTr("无法让该节点独立，请刷新后重试。"))
+            return
         }
+        canvas.refreshAfterAssetBinding()
+        root.refreshRegisteredAssets()
+    }
+
+    function showLibraryError(title, text) {
+        libraryError.title = title
+        libraryError.text = text
+        libraryError.open()
     }
 
     function copyLibraryAsset(targetJson, scopeJson, title) {
@@ -276,15 +372,12 @@ Item {
             globalLibraryPanel.reload()
         if (projectLibraryPanel)
             projectLibraryPanel.reload()
+        root.refreshRegisteredAssets()
     }
 
-    function refreshAfterStarMapsDeleted(ids) {
-        navigationTree.reload()
-        starMapTools.refreshReferenceTitles()
-        if (ids.includes(canvas.currentRoute.rootStarmapId)
-                || ids.includes(canvas.currentStarmapId))
-            canvas.reconcileWorkspaceRoute(canvas.routeKey)
-    }
+    Component.onCompleted: root.refreshRegisteredAssets()
+    onStarmapBackendRefChanged: root.refreshRegisteredAssets()
+    onProjectLibraryScopeJsonChanged: root.refreshRegisteredAssets()
 
     function reportRenderedPane(side, pane) {        if (!root.layoutState || !pane)
             return
@@ -677,6 +770,8 @@ Item {
                     starmapBackendRef: root.starmapBackendRef
                     treeBackendRef: root.treeBackendRef
                     workspaceRootStarmapId: canvas.currentRoute.rootStarmapId || root.starmapId
+                    libraryProjectScopeJson: root.libraryProjectId !== ""
+                        ? root.projectLibraryScopeJson : ""
                     selectedObjectKey: canvas.treeSelectionObjectKey
                     onRowsChanged: {
                         // 目录的根行已包含 Core 最新标题；只更新壳层显示，不重新打开画布。
@@ -696,8 +791,8 @@ Item {
                     onCreateObjectRequested: function(mode) {
                         root.createObject(mode)
                     }
-                    onSaveToLibraryRequested: function(rowInfo) {
-                        root.addTreeAssetToLibrary(rowInfo)
+                    onRegisterAssetRequested: function(rowInfo, scopeJson) {
+                        root.registerTreeAsset(rowInfo, scopeJson)
                     }
                     onRenameRequested: function(rowInfo) {
                         root.beginRenameTreeRow(rowInfo)
@@ -805,6 +900,15 @@ Item {
                     starmapId: root.starmapId
                     starmapBackendRef: root.starmapBackendRef
                     annotationProjectId: root.annotationProjectId
+                    libraryProjectScopeJson: root.libraryProjectId !== ""
+                        ? root.projectLibraryScopeJson : ""
+                    registeredNodeAssetIds: root.registeredNodeAssetIds
+                    onAssetRegistrationRequested: function(kind, assetId, scopeJson) {
+                        root.registerLibraryAsset(kind, assetId, scopeJson)
+                    }
+                    onNodeDetachRequested: function(starmapId, instanceId) {
+                        root.detachNodeInstance(starmapId, instanceId)
+                    }
                     selectionController: sharedSelectionController
                     onAnnotationActionRequested: function(action, targetRef, title) {
                         root.pendingLinkSource = targetRef
@@ -971,7 +1075,7 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
-                                onStarMapsDeleted: ids => root.refreshAfterStarMapsDeleted(ids)
+                                onNodeAssetsReleased: canvas.refreshAfterAssetBinding()
                             },
 
                             Rectangle {
@@ -1008,7 +1112,7 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
-                                onStarMapsDeleted: ids => root.refreshAfterStarMapsDeleted(ids)
+                                onNodeAssetsReleased: canvas.refreshAfterAssetBinding()
                             },
 
                             ColumnLayout {
@@ -1203,13 +1307,14 @@ Item {
 
     Dialog {
         id: libraryError
-        title: qsTr("加入素材库失败")
+        property string text: qsTr("无法将该对象注册为素材。")
+        title: qsTr("素材操作失败")
         modal: true
         anchors.centerIn: Overlay.overlay
         implicitWidth: 20 * Kirigami.Units.gridUnit
         standardButtons: Dialog.Ok
         contentItem: Label {
-            text: qsTr("无法将该对象加入素材库。")
+            text: libraryError.text
             wrapMode: Text.Wrap
         }
     }

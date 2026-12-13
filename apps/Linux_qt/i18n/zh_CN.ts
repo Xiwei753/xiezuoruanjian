@@ -919,6 +919,18 @@
         <source>节点正文（可选）</source>
         <translation>节点正文（可选）</translation>
     </message>
+    <message>
+        <source>注册为当前作品素材</source>
+        <translation>注册为当前作品素材</translation>
+    </message>
+    <message>
+        <source>注册为全局素材</source>
+        <translation>注册为全局素材</translation>
+    </message>
+    <message>
+        <source>取消同步</source>
+        <translation>取消同步</translation>
+    </message>
 </context>
 <context>
     <name>StarMapCard</name>
@@ -1201,6 +1213,22 @@
         <translation>已删除 %1 项，保留 %2 项：
 %3</translation>
     </message>
+    <message>
+        <source>删除素材</source>
+        <translation>删除素材</translation>
+    </message>
+    <message>
+        <source>从素材库移除「%1」？星图本身和已有入口都会保留。</source>
+        <translation>从素材库移除「%1」？星图本身和已有入口都会保留。</translation>
+    </message>
+    <message>
+        <source>删除「%1」？星图中已经引用的节点会保留，但不再与素材同步。</source>
+        <translation>删除「%1」？星图中已经引用的节点会保留，但不再与素材同步。</translation>
+    </message>
+    <message>
+        <source>删除所选 %1 项素材？星图中已经引用的节点会保留，但不再与素材同步。</source>
+        <translation>删除所选 %1 项素材？星图中已经引用的节点会保留，但不再与素材同步。</translation>
+    </message>
 </context>
 <context>
     <name>StarMapPage</name>
@@ -1421,6 +1449,30 @@
     <message>
         <source>重命名星图对象失败</source>
         <translation>重命名星图对象失败</translation>
+    </message>
+    <message>
+        <source>注册素材失败</source>
+        <translation>注册素材失败</translation>
+    </message>
+    <message>
+        <source>无法将该对象注册为素材。</source>
+        <translation>无法将该对象注册为素材。</translation>
+    </message>
+    <message>
+        <source>无法把素材归入目标素材库。</source>
+        <translation>无法把素材归入目标素材库。</translation>
+    </message>
+    <message>
+        <source>取消同步失败</source>
+        <translation>取消同步失败</translation>
+    </message>
+    <message>
+        <source>无法让该节点独立，请刷新后重试。</source>
+        <translation>无法让该节点独立，请刷新后重试。</translation>
+    </message>
+    <message>
+        <source>素材操作失败</source>
+        <translation>素材操作失败</translation>
     </message>
 </context>
 <context>
@@ -4463,6 +4515,14 @@
     <message>
         <source>按节点类型筛选</source>
         <translation>按节点类型筛选</translation>
+    </message>
+    <message>
+        <source>注册为当前作品素材</source>
+        <translation>注册为当前作品素材</translation>
+    </message>
+    <message>
+        <source>注册为全局素材</source>
+        <translation>注册为全局素材</translation>
     </message>
 </context>
 <context>

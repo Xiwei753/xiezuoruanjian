@@ -1,5 +1,6 @@
 use crate::error::Result;
 use crate::starmap::store::relation_index::{CascadeIds, CascadeOrigin};
+use crate::starmap::store::types::SaveQueueEntry;
 use crate::starmap::types::*;
 
 use super::super::StarMapStore;
@@ -240,6 +241,32 @@ impl StarMapStore {
         node.updated_at = crate::starmap::now_epoch().max(node.updated_at.saturating_add(1));
         self.dirty_nodes.insert(instance_id.to_string());
         self.dirty_graph_meta = true;
+        self.current_node_view(instance_id)
+    }
+
+    /// 让当前画布实例改绑到另一份共享本体（“取消同步”）。
+    ///
+    /// 只改实例的共享身份与实例 revision，不写本体文件；新本体必须由调用方
+    /// 在同一事务内先落盘。节点位置、实例创建时间保持不变，内容以新本体为准。
+    pub fn rebind_node_instance(
+        &mut self,
+        instance_id: &str,
+        definition: &StarMapNodeDefinition,
+    ) -> Result<StarMapNode> {
+        if !self.nodes.contains_key(instance_id) {
+            self.ensure_object_loaded(instance_id)?;
+        }
+        let node = self.nodes.get_mut(instance_id).ok_or_else(node_not_found)?;
+        if node.resolved_asset_id() == definition.asset_id.as_str() {
+            return Ok(node.clone());
+        }
+        node.updated_at = crate::starmap::now_epoch().max(node.updated_at.saturating_add(1));
+        definition.apply_to_node(node);
+        self.set_node_asset(instance_id, &definition.asset_id);
+        self.dirty_nodes.insert(instance_id.to_string());
+        self.dirty_graph_meta = true;
+        self.enqueue_save(SaveQueueEntry::Node);
+        self.enqueue_save(SaveQueueEntry::GraphMeta);
         self.current_node_view(instance_id)
     }
 
