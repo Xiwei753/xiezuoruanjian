@@ -20,6 +20,7 @@ import emitter from '@ohos.events.emitter'
 import { util } from '@kit.ArkTS'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { SYNC_DURABLE_COMMIT_EVENT_ID } from '../../settings/presentation/SyncRunTypes'
+import { HarmonyDiagnosticEvents } from '../../../platform/diagnostics/HarmonyDiagnosticEvents'
 import { CHAPTER_SAVED_EVENT_ID } from '../../../app/ChapterSavedEvent'
 import { EditorSessionSnapshot, EditorEditResult, EditorTransactionCause, EditorOperationKind,
   EditorChangeStatsInput } from '../../../corebridge/dto/EditorDtos'
@@ -536,11 +537,18 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     return { stage: stage, errorCode: result.errorCode, detail: result.detail }
   }
 
+  // HiLog 的进程内环形缓存可能随清后台消失；这里只把阶段与稳定错误码写入诊断包。
+  private recordSaveFailure(stage: string, errorCode: string): void {
+    HarmonyDiagnosticEvents.record('Error', 'App', 'editor.save.failed', 'WritingWorkflowCoordinator',
+      [{ key: 'stage', value: stage }, { key: 'errorCode', value: errorCode }])
+  }
+
   // 编辑屏障失败：保留原生编辑状态，返回保存失败（不落盘旧 Core 正文）。
   // 会话、正文、pendingEdits 由 NativeRichEditorBridge 保留，这里只更新既有保存状态。
   private failSaveAfterBarrierFailure(failure: EditorBarrierFailure): boolean {
     hilog.error(0x0000, 'WritingWorkflowCoordinator',
       `save blocked by editor barrier failure stage=${failure.stage} code=${failure.errorCode}`)
+    this.recordSaveFailure(failure.stage, failure.errorCode)
     this.lastSaveFailed = true
     this.saveMessage = this.textProvider(WritingTextKey.SaveFailed)
     this.emit(null, null)
@@ -928,6 +936,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       return false
     }
     if (request.baseVersion === null) {
+      this.recordSaveFailure('prepare', 'MISSING_BASE_VERSION')
       this.lastSaveFailed = true
       this.saveMessage = this.textProvider(WritingTextKey.SaveError)
       this.emit(null, null)
@@ -941,6 +950,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       request.proofBarrier, request.projectId, request.volumeId, request.chapterId)
     const proofBatchJson: string | null = await this.buildProofBatch(proofInputs)
     if (proofBatchJson === null) {
+      this.recordSaveFailure('proof_batch', 'PROOF_BATCH_BUILD_FAILED')
       // 批次生成失败：本次保存不提交正文，冻结事实保留，下次保存重取同一批。
       if (this.isRequestCurrent(request)) {
         this.lastSaveFailed = true
@@ -968,6 +978,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
             request.chapterId, request.text, request.baseVersion, request.baseContent, false,
             request.revision, proofBatchJson)
       if (!result.success || !result.data) {
+        this.recordSaveFailure('commit', result.errorCode ?? 'MISSING_SAVE_RECEIPT')
         hilog.error(0x0000, 'WritingWorkflowCoordinator',
           'chapter commit failed code=%{public}s', result.errorCode ?? 'MISSING_SAVE_RECEIPT')
         if (this.isRequestCurrent(request)) {
@@ -981,6 +992,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       }
       const receipt: ChapterSaveReceipt = result.data
       if (!this.receiptMatchesRequest(request, receipt)) {
+        this.recordSaveFailure('receipt', 'SAVE_RECEIPT_MISMATCH')
         // 回执不是这份请求的提交（章节路径/版本基线/正文长度任一不符）：
         // 不能拿它推进 lastSavedVersion，也不能报成功。
         hilog.error(0x0000, 'WritingWorkflowCoordinator',
@@ -1016,6 +1028,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       this.advanceSuccessors(request, receipt.version)
       return true
     } catch (err) {
+      this.recordSaveFailure('commit', 'SAVE_COMMIT_EXCEPTION')
       if (this.isRequestCurrent(request)) {
         this.lastSaveFailed = true
         this.saveMessage = this.textProvider(WritingTextKey.SaveError)
@@ -1151,6 +1164,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     // 失败释放屏障并返回 ok:false，会话/正文/pendingEdits 原样保留，调用方可重试。
     const conflictFailure = await this.recoverConflictForBarrier('sync-barrier')
     if (conflictFailure !== null) {
+      this.recordSaveFailure('sync_conflict', conflictFailure.errorCode)
       this.endSyncBarrier()
       return { ok: false }
     }
@@ -1164,6 +1178,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       const finishResult = await this.finishActiveComposition()
       const finishFailure = await this.awaitBridgeFinishEditing()
       if (finishFailure !== null) {
+        this.recordSaveFailure('sync_input', finishFailure.errorCode)
         // 原生正文与 Core 未对齐/IME 未真实结算：不放行同步，也不从 Core 覆盖原生正文。
         // 会话、正文与 pendingEdits 仍保留在 bridge，调用方可重试。
         hilog.error(0x0000, 'WritingWorkflowCoordinator',
@@ -1175,6 +1190,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       const snap = this.editorCoordinator.getSnapshot()
       if (finishResult.success === false || snap === null ||
         (snap.composition !== null && snap.composition !== undefined)) {
+        this.recordSaveFailure('sync_input', finishResult.errorCode ?? 'UNSETTLED_EDITOR_SNAPSHOT')
         // composition 未结算 / snapshot 丢失：不放行同步（不静默用旧文本覆盖）。
         this.endSyncBarrier()
         return { ok: false }
@@ -1192,6 +1208,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       }
       return { ok: true, contentHash: hash }
     } catch (err) {
+      this.recordSaveFailure('sync_preflight', 'SAVE_PREFLIGHT_EXCEPTION')
       this.lastSaveFailed = true
       this.saveMessage = this.textProvider(WritingTextKey.SaveError)
       this.emit(null, null)
@@ -1399,6 +1416,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
   private async closeWithConflictRecovery(): Promise<boolean> {
     const conflictFailure = await this.recoverConflictForBarrier('graceful-close')
     if (conflictFailure !== null) {
+      this.recordSaveFailure('close_conflict', conflictFailure.errorCode)
       hilog.error(0x0000, 'WritingWorkflowCoordinator',
         `close blocked by unresolved conflict stage=${conflictFailure.stage}`
           + ` code=${conflictFailure.errorCode}`)
@@ -1416,6 +1434,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       // 2. 等真实 IME commit/cancel 与输入队列稳定；失败保留会话，不 close、不覆盖原生正文。
       const finishFailure = await this.awaitBridgeFinishEditing()
       if (finishFailure !== null) {
+        this.recordSaveFailure('close_input', finishFailure.errorCode)
         // 原生正文未能与 Core 对齐：保留原生编辑状态，拒绝关闭。
         hilog.error(0x0000, 'WritingWorkflowCoordinator',
           `close blocked by editor barrier failure stage=${finishFailure.stage}`
@@ -1427,6 +1446,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       const afterFinish = this.editorCoordinator.getSnapshot()
       if (finishResult.success === false || afterFinish === null ||
         (afterFinish.composition !== null && afterFinish.composition !== undefined)) {
+        this.recordSaveFailure('close_input', finishResult.errorCode ?? 'UNSETTLED_EDITOR_SNAPSHOT')
         return false
       }
       // 4. 保存稳定 snapshot。正文与随快照冻结的证明批次一次提交（Issue #1069）：
@@ -1443,10 +1463,12 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       // Issue #629 评论11 第3项：close 必须 success===true && data===true 才算成功。
       const closeResult = await this.editorCoordinator.closeAsync()
       if (!closeResult.success || closeResult.data !== true) {
+        this.recordSaveFailure('close_session', closeResult.errorCode ?? 'EDITOR_CLOSE_REJECTED')
         return false
       }
       return true
     } catch (err) {
+      this.recordSaveFailure('close', 'SAVE_CLOSE_EXCEPTION')
       return false
     }
   }

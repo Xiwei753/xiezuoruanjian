@@ -10,7 +10,7 @@ const methods = [
   'isRequestCurrent', 'ensureSnapshotSaved', 'enqueueSaveRequest', 'findReusableSaveEntry',
   'refreshSaveIndicators', 'startSaveDrain', 'finishSaveDrain', 'drainSaveQueue',
   'executeSaveRequest', 'receiptMatchesRequest', 'applySaveReceipt', 'advanceSuccessors',
-  'performBackgroundSave', 'performGracefulClose', 'closeWithConflictRecovery', 'doGracefulClose'
+  'recordSaveFailure', 'performBackgroundSave', 'performGracefulClose', 'closeWithConflictRecovery', 'doGracefulClose'
 ].map(name => {
   const start = source.search(new RegExp(`^  (?:private )?(?:async )?${name}\\(`, 'm'))
   assert.notEqual(start, -1, name)
@@ -20,6 +20,8 @@ const methods = [
 }).join('\n')
 const hilog = { warn() {}, error() {} }
 const emitted = []
+const diagnostics = []
+const HarmonyDiagnosticEvents = { record: (...args) => diagnostics.push(args) }
 const emitter = { emit: ({ eventId }) => emitted.push(eventId) }
 const SYNC_DURABLE_COMMIT_EVENT_ID = 1
 const CHAPTER_SAVED_EVENT_ID = 2
@@ -110,6 +112,10 @@ test('failed save keeps proof and blocks close; retry can close only after ackno
   await waitFor(() => calls.length === 1)
   fail()
   assert.equal(await close, false)
+  assert.deepEqual(diagnostics.splice(0), [[
+    'Error', 'App', 'editor.save.failed', 'WritingWorkflowCoordinator',
+    [{ key: 'stage', value: 'commit' }, { key: 'errorCode', value: 'SAVE_FAILED' }]
+  ]])
   assert.equal(actor.hasUnsavedChanges, true)
   assert.equal(actor.lastSavedVersion, initialVersion)
   assert.deepEqual(proof.map(event => event.eventId), ['pending'])
