@@ -305,6 +305,9 @@ mod tests {
     fn empty_known_token_does_not_rewrite_the_message() {
         // 空串做替换会在每个字符之间插入掩码，所以只跳过空 token。
         let message = "fatal: unable to access the remote";
-        assert_eq!(redact_secrets_from_message(message, Some(""), None), message);
+        assert_eq!(
+            redact_secrets_from_message(message, Some(""), None),
+            message
+        );
     }
 }

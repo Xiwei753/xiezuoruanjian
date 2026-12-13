@@ -1825,10 +1825,7 @@ mod tests {
         // 网格最低一行是 y = 99 * 220 = 21780，兜底再让出一行。
         assert_eq!(position.y, 22000.0);
         assert!(
-            graph
-                .nodes
-                .iter()
-                .all(|node| node.position != position),
+            graph.nodes.iter().all(|node| node.position != position),
             "兜底坐标不能与任何现有对象完全重合"
         );
     }

@@ -1439,13 +1439,24 @@ impl SujianEditorItem {
     /// Chapter boundaries are UTF-8 offsets into committed text, independent of wrapping.
     pub(crate) fn move_to_chapter_edge(&mut self, end: bool, extend: bool) {
         let (head, affinity) = if end {
-            (self.pipeline.committed_text().len(), CaretAffinity::Upstream)
+            (
+                self.pipeline.committed_text().len(),
+                CaretAffinity::Upstream,
+            )
         } else {
             (0, CaretAffinity::Downstream)
         };
-        let anchor = if extend { self.pipeline.selection_anchor() } else { head };
+        let anchor = if extend {
+            self.pipeline.selection_anchor()
+        } else {
+            head
+        };
         if (anchor, head, affinity)
-            == (self.pipeline.selection_anchor(), self.pipeline.cursor(), self.cursor_ctrl.affinity)
+            == (
+                self.pipeline.selection_anchor(),
+                self.pipeline.cursor(),
+                self.cursor_ctrl.affinity,
+            )
         {
             // Bring the caret into view even if the user only scrolled away from it.
             self.cursor_position_changed();

@@ -1513,17 +1513,13 @@ impl WriterCoreApi {
             .iter()
             .find(|node| node.id == instance_id)
             .cloned()
-            .ok_or_else(|| {
-                WriterError::Other(format!("starmap node not found: {instance_id}"))
-            })?;
+            .ok_or_else(|| WriterError::Other(format!("starmap node not found: {instance_id}")))?;
         let old_asset_id = before_node.resolved_asset_id().to_string();
-        let source = crate::starmap::library::load_node_definition(
-            &self.app_data_root,
-            &old_asset_id,
-        )?
-        .ok_or_else(|| {
-            WriterError::Other(format!("node asset not found: {old_asset_id}"))
-        })?;
+        let source =
+            crate::starmap::library::load_node_definition(&self.app_data_root, &old_asset_id)?
+                .ok_or_else(|| {
+                    WriterError::Other(format!("node asset not found: {old_asset_id}"))
+                })?;
         let now = crate::starmap::now_epoch();
         let new_asset_id = format!("n_{}", uuid::Uuid::new_v4());
         let new_definition = crate::starmap::types::StarMapNodeDefinition {
@@ -1533,10 +1529,7 @@ impl WriterCoreApi {
             ..source
         };
         contribution_txn.prepare_paths(&[
-            crate::starmap::library::node_definition_abs_path(
-                &self.app_data_root,
-                &new_asset_id,
-            ),
+            crate::starmap::library::node_definition_abs_path(&self.app_data_root, &new_asset_id),
             self.app_data_root
                 .join(crate::starmap::package_storage::node_rel_path(
                     starmap_id,
@@ -1544,11 +1537,8 @@ impl WriterCoreApi {
                 )),
             crate::starmap::library::reference_index_abs_path(&self.app_data_root),
         ])?;
-        crate::starmap::library::save_node_definition(
-            &self.app_data_root,
-            &new_definition,
-        )
-        .map_err(WriterError::from)?;
+        crate::starmap::library::save_node_definition(&self.app_data_root, &new_definition)
+            .map_err(WriterError::from)?;
         self.core_write()
             .rebind_starmap_node_instance(starmap_id, instance_id, &new_definition)
             .map_err(WriterError::from)?;
@@ -1606,12 +1596,12 @@ impl WriterCoreApi {
                             reference.reference_type
                         )));
                     }
-                    let instance_path = self.app_data_root.join(
-                        crate::starmap::package_storage::node_rel_path(
-                            &reference.starmap_id,
-                            &reference.instance_id,
-                        ),
-                    );
+                    let instance_path =
+                        self.app_data_root
+                            .join(crate::starmap::package_storage::node_rel_path(
+                                &reference.starmap_id,
+                                &reference.instance_id,
+                            ));
                     // 派生索引可能残留已删除实例或旧绑定；只对真实存在且仍指向
                     // 目标素材的实例改绑，避免误改已经换绑过的其它素材。
                     if !instance_path.is_file() {
@@ -1637,13 +1627,11 @@ impl WriterCoreApi {
             crate::starmap::types::StarMapAssetKind::StarMap => {
                 let _workspace_write_lock =
                     crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
-                let index = crate::starmap::library::ensure_library_index(
-                    &self.app_data_root,
-                )?;
+                let index = crate::starmap::library::ensure_library_index(&self.app_data_root)?;
                 let entries: Vec<_> = index
                     .entries
                     .iter()
-                    .filter(|entry| &entry.target == &target)
+                    .filter(|entry| entry.target == target)
                     .collect();
                 let mut paths = vec![crate::starmap::library::library_index_abs_path(
                     &self.app_data_root,
@@ -1654,8 +1642,7 @@ impl WriterCoreApi {
                         &entry.entry_id,
                     ));
                 }
-                let mut contribution_txn =
-                    self.begin_starmaps_contribution_transaction()?;
+                let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
                 contribution_txn.prepare_paths(&paths)?;
                 let written = crate::starmap::library::tombstone_library_entries(
                     &self.app_data_root,

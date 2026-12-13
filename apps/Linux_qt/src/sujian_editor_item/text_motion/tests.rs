@@ -516,21 +516,19 @@ fn cursor_only_edit_without_content_returns_none() {
     // 空 patch（无插入/替换）：只有光标移动，不做局部动画。
     let new_layout = snapshot(vec![]);
     let edit = make_edit("", "", 0, 0, (0, 0), (0, 0), "");
-    assert!(
-        TextMotion::begin_or_retarget(
-            &edit,
-            None,
-            &new_layout,
-            None,
-            0.0,
-            100,
-            1,
-            viewport(),
-            16.0,
-            1.5,
-        )
-        .is_none()
-    );
+    assert!(TextMotion::begin_or_retarget(
+        &edit,
+        None,
+        &new_layout,
+        None,
+        0.0,
+        100,
+        1,
+        viewport(),
+        16.0,
+        1.5,
+    )
+    .is_none());
 }
 
 #[test]

@@ -70,10 +70,12 @@ NON_REPO_FILENAMES_BY_DOC = {
     # Runtime formats and paths that are generated in the user's data directory.
     'core/writer_core/src/storage/README.md': {
         'app_groups.sync.json', 'references.json', 'current_device.json', 'meta.json',
+        'gc_maintenance.local.json',
     },
     'core/writer_core/src/sync/README.md': {
         'app_groups.sync.json', 'targets.sync.json', 'sync_runtime.json',
         'root.json', 'references.json', 'agreements.local.json',
+        'gc_maintenance.local.json',
     },
     'core/writer_core/src/settings/README.md': {'current_device.json'},
     'core/writer_core/src/starmap/README.md': {'references.json', 'meta.json'},
@@ -171,7 +173,7 @@ def check_links(repo_root=None):
     
     exclude_dirs = {
         ".git", "target", "build", ".gradle", ".idea", "node_modules", 
-        "app-meta", "backups", ".codeartsdoer", ".hermes"
+        "app-meta", "backups", ".codeartsdoer", ".hermes", ".opencode", ".pi", "logs"
     }
 
     def first_party_walk():

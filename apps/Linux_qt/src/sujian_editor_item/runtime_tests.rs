@@ -1574,12 +1574,20 @@ fn chapter_edges_preserve_byte_offsets_selection_anchor_and_text_revision() {
         assert!(item.pipeline.set_selection(anchor, anchor).is_some());
         let revision = item.pipeline.text_revision();
 
-        assert!(input::handle_key(&mut item, KEY_HOME, CTRL_MODIFIER | SHIFT_MODIFIER));
+        assert!(input::handle_key(
+            &mut item,
+            KEY_HOME,
+            CTRL_MODIFIER | SHIFT_MODIFIER
+        ));
         assert_eq!(item.pipeline.cursor(), 0);
         assert_eq!(item.pipeline.selection_anchor(), anchor);
         assert_eq!(item.pipeline.selected_text(), "首🦊");
 
-        assert!(input::handle_key(&mut item, KEY_END, CTRL_MODIFIER | SHIFT_MODIFIER));
+        assert!(input::handle_key(
+            &mut item,
+            KEY_END,
+            CTRL_MODIFIER | SHIFT_MODIFIER
+        ));
         assert_eq!(item.pipeline.cursor(), text.len());
         assert_eq!(item.pipeline.selection_anchor(), anchor);
         assert_eq!(item.pipeline.selected_text(), &text[anchor..]);

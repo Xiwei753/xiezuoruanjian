@@ -207,11 +207,7 @@ pub mod qobject {
         /// 记录上次窗口尺寸（vp）。main.qml 在窗口大小稳定后调用，
         /// 下次启动按 DesktopSettings.window_width/height 恢复。
         #[qinvokable]
-        fn set_desktop_window_size(
-            self: Pin<&mut SettingsBackend>,
-            width: f64,
-            height: f64,
-        );
+        fn set_desktop_window_size(self: Pin<&mut SettingsBackend>, width: f64, height: f64);
 
         #[qinvokable]
         fn export_diagnostics_pack(self: &SettingsBackend) -> QString;

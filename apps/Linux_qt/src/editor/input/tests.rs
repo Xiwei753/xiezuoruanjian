@@ -109,7 +109,8 @@ impl EditorInputHost for FakeHost {
     }
 
     fn input_move_to_chapter_edge(&mut self, end: bool, extend: bool) {
-        self.operations.push(if end { "chapter_end" } else { "chapter_home" });
+        self.operations
+            .push(if end { "chapter_end" } else { "chapter_home" });
         if extend {
             self.operations.push("extend");
         }
@@ -1034,17 +1035,38 @@ fn chapter_edge_shortcuts_dispatch_without_changing_line_edge_shortcuts() {
     for (key, modifiers, expected) in [
         (KEY_HOME, CTRL_MODIFIER, &["chapter_home"][..]),
         (KEY_END, CTRL_MODIFIER, &["chapter_end"][..]),
-        (KEY_HOME, CTRL_MODIFIER | SHIFT_MODIFIER, &["chapter_home", "extend"][..]),
-        (KEY_END, CTRL_MODIFIER | SHIFT_MODIFIER, &["chapter_end", "extend"][..]),
+        (
+            KEY_HOME,
+            CTRL_MODIFIER | SHIFT_MODIFIER,
+            &["chapter_home", "extend"][..],
+        ),
+        (
+            KEY_END,
+            CTRL_MODIFIER | SHIFT_MODIFIER,
+            &["chapter_end", "extend"][..],
+        ),
         (KEY_HOME, 0, &["home"][..]),
         (KEY_END, SHIFT_MODIFIER, &["end", "extend"][..]),
     ] {
-        assert!(handle_key_and_text(&mut host, key, modifiers, String::new()));
+        assert!(handle_key_and_text(
+            &mut host,
+            key,
+            modifiers,
+            String::new()
+        ));
         assert_eq!(host.operations.as_slice(), expected);
         host.operations.clear();
     }
-    assert!(!handle_key(&mut host, KEY_HOME, CTRL_MODIFIER | ALT_MODIFIER));
-    assert!(!handle_key(&mut host, KEY_END, CTRL_MODIFIER | META_MODIFIER));
+    assert!(!handle_key(
+        &mut host,
+        KEY_HOME,
+        CTRL_MODIFIER | ALT_MODIFIER
+    ));
+    assert!(!handle_key(
+        &mut host,
+        KEY_END,
+        CTRL_MODIFIER | META_MODIFIER
+    ));
     assert!(host.operations.is_empty());
     assert!(host.inserted.is_empty());
     assert_eq!(host.explicit_clear_count, 0);

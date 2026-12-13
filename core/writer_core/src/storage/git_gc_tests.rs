@@ -13,9 +13,7 @@ fn commit_file(repo: &Repository, name: &str, content: &str) -> Oid {
     let workdir = repo.workdir().unwrap().to_path_buf();
     fs::write(workdir.join(name), content).unwrap();
     let mut index = repo.index().unwrap();
-    index
-        .add_path(std::path::Path::new(name))
-        .unwrap();
+    index.add_path(std::path::Path::new(name)).unwrap();
     index.write().unwrap();
     let tree_id = index.write_tree().unwrap();
     let tree = repo.find_tree(tree_id).unwrap();
@@ -64,7 +62,10 @@ fn collect_garbage_packs_and_prunes_loose_objects() {
     let head = repo.head().unwrap().peel_to_commit().unwrap();
     assert_eq!(head.message().unwrap_or_default(), "test commit");
     let remaining = scan_loose_objects(&objects_dir).unwrap().len();
-    assert!(remaining < before, "loose object 应被减少：{remaining} < {before}");
+    assert!(
+        remaining < before,
+        "loose object 应被减少：{remaining} < {before}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

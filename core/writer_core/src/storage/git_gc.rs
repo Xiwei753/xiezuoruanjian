@@ -148,8 +148,7 @@ fn count_loose_entries(objects_dir: &Path) -> crate::Result<usize> {
     for entry in entries {
         let entry = entry?;
         let directory_name = entry.file_name().to_string_lossy().into_owned();
-        if directory_name.len() != 2
-            || !directory_name.bytes().all(|byte| byte.is_ascii_hexdigit())
+        if directory_name.len() != 2 || !directory_name.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
             continue;
         }
@@ -312,7 +311,9 @@ fn write_reachable_pack(
     commits: &[Oid],
     policy: &GitGcPolicy,
 ) -> crate::Result<Option<usize>> {
-    let mut walk = repo.revwalk().map_err(|err| map_git_error("revwalk", err))?;
+    let mut walk = repo
+        .revwalk()
+        .map_err(|err| map_git_error("revwalk", err))?;
     walk.set_sorting(Sort::NONE)
         .map_err(|err| map_git_error("revwalk_sorting", err))?;
     let mut pushed = 0usize;
@@ -510,7 +511,9 @@ fn remove_pack(index_path: &Path) -> Option<u64> {
     let mut removed_any = false;
     for extension in ["rev", "idx", "pack"] {
         let path = index_path.with_extension(extension);
-        let size = fs::metadata(&path).map(|metadata| metadata.len()).unwrap_or(0);
+        let size = fs::metadata(&path)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
         match fs::remove_file(&path) {
             Ok(()) => {
                 removed_any = true;
@@ -601,7 +604,7 @@ fn scan_loose_objects(objects_dir: &Path) -> crate::Result<Vec<LooseObject>> {
 
 fn hex_to_bytes(hex: &str) -> Option<Vec<u8>> {
     let bytes = hex.as_bytes();
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);

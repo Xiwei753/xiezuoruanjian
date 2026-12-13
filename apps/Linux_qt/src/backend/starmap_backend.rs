@@ -1915,10 +1915,12 @@ impl qobject::StarMapBackend {
         starmap_id: qobject::QString,
         instance_id: qobject::QString,
     ) -> qobject::QString {
-        to_qstring(self.rust_mut().detach_starmap_node_instance_json(
-            from_qstring(starmap_id),
-            from_qstring(instance_id),
-        ))
+        to_qstring(
+            self.rust_mut().detach_starmap_node_instance_json(
+                from_qstring(starmap_id),
+                from_qstring(instance_id),
+            ),
+        )
     }
 
     fn remove_starmap_instance_json(

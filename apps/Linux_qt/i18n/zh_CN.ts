@@ -3416,6 +3416,14 @@
         <translation>打字动画持续时间</translation>
     </message>
     <message>
+        <source>界面动画（应用内过渡，不跟随系统）</source>
+        <translation>界面动画（应用内过渡，不跟随系统）</translation>
+    </message>
+    <message>
+        <source>面板折叠、星图、应用自绘的弹窗/菜单使用内置时长；系统控件（下拉框、部分控件自带的淡入）仍由系统控制。关闭后应用内过渡立即完成</source>
+        <translation>面板折叠、星图、应用自绘的弹窗/菜单使用内置时长；系统控件（下拉框、部分控件自带的淡入）仍由系统控制。关闭后应用内过渡立即完成</translation>
+    </message>
+    <message>
         <source>打开目录失败：</source>
         <translation>打开目录失败：</translation>
     </message>

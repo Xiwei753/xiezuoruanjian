@@ -345,7 +345,7 @@ fn detach_instance_stops_shared_updates_without_moving_or_recreating_instance() 
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     fs::create_dir(root.join("projects")).unwrap();
-    let api = WriterCoreApi::new(root, &root.join("projects"));
+    let api = WriterCoreApi::new(root, root.join("projects"));
     let map = api.create_starmap("Map", "", None).unwrap().starmap_id;
     api.add_starmap_node(&map, node_fixture("n1", "Shared").into(), 0.0, 0.0)
         .unwrap();
@@ -366,7 +366,11 @@ fn detach_instance_stops_shared_updates_without_moving_or_recreating_instance() 
 
     let graph = api.get_starmap_graph(&map).unwrap();
     let first = graph.nodes.iter().find(|node| node.id == "n1").unwrap();
-    let second = graph.nodes.iter().find(|node| node.id == second.id).unwrap();
+    let second = graph
+        .nodes
+        .iter()
+        .find(|node| node.id == second.id)
+        .unwrap();
     assert_eq!(first.title, "Independent");
     assert_eq!(first.position.x, 0.0);
     assert_eq!(second.title, "Changed");
@@ -378,7 +382,7 @@ fn release_node_asset_detaches_every_reference_then_removes_definition() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     fs::create_dir(root.join("projects")).unwrap();
-    let api = WriterCoreApi::new(root, &root.join("projects"));
+    let api = WriterCoreApi::new(root, root.join("projects"));
     let map = api.create_starmap("Map", "", None).unwrap().starmap_id;
     api.add_starmap_node(&map, node_fixture("n1", "Shared").into(), 0.0, 0.0)
         .unwrap();
@@ -390,13 +394,19 @@ fn release_node_asset_detaches_every_reference_then_removes_definition() {
 
     assert!(api.release_starmap_library_asset_json(&target).unwrap());
     assert!(library::load_node_definition(root, "n1").unwrap().is_none());
-    assert!(library::find_library_entry(root, &StarMapAssetRef::node("n1"))
-        .unwrap()
-        .is_none());
+    assert!(
+        library::find_library_entry(root, &StarMapAssetRef::node("n1"))
+            .unwrap()
+            .is_none()
+    );
 
     let graph = api.get_starmap_graph(&map).unwrap();
     let first = graph.nodes.iter().find(|node| node.id == "n1").unwrap();
-    let second = graph.nodes.iter().find(|node| node.id == second.id).unwrap();
+    let second = graph
+        .nodes
+        .iter()
+        .find(|node| node.id == second.id)
+        .unwrap();
     assert_ne!(first.asset_id, "n1");
     assert_ne!(second.asset_id, "n1");
     assert_ne!(first.asset_id, second.asset_id);
@@ -406,7 +416,11 @@ fn release_node_asset_detaches_every_reference_then_removes_definition() {
         .unwrap();
     let graph = api.get_starmap_graph(&map).unwrap();
     let first = graph.nodes.iter().find(|node| node.id == "n1").unwrap();
-    let second = graph.nodes.iter().find(|node| node.id == second.id).unwrap();
+    let second = graph
+        .nodes
+        .iter()
+        .find(|node| node.id == second.id)
+        .unwrap();
     assert_eq!(first.title, "OnlyFirst");
     assert_eq!(second.title, "Shared");
 }
@@ -416,14 +430,16 @@ fn release_starmap_asset_only_unregisters_and_keeps_canvas() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     fs::create_dir(root.join("projects")).unwrap();
-    let api = WriterCoreApi::new(root, &root.join("projects"));
+    let api = WriterCoreApi::new(root, root.join("projects"));
     let map = api.create_starmap("Kept map", "", None).unwrap().starmap_id;
     let target = serde_json::to_string(&StarMapAssetRef::starmap(&map)).unwrap();
     api.show_starmap_library_asset_json(&target).unwrap();
 
     assert!(api.release_starmap_library_asset_json(&target).unwrap());
     assert!(api.get_starmap(&map).is_ok());
-    assert!(library::find_library_entry(root, &StarMapAssetRef::starmap(&map))
-        .unwrap()
-        .is_none());
+    assert!(
+        library::find_library_entry(root, &StarMapAssetRef::starmap(&map))
+            .unwrap()
+            .is_none()
+    );
 }
