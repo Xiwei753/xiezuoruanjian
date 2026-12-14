@@ -1,7 +1,7 @@
 import { EditorTransactionCause, EditorChangeStatsInput } from './dto/EditorDtos'
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from './dto/EditorConflictDtos'
 import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, ProjectStats, ProjectWritingLifetimeStats, WritingStats, SpeedCurve, WritingSessionPace } from './dto/ProjectDtos'
-import { AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
+import { ChapterLocation, AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
 import { LocalSettings, LocalSettingsRanges, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapPoint, StarMapTargetPath, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch, StarMapLibraryView, StarMapLibraryFolder, StarMapLibraryEntry, StarMapAssetReference } from './dto/StarMapDtos'
 import { SyncConfig, SyncSecrets, FullSyncResult, FullSyncDiagnosticsResult, SyncState } from './dto/SyncDtos'
@@ -39,12 +39,12 @@ export interface IWriterCoreBridge {
   // Issue #1059：完整版本 CAS；expected 来自最近一次 open/save receipt。
   // Issue #1069：proofBatchJson 是 Core 生成的显式证明批次（JSON 数组字符串），
   // 正文与这批证明一次提交；空串只用于确实没有编辑事实的保存。
-  saveChapterVersioned(chapterId: string, text: string, expected: ChapterVersion,
+  saveChapterVersioned(location: ChapterLocation, text: string, expected: ChapterVersion,
     baseContent: string, allowEmptyOverwrite: boolean,
     proofSnapshotRevision: number, proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>>
   // Issue #1063：只写冲突材料，不发布正文、不做版本 CAS；由编辑会话冲突状态机调用。
   writeEditorConflictMaterial(request: EditorConflictMaterialRequest): Promise<ResultEnvelope<EditorConflictMaterialReceipt>>
-  clearChapterVersioned(chapterId: string, expected: ChapterVersion,
+  clearChapterVersioned(location: ChapterLocation, expected: ChapterVersion,
     baseContent: string, proofSnapshotRevision: number,
     proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>>
   clearChapter(chapterId: string): Promise<ResultEnvelope<ChapterSaveReceipt>>

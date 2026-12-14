@@ -2,7 +2,7 @@ import { IWriterCoreBridge } from '../../../main/ets/corebridge/IWriterCoreBridg
 import { EditorTransactionCause } from '../../../main/ets/corebridge/dto/EditorDtos'
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from '../../../main/ets/corebridge/dto/EditorConflictDtos'
 import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, VolumeTree, ProjectStats, WritingStats } from '../../../main/ets/corebridge/dto/ProjectDtos'
-import { AppSummary, ResultEnvelope, RecentEdit, ErrorCode } from '../../../main/ets/corebridge/dto/ResultEnvelope'
+import { ChapterLocation, AppSummary, ResultEnvelope, RecentEdit, ErrorCode } from '../../../main/ets/corebridge/dto/ResultEnvelope'
 import { LocalSettings, LocalSettingsRanges, SyncableSettings, ThemeColorSchemeDto, BuiltinThemeDto } from '../../../main/ets/corebridge/dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapLink, StarMapPoint, StarMapTargetPath, EdgeKind, NodeType, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch } from '../../../main/ets/corebridge/dto/StarMapDtos'
 import { SyncConfig, SyncResult, SyncDiagnosticsResult, SyncState, SyncConflict, SyncSecrets, FullSyncResult, FullSyncDiagnosticsResult } from '../../../main/ets/corebridge/dto/SyncDtos'
@@ -295,9 +295,10 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
     }
   }
 
-  async saveChapterVersioned(chapterId: string, text: string, expected: ChapterVersion,
+  async saveChapterVersioned(location: ChapterLocation, text: string, expected: ChapterVersion,
     baseContent: string, allowEmptyOverwrite: boolean,
-    proofSnapshotRevision: number, proofEventIds: string[]): Promise<ResultEnvelope<ChapterSaveReceipt>> {
+    proofSnapshotRevision: number, proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
+    const chapterId = location.chapterId
     await this.delay(300)
     if ((!text || text.trim().length === 0) && !allowEmptyOverwrite) {
       return this.error('EMPTY_OVERWRITE_BLOCKED', 'Cannot save empty content')
@@ -313,7 +314,7 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
     this.mockChapterContents.set(chapterId, text)
     this.mockChapterVersions.set(chapterId, version)
     const receipt: ChapterSaveReceipt = {
-      chapterRelativePath: `chapters/${chapterId}.md`,
+      chapterRelativePath: `volumes/${location.volumeId}/chapters/${chapterId}/chapter.md`,
       contentLen: text.length,
       contentHash: version.contentSha256,
       metaHash: 'mock-hash-meta-' + Date.now(),
@@ -339,11 +340,11 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
     })
   }
 
-  async clearChapterVersioned(chapterId: string, expected: ChapterVersion,
+  async clearChapterVersioned(location: ChapterLocation, expected: ChapterVersion,
     baseContent: string, proofSnapshotRevision: number,
-    proofEventIds: string[]): Promise<ResultEnvelope<ChapterSaveReceipt>> {
+    proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
     return this.saveChapterVersioned(
-      chapterId, '', expected, baseContent, true, proofSnapshotRevision, proofEventIds)
+      location, '', expected, baseContent, true, proofSnapshotRevision, proofBatchJson)
   }
 
   async saveChapter(chapterId: string, text: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {

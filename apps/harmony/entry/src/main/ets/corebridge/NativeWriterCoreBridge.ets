@@ -2,7 +2,7 @@ import { IWriterCoreBridge } from './IWriterCoreBridge'
 import { EditorTransactionCause, EditorChangeStatsInput } from './dto/EditorDtos'
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from './dto/EditorConflictDtos'
 import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, ProjectStats, ProjectWritingLifetimeStats, WritingStats, SpeedCurve, WritingSessionPace } from './dto/ProjectDtos'
-import { AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
+import { ChapterLocation, AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
 import { LocalSettings, LocalSettingsRanges, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapPoint, StarMapTargetPath, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch, StarMapLibraryView, StarMapLibraryFolder, StarMapLibraryEntry, StarMapAssetReference } from './dto/StarMapDtos'
 import { SyncConfig, SyncSecrets, FullSyncResult, FullSyncDiagnosticsResult, SyncState } from './dto/SyncDtos'
@@ -246,11 +246,11 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.chapterBridge.saveChapterWithOptions(chapterId, text, allowEmptyOverwrite)
   }
 
-  async saveChapterVersioned(chapterId: string, text: string, expected: ChapterVersion,
+  async saveChapterVersioned(location: ChapterLocation, text: string, expected: ChapterVersion,
     baseContent: string, allowEmptyOverwrite: boolean,
     proofSnapshotRevision: number, proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
     return this.chapterBridge.saveChapterVersioned(
-      chapterId, text, expected, baseContent, allowEmptyOverwrite,
+      location, text, expected, baseContent, allowEmptyOverwrite,
       proofSnapshotRevision, proofBatchJson)
   }
 
@@ -260,11 +260,11 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.chapterBridge.writeEditorConflictMaterial(request)
   }
 
-  async clearChapterVersioned(chapterId: string, expected: ChapterVersion,
+  async clearChapterVersioned(location: ChapterLocation, expected: ChapterVersion,
     baseContent: string, proofSnapshotRevision: number,
     proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
     return this.chapterBridge.clearChapterVersioned(
-      chapterId, expected, baseContent, proofSnapshotRevision, proofBatchJson)
+      location, expected, baseContent, proofSnapshotRevision, proofBatchJson)
   }
 
   async clearChapter(chapterId: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {

@@ -1,6 +1,6 @@
 import { ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion } from '../dto/ProjectDtos'
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from '../dto/EditorConflictDtos'
-import { ResultEnvelope } from '../dto/ResultEnvelope'
+import { ChapterLocation, ResultEnvelope } from '../dto/ResultEnvelope'
 import { NativeCoreModule, ChapterLocationFailure } from './NativeCoreModule'
 import { decodeArray } from '../codec/WireDecodeSupport'
 import { decodeChapterMeta, decodeChapterContent, decodeChapterSaveReceipt } from '../codec/ProjectWireDecoders'
@@ -105,18 +105,14 @@ export class NativeChapterBridge {
   // Issue #1059：完整版本 CAS 的保存/清空。expected 必须来自最近一次 open/save。
   // Issue #1069：proofBatchJson 是 Core 生成的显式证明批次（JSON 数组字符串），
   // 正文与证明一次提交；空串只用于确实没有编辑事实的保存。
-  async saveChapterVersioned(chapterId: string, text: string, expected: ChapterVersion,
+  async saveChapterVersioned(location: ChapterLocation, text: string, expected: ChapterVersion,
     baseContent: string, allowEmptyOverwrite: boolean,
     proofSnapshotRevision: number, proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
-    const loc = await this.core.resolveChapterLocation(chapterId)
-    if (!loc) {
-      return chapterLocationError<ChapterSaveReceipt>(this.core, chapterId)
-    }
     try {
       const payload: string = JSON.stringify({
-        projectId: loc.projectId,
-        volumeId: loc.volumeId,
-        chapterId: chapterId,
+        projectId: location.projectId,
+        volumeId: location.volumeId,
+        chapterId: location.chapterId,
         content: text,
         generation: expected.objectGeneration,
         revision: expected.revision,
@@ -162,18 +158,14 @@ export class NativeChapterBridge {
     } catch (e) { return nativeError<EditorConflictMaterialReceipt>(e) }
   }
 
-  async clearChapterVersioned(chapterId: string, expected: ChapterVersion,
+  async clearChapterVersioned(location: ChapterLocation, expected: ChapterVersion,
     baseContent: string, proofSnapshotRevision: number,
     proofBatchJson: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
-    const loc = await this.core.resolveChapterLocation(chapterId)
-    if (!loc) {
-      return { success: false, errorCode: 'CHAPTER_NOT_FOUND', userMessage: `Chapter ${chapterId} not found`}
-    }
     try {
       const payload: string = JSON.stringify({
-        projectId: loc.projectId,
-        volumeId: loc.volumeId,
-        chapterId: chapterId,
+        projectId: location.projectId,
+        volumeId: location.volumeId,
+        chapterId: location.chapterId,
         generation: expected.objectGeneration,
         revision: expected.revision,
         sha256: expected.contentSha256,

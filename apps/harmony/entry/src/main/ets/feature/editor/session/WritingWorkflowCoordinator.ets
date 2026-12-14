@@ -24,7 +24,7 @@ import { HarmonyDiagnosticEvents } from '../../../platform/diagnostics/HarmonyDi
 import { CHAPTER_SAVED_EVENT_ID } from '../../../app/ChapterSavedEvent'
 import { EditorSessionSnapshot, EditorEditResult, EditorTransactionCause, EditorOperationKind,
   EditorChangeStatsInput } from '../../../corebridge/dto/EditorDtos'
-import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
+import { ChapterLocation, ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import { ChapterVersion, ChapterSaveReceipt } from '../../../corebridge/dto/ProjectDtos'
 import { EditorSessionCoordinator, EditorStateUpdate } from './EditorSessionCoordinator'
 import { EditorStatsQueue } from '../stats/EditorStatsQueue'
@@ -106,12 +106,9 @@ export interface WritingWorkflowConfig {
 // 等待期间不得用 this.lastSavedVersion / this.lastSavedContent 重写这里的 base。
 // Issue #1069：正文请求自带 Core 生成的显式证明批次，正文与证明一次提交；
 // 统计发送成功与否不是正文保存的前置条件。
-interface SaveRequest {
+interface SaveRequest extends ChapterLocation {
   // 本次队列请求身份；直接前序（predecessorId）与日志都按它关联。
   requestId: number
-  projectId: string
-  volumeId: string
-  chapterId: string
   sessionId: number
   // 会话/持久化基线代次：切章、重新加载正文、同步回填后递增。
   // 旧代次的回执只能失败，不能改写新会话的 lastSavedVersion / content。
@@ -975,10 +972,10 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       // 保存/清空都携带同一份 Core 生成的证明批次。
       let result = request.allowEmptyOverwrite
         ? await this.bridge.clearChapterVersioned(
-            request.chapterId, request.baseVersion, request.baseContent,
+            request, request.baseVersion, request.baseContent,
             request.revision, firstBatch)
         : await this.bridge.saveChapterVersioned(
-            request.chapterId, request.text, request.baseVersion, request.baseContent, false,
+            request, request.text, request.baseVersion, request.baseContent, false,
             request.revision, firstBatch.length > 0 ? firstBatch : '[]')
       if (!result.success && canSaveWithoutProof && skippedProofCode.length === 0 &&
         (result.errorCode === 'PROOF_BATCH_INCOMPLETE' || result.errorCode === 'PROOF_BATCH_MISMATCH') &&
@@ -986,7 +983,7 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
         // 证明校验在正文提交决议前拒绝；原样重试同一版本、同一正文，不绕过任何正文校验。
         skippedProofCode = result.errorCode
         result = await this.bridge.saveChapterVersioned(
-          request.chapterId, request.text, request.baseVersion, request.baseContent, false,
+          request, request.text, request.baseVersion, request.baseContent, false,
           request.revision, '[]')
       }
       if (!result.success || !result.data) {
