@@ -39,6 +39,8 @@ return class Screen {
   routeSegmentObjectId(segment) { return segment }
   restoreRouteCamera() {}
   updateContinuationSnapshot() { this.snapshots++ }
+  refreshLibrary() { this.libraryRuns++ }
+  libraryRuns = 0
   refreshBacklinks() { this.backlinkRuns++ }
   backlinkRuns = 0
   scheduleSearchFocus() { this.focusRuns++ }
@@ -118,4 +120,5 @@ test('old metadata does not reschedule focus or snapshot for a newer graph', asy
   assert.equal(view.snapshots, 1)
   assert.equal(view.focusRuns, 1)
   assert.equal(view.backlinkRuns, 1)
+  assert.equal(view.libraryRuns, 1)
 })
