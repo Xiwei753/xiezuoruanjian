@@ -26,6 +26,47 @@ pub struct LocalSettingsDto {
     pub diagnostics_verbose: bool,
 }
 
+/// 单个数值设置项的允许范围与 UI 步长。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsRangeDto {
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+}
+
+/// 设置 UI 的数值范围；由 Core 统一下发，平台不再各自硬编码。
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSettingsRangesDto {
+    pub font_size: SettingsRangeDto,
+    pub line_spacing: SettingsRangeDto,
+    pub auto_indent_width: SettingsRangeDto,
+    pub animation_duration_ms: SettingsRangeDto,
+    pub auto_save_delay_ms: SettingsRangeDto,
+}
+
+impl From<crate::settings::LocalSettingsRanges> for LocalSettingsRangesDto {
+    fn from(ranges: crate::settings::LocalSettingsRanges) -> Self {
+        fn range(value: crate::settings::SettingsRange) -> SettingsRangeDto {
+            SettingsRangeDto {
+                min: value.min,
+                max: value.max,
+                step: value.step,
+            }
+        }
+        Self {
+            font_size: range(ranges.font_size),
+            line_spacing: range(ranges.line_spacing),
+            auto_indent_width: range(ranges.auto_indent_width),
+            animation_duration_ms: range(ranges.animation_duration_ms),
+            auto_save_delay_ms: range(ranges.auto_save_delay_ms),
+        }
+    }
+}
+
 #[allow(clippy::cast_possible_truncation)]
 impl From<crate::settings::LocalSettings> for LocalSettingsDto {
     fn from(s: crate::settings::LocalSettings) -> Self {

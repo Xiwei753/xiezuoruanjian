@@ -359,30 +359,6 @@ fn read_marker(path: &std::path::Path) -> Result<DraftRetryMarker, String> {
         .map_err(|error| format!("parse retry marker {}: {error}", path.display()))
 }
 
-/// 某个索引目录下的全部可读标记；读坏的标记只记录日志（严格扫描另行报告）。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-fn markers_in(dir: &std::path::Path) -> Vec<RetryCandidate> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut candidates = Vec::new();
-    for entry in entries.flatten() {
-        let marker_path = entry.path();
-        if marker_path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
-        match read_marker(&marker_path) {
-            Ok(marker) => candidates.push(RetryCandidate {
-                marker,
-                marker_path,
-                intent_backed: false,
-            }),
-            Err(error) => log::warn!("{error}"),
-        }
-    }
-    candidates
-}
-
 /// 区分“不是目录/不存在”和“stat 失败”：后者留下不确定性，严格扫描据此
 /// 保留 Core journal。
 fn scan_is_dir(scan: &mut RetryScan, path: &Path) -> bool {
@@ -518,15 +494,6 @@ pub(crate) fn list_retries_strict(
         Some(error) => Err(error),
         None => Ok(finalize_retries(scan.candidates)),
     }
-}
-
-/// 取某章最早登记的重试事务（同章多份时按事务逐次 materialize）。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-fn oldest_marker_in(dir: &Path) -> Option<RetryCandidate> {
-    markers_in(dir).into_iter().min_by(|left, right| {
-        (left.marker.updated_at_ms, &left.marker.stamp)
-            .cmp(&(right.marker.updated_at_ms, &right.marker.stamp))
-    })
 }
 
 /// 把可重试事务的归档目录搬回活动槽位，供恢复 actor 再次尝试。

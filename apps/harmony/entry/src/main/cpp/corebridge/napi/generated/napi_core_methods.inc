@@ -1070,6 +1070,12 @@ static napi_value Napi_nativeGetAppState(napi_env env, napi_callback_info info) 
     return ReturnJsonString(env, writer_core_get_app_state());
 }
 
+// nativeGetLocalSettingsRanges ← writer_core_get_local_settings_ranges（同步）
+static napi_value Napi_nativeGetLocalSettingsRanges(napi_env env, napi_callback_info info) {
+    (void)info;
+    return ReturnJsonString(env, writer_core_get_local_settings_ranges());
+}
+
 // nativeGetProjectDailyWritingGoal ← writer_core_get_project_daily_writing_goal（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
 namespace {
 struct NapiPack_nativeGetProjectDailyWritingGoal {

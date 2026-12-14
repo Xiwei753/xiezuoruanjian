@@ -35,6 +35,15 @@ Item {
             })
         }
         function list_builtin_themes_json() { return "[]" }
+        function settings_ranges_json() {
+            return JSON.stringify({
+                fontSize: { min: 12, max: 72, step: 1 },
+                lineSpacing: { min: 1, max: 3, step: 0.1 },
+                autoIndentWidth: { min: 0, max: 8, step: 0.5 },
+                animationDurationMs: { min: 30, max: 1000, step: 10 },
+                autoSaveDelayMs: { min: 1000, max: 10000, step: 1000 }
+            })
+        }
         function debounced_save_local_settings() { pendingCount += 1 }
         function save_local_settings() { immediateSaveCount += 1; return flushSucceeds }
         function flush_pending_settings_save() { flushCount += 1; return flushSucceeds }

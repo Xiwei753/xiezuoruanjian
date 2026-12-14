@@ -242,12 +242,14 @@ impl super::WriterCore {
             }
             "settings.editor.line_spacing.set" => {
                 if let Some(multiplier) = args.get("multiplier").and_then(|v| v.as_f64()) {
-                    if !(1.0..=3.0).contains(&multiplier) {
+                    let min = f64::from(crate::settings::ranges::LINE_SPACING_MIN);
+                    let max = f64::from(crate::settings::ranges::LINE_SPACING_MAX);
+                    if !(min..=max).contains(&multiplier) {
                         return Ok(ActionResult {
                             success: false,
-                            message: Some(
-                                "Line spacing multiplier must be between 1.0 and 3.0".to_string(),
-                            ),
+                            message: Some(format!(
+                                "Line spacing multiplier must be between {min} and {max}"
+                            )),
                             data: None,
                             proposed_ui: None,
                             requires_confirmation: None,
@@ -290,6 +292,19 @@ impl super::WriterCore {
                     let mut settings = self.load_local_settings()?;
                     settings.auto_indent_enabled = enabled;
                     if let Some(width) = args.get("widthChars").and_then(|v| v.as_f64()) {
+                        let min = f64::from(crate::settings::ranges::INDENT_WIDTH_MIN);
+                        let max = f64::from(crate::settings::ranges::INDENT_WIDTH_MAX);
+                        if !(min..=max).contains(&width) {
+                            return Ok(ActionResult {
+                                success: false,
+                                message: Some(format!(
+                                    "Indent width must be between {min} and {max} characters"
+                                )),
+                                data: None,
+                                proposed_ui: None,
+                                requires_confirmation: None,
+                            });
+                        }
                         settings.auto_indent_width = width as f32;
                     }
                     self.save_local_settings(&settings)?;
@@ -331,6 +346,22 @@ impl super::WriterCore {
                     modified = true;
                 }
                 if let Some(duration) = args.get("durationMs").and_then(|v| v.as_u64()) {
+                    if !(crate::settings::ranges::ANIMATION_DURATION_MIN_MS
+                        ..=crate::settings::ranges::ANIMATION_DURATION_MAX_MS)
+                        .contains(&duration)
+                    {
+                        return Ok(ActionResult {
+                            success: false,
+                            message: Some(format!(
+                                "Animation duration must be between {} and {} ms",
+                                crate::settings::ranges::ANIMATION_DURATION_MIN_MS,
+                                crate::settings::ranges::ANIMATION_DURATION_MAX_MS
+                            )),
+                            data: None,
+                            proposed_ui: None,
+                            requires_confirmation: None,
+                        });
+                    }
                     settings.editor_typing_animation_duration_ms = duration;
                     modified = true;
                 }
@@ -366,6 +397,22 @@ impl super::WriterCore {
                     modified = true;
                 }
                 if let Some(duration) = args.get("durationMs").and_then(|v| v.as_u64()) {
+                    if !(crate::settings::ranges::ANIMATION_DURATION_MIN_MS
+                        ..=crate::settings::ranges::ANIMATION_DURATION_MAX_MS)
+                        .contains(&duration)
+                    {
+                        return Ok(ActionResult {
+                            success: false,
+                            message: Some(format!(
+                                "Animation duration must be between {} and {} ms",
+                                crate::settings::ranges::ANIMATION_DURATION_MIN_MS,
+                                crate::settings::ranges::ANIMATION_DURATION_MAX_MS
+                            )),
+                            data: None,
+                            proposed_ui: None,
+                            requires_confirmation: None,
+                        });
+                    }
                     settings.editor_smooth_cursor_duration_ms = duration;
                     modified = true;
                 }

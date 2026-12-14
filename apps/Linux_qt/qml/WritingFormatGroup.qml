@@ -23,12 +23,17 @@ import org.kde.kirigami as Kirigami
 Rectangle {
     id: root
     required property var dt
+    // 范围由 Core 下发（settingsBackend.settings_ranges_json），本组件不再维护副本。
+    required property var settingsRanges
     property real currentFontSize: 16
     property real currentLineSpacing: 1.5
     property bool firstLineIndent: false
     property string saveStatus: ""
-    readonly property int minFontSize: 10
-    readonly property int maxFontSize: 72
+    readonly property var fontSizeRange: root.settingsRanges.fontSize
+    readonly property var lineSpacingRange: root.settingsRanges.lineSpacing
+    readonly property int minFontSize: Math.round(root.fontSizeRange.min)
+    readonly property int maxFontSize: Math.round(root.fontSizeRange.max)
+    readonly property int fontSizeStep: Math.max(1, Math.round(root.fontSizeRange.step))
 
     signal fontSizeChanged(real size)
     signal lineSpacingChanged(real spacing)
@@ -204,7 +209,7 @@ Rectangle {
                 spacing: Kirigami.Units.smallSpacing
 
                 Label {
-                    text: "10"
+                    text: root.minFontSize.toString()
                     color: Kirigami.Theme.disabledTextColor
                 }
 
@@ -213,13 +218,13 @@ Rectangle {
                     Layout.fillWidth: true
                     from: root.minFontSize
                     to: root.maxFontSize
-                    stepSize: 1
+                    stepSize: root.fontSizeStep
                     value: root.currentFontSize
                     onMoved: root.fontSizeChanged(value)
                 }
 
                 Label {
-                    text: "72"
+                    text: root.maxFontSize.toString()
                     color: Kirigami.Theme.disabledTextColor
                 }
             }
@@ -274,6 +279,8 @@ Rectangle {
 
                 Repeater {
                     model: [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+                        .filter(value => value >= root.lineSpacingRange.min
+                            && value <= root.lineSpacingRange.max)
 
                     Button {
                         implicitWidth: Kirigami.Units.gridUnit * 2
@@ -294,22 +301,22 @@ Rectangle {
                 spacing: Kirigami.Units.smallSpacing
 
                 Label {
-                    text: "1.0"
+                    text: Number(root.lineSpacingRange.min).toFixed(1)
                     color: Kirigami.Theme.disabledTextColor
                 }
 
                 Slider {
                     id: lineSpacingSlider
                     Layout.fillWidth: true
-                    from: 1.0
-                    to: 3.0
-                    stepSize: 0.1
+                    from: root.lineSpacingRange.min
+                    to: root.lineSpacingRange.max
+                    stepSize: root.lineSpacingRange.step
                     value: root.currentLineSpacing
                     onMoved: root.lineSpacingChanged(value)
                 }
 
                 Label {
-                    text: "3.0"
+                    text: Number(root.lineSpacingRange.max).toFixed(1)
                     color: Kirigami.Theme.disabledTextColor
                 }
             }

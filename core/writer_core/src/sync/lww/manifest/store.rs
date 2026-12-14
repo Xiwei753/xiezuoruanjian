@@ -967,19 +967,6 @@ impl ManifestStore {
         Ok(())
     }
 
-    /// 读取一个 namespace 的索引与发布字节（旧固定路径布局时带回迁移字节）。
-    ///
-    /// 稀疏发布视图只读 delta 涉及的 namespace，用它取 object_key → object
-    /// sha256，不展开完整可达集合。
-    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-    pub(crate) fn load_publish_index(
-        &self,
-        namespace: &str,
-        index_sha: &str,
-    ) -> crate::Result<(ManifestIndex, Vec<u8>, bool)> {
-        self.read_verified_index_with_bytes(namespace, index_sha)
-    }
-
     /// 当前根的发布视图：canonical 相对路径 + 可选内联字节。
     ///
     /// - 根按**发布视图**重新构造：`previousRoot` = 调用方传入的本轮固定远端

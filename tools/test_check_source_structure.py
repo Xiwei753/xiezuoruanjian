@@ -367,6 +367,21 @@ fn mixed() {
             MODULE.ALLOWED_EXCEPTIONS.clear()
             MODULE.ALLOWED_EXCEPTIONS.update(original)
 
+    def test_stale_whitelist_entry_is_flagged_on_repo_root(self) -> None:
+        """真实仓库扫描时，指向不存在文件的白名单条目报 stale-exception。"""
+        original = dict(MODULE.ALLOWED_EXCEPTIONS)
+        try:
+            MODULE.ALLOWED_EXCEPTIONS[
+                (Path("some/deleted_file.rs"), "god-file")
+            ] = "测试用白名单：验证文件删除后条目必须清理"
+            findings: list[object] = []
+            MODULE._check_whitelist_reasons(MODULE._REPO_ROOT, findings)
+            rules = {finding.rule for finding in findings}
+            self.assertIn("stale-exception", rules)
+        finally:
+            MODULE.ALLOWED_EXCEPTIONS.clear()
+            MODULE.ALLOWED_EXCEPTIONS.update(original)
+
     def test_god_file_whitelisted_file_not_flagged(self) -> None:
         """白名单中的 god-file 文件不报违规。"""
         original = dict(MODULE.ALLOWED_EXCEPTIONS)

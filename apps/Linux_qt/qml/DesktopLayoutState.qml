@@ -29,6 +29,9 @@ QtObject {
     readonly property int toolRailWidth: 56
     readonly property int splitHandleWidth: 6
     readonly property int minRightContentWidth: 200
+    readonly property int maxRightContentWidth: 520
+    // 正文/画布的最小可读宽度；写作页称 editorMinWidth，星图页称 canvasMinWidth。
+    readonly property int contentMinWidth: 240
     // 右栏总宽度 = 内容最小宽度 + 56vp 工具轨；SplitView 的最小值必须用总宽度，
     // 否则 200 会被工具轨挤占成 144 内容。
     readonly property int minRightWidth: minRightContentWidth + toolRailWidth
@@ -80,11 +83,6 @@ QtObject {
             return defaultRightWidth
         var value = page.right
         return typeof value === "number" && value > 0 ? value : defaultRightWidth
-    }
-
-    // 右栏内容宽度（不含工具轨）。
-    function rightContentWidth(pageKey) {
-        return Math.max(minRightContentWidth, paneWidth(pageKey, "right") - toolRailWidth)
     }
 
     /// 记录某页某侧本次布局的真实宽度；0 表示不可见。不写盘。

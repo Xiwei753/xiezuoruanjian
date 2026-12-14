@@ -1,9 +1,10 @@
-const MIN_FONT_SIZE: number = 12
-const MAX_FONT_SIZE: number = 72
-
 @ComponentV2
 export struct EditorFontSizeSlider {
   @Param value: number = 16
+  // 范围由 Core 下发，调用方从 settingsRanges.fontSize 透传。
+  @Param minValue: number = 0
+  @Param maxValue: number = 0
+  @Param stepValue: number = 1
   @Param wideLayout: boolean = false
   @Param onValueChange: (value: number) => void = (_value: number): void => {}
   @Local draftValue: number | null = null
@@ -14,7 +15,7 @@ export struct EditorFontSizeSlider {
 
   @Builder
   SizeSlider(width: number | string) {
-    Slider({ value: this.value, min: MIN_FONT_SIZE, max: MAX_FONT_SIZE, step: 1 })
+    Slider({ value: this.value, min: this.minValue, max: this.maxValue, step: this.stepValue })
       .width(width)
       .accessibilityText($r('app.string.font_size'))
       .showTips(true, this.sizeLabel())

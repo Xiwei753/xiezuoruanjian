@@ -178,6 +178,10 @@ pub mod qobject {
         #[qinvokable]
         fn desktop_layout_json(self: &SettingsBackend) -> QString;
 
+        /// 设置 UI 的数值范围（min/max/step）；唯一来源是 Core 的 settings::ranges。
+        #[qinvokable]
+        fn settings_ranges_json(self: &SettingsBackend) -> QString;
+
         #[qinvokable]
         fn proof_device_aliases_json(self: &SettingsBackend) -> QString;
 
@@ -563,6 +567,12 @@ impl SettingsBackendRust {
         })
         .map(Into::into)
         .unwrap_or_else(|_| "{}".into())
+    }
+
+    fn settings_ranges_json(&self) -> QString {
+        serde_json::to_string(&writer_core::settings::local_settings_ranges())
+            .map(Into::into)
+            .unwrap_or_else(|_| "{}".into())
     }
 
     fn set_desktop_pane_width(&mut self, page_key: QString, side: QString, value: f64) {
@@ -1099,6 +1109,11 @@ impl qobject::SettingsBackend {
 
     fn desktop_layout_json(&self) -> qobject::QString {
         let text: String = self.rust().desktop_layout_json().into();
+        text.into()
+    }
+
+    fn settings_ranges_json(&self) -> qobject::QString {
+        let text: String = self.rust().settings_ranges_json().into();
         text.into()
     }
 

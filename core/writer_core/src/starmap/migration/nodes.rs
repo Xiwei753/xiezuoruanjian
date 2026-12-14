@@ -91,12 +91,6 @@ impl NodeObjectPlan {
             || (self.rewrite_instance && !self.owner_is_only_default)
             || !self.legacy_tags.is_empty()
     }
-
-    /// 画布节点实例文件的规范 JSON bytes。
-    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-    pub(crate) fn instance_bytes(&self) -> Result<Vec<u8>> {
-        Ok(serde_json::to_vec_pretty(&self.instance)?)
-    }
 }
 
 /// `references.json` 对某个实例反向绑定的状态。
@@ -200,16 +194,6 @@ impl NodeObjectBindings {
         } else {
             ReferenceBindingState::Consistent
         }
-    }
-
-    /// 增加一个额外本体根目录（如 full-sync 的 staging/base 根）。
-    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-    pub(crate) fn with_definition_root(mut self, root: impl Into<PathBuf>) -> Self {
-        let root = root.into();
-        if !self.definition_roots.contains(&root) {
-            self.definition_roots.push(root);
-        }
-        self
     }
 
     /// 登记一条实例反向绑定（同步计划内的实例身份）。

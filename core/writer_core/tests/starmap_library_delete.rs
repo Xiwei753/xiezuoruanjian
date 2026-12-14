@@ -378,7 +378,7 @@ fn detach_instance_stops_shared_updates_without_moving_or_recreating_instance() 
 }
 
 #[test]
-fn release_node_asset_detaches_every_reference_then_removes_definition() {
+fn release_node_asset_only_unregisters_and_keeps_shared_definition() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     fs::create_dir(root.join("projects")).unwrap();
@@ -388,18 +388,22 @@ fn release_node_asset_detaches_every_reference_then_removes_definition() {
         .unwrap();
     let target = serde_json::to_string(&StarMapAssetRef::node("n1")).unwrap();
     api.show_starmap_library_asset_json(&target).unwrap();
+    let entry = library::find_library_entry(root, &StarMapAssetRef::node("n1"))
+        .unwrap()
+        .unwrap();
     let second = api
         .add_starmap_node_reference(&map, "n1", 120.0, 80.0)
         .unwrap();
 
     assert!(api.release_starmap_library_asset_json(&target).unwrap());
-    assert!(library::load_node_definition(root, "n1").unwrap().is_none());
+    assert!(library::load_node_definition(root, "n1").unwrap().is_some());
     assert!(
         library::find_library_entry(root, &StarMapAssetRef::node("n1"))
             .unwrap()
             .is_none()
     );
 
+    // 删除只撤销注册：两个画布实例仍共享同一个本体。
     let graph = api.get_starmap_graph(&map).unwrap();
     let first = graph.nodes.iter().find(|node| node.id == "n1").unwrap();
     let second = graph
@@ -407,10 +411,8 @@ fn release_node_asset_detaches_every_reference_then_removes_definition() {
         .iter()
         .find(|node| node.id == second.id)
         .unwrap();
-    assert_ne!(first.asset_id, "n1");
-    assert_ne!(second.asset_id, "n1");
-    assert_ne!(first.asset_id, second.asset_id);
-    assert_eq!(first.title, second.title);
+    assert_eq!(first.asset_id, "n1");
+    assert_eq!(second.asset_id, "n1");
 
     api.update_starmap_node(&map, "n1", title_patch("OnlyFirst"))
         .unwrap();
@@ -422,7 +424,15 @@ fn release_node_asset_detaches_every_reference_then_removes_definition() {
         .find(|node| node.id == second.id)
         .unwrap();
     assert_eq!(first.title, "OnlyFirst");
-    assert_eq!(second.title, "Shared");
+    assert_eq!(second.title, "OnlyFirst");
+
+    // 再次注册恢复同一条归属，而不是新建。
+    api.show_starmap_library_asset_json(&target).unwrap();
+    let restored = library::find_library_entry(root, &StarMapAssetRef::node("n1"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.entry_id, entry.entry_id);
+    assert_eq!(restored.scope, entry.scope);
 }
 
 #[test]
@@ -434,6 +444,9 @@ fn release_starmap_asset_only_unregisters_and_keeps_canvas() {
     let map = api.create_starmap("Kept map", "", None).unwrap().starmap_id;
     let target = serde_json::to_string(&StarMapAssetRef::starmap(&map)).unwrap();
     api.show_starmap_library_asset_json(&target).unwrap();
+    let entry = library::find_library_entry(root, &StarMapAssetRef::starmap(&map))
+        .unwrap()
+        .unwrap();
 
     assert!(api.release_starmap_library_asset_json(&target).unwrap());
     assert!(api.get_starmap(&map).is_ok());
@@ -442,4 +455,10 @@ fn release_starmap_asset_only_unregisters_and_keeps_canvas() {
             .unwrap()
             .is_none()
     );
+
+    api.show_starmap_library_asset_json(&target).unwrap();
+    let restored = library::find_library_entry(root, &StarMapAssetRef::starmap(&map))
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.entry_id, entry.entry_id);
 }

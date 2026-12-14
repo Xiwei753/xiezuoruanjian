@@ -98,14 +98,17 @@ Item {
             : root.fallbackRightPaneCollapsed
     }
 
-    readonly property int toolRailWidth: 56
-    readonly property int splitHandleWidth: 6
+    readonly property int toolRailWidth: root.layoutState ? root.layoutState.toolRailWidth : 56
+    readonly property int splitHandleWidth:
+        root.layoutState ? root.layoutState.splitHandleWidth : 6
     readonly property int leftPaneWidth: root.layoutState ? root.layoutState.defaultLeftWidth : 240
-    // Issue #1016：右栏总最小宽度 = 内容 200 + 工具轨 56。
-    readonly property int rightPaneContentMinWidth: 200
+    // Issue #1016：右栏总最小宽度 = 内容最小宽度 + 工具轨；数值读 DesktopLayoutState。
+    readonly property int rightPaneContentMinWidth:
+        root.layoutState ? root.layoutState.minRightContentWidth : 200
     readonly property int rightPaneMinWidth: rightPaneContentMinWidth + toolRailWidth
-    readonly property int rightPaneMaxWidth: 520
-    readonly property int canvasMinWidth: 240
+    readonly property int rightPaneMaxWidth:
+        root.layoutState ? root.layoutState.maxRightContentWidth : 520
+    readonly property int canvasMinWidth: root.layoutState ? root.layoutState.contentMinWidth : 240
     // 三个停靠区放不下时只给工具轨留位；工具内容在画布上临时展开。
     readonly property bool compactTools: !root.embedded && root.width < root.canvasMinWidth
         + (root.leftPaneCollapsed ? 0 : root.leftPaneWidth + root.splitHandleWidth)
@@ -435,11 +438,6 @@ Item {
         } catch (e) {
             return null
         }
-    }
-
-    function backendSucceeded(raw) {
-        var envelope = backendEnvelope(raw)
-        return !!(envelope && envelope.success === true)
     }
 
     function projectIdForStarmap(id) {
@@ -1075,7 +1073,6 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
-                                onNodeAssetsReleased: canvas.refreshAfterAssetBinding()
                             },
 
                             Rectangle {
@@ -1112,7 +1109,6 @@ Item {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
                                 onLibraryChanged: root.reloadLibraryPanels()
-                                onNodeAssetsReleased: canvas.refreshAfterAssetBinding()
                             },
 
                             ColumnLayout {

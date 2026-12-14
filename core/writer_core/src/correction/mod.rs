@@ -48,41 +48,6 @@ pub(crate) fn invalidate_synced_results(app_data_root: &Path, project_id: &str, 
     }
 }
 
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-fn settle_store_publications(
-    app_data_root: &Path,
-    projects_root: &Path,
-    disk_published: &[(String, String)],
-) -> usize {
-    match CorrectionStore::open_with_projects_root(app_data_root, projects_root) {
-        Ok(store) => {
-            for (project_id, chapter_id) in disk_published {
-                store.invalidate_chapter_synced_results(project_id, chapter_id);
-            }
-            store.retry_memory_publications()
-        }
-        Err(error) => {
-            log::warn!("[correction] open store for memory publication retry failed: {error}");
-            0
-        }
-    }
-}
-
-/// 按待发布目录的单章定位发布（不遍历 projects 根）。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn publish_pending_chapter(
-    app_data_root: &Path,
-    projects_root: &Path,
-    project_root: &Path,
-    project_id: &str,
-    chapter_id: &str,
-) -> Result<usize, WriterError> {
-    let written = publication::publish_pending(project_root, project_id, chapter_id)?;
-    let published = vec![(project_id.to_string(), chapter_id.to_string())];
-    settle_store_publications(app_data_root, projects_root, &published);
-    Ok(written)
-}
-
 pub(crate) use engine::CorrectionScanner;
 pub(crate) use result_cache::EditRange;
 use result_cache::{
@@ -1620,33 +1585,6 @@ impl CorrectionStore {
                 false
             }
         }
-    }
-
-    /// 排空本 workspace 内首次 durable 写失败留下的内存待办。
-    ///
-    /// 逐个章节调用既有 [`Self::retry_publications`]：它按精确 record_key
-    /// 写入独立 pending 文件并只删除成功的 key；失败时内存待办会放回，
-    /// 因此这里重复执行是幂等的，也不会重新加载模型。
-    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-    pub(crate) fn retry_memory_publications(&self) -> usize {
-        let keys = match self.inner.pending_publications.lock() {
-            Ok(memory) => memory.keys().cloned().collect::<Vec<_>>(),
-            Err(_) => return 0,
-        };
-        let mut settled = 0usize;
-        for (project_id, chapter_id) in keys {
-            self.retry_publications(&project_id, &chapter_id);
-            let still_pending = self
-                .inner
-                .pending_publications
-                .lock()
-                .map(|memory| memory.contains_key(&(project_id, chapter_id)))
-                .unwrap_or(true);
-            if !still_pending {
-                settled = settled.saturating_add(1);
-            }
-        }
-        settled
     }
 
     /// 本地发布某章结果后显式释放该章的不可变索引；其余章节保持命中。

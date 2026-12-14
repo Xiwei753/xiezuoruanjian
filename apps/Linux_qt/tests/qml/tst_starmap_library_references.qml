@@ -69,7 +69,7 @@ Item {
             scans += 1
             return readReply
         }
-        // Core 的删除素材是“释放”语义：已有引用由 Core 先改绑成独立本体，
+        // Core 的删除素材只撤销库归属：本体与画布引用保持共享，
         // 平台只确认整项成功；这里不再预检引用数量。
         function release_starmap_library_asset_json(target) {
             removes += 1

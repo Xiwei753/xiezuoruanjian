@@ -3,7 +3,7 @@ import { EditorTransactionCause } from '../../../main/ets/corebridge/dto/EditorD
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from '../../../main/ets/corebridge/dto/EditorConflictDtos'
 import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, VolumeTree, ProjectStats, WritingStats } from '../../../main/ets/corebridge/dto/ProjectDtos'
 import { AppSummary, ResultEnvelope, RecentEdit, ErrorCode } from '../../../main/ets/corebridge/dto/ResultEnvelope'
-import { LocalSettings, SyncableSettings, ThemeColorSchemeDto, BuiltinThemeDto } from '../../../main/ets/corebridge/dto/SettingsDtos'
+import { LocalSettings, LocalSettingsRanges, SyncableSettings, ThemeColorSchemeDto, BuiltinThemeDto } from '../../../main/ets/corebridge/dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapLink, StarMapPoint, StarMapTargetPath, EdgeKind, NodeType, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch } from '../../../main/ets/corebridge/dto/StarMapDtos'
 import { SyncConfig, SyncResult, SyncDiagnosticsResult, SyncState, SyncConflict, SyncSecrets, FullSyncResult, FullSyncDiagnosticsResult } from '../../../main/ets/corebridge/dto/SyncDtos'
 
@@ -742,6 +742,17 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
       diagnosticsVerbose: this.mockSettings.diagnosticsVerbose
     }
     return this.success(copy)
+  }
+
+  async getLocalSettingsRanges(): Promise<ResultEnvelope<LocalSettingsRanges>> {
+    await this.delay(50)
+    return this.success({
+      fontSize: { min: 12, max: 72, step: 1 },
+      lineSpacing: { min: 1, max: 3, step: 0.1 },
+      autoIndentWidth: { min: 0, max: 8, step: 0.5 },
+      animationDurationMs: { min: 30, max: 1000, step: 10 },
+      autoSaveDelayMs: { min: 1000, max: 10000, step: 1000 }
+    })
   }
 
   async saveLocalSettings(settings: LocalSettings): Promise<ResultEnvelope<boolean>> {

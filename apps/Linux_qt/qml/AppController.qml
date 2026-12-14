@@ -288,29 +288,6 @@ QtObject {
         refreshStateImmediate(qsTr("切换工作区失败"));
     }
 
-    function createWorkspace(openExisting) {
-        var workspaceApi = workspaceBackendRef;
-        if (!workspaceApi) return;
-        var res = null;
-        if (openExisting) {
-            res = JSON.parse(workspaceApi.open_existing_workspace());
-        } else {
-            res = JSON.parse(workspaceApi.create_new_workspace());
-        }
-        if (!res) { 
-            refreshStateImmediate(qsTr("解析结果失败")); 
-            return; 
-        }
-        if (res.success) {
-            // Issue #765 评论 5832424693：internal_open_data_root 成功后已 reload_tree，
-            // 这里只读 cached snapshot，不再重复全量扫描 Core 树。
-            refreshStateImmediate(qsTr("打开工作区成功"));
-        } else {
-            emitError(qsTr("打开工作区失败"));
-            refreshStateImmediate(qsTr("打开工作区失败"));
-        }
-    }
-
     function createWorkspaceWithPath(path, openExisting) {
         var workspaceApi = workspaceBackendRef;
         if (!workspaceApi) return;

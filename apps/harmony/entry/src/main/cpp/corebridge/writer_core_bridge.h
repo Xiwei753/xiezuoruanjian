@@ -546,6 +546,11 @@ char* writer_core_global_search_page(const char* query, const char* scope, uint3
 char* writer_core_rebuild_search_index(const char* project_id);
 
 // ── core/writer_core/src/ffi/settings_ops.rs ──
+// 设置 UI 的数值范围（min/max/step），由 Core 统一提供。
+//
+// Safety:
+// Returns a caller-owned C string. Free with `writer_core_free_string`.
+char* writer_core_get_local_settings_ranges(void);
 // Safety:
 // `project_id` must be a valid null-terminated UTF-8 string. Free the returned string with
 // `writer_core_free_string`.

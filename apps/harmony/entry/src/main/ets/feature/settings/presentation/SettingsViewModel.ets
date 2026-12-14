@@ -7,7 +7,7 @@
 import hilog from '@ohos.hilog'
 import { AppStorageV2 } from '@kit.ArkUI'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
-import { LocalSettings, BuiltinThemeDto } from '../../../corebridge/dto/SettingsDtos'
+import { LocalSettings, LocalSettingsRanges, BuiltinThemeDto } from '../../../corebridge/dto/SettingsDtos'
 import { SyncConfig, SyncDiagnosticsResult, ProviderConfig } from '../../../corebridge/dto/SyncDtos'
 import { HarmonyThemeAdapter, ThemeUpdateParams } from '../../../ui/theme/HarmonyThemeAdapter'
 import { ThemeMode } from '../../../ui/theme/HarmonyThemeTypes'
@@ -143,6 +143,14 @@ export class SettingsViewModel {
     diagnosticsEnabled: false,
     diagnosticsVerbose: false
   }
+  // 设置范围由 Core 提供；加载完成前用零范围占位，页面此时仍处于 loading。
+  @Trace settingsRanges: LocalSettingsRanges = {
+    fontSize: { min: 0, max: 0, step: 1 },
+    lineSpacing: { min: 0, max: 0, step: 0.1 },
+    autoIndentWidth: { min: 0, max: 0, step: 0.5 },
+    animationDurationMs: { min: 0, max: 0, step: 10 },
+    autoSaveDelayMs: { min: 0, max: 0, step: 1000 }
+  }
   @Trace builtinThemes: BuiltinThemeDto[] = []
   @Trace syncConfig: SyncConfig | null = null
   @Trace syncToken: string = ''
@@ -219,10 +227,19 @@ export class SettingsViewModel {
 
     try {
       const settingsResult = await this.bridge.getLocalSettings()
+      const rangesResult = await this.bridge.getLocalSettingsRanges()
       const syncConfigResult = await this.bridge.loadSyncConfig()
       if (!this.isLoadCurrent(loadGeneration)) {
         return
       }
+      // 范围是设置控件的必需输入：加载失败时不能带零范围进入已加载态，
+      // 否则滑块会出现 min == max 的非法区间。保持未加载态，让用户重试。
+      if (!rangesResult.success || !rangesResult.data) {
+        hilog.error(DOMAIN, TAG, 'Failed to load local settings ranges')
+        this.localSettingsLoaded = false
+        return
+      }
+      this.settingsRanges = rangesResult.data
 
       try {
         const builtinResult = await this.bridge.listBuiltinThemes()

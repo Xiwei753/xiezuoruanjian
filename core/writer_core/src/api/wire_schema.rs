@@ -202,6 +202,7 @@ wire_types! {
 
     // ─── 设置 / 主题（SettingsDtos.ets） ───
     (crate::api::types::LocalSettingsDto, "LocalSettings", "SettingsDtos.ets", "out", "generated"),
+    (crate::api::types::LocalSettingsRangesDto, "LocalSettingsRanges", "SettingsDtos.ets", "out", "generated"),
     (crate::api::types::SyncableSettingsDto, "SyncableSettings", "SettingsDtos.ets", "out", "generated"),
     (crate::api::types::ThemeColorSchemeDto, "ThemeColorSchemeDto", "SettingsDtos.ets", "out", "generated"),
     (crate::api::types::BuiltinThemeDto, "BuiltinThemeDto", "SettingsDtos.ets", "out", "generated"),

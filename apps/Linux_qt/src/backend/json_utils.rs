@@ -56,19 +56,6 @@ pub(crate) fn serde_to_qjson_object(value: serde_json::Value) -> QJsonObject {
     }
 }
 
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn serde_to_qjson_array(value: serde_json::Value) -> QJsonArray {
-    if let serde_json::Value::Array(values) = value {
-        let mut arr = QJsonArray::default();
-        for item in values {
-            arr.push(serde_value_to_qjson(item));
-        }
-        arr
-    } else {
-        QJsonArray::default()
-    }
-}
-
 pub(crate) fn bridge_error_object(message_key: &str, code: &str, raw_error: &str) -> QJsonObject {
     let envelope: writer_core::api::ResultEnvelope<serde_json::Value> =
         writer_core::api::ResultEnvelope {
@@ -105,19 +92,6 @@ pub(crate) fn qjson_object_from_json(raw: &str) -> QJsonObject {
             "JSON_ERROR",
             &format!("无效 Bridge 返回: {}", e),
         ),
-    }
-}
-
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn qjson_array_data_from_json(raw: &str) -> QJsonArray {
-    match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(value) => serde_to_qjson_array(
-            value
-                .get("data")
-                .cloned()
-                .unwrap_or(serde_json::Value::Array(vec![])),
-        ),
-        Err(_) => QJsonArray::default(),
     }
 }
 

@@ -186,26 +186,6 @@ fn build_line_count_index_from_lines(visual_lines: &[VisualLine]) -> ParagraphLi
     ParagraphLineCountIndex::from_counts(counts)
 }
 
-/// Issue #901 第十八轮问题4: 从 paragraph_store 构建 ParagraphId → slot 映射。
-///
-/// 遍历 `paragraphs.len()` 个段落，对每个 `paragraph_store.paragraph_id_at(slot)`
-/// 建立 `ParagraphId → slot` 映射。用于增量排版路径，`paragraph_store` 持有
-/// 拆段/合段后的最新 ParagraphId → slot 关系。
-/// Issue #901 第三十四轮缺口2: 返回 ChunkedSlotMap，按 slot 顺序收集 ID 用 from_ids 构建。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-fn build_paragraph_id_to_slot_from_store(
-    paragraph_store: &ParagraphLayoutStore,
-    paragraph_count: usize,
-) -> ChunkedSlotMap {
-    let mut ids: Vec<ParagraphId> = Vec::with_capacity(paragraph_count);
-    for slot in 0..paragraph_count {
-        if let Some(id) = paragraph_store.paragraph_id_at(slot) {
-            ids.push(id);
-        }
-    }
-    ChunkedSlotMap::from_ids(ids)
-}
-
 #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
 #[allow(unused_assignments)]
 pub(super) fn prepare_document_visual_snapshot_impl(

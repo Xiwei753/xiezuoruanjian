@@ -45,6 +45,10 @@ Kirigami.ApplicationWindow {
     // 星图等专用色彩的桥接职责。
     color: Kirigami.Theme.backgroundColor
 
+    // 设置范围只从 Core 读取；各页不再维护自己的字号/行距/动画上下限。
+    readonly property var settingsRanges: settingsBackend
+        ? JSON.parse(settingsBackend.settings_ranges_json() || "{}") : ({})
+
     // Issue #1014：整窗唯一的页面骨架尺寸 / 折叠状态，注入所有主页面与顶栏。
     DesktopLayoutState {
         id: desktopLayout
@@ -1907,6 +1911,7 @@ Kirigami.ApplicationWindow {
             mode: window.desktopTopBarMode
             pageKey: window.desktopPageKey
             layoutState: desktopLayout
+            settingsRanges: window.settingsRanges
             dt: designTokens
             appState: window.appState
             handdrawnBackend: settingsBackend
@@ -1973,7 +1978,7 @@ Kirigami.ApplicationWindow {
                 z: 100
                 visible: rootHasWorkspace && window.desktopTopBarMode === "writing"
                 dt: designTokens
-                glyph: window.topBarCollapsed ? "\u2304" : "\u2303"
+                glyph: window.topBarCollapsed ? "\u2303" : "\u2304"
                 onTriggered: desktopLayout.toggleCollapsed("writing", "topBar")
             }
 

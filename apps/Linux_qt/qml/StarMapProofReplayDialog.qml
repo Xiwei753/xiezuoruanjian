@@ -24,11 +24,14 @@ Dialog {
     height: Math.max(1, Math.min(660, (Overlay.overlay ? Overlay.overlay.height : 0) - 2 * margins))
     padding: 0
 
-    property var dt
+    required property var dt
     required property var starmapBackendRef
     property string historyRootId: ""
     readonly property string starmapId: String(root.frame.starmapId || root.historyRootId)
     property var frame: ({})
+    // 节点卡片尺寸与边/链接端点共用，避免中心偏移量靠魔数维持。
+    readonly property int nodeWidth: 96
+    readonly property int nodeHeight: 44
     readonly property var focusPath: root.frame.focusPath || []
     readonly property string historyLabel: root.focusPath.map(function(step) {
         return step.label || qsTr("子星图")
@@ -204,19 +207,19 @@ Dialog {
     function screenX(worldX, width, height) {
         var b = root.boundsCache
         return width / 2 + (worldX - (b.minX + b.maxX) / 2)
-                * root.projectionScaleCache - 48
+                * root.projectionScaleCache - root.nodeWidth / 2
     }
 
     function screenY(worldY, width, height) {
         var b = root.boundsCache
         return height / 2 + (worldY - (b.minY + b.maxY) / 2)
-                * root.projectionScaleCache - 22
+                * root.projectionScaleCache - root.nodeHeight / 2
     }
 
     background: Rectangle {
-        color: root.dt ? root.dt.card : Kirigami.Theme.backgroundColor
-        radius: root.dt ? root.dt.dialogRadius : 12
-        border.color: root.dt ? root.dt.border : Kirigami.Theme.disabledTextColor
+        color: root.dt.card
+        radius: root.dt.dialogRadius
+        border.color: root.dt.border
     }
 
     contentItem: ColumnLayout {
@@ -231,7 +234,7 @@ Dialog {
             Label {
                 visible: root.frame.historyComplete === false && root.frame.position > 0
                 text: qsTr("此前历史不完整（从现有记录开始）")
-                color: root.dt ? root.dt.textMuted : Kirigami.Theme.disabledTextColor
+                color: root.dt.textMuted
                 font.pixelSize: 12
             }
             Button {
@@ -263,8 +266,8 @@ Dialog {
             Layout.fillHeight: true
             Layout.margins: 16
             clip: true
-            color: root.dt ? root.dt.surfaceContainer : Kirigami.Theme.alternateBackgroundColor
-            radius: root.dt ? root.dt.radiusSm : 8
+            color: root.dt.surfaceContainer
+            radius: root.dt.radiusSm
 
             Canvas {
                 id: graphCanvas
@@ -283,7 +286,7 @@ Dialog {
                     var embedById = ({})
                     for (var b = 0; b < embedsForEdges.length; b++)
                         embedById[embedsForEdges[b].instanceId] = embedsForEdges[b]
-                    ctx.strokeStyle = root.dt ? root.dt.border : "#888"
+                    ctx.strokeStyle = root.dt.border
                     ctx.lineWidth = 1.5
                     for (var j = 0; j < edges.length; j++) {
                         var edge = edges[j]
@@ -291,14 +294,14 @@ Dialog {
                         var to = root.endpointWorld(edge.to, nodeById, embedById)
                         if (!from || !to) continue
                         ctx.beginPath()
-                        ctx.moveTo(root.screenX(from.x, width, height) + 48,
-                                   root.screenY(from.y, width, height) + 22)
-                        ctx.lineTo(root.screenX(to.x, width, height) + 48,
-                                   root.screenY(to.y, width, height) + 22)
+                        ctx.moveTo(root.screenX(from.x, width, height) + root.nodeWidth / 2,
+                                   root.screenY(from.y, width, height) + root.nodeHeight / 2)
+                        ctx.lineTo(root.screenX(to.x, width, height) + root.nodeWidth / 2,
+                                   root.screenY(to.y, width, height) + root.nodeHeight / 2)
                         ctx.stroke()
                     }
                     var links = root.graph && root.graph.links ? root.graph.links : []
-                    ctx.strokeStyle = root.dt ? root.dt.accent : "#6f7fd8"
+                    ctx.strokeStyle = root.dt.accent
                     ctx.setLineDash([4, 4])
                     for (var k = 0; k < links.length; k++) {
                         var link = links[k]
@@ -306,10 +309,10 @@ Dialog {
                         var linkTo = root.endpointWorld(link.target, nodeById, embedById)
                         if (!linkFrom || !linkTo) continue
                         ctx.beginPath()
-                        ctx.moveTo(root.screenX(linkFrom.x, width, height) + 48,
-                                   root.screenY(linkFrom.y, width, height) + 22)
-                        ctx.lineTo(root.screenX(linkTo.x, width, height) + 48,
-                                   root.screenY(linkTo.y, width, height) + 22)
+                        ctx.moveTo(root.screenX(linkFrom.x, width, height) + root.nodeWidth / 2,
+                                   root.screenY(linkFrom.y, width, height) + root.nodeHeight / 2)
+                        ctx.lineTo(root.screenX(linkTo.x, width, height) + root.nodeWidth / 2,
+                                   root.screenY(linkTo.y, width, height) + root.nodeHeight / 2)
                         ctx.stroke()
                     }
                     ctx.setLineDash([])
@@ -328,16 +331,12 @@ Dialog {
                                     graphCanvas.width, graphCanvas.height)
                     y: root.screenY(modelData.position ? modelData.position.y : 0,
                                     graphCanvas.width, graphCanvas.height)
-                    width: 96
-                    height: 44
-                    radius: root.dt ? root.dt.radiusSm : Kirigami.Units.smallSpacing
-                    color: active
-                           ? (root.dt ? root.dt.accentSoft : "#dbe4ff")
-                           : (root.dt ? root.dt.card : "#ffffff")
+                    width: root.nodeWidth
+                    height: root.nodeHeight
+                    radius: root.dt.radiusSm
+                    color: active ? root.dt.accentSoft : root.dt.card
                     border.width: active ? 2 : 1
-                    border.color: active
-                                  ? (root.dt ? root.dt.accent : "#4f6df5")
-                                  : (root.dt ? root.dt.border : "#cccccc")
+                    border.color: active ? root.dt.accent : root.dt.border
                     Label {
                         anchors.fill: parent
                         anchors.margins: 6
@@ -348,7 +347,7 @@ Dialog {
                         font.pixelSize: 11
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
-                        color: root.dt ? root.dt.textPrimary : Kirigami.Theme.textColor
+                        color: root.dt.textPrimary
                     }
                 }
             }
@@ -366,7 +365,7 @@ Dialog {
                     radius: width / 2
                     color: "transparent"
                     border.width: 2
-                    border.color: root.dt ? root.dt.accent : "#6f7fd8"
+                    border.color: root.dt.accent
                     MouseArea {
                         id: childHit
                         anchors.fill: parent
@@ -385,7 +384,7 @@ Dialog {
                         maximumLineCount: 1
                         font.pixelSize: 9
                         horizontalAlignment: Text.AlignHCenter
-                        color: root.dt ? root.dt.textSecondary : Kirigami.Theme.textColor
+                        color: root.dt.textSecondary
                     }
                 }
             }
@@ -395,7 +394,7 @@ Dialog {
                 visible: root.graph.nodes.length === 0 && root.totalEvents === 0
                          && root.errorText === ""
                 text: qsTr("暂无星图操作记录")
-                color: root.dt ? root.dt.textMuted : Kirigami.Theme.disabledTextColor
+                color: root.dt.textMuted
             }
         }
 
@@ -422,7 +421,7 @@ Dialog {
                 }
                 Label {
                     text: qsTr("速度")
-                    color: root.dt ? root.dt.textSecondary : Kirigami.Theme.textColor
+                    color: root.dt.textSecondary
                 }
                 ComboBox {
                     Layout.preferredWidth: 90
@@ -450,7 +449,7 @@ Dialog {
                     text: root.totalEvents > 0
                           ? (root.position + " / " + root.totalEvents)
                           : "0 / 0"
-                    color: root.dt ? root.dt.textMuted : Kirigami.Theme.disabledTextColor
+                    color: root.dt.textMuted
                     font.pixelSize: 12
                 }
             }
@@ -465,7 +464,7 @@ Dialog {
                                ? qsTr(" · 整段保存（非逐字）") : ""
                     return root.stepSummary(event) + kind
                 }
-                color: root.dt ? root.dt.textSecondary : Kirigami.Theme.textColor
+                color: root.dt.textSecondary
                 font.pixelSize: 12
                 elide: Text.ElideRight
             }

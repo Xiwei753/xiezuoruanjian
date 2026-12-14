@@ -467,7 +467,7 @@ export class NativeStarMapBridge {
     } catch (e) { return nativeError<boolean>(e) }
   }
 
-  /** 释放素材：节点引用各自独立，星图只退出素材库；均由 Core 决定。 */
+  /** 释放素材只撤销库归属：本体与画布引用保持共享；均由 Core 决定。 */
   async releaseStarMapLibraryAsset(targetJson: string): Promise<ResultEnvelope<boolean>> {
     try {
       const jsonStr: string = this.core.getNativeModule().nativeReleaseStarMapLibraryAsset(targetJson)

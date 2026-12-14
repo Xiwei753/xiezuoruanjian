@@ -9,6 +9,7 @@
 4. broad-suppression       整文件/整模块的宽范围 lint suppression
 5. short-variable-names    连续出现大量无语义短变量名（连续超过 5 个）
 6. no-reason-exception     白名单条目缺少规则或原因说明
+7. stale-exception         白名单条目指向已不存在的文件（改名/删除后必须清理）
 
 排除的生成目录通过精确路径前缀匹配，不使用大范围白名单。
 白名单 ALLOWED_EXCEPTIONS 每项为 (文件路径, 规则名) -> 原因，缺少原因会报违规。
@@ -91,26 +92,12 @@ BUILD_SCRIPT_NAMES = {
 
 ALLOWED_EXCEPTIONS: dict[tuple[Path, str], str] = {
     # --- god-file: 既有大型核心文件，共享不可分割的上下文 ---
-    # 以下三项为 Android 平台桥接/管线聚合根：ktlint 1.0.1 全量格式整改后
-    # 行数跨过 800 上限（职责未变）；按平台边界拆分为独立任务，不在 #597 范围。
+    # 以下 Android 平台桥接聚合根在 ktlint 1.0.1 全量格式整改后行数跨过
+    # 800 上限（职责未变）；按平台边界拆分为独立任务，不在 #597 范围。
     (Path("apps/android/app/src/main/kotlin/com/xiwei/sujian/core/interop/app/AppServiceBridge.kt"), "god-file"):
         "FFI 门面类：121 个向后兼容委托函数聚合在唯一 holder 上，签名由 Core 契约决定；"
         "已按领域拆分为 ProjectBridge/ChapterBridge/SettingsBridge 等子桥，门面只保留委托；"
         "TODO(#597) 后续把门面委托按领域迁移到扩展函数文件",
-    (Path("apps/android/app/src/main/kotlin/com/xiwei/sujian/feature/editor/platform/SujianEditorView.kt"), "god-file"):
-        "编辑器平台宿主：View 生命周期/InputConnection/渲染回调/窗口绑定共享同一视图上下文，"
-        "拆分会破坏平台绑定状态机；已按阶段拆分内部函数；"
-        "TODO(#597) 后续按回调族提取子对象",
-    (Path("apps/android/app/src/main/kotlin/com/xiwei/sujian/feature/editor/pipeline/AndroidEditorPipeline.kt"), "god-file"):
-        "编辑器管线聚合：输入/排版/渲染/提交共享同一帧上下文与运行时状态，"
-        "拆分会破坏帧原子性；已按阶段拆分内部函数；"
-        "TODO(#597) 后续按阶段提取子管线",
-    (Path("apps/Linux_qt/src/editor/layout.rs"), "god-file"):
-        "Qt 编辑器排版核心：行盒/字距/换行/光标命中共享同一排版上下文，"
-        "拆分会引入循环依赖；已按渲染阶段切分函数",
-    (Path("apps/Linux_qt/src/sujian_editor_item/animation_coordinator.rs"), "god-file"):
-        "Qt 动画协调器：多轨道动画状态机共享时间轴与帧调度，"
-        "拆分会破坏原子提交语义",
     (Path("core/writer_core/src/search/api.rs"), "god-file"):
         "搜索 API 聚合层：查询/替换/高亮共享同一查询解析与命中流，"
         "已按子模块拆分内部函数",
@@ -220,8 +207,6 @@ ALLOWED_EXCEPTIONS: dict[tuple[Path, str], str] = {
         "既有应用配置测试，验证加载/迁移契约；待拆分到独立 _tests.rs",
     (Path("core/writer_core/src/editor/strong_types.rs"), "production-test-bloat"):
         "既有强类型测试，验证 newtype 不变量与边界检查；待拆分到独立 _tests.rs",
-    (Path("core/writer_core/src/writing_stats/aggregate.rs"), "production-test-bloat"):
-        "既有写作统计聚合测试，验证时间窗口计算；待拆分到独立 _tests.rs",
     (Path("core/writer_core/src/writing_stats/store.rs"), "production-test-bloat"):
         "既有写作统计存储测试，验证持久化/索引；待拆分到独立 _tests.rs",
     (Path("core/writer_core/src/starmap/semantic.rs"), "production-test-bloat"):
@@ -238,8 +223,6 @@ ALLOWED_EXCEPTIONS: dict[tuple[Path, str], str] = {
         "既有门面测试，验证 API 聚合路由；待拆分到独立 _tests.rs",
     (Path("core/writer_core/src/search/api.rs"), "production-test-bloat"):
         "既有搜索 API 测试，验证查询/替换/高亮；待拆分到独立 _tests.rs",
-    (Path("core/writer_core/src/api/types/screen_policy.rs"), "production-test-bloat"):
-        "既有屏幕策略 DTO 测试，验证序列化契约；待拆分到独立 _tests.rs",
     (Path("core/writer_core/src/api/types/editor.rs"), "production-test-bloat"):
         "既有编辑器 DTO 测试，验证序列化/版本契约；待拆分到独立 _tests.rs",
     (Path("core/writer_core/src/api/service/mod.rs"), "production-test-bloat"):
@@ -250,12 +233,8 @@ ALLOWED_EXCEPTIONS: dict[tuple[Path, str], str] = {
         "既有应用后端测试，验证状态树委托；待拆分到独立 _tests.rs",
     (Path("apps/Linux_qt/src/backend/diagnostics.rs"), "production-test-bloat"):
         "既有诊断后端测试，验证健康检查/指标；待拆分到独立 _tests.rs",
-    (Path("apps/Linux_qt/src/editor/layout.rs"), "production-test-bloat"):
-        "既有排版测试，验证行盒/换行/光标命中；待拆分到独立 _tests.rs",
     (Path("apps/Linux_qt/src/editor/paragraph_index_map.rs"), "production-test-bloat"):
         "既有段落索引映射测试，验证段落/偏移转换；待拆分到独立 _tests.rs",
-    (Path("apps/Linux_qt/src/sujian_editor_item/animation_coordinator.rs"), "production-test-bloat"):
-        "既有动画协调器测试，验证多轨道时序；待拆分到独立 _tests.rs",
     (Path("core/writer_core/src/app_service/mod.rs"), "production-test-bloat"):
         "既有应用服务模块测试，验证生命周期/初始化契约；待拆分到独立 _tests.rs",
 
@@ -299,10 +278,6 @@ ALLOWED_EXCEPTIONS: dict[tuple[Path, str], str] = {
         "素材库聚合根：共享本体、归属条目/文件夹、派生引用索引共用同一目录与迁移入口；"
         "#1060 把 folder/entry 拆为独立对象文件后跨过上限；"
         "TODO(#1060) 后续按 definition/entry/reference 拆分",
-    (Path("core/writer_core/src/sync/staging/starmap_merge.rs"), "god-file"):
-        "星图三方合并：对象/成员/身份事实共享同一合并决策表；"
-        "#1060 移除链接成员合并（链接由 annotations Metadata 同步承担）；"
-        "TODO(#1060) 后续按 graph/object/identity 拆分",
     (Path("core/writer_core/src/sync/staging/run.rs"), "god-file"):
         "星图 staging 合并调度：路径分类、对象合并与冲突计划共享同一提交计划；"
         "#1060 把库归属条目/文件夹并入对象级三方合并；"
@@ -326,8 +301,6 @@ ALLOWED_EXCEPTIONS: dict[tuple[Path, str], str] = {
         "TODO(#1060) 拆到独立 _tests.rs",
     (Path("core/writer_core/src/starmap/store/relation_index.rs"), "production-test-bloat"):
         "既有关系索引测试，验证级联与路径依赖；待拆分到独立 _tests.rs",
-    (Path("core/writer_core/src/sync/staging/starmap_merge.rs"), "production-test-bloat"):
-        "既有星图合并决策表测试，验证对象/成员三方合并；待拆分到独立 _tests.rs",
     (Path("core/writer_core/src/starmap/navigation.rs"), "production-test-bloat"):
         "既有画布导航测试，验证 portal/embed 路由；待拆分到独立 _tests.rs",
 
@@ -373,6 +346,8 @@ SHORT_VAR_NAMES: frozenset[str] = frozenset(
 )
 
 _PLACEHOLDER_REASONS = frozenset({"", "TODO", "FIXME", "tbd", "TBD"})
+# 白名单路径相对仓库根；只有扫描真实仓库时才做存在性检查，临时测试根不适用。
+_REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 # ---------------------------------------------------------------------------
@@ -832,8 +807,8 @@ def _check_short_variable_names(
             last_decl_line = index
 
 
-def _check_whitelist_reasons(findings: list[Finding]) -> None:
-    """规则 6: 白名单条目必须有原因。"""
+def _check_whitelist_reasons(root: Path, findings: list[Finding]) -> None:
+    """规则 6/7: 白名单条目必须有原因，且文件仍然存在。"""
     for (path, rule), reason in ALLOWED_EXCEPTIONS.items():
         if not rule or reason.strip() in _PLACEHOLDER_REASONS:
             findings.append(
@@ -843,6 +818,15 @@ def _check_whitelist_reasons(findings: list[Finding]) -> None:
                     "no-reason-exception",
                     "白名单条目缺少规则名或原因说明；"
                     "每项必须附带 (文件, 规则, 具体原因)",
+                )
+            )
+        if root.resolve() == _REPO_ROOT and not (root / path).is_file():
+            findings.append(
+                Finding(
+                    path,
+                    1,
+                    "stale-exception",
+                    "白名单指向不存在的文件；文件改名/删除后必须同步清理条目",
                 )
             )
 
@@ -878,7 +862,7 @@ def iter_source_files(root: Path) -> Iterable[Path]:
 def scan_repository(root: Path) -> list[Finding]:
     """扫描整个仓库，返回违规列表。"""
     findings: list[Finding] = []
-    _check_whitelist_reasons(findings)
+    _check_whitelist_reasons(root, findings)
     for path in iter_source_files(root):
         try:
             text = path.read_text(encoding="utf-8")

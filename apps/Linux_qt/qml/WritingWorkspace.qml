@@ -116,15 +116,18 @@ Rectangle {
 
     // ── Issue #920 / #971：桌面 SplitView 尺寸与次要栏的有效可见状态 ──
     readonly property int chapterPaneWidth: root.layoutState ? root.layoutState.defaultLeftWidth : 240
-    // Issue #1016：右栏总最小宽度 = 内容 200 + 工具轨 56，避免 SplitView
-    // 最小值 200 把工具内容挤到 144。
-    readonly property int toolPaneContentMinWidth: 200
+    // Issue #1016：右栏总最小宽度 = 内容最小宽度 + 工具轨，避免 SplitView
+    // 只按内容宽度限制时把工具内容挤窄；具体数值统一读 DesktopLayoutState。
+    readonly property int toolPaneContentMinWidth:
+        root.layoutState ? root.layoutState.minRightContentWidth : 200
     readonly property int toolPaneMinWidth: toolPaneContentMinWidth + toolRailWidth
-    readonly property int toolPaneMaxWidth: 520
-    readonly property int toolRailWidth: 56
-    readonly property int editorMinWidth: 240
+    readonly property int toolPaneMaxWidth:
+        root.layoutState ? root.layoutState.maxRightContentWidth : 520
+    readonly property int toolRailWidth: root.layoutState ? root.layoutState.toolRailWidth : 56
+    readonly property int editorMinWidth: root.layoutState ? root.layoutState.contentMinWidth : 240
     // Issue #922：SplitView 原生分隔线宽度（vp）。拖动条由 Qt 接管，只看得到这条线。
-    readonly property int splitHandleWidth: 6
+    readonly property int splitHandleWidth:
+        root.layoutState ? root.layoutState.splitHandleWidth : 6
 
     // 请求展开的面板是否能与正文共存；空间不足时只让面板让位。
     // Issue #1014：右栏宽度已包含 56vp 工具轨，不再单独给工具轨预留宽度。
@@ -138,7 +141,6 @@ Rectangle {
 
     // 左右栏保存用户展开意图；窄窗只改变有效可见状态，空间恢复后自动还原。
     // 空间不足时始终优先保留正文，再让右工具栏、左章节栏依次让位。
-    readonly property bool paneEdgeHandlesVisible: true
 
     // Issue #1016：每次实际布局把真实 pane 宽度/可见状态上报给顶栏，顶栏不再
     // 读取“期望宽度”造成与下方 SplitView 错位。
@@ -1027,27 +1029,6 @@ Rectangle {
         return editorController.revealSearchRange(startByte, endByte);
     }
 
-    function reloadActiveChapter() {
-        if (editorController.projectId && editorController.volumeId && editorController.chapterId) {
-            editorViewport.snapNextCursorUpdate();
-            var result = editorController.loadChapterContentWithIds(
-                editorController.projectId,
-                editorController.volumeId,
-                editorController.chapterId
-            );
-            // 直接重载当前章不改变章节身份；载入完成后由外层发出成功信号，
-            // 不依赖通用 loader 内部提前发射。
-            if (result) {
-                root.chapterLoaded(
-                    editorController.projectId,
-                    editorController.volumeId,
-                    editorController.chapterId
-                );
-                Qt.callLater(editorController.refreshChapterAnnotations)
-            }
-        }
-    }
-
     // Issue #754 评论 5815901258: 外部内容变更（如同步）后的编辑器收口。
     // 以权威 appState.selected 为准：选中章节存在则 reload/打开，不存在则清空编辑器，
     // 避免同步删除当前章节/分卷/作品后编辑器仍残留已删除正文。
@@ -1157,7 +1138,7 @@ Rectangle {
             Item {
                 id: chapterDivider
                 visible: sidebarRect.visible
-                Layout.preferredWidth: root.layoutState ? root.layoutState.splitHandleWidth : 6
+                Layout.preferredWidth: root.splitHandleWidth
                 Layout.fillHeight: true
 
                 Rectangle {
@@ -1180,7 +1161,7 @@ Rectangle {
                 // DragHandler（Qt 文档指出会与原生分割器输入冲突）。
                 handle: Rectangle {
                     id: handleDelegate
-                    implicitWidth: root.splitHandleWidth   // visual width remains 6vp
+                    implicitWidth: root.splitHandleWidth
                     // Issue #922 复核：原生分隔线命中区只有 6vp，高 DPI 上易点空。
                     // 用 containmentMask 把命中范围扩到 14vp（左右各多 4vp），
                     // 不重叠加鼠标拦截，也不动视觉宽度。
@@ -1536,7 +1517,6 @@ Rectangle {
     // 把手只改 Qt UI 布局，不进入 Core 编辑事务——编辑会话不受影响。
     Rectangle {
         id: leftPaneHandle
-        visible: root.paneEdgeHandlesVisible
         z: 50
         width: Kirigami.Units.gridUnit
         height: Kirigami.Units.gridUnit * 3.5
@@ -1583,7 +1563,7 @@ Rectangle {
     Rectangle {
         id: rightPaneHandle
         objectName: "writingToolPaneToggle"
-        visible: root.paneEdgeHandlesVisible && !root.toolRailHidden
+        visible: !root.toolRailHidden
         z: 50
         width: Kirigami.Units.gridUnit
         height: Kirigami.Units.gridUnit * 3.5

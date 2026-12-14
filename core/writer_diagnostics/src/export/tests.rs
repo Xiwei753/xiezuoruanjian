@@ -294,3 +294,18 @@ fn redact_json_attachment_parse_failure_emits_valid_json() {
     );
     super::super::writer::reset_for_test();
 }
+
+#[test]
+fn redact_jsonl_keeps_each_json_line_parseable() {
+    let input = r#"{"event":"e","token":"secret","note":"body: user text"}
+not json token=secret
+"#;
+    let output = redact_jsonl(input);
+    assert!(output.ends_with('\n'));
+    let lines: Vec<&str> = output.lines().collect();
+    assert_eq!(lines.len(), 2);
+    let value: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(value["token"], "[REDACTED]");
+    assert!(!lines[0].contains("\"secret\""));
+    assert!(!lines[1].contains("secret"));
+}

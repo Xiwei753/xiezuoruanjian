@@ -2,7 +2,7 @@ import { EditorTransactionCause, EditorChangeStatsInput } from './dto/EditorDtos
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from './dto/EditorConflictDtos'
 import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, ProjectStats, ProjectWritingLifetimeStats, WritingStats, SpeedCurve, WritingSessionPace } from './dto/ProjectDtos'
 import { AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
-import { LocalSettings, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
+import { LocalSettings, LocalSettingsRanges, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapPoint, StarMapTargetPath, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch, StarMapLibraryView, StarMapLibraryFolder, StarMapLibraryEntry, StarMapAssetReference } from './dto/StarMapDtos'
 import { SyncConfig, SyncSecrets, FullSyncResult, FullSyncDiagnosticsResult, SyncState } from './dto/SyncDtos'
 import { SearchContext, SearchResultPage } from './dto/SearchDtos'
@@ -96,6 +96,8 @@ export interface IWriterCoreBridge {
 
   // Settings
   getLocalSettings(): Promise<ResultEnvelope<LocalSettings>>
+  /** 设置 UI 的数值范围（min/max/step），由 Core 统一下发。 */
+  getLocalSettingsRanges(): Promise<ResultEnvelope<LocalSettingsRanges>>
   saveLocalSettings(settings: LocalSettings): Promise<ResultEnvelope<boolean>>
   /** 在全局 LocalSettings 写入序列内读-改-写，避免跨页面用旧快照覆盖新字段。 */
   updateLocalSettings(mutator: (settings: LocalSettings) => LocalSettings): Promise<ResultEnvelope<LocalSettings>>

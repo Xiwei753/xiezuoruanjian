@@ -1515,11 +1515,8 @@ export struct StarMapScreen {
     }
   }
 
-  /** 节点素材释放可能改绑画布节点；星图退出库只变更归属。 */
-  private async afterLibraryReleased(isNode: boolean): Promise<void> {
-    if (isNode) {
-      await this.loadStarMap(null, false)
-    }
+  /** 删除素材只撤销归属；画布引用不变，只需刷新素材库。 */
+  private async afterLibraryReleased(): Promise<void> {
     await this.refreshLibrary()
   }
 
@@ -1544,19 +1541,19 @@ export struct StarMapScreen {
       await this.loadStarMap()
       this.libraryDrawerOpen = false
     } else {
-      this.errorMessage = result.userMessage ?? '插入素材失败'
+      this.showSearchFocusToast(result.userMessage ?? '插入素材失败')
     }
   }
 
   /** 单击库条目：星图进入原画布；节点定位当前画布中的引用或首个引用位置。 */
   private async openLibraryAsset(target: StarMapAssetRef, title: string): Promise<void> {
     if (target.kind === 'starMap') {
-      await this.openLibraryStarmap(target.assetId)
+      await this.openLibraryStarmap(target.assetId, title)
       return
     }
     const result = await this.bridge.listStarMapAssetReferences(JSON.stringify(target))
     if (!result.success || result.data === undefined || result.data.length === 0) {
-      this.errorMessage = result.userMessage ?? `“${title}”暂无引用`
+      this.showSearchFocusToast(result.userMessage ?? `“${title}”暂无引用`)
       return
     }
     const current = result.data.find((ref: StarMapAssetReference): boolean =>
@@ -1564,13 +1561,23 @@ export struct StarMapScreen {
     await this.openLibraryReference(current ?? result.data[0])
   }
 
-  private async openLibraryStarmap(starmapId: string): Promise<void> {
+  private async openLibraryStarmap(starmapId: string, titleHint: string = ''): Promise<void> {
     if (starmapId.length === 0) {
       return
     }
     this.saveRouteCamera(this.activePath)
     this.rootStarmapId = starmapId
     this.starmapId = starmapId
+    // 从库或引用跳转会换根画布，导航标题必须跟着本体元数据走，不能沿用旧图标题。
+    const meta = await this.bridge.getStarMap(starmapId)
+    let title: string = titleHint
+    if (meta.success && meta.data !== undefined) {
+      title = meta.data.title
+    } else if (title.length === 0) {
+      title = this.embedTargetTitles.get(starmapId) ?? ''
+    }
+    this.starmapTitle = title
+    this.rootStarmapTitle = title
     this.activePath = []
     this.activeStarmapIds = [starmapId]
     this.focusScenePath = 'root'
@@ -1584,11 +1591,33 @@ export struct StarMapScreen {
     if (reference.starmapId !== this.starmapId) {
       await this.openLibraryStarmap(reference.starmapId)
     }
-    this.searchFocusKind = 'node'
+    // 库引用可能是节点、入口圆、连线或链接；按 referenceType 选择定位目标。
+    // portal 在画布上仍表现为节点，沿用节点定位。
+    const referenceKind: string =
+      reference.referenceType.length > 0 ? reference.referenceType : 'node'
+    this.searchFocusKind = referenceKind === 'portal' ? 'node' : referenceKind
     this.searchFocusId = reference.instanceId
     this.searchFocusHandled = false
     this.scheduleSearchFocus()
     this.libraryDrawerOpen = false
+  }
+
+  /** 左上角控件数量：返回上层、素材库、创作记录按实际可见项计。 */
+  private topLeftControlCount(): number {
+    let count = 1
+    if (this.activePath.length > 0) {
+      count += 1
+    }
+    if (!this.isWideLayout()) {
+      count += 1
+    }
+    return count
+  }
+
+  /** 左上角控件列底部纵坐标；按钮高 36、间距 8、起点 12。 */
+  private topLeftControlsBottom(): number {
+    const count = this.topLeftControlCount()
+    return 12 + count * 36 + (count - 1) * 8
   }
 
   private cameraWidthCenter(): number {
@@ -1612,8 +1641,8 @@ export struct StarMapScreen {
         onChanged: (): void => {
           void this.refreshLibrary()
         },
-        onReleased: (isNode: boolean): void => {
-          void this.afterLibraryReleased(isNode)
+        onReleased: (): void => {
+          void this.afterLibraryReleased()
         },
         onInsert: (target: StarMapAssetRef, title: string): void => {
           this.insertLibraryAsset(target, title)
@@ -1639,8 +1668,8 @@ export struct StarMapScreen {
         onChanged: (): void => {
           void this.refreshLibrary()
         },
-        onReleased: (isNode: boolean): void => {
-          void this.afterLibraryReleased(isNode)
+        onReleased: (): void => {
+          void this.afterLibraryReleased()
         },
         onInsert: (target: StarMapAssetRef, title: string): void => {
           this.insertLibraryAsset(target, title)
@@ -1815,35 +1844,53 @@ export struct StarMapScreen {
           .hitTestBehavior(HitTestMode.None)
       }
 
-      if (this.activePath.length > 0) {
-        Button('返回上层')
-          .fontSize(13)
-          .height(36)
-          .padding({ left: 14, right: 14 })
-          .backgroundColor(this.themeConfig.colors.surfaceContainerHigh)
-          .fontColor(this.themeConfig.colors.onSurface)
-          .onClick(() => {
-            void this.exitActiveCanvas()
-          })
-          .position({ x: 12, y: 12 })
-      }
-
-      if (!this.isWideLayout()) {
-        Button(this.libraryDrawerOpen ? '收起素材库' : '素材库')
-          .fontSize(13)
-          .height(36)
-          .padding({ left: 12, right: 12 })
-          .backgroundColor(this.themeConfig.colors.surfaceContainerHigh)
-          .fontColor(this.themeConfig.colors.onSurface)
-          .position({ x: 12, y: this.activePath.length > 0 ? 56 : 12 })
-          .onClick(() => {
-            this.libraryDrawerOpen = !this.libraryDrawerOpen
-          })
-
-        if (this.libraryDrawerOpen) {
+      if (!this.isWideLayout() && this.libraryDrawerOpen) {
+        Column() {
           this.LibraryColumn()
         }
+        .width(WIDE_LEFT_PANE_WIDTH_VP)
+        .height('100%')
+        .padding({ top: this.topLeftControlsBottom() + 8 })
       }
+
+      // 左上角控件按一列排布，避免返回/素材库/创作记录三者在窄屏同一坐标重叠。
+      Column({ space: 8 }) {
+        if (this.activePath.length > 0) {
+          Button('返回上层')
+            .fontSize(13)
+            .height(36)
+            .padding({ left: 14, right: 14 })
+            .backgroundColor(this.themeConfig.colors.surfaceContainerHigh)
+            .fontColor(this.themeConfig.colors.onSurface)
+            .onClick(() => {
+              void this.exitActiveCanvas()
+            })
+        }
+
+        if (!this.isWideLayout()) {
+          Button(this.libraryDrawerOpen ? '收起素材库' : '素材库')
+            .fontSize(13)
+            .height(36)
+            .padding({ left: 12, right: 12 })
+            .backgroundColor(this.themeConfig.colors.surfaceContainerHigh)
+            .fontColor(this.themeConfig.colors.onSurface)
+            .onClick(() => {
+              this.libraryDrawerOpen = !this.libraryDrawerOpen
+            })
+        }
+
+        // Issue #1036：星图创作记录入口（只读回放 Core 历史帧）。
+        Button('创作记录')
+          .fontSize(12)
+          .height(36)
+          .backgroundColor(this.themeConfig.colors.surfaceContainerHigh)
+          .fontColor(this.themeConfig.colors.onSurface)
+          .onClick(() => {
+            this.starMapProofVisible = true
+          })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .position({ x: 12, y: 12 })
 
       if (!this.isWideLayout() && this.annotationProjectId.length > 0 &&
           this.selectionState.hasSelection() &&
@@ -1862,7 +1909,7 @@ export struct StarMapScreen {
           }
         }
         .align(Alignment.TopStart)
-        .padding(12)
+        .padding({ left: 12, right: 12, top: this.topLeftControlsBottom() + 8, bottom: 12 })
       }
 
       if (!this.isLoading && !this.routeTransitioning && !this.libraryDrawerOpen &&
@@ -1873,8 +1920,7 @@ export struct StarMapScreen {
           anchor: this.backlinkAnchor(this.cameraScale, this.cameraOffsetX, this.cameraOffsetY, this.backlinkAnchorEpoch),
           viewportWidth: this.canvasWidth,
           viewportHeight: this.canvasHeight,
-          overviewTop: this.isWideLayout() ? (this.activePath.length > 0 ? 56 : 10) :
-            (this.activePath.length > 0 ? 104 : 56),
+          overviewTop: this.topLeftControlsBottom() + 8,
           accent: this.themeConfig.colors.primary,
           surface: this.themeConfig.colors.surfaceContainerHigh,
           foreground: this.themeConfig.colors.onSurface,
@@ -1923,15 +1969,6 @@ export struct StarMapScreen {
         .width('100%')
         .height('100%')
       }
-
-      // Issue #1036：星图创作记录入口（只读回放 Core 历史帧）。
-      Button('创作记录')
-        .fontSize(12)
-        .height(32)
-        .position({ x: 12, y: 12 })
-        .onClick(() => {
-          this.starMapProofVisible = true
-        })
 
       if (this.starMapProofVisible) {
         Column() {

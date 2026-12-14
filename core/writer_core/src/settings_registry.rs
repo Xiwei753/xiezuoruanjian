@@ -137,7 +137,7 @@ impl SettingsRegistry {
                 is_sensitive: false,
                 min_value: Some(f64::from(crate::settings::ranges::FONT_SIZE_MIN)),
                 max_value: Some(f64::from(crate::settings::ranges::FONT_SIZE_MAX)),
-                step_value: Some(1.0),
+                step_value: Some(f64::from(crate::settings::ranges::FONT_SIZE_STEP)),
                 ui_control_suggestion: Some("slider".to_string()),
                 requires_restart: false,
                 is_experimental: false,

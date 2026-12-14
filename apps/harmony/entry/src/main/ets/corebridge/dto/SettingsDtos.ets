@@ -52,6 +52,22 @@ export interface LocalSettings {
 }
 
 
+export interface LocalSettingsRanges {
+  animationDurationMs: SettingsRange
+  autoIndentWidth: SettingsRange
+  autoSaveDelayMs: SettingsRange
+  fontSize: SettingsRange
+  lineSpacing: SettingsRange
+}
+
+
+export interface SettingsRange {
+  max: number
+  min: number
+  step: number
+}
+
+
 export interface SyncableSettings {
   fontSize: number
   themeMode: string

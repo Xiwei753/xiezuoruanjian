@@ -380,12 +380,6 @@ pub(crate) fn mark_recovery_pending(sync_root: &Path, reason: &str) {
     }
 }
 
-/// 是否存在未完成的恢复；有则 target 不可增量。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn recovery_pending(sync_root: &Path) -> bool {
-    sync_root.join(RECOVERY_PENDING_PATH).exists()
-}
-
 /// 是否需要一次显式账本恢复（旧账本还没补序号/高水位）。
 ///
 /// 只做两次 stat，供同步入口在空闲轮快速判定，不必读取整份账本。
@@ -707,25 +701,6 @@ pub(crate) fn pending_records_in(
         pending.insert(path.clone(), record.clone());
     }
     Ok(pending)
-}
-
-/// 待同步对象的稳定代次：路径 + op + 内容哈希的 SHA-256。
-///
-/// 平台把它当作"还有没有未确认修改"的轻量判据，不需要理解对象内容；
-/// 同一批待同步事实在任意一轮调度里得到同一个代次。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn pending_digest(records: &BTreeMap<String, LocalMutationRecord>) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    for (path, record) in records {
-        hasher.update(path.as_bytes());
-        hasher.update(b"\0");
-        hasher.update(record.op.as_bytes());
-        hasher.update(b"\0");
-        hasher.update(record.content_hash.as_bytes());
-        hasher.update(b"\0");
-    }
-    format!("{:x}", hasher.finalize())
 }
 
 /// 文件路径是否属于账本自身；扫描/事务捕获都必须忽略它。

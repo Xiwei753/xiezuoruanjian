@@ -40,6 +40,82 @@ pub mod ranges {
     pub const ANIMATION_DURATION_MAX_MS: u64 = 1000;
     pub const AUTO_SAVE_DELAY_MIN_MS: u64 = 1000;
     pub const AUTO_SAVE_DELAY_MAX_MS: u64 = 10000;
+
+    /// UI 滑块的推荐步长；范围与步长一起由内核下发给各端。
+    pub const FONT_SIZE_STEP: f32 = 1.0;
+    pub const LINE_SPACING_STEP: f32 = 0.1;
+    pub const INDENT_WIDTH_STEP: f32 = 0.5;
+    pub const ANIMATION_DURATION_STEP_MS: u64 = 10;
+    pub const AUTO_SAVE_DELAY_STEP_MS: u64 = 1000;
+}
+
+/// 单个数值设置项的允许范围与 UI 步长。
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsRange {
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+}
+
+impl SettingsRange {
+    fn new(min: f32, max: f32, step: f32) -> Self {
+        Self {
+            min: f64::from(min),
+            max: f64::from(max),
+            step: f64::from(step),
+        }
+    }
+
+    fn new_ms(min: u64, max: u64, step: u64) -> Self {
+        Self {
+            min: min as f64,
+            max: max as f64,
+            step: step as f64,
+        }
+    }
+}
+
+/// 平台 UI 需要的全部数值设置范围；唯一来源是 [`ranges`] 常量。
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSettingsRanges {
+    pub font_size: SettingsRange,
+    pub line_spacing: SettingsRange,
+    pub auto_indent_width: SettingsRange,
+    pub animation_duration_ms: SettingsRange,
+    pub auto_save_delay_ms: SettingsRange,
+}
+
+/// 返回各端设置 UI 应使用的 min/max/step，避免平台各写一套范围。
+pub fn local_settings_ranges() -> LocalSettingsRanges {
+    LocalSettingsRanges {
+        font_size: SettingsRange::new(
+            ranges::FONT_SIZE_MIN,
+            ranges::FONT_SIZE_MAX,
+            ranges::FONT_SIZE_STEP,
+        ),
+        line_spacing: SettingsRange::new(
+            ranges::LINE_SPACING_MIN,
+            ranges::LINE_SPACING_MAX,
+            ranges::LINE_SPACING_STEP,
+        ),
+        auto_indent_width: SettingsRange::new(
+            ranges::INDENT_WIDTH_MIN,
+            ranges::INDENT_WIDTH_MAX,
+            ranges::INDENT_WIDTH_STEP,
+        ),
+        animation_duration_ms: SettingsRange::new_ms(
+            ranges::ANIMATION_DURATION_MIN_MS,
+            ranges::ANIMATION_DURATION_MAX_MS,
+            ranges::ANIMATION_DURATION_STEP_MS,
+        ),
+        auto_save_delay_ms: SettingsRange::new_ms(
+            ranges::AUTO_SAVE_DELAY_MIN_MS,
+            ranges::AUTO_SAVE_DELAY_MAX_MS,
+            ranges::AUTO_SAVE_DELAY_STEP_MS,
+        ),
+    }
 }
 
 /// 本地设置（不同步到其他设备）。
@@ -423,8 +499,11 @@ fn resolve_appearance_mode(root: &serde_json::Value) -> String {
 }
 
 pub fn save_local_settings(config_dir: &Path, settings: &LocalSettings) -> Result<()> {
+    // 持久化边界统一钳制，任何调用方（MCP/平台后端/旧代码）都不能把越界值写盘。
+    let mut settings = settings.clone();
+    settings.validate();
     let path = config_dir.join("settings.local.json");
-    let content = serde_json::to_string_pretty(settings)?;
+    let content = serde_json::to_string_pretty(&settings)?;
     crate::storage::atomic_write_string(&path, &content)
 }
 

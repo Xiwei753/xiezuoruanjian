@@ -42,8 +42,6 @@ pub(crate) struct SyncedChapterChange {
     pub(crate) mutation: SyncedChapterMutation,
     pub(crate) body: Option<String>,
     pub(crate) meta: Option<Chapter>,
-    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-    pub(crate) action_index: usize,
 }
 
 fn chapter_body_parts(path: &Path) -> Option<(Option<String>, String, String)> {
@@ -108,7 +106,7 @@ pub(crate) fn plan_synced_chapter_mutations(
     actions: &[CommitAction],
 ) -> crate::error::Result<Vec<SyncedChapterChange>> {
     let mut grouped: BTreeMap<(String, String, String), SyncedChapterChange> = BTreeMap::new();
-    for (action_index, action) in actions.iter().enumerate() {
+    for action in actions {
         match action {
             CommitAction::Apply { rel_path, content } => {
                 if let Some((project_override, volume_id, chapter_id)) =
@@ -139,7 +137,6 @@ pub(crate) fn plan_synced_chapter_mutations(
                             mutation: SyncedChapterMutation::Replace,
                             body: None,
                             meta: None,
-                            action_index,
                         });
                     entry.body = Some(content);
                     entry.mutation = SyncedChapterMutation::Replace;
@@ -169,7 +166,6 @@ pub(crate) fn plan_synced_chapter_mutations(
                             mutation: SyncedChapterMutation::Meta,
                             body: None,
                             meta: None,
-                            action_index,
                         });
                     entry.meta = Some(meta);
                 }
@@ -195,7 +191,6 @@ pub(crate) fn plan_synced_chapter_mutations(
                             mutation: SyncedChapterMutation::Delete,
                             body: None,
                             meta: None,
-                            action_index,
                         });
                     entry.mutation = SyncedChapterMutation::Delete;
                 } else if let Some((project_override, volume_id, chapter_id)) =
@@ -218,7 +213,6 @@ pub(crate) fn plan_synced_chapter_mutations(
                             mutation: SyncedChapterMutation::Delete,
                             body: None,
                             meta: None,
-                            action_index,
                         });
                     // 同章还有正文 Apply 时以正文为准，不能把章节删掉。
                     if entry.body.is_none() && entry.mutation != SyncedChapterMutation::Replace {
@@ -229,16 +223,6 @@ pub(crate) fn plan_synced_chapter_mutations(
         }
     }
     Ok(grouped.into_values().collect())
-}
-
-/// 章节在 project 内的正文相对路径。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn chapter_body_rel_path(key: &ChapterKey) -> PathBuf {
-    PathBuf::from("volumes")
-        .join(&key.volume_id)
-        .join("chapters")
-        .join(&key.chapter_id)
-        .join("chapter.md")
 }
 
 #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。

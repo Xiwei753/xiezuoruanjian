@@ -9,7 +9,7 @@
 | `device/current_device.json` | `DeviceInfo` 持有设备标识，`reconcile_platform_identity` 处理平台传入的身份。 |
 | `app-meta/sync/config.local.json` | 全局 [SyncConfig](../sync/types.rs) 保存启用状态、active_provider、强类型 provider_config、自动同步开关、间隔与网络权限。URL、分支等在 provider 配置内，旧顶层键由 [sync_config_ops](../facade/sync_config_ops.rs) 迁移。令牌通过注入的安全存储及同步凭据入口管理。 |
 
-`LocalSettings` 字段与默认值见 [定义](mod.rs)。例如自动缩进默认启用，缩进宽度默认 2；动画时长范围 30–1000 ms，字号 12–72，行距 1–3，自动保存延时 1000–10000 ms。诊断两项默认开启。设置 DTO 经 [settings_api.rs](../api/settings_api.rs) 获取/保存，写入返回变更集并更新搜索投影。复用 `ranges` 与已有转换，避免平台和文件各自发明范围或默认值。
+`LocalSettings` 字段与默认值见 [定义](mod.rs)。例如自动缩进默认启用，缩进宽度默认 2；动画时长范围 30–1000 ms，字号 12–72，行距 1–3，自动保存延时 1000–10000 ms。诊断两项默认开启。设置 DTO 经 [settings_api.rs](../api/settings_api.rs) 获取/保存，写入返回变更集并更新搜索投影。数值范围与步长由 `local_settings_ranges()` 统一导出，平台经 `get_local_settings_ranges`（UniFFI/Qt JSON/NAPI）读取；复用 `ranges` 与已有转换，避免平台和文件各自发明范围或默认值。
 
 字号是设备本地事实：`get_effective_font_size` 只读 `settings.local.json`，`set_editor_font_size` 也只写这个文件。不同设备的分辨率、密度和阅读距离不同，跨设备同步字号没有意义；旧 `settings.sync.json` 里的 `fontSize` 不再参与读取，也不再写出。设置文件整体不进入 Git 或近场同步。
 

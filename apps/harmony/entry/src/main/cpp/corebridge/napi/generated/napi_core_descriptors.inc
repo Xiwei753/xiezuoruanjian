@@ -74,6 +74,7 @@ static const napi_property_descriptor kNapiCoreDescriptors[] = {
     {"nativeGetHilogSnapshot", nullptr, NativeGetHilogSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeGetLastError", nullptr, NativeGetLastError, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeGetLoadStatus", nullptr, NativeGetLoadStatus, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeGetLocalSettingsRanges", nullptr, Napi_nativeGetLocalSettingsRanges, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeGetProjectDailyWritingGoal", nullptr, Napi_nativeGetProjectDailyWritingGoal, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeGetProjectStats", nullptr, Napi_nativeGetProjectStats, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeGetProjectTree", nullptr, Napi_nativeGetProjectTree, nullptr, nullptr, nullptr, napi_default, nullptr},

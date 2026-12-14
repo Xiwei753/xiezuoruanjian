@@ -9,8 +9,8 @@
 // 编辑会话、IME、撤销栈都不受影响。
 //
 // Issue #900：视觉从自绘 AppText + 三角字形迁移到 Breeze 图标。
-//   glyph 属性作为方向语义保留（WritingWorkspace / RightDrawer 仍注入它），
-//   内部据此选择 Breeze 的 arrow-down / arrow-up；dt 属性保留以兼容注入。
+//   glyph 属性作为方向语义保留（当前由 main.qml 注入），内部据此旋转
+//   Breeze 的 arrow-down；dt 属性保留以兼容注入。
 //
 // 和贴边悬浮把手（WritingWorkspace 的 leftPaneHandle / rightPaneHandle）是
 // 两个不同层级的入口：把手负责「收起后重新拉开」，本按钮负责「面板还开着时

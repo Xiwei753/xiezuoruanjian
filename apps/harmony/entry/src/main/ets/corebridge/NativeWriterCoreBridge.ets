@@ -3,7 +3,7 @@ import { EditorTransactionCause, EditorChangeStatsInput } from './dto/EditorDtos
 import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from './dto/EditorConflictDtos'
 import { Project, Volume, ChapterMeta, ChapterContent, ChapterSaveReceipt, ChapterVersion, ProjectTree, ProjectStats, ProjectWritingLifetimeStats, WritingStats, SpeedCurve, WritingSessionPace } from './dto/ProjectDtos'
 import { AppSummary, ResultEnvelope, RecentEdit } from './dto/ResultEnvelope'
-import { LocalSettings, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
+import { LocalSettings, LocalSettingsRanges, SyncableSettings, BuiltinThemeDto } from './dto/SettingsDtos'
 import { StarMapMeta, StarMapGraph, StarMapNode, StarMapEdge, StarMapEmbed, StarMapPoint, StarMapTargetPath, StarMapPathSegment, StarMapResolvedPath, CreateStarmapChildEmbedResult, StarMapCrossLayerConnectionPlan, StarMapNodeUpdatePatch, StarMapLibraryView, StarMapLibraryFolder, StarMapLibraryEntry, StarMapAssetReference } from './dto/StarMapDtos'
 import { SyncConfig, SyncSecrets, FullSyncResult, FullSyncDiagnosticsResult, SyncState } from './dto/SyncDtos'
 import { SearchContext, SearchResultPage } from './dto/SearchDtos'
@@ -420,6 +420,10 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
 
   async getLocalSettings(): Promise<ResultEnvelope<LocalSettings>> {
     return this.settingsBridge.getLocalSettings()
+  }
+
+  async getLocalSettingsRanges(): Promise<ResultEnvelope<LocalSettingsRanges>> {
+    return this.settingsBridge.getLocalSettingsRanges()
   }
 
   async saveLocalSettings(settings: LocalSettings): Promise<ResultEnvelope<boolean>> {

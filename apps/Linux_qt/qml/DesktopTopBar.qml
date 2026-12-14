@@ -30,6 +30,7 @@ ColumnLayout {
     property string mode: "hub"
     // Issue #1014：顶栏不再从写作区实际宽度反推，统一读页面骨架状态。
     property var layoutState: null
+    property var settingsRanges: ({})
     property string pageKey: "hub.projects"
     property var appState: ({})
     property var handdrawnBackend: null
@@ -239,6 +240,7 @@ ColumnLayout {
                     anchors.leftMargin: Kirigami.Units.smallSpacing
                     anchors.rightMargin: Kirigami.Units.smallSpacing
                     dt: root.dt
+                    settingsRanges: root.settingsRanges
                     currentFontSize: root.currentFontSize
                     currentLineSpacing: root.currentLineSpacing
                     firstLineIndent: root.firstLineIndent

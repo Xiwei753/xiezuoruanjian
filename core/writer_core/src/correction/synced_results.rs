@@ -13,7 +13,6 @@
 //! 读端按文件键排序选确定性赢家；远端删除不删除本地记录。
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -561,72 +560,6 @@ pub(crate) fn load_records(
         loaded.records.push(record);
     }
     Ok(loaded)
-}
-
-/// 显式作品级回收：删除一个章节的全部同步记录文件。
-///
-/// 不接入每台设备的章节删除路径；同步对象删除语义由同步并集分支决定。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn remove_chapter_records(
-    project_root: &Path,
-    chapter_id: &str,
-) -> crate::Result<usize> {
-    let Some(dir) = chapter_records_dir(project_root, chapter_id) else {
-        return Err(crate::Error::Other(
-            "invalid correction synced result chapter id".into(),
-        ));
-    };
-    let entries = match std::fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(error.into()),
-    };
-    let mut removed = 0;
-    for entry in entries {
-        let path = entry?.path();
-        if path.is_file() {
-            std::fs::remove_file(&path)?;
-            removed += 1;
-        }
-    }
-    // 目录已空才可能成功；仍有其他文件时保留，不递归删除。
-    let _ = std::fs::remove_dir(&dir);
-    Ok(removed)
-}
-
-/// 显式作品级回收：只保留 `keep_keys` 中的记录文件。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn prune_records(
-    project_root: &Path,
-    chapter_id: &str,
-    keep_keys: &HashSet<String>,
-) -> crate::Result<usize> {
-    let Some(dir) = chapter_records_dir(project_root, chapter_id) else {
-        return Err(crate::Error::Other(
-            "invalid correction synced result chapter id".into(),
-        ));
-    };
-    let entries = match std::fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(error.into()),
-    };
-    let mut removed = 0;
-    for entry in entries {
-        let path = entry?.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(key) = path.file_stem().and_then(|stem| stem.to_str()) else {
-            continue;
-        };
-        if keep_keys.contains(key) {
-            continue;
-        }
-        std::fs::remove_file(&path)?;
-        removed += 1;
-    }
-    Ok(removed)
 }
 
 #[cfg(test)]

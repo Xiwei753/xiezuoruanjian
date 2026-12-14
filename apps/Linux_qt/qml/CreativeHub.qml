@@ -34,6 +34,8 @@ Rectangle {
     property var starMapController: null
     property var appState: ({})
     property var handdrawnBackend: null
+    readonly property int splitHandleWidth:
+        root.layoutState ? root.layoutState.splitHandleWidth : 6
     readonly property var addInk: artPlayback.frame
 
     HanddrawnPlayback {
@@ -146,7 +148,7 @@ Rectangle {
         Item {
             id: navigationDivider
             visible: navigationPane.visible
-            Layout.preferredWidth: root.layoutState ? root.layoutState.splitHandleWidth : 6
+            Layout.preferredWidth: root.splitHandleWidth
             Layout.fillHeight: true
 
             Rectangle {

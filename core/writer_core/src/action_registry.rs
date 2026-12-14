@@ -29,6 +29,7 @@
 //! - 统一的操作接口
 
 use crate::platform_interaction::PlatformKind;
+use crate::settings::ranges;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -153,7 +154,10 @@ impl ActionRegistry {
         self.actions.push(ActionDescriptor {
             id: "settings.editor.font_size.set".to_string(),
             title: "设置字号".to_string(),
-            description: "设置编辑器字号（10-72）".to_string(),
+            description: format!(
+                "设置编辑器字号（{}–{}）",
+                ranges::FONT_SIZE_MIN, ranges::FONT_SIZE_MAX
+            ),
             category: "settings".to_string(),
             kind: ActionKind::Mutation,
             risk_level: ActionRiskLevel::SafeWrite,
@@ -166,15 +170,19 @@ impl ActionRegistry {
             input_schema: Some(serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "fontSize": { "type": "number", "minimum": 10, "maximum": 72 }
+                    "fontSize": {
+                        "type": "number",
+                        "minimum": ranges::FONT_SIZE_MIN,
+                        "maximum": ranges::FONT_SIZE_MAX
+                    }
                 },
                 "required": ["fontSize"]
             })),
             ui_schema: Some(serde_json::json!({
                 "type": "slider",
-                "min": 10,
-                "max": 72,
-                "step": 1
+                "min": ranges::FONT_SIZE_MIN,
+                "max": ranges::FONT_SIZE_MAX,
+                "step": ranges::FONT_SIZE_STEP
             })),
         });
     }
@@ -223,7 +231,11 @@ impl ActionRegistry {
         self.actions.push(ActionDescriptor {
             id: "settings.editor.auto_save_delay.set".to_string(),
             title: "设置自动保存延迟".to_string(),
-            description: "设置自动保存的延迟时间（毫秒，500-10000）".to_string(),
+            description: format!(
+                "设置自动保存的延迟时间（毫秒，{}–{}）",
+                ranges::AUTO_SAVE_DELAY_MIN_MS,
+                ranges::AUTO_SAVE_DELAY_MAX_MS
+            ),
             category: "settings".to_string(),
             kind: ActionKind::Mutation,
             risk_level: ActionRiskLevel::SafeWrite,
@@ -236,15 +248,19 @@ impl ActionRegistry {
             input_schema: Some(serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "delayMs": { "type": "integer", "minimum": 500, "maximum": 10000 }
+                    "delayMs": {
+                        "type": "integer",
+                        "minimum": ranges::AUTO_SAVE_DELAY_MIN_MS,
+                        "maximum": ranges::AUTO_SAVE_DELAY_MAX_MS
+                    }
                 },
                 "required": ["delayMs"]
             })),
             ui_schema: Some(serde_json::json!({
                 "type": "slider",
-                "min": 500,
-                "max": 10000,
-                "step": 500
+                "min": ranges::AUTO_SAVE_DELAY_MIN_MS,
+                "max": ranges::AUTO_SAVE_DELAY_MAX_MS,
+                "step": ranges::AUTO_SAVE_DELAY_STEP_MS
             })),
         });
     }
@@ -374,7 +390,11 @@ impl ActionRegistry {
                 "type": "object",
                 "properties": {
                     "enabled": { "type": "boolean" },
-                    "durationMs": { "type": "integer", "minimum": 0, "maximum": 1000 }
+                    "durationMs": {
+                        "type": "integer",
+                        "minimum": ranges::ANIMATION_DURATION_MIN_MS,
+                        "maximum": ranges::ANIMATION_DURATION_MAX_MS
+                    }
                 },
                 "required": ["enabled"]
             })),
@@ -418,7 +438,11 @@ impl ActionRegistry {
                 "type": "object",
                 "properties": {
                     "enabled": { "type": "boolean" },
-                    "durationMs": { "type": "integer", "minimum": 0, "maximum": 1000 }
+                    "durationMs": {
+                        "type": "integer",
+                        "minimum": ranges::ANIMATION_DURATION_MIN_MS,
+                        "maximum": ranges::ANIMATION_DURATION_MAX_MS
+                    }
                 },
                 "required": ["enabled"]
             })),

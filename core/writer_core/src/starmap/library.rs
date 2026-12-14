@@ -1006,9 +1006,63 @@ pub(crate) fn ensure_starmap_asset_with_entry_id(
     )
 }
 
+/// 重新登记缺失的素材归属：优先恢复同目标的 tombstone，没有才新建。
+///
+/// 与 [`assign_entry_scope`] 的区别：本函数面向「注册为素材」入口。删除素材
+/// 只写归属 tombstone、不删除本体与画布引用，因此同一对象退出素材库后仍可
+/// 再次注册；恢复时沿用原 entry_id 与 scope，避免重复条目。
+pub(crate) fn register_missing_entry(
+    app_data_root: &Path,
+    target: &StarMapAssetRef,
+    default_scope: &StarMapAssetScope,
+) -> Result<StarMapLibraryEntry> {
+    let timestamp = crate::starmap::now_epoch();
+    let mut index = ensure_library_index(app_data_root)?;
+    let mut entries =
+        read_library_records::<StarMapLibraryEntry>(&library_entries_dir(app_data_root))?;
+    if let Some(mut entry) = entries
+        .drain(..)
+        .filter(|entry| &entry.target == target)
+        .max_by_key(|entry| entry.updated_at)
+    {
+        entry.deleted_at = None;
+        entry.automatically_added = false;
+        entry.updated_at = timestamp;
+        let parent_is_live = entry.parent_folder_id.as_deref().is_some_and(|parent_id| {
+            index
+                .folders
+                .iter()
+                .any(|folder| folder.folder_id == parent_id && folder.scope == entry.scope)
+        });
+        if !parent_is_live {
+            entry.parent_folder_id = None;
+        }
+        save_library_entry(app_data_root, &entry)?;
+        index.entries.push(entry.clone());
+        save_library_index(app_data_root, &index)?;
+        return Ok(entry);
+    }
+
+    let entry = StarMapLibraryEntry {
+        entry_id: new_entry_id(),
+        automatically_added: false,
+        parent_folder_id: None,
+        scope: default_scope.clone(),
+        target: target.clone(),
+        created_at: timestamp,
+        updated_at: timestamp,
+        deleted_at: None,
+    };
+    save_library_entry(app_data_root, &entry)?;
+    index.entries.push(entry.clone());
+    save_library_index(app_data_root, &index)?;
+    Ok(entry)
+}
+
 /// 把已有或新建的素材 entry 放到指定 scope/文件夹；只改归属，不改本体 ID。
 ///
-/// 已 tombstone 的 entry 不在聚合索引里，不能被移动或复用。
+/// 已 tombstone 的 entry 不在聚合索引里，不能被移动或复用；重新登记走
+/// [`register_missing_entry`]。
 pub fn assign_entry_scope(
     app_data_root: &Path,
     target: StarMapAssetRef,

@@ -62,12 +62,12 @@ test('a late project result cannot overwrite a newer route snapshot', async () =
   assert.deepEqual(newer.registeredNodeIds, ['new'])
 })
 
-test('successful release has one shared refresh and both layouts use the same panel builder', () => {
+test('successful release only refreshes the library and both layouts use the same panel builder', () => {
   const panel = source('../ui/StarMapLibraryPanel.ets')
   const screen = source('../ui/StarMapScreen.ets')
   assert.doesNotMatch(panel, /listStarMapLibrary\(|this\.reload\(/)
-  assert.match(panel, /this\.onReleased\(item\.entry\.target\.kind === 'node'\)/)
-  assert.match(screen, /afterLibraryReleased\(isNode: boolean\): Promise<void> \{\s*if \(isNode\) \{\s*await this\.loadStarMap\(null, false\)\s*\}\s*await this\.refreshLibrary\(\)\s*\}/)
+  assert.match(panel, /this\.onReleased\(\)/)
+  assert.match(screen, /afterLibraryReleased\(\): Promise<void> \{\s*await this\.refreshLibrary\(\)\s*\}/)
   assert.equal((screen.match(/this\.LibraryColumn\(\)/g) ?? []).length, 2)
   assert.equal((screen.match(/this\.bridge\.listStarMapLibrary\(/g) ?? []).length, 1)
 })

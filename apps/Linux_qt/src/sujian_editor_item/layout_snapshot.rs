@@ -167,18 +167,6 @@ impl PreparedLineSnapshot {
             caret_height: 20.0,
         }
     }
-
-    /// Issue #826 评论 16：给测试行挂一张真实行图。
-    ///
-    /// `stub_for_tests` 固定写 `image: None`，纹理类测试拿不到可验证的 QImage ——
-    /// 那样只能验证「source_lines 里带了正确的 snapshot_id」，验证不了
-    /// `prepare_visual_edit_textures` 真的把它插进了 `TextureCache`。
-    #[cfg(test)]
-    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-    pub(crate) fn with_test_image(mut self, image: qmetaobject::QImage) -> Self {
-        self.image = Some(super::line_snapshot::LineImage::shared(image));
-        self
-    }
 }
 
 impl PreparedLineSnapshot {
@@ -229,19 +217,6 @@ impl PreparedLineSnapshot {
             .iter()
             .filter(|c| c.byte_start >= byte_start && c.byte_end <= byte_end)
             .collect()
-    }
-
-    /// Issue #826 评论 24：**恰好**等于 `range` 的那一个 cluster。
-    ///
-    /// 找不到就返回 `None`。调用方绝不能拿一块「看起来能用」的更大 cluster 去代表
-    /// 一个子范围 —— 那正是评论 24 的根因：`f` 已经被最新 shaping 合进 `fi`，
-    /// 却还拿整块 `fi` 当 `f` 的视觉资源，于是同一个 cluster 同时被 carry 和
-    /// scalar Reveal 控制。
-    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-    pub fn cluster_exact_for_range(&self, range: (usize, usize)) -> Option<&LineClusterSnapshot> {
-        self.clusters
-            .iter()
-            .find(|c| (c.byte_start, c.byte_end) == range)
     }
 }
 
@@ -336,18 +311,6 @@ impl EditorLayoutSnapshot {
             .as_ref()?
             .id_at_slot(slot)
             .map(ParagraphId::as_u64)
-    }
-
-    #[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-    pub fn lines_in_byte_range(
-        &self,
-        byte_start: usize,
-        byte_end: usize,
-    ) -> Vec<&PreparedLineSnapshot> {
-        self.line_snapshots
-            .iter()
-            .filter(|l| l.byte_end > byte_start && l.byte_start < byte_end)
-            .collect()
     }
 }
 

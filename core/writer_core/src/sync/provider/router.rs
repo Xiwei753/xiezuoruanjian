@@ -16,6 +16,7 @@ use crate::sync::provider::git_https::{
 };
 use crate::sync::provider::{ProviderConfig, SyncProvider};
 use crate::sync::types::{SyncConfig, SyncSecrets};
+pub use crate::sync::url::is_github_https_remote;
 use crate::sync::url::sanitize_remote_url;
 
 const GIT_CACHE_DIR: &str = "app-meta/sync/git-cache";
@@ -53,30 +54,6 @@ impl SyncRoute {
             Err(error) => Err(error),
         }
     }
-}
-
-/// 判断 URL 是否为官方 `github.com` 的 HTTPS 仓库（按主机精确匹配）。
-pub fn is_github_https_remote(remote_url: &str) -> bool {
-    let sanitized = sanitize_remote_url(remote_url).sanitized_url;
-    let Some((scheme, rest)) = sanitized.split_once("://") else {
-        return false;
-    };
-    if !scheme.eq_ignore_ascii_case("https") {
-        return false;
-    }
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = authority
-        .rsplit('@')
-        .next()
-        .unwrap_or_default()
-        .split(':')
-        .next()
-        .unwrap_or_default();
-    host.eq_ignore_ascii_case("github.com")
-        && rest
-            .split_once('/')
-            .map(|(_, path)| !path.trim_matches('/').is_empty())
-            .unwrap_or(false)
 }
 
 pub(crate) fn is_https(remote_url: &str) -> bool {

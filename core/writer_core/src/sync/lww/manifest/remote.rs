@@ -215,22 +215,6 @@ pub(crate) fn remote_rel_for(store: &ManifestStore, local_rel: &str) -> crate::R
 
 // ── 读取 ──
 
-/// 读取远端 v2 根的 canonical sha256 与解析后的根（命名空间映射）。
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-pub(crate) fn fetch_remote_root_state(
-    provider: &dyn SyncProvider,
-    remote_prefix: &str,
-) -> crate::Result<Option<(String, ManifestRoot)>> {
-    let rel = remote_root_rel();
-    let Some(object) = provider.read(&remote_path(remote_prefix, &rel))? else {
-        return Ok(None);
-    };
-    let sha = sha256_hex(&object.content);
-    let origin = remote_path(remote_prefix, &rel);
-    let root = parse_root(&object.content, &origin)?;
-    Ok(Some((sha, root)))
-}
-
 /// 不需要远端 tree 的版本：直接探测根 → 旧单文件 → 旧分片目录。
 ///
 /// 三种来源都不存在 → `Ok(None)`（调用方决定是否允许"没有清单"）；
@@ -470,18 +454,6 @@ fn read_v2_manifest(
     Ok(SyncManifest {
         files: by_path.into_values().collect(),
     })
-}
-
-#[allow(dead_code)] // 保留入口: 协议/平台兼容保留。
-fn read_legacy_single(
-    provider: &dyn SyncProvider,
-    remote_prefix: &str,
-) -> crate::Result<Option<SyncManifest>> {
-    let path = remote_path(remote_prefix, SYNC_MANIFEST_PATH);
-    let Some(object) = provider.read(&path)? else {
-        return Ok(None);
-    };
-    parse_legacy_single(&object.content, &path).map(Some)
 }
 
 fn parse_legacy_single(bytes: &[u8], origin: &str) -> crate::Result<SyncManifest> {

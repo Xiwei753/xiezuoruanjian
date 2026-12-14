@@ -6,7 +6,7 @@
 // 职责：显示一个 scope 的素材库目录。单击选中，双击或按回车定位，拖到画布插入引用。
 //   右键复制、移动归属、查看全部引用或删除素材。
 //
-// 边界：归属、复制、删除时的引用改绑全部由 Core 决定；此文件只发请求并刷新目录。
+// 边界：归属、复制与删除语义全部由 Core 决定；此文件只发请求并刷新目录。
 // =============================================================================
 
 import QtQuick
@@ -41,8 +41,6 @@ Rectangle {
     signal copyRequested(string targetJson, string scopeJson, string title)
     signal referenceJumpRequested(var reference)
     signal libraryChanged()
-    // 删除节点素材会改绑画布实例；工作区据此立即重载活动画布。
-    signal nodeAssetsReleased()
 
     function logDelete(phase, fields) {
         if (root.starmapBackendRef && root.starmapBackendRef.record_interaction)
@@ -356,12 +354,12 @@ Rectangle {
         if (!root.starmapBackendRef || root.scopeJson !== scope || !root.visible
                 || root.deleteBatch !== null)
             return
-        // 删除素材是“释放”语义：节点已有引用会各自独立，星图只退出库。
+        // 删除只撤销素材登记：本体与画布引用保持共享，不再通知工作区重载。
         root.logDelete("confirmed", { count: assets.length })
         root.deleteBatch = { assets: assets, total: assets.length,
                              scope: scope, backend: root.starmapBackendRef, revision: -1,
                              visible: null, index: 0, removed: new Set(),
-                             nodeAttempts: 0, failures: [] }
+                             failures: [] }
         deleteNext.start()
     }
 
@@ -381,10 +379,7 @@ Rectangle {
         if (batch.visible.get(asset.entryId) !== asset.targetJson) {
             batch.failures.push(qsTr("%1：已不在当前列表").arg(asset.title))
         } else {
-            // Core 先把每个引用实例改绑成独立本体，再删除原本体；
-            // 星图素材只写归属 tombstone，不碰星图本身。
-            if (asset.kind === "node")
-                batch.nodeAttempts += 1
+            // Core 只写归属 tombstone：节点与星图本体、画布引用都保持不变。
             const response = batch.backend.release_starmap_library_asset_json(asset.targetJson)
             const ok = root.envelopeData(response) === true
             root.logDelete("result", { kind: asset.kind, success: ok,
@@ -410,10 +405,6 @@ Rectangle {
             reconcileSelection()
             root.logDelete("refresh", { removed: batch.removed.size })
         }
-        // 节点释放可能已改绑了部分实例；即使整项报错也重载画布，避免
-        // 画布继续显示旧的素材绑定。
-        if (batch.nodeAttempts > 0)
-            root.nodeAssetsReleased()
         if (showFailures && batch.failures.length > 0)
             root.showLibraryError(qsTr("已删除 %1 项，保留 %2 项：\n%3")
                                   .arg(batch.removed.size).arg(batch.failures.length)
@@ -774,7 +765,7 @@ Rectangle {
         objectName: "deleteLibraryAssetsDialog"
         property var assets: []
         property string scope: ""
-        title: qsTr("删除素材")
+        title: qsTr("从素材库移除")
         modal: true
         anchors.centerIn: Overlay.overlay
         width: Math.min(440, Overlay.overlay ? Overlay.overlay.width - 48 : 440)
@@ -787,9 +778,9 @@ Rectangle {
                     return qsTr("从素材库移除「%1」？星图本身和已有入口都会保留。")
                         .arg(deleteDialog.assets[0].title)
                 if (deleteDialog.assets.length === 1)
-                    return qsTr("删除「%1」？星图中已经引用的节点会保留，但不再与素材同步。")
+                    return qsTr("从素材库移除「%1」？画布中的引用会保留并继续共享。")
                         .arg(deleteDialog.assets[0].title)
-                return qsTr("删除所选 %1 项素材？星图中已经引用的节点会保留，但不再与素材同步。")
+                return qsTr("从素材库移除所选 %1 项素材？画布中的引用会保留并继续共享。")
                     .arg(deleteDialog.assets.length)
             }
             wrapMode: Text.Wrap

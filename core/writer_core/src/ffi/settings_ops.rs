@@ -58,6 +58,18 @@ pub unsafe extern "C" fn writer_core_load_local_settings() -> *mut c_char {
     }
 }
 
+/// 设置 UI 的数值范围（min/max/step），由 Core 统一提供。
+///
+/// # Safety
+/// Returns a caller-owned C string. Free with `writer_core_free_string`.
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_get_local_settings_ranges() -> *mut c_char {
+    match with_app_service(|svc| svc.get_local_settings_ranges().map_err(|e| format!("{e}"))) {
+        Ok(ranges) => ok_json(ranges),
+        Err(error) => err_json("SETTINGS_INVALID", &error),
+    }
+}
+
 /// # Safety
 /// `settings_json` must be a valid null-terminated UTF-8 C string containing valid JSON.
 /// Returns a caller-owned C string. Free with `writer_core_free_string`.

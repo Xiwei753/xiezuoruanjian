@@ -9,7 +9,7 @@
 // 不要手改 decoder：新增/修改字段只改 core/writer_core 的 Rust DTO，然后运行
 //   cargo run --manifest-path tools/bridge_codegen/Cargo.toml -- --repo .
 import { DecodeResult, ok, err, reqStr, optStr, reqNum, optNum, reqBool, optBool, nullStr, nullNum, nullObj, reqObj, optObj, reqArray, optArray, nullArray, reqStrArray, optStrArray, nullStrArray, reqNumArray, optNumArray, nullNumArray, decodeNumberTuple } from './WireDecodeSupport'
-import { BuiltinThemeDto, DeviceInfo, LocalSettings, SyncableSettings, ThemeColorSchemeDto } from '../dto/SettingsDtos'
+import { BuiltinThemeDto, DeviceInfo, LocalSettings, LocalSettingsRanges, SettingsRange, SyncableSettings, ThemeColorSchemeDto } from '../dto/SettingsDtos'
 
 export function decodeBuiltinTheme(data: Object): DecodeResult<BuiltinThemeDto> {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
@@ -124,6 +124,56 @@ export function decodeLocalSettings(data: Object): DecodeResult<LocalSettings> {
   const themeMode: string | null = themeModeR.value ?? null
   const value: LocalSettings = { aiEnabled: aiEnabled, appearanceMode: appearanceMode, autoIndentEnabled: autoIndentEnabled, autoIndentWidth: autoIndentWidth, autoSaveDelayMs: autoSaveDelayMs, autoSaveEnabled: autoSaveEnabled, colorSource: colorSource, diagnosticsEnabled: diagnosticsEnabled, diagnosticsVerbose: diagnosticsVerbose, dynamicColorEnabled: dynamicColorEnabled, editorCoordinatedTextCursorAnimationEnabled: editorCoordinatedTextCursorAnimationEnabled, editorFontSize: editorFontSize, editorLineSpacingMultiplier: editorLineSpacingMultiplier, editorSmoothCursorDurationMs: editorSmoothCursorDurationMs, editorSmoothCursorEnabled: editorSmoothCursorEnabled, editorTypingAnimationDurationMs: editorTypingAnimationDurationMs, editorTypingAnimationEnabled: editorTypingAnimationEnabled, locale: locale, selectedBuiltinThemeId: selectedBuiltinThemeId, selectedPaletteId: selectedPaletteId, statsDeviceId: statsDeviceId, themeMode: themeMode }
   return ok<LocalSettings>(value)
+}
+
+export function decodeLocalSettingsRanges(data: Object): DecodeResult<LocalSettingsRanges> {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return err<LocalSettingsRanges>('LocalSettingsRanges: expected object')
+  }
+  const animationDurationMsR = reqObj(data, 'animationDurationMs')
+  if (!animationDurationMsR.ok || animationDurationMsR.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.animationDurationMs: ${animationDurationMsR.error ?? 'missing object'}`) }
+  const animationDurationMsDecoded = decodeSettingsRange(animationDurationMsR.value)
+  if (!animationDurationMsDecoded.ok || animationDurationMsDecoded.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.animationDurationMs: ${animationDurationMsDecoded.error ?? 'decode failed'}`) }
+  const animationDurationMs: SettingsRange = animationDurationMsDecoded.value
+  const autoIndentWidthR = reqObj(data, 'autoIndentWidth')
+  if (!autoIndentWidthR.ok || autoIndentWidthR.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.autoIndentWidth: ${autoIndentWidthR.error ?? 'missing object'}`) }
+  const autoIndentWidthDecoded = decodeSettingsRange(autoIndentWidthR.value)
+  if (!autoIndentWidthDecoded.ok || autoIndentWidthDecoded.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.autoIndentWidth: ${autoIndentWidthDecoded.error ?? 'decode failed'}`) }
+  const autoIndentWidth: SettingsRange = autoIndentWidthDecoded.value
+  const autoSaveDelayMsR = reqObj(data, 'autoSaveDelayMs')
+  if (!autoSaveDelayMsR.ok || autoSaveDelayMsR.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.autoSaveDelayMs: ${autoSaveDelayMsR.error ?? 'missing object'}`) }
+  const autoSaveDelayMsDecoded = decodeSettingsRange(autoSaveDelayMsR.value)
+  if (!autoSaveDelayMsDecoded.ok || autoSaveDelayMsDecoded.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.autoSaveDelayMs: ${autoSaveDelayMsDecoded.error ?? 'decode failed'}`) }
+  const autoSaveDelayMs: SettingsRange = autoSaveDelayMsDecoded.value
+  const fontSizeR = reqObj(data, 'fontSize')
+  if (!fontSizeR.ok || fontSizeR.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.fontSize: ${fontSizeR.error ?? 'missing object'}`) }
+  const fontSizeDecoded = decodeSettingsRange(fontSizeR.value)
+  if (!fontSizeDecoded.ok || fontSizeDecoded.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.fontSize: ${fontSizeDecoded.error ?? 'decode failed'}`) }
+  const fontSize: SettingsRange = fontSizeDecoded.value
+  const lineSpacingR = reqObj(data, 'lineSpacing')
+  if (!lineSpacingR.ok || lineSpacingR.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.lineSpacing: ${lineSpacingR.error ?? 'missing object'}`) }
+  const lineSpacingDecoded = decodeSettingsRange(lineSpacingR.value)
+  if (!lineSpacingDecoded.ok || lineSpacingDecoded.value === undefined) { return err<LocalSettingsRanges>(`LocalSettingsRanges.lineSpacing: ${lineSpacingDecoded.error ?? 'decode failed'}`) }
+  const lineSpacing: SettingsRange = lineSpacingDecoded.value
+  const value: LocalSettingsRanges = { animationDurationMs: animationDurationMs, autoIndentWidth: autoIndentWidth, autoSaveDelayMs: autoSaveDelayMs, fontSize: fontSize, lineSpacing: lineSpacing }
+  return ok<LocalSettingsRanges>(value)
+}
+
+export function decodeSettingsRange(data: Object): DecodeResult<SettingsRange> {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return err<SettingsRange>('SettingsRange: expected object')
+  }
+  const maxR = reqNum(data, 'max')
+  if (!maxR.ok || maxR.value === undefined) { return err<SettingsRange>(`SettingsRange.max: ${maxR.error ?? 'missing or wrong type'}`) }
+  const max: number = maxR.value
+  const minR = reqNum(data, 'min')
+  if (!minR.ok || minR.value === undefined) { return err<SettingsRange>(`SettingsRange.min: ${minR.error ?? 'missing or wrong type'}`) }
+  const min: number = minR.value
+  const stepR = reqNum(data, 'step')
+  if (!stepR.ok || stepR.value === undefined) { return err<SettingsRange>(`SettingsRange.step: ${stepR.error ?? 'missing or wrong type'}`) }
+  const step: number = stepR.value
+  const value: SettingsRange = { max: max, min: min, step: step }
+  return ok<SettingsRange>(value)
 }
 
 export function decodeSyncableSettings(data: Object): DecodeResult<SyncableSettings> {

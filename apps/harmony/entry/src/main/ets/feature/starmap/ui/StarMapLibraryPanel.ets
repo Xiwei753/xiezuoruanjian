@@ -2,8 +2,7 @@
 //
 // 只展示一个作用域的库目录：全局库或当前作品库。条目是「库归属」，
 // 单击打开原素材（星图进入原画布，节点定位引用），拖入/菜单插入才创建
-// 当前画布引用；删除素材是释放语义：节点先让每个引用改绑独立本体再删
-// 原素材，星图只退出素材库，星图本身和画布入口保留。
+// 当前画布引用；删除素材只撤销库归属，节点/星图本体与画布引用保持共享。
 
 import { StarMapAssetReference, StarMapAssetRef, StarMapLibraryEntryView, StarMapLibraryFolder } from '../../../corebridge/dto/StarMapDtos'
 import { emptyLibrarySnapshot, StarMapLibrarySnapshot } from '../platform/StarMapLibrarySnapshots'
@@ -21,7 +20,7 @@ export struct StarMapLibraryPanel {
   @Param snapshot: StarMapLibrarySnapshot = emptyLibrarySnapshot()
   @Param loading: boolean = false
   @Param onChanged: () => void = (): void => {}
-  @Param onReleased: (isNode: boolean) => void = (_isNode: boolean): void => {}
+  @Param onReleased: () => void = (): void => {}
   @Param onInsert: (target: StarMapAssetRef, title: string) => void =
     (_target: StarMapAssetRef, _title: string): void => {}
   @Param onOpen: (target: StarMapAssetRef, title: string) => void =
@@ -146,13 +145,13 @@ export struct StarMapLibraryPanel {
   private deleteEntry(item: StarMapLibraryEntryView): void {
     const isStarMap: boolean = item.entry.target.kind === 'starMap'
     AlertDialog.show({
-      title: isStarMap ? '退出素材库' : '删除素材',
+      title: isStarMap ? '退出素材库' : '从素材库移除',
       message: isStarMap
         ? '星图本身和画布里的入口都会保留，只是不再作为素材显示。'
-        : '画布中已引用的节点会各自独立，不再跟随这个素材同步；其它素材不受影响。',
+        : '画布中的引用会保留并继续共享这个节点素材，只是不再作为素材显示。',
       primaryButton: { value: '取消', action: (): void => {} },
       secondaryButton: {
-        value: isStarMap ? '退出' : '删除',
+        value: isStarMap ? '退出' : '移除',
         action: (): void => {
           void this.releaseEntry(item)
         }
@@ -161,8 +160,7 @@ export struct StarMapLibraryPanel {
   }
 
   /**
-   * 删除素材走释放语义：节点素材由 Core 先把每个引用改绑到独立本体，
-   * 再删除原本体；星图素材只删除库归属，不删除星图。
+   * 删除素材只撤销库归属：Core 写归属 tombstone，不删除本体、不改绑引用。
    */
   private async releaseEntry(item: StarMapLibraryEntryView): Promise<void> {
     const result = await this.bridge.releaseStarMapLibraryAsset(JSON.stringify(item.entry.target))
@@ -171,7 +169,7 @@ export struct StarMapLibraryPanel {
       return
     }
     this.errorMessage = ''
-    this.onReleased(item.entry.target.kind === 'node')
+    this.onReleased()
   }
 
 

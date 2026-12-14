@@ -46,8 +46,13 @@ Item {
         }
     }
 
+    Sujian.DesignTokens {
+        id: tokens
+    }
+
     Sujian.StarMapProofReplayDialog {
         id: dialog
+        dt: tokens
         starmapBackendRef: backend
     }
 

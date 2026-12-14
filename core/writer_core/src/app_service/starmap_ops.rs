@@ -211,8 +211,8 @@ impl super::WriterAppService {
         self.api.delete_starmap_library_asset_json(&target_json)
     }
 
-    /// 释放素材：节点素材让每个已有画布引用改绑独立本体后再删除原素材；
-    /// 星图素材只删除库归属，保留星图本体。平台端不得先查引用再自己决定删除。
+    /// 释放素材：只撤销库归属并写 tombstone，节点/星图本体与画布引用保持不变。
+    /// 删除后同一对象可再次登记并恢复原归属；平台端不得先查引用再自己决定删除。
     pub fn release_starmap_library_asset_json(
         &self,
         target_json: String,

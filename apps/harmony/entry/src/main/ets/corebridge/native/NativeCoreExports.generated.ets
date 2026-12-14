@@ -82,6 +82,7 @@ export interface NativeCoreExports {
   nativeGetHilogSnapshot(): string
   nativeGetLastError(): string
   nativeGetLoadStatus(): string
+  nativeGetLocalSettingsRanges(): string
   nativeGetProjectDailyWritingGoal(projectId: string | null): Promise<string>
   nativeGetProjectStats(projectId: string | null): string
   nativeGetProjectTree(projectId: string | null): string

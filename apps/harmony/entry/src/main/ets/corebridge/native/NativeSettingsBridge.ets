@@ -1,8 +1,8 @@
 import { ResultEnvelope } from '../dto/ResultEnvelope'
-import { LocalSettings, SyncableSettings, BuiltinThemeDto } from '../dto/SettingsDtos'
+import { LocalSettings, LocalSettingsRanges, SyncableSettings, BuiltinThemeDto } from '../dto/SettingsDtos'
 import { NativeCoreModule } from './NativeCoreModule'
 import { decodeArray } from '../codec/WireDecodeSupport'
-import { decodeLocalSettings, decodeSyncableSettings, decodeBuiltinTheme } from '../codec/SettingsWireDecoders'
+import { decodeLocalSettings, decodeLocalSettingsRanges, decodeSyncableSettings, decodeBuiltinTheme } from '../codec/SettingsWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
   return { success: false, errorCode: 'NATIVE_ERROR', userMessage: String(e)}
@@ -51,6 +51,13 @@ export class NativeSettingsBridge {
       const jsonStr: string = await (this.core.getNativeModule().nativeLoadLocalSettings() as Promise<string>)
       return this.core.decodeEnvelope<LocalSettings>(jsonStr, decodeLocalSettings)
     } catch (e) { return nativeError<LocalSettings>(e) }
+  }
+
+  async getLocalSettingsRanges(): Promise<ResultEnvelope<LocalSettingsRanges>> {
+    try {
+      const jsonStr: string = this.core.getNativeModule().nativeGetLocalSettingsRanges()
+      return this.core.decodeEnvelope<LocalSettingsRanges>(jsonStr, decodeLocalSettingsRanges)
+    } catch (e) { return nativeError<LocalSettingsRanges>(e) }
   }
 
   async saveLocalSettings(settings: LocalSettings): Promise<ResultEnvelope<boolean>> {

@@ -152,6 +152,32 @@ pub fn export_diagnostics(
     Ok(zip_path)
 }
 
+/// 逐行脱敏 JSONL：合法 JSON 走结构化 `redact_json`，坏行才退回自由文本规则。
+/// 以前对整份 JSONL 调 `redact` 会把 `body:` 误当正文键并吃掉字符串结束引号，
+/// 产出不可解析的附件；这里保持每行 JSON 合法。
+fn redact_jsonl(content: &str) -> String {
+    let mut out = String::new();
+    for (index, line) in content.lines().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        match serde_json::from_str::<serde_json::Value>(line) {
+            Ok(mut value) => {
+                super::redact::redact_json(&mut value);
+                match serde_json::to_string(&value) {
+                    Ok(serialized) => out.push_str(&serialized),
+                    Err(_) => out.push_str(&super::redact::redact(line)),
+                }
+            }
+            Err(_) => out.push_str(&super::redact::redact(line)),
+        }
+    }
+    if content.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 /// 复制 writer 已落盘的日志文件到 `dest_dir/logs/`，对内容做脱敏。
 ///
 /// 收集本机仍保留的所有 build 日志（不只是当前 build），按时间排序复制；
@@ -220,7 +246,7 @@ fn write_logs(dest_dir: &Path) -> LogCollectionStatus {
                     Some(last_event_ms.map_or(timestamp_ms, |last| last.max(timestamp_ms)));
             }
         }
-        let redacted = super::redact::redact(&content);
+        let redacted = redact_jsonl(&content);
         let dest = logs_dir.join(&file_name);
         if fs::write(&dest, redacted).is_err() {
             missing_files.push(file_name);

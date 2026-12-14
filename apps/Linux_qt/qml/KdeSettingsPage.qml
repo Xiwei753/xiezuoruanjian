@@ -16,7 +16,7 @@
 // 动画/AI；右：保存和同步/诊断与日志/关于），窄屏上下单列；两组 ColumnLayout 都
 // visible，窄屏不丢设置。
 // 约束：
-//   - 设置项语义/数值范围/字段名与 Core settings_presentation 契约保持一致；
+//   - 设置项语义/数值范围/字段名与 Core settings::ranges / get_local_settings_ranges 契约一致；
 //   - 主题读写统一走 themeControllerRef，非主题设置走 settingsBackendRef；
 //   - 本页不自己持久化，交给 settingsBackendRef 的 debounced/flush 保存事务。
 // =============================================================================
@@ -134,6 +134,9 @@ ScrollView {
     property var syncBackendRef: null
     property var editorBackendRef: null
     property var themeControllerRef: null
+    // 数值范围只从 Core 读取，页面不再维护 min/max/step 副本。
+    readonly property var settingsRanges: settingsBackendRef
+        ? JSON.parse(settingsBackendRef.settings_ranges_json() || "{}") : ({})
     // 设计 token；设置页本身走 KDE 原生控件，这里只透传给需要遮罩/颜色的子页。
     property var dt: null
     // Issue #1014：AI 设置组与写作栏 AI 面板共享同一份 Agent CLI 清单/选择。
@@ -527,10 +530,9 @@ ScrollView {
                         UserValueSpinBoxDelegate {
                             id: fontSizeSpin
                             label: qsTr("字体大小")
-                            // range from Core settings_presentation: min=12, max=72, step=1
-                            from: 12
-                            to: 72
-                            stepSize: 1
+                            from: root.settingsRanges.fontSize.min
+                            to: root.settingsRanges.fontSize.max
+                            stepSize: root.settingsRanges.fontSize.step
                             textFromValue: function(value) { return value + " px" }
                             onValueModified: {
                                 if (!settingsBackendRef || root.updatingValues)
@@ -542,10 +544,9 @@ ScrollView {
                         UserValueSpinBoxDelegate {
                             id: lineSpacingSpin
                             label: qsTr("行距倍数")
-                            // range from Core settings_presentation: min=1.0, max=3.0, step=0.1（以 0.1 为整数刻度）
-                            from: 10
-                            to: 30
-                            stepSize: 1
+                            from: root.settingsRanges.lineSpacing.min * 10
+                            to: root.settingsRanges.lineSpacing.max * 10
+                            stepSize: Math.max(1, root.settingsRanges.lineSpacing.step * 10)
                             textFromValue: function(value) { return (value / 10).toFixed(1) + "x" }
                             valueFromText: function(text) { return Math.round(parseFloat(text) * 10) }
                             onValueModified: {
@@ -631,10 +632,9 @@ ScrollView {
                         UserValueSpinBoxDelegate {
                             id: autoIndentWidthSpin
                             label: qsTr("首行缩进宽度")
-                            // range from Core settings_presentation: min=0.0, max=8.0, step=0.5（以 0.5 为整数刻度）
-                            from: 0
-                            to: 16
-                            stepSize: 1
+                            from: root.settingsRanges.autoIndentWidth.min * 2
+                            to: root.settingsRanges.autoIndentWidth.max * 2
+                            stepSize: Math.max(1, root.settingsRanges.autoIndentWidth.step * 2)
                             textFromValue: function(value) { return (value / 2).toFixed(1) + qsTr(" 字符") }
                             valueFromText: function(text) { return Math.round(parseFloat(text) * 2) }
                             onValueModified: {
@@ -656,10 +656,9 @@ ScrollView {
                             id: coordinatedAnimDuration
                             visible: coordinatedAnim.checked
                             label: qsTr("协同动画时长")
-                            // 与打字动画时长同一区间（Core settings_presentation: min=30, max=1000, step=10）
-                            from: 30
-                            to: 1000
-                            stepSize: 10
+                            from: root.settingsRanges.animationDurationMs.min
+                            to: root.settingsRanges.animationDurationMs.max
+                            stepSize: root.settingsRanges.animationDurationMs.step
                             textFromValue: function(value) { return value + " ms" }
                             onValueModified: {
                                 root.setTextAnimationDuration(value)
@@ -677,9 +676,9 @@ ScrollView {
                             id: typingAnimDuration
                             visible: !coordinatedAnim.checked
                             label: qsTr("打字动画持续时间")
-                            from: 30
-                            to: 1000
-                            stepSize: 10
+                            from: root.settingsRanges.animationDurationMs.min
+                            to: root.settingsRanges.animationDurationMs.max
+                            stepSize: root.settingsRanges.animationDurationMs.step
                             textFromValue: function(value) { return value + " ms" }
                             onValueModified: {
                                 root.setTextAnimationDuration(value)
@@ -697,9 +696,9 @@ ScrollView {
                             id: smoothCursorDuration
                             visible: !coordinatedAnim.checked
                             label: qsTr("平滑光标持续时间")
-                            from: 30
-                            to: 1000
-                            stepSize: 10
+                            from: root.settingsRanges.animationDurationMs.min
+                            to: root.settingsRanges.animationDurationMs.max
+                            stepSize: root.settingsRanges.animationDurationMs.step
                             textFromValue: function(value) { return value + " ms" }
                             onValueModified: {
                                 if (!settingsBackendRef || root.updatingValues)
@@ -822,10 +821,9 @@ ScrollView {
                         UserValueSpinBoxDelegate {
                             id: autoSaveDelaySpin
                             label: qsTr("自动保存延迟")
-                            // range from Core settings_presentation: min=1, max=10, step=1
-                            from: 1
-                            to: 10
-                            stepSize: 1
+                            from: root.settingsRanges.autoSaveDelayMs.min / 1000
+                            to: root.settingsRanges.autoSaveDelayMs.max / 1000
+                            stepSize: Math.max(1, root.settingsRanges.autoSaveDelayMs.step / 1000)
                             textFromValue: function(value) { return value + qsTr(" 秒") }
                             onValueModified: {
                                 if (!settingsBackendRef || root.updatingValues)

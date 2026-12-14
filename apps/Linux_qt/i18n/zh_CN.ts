@@ -1214,20 +1214,20 @@
 %3</translation>
     </message>
     <message>
-        <source>删除素材</source>
-        <translation>删除素材</translation>
+        <source>从素材库移除</source>
+        <translation>从素材库移除</translation>
     </message>
     <message>
         <source>从素材库移除「%1」？星图本身和已有入口都会保留。</source>
         <translation>从素材库移除「%1」？星图本身和已有入口都会保留。</translation>
     </message>
     <message>
-        <source>删除「%1」？星图中已经引用的节点会保留，但不再与素材同步。</source>
-        <translation>删除「%1」？星图中已经引用的节点会保留，但不再与素材同步。</translation>
+        <source>从素材库移除「%1」？画布中的引用会保留并继续共享。</source>
+        <translation>从素材库移除「%1」？画布中的引用会保留并继续共享。</translation>
     </message>
     <message>
-        <source>删除所选 %1 项素材？星图中已经引用的节点会保留，但不再与素材同步。</source>
-        <translation>删除所选 %1 项素材？星图中已经引用的节点会保留，但不再与素材同步。</translation>
+        <source>从素材库移除所选 %1 项素材？画布中的引用会保留并继续共享。</source>
+        <translation>从素材库移除所选 %1 项素材？画布中的引用会保留并继续共享。</translation>
     </message>
 </context>
 <context>

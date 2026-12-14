@@ -181,6 +181,20 @@ dictionary RecentEditDto {
     string timestamp;
 };
 
+dictionary SettingsRangeDto {
+    f64 min;
+    f64 max;
+    f64 step;
+};
+
+dictionary LocalSettingsRangesDto {
+    SettingsRangeDto font_size;
+    SettingsRangeDto line_spacing;
+    SettingsRangeDto auto_indent_width;
+    SettingsRangeDto animation_duration_ms;
+    SettingsRangeDto auto_save_delay_ms;
+};
+
 dictionary LocalSettingsDto {
     string? theme_mode;
     string appearance_mode;
@@ -1208,6 +1222,10 @@ interface WriterAppService {
 
     [Throws=WriterError]
     boolean save_local_settings(LocalSettingsDto settings);
+
+    /// 设置 UI 的数值范围（min/max/step），由 Core 统一提供。
+    [Throws=WriterError]
+    LocalSettingsRangesDto get_local_settings_ranges();
 
     [Throws=WriterError]
     SyncableSettingsDto load_syncable_settings();

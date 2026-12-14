@@ -29,6 +29,11 @@ impl WriterCoreApi {
         Ok(true)
     }
 
+    /// 设置 UI 的数值范围；平台必须使用这里的 min/max/step，不再自行硬编码。
+    pub fn get_local_settings_ranges(&self) -> LocalSettingsRangesDto {
+        crate::settings::local_settings_ranges().into()
+    }
+
     pub fn load_syncable_settings(&self) -> ApiResult<SyncableSettingsDto> {
         crate::settings::load_syncable_settings(&self.app_data_root)
             .map(Into::into)

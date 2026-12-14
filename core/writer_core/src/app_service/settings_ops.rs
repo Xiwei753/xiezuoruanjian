@@ -1,6 +1,6 @@
 use crate::api::{
-    LocalSettingsDto, SyncCapabilityDto, SyncConfigDto, SyncSecretsDto, SyncStateDto,
-    SyncableSettingsDto, WriterError,
+    LocalSettingsDto, LocalSettingsRangesDto, SyncCapabilityDto, SyncConfigDto, SyncSecretsDto,
+    SyncStateDto, SyncableSettingsDto, WriterError,
 };
 
 impl super::WriterAppService {
@@ -10,6 +10,10 @@ impl super::WriterAppService {
 
     pub fn save_local_settings(&self, settings: LocalSettingsDto) -> Result<bool, WriterError> {
         self.api.save_local_settings(settings)
+    }
+
+    pub fn get_local_settings_ranges(&self) -> Result<LocalSettingsRangesDto, WriterError> {
+        Ok(self.api.get_local_settings_ranges())
     }
 
     pub fn load_syncable_settings(&self) -> Result<SyncableSettingsDto, WriterError> {

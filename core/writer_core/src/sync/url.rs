@@ -20,75 +20,57 @@ pub struct ParsedRemoteUrl {
 /// 输入格式：`https://user:token@github.com/owner/repo.git`
 /// 输出：`sanitized_url = "https://github.com/owner/repo.git"`, `extracted_username = Some("user")`, `extracted_token = Some("token")`
 /// 无 userinfo 的 URL 原样返回。
-#[allow(
-    clippy::too_many_lines,
-    clippy::cognitive_complexity,
-    clippy::excessive_nesting,
-    clippy::too_many_arguments,
-    clippy::type_complexity
-)]
 pub fn sanitize_remote_url(url: &str) -> ParsedRemoteUrl {
-    if url.contains("://") && url.contains('@') {
-        if let Some(after_scheme) = url.split_once("://") {
-            let scheme = after_scheme.0;
-            let rest = after_scheme.1;
-            if let Some(at_pos) = rest.find('@') {
-                let userinfo = &rest[..at_pos];
-                let host_and_path = &rest[at_pos + 1..];
-                let sanitized = format!("{}://{}", scheme, host_and_path);
-                let (username, token) = if let Some(colon_pos) = userinfo.find(':') {
-                    (
-                        Some(url_decode(userinfo[..colon_pos].to_string())),
-                        Some(url_decode(userinfo[colon_pos + 1..].to_string())),
-                    )
-                } else {
-                    (Some(url_decode(userinfo.to_string())), None)
-                };
-                return ParsedRemoteUrl {
-                    sanitized_url: sanitized,
-                    extracted_username: username,
-                    extracted_token: token,
-                };
-            }
-        }
-    }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return ParsedRemoteUrl {
+            sanitized_url: url.to_string(),
+            extracted_username: None,
+            extracted_token: None,
+        };
+    };
+    // userinfo 只存在于 authority；路径里的 '@' 不是凭证分隔符。
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let Some(at_pos) = authority.rfind('@') else {
+        return ParsedRemoteUrl {
+            sanitized_url: url.to_string(),
+            extracted_username: None,
+            extracted_token: None,
+        };
+    };
+    let userinfo = &authority[..at_pos];
+    let host = &authority[at_pos + 1..];
+    let sanitized = format!("{scheme}://{host}{}", &rest[authority_end..]);
+    let (username, token) = match userinfo.split_once(':') {
+        Some((username, token)) => (Some(percent_decode(username)), Some(percent_decode(token))),
+        None => (Some(percent_decode(userinfo)), None),
+    };
     ParsedRemoteUrl {
-        sanitized_url: url.to_string(),
-        extracted_username: None,
-        extracted_token: None,
+        sanitized_url: sanitized,
+        extracted_username: username,
+        extracted_token: token,
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    clippy::cognitive_complexity,
-    clippy::excessive_nesting,
-    clippy::too_many_arguments,
-    clippy::type_complexity
-)]
-fn url_decode(s: String) -> String {
-    let mut result = String::new();
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '%' {
-            let h1 = chars.next();
-            let h2 = chars.next();
-            if let (Some(h1), Some(h2)) = (h1, h2) {
-                if let Ok(byte) = u8::from_str_radix(&format!("{}{}", h1, h2), 16) {
-                    result.push(byte as char);
-                } else {
-                    result.push('%');
-                    result.push(h1);
-                    result.push(h2);
-                }
+/// 按 RFC 3986 解码百分号转义；`+` 保留原义，非法/截断的 `%` 原样保留。
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let high = (bytes[index + 1] as char).to_digit(16);
+            let low = (bytes[index + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                decoded.push((high as u8) * 16 + (low as u8));
+                index += 3;
+                continue;
             }
-        } else if c == '+' {
-            result.push(' ');
-        } else {
-            result.push(c);
         }
+        decoded.push(bytes[index]);
+        index += 1;
     }
-    result
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 /// 根据远程 URL 的协议前缀检测传输方式。
@@ -119,7 +101,7 @@ pub fn is_github_https_remote(remote_url: &str) -> bool {
     let Some((scheme, rest)) = sanitized.split_once("://") else {
         return false;
     };
-    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+    if !scheme.eq_ignore_ascii_case("https") {
         return false;
     }
     let authority = rest.split('/').next().unwrap_or_default();
@@ -142,17 +124,17 @@ pub fn is_github_https_remote(remote_url: &str) -> bool {
 /// `https://user:pass@host/path` → `https://***@host/path`
 /// 无 userinfo 的 URL 原样返回。
 pub fn mask_token_in_url(url: &str) -> String {
-    if url.contains('@') {
-        if let Some(after_scheme) = url.split_once("://") {
-            let scheme = after_scheme.0;
-            let rest = after_scheme.1;
-            if let Some(at_pos) = rest.find('@') {
-                return format!("{}://***@{}", scheme, &rest[at_pos + 1..]);
-            }
-        } else {
-            if let Some(at_pos) = url.find('@') {
-                return format!("***@{}", &url[at_pos + 1..]);
-            }
+    let parsed = sanitize_remote_url(url);
+    if parsed.sanitized_url != url {
+        if let Some((scheme, rest)) = parsed.sanitized_url.split_once("://") {
+            return format!("{scheme}://***@{rest}");
+        }
+        return format!("***@{}", parsed.sanitized_url);
+    }
+    // scp 风格 `user@host:path` 没有 scheme，仍要遮掉 userinfo。
+    if !url.contains("://") {
+        if let Some((_, rest)) = url.split_once('@') {
+            return format!("***@{rest}");
         }
     }
     url.to_string()
@@ -281,6 +263,19 @@ mod tests {
             "https://github.com/repo.git"
         );
         assert_eq!(mask_token_in_url("Just some text"), "Just some text");
+    }
+
+    #[test]
+    fn path_at_sign_is_not_userinfo() {
+        let parsed = sanitize_remote_url("https://github.com/owner/a@b.git");
+        assert_eq!(parsed.sanitized_url, "https://github.com/owner/a@b.git");
+        assert!(parsed.extracted_username.is_none());
+        assert!(parsed.extracted_token.is_none());
+        // userinfo 里的 '@' 只按最后一个切分：用户名可含 '@'。
+        let parsed = sanitize_remote_url("https://user%40mail:token@github.com/owner/repo");
+        assert_eq!(parsed.sanitized_url, "https://github.com/owner/repo");
+        assert_eq!(parsed.extracted_username.as_deref(), Some("user@mail"));
+        assert_eq!(parsed.extracted_token.as_deref(), Some("token"));
     }
 
     #[test]

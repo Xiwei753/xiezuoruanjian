@@ -1394,6 +1394,9 @@ export struct SettingsContent {
       Row() {
         EditorFontSizeSlider({
           value: this.viewModel.settings.editorFontSize,
+          minValue: this.viewModel.settingsRanges.fontSize.min,
+          maxValue: this.viewModel.settingsRanges.fontSize.max,
+          stepValue: this.viewModel.settingsRanges.fontSize.step,
           onValueChange: (value: number): void => this.viewModel.setEditorFontSize(value)
         })
       }
@@ -1412,7 +1415,7 @@ export struct SettingsContent {
         Text(`${(this.editorLineSpacingDraft ?? this.viewModel.settings.editorLineSpacingMultiplier).toFixed(1)}`)
           .fontSize(14)
           .margin({ right: 16 })
-        Slider({ value: this.viewModel.settings.editorLineSpacingMultiplier, min: 1.0, max: 3.0, step: 0.1 })
+        Slider({ value: this.viewModel.settings.editorLineSpacingMultiplier, min: this.viewModel.settingsRanges.lineSpacing.min, max: this.viewModel.settingsRanges.lineSpacing.max, step: this.viewModel.settingsRanges.lineSpacing.step })
           .width(120)
           .onChange((value: number, mode: SliderChangeMode): void => {
             const rounded = Math.round(value * 10) / 10
@@ -1471,7 +1474,12 @@ export struct SettingsContent {
         Text(`${this.viewModel.settings.autoIndentWidth}`)
           .fontSize(14)
           .margin({ right: 16 })
-        Slider({ value: this.viewModel.settings.autoIndentWidth, min: 0, max: 8, step: 1 })
+        Slider({
+          value: this.viewModel.settings.autoIndentWidth,
+          min: this.viewModel.settingsRanges.autoIndentWidth.min,
+          max: this.viewModel.settingsRanges.autoIndentWidth.max,
+          step: this.viewModel.settingsRanges.autoIndentWidth.step
+        })
           .width(120)
           .onChange((value: number) => {
             this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
@@ -1519,7 +1527,12 @@ export struct SettingsContent {
         Text(`${this.viewModel.settings.editorSmoothCursorDurationMs}ms`)
           .fontSize(14)
           .margin({ right: 16 })
-        Slider({ value: this.viewModel.settings.editorSmoothCursorDurationMs, min: 20, max: 500, step: 10 })
+        Slider({
+          value: this.viewModel.settings.editorSmoothCursorDurationMs,
+          min: this.viewModel.settingsRanges.animationDurationMs.min,
+          max: this.viewModel.settingsRanges.animationDurationMs.max,
+          step: this.viewModel.settingsRanges.animationDurationMs.step
+        })
           .width(120)
           .enabled(this.viewModel.settings.editorSmoothCursorEnabled)
           .onChange((value: number) => {
@@ -1576,7 +1589,12 @@ export struct SettingsContent {
           .replace('%s', `${Math.round(this.viewModel.settings.autoSaveDelayMs / 1000)}`))
           .fontSize(14)
           .margin({ right: 16 })
-        Slider({ value: this.viewModel.settings.autoSaveDelayMs / 1000, min: 1, max: 10, step: 1 })
+        Slider({
+          value: this.viewModel.settings.autoSaveDelayMs / 1000,
+          min: this.viewModel.settingsRanges.autoSaveDelayMs.min / 1000,
+          max: this.viewModel.settingsRanges.autoSaveDelayMs.max / 1000,
+          step: this.viewModel.settingsRanges.autoSaveDelayMs.step / 1000
+        })
           .width(120)
           .enabled(this.viewModel.settings.autoSaveEnabled)
           .onChange((value: number) => {
