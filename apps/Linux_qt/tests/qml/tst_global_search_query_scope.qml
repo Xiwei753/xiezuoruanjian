@@ -207,6 +207,10 @@ Item {
             fixture.width = 320
             overlay.open({})
             tryCompare(findField(overlay), "activeFocus", true)
+            // Focus can settle before the next layout pass updates the wrapping.
+            const first = findChild(overlay, "searchScope-all")
+            const last = findChild(overlay, "searchScope-chapterBody")
+            tryVerify(() => first.parent.width <= overlay.width && last.y > first.y)
             for (const key of ["all", "starmaps", "starmapNode", "titles", "setting", "chapterBody"]) {
                 const button = findChild(overlay, "searchScope-" + key)
                 const topLeft = button.mapToItem(overlay, 0, 0)
