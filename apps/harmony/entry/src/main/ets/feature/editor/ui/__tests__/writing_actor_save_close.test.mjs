@@ -220,3 +220,28 @@ test('failure to build a replay batch does not stop a valid body from reaching d
   diagnostics.splice(0)
   emitted.splice(0)
 })
+
+
+test('post-commit sync notification failure cannot block return or retain acknowledged proof', async () => {
+  const { actor, calls, proof, complete } = setup('原文', '正文已落盘')
+  proof.push({ eventId: 'recorded', seq: 1 })
+  const originalEmit = emitter.emit
+  emitter.emit = event => {
+    if (event.eventId === SYNC_DURABLE_COMMIT_EVENT_ID) throw new Error('fixture: emitter unavailable')
+    originalEmit(event)
+  }
+  try {
+    const task = actor.performGracefulClose()
+    await waitFor(() => calls.length === 1)
+    const committedVersion = version(1, 'durable')
+    complete('正文已落盘', committedVersion, 'returned-receipt')
+    assert.equal(await task, true)
+    assert.equal(actor.lastSavedVersion, committedVersion)
+    assert.equal(actor.hasUnsavedChanges, false)
+    assert.deepEqual(proof, [])
+    assert.deepEqual(calls.map(call => call.kind), ['save', 'close'])
+    assert.deepEqual(emitted.splice(0), [CHAPTER_SAVED_EVENT_ID])
+  } finally {
+    emitter.emit = originalEmit
+  }
+})

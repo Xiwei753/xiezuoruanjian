@@ -1020,19 +1020,6 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
         return false
       }
       this.applySaveReceipt(request, receipt)
-      // Issue #1065：只有真正产生 durable 提交的回执才算业务变更（同内容保存
-      // 的 no-op 回执 transaction_id 为空）。调度器按用户间隔把多次提交合并成
-      // 一次同步，这里不直接发起同步。
-      if (receipt.transactionId.length > 0) {
-        emitter.emit({ eventId: SYNC_DURABLE_COMMIT_EVENT_ID })
-        emitter.emit({ eventId: CHAPTER_SAVED_EVENT_ID }, { data: {
-          projectId: request.projectId,
-          volumeId: request.volumeId,
-          chapterId: request.chapterId,
-          wordCount: receipt.wordCount,
-          updatedAt: receipt.updatedAt
-        } })
-      }
       // 正文已 durable：只释放本次执行时实际提交的证明事实；不能按累计 revision
       // 清空，否则并发新编辑会丢失，也不能把前驱已确认的事件重复带走。
       if (skippedProofCode.length > 0) {
@@ -1054,6 +1041,25 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       }
       // 只有这次回执能推进直接后继的冻结 base；外部同步/切章/删除不会走到这里。
       this.advanceSuccessors(request, receipt.version)
+      // 只有真实提交才发通知；同步调度或目录刷新失败不能改变已经确认的保存结果。
+      if (receipt.transactionId.length > 0) {
+        try {
+          emitter.emit({ eventId: SYNC_DURABLE_COMMIT_EVENT_ID })
+        } catch (_) {
+          hilog.warn(0x0000, 'WritingWorkflowCoordinator', 'post-commit sync notification failed')
+        }
+        try {
+          emitter.emit({ eventId: CHAPTER_SAVED_EVENT_ID }, { data: {
+            projectId: request.projectId,
+            volumeId: request.volumeId,
+            chapterId: request.chapterId,
+            wordCount: receipt.wordCount,
+            updatedAt: receipt.updatedAt
+          } })
+        } catch (_) {
+          hilog.warn(0x0000, 'WritingWorkflowCoordinator', 'post-commit chapter notification failed')
+        }
+      }
       return true
     } catch (err) {
       this.recordSaveFailure('commit', 'SAVE_COMMIT_EXCEPTION')
