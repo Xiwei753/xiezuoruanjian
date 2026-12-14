@@ -72,7 +72,8 @@ fn test_flush_recent_edits() {
         "Should not create file if no cached edits"
     );
 
-    // Record edit (this populates cache and may write file depending on global debounce)
+    // Record an existing chapter, independently of the aggregate flush interval.
+    write_chapter_meta(&projects_root, "p1", "v1", "c1");
     record_recent_edit(app_data_root, &projects_root, "p1", "v1", "c1").unwrap();
 
     // Delete file to simulate unflushed cache, if the debounce happened to write it
@@ -533,8 +534,29 @@ fn test_invalidate_recent_edits_cache_reloads_device_partition() {
         .unwrap()
         .is_empty());
 
-    invalidate_recent_edits_cache();
+    invalidate_recent_edits_cache(app_data_root);
     let edits = get_recent_edits(app_data_root, &projects_root).unwrap();
     assert_eq!(edits.len(), 1);
     assert_eq!(edits[0].project_id, "p1");
+}
+
+#[test]
+fn invalidating_another_workspace_keeps_pending_recent_edits() {
+    let editing = tempdir().unwrap();
+    let syncing = tempdir().unwrap();
+    let projects_root = editing.path().join("projects");
+    write_chapter_meta(&projects_root, "p1", "v1", "c1");
+    record_recent_edit(editing.path(), &projects_root, "p1", "v1", "c1").unwrap();
+    let aggregate = editing.path().join("recent_edits.json");
+    if aggregate.exists() {
+        fs::remove_file(&aggregate).unwrap();
+    }
+
+    invalidate_recent_edits_cache(syncing.path());
+    flush_recent_edits(editing.path(), &projects_root).unwrap();
+
+    let edits: Vec<RecentEdit> =
+        serde_json::from_str(&fs::read_to_string(aggregate).unwrap()).unwrap();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].chapter_id, "c1");
 }
