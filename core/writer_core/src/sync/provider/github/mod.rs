@@ -3,7 +3,8 @@
 //! 本模块仅在 `github-api` feature 启用时编译。
 //!
 //! [`GitHubProvider`] 持有 [`GitHubRuntimeConfig`] + `SyncTransport`，
-//! 实现 [`SyncProvider`] 的 list/read/write/delete 四个原语。
+//! 实现 [`SyncProvider`] 的 list/read/write/delete 原语；作品发现使用按目录
+//! 读取的 `list_project_ids`，不拉取整个仓库的递归 tree。
 //! 所有 GitHub 特定逻辑（HTTP 状态映射、Contents API、Git tree API）封闭在此模块内，
 //! 通用 LWW engine 只依赖 [`crate::sync::provider::SyncProvider`] trait。
 //! 首次查询分支前使用 GitHub 的仓库 hash-algorithm 接口探测 SHA-1 / SHA-256。
@@ -13,14 +14,16 @@
 //! 运行时配置 [`GitHubRuntimeConfig`]（含 token + 推导的 api_base_url）由
 //! `GitHubRuntimeConfig::from_persisted` 在构造 Provider 时从持久化配置 + secrets 推导。
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use serde::{Deserialize, Serialize};
 use writer_platform_api::SyncTransport;
 
 use self::config::GitHubRuntimeConfig;
 use self::error::map_http_error;
+use crate::sync::full_sync::discovery::{is_project_content_path, is_remote_project_id};
 use crate::sync::hash::{git_blob_oid, GitObjectFormat};
 use crate::sync::provider::capabilities::SyncCapabilities;
 use crate::sync::provider::error::ProviderError;
@@ -53,6 +56,19 @@ struct FrozenTree {
     complete: bool,
 }
 
+const MANIFEST_ROOT_CACHE_FILE: &str = "roots.local.json";
+
+/// 当前远端提交下各目标清单根的 blob OID（`None` 表示该路径不存在）。
+///
+/// 这是本地可丢弃缓存：修改清单时才需要新的根内容，未变化的根按路径复用。
+/// 缓存携带 revision，远端提交推进后用 compare 的变更路径增量失效；拿不到
+/// 可靠变更集时清空，由读取时重新拉取。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct ManifestRootCache {
+    revision: String,
+    roots: BTreeMap<String, Option<String>>,
+}
+
 /// GitHub Provider — 基于 GitHub REST API 的同步后端。
 ///
 /// 由 `GitHubRuntimeConfig` + `SyncTransport` 构造，实现 `SyncProvider` trait。
@@ -71,6 +87,10 @@ pub struct GitHubProvider {
     /// Complete recursive tree of the immutable revision pinned for this round.
     frozen_tree: Mutex<Option<Arc<FrozenTree>>>,
     manifest_cache: Option<PathBuf>,
+    /// 清单根路径 → OID 的本地缓存，独立于整仓递归树。
+    manifest_roots: Mutex<Option<ManifestRootCache>>,
+    /// 清单内容 sha256 → GitHub blob OID；按内容寻址路径直接命中本地缓存。
+    manifest_contents: Mutex<Option<HashMap<String, String>>>,
 }
 
 impl GitHubProvider {
@@ -92,11 +112,12 @@ impl GitHubProvider {
             object_format: Mutex::new(None),
             frozen_tree: Mutex::new(None),
             manifest_cache: None,
+            manifest_roots: Mutex::new(None),
+            manifest_contents: Mutex::new(None),
         }
     }
 
-    /// Cache only immutable manifest blobs. The authenticated tree at the
-    /// current pinned revision always supplies the expected object ID.
+    /// 缓存不可变清单 blob、内容 sha256 到 blob OID 的索引以及按路径记录的清单根缓存。
     pub(crate) fn with_manifest_cache(mut self, app_data_root: &Path) -> Self {
         use sha2::{Digest, Sha256};
         let scope = format!("{}\n{}", self.config.api_base_url, self.config.branch);
@@ -107,6 +128,253 @@ impl GitHubProvider {
                 .join(key),
         );
         self
+    }
+
+    fn manifest_content_sha(&self, path: &str) -> Option<String> {
+        let (_, relative) = path.split_once("/app-meta/sync/manifest/")?;
+        let suffix = relative.strip_suffix(".json")?;
+        if let Some(sha) = suffix.strip_prefix("objects/") {
+            return valid_manifest_sha(sha).then(|| sha.to_string());
+        }
+        let (_, sha) = suffix.strip_prefix("index/")?.rsplit_once('/')?;
+        valid_manifest_sha(sha).then(|| sha.to_string())
+    }
+
+    fn scan_manifest_contents(&self) -> Option<HashMap<String, String>> {
+        let dir = self.manifest_cache.as_ref()?;
+        let entries = std::fs::read_dir(dir).ok()?;
+        let mut by_sha = HashMap::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(oid) = name.to_str() else {
+                continue;
+            };
+            if !valid_oid_filename(oid) {
+                continue;
+            }
+            let Ok(content) = std::fs::read(entry.path()) else {
+                continue;
+            };
+            by_sha.insert(sha256_hex(&content), oid.to_string());
+        }
+        Some(by_sha)
+    }
+
+    fn cached_manifest_blob(&self, path: &str, oid: &str) -> Option<RemoteObject> {
+        if !valid_oid_filename(oid) {
+            return None;
+        }
+        let content = std::fs::read(self.manifest_cache.as_ref()?.join(oid)).ok()?;
+        if let Some(format) = self.git_object_format() {
+            let actual = git_blob_oid(&content, format).ok()?;
+            if !actual.eq_ignore_ascii_case(oid) {
+                return None;
+            }
+        }
+        Some(RemoteObject {
+            path: path.to_string(),
+            content,
+            version: RemoteVersion(oid.to_string()),
+        })
+    }
+
+    fn cached_manifest_content(&self, path: &str) -> Option<RemoteObject> {
+        let expected = self.manifest_content_sha(path)?;
+        self.manifest_cache.as_ref()?;
+        {
+            let mut contents = self
+                .manifest_contents
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if contents.is_none() {
+                *contents = self.scan_manifest_contents();
+            }
+        }
+        let oid = {
+            let contents = self
+                .manifest_contents
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            contents.as_ref()?.get(&expected)?.clone()
+        };
+        let object = self.cached_manifest_blob(path, &oid)?;
+        (sha256_hex(&object.content) == expected).then_some(object)
+    }
+
+    fn root_cache_for_revision(&self) -> Option<ManifestRootCache> {
+        let dir = self.manifest_cache.as_ref()?;
+        let revision = self
+            .frozen_revision
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        let mut roots = self
+            .manifest_roots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if roots.is_none() {
+            *roots = std::fs::read(dir.join(MANIFEST_ROOT_CACHE_FILE))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        }
+        let cache = roots.get_or_insert_with(|| ManifestRootCache {
+            revision: revision.clone(),
+            roots: BTreeMap::new(),
+        });
+        if cache.revision != revision {
+            let changed = client::compare_changed_paths(
+                self.transport(),
+                &self.config.api_base_url,
+                &self.config.token,
+                &cache.revision,
+                &revision,
+            );
+            match changed {
+                Ok(Some(paths)) => {
+                    for path in paths {
+                        cache.roots.remove(&path);
+                    }
+                }
+                _ => cache.roots.clear(),
+            }
+            cache.revision = revision;
+            let _ = store_manifest_root_cache(dir, cache);
+        }
+        Some(cache.clone())
+    }
+
+    fn update_root_cache(&self, path: &str, version: Option<String>) {
+        let Some(dir) = self.manifest_cache.as_ref() else {
+            return;
+        };
+        let Some(mut cache) = self.root_cache_for_revision() else {
+            return;
+        };
+        let version = version.filter(|version| valid_oid_filename(version));
+        if cache
+            .roots
+            .get(path)
+            .is_some_and(|cached| cached == &version)
+        {
+            return;
+        }
+        cache.roots.insert(path.to_string(), version);
+        let _ = store_manifest_root_cache(dir, &cache);
+        let mut roots = self
+            .manifest_roots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *roots = Some(cache);
+    }
+
+    fn cache_manifest_blob(&self, path: &str, content: &[u8], version: Option<&str>) {
+        let Some(dir) = self.manifest_cache.as_ref() else {
+            return;
+        };
+        if !is_manifest_blob(path) {
+            return;
+        }
+        let Some(version) = version.filter(|version| valid_oid_filename(version)) else {
+            return;
+        };
+        let _ = crate::storage::transaction::atomic_write_bytes(
+            &dir.join(version),
+            content,
+        );
+        let sha = sha256_hex(content);
+        {
+            let mut contents = self
+                .manifest_contents
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(contents) = contents.as_mut() {
+                contents.insert(sha, version.to_string());
+            }
+        }
+        if is_manifest_root_path(path) {
+            self.update_root_cache(path, Some(version.to_string()));
+        }
+    }
+
+    fn list_project_ids_from_trees(&self) -> Result<Vec<String>, ProviderError> {
+        let transport = self.transport();
+        let api_base = &self.config.api_base_url;
+        let token = &self.config.token;
+        let reference = self.effective_ref();
+
+        let root_response = client::get_tree(transport, api_base, token, &reference, false)?;
+        let root_status = root_response.status;
+        let root_body = String::from_utf8(root_response.body).unwrap_or_default();
+        if root_status == 404 {
+            diagnose_tree_404(transport, api_base, token, &reference, "projects")?;
+            return Ok(Vec::new());
+        }
+        if !is_success_status(root_status) {
+            return Err(map_http_error("get repository tree", root_status, root_body));
+        }
+        let (root_entries, root_truncated) =
+            client::parse_tree_response(&root_body, "repository tree")?;
+        if root_truncated {
+            return Err(ProviderError::Other {
+                reason: "GitHub returned a truncated tree while listing projects".to_string(),
+            });
+        }
+        let Some(projects_tree) = root_entries
+            .into_iter()
+            .find(|entry| entry.path == "projects" && entry.entry_type == "tree")
+        else {
+            return Ok(Vec::new());
+        };
+
+        let projects_response =
+            client::get_tree(transport, api_base, token, &projects_tree.sha, false)?;
+        let projects_status = projects_response.status;
+        let projects_body = String::from_utf8(projects_response.body).unwrap_or_default();
+        if !is_success_status(projects_status) {
+            return Err(map_http_error(
+                "get projects tree",
+                projects_status,
+                projects_body,
+            ));
+        }
+        let (project_entries, projects_truncated) =
+            client::parse_tree_response(&projects_body, "projects tree")?;
+        if projects_truncated {
+            return Err(ProviderError::Other {
+                reason: "GitHub returned a truncated projects tree".to_string(),
+            });
+        }
+
+        let mut project_ids = BTreeSet::new();
+        for project in project_entries {
+            if project.entry_type != "tree" || !is_remote_project_id(&project.path) {
+                continue;
+            }
+            let tree_response =
+                client::get_tree(transport, api_base, token, &project.sha, true)?;
+            let tree_status = tree_response.status;
+            let tree_body = String::from_utf8(tree_response.body).unwrap_or_default();
+            if !is_success_status(tree_status) {
+                return Err(map_http_error(
+                    "get project tree",
+                    tree_status,
+                    tree_body,
+                ));
+            }
+            let (entries, truncated) =
+                client::parse_tree_response(&tree_body, "project tree")?;
+            if truncated {
+                return Err(ProviderError::Other {
+                    reason: "GitHub returned a truncated recursive tree".to_string(),
+                });
+            }
+            if entries.iter().any(|entry| {
+                entry.entry_type == "blob" && is_project_content_path(&entry.path)
+            }) {
+                project_ids.insert(project.path);
+            }
+        }
+        Ok(project_ids.into_iter().collect())
     }
 
     fn cached_manifest_version(&self, path: &str) -> Option<Option<RemoteVersion>> {
@@ -144,6 +412,9 @@ impl GitHubProvider {
             {
                 let _ = std::fs::remove_file(entry.path());
             }
+        }
+        if let Ok(mut contents) = self.manifest_contents.lock() {
+            *contents = None;
         }
     }
 
@@ -198,6 +469,26 @@ fn is_manifest_blob(path: &str) -> bool {
 
 fn valid_oid_filename(oid: &str) -> bool {
     matches!(oid.len(), 40 | 64) && oid.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn valid_manifest_sha(sha: &str) -> bool {
+    sha.len() == 64 && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn is_manifest_root_path(path: &str) -> bool {
+    path == "app-meta/sync/manifest/root.json"
+        || path.ends_with("/app-meta/sync/manifest/root.json")
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn store_manifest_root_cache(dir: &Path, cache: &ManifestRootCache) -> crate::Result<()> {
+    std::fs::create_dir_all(dir).map_err(crate::Error::Io)?;
+    let bytes = serde_json::to_vec(cache).map_err(crate::Error::Json)?;
+    crate::storage::transaction::atomic_write_bytes(&dir.join(MANIFEST_ROOT_CACHE_FILE), &bytes)
 }
 
 fn tree_entries_under(entries: &[RemoteEntry], prefix: &str) -> Vec<RemoteEntry> {
@@ -300,6 +591,10 @@ impl SyncProvider for GitHubProvider {
             base,
             &head,
         )
+    }
+
+    fn list_project_ids(&self) -> Result<Vec<String>, ProviderError> {
+        self.list_project_ids_from_trees()
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<RemoteEntry>, ProviderError> {
@@ -443,6 +738,23 @@ impl SyncProvider for GitHubProvider {
                 }
             }
         }
+        if version.is_none() {
+            if is_manifest_root_path(path) {
+                if let Some(roots) = self.root_cache_for_revision() {
+                    match roots.roots.get(path) {
+                        Some(None) => return Ok(None),
+                        Some(Some(oid)) => {
+                            if let Some(object) = self.cached_manifest_blob(path, oid) {
+                                return Ok(Some(object));
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            } else if let Some(object) = self.cached_manifest_content(path) {
+                return Ok(Some(object));
+            }
+        }
 
         let transport = self.transport();
         // 读取固定本轮快照：与 list / compare 使用同一个提交。
@@ -458,6 +770,17 @@ impl SyncProvider for GitHubProvider {
             if matches_oid(content, *format, oid) {
                 // This cache is disposable. A local I/O failure must not fail sync.
                 let _ = crate::storage::transaction::atomic_write_bytes(file, content);
+            }
+        }
+        if version.is_none() && is_manifest_blob(path) {
+            match result.as_ref() {
+                Some((content, sha)) => {
+                    self.cache_manifest_blob(path, content, sha.as_deref());
+                }
+                None if is_manifest_root_path(path) => {
+                    self.update_root_cache(path, None);
+                }
+                None => {}
             }
         }
         match result {

@@ -358,6 +358,22 @@ pub(crate) fn delete_content_once(
     Ok((resp.status, body))
 }
 
+/// 查询远端 Git tree，`recursive` 仅在调用方确实需要整棵子树时开启。
+///
+/// 404 由调用方处理（区分空仓库/分支不存在）。按目录读取的项目发现和
+/// 前置校验应使用 `recursive = false` 或直接按路径点查，避免下载整仓树。
+pub(crate) fn get_tree(
+    transport: &dyn SyncTransport,
+    api_base: &str,
+    token: &str,
+    treeish: &str,
+    recursive: bool,
+) -> Result<HttpResponse, ProviderError> {
+    let recursive_suffix = if recursive { "?recursive=1" } else { "" };
+    let url = format!("{}/git/trees/{}{}", api_base, treeish, recursive_suffix);
+    execute_get(transport, &url, token)
+}
+
 /// 查询远端 Git tree（recursive），返回原始 HTTP 响应。
 ///
 /// 供 `GitHubProvider::list` 解析 tree 结构。404 由调用方处理（区分空仓库/分支不存在）。
@@ -367,8 +383,49 @@ pub(crate) fn get_tree_recursive(
     token: &str,
     branch: &str,
 ) -> Result<HttpResponse, ProviderError> {
-    let url = format!("{}/git/trees/{}?recursive=1", api_base, branch);
-    execute_get(transport, &url, token)
+    get_tree(transport, api_base, token, branch, true)
+}
+
+/// 解析 `/git/trees` 响应中的条目与截断标记。
+pub(crate) fn parse_tree_response(
+    body: &str,
+    context: &str,
+) -> Result<(Vec<TreeEntry>, bool), ProviderError> {
+    let json: serde_json::Value =
+        serde_json::from_str(body).map_err(|error| ProviderError::Other {
+            reason: format!("invalid tree JSON for {context}: {error}"),
+        })?;
+    let items = json["tree"]
+        .as_array()
+        .ok_or_else(|| ProviderError::Other {
+            reason: format!("tree response missing 'tree' array for {context}"),
+        })?;
+    let truncated = json["truncated"].as_bool() == Some(true);
+    let mut entries = Vec::with_capacity(items.len());
+    for item in items {
+        let (Some(path), Some(entry_type), Some(sha)) = (
+            item["path"].as_str(),
+            item["type"].as_str(),
+            item["sha"].as_str(),
+        ) else {
+            return Err(ProviderError::Other {
+                reason: format!("tree response contains an incomplete entry for {context}"),
+            });
+        };
+        entries.push(TreeEntry {
+            path: path.to_string(),
+            entry_type: entry_type.to_string(),
+            sha: sha.to_string(),
+        });
+    }
+    Ok((entries, truncated))
+}
+
+/// Git tree 响应中的单个条目。
+pub(crate) struct TreeEntry {
+    pub path: String,
+    pub entry_type: String,
+    pub sha: String,
 }
 
 /// 查询远端 ref 是否存在（用于 list 的 404 诊断：区分空仓库 vs 分支不存在）。

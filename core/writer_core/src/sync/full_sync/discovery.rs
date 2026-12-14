@@ -6,10 +6,38 @@
 
 use std::collections::BTreeSet;
 
+use crate::sync::provider::model::RemoteEntry;
 use crate::sync::provider::SyncProvider;
 
 /// 同步引擎自己的元数据目录；它描述对象，不代表作品还有内容。
 const SYNC_META_DIR: &str = "app-meta/";
+
+pub(crate) fn is_remote_project_id(project_id: &str) -> bool {
+    !project_id.is_empty() && !project_id.starts_with('.') && !project_id.starts_with('_')
+}
+
+/// 作品目录下相对路径是否代表作品内容，而不是同步索引或 generation 目录。
+pub(crate) fn is_project_content_path(relative: &str) -> bool {
+    !relative.is_empty()
+        && !relative.starts_with(SYNC_META_DIR)
+        && !relative.starts_with("__generations__/")
+        && !relative.contains("/__generations__/")
+}
+
+/// 从 `projects/` 下剥掉作品 id 的相对路径集合提取作品 id。
+pub(crate) fn project_ids_from_entries(entries: Vec<RemoteEntry>) -> Vec<String> {
+    let mut with_content = BTreeSet::new();
+    for entry in entries {
+        let path = entry.path.trim_start_matches('/');
+        let Some((project_id, relative)) = path.split_once('/') else {
+            continue;
+        };
+        if is_remote_project_id(project_id) && is_project_content_path(relative) {
+            with_content.insert(project_id.to_string());
+        }
+    }
+    with_content.into_iter().collect()
+}
 
 /// 列出远端还存在的作品 id。
 ///
@@ -18,24 +46,5 @@ const SYNC_META_DIR: &str = "app-meta/";
 pub(crate) fn discover_remote_project_ids(
     provider: &dyn SyncProvider,
 ) -> crate::error::Result<Vec<String>> {
-    let entries = provider.list("projects")?;
-    let mut with_content = BTreeSet::new();
-    for entry in entries {
-        let path = entry.path.trim_start_matches('/');
-        let Some((project_id, relative)) = path.split_once('/') else {
-            continue;
-        };
-        if project_id.is_empty()
-            || project_id.starts_with('.')
-            || project_id.starts_with('_')
-            || relative.is_empty()
-            || relative.starts_with(SYNC_META_DIR)
-            || relative.starts_with("__generations__/")
-            || relative.contains("/__generations__/")
-        {
-            continue;
-        }
-        with_content.insert(project_id.to_string());
-    }
-    Ok(with_content.into_iter().collect())
+    Ok(provider.list_project_ids()?)
 }

@@ -3,6 +3,8 @@
 //! 一次 `commit_batch` 的实现顺序固定为：
 //! 1. GET 当前 branch ref（`GET /git/ref/heads/<branch>`）→ 拿到 head commit SHA；
 //! 2. GET 当前 commit（`GET /git/commits/<sha>`）→ 拿到 tree SHA；
+//! 2a. 对 `CheckObject` / `DeleteIfMatch` 按路径点查 Contents API 的 SHA，
+//!     `CheckPrefix` 只读取该前缀对应子树；
 //! 3. 每个 Put 先 POST `/git/blobs`（`{"content":"<base64>","encoding":"base64"}`）
 //!    → 拿到文件内容的 blob SHA；
 //! 4. POST `/git/trees`，带 `base_tree`（第 2 步的 tree SHA）：
@@ -30,7 +32,8 @@ use std::collections::{BTreeMap, HashMap};
 use writer_platform_api::SyncTransport;
 
 use super::client::{
-    get_commit, get_ref, get_tree_recursive, patch_ref, post_blob, post_commit, post_trees,
+    get_commit, get_content_sha, get_ref, get_tree, parse_tree_response, patch_ref, post_blob,
+    post_commit, post_trees,
 };
 use super::error::map_http_error;
 use crate::sync::provider::error::ProviderError;
@@ -161,12 +164,17 @@ fn mutations_to_tree_entries(
     Ok(entries)
 }
 
-/// 在 commit_batch 所基于的同一远端 tree 上校验条件 mutation。
+/// 在 commit_batch 所基于的同一远端快照上校验条件 mutation。
+///
+/// 发布批次通常只有逐个对象的 `CheckObject`：按路径点查 Contents API 的 SHA，
+/// 不再为一次发布下载整个仓库的递归 tree。只有 `CheckPrefix` 需要目录集合，
+/// 才从固定提交的 base tree 沿前缀逐层定位后读取该子树。
 /// 后续 ref 使用 force=false 更新；若校验后远端推进，ref 更新会失败。
 fn validate_batch_preconditions(
     transport: &dyn SyncTransport,
     api_base: &str,
     token: &str,
+    head_sha: &str,
     base_tree_sha: &str,
     mutations: &[BatchMutation],
 ) -> Result<(), ProviderError> {
@@ -181,62 +189,24 @@ fn validate_batch_preconditions(
         return Ok(());
     }
 
-    let response = get_tree_recursive(transport, api_base, token, base_tree_sha)?;
-    let body = String::from_utf8(response.body).unwrap_or_default();
-    if !(200..300).contains(&response.status) {
-        return Err(map_http_error(
-            "git_database get tree for batch preconditions",
-            response.status,
-            body,
-        ));
-    }
-    let json: serde_json::Value =
-        serde_json::from_str(&body).map_err(|error| ProviderError::Other {
-            reason: format!("invalid tree JSON while validating batch preconditions: {error}"),
-        })?;
-    if json["truncated"].as_bool() == Some(true) {
-        let path = mutations
-            .iter()
-            .find(|mutation| {
-                matches!(
-                    mutation,
-                    BatchMutation::DeleteIfMatch { .. }
-                        | BatchMutation::CheckObject { .. }
-                        | BatchMutation::CheckPrefix { .. }
-                )
-            })
-            .map(|mutation| mutation.path().to_string())
-            .unwrap_or_else(|| "batch preconditions".to_string());
-        return Err(ProviderError::PreconditionFailed {
-            path,
-            reason: "recursive tree was truncated; cannot verify batch preconditions".to_string(),
-        });
-    }
-    let items = json["tree"]
-        .as_array()
-        .ok_or_else(|| ProviderError::Other {
-            reason: "tree response missing 'tree' array while validating batch preconditions"
-                .to_string(),
-        })?;
-    let mut versions = HashMap::with_capacity(items.len());
-    for item in items {
-        if item["type"].as_str() != Some("blob") {
-            continue;
-        }
-        if let (Some(path), Some(version)) = (item["path"].as_str(), item["sha"].as_str()) {
-            versions.insert(path.to_string(), version.to_string());
-        }
-    }
-
+    let mut checked_versions: HashMap<String, Option<String>> = HashMap::new();
     for mutation in mutations {
         match mutation {
             BatchMutation::DeleteIfMatch { path, version } => {
-                if versions.get(path).map(String::as_str) != Some(version.as_str()) {
+                let current = content_version_at(
+                    transport,
+                    api_base,
+                    token,
+                    head_sha,
+                    path,
+                    &mut checked_versions,
+                )?;
+                if current.as_deref() != Some(version.as_str()) {
                     return Err(ProviderError::PreconditionFailed {
                         path: path.clone(),
                         reason: format!(
                             "version mismatch: expected={version}, current={:?}",
-                            versions.get(path)
+                            current.as_deref()
                         ),
                     });
                 }
@@ -245,12 +215,22 @@ fn validate_batch_preconditions(
                 path,
                 expected_version,
             } => {
-                let current = versions.get(path).map(String::as_str);
-                if current != expected_version.as_ref().map(|version| version.as_str()) {
+                let current = content_version_at(
+                    transport,
+                    api_base,
+                    token,
+                    head_sha,
+                    path,
+                    &mut checked_versions,
+                )?;
+                if current.as_deref()
+                    != expected_version.as_ref().map(|version| version.as_str())
+                {
                     return Err(ProviderError::PreconditionFailed {
                         path: path.clone(),
                         reason: format!(
-                            "object version mismatch: expected={expected_version:?}, current={current:?}"
+                            "object version mismatch: expected={expected_version:?}, current={:?}",
+                            current.as_deref()
                         ),
                     });
                 }
@@ -259,14 +239,9 @@ fn validate_batch_preconditions(
                 prefix,
                 expected_entries,
             } => {
-                let prefix_with_slash = format!("{prefix}/");
-                let mut current_entries: Vec<(String, String)> = versions
-                    .iter()
-                    .filter_map(|(path, version)| {
-                        path.strip_prefix(&prefix_with_slash)
-                            .map(|relative_path| (relative_path.to_string(), version.clone()))
-                    })
-                    .collect();
+                let versions =
+                    prefix_blob_versions(transport, api_base, token, base_tree_sha, prefix)?;
+                let mut current_entries: Vec<(String, String)> = versions.into_iter().collect();
                 current_entries.sort_by(|a, b| a.0.cmp(&b.0));
                 let mut expected: Vec<(String, String)> = expected_entries
                     .iter()
@@ -284,6 +259,89 @@ fn validate_batch_preconditions(
         }
     }
     Ok(())
+}
+
+fn content_version_at(
+    transport: &dyn SyncTransport,
+    api_base: &str,
+    token: &str,
+    reference: &str,
+    path: &str,
+    cache: &mut HashMap<String, Option<String>>,
+) -> Result<Option<String>, ProviderError> {
+    if let Some(version) = cache.get(path) {
+        return Ok(version.clone());
+    }
+    let version = get_content_sha(transport, api_base, token, reference, path)?;
+    cache.insert(path.to_string(), version.clone());
+    Ok(version)
+}
+
+fn prefix_blob_versions(
+    transport: &dyn SyncTransport,
+    api_base: &str,
+    token: &str,
+    base_tree_sha: &str,
+    prefix: &str,
+) -> Result<HashMap<String, String>, ProviderError> {
+    let prefix = prefix.trim_matches('/');
+    let mut tree_sha = base_tree_sha.to_string();
+    if !prefix.is_empty() {
+        for segment in prefix.split('/') {
+            let response = get_tree(transport, api_base, token, &tree_sha, false)?;
+            if response.status == 404 {
+                return Ok(HashMap::new());
+            }
+            let body = String::from_utf8(response.body).unwrap_or_default();
+            if !(200..300).contains(&response.status) {
+                return Err(map_http_error(
+                    "git_database get tree for batch preconditions",
+                    response.status,
+                    body,
+                ));
+            }
+            let (entries, truncated) =
+                parse_tree_response(&body, "batch precondition prefix")?;
+            if truncated {
+                return Err(ProviderError::PreconditionFailed {
+                    path: prefix.to_string(),
+                    reason: "tree was truncated; cannot verify batch preconditions".to_string(),
+                });
+            }
+            let Some(next) = entries
+                .into_iter()
+                .find(|entry| entry.path == segment && entry.entry_type == "tree")
+            else {
+                return Ok(HashMap::new());
+            };
+            tree_sha = next.sha;
+        }
+    }
+
+    let response = get_tree(transport, api_base, token, &tree_sha, true)?;
+    if response.status == 404 {
+        return Ok(HashMap::new());
+    }
+    let body = String::from_utf8(response.body).unwrap_or_default();
+    if !(200..300).contains(&response.status) {
+        return Err(map_http_error(
+            "git_database get tree for batch preconditions",
+            response.status,
+            body,
+        ));
+    }
+    let (entries, truncated) = parse_tree_response(&body, "batch precondition subtree")?;
+    if truncated {
+        return Err(ProviderError::PreconditionFailed {
+            path: prefix.to_string(),
+            reason: "recursive tree was truncated; cannot verify batch preconditions".to_string(),
+        });
+    }
+    Ok(entries
+        .into_iter()
+        .filter(|entry| entry.entry_type == "blob")
+        .map(|entry| (entry.path, entry.sha))
+        .collect())
 }
 
 /// 执行 Git Database API 原子批量提交。
@@ -362,7 +420,14 @@ pub(crate) fn commit_batch_via_git_database_at(
     }
     let base_tree_sha = parse_commit_tree_sha(&commit_body)?;
 
-    validate_batch_preconditions(transport, api_base, token, &base_tree_sha, mutations)?;
+    validate_batch_preconditions(
+        transport,
+        api_base,
+        token,
+        &head_sha,
+        &base_tree_sha,
+        mutations,
+    )?;
 
     // 3. 每个 Put 先 POST /git/blobs 拿 blob SHA，再构造 tree entries。
     let tree_entries = mutations_to_tree_entries(transport, api_base, token, mutations)?;

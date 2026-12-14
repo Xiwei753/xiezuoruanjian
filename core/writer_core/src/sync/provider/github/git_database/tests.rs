@@ -460,10 +460,7 @@ fn empty_and_check_only_batches_never_write_to_github() {
     assert_eq!(empty.requests()[0].method, "GET");
 
     let mut responses: Vec<_> = success_responses().into_iter().take(2).collect();
-    responses.push(json_response(
-        200,
-        r#"{"tree":[{"path":"one","type":"blob","sha":"original"}]}"#,
-    ));
+    responses.push(json_response(200, r#"{"sha":"original"}"#));
     let checked = CannedTransport::new(responses);
     let result = commit_batch_via_git_database_at(
         &checked,

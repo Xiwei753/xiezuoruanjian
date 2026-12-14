@@ -272,6 +272,16 @@ pub trait SyncProvider: Send + Sync {
     /// 枚举远端以 `prefix + "/"` 开头的对象，剥掉前缀返回。
     fn list(&self, prefix: &str) -> Result<Vec<model::RemoteEntry>, error::ProviderError>;
 
+    /// 列出远端还有普通对象的作品 id（`projects/<id>/` 下存在非同步元数据对象）。
+    ///
+    /// 默认实现沿用 `list("projects")` 并过滤同步元数据与 generation 目录。
+    /// 能按目录读取远端元数据的 Provider 可覆盖此方法，避免为发现作品而拉取
+    /// 整个仓库的递归树。
+    fn list_project_ids(&self) -> Result<Vec<String>, error::ProviderError> {
+        let entries = self.list("projects")?;
+        Ok(crate::sync::full_sync::discovery::project_ids_from_entries(entries))
+    }
+
     /// 读取远端对象完整内容，不存在返回 `None`。
     fn read(&self, path: &str) -> Result<Option<model::RemoteObject>, error::ProviderError>;
 
