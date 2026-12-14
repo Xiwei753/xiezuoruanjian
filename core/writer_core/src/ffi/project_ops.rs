@@ -488,12 +488,12 @@ pub unsafe extern "C" fn writer_core_save_chapter_versioned_json(
                     allow_empty,
                     false,
                 )
-            }
-            .map_err(|error| format!("{}", error))?;
+            };
             Ok(receipt)
         }) {
-            Ok(receipt) => ok_json(&receipt),
-            Err(error) => err_json("CHAPTER_SAVE_FAILED", &error),
+            Ok(Ok(receipt)) => ok_json(&receipt),
+            Ok(Err(error)) => err_json(error.code(), &error.to_string()),
+            Err(error) => err_json("APP_STATE_ERROR", &error),
         };
     }
     let c_project = match std::ffi::CString::new(project_id) {

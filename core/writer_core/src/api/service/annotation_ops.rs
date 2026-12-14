@@ -3065,3 +3065,7 @@ fn normalize_name_variants(
     }
     Ok(normalized)
 }
+
+#[cfg(test)]
+#[path = "annotation_post_commit_tests.rs"]
+mod post_commit_tests;

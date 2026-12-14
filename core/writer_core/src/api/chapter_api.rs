@@ -713,7 +713,7 @@ impl WriterCoreApi {
                 proof_event_ids,
             )
             .map_err(WriterError::from)?;
-        self.finalize_chapter_content_save(
+        Ok(self.finalize_chapter_content_save(
             project_id,
             volume_id,
             chapter_id,
@@ -722,7 +722,7 @@ impl WriterCoreApi {
             pending_annotations,
             &change_set,
             receipt,
-        )
+        ))
     }
 
     /// 更新章节备注（note 字段，独立于正文）。
