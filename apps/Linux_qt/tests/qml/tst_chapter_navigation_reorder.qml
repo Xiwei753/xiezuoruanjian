@@ -196,7 +196,8 @@ Item {
             const expanded = navigation.volumeExpandedMap
             const height = fixture.height
             try {
-                fixture.height = 265
+                const dragHeight = 265
+                fixture.height = dragHeight
                 navigation.tree = [original[0], original[1]].concat(
                     Array.from({length: 23}, (_, i) => ({
                         id: "c" + i, type: "chapter", projectId: "work",
@@ -206,6 +207,8 @@ Item {
                 navigation.setVolumeExpanded("first", true)
                 const list = findVisualItem(navigation, "chapterDirectoryView")
                 verify(list)
+                // X11 may deliver the resized viewport a frame after the fixture.
+                tryVerify(() => list.height > 0 && list.height < dragHeight)
                 list.forceLayout()
                 list.positionViewAtEnd()
                 const indicator = findVisualItem(list, "chapterDropIndicator")
@@ -273,7 +276,8 @@ Item {
                 const before = state.list.contentY
                 const target = navigation.dropTargetId
                 mouseWheel(state.list, state.x, y, 0, 360, Qt.NoButton, Qt.NoModifier)
-                tryVerify(() => state.list.contentY < before && navigation.dropTargetId !== target)
+                tryVerify(() => state.list.contentY < before
+                          && navigation.dropTargetId !== "" && navigation.dropTargetId !== target)
                 verify(state.indicator.visible)
                 mouseMove(navigation, state.x, 4)
                 verify(!state.indicator.visible)
