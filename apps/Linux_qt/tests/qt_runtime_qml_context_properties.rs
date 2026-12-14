@@ -118,6 +118,7 @@ fn cxx_qt_backends_stay_qobjects_after_context_property_injection() {
                     "invalidate_starmap_preview",
                     "create_starmap_node",
                     "sync_starmap_scene",
+                    "record_interaction",
                 ],
             ),
             (
