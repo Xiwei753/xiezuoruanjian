@@ -21,17 +21,17 @@ fn read_src(rel: &str) -> String {
 // 问题1: cursor layer 坐标混用（doc/viewport 混用）
 // =========================================================================
 
-/// 问题1 守卫1: scene_graph.rs::update_cursor_node 已改为 document transform
+/// 问题1 守卫1: 独立 cursor layer 使用 document transform
 /// （cursorMatrix.translate(0, -scroll_y)），假设 cursor_y 是文档坐标。
 /// 这是上一轮已修复的部分，应保持。
 #[test]
 fn issue1_scene_graph_cursor_layer_uses_document_transform() {
-    let src = read_src("src/editor/scene_graph.rs");
+    let src = read_src("src/editor/scene_graph/cursor_layer.rs");
     let has_doc_transform =
         src.contains("cursorMatrix.translate(0, -static_cast<qreal>(scroll_y))");
     assert!(
         has_doc_transform,
-        "scene_graph.rs::update_cursor_node 应使用 document transform translate(0, -scroll_y)"
+        "光标层应通过 translate(0, -scroll_y) 把文档坐标映射到视口"
     );
 }
 

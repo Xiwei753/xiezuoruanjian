@@ -126,16 +126,17 @@ fn issue745_snapshot_and_pure_converters_are_split_out() {
     }
 
     let utils_src = read_src("src/sujian_editor_item/text_utils.rs");
-    for func in [
-        "pub fn normalize_plain_text",
-        "pub fn byte_to_char_index",
-        "pub fn clamp_to_char_boundary",
-    ] {
+    for func in ["pub fn normalize_plain_text", "pub fn byte_to_char_index"] {
         assert!(
             utils_src.contains(func),
             "纯转换函数 `{func}` 必须在 text_utils.rs"
         );
     }
+    assert!(
+        utils_src
+            .contains("pub use writer_core::editor::text_coordinates::clamp_to_char_boundary;"),
+        "UTF-8 边界钳位必须使用 Core 的同一实现"
+    );
     assert!(
         !utils_src.contains("EditorBuffer"),
         "text_utils.rs 只有纯转换，不绑定 Buffer 类型"
@@ -147,9 +148,10 @@ fn issue745_snapshot_and_pure_converters_are_split_out() {
             && mod_src.contains("pub(crate) mod text_utils;"),
         "mod.rs 必须导入 edit_snapshot / text_utils 子模块"
     );
+    let pipeline_src = read_src("src/sujian_editor_item/pipeline.rs");
     assert!(
-        mod_src.contains("use edit_snapshot::EditorSnapshot;"),
-        "mod.rs 的 EditorSnapshot 必须来自 edit_snapshot，而不是 Buffer 模块"
+        pipeline_src.contains("use super::edit_snapshot::EditorSnapshot;"),
+        "pipeline 的 EditorSnapshot 只用于从只读投影取快照，不能来自 Buffer"
     );
     assert!(
         !mod_src.contains("buffer:"),
@@ -263,10 +265,27 @@ fn issue745_consumers_read_committed_projection() {
         consumers.len()
     );
 
-    // old/new 动画快照只在编辑前后各取一次投影，不成长期状态。
+    // 打开/重载不是编辑事务：直接加载共享正文，先丢掉旧章的视觉状态，
+    // 再让显示版本与 Core mirror 对齐，不能为生成旧/新快照合成一次编辑。
     let props = read_src("src/sujian_editor_item/properties.rs");
-    assert!(
-        props.matches("self.pipeline.snapshot()").count() >= 2,
-        "set/reload plain_text 必须在编辑前后各取一次 pipeline.snapshot()"
-    );
+    for entry in ["fn set_plain_text_from_qml(", "fn reload_plain_text("] {
+        let body = method_body(&props, entry);
+        let reset = body
+            .find("self.reset_document_visual_state()")
+            .expect("切换前清理旧视觉状态");
+        let load = body
+            .find("self.pipeline.load_text(")
+            .expect("通过 pipeline 加载正文");
+        let align = body
+            .find(".set_text_revision(self.pipeline.mirror().revision())")
+            .expect("显示版本必须以 Core mirror 为准");
+        assert!(
+            reset < load && load < align,
+            "{entry} 必须先清状态，再加载和对齐版本"
+        );
+        assert!(
+            !body.contains("self.record_transaction("),
+            "{entry} 不是一次编辑"
+        );
+    }
 }
