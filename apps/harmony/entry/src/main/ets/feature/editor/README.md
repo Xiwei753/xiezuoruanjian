@@ -4,6 +4,8 @@
 
 自动同步的保存屏障（`WritingWorkflowCoordinator.beginSyncBarrier`）只用不打断输入的 `whenIdle` 屏障，不调用 `RichEditorController.stopEditing()`：`stopEditing` 会把正在输入的编辑器顶到 blur，输入法随之收起（实机日志 `StopEditing → onBlurInternal by 4 → IME shown, hide kb → clientSessionId: -1`），自动同步频率一高就表现为「有概率键盘弹不出来」。退出章节与清空正文仍走 `finishEditingAndWhenIdle`。
 
+紧凑 HDS 写作页里，顶栏不登记组件安全区（`HdsWritingDestinationApi23` 的 `enableComponentSafeArea: false`），正文帧贴到状态栏下方、顶栏之下，滚上来的正文才落进顶栏的模糊采样区；页首由 `SujianEditor.editorTopInsetVp()` 的顶部内边距（`HDS_WRITING_TOP_INSET_VP = 88vp`）把首行挡回顶栏下沿。88 而不是 56+8：装载时编辑器会把光标范围滚进视口，自己的顶部内边距会被吃掉约 84px，实机首行因此落在 y≈296（顶栏下沿 281）。`maskExtraHeight` 固定 0，模糊区就是顶栏本身，不再按滚动状态换蒙版——页首顶栏后面没有正文，自然不模糊，滚动后才有。
+
 1. 控件就绪后从会话加载正文。程序性 `setStyledString` 用于装载、换章和样式重建；编辑监听使用控制器的 `onContentChanged`。替换的 UTF-16 范围经 [TextOffsetMapper](input/TextOffsetMapper.ets) 对齐到 Core 的 UTF-8 字节范围。
 2. [NativeRichEditorBridge](input/NativeRichEditorBridge.ets) 配对 will/did 事件、维护待确认输入。IME preview 在控件本地结算。提交时 [EditorSessionCoordinator](session/EditorSessionCoordinator.ets) 串行调用 [会话 bridge](interop/NativeEditorSessionBridge.ets)，按会话与 revision 接收结果。切章后旧会话回调不能覆盖新页面。
 3. [WritingWorkflowCoordinator](session/WritingWorkflowCoordinator.ets) 区分普通保存与退出/同步。前者等待已提交操作完成，后者须完成原生编辑结算。镜像分歧可验证时重基；有歧义时保留原生草稿与冲突材料。版本化保存失败会阻止相应的离页操作。磁盘章节契约见 [Core 章节模块](../../../../../../../../core/writer_core/src/chapter/README.md)。

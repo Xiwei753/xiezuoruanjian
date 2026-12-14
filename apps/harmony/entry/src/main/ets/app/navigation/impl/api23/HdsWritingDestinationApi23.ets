@@ -37,7 +37,6 @@ export struct HdsWritingDestinationApi23 {
   // 标题 + 尾部胶囊，高度也不等于工作台工具条，两者并存就会出现两套返回、
   // 两套尾部动作和两条工具条带。Issue #920 D：这条工具条带由 ArkUI 自适应布局决定。
   @Param showTitleBar: boolean = true
-  @Param bodyScrolled: boolean = false
 
   // stackBuilder 是 CustomBuilder，组件调用必须写在 @Builder 里。
   // 直接在箭头函数体里写 HeaderTitleBarStack({...}) 会被当普通函数调用，运行时崩：
@@ -71,7 +70,10 @@ export struct HdsWritingDestinationApi23 {
     }
     .hideTitleBar(!this.showTitleBar)
     .titleBar({
-      enableComponentSafeArea: true,
+      // 顶栏不再登记为组件安全区：正文容器贴到状态栏下方、顶栏之下，滚上来的正文
+      // 才落进顶栏的模糊采样区。首行由编辑器自身的顶部内边距挡回顶栏下沿，见
+      // SujianEditor 的 editorTopInsetVp()。
+      enableComponentSafeArea: false,
       // 窗口开了 setWindowLayoutFullScreen 之后，标题栏必须显式继续避让顶部状态栏，
       // 否则「素笺」这类标题会被压到 18px 高（实测 [200,157][325,230] → [200,106][325,124]）。
       // 本文件只在 API >= 23 渲染（见各 Screen 的 useHdsNav 判定），该字段 API 20+ 恒可用。
@@ -106,9 +108,10 @@ export struct HdsWritingDestinationApi23 {
           scrollEffectType: ScrollEffectType.GRADIENT_BLUR
         },
         originalStyle: {
-          // maskExtraHeight 从标题栏下沿扩展；页首时不让它盖到第一行。
+          // 蒙版固定在标题栏高度内：首行在栏下沿之下，页首不被压到；滚动后正文
+          // 进入蒙版区，模糊自然出现，不再按滚动状态换蒙版。
           backgroundStyle: {
-            backgroundColor: Color.Transparent, blurRadius: 20, maskExtraHeight: this.bodyScrolled ? 32 : 0
+            backgroundColor: Color.Transparent, blurRadius: 20, maskExtraHeight: 0
           }
         },
         // ADAPTIVE 是官方《沉浸光感》示例里的值，标题栏的按压光要靠它。

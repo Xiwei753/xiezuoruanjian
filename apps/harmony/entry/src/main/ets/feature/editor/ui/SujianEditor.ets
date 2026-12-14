@@ -43,6 +43,13 @@ const EDITOR_TOP_PADDING_VP = 20
 const EDITOR_BOTTOM_PADDING_VP = 32
 const COMPACT_EDITOR_TOP_PADDING_VP = 8
 const COMPACT_EDITOR_BOTTOM_PADDING_VP = 12
+// HDS 写作页标题栏高度（vp）：实机 dump 175px @3.125 密度 = 56vp。
+// 顶栏不再登记组件安全区（见 HdsWritingDestinationApi23），正文容器贴到状态栏下方、
+// 顶栏之下，滚上来的正文才进顶栏的模糊采样区。顶部内边距要大于「标题栏 + 编辑器的
+// 区域滚动量」：条目装载时编辑器会把光标范围滚进视口，内边距有约 84px 会被吃掉，
+// 88vp 实测首行落在 y≈300（顶栏下沿 281，蒙版固定在栏内），页首不被蒙版压到。
+const HDS_WRITING_TITLE_BAR_HEIGHT_VP = 56
+const HDS_WRITING_TOP_INSET_VP = 88
 // 快照是内存态更新，150ms 合并一次即可；落盘仍由 Checkpoint/Worker 合并。
 const EDITOR_SNAPSHOT_DEBOUNCE_MS = 150
 // 中文标点排版使用系统正常断行 + 高质量换行策略，不能再用 BREAK_ALL 覆盖系统断行。
@@ -1391,12 +1398,23 @@ export struct SujianEditor {
     this.clearInk()
   }
 
+  // 正文首行让开的顶部距离（vp）：沉浸式写作用 HDS 标题栏 + 编辑器滚动量，
+  // 非沉浸式沿用普通页面的顶部留白。
+  private editorTopInsetVp(): number {
+    if (!this.immersiveTopEdge) {
+      return EDITOR_TOP_PADDING_VP
+    }
+    return HDS_WRITING_TOP_INSET_VP
+  }
+
   build() {
     Stack() {
       RichEditor({ controller: this.richEditorController })
         .width('100%')
         .height('100%')
-        .padding(0)
+        // 顶部内边距放在编辑器自己身上：帧要贴到顶栏下，正文才能滚进顶栏的
+        // 模糊采样区（放在外层 Stack 上会把帧压到标题栏下面，正文永远进不去）。
+        .padding({ top: this.editorTopInsetVp() })
         .attributeModifier(this.punctuationModifier)
         .barState(BarState.Off)
         .clip(this.immersiveTopEdge ? false : undefined)
@@ -1539,7 +1557,6 @@ export struct SujianEditor {
     .padding({
       left: EDITOR_HORIZONTAL_PADDING_VP,
       right: EDITOR_HORIZONTAL_PADDING_VP,
-      top: this.immersiveTopEdge ? COMPACT_EDITOR_TOP_PADDING_VP : EDITOR_TOP_PADDING_VP,
       bottom: this.immersiveTopEdge ? COMPACT_EDITOR_BOTTOM_PADDING_VP : EDITOR_BOTTOM_PADDING_VP
     })
   }

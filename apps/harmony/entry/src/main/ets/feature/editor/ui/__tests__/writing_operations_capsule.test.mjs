@@ -36,10 +36,10 @@ test('fallback and wide layouts group more with existing top-right actions', () 
 })
 
 test('the compact HDS title bar uses a native gradient without an opaque title bar fill and no unused scroller', () => {
-  assert.match(hds, /enableComponentSafeArea: true/)
+  assert.match(hds, /enableComponentSafeArea: false/)
   assert.match(hds, /avoidLayoutSafeArea: true/)
   assert.match(hds, /enableScrollEffect: false,\s*scrollEffectType: ScrollEffectType\.GRADIENT_BLUR/)
-  assert.match(hds, /backgroundStyle: \{\s*backgroundColor: Color\.Transparent, blurRadius: \d+, maskExtraHeight: this\.bodyScrolled \? 32 : 0\s*\}/)
+  assert.match(hds, /backgroundStyle: \{\s*backgroundColor: Color\.Transparent, blurRadius: \d+, maskExtraHeight: 0\s*\}/)
   assert.doesNotMatch(hds, /bindToScrollable/)
   assert.match(screen, /EditorPane\(\) \{[\s\S]*?\.clip\(false\)[\s\S]*?sys\.color\.background_secondary/)
 })
@@ -47,7 +47,9 @@ test('the compact HDS title bar uses a native gradient without an opaque title b
 test('only compact HDS writing uses a reduced top inset and unclipped editor edge', () => {
   assert.match(screen, /immersiveTopEdge: this\.useHdsNav && this\.layoutMode !== WideLayoutMode\.Wide/)
   assert.match(editor, /RichEditor\([\s\S]*?\.clip\(this\.immersiveTopEdge \? false : undefined\)/)
-  assert.match(editor, /top: this\.immersiveTopEdge \? COMPACT_EDITOR_TOP_PADDING_VP : EDITOR_TOP_PADDING_VP/)
+  // 顶部内边距挪到编辑器自己身上：帧贴到顶栏下，正文才能滚进模糊采样区。
+  assert.match(editor, /\.padding\(\{ top: this\.editorTopInsetVp\(\) \}\)/)
+  assert.match(editor, /return HDS_WRITING_TOP_INSET_VP/)
   assert.match(editor, /bottom: this\.immersiveTopEdge \? COMPACT_EDITOR_BOTTOM_PADDING_VP : EDITOR_BOTTOM_PADDING_VP/)
   assert.match(hds, /if \(this\.showTitleBar\) \{[\s\S]*?\.ignoreLayoutSafeArea\(\[LayoutSafeAreaType\.SYSTEM\], \[LayoutSafeAreaEdge\.TOP\]\)[\s\S]*?\.hitTestBehavior\(HitTestMode\.None\)/)
 })
@@ -61,9 +63,9 @@ test('compact writing uses only the native title background blur and does not dr
   assert.match(stack, /if \(this\.title === ''\) \{\s*Blank\(\)\.layoutWeight\(1\)/)
 })
 
-test('the native mask stays above first-line text until the chapter scrolls', () => {
-  assert.match(hds, /@Param bodyScrolled: boolean = false/)
-  assert.match(screen, /this\.bodyScrolled = viewport\.topVisibleByteOffset > 0/)
-  assert.match(screen, /this\.chapterId = state\.chapterId\s*this\.bodyScrolled = false/)
-  assert.match(screen, /bodyScrolled: this\.bodyScrolled/)
+test('the native mask stays inside the title bar and no longer follows scrolling', () => {
+  // 正文帧贴到顶栏下之后，页首顶栏后面本来就没有正文，不需要再按滚动状态换蒙版。
+  assert.match(hds, /maskExtraHeight: 0/)
+  assert.doesNotMatch(hds, /bodyScrolled/)
+  assert.doesNotMatch(screen, /bodyScrolled/)
 })
