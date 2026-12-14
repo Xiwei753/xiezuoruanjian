@@ -71,14 +71,7 @@ export struct HdsWritingDestinationApi23 {
     }
     .hideTitleBar(!this.showTitleBar)
     .titleBar({
-      // 顶栏不再作为组件安全区：启用时 HDS 会把正文容器压到标题栏下沿
-      // （实机 dump：NavDestinationContent 内首个 Stack 从 y=281 起），而顶栏的渐变模糊
-      // 只采样内容区，滚上来的正文只能"淡出"、进不了模糊层——于是顶栏的模糊只在键盘
-      // 触发重排、内容偶然铺到顶栏下时才出现。
-      // 置 false 后正文容器贴到页面顶（y=106），顶栏照旧盖在上面并持续采样正文，
-      // 键盘开不开都是同一层模糊；首行改由编辑器顶部内边距挡回顶栏下沿
-      // （见 SujianEditor 的 HDS_WRITING_TITLE_BAR_HEIGHT_VP）。
-      enableComponentSafeArea: false,
+      enableComponentSafeArea: true,
       // 窗口开了 setWindowLayoutFullScreen 之后，标题栏必须显式继续避让顶部状态栏，
       // 否则「素笺」这类标题会被压到 18px 高（实测 [200,157][325,230] → [200,106][325,124]）。
       // 本文件只在 API >= 23 渲染（见各 Screen 的 useHdsNav 判定），该字段 API 20+ 恒可用。

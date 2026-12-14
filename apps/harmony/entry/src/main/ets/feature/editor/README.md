@@ -2,10 +2,6 @@
 
 [WritingScreen](ui/WritingScreen.ets) 组装当前章节的工作流、写作组件和侧栏。[SujianEditor](ui/SujianEditor.ets) 用 `RichEditorStyledStringController` 驱动 ArkUI 原生 RichEditor，输入法、选区、换行、字形命中和滚动沿用系统实现。首行缩进用 [StyledParagraphIndent](input/StyledParagraphIndent.ets) 构造的 `ParagraphStyle.textIndent` 表示，纯文本与字节坐标保持一致。
 
-键盘避让由平台层显式指定：[KeyboardAvoidService](../../platform/window/KeyboardAvoidService.ets) 在写作页出现时切到 `KeyboardAvoidMode.RESIZE_WITH_CARET`（API 14 起），离开时还原。系统默认的 OFFSET/RESIZE 在键盘抬起后不再二次避让（见官方《TextInput·光标避让》），写作页的滚动体又是 RichEditor 自己，光标落在键盘后面时框架不会补滚，表现为「有时候正文不往上弹」。编辑器另在自身高度变小（键盘弹出或换高度）后，用 `RichEditorController.scrollToVisible`（API 26 起）把当前选区滚回视口，光标本来可见时不滚动；低版本保留原生位置，不做像素假回写。
-
-窄屏正文容器贴到页面顶，HDS 顶栏不再把自己登记为组件安全区（`enableComponentSafeArea: false`），滚上来的正文因此始终在顶栏的模糊采样区里，键盘开不开都是同一层高斯模糊；首行改由编辑器顶部内边距（`HDS_WRITING_TITLE_BAR_HEIGHT_VP`）挡回顶栏下沿。
-
 1. 控件就绪后从会话加载正文。程序性 `setStyledString` 用于装载、换章和样式重建；编辑监听使用控制器的 `onContentChanged`。替换的 UTF-16 范围经 [TextOffsetMapper](input/TextOffsetMapper.ets) 对齐到 Core 的 UTF-8 字节范围。
 2. [NativeRichEditorBridge](input/NativeRichEditorBridge.ets) 配对 will/did 事件、维护待确认输入。IME preview 在控件本地结算。提交时 [EditorSessionCoordinator](session/EditorSessionCoordinator.ets) 串行调用 [会话 bridge](interop/NativeEditorSessionBridge.ets)，按会话与 revision 接收结果。切章后旧会话回调不能覆盖新页面。
 3. [WritingWorkflowCoordinator](session/WritingWorkflowCoordinator.ets) 区分普通保存与退出/同步。前者等待已提交操作完成，后者须完成原生编辑结算。镜像分歧可验证时重基；有歧义时保留原生草稿与冲突材料。版本化保存失败会阻止相应的离页操作。磁盘章节契约见 [Core 章节模块](../../../../../../../../core/writer_core/src/chapter/README.md)。
