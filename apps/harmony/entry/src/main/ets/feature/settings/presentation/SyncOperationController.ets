@@ -98,6 +98,12 @@ export class SyncOperationController {
    */
   private pendingFollowUp: SyncFollowUpRequest | null = null
 
+  // 失败退避：Core 返回 recoverable_error/retry_backoff 表示"现在不该再试"，而保存屏障
+  // 每次都会产生 durable 提交，若不退避就会立刻再排一次同步，形成每秒十几次的同步风暴，
+  // 每次风暴都会走一遍同步保存屏障。退避窗口内的自动同步直接返回 deferred，不动编辑器。
+  private retryBackoffCount: number = 0
+  private retryNotBeforeMs: number = 0
+
   private constructor() {
     this.syncBridge = new NativeSyncBridge(new NativeCoreModule())
   }
@@ -107,6 +113,44 @@ export class SyncOperationController {
       SyncOperationController.instance = new SyncOperationController()
     }
     return SyncOperationController.instance
+  }
+
+  /** 自动同步失败退避剩余毫秒；0 表示不在退避窗口内。 */
+  retryDelayMs(): number {
+    const remaining: number = this.retryNotBeforeMs - Date.now()
+    return remaining > 0 ? remaining : 0
+  }
+
+  /** 记录本次终态：成功清零退避，可重试失败按指数退避（2s 起，封顶 60s）。 */
+  private noteSyncOutcome(outcome: SyncOutcome): void {
+    if (outcome.phase === 'success') {
+      this.retryBackoffCount = 0
+      this.retryNotBeforeMs = 0
+      return
+    }
+    const category: string = outcome.errorCategory ?? ''
+    const retryable: boolean = category === 'retry_backoff' ||
+      outcome.errorCode === 'RETRY_BACKOFF'
+    if (!retryable) {
+      return
+    }
+    this.retryBackoffCount = Math.min(this.retryBackoffCount + 1, 6)
+    const backoffMs: number = Math.min(2000 * Math.pow(2, this.retryBackoffCount - 1), 60000)
+    this.retryNotBeforeMs = Date.now() + backoffMs
+    hilog.warn(DOMAIN, TAG,
+      'auto sync backoff armed: attempt=%{public}s delayMs=%{public}s',
+      this.retryBackoffCount.toString(), Math.round(backoffMs).toString())
+  }
+
+  /** 退避窗口内自动同步的唯一终态：不进入保存屏障，也不改待上传事实。 */
+  private static deferredBackoffOutcome(): SyncOutcome {
+    return {
+      phase: 'failed',
+      message: '同步失败退避中，稍后自动重试',
+      errorCode: 'RETRY_BACKOFF',
+      failureStage: 'retry_backoff',
+      errorCategory: 'retry_backoff'
+    }
   }
 
   /** 是否正在同步 */
@@ -131,6 +175,13 @@ export class SyncOperationController {
    */
   performSync(source: SyncEntrySource = 'manual',
     trigger: SyncTriggerReason = 'manual'): Promise<SyncOutcome> {
+    // 自动同步在失败退避窗口内不再进入事务：每轮都要走保存屏障，风暴会持续打断写正文。
+    if (source !== 'manual' && this.currentOperation === null && this.retryDelayMs() > 0) {
+      hilog.info(DOMAIN, TAG,
+        'performSync: deferred by backoff: trigger=%{public}s delayMs=%{public}s',
+        trigger, Math.round(this.retryDelayMs()).toString())
+      return Promise.resolve(SyncOperationController.deferredBackoffOutcome())
+    }
     if (this.currentOperation !== null) {
       if (!needsSyncAfterCurrentRun(trigger)) {
         if (source === 'manual') {
@@ -187,6 +238,7 @@ export class SyncOperationController {
         if (resolveTrackedOperation !== null) {
           resolveTrackedOperation(outcome)
         }
+        this.noteSyncOutcome(outcome)
         this.startPendingFollowUp().catch((e: Error): void => {
           hilog.error(DOMAIN, TAG, 'follow-up sync start failed: errorType=%{public}s', e.name)
         })
@@ -242,6 +294,14 @@ export class SyncOperationController {
         'queued follow-up skipped: auto sync disabled in committed config trigger=%{public}s',
         pending.trigger)
       pending.resolve(SyncOperationController.followUpSkippedOutcome())
+      return
+    }
+    const backoffMs: number = this.retryDelayMs()
+    if (backoffMs > 0) {
+      hilog.info(DOMAIN, TAG,
+        'queued follow-up sync deferred by backoff: trigger=%{public}s delayMs=%{public}s',
+        pending.trigger, Math.round(backoffMs).toString())
+      pending.resolve(SyncOperationController.deferredBackoffOutcome())
       return
     }
     hilog.info(DOMAIN, TAG, 'starting queued follow-up sync trigger=%{public}s', pending.trigger)

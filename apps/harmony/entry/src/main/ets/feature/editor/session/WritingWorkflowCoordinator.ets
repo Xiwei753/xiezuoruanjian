@@ -1206,8 +1206,12 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     this.syncBarrierHeld = true
     try {
       // 同一会话边界：先提交 IME composition，再等输入队列空闲，再取稳定 snapshot。
+      // 这里用不打断输入的 whenIdle 屏障：finishEditingAndWhenIdle 会调用
+      // RichEditorController.stopEditing()，把正在输入的编辑器顶到 blur，输入法随之
+      // 收起（实机日志 AceRichText: StopEditing → onBlurInternal by 4 → IME shown, hide kb
+      // → clientSessionId: -1）。自动同步每秒可能触发多次，绝不能靠它来结算输入。
       const finishResult = await this.finishActiveComposition()
-      const finishFailure = await this.awaitBridgeFinishEditing()
+      const finishFailure = await this.awaitBridgeIdle()
       if (finishFailure !== null) {
         this.recordSaveFailure('sync_input', finishFailure.errorCode)
         // 原生正文与 Core 未对齐/IME 未真实结算：不放行同步，也不从 Core 覆盖原生正文。

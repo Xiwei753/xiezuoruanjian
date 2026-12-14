@@ -437,7 +437,10 @@ export class HarmonyAutoSyncScheduler {
     const elapsedMs: number = lastSuccessMs === null
       ? intervalMs
       : Math.max(0, Date.now() - lastSuccessMs)
-    const delayMs: number = Math.max(0, intervalMs - elapsedMs)
+    // Core 判定 retry_backoff 时不能按间隔立刻再试（每次都会走一遍保存屏障），
+    // 以退避剩余时间为准；两者取较大值。
+    const backoffMs: number = SyncOperationController.getInstance().retryDelayMs()
+    const delayMs: number = Math.max(0, intervalMs - elapsedMs, backoffMs)
     if (delayMs === 0) {
       this.fireUploadWake()
       return
