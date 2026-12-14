@@ -173,12 +173,30 @@ Item {
             compare(changedSpy.count, 1)
         }
 
+        function test_units_round_trip_in_editable_settings() {
+            const locale = Qt.locale("zh_CN")
+            for (const [label, value] of [
+                ["字体大小", 17],
+                ["打字动画持续时间", 105],
+                ["平滑光标持续时间", 85],
+                ["自动保存延迟", 3]
+            ]) {
+                const field = findSetting(settings, label)
+                verify(field !== null, label)
+                compare(field.valueFromText(field.textFromValue(value, locale), locale), value, label)
+                compare(field.valueFromText(String(value), locale), value, label)
+            }
+        }
+
         function test_workspace_switch_waits_for_pending_settings() {
             switchSpy.clear()
             settingsDialog.open()
             tryVerify(() => settingsDialog.opened)
             const font = findSetting(settingsDialog.contentItem, "字体大小")
             verify(font !== null)
+            compare(backend.setting_font_size, 16.4)
+            compare(font.value, 16)
+            compare(backend.pendingCount, 0)
             font.clicked()
             keyClick(Qt.Key_Up)
             compare(backend.setting_font_size, 17)
