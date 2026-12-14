@@ -1415,7 +1415,9 @@ export struct SujianEditor {
         .height('100%')
         // 顶部内边距放在编辑器自己身上：帧要贴到顶栏下，正文才能滚进顶栏的
         // 模糊采样区（放在外层 Stack 上会把帧压到标题栏下面，正文永远进不去）。
-        .padding({ top: this.editorTopInsetVp() })
+        // 只让开顶部；左右下必须显式归零，否则会落到 RichEditor 自带的内边距上，
+        // 正文两侧各缩进约 24vp（实机正文宽度 993px → 868px）。
+        .padding({ left: 0, right: 0, bottom: 0, top: this.editorTopInsetVp() })
         .attributeModifier(this.punctuationModifier)
         .barState(BarState.Off)
         .clip(this.immersiveTopEdge ? false : undefined)

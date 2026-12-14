@@ -48,7 +48,7 @@ test('only compact HDS writing uses a reduced top inset and unclipped editor edg
   assert.match(screen, /immersiveTopEdge: this\.useHdsNav && this\.layoutMode !== WideLayoutMode\.Wide/)
   assert.match(editor, /RichEditor\([\s\S]*?\.clip\(this\.immersiveTopEdge \? false : undefined\)/)
   // 顶部内边距挪到编辑器自己身上：帧贴到顶栏下，正文才能滚进模糊采样区。
-  assert.match(editor, /\.padding\(\{ top: this\.editorTopInsetVp\(\) \}\)/)
+  assert.match(editor, /\.padding\(\{ left: 0, right: 0, bottom: 0, top: this\.editorTopInsetVp\(\) \}\)/)
   assert.match(editor, /return HDS_WRITING_TOP_INSET_VP/)
   assert.match(editor, /bottom: this\.immersiveTopEdge \? COMPACT_EDITOR_BOTTOM_PADDING_VP : EDITOR_BOTTOM_PADDING_VP/)
   assert.match(hds, /if \(this\.showTitleBar\) \{[\s\S]*?\.ignoreLayoutSafeArea\(\[LayoutSafeAreaType\.SYSTEM\], \[LayoutSafeAreaEdge\.TOP\]\)[\s\S]*?\.hitTestBehavior\(HitTestMode\.None\)/)
