@@ -71,12 +71,22 @@ fn strip_line_comments(source: &str) -> String {
 // 1. 后端 record_interaction
 // ─────────────────────────────────────────────────────────────────────────
 
+fn interaction_rust_impl(src: &str) -> &str {
+    let start = src
+        .find("impl StarMapBackendRust {")
+        .expect("CXX-Qt 的 Rust 后端");
+    let body = &src[start..];
+    &body[..body
+        .find("impl qobject::StarMapBackend {")
+        .expect("QObject 转发实现")]
+}
+
 #[test]
 fn backend_exposes_record_interaction_as_qml_method() {
     let src = read_src(BACKEND);
     assert!(
-        src.contains("record_interaction: qt_method!("),
-        "StarMapBackend 必须把 record_interaction 暴露成 QML 可调用的 qt_method"
+        src.contains("#[qinvokable]\n        fn record_interaction("),
+        "CXX-Qt 必须把 record_interaction 声明为 QML invokable"
     );
     let window = function_window(&src, "fn record_interaction(", 2600);
     assert!(
@@ -93,7 +103,7 @@ fn backend_exposes_record_interaction_as_qml_method() {
 #[test]
 fn backend_record_interaction_goes_to_writer_diagnostics() {
     let src = read_src(BACKEND);
-    let window = function_window(&src, "fn record_interaction(", 2600);
+    let window = function_window(interaction_rust_impl(&src), "fn record_interaction(", 2300);
     assert!(
         window.contains("writer_diagnostics::record_event"),
         "record_interaction 必须直接走 writer_diagnostics::record_event，实际窗口:\n{window}"
@@ -119,7 +129,7 @@ fn backend_record_interaction_goes_to_writer_diagnostics() {
 #[test]
 fn backend_fields_json_parse_failure_only_marks_flag() {
     let src = read_src(BACKEND);
-    let window = function_window(&src, "fn record_interaction(", 2600);
+    let window = function_window(interaction_rust_impl(&src), "fn record_interaction(", 2300);
     assert!(
         window.contains("\"fields_parse_error\"") && window.contains("true.into()"),
         "fields_json 解析失败必须记录 fields_parse_error=true，实际窗口:\n{window}"

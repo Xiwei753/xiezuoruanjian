@@ -41,6 +41,15 @@ const CANVAS: &str = "qml/StarMapCanvas.qml";
 const ACTIVE_SCENE: &str = "qml/StarMapActiveScene.qml";
 const CONTENT: &str = "qml/StarMapSceneContent.qml";
 
+fn hit_target_at_world_body(src: &str) -> &str {
+    let start = src
+        .find("    function hitTargetAtWorld(")
+        .expect("活动画布命中入口");
+    let window = &src[start..];
+    let end = window.find("\n    }").expect("命中入口函数结束");
+    &window[..end]
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // 1. 子星图内部点击不再冒充 empty
 // ─────────────────────────────────────────────────────────────────────────
@@ -69,7 +78,7 @@ fn active_scene_hit_uses_find_embed_content_at() {
     // hitTargetAtWorld 里，圆内 content 区也要按 embed 入口命中（返回
     // instanceId），不落成 empty。
     let src = read_src(ACTIVE_SCENE);
-    let window = function_window(&src, "function hitTargetAtWorld(", 2200);
+    let window = hit_target_at_world_body(&src);
     assert!(
         window.contains("findEmbedChromeAt(wx, wy)")
             && window.contains("findEmbedContentAt(wx, wy)"),
@@ -96,7 +105,7 @@ fn canvas_pointer_press_distinguishes_hit_kinds() {
     );
 
     let scene = read_src(ACTIVE_SCENE);
-    let hit_window = function_window(&scene, "function hitTargetAtWorld(", 2200);
+    let hit_window = hit_target_at_world_body(&scene);
     for kind in ["\"node\"", "\"embed\"", "\"edge\"", "\"empty\""] {
         assert!(
             hit_window.contains(&format!("kind: {kind}")),
