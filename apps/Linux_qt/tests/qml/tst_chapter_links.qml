@@ -75,6 +75,18 @@ Item {
         name: "ChapterLinks"
         when: windowShown
 
+        function clickCandidate(picker, view, objectId) {
+            // Scroll the actual result into view before interacting with its delegate.
+            const index = picker.results.findIndex(row =>
+                picker.targetForResult(row)?.objectRef.objectId === objectId)
+            verify(index >= 0, objectId)
+            view.forceLayout()
+            view.positionViewAtIndex(index, ListView.Center)
+            tryVerify(() => view.itemAtIndex(index)?.objectName ===
+                      "annotationLinkCandidate-" + objectId)
+            mouseClick(view.itemAtIndex(index))
+        }
+
         function test_cancel_closes_link_dialog_directly() {
             dialog.openForChapter("work", "cancel-test", "Cancel")
             tryCompare(dialog, "visible", true)
@@ -95,16 +107,17 @@ Item {
             tryCompare(picker, "loading", false)
             compare(picker.results.length, 3)
             const add = findChild(dialog.contentItem, "confirmAnnotationLinks")
-            const map = findChild(picker, "annotationLinkCandidate-test-map")
-            const node = findChild(picker, "annotationLinkCandidate-test-node")
-            mouseClick(map)
-            mouseClick(node)
+            const firstName = "annotationLinkCandidate-test-map"
+            tryVerify(() => !!findChild(picker, firstName))
+            const resultsView = findChild(picker, firstName).ListView.view
+            clickCandidate(picker, resultsView, "test-map")
+            clickCandidate(picker, resultsView, "test-node")
             mouseClick(findChild(picker, "moreAnnotationLinkResults"))
             tryCompare(searchBackend, "cursorUsed", "second-page")
             tryCompare(picker, "loading", false)
             compare(picker.results.length, 6)
             compare(picker.selectedTargets.length, 2)
-            mouseClick(findChild(picker, "annotationLinkCandidate-other-chapter"))
+            clickCandidate(picker, resultsView, "other-chapter")
             tryCompare(add, "enabled", true)
             mouseClick(add)
             tryCompare(dialog, "picking", false)
