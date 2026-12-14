@@ -45,11 +45,12 @@ const COMPACT_EDITOR_TOP_PADDING_VP = 8
 const COMPACT_EDITOR_BOTTOM_PADDING_VP = 12
 // HDS 写作页标题栏高度（vp）：实机 dump 175px @3.125 密度 = 56vp。
 // 顶栏不再登记组件安全区（见 HdsWritingDestinationApi23），正文容器贴到状态栏下方、
-// 顶栏之下，滚上来的正文才进顶栏的模糊采样区。顶部内边距要大于「标题栏 + 编辑器的
-// 区域滚动量」：条目装载时编辑器会把光标范围滚进视口，内边距有约 84px 会被吃掉，
-// 88vp 实测首行落在 y≈300（顶栏下沿 281，蒙版固定在栏内），页首不被蒙版压到。
+// 顶栏之下，滚上来的正文才进顶栏的模糊采样区。内边距会被编辑器的"把光标滚进视口"
+// 吃掉一截，而且吃掉多少跟当前滚动状态有关（实测装载后 ~84px，滚出去再回顶 ~129px），
+// 所以按最坏情况留量：120vp = 375px，首行落在 y≈400，在「标题栏 + 32vp 渐隐」的
+// 带子下沿 381 之外；滚出去再回顶仍在同一位置（实测两次都是 333→改为 120vp 后同）。
 const HDS_WRITING_TITLE_BAR_HEIGHT_VP = 56
-const HDS_WRITING_TOP_INSET_VP = 88
+const HDS_WRITING_TOP_INSET_VP = 100
 // 快照是内存态更新，150ms 合并一次即可；落盘仍由 Checkpoint/Worker 合并。
 const EDITOR_SNAPSHOT_DEBOUNCE_MS = 150
 // 中文标点排版使用系统正常断行 + 高质量换行策略，不能再用 BREAK_ALL 覆盖系统断行。

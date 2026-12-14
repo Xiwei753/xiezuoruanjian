@@ -108,8 +108,9 @@ export struct HdsWritingDestinationApi23 {
           scrollEffectType: ScrollEffectType.GRADIENT_BLUR
         },
         originalStyle: {
-          // 蒙版固定在标题栏高度内：首行在栏下沿之下，页首不被压到；滚动后正文
-          // 进入蒙版区，模糊自然出现，不再按滚动状态换蒙版。
+          // 蒙版固定为「标题栏 + 32vp 渐隐」（HDS 默认值，向下羽化），不再按滚动
+          // 状态切换；正文滚进这条带子就自然模糊。首行让到带子下沿之外，由编辑器
+          // 顶部内边距负责（见 SujianEditor 的 HDS_WRITING_TOP_INSET_VP）。
           backgroundStyle: {
             backgroundColor: Color.Transparent, blurRadius: 20, maskExtraHeight: 0
           }
