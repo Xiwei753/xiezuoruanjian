@@ -66,3 +66,11 @@ test('only the active root owns tap detection, including the inside of preview c
   assert.match(scene, /parallelGesture\(TapGesture[\s\S]*?this\.handleCanvasTap\(event\)/)
   assert.match(scene, /hit\.embedPath\[0\]\?\.instanceId/)
 })
+
+
+test('route animation blocks taps without disabling the scene or its ancestor pinch', () => {
+  const screen = readFileSync(new URL('../StarMapScreen.ets', import.meta.url), 'utf8')
+  assert.doesNotMatch(screen, /enabled\(!this\.routeArtworkPlaying\)/)
+  assert.match(screen, /Column\(\) \{\}[\s\S]*?HitTestMode\.Default[\s\S]*?TapGesture\(\{ distanceThreshold: 3 \}\)/)
+  assert.equal((screen.match(/PinchGesture\(\{/g) ?? []).length, 1)
+})

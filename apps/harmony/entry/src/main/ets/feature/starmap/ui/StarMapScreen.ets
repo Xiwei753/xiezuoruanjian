@@ -1821,7 +1821,6 @@ export struct StarMapScreen {
       .backgroundColor($r('sys.color.background_secondary'))
       .id(ROUTE_ARTWORK_ID)
       .clipShape(this.incomingRouteClip())
-      .enabled(!this.routeArtworkPlaying)
       if (this.routeArtworkPlaying && !this.routeArtworkEntering && this.routeFrame !== undefined) {
         Stack() {
           Image(this.routeFrame)
@@ -1833,6 +1832,14 @@ export struct StarMapScreen {
         .backgroundColor($r('sys.color.background_secondary'))
         .clipShape(this.routeCircle())
         .hitTestBehavior(HitTestMode.None)
+      }
+      if (this.routeArtworkPlaying) {
+        // 只拦画布内容的单指误触，不在换场时级联刷新整棵场景的 enabled。
+        // Default 不阻断祖先的双指识别器，已跨层的捏合仍可继续。
+        Column() {}
+          .width('100%').height('100%')
+          .hitTestBehavior(HitTestMode.Default)
+          .gesture(TapGesture({ distanceThreshold: 3 }).onAction((): void => {}))
       }
       if (this.routeArtworkPlaying) {
         Circle({ width: this.portalFrame.diameter, height: this.portalFrame.diameter })
