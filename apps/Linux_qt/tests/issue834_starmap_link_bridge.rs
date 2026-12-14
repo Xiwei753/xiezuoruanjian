@@ -12,16 +12,15 @@
 //!    （#929 取代 #822/#834：SceneContent 退化为只读微缩概览，链接提交跟活动画布走）。
 //! 7. Canvas：hyperlinkDialog 已删，linkDialog 已建；菜单有"内部链接"和"连线"；
 //!    signal 改名 visualFocusChanged（无 focusChanged 撞名）。
-//! 8. StarMapEmbed：填充用 surface/surfaceContainerLow，边框用 inverseSurface，
-//!    正圆壳 + 内接安全区概览（#929 删除圆形 FBO mask / 遮罩纹理），主题 accent
-//!    选中 ring，antialiasing。
+//! 8. 子星图入口圆壳由 StarMapObjectLayer 绘制：表面色、反色边框、强调色选中边框。
+//!    QML 只放圆内的内容，不绕回 FBO 遮罩。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "common/source_guard.rs"]
 mod source_guard;
 
-use source_guard::{function_window, read_src};
+use source_guard::read_src;
 
 /// 去掉整行 `//` 注释，只留可执行语句；负向断言不受历史注释影响。
 fn strip_line_comments(source: &str) -> String {
@@ -219,51 +218,63 @@ fn qstr_connect_line() -> &'static str {
 
 #[test]
 fn embed_visual_uses_surface_inverse_and_accent_ring() {
+    let active = strip_line_comments(&read_src(ACTIVE_SCENE));
+    let layer = active
+        .split_once("StarMapObjectLayer {")
+        .expect("活动场景必须使用原生对象层")
+        .1
+        .split_once("\n    }")
+        .expect("原生对象层块必须完整")
+        .0;
+    for (binding, expected) in [
+        (
+            "embedFillHex",
+            "String(scene.overviewDotsOnly ? scene._border : scene.dt.surfaceContainerLow)",
+        ),
+        (
+            "embedBorderHex",
+            "String(scene.overviewDotsOnly ? scene._border : scene.dt.inverseSurface)",
+        ),
+        ("selectedBorderHex", "String(scene._accent)"),
+    ] {
+        assert!(
+            layer
+                .lines()
+                .any(|line| line.trim() == format!("{binding}: {expected}")),
+            "原生对象层的 {binding} 应使用 {expected}"
+        );
+    }
+    assert!(active.contains("readonly property color _accent: dt.accent"));
+
+    let native = strip_line_comments(&read_src("src/native/starmap_object_layer.rs"));
+    let geometry = strip_line_comments(&read_src("src/native/starmap_object_layer/geometry.rs"));
+    let material = strip_line_comments(&read_src("src/native/starmap_object_layer/shaders.rs"));
+    assert!(geometry.contains("self.is_selected(\"embed\", &embed.id)"));
+    assert!(geometry.contains("let radius = if circle {\n            half_w.min(half_h)"));
+    assert!(native.contains("let (abr, abg, abb) = if active_selected {\n            (sr, sg, sb)"));
+    for channel in ["r", "g", "b"] {
+        assert!(
+            material.contains(&format!("node_border_{channel}, selected_{channel}, embed_border_{channel}, selected_{channel}")),
+            "静态入口仅选中时使用强调色边框（{channel}）"
+        );
+    }
+    let fragment = read_src("src/native/shaders/starmap_object.frag");
+    assert!(fragment.contains("fwidth(distancePx)"));
+    assert!(fragment.contains("smoothstep(-aa, aa, distancePx)"));
+
     let embed = strip_line_comments(&read_src(EMBED));
-    // 填充用表面色（不再用 _accentSoft 作主填充）
-    assert!(
-        embed.contains("_surfaceLow")
-            || embed.contains("dt.surfaceContainerLow")
-            || embed.contains("dt.surface"),
-        "Embed 未改用表面色填充"
-    );
-    // 边框用反色
-    assert!(
-        embed.contains("_inverseSurface") || embed.contains("dt.inverseSurface"),
-        "Embed 未改用反色边框"
-    );
-    // #929 取代 #834：正圆壳 + 内接安全区微缩概览天然不出圆，
-    // 不再有圆形 FBO 遮罩 / 遮罩纹理；旧 selectionRing 字面量 token 也已删除。
-    assert!(
-        !embed.contains("MultiEffect")
-            && !embed.contains("OpacityMask")
-            && !embed.contains("ShaderEffectSource")
-            && !embed.contains("maskedContent"),
-        "Embed 不得再保留 MultiEffect/OpacityMask 圆形 mask / 遮罩纹理"
-    );
-    assert!(
-        !embed.contains("selectionRing"),
-        "Embed 不得再引用已删除的 selectionRing token"
-    );
-    // 外壳必须是正圆：radius = width / 2。
-    assert!(
-        embed.contains("radius: width / 2"),
-        "Embed 圆壳必须是正圆（radius = width / 2）"
-    );
-    // 选中 ring 只叠一圈主题强调色，由 isSelected 驱动。
-    let ring = function_window(&embed, "border.color: root.dt.accent", 200);
-    assert!(
-        ring.contains("visible: root.isSelected"),
-        "选中环必须以 isSelected 驱动，实际窗口:\n{ring}"
-    );
-    // antialiasing
-    assert!(
-        embed.contains("antialiasing: true"),
-        "Embed 缺 antialiasing"
-    );
-    // 不再用 _accentSoft（应已删该属性或不再作主填充）
-    assert!(
-        !embed.contains("color: root.isSelected ? root._surfaceContainer : root._accentSoft"),
-        "Embed 仍用旧 _accentSoft 填充"
-    );
+    assert!(embed.contains("readonly property real _inscribedSide: _diameter / Math.SQRT2"));
+    for removed in [
+        "MultiEffect",
+        "OpacityMask",
+        "ShaderEffectSource",
+        "maskedContent",
+        "selectionRing",
+        "visualEmbed",
+    ] {
+        assert!(
+            !embed.contains(removed),
+            "Embed 不得恢复旧渲染路径 {removed}"
+        );
+    }
 }
