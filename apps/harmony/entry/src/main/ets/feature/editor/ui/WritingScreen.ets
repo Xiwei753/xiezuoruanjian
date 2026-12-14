@@ -60,6 +60,7 @@ import {
   resolveScreenPolicy
 } from '../../../app/navigation/ScreenSemantics'
 import { PlatformApiResolver } from '../../../platform/version/PlatformApiResolver'
+import { KeyboardAvoidService } from '../../../platform/window/KeyboardAvoidService'
 import { HarmonyDeviceIdentity } from '../../../platform/identity/HarmonyDeviceIdentity'
 import { TrustedDeviceService } from '../../../platform/device/TrustedDeviceService'
 import { HdsWritingDestinationApi23 } from '../../../app/navigation/impl/api23/HdsWritingDestinationApi23'
@@ -347,6 +348,26 @@ export struct WritingScreen {
   private activeSessionToken: (() => void) | null = null
   // Issue #829：状态栏时钟 interval 句柄，-1 表示未启动。
   private clockTimer: number = -1
+
+  // 键盘避让：写作页在页面出现时切到「压缩 + 光标二次避让」，离开时还原。
+  // 为什么不能沿用系统默认：见 KeyboardAvoidService 顶部（OFFSET/RESIZE 在键盘抬起后
+  // 不做二次避让，滚动容器官方推荐 RESIZE_WITH_CARET）。
+  private applyKeyboardAvoidMode(): void {
+    try {
+      KeyboardAvoidService.getInstance().apply(this.getUIContext())
+    } catch (err) {
+      hilog.error(0x0000, 'WritingScreen', `apply keyboard avoid mode failed: ${JSON.stringify(err)}`)
+    }
+  }
+
+  // 页面销毁时成对还原；UIContext 已不可用时只记录，不掩盖离开流程。
+  private restoreKeyboardAvoidMode(): void {
+    try {
+      KeyboardAvoidService.getInstance().restore(this.getUIContext())
+    } catch (err) {
+      hilog.error(0x0000, 'WritingScreen', `restore keyboard avoid mode failed: ${JSON.stringify(err)}`)
+    }
+  }
 
   async aboutToAppear() {
     hilog.info(0x0000, 'WritingScreen', 'route name=Writing')
@@ -644,6 +665,7 @@ export struct WritingScreen {
 
   // Issue #629 评论9 第3项：aboutToDisappear 只做页面已确定离开后的清理。
   async aboutToDisappear() {
+    this.restoreKeyboardAvoidMode()
     if (this.continuationPublishTimer >= 0) {
       clearTimeout(this.continuationPublishTimer)
       this.continuationPublishTimer = -1
@@ -1687,6 +1709,7 @@ export struct WritingScreen {
         onTitleBack: () => { this.handleTitleBack() },
         onSystemBack: () => { this.handleSystemBack() },
         onShown: () => {
+          this.applyKeyboardAvoidMode()
           NavigationChromeStore.getInstance().reportScreenRole(ScreenRole.Writing, 0)
         },
         headerActions: this.headerActions,
@@ -1753,6 +1776,7 @@ export struct WritingScreen {
         return true
       })
       .onShown(() => {
+        this.applyKeyboardAvoidMode()
         NavigationChromeStore.getInstance().reportScreenRole(ScreenRole.Writing, 0)
       })
     }

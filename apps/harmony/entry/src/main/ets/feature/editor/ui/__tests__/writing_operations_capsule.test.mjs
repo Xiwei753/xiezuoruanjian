@@ -36,7 +36,9 @@ test('fallback and wide layouts group more with existing top-right actions', () 
 })
 
 test('the compact HDS title bar uses a native gradient without an opaque title bar fill and no unused scroller', () => {
-  assert.match(hds, /enableComponentSafeArea: true/)
+  // 顶栏不再作为组件安全区：正文必须一直在顶栏的模糊采样区里
+  // （见 HdsWritingDestinationApi23 与 SujianEditor 的 HDS_WRITING_TITLE_BAR_HEIGHT_VP）。
+  assert.match(hds, /enableComponentSafeArea: false/)
   assert.match(hds, /avoidLayoutSafeArea: true/)
   assert.match(hds, /enableScrollEffect: false,\s*scrollEffectType: ScrollEffectType\.GRADIENT_BLUR/)
   assert.match(hds, /backgroundStyle: \{\s*backgroundColor: Color\.Transparent, blurRadius: \d+, maskExtraHeight: this\.bodyScrolled \? 32 : 0\s*\}/)
@@ -47,7 +49,8 @@ test('the compact HDS title bar uses a native gradient without an opaque title b
 test('only compact HDS writing uses a reduced top inset and unclipped editor edge', () => {
   assert.match(screen, /immersiveTopEdge: this\.useHdsNav && this\.layoutMode !== WideLayoutMode\.Wide/)
   assert.match(editor, /RichEditor\([\s\S]*?\.clip\(this\.immersiveTopEdge \? false : undefined\)/)
-  assert.match(editor, /top: this\.immersiveTopEdge \? COMPACT_EDITOR_TOP_PADDING_VP : EDITOR_TOP_PADDING_VP/)
+  assert.match(editor,
+    /\.padding\(\{ top: this\.editorTopInsetVp\(\) \}\)/)
   assert.match(editor, /bottom: this\.immersiveTopEdge \? COMPACT_EDITOR_BOTTOM_PADDING_VP : EDITOR_BOTTOM_PADDING_VP/)
   assert.match(hds, /if \(this\.showTitleBar\) \{[\s\S]*?\.ignoreLayoutSafeArea\(\[LayoutSafeAreaType\.SYSTEM\], \[LayoutSafeAreaEdge\.TOP\]\)[\s\S]*?\.hitTestBehavior\(HitTestMode\.None\)/)
 })

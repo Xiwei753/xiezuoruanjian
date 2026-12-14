@@ -43,6 +43,14 @@ const EDITOR_TOP_PADDING_VP = 20
 const EDITOR_BOTTOM_PADDING_VP = 32
 const COMPACT_EDITOR_TOP_PADDING_VP = 8
 const COMPACT_EDITOR_BOTTOM_PADDING_VP = 12
+// HDS 写作页标题栏高度（vp）：实机 dump 实测 175px @3.125 密度 = 56vp。
+// 顶栏不再作为组件安全区（见 HdsWritingDestinationApi23，正文要一直在顶栏的
+// 模糊采样区里），正文容器贴到状态栏下方、标题栏之上（实机 dump：RichEditor 帧顶
+// y=106、标题栏 106..281），顶部内边距就把首行挡回顶栏下沿。
+const HDS_WRITING_TITLE_BAR_HEIGHT_VP = 56
+// RichEditorController.scrollToVisible 自 API 26 起；低版本没有编程式滚动接口，
+// 保持原生位置，不做像素假回写。
+const EDITOR_SCROLL_TO_VISIBLE_MIN_API = 26
 // 快照是内存态更新，150ms 合并一次即可；落盘仍由 Checkpoint/Worker 合并。
 const EDITOR_SNAPSHOT_DEBOUNCE_MS = 150
 // 中文标点排版使用系统正常断行 + 高质量换行策略，不能再用 BREAK_ALL 覆盖系统断行。
@@ -203,6 +211,9 @@ export struct SujianEditor {
   private caretFrameCallback: EditorCaretFrameCallback = new EditorCaretFrameCallback()
   private caretRefreshPosted: boolean = false
   private caretRefreshJump: boolean = false
+  // 键盘把编辑区压矮后，按官方 scrollToVisible 把光标滚回视口（见 revealCaretAfterShrink）。
+  private caretRevealFrameCallback: EditorCaretFrameCallback = new EditorCaretFrameCallback()
+  private caretRevealPosted: boolean = false
   // 滚动期追踪状态（只覆盖原生 RichEditor 自己的滚动，不另包 Scroll）。
   private scrollCaretFrameCallback: EditorScrollCaretFrameCallback = new EditorScrollCaretFrameCallback()
   private scrollCaretTracking: boolean = false
@@ -267,6 +278,9 @@ export struct SujianEditor {
     this.scrollCaretFrameCallback.setAction((): void => {
       this.onScrollCaretFrame()
     })
+    this.caretRevealFrameCallback.setAction((): void => {
+      this.onCaretRevealFrame()
+    })
   }
 
   aboutToDisappear(): void {
@@ -277,6 +291,8 @@ export struct SujianEditor {
     this.caretFrameCallback.setAction(null)
     this.caretRefreshPosted = false
     this.caretRefreshJump = false
+    this.caretRevealFrameCallback.setAction(null)
+    this.caretRevealPosted = false
     this.stopScrollCaretTracking()
     this.scrollCaretFrameCallback.setAction(null)
     this.cancelSnapshotTimer()
@@ -1155,6 +1171,65 @@ export struct SujianEditor {
     }
   }
 
+  // ── 视口变矮后的光标补偿 ────────────────────────────────────
+  //
+  // ArkUI 的 OFFSET / RESIZE 避让在键盘抬起后不支持二次避让（官方《TextInput·光标避让》），
+  // 而写作页的滚动体就是 RichEditor 自己：键盘把页面压矮后，光标可能正好落在键盘后面，
+  // 实机表现为「有时候正文不往上弹」。
+  // 这里在编辑区高度变小（键盘弹出、键盘换高度、系统栏变化）后，等本帧排版落地，
+  // 按官方 RichEditorController.scrollToVisible（API 26+）把当前选区滚回视口；
+  // 光标本来就在视口内时不做任何滚动，避免无谓跳动。
+  private revealCaretAfterShrink(previousHeightVp: number, heightVp: number): void {
+    if (!this.editorFocused || previousHeightVp <= 0 || heightVp <= 0 || heightVp >= previousHeightVp) {
+      return
+    }
+    if (!PlatformApiResolver.getInstance().isApiAtLeast(EDITOR_SCROLL_TO_VISIBLE_MIN_API)) {
+      return
+    }
+    if (this.caretRevealPosted) {
+      return
+    }
+    this.caretRevealPosted = true
+    try {
+      this.getUIContext().postFrameCallback(this.caretRevealFrameCallback)
+    } catch (e) {
+      // UIContext 暂不可用：不补发，保留原生位置；下一次布局变化会再触发。
+      this.caretRevealPosted = false
+    }
+  }
+
+  private onCaretRevealFrame(): void {
+    this.caretRevealPosted = false
+    if (!this.editorFocused || !this.editorReady) {
+      return
+    }
+    // 几何可读且光标仍在视口内：不滚动。几何不可读时不猜位置，仍交给 scrollToVisible
+    // 判断——选区本来就可见时该调用不产生滚动。
+    const sample: CaretGeometrySample = this.readCaretGeometrySample()
+    if (sample.hasRect && sample.y + sample.height <= this.editorHeightVp) {
+      return
+    }
+    let start: number = 0
+    let end: number = 0
+    try {
+      const selection: RichEditorRange = this.richEditorController.getSelection()
+      if (selection === undefined || selection === null) {
+        return
+      }
+      start = selection.start ?? 0
+      end = selection.end ?? start
+    } catch (e) {
+      return
+    }
+    try {
+      this.richEditorController.scrollToVisible({ start: start, end: end })
+      hilog.info(EDITOR_LOG_DOMAIN, EDITOR_LOG_TAG,
+        `caret revealed after viewport shrink: caretY=${sample.y} height=${this.editorHeightVp}`)
+    } catch (e) {
+      hilog.warn(EDITOR_LOG_DOMAIN, EDITOR_LOG_TAG, `scrollToVisible failed: ${JSON.stringify(e)}`)
+    }
+  }
+
   // ── 滚动期逐帧追踪 ──────────────────────────────────────────
 
   // 拖动才开始追踪；已有拖动在抬起后继续跟随惯性。点按走普通光标动画。
@@ -1391,12 +1466,24 @@ export struct SujianEditor {
     this.clearInk()
   }
 
+  // 正文首行让开的顶部距离（vp）：沉浸式写作让开「HDS 标题栏 + 紧凑留白」。
+  // 正文容器已落在状态栏下方（实机 dump：RichEditor 帧顶 y=106、标题栏 106..281），
+  // 所以这里只算标题栏，不再叠加状态栏高度。
+  private editorTopInsetVp(): number {
+    if (!this.immersiveTopEdge) {
+      return EDITOR_TOP_PADDING_VP
+    }
+    return COMPACT_EDITOR_TOP_PADDING_VP + HDS_WRITING_TITLE_BAR_HEIGHT_VP
+  }
+
   build() {
     Stack() {
       RichEditor({ controller: this.richEditorController })
         .width('100%')
         .height('100%')
-        .padding(0)
+        // 顶部内边距放在编辑器自己身上：帧要一直贴到窗口顶，正文才能滚进 HDS 顶栏的
+        // 模糊采样区（放在外层 Stack 上会把帧整体压到标题栏下面，正文永远进不去）。
+        .padding({ top: this.editorTopInsetVp() })
         .attributeModifier(this.punctuationModifier)
         .barState(BarState.Off)
         .clip(this.immersiveTopEdge ? false : undefined)
@@ -1475,8 +1562,10 @@ export struct SujianEditor {
         })
         .onAreaChange((_oldArea: Area, newArea: Area): void => {
           this.clearInk()
+          const previousHeightVp: number = this.editorHeightVp
           this.editorWidthVp = Number(newArea.width)
           this.editorHeightVp = Number(newArea.height)
+          this.revealCaretAfterShrink(previousHeightVp, this.editorHeightVp)
           this.scheduleCaretGeometryRefresh(true)
           this.scheduleRuntimeSnapshot()
           // 宽度变化会重新换行：行高前缀和失效，采样组件尺寸 + 视口锚点。
@@ -1539,7 +1628,6 @@ export struct SujianEditor {
     .padding({
       left: EDITOR_HORIZONTAL_PADDING_VP,
       right: EDITOR_HORIZONTAL_PADDING_VP,
-      top: this.immersiveTopEdge ? COMPACT_EDITOR_TOP_PADDING_VP : EDITOR_TOP_PADDING_VP,
       bottom: this.immersiveTopEdge ? COMPACT_EDITOR_BOTTOM_PADDING_VP : EDITOR_BOTTOM_PADDING_VP
     })
   }
