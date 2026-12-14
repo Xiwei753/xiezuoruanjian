@@ -386,25 +386,21 @@ fn assert_bump_after_check(
     );
 }
 
-/// 复现 F:`move_cursor_horizontal`(editing.rs:882)一进函数先
-/// `begin_manual_cursor_move()`(884),然后才算 `next`(885-889);如果已在
-/// 行首/文末,`next == self.buffer.cursor && !extend` 就直接 return(890-892),
-/// 但 epoch 已被 bump。断言 bump 应在 no-op return 判断**之后** → 当前代码
-/// FAIL → 复现成功。
+/// 水平导航由 pipeline 先求目标；没有移动时，必须在触发光标或重绘变更前返回。
 #[test]
-fn issue705_repro_f_move_cursor_horizontal_bumps_before_noop_check() {
+fn horizontal_navigation_noop_returns_before_visual_update() {
     let src = read_src("src/sujian_editor_item/editing.rs");
-    let window = function_window(&src, "fn move_cursor_horizontal(&mut self", 2500);
-    assert_bump_after_check(
-        "F",
-        "move_cursor_horizontal",
-        &window,
-        "self.begin_manual_cursor_move()",
-        "if next == current_cursor && !extend",
-        "在入口无条件 begin_manual_cursor_move(),no-op(已在行首/文末,next == cursor \
-         且 !extend)也会 bump epoch,切断活动正文事务 caret 所有权。修复:先算 next,\
-         确认 next != cursor 或 extend 后再 bump。",
-    );
+    let window = function_window(&src, "fn move_cursor_horizontal(&mut self", 1700);
+    let no_target = window
+        .find("horizontal_navigation_target(forward, extend) else")
+        .expect("先解析实际导航目标");
+    let early_return = window[no_target..]
+        .find("return;")
+        .expect("空目标必须提前返回");
+    let update = window
+        .find("self.bump_visual_revision()")
+        .expect("真实移动应触发视觉刷新");
+    assert!(no_target + early_return < update);
 }
 
 /// 复现 G:`move_cursor_vertical`(editing.rs:914)也是先 bump(916),之后如果
@@ -539,11 +535,6 @@ fn issue705_behavior_noop_does_not_bump_epoch() {
     let src = read_src("src/sujian_editor_item/editing.rs");
     // (方法签名 marker, no-op/hit_test check marker, 函数体窗口大小)
     let cases: &[(&str, &str, usize)] = &[
-        (
-            "fn move_cursor_horizontal(&mut self",
-            "if next == current_cursor && !extend",
-            2500,
-        ),
         (
             "fn move_cursor_vertical(&mut self",
             "if target_idx == line_idx",

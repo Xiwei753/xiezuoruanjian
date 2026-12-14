@@ -1602,3 +1602,51 @@ fn chapter_edges_preserve_byte_offsets_selection_anchor_and_text_revision() {
         assert_eq!(item.pipeline.text_revision(), revision);
     });
 }
+
+/// 边界方向键不改变选区，也不把一次空操作提交给视觉光标。
+#[test]
+fn horizontal_navigation_at_document_bounds_keeps_visual_caret_unchanged() {
+    use super::cursor_controller::CursorMoveSource;
+
+    run_on_qt_thread(|| {
+        let mut item = SujianEditorItem::default();
+        item.set_plain_text(QString::from("甲👩‍💻"));
+        let end = "甲👩‍💻".len();
+
+        for (caret, forward) in [(0, false), (end, true)] {
+            let _ = item.pipeline.set_selection(caret, caret);
+            item.cursor_ctrl.last_move_source = CursorMoveSource::PointerClick;
+            let before = (
+                item.cursor_ctrl.target_x,
+                item.cursor_ctrl.target_y,
+                item.cursor_ctrl.animation.is_some(),
+            );
+            for extend in [false, true] {
+                item.move_cursor_horizontal(forward, extend);
+                assert_eq!(item.pipeline.cursor(), caret);
+                assert_eq!(item.pipeline.selection_range(), (caret, caret));
+                assert_eq!(
+                    item.cursor_ctrl.last_move_source,
+                    CursorMoveSource::PointerClick
+                );
+                assert_eq!(
+                    (
+                        item.cursor_ctrl.target_x,
+                        item.cursor_ctrl.target_y,
+                        item.cursor_ctrl.animation.is_some()
+                    ),
+                    before,
+                );
+            }
+        }
+
+        // 已有选区时，即使活动端已在最右，普通右键仍应清除选区。
+        let _ = item.pipeline.set_selection(0, end);
+        item.move_cursor_horizontal(true, false);
+        assert_eq!(item.pipeline.selection_range(), (end, end));
+        assert_eq!(
+            item.cursor_ctrl.last_move_source,
+            CursorMoveSource::KeyboardNavigation
+        );
+    });
+}
