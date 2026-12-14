@@ -641,11 +641,11 @@ fn formal_edge_arrow_is_clickable_at_small_threshold() {
     assert!(batch.diagnostics.is_empty(), "{:?}", batch.diagnostics);
     assert_eq!(batch.renders.len(), 1);
     let r = &batch.renders[0];
-    // 箭头内部一点：重心与上翼边中点的中点（严格在三角形内，且离箭杆 ≈1.25 world）。
+    // 重心与左翼顶点的中点严格在三角形内，且避开箭杆命中带。
     let cx = (r.arrow_tip_x + r.arrow_left_x + r.arrow_right_x) / 3.0;
     let cy = (r.arrow_tip_y + r.arrow_left_y + r.arrow_right_y) / 3.0;
-    let inside_x = (cx + (r.arrow_tip_x + r.arrow_left_x) / 2.0) / 2.0;
-    let inside_y = (cy + (r.arrow_tip_y + r.arrow_left_y) / 2.0) / 2.0;
+    let inside_x = (cx + r.arrow_left_x) / 2.0;
+    let inside_y = (cy + r.arrow_left_y) / 2.0;
     assert!(
         point_in_triangle_f64(
             inside_x,

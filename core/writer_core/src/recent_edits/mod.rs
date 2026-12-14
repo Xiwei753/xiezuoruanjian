@@ -489,16 +489,16 @@ pub fn flush_recent_edits(app_data_root: &Path, projects_root: &Path) -> Result<
     Ok(())
 }
 
-/// 清空进程内最近编辑缓存。
+/// 清空本次同步工作区的最近编辑缓存，不影响其他工作区。
 ///
 /// 全量同步会替换 `recent_edits/devices/` 下的设备分区；同步提交后必须调用
 /// 本函数，否则首页仍会读到同步前的旧列表。
-pub fn invalidate_recent_edits_cache() {
+pub(crate) fn invalidate_recent_edits_cache(app_data_root: &Path) {
     let Some(mutex) = RECENT_EDITS_CACHE.get() else {
         return;
     };
     if let Ok(mut cache) = mutex.lock() {
-        cache.clear();
+        cache.retain(|key, _| key.app_data_root != app_data_root);
     }
 }
 

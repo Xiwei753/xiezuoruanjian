@@ -129,7 +129,7 @@ impl crate::facade::WriterCore {
                 .iter()
                 .any(|path| path.starts_with("recent_edits/"))
         {
-            crate::recent_edits::invalidate_recent_edits_cache();
+            crate::recent_edits::invalidate_recent_edits_cache(&self.app_data_root);
         }
 
         result

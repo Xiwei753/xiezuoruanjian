@@ -1,9 +1,14 @@
 {
   "clearChapter": {
+    "kind": "object",
     "fields": {
       "chapterRelativePath": {
         "kind": "scalar",
         "ty": "string"
+      },
+      "commitSequence": {
+        "kind": "scalar",
+        "ty": "number"
       },
       "contentHash": {
         "kind": "scalar",
@@ -17,18 +22,43 @@
         "kind": "scalar",
         "ty": "string"
       },
+      "pendingProjections": {
+        "kind": "array",
+        "element": null
+      },
+      "transactionId": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "updatedAt": {
         "kind": "scalar",
         "ty": "string"
+      },
+      "version": {
+        "kind": "object",
+        "fields": {
+          "contentSha256": {
+            "kind": "scalar",
+            "ty": "string"
+          },
+          "objectGeneration": {
+            "kind": "scalar",
+            "ty": "string"
+          },
+          "revision": {
+            "kind": "scalar",
+            "ty": "number"
+          }
+        }
       },
       "wordCount": {
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "createChapter": {
+    "kind": "object",
     "fields": {
       "createdAt": {
         "kind": "scalar",
@@ -62,10 +92,10 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "createProject": {
+    "kind": "object",
     "fields": {
       "createdAt": {
         "kind": "scalar",
@@ -83,10 +113,10 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "createStarMap": {
+    "kind": "object",
     "fields": {
       "accentColor": {
         "kind": "scalar",
@@ -116,10 +146,10 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "createVolume": {
+    "kind": "object",
     "fields": {
       "createdAt": {
         "kind": "scalar",
@@ -141,20 +171,33 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionBeginComposition": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": null
+      },
       "composition": {
+        "kind": "object",
         "fields": {
           "baseRevision": {
             "kind": "scalar",
@@ -184,10 +227,10 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "compositionSession": {
+        "kind": "object",
         "fields": {
           "baseRevision": {
             "kind": "scalar",
@@ -201,10 +244,10 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -222,12 +265,11 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "newRevision": {
         "kind": "scalar",
@@ -261,24 +303,37 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionClose": {
     "kind": "scalar",
     "ty": "boolean"
   },
   "editorSessionCommitText": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": null
+      },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -296,12 +351,11 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "newRevision": {
         "kind": "scalar",
@@ -335,20 +389,33 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionCompositionMoveGraphemeLeft": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": null
+      },
       "composition": {
+        "kind": "object",
         "fields": {
           "baseRevision": {
             "kind": "scalar",
@@ -378,10 +445,10 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "compositionSession": {
+        "kind": "object",
         "fields": {
           "baseRevision": {
             "kind": "scalar",
@@ -395,10 +462,10 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -416,12 +483,11 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "newRevision": {
         "kind": "scalar",
@@ -455,20 +521,33 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionCompositionMoveGraphemeRight": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": null
+      },
       "composition": {
+        "kind": "object",
         "fields": {
           "baseRevision": {
             "kind": "scalar",
@@ -498,10 +577,10 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "compositionSession": {
+        "kind": "object",
         "fields": {
           "baseRevision": {
             "kind": "scalar",
@@ -515,10 +594,10 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -536,12 +615,11 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "newRevision": {
         "kind": "scalar",
@@ -575,24 +653,53 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionCreate": {
     "kind": "scalar",
     "ty": "number"
   },
   "editorSessionDelete": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": {
+          "kind": "object",
+          "fields": {
+            "index": {
+              "kind": "scalar",
+              "ty": "number"
+            },
+            "kind": {
+              "kind": "scalar",
+              "ty": "string"
+            },
+            "text": {
+              "kind": "scalar",
+              "ty": "string"
+            }
+          }
+        }
+      },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -610,11 +717,12 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
+        "kind": "array",
         "element": {
+          "kind": "object",
           "fields": {
             "baseRevision": {
               "kind": "scalar",
@@ -652,10 +760,8 @@
               "kind": "scalar",
               "ty": "number"
             }
-          },
-          "kind": "object"
-        },
-        "kind": "array"
+          }
+        }
       },
       "newRevision": {
         "kind": "scalar",
@@ -670,9 +776,12 @@
         "ty": "number"
       },
       "offsetMap": {
+        "kind": "object",
         "fields": {
           "entries": {
+            "kind": "array",
             "element": {
+              "kind": "object",
               "fields": {
                 "kind": {
                   "kind": "scalar",
@@ -690,13 +799,10 @@
                   "kind": "scalar",
                   "ty": "number"
                 }
-              },
-              "kind": "object"
-            },
-            "kind": "array"
+              }
+            }
           }
-        },
-        "kind": "object"
+        }
       },
       "oldSelectionAnchor": {
         "kind": "scalar",
@@ -718,20 +824,49 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionDeleteSurrounding": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": {
+          "kind": "object",
+          "fields": {
+            "index": {
+              "kind": "scalar",
+              "ty": "number"
+            },
+            "kind": {
+              "kind": "scalar",
+              "ty": "string"
+            },
+            "text": {
+              "kind": "scalar",
+              "ty": "string"
+            }
+          }
+        }
+      },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -749,11 +884,12 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
+        "kind": "array",
         "element": {
+          "kind": "object",
           "fields": {
             "baseRevision": {
               "kind": "scalar",
@@ -791,10 +927,8 @@
               "kind": "scalar",
               "ty": "number"
             }
-          },
-          "kind": "object"
-        },
-        "kind": "array"
+          }
+        }
       },
       "newRevision": {
         "kind": "scalar",
@@ -809,9 +943,12 @@
         "ty": "number"
       },
       "offsetMap": {
+        "kind": "object",
         "fields": {
           "entries": {
+            "kind": "array",
             "element": {
+              "kind": "object",
               "fields": {
                 "kind": {
                   "kind": "scalar",
@@ -829,13 +966,10 @@
                   "kind": "scalar",
                   "ty": "number"
                 }
-              },
-              "kind": "object"
-            },
-            "kind": "array"
+              }
+            }
           }
-        },
-        "kind": "object"
+        }
       },
       "oldSelectionAnchor": {
         "kind": "scalar",
@@ -857,8 +991,7 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionGetRevision": {
     "kind": "scalar",
@@ -869,16 +1002,46 @@
     "ty": "string"
   },
   "editorSessionInsert": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": {
+          "kind": "object",
+          "fields": {
+            "index": {
+              "kind": "scalar",
+              "ty": "number"
+            },
+            "kind": {
+              "kind": "scalar",
+              "ty": "string"
+            },
+            "text": {
+              "kind": "scalar",
+              "ty": "string"
+            }
+          }
+        }
+      },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -896,11 +1059,12 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
+        "kind": "array",
         "element": {
+          "kind": "object",
           "fields": {
             "baseRevision": {
               "kind": "scalar",
@@ -938,10 +1102,8 @@
               "kind": "scalar",
               "ty": "number"
             }
-          },
-          "kind": "object"
-        },
-        "kind": "array"
+          }
+        }
       },
       "newRevision": {
         "kind": "scalar",
@@ -956,9 +1118,12 @@
         "ty": "number"
       },
       "offsetMap": {
+        "kind": "object",
         "fields": {
           "entries": {
+            "kind": "array",
             "element": {
+              "kind": "object",
               "fields": {
                 "kind": {
                   "kind": "scalar",
@@ -976,13 +1141,10 @@
                   "kind": "scalar",
                   "ty": "number"
                 }
-              },
-              "kind": "object"
-            },
-            "kind": "array"
+              }
+            }
           }
-        },
-        "kind": "object"
+        }
       },
       "oldSelectionAnchor": {
         "kind": "scalar",
@@ -1004,8 +1166,7 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionNextGraphemeBoundary": {
     "kind": "scalar",
@@ -1016,16 +1177,46 @@
     "ty": "number"
   },
   "editorSessionRedo": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": {
+          "kind": "object",
+          "fields": {
+            "index": {
+              "kind": "scalar",
+              "ty": "number"
+            },
+            "kind": {
+              "kind": "scalar",
+              "ty": "string"
+            },
+            "text": {
+              "kind": "scalar",
+              "ty": "string"
+            }
+          }
+        }
+      },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -1043,11 +1234,12 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
+        "kind": "array",
         "element": {
+          "kind": "object",
           "fields": {
             "baseRevision": {
               "kind": "scalar",
@@ -1085,10 +1277,8 @@
               "kind": "scalar",
               "ty": "number"
             }
-          },
-          "kind": "object"
-        },
-        "kind": "array"
+          }
+        }
       },
       "newRevision": {
         "kind": "scalar",
@@ -1103,9 +1293,12 @@
         "ty": "number"
       },
       "offsetMap": {
+        "kind": "object",
         "fields": {
           "entries": {
+            "kind": "array",
             "element": {
+              "kind": "object",
               "fields": {
                 "kind": {
                   "kind": "scalar",
@@ -1123,13 +1316,10 @@
                   "kind": "scalar",
                   "ty": "number"
                 }
-              },
-              "kind": "object"
-            },
-            "kind": "array"
+              }
+            }
           }
-        },
-        "kind": "object"
+        }
       },
       "oldSelectionAnchor": {
         "kind": "scalar",
@@ -1151,20 +1341,49 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionReplace": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": {
+          "kind": "object",
+          "fields": {
+            "index": {
+              "kind": "scalar",
+              "ty": "number"
+            },
+            "kind": {
+              "kind": "scalar",
+              "ty": "string"
+            },
+            "text": {
+              "kind": "scalar",
+              "ty": "string"
+            }
+          }
+        }
+      },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -1182,11 +1401,12 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
+        "kind": "array",
         "element": {
+          "kind": "object",
           "fields": {
             "baseRevision": {
               "kind": "scalar",
@@ -1224,10 +1444,8 @@
               "kind": "scalar",
               "ty": "number"
             }
-          },
-          "kind": "object"
-        },
-        "kind": "array"
+          }
+        }
       },
       "newRevision": {
         "kind": "scalar",
@@ -1242,13 +1460,13 @@
         "ty": "number"
       },
       "offsetMap": {
+        "kind": "object",
         "fields": {
           "entries": {
-            "element": null,
-            "kind": "array"
+            "kind": "array",
+            "element": null
           }
-        },
-        "kind": "object"
+        }
       },
       "oldSelectionAnchor": {
         "kind": "scalar",
@@ -1270,20 +1488,33 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionSetSelection": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": null
+      },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -1301,12 +1532,11 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "newRevision": {
         "kind": "scalar",
@@ -1340,10 +1570,10 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionSnapshot": {
+    "kind": "object",
     "fields": {
       "chapterId": {
         "kind": "scalar",
@@ -1369,20 +1599,49 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionUndo": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": {
+          "kind": "object",
+          "fields": {
+            "index": {
+              "kind": "scalar",
+              "ty": "number"
+            },
+            "kind": {
+              "kind": "scalar",
+              "ty": "string"
+            },
+            "text": {
+              "kind": "scalar",
+              "ty": "string"
+            }
+          }
+        }
+      },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -1400,11 +1659,12 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
+        "kind": "array",
         "element": {
+          "kind": "object",
           "fields": {
             "baseRevision": {
               "kind": "scalar",
@@ -1442,10 +1702,8 @@
               "kind": "scalar",
               "ty": "number"
             }
-          },
-          "kind": "object"
-        },
-        "kind": "array"
+          }
+        }
       },
       "newRevision": {
         "kind": "scalar",
@@ -1460,9 +1718,12 @@
         "ty": "number"
       },
       "offsetMap": {
+        "kind": "object",
         "fields": {
           "entries": {
+            "kind": "array",
             "element": {
+              "kind": "object",
               "fields": {
                 "kind": {
                   "kind": "scalar",
@@ -1480,13 +1741,10 @@
                   "kind": "scalar",
                   "ty": "number"
                 }
-              },
-              "kind": "object"
-            },
-            "kind": "array"
+              }
+            }
           }
-        },
-        "kind": "object"
+        }
       },
       "oldSelectionAnchor": {
         "kind": "scalar",
@@ -1508,20 +1766,33 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "editorSessionUpdateComposition": {
+    "kind": "object",
     "fields": {
+      "afterTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "baseRevision": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "beforeTextSha256": {
+        "kind": "scalar",
+        "ty": "string"
       },
       "cause": {
         "kind": "scalar",
         "ty": "string"
       },
+      "changes": {
+        "kind": "array",
+        "element": null
+      },
       "composition": {
+        "kind": "object",
         "fields": {
           "baseRevision": {
             "kind": "scalar",
@@ -1551,10 +1822,10 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "compositionSession": {
+        "kind": "object",
         "fields": {
           "baseRevision": {
             "kind": "scalar",
@@ -1568,10 +1839,10 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "contentDelta": {
+        "kind": "object",
         "fields": {
           "deletedChars": {
             "kind": "scalar",
@@ -1589,12 +1860,11 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "displayPatches": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "newRevision": {
         "kind": "scalar",
@@ -1628,10 +1898,10 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "ensureDeviceInfo": {
+    "kind": "object",
     "fields": {
       "deviceClass": {
         "kind": "scalar",
@@ -1645,13 +1915,15 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "getAppState": {
+    "kind": "object",
     "fields": {
       "projects": {
+        "kind": "array",
         "element": {
+          "kind": "object",
           "fields": {
             "chapterCount": {
               "kind": "scalar",
@@ -1681,19 +1953,17 @@
               "kind": "scalar",
               "ty": "number"
             }
-          },
-          "kind": "object"
-        },
-        "kind": "array"
+          }
+        }
       },
       "recentEdit": {
         "kind": "scalar",
         "ty": "null"
       }
-    },
-    "kind": "object"
+    }
   },
   "getProjectStats": {
+    "kind": "object",
     "fields": {
       "chapterCount": {
         "kind": "scalar",
@@ -1707,12 +1977,13 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "getProjectTree": {
+    "kind": "object",
     "fields": {
       "project": {
+        "kind": "object",
         "fields": {
           "createdAt": {
             "kind": "scalar",
@@ -1730,10 +2001,10 @@
             "kind": "scalar",
             "ty": "string"
           }
-        },
-        "kind": "object"
+        }
       },
       "stats": {
+        "kind": "object",
         "fields": {
           "chapterCount": {
             "kind": "scalar",
@@ -1747,14 +2018,17 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
       },
       "volumes": {
+        "kind": "array",
         "element": {
+          "kind": "object",
           "fields": {
             "chapters": {
+              "kind": "array",
               "element": {
+                "kind": "object",
                 "fields": {
                   "createdAt": {
                     "kind": "scalar",
@@ -1788,12 +2062,11 @@
                     "kind": "scalar",
                     "ty": "number"
                   }
-                },
-                "kind": "object"
-              },
-              "kind": "array"
+                }
+              }
             },
             "volume": {
+              "kind": "object",
               "fields": {
                 "createdAt": {
                   "kind": "scalar",
@@ -1815,22 +2088,19 @@
                   "kind": "scalar",
                   "ty": "string"
                 }
-              },
-              "kind": "object"
+              }
             }
-          },
-          "kind": "object"
-        },
-        "kind": "array"
+          }
+        }
       }
-    },
-    "kind": "object"
+    }
   },
   "getRecentEdits": {
-    "element": null,
-    "kind": "array"
+    "kind": "array",
+    "element": null
   },
   "getStarMap": {
+    "kind": "object",
     "fields": {
       "accentColor": {
         "kind": "scalar",
@@ -1860,26 +2130,34 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "getStarMapGraph": {
+    "kind": "object",
     "fields": {
+      "assetBindings": {
+        "kind": "array",
+        "element": null
+      },
       "edges": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "embeds": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "links": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "nodes": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
+      },
+      "packageRevision": {
+        "kind": "scalar",
+        "ty": "number"
       },
       "schemaVersion": {
         "kind": "scalar",
@@ -1889,16 +2167,17 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "getWritingStats": {
+    "kind": "object",
     "fields": {
       "daysCount": {
         "kind": "scalar",
         "ty": "number"
       },
       "range": {
+        "kind": "object",
         "fields": {
           "endDate": {
             "kind": "scalar",
@@ -1908,8 +2187,7 @@
             "kind": "scalar",
             "ty": "string"
           }
-        },
-        "kind": "object"
+        }
       },
       "totalActiveSeconds": {
         "kind": "scalar",
@@ -1938,14 +2216,20 @@
       "totalSessions": {
         "kind": "scalar",
         "ty": "number"
+      },
+      "totalVerifiedTypedChars": {
+        "kind": "scalar",
+        "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "listBuiltinThemes": {
+    "kind": "array",
     "element": {
+      "kind": "object",
       "fields": {
         "dark_scheme": {
+          "kind": "object",
           "fields": {
             "background": {
               "kind": "scalar",
@@ -2139,10 +2423,10 @@
               "kind": "scalar",
               "ty": "string"
             }
-          },
-          "kind": "object"
+          }
         },
         "light_scheme": {
+          "kind": "object",
           "fields": {
             "background": {
               "kind": "scalar",
@@ -2336,8 +2620,7 @@
               "kind": "scalar",
               "ty": "string"
             }
-          },
-          "kind": "object"
+          }
         },
         "name": {
           "kind": "scalar",
@@ -2347,13 +2630,13 @@
           "kind": "scalar",
           "ty": "string"
         }
-      },
-      "kind": "object"
-    },
-    "kind": "array"
+      }
+    }
   },
   "listChapters": {
+    "kind": "array",
     "element": {
+      "kind": "object",
       "fields": {
         "createdAt": {
           "kind": "scalar",
@@ -2387,13 +2670,13 @@
           "kind": "scalar",
           "ty": "number"
         }
-      },
-      "kind": "object"
-    },
-    "kind": "array"
+      }
+    }
   },
   "listProjects": {
+    "kind": "array",
     "element": {
+      "kind": "object",
       "fields": {
         "createdAt": {
           "kind": "scalar",
@@ -2411,13 +2694,13 @@
           "kind": "scalar",
           "ty": "string"
         }
-      },
-      "kind": "object"
-    },
-    "kind": "array"
+      }
+    }
   },
   "listStarMaps": {
+    "kind": "array",
     "element": {
+      "kind": "object",
       "fields": {
         "accentColor": {
           "kind": "scalar",
@@ -2447,17 +2730,17 @@
           "kind": "scalar",
           "ty": "number"
         }
-      },
-      "kind": "object"
-    },
-    "kind": "array"
+      }
+    }
   },
   "listStarMapsForProject": {
-    "element": null,
-    "kind": "array"
+    "kind": "array",
+    "element": null
   },
   "listVolumes": {
+    "kind": "array",
     "element": {
+      "kind": "object",
       "fields": {
         "createdAt": {
           "kind": "scalar",
@@ -2479,16 +2762,15 @@
           "kind": "scalar",
           "ty": "string"
         }
-      },
-      "kind": "object"
-    },
-    "kind": "array"
+      }
+    }
   },
   "loadAppSyncState": {
+    "kind": "object",
     "fields": {
       "conflicts": {
-        "element": null,
-        "kind": "array"
+        "kind": "array",
+        "element": null
       },
       "lastError": {
         "kind": "scalar",
@@ -2502,10 +2784,10 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "loadDeviceInfo": {
+    "kind": "object",
     "fields": {
       "deviceClass": {
         "kind": "scalar",
@@ -2519,10 +2801,10 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "loadLocalSettings": {
+    "kind": "object",
     "fields": {
       "aiEnabled": {
         "kind": "scalar",
@@ -2612,10 +2894,10 @@
         "kind": "scalar",
         "ty": "null"
       }
-    },
-    "kind": "object"
+    }
   },
   "loadLocalSettingsAfterPatch": {
+    "kind": "object",
     "fields": {
       "aiEnabled": {
         "kind": "scalar",
@@ -2705,10 +2987,10 @@
         "kind": "scalar",
         "ty": "null"
       }
-    },
-    "kind": "object"
+    }
   },
   "loadSyncConfig": {
+    "kind": "object",
     "fields": {
       "activeProvider": {
         "kind": "scalar",
@@ -2738,10 +3020,10 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "loadSyncConfigAfterPatch": {
+    "kind": "object",
     "fields": {
       "activeProvider": {
         "kind": "scalar",
@@ -2771,10 +3053,10 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "loadSyncableSettings": {
+    "kind": "object",
     "fields": {
       "fontSize": {
         "kind": "scalar",
@@ -2784,16 +3066,17 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "openChapter": {
+    "kind": "object",
     "fields": {
       "content": {
         "kind": "scalar",
         "ty": "string"
       },
       "meta": {
+        "kind": "object",
         "fields": {
           "createdAt": {
             "kind": "scalar",
@@ -2827,11 +3110,26 @@
             "kind": "scalar",
             "ty": "number"
           }
-        },
-        "kind": "object"
+        }
+      },
+      "version": {
+        "kind": "object",
+        "fields": {
+          "contentSha256": {
+            "kind": "scalar",
+            "ty": "string"
+          },
+          "objectGeneration": {
+            "kind": "scalar",
+            "ty": "string"
+          },
+          "revision": {
+            "kind": "scalar",
+            "ty": "number"
+          }
+        }
       }
-    },
-    "kind": "object"
+    }
   },
   "recordEditorChangeStats": {
     "kind": "scalar",
@@ -2846,6 +3144,7 @@
     "ty": "boolean"
   },
   "renameStarMap": {
+    "kind": "object",
     "fields": {
       "accentColor": {
         "kind": "scalar",
@@ -2875,8 +3174,7 @@
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "renameVolume": {
     "kind": "scalar",
@@ -2891,6 +3189,7 @@
     "ty": "boolean"
   },
   "resolveChapterLocation": {
+    "kind": "object",
     "fields": {
       "chapterId": {
         "kind": "scalar",
@@ -2904,10 +3203,10 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "resolveVolumeLocation": {
+    "kind": "object",
     "fields": {
       "projectId": {
         "kind": "scalar",
@@ -2917,18 +3216,22 @@
         "kind": "scalar",
         "ty": "string"
       }
-    },
-    "kind": "object"
+    }
   },
   "saveAppSyncState": {
     "kind": "scalar",
     "ty": "boolean"
   },
   "saveChapter": {
+    "kind": "object",
     "fields": {
       "chapterRelativePath": {
         "kind": "scalar",
         "ty": "string"
+      },
+      "commitSequence": {
+        "kind": "scalar",
+        "ty": "number"
       },
       "contentHash": {
         "kind": "scalar",
@@ -2942,16 +3245,40 @@
         "kind": "scalar",
         "ty": "string"
       },
+      "pendingProjections": {
+        "kind": "array",
+        "element": null
+      },
+      "transactionId": {
+        "kind": "scalar",
+        "ty": "string"
+      },
       "updatedAt": {
         "kind": "scalar",
         "ty": "string"
+      },
+      "version": {
+        "kind": "object",
+        "fields": {
+          "contentSha256": {
+            "kind": "scalar",
+            "ty": "string"
+          },
+          "objectGeneration": {
+            "kind": "scalar",
+            "ty": "string"
+          },
+          "revision": {
+            "kind": "scalar",
+            "ty": "number"
+          }
+        }
       },
       "wordCount": {
         "kind": "scalar",
         "ty": "number"
       }
-    },
-    "kind": "object"
+    }
   },
   "saveLocalSettings": {
     "kind": "scalar",
