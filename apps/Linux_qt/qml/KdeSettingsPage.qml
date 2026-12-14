@@ -524,7 +524,7 @@ ScrollView {
                             to: 1200
                             stepSize: 10
                             value: HandwritingPreferences.durationMs
-                            textFromValue: function(value) { return value + " ms" }
+                            unitSuffix: " ms"
                             onValueModified: HandwritingPreferences.durationMs = value
                         }
                         UserValueSpinBoxDelegate {
@@ -533,7 +533,7 @@ ScrollView {
                             from: root.settingsRanges.fontSize.min
                             to: root.settingsRanges.fontSize.max
                             stepSize: root.settingsRanges.fontSize.step
-                            textFromValue: function(value) { return value + " px" }
+                            unitSuffix: " px"
                             onValueModified: {
                                 if (!settingsBackendRef || root.updatingValues)
                                     return
@@ -659,7 +659,7 @@ ScrollView {
                             from: root.settingsRanges.animationDurationMs.min
                             to: root.settingsRanges.animationDurationMs.max
                             stepSize: root.settingsRanges.animationDurationMs.step
-                            textFromValue: function(value) { return value + " ms" }
+                            unitSuffix: " ms"
                             onValueModified: {
                                 root.setTextAnimationDuration(value)
                                 root.debouncedSave()
@@ -679,7 +679,7 @@ ScrollView {
                             from: root.settingsRanges.animationDurationMs.min
                             to: root.settingsRanges.animationDurationMs.max
                             stepSize: root.settingsRanges.animationDurationMs.step
-                            textFromValue: function(value) { return value + " ms" }
+                            unitSuffix: " ms"
                             onValueModified: {
                                 root.setTextAnimationDuration(value)
                                 root.debouncedSave()
@@ -699,7 +699,7 @@ ScrollView {
                             from: root.settingsRanges.animationDurationMs.min
                             to: root.settingsRanges.animationDurationMs.max
                             stepSize: root.settingsRanges.animationDurationMs.step
-                            textFromValue: function(value) { return value + " ms" }
+                            unitSuffix: " ms"
                             onValueModified: {
                                 if (!settingsBackendRef || root.updatingValues)
                                     return
@@ -824,7 +824,7 @@ ScrollView {
                             from: root.settingsRanges.autoSaveDelayMs.min / 1000
                             to: root.settingsRanges.autoSaveDelayMs.max / 1000
                             stepSize: Math.max(1, root.settingsRanges.autoSaveDelayMs.step / 1000)
-                            textFromValue: function(value) { return value + qsTr(" 秒") }
+                            unitSuffix: qsTr(" 秒")
                             onValueModified: {
                                 if (!settingsBackendRef || root.updatingValues)
                                     return
