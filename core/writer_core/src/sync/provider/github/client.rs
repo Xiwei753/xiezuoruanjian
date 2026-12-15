@@ -478,8 +478,9 @@ const COMPARE_FILES_LIMIT: usize = 300;
 
 /// 比较两个提交之间变化的文件路径（Issue #1065 复审 #5）。
 ///
-/// 只读取 `compare` 的 `files[].filename`，不下载内容；`base` 不在远端或
-/// 提交不可比较时返回 `Ok(None)`，由调用方退回完整扫描。
+/// GitHub 的三点比较列出的是 merge base 到 `head` 的变化。只有响应中
+/// 的 merge base 就是请求的 `base` 时，路径才可用作两个提交之间的差异；
+/// 否则返回 `Ok(None)`，由调用方重新读取远端。
 pub(crate) fn compare_changed_paths(
     transport: &dyn SyncTransport,
     api_base: &str,
@@ -504,12 +505,18 @@ pub(crate) fn compare_changed_paths(
         serde_json::from_slice(&response.body).map_err(|error| ProviderError::Other {
             reason: format!("invalid compare json: {error}"),
         })?;
+    if !json["merge_base_commit"]["sha"]
+        .as_str()
+        .is_some_and(|sha| sha.eq_ignore_ascii_case(base))
+    {
+        // 分支回退时，files 可能为空，但较新的 base 仍有待撤销的变化。
+        return Ok(None);
+    }
     let Some(files) = json["files"].as_array() else {
         // 没有 files 数组（纯 fast-forward 但无文件差异时也可能缺省）：不可靠。
         return Ok(None);
     };
-    // GitHub compare 单次最多返回 300 个文件，达到上限时数组并不完整；分叉
-    // 历史还会用 merge-base 计算差异。两种情况都不能当成完整差异（复审 #6）。
+    // GitHub compare 单次最多返回 300 个文件，达到上限时不能确认数组完整。
     if files.len() >= COMPARE_FILES_LIMIT {
         log::info!(
             "[sync] GitHub compare returned {COMPARE_FILES_LIMIT}+ files; falling back to full scan"

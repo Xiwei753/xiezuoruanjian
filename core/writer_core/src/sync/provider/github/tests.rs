@@ -346,6 +346,126 @@ fn manifest_response(content: &[u8], oid: &str) -> Result<HttpResponse, Transpor
 }
 
 #[test]
+fn manifest_root_cache_rereads_existing_and_missing_entries_after_rollback() {
+    const ADDED: &str = "added/app-meta/sync/manifest/root.json";
+    const REMOVED: &str = "removed/app-meta/sync/manifest/root.json";
+    let storage = tempfile::tempdir().unwrap();
+    let newer = "b".repeat(40);
+    let older = "a".repeat(40);
+    let newer_oid = "c".repeat(40);
+    let older_oid = "d".repeat(40);
+
+    let (provider, _) = fixture(
+        API,
+        vec![
+            manifest_response(b"newly added root", &newer_oid),
+            response(404, json!({})),
+        ],
+    );
+    let provider = provider.with_manifest_cache(storage.path());
+    provider.freeze_revision(&newer);
+    assert!(provider.read(ADDED).unwrap().is_some());
+    assert!(provider.read(REMOVED).unwrap().is_none());
+    drop(provider);
+
+    let (provider, transport) = fixture(
+        API,
+        vec![
+            response(
+                200,
+                json!({"status": "behind", "merge_base_commit": {"sha": older}, "files": []}),
+            ),
+            response(404, json!({})),
+            manifest_response(b"restored root", &older_oid),
+        ],
+    );
+    let provider = provider.with_manifest_cache(storage.path());
+    provider.freeze_revision(&older);
+    assert!(provider.read(ADDED).unwrap().is_none());
+    assert_eq!(
+        provider.read(REMOVED).unwrap().unwrap().content,
+        b"restored root"
+    );
+
+    let requests = transport.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0].url, format!("{API}/compare/{newer}...{older}"));
+    assert_eq!(
+        requests[1].url,
+        format!("{API}/contents/{ADDED}?ref={older}")
+    );
+    assert_eq!(
+        requests[2].url,
+        format!("{API}/contents/{REMOVED}?ref={older}")
+    );
+}
+
+#[test]
+fn manifest_root_cache_keeps_unchanged_root_on_fast_forward() {
+    const ROOT: &str = "workspace/app-meta/sync/manifest/root.json";
+    let storage = tempfile::tempdir().unwrap();
+    let older = "a".repeat(40);
+    let newer = "b".repeat(40);
+    let oid = "c".repeat(40);
+    let (provider, _) = fixture(API, vec![manifest_response(b"unchanged root", &oid)]);
+    let provider = provider.with_manifest_cache(storage.path());
+    provider.freeze_revision(&older);
+    assert!(provider.read(ROOT).unwrap().is_some());
+    drop(provider);
+
+    let (provider, transport) = fixture(
+        API,
+        vec![response(
+            200,
+            json!({
+                "status": "ahead",
+                "merge_base_commit": {"sha": older},
+                "files": [{"filename": "unrelated.txt"}],
+            }),
+        )],
+    );
+    let provider = provider.with_manifest_cache(storage.path());
+    provider.freeze_revision(&newer);
+    assert_eq!(
+        provider.read(ROOT).unwrap().unwrap().content,
+        b"unchanged root"
+    );
+    let requests = transport.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url, format!("{API}/compare/{older}...{newer}"));
+}
+
+#[test]
+fn manifest_root_cache_ignores_legacy_index_for_the_same_revision() {
+    const ROOT: &str = "workspace/app-meta/sync/manifest/root.json";
+    let storage = tempfile::tempdir().unwrap();
+    let revision = "a".repeat(40);
+    let oid = "c".repeat(40);
+    let (provider, transport) = fixture(API, vec![manifest_response(b"actual root", &oid)]);
+    let provider = provider.with_manifest_cache(storage.path());
+    let dir = provider.manifest_cache.as_ref().unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    let legacy = ManifestRootCache {
+        revision: revision.clone(),
+        roots: BTreeMap::from([(ROOT.to_string(), None)]),
+    };
+    std::fs::write(
+        dir.join("roots.local.json"),
+        serde_json::to_vec(&legacy).unwrap(),
+    )
+    .unwrap();
+
+    provider.freeze_revision(&revision);
+    assert_eq!(provider.read(ROOT).unwrap().unwrap().content, b"actual root");
+    let requests = transport.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].url,
+        format!("{API}/contents/{ROOT}?ref={revision}")
+    );
+}
+
+#[test]
 fn warm_manifest_cache_skips_150_unchanged_objects_and_fetches_only_the_changed_one() {
     let storage = tempfile::tempdir().unwrap();
 

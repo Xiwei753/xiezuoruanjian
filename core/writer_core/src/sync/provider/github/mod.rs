@@ -56,13 +56,14 @@ struct FrozenTree {
     complete: bool,
 }
 
-const MANIFEST_ROOT_CACHE_FILE: &str = "roots.local.json";
+// 旧索引可能已把回退前的条目标成回退后的提交；只丢弃索引，保留按内容缓存的 blob。
+const MANIFEST_ROOT_CACHE_FILE: &str = "roots.v2.local.json";
 
 /// 当前远端提交下各目标清单根的 blob OID（`None` 表示该路径不存在）。
 ///
 /// 这是本地可丢弃缓存：修改清单时才需要新的根内容，未变化的根按路径复用。
-/// 缓存携带 revision，远端提交推进后用 compare 的变更路径增量失效；拿不到
-/// 可靠变更集时清空，由读取时重新拉取。
+/// 缓存携带 revision，确认远端快进后按 compare 路径增量失效；回退、分叉
+/// 或拿不到可靠变更集时清空，由读取时按目标提交重新拉取。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ManifestRootCache {
     revision: String,
