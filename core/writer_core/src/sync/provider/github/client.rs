@@ -422,6 +422,7 @@ pub(crate) fn parse_tree_response(
 }
 
 /// Git tree 响应中的单个条目。
+#[derive(Clone)]
 pub(crate) struct TreeEntry {
     pub path: String,
     pub entry_type: String,

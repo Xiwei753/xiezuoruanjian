@@ -81,7 +81,7 @@ pub(crate) fn read_remote_tree(
     mut on_object: impl FnMut(ManifestFileRecord, Vec<u8>) -> Result<()>,
 ) -> Result<()> {
     let prefix = prefix.trim_end_matches('/');
-    for entry in provider.list(prefix)? {
+    for entry in provider.list_objects(prefix)? {
         let rel = entry.path.trim_start_matches('/').to_string();
         if rel.is_empty()
             || rel.starts_with("__generations__/")

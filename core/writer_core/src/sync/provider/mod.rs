@@ -272,6 +272,48 @@ pub trait SyncProvider: Send + Sync {
     /// 枚举远端以 `prefix + "/"` 开头的对象，剥掉前缀返回。
     fn list(&self, prefix: &str) -> Result<Vec<model::RemoteEntry>, error::ProviderError>;
 
+    /// 枚举远端指定前缀下的对象，剥掉前缀返回。
+    ///
+    /// 与 [`list`](Self::list) 的完整语义相同，但支持按目录逐步读取的 Provider
+    /// 可以覆盖此方法，只读取该前缀对应的子树，而不是整个仓库的递归树。
+    fn list_objects(&self, prefix: &str) -> Result<Vec<model::RemoteEntry>, error::ProviderError> {
+        self.list(prefix)
+    }
+
+    /// 批量预加载多个目标的远端清单存储文件列表。
+    ///
+    /// 只是性能优化：不实现或预加载失败的 Provider 仍由
+    /// [`list_manifest_files`](Self::list_manifest_files) 按目标回退读取。
+    fn prefetch_manifest_files(
+        &self,
+        _target_prefixes: &[String],
+    ) -> Result<(), error::ProviderError> {
+        Ok(())
+    }
+
+    /// 列出目标前缀下 `app-meta/sync/` 的清单存储文件（相对目标前缀返回）。
+    /// 默认通过窄前缀 `list` 实现；能按目录读取的 Provider 应覆盖此方法，
+    /// 避免为了发布清单而拉取目标下所有作品对象。
+    fn list_manifest_files(
+        &self,
+        target_prefix: &str,
+    ) -> Result<Vec<model::RemoteEntry>, error::ProviderError> {
+        let target_prefix = target_prefix.trim_matches('/');
+        let sync_prefix = if target_prefix.is_empty() {
+            "app-meta/sync".to_string()
+        } else {
+            format!("{target_prefix}/app-meta/sync")
+        };
+        let entries = self.list(&sync_prefix)?;
+        Ok(entries
+            .into_iter()
+            .map(|entry| model::RemoteEntry {
+                path: format!("app-meta/sync/{}", entry.path.trim_start_matches('/')),
+                version: entry.version,
+            })
+            .collect())
+    }
+
     /// 列出远端还有普通对象的作品 id（`projects/<id>/` 下存在非同步元数据对象）。
     ///
     /// 默认实现沿用 `list("projects")` 并过滤同步元数据与 generation 目录。

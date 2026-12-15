@@ -290,7 +290,7 @@ impl<'a> RoundProvider<'a> {
         // 不再先拉全库再本地过滤。
         let mut entries: BTreeMap<String, RemoteVersion> = self
             .inner
-            .list(prefix)?
+            .list_objects(prefix)?
             .into_iter()
             .map(|entry| (entry.path, entry.version))
             .collect();
@@ -719,7 +719,7 @@ impl<'a> RoundProvider<'a> {
                     prefix,
                     expected_entries,
                 } => {
-                    let actual = self.inner.list(prefix)?;
+                    let actual = self.inner.list_objects(prefix)?;
                     if &actual != expected_entries {
                         return Err(ProviderError::PreconditionFailed {
                             path: prefix.clone(),

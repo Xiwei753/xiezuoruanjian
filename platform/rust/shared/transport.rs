@@ -16,7 +16,8 @@ impl ReqwestSyncTransport {
     pub fn new() -> Result<Self, TransportError> {
         let client = reqwest::blocking::Client::builder()
             .user_agent("WriterApp/1.0")
-            .timeout(std::time::Duration::from_secs(15))
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(120))
             .build()
             .map_err(|_| TransportError::new("init", "Failed to build HTTP client".into()))?;
         Ok(Self { client })

@@ -57,6 +57,8 @@ struct FrozenTree {
 }
 
 const MANIFEST_ROOT_CACHE_FILE: &str = "roots.local.json";
+const MANIFEST_TREE_CACHE_FILE: &str = "targets.local.json";
+const MANIFEST_TREE_CONCURRENCY: usize = 8;
 
 /// 当前远端提交下各目标清单根的 blob OID（`None` 表示该路径不存在）。
 ///
@@ -67,6 +69,29 @@ const MANIFEST_ROOT_CACHE_FILE: &str = "roots.local.json";
 struct ManifestRootCache {
     revision: String,
     roots: BTreeMap<String, Option<String>>,
+}
+
+/// 固定提交下按目录路径缓存的非递归 tree，供按前缀查找清单目录使用。
+#[derive(Default)]
+struct FrozenDirTrees {
+    revision: String,
+    dirs: HashMap<String, Vec<client::TreeEntry>>,
+}
+
+/// 单个目标根的 tree SHA 与其下 `app-meta/sync` 清单文件列表。
+///
+/// Git tree 按内容寻址：目标根目录的 tree SHA 不变，其清单子树就不会变化；
+/// 因此缓存以目标根 tree SHA 为版本，不需要为未变目标重复发 tree 请求。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedTargetManifest {
+    tree_sha: String,
+    files: BTreeMap<String, String>,
+}
+
+/// 目标前缀 → 清单存储文件列表的本地缓存。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct TargetManifestCache {
+    targets: BTreeMap<String, CachedTargetManifest>,
 }
 
 /// GitHub Provider — 基于 GitHub REST API 的同步后端。
@@ -86,6 +111,10 @@ pub struct GitHubProvider {
     object_format: Mutex<Option<Option<GitObjectFormat>>>,
     /// Complete recursive tree of the immutable revision pinned for this round.
     frozen_tree: Mutex<Option<Arc<FrozenTree>>>,
+    /// Non-recursive directory trees resolved while looking up manifest storage.
+    dir_trees: Mutex<Option<FrozenDirTrees>>,
+    /// 目标根 tree SHA → `app-meta/sync` 清单文件列表的持久缓存。
+    manifest_trees: Mutex<Option<TargetManifestCache>>,
     manifest_cache: Option<PathBuf>,
     /// 清单根路径 → OID 的本地缓存，独立于整仓递归树。
     manifest_roots: Mutex<Option<ManifestRootCache>>,
@@ -111,6 +140,8 @@ impl GitHubProvider {
             frozen_revision: Mutex::new(None),
             object_format: Mutex::new(None),
             frozen_tree: Mutex::new(None),
+            dir_trees: Mutex::new(None),
+            manifest_trees: Mutex::new(None),
             manifest_cache: None,
             manifest_roots: Mutex::new(None),
             manifest_contents: Mutex::new(None),
@@ -351,7 +382,7 @@ impl GitHubProvider {
                 continue;
             }
             let tree_response =
-                client::get_tree(transport, api_base, token, &project.sha, true)?;
+                client::get_tree(transport, api_base, token, &project.sha, false)?;
             let tree_status = tree_response.status;
             let tree_body = String::from_utf8(tree_response.body).unwrap_or_default();
             if !is_success_status(tree_status) {
@@ -365,16 +396,427 @@ impl GitHubProvider {
                 client::parse_tree_response(&tree_body, "project tree")?;
             if truncated {
                 return Err(ProviderError::Other {
-                    reason: "GitHub returned a truncated recursive tree".to_string(),
+                    reason: "GitHub returned a truncated project tree".to_string(),
                 });
             }
-            if entries.iter().any(|entry| {
-                entry.entry_type == "blob" && is_project_content_path(&entry.path)
-            }) {
+            if entries.iter().any(|entry| is_project_content_path(&entry.path)) {
                 project_ids.insert(project.path);
             }
         }
         Ok(project_ids.into_iter().collect())
+    }
+
+    fn directory_tree_entries(
+        &self,
+        cache: &mut FrozenDirTrees,
+        directory: &str,
+        treeish: &str,
+    ) -> Result<Option<Vec<client::TreeEntry>>, ProviderError> {
+        if let Some(entries) = cache.dirs.get(directory) {
+            return Ok(Some(entries.clone()));
+        }
+        let response = client::get_tree(
+            self.transport(),
+            &self.config.api_base_url,
+            &self.config.token,
+            treeish,
+            false,
+        )?;
+        let status = response.status;
+        let body = String::from_utf8(response.body).unwrap_or_default();
+        if status == 404 {
+            return Ok(None);
+        }
+        if !is_success_status(status) {
+            return Err(map_http_error(
+                "get manifest directory tree",
+                status,
+                body,
+            ));
+        }
+        let (entries, truncated) =
+            client::parse_tree_response(&body, "manifest directory tree")?;
+        if truncated {
+            return Err(ProviderError::Other {
+                reason: "GitHub returned a truncated directory tree".to_string(),
+            });
+        }
+        cache.dirs.insert(directory.to_string(), entries.clone());
+        Ok(Some(entries))
+    }
+
+    /// 按目录树解析远端路径对应目录的 tree SHA，不读取该目录自身的内容树。
+    fn target_tree_sha_for_path(&self, path: &str) -> Result<Option<String>, ProviderError> {
+        let path = path.trim_matches('/');
+        if path.is_empty() {
+            return Ok(None);
+        }
+        let components: Vec<&str> = path
+            .split('/')
+            .filter(|component| !component.is_empty())
+            .collect();
+        let reference = self.effective_ref();
+        let mut cache = self
+            .dir_trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let cache = cache.get_or_insert_with(|| FrozenDirTrees {
+            revision: reference.clone(),
+            dirs: HashMap::new(),
+        });
+        if cache.revision != reference {
+            cache.revision = reference.clone();
+            cache.dirs.clear();
+        }
+        let Some(mut entries) = self.directory_tree_entries(cache, "", &reference)? else {
+            return Ok(None);
+        };
+        let mut directory = String::new();
+        for (index, component) in components.iter().enumerate() {
+            let Some(entry) = entries
+                .iter()
+                .find(|entry| entry.path == *component && entry.entry_type == "tree")
+            else {
+                return Ok(None);
+            };
+            let tree_sha = entry.sha.clone();
+            if index + 1 == components.len() {
+                return Ok(Some(tree_sha));
+            }
+            directory = if directory.is_empty() {
+                (*component).to_string()
+            } else {
+                format!("{directory}/{component}")
+            };
+            entries = match self.directory_tree_entries(cache, &directory, &tree_sha)? {
+                Some(entries) => entries,
+                None => return Ok(None),
+            };
+        }
+        Ok(None)
+    }
+
+    fn load_target_manifest_cache(&self) -> TargetManifestCache {
+        let Some(dir) = self.manifest_cache.as_ref() else {
+            return TargetManifestCache::default();
+        };
+        std::fs::read(dir.join(MANIFEST_TREE_CACHE_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn cached_target_manifest_files(
+        &self,
+        target_prefix: &str,
+        tree_sha: &str,
+    ) -> Option<Vec<RemoteEntry>> {
+        let mut cache = self
+            .manifest_trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cache.is_none() {
+            *cache = Some(self.load_target_manifest_cache());
+        }
+        let entry = cache.as_ref()?.targets.get(target_prefix)?;
+        if entry.tree_sha != tree_sha {
+            return None;
+        }
+        Some(manifest_entries_from_files(&entry.files))
+    }
+
+    fn store_target_manifest_files_batch(
+        &self,
+        entries: Vec<(String, String, BTreeMap<String, String>)>,
+    ) {
+        if entries.is_empty() {
+            return;
+        }
+        let mut cache = self
+            .manifest_trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cache.is_none() {
+            *cache = Some(self.load_target_manifest_cache());
+        }
+        let Some(cache) = cache.as_mut() else {
+            return;
+        };
+        for (prefix, tree_sha, files) in entries {
+            cache.targets.insert(
+                prefix,
+                CachedTargetManifest {
+                    tree_sha,
+                    files,
+                },
+            );
+        }
+        let Some(dir) = self.manifest_cache.as_ref() else {
+            return;
+        };
+        let Ok(bytes) = serde_json::to_vec(cache) else {
+            return;
+        };
+        let _ = std::fs::create_dir_all(dir);
+        let _ = crate::storage::transaction::atomic_write_bytes(
+            &dir.join(MANIFEST_TREE_CACHE_FILE),
+            &bytes,
+        );
+    }
+
+    /// 一次读取目标根 tree、`app-meta` 与 `app-meta/sync` 递归子树，
+    /// 得到目标前缀下全部清单存储文件及 blob OID。
+    fn fetch_target_manifest_files(
+        &self,
+        target_tree_sha: &str,
+    ) -> Result<BTreeMap<String, String>, ProviderError> {
+        fetch_manifest_files_for_tree(
+            self.transport(),
+            &self.config.api_base_url,
+            &self.config.token,
+            target_tree_sha,
+        )
+    }
+
+    fn prefetch_manifest_files_from_trees(
+        &self,
+        target_prefixes: &[String],
+    ) -> Result<(), ProviderError> {
+        let prefixes: BTreeSet<String> = target_prefixes
+            .iter()
+            .map(|prefix| prefix.trim_matches('/').to_string())
+            .filter(|prefix| !prefix.is_empty())
+            .collect();
+        let mut pending: Vec<(String, String)> = Vec::new();
+        for prefix in prefixes {
+            let Some(tree_sha) = self.target_tree_sha_for_path(&prefix)? else {
+                continue;
+            };
+            if self
+                .cached_target_manifest_files(&prefix, &tree_sha)
+                .is_some()
+            {
+                continue;
+            }
+            pending.push((prefix, tree_sha));
+        }
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let transport = Arc::clone(&self.transport);
+        let api_base = self.config.api_base_url.clone();
+        let token = self.config.token.clone();
+        let workers = MANIFEST_TREE_CONCURRENCY.min(pending.len());
+        let queue = Mutex::new(std::collections::VecDeque::from(pending));
+        let results: Mutex<
+            Vec<(String, String, Result<BTreeMap<String, String>, ProviderError>)>,
+        > = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let next = {
+                        let mut queue = queue
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        queue.pop_front()
+                    };
+                    let Some((prefix, tree_sha)) = next else {
+                        break;
+                    };
+                    let fetched = fetch_manifest_files_for_tree(
+                        transport.as_ref(),
+                        api_base.as_str(),
+                        token.as_str(),
+                        &tree_sha,
+                    );
+                    results
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .push((prefix, tree_sha, fetched));
+                });
+            }
+        });
+        let collected = results
+            .into_inner()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut successes = Vec::new();
+        let mut first_error = None;
+        for (prefix, tree_sha, fetched) in collected {
+            match fetched {
+                Ok(files) => successes.push((prefix, tree_sha, files)),
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
+            }
+        }
+        self.store_target_manifest_files_batch(successes);
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    fn list_objects_from_trees(
+        &self,
+        prefix: &str,
+    ) -> Result<Vec<RemoteEntry>, ProviderError> {
+        let prefix = prefix.trim_matches('/');
+        if prefix.is_empty() {
+            return self.list(prefix);
+        }
+        let Some(tree_sha) = self.target_tree_sha_for_path(prefix)? else {
+            return Ok(Vec::new());
+        };
+        let response = client::get_tree(
+            self.transport(),
+            &self.config.api_base_url,
+            &self.config.token,
+            &tree_sha,
+            true,
+        )?;
+        let status = response.status;
+        let body = String::from_utf8(response.body).unwrap_or_default();
+        if status == 404 {
+            return Ok(Vec::new());
+        }
+        if !is_success_status(status) {
+            return Err(map_http_error(
+                "get recursive prefix tree",
+                status,
+                body,
+            ));
+        }
+        let (entries, truncated) =
+            client::parse_tree_response(&body, "recursive prefix tree")?;
+        if truncated {
+            return Err(ProviderError::Other {
+                reason: "GitHub returned a truncated recursive prefix tree".to_string(),
+            });
+        }
+        let mut files: Vec<RemoteEntry> = entries
+            .into_iter()
+            .filter(|entry| entry.entry_type == "blob")
+            .map(|entry| RemoteEntry {
+                path: entry.path.trim_start_matches('/').to_string(),
+                version: RemoteVersion(entry.sha),
+            })
+            .collect();
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
+    fn list_manifest_files_from_reference(
+        &self,
+        manifest_root: &str,
+    ) -> Result<Vec<RemoteEntry>, ProviderError> {
+        let transport = self.transport();
+        let api_base = &self.config.api_base_url;
+        let token = &self.config.token;
+        let reference = self.effective_ref();
+        let manifest_root = manifest_root.trim_matches('/');
+        let components: Vec<&str> = manifest_root
+            .split('/')
+            .filter(|component| !component.is_empty())
+            .collect();
+        let mut cache = self
+            .dir_trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let cache = cache.get_or_insert_with(|| FrozenDirTrees {
+            revision: reference.clone(),
+            dirs: HashMap::new(),
+        });
+        if cache.revision != reference {
+            cache.revision = reference.clone();
+            cache.dirs.clear();
+        }
+        let Some(mut entries) = self.directory_tree_entries(cache, "", &reference)? else {
+            return Ok(Vec::new());
+        };
+        let mut directory = String::new();
+        for (index, component) in components.iter().enumerate() {
+            let Some(entry) = entries
+                .iter()
+                .find(|entry| entry.path == *component && entry.entry_type == "tree")
+            else {
+                return Ok(Vec::new());
+            };
+            let tree_sha = entry.sha.clone();
+            directory = if directory.is_empty() {
+                (*component).to_string()
+            } else {
+                format!("{directory}/{component}")
+            };
+            if index + 1 == components.len() {
+                let response =
+                    client::get_tree(transport, api_base, token, &tree_sha, true)?;
+                let status = response.status;
+                let body = String::from_utf8(response.body).unwrap_or_default();
+                if status == 404 {
+                    return Ok(Vec::new());
+                }
+                if !is_success_status(status) {
+                    return Err(map_http_error(
+                        "get recursive manifest tree",
+                        status,
+                        body,
+                    ));
+                }
+                let (entries, truncated) =
+                    client::parse_tree_response(&body, "recursive manifest tree")?;
+                if truncated {
+                    return Err(ProviderError::Other {
+                        reason: "GitHub returned a truncated recursive manifest tree"
+                            .to_string(),
+                    });
+                }
+                let files: BTreeMap<String, String> = entries
+                    .into_iter()
+                    .filter(|entry| entry.entry_type == "blob")
+                    .map(|entry| {
+                        (
+                            format!(
+                                "app-meta/sync/{}",
+                                entry.path.trim_start_matches('/')
+                            ),
+                            entry.sha,
+                        )
+                    })
+                    .collect();
+                return Ok(manifest_entries_from_files(&files));
+            }
+            entries = match self.directory_tree_entries(cache, &directory, &tree_sha)? {
+                Some(entries) => entries,
+                None => return Ok(Vec::new()),
+            };
+        }
+        Ok(Vec::new())
+    }
+
+    fn list_manifest_files_from_trees(
+        &self,
+        target_prefix: &str,
+    ) -> Result<Vec<RemoteEntry>, ProviderError> {
+        let target_prefix = target_prefix.trim_matches('/');
+        if target_prefix.is_empty() {
+            return self.list_manifest_files_from_reference("app-meta/sync");
+        }
+        let Some(tree_sha) = self.target_tree_sha_for_path(target_prefix)? else {
+            return Ok(Vec::new());
+        };
+        if let Some(files) = self.cached_target_manifest_files(target_prefix, &tree_sha) {
+            return Ok(files);
+        }
+        let files = self.fetch_target_manifest_files(&tree_sha)?;
+        let entries = manifest_entries_from_files(&files);
+        self.store_target_manifest_files_batch(vec![(
+            target_prefix.to_string(),
+            tree_sha,
+            files,
+        )]);
+        Ok(entries)
     }
 
     fn cached_manifest_version(&self, path: &str) -> Option<Option<RemoteVersion>> {
@@ -491,6 +933,105 @@ fn store_manifest_root_cache(dir: &Path, cache: &ManifestRootCache) -> crate::Re
     crate::storage::transaction::atomic_write_bytes(&dir.join(MANIFEST_ROOT_CACHE_FILE), &bytes)
 }
 
+fn manifest_entries_from_files(files: &BTreeMap<String, String>) -> Vec<RemoteEntry> {
+    files
+        .iter()
+        .map(|(path, oid)| RemoteEntry {
+            path: path.clone(),
+            version: RemoteVersion(oid.clone()),
+        })
+        .collect()
+}
+
+/// 从目标根 tree SHA 读出该目标 `app-meta/sync` 的清单文件列表。
+///
+/// 只发三次 tree GET：目标根目录非递归、`app-meta` 非递归、`app-meta/sync`
+/// 递归。目标根 tree SHA 由上层按目录树缓存取得；同一目标根 SHA 的后续轮次
+/// 直接复用持久缓存，不再发清单 tree 请求。
+fn fetch_manifest_files_for_tree(
+    transport: &dyn SyncTransport,
+    api_base: &str,
+    token: &str,
+    target_tree_sha: &str,
+) -> Result<BTreeMap<String, String>, ProviderError> {
+    let response = client::get_tree(transport, api_base, token, target_tree_sha, false)?;
+    let status = response.status;
+    let body = String::from_utf8(response.body).unwrap_or_default();
+    if status == 404 {
+        return Ok(BTreeMap::new());
+    }
+    if !is_success_status(status) {
+        return Err(map_http_error("get target tree", status, body));
+    }
+    let (entries, truncated) = client::parse_tree_response(&body, "target tree")?;
+    if truncated {
+        return Err(ProviderError::Other {
+            reason: "GitHub returned a truncated target tree".to_string(),
+        });
+    }
+    let Some(app_meta) = entries
+        .into_iter()
+        .find(|entry| entry.path == "app-meta" && entry.entry_type == "tree")
+    else {
+        return Ok(BTreeMap::new());
+    };
+
+    let response = client::get_tree(transport, api_base, token, &app_meta.sha, false)?;
+    let status = response.status;
+    let body = String::from_utf8(response.body).unwrap_or_default();
+    if status == 404 {
+        return Ok(BTreeMap::new());
+    }
+    if !is_success_status(status) {
+        return Err(map_http_error("get app-meta tree", status, body));
+    }
+    let (entries, truncated) = client::parse_tree_response(&body, "app-meta tree")?;
+    if truncated {
+        return Err(ProviderError::Other {
+            reason: "GitHub returned a truncated app-meta tree".to_string(),
+        });
+    }
+    let Some(sync_tree) = entries
+        .into_iter()
+        .find(|entry| entry.path == "sync" && entry.entry_type == "tree")
+    else {
+        return Ok(BTreeMap::new());
+    };
+
+    let response = client::get_tree(transport, api_base, token, &sync_tree.sha, true)?;
+    let status = response.status;
+    let body = String::from_utf8(response.body).unwrap_or_default();
+    if status == 404 {
+        return Ok(BTreeMap::new());
+    }
+    if !is_success_status(status) {
+        return Err(map_http_error(
+            "get recursive manifest tree",
+            status,
+            body,
+        ));
+    }
+    let (entries, truncated) =
+        client::parse_tree_response(&body, "recursive manifest tree")?;
+    if truncated {
+        return Err(ProviderError::Other {
+            reason: "GitHub returned a truncated recursive manifest tree".to_string(),
+        });
+    }
+    let mut files = BTreeMap::new();
+    for entry in entries {
+        if entry.entry_type != "blob" {
+            continue;
+        }
+        let relative = entry.path.trim_matches('/');
+        if relative.is_empty() {
+            continue;
+        }
+        files.insert(format!("app-meta/sync/{relative}"), entry.sha);
+    }
+    Ok(files)
+}
+
 fn tree_entries_under(entries: &[RemoteEntry], prefix: &str) -> Vec<RemoteEntry> {
     if prefix.is_empty() {
         return entries.to_vec();
@@ -595,6 +1136,21 @@ impl SyncProvider for GitHubProvider {
 
     fn list_project_ids(&self) -> Result<Vec<String>, ProviderError> {
         self.list_project_ids_from_trees()
+    }
+
+    fn list_objects(&self, prefix: &str) -> Result<Vec<RemoteEntry>, ProviderError> {
+        self.list_objects_from_trees(prefix)
+    }
+
+    fn prefetch_manifest_files(&self, target_prefixes: &[String]) -> Result<(), ProviderError> {
+        self.prefetch_manifest_files_from_trees(target_prefixes)
+    }
+
+    fn list_manifest_files(
+        &self,
+        target_prefix: &str,
+    ) -> Result<Vec<RemoteEntry>, ProviderError> {
+        self.list_manifest_files_from_trees(target_prefix)
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<RemoteEntry>, ProviderError> {

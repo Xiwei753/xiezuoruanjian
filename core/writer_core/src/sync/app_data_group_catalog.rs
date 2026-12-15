@@ -580,7 +580,9 @@ pub(crate) fn stage_legacy_library_cleanup(
         .iter()
         .map(|record| (record.path.as_str(), record))
         .collect();
-    let entries = provider.list(old_prefix).map_err(crate::Error::from)?;
+    let entries = provider
+        .list_objects(old_prefix)
+        .map_err(crate::Error::from)?;
     let mut mutations = Vec::new();
     let mut all_migrated = true;
     for entry in &entries {
@@ -698,7 +700,9 @@ pub(crate) fn migrate_legacy_library_group(
         return Ok(None);
     }
     let new_manifest = crate::sync::lww::fetch_remote_manifest_at(provider, &target.remote_prefix)?;
-    let old_entries = provider.list(old_prefix).map_err(crate::Error::from)?;
+    let old_entries = provider
+        .list_objects(old_prefix)
+        .map_err(crate::Error::from)?;
     if old_entries.is_empty() {
         return Ok(None);
     }
