@@ -1263,6 +1263,15 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
       return true
     }
     const chapterAtReconcile: string = this.chapterId
+    if (this.lastSavedVersion !== null) {
+      const version = await this.bridge.readChapterVersion(chapterAtReconcile)
+      if (this.chapterId !== chapterAtReconcile || !version.success || !version.data) {
+        return false
+      }
+      if (this.sameVersion(this.lastSavedVersion, version.data)) {
+        return true
+      }
+    }
     const result = await this.bridge.loadChapter(chapterAtReconcile)
     if (this.chapterId !== chapterAtReconcile) {
       return false
@@ -1273,11 +1282,8 @@ export class WritingWorkflowCoordinator implements ActiveWritingSession {
     }
     const diskContent: string = result.data.content
     const diskHash: string = result.data.version.contentSha256
-    if (this.lastSavedVersion !== null
-        && diskHash === this.lastSavedVersion.contentSha256
-        && result.data.version.revision === this.lastSavedVersion.revision
-        && result.data.version.objectGeneration === this.lastSavedVersion.objectGeneration) {
-      // Core 落盘完整版本与屏障放行时一致：本次同步未改动本章。
+    // 两次读取间可能又有一次落盘；以整章返回的版本为准。
+    if (this.sameVersion(this.lastSavedVersion, result.data.version)) {
       return true
     }
     // 磁盘被外部改写（同步下载/其他端提交）：开启新代次。

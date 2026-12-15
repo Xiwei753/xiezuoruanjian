@@ -133,6 +133,7 @@ export interface NativeCoreExports {
   nativeOpenChapter(projectId: string | null, volumeId: string | null, chapterId: string | null): string
   nativePerformSync(trigger: string | null, forceSync: boolean): Promise<string>
   nativePlanCrossLayerConnection(json: string | null): string
+  nativeReadChapterVersion(projectId: string | null, volumeId: string | null, chapterId: string | null): Promise<string>
   nativeRecordDiagnosticEvent(payload: string | null): number
   nativeRecordEditorChangeStats(eventJson: string | null): Promise<boolean>
   nativeRecordWritingActivitySegment(segmentJson: string | null): Promise<boolean>

@@ -347,6 +347,14 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
       location, '', expected, baseContent, true, proofSnapshotRevision, proofBatchJson)
   }
 
+  async readChapterVersion(chapterId: string): Promise<ResultEnvelope<ChapterVersion>> {
+    const chapter = await this.loadChapter(chapterId)
+    if (!chapter.success || !chapter.data) {
+      return { success: false, errorCode: chapter.errorCode, userMessage: chapter.userMessage }
+    }
+    return this.success(chapter.data.version)
+  }
+
   async saveChapter(chapterId: string, text: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
     await this.delay(300)
     if (!text || text.trim().length === 0) {

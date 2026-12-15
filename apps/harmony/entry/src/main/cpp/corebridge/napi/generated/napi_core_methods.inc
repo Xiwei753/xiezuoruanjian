@@ -2050,6 +2050,37 @@ static napi_value Napi_nativePlanCrossLayerConnection(napi_env env, napi_callbac
     return ReturnJsonString(env, writer_core_plan_cross_layer_connection(arg0.get()));
 }
 
+// nativeReadChapterVersion ← writer_core_read_chapter_version（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
+namespace {
+struct NapiPack_nativeReadChapterVersion {
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+    NapiStringArg arg2;
+};
+}  // namespace
+static char* NapiCall_nativeReadChapterVersion(void* pack) {
+    auto* args = static_cast<NapiPack_nativeReadChapterVersion*>(pack);
+    return writer_core_read_chapter_version(args->arg0.get(), args->arg1.get(), args->arg2.get());
+}
+static napi_value Napi_nativeReadChapterVersion(napi_env env, napi_callback_info info) {
+    napi_value argv[3] = {nullptr};
+    size_t argc = 3;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    auto* pack = new (std::nothrow) NapiPack_nativeReadChapterVersion();
+    if (pack == nullptr) {
+        return napi_arg_invalid_result(env);
+    }
+    if (!napi_arg_get_string(env, argv[0], pack->arg0.out())
+        || !napi_arg_get_string(env, argv[1], pack->arg1.out())
+        || !napi_arg_get_string(env, argv[2], pack->arg2.out())) {
+        delete pack;
+        return napi_arg_invalid_result(env);
+    }
+    return NapiCoreAsyncSubmitJson(env, "nativeReadChapterVersion", pack, NapiCall_nativeReadChapterVersion, NapiCoreDeletePack<NapiPack_nativeReadChapterVersion>);
+}
+
 // nativeRecordEditorChangeStats ← writer_core_record_editor_change_stats（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
 namespace {
 struct NapiPack_nativeRecordEditorChangeStats {

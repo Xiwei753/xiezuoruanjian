@@ -236,6 +236,10 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.chapterBridge.loadChapter(chapterId)
   }
 
+  async readChapterVersion(chapterId: string): Promise<ResultEnvelope<ChapterVersion>> {
+    return this.chapterBridge.readChapterVersion(chapterId)
+  }
+
   async saveChapter(chapterId: string, text: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {
     return this.chapterBridge.saveChapter(chapterId, text)
   }
