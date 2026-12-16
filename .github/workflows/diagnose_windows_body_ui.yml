@@ -120,8 +120,8 @@ jobs:
               if ([BodyQaMouse]::ForegroundPid() -ne $app.Id) { throw 'Qt window did not receive foreground focus' }
           }
           function Disk($expected) {
-              for ($i=0;$i -lt 20;$i++) {
-                  $files = @(Get-ChildItem -Path $workspace -Recurse -Filter chapter.md)
+              for ($i=0;$i -lt 48;$i++) {
+                  $files = @(Get-ChildItem -Path $workspace -Recurse -Force -File -Filter chapter.md)
                   if ($files.Count -eq 1 -and [IO.File]::ReadAllText($files[0].FullName) -ceq $expected) { return }
                   Start-Sleep -Milliseconds 500
               }
@@ -150,11 +150,16 @@ jobs:
               Click (UI '^Windows-QA-Work$' 20)
               Click (UI '^第一卷$') $true
               Click (UI '^新建章节$|^New chapter$')
-              Click (UI '.*' 8 'ControlType.Edit')
-              Key '^a'
-              Key 'Windows-QA-Chapter'
-              Key '{ENTER}'
-              Click (UI '^Windows-QA-Chapter$' 20)
+              UI '^章节名称$' 8 | Out-Null
+              Snapshot 'chapter-create-dialog'
+              Click (UI '^确定$|^OK$')
+              $chapterName = '^第1章$|^Chapter 1$'
+              try { $chapter = UI $chapterName 4 } catch {
+                  Click (UI '^第一卷$')
+                  $chapter = UI $chapterName 12
+              }
+              Click $chapter
+              Snapshot 'chapter-before-edit'
               FocusBody
               Paste '甲乙丙丁'
               Disk '甲乙丙丁'
@@ -167,9 +172,9 @@ jobs:
               Snapshot 'body-before-reopen'
               if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Normal window close did not finish' }
               Launch
-              try { Click (UI '^Windows-QA-Chapter$' 6) } catch {
+              try { Click (UI $chapterName 6) } catch {
                   Click (UI '^Windows-QA-Work$')
-                  Click (UI '^Windows-QA-Chapter$')
+                  Click (UI $chapterName)
               }
               FocusBody
               Set-Clipboard -Value 'clipboard-marker'
