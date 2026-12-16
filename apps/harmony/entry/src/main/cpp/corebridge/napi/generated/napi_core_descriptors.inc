@@ -125,6 +125,7 @@ static const napi_property_descriptor kNapiCoreDescriptors[] = {
     {"nativeOpenChapter", nullptr, Napi_nativeOpenChapter, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativePerformSync", nullptr, Napi_nativePerformSync, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativePlanCrossLayerConnection", nullptr, Napi_nativePlanCrossLayerConnection, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeReadChapterVersion", nullptr, Napi_nativeReadChapterVersion, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeRecordDiagnosticEvent", nullptr, NativeRecordDiagnosticEvent, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeRecordEditorChangeStats", nullptr, Napi_nativeRecordEditorChangeStats, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeRecordWritingActivitySegment", nullptr, Napi_nativeRecordWritingActivitySegment, nullptr, nullptr, nullptr, napi_default, nullptr},

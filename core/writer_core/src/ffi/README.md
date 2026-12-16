@@ -1,5 +1,7 @@
 # Harmony C ABI
 
+鸿蒙正文同步回填用 `writer_core_read_chapter_version` 取得对象代次、修订号和正文摘要，不在信封中携带整章。接口沿用 Core 版本读取和恢复语义，由 Native worker 执行。
+
 开启 `harmony-ffi` 时，[mod.rs](mod.rs) 导出 C ABI。初始化经 bootstrap 将 `Arc<WriterAppService>` 放入 `OnceLock`，后续业务闭包只借用共享实例。并发控制在会话、工作区或领域锁中；NAPI 层决定在 ArkUI 线程还是 worker 调用。网络状态有独立的更新入口。
 
 按域文件声明具体 ABI，例如 [editor_session_ops.rs](editor_session_ops.rs)、[project_ops.rs](project_ops.rs)、[starmap_ops.rs](starmap_ops.rs)。调用方负责保证输入 C 指针在调用期有效并以 NUL 结尾。对于返回的拥有型字符串，在 NAPI 端复制/解码后以 `writer_core_free_string` 释放一次。返回码、JSON envelope 与 `writer_core_get_last_error` 的具体约定看对应导出函数；全局最近错误是诊断信息，业务结果以本次回执为准。[CString 所有权](https://doc.rust-lang.org/std/ffi/struct.CString.html)

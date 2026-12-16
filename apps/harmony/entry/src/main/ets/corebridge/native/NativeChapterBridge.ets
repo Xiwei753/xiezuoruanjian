@@ -3,7 +3,7 @@ import { EditorConflictMaterialRequest, EditorConflictMaterialReceipt } from '..
 import { ChapterLocation, ResultEnvelope } from '../dto/ResultEnvelope'
 import { NativeCoreModule, ChapterLocationFailure } from './NativeCoreModule'
 import { decodeArray } from '../codec/WireDecodeSupport'
-import { decodeChapterMeta, decodeChapterContent, decodeChapterSaveReceipt } from '../codec/ProjectWireDecoders'
+import { decodeChapterMeta, decodeChapterContent, decodeChapterSaveReceipt, decodeChapterVersion } from '../codec/ProjectWireDecoders'
 import { decodeEditorConflictMaterialReceipt } from '../codec/EditorConflictWireDecoders'
 
 function nativeError<T>(e: Object): ResultEnvelope<T> {
@@ -75,6 +75,18 @@ export class NativeChapterBridge {
       const jsonStr: string = this.core.getNativeModule().nativeOpenChapter(loc.projectId, loc.volumeId, chapterId)
       return this.core.decodeEnvelope<ChapterContent>(jsonStr, decodeChapterContent)
     } catch (e) { return nativeError<ChapterContent>(e) }
+  }
+
+  async readChapterVersion(chapterId: string): Promise<ResultEnvelope<ChapterVersion>> {
+    const loc = await this.core.resolveChapterLocation(chapterId)
+    if (!loc) {
+      return chapterLocationError<ChapterVersion>(this.core, chapterId)
+    }
+    try {
+      const jsonStr: string = await this.core.getNativeModule()
+        .nativeReadChapterVersion(loc.projectId, loc.volumeId, chapterId)
+      return this.core.decodeEnvelope<ChapterVersion>(jsonStr, decodeChapterVersion)
+    } catch (e) { return nativeError<ChapterVersion>(e) }
   }
 
   async saveChapter(chapterId: string, text: string): Promise<ResultEnvelope<ChapterSaveReceipt>> {

@@ -468,6 +468,12 @@ char* writer_core_list_volumes(const char* project_id);
 // `project_id`, `volume_id`, and `chapter_id` must be valid null-terminated UTF-8 C strings.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.
 char* writer_core_open_chapter(const char* project_id, const char* volume_id, const char* chapter_id);
+// Reads the persisted chapter version without serializing the body.
+//
+// Safety:
+// `project_id`, `volume_id`, and `chapter_id` must be valid null-terminated UTF-8 C strings.
+// Returns a caller-owned C string. Free with `writer_core_free_string`.
+char* writer_core_read_chapter_version(const char* project_id, const char* volume_id, const char* chapter_id);
 // Safety:
 // `project_id`, `volume_id`, `chapter_id`, and `new_name` must be valid null-terminated UTF-8 C strings.
 // Returns a caller-owned C string. Free with `writer_core_free_string`.

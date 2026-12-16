@@ -251,6 +251,55 @@ pub unsafe extern "C" fn writer_core_open_chapter(
     }
 }
 
+/// Reads the persisted chapter version without serializing the body.
+///
+/// # Safety
+/// `project_id`, `volume_id`, and `chapter_id` must be valid null-terminated UTF-8 C strings.
+/// Returns a caller-owned C string. Free with `writer_core_free_string`.
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_read_chapter_version(
+    project_id: *const c_char,
+    volume_id: *const c_char,
+    chapter_id: *const c_char,
+) -> *mut c_char {
+    let pid = match c_str_to_rust(project_id) {
+        Ok(s) => s,
+        Err(e) => {
+            return err_json(
+                "INVALID_ARGUMENT",
+                &format!("Invalid project_id: error {}", e),
+            )
+        }
+    };
+    let vid = match c_str_to_rust(volume_id) {
+        Ok(s) => s,
+        Err(e) => {
+            return err_json(
+                "INVALID_ARGUMENT",
+                &format!("Invalid volume_id: error {}", e),
+            )
+        }
+    };
+    let cid = match c_str_to_rust(chapter_id) {
+        Ok(s) => s,
+        Err(e) => {
+            return err_json(
+                "INVALID_ARGUMENT",
+                &format!("Invalid chapter_id: error {}", e),
+            )
+        }
+    };
+    match with_app_service(|svc| {
+        let result = svc
+            .read_chapter_version(&pid, &vid, &cid)
+            .map_err(|e| format!("{}", e))?;
+        Ok(result)
+    }) {
+        Ok(data) => ok_json(data),
+        Err(e) => err_json("CHAPTER_NOT_FOUND", &e),
+    }
+}
+
 /// # Safety
 /// `project_id`, `volume_id`, `chapter_id`, and `content` must be valid null-terminated UTF-8 C strings.
 /// Returns a caller-owned C string. Free with `writer_core_free_string`.

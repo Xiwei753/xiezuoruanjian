@@ -32,6 +32,7 @@ export interface IWriterCoreBridge {
   // Chapter
   listChapters(volumeId: string): Promise<ResultEnvelope<ChapterMeta[]>>
   loadChapter(chapterId: string): Promise<ResultEnvelope<ChapterContent>>
+  readChapterVersion(chapterId: string): Promise<ResultEnvelope<ChapterVersion>>
   saveChapter(chapterId: string, text: string): Promise<ResultEnvelope<ChapterSaveReceipt>>
   // Issue #1054：显式空覆盖意图。只有编辑器确认“用户删除事务把非空正文变空”且匹配
   // 精确 sessionId/revision 时才传 true；普通 saveChapter 仍拒绝意外空覆盖。

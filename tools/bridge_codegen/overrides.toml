@@ -448,3 +448,8 @@ async = true
 [[functions]]
 rust = "writer_core_save_project_daily_writing_goal"
 async = true
+
+# 版本探查仍会读取磁盘，不占用 ArkUI 线程。
+[[functions]]
+rust = "writer_core_read_chapter_version"
+async = true

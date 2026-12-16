@@ -10,7 +10,7 @@ const methods = [
   'isRequestCurrent', 'ensureSnapshotSaved', 'enqueueSaveRequest', 'findReusableSaveEntry',
   'refreshSaveIndicators', 'startSaveDrain', 'finishSaveDrain', 'drainSaveQueue',
   'executeSaveRequest', 'receiptMatchesRequest', 'applySaveReceipt', 'advanceSuccessors',
-  'recordSaveFailure', 'performBackgroundSave', 'performGracefulClose', 'closeWithConflictRecovery', 'doGracefulClose'
+  'recordSaveFailure', 'performBackgroundSave', 'performGracefulClose', 'closeWithConflictRecovery', 'doGracefulClose', 'reconcileAfterSync'
 ].map(name => {
   const start = source.search(new RegExp(`^  (?:private )?(?:async )?${name}\\(`, 'm'))
   assert.notEqual(start, -1, name)
@@ -244,4 +244,50 @@ test('post-commit sync notification failure cannot block return or retain acknow
   } finally {
     emitter.emit = originalEmit
   }
+})
+
+test('sync does not transfer the chapter body when the persisted version is unchanged', async () => {
+  const { actor } = setup('原文')
+  const calls = []
+  actor.syncBarrierHeld = true
+  actor.bridge.readChapterVersion = async id => {
+    calls.push(id)
+    return ok({ ...actor.lastSavedVersion })
+  }
+  actor.bridge.loadChapter = async () => assert.fail('unchanged body was loaded')
+  assert.equal(await actor.reconcileAfterSync(), true)
+  assert.deepEqual(calls, ['chapter'])
+})
+
+test('sync reads and uses the chapter body when its persisted version changes', async () => {
+  const { actor } = setup('原文')
+  const calls = []
+  const incoming = version(1, 'incoming')
+  actor.syncBarrierHeld = true
+  actor.bridge.readChapterVersion = async () => {
+    calls.push('version')
+    return ok(incoming)
+  }
+  actor.bridge.loadChapter = async () => {
+    calls.push('body')
+    return ok({ content: '远端正文', version: incoming, meta: { wordCount: 4 } })
+  }
+  actor.beginSessionBoundary = () => 2
+  actor.isReconcileCurrent = () => true
+  actor.editorCoordinator.whenIdle = async () => {}
+  // 会话正关闭；生产流程只更新持久化基线，不重开编辑器。
+  actor.editorCoordinator.getSnapshot = () => null
+  assert.equal(await actor.reconcileAfterSync(), true)
+  assert.deepEqual(calls, ['version', 'body'])
+  assert.equal(actor.lastSavedContent, '远端正文')
+  assert.equal(actor.lastSavedVersion, incoming)
+})
+
+test('sync cannot overwrite the session if the version probe fails', async () => {
+  const { actor } = setup('原文')
+  actor.syncBarrierHeld = true
+  actor.bridge.readChapterVersion = async () => ({ success: false })
+  actor.bridge.loadChapter = async () => assert.fail('failed probe must not load the body')
+  assert.equal(await actor.reconcileAfterSync(), false)
+  assert.equal(actor.lastSavedContent, '原文')
 })

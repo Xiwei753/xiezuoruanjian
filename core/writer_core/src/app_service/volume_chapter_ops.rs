@@ -160,6 +160,16 @@ impl super::WriterAppService {
         self.api.open_chapter(&project_id, &volume_id, &chapter_id)
     }
 
+    /// Read the persisted chapter version without returning the chapter body.
+    pub fn read_chapter_version(
+        &self,
+        project_id: &str,
+        volume_id: &str,
+        chapter_id: &str,
+    ) -> Result<ChapterVersionDto, WriterError> {
+        self.api.read_chapter_version(project_id, volume_id, chapter_id)
+    }
+
     pub fn save_chapter_content(
         &self,
         project_id: String,
