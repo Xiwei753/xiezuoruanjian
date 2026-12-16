@@ -2139,6 +2139,31 @@ impl WriterCoreApi {
             None,
             provider,
         );
+        // 目标清单是发布阶段唯一的批量元数据读取热点。支持按目录树缓存的
+        // Provider 会在这里并发预热缺失目标；未实现该优化的 Provider 忽略。
+        if !Self::sync_cancelled(cancellation_token.as_ref()) {
+            let manifest_prefixes: Vec<String> = pending_commits
+                .iter()
+                .filter(|pending| !pending.prepared_failure)
+                .map(|pending| pending.result.remote_prefix.clone())
+                .collect();
+            if !manifest_prefixes.is_empty() {
+                let prefetch_started = Instant::now();
+                let requests_before = provider.network_metrics().request_count;
+                if let Err(error) = provider.prefetch_manifest_files(&manifest_prefixes) {
+                    log::warn!(
+                        "[sync] prefetch manifest listings failed; continuing with per-target reads: {error}"
+                    );
+                }
+                let requests_after = provider.network_metrics().request_count;
+                log::info!(
+                    "[sync] prefetched manifest listings for {} target(s): {} request(s), {} ms",
+                    manifest_prefixes.len(),
+                    requests_after.saturating_sub(requests_before),
+                    prefetch_started.elapsed().as_millis()
+                );
+            }
+        }
         for (commit_index, pending) in pending_commits.into_iter().enumerate() {
             let PendingTargetCommit {
                 target_index,
@@ -2232,8 +2257,9 @@ impl WriterCoreApi {
                             None
                         };
                         if delta_error.is_none() {
-                            match crate::sync::provider::SyncProvider::list(&target_round, &prefix)
-                            {
+                            match crate::sync::provider::SyncProvider::list_manifest_files(
+                                provider, &prefix,
+                            ) {
                                 Ok(entries) => {
                                     let remote_tree_files: std::collections::HashMap<
                                         String,
@@ -2257,7 +2283,7 @@ impl WriterCoreApi {
                                 }
                                 Err(error) => {
                                     delta_error = Some(format!(
-                                        "list remote tree before manifest publish failed: {error}"
+                                        "list remote manifest storage before manifest publish failed: {error}"
                                     ));
                                 }
                             }

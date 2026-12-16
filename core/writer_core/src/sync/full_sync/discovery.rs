@@ -18,8 +18,11 @@ pub(crate) fn is_remote_project_id(project_id: &str) -> bool {
 
 /// 作品目录下相对路径是否代表作品内容，而不是同步索引或 generation 目录。
 pub(crate) fn is_project_content_path(relative: &str) -> bool {
+    let relative = relative.trim_start_matches('/');
     !relative.is_empty()
+        && relative != "app-meta"
         && !relative.starts_with(SYNC_META_DIR)
+        && relative != "__generations__"
         && !relative.starts_with("__generations__/")
         && !relative.contains("/__generations__/")
 }

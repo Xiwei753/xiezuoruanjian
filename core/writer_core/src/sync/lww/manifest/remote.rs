@@ -234,7 +234,7 @@ pub(crate) fn fetch_remote_manifest_at(
     }
     let shard_prefix = legacy_shards_prefix();
     let mut shard_paths: Vec<String> = provider
-        .list(remote_prefix)?
+        .list_objects(remote_prefix)?
         .into_iter()
         .map(|entry| entry.path)
         .filter(|path| path.starts_with(&shard_prefix))
