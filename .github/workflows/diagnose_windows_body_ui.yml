@@ -39,6 +39,13 @@ jobs:
           using System;
           using System.Runtime.InteropServices;
           public static class BodyQaMouse {
+              [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+              [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+              public static uint ForegroundPid() {
+                  uint process;
+                  GetWindowThreadProcessId(GetForegroundWindow(), out process);
+                  return process;
+              }
               [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
               [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
               public static void Click(int x,int y,bool right) {
@@ -84,7 +91,14 @@ jobs:
                   Start-Sleep -Seconds 1
               }
               if (!$app.MainWindowHandle) { throw 'App window did not open' }
-              if (!$keys.AppActivate($app.Id)) { throw 'App window did not activate' }
+              $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+              $bounds = $window.Current.BoundingRectangle
+              Write-Host ("BODY_UI_WINDOW=" + $window.Current.Name)
+              if ([BodyQaMouse]::ForegroundPid() -ne $app.Id) {
+                  [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.5),[int]($bounds.Y+12),$false)
+                  Start-Sleep -Milliseconds 500
+              }
+              if ([BodyQaMouse]::ForegroundPid() -ne $app.Id) { throw 'App window did not receive foreground input focus' }
           }
           function Disk($expected) {
               for ($i=0;$i -lt 20;$i++) {
