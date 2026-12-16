@@ -172,7 +172,7 @@ jobs:
                           const auto* trace_key = static_cast<QKeyEvent*>(event);
                           if (trace_key->key() == Qt::Key_Backspace || trace_key->key() == Qt::Key_Delete
                               || trace_key->nativeVirtualKey() == 8u || trace_key->nativeVirtualKey() == 46u) {
-                              qInfo("[body-key-trace] type=%d qt=%x native=%u modifiers=%x editor=%d window=%d ime=%d ignored=%d",
+                              qWarning("[body-key-trace] type=%d qt=%x native=%u modifiers=%x editor=%d window=%d ime=%d ignored=%d",
                                     static_cast<int>(event->type()), trace_key->key(), trace_key->nativeVirtualKey(),
                                     static_cast<int>(trace_key->modifiers()), obj == editor_item, obj == watched_window,
                                     ime_adapter.ime_composing, ime_adapter.should_ignore_key_event(trace_key));
@@ -449,6 +449,12 @@ jobs:
               if ($backspaceSaved) { Write-Host 'BODY_UI_BACKSPACE_SAVED=甲丙' }
               Snapshot 'body-before-reopen'
               if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Normal window close did not finish' }
+              Write-Host '--- First editor session key routing ---'
+              $firstErr = $appErr.GetAwaiter().GetResult()
+              $firstOut = $appOut.GetAwaiter().GetResult()
+              ($firstErr + [Environment]::NewLine + $firstOut) -split '\r?\n' |
+                  Where-Object { $_ -match 'body-key-trace|InputMethodEvent|focus_item|SujianWindowProbe' } |
+                  ForEach-Object { Write-Host $_ }
               Launch
               try { Click (UI $chapterName 6) } catch {
                   Click (UI '^Windows-QA-Work$')
