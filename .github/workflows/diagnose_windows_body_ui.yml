@@ -83,22 +83,34 @@ jobs:
           function Key($inputKeys) { $keys.SendKeys($inputKeys); Start-Sleep -Milliseconds 350 }
           function Paste($s) { Set-Clipboard -Value $s; Key '^v' }
           function Launch {
-              $script:app = Start-Process $exe -WorkingDirectory $installed -PassThru
-              for ($i=0; $i -lt 40; $i++) {
-                  $app.Refresh()
-                  if ($app.HasExited) { throw 'App exited before the editor opened' }
-                  if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
+              $psi = [Diagnostics.ProcessStartInfo]::new()
+              $psi.FileName = $exe
+              $psi.WorkingDirectory = $installed
+              $psi.UseShellExecute = $false
+              $psi.CreateNoWindow = $true
+              $psi.RedirectStandardOutput = $true
+              $psi.RedirectStandardError = $true
+              $script:app = [Diagnostics.Process]::Start($psi)
+              $script:appOut = $app.StandardOutput.ReadToEndAsync()
+              $script:appErr = $app.StandardError.ReadToEndAsync()
+              $window = $null
+              for ($i=0; $i -lt 45; $i++) {
+                  if ($app.HasExited) { throw ("App exited before the editor opened: " + $app.ExitCode) }
+                  $window = $desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$all) | Where-Object {
+                      $_.Current.ProcessId -eq $app.Id -and $_.Current.ClassName -match '^Qt' -and -not $_.Current.IsOffscreen
+                  } | Select-Object -First 1
+                  if ($window) { break }
                   Start-Sleep -Seconds 1
               }
-              if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'App window did not open' }
-              $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+              if (!$window) { throw 'Visible Qt window not found' }
               $bounds = $window.Current.BoundingRectangle
-              Write-Host ("BODY_UI_WINDOW=" + $window.Current.Name)
+              $script:qtHandle = [IntPtr]::new($window.Current.NativeWindowHandle)
+              Write-Host ("BODY_UI_WINDOW=" + $window.Current.Name + " / " + $window.Current.ClassName)
               if ([BodyQaMouse]::ForegroundPid() -ne $app.Id) {
                   [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.5),[int]($bounds.Y+12),$false)
                   Start-Sleep -Milliseconds 500
               }
-              if ([BodyQaMouse]::ForegroundPid() -ne $app.Id) { throw 'App window did not receive foreground input focus' }
+              if ([BodyQaMouse]::ForegroundPid() -ne $app.Id) { throw 'Qt window did not receive foreground focus' }
           }
           function Disk($expected) {
               for ($i=0;$i -lt 20;$i++) {
@@ -109,7 +121,7 @@ jobs:
               throw "正文没有持久化为预期内容：$expected"
           }
           function FocusBody {
-              $bounds = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).Current.BoundingRectangle
+              $bounds = [System.Windows.Automation.AutomationElement]::FromHandle($qtHandle).Current.BoundingRectangle
               [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.49),[int]($bounds.Y+$bounds.Height*0.50),$false)
           }
           try {
@@ -154,6 +166,9 @@ jobs:
               Snapshot 'body-after-reopen'
           } catch {
               Snapshot 'body-failure'
+              if ($app -and !$app.HasExited) { $app.Kill(); $app.WaitForExit() }
+              if ($appErr -and $appErr.IsCompletedSuccessfully) { Write-Host $appErr.Result }
+              if ($appOut -and $appOut.IsCompletedSuccessfully) { Write-Host $appOut.Result }
               throw
           } finally {
               if ($app -and !$app.HasExited) { $app.CloseMainWindow() | Out-Null }
