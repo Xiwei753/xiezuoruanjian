@@ -16,6 +16,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           QT_ACCESSIBILITY: '1'
+          SUJIAN_EDITOR_DEBUG: '1'
         run: |
           $ErrorActionPreference = 'Stop'
           $qa = Join-Path $env:RUNNER_TEMP "body-ui-qa"
@@ -191,12 +192,20 @@ jobs:
               if ($deleteText) { Write-Host 'BODY_UI_DELETE_VISIBLE=甲丙丁' }
               $deleteSaved = Disk '甲丙丁' 'delete'
               if ($deleteSaved) { Write-Host 'BODY_UI_DELETE_SAVED=甲丙丁' }
-              # ReadBody selects the entire line. Right collapses it to the trailing edge.
-              Key '{RIGHT}'
+              # Click just past the first line (confirmed in this production installer at 1024×768).
+              $bounds = [System.Windows.Automation.AutomationElement]::FromHandle($qtHandle).Current.BoundingRectangle
+              [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.59),[int]($bounds.Y+$bounds.Height*0.27),$false)
+              Start-Sleep -Milliseconds 500
+              Snapshot 'body-before-backspace'
               Key '{BACKSPACE}'
-              $backspaceText = ReadBody '甲丙' 'backspace'
+              $backspaceText = ReadBody '甲丙' 'backspace-mouse-caret'
               if (!$backspaceText) {
-                  Key '{RIGHT}'
+                  [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.59),[int]($bounds.Y+$bounds.Height*0.27),$false)
+                  Key 'z'
+                  Snapshot 'body-after-typing-z'
+                  Key '{BACKSPACE}'
+                  ReadBody '甲丙丁' 'backspace-immediately-after-typing-z' | Out-Null
+                  [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.59),[int]($bounds.Y+$bounds.Height*0.27),$false)
                   [BodyQaMouse]::Tap(8)
                   Start-Sleep -Milliseconds 500
                   $backspaceText = ReadBody '甲丙' 'native-backspace'
