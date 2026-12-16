@@ -28,3 +28,7 @@ pwsh -File apps/windows/qt/scripts/package.ps1
 - [windows_render_backend.rs](src/windows_overrides/native/windows_render_backend.rs) 读取 QQuickWindow 实际图形 API 与 QRC 着色器资源的诊断数据。星图与正文仍由共享 QSG 节点绘制。Windows 专属 Agent 宿主和 MCP bridge 的起点在 [src/bin](src/bin/)，会话及工作目录的覆盖集中在 [agent_runtime](src/windows_overrides/agent_runtime/)。 Windows MCP 中继用拥有所有权的 Win32 句柄管理后台线程；named pipe 的 ACL 在建管道时应用，临时安全描述符不跨线程。
 
 软件渲染的逐笔图层和 Linux 共用；Rust 实现随共享目录镜像，C++ 图像节点头文件直接从共享源目录包含。
+
+## 临时诊断：Windows 正文删除键
+
+诊断分支在 Windows runner 安装后用合成章节检查 Win32 Delete、Backspace 通过 Qt 输入过滤器修改正文，再单独校验 Core 版本化保存及重开。诊断构建只供复现，不上传用户安装包。

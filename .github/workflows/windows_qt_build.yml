@@ -170,7 +170,7 @@ jobs:
         shell: pwsh
         run: ./apps/windows/qt/scripts/package.ps1
 
-      - name: Install and run Windows Qt QML startup
+      - name: Validate Windows Delete and Backspace after installation
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -199,7 +199,8 @@ jobs:
           $craftBin = (Join-Path $env:CRAFT_ROOT "bin")
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -ne $craftBin }) -join ';'
 
-          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:QT_QPA_PLATFORM = "windows"
+          $env:SUJIAN_CI_DELETE_FIXTURE = Join-Path $env:RUNNER_TEMP "sujian-delete-fixture"
           $env:QT_QUICK_BACKEND = "software"
           $env:SUJIAN_QML_PROBE = "1"
           $env:QML_IMPORT_TRACE = "1"
@@ -219,13 +220,10 @@ jobs:
             if (Test-Path $stderr) { Get-Content -LiteralPath $stderr -Tail 160 | ForEach-Object { Write-Host $_ } }
           }
           if ($code -ne 0) { throw "Windows Qt QML startup failed: exit code $code" }
+          if (-not (Select-String -LiteralPath $stderr -Pattern "SUJIAN_WINDOWS_DELETE_OK" -Quiet)) {
+            throw "Windows Delete and Backspace probe did not finish"
+          }
           if (-not (Select-String -LiteralPath $stderr -Pattern "SUJIAN_QML_PROBE_OK" -Quiet)) {
             throw "Windows Qt QML startup did not reach the loaded state"
           }
 
-      - name: Upload Windows Qt installer
-        uses: actions/upload-artifact@v7
-        with:
-          path: apps/windows/qt/dist/sujian-windows-qt-x64-setup.exe
-          if-no-files-found: error
-          archive: false

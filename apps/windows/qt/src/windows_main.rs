@@ -24,6 +24,9 @@ use backend::app_backend::{debug_error_static, debug_log_static, debug_warn_stat
 use backend::diagnostics;
 use backend::BackendRuntime;
 
+#[path = "windows_delete_probe.rs"]
+mod delete_probe;
+
 include!(concat!(env!("OUT_DIR"), "/qrc_resources.rs"));
 
 static QML_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
@@ -525,6 +528,16 @@ pub fn run() {
         std::process::exit(1);
     }
     startup_mark("qml_load_ready", "QML loaded");
+    if let Some(root) = std::env::var_os("SUJIAN_CI_DELETE_FIXTURE") {
+        match delete_probe::run(Path::new(&root)) {
+            Ok(()) => eprintln!("SUJIAN_WINDOWS_DELETE_OK"),
+            Err(error) => {
+                eprintln!("SUJIAN_WINDOWS_DELETE_FAILED: {error}");
+                startup_mark_exit(1);
+                std::process::exit(1);
+            }
+        }
+    }
     if std::env::var_os("SUJIAN_QML_PROBE").is_some() {
         eprintln!("SUJIAN_QML_PROBE_OK");
         startup_mark_exit(0);
