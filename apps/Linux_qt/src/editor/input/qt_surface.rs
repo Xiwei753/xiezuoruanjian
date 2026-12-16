@@ -159,6 +159,21 @@ cpp! {{
             if (obj != editor_item) return false;
 
             switch (event->type()) {
+            case QEvent::ShortcutOverride: {
+#ifdef Q_OS_WIN
+                auto* key = static_cast<QKeyEvent*>(event);
+                // The writing surface owns unmodified Backspace while focused.
+                // Accepting only the override lets Qt deliver the usual KeyPress;
+                // the existing input/IME path still owns the actual edit.
+                if (key->key() == Qt::Key_Backspace
+                    && key->modifiers() == Qt::NoModifier
+                    && editor_item->hasActiveFocus()) {
+                    key->accept();
+                    return true;
+                }
+#endif
+                return false;
+            }
             case QEvent::KeyPress: {
                 auto* ke = static_cast<QKeyEvent*>(event);
                 return handle_key_press(obj, ke);
