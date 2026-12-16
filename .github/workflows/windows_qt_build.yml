@@ -177,7 +177,7 @@ jobs:
           $installer = (Resolve-Path "./apps/windows/qt/dist/sujian-windows-qt-x64-setup.exe").Path
           $deployDir = Join-Path $env:RUNNER_TEMP "sujian-installed"
           $installLog = Join-Path $env:RUNNER_TEMP "sujian-install.log"
-          $arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$deployDir`" /LOG=`"$installLog`""
+          $arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=chinesesimplified /DIR=`"$deployDir`" /LOG=`"$installLog`""
           $setup = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
           if ($setup.ExitCode -ne 0) {
             if (Test-Path -LiteralPath $installLog) { Get-Content -LiteralPath $installLog -Tail 80 }

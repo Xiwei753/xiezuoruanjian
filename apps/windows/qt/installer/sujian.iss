@@ -17,10 +17,24 @@ OutputBaseFilename=sujian-windows-qt-x64-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+LanguageDetectionMethod=uilanguage
+
+[Languages]
+Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 ; Keep the deployed Qt/KDE layout intact; qt.conf resolves plugins relative to the EXE.
 Source: "..\dist\release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+Source: "languages\ChineseSimplified-LICENSE.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+
 [Icons]
 Name: "{userprograms}\素笺"; Filename: "{app}\sujian-windows-qt.exe"; WorkingDir: "{app}"
+Name: "{userdesktop}\素笺"; Filename: "{app}\sujian-windows-qt.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\sujian-windows-qt.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,素笺}"; Flags: nowait postinstall skipifsilent
