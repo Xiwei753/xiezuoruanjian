@@ -68,6 +68,10 @@ jobs:
           function UI($match,[int]$seconds = 12) {
               for ($j = 0; $j -lt $seconds * 2; $j++) {
                   $elements = @($desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$all) | Where-Object { $_.Current.ProcessId -eq $app.Id } | ForEach-Object { $_.FindAll($scope,$all) })
+                  if ($qtHandle -ne [IntPtr]::Zero) {
+                      $nativeRoot = [System.Windows.Automation.AutomationElement]::FromHandle($qtHandle)
+                      $elements += @($nativeRoot.FindAll($scope,$all))
+                  }
                   $e = $elements | Where-Object { $_.Current.Name -match $match -and -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
                   if ($e) { return $e }
                   Start-Sleep -Milliseconds 500
@@ -93,18 +97,21 @@ jobs:
               $script:app = [Diagnostics.Process]::Start($psi)
               $script:appOut = $app.StandardOutput.ReadToEndAsync()
               $script:appErr = $app.StandardError.ReadToEndAsync()
-              $window = $null
+              $script:qtHandle = [IntPtr]::Zero
               for ($i=0; $i -lt 45; $i++) {
                   if ($app.HasExited) { throw ("App exited before the editor opened: " + $app.ExitCode) }
-                  $window = $desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$all) | Where-Object {
-                      $_.Current.ProcessId -eq $app.Id -and $_.Current.ClassName -match '^Qt' -and -not $_.Current.IsOffscreen
-                  } | Select-Object -First 1
-                  if ($window) { break }
+                  if ([BodyQaMouse]::ForegroundPid() -eq $app.Id) {
+                      $script:qtHandle = [BodyQaMouse]::GetForegroundWindow()
+                  } else {
+                      $app.Refresh()
+                      $script:qtHandle = $app.MainWindowHandle
+                  }
+                  if ($qtHandle -ne [IntPtr]::Zero) { break }
                   Start-Sleep -Seconds 1
               }
-              if (!$window) { throw 'Visible Qt window not found' }
+              if ($qtHandle -eq [IntPtr]::Zero) { throw 'Visible app window not found' }
+              $window = [System.Windows.Automation.AutomationElement]::FromHandle($qtHandle)
               $bounds = $window.Current.BoundingRectangle
-              $script:qtHandle = [IntPtr]::new($window.Current.NativeWindowHandle)
               Write-Host ("BODY_UI_WINDOW=" + $window.Current.Name + " / " + $window.Current.ClassName)
               if ([BodyQaMouse]::ForegroundPid() -ne $app.Id) {
                   [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.5),[int]($bounds.Y+12),$false)
