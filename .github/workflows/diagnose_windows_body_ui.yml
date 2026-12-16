@@ -119,13 +119,28 @@ jobs:
               }
               if ([BodyQaMouse]::ForegroundPid() -ne $app.Id) { throw 'Qt window did not receive foreground focus' }
           }
-          function Disk($expected) {
-              for ($i=0;$i -lt 48;$i++) {
-                  $files = @(Get-ChildItem -Path $workspace -Recurse -Force -File -Filter chapter.md)
-                  if ($files.Count -eq 1 -and [IO.File]::ReadAllText($files[0].FullName) -ceq $expected) { return }
+          $script:bodyPath = $null
+          function Disk($expected, $stage) {
+              $files = @()
+              for ($i=0;$i -lt 24;$i++) {
+                  $files = @(Get-ChildItem -LiteralPath $qa -Recurse -Force -File -Filter chapter.md -ErrorAction SilentlyContinue)
+                  $found = @($files | Where-Object { [IO.File]::ReadAllText($_.FullName) -ceq $expected })
+                  if (!$script:bodyPath -and $found.Count -eq 1) { $script:bodyPath = $found[0].FullName }
+                  if ($script:bodyPath -and (Test-Path -LiteralPath $script:bodyPath) -and [IO.File]::ReadAllText($script:bodyPath) -ceq $expected) { return $true }
                   Start-Sleep -Milliseconds 500
               }
-              throw "正文没有持久化为预期内容：$expected"
+              Write-Host ("BODY_UI_DISK_MISS=" + $stage + "; files=" + $files.Count)
+              foreach ($f in $files) { Write-Host ($f.FullName + " => [" + [IO.File]::ReadAllText($f.FullName) + "]") }
+              return $false
+          }
+          function ReadBody($expected, $stage) {
+              Set-Clipboard -Value 'clipboard-marker'
+              Key '^a'
+              Key '^c'
+              $actual = Get-Clipboard -Raw
+              Write-Host ("BODY_UI_TEXT=" + $stage + " [" + $actual + "]")
+              Snapshot ("body-" + $stage)
+              return ($actual -ceq $expected)
           }
           function FocusBody {
               $bounds = [System.Windows.Automation.AutomationElement]::FromHandle($qtHandle).Current.BoundingRectangle
@@ -162,13 +177,21 @@ jobs:
               Snapshot 'chapter-before-edit'
               FocusBody
               Paste '甲乙丙丁'
-              Disk '甲乙丙丁'
-              Key '^{HOME}{RIGHT}{DELETE}'
-              Disk '甲丙丁'
-              Write-Host 'BODY_UI_DELETE_SAVED=甲丙丁'
-              Key '^{END}{BACKSPACE}'
-              Disk '甲丙'
-              Write-Host 'BODY_UI_BACKSPACE_SAVED=甲丙'
+              $typed = ReadBody '甲乙丙丁' 'inserted'
+              $initialSaved = Disk '甲乙丙丁' 'inserted'
+              Key '^{HOME}'
+              Key '{RIGHT}'
+              Key '{DELETE}'
+              $deleteText = ReadBody '甲丙丁' 'delete'
+              if ($deleteText) { Write-Host 'BODY_UI_DELETE_VISIBLE=甲丙丁' }
+              $deleteSaved = Disk '甲丙丁' 'delete'
+              if ($deleteSaved) { Write-Host 'BODY_UI_DELETE_SAVED=甲丙丁' }
+              Key '^{END}'
+              Key '{BACKSPACE}'
+              $backspaceText = ReadBody '甲丙' 'backspace'
+              if ($backspaceText) { Write-Host 'BODY_UI_BACKSPACE_VISIBLE=甲丙' }
+              $backspaceSaved = Disk '甲丙' 'backspace'
+              if ($backspaceSaved) { Write-Host 'BODY_UI_BACKSPACE_SAVED=甲丙' }
               Snapshot 'body-before-reopen'
               if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Normal window close did not finish' }
               Launch
@@ -177,11 +200,9 @@ jobs:
                   Click (UI $chapterName)
               }
               FocusBody
-              Set-Clipboard -Value 'clipboard-marker'
-              Key '^a^c'
-              if ((Get-Clipboard -Raw) -cne '甲丙') { throw 'Reopened visible editor did not return the saved text' }
+              if (!(ReadBody '甲丙' 'reopen')) { throw 'Reopened visible editor did not return the saved text' }
               Write-Host 'BODY_UI_REOPEN_OK=甲丙'
-              Snapshot 'body-after-reopen'
+              if (!($typed -and $initialSaved -and $deleteText -and $deleteSaved -and $backspaceText -and $backspaceSaved)) { throw 'Visible or durable body assertions failed; see step markers' }
           } catch {
               Snapshot 'body-failure'
               if ($app -and !$app.HasExited) { $app.Kill(); $app.WaitForExit() }
