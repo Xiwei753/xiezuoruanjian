@@ -65,14 +65,14 @@ jobs:
               $g = [Drawing.Graphics]::FromImage($im)
               try { $g.CopyFromScreen(0,0,0,0,$im.Size); $im.Save((Join-Path $qa "$name.png"),[Drawing.Imaging.ImageFormat]::Png) } finally { $g.Dispose(); $im.Dispose() }
           }
-          function UI($match,[int]$seconds = 12) {
+          function UI($match,[int]$seconds = 12,[string]$controlType = '') {
               for ($j = 0; $j -lt $seconds * 2; $j++) {
                   $elements = @($desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$all) | Where-Object { $_.Current.ProcessId -eq $app.Id } | ForEach-Object { $_.FindAll($scope,$all) })
                   if ($qtHandle -ne [IntPtr]::Zero) {
                       $nativeRoot = [System.Windows.Automation.AutomationElement]::FromHandle($qtHandle)
                       $elements += @($nativeRoot.FindAll($scope,$all))
                   }
-                  $e = $elements | Where-Object { $_.Current.Name -match $match -and -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+                  $e = $elements | Where-Object { $_.Current.Name -match $match -and (!$controlType -or $_.Current.ControlType.ProgrammaticName -eq $controlType) -and -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
                   if ($e) { return $e }
                   Start-Sleep -Milliseconds 500
               }
@@ -140,13 +140,19 @@ jobs:
               Key '{ENTER}'
               Click (UI '^(选择文件夹|Select Folder)$')
               Click (UI '^新建作品$|^New project$' 20)
-              Paste 'Windows-QA-Work'
-              Key '{ENTER}'
+              $createButton = UI '^创建$|^Create$' 10 # wait for the actual dialog before focusing the field
+              try { Click (UI '.*' 3 'ControlType.Edit') } catch {
+                  $b = [System.Windows.Automation.AutomationElement]::FromHandle($qtHandle).Current.BoundingRectangle
+                  [BodyQaMouse]::Click([int]($b.X+$b.Width*0.5),[int]($b.Y+$b.Height*0.558),$false)
+              }
+              Key 'Windows-QA-Work'
+              Click (UI '^创建$|^Create$')
               Click (UI '^Windows-QA-Work$' 20)
               Click (UI '^第一卷$') $true
               Click (UI '^新建章节$|^New chapter$')
+              Click (UI '.*' 8 'ControlType.Edit')
               Key '^a'
-              Paste 'Windows-QA-Chapter'
+              Key 'Windows-QA-Chapter'
               Key '{ENTER}'
               Click (UI '^Windows-QA-Chapter$' 20)
               FocusBody
