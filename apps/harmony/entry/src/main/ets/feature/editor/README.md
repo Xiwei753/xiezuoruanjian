@@ -1,5 +1,7 @@
 # 正文编辑、保存与校对
 
+正文目录里删除卷和章节共用结果处理：失败沿用现有操作失败提示，留在当前页；删除成功才刷新目录或切离已删章节。
+
 同步回填在同步屏障内先通过 `readChapterVersion` 比对当前章的对象代次、修订号和正文摘要；版本一致不向 ArkTS 传正文。有变化才打开整章，并以整章回执上的版本继续原来的重绑和冲突处理。
 
 [WritingScreen](ui/WritingScreen.ets) 组装当前章节的工作流、写作组件和侧栏。[SujianEditor](ui/SujianEditor.ets) 用 `RichEditorStyledStringController` 驱动 ArkUI 原生 RichEditor，输入法、选区、换行、字形命中和滚动沿用系统实现。首行缩进用 [StyledParagraphIndent](input/StyledParagraphIndent.ets) 构造的 `ParagraphStyle.textIndent` 表示，纯文本与字节坐标保持一致。
