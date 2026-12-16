@@ -13,7 +13,7 @@ pwsh -File apps/windows/qt/scripts/build.ps1 -Configuration release -QtRoot <Cra
 pwsh -File apps/windows/qt/scripts/package.ps1
 ```
 
-`<CraftRoot>` 指向带有 `bin/qmake.exe`、QML 模块和 KDE 运行时的安装目录。脚本准备内置校对资源，构建后在本目录生成中间目录 `dist/release/`。发布打包需要 [Inno Setup 6.3 或更新的 6.x](https://jrsoftware.org/ishelp/topic_compilercmdline.htm)，产物为 `dist/sujian-windows-qt-x64-setup.exe`。CI 先安装到临时目录并启动 QML，再上传安装程序。安装仅作用于当前 Windows 用户，创建开始菜单入口，可在系统设置中卸载；安装器只管理程序文件，不删除用户数据。模型与运行时资产见 [校对模型资产](../../../packaging/correction/README.md)。
+`<CraftRoot>` 指向带有 `bin/qmake.exe`、QML 模块和 KDE 运行时的安装目录。脚本准备内置校对资源，构建后在本目录生成中间目录 `dist/release/`。发布打包需要 [Inno Setup 6.5 或更新的 6.x](https://jrsoftware.org/ishelp/topic_compilercmdline.htm)，产物为 `dist/sujian-windows-qt-x64-setup.exe`。CI 先安装到临时目录并启动 QML，再上传安装程序。安装仅作用于当前 Windows 用户，安装向导和卸载支持简体中文与英文，按 Windows 界面语言预选；用户可切换。安装创建开始菜单入口，可选择桌面快捷方式，完成页可启动素笺，也可在系统设置中卸载；安装器只管理程序文件，不删除用户数据。模型与运行时资产见 [校对模型资产](../../../packaging/correction/README.md)。
 
 ## 共享源码装配
 
