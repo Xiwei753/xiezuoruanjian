@@ -24,8 +24,7 @@ use backend::app_backend::{debug_error_static, debug_log_static, debug_warn_stat
 use backend::diagnostics;
 use backend::BackendRuntime;
 
-#[path = "windows_delete_probe.rs"]
-mod delete_probe;
+use crate::windows_delete_probe as delete_probe;
 
 include!(concat!(env!("OUT_DIR"), "/qrc_resources.rs"));
 
