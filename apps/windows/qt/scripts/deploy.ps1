@@ -324,7 +324,7 @@ Write-Host "Windows 内置纠错模型和 ONNX Runtime 已部署：$ModelTarget"
 
 $QtConfig = Join-Path $AppDir "qt.conf"
 if (-not (Test-Path -LiteralPath $QtConfig -PathType Leaf)) {
-    throw "缺少 Windows Qt 便携包的 qt.conf：$QtConfig"
+    throw "缺少 Windows Qt 部署目录的 qt.conf：$QtConfig"
 }
 Copy-Item -LiteralPath $QtConfig -Destination (Join-Path $OutputDir "qt.conf") -Force
 
