@@ -81,3 +81,6 @@ pub use shared::{
 
 #[cfg(windows)]
 pub mod windows_main;
+
+#[cfg(windows)]
+mod windows_delete_probe;
