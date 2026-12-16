@@ -87,10 +87,10 @@ jobs:
               for ($i=0; $i -lt 40; $i++) {
                   $app.Refresh()
                   if ($app.HasExited) { throw 'App exited before the editor opened' }
-                  if ($app.MainWindowHandle) { break }
+                  if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
                   Start-Sleep -Seconds 1
               }
-              if (!$app.MainWindowHandle) { throw 'App window did not open' }
+              if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'App window did not open' }
               $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
               $bounds = $window.Current.BoundingRectangle
               Write-Host ("BODY_UI_WINDOW=" + $window.Current.Name)
