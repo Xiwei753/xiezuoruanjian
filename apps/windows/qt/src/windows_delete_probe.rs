@@ -9,13 +9,6 @@ use std::{ffi::c_void, path::Path};
 use writer_core::api::WriterCoreApi;
 use writer_core::storage::{ensure_workspace_repo, git_repo_layout::GitRepoLayout};
 
-cpp! {{
-    #include <QCoreApplication>
-    #include <QQuickItem>
-    #include <QQuickWindow>
-    #include <windows.h>
-}}
-
 struct Surface {
     window: *mut c_void,
     item: *mut c_void,
