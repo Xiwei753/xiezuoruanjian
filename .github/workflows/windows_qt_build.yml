@@ -262,13 +262,11 @@ jobs:
           $qa = Join-Path $env:RUNNER_TEMP "body-ui-qa"
           $workspace = Join-Path $qa 'workspace'
           New-Item -ItemType Directory -Path $qa,$workspace | Out-Null
-          $setup = (Resolve-Path './apps/windows/qt/dist/sujian-windows-qt-x64-setup.exe').Path
           Remove-Item Env:QT_PLUGIN_PATH,Env:QML2_IMPORT_PATH,Env:QML_IMPORT_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
           $craftBin = Join-Path $env:CRAFT_ROOT 'bin'
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -ne $craftBin }) -join ';'
-          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Sujian'
-          $p = Start-Process $setup -ArgumentList '/LANG=chinesesimplified /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-          if ($p.ExitCode) { throw ('Setup exit ' + $p.ExitCode) }
+          # Reuse the instrumented installer deployment from the preceding step.
+          $installed = Join-Path $env:RUNNER_TEMP 'sujian-installed'
           $exe = Join-Path $installed 'sujian-windows-qt.exe'
           if (!(Test-Path -LiteralPath $exe)) { throw 'Installed exe missing' }
           Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing,System.Windows.Forms
