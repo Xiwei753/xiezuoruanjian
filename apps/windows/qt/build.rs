@@ -80,6 +80,10 @@ fn main() {
     for header in [
         "QByteArray",
         "QMessageLogContext",
+        "QCoreApplication",
+        "QQuickItem",
+        "QQuickWindow",
+        "windows.h",
         "QQmlComponent",
         "QQmlContext",
         "QQmlEngine",
