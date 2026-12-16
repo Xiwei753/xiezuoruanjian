@@ -1,0 +1,152 @@
+name: Windows installed app writing smoke
+on:
+  push:
+    branches: [diagnostics/windows-delete-key]
+    paths: ['.github/workflows/diagnose_windows_body_ui.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  body-ui:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - name: Exercise installed Windows editor with synthetic text
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QT_ACCESSIBILITY: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qa = Join-Path $env:RUNNER_TEMP "body-ui-qa"
+          $workspace = Join-Path $qa 'workspace'
+          New-Item -ItemType Directory -Path $qa,$workspace | Out-Null
+          $archive = Join-Path $qa 'setup.zip'
+          $setup = Join-Path $qa 'sujian-windows-qt-x64-setup.exe'
+          cmd /d /c ('gh api repos/' + $env:GITHUB_REPOSITORY + '/actions/artifacts/16987781920/zip > "' + $archive + '"')
+          if ($LASTEXITCODE) { throw 'Installer download failed' }
+          $stream = [IO.File]::OpenRead($archive)
+          try { $zip = ($stream.ReadByte() -eq 0x50 -and $stream.ReadByte() -eq 0x4b) } finally { $stream.Dispose() }
+          if ($zip) { Expand-Archive -LiteralPath $archive -DestinationPath $qa } else { Move-Item $archive $setup }
+          if ((Get-FileHash -LiteralPath $setup).Hash -ne '5efdb1e3ab15ba3c6d97d4a07e12bc184b15fe25953bdfe1ac74369fe7e26953') { throw 'Wrong installer' }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Sujian'
+          $p = Start-Process $setup -ArgumentList '/LANG=chinesesimplified /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw ('Setup exit ' + $p.ExitCode) }
+          $exe = Join-Path $installed 'sujian-windows-qt.exe'
+          if (!(Test-Path -LiteralPath $exe)) { throw 'Installed exe missing' }
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing,System.Windows.Forms
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class BodyQaMouse {
+              [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+              [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
+              public static void Click(int x,int y,bool right) {
+                  SetCursorPos(x,y);
+                  mouse_event(right ? 8u : 2u,0,0,0,UIntPtr.Zero);
+                  mouse_event(right ? 16u : 4u,0,0,0,UIntPtr.Zero);
+              }
+          }
+          '@
+          $desktop = [System.Windows.Automation.AutomationElement]::RootElement
+          $all = [System.Windows.Automation.Condition]::TrueCondition
+          $scope = [System.Windows.Automation.TreeScope]::Descendants
+          $keys = New-Object -ComObject WScript.Shell
+          function Snapshot($name) {
+              $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $im = [Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
+              $g = [Drawing.Graphics]::FromImage($im)
+              try { $g.CopyFromScreen(0,0,0,0,$im.Size); $im.Save((Join-Path $qa "$name.png"),[Drawing.Imaging.ImageFormat]::Png) } finally { $g.Dispose(); $im.Dispose() }
+          }
+          function UI($match,[int]$seconds = 12) {
+              for ($j = 0; $j -lt $seconds * 2; $j++) {
+                  $elements = @($desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$all) | Where-Object { $_.Current.ProcessId -eq $app.Id } | ForEach-Object { $_.FindAll($scope,$all) })
+                  $e = $elements | Where-Object { $_.Current.Name -match $match -and -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+                  if ($e) { return $e }
+                  Start-Sleep -Milliseconds 500
+              }
+              Write-Host ('VISIBLE_UI=' + (($elements | ForEach-Object {$_.Current.Name} | Where-Object {$_} | Select-Object -Unique) -join ' | '))
+              throw "UI not found: $match"
+          }
+          function Click($e, [bool]$right = $false) {
+              $b = $e.Current.BoundingRectangle
+              [BodyQaMouse]::Click([int]($b.X+$b.Width/2),[int]($b.Y+$b.Height/2),$right)
+              Start-Sleep -Milliseconds 350
+          }
+          function Key($inputKeys) { $keys.SendKeys($inputKeys); Start-Sleep -Milliseconds 350 }
+          function Paste($s) { Set-Clipboard -Value $s; Key '^v' }
+          function Launch {
+              $script:app = Start-Process $exe -WorkingDirectory $installed -PassThru
+              for ($i=0; $i -lt 40; $i++) {
+                  $app.Refresh()
+                  if ($app.HasExited) { throw 'App exited before the editor opened' }
+                  if ($app.MainWindowHandle) { break }
+                  Start-Sleep -Seconds 1
+              }
+              if (!$app.MainWindowHandle) { throw 'App window did not open' }
+              if (!$keys.AppActivate($app.Id)) { throw 'App window did not activate' }
+          }
+          function Disk($expected) {
+              for ($i=0;$i -lt 20;$i++) {
+                  $files = @(Get-ChildItem -Path $workspace -Recurse -Filter chapter.md)
+                  if ($files.Count -eq 1 -and [IO.File]::ReadAllText($files[0].FullName) -ceq $expected) { return }
+                  Start-Sleep -Milliseconds 500
+              }
+              throw "正文没有持久化为预期内容：$expected"
+          }
+          function FocusBody {
+              $bounds = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).Current.BoundingRectangle
+              [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.49),[int]($bounds.Y+$bounds.Height*0.50),$false)
+          }
+          try {
+              Launch
+              Click (UI '^新建工作区$|^New workspace$')
+              Start-Sleep -Seconds 1
+              Key '%d'
+              Paste $workspace
+              Key '{ENTER}'
+              Click (UI '^(选择文件夹|Select Folder)$')
+              Click (UI '^新建作品$|^New project$' 20)
+              Paste 'Windows-QA-Work'
+              Key '{ENTER}'
+              Click (UI '^Windows-QA-Work$' 20)
+              Click (UI '^第一卷$') $true
+              Click (UI '^新建章节$|^New chapter$')
+              Key '^a'
+              Paste 'Windows-QA-Chapter'
+              Key '{ENTER}'
+              Click (UI '^Windows-QA-Chapter$' 20)
+              FocusBody
+              Paste '甲乙丙丁'
+              Disk '甲乙丙丁'
+              Key '^{HOME}{RIGHT}{DELETE}'
+              Disk '甲丙丁'
+              Write-Host 'BODY_UI_DELETE_SAVED=甲丙丁'
+              Key '^{END}{BACKSPACE}'
+              Disk '甲丙'
+              Write-Host 'BODY_UI_BACKSPACE_SAVED=甲丙'
+              Snapshot 'body-before-reopen'
+              if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Normal window close did not finish' }
+              Launch
+              try { Click (UI '^Windows-QA-Chapter$' 6) } catch {
+                  Click (UI '^Windows-QA-Work$')
+                  Click (UI '^Windows-QA-Chapter$')
+              }
+              FocusBody
+              Set-Clipboard -Value 'clipboard-marker'
+              Key '^a^c'
+              if ((Get-Clipboard -Raw) -cne '甲丙') { throw 'Reopened visible editor did not return the saved text' }
+              Write-Host 'BODY_UI_REOPEN_OK=甲丙'
+              Snapshot 'body-after-reopen'
+          } catch {
+              Snapshot 'body-failure'
+              throw
+          } finally {
+              if ($app -and !$app.HasExited) { $app.CloseMainWindow() | Out-Null }
+          }
+      - name: Upload visual observations
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-body-ui
+          path: ${{ runner.temp }}/body-ui-qa/*.png
