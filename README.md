@@ -10,7 +10,7 @@
 
 - HarmonyOS：见 [HarmonyOS 构建说明](apps/harmony/README.md)。
 - Linux Qt：已发布的安装包见 [GitHub Releases](https://github.com/Xiwei753/xiezuoruanjian/releases)，从源码构建见 [Linux Qt 构建说明](apps/Linux_qt/README.md)。
-- Windows Qt：便携包由 [Windows Qt 工作流](https://github.com/Xiwei753/xiezuoruanjian/actions/workflows/windows_qt_build.yml) 生成，从源码构建见 [Windows Qt 构建说明](apps/windows/qt/README.md)。
+- Windows Qt：x64 安装程序（`sujian-windows-qt-x64-setup.exe`）由 [Windows Qt 工作流](https://github.com/Xiwei753/xiezuoruanjian/actions/workflows/windows_qt_build.yml) 生成，从源码构建见 [Windows Qt 构建说明](apps/windows/qt/README.md)。
 
 ## 寻找原生客户端贡献者 / Native client contributors wanted
 

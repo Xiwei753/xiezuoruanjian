@@ -10,9 +10,10 @@
 
 ```powershell
 pwsh -File apps/windows/qt/scripts/build.ps1 -Configuration release -QtRoot <CraftRoot>
+pwsh -File apps/windows/qt/scripts/package.ps1
 ```
 
-`<CraftRoot>` 指向带有 `bin/qmake.exe`、QML 模块和 KDE 运行时的安装目录。脚本准备内置校对资源，构建后在本目录生成 `dist/release/`。模型与运行时资产见 [校对模型资产](../../../packaging/correction/README.md)。
+`<CraftRoot>` 指向带有 `bin/qmake.exe`、QML 模块和 KDE 运行时的安装目录。脚本准备内置校对资源，构建后在本目录生成中间目录 `dist/release/`。发布打包需要 [Inno Setup 6.3 或更新的 6.x](https://jrsoftware.org/ishelp/topic_compilercmdline.htm)，产物为 `dist/sujian-windows-qt-x64-setup.exe`。CI 先安装到临时目录并启动 QML，再上传安装程序。安装仅作用于当前 Windows 用户，创建开始菜单入口，可在系统设置中卸载；安装器只管理程序文件，不删除用户数据。模型与运行时资产见 [校对模型资产](../../../packaging/correction/README.md)。
 
 ## 共享源码装配
 

@@ -42,7 +42,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          # Windows 便携包必须携带真正的 KDE Kirigami / KirigamiAddons /
+          # Windows 安装包必须携带真正的 KDE Kirigami / KirigamiAddons /
           # qqc2-desktop-style / KIconThemes / Breeze 运行时，与 Linux 共享 QML
           # （Kirigami.ApplicationWindow、FormCard 等）保持同一实现。
           # 使用 KDE Craft (packaging/craft) 安装；Craft 同时提供本项目构建所需
@@ -166,11 +166,23 @@ jobs:
           & ./apps/windows/qt/scripts/build.ps1 -Configuration release -QtRoot $env:QT_ROOT_DIR
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Windows Qt QML startup
+      - name: Build Windows Qt installer
+        shell: pwsh
+        run: ./apps/windows/qt/scripts/package.ps1
+
+      - name: Install and run Windows Qt QML startup
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $deployDir = (Resolve-Path "./apps/windows/qt/dist/release").Path
+          $installer = (Resolve-Path "./apps/windows/qt/dist/sujian-windows-qt-x64-setup.exe").Path
+          $deployDir = Join-Path $env:RUNNER_TEMP "sujian-installed"
+          $installLog = Join-Path $env:RUNNER_TEMP "sujian-install.log"
+          $arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$deployDir`" /LOG=`"$installLog`""
+          $setup = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
+          if ($setup.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $installLog) { Get-Content -LiteralPath $installLog -Tail 80 }
+            throw "Windows setup failed: exit code $($setup.ExitCode)"
+          }
           $exe = Join-Path $deployDir "sujian-windows-qt.exe"
           $offscreen = Join-Path $env:QT_ROOT_DIR "plugins/platforms/qoffscreen.dll"
           if (-not (Test-Path -LiteralPath $offscreen)) {
@@ -178,7 +190,7 @@ jobs:
           }
           Copy-Item -LiteralPath $offscreen -Destination (Join-Path $deployDir "platforms") -Force
 
-          # 清除 Craft/Qt 开发环境变量，确保 EXE 从便携包目录加载 QML/插件/DLL，
+          # 清除 Craft/Qt 开发环境变量，确保 EXE 从安装目录加载 QML/插件/DLL，
           # 而不是从构建机的 CraftRoot 加载未随包部署的模块。
           Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue
           Remove-Item Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
@@ -211,48 +223,9 @@ jobs:
             throw "Windows Qt QML startup did not reach the loaded state"
           }
 
-      - name: Compress Windows Qt portable package
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $root = (Resolve-Path "./apps/windows/qt/dist/release").Path
-          $dist = (Resolve-Path "./apps/windows/qt/dist").Path
-          $archive = Join-Path $dist "sujian-windows-qt-x64.7z"
-          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\\7z.exe"
-          if (-not (Test-Path -LiteralPath $sevenZip -PathType Leaf)) {
-            $sevenZip = (Get-Command 7z.exe -ErrorAction Stop).Source
-          }
-
-          # List the heaviest files so Qt/KDE dependencies can be trimmed based on
-          # actual package contents rather than guessing which DLLs to omit.
-          $files = Get-ChildItem -LiteralPath $root -File -Recurse
-          $total = ($files | Measure-Object -Property Length -Sum).Sum
-          Write-Host ("Windows portable content: {0:N1} MiB, {1} files" -f ($total / 1MB), $files.Count)
-          $files | Sort-Object Length -Descending | Select-Object -First 20 | ForEach-Object {
-            $relative = [IO.Path]::GetRelativePath($root, $_.FullName)
-            Write-Host ("{0,8:N1} MiB  {1}" -f ($_.Length / 1MB), $relative)
-          }
-
-          # Create one solid LZMA2 archive, including the release directory
-          # itself. Windows 11 can extract .7z directly.
-          Push-Location $dist
-          try {
-            & $sevenZip a -t7z -m0=lzma2 -mx=7 -md=64m -mmt=on -ms=on $archive "release"
-            if ($LASTEXITCODE -ne 0) { throw "7-Zip failed: exit code $LASTEXITCODE" }
-          } finally {
-            Pop-Location
-          }
-          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
-            throw "Windows package archive missing: $archive"
-          }
-          & $sevenZip t $archive
-          if ($LASTEXITCODE -ne 0) { throw "7-Zip integrity test failed: exit code $LASTEXITCODE" }
-          $packedBytes = (Get-Item -LiteralPath $archive).Length
-          Write-Host ("Windows portable archive: {0:N1} MiB (was {1:N1} MiB)" -f ($packedBytes / 1MB), ($total / 1MB))
-
-      - name: Upload Windows Qt compressed package
+      - name: Upload Windows Qt installer
         uses: actions/upload-artifact@v7
         with:
-          path: apps/windows/qt/dist/sujian-windows-qt-x64.7z
+          path: apps/windows/qt/dist/sujian-windows-qt-x64-setup.exe
           if-no-files-found: error
           archive: false
