@@ -1322,17 +1322,7 @@ export struct WritingScreen {
     // Issue #1069：包含当前活动章节的卷不能直接删。协调器统一做「结束输入 →
     // 冻结并保存 → 关闭会话 → Core 删除」，失败会恢复当前会话，页面留在本页。
     const result: WritingDeletionResult = await this.writingWorkflow.deleteVolume(volumeId)
-    if (!result.deleted) {
-      if (result.activeChapterClosed) {
-        this.showWritingToast('删除失败，已恢复当前章节')
-      }
-      return
-    }
-    if (result.activeChapterClosed) {
-      await this.continueAfterDeletedActiveChapter()
-      return
-    }
-    await this.loadProjectTree()
+    await this.applyDirectoryDeletionResult(result)
   }
 
   // Issue #629 评论14 第1项：删除章节（宽屏左侧目录面板回调）— 确认后删除。
@@ -1349,10 +1339,14 @@ export struct WritingScreen {
     // Issue #1069：当前活动章节的删除必须先完成保存并关闭会话，不能直接调
     // workspaceViewModel.deleteChapterIn；非活动章节由协调器严格校验回执后直接删。
     const result: WritingDeletionResult = await this.writingWorkflow.deleteChapter(chapterId)
+    await this.applyDirectoryDeletionResult(result)
+  }
+
+  // “会话已关闭”不等于“已恢复”。失败只报告操作结果，不切章，也不刷新目录。
+  private async applyDirectoryDeletionResult(result: WritingDeletionResult): Promise<void> {
     if (!result.deleted) {
-      if (result.activeChapterClosed) {
-        this.showWritingToast('删除失败，已恢复当前章节')
-      }
+      const message = getContext(this).resourceManager.getStringSync($r('app.string.error_other').id)
+      this.showWritingToast(message)
       return
     }
     if (result.activeChapterClosed) {
