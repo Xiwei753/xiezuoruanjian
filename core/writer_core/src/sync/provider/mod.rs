@@ -321,7 +321,9 @@ pub trait SyncProvider: Send + Sync {
     /// 整个仓库的递归树。
     fn list_project_ids(&self) -> Result<Vec<String>, error::ProviderError> {
         let entries = self.list("projects")?;
-        Ok(crate::sync::full_sync::discovery::project_ids_from_entries(entries))
+        Ok(crate::sync::full_sync::discovery::project_ids_from_entries(
+            entries,
+        ))
     }
 
     /// 读取远端对象完整内容，不存在返回 `None`。

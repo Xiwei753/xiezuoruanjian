@@ -1587,13 +1587,6 @@ impl CorrectionStore {
         }
     }
 
-    /// 本地发布某章结果后显式释放该章的不可变索引；其余章节保持命中。
-    pub(crate) fn invalidate_chapter_synced_results(&self, project_id: &str, chapter_id: &str) {
-        if let Ok(mut cache) = self.inner.synced_records.lock() {
-            cache.retain(|key, _| key.project_id != project_id || key.chapter_id != chapter_id);
-        }
-    }
-
     fn update_preferences<F, R>(&self, update: F) -> Result<R, WriterError>
     where
         F: FnOnce(&mut PersistedCorrectionPreferences) -> R,

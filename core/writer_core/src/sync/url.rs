@@ -61,8 +61,11 @@ fn percent_decode(input: &str) -> String {
         if bytes[index] == b'%' && index + 2 < bytes.len() {
             let high = (bytes[index + 1] as char).to_digit(16);
             let low = (bytes[index + 2] as char).to_digit(16);
-            if let (Some(high), Some(low)) = (high, low) {
-                decoded.push((high as u8) * 16 + (low as u8));
+            if let Some(byte) = high
+                .zip(low)
+                .and_then(|(high, low)| u8::try_from(high * 16 + low).ok())
+            {
+                decoded.push(byte);
                 index += 3;
                 continue;
             }

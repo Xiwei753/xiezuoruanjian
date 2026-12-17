@@ -43,7 +43,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::sync::cancellation_token::SyncCancellationToken;
-use crate::sync::manifest_delta::ManifestDelta;
 use crate::sync::provider::model::{DeletePrecondition, RemoteVersion, WritePrecondition};
 use crate::sync::provider::SyncProvider;
 use crate::sync::types::{ManifestFileRecord, SyncManifest};
