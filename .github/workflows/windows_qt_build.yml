@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths:
       - 'apps/windows/qt/**'
-      - 'apps/Linux_qt/src/editor/input/**'
+      - 'apps/Linux_qt/**'
       - '.github/workflows/windows_qt_build.yml'
   push:
     branches:
