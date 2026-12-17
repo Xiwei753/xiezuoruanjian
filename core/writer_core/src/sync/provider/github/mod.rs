@@ -3,8 +3,9 @@
 //! 本模块仅在 `github-api` feature 启用时编译。
 //!
 //! [`GitHubProvider`] 持有 [`GitHubRuntimeConfig`] + `SyncTransport`，
-//! 实现 [`SyncProvider`] 的 list/read/write/delete 原语；作品发现使用按目录
-//! 读取的 `list_project_ids`，不拉取整个仓库的递归 tree。
+//! 实现 [`SyncProvider`] 的对象读写、固定快照路径版本查询和差异原语；作品发现
+//! 使用按目录读取的 `list_project_ids`，固定快照路径查询按目录树缓存逐层解析，
+//! 不拉取整个仓库的递归 tree。
 //! 所有 GitHub 特定逻辑（HTTP 状态映射、Contents API、Git tree API）封闭在此模块内，
 //! 通用 LWW engine 只依赖 [`crate::sync::provider::SyncProvider`] trait。
 //! 首次查询分支前使用 GitHub 的仓库 hash-algorithm 接口探测 SHA-1 / SHA-256。
@@ -41,8 +42,8 @@ mod manifest_cache;
 mod provider_impl;
 
 use manifest_cache::{
-    is_manifest_blob, is_manifest_root_path, manifest_entries_from_files, sha256_hex,
-    store_manifest_root_cache, valid_manifest_sha, valid_oid_filename,
+    is_manifest_blob, is_manifest_root_path, sha256_hex, store_manifest_root_cache,
+    valid_manifest_sha, valid_oid_filename,
 };
 
 // Keep one complete, immutable tree per recently used workspace across rounds. Each round must still
@@ -61,8 +62,6 @@ struct FrozenTree {
 
 // 旧索引可能已把回退前的条目标成回退后的提交；只丢弃索引，保留按内容缓存的 blob。
 const MANIFEST_ROOT_CACHE_FILE: &str = "roots.v2.local.json";
-const MANIFEST_TREE_CACHE_FILE: &str = "targets.local.json";
-const MANIFEST_TREE_CONCURRENCY: usize = 8;
 
 /// 当前远端提交下各目标清单根的 blob OID（`None` 表示该路径不存在）。
 ///
@@ -80,22 +79,6 @@ struct ManifestRootCache {
 struct FrozenDirTrees {
     revision: String,
     dirs: HashMap<String, Vec<client::TreeEntry>>,
-}
-
-/// 单个目标根的 tree SHA 与其下 `app-meta/sync` 清单文件列表。
-///
-/// Git tree 按内容寻址：目标根目录的 tree SHA 不变，其清单子树就不会变化；
-/// 因此缓存以目标根 tree SHA 为版本，不需要为未变目标重复发 tree 请求。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct CachedTargetManifest {
-    tree_sha: String,
-    files: BTreeMap<String, String>,
-}
-
-/// 目标前缀 → 清单存储文件列表的本地缓存。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct TargetManifestCache {
-    targets: BTreeMap<String, CachedTargetManifest>,
 }
 
 /// GitHub Provider — 基于 GitHub REST API 的同步后端。
@@ -117,8 +100,6 @@ pub struct GitHubProvider {
     frozen_tree: Mutex<Option<Arc<FrozenTree>>>,
     /// Non-recursive directory trees resolved while looking up manifest storage.
     dir_trees: Mutex<Option<FrozenDirTrees>>,
-    /// 目标根 tree SHA → `app-meta/sync` 清单文件列表的持久缓存。
-    manifest_trees: Mutex<Option<TargetManifestCache>>,
     manifest_cache: Option<PathBuf>,
     /// 清单根路径 → OID 的本地缓存，独立于整仓递归树。
     manifest_roots: Mutex<Option<ManifestRootCache>>,
@@ -145,7 +126,6 @@ impl GitHubProvider {
             object_format: Mutex::new(None),
             frozen_tree: Mutex::new(None),
             dir_trees: Mutex::new(None),
-            manifest_trees: Mutex::new(None),
             manifest_cache: None,
             manifest_roots: Mutex::new(None),
             manifest_contents: Mutex::new(None),
@@ -534,19 +514,27 @@ impl GitHubProvider {
         Ok(files)
     }
 
-    fn list_manifest_files_from_reference(
+    /// 按固定快照的 tree 逐层解析路径，返回 blob OID（不读取文件正文）。
+    ///
+    /// 目录树按目录路径缓存，同一目标/清单目录下多个路径不重复发 tree 请求。
+    /// 路径不存在或末端不是 blob 时返回 `None`；tree 截断/接口失败如实返回错误，
+    /// 不把未知路径伪装成空。
+    fn snapshot_object_version(
         &self,
-        manifest_root: &str,
-    ) -> Result<Vec<RemoteEntry>, ProviderError> {
-        let transport = self.transport();
-        let api_base = &self.config.api_base_url;
-        let token = &self.config.token;
-        let reference = self.effective_ref();
-        let manifest_root = manifest_root.trim_matches('/');
-        let components: Vec<&str> = manifest_root
+        path: &str,
+    ) -> Result<Option<RemoteVersion>, ProviderError> {
+        let normalized = path.trim_matches('/');
+        if normalized.is_empty() {
+            return Ok(None);
+        }
+        let components: Vec<&str> = normalized
             .split('/')
             .filter(|component| !component.is_empty())
             .collect();
+        if components.is_empty() {
+            return Ok(None);
+        }
+        let reference = self.effective_ref();
         let mut cache = self
             .dir_trees
             .lock()
@@ -559,78 +547,37 @@ impl GitHubProvider {
             cache.revision = reference.clone();
             cache.dirs.clear();
         }
-        let Some(mut entries) = self.directory_tree_entries(cache, "", &reference)? else {
-            return Ok(Vec::new());
+        let mut entries = match self.directory_tree_entries(cache, "", &reference)? {
+            Some(entries) => entries,
+            None => return Ok(None),
         };
         let mut directory = String::new();
         for (index, component) in components.iter().enumerate() {
-            let Some(entry) = entries
+            let last = index + 1 == components.len();
+            if last {
+                return Ok(entries
+                    .into_iter()
+                    .find(|entry| entry.path == *component && entry.entry_type == "blob")
+                    .map(|entry| RemoteVersion(entry.sha)));
+            }
+            let Some(tree) = entries
                 .iter()
                 .find(|entry| entry.path == *component && entry.entry_type == "tree")
             else {
-                return Ok(Vec::new());
+                return Ok(None);
             };
-            let tree_sha = entry.sha.clone();
+            let tree_sha = tree.sha.clone();
             directory = if directory.is_empty() {
                 (*component).to_string()
             } else {
                 format!("{directory}/{component}")
             };
-            if index + 1 == components.len() {
-                let response = client::get_tree(transport, api_base, token, &tree_sha, true)?;
-                let status = response.status;
-                let body = String::from_utf8(response.body).unwrap_or_default();
-                if status == 404 {
-                    return Ok(Vec::new());
-                }
-                if !is_success_status(status) {
-                    return Err(map_http_error("get recursive manifest tree", status, body));
-                }
-                let (entries, truncated) =
-                    client::parse_tree_response(&body, "recursive manifest tree")?;
-                if truncated {
-                    return Err(ProviderError::Other {
-                        reason: "GitHub returned a truncated recursive manifest tree".to_string(),
-                    });
-                }
-                let files: BTreeMap<String, String> = entries
-                    .into_iter()
-                    .filter(|entry| entry.entry_type == "blob")
-                    .map(|entry| {
-                        (
-                            format!("app-meta/sync/{}", entry.path.trim_start_matches('/')),
-                            entry.sha,
-                        )
-                    })
-                    .collect();
-                return Ok(manifest_entries_from_files(&files));
-            }
             entries = match self.directory_tree_entries(cache, &directory, &tree_sha)? {
                 Some(entries) => entries,
-                None => return Ok(Vec::new()),
+                None => return Ok(None),
             };
         }
-        Ok(Vec::new())
-    }
-
-    fn list_manifest_files_from_trees(
-        &self,
-        target_prefix: &str,
-    ) -> Result<Vec<RemoteEntry>, ProviderError> {
-        let target_prefix = target_prefix.trim_matches('/');
-        if target_prefix.is_empty() {
-            return self.list_manifest_files_from_reference("app-meta/sync");
-        }
-        let Some(tree_sha) = self.target_tree_sha_for_path(target_prefix)? else {
-            return Ok(Vec::new());
-        };
-        if let Some(files) = self.cached_target_manifest_files(target_prefix, &tree_sha) {
-            return Ok(files);
-        }
-        let files = self.fetch_target_manifest_files(&tree_sha)?;
-        let entries = manifest_entries_from_files(&files);
-        self.store_target_manifest_files_batch(vec![(target_prefix.to_string(), tree_sha, files)]);
-        Ok(entries)
+        Ok(None)
     }
 
     fn cached_manifest_version(&self, path: &str) -> Option<Option<RemoteVersion>> {

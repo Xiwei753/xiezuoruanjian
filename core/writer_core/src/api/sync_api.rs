@@ -1632,19 +1632,69 @@ impl WriterCoreApi {
         );
 
         // 写锁已释放。
-        // 1b. 无锁：列出远端仍有普通对象的作品（网络 IO，只读目录）。
-        // 发现失败结束本次同步，不构造空列表继续 plan——把网络失败当成
-        // "远端没有作品"会让下一轮把本机作品当新作品重传。
+        // 1b. 无锁：增量轮从变化路径提取远端作品；完整扫描轮列出远端仍有
+        // 普通对象的作品（只读目录）。发现失败结束本次同步，不构造空列表继续
+        // plan——把网络失败当成"远端没有作品"会让下一轮把本机作品当新作品重传。
         if let Some(ref sink) = progress_sink {
             sink.set_global_phase("remote_projects");
         }
+        // 远端增量路径：以最近一次成功同步保存的远端提交为基线（即使上一次
+        // 尝试失败，部分本地结果仍由 mutation 账本和差异重放覆盖），仓库身份
+        // 一致且能从基线到固定 HEAD 得到可信变化集时才裁剪目标。首次/强制/
+        // 基线缺失/历史分叉或对比不可靠一律返回 None，沿用完整扫描。
+        let incremental_base = if force_sync {
+            None
+        } else {
+            checkpoint
+                .as_ref()
+                .filter(|checkpoint| {
+                    repo_identity.as_deref() == Some(checkpoint.repository_identity.as_str())
+                })
+                .map(|checkpoint| checkpoint.remote_revision.as_str())
+                .filter(|revision| !revision.is_empty())
+        };
+        let changed_paths = if let Some(base) = incremental_base {
+            match remote_revision_before.as_deref() {
+                None => None,
+                Some(head) if head == base => Some(Vec::new()),
+                Some(_) => match provider.changed_paths_since(base) {
+                    Ok(paths) => paths,
+                    Err(error) => {
+                        log::warn!(
+                            "[sync] changed_paths_since failed; falling back to full target scan: {error}"
+                        );
+                        None
+                    }
+                },
+            }
+        } else {
+            None
+        };
+        if let Some(paths) = changed_paths.as_ref() {
+            log::info!(
+                "[sync] incremental target selection: base={} head={} changed_paths={}",
+                checkpoint
+                    .as_ref()
+                    .map(|checkpoint| checkpoint.remote_revision.as_str())
+                    .unwrap_or(""),
+                remote_revision_before.as_deref().unwrap_or(""),
+                paths.len()
+            );
+        } else {
+            log::info!("[sync] full target scan (no reliable incremental baseline)");
+        }
+
         let remote_projects_phase = SyncDiagnosticPhase::start_with_provider(
             diagnostic_operation_id,
             "remote_projects",
             None,
             provider.as_ref(),
         );
-        let remote_project_ids =
+        let remote_project_ids = if let Some(paths) = changed_paths.as_ref() {
+            // 新出现或变化的远端作品由变化的 projects/<id>/ 路径带出；未变化
+            // 的远端作品无需重新枚举，本地作品仍在 live_projects 中。
+            crate::sync::full_sync::incremental::remote_project_ids_from_changed_paths(paths)
+        } else {
             match crate::sync::full_sync::discovery::discover_remote_project_ids(provider.as_ref())
             {
                 Ok(ids) => ids,
@@ -1664,7 +1714,8 @@ impl WriterCoreApi {
                     persist_failure_checkpoint(None);
                     return Err(crate::api::error::WriterError::from(e));
                 }
-            };
+            }
+        };
         remote_projects_phase.finish_with_provider("success", provider.as_ref());
 
         if let Some(ref token) = cancellation_token {
@@ -1716,6 +1767,29 @@ impl WriterCoreApi {
                 return Err(crate::api::error::WriterError::from(err));
             }
         };
+        if let Some(paths) = changed_paths.as_ref() {
+            let targets_before = plan.targets.len();
+            match crate::sync::full_sync::incremental::filter_targets_for_changed_paths(
+                &plan, paths,
+            ) {
+                Ok(targets) => {
+                    plan.targets = targets;
+                    log::info!(
+                        "[sync] incremental targets: before={} after={} changed_paths={}",
+                        targets_before,
+                        plan.targets.len(),
+                        paths.len()
+                    );
+                }
+                Err(error) => {
+                    // 过滤只是增量优化；本地账本/状态读取失败不能静默跳过目标，
+                    // 保留完整计划让原流程在真实目标上报告错误。
+                    log::warn!(
+                        "[sync] incremental target filter failed; keeping full target plan: {error}"
+                    );
+                }
+            }
+        }
         plan_phase.finish_with_provider("success", provider.as_ref());
 
         // Issue #729：build_full_sync_plan_unlocked 返回后检查取消令牌。
@@ -2139,31 +2213,6 @@ impl WriterCoreApi {
             None,
             provider,
         );
-        // 目标清单是发布阶段唯一的批量元数据读取热点。支持按目录树缓存的
-        // Provider 会在这里并发预热缺失目标；未实现该优化的 Provider 忽略。
-        if !Self::sync_cancelled(cancellation_token.as_ref()) {
-            let manifest_prefixes: Vec<String> = pending_commits
-                .iter()
-                .filter(|pending| !pending.prepared_failure)
-                .map(|pending| pending.result.remote_prefix.clone())
-                .collect();
-            if !manifest_prefixes.is_empty() {
-                let prefetch_started = Instant::now();
-                let requests_before = provider.network_metrics().request_count;
-                if let Err(error) = provider.prefetch_manifest_files(&manifest_prefixes) {
-                    log::warn!(
-                        "[sync] prefetch manifest listings failed; continuing with per-target reads: {error}"
-                    );
-                }
-                let requests_after = provider.network_metrics().request_count;
-                log::info!(
-                    "[sync] prefetched manifest listings for {} target(s): {} request(s), {} ms",
-                    manifest_prefixes.len(),
-                    requests_after.saturating_sub(requests_before),
-                    prefetch_started.elapsed().as_millis()
-                );
-            }
-        }
         for (commit_index, pending) in pending_commits.into_iter().enumerate() {
             let PendingTargetCommit {
                 target_index,
@@ -2257,35 +2306,16 @@ impl WriterCoreApi {
                             None
                         };
                         if delta_error.is_none() {
-                            match crate::sync::provider::SyncProvider::list_manifest_files(
-                                provider, &prefix,
+                            if let Err(error) = crate::sync::lww::publish_remote_manifest(
+                                &target_round,
+                                &prefix,
+                                run.target_live_root(),
+                                &manifest_rel,
+                                cancellation_token.as_ref(),
                             ) {
-                                Ok(entries) => {
-                                    let remote_tree_files: std::collections::HashMap<
-                                        String,
-                                        String,
-                                    > = entries
-                                        .into_iter()
-                                        .map(|entry| (entry.path, entry.version.0))
-                                        .collect();
-                                    if let Err(error) = crate::sync::lww::publish_remote_manifest(
-                                        &target_round,
-                                        &prefix,
-                                        run.target_live_root(),
-                                        &manifest_rel,
-                                        &remote_tree_files,
-                                        cancellation_token.as_ref(),
-                                    ) {
-                                        delta_error = Some(format!(
-                                            "stage object index for {prefix} failed: {error}"
-                                        ));
-                                    }
-                                }
-                                Err(error) => {
-                                    delta_error = Some(format!(
-                                        "list remote manifest storage before manifest publish failed: {error}"
-                                    ));
-                                }
+                                delta_error = Some(format!(
+                                    "stage object index for {prefix} failed: {error}"
+                                ));
                             }
                         }
                         if delta_error.is_none()

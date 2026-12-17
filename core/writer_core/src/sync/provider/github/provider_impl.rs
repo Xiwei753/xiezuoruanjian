@@ -110,12 +110,11 @@ impl SyncProvider for GitHubProvider {
         self.list_objects_from_trees(prefix)
     }
 
-    fn prefetch_manifest_files(&self, target_prefixes: &[String]) -> Result<(), ProviderError> {
-        self.prefetch_manifest_files_from_trees(target_prefixes)
-    }
-
-    fn list_manifest_files(&self, target_prefix: &str) -> Result<Vec<RemoteEntry>, ProviderError> {
-        self.list_manifest_files_from_trees(target_prefix)
+    fn path_version_in_snapshot(
+        &self,
+        path: &str,
+    ) -> Result<Option<RemoteVersion>, ProviderError> {
+        self.snapshot_object_version(path)
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<RemoteEntry>, ProviderError> {

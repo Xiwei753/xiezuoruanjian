@@ -510,7 +510,8 @@ pub(crate) fn compare_changed_paths(
         .as_str()
         .is_some_and(|sha| sha.eq_ignore_ascii_case(base))
     {
-        // 分支回退时，files 可能为空，但较新的 base 仍有待撤销的变化。
+        // 只有 base 本身是共同祖先时，files 才是 base..head 的直接差异。
+        // 回退、分叉或拿不到共同祖先时，缓存失效与增量目标选择都退回完整扫描。
         return Ok(None);
     }
     let Some(files) = json["files"].as_array() else {

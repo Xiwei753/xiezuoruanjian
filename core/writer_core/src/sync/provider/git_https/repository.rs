@@ -333,8 +333,11 @@ pub(crate) fn changed_paths_between(
     let mut paths: Vec<String> = Vec::new();
     diff.foreach(
         &mut |delta, _| {
-            if let Some(path) = delta.new_file().path().or_else(|| delta.old_file().path()) {
-                paths.push(path.to_string_lossy().replace('\\', "/"));
+            // rename/类型变更同时影响旧路径所在目标与新路径所在目标。
+            for file in [delta.old_file(), delta.new_file()] {
+                if let Some(path) = file.path() {
+                    paths.push(path.to_string_lossy().replace('\\', "/"));
+                }
             }
             true
         },

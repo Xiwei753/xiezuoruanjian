@@ -6,8 +6,8 @@
 //!
 //! ## SyncProvider trait
 //!
-//! [`SyncProvider`] 是 provider-neutral 的远端同步契约，只描述远端对象的
-//! list/read/write/delete 四个原语，不涉及 SyncConfig/SyncSecrets/SyncTransport。
+//! [`SyncProvider`] 是 provider-neutral 的远端同步契约，描述远端对象原语以及
+//! 固定快照的版本查询/差异能力，不涉及 SyncConfig/SyncSecrets/SyncTransport。
 //! LWW engine 通过此 trait 与具体后端解耦，GitHub/Memory 各自实现。
 
 pub mod capabilities;
@@ -280,40 +280,6 @@ pub trait SyncProvider: Send + Sync {
         self.list(prefix)
     }
 
-    /// 批量预加载多个目标的远端清单存储文件列表。
-    ///
-    /// 只是性能优化：不实现或预加载失败的 Provider 仍由
-    /// [`list_manifest_files`](Self::list_manifest_files) 按目标回退读取。
-    fn prefetch_manifest_files(
-        &self,
-        _target_prefixes: &[String],
-    ) -> Result<(), error::ProviderError> {
-        Ok(())
-    }
-
-    /// 列出目标前缀下 `app-meta/sync/` 的清单存储文件（相对目标前缀返回）。
-    /// 默认通过窄前缀 `list` 实现；能按目录读取的 Provider 应覆盖此方法，
-    /// 避免为了发布清单而拉取目标下所有作品对象。
-    fn list_manifest_files(
-        &self,
-        target_prefix: &str,
-    ) -> Result<Vec<model::RemoteEntry>, error::ProviderError> {
-        let target_prefix = target_prefix.trim_matches('/');
-        let sync_prefix = if target_prefix.is_empty() {
-            "app-meta/sync".to_string()
-        } else {
-            format!("{target_prefix}/app-meta/sync")
-        };
-        let entries = self.list(&sync_prefix)?;
-        Ok(entries
-            .into_iter()
-            .map(|entry| model::RemoteEntry {
-                path: format!("app-meta/sync/{}", entry.path.trim_start_matches('/')),
-                version: entry.version,
-            })
-            .collect())
-    }
-
     /// 列出远端还有普通对象的作品 id（`projects/<id>/` 下存在非同步元数据对象）。
     ///
     /// 默认实现沿用 `list("projects")` 并过滤同步元数据与 generation 目录。
@@ -324,6 +290,18 @@ pub trait SyncProvider: Send + Sync {
         Ok(crate::sync::full_sync::discovery::project_ids_from_entries(
             entries,
         ))
+    }
+
+    /// 读取固定快照中某个路径的对象版本（blob OID），不下载对象正文。
+    ///
+    /// `None` 表示该路径在固定快照中不存在。Git/GitHub 后端按 tree 逐层
+    /// 解析路径并复用目录树缓存；默认实现为不具备对象快照的 Provider 回退到
+    /// [`read`](Self::read)。结果只针对本轮固定的远端基线，不包含本轮缓冲写入。
+    fn path_version_in_snapshot(
+        &self,
+        path: &str,
+    ) -> Result<Option<model::RemoteVersion>, error::ProviderError> {
+        Ok(self.read(path)?.map(|object| object.version))
     }
 
     /// 读取远端对象完整内容，不存在返回 `None`。

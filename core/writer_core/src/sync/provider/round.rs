@@ -114,7 +114,7 @@ impl<'a> RoundProvider<'a> {
                 return Ok(version.clone());
             }
         }
-        let version = self.inner.read(path)?.map(|object| object.version);
+        let version = self.inner.path_version_in_snapshot(path)?;
         let mut state = self.lock_state()?;
         Ok(state
             .baselines
@@ -196,6 +196,53 @@ impl<'a> RoundProvider<'a> {
             .preconditioned_paths
             .insert(path.to_string());
         Ok(())
+    }
+
+    /// Validate a buffered precondition against the fixed remote snapshot.
+    ///
+    /// For branch-based providers the final commit is guarded by the planned
+    /// base commit; checking the snapshot here keeps the per-path precondition
+    /// semantics without issuing per-file remote reads during flush.
+    fn validate_check_against_snapshot(
+        &self,
+        check: &BatchMutation,
+    ) -> Result<(), ProviderError> {
+        match check {
+            BatchMutation::CheckObject {
+                path,
+                expected_version,
+            } => {
+                let actual = self.inner.path_version_in_snapshot(path)?;
+                if actual.as_ref() != expected_version.as_ref() {
+                    return Err(ProviderError::PreconditionFailed {
+                        path: path.clone(),
+                        reason: format!(
+                            "snapshot version mismatch: expected={:?}, current={:?}",
+                            expected_version.as_ref().map(RemoteVersion::as_str),
+                            actual.as_ref().map(RemoteVersion::as_str)
+                        ),
+                    });
+                }
+                Ok(())
+            }
+            BatchMutation::CheckPrefix {
+                prefix,
+                expected_entries,
+            } => {
+                let mut actual = self.inner.list_objects(prefix)?;
+                actual.sort_by(|a, b| a.path.cmp(&b.path));
+                let mut expected = expected_entries.clone();
+                expected.sort_by(|a, b| a.path.cmp(&b.path));
+                if actual != expected {
+                    return Err(ProviderError::PreconditionFailed {
+                        path: prefix.clone(),
+                        reason: "snapshot directory object set or version changed".to_string(),
+                    });
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Replace in-round virtual versions (`round:...`) with the real remote
@@ -610,26 +657,36 @@ impl<'a> RoundProvider<'a> {
                 }
             }
         }
+        let cas_guarded = self.base_revision.is_some() && self.inner.capabilities().batch;
         let mut checked_objects: BTreeSet<String> = BTreeSet::new();
         for check in &checks {
             if let Some(sanitized) = self.sanitize_check(check, &baselines)? {
                 if let BatchMutation::CheckObject { path, .. } = &sanitized {
                     checked_objects.insert(path.clone());
                 }
-                mutations.push(sanitized);
+                if cas_guarded {
+                    self.validate_check_against_snapshot(&sanitized)?;
+                } else {
+                    mutations.push(sanitized);
+                }
             }
         }
         // A write/delete precondition validated against the overlay must still
-        // hold on the real remote tree the final commit is built from.
-        for path in preconditioned_paths {
-            if checked_objects.contains(&path) {
-                continue;
+        // hold on the real remote tree the final commit is built from.  With a
+        // branch-guarded batch commit (expected base HEAD + ref CAS), the base
+        // tree is immutable; preconditions were already checked against it via
+        // path_version_in_snapshot, so no per-path CheckObject request is sent.
+        if !cas_guarded {
+            for path in preconditioned_paths {
+                if checked_objects.contains(&path) {
+                    continue;
+                }
+                let expected_version = self.baseline_from(&baselines, &path)?;
+                mutations.push(BatchMutation::CheckObject {
+                    path,
+                    expected_version,
+                });
             }
-            let expected_version = self.baseline_from(&baselines, &path)?;
-            mutations.push(BatchMutation::CheckObject {
-                path,
-                expected_version,
-            });
         }
 
         // 只把真正进入提交的 Put/ReuseVersion/Delete 变成回执；CheckObject/
@@ -791,6 +848,13 @@ impl SyncProvider for RoundProvider<'_> {
 
     fn remote_revision(&self) -> Result<Option<String>, ProviderError> {
         self.inner.remote_revision()
+    }
+
+    fn path_version_in_snapshot(
+        &self,
+        path: &str,
+    ) -> Result<Option<RemoteVersion>, ProviderError> {
+        self.inner.path_version_in_snapshot(path)
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<RemoteEntry>, ProviderError> {

@@ -569,6 +569,34 @@ fn verify_published_remote_root(
     Ok(())
 }
 
+/// 列出本目标 `app-meta/sync/` 窄前缀下的清单文件，返回相对 sync 目录的
+/// 路径 → 对象 ID。
+fn remote_manifest_tree_files(
+    provider: &dyn SyncProvider,
+    remote_prefix: &str,
+) -> crate::Result<HashMap<String, String>> {
+    let sync_dir = sync_meta_dir_rel();
+    let sync_prefix = remote_path(remote_prefix, &sync_dir);
+    let entries = provider.list_objects(&sync_prefix)?;
+    let manifest_prefix = format!("{}/", remote_storage_dir_rel());
+    let shard_prefix = legacy_shards_prefix();
+    let mut files = HashMap::new();
+    for entry in entries {
+        let relative = entry.path.trim_start_matches('/');
+        if relative.is_empty() {
+            continue;
+        }
+        let rel = format!("{sync_dir}/{relative}");
+        if rel == SYNC_MANIFEST_PATH
+            || rel.starts_with(&manifest_prefix)
+            || rel.starts_with(&shard_prefix)
+        {
+            files.insert(rel, entry.version.0);
+        }
+    }
+    Ok(files)
+}
+
 /// 逐文件发布 v2 清单（REST / 非 batch 路径）：对象 → 索引 → 根，根最后写。
 ///
 /// 根写入失败直接返回 `Err`（远端旧根仍是权威）；根成功并确认新根可读后，才
@@ -582,13 +610,15 @@ fn verify_published_remote_root(
 ///   只补齐缺失的 objects/indexes；
 /// - 回收边界仍按发布时实际读到的旧根可达集合结算，`previousRoot` 只作身份
 ///   记录，不参与删除判定。
+///
+/// `remote_tree_files` 由对象层窄前缀 `list_objects` 在本目标 `app-meta/sync`
+/// 目录上取得，不再为每个目标做递归全库或逐文件读取。
 #[allow(clippy::too_many_lines)]
 pub(crate) fn publish_remote_manifest(
     provider: &dyn SyncProvider,
     remote_prefix: &str,
     sync_root: &Path,
     manifest_rel: &str,
-    remote_tree_files: &HashMap<String, String>,
     cancellation_token: Option<&SyncCancellationToken>,
 ) -> crate::Result<()> {
     if let Some(token) = cancellation_token {
@@ -601,6 +631,7 @@ pub(crate) fn publish_remote_manifest(
         }
     }
     let store = ManifestStore::new(sync_root, manifest_rel);
+    let remote_tree_files = remote_manifest_tree_files(provider, remote_prefix)?;
     // 先读本轮固定远端 base 根：发布根 previousRoot 只能来自它。
     let old_state = read_remote_manifest_state(provider, remote_prefix)?;
     let previous_published_root = old_state.as_ref().map(|state| state.root_sha256.as_str());

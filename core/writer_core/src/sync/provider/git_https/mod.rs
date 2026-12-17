@@ -315,6 +315,16 @@ impl SyncProvider for GitHttpsProvider {
         Ok(entries)
     }
 
+    fn path_version_in_snapshot(
+        &self,
+        path: &str,
+    ) -> Result<Option<RemoteVersion>, ProviderError> {
+        let snapshot = self.snapshot()?;
+        let repo = self.open_cache()?;
+        Ok(repository::blob_version(&repo, &snapshot, path)?
+            .map(|oid| RemoteVersion::new(oid.to_string())))
+    }
+
     fn read(&self, path: &str) -> Result<Option<RemoteObject>, ProviderError> {
         // 本轮同步固定使用首次读取的 HEAD 快照；快照中没有的路径直接视为
         // 远端不存在。不能在这里隐式 fetch 并替换规划基线。
