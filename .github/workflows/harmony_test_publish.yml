@@ -20,6 +20,10 @@ on:
       - '.github/workflows/harmony_test_publish.yml'
   workflow_dispatch:
     inputs:
+      upload_only:
+        description: '只验证签名包到 AGC 的上传；不创建、修改或提交测试版本'
+        type: boolean
+        default: false
       existing_version_id:
         description: '已上传的邀请测试草稿 ID；留空则构建和提交新版'
         type: string
@@ -47,6 +51,7 @@ jobs:
         shell: bash
         env:
           EXISTING_VERSION_ID: ${{ inputs.existing_version_id }}
+          AGC_UPLOAD_ONLY: ${{ inputs.upload_only == true }}
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
           AGC_SA_CREDENTIALS_B64: ${{ secrets.AGC_SA_CREDENTIALS_B64 }}
           HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
@@ -57,6 +62,14 @@ jobs:
           HARMONY_SIGN_KEY_PASSWORD: ${{ secrets.HARMONY_SIGN_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [[ "$AGC_UPLOAD_ONLY" == true && -n "$EXISTING_VERSION_ID" ]]; then
+            echo '::error::Upload-only validation cannot submit an existing draft.' >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" != refs/heads/main && "$AGC_UPLOAD_ONLY" != true ]]; then
+            echo '::error::Only upload-only validation is allowed outside main.' >&2
+            exit 1
+          fi
           required=(
             AGC_APP_ID
             AGC_SA_CREDENTIALS_B64
@@ -215,7 +228,7 @@ jobs:
           exit 1
 
       - name: Ensure AGC HarmonyOS app metadata
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id && inputs.upload_only != true
         shell: bash
         env:
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
@@ -286,7 +299,7 @@ jobs:
           print(f"Signed APP: {app_path}")
           PY
 
-      - name: Deploy to AGC invitation testing
+      - name: Upload package to AGC and submit only in publish mode
         if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id
         id: agc
         timeout-minutes: 40
@@ -295,6 +308,7 @@ jobs:
           AGC_SERVICE_ACCOUNT_JSON: ${{ steps.agc_credentials.outputs.json }}
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
           AGC_APP_PATH: ${{ steps.build.outputs.app_path }}
+          AGC_UPLOAD_ONLY: ${{ inputs.upload_only == true }}
         run: |
           set -euo pipefail
 
@@ -439,6 +453,10 @@ jobs:
           main = main[:upload_start] + """    const urlInfo = await uploadWithRetry(resolvedAppPath, async () =>
                 (await getUploadUrl(client, appId, fileName, contentLength, sha256, releaseType)).urlInfo
               )
+              if (process.env.AGC_UPLOAD_ONLY === 'true') {
+                core.info('AGC upload verified; no test version was created or submitted.')
+                return
+              }
 
           """ + main[upload_end:]
           main = main.replace(upload_import, "import { computeFileSha256, getUploadUrl } from './upload'\n"
@@ -454,7 +472,7 @@ jobs:
           env             "INPUT_SERVICE-ACCOUNT-JSON=$AGC_SERVICE_ACCOUNT_JSON"             "INPUT_APP-ID=$AGC_APP_ID"             "INPUT_APP-PATH=$AGC_APP_PATH"             "INPUT_LANGUAGE=zh-Hans"             "INPUT_TEST-DESC=素笺自动测试版"             "INPUT_RELEASE-TYPE=6"             "INPUT_TEST-TYPE=3"             "INPUT_TEST-GROUP-NAME=Sujian CI"             "INPUT_GENERATE-INVITE-CODE=false"             node "$action_dir/dist/index.js"
 
       - name: Print AGC result
-        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id && success()
+        if: steps.secrets.outputs.ready == 'true' && !inputs.existing_version_id && inputs.upload_only != true && success()
         shell: bash
         run: |
           echo "Version ID: ${{ steps.agc.outputs.version-id }}"
