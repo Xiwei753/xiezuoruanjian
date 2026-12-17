@@ -24,12 +24,13 @@ jobs:
           New-Item -ItemType Directory -Path $qa,$workspace | Out-Null
           $archive = Join-Path $qa 'setup.zip'
           $setup = Join-Path $qa 'sujian-windows-qt-x64-setup.exe'
-          cmd /d /c ('gh api repos/' + $env:GITHUB_REPOSITORY + '/actions/artifacts/16987781920/zip > "' + $archive + '"')
+          cmd /d /c ('gh api repos/' + $env:GITHUB_REPOSITORY + '/actions/artifacts/17077735814/zip > "' + $archive + '"')
           if ($LASTEXITCODE) { throw 'Installer download failed' }
           $stream = [IO.File]::OpenRead($archive)
           try { $zip = ($stream.ReadByte() -eq 0x50 -and $stream.ReadByte() -eq 0x4b) } finally { $stream.Dispose() }
           if ($zip) { Expand-Archive -LiteralPath $archive -DestinationPath $qa } else { Move-Item $archive $setup }
-          if ((Get-FileHash -LiteralPath $setup).Hash -ne '5efdb1e3ab15ba3c6d97d4a07e12bc184b15fe25953bdfe1ac74369fe7e26953') { throw 'Wrong installer' }
+          if (!(Test-Path -LiteralPath $setup)) { throw 'Installer missing from exact main artifact 17077735814' }
+          Write-Host ('MAIN_INSTALLER_SHA256=' + (Get-FileHash -LiteralPath $setup).Hash)
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\Sujian'
           $p = Start-Process $setup -ArgumentList '/LANG=chinesesimplified /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($p.ExitCode) { throw ('Setup exit ' + $p.ExitCode) }
@@ -225,7 +226,7 @@ jobs:
               Write-Host 'BODY_UI_REOPEN_OK=甲丙'
               if (!($typed -and $deleteText -and $backspaceText)) { throw 'Visible body assertions failed; see step markers' }
               if (!($initialSaved -and $deleteSaved -and $backspaceSaved)) {
-                  Write-Host 'Body reopened successfully; pre-close writes were not directly verified in the selected filesystem path.'
+                  throw 'Pre-close persistence not verified'
               }
           } catch {
               Snapshot 'body-failure'
