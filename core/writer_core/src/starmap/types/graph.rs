@@ -291,3 +291,11 @@ pub struct StarMapEdgePatch {
     pub from: Option<StarMapTargetPath>,
     pub to: Option<StarMapTargetPath>,
 }
+
+/// An instance ID within one canvas; not a shared asset ID.
+pub(crate) enum StarMapObjectId<'a> {
+    Node(&'a str),
+    Edge(&'a str),
+    Embed(&'a str),
+    Link(&'a str),
+}

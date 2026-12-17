@@ -163,6 +163,7 @@ export interface NativeCoreExports {
   nativeSaveSyncConfig(configJson: string | null): Promise<string>
   nativeSaveSyncableSettings(settingsJson: string | null): Promise<string>
   nativeShowStarMapLibraryAsset(targetJson: string | null): string
+  nativeStarMapObjectExists(starmapId: string | null, kind: string | null, objectId: string | null): string
   nativeSyncDiagnostics(): Promise<string>
   nativeSyncDryRun(): Promise<string>
   nativeSyncHasPendingMutations(): Promise<string>

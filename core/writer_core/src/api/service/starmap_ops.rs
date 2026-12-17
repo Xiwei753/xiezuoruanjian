@@ -882,6 +882,19 @@ impl WriterCoreApi {
             .map_err(WriterError::from)
     }
 
+    /// Checks an exact canvas object under the same workspace lock as a graph read.
+    pub(crate) fn starmap_object_exists(
+        &self,
+        starmap_id: &str,
+        object: crate::starmap::types::StarMapObjectId<'_>,
+    ) -> ApiResult<bool> {
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        self.core_write()
+            .starmap_object_exists(starmap_id, object)
+            .map_err(WriterError::from)
+    }
+
     pub fn get_starmap_graph(
         &self,
         starmap_id: &str,

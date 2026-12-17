@@ -309,6 +309,10 @@ export class NativeWriterCoreBridge implements IWriterCoreBridge {
     return this.starMapBridge.getStarMap(starmapId)
   }
 
+  async starmapObjectExists(starmapId: string, kind: string, objectId: string): Promise<ResultEnvelope<boolean>> {
+    return this.starMapBridge.starmapObjectExists(starmapId, kind, objectId)
+  }
+
   async getStarMapGraph(starmapId: string): Promise<ResultEnvelope<StarMapGraph>> {
     return this.starMapBridge.getStarMapGraph(starmapId)
   }

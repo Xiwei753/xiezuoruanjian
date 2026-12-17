@@ -778,6 +778,10 @@ char* writer_core_route_starmap_edges(const char* json);
 char* writer_core_show_starmap_library_asset_json(const char* target_json);
 // Safety:
 //
+// Each argument must point to a valid, null-terminated C string.
+char* writer_core_starmap_object_exists(const char* starmap_id, const char* kind, const char* object_id);
+// Safety:
+//
 // The caller must ensure `starmap_id`, `instance_id`, and `patch_json` all point to
 // valid, null-terminated C strings. Passing null pointers or invalid pointers is
 // undefined behavior.

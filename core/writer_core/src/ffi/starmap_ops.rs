@@ -117,6 +117,43 @@ pub unsafe extern "C" fn writer_core_get_starmap_graph(starmap_id: *const c_char
 #[no_mangle]
 /// # Safety
 ///
+/// Each argument must point to a valid, null-terminated C string.
+pub unsafe extern "C" fn writer_core_starmap_object_exists(
+    starmap_id: *const c_char,
+    kind: *const c_char,
+    object_id: *const c_char,
+) -> *mut c_char {
+    use crate::starmap::types::StarMapObjectId;
+
+    let (Ok(starmap_id), Ok(kind), Ok(object_id)) = (
+        c_str_to_rust(starmap_id),
+        c_str_to_rust(kind),
+        c_str_to_rust(object_id),
+    ) else {
+        return err_json(
+            "INVALID_ARGUMENT",
+            "Expected canvas ID, object kind and object ID",
+        );
+    };
+    let object = match kind.as_str() {
+        "node" => StarMapObjectId::Node(&object_id),
+        "edge" => StarMapObjectId::Edge(&object_id),
+        "embed" => StarMapObjectId::Embed(&object_id),
+        "link" => StarMapObjectId::Link(&object_id),
+        _ => return err_json("INVALID_ARGUMENT", "Unknown canvas object kind"),
+    };
+    match with_app_service(|svc| {
+        svc.starmap_object_exists(&starmap_id, object)
+            .map_err(|e| e.to_string())
+    }) {
+        Ok(exists) => ok_json(exists),
+        Err(e) => err_json("STARMAP_READ_FAILED", &e),
+    }
+}
+
+#[no_mangle]
+/// # Safety
+///
 /// The caller must ensure `title` and `description` point to valid, null-terminated C strings.
 /// Passing null pointers or invalid pointers is undefined behavior.
 pub unsafe extern "C" fn writer_core_create_starmap(

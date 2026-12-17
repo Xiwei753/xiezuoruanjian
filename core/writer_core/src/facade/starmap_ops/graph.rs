@@ -178,6 +178,30 @@ impl super::super::WriterCore {
         self.read_starmap_graph(starmap_id, true)
     }
 
+    /// Checks the loaded canvas without creating a graph snapshot or resolving asset bindings.
+    pub(crate) fn starmap_object_exists(
+        &self,
+        starmap_id: &str,
+        object: crate::starmap::types::StarMapObjectId<'_>,
+    ) -> Result<bool> {
+        use crate::starmap::types::StarMapObjectId;
+
+        let mut stores = self
+            .starmap_stores
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let store = stores
+            .entry(starmap_id.to_string())
+            .or_insert_with(|| StarMapStore::new(&self.app_data_root, starmap_id));
+        self.ensure_starmap_loaded(store)?;
+        Ok(match object {
+            StarMapObjectId::Node(id) => store.get_node(id).is_some(),
+            StarMapObjectId::Edge(id) => store.get_edge(id).is_some(),
+            StarMapObjectId::Embed(id) => store.get_embed(id).is_some(),
+            StarMapObjectId::Link(id) => store.get_link(id).is_some(),
+        })
+    }
+
     fn read_starmap_graph(
         &self,
         starmap_id: &str,

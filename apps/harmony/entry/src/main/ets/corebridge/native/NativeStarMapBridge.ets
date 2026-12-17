@@ -118,6 +118,13 @@ export class NativeStarMapBridge {
     } catch (e) { return nativeError<StarMapMeta>(e) }
   }
 
+  async starmapObjectExists(starmapId: string, kind: string, objectId: string): Promise<ResultEnvelope<boolean>> {
+    try {
+      const jsonStr: string = this.core.getNativeModule().nativeStarMapObjectExists(starmapId, kind, objectId)
+      return this.core.parseEnvelope<boolean>(jsonStr)
+    } catch (e) { return nativeError<boolean>(e) }
+  }
+
   async getStarMapGraph(starmapId: string): Promise<ResultEnvelope<StarMapGraph>> {
     try {
       const jsonStr: string = this.core.getNativeModule().nativeGetStarMapGraph(starmapId)
