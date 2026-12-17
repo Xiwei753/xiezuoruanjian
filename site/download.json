@@ -17,10 +17,10 @@
       }
     },
     "windows": {
-      "label": "Windows 安装包",
-      "primary": "https://github.com/Xiwei753/xiezuoruanjian/releases/latest",
+      "label": "Windows x64 安装包（公开测试版）",
+      "primary": "https://github.com/Xiwei753/xiezuoruanjian/releases/download/windows-preview-20261217/sujian-windows-qt-x64-setup.exe",
       "mirrors": {
-        "gitee": "https://gitee.com/wei-xi753/xiezuoruanjian/releases",
+        "gitee": "",
         "baidu": "",
         "lanzou": "",
         "quark": "",
