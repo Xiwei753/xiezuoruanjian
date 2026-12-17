@@ -1,0 +1,37 @@
+name: Verify Linux Qt Clippy for PR 1125
+
+on:
+  pull_request:
+    branches: [fix/main-rust-ci-audit]
+    paths:
+      - ".github/workflows/verify_linux_qt_clippy_1125.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  linux-qt-clippy:
+    name: Linux Qt Clippy
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:44
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Fedora dependencies
+        run: |
+          dnf install -y \
+            git \
+            rust cargo clippy \
+            gcc-c++ pkgconf-pkg-config openssl-devel \
+            qt6-qtbase-devel \
+            qt6-qtdeclarative-devel \
+            qt6-qttools-devel \
+            kf6-kcolorscheme-devel
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Clippy on sujian-linux-qt
+        run: cargo clippy --package sujian-linux-qt --bin sujian-linux-qt -- -D warnings
