@@ -80,10 +80,7 @@ Rectangle {
 
     onCurrentTabChanged: reportRenderedPane()
     onLayoutStateChanged: reportRenderedPane()
-    Component.onCompleted: {
-        reportRenderedPane()
-        refreshAddIcon()
-    }
+    Component.onCompleted: reportRenderedPane()
 
     // 顶栏已在 main.qml 统一绘制，本页内容从顶栏底线之下开始。
     RowLayout {
