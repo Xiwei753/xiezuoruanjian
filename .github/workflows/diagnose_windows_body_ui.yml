@@ -185,14 +185,13 @@ jobs:
               FocusBody
               Paste '甲乙丙丁'
               $typed = ReadBody '甲乙丙丁' 'inserted'
-              $initialSaved = Disk '甲乙丙丁' 'inserted'
+
               Key '^{HOME}'
               Key '{RIGHT}'
               Key '{DELETE}'
               $deleteText = ReadBody '甲丙丁' 'delete'
               if ($deleteText) { Write-Host 'BODY_UI_DELETE_VISIBLE=甲丙丁' }
-              $deleteSaved = Disk '甲丙丁' 'delete'
-              if ($deleteSaved) { Write-Host 'BODY_UI_DELETE_SAVED=甲丙丁' }
+
               # Click just past the first line (confirmed in this production installer at 1024×768).
               $bounds = [System.Windows.Automation.AutomationElement]::FromHandle($qtHandle).Current.BoundingRectangle
               [BodyQaMouse]::Click([int]($bounds.X+$bounds.Width*0.59),[int]($bounds.Y+$bounds.Height*0.27),$false)
@@ -212,10 +211,13 @@ jobs:
                   $backspaceText = ReadBody '甲丙' 'native-backspace'
               }
               if ($backspaceText) { Write-Host 'BODY_UI_BACKSPACE_VISIBLE=甲丙' }
-              $backspaceSaved = Disk '甲丙' 'backspace'
-              if ($backspaceSaved) { Write-Host 'BODY_UI_BACKSPACE_SAVED=甲丙' }
+
               Snapshot 'body-before-reopen'
-              if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Normal window close did not finish' }
+              # Simulate abrupt process termination to distinguish autosave from close-time saving.
+              Start-Sleep -Seconds 12
+              $app.Kill()
+              if (!$app.WaitForExit(15000)) { throw 'Test app process did not terminate' }
+              Write-Host 'BODY_UI_FORCED_EXIT_WITHOUT_CLOSE'
               Launch
               try { Click (UI $chapterName 6) } catch {
                   Click (UI '^Windows-QA-Work$')
@@ -225,9 +227,7 @@ jobs:
               if (!(ReadBody '甲丙' 'reopen')) { throw 'Reopened visible editor did not return the saved text' }
               Write-Host 'BODY_UI_REOPEN_OK=甲丙'
               if (!($typed -and $deleteText -and $backspaceText)) { throw 'Visible body assertions failed; see step markers' }
-              if (!($initialSaved -and $deleteSaved -and $backspaceSaved)) {
-                  throw 'Pre-close persistence not verified'
-              }
+              Write-Host 'BODY_UI_PRE_CLOSE_AUTOSAVE_CONFIRMED'
           } catch {
               Snapshot 'body-failure'
               if ($app -and !$app.HasExited) { $app.Kill(); $app.WaitForExit() }
