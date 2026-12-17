@@ -360,9 +360,14 @@ fn generate_qrc_resources(translation: &Path) {
         println!("cargo:rerun-if-changed={}", path.display());
     }
 
-    let icon = Path::new(LINUX_QT_DIR).join("resources/icons/sujian.svg");
-    push_entry(&mut entries, &mut aliases, &icon, "icons/sujian.svg");
-    println!("cargo:rerun-if-changed={}", icon.display());
+    // Shared QML resolves these icons through qrc:/icons on both platforms.
+    let linux_icons = Path::new(LINUX_QT_DIR).join("resources/icons");
+    collect_top_level_files(&linux_icons, &mut |path| {
+        if path.extension().and_then(|ext| ext.to_str()) == Some("svg") {
+            let name = path.file_name().expect("SVG icon name").to_string_lossy();
+            push_entry(&mut entries, &mut aliases, path, &format!("icons/{name}"));
+        }
+    });
 
     push_entry(&mut entries, &mut aliases, translation, "i18n/zh_CN.qm");
 
