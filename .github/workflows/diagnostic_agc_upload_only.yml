@@ -1,0 +1,367 @@
+name: Verify AGC signed APP upload only
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: ['fix/agc-mainland-upload-route']
+
+concurrency:
+  group: agc-upload-only-1123
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event.pull_request.head.repo.full_name == 'Xiwei753/xiezuoruanjian' && github.head_ref == 'diagnostics/agc-upload-only-1123' && github.event.pull_request.base.sha == '9b4bb5425bdc118131e864802ca343251b7c6a2c'
+    name: Build signed HarmonyOS APP and verify upload only
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: '9b4bb5425bdc118131e864802ca343251b7c6a2c'
+          persist-credentials: false
+
+      - name: Check required secrets
+        id: secrets
+        shell: bash
+        env:
+          EXISTING_VERSION_ID: ''
+          AGC_UPLOAD_ONLY: 'true'
+          AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
+          AGC_SA_CREDENTIALS_B64: ${{ secrets.AGC_SA_CREDENTIALS_B64 }}
+          HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
+          HARMONY_SIGN_CER_B64: ${{ secrets.HARMONY_SIGN_CER_B64 }}
+          HARMONY_SIGN_PROFILE_B64: ${{ secrets.HARMONY_SIGN_PROFILE_B64 }}
+          HARMONY_SIGN_STORE_PASSWORD: ${{ secrets.HARMONY_SIGN_STORE_PASSWORD }}
+          HARMONY_SIGN_KEY_ALIAS: ${{ secrets.HARMONY_SIGN_KEY_ALIAS }}
+          HARMONY_SIGN_KEY_PASSWORD: ${{ secrets.HARMONY_SIGN_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ "$AGC_UPLOAD_ONLY" == true && -n "$EXISTING_VERSION_ID" ]]; then
+            echo '::error::Upload-only validation cannot submit an existing draft.' >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" != refs/heads/main && "$AGC_UPLOAD_ONLY" != true ]]; then
+            echo '::error::Only upload-only validation is allowed outside main.' >&2
+            exit 1
+          fi
+          required=(
+            AGC_APP_ID
+            AGC_SA_CREDENTIALS_B64
+          )
+          if [ -n "$EXISTING_VERSION_ID" ]; then
+            if [[ ! "$EXISTING_VERSION_ID" =~ ^[0-9]+$ ]]; then
+              echo '::error::Expected a numeric AGC draft version ID' >&2
+              exit 1
+            fi
+          else
+            required+=(
+              HARMONY_SIGN_P12_B64
+              HARMONY_SIGN_CER_B64
+              HARMONY_SIGN_PROFILE_B64
+              HARMONY_SIGN_STORE_PASSWORD
+              HARMONY_SIGN_KEY_ALIAS
+              HARMONY_SIGN_KEY_PASSWORD
+            )
+          fi
+          missing=()
+          for name in "${required[@]}"; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -ne 0 ]; then
+            if [ -n "$EXISTING_VERSION_ID" ]; then
+              printf '::error::Missing AGC Actions secrets: %s\n' "${missing[*]}"
+              exit 1
+            fi
+            printf '::error::Upload probe missing Actions secrets: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare AGC service account
+        id: agc_credentials
+        if: steps.secrets.outputs.ready == 'true'
+        shell: bash
+        env:
+          AGC_SA_CREDENTIALS_B64: ${{ secrets.AGC_SA_CREDENTIALS_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          agc_dir="$RUNNER_TEMP/sujian-agc"
+          mkdir -p "$agc_dir"
+          credentials_path="$agc_dir/service-account.json"
+          printf '%s' "$AGC_SA_CREDENTIALS_B64" | base64 --decode > "$credentials_path"
+
+          python3 - "$credentials_path" "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          credentials_path = Path(sys.argv[1])
+          github_output = Path(sys.argv[2])
+          credential = json.loads(credentials_path.read_text(encoding="utf-8"))
+          required = ("key_id", "private_key", "sub_account", "token_uri")
+          if not all(isinstance(credential.get(k), str) and credential[k].strip() for k in required):
+              raise SystemExit("AGC service-account credential is incomplete")
+
+          compact = json.dumps(credential, ensure_ascii=False, separators=(",", ":"))
+          print(f"::add-mask::{compact}")
+          with github_output.open("a", encoding="utf-8") as handle:
+              handle.write(f"json={compact}\n")
+          PY
+
+      - name: Prepare HarmonyOS release signing
+        if: steps.secrets.outputs.ready == 'true'
+        shell: bash
+        env:
+          HARMONY_SIGN_P12_B64: ${{ secrets.HARMONY_SIGN_P12_B64 }}
+          HARMONY_SIGN_CER_B64: ${{ secrets.HARMONY_SIGN_CER_B64 }}
+          HARMONY_SIGN_PROFILE_B64: ${{ secrets.HARMONY_SIGN_PROFILE_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          sign_dir="$RUNNER_TEMP/sujian-harmony-signing"
+          mkdir -p "$sign_dir"
+
+          printf '%s' "$HARMONY_SIGN_P12_B64" | base64 --decode > "$sign_dir/release.p12"
+          printf '%s' "$HARMONY_SIGN_CER_B64" | base64 --decode > "$sign_dir/release.cer"
+          printf '%s' "$HARMONY_SIGN_PROFILE_B64" | base64 --decode > "$sign_dir/release.p7b"
+          chmod 600 "$sign_dir/release.p12" "$sign_dir/release.cer" "$sign_dir/release.p7b"
+
+          echo "HARMONY_SIGN_P12_FILE=$sign_dir/release.p12" >> "$GITHUB_ENV"
+          echo "HARMONY_SIGN_CER_FILE=$sign_dir/release.cer" >> "$GITHUB_ENV"
+          echo "HARMONY_SIGN_PROFILE_FILE=$sign_dir/release.p7b" >> "$GITHUB_ENV"
+
+      - name: Generate local build-profile.json5
+        if: steps.secrets.outputs.ready == 'true'
+        shell: bash
+        run: bash tools/setup_harmony_build_profile.sh
+
+      - name: Install HarmonyOS CLI
+        if: steps.secrets.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          source tools/setup_harmony_cli.sh
+          echo "HARMONY_CLI_HOME=$HARMONY_CLI_HOME" >> "$GITHUB_ENV"
+          echo "DEVECO_SDK_HOME=$DEVECO_SDK_HOME" >> "$GITHUB_ENV"
+          echo "$HARMONY_CLI_HOME/tool/node/bin" >> "$GITHUB_PATH"
+          echo "$HARMONY_CLI_HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Install HarmonyOS project dependencies
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: apps/harmony
+        shell: bash
+        run: ohpm install
+
+      - name: Ensure Rust toolchain
+        if: steps.secrets.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Build and sign HarmonyOS APP
+        if: steps.secrets.outputs.ready == 'true'
+        id: build
+        shell: bash
+        env:
+          HARMONY_SIGN_STORE_PASSWORD: ${{ secrets.HARMONY_SIGN_STORE_PASSWORD }}
+          HARMONY_SIGN_KEY_ALIAS: ${{ secrets.HARMONY_SIGN_KEY_ALIAS }}
+          HARMONY_SIGN_KEY_PASSWORD: ${{ secrets.HARMONY_SIGN_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 - "$GITHUB_OUTPUT" <<'PY'
+          import sys
+          from pathlib import Path
+          from tools.publish_harmony_test import build_release_app
+
+          app_path = build_release_app(False).resolve()
+          if not app_path.is_file():
+              raise SystemExit(f"Signed APP not found: {app_path}")
+
+          with Path(sys.argv[1]).open("a", encoding="utf-8") as handle:
+              handle.write(f"app_path={app_path}\n")
+          print(f"Signed APP: {app_path}")
+          PY
+
+      - name: Upload package to AGC and submit only in publish mode
+        if: steps.secrets.outputs.ready == 'true'
+        id: agc
+        timeout-minutes: 40
+        shell: bash
+        env:
+          AGC_SERVICE_ACCOUNT_JSON: ${{ steps.agc_credentials.outputs.json }}
+          AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
+          AGC_APP_PATH: ${{ steps.build.outputs.app_path }}
+          AGC_UPLOAD_ONLY: 'true'
+        run: |
+          set -euo pipefail
+
+          action_dir="$RUNNER_TEMP/deploy-to-agc-testing"
+          rm -rf "$action_dir"
+          git clone --depth 1 --branch v2             https://github.com/Eilgnaw/deploy-to-agc-testing.git             "$action_dir"
+          git -C "$action_dir" rev-parse HEAD
+          test "$(git -C "$action_dir" rev-parse HEAD)" = "e3ea3b6b1c30864f4e4f8fbeb3e6322580ee9330"
+
+          cp tools/agc/stream-upload.ts "$action_dir/src/stream-upload.ts"
+          python3 - "$action_dir/src/testing.ts" <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+
+          import_anchor = "import * as core from '@actions/core'\n"
+          import_replacement = """import * as core from '@actions/core'
+          import * as fs from 'fs'
+          import * as nodePath from 'path'
+          import { computeFileSha256, getUploadUrl } from './upload'
+          import { uploadWithRetry } from './stream-upload'
+          """
+          if source.count(import_anchor) != 1:
+              raise SystemExit(
+                  f"Pinned upstream import anchor count={source.count(import_anchor)}; refusing blind patch"
+              )
+          source = source.replace(import_anchor, import_replacement, 1)
+
+          device_anchor = "    pkgId: opts.pkgId\n  }"
+          device_replacement = """    pkgId: opts.pkgId
+          }
+
+          // Huawei test-version metadata is separate from app-level metadata.
+          ;(body as any).deviceTypes = [
+            { deviceType: 4, appAdapters: '5' }
+          ]
+          ;(body as any).distCountryList = 'CN'
+          ;(body as any).extInfo = {
+            privacyPolicy: 'https://github.com/Xiwei753/xiezuoruanjian/blob/main/PRIVACY.md',
+            privacyRightsUrl: 'https://github.com/Xiwei753/xiezuoruanjian/blob/main/PRIVACY.md',
+            encrypted: 0
+          }"""
+          if source.count(device_anchor) != 1:
+              raise SystemExit(
+                  f"Pinned upstream pkgId anchor count={source.count(device_anchor)}; refusing blind patch"
+              )
+          source = source.replace(device_anchor, device_replacement, 1)
+
+          language_start_token = "  if (opts.testContent) {"
+          language_end_token = "\n\n  if (opts.groupId || opts.testDesc) {"
+          language_start = source.find(language_start_token)
+          language_end = source.find(language_end_token, language_start)
+          if language_start < 0 or language_end < 0:
+              raise SystemExit(
+                  f"Pinned upstream languages block bounds not found: start={language_start}, end={language_end}"
+              )
+
+          language_replacement = """  // AGC validates the version icon during submit.
+          const iconPath = nodePath.resolve('apps/harmony/AppScope/resources/base/media/app_icon.png')
+          if (!fs.existsSync(iconPath)) {
+            throw new Error('HarmonyOS AGC app icon file is missing')
+          }
+          const iconStats = fs.statSync(iconPath)
+          const iconSha256 = await computeFileSha256(iconPath)
+          const iconUpload = await uploadWithRetry(iconPath, async () =>
+            (await getUploadUrl(client, appId, nodePath.basename(iconPath),
+              iconStats.size, iconSha256, 6)).urlInfo
+          )
+          const iconObjectId = iconUpload.objectId
+          core.info('Uploaded HarmonyOS test-version app icon')
+
+          // HarmonyOS multi-device test submission requires version-level language metadata.
+          ;(body as any).languages = [{
+            language: opts.agcLanguage || 'zh-CN',
+            appName: '素笺',
+            appDesc: '素笺写作是一款面向个人创作的写作应用。',
+            briefInfo: '简洁的个人写作工具',
+            newFeatures: opts.testContent || opts.testDesc || '素笺自动测试版本',
+            deviceMaterials: [
+              { deviceType: 4, appIcon: iconObjectId },
+              { deviceType: 5, appIcon: iconObjectId }
+            ]
+          }]"""
+          source = source[:language_start] + language_replacement + source[language_end:]
+          # Retry only when Huawei's review queue is full, using the same draft.
+          submit_call_anchor = """  const resp = await client.post<SubmitTestVersionResponse>(
+              '/publish/v2/test/app/version/submit',
+              body,
+              undefined,
+              { appId }
+            )
+
+            if (resp.ret.code !== 0) {
+              throw new Error(`Failed to submit test version: ${resp.ret.code} ${resp.ret.msg}`)
+            }"""
+          submit_call_replacement = """  for (let attempt = 1; attempt <= 6; attempt++) {
+              const resp = await client.post<SubmitTestVersionResponse>(
+                '/publish/v2/test/app/version/submit',
+                body,
+                undefined,
+                { appId }
+              )
+              if (Number(resp.ret.code) === 0) break
+              if (Number(resp.ret.code) !== 204144692 || attempt === 6) {
+                throw new Error(`Failed to submit test version: ${resp.ret.code} ${resp.ret.msg}`)
+              }
+              core.warning('AGC audit slot not released yet; retrying same version ' +
+                versionId + ' (attempt ' + attempt + '/6)')
+              await new Promise<void>(resolve => setTimeout(resolve, attempt * 10000))
+            }"""
+          if source.count(submit_call_anchor) != 1:
+              raise SystemExit(
+                  f"Pinned upstream submit call anchor count={source.count(submit_call_anchor)}; refusing blind patch"
+              )
+          source = source.replace(submit_call_anchor, submit_call_replacement, 1)
+
+          path.write_text(source, encoding="utf-8")
+
+          # Match the upload URL's region to the invitation test's CN distribution.
+          # Huawei's upload-url API documents chineseMainlandFlag=1 for this route.
+          upload_path = path.with_name("upload.ts")
+          upload_source = upload_path.read_text(encoding="utf-8")
+          region_anchor = "      releaseType: String(releaseType)"
+          if upload_source.count(region_anchor) != 1:
+              raise SystemExit("Pinned upstream upload route anchor missing or ambiguous")
+          upload_path.write_text(
+              upload_source.replace(
+                  region_anchor, region_anchor + ",\n      chineseMainlandFlag: '1'", 1
+              ),
+              encoding="utf-8",
+          )
+
+          main_path = path.with_name("main.ts")
+          main = main_path.read_text(encoding="utf-8")
+          upload_import = "import { computeFileSha256, getUploadUrl, uploadFile } from './upload'"
+          upload_start = main.index("    // 5. Get upload URL")
+          upload_end = main.index("    // 7. Create test version", upload_start)
+          if main.count(upload_import) != 1:
+              raise SystemExit("Pinned upstream upload import missing")
+          main = main[:upload_start] + """    const urlInfo = await uploadWithRetry(resolvedAppPath, async () =>
+                (await getUploadUrl(client, appId, fileName, contentLength, sha256, releaseType)).urlInfo
+              )
+              if (process.env.AGC_UPLOAD_ONLY === 'true') {
+                core.info('AGC upload verified; no test version was created or submitted.')
+                return
+              }
+
+          """ + main[upload_end:]
+          main = main.replace(upload_import, "import { computeFileSha256, getUploadUrl } from './upload'\n"
+              "import { uploadWithRetry } from './stream-upload'", 1)
+          main_path.write_text(main, encoding="utf-8")
+          PY
+
+          npm --prefix "$action_dir" ci
+          npm --prefix "$action_dir" run build
+          AGC_UPLOAD_MODULE="$action_dir/lib/stream-upload.js" node --test tools/agc/stream-upload.test.cjs
+          npm --prefix "$action_dir" run package
+
+          env             "INPUT_SERVICE-ACCOUNT-JSON=$AGC_SERVICE_ACCOUNT_JSON"             "INPUT_APP-ID=$AGC_APP_ID"             "INPUT_APP-PATH=$AGC_APP_PATH"             "INPUT_LANGUAGE=zh-Hans"             "INPUT_TEST-DESC=素笺自动测试版"             "INPUT_RELEASE-TYPE=6"             "INPUT_TEST-TYPE=3"             "INPUT_TEST-GROUP-NAME=Sujian CI"             "INPUT_GENERATE-INVITE-CODE=false"             node "$action_dir/dist/index.js"
+
