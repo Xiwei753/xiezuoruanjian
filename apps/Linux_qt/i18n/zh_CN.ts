@@ -1092,6 +1092,10 @@
         <translation>全局</translation>
     </message>
     <message>
+        <source>删除素材</source>
+        <translation>删除素材</translation>
+    </message>
+    <message>
         <source>删除素材本体</source>
         <translation>删除素材本体</translation>
     </message>
