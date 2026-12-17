@@ -415,6 +415,20 @@ jobs:
 
           path.write_text(source, encoding="utf-8")
 
+          # Match the upload URL's region to the invitation test's CN distribution.
+          # Huawei's upload-url API documents chineseMainlandFlag=1 for this route.
+          upload_path = path.with_name("upload.ts")
+          upload_source = upload_path.read_text(encoding="utf-8")
+          region_anchor = "      releaseType: String(releaseType)"
+          if upload_source.count(region_anchor) != 1:
+              raise SystemExit("Pinned upstream upload route anchor missing or ambiguous")
+          upload_path.write_text(
+              upload_source.replace(
+                  region_anchor, region_anchor + ",\n      chineseMainlandFlag: '1'", 1
+              ),
+              encoding="utf-8",
+          )
+
           main_path = path.with_name("main.ts")
           main = main_path.read_text(encoding="utf-8")
           upload_import = "import { computeFileSha256, getUploadUrl, uploadFile } from './upload'"
