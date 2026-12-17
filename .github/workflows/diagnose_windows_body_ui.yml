@@ -3,6 +3,9 @@ on:
   push:
     branches: [diagnostics/windows-delete-key]
     paths: ['.github/workflows/diagnose_windows_body_ui.yml']
+concurrency:
+  group: windows-installed-smoke-diagnostics
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
@@ -33,8 +36,15 @@ jobs:
               Start-Sleep -Seconds 30
           }
           if ($result.conclusion -ne 'success') { throw ('Windows package build did not succeed: ' + $result.conclusion) }
-          gh run download $buildRun --repo $env:GITHUB_REPOSITORY --name 'sujian-windows-qt-x64-setup.exe' --dir $qa
+          $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$buildRun/artifacts" | ConvertFrom-Json
+          $artifact = $artifacts.artifacts | Where-Object { $_.name -eq 'sujian-windows-qt-x64-setup.exe' -and !$_.expired } | Select-Object -First 1
+          if (!$artifact) { throw 'Exact Windows installer artifact missing' }
+          cmd /d /c ('gh api repos/' + $env:GITHUB_REPOSITORY + '/actions/artifacts/' + $artifact.id + '/zip > "' + $archive + '"')
           if ($LASTEXITCODE) { throw 'Installer download failed' }
+          if ($artifact.digest -and ('sha256:' + (Get-FileHash -LiteralPath $archive).Hash) -ine $artifact.digest) { throw 'Downloaded artifact digest mismatch' }
+          $stream = [IO.File]::OpenRead($archive)
+          try { $zip = ($stream.ReadByte() -eq 0x50 -and $stream.ReadByte() -eq 0x4b) } finally { $stream.Dispose() }
+          if ($zip) { Expand-Archive -LiteralPath $archive -DestinationPath $qa } else { Move-Item $archive $setup }
           if (!(Test-Path -LiteralPath $setup)) { throw 'Installer missing from #1124 build' }
           Write-Host ('MAIN_INSTALLER_SHA256=' + (Get-FileHash -LiteralPath $setup).Hash)
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\Sujian'
