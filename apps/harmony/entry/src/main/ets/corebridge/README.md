@@ -1,5 +1,7 @@
 # ArkTS 与 Rust 的接口
 
+星图搜索预检通过 `nativeStarMapObjectExists` 只接收布尔值；画布页面仍独立加载整图。
+
 正文同步回填的 `readChapterVersion` 使用生成的异步 `nativeReadChapterVersion`，复用 Core 的持久化版本读取。它不序列化正文，整章加载仍由 `loadChapter` 负责。
 
 [IWriterCoreBridge](IWriterCoreBridge.ets) 给 UI 提供作品、章节、星图、设置、搜索等稳定接口。[NativeWriterCoreBridge](NativeWriterCoreBridge.ets) 组装分域 bridge；`initialize` 向 `nativeInit` 传入真实目录、设备与网络参数，返回成功后才启用关联状态。未知网络在 ABI 上用 -1 传递。应用设置桥使用实际同步与连接诊断，不另暴露预演包装；生成的 Native/共享预演契约不变。日志采集和归档由平台诊断桥负责，普通设置保存不配置日志。同步配置和凭据由同一保存入口提交。

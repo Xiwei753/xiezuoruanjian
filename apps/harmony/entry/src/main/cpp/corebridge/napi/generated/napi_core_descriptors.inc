@@ -155,6 +155,7 @@ static const napi_property_descriptor kNapiCoreDescriptors[] = {
     {"nativeSaveSyncConfig", nullptr, Napi_nativeSaveSyncConfig, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSaveSyncableSettings", nullptr, Napi_nativeSaveSyncableSettings, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeShowStarMapLibraryAsset", nullptr, Napi_nativeShowStarMapLibraryAsset, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"nativeStarMapObjectExists", nullptr, Napi_nativeStarMapObjectExists, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSyncDiagnostics", nullptr, Napi_nativeSyncDiagnostics, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSyncDryRun", nullptr, Napi_nativeSyncDryRun, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"nativeSyncHasPendingMutations", nullptr, Napi_nativeSyncHasPendingMutations, nullptr, nullptr, nullptr, napi_default, nullptr},

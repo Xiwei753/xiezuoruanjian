@@ -59,6 +59,7 @@ export interface IWriterCoreBridge {
   listRootStarMaps(): Promise<ResultEnvelope<StarMapMeta[]>>
   listStarMapsForProject(projectId: string): Promise<ResultEnvelope<StarMapMeta[]>>
   getStarMap(starmapId: string): Promise<ResultEnvelope<StarMapMeta>>
+  starmapObjectExists(starmapId: string, kind: string, objectId: string): Promise<ResultEnvelope<boolean>>
   getStarMapGraph(starmapId: string): Promise<ResultEnvelope<StarMapGraph>>
   closeStarMapStore(starmapId: string): Promise<ResultEnvelope<boolean>>
   createStarMap(title: string, description: string): Promise<ResultEnvelope<StarMapMeta>>

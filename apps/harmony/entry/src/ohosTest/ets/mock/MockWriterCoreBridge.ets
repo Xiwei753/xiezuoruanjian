@@ -493,6 +493,20 @@ export class MockWriterCoreBridge implements IWriterCoreBridge {
     return this.success(starmap)
   }
 
+  async starmapObjectExists(starmapId: string, kind: string, objectId: string): Promise<ResultEnvelope<boolean>> {
+    const graph = this.mockStarMapGraph
+    if (graph.starmapId !== starmapId) {
+      return this.error('STARMAP_NOT_FOUND', '星图不存在')
+    }
+    switch (kind) {
+      case 'node': return this.success(graph.nodes.some(node => node.id === objectId))
+      case 'edge': return this.success(graph.edges.some(edge => edge.id === objectId))
+      case 'embed': return this.success(graph.embeds.some(embed => embed.instanceId === objectId))
+      case 'link': return this.success(graph.links.some(link => link.linkId === objectId))
+      default: return this.error('INVALID_ARGUMENT', '未知星图对象类型')
+    }
+  }
+
   async getStarMapGraph(starmapId: string): Promise<ResultEnvelope<StarMapGraph>> {
     await this.delay(200)
     if (this.mockStarMapGraph.starmapId === starmapId) {

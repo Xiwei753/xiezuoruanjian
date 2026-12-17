@@ -254,6 +254,38 @@ fn call3(
     take_string(unsafe { f(a.as_ptr(), b.as_ptr(), c.as_ptr()) })
 }
 
+fn assert_starmap_object_probe(starmap_id: &CString) {
+    use ffi::starmap_ops as starmap;
+
+    let node = cstr(
+        r#"{"id":"da23f211-be09-4908-a4e3-606a8a27675d","title":"定位测试",
+            "kind":"Note","payload":null,"position":{"x":0.0,"y":0.0},
+            "createdAt":1,"updatedAt":1}"#,
+    );
+    // SAFETY: both C strings remain live through the call.
+    let added: Value = serde_json::from_str(&take_string(unsafe {
+        starmap::writer_core_add_starmap_node(starmap_id.as_ptr(), node.as_ptr(), 0.0, 0.0)
+    }))
+    .expect("parse added node envelope");
+    assert_eq!(added["success"], true, "{added}");
+    let object = cstr(&str_at(&added, "id"));
+    let probe = |kind: &str, id: &CString| -> Value {
+        serde_json::from_str(&call3(
+            starmap::writer_core_starmap_object_exists,
+            starmap_id,
+            &cstr(kind),
+            id,
+        ))
+        .expect("parse object probe envelope")
+    };
+    assert_eq!(probe("node", &object)["data"], true);
+    assert_eq!(probe("node", &cstr("no-such-object"))["data"], false);
+    for kind in ["edge", "embed", "link"] {
+        assert_eq!(probe(kind, &object)["data"], false);
+    }
+    assert_eq!(probe("unknown", &object)["success"], false);
+}
+
 fn str_at(env: &Value, pointer: &str) -> String {
     let mut cur = &env["data"];
     for seg in pointer.split('.') {
@@ -977,6 +1009,8 @@ fn harmony_wire_contract_matches_fixture() {
         // SAFETY: sid 是合法会话 id，返回值由 take_string 立即复制并释放。
         &take_string(unsafe { session::writer_core_editor_session_close(sid) }),
     );
+
+    assert_starmap_object_probe(&starmap_c);
 
     // ── 基线比对 ──
     const FIXTURE: &str = include_str!("fixtures/harmony_wire_contract.json");

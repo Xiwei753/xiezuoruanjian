@@ -163,44 +163,14 @@ export class SearchController {
       }
 
       if (item.target.starmapId !== null) {
-        if (item.target.nodeId !== null || item.target.edgeId !== null
-          || item.target.embedId !== null || item.target.linkId !== null) {
-          const graph = await this.bridge.getStarMapGraph(item.target.starmapId)
-          if (!graph.success || graph.data === undefined) {
-            return true
-          }
-          if (item.target.nodeId !== null) {
-            for (const node of graph.data.nodes) {
-              if (node.id === item.target.nodeId) {
-                return true
-              }
-            }
-            return false
-          }
-          if (item.target.edgeId !== null) {
-            for (const edge of graph.data.edges) {
-              if (edge.id === item.target.edgeId) {
-                return true
-              }
-            }
-            return false
-          }
-          if (item.target.embedId !== null) {
-            for (const embed of graph.data.embeds) {
-              if (embed.instanceId === item.target.embedId) {
-                return true
-              }
-            }
-            return false
-          }
-          if (item.target.linkId !== null) {
-            for (const link of graph.data.links) {
-              if (link.linkId === item.target.linkId) {
-                return true
-              }
-            }
-            return false
-          }
+        const target = item.target
+        const objectId: string | null = target.nodeId ?? target.edgeId ?? target.embedId ?? target.linkId
+        if (objectId !== null) {
+          const kind: string = target.nodeId !== null ? 'node' : target.edgeId !== null ? 'edge'
+            : target.embedId !== null ? 'embed' : 'link'
+          const checked = await this.bridge.starmapObjectExists(item.target.starmapId, kind, objectId)
+          // 只在 Core 确认对象不存在时留在搜索页；读取错误仍由目的页处理。
+          return !checked.success || checked.data !== false
         }
         const starmapId: string = item.target.starmapId
         const starmap = await this.bridge.getStarMap(starmapId)

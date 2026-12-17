@@ -25,6 +25,14 @@ impl super::WriterAppService {
         self.api.create_starmap(&title, &desc, None)
     }
 
+    pub(crate) fn starmap_object_exists(
+        &self,
+        starmap_id: &str,
+        object: crate::starmap::types::StarMapObjectId<'_>,
+    ) -> Result<bool, WriterError> {
+        self.api.starmap_object_exists(starmap_id, object)
+    }
+
     pub fn get_starmap_graph(&self, starmap_id: String) -> Result<StarMapGraphDto, WriterError> {
         self.api.get_starmap_graph(&starmap_id)
     }

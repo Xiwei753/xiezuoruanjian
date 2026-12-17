@@ -2698,6 +2698,25 @@ static napi_value Napi_nativeShowStarMapLibraryAsset(napi_env env, napi_callback
     return ReturnJsonString(env, writer_core_show_starmap_library_asset_json(arg0.get()));
 }
 
+// nativeStarMapObjectExists ← writer_core_starmap_object_exists（同步）
+static napi_value Napi_nativeStarMapObjectExists(napi_env env, napi_callback_info info) {
+    napi_value argv[3] = {nullptr};
+    size_t argc = 3;
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok) {
+        return napi_arg_invalid_result(env);
+    }
+    NapiStringArg arg0;
+    NapiStringArg arg1;
+    NapiStringArg arg2;
+    if (!napi_arg_get_string(env, argv[0], arg0.out())
+        || !napi_arg_get_string(env, argv[1], arg1.out())
+        || !napi_arg_get_string(env, argv[2], arg2.out())) {
+        return napi_arg_invalid_result(env);
+    }
+
+    return ReturnJsonString(env, writer_core_starmap_object_exists(arg0.get(), arg1.get(), arg2.get()));
+}
+
 // nativeSyncDiagnostics ← writer_core_full_sync_diagnostics（Node-API async work：参数在 JS 线程读入，C ABI 在线程池执行）
 namespace {
 struct NapiPack_nativeSyncDiagnostics {
