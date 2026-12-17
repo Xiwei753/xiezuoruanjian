@@ -9,7 +9,7 @@ permissions:
 jobs:
   body-ui:
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 45
     steps:
       - name: Exercise installed Windows editor with synthetic text
         shell: pwsh
@@ -24,12 +24,18 @@ jobs:
           New-Item -ItemType Directory -Path $qa,$workspace | Out-Null
           $archive = Join-Path $qa 'setup.zip'
           $setup = Join-Path $qa 'sujian-windows-qt-x64-setup.exe'
-          cmd /d /c ('gh api repos/' + $env:GITHUB_REPOSITORY + '/actions/artifacts/17077735814/zip > "' + $archive + '"')
+          $buildRun = '49977299585'
+          for ($attempt=0; $attempt -lt 60; $attempt++) {
+              $result = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$buildRun" | ConvertFrom-Json
+              if ($LASTEXITCODE) { throw 'Could not inspect Windows package build' }
+              if ($result.head_sha -ne 'd875ff4306f4b7f2d423177c977909d1524c1cab') { throw 'Unexpected Windows package SHA' }
+              if ($result.status -eq 'completed') { break }
+              Start-Sleep -Seconds 30
+          }
+          if ($result.conclusion -ne 'success') { throw ('Windows package build did not succeed: ' + $result.conclusion) }
+          gh run download $buildRun --repo $env:GITHUB_REPOSITORY --name 'sujian-windows-qt-x64-setup.exe' --dir $qa
           if ($LASTEXITCODE) { throw 'Installer download failed' }
-          $stream = [IO.File]::OpenRead($archive)
-          try { $zip = ($stream.ReadByte() -eq 0x50 -and $stream.ReadByte() -eq 0x4b) } finally { $stream.Dispose() }
-          if ($zip) { Expand-Archive -LiteralPath $archive -DestinationPath $qa } else { Move-Item $archive $setup }
-          if (!(Test-Path -LiteralPath $setup)) { throw 'Installer missing from exact main artifact 17077735814' }
+          if (!(Test-Path -LiteralPath $setup)) { throw 'Installer missing from #1124 build' }
           Write-Host ('MAIN_INSTALLER_SHA256=' + (Get-FileHash -LiteralPath $setup).Hash)
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\Sujian'
           $p = Start-Process $setup -ArgumentList '/LANG=chinesesimplified /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
@@ -181,6 +187,7 @@ jobs:
                   $chapter = UI $chapterName 12
               }
               Click $chapter
+              if ($appErr.IsCompleted) { throw 'Expected live Qt stderr stream' }
               Snapshot 'chapter-before-edit'
               FocusBody
               Paste '甲乙丙丁'
@@ -228,6 +235,9 @@ jobs:
               Write-Host 'BODY_UI_REOPEN_OK=甲丙'
               if (!($typed -and $deleteText -and $backspaceText)) { throw 'Visible body assertions failed; see step markers' }
               Write-Host 'BODY_UI_PRE_CLOSE_AUTOSAVE_CONFIRMED'
+              if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Normal close failed' }
+              if ($appErr.Result -match 'refreshAddIcon is not defined') { throw 'CreativeHub obsolete callback still fires' }
+              Write-Host 'CREATIVE_HUB_CALLBACK_ABSENT'
           } catch {
               Snapshot 'body-failure'
               if ($app -and !$app.HasExited) { $app.Kill(); $app.WaitForExit() }
