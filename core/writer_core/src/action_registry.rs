@@ -156,7 +156,8 @@ impl ActionRegistry {
             title: "设置字号".to_string(),
             description: format!(
                 "设置编辑器字号（{}–{}）",
-                ranges::FONT_SIZE_MIN, ranges::FONT_SIZE_MAX
+                ranges::FONT_SIZE_MIN,
+                ranges::FONT_SIZE_MAX
             ),
             category: "settings".to_string(),
             kind: ActionKind::Mutation,

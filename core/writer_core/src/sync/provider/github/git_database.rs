@@ -3,8 +3,8 @@
 //! 一次 `commit_batch` 的实现顺序固定为：
 //! 1. GET 当前 branch ref（`GET /git/ref/heads/<branch>`）→ 拿到 head commit SHA；
 //! 2. GET 当前 commit（`GET /git/commits/<sha>`）→ 拿到 tree SHA；
-//! 2a. 对 `CheckObject` / `DeleteIfMatch` 按路径点查 Contents API 的 SHA，
-//!     `CheckPrefix` 只读取该前缀对应子树；
+//!    对 `CheckObject` / `DeleteIfMatch` 按路径点查 Contents API 的 SHA，
+//!    `CheckPrefix` 只读取该前缀对应子树；
 //! 3. 每个 Put 先 POST `/git/blobs`（`{"content":"<base64>","encoding":"base64"}`）
 //!    → 拿到文件内容的 blob SHA；
 //! 4. POST `/git/trees`，带 `base_tree`（第 2 步的 tree SHA）：
@@ -223,9 +223,7 @@ fn validate_batch_preconditions(
                     path,
                     &mut checked_versions,
                 )?;
-                if current.as_deref()
-                    != expected_version.as_ref().map(|version| version.as_str())
-                {
+                if current.as_deref() != expected_version.as_ref().map(|version| version.as_str()) {
                     return Err(ProviderError::PreconditionFailed {
                         path: path.clone(),
                         reason: format!(
@@ -300,8 +298,7 @@ fn prefix_blob_versions(
                     body,
                 ));
             }
-            let (entries, truncated) =
-                parse_tree_response(&body, "batch precondition prefix")?;
+            let (entries, truncated) = parse_tree_response(&body, "batch precondition prefix")?;
             if truncated {
                 return Err(ProviderError::PreconditionFailed {
                     path: prefix.to_string(),

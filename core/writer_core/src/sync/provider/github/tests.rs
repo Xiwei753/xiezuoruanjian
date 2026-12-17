@@ -6,6 +6,7 @@ use serde_json::json;
 use writer_platform_api::{HttpRequest, HttpResponse, TransportError};
 
 use super::*;
+use crate::sync::provider::model::BatchMutation;
 
 const API: &str = "https://api.github.com/repos/owner/repo";
 
@@ -456,7 +457,10 @@ fn manifest_root_cache_ignores_legacy_index_for_the_same_revision() {
     .unwrap();
 
     provider.freeze_revision(&revision);
-    assert_eq!(provider.read(ROOT).unwrap().unwrap().content, b"actual root");
+    assert_eq!(
+        provider.read(ROOT).unwrap().unwrap().content,
+        b"actual root"
+    );
     let requests = transport.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(

@@ -167,7 +167,8 @@ impl super::WriterAppService {
         volume_id: &str,
         chapter_id: &str,
     ) -> Result<ChapterVersionDto, WriterError> {
-        self.api.read_chapter_version(project_id, volume_id, chapter_id)
+        self.api
+            .read_chapter_version(project_id, volume_id, chapter_id)
     }
 
     pub fn save_chapter_content(

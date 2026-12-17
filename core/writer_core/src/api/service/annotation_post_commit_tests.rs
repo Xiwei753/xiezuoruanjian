@@ -1,6 +1,6 @@
 //! Fault-injection check for the already-durable body / annotation bookkeeping boundary.
 use super::{PreparedAnnotationEditSave, WriterCoreApi};
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::catch_unwind;
 
 #[test]
 fn chapter_receipt_survives_annotation_bookkeeping_failure_after_disk_commit() {
@@ -31,10 +31,11 @@ fn chapter_receipt_survives_annotation_bookkeeping_failure_after_disk_commit() {
         pending_links: vec![],
     };
     // 在真实正文提交完成后注入标注会话故障，不改变正文事务。
-    assert!(catch_unwind(AssertUnwindSafe(|| {
-        let _guard = api.annotation_edit_baselines.lock().unwrap();
+    let annotation_baselines = &api.annotation_edit_baselines;
+    assert!(catch_unwind(|| {
+        let _guard = annotation_baselines.lock().unwrap();
         panic!("fixture: annotation bookkeeping failed");
-    }))
+    })
     .is_err());
     let (receipt, _) = api.finalize_chapter_content_save(
         &project.id,

@@ -1118,11 +1118,7 @@ impl WriterCoreApi {
         let default_scope = self.library_scope_for_asset(&target)?;
         let mut contribution_txn = self.begin_starmaps_contribution_transaction()?;
         self.prepare_library_paths(&mut contribution_txn)?;
-        let entry = library::register_missing_entry(
-            &self.app_data_root,
-            &target,
-            &default_scope,
-        )?;
+        let entry = library::register_missing_entry(&self.app_data_root, &target, &default_scope)?;
         let change_set = crate::storage::workspace_git::WorkspaceChangeSet::new()
             .add_upsert(crate::starmap::library::library_entry_rel_path(
                 &entry.entry_id,
@@ -1145,7 +1141,9 @@ impl WriterCoreApi {
         match target.kind {
             StarMapAssetKind::StarMap => {
                 let meta = self.core_write().get_starmap(&target.asset_id)?;
-                Ok(StarMapAssetScope::from_project_id(meta.project_id.as_deref()))
+                Ok(StarMapAssetScope::from_project_id(
+                    meta.project_id.as_deref(),
+                ))
             }
             StarMapAssetKind::Node => {
                 if crate::starmap::library::load_node_definition(
