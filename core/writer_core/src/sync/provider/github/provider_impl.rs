@@ -1,6 +1,6 @@
 //! Shared synchronization interface for the GitHub REST transport.
 
-use super::REUSABLE_TREES;
+use super::{diagnose_tree_404, is_success_status, REUSABLE_TREES};
 use std::sync::Arc;
 
 use super::{
