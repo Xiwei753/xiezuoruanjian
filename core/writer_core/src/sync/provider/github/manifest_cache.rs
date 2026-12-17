@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use writer_platform_api::SyncTransport;
 
 use super::{
-    client, map_http_error, CachedTargetManifest, GitHubProvider, ManifestRootCache, ProviderError,
-    RemoteEntry, RemoteVersion, TargetManifestCache, MANIFEST_ROOT_CACHE_FILE,
-    MANIFEST_TREE_CACHE_FILE, MANIFEST_TREE_CONCURRENCY,
+    client, is_success_status, map_http_error, CachedTargetManifest, GitHubProvider,
+    ManifestRootCache, ProviderError, RemoteEntry, RemoteVersion, TargetManifestCache,
+    MANIFEST_ROOT_CACHE_FILE, MANIFEST_TREE_CACHE_FILE, MANIFEST_TREE_CONCURRENCY,
 };
 
 impl GitHubProvider {
