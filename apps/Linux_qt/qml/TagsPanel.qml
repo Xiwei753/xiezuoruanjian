@@ -23,11 +23,9 @@ Rectangle {
     property var selectionAnchorRef: null
 
     property var tags: []
-    property var namedEntries: []
     property var boundTagIds: []
     property var draftTagIds: []
     property string activeTagId: ""
-    property string activeEntryId: ""
     property var outgoingLinks: []
     property var backlinks: []
     property var referenceTitles: []
@@ -99,7 +97,6 @@ Rectangle {
         var activeTarget = effectiveTargetRef(false)
         if (!annotationBackendRef || !projectId || !targetRef) {
             tags = []
-            namedEntries = []
             boundTagIds = []
             outgoingLinks = []
             backlinks = []
@@ -109,8 +106,6 @@ Rectangle {
         busy = true
         var tagData = parseData(annotationBackendRef.list_tags_json(projectId))
         if (tagData !== null) tags = tagData
-        var entryData = parseData(annotationBackendRef.list_named_entries_json(projectId))
-        if (entryData !== null) namedEntries = entryData
         if (!activeTarget) {
             boundTagIds = []
             draftTagIds = []
@@ -185,50 +180,6 @@ Rectangle {
         if (!annotationBackendRef || !link || !link.linkId) return
         var result = parseData(annotationBackendRef.delete_link_json(projectId, String(link.linkId)))
         if (result !== null) {
-            refresh()
-            changed()
-        }
-    }
-
-    function editEntry(entry) {
-        if (!entry) return
-        activeEntryId = String(entry.entryId || "")
-        entryNameField.text = String(entry.canonicalName || "")
-        entryAliasesField.text = (entry.aliases || []).join(", ")
-        entryMisspellingsField.text = (entry.confirmedMisspellings || []).join(", ")
-        entryAutoLink.checked = entry.autoLinkEnabled !== false
-        entryDialog.open()
-    }
-
-    function splitNames(value) {
-        var items = String(value || "").split(",")
-        var result = []
-        for (var i = 0; i < items.length; ++i) {
-            var item = items[i].trim()
-            if (item && result.indexOf(item) < 0) result.push(item)
-        }
-        return result
-    }
-
-    function saveEntry() {
-        var canonical = entryNameField.text.trim()
-        if (!annotationBackendRef || !projectId || !canonical) return
-        var aliases = JSON.stringify(splitNames(entryAliasesField.text))
-        var misspellings = JSON.stringify(splitNames(entryMisspellingsField.text))
-        var raw = activeEntryId
-            ? annotationBackendRef.update_named_entry_json(projectId, activeEntryId, canonical,
-                aliases, misspellings, entryAutoLink.checked)
-            : annotationBackendRef.create_named_entry_json(projectId, canonical,
-                aliases, misspellings, entryAutoLink.checked)
-        if (parseData(raw) !== null) {
-            refresh()
-            changed()
-        }
-    }
-
-    function deleteEntry(entry) {
-        if (!annotationBackendRef || !entry || !entry.entryId) return
-        if (parseData(annotationBackendRef.delete_named_entry_json(projectId, String(entry.entryId))) !== null) {
             refresh()
             changed()
         }
@@ -451,7 +402,7 @@ Rectangle {
                 }
             }
 
-            // 链接 / 反向引用 / 登记名称是短列表：Repeater + Column 随内容增高，
+            // 链接 / 反向引用是短列表：Repeater + Column 随内容增高，
             // 自身不滚动，滚轮统一交给外层 ScrollView。
             Column {
                 id: linkColumn
@@ -520,69 +471,6 @@ Rectangle {
                 color: Kirigami.Theme.disabledTextColor
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                Label { text: qsTr("登记名称"); font.bold: true; Layout.fillWidth: true }
-                ToolButton {
-                    icon.name: "list-add"
-                    display: AbstractButton.IconOnly
-                    onClicked: {
-                        root.activeEntryId = ""
-                        entryNameField.text = ""
-                        entryAliasesField.text = ""
-                        entryMisspellingsField.text = ""
-                        entryAutoLink.checked = true
-                        entryDialog.open()
-                    }
-                    ToolTip.text: qsTr("登记名称、别名和自动链接")
-                    ToolTip.visible: hovered
-                }
-            }
-
-            Column {
-                id: entryColumn
-                Layout.fillWidth: true
-                visible: root.namedEntries.length > 0
-                spacing: 1
-                Repeater {
-                    model: root.namedEntries
-                    delegate: RowLayout {
-                        required property var modelData
-                        width: entryColumn.width
-                        Label {
-                            Layout.fillWidth: true
-                            text: String(modelData.canonicalName || "")
-                            elide: Text.ElideRight
-                        }
-                        Label {
-                            text: modelData.autoLinkEnabled ? qsTr("自动") : qsTr("手动")
-                            color: Kirigami.Theme.disabledTextColor
-                        }
-                        ToolButton {
-                            icon.name: "document-edit"
-                            display: AbstractButton.IconOnly
-                            onClicked: root.editEntry(modelData)
-                            ToolTip.text: qsTr("编辑名称")
-                            ToolTip.visible: hovered
-                        }
-                        ToolButton {
-                            icon.name: "edit-delete"
-                            display: AbstractButton.IconOnly
-                            onClicked: root.deleteEntry(modelData)
-                            ToolTip.text: qsTr("删除名称")
-                            ToolTip.visible: hovered
-                        }
-                    }
-                }
-            }
-
-            Label {
-                Layout.fillWidth: true
-                visible: root.namedEntries.length === 0
-                text: qsTr("暂无登记名称")
-                color: Kirigami.Theme.disabledTextColor
-            }
-
             Label {
                 Layout.fillWidth: true
                 visible: root.errorText.length > 0
@@ -625,18 +513,5 @@ Rectangle {
             }
         }
         onAccepted: root.mergeSelectedTags(targetTagId)
-    }
-    Dialog {
-        id: entryDialog
-        title: root.activeEntryId ? qsTr("编辑登记名称") : qsTr("登记名称")
-        modal: true
-        standardButtons: Dialog.Save | Dialog.Cancel
-        onAccepted: root.saveEntry()
-        contentItem: ColumnLayout {
-            TextField { id: entryNameField; Layout.fillWidth: true; placeholderText: qsTr("标准名称") }
-            TextField { id: entryAliasesField; Layout.fillWidth: true; placeholderText: qsTr("别名，以逗号分隔") }
-            TextField { id: entryMisspellingsField; Layout.fillWidth: true; placeholderText: qsTr("确认的误写，以逗号分隔") }
-            CheckBox { id: entryAutoLink; text: qsTr("正文中自动识别并链接") }
-        }
     }
 }

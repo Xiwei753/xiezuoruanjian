@@ -77,7 +77,6 @@ internal class AnnotationSnapshotLoader(private val bridge: AnnotationBridge) {
             projectId = context.projectId,
             targetLabel = context.targetLabel,
             selectedText = currentState.selectedText,
-            nameDraft = currentState.nameDraft,
             tags = tags.map { AnnotationUiTag(it.tagId, it.name, it.color) },
             selectedTagIds = selectedIds,
             outgoingLinks = outgoing.filter { it.deletedAtMs == null }.map { it.toUi() },
