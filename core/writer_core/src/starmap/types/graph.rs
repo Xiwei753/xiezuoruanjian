@@ -293,6 +293,7 @@ pub struct StarMapEdgePatch {
 }
 
 /// An instance ID within one canvas; not a shared asset ID.
+#[cfg(feature = "harmony-ffi")]
 pub(crate) enum StarMapObjectId<'a> {
     Node(&'a str),
     Edge(&'a str),

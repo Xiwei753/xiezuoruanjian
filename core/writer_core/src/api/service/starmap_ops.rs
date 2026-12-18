@@ -883,6 +883,7 @@ impl WriterCoreApi {
     }
 
     /// Checks an exact canvas object under the same workspace lock as a graph read.
+    #[cfg(feature = "harmony-ffi")]
     pub(crate) fn starmap_object_exists(
         &self,
         starmap_id: &str,
