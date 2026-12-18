@@ -942,7 +942,7 @@ export struct WritingScreen {
   }
 
   // Issue #1063 评论第 6 条：编辑器上报的真实视口 → 更新接续状态。
-  // 视口采样约 200ms 一次，这里先更新内存态，再节流写接续 payload（payload 会整章算 snapshotHash）。
+  // 视口在滚动停稳后上报；这里再延迟 400ms 合并输入/布局引起的连续变化（payload 会整章算 snapshotHash）。
   private handleEditorViewportChanged(viewport: EditorViewportState): void {
     const previous = this.currentViewport
     if (previous !== null && previous.equals(viewport)) {
@@ -1881,7 +1881,7 @@ export struct WritingScreen {
             editorCoordinator: this.editorCoordinator,
             richEditorBridge: this.richEditorBridge,
             immersiveTopEdge: this.useHdsNav && this.layoutMode !== WideLayoutMode.Wide,
-            // Issue #1063 评论第 6 条：真实视口回调（滚动/布局/输入，约 200ms 节流）。
+            // Issue #1063 评论第 6 条：真实视口回调（滚动停稳、布局/输入变化后上报）。
             onViewportChange: (viewport: EditorViewportState): void => {
               this.handleEditorViewportChanged(viewport)
             },

@@ -66,10 +66,11 @@ const SCROLL_CARET_STABLE_FRAMES = 4
 // 原生几何不可读（未闪烁等）时无法判定惯性结束，超过该时长即停止追踪。
 const SCROLL_CARET_TRACKING_MAX_MS = 2500
 const SCROLL_CARET_EPSILON_VP = 0.01
-// Issue #1063 评论第 6 条：视口采样节流（约 200ms），滚动/输入期间合并上报。
-const EDITOR_VIEWPORT_PUBLISH_THROTTLE_MS = 200
-// 手指抬起后原生惯性滚动还会继续：延迟补采一次，拿到最终静止位置。
-const EDITOR_VIEWPORT_SETTLE_SAMPLE_MS = 350
+// Issue #1063 评论第 6 条：输入/布局/选区变化后的视口采样防抖（约 200ms）。
+// 滚动触摸期间不采样：每次采样都要在主线程做字形命中与文本换算，会挤占滚动帧。
+const EDITOR_VIEWPORT_PUBLISH_DEBOUNCE_MS = 200
+// 手指抬起后原生惯性滚动还会继续：等惯性大致结束再补采一次，拿到最终静止位置。
+const EDITOR_VIEWPORT_SETTLE_SAMPLE_MS = 1000
 
 // 原生选区（UTF-16；不可读时为 -1）。
 interface NativeSelectionOffsets {
@@ -183,7 +184,7 @@ export struct SujianEditor {
     (_utf16Offset: number, _revision: number, _text: string): boolean => false
   onHyperlinkTap: (utf16Offset: number, revision: number, text: string) => boolean =
     (_utf16Offset: number, _revision: number, _text: string): boolean => false
-  // Issue #1063 评论第 6 条：真实视口回调（滚动/布局/输入变化时按 ~200ms 节流上报）。
+  // Issue #1063 评论第 6 条：真实视口回调（滚动停稳、布局/输入变化时上报）。
   // 由 WritingScreen 更新 currentViewport 并写进接续 payload；不可读字段保持 -1/0。
   onViewportChange: (viewport: EditorViewportState) => void = (_viewport: EditorViewportState): void => {}
   @Prop @Watch('onFormatChanged') fontSize: number = 16
@@ -257,10 +258,10 @@ export struct SujianEditor {
   private pendingFullStylePublish: boolean = false
   // 正文样式全量发布次数（诊断用）。
   private stylePublishCount: number = 0
-  // Issue #1063：视口采样状态（节流句柄、上次上报值）。
-  private viewportPublishTimerId: number = -1
-  private viewportSettleTimerId: number = -1
+  // Issue #1063：视口采样状态（单一定时器、上次上报值、触摸期间暂停采样）。
+  private viewportSampleTimerId: number = -1
   private lastPublishedViewport: EditorViewportState | null = null
+  private editorTouchActive: boolean = false
 
   aboutToAppear(): void {
     this.inkFrame.setAction((): void => this.drawInkFrame())
@@ -283,8 +284,8 @@ export struct SujianEditor {
     this.stopScrollCaretTracking()
     this.scrollCaretFrameCallback.setAction(null)
     this.cancelSnapshotTimer()
-    // Issue #1063：视口采样定时器成对清理，卸载后不再回调页面。
-    this.cancelViewportPublishTimer()
+    // Issue #1063：卸载后不再驱动页面视口采样。
+    this.cancelViewportSampleTimer()
     if (this.paragraphVerifyTimer !== -1) {
       clearTimeout(this.paragraphVerifyTimer)
       this.paragraphVerifyTimer = -1
@@ -931,36 +932,34 @@ export struct SujianEditor {
   // APP_INPUT_BLOCK。因此这里不再逐行扫描：像素字段 scrollTop/contentHeight 记 0（未知），
   // 只保留跨设备恢复实际消费的真实字节锚点，任何一项读不到仍保持 -1/0，不伪造数据。
 
-  private cancelViewportPublishTimer(): void {
-    if (this.viewportPublishTimerId !== -1) {
-      clearTimeout(this.viewportPublishTimerId)
-      this.viewportPublishTimerId = -1
+  private cancelViewportSampleTimer(): void {
+    if (this.viewportSampleTimerId !== -1) {
+      clearTimeout(this.viewportSampleTimerId)
+      this.viewportSampleTimerId = -1
     }
-    if (this.viewportSettleTimerId !== -1) {
-      clearTimeout(this.viewportSettleTimerId)
-      this.viewportSettleTimerId = -1
+  }
+
+  // 单一定时器合并采样：后来的请求覆盖先前请求，避免多个采样回调挤在同一滚动帧。
+  private scheduleViewportSample(delayMs: number): void {
+    if (this.editorTouchActive) {
+      return
     }
+    if (this.viewportSampleTimerId !== -1) {
+      clearTimeout(this.viewportSampleTimerId)
+    }
+    this.viewportSampleTimerId = setTimeout((): void => {
+      this.viewportSampleTimerId = -1
+      this.publishViewportSnapshot()
+    }, delayMs)
   }
 
   private scheduleViewportPublish(): void {
-    if (this.viewportPublishTimerId !== -1) {
-      return
-    }
-    this.viewportPublishTimerId = setTimeout((): void => {
-      this.viewportPublishTimerId = -1
-      this.publishViewportSnapshot()
-    }, EDITOR_VIEWPORT_PUBLISH_THROTTLE_MS)
+    this.scheduleViewportSample(EDITOR_VIEWPORT_PUBLISH_DEBOUNCE_MS)
   }
 
-  // 手指抬起后补采一次：原生惯性滚动结束时没有新的回调，只有这里能拿到静止视口。
+  // 手指抬起后等原生惯性滚动大致结束，再补采一次静止视口。
   private scheduleViewportSettleSample(): void {
-    if (this.viewportSettleTimerId !== -1) {
-      clearTimeout(this.viewportSettleTimerId)
-    }
-    this.viewportSettleTimerId = setTimeout((): void => {
-      this.viewportSettleTimerId = -1
-      this.publishViewportSnapshot()
-    }, EDITOR_VIEWPORT_SETTLE_SAMPLE_MS)
+    this.scheduleViewportSample(EDITOR_VIEWPORT_SETTLE_SAMPLE_MS)
   }
 
   // 立即采样并上报（值未变化时不重复回调）。
@@ -1113,13 +1112,22 @@ export struct SujianEditor {
       (event.type === TouchType.Move || event.type === TouchType.Up || event.type === TouchType.Cancel)) {
       this.startScrollCaretTracking()
     }
-    if (event.type === TouchType.Down || event.type === TouchType.Move ||
-      event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      // Issue #1063：滚动不改变选区，视口锚点只能沿触摸/帧路径采样（节流 ~200ms）。
-      this.scheduleViewportPublish()
-      if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.scheduleViewportSettleSample()
+    if (event.type === TouchType.Down) {
+      this.editorTouchActive = true
+      this.cancelViewportSampleTimer()
+      return
+    }
+    if (event.type === TouchType.Move) {
+      if (!this.editorTouchActive) {
+        this.editorTouchActive = true
+        this.cancelViewportSampleTimer()
       }
+      return
+    }
+    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.editorTouchActive = false
+      // Issue #1063：滚动不改变选区，等惯性结束再采样视口；不在滚动帧里做字形命中与文本换算。
+      this.scheduleViewportSettleSample()
     }
   }
 
@@ -1188,12 +1196,11 @@ export struct SujianEditor {
     }
     // 滚动期目标坐标直接随动，不走平滑插值；编辑导致的普通迁移仍由 onIdle 平滑处理。
     this.applyCaretGeometrySample(sample, true)
-    // Issue #1063：复用逐帧追踪路径采样视口（某节拍内多次调用由 200ms 节流合并）。
-    this.scheduleViewportPublish()
     const timedOut: boolean = Date.now() - this.scrollCaretLastActivityMs >= SCROLL_CARET_TRACKING_MAX_MS
     if (this.scrollCaretStableFrames >= SCROLL_CARET_STABLE_FRAMES || timedOut) {
       this.stopScrollCaretTracking()
-      this.scheduleViewportSettleSample()
+      // Issue #1063：惯性滚动已停稳，此时再采样视口，避免在滚动帧里做文本换算。
+      this.scheduleViewportPublish()
       return
     }
     this.postScrollCaretFrame()

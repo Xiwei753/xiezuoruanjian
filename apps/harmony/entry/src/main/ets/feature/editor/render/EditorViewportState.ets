@@ -1,8 +1,8 @@
 // EditorViewportState — 编辑器视口状态（强类型值对象，不用裸 object）。
 //
 // Issue #629 评论 5 第 8 节：viewport 不能只是 `currentViewport: object` 存进去又读出来，
-// 要有明确字段。本类定义滚动偏移 + 视口尺寸 + 内容尺寸，供 SujianEditor 滚动时回调给
-// WritingScreen、接续恢复时由 editor.restoreViewport(state) 消费。
+// 要有明确字段。本类定义滚动偏移 + 视口尺寸 + 内容尺寸，供 SujianEditor 在滚动停稳或
+// 布局/输入变化后回调给 WritingScreen、接续恢复时由 editor.restoreViewport(state) 消费。
 //
 // Issue #1063 评论第 6 条（鸿蒙 viewport 从未采集）：新增 topVisibleByteOffset，
 // 表示“视口左上角命中的字符在正文中的 Core UTF-8 byte offset”，-1 表示未知/不可读。
