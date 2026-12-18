@@ -293,10 +293,6 @@
         <translation>本章</translation>
     </message>
     <message>
-        <source>查看引用</source>
-        <translation>查看引用</translation>
-    </message>
-    <message>
         <source>标签</source>
         <translation>标签</translation>
     </message>
@@ -764,6 +760,18 @@
     <message>
         <source>校对</source>
         <translation>校对</translation>
+    </message>
+    <message>
+        <source>退出到星图页面</source>
+        <translation>退出到星图页面</translation>
+    </message>
+    <message>
+        <source>返回星图列表</source>
+        <translation>返回星图列表</translation>
+    </message>
+    <message>
+        <source>返回父星图</source>
+        <translation>返回父星图</translation>
     </message>
 </context>
 <context>
@@ -2740,6 +2748,10 @@
     <message>
         <source>正文尚未保存，已取消关闭：%1</source>
         <translation>正文尚未保存，已取消关闭：%1</translation>
+    </message>
+    <message>
+        <source>正文尚未保存，无法退出到星图页面：%1</source>
+        <translation>正文尚未保存，无法退出到星图页面：%1</translation>
     </message>
     <message>
         <source>正文锚点已删除或不存在</source>

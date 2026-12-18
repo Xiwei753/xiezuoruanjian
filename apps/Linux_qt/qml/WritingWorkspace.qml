@@ -186,6 +186,13 @@ Rectangle {
         root.setPaneCollapsed("right", true);
     }
 
+    // 右栏内嵌星图离开前的节点编辑提交；壳层保存屏障成功后再次确认。
+    function flushEmbeddedStarmapEdit() {
+        if (!rightDrawerRect || !rightDrawerRect.flushEmbeddedStarmapEdit)
+            return true
+        return rightDrawerRect.flushEmbeddedStarmapEdit() === true
+    }
+
     function closeChapterNavigation() {
         root.setPaneCollapsed("left", true);
     }
@@ -316,6 +323,8 @@ Rectangle {
     signal requestSync()
     signal requestSearch()
     signal annotationTargetRequested(var target)
+    // 右栏内嵌星图显式退出到完整星图页面（壳层先做正文保存屏障再切 route）。
+    signal exitToStarmapPageRequested(string starmapId, string title)
     // Issue #770 评论 5842877986: 作品切到位后发出，main.qml 据此消费
     // pendingConflictPath（projectId 匹配才消费），不靠猜 Loader 是否已存在。
     signal projectReady()
@@ -1398,6 +1407,9 @@ Rectangle {
                         }
                         onToolRequested: function(toolKey) {
                             root.requestToolPaneOpen(toolKey, true)
+                        }
+                        onExitToStarmapPageRequested: function(starmapId, title) {
+                            root.exitToStarmapPageRequested(starmapId, title)
                         }
                         // Issue #757 评论 5818193510 第 5 点：冲突侧栏绑定。
                         syncBackendRef: root.syncBackendRef

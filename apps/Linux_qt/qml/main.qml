@@ -985,6 +985,37 @@ Kirigami.ApplicationWindow {
         return true
     }
 
+    // 写作区右栏内嵌星图的显式退出：用户主动离开写作区，进入完整星图页面
+    // （route=starmap）。先等正文与编辑事实 durable（异步保存屏障），成功后
+    // 再切 route；未保存、或等待期间作品/工作区已切换时保留原画面并提示。
+    function exitWritingToStarmapPage(starmapId, title) {
+        var id = String(starmapId || "")
+        if (id === "" || !appController.inWriting)
+            return false
+        var projectId = String(appController.writingProjectId || "")
+        var workspaceGeneration = window.currentWorkspaceGeneration()
+        window.preSyncBarrier(function(saved) {
+            if (!appController.inWriting
+                    || String(appController.writingProjectId || "") !== projectId
+                    || window.currentWorkspaceGeneration() !== workspaceGeneration)
+                return
+            if (!saved) {
+                window.showPassiveNotification(
+                    qsTr("正文尚未保存，无法退出到星图页面：%1")
+                        .arg(window.manualSyncBarrierFailureReason
+                             || qsTr("保存当前章节失败")), 6000)
+                return
+            }
+            // 等待保存期间可能又开始节点编辑；切走前再确认提交一次。
+            var writing = writingWorkspaceLoader.item
+            if (writing && writing.flushEmbeddedStarmapEdit
+                    && !writing.flushEmbeddedStarmapEdit())
+                return
+            appController.openRootStarmap(id, title)
+        })
+        return true
+    }
+
     function revealAnnotationMapObject(owner, target) {
         var workspace = starmapWorkspaceLoader.item
         if (appController.inStarmap && workspace
@@ -2230,6 +2261,9 @@ Kirigami.ApplicationWindow {
                 }
                 onAnnotationTargetRequested: function(target) {
                     window.navigateAnnotationTarget(target)
+                }
+                onExitToStarmapPageRequested: function(starmapId, title) {
+                    window.exitWritingToStarmapPage(starmapId, title)
                 }
 
                 onBackToProjects: {

@@ -103,11 +103,42 @@ Rectangle {
         return true
     }
 
+    // 内嵌星图的返回入口：子星图沿 Core 路由返回父星图；根画布经
+    // StarMapWorkspace.navigateBack 发出 backClicked，由 onBackClicked 回到
+    // 右栏的星图页面（根星图列表），route 始终留在写作区。
+    function leaveEmbeddedStarmap() {
+        if (!embeddedStarmapWorkspace || !embeddedStarmapWorkspace.visible)
+            return false
+        return embeddedStarmapWorkspace.navigateBack()
+    }
+
+    // 内嵌星图当前活动画布离开前先提交内嵌星图节点编辑；失败保留草稿。
+    function flushEmbeddedStarmapEdit() {
+        if (!embeddedStarmapWorkspace || !embeddedStarmapWorkspace.visible)
+            return true
+        if (!embeddedStarmapWorkspace.flushPendingNodeEdit)
+            return true
+        return embeddedStarmapWorkspace.flushPendingNodeEdit() === true
+    }
+
+    // 用户显式退出写作区，进入完整星图页面（route=starmap）：先提交节点
+    // 编辑；正文保存屏障由壳层在收到信号后异步完成。
+    function requestExitToStarmapPage() {
+        if (root.embeddedStarmapId === "")
+            return false
+        if (!root.flushEmbeddedStarmapEdit())
+            return false
+        root.exitToStarmapPageRequested(root.embeddedStarmapId, root.embeddedStarmapTitle)
+        return true
+    }
+
     signal closeRequested()
     signal toolRequested(string toolKey)
     // 冲突入口被请求时发出（hasConflicts 从 false 变 true），外部据此选中冲突工具。
     signal conflictToolRequested()
     signal annotationTargetActivated(var target)
+    // 内嵌星图退出到完整星图页面的显式请求，由写作区转给壳层。
+    signal exitToStarmapPageRequested(string starmapId, string title)
 
     // Issue #825：工具 key → 标题 + 是否可用。
     // 可用性与入口都由 rail 表达，这里只用于标题文字，不再自行决定显隐。
@@ -135,8 +166,9 @@ Rectangle {
             anchors.fill: parent
             spacing: 0
 
-            // Issue #825：pane 头部只留「当前工具标题 + 关闭」。
-            // 原来的横向 tab 条已删除，工具切换入口统一在最右 WritingToolRail。
+            // Issue #825：pane 头部只留「当前工具标题 + 关闭」；内嵌星图时额外
+            // 提供返回星图列表/父星图与退出到完整星图页面的入口。原来的横向
+            // tab 条已删除，工具切换入口统一在最右 WritingToolRail。
             Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 2.4
@@ -149,12 +181,47 @@ Rectangle {
 
                     // Issue #1014：折叠控制上移到右侧容器层级（rail 底部按钮 +
                     // 窗口右缘恢复按钮），工具面板头部不再单独持有折叠箭头。
+                    // 内嵌星图时保留返回入口：根画布退回星图列表，子画布返回父星图。
+                    ToolButton {
+                        id: embeddedStarmapBackButton
+                        visible: root.selectedTool === "starmap"
+                            && root.embeddedStarmapId !== ""
+                        icon.name: "go-previous"
+                        icon.width: Kirigami.Units.iconSizes.small
+                        icon.height: Kirigami.Units.iconSizes.small
+                        display: AbstractButton.IconOnly
+                        flat: true
+                        Layout.alignment: Qt.AlignVCenter
+                        text: embeddedStarmapWorkspace.focusIsRoot
+                            ? qsTr("返回星图列表") : qsTr("返回父星图")
+                        ToolTip.visible: hovered
+                        ToolTip.text: embeddedStarmapBackButton.text
+                        onClicked: root.leaveEmbeddedStarmap()
+                    }
+
                     Label {
                         text: root.toolTitle(root.selectedTool)
                         color: Kirigami.Theme.textColor
                         font.bold: true
                         elide: Text.ElideRight
                         Layout.fillWidth: true
+                    }
+
+                    // 内嵌星图时显式离开写作区，进入完整星图页面（route=starmap）。
+                    ToolButton {
+                        id: exitStarmapPageButton
+                        visible: root.selectedTool === "starmap"
+                            && root.embeddedStarmapId !== ""
+                        icon.name: "view-fullscreen"
+                        icon.width: Kirigami.Units.iconSizes.small
+                        icon.height: Kirigami.Units.iconSizes.small
+                        display: AbstractButton.IconOnly
+                        flat: true
+                        Layout.alignment: Qt.AlignVCenter
+                        text: qsTr("退出到星图页面")
+                        ToolTip.visible: hovered
+                        ToolTip.text: exitStarmapPageButton.text
+                        onClicked: root.requestExitToStarmapPage()
                     }
 
                     // Close button
@@ -245,7 +312,8 @@ Rectangle {
 
                 // 选中根星图后：内嵌真实 StarMapWorkspace（含 StarMapCanvas），
                 // starmapBackendRef 给 Workspace/Canvas，子星图沿现有焦点链工作。
-                // 返回时清空 embeddedStarmapId 退回根星图列表，route 始终是 writing。
+                // 头部返回入口统一走 navigateBack()；根画布退出时清空
+                // embeddedStarmapId 回到右栏的星图页面（列表），route 始终是 writing。
                 StarMapWorkspace {
                     id: embeddedStarmapWorkspace
                     visible: root.selectedTool === "starmap" && root.embeddedStarmapId !== ""

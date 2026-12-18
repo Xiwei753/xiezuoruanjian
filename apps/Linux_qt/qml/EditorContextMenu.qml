@@ -103,12 +103,6 @@ Menu {
         enabled: !!editorContextMenu.annotationBackendRef && !!editorContextMenu.searchBackendRef
         onTriggered: editorContextMenu.openLinkPicker(null)
     }
-    MenuItem {
-        text: qsTr("查看引用")
-        icon.name: "view-list-details"
-        enabled: !!editorContextMenu.annotationBackendRef
-        onTriggered: editorContextMenu.openTags()
-    }
 
     Popup {
         id: annotationTagsPopup
