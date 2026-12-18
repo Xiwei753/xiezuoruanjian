@@ -52,8 +52,10 @@
 | 故障事件 | HiAppEvent (`addWatcher`、`APP_CRASH/APP_FREEZE/APP_KILLED`) | 9（watcher）/ 11（crash、freeze）/ 20（killed） | SystemCapability.HiviewDFX.HiAppEvent | 无 | 否 | diagnostics/HarmonyCrashEventWatcher.ets；API 20 以下只订阅前两类 |
 | 诊断归档线程 | @kit.ArkTS (`worker.ThreadWorker`) | 9 | SystemCapability.Utils.Lang | 无 | 否 | diagnostics/HarmonyDiagnosticsArchiveWorkerClient.ets、DiagnosticsArchiveWorker.ets；终止时释放 worker 并结束未完成请求 |
 | 星图节点摆动 | @kit.ArkUI (`UIContext.createAnimator(AnimatorOptions)`) | 10 | SystemCapability.ArkUI.ArkUI.Full | 无 | 否 | feature/starmap/ui/StarMapScreen.ets；仅在页面存续期间维护 AnimatorResult |
+| 自绘编辑框输入法 | @kit.IMEKit (`inputMethod.getController`、`attach`、`changeSelection`、`on/off`) | 9（getController）/ 10（attach、事件与 changeSelection） | SystemCapability.MiscServices.InputMethodFramework | 无 | 否 | feature/editor/prototype/PrototypeTextEditor.ets；原型验证用，迁移前按 API 12 基线确认各事件最低版本 |
+| 自绘正文排版与绘制 | @kit.ArkGraphics2D (`text.ParagraphBuilder/Paragraph`、`drawing.Canvas/Brush`) + ArkUI `DrawModifier` | 12 | SystemCapability.Graphics.Drawing; SystemCapability.ArkUI.ArkUI.Full | 无 | 否 | feature/editor/prototype/PrototypeTextEditor.ets；仅原型验证，后续迁移前评估字体、缩进与虚拟化 |
 
-`entry` 还声明 `ohos.permission.INTERNET`，供 Core 的网络传输使用。系统 Picker 只授予用户选定的 URI。校对资源状态是应用自身的异步 NAPI 接口，线程与资源生命周期见[桥接文档](../corebridge/README.md)。使用具体 API 时按 SDK 声明区分普通应用与原子化服务的 `@since`，以及 Promise 和 callback 重载。
+`entry` 还声明 `ohos.permission.INTERNET`，供 Core 的网络传输使用。系统 Picker 只授予用户选定的 URI。校对资源状态是应用自身的异步 NAPI 接口，线程与资源生命周期见桥接实现 `entry/src/main/ets/corebridge`。使用具体 API 时按 SDK 声明区分普通应用与原子化服务的 `@since`，以及 Promise 和 callback 重载。
 
 ## 防窥屏
 

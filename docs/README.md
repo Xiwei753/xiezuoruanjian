@@ -8,4 +8,4 @@
 | 反馈使用问题 | [GitHub Issues](https://github.com/Xiwei753/xiezuoruanjian/issues) |
 | 私下报告安全问题 | [安全说明](../SECURITY.md) |
 
-维护软件请从[架构与模块索引](../ARCHITECTURE.md)进入。桌面和宽屏工作台的设计图保存在[界面参考](ui/reference/widescreen/README.md)。
+维护软件请从[仓库开发规则](../AGENTS.md)进入。桌面和宽屏工作台的设计图保存在[界面参考](ui/reference/widescreen/README.md)。

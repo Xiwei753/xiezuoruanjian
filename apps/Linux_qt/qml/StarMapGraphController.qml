@@ -141,7 +141,7 @@ QtObject {
     readonly property int _borderSlop: 6
 
     // Issue #822 评论 5972215936: Embed 外壳是正圆，world 尺寸恒定 = 直径 200，
-    // 与星图视口约定的默认文档直径同值；见 ../src/starmap_view/README.md。
+    // 与星图视口约定的默认文档直径同值；见 src/starmap_view 的视口实现。
     // 不再有 240×220 的矩形卡片尺寸：档位只改渲染细节，不改外壳几何。
     readonly property int _embedDiameter: 200
 

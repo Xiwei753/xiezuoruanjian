@@ -8,9 +8,9 @@
 
 目前只维护 HarmonyOS 和 Qt 客户端。Android 等其他平台待同步。
 
-- HarmonyOS：见 [HarmonyOS 构建说明](apps/harmony/README.md)。
-- Linux Qt：已发布的安装包见 [GitHub Releases](https://github.com/Xiwei753/xiezuoruanjian/releases)，从源码构建见 [Linux Qt 构建说明](apps/Linux_qt/README.md)。
-- Windows Qt：x64 安装程序（`sujian-windows-qt-x64-setup.exe`）由 [Windows Qt 工作流](https://github.com/Xiwei753/xiezuoruanjian/actions/workflows/windows_qt_build.yml) 生成，从源码构建见 [Windows Qt 构建说明](apps/windows/qt/README.md)。
+- HarmonyOS：原生 ArkTS 客户端，源码位于 `apps/harmony`，构建与发布流程以该目录脚本和 `.github/workflows/` 为准。
+- Linux Qt：已发布的安装包见 [GitHub Releases](https://github.com/Xiwei753/xiezuoruanjian/releases)，源码位于 `apps/Linux_qt`，从源码构建以该目录脚本和 CI 工作流为准。
+- Windows Qt：x64 安装程序（`sujian-windows-qt-x64-setup.exe`）由 [Windows Qt 工作流](https://github.com/Xiwei753/xiezuoruanjian/actions/workflows/windows_qt_build.yml) 生成，源码位于 `apps/windows/qt`。
 
 ## 寻找原生客户端贡献者 / Native client contributors wanted
 
@@ -19,11 +19,11 @@
 - **Windows**：开发基于 WinUI 3 的原生客户端。
 - **Apple**：开发基于 SwiftUI 的 macOS、iOS 和 iPadOS 原生客户端。
 
-以现有 [HarmonyOS 客户端](apps/harmony/README.md)为功能与界面参考，可使用 DevEco Studio 模拟器对照，并遵循目标平台的原生交互习惯。复用现有 Rust Core 及其绑定接口，统一数据格式、同步协议与业务逻辑。
+以现有 HarmonyOS 客户端（`apps/harmony`）为功能与界面参考，可使用 DevEco Studio 模拟器对照，并遵循目标平台的原生交互习惯。复用现有 Rust Core 及其绑定接口，统一数据格式、同步协议与业务逻辑。
 
 外部原生客户端 PR 的范围限于对应平台的 UI、平台适配、专属绑定和构建配置。公共 Rust 内核、共享业务逻辑、数据格式、同步协议及共享绑定接口由项目维护者负责；如遇到内核 Bug、缺少接口或需要修改公共契约，请提交 Issue，由维护者处理，待公共接口就绪后再继续平台接入。
 
-原生客户端统一在素笺主仓库内协作维护，通过 Fork 和 Pull Request 提交贡献。参与完全自愿，无偿，无需承诺长期维护，欢迎从一个可运行的初版开始。有兴趣请在 [Issues](https://github.com/Xiwei753/xiezuoruanjian/issues) 中联系，开发前可阅读[架构索引](ARCHITECTURE.md)和[贡献指南](CONTRIBUTING.md)。
+原生客户端统一在素笺主仓库内协作维护，通过 Fork 和 Pull Request 提交贡献。参与完全自愿，无偿，无需承诺长期维护，欢迎从一个可运行的初版开始。有兴趣请在 [Issues](https://github.com/Xiwei753/xiezuoruanjian/issues) 中联系，开发前可阅读[贡献指南](CONTRIBUTING.md)。
 
 Volunteers are welcome to develop native Windows (WinUI 3) and Apple (SwiftUI for macOS, iOS and iPadOS) clients. AI-assisted development is welcome. Use the HarmonyOS client as a functional and visual reference, reuse the shared Rust core, and contribute through pull requests to this repository. External native-client PRs should be limited to platform-specific UI, adapters, bindings and build configuration. For changes to the shared Rust core, common business logic, data formats, sync protocol or shared binding interfaces, open an issue for the project maintainer to handle instead. This is unpaid, voluntary open-source collaboration; a long-term maintenance commitment is not required. Interested? Open an [issue](https://github.com/Xiwei753/xiezuoruanjian/issues).
 
@@ -48,7 +48,7 @@ sujian-mcp --app-data-root "$DATA_ROOT" --projects-root "$PROJECTS_ROOT"
 
 ## 文档
 
-安装和使用请从[用户文档](docs/README.md)开始。开发者可从[架构与模块索引](ARCHITECTURE.md)定位源码和技术文档。参与开发见[贡献指南](CONTRIBUTING.md)，报告安全问题见[安全说明](SECURITY.md)。
+安装和使用请从[用户文档](docs/README.md)开始。参与开发见[贡献指南](CONTRIBUTING.md)，报告安全问题见[安全说明](SECURITY.md)。
 
 ## 许可
 

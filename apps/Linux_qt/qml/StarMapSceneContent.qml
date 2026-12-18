@@ -95,7 +95,8 @@ Item {
         var center = Object.create(null)
         for (var a = 0; a < input.anchors.length; ++a)
             center[input.anchors[a].id] = input.anchors[a].center
-        function add(id, from, to) {
+        // qmlls 6.11.2 不支持绑定内的嵌套函数声明（documentSymbol 时 SIGABRT），改用函数表达式。
+        var add = function(id, from, to) {
             if (!center[from] || !center[to])
                 return
             var edge = { id: id, from: from, to: to, labelWidth: 0, labelHeight: 0 }

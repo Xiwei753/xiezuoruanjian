@@ -9,7 +9,7 @@
 | [tools.rs](src/tools.rs) | 带 JsonSchema 的参数结构定义输入，tool_router 与各方法的 tool 属性提供工具名称与说明。读工具包括作品、章节、检索和贡献统计；写工具包括节点、绑定、标签、链接及章节锚点。 |
 | [context.rs](src/context.rs) | 根据固定根目录创建 WriterCoreApi；require_project_scope、require_starmap_scope 及 Core 的路由校验限制每次调用。route_key 用于诊断，活动画布由根和路径段解析。 |
 
-以星图编辑为例，工具解析参数并验证目标，通过 write_audited 在 MutationContext::mcp 下调用 [Core API](../../core/writer_core/src/api/README.md)。成功提交后将对象 ID、revision、作用域、执行者和耗时追加至应用数据根的 `app-meta/mcp-audit.local.jsonl`。失败会尝试记录错误。审计追加失败写 stderr，已提交的业务事务不会回滚。Core 错误通过 api_error 转成 MCP ErrorData；输入格式和授权范围错误另有对应类型。新增同类工具沿这条链复用范围检查及审计。
+以星图编辑为例，工具解析参数并验证目标，通过 write_audited 在 MutationContext::mcp 下调用 Core API（`core/writer_core/src/api`）。成功提交后将对象 ID、revision、作用域、执行者和耗时追加至应用数据根的 `app-meta/mcp-audit.local.jsonl`。失败会尝试记录错误。审计追加失败写 stderr，已提交的业务事务不会回滚。Core 错误通过 api_error 转成 MCP ErrorData；输入格式和授权范围错误另有对应类型。新增同类工具沿这条链复用范围检查及审计。
 
 新建或修改对象链接时，目标必须能在当前工作区解析；目标已删除或项目未下载会返回错误，原链接与正文不改动。历史断链可以换到有效目标或直接删除。
 
@@ -21,7 +21,7 @@ MCP 在独立进程中按当前授权作品和图集读取搜索索引来源；�
 
 `search` 在 `structuredContent` 返回 `{items, nextCursor}`。有下一页时，把 `nextCursor` 原样传为 `cursor`，保持查询和搜索范围不变；`null` 表示已到末页。文本内容首项仍为原有 JSON 结果数组，兼容只读取文本的客户端；翻页客户端应改读结构化内容。
 
-`get_contribution_stats` 使用含首尾的本地日期区间（`YYYY-MM-DD`），非法日期或起日晚于结束日返回参数错误。 `total` 是区间内的历史操作量；`retainedTotalChars` 是当前仍保留的素材文字，不等同于这个区间新增的文字。MCP 的提交按 AI 操作记账，普通客户端的人类编辑按人类来源记账。模型请求输入和输出来自独立事件，不能由素材修改量反推。 素材本体新建、编辑和删除计对象操作和相应文字变动；投放或移除画布实例只计对象操作，当前保留文字按本体 ID 去重。文件夹、分类、读取和失败操作不另记创作。正文字数、输入法确认、粘贴、同步净变化与前台写作时长的详细口径见[写作统计](../../core/writer_core/src/writing_stats/README.md)。
+`get_contribution_stats` 使用含首尾的本地日期区间（`YYYY-MM-DD`），非法日期或起日晚于结束日返回参数错误。 `total` 是区间内的历史操作量；`retainedTotalChars` 是当前仍保留的素材文字，不等同于这个区间新增的文字。MCP 的提交按 AI 操作记账，普通客户端的人类编辑按人类来源记账。模型请求输入和输出来自独立事件，不能由素材修改量反推。 素材本体新建、编辑和删除计对象操作和相应文字变动；投放或移除画布实例只计对象操作，当前保留文字按本体 ID 去重。文件夹、分类、读取和失败操作不另记创作。正文字数、输入法确认、粘贴、同步净变化与前台写作时长的详细口径见写作统计实现（`core/writer_core/src/writing_stats`）。
 
 在云端或本地开发环境构建后，可使用 `python3 apps/sujian_mcp/tests/stdio_read_smoke.py /path/to/sujian_mcp` 验证读取与分页。测试使用仓库合成样本，不调用正文写入。
 

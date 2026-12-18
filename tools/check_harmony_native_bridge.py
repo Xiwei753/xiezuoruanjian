@@ -519,39 +519,6 @@ def check_generated_declarations_vs_registry(harmony_root: str) -> List[Tuple[bo
 
 
 # ---------------------------------------------------------------------------
-# 检查 8: README 不能写未接入 Rust Core / mock-only
-# ---------------------------------------------------------------------------
-
-def check_readme_no_mock_claims(harmony_root: str) -> List[Tuple[bool, str]]:
-    results: List[Tuple[bool, str]] = []
-    fpath = os.path.join(harmony_root, "README.md")
-    content = read_file(fpath)
-
-    if content is None:
-        results.append((True, "README.md 不存在，跳过检查"))
-        return results
-
-    forbidden_patterns = [
-        (r"未接入\s*Rust\s*Core", "未接入 Rust Core"),
-        (r"mock-only", "mock-only"),
-        (r"Native\s*空壳[，,]?\s*待实现", "Native 空壳，待实现"),
-        (r"真实桥接待开始", "真实桥接待开始"),
-        (r"当前所有页面和桥接均使用\s*mock\s*数据", "当前所有页面和桥接均使用 mock 数据"),
-    ]
-
-    found = []
-    for pattern, label in forbidden_patterns:
-        if re.search(pattern, content):
-            found.append(label)
-
-    ok = len(found) == 0
-    detail = "无禁止用语" if ok else f"发现禁止用语: {found}"
-    results.append((ok, f"README.md 不含 mock/未接入 声明 — {detail}"))
-
-    return results
-
-
-# ---------------------------------------------------------------------------
 # 检查 9: ArkTS 相对 import 路径可解析
 # ---------------------------------------------------------------------------
 
@@ -660,7 +627,6 @@ def main():
         ("5. CMakeLists.txt 必须检查 prebuilt SO", check_cmake_prebuilt_so, harmony_root),
         ("6. NAPI 注册 vs ArkTS 调用", check_napi_vs_arkts, harmony_root),
         ("7. C header vs Rust FFI", lambda hr: check_c_header_vs_rust_ffi(hr, core_root), harmony_root),
-        ("8. README 不含 mock 声明", check_readme_no_mock_claims, harmony_root),
         ("9. ArkTS 相对 import 路径可解析", check_arkts_relative_imports_resolvable, harmony_root),
         ("10. 生成注册表 vs 生成的 ArkTS 声明", check_generated_declarations_vs_registry, harmony_root),
     ]

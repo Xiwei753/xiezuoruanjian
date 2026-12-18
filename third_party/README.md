@@ -12,4 +12,4 @@ libgit2 1.9.7 包含自 1.9.5 起的 Smart 协议广告解析等上游安全修�
 
 Smart Git 路径另有一个兼容补丁：SHA-256 仓库会在 fetch 和 push 的首个请求包回报 `object-format=sha256`。替换 libgit2 时要用真实 HTTPS 的空仓首次推送和独立缓存拉取来验证；仅用本地路径不会走这段协议。
 
-ONNX 运行库替换需同时满足目标架构、系统 ABI 和 Rust ort 调用所需 API。更新构建记录、manifest 与许可来源后，打包器按同一清单装配。[校对模型与平台运行库](../packaging/correction/README.md)
+ONNX 运行库替换需同时满足目标架构、系统 ABI 和 Rust ort 调用所需 API。更新构建记录、manifest 与许可来源后，打包器按同一清单装配。[校对模型与平台运行库](../packaging/correction/THIRD_PARTY_MODEL_NOTICES.md)
