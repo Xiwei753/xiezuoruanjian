@@ -254,6 +254,8 @@ Item {
     readonly property real _reveal: Math.max(0, Math.min(1, detailReveal))
 
     readonly property color _accent: dt.accent
+    // 自动引用高亮与手动选中的强调色区分开，避免两种语义在画布上混为一体。
+    readonly property color _referenceHighlightColor: dt.tertiary
     readonly property color _border: dt.border
     readonly property color _error: dt.error
     readonly property color _surfaceContainer: dt.surfaceContainer
@@ -1416,6 +1418,109 @@ Item {
     // 对象快照只随布局或图内容更新。相机帧读取数组，不重新解析或触碰 ListModel。
     readonly property var _paintNodeRects: JSON.parse(graphController.objectNodesJson)
     readonly property var _paintEmbedRects: JSON.parse(graphController.objectEmbedsJson)
+    // 引用对端所在的星图集合；当前画布之外的子星图入口也要随引用点亮。
+    function collectAssetReferenceStarmaps(targets, assetId) {
+        if (!assetId || !starmapBackendRef
+                || !starmapBackendRef.list_starmap_asset_references_json)
+            return
+        try {
+            var value = JSON.parse(String(
+                starmapBackendRef.list_starmap_asset_references_json(
+                    JSON.stringify({ kind: "node", assetId: String(assetId) })) || "{}"))
+            var rows = value && value.success === true && Array.isArray(value.data)
+                    ? value.data : []
+            for (var i = 0; i < rows.length; ++i) {
+                var row = rows[i]
+                var type = String(row && row.referenceType || "")
+                if (!row || !row.starmapId) continue
+                if (type !== "node" && type !== "portal") continue
+                targets[String(row.starmapId)] = true
+            }
+        } catch (e) {
+        }
+    }
+
+    function starmapSubtreeContainsAny(rootId, targets, memo, visiting) {
+        if (!rootId) return false
+        if (Object.prototype.hasOwnProperty.call(memo, rootId))
+            return memo[rootId]
+        if (visiting[rootId]) return false
+        var found = !!targets[rootId]
+        if (!found && starmapBackendRef && starmapBackendRef.get_starmap_graph_json) {
+            visiting[rootId] = true
+            try {
+                var envelope = JSON.parse(String(
+                    starmapBackendRef.get_starmap_graph_json(rootId) || "{}"))
+                var graph = envelope && envelope.success === true && envelope.data
+                        ? envelope.data.graph : null
+                var embeds = graph ? (graph.embeds || []) : []
+                for (var i = 0; i < embeds.length && !found; ++i) {
+                    var childId = String(embeds[i] && embeds[i].targetStarmapId || "")
+                    if (!childId || visiting[childId]) continue
+                    if (starmapSubtreeContainsAny(childId, targets, memo, visiting))
+                        found = true
+                }
+            } catch (e) {
+            }
+            visiting[rootId] = false
+        }
+        memo[rootId] = found
+        return found
+    }
+
+    readonly property var _referenceTargetStarmapIds: {
+        var targets = ({})
+        var refs = referenceNeighbors || []
+        for (var i = 0; i < refs.length; ++i) {
+            var row = refs[i]
+            var ref = row && row.reference ? row.reference : row
+            if (!ref || !ref.objectId) continue
+            if (ref.kind === "nodeAsset") {
+                scene.collectAssetReferenceStarmaps(targets, String(ref.objectId))
+            } else if (ref.kind === "nodeInstance" || ref.kind === "starMapNode"
+                    || ref.kind === "embedInstance" || ref.kind === "starMapEmbed") {
+                var ownerId = String(ref.starmapId || "")
+                if (ownerId) targets[ownerId] = true
+            } else if (ref.kind === "starMap") {
+                targets[String(ref.objectId)] = true
+            }
+        }
+        // 当前画布内的对象由 nodeInstance/embedInstance 直接命中；
+        // 子树检查只负责“当前画布里包含目标节点的子星图入口”。
+        delete targets[String(starmapId)]
+        return targets
+    }
+
+    readonly property var _referenceEmbedTargets: {
+        var targets = _referenceTargetStarmapIds
+        var result = ({})
+        var hasTarget = false
+        for (var key in targets) {
+            if (targets[key]) {
+                hasTarget = true
+                break
+            }
+        }
+        if (!hasTarget)
+            return result
+        var embeds = graphController ? (graphController.embedsModel || []) : []
+        var memo = ({})
+        for (var i = 0; i < embeds.length; ++i) {
+            var embed = embeds[i]
+            if (!embed || !embed.instanceId) continue
+            var targetId = String(embed.targetStarmapId || "")
+            if (!targetId) continue
+            var matched = !!targets[targetId]
+            if (!matched) {
+                matched = scene.starmapSubtreeContainsAny(
+                    targetId, targets, memo, ({}))
+            }
+            if (matched)
+                result[String(embed.instanceId)] = true
+        }
+        return result
+    }
+
     readonly property var _referenceHighlightRects: {
         var refs = referenceNeighbors || []
         var assetIds = ({})
@@ -1427,10 +1532,10 @@ Item {
             if (!ref || !ref.objectId) continue
             if (ref.kind === "nodeAsset") {
                 assetIds[String(ref.objectId)] = true
-            } else if (ref.kind === "nodeInstance"
+            } else if ((ref.kind === "nodeInstance" || ref.kind === "starMapNode")
                     && String(ref.starmapId || "") === String(starmapId)) {
                 nodeInstanceIds[String(ref.objectId)] = true
-            } else if (ref.kind === "embedInstance"
+            } else if ((ref.kind === "embedInstance" || ref.kind === "starMapEmbed")
                     && String(ref.starmapId || "") === String(starmapId)) {
                 embedInstanceIds[String(ref.objectId)] = true
             }
@@ -1466,12 +1571,14 @@ Item {
                 width: nodeRect.width, height: nodeRect.height })
         }
         var embeds = graphController ? (graphController.embedsModel || []) : []
+        var embedHighlights = _referenceEmbedTargets || ({})
         for (var b = 0; b < embeds.length; ++b) {
             var embed = embeds[b]
             if (!embed) continue
             var embedId = String(embed.instanceId || "")
             var embedRect = embedRects[embedId]
-            if (!embedInstanceIds[embedId] || !embedRect) continue
+            if ((!embedInstanceIds[embedId] && !embedHighlights[embedId]) || !embedRect)
+                continue
             result.push({ kind: "embed", id: embedId, x: embedRect.x, y: embedRect.y,
                 width: embedRect.width, height: embedRect.height })
         }
@@ -1965,15 +2072,25 @@ Item {
                 return scene.projectWorldRect(modelData.x, modelData.y,
                     modelData.width, modelData.height)
             }
+            readonly property bool embedShape: modelData.kind === "embed"
+            readonly property real shapeSide: projected && embedShape
+                ? Math.min(projected.width, projected.height) : 0
+            readonly property real projectedRadius: projected
+                ? (embedShape ? Math.min(projected.width, projected.height) / 2
+                              : Math.min(Kirigami.Units.cornerRadius * scene._safeZoom,
+                                         projected.width / 2, projected.height / 2))
+                : 0
             visible: !!projected && !scene.overviewDotsOnly
-            x: projected ? projected.x : 0
-            y: projected ? projected.y : 0
-            width: projected ? projected.width : 0
-            height: projected ? projected.height : 0
+            x: projected ? (embedShape ? projected.x + (projected.width - shapeSide) / 2
+                                       : projected.x) : 0
+            y: projected ? (embedShape ? projected.y + (projected.height - shapeSide) / 2
+                                       : projected.y) : 0
+            width: projected ? (embedShape ? shapeSide : projected.width) : 0
+            height: projected ? (embedShape ? shapeSide : projected.height) : 0
             z: 3
-            radius: Kirigami.Units.cornerRadius
+            radius: projectedRadius
             color: "transparent"
-            border.color: scene._accent
+            border.color: scene._referenceHighlightColor
             border.width: 2
             antialiasing: true
         }

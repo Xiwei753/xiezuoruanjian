@@ -280,6 +280,7 @@ Rectangle {
                     dropActive: dropArea.dropAllowed
                     selected: shelf.selectedIds.includes(starmapId)
                     referenceHighlighted: shelf.isReferenceHighlighted("starMap", starmapId)
+                    referenceHighlightColor: root.dt.tertiary
                     onSelectionRequested: function(modifiers) { shelf.select(starmapId, modifiers) }
                     onDeleteSelectionRequested: shelf.deleteSelection()
                     onClicked: function(smId, smTitle) {

@@ -157,6 +157,29 @@ pub mod qobject {
             project_id: QString,
             chapter_id: QString,
         ) -> QString;
+
+        #[qinvokable]
+        fn save_project_starmap_view(
+            self: Pin<&mut WorkspaceBackend>,
+            project_id: QString,
+            starmap_id: QString,
+            title: QString,
+            route_segments_json: QString,
+            zoom: f64,
+            pan_x: f64,
+            pan_y: f64,
+            view_width: f64,
+            view_height: f64,
+        ) -> QString;
+
+        #[qinvokable]
+        fn get_project_starmap_view(self: &WorkspaceBackend, project_id: QString) -> QString;
+
+        #[qinvokable]
+        fn clear_project_starmap_view(
+            self: Pin<&mut WorkspaceBackend>,
+            project_id: QString,
+        ) -> QString;
     }
 }
 
@@ -450,6 +473,87 @@ impl WorkspaceBackendRust {
                 "cursorCharIndex": 0,
                 "scrollY": 0.0,
             }),
+        };
+        serde_json::to_string(&json)
+            .unwrap_or_else(|_| "{}".to_string())
+            .into()
+    }
+
+    /// 保存作品上次查看星图的位置。Qt 数值是 double，直接窄化为 f32；
+    /// 非有限值或溢出为 inf 的值由 Core 统一收敛，不会写进配置 JSON。
+    fn save_project_starmap_view(
+        &mut self,
+        project_id: QString,
+        starmap_id: QString,
+        title: QString,
+        route_segments_json: QString,
+        zoom: f64,
+        pan_x: f64,
+        pan_y: f64,
+        view_width: f64,
+        view_height: f64,
+    ) -> QString {
+        let project = project_id.to_string();
+        let state = writer_core::app_config::StarmapViewState {
+            starmap_id: starmap_id.to_string(),
+            title: title.to_string(),
+            route_segments_json: route_segments_json.to_string(),
+            zoom: zoom as f32,
+            pan_x: pan_x as f32,
+            pan_y: pan_y as f32,
+            view_width: view_width as f32,
+            view_height: view_height as f32,
+        };
+        let json =
+            match writer_core::app_config::save_project_starmap_view(&project, state) {
+                Ok(()) => serde_json::json!({ "success": true }),
+                Err(message) => serde_json::json!({ "success": false, "rawError": message }),
+            };
+        serde_json::to_string(&json)
+            .unwrap_or_else(|_| "{}".to_string())
+            .into()
+    }
+
+    /// 读取作品上次查看星图的位置；`found` 为 false 时 QML 使用默认视口。
+    fn get_project_starmap_view(&self, project_id: QString) -> QString {
+        let project = project_id.to_string();
+        let json = match writer_core::app_config::get_project_starmap_view(&project) {
+            Some(state) => serde_json::json!({
+                "found": true,
+                "projectId": project,
+                "starmapId": state.starmap_id,
+                "title": state.title,
+                "routeSegmentsJson": state.route_segments_json,
+                "zoom": state.zoom,
+                "panX": state.pan_x,
+                "panY": state.pan_y,
+                "viewWidth": state.view_width,
+                "viewHeight": state.view_height,
+            }),
+            None => serde_json::json!({
+                "found": false,
+                "projectId": project,
+                "starmapId": "",
+                "title": "",
+                "routeSegmentsJson": "[]",
+                "zoom": 1.0,
+                "panX": 0.0,
+                "panY": 0.0,
+                "viewWidth": 0.0,
+                "viewHeight": 0.0,
+            }),
+        };
+        serde_json::to_string(&json)
+            .unwrap_or_else(|_| "{}".to_string())
+            .into()
+    }
+
+    /// 清除作品上次查看星图的位置；不存在视为成功。
+    fn clear_project_starmap_view(&mut self, project_id: QString) -> QString {
+        let project = project_id.to_string();
+        let json = match writer_core::app_config::clear_project_starmap_view(&project) {
+            Ok(()) => serde_json::json!({ "success": true }),
+            Err(message) => serde_json::json!({ "success": false, "rawError": message }),
         };
         serde_json::to_string(&json)
             .unwrap_or_else(|_| "{}".to_string())
@@ -1058,6 +1162,58 @@ impl qobject::WorkspaceBackend {
                 String::from(&chapter_id).into(),
             )
             .into();
+        text.into()
+    }
+
+    fn save_project_starmap_view(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        starmap_id: qobject::QString,
+        title: qobject::QString,
+        route_segments_json: qobject::QString,
+        zoom: f64,
+        pan_x: f64,
+        pan_y: f64,
+        view_width: f64,
+        view_height: f64,
+    ) -> qobject::QString {
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .save_project_starmap_view(
+                String::from(&project_id).into(),
+                String::from(&starmap_id).into(),
+                String::from(&title).into(),
+                String::from(&route_segments_json).into(),
+                zoom,
+                pan_x,
+                pan_y,
+                view_width,
+                view_height,
+            )
+            .into();
+        self.as_mut().flush_pending();
+        text.into()
+    }
+
+    fn get_project_starmap_view(&self, project_id: qobject::QString) -> qobject::QString {
+        let text: String = self
+            .rust()
+            .get_project_starmap_view(String::from(&project_id).into())
+            .into();
+        text.into()
+    }
+
+    fn clear_project_starmap_view(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+    ) -> qobject::QString {
+        let text: String = self
+            .as_mut()
+            .rust_mut()
+            .clear_project_starmap_view(String::from(&project_id).into())
+            .into();
+        self.as_mut().flush_pending();
         text.into()
     }
 }

@@ -47,6 +47,9 @@ Rectangle {
     // Issue #1051：拖动排序需要调用 ProjectBackend 的 reorder/move 接口，
     // 由 WritingWorkspace 注入（组件自身不查后端，只把拖动结果交给调用方）。
     property var projectBackendRef: null
+    // 记录上次重建左树所属作品；同一作品内重排/移动章节重建 model 时保留
+    // 当前滚动位置，避免 ListView 清空后跳回最顶上。
+    property string _treeScrollProjectId: ""
 
     // ── Issue #1051：左树拖动排序状态机 ──
     // 按住先记录候选源，位移达到 Qt 通用拖动阈值后才进入拖动；
@@ -590,10 +593,24 @@ Rectangle {
                 && before.itemTitle === after.itemTitle && before.itemProjectId === after.itemProjectId
                 && before.itemVolumeId === after.itemVolumeId && before.expanded === after.expanded
         }
+        var currentProjectId = String(root.workspaceProjectId || "")
+        var sameProject = currentProjectId === String(root._treeScrollProjectId || "")
+        var preservedContentY = sameProject && treeListView && treeModel.count > 0
+                ? treeListView.contentY : -1
+        root._treeScrollProjectId = currentProjectId
         if (!unchanged) {
             treeModel.clear()
             for (var row = 0; row < rows.length; row++)
                 treeModel.append(rows[row])
+            // 章节重排/跨卷移动/增删都会重建 model；重建前记下当前滚动位置，
+            // 下一帧树布局更新后回到同一位置，不再跳回列表开头。
+            if (preservedContentY >= 0 && root.pendingRevealChapterId === "") {
+                Qt.callLater(function() {
+                    if (!treeListView) return
+                    var maxContentY = Math.max(0, treeListView.contentHeight - treeListView.height)
+                    treeListView.contentY = Math.max(0, Math.min(preservedContentY, maxContentY))
+                })
+            }
         }
         root.scheduleChapterReveal()
     }

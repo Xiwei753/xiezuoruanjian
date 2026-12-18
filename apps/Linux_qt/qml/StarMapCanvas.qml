@@ -116,6 +116,8 @@ Item {
     signal assetRegistrationRequested(string kind, string assetId, string scopeJson)
     signal nodeDetachRequested(string starmapId, string instanceId)
     signal revealViewportRequested(real minimumWidth)
+    // 镜头、路由或可用视口改变时通知宿主持久化当前查看位置。
+    signal viewStateChanged()
 
     readonly property string errorMessage:
         routeError.length > 0
@@ -186,6 +188,7 @@ Item {
     property real _pinchSwitchBaseZoom: -1
     property real _pinchSwitchCanvasZoom: 1
     property bool _initialized: false
+    property bool _restoringView: false
     // 等待活动 Scene ready 后完成的树对象定位请求；不能把“尚未就绪”
     // 当成定位失败而立即清掉左栏高亮。
     property var pendingTreeReveal: null
@@ -649,6 +652,60 @@ Item {
         return { zoom: zoomLevel, panX: panX, panY: panY }
     }
 
+    // 宿主保存的星图查看位置：恢复镜头时同样按当前视口换算中心点，
+    // 并把恢复后的镜头写回当前 route 槽，避免下一步操作把它丢掉。
+    function viewStateSnapshot() {
+        return {
+            rootStarmapId: String(currentRoute.rootStarmapId || starmapId || ""),
+            currentStarmapId: String(currentStarmapId || ""),
+            routeSegmentsJson: segmentsJsonOf(currentRoute),
+            routeKey: String(routeKey || ""),
+            zoom: zoomLevel,
+            panX: panX,
+            panY: panY,
+            viewWidth: interactiveWidth,
+            viewHeight: height
+        }
+    }
+
+    function restoreCameraState(cam) {
+        if (!cam)
+            return false
+        var savedZoom = Number(cam.zoom)
+        if (!isFinite(savedZoom) || savedZoom <= 0)
+            savedZoom = 1.0
+        var savedPanX = Number(cam.panX)
+        var savedPanY = Number(cam.panY)
+        if (!isFinite(savedPanX))
+            savedPanX = 0.0
+        if (!isFinite(savedPanY))
+            savedPanY = 0.0
+        var savedViewWidth = Number(cam.viewWidth)
+        var savedViewHeight = Number(cam.viewHeight)
+        if (!isFinite(savedViewWidth) || savedViewWidth <= 0)
+            savedViewWidth = interactiveWidth > 0 ? interactiveWidth : 1
+        if (!isFinite(savedViewHeight) || savedViewHeight <= 0)
+            savedViewHeight = height > 0 ? height : 1
+        _restoringView = true
+        applyCamera(cameraForViewport({
+            zoom: savedZoom,
+            panX: savedPanX,
+            panY: savedPanY,
+            viewWidth: savedViewWidth,
+            viewHeight: savedViewHeight
+        }))
+        storeCamera(routeKey, cameraSnapshot())
+        _restoringView = false
+        viewStateChanged()
+        return true
+    }
+
+    onZoomLevelChanged: if (_initialized && !_restoringView) viewStateChanged()
+    onPanXChanged: if (_initialized && !_restoringView) viewStateChanged()
+    onPanYChanged: if (_initialized && !_restoringView) viewStateChanged()
+    onInteractiveWidthChanged: if (_initialized && !_restoringView) viewStateChanged()
+    onHeightChanged: if (_initialized && !_restoringView) viewStateChanged()
+
     function storeCamera(key, cam) {
         if (!key)
             return
@@ -739,6 +796,8 @@ Item {
     onRouteChanged: {
         if (pendingTreeReveal && !treeRevealMatches(pendingTreeReveal))
             cancelPendingTreeReveal()
+        if (_initialized)
+            viewStateChanged()
     }
 
     // Issue #1035：相机变化不再每帧复制整个 cameraStack。仅在真正离开当前

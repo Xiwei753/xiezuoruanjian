@@ -46,6 +46,8 @@ Rectangle {
     // Issue #835：星图预览所需后端与全局状态，由 WritingWorkspace 透传，
     // 再下发给 StarMapPreviewPage，不在 RightDrawer 内部自造星图数据。
     property var starmapBackendRef: null
+    // 每作品星图查看位置的持久化后端（WritingWorkspace 的 WorkspaceBackend）。
+    property var workspaceBackendRef: null
     // Issue #1074：内嵌 StarMapWorkspace 的 required 依赖，由 WritingWorkspace 透传。
     // required 属性在对象创建时即校验，缺一就会让整个写作区实例化失败。
     required property var globalLibraryModelRef
@@ -85,6 +87,162 @@ Rectangle {
     property var referenceNeighbors: []
     // 从右栏星图列表点开被引用的星图时，等内嵌画布就绪后定位并高亮目标。
     property var pendingEmbeddedReferenceTarget: null
+    // 每作品记住上次内嵌星图的根图、子图路径和镜头；待恢复/待保存状态都只
+    // 存在端侧，不进入星图业务数据或同步。
+    property var pendingEmbeddedViewRestore: null
+    property bool embeddedViewSaveDirty: false
+    property string _embeddedStarmapProjectId: ""
+
+    function embeddedViewSnapshot() {
+        if (String(root.embeddedStarmapId || "") === "")
+            return null
+        var projectId = String(root._embeddedStarmapProjectId
+                || root.workspaceProjectId || "")
+        if (projectId === "")
+            return null
+        if (!embeddedStarmapWorkspace
+                || String(embeddedStarmapWorkspace.starmapId || "")
+                    !== String(root.embeddedStarmapId))
+            return null
+        if (!embeddedStarmapWorkspace.currentStarmapViewState)
+            return null
+        var view = embeddedStarmapWorkspace.currentStarmapViewState()
+        if (!view || String(view.starmapId || "") !== String(root.embeddedStarmapId))
+            return null
+        return {
+            projectId: projectId,
+            starmapId: String(root.embeddedStarmapId),
+            title: String(root.embeddedStarmapTitle || ""),
+            routeSegmentsJson: String(view.routeSegmentsJson || "[]"),
+            zoom: Number(view.zoom),
+            panX: Number(view.panX),
+            panY: Number(view.panY),
+            viewWidth: Number(view.viewWidth),
+            viewHeight: Number(view.viewHeight)
+        }
+    }
+
+    function saveEmbeddedViewState(view) {
+        if (!view || !root.workspaceBackendRef
+                || !root.workspaceBackendRef.save_project_starmap_view)
+            return false
+        try {
+            var raw = JSON.parse(String(
+                root.workspaceBackendRef.save_project_starmap_view(
+                    String(view.projectId || ""),
+                    String(view.starmapId || ""),
+                    String(view.title || ""),
+                    String(view.routeSegmentsJson || "[]"),
+                    Number(view.zoom), Number(view.panX), Number(view.panY),
+                    Number(view.viewWidth), Number(view.viewHeight)) || "{}"))
+            return !!(raw && raw.success === true)
+        } catch (e) {
+            return false
+        }
+    }
+
+    function scheduleEmbeddedViewSave() {
+        if (root.pendingEmbeddedViewRestore || root.embeddedStarmapId === ""
+                || !root.workspaceBackendRef)
+            return false
+        if (String(root._embeddedStarmapProjectId || "") === "")
+            root._embeddedStarmapProjectId = String(root.workspaceProjectId || "")
+        root.embeddedViewSaveDirty = true
+        embeddedViewSaveTimer.restart()
+        return true
+    }
+
+    function commitPendingEmbeddedViewSave() {
+        embeddedViewSaveTimer.stop()
+        if (!root.embeddedViewSaveDirty)
+            return false
+        root.embeddedViewSaveDirty = false
+        return root.saveEmbeddedViewState(root.embeddedViewSnapshot())
+    }
+
+    function clearStoredEmbeddedView(projectId) {
+        var project = String(projectId || "")
+        if (!project || !root.workspaceBackendRef
+                || !root.workspaceBackendRef.clear_project_starmap_view)
+            return false
+        try {
+            var raw = JSON.parse(String(
+                root.workspaceBackendRef.clear_project_starmap_view(project) || "{}"))
+            return !!(raw && raw.success === true)
+        } catch (e) {
+            return false
+        }
+    }
+
+    function restoreEmbeddedStarmapView() {
+        if (!root.isOpen || root.selectedTool !== "starmap"
+                || root.embeddedStarmapId !== "" || root.pendingEmbeddedViewRestore
+                || !root.workspaceBackendRef
+                || !root.workspaceBackendRef.get_project_starmap_view
+                || String(root.workspaceProjectId || "") === "")
+            return false
+        var raw = null
+        try {
+            raw = JSON.parse(String(
+                root.workspaceBackendRef.get_project_starmap_view(
+                    String(root.workspaceProjectId)) || "{}"))
+        } catch (e) {
+            return false
+        }
+        if (!raw || raw.found !== true || String(raw.starmapId || "") === "")
+            return false
+        root._embeddedStarmapProjectId = String(root.workspaceProjectId)
+        root.pendingEmbeddedViewRestore = {
+            projectId: String(root.workspaceProjectId),
+            starmapId: String(raw.starmapId),
+            title: String(raw.title || ""),
+            routeSegmentsJson: String(raw.routeSegmentsJson || "[]"),
+            zoom: Number(raw.zoom),
+            panX: Number(raw.panX),
+            panY: Number(raw.panY),
+            viewWidth: Number(raw.viewWidth),
+            viewHeight: Number(raw.viewHeight)
+        }
+        root.embeddedStarmapTitle = String(raw.title || "")
+        root.embeddedStarmapId = String(raw.starmapId)
+        Qt.callLater(root.applyPendingEmbeddedViewRestore)
+        return true
+    }
+
+    function applyPendingEmbeddedViewRestore() {
+        var pending = root.pendingEmbeddedViewRestore
+        if (!pending)
+            return false
+        if (!root.isOpen || root.selectedTool !== "starmap")
+            return false
+        if (String(pending.projectId || "") !== String(root.workspaceProjectId || "")) {
+            root.pendingEmbeddedViewRestore = null
+            return false
+        }
+        if (String(pending.starmapId || "") !== String(root.embeddedStarmapId || "")) {
+            root.pendingEmbeddedViewRestore = null
+            return false
+        }
+        if (!embeddedStarmapWorkspace
+                || String(embeddedStarmapWorkspace.starmapId || "")
+                    !== String(pending.starmapId)
+                || !embeddedStarmapWorkspace.restoreStarmapView)
+            return false
+        if (!embeddedStarmapWorkspace.restoreStarmapView(pending)) {
+            // 记录已失效：清除该作品的旧位置并回到星图列表。
+            root.clearStoredEmbeddedView(pending.projectId)
+            root.pendingEmbeddedViewRestore = null
+            root._embeddedStarmapProjectId = ""
+            root.embeddedStarmapId = ""
+            root.embeddedStarmapTitle = ""
+            root.embeddedViewSaveDirty = false
+            return false
+        }
+        root.pendingEmbeddedViewRestore = null
+        root.embeddedViewSaveDirty = false
+        root.scheduleEmbeddedViewSave()
+        return true
+    }
 
     function applyPendingEmbeddedReferenceTarget() {
         var pending = root.pendingEmbeddedReferenceTarget
@@ -128,6 +286,8 @@ Rectangle {
             return false
         if (!root.flushEmbeddedStarmapEdit())
             return false
+        root.scheduleEmbeddedViewSave()
+        root.commitPendingEmbeddedViewSave()
         root.exitToStarmapPageRequested(root.embeddedStarmapId, root.embeddedStarmapTitle)
         return true
     }
@@ -156,6 +316,54 @@ Rectangle {
     // Issue #1014：本组件只负责工具内容；折叠/展开由 WritingWorkspace 的
     // 右侧容器统一控制，容器收起时 rail 与本面板一起消失。
     visible: isOpen
+
+    Timer {
+        id: embeddedViewSaveTimer
+        interval: 300
+        repeat: false
+        onTriggered: root.commitPendingEmbeddedViewSave()
+    }
+
+    // 按作品恢复内嵌星图位置；切走作品/工具或收起面板前先把最新位置落盘。
+    onIsOpenChanged: {
+        if (root.isOpen) {
+            Qt.callLater(root.restoreEmbeddedStarmapView)
+            if (root.selectedTool === "starmap" && root.embeddedStarmapId !== "")
+                Qt.callLater(root.applyPendingEmbeddedViewRestore)
+        } else {
+            root.commitPendingEmbeddedViewSave()
+        }
+    }
+    onSelectedToolChanged: {
+        if (root.selectedTool === "starmap") {
+            Qt.callLater(root.restoreEmbeddedStarmapView)
+            if (root.embeddedStarmapId !== "")
+                Qt.callLater(root.applyPendingEmbeddedViewRestore)
+        } else {
+            root.commitPendingEmbeddedViewSave()
+        }
+    }
+    onWorkspaceProjectIdChanged: {
+        root.commitPendingEmbeddedViewSave()
+        root.pendingEmbeddedViewRestore = null
+        root.embeddedViewSaveDirty = false
+        root.pendingEmbeddedReferenceTarget = null
+        if (root.embeddedStarmapId !== "") {
+            root.embeddedStarmapId = ""
+            root.embeddedStarmapTitle = ""
+        }
+        root._embeddedStarmapProjectId = ""
+        Qt.callLater(root.restoreEmbeddedStarmapView)
+    }
+    onWorkspaceBackendRefChanged: Qt.callLater(root.restoreEmbeddedStarmapView)
+    Component.onCompleted: Qt.callLater(root.restoreEmbeddedStarmapView)
+    Component.onDestruction: {
+        try {
+            root.commitPendingEmbeddedViewSave()
+        } catch (e) {
+            // 卸载阶段星图表单可能已销毁；节流计时器已覆盖绝大多数情况。
+        }
+    }
 
     Rectangle {
         id: drawerPanel
@@ -299,6 +507,9 @@ Rectangle {
                     referenceNeighbors: root.referenceNeighbors
 
                     onOpenStarmap: function(starmapId, title) {
+                        root.pendingEmbeddedViewRestore = null
+                        root.embeddedViewSaveDirty = false
+                        root._embeddedStarmapProjectId = String(root.workspaceProjectId)
                         root.embeddedStarmapId = starmapId
                         root.embeddedStarmapTitle = title
                         root.pendingEmbeddedReferenceTarget =
@@ -334,11 +545,16 @@ Rectangle {
                     embedded: true
                     externalReferenceNeighbors: root.referenceNeighbors
                     onSceneGeometryReady: function(starmapId, routeKey) {
+                        root.applyPendingEmbeddedViewRestore()
                         root.applyPendingEmbeddedReferenceTarget()
+                        root.scheduleEmbeddedViewSave()
                     }
+                    onViewStateChanged: root.scheduleEmbeddedViewSave()
                     onVisibleChanged: {
-                        if (visible)
+                        if (visible) {
+                            Qt.callLater(root.applyPendingEmbeddedViewRestore)
                             Qt.callLater(root.applyPendingEmbeddedReferenceTarget)
+                        }
                     }
                     onAnnotationToolRequested: function(toolKey) { root.toolRequested(toolKey) }
                     onAnnotationTargetRequested: function(target) {
@@ -346,6 +562,12 @@ Rectangle {
                     }
 
                     onBackClicked: {
+                        embeddedViewSaveTimer.stop()
+                        root.embeddedViewSaveDirty = false
+                        root.pendingEmbeddedViewRestore = null
+                        root.clearStoredEmbeddedView(root._embeddedStarmapProjectId
+                                || root.workspaceProjectId)
+                        root._embeddedStarmapProjectId = ""
                         root.embeddedStarmapId = ""
                         root.embeddedStarmapTitle = ""
                         root.pendingEmbeddedReferenceTarget = null

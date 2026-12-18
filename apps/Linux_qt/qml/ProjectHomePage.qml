@@ -145,6 +145,7 @@ Rectangle {
                     lastEdited: cardLoader.projectLastEdited
                     selected: shelf.selectedIds.includes(projectId)
                     referenceHighlighted: shelf.isReferenceHighlighted("project", projectId)
+                    referenceHighlightColor: root.dt.tertiary
                     onSelectionRequested: function(modifiers) { shelf.select(projectId, modifiers) }
                     onDeleteSelectionRequested: shelf.deleteSelection()
                     onClicked: root.openProject(projectId)

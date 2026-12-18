@@ -51,6 +51,39 @@ pub struct ChapterViewState {
     pub scroll_y: f32,
 }
 
+/// 某部作品上次查看星图时的位置：打开的星图 ID、标题、路由 segments 与视口。
+///
+/// 这是本机 UI 查看状态，不进入作品正文、不参与同步；`route_segments_json`
+/// 始终是规范化的 JSON 数组字符串（默认 `"[]"`）。缩放/平移/视口尺寸用于
+/// 恢复视图变换，非有限数会在保存时收敛为安全值。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StarmapViewState {
+    pub starmap_id: String,
+    pub title: String,
+    pub route_segments_json: String,
+    pub zoom: f32,
+    pub pan_x: f32,
+    pub pan_y: f32,
+    pub view_width: f32,
+    pub view_height: f32,
+}
+
+impl Default for StarmapViewState {
+    fn default() -> Self {
+        Self {
+            starmap_id: String::new(),
+            title: String::new(),
+            route_segments_json: "[]".to_string(),
+            zoom: 1.0,
+            pan_x: 0.0,
+            pan_y: 0.0,
+            view_width: 0.0,
+            view_height: 0.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
@@ -72,6 +105,9 @@ pub struct AppConfig {
     /// 每部作品下每个章节的光标/滚动位置；第二层键为稳定章节 ID。
     #[serde(default)]
     pub chapter_view_by_project: HashMap<String, HashMap<String, ChapterViewState>>,
+    /// 每部作品上次查看星图的位置；旧配置缺少该字段时自然为空。
+    #[serde(default)]
+    pub starmap_view_by_project: HashMap<String, StarmapViewState>,
     /// 作品每日字数目标，仅本机偏好，不写入作品或参与同步。
     #[serde(default)]
     pub daily_writing_goal_by_project: HashMap<String, i32>,
@@ -273,6 +309,87 @@ pub fn get_chapter_view_state(project_id: &str, chapter_id: &str) -> Option<Chap
         .get(project_id)
         .and_then(|views| views.get(chapter_id))
         .copied()
+}
+
+/// 保存某部作品上次查看星图的位置。
+///
+/// 拒绝空作品 ID / 空星图 ID；`route_segments_json` 为空视为 `"[]"`，否则必须
+/// 能解析为 JSON 数组并规范化后保存。缩放/平移/视口尺寸中的 NaN、Infinity
+/// 会在 `serde_json` 写回时变成 `null` 并破坏整份配置，因此这里统一收敛：
+/// zoom 非有限或 <= 0 回退 1.0，pan 非有限回退 0.0，视口尺寸非有限或负数回退 0.0。
+pub fn save_project_starmap_view(
+    project_id: &str,
+    state: StarmapViewState,
+) -> Result<(), String> {
+    if project_id.is_empty() || state.starmap_id.is_empty() {
+        return Err("project_id/starmap_id 不能为空".to_string());
+    }
+    let route_segments_json = if state.route_segments_json.is_empty() {
+        "[]".to_string()
+    } else {
+        let parsed: serde_json::Value = serde_json::from_str(&state.route_segments_json)
+            .map_err(|err| format!("route_segments_json 不是合法 JSON：{err}"))?;
+        if !parsed.is_array() {
+            return Err("route_segments_json 必须是 JSON 数组".to_string());
+        }
+        serde_json::to_string(&parsed).map_err(|err| err.to_string())?
+    };
+    let sanitized = StarmapViewState {
+        starmap_id: state.starmap_id,
+        title: state.title,
+        route_segments_json,
+        zoom: if state.zoom.is_finite() && state.zoom > 0.0 {
+            state.zoom
+        } else {
+            1.0
+        },
+        pan_x: if state.pan_x.is_finite() {
+            state.pan_x
+        } else {
+            0.0
+        },
+        pan_y: if state.pan_y.is_finite() {
+            state.pan_y
+        } else {
+            0.0
+        },
+        view_width: if state.view_width.is_finite() && state.view_width >= 0.0 {
+            state.view_width
+        } else {
+            0.0
+        },
+        view_height: if state.view_height.is_finite() && state.view_height >= 0.0 {
+            state.view_height
+        } else {
+            0.0
+        },
+    };
+    update_app_config(|config| {
+        config
+            .starmap_view_by_project
+            .insert(project_id.to_string(), sanitized);
+    })
+}
+
+/// 读取某部作品上次查看星图的位置；没有记录时返回 `None`。
+pub fn get_project_starmap_view(project_id: &str) -> Option<StarmapViewState> {
+    if project_id.is_empty() {
+        return None;
+    }
+    load_app_config()
+        .starmap_view_by_project
+        .get(project_id)
+        .cloned()
+}
+
+/// 清除某部作品上次查看星图的位置；不存在视为成功。
+pub fn clear_project_starmap_view(project_id: &str) -> Result<(), String> {
+    if project_id.is_empty() {
+        return Err("project_id 不能为空".to_string());
+    }
+    update_app_config(|config| {
+        config.starmap_view_by_project.remove(project_id);
+    })
 }
 
 /// 持久化上次打开的工作区（数据根）路径，供下次启动自动恢复。
@@ -656,5 +773,151 @@ mod tests {
         assert_eq!(get_project_daily_writing_goal("b"), 1200);
         assert_eq!(get_project_daily_writing_goal("c"), 2000);
         assert_eq!(get_last_navigation_state().route, None);
+    }
+
+    #[test]
+    fn starmap_view_save_get_clear_roundtrip_per_project() {
+        let _lock = global_store_lock().lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        set_default_config_store(Box::new(FileConfigStore::new(
+            dir.path().to_path_buf(),
+        )));
+
+        assert!(get_project_starmap_view("p1").is_none());
+        assert!(get_project_starmap_view("").is_none());
+
+        let state = StarmapViewState {
+            starmap_id: "star-1".to_string(),
+            title: "主线星图".to_string(),
+            route_segments_json: r#"[{"from":"a","to":"b"}]"#.to_string(),
+            zoom: 1.5,
+            pan_x: -12.0,
+            pan_y: 34.0,
+            view_width: 800.0,
+            view_height: 600.0,
+        };
+        save_project_starmap_view("p1", state.clone()).expect("save 应成功");
+        assert_eq!(get_project_starmap_view("p1"), Some(state.clone()));
+        assert!(get_project_starmap_view("p2").is_none());
+
+        // 空 route JSON 规范化为 "[]"
+        let mut empty_route = state.clone();
+        empty_route.starmap_id = "star-2".to_string();
+        empty_route.route_segments_json.clear();
+        save_project_starmap_view("p1", empty_route).expect("save 应成功");
+        let loaded = get_project_starmap_view("p1").expect("应有记录");
+        assert_eq!(loaded.starmap_id, "star-2");
+        assert_eq!(loaded.route_segments_json, "[]");
+
+        // 另一部作品的记录互不覆盖
+        save_project_starmap_view("p2", state.clone()).expect("save 应成功");
+        assert_eq!(get_project_starmap_view("p1").unwrap().starmap_id, "star-2");
+        assert_eq!(get_project_starmap_view("p2").unwrap().starmap_id, "star-1");
+
+        // 清除只影响指定作品；不存在的作品清除视为成功
+        clear_project_starmap_view("p1").expect("clear 应成功");
+        assert!(get_project_starmap_view("p1").is_none());
+        assert_eq!(get_project_starmap_view("p2").unwrap().starmap_id, "star-1");
+        clear_project_starmap_view("not-exists").expect("清除不存在记录应成功");
+        assert!(get_project_starmap_view("p2").is_some());
+
+        // 空 project_id / 空 starmap_id 拒绝
+        assert!(get_project_starmap_view("").is_none());
+        assert!(clear_project_starmap_view("").is_err());
+        let mut no_starmap = state.clone();
+        no_starmap.starmap_id.clear();
+        assert!(save_project_starmap_view("p1", no_starmap).is_err());
+        assert!(save_project_starmap_view("", state).is_err());
+    }
+
+    #[test]
+    fn starmap_view_legacy_config_defaults_to_empty_map() {
+        with_test_store(|store| {
+            let legacy_json = r#"{"lastRoute":"editor"}"#;
+            store.save(legacy_json.as_bytes()).unwrap();
+
+            let loaded_bytes = store.load().unwrap().unwrap();
+            let loaded: AppConfig = serde_json::from_slice(&loaded_bytes).unwrap();
+            assert_eq!(loaded.last_route, Some("editor".to_string()));
+            assert!(loaded.starmap_view_by_project.is_empty());
+        });
+    }
+
+    #[test]
+    fn starmap_view_rejects_invalid_route_json() {
+        let _lock = global_store_lock().lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        set_default_config_store(Box::new(FileConfigStore::new(
+            dir.path().to_path_buf(),
+        )));
+
+        let base = StarmapViewState {
+            starmap_id: "star-1".to_string(),
+            title: "t".to_string(),
+            ..Default::default()
+        };
+
+        // 语法错误
+        let mut malformed = base.clone();
+        malformed.route_segments_json = "{not json".to_string();
+        assert!(save_project_starmap_view("p1", malformed).is_err());
+
+        // 合法 JSON 但不是数组
+        let mut not_array = base.clone();
+        not_array.route_segments_json = r#"{"a":1}"#.to_string();
+        assert!(save_project_starmap_view("p1", not_array).is_err());
+
+        let mut string_value = base;
+        string_value.route_segments_json = "\"text\"".to_string();
+        assert!(save_project_starmap_view("p1", string_value).is_err());
+
+        // 失败的保存不应留下记录
+        assert!(get_project_starmap_view("p1").is_none());
+    }
+
+    #[test]
+    fn starmap_view_sanitizes_non_finite_and_negative_values() {
+        let _lock = global_store_lock().lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        set_default_config_store(Box::new(FileConfigStore::new(
+            dir.path().to_path_buf(),
+        )));
+
+        let state = StarmapViewState {
+            starmap_id: "star-1".to_string(),
+            title: "t".to_string(),
+            route_segments_json: "[]".to_string(),
+            zoom: f32::NAN,
+            pan_x: f32::INFINITY,
+            pan_y: f32::NEG_INFINITY,
+            view_width: -100.0,
+            view_height: f32::NAN,
+        };
+        save_project_starmap_view("p1", state).expect("save 应成功");
+        let loaded = get_project_starmap_view("p1").expect("应有记录");
+        assert_eq!(loaded.zoom, 1.0);
+        assert_eq!(loaded.pan_x, 0.0);
+        assert_eq!(loaded.pan_y, 0.0);
+        assert_eq!(loaded.view_width, 0.0);
+        assert_eq!(loaded.view_height, 0.0);
+        assert!(loaded.zoom.is_finite());
+        assert!(loaded.pan_x.is_finite());
+        assert!(loaded.pan_y.is_finite());
+        assert!(loaded.view_width.is_finite());
+        assert!(loaded.view_height.is_finite());
+
+        // zoom <= 0 也回退 1.0；正常值保持不变
+        let mut zero_zoom = StarmapViewState {
+            starmap_id: "star-2".to_string(),
+            zoom: 0.0,
+            pan_x: 5.0,
+            pan_y: -6.0,
+            view_width: 1024.0,
+            view_height: 768.0,
+            ..Default::default()
+        };
+        save_project_starmap_view("p1", zero_zoom.clone()).expect("save 应成功");
+        zero_zoom.zoom = 1.0;
+        assert_eq!(get_project_starmap_view("p1"), Some(zero_zoom));
     }
 }

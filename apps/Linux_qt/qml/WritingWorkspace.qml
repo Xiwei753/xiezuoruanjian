@@ -1381,6 +1381,8 @@ Rectangle {
                         selectedTool: root.drawerTool
                         // Issue #835：透传星图后端与 appState 给 RightDrawer（任务 4 已加属性）。
                         starmapBackendRef: root.starmapBackendRef
+                        // 每作品保存内嵌星图的上次查看位置。
+                        workspaceBackendRef: root.workspaceBackendRef
                         // Issue #1074：补齐内嵌星图的三个 required 依赖。
                         globalLibraryModelRef: root.globalLibraryModelRef
                         projectLibraryModelRef: root.projectLibraryModelRef
@@ -1443,7 +1445,15 @@ Rectangle {
                         hasCorrections: editorController.correctionSuggestions.length > 0
                         selectedTool: root.drawerOpen ? root.drawerTool : ""
                         railWidth: root.toolRailWidth
-                        onToolRequested: function(toolKey) { root.requestToolPaneOpen(toolKey, true); }
+                        // 再点当前已展开的工具键收起侧栏，避免只能经底部按钮收起。
+                        onToolRequested: function(toolKey) {
+                            var targetTool = toolKey || "starmap"
+                            if (root.drawerOpen && root.drawerTool === targetTool) {
+                                root.closeToolPane()
+                                return
+                            }
+                            root.requestToolPaneOpen(targetTool, true)
+                        }
                         onHideRequested: {
                             root.toolRailHidden = true;
                             root.requestEditorFocus();

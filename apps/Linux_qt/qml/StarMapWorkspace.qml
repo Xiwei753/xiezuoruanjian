@@ -194,6 +194,8 @@ Item {
     signal requestSearch()
     signal openSettings()
     signal sceneGeometryReady(string starmapId, string routeKey)
+    // 当前画布查看位置（路由 + 镜头 + 视口）变化，供写作区按作品持久化。
+    signal viewStateChanged()
     signal annotationTargetRequested(var target)
     signal annotationToolRequested(string toolKey)
 
@@ -615,6 +617,45 @@ Item {
         return canvas.revealActiveSceneTarget(target)
     }
 
+    // 保存/恢复本作品内嵌星图的上次查看位置：根星图 + 进入的子星图路径 + 镜头。
+    // 路径失效时只退回根星图，不把旧子图镜头套到别的画布上。
+    function currentStarmapViewState() {
+        if (!canvas || String(root.starmapId || "") === ""
+                || String(canvas.routeError || "") !== ""
+                || String(canvas.currentStarmapId || "") === "")
+            return null
+        var snapshot = canvas.viewStateSnapshot()
+        if (!snapshot || !snapshot.rootStarmapId)
+            return null
+        return {
+            starmapId: String(root.starmapId || ""),
+            routeSegmentsJson: String(snapshot.routeSegmentsJson || "[]"),
+            zoom: snapshot.zoom,
+            panX: snapshot.panX,
+            panY: snapshot.panY,
+            viewWidth: snapshot.viewWidth,
+            viewHeight: snapshot.viewHeight
+        }
+    }
+
+    function restoreStarmapView(view) {
+        if (!view || String(view.starmapId || "") === ""
+                || String(view.starmapId || "") !== String(root.starmapId || ""))
+            return false
+        var targetRoot = String(view.starmapId)
+        var segmentsJson = String(view.routeSegmentsJson || "[]")
+        if (segmentsJson === "")
+            segmentsJson = "[]"
+        if (!canvas.navigateToTreeRoute(targetRoot, segmentsJson, "")) {
+            if (segmentsJson === "[]")
+                return false
+            if (!canvas.navigateToTreeRoute(targetRoot, "[]", ""))
+                return false
+            return true
+        }
+        return canvas.restoreCameraState(view)
+    }
+
     function revealLibraryReference(ownerStarmapId, target) {
         return canvas.revealLibraryReference(ownerStarmapId, target)
     }
@@ -944,6 +985,7 @@ Item {
                     onSceneGeometryReady: function(starmapId, routeKey) {
                         root.sceneGeometryReady(starmapId, routeKey)
                     }
+                    onViewStateChanged: root.viewStateChanged()
                     onRouteChanged: function(rootStarmapId, segmentsJson, routeKey) {
                         root.syncTreeRoute(rootStarmapId, segmentsJson, routeKey)
                         if (!root.embedded && rootStarmapId && rootStarmapId !== root.starmapId
@@ -1235,8 +1277,14 @@ Item {
                         aiEnabled: root.aiEnabled
                         agentAvailable: root.agentCliBackendRef
                             && String(root.agentCliBackendRef.selected_agent_id || "") !== ""
+                        // 再点当前已展开的工具键收起侧栏，与底部折叠按钮一致。
                         onToolRequested: function(key) {
-                            root.requestToolPane(key)
+                            var targetTool = key || "tags"
+                            if (root.toolContentOpen && root.selectedTool === targetTool) {
+                                root.closeRightPane()
+                                return
+                            }
+                            root.requestToolPane(targetTool)
                         }
                         onDrawerToggled: {
                             if (root.compactTools)
