@@ -42,6 +42,7 @@ pub enum SceneMoveOverride {
 #[derive(Default)]
 pub struct SceneCache {
     graph: Option<StarMapGraph>,
+    pub(crate) generation: u64,
     layout: StarMapLayout,
     embeds: Vec<StarMapEmbedSceneRect>,
     edge_renders: Vec<EdgeRender>,
@@ -50,7 +51,7 @@ pub struct SceneCache {
     display: SceneDisplay,
 }
 
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Default, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct SceneDisplay {
     label_metrics: edge_render::LabelMetrics,
@@ -129,6 +130,37 @@ impl SceneCache {
         self.routed = false;
         self.display = input.display;
         Ok(())
+    }
+
+    /// Frozen input for a released move; do not copy the previous edge output.
+    pub(crate) fn routing_snapshot(&self) -> Self {
+        Self {
+            graph: self.graph.clone(),
+            generation: self.generation,
+            layout: self.layout.clone(),
+            embeds: self.embeds.clone(),
+            display: self.display.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// Update the committed layout in the worker; no drag override is retained.
+    pub(crate) fn apply_saved_move(&mut self, movement: SceneMoveOverride) {
+        match movement {
+            SceneMoveOverride::Node { id, x, y } => {
+                if let Some(node) = self.layout.nodes.iter_mut().find(|node| node.node_id == id) {
+                    node.x = x;
+                    node.y = y;
+                }
+            }
+            SceneMoveOverride::Embed { id, x, y } => {
+                if let Some(embed) = self.embeds.iter_mut().find(|embed| embed.instance_id == id) {
+                    embed.x = x;
+                    embed.y = y;
+                }
+            }
+        }
+        self.routed = false;
     }
 
     /// 相机变化复用路由。移动改变了端点和障碍，按同一批次重路由；

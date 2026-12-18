@@ -12,7 +12,7 @@ use writer_core::search::extractor;
 use writer_core::search::SearchIndexUpdate;
 
 /// 位置与拖动轨迹不进入搜索条目。移动后不要让 Qt 再读取整张图并重建该条目。
-fn patch_only_moves_position(patch: &str) -> bool {
+pub(super) fn patch_only_moves_position(patch: &str) -> bool {
     let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(patch) else {
         return false;
     };
