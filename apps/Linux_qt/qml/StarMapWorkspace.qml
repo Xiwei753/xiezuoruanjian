@@ -891,17 +891,23 @@ Item {
 
             handle: Rectangle {
                 id: handleDelegate
+                // 紧凑工具模式下右栏固定为工具轨宽度，SplitView 无法拖动；
+                // 分隔条不再接收命中，也不显示选中/悬停高亮。
+                readonly property bool resizable: !root.compactTools
                 implicitWidth: root.splitHandleWidth
+                enabled: handleDelegate.resizable
                 containmentMask: Item {
                     x: (handleDelegate.width - width) / 2
-                    width: 14
+                    width: handleDelegate.resizable ? 14 : 0
                     height: paneSplitView.height
                 }
-                color: SplitHandle.pressed
-                       ? Kirigami.Theme.highlightColor
-                       : (SplitHandle.hovered
-                          ? Kirigami.Theme.focusColor
-                          : "transparent")
+                color: handleDelegate.resizable
+                       ? (SplitHandle.pressed
+                          ? Kirigami.Theme.highlightColor
+                          : (SplitHandle.hovered
+                             ? Kirigami.Theme.focusColor
+                             : "transparent"))
+                       : "transparent"
                 Rectangle {
                     anchors.centerIn: parent
                     width: 1

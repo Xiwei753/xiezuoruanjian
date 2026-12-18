@@ -1188,20 +1188,26 @@ Rectangle {
                 // DragHandler（Qt 文档指出会与原生分割器输入冲突）。
                 handle: Rectangle {
                     id: handleDelegate
+                    // 工具面板收起时右栏固定为工具轨宽度，SplitView 无法拖动；
+                    // 分隔条不再接收命中，也不显示选中/悬停高亮。
+                    readonly property bool resizable: root.drawerOpen
                     implicitWidth: root.splitHandleWidth
+                    enabled: handleDelegate.resizable
                     // Issue #922 复核：原生分隔线命中区只有 6vp，高 DPI 上易点空。
                     // 用 containmentMask 把命中范围扩到 14vp（左右各多 4vp），
                     // 不重叠加鼠标拦截，也不动视觉宽度。
                     containmentMask: Item {
                         x: (handleDelegate.width - width) / 2
-                        width: 14                          // 4vp extra hit area on each side
+                        width: handleDelegate.resizable ? 14 : 0
                         height: paneSplitView.height
                     }
-                    color: SplitHandle.pressed
-                           ? Kirigami.Theme.highlightColor
-                           : (SplitHandle.hovered
-                              ? Kirigami.Theme.focusColor
-                              : "transparent")
+                    color: handleDelegate.resizable
+                           ? (SplitHandle.pressed
+                              ? Kirigami.Theme.highlightColor
+                              : (SplitHandle.hovered
+                                 ? Kirigami.Theme.focusColor
+                                 : "transparent"))
+                           : "transparent"
                     Rectangle {
                         // 可视线：1vp 竖线，居中。命中区由整个 handle 承担。
                         anchors.centerIn: parent
