@@ -11,6 +11,8 @@ Item {
     property var itemIds: []
     property var selectedIds: []
     property string anchorId: ""
+    // 当前选中对象在 Core 返回的引用对端；封面只在命中时加描边。
+    property var referenceNeighborRefs: []
     signal deleteRequested(var ids)
 
     function select(id, modifiers) {
@@ -31,6 +33,28 @@ Item {
             selectedIds = [id]
         }
         anchorId = id
+    }
+
+    function isReferenceHighlighted(kind, id) {
+        var neighbors = root.referenceNeighborRefs || []
+        for (var i = 0; i < neighbors.length; ++i) {
+            var row = neighbors[i]
+            var ref = row && row.reference ? row.reference : row
+            if (!ref || ref.kind !== kind) continue
+            if (String(ref.objectId) === String(id))
+                return true
+        }
+        return false
+    }
+
+    function selectedAnchorRect() {
+        if (selectedIds.length === 0) return null
+        var index = itemIds.indexOf(selectedIds[selectedIds.length - 1])
+        if (index < 0) return null
+        var item = grid.itemAtIndex(index)
+        if (!item) return null
+        var point = item.mapToItem(root, 0, 0)
+        return { x: point.x, y: point.y, width: item.width, height: item.height }
     }
 
     function deleteSelection() {

@@ -1733,7 +1733,28 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    property bool closeAfterStarmapMove: false
+    Connections {
+        target: starmapBackend
+        function onStarmap_scene_move_finished(key, requestId, resultJson, edgesJson) {
+            var result = JSON.parse(resultJson)
+            if (!result.success) {
+                window.closeAfterStarmapMove = false
+                window.showPassiveNotification(qsTr("星图") + "：" + qsTr("操作失败"), 5000)
+            } else if (window.closeAfterStarmapMove && !starmapBackend.has_pending_scene_moves()) {
+                window.closeAfterStarmapMove = false
+                Qt.callLater(function() { window.close() })
+            }
+        }
+    }
+
     onClosing: function(close) {
+        // 嵌入写作侧栏的星图也走同一个退出屏障，不提前退出仍在写盘的 Core 任务。
+        if (starmapBackend && starmapBackend.has_pending_scene_moves()) {
+            close.accepted = false
+            window.closeAfterStarmapMove = true
+            return
+        }
         // Issue #1047：退出前立即保存当前章节光标/滚动位置。
         if (appController.inWriting && writingWorkspaceLoader.item)
             writingWorkspaceLoader.item.saveActiveViewState()
@@ -2058,6 +2079,7 @@ Kirigami.ApplicationWindow {
                 projectBackendRef: projectBackend
             editorBackendRef: editorBackend
                 starmapBackendRef: starmapBackend
+                annotationBackendRef: annotationBackend
                 starMapController: globalStarMapController
                 // Issue #796 评论 5886483653: 传 appControllerRef，Hub tab 由 hubTab 驱动。
                 appControllerRef: appController
@@ -2103,6 +2125,10 @@ Kirigami.ApplicationWindow {
 
                 onRequestSearch: {
                     window.openGlobalSearch({});
+                }
+
+                onReferenceTargetRequested: function(target) {
+                    window.navigateAnnotationTarget(target)
                 }
             }
         }

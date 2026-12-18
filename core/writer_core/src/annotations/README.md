@@ -9,3 +9,6 @@
 星图跳转 Link 的持久所有者也是本仓库；[link_repository.rs](../starmap/store/link_repository.rs) 将其投影成当前画布的 Link 集合及索引。Qt 将用户选定的数据根作为 app_data_root，并把其下的 projects 目录作为 projects_root；HarmonyOS 在应用内数据根下采用相同布局。因此当前两端的作品注解与画布 Link 位于同一作品目录。Core API 允许单独注入 projects_root，而画布 Link 适配器仍固定使用 app_data_root/projects；只有调用方传入不同的作品根时，这两个入口才会出现路径差异。跨画布语义及删除保护见[星图契约](../starmap/README.md)。
 
 `NamedEntry` 可设置 canonical_name、aliases 及自动链接开关。自动匹配采用原文字节区间，取最左起点、同起点最长名，同长度同文本可保留多个候选供选择；手工锚点覆盖的范围优先。编辑后的锚点依照事务返回的局部 byte ranges 变换，旧文本全部消失时按锚点规则处理。[匹配规则](matcher.rs) · [区间映射](ranges.rs)
+
+
+双向引用查询 `list_reference_neighbors` 以一组被选中的对象引用为输入，合并每个对象的出向链接目标和入向回链来源；同一对端只返回一行并标记方向与链接 ID，标题仍按当前磁盘对象即时解析。指向纯画布导航路由的链接没有稳定对象引用，不进入该结果。

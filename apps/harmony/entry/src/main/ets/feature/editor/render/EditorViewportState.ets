@@ -1,13 +1,15 @@
 // EditorViewportState — 编辑器视口状态（强类型值对象，不用裸 object）。
 //
 // Issue #629 评论 5 第 8 节：viewport 不能只是 `currentViewport: object` 存进去又读出来，
-// 要有明确字段。本类定义滚动偏移 + 视口尺寸 + 内容尺寸，供 SujianEditor 滚动时回调给
-// WritingScreen、接续恢复时由 editor.restoreViewport(state) 消费。
+// 要有明确字段。本类定义滚动偏移 + 视口尺寸 + 内容尺寸，供 SujianEditor 在滚动停稳或
+// 布局/输入变化后回调给 WritingScreen、接续恢复时由 editor.restoreViewport(state) 消费。
 //
 // Issue #1063 评论第 6 条（鸿蒙 viewport 从未采集）：新增 topVisibleByteOffset，
 // 表示“视口左上角命中的字符在正文中的 Core UTF-8 byte offset”，-1 表示未知/不可读。
 // 它是跨设备恢复滚动位置的稳定锚点（byte offset 不随设备字号/宽度/dpi 变化），
-// 比 scrollTop 像素更适合接续；scrollTop/contentHeight 仍保留给同设备/同排版就近恢复。
+// 比 scrollTop 像素更适合接续；scrollTop/contentHeight 保留给能直接读到真实滚动
+// 偏移与内容高度的实现使用，鸿蒙 ArkUI LayoutManager 没有这两个接口，只能逐行读
+// LineMetrics，长章会阻塞 UI 线程，因此鸿蒙上报时这两项保持 0（未知），恢复只用字节锚点。
 //
 // 所有像素坐标单位均为 px，相对编辑器内容坐标系（与渲染层 Stack align(TopStart) 一致）。
 // scrollTop/scrollLeft 是内容滚动偏移（内容左上角相对视口左上角的偏移，向下/向右为正）。

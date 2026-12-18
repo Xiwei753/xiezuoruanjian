@@ -66,13 +66,11 @@ const SCROLL_CARET_STABLE_FRAMES = 4
 // 原生几何不可读（未闪烁等）时无法判定惯性结束，超过该时长即停止追踪。
 const SCROLL_CARET_TRACKING_MAX_MS = 2500
 const SCROLL_CARET_EPSILON_VP = 0.01
-// Issue #1063 评论第 6 条：视口采样节流（约 200ms），滚动/输入期间合并上报。
-const EDITOR_VIEWPORT_PUBLISH_THROTTLE_MS = 200
-// 手指抬起后原生惯性滚动还会继续：延迟补采一次，拿到最终静止位置。
-const EDITOR_VIEWPORT_SETTLE_SAMPLE_MS = 350
-// 行高前缀和最多扫描这么多行：超长章节放弃像素估算（contentHeight/scrollTop 记 0），
-// 但仍按字形命中给出 topVisibleByteOffset，避免一次采样读上万次 LineMetrics。
-const EDITOR_VIEWPORT_LINE_PREFIX_MAX_LINES = 4000
+// Issue #1063 评论第 6 条：输入/布局/选区变化后的视口采样防抖（约 200ms）。
+// 滚动触摸期间不采样：每次采样都要在主线程做字形命中与文本换算，会挤占滚动帧。
+const EDITOR_VIEWPORT_PUBLISH_DEBOUNCE_MS = 200
+// 手指抬起后原生惯性滚动还会继续：等惯性大致结束再补采一次，拿到最终静止位置。
+const EDITOR_VIEWPORT_SETTLE_SAMPLE_MS = 1000
 
 // 原生选区（UTF-16；不可读时为 -1）。
 interface NativeSelectionOffsets {
@@ -186,7 +184,7 @@ export struct SujianEditor {
     (_utf16Offset: number, _revision: number, _text: string): boolean => false
   onHyperlinkTap: (utf16Offset: number, revision: number, text: string) => boolean =
     (_utf16Offset: number, _revision: number, _text: string): boolean => false
-  // Issue #1063 评论第 6 条：真实视口回调（滚动/布局/输入变化时按 ~200ms 节流上报）。
+  // Issue #1063 评论第 6 条：真实视口回调（滚动停稳、布局/输入变化时上报）。
   // 由 WritingScreen 更新 currentViewport 并写进接续 payload；不可读字段保持 -1/0。
   onViewportChange: (viewport: EditorViewportState) => void = (_viewport: EditorViewportState): void => {}
   @Prop @Watch('onFormatChanged') fontSize: number = 16
@@ -260,12 +258,10 @@ export struct SujianEditor {
   private pendingFullStylePublish: boolean = false
   // 正文样式全量发布次数（诊断用）。
   private stylePublishCount: number = 0
-  // Issue #1063：视口采样状态（节流句柄、上次上报值、行高前缀和缓存）。
-  private viewportPublishTimerId: number = -1
-  private viewportSettleTimerId: number = -1
+  // Issue #1063：视口采样状态（单一定时器、上次上报值、触摸期间暂停采样）。
+  private viewportSampleTimerId: number = -1
   private lastPublishedViewport: EditorViewportState | null = null
-  private lineTopPrefixPx: number[] = []
-  private lineTopPrefixLineCount: number = -1
+  private editorTouchActive: boolean = false
 
   aboutToAppear(): void {
     this.inkFrame.setAction((): void => this.drawInkFrame())
@@ -288,8 +284,8 @@ export struct SujianEditor {
     this.stopScrollCaretTracking()
     this.scrollCaretFrameCallback.setAction(null)
     this.cancelSnapshotTimer()
-    // Issue #1063：视口采样定时器成对清理，卸载后不再回调页面。
-    this.cancelViewportPublishTimer()
+    // Issue #1063：卸载后不再驱动页面视口采样。
+    this.cancelViewportSampleTimer()
     if (this.paragraphVerifyTimer !== -1) {
       clearTimeout(this.paragraphVerifyTimer)
       this.paragraphVerifyTimer = -1
@@ -418,8 +414,7 @@ export struct SujianEditor {
       this.scheduleCaretGeometryRefresh(true)
       this.stylePublishCount++
       this.refreshPublishedStyleFacts(text)
-      // Issue #1063：字号/行距/缩进变化会改变整章行高与前缀和，重建缓存并重采样视口。
-      this.invalidateViewportLayoutCache()
+      // Issue #1063：字号/行距/缩进变化会改变可视内容，重采样视口锚点。
       this.scheduleViewportPublish()
     } catch (e) {
       this.paragraphStyleApplied = false
@@ -748,7 +743,6 @@ export struct SujianEditor {
     this.scheduleCaretGeometryRefresh(true)
     this.publishRuntimeSnapshot()
     // Issue #1063：初次装载后立即上报真实视口（不等节流窗口）。
-    this.invalidateViewportLayoutCache()
     this.publishViewportSnapshot()
   }
 
@@ -758,7 +752,6 @@ export struct SujianEditor {
       this.refreshPublishedStyleFacts(this.richEditorBridge.getCurrentText())
       this.scheduleCaretGeometryRefresh(true)
       this.publishRuntimeSnapshot()
-      this.invalidateViewportLayoutCache()
       this.publishViewportSnapshot()
     }
   }
@@ -770,8 +763,7 @@ export struct SujianEditor {
       // 切章/换文后选区与视口都换了：自绘光标直接定位。
       this.scheduleCaretGeometryRefresh(true)
       this.publishRuntimeSnapshot()
-      // Issue #1063：换章后行高前缀和与视口锚点都失效，立即重建并上报。
-      this.invalidateViewportLayoutCache()
+      // Issue #1063：换章后视口锚点失效，立即重采样上报。
       this.publishViewportSnapshot()
     }
   }
@@ -934,46 +926,40 @@ export struct SujianEditor {
   // ── Issue #1063 评论第 6 条：真实视口采样 ─────────────────────────
   // 复用原生 LayoutManager 采样路径（与 handleContentClick/readCurrentLineMetrics 同一来源）：
   //   viewportWidth/Height 来自 onAreaChange 的组件尺寸；
-  //   topVisibleByteOffset 来自相对可视区左上角 (0,0) 的字形命中 offset → UTF-8 byte；
-  //   scrollTop/contentHeight 由各行 LineMetrics.height 的前缀和估算（缓存前缀和）。
-  // 任何一项读不到就保持 -1/0，不伪造数据。
+  //   topVisibleByteOffset 来自相对可视区左上角 (0,0) 的字形命中 offset → UTF-8 byte。
+  // ArkUI LayoutManager 没有滚动偏移/内容总高度接口，只能逐行 getLineMetrics；该调用是
+  // 同步 NAPI 且每行开销不低，3000 行实测会在滚动定时器里阻塞主线程数秒并触发
+  // APP_INPUT_BLOCK。因此这里不再逐行扫描：像素字段 scrollTop/contentHeight 记 0（未知），
+  // 只保留跨设备恢复实际消费的真实字节锚点，任何一项读不到仍保持 -1/0，不伪造数据。
 
-  private cancelViewportPublishTimer(): void {
-    if (this.viewportPublishTimerId !== -1) {
-      clearTimeout(this.viewportPublishTimerId)
-      this.viewportPublishTimerId = -1
-    }
-    if (this.viewportSettleTimerId !== -1) {
-      clearTimeout(this.viewportSettleTimerId)
-      this.viewportSettleTimerId = -1
+  private cancelViewportSampleTimer(): void {
+    if (this.viewportSampleTimerId !== -1) {
+      clearTimeout(this.viewportSampleTimerId)
+      this.viewportSampleTimerId = -1
     }
   }
 
-  // 正文/宽度/布局变化都会改变换行与行高前缀和：下次采样重建缓存。
-  private invalidateViewportLayoutCache(): void {
-    this.lineTopPrefixPx = []
-    this.lineTopPrefixLineCount = -1
+  // 单一定时器合并采样：后来的请求覆盖先前请求，避免多个采样回调挤在同一滚动帧。
+  private scheduleViewportSample(delayMs: number): void {
+    if (this.editorTouchActive) {
+      return
+    }
+    if (this.viewportSampleTimerId !== -1) {
+      clearTimeout(this.viewportSampleTimerId)
+    }
+    this.viewportSampleTimerId = setTimeout((): void => {
+      this.viewportSampleTimerId = -1
+      this.publishViewportSnapshot()
+    }, delayMs)
   }
 
   private scheduleViewportPublish(): void {
-    if (this.viewportPublishTimerId !== -1) {
-      return
-    }
-    this.viewportPublishTimerId = setTimeout((): void => {
-      this.viewportPublishTimerId = -1
-      this.publishViewportSnapshot()
-    }, EDITOR_VIEWPORT_PUBLISH_THROTTLE_MS)
+    this.scheduleViewportSample(EDITOR_VIEWPORT_PUBLISH_DEBOUNCE_MS)
   }
 
-  // 手指抬起后补采一次：原生惯性滚动结束时没有新的回调，只有这里能拿到静止视口。
+  // 手指抬起后等原生惯性滚动大致结束，再补采一次静止视口。
   private scheduleViewportSettleSample(): void {
-    if (this.viewportSettleTimerId !== -1) {
-      clearTimeout(this.viewportSettleTimerId)
-    }
-    this.viewportSettleTimerId = setTimeout((): void => {
-      this.viewportSettleTimerId = -1
-      this.publishViewportSnapshot()
-    }, EDITOR_VIEWPORT_SETTLE_SAMPLE_MS)
+    this.scheduleViewportSample(EDITOR_VIEWPORT_SETTLE_SAMPLE_MS)
   }
 
   // 立即采样并上报（值未变化时不重复回调）。
@@ -1017,56 +1003,11 @@ export struct SujianEditor {
       if (glyph === undefined || glyph === null) {
         return { topVisibleByteOffset: -1, scrollTopPx: 0, contentHeightPx: 0 }
       }
-      const utf16Offset: number = glyph.position
-      const byteOffset: number | null = TextOffsetMapper.utf16ToUtf8Checked(text, utf16Offset)
-      const topVisibleByteOffset: number = byteOffset !== null ? byteOffset : -1
-      if (lineCount > EDITOR_VIEWPORT_LINE_PREFIX_MAX_LINES) {
-        // 超长章节：放弃像素估算，只保留真实 byte 锚点，避免一次采样读上万次 LineMetrics。
-        return { topVisibleByteOffset: topVisibleByteOffset, scrollTopPx: 0, contentHeightPx: 0 }
-      }
-      // 行高前缀和：行数变化（或缓存被正文/宽度变化清空）时重建一次。
-      if (this.lineTopPrefixLineCount !== lineCount || this.lineTopPrefixPx.length !== lineCount + 1) {
-        const prefix: number[] = [0]
-        let total: number = 0
-        for (let i = 0; i < lineCount; i++) {
-          let height: number = 0
-          try {
-            const metrics = layoutManager.getLineMetrics(i)
-            if (metrics !== undefined && metrics !== null && Number.isFinite(metrics.height)) {
-              height = metrics.height
-            }
-          } catch (e) {
-            height = 0
-          }
-          total += height
-          prefix.push(total)
-        }
-        this.lineTopPrefixPx = prefix
-        this.lineTopPrefixLineCount = lineCount
-      }
-      const prefix: number[] = this.lineTopPrefixPx
-      const contentHeightPx: number = prefix.length > 0 ? prefix[prefix.length - 1] : 0
-      // 视口顶部命中字符所在行：按 LineMetrics.startIndex/endIndex 二分定位。
-      let lineIndex: number = 0
-      let low: number = 0
-      let high: number = lineCount - 1
-      while (low <= high) {
-        const mid: number = Math.floor((low + high) / 2)
-        const metrics = layoutManager.getLineMetrics(mid)
-        if (utf16Offset < metrics.startIndex) {
-          high = mid - 1
-        } else if (utf16Offset > metrics.endIndex) {
-          low = mid + 1
-        } else {
-          lineIndex = mid
-          break
-        }
-      }
-      const scrollTopPx: number = lineIndex < prefix.length ? prefix[lineIndex] : 0
+      const byteOffset: number | null = TextOffsetMapper.utf16ToUtf8Checked(text, glyph.position)
       return {
-        topVisibleByteOffset: topVisibleByteOffset,
-        scrollTopPx: scrollTopPx,
-        contentHeightPx: contentHeightPx
+        topVisibleByteOffset: byteOffset !== null ? byteOffset : -1,
+        scrollTopPx: 0,
+        contentHeightPx: 0
       }
     } catch (e) {
       // 布局不可读：不伪造数据，保持未知。
@@ -1171,13 +1112,22 @@ export struct SujianEditor {
       (event.type === TouchType.Move || event.type === TouchType.Up || event.type === TouchType.Cancel)) {
       this.startScrollCaretTracking()
     }
-    if (event.type === TouchType.Down || event.type === TouchType.Move ||
-      event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      // Issue #1063：滚动不改变选区，视口锚点只能沿触摸/帧路径采样（节流 ~200ms）。
-      this.scheduleViewportPublish()
-      if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.scheduleViewportSettleSample()
+    if (event.type === TouchType.Down) {
+      this.editorTouchActive = true
+      this.cancelViewportSampleTimer()
+      return
+    }
+    if (event.type === TouchType.Move) {
+      if (!this.editorTouchActive) {
+        this.editorTouchActive = true
+        this.cancelViewportSampleTimer()
       }
+      return
+    }
+    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.editorTouchActive = false
+      // Issue #1063：滚动不改变选区，等惯性结束再采样视口；不在滚动帧里做字形命中与文本换算。
+      this.scheduleViewportSettleSample()
     }
   }
 
@@ -1246,12 +1196,11 @@ export struct SujianEditor {
     }
     // 滚动期目标坐标直接随动，不走平滑插值；编辑导致的普通迁移仍由 onIdle 平滑处理。
     this.applyCaretGeometrySample(sample, true)
-    // Issue #1063：复用逐帧追踪路径采样视口（某节拍内多次调用由 200ms 节流合并）。
-    this.scheduleViewportPublish()
     const timedOut: boolean = Date.now() - this.scrollCaretLastActivityMs >= SCROLL_CARET_TRACKING_MAX_MS
     if (this.scrollCaretStableFrames >= SCROLL_CARET_STABLE_FRAMES || timedOut) {
       this.stopScrollCaretTracking()
-      this.scheduleViewportSettleSample()
+      // Issue #1063：惯性滚动已停稳，此时再采样视口，避免在滚动帧里做文本换算。
+      this.scheduleViewportPublish()
       return
     }
     this.postScrollCaretFrame()
@@ -1500,8 +1449,7 @@ export struct SujianEditor {
           this.editorHeightVp = Number(newArea.height)
           this.scheduleCaretGeometryRefresh(true)
           this.scheduleRuntimeSnapshot()
-          // 宽度变化会重新换行：行高前缀和失效，采样组件尺寸 + 视口锚点。
-          this.invalidateViewportLayoutCache()
+          // 宽度变化会重新换行：重采样组件尺寸 + 视口锚点。
           this.scheduleViewportPublish()
         })
         .onGestureRecognizerJudgeBegin((_event: BaseGestureEvent, recognizer: GestureRecognizer): GestureJudgeResult => {

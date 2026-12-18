@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,18 +35,16 @@ import com.xiwei.sujian.feature.editor.presentation.AnnotationUiLink
 import com.xiwei.sujian.feature.editor.presentation.AnnotationUiTag
 
 /**
- * 批注面板 — 标签、命名实体、链接与反链。
+ * 批注面板 — 标签、链接与反链。
  *
  * 面板本体只负责 LazyColumn 结构；各区块拆到
- * [AnnotationSheetHeader]/[AnnotationTagRow]/[AnnotationNameSection] 等私有 Composable，
+ * [AnnotationSheetHeader]/[AnnotationTagRow] 等私有 Composable，
  * 单函数不承担全部渲染。回调集中到 [AnnotationSheetActions]，调用点只需传状态和动作。
  */
 data class AnnotationSheetActions(
     val onDismiss: () -> Unit,
     val onTagToggled: (tagId: String, selected: Boolean) -> Unit,
     val onCreateTag: (name: String) -> Unit,
-    val onRegisterName: () -> Unit,
-    val onNameChanged: (String) -> Unit,
     val onSearchChanged: (String) -> Unit,
     val onObjectLink: (AnnotationObjectRef) -> Unit,
     val onDeleteLink: (linkId: String) -> Unit,
@@ -94,14 +91,6 @@ fun AnnotationSheet(
                         onCreateTag(newTagName)
                         newTagName = ""
                     },
-                )
-            }
-
-            item {
-                AnnotationNameSection(
-                    state = state,
-                    onNameChanged = actions.onNameChanged,
-                    onRegisterName = actions.onRegisterName,
                 )
             }
 
@@ -228,31 +217,6 @@ private fun AnnotationTagCreator(
         ) {
             Text(stringResource(R.string.action_create))
         }
-    }
-}
-
-/** 命名实体注册区块。 */
-@Composable
-private fun AnnotationNameSection(
-    state: AnnotationCoordinatorState,
-    onNameChanged: (String) -> Unit,
-    onRegisterName: () -> Unit,
-) {
-    HorizontalDivider()
-    Text(stringResource(R.string.annotation_register_name), style = MaterialTheme.typography.titleMedium)
-    OutlinedTextField(
-        value = state.nameDraft,
-        onValueChange = onNameChanged,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(stringResource(R.string.annotation_name_hint)) },
-        singleLine = true,
-    )
-    Button(
-        onClick = onRegisterName,
-        enabled = state.nameDraft.isNotBlank() && !state.isSaving,
-        modifier = Modifier.padding(top = 4.dp),
-    ) {
-        Text(stringResource(R.string.action_create))
     }
 }
 

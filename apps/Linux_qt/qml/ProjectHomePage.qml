@@ -34,6 +34,7 @@ Rectangle {
     property var appState: ({})
     property var addInk: null
     property var tree: []
+    property var annotationBackendRef: null
 
     property bool deletingProjects: false
 
@@ -41,6 +42,26 @@ Rectangle {
     signal createProject()
     signal renameProjectRequested(string projectId, string title)
     signal deleteProjectsRequested(var projects)
+    signal referenceTargetRequested(var target)
+
+    readonly property var referenceSelectionRefs: {
+        var refs = []
+        var ids = shelf.selectedIds || []
+        for (var i = 0; i < ids.length; ++i)
+            refs.push({ kind: "project", projectId: String(ids[i]),
+                objectId: String(ids[i]) })
+        return refs
+    }
+    readonly property string referenceQuery: JSON.stringify(root.referenceSelectionRefs)
+    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
+        return row.reference
+    })
+    readonly property var referenceAnchorRect: {
+        var rect = shelf.selectedAnchorRect()
+        if (!rect) return null
+        var point = shelf.mapToItem(root, rect.x, rect.y)
+        return { x: point.x, y: point.y, width: rect.width, height: rect.height }
+    }
 
     color: Kirigami.Theme.backgroundColor
 
@@ -94,6 +115,7 @@ Rectangle {
         anchors.fill: parent
         model: projectModel
         itemIds: root.getProjects().map(project => project.id)
+        referenceNeighborRefs: root.referenceNeighborRefs
         onDeleteRequested: function(ids) {
             root.deleteProjectsRequested(root.getProjects().filter(project => ids.includes(project.id)))
         }
@@ -121,6 +143,7 @@ Rectangle {
                     chapterCount: cardLoader.projectChapterCount
                     lastEdited: cardLoader.projectLastEdited
                     selected: shelf.selectedIds.includes(projectId)
+                    referenceHighlighted: shelf.isReferenceHighlighted("project", projectId)
                     onSelectionRequested: function(modifiers) { shelf.select(projectId, modifiers) }
                     onDeleteSelectionRequested: shelf.deleteSelection()
                     onClicked: root.openProject(projectId)
@@ -246,4 +269,18 @@ Rectangle {
     Component.onCompleted: refreshProjects()
     onTreeChanged: if (!deletingProjects) refreshProjects()
     onDeletingProjectsChanged: if (!deletingProjects) refreshProjects()
+    ReferenceOverlay {
+        id: referenceOverlay
+        anchors.fill: parent
+        z: 80
+        annotationBackendRef: root.annotationBackendRef
+        query: root.referenceQuery
+        anchorRect: root.referenceAnchorRect
+        overviewMode: !root.referenceAnchorRect
+        drawingAllowed: root.visible && shelf.selectedIds.length > 0
+        onTargetActivated: function(target) {
+            root.referenceTargetRequested(target)
+        }
+    }
+
 }

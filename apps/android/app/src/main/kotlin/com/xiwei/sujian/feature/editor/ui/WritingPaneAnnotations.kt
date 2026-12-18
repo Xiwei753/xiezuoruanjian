@@ -211,8 +211,6 @@ internal object WritingPaneAnnotationUi {
                         onDismiss = annotation.coordinator::dismissSheet,
                         onTagToggled = annotation.coordinator::toggleTag,
                         onCreateTag = annotation.coordinator::createTag,
-                        onRegisterName = annotation.coordinator::registerName,
-                        onNameChanged = annotation.coordinator::onNameDraftChanged,
                         onSearchChanged = annotation.coordinator::onLinkSearchChanged,
                         onObjectLink = annotation.coordinator::addObjectLink,
                         onDeleteLink = annotation.coordinator::deleteLink,

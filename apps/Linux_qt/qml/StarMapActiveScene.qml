@@ -69,6 +69,8 @@ Item {
     readonly property string _highlightedAnchorId: activeSelection
             && (activeSelection.kind === "node" || activeSelection.kind === "embed")
             ? activeSelection.kind + ":" + activeSelection.itemId : ""
+    // 当前选中对象的双向引用对端；匹配到的节点/子图在视口中描边。
+    property var referenceNeighbors: []
     required property var interactionController
     // 菜单宿主（根 Canvas）：内联编辑汇总键、长按菜单都回调它。
     property var menuHost: null
@@ -98,6 +100,7 @@ Item {
 
     // 跨 Scene 共享的图 DTO / revision 缓存（Canvas 持有）。
     property var graphDataCache: null
+    property QtObject workspaceEventCursor: QtObject { property double offset: -1 }
     property var ancestorProjectionCache: null
     property var frozenRenderState: null
     property int previewRequestSerial: 0
@@ -267,6 +270,7 @@ Item {
         edgeLabelPointSize: scene.dt.fontSmPt
         pathKey: scene.scenePathKey
         graphDataCache: scene.graphDataCache
+        workspaceEventCursor: scene.workspaceEventCursor
         ancestorProjectionCache: scene.ancestorProjectionCache
         frozenRenderState: scene.frozenRenderState ? scene.frozenRenderState.graph : null
         observeWorkspaceChanges: scene.interactive
@@ -1153,6 +1157,8 @@ Item {
 
     // ── Router API：唯一输入主人按 hit.owner 直接调用这里 ──
     function applyMoveDelta(dxQtScene, dyQtScene) {
+        if (graphController.pendingSceneMove)
+            return false
         var ic = interactionController
         if (!ic || ic.pointerMode !== "move" || ic.moveScenePathKey !== scenePathKey)
             return false
@@ -1169,21 +1175,11 @@ Item {
         var id = ic.moveId
         var nx = ic.moveX
         var ny = ic.moveY
-        var committed = false
-        if (kind === "node" && id !== "") {
-            committed = graphController.commitNodeMove(id, nx, ny, ic.moveTrajectory)
-            logInteraction("move_end", "node", id, {
-                "toX": nx, "toY": ny, "commitSuccess": committed
-            })
-        } else if (kind === "embed" && id !== "") {
-            committed = graphController.commitEmbedMove(id, nx, ny, ic.moveTrajectory)
-            logInteraction("move_end", "embed", id, {
-                "toX": nx, "toY": ny, "commitSuccess": committed
-            })
+        if ((kind === "node" || kind === "embed") && id !== "") {
+            var queued = graphController.queueSceneMove(kind, id, nx, ny, ic.moveTrajectory)
+            logInteraction("move_end", kind, id, { "toX": nx, "toY": ny, "queued": queued })
         }
         ic.endMove()
-        // commitNodeMove / commitEmbedMove 已按落盘结果重算一次边几何；
-        // 这里不再触发第二次全量刷新。
     }
 
     function finishConnect() {
@@ -1354,6 +1350,8 @@ Item {
 
     // ── 边重绘：本画布 edgeRenders 只画本画布连线；瞬时 move 用共享状态机 override ──
     function currentMoveOverride() {
+        if (graphController.pendingSceneMove)
+            return graphController.pendingSceneMove
         if (!interactionController)
             return null
         var ic = interactionController
@@ -1369,7 +1367,8 @@ Item {
     }
 
     function refreshAllEdges() {
-        graphController.computeEdgeRenders(null)
+        if (!graphController.pendingSceneMove)
+            graphController.computeEdgeRenders(null)
     }
 
     Connections {
@@ -1378,8 +1377,8 @@ Item {
             if (scene.interactionController.pointerMode !== "connect")
                 scene._previewEdgeBatch = null
             if (scene.interactionController.pointerMode !== "move"
-                    && graphController.edgeRendersFromDrag)
-                scene.refreshAllEdges()
+                    && !graphController.pendingSceneMove)
+                graphController.clearDragEdgePreview()
         }
     }
 
@@ -1402,13 +1401,12 @@ Item {
         }
     }
 
+    readonly property var renderedMove: currentMoveOverride()
     function isMovingNode(id) {
-        return interactionController
-                ? interactionController.isMovingTarget(scenePathKey, "node", id) : false
+        return !!renderedMove && renderedMove.kind === "node" && renderedMove.id === id
     }
-    function isMovingEmbed(instanceId) {
-        return interactionController
-                ? interactionController.isMovingTarget(scenePathKey, "embed", instanceId) : false
+    function isMovingEmbed(id) {
+        return !!renderedMove && renderedMove.kind === "embed" && renderedMove.id === id
     }
 
     // =========================================================================
@@ -1418,12 +1416,73 @@ Item {
     // 对象快照只随布局或图内容更新。相机帧读取数组，不重新解析或触碰 ListModel。
     readonly property var _paintNodeRects: JSON.parse(graphController.objectNodesJson)
     readonly property var _paintEmbedRects: JSON.parse(graphController.objectEmbedsJson)
+    readonly property var _referenceHighlightRects: {
+        var refs = referenceNeighbors || []
+        var assetIds = ({})
+        var nodeInstanceIds = ({})
+        var embedInstanceIds = ({})
+        for (var i = 0; i < refs.length; ++i) {
+            var row = refs[i]
+            var ref = row && row.reference ? row.reference : row
+            if (!ref || !ref.objectId) continue
+            if (ref.kind === "nodeAsset") {
+                assetIds[String(ref.objectId)] = true
+            } else if (ref.kind === "nodeInstance"
+                    && String(ref.starmapId || "") === String(starmapId)) {
+                nodeInstanceIds[String(ref.objectId)] = true
+            } else if (ref.kind === "embedInstance"
+                    && String(ref.starmapId || "") === String(starmapId)) {
+                embedInstanceIds[String(ref.objectId)] = true
+            }
+        }
+        var nodeRects = {}
+        var paintedNodes = _paintNodeRects || []
+        for (var n = 0; n < paintedNodes.length; ++n) {
+            var paintedNode = paintedNodes[n]
+            if (paintedNode && paintedNode.id)
+                nodeRects[String(paintedNode.id)] = paintedNode
+        }
+        var embedRects = {}
+        var paintedEmbeds = _paintEmbedRects || []
+        for (var e = 0; e < paintedEmbeds.length; ++e) {
+            var paintedEmbed = paintedEmbeds[e]
+            if (paintedEmbed && paintedEmbed.instanceId)
+                embedRects[String(paintedEmbed.instanceId)] = paintedEmbed
+        }
+        var result = []
+        var graph = graphController && graphController.graphData
+                ? graphController.graphData : null
+        var nodes = graph ? (graph.nodes || []) : []
+        for (var a = 0; a < nodes.length; ++a) {
+            var node = nodes[a]
+            if (!node) continue
+            var nodeId = String(node.id || "")
+            var assetId = String(node.assetId || "")
+            var matched = (assetId !== "" && assetIds[assetId])
+                    || nodeInstanceIds[nodeId]
+            var nodeRect = nodeRects[nodeId]
+            if (!matched || !nodeRect) continue
+            result.push({ kind: "node", id: nodeId, x: nodeRect.x, y: nodeRect.y,
+                width: nodeRect.width, height: nodeRect.height })
+        }
+        var embeds = graphController ? (graphController.embedsModel || []) : []
+        for (var b = 0; b < embeds.length; ++b) {
+            var embed = embeds[b]
+            if (!embed) continue
+            var embedId = String(embed.instanceId || "")
+            var embedRect = embedRects[embedId]
+            if (!embedInstanceIds[embedId] || !embedRect) continue
+            result.push({ kind: "embed", id: embedId, x: embedRect.x, y: embedRect.y,
+                width: embedRect.width, height: embedRect.height })
+        }
+        return result
+    }
 
     function cardInteriorFillsViewport() {
         if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
                 || scene.overviewDotsOnly || scene.ringVisible
                 || scene.editingNodeId !== "" || editOverlay._closingSnapshot
-                || (scene.interactionController && scene.interactionController.pointerMode === "move")
+                || scene.renderedMove
                 || !(scene.width > 0 && scene.height > 0)
                 || StarMapNodeMetrics.CARD_WIDTH * scene._safeZoom <= scene.width)
             return false
@@ -1473,6 +1532,30 @@ Item {
         z: 0
         edgesJson: scene._livePreviewEdges
                 ? JSON.stringify(scene._livePreviewEdges.existing) : graphController.edgeRendersJson
+        // 原生图层已经按可见端点分批。拖动中把旧关联边放到透明批次，
+        // 不重传整张边表；下方临时层只绘制随被拖端点移动的那部分。
+        selectedEdgeId: graphController.dragAnchorId !== "" ? "" : scene._selectedEdgeId
+        highlightedAnchorId: graphController.dragAnchorId || scene._highlightedAnchorId
+        zoomLevel: scene.zoomLevel
+        panX: scene.panX
+        panY: scene.panY
+        anchorX: scene._worldAnchorX
+        anchorY: scene._worldAnchorY
+        reveal: scene._reveal
+        normalWidthPx: scene._edgeNormalScreenWidth
+        selectedWidthPx: scene._edgeSelectedScreenWidth
+        normalAlpha: scene._edgeNormalAlpha
+        selectedAlpha: graphController.dragAnchorId !== "" ? 0 : scene._edgeSelectedAlpha
+        normalColorHex: String(scene._border)
+        selectedColorHex: String(scene._accent)
+    }
+
+    // 拖动预览只替换关联边；静态边和静态标签不随每个指针事件重建。
+    StarMapEdgeLayer {
+        anchors.fill: parent
+        visible: graphController.dragAnchorId !== "" && !scene.viewportCoveredByCard
+        z: 0
+        edgesJson: graphController.dragEdgesJson
         selectedEdgeId: scene._selectedEdgeId
         highlightedAnchorId: scene._highlightedAnchorId
         zoomLevel: scene.zoomLevel
@@ -1489,56 +1572,65 @@ Item {
         selectedColorHex: String(scene._accent)
     }
 
-    // 连线标签：只保留真正有文字的标签，仍是实时 Text；几何由原生边层绘制。
+    component EdgeLabelVisual: Item {
+        id: edgeLabelItem
+        required property var modelData
+        property bool dragPreview: false
+        readonly property bool replacedByDrag: !dragPreview && graphController.dragAnchorId !== ""
+            && (render.fromAnchorId === graphController.dragAnchorId
+                || render.toAnchorId === graphController.dragAnchorId)
+
+        readonly property var render: modelData
+        readonly property real screenX: scene.worldToScreenX(render.labelX)
+        readonly property real screenY: scene.worldToScreenY(render.labelY)
+        readonly property bool directlySelected: render.edgeId === scene._selectedEdgeId
+        readonly property bool incident: scene._highlightedAnchorId !== ""
+                && (render.fromAnchorId === scene._highlightedAnchorId
+                    || render.toAnchorId === scene._highlightedAnchorId)
+        readonly property bool highlighted: directlySelected || incident
+        readonly property bool labelVisible: (directlySelected
+                || (render.labelFits && scene._safeZoom >= 0.4))
+                && scene.screenRectVisible(x, y, width, height, 64)
+
+        x: screenX - width / 2
+        y: screenY - height / 2
+        width: edgeLabelText.implicitWidth + 10
+        height: edgeLabelText.implicitHeight + 4
+        visible: !replacedByDrag && labelVisible && !scene.viewportCoveredByCard && !scene.overviewDotsOnly
+        opacity: scene._reveal
+        z: directlySelected ? 0.8 : highlighted ? 0.6 : 0.5
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 3
+            border.width: edgeLabelItem.highlighted ? 1 : 0
+            border.color: scene._accent
+            // 实底遮住穿过文字的线段；线、箭头和标签描边共用强调色。
+            color: scene._surfaceContainer
+        }
+
+        // Native graph text: preserve the metrics and rendering of the canvas typography.
+        Text {
+            id: edgeLabelText
+            anchors.centerIn: parent
+            text: edgeLabelItem.render.label || ""
+            color: scene._textPrimary
+            font.pointSize: scene.dt.fontSmPt * scene._textScale
+            renderType: Text.CurveRendering
+        }
+    }
+
     Repeater {
         id: edgeLabelRepeater
         model: scene._livePreviewEdges
                 ? scene._livePreviewEdges.existing.filter(function(edge) { return !!edge.label })
                 : graphController.edgeLabels
+        delegate: EdgeLabelVisual {}
+    }
 
-        delegate: Item {
-            id: edgeLabelItem
-            required property var modelData
-
-            readonly property var render: modelData
-            readonly property real screenX: scene.worldToScreenX(render.labelX)
-            readonly property real screenY: scene.worldToScreenY(render.labelY)
-            readonly property bool directlySelected: render.edgeId === scene._selectedEdgeId
-            readonly property bool incident: scene._highlightedAnchorId !== ""
-                    && (render.fromAnchorId === scene._highlightedAnchorId
-                        || render.toAnchorId === scene._highlightedAnchorId)
-            readonly property bool highlighted: directlySelected || incident
-            readonly property bool labelVisible: (directlySelected
-                    || (render.labelFits && scene._safeZoom >= 0.4))
-                    && scene.screenRectVisible(x, y, width, height, 64)
-
-            x: screenX - width / 2
-            y: screenY - height / 2
-            width: edgeLabelText.implicitWidth + 10
-            height: edgeLabelText.implicitHeight + 4
-            visible: labelVisible && !scene.viewportCoveredByCard && !scene.overviewDotsOnly
-            opacity: scene._reveal
-            z: directlySelected ? 0.8 : highlighted ? 0.6 : 0.5
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 3
-                border.width: edgeLabelItem.highlighted ? 1 : 0
-                border.color: scene._accent
-                // 实底遮住穿过文字的线段；线、箭头和标签描边共用强调色。
-                color: scene._surfaceContainer
-            }
-
-            // Native graph text: preserve the metrics and rendering of the canvas typography.
-            Text {
-                id: edgeLabelText
-                anchors.centerIn: parent
-                text: edgeLabelItem.render.label || ""
-                color: scene._textPrimary
-                font.pointSize: scene.dt.fontSmPt * scene._textScale
-                renderType: Text.CurveRendering
-            }
-        }
+    Repeater {
+        model: graphController.dragEdgeLabels
+        delegate: EdgeLabelVisual { dragPreview: true }
     }
 
     // ── 节点：原生批量卡片 + 稳定世界坐标文字层（Issue #1035）──
@@ -1647,12 +1739,12 @@ Item {
                     scene.editingNodeId === nodeId || closingSnapshot !== null
                 readonly property real worldX: closingSnapshot
                         ? closingSnapshot.worldX
-                        : isMoving && scene.interactionController
-                            ? scene.interactionController.moveX : nodeData.x
+                        : isMoving
+                            ? scene.renderedMove.x : nodeData.x
                 readonly property real worldY: closingSnapshot
                         ? closingSnapshot.worldY
-                        : isMoving && scene.interactionController
-                            ? scene.interactionController.moveY : nodeData.y
+                        : isMoving
+                            ? scene.renderedMove.y : nodeData.y
                 readonly property real cardWidth: closingSnapshot
                         ? closingSnapshot.worldWidth
                         : nodeData.width !== undefined && nodeData.width > 0
@@ -1810,10 +1902,10 @@ Item {
 
             readonly property var embedData: modelData
             readonly property bool isMoving: scene.isMovingEmbed(embedData.instanceId)
-            readonly property real worldX: isMoving && scene.interactionController
-                    ? scene.interactionController.moveX : embedData.x
-            readonly property real worldY: isMoving && scene.interactionController
-                    ? scene.interactionController.moveY : embedData.y
+            readonly property real worldX: isMoving
+                    ? scene.renderedMove.x : embedData.x
+            readonly property real worldY: isMoving
+                    ? scene.renderedMove.y : embedData.y
 
             dt: scene.dt
             parentScene: scene
@@ -1857,6 +1949,33 @@ Item {
             // Issue #949：只有走过渡的那个入口按同一个展开进度继续画圆壳。
             revealProgress: embedData.instanceId === scene.transitionEmbedId
                     ? scene.detailReveal : -1
+        }
+    }
+
+    // ── 双向引用对端：仅屏幕描边，不写回图数据 ──
+    Repeater {
+        id: referenceHighlightRepeater
+        model: scene._referenceHighlightRects
+        delegate: Rectangle {
+            required property var modelData
+            readonly property var projected: {
+                if (!(scene.zoomLevel > 0) || !isFinite(scene.panX)
+                        || !isFinite(scene.panY))
+                    return null
+                return scene.projectWorldRect(modelData.x, modelData.y,
+                    modelData.width, modelData.height)
+            }
+            visible: !!projected && !scene.overviewDotsOnly
+            x: projected ? projected.x : 0
+            y: projected ? projected.y : 0
+            width: projected ? projected.width : 0
+            height: projected ? projected.height : 0
+            z: 3
+            radius: Kirigami.Units.cornerRadius
+            color: "transparent"
+            border.color: scene._accent
+            border.width: 2
+            antialiasing: true
         }
     }
 

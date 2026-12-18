@@ -414,6 +414,23 @@ pub struct AnnotationObjectLinkDto {
     pub deleted_at_ms: Option<i64>,
 }
 
+/// A direct reference neighbour of one or more selected objects.
+///
+/// Outgoing links and incoming backlinks are merged per counterpart object;
+/// `title` is display-only and can be missing for a stale link.
+#[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotationReferenceNeighborDto {
+    pub reference: AnnotationObjectRefDto,
+    #[serde(default)]
+    pub title: Option<String>,
+    pub outgoing: bool,
+    pub incoming: bool,
+    #[serde(default)]
+    pub link_ids: Vec<String>,
+}
+
 #[cfg_attr(feature = "wire-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]

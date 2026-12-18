@@ -15,6 +15,8 @@ Rectangle {
     property string secondaryAction
     property bool dropActive: false
     property bool selected: false
+    // 引用关系对端描边；与选中态不同，不改变打开语义。
+    property bool referenceHighlighted: false
 
     signal selectionRequested(int modifiers)
     signal deleteSelectionRequested()
@@ -35,8 +37,8 @@ Rectangle {
     color: root.selected ? Kirigami.Theme.highlightColor
           : pointer.containsMouse ? Kirigami.Theme.activeBackgroundColor : Kirigami.Theme.alternateBackgroundColor
     readonly property color foreground: root.selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-    border.color: accent
-    border.width: dropActive ? 2 : 1
+    border.color: referenceHighlighted ? Kirigami.Theme.highlightColor : accent
+    border.width: dropActive || referenceHighlighted ? 2 : 1
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: title

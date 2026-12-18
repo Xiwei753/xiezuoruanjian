@@ -203,12 +203,16 @@ Rectangle {
                     anchors.fill: parent
                     dt: root.dt
                     starmapBackendRef: root.starmapBackendRef
+                    annotationBackendRef: root.annotationBackendRef
                     starMapController: root.starMapControllerRef
                     appState: root.appState
 
                     onOpenStarmap: function(starmapId, title) {
                         root.embeddedStarmapId = starmapId
                         root.embeddedStarmapTitle = title
+                    }
+                    onReferenceTargetRequested: function(target) {
+                        root.annotationTargetActivated(target)
                     }
                 }
 

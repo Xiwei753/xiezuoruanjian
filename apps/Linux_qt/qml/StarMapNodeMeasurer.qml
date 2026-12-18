@@ -21,22 +21,14 @@ Item {
         StarMapNodeMetrics.CARD_WIDTH - StarMapNodeMetrics.PADDING * 2
 
     // 返回 { width, height }（world px）。空正文只量标题；引用类型不显示正文。
-    function measureNode(node) {
+    function measureNode(node, pass) {
         var title = node && node.title !== undefined && node.title !== null
                 && String(node.title).length > 0
                 ? String(node.title) : qsTr("未命名")
-        var titleHeight = measureText(title,
-                                      StarMapNodeMetrics.TITLE_FONT_SIZE,
-                                      StarMapNodeMetrics.TITLE_LINE_HEIGHT,
-                                      StarMapNodeMetrics.TITLE_MAX_LINES,
-                                      true)
+        var titleHeight = measureText(titleProbe, title, pass ? pass.titles : null)
         var body = StarMapNodeMetrics.bodyOf(node)
         var bodyHeight = body.length > 0
-                ? measureText(body,
-                              StarMapNodeMetrics.BODY_FONT_SIZE,
-                              StarMapNodeMetrics.BODY_LINE_HEIGHT,
-                              StarMapNodeMetrics.PREVIEW_MAX_LINES,
-                              false)
+                ? measureText(bodyProbe, body, pass ? pass.bodies : null)
                 : 0
         var height = StarMapNodeMetrics.PADDING * 2 + titleHeight
                 + (bodyHeight > 0
@@ -47,28 +39,43 @@ Item {
         }
     }
 
-    function measureText(value, fontSize, lineHeight, maxLines, bold) {
+    function measureText(probe, value, cache) {
+        if (cache && cache.has(value))
+            return cache.get(value)
         probe.text = value
-        probe.width = root.textWidth
-        probe.font.pixelSize = fontSize
-        probe.font.weight = bold ? Font.DemiBold : Font.Normal
-        probe.lineHeight = lineHeight
-        probe.maximumLineCount = maxLines
         probe.forceLayout()
-        // maximumLineCount 之外的内容不参与卡片高度；行高是固定值，
-        // 因而 contentHeight 与实际显示行数的边界一致。
         var measured = isFinite(probe.contentHeight) ? probe.contentHeight : 0
-        return Math.max(lineHeight, Math.min(measured, lineHeight * maxLines))
+        var height = Math.max(probe.lineHeight,
+                              Math.min(measured, probe.lineHeight * probe.maximumLineCount))
+        if (cache)
+            cache.set(value, height)
+        return height
     }
 
-    // Native graph text: layout probe must use the same Text metrics as node rendering.
-    Text {
-        id: probe
+    // 两个探针固定字体、行高与行数。逐个节点只改字符串，不再在
+    // 标题与正文之间来回设置 Qt 字体和换行参数。
+    component LayoutProbe: Text {
+        width: root.textWidth
         visible: false
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         lineHeightMode: Text.FixedHeight
         elide: Text.ElideRight
+    }
+
+    LayoutProbe {
+        id: titleProbe
+        font.pixelSize: StarMapNodeMetrics.TITLE_FONT_SIZE
+        font.weight: Font.DemiBold
+        lineHeight: StarMapNodeMetrics.TITLE_LINE_HEIGHT
         maximumLineCount: StarMapNodeMetrics.TITLE_MAX_LINES
+    }
+
+    LayoutProbe {
+        id: bodyProbe
+        font.pixelSize: StarMapNodeMetrics.BODY_FONT_SIZE
+        font.weight: Font.Normal
+        lineHeight: StarMapNodeMetrics.BODY_LINE_HEIGHT
+        maximumLineCount: StarMapNodeMetrics.PREVIEW_MAX_LINES
     }
 }

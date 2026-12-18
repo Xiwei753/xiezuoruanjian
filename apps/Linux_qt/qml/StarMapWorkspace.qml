@@ -53,6 +53,10 @@ Item {
     MotionTokens { id: motion }
     property var starmapBackendRef: null
     property var workspaceGeneration: 0
+    QtObject {
+        id: eventCursor
+        property double offset: -1
+    }
     // Issue #1072：全局库 / 作品库各一个模型实例，状态互不覆盖。
     required property var globalLibraryModelRef
     required property var projectLibraryModelRef
@@ -75,7 +79,6 @@ Item {
     property var pendingLinkSource: null
     property string pendingLinkId: ""
     property var pendingLinkTarget: null
-    property string pendingName: ""
 
     // Issue #1014：由 main.qml 注入的统一页面骨架状态。
     property var layoutState: null
@@ -440,6 +443,18 @@ Item {
         }
     }
 
+    function primeWorkspaceEvents() {
+        if (eventCursor.offset >= 0 || !starmapBackendRef
+                || !starmapBackendRef.workspace_changes_since_json)
+            return
+        // 目录也可能早于画布读取快照。两个入口共用边界，以免漏掉
+        // 正好在目录加载与画布加载之间到达的结构事件。
+        var raw = starmapBackendRef.workspace_changes_since_json(0)
+        var result = raw && raw.success !== undefined ? raw : backendEnvelope(raw)
+        if (result && result.success)
+            eventCursor.offset = (result.data || {}).nextOffset || 0
+    }
+
     function projectIdForStarmap(id) {
         if (starmapBackendRef && id && starmapBackendRef.get_starmap_json) {
             try {
@@ -524,6 +539,36 @@ Item {
         }
         return null
     }
+
+    // 当前选中对象及其共享素材身份一起查询，避免只显示实例入向链接而漏掉
+    // 指向 nodeAsset 共享素材的出向/入向关系。
+    readonly property var referenceSelection: {
+        var selected = root.backlinkSelection
+        if (!selected) return null
+        var refs = (selected.refs || []).slice(0)
+        var seen = ({})
+        for (var i = 0; i < refs.length; ++i)
+            seen[JSON.stringify(refs[i])] = true
+        var addRef = function(ref) {
+            if (!ref || !ref.kind || !ref.objectId) return
+            var key = JSON.stringify(ref)
+            if (seen[key]) return
+            seen[key] = true
+            refs.push(ref)
+        }
+        if (selected.kind === "node")
+            addRef(canvas.annotationRef("starMapNode", selected.id))
+        else if (selected.kind === "embed")
+            addRef(canvas.annotationRef("starMapEmbed", selected.id))
+        return { kind: selected.kind, id: selected.id, refs: refs }
+    }
+    readonly property string referenceQuery: {
+        var selected = root.referenceSelection
+        return selected ? JSON.stringify(selected.refs) : ""
+    }
+    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
+        return row.reference
+    })
 
     // Issue #984：对壳层暴露星图节点编辑的离开前保存入口。
     // 搜索跳章节/根图等会让 Loader 失活的导航必须先确认这里返回 true。
@@ -771,6 +816,7 @@ Item {
                     libraryProjectScopeJson: root.libraryProjectId !== ""
                         ? root.projectLibraryScopeJson : ""
                     selectedObjectKey: canvas.treeSelectionObjectKey
+                    onBeforeTreeSnapshot: root.primeWorkspaceEvents()
                     onRowsChanged: {
                         // 目录的根行已包含 Core 最新标题；只更新壳层显示，不重新打开画布。
                         var entry = navigationTree.rows[0]
@@ -897,7 +943,9 @@ Item {
                     }
                     starmapId: root.starmapId
                     starmapBackendRef: root.starmapBackendRef
+                    workspaceEventCursor: eventCursor
                     annotationProjectId: root.annotationProjectId
+                    referenceNeighbors: root.referenceNeighborRefs
                     libraryProjectScopeJson: root.libraryProjectId !== ""
                         ? root.projectLibraryScopeJson : ""
                     registeredNodeAssetIds: root.registeredNodeAssetIds
@@ -915,10 +963,6 @@ Item {
                             root.pendingLinkId = ""
                             root.pendingLinkTarget = null
                             annotationLinkPicker.open()
-                        } else if (action === "registerName") {
-                            var itemName = String(title || targetRef.objectId)
-                            root.pendingName = itemName
-                            registerNameDialog.open()
                         } else if (root.embedded) {
                             root.annotationToolRequested("tags")
                         } else {
@@ -932,19 +976,16 @@ Item {
                     }
                 }
 
-                StarMapBacklinkOverlay {
-                    id: backlinkOverlay
+                ReferenceOverlay {
+                    id: referenceOverlay
                     width: canvas.interactiveWidth
                     height: canvas.height
                     z: 5
                     annotationBackendRef: root.annotationBackendRef
-                    query: {
-                        var selected = root.backlinkSelection
-                        return selected ? JSON.stringify(selected.refs) : ""
-                    }
-                    mapOverview: !!root.backlinkSelection && !root.backlinkSelection.kind
+                    query: root.referenceQuery
+                    overviewMode: !!root.referenceSelection && !root.referenceSelection.kind
                     anchorRect: {
-                        var selected = root.backlinkSelection
+                        var selected = root.referenceSelection
                         var scene = canvas.activeScene()
                         return selected && selected.kind && scene
                             ? scene.backlinkAnchorRect(selected.kind, selected.id) : null
@@ -1069,6 +1110,10 @@ Item {
                                 onReferenceJumpRequested: function(reference) {
                                     if (root.jumpLibraryReference(reference)) globalLibraryPanel.closeReferences()
                                 }
+                                onReferenceTargetActivated: function(target) {
+                                    if (canvas.flushPendingNodeEdit())
+                                        root.annotationTargetRequested(target)
+                                }
                                 onCopyRequested: function(targetJson, scopeJson, title) {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
@@ -1104,6 +1149,10 @@ Item {
                                 }
                                 onReferenceJumpRequested: function(reference) {
                                     if (root.jumpLibraryReference(reference)) projectLibraryPanel.closeReferences()
+                                }
+                                onReferenceTargetActivated: function(target) {
+                                    if (canvas.flushPendingNodeEdit())
+                                        root.annotationTargetRequested(target)
                                 }
                                 onCopyRequested: function(targetJson, scopeJson, title) {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
@@ -1312,32 +1361,6 @@ Item {
         contentItem: Label {
             text: libraryError.text
             wrapMode: Text.Wrap
-        }
-    }
-
-    Dialog {
-        id: registerNameDialog
-        title: qsTr("登记名称")
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        contentItem: TextField { id: nameField; text: root.pendingName }
-        onAccepted: {
-            if (!root.annotationBackendRef || !root.annotationProjectId || !nameField.text.trim()) return
-            var raw = root.annotationBackendRef.create_named_entry_json(
-                root.annotationProjectId, nameField.text.trim(), "[]", "[]", true)
-            var envelope = null
-            try { envelope = JSON.parse(String(raw || "{}")) } catch (e) {}
-            var entry = envelope && envelope.success === true ? envelope.data : null
-            if (entry && entry.entryId && root.pendingLinkSource) {
-                var namedTarget = { objectRef: {
-                    kind: "namedEntry", projectId: root.annotationProjectId,
-                    objectId: String(entry.entryId)
-                } }
-                root.annotationBackendRef.create_link_json(
-                    JSON.stringify(root.pendingLinkSource), JSON.stringify(namedTarget))
-                Qt.callLater(starMapTools.refresh)
-            }
         }
     }
 

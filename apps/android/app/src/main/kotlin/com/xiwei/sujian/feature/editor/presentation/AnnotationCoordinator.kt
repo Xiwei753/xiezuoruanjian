@@ -133,7 +133,6 @@ data class AnnotationCoordinatorState(
     val projectId: String? = null,
     val targetLabel: String = "",
     val selectedText: String = "",
-    val nameDraft: String = "",
     val tags: List<AnnotationUiTag> = emptyList(),
     val selectedTagIds: Set<String> = emptySet(),
     val outgoingLinks: List<AnnotationUiLink> = emptyList(),
@@ -231,7 +230,6 @@ class AnnotationCoordinator(
                 projectId = request.projectId,
                 targetLabel = request.chapterTitle,
                 selectedText = request.text.substring(selection.start, selection.end),
-                nameDraft = request.text.substring(selection.start, selection.end),
                 error = null,
             )
         }
@@ -254,7 +252,6 @@ class AnnotationCoordinator(
                 projectId = ref.projectId,
                 targetLabel = label,
                 selectedText = "",
-                nameDraft = "",
                 linkSearchQuery = "",
                 linkSearchResults = emptyList(),
                 error = null,
@@ -307,10 +304,6 @@ class AnnotationCoordinator(
                 onResolved(AnnotationLinkOpenResult(origin, resolved))
             }
         }
-    }
-
-    fun onNameDraftChanged(value: String) {
-        _state.update { it.copy(nameDraft = value) }
     }
 
     fun onLinkSearchChanged(value: String) {
@@ -404,20 +397,6 @@ class AnnotationCoordinator(
                 mutate {
                     val context = targetContext ?: error(NO_ANNOTATION_TARGET_ERROR)
                     requireData(bridge.deleteLink(context.projectId, linkId))
-                    Unit
-                }
-            }
-        }
-    }
-
-    fun registerName() {
-        val canonicalName = _state.value.nameDraft.trim()
-        if (canonicalName.isEmpty()) return
-        scope.launch {
-            mutationMutex.withLock {
-                mutate {
-                    val context = targetContext ?: error(NO_ANNOTATION_TARGET_ERROR)
-                    requireData(bridge.createNamedEntry(context.projectId, canonicalName))
                     Unit
                 }
             }

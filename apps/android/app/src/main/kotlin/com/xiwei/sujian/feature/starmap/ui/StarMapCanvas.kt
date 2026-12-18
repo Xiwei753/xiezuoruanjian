@@ -501,8 +501,6 @@ internal fun StarMapCanvas(
                         },
                         onTagToggled = annotationCoordinator::toggleTag,
                         onCreateTag = annotationCoordinator::createTag,
-                        onRegisterName = annotationCoordinator::registerName,
-                        onNameChanged = annotationCoordinator::onNameDraftChanged,
                         onSearchChanged = annotationCoordinator::onLinkSearchChanged,
                         onObjectLink = annotationCoordinator::addObjectLink,
                         onDeleteLink = annotationCoordinator::deleteLink,

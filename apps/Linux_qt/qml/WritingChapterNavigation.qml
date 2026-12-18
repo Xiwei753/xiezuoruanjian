@@ -38,6 +38,10 @@ Rectangle {
     property string workspaceProjectTitle: ""
     // 当前选中章节 id（用于列表项高亮）。
     property string currentChapterId: ""
+    // 卷头点击同时选中该卷；章节打开后清除，避免旧卷选区继续挂起引用查询。
+    property string selectedVolumeId: ""
+    // 当前引用关系的对端对象引用；行只高亮，不把它们当成当前编辑对象。
+    property var referenceNeighbors: []
     property string pendingRevealChapterId: ""
 
     // Issue #1051：拖动排序需要调用 ProjectBackend 的 reorder/move 接口，
@@ -87,6 +91,51 @@ Rectangle {
     signal deleteItemRequested(var itemData)
 
     color: Kirigami.Theme.alternateBackgroundColor
+
+    onCurrentChapterIdChanged: root.selectedVolumeId = ""
+
+    function referenceNeighborKind(ref) {
+        if (!ref || !ref.kind || !ref.objectId) return ""
+        if (String(ref.projectId || root.workspaceProjectId) !== String(root.workspaceProjectId))
+            return ""
+        return String(ref.kind)
+    }
+
+    function isReferenceNeighbor(kind, objectId) {
+        var neighbors = root.referenceNeighbors || []
+        for (var i = 0; i < neighbors.length; ++i) {
+            var row = neighbors[i]
+            var ref = row && row.reference ? row.reference : row
+            if (root.referenceNeighborKind(ref) === kind
+                    && String(ref.objectId) === String(objectId))
+                return true
+        }
+        return false
+    }
+
+    function referenceRowIndex() {
+        var volumeId = String(root.selectedVolumeId || "")
+        var chapterId = String(root.currentChapterId || "")
+        for (var i = 0; i < treeModel.count; ++i) {
+            var row = treeModel.get(i)
+            if (volumeId !== "" && row.rowType === "volume"
+                    && String(row.itemId) === volumeId)
+                return i
+            if (volumeId === "" && chapterId !== "" && row.rowType === "chapter"
+                    && String(row.itemId) === chapterId)
+                return i
+        }
+        return -1
+    }
+
+    function selectedRowRect() {
+        var index = referenceRowIndex()
+        if (index < 0) return null
+        var item = treeListView.itemAtIndex(index)
+        if (!item) return null
+        var point = item.mapToItem(root, 0, 0)
+        return { x: point.x, y: point.y, width: item.width, height: item.height }
+    }
 
     // Issue #912：章/卷行高按桌面默认字体实际高度 + KDE 间距派生，替代
     // gridUnit*1.8 / gridUnit*2 这类在部分 DPI 下偏小的硬值；行内文字、
@@ -615,6 +664,24 @@ Rectangle {
                     height: model.rowType === "volume" ? root.volumeRowHeight
                                                     : root.chapterRowHeight
 
+                    Rectangle {
+                        visible: model.rowType === "volume"
+                                 && String(root.selectedVolumeId) === String(model.itemId)
+                        anchors.fill: parent
+                        color: Kirigami.Theme.activeBackgroundColor
+                    }
+
+                    Rectangle {
+                        visible: model.rowType === "volume"
+                                 && root.isReferenceNeighbor("volume", model.itemId)
+                        anchors.fill: parent
+                        radius: Kirigami.Units.cornerRadius
+                        color: "transparent"
+                        border.color: Kirigami.Theme.highlightColor
+                        border.width: 2
+                        z: 9
+                    }
+
                     // ── 卷分组头 ──
                     WritingTreeGroupHeader {
                         visible: model.rowType === "volume"
@@ -664,6 +731,11 @@ Rectangle {
                         }
 
                         property bool isSelected: model.itemId === root.currentChapterId
+                        property bool isReferenceNeighbor:
+                            root.isReferenceNeighbor("chapter", model.itemId)
+
+                        border.color: Kirigami.Theme.highlightColor
+                        border.width: isReferenceNeighbor ? 2 : 0
 
                         RowLayout {
                             anchors.fill: parent
@@ -788,10 +860,13 @@ Rectangle {
                         var contentPoint = mapToItem(treeListView.contentItem, mouse.x, mouse.y)
                         var index = treeListView.indexAt(contentPoint.x, contentPoint.y)
                         if (index < 0 || treeModel.get(index).itemId !== row.id) return
-                        if (row.kind === "volume")
+                        if (row.kind === "volume") {
+                            root.selectedVolumeId = row.id
                             root.toggleVolumeExpanded(row.id)
-                        else
+                        } else {
+                            root.selectedVolumeId = ""
                             root.openChapter(row.projectId, row.volumeId, row.id, row.title)
+                        }
                     }
                     onCanceled: {
                         pressedRow = null

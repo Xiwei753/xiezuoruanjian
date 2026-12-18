@@ -58,6 +58,8 @@ Item {
     required property color canvasBackgroundColor
     // 浮动工具覆盖的右侧只影响交互边界，不改变画布、镜头或渲染宽度。
     property real interactiveWidth: width
+    // 当前选中对象的引用对端；只用于活动场景中的显示描边。
+    property var referenceNeighbors: []
 
     readonly property color _primary: dt.primary
     readonly property color _onPrimary: dt.onPrimary
@@ -1981,6 +1983,7 @@ Item {
     // 跨 Scene 复用的图 DTO 缓存：key = starmapId，value = { graph, contentKey }。
     // 写入成功 / 工作区事件走 loadGraph(true) 强制刷新。
     property var _graphDataCache: ({})
+    property QtObject workspaceEventCursor: QtObject { property double offset: -1 }
     // 展示缓存按完整入口路径隔离，两次进入同一个图的不同实例不能共享投影。
     property var _ancestorProjectionCache: new Map()
     property var selectedNodeForMenu: null
@@ -2067,6 +2070,7 @@ Item {
             menuHost: canvasArea
             interactive: false
             frozenRenderState: canvasArea.outgoingRenderState
+            referenceNeighbors: canvasArea.referenceNeighbors
             zoomLevel: canvasArea.outgoingZoom
             panX: canvasArea.outgoingPanX
             panY: canvasArea.outgoingPanY
@@ -2149,6 +2153,7 @@ Item {
             scenePathKey: canvasArea.routeKey
             starmapBackendRef: canvasArea.starmapBackendRef
             graphDataCache: canvasArea._graphDataCache
+            workspaceEventCursor: canvasArea.workspaceEventCursor
             ancestorProjectionCache: canvasArea._ancestorProjectionCache
             selectionController: canvasArea.selectionController
             interactionController: canvasArea.sharedInteraction
@@ -2156,6 +2161,7 @@ Item {
             interactiveWidth: canvasArea.interactiveWidth
             // Issue #987：编辑器的视觉父级送到 Router 之上；草稿与编辑会话仍只属于本 Scene。
             editOverlayHost: nodeEditOverlayHost
+            referenceNeighbors: canvasArea.referenceNeighbors
             viewportTransitionActive: viewportMotion.active
             zoomLevel: canvasArea.zoomLevel
             panX: canvasArea.panX
@@ -2663,12 +2669,6 @@ Item {
                                                    selectedNodeForMenu ? selectedNodeForMenu.id : "", "")
         }
         MenuItem {
-            text: qsTr("登记名称")
-            onTriggered: requestAnnotationAction("registerName", "starMapNode",
-                selectedNodeForMenu ? selectedNodeForMenu.id : "",
-                selectedNodeForMenu ? selectedNodeForMenu.title : "")
-        }
-        MenuItem {
             text: qsTr("查看引用")
             onTriggered: requestAnnotationAction("viewReferences", "starMapNode",
                                                    selectedNodeForMenu ? selectedNodeForMenu.id : "", "")
@@ -2868,12 +2868,6 @@ Item {
             text: qsTr("添加超链接")
             onTriggered: requestAnnotationAction("link", "starMapEmbed",
                 selectedEmbedForMenu ? selectedEmbedForMenu.instanceId : "", "")
-        }
-        MenuItem {
-            text: qsTr("登记名称")
-            onTriggered: requestAnnotationAction("registerName", "starMapEmbed",
-                selectedEmbedForMenu ? selectedEmbedForMenu.instanceId : "",
-                selectedEmbedForMenu ? selectedEmbedForMenu.label : "")
         }
         MenuItem {
             text: qsTr("查看引用")

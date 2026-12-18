@@ -31,6 +31,7 @@ QtObject {
     signal annotationTargetActivated(var target)
     signal annotationLinkChoicesRequested(var choices)
     signal annotationLinkActivationFailed(string message)
+    signal referenceSelectionChanged(var references)
 
     // Target UI bindings
     property var targetEditorItem: null
@@ -93,6 +94,9 @@ QtObject {
     property var correctionSuggestions: []
     property var proofreadingDecorations: []
     property var annotationDecorations: []
+    property var referenceNeighbors: []
+    property var referenceDecorations: []
+    property var referenceSelectionRefs: []
     property var annotationNavigationSnapshot: null
     property double annotationBaselineRevision: -1
     property string annotationError: ""
@@ -363,6 +367,9 @@ QtObject {
             controller.handlePlainTextChanged();
             controller.scheduleContentHeightFlush();
         }
+        function onSelection_changed() {
+            controller.updateReferenceSelection();
+        }
         // Issue #843: 编辑事务事实从 Rust EditorEditResult 直接传来，
         // cause + inserted/deleted 不再在 QML 中用文本长度 diff 猜。
         function onEditor_change_applied(cause, insertedChars, deletedChars,
@@ -601,7 +608,8 @@ QtObject {
         if (!targetEditorItem || !targetEditorItem.set_text_decorations_json) return;
         var revision = Number(targetEditorItem.text_revision);
         // Native rejects an entire batch if even one span is from an old revision.
-        var spans = proofreadingDecorations.concat(annotationDecorations).filter(function(span) {
+        var spans = proofreadingDecorations.concat(annotationDecorations)
+                .concat(referenceDecorations).filter(function(span) {
             return Number(span.textRevision) === revision;
         });
         var decorationsJson = JSON.stringify(spans);
@@ -626,12 +634,14 @@ QtObject {
     function refreshChapterAnnotations() {
         if (!annotationBackendRef || !targetEditorItem || !projectId || !chapterId) {
             annotationDecorations = []
+            referenceDecorations = []
             annotationNavigationSnapshot = null
             annotationBaselineRevision = -1
             annotationTrackedProjectId = ""
             annotationTrackedChapterId = ""
             annotationTrackedRevision = -1
             applyTextDecorations()
+            updateReferenceSelection()
             return
         }
         if (annotationDocumentSessionId <= 0)
@@ -720,6 +730,126 @@ QtObject {
         annotationTrackedChapterId = chapterId
         annotationTrackedRevision = revision
         annotationError = ""
+        rebuildReferenceDecorations()
+        applyTextDecorations()
+        updateReferenceSelection()
+    }
+
+    // 选中正文范围时，把该范围覆盖的正文锚点/自动登记名称当作被选对象；
+    // 这对上层只暴露引用列表，不把链接逻辑写进编辑器事务。
+    function updateReferenceSelection() {
+        var refs = []
+        var snapshot = annotationNavigationSnapshot
+        if (snapshot && targetEditorItem && targetEditorItem.has_selection === true
+                && String(snapshot.projectId) === String(projectId)
+                && String(snapshot.chapterId) === String(chapterId)
+                && Number(snapshot.textRevision) === Number(targetEditorItem.text_revision)) {
+            var start = Number(targetEditorItem.selection_start_byte)
+            var end = Number(targetEditorItem.selection_end_byte)
+            if (isFinite(start) && isFinite(end) && end > start) {
+                var seen = ({})
+                var pushRef = function(ref) {
+                    if (!ref || !ref.kind || !ref.objectId) return
+                    var key = JSON.stringify(ref)
+                    if (seen[key]) return
+                    seen[key] = true
+                    refs.push(ref)
+                }
+                var anchors = snapshot.anchors || []
+                for (var a = 0; a < anchors.length; ++a) {
+                    var anchor = anchors[a]
+                    if (!anchor || anchor.deletedAtMs) continue
+                    if (Number(anchor.endByte) <= start || Number(anchor.startByte) >= end) continue
+                    pushRef({ kind: "textAnchor", projectId: projectId,
+                        objectId: String(anchor.anchorId) })
+                }
+                var matches = snapshot.autoMatches || []
+                for (var m = 0; m < matches.length; ++m) {
+                    var match = matches[m]
+                    if (!match || Number(match.endByte) <= start || Number(match.startByte) >= end)
+                        continue
+                    var candidates = match.candidates || []
+                    for (var c = 0; c < candidates.length; ++c) {
+                        var raw = candidates[c]
+                        var target = raw && raw.objectRef !== undefined ? raw.objectRef : raw
+                        if (target && target.kind === "namedEntry")
+                            pushRef({ kind: "namedEntry", projectId: projectId,
+                                objectId: String(target.objectId) })
+                    }
+                }
+            }
+        }
+        var next = JSON.stringify(refs)
+        if (next === JSON.stringify(referenceSelectionRefs)) return
+        referenceSelectionRefs = refs
+        referenceSelectionChanged(refs)
+    }
+
+    // 引用关系查询返回的对象若在当前章节快照里，追加高亮但不改动链接事实。
+    function rebuildReferenceDecorations() {
+        var spans = []
+        var snapshot = annotationNavigationSnapshot
+        var neighbors = referenceNeighbors || []
+        if (snapshot && targetEditorItem
+                && String(snapshot.projectId) === String(projectId)
+                && String(snapshot.chapterId) === String(chapterId)
+                && Number(snapshot.textRevision) === Number(targetEditorItem.text_revision)) {
+            var revision = Number(snapshot.textRevision)
+            var anchorIds = ({})
+            var entryIds = ({})
+            for (var i = 0; i < neighbors.length; ++i) {
+                var row = neighbors[i]
+                var ref = row && row.reference ? row.reference : row
+                if (!ref || !ref.kind) continue
+                if (String(ref.projectId || projectId) !== String(projectId)) continue
+                if (ref.kind === "textAnchor")
+                    anchorIds[String(ref.objectId)] = true
+                else if (ref.kind === "namedEntry")
+                    entryIds[String(ref.objectId)] = true
+            }
+            var anchors = snapshot.anchors || []
+            for (var a = 0; a < anchors.length; ++a) {
+                var anchor = anchors[a]
+                if (!anchor || anchor.deletedAtMs
+                        || !anchorIds[String(anchor.anchorId)]) continue
+                spans.push({ startByte: anchor.startByte, endByte: anchor.endByte,
+                    severity: "highlight", textRevision: revision })
+            }
+            var matches = snapshot.autoMatches || []
+            for (var m = 0; m < matches.length; ++m) {
+                var match = matches[m]
+                var candidates = match ? (match.candidates || []) : []
+                var hit = false
+                for (var c = 0; c < candidates.length; ++c) {
+                    var raw = candidates[c]
+                    var target = raw && raw.objectRef !== undefined ? raw.objectRef : raw
+                    if (target && target.kind === "namedEntry"
+                            && entryIds[String(target.objectId)]) {
+                        hit = true
+                        break
+                    }
+                }
+                if (hit)
+                    spans.push({ startByte: match.startByte, endByte: match.endByte,
+                        severity: "highlight", textRevision: revision })
+            }
+            // 标签/手动链接已经高亮同一段时只保留一份，避免叠加深色。
+            var existing = ({})
+            for (var e = 0; e < annotationDecorations.length; ++e) {
+                var span = annotationDecorations[e]
+                if (span && span.severity === "highlight") {
+                    existing[String(span.startByte) + ":" + String(span.endByte)] = true
+                }
+            }
+            spans = spans.filter(function(span) {
+                return !existing[String(span.startByte) + ":" + String(span.endByte)]
+            })
+        }
+        referenceDecorations = spans
+    }
+
+    onReferenceNeighborsChanged: {
+        rebuildReferenceDecorations()
         applyTextDecorations()
     }
 
@@ -970,12 +1100,14 @@ QtObject {
         updateCorrectionSuggestions([]);
         // 文档 identity / epoch 已变，旧的标注展示快照不能再挂在新正文上。
         annotationDecorations = [];
+        referenceDecorations = [];
         annotationNavigationSnapshot = null;
         annotationBaselineRevision = -1;
         // native 装饰已随新文档清空，同一 JSON/revision 的短路缓存也必须失效。
         lastAppliedDecorationJson = "";
         lastAppliedDecorationRevision = -1;
         applyTextDecorations();
+        updateReferenceSelection();
         // 新 documentEpoch 必须由后台重新建立 baseline；不能让旧周期的
         // revision 或 pending patch 被当成当前文档已应用。
         if (annotationBackendRef && targetEditorItem && projectId && chapterId)

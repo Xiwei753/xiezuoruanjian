@@ -439,8 +439,6 @@
     <string name="annotation_tags">标签</string>
     <string name="annotation_no_tags">当前没有可用标签</string>
     <string name="annotation_new_tag">新建标签</string>
-    <string name="annotation_register_name">登记专有名词</string>
-    <string name="annotation_name_hint">名称</string>
     <string name="annotation_links">添加链接</string>
     <string name="annotation_search_links_hint">搜索作品、章节或星图对象</string>
     <string name="annotation_outgoing">此对象的链接</string>
@@ -449,7 +447,6 @@
     <string name="annotation_no_backlinks">还没有其他对象引用此处</string>
     <string name="annotation_remove_link">解除</string>
     <string name="annotation_context_tags_links">标签与链接</string>
-    <string name="annotation_context_register_name">登记名称</string>
     <string name="annotation_link_choose_target">选择链接目标</string>
     <string name="annotation_link_choose_name_target">选择同名目标</string>
     <string name="annotation_link_unavailable_title">链接不可用</string>

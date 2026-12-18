@@ -602,6 +602,29 @@ pub mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        fn request_scene_move(
+            self: Pin<&mut StarMapBackend>,
+            scene_key: QString,
+            request_id: u32,
+            starmap_id: QString,
+            kind: QString,
+            visual_id: QString,
+            patch_json: QString,
+        ) -> bool;
+
+        #[qinvokable]
+        fn has_pending_scene_moves(&self) -> bool;
+
+        #[qsignal]
+        fn starmap_scene_move_finished(
+            self: Pin<&mut StarMapBackend>,
+            scene_key: QString,
+            request_id: u32,
+            result_json: QString,
+            edges_json: QString,
+        );
+
+        #[qinvokable]
         fn compute_scene_edge_renders(
             &self,
             scene_key: QString,
@@ -731,6 +754,8 @@ pub struct StarMapBackendRust {
         std::collections::HashMap<String, crate::starmap_view::scene_cache::SceneCache>,
     >,
     next_scene_instance_id: std::cell::Cell<u64>,
+    next_scene_generation: std::cell::Cell<u64>,
+    pending_scene_moves: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
 /// 构造 QML 上下文属性用的后端实例，并注入 AppBackend 引用。
@@ -1024,6 +1049,12 @@ impl StarMapBackendRust {
         let nj = nodes_json.to_string();
         crate::starmap_view::bridge::hit_test_nodes_json(&nj, x as f32, y as f32).into()
     }
+    fn bump_scene_generation(&self) -> u64 {
+        let generation = self.next_scene_generation.get().wrapping_add(1);
+        self.next_scene_generation.set(generation);
+        generation
+    }
+
     fn sync_starmap_scene(
         &self,
         scene_key: QString,
@@ -1039,10 +1070,13 @@ impl StarMapBackendRust {
             &embeds_json.to_string(),
         );
         let raw = match result {
-            Ok(()) => writer_core::api::ResultEnvelope::success(serde_json::json!({
-                "ready": true
-            }))
-            .to_json_string(),
+            Ok(()) => {
+                cache.generation = self.bump_scene_generation();
+                writer_core::api::ResultEnvelope::success(serde_json::json!({
+                    "ready": true
+                }))
+                .to_json_string()
+            }
             Err(msg) => crate::backend::json_utils::envelope_error_json(
                 writer_core::api::WriterError::Other(msg),
             ),
@@ -2750,3 +2784,6 @@ mod documents;
 mod graph;
 #[path = "starmap_backend/links.rs"]
 mod links;
+
+#[path = "starmap_backend/move_jobs.rs"]
+mod move_jobs;

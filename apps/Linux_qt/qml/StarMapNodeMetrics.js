@@ -99,7 +99,7 @@ function _nodeId(nodeOrContent) {
             ? String(nodeOrContent.id) : ""
 }
 
-// 取得/构建一张图的节点尺寸快照。measureNode(node) 必须返回
+// 取得/构建一张图的节点尺寸快照。measureNode(node, pass) 必须返回
 // { width, height }（由平台真实文本排版算出，world px）。
 // 标题和可见正文都没变的节点复用尺寸，顺序与位置变化不触发重新排版。
 function snapshotFor(starmapId, nodes, measureNode) {
@@ -111,6 +111,8 @@ function snapshotFor(starmapId, nodes, measureNode) {
         return sizes
 
     var measured = Object.create(null)
+    // 同一次排版中复用完全相同的标题/正文，两个探针的排版参数各自固定。
+    var pass = { titles: new Map(), bodies: new Map() }
     for (var i = 0; i < list.length; i++) {
         var node = list[i]
         var id = _nodeId(node)
@@ -120,7 +122,7 @@ function snapshotFor(starmapId, nodes, measureNode) {
         var body = bodyOf(node)
         var entry = cached ? cached.measured[id] : null
         if (!entry || entry.title !== title || entry.body !== body) {
-            var size = measureNode(node)
+            var size = measureNode(node, pass)
             if (!size || !isFinite(size.width) || !isFinite(size.height))
                 continue
             entry = {
