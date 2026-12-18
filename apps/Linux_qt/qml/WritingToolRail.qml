@@ -31,6 +31,9 @@ Rectangle {
     // Core 给 ToolRail 的宽度（由 WritingWorkspace 从 workbench plan 注入）。
     property real railWidth: 56
     property bool hasConflicts: false
+    // 当前章节存在未处理的校对建议时，校对入口的指示条改用错误色并持续显示，
+    // 不随是否选中该工具而消失。
+    property bool hasCorrections: false
     // 当前选中的工具 key（"" = 工具 pane 收起）。单向输入，由 WritingWorkspace 写。
     property string selectedTool: ""
 
@@ -94,8 +97,11 @@ Rectangle {
                     width: Kirigami.Units.smallSpacing / 2
                     height: Kirigami.Units.gridUnit * 1.5
                     radius: width / 2
-                    color: Kirigami.Theme.highlightColor
-                    opacity: root.selectedTool === modelData.key ? 1.0 : 0.0
+                    readonly property bool correctionAlert:
+                        modelData.key === "correction" && root.hasCorrections
+                    color: correctionAlert ? Kirigami.Theme.negativeTextColor
+                                           : Kirigami.Theme.highlightColor
+                    opacity: root.selectedTool === modelData.key || correctionAlert ? 1.0 : 0.0
                     Behavior on opacity {
                         NumberAnimation {
                             duration: motion.paneMs

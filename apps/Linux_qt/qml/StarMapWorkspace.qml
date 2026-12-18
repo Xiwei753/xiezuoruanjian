@@ -80,6 +80,8 @@ Item {
     property var pendingLinkSource: null
     property string pendingLinkId: ""
     property var pendingLinkTarget: null
+    // 右栏内嵌星图时，写作区当前引用关系作为外部高亮来源传入；只用于静态描边。
+    property var externalReferenceNeighbors: []
 
     // Issue #1014：由 main.qml 注入的统一页面骨架状态。
     property var layoutState: null
@@ -567,9 +569,16 @@ Item {
         var selected = root.referenceSelection
         return selected ? JSON.stringify(selected.refs) : ""
     }
-    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
-        return row.reference
-    })
+    readonly property var referenceNeighborRefs: {
+        var refs = referenceOverlay.rows.map(function(row) { return row.reference })
+        var external = root.externalReferenceNeighbors || []
+        for (var i = 0; i < external.length; ++i) {
+            var row = external[i]
+            var ref = row && row.reference ? row.reference : row
+            if (ref) refs.push(ref)
+        }
+        return refs
+    }
 
     // Issue #984：对壳层暴露星图节点编辑的离开前保存入口。
     // 搜索跳章节/根图等会让 Loader 失活的导航必须先确认这里返回 true。
@@ -604,6 +613,10 @@ Item {
 
     function revealActiveSceneTarget(target) {
         return canvas.revealActiveSceneTarget(target)
+    }
+
+    function revealLibraryReference(ownerStarmapId, target) {
+        return canvas.revealLibraryReference(ownerStarmapId, target)
     }
 
     function syncTreeRoute(rootStarmapId, segmentsJson, routeKey) {

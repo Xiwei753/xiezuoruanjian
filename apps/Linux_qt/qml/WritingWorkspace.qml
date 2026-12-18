@@ -438,25 +438,9 @@ Rectangle {
         return []
     }
     readonly property string referenceQuery: JSON.stringify(root.referenceSelectionRefs)
-    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
+    readonly property var referenceNeighborRefs: referenceNeighborsQuery.rows.map(function(row) {
         return row.reference
     })
-    readonly property var referenceAnchorRect: {
-        if (String(sidebarRect.selectedVolumeId || "") === ""
-                && editorController.referenceSelectionRefs.length > 0) {
-            var item = editorViewport.editorItem
-            if (!item || item.has_selection !== true) return null
-            var point = item.mapToItem(root, Number(item.cursor_rect_x || 0),
-                Number(item.cursor_rect_y || 0))
-            return { x: point.x, y: point.y,
-                width: Math.max(1, Number(item.cursor_rect_width || 1)),
-                height: Math.max(1, Number(item.cursor_rect_height || 1)) }
-        }
-        var rect = sidebarRect.selectedRowRect()
-        if (!rect) return null
-        var mapped = sidebarRect.mapToItem(root, rect.x, rect.y)
-        return { x: mapped.x, y: mapped.y, width: rect.width, height: rect.height }
-    }
 
     signal chapterNavigationReorderFailed(string messageKey)
     signal createVolumeRequested(string projectId)
@@ -1388,6 +1372,7 @@ Rectangle {
                         treeBackendRef: root.treeBackendRef
                         annotationBackendRef: root.annotationBackendRef
                         searchBackendRef: root.searchBackendRef
+                        referenceNeighbors: root.referenceNeighborRefs
                         aiAvailable: root.aiAvailable
                         aiEnabled: root.aiEnabled
                         agentCliBackendRef: root.agentCliBackendRef
@@ -1437,6 +1422,7 @@ Rectangle {
                         Layout.fillHeight: true
                         dt: root.dt
                         hasConflicts: root.hasConflicts
+                        hasCorrections: editorController.correctionSuggestions.length > 0
                         selectedTool: root.drawerOpen ? root.drawerTool : ""
                         railWidth: root.toolRailWidth
                         onToolRequested: function(toolKey) { root.requestToolPaneOpen(toolKey, true); }
@@ -1671,19 +1657,14 @@ Rectangle {
         onClicked: root.toolRailHidden = false
     }
 
+    // 正文页不再在正文上覆盖“引用关系”浮层：这里只保留邻居查询供正文/章节树描边
+    // 与右栏星图卡片、内嵌画布使用；引用目标的展示和打开都走右栏。
     ReferenceOverlay {
-        id: referenceOverlay
-        anchors.fill: parent
-        z: 80
+        id: referenceNeighborsQuery
+        visible: false
+        drawingAllowed: false
         annotationBackendRef: root.annotationBackendRef
         query: root.referenceQuery
-        anchorRect: root.referenceAnchorRect
-        drawingAllowed: root.visible
-                && (editorController.referenceSelectionRefs.length > 0
-                    || root.chapterNavigationShown)
-        onTargetActivated: function(target) {
-            root.annotationTargetRequested(target)
-        }
     }
 
 }

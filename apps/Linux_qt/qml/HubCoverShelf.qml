@@ -40,7 +40,18 @@ Item {
         for (var i = 0; i < neighbors.length; ++i) {
             var row = neighbors[i]
             var ref = row && row.reference ? row.reference : row
-            if (!ref || ref.kind !== kind) continue
+            if (!ref) continue
+            if (kind === "starMap") {
+                if (ref.kind === "starMap" && String(ref.objectId) === String(id))
+                    return true
+                if ((ref.kind === "nodeInstance" || ref.kind === "embedInstance"
+                        || ref.kind === "nodeAsset" || ref.kind === "starMapNode"
+                        || ref.kind === "starMapEmbed")
+                        && String(ref.starmapId || "") === String(id))
+                    return true
+                continue
+            }
+            if (ref.kind !== kind) continue
             if (String(ref.objectId) === String(id))
                 return true
         }

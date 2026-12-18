@@ -78,3 +78,22 @@ fn viewport_reveals_and_workspace_injects_it() {
     let workspace = read_src("qml/WritingWorkspace.qml");
     assert!(workspace.contains("editorViewportRef: editorViewport"));
 }
+
+#[test]
+fn tool_rail_marks_pending_corrections_with_error_indicator() {
+    let rail = read_src("qml/WritingToolRail.qml");
+    assert!(rail.contains("property bool hasCorrections: false"));
+    assert!(rail.contains("modelData.key === \"correction\" && root.hasCorrections"));
+    assert!(rail.contains("Kirigami.Theme.negativeTextColor"));
+    assert!(
+        rail.contains(
+            "opacity: root.selectedTool === modelData.key || correctionAlert ? 1.0 : 0.0"
+        ),
+        "有校对建议时校对入口指示条必须持续显示，不能只依赖选中态"
+    );
+    let workspace = read_src("qml/WritingWorkspace.qml");
+    assert!(
+        workspace.contains("hasCorrections: editorController.correctionSuggestions.length > 0"),
+        "写作区必须把当前章节的校对建议数接到 rail 状态"
+    );
+}

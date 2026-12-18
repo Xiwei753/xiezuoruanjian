@@ -80,6 +80,28 @@ Rectangle {
     // embeddedStarmapId 非空 = 正在看某个根星图的 Canvas；空 = 看根星图列表。
     property string embeddedStarmapId: ""
     property string embeddedStarmapTitle: ""
+    // 写作区当前引用关系的对端对象；只在右栏星图列表做静态高亮，
+    // 不改变星图自身的选择/打开语义。
+    property var referenceNeighbors: []
+    // 从右栏星图列表点开被引用的星图时，等内嵌画布就绪后定位并高亮目标。
+    property var pendingEmbeddedReferenceTarget: null
+
+    function applyPendingEmbeddedReferenceTarget() {
+        var pending = root.pendingEmbeddedReferenceTarget
+        if (!pending || root.embeddedStarmapId === "")
+            return false
+        if (!embeddedStarmapWorkspace || !embeddedStarmapWorkspace.visible
+                || String(embeddedStarmapWorkspace.starmapId || "")
+                    !== String(root.embeddedStarmapId))
+            return false
+        if (!embeddedStarmapWorkspace.revealLibraryReference)
+            return false
+        if (!embeddedStarmapWorkspace.revealLibraryReference(
+                    String(pending.starmapId || ""), pending.target || {}))
+            return false
+        root.pendingEmbeddedReferenceTarget = null
+        return true
+    }
 
     signal closeRequested()
     signal toolRequested(string toolKey)
@@ -199,6 +221,7 @@ Rectangle {
                 // 未选根星图：StarMapPage 列表，通过 StarMapController.listStarmaps()
                 // 读真实根星图。点某个根星图后切到嵌入态。
                 StarMapPage {
+                    id: embeddedStarmapList
                     visible: root.selectedTool === "starmap" && root.embeddedStarmapId === ""
                     anchors.fill: parent
                     dt: root.dt
@@ -206,10 +229,14 @@ Rectangle {
                     annotationBackendRef: root.annotationBackendRef
                     starMapController: root.starMapControllerRef
                     appState: root.appState
+                    referenceNeighbors: root.referenceNeighbors
 
                     onOpenStarmap: function(starmapId, title) {
                         root.embeddedStarmapId = starmapId
                         root.embeddedStarmapTitle = title
+                        root.pendingEmbeddedReferenceTarget =
+                            embeddedStarmapList.referenceTargetForStarmap(starmapId)
+                        Qt.callLater(root.applyPendingEmbeddedReferenceTarget)
                     }
                     onReferenceTargetRequested: function(target) {
                         root.annotationTargetActivated(target)
@@ -237,6 +264,14 @@ Rectangle {
                     aiAvailable: root.aiAvailable
                     aiEnabled: root.aiEnabled
                     embedded: true
+                    externalReferenceNeighbors: root.referenceNeighbors
+                    onSceneGeometryReady: function(starmapId, routeKey) {
+                        root.applyPendingEmbeddedReferenceTarget()
+                    }
+                    onVisibleChanged: {
+                        if (visible)
+                            Qt.callLater(root.applyPendingEmbeddedReferenceTarget)
+                    }
                     onAnnotationToolRequested: function(toolKey) { root.toolRequested(toolKey) }
                     onAnnotationTargetRequested: function(target) {
                         root.annotationTargetActivated(target)
@@ -245,6 +280,7 @@ Rectangle {
                     onBackClicked: {
                         root.embeddedStarmapId = ""
                         root.embeddedStarmapTitle = ""
+                        root.pendingEmbeddedReferenceTarget = null
                     }
                 }
 

@@ -26,9 +26,131 @@ Rectangle {
     property var starmaps: []
     property string filterProjectId: ""
     property var annotationBackendRef: null
+    // 写作区当前引用关系的对端对象；右栏星图列表据此静态高亮命中的星图卡片。
+    property var referenceNeighbors: []
 
     signal openStarmap(string starmapId, string title)
     signal referenceTargetRequested(var target)
+
+    function assetReferences(assetId) {
+        if (!root.starmapBackendRef
+                || !root.starmapBackendRef.list_starmap_asset_references_json)
+            return []
+        try {
+            var value = JSON.parse(String(
+                root.starmapBackendRef.list_starmap_asset_references_json(
+                    JSON.stringify({ kind: "node", assetId: String(assetId) })) || "{}"))
+            if (value && value.success === true && Array.isArray(value.data))
+                return value.data
+        } catch (e) {
+        }
+        return []
+    }
+
+    // 把一个注解引用解析成若干“所属星图 + 画布内定位目标”。共享节点素材
+    // 没有固定实例，从库索引展开到每个实例，避免只命中首个画布。
+    function referenceResolutionsFor(ref) {
+        var results = []
+        if (!ref || !ref.kind)
+            return results
+        var kind = String(ref.kind)
+        if (kind === "starMap") {
+            results.push({ starmapId: String(ref.objectId || ""), target: {} })
+            return results
+        }
+        if (kind === "nodeInstance") {
+            if (ref.starmapId && ref.objectId)
+                results.push({ starmapId: String(ref.starmapId),
+                    target: { nodeId: String(ref.objectId) } })
+            return results
+        }
+        if (kind === "embedInstance") {
+            if (ref.starmapId && ref.objectId)
+                results.push({ starmapId: String(ref.starmapId),
+                    target: { embedId: String(ref.objectId) } })
+            return results
+        }
+        if (kind === "nodeAsset" || kind === "starMapNode") {
+            var instances = root.assetReferences(String(ref.objectId || ""))
+            var seen = ({})
+            for (var i = 0; i < instances.length; ++i) {
+                var instance = instances[i]
+                var type = String(instance && instance.referenceType || "")
+                if (!instance || !instance.starmapId || !instance.instanceId)
+                    continue
+                if (type !== "node" && type !== "portal")
+                    continue
+                var key = String(instance.starmapId) + "/" + String(instance.instanceId)
+                if (seen[key]) continue
+                seen[key] = true
+                results.push({ starmapId: String(instance.starmapId),
+                    target: { nodeId: String(instance.instanceId) } })
+            }
+            if (results.length === 0) {
+                var legacy = root.legacyNodeAssetResolution(String(ref.objectId || ""))
+                if (legacy) results.push(legacy)
+            }
+            return results
+        }
+        if (kind === "starMapEmbed") {
+            if (ref.starmapId && ref.objectId)
+                results.push({ starmapId: String(ref.starmapId),
+                    target: { embedId: String(ref.objectId) } })
+            return results
+        }
+        return results
+    }
+
+    // 兼容旧记录：旧数据里 nodeAsset 的 objectId 可能是节点实例 ID。
+    function legacyNodeAssetResolution(objectId) {
+        var id = String(objectId || "")
+        if (id === "" || !root.starmapBackendRef
+                || !root.starmapBackendRef.get_starmap_graph_json)
+            return null
+        for (var i = 0; i < root.starmaps.length; ++i) {
+            var meta = root.starmaps[i]
+            if (!meta || !meta.starmapId)
+                continue
+            try {
+                var envelope = JSON.parse(String(
+                    root.starmapBackendRef.get_starmap_graph_json(String(meta.starmapId)) || "{}"))
+                var graph = envelope && envelope.success === true && envelope.data
+                    ? envelope.data.graph : null
+                var nodes = graph ? (graph.nodes || []) : []
+                for (var j = 0; j < nodes.length; ++j) {
+                    var node = nodes[j]
+                    if (!node) continue
+                    if (String(node.id || "") === id || String(node.assetId || "") === id) {
+                        return { starmapId: String(meta.starmapId),
+                            target: { nodeId: String(node.id) } }
+                    }
+                }
+            } catch (e) {
+            }
+        }
+        return null
+    }
+
+    function referenceTargetForStarmap(starmapId) {
+        var targetId = String(starmapId || "")
+        if (targetId === "")
+            return null
+        var rows = root.referenceNeighbors || []
+        for (var i = 0; i < rows.length; ++i) {
+            var row = rows[i]
+            var ref = row && row.reference ? row.reference : row
+            var resolutions = root.referenceResolutionsFor(ref)
+            for (var j = 0; j < resolutions.length; ++j) {
+                var resolved = resolutions[j]
+                if (!resolved || String(resolved.starmapId) !== targetId)
+                    continue
+                if (!resolved.target || Object.keys(resolved.target).length === 0)
+                    continue
+                return { starmapId: targetId, target: resolved.target }
+            }
+        }
+        return null
+    }
 
     function referenceRefForStarmap(starmapId) {
         var projectId = String(root.filterProjectId || "")
@@ -51,9 +173,33 @@ Rectangle {
         return refs
     }
     readonly property string referenceQuery: JSON.stringify(root.referenceSelectionRefs)
-    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
-        return row.reference
-    })
+    readonly property var referenceNeighborRefs: {
+        var refs = referenceOverlay.rows.map(function(row) { return row.reference })
+        var external = root.referenceNeighbors || []
+        for (var i = 0; i < external.length; ++i) {
+            var row = external[i]
+            var ref = row && row.reference ? row.reference : row
+            if (ref) refs.push(ref)
+        }
+        // 共享节点素材引用没有具体实例；展开成实例引用后，星图列表卡片
+        // 才能按所属星图做静态描边高亮。
+        for (var j = 0; j < external.length; ++j) {
+            var row2 = external[j]
+            var ref2 = row2 && row2.reference ? row2.reference : row2
+            if (!ref2 || (ref2.kind !== "nodeAsset" && ref2.kind !== "starMapNode"))
+                continue
+            var instances = root.assetReferences(String(ref2.objectId || ""))
+            for (var k = 0; k < instances.length; ++k) {
+                var instance = instances[k]
+                if (!instance || !instance.starmapId || !instance.instanceId)
+                    continue
+                refs.push({ kind: "nodeInstance", projectId: ref2.projectId || null,
+                    starmapId: String(instance.starmapId),
+                    objectId: String(instance.instanceId) })
+            }
+        }
+        return refs
+    }
     readonly property var referenceAnchorRect: {
         var rect = shelf.selectedAnchorRect()
         if (!rect) return null
