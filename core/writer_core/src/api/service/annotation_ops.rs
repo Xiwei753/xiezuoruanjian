@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::annotations::ranges::{
@@ -1771,6 +1771,86 @@ impl WriterCoreApi {
         let mut links = links_by_id.into_values().collect::<Vec<_>>();
         links.sort_by(|left, right| left.link_id.cmp(&right.link_id));
         Ok(links.into_iter().map(link_to_dto).collect())
+    }
+
+    /// Merge outgoing links and incoming backlinks for a set of selected
+    /// objects, returning one row per counterpart reference.
+    ///
+    /// This keeps the bidirectional semantics in Core so desktop, Android and
+    /// HarmonyOS show the same relationships. Links whose target is only a
+    /// canvas navigation route have no stable object reference and are skipped.
+    pub fn list_reference_neighbors(
+        &self,
+        references: Vec<AnnotationObjectRefDto>,
+    ) -> ApiResult<Vec<AnnotationReferenceNeighborDto>> {
+        struct Neighbor {
+            outgoing: bool,
+            incoming: bool,
+            link_ids: BTreeSet<String>,
+        }
+
+        let mut selected = Vec::new();
+        let mut seen_selected = BTreeSet::new();
+        for reference in references {
+            let object_ref = object_ref_from_dto(reference.clone())?;
+            if seen_selected.insert(object_ref) {
+                selected.push(reference);
+            }
+        }
+
+        let mut neighbors = BTreeMap::<AnnotationObjectRefDto, Neighbor>::new();
+        let mut note = |reference: AnnotationObjectRefDto, outgoing: bool, link_id: String| {
+            let entry = neighbors.entry(reference).or_insert_with(|| Neighbor {
+                outgoing: false,
+                incoming: false,
+                link_ids: BTreeSet::new(),
+            });
+            if outgoing {
+                entry.outgoing = true;
+            } else {
+                entry.incoming = true;
+            }
+            entry.link_ids.insert(link_id);
+        };
+
+        for selected_ref in &selected {
+            for link in self.list_links_for_source(selected_ref.clone())? {
+                if link.deleted_at_ms.is_some() {
+                    continue;
+                }
+                if let Some(target) = link.target.object_ref {
+                    note(target, true, link.link_id);
+                }
+            }
+            for link in self.find_backlinks(AnnotationTargetDto {
+                object_ref: Some(selected_ref.clone()),
+                canvas_route: None,
+            })? {
+                if link.deleted_at_ms.is_some() {
+                    continue;
+                }
+                note(link.source, false, link.link_id);
+            }
+        }
+
+        let neighbors: Vec<_> = neighbors.into_iter().collect();
+        let titles = self.annotation_reference_titles(
+            neighbors
+                .iter()
+                .map(|(reference, _)| Some(reference.clone()))
+                .collect(),
+        )?;
+        Ok(neighbors
+            .into_iter()
+            .zip(titles)
+            .map(|((reference, neighbor), title)| AnnotationReferenceNeighborDto {
+                reference,
+                title,
+                outgoing: neighbor.outgoing,
+                incoming: neighbor.incoming,
+                link_ids: neighbor.link_ids.into_iter().collect(),
+            })
+            .collect())
     }
 
     pub fn get_text_anchor(

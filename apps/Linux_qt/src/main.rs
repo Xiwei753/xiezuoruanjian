@@ -150,6 +150,7 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/StarMapPage.qml" as "StarMapPage.qml",
     "qml/StarMapWorkspace.qml" as "StarMapWorkspace.qml",
     "qml/StarMapBacklinkOverlay.qml" as "StarMapBacklinkOverlay.qml",
+    "qml/ReferenceOverlay.qml" as "ReferenceOverlay.qml",
     // Issue #1014：星图工作区左侧层级导航树；Issue #1048 起由 Rust 行快照
     // 驱动 ListView + 手绘 StarMapTreeRow，不再使用 TreeView delegate。
     "qml/StarMapNavigationTree.qml" as "StarMapNavigationTree.qml",

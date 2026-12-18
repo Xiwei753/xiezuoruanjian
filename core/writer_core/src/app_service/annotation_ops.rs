@@ -1,7 +1,8 @@
 use crate::api::{
     AnnotationAutoMatchDto, AnnotationEditDto, AnnotationLinkResolutionDto,
     AnnotationNamedEntryDto, AnnotationObjectLinkDto, AnnotationObjectRefDto,
-    AnnotationTagBindingDto, AnnotationTagDto, AnnotationTargetDto, AnnotationTextAnchorDto,
+    AnnotationReferenceNeighborDto, AnnotationTagBindingDto, AnnotationTagDto, AnnotationTargetDto,
+    AnnotationTextAnchorDto,
     ChapterAnnotationsDto, WriterError,
 };
 
@@ -199,6 +200,13 @@ impl super::WriterAppService {
         source: AnnotationObjectRefDto,
     ) -> Result<Vec<AnnotationObjectLinkDto>, WriterError> {
         self.api.list_links_for_source(source)
+    }
+
+    pub fn list_reference_neighbors(
+        &self,
+        references: Vec<AnnotationObjectRefDto>,
+    ) -> Result<Vec<AnnotationReferenceNeighborDto>, WriterError> {
+        self.api.list_reference_neighbors(references)
     }
 
     pub fn get_text_anchor(

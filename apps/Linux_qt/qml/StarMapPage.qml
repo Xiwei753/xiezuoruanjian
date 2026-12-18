@@ -24,8 +24,41 @@ Rectangle {
     property var addInk: null
     property var starmaps: []
     property string filterProjectId: ""
+    property var annotationBackendRef: null
 
     signal openStarmap(string starmapId, string title)
+    signal referenceTargetRequested(var target)
+
+    function referenceRefForStarmap(starmapId) {
+        var projectId = String(root.filterProjectId || "")
+        for (var i = 0; i < root.starmaps.length; ++i) {
+            var item = root.starmaps[i]
+            if (item && String(item.starmapId) === String(starmapId)
+                    && item.projectId) {
+                projectId = String(item.projectId)
+                break
+            }
+        }
+        return { kind: "starMap", projectId: projectId !== "" ? projectId : null,
+            objectId: String(starmapId) }
+    }
+    readonly property var referenceSelectionRefs: {
+        var refs = []
+        var ids = shelf.selectedIds || []
+        for (var i = 0; i < ids.length; ++i)
+            refs.push(root.referenceRefForStarmap(ids[i]))
+        return refs
+    }
+    readonly property string referenceQuery: JSON.stringify(root.referenceSelectionRefs)
+    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
+        return row.reference
+    })
+    readonly property var referenceAnchorRect: {
+        var rect = shelf.selectedAnchorRect()
+        if (!rect) return null
+        var point = shelf.mapToItem(root, rect.x, rect.y)
+        return { x: point.x, y: point.y, width: rect.width, height: rect.height }
+    }
 
     color: Kirigami.Theme.backgroundColor
 
@@ -64,6 +97,7 @@ Rectangle {
         // The create cover occupies a regular cell, even on an empty shelf.
         model: root.starmaps.concat([null])
         itemIds: root.starmaps.map(starmap => String(starmap.starmapId))
+        referenceNeighborRefs: root.referenceNeighborRefs
         onDeleteRequested: function(ids) {
             deleteDialog.starmaps = root.starmaps.filter(starmap => ids.includes(String(starmap.starmapId)))
             deleteDialog.workspaceGeneration = root.starMapController.readWorkspaceGeneration()
@@ -98,6 +132,7 @@ Rectangle {
                     starMapController: root.starMapController
                     dropActive: dropArea.dropAllowed
                     selected: shelf.selectedIds.includes(starmapId)
+                    referenceHighlighted: shelf.isReferenceHighlighted("starMap", starmapId)
                     onSelectionRequested: function(modifiers) { shelf.select(starmapId, modifiers) }
                     onDeleteSelectionRequested: shelf.deleteSelection()
                     onClicked: function(smId, smTitle) {
@@ -399,4 +434,18 @@ Rectangle {
         dt: root.dt
         starmapBackendRef: root.starmapBackendRef
     }
+    ReferenceOverlay {
+        id: referenceOverlay
+        anchors.fill: parent
+        z: 80
+        annotationBackendRef: root.annotationBackendRef
+        query: root.referenceQuery
+        anchorRect: root.referenceAnchorRect
+        overviewMode: !root.referenceAnchorRect
+        drawingAllowed: root.visible && shelf.selectedIds.length > 0
+        onTargetActivated: function(target) {
+            root.referenceTargetRequested(target)
+        }
+    }
+
 }

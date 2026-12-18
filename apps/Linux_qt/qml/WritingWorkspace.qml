@@ -422,6 +422,42 @@ Rectangle {
         }
     }
 
+    // 当前选中对象（卷选中优先；否则正文选区；否则当前章节）的引用关系。
+    // 只展示 Core 返回的邻居，不修改正文或星图事实。
+    readonly property var referenceSelectionRefs: {
+        var volumeId = String(sidebarRect.selectedVolumeId || "")
+        if (volumeId !== "")
+            return [{ kind: "volume", projectId: String(root.workspaceProjectId),
+                objectId: volumeId }]
+        if (editorController.referenceSelectionRefs.length > 0)
+            return editorController.referenceSelectionRefs
+        var chapterId = String(editorController.chapterId || "")
+        if (chapterId !== "")
+            return [{ kind: "chapter", projectId: String(root.workspaceProjectId),
+                objectId: chapterId }]
+        return []
+    }
+    readonly property string referenceQuery: JSON.stringify(root.referenceSelectionRefs)
+    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
+        return row.reference
+    })
+    readonly property var referenceAnchorRect: {
+        if (String(sidebarRect.selectedVolumeId || "") === ""
+                && editorController.referenceSelectionRefs.length > 0) {
+            var item = editorViewport.editorItem
+            if (!item || item.has_selection !== true) return null
+            var point = item.mapToItem(root, Number(item.cursor_rect_x || 0),
+                Number(item.cursor_rect_y || 0))
+            return { x: point.x, y: point.y,
+                width: Math.max(1, Number(item.cursor_rect_width || 1)),
+                height: Math.max(1, Number(item.cursor_rect_height || 1)) }
+        }
+        var rect = sidebarRect.selectedRowRect()
+        if (!rect) return null
+        var mapped = sidebarRect.mapToItem(root, rect.x, rect.y)
+        return { x: mapped.x, y: mapped.y, width: rect.width, height: rect.height }
+    }
+
     signal chapterNavigationReorderFailed(string messageKey)
     signal createVolumeRequested(string projectId)
     signal createChapterRequested(string projectId, string volumeId)
@@ -458,6 +494,12 @@ Rectangle {
         themeControllerRef: root.themeController
         // Issue #933: 设置后端显式传入，替代 EditorController 内裸查全局。
         settingsBackendRef: root.settingsBackendRef
+        referenceNeighbors: root.referenceNeighborRefs
+        // 用户在正文里产生新选区时，卷选区的旧高亮让位给当前正文范围。
+        onReferenceSelectionChanged: function(references) {
+            if (references.length > 0)
+                sidebarRect.selectedVolumeId = ""
+        }
         onEmptySaveBlocked: function(msg) {
             emptySaveDialogText.text = msg;
             emptySaveDialog.open();
@@ -1098,6 +1140,7 @@ Rectangle {
                 workspaceProjectId: root.workspaceProjectId
                 workspaceProjectTitle: root.workspaceProjectTitle
                 currentChapterId: editorController.chapterId
+                referenceNeighbors: root.referenceNeighborRefs
                 // Issue #1051：左树拖动排序/跨卷移动通过 ProjectBackend 落盘。
                 projectBackendRef: root.projectBackendRef
 
@@ -1627,4 +1670,20 @@ Rectangle {
         ToolTip.text: text
         onClicked: root.toolRailHidden = false
     }
+
+    ReferenceOverlay {
+        id: referenceOverlay
+        anchors.fill: parent
+        z: 80
+        annotationBackendRef: root.annotationBackendRef
+        query: root.referenceQuery
+        anchorRect: root.referenceAnchorRect
+        drawingAllowed: root.visible
+                && (editorController.referenceSelectionRefs.length > 0
+                    || root.chapterNavigationShown)
+        onTargetActivated: function(target) {
+            root.annotationTargetRequested(target)
+        }
+    }
+
 }

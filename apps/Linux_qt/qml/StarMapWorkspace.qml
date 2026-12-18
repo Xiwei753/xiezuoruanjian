@@ -524,6 +524,36 @@ Item {
         return null
     }
 
+    // 当前选中对象及其共享素材身份一起查询，避免只显示实例入向链接而漏掉
+    // 指向 nodeAsset 共享素材的出向/入向关系。
+    readonly property var referenceSelection: {
+        var selected = root.backlinkSelection
+        if (!selected) return null
+        var refs = (selected.refs || []).slice(0)
+        var seen = ({})
+        for (var i = 0; i < refs.length; ++i)
+            seen[JSON.stringify(refs[i])] = true
+        var addRef = function(ref) {
+            if (!ref || !ref.kind || !ref.objectId) return
+            var key = JSON.stringify(ref)
+            if (seen[key]) return
+            seen[key] = true
+            refs.push(ref)
+        }
+        if (selected.kind === "node")
+            addRef(canvas.annotationRef("starMapNode", selected.id))
+        else if (selected.kind === "embed")
+            addRef(canvas.annotationRef("starMapEmbed", selected.id))
+        return { kind: selected.kind, id: selected.id, refs: refs }
+    }
+    readonly property string referenceQuery: {
+        var selected = root.referenceSelection
+        return selected ? JSON.stringify(selected.refs) : ""
+    }
+    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
+        return row.reference
+    })
+
     // Issue #984：对壳层暴露星图节点编辑的离开前保存入口。
     // 搜索跳章节/根图等会让 Loader 失活的导航必须先确认这里返回 true。
     function flushPendingNodeEdit() {
@@ -897,6 +927,7 @@ Item {
                     starmapId: root.starmapId
                     starmapBackendRef: root.starmapBackendRef
                     annotationProjectId: root.annotationProjectId
+                    referenceNeighbors: root.referenceNeighborRefs
                     libraryProjectScopeJson: root.libraryProjectId !== ""
                         ? root.projectLibraryScopeJson : ""
                     registeredNodeAssetIds: root.registeredNodeAssetIds
@@ -927,19 +958,16 @@ Item {
                     }
                 }
 
-                StarMapBacklinkOverlay {
-                    id: backlinkOverlay
+                ReferenceOverlay {
+                    id: referenceOverlay
                     width: canvas.interactiveWidth
                     height: canvas.height
                     z: 5
                     annotationBackendRef: root.annotationBackendRef
-                    query: {
-                        var selected = root.backlinkSelection
-                        return selected ? JSON.stringify(selected.refs) : ""
-                    }
-                    mapOverview: !!root.backlinkSelection && !root.backlinkSelection.kind
+                    query: root.referenceQuery
+                    overviewMode: !!root.referenceSelection && !root.referenceSelection.kind
                     anchorRect: {
-                        var selected = root.backlinkSelection
+                        var selected = root.referenceSelection
                         var scene = canvas.activeScene()
                         return selected && selected.kind && scene
                             ? scene.backlinkAnchorRect(selected.kind, selected.id) : null
@@ -1064,6 +1092,10 @@ Item {
                                 onReferenceJumpRequested: function(reference) {
                                     if (root.jumpLibraryReference(reference)) globalLibraryPanel.closeReferences()
                                 }
+                                onReferenceTargetActivated: function(target) {
+                                    if (canvas.flushPendingNodeEdit())
+                                        root.annotationTargetRequested(target)
+                                }
                                 onCopyRequested: function(targetJson, scopeJson, title) {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)
                                 }
@@ -1099,6 +1131,10 @@ Item {
                                 }
                                 onReferenceJumpRequested: function(reference) {
                                     if (root.jumpLibraryReference(reference)) projectLibraryPanel.closeReferences()
+                                }
+                                onReferenceTargetActivated: function(target) {
+                                    if (canvas.flushPendingNodeEdit())
+                                        root.annotationTargetRequested(target)
                                 }
                                 onCopyRequested: function(targetJson, scopeJson, title) {
                                     root.copyLibraryAsset(targetJson, scopeJson, title)

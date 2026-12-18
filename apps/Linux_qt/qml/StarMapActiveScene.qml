@@ -69,6 +69,8 @@ Item {
     readonly property string _highlightedAnchorId: activeSelection
             && (activeSelection.kind === "node" || activeSelection.kind === "embed")
             ? activeSelection.kind + ":" + activeSelection.itemId : ""
+    // 当前选中对象的双向引用对端；匹配到的节点/子图在视口中描边。
+    property var referenceNeighbors: []
     required property var interactionController
     // 菜单宿主（根 Canvas）：内联编辑汇总键、长按菜单都回调它。
     property var menuHost: null
@@ -1418,6 +1420,67 @@ Item {
     // 对象快照只随布局或图内容更新。相机帧读取数组，不重新解析或触碰 ListModel。
     readonly property var _paintNodeRects: JSON.parse(graphController.objectNodesJson)
     readonly property var _paintEmbedRects: JSON.parse(graphController.objectEmbedsJson)
+    readonly property var _referenceHighlightRects: {
+        var refs = referenceNeighbors || []
+        var assetIds = ({})
+        var nodeInstanceIds = ({})
+        var embedInstanceIds = ({})
+        for (var i = 0; i < refs.length; ++i) {
+            var row = refs[i]
+            var ref = row && row.reference ? row.reference : row
+            if (!ref || !ref.objectId) continue
+            if (ref.kind === "nodeAsset") {
+                assetIds[String(ref.objectId)] = true
+            } else if (ref.kind === "nodeInstance"
+                    && String(ref.starmapId || "") === String(starmapId)) {
+                nodeInstanceIds[String(ref.objectId)] = true
+            } else if (ref.kind === "embedInstance"
+                    && String(ref.starmapId || "") === String(starmapId)) {
+                embedInstanceIds[String(ref.objectId)] = true
+            }
+        }
+        var nodeRects = {}
+        var paintedNodes = _paintNodeRects || []
+        for (var n = 0; n < paintedNodes.length; ++n) {
+            var paintedNode = paintedNodes[n]
+            if (paintedNode && paintedNode.id)
+                nodeRects[String(paintedNode.id)] = paintedNode
+        }
+        var embedRects = {}
+        var paintedEmbeds = _paintEmbedRects || []
+        for (var e = 0; e < paintedEmbeds.length; ++e) {
+            var paintedEmbed = paintedEmbeds[e]
+            if (paintedEmbed && paintedEmbed.instanceId)
+                embedRects[String(paintedEmbed.instanceId)] = paintedEmbed
+        }
+        var result = []
+        var graph = graphController && graphController.graphData
+                ? graphController.graphData : null
+        var nodes = graph ? (graph.nodes || []) : []
+        for (var a = 0; a < nodes.length; ++a) {
+            var node = nodes[a]
+            if (!node) continue
+            var nodeId = String(node.id || "")
+            var assetId = String(node.assetId || "")
+            var matched = (assetId !== "" && assetIds[assetId])
+                    || nodeInstanceIds[nodeId]
+            var nodeRect = nodeRects[nodeId]
+            if (!matched || !nodeRect) continue
+            result.push({ kind: "node", id: nodeId, x: nodeRect.x, y: nodeRect.y,
+                width: nodeRect.width, height: nodeRect.height })
+        }
+        var embeds = graphController ? (graphController.embedsModel || []) : []
+        for (var b = 0; b < embeds.length; ++b) {
+            var embed = embeds[b]
+            if (!embed) continue
+            var embedId = String(embed.instanceId || "")
+            var embedRect = embedRects[embedId]
+            if (!embedInstanceIds[embedId] || !embedRect) continue
+            result.push({ kind: "embed", id: embedId, x: embedRect.x, y: embedRect.y,
+                width: embedRect.width, height: embedRect.height })
+        }
+        return result
+    }
 
     function cardInteriorFillsViewport() {
         if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
@@ -1857,6 +1920,33 @@ Item {
             // Issue #949：只有走过渡的那个入口按同一个展开进度继续画圆壳。
             revealProgress: embedData.instanceId === scene.transitionEmbedId
                     ? scene.detailReveal : -1
+        }
+    }
+
+    // ── 双向引用对端：仅屏幕描边，不写回图数据 ──
+    Repeater {
+        id: referenceHighlightRepeater
+        model: scene._referenceHighlightRects
+        delegate: Rectangle {
+            required property var modelData
+            readonly property var projected: {
+                if (!(scene.zoomLevel > 0) || !isFinite(scene.panX)
+                        || !isFinite(scene.panY))
+                    return null
+                return scene.projectWorldRect(modelData.x, modelData.y,
+                    modelData.width, modelData.height)
+            }
+            visible: !!projected && !scene.overviewDotsOnly
+            x: projected ? projected.x : 0
+            y: projected ? projected.y : 0
+            width: projected ? projected.width : 0
+            height: projected ? projected.height : 0
+            z: 3
+            radius: Kirigami.Units.cornerRadius
+            color: "transparent"
+            border.color: scene._accent
+            border.width: 2
+            antialiasing: true
         }
     }
 

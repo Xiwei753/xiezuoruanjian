@@ -2058,6 +2058,7 @@ Kirigami.ApplicationWindow {
                 projectBackendRef: projectBackend
             editorBackendRef: editorBackend
                 starmapBackendRef: starmapBackend
+                annotationBackendRef: annotationBackend
                 starMapController: globalStarMapController
                 // Issue #796 评论 5886483653: 传 appControllerRef，Hub tab 由 hubTab 驱动。
                 appControllerRef: appController
@@ -2103,6 +2104,10 @@ Kirigami.ApplicationWindow {
 
                 onRequestSearch: {
                     window.openGlobalSearch({});
+                }
+
+                onReferenceTargetRequested: function(target) {
+                    window.navigateAnnotationTarget(target)
                 }
             }
         }

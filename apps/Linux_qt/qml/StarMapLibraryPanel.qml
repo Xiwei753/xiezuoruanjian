@@ -40,6 +40,7 @@ Rectangle {
     signal assetActivated(string kind, string assetId, string title, string scopeJson, string targetJson)
     signal copyRequested(string targetJson, string scopeJson, string title)
     signal referenceJumpRequested(var reference)
+    signal referenceTargetActivated(var target)
     signal libraryChanged()
 
     function logDelete(phase, fields) {
@@ -71,6 +72,16 @@ Rectangle {
         root.libraryDragPayload = null
         root.libraryDragTitle = ""
     }
+
+    readonly property string referenceQuery: {
+        // 显式依赖选区与模型刷新，避免模型变化后仍用旧引用身份。
+        if (root.selectedEntryIds.length === 0) return "[]"
+        return root.visibleRowsRevision >= 0
+            ? JSON.stringify(root.selectedReferenceRefs()) : "[]"
+    }
+    readonly property var referenceNeighborRefs: referenceOverlay.rows.map(function(row) {
+        return row.reference
+    })
 
     implicitHeight: contentColumn.implicitHeight
     color: "transparent"
@@ -198,6 +209,76 @@ Rectangle {
     function libraryRowsChanged() {
         visibleRowsRevision += 1
         Qt.callLater(root.reconcileSelection)
+    }
+
+    function scopeProjectId() {
+        try {
+            var scope = JSON.parse(String(root.scopeJson || "{}"))
+            if (scope && scope.kind === "project" && scope.projectId)
+                return String(scope.projectId)
+        } catch (e) {}
+        return ""
+    }
+
+    function referenceRefForAsset(asset) {
+        if (!asset || !asset.targetJson || !asset.assetId) return null
+        var target = null
+        try { target = JSON.parse(String(asset.targetJson)) } catch (e) {}
+        if (!target) return null
+        var kind = String(target.kind || "")
+        var projectId = root.scopeProjectId()
+        if (kind === "node")
+            return { kind: "nodeAsset", projectId: projectId || null,
+                objectId: String(asset.assetId) }
+        if (kind === "starMap" || kind === "starmap")
+            return { kind: "starMap", projectId: projectId || null,
+                objectId: String(asset.assetId) }
+        return null
+    }
+
+    function selectedReferenceRefs() {
+        var rows = visibleAssets()
+        var refs = []
+        var seen = ({})
+        for (var i = 0; i < rows.length; ++i) {
+            if (!root.selectedEntryIds.includes(rows[i].entryId)) continue
+            var ref = root.referenceRefForAsset(rows[i])
+            if (!ref) continue
+            var key = JSON.stringify(ref)
+            if (seen[key]) continue
+            seen[key] = true
+            refs.push(ref)
+        }
+        return refs
+    }
+
+    function selectedAnchorRect() {
+        var rows = visibleAssets()
+        var selectedRow = null
+        for (var i = rows.length - 1; i >= 0; --i) {
+            if (root.selectedEntryIds.includes(rows[i].entryId)) {
+                selectedRow = rows[i]
+                break
+            }
+        }
+        if (!selectedRow) return null
+        var item = libraryList.itemAtIndex(selectedRow.row)
+        if (!item) return null
+        var point = item.mapToItem(root, 0, 0)
+        return { x: point.x, y: point.y, width: item.width, height: item.height }
+    }
+
+    function isReferenceAsset(rowKind, assetId) {
+        var kind = rowKind === "starmap" ? "starMap" : "nodeAsset"
+        var neighbors = root.referenceNeighborRefs || []
+        for (var i = 0; i < neighbors.length; ++i) {
+            var row = neighbors[i]
+            var ref = row && row.reference ? row.reference : row
+            if (!ref || ref.kind !== kind) continue
+            if (String(ref.objectId) === String(assetId))
+                return true
+        }
+        return false
     }
 
     function selectAsset(asset, modifiers, assets) {
@@ -502,11 +583,15 @@ Rectangle {
 
                 readonly property bool selected: rowKind !== "folder"
                                                   && root.selectedEntryIds.includes(entryId)
+                readonly property bool referenceHighlighted: rowKind !== "folder"
+                    && root.isReferenceAsset(rowKind, assetId)
 
                 width: ListView.view.width
                 height: 26
                 color: selected ? Kirigami.Theme.highlightColor
                        : dragArea.containsMouse ? Kirigami.Theme.hoverColor : "transparent"
+                border.color: Kirigami.Theme.highlightColor
+                border.width: referenceHighlighted ? 2 : 0
 
                 RowLayout {
                     anchors.fill: parent
@@ -868,4 +953,17 @@ Rectangle {
             }
         }
     }
+    ReferenceOverlay {
+        id: referenceOverlay
+        anchors.fill: parent
+        z: 20
+        annotationBackendRef: root.annotationBackendRef
+        query: root.referenceQuery
+        anchorRect: root.selectedAnchorRect()
+        drawingAllowed: root.visible && root.selectedEntryIds.length > 0
+        onTargetActivated: function(target) {
+            root.referenceTargetActivated(target)
+        }
+    }
+
 }

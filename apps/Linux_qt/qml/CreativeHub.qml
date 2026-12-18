@@ -31,6 +31,7 @@ Rectangle {
     property var projectBackendRef: null
     property var editorBackendRef: null
     property var starmapBackendRef: null
+    property var annotationBackendRef: null
     property var starMapController: null
     property var appState: ({})
     property var handdrawnBackend: null
@@ -67,6 +68,7 @@ Rectangle {
     signal openStarmapWorkspace(string smId, string smTitle)
     signal renameProjectRequested(string projectId, string title)
     signal deleteProjectsRequested(var projects)
+    signal referenceTargetRequested(var target)
 
     color: Kirigami.Theme.backgroundColor
 
@@ -174,6 +176,7 @@ Rectangle {
                     projectBackendRef: root.projectBackendRef
                     appState: root.appState
                     tree: root.tree
+                    annotationBackendRef: root.annotationBackendRef
                     deletingProjects: root.deletingProjects
                     onOpenProject: function(projectId) {
                         var title = "";
@@ -188,6 +191,7 @@ Rectangle {
                     onCreateProject: root.createProject()
                     onRenameProjectRequested: function(projectId, title) { root.renameProjectRequested(projectId, title) }
                     onDeleteProjectsRequested: function(projects) { root.deleteProjectsRequested(projects) }
+                    onReferenceTargetRequested: function(target) { root.referenceTargetRequested(target) }
                 }
             }
 
@@ -199,11 +203,15 @@ Rectangle {
                     addInk: root.addInk
                     dt: root.dt
                     starmapBackendRef: root.starmapBackendRef
+                    annotationBackendRef: root.annotationBackendRef
                     starMapController: root.starMapController
                     appState: root.appState
 
                     onOpenStarmap: function(starmapId, title) {
                         root.openStarmapWorkspace(starmapId, title);
+                    }
+                    onReferenceTargetRequested: function(target) {
+                        root.referenceTargetRequested(target)
                     }
                 }
             }

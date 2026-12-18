@@ -715,6 +715,19 @@ pub mod qobject {
             references_json: QString,
         ) -> QString;
 
+        #[qsignal]
+        fn object_references_ready(
+            self: Pin<&mut AnnotationBackend>,
+            request_id: QString,
+            rows_json: QString,
+        );
+
+        #[qinvokable]
+        fn request_object_references(
+            self: Pin<&mut AnnotationBackend>,
+            references_json: QString,
+        ) -> QString;
+
         #[qinvokable]
         fn find_backlinks_json(&self, target_json: QString) -> QString;
 
@@ -1364,6 +1377,47 @@ impl qobject::AnnotationBackend {
             let _ = qt_thread.queue(move |mut obj| {
                 obj.as_mut()
                     .starmap_backlinks_ready(response_id.into(), response.into());
+            });
+        });
+        if annotation_worker()
+            .send(AnnotationJob::Backlinks(context, query))
+            .is_err()
+        {
+            return "".into();
+        }
+        request.into()
+    }
+
+    /// 查询选中对象的出向链接与入向回链；结果用独立信号回投，避免旧星图
+    /// 仅入向浮层的请求 ID 与新浮层互相消费。
+    fn request_object_references(
+        self: Pin<&mut Self>,
+        references_json: qobject::QString,
+    ) -> qobject::QString {
+        static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+        let Ok(references) =
+            serde_json::from_str::<Vec<AnnotationObjectRefDto>>(&String::from(&references_json))
+        else {
+            return "".into();
+        };
+        let Ok(Some((data_root, projects_root, layout))) =
+            self.rust().with_app(|app| app.annotation_task_context())
+        else {
+            return "".into();
+        };
+        let context = AnnotationContext::new(&data_root, &projects_root, &layout);
+        let request = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed).to_string();
+        let response_id = request.clone();
+        let qt_thread = self.qt_thread();
+        let query = Box::new(move |api: &WriterCoreApi| {
+            let result = api.list_reference_neighbors(references);
+            if let Err(error) = &result {
+                log::warn!("could not load object references: {error}");
+            }
+            let response = ResultEnvelope::from_api_result(result).to_json_string();
+            let _ = qt_thread.queue(move |mut obj| {
+                obj.as_mut()
+                    .object_references_ready(response_id.into(), response.into());
             });
         });
         if annotation_worker()

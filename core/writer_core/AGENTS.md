@@ -1,6 +1,7 @@
 # writer_core Agent 指南
 
 星图搜索结果的存在性检查按画布、对象种类与实例 ID 查询，不构造整图快照。
+对象引用关系查询 `list_reference_neighbors` 合并选中对象的出向链接与入向回链，同一对端合并方向与链接 ID；平台只展示，不把查询结果写成业务事实。
 
 这里是素笺的业务核心。先读[全局规则](../../AGENTS.md)、[crate 技术索引](README.md)和本次改动模块的 README；涉及库 API 时对照 workspace 锁定版本的 rustdoc。
 

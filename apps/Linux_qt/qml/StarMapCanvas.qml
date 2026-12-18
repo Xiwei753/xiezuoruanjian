@@ -58,6 +58,8 @@ Item {
     required property color canvasBackgroundColor
     // 浮动工具覆盖的右侧只影响交互边界，不改变画布、镜头或渲染宽度。
     property real interactiveWidth: width
+    // 当前选中对象的引用对端；只用于活动场景中的显示描边。
+    property var referenceNeighbors: []
 
     readonly property color _primary: dt.primary
     readonly property color _onPrimary: dt.onPrimary
@@ -2067,6 +2069,7 @@ Item {
             menuHost: canvasArea
             interactive: false
             frozenRenderState: canvasArea.outgoingRenderState
+            referenceNeighbors: canvasArea.referenceNeighbors
             zoomLevel: canvasArea.outgoingZoom
             panX: canvasArea.outgoingPanX
             panY: canvasArea.outgoingPanY
@@ -2156,6 +2159,7 @@ Item {
             interactiveWidth: canvasArea.interactiveWidth
             // Issue #987：编辑器的视觉父级送到 Router 之上；草稿与编辑会话仍只属于本 Scene。
             editOverlayHost: nodeEditOverlayHost
+            referenceNeighbors: canvasArea.referenceNeighbors
             viewportTransitionActive: viewportMotion.active
             zoomLevel: canvasArea.zoomLevel
             panX: canvasArea.panX

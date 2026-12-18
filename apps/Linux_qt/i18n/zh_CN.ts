@@ -5662,4 +5662,31 @@
         <translation>链接来源已不存在或尚未下载</translation>
     </message>
 </context>
+<context>
+    <name>ReferenceOverlay</name>
+    <message>
+        <source>引用关系</source>
+        <translation>引用关系</translation>
+    </message>
+    <message>
+        <source>引用关系读取失败</source>
+        <translation>引用关系读取失败</translation>
+    </message>
+    <message>
+        <source>目标作品尚未下载</source>
+        <translation>目标作品尚未下载</translation>
+    </message>
+    <message>
+        <source>链接对象已删除或不存在</source>
+        <translation>链接对象已删除或不存在</translation>
+    </message>
+    <message>
+        <source>无法解析链接对象</source>
+        <translation>无法解析链接对象</translation>
+    </message>
+    <message>
+        <source>未命名</source>
+        <translation>未命名</translation>
+    </message>
+</context>
 </TS>
