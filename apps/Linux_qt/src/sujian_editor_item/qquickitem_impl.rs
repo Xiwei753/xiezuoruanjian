@@ -397,6 +397,8 @@ impl QQuickItem for SujianEditorItem {
             // preedit 的透明度（0x1A）由 renderer 在绘制时计算。
             let selection_preedit_style = SelectionPreeditStyle {
                 selection_color: self.current_selection_color.to_string(),
+                corner_radius: self.current_selection_corner_radius,
+                selection_alpha: self.current_selection_alpha,
             };
             let canonical_visual_snapshot = self.pipeline.current_layout_snapshot().clone();
             // Issue #904 清理: canonical document snapshot 的唯一权威是 EditorLayout。

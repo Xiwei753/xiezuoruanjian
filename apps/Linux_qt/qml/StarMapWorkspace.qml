@@ -37,6 +37,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -1371,9 +1372,14 @@ Item {
         anchors.centerIn: Overlay.overlay
         standardButtons: Dialog.Ok | Dialog.Cancel
         contentItem: TextField {
+            selectionColor: "transparent"
+            selectedTextColor: color
             id: treeRenameField
             placeholderText: qsTr("名称")
             onAccepted: treeRenameDialog.accept()
+            RoundedTextSelection {
+                target: parent
+            }
         }
         onOpened: {
             treeRenameField.forceActiveFocus()

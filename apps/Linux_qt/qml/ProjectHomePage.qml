@@ -22,6 +22,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -203,11 +204,16 @@ Rectangle {
                 text: qsTr("重命名作品")
             }
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: renameField
                 Layout.fillWidth: true
                 text: renameProjectDialog.currentTitle
                 placeholderText: qsTr("作品名称")
                 onAccepted: renameConfirmButton.clicked()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
             RowLayout {
                 Layout.fillWidth: true

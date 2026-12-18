@@ -32,6 +32,7 @@ pub(crate) mod frame_submission;
 pub(crate) mod handwriting_layer;
 pub(crate) mod ime_visual;
 pub use handwriting_layer::register_preferences as register_handwriting_preferences;
+pub use selection_mesh::register_selection_style;
 pub(crate) mod input_host;
 pub(crate) mod layout_ops;
 pub(crate) mod layout_revision;
@@ -54,6 +55,7 @@ pub(crate) mod rendering;
 #[cfg(test)]
 mod runtime_tests;
 pub(crate) mod scene_graph_renderer;
+pub(crate) mod selection_mesh;
 pub(crate) mod snapshot_id;
 pub(crate) mod text_decorations;
 pub(crate) mod text_motion;
@@ -300,6 +302,10 @@ pub struct SujianEditorItem {
     selection_color: qt_property!(QString; READ selection_color WRITE set_selection_color NOTIFY visual_settings_changed),
     #[allow(dead_code)]
     selected_text_color: qt_property!(QString; READ selected_text_color WRITE set_selected_text_color NOTIFY visual_settings_changed),
+    #[allow(dead_code)]
+    selection_corner_radius: qt_property!(f32; READ selection_corner_radius WRITE set_selection_corner_radius NOTIFY visual_settings_changed),
+    #[allow(dead_code)]
+    selection_alpha: qt_property!(f32; READ selection_alpha WRITE set_selection_alpha NOTIFY visual_settings_changed),
     #[allow(dead_code)]
     cursor_color: qt_property!(QString; READ cursor_color WRITE set_cursor_color NOTIFY visual_settings_changed),
     #[allow(dead_code)]
@@ -582,6 +588,10 @@ pub struct SujianEditorItem {
     current_text_color: QString,
     current_selection_color: QString,
     current_selected_text_color: QString,
+    /// 选区圆角半径（逻辑像素）；渲染时由 renderer 转成每帧轻量状态。
+    current_selection_corner_radius: f32,
+    /// 选区底色透明度（0..1）；渲染时由 renderer 转成每帧轻量状态。
+    current_selection_alpha: f32,
     current_cursor_color: QString,
     current_smooth_cursor_enabled: bool,
     current_cursor_animation_duration_ms: u32,
@@ -708,6 +718,8 @@ impl Default for SujianEditorItem {
             text_color: Default::default(),
             selection_color: Default::default(),
             selected_text_color: Default::default(),
+            selection_corner_radius: Default::default(),
+            selection_alpha: Default::default(),
             cursor_color: Default::default(),
             smooth_cursor_enabled: Default::default(),
             cursor_animation_duration_ms: Default::default(),
@@ -822,6 +834,10 @@ impl Default for SujianEditorItem {
             current_text_color: editor_color_fallback::TEXT_COLOR.into(),
             current_selection_color: editor_color_fallback::SELECTION_COLOR.into(),
             current_selected_text_color: editor_color_fallback::SELECTED_TEXT_COLOR.into(),
+            // 与 SelectionStyle.cornerRadius 默认值（Kirigami.Units.cornerRadius=5）一致；QML 绑定到达后覆盖。
+            current_selection_corner_radius: 5.0,
+            // 与 SelectionStyle.fillAlpha 默认值（0x33 / 255）一致。
+            current_selection_alpha: 0x33 as f32 / 255.0,
             current_cursor_color: editor_color_fallback::CURSOR_COLOR.into(),
             current_smooth_cursor_enabled: true,
             // 与 Core `default_editor_smooth_cursor_duration_ms() = 80` 一致；

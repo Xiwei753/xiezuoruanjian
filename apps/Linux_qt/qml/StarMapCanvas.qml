@@ -3029,6 +3029,8 @@ Item {
             }
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: renameInput
                 Layout.fillWidth: true
                 Layout.preferredHeight: 36
@@ -3046,6 +3048,9 @@ Item {
 
                 Keys.onReturnPressed: renameDialog.confirm()
                 Keys.onEscapePressed: renameDialog.close()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
 
             RowLayout {
@@ -3153,6 +3158,8 @@ Item {
             }
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: createInput
                 objectName: "starMapNodeCreateName"
                 Layout.fillWidth: true
@@ -3172,6 +3179,9 @@ Item {
 
                 Keys.onReturnPressed: createDialog.confirm()
                 Keys.onEscapePressed: createDialog.close()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
 
             ScrollView {
@@ -3182,10 +3192,15 @@ Item {
                 clip: true
 
                 TextArea {
+                    selectionColor: "transparent"
+                    selectedTextColor: color
                     id: createBody
                     objectName: "starMapNodeCreateBody"
                     wrapMode: TextEdit.Wrap
                     placeholderText: qsTr("节点正文（可选）")
+                    RoundedTextSelection {
+                        target: parent
+                    }
                 }
             }
 

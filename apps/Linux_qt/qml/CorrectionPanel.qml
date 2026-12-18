@@ -3,6 +3,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -265,6 +266,8 @@ Item {
                 spacing: Kirigami.Units.smallSpacing
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: correctionModelPathField
                 Layout.fillWidth: true
                 placeholderText: qsTr("本地模型资源目录（含 model.onnx、vocab.txt 与 tokenizer.json）")
@@ -272,6 +275,9 @@ Item {
                 onAccepted: {
                     if (root.editorControllerRef)
                         root.editorControllerRef.setCorrectionModelPath(text);
+                }
+                RoundedTextSelection {
+                    target: parent
                 }
             }
 
@@ -526,10 +532,15 @@ Item {
             }
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: dictionaryEntryField
                 Layout.fillWidth: true
                 selectByMouse: true
                 placeholderText: qsTr("输入完整词条")
+                RoundedTextSelection {
+                    target: parent
+                }
             }
 
             Label {
@@ -583,17 +594,27 @@ Item {
             }
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: entityCanonicalField
                 Layout.fillWidth: true
                 selectByMouse: true
                 placeholderText: qsTr("输入已登记的正式名称")
+                RoundedTextSelection {
+                    target: parent
+                }
             }
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: entityWrittenField
                 Layout.fillWidth: true
                 selectByMouse: true
                 placeholderText: qsTr("输入别名或已确认的错误写法")
+                RoundedTextSelection {
+                    target: parent
+                }
             }
 
             Label {

@@ -127,6 +127,8 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/main.qml" as "main.qml",
     "qml/DesignTokens.qml" as "DesignTokens.qml",
     "qml/HandwritingPreferences.qml" as "HandwritingPreferences.qml",
+    "qml/SelectionStyle.qml" as "SelectionStyle.qml",
+    "qml/RoundedTextSelection.qml" as "RoundedTextSelection.qml",
     "qml/fonts/LXGWWenKaiLite-Regular.ttf" as "fonts/LXGWWenKaiLite-Regular.ttf",
     "qml/fonts/OFL-LXGW-WenKai-Lite.txt" as "fonts/OFL-LXGW-WenKai-Lite.txt",
     "qml/fonts/SourceHanSerifCN-Regular.otf" as "fonts/SourceHanSerifCN-Regular.otf",
@@ -760,6 +762,7 @@ fn main() {
     fail_if_not_qt6();
     qml_resources();
     sujian_editor_item::register_handwriting_preferences();
+    sujian_editor_item::register_selection_style();
     probe_hub_header_resource();
     qmetaobject::qml_register_type::<sujian_editor_item::SujianEditorItem>(
         c"Sujian",

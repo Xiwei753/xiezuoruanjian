@@ -9,6 +9,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
@@ -752,6 +753,8 @@ Item {
                         spacing: Kirigami.Units.smallSpacing
 
                         TextField {
+                            selectionColor: "transparent"
+                            selectedTextColor: color
                             id: modelSearchField
                             Layout.fillWidth: true
                             text: root.modelSearch
@@ -767,6 +770,9 @@ Item {
                                     root.chooseModelCandidate(exact.id)
                                 else if (root.customModelId() !== "")
                                     root.chooseModelCandidate(root.customModelId())
+                            }
+                            RoundedTextSelection {
+                                target: parent
                             }
                         }
 
@@ -822,6 +828,8 @@ Item {
                         Kirigami.Units.gridUnit * 8)
 
                     TextArea {
+                        selectionColor: "transparent"
+                        selectedTextColor: color
                         id: input
                         width: inputScroll.availableWidth
                         placeholderText: root.running
@@ -835,6 +843,9 @@ Item {
                                 sendButton.send()
                                 event.accepted = true
                             }
+                        }
+                        RoundedTextSelection {
+                            target: parent
                         }
                     }
                 }

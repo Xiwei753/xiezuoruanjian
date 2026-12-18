@@ -122,12 +122,18 @@ impl Default for CursorStyle {
 #[derive(Clone, Debug)]
 pub(crate) struct SelectionPreeditStyle {
     pub selection_color: String,
+    /// 选区圆角半径（逻辑像素），与 QML 侧 SelectionStyle.cornerRadius 对齐。
+    pub corner_radius: f32,
+    /// 选区底色透明度（0..1），与 QML 侧 SelectionStyle.fillAlpha 对齐。
+    pub selection_alpha: f32,
 }
 
 impl Default for SelectionPreeditStyle {
     fn default() -> Self {
         Self {
             selection_color: "#3381D1".to_string(),
+            corner_radius: 5.0,
+            selection_alpha: 0x33 as f32 / 255.0,
         }
     }
 }

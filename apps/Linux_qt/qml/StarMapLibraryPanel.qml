@@ -10,6 +10,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -899,8 +900,13 @@ Rectangle {
             root.reload()
         }
         TextField {
+            selectionColor: "transparent"
+            selectedTextColor: color
             id: nameField
             placeholderText: qsTr("文件夹名称")
+            RoundedTextSelection {
+                target: parent
+            }
         }
     }
 

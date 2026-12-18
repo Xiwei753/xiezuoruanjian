@@ -344,6 +344,43 @@ impl SujianEditorItem {
         self.color_only_changed();
     }
 
+    pub(crate) fn selection_corner_radius(&self) -> f32 {
+        self.current_selection_corner_radius
+    }
+
+    pub(crate) fn set_selection_corner_radius(&mut self, value: f32) {
+        let v = if value.is_finite() { value.max(0.0) } else { 0.0 };
+        if (self.current_selection_corner_radius - v).abs() < f32::EPSILON {
+            return;
+        }
+        editor_debug_log(&format!(
+            "[editor] selection_corner_radius changed old={} new={}",
+            self.current_selection_corner_radius, v
+        ));
+        self.current_selection_corner_radius = v;
+        self.color_only_changed();
+    }
+
+    pub(crate) fn selection_alpha(&self) -> f32 {
+        self.current_selection_alpha
+    }
+
+    pub(crate) fn set_selection_alpha(&mut self, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
+        let v = value.clamp(0.0, 1.0);
+        if (self.current_selection_alpha - v).abs() < f32::EPSILON {
+            return;
+        }
+        editor_debug_log(&format!(
+            "[editor] selection_alpha changed old={} new={}",
+            self.current_selection_alpha, v
+        ));
+        self.current_selection_alpha = v;
+        self.color_only_changed();
+    }
+
     pub(crate) fn selected_text_color(&self) -> QString {
         self.current_selected_text_color.clone()
     }

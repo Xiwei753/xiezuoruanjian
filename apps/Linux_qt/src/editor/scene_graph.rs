@@ -718,7 +718,7 @@ pub fn ensure_editor_root(root_raw: *mut std::ffi::c_void) -> *mut std::ffi::c_v
 /// Issue #677 评论 5653315696: 调用方须先通过 `ensure_editor_root` 保证 `root_raw` 非 null，
 /// 本函数不再承担"根节点是否为空的判断"。C++ 内部保留 `if (!root || !item) return;` 仅作
 /// 防御性编程，以保护 prepare_animation_layer / commit_animation_layer /
-/// update_cursor_node / update_selection_preedit_layer / update_text_decoration_layer 等内部调用者传入可能为 null 的 root。
+/// update_cursor_node / update_selection_mesh_layer / update_text_decoration_layer 等内部调用者传入可能为 null 的 root。
 pub fn ensure_editor_layers(root_raw: *mut std::ffi::c_void, item_ptr: *mut std::ffi::c_void) {
     // SAFETY: pointer from Qt scene graph/QML engine; valid while owning QQuickItem/node alive; called from render thread in updatePaintNode() (threaded render loop) or GUI thread; null-checked or guaranteed non-null by caller.
     cpp!(unsafe [
@@ -736,7 +736,7 @@ pub use animation_layer::{
 };
 pub use cursor_layer::update_cursor_node;
 pub(crate) use decoration_layer::{update_text_decoration_layer, update_text_decoration_scroll};
-pub use selection_layer::update_selection_preedit_layer;
+pub use selection_layer::update_selection_mesh_layer;
 
 mod animation_layer;
 mod cursor_layer;

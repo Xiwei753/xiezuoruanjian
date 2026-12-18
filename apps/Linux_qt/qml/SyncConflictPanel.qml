@@ -17,6 +17,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -347,6 +348,8 @@ Rectangle {
                                 }
 
                                 Controls.TextArea {
+                                    selectionColor: "transparent"
+                                    selectedTextColor: color
                                     readOnly: true
                                     text: root.preview ? (root.preview.localContent || "") : ""
                                     color: Kirigami.Theme.textColor
@@ -356,6 +359,9 @@ Rectangle {
                                         border.color: Kirigami.Theme.disabledTextColor
                                         border.width: 1
                                         radius: Kirigami.Units.smallSpacing
+                                    }
+                                    RoundedTextSelection {
+                                        target: parent
                                     }
                                 }
                             }
@@ -422,6 +428,8 @@ Rectangle {
                                 }
 
                                 Controls.TextArea {
+                                    selectionColor: "transparent"
+                                    selectedTextColor: color
                                     readOnly: true
                                     text: root.preview ? (root.preview.remoteContent || "") : ""
                                     color: Kirigami.Theme.textColor
@@ -431,6 +439,9 @@ Rectangle {
                                         border.color: Kirigami.Theme.disabledTextColor
                                         border.width: 1
                                         radius: Kirigami.Units.smallSpacing
+                                    }
+                                    RoundedTextSelection {
+                                        target: parent
                                     }
                                 }
                             }

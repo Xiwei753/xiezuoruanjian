@@ -1,5 +1,6 @@
 // Shared flat tag and reference panel for chapter text and StarMap objects.
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -306,9 +307,14 @@ Rectangle {
             }
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: tagSearch
                 Layout.fillWidth: true
                 placeholderText: qsTr("搜索标签")
+                RoundedTextSelection {
+                    target: parent
+                }
             }
 
             // 标签可能很多：保留 ListView 虚拟化 + 固定最大高度和自身滚动；
@@ -365,10 +371,15 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 TextField {
+                    selectionColor: "transparent"
+                    selectedTextColor: color
                     id: newTagField
                     Layout.fillWidth: true
                     placeholderText: qsTr("新建标签")
                     onAccepted: root.createTag()
+                    RoundedTextSelection {
+                        target: parent
+                    }
                 }
                 Button { text: qsTr("添加"); enabled: newTagField.text.trim().length > 0; onClicked: root.createTag() }
             }
@@ -487,7 +498,17 @@ Rectangle {
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
         onAccepted: root.renameActiveTag(renameField.text)
-        contentItem: TextField { id: renameField; text: ""; onVisibleChanged: if (visible) text = "" }
+        contentItem: TextField {
+            id: renameField
+            text: ""
+            onVisibleChanged: if (visible) text = ""
+            selectionColor: "transparent"
+            selectedTextColor: color
+
+            RoundedTextSelection {
+                target: parent
+            }
+        }
     }
     Dialog {
         id: deleteDialog

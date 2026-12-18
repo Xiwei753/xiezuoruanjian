@@ -16,6 +16,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -234,6 +235,8 @@ Rectangle {
                 spacing: Kirigami.Units.smallSpacing
 
                 TextField {
+                    selectionColor: "transparent"
+                    selectedTextColor: color
                     id: fontSizeInput
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 4
                     text: Math.round(root.currentFontSize).toString()
@@ -244,6 +247,9 @@ Rectangle {
                     onTextEdited: root.commitFontSizeInput(false)
                     onAccepted: root.commitFontSizeInput(true)
                     onEditingFinished: root.commitFontSizeInput(true)
+                    RoundedTextSelection {
+                        target: parent
+                    }
                 }
 
                 Label {

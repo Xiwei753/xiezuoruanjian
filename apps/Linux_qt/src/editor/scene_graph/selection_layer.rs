@@ -2,112 +2,148 @@
 // scene_graph/selection_layer.rs — 选区与预编辑图层（child[3]）
 // =============================================================================
 //
-// 每帧按矩形数组复用 QSGGeometryNode，只原地更新顶点数据，避免逐帧分配
-// QSGGeometry。
+// 选区由 Rust 侧 selection_mesh 生成带圆角（含内凹圆角）的三角形网格，
+// 预编辑由简单矩形三角形组成。这里用两个持久 QSGGeometryNode 复用
+// QSGGeometry，只原地更新顶点数据和材质颜色，避免逐帧分配节点。
 // =============================================================================
 
 use cpp::cpp;
 
-/// Update the selection/preedit layer (child[3]) with colored rectangles.
-/// rect_data: flat array of [x, y, w, h, r, g, b, a, underline] per rect.
-/// Reuses existing QSGGeometryNode and only updates vertex data in-place,
-/// avoiding per-frame heap allocation of QSGGeometry.
-pub fn update_selection_preedit_layer(
-    root_raw: *mut std::ffi::c_void,
-    item_ptr: *mut std::ffi::c_void,
-    rect_count: i32,
-    rect_data: *const f64,
-) {
-    // SAFETY: pointer from Qt scene graph/QML engine; valid while owning QQuickItem/node alive; called from render thread in updatePaintNode() (threaded render loop) or GUI thread; null-checked or guaranteed non-null by caller.
-    cpp!(unsafe [
-        root_raw as "QSGNode*",
-        item_ptr as "QQuickItem*",
-        rect_count as "int",
-        rect_data as "const double*"
-    ] {
-        auto *root = static_cast<QSGTransformNode*>(root_raw);
+cpp! {{
+    #include <QtQuick/QSGGeometryNode>
+    #include <QtQuick/QSGGeometry>
+    #include <QtQuick/QSGTransformNode>
+    #include <QtQuick/QSGFlatColorMaterial>
+    #include <QtGui/QColor>
+    #include <cstring>
+
+    static void sujian_selection_update_node(QSGTransformNode *selLayer,
+                                             int index,
+                                             const float *vertex_data,
+                                             int vertex_count,
+                                             const QColor &color)
+    {
+        bool node_created = false;
+        QSGGeometryNode *node = nullptr;
+        if (index < selLayer->childCount())
+            node = dynamic_cast<QSGGeometryNode *>(child_at(selLayer, index));
+        if (!node) {
+            node = new QSGGeometryNode;
+            node_created = true;
+        }
+
+        QSGFlatColorMaterial *material = nullptr;
+        bool material_changed = false;
+        QSGMaterial *existing = node->material();
+        if (existing && existing->type() == QSGFlatColorMaterial().type()) {
+            material = static_cast<QSGFlatColorMaterial *>(existing);
+        } else {
+            material = new QSGFlatColorMaterial;
+            material->setFlag(QSGMaterial::Blending);
+            node->setMaterial(material);
+            node->setFlag(QSGNode::OwnsMaterial);
+            material_changed = true;
+        }
+        if (material->color().rgba() != color.rgba()) {
+            material->setColor(color);
+            material_changed = true;
+        }
+
+        // 空网格用一个零面积三角形占位，避免 0 顶点几何的边界行为。
+        const int upload_count = vertex_count > 0 ? vertex_count : 3;
+        QSGGeometry *geo = node->geometry();
+        if (!geo) {
+            geo = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), upload_count);
+            geo->setDrawingMode(QSGGeometry::DrawTriangles);
+            node->setGeometry(geo);
+            node->setFlag(QSGNode::OwnsGeometry);
+        } else if (geo->vertexCount() != upload_count) {
+            geo->allocate(upload_count);
+        }
+        QSGGeometry::Point2D *vertices = geo->vertexDataAsPoint2D();
+        if (vertex_count > 0 && vertex_data) {
+            std::memcpy(vertices, vertex_data,
+                        static_cast<size_t>(vertex_count) * 2 * sizeof(float));
+        } else {
+            for (int i = 0; i < 3; ++i)
+                vertices[i].set(0.0f, 0.0f);
+        }
+        geo->markVertexDataDirty();
+
+        // 新节点必须在 material / geometry 都配置好后再挂入场景图；
+        // appendChildNode 会立刻通知 Qt 渲染器登记节点。
+        if (node_created)
+            selLayer->appendChildNode(node);
+
+        node->markDirty(QSGNode::DirtyGeometry);
+        if (material_changed)
+            node->markDirty(QSGNode::DirtyMaterial);
+    }
+
+    static void sujian_selection_mesh_update(QSGNode *root_raw,
+                                             QQuickItem *item_ptr,
+                                             const float *selection_vertices,
+                                             int selection_vertex_count,
+                                             const float *preedit_vertices,
+                                             int preedit_vertex_count,
+                                             const double *color_data)
+    {
+        auto *root = static_cast<QSGTransformNode *>(root_raw);
         if (!root) return;
 
         ensure_editor_layers(root, item_ptr);
 
-        QSGTransformNode *selLayer = dynamic_cast<QSGTransformNode*>(child_at(root, LAYER_SELECTION));
+        QSGTransformNode *selLayer = dynamic_cast<QSGTransformNode *>(
+                child_at(root, LAYER_SELECTION));
         if (!selLayer) return;
 
-        // Remove excess children
-        while (selLayer->childCount() > rect_count) {
+        while (selLayer->childCount() > 2) {
             QSGNode *child = selLayer->lastChild();
             selLayer->removeChildNode(child);
             delete child;
         }
 
-        // Each rect: 10 doubles = x, y, w, h, r, g, b, a, underline_flag, _reserved
-        for (int i = 0; i < rect_count; i++) {
-            const double *d = rect_data + i * 10;
-            double rx = d[0], ry = d[1], rw = d[2], rh = d[3];
-            int r = static_cast<int>(d[4] * 255);
-            int g = static_cast<int>(d[5] * 255);
-            int b = static_cast<int>(d[6] * 255);
-            int a = static_cast<int>(d[7] * 255);
-            bool underline = d[8] > 0.5;
+        QColor selection_color;
+        selection_color.setRgbF(color_data[0], color_data[1], color_data[2], color_data[3]);
+        QColor preedit_color;
+        preedit_color.setRgbF(color_data[0], color_data[1], color_data[2], color_data[4]);
 
-            QColor color(r, g, b, a);
+        sujian_selection_update_node(selLayer, 0, selection_vertices,
+                                     selection_vertex_count, selection_color);
+        sujian_selection_update_node(selLayer, 1, preedit_vertices,
+                                     preedit_vertex_count, preedit_color);
+    }
+}}
 
-            QSGFlatColorMaterial *matNode = nullptr;
-            QSGGeometryNode *geoNode = nullptr;
-
-            if (i < selLayer->childCount()) {
-                geoNode = static_cast<QSGGeometryNode*>(child_at(selLayer, i));
-                if (geoNode) {
-                    matNode = static_cast<QSGFlatColorMaterial*>(geoNode->material());
-                }
-            } else {
-                geoNode = new QSGGeometryNode;
-                matNode = new QSGFlatColorMaterial;
-                matNode->setFlag(QSGMaterial::Blending);
-                geoNode->setMaterial(matNode);
-                geoNode->setFlag(QSGNode::OwnsMaterial);
-                // Pre-allocate geometry with 4 vertices; will update in-place later
-                QSGGeometry *geo = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
-                geo->setDrawingMode(QSGGeometry::DrawTriangleStrip);
-                geoNode->setGeometry(geo);
-                geoNode->setFlag(QSGNode::OwnsGeometry);
-                selLayer->appendChildNode(geoNode);
-            }
-
-            if (!geoNode || !matNode) continue;
-
-            matNode->setColor(color);
-
-            // Reuse existing geometry — only update vertex data in-place
-            QSGGeometry *geo = geoNode->geometry();
-            if (!geo || geo->vertexCount() < 4) {
-                // Fallback: should not happen, but create if missing
-                geo = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
-                geo->setDrawingMode(QSGGeometry::DrawTriangleStrip);
-                geoNode->setGeometry(geo);
-                geoNode->setFlag(QSGNode::OwnsGeometry);
-            }
-
-            QSGGeometry::Point2D *v = geo->vertexDataAsPoint2D();
-            if (underline) {
-                double lineH = 2.0;
-                v[0].set(rx, ry + rh - lineH);
-                v[1].set(rx + rw, ry + rh - lineH);
-                v[2].set(rx, ry + rh);
-                v[3].set(rx + rw, ry + rh);
-            } else {
-                v[0].set(rx, ry);
-                v[1].set(rx + rw, ry);
-                v[2].set(rx, ry + rh);
-                v[3].set(rx + rw, ry + rh);
-            }
-            geo->markVertexDataDirty();
-
-            geoNode->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
-        }
-
-        if (rect_count > 0) {
-            selLayer->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
-        }
+/// Update the selection/preedit layer (child[3]).
+///
+/// * `selection_vertices`: triangle list as interleaved x, y floats (3 vertices per
+///   triangle) produced by `selection_mesh`, including rounded inner/outer corners.
+/// * `preedit_vertices`: triangle list as interleaved x, y floats for the IME preedit.
+/// * `color_data`: `[r, g, b, selection_alpha, preedit_alpha]`, each in `0.0..=1.0`.
+pub fn update_selection_mesh_layer(
+    root_raw: *mut std::ffi::c_void,
+    item_ptr: *mut std::ffi::c_void,
+    selection_vertices: *const f32,
+    selection_vertex_count: i32,
+    preedit_vertices: *const f32,
+    preedit_vertex_count: i32,
+    color_data: *const f64,
+) {
+    // SAFETY: pointers come from Qt scene graph/QML engine and Rust Vec buffers;
+    // valid for the duration of updatePaintNode() and null-checked by the C++ side.
+    cpp!(unsafe [
+        root_raw as "QSGNode*",
+        item_ptr as "QQuickItem*",
+        selection_vertices as "const float*",
+        selection_vertex_count as "int",
+        preedit_vertices as "const float*",
+        preedit_vertex_count as "int",
+        color_data as "const double*"
+    ] {
+        sujian_selection_mesh_update(root_raw, item_ptr,
+                                     selection_vertices, selection_vertex_count,
+                                     preedit_vertices, preedit_vertex_count,
+                                     color_data);
     })
 }

@@ -954,15 +954,9 @@ fn render_selection_preedit_layer(
     viewport_height: f64,
 ) {
     let sp = &plan.selection_preedit;
-    let total_count = sp.selection_ranges.len() + sp.preedit_ranges.len();
-    if total_count == 0 {
-        scene_graph::update_selection_preedit_layer(root_raw, item_ptr, 0, std::ptr::null());
-        return;
-    }
 
     // Issue #677 评论 5654174714: 颜色是每帧轻量状态，从 RenderPlan.selection_preedit_style
-    // 读取；带透明度的最终颜色在 renderer 内部计算（selection 0x33, preedit 0x1A），
-    // 与原 build_selection_preedit_plan_from_snapshot 中的逻辑保持一致。
+    // 读取；选区透明度来自 SelectionStyle（selection_alpha），preedit 透明度仍为 0x1A。
     let base_color = &plan.selection_preedit_style.selection_color;
     let (base_r, base_g, base_b) = if base_color.starts_with('#') && base_color.len() >= 7 {
         (
@@ -978,64 +972,79 @@ fn render_selection_preedit_layer(
             0xD1 as f64 / 255.0,
         )
     };
-    let selection_alpha = 0x33 as f64 / 255.0;
+    let selection_alpha = f64::from(plan.selection_preedit_style.selection_alpha.clamp(0.0, 1.0));
     let preedit_alpha = 0x1A as f64 / 255.0;
+    let corner_radius = f64::from(plan.selection_preedit_style.corner_radius.max(0.0));
 
-    let mut rect_data: Vec<f64> = Vec::with_capacity(total_count * 10);
-
-    // Issue #677 评论 5654686856: 每帧轻量视口裁剪，只跳过完全在屏幕外的矩形。
-    // 滚动只改变轻量显示状态，不重新排版，也不会因为旧 frame 曾经裁掉某些行而丢选区
-    // （因为 frame 现在保存完整文档坐标几何，见 build_selection_preedit_plan_from_snapshot）。
+    // 每帧轻量视口裁剪：只跳过完全在屏幕外的行。相邻同宽行合并成一个条带，
+    // 减少后续圆角网格的拐角数量。圆角和阶梯形状在 selection_mesh 中统一生成。
+    let mut bands: Vec<super::selection_mesh::SelectionBand> = Vec::new();
     for sel in &sp.selection_ranges {
-        // Issue #677 评论 5654174714: sel.y 是文档坐标，绘制时减 scroll_y 得到视口坐标。
-        let screen_y = sel.y - scroll_y;
-        if screen_y + sel.h < 0.0 || screen_y > viewport_height {
+        let top = sel.y - scroll_y;
+        let bottom = top + sel.h;
+        if bottom < 0.0 || top > viewport_height || sel.w <= 0.0 {
             continue;
         }
-        rect_data.extend_from_slice(&[
-            sel.x,
-            screen_y,
-            sel.w,
-            sel.h,
-            base_r,
-            base_g,
-            base_b,
-            selection_alpha,
-            0.0,
-            0.0,
-        ]);
+        let left = sel.x;
+        let right = sel.x + sel.w;
+        if let Some(last) = bands.last_mut() {
+            if (last.left - left).abs() <= 1.0e-6
+                && (last.right - right).abs() <= 1.0e-6
+                && (last.bottom - top).abs() <= 0.5
+            {
+                last.bottom = bottom;
+                continue;
+            }
+        }
+        bands.push(super::selection_mesh::SelectionBand {
+            left,
+            right,
+            top,
+            bottom,
+        });
     }
+    let mut selection_vertices: Vec<f32> = Vec::new();
+    super::selection_mesh::build_selection_triangles(&bands, corner_radius, &mut selection_vertices);
 
+    let mut preedit_vertices: Vec<f32> = Vec::new();
     for pre in &sp.preedit_ranges {
         let screen_y = pre.y - scroll_y;
-        if screen_y + pre.h < 0.0 || screen_y > viewport_height {
+        if screen_y + pre.h < 0.0 || screen_y > viewport_height || pre.w <= 0.0 {
             continue;
         }
-        let underline = if pre.underline { 1.0 } else { 0.0 };
-        rect_data.extend_from_slice(&[
-            pre.x,
-            screen_y,
-            pre.w,
-            pre.h,
-            base_r,
-            base_g,
-            base_b,
-            preedit_alpha,
-            underline,
-            0.0,
+        let (top, height) = if pre.underline {
+            let line_height = 2.0_f64.min(pre.h);
+            (screen_y + pre.h - line_height, line_height)
+        } else {
+            (screen_y, pre.h)
+        };
+        let left = pre.x;
+        let right = pre.x + pre.w;
+        let bottom = top + height;
+        preedit_vertices.extend_from_slice(&[
+            left as f32,
+            top as f32,
+            right as f32,
+            top as f32,
+            left as f32,
+            bottom as f32,
+            right as f32,
+            top as f32,
+            right as f32,
+            bottom as f32,
+            left as f32,
+            bottom as f32,
         ]);
     }
 
-    // Issue #677 评论 5654686856: 用 rect_data 实际长度计算 count，因为视口裁剪可能跳过部分矩形。
-    let actual_count = rect_data.len() / 10;
-    if actual_count == 0 {
-        scene_graph::update_selection_preedit_layer(root_raw, item_ptr, 0, std::ptr::null());
-    } else {
-        scene_graph::update_selection_preedit_layer(
-            root_raw,
-            item_ptr,
-            actual_count as i32,
-            rect_data.as_ptr(),
-        );
-    }
+    let color_data = [base_r, base_g, base_b, selection_alpha, preedit_alpha];
+    scene_graph::update_selection_mesh_layer(
+        root_raw,
+        item_ptr,
+        selection_vertices.as_ptr(),
+        (selection_vertices.len() / 2) as i32,
+        preedit_vertices.as_ptr(),
+        (preedit_vertices.len() / 2) as i32,
+        color_data.as_ptr(),
+    );
 }

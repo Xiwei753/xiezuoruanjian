@@ -12,6 +12,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -47,6 +48,8 @@ Dialog {
         }
 
         TextField {
+            selectionColor: "transparent"
+            selectedTextColor: color
             id: titleField
             Layout.fillWidth: true
             placeholderText: qsTr("作品名称")
@@ -54,6 +57,9 @@ Dialog {
                 if (text.trim() !== "") {
                     root.accept();
                 }
+            }
+            RoundedTextSelection {
+                target: parent
             }
         }
 

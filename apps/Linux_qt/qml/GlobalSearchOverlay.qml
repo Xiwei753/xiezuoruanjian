@@ -8,6 +8,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
@@ -269,6 +270,8 @@ Item {
                 }
 
                 TextField {
+                    selectionColor: "transparent"
+                    selectedTextColor: color
                     id: queryField
                     Layout.fillWidth: true
                     placeholderText: qsTr("搜索作品、卷、章节、星图与设置…")
@@ -289,6 +292,9 @@ Item {
                     Keys.onEscapePressed: function(event) {
                         root.close(true)
                         event.accepted = true
+                    }
+                    RoundedTextSelection {
+                        target: parent
                     }
                 }
 

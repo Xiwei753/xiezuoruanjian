@@ -16,6 +16,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -258,6 +259,8 @@ Controls.ScrollView {
             radius: Kirigami.Units.smallSpacing
 
             Controls.TextArea {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: actionResultText
                 anchors.fill: parent
                 anchors.margins: Kirigami.Units.smallSpacing
@@ -268,6 +271,9 @@ Controls.ScrollView {
                 placeholderText: qsTr("执行结果将显示在此处...")
                 placeholderTextColor: Kirigami.Theme.disabledTextColor
                 background: null
+                RoundedTextSelection {
+                    target: parent
+                }
             }
         }
 

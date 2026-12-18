@@ -18,6 +18,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -188,6 +189,8 @@ Rectangle {
                 wrapMode: Text.Wrap
             }
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: goalInput
                 objectName: "dailyWritingGoalInput"
                 Accessible.name: qsTr("本作品每日目标（字）")
@@ -195,6 +198,9 @@ Rectangle {
                 inputMethodHints: Qt.ImhDigitsOnly
                 validator: RegularExpressionValidator { regularExpression: /[1-9][0-9]{0,5}/ }
                 onAccepted: goalDialog.saveGoal()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
             Label {
                 objectName: "dailyWritingGoalSaveError"

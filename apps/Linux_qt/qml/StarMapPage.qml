@@ -11,6 +11,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -225,11 +226,16 @@ Rectangle {
                 color: Kirigami.Theme.textColor
             }
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: createField
                 Layout.fillWidth: true
                 text: createDialog.starmapTitle
                 placeholderText: qsTr("星图标题")
                 onAccepted: createConfirmButton.clicked()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -282,11 +288,16 @@ Rectangle {
                 color: Kirigami.Theme.textColor
             }
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: renameField
                 Layout.fillWidth: true
                 text: renameDialog.currentTitle
                 placeholderText: qsTr("星图标题")
                 onAccepted: renameConfirmButton.clicked()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
             RowLayout {
                 Layout.fillWidth: true

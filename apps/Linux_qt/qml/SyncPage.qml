@@ -12,6 +12,7 @@
 // =============================================================================
 
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -985,6 +986,8 @@ ColumnLayout {
                 if (contentItem) contentItem.acceptedButtons = Qt.NoButton
             }
             TextArea {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: syncResultArea
                 width: logScroll.availableWidth
                 text: root.resultText
@@ -993,6 +996,9 @@ ColumnLayout {
                 readOnly: true
                 background: null
                 wrapMode: TextEdit.Wrap
+                RoundedTextSelection {
+                    target: parent
+                }
             }
         }
     }

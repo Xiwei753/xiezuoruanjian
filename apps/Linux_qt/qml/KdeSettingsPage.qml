@@ -442,11 +442,16 @@ ScrollView {
 
             // Issue #825：浮层顶部搜索。纯窄屏路由不加搜索框。
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: settingsSearchField
                 visible: root.overlayPanel
                 Layout.fillWidth: true
                 placeholderText: qsTr("搜索设置分组")
                 onTextChanged: root.searchText = text
+                RoundedTextSelection {
+                    target: parent
+                }
             }
 
             // ── 1. 外观 ──

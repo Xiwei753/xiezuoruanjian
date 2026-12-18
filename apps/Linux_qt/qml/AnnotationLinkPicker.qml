@@ -1,5 +1,6 @@
 // Object target search for unified manual links.
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -182,11 +183,16 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: searchField
                 objectName: "annotationLinkSearchField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("搜索作品、章节、正文或星图对象")
                 onAccepted: root.startSearch()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
             Button { text: qsTr("搜索"); onClicked: root.startSearch() }
         }

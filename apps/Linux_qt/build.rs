@@ -127,6 +127,8 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/StarMapController.qml");
     println!("cargo:rerun-if-changed=qml/ProjectHomePage.qml");
     println!("cargo:rerun-if-changed=qml/StatsPreviewPage.qml");
+    println!("cargo:rerun-if-changed=qml/SelectionStyle.qml");
+    println!("cargo:rerun-if-changed=qml/RoundedTextSelection.qml");
     println!("cargo:rerun-if-changed=qml/MotionDisclosure.qml");
     println!("cargo:rerun-if-changed=qml/StarMapPage.qml");
     println!("cargo:rerun-if-changed=qml/StarMapWorkspace.qml");

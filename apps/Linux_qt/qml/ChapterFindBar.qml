@@ -1,4 +1,5 @@
 import QtQuick
+import Sujian 1.0
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -127,6 +128,8 @@ Pane {
             Layout.fillWidth: true
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: queryField
                 objectName: "chapterFindQuery"
                 Layout.fillWidth: true
@@ -140,6 +143,9 @@ Pane {
                         root.step((event.modifiers & Qt.ShiftModifier) ? -1 : 1)
                     else
                         event.accepted = false
+                }
+                RoundedTextSelection {
+                    target: parent
                 }
             }
 
@@ -180,10 +186,15 @@ Pane {
                 && root.matches.length > 0 && replacementField.text !== queryField.text
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: replacementField
                 objectName: "chapterFindReplacement"
                 Layout.fillWidth: true
                 placeholderText: qsTr("替换为")
+                RoundedTextSelection {
+                    target: parent
+                }
             }
             Button {
                 objectName: "chapterReplaceNext"

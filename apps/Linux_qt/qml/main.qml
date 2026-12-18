@@ -13,6 +13,7 @@
 // =============================================================================
 
 import QtQuick
+import QtQml
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
@@ -1542,6 +1543,13 @@ Kirigami.ApplicationWindow {
         themeStateJson: themeController !== null ? themeController.theme_state_json : ""
     }
 
+    // 全局选中文字样式跟随根 DesignTokens 的主色，编辑器与 QML 文本控件共用。
+    Binding {
+        target: SelectionStyle
+        property: "tint"
+        value: designTokens.primary
+    }
+
     Connections {
         target: designTokens
         function onIsDarkChanged() {
@@ -2608,6 +2616,8 @@ Kirigami.ApplicationWindow {
             }
 
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: inputField
                 Layout.fillWidth: true
                 placeholderText: {
@@ -2616,6 +2626,9 @@ Kirigami.ApplicationWindow {
                     return qsTr("请输入新名称");
                 }
                 onAccepted: confirmInputButton.clicked()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
         }
 

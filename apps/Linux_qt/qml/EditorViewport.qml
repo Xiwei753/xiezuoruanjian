@@ -485,9 +485,12 @@ Item {
         // 不再经 QML color → toString() 转换，避免 QString → QML color → toString() → QString 绕一圈。
         // 写作区和普通 QML 控件共用同一份最终 color token。
         text_color: dt.editorTextHex
-        selection_color: dt.primaryHex
+        selection_color: SelectionStyle.tintHex
         selected_text_color: dt.selectedTextHex
-        cursor_color: dt.primaryHex
+        // 选区圆角与透明度统一由 SelectionStyle 声明，与 QML 文本控件自绘选区共用。
+        selection_corner_radius: SelectionStyle.cornerRadius
+        selection_alpha: SelectionStyle.fillAlpha
+        cursor_color: SelectionStyle.tintHex
         smooth_cursor_enabled: root.settingsBackendRef ? root.settingsBackendRef.setting_smooth_cursor_enabled : true
         // Issue #785 / Issue #826 评论 38：纯光标移动（点击/方向键）
         // 的 duration 始终独立，用 smooth cursor duration；

@@ -417,6 +417,8 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             TextArea {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: proofText
                 readOnly: true
                 wrapMode: TextArea.Wrap
@@ -424,6 +426,9 @@ Dialog {
                 placeholderText: qsTr("该章节还没有可回放的编辑事件")
                 font.family: HandwritingPreferences.editorFontFamily
                 font.pixelSize: 15
+                RoundedTextSelection {
+                    target: parent
+                }
             }
         }
 
@@ -527,10 +532,15 @@ Dialog {
                 wrapMode: Text.Wrap
             }
             TextField {
+                selectionColor: "transparent"
+                selectedTextColor: color
                 id: aliasInput
                 Layout.fillWidth: true
                 placeholderText: qsTr("输入设备名称")
                 onAccepted: aliasDialog.saveAlias()
+                RoundedTextSelection {
+                    target: parent
+                }
             }
             Label {
                 id: aliasError
@@ -576,11 +586,16 @@ Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 TextArea {
+                    selectionColor: "transparent"
+                    selectedTextColor: color
                     id: exportArea
                     readOnly: true
                     wrapMode: TextArea.NoWrap
                     font.family: "monospace"
                     font.pixelSize: 12
+                    RoundedTextSelection {
+                        target: parent
+                    }
                 }
             }
             RowLayout {

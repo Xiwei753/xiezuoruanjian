@@ -2502,6 +2502,9 @@ Item {
             selectByMouse: true
             clip: true
             padding: 0
+            // 选区底色交给 RoundedTextSelection 自绘，文字保持正文色。
+            selectionColor: "transparent"
+            selectedTextColor: scene._textPrimary
 
             onActiveFocusChanged: {
                 if (editOverlay._inputReady) {
@@ -2560,6 +2563,10 @@ Item {
             Keys.onEscapePressed: function(event) {
                 scene.commitActiveNodeEdit()
                 event.accepted = true
+            }
+
+            RoundedTextSelection {
+                target: titleInput
             }
         }
 
@@ -2638,6 +2645,9 @@ Item {
                 activeFocusOnPress: true
                 selectByMouse: true
                 padding: 0
+                // 选区底色交给 RoundedTextSelection 自绘，文字保持正文色。
+                selectionColor: "transparent"
+                selectedTextColor: scene._textPrimary
 
                 onActiveFocusChanged: {
                     if (editOverlay._inputReady) {
@@ -2694,6 +2704,10 @@ Item {
                         scene.commitActiveNodeEdit()
                         event.accepted = true
                     }
+                }
+
+                RoundedTextSelection {
+                    target: bodyEdit
                 }
             }
         }
