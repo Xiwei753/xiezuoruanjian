@@ -1585,6 +1585,43 @@ Item {
         return result
     }
 
+    // 自动引用高亮只下发未被手动选中的对象：选中态已有自己的原生描边，
+    // 选中的节点/子图不再叠自动高光。列表时同时捕获 activeSelection，
+    // 让选中变化立即重算这两份 JSON。
+    readonly property string _referenceHighlightNodesJson: {
+        var rows = scene._referenceHighlightRects || []
+        var selected = scene.activeSelection
+        var selectedKind = selected ? String(selected.kind || "") : ""
+        var selectedId = selected ? String(selected.itemId || "") : ""
+        var nodes = []
+        for (var i = 0; i < rows.length; ++i) {
+            var row = rows[i]
+            if (!row || row.kind !== "node") continue
+            var id = String(row.id || "")
+            if (id === "" || (selectedKind === "node" && selectedId === id)) continue
+            nodes.push({ id: id, x: row.x, y: row.y,
+                width: row.width, height: row.height })
+        }
+        return JSON.stringify(nodes)
+    }
+
+    readonly property string _referenceHighlightEmbedsJson: {
+        var rows = scene._referenceHighlightRects || []
+        var selected = scene.activeSelection
+        var selectedKind = selected ? String(selected.kind || "") : ""
+        var selectedId = selected ? String(selected.itemId || "") : ""
+        var embeds = []
+        for (var i = 0; i < rows.length; ++i) {
+            var row = rows[i]
+            if (!row || row.kind !== "embed") continue
+            var id = String(row.id || "")
+            if (id === "" || (selectedKind === "embed" && selectedId === id)) continue
+            embeds.push({ instanceId: id, x: row.x, y: row.y,
+                width: row.width, height: row.height })
+        }
+        return JSON.stringify(embeds)
+    }
+
     function cardInteriorFillsViewport() {
         if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
                 || scene.overviewDotsOnly || scene.ringVisible
@@ -1804,6 +1841,34 @@ Item {
         nodeSelectedBorderPx: 2
         embedBorderPx: scene.overviewDotsOnly ? 1 : 2
         embedSelectedBorderPx: scene.overviewDotsOnly ? 1 : 3
+    }
+
+    // 自动引用高亮复用同一个原生对象层与 SDF 形状/描边语义：
+    // 圆角与子图入口圆壳和选中态走同一份顶点几何，只换语义色。
+    // outlineOnly 让该层只画边框、不遮住卡片内容；被选中的对象已在上方 JSON 中剔除。
+    StarMapObjectLayer {
+        id: referenceHighlightLayer
+        anchors.fill: parent
+        visible: !scene.viewportCoveredByCard && !scene.overviewDotsOnly
+        z: 1
+        outlineOnly: true
+        nodesJson: scene._referenceHighlightNodesJson
+        embedsJson: scene._referenceHighlightEmbedsJson
+        zoomLevel: scene.zoomLevel
+        panX: scene.panX
+        panY: scene.panY
+        anchorX: scene._worldAnchorX
+        anchorY: scene._worldAnchorY
+        reveal: 1
+        revealDotRadiusPx: StarMapNodeMetrics.OVERVIEW_DOT_RADIUS
+        cornerRadius: Kirigami.Units.cornerRadius
+        nodeFillHex: "#000000"
+        embedFillHex: "#000000"
+        nodeBorderHex: String(scene._referenceHighlightColor)
+        embedBorderHex: String(scene._referenceHighlightColor)
+        selectedBorderHex: String(scene._referenceHighlightColor)
+        nodeBorderPx: 2
+        embedBorderPx: 3
     }
 
     Item {
@@ -2056,43 +2121,6 @@ Item {
             // Issue #949：只有走过渡的那个入口按同一个展开进度继续画圆壳。
             revealProgress: embedData.instanceId === scene.transitionEmbedId
                     ? scene.detailReveal : -1
-        }
-    }
-
-    // ── 双向引用对端：仅屏幕描边，不写回图数据 ──
-    Repeater {
-        id: referenceHighlightRepeater
-        model: scene._referenceHighlightRects
-        delegate: Rectangle {
-            required property var modelData
-            readonly property var projected: {
-                if (!(scene.zoomLevel > 0) || !isFinite(scene.panX)
-                        || !isFinite(scene.panY))
-                    return null
-                return scene.projectWorldRect(modelData.x, modelData.y,
-                    modelData.width, modelData.height)
-            }
-            readonly property bool embedShape: modelData.kind === "embed"
-            readonly property real shapeSide: projected && embedShape
-                ? Math.min(projected.width, projected.height) : 0
-            readonly property real projectedRadius: projected
-                ? (embedShape ? Math.min(projected.width, projected.height) / 2
-                              : Math.min(Kirigami.Units.cornerRadius * scene._safeZoom,
-                                         projected.width / 2, projected.height / 2))
-                : 0
-            visible: !!projected && !scene.overviewDotsOnly
-            x: projected ? (embedShape ? projected.x + (projected.width - shapeSide) / 2
-                                       : projected.x) : 0
-            y: projected ? (embedShape ? projected.y + (projected.height - shapeSide) / 2
-                                       : projected.y) : 0
-            width: projected ? (embedShape ? shapeSide : projected.width) : 0
-            height: projected ? (embedShape ? shapeSide : projected.height) : 0
-            z: 3
-            radius: projectedRadius
-            color: "transparent"
-            border.color: scene._referenceHighlightColor
-            border.width: 2
-            antialiasing: true
         }
     }
 

@@ -94,6 +94,7 @@ pub struct StarMapObjectLayer {
     node_selected_border_px: qt_property!(f64; ALIAS nodeSelectedBorderPx WRITE set_node_selected_border_px),
     embed_border_px: qt_property!(f64; ALIAS embedBorderPx WRITE set_embed_border_px),
     embed_selected_border_px: qt_property!(f64; ALIAS embedSelectedBorderPx WRITE set_embed_selected_border_px),
+    outline_only: qt_property!(bool; ALIAS outlineOnly WRITE set_outline_only),
 
     note_text_created: qt_method!(fn(&mut self)),
     note_text_destroyed: qt_method!(fn(&mut self)),
@@ -379,6 +380,14 @@ impl StarMapObjectLayer {
         self.request_paint();
     }
 
+    fn set_outline_only(&mut self, value: bool) {
+        if self.outline_only == value {
+            return;
+        }
+        self.outline_only = value;
+        self.request_paint();
+    }
+
     fn note_text_created(&mut self) {
         OBJECT_TEXT_CREATED.fetch_add(1, Ordering::Relaxed);
     }
@@ -648,8 +657,9 @@ impl QQuickItem for StarMapObjectLayer {
         let embed_normal_ptr = self.cached_embed_normal.as_ptr();
         let embed_selected_ptr = self.cached_embed_selected.as_ptr();
         let active_ptr = self.cached_active.as_ptr();
-        let node_alpha = 1.0f64;
-        let embed_alpha = 1.0f64;
+        let static_fill_alpha = if self.outline_only { 0.0f64 } else { 1.0f64 };
+        let node_alpha = static_fill_alpha;
+        let embed_alpha = static_fill_alpha;
         let selected_alpha = 1.0f64;
         let node_border_alpha = 1.0f64;
         let embed_border_alpha = 1.0f64;

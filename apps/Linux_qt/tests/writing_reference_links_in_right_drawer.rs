@@ -154,17 +154,49 @@ fn starmap_active_scene_highlights_reference_with_distinct_color_and_shape() {
         src.contains("readonly property color _referenceHighlightColor: dt.tertiary"),
         "自动引用高亮必须使用与手动选中强调色不同的语义色"
     );
-    let highlight = slice_between(&src, "id: referenceHighlightRepeater", "// ── Issue #949");
     assert!(
-        highlight.contains("border.color: scene._referenceHighlightColor")
-            && !highlight.contains("border.color: scene._accent"),
-        "引用描边不得复用选中态的强调色：\n{highlight}"
+        !src.contains("id: referenceHighlightRepeater"),
+        "自动引用高亮不得再走独立的 QML Rectangle 描边"
+    );
+    let layer = slice_between(&src, "id: referenceHighlightLayer", "Item {\n        id: nodeTextLayer");
+    assert!(
+        layer.contains("outlineOnly: true")
+            && !layer.contains("scene._accent")
+            && layer.contains("nodesJson: scene._referenceHighlightNodesJson")
+            && layer.contains("embedsJson: scene._referenceHighlightEmbedsJson")
+            && layer.contains("nodeBorderHex: String(scene._referenceHighlightColor)")
+            && layer.contains("embedBorderHex: String(scene._referenceHighlightColor)"),
+        "引用高亮必须复用原生对象层与同形状 SDF，仅换引用语义色：\n{layer}"
     );
     assert!(
-        highlight.contains("embedShape: modelData.kind === \"embed\"")
-            && highlight.contains("Math.min(projected.width, projected.height) / 2")
-            && highlight.contains("Math.min(Kirigami.Units.cornerRadius * scene._safeZoom"),
-        "引用高亮圆角必须跟随节点缩放，子星图入口必须按整圆描边：\n{highlight}"
+        layer.contains("cornerRadius: Kirigami.Units.cornerRadius")
+            && layer.contains("nodeBorderPx: 2")
+            && layer.contains("embedBorderPx: 3")
+            && layer.contains("zoomLevel: scene.zoomLevel")
+            && layer.contains("panX: scene.panX")
+            && layer.contains("panY: scene.panY"),
+        "引用高亮的圆角、圆形入口与描边宽度必须与原生选中态共用同一几何参数：\n{layer}"
+    );
+
+    let filter = slice_between(
+        &src,
+        "readonly property string _referenceHighlightNodesJson:",
+        "function cardInteriorFillsViewport()",
+    );
+    assert!(
+        filter.contains("var selected = scene.activeSelection")
+            && filter.contains("selectedKind === \"node\" && selectedId === id")
+            && filter.contains("selectedKind === \"embed\" && selectedId === id"),
+        "手动选中的节点/子图必须从自动引用高亮目标中移除，选中态不再叠自动高光：\n{filter}"
+    );
+
+    let native = read_src("src/native/starmap_object_layer.rs");
+    assert!(
+        native.contains("outline_only: qt_property!(bool; ALIAS outlineOnly WRITE set_outline_only)")
+            && native.contains("let static_fill_alpha = if self.outline_only { 0.0f64 } else { 1.0f64 };")
+            && native.contains("let node_alpha = static_fill_alpha;")
+            && native.contains("let embed_alpha = static_fill_alpha;"),
+        "原生对象层的 outlineOnly 必须只关闭填充，保留与选中态相同的 SDF 描边"
     );
 }
 
