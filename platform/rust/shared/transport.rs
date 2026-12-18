@@ -1,7 +1,7 @@
 //! Linux、Windows 和 HarmonyOS 共用的同步 HTTP 传输实现。
 //!
 //! 基于 `reqwest` 阻塞客户端提供 `SyncTransport` 实现，仅在 `github-api`
-//! feature 启用时编译。
+//! feature 启用时编译。仅接受 `https://` 请求，避免凭据经明文 HTTP 发出。
 
 #[cfg(feature = "github-api")]
 use writer_platform_api::{HttpRequest, HttpResponse, SyncTransport, TransportError};
@@ -25,8 +25,20 @@ impl ReqwestSyncTransport {
 }
 
 #[cfg(feature = "github-api")]
+fn is_https_url(url: &str) -> bool {
+    url.get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}
+
+#[cfg(feature = "github-api")]
 impl SyncTransport for ReqwestSyncTransport {
     fn execute(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+        if !is_https_url(&request.url) {
+            return Err(TransportError::new(
+                "insecure_url",
+                "Only https:// URLs are allowed".into(),
+            ));
+        }
         let mut req = match request.method.as_str() {
             "GET" => self.client.get(&request.url),
             "PUT" => self.client.put(&request.url),
@@ -168,7 +180,7 @@ mod tests {
         let err = transport
             .execute(HttpRequest {
                 method: "GET".into(),
-                url: "http://private-repo.example/".into(),
+                url: "https://private-repo.example/".into(),
                 headers: vec![],
                 body: None,
             })
@@ -191,12 +203,32 @@ mod tests {
         let err = transport
             .execute(HttpRequest {
                 method: "GET".into(),
-                url: format!("http://{addr}/private-repo"),
+                url: format!("https://{addr}/private-repo"),
                 headers: vec![("Authorization".into(), "test-token".into())],
                 body: None,
             })
             .unwrap_err();
         assert_eq!(err.category, "connect_refused");
         assert_eq!(err.message, "Connection refused");
+    }
+
+    #[test]
+    fn transport_accepts_only_https_urls() {
+        assert!(is_https_url("https://github.com/owner/repo"));
+        assert!(is_https_url("HTTPS://github.com/owner/repo"));
+        assert!(!is_https_url("http://github.com/owner/repo"));
+        assert!(!is_https_url("https:/github.com/owner/repo"));
+
+        let transport = ReqwestSyncTransport::new().unwrap();
+        let err = transport
+            .execute(HttpRequest {
+                method: "GET".into(),
+                url: "ftp://example.invalid/repo".into(),
+                headers: vec![],
+                body: None,
+            })
+            .unwrap_err();
+        assert_eq!(err.category, "insecure_url");
+        assert_eq!(err.message, "Only https:// URLs are allowed");
     }
 }

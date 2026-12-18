@@ -6,8 +6,9 @@ import sys
 import urllib.parse
 
 # 1. Regex to find standard markdown links: [text](link)
+# 标签内允许一层方括号片段；各分支起始字符互斥，避免重复文本触发回溯。
 LINK_REGEX = re.compile(
-    r'''!?\[((?:[^\[\]\n]|\[[^\]\n]*\](?:\([^()\n]*\))?)*)\]'''
+    r'''!?\[((?:[^\[\]\n]|\[[^\]\n]*\])*)\]'''
     r'''\(\s*(<[^<>\n]+>|[^\s)]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)'''
 )
 EXTERNAL_URL_PATTERN = re.compile(

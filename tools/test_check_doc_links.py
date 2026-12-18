@@ -267,6 +267,13 @@ def test_generated_model_filenames_are_only_allowed_as_prose_in_model_docs():
     assert any('Broken filename reference in docs/other.md:' in line for line in output), output
 
 
+def test_link_regex_supports_nested_labels_and_avoids_backtracking():
+    """Nested image labels still match; repeated bracket text must stay linear."""
+    matches = cdl.LINK_REGEX.findall('[![alt](image.png)](docs/guide.md)')
+    assert matches == [('![alt](image.png)', 'docs/guide.md')], matches
+    assert cdl.LINK_REGEX.findall('[' + '[]()' * 40 + '] trailing') == []
+
+
 def test_skill_installed_script_path_whitelisted():
     """DevEco skill 安装的 scripts/connect-api-cli.js 引用不应判为断链"""
     _, output = _run_check_in_tmpdir({
@@ -318,6 +325,7 @@ def main():
         test_generated_model_filenames_are_only_allowed_as_prose_in_model_docs,
         test_skill_installed_script_path_whitelisted,
         test_runtime_file_allowance_is_scoped_and_does_not_hide_bad_links,
+        test_link_regex_supports_nested_labels_and_avoids_backtracking,
     ]
 
     passed = 0
