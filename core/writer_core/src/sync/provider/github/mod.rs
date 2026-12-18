@@ -519,10 +519,7 @@ impl GitHubProvider {
     /// 目录树按目录路径缓存，同一目标/清单目录下多个路径不重复发 tree 请求。
     /// 路径不存在或末端不是 blob 时返回 `None`；tree 截断/接口失败如实返回错误，
     /// 不把未知路径伪装成空。
-    fn snapshot_object_version(
-        &self,
-        path: &str,
-    ) -> Result<Option<RemoteVersion>, ProviderError> {
+    fn snapshot_object_version(&self, path: &str) -> Result<Option<RemoteVersion>, ProviderError> {
         let normalized = path.trim_matches('/');
         if normalized.is_empty() {
             return Ok(None);

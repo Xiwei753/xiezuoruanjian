@@ -315,10 +315,7 @@ impl SyncProvider for GitHttpsProvider {
         Ok(entries)
     }
 
-    fn path_version_in_snapshot(
-        &self,
-        path: &str,
-    ) -> Result<Option<RemoteVersion>, ProviderError> {
+    fn path_version_in_snapshot(&self, path: &str) -> Result<Option<RemoteVersion>, ProviderError> {
         let snapshot = self.snapshot()?;
         let repo = self.open_cache()?;
         Ok(repository::blob_version(&repo, &snapshot, path)?
