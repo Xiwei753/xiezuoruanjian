@@ -92,8 +92,6 @@ Rectangle {
 
     color: Kirigami.Theme.alternateBackgroundColor
 
-    onCurrentChapterIdChanged: root.selectedVolumeId = ""
-
     function referenceNeighborKind(ref) {
         if (!ref || !ref.kind || !ref.objectId) return ""
         if (String(ref.projectId || root.workspaceProjectId) !== String(root.workspaceProjectId))
@@ -235,6 +233,7 @@ Rectangle {
     }
 
     onCurrentChapterIdChanged: {
+        root.selectedVolumeId = ""
         if (root.pendingRevealChapterId !== root.currentChapterId)
             root.pendingRevealChapterId = ""
     }
