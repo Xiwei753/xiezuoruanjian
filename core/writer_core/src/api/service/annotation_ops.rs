@@ -1790,7 +1790,7 @@ impl WriterCoreApi {
         }
 
         let mut selected = Vec::new();
-        let mut seen_selected = BTreeSet::new();
+        let mut seen_selected = HashSet::new();
         for reference in references {
             let object_ref = object_ref_from_dto(reference.clone())?;
             if seen_selected.insert(object_ref) {
