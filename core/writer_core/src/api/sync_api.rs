@@ -1640,19 +1640,16 @@ impl WriterCoreApi {
         }
         // 远端增量路径：以最近一次成功同步保存的远端提交为基线（即使上一次
         // 尝试失败，部分本地结果仍由 mutation 账本和差异重放覆盖），仓库身份
-        // 一致且能从基线到固定 HEAD 得到可信变化集时才裁剪目标。首次/强制/
-        // 基线缺失/历史分叉或对比不可靠一律返回 None，沿用完整扫描。
-        let incremental_base = if force_sync {
-            None
-        } else {
-            checkpoint
-                .as_ref()
-                .filter(|checkpoint| {
-                    repo_identity.as_deref() == Some(checkpoint.repository_identity.as_str())
-                })
-                .map(|checkpoint| checkpoint.remote_revision.as_str())
-                .filter(|revision| !revision.is_empty())
-        };
+        // 一致且能从基线到固定 HEAD 得到可信变化集时才裁剪目标。首次/基线
+        // 缺失/历史分叉或对比不可靠一律返回 None，沿用完整扫描。force_sync
+        // 只跳过调度防抖窗口，不改变对象比较与目标选择。
+        let incremental_base = checkpoint
+            .as_ref()
+            .filter(|checkpoint| {
+                repo_identity.as_deref() == Some(checkpoint.repository_identity.as_str())
+            })
+            .map(|checkpoint| checkpoint.remote_revision.as_str())
+            .filter(|revision| !revision.is_empty());
         let changed_paths = if let Some(base) = incremental_base {
             match remote_revision_before.as_deref() {
                 None => None,
