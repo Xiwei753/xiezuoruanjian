@@ -64,12 +64,26 @@ QtObject {
         if (end <= start)
             return bands
 
+        // QQuickTextInput（TextInput/TextField）的 positionToRectangle 返回文本内容
+        // 坐标，不含内边距；QQuickTextEdit（TextEdit/TextArea）的坐标已包含。
+        // echoMode 是 TextInput 独有属性，用来区分两类控件。
+        var padX = 0
+        var padY = 0
+        if (target.echoMode !== undefined) {
+            padX = target.leftPadding || 0
+            padY = target.topPadding || 0
+        }
+
         var current = null
         for (var i = start; i < end; ++i) {
             var a = target.positionToRectangle(i)
             var b = target.positionToRectangle(i + 1)
             if (!a || !b)
                 continue
+            var aLeft = a.x + padX
+            var aTop = a.y + padY
+            var bLeft = b.x + padX
+            var bTop = b.y + padY
             var left
             var right
             var top
@@ -80,15 +94,15 @@ QtObject {
                 var ch = target.text.charAt(i)
                 if (ch === "\n" || ch === "\r")
                     continue
-                left = a.x
+                left = aLeft
                 right = target.width - (target.rightPadding || 0)
-                top = a.y
-                bottom = a.y + a.height
+                top = aTop
+                bottom = aTop + a.height
             } else {
-                left = Math.min(a.x, b.x)
-                right = Math.max(a.x, b.x)
-                top = Math.min(a.y, b.y)
-                bottom = Math.max(a.y + a.height, b.y + b.height)
+                left = Math.min(aLeft, bLeft)
+                right = Math.max(aLeft, bLeft)
+                top = Math.min(aTop, bTop)
+                bottom = Math.max(aTop + a.height, bTop + b.height)
             }
             if (right - left <= 0.01)
                 continue
