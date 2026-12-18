@@ -1379,9 +1379,8 @@ Item {
         function onPointerModeChanged() {
             if (scene.interactionController.pointerMode !== "connect")
                 scene._previewEdgeBatch = null
-            if (scene.interactionController.pointerMode !== "move"
-                    && graphController.edgeRendersFromDrag)
-                scene.refreshAllEdges()
+            if (scene.interactionController.pointerMode !== "move")
+                graphController.clearDragEdgePreview()
         }
     }
 
@@ -1475,6 +1474,30 @@ Item {
         z: 0
         edgesJson: scene._livePreviewEdges
                 ? JSON.stringify(scene._livePreviewEdges.existing) : graphController.edgeRendersJson
+        // 原生图层已经按可见端点分批。拖动中把旧关联边放到透明批次，
+        // 不重传整张边表；下方临时层只绘制随被拖端点移动的那部分。
+        selectedEdgeId: graphController.dragAnchorId !== "" ? "" : scene._selectedEdgeId
+        highlightedAnchorId: graphController.dragAnchorId || scene._highlightedAnchorId
+        zoomLevel: scene.zoomLevel
+        panX: scene.panX
+        panY: scene.panY
+        anchorX: scene._worldAnchorX
+        anchorY: scene._worldAnchorY
+        reveal: scene._reveal
+        normalWidthPx: scene._edgeNormalScreenWidth
+        selectedWidthPx: scene._edgeSelectedScreenWidth
+        normalAlpha: scene._edgeNormalAlpha
+        selectedAlpha: graphController.dragAnchorId !== "" ? 0 : scene._edgeSelectedAlpha
+        normalColorHex: String(scene._border)
+        selectedColorHex: String(scene._accent)
+    }
+
+    // 拖动预览只替换关联边；静态边和静态标签不随每个指针事件重建。
+    StarMapEdgeLayer {
+        anchors.fill: parent
+        visible: graphController.dragAnchorId !== "" && !scene.viewportCoveredByCard
+        z: 0
+        edgesJson: graphController.dragEdgesJson
         selectedEdgeId: scene._selectedEdgeId
         highlightedAnchorId: scene._highlightedAnchorId
         zoomLevel: scene.zoomLevel
@@ -1491,56 +1514,65 @@ Item {
         selectedColorHex: String(scene._accent)
     }
 
-    // 连线标签：只保留真正有文字的标签，仍是实时 Text；几何由原生边层绘制。
+    component EdgeLabelVisual: Item {
+        id: edgeLabelItem
+        required property var modelData
+        property bool dragPreview: false
+        readonly property bool replacedByDrag: !dragPreview && graphController.dragAnchorId !== ""
+            && (render.fromAnchorId === graphController.dragAnchorId
+                || render.toAnchorId === graphController.dragAnchorId)
+
+        readonly property var render: modelData
+        readonly property real screenX: scene.worldToScreenX(render.labelX)
+        readonly property real screenY: scene.worldToScreenY(render.labelY)
+        readonly property bool directlySelected: render.edgeId === scene._selectedEdgeId
+        readonly property bool incident: scene._highlightedAnchorId !== ""
+                && (render.fromAnchorId === scene._highlightedAnchorId
+                    || render.toAnchorId === scene._highlightedAnchorId)
+        readonly property bool highlighted: directlySelected || incident
+        readonly property bool labelVisible: (directlySelected
+                || (render.labelFits && scene._safeZoom >= 0.4))
+                && scene.screenRectVisible(x, y, width, height, 64)
+
+        x: screenX - width / 2
+        y: screenY - height / 2
+        width: edgeLabelText.implicitWidth + 10
+        height: edgeLabelText.implicitHeight + 4
+        visible: !replacedByDrag && labelVisible && !scene.viewportCoveredByCard && !scene.overviewDotsOnly
+        opacity: scene._reveal
+        z: directlySelected ? 0.8 : highlighted ? 0.6 : 0.5
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 3
+            border.width: edgeLabelItem.highlighted ? 1 : 0
+            border.color: scene._accent
+            // 实底遮住穿过文字的线段；线、箭头和标签描边共用强调色。
+            color: scene._surfaceContainer
+        }
+
+        // Native graph text: preserve the metrics and rendering of the canvas typography.
+        Text {
+            id: edgeLabelText
+            anchors.centerIn: parent
+            text: edgeLabelItem.render.label || ""
+            color: scene._textPrimary
+            font.pointSize: scene.dt.fontSmPt * scene._textScale
+            renderType: Text.CurveRendering
+        }
+    }
+
     Repeater {
         id: edgeLabelRepeater
         model: scene._livePreviewEdges
                 ? scene._livePreviewEdges.existing.filter(function(edge) { return !!edge.label })
                 : graphController.edgeLabels
+        delegate: EdgeLabelVisual {}
+    }
 
-        delegate: Item {
-            id: edgeLabelItem
-            required property var modelData
-
-            readonly property var render: modelData
-            readonly property real screenX: scene.worldToScreenX(render.labelX)
-            readonly property real screenY: scene.worldToScreenY(render.labelY)
-            readonly property bool directlySelected: render.edgeId === scene._selectedEdgeId
-            readonly property bool incident: scene._highlightedAnchorId !== ""
-                    && (render.fromAnchorId === scene._highlightedAnchorId
-                        || render.toAnchorId === scene._highlightedAnchorId)
-            readonly property bool highlighted: directlySelected || incident
-            readonly property bool labelVisible: (directlySelected
-                    || (render.labelFits && scene._safeZoom >= 0.4))
-                    && scene.screenRectVisible(x, y, width, height, 64)
-
-            x: screenX - width / 2
-            y: screenY - height / 2
-            width: edgeLabelText.implicitWidth + 10
-            height: edgeLabelText.implicitHeight + 4
-            visible: labelVisible && !scene.viewportCoveredByCard && !scene.overviewDotsOnly
-            opacity: scene._reveal
-            z: directlySelected ? 0.8 : highlighted ? 0.6 : 0.5
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 3
-                border.width: edgeLabelItem.highlighted ? 1 : 0
-                border.color: scene._accent
-                // 实底遮住穿过文字的线段；线、箭头和标签描边共用强调色。
-                color: scene._surfaceContainer
-            }
-
-            // Native graph text: preserve the metrics and rendering of the canvas typography.
-            Text {
-                id: edgeLabelText
-                anchors.centerIn: parent
-                text: edgeLabelItem.render.label || ""
-                color: scene._textPrimary
-                font.pointSize: scene.dt.fontSmPt * scene._textScale
-                renderType: Text.CurveRendering
-            }
-        }
+    Repeater {
+        model: graphController.dragEdgeLabels
+        delegate: EdgeLabelVisual { dragPreview: true }
     }
 
     // ── 节点：原生批量卡片 + 稳定世界坐标文字层（Issue #1035）──

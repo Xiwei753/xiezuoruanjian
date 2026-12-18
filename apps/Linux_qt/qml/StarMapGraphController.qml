@@ -44,7 +44,13 @@ QtObject {
     // Issue #1029：传给原生连线图层的稳定 JSON 与只含标签的轻量模型。
     // 数组变化时才 stringify 一次，不再每帧/每次命中都序列化全部边。
     property string edgeRendersJson: "[]"
-    property bool edgeRendersFromDrag: false
+    // 拖动层不改正式几何：每次手势只查一次关联边，只发布这部分临时边。
+    property string dragAnchorId: ""
+    property string dragEdgesJson: "[]"
+    property var dragEdgeLabels: []
+    property var _dragIncidentEdges: []
+    property real _dragOriginX: 0
+    property real _dragOriginY: 0
     // Issue #1035：节点卡片与子图圆壳的完整 world 几何快照。只在图数据 /
     // 布局 / 拖动落盘确实变化时更新；相机缩放平移不再生成或序列化对象几何。
     property string objectGeometryJson: "[]"
@@ -1273,12 +1279,8 @@ QtObject {
         } else {
             _reloadOnConflict(res);
             setError(backendErrorText(res, qsTr("更新节点位置失败")));
-            // Issue #798 评论 5892406254: 提交失败时 canonical model 未动，
-            // 但 edgeRenders 已被 transient move 更新成临时坐标。
-            // 标记缓存过期，下一次计算从 canonical 布局重建。
-            _sceneCacheDirty = true;
-            computeEdgeRenders(null);
-            graphChanged();
+            // 临时层没有修改正式路由；失败只丢弃预览（冲突由上面重载）。
+            clearDragEdgePreview();
             return false;
         }
     }
@@ -1325,9 +1327,7 @@ QtObject {
             } else {
                 _reloadOnConflict(nodeRes);
                 setError(backendErrorText(nodeRes, qsTr("更新节点位置失败")));
-                _sceneCacheDirty = true;
-                computeEdgeRenders(null);
-                graphChanged();
+                clearDragEdgePreview();
                 return false;
             }
         }
@@ -1363,12 +1363,7 @@ QtObject {
         } else {
             _reloadOnConflict(res);
             setError(backendErrorText(res, qsTr("更新子星图入口失败")));
-            // Issue #798 评论 5892406254: 提交失败时 canonical model 未动，
-            // 但 edgeRenders 已被 transient move 更新成临时坐标。
-            // 标记缓存过期，下一次计算从 canonical 布局重建。
-            _sceneCacheDirty = true;
-            computeEdgeRenders(null);
-            graphChanged();
+            clearDragEdgePreview();
             return false;
         }
     }
@@ -1465,33 +1460,110 @@ QtObject {
         return res.success === true;
     }
 
-    function computeEdgeRenders(moveOverride) {
-        if (!ensureBackend()) return;
-        if (!graphData) return;
-        // 非拖拽帧（加载 / 落盘 / 选择变化）先把结构快照同步进显示缓存；
-        // 拖拽帧只传被拖对象的临时位置，其余几何直接复用缓存。
-        var hasOverride = moveOverride
-                && (moveOverride.kind === "node" || moveOverride.kind === "embed")
-                && moveOverride.id !== undefined;
-        if (!hasOverride) {
-            updateWorldAnchor();
-            if (!syncSceneCache())
-                return;
+    function clearDragEdgePreview() {
+        if (dragAnchorId === "")
+            return
+        dragAnchorId = ""
+        dragEdgesJson = "[]"
+        dragEdgeLabels = []
+        _dragIncidentEdges = []
+    }
+
+    function updateDragEdgePreview(move) {
+        var anchorId = move.kind + ":" + move.id
+        if (dragAnchorId !== anchorId) {
+            var object = move.kind === "node" ? getNode(move.id) : getEmbed(move.id)
+            if (!object) {
+                clearDragEdgePreview()
+                return
+            }
+            var incident = []
+            for (var i = 0; i < edgeRenders.length; i++) {
+                var edge = edgeRenders[i]
+                if (edge.fromAnchorId === anchorId || edge.toAnchorId === anchorId)
+                    incident.push(edge)
+            }
+            _dragOriginX = object.x
+            _dragOriginY = object.y
+            _dragIncidentEdges = incident
+            dragAnchorId = anchorId
         }
+        var dx = move.x - _dragOriginX
+        var dy = move.y - _dragOriginY
+        var preview = []
+        var labels = []
+        for (var j = 0; j < _dragIncidentEdges.length; j++) {
+            var base = _dragIncidentEdges[j]
+            var from = base.fromAnchorId === anchorId
+            var to = base.toAnchorId === anchorId
+            var edge = Object.assign({}, base)
+            var fx = from ? dx : 0
+            var fy = from ? dy : 0
+            var tx = to ? dx : 0
+            var ty = to ? dy : 0
+            edge.startX += fx
+            edge.startY += fy
+            edge.endX += tx
+            edge.endY += ty
+            edge.fromCx += fx
+            edge.fromCy += fy
+            edge.toCx += tx
+            edge.toCy += ty
+            edge.arrowTipX += tx
+            edge.arrowTipY += ty
+            edge.arrowLeftX += tx
+            edge.arrowLeftY += ty
+            edge.arrowRightX += tx
+            edge.arrowRightY += ty
+            // 保留未移动一端和中间折线。拖动期间只做临时伸缩；
+            // 障碍绕行、标签避让及正式命中都由松手后的原路由重新计算。
+            var points = base.points || []
+            if (points.length >= 2) {
+                var tail = points.length - 1
+                edge.points = points.slice()
+                if (from && to) {
+                    edge.points = points.map(function(p) { return { x: p.x + dx, y: p.y + dy } })
+                    edge.labelX += dx
+                    edge.labelY += dy
+                } else {
+                    var k = from ? 0 : tail
+                    edge.points[k] = { x: points[k].x + (from ? dx : tx),
+                                       y: points[k].y + (from ? dy : ty) }
+                    // 原撞点在中间折线上的标签继续贴着折线，直线则跟踪两端中点。
+                    if (points.length === 2) {
+                        edge.labelX += dx / 2
+                        edge.labelY += dy / 2
+                    }
+                }
+            } else {
+                edge.labelX += (fx + tx) / 2
+                edge.labelY += (fy + ty) / 2
+            }
+            preview.push(edge)
+            if (edge.label)
+                labels.push(edge)
+        }
+        dragEdgesJson = JSON.stringify(preview)
+        dragEdgeLabels = labels
+    }
+
+    function computeEdgeRenders(moveOverride) {
+        if (!ensureBackend() || !graphData) return;
+        if (moveOverride && (moveOverride.kind === "node" || moveOverride.kind === "embed")
+                && moveOverride.id !== undefined) {
+            updateDragEdgePreview(moveOverride)
+            return
+        }
+        clearDragEdgePreview();
+        updateWorldAnchor();
+        if (!syncSceneCache())
+            return;
         var res = normalizeBackendResult(starmapBackendRef.compute_scene_edge_renders(
-            sceneCacheKey,
-            hasOverride ? moveOverride.kind : "",
-            hasOverride ? moveOverride.id : "",
-            hasOverride ? moveOverride.x : 0,
-            hasOverride ? moveOverride.y : 0,
-            hasOverride), "");
+            sceneCacheKey, "", "", 0, 0, false), "");
         if (res.success && res.data) {
             var nextJson = JSON.stringify(res.data);
-            if (!hasOverride)
-                edgeRendersFromDrag = false;
             // 相机 / 选择变化但几何未变时保持同一字符串，原生边层不重新解析。
             if (nextJson !== edgeRendersJson) {
-                edgeRendersFromDrag = !!hasOverride;
                 edgeRenders = res.data;
                 edgeRendersJson = nextJson;
                 var labels = [];
