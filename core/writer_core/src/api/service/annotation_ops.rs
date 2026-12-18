@@ -5,10 +5,10 @@ use crate::annotations::ranges::{
     capture_text_anchor, capture_text_anchor_with_hash, map_text_anchor_after_edits,
     rebase_text_anchor_with_hash, resulting_text_len, TextAnchorEdit, TextEditRange,
 };
+use crate::annotations::store::find_backlinks_matching;
 use crate::annotations::{
-    find_backlinks as find_annotation_backlinks, AnnotationKind, AnnotationMutation,
-    AnnotationStore, LinkOrigin, LinkTarget, NamedEntry, ObjectLink, ObjectRef, Tag, TagBinding,
-    TextAnchor,
+    AnnotationKind, AnnotationMutation, AnnotationStore, LinkOrigin, LinkTarget, NamedEntry,
+    ObjectLink, ObjectRef, Tag, TagBinding, TextAnchor,
 };
 use crate::api::service::{ApiResult, WriterCoreApi};
 use crate::api::types::*;
@@ -1746,8 +1746,18 @@ impl WriterCoreApi {
         target: AnnotationTargetDto,
     ) -> ApiResult<Vec<AnnotationObjectLinkDto>> {
         let target = link_target_from_dto(target)?;
+        let mut links = self.backlinks_matching(|candidate| candidate == &target)?;
+        links.sort_by(|left, right| left.link_id.cmp(&right.link_id));
+        Ok(links.into_iter().map(link_to_dto).collect())
+    }
+
+    /// Apply pending link updates to the same target filter as the disk scan.
+    fn backlinks_matching(
+        &self,
+        matches_target: impl Fn(&LinkTarget) -> bool,
+    ) -> ApiResult<Vec<ObjectLink>> {
         let mut links_by_id =
-            find_annotation_backlinks(&self.app_data_root, &self.projects_root, &target)
+            find_backlinks_matching(&self.app_data_root, &self.projects_root, &matches_target)
                 .map_err(WriterError::from)?
                 .into_iter()
                 .map(|link| (link.link_id.clone(), link))
@@ -1764,21 +1774,18 @@ impl WriterCoreApi {
             // when it has moved away from this target. Active draft links
             // appear immediately in backlinks before their chapter is saved.
             links_by_id.remove(&link.link_id);
-            if link.deleted_at_ms.is_none() && link.target == target {
+            if link.deleted_at_ms.is_none() && matches_target(&link.target) {
                 links_by_id.insert(link.link_id.clone(), link.clone());
             }
         }
-        let mut links = links_by_id.into_values().collect::<Vec<_>>();
-        links.sort_by(|left, right| left.link_id.cmp(&right.link_id));
-        Ok(links.into_iter().map(link_to_dto).collect())
+        Ok(links_by_id.into_values().collect())
     }
 
     /// Merge outgoing links and incoming backlinks for a set of selected
     /// objects, returning one row per counterpart reference.
     ///
-    /// This keeps the bidirectional semantics in Core so desktop, Android and
-    /// HarmonyOS show the same relationships. Links whose target is only a
-    /// canvas navigation route have no stable object reference and are skipped.
+    /// The incoming lookup scans the stores once for all selected identities.
+    /// Canvas navigation routes have no stable object reference and are skipped.
     pub fn list_reference_neighbors(
         &self,
         references: Vec<AnnotationObjectRefDto>,
@@ -1822,14 +1829,14 @@ impl WriterCoreApi {
                     note(target, true, link.link_id);
                 }
             }
-            for link in self.find_backlinks(AnnotationTargetDto {
-                object_ref: Some(selected_ref.clone()),
-                canvas_route: None,
+        }
+        if !seen_selected.is_empty() {
+            for link in self.backlinks_matching(|target| {
+                target
+                    .object_ref()
+                    .is_some_and(|reference| seen_selected.contains(reference))
             })? {
-                if link.deleted_at_ms.is_some() {
-                    continue;
-                }
-                note(link.source, false, link.link_id);
+                note(object_ref_to_dto(link.source), false, link.link_id);
             }
         }
 

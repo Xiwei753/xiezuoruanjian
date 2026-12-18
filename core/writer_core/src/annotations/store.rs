@@ -1200,6 +1200,16 @@ pub fn find_backlinks(
     projects_root: &Path,
     target: &LinkTarget,
 ) -> crate::Result<Vec<ObjectLink>> {
+    find_backlinks_matching(app_data_root, projects_root, |candidate| candidate == target)
+}
+
+/// Walk each annotation store once, returning active links matching any target
+/// selected by the caller.
+pub(crate) fn find_backlinks_matching(
+    app_data_root: &Path,
+    projects_root: &Path,
+    matches_target: impl Fn(&LinkTarget) -> bool,
+) -> crate::Result<Vec<ObjectLink>> {
     let entries = match fs::read_dir(projects_root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -1230,13 +1240,13 @@ pub fn find_backlinks(
     for (project_root, project_id) in projects {
         let store = AnnotationStore::new(&project_root, &project_id);
         for link in store.list_links()? {
-            if &link.target == target {
+            if matches_target(&link.target) {
                 backlinks.push(link);
             }
         }
     }
     for link in AnnotationStore::global(app_data_root).list_links()? {
-        if &link.target == target {
+        if matches_target(&link.target) {
             backlinks.push(link);
         }
     }
