@@ -104,20 +104,6 @@ Menu {
         onTriggered: editorContextMenu.openLinkPicker(null)
     }
     MenuItem {
-        text: qsTr("登记名称")
-        icon.name: "contact-new"
-        enabled: !!editorContextMenu.editorItem && editorContextMenu.editorItem.has_selection
-                 && String(editorContextMenu.editorItem.selected_text()).trim().length > 0
-                 && !!editorContextMenu.annotationBackendRef
-        onTriggered: {
-            editorContextMenu.pendingSourceRef = editorContextMenu.sourceForAction()
-            if (editorContextMenu.pendingSourceRef) {
-                nameField.text = String(editorContextMenu.editorItem.selected_text()).trim()
-                registerNameDialog.open()
-            }
-        }
-    }
-    MenuItem {
         text: qsTr("查看引用")
         icon.name: "view-list-details"
         enabled: !!editorContextMenu.annotationBackendRef
@@ -191,31 +177,6 @@ Menu {
                 if (editorContextMenu.editorControllerRef && editorContextMenu.editorControllerRef.refreshChapterAnnotations)
                     editorContextMenu.editorControllerRef.refreshChapterAnnotations()
             }
-        }
-    }
-
-    Dialog {
-        id: registerNameDialog
-        title: qsTr("登记名称")
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        contentItem: TextField { id: nameField; placeholderText: qsTr("名称") }
-        onAccepted: {
-            if (!editorContextMenu.annotationBackendRef || !editorContextMenu.pendingSourceRef || !nameField.text.trim())
-                return
-            var raw = editorContextMenu.annotationBackendRef.create_named_entry_json(
-                String(editorContextMenu.pendingSourceRef.projectId), nameField.text.trim(), "[]", "[]", true)
-            var entry = editorContextMenu.parseData(raw)
-            if (!entry || !entry.entryId) return
-            var target = { objectRef: {
-                kind: "namedEntry", projectId: String(editorContextMenu.pendingSourceRef.projectId),
-                objectId: String(entry.entryId)
-            } }
-            editorContextMenu.annotationBackendRef.create_link_json(
-                JSON.stringify(editorContextMenu.pendingSourceRef), JSON.stringify(target))
-            if (editorContextMenu.editorControllerRef && editorContextMenu.editorControllerRef.refreshChapterAnnotations)
-                editorContextMenu.editorControllerRef.refreshChapterAnnotations()
         }
     }
 }

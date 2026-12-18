@@ -320,5 +320,4 @@
     <string name="annotation_no_backlinks">No other objects refer here yet</string>
     <string name="annotation_remove_link">Remove</string>
     <string name="annotation_context_tags_links">Tags and links</string>
-    <string name="annotation_context_register_name">Register name</string>
 </resources>

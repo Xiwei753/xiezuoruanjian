@@ -75,7 +75,6 @@ Item {
     property var pendingLinkSource: null
     property string pendingLinkId: ""
     property var pendingLinkTarget: null
-    property string pendingName: ""
 
     // Issue #1014：由 main.qml 注入的统一页面骨架状态。
     property var layoutState: null
@@ -915,10 +914,6 @@ Item {
                             root.pendingLinkId = ""
                             root.pendingLinkTarget = null
                             annotationLinkPicker.open()
-                        } else if (action === "registerName") {
-                            var itemName = String(title || targetRef.objectId)
-                            root.pendingName = itemName
-                            registerNameDialog.open()
                         } else if (root.embedded) {
                             root.annotationToolRequested("tags")
                         } else {
@@ -1312,32 +1307,6 @@ Item {
         contentItem: Label {
             text: libraryError.text
             wrapMode: Text.Wrap
-        }
-    }
-
-    Dialog {
-        id: registerNameDialog
-        title: qsTr("登记名称")
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        contentItem: TextField { id: nameField; text: root.pendingName }
-        onAccepted: {
-            if (!root.annotationBackendRef || !root.annotationProjectId || !nameField.text.trim()) return
-            var raw = root.annotationBackendRef.create_named_entry_json(
-                root.annotationProjectId, nameField.text.trim(), "[]", "[]", true)
-            var envelope = null
-            try { envelope = JSON.parse(String(raw || "{}")) } catch (e) {}
-            var entry = envelope && envelope.success === true ? envelope.data : null
-            if (entry && entry.entryId && root.pendingLinkSource) {
-                var namedTarget = { objectRef: {
-                    kind: "namedEntry", projectId: root.annotationProjectId,
-                    objectId: String(entry.entryId)
-                } }
-                root.annotationBackendRef.create_link_json(
-                    JSON.stringify(root.pendingLinkSource), JSON.stringify(namedTarget))
-                Qt.callLater(starMapTools.refresh)
-            }
         }
     }
 

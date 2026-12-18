@@ -2663,12 +2663,6 @@ Item {
                                                    selectedNodeForMenu ? selectedNodeForMenu.id : "", "")
         }
         MenuItem {
-            text: qsTr("登记名称")
-            onTriggered: requestAnnotationAction("registerName", "starMapNode",
-                selectedNodeForMenu ? selectedNodeForMenu.id : "",
-                selectedNodeForMenu ? selectedNodeForMenu.title : "")
-        }
-        MenuItem {
             text: qsTr("查看引用")
             onTriggered: requestAnnotationAction("viewReferences", "starMapNode",
                                                    selectedNodeForMenu ? selectedNodeForMenu.id : "", "")
@@ -2868,12 +2862,6 @@ Item {
             text: qsTr("添加超链接")
             onTriggered: requestAnnotationAction("link", "starMapEmbed",
                 selectedEmbedForMenu ? selectedEmbedForMenu.instanceId : "", "")
-        }
-        MenuItem {
-            text: qsTr("登记名称")
-            onTriggered: requestAnnotationAction("registerName", "starMapEmbed",
-                selectedEmbedForMenu ? selectedEmbedForMenu.instanceId : "",
-                selectedEmbedForMenu ? selectedEmbedForMenu.label : "")
         }
         MenuItem {
             text: qsTr("查看引用")

@@ -68,7 +68,6 @@ data class WritingEditorContentParams(
 
 enum class AnnotationSelectionAction {
     TagsAndLinks,
-    RegisterName,
 }
 
 /**
@@ -203,7 +202,6 @@ private data class WritingEditorRuntime(
     val outputTransformation: OutputTransformation,
     val latestOnLinkedTextClick: State<((Int) -> Unit)?>,
     val annotationTagsLinksLabel: String,
-    val annotationRegisterNameLabel: String,
     val scope: CoroutineScope,
 )
 
@@ -274,7 +272,6 @@ private fun rememberWritingEditorRuntime(params: WritingEditorContentParams): Wr
         outputTransformation = outputTransformation,
         latestOnLinkedTextClick = latestOnLinkedTextClick,
         annotationTagsLinksLabel = stringResource(R.string.annotation_context_tags_links),
-        annotationRegisterNameLabel = stringResource(R.string.annotation_context_register_name),
         scope = scope,
     )
 }
@@ -317,7 +314,6 @@ private fun WritingEditorBasicTextField(
                             bridge = bridge,
                             onAnnotationSelectionAction = onAnnotationSelectionAction,
                             tagsLinksLabel = runtime.annotationTagsLinksLabel,
-                            registerNameLabel = runtime.annotationRegisterNameLabel,
                         )
                     }
                 },
@@ -344,24 +340,18 @@ private fun WritingEditorBasicTextField(
 }
 
 /**
- * 批注右键菜单项 — 非折叠选区提供「标签与链接」「注册名称」两条动作。
+ * 批注右键菜单项 — 非折叠选区提供「标签与链接」动作。
  * 点击时重新读取选区与正文，与提取前一致。
  */
 private fun TextContextMenuBuilderScope.annotationContextMenuItems(
     bridge: EditorTextFieldStateBridge,
     onAnnotationSelectionAction: (AnnotationSelectionAction, ComposeTextRange, String) -> Unit,
     tagsLinksLabel: String,
-    registerNameLabel: String,
 ) {
     separator()
     item(key = AnnotationTagsLinksMenuKey, label = tagsLinksLabel) {
         val selection = bridge.state.annotationSelectionSnapshot()
         onAnnotationSelectionAction(AnnotationSelectionAction.TagsAndLinks, selection.range, selection.text)
-        close()
-    }
-    item(key = AnnotationRegisterNameMenuKey, label = registerNameLabel) {
-        val selection = bridge.state.annotationSelectionSnapshot()
-        onAnnotationSelectionAction(AnnotationSelectionAction.RegisterName, selection.range, selection.text)
         close()
     }
 }
@@ -430,8 +420,6 @@ private suspend fun AwaitPointerEventScope.awaitPointerRelease(down: PointerInpu
 }
 
 private data object AnnotationTagsLinksMenuKey
-
-private data object AnnotationRegisterNameMenuKey
 
 /**
  * 处理 TextLayoutResult — 提取以降低认知复杂度。
