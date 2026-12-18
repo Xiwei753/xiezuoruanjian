@@ -25,6 +25,7 @@ impl super::WriterAppService {
         self.api.create_starmap(&title, &desc, None)
     }
 
+    #[cfg(feature = "harmony-ffi")]
     pub(crate) fn starmap_object_exists(
         &self,
         starmap_id: &str,

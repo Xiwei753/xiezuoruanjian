@@ -179,6 +179,7 @@ impl super::super::WriterCore {
     }
 
     /// Checks the loaded canvas without creating a graph snapshot or resolving asset bindings.
+    #[cfg(feature = "harmony-ffi")]
     pub(crate) fn starmap_object_exists(
         &self,
         starmap_id: &str,

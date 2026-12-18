@@ -64,11 +64,9 @@ fn load_state_for_target(
     group: Option<&AppDataGroup>,
 ) -> crate::Result<SyncState> {
     match group {
-        Some(group) => SyncService::load_sync_state_read_only_for_group(
-            &planned.target_live_root,
-            group,
-            None,
-        ),
+        Some(group) => {
+            SyncService::load_sync_state_read_only_for_group(&planned.target_live_root, group, None)
+        }
         None => SyncService::load_sync_state_read_only(&planned.target_live_root, None),
     }
 }
@@ -116,8 +114,7 @@ fn target_has_local_work(
 
     let project_ledger;
     let ledger = if planned.target.scope == SyncScope::Project {
-        project_ledger =
-            crate::sync::local_mutations::latest_ledger(&planned.target_live_root)?;
+        project_ledger = crate::sync::local_mutations::latest_ledger(&planned.target_live_root)?;
         &project_ledger
     } else {
         app_ledger
@@ -132,7 +129,10 @@ fn target_has_local_work(
 }
 
 fn is_starmap_group(planned: &PlannedTarget) -> bool {
-    matches!(planned.target.app_group.as_ref(), Some(AppDataGroup::Starmap(_)))
+    matches!(
+        planned.target.app_group.as_ref(),
+        Some(AppDataGroup::Starmap(_))
+    )
 }
 
 /// 按远端变化路径和本地待同步事实过滤目标集。
@@ -152,10 +152,7 @@ pub(crate) fn filter_targets_for_changed_paths(
     let mut keep = BTreeSet::new();
     for (index, planned) in plan.targets.iter().enumerate() {
         let prefix = planned.target.remote_prefix.as_str();
-        if paths
-            .iter()
-            .any(|path| path_is_under_prefix(path, prefix))
-        {
+        if paths.iter().any(|path| path_is_under_prefix(path, prefix)) {
             keep.insert(index);
         }
     }
@@ -169,18 +166,17 @@ pub(crate) fn filter_targets_for_changed_paths(
             || path == "projects"
             || path.starts_with("projects/");
         managed
-            && !plan.targets.iter().any(|planned| {
-                path_is_under_prefix(path, planned.target.remote_prefix.as_str())
-            })
+            && !plan
+                .targets
+                .iter()
+                .any(|planned| path_is_under_prefix(path, planned.target.remote_prefix.as_str()))
     });
     if unmatched_managed_path {
         return Ok(plan.targets.clone());
     }
 
     let app_ledger = crate::sync::local_mutations::latest_ledger(&plan.app_data_root)?;
-    let current_device_id = crate::settings::load_device_info(&plan.app_data_root)
-        .map_err(crate::Error::from)?
-        .device_id;
+    let current_device_id = crate::settings::load_device_info(&plan.app_data_root)?.device_id;
     let current_device_id = if current_device_id.is_empty() {
         None
     } else {
@@ -200,7 +196,9 @@ pub(crate) fn filter_targets_for_changed_paths(
 
     // StarmapIndex 是星图组发布/清理的依赖组；有一张星图参与时让它也在本轮
     // 参与，沿用原有 transfer guard 的等待顺序。
-    let has_affected_starmap = keep.iter().any(|index| is_starmap_group(&plan.targets[*index]));
+    let has_affected_starmap = keep
+        .iter()
+        .any(|index| is_starmap_group(&plan.targets[*index]));
     if has_affected_starmap {
         for (index, planned) in plan.targets.iter().enumerate() {
             if matches!(planned.target.app_group, Some(AppDataGroup::StarmapIndex)) {
@@ -217,4 +215,3 @@ pub(crate) fn filter_targets_for_changed_paths(
         .map(|(_, planned)| planned.clone())
         .collect())
 }
-

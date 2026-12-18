@@ -110,10 +110,7 @@ impl SyncProvider for GitHubProvider {
         self.list_objects_from_trees(prefix)
     }
 
-    fn path_version_in_snapshot(
-        &self,
-        path: &str,
-    ) -> Result<Option<RemoteVersion>, ProviderError> {
+    fn path_version_in_snapshot(&self, path: &str) -> Result<Option<RemoteVersion>, ProviderError> {
         self.snapshot_object_version(path)
     }
 
