@@ -6,6 +6,19 @@ Item {
     QtObject {
         id: backend
         property int routingCalls: 0
+        property int requestedMoves: 0
+        property int workspacePolls: 0
+        property var expectedEvent: null
+        signal starmap_scene_move_finished(string key, int requestId, string resultJson, string edgesJson)
+        function request_scene_move(key, requestId, mapId, kind, id, patch) {
+            requestedMoves++
+            return true
+        }
+        function workspace_changes_since_json(offset) {
+            workspacePolls++
+            return {success: true, data: {nextOffset: offset + 1,
+                events: expectedEvent ? [expectedEvent] : []}}
+        }
         function create_scene_instance_id() { return "drag-preview-test" }
         function release_scene_cache(key) {}
         function sync_starmap_scene(key, data, nodes, embeds) { return { success: true } }
@@ -39,6 +52,52 @@ Item {
 
     TestCase {
         name: "StarMapDragPreview"
+        function test_release_waits_for_write_receipt_and_keeps_exact_routes() {
+            graph.nodesModel.clear()
+            graph.graphData = { nodes: [{id: "move", updatedAt: 9,
+                position: {x: 10, y: 20}}], edges: [], embeds: [] }
+            graph.nodesModel.append({ id: "move", x: 10, y: 20, width: 220, height: 64 })
+            graph.computeEdgeRenders(null)
+            const initial = backend.routingCalls
+            graph.computeEdgeRenders({ kind: "node", id: "move", x: 40, y: 50 })
+            verify(graph.queueSceneMove("node", "move", 40, 50, []))
+            verify(!graph.queueSceneMove("node", "move", 60, 70, []))
+            compare(backend.requestedMoves, 1)
+            compare(graph.graphData.nodes[0].position.x, 10)
+            graph.pollWorkspaceChanges()
+            compare(backend.workspacePolls, 0)
+            const key = graph.sceneCacheKey
+            const id = graph.pendingSceneMove.requestId
+            const payload = JSON.stringify({success: true, data: {id: "move", updatedAt: 10,
+                position: {x: 40, y: 50}}})
+            const routes = JSON.stringify([root.edge("confirmed", "node:move", "node:stay")])
+            backend.starmap_scene_move_finished(key, id + 1, payload, routes)
+            compare(graph.graphData.nodes[0].position.x, 10)
+            backend.starmap_scene_move_finished(key, id, payload, routes)
+            compare(graph.pendingSceneMove, null)
+            compare(graph.graphData.nodes[0].position.x, 40)
+            compare(graph.edgeRendersJson, routes)
+            compare(graph.dragAnchorId, "")
+            compare(backend.routingCalls, initial)
+            backend.expectedEvent = {kind: "starmap", starmapId: "qa", objectType: "starmap_node",
+                                     objectId: "move", revision: 10}
+            graph.pollWorkspaceChanges()
+            compare(backend.workspacePolls, 1)
+            compare(backend.routingCalls, initial)
+            backend.expectedEvent = null
+
+            graph.computeEdgeRenders({ kind: "node", id: "move", x: 60, y: 70 })
+            verify(graph.queueSceneMove("node", "move", 60, 70, []))
+            backend.starmap_scene_move_finished(key, graph.pendingSceneMove.requestId,
+                JSON.stringify({success: false, rawError: "write failed"}), "")
+            compare(graph.pendingSceneMove, null)
+            compare(graph.graphData.nodes[0].position.x, 40)
+            compare(graph.edgeRendersJson, routes)
+            compare(graph.dragAnchorId, "")
+            compare(backend.routingCalls, initial)
+            graph.nodesModel.clear()
+        }
+
         function test_drag_keeps_official_layout_and_routes_once_after_preview() {
             graph.graphData = { nodes: [], edges: [], embeds: [] }
             graph.nodesModel.append({ id: "move", x: 10, y: 20, width: 220, height: 64 })

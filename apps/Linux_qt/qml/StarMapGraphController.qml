@@ -49,6 +49,9 @@ QtObject {
     property string dragEdgesJson: "[]"
     property var dragEdgeLabels: []
     property var _dragIncidentEdges: []
+    property var pendingSceneMove: null
+    property int _nextMoveRequest: 0
+    property var _appliedMoveEvent: null
     property real _dragOriginX: 0
     property real _dragOriginY: 0
     // Issue #1035：节点卡片与子图圆壳的完整 world 几何快照。只在图数据 /
@@ -184,7 +187,7 @@ QtObject {
     // A local deletion has already committed Core events. Drain the same batch now
     // so the periodic reader does not rebuild the graph and tree a second time.
     function pollWorkspaceChanges(localDeletion) {
-        if (!starmapBackendRef || starmapId === "") return
+        if (!starmapBackendRef || starmapId === "" || pendingSceneMove) return
         var res = normalizeBackendResult(starmapBackendRef.workspace_changes_since_json(Math.max(0, workspaceEventCursor.offset)), "")
         var page = res && res.success ? res.data || {} : {}
         if (res && res.success)
@@ -208,8 +211,15 @@ QtObject {
             if ((event.kind === "starmapStructure" || event.objectType === "starmap_edge")
                     && _projectionAncestors.indexOf(event.starmapId) >= 0)
                 projectionChanged = true
-            if (event.starmapId === starmapId)
-                needLoadGraph = true
+            if (event.starmapId === starmapId) {
+                var applied = _appliedMoveEvent
+                if (applied && event.kind === "starmap" && event.objectType === applied.type
+                        && event.objectId === applied.id && event.revision === applied.revision) {
+                    _appliedMoveEvent = null
+                } else {
+                    needLoadGraph = true
+                }
+            }
             else if (graphDataCache)
                 delete graphDataCache[event.starmapId]
         }
@@ -1232,139 +1242,89 @@ QtObject {
         structureChanged();
     }
 
-    // Issue #798: 拖动结束后提交节点新位置。先持久化单节点 position，
-    // 后端成功后再浅拷贝新数组一次赋值更新 canonical model。
-    // 不再调用全量 saveLayout()，避免拖一个节点把所有节点逐个重写。
-    // 失败时 canonical model 不动，结束 transient move 后 delegate 因 binding
-    // 自动回旧位置（与 commitEmbedMove 顺序一致）。
-    function commitNodeMove(nodeId, nx, ny, trajectory) {
-        if (!ensureBackend()) return false;
-        var movePatch = { position: { x: nx, y: ny } }
-        // Issue #1036：轨迹只是回放显示辅助，最终坐标仍来自持久化 position。
+    // 保留抬手位置的临时预览，直到后台收到真实写盘回执和正式排线路径。
+    function queueSceneMove(kind, id, x, y, trajectory) {
+        if (pendingSceneMove || !ensureBackend())
+            return false
+        var embed = kind === "embed" ? getEmbed(id) : null
+        var portal = embed && embed.legacyPortalNodeId
+        var objectId = portal || id
+        var objectType = kind === "node" || portal ? "starmap_node" : "starmap_embed"
+        var revision = objectType === "starmap_node" ? revisionOfNode(objectId) : revisionOfEmbed(objectId)
+        var patch = { position: { x: x, y: y } }
         if (trajectory && trajectory.length > 0)
-            movePatch.trajectory = trajectory
-        var res = normalizeBackendResult(
-            starmapBackendRef.update_starmap_node(starmapId, nodeId, JSON.stringify(withExpectedRevision(movePatch, revisionOfNode(nodeId)))),
-            qsTr("更新节点位置失败")
-        );
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            var updated = res.data;
-            if (!updated || updated.id !== nodeId
-                    || !_replaceGraphObject("nodes", "id", nodeId, updated)
-                    || !updated.position) {
-            noteHumanActivity();
-            loadGraph(true);
-                return true;
-            }
-            var row = _nodeRowIndex(nodeId);
-            if (row >= 0) {
-                nodesModel.setProperty(row, "x", updated.position.x);
-                nodesModel.setProperty(row, "y", updated.position.y);
-            }
-            var renderIndex = _nodeRenderRows.findIndex(function(item) { return item.id === nodeId });
-            if (renderIndex >= 0) {
-                var nextRows = _nodeRenderRows.slice();
-                var moved = copyObject(nextRows[renderIndex]);
-                moved.x = updated.position.x;
-                moved.y = updated.position.y;
-                nextRows[renderIndex] = moved;
-                _nodeRenderRows = nextRows;
-            }
-            publishObjectGeometry();
-            computeEdgeRenders(null);
-            graphChanged();
-            return true;
-        } else {
-            _reloadOnConflict(res);
-            setError(backendErrorText(res, qsTr("更新节点位置失败")));
-            // 临时层没有修改正式路由；失败只丢弃预览（冲突由上面重载）。
-            clearDragEdgePreview();
-            return false;
+            patch.trajectory = trajectory
+        _nextMoveRequest = _nextMoveRequest >= 2147483647 ? 1 : _nextMoveRequest + 1
+        var request = { requestId: _nextMoveRequest, sceneKey: sceneCacheKey,
+                        kind: kind, id: id, x: x, y: y,
+                        objectId: objectId, objectType: objectType }
+        if (!starmapBackendRef.request_scene_move(sceneCacheKey, request.requestId, starmapId, kind, id,
+                JSON.stringify(withExpectedRevision(patch, revision)))) {
+            setError(kind === "embed" ? qsTr("更新子星图入口失败") : qsTr("更新节点位置失败"))
+            clearDragEdgePreview()
+            return false
         }
+        pendingSceneMove = request
+        return true
     }
 
-    // Issue #798: 拖动结束后提交 Embed 新位置。先持久化到后端，
-    // 再浅拷贝新数组一次赋值更新本地模型。
-    function commitEmbedMove(instanceId, nx, ny, trajectory) {
-        if (!ensureBackend()) return false;
-        var embedMovePatch = { position: { x: nx, y: ny } }
-        if (trajectory && trajectory.length > 0)
-            embedMovePatch.trajectory = trajectory
-        // Issue #801 评论 5896594591: 旧 portal 移动走 Node API。
-        var embed = getEmbed(instanceId);
-        if (embed && embed.legacyPortalNodeId) {
-            var nodeRes = normalizeBackendResult(
-                starmapBackendRef.update_starmap_node(starmapId, embed.legacyPortalNodeId, JSON.stringify(withExpectedRevision(embedMovePatch, revisionOfNode(embed.legacyPortalNodeId)))),
-                qsTr("更新节点位置失败")
-            );
-            if (nodeRes.success) {
-                clearError();
-                noteHumanActivity();
-                var updatedNode = nodeRes.data;
-                if (!updatedNode || updatedNode.id !== embed.legacyPortalNodeId
-                        || !_replaceGraphObject("nodes", "id", embed.legacyPortalNodeId, updatedNode)
-                        || !updatedNode.position) {
-            noteHumanActivity();
-            loadGraph(true);
-                    return true;
-                }
-                var nextEmbeds = [];
-                for (var i = 0; i < embedsModel.length; i++) {
-                    var em = copyObject(embedsModel[i]);
-                    if (em.instanceId === instanceId) {
-                        em.x = updatedNode.position.x;
-                        em.y = updatedNode.position.y;
-                    }
-                    nextEmbeds.push(em);
-                }
-                embedsModel = nextEmbeds;
-                publishObjectGeometry();
-                computeEdgeRenders(null);
-                graphChanged();
-                return true;
-            } else {
-                _reloadOnConflict(nodeRes);
-                setError(backendErrorText(nodeRes, qsTr("更新节点位置失败")));
-                clearDragEdgePreview();
-                return false;
+    function applySavedSceneMove(move, updated) {
+        var isNode = move.objectType === "starmap_node"
+        if (!updated || !updated.position || !_replaceGraphObject(
+                isNode ? "nodes" : "embeds", isNode ? "id" : "instanceId", move.objectId, updated))
+            return false
+        var pos = updated.position
+        if (move.kind === "node") {
+            var row = _nodeRowIndex(move.id)
+            if (row >= 0) {
+                nodesModel.setProperty(row, "x", pos.x)
+                nodesModel.setProperty(row, "y", pos.y)
             }
-        }
-        // 正式 Embed 继续走 Embed API（原逻辑不变）
-        var res = normalizeBackendResult(
-            starmapBackendRef.update_starmap_embed(starmapId, instanceId, JSON.stringify(withExpectedRevision(embedMovePatch, revisionOfEmbed(instanceId)))),
-            qsTr("更新子星图入口失败")
-        );
-        if (res.success) {
-            clearError();
-            var updated = res.data;
-            if (!updated || updated.instanceId !== instanceId
-                    || !_replaceGraphObject("embeds", "instanceId", instanceId, updated)
-                    || !updated.position) {
-            noteHumanActivity();
-            loadGraph(true);
-                return true;
-            }
-            var nextEmbeds = [];
-            for (var i = 0; i < embedsModel.length; i++) {
-                var em = copyObject(embedsModel[i]);
-                if (em.instanceId === instanceId) {
-                    em.x = updated.position.x;
-                    em.y = updated.position.y;
-                }
-                nextEmbeds.push(em);
-            }
-            embedsModel = nextEmbeds;
-            publishObjectGeometry();
-            computeEdgeRenders(null);
-            graphChanged();
-            return true;
+            _nodeRenderRows = _nodeRenderRows.map(function(node) {
+                return node.id === move.id ? Object.assign({}, node, { x: pos.x, y: pos.y }) : node
+            })
         } else {
-            _reloadOnConflict(res);
-            setError(backendErrorText(res, qsTr("更新子星图入口失败")));
-            clearDragEdgePreview();
-            return false;
+            embedsModel = embedsModel.map(function(embed) {
+                return embed.instanceId === move.id
+                    ? Object.assign({}, embed, { x: pos.x, y: pos.y }) : embed
+            })
+        }
+        publishObjectGeometry()
+        return true
+    }
+
+    property Connections sceneMoveReplies: Connections {
+        target: controller.starmapBackendRef
+        ignoreUnknownSignals: true
+        function onStarmap_scene_move_finished(key, requestId, resultJson, edgesJson) {
+            var move = controller.pendingSceneMove
+            if (!move || move.sceneKey !== key || move.requestId !== requestId)
+                return
+            controller.pendingSceneMove = null
+            controller.clearDragEdgePreview()
+            if (key !== controller.sceneCacheKey)
+                return
+            var failure = move.kind === "embed" ? qsTr("更新子星图入口失败") : qsTr("更新节点位置失败")
+            var result = controller.normalizeBackendResult(resultJson, failure)
+            if (!result.success) {
+                controller._reloadOnConflict(result)
+                controller.setError(controller.backendErrorText(result, failure))
+                return
+            }
+            controller.clearError()
+            controller.noteHumanActivity()
+            if (!edgesJson || !controller.applySavedSceneMove(move, result.data)) {
+                // 后台期间场景缓存有其他更新，旧路由不能覆盖；重新读取 Core。
+                controller.loadGraph(true)
+                return
+            }
+            controller._appliedMoveEvent = { type: move.objectType, id: move.objectId,
+                                             revision: result.data.updatedAt }
+            controller._sceneCacheDirty = false
+            controller._previewRouteKey = ""
+            controller._previewRouteBatch = null
+            controller.publishEdgeRenders(JSON.parse(edgesJson), edgesJson)
+            controller.graphChanged()
         }
     }
 
@@ -1560,21 +1520,16 @@ QtObject {
             return;
         var res = normalizeBackendResult(starmapBackendRef.compute_scene_edge_renders(
             sceneCacheKey, "", "", 0, 0, false), "");
-        if (res.success && res.data) {
-            var nextJson = JSON.stringify(res.data);
-            // 相机 / 选择变化但几何未变时保持同一字符串，原生边层不重新解析。
-            if (nextJson !== edgeRendersJson) {
-                edgeRenders = res.data;
-                edgeRendersJson = nextJson;
-                var labels = [];
-                for (var i = 0; i < res.data.length; i++) {
-                    var render = res.data[i];
-                    if (render.label && render.label.length > 0)
-                        labels.push(render);
-                }
-                edgeLabels = labels;
-            }
-        }
+        if (res.success && res.data)
+            publishEdgeRenders(res.data, JSON.stringify(res.data))
+    }
+
+    function publishEdgeRenders(renders, json) {
+        if (json === edgeRendersJson)
+            return
+        edgeRenders = renders
+        edgeRendersJson = json
+        edgeLabels = renders.filter(function(edge) { return !!edge.label })
     }
 
     // Issue #822 评论 5977278030：候选边预览（拉线用）。

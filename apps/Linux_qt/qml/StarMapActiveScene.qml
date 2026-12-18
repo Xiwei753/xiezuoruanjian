@@ -1155,6 +1155,8 @@ Item {
 
     // ── Router API：唯一输入主人按 hit.owner 直接调用这里 ──
     function applyMoveDelta(dxQtScene, dyQtScene) {
+        if (graphController.pendingSceneMove)
+            return false
         var ic = interactionController
         if (!ic || ic.pointerMode !== "move" || ic.moveScenePathKey !== scenePathKey)
             return false
@@ -1171,21 +1173,11 @@ Item {
         var id = ic.moveId
         var nx = ic.moveX
         var ny = ic.moveY
-        var committed = false
-        if (kind === "node" && id !== "") {
-            committed = graphController.commitNodeMove(id, nx, ny, ic.moveTrajectory)
-            logInteraction("move_end", "node", id, {
-                "toX": nx, "toY": ny, "commitSuccess": committed
-            })
-        } else if (kind === "embed" && id !== "") {
-            committed = graphController.commitEmbedMove(id, nx, ny, ic.moveTrajectory)
-            logInteraction("move_end", "embed", id, {
-                "toX": nx, "toY": ny, "commitSuccess": committed
-            })
+        if ((kind === "node" || kind === "embed") && id !== "") {
+            var queued = graphController.queueSceneMove(kind, id, nx, ny, ic.moveTrajectory)
+            logInteraction("move_end", kind, id, { "toX": nx, "toY": ny, "queued": queued })
         }
         ic.endMove()
-        // commitNodeMove / commitEmbedMove 已按落盘结果重算一次边几何；
-        // 这里不再触发第二次全量刷新。
     }
 
     function finishConnect() {
@@ -1356,6 +1348,8 @@ Item {
 
     // ── 边重绘：本画布 edgeRenders 只画本画布连线；瞬时 move 用共享状态机 override ──
     function currentMoveOverride() {
+        if (graphController.pendingSceneMove)
+            return graphController.pendingSceneMove
         if (!interactionController)
             return null
         var ic = interactionController
@@ -1371,7 +1365,8 @@ Item {
     }
 
     function refreshAllEdges() {
-        graphController.computeEdgeRenders(null)
+        if (!graphController.pendingSceneMove)
+            graphController.computeEdgeRenders(null)
     }
 
     Connections {
@@ -1379,7 +1374,8 @@ Item {
         function onPointerModeChanged() {
             if (scene.interactionController.pointerMode !== "connect")
                 scene._previewEdgeBatch = null
-            if (scene.interactionController.pointerMode !== "move")
+            if (scene.interactionController.pointerMode !== "move"
+                    && !graphController.pendingSceneMove)
                 graphController.clearDragEdgePreview()
         }
     }
@@ -1403,13 +1399,12 @@ Item {
         }
     }
 
+    readonly property var renderedMove: currentMoveOverride()
     function isMovingNode(id) {
-        return interactionController
-                ? interactionController.isMovingTarget(scenePathKey, "node", id) : false
+        return !!renderedMove && renderedMove.kind === "node" && renderedMove.id === id
     }
-    function isMovingEmbed(instanceId) {
-        return interactionController
-                ? interactionController.isMovingTarget(scenePathKey, "embed", instanceId) : false
+    function isMovingEmbed(id) {
+        return !!renderedMove && renderedMove.kind === "embed" && renderedMove.id === id
     }
 
     // =========================================================================
@@ -1424,7 +1419,7 @@ Item {
         if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
                 || scene.overviewDotsOnly || scene.ringVisible
                 || scene.editingNodeId !== "" || editOverlay._closingSnapshot
-                || (scene.interactionController && scene.interactionController.pointerMode === "move")
+                || scene.renderedMove
                 || !(scene.width > 0 && scene.height > 0)
                 || StarMapNodeMetrics.CARD_WIDTH * scene._safeZoom <= scene.width)
             return false
@@ -1681,12 +1676,12 @@ Item {
                     scene.editingNodeId === nodeId || closingSnapshot !== null
                 readonly property real worldX: closingSnapshot
                         ? closingSnapshot.worldX
-                        : isMoving && scene.interactionController
-                            ? scene.interactionController.moveX : nodeData.x
+                        : isMoving
+                            ? scene.renderedMove.x : nodeData.x
                 readonly property real worldY: closingSnapshot
                         ? closingSnapshot.worldY
-                        : isMoving && scene.interactionController
-                            ? scene.interactionController.moveY : nodeData.y
+                        : isMoving
+                            ? scene.renderedMove.y : nodeData.y
                 readonly property real cardWidth: closingSnapshot
                         ? closingSnapshot.worldWidth
                         : nodeData.width !== undefined && nodeData.width > 0
@@ -1844,10 +1839,10 @@ Item {
 
             readonly property var embedData: modelData
             readonly property bool isMoving: scene.isMovingEmbed(embedData.instanceId)
-            readonly property real worldX: isMoving && scene.interactionController
-                    ? scene.interactionController.moveX : embedData.x
-            readonly property real worldY: isMoving && scene.interactionController
-                    ? scene.interactionController.moveY : embedData.y
+            readonly property real worldX: isMoving
+                    ? scene.renderedMove.x : embedData.x
+            readonly property real worldY: isMoving
+                    ? scene.renderedMove.y : embedData.y
 
             dt: scene.dt
             parentScene: scene

@@ -142,3 +142,31 @@ fn readonly_route_cannot_mask_editable_hit_in_scene_cache() {
         Some("e2")
     );
 }
+
+#[test]
+fn saved_move_on_owned_snapshot_keeps_original_scene_until_receipt() {
+    let mut original = scene(
+        vec![edge("e1", path("a", "a1"), path("b", "b1"))],
+        &["e1"],
+        true,
+    );
+    original.generation = 42;
+    let before = original.edge_renders(None);
+    let mut snapshot = original.routing_snapshot();
+    assert_eq!(snapshot.generation, 42);
+    assert!(snapshot.edge_renders.is_empty());
+    let movement = SceneMoveOverride::Embed {
+        id: "a".into(),
+        x: 32.,
+        y: 80.,
+    };
+    snapshot.apply_saved_move(movement.clone());
+    let committed = snapshot.edge_renders(None);
+    assert_ne!(coords(&before[0]), coords(&committed[0]));
+    assert_eq!(coords(&original.edge_renders(None)[0]), coords(&before[0]));
+    assert_eq!(
+        coords(&original.edge_renders(Some(&movement))[0]),
+        coords(&committed[0])
+    );
+    assert_eq!(snapshot.editable_edges().count(), 0);
+}
