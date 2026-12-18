@@ -53,6 +53,10 @@ Item {
     MotionTokens { id: motion }
     property var starmapBackendRef: null
     property var workspaceGeneration: 0
+    QtObject {
+        id: eventCursor
+        property double offset: -1
+    }
     // Issue #1072：全局库 / 作品库各一个模型实例，状态互不覆盖。
     required property var globalLibraryModelRef
     required property var projectLibraryModelRef
@@ -439,6 +443,18 @@ Item {
         }
     }
 
+    function primeWorkspaceEvents() {
+        if (eventCursor.offset >= 0 || !starmapBackendRef
+                || !starmapBackendRef.workspace_changes_since_json)
+            return
+        // 目录也可能早于画布读取快照。两个入口共用边界，以免漏掉
+        // 正好在目录加载与画布加载之间到达的结构事件。
+        var raw = starmapBackendRef.workspace_changes_since_json(0)
+        var result = raw && raw.success !== undefined ? raw : backendEnvelope(raw)
+        if (result && result.success)
+            eventCursor.offset = (result.data || {}).nextOffset || 0
+    }
+
     function projectIdForStarmap(id) {
         if (starmapBackendRef && id && starmapBackendRef.get_starmap_json) {
             try {
@@ -770,6 +786,7 @@ Item {
                     libraryProjectScopeJson: root.libraryProjectId !== ""
                         ? root.projectLibraryScopeJson : ""
                     selectedObjectKey: canvas.treeSelectionObjectKey
+                    onBeforeTreeSnapshot: root.primeWorkspaceEvents()
                     onRowsChanged: {
                         // 目录的根行已包含 Core 最新标题；只更新壳层显示，不重新打开画布。
                         var entry = navigationTree.rows[0]
@@ -896,6 +913,7 @@ Item {
                     }
                     starmapId: root.starmapId
                     starmapBackendRef: root.starmapBackendRef
+                    workspaceEventCursor: eventCursor
                     annotationProjectId: root.annotationProjectId
                     libraryProjectScopeJson: root.libraryProjectId !== ""
                         ? root.projectLibraryScopeJson : ""

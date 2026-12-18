@@ -106,17 +106,17 @@ QtObject {
 
     // Issue #1010：同机其他进程（如 MCP）修改星图后，通过 Core 事件流
     // 增量感知并重新读取图数据，避免继续用旧 graphData 覆盖外部修改。
-    // 事件偏移属于工作区，不随活动画布的 ID 变化；退场快照不消费这条流。
+    // 一个 Canvas 的活动 Scene 共用事件位置；退场快照不消费这条流。
     property bool observeWorkspaceChanges: true
-    property double _workspaceEventOffset: 0
+    property QtObject workspaceEventCursor: QtObject { property double offset: -1 }
     property Timer workspaceChangeTimer: Timer {
         interval: 1500
         repeat: true
-        running: controller.observeWorkspaceChanges && controller.starmapId !== ""
+        running: controller.observeWorkspaceChanges && controller.loadedStarmapId !== ""
         onTriggered: controller.pollWorkspaceChanges()
     }
 
-    // 切换画布不额外同步轮询工作区事件；已有计时器持续跟进同一份偏移。
+    // 首个快照前建立基线；基线之后到达的事件由活动 Scene 消费。
 
     // Issue #814 评论 5935285879: 共享选中控制器与本 Scene 的 pathKey。
     // selectNode/selectEdge/selectEmbed/clearSelection 改成调用共享 selectionController，
@@ -164,14 +164,25 @@ QtObject {
             starmapBackendRef.note_starmap_operation(starmapId)
     }
 
+    function initializeWorkspaceEventCursor() {
+        if (!observeWorkspaceChanges || workspaceEventCursor.offset >= 0
+                || !starmapBackendRef || !starmapBackendRef.workspace_changes_since_json)
+            return
+        // Core 只返回完整行后的偏移。必须在读快照之前取得，避免漏掉
+        // 读图与开始轮询之间由另一进程提交的变更。
+        var res = normalizeBackendResult(starmapBackendRef.workspace_changes_since_json(0), "")
+        if (res && res.success)
+            workspaceEventCursor.offset = (res.data || {}).nextOffset || 0
+    }
+
     // A local deletion has already committed Core events. Drain the same batch now
     // so the periodic reader does not rebuild the graph and tree a second time.
     function pollWorkspaceChanges(localDeletion) {
         if (!starmapBackendRef || starmapId === "") return
-        var res = normalizeBackendResult(starmapBackendRef.workspace_changes_since_json(_workspaceEventOffset), "")
+        var res = normalizeBackendResult(starmapBackendRef.workspace_changes_since_json(Math.max(0, workspaceEventCursor.offset)), "")
         var page = res && res.success ? res.data || {} : {}
         if (res && res.success)
-            _workspaceEventOffset = page.nextOffset || 0
+            workspaceEventCursor.offset = page.nextOffset || 0
         var events = page.events || []
         var structureEvents = []
         var needLoadGraph = localDeletion === true
@@ -432,6 +443,7 @@ QtObject {
             return;
         }
         if (!ensureBackend()) return;
+        initializeWorkspaceEventCursor();
         refreshAncestorEdges(false)
 
         // 同图缓存命中：只重建当前 Scene 的模型，不再读 Core，也不做整图

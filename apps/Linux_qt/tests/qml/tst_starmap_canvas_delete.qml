@@ -70,6 +70,55 @@ Item {
         observeWorkspaceChanges: false
     }
 
+    QtObject {
+        id: observerBackend
+        property int reads: 0
+        property var requestedOffsets: []
+        property int publishedOffset: 10
+        property bool writeDuringFirstRead: true
+
+        function create_scene_instance_id() { return "test-observer" }
+        function release_scene_cache(key) {}
+        function sync_starmap_scene(key, data, nodes, embeds) { return { success: true } }
+        function compute_scene_edge_renders(key, kind, id, x, y, moved) {
+            return { success: true, data: [] }
+        }
+        function get_starmap_graph(id) {
+            reads++
+            const revision = publishedOffset
+            if (writeDuringFirstRead) {
+                writeDuringFirstRead = false
+                publishedOffset = 20
+            }
+            return { success: true, data: { graph: { nodes: [], edges: [], embeds: [],
+                                                    links: [], packageRevision: revision } } }
+        }
+        function workspace_changes_since_json(offset) {
+            requestedOffsets = requestedOffsets.concat([offset])
+            const events = offset < publishedOffset
+                ? [{ kind: "starmap", starmapId: "live-map", objectType: "starmap_node",
+                     revision: publishedOffset }]
+                : []
+            return { success: true, data: { events: events, nextOffset: publishedOffset } }
+        }
+    }
+
+    QtObject {
+        id: cursor
+        property double offset: -1
+    }
+
+    Component {
+        id: observedGraph
+        Sujian.StarMapGraphController {
+            starmapId: "live-map"
+            starmapBackendRef: observerBackend
+            textMeasurer: QtObject {
+                function measureNode(node) { return { width: 120, height: 48 } }
+            }
+        }
+    }
+
     TestCase {
         name: "StarMapCanvasDelete"
         when: windowShown
@@ -88,6 +137,28 @@ Item {
             fakeCanvas.canDeleteSelectedNode = false
             keyClick(Qt.Key_Delete)
             compare(fakeCanvas.deleteRequests, 1)
+        }
+
+        function test_first_snapshot_skips_history_but_keeps_a_concurrent_write() {
+            const first = createTemporaryObject(observedGraph, graph, { workspaceEventCursor: cursor })
+            verify(first)
+            first.loadGraph(false)
+            compare(first.graphData.packageRevision, 10)
+            compare(cursor.offset, 10)
+            compare(observerBackend.requestedOffsets, [0])
+            first.pollWorkspaceChanges()
+            compare(first.graphData.packageRevision, 20)
+            compare(observerBackend.requestedOffsets, [0, 10])
+            compare(observerBackend.reads, 2)
+            first.pollWorkspaceChanges()
+            compare(observerBackend.reads, 2)
+
+            const second = createTemporaryObject(observedGraph, graph, { workspaceEventCursor: cursor })
+            verify(second)
+            second.loadGraph(false)
+            second.pollWorkspaceChanges()
+            compare(observerBackend.requestedOffsets, [0, 10, 20, 20])
+            compare(observerBackend.reads, 3)
         }
 
         function test_missing_definition_can_be_deleted_and_refreshes_once() {

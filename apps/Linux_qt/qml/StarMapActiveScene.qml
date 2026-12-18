@@ -98,6 +98,7 @@ Item {
 
     // 跨 Scene 共享的图 DTO / revision 缓存（Canvas 持有）。
     property var graphDataCache: null
+    property QtObject workspaceEventCursor: QtObject { property double offset: -1 }
     property var ancestorProjectionCache: null
     property var frozenRenderState: null
     property int previewRequestSerial: 0
@@ -267,6 +268,7 @@ Item {
         edgeLabelPointSize: scene.dt.fontSmPt
         pathKey: scene.scenePathKey
         graphDataCache: scene.graphDataCache
+        workspaceEventCursor: scene.workspaceEventCursor
         ancestorProjectionCache: scene.ancestorProjectionCache
         frozenRenderState: scene.frozenRenderState ? scene.frozenRenderState.graph : null
         observeWorkspaceChanges: scene.interactive

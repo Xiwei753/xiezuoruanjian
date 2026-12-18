@@ -87,6 +87,7 @@ Rectangle {
         }
     }
 
+    signal beforeTreeSnapshot()
     signal routeActivated(string rootStarmapId, string segmentsJson, string routeKey)
     signal objectActivated(string rootStarmapId, string segmentsJson,
                            string kind, string objectId, string objectKey)
@@ -227,6 +228,7 @@ Rectangle {
             return
         var rootId = String(rootStarmapId || "")
         var keys = Array.isArray(expandedKeys) ? expandedKeys : []
+        beforeTreeSnapshot()
         starmapTreeModel.set_root_starmap_id(rootId)
         var refreshed = starmapTreeModel.refresh()
         root.loadError = refreshed ? "" : root.loadError
