@@ -63,14 +63,10 @@ fn profile_remote_url(config: &SyncConfigDto) -> &str {
     }
 }
 
-fn same_remote_origin(old_url: &str, new_url: &str) -> bool {
-    if old_url == new_url {
-        return true;
-    }
-    match (url::Url::parse(old_url), url::Url::parse(new_url)) {
-        (Ok(old), Ok(new)) => old.host().is_some() && old.origin() == new.origin(),
-        _ => false,
-    }
+fn remote_url_origin(url: &str) -> Option<url::Origin> {
+    let parsed = url::Url::parse(url).ok()?;
+    parsed.host()?;
+    Some(parsed.origin())
 }
 
 fn record_sync_diagnostic(
@@ -546,6 +542,9 @@ impl WriterCoreApi {
 
     /// Edit the persisted profile under one Core guard. A missing credential
     /// update keeps the existing global credential; an empty string clears it.
+    /// A stored credential must be confirmed (or cleared) only when a previously
+    /// configured remote origin is replaced; setting a first URL while no origin
+    /// was saved keeps the credential without asking for it again.
     pub fn update_sync_profile(
         &self,
         edit_config: impl FnOnce(&mut SyncConfigDto),
@@ -567,9 +566,12 @@ impl WriterCoreApi {
         edit_config(&mut config);
         let new_url = profile_remote_url(&config);
         let saved_credential = before_secrets.any_secret();
+        let old_origin = remote_url_origin(&old_url);
+        let new_origin = remote_url_origin(new_url);
         if credential_update.is_none()
-            && !new_url.is_empty()
-            && !same_remote_origin(&old_url, new_url)
+            && old_origin.is_some()
+            && new_origin.is_some()
+            && old_origin != new_origin
             && saved_credential.is_some()
         {
             return Err(CredentialRequiredForNewOrigin);

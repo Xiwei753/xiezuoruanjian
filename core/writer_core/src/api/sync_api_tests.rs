@@ -664,6 +664,42 @@ fn sync_profile_preserves_an_unchanged_credential_and_requires_one_for_a_new_ori
 
 #[test]
 #[cfg(feature = "github-api")]
+fn sync_profile_accepts_the_first_remote_with_an_existing_credential() {
+    let dir = tempdir().unwrap();
+    let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
+    api.update_sync_profile(
+        |config| config.provider_config = None,
+        Some("fixture-token".to_string()),
+    )
+    .unwrap();
+
+    api.update_sync_profile(
+        |config| {
+            config.active_provider = "git_https".to_string();
+            config.provider_config = Some(ProviderConfigDto::GitHttps {
+                remote_url: "https://github.com/example/book.git".to_string(),
+                branch: "main".to_string(),
+                username: String::new(),
+            });
+        },
+        None,
+    )
+    .unwrap();
+
+    let config = api.load_sync_config().unwrap();
+    assert_eq!(
+        config.provider_config,
+        Some(ProviderConfigDto::GitHttps {
+            remote_url: "https://github.com/example/book.git".to_string(),
+            branch: "main".to_string(),
+            username: String::new(),
+        })
+    );
+    assert!(api.load_sync_secrets().unwrap().provider_secrets.is_some());
+}
+
+#[test]
+#[cfg(feature = "github-api")]
 fn sync_profile_does_not_overwrite_an_undecodable_secret() {
     let dir = tempdir().unwrap();
     let api = WriterCoreApi::new(dir.path(), dir.path().join("projects"));
