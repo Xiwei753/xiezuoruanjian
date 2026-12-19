@@ -575,41 +575,36 @@ pub(crate) fn get_commit_tree_sha(
         })
 }
 
-/// 读取一个 tree 下全部 blob 的路径 → SHA；截断或不存在时返回 `None`，
-/// 表示无法据此给出完整差异。
-fn recursive_blob_versions(
+/// 读取一个目录 tree 的直接子项（非递归）；404/422 或截断时返回 `None`。
+fn read_directory_entries(
     transport: &dyn SyncTransport,
     api_base: &str,
     token: &str,
     tree_sha: &str,
-) -> Result<Option<std::collections::HashMap<String, String>>, ProviderError> {
-    let response = get_tree(transport, api_base, token, tree_sha, true)?;
+) -> Result<Option<Vec<TreeEntry>>, ProviderError> {
+    let response = get_tree(transport, api_base, token, tree_sha, false)?;
     if matches!(response.status, 404 | 422) {
         return Ok(None);
     }
     if !(200..300).contains(&response.status) {
         return Err(map_http_error(
-            "get recursive tree",
+            "get directory tree diff",
             response.status,
             String::from_utf8(response.body).unwrap_or_default(),
         ));
     }
     let body = String::from_utf8(response.body).unwrap_or_default();
-    let (entries, truncated) = parse_tree_response(&body, "changed paths tree")?;
+    let (entries, truncated) = parse_tree_response(&body, "directory tree diff")?;
     if truncated {
         return Ok(None);
     }
-    let mut blobs = std::collections::HashMap::new();
-    for entry in entries {
-        if entry.entry_type == "blob" {
-            blobs.insert(entry.path.trim_start_matches('/').to_string(), entry.sha);
-        }
-    }
-    Ok(Some(blobs))
+    Ok(Some(entries))
 }
 
-/// 用 Git Database tree API 计算 base..head 的完整变更路径集合，无 compare
-/// API 的 300 文件上限。base 不是 head 祖先也可用；只有 tree 不可读或被截断时
+/// 用 Git Database tree API 逐目录比较 base..head 的完整变更路径集合。
+///
+/// 只递归内容 SHA 不同的子树；相同子树不展开，大小不设上限，也不依赖
+/// recursive tree 的 10 万条目 / 7MB 截断上限。只有提交或目录树不可读时
 /// 返回 `None`，由调用方退回完整扫描。
 pub(crate) fn changed_paths_between_trees(
     transport: &dyn SyncTransport,
@@ -624,24 +619,82 @@ pub(crate) fn changed_paths_between_trees(
     let Some(head_tree) = get_commit_tree_sha(transport, api_base, token, head)? else {
         return Ok(None);
     };
-    if base_tree == head_tree {
-        return Ok(Some(Vec::new()));
-    }
-    let Some(base_blobs) = recursive_blob_versions(transport, api_base, token, &base_tree)? else {
-        return Ok(None);
-    };
-    let Some(head_blobs) = recursive_blob_versions(transport, api_base, token, &head_tree)? else {
-        return Ok(None);
-    };
+    let mut pending: Vec<(String, Option<String>, Option<String>)> =
+        vec![(String::new(), Some(base_tree), Some(head_tree))];
     let mut paths: Vec<String> = Vec::new();
-    for (path, sha) in &base_blobs {
-        if head_blobs.get(path) != Some(sha) {
-            paths.push(path.clone());
+    while let Some((prefix, base_sha, head_sha)) = pending.pop() {
+        if base_sha == head_sha {
+            continue;
         }
-    }
-    for path in head_blobs.keys() {
-        if !base_blobs.contains_key(path) {
-            paths.push(path.clone());
+        let Some(base_entries) = (match &base_sha {
+            Some(sha) => read_directory_entries(transport, api_base, token, sha)?,
+            None => Some(Vec::new()),
+        }) else {
+            return Ok(None);
+        };
+        let Some(head_entries) = (match &head_sha {
+            Some(sha) => read_directory_entries(transport, api_base, token, sha)?,
+            None => Some(Vec::new()),
+        }) else {
+            return Ok(None);
+        };
+        let mut base_map: std::collections::HashMap<String, TreeEntry> = base_entries
+            .into_iter()
+            .map(|entry| (entry.path.clone(), entry))
+            .collect();
+        let mut head_map: std::collections::HashMap<String, TreeEntry> = head_entries
+            .into_iter()
+            .map(|entry| (entry.path.clone(), entry))
+            .collect();
+        let names: std::collections::BTreeSet<String> = base_map
+            .keys()
+            .chain(head_map.keys())
+            .cloned()
+            .collect();
+        for name in names {
+            let full = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            let base_entry = base_map.remove(&name);
+            let head_entry = head_map.remove(&name);
+            match (base_entry, head_entry) {
+                (Some(base_entry), Some(head_entry))
+                    if base_entry.entry_type == head_entry.entry_type
+                        && base_entry.sha == head_entry.sha => {}
+                (Some(base_entry), Some(head_entry)) => {
+                    if base_entry.entry_type == "tree" && head_entry.entry_type == "tree" {
+                        pending.push((full, Some(base_entry.sha), Some(head_entry.sha)));
+                        continue;
+                    }
+                    if base_entry.entry_type == "tree" {
+                        pending.push((full.clone(), Some(base_entry.sha), None));
+                    } else {
+                        paths.push(full.clone());
+                    }
+                    if head_entry.entry_type == "tree" {
+                        pending.push((full, None, Some(head_entry.sha)));
+                    } else if base_entry.entry_type == "tree" {
+                        paths.push(full);
+                    }
+                }
+                (Some(base_entry), None) => {
+                    if base_entry.entry_type == "tree" {
+                        pending.push((full, Some(base_entry.sha), None));
+                    } else {
+                        paths.push(full);
+                    }
+                }
+                (None, Some(head_entry)) => {
+                    if head_entry.entry_type == "tree" {
+                        pending.push((full, None, Some(head_entry.sha)));
+                    } else {
+                        paths.push(full);
+                    }
+                }
+                (None, None) => {}
+            }
         }
     }
     paths.sort();

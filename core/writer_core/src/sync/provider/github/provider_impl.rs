@@ -20,6 +20,31 @@ use crate::sync::provider::model::{
 use crate::sync::provider::{ProviderNetworkMetrics, SyncProvider};
 use crate::sync::types::SyncDiagnosticsResult;
 
+/// UTF-8 Put 内联在 tree entry 中时服务端不回传 blob SHA；按仓库对象格式
+/// 本地计算 Git blob OID 填入回执路径版本，与 blob 上传路径语义一致。
+fn fill_inline_path_versions(
+    provider: &GitHubProvider,
+    mutations: &[BatchMutation],
+    result: &mut BatchCommitResult,
+) {
+    let Some(format) = provider.git_object_format() else {
+        return;
+    };
+    for mutation in mutations {
+        let BatchMutation::Put { path, content } = mutation else {
+            continue;
+        };
+        if result.path_versions.contains_key(path) {
+            continue;
+        }
+        if let Ok(oid) = git_blob_oid(content, format) {
+            result
+                .path_versions
+                .insert(path.clone(), RemoteVersion(oid));
+        }
+    }
+}
+
 impl SyncProvider for GitHubProvider {
     fn set_operation_id(&self, operation_id: Option<&str>) {
         self.network_accounting.set_operation_id(operation_id);
@@ -472,14 +497,16 @@ impl SyncProvider for GitHubProvider {
         mutations: &[BatchMutation],
         message: &str,
     ) -> Result<BatchCommitResult, ProviderError> {
-        git_database::commit_batch_via_git_database(
+        let mut result = git_database::commit_batch_via_git_database(
             self.transport(),
             &self.config.api_base_url,
             &self.config.token,
             &self.config.branch,
             mutations,
             message,
-        )
+        )?;
+        fill_inline_path_versions(self, mutations, &mut result);
+        Ok(result)
     }
 
     fn commit_batch_at(
@@ -488,7 +515,7 @@ impl SyncProvider for GitHubProvider {
         mutations: &[BatchMutation],
         message: &str,
     ) -> Result<BatchCommitResult, ProviderError> {
-        git_database::commit_batch_via_git_database_at(
+        let mut result = git_database::commit_batch_via_git_database_at(
             self.transport(),
             &self.config.api_base_url,
             &self.config.token,
@@ -496,7 +523,9 @@ impl SyncProvider for GitHubProvider {
             expected_revision.map(RemoteVersion::as_str),
             mutations,
             message,
-        )
+        )?;
+        fill_inline_path_versions(self, mutations, &mut result);
+        Ok(result)
     }
 
     fn diagnose(&self) -> Result<SyncDiagnosticsResult, ProviderError> {

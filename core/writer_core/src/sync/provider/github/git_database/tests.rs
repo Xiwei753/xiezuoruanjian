@@ -61,7 +61,7 @@ fn request_json(req: &HttpRequest) -> serde_json::Value {
     serde_json::from_slice(req.body.as_ref().expect("request body")).expect("request json")
 }
 
-/// 6 步成功响应：ref → commit → blob → trees → commits → ref PATCH。
+/// 5 步成功响应：ref → commit → trees → commits → ref PATCH。
 fn success_responses() -> Vec<HttpResponse> {
     vec![
         json_response(
@@ -72,7 +72,6 @@ fn success_responses() -> Vec<HttpResponse> {
             200,
             r#"{"sha":"head_c","tree":{"sha":"base_t","type":"tree"},"parents":[]}"#,
         ),
-        json_response(201, r#"{"sha":"blob_put_a","url":"u"}"#),
         json_response(201, r#"{"sha":"new_t","tree":[]}"#),
         json_response(
             201,
@@ -103,16 +102,13 @@ fn sample_mutations() -> Vec<BatchMutation> {
 
 const API_BASE: &str = "https://api.github.com/repos/owner/repo";
 
-/// Issue #761 评论 5828969186 问题 1：Put 必须走 `POST /git/blobs` + tree entry `sha`，
-/// 不得把 base64 文本塞进 tree entry 的 `content`。
-///
-/// 一次 batch（1 Put + 1 ReuseVersion + 1 Delete）必须恰好产生 6 个请求，且不触碰 Contents API：
+/// 一次 batch（1 个 UTF-8 Put + 1 个 ReuseVersion + 1 个 Delete）必须恰好产生
+/// 5 个请求，且不触碰 Contents API / 不逐文件 POST blob：
 /// 1. GET ref → head commit；
 /// 2. GET commit → base tree；
-/// 3. POST blobs → Put 内容的 blob SHA（base64 + encoding:"base64"）；
-/// 4. POST trees（base_tree + 全部 entry 用 sha 引用）；
-/// 5. POST commits（parent=head，tree=新 tree）；
-/// 6. PATCH ref（force=false）。
+/// 3. POST trees（base_tree + UTF-8 Put 内联 content + 其它 entry 用 sha）；
+/// 4. POST commits（parent=head，tree=新 tree）；
+/// 5. PATCH ref（force=false）。
 #[test]
 fn commit_batch_runs_git_database_steps_in_order() {
     let transport = CannedTransport::new(success_responses());
@@ -141,8 +137,8 @@ fn commit_batch_runs_git_database_steps_in_order() {
     let requests = transport.requests();
     assert_eq!(
         requests.len(),
-        6,
-        "一次 batch（1 Put）恰好 6 个请求：ref/commit/blob/trees/commits/ref，实际 {}",
+        5,
+        "一次 batch（1 个 UTF-8 Put）恰好 5 个请求：ref/commit/trees/commits/ref，实际 {}",
         requests.len()
     );
     let seen: Vec<(&str, String)> = requests
@@ -154,7 +150,6 @@ fn commit_batch_runs_git_database_steps_in_order() {
         vec![
             ("GET", format!("{API_BASE}/git/ref/heads/main")),
             ("GET", format!("{API_BASE}/git/commits/head_c")),
-            ("POST", format!("{API_BASE}/git/blobs")),
             ("POST", format!("{API_BASE}/git/trees")),
             ("POST", format!("{API_BASE}/git/commits")),
             ("PATCH", format!("{API_BASE}/git/refs/heads/main")),
@@ -172,16 +167,8 @@ fn commit_batch_runs_git_database_steps_in_order() {
         "每个请求都应带 Bearer token"
     );
 
-    // POST /git/blobs：内容是 base64 + encoding:"base64"（blob 接口的编码方式）。
-    let blob = request_json(&requests[2]);
-    assert_eq!(
-        blob["content"], "aGVsbG8=",
-        "blob content 应为文件内容的 base64"
-    );
-    assert_eq!(blob["encoding"], "base64");
-
-    // POST /git/trees：base_tree + 三种 entry，全部用 sha 引用，绝不用 content。
-    let trees = request_json(&requests[3]);
+    // POST /git/trees：base_tree + UTF-8 Put 内联 content + 其它 entry 用 sha。
+    let trees = request_json(&requests[2]);
     assert_eq!(trees["base_tree"], "base_t");
     let entries = trees["tree"].as_array().expect("tree entries");
     assert_eq!(entries.len(), 3);
@@ -189,43 +176,33 @@ fn commit_batch_runs_git_database_steps_in_order() {
     assert_eq!(entries[0]["mode"], "100644");
     assert_eq!(entries[0]["type"], "blob");
     assert_eq!(
-        entries[0]["sha"], "blob_put_a",
-        "Put 必须引用 POST /git/blobs 刚创建的 blob SHA"
+        entries[0]["content"], "hello",
+        "UTF-8 Put 的 tree content 必须是原文字符串而非 base64"
     );
-    assert!(
-        entries[0].get("content").is_none(),
-        "tree entry 不得带 content（Create a tree 的 content 是文件内容本身，不是 base64）"
-    );
+    assert!(entries[0].get("sha").is_none());
     assert_eq!(entries[1]["sha"], "blob_sha_b");
     assert!(entries[1].get("content").is_none());
     assert_eq!(entries[2]["sha"], serde_json::Value::Null);
 
     // POST /git/commits：新 tree + parent=head。
-    let commit = request_json(&requests[4]);
+    let commit = request_json(&requests[3]);
     assert_eq!(commit["message"], "WriterApp publish generation g1");
     assert_eq!(commit["tree"], "new_t");
     assert_eq!(commit["parents"][0], "head_c");
 
     // PATCH /git/refs：新 commit + force=false（绝不覆盖别人刚提交的 head）。
-    let patch = request_json(&requests[5]);
+    let patch = request_json(&requests[4]);
     assert_eq!(patch["sha"], "new_c");
     assert_eq!(patch["force"], false);
 }
 
-/// Issue #761 评论 5828969186 问题 1：UTF-8 正文必须以原始字节写入。
+/// UTF-8 正文直接写入 tree entry 的 content（原文字符串，不是 base64）。
 ///
-/// 回归保护：之前把 base64 文本当 tree `content` 提交，`你好` 会变成
-/// `5L2g5aW9` 这串字面量。现在必须：
-/// - blob body 的 content == UTF-8 字节的 base64；
-/// - tree entry 只引用 blob SHA，不带任何 base64 文本。
+/// 回归保护：`你好` 必须以原字符出现在 payload 中，不得变成 `5L2g5aW9`。
 #[test]
-fn commit_batch_writes_utf8_content_as_blob_bytes_not_base64_text() {
-    use base64::Engine;
-
+fn commit_batch_writes_utf8_content_inline_not_base64_text() {
     let text = "你好";
-    let mut responses = success_responses();
-    responses[2] = json_response(201, r#"{"sha":"blob_utf8","url":"u"}"#);
-    let transport = CannedTransport::new(responses);
+    let transport = CannedTransport::new(success_responses());
     let mutations = vec![BatchMutation::Put {
         path: "projects/p1/__generations__/g1/chapter.md".to_string(),
         content: text.as_bytes().to_vec(),
@@ -235,19 +212,15 @@ fn commit_batch_writes_utf8_content_as_blob_bytes_not_base64_text() {
         .expect("batch should succeed");
 
     let requests = transport.requests();
-    let blob = request_json(&requests[2]);
-    assert_eq!(
-        blob["content"],
-        base64::engine::general_purpose::STANDARD.encode(text.as_bytes()),
-        "blob content 必须是正文 UTF-8 字节的 base64"
-    );
-    let trees = request_json(&requests[3]);
-    let entries = trees["tree"].as_array().expect("tree entries");
-    assert_eq!(entries[0]["sha"], "blob_utf8");
+    assert_eq!(requests.len(), 5, "UTF-8 Put 不应逐文件 POST /git/blobs");
     assert!(
-        entries[0].get("content").is_none(),
-        "tree entry 不得出现 base64 文本内容"
+        !requests.iter().any(|r| r.url.ends_with("/git/blobs")),
+        "UTF-8 Put 不需要 blob 上传"
     );
+    let trees = request_json(&requests[2]);
+    let entries = trees["tree"].as_array().expect("tree entries");
+    assert_eq!(entries[0]["content"], text);
+    assert!(entries[0].get("sha").is_none());
     assert!(
         !trees["tree"].to_string().contains("5L2g5aW9"),
         "tree payload 里不得出现 base64(你好) 的字面量：{trees}"
@@ -259,7 +232,7 @@ fn commit_batch_writes_utf8_content_as_blob_bytes_not_base64_text() {
 fn commit_batch_maps_ref_conflict_to_precondition_failed() {
     for status in [409_u16, 422_u16] {
         let mut responses = success_responses();
-        responses[5] = json_response(status, r#"{"message":"Update is not a fast forward"}"#);
+        responses[4] = json_response(status, r#"{"message":"Update is not a fast forward"}"#);
         let transport = CannedTransport::new(responses);
 
         let err = commit_batch_via_git_database(
@@ -284,8 +257,8 @@ fn commit_batch_maps_ref_conflict_to_precondition_failed() {
         }
         assert_eq!(
             transport.requests().len(),
-            6,
-            "ref 冲突发生在最后一步，前 5 步已执行"
+            5,
+            "ref 冲突发生在最后一步，前 4 步已执行"
         );
     }
 }
@@ -294,7 +267,7 @@ fn commit_batch_maps_ref_conflict_to_precondition_failed() {
 #[test]
 fn commit_batch_stops_before_commit_when_tree_creation_fails() {
     let mut responses = success_responses();
-    responses[3] = json_response(422, r#"{"message":"Invalid tree entry"}"#);
+    responses[2] = json_response(422, r#"{"message":"Invalid tree entry"}"#);
     let transport = CannedTransport::new(responses);
 
     let err = commit_batch_via_git_database(
@@ -314,7 +287,7 @@ fn commit_batch_stops_before_commit_when_tree_creation_fails() {
     let requests = transport.requests();
     assert_eq!(
         requests.len(),
-        4,
+        3,
         "tree 创建失败后不得再 POST commit / PATCH ref，实际 {} 个请求",
         requests.len()
     );
@@ -326,19 +299,32 @@ fn commit_batch_stops_before_commit_when_tree_creation_fails() {
     );
 }
 
-/// Issue #761 评论 5828969186 问题 1：blob 创建失败时不创建 tree/commit/ref。
+/// 非 UTF-8 二进制走 blob 上传；blob 创建失败时不创建 tree/commit/ref。
 #[test]
-fn commit_batch_stops_before_tree_when_blob_creation_fails() {
-    let mut responses = success_responses();
-    responses[2] = json_response(422, r#"{"message":"content is required"}"#);
+fn commit_batch_stops_before_tree_when_binary_blob_creation_fails() {
+    let responses = vec![
+        json_response(
+            200,
+            r#"{"ref":"refs/heads/main","object":{"sha":"head_c","type":"commit"}}"#,
+        ),
+        json_response(
+            200,
+            r#"{"sha":"head_c","tree":{"sha":"base_t","type":"tree"},"parents":[]}"#,
+        ),
+        json_response(422, r#"{"message":"content is required"}"#),
+    ];
     let transport = CannedTransport::new(responses);
+    let mutations = vec![BatchMutation::Put {
+        path: "projects/p1/__generations__/g1/image.bin".to_string(),
+        content: vec![0xff, 0x00, 0xfe],
+    }];
 
     let err = commit_batch_via_git_database(
         &transport,
         API_BASE,
         "tok",
         "main",
-        &sample_mutations(),
+        &mutations,
         "publish",
     )
     .expect_err("blob creation failure must fail the batch");
@@ -352,6 +338,7 @@ fn commit_batch_stops_before_tree_when_blob_creation_fails() {
         3,
         "blob 创建失败后不得创建 tree/commit/ref"
     );
+    assert_eq!(transport.requests()[2].url, format!("{API_BASE}/git/blobs"));
 }
 
 #[test]
@@ -384,32 +371,43 @@ fn parse_blob_sha_extracts_top_level_sha() {
     assert_eq!(parse_blob_sha(body).unwrap(), "blobnew");
 }
 
-/// Issue #761 评论 5828969186 问题 1：Put 的 tree entry 引用刚创建的 blob SHA。
+/// UTF-8 文本 Put 直接内联 content，不发起 blob 上传。
 #[test]
-fn mutations_to_tree_entries_put_uses_created_blob_sha() {
-    let transport = CannedTransport::new(vec![json_response(201, r#"{"sha":"blob_x","url":"u"}"#)]);
+fn mutations_to_tree_entries_utf8_put_inlines_content() {
+    let transport = CannedTransport::new(vec![]);
     let mutations = vec![BatchMutation::Put {
         path: "a/b.txt".to_string(),
         content: b"hello".to_vec(),
     }];
     let entries = mutations_to_tree_entries(&transport, API_BASE, "tok", &mutations)
-        .expect("blob upload should succeed");
+        .expect("utf8 content needs no blob upload");
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0]["path"], "a/b.txt");
     assert_eq!(entries[0]["mode"], "100644");
     assert_eq!(entries[0]["type"], "blob");
-    assert_eq!(entries[0]["sha"], "blob_x");
-    assert!(
-        entries[0].get("content").is_none(),
-        "tree entry 不得携带 content"
-    );
+    assert_eq!(entries[0]["content"], "hello");
+    assert!(entries[0].get("sha").is_none());
+    assert!(transport.requests().is_empty());
+}
 
-    // blob 上传请求体：base64 内容 + encoding:"base64"（内容是文件本身，不是 base64 文本）。
+/// 非 UTF-8 二进制 Put 走 blob 上传，tree entry 只引用 blob SHA。
+#[test]
+fn mutations_to_tree_entries_binary_put_uses_created_blob_sha() {
+    let transport = CannedTransport::new(vec![json_response(201, r#"{"sha":"blob_x","url":"u"}"#)]);
+    let mutations = vec![BatchMutation::Put {
+        path: "a/b.bin".to_string(),
+        content: vec![0xff, 0x00, 0xfe],
+    }];
+    let entries = mutations_to_tree_entries(&transport, API_BASE, "tok", &mutations)
+        .expect("blob upload should succeed");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["path"], "a/b.bin");
+    assert_eq!(entries[0]["sha"], "blob_x");
+    assert!(entries[0].get("content").is_none());
     let requests = transport.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].url, format!("{API_BASE}/git/blobs"));
     let blob = request_json(&requests[0]);
-    assert_eq!(blob["content"], "aGVsbG8=");
     assert_eq!(blob["encoding"], "base64");
 }
 
@@ -484,7 +482,7 @@ fn empty_and_check_only_batches_never_write_to_github() {
 
 #[test]
 fn same_tree_never_creates_commit_or_advances_ref() {
-    let mut responses: Vec<_> = success_responses().into_iter().take(3).collect();
+    let mut responses: Vec<_> = success_responses().into_iter().take(2).collect();
     responses.push(json_response(201, r#"{"sha":"base_t","tree":[]}"#));
     let transport = CannedTransport::new(responses);
     let result = commit_batch_via_git_database_at(
@@ -500,7 +498,7 @@ fn same_tree_never_creates_commit_or_advances_ref() {
     assert_eq!(result.revision.as_str(), "head_c");
     assert!(result.touched_paths.is_empty());
     let requests = transport.requests();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 3);
     assert_eq!(
         requests.last().unwrap().url,
         format!("{API_BASE}/git/trees")

@@ -5,18 +5,18 @@
 //! 2. GET 当前 commit（`GET /git/commits/<sha>`）→ 拿到 tree SHA；
 //!    对 `CheckObject` / `DeleteIfMatch` 按路径点查 Contents API 的 SHA，
 //!    `CheckPrefix` 只读取该前缀对应子树；
-//! 3. 每个 Put 先 POST `/git/blobs`（`{"content":"<base64>","encoding":"base64"}`）
-//!    → 拿到文件内容的 blob SHA；
+//! 3. 非 UTF-8 二进制 Put 先 POST `/git/blobs`（`{"content":"<base64>","encoding":"base64"}`）
+//!    → 拿到 blob SHA；UTF-8 文本 Put 直接在 tree entry 的 `content` 写入正文；
 //! 4. POST `/git/trees`，带 `base_tree`（第 2 步的 tree SHA）：
-//!    - Put 用 tree entry 的 `sha`（第 3 步刚创建的 blob SHA）；
+//!    - Put（UTF-8）用 tree entry 的 `content`（文件内容本身，不是 base64）；
+//!    - Put（二进制）用 tree entry 的 `sha`（第 3 步创建的 blob SHA）；
 //!    - ReuseVersion 用 tree entry 的 `sha`（直接引用已有 blob SHA，不重新上传正文）；
 //!    - Delete 用 `sha: null`（从 tree 中移除该路径）；
 //! 5. POST `/git/commits`，parent=第 1 步读到的 head，tree=第 4 步返回的新 tree SHA；
 //! 6. PATCH `/git/refs/heads/<branch>`，`sha`=第 5 步的新 commit SHA，`force=false`。
 //!
-//! Create a tree 的 `tree[].content` 是文件内容本身，不是 base64；base64 只在
-//! Create a blob / Contents API 里出现。Put 一律先上传 blob 再用 `sha` 引用，
-//! 保证 UTF-8 正文（以及未来可能出现的二进制内容）不被写坏。
+//! Create a tree 的 `tree[].content` 是 UTF-8 文件内容本身，不是 base64；
+//! base64 只用于非 UTF-8 二进制的 Create a blob / Contents API。
 //!
 //! ref 更新失败（409/422）映射成 `ProviderError::PreconditionFailed`，回到现有 LWW/CAS
 //! 重试，不允许 force 覆盖别人刚提交的 head。
@@ -110,12 +110,13 @@ fn create_blob(
 
 /// 把一组 [`BatchMutation`] 转成 Git tree entries（JSON 数组）。
 ///
-/// - Put：内容先经 `POST /git/blobs` 上传，entry 用返回的 blob SHA；
+/// - Put（UTF-8 文本）：直接写入 tree entry 的 `content`（文件内容本身，
+///   不是 base64），一次 Create a tree 请求可发布全部文本对象，避免逐文件
+///   `POST /git/blobs` 在弱网下串行数千次；
+/// - Put（非 UTF-8 二进制）：先经 `POST /git/blobs` 上传，entry 用 blob SHA，
+///   避免二进制经 JSON 文本编码损坏；
 /// - ReuseVersion：`{path, mode:"100644", type:"blob", sha:"<已有 blob sha>"}`；
 /// - Delete：`{path, sha:null}`（GitHub 约定：sha=null 表示从 tree 移除）。
-///
-/// GitHub "Create a tree" 的 `tree[].content` 是文件内容本身而不是 base64，
-/// 因此这里绝不用 `content` 承载 base64 文本；所有内容都用 `sha` 引用 blob。
 fn mutations_to_tree_entries(
     transport: &dyn SyncTransport,
     api_base: &str,
@@ -126,6 +127,15 @@ fn mutations_to_tree_entries(
     for m in mutations {
         match m {
             BatchMutation::Put { path, content } => {
+                if let Ok(text) = std::str::from_utf8(content) {
+                    entries.push(serde_json::json!({
+                        "path": path,
+                        "mode": "100644",
+                        "type": "blob",
+                        "content": text,
+                    }));
+                    continue;
+                }
                 let blob_sha = create_blob(transport, api_base, token, content)?;
                 entries.push(serde_json::json!({
                     "path": path,
@@ -426,7 +436,7 @@ pub(crate) fn commit_batch_via_git_database_at(
         mutations,
     )?;
 
-    // 3. 每个 Put 先 POST /git/blobs 拿 blob SHA，再构造 tree entries。
+    // 3. UTF-8 Put 直接内联到 tree entry；二进制 Put 才先 POST /git/blobs。
     let tree_entries = mutations_to_tree_entries(transport, api_base, token, mutations)?;
 
     // A check-only batch has already validated the remote snapshot. Do not

@@ -251,16 +251,22 @@ pub(crate) struct RemoteProbe {
     pub head: Option<Oid>,
 }
 
-/// 无本地仓库的轻量探测：只 connect + list refs，不初始化缓存、不下载对象。
-pub(crate) fn probe_remote(
+/// 空诊断与传输中断是 HarmonyOS 上偶发的进程级 EINTR 现象：复用同一连接
+/// 重试没有意义，重建连接/fetch 会话最多尝试 3 次。
+pub(crate) fn is_retryable_transport_error(error: &ProviderError) -> bool {
+    matches!(
+        error,
+        ProviderError::ConnectWithoutDiagnostic | ProviderError::Network { .. }
+    )
+}
+
+fn probe_remote_once(
     config: &GitHttpsRuntimeConfig,
     accounting: &Arc<ProviderNetworkAccounting>,
+    branch_ref: &str,
 ) -> Result<RemoteProbe, ProviderError> {
-    ensure_git_runtime("probe_remote")?;
-    let started = Instant::now();
     let mut remote = git2::Remote::create_detached(config.remote_url.as_str())
         .map_err(|err| map_git_error(err, "create_detached_remote"))?;
-    let branch_ref = format!("refs/heads/{}", config.branch);
     let callbacks = credentials::callbacks(&config.username, config.secret.as_deref());
     accounting.record_request(0);
     let mut connection = remote
@@ -280,11 +286,49 @@ pub(crate) fn probe_remote(
         .iter()
         .find(|head| head.name() == branch_ref)
         .map(|head| head.oid());
-    log::info!(
-        "sync.git_timing: phase=refs object_format={format} elapsed_ms={}",
-        started.elapsed().as_millis()
-    );
     Ok(RemoteProbe { format, head })
+}
+
+/// 无本地仓库的轻量探测：只 connect + list refs，不初始化缓存、不下载对象。
+pub(crate) fn probe_remote(
+    config: &GitHttpsRuntimeConfig,
+    accounting: &Arc<ProviderNetworkAccounting>,
+) -> Result<RemoteProbe, ProviderError> {
+    ensure_git_runtime("probe_remote")?;
+    let started = Instant::now();
+    let branch_ref = format!("refs/heads/{}", config.branch);
+    log::info!(
+        "sync.git_probe: env_https_proxy={} env_http_proxy={} env_no_proxy={}",
+        std::env::var_os("https_proxy").is_some() || std::env::var_os("HTTPS_PROXY").is_some(),
+        std::env::var_os("http_proxy").is_some() || std::env::var_os("HTTP_PROXY").is_some(),
+        std::env::var_os("no_proxy").is_some() || std::env::var_os("NO_PROXY").is_some(),
+    );
+    const MAX_ATTEMPTS: usize = 3;
+    let mut last_error: Option<ProviderError> = None;
+    for attempt in 1..=MAX_ATTEMPTS {
+        match probe_remote_once(config, accounting, &branch_ref) {
+            Ok(probe) => {
+                log::info!(
+                    "sync.git_timing: phase=refs object_format={} elapsed_ms={} attempts={}",
+                    probe.format,
+                    started.elapsed().as_millis(),
+                    attempt
+                );
+                return Ok(probe);
+            }
+            Err(error) if attempt < MAX_ATTEMPTS && is_retryable_transport_error(&error) => {
+                log::info!(
+                    "sync.git_probe: retrying transient error attempt={} reason_code={}",
+                    attempt,
+                    error.stable_code()
+                );
+                last_error = Some(error);
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_error.unwrap_or(ProviderError::ConnectWithoutDiagnostic))
 }
 
 /// 远端版本只使用完整 OID，不接受缩写，也不把旧格式 OID 补零当成新格式。

@@ -117,12 +117,29 @@ impl GitHttpsProvider {
         }
         let probe = self.ensure_remote_probe()?;
         let repo = repository::open_or_init(&self.cache_dir, probe.format)?;
-        let snapshot = repository::fetch_snapshot(
-            &repo,
-            &self.config,
-            &self.network_accounting,
-            probe.head.is_some(),
-        )?;
+        let mut attempt = 1;
+        let snapshot = loop {
+            match repository::fetch_snapshot(
+                &repo,
+                &self.config,
+                &self.network_accounting,
+                probe.head.is_some(),
+            ) {
+                Ok(snapshot) => break snapshot,
+                Err(error)
+                    if attempt < 3 && repository::is_retryable_transport_error(&error) =>
+                {
+                    log::info!(
+                        "sync.git_fetch: retrying transient error attempt={} reason_code={}",
+                        attempt,
+                        error.stable_code()
+                    );
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                }
+                Err(error) => return Err(error),
+            }
+        };
         *guard = Some(snapshot.clone());
         Ok(snapshot)
     }

@@ -3,6 +3,9 @@
 //! 批次发布按 Provider 已知格式区分真实 Git 版本和不透明版本。
 
 use super::*;
+use crate::sync::hash::GitObjectFormat;
+use crate::sync::provider::capabilities::SyncCapabilities;
+use crate::sync::provider::model::{RemoteObject, RemoteVersion};
 
 struct Fixture {
     format: Option<GitObjectFormat>,

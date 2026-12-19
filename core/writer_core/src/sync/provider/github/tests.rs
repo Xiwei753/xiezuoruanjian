@@ -63,7 +63,6 @@ fn sha256_target_preserves_complete_refs_blobs_and_publish_receipts() {
     let tree = "c".repeat(64);
     let new_tree = "d".repeat(64);
     let original_blob = "e".repeat(64);
-    let new_blob = "f".repeat(64);
     let (provider, transport) = fixture(
         API,
         vec![
@@ -77,7 +76,6 @@ fn sha256_target_preserves_complete_refs_blobs_and_publish_receipts() {
             response(200, json!({"content": "YQ==", "sha": original_blob})),
             response(200, json!({"object": {"sha": head}})),
             response(200, json!({"tree": {"sha": tree}})),
-            response(201, json!({"sha": new_blob})),
             response(201, json!({"sha": new_tree})),
             response(201, json!({"sha": next})),
             response(200, json!({"object": {"sha": next}})),
@@ -118,7 +116,11 @@ fn sha256_target_preserves_complete_refs_blobs_and_publish_receipts() {
         )
         .unwrap();
     assert_eq!(result.revision.as_str(), next);
-    assert_eq!(result.path_versions["a"].as_str(), new_blob);
+    // SHA-256 git blob OID of b"b": 写入内联 tree 后本地计算的回执版本。
+    assert_eq!(
+        result.path_versions["a"].as_str(),
+        "a0bcd9a45d24c6a0e3748aa53f02e3a2c4cea32e0392feeb304a71a08a193e9b"
+    );
     assert_eq!(result.path_versions["b"].as_str(), original_blob);
     assert_eq!(
         provider.probe_remote_revision().unwrap().as_deref(),
@@ -154,7 +156,7 @@ fn sha256_target_preserves_complete_refs_blobs_and_publish_receipts() {
         json!({
             "base_tree": tree,
             "tree": [
-                {"path": "a", "mode": "100644", "type": "blob", "sha": new_blob},
+                {"path": "a", "mode": "100644", "type": "blob", "content": "b"},
                 {"path": "b", "mode": "100644", "type": "blob", "sha": original_blob}
             ]
         })
@@ -757,7 +759,8 @@ fn compare_truncation_falls_back_to_git_database_tree_diff() {
                 "tree": [
                     {"path": "keep", "type": "blob", "sha": "same"},
                     {"path": "changed", "type": "blob", "sha": "old"},
-                    {"path": "deleted", "type": "blob", "sha": "gone"}
+                    {"path": "deleted", "type": "blob", "sha": "gone"},
+                    {"path": "dir", "type": "tree", "sha": "dir-old"}
                 ],
                 "truncated": false
             })),
@@ -765,7 +768,20 @@ fn compare_truncation_falls_back_to_git_database_tree_diff() {
                 "tree": [
                     {"path": "keep", "type": "blob", "sha": "same"},
                     {"path": "changed", "type": "blob", "sha": "new"},
-                    {"path": "added", "type": "blob", "sha": "born"}
+                    {"path": "added", "type": "blob", "sha": "born"},
+                    {"path": "dir", "type": "tree", "sha": "dir-new"}
+                ],
+                "truncated": false
+            })),
+            response(200, json!({
+                "tree": [
+                    {"path": "nested.json", "type": "blob", "sha": "nested-old"}
+                ],
+                "truncated": false
+            })),
+            response(200, json!({
+                "tree": [
+                    {"path": "nested.json", "type": "blob", "sha": "nested-new"}
                 ],
                 "truncated": false
             })),
@@ -773,6 +789,9 @@ fn compare_truncation_falls_back_to_git_database_tree_diff() {
     );
     provider.warm_snapshot_from_cache(&head);
     let changed = provider.changed_paths_since(&base).unwrap().unwrap();
-    assert_eq!(changed, vec!["added", "changed", "deleted"]);
-    assert_eq!(transport.requests.lock().unwrap().len(), 6);
+    assert_eq!(
+        changed,
+        vec!["added", "changed", "deleted", "dir/nested.json"]
+    );
+    assert_eq!(transport.requests.lock().unwrap().len(), 8);
 }
