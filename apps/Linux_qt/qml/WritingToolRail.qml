@@ -3,18 +3,18 @@
 // =============================================================================
 //
 // 层级：Linux_qt UI 层（QML UI 组件）
-// 职责：选工具，以及请求隐藏整个右侧容器（工具内容 + rail）。
+// 职责：选工具（工具 pane 的展开/收起由工作区内的独立入口负责）。
 // 约束（Issue #825）：
 //   - 工具内容在 WritingWorkspace 里的 RightDrawer（ToolPane），rail 不持有内容状态；
 //   - 顶部工具条带的 ToolbarTrailing 同步 / 搜索 / 设置不搬到这里；
 //   - Issue #829：手稿把最右 rail 固定为“星图 / AI / 校对”；冲突只在确有冲突时追加；
 //   - 只发信号，由 WritingWorkspace 单向写 selectedTool，避免双向写 binding。
 // Issue #1014：rail 固定 56vp，作为右侧可收起容器内的纯子项，不再单独拥有
-//   折叠状态；底部按钮切换的是 RightDrawer + rail 整个容器。
+//   折叠状态；整条右栏的伸出/缩回由 WritingWorkspace 固定位置的入口统一切换。
 //
 // Issue #900：自绘 Rectangle 工具项换成 Breeze Controls.ItemDelegate
-//   （自带 hover / 选中态），展开收起按钮用 Breeze go-previous / go-next 图标，
-//   颜色 / 间距走 Kirigami.Theme / Kirigami.Units。tools 模型与所有信号保持不变。
+//   （自带 hover / 选中态），颜色 / 间距走 Kirigami.Theme / Kirigami.Units。
+//   tools 模型与所有信号保持不变。
 // =============================================================================
 
 import QtQuick
@@ -55,7 +55,6 @@ Rectangle {
     }
 
     signal toolRequested(string toolKey)
-    signal hideRequested()
 
     color: Kirigami.Theme.alternateBackgroundColor
 
@@ -122,27 +121,5 @@ Rectangle {
             }
         }
 
-        Item { Layout.fillHeight: true }
-
-        // ── 隐藏整个工具栏 ──
-        ToolButton {
-            objectName: "writingToolRailHide"
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: Math.round(root.railWidth - Kirigami.Units.smallSpacing)
-            Layout.preferredHeight: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
-            flat: true
-            icon.name: "go-next"
-            icon.source: "qrc:/icons/starmap-chevron-right.svg"
-            icon.color: Kirigami.Theme.textColor
-            icon.width: Kirigami.Units.iconSizes.smallMedium
-            icon.height: Kirigami.Units.iconSizes.smallMedium
-            display: AbstractButton.IconOnly
-
-            ToolTip.visible: hovered
-            text: qsTr("隐藏右侧工具栏")
-            ToolTip.text: text
-
-            onClicked: root.hideRequested()
-        }
     }
 }

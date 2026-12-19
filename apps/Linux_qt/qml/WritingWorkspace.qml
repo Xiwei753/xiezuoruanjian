@@ -1434,7 +1434,7 @@ Rectangle {
                         }
                     }
 
-                    // 底部按钮隐藏整个右侧容器，保留用户偏好的内容展开状态。
+                    // 工具轨只负责选工具；整条右栏的伸出/缩回统一由固定位置的入口切换。
                     WritingToolRail {
                         id: toolRailRect
                         Layout.preferredWidth: root.toolRailWidth
@@ -1454,10 +1454,6 @@ Rectangle {
                                 return
                             }
                             root.requestToolPaneOpen(targetTool, true)
-                        }
-                        onHideRequested: {
-                            root.toolRailHidden = true;
-                            root.requestEditorFocus();
                         }
                     }
                 }
@@ -1667,25 +1663,30 @@ Rectangle {
         }
     }
 
+    // 整条右栏的伸出/缩回使用同一个固定位置入口，只切换右栏显隐，
+    // 不重置右栏内容（工具面板 / 工具轨）的展开状态，让正文可以独立吃满宽度。
     ToolButton {
-        objectName: "writingToolRailRestore"
-        visible: root.toolRailHidden
+        objectName: "writingToolRailToggle"
+        visible: root.toolRailShown || root.toolRailHidden
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Kirigami.Units.smallSpacing
-        // 工具轨隐藏时状态栏横贯整行；恢复钮停在状态栏上方，避免与底栏文字叠在一起。
         anchors.bottomMargin: Kirigami.Units.smallSpacing + writingStatusBar.barHeight
         z: 50
         width: root.toolRailWidth - Kirigami.Units.smallSpacing
         height: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
-        text: qsTr("显示右侧工具栏")
+        text: root.toolRailHidden ? qsTr("显示右侧工具栏") : qsTr("隐藏右侧工具栏")
         display: AbstractButton.IconOnly
-        icon.name: "go-previous"
-        icon.source: "qrc:/icons/starmap-chevron-left.svg"
+        icon.name: root.toolRailHidden ? "go-previous" : "go-next"
+        icon.source: root.toolRailHidden ? "qrc:/icons/starmap-chevron-left.svg"
+                                         : "qrc:/icons/starmap-chevron-right.svg"
         icon.color: Kirigami.Theme.textColor
         ToolTip.visible: hovered
         ToolTip.text: text
-        onClicked: root.toolRailHidden = false
+        onClicked: {
+            root.toolRailHidden = !root.toolRailHidden
+            if (!root.toolRailHidden) root.requestEditorFocus()
+        }
     }
 
     // 正文页不再在正文上覆盖“引用关系”浮层：这里只保留邻居查询供正文/章节树描边
