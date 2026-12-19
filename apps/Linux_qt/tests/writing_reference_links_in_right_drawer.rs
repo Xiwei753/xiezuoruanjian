@@ -210,6 +210,16 @@ fn starmap_active_scene_highlights_child_starmap_containing_reference_node() {
             && src.contains("function starmapSubtreeContainsAny(rootId, targets, memo, visiting)"),
         "引用对端所属星图必须解析到当前画布的子星图入口，包括素材在子图内的实例"
     );
+    let subtree = slice_between(
+        &src,
+        "function starmapSubtreeContainsAny(",
+        "_referenceTargetStarmapIds:",
+    );
+    assert!(
+        subtree.contains("starmap_child_ids_json(rootId)")
+            && !subtree.contains("get_starmap_graph_json"),
+        "嵌套入口高亮只查询子图 ID，不读取完整图快照"
+    );
     assert!(
         src.contains("embedHighlights[embedId]")
             && src.contains("delete targets[String(starmapId)]"),

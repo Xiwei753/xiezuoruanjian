@@ -115,6 +115,18 @@ fn node_patch_changes_structure(
 }
 
 impl super::super::WriterCore {
+    /// Project immediate embed targets without creating a canvas snapshot.
+    pub(crate) fn starmap_child_ids(&self, starmap_id: &str) -> Result<Vec<String>> {
+        let mut stores = self
+            .starmap_stores
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(store) = stores.get_mut(starmap_id) {
+            return store.read_child_starmap_ids();
+        }
+        StarMapStore::new(&self.app_data_root, starmap_id).read_child_starmap_ids()
+    }
+
     /// Totals for a root cover: include embedded content once per document.
     /// Ordinary navigation links never pull in another document's contents.
     pub(crate) fn starmap_cover_counts(&self, root: &str) -> Result<(usize, usize, usize)> {
