@@ -251,13 +251,18 @@ pub(crate) struct RemoteProbe {
     pub head: Option<Oid>,
 }
 
-/// 空诊断与传输中断是 HarmonyOS 上偶发的进程级 EINTR 现象：复用同一连接
-/// 重试没有意义，重建连接/fetch 会话最多尝试 3 次。
+/// 空诊断与传输中断（如 EINTR）是 HarmonyOS 上偶发的瞬时失败：复用同一连接
+/// 重试没有意义，重建连接/fetch/push 会话最多尝试 3 次。超时通常意味着当前
+/// 网络无法直连远端，直接交给上层回退 GitHub API，避免每轮再等一次超时。
 pub(crate) fn is_retryable_transport_error(error: &ProviderError) -> bool {
-    matches!(
-        error,
-        ProviderError::ConnectWithoutDiagnostic | ProviderError::Network { .. }
-    )
+    match error {
+        ProviderError::ConnectWithoutDiagnostic => true,
+        ProviderError::Network { reason } => {
+            let lower = reason.to_ascii_lowercase();
+            !lower.contains("timed out") && !lower.contains("timeout")
+        }
+        _ => false,
+    }
 }
 
 fn probe_remote_once(
@@ -304,8 +309,10 @@ pub(crate) fn probe_remote(
         std::env::var_os("no_proxy").is_some() || std::env::var_os("NO_PROXY").is_some(),
     );
     const MAX_ATTEMPTS: usize = 3;
+    const MAX_TRANSIENT_ATTEMPT: std::time::Duration = std::time::Duration::from_secs(6);
     let mut last_error: Option<ProviderError> = None;
     for attempt in 1..=MAX_ATTEMPTS {
+        let attempt_started = Instant::now();
         match probe_remote_once(config, accounting, &branch_ref) {
             Ok(probe) => {
                 log::info!(
@@ -316,10 +323,15 @@ pub(crate) fn probe_remote(
                 );
                 return Ok(probe);
             }
-            Err(error) if attempt < MAX_ATTEMPTS && is_retryable_transport_error(&error) => {
+            Err(error)
+                if attempt < MAX_ATTEMPTS
+                    && attempt_started.elapsed() < MAX_TRANSIENT_ATTEMPT
+                    && is_retryable_transport_error(&error) =>
+            {
                 log::info!(
-                    "sync.git_probe: retrying transient error attempt={} reason_code={}",
+                    "sync.git_probe: retrying transient error attempt={} elapsed_ms={} reason_code={}",
                     attempt,
+                    attempt_started.elapsed().as_millis(),
                     error.stable_code()
                 );
                 last_error = Some(error);
@@ -830,6 +842,38 @@ fn resolve_base_tree<'repo>(
 }
 
 fn push_branch(
+    repo: &Repository,
+    config: &GitHttpsRuntimeConfig,
+    local_ref: &str,
+    commit_oid: &Oid,
+    accounting: &Arc<ProviderNetworkAccounting>,
+) -> Result<(), ProviderError> {
+    const MAX_ATTEMPTS: usize = 3;
+    for attempt in 1..=MAX_ATTEMPTS {
+        match push_branch_once(repo, config, local_ref, commit_oid, accounting) {
+            Ok(()) => {
+                if attempt > 1 {
+                    log::info!("sync.git_timing: phase=push attempts={}", attempt);
+                }
+                return Ok(());
+            }
+            Err(error)
+                if attempt < MAX_ATTEMPTS && is_retryable_transport_error(&error) =>
+            {
+                log::info!(
+                    "sync.git_push: retrying transient error attempt={} reason_code={}",
+                    attempt,
+                    error.stable_code()
+                );
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(ProviderError::ConnectWithoutDiagnostic)
+}
+
+fn push_branch_once(
     repo: &Repository,
     config: &GitHttpsRuntimeConfig,
     local_ref: &str,

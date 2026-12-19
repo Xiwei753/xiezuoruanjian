@@ -35,6 +35,12 @@
 int git_socket_stream__connect_timeout = 0;
 int git_socket_stream__timeout = 0;
 
+/*
+ * HarmonyOS may interrupt blocking socket/poll syscalls with EINTR. Retry the
+ * interrupted operation (and clear stale errno on success) instead of exposing
+ * the signal as a failed connection or TLS read/write.
+ */
+
 #ifdef GIT_WIN32
 static void net_set_error(const char *str)
 {
@@ -125,7 +131,8 @@ GIT_INLINE(bool) connect_would_block(int error)
 		return true;
 #endif
 
-	if (error == -1 && errno == EINPROGRESS)
+	if (error == -1 &&
+	    (errno == EINPROGRESS || errno == EALREADY || errno == EINTR || errno == EWOULDBLOCK))
 		return true;
 
 	return false;
@@ -143,7 +150,13 @@ static int connect_with_timeout(
 	if (timeout && (error = set_nonblocking(socket)) < 0)
 		return error;
 
-	error = connect(socket, address, address_len);
+	if (timeout) {
+		error = connect(socket, address, address_len);
+	} else {
+		do {
+			error = connect(socket, address, address_len);
+		} while (error < 0 && errno == EINTR);
+	}
 
 	if (error == 0 || !connect_would_block(error))
 		return error;
@@ -152,7 +165,9 @@ static int connect_with_timeout(
 	fd.events = POLLOUT;
 	fd.revents = 0;
 
-	error = p_poll(&fd, 1, timeout);
+	do {
+		error = p_poll(&fd, 1, timeout);
+	} while (error < 0 && errno == EINTR);
 
 	if (error == 0) {
 		return GIT_TIMEOUT;
@@ -271,7 +286,9 @@ static ssize_t socket_write(
 	GIT_ASSERT(flags == 0);
 	GIT_UNUSED(flags);
 
-	ret = p_send(st->s, data, len, 0);
+	do {
+		ret = p_send(st->s, data, len, 0);
+	} while (ret < 0 && errno == EINTR);
 
 	if (st->parent.timeout && ret < 0 &&
 	    (errno == EAGAIN || errno != EWOULDBLOCK)) {
@@ -279,10 +296,14 @@ static ssize_t socket_write(
 		fd.events = POLLOUT;
 		fd.revents = 0;
 
-		ret = p_poll(&fd, 1, st->parent.timeout);
+		do {
+			ret = p_poll(&fd, 1, st->parent.timeout);
+		} while (ret < 0 && errno == EINTR);
 
 		if (ret == 1) {
-			ret = p_send(st->s, data, len, 0);
+			do {
+				ret = p_send(st->s, data, len, 0);
+			} while (ret < 0 && errno == EINTR);
 		} else if (ret == 0) {
 			git_error_set(GIT_ERROR_NET,
 				"could not write to socket: timed out");
@@ -294,6 +315,9 @@ static ssize_t socket_write(
 		net_set_error("error receiving data from socket");
 		return -1;
 	}
+
+	if (ret >= 0)
+		errno = 0;
 
 	return ret;
 }
@@ -307,7 +331,9 @@ static ssize_t socket_read(
 	struct pollfd fd;
 	ssize_t ret;
 
-	ret = p_recv(st->s, data, len, 0);
+	do {
+		ret = p_recv(st->s, data, len, 0);
+	} while (ret < 0 && errno == EINTR);
 
 	if (st->parent.timeout && ret < 0 &&
 	    (errno == EAGAIN || errno != EWOULDBLOCK)) {
@@ -315,10 +341,14 @@ static ssize_t socket_read(
 		fd.events = POLLIN;
 		fd.revents = 0;
 
-		ret = p_poll(&fd, 1, st->parent.timeout);
+		do {
+			ret = p_poll(&fd, 1, st->parent.timeout);
+		} while (ret < 0 && errno == EINTR);
 
 		if (ret == 1) {
-			ret = p_recv(st->s, data, len, 0);
+			do {
+				ret = p_recv(st->s, data, len, 0);
+			} while (ret < 0 && errno == EINTR);
 		} else if (ret == 0) {
 			git_error_set(GIT_ERROR_NET,
 				"could not read from socket: timed out");
@@ -330,6 +360,9 @@ static ssize_t socket_read(
 		net_set_error("error receiving data from socket");
 		return -1;
 	}
+
+	if (ret >= 0)
+		errno = 0;
 
 	return ret;
 }

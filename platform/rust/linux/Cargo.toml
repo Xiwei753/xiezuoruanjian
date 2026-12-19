@@ -21,5 +21,5 @@ writer_platform_api = { path = "../../../core/writer_platform_api" }
 writer_diagnostics = { path = "../../../core/writer_diagnostics" }
 writer_uniffi = { path = "../../../core/writer_uniffi" }
 uuid = { version = "1.8", features = ["v4"] }
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json", "gzip"], optional = true }
 keyring = { version = "4", features = ["v1"], optional = true }

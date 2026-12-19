@@ -191,10 +191,12 @@ fn configure() -> Result<(), String> {
     // `OnceLock` 只配置一次，绝不在每次 open/fetch 时重复写入。
     //
     // SAFETY: 同一 `OnceLock` 初始化路径，调用发生在任何同步线程使用 libgit2 之前。
+    // 移动网络直连 GitHub 可能被静默丢包；较短的连接/读写超时让同步尽快
+    // 切到 GitHub API 后备，避免一次握手或 fetch 长时间无响应拖住整轮同步。
     unsafe {
-        git2::opts::set_server_connect_timeout_in_milliseconds(30_000)
+        git2::opts::set_server_connect_timeout_in_milliseconds(5_000)
             .map_err(|e| format!("set git connect timeout failed: {e}"))?;
-        git2::opts::set_server_timeout_in_milliseconds(120_000)
+        git2::opts::set_server_timeout_in_milliseconds(10_000)
             .map_err(|e| format!("set git server timeout failed: {e}"))?;
     }
 
