@@ -35,6 +35,8 @@ export const PEER_PROTOCOL_VERSION: number = 1
 const CONTINUATION_OBJECT_PREFIX: string = '__continuation__/'
 const MANIFEST_OBJECT_PREFIX: string = '__manifest__/'
 const ACK_TIMEOUT_MS: number = 60000
+// 读取响应包含整对象的分片传输；大星图索引顺序发数百帧会超过 60 秒，不能按单条 ACK 的窗口重试。
+const READ_TIMEOUT_MS: number = 600000
 const MAX_SEND_ATTEMPTS: number = 3
 
 export interface PeerObjectDescriptor {
@@ -827,7 +829,7 @@ export class PeerSyncSession {
         return
       }
       void this.sendRead(pending)
-    }, ACK_TIMEOUT_MS)
+    }, READ_TIMEOUT_MS)
   }
 
   private clearReadForPath(path: string, success: boolean): void {
