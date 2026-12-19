@@ -27,6 +27,7 @@ function fixture(syncState) {
     }
   }
   const controller = {
+    retryDelayMs() { return 0 },
     async performSync(source, trigger) {
       calls.push([source, trigger])
       return { phase: 'failed', overallStatus: 'partial_conflict', errorCode: 'SYNC_CONFLICT' }
@@ -88,6 +89,19 @@ test('a failed sync leaves the next timer wake to Core even with a recent succes
   })
   await scheduler.runIfDue()
   assert.deepEqual(calls, [['auto', 'auto_timer']])
+})
+
+test('durable commit after a recent failed attempt waits for the configured interval', async () => {
+  const now = Math.floor(Date.now() / 1000)
+  const { scheduler, calls } = fixture({
+    last_success_time: now - 3600,
+    last_attempt_time: now - 5,
+    overall_status: 'recoverable_error',
+    failed_targets: ['app']
+  })
+  scheduler.onDurableCommit()
+  await drain()
+  assert.deepEqual(calls, [])
 })
 
 test('a successful sync still honors the normal configured interval', async () => {

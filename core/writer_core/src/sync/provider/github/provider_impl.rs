@@ -93,7 +93,22 @@ impl SyncProvider for GitHubProvider {
         if head == base {
             return Ok(Some(Vec::new()));
         }
-        client::compare_changed_paths(
+        let compared = client::compare_changed_paths(
+            self.transport(),
+            &self.config.api_base_url,
+            &self.config.token,
+            base,
+            &head,
+        )?;
+        if compared.is_some() {
+            return Ok(compared);
+        }
+        // compare 达到 300 文件上限或无法给出可靠差异时，改用 Git Database
+        // tree 直接比较 base/head 提交的完整 blob 集合；不退回逐 target 全量。
+        log::info!(
+            "[sync] GitHub compare unavailable or truncated; diffing base/head trees via Git Database"
+        );
+        client::changed_paths_between_trees(
             self.transport(),
             &self.config.api_base_url,
             &self.config.token,

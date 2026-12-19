@@ -129,8 +129,12 @@ export class SyncOperationController {
       return
     }
     const category: string = outcome.errorCategory ?? ''
+    const errorCode: string = outcome.errorCode ?? ''
+    // Core 首次网络失败可能返回 network_error/RETRYABLE_NETWORK（而非已进入退避
+    // 的 retry_backoff）；不武装退避会让下一次 durable 保存立刻再次进入同步。
     const retryable: boolean = category === 'retry_backoff' ||
-      outcome.errorCode === 'RETRY_BACKOFF'
+      category === 'network_error' || category === 'network' ||
+      errorCode === 'RETRY_BACKOFF' || errorCode === 'RETRYABLE_NETWORK'
     if (!retryable) {
       return
     }

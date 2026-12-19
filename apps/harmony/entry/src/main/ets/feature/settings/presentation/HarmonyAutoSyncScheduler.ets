@@ -61,6 +61,8 @@ export class HarmonyAutoSyncScheduler {
   private config: SyncConfig | null = null
   /** Core 持久化状态中的最近成功同步时刻（毫秒）；null 表示尚无成功记录或当前读不到。 */
   private lastSuccessMs: number | null = null
+  /** Core 持久化状态中的最近一次尝试时刻（毫秒）；null 表示尚无记录或当前读不到。 */
+  private lastAttemptMs: number | null = null
   /** 最近一次同步尝试的 Core 时间（Unix 秒归一为毫秒）与失败事实，用于退避。 */
   private lastAttemptFailed: boolean = false
   /** 进程当前是否前台：仅前台挂周期唤醒 timer。 */
@@ -433,10 +435,13 @@ export class HarmonyAutoSyncScheduler {
       return
     }
     const intervalMs: number = this.effectiveIntervalMs()
-    const lastSuccessMs: number | null = this.lastSuccessMs
-    const elapsedMs: number = lastSuccessMs === null
+    // 失败后 lastSuccess 长期不变；若仍以它为唯一锚点，任何一次保存都会算出
+    // delay=0 并立即触发同步。失败时改用最近一次尝试时间，保证每个间隔至多
+    // 合并唤醒一次。
+    const anchorMs: number | null = this.uploadWakeAnchorMs()
+    const elapsedMs: number = anchorMs === null
       ? intervalMs
-      : Math.max(0, Date.now() - lastSuccessMs)
+      : Math.max(0, Date.now() - anchorMs)
     // Core 判定 retry_backoff 时不能按间隔立刻再试（每次都会走一遍保存屏障），
     // 以退避剩余时间为准；两者取较大值。
     const backoffMs: number = SyncOperationController.getInstance().retryDelayMs()
@@ -450,6 +455,22 @@ export class HarmonyAutoSyncScheduler {
       this.uploadWakeTimerId = -1
       this.fireUploadWake()
     }, delayMs)
+  }
+
+  /** 上传唤醒的间隔锚点：成功态看最近成功，失败态看最近一次尝试。 */
+  private uploadWakeAnchorMs(): number | null {
+    const lastSuccessMs: number | null = this.lastSuccessMs
+    if (!this.lastAttemptFailed) {
+      return lastSuccessMs
+    }
+    const lastAttemptMs: number | null = this.lastAttemptMs
+    if (lastAttemptMs === null) {
+      return lastSuccessMs
+    }
+    if (lastSuccessMs === null) {
+      return lastAttemptMs
+    }
+    return Math.max(lastAttemptMs, lastSuccessMs)
   }
 
   /** 到点后发起一次合并上传；后台或自动同步已关闭时保留待上传事实。 */
@@ -588,11 +609,23 @@ export class HarmonyAutoSyncScheduler {
       this.lastSuccessMs = state === null
         ? null
         : HarmonyAutoSyncScheduler.normalizeEpochMs(state.last_success_time)
-      this.lastAttemptFailed = state !== null && state.failed_targets.length > 0
+      this.lastAttemptMs = state === null
+        ? null
+        : HarmonyAutoSyncScheduler.normalizeEpochMs(state.last_attempt_time)
+      this.lastAttemptFailed = state !== null && (
+        state.failed_targets.length > 0 ||
+        HarmonyAutoSyncScheduler.isFailedOverallStatus(state.overall_status)
+      )
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'loadFullSyncState threw: %{public}s',
         e instanceof Error ? e.name : 'Unknown')
     }
+  }
+
+  /** Core FullSyncState 的失败终态；Syncing/初始值不当作失败。 */
+  private static isFailedOverallStatus(status: string): boolean {
+    return status === 'conflict' || status === 'partial_conflict' ||
+      status === 'recoverable_error' || status === 'fatal_error' || status === 'error'
   }
 
   /**

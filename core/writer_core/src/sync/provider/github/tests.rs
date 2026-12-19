@@ -735,3 +735,44 @@ fn complete_tree_is_reused_only_for_the_same_workspace_and_head() {
     assert_eq!(other.list("projects/p").unwrap()[0].path, "c");
     assert_eq!(other.network_metrics().request_count, 3);
 }
+
+#[test]
+fn compare_truncation_falls_back_to_git_database_tree_diff() {
+    let base = "a".repeat(64);
+    let head = "b".repeat(64);
+    let files: Vec<serde_json::Value> = (0..300)
+        .map(|index| json!({"filename": format!("compare/{index}.json")}))
+        .collect();
+    let (provider, transport) = fixture(
+        API,
+        vec![
+            response(200, json!({"hash_algorithm": "sha256"})),
+            response(200, json!({
+                "merge_base_commit": {"sha": base},
+                "files": files
+            })),
+            response(200, json!({"tree": {"sha": "tree-base"}})),
+            response(200, json!({"tree": {"sha": "tree-head"}})),
+            response(200, json!({
+                "tree": [
+                    {"path": "keep", "type": "blob", "sha": "same"},
+                    {"path": "changed", "type": "blob", "sha": "old"},
+                    {"path": "deleted", "type": "blob", "sha": "gone"}
+                ],
+                "truncated": false
+            })),
+            response(200, json!({
+                "tree": [
+                    {"path": "keep", "type": "blob", "sha": "same"},
+                    {"path": "changed", "type": "blob", "sha": "new"},
+                    {"path": "added", "type": "blob", "sha": "born"}
+                ],
+                "truncated": false
+            })),
+        ],
+    );
+    provider.warm_snapshot_from_cache(&head);
+    let changed = provider.changed_paths_since(&base).unwrap().unwrap();
+    assert_eq!(changed, vec!["added", "changed", "deleted"]);
+    assert_eq!(transport.requests.lock().unwrap().len(), 6);
+}

@@ -544,6 +544,111 @@ pub(crate) fn compare_changed_paths(
     Ok(Some(paths))
 }
 
+/// 读取提交对象的 root tree SHA。提交不存在/不可达时返回 `None`。
+pub(crate) fn get_commit_tree_sha(
+    transport: &dyn SyncTransport,
+    api_base: &str,
+    token: &str,
+    commit_sha: &str,
+) -> Result<Option<String>, ProviderError> {
+    let response = get_commit(transport, api_base, token, commit_sha)?;
+    if matches!(response.status, 404 | 422) {
+        return Ok(None);
+    }
+    if !(200..300).contains(&response.status) {
+        return Err(map_http_error(
+            "get commit",
+            response.status,
+            String::from_utf8(response.body).unwrap_or_default(),
+        ));
+    }
+    let json: serde_json::Value =
+        serde_json::from_slice(&response.body).map_err(|error| ProviderError::Other {
+            reason: format!("invalid commit json: {error}"),
+        })?;
+    json["tree"]["sha"]
+        .as_str()
+        .map(str::to_string)
+        .map(Some)
+        .ok_or_else(|| ProviderError::Other {
+            reason: "commit response missing tree SHA".to_string(),
+        })
+}
+
+/// 读取一个 tree 下全部 blob 的路径 → SHA；截断或不存在时返回 `None`，
+/// 表示无法据此给出完整差异。
+fn recursive_blob_versions(
+    transport: &dyn SyncTransport,
+    api_base: &str,
+    token: &str,
+    tree_sha: &str,
+) -> Result<Option<std::collections::HashMap<String, String>>, ProviderError> {
+    let response = get_tree(transport, api_base, token, tree_sha, true)?;
+    if matches!(response.status, 404 | 422) {
+        return Ok(None);
+    }
+    if !(200..300).contains(&response.status) {
+        return Err(map_http_error(
+            "get recursive tree",
+            response.status,
+            String::from_utf8(response.body).unwrap_or_default(),
+        ));
+    }
+    let body = String::from_utf8(response.body).unwrap_or_default();
+    let (entries, truncated) = parse_tree_response(&body, "changed paths tree")?;
+    if truncated {
+        return Ok(None);
+    }
+    let mut blobs = std::collections::HashMap::new();
+    for entry in entries {
+        if entry.entry_type == "blob" {
+            blobs.insert(entry.path.trim_start_matches('/').to_string(), entry.sha);
+        }
+    }
+    Ok(Some(blobs))
+}
+
+/// 用 Git Database tree API 计算 base..head 的完整变更路径集合，无 compare
+/// API 的 300 文件上限。base 不是 head 祖先也可用；只有 tree 不可读或被截断时
+/// 返回 `None`，由调用方退回完整扫描。
+pub(crate) fn changed_paths_between_trees(
+    transport: &dyn SyncTransport,
+    api_base: &str,
+    token: &str,
+    base: &str,
+    head: &str,
+) -> Result<Option<Vec<String>>, ProviderError> {
+    let Some(base_tree) = get_commit_tree_sha(transport, api_base, token, base)? else {
+        return Ok(None);
+    };
+    let Some(head_tree) = get_commit_tree_sha(transport, api_base, token, head)? else {
+        return Ok(None);
+    };
+    if base_tree == head_tree {
+        return Ok(Some(Vec::new()));
+    }
+    let Some(base_blobs) = recursive_blob_versions(transport, api_base, token, &base_tree)? else {
+        return Ok(None);
+    };
+    let Some(head_blobs) = recursive_blob_versions(transport, api_base, token, &head_tree)? else {
+        return Ok(None);
+    };
+    let mut paths: Vec<String> = Vec::new();
+    for (path, sha) in &base_blobs {
+        if head_blobs.get(path) != Some(sha) {
+            paths.push(path.clone());
+        }
+    }
+    for path in head_blobs.keys() {
+        if !base_blobs.contains_key(path) {
+            paths.push(path.clone());
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    Ok(Some(paths))
+}
+
 /// 查询仓库根（用于 list 的 404 诊断：区分仓库不存在 vs 权限不足）。
 pub(crate) fn get_repo(
     transport: &dyn SyncTransport,
