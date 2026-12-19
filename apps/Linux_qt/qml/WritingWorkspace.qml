@@ -1338,6 +1338,7 @@ Rectangle {
                 // 左树 / 右侧工具容器都不参与这条带子。
                 // 硬约束 6：只放字数 / 进度 / 时间 / 本章字数，不放任何导航。
                 WritingStatusBar {
+                    id: writingStatusBar
                     Layout.fillWidth: true
                     Layout.preferredHeight: implicitHeight
                     dt: root.dt
@@ -1672,6 +1673,8 @@ Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Kirigami.Units.smallSpacing
+        // 工具轨隐藏时状态栏横贯整行；恢复钮停在状态栏上方，避免与底栏文字叠在一起。
+        anchors.bottomMargin: Kirigami.Units.smallSpacing + writingStatusBar.barHeight
         z: 50
         width: root.toolRailWidth - Kirigami.Units.smallSpacing
         height: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
