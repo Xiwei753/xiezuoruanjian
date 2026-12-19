@@ -1864,6 +1864,21 @@ impl WriterCoreApi {
             .map_err(Into::into)
     }
 
+    /// Read only the target IDs of the canvas's immediate embeds.
+    pub fn starmap_child_ids(&self, starmap_id: &str) -> ApiResult<Vec<String>> {
+        if starmap_id.trim().is_empty()
+            || matches!(starmap_id, "." | "..")
+            || starmap_id.contains(['/', '\\', ':', '\0'])
+        {
+            return Err(WriterError::Other("invalid starmap ID".into()));
+        }
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        self.core_read()
+            .starmap_child_ids(starmap_id)
+            .map_err(Into::into)
+    }
+
     pub fn starmap_cover_counts(
         &self,
         starmap_id: &str,

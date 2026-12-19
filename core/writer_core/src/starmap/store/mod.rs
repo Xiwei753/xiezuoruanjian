@@ -193,12 +193,30 @@ impl StarMapStore {
         let Some(meta) = meta else {
             return Ok(((0, 0, links), Vec::new()));
         };
-        let children = meta
-            .embed_instance_ids
-            .iter()
-            .map(|id| self.try_load_embed(id).map(|embed| embed.target_starmap_id))
-            .collect::<crate::error::Result<Vec<_>>>()?;
+        let children = self.read_embed_targets(&meta.embed_instance_ids)?;
         Ok(((meta.node_ids.len(), meta.edge_ids.len(), links), children))
+    }
+
+    /// Read immediate embed targets without loading the rest of the canvas.
+    pub(crate) fn read_child_starmap_ids(&mut self) -> crate::error::Result<Vec<String>> {
+        // Embed mutations load the canvas before editing; prefer those edits until flush.
+        if !self.dirty_embeds.is_empty() || !self.deleted_embed_ids.is_empty() {
+            return Ok(self
+                .all_embeds()
+                .map(|embed| embed.target_starmap_id.clone())
+                .collect());
+        }
+        let graph_json = self.starmap_dir().join("graph.json");
+        let Some(meta) = load::phased::load_current_graph_meta(&graph_json, &self.starmap_id)? else {
+            return Ok(Vec::new());
+        };
+        self.read_embed_targets(&meta.embed_instance_ids)
+    }
+
+    fn read_embed_targets(&mut self, ids: &[String]) -> crate::error::Result<Vec<String>> {
+        ids.iter()
+            .map(|id| self.try_load_embed(id).map(|embed| embed.target_starmap_id))
+            .collect()
     }
 
     pub fn get_node(&self, node_id: &str) -> Option<&StarMapNode> {
