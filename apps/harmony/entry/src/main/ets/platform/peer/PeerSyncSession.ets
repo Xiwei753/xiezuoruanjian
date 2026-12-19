@@ -2,7 +2,7 @@
 //
 // 附近设备对象同步全部在 ArkTS 完成：清单/版本来自现有 manifest.sync.json，
 // 内容经 SHA-256 校验后暂存，PeerObjectStore 交给 Core 比较版本、提交和记录冲突。
-// 文本协议只负责搬运对象，不复制 Core 的云端 Provider，也不传 GitHub 凭据。
+// 对象正文经分布式文件系统互传，文本消息只做控制/ACK，不复制 Core 的云端 Provider，也不传 GitHub 凭据。
 
 import {
   PeerSyncTransport,
@@ -11,6 +11,7 @@ import {
   PeerWireMessage
 } from './PeerSyncTransport'
 import { PeerCrypto } from './PeerCrypto'
+import { PeerDfsFileChannel } from './PeerDfsFileChannel'
 import { ContinuationSnapshotStore } from '../continuity/ContinuationSnapshotStore'
 import {
   PeerAgreementEntry,
@@ -35,8 +36,6 @@ export const PEER_PROTOCOL_VERSION: number = 1
 const CONTINUATION_OBJECT_PREFIX: string = '__continuation__/'
 const MANIFEST_OBJECT_PREFIX: string = '__manifest__/'
 const ACK_TIMEOUT_MS: number = 60000
-// 读取响应包含整对象的分片传输；大星图索引顺序发数百帧会超过 60 秒，不能按单条 ACK 的窗口重试。
-const READ_TIMEOUT_MS: number = 600000
 const MAX_SEND_ATTEMPTS: number = 3
 
 export interface PeerObjectDescriptor {
@@ -97,9 +96,10 @@ export interface PeerSyncSessionListener {
 }
 
 export class PeerSyncSession {
-  readonly deviceNetworkId: string
+  deviceNetworkId: string
   readonly sessionId: number
   private localDeviceId: string
+  private localNetworkId: string
   private remoteDeviceId: string
   private corePort: PeerObjectStore
   private transport: PeerSyncTransport
@@ -133,7 +133,9 @@ export class PeerSyncSession {
     deviceNetworkId: string,
     sessionId: number,
     localDeviceId: string,
+    localNetworkId: string,
     port: PeerTransportPort,
+    fileChannel: PeerDfsFileChannel,
     corePort: PeerObjectStore,
     listener: PeerSyncSessionListener,
     localHasCloudRepo: boolean = false
@@ -141,6 +143,7 @@ export class PeerSyncSession {
     this.deviceNetworkId = deviceNetworkId
     this.sessionId = sessionId
     this.localDeviceId = localDeviceId
+    this.localNetworkId = localNetworkId
     this.remoteDeviceId = deviceNetworkId
     this.corePort = corePort
     this.listener = listener
@@ -152,7 +155,7 @@ export class PeerSyncSession {
       },
       onMalformed: (reason: string): void => this.fail(reason)
     }
-    this.transport = new PeerSyncTransport(port, transportListener)
+    this.transport = new PeerSyncTransport(port, fileChannel, transportListener)
   }
 
   start(): void {
@@ -162,6 +165,7 @@ export class PeerSyncSession {
       type: 'hello',
       requestId: `hello:${this.localDeviceId}:${Date.now()}`,
       sourceDevice: this.localDeviceId,
+      sourceNetworkId: this.localNetworkId,
       targetDevice: this.deviceNetworkId,
       dataRootId: this.dataRootId,
       payload: JSON.stringify({ protocolVersion: PEER_PROTOCOL_VERSION,
@@ -213,6 +217,7 @@ export class PeerSyncSession {
       path: `${CONTINUATION_OBJECT_PREFIX}${snapshotId}`,
       contentHash: snapshotHash,
       sourceDevice: this.localDeviceId,
+      sourceNetworkId: this.localNetworkId,
       targetDevice: this.deviceNetworkId,
       dataRootId: this.dataRootId
     }
@@ -222,6 +227,7 @@ export class PeerSyncSession {
   close(): void {
     this.clearPending()
     this.rememberedAcks.clear()
+    this.transport.close()
     this.state = 'closed'
     this.listener.onStatus({ state: 'closed', message: '附近设备会话已关闭', applied: this.applied })
   }
@@ -231,6 +237,12 @@ export class PeerSyncSession {
       message.sourceDevice !== this.localDeviceId) {
       // sourceDevice 是发送端的稳定设备 ID（不是 networkId），用作附近设备基线键。
       this.remoteDeviceId = message.sourceDevice
+    }
+    if (message.sourceNetworkId !== undefined && message.sourceNetworkId.length > 0 &&
+      message.sourceNetworkId !== this.deviceNetworkId) {
+      // 接收端的会话最初只拿到 sourceDevice；DFS 建链必须使用系统的 networkId。
+      this.deviceNetworkId = message.sourceNetworkId
+      this.transport.setRemoteNetworkId(message.sourceNetworkId)
     }
     if (message.type === 'error') {
       this.fail(message.message ?? '附近设备同步失败')
@@ -414,8 +426,8 @@ export class PeerSyncSession {
   }
 
   private async acceptWriteEnd(message: PeerWireMessage): Promise<void> {
-    if (message.chunk === undefined || message.path === undefined ||
-      message.contentHash === undefined) {
+    if (message.path === undefined || message.contentHash === undefined ||
+      message.transferFile === undefined) {
       this.fail('对象消息不完整')
       return
     }
@@ -423,12 +435,10 @@ export class PeerSyncSession {
       await this.replayAck(message.requestId)
       return
     }
-    let bytes: Uint8Array
-    try {
-      bytes = PeerCrypto.base64Decode(message.chunk)
-    } catch (_e) {
+    const bytes: Uint8Array | null = await this.transport.readObjectPayload(message.transferFile)
+    if (bytes === null) {
       this.clearReadForPath(message.path, false)
-      await this.sendAck(message.requestId, false, 'invalid base64')
+      await this.sendAck(message.requestId, false, '附近设备对象文件读取失败')
       return
     }
     if (PeerCrypto.sha256Hex(bytes) !== message.contentHash) {
@@ -829,7 +839,7 @@ export class PeerSyncSession {
         return
       }
       void this.sendRead(pending)
-    }, READ_TIMEOUT_MS)
+    }, ACK_TIMEOUT_MS)
   }
 
   private clearReadForPath(path: string, success: boolean): void {
@@ -868,7 +878,7 @@ export class PeerSyncSession {
     pending.attempts++
     const sent: boolean = await pending.resend()
     if (!sent) {
-      this.completeAck(pending.requestId, 'false', '对象分片发送失败')
+      this.completeAck(pending.requestId, 'false', '附近设备对象文件发送失败')
       return
     }
     // 最后一次发送也必须给它完整的确认窗口，不能刚发出就宣告超时。
@@ -898,6 +908,7 @@ export class PeerSyncSession {
       return
     }
     this.transport.markAck(requestId)
+    void this.transport.releaseObjectPayload(requestId)
     // 发送端收到 ACK 后，只有当 ACK 携带的接收端实际落盘 hash 与发送端
     // 本地该对象版本一致时，才写入发件方 Peer agreement：
     // - 'conflict'：接收端保留本地版本，不推进共同基线。
@@ -1011,6 +1022,7 @@ export class PeerSyncSession {
       return
     }
     this.clearPending()
+    this.transport.close()
     this.state = 'error'
     this.listener.onStatus({ state: 'error', message: message, applied: this.applied })
   }

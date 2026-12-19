@@ -3,7 +3,7 @@
 // ETS 只枚举、暂存传输对象并提供星图稳定 ID 合并候选；Core 重读 live 后裁决和落盘：
 // - 对象空间仍是 `app/`、`projects/<id>/`；
 // - `manifest.sync.json` 的 content_hash 保持 Core 现有 MD5 语义，
-//   传输分片的完整性使用独立的 SHA-256（见 PeerSyncTransport）；
+//   传输文件的完整性使用独立的 SHA-256（见 PeerSyncTransport / PeerDfsFileChannel）；
 // - App 对象按 Global / StarmapIndex / Starmap / StatsDevice 分组读取各自
 //   的 group manifest，旧总 manifest 只作为未迁移组的回退；
 // - 章节正文、注解、星图对象的三路裁决与 Peer 冲突快照由 Core 完成；

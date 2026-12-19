@@ -14,6 +14,7 @@ import {
   TrustedDeviceService
 } from '../device/TrustedDeviceService'
 import { PeerObjectStore } from './PeerObjectStore'
+import { PeerDfsFileChannel } from './PeerDfsFileChannel'
 import {
   PeerSyncSession,
   PeerSyncSessionListener,
@@ -174,19 +175,28 @@ export class NearbyDeviceSyncCoordinator implements PeerMessageObserver {
 
     const service: TrustedDeviceService = TrustedDeviceService.getInstance()
     const port: PeerTransportPort = new NearbyTransportPort(service, sessionId)
+    const localDeviceId: string = this.localDeviceId()
+    const localNetworkId: string = TrustedDeviceService.getInstance().getLocalNetworkId()
+    const abilityContext = getAppContext().getAbilityContext()
+    const distributedRoot: string = abilityContext === null ? '' : abilityContext.distributedFilesDir
+    const fileChannel: PeerDfsFileChannel =
+      new PeerDfsFileChannel(distributedRoot, localDeviceId, networkId)
     const listener: PeerSyncSessionListener = {
       onStatus: (status: PeerSyncStatus): void => {
         if (this.statusHandler !== null) {
           this.statusHandler(sessionId, status)
         }
         if (status.state === 'closed' || status.state === 'error') {
+          // 会话失败/关闭时释放底层 AbilityConnection 会话，否则下一次连接会
+          // 被系统以 CONNECTED_SESSION_EXISTS 拒绝。
+          TrustedDeviceService.getInstance().disconnect(sessionId)
           this.cleanup(sessionId)
         }
       }
     }
-    const localDeviceId: string = this.localDeviceId()
     const session: PeerSyncSession = new PeerSyncSession(
-      networkId, sessionId, localDeviceId, port, store, listener, this.localHasCloudRepo)
+      networkId, sessionId, localDeviceId, localNetworkId, port, fileChannel, store, listener,
+      this.localHasCloudRepo)
     this.sessions.set(sessionId, session)
     if (initiator) {
       session.start()
