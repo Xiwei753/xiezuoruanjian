@@ -16,29 +16,11 @@ import { HarmonyDeviceIdentity } from '../identity/HarmonyDeviceIdentity'
 import { NativeCoreModule } from '../../corebridge/native/NativeCoreModule'
 import { PeerCrypto } from './PeerCrypto'
 import { PeerStarMapMerge, PeerStarMapMergeResult } from './PeerStarMapMerge'
+import { isPeerAnnotationPath, isPeerStarMapSemanticPath } from './PeerPathRules'
+import { PeerLocalObjectTaskClient } from './PeerLocalObjectTaskClient'
+import { PeerLocalObjectScanner } from './PeerLocalObjectScanner'
 
 const SYNC_CONTENT_CHANGED_EVENT_ID: number = 1001
-
-// 用户正文：不能按 mtime 直接跳过来自附近设备的版本，必须进入三路保护。
-export function isPeerDocumentPath(path: string): boolean {
-  return path.endsWith('/chapter.md')
-}
-
-// 注解的五类独立记录；和 Core 同步白名单使用相同的目录及 ID 约束。
-export function isPeerAnnotationPath(path: string): boolean {
-  return /^(?:app|projects\/[^/]+)\/annotations\/(?:tags|bindings|entries|anchors|links)\/[A-Za-z0-9_-]+\.json$/.test(path)
-}
-
-// 星图索引 / GraphMeta：必须按稳定 ID 合并，不能整文件 LWW。
-export function isPeerStarMapSemanticPath(path: string): boolean {
-  return PeerStarMapMerge.isSemanticPath(path)
-}
-
-// 星图节点/边/嵌入等对象文件：按对象 ID 独立存在，双方都改时保留本机并记录冲突。
-export function isPeerStarMapObjectPath(path: string): boolean {
-  return path.startsWith('app/starmaps/') && !isPeerStarMapSemanticPath(path) &&
-    !path.endsWith('/manifest.sync.json')
-}
 
 export interface PeerStoredObject {
   path: string
@@ -110,20 +92,6 @@ interface PeerAgreementFile {
   devices: PeerAgreementRecord[]
 }
 
-interface ManifestFileRecord {
-  path: string
-  content_hash?: string
-  updated_at_ms?: number
-  deleted_at_ms?: number | null
-  device_id?: string
-  op?: string
-  schema_version?: number
-}
-
-interface SyncManifest {
-  files: ManifestFileRecord[]
-}
-
 interface StagedPeerObject extends PeerStoredObject {
   bytes: Uint8Array
 }
@@ -153,6 +121,8 @@ export class PeerObjectStore {
   private localDeviceId: string
   private staged: Map<string, StagedPeerObject> = new Map<string, StagedPeerObject>()
   private core: NativeCoreModule = new NativeCoreModule()
+  private taskClient: PeerLocalObjectTaskClient = PeerLocalObjectTaskClient.getInstance()
+  private localScanner: PeerLocalObjectScanner | null = null
 
   constructor(root: string = getAppDataRoot()) {
     this.root = root
@@ -162,11 +132,17 @@ export class PeerObjectStore {
       : HarmonyDeviceIdentity.getOrCreateDeviceId(context)
   }
 
-  listLocalObjects(): PeerStoredObject[] {
-    const objects: Map<string, PeerStoredObject> = new Map<string, PeerStoredObject>()
-    this.collectAppObjects(objects)
-    this.collectProjectObjects(objects)
-    return Array.from(objects.values())
+  async listLocalObjects(): Promise<PeerStoredObject[]> {
+    const scanned = await this.taskClient.scan(this.root, this.localDeviceId)
+    return scanned.map((object): PeerStoredObject => {
+      return {
+        path: object.path,
+        contentHash: object.contentHash,
+        modifiedAtMs: object.modifiedAtMs,
+        deleted: object.deleted,
+        deviceId: object.deviceId
+      }
+    })
   }
 
   stagedPaths(): string[] {
@@ -207,38 +183,25 @@ export class PeerObjectStore {
     }
   }
 
+  // 单对象读取只做一次文件读取与 MD5，留在主线程；高频 TaskPool 任务会反复创建
+  // Worker 并触发 EAWorkers 上限，导致对端请求无人应答。
   readLocalObject(path: string): PeerStoredContent | null {
-    const target: LocalObjectTarget | null = this.resolveTarget(path)
-    if (target === null || target.relativePath.endsWith('manifest.sync.json')) {
+    if (this.localScanner === null) {
+      this.localScanner = new PeerLocalObjectScanner(this.root, this.localDeviceId)
+    }
+    const content = this.localScanner.readLocalObject(path)
+    if (content === null) {
       return null
     }
-    try {
-      if (!fs.accessSync(target.absolutePath)) {
-        return null
-      }
-      const bytes: Uint8Array = this.readBytes(target.absolutePath)
-      const actualHash: string = PeerCrypto.md5Hex(bytes)
-      const record: ManifestFileRecord | null = this.findManifestRecord(target, path)
-      const stat = fs.statSync(target.absolutePath)
-      // 旧 manifest 记录只有在“当前字节仍是记录里的版本”时才能沿用其时间/胜者身份。
-      // 否则用户刚保存的新正文还带着旧记录的版本，发送端会把旧 MD5 和新字节混在一起。
-      const recordMatches: boolean = record !== null && record.op === 'upsert' &&
-        record.content_hash === actualHash
-      return {
-        object: {
-          path: path,
-          contentHash: actualHash,
-          modifiedAtMs: recordMatches
-            ? (record as ManifestFileRecord).updated_at_ms ?? stat.mtime * 1000
-            : stat.mtime * 1000,
-          deleted: false,
-          deviceId: recordMatches && (record as ManifestFileRecord).device_id !== undefined
-            ? (record as ManifestFileRecord).device_id as string : this.localDeviceId
-        },
-        bytes: bytes
-      }
-    } catch (_e) {
-      return null
+    return {
+      object: {
+        path: content.object.path,
+        contentHash: content.object.contentHash,
+        modifiedAtMs: content.object.modifiedAtMs,
+        deleted: content.object.deleted,
+        deviceId: content.object.deviceId
+      },
+      bytes: content.bytes
     }
   }
 
@@ -390,201 +353,6 @@ export class PeerObjectStore {
     this.staged.clear()
   }
 
-  private collectAppObjects(objects: Map<string, PeerStoredObject>): void {
-    // 必须带 `app/` 前缀扫描；否则 starmaps/index.json 会被错误截成 armaps/index.json。
-    this.scanDirectory(this.root, 'app/', false, objects, new Set<string>())
-    this.collectGroupManifests(objects)
-    this.collectLegacyManifest(objects)
-  }
-
-  private collectProjectObjects(objects: Map<string, PeerStoredObject>): void {
-    const projectsRoot: string = `${this.root}/projects`
-    let entries: string[] = []
-    try {
-      entries = fs.listFileSync(projectsRoot)
-    } catch (_e) {
-      return
-    }
-    for (const projectId of entries) {
-      const projectRoot: string = `${projectsRoot}/${projectId}`
-      const stat = fs.statSync(projectRoot)
-      if (!stat.isDirectory()) {
-        continue
-      }
-      this.scanDirectory(projectRoot, `projects/${projectId}/`, true, objects, new Set<string>())
-      const manifest: SyncManifest =
-        this.readManifest(`${projectRoot}/app-meta/sync/manifest.sync.json`)
-      manifest.files.forEach((record: ManifestFileRecord): void => {
-        if (record.path === 'app-meta/sync/manifest.sync.json' ||
-          !this.isProjectWhitelisted(record.path)) {
-          return
-        }
-        this.addManifestRecord(objects, `projects/${projectId}/${record.path}`, record,
-          `${projectRoot}/${record.path}`)
-      })
-    }
-  }
-
-  private collectGroupManifests(objects: Map<string, PeerStoredObject>): void {
-    const groupsRoot: string = `${this.root}/app-meta/sync/groups`
-    let groupDirs: string[] = []
-    try {
-      groupDirs = fs.listFileSync(groupsRoot)
-    } catch (_e) {
-      return
-    }
-    for (const groupDir of groupDirs) {
-      const manifest: SyncManifest =
-        this.readManifest(`${groupsRoot}/${groupDir}/manifest.sync.json`)
-      manifest.files.forEach((record: ManifestFileRecord): void => {
-        if (record.path.endsWith('manifest.sync.json') || !this.isAppWhitelisted(record.path)) {
-          return
-        }
-        this.addManifestRecord(objects, `app/${record.path}`, record,
-          `${this.root}/${record.path}`)
-      })
-    }
-  }
-
-  // 旧总 manifest 只补齐尚未迁移的组，不覆盖新 group manifest。
-  private collectLegacyManifest(objects: Map<string, PeerStoredObject>): void {
-    const legacy: SyncManifest = this.readManifest(`${this.root}/app-meta/sync/manifest.sync.json`)
-    legacy.files.forEach((record: ManifestFileRecord): void => {
-      if (record.path.endsWith('manifest.sync.json') || !this.isAppWhitelisted(record.path)) {
-        return
-      }
-      const storageKey: string = this.appGroupStorageKey(record.path)
-      if (this.appGroupManifestExists(storageKey)) {
-        return
-      }
-      this.addManifestRecord(objects, `app/${record.path}`, record,
-        `${this.root}/${record.path}`)
-    })
-  }
-
-  private scanDirectory(directory: string, remotePrefix: string, projectScoped: boolean,
-    objects: Map<string, PeerStoredObject>, visited: Set<string>): void {
-    if (visited.has(directory)) {
-      return
-    }
-    visited.add(directory)
-    let entries: string[] = []
-    try {
-      entries = fs.listFileSync(directory)
-    } catch (_e) {
-      return
-    }
-    for (const name of entries) {
-      if (name === 'manifest.sync.json' || name.endsWith('.peer-tmp') || name.endsWith('.lock') ||
-        name.endsWith('.tmp')) {
-        continue
-      }
-      const fullPath: string = `${directory}/${name}`
-      const remotePath: string = `${remotePrefix}${name}`
-      const stat = fs.statSync(fullPath)
-      if (stat.isDirectory()) {
-        this.scanDirectory(fullPath, `${remotePath}/`, projectScoped, objects, visited)
-        continue
-      }
-      const relativePath: string = projectScoped
-        ? remotePath.substring(`projects/`.length).split('/').slice(1).join('/')
-        : remotePath.substring(`app/`.length)
-      const allowed: boolean = projectScoped
-        ? this.isProjectWhitelisted(relativePath)
-        : this.isAppWhitelisted(relativePath)
-      if (!allowed) {
-        continue
-      }
-      let bytes: Uint8Array
-      try {
-        bytes = this.readBytes(fullPath)
-      } catch (_e) {
-        continue
-      }
-      const target: LocalObjectTarget | null = this.resolveTarget(remotePath)
-      const record: ManifestFileRecord | null = target === null
-        ? null : this.findManifestRecord(target, remotePath)
-      const actualHash: string = PeerCrypto.md5Hex(bytes)
-      const recordMatches: boolean = record !== null && record.op === 'upsert' &&
-        record.content_hash === actualHash
-      objects.set(remotePath, {
-        path: remotePath,
-        contentHash: actualHash,
-        modifiedAtMs: recordMatches
-          ? ((record as ManifestFileRecord).updated_at_ms ?? stat.mtime * 1000)
-          : stat.mtime * 1000,
-        deleted: false,
-        deviceId: recordMatches && (record as ManifestFileRecord).device_id !== undefined
-          ? (record as ManifestFileRecord).device_id as string : this.localDeviceId
-      })
-    }
-  }
-
-  private addManifestRecord(objects: Map<string, PeerStoredObject>, remotePath: string,
-    record: ManifestFileRecord, absolutePath: string): void {
-    if (record.op === 'delete') {
-      let fileExists: boolean = false
-      try {
-        fileExists = fs.accessSync(absolutePath)
-      } catch (_e) {
-        fileExists = false
-      }
-      if (!fileExists) {
-        objects.set(remotePath, {
-          path: remotePath,
-          contentHash: record.content_hash ?? '',
-          modifiedAtMs: record.deleted_at_ms ?? record.updated_at_ms ?? 0,
-          deleted: true,
-          deviceId: record.device_id ?? 'unknown'
-        })
-        return
-      }
-    }
-    try {
-      const stat = fs.statSync(absolutePath)
-      const bytes: Uint8Array = this.readBytes(absolutePath)
-      const actualHash: string = PeerCrypto.md5Hex(bytes)
-      const unchanged: boolean = record.op === 'upsert' && record.content_hash === actualHash
-      objects.set(remotePath, {
-        path: remotePath,
-        contentHash: actualHash,
-        modifiedAtMs: unchanged ? (record.updated_at_ms ?? stat.mtime * 1000) : stat.mtime * 1000,
-        deleted: false,
-        deviceId: unchanged && record.device_id !== undefined
-          ? record.device_id : this.localDeviceId
-      })
-    } catch (_e) {
-      // 清单仍是 upsert、文件已不存在：保留删除/冲突判断给业务层，不伪造墓碑。
-    }
-  }
-
-  private findManifestRecord(target: LocalObjectTarget, remotePath: string): ManifestFileRecord | null {
-    const manifest: SyncManifest = this.readManifest(target.manifestPath)
-    const relative: string = target.relativePath
-    for (const record of manifest.files) {
-      if (record.path === relative) {
-        return record
-      }
-    }
-    return null
-  }
-
-  private readManifest(path: string): SyncManifest {
-    try {
-      if (!fs.accessSync(path)) {
-        return { files: [] }
-      }
-      const text: string = PeerCrypto.utf8Decode(this.readBytes(path))
-      const parsed: SyncManifest = JSON.parse(text) as SyncManifest
-      if (parsed.files === undefined || !Array.isArray(parsed.files)) {
-        return { files: [] }
-      }
-      return parsed
-    } catch (_e) {
-      return { files: [] }
-    }
-  }
-
   private readIfExists(path: string): Uint8Array | null {
     try {
       return fs.accessSync(path) ? this.readBytes(path) : null
@@ -652,14 +420,6 @@ export class PeerObjectStore {
       return `starmap-${encodePathSegment(starmapMatch[1])}`
     }
     return 'global'
-  }
-
-  private appGroupManifestExists(storageKey: string): boolean {
-    try {
-      return fs.accessSync(`${this.root}/app-meta/sync/groups/${storageKey}/manifest.sync.json`)
-    } catch (_e) {
-      return false
-    }
   }
 
   private isAllowedPath(path: string): boolean {

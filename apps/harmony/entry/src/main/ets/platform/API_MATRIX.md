@@ -11,7 +11,7 @@
 | 窗口隐私 | @kit.ArkUI (window) | 9 | SystemCapability.WindowManager.WindowManager.Core | ohos.permission.PRIVACY_WINDOW | 否 | privacy/WindowPrivacyService.ets |
 | 应用接续 | @kit.AbilityKit (`UIAbility.onContinue`、`onNewWant`、WindowStage 恢复) | 9（onContinue） | SystemCapability.Ability.AbilityRuntime.AbilityCore | 无；清单 `continuable: true` | 否 | entryability/EntryAbility.ets、continuity/ContinuationEntrypoint.ets |
 | 可信设备发现 | @kit.DistributedServiceKit (distributedDeviceManager) | 10（createDeviceManager；本端与协作一起从 18 启用） | SystemCapability.DistributedHardware.DeviceManager | ohos.permission.DISTRIBUTED_DATASYNC | 否 | device/impl/api18/TrustedDeviceApi18.ets, device/TrustedDeviceService.ets |
-| 附近设备连接 | @kit.DistributedServiceKit (abilityConnectionManager) | 18 | SystemCapability.DistributedSched.AppCollaboration | ohos.permission.DISTRIBUTED_DATASYNC（发现可信设备） | 否 | device/impl/api18/TrustedDeviceApi18.ets, device/TrustedDeviceService.ets, peer/PeerSyncTransport.ets, peer/PeerSyncSession.ets, peer/PeerObjectStore.ets |
+| 附近设备连接 | @kit.DistributedServiceKit (abilityConnectionManager) | 18 | SystemCapability.DistributedSched.AppCollaboration | ohos.permission.INTERNET、ohos.permission.GET_NETWORK_INFO、ohos.permission.SET_NETWORK_INFO、ohos.permission.DISTRIBUTED_DATASYNC（发现可信设备） | 否 | device/impl/api18/TrustedDeviceApi18.ets, device/TrustedDeviceService.ets, peer/PeerSyncTransport.ets, peer/PeerSyncSession.ets, peer/PeerObjectStore.ets |
 | 普通系统分享 | @kit.ShareKit (systemShare) | 11 | SystemCapability.Collaboration.SystemShare | 无 | 否 | share/impl/api11/SystemShareApi11.ets, share/SystemShareService.ets |
 | 碰一碰分享 | @kit.ShareKit (harmonyShare knockShare) | 12 | SystemCapability.Collaboration.HarmonyShare | 无 | 否 | share/impl/api12/KnockShareApi12.ets, share/TapShareService.ets |
 | 隔空传送 | @kit.ShareKit (harmonyShare gesturesShare) | 20 | SystemCapability.Collaboration.HarmonyShare | 无 | 否 | share/impl/api20/GesturesShareApi20.ets, share/AirTransferService.ets |
@@ -51,6 +51,7 @@
 | 输入设备上线/下线 | @kit.InputKit (`getDeviceList/getDeviceInfo/on('change')`) | 9 | SystemCapability.MultimodalInput.Input.InputDevice | 无 | 否 | input/InputDeviceService.ets；查询失败时忽略该设备，结束监听时清理缓存 |
 | 故障事件 | HiAppEvent (`addWatcher`、`APP_CRASH/APP_FREEZE/APP_KILLED`) | 9（watcher）/ 11（crash、freeze）/ 20（killed） | SystemCapability.HiviewDFX.HiAppEvent | 无 | 否 | diagnostics/HarmonyCrashEventWatcher.ets；API 20 以下只订阅前两类 |
 | 诊断归档线程 | @kit.ArkTS (`worker.ThreadWorker`) | 9 | SystemCapability.Utils.Lang | 无 | 否 | diagnostics/HarmonyDiagnosticsArchiveWorkerClient.ets、DiagnosticsArchiveWorker.ets；终止时释放 worker 并结束未完成请求 |
+| 附近设备对象扫描任务 | @kit.ArkTS (`taskpool`) | 9 | SystemCapability.Utils.Lang | 无 | 否 | peer/PeerLocalObjectTaskClient.ets、PeerLocalObjectTasks.ets、PeerLocalObjectProtocol.ets、PeerLocalObjectScanner.ets；清单枚举与全量哈希在 TaskPool 执行，单对象读取在主线程完成，避免阻塞 ArkUI 线程并避免高频 TaskPool 任务触发 EAWorkers 上限 |
 | 星图节点摆动 | @kit.ArkUI (`UIContext.createAnimator(AnimatorOptions)`) | 10 | SystemCapability.ArkUI.ArkUI.Full | 无 | 否 | feature/starmap/ui/StarMapScreen.ets；仅在页面存续期间维护 AnimatorResult |
 
 `entry` 还声明 `ohos.permission.INTERNET`，供 Core 的网络传输使用。系统 Picker 只授予用户选定的 URI。校对资源状态是应用自身的异步 NAPI 接口，线程与资源生命周期见桥接实现 `entry/src/main/ets/corebridge`。使用具体 API 时按 SDK 声明区分普通应用与原子化服务的 `@since`，以及 Promise 和 callback 重载。

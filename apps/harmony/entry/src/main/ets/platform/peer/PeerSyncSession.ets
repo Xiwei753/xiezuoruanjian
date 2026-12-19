@@ -13,16 +13,18 @@ import {
 import { PeerCrypto } from './PeerCrypto'
 import { ContinuationSnapshotStore } from '../continuity/ContinuationSnapshotStore'
 import {
-  isPeerAnnotationPath,
-  isPeerDocumentPath,
-  isPeerStarMapObjectPath,
-  isPeerStarMapSemanticPath,
   PeerAgreementEntry,
   PeerObjectCommitResult,
   PeerObjectStore,
   PeerStoredContent,
   PeerStoredObject
 } from './PeerObjectStore'
+import {
+  isPeerAnnotationPath,
+  isPeerDocumentPath,
+  isPeerStarMapObjectPath,
+  isPeerStarMapSemanticPath
+} from './PeerPathRules'
 import {
   ActiveWritingSessionRegistry,
   SyncBarrierScope
@@ -32,7 +34,7 @@ import { StarMapSyncBarrier } from '../../feature/starmap/platform/StarMapSyncBa
 export const PEER_PROTOCOL_VERSION: number = 1
 const CONTINUATION_OBJECT_PREFIX: string = '__continuation__/'
 const MANIFEST_OBJECT_PREFIX: string = '__manifest__/'
-const ACK_TIMEOUT_MS: number = 5000
+const ACK_TIMEOUT_MS: number = 60000
 const MAX_SEND_ATTEMPTS: number = 3
 
 export interface PeerObjectDescriptor {
@@ -123,6 +125,7 @@ export class PeerSyncSession {
   private peerBatchPaths: string[] = []
   private peerBatchApplied: number = 0
   private peerBatchConflicts: number = 0
+  private localObjectsPromise: Promise<PeerStoredObject[]> | null = null
 
   constructor(
     deviceNetworkId: string,
@@ -180,6 +183,7 @@ export class PeerSyncSession {
     if (this.state === 'closed' || this.state === 'error') {
       return
     }
+    this.localObjectsPromise = null
     void this.sendManifest()
   }
 
@@ -393,29 +397,6 @@ export class PeerSyncSession {
     }
   }
 
-  // 两端清单中同一 path 的版本一致（含同版本 tombstone）时，把该版本记为
-  // 附近设备共同基线。先核对本机仍是该版本，避免把用户刚修改的内容记成基线。
-  // 只写 app-meta/peer/agreements.local.json，绝不写 Git 的 known_files。
-  private establishEqualPeerAgreement(path: string, expectedHash: string,
-    deleted: boolean): void {
-    if (expectedHash.length === 0) {
-      return
-    }
-    if (!deleted) {
-      const current: PeerStoredContent | null = this.corePort.readLocalObject(path)
-      if (current === null || current.object.deleted ||
-        current.object.contentHash !== expectedHash) {
-        return
-      }
-    }
-    try {
-      this.corePort.confirmPeerObjects(this.remoteDeviceId,
-        [{ path: path, contentHash: expectedHash, deleted: deleted }])
-    } catch (_e) {
-      // 基线写入失败不阻断同步，下一轮会再次尝试建立。
-    }
-  }
-
   // 从提交结果中找到该路径实际落盘的版本 hash。星图语义合并可能生成
   // 第三个 hash，ACK 需携带它让发送端写入正确的共同基线。
   private committedHashFor(path: string, committed: PeerObjectCommitResult): string {
@@ -605,8 +586,25 @@ export class PeerSyncSession {
     }
   }
 
+  // 扫描在 Worker 中执行；同一个会话的 hello/清单阶段复用结果，避免对同一批
+  // 数千个对象重复读取和哈希。前台恢复或主动同步时由 requestSync 刷新。
+  private loadLocalObjects(force: boolean = false): Promise<PeerStoredObject[]> {
+    if (force || this.localObjectsPromise === null) {
+      this.localObjectsPromise = this.corePort.listLocalObjects()
+    }
+    return this.localObjectsPromise
+  }
+
   private async sendManifest(): Promise<boolean> {
-    const objects: PeerObjectDescriptor[] = this.corePort.listLocalObjects().map(
+    let localObjects: PeerStoredObject[]
+    try {
+      localObjects = await this.loadLocalObjects()
+    } catch (_e) {
+      this.localObjectsPromise = null
+      this.fail('枚举本机附近设备对象失败')
+      return false
+    }
+    const objects: PeerObjectDescriptor[] = localObjects.map(
       (object: PeerStoredObject): PeerObjectDescriptor => {
         return {
           path: object.path,
@@ -639,8 +637,16 @@ export class PeerSyncSession {
     if (this.peerBatchActive) {
       return
     }
+    let localObjects: PeerStoredObject[]
+    try {
+      localObjects = await this.loadLocalObjects()
+    } catch (_e) {
+      this.localObjectsPromise = null
+      this.fail('枚举本机附近设备对象失败')
+      return
+    }
     const local: Map<string, PeerStoredObject> = new Map<string, PeerStoredObject>()
-    this.corePort.listLocalObjects().forEach((object: PeerStoredObject): void => {
+    localObjects.forEach((object: PeerStoredObject): void => {
       local.set(object.path, object)
     })
     this.setState('syncing', '正在同步附近设备对象')
@@ -666,6 +672,7 @@ export class PeerSyncSession {
     } catch (_e) {
       result = this.peerBatchResult(false, '附近设备对象同步中断')
     }
+    this.localObjectsPromise = null
     this.resetPeerBatch()
     if (!result.success) {
       this.fail(result.message)
@@ -676,64 +683,80 @@ export class PeerSyncSession {
 
   private async processMissingObjects(local: Map<string, PeerStoredObject>,
     entries: Array<[string, PeerObjectDescriptor]>): Promise<PeerObjectCommitResult> {
-    for (const entry of entries) {
-      const path: string = entry[0]
-      const remote: PeerObjectDescriptor = entry[1]
-      const current: PeerStoredObject | undefined = local.get(path)
-      if (remote.deleted) {
-        // 两端都是同版本墓碑：建立附近设备共同基线，不传输。
-        // 这样之后一端恢复创建时不会把另一端的 tombstone 误判成 both_changed。
-        if (current !== undefined && current.deleted &&
-          current.contentHash === remote.contentHash) {
-          this.establishEqualPeerAgreement(path, current.contentHash, true)
+    const equalAgreements: PeerAgreementEntry[] = []
+    try {
+      for (const entry of entries) {
+        const path: string = entry[0]
+        const remote: PeerObjectDescriptor = entry[1]
+        const current: PeerStoredObject | undefined = local.get(path)
+        if (remote.deleted) {
+          // 两端都是同版本墓碑：建立附近设备共同基线，不传输。
+          // 这样之后一端恢复创建时不会把另一端的 tombstone 误判成 both_changed。
+          if (current !== undefined && current.deleted &&
+            current.contentHash === remote.contentHash) {
+            equalAgreements.push({ path: path, contentHash: current.contentHash, deleted: true })
+            continue
+          }
+          // 墓碑不能因为“本地 mtime 更新”就被跳过：正文/星图对象的删除-修改
+          // 必须交给 Core 记录冲突；普通元数据也由 Core 按 LWW 决定。
+          const staged: PeerObjectCommitResult = this.corePort.stageRemoteObject(
+            path, new Uint8Array(0), remote.contentHash, remote.modifiedAtMs, true,
+            remote.deviceId ?? 'unknown')
+          if (!staged.success) {
+            return this.peerBatchResult(false, staged.message)
+          }
+          const committed: PeerObjectCommitResult = await this.commitStagedObjects()
+          if (!committed.success) {
+            return this.peerBatchResult(false, committed.message)
+          }
+          if (committed.conflicts > 0) {
+            this.unresolvedConflicts += committed.conflicts
+          }
+          if (!this.confirmCommitted(committed, remote.contentHash)) {
+            return this.peerBatchResult(false, '保存附近设备共同基线失败')
+          }
           continue
         }
-        // 墓碑不能因为“本地 mtime 更新”就被跳过：正文/星图对象的删除-修改
-        // 必须交给 Core 记录冲突；普通元数据也由 Core 按 LWW 决定。
-        const staged: PeerObjectCommitResult = this.corePort.stageRemoteObject(
-          path, new Uint8Array(0), remote.contentHash, remote.modifiedAtMs, true,
-          remote.deviceId ?? 'unknown')
-        if (!staged.success) {
-          return this.peerBatchResult(false, staged.message)
+        if (current !== undefined && !current.deleted && !remote.deleted &&
+          current.contentHash === remote.contentHash) {
+          // 两端文件版本一致但可能从未互传过、也没有 Git known_files：
+          // 把当前版本记为对这台设备已认可的 Peer 基线，避免之后一端编辑到 V2
+          // 时 Core 读不到 Peer 基线，把 V1 误判成"本机也修改"制造假 both_changed。
+          // 这一批相等对象统一写入一次 agreement，避免逐文件同步读写。
+          equalAgreements.push({ path: path, contentHash: current.contentHash, deleted: false })
+          continue
         }
-        const committed: PeerObjectCommitResult = await this.commitStagedObjects()
-        if (!committed.success) {
-          return this.peerBatchResult(false, committed.message)
+        // 用户正文、注解、星图索引/GraphMeta、星图对象文件必须拉取远端内容：
+        // 只在 Core 里做三路判断，发送端不能自己按 mtime 提前跳过冲突。
+        // 普通 LWW 元数据才保留时间预过滤。
+        const mustFetch: boolean = current === undefined ||
+          isPeerDocumentPath(path) || isPeerAnnotationPath(path) ||
+          isPeerStarMapSemanticPath(path) ||
+          isPeerStarMapObjectPath(path)
+        if (!mustFetch && current !== undefined &&
+          current.modifiedAtMs > remote.modifiedAtMs) {
+          continue
         }
-        if (committed.conflicts > 0) {
-          this.unresolvedConflicts += committed.conflicts
+        const fetched: boolean = await this.requestObjectAndWait(path, remote.contentHash)
+        if (!fetched) {
+          return this.peerBatchResult(false, '附近设备对象读取失败')
         }
-        if (!this.confirmCommitted(committed, remote.contentHash)) {
-          return this.peerBatchResult(false, '保存附近设备共同基线失败')
-        }
-        continue
       }
-      if (current !== undefined && !current.deleted && !remote.deleted &&
-        current.contentHash === remote.contentHash) {
-        // 两端文件版本一致但可能从未互传过、也没有 Git known_files：
-        // 把当前版本记为对这台设备已认可的 Peer 基线，避免之后一端编辑到 V2
-        // 时 Core 读不到 Peer 基线，把 V1 误判成"本机也修改"制造假 both_changed。
-        // 只修改 app-meta/peer/agreements.local.json，绝不写 Git 的 known_files。
-        this.establishEqualPeerAgreement(path, current.contentHash, false)
-        continue
-      }
-      // 用户正文、注解、星图索引/GraphMeta、星图对象文件必须拉取远端内容：
-      // 只在 Core 里做三路判断，发送端不能自己按 mtime 提前跳过冲突。
-      // 普通 LWW 元数据才保留时间预过滤。
-      const mustFetch: boolean = current === undefined ||
-        isPeerDocumentPath(path) || isPeerAnnotationPath(path) ||
-        isPeerStarMapSemanticPath(path) ||
-        isPeerStarMapObjectPath(path)
-      if (!mustFetch && current !== undefined &&
-        current.modifiedAtMs > remote.modifiedAtMs) {
-        continue
-      }
-      const fetched: boolean = await this.requestObjectAndWait(path, remote.contentHash)
-      if (!fetched) {
-        return this.peerBatchResult(false, '附近设备对象读取失败')
-      }
+      return this.peerBatchResult(true, '附近设备清单已收敛')
+    } finally {
+      this.confirmPeerAgreements(equalAgreements)
     }
-    return this.peerBatchResult(true, '附近设备清单已收敛')
+  }
+
+  private confirmPeerAgreements(entries: PeerAgreementEntry[]): void {
+    if (entries.length === 0) {
+      return
+    }
+    try {
+      this.corePort.confirmPeerObjects(this.remoteDeviceId, entries)
+    } catch (_e) {
+      // 基线写入失败不阻断同步，下一轮会再次尝试建立。
+    }
   }
 
   private peerBatchResult(success: boolean, message: string): PeerObjectCommitResult {

@@ -174,11 +174,17 @@ export class DeviceSyncViewModel {
 
   updatePeerStatus(status: PeerSyncStatus): void {
     this.lastSyncMessage = status.message
-    if (status.remoteHasCloudRepo !== undefined) {
-      this.remoteCloudRepoAvailable = status.remoteHasCloudRepo
-    }
     if (status.state === 'error') {
       this.connectionState = 'error'
+      if (status.message.length > 0) {
+        this.statusMessage = status.message
+      }
+    } else if (status.state !== 'closed' && this.connectionState !== 'error' &&
+      status.message.length > 0) {
+      this.statusMessage = status.message
+    }
+    if (status.remoteHasCloudRepo !== undefined) {
+      this.remoteCloudRepoAvailable = status.remoteHasCloudRepo
     }
   }
 }
