@@ -3,10 +3,7 @@ package com.xiwei.sujian.feature.editor.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -15,11 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -182,7 +176,8 @@ internal data class WritingPaneEditorContentParams(
  * 正文 pane 主体 — inset/状态 overlay 布局 + 正文内容 + 写作回放入口。
  *
  * 从 [WritingPane] 拆出以控制单函数长度；调用顺序与原实现一致：
- * [WritingPaneLayout] 每次组合都注入 editorContent，写作回放按钮叠在右上角。
+ * [WritingPaneLayout] 每次组合都注入 editorContent，写作回放按钮由正文工具栏同排承载
+ * （见 [WritingPaneEditorToolbar]）——不再叠在右上角，避免遮挡「标签与链接」。
  */
 @Composable
 private fun WritingPaneBody(
@@ -204,16 +199,8 @@ private fun WritingPaneBody(
             WritingPaneEditorContent(
                 params = content,
                 modifier = editorModifier,
+                onOpenReplay = { proofReplayOpen = true },
             )
-        }
-        TextButton(
-            onClick = { proofReplayOpen = true },
-            modifier =
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 4.dp, end = 8.dp),
-        ) {
-            Text(stringResource(R.string.writing_replay_title))
         }
     }
     if (proofReplayOpen) {
@@ -267,6 +254,7 @@ private fun WritingPaneSessionLifecycle(viewModel: EditorViewModel) {
 private fun WritingPaneEditorContent(
     params: WritingPaneEditorContentParams,
     modifier: Modifier,
+    onOpenReplay: () -> Unit,
 ) {
     val surfaceMode =
         editorSurfaceMode(
@@ -280,17 +268,31 @@ private fun WritingPaneEditorContent(
             WritingPaneEditorHost(
                 params = params,
                 modifier = modifier,
+                onOpenReplay = onOpenReplay,
             )
-        EditorSurfaceMode.Preview -> WritingPaneEditorPreview(params = params)
+        EditorSurfaceMode.Preview ->
+            WritingPaneEditorPreview(
+                params = params,
+                onOpenReplay = onOpenReplay,
+            )
     }
 }
 
-/** 非活动 target → 只读章节预览。 */
+/** 非活动 target → 只读章节预览；写作回放入口与工具栏同排保留。 */
 @Composable
-private fun WritingPaneEditorPreview(params: WritingPaneEditorContentParams) {
+private fun WritingPaneEditorPreview(
+    params: WritingPaneEditorContentParams,
+    onOpenReplay: () -> Unit,
+) {
     val previewState = params.coordinator.getChapterPreviewState(params.targetId)
-    if (previewState != null && previewState.text.isNotEmpty()) {
-        ReadonlyChapterPreview(previewState = previewState)
+    Column(modifier = Modifier.fillMaxSize()) {
+        WritingPaneReplayAction(onOpenReplay = onOpenReplay)
+        if (previewState != null && previewState.text.isNotEmpty()) {
+            ReadonlyChapterPreview(
+                previewState = previewState,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -304,6 +306,7 @@ private fun WritingPaneEditorPreview(params: WritingPaneEditorContentParams) {
 private fun WritingPaneEditorHost(
     params: WritingPaneEditorContentParams,
     modifier: Modifier,
+    onOpenReplay: () -> Unit,
 ) {
     val bridge = params.viewModel.bridgeForTarget(params.targetId, params.uiState.content)
     val annotation =
@@ -357,7 +360,7 @@ private fun WritingPaneEditorHost(
             viewportState = viewportState,
             visualState = visualState,
         )
-    WritingPaneEditorColumn(bindings)
+    WritingPaneEditorColumn(bindings, onOpenReplay)
     WritingPaneAnnotationUi.AnnotationOverlays(bindings)
 }
 
@@ -373,7 +376,10 @@ internal class WritingPaneEditorBindings(
 
 /** 正文列 — 顶部动作、校对面板与编辑 Surface。 */
 @Composable
-private fun WritingPaneEditorColumn(bindings: WritingPaneEditorBindings) {
+private fun WritingPaneEditorColumn(
+    bindings: WritingPaneEditorBindings,
+    onOpenReplay: () -> Unit,
+) {
     // 装饰版本变化必须在本组合内读取，触发搜索/链接高亮重新取 coordinator 快照。
     @Suppress("UNUSED_EXPRESSION")
     (bindings.params.coordinator.targetDecorationsVersionFlow.collectAsStateWithLifecycle().value)
@@ -405,7 +411,10 @@ private fun WritingPaneEditorColumn(bindings: WritingPaneEditorBindings) {
             suggestions = suggestions,
         )
     Column(modifier = bindings.modifier) {
-        WritingPaneEditorToolbar(onOpenSheet = bindings.annotation.onOpenSheet)
+        WritingPaneEditorToolbar(
+            onOpenSheet = bindings.annotation.onOpenSheet,
+            onOpenReplay = onOpenReplay,
+        )
         WritingPaneCorrectionResourceArea(params = params)
         if (suggestions.isNotEmpty() && selected != null) {
             WritingPaneCorrectionPanel(

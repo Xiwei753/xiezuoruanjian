@@ -65,7 +65,6 @@ class ProjectViewModel(
     val uiEvents: SharedFlow<ProjectTreeUiEvent> = _uiEvents.asSharedFlow()
 
     private var projectRepository: ProjectRepository? = null
-    private var isInitialized: Boolean = false
 
     // #617 评论七：作品读取收成一条可取消的刷新链 — 作品切换/变更刷新都会取消在途
     // refresh job 并递增纪元；迟到的旧纪元/旧作品结果在写回前被丢弃，防止慢设备上
@@ -85,28 +84,21 @@ class ProjectViewModel(
 
     private fun expandedVolumeKey(projectId: String) = "expandedVolumeIds:$projectId"
 
+    /**
+     * 进入章节树组合时读取当前作品快照。
+     *
+     * 每次调用都要重新读取：从正文返回章节树会重新进入组合（同一 projectId/repo），
+     * 保存后的卷/章字数与统计只落在 Core，不能依赖进程重启才刷新。
+     */
     fun initialize(
         projectId: String,
         projectRepo: ProjectRepository,
     ) {
-        val projectChanged = currentProjectId != projectId
-        val repoChanged = projectRepository !== projectRepo
-        // #617 评论十：重载与否看“当前作品是否已有成功快照”标志，不能从
-        // volumes.isEmpty() 反推 — 合法空作品成功加载后 volumes 就是 emptyList，
-        // 用空判断会让它每次重进都做一次无意义刷新。
-        val needsReload =
-            !isInitialized || projectChanged || repoChanged ||
-                !hasSuccessfulSnapshotForCurrentProject
-
         currentProjectId = projectId
         savedStateHandle["currentProjectId"] = projectId
         projectRepository = projectRepo
-
-        if (needsReload) {
-            isInitialized = true
-            projectGeneration++
-            refreshProject()
-        }
+        projectGeneration++
+        refreshProject()
     }
 
     /** 取消在途刷新并重新读取当前作品的卷/章节/统计 — 数据刷新的唯一入口。 */

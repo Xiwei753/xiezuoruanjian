@@ -27,9 +27,12 @@ import com.xiwei.sujian.feature.editor.presentation.AnnotationResolvedLinkTarget
 import com.xiwei.sujian.feature.editor.presentation.annotationSelectionRequest
 import androidx.compose.ui.text.TextRange as ComposeTextRange
 
-/** 正文顶部动作 — 打开批注面板。 */
+/** 正文顶部动作 — 批注面板与写作回放同排右对齐，避免互相遮挡。 */
 @Composable
-internal fun WritingPaneEditorToolbar(onOpenSheet: () -> Unit) {
+internal fun WritingPaneEditorToolbar(
+    onOpenSheet: () -> Unit,
+    onOpenReplay: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
@@ -37,6 +40,25 @@ internal fun WritingPaneEditorToolbar(onOpenSheet: () -> Unit) {
         TextButton(onClick = onOpenSheet) {
             Text(stringResource(R.string.annotation_sheet_title))
         }
+        WritingPaneReplayButton(onClick = onOpenReplay)
+    }
+}
+
+/** 预览态（无编辑器工具栏）写作回放入口 — 保持与工具栏相同的右对齐行。 */
+@Composable
+internal fun WritingPaneReplayAction(onOpenReplay: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        WritingPaneReplayButton(onClick = onOpenReplay)
+    }
+}
+
+@Composable
+private fun WritingPaneReplayButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text(stringResource(R.string.writing_replay_title))
     }
 }
 

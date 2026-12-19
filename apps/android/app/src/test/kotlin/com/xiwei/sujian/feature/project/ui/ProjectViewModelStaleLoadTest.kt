@@ -451,4 +451,34 @@ class ProjectViewModelStaleLoadTest {
                 vm.uiState.value.expandedVolumeIds,
             )
         }
+
+    @Test
+    fun initializeSameProjectAgain_reloadsUpdatedStats() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // 从正文返回章节树会以同一 projectId/repo 再次 initialize：
+            // 必须重新读取 Core 快照，否则编辑后的字数/统计在树里保持旧值直到重启。
+            val app = RuntimeEnvironment.getApplication()
+            val repo =
+                GatedProjectRepository(
+                    context = app,
+                    bridge = com.xiwei.sujian.app.di.AppServiceProvider.getAppServiceBridge(app),
+                    volumes = mapOf("A" to volumesA),
+                    stats = mapOf("A" to ProjectStats(14, 1, 1)),
+                )
+            val vm = ProjectViewModel(SavedStateHandle())
+
+            vm.initialize("A", repo)
+            settleUntil {
+                vm.uiState.value.projectStats?.totalWordCount == 14 &&
+                    !vm.uiState.value.isLoading
+            }
+
+            repo.setStats("A", ProjectStats(15, 1, 1))
+            vm.initialize("A", repo)
+            settleUntil {
+                vm.uiState.value.projectStats?.totalWordCount == 15 &&
+                    !vm.uiState.value.isLoading
+            }
+            assertEquals("同一作品再次 initialize 必须重读统计", 15, vm.uiState.value.projectStats?.totalWordCount)
+        }
 }
