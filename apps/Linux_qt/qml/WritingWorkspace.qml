@@ -27,7 +27,7 @@
 //   全窗口 DesktopTopBar 由 main.qml 统一挂载，不在本页绘制。
 //   本页只负责顶栏以下内容区：
 //     ChapterNavigation (章节树) | Editor (SujianEditorItem) |
-//     RightPane (ToolPane 工具内容 + ToolRail，整体可收起)
+//     RightPane (ToolPane 工具内容 + ToolRail，可分别收起/缩回)
 // =============================================================================
 
 import QtQuick
@@ -111,8 +111,8 @@ Rectangle {
         && root.width >= root.editorMinWidth + root.toolRailWidth + root.splitHandleWidth
             + (root.chapterNavigationShown ? root.chapterPaneWidth + root.splitHandleWidth : 0)
     readonly property bool drawerOpen:
-        root.toolRailShown && !root.rightPaneCollapsed
-        && root.workbenchFitsFor(root.chapterNavigationShown, true)
+        !root.rightPaneCollapsed
+        && root.drawerFitsFor(root.chapterNavigationShown, root.toolRailShown)
 
     // ── Issue #920 / #971：桌面 SplitView 尺寸与次要栏的有效可见状态 ──
     readonly property int chapterPaneWidth: root.layoutState ? root.layoutState.defaultLeftWidth : 240
@@ -135,6 +135,15 @@ Rectangle {
     function workbenchFitsFor(chapterVisible, toolVisible) {
         var needed = (chapterVisible ? root.chapterPaneWidth + root.splitHandleWidth : 0)
                    + (toolVisible ? root.toolPaneMinWidth + root.splitHandleWidth : 0)
+                   + root.editorMinWidth
+        return root.width >= needed
+    }
+
+    // 工具内容面板单独放得下：缩回工具轨时不再为工具轨的宽度预留空间。
+    function drawerFitsFor(chapterVisible, railVisible) {
+        var needed = (chapterVisible ? root.chapterPaneWidth + root.splitHandleWidth : 0)
+                   + (railVisible ? root.toolRailWidth : 0)
+                   + root.toolPaneContentMinWidth + root.splitHandleWidth
                    + root.editorMinWidth
         return root.width >= needed
     }
@@ -1239,8 +1248,10 @@ Rectangle {
                     var rightChanged = Math.abs(rightPaneContainer.width
                                                 - paneSplitView.resizeStartRightWidth) > 0.5
                     if (rightChanged && root.drawerOpen)
-                        root.layoutState.setDraggedRightWidth(root.pageKey,
-                                                         rightPaneContainer.width)
+                        root.layoutState.setDraggedRightWidth(
+                            root.pageKey,
+                            rightPaneContainer.width
+                                + (rightPaneContainer.railShown ? 0 : root.toolRailWidth))
                 }
 
                 // Middle Area: Toolbar + Editor
@@ -1352,15 +1363,28 @@ Rectangle {
                 }
             }
 
-            // 工具内容收起后保留 56vp 工具轨，只有底部按钮会同时隐藏两者。
+            // 工具内容与工具轨装在同一个右侧容器里，但各自可独立显隐：
+            // 缩回工具轨只收起轨道本身，已经展开的工具内容面板继续留在屏幕上。
             Rectangle {
                 id: rightPaneContainer
-                visible: root.toolRailShown
-                SplitView.minimumWidth: root.drawerOpen ? root.toolPaneMinWidth : root.toolRailWidth
-                SplitView.preferredWidth: !root.drawerOpen ? root.toolRailWidth
-                    : root.layoutState ? root.layoutState.paneWidth(root.pageKey, "right")
-                                       : root.toolPaneMinWidth
-                SplitView.maximumWidth: root.drawerOpen ? root.toolPaneMaxWidth : root.toolRailWidth
+                readonly property bool railShown: root.toolRailShown
+                readonly property bool contentShown: root.drawerOpen
+                visible: railShown || contentShown
+                SplitView.minimumWidth:
+                    (contentShown ? root.toolPaneContentMinWidth : 0)
+                    + (railShown ? root.toolRailWidth : 0)
+                SplitView.preferredWidth:
+                    (contentShown
+                        ? Math.max(root.toolPaneContentMinWidth,
+                                   (root.layoutState
+                                        ? root.layoutState.paneWidth(root.pageKey, "right")
+                                        : root.toolPaneMinWidth)
+                                   - root.toolRailWidth)
+                        : 0)
+                    + (railShown ? root.toolRailWidth : 0)
+                SplitView.maximumWidth:
+                    contentShown ? root.toolPaneMaxWidth
+                                 : (railShown ? root.toolRailWidth : 0)
                 onWidthChanged: root.reportRenderedPane("right", rightPaneContainer)
                 onVisibleChanged: root.reportRenderedPane("right", rightPaneContainer)
                 color: "transparent"
@@ -1434,19 +1458,20 @@ Rectangle {
                         }
                     }
 
-                    // 工具轨只负责选工具；整条右栏的伸出/缩回统一由固定位置的入口切换。
                     WritingToolRail {
                         id: toolRailRect
-                        Layout.preferredWidth: root.toolRailWidth
-                        Layout.minimumWidth: root.toolRailWidth
-                        Layout.maximumWidth: root.toolRailWidth
+                        visible: rightPaneContainer.railShown
+                        Layout.preferredWidth: rightPaneContainer.railShown ? root.toolRailWidth : 0
+                        Layout.minimumWidth: rightPaneContainer.railShown ? root.toolRailWidth : 0
+                        Layout.maximumWidth: rightPaneContainer.railShown ? root.toolRailWidth : 0
                         Layout.fillHeight: true
                         dt: root.dt
+                        bottomInset: writingStatusBar.barHeight
                         hasConflicts: root.hasConflicts
                         hasCorrections: editorController.correctionSuggestions.length > 0
                         selectedTool: root.drawerOpen ? root.drawerTool : ""
                         railWidth: root.toolRailWidth
-                        // 再点当前已展开的工具键收起侧栏，避免只能经底部按钮收起。
+                        // 再点当前已展开的工具键收起工具内容；底部按钮只缩回工具轨。
                         onToolRequested: function(toolKey) {
                             var targetTool = toolKey || "starmap"
                             if (root.drawerOpen && root.drawerTool === targetTool) {
@@ -1454,6 +1479,10 @@ Rectangle {
                                 return
                             }
                             root.requestToolPaneOpen(targetTool, true)
+                        }
+                        onHideRequested: {
+                            root.toolRailHidden = true;
+                            root.requestEditorFocus();
                         }
                     }
                 }
@@ -1617,7 +1646,7 @@ Rectangle {
     Rectangle {
         id: rightPaneHandle
         objectName: "writingToolPaneToggle"
-        visible: !root.toolRailHidden
+        visible: rightPaneContainer.visible
         z: 50
         width: Kirigami.Units.gridUnit
         height: Kirigami.Units.gridUnit * 3.5
@@ -1631,8 +1660,8 @@ Rectangle {
         Behavior on color { ColorAnimation { duration: motion.hoverMs } }
         Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
 
-        // 始终跟随右侧容器的左边缘，包括只剩工具轨时。
-        x: root.toolRailShown
+        // 跟随右侧容器的左边缘（工具内容单独留下时也贴住它的左缘）。
+        x: rightPaneContainer.visible
            ? Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing,
                                   paneSplitView.x + rightPaneContainer.x - width / 2))
            : root.width - width - Kirigami.Units.smallSpacing
@@ -1663,30 +1692,29 @@ Rectangle {
         }
     }
 
-    // 整条右栏的伸出/缩回使用同一个固定位置入口，只切换右栏显隐，
-    // 不重置右栏内容（工具面板 / 工具轨）的展开状态，让正文可以独立吃满宽度。
     ToolButton {
-        objectName: "writingToolRailToggle"
-        visible: root.toolRailShown || root.toolRailHidden
+        objectName: "writingToolRailRestore"
+        visible: root.toolRailHidden
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Kirigami.Units.smallSpacing
+        // 与工具轨底部缩回钮使用同一坐标与尺寸；工具轨隐藏时状态栏横贯整行，
+        // 两者都停在状态栏上方，避免与底栏文字叠在一起。
+        anchors.rightMargin: Math.round(Kirigami.Units.smallSpacing / 2)
         anchors.bottomMargin: Kirigami.Units.smallSpacing + writingStatusBar.barHeight
         z: 50
-        width: root.toolRailWidth - Kirigami.Units.smallSpacing
+        width: Math.round(root.toolRailWidth - Kirigami.Units.smallSpacing)
         height: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
-        text: root.toolRailHidden ? qsTr("显示右侧工具栏") : qsTr("隐藏右侧工具栏")
+        text: qsTr("显示右侧工具栏")
         display: AbstractButton.IconOnly
-        icon.name: root.toolRailHidden ? "go-previous" : "go-next"
-        icon.source: root.toolRailHidden ? "qrc:/icons/starmap-chevron-left.svg"
-                                         : "qrc:/icons/starmap-chevron-right.svg"
+        icon.name: "go-previous"
+        icon.source: "qrc:/icons/starmap-chevron-left.svg"
         icon.color: Kirigami.Theme.textColor
+        icon.width: Kirigami.Units.iconSizes.smallMedium
+        icon.height: Kirigami.Units.iconSizes.smallMedium
         ToolTip.visible: hovered
         ToolTip.text: text
-        onClicked: {
-            root.toolRailHidden = !root.toolRailHidden
-            if (!root.toolRailHidden) root.requestEditorFocus()
-        }
+        onClicked: root.toolRailHidden = false
     }
 
     // 正文页不再在正文上覆盖“引用关系”浮层：这里只保留邻居查询供正文/章节树描边
