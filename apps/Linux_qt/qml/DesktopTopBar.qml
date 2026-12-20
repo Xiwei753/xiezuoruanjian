@@ -66,8 +66,6 @@ ColumnLayout {
         root.layoutState ? root.layoutState.renderedPaneWidth(root.pageKey, "right") : 296
     readonly property bool leftCollapsed:
         root.layoutState ? root.layoutState.isCollapsed(root.pageKey, "left") : false
-    readonly property bool rightCollapsed:
-        root.layoutState ? root.layoutState.isCollapsed(root.pageKey, "right") : false
 
     readonly property real writingLeadingNaturalWidth:
         writingLeadingInner.implicitWidth + Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
@@ -79,8 +77,7 @@ ColumnLayout {
     // gridUnit 预留，覆盖同步状态文案 / 搜索 / 设置同时显示的情况。
     readonly property real writingExpandedWidth:
         Math.max(root.leftCollapsed ? 0 : root.effectiveLeftWidth, writingLeadingNaturalWidth)
-        + Math.max(root.rightCollapsed ? 0 : root.effectiveRightWidth,
-                   Kirigami.Units.gridUnit * 14)
+        + Math.max(root.writingTrailingNaturalWidth, Kirigami.Units.gridUnit * 14)
         + formatGroup.implicitWidth
         + Kirigami.Units.largeSpacing * 2
 
@@ -263,10 +260,8 @@ ColumnLayout {
             Item {
                 id: trailingSlot
                 Layout.fillHeight: true
-                Layout.preferredWidth: root.mode === "writing" && !root.compactActions
-                    && !root.rightCollapsed
-                    ? Math.max(root.effectiveRightWidth, root.writingTrailingNaturalWidth)
-                    : root.writingTrailingNaturalWidth
+                // 顶栏公共入口固定按自身宽度停靠右缘，不跟随右侧工具 pane 变宽。
+                Layout.preferredWidth: root.writingTrailingNaturalWidth
                 Layout.minimumWidth: Layout.preferredWidth
                 Layout.maximumWidth: Layout.preferredWidth
 

@@ -122,6 +122,8 @@ Rectangle {
             }
         }
 
+        Item { Layout.fillHeight: true }
+
     }
 
     // ── 缩回右栏（只收起工具轨，已展开的工具内容面板保持原样） ──
