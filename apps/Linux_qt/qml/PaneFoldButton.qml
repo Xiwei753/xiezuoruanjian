@@ -12,7 +12,7 @@
 //   glyph 属性作为方向语义保留（当前由 main.qml 注入），内部据此旋转
 //   Breeze 的 arrow-down；dt 属性保留以兼容注入。
 //
-// 和贴边悬浮把手（WritingWorkspace 的 leftPaneHandle / rightPaneHandle）是
+// 和贴边悬浮把手（WritingWorkspace 的 leftPaneHandle）是
 // 两个不同层级的入口：把手负责「收起后重新拉开」，本按钮负责「面板还开着时
 // 主动收起」。手稿两者都画了，所以这里不删把手。
 // =============================================================================

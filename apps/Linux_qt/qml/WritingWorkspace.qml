@@ -206,16 +206,6 @@ Rectangle {
         root.setPaneCollapsed("left", true);
     }
 
-    // 右侧分隔把手单独切换工具内容，不改变工具轨是否可见。
-    // drawerTool 独立保存当前工具，不会重新硬切星图；空值兜底 "starmap"。
-    function toggleToolPane() {
-        if (root.drawerOpen) {
-            root.closeToolPane();
-        } else {
-            root.requestToolPaneOpen(root.drawerTool || "starmap", true);
-        }
-    }
-
     // ── Issue #977：供 main.qml 的统一 DesktopTopBar 调用的公共动作 ──
     // 顶栏上移后不能再直接访问编辑器内部 id / 设置 backend；由本工作区把
     // 撤销、重做、排版和格式设置收口成公开方法，壳层只负责转发点击。
@@ -1466,6 +1456,7 @@ Rectangle {
                         Layout.maximumWidth: rightPaneContainer.railShown ? root.toolRailWidth : 0
                         Layout.fillHeight: true
                         dt: root.dt
+                        bottomInset: writingStatusBar.barHeight
                         hasConflicts: root.hasConflicts
                         hasCorrections: editorController.correctionSuggestions.length > 0
                         selectedTool: root.drawerOpen ? root.drawerTool : ""
@@ -1642,62 +1633,16 @@ Rectangle {
         }
     }
 
-    Rectangle {
-        id: rightPaneHandle
-        objectName: "writingToolPaneToggle"
-        visible: rightPaneContainer.visible
-        z: 50
-        width: Kirigami.Units.gridUnit
-        height: Kirigami.Units.gridUnit * 3.5
-        radius: width / 2
-        color: rightPaneHandleHover.containsMouse || rightPaneHandleHover.pressed
-                   ? Kirigami.Theme.alternateBackgroundColor
-                   : Kirigami.Theme.backgroundColor
-        border.color: rightPaneHandleHover.containsMouse ? Kirigami.Theme.focusColor
-                                                         : Kirigami.Theme.disabledTextColor
-        border.width: 1
-        Behavior on color { ColorAnimation { duration: motion.hoverMs } }
-        Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
-
-        // 跟随右侧容器的左边缘（工具内容单独留下时也贴住它的左缘）。
-        x: rightPaneContainer.visible
-           ? Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing,
-                                  paneSplitView.x + rightPaneContainer.x - width / 2))
-           : root.width - width - Kirigami.Units.smallSpacing
-        y: Math.round((root.height - height) / 2)
-
-        Kirigami.Icon {
-            anchors.centerIn: parent
-            source: root.drawerOpen ? "arrow-right" : "arrow-left"
-            fallback: root.drawerOpen ? "qrc:/icons/starmap-chevron-right.svg"
-                                      : "qrc:/icons/starmap-chevron-left.svg"
-            color: Kirigami.Theme.textColor
-            implicitWidth: Kirigami.Units.iconSizes.smallMedium
-            implicitHeight: Kirigami.Units.iconSizes.smallMedium
-        }
-
-        MouseArea {
-            id: rightPaneHandleHover
-            anchors.fill: parent
-            anchors.margins: -Kirigami.Units.smallSpacing
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            ToolTip.visible: containsMouse
-            ToolTip.text: root.drawerOpen ? qsTr("收起工具面板") : qsTr("展开工具面板")
-            onClicked: {
-                root.toggleToolPane()
-                if (!root.drawerOpen) root.requestEditorFocus()
-            }
-        }
-    }
-
     ToolButton {
         objectName: "writingToolRailRestore"
         visible: root.toolRailHidden
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        // 与工具轨内竖直居中的缩回钮使用同一坐标与尺寸。
+        anchors.bottom: parent.bottom
+        anchors.margins: Kirigami.Units.smallSpacing
+        // 与工具轨底部缩回钮使用同一坐标与尺寸；工具轨隐藏时状态栏横贯整行，
+        // 两者都停在状态栏上方，避免与底栏文字叠在一起。
         anchors.rightMargin: Math.round(Kirigami.Units.smallSpacing / 2)
+        anchors.bottomMargin: Kirigami.Units.smallSpacing + writingStatusBar.barHeight
         z: 50
         width: Math.round(root.toolRailWidth - Kirigami.Units.smallSpacing)
         height: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)

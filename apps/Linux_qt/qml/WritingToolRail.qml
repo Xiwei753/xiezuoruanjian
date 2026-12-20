@@ -30,6 +30,8 @@ Rectangle {
 
     // Core 给 ToolRail 的宽度（由 WritingWorkspace 从 workbench plan 注入）。
     property real railWidth: 56
+    // 底部需要让出的高度（写作区传状态栏高度，让缩回钮与伸出钮停在同一位置）。
+    property real bottomInset: 0
     property bool hasConflicts: false
     // 当前章节存在未处理的校对建议时，校对入口的指示条改用错误色并持续显示，
     // 不随是否选中该工具而消失。
@@ -62,7 +64,7 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         anchors.topMargin: Kirigami.Units.smallSpacing
-        anchors.bottomMargin: Kirigami.Units.smallSpacing
+        anchors.bottomMargin: Kirigami.Units.smallSpacing + root.bottomInset
         spacing: Kirigami.Units.smallSpacing
 
         // ── 工具入口 ──
@@ -122,28 +124,27 @@ Rectangle {
             }
         }
 
-    }
+        Item { Layout.fillHeight: true }
 
-    // ── 缩回右栏（只收起工具轨，已展开的工具内容面板保持原样） ──
-    // 竖直居中摆放，与工具轨隐藏后的伸出按钮处于同一位置。
-    ToolButton {
-        objectName: "writingToolRailHide"
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.round(root.railWidth - Kirigami.Units.smallSpacing)
-        height: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
-        flat: true
-        icon.name: "go-next"
-        icon.source: "qrc:/icons/starmap-chevron-right.svg"
-        icon.color: Kirigami.Theme.textColor
-        icon.width: Kirigami.Units.iconSizes.smallMedium
-        icon.height: Kirigami.Units.iconSizes.smallMedium
-        display: AbstractButton.IconOnly
+        // ── 缩回右栏（只收起工具轨，已展开的工具内容面板保持原样） ──
+        ToolButton {
+            objectName: "writingToolRailHide"
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: Math.round(root.railWidth - Kirigami.Units.smallSpacing)
+            Layout.preferredHeight: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
+            flat: true
+            icon.name: "go-next"
+            icon.source: "qrc:/icons/starmap-chevron-right.svg"
+            icon.color: Kirigami.Theme.textColor
+            icon.width: Kirigami.Units.iconSizes.smallMedium
+            icon.height: Kirigami.Units.iconSizes.smallMedium
+            display: AbstractButton.IconOnly
 
-        ToolTip.visible: hovered
-        text: qsTr("隐藏右侧工具栏")
-        ToolTip.text: text
+            ToolTip.visible: hovered
+            text: qsTr("隐藏右侧工具栏")
+            ToolTip.text: text
 
-        onClicked: root.hideRequested()
+            onClicked: root.hideRequested()
+        }
     }
 }
