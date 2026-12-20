@@ -37,6 +37,28 @@ fn embed_child(core: &WriterCore, host: &str, target: &str, instance_id: &str) {
     core.add_starmap_embed(host, embed).unwrap();
 }
 
+#[test]
+fn starmap_child_ids_read_only_immediate_embeds_with_pending_edits() {
+    let temp = tempdir().unwrap();
+    let core = new_core(temp.path());
+    let root = create_starmap(&core, "根图");
+    let child = create_starmap(&core, "子图");
+    let grandchild = create_starmap(&core, "孙图");
+    embed_child(&core, &root, &child, "em_root_child");
+    embed_child(&core, &child, &grandchild, "em_child_grand");
+    assert_eq!(core.starmap_child_ids(&root).unwrap(), vec![child.clone()]);
+
+    core.flush_starmap_store(&root).unwrap();
+    core.flush_starmap_store(&child).unwrap();
+    let reopened = new_core(temp.path());
+    assert_eq!(reopened.starmap_child_ids(&root).unwrap(), vec![child.clone()]);
+    assert_eq!(reopened.starmap_child_ids(&child).unwrap(), vec![grandchild]);
+    assert!(reopened.starmap_stores.lock().unwrap().is_empty());
+
+    core.delete_starmap_embed(&root, "em_root_child").unwrap();
+    assert!(core.starmap_child_ids(&root).unwrap().is_empty());
+}
+
 /// root + 路径段逐段解析：空路径落在 root 本身，逐段 EnterEmbed 落在各层子图。
 #[test]
 fn resolve_starmap_path_walks_embed_segments() {

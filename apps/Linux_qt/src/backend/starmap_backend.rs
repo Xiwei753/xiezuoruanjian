@@ -89,6 +89,9 @@ pub mod qobject {
         fn starmap_cover_counts_json(&self, starmap_id: QString) -> QString;
 
         #[qinvokable]
+        fn starmap_child_ids_json(&self, starmap_id: QString) -> QString;
+
+        #[qinvokable]
         fn list_starmaps_for_project_json(&self, project_id: QString) -> QString;
 
         #[qinvokable]
@@ -1708,6 +1711,23 @@ impl qobject::StarMapBackend {
 
     fn list_root_starmaps(&self) -> qobject::QString {
         to_qstring(self.rust().list_root_starmaps_json())
+    }
+
+    fn starmap_child_ids_json(&self, starmap_id: qobject::QString) -> qobject::QString {
+        let id = starmap_id.to_string();
+        let raw = self
+            .rust()
+            .with_app(|app| match app.core_api() {
+                Some(core) => match core.starmap_child_ids(&id) {
+                    Ok(ids) => writer_core::api::ResultEnvelope::success(ids).to_json_string(),
+                    Err(error) => crate::backend::json_utils::envelope_error_json(error),
+                },
+                None => crate::backend::json_utils::envelope_error_json(
+                    writer_core::api::WriterError::Other("core api not available".to_string()),
+                ),
+            })
+            .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json());
+        to_qstring(raw.into())
     }
 
     fn starmap_cover_counts_json(&self, starmap_id: qobject::QString) -> qobject::QString {

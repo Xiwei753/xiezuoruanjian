@@ -1446,16 +1446,15 @@ Item {
             return memo[rootId]
         if (visiting[rootId]) return false
         var found = !!targets[rootId]
-        if (!found && starmapBackendRef && starmapBackendRef.get_starmap_graph_json) {
+        if (!found && starmapBackendRef && starmapBackendRef.starmap_child_ids_json) {
             visiting[rootId] = true
             try {
                 var envelope = JSON.parse(String(
-                    starmapBackendRef.get_starmap_graph_json(rootId) || "{}"))
-                var graph = envelope && envelope.success === true && envelope.data
-                        ? envelope.data.graph : null
-                var embeds = graph ? (graph.embeds || []) : []
-                for (var i = 0; i < embeds.length && !found; ++i) {
-                    var childId = String(embeds[i] && embeds[i].targetStarmapId || "")
+                    starmapBackendRef.starmap_child_ids_json(rootId) || "{}"))
+                var childIds = envelope && envelope.success === true && Array.isArray(envelope.data)
+                        ? envelope.data : []
+                for (var i = 0; i < childIds.length && !found; ++i) {
+                    var childId = String(childIds[i])
                     if (!childId || visiting[childId]) continue
                     if (starmapSubtreeContainsAny(childId, targets, memo, visiting))
                         found = true
