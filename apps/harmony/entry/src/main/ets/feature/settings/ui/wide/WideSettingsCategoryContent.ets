@@ -152,7 +152,7 @@ export struct WideSettingsCategoryContent {
       Select(this.themeSelectOptions())
         .selected(this.themeIndex())
         .value(this.themeLabels()[this.themeIndex()])
-        .width('32%')
+        .width('40%')
         .onSelect((index: number) => {
           const modes: ThemeMode[] = ['system', 'light', 'dark']
           this.onSetThemeMode(modes[index])
@@ -175,7 +175,7 @@ export struct WideSettingsCategoryContent {
         Select(this.builtinThemeSelectOptions())
           .selected(this.builtinThemeIndex())
           .value(this.builtinThemeName())
-          .width('32%')
+          .width('40%')
           .onSelect((index: number) => {
             if (index < this.viewModel.builtinThemes.length) {
               this.onSetBuiltinTheme(this.viewModel.builtinThemes[index].theme_id)
