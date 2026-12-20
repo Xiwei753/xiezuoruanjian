@@ -13,6 +13,7 @@ import { fileIo as fs } from '@kit.CoreFileKit'
 import { PeerCrypto } from './PeerCrypto'
 
 const SYNC_DIRECTORY: string = 'peer-sync'
+const READ_CHUNK_BYTES: number = 64 * 1024
 const READ_RETRY_COUNT: number = 50
 const READ_RETRY_DELAY_MS: number = 100
 const CONNECT_RETRY_COUNT: number = 5
@@ -205,17 +206,21 @@ export class PeerDfsFileChannel {
       if (size === 0) {
         return new Uint8Array(0)
       }
-      const buffer: ArrayBuffer = new ArrayBuffer(size)
+      const payload: Uint8Array = new Uint8Array(size)
+      const chunk: ArrayBuffer = new ArrayBuffer(Math.min(size, READ_CHUNK_BYTES))
+      const chunkBytes: Uint8Array = new Uint8Array(chunk)
       let offset: number = 0
       while (offset < size) {
-        const count: number = fs.readSync(file.fd, buffer.slice(offset),
-          { offset: offset, length: size - offset })
+        const count: number = fs.readSync(file.fd, chunk,
+          { offset: offset, length: Math.min(chunk.byteLength, size - offset) })
         if (count <= 0) {
           return null
         }
+        // readSync 写入传入的缓冲区；只将实际读到的字节复制到返回值。
+        payload.set(chunkBytes.subarray(0, count), offset)
         offset += count
       }
-      return new Uint8Array(buffer)
+      return payload
     } catch (_e) {
       return null
     } finally {
