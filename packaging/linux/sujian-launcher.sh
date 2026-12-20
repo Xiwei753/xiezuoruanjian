@@ -10,6 +10,35 @@
 # 本脚本自身不解析业务状态，只负责：创建诊断目录、镜像输出、记录退出码。
 set -euo pipefail
 
+# 启动前只按进程名检查是否已有素笺在运行；发现后直接退出，不触碰、不结束已有进程。
+existing_pid=""
+for comm_file in /proc/[0-9]*/comm; do
+    [ -r "$comm_file" ] || continue
+    IFS= read -r process_comm < "$comm_file" 2>/dev/null || continue
+    if [ "$process_comm" = "sujian-linux-qt" ]; then
+        process_pid="${comm_file#/proc/}"
+        process_pid="${process_pid%/comm}"
+        if [ "$process_pid" != "$$" ]; then
+            existing_pid="$process_pid"
+            break
+        fi
+    fi
+done
+if [ -n "$existing_pid" ]; then
+    message="检测到素笺已经在运行（进程名 sujian-linux-qt，PID ${existing_pid}），请先关闭已有窗口后再启动。"
+    echo "[sujian-launcher] $message" >&2
+    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        if command -v kdialog >/dev/null 2>&1; then
+            kdialog --title "素笺正在运行" --error "$message" >/dev/null 2>&1 || true
+        elif command -v zenity >/dev/null 2>&1; then
+            zenity --error --title "素笺正在运行" --text="$message" >/dev/null 2>&1 || true
+        elif command -v notify-send >/dev/null 2>&1; then
+            notify-send "素笺正在运行" "$message" >/dev/null 2>&1 || true
+        fi
+    fi
+    exit 1
+fi
+
 LAUNCHER_VERSION="1.0"
 
 # Issue #900：界面全面采用 KDE 官方组件体系，控件风格默认用纯 Qt Quick 的
