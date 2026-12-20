@@ -92,7 +92,6 @@ export struct WideSettingsOverlay {
     // 浮层底色是 background_secondary，搜索框必须用卡片白面才能和底色分开。
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .borderRadius(DesignTokens.inputFieldRadius)
-    .border({ width: 0.5, color: $r('sys.color.comp_divider') })
     .onClick((): void => {
       this.onOpenGlobalSearch(SettingsSectionContext.getCurrentSection())
     })

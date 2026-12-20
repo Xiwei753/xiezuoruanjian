@@ -29,34 +29,31 @@ export struct WideSettingsSection {
 
   @Builder
   SectionHeader() {
-    Row() {
-      Column({ space: 4 }) {
-        Text(this.title)
-          .fontSize(18)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-          .textAlign(TextAlign.Start)
+    Row({ space: 10 }) {
+      Text(this.title)
+        .fontSize(18)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('sys.color.font_primary'))
+        .layoutWeight(1)
 
-        if (this.summary.length > 0) {
-          Text(this.summary)
-            .fontSize(13)
-            .fontColor($r('sys.color.font_secondary'))
-            .textAlign(TextAlign.Start)
-        }
+      if (this.summary.length > 0) {
+        Text(this.summary)
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
 
       Image(this.expanded
         ? $r('sys.media.ohos_ic_public_arrow_down')
         : $r('sys.media.ohos_ic_public_arrow_right'))
         .width(20)
         .height(20)
-        .fillColor($r('sys.color.icon_secondary'))
+        .fillColor(this.expanded ? $r('sys.color.icon_emphasize') : $r('sys.color.icon_secondary'))
     }
     .width('100%')
-    // 卡片自然撑高，不写最小 / 固定高度；卡头留出稳定的点击区域。
-    .padding({ left: 20, right: 20, top: 16, bottom: 16 })
+    // 卡片自然撑高，不写最小 / 固定高度；摘要放在标题右侧，避免卡头堆成两行。
+    .padding({ left: 20, right: 20, top: 18, bottom: 18 })
     .alignItems(VerticalAlign.Center)
     .onClick(() => {
       this.onToggle()
@@ -85,7 +82,6 @@ export struct WideSettingsSection {
     // 与作品卡、统计卡一致：白色卡片面承载展开内容，浮层底色仍为 background_secondary。
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .borderRadius(DesignTokens.cardRadius)
-    .border({ width: 0.5, color: $r('sys.color.comp_divider') })
     .clip(true)
   }
 }

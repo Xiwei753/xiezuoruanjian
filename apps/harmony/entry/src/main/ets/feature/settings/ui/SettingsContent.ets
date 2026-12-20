@@ -1135,7 +1135,6 @@ export struct SettingsContent {
       .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
       // Issue #932：输入框圆角归口到共享 token。
       .borderRadius(DesignTokens.inputFieldRadius)
-      .border({ width: 0.5, color: $r('sys.color.comp_divider') })
       .onClick((): void => {
         this.onOpenGlobalSearch(SettingsSectionContext.getCurrentSection())
       })
@@ -1285,7 +1284,6 @@ export struct SettingsContent {
     // 卡片白面与页面 background_secondary 拉开色阶，折叠分类不再和页面融成一片。
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .borderRadius(DesignTokens.cardRadius)
-    .border({ width: 0.5, color: $r('sys.color.comp_divider') })
     .clip(true)
     .margin({ bottom: 12 })
   }
@@ -2338,9 +2336,14 @@ export struct SettingsContent {
   // 拆成两列，并用 WideSettingsSection 包裹现有设置项 builder。
   // ════════════════════════════════════════════
 
-  // 搜索过滤后的分类顺序：沿用窄屏分组定义，但宽屏每张卡片直接对应一个分类。
+  // 搜索过滤后的分组顺序：宽屏复用窄屏的业务分组（外观 / 写作 / 数据与同步 / 高级 / 关于），
+  // 列首画分组标题，再在组内放分类卡片。
+  private overlayGroups(): GroupDefinition[] {
+    return this.deriveFilteredGroups(this.activeSearchText())
+  }
+
   private overlaySectionIds(): SettingsSectionId[] {
-    const groups: GroupDefinition[] = this.deriveFilteredGroups(this.activeSearchText())
+    const groups: GroupDefinition[] = this.overlayGroups()
     const result: SettingsSectionId[] = []
     for (const groupDef of groups) {
       for (const sectionId of groupDef.sections) {
@@ -2350,11 +2353,21 @@ export struct SettingsContent {
     return result
   }
 
-  // 两列按分类数量均分，第一列多一个；列内各自滚动，长分类不会把另一列顶走。
+  // 两列按分组数量均分，第一列多一个；组内分类保持完整，不把同一组拆到两列。
+  private overlayColumnGroups(columnIndex: number): GroupDefinition[] {
+    const groups: GroupDefinition[] = this.overlayGroups()
+    const split: number = Math.ceil(groups.length / 2)
+    return columnIndex === 0 ? groups.slice(0, split) : groups.slice(split)
+  }
+
   private overlayColumnSections(columnIndex: number): SettingsSectionId[] {
-    const sections: SettingsSectionId[] = this.overlaySectionIds()
-    const split: number = Math.ceil(sections.length / 2)
-    return columnIndex === 0 ? sections.slice(0, split) : sections.slice(split)
+    const result: SettingsSectionId[] = []
+    for (const groupDef of this.overlayColumnGroups(columnIndex)) {
+      for (const sectionId of groupDef.sections) {
+        result.push(sectionId)
+      }
+    }
+    return result
   }
 
   @Builder
@@ -2387,12 +2400,12 @@ export struct SettingsContent {
           Column() {}
             .width('11.5%')
 
-          this.WideOverlaySettingsColumn(this.overlayColumnSections(0), 0)
+          this.WideOverlaySettingsColumn(this.overlayColumnGroups(0), 0)
 
           Column() {}
             .width('6.3%')
 
-          this.WideOverlaySettingsColumn(this.overlayColumnSections(1), 1)
+          this.WideOverlaySettingsColumn(this.overlayColumnGroups(1), 1)
 
           Column() {}
             .width('11.5%')
@@ -2408,61 +2421,81 @@ export struct SettingsContent {
   }
 
   @Builder
-  WideOverlaySettingsColumn(sectionIds: SettingsSectionId[], columnIndex: number) {
+  WideSettingsGroupHeader(groupId: SettingsGroupId) {
+    Text(this.getGroupTitle(groupId))
+      .fontSize(13)
+      .fontWeight(FontWeight.Medium)
+      .fontColor($r('sys.color.font_secondary'))
+      .lineHeight(18)
+      .padding({ left: 4, right: 4 })
+      .width('100%')
+  }
+
+  @Builder
+  WideOverlaySettingsColumn(groups: GroupDefinition[], columnIndex: number) {
     Scroll(columnIndex === 0 ? this.wideColumnScroller0 : this.wideColumnScroller1) {
-      Column({ space: 12 }) {
-        ForEach(sectionIds, (sectionId: SettingsSectionId) => {
-          WideSettingsSection({
-            title: this.getSectionTitle(sectionId),
-            summary: this.getSectionValueSummary(sectionId),
-            expanded: this.isSectionExpandedForDisplay(sectionId),
-            onToggle: () => {
-              SettingsSectionContext.setCurrentSection(sectionId)
-              this.recordContinuationSection(sectionId, '')
-              this.viewModel.toggleSection(sectionId)
+      Column({ space: 14 }) {
+        ForEach(groups, (groupDef: GroupDefinition) => {
+          Column({ space: 10 }) {
+            if (this.shouldShowGroupHeader(groupDef)) {
+              this.WideSettingsGroupHeader(groupDef.id)
             }
-          }) {
-            WideSettingsCategoryContent({
-              sectionId: sectionId,
-              viewModel: this.viewModel,
-              deviceSync: this.deviceSync,
-              idPrefix: this.instanceToken,
-              highlightedSettingKey: this.highlightedSettingKey,
-              conflictRemaining: this.conflictEntryCount(),
-              conflictEntryVisible: this.hasConflictEntry(),
-              gripSide: this.gripSide,
-              onSetThemeMode: (mode: ThemeMode): void => {
-                this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-                  s.appearanceMode = mode
-                  s.themeMode = mode
-                  return s
+
+            ForEach(groupDef.sections, (sectionId: SettingsSectionId) => {
+              WideSettingsSection({
+                title: this.getSectionTitle(sectionId),
+                summary: this.getSectionValueSummary(sectionId),
+                expanded: this.isSectionExpandedForDisplay(sectionId),
+                onToggle: () => {
+                  SettingsSectionContext.setCurrentSection(sectionId)
+                  this.recordContinuationSection(sectionId, '')
+                  this.viewModel.toggleSection(sectionId)
+                }
+              }) {
+                WideSettingsCategoryContent({
+                  sectionId: sectionId,
+                  viewModel: this.viewModel,
+                  deviceSync: this.deviceSync,
+                  idPrefix: this.instanceToken,
+                  highlightedSettingKey: this.highlightedSettingKey,
+                  conflictRemaining: this.conflictEntryCount(),
+                  conflictEntryVisible: this.hasConflictEntry(),
+                  gripSide: this.gripSide,
+                  onSetThemeMode: (mode: ThemeMode): void => {
+                    this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
+                      s.appearanceMode = mode
+                      s.themeMode = mode
+                      return s
+                    })
+                    this.themeAdapter.setMode(mode)
+                    this.viewModel.saveSettings()
+                  },
+                  onSetBuiltinTheme: (themeId: string): void => {
+                    this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
+                      s.selectedBuiltinThemeId = themeId
+                      return s
+                    })
+                    this.themeAdapter.setSelectedBuiltinThemeId(themeId)
+                    this.viewModel.saveSettings()
+                  },
+                  onRequestSync: (): void => {
+                    void this.requestSync()
+                  },
+                  onOpenConflicts: (): void => {
+                    this.openConflictsPanel()
+                  },
+                  onOpenThirdPartyNotices: (): void => {
+                    this.openThirdPartyNoticesPanel()
+                  },
+                  onExportDiagnostics: (): void => {
+                    void this.exportDiagnosticsWithFeedback()
+                  }
                 })
-                this.themeAdapter.setMode(mode)
-                this.viewModel.saveSettings()
-              },
-              onSetBuiltinTheme: (themeId: string): void => {
-                this.viewModel.updateSettings((s: LocalSettings): LocalSettings => {
-                  s.selectedBuiltinThemeId = themeId
-                  return s
-                })
-                this.themeAdapter.setSelectedBuiltinThemeId(themeId)
-                this.viewModel.saveSettings()
-              },
-              onRequestSync: (): void => {
-                void this.requestSync()
-              },
-              onOpenConflicts: (): void => {
-                this.openConflictsPanel()
-              },
-              onOpenThirdPartyNotices: (): void => {
-                this.openThirdPartyNoticesPanel()
-              },
-              onExportDiagnostics: (): void => {
-                void this.exportDiagnosticsWithFeedback()
               }
-            })
+            }, (sectionId: SettingsSectionId) => `wide_${columnIndex}_${sectionId}`)
           }
-        }, (sectionId: SettingsSectionId) => `wide_${columnIndex}_${sectionId}`)
+          .width('100%')
+        }, (groupDef: GroupDefinition) => `wide_group_${columnIndex}_${groupDef.id}`)
       }
       .width('100%')
     }
