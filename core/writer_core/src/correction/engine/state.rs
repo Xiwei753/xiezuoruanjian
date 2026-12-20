@@ -73,6 +73,7 @@ impl CorrectionScanner {
                     .segments
                     .iter()
                     .enumerate()
+                    .filter(|(_, segment)| !segment.dirty)
                     .filter_map(|(index, _)| self.synced_record_for_segment(&guard, index, text))
                     .collect()
             } else {
@@ -156,6 +157,7 @@ impl CorrectionScanner {
     ) -> Result<(), WriterError> {
         if guard.scanner_fingerprint != scanner_fingerprint {
             guard.segments.clear();
+            guard.carried_suggestions.clear();
             guard.scanner_fingerprint = scanner_fingerprint.to_string();
             guard.checked_mode = self.record_mode.to_string();
             guard.legacy_publication_pending = false;
@@ -168,8 +170,10 @@ impl CorrectionScanner {
         // 标记 dirty，让下一次真实扫描重新建立覆盖；旧缓存未知模式也不会
         // 被继承为模型覆盖。
         if guard.checked_mode != self.record_mode {
+            guard.carried_suggestions.clear();
             for segment in &mut guard.segments {
                 segment.checked = None;
+                segment.carried = None;
                 segment.dirty = true;
             }
             guard.checked_mode = self.record_mode.to_string();
@@ -297,6 +301,7 @@ impl CorrectionScanner {
                 if !suggestions_match(text, start, end, &suggestions) {
                     if let Some(segment) = guard.segments.get_mut(index) {
                         segment.checked = None;
+                        segment.carried = None;
                         segment.dirty = true;
                         segment.synced_record_key = None;
                         changed = true;
@@ -334,6 +339,7 @@ impl CorrectionScanner {
                 if local_invalid {
                     if let Some(segment) = guard.segments.get_mut(index) {
                         segment.checked = None;
+                        segment.carried = None;
                         segment.dirty = true;
                         segment.synced_record_key = None;
                         changed = true;
@@ -350,6 +356,7 @@ impl CorrectionScanner {
             }
             if let Some(segment) = guard.segments.get_mut(index) {
                 segment.checked = Some(suggestions);
+                segment.carried = None;
                 segment.dirty = false;
                 segment.synced_record_key = Some(winner_key);
                 changed = true;
@@ -436,7 +443,7 @@ impl CorrectionScanner {
                 .iter()
                 .enumerate()
                 .filter(|(_, segment)| {
-                    segment.checked.is_none()
+                    (segment.dirty || segment.checked.is_none())
                         && (segment.start_byte as usize) < *range_end
                         && *range_start < segment.end_byte as usize
                 })
@@ -480,13 +487,20 @@ impl CorrectionScanner {
         let mut diagnostics = Vec::new();
         let mut checked_ranges = Vec::new();
         for segment in &guard.segments {
-            let Some(suggestions) = &segment.checked else {
+            let suggestions = if segment.dirty {
+                segment.carried.as_ref().or(segment.checked.as_ref())
+            } else {
+                segment.checked.as_ref()
+            };
+            let Some(suggestions) = suggestions else {
                 continue;
             };
-            checked_ranges.push(CorrectionCheckedRangeDto {
-                start_byte: segment.start_byte,
-                end_byte: segment.end_byte,
-            });
+            if !segment.dirty {
+                checked_ranges.push(CorrectionCheckedRangeDto {
+                    start_byte: segment.start_byte,
+                    end_byte: segment.end_byte,
+                });
+            }
             for suggestion in suggestions {
                 let (start_byte, end_byte) =
                     absolute_suggestion_range(segment.start_byte, suggestion)?;

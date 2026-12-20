@@ -109,6 +109,55 @@ pub(crate) struct CachedSuggestion {
     pub(crate) severity: String,
 }
 
+/// A previously confirmed suggestion carried across an unverified edit.
+/// Offsets are absolute UTF-8 bytes in the current text; nothing here is
+/// persisted because the offsets are volatile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CarriedSuggestion {
+    pub(crate) start_byte: usize,
+    pub(crate) end_byte: usize,
+    pub(crate) original: String,
+    pub(crate) replacement: String,
+    pub(crate) source: String,
+    pub(crate) rule_id: String,
+    pub(crate) severity: String,
+}
+
+impl CarriedSuggestion {
+    fn from_cached(segment_start: usize, suggestion: &CachedSuggestion) -> Option<Self> {
+        let relative_start = usize::try_from(suggestion.start_byte).ok()?;
+        let relative_end = usize::try_from(suggestion.end_byte).ok()?;
+        let start_byte = segment_start.checked_add(relative_start)?;
+        let end_byte = segment_start.checked_add(relative_end)?;
+        if start_byte >= end_byte {
+            return None;
+        }
+        Some(Self {
+            start_byte,
+            end_byte,
+            original: suggestion.original.clone(),
+            replacement: suggestion.replacement.clone(),
+            source: suggestion.source.clone(),
+            rule_id: suggestion.rule_id.clone(),
+            severity: suggestion.severity.clone(),
+        })
+    }
+
+    fn to_cached(&self, segment_start: usize) -> Option<CachedSuggestion> {
+        let relative_start = self.start_byte.checked_sub(segment_start)?;
+        let relative_end = self.end_byte.checked_sub(segment_start)?;
+        Some(CachedSuggestion {
+            start_byte: u32::try_from(relative_start).ok()?,
+            end_byte: u32::try_from(relative_end).ok()?,
+            original: self.original.clone(),
+            replacement: self.replacement.clone(),
+            source: self.source.clone(),
+            rule_id: self.rule_id.clone(),
+            severity: self.severity.clone(),
+        })
+    }
+}
+
 /// One canonical segment in the current text, checked or not.
 ///
 /// `start_byte`/`end_byte` are volatile. Persisted entries only keep the two
@@ -129,6 +178,10 @@ pub(crate) struct CachedSegment {
     /// `Some` means checked. An empty vector means "checked, no suggestion".
     #[serde(skip)]
     pub(crate) checked: Option<Vec<CachedSuggestion>>,
+    /// Suggestions retained from an older segment until the dirty segment is
+    /// rescanned. Relative to this segment's start; never persisted.
+    #[serde(skip)]
+    pub(crate) carried: Option<Vec<CachedSuggestion>>,
     /// True when this request must scan the segment. Never persisted.
     #[serde(skip)]
     pub(crate) dirty: bool,
@@ -187,6 +240,9 @@ pub(crate) struct ChapterCorrectionCacheState {
     /// re-segmented against the newest text by the next scan request, so a
     /// keystroke never has to copy or fingerprint the whole chapter.
     pub(crate) pending_windows: Vec<(usize, usize)>,
+    /// Suggestions whose original text survived edit translations, waiting to
+    /// be attached to the re-segmented dirty windows.
+    pub(crate) carried_suggestions: Vec<CarriedSuggestion>,
     pub(crate) path: PathBuf,
 }
 
@@ -207,7 +263,11 @@ impl ChapterCorrectionCacheState {
                 .saturating_add(segment.text_fingerprint.len())
                 .saturating_add(segment.context_fingerprint.len())
                 .saturating_add(segment.synced_record_key.as_deref().map_or(0, str::len));
-            if let Some(suggestions) = &segment.checked {
+            if let Some(suggestions) = segment
+                .checked
+                .as_ref()
+                .or(segment.carried.as_ref())
+            {
                 for suggestion in suggestions {
                     bytes = bytes
                         .saturating_add(suggestion.original.len())
@@ -218,6 +278,15 @@ impl ChapterCorrectionCacheState {
                         .saturating_add(32);
                 }
             }
+        }
+        for suggestion in &self.carried_suggestions {
+            bytes = bytes
+                .saturating_add(suggestion.original.len())
+                .saturating_add(suggestion.replacement.len())
+                .saturating_add(suggestion.source.len())
+                .saturating_add(suggestion.rule_id.len())
+                .saturating_add(suggestion.severity.len())
+                .saturating_add(32);
         }
         bytes
     }
@@ -256,6 +325,7 @@ impl ChapterCorrectionCacheState {
             last_revision: 0,
             needs_reconcile: false,
             pending_windows: Vec::new(),
+            carried_suggestions: Vec::new(),
             path,
         };
         let content = match std::fs::read_to_string(&state.path) {
@@ -299,6 +369,7 @@ impl ChapterCorrectionCacheState {
                 context_fingerprint: segment.context_fingerprint,
                 synced_record_key: segment.synced_record_key,
                 checked: Some(segment.suggestions),
+                carried: None,
                 dirty: false,
             })
             .collect();
@@ -584,24 +655,203 @@ pub(crate) fn suggestions_match(
     })
 }
 
+/// Merges freshly scanned suggestions with prior suggestions whose original
+/// text still exists at the same relative offsets. A fresh suggestion wins on
+/// any overlapping span; prior suggestions survive context-only changes.
+pub(crate) fn merge_carried_suggestions(
+    text: &str,
+    segment_start: usize,
+    segment_end: usize,
+    prior: Option<&[CachedSuggestion]>,
+    fresh: Vec<CachedSuggestion>,
+) -> Vec<CachedSuggestion> {
+    let mut merged = fresh;
+    if let Some(prior) = prior {
+        for suggestion in prior {
+            if !suggestions_match(
+                text,
+                segment_start,
+                segment_end,
+                std::slice::from_ref(suggestion),
+            ) {
+                continue;
+            }
+            let overlaps_fresh = merged.iter().any(|fresh| {
+                suggestion.start_byte < fresh.end_byte && fresh.start_byte < suggestion.end_byte
+            });
+            if !overlaps_fresh {
+                merged.push(suggestion.clone());
+            }
+        }
+    }
+    merged.sort_by_key(|suggestion| (suggestion.start_byte, suggestion.end_byte));
+    merged.dedup();
+    merged
+}
+
+/// Maps one carried suggestion span through an edit transaction. A span is
+/// valid only while every edit is strictly before or after it; insertions at
+/// its boundaries stay outside the original text.
+fn map_carried_range(start: usize, end: usize, edits: &[EditRange]) -> Option<(usize, usize)> {
+    if start >= end {
+        return None;
+    }
+    for edit in edits {
+        if edit.old_start < end && start < edit.old_end {
+            return None;
+        }
+    }
+    let mut shift: i128 = 0;
+    for edit in edits {
+        if edit.old_end <= start {
+            shift += edit.new_end as i128
+                - edit.new_start as i128
+                - (edit.old_end as i128 - edit.old_start as i128);
+        }
+    }
+    let mapped_start = i128::try_from(start).ok()?.checked_add(shift)?;
+    let mapped_end = i128::try_from(end).ok()?.checked_add(shift)?;
+    let mapped_start = usize::try_from(mapped_start).ok()?;
+    let mapped_end = usize::try_from(mapped_end).ok()?;
+    (mapped_start < mapped_end).then_some((mapped_start, mapped_end))
+}
+
+fn remap_carried_suggestions(
+    carried: Vec<CarriedSuggestion>,
+    edits: &[EditRange],
+) -> Vec<CarriedSuggestion> {
+    carried
+        .into_iter()
+        .filter_map(|item| {
+            let (start_byte, end_byte) = map_carried_range(item.start_byte, item.end_byte, edits)?;
+            Some(CarriedSuggestion {
+                start_byte,
+                end_byte,
+                ..item
+            })
+        })
+        .collect()
+}
+
+fn push_carried_from_segment(
+    carried: &mut Vec<CarriedSuggestion>,
+    segment_start: usize,
+    suggestions: Option<&Vec<CachedSuggestion>>,
+    edits: Option<&[EditRange]>,
+) {
+    let Some(suggestions) = suggestions else {
+        return;
+    };
+    for suggestion in suggestions {
+        let Some(item) = CarriedSuggestion::from_cached(segment_start, suggestion) else {
+            continue;
+        };
+        if let Some(edits) = edits {
+            let Some((start_byte, end_byte)) =
+                map_carried_range(item.start_byte, item.end_byte, edits)
+            else {
+                continue;
+            };
+            carried.push(CarriedSuggestion {
+                start_byte,
+                end_byte,
+                ..item
+            });
+        } else {
+            carried.push(item);
+        }
+    }
+}
+
+fn attach_carried_suggestions(
+    text: &str,
+    added: &mut [CachedSegment],
+    carried: Vec<CarriedSuggestion>,
+) {
+    for item in carried {
+        let item_start = item.start_byte;
+        let item_end = item.end_byte;
+        if text.get(item_start..item_end) != Some(item.original.as_str()) {
+            continue;
+        }
+        let Some(segment) = added.iter_mut().find(|segment| {
+            let start = segment.start_byte as usize;
+            let end = segment.end_byte as usize;
+            start <= item_start && item_end <= end
+        }) else {
+            continue;
+        };
+        let segment_start = segment.start_byte as usize;
+        let Some(suggestion) = item.to_cached(segment_start) else {
+            continue;
+        };
+        segment
+            .carried
+            .get_or_insert_with(Vec::new)
+            .push(suggestion);
+    }
+    for segment in added {
+        if let Some(suggestions) = &mut segment.carried {
+            suggestions.sort_by_key(|suggestion| (suggestion.start_byte, suggestion.end_byte));
+            suggestions.dedup();
+        }
+    }
+}
+
 fn to_u32(value: usize) -> Result<u32, WriterError> {
     u32::try_from(value).map_err(|error| WriterError::Other(error.to_string()))
+}
+
+fn take_cached_segment(
+    old: &mut [Option<CachedSegment>],
+    by_exact: &mut HashMap<String, VecDeque<usize>>,
+    by_text: &mut HashMap<String, VecDeque<usize>>,
+    text_fingerprint: &str,
+    context_fingerprint: &str,
+) -> Option<(CachedSegment, bool)> {
+    let exact_key = segment_key(text_fingerprint, context_fingerprint);
+    if let Some(queue) = by_exact.get_mut(&exact_key) {
+        while let Some(index) = queue.pop_front() {
+            if let Some(segment) = old.get_mut(index).and_then(Option::take) {
+                return Some((segment, true));
+            }
+        }
+    }
+    if let Some(queue) = by_text.get_mut(text_fingerprint) {
+        while let Some(index) = queue.pop_front() {
+            if let Some(segment) = old.get_mut(index).and_then(Option::take) {
+                return Some((segment, false));
+            }
+        }
+    }
+    None
 }
 
 /// Rebuilds the full offset-ordered index and revalidates persisted entries.
 /// Only chapter open, full replacement, or a mismatched cache takes this path.
 pub(crate) fn reconcile_full(text: &str, state: &mut ChapterCorrectionCacheState) -> bool {
-    let mut by_key: HashMap<String, VecDeque<CachedSegment>> = HashMap::new();
-    for segment in std::mem::take(&mut state.segments) {
-        if segment.checked.is_some() {
-            by_key
-                .entry(segment_key(
-                    &segment.text_fingerprint,
-                    &segment.context_fingerprint,
-                ))
-                .or_default()
-                .push_back(segment);
-        }
+    state.carried_suggestions.clear();
+    let mut old: Vec<Option<CachedSegment>> = std::mem::take(&mut state.segments)
+        .into_iter()
+        .map(|segment| segment.checked.is_some().then_some(segment))
+        .collect();
+    let mut by_exact: HashMap<String, VecDeque<usize>> = HashMap::new();
+    let mut by_text: HashMap<String, VecDeque<usize>> = HashMap::new();
+    for (index, segment) in old.iter().enumerate() {
+        let Some(segment) = segment else {
+            continue;
+        };
+        by_exact
+            .entry(segment_key(
+                &segment.text_fingerprint,
+                &segment.context_fingerprint,
+            ))
+            .or_default()
+            .push_back(index);
+        by_text
+            .entry(segment.text_fingerprint.clone())
+            .or_default()
+            .push_back(index);
     }
 
     let mut segments = Vec::new();
@@ -610,11 +860,23 @@ pub(crate) fn reconcile_full(text: &str, state: &mut ChapterCorrectionCacheState
         let text_fingerprint = content_fingerprint(&text[start..end]);
         let (context_start, context_end) = context_range(text, start, end);
         let context_fingerprint = content_fingerprint(&text[context_start..context_end]);
-        let key = segment_key(&text_fingerprint, &context_fingerprint);
-        let cached = by_key.get_mut(&key).and_then(VecDeque::pop_front);
+        let cached = take_cached_segment(
+            &mut old,
+            &mut by_exact,
+            &mut by_text,
+            &text_fingerprint,
+            &context_fingerprint,
+        );
         let (checked, synced_record_key) = match cached {
-            Some(cached) => {
-                let synced_record_key = cached.synced_record_key.clone();
+            Some((cached, exact)) => {
+                // Context-only changes keep the old checked result for the same
+                // segment text, but its synced record key belongs to the old
+                // context and must be recomputed before publication.
+                let synced_record_key = if exact {
+                    cached.synced_record_key.clone()
+                } else {
+                    None
+                };
                 let suggestions = cached.checked.unwrap_or_default();
                 if suggestions_match(text, start, end, &suggestions) {
                     // 内容键未变就保留刚持久化的同步记录键，避免冷启动误走迁移。
@@ -633,10 +895,11 @@ pub(crate) fn reconcile_full(text: &str, state: &mut ChapterCorrectionCacheState
             context_fingerprint,
             synced_record_key,
             checked,
+            carried: None,
             dirty: false,
         });
     }
-    dropped |= by_key.values().any(|entries| !entries.is_empty());
+    dropped |= old.iter().any(Option::is_some);
     state.segments = segments;
     state.needs_reconcile = false;
     state.pending_windows.clear();
@@ -745,6 +1008,7 @@ pub(crate) fn apply_edits_light(
         // rebuilds the index from the newest text, so only the current edits
         // need to be carried forward as scan hints.
         state.pending_windows.clear();
+        state.carried_suggestions.clear();
         state.pending_windows.extend(edits.iter().map(|edit| {
             (
                 edit.new_start.saturating_sub(SEGMENT_CONTEXT_BYTES),
@@ -755,6 +1019,8 @@ pub(crate) fn apply_edits_light(
         return Ok(());
     }
 
+    let mut carried =
+        remap_carried_suggestions(std::mem::take(&mut state.carried_suggestions), edits);
     // A stage-one call does not receive text, so pending windows recorded by
     // earlier keystrokes must be shifted through this transaction before the
     // second stage re-segments them.
@@ -769,15 +1035,18 @@ pub(crate) fn apply_edits_light(
     state.pending_windows = shifted_windows;
 
     let mut translated = Vec::with_capacity(state.segments.len());
+    let mut old_starts = Vec::with_capacity(state.segments.len());
     let mut semantic_dropped = false;
     for mut segment in std::mem::take(&mut state.segments) {
         let was_checked = segment.checked.is_some();
-        let start = map_offset(segment.start_byte as usize, edits, false);
+        let old_start = segment.start_byte as usize;
+        let start = map_offset(old_start, edits, false);
         let end = map_offset(segment.end_byte as usize, edits, true);
         if start < end {
             segment.start_byte = u32::try_from(start).unwrap_or(u32::MAX);
             segment.end_byte = u32::try_from(end).unwrap_or(u32::MAX);
             translated.push(segment);
+            old_starts.push(old_start);
         } else if was_checked {
             semantic_dropped = true;
         }
@@ -830,8 +1099,24 @@ pub(crate) fn apply_edits_light(
             }
             windows.push((window_start, window_end));
             // The replaced segment is re-segmented from this window and
-            // rescanned; its stale checked results are recovered by that
-            // scan, so replacing them alone does not dirty the file.
+            // rescanned; keep its still-matching suggestions for that scan
+            // without dirtying the persisted file by itself.
+            for index in group_start..=group_end {
+                let segment = &translated[index];
+                let old_start = old_starts[index];
+                push_carried_from_segment(
+                    &mut carried,
+                    old_start,
+                    segment.checked.as_ref(),
+                    Some(edits),
+                );
+                push_carried_from_segment(
+                    &mut carried,
+                    old_start,
+                    segment.carried.as_ref(),
+                    Some(edits),
+                );
+            }
             replaced[group_start..=group_end].fill(true);
         }
         kept.extend(
@@ -852,6 +1137,7 @@ pub(crate) fn apply_edits_light(
         merge_windows(&mut state.pending_windows);
     }
     state.segments = kept;
+    state.carried_suggestions = carried;
     state.needs_reconcile = false;
     state.semantic_dirty |= semantic_dropped;
     Ok(())
@@ -911,24 +1197,32 @@ pub(crate) fn apply_pending_windows(
                 context_fingerprint,
                 synced_record_key: None,
                 checked: None,
+                carried: None,
                 dirty: true,
             });
         }
     }
 
+    let mut carried = std::mem::take(&mut state.carried_suggestions);
     let mut semantic_dropped = false;
-    let mut kept = std::mem::take(&mut state.segments);
-    kept.retain(|segment| {
+    let mut kept = Vec::with_capacity(state.segments.len());
+    for segment in std::mem::take(&mut state.segments) {
         let start = segment.start_byte as usize;
         let end = segment.end_byte as usize;
         let overlaps_added = added
             .iter()
             .any(|added| start < added.end_byte as usize && (added.start_byte as usize) < end);
-        if overlaps_added && segment.checked.is_some() {
+        if !overlaps_added {
+            kept.push(segment);
+            continue;
+        }
+        if segment.checked.is_some() {
             semantic_dropped = true;
         }
-        !overlaps_added
-    });
+        push_carried_from_segment(&mut carried, start, segment.checked.as_ref(), None);
+        push_carried_from_segment(&mut carried, start, segment.carried.as_ref(), None);
+    }
+    attach_carried_suggestions(text, &mut added, carried);
     kept.extend(added);
     kept.sort_by_key(|segment| (segment.start_byte, segment.end_byte));
     state.segments = kept;
@@ -978,11 +1272,15 @@ pub(crate) fn reconcile_edits(
         return Ok(());
     }
 
+    let mut carried =
+        remap_carried_suggestions(std::mem::take(&mut state.carried_suggestions), edits);
     let mut translated = Vec::with_capacity(state.segments.len());
+    let mut old_starts = Vec::with_capacity(state.segments.len());
     let mut semantic_dropped = false;
     for mut segment in std::mem::take(&mut state.segments) {
         let was_checked = segment.checked.is_some();
-        let start = map_offset(segment.start_byte as usize, edits, false);
+        let old_start = segment.start_byte as usize;
+        let start = map_offset(old_start, edits, false);
         let end = map_offset(segment.end_byte as usize, edits, true);
         if start < end
             && end <= text.len()
@@ -992,6 +1290,7 @@ pub(crate) fn reconcile_edits(
             segment.start_byte = u32::try_from(start).unwrap_or(u32::MAX);
             segment.end_byte = u32::try_from(end).unwrap_or(u32::MAX);
             translated.push(segment);
+            old_starts.push(old_start);
         } else if was_checked {
             // The segment no longer exists in the edited text; its persisted
             // suggestions must be removed even when no replacement segment is
@@ -1054,9 +1353,24 @@ pub(crate) fn reconcile_edits(
                 }
             }
             windows.push((window_start, window_end));
-            // The window is re-segmented into dirty segments below; the
-            // replaced segment's checked results are superseded by the
-            // rescan, so dropping them does not require rewriting the file.
+            // The window is re-segmented into dirty segments below; retain
+            // suggestions whose original bytes survived for the rescan.
+            for index in group_start..=group_end {
+                let segment = &translated[index];
+                let old_start = old_starts[index];
+                push_carried_from_segment(
+                    &mut carried,
+                    old_start,
+                    segment.checked.as_ref(),
+                    Some(edits),
+                );
+                push_carried_from_segment(
+                    &mut carried,
+                    old_start,
+                    segment.carried.as_ref(),
+                    Some(edits),
+                );
+            }
             replaced[group_start..=group_end].fill(true);
         }
         kept.extend(
@@ -1097,22 +1411,32 @@ pub(crate) fn reconcile_edits(
                 context_fingerprint,
                 synced_record_key: None,
                 checked: None,
+                carried: None,
                 dirty: true,
             });
         }
     }
 
-    kept.retain(|segment| {
-        let start = segment.start_byte as usize;
-        let end = segment.end_byte as usize;
-        let overlaps_added = added
-            .iter()
-            .any(|added| start < added.end_byte as usize && (added.start_byte as usize) < end);
-        if overlaps_added && segment.checked.is_some() {
-            semantic_dropped = true;
-        }
-        !overlaps_added
-    });
+    let mut kept = kept
+        .into_iter()
+        .filter(|segment| {
+            let start = segment.start_byte as usize;
+            let end = segment.end_byte as usize;
+            let overlaps_added = added
+                .iter()
+                .any(|added| start < added.end_byte as usize && (added.start_byte as usize) < end);
+            if !overlaps_added {
+                return true;
+            }
+            if segment.checked.is_some() {
+                semantic_dropped = true;
+            }
+            push_carried_from_segment(&mut carried, start, segment.checked.as_ref(), None);
+            push_carried_from_segment(&mut carried, start, segment.carried.as_ref(), None);
+            false
+        })
+        .collect::<Vec<_>>();
+    attach_carried_suggestions(text, &mut added, carried);
     kept.extend(added);
     kept.sort_by_key(|segment| (segment.start_byte, segment.end_byte));
     state.segments = kept;

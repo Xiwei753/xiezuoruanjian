@@ -11,6 +11,7 @@ fn checked_segment(start: usize, end: usize, text: &str) -> CachedSegment {
         context_fingerprint: content_fingerprint(&text[context_start..context_end]),
         synced_record_key: None,
         checked: Some(Vec::new()),
+        carried: None,
         dirty: false,
     }
 }
@@ -30,6 +31,7 @@ fn empty_state(text: &str) -> ChapterCorrectionCacheState {
         last_revision: 1,
         needs_reconcile: false,
         pending_windows: Vec::new(),
+        carried_suggestions: Vec::new(),
         path: PathBuf::new(),
     }
 }
@@ -394,4 +396,95 @@ fn edit_windows_mark_only_nearby_unseen_segments() {
         .count();
     assert!(dirty >= 1);
     assert!(dirty < state.segments.len());
+}
+
+fn carried_suggestion(start: u32, end: u32, original: &str, replacement: &str) -> CachedSuggestion {
+    CachedSuggestion {
+        start_byte: start,
+        end_byte: end,
+        original: original.to_string(),
+        replacement: replacement.to_string(),
+        source: "test".to_string(),
+        rule_id: "rule".to_string(),
+        severity: "warning".to_string(),
+    }
+}
+
+#[test]
+fn pending_windows_carry_untouched_suggestions_to_new_segments() {
+    let text = "甲乙丙丁。";
+    let inserted = "新甲乙丙丁。";
+    let mut state = empty_state(text);
+    state.segments[0].checked = Some(vec![carried_suggestion(6, 12, "丙丁", "戊己")]);
+    let edits = [EditRange {
+        old_start: 0,
+        old_end: 0,
+        new_start: 0,
+        new_end: "新".len(),
+    }];
+    apply_edits_light(&mut state, &edits).expect("stage one edit should apply");
+    assert!(!state.carried_suggestions.is_empty());
+    apply_pending_windows(inserted, &mut state, false).expect("pending windows should rebuild");
+    assert_eq!(state.segments.len(), 1);
+    let segment = &state.segments[0];
+    assert!(segment.dirty);
+    assert!(segment.checked.is_none());
+    assert_eq!(
+        segment.carried,
+        Some(vec![carried_suggestion(9, 15, "丙丁", "戊己")])
+    );
+}
+
+#[test]
+fn carried_suggestion_is_dropped_when_original_text_is_edited() {
+    let text = "甲乙丙丁。";
+    let edited = "甲乙戊丁。";
+    let mut state = empty_state(text);
+    state.segments[0].checked = Some(vec![carried_suggestion(6, 12, "丙丁", "戊己")]);
+    let edits = [EditRange {
+        old_start: 6,
+        old_end: 9,
+        new_start: 6,
+        new_end: 9,
+    }];
+    apply_edits_light(&mut state, &edits).expect("stage one edit should apply");
+    assert!(state.carried_suggestions.is_empty());
+    apply_pending_windows(edited, &mut state, false).expect("pending windows should rebuild");
+    assert_eq!(state.segments.len(), 1);
+    assert!(state.segments[0].carried.is_none());
+}
+
+#[test]
+fn merge_carried_suggestions_keeps_only_non_overlapping_prior_results() {
+    let text = "甲乙丙丁。";
+    let prior = vec![
+        carried_suggestion(0, 3, "甲", "子"),
+        carried_suggestion(6, 12, "丙丁", "戊己"),
+    ];
+    let fresh = vec![carried_suggestion(6, 9, "丙", "庚")];
+    let merged = merge_carried_suggestions(text, 0, text.len(), Some(&prior), fresh);
+    assert_eq!(
+        merged,
+        vec![
+            carried_suggestion(0, 3, "甲", "子"),
+            carried_suggestion(6, 9, "丙", "庚"),
+        ]
+    );
+}
+
+#[test]
+fn full_reconcile_reuses_same_text_after_context_changes() {
+    let text = "第一句。第二句。";
+    let changed = "前缀。第二句。";
+    let mut state = empty_state(text);
+    state.segments[1].checked = Some(vec![carried_suggestion(0, 3, "第二", "第贰")]);
+    state.segments[1].synced_record_key = Some("old-context-key".to_string());
+    let dropped = reconcile_full(changed, &mut state);
+    assert!(dropped);
+    assert_eq!(state.segments.len(), 2);
+    assert_eq!(
+        state.segments[1].checked,
+        Some(vec![carried_suggestion(0, 3, "第二", "第贰")])
+    );
+    assert!(state.segments[1].synced_record_key.is_none());
 }

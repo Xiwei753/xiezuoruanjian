@@ -103,16 +103,28 @@ Item {
             compare(backend.scans, 0)
         }
 
-        function test_edit_of_mark_paragraph_removes_only_its_suggestion() {
+        function test_insertion_before_mark_keeps_suggestion_shifted() {
             apply(before + "新" + marker + after, [[markByte, markByte, markByte, markByte + 3]])
+            compare(editor.decorations.length, 1)
+            compare(editor.decorations[0].startByte, markByte + 3)
+            compare(editor.decorations[0].endByte, markByte + 9)
+            compare(controller.correctionSuggestions.length, 1)
+            verify(controller.jumpToCorrection(controller.correctionSuggestions[0]))
+        }
+
+        function test_deleting_preceding_newline_keeps_merged_paragraph_suggestion() {
+            apply(before.slice(0, -1) + marker + after, [[markByte - 1, markByte, markByte - 1, markByte - 1]])
+            compare(editor.decorations.length, 1)
+            compare(editor.decorations[0].startByte, markByte - 1)
+            compare(editor.decorations[0].endByte, markByte + 5)
+            verify(controller.jumpToCorrection(controller.correctionSuggestions[0]))
+        }
+
+        function test_edit_inside_original_removes_suggestion() {
+            apply(before + "别字" + after, [[markByte, markByte + 6, markByte, markByte + 6]])
             compare(editor.decorations.length, 0)
             compare(controller.correctionSuggestions.length, 0)
             verify(controller.correctionDirty)
-        }
-
-        function test_deleting_preceding_newline_invalidates_merged_paragraph() {
-            apply(before.slice(0, -1) + marker + after, [[markByte - 1, markByte, markByte - 1, markByte - 1]])
-            compare(editor.decorations.length, 0)
         }
 
         function test_stale_action_does_not_clear_other_marks() {

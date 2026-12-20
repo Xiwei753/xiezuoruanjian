@@ -134,8 +134,9 @@ struct CorrectionStoreInner {
     engines: Mutex<HashMap<String, CachedCorrectionEngine>>,
     result_caches: Mutex<ChapterResultCacheRegistry>,
     /// Issue #1062 评论 #7214283385 第 2 项：活动文档租约。编辑事务写入的
-    /// 增量窗口与水位必须跨 Core 调用存续，直到该章的 pending 扫描结束或
-    /// 文档离开；`result_caches` 仍只持弱引用，可重建的历史章节缓存不变。
+    /// 增量窗口、水位与续传建议必须跨 Core 调用存续，直到文档离开；扫描
+    /// 结束后仍保留，下一次编辑直接接着内存槽位，不再从磁盘缓存重建并丢掉
+    /// 上下文变化前的建议。`result_caches` 仍只持弱引用，文档离开时清空租约。
     active_chapters: Mutex<HashMap<(String, String), Arc<ChapterCorrectionSlot>>>,
     /// 章节同步结果索引：按目录修改时间增量刷新，restore 的 slot 锁内只查内存。
     synced_records: Mutex<HashMap<SyncedRecordCacheKey, CachedSyncedRecords>>,
@@ -2340,16 +2341,6 @@ impl CorrectionStore {
         Ok(())
     }
 
-    /// Issue #1062 评论 #7214283385 第 2 项：结束某章的活动租约。pending
-    /// 扫描结束或失败后调用；槽位不再有强持有者，下一次编辑会从磁盘缓存
-    /// 重建，不把编辑后的增量状态泄漏成常驻内存。
-    pub(crate) fn release_chapter_lease(&self, project_id: &str, chapter_id: &str) {
-        let Ok(mut leases) = self.inner.active_chapters.lock() else {
-            return;
-        };
-        leases.remove(&(project_id.to_string(), chapter_id.to_string()));
-    }
-
     /// 文档离开 = 该文档所有章节的编辑租约结束；切项目时同样清空，避免旧
     /// 项目的槽位常驻。
     fn release_all_chapter_leases(&self) {
@@ -3399,39 +3390,6 @@ mod chapter_lease_tests {
             .get(&(project.to_string(), chapter.to_string()))
             .expect("leased slot");
         assert!(Arc::ptr_eq(leased, &second));
-    }
-
-    /// 释放租约后槽位没有强持有者，进度必须回到 `None`（Weak 注册表不再
-    /// 能伪造“章节仍可见”）。
-    #[test]
-    fn released_lease_leaves_no_strong_holder_for_the_slot() {
-        let store = test_store("release");
-        let project = "project-lease-release";
-        let chapter = "chapter-lease-release";
-
-        store
-            .apply_correction_edits(project, chapter, 3, 5, 0, &[])
-            .expect("edit");
-        assert_eq!(
-            store
-                .chapter_revision_progress(project, chapter)
-                .expect("progress"),
-            Some((3, 5))
-        );
-
-        store.release_chapter_lease(project, chapter);
-        assert!(store
-            .inner
-            .active_chapters
-            .lock()
-            .expect("leases")
-            .is_empty());
-        assert_eq!(
-            store
-                .chapter_revision_progress(project, chapter)
-                .expect("progress"),
-            None
-        );
     }
 
     /// 文档离开 = 全部租约结束。

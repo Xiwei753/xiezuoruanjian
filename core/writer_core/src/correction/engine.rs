@@ -10,9 +10,9 @@ use crate::api::{
 };
 
 use super::result_cache::{
-    apply_pending_windows, content_fingerprint, context_range,
-    mark_unseen_segments_in_edit_windows, reconcile_edits, reconcile_full, suggestions_match,
-    CachedSuggestion, ChapterCorrectionCacheState, ChapterCorrectionSlot, EditRange,
+    apply_pending_windows, content_fingerprint, context_range, mark_unseen_segments_in_edit_windows,
+    merge_carried_suggestions, reconcile_edits, reconcile_full, suggestions_match, CachedSuggestion,
+    ChapterCorrectionCacheState, ChapterCorrectionSlot, EditRange,
 };
 use super::scan_metrics::{record_correction_scan_event, CorrectionScanMetrics};
 use super::synced_results::{self, SyncedCorrectionRecord};
@@ -651,15 +651,17 @@ impl CorrectionScanner {
             Vec::new();
         for (group, diagnostics) in groups.iter().zip(scanned) {
             for (index, start, end) in group {
-                let suggestions = suggestions_in_segment(&diagnostics, *start, *end)?;
+                let fresh = suggestions_in_segment(&diagnostics, *start, *end)?;
                 metrics.candidates_attributed = metrics
                     .candidates_attributed
-                    .saturating_add(suggestions.len());
-                if guard
-                    .segments
-                    .get(*index)
-                    .is_some_and(|segment| segment.checked.as_ref() != Some(&suggestions))
-                {
+                    .saturating_add(fresh.len());
+                let prior = guard.segments.get(*index).and_then(|segment| {
+                    segment.carried.as_deref().or(segment.checked.as_deref())
+                });
+                let suggestions = merge_carried_suggestions(text, *start, *end, prior, fresh);
+                if guard.segments.get(*index).is_some_and(|segment| {
+                    segment.dirty || segment.checked.as_ref() != Some(&suggestions)
+                }) {
                     changed = true;
                 }
                 // 空 suggestions 也要写：它表示「已检查无建议」。
@@ -683,6 +685,7 @@ impl CorrectionScanner {
                 };
                 if let Some(segment) = guard.segments.get_mut(*index) {
                     segment.checked = Some(suggestions.clone());
+                    segment.carried = None;
                     segment.dirty = false;
                     segment.synced_record_key = Some(record.record_key());
                 }
@@ -741,6 +744,7 @@ impl CorrectionScanner {
             };
             if let Some(segment) = guard.segments.get_mut(index) {
                 segment.checked = Some(suggestions);
+                segment.carried = None;
                 segment.dirty = false;
                 segment.synced_record_key = Some(record.record_key());
             }

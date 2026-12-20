@@ -1366,10 +1366,6 @@ QtObject {
             endpoints.push(startByte, endByte);
         }
         var positions = correctionPositionsForBytes(text, endpoints);
-        var paragraphStartUtf16 = -1;
-        var paragraphEndUtf16 = -1;
-        var paragraphStartByte = 0;
-        var paragraphEndByte = 0;
         for (var i = 0; i < suggestions.length; i += 1) {
             var item = suggestions[i];
             var start = positions[i * 2].utf16;
@@ -1377,33 +1373,33 @@ QtObject {
             if (text.slice(start, end) !== item.original) {
                 throw new Error("proofreading source does not match byte range");
             }
-            if (start > paragraphEndUtf16 || end > paragraphEndUtf16) {
-                paragraphStartUtf16 = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
-                paragraphEndUtf16 = text.indexOf("\n", end);
-                if (paragraphEndUtf16 < 0) paragraphEndUtf16 = text.length;
-                paragraphStartByte = item.startByte - utf8ByteLength(text.slice(paragraphStartUtf16, start));
-                paragraphEndByte = item.endByte + utf8ByteLength(text.slice(end, paragraphEndUtf16));
-            }
-            item.paragraphStartByte = paragraphStartByte;
-            item.paragraphEndByte = paragraphEndByte;
         }
         return suggestions;
     }
 
-    function utf8ByteLength(text) {
-        var bytes = 0;
-        for (var i = 0; i < text.length; ++i) {
-            var unit = text.charCodeAt(i);
-            if (unit < 0x80) bytes += 1;
-            else if (unit < 0x800) bytes += 2;
-            else if (unit >= 0xd800 && unit <= 0xdbff) { bytes += 4; ++i; }
-            else bytes += 3;
+    // Map one suggestion span through document-ordered edit ranges. A span
+    // survives while every edit stays outside its original bytes; insertions
+    // at either boundary move the span without touching its original text.
+    function mapCorrectionSuggestionRange(start, end, edits) {
+        if (!Number.isInteger(start) || !Number.isInteger(end)
+                || start < 0 || end <= start) return null;
+        var shift = 0;
+        for (var index = 0; index < edits.length; index += 1) {
+            var edit = edits[index];
+            if (edit[0] < end && start < edit[1]) return null;
+            if (edit[1] <= start) {
+                shift += (edit[3] - edit[2]) - (edit[1] - edit[0]);
+            }
         }
-        return bytes;
+        var mappedStart = start + shift;
+        var mappedEnd = end + shift;
+        if (!isFinite(mappedStart) || !isFinite(mappedEnd)
+                || mappedStart < 0 || mappedEnd <= mappedStart) return null;
+        return [mappedStart, mappedEnd];
     }
 
     // Keep displayed suggestions aligned with the committed editor transaction.
-    // Drop only touched paragraphs (including edits to their line boundaries).
+    // Only suggestions whose original bytes were actually edited disappear;
     // Core still owns scanning, cached results and ignore rules.
     function remapVisibleCorrections(base, next, patchRangesJson) {
         if (!correctionSuggestions.length) return;
@@ -1430,31 +1426,36 @@ QtObject {
             logWriterWarning("correction_display_remap_failed", "base=" + base + ", revision=" + next);
             return;
         }
-        var remaining = [];
+        var candidates = [];
+        var byteOffsets = [];
         for (var index = 0; index < correctionSuggestions.length; ++index) {
             var item = correctionSuggestions[index];
-            if (item.textRevision !== base || !Number.isInteger(item.paragraphStartByte)
-                    || !Number.isInteger(item.paragraphEndByte)) continue;
-            var offset = 0;
-            var touched = false;
-            for (var e = 0; e < edits.length; ++e) {
-                var edit = edits[e];
-                if (edit[1] < item.paragraphStartByte) {
-                    offset += edit[3] - edit[2] - (edit[1] - edit[0]);
-                } else if (edit[0] <= item.paragraphEndByte) {
-                    touched = true;
-                    break;
-                } else {
-                    break;
+            if (!item || item.textRevision !== base) continue;
+            var mapped = mapCorrectionSuggestionRange(
+                Number(item.startByte), Number(item.endByte), edits);
+            if (!mapped) continue;
+            candidates.push({ item: item, startByte: mapped[0], endByte: mapped[1] });
+            byteOffsets.push(mapped[0], mapped[1]);
+        }
+        var remaining = [];
+        if (candidates.length) {
+            try {
+                var text = getEditorPlainText();
+                var positions = correctionPositionsForBytes(text, byteOffsets);
+                for (var candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
+                    var candidate = candidates[candidateIndex];
+                    var start = positions[candidateIndex * 2].utf16;
+                    var end = positions[candidateIndex * 2 + 1].utf16;
+                    if (text.slice(start, end) !== candidate.item.original) continue;
+                    remaining.push(Object.assign({}, candidate.item, {
+                        startByte: candidate.startByte,
+                        endByte: candidate.endByte,
+                        textRevision: next
+                    }));
                 }
+            } catch (e) {
+                remaining = [];
             }
-            if (!touched) remaining.push(Object.assign({}, item, {
-                startByte: item.startByte + offset,
-                endByte: item.endByte + offset,
-                paragraphStartByte: item.paragraphStartByte + offset,
-                paragraphEndByte: item.paragraphEndByte + offset,
-                textRevision: next
-            }));
         }
         if (remaining.length !== correctionSuggestions.length) {
             if (!correctionCheckPending) correctionStatus = "";

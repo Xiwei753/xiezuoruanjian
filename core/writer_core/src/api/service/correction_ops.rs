@@ -465,19 +465,13 @@ impl WriterCoreApi {
         text_revision: u64,
         text: String,
     ) -> ApiResult<CorrectionChapterSnapshotDto> {
-        let scanned = self.scan_correction_pending_inner(
-            project_id.clone(),
-            chapter_id.clone(),
+        self.scan_correction_pending_inner(
+            project_id,
+            chapter_id,
             session_id,
             text_revision,
             text,
-        );
-        // Issue #1062 评论 #7214283385 第 2 项：一次 pending 扫描结束（成功或
-        // 失败）= 本轮活动文档租约结束。失败不保留强引用，下一轮编辑会重建。
-        if let Ok(store) = self.correction_store() {
-            store.release_chapter_lease(&project_id, &chapter_id);
-        }
-        scanned
+        )
     }
 
     fn scan_correction_pending_inner(
