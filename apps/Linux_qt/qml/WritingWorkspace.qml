@@ -1456,7 +1456,6 @@ Rectangle {
                         Layout.maximumWidth: rightPaneContainer.railShown ? root.toolRailWidth : 0
                         Layout.fillHeight: true
                         dt: root.dt
-                        bottomInset: writingStatusBar.barHeight
                         hasConflicts: root.hasConflicts
                         hasCorrections: editorController.correctionSuggestions.length > 0
                         selectedTool: root.drawerOpen ? root.drawerTool : ""
@@ -1637,12 +1636,9 @@ Rectangle {
         objectName: "writingToolRailRestore"
         visible: root.toolRailHidden
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: Kirigami.Units.smallSpacing
-        // 与工具轨底部缩回钮使用同一坐标与尺寸；工具轨隐藏时状态栏横贯整行，
-        // 两者都停在状态栏上方，避免与底栏文字叠在一起。
+        anchors.verticalCenter: parent.verticalCenter
+        // 与工具轨内竖直居中的缩回钮使用同一坐标与尺寸。
         anchors.rightMargin: Math.round(Kirigami.Units.smallSpacing / 2)
-        anchors.bottomMargin: Kirigami.Units.smallSpacing + writingStatusBar.barHeight
         z: 50
         width: Math.round(root.toolRailWidth - Kirigami.Units.smallSpacing)
         height: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
