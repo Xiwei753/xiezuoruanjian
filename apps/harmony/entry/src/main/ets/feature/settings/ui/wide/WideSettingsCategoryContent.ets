@@ -147,7 +147,7 @@ export struct WideSettingsCategoryContent {
     // 主题模式
     Row({ space: 12 }) {
       Text($r('app.string.theme_mode'))
-        .fontSize(15)
+        .fontSize(16)
         .layoutWeight(1)
       Select(this.themeSelectOptions())
         .selected(this.themeIndex())
@@ -160,7 +160,8 @@ export struct WideSettingsCategoryContent {
     }
     .id(this.rowId('appearanceMode'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('appearanceMode'))
     .alignItems(VerticalAlign.Center)
@@ -169,7 +170,7 @@ export struct WideSettingsCategoryContent {
     if (this.viewModel.builtinThemes.length > 0) {
       Row({ space: 12 }) {
         Text('内置主题（实验性）')
-          .fontSize(15)
+          .fontSize(16)
           .layoutWeight(1)
         Select(this.builtinThemeSelectOptions())
           .selected(this.builtinThemeIndex())
@@ -183,7 +184,8 @@ export struct WideSettingsCategoryContent {
       }
       .id(this.rowId('selectedBuiltinThemeId'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+      .padding({ top: 12, bottom: 12 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.rowBackground('selectedBuiltinThemeId'))
       .alignItems(VerticalAlign.Center)
@@ -192,7 +194,7 @@ export struct WideSettingsCategoryContent {
     // 界面语言
     Row({ space: 12 }) {
       Text('界面语言')
-        .fontSize(15)
+        .fontSize(16)
         .layoutWeight(1)
       Text('简体中文')
         .fontSize(13)
@@ -200,7 +202,8 @@ export struct WideSettingsCategoryContent {
     }
     .id(this.rowId('locale'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('locale'))
     .alignItems(VerticalAlign.Center)
@@ -222,7 +225,8 @@ export struct WideSettingsCategoryContent {
     }
     .id(this.rowId('editorFontSize'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('editorFontSize'))
     .alignItems(VerticalAlign.Center)
@@ -231,7 +235,7 @@ export struct WideSettingsCategoryContent {
     Row({ space: 12 }) {
       Column({ space: 2 }) {
         Text($r('app.string.line_spacing_multiplier'))
-          .fontSize(15)
+          .fontSize(16)
         Text(this.viewModel.settings.editorLineSpacingMultiplier.toFixed(1))
           .fontSize(11)
           .fontColor($r('sys.color.font_tertiary'))
@@ -256,7 +260,8 @@ export struct WideSettingsCategoryContent {
     }
     .id(this.rowId('editorLineSpacingMultiplier'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('editorLineSpacingMultiplier'))
     .alignItems(VerticalAlign.Center)
@@ -273,12 +278,13 @@ export struct WideSettingsCategoryContent {
           this.viewModel.saveSettings()
         }
       }) {
-        Text($r('app.string.auto_indent')).fontSize(15)
+        Text($r('app.string.auto_indent')).fontSize(16)
       }
     }
     .id(this.rowId('autoIndentEnabled'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('autoIndentEnabled'))
     .alignItems(VerticalAlign.Center)
@@ -286,7 +292,7 @@ export struct WideSettingsCategoryContent {
     Row({ space: 12 }) {
       Column({ space: 2 }) {
         Text($r('app.string.indent_width'))
-          .fontSize(15)
+          .fontSize(16)
         Text(`${this.viewModel.settings.autoIndentWidth}`)
           .fontSize(11)
           .fontColor($r('sys.color.font_tertiary'))
@@ -310,7 +316,8 @@ export struct WideSettingsCategoryContent {
     }
     .id(this.rowId('autoIndentWidth'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('autoIndentWidth'))
     .alignItems(VerticalAlign.Center)
@@ -327,12 +334,13 @@ export struct WideSettingsCategoryContent {
           this.viewModel.saveSettings()
         }
       }) {
-        Text('平滑光标').fontSize(15)
+        Text('平滑光标').fontSize(16)
       }
     }
     .id(this.rowId('editorSmoothCursorEnabled'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('editorSmoothCursorEnabled'))
     .alignItems(VerticalAlign.Center)
@@ -340,7 +348,7 @@ export struct WideSettingsCategoryContent {
     Row({ space: 12 }) {
       Column({ space: 2 }) {
         Text('平滑光标时长')
-          .fontSize(15)
+          .fontSize(16)
         Text(`${this.viewModel.settings.editorSmoothCursorDurationMs}ms`)
           .fontSize(11)
           .fontColor($r('sys.color.font_tertiary'))
@@ -365,7 +373,8 @@ export struct WideSettingsCategoryContent {
     }
     .id(this.rowId('editorSmoothCursorDurationMs'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('editorSmoothCursorDurationMs'))
     .alignItems(VerticalAlign.Center)
@@ -385,12 +394,13 @@ export struct WideSettingsCategoryContent {
           this.viewModel.saveSettings()
         }
       }) {
-        Text($r('app.string.auto_save')).fontSize(15)
+        Text($r('app.string.auto_save')).fontSize(16)
       }
     }
     .id(this.rowId('autoSaveEnabled'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('autoSaveEnabled'))
     .alignItems(VerticalAlign.Center)
@@ -399,7 +409,7 @@ export struct WideSettingsCategoryContent {
     Row({ space: 12 }) {
       Column({ space: 2 }) {
         Text($r('app.string.auto_save_delay'))
-          .fontSize(15)
+          .fontSize(16)
         Text(`${Math.round(this.viewModel.settings.autoSaveDelayMs / 1000)} 秒`)
           .fontSize(11)
           .fontColor($r('sys.color.font_tertiary'))
@@ -424,7 +434,8 @@ export struct WideSettingsCategoryContent {
     }
     .id(this.rowId('autoSaveDelayMs'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('autoSaveDelayMs'))
     .alignItems(VerticalAlign.Center)
@@ -435,7 +446,7 @@ export struct WideSettingsCategoryContent {
   NearbyDeviceSyncRows() {
     Column({ space: 8 }) {
       Text('附近设备同步')
-        .fontSize(15)
+        .fontSize(16)
         .fontWeight(FontWeight.Medium)
         .width('100%')
       Text('通过系统可信设备同步作品与星图；双方都无需 GitHub 仓库，也不会传递 GitHub Token。')
@@ -500,7 +511,7 @@ export struct WideSettingsCategoryContent {
   SyncRows() {
     Column({ space: 8 }) {
       Text('云端同步')
-        .fontSize(15)
+        .fontSize(16)
         .fontWeight(FontWeight.Medium)
         .width('100%')
       Row() {
@@ -523,11 +534,12 @@ export struct WideSettingsCategoryContent {
             }
           }
         }) {
-          Text($r('app.string.enable_sync')).fontSize(15)
+          Text($r('app.string.enable_sync')).fontSize(16)
         }
       }
       .width('100%')
-      .padding({ top: 7, bottom: 7 })
+      .padding({ top: 12, bottom: 12 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       if (this.viewModel.syncConfig?.enabled) {
         Row() {
@@ -550,11 +562,12 @@ export struct WideSettingsCategoryContent {
               }
             }
           }) {
-            Text($r('app.string.auto_sync')).fontSize(15)
+            Text($r('app.string.auto_sync')).fontSize(16)
           }
         }
         .width('100%')
-        .padding({ top: 7, bottom: 7 })
+        .padding({ top: 12, bottom: 12 })
+        .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       Column({ space: 6 }) {
         Text($r('app.string.repository_https_url'))
@@ -571,7 +584,8 @@ export struct WideSettingsCategoryContent {
           .onSubmit(() => { void this.viewModel.commitSyncProfile() })
       }
       .width('100%')
-      .padding({ top: 7, bottom: 7 })
+      .padding({ top: 12, bottom: 12 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
       .alignItems(HorizontalAlign.Start)
 
       Column({ space: 6 }) {
@@ -595,18 +609,20 @@ export struct WideSettingsCategoryContent {
           })
       }
       .width('100%')
-      .padding({ top: 7, bottom: 7 })
+      .padding({ top: 12, bottom: 12 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
       .alignItems(HorizontalAlign.Start)
 
       Row({ space: 12 }) {
         Text($r('app.string.advanced_settings'))
-          .fontSize(15)
+          .fontSize(16)
           .layoutWeight(1)
         Text(this.viewModel.syncAdvancedExpanded ? '−' : '+')
           .fontSize(16)
       }
       .width('100%')
-      .padding({ top: 7, bottom: 7 })
+      .padding({ top: 12, bottom: 12 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
       .onClick(() => {
         this.viewModel.toggleSyncAdvanced()
       })
@@ -628,7 +644,8 @@ export struct WideSettingsCategoryContent {
             .onSubmit(() => { void this.viewModel.commitSyncProfile() })
         }
         .width('100%')
-        .padding({ top: 7, bottom: 7 })
+        .padding({ top: 12, bottom: 12 })
+        .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
         .alignItems(HorizontalAlign.Start)
 
         Column({ space: 6 }) {
@@ -646,14 +663,15 @@ export struct WideSettingsCategoryContent {
             .onSubmit(() => { void this.viewModel.commitSyncProfile() })
         }
         .width('100%')
-        .padding({ top: 7, bottom: 7 })
+        .padding({ top: 12, bottom: 12 })
+        .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
         .alignItems(HorizontalAlign.Start)
       }
 
       Row({ space: 12 }) {
         Column({ space: 2 }) {
           Text($r('app.string.sync_interval'))
-            .fontSize(15)
+            .fontSize(16)
           Text(`${this.viewModel.syncConfig?.syncIntervalSeconds || 300} 秒`)
             .fontSize(11)
             .fontColor($r('sys.color.font_tertiary'))
@@ -679,7 +697,8 @@ export struct WideSettingsCategoryContent {
           })
       }
       .width('100%')
-      .padding({ top: 7, bottom: 7 })
+      .padding({ top: 12, bottom: 12 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
       .alignItems(VerticalAlign.Center)
 
       }
@@ -699,7 +718,8 @@ export struct WideSettingsCategoryContent {
         Blank()
       }
       .width('100%')
-      .padding({ top: 7, bottom: 7 })
+      .padding({ top: 12, bottom: 12 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       if (this.conflictEntryVisible) {
         Button(this.conflictLabel())
@@ -720,6 +740,9 @@ export struct WideSettingsCategoryContent {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
 
+    Divider()
+      .color($r('sys.color.comp_divider'))
+      .opacity(0.5)
     this.NearbyDeviceSyncRows()
   }
 
@@ -784,7 +807,7 @@ export struct WideSettingsCategoryContent {
         }
       }) {
         Column({ space: 2 }) {
-          Text($r('app.string.enable_ai')).fontSize(15)
+          Text($r('app.string.enable_ai')).fontSize(16)
           Text('AI 能力尚未接入写作工具面板')
             .fontSize(11)
             .fontColor($r('sys.color.font_tertiary'))
@@ -793,7 +816,8 @@ export struct WideSettingsCategoryContent {
     }
     .id(this.rowId('aiEnabled'))
     .width('100%')
-    .padding({ left: 4, right: 4, top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .borderRadius(DesignTokens.radiusSm)
     .backgroundColor(this.rowBackground('aiEnabled'))
     .alignItems(VerticalAlign.Center)
@@ -810,7 +834,8 @@ export struct WideSettingsCategoryContent {
       Blank()
     }
     .width('100%')
-    .padding({ top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
   }
 
   @Builder
@@ -829,7 +854,8 @@ export struct WideSettingsCategoryContent {
         .fontSize(13)
     }
     .width('100%')
-    .padding({ top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .alignItems(HorizontalAlign.Start)
 
     Button($r('app.string.about_third_party_resources'))
@@ -850,14 +876,15 @@ export struct WideSettingsCategoryContent {
 
     Row({ space: 12 }) {
       Text($r('app.string.workspace_path'))
-        .fontSize(15)
+        .fontSize(16)
         .layoutWeight(1)
       Text('—')
         .fontSize(13)
         .fontColor($r('sys.color.font_secondary'))
     }
     .width('100%')
-    .padding({ top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .alignItems(VerticalAlign.Center)
   }
 
@@ -865,7 +892,7 @@ export struct WideSettingsCategoryContent {
   AboutRow(label: Resource, value: Resource) {
     Row({ space: 12 }) {
       Text(label)
-        .fontSize(15)
+        .fontSize(16)
         .layoutWeight(1)
       Text(value)
         .fontSize(13)
@@ -874,7 +901,8 @@ export struct WideSettingsCategoryContent {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('100%')
-    .padding({ top: 7, bottom: 7 })
+    .padding({ top: 12, bottom: 12 })
+    .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     .alignItems(VerticalAlign.Center)
   }
 

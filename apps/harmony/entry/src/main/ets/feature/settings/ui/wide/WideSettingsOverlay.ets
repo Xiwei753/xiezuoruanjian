@@ -59,10 +59,10 @@ export struct WideSettingsOverlay {
       })
 
       Text($r('app.string.settings'))
-        .fontSize(22)
+        .fontSize(24)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('sys.color.font_primary'))
-        .margin({ left: 12 })
+        .margin({ left: 14 })
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -89,8 +89,10 @@ export struct WideSettingsOverlay {
     .height(44)
     // 顶部区间距同样按浮层宽度派生，不针对具体设备写死。
     .margin({ top: '1.5%' })
-    .backgroundColor($r('sys.color.comp_background_gray'))
+    // 浮层底色是 background_secondary，搜索框必须用卡片白面才能和底色分开。
+    .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .borderRadius(DesignTokens.inputFieldRadius)
+    .border({ width: 0.5, color: $r('sys.color.comp_divider') })
     .onClick((): void => {
       this.onOpenGlobalSearch(SettingsSectionContext.getCurrentSection())
     })

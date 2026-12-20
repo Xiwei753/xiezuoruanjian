@@ -1094,18 +1094,17 @@ export struct SettingsContent {
   @Builder
   CompactSettingsHeader() {
     Column() {
-      // 状态提示行
-      Row() {
-        Blank()
-
-        // 保存状态提示
-        if (this.viewModel.saveMessage) {
+      // 状态提示行：没有保存提示时不保留空白占位。
+      if (this.viewModel.saveMessage) {
+        Row() {
+          Blank()
           Text(this.resolveSaveMessage())
             .fontSize(12)
+            .fontColor($r('sys.color.font_secondary'))
         }
+        .width('100%')
+        .padding({ top: 8, bottom: 4 })
       }
-      .width('100%')
-      .padding({ top: 16, bottom: 8 })
 
       // 搜索入口（Issue #982）：打开全局搜索，不再在本页单独过滤设置项。
       Row() {
@@ -1130,17 +1129,19 @@ export struct SettingsContent {
           .margin({ right: 12 })
       }
       .width('100%')
-      .height(40)
-      .margin({ bottom: 8 })
-      .backgroundColor($r('sys.color.comp_background_gray'))
+      .height(44)
+      .margin({ top: 4, bottom: 12 })
+      // 窄屏页面底色是 background_secondary，搜索框用卡片白面才能形成输入控件层级。
+      .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
       // Issue #932：输入框圆角归口到共享 token。
       .borderRadius(DesignTokens.inputFieldRadius)
+      .border({ width: 0.5, color: $r('sys.color.comp_divider') })
       .onClick((): void => {
         this.onOpenGlobalSearch(SettingsSectionContext.getCurrentSection())
       })
     }
     .width('100%')
-    .padding({ left: this.adaptiveState.pagePadding, right: this.adaptiveState.pagePadding })
+    .padding({ left: this.adaptiveState.pagePadding, right: this.adaptiveState.pagePadding, top: 8 })
     .constraintSize({ maxWidth: this.adaptiveState.contentMaxWidth })
   }
 
@@ -1156,7 +1157,7 @@ export struct SettingsContent {
       }
       .width('100%')
       .constraintSize({ maxWidth: this.adaptiveState.contentMaxWidth })
-      .padding({ left: this.adaptiveState.pagePadding, right: this.adaptiveState.pagePadding, bottom: 24 })
+      .padding({ left: this.adaptiveState.pagePadding, right: this.adaptiveState.pagePadding, top: 4, bottom: 24 })
     }
     .id(`settings_${this.instanceToken}_narrow_scroll`)
     .layoutWeight(1)
@@ -1180,17 +1181,20 @@ export struct SettingsContent {
         }, (sectionId: SettingsSectionId) => sectionId)
       }
       .width('100%')
-      .margin({ bottom: 16 })
+      .margin({ bottom: 20 })
     }, (groupDef: GroupDefinition) => groupDef.id)
   }
 
-  // ── 分组标题 ──
+  // ── 分组标题：卡片外的小号说明文字，承担页面级分区标题的层级 ──
   @Builder
   SettingsGroupHeader(groupId: SettingsGroupId) {
     Text(this.getGroupTitle(groupId))
-      .fontSize(14)
+      .fontSize(13)
       .fontWeight(FontWeight.Medium)
-      .margin({ bottom: 8, top: 8 })
+      .fontColor($r('sys.color.font_secondary'))
+      .lineHeight(18)
+      .padding({ left: 4, right: 4 })
+      .margin({ bottom: 8, top: 12 })
       .width('100%')
   }
 
@@ -1236,22 +1240,25 @@ export struct SettingsContent {
         Text(this.getSectionTitle(sectionId))
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
+          .fontColor($r('sys.color.font_primary'))
           .layoutWeight(1)
 
         // 当前值摘要
         Text(this.getSectionValueSummary(sectionId))
-          .fontSize(14)
+          .fontSize(13)
+          .fontColor($r('sys.color.font_secondary'))
           .margin({ right: 8 })
 
         // 展开/收起箭头
         Image($r('sys.media.ohos_ic_public_arrow_down'))
           .width(20)
           .height(20)
+          .fillColor($r('sys.color.icon_secondary'))
           .rotate({ angle: this.isSectionExpandedForDisplay(sectionId) ? 180 : 0 })
           .animation({ duration: 150, curve: Curve.EaseInOut })
       }
       .width('100%')
-      .height(48)
+      .height(56)
       .padding({ left: 16, right: 16 })
       .onClick(() => {
         SettingsSectionContext.setCurrentSection(sectionId)
@@ -1259,19 +1266,28 @@ export struct SettingsContent {
         this.viewModel.toggleSection(sectionId)
       })
 
-      // 分类内容（展开时显示）
+      // 分类内容（展开时显示）：卡头与设置项之间用细线分隔。
       if (this.isSectionExpandedForDisplay(sectionId)) {
+        Divider()
+          .color($r('sys.color.comp_divider'))
+          .opacity(0.5)
+          .margin({ left: 16, right: 16 })
+
         Column() {
           this.SectionContent(sectionId)
         }
         .width('100%')
-        .padding({ left: 16, right: 16, bottom: 12 })
+        .padding({ left: 16, right: 16, top: 4, bottom: 8 })
         .animation({ duration: 150, curve: Curve.EaseInOut })
       }
     }
     .width('100%')
-    .borderRadius(DesignTokens.radiusMd)
-    .margin({ bottom: 8 })
+    // 卡片白面与页面 background_secondary 拉开色阶，折叠分类不再和页面融成一片。
+    .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
+    .borderRadius(DesignTokens.cardRadius)
+    .border({ width: 0.5, color: $r('sys.color.comp_divider') })
+    .clip(true)
+    .margin({ bottom: 12 })
   }
 
   // ── 分类内容路由 ──
@@ -1327,10 +1343,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('appearanceMode'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('appearanceMode'))
-      .margin({ bottom: 16 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       // 内置主题选择（实验性）。HarmonyOS 只使用 ArkUI 系统色与内置主题，
       // 不读取 Android 设备配色（Issue #1005）。
@@ -1357,10 +1373,10 @@ export struct SettingsContent {
         }
         .id(this.settingItemId('selectedBuiltinThemeId'))
         .width('100%')
-        .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+        .padding({ top: 10, bottom: 10 })
         .borderRadius(DesignTokens.radiusSm)
         .backgroundColor(this.settingHighlightColor('selectedBuiltinThemeId'))
-        .margin({ bottom: 16 })
+        .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
       }
 
       HanddrawnThemeSettings()
@@ -1376,10 +1392,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('locale'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('locale'))
-      .margin({ bottom: 16 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     }
   }
 
@@ -1402,10 +1418,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('editorFontSize'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('editorFontSize'))
-      .margin({ bottom: 16 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       // 行距倍数
       Row() {
@@ -1438,10 +1454,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('editorLineSpacingMultiplier'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('editorLineSpacingMultiplier'))
-      .margin({ bottom: 16 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       // 自动缩进
       Row() {
@@ -1461,10 +1477,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('autoIndentEnabled'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('autoIndentEnabled'))
-      .margin({ bottom: 16 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       // 缩进宽度
       Row() {
@@ -1491,10 +1507,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('autoIndentWidth'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('autoIndentWidth'))
-      .margin({ bottom: 16 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       // 平滑光标
       Row() {
@@ -1514,10 +1530,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('editorSmoothCursorEnabled'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('editorSmoothCursorEnabled'))
-      .margin({ bottom: 16 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       // 平滑光标时长
       Row() {
@@ -1545,9 +1561,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('editorSmoothCursorDurationMs'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('editorSmoothCursorDurationMs'))
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     }
   }
 
@@ -1575,10 +1592,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('autoSaveEnabled'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('autoSaveEnabled'))
-      .margin({ bottom: 16 })
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
 
       // 自动保存延迟：始终渲染，关闭自动保存时禁用，保证搜索能定位到实际设置项。
       Row() {
@@ -1607,9 +1624,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('autoSaveDelayMs'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('autoSaveDelayMs'))
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     }
   }
 
@@ -1930,6 +1948,9 @@ export struct SettingsContent {
       .margin({ bottom: 16 })
 
       // Nearby-device sync stays independent from repository configuration and follows cloud sync.
+      Divider()
+        .color($r('sys.color.comp_divider'))
+        .opacity(0.5)
       this.NearbyDeviceSyncRows()
     }
     .width('100%')
@@ -2016,9 +2037,10 @@ export struct SettingsContent {
       }
       .id(this.settingItemId('aiEnabled'))
       .width('100%')
-      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+      .padding({ top: 10, bottom: 10 })
       .borderRadius(DesignTokens.radiusSm)
       .backgroundColor(this.settingHighlightColor('aiEnabled'))
+      .border({ width: { bottom: 0.5 }, color: $r('sys.color.comp_divider') })
     }
   }
 
