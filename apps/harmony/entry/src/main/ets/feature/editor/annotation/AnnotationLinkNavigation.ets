@@ -17,17 +17,12 @@ function starMapIdFor(ref: AnnotationObjectRefDto | undefined): string {
   return ''
 }
 
-export async function annotationObjectTitle(ref: AnnotationObjectRefDto,
+async function nonCanvasObjectTitle(ref: AnnotationObjectRefDto,
   annotations: NativeAnnotationBridge, label: string | null = null): Promise<string> {
   let title = label ?? ''
   if (title.length === 0) {
-    const mapId = starMapIdFor(ref)
     if (ref.kind === 'starMap') {
       title = (await getBridge().getStarMap(ref.objectId)).data?.title ?? ''
-    } else if (ref.kind === 'nodeInstance' || ref.kind === 'embedInstance') {
-      const graph = (await getBridge().getStarMapGraph(mapId)).data
-      title = ref.kind === 'nodeInstance' ? graph?.nodes.find((node) => node.id === ref.objectId)?.title ?? ''
-        : graph?.embeds.find((embed) => embed.instanceId === ref.objectId)?.label ?? ''
     } else if (ref.kind === 'namedEntry') {
       const entries = await annotations.listNamedEntries(ref.projectId)
       title = entries.data?.find((entry) => entry.entryId === ref.objectId)?.canonicalName ?? ''
@@ -47,6 +42,43 @@ export async function annotationObjectTitle(ref: AnnotationObjectRefDto,
   }
   const kind = linkObjectKindLabel(ref)
   return title.length > 0 ? `${kind}：${title}` : kind
+}
+
+export interface AnnotationTitleRequest {
+  ref: AnnotationObjectRefDto | undefined
+  label?: string | null
+}
+
+/** Resolve one list at a time; a canvas is queried once and only titles cross the bridge. */
+export async function annotationObjectTitles(requests: AnnotationTitleRequest[],
+  annotations: NativeAnnotationBridge): Promise<string[]> {
+  const titles: string[] = requests.map(() => '')
+  const canvasGroups: Map<string, number[]> = new Map()
+  for (let i = 0; i < requests.length; i++) {
+    const request = requests[i]
+    const ref = request.ref
+    if (ref === undefined) {
+      titles[i] = request.label ?? '星图内跳转'
+    } else if ((request.label ?? '').length === 0 &&
+      (ref.kind === 'nodeInstance' || ref.kind === 'embedInstance')) {
+      const mapId = ref.starmapId ?? ''
+      const indices = canvasGroups.get(mapId) ?? []
+      indices.push(i)
+      canvasGroups.set(mapId, indices)
+    } else {
+      titles[i] = await nonCanvasObjectTitle(ref, annotations, request.label ?? null)
+    }
+  }
+  for (const group of canvasGroups.entries()) {
+    const refs: AnnotationObjectRefDto[] = group[1].map(index => requests[index].ref!)
+    const result = await annotations.starmapInstanceTitles(group[0], refs)
+    for (let i = 0; i < refs.length; i++) {
+      const title = result.data?.[i] ?? ''
+      const kind = linkObjectKindLabel(refs[i])
+      titles[group[1][i]] = title.length > 0 ? `${kind}：${title}` : kind
+    }
+  }
+  return titles
 }
 
 export async function annotationLinkRoute(target: AnnotationTargetDto,

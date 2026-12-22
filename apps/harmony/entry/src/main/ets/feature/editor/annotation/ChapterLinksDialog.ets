@@ -1,5 +1,5 @@
 import { ComponentContent, UIContext } from '@kit.ArkUI'
-import { AnnotationLinkRoute, annotationLinkRoute, annotationObjectTitle } from './AnnotationLinkNavigation'
+import { AnnotationLinkRoute, AnnotationTitleRequest, annotationLinkRoute, annotationObjectTitles } from './AnnotationLinkNavigation'
 import { getBridge } from '../../../app/AppContext'
 import { NativeAnnotationBridge } from '../../../corebridge/native/NativeAnnotationBridge'
 import { AnnotationObjectLinkDto, AnnotationObjectRefDto } from '../../../corebridge/dto/AnnotationDtos'
@@ -50,11 +50,11 @@ struct ChapterLinksDialog {
     this.busy = false
   }
 
-  private async describe(link: AnnotationObjectLinkDto): Promise<ChapterLinkItem> {
-    const ref = link.target.objectRef
-    const title = ref === undefined ? link.label ?? '星图内跳转'
-      : await annotationObjectTitle(ref, this.annotationBridge, link.label)
-    return { link: link, title: title }
+  private async describeLinks(links: AnnotationObjectLinkDto[]): Promise<ChapterLinkItem[]> {
+    const titles = await annotationObjectTitles(links.map((link): AnnotationTitleRequest => ({
+      ref: link.target.objectRef, label: link.label
+    })), this.annotationBridge)
+    return links.map((link, index): ChapterLinkItem => ({ link: link, title: titles[index] }))
   }
 
   private async refresh(): Promise<void> {
@@ -63,7 +63,7 @@ struct ChapterLinksDialog {
       this.errorMessage = result.userMessage ?? '无法读取章节链接'
       return
     }
-    this.links = await Promise.all(result.data.map((link) => this.describe(link)))
+    this.links = await this.describeLinks(result.data)
   }
 
   private async search(more: boolean = false): Promise<void> {
@@ -117,15 +117,17 @@ struct ChapterLinksDialog {
     this.busy = true
     this.errorMessage = ''
     const failed: AnnotationObjectRefDto[] = []
+    const added: AnnotationObjectLinkDto[] = []
     for (const ref of this.staged) {
       const result = await this.annotationBridge.createLink(this.source, { objectRef: ref })
       if (result.success && result.data !== undefined) {
-        this.links = this.links.concat(await this.describe(result.data))
+        added.push(result.data)
       } else {
         failed.push(ref)
         this.errorMessage = result.userMessage ?? '部分链接未能添加，可以重试'
       }
     }
+    this.links = this.links.concat(await this.describeLinks(added))
     this.staged = failed
     this.picking = failed.length > 0
     this.busy = false

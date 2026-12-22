@@ -2,7 +2,7 @@ import { AnimatorResult, CircleShape, RectShape } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
 import { NativeAnnotationBridge } from '../../../corebridge/native/NativeAnnotationBridge'
 import { annotationObjectKey } from '../../editor/annotation/AnnotationLinkTargets'
-import { annotationLinkRoute, annotationObjectTitle } from '../../editor/annotation/AnnotationLinkNavigation'
+import { AnnotationTitleRequest, annotationLinkRoute, annotationObjectTitles } from '../../editor/annotation/AnnotationLinkNavigation'
 import { StarMapBacklinkOverlay, StarMapBacklinkRow } from './StarMapBacklinkOverlay'
 import { Routes, StarMapRouteParams } from '../../../app/navigation/Routes'
 import { WideLayoutMode, WideLayoutState, WIDE_LEFT_PANE_WIDTH_VP, WIDE_TOOL_RAIL_WIDTH_VP } from '../../../app/navigation/wide/WideLayoutMode'
@@ -877,10 +877,13 @@ export struct StarMapScreen {
         sources.set(annotationObjectKey(link.source), link.source)
       }
     }
-    const entries: StarMapBacklinkRow[] = await Promise.all(Array.from(sources.entries()).map(
-      async (entry): Promise<StarMapBacklinkRow> => ({
-        source: entry[1], key: entry[0], title: await annotationObjectTitle(entry[1], this.annotations)
-      })))
+    const sourceEntries = Array.from(sources.entries())
+    const titles = await annotationObjectTitles(sourceEntries.map((entry): AnnotationTitleRequest => ({
+      ref: entry[1]
+    })), this.annotations)
+    const entries: StarMapBacklinkRow[] = sourceEntries.map((entry, index): StarMapBacklinkRow => ({
+      source: entry[1], key: entry[0], title: titles[index]
+    }))
     if (generation === this.backlinkGeneration) this.backlinks = entries
   }
 
