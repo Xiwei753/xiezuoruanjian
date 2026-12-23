@@ -956,7 +956,7 @@ ColumnLayout {
         text: qsTr("最近一次手动请求：%1")
             .arg(root.formatRequestTime(root.lastManualSyncRequest.requestedAt))
         color: Kirigami.Theme.disabledTextColor
-        font.pixelSize: Math.round(Kirigami.Units.gridUnit * 0.7)
+        font: Kirigami.Theme.smallFont
         wrapMode: Text.Wrap
     }
 
@@ -967,7 +967,7 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         Layout.preferredHeight: 180
         color: Kirigami.Theme.alternateBackgroundColor
-        border.color: root.isFailureStatus(root.currentSyncStatus) ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
+        border.color: root.isFailureStatus(root.currentSyncStatus) ? Kirigami.Theme.negativeTextColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
         border.width: 1
         radius: Kirigami.Units.smallSpacing
         clip: true
@@ -1082,7 +1082,7 @@ ColumnLayout {
         }
         background: Rectangle {
             color: Kirigami.Theme.backgroundColor
-            border.color: Kirigami.Theme.disabledTextColor
+            border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
             border.width: 1.5
             radius: Kirigami.Units.largeSpacing
         }

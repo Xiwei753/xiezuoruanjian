@@ -36,8 +36,8 @@ Kirigami.ShadowedRectangle {
     readonly property bool hasSelection: !!(periodSummary && periodSummary.hasSelection !== false && periodSummary.range)
 
     radius: Kirigami.Units.cornerRadius
-    color: hoverArea.containsMouse ? Kirigami.Theme.activeBackgroundColor : Kirigami.Theme.alternateBackgroundColor
-    border.color: expanded || hoverArea.containsMouse ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+    color: hoverArea.containsMouse ? Kirigami.Theme.hoverColor : Kirigami.Theme.alternateBackgroundColor
+    border.color: expanded || hoverArea.containsMouse ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     border.width: 1
 
     Behavior on color { ColorAnimation { duration: motion.hoverMs } }
@@ -135,14 +135,13 @@ Kirigami.ShadowedRectangle {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
-            // 四处字号按网格像素定义；覆盖 Heading 默认的 pointSize，避免同时指定两种单位。
+            // 字号只走 Heading level 与系统默认字体，不再用 gridUnit 乘法覆盖
+            // pixelSize（高 DPI / 系统字号缩放时层级会漂移）。
             Kirigami.Heading {
                 level: 4
                 Layout.fillWidth: true
                 text: root.title
-                color: Kirigami.Theme.disabledTextColor
-                font.pointSize: -1
-                font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.2)
+                color: Kirigami.Theme.textColor
                 elide: Text.ElideRight
             }
 
@@ -150,7 +149,7 @@ Kirigami.ShadowedRectangle {
             Kirigami.Heading {
                 level: 3
                 text: "›"
-                color: Kirigami.Theme.disabledTextColor
+                color: Kirigami.Theme.textColor
                 rotation: root.expanded ? 180 : 0
             }
         }
@@ -162,9 +161,7 @@ Kirigami.ShadowedRectangle {
             level: 1
             Layout.fillWidth: true
             text: root.formatNum(root.val(root.periodSummary, "totalHumanTypedChars")) + " " + qsTr("字")
-            color: Kirigami.Theme.highlightColor
-            font.pointSize: -1
-            font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.65)
+            color: Kirigami.Theme.textColor
             elide: Text.ElideRight
         }
 
@@ -175,8 +172,6 @@ Kirigami.ShadowedRectangle {
             Layout.fillWidth: true
             text: qsTr("平均 %1 字/时").arg(root.formatAveragePerHour(root.val(root.periodSummary, "averageCharsPerHour")))
             color: Kirigami.Theme.textColor
-            font.pointSize: -1
-            font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.1)
             elide: Text.ElideRight
         }
 
@@ -187,8 +182,6 @@ Kirigami.ShadowedRectangle {
             Layout.fillWidth: true
             text: root.formatAverage(root.val(root.periodSummary, "averageCharsPerDay")) + " " + qsTr("字/天")
             color: Kirigami.Theme.textColor
-            font.pointSize: -1
-            font.pixelSize: Math.round(Kirigami.Units.gridUnit * 1.1)
             elide: Text.ElideRight
         }
 

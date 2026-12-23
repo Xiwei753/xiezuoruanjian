@@ -25,6 +25,42 @@ use super::*;
 use crate::backend::AppRef;
 use crate::backend::DomainSnapshot;
 
+type ConfigWriteJob = Box<dyn FnOnce() + Send + 'static>;
+
+/// 书签/导航状态这类高频、非关键路径的配置写入，交给单线程后台队列，
+/// 避免 GUI 线程在停笔 700ms 或切章时同步做整份 app_config 的读改写 + fsync。
+/// 单线程队列保证写入顺序与调用顺序一致；worker 不可用时退回同步执行。
+fn enqueue_config_write(job: impl FnOnce() + Send + 'static) {
+    static SENDER: std::sync::OnceLock<std::sync::mpsc::Sender<ConfigWriteJob>> =
+        std::sync::OnceLock::new();
+    let sender = SENDER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<ConfigWriteJob>();
+        let _ = std::thread::Builder::new()
+            .name("sujian-config-writer".to_string())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    job();
+                }
+            });
+        tx
+    });
+    let job: ConfigWriteJob = Box::new(job);
+    if let Err(err) = sender.send(job) {
+        // 后台线程不可用（创建失败或已退出）：退回调用线程同步执行，状态不丢。
+        (err.0)();
+    }
+}
+
+/// 退出前等待后台配置写入队列清空，避免最后一份书签/导航状态随进程退出丢失。
+/// 只在事件循环结束后的收尾阶段调用，不在 GUI 交互路径上等待。
+pub fn flush_config_writes() {
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    enqueue_config_write(move || {
+        let _ = done_tx.send(());
+    });
+    let _ = done_rx.recv();
+}
+
 fn backend_link_broken_json() -> QString {
     QString::from(crate::backend::json_utils::borrow_conflict_error_json())
 }
@@ -353,13 +389,21 @@ impl WorkspaceBackendRust {
         let v = volume_id.to_string();
         let c = chapter_id.to_string();
         let s = starmap_id.to_string();
-        let _ = writer_core::app_config::save_last_navigation_state(
-            &r,
-            if p.is_empty() { None } else { Some(&p) },
-            if v.is_empty() { None } else { Some(&v) },
-            if c.is_empty() { None } else { Some(&c) },
-            if s.is_empty() { None } else { Some(&s) },
-        );
+        enqueue_config_write(move || {
+            if let Err(message) = writer_core::app_config::save_last_navigation_state(
+                &r,
+                if p.is_empty() { None } else { Some(&p) },
+                if v.is_empty() { None } else { Some(&v) },
+                if c.is_empty() { None } else { Some(&c) },
+                if s.is_empty() { None } else { Some(&s) },
+            ) {
+                crate::backend::app_backend::debug_warn_static(
+                    "workspace_backend",
+                    "NAVIGATION_STATE_SAVE_FAILED",
+                    &message,
+                );
+            }
+        });
     }
     fn get_last_navigation_state(&self) -> QString {
         let state = writer_core::app_config::get_last_navigation_state();
@@ -444,13 +488,20 @@ impl WorkspaceBackendRust {
             cursor_char_index: cursor,
             scroll_y: scroll,
         };
-        let json = match writer_core::app_config::save_chapter_view_state(&project, &chapter, state)
-        {
-            Ok(()) => serde_json::json!({ "success": true }),
-            Err(message) => serde_json::json!({ "success": false, "rawError": message }),
-        };
-        serde_json::to_string(&json)
-            .unwrap_or_else(|_| "{}".to_string())
+        enqueue_config_write(move || {
+            if let Err(message) =
+                writer_core::app_config::save_chapter_view_state(&project, &chapter, state)
+            {
+                crate::backend::app_backend::debug_warn_static(
+                    "workspace_backend",
+                    "CHAPTER_VIEW_STATE_SAVE_FAILED",
+                    &message,
+                );
+            }
+        });
+        // 写入已入队；真正的读改写 + fsync 在后台线程完成，GUI 线程不再等待磁盘。
+        serde_json::json!({ "success": true, "queued": true })
+            .to_string()
             .into()
     }
 

@@ -777,7 +777,7 @@ Item {
                 implicitHeight: 12
                 radius: root.cellCornerRadius
                 color: "transparent"
-                border.color: Kirigami.Theme.disabledTextColor
+                border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                 border.width: 1
 
                 // 中性线示意画布里的 unknown 空心格子（缺失不等于真实 0）。

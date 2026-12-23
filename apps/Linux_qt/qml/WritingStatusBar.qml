@@ -75,13 +75,11 @@ Rectangle {
     }
 
     // 与正文纸面上缘呼应的一条分隔线。
-    Rectangle {
+    Kirigami.Separator {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
         height: 1
-        color: Kirigami.Theme.disabledTextColor
-        opacity: 0.3
     }
 
     RowLayout {

@@ -536,6 +536,8 @@ pub fn run() {
     app_main_cpp::install_graphics_runtime_probe();
     startup_mark("event_loop_enter", "entering Qt event loop");
     engine.exec();
+    // 事件循环已结束：等后台配置写入队列清空（最后一份书签/导航状态）再退出。
+    backend::app_backend::workspace_backend::flush_config_writes();
     startup_mark_exit(0);
     std::process::exit(0);
 }

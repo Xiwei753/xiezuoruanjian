@@ -2471,7 +2471,7 @@ Kirigami.ApplicationWindow {
 
         title: qsTr("确认删除")
         modal: true
-        anchors.centerIn: parent
+        anchors.centerIn: Overlay.overlay
         width: 420
 
         Label {
@@ -2530,7 +2530,7 @@ Kirigami.ApplicationWindow {
         property string message: ""
         title: qsTr("提示")
         modal: true
-        anchors.centerIn: parent
+        anchors.centerIn: Overlay.overlay
         width: 360
         standardButtons: Dialog.Ok
 
@@ -2546,7 +2546,7 @@ Kirigami.ApplicationWindow {
         property var entry: null
         title: entry ? String(entry.canonicalName || qsTr("登记名称")) : qsTr("登记名称")
         modal: true
-        anchors.centerIn: parent
+        anchors.centerIn: Overlay.overlay
         width: Math.min(460, window.width - 40)
         standardButtons: Dialog.Ok
         contentItem: ColumnLayout {
@@ -2631,7 +2631,7 @@ Kirigami.ApplicationWindow {
         property string dialogTitle: qsTr("请输入")
 
         modal: true
-        anchors.centerIn: parent
+        anchors.centerIn: Overlay.overlay
         width: 340
         title: inputDialog.dialogTitle
 

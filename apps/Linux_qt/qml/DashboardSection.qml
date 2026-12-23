@@ -23,7 +23,7 @@ Kirigami.ShadowedRectangle {
 
     radius: Kirigami.Units.cornerRadius
     color: Kirigami.Theme.alternateBackgroundColor
-    border.color: Kirigami.Theme.disabledTextColor
+    border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     border.width: 1
     implicitHeight: (contentCol.implicitHeight + Kirigami.Units.largeSpacing * 2)
 

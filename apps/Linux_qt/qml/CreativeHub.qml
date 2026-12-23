@@ -150,12 +150,10 @@ Rectangle {
             Layout.preferredWidth: root.splitHandleWidth
             Layout.fillHeight: true
 
-            Rectangle {
+            Kirigami.Separator {
                 anchors.centerIn: parent
                 width: 1
                 height: parent.height
-                color: Kirigami.Theme.disabledTextColor
-                opacity: 0.3
             }
         }
 

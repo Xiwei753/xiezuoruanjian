@@ -284,11 +284,12 @@ ColumnLayout {
     }
 
     // 独立 1px 底线：从窗口 x=0 贯通到右缘，和 64 高顶栏面分开。
-    Rectangle {
+    // 分隔线走 Kirigami.Separator，颜色随 Breeze 的 frameContrast 计算，
+    // 不再把 disabledTextColor 当作普通分割色（那是禁用态语义）。
+    Kirigami.Separator {
         id: barDivider
         Layout.fillWidth: true
         Layout.preferredHeight: 1
         implicitHeight: 1
-        color: Kirigami.Theme.disabledTextColor
     }
 }

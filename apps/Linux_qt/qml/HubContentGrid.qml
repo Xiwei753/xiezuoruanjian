@@ -63,33 +63,14 @@ Item {
         acceptedButtons: Qt.NoButton
     }
 
-    Item {
-        anchors.fill: parent
-        // Issue #798: 兼容 JS 数组(.length)和 ListModel(.count)两种 model 类型。
+    // Issue #798: 兼容 JS 数组(.length)和 ListModel(.count)两种 model 类型。
+    Kirigami.PlaceholderMessage {
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 4,
+                        Kirigami.Units.gridUnit * 24)
         visible: !root.dataModel || root.dataModel.count === 0 || root.dataModel.length === 0
-
-        ColumnLayout {
-            anchors.centerIn: parent
-            spacing: Kirigami.Units.largeSpacing
-
-            Kirigami.Icon {
-                source: root.emptyIcon
-                visible: root.emptyIcon.length > 0
-                implicitWidth: Kirigami.Units.iconSizes.huge
-                implicitHeight: Kirigami.Units.iconSizes.huge
-                Layout.alignment: Qt.AlignHCenter
-            }
-            Kirigami.Heading {
-                level: 3
-                text: root.emptyTitle
-                Layout.alignment: Qt.AlignHCenter
-            }
-            Label {
-                text: root.emptySubtitle
-                color: Kirigami.Theme.disabledTextColor
-                visible: text.length > 0
-                Layout.alignment: Qt.AlignHCenter
-            }
-        }
+        icon.name: root.emptyIcon
+        text: root.emptyTitle
+        explanation: root.emptySubtitle
     }
 }

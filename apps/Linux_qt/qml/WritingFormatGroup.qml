@@ -357,11 +357,9 @@ Rectangle {
             // 不应再作为格式工具条里的用户设置去反向控制 Workbench 几何。
 
             // Divider
-            Rectangle {
+            Kirigami.Separator {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
-                color: Kirigami.Theme.disabledTextColor
-                opacity: 0.3
             }
 
             // First line indent

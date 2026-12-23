@@ -54,57 +54,27 @@ Item {
         color: Kirigami.Theme.backgroundColor
     }
 
-    ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
-        width: Math.min(parent.width - 80, 480)
-        height: implicitHeight
-        x: Math.max(0, Math.floor((parent.width - width) / 2))
-        y: Math.max(0, Math.floor((parent.height - height) / 2))
+    // 统一用 Kirigami.PlaceholderMessage 空态：图标/标题/说明/主操作由 Breeze 组件
+    // 排版；「打开工作区」作为次级操作放在主操作下方。
+    Kirigami.PlaceholderMessage {
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 4,
+                        Kirigami.Units.gridUnit * 26)
+        icon.name: "folder-open"
+        text: qsTr("未打开工作区")
+        explanation: qsTr("选择或创建工作区后开始写作")
 
-        // Icon
-        Kirigami.Icon {
-            Layout.alignment: Qt.AlignHCenter
-            source: "folder-open"
-            implicitWidth: Kirigami.Units.iconSizes.enormous
-            implicitHeight: Kirigami.Units.iconSizes.enormous
+        helpfulAction: Kirigami.Action {
+            icon.name: "document-new"
+            text: qsTr("新建工作区")
+            onTriggered: createWorkspaceDialog.open()
         }
 
-        // Title
-        Kirigami.Heading {
+        Button {
             Layout.alignment: Qt.AlignHCenter
-            level: 1
-            text: qsTr("未打开工作区")
-        }
-
-        // Description
-        Label {
-            Layout.alignment: Qt.AlignHCenter
-            text: qsTr("选择或创建工作区后开始写作")
-            color: Kirigami.Theme.disabledTextColor
-            horizontalAlignment: Text.AlignHCenter
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-        }
-
-        // Actions
-        ColumnLayout {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: Kirigami.Units.smallSpacing
-            spacing: Kirigami.Units.smallSpacing
-            Layout.preferredWidth: 280
-
-            Button {
-                Layout.fillWidth: true
-                text: qsTr("新建工作区")
-                highlighted: true
-                onClicked: createWorkspaceDialog.open()
-            }
-
-            Button {
-                Layout.fillWidth: true
-                text: qsTr("打开工作区")
-                onClicked: openWorkspaceDialog.open()
-            }
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+            text: qsTr("打开工作区")
+            onClicked: openWorkspaceDialog.open()
         }
     }
 }

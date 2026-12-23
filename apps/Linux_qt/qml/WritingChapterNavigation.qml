@@ -675,6 +675,9 @@ Rectangle {
                 // Issue #842: 桌面鼠标左键不能按住空白处拖页面，
                 // 保留滚轮/触摸板/滚动条/触屏滚动。
                 acceptedButtons: Qt.NoButton
+                // 行 delegate 只依赖模型字段与 root 状态，复用后滚动/刷新不必反复
+                // 创建整棵行组件（卷头、章节行、菜单按钮）。
+                reuseItems: true
                 delegate: Item {
                     width: treeListView.width
                     height: model.rowType === "volume" ? root.volumeRowHeight

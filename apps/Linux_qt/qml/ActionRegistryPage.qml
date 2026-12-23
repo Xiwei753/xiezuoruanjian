@@ -254,7 +254,7 @@ Controls.ScrollView {
             Layout.fillWidth: true
             Layout.preferredHeight: Kirigami.Units.gridUnit * 8
             color: Kirigami.Theme.alternateBackgroundColor
-            border.color: Kirigami.Theme.disabledTextColor
+            border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
             border.width: 1
             radius: Kirigami.Units.smallSpacing
 

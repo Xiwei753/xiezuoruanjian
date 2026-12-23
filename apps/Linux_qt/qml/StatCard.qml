@@ -24,7 +24,7 @@ Kirigami.ShadowedRectangle {
     property color tone: Kirigami.Theme.highlightColor
     radius: Kirigami.Units.cornerRadius
     color: Kirigami.Theme.alternateBackgroundColor
-    border.color: Kirigami.Theme.disabledTextColor
+    border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     border.width: 1
 
     ColumnLayout {

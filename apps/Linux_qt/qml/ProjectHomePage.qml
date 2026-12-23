@@ -186,23 +186,25 @@ Rectangle {
         }
     }
 
+    // 与新建作品弹窗、主窗口弹窗统一：Breeze 标题栏 + DialogButtonBox 标准按钮，
+    // 相对 Overlay 居中；不再用自绘标题和手排按钮行。
     MotionDialog {
         id: renameProjectDialog
         property string projectId: ""
         property string currentTitle: ""
         modal: true
-        width: 360
-        height: 208
+        width: Kirigami.Units.gridUnit * 22
+        title: qsTr("重命名作品")
         anchors.centerIn: Overlay.overlay
-        header: null
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: Kirigami.Units.largeSpacing * 2
-            spacing: Kirigami.Units.largeSpacing
+        standardButtons: Dialog.NoButton
 
-            Kirigami.Heading {
-                level: 2
-                text: qsTr("重命名作品")
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("作品名称")
+                elide: Text.ElideRight
             }
             TextField {
                 selectionColor: "transparent"
@@ -211,34 +213,33 @@ Rectangle {
                 Layout.fillWidth: true
                 text: renameProjectDialog.currentTitle
                 placeholderText: qsTr("作品名称")
-                onAccepted: renameConfirmButton.clicked()
+                onAccepted: {
+                    if (text.trim() !== "") renameProjectDialog.accept()
+                }
                 RoundedTextSelection {
                     target: parent
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
-                Button {
-                    text: qsTr("取消")
-                    flat: true
-                    onClicked: renameProjectDialog.close()
-                }
-                Button {
-                    id: renameConfirmButton
-                    text: qsTr("确定")
-                    highlighted: true
-                    onClicked: {
-                        var t = renameField.text.trim();
-                        if (t === "") return;
-                        root.renameProjectRequested(renameProjectDialog.projectId, t);
-                        renameProjectDialog.close();
-                    }
-                }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("取消")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTr("确定")
+                highlighted: true
+                enabled: renameField.text.trim() !== ""
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
         onOpened: {
             renameField.text = renameProjectDialog.currentTitle;
+        }
+        onAccepted: {
+            var t = renameField.text.trim();
+            if (t === "") return;
+            root.renameProjectRequested(renameProjectDialog.projectId, t);
         }
     }
 

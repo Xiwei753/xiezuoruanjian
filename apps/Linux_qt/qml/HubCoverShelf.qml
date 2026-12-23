@@ -100,6 +100,7 @@ Item {
         cellWidth: root.cardWidth + root.gap
         cellHeight: root.cardHeight + root.gap
         clip: true
+        reuseItems: true
         boundsBehavior: Flickable.StopAtBounds
         // Keep mouse drags available to star-map cards; wheel and touch still scroll.
         acceptedButtons: Qt.NoButton

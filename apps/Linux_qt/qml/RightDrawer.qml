@@ -93,6 +93,22 @@ Rectangle {
     property bool embeddedViewSaveDirty: false
     property string _embeddedStarmapProjectId: ""
 
+    // ── 工具面板惰性实例化 ──
+    // 进入写作区时右栏默认收起，不能把所有工具面板（AI 会话、星图列表、内嵌
+    // 星图画布、校对、标签、统计、冲突）一次性建出来——隐藏面板的属性绑定
+    // （例如标签面板的 textRevision → 多次 FFI 刷新）仍会随正文编辑求值。
+    // 每个面板首次被选中时才创建，之后保留实例，切走再切回不丢未提交状态。
+    property bool aiPanelLoaded: false
+    property bool tagsPanelLoaded: false
+    property bool correctionPanelLoaded: false
+    property bool statsPanelLoaded: false
+    property bool conflictPanelLoaded: false
+    property bool starmapListLoaded: false
+    // 内嵌星图工作区只在用户真正打开某个根星图时创建；退出回列表（
+    // embeddedStarmapId 置空）后随之销毁。外部访问统一经这个只读别名，
+    // Loader 还没实例化时返回 null。
+    readonly property var embeddedStarmap: embeddedStarmapLoader.item
+
     function embeddedViewSnapshot() {
         if (String(root.embeddedStarmapId || "") === "")
             return null
@@ -100,13 +116,14 @@ Rectangle {
                 || root.workspaceProjectId || "")
         if (projectId === "")
             return null
-        if (!embeddedStarmapWorkspace
-                || String(embeddedStarmapWorkspace.starmapId || "")
+        var workspaceView = root.embeddedStarmap
+        if (!workspaceView
+                || String(workspaceView.starmapId || "")
                     !== String(root.embeddedStarmapId))
             return null
-        if (!embeddedStarmapWorkspace.currentStarmapViewState)
+        if (!workspaceView.currentStarmapViewState)
             return null
-        var view = embeddedStarmapWorkspace.currentStarmapViewState()
+        var view = workspaceView.currentStarmapViewState()
         if (!view || String(view.starmapId || "") !== String(root.embeddedStarmapId))
             return null
         return {
@@ -223,12 +240,13 @@ Rectangle {
             root.pendingEmbeddedViewRestore = null
             return false
         }
-        if (!embeddedStarmapWorkspace
-                || String(embeddedStarmapWorkspace.starmapId || "")
+        var workspaceView = root.embeddedStarmap
+        if (!workspaceView
+                || String(workspaceView.starmapId || "")
                     !== String(pending.starmapId)
-                || !embeddedStarmapWorkspace.restoreStarmapView)
+                || !workspaceView.restoreStarmapView)
             return false
-        if (!embeddedStarmapWorkspace.restoreStarmapView(pending)) {
+        if (!workspaceView.restoreStarmapView(pending)) {
             // 记录已失效：清除该作品的旧位置并回到星图列表。
             root.clearStoredEmbeddedView(pending.projectId)
             root.pendingEmbeddedViewRestore = null
@@ -248,13 +266,14 @@ Rectangle {
         var pending = root.pendingEmbeddedReferenceTarget
         if (!pending || root.embeddedStarmapId === "")
             return false
-        if (!embeddedStarmapWorkspace || !embeddedStarmapWorkspace.visible
-                || String(embeddedStarmapWorkspace.starmapId || "")
+        var workspaceView = root.embeddedStarmap
+        if (!workspaceView || !workspaceView.visible
+                || String(workspaceView.starmapId || "")
                     !== String(root.embeddedStarmapId))
             return false
-        if (!embeddedStarmapWorkspace.revealLibraryReference)
+        if (!workspaceView.revealLibraryReference)
             return false
-        if (!embeddedStarmapWorkspace.revealLibraryReference(
+        if (!workspaceView.revealLibraryReference(
                     String(pending.starmapId || ""), pending.target || {}))
             return false
         root.pendingEmbeddedReferenceTarget = null
@@ -265,18 +284,20 @@ Rectangle {
     // StarMapWorkspace.navigateBack 发出 backClicked，由 onBackClicked 回到
     // 右栏的星图页面（根星图列表），route 始终留在写作区。
     function leaveEmbeddedStarmap() {
-        if (!embeddedStarmapWorkspace || !embeddedStarmapWorkspace.visible)
+        var workspaceView = root.embeddedStarmap
+        if (!workspaceView || !workspaceView.visible)
             return false
-        return embeddedStarmapWorkspace.navigateBack()
+        return workspaceView.navigateBack()
     }
 
     // 内嵌星图当前活动画布离开前先提交内嵌星图节点编辑；失败保留草稿。
     function flushEmbeddedStarmapEdit() {
-        if (!embeddedStarmapWorkspace || !embeddedStarmapWorkspace.visible)
+        var workspaceView = root.embeddedStarmap
+        if (!workspaceView || !workspaceView.visible)
             return true
-        if (!embeddedStarmapWorkspace.flushPendingNodeEdit)
+        if (!workspaceView.flushPendingNodeEdit)
             return true
-        return embeddedStarmapWorkspace.flushPendingNodeEdit() === true
+        return workspaceView.flushPendingNodeEdit() === true
     }
 
     // 用户显式退出写作区，进入完整星图页面（route=starmap）：先提交节点
@@ -325,8 +346,20 @@ Rectangle {
     }
 
     // 按作品恢复内嵌星图位置；切走作品/工具或收起面板前先把最新位置落盘。
+    // 首次选中才把对应面板标记为已加载（惰性实例化的开关）。面板初始值
+    // 可能直接就是某个工具（右栏上次保持展开），所以初始化/展开时也要调用。
+    function markCurrentPanelLoaded() {
+        if (root.selectedTool === "starmap") root.starmapListLoaded = true
+        else if (root.selectedTool === "ai") root.aiPanelLoaded = true
+        else if (root.selectedTool === "correction") root.correctionPanelLoaded = true
+        else if (root.selectedTool === "tags") root.tagsPanelLoaded = true
+        else if (root.selectedTool === "stats") root.statsPanelLoaded = true
+        else if (root.selectedTool === "conflict") root.conflictPanelLoaded = true
+    }
+
     onIsOpenChanged: {
         if (root.isOpen) {
+            root.markCurrentPanelLoaded()
             Qt.callLater(root.restoreEmbeddedStarmapView)
             if (root.selectedTool === "starmap" && root.embeddedStarmapId !== "")
                 Qt.callLater(root.applyPendingEmbeddedViewRestore)
@@ -335,6 +368,8 @@ Rectangle {
         }
     }
     onSelectedToolChanged: {
+        root.markCurrentPanelLoaded()
+
         if (root.selectedTool === "starmap") {
             Qt.callLater(root.restoreEmbeddedStarmapView)
             if (root.embeddedStarmapId !== "")
@@ -356,7 +391,10 @@ Rectangle {
         Qt.callLater(root.restoreEmbeddedStarmapView)
     }
     onWorkspaceBackendRefChanged: Qt.callLater(root.restoreEmbeddedStarmapView)
-    Component.onCompleted: Qt.callLater(root.restoreEmbeddedStarmapView)
+    Component.onCompleted: {
+        root.markCurrentPanelLoaded()
+        Qt.callLater(root.restoreEmbeddedStarmapView)
+    }
     Component.onDestruction: {
         try {
             root.commitPendingEmbeddedViewSave()
@@ -400,8 +438,10 @@ Rectangle {
                         display: AbstractButton.IconOnly
                         flat: true
                         Layout.alignment: Qt.AlignVCenter
-                        text: embeddedStarmapWorkspace.focusIsRoot
-                            ? qsTr("返回星图列表") : qsTr("返回父星图")
+                        text: root.embeddedStarmap
+                            ? (root.embeddedStarmap.focusIsRoot
+                               ? qsTr("返回星图列表") : qsTr("返回父星图"))
+                            : qsTr("返回星图列表")
                         ToolTip.visible: hovered
                         ToolTip.text: embeddedStarmapBackButton.text
                         onClicked: root.leaveEmbeddedStarmap()
@@ -446,11 +486,9 @@ Rectangle {
             }
 
             // Divider
-            Rectangle {
+            Kirigami.Separator {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
-                color: Kirigami.Theme.disabledTextColor
-                opacity: 0.3
             }
 
             // Content area
@@ -461,63 +499,79 @@ Rectangle {
 
                 // Issue #1016：AI 面板承载真实会话；Agent CLI 清单收为
                 // 可展开的管理区，与设置页共享同一份选择。
-                AiToolPanel {
-                    visible: root.selectedTool === "ai"
+                Loader {
+                    id: aiPanelLoader
                     anchors.fill: parent
-                    dt: root.dt
-                    agentCliBackendRef: root.agentCliBackendRef
-                    runtimeBackendRef: root.agentRuntimeBackendRef
-                    // Issue #1028：内嵌星图工作区打开时，AI 面板使用该画布的
-                    // 真实作品/根图/活动图身份；退出内嵌星图后恢复写作作品范围。
-                    workspaceProjectId: root.embeddedStarmapId !== ""
-                        ? embeddedStarmapWorkspace.annotationProjectId
-                        : root.workspaceProjectId
-                    workspaceProjectTitle: root.embeddedStarmapId !== ""
-                        ? embeddedStarmapWorkspace.starmapTitle
-                        : root.workspaceProjectTitle
-                    starmapRootId: root.embeddedStarmapId !== ""
-                        ? embeddedStarmapWorkspace.aiStarmapRootId : ""
-                    starmapActiveId: root.embeddedStarmapId !== ""
-                        ? embeddedStarmapWorkspace.aiStarmapActiveId : ""
-                    starmapPathJson: root.embeddedStarmapId !== ""
-                        ? embeddedStarmapWorkspace.aiStarmapPathJson : "[]"
-                    starmapRouteKey: root.embeddedStarmapId !== ""
-                        ? embeddedStarmapWorkspace.aiStarmapRouteKey : ""
-                    // Issue #1028：写作页与内嵌星图页共用 Runtime；只有真正
-                    // 显示在工具抽屉里的 AI 面板才能更新 scope。
-                    scopeActive: root.visible && root.selectedTool === "ai"
-                    scopeOwner: root.embeddedStarmapId !== ""
-                        ? "starmap-embedded-ai" : "writing-ai"
-                    contextLabel: root.aiContextLabel
+                    active: root.aiPanelLoaded
+                    sourceComponent: Component {
+                        AiToolPanel {
+                            visible: root.selectedTool === "ai"
+                            anchors.fill: parent
+                            dt: root.dt
+                            agentCliBackendRef: root.agentCliBackendRef
+                            runtimeBackendRef: root.agentRuntimeBackendRef
+                            // Issue #1028：内嵌星图工作区打开时，AI 面板使用该画布的
+                            // 真实作品/根图/活动图身份；退出内嵌星图后恢复写作作品范围。
+                            // 内嵌星图工作区本身也由 Loader 惰性创建，未实例化时先给
+                            // 空身份，等 root.embeddedStarmap 出现后绑定自动刷新。
+                            workspaceProjectId: root.embeddedStarmapId !== "" && root.embeddedStarmap
+                                ? root.embeddedStarmap.annotationProjectId
+                                : root.workspaceProjectId
+                            workspaceProjectTitle: root.embeddedStarmapId !== "" && root.embeddedStarmap
+                                ? root.embeddedStarmap.starmapTitle
+                                : root.workspaceProjectTitle
+                            starmapRootId: root.embeddedStarmapId !== "" && root.embeddedStarmap
+                                ? root.embeddedStarmap.aiStarmapRootId : ""
+                            starmapActiveId: root.embeddedStarmapId !== "" && root.embeddedStarmap
+                                ? root.embeddedStarmap.aiStarmapActiveId : ""
+                            starmapPathJson: root.embeddedStarmapId !== "" && root.embeddedStarmap
+                                ? root.embeddedStarmap.aiStarmapPathJson : "[]"
+                            starmapRouteKey: root.embeddedStarmapId !== "" && root.embeddedStarmap
+                                ? root.embeddedStarmap.aiStarmapRouteKey : ""
+                            // Issue #1028：写作页与内嵌星图页共用 Runtime；只有真正
+                            // 显示在工具抽屉里的 AI 面板才能更新 scope。
+                            scopeActive: root.visible && root.selectedTool === "ai"
+                            scopeOwner: root.embeddedStarmapId !== ""
+                                ? "starmap-embedded-ai" : "writing-ai"
+                            contextLabel: root.aiContextLabel
+                        }
+                    }
                 }
 
                 // Issue #835 评论 6020221770: 星图工具区分两态，都在右栏内渲染，
                 // 不切 route、不销毁 WritingWorkspace。
                 // 未选根星图：StarMapPage 列表，通过 StarMapController.listStarmaps()
                 // 读真实根星图。点某个根星图后切到嵌入态。
-                StarMapPage {
-                    id: embeddedStarmapList
-                    visible: root.selectedTool === "starmap" && root.embeddedStarmapId === ""
+                Loader {
+                    id: embeddedStarmapListLoader
                     anchors.fill: parent
-                    dt: root.dt
-                    starmapBackendRef: root.starmapBackendRef
-                    annotationBackendRef: root.annotationBackendRef
-                    starMapController: root.starMapControllerRef
-                    appState: root.appState
-                    referenceNeighbors: root.referenceNeighbors
+                    active: root.starmapListLoaded
+                    sourceComponent: Component {
+                        StarMapPage {
+                            id: embeddedStarmapList
+                            visible: root.selectedTool === "starmap" && root.embeddedStarmapId === ""
+                            anchors.fill: parent
+                            dt: root.dt
+                            starmapBackendRef: root.starmapBackendRef
+                            annotationBackendRef: root.annotationBackendRef
+                            starMapController: root.starMapControllerRef
+                            appState: root.appState
+                            referenceNeighbors: root.referenceNeighbors
 
-                    onOpenStarmap: function(starmapId, title) {
-                        root.pendingEmbeddedViewRestore = null
-                        root.embeddedViewSaveDirty = false
-                        root._embeddedStarmapProjectId = String(root.workspaceProjectId)
-                        root.embeddedStarmapId = starmapId
-                        root.embeddedStarmapTitle = title
-                        root.pendingEmbeddedReferenceTarget =
-                            embeddedStarmapList.referenceTargetForStarmap(starmapId)
-                        Qt.callLater(root.applyPendingEmbeddedReferenceTarget)
-                    }
-                    onReferenceTargetRequested: function(target) {
-                        root.annotationTargetActivated(target)
+                            onOpenStarmap: function(starmapId, title) {
+                                root.pendingEmbeddedViewRestore = null
+                                root.embeddedViewSaveDirty = false
+                                root._embeddedStarmapProjectId = String(root.workspaceProjectId)
+                                root.embeddedStarmapId = starmapId
+                                root.embeddedStarmapTitle = title
+                                root.pendingEmbeddedReferenceTarget =
+                                    embeddedStarmapList.referenceTargetForStarmap(starmapId)
+                                Qt.callLater(root.applyPendingEmbeddedReferenceTarget)
+                            }
+                            onReferenceTargetRequested: function(target) {
+                                root.annotationTargetActivated(target)
+                            }
+                        }
                     }
                 }
 
@@ -525,140 +579,180 @@ Rectangle {
                 // starmapBackendRef 给 Workspace/Canvas，子星图沿现有焦点链工作。
                 // 头部返回入口统一走 navigateBack()；根画布退出时清空
                 // embeddedStarmapId 回到右栏的星图页面（列表），route 始终是 writing。
-                StarMapWorkspace {
-                    id: embeddedStarmapWorkspace
-                    visible: root.selectedTool === "starmap" && root.embeddedStarmapId !== ""
+                Loader {
+                    id: embeddedStarmapLoader
                     anchors.fill: parent
-                    dt: root.dt
-                    starmapBackendRef: root.starmapBackendRef
-                    // Issue #1074：补齐 StarMapWorkspace 的三个 required 依赖。
-                    globalLibraryModelRef: root.globalLibraryModelRef
-                    projectLibraryModelRef: root.projectLibraryModelRef
-                    treeBackendRef: root.treeBackendRef
-                    starmapId: root.embeddedStarmapId
-                    starmapTitle: root.embeddedStarmapTitle
-                    appState: root.appState
-                    annotationBackendRef: root.annotationBackendRef
-                    searchBackendRef: root.searchBackendRef
-                    aiAvailable: root.aiAvailable
-                    aiEnabled: root.aiEnabled
-                    embedded: true
-                    externalReferenceNeighbors: root.referenceNeighbors
-                    onSceneGeometryReady: function(starmapId, routeKey) {
-                        root.applyPendingEmbeddedViewRestore()
-                        root.applyPendingEmbeddedReferenceTarget()
-                        root.scheduleEmbeddedViewSave()
-                    }
-                    onViewStateChanged: root.scheduleEmbeddedViewSave()
-                    onVisibleChanged: {
-                        if (visible) {
-                            Qt.callLater(root.applyPendingEmbeddedViewRestore)
-                            Qt.callLater(root.applyPendingEmbeddedReferenceTarget)
+                    // 只有真正打开了某个内嵌星图根图才创建画布；退出回列表时销毁。
+                    active: root.embeddedStarmapId !== ""
+                    sourceComponent: Component {
+                        StarMapWorkspace {
+                            id: embeddedStarmapWorkspace
+                            visible: root.selectedTool === "starmap" && root.embeddedStarmapId !== ""
+                            anchors.fill: parent
+                            dt: root.dt
+                            starmapBackendRef: root.starmapBackendRef
+                            // Issue #1074：补齐 StarMapWorkspace 的三个 required 依赖。
+                            globalLibraryModelRef: root.globalLibraryModelRef
+                            projectLibraryModelRef: root.projectLibraryModelRef
+                            treeBackendRef: root.treeBackendRef
+                            starmapId: root.embeddedStarmapId
+                            starmapTitle: root.embeddedStarmapTitle
+                            appState: root.appState
+                            annotationBackendRef: root.annotationBackendRef
+                            searchBackendRef: root.searchBackendRef
+                            aiAvailable: root.aiAvailable
+                            aiEnabled: root.aiEnabled
+                            embedded: true
+                            externalReferenceNeighbors: root.referenceNeighbors
+                            onSceneGeometryReady: function(starmapId, routeKey) {
+                                root.applyPendingEmbeddedViewRestore()
+                                root.applyPendingEmbeddedReferenceTarget()
+                                root.scheduleEmbeddedViewSave()
+                            }
+                            onViewStateChanged: root.scheduleEmbeddedViewSave()
+                            onVisibleChanged: {
+                                if (visible) {
+                                    Qt.callLater(root.applyPendingEmbeddedViewRestore)
+                                    Qt.callLater(root.applyPendingEmbeddedReferenceTarget)
+                                }
+                            }
+                            onAnnotationToolRequested: function(toolKey) { root.toolRequested(toolKey) }
+                            onAnnotationTargetRequested: function(target) {
+                                root.annotationTargetActivated(target)
+                            }
+
+                            onBackClicked: {
+                                embeddedViewSaveTimer.stop()
+                                root.embeddedViewSaveDirty = false
+                                root.pendingEmbeddedViewRestore = null
+                                root.clearStoredEmbeddedView(root._embeddedStarmapProjectId
+                                        || root.workspaceProjectId)
+                                root._embeddedStarmapProjectId = ""
+                                root.pendingEmbeddedReferenceTarget = null
+                                // 清空 embeddedStarmapId 会让本 Loader 失活并销毁当前
+                                // StarMapWorkspace；推迟到本轮信号处理结束后再改状态。
+                                Qt.callLater(function() {
+                                    root.embeddedStarmapId = ""
+                                    root.embeddedStarmapTitle = ""
+                                })
+                            }
                         }
                     }
-                    onAnnotationToolRequested: function(toolKey) { root.toolRequested(toolKey) }
-                    onAnnotationTargetRequested: function(target) {
-                        root.annotationTargetActivated(target)
-                    }
+                }
 
-                    onBackClicked: {
-                        embeddedViewSaveTimer.stop()
-                        root.embeddedViewSaveDirty = false
-                        root.pendingEmbeddedViewRestore = null
-                        root.clearStoredEmbeddedView(root._embeddedStarmapProjectId
-                                || root.workspaceProjectId)
-                        root._embeddedStarmapProjectId = ""
-                        root.embeddedStarmapId = ""
-                        root.embeddedStarmapTitle = ""
-                        root.pendingEmbeddedReferenceTarget = null
+                Loader {
+                    id: correctionPanelLoader
+                    anchors.fill: parent
+                    active: root.correctionPanelLoaded
+                    sourceComponent: Component {
+                        CorrectionPanel {
+                            visible: root.selectedTool === "correction"
+                            anchors.fill: parent
+                            editorControllerRef: root.editorControllerRef
+                        }
                     }
                 }
 
-                CorrectionPanel {
-                    visible: root.selectedTool === "correction"
+                Loader {
+                    id: tagsPanelLoader
                     anchors.fill: parent
-                    editorControllerRef: root.editorControllerRef
-                }
-
-                TagsPanel {
-                    id: writingTagsPanel
-                    visible: root.selectedTool === "tags"
-                    anchors.fill: parent
-                    dt: root.dt
-                    annotationBackendRef: root.annotationBackendRef
-                    searchBackendRef: root.searchBackendRef
-                    chapterId: root.editorControllerRef ? root.editorControllerRef.chapterId : ""
-                    projectId: root.embeddedStarmapId !== ""
-                        ? embeddedStarmapWorkspace.annotationProjectId
-                        : (root.editorControllerRef ? root.editorControllerRef.projectId : root.workspaceProjectId)
-                    targetRef: root.embeddedStarmapId !== ""
-                        ? embeddedStarmapWorkspace.annotationTargetRef
-                        : (projectId && chapterId
-                            ? { kind: "chapter", projectId: projectId, objectId: chapterId } : null)
-                    targetLabel: root.embeddedStarmapId !== ""
-                        ? (writingTagsPanel.targetRef
-                           && (writingTagsPanel.targetRef.kind === "nodeAsset"
-                               || writingTagsPanel.targetRef.kind === "starMapNode")
-                            ? qsTr("星图节点")
-                            : writingTagsPanel.targetRef
-                              && writingTagsPanel.targetRef.kind === "nodeInstance"
-                                ? qsTr("星图节点实例")
-                                : writingTagsPanel.targetRef
-                                  && (writingTagsPanel.targetRef.kind === "starMapEmbed"
-                                      || writingTagsPanel.targetRef.kind === "embedInstance")
-                                    ? qsTr("子星图") : root.embeddedStarmapTitle)
-                        : (root.editorControllerRef ? root.editorControllerRef.chapterTitle : "")
-                    allowSelectionAnchor: root.embeddedStarmapId === ""
-                    textRevision: root.editorControllerRef && root.editorControllerRef.targetEditorItem
-                        ? Number(root.editorControllerRef.targetEditorItem.text_revision) : 0
-                    chapterText: root.editorControllerRef && root.editorControllerRef.getEditorPlainText
-                        ? root.editorControllerRef.getEditorPlainText() : ""
-                    baselineId: root.editorControllerRef && root.editorControllerRef.annotationNavigationSnapshot
-                        ? String(root.editorControllerRef.annotationNavigationSnapshot.baselineId || "") : ""
-                    selectionStartByte: root.editorControllerRef && root.editorControllerRef.targetEditorItem
-                        ? Number(root.editorControllerRef.targetEditorItem.selection_start_byte) : -1
-                    selectionEndByte: root.editorControllerRef && root.editorControllerRef.targetEditorItem
-                        ? Number(root.editorControllerRef.targetEditorItem.selection_end_byte) : -1
-                    onTargetActivated: function(target) { root.annotationTargetActivated(target) }
-                    onLinkPickerRequested: function(sourceRef, link) {
-                        root.pendingLinkSource = sourceRef
-                        root.pendingLinkId = link ? String(link.linkId || "") : ""
-                        root.pendingLinkTarget = link ? link.target : null
-                        annotationLinkPickerPopup.open()
-                    }
-                    onChanged: {
-                        if (root.editorControllerRef && root.editorControllerRef.refreshChapterAnnotations)
-                            root.editorControllerRef.refreshChapterAnnotations()
+                    active: root.tagsPanelLoaded
+                    sourceComponent: Component {
+                        TagsPanel {
+                            id: writingTagsPanel
+                            visible: root.selectedTool === "tags"
+                            anchors.fill: parent
+                            dt: root.dt
+                            annotationBackendRef: root.annotationBackendRef
+                            searchBackendRef: root.searchBackendRef
+                            chapterId: root.editorControllerRef ? root.editorControllerRef.chapterId : ""
+                            projectId: root.embeddedStarmapId !== "" && root.embeddedStarmap
+                                ? root.embeddedStarmap.annotationProjectId
+                                : (root.editorControllerRef ? root.editorControllerRef.projectId : root.workspaceProjectId)
+                            targetRef: root.embeddedStarmapId !== "" && root.embeddedStarmap
+                                ? root.embeddedStarmap.annotationTargetRef
+                                : (projectId && chapterId
+                                    ? { kind: "chapter", projectId: projectId, objectId: chapterId } : null)
+                            targetLabel: root.embeddedStarmapId !== ""
+                                ? (writingTagsPanel.targetRef
+                                   && (writingTagsPanel.targetRef.kind === "nodeAsset"
+                                       || writingTagsPanel.targetRef.kind === "starMapNode")
+                                    ? qsTr("星图节点")
+                                    : writingTagsPanel.targetRef
+                                      && writingTagsPanel.targetRef.kind === "nodeInstance"
+                                        ? qsTr("星图节点实例")
+                                        : writingTagsPanel.targetRef
+                                          && (writingTagsPanel.targetRef.kind === "starMapEmbed"
+                                              || writingTagsPanel.targetRef.kind === "embedInstance")
+                                            ? qsTr("子星图") : root.embeddedStarmapTitle)
+                                : (root.editorControllerRef ? root.editorControllerRef.chapterTitle : "")
+                            allowSelectionAnchor: root.embeddedStarmapId === ""
+                            textRevision: root.editorControllerRef && root.editorControllerRef.targetEditorItem
+                                ? Number(root.editorControllerRef.targetEditorItem.text_revision) : 0
+                            chapterText: root.editorControllerRef && root.editorControllerRef.getEditorPlainText
+                                ? root.editorControllerRef.getEditorPlainText() : ""
+                            baselineId: root.editorControllerRef && root.editorControllerRef.annotationNavigationSnapshot
+                                ? String(root.editorControllerRef.annotationNavigationSnapshot.baselineId || "") : ""
+                            selectionStartByte: root.editorControllerRef && root.editorControllerRef.targetEditorItem
+                                ? Number(root.editorControllerRef.targetEditorItem.selection_start_byte) : -1
+                            selectionEndByte: root.editorControllerRef && root.editorControllerRef.targetEditorItem
+                                ? Number(root.editorControllerRef.targetEditorItem.selection_end_byte) : -1
+                            onTargetActivated: function(target) { root.annotationTargetActivated(target) }
+                            onLinkPickerRequested: function(sourceRef, link) {
+                                root.pendingLinkSource = sourceRef
+                                root.pendingLinkId = link ? String(link.linkId || "") : ""
+                                root.pendingLinkTarget = link ? link.target : null
+                                annotationLinkPickerPopup.open()
+                            }
+                            onChanged: {
+                                if (root.editorControllerRef && root.editorControllerRef.refreshChapterAnnotations)
+                                    root.editorControllerRef.refreshChapterAnnotations()
+                            }
+                        }
                     }
                 }
 
                 // 统计 — 复用现有 StatsPreviewPage
-                StatsPreviewPage {
-                    dt: root.dt
-                    editorBackendRef: root.editorBackendRef
-                    starmapBackendRef: root.starmapBackendRef
-                    appState: root.appState
-                    visible: root.selectedTool === "stats"
+                Loader {
+                    id: statsPanelLoader
                     anchors.fill: parent
+                    active: root.statsPanelLoaded
+                    sourceComponent: Component {
+                        StatsPreviewPage {
+                            dt: root.dt
+                            editorBackendRef: root.editorBackendRef
+                            starmapBackendRef: root.starmapBackendRef
+                            appState: root.appState
+                            visible: root.selectedTool === "stats"
+                            anchors.fill: parent
+                        }
+                    }
                 }
 
                 // Issue #757 评论 5818193510 第 5 点：冲突 — 复用现有 SyncConflictPanel。
                 // SyncConflictPanel 负责调 SyncBackend 拿冲突列表/预览/解决动作，
                 // 不在 QML 维护第二份可编辑正文，不自己拼磁盘路径读 conflicts.json。
-                SyncConflictPanel {
-                    visible: root.selectedTool === "conflict" && root.hasConflicts
+                Loader {
+                    id: conflictPanelLoader
                     anchors.fill: parent
-                    dt: root.dt
-                    syncBackendRef: root.syncBackendRef
-                    projectId: root.workspaceProjectId
-                    // Issue #770 评论 5842877986: 透传完整冲突快照和请求路径，
-                    // 不再让 SyncConflictPanel 自己查一份。
-                    conflicts: root.syncConflicts
-                    requestedConflictPath: root.requestedConflictPath
-                    onCloseRequested: root.closeRequested()
-                    onConflictsResolved: {
-                        // 解决一个冲突后刷新列表；若全部解决，外部应把 hasConflicts 置 false。
-                        root.conflictToolRequested()
+                    active: root.conflictPanelLoaded
+                    sourceComponent: Component {
+                        SyncConflictPanel {
+                            visible: root.selectedTool === "conflict" && root.hasConflicts
+                            anchors.fill: parent
+                            dt: root.dt
+                            syncBackendRef: root.syncBackendRef
+                            projectId: root.workspaceProjectId
+                            // Issue #770 评论 5842877986: 透传完整冲突快照和请求路径，
+                            // 不再让 SyncConflictPanel 自己查一份。
+                            conflicts: root.syncConflicts
+                            requestedConflictPath: root.requestedConflictPath
+                            onCloseRequested: root.closeRequested()
+                            onConflictsResolved: {
+                                // 解决一个冲突后刷新列表；若全部解决，外部应把 hasConflicts 置 false。
+                                root.conflictToolRequested()
+                            }
+                        }
                     }
                 }
             }
@@ -695,7 +789,10 @@ Rectangle {
                 root.pendingLinkId = ""
                 root.pendingLinkTarget = null
                 annotationLinkPickerPopup.close()
-                Qt.callLater(writingTagsPanel.refresh)
+                Qt.callLater(function() {
+                    if (tagsPanelLoader.item)
+                        tagsPanelLoader.item.refresh()
+                })
                 if (root.editorControllerRef && root.editorControllerRef.refreshChapterAnnotations)
                     root.editorControllerRef.refreshChapterAnnotations()
             }

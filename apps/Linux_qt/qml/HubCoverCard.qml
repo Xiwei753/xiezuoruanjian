@@ -33,11 +33,14 @@ Rectangle {
     readonly property real bodySize: Math.max(10, Kirigami.Theme.defaultFont.pointSize) + 1
     readonly property color accent: pointer.containsMouse || activeFocus || dropActive
                                      ? Kirigami.Theme.focusColor
-                                     : Kirigami.Theme.disabledTextColor
+                                     : Kirigami.ColorUtils.linearInterpolation(
+                                           Kirigami.Theme.backgroundColor,
+                                           Kirigami.Theme.textColor,
+                                           Kirigami.Theme.frameContrast)
 
     radius: Kirigami.Units.cornerRadius
     color: root.selected ? Kirigami.Theme.highlightColor
-          : pointer.containsMouse ? Kirigami.Theme.activeBackgroundColor : Kirigami.Theme.alternateBackgroundColor
+          : pointer.containsMouse ? Kirigami.Theme.hoverColor : Kirigami.Theme.alternateBackgroundColor
     readonly property color foreground: root.selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
     border.color: referenceHighlighted ? referenceHighlightColor : accent
     border.width: dropActive || referenceHighlighted ? 2 : 1
@@ -93,8 +96,8 @@ Rectangle {
             ToolButton {
                 Layout.preferredWidth: root.actionSize
                 Layout.preferredHeight: root.actionSize
-                text: "⋯"
-                font.pointSize: root.bodySize + 2
+                icon.name: "overflow-menu"
+                display: AbstractButton.IconOnly
                 Accessible.name: qsTr("更多操作")
                 ToolTip.text: qsTr("更多操作")
                 ToolTip.visible: hovered
@@ -102,11 +105,9 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        Kirigami.Separator {
             Layout.fillWidth: true
             Layout.rightMargin: root.foldSize / 2
-            implicitHeight: 1
-            color: Kirigami.Theme.disabledTextColor
         }
 
         Label {

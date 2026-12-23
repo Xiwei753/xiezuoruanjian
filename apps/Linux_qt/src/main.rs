@@ -886,6 +886,8 @@ fn main() {
         "entering Qt event loop; window visibility not yet confirmed",
     );
     engine.exec();
+    // 事件循环已结束：等后台配置写入队列清空（最后一份书签/导航状态）再退出。
+    sujian_linux_qt::backend::app_backend::workspace_backend::flush_config_writes();
     // qmetaobject 0.2.10 的 QmlEngine::exec 返回 ()，Qt 事件循环正常退出按 0 处理。
     startup_mark_exit(0);
     std::process::exit(0);

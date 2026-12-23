@@ -1176,12 +1176,10 @@ Rectangle {
                 Layout.preferredWidth: root.splitHandleWidth
                 Layout.fillHeight: true
 
-                Rectangle {
+                Kirigami.Separator {
                     anchors.centerIn: parent
                     width: 1
                     height: parent.height
-                    color: Kirigami.Theme.disabledTextColor
-                    opacity: 0.3
                 }
             }
 
@@ -1216,13 +1214,11 @@ Rectangle {
                                  ? Kirigami.Theme.focusColor
                                  : "transparent"))
                            : "transparent"
-                    Rectangle {
+                    Kirigami.Separator {
                         // 可视线：1vp 竖线，居中。命中区由整个 handle 承担。
                         anchors.centerIn: parent
                         width: 1
                         height: parent.height
-                        color: Kirigami.Theme.disabledTextColor
-                        opacity: 0.3
                     }
                 }
 
@@ -1311,25 +1307,15 @@ Rectangle {
 
                     }
 
-                    // Empty state
-                    ColumnLayout {
+                    // Empty state：统一用 Kirigami.PlaceholderMessage（Breeze 空态样式），
+                    // 不再自绘「0.4 透明禁用色图标 + 禁用色文字」。
+                    Kirigami.PlaceholderMessage {
                         anchors.centerIn: parent
-                        spacing: Kirigami.Units.largeSpacing
+                        width: Math.min(parent.width - Kirigami.Units.gridUnit * 2,
+                                        Kirigami.Units.gridUnit * 22)
                         visible: !editorController.chapterId
-
-                        Kirigami.Icon {
-                            source: "document-open"
-                            color: Kirigami.Theme.disabledTextColor
-                            opacity: 0.4
-                            Layout.alignment: Qt.AlignHCenter
-                            implicitWidth: Kirigami.Units.iconSizes.large
-                            implicitHeight: Kirigami.Units.iconSizes.large
-                        }
-                        Label {
-                            text: qsTr("请选择或新建章节")
-                            color: Kirigami.Theme.disabledTextColor
-                            Layout.alignment: Qt.AlignHCenter
-                        }
+                        icon.name: "document-open"
+                        text: qsTr("请选择或新建章节")
                     }
 
                 }

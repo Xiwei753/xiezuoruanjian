@@ -113,7 +113,7 @@ Dialog {
     modal: true
     width: parent ? Math.max(0, Math.min(760, parent.width - 24)) : 760
     height: parent ? Math.max(0, Math.min(620, parent.height - 24)) : 620
-    anchors.centerIn: parent
+    anchors.centerIn: Overlay.overlay
 
     function updatePlaybackInterval() {
         var delta = nextTimestamp > currentTimestamp
@@ -522,7 +522,7 @@ Dialog {
         title: qsTr("设备名称")
         modal: true
         width: 400
-        anchors.centerIn: parent
+        anchors.centerIn: Overlay.overlay
         onOpened: aliasInput.forceActiveFocus()
 
         contentItem: ColumnLayout {
@@ -580,7 +580,7 @@ Dialog {
         modal: true
         width: Math.min(680, root.width)
         height: Math.min(520, root.height)
-        anchors.centerIn: parent
+        anchors.centerIn: Overlay.overlay
         contentItem: ColumnLayout {
             ScrollView {
                 Layout.fillWidth: true

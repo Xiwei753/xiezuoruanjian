@@ -374,7 +374,7 @@ Rectangle {
                                    lifetimeColumn.implicitHeight + Kirigami.Units.largeSpacing * 2)
                     radius: Kirigami.Units.cornerRadius
                     color: Kirigami.Theme.alternateBackgroundColor
-                    border.color: root.expandedPanel === "lifetime" ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+                    border.color: root.expandedPanel === "lifetime" ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                     border.width: 1
                     implicitHeight: lifetimeColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
 
@@ -407,7 +407,7 @@ Rectangle {
                                         level: 1
                                         Layout.fillWidth: true
                                         text: root.formatNum(root.val(root.lifetime, "totalHumanTypedChars")) + " " + qsTr("字")
-                                        color: Kirigami.Theme.highlightColor
+                                        color: Kirigami.Theme.textColor
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -596,7 +596,7 @@ Rectangle {
                         visible: root.expandedPanel !== ""
                         color: Kirigami.Theme.alternateBackgroundColor
                         radius: Kirigami.Units.cornerRadius
-                        border.color: Kirigami.Theme.disabledTextColor
+                        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                         border.width: 1
 
                         Flickable {
@@ -669,7 +669,7 @@ Rectangle {
                     Layout.preferredHeight: Kirigami.Units.gridUnit * 4
                     radius: Kirigami.Units.cornerRadius
                     color: Kirigami.Theme.alternateBackgroundColor
-                    border.color: Kirigami.Theme.disabledTextColor
+                    border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                     border.width: 1
 
                     Kirigami.Heading {
@@ -689,7 +689,7 @@ Rectangle {
         id: customRangeDialog
         title: qsTr("选择自选区间")
         modal: true
-        anchors.centerIn: parent
+        anchors.centerIn: Overlay.overlay
         width: parent ? Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 22) : Kirigami.Units.gridUnit * 22
         standardButtons: Dialog.NoButton
 
@@ -806,7 +806,7 @@ Rectangle {
         id: datePicker
         modal: true
         focus: true
-        anchors.centerIn: parent
+        anchors.centerIn: Overlay.overlay
         width: customRangeDialog.width
         title: choosingStart ? qsTr("选择开始日期") : qsTr("选择结束日期")
 

@@ -356,7 +356,7 @@ Rectangle {
                                     wrapMode: TextEdit.Wrap
                                     background: Rectangle {
                                         color: Kirigami.Theme.backgroundColor
-                                        border.color: Kirigami.Theme.disabledTextColor
+                                        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                                         border.width: 1
                                         radius: Kirigami.Units.smallSpacing
                                     }
@@ -390,7 +390,7 @@ Rectangle {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     color: Kirigami.Theme.backgroundColor
-                                    border.color: Kirigami.Theme.disabledTextColor
+                                    border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                                     border.width: 1
                                     radius: Kirigami.Units.smallSpacing
 
@@ -436,7 +436,7 @@ Rectangle {
                                     wrapMode: TextEdit.Wrap
                                     background: Rectangle {
                                         color: Kirigami.Theme.backgroundColor
-                                        border.color: Kirigami.Theme.disabledTextColor
+                                        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                                         border.width: 1
                                         radius: Kirigami.Units.smallSpacing
                                     }
@@ -451,7 +451,7 @@ Rectangle {
             }
         }
 
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Kirigami.Theme.disabledTextColor }
+        Kirigami.Separator { Layout.fillWidth: true }
 
         Controls.Label {
             objectName: "conflictResolutionFailure"

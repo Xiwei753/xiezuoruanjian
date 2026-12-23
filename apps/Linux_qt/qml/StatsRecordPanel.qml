@@ -31,7 +31,7 @@ Kirigami.ShadowedRectangle {
 
     radius: Kirigami.Units.cornerRadius
     color: root.flat ? "transparent" : Kirigami.Theme.alternateBackgroundColor
-    border.color: root.flat ? "transparent" : Kirigami.Theme.disabledTextColor
+    border.color: root.flat ? "transparent" : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     border.width: root.flat ? 0 : 1
 
     // 窄屏自然高度按内容算；宽屏展开态由页面给 fillHeight。

@@ -253,26 +253,28 @@ Rectangle {
         }
     }
 
-    onTargetRefChanged: Qt.callLater(refresh)
-    onProjectIdChanged: Qt.callLater(refresh)
+    onTargetRefChanged: if (visible) Qt.callLater(refresh)
+    onProjectIdChanged: if (visible) Qt.callLater(refresh)
     onChapterIdChanged: {
         selectionAnchorKey = ""; selectionAnchorRef = null
-        Qt.callLater(refresh)
+        if (visible) Qt.callLater(refresh)
     }
     onSelectionStartByteChanged: {
         selectionAnchorKey = ""; selectionAnchorRef = null
-        Qt.callLater(refresh)
+        if (visible) Qt.callLater(refresh)
     }
     onSelectionEndByteChanged: {
         selectionAnchorKey = ""; selectionAnchorRef = null
-        Qt.callLater(refresh)
+        if (visible) Qt.callLater(refresh)
     }
+    // 正文每次编辑都会推进 textRevision；标签面板收起时不跟着做多路后端查询，
+    // 重新展开时由 onVisibleChanged 补一次完整 refresh。
     onTextRevisionChanged: {
         selectionAnchorKey = ""; selectionAnchorRef = null
-        Qt.callLater(refresh)
+        if (visible) Qt.callLater(refresh)
     }
-    onVisibleChanged: if (visible) Qt.callLater(refreshReferenceTitles)
-    Component.onCompleted: refresh()
+    onVisibleChanged: if (visible) Qt.callLater(refresh)
+    Component.onCompleted: if (visible) refresh()
 
     // Issue #1050：右栏改为单一滚动区 + 内容驱动高度。外层 ScrollView 统一
     // 滚动，内部 ColumnLayout 只按内容取高；空列表折叠为零高并另起一行显示

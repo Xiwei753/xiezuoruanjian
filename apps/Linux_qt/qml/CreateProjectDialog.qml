@@ -9,6 +9,10 @@
 // Issue #900：迁移到 Breeze Controls（Controls.Dialog / Controls.Label /
 // Controls.TextField / Controls.Button），不再自绘背景与 M3 字号。
 // 公共 API（theme 属性 / submitProject 信号 / accept / reject）保持不变。
+//
+// 统一到 Breeze 对话框骨架：标题和底部按钮由 Breeze Dialog 提供（不再
+// `header: null` + 自绘 Heading + 手排按钮），相对 Overlay 居中，宽度按
+// Kirigami.Units.gridUnit 计算，字体缩放时不会挤坏。
 // =============================================================================
 
 import QtQuick
@@ -21,30 +25,20 @@ Dialog {
     id: root
     title: qsTr("新建作品")
     modal: true
-    x: (parent ? (parent.width - width) / 2 : 0)
-    y: (parent ? (parent.height - height) / 2 : 0)
+    anchors.centerIn: Overlay.overlay
+    width: Kirigami.Units.gridUnit * 22
     standardButtons: Dialog.NoButton
-    header: null
 
     property var theme: null
     signal submitProject(string title)
 
-    width: 400
-    height: 220
-
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: Kirigami.Units.largeSpacing
-        spacing: Kirigami.Units.largeSpacing
-
-        Kirigami.Heading {
-            level: 2
-            text: qsTr("新建作品")
-        }
+    contentItem: ColumnLayout {
+        spacing: Kirigami.Units.smallSpacing
 
         Label {
+            Layout.fillWidth: true
             text: qsTr("请输入作品名称：")
-            color: Kirigami.Theme.disabledTextColor
+            elide: Text.ElideRight
         }
 
         TextField {
@@ -54,28 +48,33 @@ Dialog {
             Layout.fillWidth: true
             placeholderText: qsTr("作品名称")
             onAccepted: {
-                if (text.trim() !== "") {
-                    root.accept();
-                }
+                if (text.trim() !== "")
+                    root.submitProject(text.trim())
             }
             RoundedTextSelection {
                 target: parent
             }
         }
+    }
 
-        RowLayout {
-            Layout.fillWidth: true
-            Item { Layout.fillWidth: true }
-            Button { text: qsTr("取消"); flat: true; onClicked: root.reject() }
-            Button { text: qsTr("创建"); highlighted: true; onClicked: { if (titleField.text.trim() !== "") root.accept() } }
+    footer: DialogButtonBox {
+        Button {
+            text: qsTr("取消")
+            DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+        }
+        Button {
+            text: qsTr("创建")
+            highlighted: true
+            enabled: titleField.text.trim() !== ""
+            DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+            onClicked: {
+                if (titleField.text.trim() !== "")
+                    root.submitProject(titleField.text.trim())
+            }
         }
     }
 
     onOpened: {
         titleField.text = "";
-    }
-
-    onAccepted: {
-        root.submitProject(titleField.text.trim());
     }
 }

@@ -623,7 +623,7 @@ Item {
             radius: Kirigami.Units.smallSpacing
             color: Qt.rgba(1, 0.75, 0.2, 0.16)
             border.width: 1
-            border.color: Kirigami.Theme.disabledTextColor
+            border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
 
             ColumnLayout {
                 id: permissionLayout

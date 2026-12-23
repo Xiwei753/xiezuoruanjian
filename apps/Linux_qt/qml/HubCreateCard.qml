@@ -17,9 +17,9 @@ Rectangle {
     radius: Kirigami.Units.cornerRadius
     // Issue #827 评论 5：和真实作品卡同面色。透明卡在浅灰页面上会退化成
     // 「很淡的空框 + 很淡的加号」，而草图里它和作品封面是同一等级的一张卡。
-    color: hovered ? Kirigami.Theme.activeBackgroundColor : Kirigami.Theme.alternateBackgroundColor
+    color: hovered ? Kirigami.Theme.hoverColor : Kirigami.Theme.alternateBackgroundColor
     // 1px 实线边框：这是一张还没写上名字的封面，而不是一个工具按钮。
-    border.color: hovered || activeFocus ? Kirigami.Theme.focusColor : Kirigami.Theme.disabledTextColor
+    border.color: hovered || activeFocus ? Kirigami.Theme.focusColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     border.width: 1
     activeFocusOnTab: true
     Accessible.role: Accessible.Button

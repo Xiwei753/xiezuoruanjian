@@ -250,7 +250,7 @@ Item {
         radius: Kirigami.Units.largeSpacing
         color: Kirigami.Theme.backgroundColor
         border.width: 1
-        border.color: Kirigami.Theme.disabledTextColor
+        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
         clip: true
 
         ColumnLayout {
