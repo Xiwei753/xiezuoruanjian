@@ -7,9 +7,9 @@
 // 边界：
 // - 本类只负责“等待在途星图写入 + 提交后通知活跃星图重载”，不解析星图 JSON、不做同步合并。
 // - 对象裁决与落盘在 Core；本类只屏蔽星图缓存并协调刷新。
-// - 没有活跃星图 / 本次没有星图路径时直接放行，不阻塞普通文件同步。
+// - 本次没有星图差异路径时直接放行，不阻塞普通文件同步。
 
-import { PeerObjectCommitResult } from '../../../platform/peer/PeerObjectStore'
+import { PeerAgreementEntry, PeerObjectCommitResult } from '../../../platform/peer/PeerObjectStore'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
 import { getBridge } from '../../../app/AppContext'
 
@@ -79,7 +79,7 @@ export class StarMapSyncBarrier {
 
   /**
    * 一段附近设备对象提交：先封住新的星图写入，等在途写入结束，再执行 commit；
-   * 只有 commit 真正应用了变更才通知活跃星图重载。失败 / 冲突不刷新，也不伪造成功。
+   * 只通知实际落盘的星图路径（含部分提交后失败）；纯冲突不刷新，也不伪造成功。
    */
   async withSyncBarrier(paths: string[],
     action: () => Promise<PeerObjectCommitResult>,
@@ -107,8 +107,13 @@ export class StarMapSyncBarrier {
         }
       }
       const result: PeerObjectCommitResult = await action()
-      if (notify && result.applied > 0) {
-        if (!await this.notifySessions(paths, result.applied, result.conflicts)) {
+      // Peer 提交返回真正落盘的对象；冲突决议等无对象回执的调用者仍用显式路径。
+      const appliedPaths: string[] = result.appliedObjects === undefined ? paths :
+        result.appliedObjects.map((entry: PeerAgreementEntry): string => entry.path).filter(isPeerStarMapPath)
+      if (notify && result.applied > 0 && appliedPaths.length > 0) {
+        // 网络传输期间普通读取仍可重新打开 Store，提交后统一丢弃实际变更的缓存。
+        if (!await this.closeStarMapStoresForPaths(appliedPaths) ||
+          !await this.notifySessions(appliedPaths, result.applied, result.conflicts)) {
           return {
             success: false,
             applied: result.applied,

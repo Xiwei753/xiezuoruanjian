@@ -266,7 +266,10 @@ export struct StarMapScreen {
     // 提交完成后按磁盘最新 graph.json 重载，避免旧内存图在后续保存时覆盖同步结果。
     this.unregisterPeerSync = StarMapSyncBarrier.getInstance().register({
       beforePeerCommit: async (paths: string[]): Promise<void> => {
-        await this.closeStarMapStores(paths)
+        // 闸门已关闭路径指定的 Store；只有索引变更需要额外释放当前图的缓存。
+        if (paths.includes('app/starmaps/index.json')) {
+          await this.closeCurrentStarMapStore()
+        }
       },
       afterPeerCommit: async (paths: string[], applied: number,
         conflicts: number): Promise<void> => {
@@ -393,35 +396,24 @@ export struct StarMapScreen {
     if (!affectsCurrent) {
       return
     }
-    // 先让 Core 丢弃旧 Store（close 会 flush dirty），再从磁盘重载；
-    // 只调用 getStarMapGraph 会命中原缓存，看不到 ETS 刚写入的对象。
-    await this.closeStarMapStores(paths)
+    // 闸门已按落盘路径关闭 Store；索引变更可能影响未出现在路径中的当前图。
+    if (paths.includes('app/starmaps/index.json')) {
+      await this.closeCurrentStarMapStore()
+    }
     await this.loadStarMap()
     if (conflicts > 0) {
       this.showSearchFocusToast(`附近设备同步完成，有 ${conflicts} 个星图冲突待处理`)
     }
   }
 
-  private async closeStarMapStores(paths: string[]): Promise<void> {
-    const ids: string[] = []
-    const add = (id: string): void => {
-      if (id.length > 0 && !ids.includes(id)) {
-        ids.push(id)
-      }
+  private async closeCurrentStarMapStore(): Promise<void> {
+    if (this.starmapId.length === 0) {
+      return
     }
-    add(this.starmapId)
-    paths.forEach((path: string): void => {
-      const match = /^app\/starmaps\/([^/]+)\//.exec(path)
-      if (match !== null) {
-        add(match[1])
-      }
-    })
-    for (const id of ids) {
-      const result = await this.bridge.closeStarMapStore(id)
-      if (!result.success) {
-        const detail: string = result.userMessage ?? result.rawError ?? '星图缓存关闭失败'
-        throw new Error(detail)
-      }
+    const result = await this.bridge.closeStarMapStore(this.starmapId)
+    if (!result.success) {
+      const detail: string = result.userMessage ?? result.rawError ?? '星图缓存关闭失败'
+      throw new Error(detail)
     }
   }
 

@@ -30,7 +30,7 @@ import {
   ActiveWritingSessionRegistry,
   SyncBarrierScope
 } from '../../feature/editor/session/ActiveWritingSessionRegistry'
-import { StarMapSyncBarrier } from '../../feature/starmap/platform/StarMapSyncBarrier'
+import { isPeerStarMapPath, StarMapSyncBarrier } from '../../feature/starmap/platform/StarMapSyncBarrier'
 
 export const PEER_PROTOCOL_VERSION: number = 1
 const CONTINUATION_OBJECT_PREFIX: string = '__continuation__/'
@@ -124,7 +124,8 @@ export class PeerSyncSession {
   // 附近设备对象按“接收 → 提交 → ACK → 基线推进”的顺序逐条处理；
   // 星图成员/GraphMeta/index 在一批结束后只通知活跃页面一次。
   private peerBatchActive: boolean = false
-  private peerBatchPaths: string[] = []
+  private peerBatchStarMapHeld: boolean = false
+  private peerBatchAppliedObjects: PeerAgreementEntry[] = []
   private peerBatchApplied: number = 0
   private peerBatchConflicts: number = 0
   private localObjectsPromise: Promise<PeerStoredObject[]> | null = null
@@ -316,16 +317,15 @@ export class PeerSyncSession {
     if (paths.length === 0) {
       return { success: true, applied: 0, conflicts: 0, message: '没有待提交对象' }
     }
-    const committed: PeerObjectCommitResult = this.peerBatchActive
-      // 清单批处理已经由 StarMapSyncBarrier 持有整批闸门；这里只提交、
-      // 不再按单个对象重复关闭星图缓存或释放屏障。
+    const committed: PeerObjectCommitResult = this.peerBatchStarMapHeld
+      // 只有实际星图差异阶段持有闸门；普通对象仍走自身提交边界。
       ? await this.commitStagedWithWritingBarrier()
       : await StarMapSyncBarrier.getInstance().withSyncBarrier(paths,
         async (): Promise<PeerObjectCommitResult> => {
           return await this.commitStagedWithWritingBarrier()
         }, true)
     if (committed.applied > 0 || committed.conflicts > 0) {
-      this.notePeerBatch(paths, committed)
+      this.notePeerBatch(committed)
     }
     return committed
   }
@@ -367,14 +367,14 @@ export class PeerSyncSession {
     }
   }
 
-  private notePeerBatch(paths: string[], committed: PeerObjectCommitResult): void {
+  private notePeerBatch(committed: PeerObjectCommitResult): void {
     if (!this.peerBatchActive) {
       return
     }
-    paths.forEach((path: string): void => {
-      if (!this.peerBatchPaths.includes(path)) {
-        this.peerBatchPaths.push(path)
-      }
+    // 只有 Core 确认实际落盘的路径才用于刷新；冲突或 LWW 跳过不能当作内容变更。
+    const appliedObjects: PeerAgreementEntry[] = committed.appliedObjects ?? []
+    appliedObjects.forEach((object: PeerAgreementEntry): void => {
+      this.peerBatchAppliedObjects.push(object)
     })
     this.peerBatchApplied += committed.applied
     this.peerBatchConflicts += committed.conflicts
@@ -382,7 +382,8 @@ export class PeerSyncSession {
 
   private resetPeerBatch(): void {
     this.peerBatchActive = false
-    this.peerBatchPaths = []
+    this.peerBatchStarMapHeld = false
+    this.peerBatchAppliedObjects = []
     this.peerBatchApplied = 0
     this.peerBatchConflicts = 0
   }
@@ -663,7 +664,8 @@ export class PeerSyncSession {
     })
     this.setState('syncing', '正在同步附近设备对象')
     this.peerBatchActive = true
-    this.peerBatchPaths = []
+    this.peerBatchStarMapHeld = false
+    this.peerBatchAppliedObjects = []
     this.peerBatchApplied = 0
     this.peerBatchConflicts = 0
     const entries: Array<[string, PeerObjectDescriptor]> =
@@ -672,17 +674,35 @@ export class PeerSyncSession {
     entries.sort((left: [string, PeerObjectDescriptor],
       right: [string, PeerObjectDescriptor]): number =>
       this.requestOrder(left[0]) - this.requestOrder(right[0]))
-    const paths: string[] = entries.map((entry: [string, PeerObjectDescriptor]): string => entry[0])
+    const ordinary: Array<[string, PeerObjectDescriptor]> = entries.filter((entry: [string, PeerObjectDescriptor]): boolean =>
+      !isPeerStarMapPath(entry[0]))
+    const starMaps: Array<[string, PeerObjectDescriptor]> = entries.filter((entry: [string, PeerObjectDescriptor]): boolean =>
+      isPeerStarMapPath(entry[0]))
+    const starMapPaths: string[] = starMaps
+      .filter((entry: [string, PeerObjectDescriptor]): boolean =>
+        this.manifestAction(entry[0], entry[1], local.get(entry[0])) === 'receive')
+      .map((entry: [string, PeerObjectDescriptor]): string => entry[0])
+    const equalAgreements: PeerAgreementEntry[] = []
     let result: PeerObjectCommitResult
     try {
-      // 整批持有一个 StarMap barrier：成员对象、graph、index 全部落盘并完成
-      // 活跃页面重载后才释放；中途不允许新的星图写入插进来。
-      result = await StarMapSyncBarrier.getInstance().withSyncBarrier(paths,
-        async (): Promise<PeerObjectCommitResult> => {
-          return await this.processMissingObjects(local, entries)
-        }, true)
+      // 先完成非星图对象；没有星图差异时无需关闭缓存或等待星图编辑。
+      result = await this.processMissingObjects(local, ordinary, equalAgreements)
+      if (result.success) {
+        // 实际需要接收的星图成员、GraphMeta、index 仍按原顺序在同一个闸门内提交。
+        result = await StarMapSyncBarrier.getInstance().withSyncBarrier(starMapPaths,
+          async (): Promise<PeerObjectCommitResult> => {
+            this.peerBatchStarMapHeld = starMapPaths.length > 0
+            try {
+              return await this.processMissingObjects(local, starMaps, equalAgreements)
+            } finally {
+              this.peerBatchStarMapHeld = false
+            }
+          }, true)
+      }
     } catch (_e) {
       result = this.peerBatchResult(false, '附近设备对象同步中断')
+    } finally {
+      this.confirmPeerAgreements(equalAgreements)
     }
     this.localObjectsPromise = null
     this.resetPeerBatch()
@@ -693,71 +713,61 @@ export class PeerSyncSession {
     this.maybeReady('附近设备清单已收敛')
   }
 
-  private async processMissingObjects(local: Map<string, PeerStoredObject>,
-    entries: Array<[string, PeerObjectDescriptor]>): Promise<PeerObjectCommitResult> {
-    const equalAgreements: PeerAgreementEntry[] = []
-    try {
-      for (const entry of entries) {
-        const path: string = entry[0]
-        const remote: PeerObjectDescriptor = entry[1]
-        const current: PeerStoredObject | undefined = local.get(path)
-        if (remote.deleted) {
-          // 两端都是同版本墓碑：建立附近设备共同基线，不传输。
-          // 这样之后一端恢复创建时不会把另一端的 tombstone 误判成 both_changed。
-          if (current !== undefined && current.deleted &&
-            current.contentHash === remote.contentHash) {
-            equalAgreements.push({ path: path, contentHash: current.contentHash, deleted: true })
-            continue
-          }
-          // 墓碑不能因为“本地 mtime 更新”就被跳过：正文/星图对象的删除-修改
-          // 必须交给 Core 记录冲突；普通元数据也由 Core 按 LWW 决定。
-          const staged: PeerObjectCommitResult = this.corePort.stageRemoteObject(
-            path, new Uint8Array(0), remote.contentHash, remote.modifiedAtMs, true,
-            remote.deviceId ?? 'unknown')
-          if (!staged.success) {
-            return this.peerBatchResult(false, staged.message)
-          }
-          const committed: PeerObjectCommitResult = await this.commitStagedObjects()
-          if (!committed.success) {
-            return this.peerBatchResult(false, committed.message)
-          }
-          if (committed.conflicts > 0) {
-            this.unresolvedConflicts += committed.conflicts
-          }
-          if (!this.confirmCommitted(committed, remote.contentHash)) {
-            return this.peerBatchResult(false, '保存附近设备共同基线失败')
-          }
-          continue
-        }
-        if (current !== undefined && !current.deleted && !remote.deleted &&
-          current.contentHash === remote.contentHash) {
-          // 两端文件版本一致但可能从未互传过、也没有 Git known_files：
-          // 把当前版本记为对这台设备已认可的 Peer 基线，避免之后一端编辑到 V2
-          // 时 Core 读不到 Peer 基线，把 V1 误判成"本机也修改"制造假 both_changed。
-          // 这一批相等对象统一写入一次 agreement，避免逐文件同步读写。
-          equalAgreements.push({ path: path, contentHash: current.contentHash, deleted: false })
-          continue
-        }
-        // 用户正文、注解、星图索引/GraphMeta、星图对象文件必须拉取远端内容：
-        // 只在 Core 里做三路判断，发送端不能自己按 mtime 提前跳过冲突。
-        // 普通 LWW 元数据才保留时间预过滤。
-        const mustFetch: boolean = current === undefined ||
-          isPeerDocumentPath(path) || isPeerAnnotationPath(path) ||
-          isPeerStarMapSemanticPath(path) ||
-          isPeerStarMapObjectPath(path)
-        if (!mustFetch && current !== undefined &&
-          current.modifiedAtMs > remote.modifiedAtMs) {
-          continue
-        }
-        const fetched: boolean = await this.requestObjectAndWait(path, remote.contentHash)
-        if (!fetched) {
-          return this.peerBatchResult(false, '附近设备对象读取失败')
-        }
-      }
-      return this.peerBatchResult(true, '附近设备清单已收敛')
-    } finally {
-      this.confirmPeerAgreements(equalAgreements)
+  // 同一清单快照上的传输裁决同时用于星图闸门范围和实际传输，避免条件漂移。
+  private manifestAction(path: string, remote: PeerObjectDescriptor,
+    current: PeerStoredObject | undefined): 'agree' | 'skip' | 'receive' {
+    if (current !== undefined && current.deleted === remote.deleted &&
+      current.contentHash === remote.contentHash) {
+      return 'agree'
     }
+    // 墓碑、正文、注解和星图业务对象必须交给 Core 裁决；只有普通 LWW 元数据预过滤。
+    if (remote.deleted || current === undefined || isPeerDocumentPath(path) ||
+      isPeerAnnotationPath(path) || isPeerStarMapSemanticPath(path) || isPeerStarMapObjectPath(path)) {
+      return 'receive'
+    }
+    return current.modifiedAtMs > remote.modifiedAtMs ? 'skip' : 'receive'
+  }
+
+  private async processMissingObjects(local: Map<string, PeerStoredObject>,
+    entries: Array<[string, PeerObjectDescriptor]>,
+    equalAgreements: PeerAgreementEntry[]): Promise<PeerObjectCommitResult> {
+    for (const entry of entries) {
+      const path: string = entry[0]
+      const remote: PeerObjectDescriptor = entry[1]
+      const action = this.manifestAction(path, remote, local.get(path))
+      if (action === 'agree') {
+        // 同版本对象（包含墓碑）建立共同基线，不传输；整轮统一写入一次。
+        equalAgreements.push({ path: path, contentHash: remote.contentHash, deleted: remote.deleted })
+        continue
+      }
+      if (action === 'skip') {
+        continue
+      }
+      if (remote.deleted) {
+        const staged: PeerObjectCommitResult = this.corePort.stageRemoteObject(
+          path, new Uint8Array(0), remote.contentHash, remote.modifiedAtMs, true,
+          remote.deviceId ?? 'unknown')
+        if (!staged.success) {
+          return this.peerBatchResult(false, staged.message)
+        }
+        const committed: PeerObjectCommitResult = await this.commitStagedObjects()
+        if (!committed.success) {
+          return this.peerBatchResult(false, committed.message)
+        }
+        if (committed.conflicts > 0) {
+          this.unresolvedConflicts += committed.conflicts
+        }
+        if (!this.confirmCommitted(committed, remote.contentHash)) {
+          return this.peerBatchResult(false, '保存附近设备共同基线失败')
+        }
+        continue
+      }
+      const fetched: boolean = await this.requestObjectAndWait(path, remote.contentHash)
+      if (!fetched) {
+        return this.peerBatchResult(false, '附近设备对象读取失败')
+      }
+    }
+    return this.peerBatchResult(true, '附近设备清单已收敛')
   }
 
   private confirmPeerAgreements(entries: PeerAgreementEntry[]): void {
@@ -776,7 +786,8 @@ export class PeerSyncSession {
       success: success,
       applied: this.peerBatchApplied,
       conflicts: this.peerBatchConflicts,
-      message: message
+      message: message,
+      appliedObjects: this.peerBatchAppliedObjects
     }
   }
 
