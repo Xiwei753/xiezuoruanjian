@@ -291,8 +291,18 @@ impl ProjectBackendRust {
             .as_ref()
             .is_some_and(|scan| scan.projects_root != current_root);
         if stale {
+            let request_id = slot.as_ref().map(|scan| scan.request_id).unwrap_or_default();
             *slot = None;
-            return None;
+            let result = project_operations::project_summaries_error_value(
+                "CORE_ERROR",
+                "error.other",
+                "workspace root changed during summary scan",
+            );
+            let envelope = serde_json::json!({
+                "requestId": request_id,
+                "result": result,
+            });
+            return Some(envelope.to_string());
         }
         let scan = match slot.as_ref() {
             Some(scan) => scan,
