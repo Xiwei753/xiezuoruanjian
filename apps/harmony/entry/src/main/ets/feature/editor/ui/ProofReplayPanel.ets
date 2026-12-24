@@ -254,7 +254,14 @@ export struct ProofReplayPanel {
 
   private playbackDelay(): number {
     const delta = this.nextTimestampMs > this.timestampMs ? this.nextTimestampMs - this.timestampMs : 260
-    return Math.max(40, Math.min(2000, Math.round(delta / Math.max(0.5, this.speed))))
+    const target = delta / Math.max(1, this.speed)
+    return Math.max(16, Math.min(2000, Math.round(target)))
+  }
+
+  private playbackStepCount(): number {
+    const delta = this.nextTimestampMs > this.timestampMs ? this.nextTimestampMs - this.timestampMs : 260
+    const target = delta / Math.max(1, this.speed)
+    return Math.max(1, Math.round(this.playbackDelay() / Math.max(0.001, target)))
   }
 
   private scheduleNext(playbackVersion: number): void {
@@ -267,12 +274,13 @@ export struct ProofReplayPanel {
       return
     }
     const delay = this.playbackDelay()
+    const steps = this.playbackStepCount()
     this.timerId = setTimeout((): void => {
       if (playbackVersion !== this.playbackVersion) {
         return
       }
       this.timerId = -1
-      void this.loadFrame(this.eventPosition + 1, true, playbackVersion).then((): void => {
+      void this.loadFrame(this.eventPosition + steps, true, playbackVersion).then((): void => {
         this.scheduleNext(playbackVersion)
       })
     }, delay)
@@ -309,7 +317,7 @@ export struct ProofReplayPanel {
   }
 
   private selectSpeed(speed: number): void {
-    this.speed = speed
+    this.speed = Math.max(1, Math.min(32, Math.round(speed)))
   }
 
   private async exportPackage(): Promise<void> {
@@ -351,10 +359,17 @@ export struct ProofReplayPanel {
 
       Row({ space: 6 }) {
         Text('倍速').fontSize(12)
-        Button('0.5x').onClick(() => { this.selectSpeed(0.5) })
-        Button('1x').onClick(() => { this.selectSpeed(1) })
-        Button('2x').onClick(() => { this.selectSpeed(2) })
-        Button('4x').onClick(() => { this.selectSpeed(4) })
+        Slider({
+          value: this.speed,
+          min: 1,
+          max: 32,
+          step: 1,
+          style: SliderStyle.OutSet
+        })
+          .layoutWeight(1)
+          .onChange((value: number) => {
+            this.selectSpeed(value)
+          })
         Text(`${this.speed}x`).fontSize(12).fontColor($r('sys.color.ohos_id_color_primary'))
       }
       .width('100%')

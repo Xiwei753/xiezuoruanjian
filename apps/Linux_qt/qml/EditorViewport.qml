@@ -50,6 +50,8 @@ Item {
     property string notifyViewChapterId: ""
     // 程序自身写 contentY 时置位，用于区分“恢复写入”和用户主动滚动。
     property bool applyingRestoreScroll: false
+    // 恢复章节书签时先隐藏正文，避免旧/顶部位置闪一帧后再跳到保存位置。
+    property bool restoreContentHidden: false
 
     signal explicitClearRequested()
     // 节流后的视口变化通知：光标移动或用户滚动停止后发出，工作区据此落盘。
@@ -103,11 +105,13 @@ Item {
         restoreSettleTimer.stop();
         if (!state || state.scrollY === undefined) {
             restoringViewState = false;
+            restoreContentHidden = false;
             pendingRestoreViewState = null;
             resetScroll();
             return;
         }
         restoringViewState = true;
+        restoreContentHidden = true;
         pendingRestoreViewState = state;
         pendingRestoreProjectId = viewIdentityProjectId;
         pendingRestoreChapterId = viewIdentityChapterId;
@@ -123,6 +127,7 @@ Item {
         restoreScrollTimer.stop();
         restoreSettleTimer.stop();
         restoringViewState = false;
+        restoreContentHidden = false;
         pendingRestoreViewState = null;
         pendingRestoreProjectId = "";
         pendingRestoreChapterId = "";
@@ -150,6 +155,7 @@ Item {
         flick.contentY = Math.max(0, Math.min(
             Number(pendingRestoreViewState.scrollY || 0), maxY));
         applyingRestoreScroll = false;
+        restoreContentHidden = false;
         return true;
     }
 
@@ -160,6 +166,7 @@ Item {
         pendingRestoreProjectId = "";
         pendingRestoreChapterId = "";
         restoringViewState = false;
+        restoreContentHidden = false;
         restoreCursorApplied = false;
         // Issue #1047 复审：恢复完成后不要立刻自动跟随光标。用户离开时的阅读
         // 视口可能远离光标，这里若 ensureCursorVisible 会把视口拉回光标，覆盖
@@ -342,6 +349,10 @@ Item {
             const flick = contentItem
             if (!flick)
                 return
+            // 切章前 text_changed 排下的延迟跟随可能在书签恢复期间才执行，
+            // 会先把新正文滚到光标处；等恢复完成后再由后续输入重新跟随。
+            if (root.restoringViewState || root.restoreContentHidden)
+                return
 
             const margin = Math.max(dt.sp12, sujianEditor.cursor_rect_height * 0.5)
             const top = sujianEditor.cursor_rect_y
@@ -456,6 +467,8 @@ Item {
         // 一帧 x/y/availableWidth 已变、overlay 还没跟上的裁剪错位。
         anchors.fill: editorScroll
         visible: true
+        // 只影响绘制，不改 visible，保证场景图根节点仍按编辑器状态创建。
+        opacity: root.restoreContentHidden ? 0 : 1
         focus: true
         // Issue #1069：切章/开章屏障期间（isLoadingChapter）编辑器不再接收输入，
         // 避免“旧章输入被接收但 QML 忽略、随后被新章正文覆盖”。

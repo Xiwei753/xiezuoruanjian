@@ -39,6 +39,7 @@ MotionDialog {
     property int position: 0
     property bool playing: false
     property real playbackSpeed: 1
+    property real playbackBudget: 0
     readonly property int totalEvents: root.frame && root.frame.totalEvents
                                          ? root.frame.totalEvents : 0
     readonly property var graph:
@@ -53,6 +54,7 @@ MotionDialog {
         root.errorText = ""
         root.position = 0
         root.playing = false
+        root.playbackBudget = 0
         root.frame = ({})
         root.boundsCache = ({ minX: 0, minY: 0, maxX: 1, maxY: 1 })
         root.open()
@@ -143,13 +145,25 @@ MotionDialog {
     onOpened: requestFrame(root.position)
     onClosed: root.playing = false
 
+    onPlayingChanged: {
+        if (!playing)
+            playbackBudget = 0
+    }
+
     Timer {
         id: playTimer
-        interval: Math.max(16, Math.round(200 / root.playbackSpeed))
+        interval: 32
         repeat: true
         running: root.playing && root.position < root.totalEvents
         onTriggered: {
-            var next = Math.min(root.totalEvents, root.position + 1)
+            // 以固定 32ms 节拍累计应前进的事件数，避免高速档受
+            // QML 定时器最小间隔限制而达不到滑块标称倍速。
+            root.playbackBudget += root.playbackSpeed * playTimer.interval / 200
+            var steps = Math.floor(root.playbackBudget)
+            if (steps <= 0)
+                return
+            root.playbackBudget -= steps
+            var next = Math.min(root.totalEvents, root.position + steps)
             if (!root.requestFrame(next) || next >= root.totalEvents)
                 root.playing = false
         }
@@ -423,13 +437,21 @@ MotionDialog {
                     text: qsTr("速度")
                     color: root.dt.textSecondary
                 }
-                ComboBox {
-                    Layout.preferredWidth: 90
-                    model: [0.5, 1, 2, 4, 8]
-                    currentIndex: 1
-                    onActivated: function(index) {
-                        root.playbackSpeed = Number(model[index])
+                Slider {
+                    Layout.preferredWidth: 120
+                    from: 1
+                    to: 32
+                    stepSize: 1
+                    snapMode: Slider.SnapAlways
+                    value: root.playbackSpeed
+                    onMoved: {
+                        root.playbackSpeed = Math.round(value)
                     }
+                }
+                Label {
+                    Layout.preferredWidth: 34
+                    horizontalAlignment: Text.AlignRight
+                    text: Math.round(root.playbackSpeed) + "x"
                 }
                 Slider {
                     Layout.fillWidth: true

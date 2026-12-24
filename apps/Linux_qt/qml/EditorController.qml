@@ -2984,6 +2984,20 @@ QtObject {
         // Issue #1069：保存快照必须包含正在进行的 IME composition；先提交，
         // 再取快照入队，避免 composition 的 commit 落在快照之后丢失归属。
         commitActiveImeComposition("chapter_switch");
+        // 没有未落盘编辑的章节（仅切换浏览）直接开下一章，避免每次切章
+        // 都等一轮保存队列回执。输入后又还原会增加 text_revision，不会误判。
+        if (!saveGuardActive() && pendingChapterSaveIds.length === 0) {
+            var cleanSnapshot = readCommittedEditorSnapshot("chapter_switch");
+            if (cleanSnapshot.ok && !cleanSnapshot.suspiciousEmpty
+                    && cleanSnapshot.revision === lastSavedEditorRevision
+                    && cleanSnapshot.text === lastSavedEditorText) {
+                var loadedClean = openChapterContentNow(pId, vId, cId, notify);
+                if (loadedClean && loadedClean.queued === true)
+                    return loadedClean;
+                if (notify) notify(loadedClean);
+                return loadedClean;
+            }
+        }
         var requestId = requestChapterSave("chapter_switch", function(result) {
             if (String(result && result.status ? result.status : "") !== "ok") {
                 isLoadingChapter = false;

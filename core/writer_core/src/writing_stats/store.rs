@@ -129,6 +129,9 @@ struct ProofGapBaseline {
 #[derive(Debug, Default, Clone)]
 struct ProofStoreState {
     initialized: bool,
+    /// 本实例 proof_state 最近一次初始化时观察到的共享代数；其他 Core
+    /// 实例写入统计/证明事件后代数递增，写入前必须重建链头与序号。
+    generation: u64,
     next_seq: u64,
     chains: HashMap<String, ProofChainHead>,
     /// 每章节链当前正文摘要（首次需要时从检查点/事件重建）。
@@ -490,9 +493,7 @@ impl StatsStore {
         items: Vec<(WritingInputEvent, Option<String>)>,
     ) -> Result<usize> {
         let mut state = self.lock_proof_state();
-        if !state.initialized {
-            self.initialize_proof_state(&mut state)?;
-        }
+        self.refresh_proof_state_if_stale(&mut state)?;
         let involved: HashSet<String> = items
             .iter()
             .filter(|(event, _)| {
@@ -505,6 +506,7 @@ impl StatsStore {
             .collect();
         let mut working = ProofStoreState {
             initialized: true,
+            generation: state.generation,
             next_seq: state.next_seq,
             chains: HashMap::new(),
             digests: HashMap::new(),
@@ -667,10 +669,11 @@ impl StatsStore {
             }
         }
         self.publish_proof_state(&mut state, working);
-        drop(state);
         if written > 0 {
-            self.proof_generation.fetch_add(1, Ordering::SeqCst);
+            state.generation =
+                self.proof_generation.fetch_add(1, Ordering::SeqCst) + 1;
         }
+        drop(state);
 
         for event in &prepared {
             let Some(proof) = event.proof.as_ref() else {
@@ -1454,9 +1457,7 @@ impl StatsStore {
         // 序号分配与持久化必须在同一 proof_state 锁内完成，否则两个章节
         // 同时封存缺口会从同一个 next_seq 分到相同的基线序号。
         let mut state = self.lock_proof_state();
-        if !state.initialized {
-            self.initialize_proof_state(&mut state)?;
-        }
+        self.refresh_proof_state_if_stale(&mut state)?;
         let mut device_gaps =
             checkpoint::load_device_continuity_gaps(&self.app_data_root, &origin)?;
         // 已持久化缺口可能来自上一进程；先把分配器推进到它们之后。
@@ -1521,11 +1522,32 @@ impl StatsStore {
         device_gaps.push(gap);
         state.next_seq = state.next_seq.max(baseline_seq.saturating_add(1));
         self.cache_gap_baseline_locked(&mut state, &origin, chapter_id, &device_gaps);
-        drop(state);
         if written {
-            self.proof_generation.fetch_add(1, Ordering::SeqCst);
+            state.generation =
+                self.proof_generation.fetch_add(1, Ordering::SeqCst) + 1;
         }
+        drop(state);
         Ok(())
+    }
+
+    /// 其他 Core 实例写入证明事件/缺口/检查点后，共享代数已经变化。
+    /// 写入前重新从磁盘建立完整链头，避免用旧缓存校验 before 摘要或分配
+    /// 重复的证明序号。初始化期间若又发生并发写入，继续重试直到观察到稳定代数。
+    fn refresh_proof_state_if_stale(&self, state: &mut ProofStoreState) -> Result<()> {
+        loop {
+            let generation = self.proof_generation();
+            if state.initialized && state.generation == generation {
+                return Ok(());
+            }
+            let mut fresh = ProofStoreState::default();
+            self.initialize_proof_state(&mut fresh)?;
+            if self.proof_generation() != generation {
+                continue;
+            }
+            fresh.generation = generation;
+            *state = fresh;
+            return Ok(());
+        }
     }
 
     fn initialize_proof_state(&self, state: &mut ProofStoreState) -> Result<()> {

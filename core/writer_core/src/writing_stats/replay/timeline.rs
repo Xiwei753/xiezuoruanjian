@@ -68,27 +68,49 @@ pub(crate) struct ChapterTimeline {
     complete: bool,
 }
 
+/// 用一次顺序重放得到每条事件的规范化正文摘要（前、后），让旧版
+/// `sha256:v1:` 与新 `content-v1:` 事件能在同一条时间线上比较。
+fn canonical_event_digests(session: &ProofReplaySession) -> Vec<(String, String)> {
+    let mut state = super::state::initial_state(
+        &session.events,
+        &session.seek_checkpoints,
+        &session.gap_baselines,
+        None,
+        &session.baseline_text,
+        0,
+    );
+    let mut digests = Vec::with_capacity(session.events.len());
+    for event in &session.events {
+        super::state::reset_at_gap_baseline(&mut state, event, &session.gap_baselines);
+        let before = state.digest.digest();
+        super::state::apply_event(&mut state, event);
+        state.position += 1;
+        let after = state.digest.digest();
+        digests.push((before, after));
+    }
+    digests
+}
+
 impl ChapterTimeline {
     fn new(sessions: Vec<ProofReplaySession>) -> Self {
+        let canonical_digests: Vec<Vec<(String, String)>> = sessions
+            .iter()
+            .map(canonical_event_digests)
+            .collect();
         let mut original_by_text = HashMap::<(&str, &str), Vec<Step>>::new();
         for (device, session) in sessions.iter().enumerate() {
             for (index, event) in session.events.iter().enumerate() {
-                if event.source == EventSource::SyncRemote || !session.chain_errors.is_empty() {
+                if event.source == EventSource::SyncRemote || event.proof.is_none() {
                     continue;
                 }
-                if let Some(proof) = event
-                    .proof
-                    .as_ref()
-                    .filter(|p| !p.after_text_sha256.is_empty())
-                {
-                    original_by_text
-                        .entry((&session.device_id, &proof.after_text_sha256))
-                        .or_default()
-                        .push(Step {
-                            device,
-                            event: index,
-                        });
-                }
+                let after = canonical_digests[device][index].1.as_str();
+                original_by_text
+                    .entry((session.device_id.as_str(), after))
+                    .or_default()
+                    .push(Step {
+                        device,
+                        event: index,
+                    });
             }
         }
         let event_at = |step: Step| &sessions[step.device].events[step.event];
@@ -101,10 +123,10 @@ impl ChapterTimeline {
                 let Some(proof) = event.proof.as_ref() else {
                     continue;
                 };
-                let Some(originals) = original_by_text.get(&(
-                    proof.sync_source_device_id.as_str(),
-                    proof.after_text_sha256.as_str(),
-                )) else {
+                let after = canonical_digests[device][index].1.as_str();
+                let Some(originals) = original_by_text
+                    .get(&(proof.sync_source_device_id.as_str(), after))
+                else {
                     continue;
                 };
                 let original = originals
@@ -116,7 +138,9 @@ impl ChapterTimeline {
                             event_at(candidate).timestamp_ms <= event.timestamp_ms
                         })
                     });
-                if let Some(original) = original.filter(|original| original.device != device) {
+                // 同设备回声也要建立镜像关系，后续按“相同正文的重复步骤”
+                // 去重，否则会再显示一遍整章同步块。
+                if let Some(original) = original {
                     mirrored.insert(
                         Step {
                             device,
@@ -163,22 +187,20 @@ impl ChapterTimeline {
             // visible change, even when the original edit is already in history.
             let redundant_mirror = matched
                 && steps.last().is_some_and(|&previous| {
-                    let after = |step| {
-                        event_at(step)
-                            .proof
-                            .as_ref()
-                            .map(|proof| &proof.after_text_sha256)
-                    };
-                    after(previous) == after(step)
+                    canonical_digests[previous.device][previous.event].1
+                        == canonical_digests[step.device][step.event].1
                 });
-            if redundant_mirror || !seen.insert(event.event_id.as_str()) {
+            if redundant_mirror
+                || !seen.insert((step.device, event.event_id.as_str()))
+            {
                 continue;
             }
             let discontinuity = steps.last().is_some_and(|&previous| {
                 let prior = event_at(previous);
                 match (prior.proof.as_ref(), event.proof.as_ref()) {
-                    (Some(left), Some(right)) if !left.after_text_sha256.is_empty() => {
-                        left.after_text_sha256 != right.before_text_sha256
+                    (Some(_), Some(_)) => {
+                        canonical_digests[previous.device][previous.event].1
+                            != canonical_digests[step.device][step.event].0
                     }
                     _ => previous.device != step.device,
                 }

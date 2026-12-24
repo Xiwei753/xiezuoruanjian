@@ -31,6 +31,7 @@ MotionDialog {
     property bool playing: false
     property real playbackSpeed: 1.0
     property int playbackInterval: 260
+    property int playbackStepCount: 1
     property bool exportFailed: false
     readonly property bool useNativeReplayText: HandwritingPreferences.selection !== "default"
     onUseNativeReplayTextChanged: { if (visible) refreshReplayInk() }
@@ -118,8 +119,12 @@ MotionDialog {
     function updatePlaybackInterval() {
         var delta = nextTimestamp > currentTimestamp
                 ? nextTimestamp - currentTimestamp : 260
-        playbackInterval = Math.max(40, Math.min(2000,
-                Math.round(delta / Math.max(0.5, playbackSpeed))))
+        var target = delta / Math.max(1, playbackSpeed)
+        var interval = Math.max(16, Math.min(2000, Math.round(target)))
+        playbackInterval = interval
+        // 极高倍速下定时器无法按毫秒级触发，按实际间隔合成多步，
+        // 保持目标倍速而不拖慢播放。
+        playbackStepCount = Math.max(1, Math.round(interval / Math.max(0.001, target)))
     }
 
     function deviceKind(branch) {
@@ -295,7 +300,7 @@ MotionDialog {
         repeat: true
         running: root.playing
         onTriggered: {
-            root.step(1, true)
+            root.step(root.playbackStepCount, true)
             if (root.currentPosition >= root.totalEvents)
                 root.playing = false
         }
@@ -338,15 +343,25 @@ MotionDialog {
                       : qsTr("无事件")
                 elide: Text.ElideRight
             }
-            ComboBox {
-                Layout.preferredWidth: 90
-                model: [0.5, 1.0, 2.0, 4.0]
-                currentIndex: 1
-                textRole: "modelData"
-                onActivated: {
-                    root.playbackSpeed = Number(model[currentIndex])
+            Label {
+                text: qsTr("速度")
+            }
+            Slider {
+                Layout.preferredWidth: 120
+                from: 1
+                to: 32
+                stepSize: 1
+                snapMode: Slider.SnapAlways
+                value: root.playbackSpeed
+                onMoved: {
+                    root.playbackSpeed = Math.round(value)
                     root.updatePlaybackInterval()
                 }
+            }
+            Label {
+                Layout.preferredWidth: 34
+                horizontalAlignment: Text.AlignRight
+                text: Math.round(root.playbackSpeed) + "x"
             }
         }
 

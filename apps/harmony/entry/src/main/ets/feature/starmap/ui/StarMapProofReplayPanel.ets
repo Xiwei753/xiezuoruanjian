@@ -191,7 +191,7 @@ export struct StarMapProofReplayPanel {
   private canvasReady: boolean = false
   private settings: RenderingContextSettings = new RenderingContextSettings(true)
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings)
-  private readonly speeds: number[] = [0.5, 1, 2, 4, 8]
+  private readonly speeds: number[] = [0.5, 1, 2, 4, 8, 16, 32]
 
   aboutToAppear() {
     void this.requestFrame(0)
@@ -282,14 +282,17 @@ export struct StarMapProofReplayPanel {
       this.stopPlayback()
       return
     }
+    const target = 200 / Math.max(0.5, this.playbackSpeed)
+    const delay = Math.max(16, Math.round(target))
+    const steps = Math.max(1, Math.round(delay / Math.max(1, target)))
     this.timer = setTimeout((): void => {
       this.timer = -1
-      const frame = this.requestFrame(this.playhead + 1)
+      const frame = this.requestFrame(this.playhead + steps)
       const requestVersion = this.requestVersion
       void frame.then((): void => {
         if (requestVersion === this.requestVersion) this.scheduleNext()
       })
-    }, Math.max(16, Math.round(200 / this.playbackSpeed)))
+    }, delay)
   }
 
   private cycleSpeed(): void {

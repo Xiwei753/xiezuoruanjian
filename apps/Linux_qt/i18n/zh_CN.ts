@@ -4438,6 +4438,10 @@
         <source>鸿蒙</source>
         <translation>鸿蒙</translation>
     </message>
+    <message>
+        <source>速度</source>
+        <translation>速度</translation>
+    </message>
 </context>
 <context>
     <name>StarMapActiveScene</name>
