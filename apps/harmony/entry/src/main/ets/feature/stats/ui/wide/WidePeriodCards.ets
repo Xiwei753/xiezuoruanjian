@@ -77,9 +77,11 @@ export struct WidePeriodCards {
         this.EmptyCards()
       } else {
         Row() {
-          ForEach(this.cards, (card: WritingStatsPeriodCard) => {
-            this.PeriodCard(card)
-          }, (card: WritingStatsPeriodCard) => card.preset)
+          // 四张时段卡顺序固定；按槽位直接渲染，保留子组件状态让数字在刷新时做增减过渡。
+          this.PeriodSlot(0)
+          this.PeriodSlot(1)
+          this.PeriodSlot(2)
+          this.PeriodSlot(3)
         }
         .width('100%')
         .justifyContent(FlexAlign.SpaceBetween)
@@ -107,6 +109,13 @@ export struct WidePeriodCards {
     .justifyContent(FlexAlign.Center)
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
+  }
+
+  @Builder
+  PeriodSlot(index: number) {
+    if (index < this.cards.length) {
+      this.PeriodCard(this.cards[index])
+    }
   }
 
   /** 单张高卡：宽度由 layoutWeight 等分，高度按 0.62 宽高比派生。 */
