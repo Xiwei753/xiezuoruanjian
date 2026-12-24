@@ -129,6 +129,32 @@ Rectangle {
     readonly property int splitHandleWidth:
         root.layoutState ? root.layoutState.splitHandleWidth : 6
 
+    // 左章节栏展开/收起用宽度过渡；收起时内容被宿主裁剪，不瞬间消失。
+    property real sidebarRevealWidth: root.chapterNavigationShown ? root.chapterPaneWidth : 0
+    Behavior on sidebarRevealWidth {
+        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
+    }
+
+    // 右侧工具栏容器目标宽度：工具内容展开宽度 + 可见工具轨。
+    readonly property real rightPaneTargetWidth: {
+        var rail = root.toolRailShown ? root.toolRailWidth : 0
+        if (!root.drawerOpen)
+            return rail
+        var saved = root.layoutState
+            ? root.layoutState.paneWidth(root.pageKey, "right")
+            : root.toolPaneMinWidth
+        var contentWidth = Math.max(root.toolPaneContentMinWidth,
+            saved - root.toolRailWidth)
+        return contentWidth + rail
+    }
+    // 拖拽结束时跳过宽度动画，避免松手瞬间被旧偏好宽度拉回再补动画。
+    property bool rightPaneSnapWidth: false
+    property real rightPaneRevealWidth: root.rightPaneTargetWidth
+    Behavior on rightPaneRevealWidth {
+        enabled: !root.rightPaneSnapWidth && !paneSplitView.resizing
+        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
+    }
+
     // 请求展开的面板是否能与正文共存；空间不足时只让面板让位。
     // Issue #1014：右栏宽度已包含 56vp 工具轨，不再单独给工具轨预留宽度。
     // 每个可见 pane 的预算都包含其原生 SplitView 分隔线。
@@ -523,7 +549,7 @@ Rectangle {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: emptySaveDialog
         modal: true
         width: 360
@@ -1117,62 +1143,69 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
-            WritingChapterNavigation {
-                id: sidebarRect
-                visible: root.chapterNavigationShown
-                Layout.preferredWidth: root.chapterPaneWidth
-                Layout.minimumWidth: Layout.preferredWidth
-                Layout.maximumWidth: Layout.preferredWidth
+            // 章节栏宿主：宽度随 sidebarRevealWidth 过渡，内容在收起时被裁掉。
+            Item {
+                id: sidebarHost
+                visible: root.sidebarRevealWidth > 0.5
+                Layout.preferredWidth: root.sidebarRevealWidth
+                Layout.minimumWidth: root.sidebarRevealWidth
+                Layout.maximumWidth: root.sidebarRevealWidth
                 Layout.fillHeight: true
-                onWidthChanged: root.reportRenderedPane("left", sidebarRect)
-                onVisibleChanged: root.reportRenderedPane("left", sidebarRect)
+                clip: true
+                onWidthChanged: root.reportRenderedPane("left", sidebarHost)
+                onVisibleChanged: root.reportRenderedPane("left", sidebarHost)
 
-                dt: root.dt
-                tree: root.tree
-                workspaceProjectId: root.workspaceProjectId
-                workspaceProjectTitle: root.workspaceProjectTitle
-                currentChapterId: editorController.chapterId
-                referenceNeighbors: root.referenceNeighborRefs
-                // Issue #1051：左树拖动排序/跨卷移动通过 ProjectBackend 落盘。
-                projectBackendRef: root.projectBackendRef
+                WritingChapterNavigation {
+                    id: sidebarRect
+                    anchors.fill: parent
 
-                onOpenChapter: function(pId, vId, cId, cTitle) {
-                    root.openChapter(pId, vId, cId, cTitle)
-                }
-                // Issue #1051 复审：跨卷移动先落盘当前正文，再交给 Core 移动；
-                // 成功后只迁移编辑器卷身份，不重新载入正文。
-                onChapterMoveRequested: function(pId, sourceVolumeId,
-                                                 targetVolumeId, cId, targetIndex) {
-                    root.requestChapterMove(pId, sourceVolumeId, targetVolumeId,
-                                            cId, targetIndex)
-                }
-                onReorderFailed: function(messageKey) {
-                    root.chapterNavigationReorderFailed(messageKey)
-                }
-                onCreateVolumeRequested: function(pId) {
-                    root.createVolumeRequested(pId)
-                }
-                onCreateChapterRequested: function(pId, vId) {
-                    root.createChapterRequested(pId, vId)
-                }
-                // 右键菜单可以在不切换编辑器章节的情况下回放目标章。
-                onChapterReplayRequested: function(chapterId) {
-                    proofReplayDialog.openForChapter(chapterId)
-                }
-                onChapterLinksRequested: function(pId, cId, title) {
-                    chapterLinksDialog.openForChapter(pId, cId, title)
-                }
-                onRenameItemRequested: function(itemData) {
-                    root.renameItemRequested(itemData)
-                }
-                onDeleteItemRequested: function(itemData) {
-                    root.deleteItemRequested(itemData)
+                    dt: root.dt
+                    tree: root.tree
+                    workspaceProjectId: root.workspaceProjectId
+                    workspaceProjectTitle: root.workspaceProjectTitle
+                    currentChapterId: editorController.chapterId
+                    referenceNeighbors: root.referenceNeighborRefs
+                    // Issue #1051：左树拖动排序/跨卷移动通过 ProjectBackend 落盘。
+                    projectBackendRef: root.projectBackendRef
+
+                    onOpenChapter: function(pId, vId, cId, cTitle) {
+                        root.openChapter(pId, vId, cId, cTitle)
+                    }
+                    // Issue #1051 复审：跨卷移动先落盘当前正文，再交给 Core 移动；
+                    // 成功后只迁移编辑器卷身份，不重新载入正文。
+                    onChapterMoveRequested: function(pId, sourceVolumeId,
+                                                     targetVolumeId, cId, targetIndex) {
+                        root.requestChapterMove(pId, sourceVolumeId, targetVolumeId,
+                                                cId, targetIndex)
+                    }
+                    onReorderFailed: function(messageKey) {
+                        root.chapterNavigationReorderFailed(messageKey)
+                    }
+                    onCreateVolumeRequested: function(pId) {
+                        root.createVolumeRequested(pId)
+                    }
+                    onCreateChapterRequested: function(pId, vId) {
+                        root.createChapterRequested(pId, vId)
+                    }
+                    // 右键菜单可以在不切换编辑器章节的情况下回放目标章。
+                    onChapterReplayRequested: function(chapterId) {
+                        proofReplayDialog.openForChapter(chapterId)
+                    }
+                    onChapterLinksRequested: function(pId, cId, title) {
+                        chapterLinksDialog.openForChapter(pId, cId, title)
+                    }
+                    onRenameItemRequested: function(itemData) {
+                        root.renameItemRequested(itemData)
+                    }
+                    onDeleteItemRequested: function(itemData) {
+                        root.deleteItemRequested(itemData)
+                    }
                 }
             }
 
             Item {
                 id: chapterDivider
-                visible: sidebarRect.visible
+                visible: sidebarHost.visible
                 Layout.preferredWidth: root.splitHandleWidth
                 Layout.fillHeight: true
 
@@ -1233,11 +1266,15 @@ Rectangle {
                         return
                     var rightChanged = Math.abs(rightPaneContainer.width
                                                 - paneSplitView.resizeStartRightWidth) > 0.5
-                    if (rightChanged && root.drawerOpen)
+                    if (rightChanged && root.drawerOpen) {
+                        // 拖拽宽度已由 SplitView 生效，跳过过渡避免松手瞬间回弹。
+                        root.rightPaneSnapWidth = true
                         root.layoutState.setDraggedRightWidth(
                             root.pageKey,
                             rightPaneContainer.width
                                 + (rightPaneContainer.railShown ? 0 : root.toolRailWidth))
+                        Qt.callLater(function() { root.rightPaneSnapWidth = false })
+                    }
                 }
 
                 // Middle Area: Toolbar + Editor
@@ -1347,22 +1384,24 @@ Rectangle {
                 id: rightPaneContainer
                 readonly property bool railShown: root.toolRailShown
                 readonly property bool contentShown: root.drawerOpen
-                visible: railShown || contentShown
-                SplitView.minimumWidth:
+                // 收起动画期间继续保留工具内容，避免只剩空容器滑出。
+                readonly property bool contentRetained:
+                    contentShown
+                    || root.rightPaneRevealWidth
+                       > (railShown ? root.toolRailWidth : 0) + 0.5
+                readonly property real targetMinWidth:
                     (contentShown ? root.toolPaneContentMinWidth : 0)
                     + (railShown ? root.toolRailWidth : 0)
-                SplitView.preferredWidth:
-                    (contentShown
-                        ? Math.max(root.toolPaneContentMinWidth,
-                                   (root.layoutState
-                                        ? root.layoutState.paneWidth(root.pageKey, "right")
-                                        : root.toolPaneMinWidth)
-                                   - root.toolRailWidth)
-                        : 0)
-                    + (railShown ? root.toolRailWidth : 0)
-                SplitView.maximumWidth:
+                readonly property real targetMaxWidth:
                     contentShown ? root.toolPaneMaxWidth
                                  : (railShown ? root.toolRailWidth : 0)
+                visible: railShown || contentShown || root.rightPaneRevealWidth > 0.5
+                // 过渡过程中最小/最大宽度跟随 revealWidth，防止 SplitView 首帧钳到目标值。
+                SplitView.minimumWidth: Math.min(root.rightPaneRevealWidth,
+                                                 rightPaneContainer.targetMinWidth)
+                SplitView.preferredWidth: root.rightPaneRevealWidth
+                SplitView.maximumWidth: Math.max(root.rightPaneRevealWidth,
+                                                 rightPaneContainer.targetMaxWidth)
                 onWidthChanged: root.reportRenderedPane("right", rightPaneContainer)
                 onVisibleChanged: root.reportRenderedPane("right", rightPaneContainer)
                 color: "transparent"
@@ -1381,6 +1420,7 @@ Rectangle {
                         editorBackendRef: root.editorBackendRef
                         editorControllerRef: editorController
                         isOpen: root.drawerOpen
+                        keepVisible: rightPaneContainer.contentRetained
                         selectedTool: root.drawerTool
                         // Issue #835：透传星图后端与 appState 给 RightDrawer（任务 4 已加属性）。
                         starmapBackendRef: root.starmapBackendRef
@@ -1588,9 +1628,11 @@ Rectangle {
             ? Kirigami.Theme.focusColor
             : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
         border.width: 1
-        x: !root.chapterNavigationShown
-           ? Kirigami.Units.smallSpacing
-           : Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing, sidebarRect.width - width / 2))
+        x: root.chapterNavigationShown || root.sidebarRevealWidth > 0.5
+           ? Math.max(Kirigami.Units.smallSpacing,
+                      Math.min(root.width - width - Kirigami.Units.smallSpacing,
+                               sidebarRect.width - width / 2))
+           : Kirigami.Units.smallSpacing
         y: Math.round((root.height - height) / 2)
 
         Behavior on color { ColorAnimation { duration: motion.hoverMs } }

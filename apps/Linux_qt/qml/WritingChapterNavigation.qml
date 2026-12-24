@@ -958,7 +958,7 @@ Rectangle {
         }
 
         // Tree context menu
-        Menu {
+        MotionMenu {
             id: treeContextMenu
             objectName: "writingDirectoryContextMenu"
             property string itemType: ""

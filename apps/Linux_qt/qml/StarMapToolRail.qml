@@ -6,6 +6,7 @@ import org.kde.kirigami as Kirigami
 Rectangle {
     id: root
     required property var dt
+    MotionTokens { id: motion }
     property real railWidth: 56
     property string selectedTool: ""
     property bool drawerOpen: false
@@ -32,6 +33,7 @@ Rectangle {
                 { key: "tags", label: qsTr("标签"), icon: "tag", enabled: true }
             ]
             ItemDelegate {
+                id: railDelegate
                 required property var modelData
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: Math.round(root.railWidth - Kirigami.Units.smallSpacing)
@@ -44,11 +46,37 @@ Rectangle {
                 highlighted: root.selectedTool === modelData.key && root.drawerOpen
                 enabled: true
                 opacity: modelData.enabled ? 1.0 : 0.65
+                transformOrigin: Item.Center
+                scale: down ? 0.96 : 1.0
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: motion.pressMs
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 ToolTip.visible: hovered
                 ToolTip.text: modelData.key === "ai"
                     ? (root.agentAvailable ? qsTr("打开 AI 会话") : qsTr("管理本机 Agent"))
                     : modelData.label
                 onClicked: root.toolRequested(modelData.key)
+
+                // 选中态的窄指示条淡入淡出，不改变原有高亮与点击行为。
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    z: 1
+                    width: 2
+                    height: Math.round(parent.height * 0.5)
+                    radius: 1
+                    color: Kirigami.Theme.highlightColor
+                    opacity: railDelegate.highlighted ? 1 : 0
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: motion.hoverMs
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                }
             }
         }
 
@@ -62,6 +90,14 @@ Rectangle {
                                          : "qrc:/icons/starmap-chevron-left.svg"
             icon.color: Kirigami.Theme.textColor
             display: AbstractButton.IconOnly
+            transformOrigin: Item.Center
+            scale: down ? 0.96 : 1.0
+            Behavior on scale {
+                NumberAnimation {
+                    duration: motion.pressMs
+                    easing.type: Easing.OutCubic
+                }
+            }
             ToolTip.visible: hovered
             ToolTip.text: root.drawerOpen ? qsTr("收起工具面板") : qsTr("展开工具面板")
             onClicked: root.drawerToggled()

@@ -12,7 +12,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import Sujian 1.0
 
-Dialog {
+MotionDialog {
     id: root
 
     property var editorBackendRef: null
@@ -515,7 +515,7 @@ Dialog {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: aliasDialog
         property string targetDeviceId: ""
         objectName: "proofDeviceAliasDialog"
@@ -572,7 +572,7 @@ Dialog {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: exportDialog
         objectName: "proofExportDialog"
         onClosed: exportArea.clear()

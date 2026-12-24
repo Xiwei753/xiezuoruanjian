@@ -650,7 +650,7 @@ Item {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: linkChoiceDialog
         title: qsTr("选择链接目标")
         modal: true
@@ -684,7 +684,7 @@ Item {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: linkActivationErrorDialog
         title: qsTr("无法打开链接")
         modal: true

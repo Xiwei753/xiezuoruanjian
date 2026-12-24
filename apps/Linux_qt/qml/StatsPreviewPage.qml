@@ -685,7 +685,7 @@ Rectangle {
     }
 
     // ── 自选区间 Dialog：确认起止日期后按实际区间请求 ──
-    Dialog {
+    MotionDialog {
         id: customRangeDialog
         title: qsTr("选择自选区间")
         modal: true
@@ -802,7 +802,7 @@ Rectangle {
     }
 
     // 使用 Qt 日历控件及应用自身翻译，避免依赖宿主额外注入 KDE 翻译函数。
-    Dialog {
+    MotionDialog {
         id: datePicker
         modal: true
         focus: true

@@ -142,7 +142,7 @@ Rectangle {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: goalDialog
         objectName: "dailyWritingGoalDialog"
         parent: Overlay.overlay

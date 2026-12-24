@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls
 
-Menu {
+MotionMenu {
     id: editorContextMenu
 
     property var editorItem: null
@@ -104,7 +104,7 @@ Menu {
         onTriggered: editorContextMenu.openLinkPicker(null)
     }
 
-    Popup {
+    MotionPopup {
         id: annotationTagsPopup
         modal: true
         anchors.centerIn: Overlay.overlay
@@ -138,7 +138,7 @@ Menu {
         }
     }
 
-    Popup {
+    MotionPopup {
         id: annotationLinkPopup
         modal: true
         anchors.centerIn: Overlay.overlay

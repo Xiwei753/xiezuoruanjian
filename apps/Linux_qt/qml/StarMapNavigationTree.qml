@@ -508,7 +508,7 @@ Rectangle {
         }
     }
 
-    Menu {
+    MotionMenu {
         id: createMenu
 
         MenuItem {
@@ -522,7 +522,7 @@ Rectangle {
         }
     }
 
-    Menu {
+    MotionMenu {
         id: rowMenu
 
         MenuItem {

@@ -768,7 +768,7 @@ Rectangle {
         }
     }
 
-    Menu {
+    MotionMenu {
         id: contextMenu
         property var entryIds: []
         readonly property bool singleAsset: rowKind !== "folder" && entryIds.length === 1
@@ -846,7 +846,7 @@ Rectangle {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: deleteDialog
         objectName: "deleteLibraryAssetsDialog"
         property var assets: []
@@ -884,7 +884,7 @@ Rectangle {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: newFolderDialog
         title: qsTr("新建文件夹")
         modal: true
@@ -910,7 +910,7 @@ Rectangle {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: referencesDialog
         property string referenceTitle: ""
         property var references: []
@@ -939,7 +939,7 @@ Rectangle {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: messageDialog
         property string text: ""
         modal: true

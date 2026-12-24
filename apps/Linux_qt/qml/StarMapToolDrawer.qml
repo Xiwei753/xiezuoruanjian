@@ -6,6 +6,7 @@ import org.kde.kirigami as Kirigami
 Rectangle {
     id: root
     required property var dt
+    MotionTokens { id: motion }
     property string selectedTool: "tags"
     property bool isOpen: false
     property bool aiAvailable: false
@@ -44,6 +45,16 @@ Rectangle {
             tagsPanel.refreshReferenceTitles()
     }
 
+    Component.onCompleted: {
+        // TagsPanel 自身带有 visible 刷新与完成回调，这里只负责把初始可见面板
+        // 直接摆到终态，避免与其内部处理互相覆盖。
+        if (tagsPanel.visible) {
+            tagsEnter.stop()
+            tagsPanel.opacity = 1
+            tagsShift.y = 0
+        }
+    }
+
     visible: isOpen
     clip: true
     color: Kirigami.Theme.alternateBackgroundColor
@@ -69,6 +80,14 @@ Rectangle {
                 icon.source: "qrc:/icons/starmap-close.svg"
                 icon.color: Kirigami.Theme.textColor
                 display: AbstractButton.IconOnly
+                transformOrigin: Item.Center
+                scale: down ? 0.96 : 1.0
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: motion.pressMs
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 onClicked: root.closeRequested()
             }
         }
@@ -80,6 +99,48 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
+            // 工具内容切换：由可见性变化触发 NumberAnimation 淡入 + 轻微下沉上移，
+            // 不用 Behavior 驱动 opacity 0→1，避免反向切换时回头动画。
+            opacity: 0
+            transform: Translate { id: materialShift; y: 6 }
+            onVisibleChanged: {
+                if (visible) {
+                    if (motion.menuMs > 0) {
+                        materialEnter.restart()
+                    } else {
+                        opacity = 1
+                        materialShift.y = 0
+                    }
+                } else {
+                    materialEnter.stop()
+                }
+            }
+            Component.onCompleted: {
+                if (visible) {
+                    materialEnter.stop()
+                    opacity = 1
+                    materialShift.y = 0
+                }
+            }
+            ParallelAnimation {
+                id: materialEnter
+                NumberAnimation {
+                    target: materialPane
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: motion.menuMs
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: materialShift
+                    property: "y"
+                    from: 6
+                    to: 0
+                    duration: motion.menuMs
+                    easing.type: Easing.OutCubic
+                }
+            }
         }
 
         TagsPanel {
@@ -87,6 +148,42 @@ Rectangle {
             visible: root.selectedTool === "tags"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            opacity: 0
+            transform: Translate { id: tagsShift; y: 6 }
+            ParallelAnimation {
+                id: tagsEnter
+                NumberAnimation {
+                    target: tagsPanel
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: motion.menuMs
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: tagsShift
+                    property: "y"
+                    from: 6
+                    to: 0
+                    duration: motion.menuMs
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Connections {
+                target: tagsPanel
+                function onVisibleChanged() {
+                    if (tagsPanel.visible) {
+                        if (motion.menuMs > 0) {
+                            tagsEnter.restart()
+                        } else {
+                            tagsPanel.opacity = 1
+                            tagsShift.y = 0
+                        }
+                    } else {
+                        tagsEnter.stop()
+                    }
+                }
+            }
             dt: root.dt
             annotationBackendRef: root.annotationBackendRef
             searchBackendRef: root.searchBackendRef
@@ -98,9 +195,50 @@ Rectangle {
         }
 
         AiToolPanel {
+            id: aiPanel
             visible: root.selectedTool === "ai"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            opacity: 0
+            transform: Translate { id: aiShift; y: 6 }
+            onVisibleChanged: {
+                if (visible) {
+                    if (motion.menuMs > 0) {
+                        aiEnter.restart()
+                    } else {
+                        opacity = 1
+                        aiShift.y = 0
+                    }
+                } else {
+                    aiEnter.stop()
+                }
+            }
+            Component.onCompleted: {
+                if (visible) {
+                    aiEnter.stop()
+                    opacity = 1
+                    aiShift.y = 0
+                }
+            }
+            ParallelAnimation {
+                id: aiEnter
+                NumberAnimation {
+                    target: aiPanel
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: motion.menuMs
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: aiShift
+                    property: "y"
+                    from: 6
+                    to: 0
+                    duration: motion.menuMs
+                    easing.type: Easing.OutCubic
+                }
+            }
             dt: root.dt
             agentCliBackendRef: root.agentCliBackendRef
             runtimeBackendRef: root.agentRuntimeBackendRef

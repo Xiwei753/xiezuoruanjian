@@ -170,7 +170,7 @@ Rectangle {
         color: Kirigami.Theme.disabledTextColor
     }
 
-    Menu {
+    MotionMenu {
         id: contextMenu
         property var itemData: null
 

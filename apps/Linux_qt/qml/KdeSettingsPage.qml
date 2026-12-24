@@ -49,7 +49,7 @@ ScrollView {
         onAccepted: HandwritingPreferences.selectPreset("system", selectedFont.family)
     }
 
-    Dialog {
+    MotionDialog {
         id: fontMenu
         objectName: "bodyFontMenu"
         parent: Overlay.overlay

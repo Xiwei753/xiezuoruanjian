@@ -497,7 +497,7 @@ Rectangle {
                     onClicked: actionMenu.popup()
                 }
 
-                Controls.Menu {
+                MotionMenu {
                     id: actionMenu
                     Repeater {
                         model: footerRect._actionModel

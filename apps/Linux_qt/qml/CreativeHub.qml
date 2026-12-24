@@ -70,6 +70,32 @@ Rectangle {
     signal deleteProjectsRequested(var projects)
     signal referenceTargetRequested(var target)
 
+    MotionTokens { id: motion }
+
+    // 作品 / 星图 / 统计切换时内容淡入并轻微上移，顺序沿用原有 tab 状态。
+    NumberAnimation {
+        id: tabContentFade
+        target: tabContent
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: motion.menuMs
+        easing.type: Easing.OutCubic
+    }
+    NumberAnimation {
+        id: tabContentSlide
+        target: tabContentTranslate
+        property: "y"
+        from: Kirigami.Units.smallSpacing
+        to: 0
+        duration: motion.menuMs
+        easing.type: Easing.OutCubic
+    }
+    onCurrentTabChanged: {
+        tabContentFade.restart()
+        tabContentSlide.restart()
+    }
+
     color: Kirigami.Theme.backgroundColor
 
     // Issue #1016：顶栏品牌区读取本次真实渲染宽度，而不是期望宽度。
@@ -158,10 +184,13 @@ Rectangle {
         }
 
         // Content：三个 tab 仍复用原 Loader，不因顶栏上移重建页面状态。
+        // currentIndex 切换时由 tabContentFade / tabContentSlide 驱动淡入与上移。
         StackLayout {
+            id: tabContent
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: root.currentTab
+            transform: Translate { id: tabContentTranslate }
 
             Loader {
                 Layout.fillWidth: true

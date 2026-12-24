@@ -257,6 +257,7 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/ProofReplayDialog.qml" as "ProofReplayDialog.qml",
     "qml/StarMapProofReplayDialog.qml" as "StarMapProofReplayDialog.qml",
     "qml/MotionMenu.qml" as "MotionMenu.qml",
+    "qml/MotionPopup.qml" as "MotionPopup.qml",
     "qml/SectionHeader.qml" as "SectionHeader.qml",
     "qml/DesktopWheelScrollHandler.qml" as "DesktopWheelScrollHandler.qml",
     "qml/WorkspaceTree.qml" as "WorkspaceTree.qml",

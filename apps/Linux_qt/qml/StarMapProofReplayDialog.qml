@@ -13,7 +13,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-Dialog {
+MotionDialog {
     id: root
     modal: true
     title: qsTr("星图创作记录")

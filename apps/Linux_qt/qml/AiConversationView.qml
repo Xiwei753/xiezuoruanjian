@@ -862,7 +862,7 @@ Item {
                         ToolTip.text: qsTr("更多操作")
                         onClicked: moreActionsMenu.popup()
 
-                        Menu {
+                        MotionMenu {
                             id: moreActionsMenu
                             width: Math.min(Kirigami.Units.gridUnit * 20,
                                             Math.max(root.width - Kirigami.Units.smallSpacing,
@@ -952,7 +952,7 @@ Item {
                             ? String(root.conversation.id || "") : ""
                         onClicked: conversationMenu.popup()
 
-                        Menu {
+                        MotionMenu {
                             id: conversationMenu
                             width: Math.min(Kirigami.Units.gridUnit * 20,
                                             Math.max(root.width - Kirigami.Units.smallSpacing,
@@ -1016,7 +1016,7 @@ Item {
                             modelPopup.open()
                         }
 
-                        Popup {
+                        MotionPopup {
                             id: modelPopup
                             parent: modelPickerButton
 

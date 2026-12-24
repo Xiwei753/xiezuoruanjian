@@ -56,6 +56,8 @@ Kirigami.ApplicationWindow {
         settingsBackendRef: settingsBackend
     }
 
+    MotionTokens { id: motion }
+
     // Issue #912：深浅色以「实际显示的 KDE/Breeze 调色板」为准，而不是
     // Qt.styleHints.colorScheme。壳层底色来自 Kirigami.Theme，因此用它的
     // backgroundColor 与 textColor 亮度对比得到真实深浅；Kirigami.Theme 的
@@ -1470,6 +1472,16 @@ Kirigami.ApplicationWindow {
            ? "starmap.workspace"
            : desktopLayout.hubPageKey(appController.hubTab))
     readonly property bool topBarCollapsed: desktopLayout.isCollapsed("writing", "topBar")
+    // 顶栏显隐走高度/透明度过渡，不再瞬间切换 visible 让下方页面跳一下。
+    readonly property bool desktopTopBarShown: rootHasWorkspace
+        && !(window.desktopTopBarMode === "writing" && window.topBarCollapsed)
+    property real desktopTopBarReveal: window.desktopTopBarShown ? 1 : 0
+    Behavior on desktopTopBarReveal {
+        NumberAnimation {
+            duration: motion.paneMs
+            easing.type: Easing.OutCubic
+        }
+    }
 
     property string previousEditorText: ""
 
@@ -1966,8 +1978,12 @@ Kirigami.ApplicationWindow {
 
         DesktopTopBar {
             Layout.fillWidth: true
-            visible: rootHasWorkspace
-                     && !(window.desktopTopBarMode === "writing" && window.topBarCollapsed)
+            // 高度/透明度由 desktopTopBarReveal 驱动，展开/收起时下方页面顺势移动；
+            // 完全收起后再移出布局，避免隐藏项仍占 0 以外的高度。
+            Layout.preferredHeight: window.desktopTopBarReveal * implicitHeight
+            visible: window.desktopTopBarShown || window.desktopTopBarReveal > 0.001
+            opacity: window.desktopTopBarReveal
+            clip: true
             mode: window.desktopTopBarMode
             pageKey: window.desktopPageKey
             layoutState: desktopLayout
@@ -2047,6 +2063,18 @@ Kirigami.ApplicationWindow {
             id: starmapWorkspaceLoader
             anchors.fill: parent
             active: rootHasWorkspace && appController.inStarmap
+            // 页面进入时淡入并轻微上移，避免路由切换生硬跳变。
+            property real entryReveal: 0
+            opacity: entryReveal
+            transform: Translate { y: (1 - entryReveal) * 12 }
+            Behavior on entryReveal {
+                NumberAnimation { duration: motion.dialogMs; easing.type: Easing.OutCubic }
+            }
+            onLoaded: entryReveal = 1
+            onActiveChanged: {
+                if (!active)
+                    entryReveal = 0
+            }
             sourceComponent: StarMapWorkspace {
                 dt: designTokens
                 workspaceGeneration: window.currentWorkspaceGeneration()
@@ -2111,6 +2139,17 @@ Kirigami.ApplicationWindow {
             id: creativeHubLoader
             anchors.fill: parent
             active: rootHasWorkspace && appController.route === "hub"
+            property real entryReveal: 0
+            opacity: entryReveal
+            transform: Translate { y: (1 - entryReveal) * 12 }
+            Behavior on entryReveal {
+                NumberAnimation { duration: motion.dialogMs; easing.type: Easing.OutCubic }
+            }
+            onLoaded: entryReveal = 1
+            onActiveChanged: {
+                if (!active)
+                    entryReveal = 0
+            }
             sourceComponent: CreativeHub {
                 handdrawnBackend: settingsBackend
                 dt: designTokens
@@ -2177,10 +2216,21 @@ Kirigami.ApplicationWindow {
             id: writingWorkspaceLoader
             anchors.fill: parent
             active: rootHasWorkspace && appController.inWriting
+            property real entryReveal: 0
+            opacity: entryReveal
+            transform: Translate { y: (1 - entryReveal) * 12 }
+            Behavior on entryReveal {
+                NumberAnimation { duration: motion.dialogMs; easing.type: Easing.OutCubic }
+            }
+            onActiveChanged: {
+                if (!active)
+                    entryReveal = 0
+            }
             // Issue #762 评论 5826175490 第 4 点：作品从全局冲突入口打开时，
             // Loader 到这里才有 item，补交待选中的冲突路径。
             onLoaded: {
                 window.applyPendingConflictPath()
+                entryReveal = 1
             }
             sourceComponent: WritingWorkspace {
                 dt: designTokens
@@ -2340,7 +2390,15 @@ Kirigami.ApplicationWindow {
             id: emptyWorkspaceLoader
             anchors.fill: parent
             active: !rootHasWorkspace
+            property real entryReveal: 0
+            opacity: entryReveal
+            transform: Translate { y: (1 - entryReveal) * 12 }
+            Behavior on entryReveal {
+                NumberAnimation { duration: motion.dialogMs; easing.type: Easing.OutCubic }
+            }
+            onLoaded: entryReveal = 1
             onActiveChanged: {
+                if (!active) entryReveal = 0
                 window.debugLog("app", "empty_workspace_loader_active_changed", "active=" + active);
             }
             sourceComponent: EmptyWorkspace {
@@ -2364,7 +2422,15 @@ Kirigami.ApplicationWindow {
     // 非模态状态条：持续显示本轮同步的排队、运行或终态信息，不阻挡编辑区操作。
     Rectangle {
         id: manualSyncFeedbackBanner
-        visible: window.manualSyncFeedbackVisible && window.manualSyncFeedbackText.length > 0
+        readonly property bool bannerShown:
+            window.manualSyncFeedbackVisible && window.manualSyncFeedbackText.length > 0
+        property real bannerReveal: bannerShown ? 1 : 0
+        visible: bannerShown || bannerReveal > 0.001
+        opacity: bannerReveal
+        transform: Translate { y: (1 - bannerReveal) * 8 }
+        Behavior on bannerReveal {
+            NumberAnimation { duration: motion.menuMs; easing.type: Easing.OutCubic }
+        }
         z: 1000
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
@@ -2427,7 +2493,7 @@ Kirigami.ApplicationWindow {
     }
 
     // Issue #900: 用 KDE Controls 标准 Dialog 替换手绘背景与按钮，交由 Breeze 样式渲染。
-    Dialog {
+    MotionDialog {
         id: confirmDialog
         property string actionType: ""
         property var contextData: ({})
@@ -2525,7 +2591,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: errorDialog
         property string message: ""
         title: qsTr("提示")
@@ -2541,7 +2607,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: annotationEntryDetailsDialog
         property var entry: null
         title: entry ? String(entry.canonicalName || qsTr("登记名称")) : qsTr("登记名称")
@@ -2621,7 +2687,7 @@ Kirigami.ApplicationWindow {
     }
 
 
-    Dialog {
+    MotionDialog {
         id: inputDialog
         property string actionType: ""
         property string projectId: ""

@@ -59,6 +59,8 @@ Rectangle {
     property var starMapControllerRef: null
     property var appState: ({})
     property bool isOpen: false
+    // 外部容器收起动画期间保留内容可见，直到栏宽滑到工具轨宽度。
+    property bool keepVisible: false
     // Issue #829：当前工具 key（"" 表示 pane 收起）。
     // 手稿固定入口是 starmap / ai / correction；conflict 只在确有冲突时追加。
     // stats 旧内容仍保留给已有调用，不再作为宽屏 rail 的常驻入口。
@@ -336,7 +338,33 @@ Rectangle {
     clip: true
     // Issue #1014：本组件只负责工具内容；折叠/展开由 WritingWorkspace 的
     // 右侧容器统一控制，容器收起时 rail 与本面板一起消失。
-    visible: isOpen
+    visible: isOpen || keepVisible
+
+    MotionTokens { id: motion }
+
+    // 工具切换 / 首次展开时，内容淡入并轻微上移，开关仍由外部 isOpen 决定。
+    NumberAnimation {
+        id: panelContentFade
+        target: contentArea
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: motion.menuMs
+        easing.type: Easing.OutCubic
+    }
+    NumberAnimation {
+        id: panelContentSlide
+        target: contentTranslate
+        property: "y"
+        from: Kirigami.Units.smallSpacing
+        to: 0
+        duration: motion.menuMs
+        easing.type: Easing.OutCubic
+    }
+    function animatePanelContentIn() {
+        panelContentFade.restart()
+        panelContentSlide.restart()
+    }
 
     Timer {
         id: embeddedViewSaveTimer
@@ -360,6 +388,7 @@ Rectangle {
     onIsOpenChanged: {
         if (root.isOpen) {
             root.markCurrentPanelLoaded()
+            root.animatePanelContentIn()
             Qt.callLater(root.restoreEmbeddedStarmapView)
             if (root.selectedTool === "starmap" && root.embeddedStarmapId !== "")
                 Qt.callLater(root.applyPendingEmbeddedViewRestore)
@@ -369,6 +398,7 @@ Rectangle {
     }
     onSelectedToolChanged: {
         root.markCurrentPanelLoaded()
+        root.animatePanelContentIn()
 
         if (root.selectedTool === "starmap") {
             Qt.callLater(root.restoreEmbeddedStarmapView)
@@ -493,9 +523,11 @@ Rectangle {
 
             // Content area
             Item {
+                id: contentArea
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
+                transform: Translate { id: contentTranslate }
 
                 // Issue #1016：AI 面板承载真实会话；Agent CLI 清单收为
                 // 可展开的管理区，与设置页共享同一份选择。
@@ -759,7 +791,7 @@ Rectangle {
         }
     }
 
-    Popup {
+    MotionPopup {
         id: annotationLinkPickerPopup
         modal: true
         anchors.centerIn: Overlay.overlay

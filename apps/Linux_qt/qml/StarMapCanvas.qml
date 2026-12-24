@@ -2587,7 +2587,7 @@ Item {
     }
 
     // Context Menus
-    Menu {
+    MotionMenu {
         id: bgContextMenu
 
         background: Rectangle {
@@ -2663,7 +2663,7 @@ Item {
         }
     }
 
-    Menu {
+    MotionMenu {
         id: nodeContextMenu
 
         background: Rectangle {
@@ -2831,7 +2831,7 @@ Item {
         }
     }
 
-    Menu {
+    MotionMenu {
         id: edgeContextMenu
 
         background: Rectangle {
@@ -2885,7 +2885,7 @@ Item {
     }
 
     // Issue #796 评论 5886483653: Embed 右键菜单：编辑名称 / 移动 / 删除
-    Menu {
+    MotionMenu {
         id: embedContextMenu
 
         background: Rectangle {
@@ -3052,7 +3052,7 @@ Item {
     }
 
     // Issue #796 评论 5886483653: 弹窗改 Qt Quick Controls Popup。
-    Popup {
+    MotionPopup {
         id: renameDialog
         modal: true
         focus: true
@@ -3190,7 +3190,7 @@ Item {
     }
 
     // Issue #793 评论 5884923277: 新建节点/子星图 Dialog
-    Popup {
+    MotionPopup {
         id: createDialog
         modal: true
         focus: true
@@ -3346,7 +3346,7 @@ Item {
     // 列出该 source 已有的内部链接，可删除；"选择目标"进入 linkArmed，
     // 下一次点 node/embed 是 target（不填 URI，不是外部超链接）。
     // ---------------------------------------------------------------------------
-    Popup {
+    MotionPopup {
         id: linkDialog
         modal: true
         focus: true

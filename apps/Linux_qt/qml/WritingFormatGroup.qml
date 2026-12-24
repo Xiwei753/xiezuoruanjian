@@ -167,7 +167,7 @@ Rectangle {
     }
 
     // === Font Size Popover ===
-    Popup {
+    MotionPopup {
         id: fontPopover
         y: root.height + Kirigami.Units.smallSpacing
         x: 60
@@ -262,7 +262,7 @@ Rectangle {
     }
 
     // === Line Spacing Popover ===
-    Popup {
+    MotionPopup {
         id: lineSpacingPopover
         y: root.height + Kirigami.Units.smallSpacing
         x: 100
@@ -336,7 +336,7 @@ Rectangle {
     }
 
     // === Layout Popover ===
-    Popup {
+    MotionPopup {
         id: layoutPopover
         y: root.height + Kirigami.Units.smallSpacing
         x: 180

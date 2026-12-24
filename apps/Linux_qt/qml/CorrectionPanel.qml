@@ -188,7 +188,7 @@ Item {
                             onClicked: suggestionMenu.popup()
                         }
 
-                        Menu {
+                        MotionMenu {
                             id: suggestionMenu
 
                             MenuItem {
@@ -396,7 +396,7 @@ Item {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: ignoredDialog
         property var rows: []
         property string errorMessage: ""
@@ -496,7 +496,7 @@ Item {
 
     // The engine's suggested span may be only one character, while a work
     // dictionary entry must be the author-confirmed complete name or term.
-    Dialog {
+    MotionDialog {
         id: dictionaryEntryDialog
         property var suggestion: null
         title: qsTr("加入作品词典")
@@ -559,7 +559,7 @@ Item {
 
     // Only explicit author relations are allowed. There is no automatic
     // similarity lookup for names that were never registered.
-    Dialog {
+    MotionDialog {
         id: entityNameDialog
         property var suggestion: null
         title: qsTr("登记名称对应")

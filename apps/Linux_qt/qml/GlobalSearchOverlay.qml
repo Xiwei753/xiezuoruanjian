@@ -47,6 +47,28 @@ Item {
     signal resultActivated(var result)
     signal closed()
 
+    MotionTokens { id: motion }
+
+    // 打开时遮罩整体淡入、面板轻微上移；关闭保持同步隐藏以免残影挡住操作。
+    NumberAnimation {
+        id: searchOpenFade
+        target: root
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: motion.dialogMs
+        easing.type: Easing.OutCubic
+    }
+    NumberAnimation {
+        id: searchOpenSlide
+        target: searchPanelTranslate
+        property: "y"
+        from: Kirigami.Units.gridUnit * 0.75
+        to: 0
+        duration: motion.dialogMs
+        easing.type: Easing.OutCubic
+    }
+
     function open(ctx) {
         if (!visible && Window.window)
             previousFocusItem = Window.window.activeFocusItem
@@ -62,6 +84,8 @@ Item {
         debounceTimer.stop()
         queryField.text = ""
         visible = true
+        searchOpenFade.restart()
+        searchOpenSlide.restart()
         Qt.callLater(function() {
             if (root.visible)
                 queryField.forceActiveFocus()
@@ -244,6 +268,7 @@ Item {
 
     Rectangle {
         id: panel
+        transform: Translate { id: searchPanelTranslate }
         anchors.centerIn: parent
         width: Math.min(760, root.width, Math.max(360, root.width - Kirigami.Units.gridUnit * 4))
         height: Math.min(620, Math.max(320, root.height - Kirigami.Units.gridUnit * 5))

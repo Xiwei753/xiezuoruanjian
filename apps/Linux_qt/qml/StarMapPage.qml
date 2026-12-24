@@ -325,7 +325,7 @@ Rectangle {
     }
 
     // 右键菜单：打开 / 重命名 / 删除
-    Menu {
+    MotionMenu {
         id: starmapContextMenu
         property string starmapId: ""
         property string starmapTitle: ""
@@ -353,7 +353,7 @@ Rectangle {
     }
 
     // 新建星图对话框
-    Dialog {
+    MotionDialog {
         id: createDialog
         property string starmapTitle: ""
         modal: true
@@ -414,7 +414,7 @@ Rectangle {
     }
 
     // 重命名对话框
-    Dialog {
+    MotionDialog {
         id: renameDialog
         property string starmapId: ""
         property string currentTitle: ""
@@ -476,7 +476,7 @@ Rectangle {
     }
 
     // 删除确认对话框
-    Dialog {
+    MotionDialog {
         id: deleteDialog
         objectName: "deleteStarMapsDialog"
         property var starmaps: []

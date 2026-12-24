@@ -1063,7 +1063,7 @@ ColumnLayout {
     // 透明还会让底下设置控件透出来并被误触。改用 Popup 挂窗口级坐标系，模态层阻止
     // 底下设置项受误触，尺寸由 overlay 可用宽高约束，footer 始终可达。复用同一个
     // SyncConflictPanel（保持透明根背景供 RightDrawer 复用），背景归 Popup 容器负责。
-    Popup {
+    MotionPopup {
         id: appConflictPopup
         modal: true
         focus: true

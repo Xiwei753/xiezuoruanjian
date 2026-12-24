@@ -846,11 +846,22 @@ Item {
         // ── 左栏：星图目录 ──
         Rectangle {
             id: leftPaneContainer
-            visible: !root.embedded && !root.leftPaneCollapsed
+            // 展开/收起用 revealWidth 过渡宽度；内容随容器裁剪显示，收起到底后再隐藏，
+            // 避免内容当帧消失、只剩空栏滑出。
+            readonly property real targetRevealWidth:
+                !root.embedded && !root.leftPaneCollapsed ? root.directoryDockWidth : 0
+            property real revealWidth: targetRevealWidth
+            visible: targetRevealWidth > 0 || revealWidth > 0.5
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            width: visible ? root.directoryDockWidth : 0
+            width: revealWidth
+            Behavior on revealWidth {
+                NumberAnimation {
+                    duration: motion.paneMs
+                    easing.type: Easing.OutCubic
+                }
+            }
             onWidthChanged: root.reportRenderedPane("left", leftPaneContainer)
             onVisibleChanged: root.reportRenderedPane("left", leftPaneContainer)
             color: "transparent"
@@ -908,7 +919,11 @@ Item {
             anchors.left: leftPaneContainer.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            width: leftPaneContainer.visible ? root.splitHandleWidth : 0
+            // 分隔条随左侧目录宽度比例收放，避免收起完成时跳掉整条宽度。
+            width: leftPaneContainer.visible
+                ? Math.round(root.splitHandleWidth * Math.max(0, Math.min(1,
+                    leftPaneContainer.revealWidth / Math.max(1, root.directoryDockWidth))))
+                : 0
             visible: width > 0
 
             Rectangle {
@@ -960,16 +975,27 @@ Item {
 
             onResizingChanged: {
                 if (paneSplitView.resizing) {
+                    // 开始拖拽：停掉展开/收起过渡，宽度交给 SplitView 原生拖拽。
+                    rightPaneSlot.jumpRevealWidth(rightPaneSlot.width)
                     paneSplitView.resizeStartRightWidth = rightPaneSlot.width
                     return
                 }
-                if (!root.layoutState || root.compactTools)
-                    return
-                var rightChanged = Math.abs(rightPaneSlot.width
+                var actualWidth = rightPaneSlot.width
+                var rightChanged = Math.abs(actualWidth
                                             - paneSplitView.resizeStartRightWidth) > 0.5
-                if (rightChanged && rightPaneSlot.visible)
-                    root.layoutState.setDraggedRightWidth(root.pageKey,
-                                                     rightPaneSlot.width)
+                // 松手：先禁用 Behavior 把 revealWidth 对齐真实宽度，再保存拖拽宽度，
+                // 避免保存后目标宽度变化触发回弹动画。
+                rightPaneSlot.syncRevealWidthGuard = true
+                rightPaneSlot.revealWidth = actualWidth
+                if (rightChanged && !root.compactTools) {
+                    if (root.layoutState && rightPaneSlot.visible)
+                        root.layoutState.setDraggedRightWidth(root.pageKey, actualWidth)
+                    else if (!root.layoutState)
+                        rightPaneSlot.fallbackDraggedWidth = actualWidth
+                }
+                rightPaneSlot.syncRevealWidthGuard = false
+                // 目标宽度若有变化（保存、折叠、紧凑切换或只点了分隔条），继续过渡到目标。
+                rightPaneSlot.animateToTarget()
             }
 
             // ── 中栏：唯一一块星图画布；DropArea 作为覆盖层留在同一窗格内 ──
@@ -1080,12 +1106,64 @@ Item {
             // 宽窗为整个右栏留位，窄窗只保留工具轨。
             Item {
                 id: rightPaneSlot
-                visible: !root.embedded && !root.rightPaneCollapsed
-                SplitView.minimumWidth: root.compactTools ? root.toolRailWidth : root.rightPaneMinWidth
-                SplitView.preferredWidth: root.compactTools ? root.toolRailWidth
-                    : (root.layoutState ? root.layoutState.paneWidth(root.pageKey, "right")
-                                        : root.rightPaneMinWidth)
-                SplitView.maximumWidth: root.compactTools ? root.toolRailWidth : root.rightPaneMaxWidth
+                readonly property bool paneShown: !root.embedded && !root.rightPaneCollapsed
+                readonly property real targetRevealWidth: !paneShown ? 0
+                    : (root.compactTools ? root.toolRailWidth : wideTargetWidth)
+                readonly property real targetMinWidth: !paneShown ? 0
+                    : (root.compactTools ? root.toolRailWidth : root.rightPaneMinWidth)
+                readonly property real targetMaxWidth: !paneShown ? 0
+                    : (root.compactTools ? root.toolRailWidth : root.rightPaneMaxWidth)
+                // 无 layoutState 时的临时拖拽宽度（仅本次会话，不落盘）。
+                property real fallbackDraggedWidth: -1
+                readonly property real wideTargetWidth: {
+                    var raw = root.layoutState
+                        ? root.layoutState.paneWidth(root.pageKey, "right")
+                        : (fallbackDraggedWidth > 0 ? fallbackDraggedWidth
+                                                    : root.rightPaneMinWidth)
+                    return Math.max(root.rightPaneMinWidth,
+                                    Math.min(root.rightPaneMaxWidth, raw))
+                }
+                property real revealWidth: targetRevealWidth
+                property bool syncRevealWidthGuard: false
+                visible: paneShown || revealWidth > 0.5
+                // 动画期间用 min/max 包住 revealWidth，避免约束把宽度瞬间钳到目标值；
+                // 静止时 min/max 仍等于原始约束，原生拖拽范围不变。
+                SplitView.minimumWidth: Math.min(revealWidth, targetMinWidth)
+                SplitView.preferredWidth: revealWidth
+                SplitView.maximumWidth: Math.max(revealWidth, targetMaxWidth)
+
+                function jumpRevealWidth(value) {
+                    // 禁用 Behavior 后赋值：立即到位并停掉正在跑的过渡。
+                    syncRevealWidthGuard = true
+                    revealWidth = value
+                    syncRevealWidthGuard = false
+                }
+
+                function animateToTarget() {
+                    if (Math.abs(revealWidth - targetRevealWidth) > 0.5)
+                        revealWidth = targetRevealWidth
+                }
+
+                Component.onCompleted: {
+                    // 打破初始绑定，后续宽度统一由拖拽同步与目标变化驱动。
+                    syncRevealWidthGuard = true
+                    revealWidth = targetRevealWidth
+                    syncRevealWidthGuard = false
+                }
+
+                onTargetRevealWidthChanged: {
+                    // 拖动中宽度归 SplitView 原生拖拽管；松手后由 onResizingChanged 同步。
+                    if (!paneSplitView.resizing && revealWidth !== targetRevealWidth)
+                        revealWidth = targetRevealWidth
+                }
+
+                Behavior on revealWidth {
+                    enabled: !paneSplitView.resizing && !rightPaneSlot.syncRevealWidthGuard
+                    NumberAnimation {
+                        duration: motion.paneMs
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 onWidthChanged: root.reportRenderedPane("right", rightPaneSlot)
                 onVisibleChanged: root.reportRenderedPane("right", rightPaneSlot)
             }
@@ -1097,11 +1175,30 @@ Item {
 
             Rectangle {
                 id: rightPaneContainer
+                // 窄窗下工具内容以覆盖层展开，用独立 revealWidth 过渡宽度；
+                // 宽窗下直接跟随已经过渡的 rightPaneSlot 宽度。
+                readonly property real targetRevealWidth: root.compactTools
+                    ? (root.toolContentOpen
+                        ? Math.min(root.width, root.rightPaneMinWidth)
+                        : root.toolRailWidth)
+                    : rightPaneSlot.width
+                // 收起时保留内容可见，直到容器收到工具轨宽度（窄窗）或 0（宽窗）。
+                readonly property real contentHideWidth: root.compactTools
+                    ? root.toolRailWidth : 0
+                readonly property bool toolContentVisible: root.toolContentOpen
+                    || width > contentHideWidth + 0.5
+                property real revealWidth: targetRevealWidth
                 visible: rightPaneSlot.visible
                 anchors.right: parent.right
                 height: parent.height
-                width: root.compactTools && root.toolContentOpen
-                    ? Math.min(root.width, root.rightPaneMinWidth) : rightPaneSlot.width
+                width: revealWidth
+                Behavior on revealWidth {
+                    enabled: root.compactTools
+                    NumberAnimation {
+                        duration: motion.paneMs
+                        easing.type: Easing.OutCubic
+                    }
+                }
                 color: "transparent"
                 clip: true
 
@@ -1117,7 +1214,7 @@ Item {
 
                     StarMapToolDrawer {
                         id: starMapTools
-                        visible: root.toolContentOpen
+                        visible: rightPaneContainer.toolContentVisible
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         dt: root.dt
@@ -1139,7 +1236,7 @@ Item {
                         starmapPathJson: root.aiStarmapPathJson
                         starmapRouteKey: root.aiStarmapRouteKey
                         // 只有当前工作区可见且 AI 工具真正打开时才声明 scope。
-                        scopeActive: visible && root.selectedTool === "ai"
+                        scopeActive: root.toolContentOpen && root.selectedTool === "ai"
                         scopeOwner: root.aiScopeOwner
                         annotationBackendRef: root.annotationBackendRef
                         searchBackendRef: root.searchBackendRef
@@ -1312,7 +1409,8 @@ Item {
         border.color: leftPaneHandleHover.containsMouse ? Kirigami.Theme.focusColor
                                                         : Kirigami.Theme.disabledTextColor
         border.width: 1
-        x: root.leftPaneCollapsed
+        // 收起动画期间左栏仍可见，把手先跟随栏右缘，等栏真正收到 0 再贴回左边缘。
+        x: !leftPaneContainer.visible
            ? Kirigami.Units.smallSpacing
            : Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing,
                                   leftPaneContainer.x
@@ -1355,7 +1453,8 @@ Item {
         border.color: rightPaneHandleHover.containsMouse ? Kirigami.Theme.focusColor
                                                          : Kirigami.Theme.disabledTextColor
         border.width: 1
-        x: root.rightPaneCollapsed
+        // 收起动画期间右栏仍可见，把手先跟随栏左缘，等栏真正收到 0 再贴回右边缘。
+        x: !rightPaneSlot.visible
            ? root.width - width - Kirigami.Units.smallSpacing
            : Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing,
                                   paneSplitView.x + rightPaneSlot.x - width / 2))
@@ -1384,7 +1483,7 @@ Item {
         }
     }
 
-    Popup {
+    MotionPopup {
         id: annotationLinkPicker
         modal: true
         anchors.centerIn: Overlay.overlay
@@ -1418,7 +1517,7 @@ Item {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: libraryError
         property string text: qsTr("无法将该对象注册为素材。")
         title: qsTr("素材操作失败")
@@ -1432,7 +1531,7 @@ Item {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: treeRenameDialog
         title: qsTr("重命名")
         modal: true
@@ -1458,7 +1557,7 @@ Item {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: treeDeleteDialog
         title: qsTr("删除")
         modal: true

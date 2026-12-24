@@ -351,7 +351,7 @@ Rectangle {
                             root.activeTagId = String(modelData.tagId)
                             tagActions.popup()
                         }
-                        Menu {
+                        MotionMenu {
                             id: tagActions
                             MenuItem { text: qsTr("重命名"); onTriggered: renameDialog.open() }
                             MenuItem { text: qsTr("删除"); onTriggered: deleteDialog.open() }
@@ -440,7 +440,7 @@ Rectangle {
                             display: AbstractButton.IconOnly
                             onClicked: linkActions.popup()
                         }
-                        Menu {
+                        MotionMenu {
                             id: linkActions
                             MenuItem { text: qsTr("修改目标"); onTriggered: root.openLinkPicker(modelData) }
                             MenuItem { text: qsTr("删除链接"); onTriggered: root.deleteLink(modelData) }
@@ -494,7 +494,7 @@ Rectangle {
         }
     }
 
-    Dialog {
+    MotionDialog {
         id: renameDialog
         title: qsTr("重命名标签")
         modal: true
@@ -512,7 +512,7 @@ Rectangle {
             }
         }
     }
-    Dialog {
+    MotionDialog {
         id: deleteDialog
         title: qsTr("删除标签")
         modal: true
@@ -520,7 +520,7 @@ Rectangle {
         Label { text: qsTr("删除此标签及其所有绑定？") }
         onAccepted: root.deleteActiveTag()
     }
-    Dialog {
+    MotionDialog {
         id: mergeDialog
         title: qsTr("合并标签")
         modal: true
