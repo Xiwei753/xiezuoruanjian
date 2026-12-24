@@ -91,11 +91,6 @@ Rectangle {
         duration: motion.menuMs
         easing.type: Easing.OutCubic
     }
-    onCurrentTabChanged: {
-        tabContentFade.restart()
-        tabContentSlide.restart()
-    }
-
     color: Kirigami.Theme.backgroundColor
 
     // Issue #1016：顶栏品牌区读取本次真实渲染宽度，而不是期望宽度。
@@ -106,7 +101,11 @@ Rectangle {
             navigationPane.visible ? navigationPane.width : 0)
     }
 
-    onCurrentTabChanged: reportRenderedPane()
+    onCurrentTabChanged: {
+        reportRenderedPane()
+        tabContentFade.restart()
+        tabContentSlide.restart()
+    }
     onLayoutStateChanged: reportRenderedPane()
     Component.onCompleted: reportRenderedPane()
 
