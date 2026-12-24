@@ -115,8 +115,8 @@ export struct StatsScreen {
       this.heatmapYear = statsUiCache.heatmapYear
     }
     const paramsArr = this.navPathStack.getParamByName(Routes.Stats) as StatsRouteParams[]
-    const params = paramsArr && paramsArr.length > 0 ? paramsArr[paramsArr.length - 1] : null
-    if (params !== null) {
+    const params = paramsArr && paramsArr.length > 0 ? paramsArr[paramsArr.length - 1] : undefined
+    if (params !== null && params !== undefined) {
       const start: string = params.customStartDate ?? ''
       const end: string = params.customEndDate ?? ''
       const parsedStart: Date | null = parseIsoDate(start)

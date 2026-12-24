@@ -19,7 +19,6 @@ import {
 import { EMPTY_STATS_EXPLORER, formatDateHuman, formatDateRangeHuman, formatDurationHuman, formatHistoryScope, formatInt, formatMeasuredDuration, formatRecordValue } from './StatsFormat'
 import { WidePeriodHeatmap } from './wide/WidePeriodHeatmap'
 import { AnimatedStatsNumber } from './AnimatedStatsNumber'
-import { StarMapStatsSection } from './StarMapStatsSection'
 
 interface RangeOption {
   label: string
@@ -95,7 +94,6 @@ export struct CompactStatsContent {
         if (this.selectionMatches) {
           this.SummarySection()
           this.RecordsSection()
-          StarMapStatsSection({ stats: this.explorer.starMap ?? null })
           this.DailyWritingSection()
         } else if (this.isLoading) {
           LoadingProgress()
