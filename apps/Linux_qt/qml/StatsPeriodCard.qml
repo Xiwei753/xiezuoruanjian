@@ -88,9 +88,9 @@ Kirigami.ShadowedRectangle {
         return isNaN(n) ? null : n
     }
 
-    // 单个统计数字的补间：首次出现从 0 短动画到目标；之后从当前显示值递增/递减。
+    // 单个统计数字的补间：首次拿到数据直接显示；只有后续值发生变化时才从当前值递增/递减。
     // null/缺失只停止动画并标记无效，文本继续显示 "—"。
-    function animateMetric(anim, valueKey, validKey, targetKey, nextValue, firstMs, changeMs) {
+    function animateMetric(anim, valueKey, validKey, targetKey, nextValue, changeMs) {
         if (nextValue === null || nextValue === undefined || isNaN(nextValue)) {
             anim.stop()
             root[validKey] = false
@@ -101,31 +101,29 @@ Kirigami.ShadowedRectangle {
                 && root[targetKey] !== undefined
         if (hadTarget && root[targetKey] === nextValue)
             return
-        var fromValue = hadTarget ? root[valueKey] : 0
         root[targetKey] = nextValue
         root[validKey] = true
         anim.stop()
-        var duration = hadTarget ? changeMs : firstMs
-        if (duration <= 0) {
+        if (!hadTarget || changeMs <= 0) {
             root[valueKey] = nextValue
             return
         }
-        anim.from = fromValue
+        anim.from = root[valueKey]
         anim.to = nextValue
-        anim.duration = duration
+        anim.duration = changeMs
         anim.start()
     }
 
     function syncAnimatedValues() {
         root.animateMetric(totalAnim, "_totalValue", "_totalValid", "_totalTarget",
                            root.val(root.periodSummary, "totalHumanTypedChars"),
-                           motion.menuMs, motion.paneMs)
+                           motion.paneMs)
         root.animateMetric(avgHourAnim, "_avgHourValue", "_avgHourValid", "_avgHourTarget",
                            root.val(root.periodSummary, "averageCharsPerHour"),
-                           motion.menuMs, motion.paneMs)
+                           motion.paneMs)
         root.animateMetric(avgDayAnim, "_avgDayValue", "_avgDayValid", "_avgDayTarget",
                            root.val(root.periodSummary, "averageCharsPerDay"),
-                           motion.menuMs, motion.paneMs)
+                           motion.paneMs)
     }
 
     onPeriodSummaryChanged: syncAnimatedValues()

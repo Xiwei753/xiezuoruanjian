@@ -471,6 +471,8 @@ TestCase {
         // 缓存同步上屏，同时仍在后台发起刷新请求。
         verify(page.explorer !== null, "cached snapshot must display immediately")
         compare(page.lifetime.totalHumanTypedChars, 29456)
+        // 首次拿到缓存值直接显示，不能从 0 开始做动画。
+        compare(Math.round(page._lifetimeTotalValue), 29456)
         compare(page.periodCards.length, 4)
         verify(backend.lastRequestId > 0, "cache hit must still refresh in background")
 
@@ -539,6 +541,8 @@ TestCase {
         compare(card._totalValid, true)
         compare(card._avgHourValid, false)
         compare(card._avgDayValid, true)
+        // 首次值立即落位；后续值变化才补间。
+        compare(Math.round(card._totalValue), 1000)
         tryVerify(() => Math.round(card._totalValue) === 1000)
         tryVerify(() => Math.abs(card._avgDayValue - 120.5) < 0.05)
 
