@@ -544,6 +544,24 @@ export struct PrimaryTabShell {
     )
   }
 
+  // 宽屏一级 Tab 切换：只有根路由（从空 NavBar 首次进入）不播放系统右进转场，
+  // 普通页面 push/pop 仍沿用系统转场；纵向切换由外层 TransitionEffect 接管。
+  private wideNavTransition(
+    from: NavContentInfo,
+    to: NavContentInfo,
+    _operation: NavigationOperation
+  ): NavigationAnimatedTransition | undefined {
+    if (from.index !== -1 && to.index !== -1) {
+      return undefined
+    }
+    return {
+      timeout: 0,
+      transition: (proxy: NavigationTransitionProxy): void => {
+        proxy.finishTransition()
+      }
+    }
+  }
+
   // 宽屏页面画布：仍然只承载现有的三个 NavPathStack。
   // 一级导航位置变了，栈、路由、事务协调器都不变；当前 tab 只实例化自己的 Navigation。
   @Builder
@@ -552,6 +570,7 @@ export struct PrimaryTabShell {
       if (this.currentTab === TAB_HOME) {
         Navigation(this.homeStack) {}
           .navDestination(this.HomePageMap)
+          .customNavContentTransition((from: NavContentInfo, to: NavContentInfo, operation: NavigationOperation): NavigationAnimatedTransition | undefined => this.wideNavTransition(from, to, operation))
           .mode(NavigationMode.Stack)
           .hideTitleBar(true)
           .transition(this.wideTabSwitchTransition())
@@ -560,6 +579,7 @@ export struct PrimaryTabShell {
       } else if (this.currentTab === TAB_STARMAP) {
         Navigation(this.starMapStack) {}
           .navDestination(this.StarMapPageMap)
+          .customNavContentTransition((from: NavContentInfo, to: NavContentInfo, operation: NavigationOperation): NavigationAnimatedTransition | undefined => this.wideNavTransition(from, to, operation))
           .mode(NavigationMode.Stack)
           .hideTitleBar(true)
           .transition(this.wideTabSwitchTransition())
@@ -568,6 +588,7 @@ export struct PrimaryTabShell {
       } else {
         Navigation(this.statsStack) {}
           .navDestination(this.StatsPageMap)
+          .customNavContentTransition((from: NavContentInfo, to: NavContentInfo, operation: NavigationOperation): NavigationAnimatedTransition | undefined => this.wideNavTransition(from, to, operation))
           .mode(NavigationMode.Stack)
           .hideTitleBar(true)
           .transition(this.wideTabSwitchTransition())
