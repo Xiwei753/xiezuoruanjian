@@ -2790,15 +2790,16 @@ impl qobject::EditorBackend {
         chapter_id: qobject::QString,
     ) {
         let thread = self.as_mut().qt_thread();
-        let completion: super::ChapterOpenCallback = Box::new(move |request_id, result_json| {
-            let queued = thread.queue(move |mut object| {
-                object.as_mut().chapter_open_ready(request_id, result_json.into());
-                object.as_mut().flush_events();
+        let completion: crate::backend::app_backend::editor_backend::ChapterOpenCallback =
+            Box::new(move |request_id, result_json| {
+                let queued = thread.queue(move |mut object| {
+                    object.as_mut().chapter_open_ready(request_id, result_json.into());
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 开章结果回投失败：{error}");
+                }
             });
-            if let Err(error) = queued {
-                log::debug!("[editor] 开章结果回投失败：{error}");
-            }
-        });
         let result = self.as_mut().rust_mut().request_open_chapter(
             request_id,
             to_qstring(&project_id),
