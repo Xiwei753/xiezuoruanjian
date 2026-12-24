@@ -3058,7 +3058,9 @@ Item {
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         width: 300
-        height: 160
+        // 高度按标题 + 输入框 + 按钮行的实际隐式高度加上下边距计算；
+        // 固定 160 在 20 边距和当前字号下装不下，按钮行会被挤到圆角底边外。
+        height: renameDialogLayout.implicitHeight + 40
         anchors.centerIn: Overlay.overlay
         Overlay.modal: Rectangle { color: _scrimOverlay }
         background: Rectangle {
@@ -3075,6 +3077,7 @@ Item {
         property string initialText: ""
 
         ColumnLayout {
+            id: renameDialogLayout
             anchors.fill: parent
             anchors.margins: 20
             spacing: 16
@@ -3194,7 +3197,9 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         objectName: "starMapCreatePopup"
         width: createMode === "node" ? 420 : 300
-        height: createMode === "node" ? 276 : 160
+        // 子星图模式没有正文区，按标题 + 输入框 + 按钮行的隐式高度加上下边距；
+        // 节点模式保留正文滚动区所需的固定高度。
+        height: createMode === "node" ? 276 : createDialogLayout.implicitHeight + 40
         anchors.centerIn: Overlay.overlay
         Overlay.modal: Rectangle { color: _scrimOverlay }
         background: Rectangle {
@@ -3205,6 +3210,7 @@ Item {
         }
 
         ColumnLayout {
+            id: createDialogLayout
             anchors.fill: parent
             anchors.margins: 20
             spacing: 16
