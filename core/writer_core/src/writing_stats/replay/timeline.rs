@@ -153,8 +153,8 @@ impl ChapterTimeline {
         }
         let mut next = vec![0; sessions.len()];
         let mut seen = HashSet::new();
-        let mut steps = Vec::new();
-        let mut discontinuities = Vec::new();
+        let mut steps: Vec<Step> = Vec::new();
+        let mut discontinuities: Vec<bool> = Vec::new();
         let mut complete = sessions
             .iter()
             .all(|session| session.gaps.is_empty() && session.chain_errors.is_empty());
