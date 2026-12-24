@@ -243,7 +243,6 @@ export struct WritingScreen {
     diagnosticsEnabled: false,
     diagnosticsVerbose: false
   }
-  private lastSavedContent: string = ''
   // 跨设备稳定内容身份（Issue #629 评论 5 第 8 节），来自协调器回流。
   @State lastSavedContentHash: string | null = null
   @State hasUnsavedChanges: boolean = false
@@ -607,9 +606,8 @@ export struct WritingScreen {
       this.richEditorBridge.setSaveBaselineHash(state.lastSavedContentHash)
       this.lastSavedContentHash = state.lastSavedContentHash
     }
-    // content/lastSavedContent 不是响应式字段，直接赋值即可；其余 @State 只在值变化时写入。
+    // content 不是响应式字段，直接赋值即可；其余 @State 只在值变化时写入。
     this.content = state.content
-    this.lastSavedContent = state.lastSavedContent
     if (this.wordCount !== state.wordCount) {
       this.wordCount = state.wordCount
     }
@@ -726,6 +724,8 @@ export struct WritingScreen {
       clearTimeout(this.continuationPublishTimer)
       this.continuationPublishTimer = -1
     }
+    // flush 可能刚好排了下一次附近设备发布；离页清定时器前先直接完成最后一份快照广播。
+    this.publishPendingContinuationSnapshot()
     // Issue #629 评论14 第2项：用唯一 token 注销自己的离开守卫，不影响其他 WritingScreen 实例。
     if (this.leaveGuardToken >= 0) {
       NavigationTransactionCoordinator.getInstance().unregisterLeaveGuard(this.leaveGuardToken)
@@ -2613,6 +2613,9 @@ export struct WritingScreen {
 
   private refreshChapterAnnotations(snapshot: EditorSessionSnapshot): Promise<void> {
     this.cancelAnnotationRefreshTimer()
+    // 所有整章刷新入口先回到保守路径：加载成功前并发输入仍逐键同步标注，避免
+    // Load/恢复刷新在途时沿用旧的无标注结论跳过重映射。
+    this.annotationPresenceKnown = false
     const task = this.loadChapterAnnotations(snapshot, false)
     if (this.pendingAnnotationEdits === 0 ||
       (this.annotationBaselineId.length === 0 && snapshot.revision === this.nextAnnotationEditBaseRevision)) {

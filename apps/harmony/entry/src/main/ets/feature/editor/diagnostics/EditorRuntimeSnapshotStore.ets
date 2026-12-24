@@ -130,12 +130,13 @@ export interface RichEditorRuntimeSnapshot {
   compressLeadingPunctuationSupported: boolean
   compressLeadingPunctuationCallSucceeded: boolean
   compressLeadingPunctuationError: string | null
-  // 段落样式：遍历 getParagraphs 全部段落后的读回结果。
-  paragraphStyleChecked: boolean        // 是否成功读取并检查过段落样式
-  checkedParagraphCount: number         // 本次检查的段落数
-  mismatchedParagraphCount: number      // 样式与预期不一致的段落数
+  // 段落样式：从 getParagraphs 抽样（前 32 个非空段 + 末 2 个非空段）读回的结果，
+  // 避免长章节逐段同步读 NAPI；以下 *ParagraphCount 与 Applied 只代表抽样覆盖范围。
+  paragraphStyleChecked: boolean        // 是否成功读取并检查过抽样段落样式
+  checkedParagraphCount: number         // 本次抽样检查的段落数
+  mismatchedParagraphCount: number      // 抽样中样式与预期不一致的段落数
   firstMismatchParagraphRange: string   // 首个不一致段落的原生范围，如 '[12, 24)'
-  paragraphStyleApplied: boolean        // 全部段落匹配预期才为 true（空文档为 false）
+  paragraphStyleApplied: boolean        // 抽样段落均匹配且至少检查 1 段才为 true（空文档/全空段落为 false）；不代表全文所有段已核对
   paragraphStyleError: string | null    // 应用/读取段落样式失败或段落不一致的真实原因
   // 新增段落样式继承：只核对本次插入换行形成的新段落，不触发全文重排。
   inheritedParagraphChecked: number
