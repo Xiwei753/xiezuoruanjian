@@ -5,6 +5,7 @@ import org.kde.kirigami as Kirigami
 
 Item {
     id: root
+    clip: true
     property alias model: grid.model
     property alias delegate: grid.delegate
 
@@ -115,7 +116,9 @@ Item {
         anchors.bottomMargin: root.pagePadding - root.gap
         cellWidth: root.cardWidth + root.gap
         cellHeight: root.cardHeight + root.gap
-        clip: true
+        // 裁剪放在整个书架边界；网格视口本身不裁切，避免悬停放大紧贴
+        // 视口边缘的首行/首列卡片被一圈透明遮罩切掉。
+        clip: false
         reuseItems: true
         boundsBehavior: Flickable.StopAtBounds
         // Keep mouse drags available to star-map cards; wheel and touch still scroll.
