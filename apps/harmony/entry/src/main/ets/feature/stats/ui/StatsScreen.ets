@@ -42,6 +42,24 @@ import { Routes, StatsRouteParams } from '../../../app/navigation/Routes'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 
+interface StatsUiCache {
+  selectedPeriod: string
+  customStartDate: string
+  customEndDate: string
+  expandedPanel: string
+  heatmapYear: number
+  explorerKey: string
+  explorer: WritingStatsExplorer | null
+  heatmapYearCached: number
+  heatmap: WritingStatsHeatmap | null
+}
+
+let statsUiCache: StatsUiCache | null = null
+
+function statsExplorerCacheKey(period: string, customStart: string, customEnd: string): string {
+  return `${period}|${customStart}|${customEnd}`
+}
+
 @Component
 export struct StatsScreen {
   @Consume("navPathStack") navPathStack: NavPathStack
@@ -89,6 +107,13 @@ export struct StatsScreen {
 
   async aboutToAppear() {
     hilog.info(0x0000, 'StatsScreen', 'route name=Stats')
+    if (statsUiCache !== null) {
+      this.selectedPeriod = statsUiCache.selectedPeriod
+      this.customStartDate = statsUiCache.customStartDate
+      this.customEndDate = statsUiCache.customEndDate
+      this.expandedPanel = statsUiCache.expandedPanel
+      this.heatmapYear = statsUiCache.heatmapYear
+    }
     const paramsArr = this.navPathStack.getParamByName(Routes.Stats) as StatsRouteParams[]
     const params = paramsArr && paramsArr.length > 0 ? paramsArr[paramsArr.length - 1] : null
     if (params !== null) {
@@ -113,13 +138,23 @@ export struct StatsScreen {
         this.heatmapYear = params.heatmapYear
       }
     }
+    if (statsUiCache !== null) {
+      const cachedExplorerKey: string = statsExplorerCacheKey(this.selectedPeriod, this.customStartDate, this.customEndDate)
+      if (statsUiCache.explorer !== null && statsUiCache.explorerKey === cachedExplorerKey) {
+        this.explorer = statsUiCache.explorer
+        this.isLoading = false
+      }
+      if (statsUiCache.heatmap !== null && statsUiCache.heatmapYearCached === this.heatmapYear) {
+        this.heatmap = statsUiCache.heatmap
+      }
+    }
     this.updateContinuationSnapshot()
 
     // #936：统计页保活期间，同步下载新内容或重新进入本页时，由同一条事件刷新 Explorer 与当前年份的日历快照。
     // 只在本页实际可见时刷新；页面不可见时跳过，回到本页的 onShown 会重新拉取快照。
     this.syncChangedHandler = (_data: emitter.EventData): void => {
       if (this.hasShown && NavigationChromeStore.getInstance().getCurrentRole() === ScreenRole.Stats) {
-        this.refreshStatsSnapshots()
+        this.refreshStatsSnapshots(this.explorer !== null)
       }
     }
     emitter.on({ eventId: SYNC_CONTENT_CHANGED_EVENT_ID }, this.syncChangedHandler)
@@ -138,8 +173,32 @@ export struct StatsScreen {
     this.adaptiveState = AdaptiveContext.getInstance().getCurrentState()
   }
 
+  /** 缓存当前页的展示快照；切回统计 tab 时先显示缓存值，再静默拉取新快照。 */
+  private saveUiCache(): void {
+    if (statsUiCache === null) {
+      statsUiCache = {
+        selectedPeriod: this.selectedPeriod,
+        customStartDate: this.customStartDate,
+        customEndDate: this.customEndDate,
+        expandedPanel: this.expandedPanel,
+        heatmapYear: this.heatmapYear,
+        explorerKey: '',
+        explorer: null,
+        heatmapYearCached: -1,
+        heatmap: null
+      }
+      return
+    }
+    statsUiCache.selectedPeriod = this.selectedPeriod
+    statsUiCache.customStartDate = this.customStartDate
+    statsUiCache.customEndDate = this.customEndDate
+    statsUiCache.expandedPanel = this.expandedPanel
+    statsUiCache.heatmapYear = this.heatmapYear
+  }
+
   // Issue #988：统计 tab 接续恢复当前时段、宽屏展开位置和日历年份。
   private updateContinuationSnapshot(): void {
+    this.saveUiCache()
     const payload: ContinuationPayload = {
       screen: 'stats',
       tabIndex: 2,
@@ -193,8 +252,11 @@ export struct StatsScreen {
    * 请求一份 Explorer 快照。只请求 #944 的 Explorer DTO；
    * 旧范围晚到结果（请求序号已过期）直接丢弃，不覆盖当前时段。
    */
-  private async loadExplorer(preset: string, customStart: string, customEnd: string): Promise<void> {
-    this.isLoading = true
+  private async loadExplorer(preset: string, customStart: string, customEnd: string,
+    silent: boolean = false): Promise<void> {
+    if (!silent || this.explorer === null) {
+      this.isLoading = true
+    }
     this.errorMessage = ''
     const response: StatsExplorerRequestResult = await this.statsBridge.getWritingStatsExplorer(preset, customStart, customEnd)
     if (!this.statsBridge.isLatestExplorerRequest(response.requestSeq)) {
@@ -206,6 +268,11 @@ export struct StatsScreen {
       // 先登记区间，再由新图表回报其可见年份。
       this.loadPeriodHeatmap(result.data.selected.range.startDate, result.data.selected.range.endDate)
       this.explorer = result.data
+      this.saveUiCache()
+      if (statsUiCache !== null) {
+        statsUiCache.explorer = result.data
+        statsUiCache.explorerKey = statsExplorerCacheKey(preset, customStart, customEnd)
+      }
     } else {
       this.errorMessage = this.statsFailureMessage(result, '加载统计失败')
     }
@@ -224,8 +291,17 @@ export struct StatsScreen {
     const result: ResultEnvelope<WritingStatsHeatmap> = response.envelope
     if (result.success && result.data !== undefined) {
       this.heatmap = result.data
+      this.saveUiCache()
+      if (statsUiCache !== null) {
+        statsUiCache.heatmap = result.data
+        statsUiCache.heatmapYearCached = year
+      }
     } else {
       this.heatmap = null
+      if (statsUiCache !== null) {
+        statsUiCache.heatmap = null
+        statsUiCache.heatmapYearCached = -1
+      }
       this.heatmapError = this.statsFailureMessage(result, '加载码字日历失败')
     }
   }
@@ -385,10 +461,11 @@ export struct StatsScreen {
    * #936 统一刷新入口：刷新 Explorer；只有宽屏总览需要独立的全年日历。
    * 两个请求各自的晚到结果由 Bridge 请求序号过滤，导航返回 / 同步内容变更都不会显示旧数据。
    */
-  private refreshStatsSnapshots(): void {
+  private refreshStatsSnapshots(silent: boolean = false): void {
     const key = this.snapshotRefreshKey()
     const requests: Promise<void>[] = [
-      this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate)
+      this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate,
+        silent && this.explorer !== null)
     ]
     if (this.showsAnnualCalendar()) {
       requests.push(this.loadHeatmap(this.heatmapYear))
@@ -425,7 +502,7 @@ export struct StatsScreen {
       this.errorMessage.length === 0 && (!this.showsAnnualCalendar() || this.heatmapError.length === 0)) {
       return
     }
-    this.refreshStatsSnapshots()
+    this.refreshStatsSnapshots(this.explorer !== null)
   }
 
   /** 切换热力图年份：只加载该年快照，不改变 Explorer 选中时段。 */

@@ -30,6 +30,7 @@ import {
   formatMeasuredDuration,
   formatRecordValue
 } from '../StatsFormat'
+import { AnimatedStatsNumber } from '../AnimatedStatsNumber'
 
 // 收起态横条占统计内容宽度的比例（参考约 657 / 973vp）；展开后占满整行。
 const LIFETIME_COLLAPSED_WIDTH: string = '67.5%'
@@ -129,12 +130,7 @@ export struct WideLifetimeSummary {
           .fontWeight(FontWeight.Bold)
           .fontColor($r('sys.color.font_primary'))
         Row({ space: 5 }) {
-          Text(formatInt(this.explorer.lifetime.totalHumanTypedChars))
-            .fontSize(34)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('sys.color.font_primary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          AnimatedStatsNumber({ value: this.explorer.lifetime.totalHumanTypedChars, fontSize: 34 })
           Text('字')
             .fontSize(15)
             .fontColor($r('sys.color.font_secondary'))

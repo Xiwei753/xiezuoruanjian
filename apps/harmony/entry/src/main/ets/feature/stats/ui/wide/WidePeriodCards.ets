@@ -17,6 +17,7 @@ import {
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 import { COMPACT_CARD_TITLE_FONT_VP } from '../../../../ui/theme/LayoutTokens'
 import { formatAverage, formatAveragePerHour, formatDateRangeHuman, formatInt, formatMeasuredDuration } from '../StatsFormat'
+import { AnimatedStatsNumber } from '../AnimatedStatsNumber'
 
 // 四卡横排的间距与单卡宽高比：卡间距约为内容宽的 3.2%，单卡约 218 x 351vp。
 // 卡片宽度由 layoutWeight 等分，高度由 aspectRatio 派生，行高自然跟随卡片。
@@ -129,12 +130,7 @@ export struct WidePeriodCards {
       Blank()
 
       if (card.hasSelection && card.range !== null) {
-        Text(`${formatInt(card.totalHumanTypedChars)} 字`)
-          .fontSize(32)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        AnimatedStatsNumber({ value: card.totalHumanTypedChars, fontSize: 32, suffix: ' 字' })
 
         Text(`可证实逐字 ${formatInt(card.verifiedTypedChars)} 字`)
           .fontSize(11)

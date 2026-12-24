@@ -30,6 +30,7 @@ import {
 } from '../StatsFormat'
 import { widePresetLabel } from './WidePeriodCards'
 import { WidePeriodHeatmap } from './WidePeriodHeatmap'
+import { AnimatedStatsNumber } from '../AnimatedStatsNumber'
 
 // 展开大框宽高比（参考约 973 x 351vp）；高度由内容宽度派生，短窗口整体交给页面滚动。
 const WIDE_EXPANDED_ASPECT: number = 2.78
@@ -123,12 +124,7 @@ export struct WidePeriodExpanded {
 
       Blank()
 
-      Text(`${formatInt(this.selected.totalHumanTypedChars)} 字`)
-        .fontSize(32)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('sys.color.font_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      AnimatedStatsNumber({ value: this.selected.totalHumanTypedChars, fontSize: 32, suffix: ' 字' })
 
       Text(`其中可证实逐字 ${formatInt(this.selected.verifiedTypedChars)} 字`)
         .fontSize(11)

@@ -18,6 +18,7 @@ import {
 } from '../../../ui/theme/LayoutTokens'
 import { EMPTY_STATS_EXPLORER, formatDateHuman, formatDateRangeHuman, formatDurationHuman, formatHistoryScope, formatInt, formatMeasuredDuration, formatRecordValue } from './StatsFormat'
 import { WidePeriodHeatmap } from './wide/WidePeriodHeatmap'
+import { AnimatedStatsNumber } from './AnimatedStatsNumber'
 import { StarMapStatsSection } from './StarMapStatsSection'
 
 interface RangeOption {
@@ -180,10 +181,7 @@ export struct CompactStatsContent {
   SummarySection() {
     Column() {
       Row({ space: 8 }) {
-        Text(formatInt(this.selected().totalHumanTypedChars))
-          .fontSize(44)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_primary'))
+        AnimatedStatsNumber({ value: this.selected().totalHumanTypedChars, fontSize: 44 })
         Text('字')
           .fontSize(18)
           .fontColor($r('sys.color.font_secondary'))
