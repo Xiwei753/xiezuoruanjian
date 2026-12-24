@@ -10,7 +10,7 @@
 //!    也不得恢复同名桥接文件；
 //! 2. `chapter_operations.rs` 两条开章入口输出同一份版本；
 //! 3. `EditorController.qml` 用显式字段/整数校验版本（revision=0 合法），
-//!    开章前备份并清空上一章版本，校验失败回滚且不替换正文；
+//!    切章结果先校验并安装完整版本再替换正文，失败恢复上一章版本；
 //! 4. 打开文档不再隐式 `normalizePlainText`，正文原样交给编辑器；
 //! 5. `flushActiveEditorBeforeSync` 在 saveGuardActive 时不假装 durable，
 //!    而是保留 continuation 等 guard 解除后重走完整保存路径。
@@ -115,7 +115,7 @@ fn qml_requires_complete_version_before_loading_document() {
 
     let open = window(
         &qml,
-        "function openChapterContentNow(",
+        "function loadChapterContentWithIds(",
         "// Issue #754 评论 5815901258: 清空当前章节编辑器状态。",
     );
     let validate_pos = open
@@ -131,7 +131,7 @@ fn qml_requires_complete_version_before_loading_document() {
     assert!(
         open.contains("var previousVersion = {")
             && open.contains("chapterVersionInstalled = false;"),
-        "开章前必须备份上一章版本并清空 installed：{open}"
+        "切章结果应用前必须保留上一章版本，失败时恢复 installed：{open}"
     );
     assert!(
         open.contains("finishChapterOpenFailure(pId, vId, cId"),

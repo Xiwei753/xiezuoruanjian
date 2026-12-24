@@ -38,8 +38,62 @@ struct ChapterSaveCurrentDocument {
     session_id: u64,
 }
 
-/// 后台开章任务完成回调：请求编号 + Core open_chapter DTO JSON（失败为错误信封）。
-pub(crate) type ChapterOpenCallback = Box<dyn FnOnce(u32, String) + Send>;
+/// 章节切换目标。切章队列与是否必须保存都由后端会话状态裁决，QML 只发意图。
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ChapterSwitchTarget {
+    project_id: String,
+    volume_id: String,
+    chapter_id: String,
+}
+
+#[derive(Clone, Debug)]
+struct ChapterSwitchRequest {
+    request_id: u32,
+    target: ChapterSwitchTarget,
+}
+
+#[derive(Clone, Debug)]
+struct ChapterSwitchOpening {
+    request: ChapterSwitchRequest,
+    open_seq: u64,
+}
+
+/// 编辑器会话事实：由 QML 在编辑事务、保存回执、加载完成等边界同步进来；
+/// 是否可跳过保存、排队哪个目标、丢弃哪份旧结果只在 Rust 侧决定。
+#[derive(Clone, Debug)]
+struct EditorSessionFacts {
+    project_id: String,
+    volume_id: String,
+    chapter_id: String,
+    editor_revision: i64,
+    saved_revision: i64,
+    version_installed: bool,
+    pending_save_count: u32,
+    switch_blocked: bool,
+}
+
+impl Default for EditorSessionFacts {
+    fn default() -> Self {
+        Self {
+            project_id: String::new(),
+            volume_id: String::new(),
+            chapter_id: String::new(),
+            editor_revision: -1,
+            saved_revision: -1,
+            version_installed: false,
+            pending_save_count: 0,
+            switch_blocked: false,
+        }
+    }
+}
+
+#[derive(Default)]
+struct ChapterSwitchState {
+    latest: Option<ChapterSwitchRequest>,
+    opening: Option<ChapterSwitchOpening>,
+    waiting_save: bool,
+    next_open_seq: u64,
+}
 
 /// 构造开章后台任务的 Core 错误信封 JSON（与 open_chapter 失败信封同形）。
 fn chapter_open_error_json(message: &str) -> String {
@@ -162,12 +216,19 @@ pub mod qobject {
             success: bool,
             message: QString,
         );
-        /// 后台开章完成：携带 request_id 与 Core open_chapter DTO JSON（失败为错误信封）。
+        /// 后端切章队列完成：只把最新目标的开章结果交给前端渲染。
         #[qsignal]
-        fn chapter_open_ready(
+        fn chapter_switch_ready(
             self: Pin<&mut EditorBackend>,
             request_id: u32,
             result_json: QString,
+        );
+        /// 后端切章取消/失败：superseded 只取消旧请求，不清前端的加载屏障。
+        #[qsignal]
+        fn chapter_switch_failed(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            reason: QString,
         );
 
         #[qinvokable]
@@ -181,15 +242,32 @@ pub mod qobject {
             volume_id: QString,
             chapter_id: QString,
         ) -> QString;
-        /// 异步开章：后台线程读盘并恢复 journal，完成后发 chapter_open_ready。
+        /// 前端事件边界：同步编辑器会话 revision/保存会话/阻塞标志，不在这里做切章决策。
         #[qinvokable]
-        fn request_open_chapter(
+        fn sync_editor_session_state(
+            self: Pin<&mut EditorBackend>,
+            project_id: QString,
+            volume_id: QString,
+            chapter_id: QString,
+            editor_revision: i64,
+            saved_revision: i64,
+            version_installed: bool,
+            pending_save_count: u32,
+            switch_blocked: bool,
+        );
+        /// 发起切章：1=已开始读新章；2=需先保存当前章；3=已排队到在途切章；
+        /// 0=拒绝。QML 不判断干净/脏，只按返回码动作。
+        #[qinvokable]
+        fn begin_chapter_switch(
             self: Pin<&mut EditorBackend>,
             request_id: u32,
             project_id: QString,
             volume_id: QString,
             chapter_id: QString,
-        );
+        ) -> u32;
+        /// 前端执行完“保存当前章”后回调；后端据此丢弃过期目标或开始读最新目标。
+        #[qinvokable]
+        fn complete_chapter_switch_save(self: Pin<&mut EditorBackend>, ok: bool);
         #[qinvokable]
         fn get_chapter_content(
             self: Pin<&mut EditorBackend>,
@@ -559,6 +637,20 @@ pub(crate) enum EditorEvent {
     WritingStatusFailed(u32, String),
     CorrectionCheckFailed(u32, u64, String),
     CorrectionEditsApplied(u32, String, String, u64, bool, String),
+    ChapterSwitchOpen {
+        open_seq: u64,
+        project_id: String,
+        volume_id: String,
+        chapter_id: String,
+    },
+    ChapterSwitchReady {
+        request_id: u32,
+        result_json: String,
+    },
+    ChapterSwitchFailed {
+        request_id: u32,
+        reason: String,
+    },
 }
 
 /// 编辑器业务层：不再依赖 QObject，可在任何线程之外单独测试。
@@ -566,6 +658,8 @@ pub(crate) enum EditorEvent {
 pub struct EditorBackendRust {
     app: AppRef,
     events: std::cell::RefCell<Vec<EditorEvent>>,
+    session: EditorSessionFacts,
+    chapter_switch: ChapterSwitchState,
 }
 
 impl EditorBackendRust {
@@ -647,42 +741,146 @@ impl EditorBackendRust {
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
 
-    /// 把开章读盘与 journal 恢复放到后台线程；成功启动时返回 Ok(())，结果在
-    /// 工作线程算完后经回调回投。上下文捕获或线程启动失败返回错误信封 JSON，
-    /// 由 QObject 层立即排回 chapter_open_ready，保证请求一定有唯一回执。
-    fn request_open_chapter(
+    fn sync_editor_session_state(
+        &mut self,
+        project_id: QString,
+        volume_id: QString,
+        chapter_id: QString,
+        editor_revision: i64,
+        saved_revision: i64,
+        version_installed: bool,
+        pending_save_count: u32,
+        switch_blocked: bool,
+    ) {
+        self.session = EditorSessionFacts {
+            project_id: project_id.to_string(),
+            volume_id: volume_id.to_string(),
+            chapter_id: chapter_id.to_string(),
+            editor_revision,
+            saved_revision,
+            version_installed,
+            pending_save_count,
+            switch_blocked,
+        };
+    }
+
+    fn switch_target_is_current(&self, target: &ChapterSwitchTarget) -> bool {
+        !self.session.chapter_id.is_empty()
+            && self.session.project_id == target.project_id
+            && self.session.volume_id == target.volume_id
+            && self.session.chapter_id == target.chapter_id
+    }
+
+    fn switch_can_skip_save(&self) -> bool {
+        let session = &self.session;
+        !session.switch_blocked
+            && session.pending_save_count == 0
+            && session.version_installed
+            && !session.chapter_id.is_empty()
+            && session.editor_revision >= 0
+            && session.editor_revision == session.saved_revision
+    }
+
+    fn push_chapter_switch_failed(&self, request_id: u32, reason: &str) {
+        self.push_event(EditorEvent::ChapterSwitchFailed {
+            request_id,
+            reason: reason.to_string(),
+        });
+    }
+
+    fn start_chapter_switch_open(&mut self, request: ChapterSwitchRequest) {
+        self.chapter_switch.next_open_seq = self.chapter_switch.next_open_seq.wrapping_add(1);
+        let open_seq = self.chapter_switch.next_open_seq;
+        self.chapter_switch.opening = Some(ChapterSwitchOpening {
+            request: request.clone(),
+            open_seq,
+        });
+        self.chapter_switch.latest = Some(request.clone());
+        self.push_event(EditorEvent::ChapterSwitchOpen {
+            open_seq,
+            project_id: request.target.project_id,
+            volume_id: request.target.volume_id,
+            chapter_id: request.target.chapter_id,
+        });
+    }
+
+    /// 切章唯一入口：干净/无当前章直接后台读章；脏或有保存屏障则要求前端先保存。
+    /// 保存期间/读章期间的新点击只替换后端队列里的最新目标。
+    fn begin_chapter_switch(
         &mut self,
         request_id: u32,
         project_id: QString,
         volume_id: QString,
         chapter_id: QString,
-        completion: ChapterOpenCallback,
-    ) -> Result<(), String> {
-        let context = match self.with_app(|app| app.chapter_open_context()) {
-            Ok(Some(context)) => context,
-            Ok(None) => return Err(chapter_open_error_json("core api not available")),
-            Err(error) => return Err(chapter_open_error_json(&error.to_string())),
+    ) -> u32 {
+        let target = ChapterSwitchTarget {
+            project_id: project_id.to_string(),
+            volume_id: volume_id.to_string(),
+            chapter_id: chapter_id.to_string(),
         };
-        let project_id = project_id.to_string();
-        let volume_id = volume_id.to_string();
-        let chapter_id = chapter_id.to_string();
-        let (data_root, projects_root, layout) = context;
-        let spawned = std::thread::Builder::new()
-            .name("sujian-chapter-open".to_string())
-            .spawn(move || {
-                let json = chapter_operations::open_chapter_json_for_workspace(
-                    &data_root,
-                    &projects_root,
-                    &layout,
-                    &project_id,
-                    &volume_id,
-                    &chapter_id,
-                );
-                completion(request_id, json);
+        if target.project_id.is_empty()
+            || target.volume_id.is_empty()
+            || target.chapter_id.is_empty()
+        {
+            return 0;
+        }
+        let request = ChapterSwitchRequest { request_id, target };
+        if self.chapter_switch.opening.is_some() || self.chapter_switch.waiting_save {
+            if let Some(previous) = self.chapter_switch.latest.replace(request) {
+                if previous.request_id != request_id {
+                    self.push_chapter_switch_failed(previous.request_id, "superseded");
+                }
+            }
+            return 3;
+        }
+        let switching_chapter = !self.session.chapter_id.is_empty()
+            && !self.switch_target_is_current(&request.target);
+        self.chapter_switch.latest = Some(request.clone());
+        if !switching_chapter || self.switch_can_skip_save() {
+            self.start_chapter_switch_open(request);
+            return 1;
+        }
+        self.chapter_switch.waiting_save = true;
+        2
+    }
+
+    fn complete_chapter_switch_save(&mut self, ok: bool) {
+        if !self.chapter_switch.waiting_save {
+            return;
+        }
+        self.chapter_switch.waiting_save = false;
+        if !ok {
+            if let Some(latest) = self.chapter_switch.latest.take() {
+                self.push_chapter_switch_failed(latest.request_id, "save_failed");
+            }
+            return;
+        }
+        if let Some(latest) = self.chapter_switch.latest.clone() {
+            self.start_chapter_switch_open(latest);
+        }
+    }
+
+    /// 后台读章结果回到 GUI 线程：若期间已点新目标，旧结果直接丢弃并接续
+    /// 最新目标；只有仍是最新目标时才把 Core 结果交给前端应用。
+    fn complete_chapter_switch_open(&mut self, open_seq: u64, result_json: String) {
+        let Some(opening) = self.chapter_switch.opening.clone() else {
+            return;
+        };
+        if opening.open_seq != open_seq {
+            return;
+        }
+        self.chapter_switch.opening = None;
+        let Some(latest) = self.chapter_switch.latest.clone() else {
+            return;
+        };
+        if latest.target == opening.request.target {
+            self.chapter_switch.latest = None;
+            self.push_event(EditorEvent::ChapterSwitchReady {
+                request_id: latest.request_id,
+                result_json,
             });
-        match spawned {
-            Ok(_) => Ok(()),
-            Err(_) => Err(chapter_open_error_json("failed to spawn chapter open worker")),
+        } else {
+            self.start_chapter_switch_open(latest);
         }
     }
 
@@ -2198,43 +2396,125 @@ impl EditorBackendRust {
 }
 impl qobject::EditorBackend {
     fn flush_events(mut self: Pin<&mut Self>) {
-        for event in self.rust().drain_events() {
-            match event {
-                EditorEvent::SaveStatusChanged => self.as_mut().save_status_changed(),
-                EditorEvent::WordCountChanged => self.as_mut().word_count_changed(),
-                EditorEvent::ErrorOccurred => self.as_mut().error_occurred(),
-                EditorEvent::ClearEditor => self.as_mut().clear_editor(),
-                EditorEvent::WritingStatsDashboardFailed(request_id, message) => self
-                    .as_mut()
-                    .writing_stats_dashboard_failed(request_id, message.into()),
-                EditorEvent::WritingStatsExplorerFailed(request_id, message) => self
-                    .as_mut()
-                    .writing_stats_explorer_failed(request_id, message.into()),
-                EditorEvent::WritingStatsCalendarFailed(request_id, message) => self
-                    .as_mut()
-                    .writing_stats_calendar_failed(request_id, message.into()),
-                EditorEvent::WritingStatusFailed(request_id, message) => self
-                    .as_mut()
-                    .writing_status_failed(request_id, message.into()),
-                EditorEvent::CorrectionCheckFailed(request_id, text_revision, message) => self
-                    .as_mut()
-                    .correction_check_failed(request_id, text_revision, message.into()),
-                EditorEvent::CorrectionEditsApplied(
-                    request_id,
-                    project_id,
-                    chapter_id,
-                    text_revision,
-                    success,
-                    message,
-                ) => self.as_mut().correction_edits_applied(
-                    request_id,
-                    project_id.into(),
-                    chapter_id.into(),
-                    text_revision,
-                    success,
-                    message.into(),
-                ),
+        loop {
+            let events = self.rust().drain_events();
+            if events.is_empty() {
+                break;
             }
+            for event in events {
+                match event {
+                    EditorEvent::SaveStatusChanged => self.as_mut().save_status_changed(),
+                    EditorEvent::WordCountChanged => self.as_mut().word_count_changed(),
+                    EditorEvent::ErrorOccurred => self.as_mut().error_occurred(),
+                    EditorEvent::ClearEditor => self.as_mut().clear_editor(),
+                    EditorEvent::WritingStatsDashboardFailed(request_id, message) => self
+                        .as_mut()
+                        .writing_stats_dashboard_failed(request_id, message.into()),
+                    EditorEvent::WritingStatsExplorerFailed(request_id, message) => self
+                        .as_mut()
+                        .writing_stats_explorer_failed(request_id, message.into()),
+                    EditorEvent::WritingStatsCalendarFailed(request_id, message) => self
+                        .as_mut()
+                        .writing_stats_calendar_failed(request_id, message.into()),
+                    EditorEvent::WritingStatusFailed(request_id, message) => self
+                        .as_mut()
+                        .writing_status_failed(request_id, message.into()),
+                    EditorEvent::CorrectionCheckFailed(request_id, text_revision, message) => self
+                        .as_mut()
+                        .correction_check_failed(request_id, text_revision, message.into()),
+                    EditorEvent::CorrectionEditsApplied(
+                        request_id,
+                        project_id,
+                        chapter_id,
+                        text_revision,
+                        success,
+                        message,
+                    ) => self.as_mut().correction_edits_applied(
+                        request_id,
+                        project_id.into(),
+                        chapter_id.into(),
+                        text_revision,
+                        success,
+                        message.into(),
+                    ),
+                    EditorEvent::ChapterSwitchOpen {
+                        open_seq,
+                        project_id,
+                        volume_id,
+                        chapter_id,
+                    } => self.as_mut().start_chapter_switch_open_worker(
+                        open_seq,
+                        project_id,
+                        volume_id,
+                        chapter_id,
+                    ),
+                    EditorEvent::ChapterSwitchReady {
+                        request_id,
+                        result_json,
+                    } => self
+                        .as_mut()
+                        .chapter_switch_ready(request_id, result_json.into()),
+                    EditorEvent::ChapterSwitchFailed { request_id, reason } => self
+                        .as_mut()
+                        .chapter_switch_failed(request_id, reason.into()),
+                }
+            }
+        }
+    }
+
+    fn start_chapter_switch_open_worker(
+        mut self: Pin<&mut Self>,
+        open_seq: u64,
+        project_id: String,
+        volume_id: String,
+        chapter_id: String,
+    ) {
+        let context = match self.rust().with_app(|app| app.chapter_open_context()) {
+            Ok(Some(context)) => context,
+            Ok(None) => {
+                self.as_mut().rust_mut().complete_chapter_switch_open(
+                    open_seq,
+                    chapter_open_error_json("core api not available"),
+                );
+                return;
+            }
+            Err(error) => {
+                self.as_mut().rust_mut().complete_chapter_switch_open(
+                    open_seq,
+                    chapter_open_error_json(&error.to_string()),
+                );
+                return;
+            }
+        };
+        let thread = self.as_mut().qt_thread();
+        let spawned = std::thread::Builder::new()
+            .name("sujian-chapter-switch-open".to_string())
+            .spawn(move || {
+                let (data_root, projects_root, layout) = context;
+                let json = chapter_operations::open_chapter_json_for_workspace(
+                    &data_root,
+                    &projects_root,
+                    &layout,
+                    &project_id,
+                    &volume_id,
+                    &chapter_id,
+                );
+                let queued = thread.queue(move |mut object| {
+                    object
+                        .as_mut()
+                        .rust_mut()
+                        .complete_chapter_switch_open(open_seq, json);
+                    object.as_mut().flush_events();
+                });
+                if let Err(error) = queued {
+                    log::debug!("[editor] 切章开章结果回投失败：{error}");
+                }
+            });
+        if spawned.is_err() {
+            self.as_mut().rust_mut().complete_chapter_switch_open(
+                open_seq,
+                chapter_open_error_json("failed to spawn chapter open worker"),
+            );
         }
     }
     fn save_status(&self) -> qobject::QString {
@@ -2782,41 +3062,48 @@ impl qobject::EditorBackend {
         from_qstring(value)
     }
 
-    fn request_open_chapter(
+    fn sync_editor_session_state(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+        editor_revision: i64,
+        saved_revision: i64,
+        version_installed: bool,
+        pending_save_count: u32,
+        switch_blocked: bool,
+    ) {
+        self.as_mut().rust_mut().sync_editor_session_state(
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+            editor_revision,
+            saved_revision,
+            version_installed,
+            pending_save_count,
+            switch_blocked,
+        );
+    }
+
+    fn begin_chapter_switch(
         mut self: Pin<&mut Self>,
         request_id: u32,
         project_id: qobject::QString,
         volume_id: qobject::QString,
         chapter_id: qobject::QString,
-    ) {
-        let thread = self.as_mut().qt_thread();
-        let completion: crate::backend::app_backend::editor_backend::ChapterOpenCallback =
-            Box::new(move |request_id, result_json| {
-                let queued = thread.queue(move |mut object| {
-                    object.as_mut().chapter_open_ready(request_id, result_json.into());
-                    object.as_mut().flush_events();
-                });
-                if let Err(error) = queued {
-                    log::debug!("[editor] 开章结果回投失败：{error}");
-                }
-            });
-        let result = self.as_mut().rust_mut().request_open_chapter(
+    ) -> u32 {
+        let status = self.as_mut().rust_mut().begin_chapter_switch(
             request_id,
             to_qstring(&project_id),
             to_qstring(&volume_id),
             to_qstring(&chapter_id),
-            completion,
         );
-        if let Err(error_json) = result {
-            let thread = self.as_mut().qt_thread();
-            let queued = thread.queue(move |mut object| {
-                object.as_mut().chapter_open_ready(request_id, error_json.into());
-                object.as_mut().flush_events();
-            });
-            if let Err(error) = queued {
-                log::debug!("[editor] 开章错误回投失败：{error}");
-            }
-        }
+        self.as_mut().flush_events();
+        status
+    }
+
+    fn complete_chapter_switch_save(mut self: Pin<&mut Self>, ok: bool) {
+        self.as_mut().rust_mut().complete_chapter_switch_save(ok);
         self.as_mut().flush_events();
     }
 

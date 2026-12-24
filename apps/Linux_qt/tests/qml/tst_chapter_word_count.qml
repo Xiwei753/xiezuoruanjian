@@ -40,6 +40,7 @@ Item {
         signal correction_check_ready()
         signal correction_check_failed()
         signal correction_edits_applied()
+        signal chapter_switch_ready(int requestId, string resultJson)
         property int word_count: 0
         property string save_status: ""
         property int countCalls: 0
@@ -51,6 +52,13 @@ Item {
             word_count = text.replace(/\s/g, "").length
         }
         function update_chapter_draft_text() { draftCalls++ }
+        function sync_editor_session_state() {}
+
+        function begin_chapter_switch(requestId, projectId, volumeId, chapterId) {
+            chapter_switch_ready(requestId, open_chapter(projectId, volumeId, chapterId))
+            return 1
+        }
+        function complete_chapter_switch_save(ok) {}
 
         function open_chapter(projectId, volumeId, chapterId) {
             return JSON.stringify({

@@ -1014,7 +1014,7 @@ Rectangle {
 
         // Issue #1047：载入新章节前先保存旧章节的位置，避免切章吞掉书签；
         // 同时取消上一章尚未完成的延迟恢复，一个章节身份只允许一个待完成恢复。
-        // 点击发生时先提交高亮；连续点击由 EditorController 只保留最新目标。
+        // 点击发生时先提交高亮；连续点击由 Rust 后端队列只保留最新目标。
         root.pendingChapterId = cId
         root.saveActiveViewState()
         // Issue #1047 复审：旧章的节流计时器不能跨章保存；先停掉，再取消
@@ -1022,14 +1022,17 @@ Rectangle {
         editorViewport.flushOrCancelViewStateNotify()
         editorViewport.cancelViewStateRestore()
         editorViewport.snapNextCursorUpdate()
-        // 状态只在正文真正载入后提交；需要先保存当前章节时，
-        // 在保存回执 ok 后继续原来的成功分支。
+        // 状态只在正文真正载入后提交；后端需要先保存当前章时，
+        // 保存成功并读到最新章后才回到成功分支。
         var handled = false
         var result = editorController.loadChapterContentWithIds(pId, vId, cId,
             function(loaded) {
                 handled = true
                 if (!loaded) {
-                    if (root.pendingChapterId === cId) root.pendingChapterId = ""
+                    // 被更新点击接替的旧请求失败时加载屏障仍在，保留最新目标高亮。
+                    if (!editorController.isLoadingChapter
+                            && root.pendingChapterId === cId)
+                        root.pendingChapterId = ""
                     if (notify) notify(false, null)
                     return
                 }
