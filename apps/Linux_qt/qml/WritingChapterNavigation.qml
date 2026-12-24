@@ -38,6 +38,10 @@ Rectangle {
     property string workspaceProjectTitle: ""
     // 当前选中章节 id（用于列表项高亮）。
     property string currentChapterId: ""
+    // 已点击但正文仍在加载的章节 id：立即跟随反馈，加载失败或完成后回退。
+    property string pendingChapterId: ""
+    readonly property string highlightedChapterId:
+        pendingChapterId !== "" ? pendingChapterId : currentChapterId
     // 卷头点击同时选中该卷；章节打开后清除，避免旧卷选区继续挂起引用查询。
     property string selectedVolumeId: ""
     // 当前引用关系的对端对象引用；行只高亮，不把它们当成当前编辑对象。
@@ -765,7 +769,7 @@ Rectangle {
                             return "transparent"
                         }
 
-                        property bool isSelected: model.itemId === root.currentChapterId
+                        property bool isSelected: model.itemId === root.highlightedChapterId
                         property bool isReferenceNeighbor:
                             root.isReferenceNeighbor("chapter", model.itemId)
 

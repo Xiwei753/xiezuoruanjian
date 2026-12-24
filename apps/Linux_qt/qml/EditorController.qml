@@ -188,6 +188,10 @@ QtObject {
     // 章节身份、上一章版本回滚快照和加载完成回调。
     property var pendingChapterOpens: ({})
     property double chapterOpenRequestSerial: 0
+    // 加载/保存屏障期间用户又点了章节：只保留最新目标，在途结果过期就丢弃并
+    // 立即接续它，避免连点切章时点击被 isLoadingChapter 直接吞掉。
+    property var pendingChapterTarget: null
+    property string activeChapterSwitchKey: ""
     // Issue #1062 1.3：保存回执续接。requestId -> 回调；终态回执到达后由
     // consumeChapterSaveReceipt 取走并只调用一次，pending 不回调。
     property var chapterSaveContinuations: ({})
@@ -205,6 +209,14 @@ QtObject {
         interval: 120
         repeat: false
         onTriggered: controller.refreshChapterAnnotations()
+    }
+
+    // 切章稳定后再做标注/纠错整章快照和实体名读取；连续点章时只在最后一章
+    // 停稳后执行一次，避免每点一章都在 GUI 线程复制整章正文。
+    property var chapterPostLoadRefreshTimer: Timer {
+        interval: 180
+        repeat: false
+        onTriggered: controller.runChapterPostLoadRefresh()
     }
 
     // Issue #1064：删除 250ms 输入停顿防抖。纠错扫描改为手动触发 + 前台
@@ -647,9 +659,21 @@ QtObject {
         }
     }
 
+    // 切章稳定后的统一刷新入口：章节身份、编辑器正文和 revision 都就绪后，
+    // 再恢复纠错快照、实体名和标注，避免连续切章时每章都做整章文本复制。
+    function runChapterPostLoadRefresh() {
+        if (isLoadingChapter || !projectId || !chapterId || !targetEditorItem) return;
+        if (loadedEditorDocumentIdentity() !== editorDocumentIdentity()) return;
+        refreshCorrectionEntityNames(projectId);
+        requestCorrectionSnapshot();
+        annotationRefreshTimer.stop();
+        refreshChapterAnnotations();
+    }
+
     // Issue #1032 复审：标注快照也由后台 API 生成。请求带当前章节、正文
     // revision 和文档 epoch；返回后只有仍匹配当前文档的最新请求才更新显示。
     function refreshChapterAnnotations() {
+        if (isLoadingChapter) return;
         if (!annotationBackendRef || !targetEditorItem || !projectId || !chapterId) {
             annotationDecorations = []
             referenceDecorations = []
@@ -2956,17 +2980,39 @@ QtObject {
         isLoadingChapter = true;
     }
 
-    // Load chapter: content comes from Rust core as plain text.
-    //
-    // Issue #1062 1.3：需要先保存当前章节时改为异步续接——保存回执 ok 后
-    // 才打开新章；失败时写 save_status 并放弃本次切章，不冒险丢正文。
-    // 返回：立即打开时返回 Core 结果对象；已排入保存回执时返回
-    // {queued:true, requestId}；直接拒绝返回 null。onLoaded 恰好调用一次。
-    function loadChapterContentWithIds(pId, vId, cId, onLoaded) {
+    function chapterLoadTargetKey(pId, vId, cId) {
+        return String(pId || "") + "|" + String(vId || "") + "|" + String(cId || "");
+    }
+
+    function restoreChapterSubmittedVersion(previousVersion, previousInstalled) {
+        committedChapterGeneration = String(previousVersion && previousVersion.objectGeneration || "");
+        committedChapterRevision = Number(previousVersion && previousVersion.revision || 0);
+        committedChapterSha256 = String(previousVersion && previousVersion.contentSha256 || "");
+        chapterVersionInstalled = previousInstalled === true;
+    }
+
+    function dropPendingChapterTarget() {
+        var pending = pendingChapterTarget;
+        pendingChapterTarget = null;
+        if (pending && typeof pending.onLoaded === "function")
+            pending.onLoaded(null);
+    }
+
+    // 无未提交编辑时可直接切章：不读整章正文/摘要，避免每次点击都复制并扫描正文。
+    function chapterSwitchCanSkipSave() {
+        if (saveGuardActive() || pendingChapterSaveIds.length !== 0) return false;
+        if (!targetEditorItem || !chapterVersionInstalled) return false;
+        if (loadedEditorDocumentIdentity() !== editorDocumentIdentity()) return false;
+        if (lastSavedEditorRevision < 0 || committedEditorRevision !== lastSavedEditorRevision)
+            return false;
+        if (Number(targetEditorItem.text_revision) !== lastSavedEditorRevision) return false;
+        return !explicitEmptySavePending;
+    }
+
+    function startChapterContentLoad(pId, vId, cId, onLoaded) {
         var notify = typeof onLoaded === "function" ? onLoaded : null;
-        if (!cId || !pId || !vId || !editorBackendRef) return null;
-        if (!targetEditorItem) return null;
-        if (isLoadingChapter) return null;
+        var targetKey = chapterLoadTargetKey(pId, vId, cId);
+        activeChapterSwitchKey = targetKey;
 
         // Issue #1052：切到另一章节前必须先落盘当前章节的已提交正文。
         // 旧实现直接 open_chapter + load_document_text，自动保存防抖窗口内的
@@ -2977,6 +3023,7 @@ QtObject {
         if (!switchingChapter) {
             var immediate = openChapterContentNow(pId, vId, cId, notify);
             if (immediate && immediate.queued === true) return immediate;
+            activeChapterSwitchKey = "";
             if (notify) notify(immediate);
             return immediate;
         }
@@ -2984,23 +3031,18 @@ QtObject {
         // Issue #1069：保存快照必须包含正在进行的 IME composition；先提交，
         // 再取快照入队，避免 composition 的 commit 落在快照之后丢失归属。
         commitActiveImeComposition("chapter_switch");
-        // 没有未落盘编辑的章节（仅切换浏览）直接开下一章，避免每次切章
-        // 都等一轮保存队列回执。输入后又还原会增加 text_revision，不会误判。
-        if (!saveGuardActive() && pendingChapterSaveIds.length === 0) {
-            var cleanSnapshot = readCommittedEditorSnapshot("chapter_switch");
-            if (cleanSnapshot.ok && !cleanSnapshot.suspiciousEmpty
-                    && cleanSnapshot.revision === lastSavedEditorRevision
-                    && cleanSnapshot.text === lastSavedEditorText) {
-                var loadedClean = openChapterContentNow(pId, vId, cId, notify);
-                if (loadedClean && loadedClean.queued === true)
-                    return loadedClean;
-                if (notify) notify(loadedClean);
+        if (chapterSwitchCanSkipSave()) {
+            var loadedClean = openChapterContentNow(pId, vId, cId, notify);
+            if (loadedClean && loadedClean.queued === true)
                 return loadedClean;
-            }
+            activeChapterSwitchKey = "";
+            if (notify) notify(loadedClean);
+            return loadedClean;
         }
         var requestId = requestChapterSave("chapter_switch", function(result) {
             if (String(result && result.status ? result.status : "") !== "ok") {
                 isLoadingChapter = false;
+                activeChapterSwitchKey = "";
                 logWriterWarning("chapter_switch_save_blocked",
                     "from=" + editorDocumentIdentity()
                     + ", to=" + pId + "|" + vId + "|" + cId
@@ -3011,13 +3053,26 @@ QtObject {
                     editorBackendRef.save_status = qsTr("当前章节尚未成功保存，已阻止切换");
                 }
                 if (notify) notify(null);
+                dropPendingChapterTarget();
+                return;
+            }
+            // 保存期间又点了别的章：不让已过期的中间目标先落到编辑器。
+            if (pendingChapterTarget) {
+                var next = pendingChapterTarget;
+                pendingChapterTarget = null;
+                isLoadingChapter = false;
+                if (notify) notify(null);
+                startChapterContentLoad(next.projectId, next.volumeId, next.chapterId,
+                                         next.onLoaded);
                 return;
             }
             var loaded = openChapterContentNow(pId, vId, cId, notify);
             if (loaded && loaded.queued === true) return;
+            activeChapterSwitchKey = "";
             if (notify) notify(loaded);
         });
         if (requestId <= 0) {
+            activeChapterSwitchKey = "";
             logWriterWarning("chapter_switch_save_blocked",
                 "from=" + editorDocumentIdentity()
                 + ", to=" + pId + "|" + vId + "|" + cId
@@ -3025,36 +3080,75 @@ QtObject {
             if (editorBackendRef) {
                 editorBackendRef.save_status = qsTr("当前章节尚未成功保存，已阻止切换");
             }
+            dropPendingChapterTarget();
             return null;
         }
-        // 回执到达前继续保持加载 guard，阻止重复切章 / 保存。
+        // 回执到达前继续保持加载 guard，阻止并发落盘。
         beginChapterLoadBarrier("chapter_switch_wait_save");
         return {"queued": true, "requestId": requestId};
+    }
+
+    // Load chapter: content comes from Rust core as plain text.
+    //
+    // Issue #1062 1.3：需要先保存当前章节时改为异步续接——保存回执 ok 后
+    // 才打开新章；失败时写 save_status 并放弃本次切章，不冒险丢正文。
+    // 返回：立即打开时返回 Core 结果对象；已排入保存回执时返回
+    // {queued:true, requestId}；直接拒绝返回 null。onLoaded 恰好调用一次。
+    function loadChapterContentWithIds(pId, vId, cId, onLoaded) {
+        var notify = typeof onLoaded === "function" ? onLoaded : null;
+        if (!cId || !pId || !vId || !editorBackendRef) return null;
+        if (!targetEditorItem) return null;
+        var targetKey = chapterLoadTargetKey(pId, vId, cId);
+        if (isLoadingChapter) {
+            // 同一目标的重复点击不重发；否则只保留最新的点击目标。
+            if (activeChapterSwitchKey === targetKey) {
+                dropPendingChapterTarget();
+                return {"queued": true, "requestId": 0, "duplicate": true};
+            }
+            dropPendingChapterTarget();
+            pendingChapterTarget = {
+                projectId: pId,
+                volumeId: vId,
+                chapterId: cId,
+                onLoaded: notify
+            };
+            return {"queued": true, "requestId": 0, "pending": true};
+        }
+        return startChapterContentLoad(pId, vId, cId, onLoaded);
     }
 
     // 开章失败 / 版本不完整时的统一收口：恢复上一章已提交三元组，不替换正文、
     // 不清 undo、不调用 markEditorDocumentLoaded，保证上一文档的原始保存状态仍在。
     function finishChapterOpenFailure(pId, vId, cId, reason, previousVersion, previousInstalled) {
-        committedChapterGeneration = String(previousVersion.objectGeneration || "");
-        committedChapterRevision = Number(previousVersion.revision || 0);
-        committedChapterSha256 = String(previousVersion.contentSha256 || "");
-        // 回滚到上一文档时，它原有的版本安装状态也必须一并恢复，否则下次
-        // 开章前会被当成"新正文 + 未安装版本"。
-        chapterVersionInstalled = previousInstalled === true;
+        restoreChapterSubmittedVersion(previousVersion, previousInstalled);
+        activeChapterSwitchKey = "";
         isLoadingChapter = false;
         chapterLoadFailed(pId, vId, cId, String(reason || "open_failed"));
         return null;
     }
 
     // 后台开章结果回投：按 requestId 取回保存的章节身份与回滚快照，
-    // 在 GUI 线程完成正文载入与版本安装。
+    // 在 GUI 线程完成正文载入与版本安装；若期间已有更新目标则丢弃旧结果。
     function receiveChapterOpenReady(requestId, rawResultJson) {
         var pending = pendingChapterOpens[requestId];
         if (!pending) return;
         delete pendingChapterOpens[requestId];
+        if (pendingChapterTarget) {
+            // 过期章节不做 load_document_text/整章排版，恢复上一章已提交版本后
+            // 立即接续最新目标；中间连点只保留最后一次点击。
+            var next = pendingChapterTarget;
+            pendingChapterTarget = null;
+            restoreChapterSubmittedVersion(pending.previousVersion, pending.previousInstalled);
+            activeChapterSwitchKey = "";
+            isLoadingChapter = false;
+            if (pending.onLoaded) pending.onLoaded(null);
+            startChapterContentLoad(next.projectId, next.volumeId, next.chapterId, next.onLoaded);
+            return;
+        }
         var loaded = applyOpenChapterResult(rawResultJson,
             pending.projectId, pending.volumeId, pending.chapterId,
             pending.previousVersion, pending.previousInstalled);
+        activeChapterSwitchKey = "";
         if (pending.onLoaded) pending.onLoaded(loaded);
     }
 
@@ -3156,7 +3250,7 @@ QtObject {
         // Issue #1062 评论 #7187981523：先安装版本，再置 installed，最后与
         // markEditorDocumentLoaded 同一时刻完成，二者不可分开。
         if (!applyCommittedChapterVersion(loadedData.version)) {
-            return finishChapterOpenFailure(pId, vId, cId, "version_missing", previousVersion);
+            return finishChapterOpenFailure(pId, vId, cId, "version_missing", previousVersion, previousInstalled);
         }
         chapterVersionInstalled = true;
         var loadedProjectId = String(loadedData.projectId || pId);
@@ -3179,9 +3273,9 @@ QtObject {
         lastPotentialExplicitClearAtMs = 0;
         releaseCorrectionSession(controller.projectId, controller.chapterId);
         invalidateCorrectionResults();
+        annotationRefreshTimer.stop();
         syncCorrectionTracking(Number(targetEditorItem.text_revision),
             loadedProjectId, loadedChapterId);
-        refreshCorrectionEntityNames(pId);
         // load_document_text/reload_plain_text 在加载屏障内发出通知，不会启动统计表。
         // 开章 DTO 已带同次算好的字数，不再把整章正文传回 Rust 重算。
         var loadedWordCount = Number(loadedData.wordCount);
@@ -3192,22 +3286,9 @@ QtObject {
             editorBackendRef.calculate_word_count(content);
         }
         isLoadingChapter = false;
-        // Issue #954/#1064：章节打开只恢复 Core 缓存中仍有效的校对结果，
-        // 不立即加载模型；待检查区间交给开章 60s 后的周期或手动检查。
-        // Issue #1055 复审：正文已经换成新章节，但 controller.projectId/volumeId/
-        // chapterId 由外层 WritingWorkspace 在本次调用返回后才提交。直接调用会
-        // 用新正文 + 旧章节 ID 投递快照，因此排到下一事件循环；身份或 epoch
-        // 对不上（期间又切到 C）就丢弃这次恢复。
-        var snapshotEpoch = correctionDocumentEpoch;
-        Qt.callLater(function() {
-            if (correctionDocumentEpoch !== snapshotEpoch) return;
-            if (controller.projectId !== loadedProjectId
-                    || controller.volumeId !== loadedVolumeId
-                    || controller.chapterId !== loadedChapterId) return;
-            if (loadedEditorDocumentIdentity() !== editorDocumentIdentity()) return;
-            if (isLoadingChapter) return;
-            requestCorrectionSnapshot();
-        });
+        // Issue #1064：标注/纠错整章快照与实体名延后到切章稳定后统一刷新，
+        // 连续点章只在最后一章停稳后执行一次，避免每切一章都复制整章正文。
+        chapterPostLoadRefreshTimer.restart();
 
         // 成功信号由外层 WritingWorkspace 在章节身份、选中状态和视口都提交后发出。
         // 这里只负责载入正文，避免搜索定位回调在身份尚未更新时重入 openChapter。
@@ -3234,6 +3315,10 @@ QtObject {
         }
         beginChapterLoadBarrier("clear_active_chapter");
         try {
+            pendingChapterTarget = null;
+            activeChapterSwitchKey = "";
+            chapterPostLoadRefreshTimer.stop();
+            annotationRefreshTimer.stop();
             releaseCorrectionSession(projectId, chapterId);
             if (targetEditorItem) {
                 targetEditorItem.load_document_text("");

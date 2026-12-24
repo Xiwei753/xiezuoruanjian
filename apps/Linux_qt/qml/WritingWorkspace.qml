@@ -300,6 +300,9 @@ Rectangle {
 
     // Project-level ID - set by main.qml, used for tree and create volume/chapter
     property string workspaceProjectId: ""
+    // 点击后已请求、正文仍在加载的目标章节：让左树立即高亮跟手，
+    // 加载完成、失败或被更新的点击接替时只清理匹配的 id。
+    property string pendingChapterId: ""
     // Issue #829：左树顶部分组头要显示作品名。标题从注入的 tree 里找当前作品那一条，
     // 端侧不额外查一次后端——tree 本来就是当前作品的树。
     readonly property string workspaceProjectTitle: {
@@ -419,6 +422,19 @@ Rectangle {
     // 查询失败保持上一次的值，不清零——Core 拿不到不是"今天写了 0 字"。
     property int statusRequestSerial: 0
     property int pendingStatusRequestId: 0
+
+    // 连续切章只在最后一章停稳后刷新状态栏，避免每次点击都往 stats 队列
+    // 塞一次整日汇总查询。
+    Timer {
+        id: writingStatusRefreshTimer
+        interval: 180
+        repeat: false
+        onTriggered: root.refreshWritingStatusData()
+    }
+
+    function scheduleWritingStatusRefresh() {
+        writingStatusRefreshTimer.restart()
+    }
 
     function refreshWritingStatusData() {
         var be = root.editorBackendRef
@@ -991,12 +1007,15 @@ Rectangle {
             editorController.volumeId === vId &&
             editorController.chapterId === cId &&
             !editorController.isLoadingChapter) {
+            if (root.pendingChapterId === cId) root.pendingChapterId = "";
             if (notify) notify(true, null)
             return true
         }
 
         // Issue #1047：载入新章节前先保存旧章节的位置，避免切章吞掉书签；
         // 同时取消上一章尚未完成的延迟恢复，一个章节身份只允许一个待完成恢复。
+        // 点击发生时先提交高亮；连续点击由 EditorController 只保留最新目标。
+        root.pendingChapterId = cId
         root.saveActiveViewState()
         // Issue #1047 复审：旧章的节流计时器不能跨章保存；先停掉，再取消
         // 尚未完成的恢复。即时保存已用有效快照完成，不会丢 A 的书签。
@@ -1010,15 +1029,18 @@ Rectangle {
             function(loaded) {
                 handled = true
                 if (!loaded) {
+                    if (root.pendingChapterId === cId) root.pendingChapterId = ""
                     if (notify) notify(false, null)
                     return
                 }
                 root.completeChapterOpen(pId, vId, cId, cTitle, loaded)
+                if (root.pendingChapterId === cId) root.pendingChapterId = ""
                 if (notify) notify(true, loaded)
             })
         if (handled) return result ? true : false
         // 保存回执后才会真正打开；本轮先表达“已发起”。
         if (result && result.queued === true) return true
+        if (root.pendingChapterId === cId) root.pendingChapterId = ""
         if (notify) notify(false, null)
         return false
     }
@@ -1026,6 +1048,7 @@ Rectangle {
     // 章节正文载入后的身份提交 / 书签恢复 / 成功信号收口。
     function completeChapterOpen(pId, vId, cId, cTitle, result) {
         var d = result.data || {};
+        if (root.pendingChapterId === cId) root.pendingChapterId = "";
         editorController.projectId = d.projectId || pId;
         editorController.volumeId = d.volumeId || vId;
         editorController.chapterId = d.chapterId || cId;
@@ -1057,13 +1080,13 @@ Rectangle {
                                     editorController.chapterId)
         root.requestEditorFocus();
         // Issue #829：切章后重拉今日统计（统计按 writing event 落盘，
-        // 切章是天然的刷新点，不必逐键去查）。
-        root.refreshWritingStatusData();
+        // 切章是天然的刷新点，不必逐键去查）；连续切章合并到最后一章停稳后。
+        root.scheduleWritingStatusRefresh();
         // Issue #982 第三轮复核：身份、选中状态、视口和统计都提交完成后，
         // 才宣布章节加载成功。搜索定位回调此时重入 requestSearchReveal(),
         // 章节 ID 已一致，只会选中/滚动，不会再次打开同一章。
         root.chapterLoaded(pId, vId, cId);
-        Qt.callLater(editorController.refreshChapterAnnotations)
+        // 标注/纠错刷新由 EditorController 在切章稳定计时器里统一触发。
         return true
     }
 
@@ -1164,6 +1187,7 @@ Rectangle {
                     workspaceProjectId: root.workspaceProjectId
                     workspaceProjectTitle: root.workspaceProjectTitle
                     currentChapterId: editorController.chapterId
+                    pendingChapterId: root.pendingChapterId
                     referenceNeighbors: root.referenceNeighborRefs
                     // Issue #1051：左树拖动排序/跨卷移动通过 ProjectBackend 落盘。
                     projectBackendRef: root.projectBackendRef
