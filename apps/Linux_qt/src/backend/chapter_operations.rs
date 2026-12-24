@@ -520,3 +520,38 @@ impl AppBackend {
         }
     }
 }
+
+/// 在工作线程打开章节：只接收已捕获的路径与存储布局快照，线程内自建
+/// 自己的 WriterCoreApi，行为与同步 `open_chapter_json` 一致（先恢复未完成
+/// journal 再读一致版本，带同次算好的 wordCount）。
+pub(crate) fn open_chapter_json_for_workspace(
+    app_data_root: &str,
+    projects_root: &str,
+    layout: &writer_core::storage::git_repo_layout::GitRepoLayout,
+    project_id: &str,
+    volume_id: &str,
+    chapter_id: &str,
+) -> String {
+    let api = crate::backend::app_backend::with_layout_core_api(
+        app_data_root,
+        projects_root,
+        layout,
+    );
+    match api.open_chapter(project_id, volume_id, chapter_id) {
+        Ok(content) => {
+            let word_count = writer_core::chapter::calculate_word_count(&content.content);
+            let data = serde_json::json!({
+                "wordCount": word_count,
+                "content": content.content,
+                "title": content.meta.title.clone(),
+                "projectId": project_id,
+                "volumeId": volume_id,
+                "chapterId": chapter_id,
+                "meta": content.meta,
+                "version": content.version,
+            });
+            writer_core::api::ResultEnvelope::success(data).to_json_string()
+        }
+        Err(error) => writer_core::api::ResultEnvelope::<()>::error(error).to_json_string(),
+    }
+}

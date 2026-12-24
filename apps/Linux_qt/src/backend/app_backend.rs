@@ -815,6 +815,18 @@ impl AppBackend {
         self.starmap_preview_context()
     }
 
+    /// 开章后台任务的工作区上下文。后台线程据此自建 WriterCoreApi 读章并恢复
+    /// journal，不跨线程传递 AppBackend/Qt 对象。
+    pub(crate) fn chapter_open_context(
+        &self,
+    ) -> Option<(
+        String,
+        String,
+        writer_core::storage::git_repo_layout::GitRepoLayout,
+    )> {
+        self.starmap_preview_context()
+    }
+
     // --- StarMap methods ---
 
     // Deprecated compatibility forwarding surface is split by domain.

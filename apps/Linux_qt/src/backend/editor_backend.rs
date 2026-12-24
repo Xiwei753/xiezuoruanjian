@@ -38,6 +38,15 @@ struct ChapterSaveCurrentDocument {
     session_id: u64,
 }
 
+/// 后台开章任务完成回调：请求编号 + Core open_chapter DTO JSON（失败为错误信封）。
+pub(crate) type ChapterOpenCallback = Box<dyn FnOnce(u32, String) + Send>;
+
+/// 构造开章后台任务的 Core 错误信封 JSON（与 open_chapter 失败信封同形）。
+fn chapter_open_error_json(message: &str) -> String {
+    let error = writer_core::api::WriterError::Other(message.to_string());
+    writer_core::api::ResultEnvelope::<()>::error(error).to_json_string()
+}
+
 fn correction_dictionary_resources_value(resources: Vec<(String, bool)>) -> serde_json::Value {
     serde_json::Value::Array(
         resources
@@ -153,6 +162,13 @@ pub mod qobject {
             success: bool,
             message: QString,
         );
+        /// 后台开章完成：携带 request_id 与 Core open_chapter DTO JSON（失败为错误信封）。
+        #[qsignal]
+        fn chapter_open_ready(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            result_json: QString,
+        );
 
         #[qinvokable]
         fn calculate_word_count(self: Pin<&mut EditorBackend>, text: QString);
@@ -165,6 +181,15 @@ pub mod qobject {
             volume_id: QString,
             chapter_id: QString,
         ) -> QString;
+        /// 异步开章：后台线程读盘并恢复 journal，完成后发 chapter_open_ready。
+        #[qinvokable]
+        fn request_open_chapter(
+            self: Pin<&mut EditorBackend>,
+            request_id: u32,
+            project_id: QString,
+            volume_id: QString,
+            chapter_id: QString,
+        );
         #[qinvokable]
         fn get_chapter_content(
             self: Pin<&mut EditorBackend>,
@@ -621,6 +646,46 @@ impl EditorBackendRust {
         self.with_app(|app| app.get_chapter_content(project_id, volume_id, chapter_id))
             .unwrap_or_else(|_| crate::backend::json_utils::borrow_conflict_error_json().into())
     }
+
+    /// 把开章读盘与 journal 恢复放到后台线程；成功启动时返回 Ok(())，结果在
+    /// 工作线程算完后经回调回投。上下文捕获或线程启动失败返回错误信封 JSON，
+    /// 由 QObject 层立即排回 chapter_open_ready，保证请求一定有唯一回执。
+    fn request_open_chapter(
+        &mut self,
+        request_id: u32,
+        project_id: QString,
+        volume_id: QString,
+        chapter_id: QString,
+        completion: ChapterOpenCallback,
+    ) -> Result<(), String> {
+        let context = match self.with_app(|app| app.chapter_open_context()) {
+            Ok(Some(context)) => context,
+            Ok(None) => return Err(chapter_open_error_json("core api not available")),
+            Err(error) => return Err(chapter_open_error_json(&error.to_string())),
+        };
+        let project_id = project_id.to_string();
+        let volume_id = volume_id.to_string();
+        let chapter_id = chapter_id.to_string();
+        let (data_root, projects_root, layout) = context;
+        let spawned = std::thread::Builder::new()
+            .name("sujian-chapter-open".to_string())
+            .spawn(move || {
+                let json = chapter_operations::open_chapter_json_for_workspace(
+                    &data_root,
+                    &projects_root,
+                    &layout,
+                    &project_id,
+                    &volume_id,
+                    &chapter_id,
+                );
+                completion(request_id, json);
+            });
+        match spawned {
+            Ok(_) => Ok(()),
+            Err(_) => Err(chapter_open_error_json("failed to spawn chapter open worker")),
+        }
+    }
+
     fn save_chapter_object(
         &mut self,
         project_id: QString,
@@ -2716,6 +2781,44 @@ impl qobject::EditorBackend {
         self.as_mut().flush_events();
         from_qstring(value)
     }
+
+    fn request_open_chapter(
+        mut self: Pin<&mut Self>,
+        request_id: u32,
+        project_id: qobject::QString,
+        volume_id: qobject::QString,
+        chapter_id: qobject::QString,
+    ) {
+        let thread = self.as_mut().qt_thread();
+        let completion: super::ChapterOpenCallback = Box::new(move |request_id, result_json| {
+            let queued = thread.queue(move |mut object| {
+                object.as_mut().chapter_open_ready(request_id, result_json.into());
+                object.as_mut().flush_events();
+            });
+            if let Err(error) = queued {
+                log::debug!("[editor] 开章结果回投失败：{error}");
+            }
+        });
+        let result = self.as_mut().rust_mut().request_open_chapter(
+            request_id,
+            to_qstring(&project_id),
+            to_qstring(&volume_id),
+            to_qstring(&chapter_id),
+            completion,
+        );
+        if let Err(error_json) = result {
+            let thread = self.as_mut().qt_thread();
+            let queued = thread.queue(move |mut object| {
+                object.as_mut().chapter_open_ready(request_id, error_json.into());
+                object.as_mut().flush_events();
+            });
+            if let Err(error) = queued {
+                log::debug!("[editor] 开章错误回投失败：{error}");
+            }
+        }
+        self.as_mut().flush_events();
+    }
+
     fn request_writing_stats_dashboard(mut self: Pin<&mut Self>, request_id: u32) {
         let thread = self.as_mut().qt_thread();
         let completion: crate::backend::stats_writer::StatsQueryCallback =

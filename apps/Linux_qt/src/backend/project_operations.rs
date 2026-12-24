@@ -789,40 +789,15 @@ impl AppBackend {
     }
 
     pub(crate) fn get_project_summaries_json(&self) -> QString {
-        let mut summaries = Vec::new();
-        if let Some(core) = self.core_api() {
-            let projects = match core.list_project_summaries() {
-                Ok(projects) => projects,
-                Err(error) => {
-                    return serde_json::json!({
-                        "success": false,
-                        "errorCode": error.code(),
-                        "messageKey": error.message_key(),
-                        "messageArgs": {},
-                        "rawError": error.to_string()
-                    })
-                    .to_string()
-                    .into();
-                }
-            };
-            {
-                for p in &projects {
-                    let summary = serde_json::json!({
-                        "projectId": p.id,
-                        "title": p.title,
-                        "totalWordCount": p.total_word_count,
-                        "volumeCount": p.volume_count,
-                        "chapterCount": p.chapter_count,
-                        "updatedAt": p.updated_at,
-                        "syncStatus": "none"
-                    });
-                    summaries.push(summary);
-                }
-            }
+        if self.core_api().is_none() {
+            return "[]".into();
         }
-        serde_json::to_string(&summaries)
-            .unwrap_or_else(|_| "[]".to_string())
-            .into()
+        project_summaries_json_for_root(&self.current_projects_root).into()
+    }
+
+    /// 当前工作区的作品根目录快照，供后台摘要扫描线程使用。
+    pub(crate) fn projects_root_path(&self) -> String {
+        self.current_projects_root.clone()
     }
 
     pub(crate) fn create_new_volume(
@@ -1215,5 +1190,68 @@ impl AppBackend {
         self.selected_project_id = Some(project_id.to_string());
         self.selected_volume_id = Some(volume_id.to_string());
         self.selected_chapter_id = Some(chapter_id.to_string());
+    }
+}
+
+/// 扫描 `projects_root` 下全部作品的章节元数据并生成摘要 JSON。
+///
+/// 供后台线程（作品页异步刷新）和同步兼容路径共用；不触碰 Qt 对象，
+/// 只依赖文件系统与 Core 的纯读取函数，因此可以在任意线程调用。
+pub(crate) fn project_summaries_json_for_root(projects_root: &str) -> String {
+    let root = std::path::Path::new(projects_root);
+    match writer_core::project::list_project_summaries(root) {
+        Ok(projects) => {
+            let summaries: Vec<serde_json::Value> = projects
+                .iter()
+                .map(|p| {
+                    serde_json::json!({
+                        "projectId": p.id,
+                        "title": p.title,
+                        "totalWordCount": p.total_word_count,
+                        "volumeCount": p.volume_count,
+                        "chapterCount": p.chapter_count,
+                        "updatedAt": p.updated_at,
+                        "syncStatus": "none"
+                    })
+                })
+                .collect();
+            serde_json::to_string(&summaries).unwrap_or_else(|_| "[]".to_string())
+        }
+        Err(error) => {
+            let message = error.to_string();
+            let api_error = writer_core::api::WriterError::from(error);
+            let value = project_summaries_error_value(
+                api_error.code(),
+                api_error.message_key(),
+                &message,
+            );
+            value.to_string()
+        }
+    }
+}
+
+/// 作品摘要失败信封（与成功时的摘要数组共用同一协议）。
+pub(crate) fn project_summaries_error_value(
+    error_code: &str,
+    message_key: &str,
+    raw_error: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "success": false,
+        "errorCode": error_code,
+        "messageKey": message_key,
+        "messageArgs": {},
+        "rawError": raw_error
+    })
+}
+
+/// 解析后台线程返回的作品摘要 JSON；解析失败返回错误信封，保证请求总有终态。
+pub(crate) fn parse_project_summaries_result(json: &str) -> serde_json::Value {
+    match serde_json::from_str::<serde_json::Value>(json) {
+        Ok(value) => value,
+        Err(error) => {
+            let message = format!("project summaries result decode failed: {error}");
+            project_summaries_error_value("CORE_ERROR", "error.other", &message)
+        }
     }
 }

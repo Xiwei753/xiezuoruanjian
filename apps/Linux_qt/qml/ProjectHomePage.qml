@@ -76,38 +76,87 @@ Rectangle {
     }
 
     property var _cachedSummaries: ({})
+    property int _summaryScanSerial: 0
+    property int _summaryScanRequestId: 0
 
-    function refreshSummaries() {
-        if (!projectBackendRef) return
+    function applySummaries(parsed) {
+        if (parsed && parsed.success === false) {
+            if (editorBackendRef && editorBackendRef.log_qml) {
+                editorBackendRef.log_qml("error", "project", "project_summary_read_failed",
+                    "errorCode=" + String(parsed.errorCode || "")
+                    + ", messageKey=" + String(parsed.messageKey || "")
+                    + ", rawError=" + String(parsed.rawError || ""))
+            }
+            return false
+        }
+        if (!parsed || !Array.isArray(parsed)) {
+            if (editorBackendRef && editorBackendRef.log_qml) {
+                editorBackendRef.log_qml("error", "project", "project_summary_parse_failed", "summaries JSON is not an array")
+            }
+            return false
+        }
+        var map = {}
+        for (var i = 0; i < parsed.length; i++) {
+            map[parsed[i].projectId] = parsed[i]
+        }
+        root._cachedSummaries = map
+        return true
+    }
+
+    function refreshSummariesSync() {
+        if (!projectBackendRef) return false
         try {
             var jsonStr = projectBackendRef.get_project_summaries_json()
-            var parsed = JSON.parse(jsonStr)
-            if (parsed && parsed.success === false) {
-                if (editorBackendRef && editorBackendRef.log_qml) {
-                    editorBackendRef.log_qml("error", "project", "project_summary_read_failed",
-                        "errorCode=" + String(parsed.errorCode || "")
-                        + ", messageKey=" + String(parsed.messageKey || "")
-                        + ", rawError=" + String(parsed.rawError || ""))
-                }
-                return
-            }
-            if (!parsed || !Array.isArray(parsed)) {
-                if (editorBackendRef && editorBackendRef.log_qml) {
-                    editorBackendRef.log_qml("error", "project", "project_summary_parse_failed", "summaries JSON is not an array")
-                }
-                return
-            }
-            var arr = parsed
-            var map = {}
-            for (var i = 0; i < arr.length; i++) {
-                map[arr[i].projectId] = arr[i]
-            }
-            root._cachedSummaries = map
+            return applySummaries(JSON.parse(jsonStr))
         } catch (e) {
             if (editorBackendRef && editorBackendRef.log_qml) {
                 editorBackendRef.log_qml("error", "project", "project_summary_parse_failed", String(e))
             }
+            return false
         }
+    }
+
+    function refreshSummaries() {
+        if (!projectBackendRef) return false
+        // 新后端：扫盘放到后台线程，作品页按 requestId 轮询结果；旧后端或
+        // 测试桩没有异步接口时退回原同步调用。
+        if (projectBackendRef.start_project_summaries_scan
+                && projectBackendRef.take_project_summaries_scan_result) {
+            root._summaryScanSerial += 1
+            if (root._summaryScanSerial > 2147483000) root._summaryScanSerial = 1
+            root._summaryScanRequestId = root._summaryScanSerial
+            projectBackendRef.start_project_summaries_scan(root._summaryScanRequestId)
+            if (typeof summaryScanTimer !== "undefined" && summaryScanTimer) summaryScanTimer.restart()
+            return false
+        }
+        return refreshSummariesSync()
+    }
+
+    function pollSummariesScan() {
+        if (!projectBackendRef || !projectBackendRef.take_project_summaries_scan_result) {
+            if (typeof summaryScanTimer !== "undefined" && summaryScanTimer) summaryScanTimer.stop()
+            return
+        }
+        var raw = projectBackendRef.take_project_summaries_scan_result()
+        if (!raw) return
+        if (typeof summaryScanTimer !== "undefined" && summaryScanTimer) summaryScanTimer.stop()
+        var envelope = null
+        try {
+            envelope = JSON.parse(raw)
+        } catch (e) {
+            envelope = null
+        }
+        if (!envelope || Number(envelope.requestId) !== root._summaryScanRequestId)
+            return
+        if (root.applySummaries(envelope.result))
+            root.rebuildProjectRows()
+    }
+
+    Timer {
+        id: summaryScanTimer
+        interval: 25
+        repeat: true
+        onTriggered: root.pollSummariesScan()
     }
 
     HubCoverShelf {
@@ -248,6 +297,10 @@ Rectangle {
 
     function refreshProjects() {
         refreshSummaries()
+        rebuildProjectRows()
+    }
+
+    function rebuildProjectRows() {
         var projects = getProjects()
         var rows = []
         for (var i = 0; i < projects.length; i++) {

@@ -26,24 +26,42 @@ QtObject {
             return;
         }
 
+        // 扁平树按项目/分卷/章节各扫一遍线性分组，避免原先按分卷逐章
+        // 双重扫描的 O(卷 × 章节) 开销。
+        var project = null;
+        var volumes = [];
+        var chaptersByVolume = {};
         for (var i = 0; i < tree.length; i++) {
-            var project = tree[i];
-            if (project.type !== "project" || project.id !== projectId) continue;
-            next.push(normalize(project, project.id, ""));
-
-            for (var j = 0; j < tree.length; j++) {
-                var volume = tree[j];
-                if (volume.type !== "volume" || volume.projectId !== project.id) continue;
-                next.push(normalize(volume, volume.projectId, volume.id));
-
-                for (var k = 0; k < tree.length; k++) {
-                    var chapter = tree[k];
-                    if (chapter.type === "chapter" && chapter.projectId === volume.projectId && chapter.volumeId === volume.id) {
-                        next.push(normalize(chapter, chapter.projectId, chapter.volumeId));
-                    }
+            var node = tree[i];
+            if (!node) continue;
+            if (node.type === "project") {
+                if (project === null && node.id === projectId) project = node;
+            } else if (node.type === "volume") {
+                if (node.projectId === projectId) volumes.push(node);
+            } else if (node.type === "chapter") {
+                if (node.projectId !== projectId) continue;
+                var volumeKey = String(node.volumeId);
+                var bucket = chaptersByVolume[volumeKey];
+                if (!bucket) {
+                    bucket = [];
+                    chaptersByVolume[volumeKey] = bucket;
                 }
+                bucket.push(node);
             }
-            break;
+        }
+        if (project === null) {
+            items = next;
+            return;
+        }
+        next.push(normalize(project, project.id, ""));
+        for (var v = 0; v < volumes.length; v++) {
+            var volume = volumes[v];
+            next.push(normalize(volume, volume.projectId, volume.id));
+            var chapters = chaptersByVolume[String(volume.id)] || [];
+            for (var c = 0; c < chapters.length; c++) {
+                var chapter = chapters[c];
+                next.push(normalize(chapter, chapter.projectId, chapter.volumeId));
+            }
         }
         items = next;
     }

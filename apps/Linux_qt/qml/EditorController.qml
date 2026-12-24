@@ -184,6 +184,10 @@ QtObject {
     property double chapterSaveSession: 0
     property var pendingChapterSaves: ({})
     property var pendingChapterSaveIds: []
+    // 后台开章（request_open_chapter）在途请求：requestId -> 待回投的
+    // 章节身份、上一章版本回滚快照和加载完成回调。
+    property var pendingChapterOpens: ({})
+    property double chapterOpenRequestSerial: 0
     // Issue #1062 1.3：保存回执续接。requestId -> 回调；终态回执到达后由
     // consumeChapterSaveReceipt 取走并只调用一次，pending 不回调。
     property var chapterSaveContinuations: ({})
@@ -467,6 +471,13 @@ QtObject {
                                             textRevision, success, message) {
             controller.receiveCorrectionEditsApplied(
                 requestId, projectId, chapterId, textRevision, success, message);
+        }
+    }
+
+    property var chapterOpenBackendConnections: Connections {
+        target: editorBackendRef ? editorBackendRef : null
+        function onChapter_open_ready(requestId, resultJson) {
+            controller.receiveChapterOpenReady(requestId, resultJson);
         }
     }
 
@@ -2964,7 +2975,8 @@ QtObject {
         var switchingChapter = chapterId.length > 0
                 && (pId !== projectId || vId !== volumeId || cId !== chapterId);
         if (!switchingChapter) {
-            var immediate = openChapterContentNow(pId, vId, cId);
+            var immediate = openChapterContentNow(pId, vId, cId, notify);
+            if (immediate && immediate.queued === true) return immediate;
             if (notify) notify(immediate);
             return immediate;
         }
@@ -2987,7 +2999,8 @@ QtObject {
                 if (notify) notify(null);
                 return;
             }
-            var loaded = openChapterContentNow(pId, vId, cId);
+            var loaded = openChapterContentNow(pId, vId, cId, notify);
+            if (loaded && loaded.queued === true) return;
             if (notify) notify(loaded);
         });
         if (requestId <= 0) {
@@ -3019,8 +3032,22 @@ QtObject {
         return null;
     }
 
-    // 同步打开章节正文（不负责切章前的保存）。
-    function openChapterContentNow(pId, vId, cId) {
+    // 后台开章结果回投：按 requestId 取回保存的章节身份与回滚快照，
+    // 在 GUI 线程完成正文载入与版本安装。
+    function receiveChapterOpenReady(requestId, rawResultJson) {
+        var pending = pendingChapterOpens[requestId];
+        if (!pending) return;
+        delete pendingChapterOpens[requestId];
+        var loaded = applyOpenChapterResult(rawResultJson,
+            pending.projectId, pending.volumeId, pending.chapterId,
+            pending.previousVersion, pending.previousInstalled);
+        if (pending.onLoaded) pending.onLoaded(loaded);
+    }
+
+    // 打开章节正文（不负责切章前的保存）。后端有 request_open_chapter 时
+    // 后台线程读盘，返回 {queued:true, requestId}，最终结果经
+    // receiveChapterOpenReady 回投并调用 onLoaded；旧后端或测试桩退回同步路径。
+    function openChapterContentNow(pId, vId, cId, onLoaded) {
         beginChapterLoadBarrier("open_chapter_content");
 
         // Issue #1062 评论 #7187981523：替换正文前先留住上一章版本用于失败
@@ -3036,7 +3063,30 @@ QtObject {
         committedChapterSha256 = "";
         chapterVersionInstalled = false;
 
+        if (editorBackendRef.request_open_chapter) {
+            chapterOpenRequestSerial += 1;
+            if (chapterOpenRequestSerial > 2147483000) chapterOpenRequestSerial = 1;
+            var requestId = chapterOpenRequestSerial;
+            pendingChapterOpens[requestId] = {
+                projectId: pId,
+                volumeId: vId,
+                chapterId: cId,
+                previousVersion: previousVersion,
+                previousInstalled: previousInstalled,
+                onLoaded: typeof onLoaded === "function" ? onLoaded : null
+            };
+            editorBackendRef.request_open_chapter(requestId, pId, vId, cId);
+            return {"queued": true, "requestId": requestId};
+        }
+
         var rawOpenResult = editorBackendRef.open_chapter(pId, vId, cId);
+        return applyOpenChapterResult(rawOpenResult, pId, vId, cId,
+            previousVersion, previousInstalled);
+    }
+
+    // 把 open_chapter 返回的 JSON 应用到编辑器状态；同步路径直接调用，
+    // 后台路径由 receiveChapterOpenReady 调用。
+    function applyOpenChapterResult(rawOpenResult, pId, vId, cId, previousVersion, previousInstalled) {
         var result = null;
         try {
             result = JSON.parse(rawOpenResult);
@@ -3200,6 +3250,7 @@ QtObject {
             chapterSaveConflictNotified = false;
             pendingChapterSaves = ({});
             pendingChapterSaveIds = [];
+            pendingChapterOpens = ({});
             abandonChapterSaveContinuations("clear_active_chapter");
             cachedDraftText = "";
             cachedDraftRevision = 0;

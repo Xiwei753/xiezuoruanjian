@@ -50,6 +50,13 @@ pub mod qobject {
         #[qinvokable]
         fn get_selected_state(self: Pin<&mut ProjectBackend>) -> QString;
 
+        /// 进入作品页时在后台线程扫盘生成作品摘要；GUI 线程按 request_id 轮询结果。
+        #[qinvokable]
+        fn start_project_summaries_scan(self: Pin<&mut ProjectBackend>, request_id: u64);
+
+        #[qinvokable]
+        fn take_project_summaries_scan_result(self: Pin<&mut ProjectBackend>) -> QString;
+
         #[qinvokable]
         fn refresh_tree_model_json(self: Pin<&mut ProjectBackend>) -> QString;
 
@@ -200,10 +207,18 @@ pub mod qobject {
     }
 }
 
+/// 一次后台作品摘要扫描的在途状态：请求编号、扫描时的作品根目录、结果通道。
+struct SummaryScan {
+    request_id: u64,
+    projects_root: String,
+    receiver: std::sync::mpsc::Receiver<String>,
+}
+
 /// QML 可见的作品/分卷/章节后端在 Rust 侧的状态。
 #[derive(Default)]
 pub struct ProjectBackendRust {
     app: AppRef,
+    summary_scan: std::sync::Mutex<Option<SummaryScan>>,
 }
 
 impl ProjectBackendRust {
@@ -219,6 +234,91 @@ impl ProjectBackendRust {
         f: impl FnOnce(&mut AppBackend) -> R,
     ) -> Result<R, crate::backend::AppBorrowError> {
         self.app.with_app_mut(f)
+    }
+
+    /// 把全工作区的作品摘要扫盘放到后台线程，避免进入作品页时阻塞 GUI 线程。
+    fn start_project_summaries_scan(&self, request_id: u64) {
+        let Ok(projects_root) = self.with_app(|app| app.projects_root_path()) else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        if projects_root.trim().is_empty() {
+            // 工作区未打开时也要投递终态结果，避免 QML 轮询等不到回执。
+            let error_json = project_operations::project_summaries_error_value(
+                "CORE_ERROR",
+                "error.other",
+                "projects root is empty",
+            );
+            let _ = tx.send(error_json.to_string());
+            if let Ok(mut slot) = self.summary_scan.lock() {
+                *slot = Some(SummaryScan {
+                    request_id,
+                    projects_root,
+                    receiver: rx,
+                });
+            }
+            return;
+        }
+        let thread_root = projects_root.clone();
+        let thread_tx = tx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("sujian-project-summaries".to_string())
+            .spawn(move || {
+                let json = project_operations::project_summaries_json_for_root(&thread_root);
+                let _ = thread_tx.send(json);
+            });
+        if spawned.is_err() {
+            // 线程创建失败：在当前线程直接算完并投递结果，轮询仍能拿到。
+            let json = project_operations::project_summaries_json_for_root(&projects_root);
+            let _ = tx.send(json);
+        }
+        if let Ok(mut slot) = self.summary_scan.lock() {
+            *slot = Some(SummaryScan {
+                request_id,
+                projects_root,
+                receiver: rx,
+            });
+        }
+    }
+
+    /// 非阻塞取出后台摘要扫描结果；未完成返回 None，工作区已切换则丢弃旧结果。
+    fn take_project_summaries_scan_result(&self) -> Option<String> {
+        let current_root = self
+            .with_app(|app| app.projects_root_path())
+            .unwrap_or_default();
+        let mut slot = self.summary_scan.lock().ok()?;
+        let stale = slot
+            .as_ref()
+            .is_some_and(|scan| scan.projects_root != current_root);
+        if stale {
+            *slot = None;
+            return None;
+        }
+        let scan = match slot.as_ref() {
+            Some(scan) => scan,
+            None => return None,
+        };
+        let (request_id, result) = match scan.receiver.try_recv() {
+            Ok(json) => (
+                scan.request_id,
+                project_operations::parse_project_summaries_result(&json),
+            ),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => (
+                scan.request_id,
+                project_operations::project_summaries_error_value(
+                    "CORE_ERROR",
+                    "error.other",
+                    "project summaries worker exited before producing a result",
+                ),
+            ),
+        };
+        *slot = None;
+        let envelope = serde_json::json!({
+            "requestId": request_id,
+            "result": result,
+        });
+        Some(envelope.to_string())
     }
 }
 
@@ -268,6 +368,17 @@ impl qobject::ProjectBackend {
     fn get_selected_state(self: Pin<&mut Self>) -> qobject::QString {
         let state = self.rust().with_app(|app| app.get_selected_state_json());
         json_string_or_borrow_error(state)
+    }
+
+    fn start_project_summaries_scan(self: Pin<&mut Self>, request_id: u64) {
+        self.rust().start_project_summaries_scan(request_id);
+    }
+
+    fn take_project_summaries_scan_result(self: Pin<&mut Self>) -> qobject::QString {
+        self.rust()
+            .take_project_summaries_scan_result()
+            .unwrap_or_default()
+            .into()
     }
 
     fn refresh_tree_model_json(mut self: Pin<&mut Self>) -> qobject::QString {
