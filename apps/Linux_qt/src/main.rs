@@ -644,6 +644,10 @@ fn install_translator() {
     app_main_cpp::install_translator();
 }
 
+unsafe extern "C" {
+    fn _exit(status: i32) -> !;
+}
+
 fn main() {
     // ===== Issue #803: 最早期启动诊断 — 在一切之前 =====
     // 必须是 main 的第一行：早于 configure_qpa_and_input_method /
@@ -895,5 +899,9 @@ fn main() {
     // std::process::exit 会跳过栈上析构，把 QML 对象留到 Qt atexit
     // 清理时与已析构的 QAccessible/主题插件冲突，关闭窗口时会触发 SIGSEGV。
     drop(engine);
-    std::process::exit(0);
+    // Qt 6.12 + org.kde.breeze 在进程退出阶段仍会处理悬挂的 DeferredDelete
+    // 并销毁 Breeze 主题对象；配置与启动诊断此前已经同步刷盘，直接用 _exit
+    // 跳过 atexit 清理，避免关闭窗口后仍触发崩溃。
+    // SAFETY: 退出前所有需要保存的配置与诊断已同步写入，_exit 仅终止当前进程。
+    unsafe { _exit(0) };
 }
