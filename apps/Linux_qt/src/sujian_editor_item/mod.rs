@@ -430,6 +430,10 @@ pub struct SujianEditorItem {
     #[allow(dead_code)]
     clear_proof_ink: qt_method!(fn(&mut self)),
     get_plain_text: qt_method!(fn(&self) -> QString),
+    /// 纠错显示重映射的原文片段校验：按 UTF-8 字节范围比较，不在 QML 复制整章正文。
+    #[allow(dead_code)]
+    text_range_matches:
+        qt_method!(fn(&self, start_byte: u32, end_byte: u32, expected: QString) -> bool),
     /// Issue #1052：保存路径唯一正文快照入口。一次返回同一 Core 已提交版本的
     /// `content` / `textRevision` / `authoritativeRevision` / `contentSha256`，
     /// 保存不得再把正文与 revision 分开读取。
@@ -768,6 +772,7 @@ impl Default for SujianEditorItem {
             set_proof_ink_progress: Default::default(),
             clear_proof_ink: Default::default(),
             get_plain_text: Default::default(),
+            text_range_matches: Default::default(),
             get_save_snapshot: Default::default(),
             set_plain_text: Default::default(),
             load_document_text: Default::default(),

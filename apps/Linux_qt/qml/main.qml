@@ -1898,7 +1898,7 @@ Kirigami.ApplicationWindow {
             appController.refreshState(qsTr("刷新作品列表失败"));
         }
         function onSelected_item_changed() {
-            appController.refreshStateImmediate(qsTr("刷新当前选择失败"))
+            appController.refreshSelectionState(qsTr("刷新当前选择失败"))
             if (appController.inWriting)
                 appController.saveNavigationState()
         }

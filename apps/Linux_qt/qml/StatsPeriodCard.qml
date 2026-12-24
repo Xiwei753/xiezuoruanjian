@@ -36,7 +36,9 @@ Kirigami.ShadowedRectangle {
     readonly property bool hasSelection: !!(periodSummary && periodSummary.hasSelection !== false && periodSummary.range)
 
     radius: Kirigami.Units.cornerRadius
-    color: hoverArea.containsMouse ? Kirigami.Theme.hoverColor : Kirigami.Theme.alternateBackgroundColor
+    color: hoverArea.containsMouse
+        ? Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.alternateBackgroundColor, Kirigami.Theme.highlightColor, 0.1)
+        : Kirigami.Theme.alternateBackgroundColor
     border.color: expanded || hoverArea.containsMouse ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     border.width: 1
 

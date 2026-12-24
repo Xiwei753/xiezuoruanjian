@@ -340,11 +340,8 @@ Item {
                 }
             }
 
-            Rectangle {
+            Kirigami.Separator {
                 Layout.fillWidth: true
-                implicitHeight: 1
-                color: Kirigami.Theme.disabledTextColor
-                opacity: 0.35
             }
 
             Label {
@@ -425,7 +422,7 @@ Item {
                                         id: fieldText
                                         anchors.centerIn: parent
                                         text: root.resultTypeLabel(resultRow.modelData)
-                                        font.pointSize: Kirigami.Theme.defaultFont.pointSize - 1
+                                        font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.textColor
                                     }
                                 }
@@ -434,7 +431,7 @@ Item {
                             Label {
                                 Layout.fillWidth: true
                                 text: resultRow.modelData.path || ""
-                                font.pointSize: Kirigami.Theme.defaultFont.pointSize - 1
+                                font: Kirigami.Theme.smallFont
                                 color: Kirigami.Theme.disabledTextColor
                                 elide: Text.ElideMiddle
                             }
@@ -452,29 +449,14 @@ Item {
                     }
                 }
 
-                ColumnLayout {
+                Kirigami.PlaceholderMessage {
                     anchors.centerIn: parent
-                    width: parent.width * 0.8
-                    spacing: Kirigami.Units.smallSpacing
+                    width: Math.min(parent.width * 0.8, Kirigami.Units.gridUnit * 24)
                     visible: root.results.length === 0 && !root.loading
-
-                    Kirigami.Icon {
-                        Layout.alignment: Qt.AlignHCenter
-                        source: "edit-find"
-                        implicitWidth: Kirigami.Units.iconSizes.huge
-                        implicitHeight: implicitWidth
-                        opacity: 0.35
-                        color: Kirigami.Theme.textColor
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.searched
-                            ? qsTr("没有找到匹配内容")
-                            : qsTr("输入关键词开始搜索")
-                        color: Kirigami.Theme.disabledTextColor
-                    }
+                    icon.name: "edit-find"
+                    text: root.searched
+                        ? qsTr("没有找到匹配内容")
+                        : qsTr("输入关键词开始搜索")
                 }
             }
 
@@ -487,7 +469,7 @@ Item {
                         ? qsTr("已显示 %1 条结果").arg(root.results.length)
                         : ""
                     color: Kirigami.Theme.disabledTextColor
-                    font.pointSize: Kirigami.Theme.defaultFont.pointSize - 1
+                    font: Kirigami.Theme.smallFont
                 }
 
                 Button {

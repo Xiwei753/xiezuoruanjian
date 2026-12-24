@@ -244,17 +244,18 @@ Rectangle {
     }
 
     ListModel { id: projectModel }
+    property string _modelRowsSignature: ""
 
     function refreshProjects() {
         refreshSummaries()
-        projectModel.clear()
         var projects = getProjects()
+        var rows = []
         for (var i = 0; i < projects.length; i++) {
             var p = projects[i]
             var summary = root._cachedSummaries[p.id] || {}
             // Issue #827 评论 2：卷数 / 章数 / 总字数 / 最后编辑时间
             // 全部直接取 Core summary，不再跨 FFI 重算字数。
-            projectModel.append({
+            rows.push({
                 projectId: p.id,
                 projectTitle: p.title || qsTr("未命名作品"),
                 projectWordCount: summary.totalWordCount || 0,
@@ -264,7 +265,7 @@ Rectangle {
             })
         }
         // The create cover participates in the same grid as the real covers.
-        projectModel.append({
+        rows.push({
             projectId: "",
             projectTitle: "",
             projectWordCount: 0,
@@ -272,6 +273,15 @@ Rectangle {
             projectChapterCount: 0,
             projectLastEdited: ""
         })
+        // 设置/主题刷新等会让 appState 整体换一份树数组，但卡片行没变；
+        // clear + append 会销毁 GridView 全部可见 delegate，这里直接跳过。
+        var signature = JSON.stringify(rows)
+        if (signature === root._modelRowsSignature && projectModel.count === rows.length)
+            return
+        root._modelRowsSignature = signature
+        projectModel.clear()
+        for (var r = 0; r < rows.length; r++)
+            projectModel.append(rows[r])
     }
 
     Component.onCompleted: refreshProjects()

@@ -149,6 +149,27 @@ QtObject {
         if (state) applyState(state);
     }
 
+    // 选中项变化（切章/切卷/选作品）只刷新 appState.selected：树内容没有变，
+    // 没必要重新序列化并解析整棵树。新增的轻量入口不可用时退回整状态刷新。
+    function refreshSelectionState(fallbackMessage) {
+        var projectApi = projectBackendRef;
+        if (!projectApi) return;
+        if (!projectApi.get_selected_state) {
+            refreshStateImmediate(fallbackMessage);
+            return;
+        }
+        var selected = parseJson(projectApi.get_selected_state(),
+                                 fallbackMessage || qsTr("刷新当前选择失败"));
+        if (!selected) return;
+        var next = Object.assign({}, controller.appState);
+        next.selected = {
+            projectId: String(selected.projectId || ""),
+            volumeId: String(selected.volumeId || ""),
+            chapterId: String(selected.chapterId || "")
+        };
+        controller.applyState(next);
+    }
+
     function restoreWorkspace() {
         var workspaceApi = workspaceBackendRef;
         var appApi = appBackendRef;
@@ -225,7 +246,7 @@ QtObject {
             controller.notifyLeaveWriting();
 
         projectBackendRef.select_project(projectId)
-        refreshStateImmediate(qsTr("切换作品失败"))
+        refreshSelectionState(qsTr("切换作品失败"))
 
         writingProjectId = projectId
         writingProjectTitle = projectTitle || qsTr("作品")

@@ -39,8 +39,12 @@ Rectangle {
                                            Kirigami.Theme.frameContrast)
 
     radius: Kirigami.Units.cornerRadius
+    // hover 背景按 Kirigami 卡片做法：在卡片底色上叠 10% 高亮色，
+    // 不直接用 hoverColor（它是装饰色，铺满整张卡会过饱和）。
     color: root.selected ? Kirigami.Theme.highlightColor
-          : pointer.containsMouse ? Kirigami.Theme.hoverColor : Kirigami.Theme.alternateBackgroundColor
+          : pointer.containsMouse
+            ? Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.alternateBackgroundColor, Kirigami.Theme.highlightColor, 0.1)
+            : Kirigami.Theme.alternateBackgroundColor
     readonly property color foreground: root.selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
     border.color: referenceHighlighted ? referenceHighlightColor : accent
     border.width: dropActive || referenceHighlighted ? 2 : 1

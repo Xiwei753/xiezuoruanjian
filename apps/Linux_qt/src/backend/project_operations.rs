@@ -397,6 +397,18 @@ impl AppBackend {
         state.to_string().into()
     }
 
+    /// 仅返回当前选中项三元组。`select_project/volume/chapter` 只改变选中项、
+    /// 不改变树内容；切章等选择变化走这个轻量入口，避免重新深拷贝并序列化整棵树。
+    pub(crate) fn get_selected_state_json(&self) -> QString {
+        serde_json::json!({
+            "projectId": self.selected_project_id.clone().unwrap_or_default(),
+            "volumeId": self.selected_volume_id.clone().unwrap_or_default(),
+            "chapterId": self.selected_chapter_id.clone().unwrap_or_default()
+        })
+        .to_string()
+        .into()
+    }
+
     fn current_app_state_value(&self) -> serde_json::Value {
         serde_json::json!({
             "hasWorkspace": self.current_has_data_root,

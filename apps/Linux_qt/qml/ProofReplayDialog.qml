@@ -301,9 +301,9 @@ Dialog {
         }
     }
 
-    header: Label {
+    header: Kirigami.Heading {
         text: root.title
-        font.pixelSize: 18
+        level: 3
         padding: 12
     }
 
@@ -394,11 +394,11 @@ Dialog {
                 text: root.currentFrameMetadata()
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                font.pixelSize: 12
+                font: Kirigami.Theme.smallFont
             }
             Label {
                 text: qsTr("链序号 %1").arg(root.frame ? Number(root.frame.seq || 0) : 0)
-                font.pixelSize: 12
+                font: Kirigami.Theme.smallFont
                 opacity: 0.7
             }
         }
@@ -425,7 +425,7 @@ Dialog {
                 text: root.frame ? String(root.frame.text || "") : ""
                 placeholderText: qsTr("该章节还没有可回放的编辑事件")
                 font.family: HandwritingPreferences.editorFontFamily
-                font.pixelSize: 15
+                font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1
                 RoundedTextSelection {
                     target: parent
                 }
@@ -592,7 +592,7 @@ Dialog {
                     readOnly: true
                     wrapMode: TextArea.NoWrap
                     font.family: "monospace"
-                    font.pixelSize: 12
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
                     RoundedTextSelection {
                         target: parent
                     }

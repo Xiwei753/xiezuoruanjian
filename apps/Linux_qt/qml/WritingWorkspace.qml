@@ -543,7 +543,7 @@ Rectangle {
                 id: emptySaveDialogText
                 Layout.fillWidth: true
                 text: qsTr("空内容保存被阻止，请输入内容后重试")
-                color: Kirigami.Theme.disabledTextColor
+                color: Kirigami.Theme.textColor
                 wrapMode: Text.Wrap
             }
             Button {
@@ -1582,8 +1582,9 @@ Rectangle {
         color: leftPaneHandleHover.containsMouse || leftPaneHandleHover.pressed
                    ? Kirigami.Theme.alternateBackgroundColor
                    : Kirigami.Theme.backgroundColor
-        border.color: leftPaneHandleHover.containsMouse ? Kirigami.Theme.focusColor
-                                                        : Kirigami.Theme.disabledTextColor
+        border.color: leftPaneHandleHover.containsMouse
+            ? Kirigami.Theme.focusColor
+            : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
         border.width: 1
         x: !root.chapterNavigationShown
            ? Kirigami.Units.smallSpacing

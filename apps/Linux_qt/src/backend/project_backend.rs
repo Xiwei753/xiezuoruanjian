@@ -48,6 +48,9 @@ pub mod qobject {
         fn get_app_state(self: Pin<&mut ProjectBackend>) -> QString;
 
         #[qinvokable]
+        fn get_selected_state(self: Pin<&mut ProjectBackend>) -> QString;
+
+        #[qinvokable]
         fn refresh_tree_model_json(self: Pin<&mut ProjectBackend>) -> QString;
 
         #[qinvokable]
@@ -258,6 +261,12 @@ impl qobject::ProjectBackend {
     // Issue #765：只读 snapshot — 不调用 reload_tree，直接序列化 cached_tree_json。
     fn get_app_state(self: Pin<&mut Self>) -> qobject::QString {
         let state = self.rust().with_app(|app| app.get_app_state_json());
+        json_string_or_borrow_error(state)
+    }
+
+    /// 轻量选中态读取：选中项变化时 QML 只刷新 appState.selected，不重解析整棵树。
+    fn get_selected_state(self: Pin<&mut Self>) -> qobject::QString {
+        let state = self.rust().with_app(|app| app.get_selected_state_json());
         json_string_or_borrow_error(state)
     }
 

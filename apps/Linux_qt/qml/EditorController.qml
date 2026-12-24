@@ -343,8 +343,15 @@ QtObject {
             // Issue #1062 1.3：一次 Core 快照同时供字数统计与可恢复草稿使用，
             // 草稿正文摘要直接取快照里的 contentSha256，不在 QML 自己算。
             var snapshot = controller.readCommittedEditorSnapshot("draft_autosave");
-            var plainText = snapshot.ok ? snapshot.text : controller.getEditorPlainText();
-            controller.editorBackendRef.calculate_word_count(plainText);
+            if (snapshot.ok && snapshot.wordCount >= 0) {
+                // 快照里已带同次算好的字数，不再把整章正文传回 Rust 重算。
+                if (Number(controller.editorBackendRef.word_count) !== snapshot.wordCount)
+                    controller.editorBackendRef.word_count = snapshot.wordCount;
+            } else {
+                // 兼容没有 wordCount 的旧快照/旧 Item：仍按原口径用快照正文重算。
+                var plainText = snapshot.ok ? snapshot.text : controller.getEditorPlainText();
+                controller.editorBackendRef.calculate_word_count(plainText);
+            }
             if (snapshot.ok && !controller.saveGuardActive())
                 controller.updateActiveChapterDraft(snapshot, false);
         }
@@ -1439,22 +1446,41 @@ QtObject {
         }
         var remaining = [];
         if (candidates.length) {
-            try {
-                var text = getEditorPlainText();
-                var positions = correctionPositionsForBytes(text, byteOffsets);
-                for (var candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
-                    var candidate = candidates[candidateIndex];
-                    var start = positions[candidateIndex * 2].utf16;
-                    var end = positions[candidateIndex * 2 + 1].utf16;
-                    if (text.slice(start, end) !== candidate.item.original) continue;
-                    remaining.push(Object.assign({}, candidate.item, {
-                        startByte: candidate.startByte,
-                        endByte: candidate.endByte,
-                        textRevision: next
-                    }));
+            // 原文片段校验交给 Rust 按字节范围比较，不在 QML 复制整章正文
+            // 再换算 UTF-16 位置；只有旧后端没有此方法时才退回全文比对。
+            var supportsRangeMatch = !!(targetEditorItem && targetEditorItem.text_range_matches);
+            var text = null;
+            var positions = null;
+            for (var candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
+                var candidate = candidates[candidateIndex];
+                var original = String(candidate.item.original || "");
+                var matches = false;
+                if (supportsRangeMatch) {
+                    try {
+                        matches = targetEditorItem.text_range_matches(
+                            candidate.startByte, candidate.endByte, original) === true;
+                    } catch (e) {
+                        matches = false;
+                    }
+                } else {
+                    try {
+                        if (text === null) {
+                            text = getEditorPlainText();
+                            positions = correctionPositionsForBytes(text, byteOffsets);
+                        }
+                        var start = positions[candidateIndex * 2].utf16;
+                        var end = positions[candidateIndex * 2 + 1].utf16;
+                        matches = text.slice(start, end) === candidate.item.original;
+                    } catch (e) {
+                        matches = false;
+                    }
                 }
-            } catch (e) {
-                remaining = [];
+                if (!matches) continue;
+                remaining.push(Object.assign({}, candidate.item, {
+                    startByte: candidate.startByte,
+                    endByte: candidate.endByte,
+                    textRevision: next
+                }));
             }
         }
         if (remaining.length !== correctionSuggestions.length) {
@@ -2078,6 +2104,7 @@ QtObject {
             "text": "",
             "revision": -1,
             "contentSha256": "",
+            "wordCount": -1,
             "suspiciousEmpty": false,
             "reason": String(reason || "")
         };
@@ -2152,6 +2179,9 @@ QtObject {
         snapshot.text = text;
         snapshot.revision = revision;
         snapshot.contentSha256 = contentSha256;
+        var wordCount = Number(payload.wordCount);
+        if (isFinite(wordCount) && wordCount >= 0)
+            snapshot.wordCount = Math.floor(wordCount);
         snapshot.ok = true;
         var hadKnownEditorItemContent = lastSavedEditorText.length > 0;
         if (text.length === 0 && hadKnownEditorItemContent && hasRecentExplicitClearCandidate(true)) {
@@ -3089,7 +3119,14 @@ QtObject {
             loadedProjectId, loadedChapterId);
         refreshCorrectionEntityNames(pId);
         // load_document_text/reload_plain_text 在加载屏障内发出通知，不会启动统计表。
-        editorBackendRef.calculate_word_count(content);
+        // 开章 DTO 已带同次算好的字数，不再把整章正文传回 Rust 重算。
+        var loadedWordCount = Number(loadedData.wordCount);
+        if (isFinite(loadedWordCount) && loadedWordCount >= 0) {
+            if (Number(editorBackendRef.word_count) !== loadedWordCount)
+                editorBackendRef.word_count = Math.floor(loadedWordCount);
+        } else {
+            editorBackendRef.calculate_word_count(content);
+        }
         isLoadingChapter = false;
         // Issue #954/#1064：章节打开只恢复 Core 缓存中仍有效的校对结果，
         // 不立即加载模型；待检查区间交给开章 60s 后的周期或手动检查。

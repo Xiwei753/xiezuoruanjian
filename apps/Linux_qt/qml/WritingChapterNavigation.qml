@@ -95,23 +95,32 @@ Rectangle {
 
     color: Kirigami.Theme.alternateBackgroundColor
 
-    function referenceNeighborKind(ref) {
-        if (!ref || !ref.kind || !ref.objectId) return ""
-        if (String(ref.projectId || root.workspaceProjectId) !== String(root.workspaceProjectId))
-            return ""
-        return String(ref.kind)
-    }
-
-    function isReferenceNeighbor(kind, objectId) {
+    // 每行 delegate 都查询引用高亮；按 kind + objectId 预建当前作品的查找表，
+    // 避免逐行线性扫描邻居列表。
+    readonly property var _referenceNeighborLookup: {
+        var lookup = {}
         var neighbors = root.referenceNeighbors || []
         for (var i = 0; i < neighbors.length; ++i) {
             var row = neighbors[i]
             var ref = row && row.reference ? row.reference : row
-            if (root.referenceNeighborKind(ref) === kind
-                    && String(ref.objectId) === String(objectId))
-                return true
+            if (!ref || !ref.kind || !ref.objectId) continue
+            if (String(ref.projectId || root.workspaceProjectId)
+                    !== String(root.workspaceProjectId))
+                continue
+            var kind = String(ref.kind)
+            var map = lookup[kind]
+            if (!map) {
+                map = {}
+                lookup[kind] = map
+            }
+            map[String(ref.objectId)] = true
         }
-        return false
+        return lookup
+    }
+
+    function isReferenceNeighbor(kind, objectId) {
+        var map = root._referenceNeighborLookup[String(kind || "")]
+        return !!map && map[String(objectId)] === true
     }
 
     function referenceRowIndex() {
@@ -684,10 +693,12 @@ Rectangle {
                                                     : root.chapterRowHeight
 
                     Rectangle {
-                        visible: model.rowType === "volume"
-                                 && String(root.selectedVolumeId) === String(model.itemId)
+                        readonly property bool volumeSelected: model.rowType === "volume"
+                                && String(root.selectedVolumeId) === String(model.itemId)
+                        visible: volumeSelected
                         anchors.fill: parent
-                        color: Kirigami.Theme.activeBackgroundColor
+                        radius: Kirigami.Units.cornerRadius
+                        color: Kirigami.Theme.highlightColor
                     }
 
                     Rectangle {
@@ -708,6 +719,8 @@ Rectangle {
                         dt: root.dt
                         title: model.itemTitle || ""
                         expanded: model.expanded
+                        selected: model.rowType === "volume"
+                                  && String(root.selectedVolumeId) === String(model.itemId)
                         // 卷头右侧带「+ 新章节」
                         showAddButton: true
                         onToggleExpanded: root.toggleVolumeExpanded(model.itemId)
@@ -745,7 +758,10 @@ Rectangle {
                         radius: Kirigami.Units.cornerRadius
                         color: {
                             if (isSelected) return Kirigami.Theme.highlightColor
-                            if (chapterHover.containsMouse) return Kirigami.Theme.backgroundColor
+                            if (chapterHover.containsMouse)
+                                return Kirigami.ColorUtils.tintWithAlpha(
+                                            Kirigami.Theme.backgroundColor,
+                                            Kirigami.Theme.highlightColor, 0.1)
                             return "transparent"
                         }
 

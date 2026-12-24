@@ -435,13 +435,20 @@ impl WorkspaceBackendRust {
         let project = project_id.to_string();
         let volume = volume_id.to_string();
         let chapter = chapter_id.to_string();
-        let json =
-            match writer_core::app_config::save_project_last_chapter(&project, &volume, &chapter) {
-                Ok(()) => serde_json::json!({ "success": true }),
-                Err(message) => serde_json::json!({ "success": false, "rawError": message }),
-            };
-        serde_json::to_string(&json)
-            .unwrap_or_else(|_| "{}".to_string())
+        enqueue_config_write(move || {
+            if let Err(message) =
+                writer_core::app_config::save_project_last_chapter(&project, &volume, &chapter)
+            {
+                crate::backend::app_backend::debug_warn_static(
+                    "workspace_backend",
+                    "PROJECT_LAST_CHAPTER_SAVE_FAILED",
+                    &message,
+                );
+            }
+        });
+        // 与书签/导航状态同队列后台写入：切章时不在 GUI 线程等整份配置 fsync。
+        serde_json::json!({ "success": true, "queued": true })
+            .to_string()
             .into()
     }
 

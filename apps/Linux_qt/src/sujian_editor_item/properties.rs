@@ -42,6 +42,27 @@ impl SujianEditorItem {
         self.pipeline.text_revision()
     }
 
+    /// 纠错显示重映射：按 UTF-8 字节范围校验原文片段是否仍与已显示建议一致。
+    /// 越界或端点不在字符边界时返回 false（调用方丢弃该条显示提示）。
+    pub(crate) fn text_range_matches(
+        &self,
+        start_byte: u32,
+        end_byte: u32,
+        expected: QString,
+    ) -> bool {
+        let text = self.pipeline.committed_text();
+        let (Ok(start), Ok(end)) = (usize::try_from(start_byte), usize::try_from(end_byte)) else {
+            return false;
+        };
+        if start > end || end > text.len() {
+            return false;
+        }
+        if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+            return false;
+        }
+        text[start..end] == expected.to_string()
+    }
+
     /// Issue #1052：保存路径唯一允许的正文读取入口。
     ///
     /// 一次调用从 pipeline 取得同一 Core 已提交版本的 `content`、
@@ -51,11 +72,15 @@ impl SujianEditorItem {
     /// mirror 正文，不一致时整体从 kernel 重建。
     pub(crate) fn get_save_snapshot(&mut self) -> QString {
         let snapshot = self.pipeline.save_snapshot();
+        // 字数与快照同源同次计算：QML 统计防抖只需读这个数字，不必再把整章正文
+        // 传回 Rust 调 calculate_word_count（省一次全文拷贝 + 全文扫描 FFI）。
+        let word_count = writer_core::chapter::calculate_word_count(&snapshot.content);
         serde_json::json!({
             "content": snapshot.content,
             "textRevision": snapshot.text_revision,
             "authoritativeRevision": snapshot.authoritative_revision,
             "contentSha256": snapshot.content_sha256,
+            "wordCount": word_count,
         })
         .to_string()
         .into()

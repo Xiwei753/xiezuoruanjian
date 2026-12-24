@@ -30,6 +30,8 @@ Item {
     property bool expanded: true
     // 右侧是否带「+」入口（卷分组头带）。
     property bool showAddButton: false
+    // 卷行被选中时图标/标题改用高亮文字色，配合父级 highlightColor 背景。
+    property bool selected: false
 
     signal toggleExpanded()
     signal addRequested()
@@ -58,7 +60,8 @@ Item {
             rotation: root.expanded ? 90 : 0
             implicitWidth: Kirigami.Units.iconSizes.smallMedium
             implicitHeight: Kirigami.Units.iconSizes.smallMedium
-            color: Kirigami.Theme.textColor
+            color: root.selected ? Kirigami.Theme.highlightedTextColor
+                                 : Kirigami.Theme.textColor
             Layout.alignment: Qt.AlignVCenter
             Behavior on rotation {
                 NumberAnimation {
@@ -70,7 +73,8 @@ Item {
 
         Label {
             text: root.title
-            color: Kirigami.Theme.textColor
+            color: root.selected ? Kirigami.Theme.highlightedTextColor
+                                 : Kirigami.Theme.textColor
             font.family: Kirigami.Theme.defaultFont.family
             font.pointSize: Kirigami.Theme.defaultFont.pointSize
             font.bold: true

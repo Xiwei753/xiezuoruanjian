@@ -92,7 +92,9 @@ impl AppBackend {
                         content.version.revision
                     ),
                 );
+                let word_count = writer_core::chapter::calculate_word_count(&content.content);
                 let data = serde_json::json!({
+                    "wordCount": word_count,
                     "content": content.content,
                     "title": content.meta.title.clone(),
                     "projectId": p,

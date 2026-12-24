@@ -35,27 +35,41 @@ Item {
         anchorId = id
     }
 
-    function isReferenceHighlighted(kind, id) {
+    // 每张卡的 delegate 都会查询引用高亮；把引用对端按 kind 预先建表，
+    // 避免每张卡、每次刷新都线性扫一遍邻居列表。
+    readonly property var _referenceLookup: {
+        var lookup = {}
         var neighbors = root.referenceNeighborRefs || []
         for (var i = 0; i < neighbors.length; ++i) {
             var row = neighbors[i]
             var ref = row && row.reference ? row.reference : row
             if (!ref) continue
+            var kind = String(ref.kind || "")
+            var id = ""
             if (kind === "starMap") {
-                if (ref.kind === "starMap" && String(ref.objectId) === String(id))
-                    return true
-                if ((ref.kind === "nodeInstance" || ref.kind === "embedInstance"
-                        || ref.kind === "nodeAsset" || ref.kind === "starMapNode"
-                        || ref.kind === "starMapEmbed")
-                        && String(ref.starmapId || "") === String(id))
-                    return true
-                continue
+                id = String(ref.objectId || "")
+            } else if (kind === "nodeInstance" || kind === "embedInstance"
+                    || kind === "nodeAsset" || kind === "starMapNode"
+                    || kind === "starMapEmbed") {
+                kind = "starMap"
+                id = String(ref.starmapId || "")
+            } else {
+                id = String(ref.objectId || "")
             }
-            if (ref.kind !== kind) continue
-            if (String(ref.objectId) === String(id))
-                return true
+            if (kind === "" || id === "") continue
+            var map = lookup[kind]
+            if (!map) {
+                map = {}
+                lookup[kind] = map
+            }
+            map[id] = true
         }
-        return false
+        return lookup
+    }
+
+    function isReferenceHighlighted(kind, id) {
+        var map = root._referenceLookup[String(kind || "")]
+        return !!map && map[String(id)] === true
     }
 
     function selectedAnchorRect() {

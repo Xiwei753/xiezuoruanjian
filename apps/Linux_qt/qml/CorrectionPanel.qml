@@ -334,7 +334,7 @@ Item {
                               .arg(modelData.ready ? qsTr("已准备") : qsTr("待准备"))
                         color: modelData.ready ? Kirigami.Theme.positiveTextColor
                                                : Kirigami.Theme.disabledTextColor
-                        font.pixelSize: Kirigami.Units.gridUnit * 0.75
+                        font: Kirigami.Theme.smallFont
                     }
                 }
             }
