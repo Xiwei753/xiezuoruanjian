@@ -891,5 +891,9 @@ fn main() {
     sujian_linux_qt::backend::app_backend::workspace_backend::flush_config_writes();
     // qmetaobject 0.2.10 的 QmlEngine::exec 返回 ()，Qt 事件循环正常退出按 0 处理。
     startup_mark_exit(0);
+    // 正常退出时先销毁 QML 引擎（连带 QApplication），再退出进程；
+    // std::process::exit 会跳过栈上析构，把 QML 对象留到 Qt atexit
+    // 清理时与已析构的 QAccessible/主题插件冲突，关闭窗口时会触发 SIGSEGV。
+    drop(engine);
     std::process::exit(0);
 }
