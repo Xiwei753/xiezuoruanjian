@@ -38,9 +38,12 @@ Rectangle {
     property var annotationBackendRef: null
 
     property bool deletingProjects: false
+    // 作品排序：默认最近编辑置顶，也支持按创建时间与名称排序。
+    property string sortMode: "updated"
 
     signal openProject(string projectId)
     signal createProject()
+    signal sortModeRequested(string mode)
     signal renameProjectRequested(string projectId, string title)
     signal deleteProjectsRequested(var projects)
     signal referenceTargetRequested(var target)
@@ -76,6 +79,7 @@ Rectangle {
     }
 
     property var _cachedSummaries: ({})
+    property var _projectItemIds: []
     property int _summaryScanSerial: 0
     property int _summaryScanRequestId: 0
 
@@ -159,61 +163,101 @@ Rectangle {
         onTriggered: root.pollSummariesScan()
     }
 
-    HubCoverShelf {
-        id: shelf
-        objectName: "hubCoverShelf"
+    ColumnLayout {
         anchors.fill: parent
-        model: projectModel
-        itemIds: root.getProjects().map(project => project.id)
-        referenceNeighborRefs: root.referenceNeighborRefs
-        onDeleteRequested: function(ids) {
-            root.deleteProjectsRequested(root.getProjects().filter(project => ids.includes(project.id)))
-        }
+        spacing: 0
 
-        delegate: Loader {
-            id: cardLoader
-            required property string projectId
-            required property string projectTitle
-            required property string projectLastEdited
-            required property int projectWordCount
-            required property int projectVolumeCount
-            required property int projectChapterCount
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: shelf.pagePadding
+            Layout.rightMargin: shelf.pagePadding
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing
 
-            width: shelf.cardWidth
-            height: shelf.cardHeight
-            sourceComponent: projectId ? projectCover : createCover
-
-            Component {
-                id: projectCover
-                ProjectCard {
-                    projectId: cardLoader.projectId
-                    title: cardLoader.projectTitle || qsTr("未命名作品")
-                    wordCount: cardLoader.projectWordCount
-                    volumeCount: cardLoader.projectVolumeCount
-                    chapterCount: cardLoader.projectChapterCount
-                    lastEdited: cardLoader.projectLastEdited
-                    selected: shelf.selectedIds.includes(projectId)
-                    referenceHighlighted: shelf.isReferenceHighlighted("project", projectId)
-                    referenceHighlightColor: root.dt.tertiary
-                    onSelectionRequested: function(modifiers) { shelf.select(projectId, modifiers) }
-                    onDeleteSelectionRequested: shelf.deleteSelection()
-                    onClicked: root.openProject(projectId)
-                    onRightClicked: {
-                        if (!selected)
-                            shelf.select(projectId, Qt.NoModifier)
-                        projectContextMenu.projectId = projectId
-                        projectContextMenu.projectTitle = cardLoader.projectTitle
-                        projectContextMenu.popup()
-                    }
-                }
+            Label {
+                text: qsTr("排序")
+                color: Kirigami.Theme.disabledTextColor
             }
 
-            Component {
-                id: createCover
-                HubCreateCard {
-                    ink: root.addInk
-                    title: qsTr("新建作品")
-                    onClicked: root.createProject()
+            Item { Layout.fillWidth: true }
+
+            ComboBox {
+                id: projectSortCombo
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                Accessible.name: qsTr("排序方式")
+                model: [
+                    { key: "updated", label: qsTr("最近编辑") },
+                    { key: "created", label: qsTr("创建时间") },
+                    { key: "name", label: qsTr("作品名称") }
+                ]
+                textRole: "label"
+                currentIndex: root.sortMode === "updated" ? 0
+                            : root.sortMode === "created" ? 1 : 2
+                onActivated: function(index) {
+                    var mode = String(model[index].key || "updated")
+                    root.sortMode = mode
+                    root.sortModeRequested(mode)
+                }
+            }
+        }
+
+        HubCoverShelf {
+            id: shelf
+            objectName: "hubCoverShelf"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            model: projectModel
+            itemIds: root._projectItemIds
+            referenceNeighborRefs: root.referenceNeighborRefs
+            onDeleteRequested: function(ids) {
+                root.deleteProjectsRequested(root.getProjects().filter(project => ids.includes(project.id)))
+            }
+    
+            delegate: Loader {
+                id: cardLoader
+                required property string projectId
+                required property string projectTitle
+                required property string projectLastEdited
+                required property int projectWordCount
+                required property int projectVolumeCount
+                required property int projectChapterCount
+    
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                sourceComponent: projectId ? projectCover : createCover
+    
+                Component {
+                    id: projectCover
+                    ProjectCard {
+                        projectId: cardLoader.projectId
+                        title: cardLoader.projectTitle || qsTr("未命名作品")
+                        wordCount: cardLoader.projectWordCount
+                        volumeCount: cardLoader.projectVolumeCount
+                        chapterCount: cardLoader.projectChapterCount
+                        lastEdited: cardLoader.projectLastEdited
+                        selected: shelf.selectedIds.includes(projectId)
+                        referenceHighlighted: shelf.isReferenceHighlighted("project", projectId)
+                        referenceHighlightColor: root.dt.tertiary
+                        onSelectionRequested: function(modifiers) { shelf.select(projectId, modifiers) }
+                        onDeleteSelectionRequested: shelf.deleteSelection()
+                        onClicked: root.openProject(projectId)
+                        onRightClicked: {
+                            if (!selected)
+                                shelf.select(projectId, Qt.NoModifier)
+                            projectContextMenu.projectId = projectId
+                            projectContextMenu.projectTitle = cardLoader.projectTitle
+                            projectContextMenu.popup()
+                        }
+                    }
+                }
+    
+                Component {
+                    id: createCover
+                    HubCreateCard {
+                        ink: root.addInk
+                        title: qsTr("新建作品")
+                        onClicked: root.createProject()
+                    }
                 }
             }
         }
@@ -300,8 +344,32 @@ Rectangle {
         rebuildProjectRows()
     }
 
+    function projectSortTime(summary, key) {
+        var raw = summary && summary[key] ? String(summary[key]) : ""
+        var parsed = Date.parse(raw)
+        return isNaN(parsed) ? 0 : parsed
+    }
+
     function rebuildProjectRows() {
-        var projects = getProjects()
+        var projects = getProjects().slice()
+        var mode = root.sortMode
+        if (mode === "name") {
+            projects.sort(function(a, b) {
+                var byName = String(a.title || "").localeCompare(String(b.title || ""))
+                if (byName !== 0) return byName
+                return projectSortTime(root._cachedSummaries[b.id], "updatedAt")
+                    - projectSortTime(root._cachedSummaries[a.id], "updatedAt")
+            })
+        } else {
+            var key = mode === "created" ? "createdAt" : "updatedAt"
+            projects.sort(function(a, b) {
+                var byTime = projectSortTime(root._cachedSummaries[b.id], key)
+                    - projectSortTime(root._cachedSummaries[a.id], key)
+                if (byTime !== 0) return byTime
+                return String(a.title || "").localeCompare(String(b.title || ""))
+            })
+        }
+        root._projectItemIds = projects.map(function(project) { return project.id })
         var rows = []
         for (var i = 0; i < projects.length; i++) {
             var p = projects[i]
@@ -338,6 +406,7 @@ Rectangle {
     }
 
     Component.onCompleted: refreshProjects()
+    onSortModeChanged: rebuildProjectRows()
     onTreeChanged: if (!deletingProjects) refreshProjects()
     onDeletingProjectsChanged: if (!deletingProjects) refreshProjects()
     ReferenceOverlay {

@@ -12,6 +12,7 @@
 //   - 点击只发 clicked()，由 StatsPreviewPage 决定切换 expandedPanel /
 //     打开自选日期 Dialog；本组件不自己改页面状态。
 //   - Issue #946：自选区间尚未选择（hasSelection=false / range=null）显示未选择态。
+//   - 字数/平均字每时/平均字每天变化时用补间动画递增或递减；缺失字段仍显示 "—"。
 // =============================================================================
 
 import QtQuick
@@ -30,6 +31,41 @@ Kirigami.ShadowedRectangle {
     property bool expanded: false
 
     signal clicked()
+
+    // ── 数值补间：只在真实数值之间过渡；字段缺失/为 null 时保持 "—"，不伪造 0 ──
+    property real _totalValue: 0
+    property bool _totalValid: false
+    property var _totalTarget: null
+    property real _avgHourValue: 0
+    property bool _avgHourValid: false
+    property var _avgHourTarget: null
+    property real _avgDayValue: 0
+    property bool _avgDayValid: false
+    property var _avgDayTarget: null
+
+    NumberAnimation {
+        id: totalAnim
+        target: root
+        property: "_totalValue"
+        duration: motion.paneMs
+        easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+        id: avgHourAnim
+        target: root
+        property: "_avgHourValue"
+        duration: motion.paneMs
+        easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+        id: avgDayAnim
+        target: root
+        property: "_avgDayValue"
+        duration: motion.paneMs
+        easing.type: Easing.OutCubic
+    }
 
     readonly property string preset: periodSummary && periodSummary.preset !== undefined ? String(periodSummary.preset) : ""
     /// 自选区间尚未选择时为 false；常规预设卡与选中时段 DTO 恒为 true。
@@ -51,6 +87,49 @@ Kirigami.ShadowedRectangle {
         var n = Number(obj[key])
         return isNaN(n) ? null : n
     }
+
+    // 单个统计数字的补间：首次出现从 0 短动画到目标；之后从当前显示值递增/递减。
+    // null/缺失只停止动画并标记无效，文本继续显示 "—"。
+    function animateMetric(anim, valueKey, validKey, targetKey, nextValue, firstMs, changeMs) {
+        if (nextValue === null || nextValue === undefined || isNaN(nextValue)) {
+            anim.stop()
+            root[validKey] = false
+            root[targetKey] = null
+            return
+        }
+        var hadTarget = root[validKey] && root[targetKey] !== null
+                && root[targetKey] !== undefined
+        if (hadTarget && root[targetKey] === nextValue)
+            return
+        var fromValue = hadTarget ? root[valueKey] : 0
+        root[targetKey] = nextValue
+        root[validKey] = true
+        anim.stop()
+        var duration = hadTarget ? changeMs : firstMs
+        if (duration <= 0) {
+            root[valueKey] = nextValue
+            return
+        }
+        anim.from = fromValue
+        anim.to = nextValue
+        anim.duration = duration
+        anim.start()
+    }
+
+    function syncAnimatedValues() {
+        root.animateMetric(totalAnim, "_totalValue", "_totalValid", "_totalTarget",
+                           root.val(root.periodSummary, "totalHumanTypedChars"),
+                           motion.menuMs, motion.paneMs)
+        root.animateMetric(avgHourAnim, "_avgHourValue", "_avgHourValid", "_avgHourTarget",
+                           root.val(root.periodSummary, "averageCharsPerHour"),
+                           motion.menuMs, motion.paneMs)
+        root.animateMetric(avgDayAnim, "_avgDayValue", "_avgDayValid", "_avgDayTarget",
+                           root.val(root.periodSummary, "averageCharsPerDay"),
+                           motion.menuMs, motion.paneMs)
+    }
+
+    onPeriodSummaryChanged: syncAnimatedValues()
+    Component.onCompleted: syncAnimatedValues()
 
     function formatNum(n) {
         if (n === null || n === undefined) return "—"
@@ -162,7 +241,7 @@ Kirigami.ShadowedRectangle {
         Kirigami.Heading {
             level: 1
             Layout.fillWidth: true
-            text: root.formatNum(root.val(root.periodSummary, "totalHumanTypedChars")) + " " + qsTr("字")
+            text: root.formatNum(root._totalValid ? Math.round(root._totalValue) : null) + " " + qsTr("字")
             color: Kirigami.Theme.textColor
             elide: Text.ElideRight
         }
@@ -172,7 +251,9 @@ Kirigami.ShadowedRectangle {
         Kirigami.Heading {
             level: 3
             Layout.fillWidth: true
-            text: qsTr("平均 %1 字/时").arg(root.formatAveragePerHour(root.val(root.periodSummary, "averageCharsPerHour")))
+            text: qsTr("平均 %1 字/时").arg(root.formatAveragePerHour(root._avgHourValid
+                                                                     ? root._avgHourValue
+                                                                     : null))
             color: Kirigami.Theme.textColor
             elide: Text.ElideRight
         }
@@ -182,7 +263,7 @@ Kirigami.ShadowedRectangle {
         Kirigami.Heading {
             level: 3
             Layout.fillWidth: true
-            text: root.formatAverage(root.val(root.periodSummary, "averageCharsPerDay")) + " " + qsTr("字/天")
+            text: root.formatAverage(root._avgDayValid ? root._avgDayValue : null) + " " + qsTr("字/天")
             color: Kirigami.Theme.textColor
             elide: Text.ElideRight
         }

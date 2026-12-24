@@ -410,6 +410,13 @@ pub mod qobject {
         #[qinvokable]
         fn request_writing_stats_dashboard(self: Pin<&mut EditorBackend>, request_id: u32);
         #[qinvokable]
+        fn cached_writing_stats_explorer(
+            self: Pin<&mut EditorBackend>,
+            preset: QString,
+            start_date: QString,
+            end_date: QString,
+        ) -> QString;
+        #[qinvokable]
         fn request_writing_stats_explorer(
             self: Pin<&mut EditorBackend>,
             request_id: u32,
@@ -1520,6 +1527,38 @@ impl EditorBackendRust {
     fn chapter_draft_snapshot(&mut self, project_id: QString, chapter_id: QString) -> QString {
         let result = self.chapter_draft_snapshot_object(project_id, chapter_id);
         crate::backend::json_utils::qjson_object_to_json(&result).into()
+    }
+
+    /// 同步读取统计页 Explorer 缓存快照（JSON 文本；无缓存返回空串）。
+    ///
+    /// 只读当前 workspace stats writer 的内存缓存，供 QML 在发起后台刷新前先
+    /// 展示上次成功结果；不会触发 Core 查询或阻塞等待磁盘。空起止日期表示
+    /// 非 custom 预设，与 [`Self::request_writing_stats_explorer`] 的转换一致。
+    fn cached_writing_stats_explorer(
+        &self,
+        preset: QString,
+        start_date: QString,
+        end_date: QString,
+    ) -> QString {
+        let preset = preset.to_string();
+        let start = start_date.to_string();
+        let start = if start.is_empty() { None } else { Some(start) };
+        let end = end_date.to_string();
+        let end = if end.is_empty() { None } else { Some(end) };
+        match self.with_app(|app| {
+            app.cached_writing_stats_explorer(&preset, start.as_deref(), end.as_deref())
+        }) {
+            Ok(Some(json)) => json.into(),
+            Ok(None) => QString::default(),
+            Err(_) => {
+                crate::backend::app_backend::debug_error_static(
+                    "editor_backend",
+                    "BORROW_CONFLICT",
+                    "cached_writing_stats_explorer skipped due to borrow conflict",
+                );
+                QString::default()
+            }
+        }
     }
 
     /// Issue #935：异步请求统计面板快照（非阻塞，结果走信号回 GUI 线程）。
@@ -3105,6 +3144,20 @@ impl qobject::EditorBackend {
     fn complete_chapter_switch_save(mut self: Pin<&mut Self>, ok: bool) {
         self.as_mut().rust_mut().complete_chapter_switch_save(ok);
         self.as_mut().flush_events();
+    }
+
+    fn cached_writing_stats_explorer(
+        mut self: Pin<&mut Self>,
+        preset: qobject::QString,
+        start_date: qobject::QString,
+        end_date: qobject::QString,
+    ) -> qobject::QString {
+        let value = self.as_mut().rust_mut().cached_writing_stats_explorer(
+            to_qstring(&preset),
+            to_qstring(&start_date),
+            to_qstring(&end_date),
+        );
+        from_qstring(value)
     }
 
     fn request_writing_stats_dashboard(mut self: Pin<&mut Self>, request_id: u32) {

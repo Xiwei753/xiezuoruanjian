@@ -1207,6 +1207,7 @@ pub(crate) fn project_summaries_json_for_root(projects_root: &str) -> String {
                     serde_json::json!({
                         "projectId": p.id,
                         "title": p.title,
+                        "createdAt": p.created_at,
                         "totalWordCount": p.total_word_count,
                         "volumeCount": p.volume_count,
                         "chapterCount": p.chapter_count,

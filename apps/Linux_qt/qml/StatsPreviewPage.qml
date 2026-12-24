@@ -18,6 +18,8 @@
 //     字段缺失显示 "—"，不用 0 冒充。
 //   - Explorer 异步请求用递增 requestId 过滤迟到结果；失败保留上次数据，
 //     只提示本次读取失败；不在 UI 线程同步读盘（沿用 #935 的 worker 队列）。
+//   - 打开/切换时段先同步展示当前 workspace 的 Explorer 内存缓存，再异步拉取
+//     最新快照并更新缓存；主要数字用补间动画递增/递减，缺失字段仍显示 "—"。
 //   - 一级导航由 CreativeHub 桌面外壳负责，本页不造手机式底栏。
 // 历史：
 //   - Issue #935：统计页改为「单次异步 dashboard 快照」。
@@ -64,6 +66,54 @@ Rectangle {
     property string startDate: ""
     property string endDate: ""
 
+    MotionTokens { id: motion }
+
+    // ── 数值补间：只在真实数值之间过渡；字段缺失/为 null 时保持 "—"，不伪造 0 ──
+    property real _lifetimeTotalValue: 0
+    property bool _lifetimeTotalValid: false
+    property var _lifetimeTotalTarget: null
+    property real _lifetimeAvgHourValue: 0
+    property bool _lifetimeAvgHourValid: false
+    property var _lifetimeAvgHourTarget: null
+    property real _lifetimeAvgDayValue: 0
+    property bool _lifetimeAvgDayValid: false
+    property var _lifetimeAvgDayTarget: null
+    property real _lifetimeDaysValue: 0
+    property bool _lifetimeDaysValid: false
+    property var _lifetimeDaysTarget: null
+
+    NumberAnimation {
+        id: lifetimeTotalAnim
+        target: root
+        property: "_lifetimeTotalValue"
+        duration: motion.paneMs
+        easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+        id: lifetimeAvgHourAnim
+        target: root
+        property: "_lifetimeAvgHourValue"
+        duration: motion.paneMs
+        easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+        id: lifetimeAvgDayAnim
+        target: root
+        property: "_lifetimeAvgDayValue"
+        duration: motion.paneMs
+        easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+        id: lifetimeDaysAnim
+        target: root
+        property: "_lifetimeDaysValue"
+        duration: motion.paneMs
+        easing.type: Easing.OutCubic
+    }
+
     // ── 桌面统计布局尺寸 ──
     // 宽屏展开区的最小可读高度；有余量时由 Layout.fillHeight 继续伸展。
     readonly property int detailMinHeight: Kirigami.Units.gridUnit * 20
@@ -104,6 +154,56 @@ Rectangle {
         var n = Number(obj[key])
         return isNaN(n) ? null : n
     }
+
+    // 单个统计数字的补间：首次出现从 0 短动画到目标；之后从当前显示值递增/递减。
+    // null/缺失只停止动画并标记无效，文本继续显示 "—"。
+    function animateMetric(anim, valueKey, validKey, targetKey, nextValue, firstMs, changeMs) {
+        if (nextValue === null || nextValue === undefined || isNaN(nextValue)) {
+            anim.stop()
+            root[validKey] = false
+            root[targetKey] = null
+            return
+        }
+        var hadTarget = root[validKey] && root[targetKey] !== null
+                && root[targetKey] !== undefined
+        if (hadTarget && root[targetKey] === nextValue)
+            return
+        var fromValue = hadTarget ? root[valueKey] : 0
+        root[targetKey] = nextValue
+        root[validKey] = true
+        anim.stop()
+        var duration = hadTarget ? changeMs : firstMs
+        if (duration <= 0) {
+            root[valueKey] = nextValue
+            return
+        }
+        anim.from = fromValue
+        anim.to = nextValue
+        anim.duration = duration
+        anim.start()
+    }
+
+    function syncLifetimeAnimations() {
+        var lifetime = root.lifetime
+        root.animateMetric(lifetimeTotalAnim, "_lifetimeTotalValue",
+                           "_lifetimeTotalValid", "_lifetimeTotalTarget",
+                           root.val(lifetime, "totalHumanTypedChars"),
+                           motion.menuMs, motion.paneMs)
+        root.animateMetric(lifetimeAvgHourAnim, "_lifetimeAvgHourValue",
+                           "_lifetimeAvgHourValid", "_lifetimeAvgHourTarget",
+                           root.val(lifetime, "averageCharsPerHour"),
+                           motion.menuMs, motion.paneMs)
+        root.animateMetric(lifetimeAvgDayAnim, "_lifetimeAvgDayValue",
+                           "_lifetimeAvgDayValid", "_lifetimeAvgDayTarget",
+                           root.val(lifetime, "averageCharsPerDay"),
+                           motion.menuMs, motion.paneMs)
+        root.animateMetric(lifetimeDaysAnim, "_lifetimeDaysValue",
+                           "_lifetimeDaysValid", "_lifetimeDaysTarget",
+                           root.val(lifetime, "elapsedCalendarDays"),
+                           motion.menuMs, motion.paneMs)
+    }
+
+    onLifetimeChanged: syncLifetimeAnimations()
 
     function formatNum(n) {
         if (n === null || n === undefined) return "—"
@@ -201,6 +301,20 @@ Rectangle {
             customStart = root.startDate
             customEnd = root.endDate
         }
+        // 打开统计页/切换时段时先同步展示当前工作区的缓存快照，避免每次空屏
+        // 等待；随后仍发请求拉取最新数据，结果回来后更新缓存并触发数字补间。
+        if (typeof root.editorBackendRef.cached_writing_stats_explorer === "function") {
+            var cachedRaw = root.editorBackendRef.cached_writing_stats_explorer(
+                preset, customStart, customEnd)
+            if (cachedRaw && cachedRaw.length > 0) {
+                try {
+                    var cached = JSON.parse(cachedRaw)
+                    if (cached && typeof cached === "object")
+                        root.explorer = cached
+                } catch (e) {
+                }
+            }
+        }
         root.requestSerial += 1
         root.activeRequestId = root.requestSerial
         root.statsError = ""
@@ -275,7 +389,10 @@ Rectangle {
 
     // Wait for construction and visibility once; the hidden writing drawer
     // must not queue a full-workspace query before the user actually shows it.
-    Component.onCompleted: _componentReady = true
+    Component.onCompleted: {
+        _componentReady = true
+        syncLifetimeAnimations()
+    }
     onVisibleWhenReadyChanged: if (visibleWhenReady) {
         _workspaceEventBaselineReady = false
         requestStats()
@@ -406,7 +523,9 @@ Rectangle {
                                     Kirigami.Heading {
                                         level: 1
                                         Layout.fillWidth: true
-                                        text: root.formatNum(root.val(root.lifetime, "totalHumanTypedChars")) + " " + qsTr("字")
+                                        text: root.formatNum(root._lifetimeTotalValid
+                                                             ? Math.round(root._lifetimeTotalValue)
+                                                             : null) + " " + qsTr("字")
                                         color: Kirigami.Theme.textColor
                                         elide: Text.ElideRight
                                     }
@@ -431,8 +550,12 @@ Rectangle {
                                     Label {
                                         Layout.fillWidth: true
                                         text: qsTr("平均 %1 字/时 · %2 字/天")
-                                            .arg(root.formatAveragePerHour(root.val(root.lifetime, "averageCharsPerHour")))
-                                            .arg(root.formatAverage(root.val(root.lifetime, "averageCharsPerDay")))
+                                            .arg(root.formatAveragePerHour(root._lifetimeAvgHourValid
+                                                                           ? root._lifetimeAvgHourValue
+                                                                           : null))
+                                            .arg(root.formatAverage(root._lifetimeAvgDayValid
+                                                                    ? root._lifetimeAvgDayValue
+                                                                    : null))
                                         color: Kirigami.Theme.disabledTextColor
                                         elide: Text.ElideRight
                                     }
@@ -456,7 +579,9 @@ Rectangle {
                                     Label {
                                         Layout.fillWidth: true
                                         text: qsTr("共计 %1 天")
-                                            .arg(root.formatNum(root.val(root.lifetime, "elapsedCalendarDays")))
+                                            .arg(root.formatNum(root._lifetimeDaysValid
+                                                                ? Math.round(root._lifetimeDaysValue)
+                                                                : null))
                                         color: Kirigami.Theme.disabledTextColor
                                         elide: Text.ElideRight
                                     }
@@ -571,17 +696,18 @@ Rectangle {
                             rowSpacing: Kirigami.Units.largeSpacing
 
                             Repeater {
-                                model: root.periodCards
+                                // 固定 4 个槽位，刷新快照时复用 delegate，数字从旧值补间到新值。
+                                model: 4
 
                                 delegate: StatsPeriodCard {
-                                    required property var modelData
+                                    required property int index
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     Layout.minimumWidth: Kirigami.Units.gridUnit * 12
                                     Layout.preferredHeight: Kirigami.Units.gridUnit * 18
-                                    periodSummary: modelData
+                                    periodSummary: root.periodCards[index] || null
                                     expanded: false
-                                    onClicked: root.openPeriod(modelData.preset)
+                                    onClicked: root.openPeriod(periodSummary ? periodSummary.preset : "")
                                 }
                             }
                         }
@@ -675,7 +801,9 @@ Rectangle {
                     Kirigami.Heading {
                         anchors.centerIn: parent
                         level: 3
-                        text: qsTr("素笺写作已陪伴您 %1 天").arg(root.formatNum(root.val(root.lifetime, "elapsedCalendarDays")))
+                        text: qsTr("素笺写作已陪伴您 %1 天").arg(root.formatNum(root._lifetimeDaysValid
+                                                                             ? Math.round(root._lifetimeDaysValue)
+                                                                             : null))
                         color: Kirigami.Theme.textColor
                     }
                 }

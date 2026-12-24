@@ -58,6 +58,9 @@ Rectangle {
     // Linux Qt 始终使用桌面外壳：一级导航固定在左栏，窗口宽度只影响内容区。
 
     property bool deletingProjects: false
+    // 作品/星图列表排序在 Hub 页面切换期间保留；默认最近编辑置顶。
+    property string projectSortMode: "updated"
+    property string starmapSortMode: "updated"
 
     signal openProject(string projectId, string projectTitle)
     signal createProject()
@@ -196,6 +199,8 @@ Rectangle {
                 Layout.fillHeight: true
                 active: root.currentTab === 0
                 sourceComponent: ProjectHomePage {
+                    sortMode: root.projectSortMode
+                    onSortModeRequested: function(mode) { root.projectSortMode = String(mode || "updated") }
                     addInk: root.addInk
                     dt: root.dt
                     editorBackendRef: root.editorBackendRef
@@ -226,6 +231,8 @@ Rectangle {
                 Layout.fillHeight: true
                 active: root.currentTab === 1
                 sourceComponent: StarMapPage {
+                    sortMode: root.starmapSortMode
+                    onSortModeRequested: function(mode) { root.starmapSortMode = String(mode || "updated") }
                     addInk: root.addInk
                     dt: root.dt
                     starmapBackendRef: root.starmapBackendRef

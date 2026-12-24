@@ -34,11 +34,15 @@
 // 仍有切片未写入时返回错误；已确认无法重试而丢弃的切片只保留诊断计数，不再让
 // 未来 Barrier 永久失败，也不能把 join 成功等价于落盘成功。查询不因时间切片
 // 积压而阻断历史统计读取。
+//
+// 统计页 Explorer 快照缓存挂在 writer handle 上：worker 在查询成功后写入，
+// UI 线程可同步读取上次成功快照；workspace/data root 切换重建 writer 时随旧
+// handle 一起失效，不跨工作区混用。
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use writer_core::api::WritingActivitySegmentInputDto;
 use writer_core::storage::git_repo_layout::GitRepoLayout;
 
@@ -149,6 +153,56 @@ fn pop_pending(queue: &mut VecDeque<PendingSegment>) -> Option<PendingSegment> {
 /// 实现方负责把结果投递回 GUI 线程（上层用 `qmetaobject::queued_callback` 包装），
 /// 这里不接触任何 QObject/QML 对象。
 pub(crate) type StatsQueryCallback = Box<dyn FnOnce(u32, Result<String, String>) + Send + Sync>;
+
+/// Explorer 快照缓存键：请求预设 + 自选区间两端。
+///
+/// 与 [`StatsWriterMessage::QueryStatsExplorer`] 的查询参数一一对应，保证同一
+/// 时间段与预设只命中同一条缓存，`custom` 不同起止日期不会互相覆盖。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct StatsExplorerCacheKey {
+    preset: String,
+    start: Option<String>,
+    end: Option<String>,
+}
+
+/// 单个 stats writer 生命周期内的 Explorer 快照缓存（有上限的 FIFO）。
+///
+/// 缓存随 [`StatsWriterHandle::start`] 创建、随 handle 一起释放；workspace / data
+/// root 切换时旧 writer 先 `shutdown_and_join` 再整体替换，所以缓存天然按工作区
+/// 代际隔离，不需要额外把 data root 拼进键里。只保存成功查询的 JSON 文本，失败
+/// 响应不覆盖旧快照。
+const STATS_EXPLORER_CACHE_CAPACITY: usize = 32;
+
+struct StatsExplorerCache {
+    entries: HashMap<StatsExplorerCacheKey, String>,
+    order: VecDeque<StatsExplorerCacheKey>,
+}
+
+impl StatsExplorerCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn get(&self, key: &StatsExplorerCacheKey) -> Option<String> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: StatsExplorerCacheKey, json: String) {
+        if !self.entries.contains_key(&key) {
+            while self.order.len() >= STATS_EXPLORER_CACHE_CAPACITY {
+                let Some(oldest) = self.order.pop_front() else {
+                    break;
+                };
+                self.entries.remove(&oldest);
+            }
+            self.order.push_back(key.clone());
+        }
+        self.entries.insert(key, json);
+    }
+}
 
 /// worker 消息：写入命令、barrier 同步点或一次性查询。
 ///
@@ -268,6 +322,9 @@ fn flush_pending_segments(
 pub(crate) struct StatsWriterHandle {
     sender: Option<Sender<StatsWriterMessage>>,
     worker: Option<std::thread::JoinHandle<Result<(), String>>>,
+    /// 与 worker 共享的 Explorer 快照缓存：worker 在查询成功后写入，UI 线程在
+    /// 打开统计页/切换时段时同步读取。随 handle 生命周期按 workspace 隔离。
+    explorer_cache: Arc<Mutex<StatsExplorerCache>>,
     /// `shutdown_and_join` 的最终落盘结果；writer 关闭后 barrier 必须回复它，
     /// 不能因为 sender 已关闭就默认写入成功。
     shutdown_result: Option<Result<(), String>>,
@@ -284,6 +341,8 @@ impl StatsWriterHandle {
         static LAUNCHED_AT_MS: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
         let launched_at_ms = *LAUNCHED_AT_MS.get_or_init(|| chrono::Utc::now().timestamp_millis());
         let (sender, receiver) = mpsc::channel::<StatsWriterMessage>();
+        let explorer_cache = Arc::new(Mutex::new(StatsExplorerCache::new()));
+        let worker_explorer_cache = Arc::clone(&explorer_cache);
         let worker = std::thread::Builder::new()
             .name("stats-writer".to_string())
             .spawn(move || -> Result<(), String> {
@@ -389,15 +448,25 @@ impl StatsWriterHandle {
                             // 直接生成 Explorer 快照，不因时间切片积压阻断查询。
                             checkpoint();
                             next_checkpoint = std::time::Instant::now() + interval;
-                            completion(
-                                request_id,
-                                api.get_elapsed_writing_stats_explorer_json(
+                            let result = api
+                                .get_elapsed_writing_stats_explorer_json(
                                     &preset,
                                     start.as_deref(),
                                     end.as_deref(),
                                 )
-                                .map_err(|e| e.to_string()),
-                            );
+                                .map_err(|e| e.to_string());
+                            if let Ok(ref json) = result {
+                                let key = StatsExplorerCacheKey {
+                                    preset,
+                                    start,
+                                    end,
+                                };
+                                let mut cache = worker_explorer_cache
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                cache.insert(key, json.clone());
+                            }
+                            completion(request_id, result);
                         }
                         StatsWriterMessage::QueryStatsCalendar {
                             request_id,
@@ -431,6 +500,7 @@ impl StatsWriterHandle {
         Self {
             sender: Some(sender),
             worker: Some(worker),
+            explorer_cache,
             shutdown_result: None,
         }
     }
@@ -511,6 +581,29 @@ impl StatsWriterHandle {
                 completion,
             })
             .map_err(|_| "stats writer worker has exited".to_string())
+    }
+
+    /// 同步读取指定 preset/区间的最近一次成功 Explorer 快照。
+    ///
+    /// 只读内存缓存，不排队、不触碰磁盘，供统计页打开或切换时段时先展示旧快照，
+    /// 随后仍由调用方发起一次 [`Self::query_stats_explorer`] 拉取最新数据。
+    /// 未命中（含缓存尚未填充）返回 `None`；writer 已 shutdown 时缓存仍可读到
+    /// 同一 workspace 的上次成功结果，直到 handle 被替换/释放。
+    pub(crate) fn cached_stats_explorer(
+        &self,
+        preset: &str,
+        start: Option<&str>,
+        end: Option<&str>,
+    ) -> Option<String> {
+        let key = StatsExplorerCacheKey {
+            preset: preset.to_string(),
+            start: start.map(str::to_string),
+            end: end.map(str::to_string),
+        };
+        self.explorer_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&key)
     }
 
     /// Issue #960：把「指定公历年的每日码字日历」查询排进同一条串行队列。
@@ -595,5 +688,75 @@ impl Drop for StatsWriterHandle {
         if let Err(error) = self.shutdown_and_join() {
             log::error!("stats-writer: shutdown left unwritten activity segments: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(preset: &str, start: Option<&str>, end: Option<&str>) -> StatsExplorerCacheKey {
+        StatsExplorerCacheKey {
+            preset: preset.to_string(),
+            start: start.map(str::to_string),
+            end: end.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn explorer_cache_keys_separate_preset_and_custom_ranges() {
+        let mut cache = StatsExplorerCache::new();
+        cache.insert(key("last7Days", None, None), "week".to_string());
+        cache.insert(
+            key("custom", Some("2025-01-01"), Some("2025-01-31")),
+            "january".to_string(),
+        );
+        cache.insert(
+            key("custom", Some("2025-02-01"), Some("2025-02-28")),
+            "february".to_string(),
+        );
+
+        assert_eq!(
+            cache.get(&key("last7Days", None, None)),
+            Some("week".to_string())
+        );
+        assert_eq!(
+            cache.get(&key("custom", Some("2025-01-01"), Some("2025-01-31"))),
+            Some("january".to_string())
+        );
+        assert_eq!(
+            cache.get(&key("custom", Some("2025-02-01"), Some("2025-02-28"))),
+            Some("february".to_string())
+        );
+        assert_eq!(
+            cache.get(&key("custom", Some("2025-01-01"), Some("2025-02-28"))),
+            None
+        );
+    }
+
+    #[test]
+    fn explorer_cache_replaces_existing_key_and_evicts_oldest() {
+        let mut cache = StatsExplorerCache::new();
+        for index in 0..STATS_EXPLORER_CACHE_CAPACITY {
+            let date = format!("2025-01-{index:02}");
+            cache.insert(
+                key("custom", Some(date.as_str()), None),
+                format!("value-{index}"),
+            );
+        }
+        // 更新已存在的键不增加条目数，也不应提前驱逐旧条目。
+        cache.insert(key("custom", Some("2025-01-00"), None), "updated".to_string());
+        assert_eq!(cache.entries.len(), STATS_EXPLORER_CACHE_CAPACITY);
+        assert_eq!(
+            cache.get(&key("custom", Some("2025-01-00"), None)),
+            Some("updated".to_string())
+        );
+
+        // 插入新键驱逐最旧条目，容量保持上限。
+        let overflow_key = key("custom", Some("2025-12-31"), None);
+        cache.insert(overflow_key.clone(), "overflow".to_string());
+        assert_eq!(cache.entries.len(), STATS_EXPLORER_CACHE_CAPACITY);
+        assert_eq!(cache.get(&key("custom", Some("2025-01-00"), None)), None);
+        assert_eq!(cache.get(&overflow_key), Some("overflow".to_string()));
     }
 }

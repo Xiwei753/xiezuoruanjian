@@ -400,7 +400,11 @@ impl SyncBackendRust {
             .get("phaseKey")
             .and_then(|value| value.as_str())
             .unwrap_or("remote_sync");
-        let error_category = crate::sync_bridge::sync_error_category_from_code(Some(status), "");
+        let error_category = if matches!(status, "success" | "cancelled") {
+            String::new()
+        } else {
+            crate::sync_bridge::sync_error_category_from_code(Some(status), "")
+        };
         let raw_error = state
             .get("rawError")
             .and_then(|value| value.as_str())

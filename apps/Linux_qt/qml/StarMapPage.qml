@@ -24,12 +24,15 @@ Rectangle {
     property var appState: ({})
     property var addInk: null
     property var starmaps: []
+    // 星图排序：默认最近编辑置顶，也支持按创建时间与名称排序。
+    property string sortMode: "updated"
     property string filterProjectId: ""
     property var annotationBackendRef: null
     // 写作区当前引用关系的对端对象；右栏星图列表据此静态高亮命中的星图卡片。
     property var referenceNeighbors: []
 
     signal openStarmap(string starmapId, string title)
+    signal sortModeRequested(string mode)
     signal referenceTargetRequested(var target)
 
     function assetReferences(assetId) {
@@ -209,6 +212,26 @@ Rectangle {
 
     color: Kirigami.Theme.backgroundColor
 
+    readonly property var orderedStarmaps: {
+        var list = (root.starmaps || []).slice()
+        var mode = root.sortMode
+        if (mode === "name") {
+            list.sort(function(a, b) {
+                var byName = String(a.title || "").localeCompare(String(b.title || ""))
+                if (byName !== 0) return byName
+                return Number(b.updatedAt || 0) - Number(a.updatedAt || 0)
+            })
+        } else {
+            var key = mode === "created" ? "createdAt" : "updatedAt"
+            list.sort(function(a, b) {
+                var byTime = Number(b[key] || 0) - Number(a[key] || 0)
+                if (byTime !== 0) return byTime
+                return String(a.title || "").localeCompare(String(b.title || ""))
+            })
+        }
+        return list
+    }
+
     function draggedStarmapId(dragOrDrop) {
         if (!dragOrDrop || !dragOrDrop.source || !dragOrDrop.source.starmapData)
             return ""
@@ -236,87 +259,126 @@ Rectangle {
     onVisibleChanged: if (visible) refreshStarmaps()
     onStarMapControllerChanged: refreshStarmaps()
 
-    HubCoverShelf {
-        id: shelf
-        objectName: "hubCoverShelf"
+    ColumnLayout {
         anchors.fill: parent
+        spacing: 0
 
-        // The create cover occupies a regular cell, even on an empty shelf.
-        model: root.starmaps.concat([null])
-        itemIds: root.starmaps.map(starmap => String(starmap.starmapId))
-        referenceNeighborRefs: root.referenceNeighborRefs
-        onDeleteRequested: function(ids) {
-            deleteDialog.starmaps = root.starmaps.filter(starmap => ids.includes(String(starmap.starmapId)))
-            deleteDialog.workspaceGeneration = root.starMapController.readWorkspaceGeneration()
-            deleteDialog.open()
-        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: shelf.pagePadding
+            Layout.rightMargin: shelf.pagePadding
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing
 
-        delegate: Loader {
-            id: cardLoader
-            required property var modelData
-            width: shelf.cardWidth
-            height: shelf.cardHeight
-            sourceComponent: modelData === null ? createCover : mapCover
-
-            Component {
-                id: createCover
-                HubCreateCard {
-                    ink: root.addInk
-                    title: qsTr("新建星图")
-                    onClicked: {
-                        createDialog.starmapTitle = ""
-                        createDialog.open()
-                    }
-                }
+            Label {
+                text: qsTr("排序")
+                color: Kirigami.Theme.disabledTextColor
             }
 
-            Component {
-                id: mapCover
+            Item { Layout.fillWidth: true }
 
-                StarMapCard {
-                    id: cover
-                    starmapData: cardLoader.modelData
-                    starMapController: root.starMapController
-                    dropActive: dropArea.dropAllowed
-                    selected: shelf.selectedIds.includes(starmapId)
-                    referenceHighlighted: shelf.isReferenceHighlighted("starMap", starmapId)
-                    referenceHighlightColor: root.dt.tertiary
-                    onSelectionRequested: function(modifiers) { shelf.select(starmapId, modifiers) }
-                    onDeleteSelectionRequested: shelf.deleteSelection()
-                    onClicked: function(smId, smTitle) {
-                        root.openStarmap(smId, smTitle)
-                    }
-                    onContextRequested: function(smId, smTitle) {
-                        if (!selected)
-                            shelf.select(smId, Qt.NoModifier)
-                        starmapContextMenu.starmapId = smId
-                        starmapContextMenu.starmapTitle = smTitle
-                        starmapContextMenu.popup()
-                    }
-                    onProofRequested: function(smId, smTitle) {
-                        starMapProofDialog.openFor(smId)
-                    }
+            ComboBox {
+                id: starmapSortCombo
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                Accessible.name: qsTr("排序方式")
+                model: [
+                    { key: "updated", label: qsTr("最近编辑") },
+                    { key: "created", label: qsTr("创建时间") },
+                    { key: "name", label: qsTr("星图名称") }
+                ]
+                textRole: "label"
+                currentIndex: root.sortMode === "updated" ? 0
+                            : root.sortMode === "created" ? 1 : 2
+                onActivated: function(index) {
+                    var mode = String(model[index].key || "updated")
+                    root.sortMode = mode
+                    root.sortModeRequested(mode)
+                }
+            }
+        }
 
-                    DropArea {
-                        id: dropArea
-                        anchors.fill: parent
-                        keys: ["application/x-sujian-starmap-id"]
-                        property bool dropAllowed: false
-
-                        onEntered: function(drag) {
-                            var sourceId = root.draggedStarmapId(drag)
-                            dropAllowed = sourceId !== "" && sourceId !== cover.starmapId
-                            if (dropAllowed)
-                                drag.accept(Qt.MoveAction)
+        HubCoverShelf {
+            id: shelf
+            objectName: "hubCoverShelf"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+    
+            // The create cover occupies a regular cell, even on an empty shelf.
+            model: root.orderedStarmaps.concat([null])
+            itemIds: root.orderedStarmaps.map(starmap => String(starmap.starmapId))
+            referenceNeighborRefs: root.referenceNeighborRefs
+            onDeleteRequested: function(ids) {
+                deleteDialog.starmaps = root.starmaps.filter(starmap => ids.includes(String(starmap.starmapId)))
+                deleteDialog.workspaceGeneration = root.starMapController.readWorkspaceGeneration()
+                deleteDialog.open()
+            }
+    
+            delegate: Loader {
+                id: cardLoader
+                required property var modelData
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                sourceComponent: modelData === null ? createCover : mapCover
+    
+                Component {
+                    id: createCover
+                    HubCreateCard {
+                        ink: root.addInk
+                        title: qsTr("新建星图")
+                        onClicked: {
+                            createDialog.starmapTitle = ""
+                            createDialog.open()
                         }
-                        onExited: dropAllowed = false
-                        onDropped: function(drop) {
-                            var sourceId = root.draggedStarmapId(drop)
-                            dropAllowed = false
-                            if (!sourceId || sourceId === cover.starmapId)
-                                return
-                            drop.accept(Qt.MoveAction)
-                            root.dropStarmap(sourceId, cover.starmapId)
+                    }
+                }
+    
+                Component {
+                    id: mapCover
+    
+                    StarMapCard {
+                        id: cover
+                        starmapData: cardLoader.modelData
+                        starMapController: root.starMapController
+                        dropActive: dropArea.dropAllowed
+                        selected: shelf.selectedIds.includes(starmapId)
+                        referenceHighlighted: shelf.isReferenceHighlighted("starMap", starmapId)
+                        referenceHighlightColor: root.dt.tertiary
+                        onSelectionRequested: function(modifiers) { shelf.select(starmapId, modifiers) }
+                        onDeleteSelectionRequested: shelf.deleteSelection()
+                        onClicked: function(smId, smTitle) {
+                            root.openStarmap(smId, smTitle)
+                        }
+                        onContextRequested: function(smId, smTitle) {
+                            if (!selected)
+                                shelf.select(smId, Qt.NoModifier)
+                            starmapContextMenu.starmapId = smId
+                            starmapContextMenu.starmapTitle = smTitle
+                            starmapContextMenu.popup()
+                        }
+                        onProofRequested: function(smId, smTitle) {
+                            starMapProofDialog.openFor(smId)
+                        }
+    
+                        DropArea {
+                            id: dropArea
+                            keys: ["application/x-sujian-starmap-id"]
+                            property bool dropAllowed: false
+    
+                            onEntered: function(drag) {
+                                var sourceId = root.draggedStarmapId(drag)
+                                dropAllowed = sourceId !== "" && sourceId !== cover.starmapId
+                                if (dropAllowed)
+                                    drag.accept(Qt.MoveAction)
+                            }
+                            onExited: dropAllowed = false
+                            onDropped: function(drop) {
+                                var sourceId = root.draggedStarmapId(drop)
+                                dropAllowed = false
+                                if (!sourceId || sourceId === cover.starmapId)
+                                    return
+                                drop.accept(Qt.MoveAction)
+                                root.dropStarmap(sourceId, cover.starmapId)
+                            }
                         }
                     }
                 }

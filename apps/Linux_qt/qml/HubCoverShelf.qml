@@ -96,8 +96,10 @@ Item {
             anchorId = ""
     }
 
+    // 整体往右下留出额外呼吸位，避免首行/首列卡片贴边被裁。
+    readonly property int contentShift: Kirigami.Units.largeSpacing
     readonly property int pagePadding: Math.min(Kirigami.Units.largeSpacing * 2,
-                                                Math.floor(width / 10))
+                                                Math.floor(width / 10)) + contentShift
     readonly property int cardWidth: Math.max(0, Math.min(216, Math.floor(width) - 2 * pagePadding))
     readonly property int cardHeight: Math.max(248, Math.round(cardWidth * 4 / 3))
     readonly property int gap: Kirigami.Units.largeSpacing

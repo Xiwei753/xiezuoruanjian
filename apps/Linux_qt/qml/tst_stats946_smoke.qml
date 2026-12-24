@@ -301,6 +301,18 @@ TestCase {
                 property string lastPreset: ""
                 property string lastStart: ""
                 property string lastEnd: ""
+                property string cachedJson: ""
+                property int cacheLookupCount: 0
+                property string lastCachedPreset: ""
+                property string lastCachedStart: ""
+                property string lastCachedEnd: ""
+                function cached_writing_stats_explorer(preset, start, end) {
+                    cacheLookupCount += 1
+                    lastCachedPreset = preset
+                    lastCachedStart = start
+                    lastCachedEnd = end
+                    return cachedJson
+                }
                 function request_writing_stats_explorer(requestId, preset, start, end) {
                     lastRequestId = requestId
                     lastPreset = preset
@@ -441,6 +453,106 @@ TestCase {
         compare(backend.lastEnd, "2026-07-26")
         compare(page.expandedPanel, "custom")
 
+        page.destroy()
+        backend.destroy()
+    }
+
+    function test_cached_explorer_snapshot_shows_before_refresh() {
+        let backend = createFakeBackend()
+        backend.cachedJson = JSON.stringify(sampleSnapshot())
+        let page = createPage()
+        page.editorBackendRef = backend
+        page.requestStats()
+
+        compare(backend.cacheLookupCount, 1)
+        compare(backend.lastCachedPreset, "last7Days")
+        compare(backend.lastCachedStart, "")
+        compare(backend.lastCachedEnd, "")
+        // 缓存同步上屏，同时仍在后台发起刷新请求。
+        verify(page.explorer !== null, "cached snapshot must display immediately")
+        compare(page.lifetime.totalHumanTypedChars, 29456)
+        compare(page.periodCards.length, 4)
+        verify(backend.lastRequestId > 0, "cache hit must still refresh in background")
+
+        // 迟到/旧请求结果不得顶掉已显示的缓存快照。
+        backend.writing_stats_explorer_ready(backend.lastRequestId - 1,
+                                             JSON.stringify({ "bogus": true }))
+        compare(page.lifetime.totalHumanTypedChars, 29456)
+
+        // 新数据到达后更新界面：数字递增/递减都有目标值且最终落到新值。
+        let fresh = sampleSnapshot()
+        fresh.lifetime.totalHumanTypedChars = 30000
+        backend.writing_stats_explorer_ready(backend.lastRequestId, JSON.stringify(fresh))
+        compare(page.lifetime.totalHumanTypedChars, 30000)
+        tryVerify(() => Math.round(page._lifetimeTotalValue) === 30000)
+
+        let lower = sampleSnapshot()
+        lower.lifetime.totalHumanTypedChars = 28000
+        backend.writing_stats_explorer_ready(backend.lastRequestId, JSON.stringify(lower))
+        compare(page.lifetime.totalHumanTypedChars, 28000)
+        tryVerify(() => Math.round(page._lifetimeTotalValue) === 28000)
+
+        // 自选区间按 preset + 起止日期查缓存。
+        page.applyCustomRange("2025-03-09", "2026-07-26")
+        compare(backend.lastCachedPreset, "custom")
+        compare(backend.lastCachedStart, "2025-03-09")
+        compare(backend.lastCachedEnd, "2026-07-26")
+
+        page.destroy()
+        backend.destroy()
+    }
+
+    function test_missing_stats_stay_dash_and_numbers_animate() {
+        let backend = createFakeBackend()
+        let page = createPage()
+        page.editorBackendRef = backend
+        page.requestStats()
+        compare(page._lifetimeTotalValid, false)
+        compare(page.formatNum(null), "—")
+
+        let missing = sampleSnapshot()
+        missing.lifetime.totalHumanTypedChars = null
+        missing.lifetime.averageCharsPerHour = null
+        missing.lifetime.averageCharsPerDay = null
+        missing.lifetime.elapsedCalendarDays = null
+        backend.writing_stats_explorer_ready(backend.lastRequestId, JSON.stringify(missing))
+        compare(page._lifetimeTotalValid, false, "null total must stay invalid, not animate 0")
+        compare(page._lifetimeAvgHourValid, false)
+        compare(page._lifetimeAvgDayValid, false)
+        compare(page._lifetimeDaysValid, false)
+
+        // 时期卡：真实数值补间到目标，缺失的平均值保持 "—"。
+        let cardComponent = Qt.createComponent("StatsPeriodCard.qml")
+        verify(cardComponent.status === Component.Ready, cardComponent.errorString())
+        let card = cardComponent.createObject(window.contentItem, {
+            "width": 320,
+            "height": 220
+        })
+        verify(card !== null, cardComponent.errorString())
+        compare(card._totalValid, false)
+        card.periodSummary = {
+            "preset": "last7Days", "hasSelection": true,
+            "range": { "startDate": "2026-10-12", "endDate": "2026-10-18" },
+            "totalHumanTypedChars": 1000, "averageCharsPerHour": null,
+            "averageCharsPerDay": 120.5
+        }
+        compare(card._totalValid, true)
+        compare(card._avgHourValid, false)
+        compare(card._avgDayValid, true)
+        tryVerify(() => Math.round(card._totalValue) === 1000)
+        tryVerify(() => Math.abs(card._avgDayValue - 120.5) < 0.05)
+
+        card.periodSummary = {
+            "preset": "last7Days", "hasSelection": true,
+            "range": { "startDate": "2026-10-12", "endDate": "2026-10-18" },
+            "totalHumanTypedChars": 500, "averageCharsPerHour": 800,
+            "averageCharsPerDay": 80.5
+        }
+        compare(card._avgHourValid, true)
+        tryVerify(() => Math.round(card._totalValue) === 500)
+        tryVerify(() => Math.abs(card._avgDayValue - 80.5) < 0.05)
+
+        card.destroy()
         page.destroy()
         backend.destroy()
     }

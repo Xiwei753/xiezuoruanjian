@@ -493,6 +493,21 @@ pub struct AppBackend {
 }
 
 impl AppBackend {
+    /// 同步读取统计页 Explorer 的最近一次成功快照缓存。
+    ///
+    /// 只读当前 workspace 的 stats writer 内存缓存，不触发 Core 查询、不读盘；
+    /// 返回 `None` 表示尚无缓存或当前未打开工作区。workspace / data root 切换时
+    /// stats writer 会先关闭再重建，旧缓存随 handle 一起释放。
+    pub(crate) fn cached_writing_stats_explorer(
+        &self,
+        preset: &str,
+        start_date: Option<&str>,
+        end_date: Option<&str>,
+    ) -> Option<String> {
+        let writer = self.stats_writer.as_ref()?;
+        writer.cached_stats_explorer(preset, start_date, end_date)
+    }
+
     /// 记录统一手动同步入口收到的点击，即使后续保存屏障失败也保留本轮证据。
     pub(crate) fn record_manual_sync_request(&mut self, source: &str, request_id: &str) {
         self.manual_sync_request_seen_this_startup = true;
