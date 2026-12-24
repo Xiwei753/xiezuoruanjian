@@ -54,12 +54,15 @@ const HIDDEN_BAR_HEIGHT: number = 0
 
 const SYNC_STATUS_SUCCESS_VISIBLE_MS: number = 3200
 const SYNC_STATUS_MAX_WIDTH_VP: number = 560
+const WIDE_TAB_SWITCH_DURATION_MS: number = 220
 
 // Issue #767：工厂函数，在字段初始化时创建已经带根路由的 NavPathStack。
 // 避免 aboutToAppear() 里 pushPath 导致 "State variable has changed during render" 错误。
+// 根路由必须关闭入栈动画：宽屏切换一级 Tab 会重新挂载 Navigation，若根路由带默认动画，
+// 会重放系统从右划入的页面转场，盖掉 WidePageCanvas 配置的上下切换效果。
 function createStackWithRoot(rootRoute: string): NavPathStack {
   const stack: NavPathStack = new NavPathStack()
-  stack.pushPath({ name: rootRoute })
+  stack.pushPath({ name: rootRoute }, false)
   return stack
 }
 
@@ -526,32 +529,55 @@ export struct PrimaryTabShell {
     this.wideHeaderActions = resolveScreenPolicy(role).actionSlots
   }
 
+  // 宽屏一级 Tab 切换：只沿纵向滑动，不沿用系统 Navigation 的右进右出转场。
+  private wideTabSwitchTransition(): TransitionEffect {
+    const offsetVp: number = Math.max(this.adaptiveState.heightVp, 1)
+    return TransitionEffect.asymmetric(
+      TransitionEffect.translate({ y: offsetVp }).animation({
+        duration: WIDE_TAB_SWITCH_DURATION_MS,
+        curve: Curve.EaseInOut
+      }),
+      TransitionEffect.translate({ y: -offsetVp }).animation({
+        duration: WIDE_TAB_SWITCH_DURATION_MS,
+        curve: Curve.EaseInOut
+      })
+    )
+  }
+
   // 宽屏页面画布：仍然只承载现有的三个 NavPathStack。
   // 一级导航位置变了，栈、路由、事务协调器都不变；当前 tab 只实例化自己的 Navigation。
   @Builder
   WidePageCanvas() {
-    if (this.currentTab === TAB_HOME) {
-      Navigation(this.homeStack) {}
-        .navDestination(this.HomePageMap)
-        .mode(NavigationMode.Stack)
-        .hideTitleBar(true)
-        .width('100%')
-        .height('100%')
-    } else if (this.currentTab === TAB_STARMAP) {
-      Navigation(this.starMapStack) {}
-        .navDestination(this.StarMapPageMap)
-        .mode(NavigationMode.Stack)
-        .hideTitleBar(true)
-        .width('100%')
-        .height('100%')
-    } else {
-      Navigation(this.statsStack) {}
-        .navDestination(this.StatsPageMap)
-        .mode(NavigationMode.Stack)
-        .hideTitleBar(true)
-        .width('100%')
-        .height('100%')
+    Stack() {
+      if (this.currentTab === TAB_HOME) {
+        Navigation(this.homeStack) {}
+          .navDestination(this.HomePageMap)
+          .mode(NavigationMode.Stack)
+          .hideTitleBar(true)
+          .transition(this.wideTabSwitchTransition())
+          .width('100%')
+          .height('100%')
+      } else if (this.currentTab === TAB_STARMAP) {
+        Navigation(this.starMapStack) {}
+          .navDestination(this.StarMapPageMap)
+          .mode(NavigationMode.Stack)
+          .hideTitleBar(true)
+          .transition(this.wideTabSwitchTransition())
+          .width('100%')
+          .height('100%')
+      } else {
+        Navigation(this.statsStack) {}
+          .navDestination(this.StatsPageMap)
+          .mode(NavigationMode.Stack)
+          .hideTitleBar(true)
+          .transition(this.wideTabSwitchTransition())
+          .width('100%')
+          .height('100%')
+      }
     }
+    .width('100%')
+    .height('100%')
+    .clip(true)
   }
 
   // Issue #972：宽屏唯一外壳入口。左栏 / 顶部全局动作条 / 页面画布由 WideAppShell 真实布局承载，
