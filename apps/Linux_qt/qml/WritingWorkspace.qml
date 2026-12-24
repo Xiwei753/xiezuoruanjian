@@ -1252,7 +1252,9 @@ Rectangle {
                     id: editorAreaRect
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: Kirigami.Theme.backgroundColor
+                    // 正文列底色跟随纸面色：浅色主题下 Kirigami.Theme.backgroundColor
+                    // 比 dt.editorBackground 更亮，纸面 topMargin 会露出一条通宽白缝。
+                    color: root.dt.editorBackground
 
                     // Issue #1014：原正文区顶部居中的折叠钮已移除。顶栏折叠由
                     // main.qml 的 WindowShell 统一处理；章节树的展开/收起仍由
