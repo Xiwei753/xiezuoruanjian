@@ -305,7 +305,7 @@ impl SyncProvider for GitHttpsProvider {
         };
         match repository::snapshot_from_commit(&repo, oid) {
             Ok(snapshot) => {
-                *guard = Some(snapshot);
+                *guard = Some(Arc::new(snapshot));
                 true
             }
             Err(_) => false,
