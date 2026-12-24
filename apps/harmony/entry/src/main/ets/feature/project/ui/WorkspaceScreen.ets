@@ -43,6 +43,9 @@ import { buildNavMenuItems } from '../../../app/navigation/NavigationHeaderActio
 // - ScreenPolicy 真正消费：菜单按 action slot 渲染，Rename 接 renameVolume/renameChapter，Delete 按 requiresConfirmation
 // - 事务分层收口：ViewModel 改为 @ObservedV2 + @Trace，页面改为 @ComponentV2 + @Local，不再维护 @State 副本
 // - 页面只派发意图，ViewModel 内部管理 async 和状态
+// 同步完成广播可能连续到达；合并成一次静默刷新，并只在该页可见时执行。
+const SYNC_REFRESH_DEBOUNCE_MS: number = 300
+
 @ComponentV2
 export struct WorkspaceScreen {
   // Issue #768 评论5838296806：通过 @Param 从父组件接收 NavPathStack，不再依赖全局 activeTabStack
@@ -97,6 +100,7 @@ export struct WorkspaceScreen {
 
     // 注册同步完成事件监听
     this.subscribeSyncEvent()
+    this.subscribeRoleChanges()
     emitter.on({ eventId: CHAPTER_SAVED_EVENT_ID }, this.chapterSavedHandler)
 
     const self = this
@@ -120,6 +124,8 @@ export struct WorkspaceScreen {
       AdaptiveContext.getInstance().removeObserver(this.adaptiveObserver)
     }
     // 取消同步完成事件监听
+    this.clearWorkspaceRefreshTimer()
+    this.unsubscribeRoleChanges()
     this.unsubscribeSyncEvent()
     emitter.off(CHAPTER_SAVED_EVENT_ID, this.chapterSavedHandler)
   }
@@ -352,6 +358,64 @@ export struct WorkspaceScreen {
   // 保存回调函数本身，才能用 emitter.off(eventId, callback) 精确解绑本页面，
   // 不会像 emitter.off(eventId) 那样一次取消所有页面（首页 / 工作区）的订阅。
   private syncChangedHandler: ((data: emitter.EventData) => void) | null = null
+  // 同步广播合并/可见性门控：工作区被写作页压在下面或不在当前 tab 时只记脏标记，
+  // 回到工作区（role 回到 ProjectWorkspace）再静默刷新目录树。
+  private syncRefreshTimerId: number = -1
+  private pendingWorkspaceRefresh: boolean = false
+  private roleObserver: ((role: ScreenRole) => void) | null = null
+
+  private scheduleWorkspaceRefresh(): void {
+    if (this.syncRefreshTimerId !== -1) {
+      return
+    }
+    this.syncRefreshTimerId = setTimeout(() => {
+      this.syncRefreshTimerId = -1
+      if (!this.pendingWorkspaceRefresh) {
+        return
+      }
+      if (NavigationChromeStore.getInstance().getCurrentRole() !== ScreenRole.ProjectWorkspace) {
+        return
+      }
+      this.pendingWorkspaceRefresh = false
+      if (this.viewModel.projectId.length === 0) {
+        return
+      }
+      // ProjectWorkspaceViewModel.loadData 已对同一作品保持展开态且不重复置加载态，
+      // 这里不重建页面，只刷新目录树数据。
+      this.viewModel.loadData(this.viewModel.projectId).catch((e: Object): void => {
+        hilog.warn(0x0000, 'WorkspaceScreen', 'refresh workspace failed: %{public}s', String(e))
+      })
+    }, SYNC_REFRESH_DEBOUNCE_MS)
+  }
+
+  private clearWorkspaceRefreshTimer(): void {
+    if (this.syncRefreshTimerId !== -1) {
+      clearTimeout(this.syncRefreshTimerId)
+      this.syncRefreshTimerId = -1
+    }
+    this.pendingWorkspaceRefresh = false
+  }
+
+  private subscribeRoleChanges(): void {
+    if (this.roleObserver !== null) {
+      return
+    }
+    const observer = (role: ScreenRole): void => {
+      if (role === ScreenRole.ProjectWorkspace && this.pendingWorkspaceRefresh) {
+        this.scheduleWorkspaceRefresh()
+      }
+    }
+    this.roleObserver = observer
+    NavigationChromeStore.getInstance().subscribe(observer)
+  }
+
+  private unsubscribeRoleChanges(): void {
+    const observer = this.roleObserver
+    if (observer !== null) {
+      NavigationChromeStore.getInstance().unsubscribe(observer)
+      this.roleObserver = null
+    }
+  }
 
   /**
    * 注册同步完成事件监听
@@ -363,9 +427,9 @@ export struct WorkspaceScreen {
     }
     const handler = (_data: emitter.EventData): void => {
       hilog.info(0x0000, 'WorkspaceScreen', 'received sync content changed event, refreshing data')
-      // 同步完成后刷新工作区数据
-      if (this.viewModel.projectId) {
-        this.viewModel.loadData(this.viewModel.projectId)
+      this.pendingWorkspaceRefresh = true
+      if (NavigationChromeStore.getInstance().getCurrentRole() === ScreenRole.ProjectWorkspace) {
+        this.scheduleWorkspaceRefresh()
       }
     }
     this.syncChangedHandler = handler

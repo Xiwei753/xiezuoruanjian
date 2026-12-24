@@ -226,9 +226,18 @@ export class SettingsViewModel {
     this.isLoading = true
 
     try {
-      const settingsResult = await this.bridge.getLocalSettings()
-      const rangesResult = await this.bridge.getLocalSettingsRanges()
-      const syncConfigResult = await this.bridge.loadSyncConfig()
+      // 五项读取相互独立：并行发起，避免设置页打开时串行等待多份同步/异步桥接结果。
+      const secretsPromise: Promise<void> = this.loadSyncSecrets(loadGeneration, syncRevision)
+      const results = await Promise.all([
+        this.bridge.getLocalSettings(),
+        this.bridge.getLocalSettingsRanges(),
+        this.bridge.loadSyncConfig(),
+        this.bridge.listBuiltinThemes()
+      ])
+      const settingsResult = results[0]
+      const rangesResult = results[1]
+      const syncConfigResult = results[2]
+      const builtinResult = results[3]
       if (!this.isLoadCurrent(loadGeneration)) {
         return
       }
@@ -241,20 +250,9 @@ export class SettingsViewModel {
       }
       this.settingsRanges = rangesResult.data
 
-      try {
-        const builtinResult = await this.bridge.listBuiltinThemes()
-        if (!this.isLoadCurrent(loadGeneration)) {
-          return
-        }
-        if (builtinResult.success && builtinResult.data) {
-          this.builtinThemes = builtinResult.data
-          this.themeAdapter.setBuiltinThemes(builtinResult.data)
-        }
-      } catch (_e) {
-        if (!this.isLoadCurrent(loadGeneration)) {
-          return
-        }
-        hilog.warn(DOMAIN, TAG, 'listBuiltinThemes failed')
+      if (builtinResult.success && builtinResult.data) {
+        this.builtinThemes = builtinResult.data
+        this.themeAdapter.setBuiltinThemes(builtinResult.data)
       }
 
       if (settingsResult.success && settingsResult.data) {
@@ -286,8 +284,8 @@ export class SettingsViewModel {
         HarmonyAutoSyncScheduler.getInstance().reconfigure(syncConfigResult.data)
       }
 
-      // 加载同步密钥，回填 token
-      await this.loadSyncSecrets(loadGeneration, syncRevision)
+      // 同步密钥已在并行阶段回填 token。
+      await secretsPromise
     } catch (err) {
       if (this.isLoadCurrent(loadGeneration)) {
         hilog.error(DOMAIN, TAG, `Failed to load settings: ${err}`)

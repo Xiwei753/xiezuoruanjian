@@ -146,6 +146,105 @@ export type PatchBatchValidation =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: string }
 
+// 批次校验 + 坐标映射一次完成：validatePatchBatch 与 applyEditResultToSnapshot
+// 复用同一趟映射，避免同一批 patch 重复做 byte→UTF-16 转换。
+interface PatchBatchMappingResult {
+  readonly ok: boolean
+  readonly reason: string
+  readonly startsUtf16: number[]
+  readonly endsUtf16: number[]
+}
+
+function mapValidatedPatchBatch(snapshotText: string, result: EditorEditResult): PatchBatchMappingResult {
+  const patches: PatchApplyView[] = result.displayPatches ?? []
+  if (patches.length === 0) {
+    return { ok: true, reason: '', startsUtf16: [], endsUtf16: [] }
+  }
+  const textByteLength: number = utf8ByteLength(snapshotText)
+  const startsUtf16: number[] = []
+  const endsUtf16: number[] = []
+  let previousStart: number = -1
+  for (let i = 0; i < patches.length; i++) {
+    const patch: PatchApplyView = patches[i]
+    const start: number = patch.replaceByteStart
+    const end: number = patch.replaceByteEndExclusive
+    if (patch.baseRevision !== result.baseRevision) {
+      return {
+        ok: false,
+        reason: `patch[${i}] baseRevision=${patch.baseRevision} != batch baseRevision=${result.baseRevision}`,
+        startsUtf16: [],
+        endsUtf16: []
+      }
+    }
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) {
+      return {
+        ok: false,
+        reason: `patch[${i}] invalid range start=${start} end=${end}`,
+        startsUtf16: [],
+        endsUtf16: []
+      }
+    }
+    if (start > textByteLength || end > textByteLength) {
+      return {
+        ok: false,
+        reason: `patch[${i}] range [${start}, ${end}) exceeds text byte length ${textByteLength}`,
+        startsUtf16: [],
+        endsUtf16: []
+      }
+    }
+    const startUtf16: number = utf8ByteOffsetToUtf16(snapshotText, start)
+    if (startUtf16 < 0) {
+      return {
+        ok: false,
+        reason: `patch[${i}] replaceByteStart=${start} is not a UTF-8 character boundary`,
+        startsUtf16: [],
+        endsUtf16: []
+      }
+    }
+    const endUtf16: number = utf8ByteOffsetToUtf16(snapshotText, end)
+    if (endUtf16 < 0) {
+      return {
+        ok: false,
+        reason: `patch[${i}] replaceByteEndExclusive=${end} is not a UTF-8 character boundary`,
+        startsUtf16: [],
+        endsUtf16: []
+      }
+    }
+    if (endUtf16 < startUtf16) {
+      return {
+        ok: false,
+        reason: `patch[${i}] endUtf16=${endUtf16} < startUtf16=${startUtf16}`,
+        startsUtf16: [],
+        endsUtf16: []
+      }
+    }
+    if (i > 0) {
+      // 严格降序：前一项 start 必须严格大于后一项；同起点的变化已由 Core 合并成一项。
+      if (start >= previousStart) {
+        return {
+          ok: false,
+          reason: `patch[${i}] start=${start} is not strictly below previous start=${previousStart}`,
+          startsUtf16: [],
+          endsUtf16: []
+        }
+      }
+      // 不重叠：后一项 end 必须 <= 前一项 start。
+      if (end > previousStart) {
+        return {
+          ok: false,
+          reason: `patch[${i}] range [${start}, ${end}) overlaps previous patch starting at ${previousStart}`,
+          startsUtf16: [],
+          endsUtf16: []
+        }
+      }
+    }
+    previousStart = start
+    startsUtf16.push(startUtf16)
+    endsUtf16.push(endUtf16)
+  }
+  return { ok: true, reason: '', startsUtf16: startsUtf16, endsUtf16: endsUtf16 }
+}
+
 /**
  * Issue #1063 评论第 2 条：把 displayPatches 当作同一 base 正文坐标的原子批次校验。
  *
@@ -160,57 +259,9 @@ export type PatchBatchValidation =
  * 返回 { ok: true } 或 { ok: false, reason }；本函数不修改任何输入。
  */
 export function validatePatchBatch(snapshotText: string, result: EditorEditResult): PatchBatchValidation {
-  const patches: PatchApplyView[] = result.displayPatches ?? []
-  if (patches.length === 0) {
-    return { ok: true }
-  }
-  const textByteLength: number = utf8ByteLength(snapshotText)
-  let previousStart: number = -1
-  for (let i = 0; i < patches.length; i++) {
-    const patch: PatchApplyView = patches[i]
-    const start: number = patch.replaceByteStart
-    const end: number = patch.replaceByteEndExclusive
-    if (patch.baseRevision !== result.baseRevision) {
-      return {
-        ok: false,
-        reason: `patch[${i}] baseRevision=${patch.baseRevision} != batch baseRevision=${result.baseRevision}`
-      }
-    }
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) {
-      return { ok: false, reason: `patch[${i}] invalid range start=${start} end=${end}` }
-    }
-    if (start > textByteLength || end > textByteLength) {
-      return {
-        ok: false,
-        reason: `patch[${i}] range [${start}, ${end}) exceeds text byte length ${textByteLength}`
-      }
-    }
-    if (utf8ByteOffsetToUtf16(snapshotText, start) < 0) {
-      return { ok: false, reason: `patch[${i}] replaceByteStart=${start} is not a UTF-8 character boundary` }
-    }
-    if (utf8ByteOffsetToUtf16(snapshotText, end) < 0) {
-      return {
-        ok: false,
-        reason: `patch[${i}] replaceByteEndExclusive=${end} is not a UTF-8 character boundary`
-      }
-    }
-    if (i > 0) {
-      // 严格降序：前一项 start 必须严格大于后一项；同起点的变化已由 Core 合并成一项。
-      if (start >= previousStart) {
-        return {
-          ok: false,
-          reason: `patch[${i}] start=${start} is not strictly below previous start=${previousStart}`
-        }
-      }
-      // 不重叠：后一项 end 必须 <= 前一项 start。
-      if (end > previousStart) {
-        return {
-          ok: false,
-          reason: `patch[${i}] range [${start}, ${end}) overlaps previous patch starting at ${previousStart}`
-        }
-      }
-    }
-    previousStart = start
+  const mapped: PatchBatchMappingResult = mapValidatedPatchBatch(snapshotText, result)
+  if (!mapped.ok) {
+    return { ok: false, reason: mapped.reason }
   }
   return { ok: true }
 }
@@ -365,42 +416,15 @@ export function applyEditResultToSnapshot(
   }
 
   const patches: PatchApplyView[] = r.displayPatches ?? []
-  // 1. 整批校验：任何一项不合法都直接失败，绝不逐项“边试边改”。
-  const batchValidation: PatchBatchValidation = validatePatchBatch(snapshot.text, r)
-  if (batchValidation.ok === false) {
-    return { ok: false, reason: `patchFailed:${batchValidation.reason}` }
+  // 1+2. 整批校验并一次性映射 base byte 坐标 → base UTF-16 局部偏移：
+  // 任何一项不合法都直接失败（patchFailed:<原校验原因>），绝不逐项“边试边改”。
+  const batch: PatchBatchMappingResult = mapValidatedPatchBatch(snapshot.text, r)
+  if (!batch.ok) {
+    return { ok: false, reason: `patchFailed:${batch.reason}` }
   }
-
-  // 2. base byte 坐标 → base UTF-16 局部偏移：每个 offset 只映射一次。
   const baseText: string = snapshot.text
-  const patchStarts: number[] = []
-  const patchEnds: number[] = []
-  for (let i = 0; i < patches.length; i++) {
-    const startUtf16: number = utf8ByteOffsetToUtf16(baseText, patches[i].replaceByteStart)
-    if (startUtf16 < 0) {
-      return {
-        ok: false,
-        reason: `patchFailed:patch[${i}] replaceByteStart=${patches[i].replaceByteStart}`
-          + ` is not a UTF-8 character boundary`
-      }
-    }
-    const endUtf16: number = utf8ByteOffsetToUtf16(baseText, patches[i].replaceByteEndExclusive)
-    if (endUtf16 < 0) {
-      return {
-        ok: false,
-        reason: `patchFailed:patch[${i}] replaceByteEndExclusive=${patches[i].replaceByteEndExclusive}`
-          + ` is not a UTF-8 character boundary`
-      }
-    }
-    if (endUtf16 < startUtf16) {
-      return {
-        ok: false,
-        reason: `patchFailed:patch[${i}] endUtf16=${endUtf16} < startUtf16=${startUtf16}`
-      }
-    }
-    patchStarts.push(startUtf16)
-    patchEnds.push(endUtf16)
-  }
+  const patchStarts: number[] = batch.startsUtf16
+  const patchEnds: number[] = batch.endsUtf16
 
   // 3. 严格降序 → 从右往左拼接：每段只取 base 文本的区间，坐标不随执行漂移。
   // newText 始终表示“已处理（更靠右）的区间 + 它们右侧未改动的 base 文本”，

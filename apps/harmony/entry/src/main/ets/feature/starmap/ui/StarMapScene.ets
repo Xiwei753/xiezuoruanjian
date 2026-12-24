@@ -191,6 +191,9 @@ interface StarMapNodeSaveResult {
   message: string
 }
 
+/** 拖动节点/子图时几何重算的最小间隔，避免每个手势帧都跑整图路由与状态发布。 */
+const DRAG_GEOMETRY_INTERVAL_MS: number = 33
+
 /**
  * 节点编辑对话框：挂在窗口层级（openCustomDialog），不会被圆形 Embed 的 clip(true) 裁掉。
  *
@@ -626,6 +629,11 @@ export struct StarMapScene {
   private retainedPreview: string = ''
   private retainedOverviewUnit: number = 0
   private retainedOrigin: PlatformPoint = { x: 0, y: 0 }
+  private dragGeometryTimerId: number = -1
+  private dragGeometryDirty: boolean = false
+  private dragGeometryActive: boolean = false
+  private lastDragGeometryMs: number = 0
+  private routingInputGraph: StarMapGraph | null = null
 
   private previewCanvasSettings: RenderingContextSettings = new RenderingContextSettings(true)
   private previewCanvasCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.previewCanvasSettings)
@@ -652,6 +660,9 @@ export struct StarMapScene {
 
   aboutToDisappear() {
     this.canvasActive = false
+    this.clearDragGeometryTimer()
+    this.dragGeometryDirty = false
+    this.dragGeometryActive = false
     this.clearRoutedPreview()
     if (this.starMapWritingHeartbeat >= 0) {
       clearInterval(this.starMapWritingHeartbeat)
@@ -1338,14 +1349,12 @@ private refitAfterContentAdded(): void {
   // ─── @Watch 处理 ───
 
   onTransformChange() {
-    // 相机变了（#818）：递归命中和坐标换算读的是注册表里的快照，
-    // 不同步的话缩放之后命中判定就一直用的是旧视口（#816 复审第 2 条）。
-    this.syncSceneHandle()
+    // 相机变了（#818）：递归命中读的 scale/offset 由 StarMapSceneNode.refreshProjection
+    // 在注册表查询时按需刷新，不需要每帧重建/同步几何快照；这里只移动保留层。
     this.moveRetainedCamera()
     if (this.gestureMode === 'connect') this.drawPreviewLine()
-    // 相机只改视角：布局矩形、authored position 和显示形态一律不动。
-    // 通知页面“本帧投影已同步”，缩放穿越必须用这一帧的真实覆盖率判断。
-    this.notifySceneGeometryReady()
+    // 相机只改视角：布局矩形、authored position 和显示形态一律不动，
+    // 因此也不把纯相机变换当作“几何就绪”通知页面（缩放穿越由页面自己的帧后检查处理）。
   }
 
   onGraphChange(): void {
@@ -1403,12 +1412,13 @@ private refitAfterContentAdded(): void {
    * 重新计算几何：nodeRects + localEdgeRenders。
    * 在节点位置变化、graph 加载后调用。
    */
-  recomputeGeometry(announce: boolean = true) {
+  recomputeGeometry(announce: boolean = true, dragOnly: boolean = false) {
     this.publishInteractionLayout()
     if (!this.graph) {
       this.nodeRects = []
       this.localEdgeRenders = []
       this.routingInput = { anchors: [], edges: [] }
+      this.routingInputGraph = null
       return
     }
     const nodeRects: PlatformNodeRect[] = this.platformLayoutNodes.map((ln: PlatformLayoutNode) => deriveNodeRectFromLayoutNode(ln))
@@ -1416,26 +1426,59 @@ private refitAfterContentAdded(): void {
     this.nodeRects = nodeRects.concat(embedRects)
     if (!this.isCameraScene()) {
       this.routingInput = { anchors: [], edges: [] }
+      this.routingInputGraph = null
       this.localEdgeRenders = buildPreviewEdgeRenders(
         this.nodeRects, this.graph.edges, this.starmapId, this.getEmbedInstanceIds())
-      this.buildSceneHandle()
+      // 拖动中的中间帧只更新视觉与命中矩形；句柄在抬手时统一精确同步。
+      if (!dragOnly) this.buildSceneHandle()
       this.drawEdges()
       return
     }
-    const anchors: StarMapEdgeRoutingAnchor[] = nodeRects.map((rect: PlatformNodeRect) => routingAnchor(rect, false))
-    for (const rect of embedRects) anchors.push(routingAnchor(rect, true))
-    const edges: StarMapEdgeRoutingEdge[] = []
-    for (const edge of this.graph.edges) {
-      const input: StarMapEdgeRoutingEdge | null = routingEdge(edge, this.starmapId, this.measureEdgeLabel(edge.label))
-      if (input !== null) edges.push(input)
+    // 拖动只改变节点/子图位置：未变化的锚点对象直接复用，边输入在同一张图内也复用，
+    // 只重建被拖动项的几何；最终抬手帧走完整重建，结果与原先逐帧重建一致。
+    const previousAnchors: Map<string, StarMapEdgeRoutingAnchor> =
+      dragOnly ? this.anchorIndex(this.routingInput.anchors) : new Map<string, StarMapEdgeRoutingAnchor>()
+    const anchors: StarMapEdgeRoutingAnchor[] = []
+    for (const rect of nodeRects) anchors.push(this.reusableAnchor(rect, false, previousAnchors))
+    for (const rect of embedRects) anchors.push(this.reusableAnchor(rect, true, previousAnchors))
+    let edges: StarMapEdgeRoutingEdge[]
+    if (dragOnly && this.routingInputGraph === this.graph && this.routingInput.edges.length > 0) {
+      edges = this.routingInput.edges
+    } else {
+      edges = []
+      for (const edge of this.graph.edges) {
+        const input: StarMapEdgeRoutingEdge | null = routingEdge(edge, this.starmapId, this.measureEdgeLabel(edge.label))
+        if (input !== null) edges.push(input)
+      }
+      this.routingInputGraph = this.graph
     }
     // 拖动会移动一个端口或障碍物。一次更新所有受影响的通道，不能保留其中一条旧路线。
     this.routingInput = { anchors: anchors, edges: edges }
     this.localEdgeRenders = this.routeEdges(this.routingInput)
     // 布局变了就同步快照：递归命中要读的是最新 rects
-    this.buildSceneHandle()
+    if (!dragOnly) this.buildSceneHandle()
     this.drawEdges()
     if (announce) this.notifySceneGeometryReady()
+  }
+
+  private anchorIndex(anchors: StarMapEdgeRoutingAnchor[]): Map<string, StarMapEdgeRoutingAnchor> {
+    const index: Map<string, StarMapEdgeRoutingAnchor> = new Map<string, StarMapEdgeRoutingAnchor>()
+    for (const anchor of anchors) index.set(anchor.id, anchor)
+    return index
+  }
+
+  private reusableAnchor(rect: PlatformNodeRect, circular: boolean,
+    previous: Map<string, StarMapEdgeRoutingAnchor>): StarMapEdgeRoutingAnchor {
+    const id: string = (circular ? 'embed:' : 'node:') + rect.nodeId
+    const old: StarMapEdgeRoutingAnchor | undefined = previous.get(id)
+    const centerX: number = rect.x + rect.width / 2
+    const centerY: number = rect.y + rect.height / 2
+    if (old !== undefined && old.center.x === centerX && old.center.y === centerY &&
+      old.halfWidth === rect.width / 2 && old.halfHeight === rect.height / 2 &&
+      old.shape === (circular ? 'circle' : 'rect')) {
+      return old
+    }
+    return routingAnchor(rect, circular)
   }
 
   private measureEdgeLabel(label: string | null): PlatformPoint {
@@ -1893,6 +1936,51 @@ private refitAfterContentAdded(): void {
     this.gestureMode = 'idle'
   }
 
+  private clearDragGeometryTimer(): void {
+    if (this.dragGeometryTimerId !== -1) {
+      clearTimeout(this.dragGeometryTimerId)
+      this.dragGeometryTimerId = -1
+    }
+  }
+
+  /**
+   * 拖动中间帧：位置布局立即更新，几何/路由/保留层按固定间隔节流。
+   * 手势结束或取消时由 finishDragGeometry 强制补齐最后一帧。
+   */
+  private requestDragGeometry(): void {
+    this.dragGeometryActive = true
+    this.dragGeometryDirty = true
+    const now: number = Date.now()
+    const elapsed: number = now - this.lastDragGeometryMs
+    if (this.lastDragGeometryMs === 0 || elapsed >= DRAG_GEOMETRY_INTERVAL_MS) {
+      this.flushDragGeometry()
+      return
+    }
+    if (this.dragGeometryTimerId !== -1) return
+    this.dragGeometryTimerId = setTimeout((): void => {
+      this.dragGeometryTimerId = -1
+      this.flushDragGeometry()
+    }, DRAG_GEOMETRY_INTERVAL_MS - elapsed)
+  }
+
+  private flushDragGeometry(): void {
+    if (!this.dragGeometryDirty) return
+    this.dragGeometryDirty = false
+    this.lastDragGeometryMs = Date.now()
+    this.recomputeGeometry(false, true)
+  }
+
+  private finishDragGeometry(): void {
+    if (!this.dragGeometryActive) return
+    this.dragGeometryActive = false
+    this.dragGeometryDirty = false
+    this.clearDragGeometryTimer()
+    this.lastDragGeometryMs = Date.now()
+    // 抬手/取消时基于最新 authored 坐标做一次精确重建：
+    // 保存、快照和递归命中都必须看到最终位置与边路由。
+    this.recomputeGeometry(true)
+  }
+
   /**
    * 移动节点 / 移动 Embed 的收尾。
    *
@@ -1925,6 +2013,7 @@ private refitAfterContentAdded(): void {
    */
   private finishNodePan(nodeId: string, cancelled: boolean) {
     if (this.gestureMode === 'moveNode') {
+      this.finishDragGeometry()
       this.finishOwnedMove('moveNode', nodeId, cancelled ? () => {} : () => {
         void this.saveNodePosition(nodeId)
       })
@@ -1936,6 +2025,7 @@ private refitAfterContentAdded(): void {
   /** Embed 上那个 PanGesture 的收尾入口，分流理由同 finishNodePan。 */
   private finishEmbedPan(embedInstanceId: string, cancelled: boolean) {
     if (this.gestureMode === 'moveEmbed') {
+      this.finishDragGeometry()
       this.finishOwnedMove('moveEmbed', embedInstanceId, cancelled ? () => {} : () => {
         void this.saveEmbedPosition(embedInstanceId)
       })
@@ -2733,7 +2823,7 @@ private refitAfterContentAdded(): void {
               const positions = new Map<string, PlatformPoint>()
               positions.set(node.id, { x: clamped.x, y: clamped.y })
               this.platformLayoutNodes = applyFreeformLayout(this.platformLayoutNodes, positions)
-              this.recomputeGeometry()
+              this.requestDragGeometry()
             } else if (state.mode === 'panCanvas' && this.panActive &&
               this.gestureTracker.isPanOwnedByScene(this.scenePath) && this.canMutateViewport()) {
               // 拖的是整张星图的视角；event.offset 是累计位移，所以用起手基准 + 累计值算目标（#818 复审）
@@ -2848,7 +2938,7 @@ private refitAfterContentAdded(): void {
             const positions = new Map<string, PlatformPoint>()
             positions.set(embed.instanceId, { x: clamped.x, y: clamped.y })
             this.embedLayoutNodes = applyFreeformLayout(this.embedLayoutNodes, positions)
-            this.recomputeGeometry()
+            this.requestDragGeometry()
           } else if (state.mode === 'panCanvas' && this.panActive &&
             this.gestureTracker.isPanOwnedByScene(this.scenePath) && this.canMutateViewport()) {
             // 拖的是整张星图的视角；event.offset 是累计位移，所以用起手基准 + 累计值算目标（#818 复审）

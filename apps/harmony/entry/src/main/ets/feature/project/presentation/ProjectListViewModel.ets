@@ -6,7 +6,7 @@
 
 import hilog from '@ohos.hilog'
 import { IWriterCoreBridge } from '../../../corebridge/IWriterCoreBridge'
-import { ProjectSummary, ProjectTree, WritingStats } from '../../../corebridge/dto/ProjectDtos'
+import { ProjectSummary, ProjectTree } from '../../../corebridge/dto/ProjectDtos'
 import { RecentEdit } from '../../../corebridge/dto/ResultEnvelope'
 import { getBridge, getAppDataRoot, getAppContext } from '../../../app/AppContext'
 import { NativeWriterCoreBridge } from '../../../corebridge/NativeWriterCoreBridge'
@@ -42,8 +42,7 @@ export class ProjectListViewModel {
   @Trace contextActions: ActionSlot[] = []
   @Trace primaryActions: ActionSlot[] = []
   @Trace selectedProjectId: string = ''
-  // 宽屏布局所需字段（Issue #760 评论 5822350374 问题3）
-  @Trace writingStats: WritingStats | null = null
+  // 作品列表不读取写作统计：统计快照只由统计页按需加载，避免首页初始化和同步刷新白算 30 天统计。
   @Trace recentEdit: RecentEdit | null = null
   @Trace nativeStatus: string = ''
   @Trace appDataRoot: string = ''
@@ -127,6 +126,14 @@ export class ProjectListViewModel {
 
   // ── 加载 workspace 数据 ──
 
+  /**
+   * 同步完成后的轻量刷新：只重读作品列表数据，不重跑 nativeInit、
+   * 平台网络探测、自动同步调度器启动与主题初始化。
+   */
+  async refreshWorkspace(): Promise<void> {
+    await this.loadWorkspace()
+  }
+
   private async loadWorkspace(): Promise<void> {
     this.errorMessage = ''
 
@@ -134,7 +141,6 @@ export class ProjectListViewModel {
       const appDataRoot = getAppDataRoot()
       this.appDataRoot = appDataRoot
       const appStateResult = await this.bridge.getAppState()
-      const statsResult = await this.bridge.getWritingStats()
 
       if (appStateResult.success && appStateResult.data) {
         this.projects = appStateResult.data.projects
@@ -154,17 +160,6 @@ export class ProjectListViewModel {
           : this.describeEnvelopeFailure(appStateResult.errorCode,
             appStateResult.messageKey, appStateResult.rawError)
         this.errorMessage = `Failed to load workspace data: ${reason}`
-      }
-
-      if (statsResult.success && statsResult.data) {
-        this.writingStats = statsResult.data
-      } else {
-        // 统计不是作品列表的必要数据：读取失败只记日志，不清空已加载的作品列表。
-        hilog.warn(DOMAIN, TAG,
-          'loadWorkspace: getWritingStats failed: errorCode=%{public}s messageKey=%{public}s rawError=%{public}s',
-          statsResult.errorCode ?? 'UNKNOWN',
-          statsResult.messageKey ?? '',
-          statsResult.rawError ?? '')
       }
     } catch (err) {
       this.errorMessage = `Failed to load workspace: ${err}`

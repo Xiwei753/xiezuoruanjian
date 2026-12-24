@@ -32,7 +32,7 @@ import {
 } from '../platform/StarMapVisualLod'
 import {
   StarMapSceneRegistry,
-  computeCameraPinch, computeCameraZoomAround, computeContentBounds, computeFittedViewport, ContentBounds
+  computeCameraPinch, computeCameraZoomAround, computeContentBounds, computeFittedViewport, ContentBounds, Viewport
 } from '../platform/StarMapViewport'
 import { StarMapSelectionState } from '../platform/StarMapSelectionState'
 import { StarMapSelectionKind } from '../platform/StarMapSelectionState'
@@ -59,6 +59,11 @@ import { DesignTokens } from '../../../ui/theme/DesignTokens'
  * 比例连续变化，只有 Number 真正上溢/下溢时 computeCameraZoomAround 才做数值规范化。
  */
 const ZOOM_FACTOR: number = 1.2
+
+/** 相机连续变化时视觉焦点重算的最小间隔；捏合结束会强制精确重算一次。 */
+const VISUAL_FOCUS_INTERVAL_MS: number = 66
+/** 选中变化触发反链读取的防抖间隔。 */
+const BACKLINK_REFRESH_DEBOUNCE_MS: number = 80
 
 interface StarMapSearchFocusGeometry {
   kind: 'node' | 'embed' | 'edge'
@@ -163,6 +168,8 @@ export struct StarMapScreen {
   @State cameraScale: number = 1
   @State cameraOffsetX: number = 0
   @State cameraOffsetY: number = 0
+  /** 传给根 Scene 的相机快照字段：只在相机真正变化时替换，避免 build 中每帧新建对象。 */
+  private cameraViewport: Viewport = { zoomScale: 1, offsetX: 0, offsetY: 0 }
 
   // 主题和适配
   @State themeConfig: ThemeConfig = HarmonyThemeAdapter.getInstance().getCurrentTheme()
@@ -209,6 +216,9 @@ export struct StarMapScreen {
   private zoomTraversalTimerId: number = -1
   private pendingZoomPrevious: number = -1
   private pendingZoomNext: number = -1
+  private visualFocusUpdatedAt: number = 0
+  private visualFocusTimerId: number = -1
+  private backlinkRefreshTimerId: number = -1
   // Issue #988：附近设备提交期间先等在途星图写入，提交后重载当前图。
   private unregisterPeerSync: (() => void) | null = null
 
@@ -266,7 +276,7 @@ export struct StarMapScreen {
     // Issue #988：用户点选节点/Embed/边时立即冻结当前星图快照，而不是只等相机变化。
     this.selectionState.setChangedListener((): void => {
       this.updateContinuationSnapshot()
-      void this.refreshBacklinks()
+      this.scheduleBacklinkRefresh()
     })
     const paramsArr = this.navPathStack.getParamByName(Routes.StarMap) as StarMapRouteParams[]
     const params = paramsArr && paramsArr.length > 0 ? paramsArr[paramsArr.length - 1] : null
@@ -289,6 +299,9 @@ export struct StarMapScreen {
       }
       if (params.cameraOffsetY !== undefined) {
         this.cameraOffsetY = params.cameraOffsetY
+      }
+      this.cameraViewport = {
+        zoomScale: this.cameraScale, offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY
       }
       if (params.focusScenePath !== undefined && params.focusScenePath.length > 0) {
         this.focusScenePath = params.focusScenePath
@@ -340,6 +353,18 @@ export struct StarMapScreen {
     if (this.searchFocusTimerId !== -1) {
       clearTimeout(this.searchFocusTimerId)
       this.searchFocusTimerId = -1
+    }
+    if (this.zoomTraversalTimerId !== -1) {
+      clearTimeout(this.zoomTraversalTimerId)
+      this.zoomTraversalTimerId = -1
+    }
+    if (this.visualFocusTimerId !== -1) {
+      clearTimeout(this.visualFocusTimerId)
+      this.visualFocusTimerId = -1
+    }
+    if (this.backlinkRefreshTimerId !== -1) {
+      clearTimeout(this.backlinkRefreshTimerId)
+      this.backlinkRefreshTimerId = -1
     }
     if (this.themeObserver) {
       this.themeAdapter.removeObserver(this.themeObserver)
@@ -499,11 +524,15 @@ export struct StarMapScreen {
       this.cameraScale = 1
       this.cameraOffsetX = 0
       this.cameraOffsetY = 0
+      this.cameraViewport = { zoomScale: 1, offsetX: 0, offsetY: 0 }
       return
     }
     this.cameraScale = Number.isFinite(camera.scale) && camera.scale > 0 ? camera.scale : 1
     this.cameraOffsetX = Number.isFinite(camera.offsetX) ? camera.offsetX : 0
     this.cameraOffsetY = Number.isFinite(camera.offsetY) ? camera.offsetY : 0
+    this.cameraViewport = {
+      zoomScale: this.cameraScale, offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY
+    }
   }
 
   /** 逐段解析 route，得到含根的完整 starmap 链（允许重复）。 */
@@ -841,6 +870,22 @@ export struct StarMapScreen {
 
   private toggleStarMapToolPanel(): void {
     this.starMapToolPanelOpen = !this.starMapToolPanelOpen
+  }
+
+  /** 选中变化防抖读取反链；页面不可见时不排程，避免在途切页后继续读。 */
+  private scheduleBacklinkRefresh(): void {
+    if (!this.canvasActive) return
+    // 立即作废旧选中在途读取并清空旧行，避免防抖窗口内旧结果落到新选中上。
+    this.backlinkGeneration++
+    this.backlinks = []
+    this.backlinkNamedEntry = null
+    if (this.backlinkRefreshTimerId !== -1) {
+      clearTimeout(this.backlinkRefreshTimerId)
+    }
+    this.backlinkRefreshTimerId = setTimeout((): void => {
+      this.backlinkRefreshTimerId = -1
+      if (this.canvasActive) void this.refreshBacklinks()
+    }, BACKLINK_REFRESH_DEBOUNCE_MS)
   }
 
   private async refreshBacklinks(): Promise<void> {
@@ -1182,7 +1227,7 @@ export struct StarMapScreen {
     if (!this.gestureTracker.isPinching()) return
     this.gestureTracker.endPinch()
     logPinchEnd(this.cameraScale)
-    this.recomputeVisualFocus()
+    this.recomputeVisualFocus(true)
     this.consumePendingZoomTraversal()
   }
 
@@ -1208,6 +1253,9 @@ export struct StarMapScreen {
         this.cameraScale = crossingScale
         this.cameraOffsetX += (offsetX - this.cameraOffsetX) * portion
         this.cameraOffsetY += (offsetY - this.cameraOffsetY) * portion
+        this.cameraViewport = {
+          zoomScale: this.cameraScale, offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY
+        }
         void this.exitActiveCanvas(true)
         return
       }
@@ -1223,6 +1271,7 @@ export struct StarMapScreen {
     this.cameraScale = scale
     this.cameraOffsetX = offsetX
     this.cameraOffsetY = offsetY
+    this.cameraViewport = { zoomScale: scale, offsetX: offsetX, offsetY: offsetY }
     // 相机变了，每颗 Embed 的屏幕投影都变了，视觉焦点要重新判一次（#820）。
     // 结果不变时不写 @State，避免每帧捏合都触发一次无谓重建。
     this.recomputeVisualFocus()
@@ -1233,8 +1282,8 @@ export struct StarMapScreen {
   /**
    * 缩放穿越检查要等本帧投影同步后再做。
    *
-   * Scene 的 @Watch 会把新相机同步进注册表；用 0ms 任务避开“刚写 @State、
-   * 子组件还没重算”的那一帧。只有比例真的变了才排队，纯平移不触发。
+   * 相机 @Prop 更新后，Scene 的句柄在注册表查询时刷新投影；用下一帧任务
+   * 避开“刚写 @State、子组件还没重算”的那一帧。只有比例真的变了才排队，纯平移不触发。
    */
   private scheduleZoomTraversal(previousScale: number, nextScale: number): void {
     if (this.routeTransitioning || this.isLoading) {
@@ -1244,19 +1293,25 @@ export struct StarMapScreen {
         previousScale <= 0 || nextScale <= 0 || previousScale === nextScale) {
       return
     }
-    this.pendingZoomPrevious = previousScale
-    this.pendingZoomNext = nextScale
-    if (this.zoomTraversalTimerId >= 0) {
-      clearTimeout(this.zoomTraversalTimerId)
+    // 一帧内多次改动只保留最早起点与最新终点，合并到下一次检查；
+    // 不再每个手势帧 clear/setTimeout(0) 一次。
+    if (this.pendingZoomPrevious <= 0) {
+      this.pendingZoomPrevious = previousScale
     }
+    this.pendingZoomNext = nextScale
+    if (this.zoomTraversalTimerId >= 0) return
     this.zoomTraversalTimerId = setTimeout((): void => {
       this.zoomTraversalTimerId = -1
       this.consumePendingZoomTraversal()
-    }, 0)
+    }, 16)
   }
 
   /** 帧后消费最近一次缩放；Scene 几何就绪回调也会再推一次，避免单步按钮错过。 */
   private consumePendingZoomTraversal(): void {
+    if (this.zoomTraversalTimerId !== -1) {
+      clearTimeout(this.zoomTraversalTimerId)
+      this.zoomTraversalTimerId = -1
+    }
     if (this.pendingZoomPrevious <= 0 || this.pendingZoomNext <= 0) {
       return
     }
@@ -1369,7 +1424,26 @@ export struct StarMapScreen {
    * 全程不写 Core、不新建页面、不动相机、不落盘；只在焦点真的变了时写一次 @State。
    * 注册表还没建起来（图没加载）时直接返回，保持 'root'。
    */
-  private recomputeVisualFocus(): void {
+  private recomputeVisualFocus(force: boolean = false): void {
+    const now: number = Date.now()
+    if (!force) {
+      const elapsed: number = now - this.visualFocusUpdatedAt
+      if (elapsed < VISUAL_FOCUS_INTERVAL_MS) {
+        // 连续相机变化期间节流递归探针收集；留一个尾帧保证停下后的最终焦点准确。
+        if (this.visualFocusTimerId === -1 && this.canvasActive) {
+          this.visualFocusTimerId = setTimeout((): void => {
+            this.visualFocusTimerId = -1
+            if (this.canvasActive) this.recomputeVisualFocus(true)
+          }, VISUAL_FOCUS_INTERVAL_MS - elapsed)
+        }
+        return
+      }
+    }
+    if (this.visualFocusTimerId !== -1) {
+      clearTimeout(this.visualFocusTimerId)
+      this.visualFocusTimerId = -1
+    }
+    this.visualFocusUpdatedAt = now
     const rootScene: RecursiveSceneSource | null = this.sceneRegistry.getRoot()
     if (rootScene === null || this.canvasWidth <= 0 || this.canvasHeight <= 0) {
       return
@@ -1395,6 +1469,8 @@ export struct StarMapScreen {
     const nextFocus: string = resolveFocusScenePath(this.focusScenePath, candidates)
     if (nextFocus !== this.focusScenePath) {
       this.focusScenePath = nextFocus
+      // 尾帧重算焦点时也要把新焦点写进接续快照，避免只等下一次相机/选中变化才同步。
+      this.updateContinuationSnapshot()
     }
   }
 
@@ -1762,9 +1838,7 @@ export struct StarMapScreen {
             graph: $graph,
             embedTargetTitles: this.embedTargetTitles,
             // 全局相机：根 Scene 是相机本体（#818）
-            cameraViewport: {
-              zoomScale: this.cameraScale, offsetX: this.cameraOffsetX, offsetY: this.cameraOffsetY
-            },
+            cameraViewport: this.cameraViewport,
             readRootCameraOffset: (): StarMapPoint => ({
               x: this.cameraOffsetX, y: this.cameraOffsetY
             }),

@@ -30,6 +30,22 @@ export class ContinuationSnapshotStore {
       return
     }
     this.snapshots.delete(snapshotId)
+    // 每章只保留最新一版未保存快照：snapshotId 形如 `${chapterId}:${snapshotHash}`，
+    // 章节 ID 是 UUID，和哈希之间用最后一个 ':' 分隔。旧 key 若不清理，连续输入会
+    // 常驻最多 24 份整章字符串。
+    const separator: number = snapshotId.lastIndexOf(':')
+    if (separator > 0) {
+      const chapterPrefix: string = snapshotId.substring(0, separator + 1)
+      const staleIds: string[] = []
+      this.snapshots.forEach((_content: string, key: string): void => {
+        if (key !== snapshotId && key.startsWith(chapterPrefix)) {
+          staleIds.push(key)
+        }
+      })
+      for (let i = 0; i < staleIds.length; i++) {
+        this.snapshots.delete(staleIds[i])
+      }
+    }
     this.snapshots.set(snapshotId, content)
     this.resolveWaiters(snapshotId, content)
     while (this.snapshots.size > MAX_SNAPSHOTS) {

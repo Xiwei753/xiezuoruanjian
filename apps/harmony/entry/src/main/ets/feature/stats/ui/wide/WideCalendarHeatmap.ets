@@ -73,6 +73,13 @@ export struct WideCalendarHeatmap {
   private scroller: Scroller = new Scroller()
   private lastScrolledYear: number = -1
   private lastScrolledWidthVp: number = -1
+  // 网格与月份标签在一次 build 内被多次读取；按快照引用缓存，避免重复构建日历。
+  private cachedWeeksSnapshot: WritingStatsHeatmap | null = null
+  private cachedWeeksTodayKey: string = ''
+  private cachedWeeks: WideHeatmapWeek[] = []
+  private cachedMonthLabelsSnapshot: WritingStatsHeatmap | null = null
+  private cachedMonthLabelsTodayKey: string = ''
+  private cachedMonthLabels: WideHeatmapMonthLabel[] = []
 
   private snapshot(): WritingStatsHeatmap {
     return this.heatmap !== null ? this.heatmap : EMPTY_WIDE_HEATMAP
@@ -169,11 +176,14 @@ export struct WideCalendarHeatmap {
 
   private buildWeeks(): WideHeatmapWeek[] {
     const snapshot: WritingStatsHeatmap = this.snapshot()
+    const todayKey: string = this.formatLocalDate(new Date())
+    if (this.cachedWeeksSnapshot === snapshot && this.cachedWeeksTodayKey === todayKey) {
+      return this.cachedWeeks
+    }
     const dayByDate: Map<string, WritingStatsHeatmapDay> = new Map<string, WritingStatsHeatmapDay>()
     for (const day of snapshot.days) {
       dayByDate.set(day.date, day)
     }
-    const todayKey: string = this.formatLocalDate(new Date())
     const firstDay: Date = new Date(snapshot.year, 0, 1)
     const leading: number = (firstDay.getDay() + 6) % 7
     const lastDay: Date = new Date(snapshot.year, 11, 31)
@@ -216,12 +226,19 @@ export struct WideCalendarHeatmap {
       cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7)
       weekIndex += 1
     }
+    this.cachedWeeksSnapshot = snapshot
+    this.cachedWeeksTodayKey = todayKey
+    this.cachedWeeks = weeks
     return weeks
   }
 
   private buildMonthLabels(): WideHeatmapMonthLabel[] {
-    const labels: WideHeatmapMonthLabel[] = []
+    const todayKey: string = this.formatLocalDate(new Date())
     const weeks: WideHeatmapWeek[] = this.buildWeeks()
+    if (this.cachedMonthLabelsSnapshot === this.snapshot() && this.cachedMonthLabelsTodayKey === todayKey) {
+      return this.cachedMonthLabels
+    }
+    const labels: WideHeatmapMonthLabel[] = []
     for (let weekIndex: number = 0; weekIndex < weeks.length; weekIndex++) {
       for (const day of weeks[weekIndex].days) {
         if (day.inYear && day.date.length === 10 && day.date.substring(8) === '01') {
@@ -234,6 +251,9 @@ export struct WideCalendarHeatmap {
         }
       }
     }
+    this.cachedMonthLabelsSnapshot = this.snapshot()
+    this.cachedMonthLabelsTodayKey = todayKey
+    this.cachedMonthLabels = labels
     return labels
   }
 

@@ -22,6 +22,7 @@ import { EditorTransactionCause, EditorSessionSnapshot, EditorEditResult } from 
 import { EditorSessionState, EditStateOutcome } from './EditorSessionState'
 import { SerialCommandQueue, computeMinimalTextDiff } from './editor_patch_logic'
 import { TextOffsetMapper } from '../input/TextOffsetMapper'
+import { Utf8ByteRangeToUtf16 } from '../input/text_offset_mapper'
 
 // Issue #629 评论9 第4项：typed 状态更新。listener 回调携带 snapshot 和触发本次更新的 editResult。
 // - open() 成功后回调：editResult=null（初始加载，无编辑命令）。
@@ -308,15 +309,13 @@ export class EditorSessionCoordinator {
       }
       const targetSessionId = this.state.sessionId
       const targetRevision = this.state.snapshot.revision
-      const byteLength: number = TextOffsetMapper.utf8ByteLength(expectedText)
-      if (byteOffsetStart < 0 || byteOffsetEnd < byteOffsetStart ||
-          byteOffsetEnd > byteLength) {
+      const range: Utf8ByteRangeToUtf16 = TextOffsetMapper.utf8ByteRangeToUtf16(
+        expectedText, byteOffsetStart, byteOffsetEnd)
+      if (range.status === TextOffsetMapper.UTF8_RANGE_STATUS_INVALID_OFFSET) {
         return { success: false, errorCode: 'INVALID_OFFSET' }
       }
-      const utf16Start: number = TextOffsetMapper.utf8ByteOffsetToUtf16(expectedText, byteOffsetStart)
-      const utf16End: number = TextOffsetMapper.utf8ByteOffsetToUtf16(expectedText, byteOffsetEnd)
-      if (utf16Start < 0 || utf16End < 0 || utf16End < utf16Start
-          || expectedText.substring(utf16Start, utf16End) !== originalText) {
+      if (range.status !== TextOffsetMapper.UTF8_RANGE_STATUS_OK
+          || expectedText.substring(range.startUtf16, range.endUtf16) !== originalText) {
         // oldText CAS：同 revision 下也不允许用旧坐标覆盖别的内容。
         return { success: false, errorCode: 'STALE_BASELINE' }
       }

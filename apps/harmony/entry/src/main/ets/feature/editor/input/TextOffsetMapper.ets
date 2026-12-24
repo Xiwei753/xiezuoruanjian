@@ -12,10 +12,15 @@ import {
   utf16ToUtf8Checked as utf16ToUtf8CheckedImpl,
   utf8ByteLength as utf8ByteLengthImpl,
   utf8ByteOffsetToUtf16 as utf8ByteOffsetToUtf16Impl,
-  utf8ToUtf16 as utf8ToUtf16Impl
+  utf8ToUtf16 as utf8ToUtf16Impl,
+  utf8ByteRangeToUtf16 as utf8ByteRangeToUtf16Impl,
+  Utf8ByteRangeToUtf16
 } from './text_offset_mapper'
 
 export class TextOffsetMapper {
+  static readonly UTF8_RANGE_STATUS_OK: string = 'ok'
+  static readonly UTF8_RANGE_STATUS_INVALID_OFFSET: string = 'invalidOffset'
+
   // UTF-16 code unit offset → UTF-8 byte offset
   static utf16ToUtf8(text: string, utf16Offset: number): number {
     return utf16ToUtf8Impl(text, utf16Offset)
@@ -41,5 +46,11 @@ export class TextOffsetMapper {
   // 文本 UTF-8 byte 长度（与上面的严格边界判定共用同一编码单元协议）。
   static utf8ByteLength(text: string): number {
     return utf8ByteLengthImpl(text)
+  }
+
+  // 一次转换整段 byte 区间；内部复用有界索引并区分越界（INVALID_OFFSET）与
+  // 非字符边界（STALE_BASELINE）两类失败。
+  static utf8ByteRangeToUtf16(text: string, byteStart: number, byteEnd: number): Utf8ByteRangeToUtf16 {
+    return utf8ByteRangeToUtf16Impl(text, byteStart, byteEnd)
   }
 }

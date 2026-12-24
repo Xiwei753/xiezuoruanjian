@@ -355,6 +355,11 @@ export class NativeRichEditorBridge {
 
   // 原生编辑事实与运行时诊断。只记录范围/长度/hash，不保存正文原文。
   private lastNativeOperation: NativeTextOperationSnapshot | null = null
+  // before/after hash 只在诊断实际读取 getLastNativeOperation() 时惰性计算一次，
+  // 不进入逐键路径；计算完成后释放这两份文本引用。
+  private lastNativeOperationBeforeText: string = ''
+  private lastNativeOperationAfterText: string = ''
+  private lastNativeOperationHashesReady: boolean = false
   private lastNativeCoreAlignment: NativeCoreAlignmentSnapshot | null = null
   private nativeFactError: string | null = null
   // 屏障发现「原生正文有效但与 Core 不一致」：阻止 syncFromCore 异步回写覆盖原生内容。
@@ -570,7 +575,15 @@ export class NativeRichEditorBridge {
   }
 
   getLastNativeOperation(): NativeTextOperationSnapshot | null {
-    return this.lastNativeOperation
+    const snapshot: NativeTextOperationSnapshot | null = this.lastNativeOperation
+    if (snapshot !== null && !this.lastNativeOperationHashesReady) {
+      snapshot.beforeHash = hashTextUtf16(this.lastNativeOperationBeforeText)
+      snapshot.afterHash = hashTextUtf16(this.lastNativeOperationAfterText)
+      this.lastNativeOperationBeforeText = ''
+      this.lastNativeOperationAfterText = ''
+      this.lastNativeOperationHashesReady = true
+    }
+    return snapshot
   }
 
   getLastNativeCoreAlignment(): NativeCoreAlignmentSnapshot | null {
@@ -1699,6 +1712,9 @@ export class NativeRichEditorBridge {
     this.pendingSelectionIntent = null
     this.selectionDrainRunning = false
     this.lastNativeOperation = null
+    this.lastNativeOperationBeforeText = ''
+    this.lastNativeOperationAfterText = ''
+    this.lastNativeOperationHashesReady = false
     this.lastNativeCoreAlignment = null
     this.nativeFactError = null
     this.nativeCoreDiverged = false
@@ -2607,12 +2623,15 @@ export class NativeRichEditorBridge {
       source: facts.source,
       onWillChangeStartUtf16: programmatic ? -1 : this.lastWillRangeStart,
       onWillChangeEndUtf16: programmatic ? -1 : this.lastWillRangeEnd,
-      beforeHash: hashTextUtf16(facts.beforeText),
-      afterHash: hashTextUtf16(facts.afterText),
+      beforeHash: '',
+      afterHash: '',
       saveBaselineHash: this.saveBaselineHash,
       factError: facts.factError,
       atMs: Date.now()
     }
+    this.lastNativeOperationBeforeText = facts.beforeText
+    this.lastNativeOperationAfterText = facts.afterText
+    this.lastNativeOperationHashesReady = false
     this.lastWillRangeStart = -1
     this.lastWillRangeEnd = -1
   }

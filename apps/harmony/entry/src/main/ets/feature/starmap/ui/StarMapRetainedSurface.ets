@@ -66,6 +66,9 @@ function nativeColor(value: ResourceColor): common2D.Color {
   return { alpha: color.alpha, red: color.red, green: color.green, blue: color.blue }
 }
 
+/** 单个保留层实例的段落缓存上限；按 Map 插入顺序淘汰最久未用项，保证内存有界。 */
+const RETAINED_TEXT_CACHE_LIMIT: number = 2048
+
 class StarMapWorldRenderNode extends RenderNode {
   private edges: drawing.Path = new drawing.Path()
   private dashes: drawing.Path = new drawing.Path()
@@ -76,6 +79,8 @@ class StarMapWorldRenderNode extends RenderNode {
   private arrowheads: drawing.Path = new drawing.Path()
   private cards: RetainedCard[] = []
   private textPaints: RetainedTextPaint[] = []
+  /** 文字内容/排版参数未变化时复用已 layout 的 Paragraph，拖动时避免整图重复排版。 */
+  private readonly textCache: Map<string, text.Paragraph> = new Map<string, text.Paragraph>()
   private readonly fonts: text.FontCollection = new text.FontCollection()
   private readonly ui: UIContext
   private readonly edgePen: drawing.Pen = new drawing.Pen()
@@ -132,6 +137,8 @@ class StarMapWorldRenderNode extends RenderNode {
     this.dotBrush.setColor(this.secondaryForeground)
     this.cardBrush.setColor(nativeColor(colors.surfaceContainerLowest))
     this.cardPen.setColor(nativeColor(colors.outlineVariant))
+    // 颜色进入排版 key，主题变化后旧段落不再命中，直接清空以免缓存被旧主题占满。
+    this.textCache.clear()
   }
 
   replaceScene(scene: RetainedScene): void {
@@ -200,6 +207,17 @@ class StarMapWorldRenderNode extends RenderNode {
 
   private layoutText(value: string, width: number, font: number, lines: number, bold: boolean,
     color: common2D.Color = this.foreground): text.Paragraph {
+    const widthPx: number = this.ui.vp2px(width)
+    const fontPx: number = this.ui.vp2px(font)
+    const key: string = `${lines}\u001f${bold ? 1 : 0}\u001f${widthPx}\u001f${fontPx}\u001f` +
+      `${color.alpha},${color.red},${color.green},${color.blue}\u001f${value}`
+    const cached: text.Paragraph | undefined = this.textCache.get(key)
+    if (cached !== undefined) {
+      // 命中后移到队尾，作为简版 LRU 的最近使用标记。
+      this.textCache.delete(key)
+      this.textCache.set(key, cached)
+      return cached
+    }
     const style: text.TextStyle = { fontSize: this.ui.vp2px(font), ellipsis: '…', color: color, fontWeight: bold ? text.FontWeight.W700 : text.FontWeight.W500 }
     const builder: text.ParagraphBuilder = new text.ParagraphBuilder({
       maxLines: lines, align: text.TextAlign.START, textStyle: style
@@ -207,7 +225,12 @@ class StarMapWorldRenderNode extends RenderNode {
     builder.pushStyle(style)
     builder.addText(value)
     const paragraph: text.Paragraph = builder.build()
-    paragraph.layoutSync(this.ui.vp2px(width))
+    paragraph.layoutSync(widthPx)
+    if (this.textCache.size >= RETAINED_TEXT_CACHE_LIMIT) {
+      const oldest: string | undefined = this.textCache.keys().next().value
+      if (oldest !== undefined) this.textCache.delete(oldest)
+    }
+    this.textCache.set(key, paragraph)
     return paragraph
   }
 

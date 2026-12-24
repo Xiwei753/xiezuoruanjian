@@ -19,7 +19,10 @@ import { HarmonyThemeAdapter } from '../../ui/theme/HarmonyThemeAdapter'
 import { NavigationChromeStore } from '../../app/navigation/NavigationChromeStore'
 import { AdaptiveContext } from '../../ui/adaptive/AdaptiveContext'
 import { NavigationTransactionCoordinator } from '../../app/navigation/NavigationTransactionCoordinator'
-import { EditorRuntimeSnapshotStore } from '../../feature/editor/diagnostics/EditorRuntimeSnapshotStore'
+import {
+  EditorRuntimeSnapshotStore,
+  RichEditorRuntimeSnapshot
+} from '../../feature/editor/diagnostics/EditorRuntimeSnapshotStore'
 import { ScreenRole } from '../../app/navigation/ScreenSemantics'
 import { WidthClass } from '../../corebridge/dto/PlatformDtos'
 import { PlatformApiResolver } from '../version/PlatformApiResolver'
@@ -72,6 +75,15 @@ interface UiRuntimeDto {
 
 export class HarmonyDiagnosticsRuntimeSnapshot {
   private static instance: HarmonyDiagnosticsRuntimeSnapshot
+  // 三类运行态 JSON 各自按内容缓存：只有真正变化时才重新 JSON.stringify。
+  private lastThemeKey: string = ''
+  private lastThemeJson: string = ''
+  private lastUiKey: string = ''
+  private lastUiJson: string = ''
+  private lastEditorSnapshot: RichEditorRuntimeSnapshot | null = null
+  private lastEditorMounted: boolean = false
+  private lastEditorJson: string = ''
+  private hasEditorSnapshotJson: boolean = false
 
   private constructor() {}
 
@@ -117,7 +129,25 @@ export class HarmonyDiagnosticsRuntimeSnapshot {
       hdsRequestedMaterialType: hdsRequestedMaterialType,
       hdsRequestedMaterialLevel: hdsRequestedMaterialLevel
     }
-    return JSON.stringify(dto, null, 2)
+    const key: string = [
+      String(dto.systemColorMode),
+      dto.appearanceMode,
+      dto.effectiveColorMode,
+      String(dto.useSystemTokens),
+      String(dto.hasExplicitThemeOverride),
+      dto.selectedBuiltinThemeId,
+      dto.appMaterialState,
+      dto.appMaterialType,
+      dto.hdsRequestedMaterialType,
+      dto.hdsRequestedMaterialLevel
+    ].join('|')
+    if (key === this.lastThemeKey && this.lastThemeJson.length > 0) {
+      return this.lastThemeJson
+    }
+    const json: string = JSON.stringify(dto, null, 2)
+    this.lastThemeKey = key
+    this.lastThemeJson = json
+    return json
   }
 
   // UI 运行态 JSON — 从 NavigationChromeStore 和 AdaptiveContext 读取 UI 状态。
@@ -166,7 +196,23 @@ export class HarmonyDiagnosticsRuntimeSnapshot {
       starMapStackDepth: starMapStackDepth,
       statsStackDepth: statsStackDepth
     }
-    return JSON.stringify(dto, null, 2)
+    const key: string = [
+      dto.screenRole,
+      dto.widthClass,
+      String(dto.windowWidthVp),
+      String(dto.windowHeightVp),
+      String(dto.currentTab),
+      String(dto.homeStackDepth),
+      String(dto.starMapStackDepth),
+      String(dto.statsStackDepth)
+    ].join('|')
+    if (key === this.lastUiKey && this.lastUiJson.length > 0) {
+      return this.lastUiJson
+    }
+    const json: string = JSON.stringify(dto, null, 2)
+    this.lastUiKey = key
+    this.lastUiJson = json
+    return json
   }
 
   // 编辑器运行态 JSON — 原生 RichEditor 事实快照（Issue #1053）。
@@ -175,12 +221,29 @@ export class HarmonyDiagnosticsRuntimeSnapshot {
   getEditorRuntimeJson(): string {
     const snapshot = EditorRuntimeSnapshotStore.getInstance().getSnapshot()
     if (snapshot === null) {
-      return JSON.stringify({
+      if (this.hasEditorSnapshotJson && this.lastEditorSnapshot === null) {
+        return this.lastEditorJson
+      }
+      const json: string = JSON.stringify({
         'error': 'no editor runtime snapshot available',
         'schemaVersion': 4
       }, null, 2)
+      this.lastEditorSnapshot = null
+      this.lastEditorMounted = false
+      this.lastEditorJson = json
+      this.hasEditorSnapshotJson = true
+      return json
     }
-    return JSON.stringify(snapshot, null, 2)
+    if (this.hasEditorSnapshotJson && this.lastEditorSnapshot === snapshot &&
+      this.lastEditorMounted === snapshot.isEditorMounted) {
+      return this.lastEditorJson
+    }
+    const json: string = JSON.stringify(snapshot, null, 2)
+    this.lastEditorSnapshot = snapshot
+    this.lastEditorMounted = snapshot.isEditorMounted
+    this.lastEditorJson = json
+    this.hasEditorSnapshotJson = true
+    return json
   }
 
   // 构建三个运行态 JSON 和归档元数据，一次性投递给归档 Worker。

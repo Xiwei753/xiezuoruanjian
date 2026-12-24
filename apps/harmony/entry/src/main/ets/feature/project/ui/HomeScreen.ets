@@ -56,6 +56,8 @@ import { WideLayoutMode } from '../../../app/navigation/wide/WideLayoutMode'
 // Issue #932 后创建/改名/删除框已迁到窗口级 CompactDialogs（COMPACT_DIALOG_MAX_WIDTH_VP），
 // 这个常量只服务留在页面内的「目录读取失败」提示框。
 const DIALOG_CONTENT_MAX_WIDTH: number = 420
+// 同步完成广播可能连续到达（多目标上传完成）；合并成一次静默刷新。
+const SYNC_REFRESH_DEBOUNCE_MS: number = 300
 
 @ComponentV2
 export struct HomeScreen {
@@ -100,6 +102,7 @@ export struct HomeScreen {
 
     // 注册同步完成事件监听
     this.subscribeSyncEvent()
+    this.subscribeRoleChanges()
 
     AppContinuationService.getInstance().updateCurrentScreen({
       screen: 'home',
@@ -123,6 +126,8 @@ export struct HomeScreen {
       AdaptiveContext.getInstance().removeObserver(this.adaptiveObserver)
     }
     // 取消同步完成事件监听
+    this.clearWorkspaceRefreshTimer()
+    this.unsubscribeRoleChanges()
     this.unsubscribeSyncEvent()
   }
 
@@ -412,6 +417,59 @@ export struct HomeScreen {
   // 保存回调函数本身，才能用 emitter.off(eventId, callback) 精确解绑本页面，
   // 不会像 emitter.off(eventId) 那样一次取消所有页面（首页 / 工作区）的订阅。
   private syncChangedHandler: ((data: emitter.EventData) => void) | null = null
+  // 同步广播合并/可见性门控：首页不在最前时只记脏标记，回到首页再静默刷新作品数据。
+  private syncRefreshTimerId: number = -1
+  private pendingWorkspaceRefresh: boolean = false
+  private roleObserver: ((role: ScreenRole) => void) | null = null
+
+  private scheduleWorkspaceRefresh(): void {
+    if (this.syncRefreshTimerId !== -1) {
+      return
+    }
+    this.syncRefreshTimerId = setTimeout(() => {
+      this.syncRefreshTimerId = -1
+      if (!this.pendingWorkspaceRefresh) {
+        return
+      }
+      if (NavigationChromeStore.getInstance().getCurrentRole() !== ScreenRole.ProjectList) {
+        return
+      }
+      this.pendingWorkspaceRefresh = false
+      // 只重读作品列表数据，不重跑 nativeInit/网络探测/自动同步启动，也不切 isLoading 闪屏。
+      this.viewModel.refreshWorkspace().catch((e: Object): void => {
+        hilog.warn(0x0000, 'HomeScreen', 'refreshWorkspace failed: %{public}s', String(e))
+      })
+    }, SYNC_REFRESH_DEBOUNCE_MS)
+  }
+
+  private clearWorkspaceRefreshTimer(): void {
+    if (this.syncRefreshTimerId !== -1) {
+      clearTimeout(this.syncRefreshTimerId)
+      this.syncRefreshTimerId = -1
+    }
+    this.pendingWorkspaceRefresh = false
+  }
+
+  private subscribeRoleChanges(): void {
+    if (this.roleObserver !== null) {
+      return
+    }
+    const observer = (role: ScreenRole): void => {
+      if (role === ScreenRole.ProjectList && this.pendingWorkspaceRefresh) {
+        this.scheduleWorkspaceRefresh()
+      }
+    }
+    this.roleObserver = observer
+    NavigationChromeStore.getInstance().subscribe(observer)
+  }
+
+  private unsubscribeRoleChanges(): void {
+    const observer = this.roleObserver
+    if (observer !== null) {
+      NavigationChromeStore.getInstance().unsubscribe(observer)
+      this.roleObserver = null
+    }
+  }
 
   /**
    * 注册同步完成事件监听
@@ -423,8 +481,10 @@ export struct HomeScreen {
     }
     const handler = (_data: emitter.EventData): void => {
       hilog.info(0x0000, 'HomeScreen', 'received sync content changed event, refreshing data')
-      // 同步完成后刷新项目列表
-      this.viewModel.loadData()
+      this.pendingWorkspaceRefresh = true
+      if (NavigationChromeStore.getInstance().getCurrentRole() === ScreenRole.ProjectList) {
+        this.scheduleWorkspaceRefresh()
+      }
     }
     this.syncChangedHandler = handler
     try {

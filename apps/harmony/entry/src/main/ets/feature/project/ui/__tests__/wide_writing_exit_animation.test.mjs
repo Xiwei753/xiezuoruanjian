@@ -53,7 +53,10 @@ test('writing back waits for the save, then snaps to the correct wide destinatio
     const writingWorkflow = Object.assign(new Workflow(), {
       navigation, navPathStack: stack, leaveTask: null, textProvider: key => key, emit() {}
     })
-    const screen = Object.assign(new Screen(), { layoutMode, navPathStack: stack, writingWorkflow })
+    const screen = Object.assign(new Screen(), {
+      layoutMode, navPathStack: stack, writingWorkflow,
+      flushContinuationState: () => {}
+    })
     const leaving = screen.leaveWriting()
     assert.deepEqual(trace, [])
     finishSave(saved)

@@ -51,8 +51,11 @@ const COMPACT_EDITOR_BOTTOM_PADDING_VP = 12
 // 带子下沿 381 之外；滚出去再回顶仍在同一位置（实测两次都是 333→改为 120vp 后同）。
 const HDS_WRITING_TITLE_BAR_HEIGHT_VP = 56
 const HDS_WRITING_TOP_INSET_VP = 100
-// 快照是内存态更新，150ms 合并一次即可；落盘仍由 Checkpoint/Worker 合并。
-const EDITOR_SNAPSHOT_DEBOUNCE_MS = 150
+// 快照是内存态更新，连续输入期间无需逐键/150ms 同步读原生 NAPI；合并到 1s，
+// 文档卸载/失焦仍会立即 flush。落盘仍由 Checkpoint/Worker 合并。
+const EDITOR_SNAPSHOT_DEBOUNCE_MS = 1000
+// 段落样式读回抽样：前 N 段 + 末 2 段，避免 3000 段逐段同步 getStyles。
+const PARAGRAPH_STYLE_SAMPLE_HEAD_COUNT = 32
 // 中文标点排版使用系统正常断行 + 高质量换行策略，不能再用 BREAK_ALL 覆盖系统断行。
 const EDITOR_EXPECTED_WORD_BREAK_LABEL = 'BREAK_WORD'
 const EDITOR_EXPECTED_TEXT_ALIGN_LABEL = 'Start'
@@ -262,6 +265,14 @@ export struct SujianEditor {
   private viewportSampleTimerId: number = -1
   private lastPublishedViewport: EditorViewportState | null = null
   private editorTouchActive: boolean = false
+  // 最近一次视口几何采样的正文引用 + glyph.position → 结果缓存，避免同结果重复整章换算。
+  private lastViewportSampleText: string | null = null
+  private lastViewportSampleGlyphPosition: number = -1
+  private lastViewportSampleResult: EditorViewportGeometry = {
+    topVisibleByteOffset: -1,
+    scrollTopPx: 0,
+    contentHeightPx: 0
+  }
 
   aboutToAppear(): void {
     this.inkFrame.setAction((): void => this.drawInkFrame())
@@ -468,8 +479,10 @@ export struct SujianEditor {
     }
   }
 
-  // 段落样式读回：ParagraphStyle 可读 textIndent/textAlign/wordBreak。
-  // 每个有内容的真实段落都必须拿到期望的 textIndent；空段落没有可缩进字符，不参与。
+  // 段落样式抽样读回：ParagraphStyle 可读 textIndent/textAlign/wordBreak。
+  // 逐段 getStyles 是同步 NAPI，3000 段会阻塞主线程；这里最多核对前 32 段 + 末 2 段。
+  // 空段落没有可缩进字符，不参与；checkedParagraphCount/mismatchedParagraphCount/
+  // paragraphStyleApplied 均只反映抽样覆盖范围，首段始终在样本内以保留 wordBreak/textAlign 事实。
   private refreshPublishedStyleFacts(text: string): void {
     if (!this.editorReady) {
       return
@@ -488,13 +501,30 @@ export struct SujianEditor {
         autoIndentEnabled: this.autoIndentEnabled,
         autoIndentWidth: this.autoIndentWidth
       })
+      let lastNonEmptyIndex = -1
+      let secondLastNonEmptyIndex = -1
+      for (let i = 0; i < ranges.length; i++) {
+        const range = ranges[i]
+        if (range.end <= range.start) {
+          continue
+        }
+        secondLastNonEmptyIndex = lastNonEmptyIndex
+        lastNonEmptyIndex = i
+      }
       let checked = 0
       let mismatch = 0
       let firstRange = ''
       let firstSummary = ''
+      let nonEmptySeen = 0
       for (let i = 0; i < ranges.length; i++) {
         const range = ranges[i]
         if (range.end <= range.start) {
+          continue
+        }
+        const inHeadSample: boolean = nonEmptySeen < PARAGRAPH_STYLE_SAMPLE_HEAD_COUNT
+        const inTailSample: boolean = i === secondLastNonEmptyIndex || i === lastNonEmptyIndex
+        nonEmptySeen++
+        if (!inHeadSample && !inTailSample) {
           continue
         }
         checked++
@@ -1003,12 +1033,23 @@ export struct SujianEditor {
       if (glyph === undefined || glyph === null) {
         return { topVisibleByteOffset: -1, scrollTopPx: 0, contentHeightPx: 0 }
       }
-      const byteOffset: number | null = TextOffsetMapper.utf16ToUtf8Checked(text, glyph.position)
-      return {
+      const glyphPosition: number = glyph.position
+      if (this.lastViewportSampleText !== null &&
+        this.lastViewportSampleText.length === text.length &&
+        this.lastViewportSampleText === text &&
+        this.lastViewportSampleGlyphPosition === glyphPosition) {
+        return this.lastViewportSampleResult
+      }
+      const byteOffset: number | null = TextOffsetMapper.utf16ToUtf8Checked(text, glyphPosition)
+      const result: EditorViewportGeometry = {
         topVisibleByteOffset: byteOffset !== null ? byteOffset : -1,
         scrollTopPx: 0,
         contentHeightPx: 0
       }
+      this.lastViewportSampleText = text
+      this.lastViewportSampleGlyphPosition = glyphPosition
+      this.lastViewportSampleResult = result
+      return result
     } catch (e) {
       // 布局不可读：不伪造数据，保持未知。
       return { topVisibleByteOffset: -1, scrollTopPx: 0, contentHeightPx: 0 }

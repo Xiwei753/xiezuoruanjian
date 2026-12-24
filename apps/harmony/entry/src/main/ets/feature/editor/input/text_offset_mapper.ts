@@ -61,16 +61,137 @@ function utf16LengthForUnit(byteLength: number): number {
   return byteLength === 4 ? 2 : 1
 }
 
-/** 计算 UTF-8 byte length（纯函数，不依赖平台 TextEncoder）。 */
-export function utf8ByteLength(text: string): number {
-  let len: number = 0
+// ── 有界偏移检查点索引（最近 2 份文本）─────────────────────────────
+// 每次按键会连续调用多次换算；字符串内容变化时只建一次检查点索引（O(n)），
+// 之后各换算按检查点二分 + 最多 STRIDE 个编码单元扫描，避免每次调用都整章扫描。
+// 缓存最多保留最近 2 份文本，超出即淘汰旧索引，不泄漏大对象。
+const OFFSET_CHECKPOINT_STRIDE_UTF16: number = 256
+
+interface TextOffsetCheckpointIndex {
+  text: string
+  totalByteLength: number
+  checkpointUtf16: number[]
+  checkpointByte: number[]
+}
+
+let offsetIndexPrimary: TextOffsetCheckpointIndex | null = null
+let offsetIndexSecondary: TextOffsetCheckpointIndex | null = null
+
+function buildOffsetIndex(text: string): TextOffsetCheckpointIndex {
+  const checkpointUtf16: number[] = [0]
+  const checkpointByte: number[] = [0]
+  let byteLength: number = 0
   let i: number = 0
+  let nextCheckpoint: number = OFFSET_CHECKPOINT_STRIDE_UTF16
   while (i < text.length) {
     const unitBytes: number = utf8UnitByteLength(text, i)
-    len += unitBytes
+    byteLength += unitBytes
+    i += utf16LengthForUnit(unitBytes)
+    if (i >= nextCheckpoint) {
+      // 只在完整编码单元边界记录检查点，避免从代理对中间开始扫描。
+      checkpointUtf16.push(i)
+      checkpointByte.push(byteLength)
+      nextCheckpoint = i + OFFSET_CHECKPOINT_STRIDE_UTF16
+    }
+  }
+  return {
+    text: text,
+    totalByteLength: byteLength,
+    checkpointUtf16: checkpointUtf16,
+    checkpointByte: checkpointByte
+  }
+}
+
+// 字符串 === 按内容比较（相同内容命中同一缓存不会错配）；内容不同时重建。
+function getOffsetIndex(text: string): TextOffsetCheckpointIndex {
+  const primary: TextOffsetCheckpointIndex | null = offsetIndexPrimary
+  if (primary !== null && primary.text === text) {
+    return primary
+  }
+  const secondary: TextOffsetCheckpointIndex | null = offsetIndexSecondary
+  if (secondary !== null && secondary.text === text) {
+    offsetIndexPrimary = secondary
+    offsetIndexSecondary = primary
+    return secondary
+  }
+  const built: TextOffsetCheckpointIndex = buildOffsetIndex(text)
+  offsetIndexSecondary = primary
+  offsetIndexPrimary = built
+  return built
+}
+
+function findCheckpointByUtf16(index: TextOffsetCheckpointIndex, utf16Offset: number): number {
+  let lo: number = 0
+  let hi: number = index.checkpointUtf16.length - 1
+  while (lo < hi) {
+    const mid: number = (lo + hi + 1) >> 1
+    if (index.checkpointUtf16[mid] <= utf16Offset) {
+      lo = mid
+    } else {
+      hi = mid - 1
+    }
+  }
+  return lo
+}
+
+function findCheckpointByByte(index: TextOffsetCheckpointIndex, byteOffset: number): number {
+  let lo: number = 0
+  let hi: number = index.checkpointByte.length - 1
+  while (lo < hi) {
+    const mid: number = (lo + hi + 1) >> 1
+    if (index.checkpointByte[mid] <= byteOffset) {
+      lo = mid
+    } else {
+      hi = mid - 1
+    }
+  }
+  return lo
+}
+
+// 计算 text 前缀 [0, utf16PrefixLimit) 的 UTF-8 byte 长度。
+// prefixLimit 落在完整代理对中间时，前缀里的高代理项是孤立代理项 → 3 byte。
+function utf8ByteLengthOfPrefix(text: string, index: TextOffsetCheckpointIndex,
+  utf16PrefixLimit: number): number {
+  if (utf16PrefixLimit <= 0) {
+    return 0
+  }
+  const checkpoint: number = findCheckpointByUtf16(index, utf16PrefixLimit)
+  let byteLength: number = index.checkpointByte[checkpoint]
+  let i: number = index.checkpointUtf16[checkpoint]
+  while (i < utf16PrefixLimit) {
+    const unitBytes: number = utf8UnitByteLength(text, i)
+    const unitUtf16: number = utf16LengthForUnit(unitBytes)
+    if (i + unitUtf16 > utf16PrefixLimit) {
+      // 前缀截断了完整代理对：剩余的这个高代理项按孤立代理项 3 byte 计。
+      byteLength += 3
+      break
+    }
+    byteLength += unitBytes
+    i += unitUtf16
+  }
+  return byteLength
+}
+
+// 计算某个「合法边界」UTF-16 offset 的 UTF-8 byte offset（调用方已校验边界）。
+function utf8ByteOffsetAtValidUtf16(text: string, index: TextOffsetCheckpointIndex,
+  utf16Offset: number): number {
+  if (utf16Offset <= 0) {
+    return 0
+  }
+  const checkpoint: number = findCheckpointByUtf16(index, utf16Offset)
+  let byteLength: number = index.checkpointByte[checkpoint]
+  let i: number = index.checkpointUtf16[checkpoint]
+  while (i < utf16Offset) {
+    const unitBytes: number = utf8UnitByteLength(text, i)
+    byteLength += unitBytes
     i += utf16LengthForUnit(unitBytes)
   }
-  return len
+  return byteLength
+}
+
+/** 计算 UTF-8 byte length（纯函数，不依赖平台 TextEncoder）。 */
+export function utf8ByteLength(text: string): number {
+  return getOffsetIndex(text).totalByteLength
 }
 
 /** UTF-16 code unit offset → UTF-8 byte offset。 */
@@ -78,10 +199,11 @@ export function utf16ToUtf8(text: string, utf16Offset: number): number {
   if (!Number.isFinite(utf16Offset) || utf16Offset <= 0) {
     return 0
   }
-  const limited: number = utf16Offset > text.length ? text.length : utf16Offset
-  const sub: string = text.substring(0, limited)
-  // JS/ArkTS string 按 UTF-16 编码；转成 UTF-8 byte length。
-  return utf8ByteLength(sub)
+  const limited: number = Math.min(Math.floor(utf16Offset), text.length)
+  if (limited <= 0) {
+    return 0
+  }
+  return utf8ByteLengthOfPrefix(text, getOffsetIndex(text), limited)
 }
 
 /**
@@ -107,7 +229,7 @@ export function utf16ToUtf8Checked(text: string, utf16Offset: number): number | 
       return null
     }
   }
-  return utf16ToUtf8(text, utf16Offset)
+  return utf8ByteOffsetAtValidUtf16(text, getOffsetIndex(text), utf16Offset)
 }
 
 /**
@@ -120,9 +242,15 @@ export function utf8ToUtf16(text: string, utf8Offset: number): number {
   if (!Number.isFinite(utf8Offset) || utf8Offset <= 0) {
     return 0
   }
-  let byteLen: number = 0
-  let utf16Index: number = 0
-  let i: number = 0
+  const index: TextOffsetCheckpointIndex = getOffsetIndex(text)
+  if (utf8Offset >= index.totalByteLength) {
+    // 恰好等于总长度或越界：都钳位到文本末尾。
+    return text.length
+  }
+  const checkpoint: number = findCheckpointByByte(index, utf8Offset)
+  let byteLen: number = index.checkpointByte[checkpoint]
+  let utf16Index: number = index.checkpointUtf16[checkpoint]
+  let i: number = utf16Index
   while (i < text.length) {
     const unitBytes: number = utf8UnitByteLength(text, i)
     if (byteLen + unitBytes > utf8Offset) {
@@ -130,14 +258,55 @@ export function utf8ToUtf16(text: string, utf8Offset: number): number {
       return utf16Index
     }
     byteLen += unitBytes
-    utf16Index += utf16LengthForUnit(unitBytes)
-    i += utf16LengthForUnit(unitBytes)
+    const unitUtf16: number = utf16LengthForUnit(unitBytes)
+    utf16Index += unitUtf16
+    i += unitUtf16
     if (byteLen === utf8Offset) {
       return utf16Index
     }
   }
   // 超过文本总 byte 长度：钳位到末尾。
   return utf16Index
+}
+
+// 严格版 byte → UTF-16 的内部实现（复用已构建索引）。
+function utf8ByteOffsetToUtf16WithIndex(text: string, index: TextOffsetCheckpointIndex,
+  byteOffset: number): number {
+  if (!Number.isInteger(byteOffset) || byteOffset < 0) {
+    return -1
+  }
+  if (byteOffset === 0) {
+    return 0
+  }
+  if (byteOffset > index.totalByteLength) {
+    return -1
+  }
+  if (byteOffset === index.totalByteLength) {
+    return text.length
+  }
+  const checkpoint: number = findCheckpointByByte(index, byteOffset)
+  if (index.checkpointByte[checkpoint] === byteOffset) {
+    return index.checkpointUtf16[checkpoint]
+  }
+  let byteLen: number = index.checkpointByte[checkpoint]
+  let utf16Index: number = index.checkpointUtf16[checkpoint]
+  let i: number = utf16Index
+  while (i < text.length) {
+    const unitBytes: number = utf8UnitByteLength(text, i)
+    byteLen += unitBytes
+    const unitUtf16: number = utf16LengthForUnit(unitBytes)
+    utf16Index += unitUtf16
+    i += unitUtf16
+    if (byteLen === byteOffset) {
+      return utf16Index
+    }
+    if (byteLen > byteOffset) {
+      // 落在当前编码单元中间：非字符边界。
+      return -1
+    }
+  }
+  // 遍历完所有编码单元仍未达到 byteOffset → 越界。
+  return -1
 }
 
 /**
@@ -155,22 +324,40 @@ export function utf8ByteOffsetToUtf16(text: string, byteOffset: number): number 
   if (byteOffset === 0) {
     return 0
   }
-  let byteLen: number = 0
-  let utf16Index: number = 0
-  let i: number = 0
-  while (i < text.length) {
-    const unitBytes: number = utf8UnitByteLength(text, i)
-    byteLen += unitBytes
-    utf16Index += utf16LengthForUnit(unitBytes)
-    i += utf16LengthForUnit(unitBytes)
-    if (byteLen === byteOffset) {
-      return utf16Index
-    }
-    if (byteLen > byteOffset) {
-      // 落在当前编码单元中间：非字符边界。
-      return -1
-    }
+  return utf8ByteOffsetToUtf16WithIndex(text, getOffsetIndex(text), byteOffset)
+}
+
+export const UTF8_RANGE_STATUS_OK = 'ok'
+export const UTF8_RANGE_STATUS_INVALID_OFFSET = 'invalidOffset'
+export const UTF8_RANGE_STATUS_NOT_BOUNDARY = 'notBoundary'
+
+export interface Utf8ByteRangeToUtf16 {
+  readonly status: string
+  readonly startUtf16: number
+  readonly endUtf16: number
+}
+
+/**
+ * 一次调用完成 byte 区间 [byteStart, byteEnd) → UTF-16 区间的严格转换。
+ * 错误分类保持 conditionalEdit 既有语义：
+ * - invalidOffset：byteStart < 0、byteEnd < byteStart、或 byteEnd 超过文本总 byte 长度；
+ * - notBoundary：非整数或落在编码单元中间（含 byteEnd 映射早于 byteStart）。
+ */
+export function utf8ByteRangeToUtf16(text: string, byteStart: number, byteEnd: number): Utf8ByteRangeToUtf16 {
+  if (byteStart < 0 || byteEnd < byteStart) {
+    return { status: UTF8_RANGE_STATUS_INVALID_OFFSET, startUtf16: -1, endUtf16: -1 }
   }
-  // 遍历完所有编码单元仍未达到 byteOffset → 越界。
-  return -1
+  const index: TextOffsetCheckpointIndex = getOffsetIndex(text)
+  if (byteEnd > index.totalByteLength) {
+    return { status: UTF8_RANGE_STATUS_INVALID_OFFSET, startUtf16: -1, endUtf16: -1 }
+  }
+  const startUtf16: number = utf8ByteOffsetToUtf16WithIndex(text, index, byteStart)
+  if (startUtf16 < 0) {
+    return { status: UTF8_RANGE_STATUS_NOT_BOUNDARY, startUtf16: -1, endUtf16: -1 }
+  }
+  const endUtf16: number = utf8ByteOffsetToUtf16WithIndex(text, index, byteEnd)
+  if (endUtf16 < 0 || endUtf16 < startUtf16) {
+    return { status: UTF8_RANGE_STATUS_NOT_BOUNDARY, startUtf16: -1, endUtf16: -1 }
+  }
+  return { status: UTF8_RANGE_STATUS_OK, startUtf16: startUtf16, endUtf16: endUtf16 }
 }

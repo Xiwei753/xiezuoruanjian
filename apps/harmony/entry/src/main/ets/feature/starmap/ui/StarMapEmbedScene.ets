@@ -33,6 +33,11 @@ class EmbedPreviewQueue {
   remove(task: () => void): void {
     const index: number = this.tasks.indexOf(task)
     if (index >= 0) this.tasks.splice(index, 1)
+    // 队列空了就立刻收掉定时器，避免页面切走后还留一个空转时隙。
+    if (this.tasks.length === 0 && this.timer >= 0) {
+      clearTimeout(this.timer)
+      this.timer = -1
+    }
   }
 
   private requestTick(): void {
@@ -41,7 +46,7 @@ class EmbedPreviewQueue {
       this.timer = -1
       const next: (() => void) | undefined = this.tasks.shift()
       if (next !== undefined) next()
-      this.requestTick()
+      if (this.tasks.length > 0) this.requestTick()
     }, 24)
   }
 }

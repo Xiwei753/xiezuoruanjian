@@ -60,6 +60,8 @@ export class CorrectionCoordinator {
   private editor: EditorSessionCoordinator
   private listener: CorrectionStateListener | null = null
   private scanCompletionListener: CorrectionScanCompletionListener | null = null
+  /** 上一次真正通知给页面的展示状态；相同状态不重复回调，避免每键重写十余个 @State。 */
+  private lastNotifiedState: CorrectionPresentationState | null = null
   private current: CorrectionRequestSnapshot | null = null
   private suggestions: MappedCorrectionSuggestion[] = []
   private isChecking: boolean = false
@@ -100,6 +102,7 @@ export class CorrectionCoordinator {
 
   setStateListener(listener: CorrectionStateListener | null): void {
     this.listener = listener
+    this.lastNotifiedState = null
     this.notify()
   }
 
@@ -128,6 +131,22 @@ export class CorrectionCoordinator {
       hasUncheckedSegments: this.hasUncheckedSegments,
       progressKnown: this.progressKnown
     }
+    const last: CorrectionPresentationState | null = this.lastNotifiedState
+    if (last !== null &&
+      last.suggestions === state.suggestions &&
+      last.isChecking === state.isChecking &&
+      last.errorMessage === state.errorMessage &&
+      last.resourceState === state.resourceState &&
+      last.resourceMessage === state.resourceMessage &&
+      last.checkMessage === state.checkMessage &&
+      last.checkedBytes === state.checkedBytes &&
+      last.totalBytes === state.totalBytes &&
+      last.pendingBytes === state.pendingBytes &&
+      last.hasUncheckedSegments === state.hasUncheckedSegments &&
+      last.progressKnown === state.progressKnown) {
+      return
+    }
+    this.lastNotifiedState = state
     this.listener(state)
   }
 
@@ -270,7 +289,10 @@ export class CorrectionCoordinator {
     this.requestGeneration++
     const generation = this.requestGeneration
     this.errorMessage = ''
-    this.suggestions = []
+    if (this.suggestions.length > 0) {
+      // 已为空时复用同一空数组引用，避免无展示变化却触发通知。
+      this.suggestions = []
+    }
     this.checkMessage = ''
     if (chapterChanged) {
       // 开章：只恢复缓存；60s 后首轮周期检查。旧章节尚未完成的脏区保留在 Core。
@@ -283,20 +305,25 @@ export class CorrectionCoordinator {
       this.totalBytes = 0
       this.pendingBytes = 0
     }
+    const isEditTransaction: boolean = editResult !== null && editResult.displayPatches.length > 0 &&
+        editResult.newRevision === snapshot.revision &&
+        editResult.baseRevision <= snapshot.revision
+    if (isEditTransaction) {
+      // 编辑事务先标脏再统一通知一次：后续 applyEdits 只做映射，不再重复通知相同展示状态。
+      this.dirtySinceLastScan = true
+      this.hasUncheckedSegments = true
+    }
     this.notify()
     this.startChapterScanTimer()
 
-    if (editResult !== null && editResult.displayPatches.length > 0 &&
-        editResult.newRevision === snapshot.revision &&
-        editResult.baseRevision <= snapshot.revision) {
+    if (isEditTransaction && editResult !== null) {
       // 编辑事务只做轻量段落映射和脏区标记，不启动扫描，也不重置周期。
-      this.dirtySinceLastScan = true
-      this.hasUncheckedSegments = true
       this.enqueueApplyEdits(generation, nextSnapshot, editResult)
     } else {
       if (!this.scanInFlight) {
         this.isChecking = false
       }
+      // notify() 内部会比较展示状态；没有变化时不会重复回调。
       this.notify()
       void this.restoreChapterSnapshot(generation)
     }
@@ -311,7 +338,9 @@ export class CorrectionCoordinator {
     this.checkedBytes = 0
     this.totalBytes = 0
     this.pendingBytes = 0
-    this.suggestions = []
+    if (this.suggestions.length > 0) {
+      this.suggestions = []
+    }
     this.isChecking = false
     this.errorMessage = ''
     this.checkMessage = ''
@@ -657,7 +686,9 @@ export class CorrectionCoordinator {
   // 用同一条校对状态通道显示原因，不能让面板继续展示旧建议或误报“未发现问题”。
   reportCheckBarrierFailure(message: string): void {
     this.isChecking = false
-    this.suggestions = []
+    if (this.suggestions.length > 0) {
+      this.suggestions = []
+    }
     this.errorMessage = message
     this.checkMessage = ''
     this.notify()
@@ -818,7 +849,9 @@ export class CorrectionCoordinator {
         return
       }
       this.isChecking = false
-      this.suggestions = []
+      if (this.suggestions.length > 0) {
+        this.suggestions = []
+      }
       this.checkMessage = ''
       this.errorMessage = `校对失败：${this.describeCheckFailure(result)}`
       this.notify()

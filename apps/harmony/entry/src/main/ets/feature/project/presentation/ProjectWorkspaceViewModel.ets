@@ -105,8 +105,14 @@ export class ProjectWorkspaceViewModel {
 // ─── 数据加载 ───
 
   async loadData(projectId: string): Promise<void> {
+    // 同一作品已加载完成后的刷新（如同步广播）不切回全屏加载态，避免列表闪烁；
+    // 首次进入或切换作品仍保持原加载态。
+    const refreshingLoadedProject: boolean =
+      this.loadedProjectId.length > 0 && this.loadedProjectId === projectId && this.projectId === projectId
     this.projectId = projectId
-    this.isLoadingState = true
+    if (!refreshingLoadedProject) {
+      this.isLoadingState = true
+    }
     this.errorMessageState = ''
 
     try {

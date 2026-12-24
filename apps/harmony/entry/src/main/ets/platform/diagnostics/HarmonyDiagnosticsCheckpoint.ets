@@ -35,7 +35,8 @@ import { HarmonyLifecycle, LifecycleObserver } from '../lifecycle/HarmonyLifecyc
 
 const LOG_TAG = 'HarmonyDiagnosticsCheckpoint'
 const DIAGNOSTICS_DIR = 'diagnostics'
-const SNAPSHOT_DEBOUNCE_MS = 400
+// 运行态快照 trailing 防抖：连续输入期间编辑器快照持续变化时不落盘，停顿/后台/归档时再序列化一次。
+const SNAPSHOT_DEBOUNCE_MS = 1500
 
 // archive-state.json 只保存稳定元数据，不包含日志内容、路径以外的用户数据。
 interface ArchiveStateDto {
@@ -204,7 +205,7 @@ export class HarmonyDiagnosticsCheckpoint {
     }
     this.snapshotPending = true
     if (this.snapshotTimerId !== -1) {
-      return
+      clearTimeout(this.snapshotTimerId)
     }
     this.snapshotTimerId = setTimeout(() => {
       this.snapshotTimerId = -1

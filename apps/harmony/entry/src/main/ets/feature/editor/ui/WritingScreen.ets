@@ -95,6 +95,10 @@ const EDITOR_MIN_WIDTH_VP: number = 240
 
 // 时钟刷新间隔（ms）。秒级跳动对手稿里的 HH:mm 没有意义，30s 对齐即可。
 const STATUS_CLOCK_INTERVAL_MS: number = 30000
+// 接续状态 trailing 防抖：连续输入/选区/视口变化只在停顿后发布一次；离页/后台保存前 flush。
+const CONTINUATION_STATE_DEBOUNCE_MS: number = 500
+// 有标注章节：applyAnnotationEdits 后合并整章 getChapterAnnotations，避免每键整章重拉。
+const ANNOTATION_REFRESH_DEBOUNCE_MS: number = 250
 
 interface HyperlinkChoice {
   target: AnnotationTargetDto
@@ -179,7 +183,8 @@ export struct WritingScreen {
   @State chapterTitle: string = ''
   @State projectId: string = ''
   @State volumeId: string = ''
-  @State content: string = ''
+  // 正文与磁盘基线只用于分享载荷兜底/内部状态，不在 build()/子组件中展示，避免每键驱动渲染。
+  private content: string = ''
   @State correctionSuggestions: MappedCorrectionSuggestion[] = []
   @State correctionIsChecking: boolean = false
   @State correctionErrorMessage: string = ''
@@ -204,6 +209,11 @@ export struct WritingScreen {
   private annotationBaselineRefresh: Promise<void> = Promise.resolve()
   private pendingAnnotationEdits: number = 0
   private nextAnnotationEditBaseRevision: number = -1
+  // 当前章节标注存在性：成功加载一次整章标注后才知道；未知时保持保守（按有标注路径处理）。
+  private annotationPresenceKnown: boolean = false
+  private annotationChapterHasContent: boolean = false
+  // 有标注章节的整章标注刷新 trailing 定时器；逐键仍同步 applyAnnotationEdits 以保持重映射。
+  private annotationRefreshTimer: number = -1
   @State wordCount: number = 0
   @State isLoading: boolean = true
   @State isSaving: boolean = false
@@ -233,7 +243,7 @@ export struct WritingScreen {
     diagnosticsEnabled: false,
     diagnosticsVerbose: false
   }
-  @State lastSavedContent: string = ''
+  private lastSavedContent: string = ''
   // 跨设备稳定内容身份（Issue #629 评论 5 第 8 节），来自协调器回流。
   @State lastSavedContentHash: string | null = null
   @State hasUnsavedChanges: boolean = false
@@ -274,8 +284,8 @@ export struct WritingScreen {
   // 当前 UI 滚动位置（viewport），接续恢复时只设 UI，不写 Core。
   // Issue #1063 评论第 6 条：由 SujianEditor 的真实视口回调持续更新。
   @State currentViewport: EditorViewportState | null = null
-  // 视口变化写接续 payload 的节流句柄（避免每次 200ms 采样都整章算 hash）。
-  private viewportContinuationTimer: number = -1
+  // 接续状态 trailing 防抖句柄（输入/选区/视口共用，避免每次变化都整章算 hash 并保存快照）。
+  private continuationStateTimer: number = -1
   // Issue #768 评论5835171266 第3项：API23+ 时用 HdsNavDestination 替代 NavDestination。
   @State useHdsNav: boolean = false
   // Issue #784 评论5857397503 第4点 / Issue #825 复核第2项：headerActions 由 WritingScreen
@@ -339,6 +349,9 @@ export struct WritingScreen {
   private continuationPublishTimer: number = -1
   private lastContinuationPublishAt: number = 0
   private pendingContinuationSnapshotId: string = ''
+  // 上次哈希对应的正文引用与结果：同一 snap.text 引用不重复整章 FNV。
+  private lastContinuationHashText: string | null = null
+  private lastContinuationHash: string = ''
   // Issue #1034：viewportController 和 editorScroller 已移除，RichEditor 自行处理滚动。
   // Issue #629 评论14 第2项：离开守卫唯一 token。
   private leaveGuardToken: number = -1
@@ -383,17 +396,40 @@ export struct WritingScreen {
     }
 
     this.correctionCoordinator.setStateListener((state: CorrectionPresentationState): void => {
-      this.correctionSuggestions = state.suggestions
-      this.correctionIsChecking = state.isChecking
-      this.correctionErrorMessage = state.errorMessage
-      this.correctionResourceState = state.resourceState
-      this.correctionResourceMessage = state.resourceMessage
-      this.correctionCheckMessage = state.checkMessage
-      this.correctionCheckedBytes = state.checkedBytes
-      this.correctionTotalBytes = state.totalBytes
-      this.correctionPendingBytes = state.pendingBytes
-      this.correctionHasUncheckedSegments = state.hasUncheckedSegments
-      this.correctionProgressKnown = state.progressKnown
+      // 只在展示值真正变化时写入 @State，避免等价状态反复触发页面重绘。
+      if (this.correctionSuggestions !== state.suggestions) {
+        this.correctionSuggestions = state.suggestions
+      }
+      if (this.correctionIsChecking !== state.isChecking) {
+        this.correctionIsChecking = state.isChecking
+      }
+      if (this.correctionErrorMessage !== state.errorMessage) {
+        this.correctionErrorMessage = state.errorMessage
+      }
+      if (this.correctionResourceState !== state.resourceState) {
+        this.correctionResourceState = state.resourceState
+      }
+      if (this.correctionResourceMessage !== state.resourceMessage) {
+        this.correctionResourceMessage = state.resourceMessage
+      }
+      if (this.correctionCheckMessage !== state.checkMessage) {
+        this.correctionCheckMessage = state.checkMessage
+      }
+      if (this.correctionCheckedBytes !== state.checkedBytes) {
+        this.correctionCheckedBytes = state.checkedBytes
+      }
+      if (this.correctionTotalBytes !== state.totalBytes) {
+        this.correctionTotalBytes = state.totalBytes
+      }
+      if (this.correctionPendingBytes !== state.pendingBytes) {
+        this.correctionPendingBytes = state.pendingBytes
+      }
+      if (this.correctionHasUncheckedSegments !== state.hasUncheckedSegments) {
+        this.correctionHasUncheckedSegments = state.hasUncheckedSegments
+      }
+      if (this.correctionProgressKnown !== state.progressKnown) {
+        this.correctionProgressKnown = state.progressKnown
+      }
     })
     this.correctionCoordinator.setScanCompletionListener((): void => {
       void this.cleanupInactiveCorrectionModels().catch(() => {})
@@ -472,7 +508,11 @@ export struct WritingScreen {
     // Issue #927：回调改为返回真实成功/失败；Lifecycle 把全部后台保存和诊断归档
     // 包在同一个 HarmonyBackgroundSaveTask 短时任务中，页面只接收保存结果。
     this.autoSaveObserver = new AutoSaveLifecycleObserver(
-      (): Promise<boolean> => this.writingWorkflow.performBackgroundSave(),
+      (): Promise<boolean> => {
+        // 退后台保存前先把防抖中的接续状态发布为最终态。
+        this.flushContinuationState()
+        return this.writingWorkflow.performBackgroundSave()
+      },
       this.settings.autoSaveDelayMs,
       this.settings.autoSaveEnabled,
       (success: boolean): void => { this.onBackgroundSaveResult(success) }
@@ -535,7 +575,11 @@ export struct WritingScreen {
     this.leaveGuardToken = NavigationTransactionCoordinator.getInstance().registerLeaveGuard(
       this.navPathStack,
       Routes.Writing,
-      (): Promise<boolean> => this.writingWorkflow.performGracefulClose()
+      (): Promise<boolean> => {
+        // 离页保存屏障前确保最后一次接续状态已发布。
+        this.flushContinuationState()
+        return this.writingWorkflow.performGracefulClose()
+      }
     )
   }
 
@@ -545,11 +589,14 @@ export struct WritingScreen {
     const state = update.state
     if (state.chapterId !== this.chapterId) {
       this.chapterId = state.chapterId
+      this.cancelAnnotationRefreshTimer()
       this.annotationBaselineId = ''
       this.annotationBaselineRevision = -1
       this.annotationBaselineRefresh = Promise.resolve()
       this.pendingAnnotationEdits = 0
       this.nextAnnotationEditBaseRevision = -1
+      this.annotationPresenceKnown = false
+      this.annotationChapterHasContent = false
       this.chapterAnnotations = null
       this.annotationTarget = null
       this.annotationPanelOpen = false
@@ -558,19 +605,38 @@ export struct WritingScreen {
     if (hashChanged) {
       // Issue #1054：记录最近一次成功保存的磁盘基线 hash（仅诊断，不参与保存判定）。
       this.richEditorBridge.setSaveBaselineHash(state.lastSavedContentHash)
+      this.lastSavedContentHash = state.lastSavedContentHash
     }
+    // content/lastSavedContent 不是响应式字段，直接赋值即可；其余 @State 只在值变化时写入。
     this.content = state.content
-    this.wordCount = state.wordCount
-    this.hasUnsavedChanges = state.hasUnsavedChanges
     this.lastSavedContent = state.lastSavedContent
-    this.lastSavedContentHash = state.lastSavedContentHash
-    this.isLoading = state.isLoading
-    this.errorMessage = state.errorMessage
-    this.isSaving = state.isSaving
-    this.isAutoSaving = state.isAutoSaving
-    this.lastSaveFailed = state.lastSaveFailed
-    this.saveMessage = state.saveMessage
-    this.conflictMaterialDir = state.conflictMaterialDir
+    if (this.wordCount !== state.wordCount) {
+      this.wordCount = state.wordCount
+    }
+    if (this.hasUnsavedChanges !== state.hasUnsavedChanges) {
+      this.hasUnsavedChanges = state.hasUnsavedChanges
+    }
+    if (this.isLoading !== state.isLoading) {
+      this.isLoading = state.isLoading
+    }
+    if (this.errorMessage !== state.errorMessage) {
+      this.errorMessage = state.errorMessage
+    }
+    if (this.isSaving !== state.isSaving) {
+      this.isSaving = state.isSaving
+    }
+    if (this.isAutoSaving !== state.isAutoSaving) {
+      this.isAutoSaving = state.isAutoSaving
+    }
+    if (this.lastSaveFailed !== state.lastSaveFailed) {
+      this.lastSaveFailed = state.lastSaveFailed
+    }
+    if (this.saveMessage !== state.saveMessage) {
+      this.saveMessage = state.saveMessage
+    }
+    if (this.conflictMaterialDir !== state.conflictMaterialDir) {
+      this.conflictMaterialDir = state.conflictMaterialDir
+    }
 
     const snap = update.snapshot
     if (snap !== null) {
@@ -599,7 +665,18 @@ export struct WritingScreen {
       if (!isCursorOnly) {
         if (update.editResult !== null && update.editResult.cause !== EditorTransactionCause.Load &&
             update.editResult.displayPatches.length > 0) {
-          void this.persistAnnotationEditAndRefresh(snap, update.editResult)
+          if (this.annotationPresenceKnown && !this.annotationChapterHasContent) {
+            // 无标注章节：跳过每键 applyAnnotationEdits + 整章 getChapterAnnotations。
+            // 旧会话基线已落后于正文 revision，丢弃它，下次显式加载（标注面板/切章/刷新）
+            // 会用空 baseline 按当前正文重新建立基线。
+            if (this.annotationBaselineId.length > 0 && this.annotationBaselineRevision !== snap.revision) {
+              this.annotationBaselineId = ''
+              this.annotationBaselineRevision = -1
+              this.nextAnnotationEditBaseRevision = -1
+            }
+          } else {
+            void this.persistAnnotationEditAndRefresh(snap, update.editResult)
+          }
         } else if (update.editResult === null || update.editResult.cause === EditorTransactionCause.Load) {
           void this.refreshChapterAnnotations(snap)
         }
@@ -642,6 +719,9 @@ export struct WritingScreen {
 
   // Issue #629 评论9 第3项：aboutToDisappear 只做页面已确定离开后的清理。
   async aboutToDisappear() {
+    // 页面离开前把防抖中的接续状态发布为最终态，避免最后一次选区/正文/视口丢失。
+    this.flushContinuationState()
+    this.cancelAnnotationRefreshTimer()
     if (this.continuationPublishTimer >= 0) {
       clearTimeout(this.continuationPublishTimer)
       this.continuationPublishTimer = -1
@@ -690,9 +770,9 @@ export struct WritingScreen {
     this.richEditorBridge.setConflictPersistenceHandler(null)
     // Issue #1063：页面退出时给所有 idle waiter 确定结果（不悬挂保存/退出屏障）。
     this.richEditorBridge.cancelIdleWaiters('writing screen disposed')
-    if (this.viewportContinuationTimer !== -1) {
-      clearTimeout(this.viewportContinuationTimer)
-      this.viewportContinuationTimer = -1
+    if (this.continuationStateTimer !== -1) {
+      clearTimeout(this.continuationStateTimer)
+      this.continuationStateTimer = -1
     }
 
     // Issue #629 评论 5 第 7 节：页面离开时 stop 碰一碰/隔空传送（成对，不留监听）。
@@ -738,6 +818,7 @@ export struct WritingScreen {
   }
 
   private leaveWriting(): Promise<boolean> {
+    this.flushContinuationState()
     if (this.layoutMode !== WideLayoutMode.Wide) {
       return this.writingWorkflow.requestLeave()
     }
@@ -942,26 +1023,57 @@ export struct WritingScreen {
   }
 
   // Issue #1063 评论第 6 条：编辑器上报的真实视口 → 更新接续状态。
-  // 视口在滚动停稳后上报；这里再延迟 400ms 合并输入/布局引起的连续变化（payload 会整章算 snapshotHash）。
+  // 视口在滚动停稳后上报；与输入/选区共用同一个 trailing 防抖，不单独起第二套定时器。
   private handleEditorViewportChanged(viewport: EditorViewportState): void {
     const previous = this.currentViewport
     if (previous !== null && previous.equals(viewport)) {
       return
     }
     this.currentViewport = viewport
-    if (this.viewportContinuationTimer !== -1) {
-      return
-    }
-    this.viewportContinuationTimer = setTimeout((): void => {
-      this.viewportContinuationTimer = -1
-      this.updateContinuationState()
-    }, 400)
+    this.updateContinuationState()
   }
 
-  // 持续写入当前接续状态。每次章节打开、选区变化、正文编辑、viewport 变化后调用。
+  // 调度接续状态发布：输入/选区/正文/viewport 频繁变化时只在停顿 500ms 后发布一次。
+  // 退出页面、离页保存屏障、后台保存前调用 flushContinuationState() 发布最终态。
+  private updateContinuationState(): void {
+    if (!this.projectId || !this.chapterId) {
+      return
+    }
+    if (this.continuationStateTimer !== -1) {
+      clearTimeout(this.continuationStateTimer)
+    }
+    this.continuationStateTimer = setTimeout((): void => {
+      this.continuationStateTimer = -1
+      this.publishContinuationState()
+    }, CONTINUATION_STATE_DEBOUNCE_MS)
+  }
+
+  private flushContinuationState(): void {
+    if (this.continuationStateTimer !== -1) {
+      clearTimeout(this.continuationStateTimer)
+      this.continuationStateTimer = -1
+    }
+    this.publishContinuationState()
+  }
+
+  // UI 内部快照校验用；正文的跨设备稳定身份仍是 Core 的 contentHash。
+  // 同一 snap.text 引用复用上次 FNV 结果，避免每秒整章重算。
+  private continuationSnapshotHash(text: string): string {
+    if (this.lastContinuationHashText !== null &&
+      this.lastContinuationHashText.length === text.length &&
+      this.lastContinuationHashText === text) {
+      return this.lastContinuationHash
+    }
+    const hash: string = this.computeSnapshotHash(text)
+    this.lastContinuationHashText = text
+    this.lastContinuationHash = hash
+    return hash
+  }
+
+  // 实际发布当前接续状态。每次章节打开、选区变化、正文编辑、viewport 变化经防抖进入。
   // Issue #988：在用户点击接续前就冻结同一 revision 的 contentHash/选区/视口；
   // 有未保存正文时用 snapshotId + snapshotHash 标识，不能因为 dirty 就把选区/视口丢掉。
-  private updateContinuationState(): void {
+  private publishContinuationState(): void {
     if (!this.projectId || !this.chapterId) {
       return
     }
@@ -969,14 +1081,12 @@ export struct WritingScreen {
     if (!snap) {
       return
     }
-    const snapshotHash: string = this.computeSnapshotHash(snap.text)
     const payload: ContinuationPayload = {
       screen: 'writing',
       tabIndex: 0,
       projectId: this.projectId,
       volumeId: this.volumeId,
-      chapterId: this.chapterId,
-      snapshotHash: snapshotHash
+      chapterId: this.chapterId
     }
     if (this.lastSavedContentHash !== null) {
       // 有未保存内容时，contentHash 仍是源设备这份未保存正文的落盘基线；
@@ -985,6 +1095,9 @@ export struct WritingScreen {
     }
     if (this.hasUnsavedChanges) {
       // 未保存内容不进 Core 的 contentHash；快照身份在接续/附近设备通道中校验。
+      // 只有真正有未保存正文时才整章算 hash 并保存快照，已落盘状态不重复计算。
+      const snapshotHash: string = this.continuationSnapshotHash(snap.text)
+      payload.snapshotHash = snapshotHash
       payload.snapshotId = `${this.chapterId}:${snapshotHash}`
     }
     const abilityContext = getAppContext().getAbilityContext()
@@ -1261,6 +1374,7 @@ export struct WritingScreen {
   private switchChapter(chapterId: string, chapterTitle: string, volumeId: string): void {
     // Issue #1063：切章前给旧章节的 idle waiter 确定结果，不让保存屏障挂在已关闭的会话上。
     this.richEditorBridge.cancelIdleWaiters('chapter switch')
+    this.cancelAnnotationRefreshTimer()
     this.annotationEditQueue.then(() => this.writingWorkflow.switchChapter(chapterId, chapterTitle, volumeId))
       .catch(() => {})
   }
@@ -1364,6 +1478,7 @@ export struct WritingScreen {
     const next: ChapterMeta | null = treeLoaded ? this.firstChapterInTree() : null
     if (next !== null) {
       this.richEditorBridge.cancelIdleWaiters('chapter switch')
+      this.cancelAnnotationRefreshTimer()
       const switched: boolean = await this.annotationEditQueue
         .then((): Promise<boolean> => this.writingWorkflow.switchChapter(
           next.id, next.title, this.volumeIdOfChapter(next.id)))
@@ -1932,17 +2047,18 @@ export struct WritingScreen {
     await this.annotationEditQueue
     const snapshot = this.editorCoordinator.getSnapshot()
     if (snapshot === null || this.projectId.length === 0 || this.chapterId.length === 0) return
+    // 打开标注面板即刷新当前章节标注存在性判断（无选区也刷新），避免跳过逐键同步后状态过期。
+    let annotations = this.chapterAnnotations
+    if (annotations === null || annotations.textRevision !== snapshot.revision) {
+      await this.refreshAnnotationsAfterPendingEdits(snapshot)
+      annotations = this.chapterAnnotations
+    }
     let target: AnnotationObjectRefDto = {
       kind: 'chapter', projectId: this.projectId, objectId: this.chapterId
     }
     const startByte = Math.min(snapshot.selectionAnchor, snapshot.cursor)
     const endByte = Math.max(snapshot.selectionAnchor, snapshot.cursor)
     if (endByte > startByte) {
-      let annotations = this.chapterAnnotations
-      if (annotations === null || annotations.textRevision !== snapshot.revision) {
-        await this.refreshAnnotationsAfterPendingEdits(snapshot)
-        annotations = this.chapterAnnotations
-      }
       let anchor: AnnotationTextAnchorDto | undefined = annotations?.anchors.find((item: AnnotationTextAnchorDto) =>
         item.deletedAtMs === null && item.startByte === startByte && item.endByte === endByte)
       if (anchor === undefined) {
@@ -1965,6 +2081,8 @@ export struct WritingScreen {
   }
 
   private async refreshAnnotationsAfterPendingEdits(snapshot: EditorSessionSnapshot): Promise<void> {
+    // 面板/显式刷新期间先回到保守路径：加载完成前若并发输入，不因旧的无标注结论跳过同步。
+    this.annotationPresenceKnown = false
     await this.annotationEditQueue
     const current = this.editorCoordinator.getSnapshot()
     await this.refreshChapterAnnotations(
@@ -2442,7 +2560,9 @@ export struct WritingScreen {
       }
       this.annotationBaselineRevision = edit.newRevision
       this.nextAnnotationEditBaseRevision = edit.newRevision
-      await this.loadChapterAnnotations(snapshot, true)
+      // 逐键 applyAnnotationEdits 仍按序执行以保持重映射正确；整章 getChapterAnnotations
+      // 合并到 trailing 防抖，避免每个按键都同步拉回整章标注 JSON。
+      this.scheduleAnnotationRefreshAfterEdit()
     })
     this.annotationEditQueue = task.catch((error: Object): void => {
       hilog.error(0x0000, 'WritingScreen', `annotation edit synchronization failed: ${String(error)}`)
@@ -2463,7 +2583,36 @@ export struct WritingScreen {
     }
   }
 
+  private cancelAnnotationRefreshTimer(): void {
+    if (this.annotationRefreshTimer !== -1) {
+      clearTimeout(this.annotationRefreshTimer)
+      this.annotationRefreshTimer = -1
+    }
+  }
+
+  private scheduleAnnotationRefreshAfterEdit(): void {
+    if (this.annotationRefreshTimer !== -1) {
+      clearTimeout(this.annotationRefreshTimer)
+    }
+    this.annotationRefreshTimer = setTimeout((): void => {
+      this.annotationRefreshTimer = -1
+      if (this.pendingAnnotationEdits > 0) {
+        // 仍有标注重映射待完成，继续延后，等队列结算后再整章刷新。
+        this.scheduleAnnotationRefreshAfterEdit()
+        return
+      }
+      if (this.projectId.length === 0 || this.chapterId.length === 0) {
+        return
+      }
+      const current = this.editorCoordinator.getSnapshot()
+      if (current !== null && current.chapterId === this.writingWorkflow.chapterSessionTargetId()) {
+        void this.refreshChapterAnnotations(current)
+      }
+    }, ANNOTATION_REFRESH_DEBOUNCE_MS)
+  }
+
   private refreshChapterAnnotations(snapshot: EditorSessionSnapshot): Promise<void> {
+    this.cancelAnnotationRefreshTimer()
     const task = this.loadChapterAnnotations(snapshot, false)
     if (this.pendingAnnotationEdits === 0 ||
       (this.annotationBaselineId.length === 0 && snapshot.revision === this.nextAnnotationEditBaseRevision)) {
@@ -2488,6 +2637,8 @@ export struct WritingScreen {
         return
       }
       if (current !== null && (current.revision !== snapshot.revision || current.chapterId !== snapshot.chapterId)) return
+      // 加载失败后存在性未知：保守回退到逐键标注链，等待下一次成功加载再决定跳过。
+      this.annotationPresenceKnown = false
       this.annotationErrorMessage = result.userMessage ?? '标注加载失败'
       return
     }
@@ -2506,9 +2657,31 @@ export struct WritingScreen {
     const current = this.editorCoordinator.getSnapshot()
     if (current === null || current.revision !== snapshot.revision || current.chapterId !== snapshot.chapterId) return
     this.chapterAnnotations = annotations
+    this.annotationChapterHasContent = this.chapterAnnotationsHaveContent(annotations)
+    this.annotationPresenceKnown = true
     // 原生属性字符串没有局部装饰更新通道，标注高亮/链接下划线改由标注面板呈现；
     // 这里只保留章节标注数据本身，不构造正文装饰范围。
     this.annotationErrorMessage = ''
+  }
+
+  // 章节是否存在任何需要随正文重映射的标注/绑定/链接/自动匹配。
+  private chapterAnnotationsHaveContent(annotations: ChapterAnnotationsDto): boolean {
+    for (let i = 0; i < annotations.anchors.length; i++) {
+      if (annotations.anchors[i].deletedAtMs === null) {
+        return true
+      }
+    }
+    for (let i = 0; i < annotations.bindings.length; i++) {
+      if (annotations.bindings[i].deletedAtMs === null) {
+        return true
+      }
+    }
+    for (let i = 0; i < annotations.links.length; i++) {
+      if (annotations.links[i].deletedAtMs === null) {
+        return true
+      }
+    }
+    return annotations.autoMatches.length > 0
   }
 
   /**

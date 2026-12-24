@@ -81,6 +81,14 @@ export struct WritingStatsCalendarHeatmap {
   private scroller: Scroller = new Scroller();
   private lastScrolledYear: number = -1;
   private lastScrolledWidthVp: number = -1;
+  // 网格与月份标签在一次 build 内被 ForEach/layout 多次调用；按快照引用缓存，
+  // 只在快照或当天日期变化时重建。
+  private cachedWeeksSnapshot: WritingStatsHeatmap | null = null;
+  private cachedWeeksTodayKey: string = '';
+  private cachedWeeks: HeatmapWeek[] = [];
+  private cachedMonthLabelsSnapshot: WritingStatsHeatmap | null = null;
+  private cachedMonthLabelsTodayKey: string = '';
+  private cachedMonthLabels: HeatmapMonthLabel[] = [];
 
   build() {
     Column() {
@@ -413,11 +421,14 @@ export struct WritingStatsCalendarHeatmap {
   /** 按本地日历把一年切成自然周；前置空位补到第一个周一。 */
   private buildWeeks(): HeatmapWeek[] {
     const snapshot = this.heatmap;
+    const todayKey = this.formatLocalDate(new Date());
+    if (this.cachedWeeksSnapshot === snapshot && this.cachedWeeksTodayKey === todayKey) {
+      return this.cachedWeeks;
+    }
     const dayByDate = new Map<string, WritingStatsHeatmapDay>();
     for (const day of snapshot.days) {
       dayByDate.set(day.date, day);
     }
-    const todayKey = this.formatLocalDate(new Date());
     const firstDay = new Date(snapshot.year, 0, 1);
     const leading = (firstDay.getDay() + 6) % 7;
     const lastDay = new Date(snapshot.year, 11, 31);
@@ -460,13 +471,20 @@ export struct WritingStatsCalendarHeatmap {
       cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7);
       weekIndex += 1;
     }
+    this.cachedWeeksSnapshot = snapshot;
+    this.cachedWeeksTodayKey = todayKey;
+    this.cachedWeeks = weeks;
     return weeks;
   }
 
   /** 从自然周网格里取出每月一日所在列，生成独立月份标签行。 */
   private buildMonthLabels(): HeatmapMonthLabel[] {
-    const labels: HeatmapMonthLabel[] = [];
+    const todayKey = this.formatLocalDate(new Date());
     const weeks: HeatmapWeek[] = this.buildWeeks();
+    if (this.cachedMonthLabelsSnapshot === this.heatmap && this.cachedMonthLabelsTodayKey === todayKey) {
+      return this.cachedMonthLabels;
+    }
+    const labels: HeatmapMonthLabel[] = [];
     for (let weekIndex = 0; weekIndex < weeks.length; weekIndex++) {
       for (const day of weeks[weekIndex].days) {
         if (day.inYear && day.date.length === 10 && day.date.substring(8) === '01') {
@@ -479,6 +497,9 @@ export struct WritingStatsCalendarHeatmap {
         }
       }
     }
+    this.cachedMonthLabelsSnapshot = this.heatmap;
+    this.cachedMonthLabelsTodayKey = todayKey;
+    this.cachedMonthLabels = labels;
     return labels;
   }
 

@@ -116,8 +116,9 @@ export struct StatsScreen {
     this.updateContinuationSnapshot()
 
     // #936：统计页保活期间，同步下载新内容或重新进入本页时，由同一条事件刷新 Explorer 与当前年份的日历快照。
+    // 只在本页实际可见时刷新；页面不可见时跳过，回到本页的 onShown 会重新拉取快照。
     this.syncChangedHandler = (_data: emitter.EventData): void => {
-      if (this.hasShown) {
+      if (this.hasShown && NavigationChromeStore.getInstance().getCurrentRole() === ScreenRole.Stats) {
         this.refreshStatsSnapshots()
       }
     }
