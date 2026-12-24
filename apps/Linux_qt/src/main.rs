@@ -871,7 +871,8 @@ fn main() {
             &format!("QML load failed: {}", last_error),
         );
         startup_mark_exit(1);
-        std::process::exit(1);
+        // 加载失败时 QML 引擎里可能已有半成品对象；同样跳过 atexit 清理避免二次崩溃掩盖真实 QML 错误。
+        unsafe { _exit(1) };
     }
     startup_mark("qml_load_ready", "QML loaded");
 

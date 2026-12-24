@@ -2066,7 +2066,7 @@ Kirigami.ApplicationWindow {
             // 页面进入时淡入并轻微上移，避免路由切换生硬跳变。
             property real entryReveal: 0
             opacity: entryReveal
-            transform: Translate { y: (1 - entryReveal) * 12 }
+            transform: Translate { y: (1 - starmapWorkspaceLoader.entryReveal) * 12 }
             Behavior on entryReveal {
                 NumberAnimation { duration: motion.dialogMs; easing.type: Easing.OutCubic }
             }
@@ -2141,7 +2141,7 @@ Kirigami.ApplicationWindow {
             active: rootHasWorkspace && appController.route === "hub"
             property real entryReveal: 0
             opacity: entryReveal
-            transform: Translate { y: (1 - entryReveal) * 12 }
+            transform: Translate { y: (1 - creativeHubLoader.entryReveal) * 12 }
             Behavior on entryReveal {
                 NumberAnimation { duration: motion.dialogMs; easing.type: Easing.OutCubic }
             }
@@ -2218,7 +2218,7 @@ Kirigami.ApplicationWindow {
             active: rootHasWorkspace && appController.inWriting
             property real entryReveal: 0
             opacity: entryReveal
-            transform: Translate { y: (1 - entryReveal) * 12 }
+            transform: Translate { y: (1 - writingWorkspaceLoader.entryReveal) * 12 }
             Behavior on entryReveal {
                 NumberAnimation { duration: motion.dialogMs; easing.type: Easing.OutCubic }
             }
@@ -2392,7 +2392,7 @@ Kirigami.ApplicationWindow {
             active: !rootHasWorkspace
             property real entryReveal: 0
             opacity: entryReveal
-            transform: Translate { y: (1 - entryReveal) * 12 }
+            transform: Translate { y: (1 - emptyWorkspaceLoader.entryReveal) * 12 }
             Behavior on entryReveal {
                 NumberAnimation { duration: motion.dialogMs; easing.type: Easing.OutCubic }
             }
@@ -2427,7 +2427,7 @@ Kirigami.ApplicationWindow {
         property real bannerReveal: bannerShown ? 1 : 0
         visible: bannerShown || bannerReveal > 0.001
         opacity: bannerReveal
-        transform: Translate { y: (1 - bannerReveal) * 8 }
+        transform: Translate { y: (1 - manualSyncFeedbackBanner.bannerReveal) * 8 }
         Behavior on bannerReveal {
             NumberAnimation { duration: motion.menuMs; easing.type: Easing.OutCubic }
         }
