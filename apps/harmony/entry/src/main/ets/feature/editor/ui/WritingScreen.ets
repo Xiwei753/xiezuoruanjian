@@ -2030,10 +2030,14 @@ export struct WritingScreen {
         .width(1)
         .height(1)
         .bindSheet($$this.correctionSheetOpen, this.CorrectionSheet(), { height: 560 })
-      Row()
-        .width(1)
-        .height(1)
-        .bindSheet($$this.annotationPanelOpen, this.AnnotationSheet(), { height: 560 })
+      if (this.layoutMode !== WideLayoutMode.Wide) {
+        // 宽屏的标注由右侧工具面板承载；若保留 sheet 绑定，点标签页会同时弹出底部
+        // sheet 并和右侧面板显示两份相同内容。
+        Row()
+          .width(1)
+          .height(1)
+          .bindSheet($$this.annotationPanelOpen, this.AnnotationSheet(), { height: 560 })
+      }
       Row()
         .width(1)
         .height(1)
@@ -2077,6 +2081,16 @@ export struct WritingScreen {
     }
     this.annotationErrorMessage = ''
     this.annotationTarget = target
+    this.presentAnnotationPanel()
+  }
+
+  /** 标注面板按布局选唯一承载：宽屏用右侧工具面板，窄屏用底部 sheet，避免同时出现两份。 */
+  private presentAnnotationPanel(): void {
+    if (this.layoutMode === WideLayoutMode.Wide) {
+      this.annotationPanelOpen = false
+      this.requestToolPaneOpen('tags')
+      return
+    }
     this.annotationPanelOpen = true
   }
 
@@ -2396,8 +2410,7 @@ export struct WritingScreen {
     }
     if (ref.kind === 'namedEntry') {
       this.annotationTarget = ref
-      this.annotationPanelOpen = true
-      if (this.layoutMode === WideLayoutMode.Wide) this.requestToolPaneOpen('tags')
+      this.presentAnnotationPanel()
       return
     }
     if (ref.kind === 'textAnchor') {
