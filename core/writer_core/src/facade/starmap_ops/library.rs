@@ -121,10 +121,21 @@ impl super::super::WriterCore {
                     // 无引用时没有作品名称需要解析；删除入口仍会在写锁内确认零引用。
                     return Ok(Vec::new());
                 }
-                let project_by_starmap = crate::starmap::list_starmaps(&self.app_data_root)?
+                // 反向索引已给出实例所在的画布。只读取这些已登记画布的
+                // meta，避免每个素材的查询都读取全工作区所有星图元数据。
+                let referenced_starmaps: std::collections::HashSet<&str> = instances
+                    .iter()
+                    .map(|instance| instance.starmap_id.as_str())
+                    .collect();
+                let project_by_starmap = crate::starmap::load_index(&self.app_data_root)?
+                    .starmap_ids
                     .into_iter()
-                    .map(|meta| (meta.starmap_id, meta.project_id))
-                    .collect::<std::collections::HashMap<_, _>>();
+                    .filter(|id| referenced_starmaps.contains(id.as_str()))
+                    .map(|id| {
+                        crate::starmap::get_starmap(&self.app_data_root, &id)
+                            .map(|meta| (meta.starmap_id, meta.project_id))
+                    })
+                    .collect::<Result<std::collections::HashMap<_, _>>>()?;
                 let mut refs = Vec::with_capacity(instances.len());
                 for instance in instances {
                     // 作品归属以当前 StarmapMeta 为唯一权威；派生引用索引只定位

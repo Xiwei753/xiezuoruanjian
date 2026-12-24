@@ -683,3 +683,35 @@ fn asset_reference_project_follows_current_starmap_meta() {
         "作品移动后引用位置必须返回当前作品归属"
     );
 }
+
+/// 查询一个素材只依赖真正引用它的已登记画布元数据。
+#[test]
+fn asset_reference_ignores_unrelated_starmap_meta() {
+    let temp = tempdir().unwrap();
+    let core = new_core(temp.path());
+    let owner = create_starmap(&core, "引用画布");
+    let unrelated = create_starmap(&core, "无关画布");
+    add_node(&core, &owner, "n_shared");
+    core.bind_starmap_to_project(&owner, "p1").unwrap();
+    let target = crate::starmap::types::StarMapAssetRef::node("n_shared");
+    // 先完成派生索引的首次加载，再模拟无关画布的 meta 不可读。
+    assert_eq!(core.list_starmap_asset_references(&target).unwrap().len(), 1);
+    std::fs::write(
+        temp.path().join("starmaps").join(format!("{unrelated}.meta.json")),
+        b"invalid json",
+    )
+    .unwrap();
+
+    let refs = core.list_starmap_asset_references(&target).unwrap();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0].starmap_id, owner);
+    assert_eq!(refs[0].project_id.as_deref(), Some("p1"));
+
+    // 真正引用画布的 meta 损坏仍要报告，不伪造项目归属。
+    std::fs::write(
+        temp.path().join("starmaps").join(format!("{owner}.meta.json")),
+        b"invalid json",
+    )
+    .unwrap();
+    assert!(core.list_starmap_asset_references(&target).is_err());
+}
