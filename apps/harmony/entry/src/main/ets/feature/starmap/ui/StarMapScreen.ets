@@ -358,6 +358,8 @@ export struct StarMapScreen {
       clearTimeout(this.zoomTraversalTimerId)
       this.zoomTraversalTimerId = -1
     }
+    this.pendingZoomPrevious = -1
+    this.pendingZoomNext = -1
     if (this.visualFocusTimerId !== -1) {
       clearTimeout(this.visualFocusTimerId)
       this.visualFocusTimerId = -1

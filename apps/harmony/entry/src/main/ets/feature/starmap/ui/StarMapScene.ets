@@ -660,9 +660,7 @@ export struct StarMapScene {
 
   aboutToDisappear() {
     this.canvasActive = false
-    this.clearDragGeometryTimer()
-    this.dragGeometryDirty = false
-    this.dragGeometryActive = false
+    this.resetDragGeometry()
     this.clearRoutedPreview()
     if (this.starMapWritingHeartbeat >= 0) {
       clearInterval(this.starMapWritingHeartbeat)
@@ -1368,6 +1366,8 @@ private refitAfterContentAdded(): void {
 
   /** route、地图 ID 和图数据同次写入；三个 Watch 只用最终快照布局一次。 */
   private scheduleSceneRefresh(): void {
+    // 换图 / 换路由时丢弃旧拖动留下的节流收尾，避免在新图或新路由上补跑 dragOnly 重建。
+    this.resetDragGeometry()
     if (this.sceneRefreshQueued) return
     this.sceneRefreshQueued = true
     void Promise.resolve().then((): void => {
@@ -1931,6 +1931,9 @@ private refitAfterContentAdded(): void {
    *   panCanvas，两边分叉。
    */
   private finishOwnedPan() {
+    // gestureMode 可能在拖动对象途中被同层 panCanvas 改写；若拖动节流仍挂着，
+    // 这里也补一次最终几何落定，不能把节点/子图停在中间位置。
+    this.finishDragGeometry()
     this.panActive = false
     this.gestureTracker.clearIfOwnedBy('panCanvas', this.scenePath)
     this.gestureMode = 'idle'
@@ -1941,6 +1944,14 @@ private refitAfterContentAdded(): void {
       clearTimeout(this.dragGeometryTimerId)
       this.dragGeometryTimerId = -1
     }
+  }
+
+  /** 换图 / 换路由 / 离页时丢弃未执行的拖动节流，并让下一次拖动首帧立即落定。 */
+  private resetDragGeometry(): void {
+    this.clearDragGeometryTimer()
+    this.dragGeometryDirty = false
+    this.dragGeometryActive = false
+    this.lastDragGeometryMs = 0
   }
 
   /**
@@ -1975,7 +1986,8 @@ private refitAfterContentAdded(): void {
     this.dragGeometryActive = false
     this.dragGeometryDirty = false
     this.clearDragGeometryTimer()
-    this.lastDragGeometryMs = Date.now()
+    // 下一次拖动不应被上一次收尾的节流窗口延后首帧。
+    this.lastDragGeometryMs = 0
     // 抬手/取消时基于最新 authored 坐标做一次精确重建：
     // 保存、快照和递归命中都必须看到最终位置与边路由。
     this.recomputeGeometry(true)

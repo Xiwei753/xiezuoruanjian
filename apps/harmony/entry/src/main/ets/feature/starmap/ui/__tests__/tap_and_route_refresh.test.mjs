@@ -41,6 +41,7 @@ test('route and graph watchers relayout once, after the correct graph arrives', 
     graph = { starmapId: 'child' }
     calls = []
     unregisterSceneHandle() { this.calls.push('unregister') }
+    resetDragGeometry() {}
     recomputeLayoutAndGeometry(announce) { this.calls.push(['layout', announce]) }
     registerSceneHandle() { this.calls.push('register') }
     notifySceneGeometryReady() { this.calls.push('ready') }
