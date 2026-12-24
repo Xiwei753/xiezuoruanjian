@@ -180,3 +180,127 @@ fn plans_first_pull_without_a_local_project_directory() {
         assert!(!live.exists());
     }
 }
+
+fn synthetic_pending_record(
+    path: &str,
+    transaction_id: &str,
+    content: &[u8],
+) -> crate::sync::local_mutations::LocalMutationRecord {
+    crate::sync::local_mutations::LocalMutationRecord {
+        schema_version: 1,
+        transaction_id: transaction_id.to_string(),
+        sync_root: String::new(),
+        path: path.to_string(),
+        object_type: None,
+        object_id: None,
+        op: "upsert".to_string(),
+        base_hash: None,
+        content_hash: crate::sync::hash::content_md5(content),
+        updated_at_ms: 1,
+        deleted_at_ms: None,
+        device_id: "fixture-device".to_string(),
+        object_revision: None,
+        seq: 1,
+    }
+}
+
+#[test]
+fn resolves_peer_written_copy_without_baseline_but_keeps_user_conflict() {
+    for (transaction_id, resolved) in [("peer_commit_object", true), ("save_chapter", false)] {
+        let workspace = tempfile::tempdir().unwrap();
+        let live = workspace.path().join("project");
+        std::fs::create_dir_all(live.join("app-meta/sync")).unwrap();
+        let run = StagingRun::create(workspace.path(), live.clone()).unwrap();
+        let staging = run.staging_root();
+        let path = "project.json";
+        let local = b"peer old copy";
+        let remote = b"remote newer copy";
+        crate::storage::atomic_write_bytes(&live.join(path), local).unwrap();
+        let mut state = SyncState::default();
+        state.confirmed_mutation_seq.insert("placeholder".into(), 1);
+        crate::storage::atomic_write_bytes(
+            &live.join("app-meta/sync/state.local.json"),
+            &serde_json::to_vec(&state).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(staging.join(path), remote).unwrap();
+        let manifest = staging.join(crate::sync::lww::SYNC_MANIFEST_PATH);
+        std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+        std::fs::write(
+            &manifest,
+            serde_json::to_vec(&serde_json::json!({
+                "files": [{
+                    "path": path,
+                    "content_hash": crate::sync::hash::content_md5(remote),
+                    "updated_at_ms": 2,
+                    "device_id": "fixture-remote",
+                    "op": "upsert"
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut ledger = HashMap::new();
+        ledger.insert(
+            path.to_string(),
+            synthetic_pending_record(path, transaction_id, local),
+        );
+        let plan = run.compute_commit_plan(&live, &ledger).unwrap();
+        if resolved {
+            assert!(plan.conflict.is_empty(), "{transaction_id}");
+            assert!(matches!(
+                plan.content_actions.as_slice(),
+                [CommitAction::Apply { rel_path, content }]
+                    if rel_path == Path::new(path) && content.as_slice() == remote
+            ));
+        } else {
+            assert!(
+                matches!(
+                    plan.conflict.as_slice(),
+                    [conflict] if conflict.rel_path == Path::new(path)
+                        && conflict.kind == crate::sync::types::SyncConflictKind::BothChanged
+                ),
+                "{transaction_id}"
+            );
+        }
+    }
+}
+
+#[test]
+fn resolves_untracked_stats_partition_without_baseline_by_owner() {
+    let workspace = tempfile::tempdir().unwrap();
+    let live = workspace.path().to_path_buf();
+    crate::settings::save_device_info(
+        &live,
+        &crate::settings::DeviceInfo {
+            device_id: "fixture-origin".to_string(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let record = synthetic_pending_record(
+        "stats/events/fixture-other/2026-12-24.events.jsonl",
+        "save_chapter",
+        b"local",
+    );
+    let other = StagingRun::create_for_app_group(
+        &live,
+        live.clone(),
+        AppDataGroup::StatsDevice("fixture-other".to_string()),
+    )
+    .unwrap();
+    assert_eq!(
+        missing_baseline_conflict_verdict(&other, &live, Some(&record)).unwrap(),
+        Some(ObjectVerdict::ApplyRemoteUpsert)
+    );
+    let own = StagingRun::create_for_app_group(
+        &live,
+        live.clone(),
+        AppDataGroup::StatsDevice("fixture-origin".to_string()),
+    )
+    .unwrap();
+    assert_eq!(
+        missing_baseline_conflict_verdict(&own, &live, Some(&record)).unwrap(),
+        Some(ObjectVerdict::PublishUpsert)
+    );
+}

@@ -168,6 +168,37 @@ fn apply_published(
                 &mut state,
                 std::slice::from_ref(&update),
             );
+            // 本地章节元数据成功发布后也要保留投影基线：元数据的大多数
+            // 字段（正文版本、字数、摘要、落盘时间）会随后被本地章节事务
+            // 自动重写，只有业务字段（标题/顺序/备注等）代表用户修改。
+            // 缺少这条基线时，下一次同步会把纯自动重写误判为本地编辑并制造
+            // both_changed 冲突。
+            if entry.op != "delete" && entry.path.ends_with("/chapter.meta.json") {
+                if let Ok(bytes) = fs::read(sync_root.join(&entry.path)) {
+                    // 只有本地文件仍等于刚发布的字节时才能用当前文件计算业务
+                    // 字段哈希；发布后用户又改了章节时不能把新改动用旧远端版本
+                    // 的基线“吸收”掉。
+                    if crate::sync::hash::content_md5(&bytes) == entry.content_hash {
+                        if let Ok(meta) =
+                            serde_json::from_slice::<crate::chapter::Chapter>(&bytes)
+                        {
+                            if let Ok(local_fields_hash) =
+                                crate::sync::chapter_mutation_plan::chapter_meta_fields_hash(
+                                    &meta, &meta,
+                                )
+                            {
+                                state.chapter_meta_baselines.insert(
+                                    entry.path.clone(),
+                                    crate::sync::types::ChapterMetaBaseline {
+                                        remote_hash: entry.content_hash.clone(),
+                                        local_fields_hash,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
         let current = state
             .confirmed_mutation_seq

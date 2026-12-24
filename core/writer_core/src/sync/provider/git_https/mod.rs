@@ -34,7 +34,7 @@ const GIT_HTTPS_METRIC_SCOPE: &str = "git_https_provider_operations_pack_bytes_l
 pub struct GitHttpsProvider {
     config: GitHttpsRuntimeConfig,
     cache_dir: PathBuf,
-    snapshot: Mutex<Option<repository::Snapshot>>,
+    snapshot: Mutex<Option<Arc<repository::Snapshot>>>,
     remote_probe: Mutex<Option<ProbeState>>,
     network_accounting: Arc<ProviderNetworkAccounting>,
 }
@@ -108,12 +108,16 @@ impl GitHttpsProvider {
     }
 
     /// 返回本轮同步固定使用的远端快照；首次调用时 fetch，之后一直复用。
-    fn snapshot(&self) -> Result<repository::Snapshot, ProviderError> {
+    ///
+    /// 快照内的 path→blob 缓存会随读取增长；用 `Arc` 共享而不是每次克隆整张
+    /// 缓存表。旧实现每读一个对象就复制一次缓存（n 个对象 O(n²) 拷贝），
+    /// 大规模下载时非常耗时。
+    fn snapshot(&self) -> Result<Arc<repository::Snapshot>, ProviderError> {
         let mut guard = self.snapshot.lock().map_err(|_| ProviderError::Other {
             reason: "git provider snapshot lock poisoned".to_string(),
         })?;
         if let Some(snapshot) = guard.as_ref() {
-            return Ok(snapshot.clone());
+            return Ok(Arc::clone(snapshot));
         }
         let probe = self.ensure_remote_probe()?;
         let repo = repository::open_or_init(&self.cache_dir, probe.format)?;
@@ -140,7 +144,8 @@ impl GitHttpsProvider {
                 Err(error) => return Err(error),
             }
         };
-        *guard = Some(snapshot.clone());
+        let snapshot = Arc::new(snapshot);
+        *guard = Some(Arc::clone(&snapshot));
         Ok(snapshot)
     }
 
@@ -152,7 +157,7 @@ impl GitHttpsProvider {
     fn advance_snapshot(&self, planned: &repository::Snapshot, committed: repository::Snapshot) {
         if let Ok(mut guard) = self.snapshot.lock() {
             if guard.as_ref().map(|snapshot| snapshot.head) == Some(planned.head) {
-                *guard = Some(committed);
+                *guard = Some(Arc::new(committed));
             }
         }
     }
@@ -171,7 +176,7 @@ impl GitHttpsProvider {
         }
         let planned = self.snapshot()?;
         let repo = self.open_cache()?;
-        self.commit_from(&repo, planned, mutations, message)
+        self.commit_from(&repo, &planned, mutations, message)
     }
 
     /// 以 `planned` 为唯一基线提交。
@@ -182,14 +187,14 @@ impl GitHttpsProvider {
     fn commit_from(
         &self,
         repo: &git2::Repository,
-        planned: repository::Snapshot,
+        planned: &repository::Snapshot,
         mutations: &[BatchMutation],
         message: &str,
     ) -> Result<BatchCommitResult, ProviderError> {
         let (commit_oid, committed_snapshot) = repository::commit_and_push(
             repo,
             &self.config,
-            &planned,
+            planned,
             mutations,
             message,
             &self.network_accounting,
@@ -206,7 +211,7 @@ impl GitHttpsProvider {
                 }
             }
         }
-        self.advance_snapshot(&planned, committed_snapshot);
+        self.advance_snapshot(planned, committed_snapshot);
         Ok(BatchCommitResult {
             revision: RemoteVersion::new(commit_oid.to_string()),
             touched_paths: mutations
@@ -368,7 +373,7 @@ impl SyncProvider for GitHttpsProvider {
         repository::check_write_precondition(&repo, &snapshot, path, &precondition)?;
         let mut committed = self.commit_from(
             &repo,
-            snapshot,
+            &snapshot,
             &[BatchMutation::Put {
                 path: path.to_string(),
                 content: content.to_vec(),
@@ -392,7 +397,7 @@ impl SyncProvider for GitHttpsProvider {
         }
         self.commit_from(
             &repo,
-            snapshot,
+            &snapshot,
             &[BatchMutation::Delete {
                 path: path.to_string(),
             }],

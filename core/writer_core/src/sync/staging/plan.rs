@@ -55,10 +55,21 @@ pub(crate) fn compute(
     // 是否初始化只看本机索引是否存在，不看远端有没有数据：旧本地作品在
     // 已有远端仓库时首次同步也要导入。
     let local_manifest_rel = manifest_rel(group.as_ref());
-    let has_local_index = live_root.join(&local_state_path).exists()
-        || crate::sync::lww::ManifestStore::new(live_root, &local_manifest_rel.to_string_lossy())
-            .load_root()?
-            .is_some();
+    // 是否初始化不能只看 state 文件/清单文件是否存在：业务路径读取组状态时
+    // 会先落一个只有 device_id 的空 state；旧实现随即把它当成“已有基线”，
+    // 跳过首次导入，导致已有的旧副本与远端之间全部变成 both_changed。
+    // 有真实基线事实（已知 hash、墓碑、已确认删除或已确认序号）才算初始化。
+    let manifest_has_index = crate::sync::lww::ManifestStore::new(
+        live_root,
+        &local_manifest_rel.to_string_lossy(),
+    )
+    .load_root()?
+    .is_some();
+    let has_local_index = !state.known_files.is_empty()
+        || !state.tombstones.is_empty()
+        || !state.deleted_files.is_empty()
+        || !state.confirmed_mutation_seq.is_empty()
+        || manifest_has_index;
     let mut initialized_from_disk = false;
     if !run.delete_intent()
         && !has_local_index
@@ -278,7 +289,7 @@ pub(crate) fn compute(
 
         // 旧冲突遗留的"下一轮取远端"：远端版本在传输阶段已强制下载，
         // 本轮直接采用远端；远端已删除时同样应用删除。
-        let verdict = if pending_take_remote.contains(&path) {
+        let mut verdict = if pending_take_remote.contains(&path) {
             match &remote_side {
                 ObjectSide::Present(_) => ObjectVerdict::ApplyRemoteUpsert,
                 ObjectSide::Deleted => ObjectVerdict::ApplyRemoteDelete,
@@ -287,6 +298,22 @@ pub(crate) fn compute(
         } else {
             compare_object(&base_side, comparison_local, &remote_side)
         };
+        // 没有共同基线时，本机旧副本并不一定代表用户改动。附近设备落盘的
+        // `peer_commit_object`、只读设备统计分区和旧素材库恢复扫描切片都应
+        // 以远端为准，否则用户从未编辑过的文件会被永久报成 both_changed。
+        // 用户自己的 mutation（章节保存、设置等）仍走严格的三路冲突。
+        if matches!(
+            verdict,
+            ObjectVerdict::Conflict(ObjectConflictSide::BothChanged)
+        ) && known.get(&path).is_none()
+            && !deleted_facts.contains(&path)
+        {
+            if let Some(resolved) =
+                missing_baseline_conflict_verdict(run, live_root, pending_record)?
+            {
+                verdict = resolved;
+            }
+        }
         if verdict == ObjectVerdict::ApplyRemoteDelete {
             if let Some(peer) = chapter_delete_peer(&path) {
                 chapter_deletes.insert(path, (peer, local_side));
@@ -652,6 +679,45 @@ fn mutation_fact(
         updated_at_ms: record.updated_at_ms,
         deleted_at_ms: record.deleted_at_ms,
     }
+}
+
+fn missing_baseline_conflict_verdict(
+    run: &StagingRun,
+    live_root: &Path,
+    pending: Option<&crate::sync::local_mutations::LocalMutationRecord>,
+) -> Result<Option<ObjectVerdict>> {
+    // 只读的其它设备统计分区：本机只是下载副本，远端更新直接采用。
+    // 本机自己的统计分区是唯一写入方，应以本地为准上传。两种情况都不是
+    // 用户手工编辑，不应要求用户手动解决冲突。
+    if let Some(AppDataGroup::StatsDevice(device_id)) = run.app_group() {
+        let current_device = crate::settings::load_device_info(live_root)
+            .map(|info| info.device_id)
+            .unwrap_or_default();
+        if current_device == device_id.as_str() {
+            return Ok(Some(ObjectVerdict::PublishUpsert));
+        }
+        return Ok(Some(ObjectVerdict::ApplyRemoteUpsert));
+    }
+    let Some(record) = pending else {
+        return Ok(None);
+    };
+    // 附近设备同步写入 live 的对象不是本机用户编辑；同步账本里它带着
+    // peer_commit_object 事务标识。远端已有不同版本时采用远端，避免把
+    // “本机从未改过、只是之前收到过旧副本”误报为双方修改。
+    if matches!(
+        record.transaction_id.as_str(),
+        "peer_commit_object" | "peer_conflict_take_remote"
+    ) {
+        return Ok(Some(ObjectVerdict::ApplyRemoteUpsert));
+    }
+    // 素材库 index.json 是可由对象文件重建的派生缓存；升级或恢复扫描留下的
+    // 旧索引不代表用户改动，缺少基线时让远端索引重建它。
+    if matches!(run.app_group(), Some(AppDataGroup::StarmapIndex))
+        && record.transaction_id.starts_with("recovery-scan-")
+    {
+        return Ok(Some(ObjectVerdict::ApplyRemoteUpsert));
+    }
+    Ok(None)
 }
 
 fn file_modified_ms(live_root: &Path, rel: &Path) -> i64 {

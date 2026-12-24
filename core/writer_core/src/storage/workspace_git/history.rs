@@ -85,6 +85,132 @@ fn app_signature() -> Result<git2::Signature<'static>> {
     git2::Signature::now("Sujian", "local@sujian.invalid").map_err(map_git2_err)
 }
 
+/// 显式 paths 中现存文件达到该阈值时，使用 mempack + pack 批量写对象；
+/// 低于阈值保持逐文件 `index.add_path`，避免普通保存承担 pack 开销。
+const BULK_PACK_THRESHOLD: usize = 64;
+/// 单批新 blob 数量上限，控制大同步时的内存峰值。
+const BULK_PACK_BATCH_SIZE: usize = 512;
+
+/// 读取 staging 到 workspace Git 的 blob 内容。
+///
+/// 符号链接按 Git 约定存目标路径字节，而不是跟随链接读取目标文件；
+/// 普通文件直接读取内容。调用方保证路径存在。
+fn read_staged_blob_bytes(abs: &Path) -> Result<Vec<u8>> {
+    let metadata = std::fs::symlink_metadata(abs).map_err(map_io_err)?;
+    if metadata.file_type().is_symlink() {
+        let target = std::fs::read_link(abs).map_err(map_io_err)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            Ok(target.as_os_str().as_bytes().to_vec())
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(target.to_string_lossy().into_owned().into_bytes())
+        }
+    } else {
+        std::fs::read(abs).map_err(map_io_err)
+    }
+}
+
+/// 递归收集 tree 对象（含根 tree），并按 OID 去重。
+fn collect_tree_oids(
+    repo: &git2::Repository,
+    oid: git2::Oid,
+    seen: &mut std::collections::HashSet<git2::Oid>,
+    out: &mut Vec<git2::Oid>,
+) -> Result<()> {
+    if !seen.insert(oid) {
+        return Ok(());
+    }
+    out.push(oid);
+    let tree = repo.find_tree(oid).map_err(map_git2_err)?;
+    for entry in tree.iter() {
+        if entry.kind() == Some(git2::ObjectType::Tree) {
+            collect_tree_oids(repo, entry.id(), seen, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// 把 mempack 中刚生成的新对象写入一个 pack，并通过 libgit2 indexer 一次性
+/// 完成 pack 与索引的持久化，避免每个 loose 对象各自 fsync 文件和父目录。
+fn flush_objects_to_pack(
+    repo: &git2::Repository,
+    odb: &git2::Odb<'_>,
+    mempack: &git2::Mempack<'_>,
+    oids: &[git2::Oid],
+) -> Result<()> {
+    if oids.is_empty() {
+        return Ok(());
+    }
+    use std::io::Write as _;
+    {
+        let mut builder = repo.packbuilder().map_err(map_git2_err)?;
+        for oid in oids {
+            builder.insert_object(*oid, None).map_err(map_git2_err)?;
+        }
+        let mut buf = git2::Buf::new();
+        builder.write_buf(&mut buf).map_err(map_git2_err)?;
+        let mut writer = odb.packwriter().map_err(map_git2_err)?;
+        writer.write_all(&buf[..]).map_err(map_io_err)?;
+        writer.commit().map_err(map_git2_err)?;
+    }
+    odb.refresh().map_err(map_git2_err)?;
+    mempack.reset().map_err(map_git2_err)
+}
+
+/// 批量 stage 现存文件：文件内容、blob 哈希与 index entry 语义仍交给
+/// libgit2，但新对象先写入 mempack，再合批落到 pack，避免逐对象 loose fsync。
+fn stage_existing_paths(
+    repo: &git2::Repository,
+    index: &mut git2::Index,
+    workdir: &Path,
+    files: &[PathBuf],
+) -> Result<()> {
+    if files.len() < BULK_PACK_THRESHOLD {
+        for path in files {
+            index.add_path(path).map_err(map_git2_err)?;
+        }
+        return Ok(());
+    }
+
+    let odb = repo.odb().map_err(map_git2_err)?;
+    let mempack = odb.add_new_mempack_backend(1000).map_err(map_git2_err)?;
+    let object_format = repo.object_format();
+    let mut new_blob_oids: Vec<git2::Oid> = Vec::new();
+
+    for path in files {
+        let abs = workdir.join(path);
+        let bytes = read_staged_blob_bytes(&abs)?;
+        let oid = git2::Oid::hash_object_ext(git2::ObjectType::Blob, &bytes, object_format)
+            .map_err(map_git2_err)?;
+        // 批量查询时不为每个不存在的 blob 触发一次 ODB/pack 目录刷新；
+        // 每批写入 pack 后统一 refresh 一次即可。
+        let existed = odb.exists_ext(oid, git2::OdbLookupFlags::NO_REFRESH);
+        // 仍通过 libgit2 的 index API 写入条目，保持 mode/stat/符号链接处理
+        // 与普通路径一致；此时新对象写入 mempack 后端，不会触发 loose fsync。
+        index.add_path(path).map_err(map_git2_err)?;
+        if !existed {
+            new_blob_oids.push(oid);
+        }
+        if new_blob_oids.len() >= BULK_PACK_BATCH_SIZE {
+            flush_objects_to_pack(repo, &odb, &mempack, &new_blob_oids)?;
+            new_blob_oids.clear();
+        }
+    }
+    if !new_blob_oids.is_empty() {
+        flush_objects_to_pack(repo, &odb, &mempack, &new_blob_oids)?;
+    }
+
+    let root_tree_oid = index.write_tree().map_err(map_git2_err)?;
+    let mut tree_oids = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    collect_tree_oids(repo, root_tree_oid, &mut seen, &mut tree_oids)?;
+    flush_objects_to_pack(repo, &odb, &mempack, &tree_oids)?;
+    Ok(())
+}
+
 ///   在 workspace 中记录**显式 paths** 的变更（本地 commit）。
 ///
 /// `paths` 为 workspace-relative paths。**空 paths 直接返回空结果，
@@ -116,13 +242,14 @@ pub fn record_workspace_paths(
         .ok_or_else(|| crate::Error::Other("repo has no workdir".into()))?
         .to_path_buf();
     let mut staged_count = 0usize;
+    let mut existing_paths: Vec<PathBuf> = Vec::new();
     for p in paths {
         if !is_workspace_history_path(p) {
             continue;
         }
         let abs = workdir.join(p);
         if abs.exists() {
-            index.add_path(p).map_err(map_git2_err)?;
+            existing_paths.push(p.clone());
         } else {
             index_remove_path(&mut index, p)?;
         }
@@ -132,6 +259,7 @@ pub fn record_workspace_paths(
     // 旧版本误跟踪的内部文件（secrets/sync engine state），保证新 commit 的
     // tree 不再包含这些不应进入本地 history 的条目。不扫描 worktree。
     purge_non_history_index_entries(&mut index)?;
+    stage_existing_paths(&repo, &mut index, &workdir, &existing_paths)?;
     finalize_commit(&repo, &mut index, message, staged_count)
 }
 
@@ -162,6 +290,11 @@ pub fn record_workspace_change_set(
         .ok_or_else(|| crate::Error::Other("repo has no workdir".into()))?
         .to_path_buf();
     let mut staged_count = 0usize;
+    let mut pending_upserts: Vec<PathBuf> = Vec::new();
+    //   a)：change_set 处理前清理 index 中
+    // 旧版本误跟踪的内部文件（secrets/sync engine state），保证新 commit 的
+    // tree 不再包含这些不应进入本地 history 的条目。不扫描 worktree。
+    purge_non_history_index_entries(&mut index)?;
     for change in &change_set.changes {
         match change {
             crate::storage::workspace_git::model::WorkspaceHistoryChange::Upsert(p) => {
@@ -170,7 +303,7 @@ pub fn record_workspace_change_set(
                 }
                 let abs = workdir.join(p);
                 if abs.exists() {
-                    index.add_path(p).map_err(map_git2_err)?;
+                    pending_upserts.push(p.clone());
                     staged_count += 1;
                 }
             }
@@ -178,6 +311,8 @@ pub fn record_workspace_change_set(
                 if !is_workspace_history_path(p) {
                     continue;
                 }
+                stage_existing_paths(&repo, &mut index, &workdir, &pending_upserts)?;
+                pending_upserts.clear();
                 index_remove_path(&mut index, p)?;
                 staged_count += 1;
             }
@@ -186,15 +321,14 @@ pub fn record_workspace_change_set(
                 // prefix 本身不经过 is_workspace_history_path 过滤——子文件可能
                 // 已被该函数排除（如 secrets），但 tracked 的用户内容子文件应被移除。
                 // 这里按 prefix 删 index entries，由 index_remove_tree 内部遍历。
+                stage_existing_paths(&repo, &mut index, &workdir, &pending_upserts)?;
+                pending_upserts.clear();
                 index_remove_tree(&mut index, prefix)?;
                 staged_count += 1;
             }
         }
     }
-    //   a)：change_set 处理完后，清理 index 中
-    // 旧版本误跟踪的内部文件（secrets/sync engine state），保证新 commit 的
-    // tree 不再包含这些不应进入本地 history 的条目。不扫描 worktree。
-    purge_non_history_index_entries(&mut index)?;
+    stage_existing_paths(&repo, &mut index, &workdir, &pending_upserts)?;
     finalize_commit(&repo, &mut index, message, staged_count)
 }
 
@@ -595,5 +729,50 @@ mod tests {
             record_workspace_changes(&layout, &[PathBuf::from(".git/HEAD")], "internal").unwrap();
         // .git/HEAD 被过滤 → 无变化 → oid=None。
         assert!(r.oid.is_none(), "内部路径应被跳过");
+    }
+
+    #[test]
+    fn test_bulk_pack_paths_preserves_history() {
+        let tmp = tempfile::tempdir().unwrap();
+        let layout = GitRepoLayout::new(tmp.path().to_path_buf());
+        super::super::repo::ensure_workspace_repo(&layout).unwrap();
+
+        let mut paths: Vec<PathBuf> = Vec::new();
+        for index in 0..(BULK_PACK_THRESHOLD + 8) {
+            let rel = PathBuf::from(format!("bulk/file-{index:03}.txt"));
+            let abs = tmp.path().join(&rel);
+            std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
+            std::fs::write(&abs, format!("bulk content {index}")).unwrap();
+            paths.push(rel);
+        }
+
+        let first = record_workspace_paths(&layout, &paths, "bulk commit").unwrap();
+        assert!(first.oid.is_some());
+        assert_eq!(first.staged_count, paths.len());
+
+        let repo = super::super::repo::open_workspace_repo(&layout).unwrap();
+        let head_tree = repo.head().unwrap().peel_to_tree().unwrap();
+        for path in &paths {
+            let entry = head_tree.get_path(path).unwrap();
+            assert!(
+                repo.find_blob(entry.id()).is_ok(),
+                "打包后的 blob 应可读取: {}",
+                path.display()
+            );
+        }
+
+        let noop = record_workspace_paths(&layout, &paths, "noop").unwrap();
+        assert!(noop.oid.is_none());
+        assert_eq!(noop.staged_count, 0);
+
+        let removed = paths.remove(0);
+        std::fs::remove_file(tmp.path().join(&removed)).unwrap();
+        let delete_result =
+            record_workspace_paths(&layout, std::slice::from_ref(&removed), "delete one").unwrap();
+        assert!(delete_result.oid.is_some());
+        let repo = super::super::repo::open_workspace_repo(&layout).unwrap();
+        let head_tree = repo.head().unwrap().peel_to_tree().unwrap();
+        assert!(head_tree.get_path(&removed).is_err());
+        assert_eq!(list_workspace_history(&layout, 10).unwrap().len(), 2);
     }
 }

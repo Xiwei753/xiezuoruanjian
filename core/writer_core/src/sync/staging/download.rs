@@ -324,7 +324,12 @@ pub(crate) fn write_staging_blob(staging_root: &Path, rel: &str, content: &[u8])
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    crate::storage::transaction::atomic_write_bytes(&path, content)
+    // staging 只是本轮运行的临时目录，失败或崩溃时整轮会被清理，不需要
+    // 逐文件 fsync。真正 durable 的写入在 commit decision 发布阶段完成。
+    // 逐文件 fsync（文件 + 父目录）在移动端存储上会把上万对象的首次同步
+    // 拖到数分钟，因此这里直接写临时快照。
+    std::fs::write(&path, content)?;
+    Ok(())
 }
 
 #[cfg(test)]
