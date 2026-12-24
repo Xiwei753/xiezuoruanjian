@@ -18,7 +18,6 @@ import {
 } from '../../../ui/theme/LayoutTokens'
 import { EMPTY_STATS_EXPLORER, formatDateHuman, formatDateRangeHuman, formatDurationHuman, formatHistoryScope, formatInt, formatMeasuredDuration, formatRecordValue } from './StatsFormat'
 import { WidePeriodHeatmap } from './wide/WidePeriodHeatmap'
-import { ContributionStatsSection } from './ContributionStatsSection'
 import { StarMapStatsSection } from './StarMapStatsSection'
 
 interface RangeOption {
@@ -95,7 +94,6 @@ export struct CompactStatsContent {
         if (this.selectionMatches) {
           this.SummarySection()
           this.RecordsSection()
-          ContributionStatsSection({ stats: this.explorer.contributions ?? null })
           StarMapStatsSection({ stats: this.explorer.starMap ?? null })
           this.DailyWritingSection()
         } else if (this.isLoading) {

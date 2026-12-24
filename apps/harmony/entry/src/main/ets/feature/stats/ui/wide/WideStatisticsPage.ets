@@ -33,7 +33,6 @@ import { WidePeriodExpanded } from './WidePeriodExpanded'
 import { WideCompanionship } from './WideCompanionship'
 import { WideCalendarHeatmap } from './WideCalendarHeatmap'
 import { WidePeriodHeatmap } from './WidePeriodHeatmap'
-import { ContributionStatsSection } from '../ContributionStatsSection'
 import { StarMapStatsSection } from '../StarMapStatsSection'
 
 // 统计内容占宽屏正文可用宽度的比例（参考图约 973 / 1102vp）。
@@ -104,7 +103,6 @@ export struct WideStatisticsPage {
             .justifyContent(FlexAlign.Center)
 
             if (this.selectionMatches) {
-              ContributionStatsSection({ stats: this.explorer.contributions ?? null })
               StarMapStatsSection({ stats: this.explorer.starMap })
             }
 
