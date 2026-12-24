@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
 
 const src = readFileSync(new URL('../StatsScreen.ets', import.meta.url), 'utf8')
-const from = src.indexOf('  private refreshStatsSnapshots()')
+const from = src.indexOf('  private refreshStatsSnapshots(')
 const to = src.indexOf('  /** 切换热力图年份', from)
 const Stats = new Function('WideLayoutMode', 'STATS_PANEL_NONE', 'return ' + stripTypeScriptTypes(`class Stats {
   layoutMode = WideLayoutMode.Wide
@@ -30,10 +30,8 @@ test('returning to the same Stats page during identical reads reuses them', asyn
   view.onDestinationShown()
   view.onDestinationShown()
   assert.equal(view.explorer.length, 1)
-  assert.equal(view.annual.length, 1)
   const job = view.pendingSnapshotRefresh
   view.explorer[0].done()
-  view.annual[0].done()
   await job
   view.onDestinationShown()
   assert.equal(view.explorer.length, 2, 'returning after a settled read still refreshes')
@@ -45,34 +43,20 @@ test('sync refresh, new inputs and failed reads are not suppressed', () => {
   view.refreshStatsSnapshots()
   view.onDestinationShown()
   assert.equal(view.explorer.length, 2, 'a sync refresh must run even during a previous refresh')
-  view.heatmapYear = 2025
+  view.selectedPeriod = 'last30Days'
   view.onDestinationShown()
-  assert.deepEqual(view.annual.at(-1).args, [2025])
   assert.equal(view.explorer.length, 3)
-  view.heatmapError = '年历失败'
+  view.errorMessage = '统计失败'
   view.onDestinationShown()
   assert.equal(view.explorer.length, 4, 'return can retry a failed component')
 })
 
-test('only the wide overview loads the annual calendar', () => {
+test('stats no longer loads the standalone annual calendar', () => {
   const view = new Stats()
-  view.layoutMode = 'compact'
   view.onDestinationShown()
   assert.equal(view.explorer.length, 1)
   assert.equal(view.annual.length, 0)
-
-  view.layoutMode = 'wide'
-  view.onAnnualCalendarVisibilityChanged()
-  assert.deepEqual(view.annual.map(({ args }) => args), [[2026]])
-  assert.equal(view.explorer.length, 1)
-
-  view.expandedPanel = 'range'
-  view.onAnnualCalendarVisibilityChanged()
-  view.refreshStatsSnapshots()
-  assert.equal(view.annual.length, 1)
-  assert.equal(view.explorer.length, 2)
-
-  view.expandedPanel = 'none'
-  view.onAnnualCalendarVisibilityChanged()
-  assert.equal(view.annual.length, 2)
+  view.layoutMode = 'compact'
+  view.onDestinationShown()
+  assert.equal(view.annual.length, 0)
 })

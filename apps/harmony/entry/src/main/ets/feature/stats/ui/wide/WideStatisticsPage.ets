@@ -14,10 +14,8 @@
 
 import {
   WritingStatsExplorer,
-  WritingStatsHeatmap,
   WritingStatsHeatmapDay,
-  STATS_PRESET_LAST_7_DAYS,
-  STATS_PRESET_LIFETIME
+  STATS_PRESET_LAST_7_DAYS
 } from '../../../../corebridge/dto/StatsDtos'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 import { COMPACT_CARD_SUPPORTING_FONT_VP } from '../../../../ui/theme/LayoutTokens'
@@ -31,8 +29,6 @@ import { WideLifetimeSummary } from './WideLifetimeSummary'
 import { WidePeriodCards } from './WidePeriodCards'
 import { WidePeriodExpanded } from './WidePeriodExpanded'
 import { WideCompanionship } from './WideCompanionship'
-import { WideCalendarHeatmap } from './WideCalendarHeatmap'
-import { WidePeriodHeatmap } from './WidePeriodHeatmap'
 import { StarMapStatsSection } from '../StarMapStatsSection'
 
 // 统计内容占宽屏正文可用宽度的比例（参考图约 973 / 1102vp）。
@@ -54,23 +50,17 @@ export struct WideStatisticsPage {
   @Prop selectionMatches: boolean = false
   @Prop isLoading: boolean = false
   @Prop errorMessage: string = ''
-  @Prop heatmap: WritingStatsHeatmap | null = null
-  @Prop heatmapYear: number = new Date().getFullYear()
-  @Prop heatmapError: string = ''
   @Prop periodHeatmapDays: WritingStatsHeatmapDay[] = []
   @Prop periodHeatmapLoadedYears: number[] = []
   @Prop periodHeatmapLoading: boolean = false
   @Prop periodHeatmapError: string = ''
 
   onMounted: () => void = () => {}
-  onChangeHeatmapYear: (year: number) => void = (_year: number) => {}
-  onSelectHeatmapDay: (date: string, chars: number) => void = (_date: string, _chars: number) => {}
   onOpenPeriod: (preset: string) => void = (_preset: string) => {}
   onPickCustomRange: () => void = () => {}
   onToggleLifetime: () => void = () => {}
   onCloseExpanded: () => void = () => {}
   onRetry: () => void = () => {}
-  onRetryHeatmap: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
 
@@ -91,11 +81,21 @@ export struct WideStatisticsPage {
                 explorer: this.explorer,
                 expanded: this.expandedPanel === STATS_PANEL_LIFETIME,
                 isLoading: this.isLoading,
+                periodHeatmapDays: this.periodHeatmapDays,
+                periodHeatmapLoadedYears: this.periodHeatmapLoadedYears,
+                periodHeatmapLoading: this.periodHeatmapLoading,
+                periodHeatmapError: this.periodHeatmapError,
                 onToggle: (): void => {
                   this.onToggleLifetime()
                 },
                 onRetry: (): void => {
                   this.onRetry()
+                },
+                onRetryPeriodHeatmap: (): void => {
+                  this.onRetryPeriodHeatmap()
+                },
+                onVisiblePeriodHeatmapYears: (years: number[]): void => {
+                  this.onVisiblePeriodHeatmapYears(years)
                 }
               })
             }
@@ -158,42 +158,6 @@ export struct WideStatisticsPage {
             WideCompanionship({
               elapsedCalendarDays: this.explorer.lifetime.elapsedCalendarDays
             })
-
-            // 年度日历只属于总览，不能与已选时段的图并列，误作该时段数据。
-            if (this.expandedPanel === STATS_PANEL_NONE) {
-              this.SectionGap()
-              WideCalendarHeatmap({
-                heatmap: this.heatmap,
-                heatmapYear: this.heatmapYear,
-                heatmapError: this.heatmapError,
-                onChangeYear: (year: number): void => {
-                  this.onChangeHeatmapYear(year)
-                },
-                onSelectDay: (date: string, chars: number): void => {
-                  this.onSelectHeatmapDay(date, chars)
-                },
-                onRetry: (): void => {
-                  this.onRetryHeatmap()
-                }
-              })
-            } else if (this.expandedPanel === STATS_PANEL_LIFETIME &&
-              this.explorer.selected.preset === STATS_PRESET_LIFETIME) {
-              this.SectionGap()
-              Column() {
-                WidePeriodHeatmap({
-                  startDate: this.explorer.selected.range.startDate,
-                  endDate: this.explorer.selected.range.endDate,
-                  days: this.periodHeatmapDays,
-                  loadedYears: this.periodHeatmapLoadedYears,
-                  isLoading: this.periodHeatmapLoading,
-                  errorMessage: this.periodHeatmapError,
-                  onRetry: (): void => this.onRetryPeriodHeatmap(),
-                  onVisibleYears: (years: number[]): void => this.onVisiblePeriodHeatmapYears(years)
-                })
-              }
-              .width('100%')
-              .height(272)
-            }
 
             this.BottomInset()
           }

@@ -9,6 +9,7 @@
 
 import {
   WritingStatsExplorer,
+  WritingStatsHeatmapDay,
   WritingStatsRecord,
   WritingStatsSelectedPeriod,
   STATS_PRESET_LIFETIME
@@ -31,17 +32,28 @@ import {
   formatRecordValue
 } from '../StatsFormat'
 import { AnimatedStatsNumber } from '../AnimatedStatsNumber'
+import { WidePeriodHeatmap } from './WidePeriodHeatmap'
 
 // 收起态横条占统计内容宽度的比例（参考约 657 / 973vp）；展开后占满整行。
 const LIFETIME_COLLAPSED_WIDTH: string = '67.5%'
+// 展开大框按 973 x 351vp 比例派生高度；左记录 / 右热力图沿用时段展开的三列比例。
+const WIDE_LIFETIME_EXPANDED_ASPECT: number = 2.78
+const WIDE_LIFETIME_RECORDS_WEIGHT: number = 3.8
+const WIDE_LIFETIME_HEATMAP_WEIGHT: number = 4.0
 
 @Component
 export struct WideLifetimeSummary {
   @Prop explorer: WritingStatsExplorer = EMPTY_STATS_EXPLORER
   @Prop expanded: boolean = false
   @Prop isLoading: boolean = false
+  @Prop periodHeatmapDays: WritingStatsHeatmapDay[] = []
+  @Prop periodHeatmapLoadedYears: number[] = []
+  @Prop periodHeatmapLoading: boolean = false
+  @Prop periodHeatmapError: string = ''
   onToggle: () => void = () => {}
   onRetry: () => void = () => {}
+  onRetryPeriodHeatmap: () => void = () => {}
+  onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
 
   private selected(): WritingStatsSelectedPeriod {
     return this.explorer.selected
@@ -107,7 +119,36 @@ export struct WideLifetimeSummary {
         .color($r('sys.color.comp_divider'))
 
       if (this.lifetimeSelected()) {
-        this.LifetimeDetail()
+        Row() {
+          Column() {
+            this.LifetimeDetail()
+          }
+          .layoutWeight(WIDE_LIFETIME_RECORDS_WEIGHT)
+          .height('100%')
+
+          Column() {
+            WidePeriodHeatmap({
+              startDate: this.explorer.selected.range.startDate,
+              endDate: this.explorer.selected.range.endDate,
+              days: this.periodHeatmapDays,
+              loadedYears: this.periodHeatmapLoadedYears,
+              isLoading: this.periodHeatmapLoading,
+              errorMessage: this.periodHeatmapError,
+              onRetry: (): void => {
+                this.onRetryPeriodHeatmap()
+              },
+              onVisibleYears: (years: number[]): void => {
+                this.onVisiblePeriodHeatmapYears(years)
+              }
+            })
+          }
+          .layoutWeight(WIDE_LIFETIME_HEATMAP_WEIGHT)
+          .height('100%')
+          .padding({ left: '0.4%', right: '2.4%', top: '2%', bottom: '2%' })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Top)
       } else if (this.isLoading) {
         this.DetailPlaceholder('正在加载生涯记录...', false)
       } else {
@@ -115,6 +156,7 @@ export struct WideLifetimeSummary {
       }
     }
     .width('100%')
+    .aspectRatio(WIDE_LIFETIME_EXPANDED_ASPECT)
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)

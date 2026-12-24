@@ -14,10 +14,15 @@ const matches = stats.slice(
     : stats.indexOf('  private periodHeatmapMatchesSelection('),
   stats.indexOf('  /**\n   * #936 统一刷新入口'),
 )
+const cacheKey = stats.slice(stats.indexOf('function statsExplorerCacheKey('), stats.indexOf('@Component'))
+const saveCache = stats.slice(stats.indexOf('  private saveUiCache(): void {'), stats.indexOf('  // Issue #988'))
 const Controller = new Function('return ' + stripTypeScriptTypes(`(() => {
   const STATS_PRESET_CUSTOM = 'custom'
+  let statsUiCache = null
+  ${cacheKey}
   return class {
     ${failureMessage}
+    ${saveCache}
     ${load}
     ${matches}
   }
@@ -51,11 +56,11 @@ test('while a new custom range loads or fails, its chart never receives the prev
   assert.equal(view.periodHeatmapMatchesSelection(), true)
 })
 
-test('the respective layouts gate range-dependent cards without gating wide annual calendar', () => {
+test('the respective layouts gate range-dependent cards and wide statistics has no standalone calendar', () => {
   for (const name of ['CompactStatsContent', 'wide/WidePeriodExpanded', 'wide/WideStatisticsPage']) {
     assert.match(read(name), /if \(this\.selectionMatches\)/, name)
   }
   const wide = read('wide/WideStatisticsPage')
   assert.match(wide, /WidePeriodExpanded\(\{[^}]*selectionMatches: this\.selectionMatches/)
-  assert.match(wide, /\n\s*WideCalendarHeatmap\(\{/)
+  assert.doesNotMatch(wide, /WideCalendarHeatmap/)
 })

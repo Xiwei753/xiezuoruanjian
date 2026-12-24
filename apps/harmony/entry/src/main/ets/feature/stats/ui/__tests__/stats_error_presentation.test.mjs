@@ -7,12 +7,19 @@ const source = readFileSync(new URL('../StatsScreen.ets', import.meta.url), 'utf
 const slice = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)))
 const helper = source.includes('  private statsFailureMessage')
   ? slice('  private statsFailureMessage', '  /**') : ''
+const cacheKey = source.slice(source.indexOf('function statsExplorerCacheKey('), source.indexOf('@Component'))
+const saveCache = source.slice(source.indexOf('  private saveUiCache(): void {'), source.indexOf('  // Issue #988'))
 const requests = slice('  private async loadExplorer', '  /** 为当前区间') +
   slice('  private async loadPeriodHeatmapYears', '  private mergePeriodHeatmapDays')
-const StatsScreen = new Function('return ' + stripTypeScriptTypes(`class StatsScreen {
-  ${helper}
-  ${requests}
-}`))()
+const StatsScreen = new Function('return ' + stripTypeScriptTypes(`(() => {
+  let statsUiCache = null
+  ${cacheKey}
+  return class StatsScreen {
+    ${helper}
+    ${saveCache}
+    ${requests}
+  }
+})()`))()
 const range = '2026-01-01/2026-01-31'
 const cases = [
   ['NATIVE_ERROR', 'TypeError: Native module missing', null],

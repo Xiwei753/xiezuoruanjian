@@ -64,13 +64,13 @@ function statsExplorerCacheKey(period: string, customStart: string, customEnd: s
 export struct StatsScreen {
   @Consume("navPathStack") navPathStack: NavPathStack
   // Issue #972：外壳唯一布局模式，由 PageMapForStack 传入。
-  @Prop @Watch('onAnnualCalendarVisibilityChanged') layoutMode: WideLayoutMode = WideLayoutMode.Compact
+  @Prop layoutMode: WideLayoutMode = WideLayoutMode.Compact
   // Core Explorer 快照（生涯摘要 + 四卡 + 选中时段详情），宽窄共用同一份。
   @State explorer: WritingStatsExplorer | null = null
   // 当前选中时段：Core 固定 preset 字符串。
   @State selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   // 宽屏展开位置：none（四卡总览）/ range（三栏详情）/ lifetime（生涯详情）。
-  @State @Watch('onAnnualCalendarVisibilityChanged') expandedPanel: string = STATS_PANEL_NONE
+  @State expandedPanel: string = STATS_PANEL_NONE
   // 自选区间：用户所选业务日（YYYY-MM-DD），未选时为空串。
   @State customStartDate: string = ''
   @State customEndDate: string = ''
@@ -467,9 +467,6 @@ export struct StatsScreen {
       this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate,
         silent && this.explorer !== null)
     ]
-    if (this.showsAnnualCalendar()) {
-      requests.push(this.loadHeatmap(this.heatmapYear))
-    }
     const pending: Promise<void[]> = Promise.all(requests)
     this.pendingSnapshotRefresh = pending
     this.pendingSnapshotRefreshKey = key
@@ -481,25 +478,14 @@ export struct StatsScreen {
   }
 
   private snapshotRefreshKey(): string {
-    return JSON.stringify([this.selectedPeriod, this.customStartDate, this.customEndDate,
-      this.showsAnnualCalendar() ? this.heatmapYear : null])
-  }
-
-  private showsAnnualCalendar(): boolean {
-    return this.layoutMode === WideLayoutMode.Wide && this.expandedPanel === STATS_PANEL_NONE
-  }
-
-  private onAnnualCalendarVisibilityChanged(): void {
-    if (this.hasShown && this.showsAnnualCalendar()) {
-      this.loadHeatmap(this.heatmapYear)
-    }
+    return JSON.stringify([this.selectedPeriod, this.customStartDate, this.customEndDate])
   }
 
   private onDestinationShown(): void {
     // 一级 Tab 可能预建未显示的页面；只在实际显示时开始读统计。
     this.hasShown = true
     if (this.pendingSnapshotRefresh !== null && this.pendingSnapshotRefreshKey === this.snapshotRefreshKey() &&
-      this.errorMessage.length === 0 && (!this.showsAnnualCalendar() || this.heatmapError.length === 0)) {
+      this.errorMessage.length === 0) {
       return
     }
     this.refreshStatsSnapshots(this.explorer !== null)
@@ -658,21 +644,12 @@ export struct StatsScreen {
           expandedPanel: this.expandedPanel,
           isLoading: this.isLoading,
           errorMessage: this.errorMessage,
-          heatmap: this.heatmap,
-          heatmapYear: this.heatmapYear,
-          heatmapError: this.heatmapError,
           periodHeatmapDays: this.periodHeatmapMatchesSelection() ? this.periodHeatmapDays : [],
           periodHeatmapLoadedYears: this.periodHeatmapMatchesSelection() ? this.periodHeatmapLoadedYears : [],
           periodHeatmapLoading: this.periodHeatmapMatchesSelection() ? this.periodHeatmapLoading : true,
           periodHeatmapError: this.periodHeatmapMatchesSelection() ? this.periodHeatmapError : '',
           onMounted: (): void => {
             this.recordMountedContent('WideStatisticsPage')
-          },
-          onChangeHeatmapYear: (year: number): void => {
-            this.changeHeatmapYear(year)
-          },
-          onSelectHeatmapDay: (date: string, chars: number): void => {
-            this.onHeatmapSelectDay(date, chars)
           },
           onOpenPeriod: (preset: string): void => {
             this.openPeriodInWide(preset)
@@ -688,9 +665,6 @@ export struct StatsScreen {
           },
           onRetry: (): void => {
             this.retrySelected()
-          },
-          onRetryHeatmap: (): void => {
-            this.retryHeatmap()
           },
           onRetryPeriodHeatmap: (): void => {
             this.retryPeriodHeatmap()
