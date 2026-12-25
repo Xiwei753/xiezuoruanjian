@@ -18,10 +18,9 @@ import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 const WIDE_STARMAP_COLUMNS: string = '1fr 1fr 1fr 1fr'
 const WIDE_CARD_ASPECT_RATIO: number = 1.52
 const WIDE_PAGE_PADDING_PERCENT: string = '2%'
-const WIDE_CONTENT_TOP_GAP_PERCENT: string = '0.7%'
 const WIDE_CARD_PADDING_PERCENT: string = '6%'
-const WIDE_HEADER_TOP_PADDING_PERCENT: string = '2%'
-const WIDE_HEADER_BOTTOM_PADDING_PERCENT: string = '1.3%'
+// 与 WideProjectHome 同口径：卡片间距按网格实测宽度缩放。
+const WIDE_STARMAP_CARD_GAP_RATIO: number = 0.011
 const WIDE_MORE_BUTTON_SIZE_VP: number = 32
 
 interface WideStarMapToolEntry {
@@ -116,7 +115,7 @@ export struct WideStarMapHome {
   @Local gridWidthVp: number = 0
 
   private cardGapVp(): number {
-    return this.gridWidthVp * 0.016
+    return this.gridWidthVp * WIDE_STARMAP_CARD_GAP_RATIO
   }
 
   private onGridAreaChange(area: Area): void {
@@ -154,8 +153,6 @@ export struct WideStarMapHome {
 
   build() {
     Column() {
-      this.PageHeader()
-
       if (this.isLoading) {
         CompactPageState({
           kind: CompactPageStateKind.Loading,
@@ -180,41 +177,9 @@ export struct WideStarMapHome {
     .backgroundColor($r('sys.color.background_secondary'))
   }
 
-  /** 轻量页头：宽屏壳层没有标题栏，这里只给页面身份和一句说明。 */
-  @Builder
-  PageHeader() {
-    Row() {
-      Column({ space: 4 }) {
-        Text('星图')
-          .fontSize(24)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_primary'))
-
-        Text('用节点与连线梳理故事的人物、事件和线索')
-          .fontSize(13)
-          .fontColor($r('sys.color.font_secondary'))
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      if (!this.isLoading && this.errorMessage.length === 0 && this.starMaps.length > 0) {
-        Text(`${this.starMaps.length} 张星图`)
-          .fontSize(13)
-          .fontColor($r('sys.color.font_tertiary'))
-      }
-    }
-    .width('100%')
-    .padding({
-      left: WIDE_PAGE_PADDING_PERCENT,
-      right: WIDE_PAGE_PADDING_PERCENT,
-      top: WIDE_HEADER_TOP_PADDING_PERCENT,
-      bottom: WIDE_HEADER_BOTTOM_PADDING_PERCENT
-    })
-    .alignItems(VerticalAlign.Center)
-  }
-
   /**
-   * 星图卡片网格：从内容区左上开始按 4 等分列排列，卡片按列宽和 1.52 比例确定宽高。
+   * 星图卡片网格：与作品页一样不画页内标题，从内容区左上按等分列排列；
+   * 页边距、网格间距与 WideProjectHome 一致，卡片按列宽和 1.52 比例确定宽高。
    * 「新建星图」是网格里的最后一张同尺寸卡，不是悬浮按钮。
    */
   @Builder
@@ -240,7 +205,7 @@ export struct WideStarMapHome {
     .padding({
       left: WIDE_PAGE_PADDING_PERCENT,
       right: WIDE_PAGE_PADDING_PERCENT,
-      top: WIDE_CONTENT_TOP_GAP_PERCENT,
+      top: WIDE_PAGE_PADDING_PERCENT,
       bottom: WIDE_PAGE_PADDING_PERCENT
     })
     .onAreaChange((_oldArea: Area, newArea: Area): void => {
