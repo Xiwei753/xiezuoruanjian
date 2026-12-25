@@ -64,3 +64,13 @@ test('the respective layouts gate range-dependent cards and wide statistics has 
   assert.match(wide, /WidePeriodExpanded\(\{[^}]*selectionMatches: this\.selectionMatches/)
   assert.doesNotMatch(wide, /WideCalendarHeatmap/)
 })
+
+test('wide statistics expands and collapses with a panel transition', () => {
+  const wide = read('wide/WideStatisticsPage')
+  const lifetime = read('wide/WideLifetimeSummary')
+  assert.match(wide, /private panelTransition\(\): TransitionEffect/)
+  assert.match(wide, /WidePeriodExpanded\(\{[\s\S]*?\}\)\s*\.transition\(this\.panelTransition\(\)\)/)
+  assert.match(wide, /WidePeriodCards\(\{[\s\S]*?\}\)\s*\.transition\(this\.panelTransition\(\)\)/)
+  assert.match(lifetime, /private panelTransition\(\): TransitionEffect/)
+  assert.match(lifetime, /\.transition\(this\.panelTransition\(\)\)/)
+})

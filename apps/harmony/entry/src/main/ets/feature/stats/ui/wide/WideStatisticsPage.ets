@@ -40,6 +40,9 @@ const WIDE_SECTION_GAP_ASPECT: number = 37.4
 // 比普通段间距大，参考图里这一段留白明显更宽。
 const WIDE_LIFETIME_EXPANDED_GAP_ASPECT: number = 17.7
 const WIDE_BOTTOM_INSET_ASPECT: number = 30.4
+// 四卡与展开框切换：淡入淡出加轻微缩放，和 Qt 端统计面板过渡保持一致。
+const STATS_PANEL_TRANSITION_DURATION_MS: number = 180
+const STATS_PANEL_TRANSITION_SCALE: number = 0.985
 
 @Component
 export struct WideStatisticsPage {
@@ -62,6 +65,18 @@ export struct WideStatisticsPage {
   onRetry: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
+
+  private panelTransition(): TransitionEffect {
+    return TransitionEffect.opacity(0)
+      .combine(TransitionEffect.scale({
+        x: STATS_PANEL_TRANSITION_SCALE,
+        y: STATS_PANEL_TRANSITION_SCALE
+      }))
+      .animation({
+        duration: STATS_PANEL_TRANSITION_DURATION_MS,
+        curve: Curve.EaseOut
+      })
+  }
 
   build() {
     Column() {
@@ -131,6 +146,7 @@ export struct WideStatisticsPage {
                     this.onVisiblePeriodHeatmapYears(years)
                   }
                 })
+                  .transition(this.panelTransition())
               } else {
                 WidePeriodCards({
                   cards: this.explorer.periodCards,
@@ -146,6 +162,7 @@ export struct WideStatisticsPage {
                     this.onRetry()
                   }
                 })
+                  .transition(this.panelTransition())
               }
               this.SectionGap()
             }

@@ -40,6 +40,9 @@ const LIFETIME_COLLAPSED_WIDTH: string = '67.5%'
 const WIDE_LIFETIME_EXPANDED_HEIGHT: number = 351
 const WIDE_LIFETIME_RECORDS_WEIGHT: number = 3.8
 const WIDE_LIFETIME_HEATMAP_WEIGHT: number = 4.0
+// 生涯横条与展开框切换：淡入淡出加轻微缩放，和四卡展开保持一致。
+const LIFETIME_PANEL_TRANSITION_DURATION_MS: number = 180
+const LIFETIME_PANEL_TRANSITION_SCALE: number = 0.985
 
 @Component
 export struct WideLifetimeSummary {
@@ -54,6 +57,18 @@ export struct WideLifetimeSummary {
   onRetry: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
+
+  private panelTransition(): TransitionEffect {
+    return TransitionEffect.opacity(0)
+      .combine(TransitionEffect.scale({
+        x: LIFETIME_PANEL_TRANSITION_SCALE,
+        y: LIFETIME_PANEL_TRANSITION_SCALE
+      }))
+      .animation({
+        duration: LIFETIME_PANEL_TRANSITION_DURATION_MS,
+        curve: Curve.EaseOut
+      })
+  }
 
   private selected(): WritingStatsSelectedPeriod {
     return this.explorer.selected
@@ -107,6 +122,7 @@ export struct WideLifetimeSummary {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
+    .transition(this.panelTransition())
   }
 
   /** 展开态：整内容宽，只保留生涯纪录，按内容自然定高。 */
@@ -160,6 +176,7 @@ export struct WideLifetimeSummary {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
+    .transition(this.panelTransition())
   }
 
   /** 概览摘要：始终显示 lifetime 真值；点整条切换展开 / 收起。 */
