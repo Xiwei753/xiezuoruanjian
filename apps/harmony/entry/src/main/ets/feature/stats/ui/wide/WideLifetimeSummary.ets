@@ -36,8 +36,8 @@ import { WidePeriodHeatmap } from './WidePeriodHeatmap'
 
 // 收起态横条占统计内容宽度的比例（参考约 657 / 973vp）；展开后占满整行。
 const LIFETIME_COLLAPSED_WIDTH: string = '67.5%'
-// 展开大框按 973 x 351vp 比例派生高度；左记录 / 右热力图沿用时段展开的三列比例。
-const WIDE_LIFETIME_EXPANDED_ASPECT: number = 2.78
+// 展开大框固定为设计稿的 351vp 高度；内容宽度较窄时仍要给右热力图留足展开高度。
+const WIDE_LIFETIME_EXPANDED_HEIGHT: number = 351
 const WIDE_LIFETIME_RECORDS_WEIGHT: number = 3.8
 const WIDE_LIFETIME_HEATMAP_WEIGHT: number = 4.0
 
@@ -156,7 +156,7 @@ export struct WideLifetimeSummary {
       }
     }
     .width('100%')
-    .aspectRatio(WIDE_LIFETIME_EXPANDED_ASPECT)
+    .height(WIDE_LIFETIME_EXPANDED_HEIGHT)
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)

@@ -1,7 +1,7 @@
 // WideStarMapCoverCard — 宽屏星图页的单张竖向封面卡片。
 //
 // 与 WideProjectCoverCard 共用同一套网格尺寸与视觉结构（宽:高 = 0.72）：
-// 顶部书名区、折角、分隔线、正文、右下打开入口、左下更新时间。
+// 顶部书名区、折角、分隔线、正文、左下更新时间。
 // 本组件只负责一张星图卡的视觉与点击 / 长按菜单，不读取 ViewModel、不调用 Core。
 
 import { StarMapMeta } from '../../../../corebridge/dto/StarMapDtos'
@@ -105,13 +105,6 @@ export struct WideStarMapCoverCard {
           }
 
           Blank()
-
-          Text('打开')
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.font_primary'))
-            .width('100%')
-            .textAlign(TextAlign.End)
 
           Text(this.formatEditedAt(this.starmap.updatedAt))
             .fontSize(11)

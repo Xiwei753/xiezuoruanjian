@@ -168,8 +168,8 @@ export struct StarMapScreen {
   @State cameraScale: number = 1
   @State cameraOffsetX: number = 0
   @State cameraOffsetY: number = 0
-  /** 传给根 Scene 的相机快照字段：只在相机真正变化时替换，避免 build 中每帧新建对象。 */
-  private cameraViewport: Viewport = { zoomScale: 1, offsetX: 0, offsetY: 0 }
+  /** 传给根 Scene 的相机快照字段：只在相机真正变化时替换；必须是状态字段才会触发子树重算。 */
+  @State private cameraViewport: Viewport = { zoomScale: 1, offsetX: 0, offsetY: 0 }
 
   // 主题和适配
   @State themeConfig: ThemeConfig = HarmonyThemeAdapter.getInstance().getCurrentTheme()
