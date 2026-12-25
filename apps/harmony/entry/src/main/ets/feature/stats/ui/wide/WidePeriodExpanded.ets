@@ -115,12 +115,12 @@ export struct WidePeriodExpanded {
         SymbolGlyph($r('sys.symbol.chevron_down'))
           .fontSize(20)
           .fontColor([$r('sys.color.icon_secondary')])
-          .onClick(() => {
-            this.onClose()
-          })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        this.onClose()
+      })
 
       Blank()
 
@@ -253,11 +253,11 @@ export struct WidePeriodExpanded {
           SymbolGlyph($r('sys.symbol.chevron_down'))
             .fontSize(20)
             .fontColor([$r('sys.color.icon_secondary')])
-            .onClick(() => {
-              this.onClose()
-            })
         }
         .width('100%')
+        .onClick(() => {
+          this.onClose()
+        })
       }
       .layoutWeight(WIDE_SUMMARY_WEIGHT)
       .height('100%')
