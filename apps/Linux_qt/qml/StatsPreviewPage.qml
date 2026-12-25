@@ -767,7 +767,9 @@ Rectangle {
                         transformOrigin: Item.Center
                         color: Kirigami.Theme.alternateBackgroundColor
                         radius: Kirigami.Units.cornerRadius
-                        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
+                        // 选中时段的亮边框放在整张展开大框上，展开前后框体尺寸
+                        // 有明显变化；左侧摘要列只保留内容，不再套一层小框。
+                        border.color: Kirigami.Theme.highlightColor
                         border.width: 1
 
                         Flickable {

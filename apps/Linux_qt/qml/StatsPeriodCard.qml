@@ -74,11 +74,15 @@ Kirigami.ShadowedRectangle {
     readonly property bool hasSelection: !!(periodSummary && periodSummary.hasSelection !== false && periodSummary.range)
 
     radius: Kirigami.Units.cornerRadius
-    color: hoverArea.containsMouse
-        ? Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.alternateBackgroundColor, Kirigami.Theme.highlightColor, 0.1)
-        : Kirigami.Theme.alternateBackgroundColor
-    border.color: expanded || hoverArea.containsMouse ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-    border.width: 1
+    // 展开态的选中框由整张展开大框承担；本组件退化成大框内的摘要列，
+    // 不再单独画一个小框，避免看起来像“点开后卡片大小没变”。
+    color: expanded ? "transparent"
+        : (hoverArea.containsMouse
+            ? Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.alternateBackgroundColor, Kirigami.Theme.highlightColor, 0.1)
+            : Kirigami.Theme.alternateBackgroundColor)
+    border.color: expanded ? "transparent"
+        : (hoverArea.containsMouse ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast))
+    border.width: expanded ? 0 : 1
 
     Behavior on color { ColorAnimation { duration: motion.hoverMs } }
     Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
