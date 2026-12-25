@@ -112,8 +112,9 @@ export struct StatsScreen {
   private hasShown: boolean = false
   private pendingSnapshotRefresh: Promise<void[]> | null = null
   private pendingSnapshotRefreshKey: string = ""
-  // 展开请求也要防止旧响应覆盖用户后续操作。
+  // 展开请求也要防止旧响应覆盖用户后续操作；连续点击同一张卡也必须各自有唯一 token。
   private pendingOpenRequest: string = ''
+  private openRequestSeq: number = 0
 
   async aboutToAppear() {
     hilog.info(0x0000, 'StatsScreen', 'route name=Stats')
@@ -673,7 +674,7 @@ export struct StatsScreen {
 
   /** 宽屏点时段卡：数据与热力图备齐后再展开，展开过程不出现加载占位。 */
   private async openPeriodInWide(preset: string): Promise<void> {
-    const requestToken: string = `range:${preset}`
+    const requestToken: string = `range:${++this.openRequestSeq}:${preset}`
     this.pendingOpenRequest = requestToken
     let cached: WritingStatsExplorer | null = this.cachedExplorer(preset, '', '')
     if (cached === null) {
@@ -703,7 +704,7 @@ export struct StatsScreen {
       this.updateContinuationSnapshot()
       return
     }
-    const requestToken: string = 'lifetime'
+    const requestToken: string = `lifetime:${++this.openRequestSeq}`
     this.pendingOpenRequest = requestToken
     let cached: WritingStatsExplorer | null = this.cachedExplorer(STATS_PRESET_LIFETIME, '', '')
     if (cached === null) {

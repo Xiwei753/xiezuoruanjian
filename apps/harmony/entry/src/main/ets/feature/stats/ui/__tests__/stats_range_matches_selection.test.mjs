@@ -65,6 +65,12 @@ test('the respective layouts gate range-dependent cards and wide statistics has 
   assert.doesNotMatch(wide, /WideCalendarHeatmap/)
 })
 
+test('repeated panel opens keep a unique request token', () => {
+  assert.match(stats, /private openRequestSeq: number = 0/)
+  assert.match(stats, /const requestToken: string = `range:\$\{\+\+this\.openRequestSeq\}:\$\{preset\}`/)
+  assert.match(stats, /const requestToken: string = `lifetime:\$\{\+\+this\.openRequestSeq\}`/)
+})
+
 test('wide statistics expands and collapses with a drawer transition', () => {
   const wide = read('wide/WideStatisticsPage')
   const lifetime = read('wide/WideLifetimeSummary')
