@@ -65,12 +65,14 @@ test('the respective layouts gate range-dependent cards and wide statistics has 
   assert.doesNotMatch(wide, /WideCalendarHeatmap/)
 })
 
-test('wide statistics expands and collapses with a panel transition', () => {
+test('wide statistics expands and collapses with a drawer transition', () => {
   const wide = read('wide/WideStatisticsPage')
   const lifetime = read('wide/WideLifetimeSummary')
-  assert.match(wide, /private panelTransition\(\): TransitionEffect/)
-  assert.match(wide, /WidePeriodExpanded\(\{[\s\S]*?\}\)\s*\.transition\(this\.panelTransition\(\)\)/)
-  assert.match(wide, /WidePeriodCards\(\{[\s\S]*?\}\)\s*\.transition\(this\.panelTransition\(\)\)/)
-  assert.match(lifetime, /private panelTransition\(\): TransitionEffect/)
-  assert.match(lifetime, /\.transition\(this\.panelTransition\(\)\)/)
+  assert.match(wide, /private panelTransition\(edge: TransitionEdge\): TransitionEffect/)
+  assert.match(wide, /WidePeriodExpanded\(\{[\s\S]*?\}\)\s*\.transition\(this\.panelTransition\(TransitionEdge\.END\)\)/)
+  assert.match(wide, /WidePeriodCards\(\{[\s\S]*?\}\)\s*\.transition\(this\.panelTransition\(TransitionEdge\.START\)\)/)
+  assert.match(wide, /TransitionEffect\.move\(edge\)/)
+  assert.match(lifetime, /private panelTransition\(edge: TransitionEdge\): TransitionEffect/)
+  assert.match(lifetime, /\.transition\(this\.panelTransition\(TransitionEdge\.TOP\)\)/)
+  assert.match(lifetime, /TransitionEffect\.move\(edge\)/)
 })

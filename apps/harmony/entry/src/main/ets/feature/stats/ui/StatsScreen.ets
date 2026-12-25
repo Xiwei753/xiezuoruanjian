@@ -42,6 +42,11 @@ import { Routes, StatsRouteParams } from '../../../app/navigation/Routes'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 
+interface PeriodHeatmapCacheEntry {
+  days: WritingStatsHeatmapDay[]
+  loadedYears: number[]
+}
+
 interface StatsUiCache {
   selectedPeriod: string
   customStartDate: string
@@ -50,8 +55,11 @@ interface StatsUiCache {
   heatmapYear: number
   explorerKey: string
   explorer: WritingStatsExplorer | null
+  // 按周期缓存 Explorer 与时段热力图，重复展开/切换时段不再重新查询 Core。
+  explorers: Map<string, WritingStatsExplorer>
   heatmapYearCached: number
   heatmap: WritingStatsHeatmap | null
+  periodHeatmaps: Map<string, PeriodHeatmapCacheEntry>
 }
 
 let statsUiCache: StatsUiCache | null = null
@@ -104,6 +112,8 @@ export struct StatsScreen {
   private hasShown: boolean = false
   private pendingSnapshotRefresh: Promise<void[]> | null = null
   private pendingSnapshotRefreshKey: string = ""
+  // 展开请求也要防止旧响应覆盖用户后续操作。
+  private pendingOpenRequest: string = ''
 
   async aboutToAppear() {
     hilog.info(0x0000, 'StatsScreen', 'route name=Stats')
@@ -143,6 +153,9 @@ export struct StatsScreen {
       if (statsUiCache.explorer !== null && statsUiCache.explorerKey === cachedExplorerKey) {
         this.explorer = statsUiCache.explorer
         this.isLoading = false
+        this.applyCachedPeriodHeatmap(
+          statsUiCache.explorer.selected.range.startDate,
+          statsUiCache.explorer.selected.range.endDate)
       }
       if (statsUiCache.heatmap !== null && statsUiCache.heatmapYearCached === this.heatmapYear) {
         this.heatmap = statsUiCache.heatmap
@@ -154,6 +167,7 @@ export struct StatsScreen {
     // 只在本页实际可见时刷新；页面不可见时跳过，回到本页的 onShown 会重新拉取快照。
     this.syncChangedHandler = (_data: emitter.EventData): void => {
       if (this.hasShown && NavigationChromeStore.getInstance().getCurrentRole() === ScreenRole.Stats) {
+        this.clearStatsCaches()
         this.refreshStatsSnapshots(this.explorer !== null)
       }
     }
@@ -184,8 +198,10 @@ export struct StatsScreen {
         heatmapYear: this.heatmapYear,
         explorerKey: '',
         explorer: null,
+        explorers: new Map<string, WritingStatsExplorer>(),
         heatmapYearCached: -1,
-        heatmap: null
+        heatmap: null,
+        periodHeatmaps: new Map<string, PeriodHeatmapCacheEntry>()
       }
       return
     }
@@ -270,8 +286,10 @@ export struct StatsScreen {
       this.explorer = result.data
       this.saveUiCache()
       if (statsUiCache !== null) {
+        const cacheKey: string = statsExplorerCacheKey(preset, customStart, customEnd)
         statsUiCache.explorer = result.data
-        statsUiCache.explorerKey = statsExplorerCacheKey(preset, customStart, customEnd)
+        statsUiCache.explorerKey = cacheKey
+        statsUiCache.explorers.set(cacheKey, result.data)
       }
     } else {
       this.errorMessage = this.statsFailureMessage(result, '加载统计失败')
@@ -312,6 +330,27 @@ export struct StatsScreen {
     const sameRange: boolean = rangeKey === this.periodHeatmapRangeKey
     this.periodHeatmapRequestSeq += 1
     this.periodHeatmapRangeKey = rangeKey
+
+    const start: Date | null = parseIsoDate(startDate)
+    const end: Date | null = parseIsoDate(endDate)
+    if (start === null || end === null || formatIsoDate(start) !== startDate ||
+      formatIsoDate(end) !== endDate || start.getTime() > end.getTime()) {
+      this.periodHeatmapVisibleYears = []
+      this.periodHeatmapDays = []
+      this.periodHeatmapLoadedYears = []
+      this.periodHeatmapLoading = false
+      this.periodHeatmapError = '时段日期无效'
+      return
+    }
+    const cached: PeriodHeatmapCacheEntry | null = this.cachedPeriodHeatmap(rangeKey)
+    if (cached !== null) {
+      this.periodHeatmapVisibleYears = []
+      this.periodHeatmapDays = cached.days.slice()
+      this.periodHeatmapLoadedYears = cached.loadedYears.slice()
+      this.periodHeatmapLoading = false
+      this.periodHeatmapError = ''
+      return
+    }
     if (!sameRange) {
       this.periodHeatmapVisibleYears = []
     }
@@ -319,15 +358,6 @@ export struct StatsScreen {
     this.periodHeatmapLoadedYears = []
     this.periodHeatmapLoading = true
     this.periodHeatmapError = ''
-
-    const start: Date | null = parseIsoDate(startDate)
-    const end: Date | null = parseIsoDate(endDate)
-    if (start === null || end === null || formatIsoDate(start) !== startDate ||
-      formatIsoDate(end) !== endDate || start.getTime() > end.getTime()) {
-      this.periodHeatmapLoading = false
-      this.periodHeatmapError = '时段日期无效'
-      return
-    }
     if (sameRange && this.periodHeatmapVisibleYears.length > 0) {
       this.requestMissingPeriodHeatmapYears(rangeKey)
     }
@@ -414,6 +444,7 @@ export struct StatsScreen {
         if (!this.periodHeatmapLoadedYears.includes(year)) {
           this.periodHeatmapLoadedYears = this.periodHeatmapLoadedYears.concat([year])
         }
+        this.cachePeriodHeatmap(rangeKey, this.periodHeatmapDays, this.periodHeatmapLoadedYears)
       } else if (this.periodHeatmapError.length === 0) {
         this.periodHeatmapError = this.statsFailureMessage(result, '加载时段日历失败')
       }
@@ -481,6 +512,113 @@ export struct StatsScreen {
     return JSON.stringify([this.selectedPeriod, this.customStartDate, this.customEndDate])
   }
 
+  private cachedExplorer(preset: string, customStart: string, customEnd: string): WritingStatsExplorer | null {
+    if (statsUiCache === null) {
+      return null
+    }
+    const cached: WritingStatsExplorer | undefined =
+      statsUiCache.explorers.get(statsExplorerCacheKey(preset, customStart, customEnd))
+    return cached !== undefined ? cached : null
+  }
+
+  private cachedPeriodHeatmap(rangeKey: string): PeriodHeatmapCacheEntry | null {
+    if (statsUiCache === null) {
+      return null
+    }
+    const cached: PeriodHeatmapCacheEntry | undefined = statsUiCache.periodHeatmaps.get(rangeKey)
+    return cached !== undefined ? cached : null
+  }
+
+  private cachePeriodHeatmap(rangeKey: string, days: WritingStatsHeatmapDay[], loadedYears: number[]): void {
+    if (statsUiCache === null) {
+      return
+    }
+    statsUiCache.periodHeatmaps.set(rangeKey, {
+      days: days.slice(),
+      loadedYears: loadedYears.slice()
+    })
+  }
+
+  private clearStatsCaches(): void {
+    if (statsUiCache !== null) {
+      statsUiCache.explorers.clear()
+      statsUiCache.periodHeatmaps.clear()
+      statsUiCache.explorer = null
+      statsUiCache.explorerKey = ''
+    }
+  }
+
+  private applyCachedPeriodHeatmap(startDate: string, endDate: string): void {
+    const rangeKey: string = `${startDate}/${endDate}`
+    const cached: PeriodHeatmapCacheEntry | null = this.cachedPeriodHeatmap(rangeKey)
+    if (cached === null) {
+      return
+    }
+    this.periodHeatmapRequestSeq += 1
+    this.periodHeatmapRangeKey = rangeKey
+    this.periodHeatmapVisibleYears = []
+    this.periodHeatmapDays = cached.days.slice()
+    this.periodHeatmapLoadedYears = cached.loadedYears.slice()
+    this.periodHeatmapLoading = false
+    this.periodHeatmapError = ''
+  }
+
+  /** 展开前把该区间所有年份的每日数据备齐，避免展开后才出现“每日数据加载中”。 */
+  private async ensurePeriodHeatmapForRange(startDate: string, endDate: string): Promise<void> {
+    const rangeKey: string = `${startDate}/${endDate}`
+    const start: Date | null = parseIsoDate(startDate)
+    const end: Date | null = parseIsoDate(endDate)
+    if (start === null || end === null || start.getTime() > end.getTime()) {
+      return
+    }
+    const cached: PeriodHeatmapCacheEntry | null = this.cachedPeriodHeatmap(rangeKey)
+    const days: WritingStatsHeatmapDay[] = cached !== null ? cached.days.slice() : []
+    const loadedYears: number[] = cached !== null ? cached.loadedYears.slice() : []
+    let changed: boolean = false
+    for (let year: number = start.getFullYear(); year <= end.getFullYear(); year++) {
+      if (loadedYears.includes(year)) {
+        continue
+      }
+      const result: ResultEnvelope<WritingStatsHeatmap> | null =
+        await this.statsBridge.getPeriodWritingStatsHeatmap(year, (): boolean => true)
+      if (result === null) {
+        continue
+      }
+      if (result.success && result.data !== undefined) {
+        for (const day of result.data.days) {
+          if (day.date < startDate || day.date > endDate) {
+            continue
+          }
+          const existingIndex: number = days.findIndex((existing: WritingStatsHeatmapDay) =>
+            existing.date === day.date)
+          if (existingIndex >= 0) {
+            days[existingIndex] = day
+          } else {
+            days.push(day)
+          }
+        }
+        days.sort((left: WritingStatsHeatmapDay, right: WritingStatsHeatmapDay) =>
+          left.date.localeCompare(right.date))
+        loadedYears.push(year)
+        changed = true
+      }
+    }
+    if (changed) {
+      this.cachePeriodHeatmap(rangeKey, days, loadedYears)
+    }
+  }
+
+  private showExpandedPanel(panel: string, preset: string, explorer: WritingStatsExplorer): void {
+    this.pendingOpenRequest = ''
+    this.isLoading = false
+    this.errorMessage = ''
+    this.selectedPeriod = preset
+    this.explorer = explorer
+    this.applyCachedPeriodHeatmap(explorer.selected.range.startDate, explorer.selected.range.endDate)
+    this.expandedPanel = panel
+    this.updateContinuationSnapshot()
+  }
+
   private onDestinationShown(): void {
     // 一级 Tab 可能预建未显示的页面；只在实际显示时开始读统计。
     this.hasShown = true
@@ -513,36 +651,82 @@ export struct StatsScreen {
     hilog.debug(0x0000, 'StatsScreen', 'heatmap day selected date=%{public}s chars=%{public}d', date, chars)
   }
 
-  /** 窄屏顶部范围切换 / 宽屏点非自选卡：切时段并重新取快照。 */
+  /** 窄屏顶部范围切换：命中缓存立即切换，未命中才读取 Core。 */
   private selectPeriod(preset: string): void {
+    this.pendingOpenRequest = ''
+    const cached: WritingStatsExplorer | null = this.cachedExplorer(preset, '', '')
+    if (cached !== null) {
+      this.isLoading = false
+      this.errorMessage = ''
+      this.selectedPeriod = preset
+      this.explorer = cached
+      this.applyCachedPeriodHeatmap(cached.selected.range.startDate, cached.selected.range.endDate)
+      this.expandedPanel = STATS_PANEL_NONE
+      this.updateContinuationSnapshot()
+      return
+    }
     this.selectedPeriod = preset
     this.expandedPanel = STATS_PANEL_NONE
     this.loadExplorer(preset, '', '')
     this.updateContinuationSnapshot()
   }
 
-  /** 宽屏点时段卡：切到该时段并在原卡区展开三栏，不导航新页面。 */
-  private openPeriodInWide(preset: string): void {
-    this.selectedPeriod = preset
-    this.expandedPanel = STATS_PANEL_RANGE
-    this.loadExplorer(preset, '', '')
-    this.updateContinuationSnapshot()
+  /** 宽屏点时段卡：数据与热力图备齐后再展开，展开过程不出现加载占位。 */
+  private async openPeriodInWide(preset: string): Promise<void> {
+    const requestToken: string = `range:${preset}`
+    this.pendingOpenRequest = requestToken
+    let cached: WritingStatsExplorer | null = this.cachedExplorer(preset, '', '')
+    if (cached === null) {
+      await this.loadExplorer(preset, '', '', true)
+      if (this.pendingOpenRequest !== requestToken) {
+        return
+      }
+      cached = this.cachedExplorer(preset, '', '')
+      if (cached === null) {
+        this.pendingOpenRequest = ''
+        return
+      }
+    }
+    await this.ensurePeriodHeatmapForRange(
+      cached.selected.range.startDate, cached.selected.range.endDate)
+    if (this.pendingOpenRequest !== requestToken) {
+      return
+    }
+    this.showExpandedPanel(STATS_PANEL_RANGE, preset, cached)
   }
 
-  /** 宽屏点生涯横条：展开 / 收起生涯纪录 + 折线图。 */
-  private toggleLifetimePanel(): void {
+  /** 宽屏点生涯横条：展开 / 收起，展开前同样先备齐缓存。 */
+  private async toggleLifetimePanel(): Promise<void> {
     if (this.expandedPanel === STATS_PANEL_LIFETIME) {
+      this.pendingOpenRequest = ''
       this.expandedPanel = STATS_PANEL_NONE
       this.updateContinuationSnapshot()
       return
     }
-    this.selectedPeriod = STATS_PRESET_LIFETIME
-    this.expandedPanel = STATS_PANEL_LIFETIME
-    this.loadExplorer(STATS_PRESET_LIFETIME, '', '')
-    this.updateContinuationSnapshot()
+    const requestToken: string = 'lifetime'
+    this.pendingOpenRequest = requestToken
+    let cached: WritingStatsExplorer | null = this.cachedExplorer(STATS_PRESET_LIFETIME, '', '')
+    if (cached === null) {
+      await this.loadExplorer(STATS_PRESET_LIFETIME, '', '', true)
+      if (this.pendingOpenRequest !== requestToken) {
+        return
+      }
+      cached = this.cachedExplorer(STATS_PRESET_LIFETIME, '', '')
+      if (cached === null) {
+        this.pendingOpenRequest = ''
+        return
+      }
+    }
+    await this.ensurePeriodHeatmapForRange(
+      cached.selected.range.startDate, cached.selected.range.endDate)
+    if (this.pendingOpenRequest !== requestToken) {
+      return
+    }
+    this.showExpandedPanel(STATS_PANEL_LIFETIME, STATS_PRESET_LIFETIME, cached)
   }
 
   private closeExpandedPanel(): void {
+    this.pendingOpenRequest = ''
     this.expandedPanel = STATS_PANEL_NONE
     this.updateContinuationSnapshot()
   }
@@ -652,13 +836,13 @@ export struct StatsScreen {
             this.recordMountedContent('WideStatisticsPage')
           },
           onOpenPeriod: (preset: string): void => {
-            this.openPeriodInWide(preset)
+            void this.openPeriodInWide(preset)
           },
           onPickCustomRange: (): void => {
             this.openCustomRangePicker()
           },
           onToggleLifetime: (): void => {
-            this.toggleLifetimePanel()
+            void this.toggleLifetimePanel()
           },
           onCloseExpanded: (): void => {
             this.closeExpandedPanel()

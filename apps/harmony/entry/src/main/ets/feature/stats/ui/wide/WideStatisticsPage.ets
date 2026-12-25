@@ -40,9 +40,8 @@ const WIDE_SECTION_GAP_ASPECT: number = 37.4
 // 比普通段间距大，参考图里这一段留白明显更宽。
 const WIDE_LIFETIME_EXPANDED_GAP_ASPECT: number = 17.7
 const WIDE_BOTTOM_INSET_ASPECT: number = 30.4
-// 四卡与展开框切换：淡入淡出加轻微缩放，和 Qt 端统计面板过渡保持一致。
-const STATS_PANEL_TRANSITION_DURATION_MS: number = 180
-const STATS_PANEL_TRANSITION_SCALE: number = 0.985
+// 四卡与展开框切换：抽屉式横向推拉，四卡向左退出、展开框从右侧推入。
+const STATS_PANEL_TRANSITION_DURATION_MS: number = 200
 
 @Component
 export struct WideStatisticsPage {
@@ -66,16 +65,11 @@ export struct WideStatisticsPage {
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
 
-  private panelTransition(): TransitionEffect {
-    return TransitionEffect.opacity(0)
-      .combine(TransitionEffect.scale({
-        x: STATS_PANEL_TRANSITION_SCALE,
-        y: STATS_PANEL_TRANSITION_SCALE
-      }))
-      .animation({
-        duration: STATS_PANEL_TRANSITION_DURATION_MS,
-        curve: Curve.EaseOut
-      })
+  private panelTransition(edge: TransitionEdge): TransitionEffect {
+    return TransitionEffect.move(edge).animation({
+      duration: STATS_PANEL_TRANSITION_DURATION_MS,
+      curve: Curve.EaseInOut
+    })
   }
 
   build() {
@@ -122,48 +116,42 @@ export struct WideStatisticsPage {
             } else {
               this.SectionGap()
 
-              if (this.expandedPanel === STATS_PANEL_RANGE) {
-                WidePeriodExpanded({
-                  selectedPeriod: this.selectedPeriod,
-                  selected: this.explorer.selected,
-                  selectionMatches: this.selectionMatches,
-                  historyScope: this.explorer.historyScope,
-                  isLoading: this.isLoading,
-                  periodHeatmapDays: this.periodHeatmapDays,
-                  periodHeatmapLoadedYears: this.periodHeatmapLoadedYears,
-                  periodHeatmapLoading: this.periodHeatmapLoading,
-                  periodHeatmapError: this.periodHeatmapError,
-                  onClose: (): void => {
-                    this.onCloseExpanded()
-                  },
-                  onRetry: (): void => {
-                    this.onRetry()
-                  },
-                  onRetryPeriodHeatmap: (): void => {
-                    this.onRetryPeriodHeatmap()
-                  },
-                  onVisiblePeriodHeatmapYears: (years: number[]): void => {
-                    this.onVisiblePeriodHeatmapYears(years)
+              Stack({ alignContent: Alignment.TopStart }) {
+                if (this.selectionMatches) {
+                  if (this.expandedPanel === STATS_PANEL_RANGE) {
+                    WidePeriodExpanded({
+                      selectedPeriod: this.selectedPeriod,
+                      selected: this.explorer.selected,
+                      selectionMatches: this.selectionMatches,
+                      historyScope: this.explorer.historyScope,
+                      isLoading: this.isLoading,
+                      periodHeatmapDays: this.periodHeatmapDays,
+                      periodHeatmapLoadedYears: this.periodHeatmapLoadedYears,
+                      periodHeatmapLoading: this.periodHeatmapLoading,
+                      periodHeatmapError: this.periodHeatmapError,
+                      onClose: (): void => {
+                        this.onCloseExpanded()
+                      },
+                      onRetry: (): void => {
+                        this.onRetry()
+                      },
+                      onRetryPeriodHeatmap: (): void => {
+                        this.onRetryPeriodHeatmap()
+                      },
+                      onVisiblePeriodHeatmapYears: (years: number[]): void => {
+                        this.onVisiblePeriodHeatmapYears(years)
+                      }
+                    })
+                      .transition(this.panelTransition(TransitionEdge.END))
+                  } else {
+                    this.PeriodCards()
                   }
-                })
-                  .transition(this.panelTransition())
-              } else {
-                WidePeriodCards({
-                  cards: this.explorer.periodCards,
-                  selectedPeriod: this.selectedPeriod,
-                  isLoading: this.isLoading,
-                  onOpenPeriod: (preset: string): void => {
-                    this.onOpenPeriod(preset)
-                  },
-                  onPickCustomRange: (): void => {
-                    this.onPickCustomRange()
-                  },
-                  onRetry: (): void => {
-                    this.onRetry()
-                  }
-                })
-                  .transition(this.panelTransition())
+                } else {
+                  this.PeriodCards()
+                }
               }
+              .width('100%')
+              .clip(true)
               this.SectionGap()
             }
 
@@ -190,6 +178,25 @@ export struct WideStatisticsPage {
     .onAppear(() => {
       this.onMounted()
     })
+  }
+
+  @Builder
+  PeriodCards() {
+    WidePeriodCards({
+      cards: this.explorer.periodCards,
+      selectedPeriod: this.selectedPeriod,
+      isLoading: this.isLoading,
+      onOpenPeriod: (preset: string): void => {
+        this.onOpenPeriod(preset)
+      },
+      onPickCustomRange: (): void => {
+        this.onPickCustomRange()
+      },
+      onRetry: (): void => {
+        this.onRetry()
+      }
+    })
+      .transition(this.panelTransition(TransitionEdge.START))
   }
 
   /** 顶部留白：高度 = 内容宽度 / 42.3（约 23vp @973vp）。 */
