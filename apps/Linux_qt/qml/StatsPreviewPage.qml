@@ -136,8 +136,7 @@ Rectangle {
         const columnHeight = pageFlick.height - Kirigami.Units.gridUnit * 4
         const errorExtra = root.statsError.length > 0 ? 40 + Kirigami.Units.largeSpacing : 0
         return Math.max(Kirigami.Units.gridUnit * 26,
-            Math.round(columnHeight - Kirigami.Units.gridUnit * 4
-                       - Kirigami.Units.largeSpacing - errorExtra))
+            Math.round(columnHeight - errorExtra - Kirigami.Units.largeSpacing * 2))
     }
     readonly property real lifetimeBoxHeight: lifetimeCollapsedHeightPx
         + (lifetimeExpandedHeightPx - lifetimeCollapsedHeightPx) * lifetimeReveal
@@ -145,6 +144,7 @@ Rectangle {
     // 时段卡展开/收起用点击卡片矩形作为抽屉起点：展开时左缘往左、右缘往右，
     // 收起时反向缩回原卡片；起点在页面坐标、按 periodStage 局部坐标存。
     property rect drawerStartRect: Qt.rect(0, 0, 0, 0)
+    property int drawerOriginIndex: -1
     property real drawerReveal: root.expandedPanel !== "" && root.expandedPanel !== "lifetime" ? 1 : 0
     Behavior on drawerReveal {
         NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
@@ -394,8 +394,9 @@ Rectangle {
         collapseGuardTimer.restart()
     }
 
-    function openPeriod(preset, clickX, clickY, cardX, cardY, cardWidth, cardHeight) {
+    function openPeriod(preset, clickX, clickY, cardX, cardY, cardWidth, cardHeight, originIndex) {
         root.disarmCollapseGuard()
+        root.drawerOriginIndex = typeof originIndex === "number" ? originIndex : -1
         if (typeof cardX === "number" && typeof cardY === "number"
                 && typeof cardWidth === "number" && typeof cardHeight === "number"
                 && cardWidth > 0 && cardHeight > 0) {
@@ -535,9 +536,15 @@ Rectangle {
                     Layout.preferredHeight: root.lifetimeBoxHeight
                     implicitHeight: root.lifetimeBoxHeight
                     radius: Kirigami.Units.cornerRadius
-                    color: Kirigami.Theme.alternateBackgroundColor
-                    border.color: root.lifetimeReveal > 0 ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
+                    color: lifetimeHeaderMouse.containsMouse
+                        ? Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.alternateBackgroundColor, Kirigami.Theme.highlightColor, 0.1)
+                        : Kirigami.Theme.alternateBackgroundColor
+                    border.color: root.lifetimeReveal > 0 || lifetimeHeaderMouse.containsMouse
+                        ? Kirigami.Theme.highlightColor
+                        : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                     border.width: 1
+                    Behavior on color { ColorAnimation { duration: motion.hoverMs } }
+                    Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
 
                     ColumnLayout {
                         id: lifetimeColumn
@@ -650,6 +657,7 @@ Rectangle {
                             }
 
                             MouseArea {
+                                id: lifetimeHeaderMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -722,6 +730,10 @@ Rectangle {
                     visible: root.lifetimeReveal < 1
                     opacity: 1 - root.lifetimeReveal
                     clip: true
+                    // 生涯展开时把下方时段卡整体向下推走；收起时拉回原位。
+                    transform: Translate {
+                        y: root.lifetimeReveal * Kirigami.Units.gridUnit * 5
+                    }
 
                     readonly property bool detailTarget: root.expandedPanel !== ""
                         && root.expandedPanel !== "lifetime"
@@ -738,7 +750,6 @@ Rectangle {
                         id: periodCardsFlick
                         anchors.fill: parent
                         visible: !periodStage.detailTarget || root.drawerReveal < 1
-                        opacity: 1 - root.drawerReveal
                         clip: true
                         acceptedButtons: Qt.NoButton
                         contentWidth: Math.max(width, periodCardGrid.implicitWidth)
@@ -762,7 +773,11 @@ Rectangle {
                                 model: 4
 
                                 delegate: StatsPeriodCard {
+                                    id: periodCard
                                     required property int index
+                                    readonly property int drawerDirection: root.drawerOriginIndex < 0 ? 0
+                                        : (index < root.drawerOriginIndex ? -1
+                                            : (index > root.drawerOriginIndex ? 1 : 0))
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     Layout.minimumWidth: Kirigami.Units.gridUnit * 12
@@ -770,11 +785,19 @@ Rectangle {
                                     periodSummary: root.periodCards[index] || null
                                     expanded: false
                                     pageRoot: root
+                                    // 展开时其余卡片被抽屉往左右两边挤开，收起时滑回原位。
+                                    transform: Translate {
+                                        x: periodCard.drawerDirection
+                                            * (periodCard.width * 0.35 + Kirigami.Units.gridUnit)
+                                            * root.drawerReveal
+                                    }
+                                    opacity: drawerDirection === 0
+                                        ? 1 : Math.max(0, 1 - root.drawerReveal * 1.15)
                                     onClicked: function(clickX, clickY, cardX, cardY,
                                                         cardWidth, cardHeight) {
                                         root.openPeriod(periodSummary ? periodSummary.preset : "",
                                                         clickX, clickY, cardX, cardY,
-                                                        cardWidth, cardHeight)
+                                                        cardWidth, cardHeight, index)
                                     }
                                 }
                             }
@@ -863,7 +886,12 @@ Rectangle {
                 // ── 底部陪伴条：口径是自然日历跨度，不是实际写作天数 ──
                 Kirigami.ShadowedRectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 4
+                    // 生涯展开时不保留陪伴条；随高度过渡一起淡出并收掉自身高度。
+                    visible: root.lifetimeReveal < 1
+                    opacity: 1 - root.lifetimeReveal
+                    Layout.minimumHeight: 0
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 4 * (1 - root.lifetimeReveal)
+                    clip: true
                     radius: Kirigami.Units.cornerRadius
                     color: Kirigami.Theme.alternateBackgroundColor
                     border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
