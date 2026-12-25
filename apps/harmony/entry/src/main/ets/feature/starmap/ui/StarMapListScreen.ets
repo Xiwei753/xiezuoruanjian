@@ -258,9 +258,12 @@ export struct StarMapListScreen {
         // StarMapMeta 是普通 DTO interface，不是 @ObservedV2/@Trace 对象，
         // 原地修改 title 不会触发可靠刷新。重新从 Core 加载列表确保数据一致。
         await this.loadStarMaps()
+      } else {
+        this.getUIContext().getPromptAction().showToast({ message: result.userMessage ?? '重命名星图失败' })
       }
     } catch (err) {
       hilog.error(0x0000, 'StarMapListScreen', `renameStarMap error: ${JSON.stringify(err)}`)
+      this.getUIContext().getPromptAction().showToast({ message: '重命名星图失败' })
     } finally {
       this.renameTarget = null
       this.renameInput = ''
@@ -307,9 +310,13 @@ export struct StarMapListScreen {
       const result = await bridge.deleteStarMap(target.starmapId)
       if (result.success) {
         this.starMaps = this.starMaps.filter((s: StarMapMeta) => s.starmapId !== target.starmapId)
+      } else {
+        // 失败保留当前列表，并反馈 Core 返回的错误，不把操作失败当作列表加载失败。
+        this.getUIContext().getPromptAction().showToast({ message: result.userMessage ?? '删除星图失败' })
       }
     } catch (err) {
       hilog.error(0x0000, 'StarMapListScreen', `deleteStarMap error: ${JSON.stringify(err)}`)
+      this.getUIContext().getPromptAction().showToast({ message: '删除星图失败' })
     } finally {
       this.deleteTarget = null
     }
