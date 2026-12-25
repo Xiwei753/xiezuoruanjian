@@ -32,7 +32,7 @@ Kirigami.ShadowedRectangle {
     /// 页面根节点；用于把点击位置换算成页面坐标，供展开后的防误触判断。
     property var pageRoot: null
 
-    signal clicked(real clickX, real clickY)
+    signal clicked(real clickX, real clickY, real cardX, real cardY, real cardWidth, real cardHeight)
 
     // ── 数值补间：只在真实数值之间过渡；字段缺失/为 null 时保持 "—"，不伪造 0 ──
     property real _totalValue: 0
@@ -308,9 +308,11 @@ Kirigami.ShadowedRectangle {
         onClicked: {
             if (root.pageRoot) {
                 var p = hoverArea.mapToItem(root.pageRoot, hoverArea.mouseX, hoverArea.mouseY)
-                root.clicked(p.x, p.y)
+                var tl = hoverArea.mapToItem(root.pageRoot, 0, 0)
+                root.clicked(p.x, p.y, tl.x, tl.y, hoverArea.width, hoverArea.height)
             } else {
-                root.clicked(hoverArea.mouseX, hoverArea.mouseY)
+                root.clicked(hoverArea.mouseX, hoverArea.mouseY, 0, 0,
+                             hoverArea.width, hoverArea.height)
             }
         }
     }

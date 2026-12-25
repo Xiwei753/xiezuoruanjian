@@ -142,6 +142,14 @@ Rectangle {
     readonly property real lifetimeBoxHeight: lifetimeCollapsedHeightPx
         + (lifetimeExpandedHeightPx - lifetimeCollapsedHeightPx) * lifetimeReveal
 
+    // 时段卡展开/收起用点击卡片矩形作为抽屉起点：展开时左缘往左、右缘往右，
+    // 收起时反向缩回原卡片；起点在页面坐标、按 periodStage 局部坐标存。
+    property rect drawerStartRect: Qt.rect(0, 0, 0, 0)
+    property real drawerReveal: root.expandedPanel !== "" && root.expandedPanel !== "lifetime" ? 1 : 0
+    Behavior on drawerReveal {
+        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
+    }
+
     // ── 派生数据：字段缺失时退化为空，渲染层再决定显示 "—" ──
     readonly property var lifetime: explorer && explorer.lifetime ? explorer.lifetime : null
     // 总览可以保留最近快照，展开详情只消费自身时段的数据。
@@ -386,8 +394,16 @@ Rectangle {
         collapseGuardTimer.restart()
     }
 
-    function openPeriod(preset, clickX, clickY) {
+    function openPeriod(preset, clickX, clickY, cardX, cardY, cardWidth, cardHeight) {
         root.disarmCollapseGuard()
+        if (typeof cardX === "number" && typeof cardY === "number"
+                && typeof cardWidth === "number" && typeof cardHeight === "number"
+                && cardWidth > 0 && cardHeight > 0) {
+            var stagePoint = periodStage.mapFromItem(root, cardX, cardY)
+            root.drawerStartRect = Qt.rect(stagePoint.x, stagePoint.y, cardWidth, cardHeight)
+        } else {
+            root.drawerStartRect = Qt.rect(0, 0, periodStage.width, periodStage.height)
+        }
         if (preset === "custom") {
             // 手稿约定：自选卡点开先弹起止日期 Dialog，确认后才以实际区间展开。
             customRangeDialog.prepare(root.startDate, root.endDate)
@@ -707,33 +723,22 @@ Rectangle {
                     opacity: 1 - root.lifetimeReveal
                     clip: true
 
-                    readonly property bool showDetail: root.expandedPanel !== ""
+                    readonly property bool detailTarget: root.expandedPanel !== ""
                         && root.expandedPanel !== "lifetime"
-                    property real overviewOpacity: showDetail ? 0 : 1
-                    property real detailOpacity: showDetail ? 1 : 0
-                    property real overviewScale: showDetail ? 0.985 : 1
-                    property real detailScale: showDetail ? 1 : 0.985
-
-                    Behavior on overviewOpacity {
-                        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on detailOpacity {
-                        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on overviewScale {
-                        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on detailScale {
-                        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
-                    }
+                    readonly property rect fromRect: root.drawerStartRect.width > 0
+                        ? root.drawerStartRect : Qt.rect(0, 0, width, height)
+                    readonly property real drawerX: fromRect.x * (1 - root.drawerReveal)
+                    readonly property real drawerY: fromRect.y * (1 - root.drawerReveal)
+                    readonly property real drawerWidth: fromRect.width
+                        + (width - fromRect.width) * root.drawerReveal
+                    readonly property real drawerHeight: fromRect.height
+                        + (height - fromRect.height) * root.drawerReveal
 
                     Flickable {
                         id: periodCardsFlick
                         anchors.fill: parent
-                        visible: periodStage.overviewOpacity > 0
-                        opacity: periodStage.overviewOpacity
-                        scale: periodStage.overviewScale
-                        transformOrigin: Item.Center
+                        visible: !periodStage.detailTarget || root.drawerReveal < 1
+                        opacity: 1 - root.drawerReveal
                         clip: true
                         acceptedButtons: Qt.NoButton
                         contentWidth: Math.max(width, periodCardGrid.implicitWidth)
@@ -765,9 +770,11 @@ Rectangle {
                                     periodSummary: root.periodCards[index] || null
                                     expanded: false
                                     pageRoot: root
-                                    onClicked: function(clickX, clickY) {
+                                    onClicked: function(clickX, clickY, cardX, cardY,
+                                                        cardWidth, cardHeight) {
                                         root.openPeriod(periodSummary ? periodSummary.preset : "",
-                                                        clickX, clickY)
+                                                        clickX, clickY, cardX, cardY,
+                                                        cardWidth, cardHeight)
                                     }
                                 }
                             }
@@ -775,11 +782,12 @@ Rectangle {
                     }
 
                     Kirigami.ShadowedRectangle {
-                        anchors.fill: parent
-                        visible: periodStage.detailOpacity > 0
-                        opacity: periodStage.detailOpacity
-                        scale: periodStage.detailScale
-                        transformOrigin: Item.Center
+                        x: periodStage.drawerX
+                        y: periodStage.drawerY
+                        width: periodStage.drawerWidth
+                        height: periodStage.drawerHeight
+                        visible: periodStage.detailTarget || root.drawerReveal > 0
+                        clip: true
                         color: Kirigami.Theme.alternateBackgroundColor
                         radius: Kirigami.Units.cornerRadius
                         // 选中时段的亮边框放在整张展开大框上，展开前后框体尺寸
