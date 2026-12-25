@@ -427,7 +427,7 @@ Rectangle {
     // 塞一次整日汇总查询。
     Timer {
         id: writingStatusRefreshTimer
-        interval: 180
+        interval: 320
         repeat: false
         onTriggered: root.refreshWritingStatusData()
     }
@@ -1329,7 +1329,9 @@ Rectangle {
                         anchors.fill: parent
                         anchors.leftMargin: Kirigami.Units.smallSpacing
                         anchors.rightMargin: Kirigami.Units.smallSpacing
-                        anchors.topMargin: Kirigami.Units.smallSpacing
+                        // 正文视口顶边与顶栏底线齐平；保留 topMargin 会在顶栏与
+                        // 正文裁剪线之间露出一条通宽浅色带，字消失的位置也会低一截。
+                        anchors.topMargin: 0
                         anchors.bottomMargin: Kirigami.Units.smallSpacing
 
                         // Paper background 跟随正文列的可用宽度。

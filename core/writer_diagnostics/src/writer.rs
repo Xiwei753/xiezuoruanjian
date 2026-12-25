@@ -3,7 +3,7 @@
 //! 把 Android `PersistentLogWriter.kt` 的有序队列/屏障语义搬到 Rust：
 //! - 单一 writer 线程独占文件 I/O
 //! - 命令队列：Append / FlushBarrier / ClearBarrier
-//! - 日志目录全局最多 5 文件（1 MiB 轮转 + 全局裁剪）
+//! - 日志目录全局最多 4 文件（512 KiB 轮转 + 全局裁剪）
 //! - flush/clear 返回 Boolean 表示成功
 //! - 落盘健康位
 //! - 日志文件名：`sujian-current-{build_key}.log`，build_key 从 init 传入
@@ -26,10 +26,10 @@ use std::time::{Duration, Instant};
 
 /// 日志文件前缀。
 const LOG_PREFIX: &str = "sujian-current";
-/// 单文件大小上限：1 MiB。
-const MAX_FILE_SIZE: u64 = 1024 * 1024;
+/// 单文件大小上限：512 KiB。
+const MAX_FILE_SIZE: u64 = 512 * 1024;
 /// 日志目录全局最多保留的文件数（当前 + 轮转）。
-const MAX_TOTAL_LOG_FILES: usize = 5;
+const MAX_TOTAL_LOG_FILES: usize = 4;
 /// flush/clear 等待上限：writer 死亡时调用方不能永久挂起。
 const BARRIER_TIMEOUT_MS: u64 = 5_000;
 
@@ -294,7 +294,7 @@ fn write_batch(s: &'static WriterState, batch: &[String]) -> bool {
     file.flush().is_ok()
 }
 
-/// 当前文件超过 1 MiB 时移动到带时间戳的轮转文件，然后裁剪旧日志。
+/// 当前文件超过 512 KiB 时移动到带时间戳的轮转文件，然后裁剪旧日志。
 fn rotate_if_needed(log_dir: &Path, current_file: &Path) -> bool {
     let metadata = match fs::metadata(current_file) {
         Ok(m) => m,
@@ -323,7 +323,7 @@ fn rotate_if_needed(log_dir: &Path, current_file: &Path) -> bool {
 /// 全局裁剪日志文件：扫描整个 `log_dir` 中所有 `sujian-current*.log`，
 /// 按 `modified()` 从新到旧排序；当前正在写的 `current_file` 固定排除，
 /// 其余文件按时间保留到总数 `MAX_TOTAL_LOG_FILES` 个（含 current），多的直接删。
-/// 这样换 build 也不会重新获得一套"5 个名额"。
+/// 这样换 build 也不会重新获得一套新的日志名额。
 fn prune_old_logs_global(log_dir: &Path, current_file: &Path) -> bool {
     let entries = match fs::read_dir(log_dir) {
         Ok(e) => e,

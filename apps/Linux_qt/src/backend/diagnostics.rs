@@ -207,7 +207,7 @@ pub struct SystemInfo {
 // 只读 /proc 的统计字段，不读取正文或任何用户数据；所有读取失败都静默跳过。
 
 /// 资源采样间隔（毫秒字段用同一常量换算）
-const RESOURCE_SAMPLE_INTERVAL: Duration = Duration::from_secs(30);
+const RESOURCE_SAMPLE_INTERVAL: Duration = Duration::from_secs(300);
 
 /// 首个样本的延迟：给启动阶段留出稳定时间
 const RESOURCE_SAMPLE_INITIAL_DELAY: Duration = Duration::from_secs(5);
@@ -462,7 +462,7 @@ fn insert_queue_occupancy_fields(fields: &mut BTreeMap<String, serde_json::Value
 
 /// 启动进程资源采样线程（幂等）
 ///
-/// 线程名 `process-resource-monitor`：首个样本在启动 5 秒后采集，此后每 30 秒
+/// 线程名 `process-resource-monitor`：首个样本在启动 5 秒后采集，此后每 5 分钟
 /// 发一条 `process.resource` 诊断事件（RSS/PSS/线程数/进程 CPU 与 top 3 线程）。
 ///
 /// 重复调用直接返回；spawn 失败只 warn，不 panic，也不影响启动流程。
@@ -478,7 +478,7 @@ pub fn start_process_resource_monitor() {
     }
 }
 
-/// 采样线程主体：首样本延迟 5 秒，此后每 30 秒一条 process.resource 事件。
+/// 采样线程主体：首样本延迟 5 秒，此后每 5 分钟一条 process.resource 事件。
 fn run_process_resource_monitor() {
     let mut baseline: Option<(u64, Instant)> = None;
     let mut previous_thread_ticks: std::collections::HashMap<u64, u64> =
@@ -576,7 +576,7 @@ fn run_process_resource_monitor() {
         );
 
         // Issue #1062 三.4：模型 session 生命周期与保存/统计队列的占用。
-        // 两类读取都只做只读快照，不和 30 秒采样周期之外的逻辑耦合。
+        // 两类读取都只做只读快照，不和 5 分钟采样周期之外的逻辑耦合。
         insert_model_lifetime_fields(&mut fields);
         insert_queue_occupancy_fields(&mut fields);
 

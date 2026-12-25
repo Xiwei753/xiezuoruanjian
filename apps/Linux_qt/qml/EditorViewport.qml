@@ -317,7 +317,12 @@ Item {
         readonly property bool editorIsScrolling: ScrollBar.vertical.active || desktopWheelHandler.active || (contentItem && ((contentItem.moving !== undefined && contentItem.moving) || (contentItem.flicking !== undefined && contentItem.flicking)))
         property bool editorAnimationSuppressed: false
         anchors.fill: parent
-        anchors.margins: dt.sp20
+        anchors.leftMargin: dt.sp20
+        anchors.rightMargin: dt.sp20
+        // 顶部不缩进：滚动时正文裁剪线必须与顶栏底线对齐，不能在顶栏
+        // 下方留出一条空白的 20px 顶边（之前由 anchors.margins 的 top 侧造成）。
+        anchors.topMargin: 0
+        anchors.bottomMargin: dt.sp20
         clip: true
         contentWidth: availableWidth
         contentHeight: Math.max(sujianEditor.content_height, editorCanvas.emptyContentMinimumHeight)

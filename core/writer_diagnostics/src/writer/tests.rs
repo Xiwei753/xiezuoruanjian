@@ -73,7 +73,7 @@ fn disabled_drops_events() {
 }
 
 #[test]
-fn prune_global_keeps_max_5_files() {
+fn prune_global_keeps_max_files() {
     let _lock = lock();
     let tmp = tempfile::tempdir().unwrap();
     let log_dir = tmp.path().join("log");
@@ -106,7 +106,7 @@ fn prune_global_keeps_max_5_files() {
 }
 
 #[test]
-fn rotate_then_prune_keeps_max_5_files() {
+fn rotate_then_prune_keeps_max_files() {
     let _lock = lock();
     let tmp = tempfile::tempdir().unwrap();
     let log_dir = tmp.path().join("log");
@@ -119,7 +119,7 @@ fn rotate_then_prune_keeps_max_5_files() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 
-    // 创建当前 build 的日志文件，大小超过 1 MiB
+    // 创建当前 build 的日志文件，大小超过单文件上限
     let current_file = log_dir.join("sujian-current-currentbuild.log");
     fs::File::create(&current_file)
         .unwrap()
@@ -155,21 +155,21 @@ fn rotate_then_prune_keeps_max_5_files() {
 
 /// 验证 Issue #682 评论 5658905879 指出的边界 bug 已修复：
 /// 新 build 首次写入时 current_file 不存在，修复前 prune_old_logs_global 用
-/// `current_file.exists()` 决定预留位置导致 reserve_for_current=0，5 个旧 build
-/// 日志全部保留；随后 OpenOptions::create(true) 再创建新 current，目录变成 6 个
-/// 文件，超过 MAX_TOTAL_LOG_FILES=5。修复后 prune_old_logs_global 固定给 current
-/// 预留 1 个名额，新 build 首次写入后目录最多保留 MAX_TOTAL_LOG_FILES 个文件。
+/// `current_file.exists()` 决定预留位置导致 reserve_for_current=0，旧 build
+/// 日志全部保留；随后 OpenOptions::create(true) 再创建新 current，目录超过
+/// MAX_TOTAL_LOG_FILES。修复后 prune_old_logs_global 固定给 current 预留 1 个名额，
+/// 新 build 首次写入后目录最多保留 MAX_TOTAL_LOG_FILES 个文件。
 ///
 /// 修复后断言：count <= MAX_TOTAL_LOG_FILES 且新 build 的 current 文件存在。
 #[test]
-fn new_build_first_write_keeps_max_5_files() {
+fn new_build_first_write_keeps_max_files() {
     let _lock = lock();
     let tmp = tempfile::tempdir().unwrap();
     let log_dir = tmp.path().join("log");
     fs::create_dir_all(&log_dir).unwrap();
 
-    // 先在目录里放 5 个旧 build 的日志文件，间隔 10ms 修改时间确保排序正确。
-    for i in 0..5 {
+    // 先在目录里放超过上限的旧 build 日志文件，间隔 10ms 修改时间确保排序正确。
+    for i in 0..(MAX_TOTAL_LOG_FILES + 1) {
         let path = log_dir.join(format!("sujian-current-old{i}.log"));
         fs::write(&path, "old build log content\n").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(10));

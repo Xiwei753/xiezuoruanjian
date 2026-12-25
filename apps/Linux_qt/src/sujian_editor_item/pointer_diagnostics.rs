@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use super::frame_submission::{PointerFramePhase, PointerFrameSubmission, SubmittedPointerFrame};
 
-const MOVE_SAMPLE_INTERVAL: Duration = Duration::from_millis(34);
+const MOVE_SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct MoveBatch {
@@ -206,6 +206,11 @@ impl PointerDiagnostics {
     ) {
         if kind == 1 && !writer_diagnostics::logger::is_detailed_enabled() {
             self.window_moves.flush("window", self.active_sequence);
+            return;
+        }
+        // 未按键时正文外的鼠标移动只制造日志噪音（左侧目录、顶栏经过等）；
+        // 按下/抬起、滚轮和正文内移动仍完整保留，便于还原操作轨迹。
+        if kind == 1 && !inside_editor && buttons == 0 {
             return;
         }
         if kind == 2 || kind == 5 {

@@ -660,288 +660,301 @@ Rectangle {
         // Tree list
         // Issue #835：按层级渲染 —— 卷是可折叠分组头（WritingTreeGroupHeader），
         // 卷展开时紧接其章节行。取代旧 flat ListView 把 volume 当 36px 列表行的画法。
-        ScrollView {
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            // Issue #782 评论 5855709706: 桌面鼠标左键不能按住空白处拖页面。
-            Component.onCompleted: {
-                if (contentItem) contentItem.acceptedButtons = Qt.NoButton
-            }
 
-            ListView {
-                id: treeListView
-                objectName: "chapterDirectoryView"
-                model: treeModel
-                onVisibleChanged: {
-                    root.scheduleDropTargetRefresh()
-                    root.scheduleChapterReveal()
+            ScrollView {
+                anchors.fill: parent
+                clip: true
+                // Issue #782 评论 5855709706: 桌面鼠标左键不能按住空白处拖页面。
+                Component.onCompleted: {
+                    if (contentItem) contentItem.acceptedButtons = Qt.NoButton
                 }
-                onHeightChanged: {
-                    root.scheduleDropTargetRefresh()
-                    root.scheduleChapterReveal()
-                }
-                onWidthChanged: root.scheduleDropTargetRefresh()
-                onContentYChanged: root.scheduleDropTargetRefresh()
-                onOriginYChanged: root.scheduleDropTargetRefresh()
-                onContentHeightChanged: root.scheduleDropTargetRefresh()
-                // Issue #842: 桌面鼠标左键不能按住空白处拖页面，
-                // 保留滚轮/触摸板/滚动条/触屏滚动。
-                acceptedButtons: Qt.NoButton
-                // 行 delegate 只依赖模型字段与 root 状态，复用后滚动/刷新不必反复
-                // 创建整棵行组件（卷头、章节行、菜单按钮）。
-                reuseItems: true
-                delegate: Item {
-                    width: treeListView.width
-                    height: model.rowType === "volume" ? root.volumeRowHeight
-                                                    : root.chapterRowHeight
 
-                    Rectangle {
-                        readonly property bool volumeSelected: model.rowType === "volume"
-                                && String(root.selectedVolumeId) === String(model.itemId)
-                        visible: volumeSelected
-                        anchors.fill: parent
-                        radius: Kirigami.Units.cornerRadius
-                        color: Kirigami.Theme.highlightColor
+                ListView {
+                    id: treeListView
+                    objectName: "chapterDirectoryView"
+                    model: treeModel
+                    onVisibleChanged: {
+                        root.scheduleDropTargetRefresh()
+                        root.scheduleChapterReveal()
                     }
-
-                    Rectangle {
-                        visible: model.rowType === "volume"
-                                 && root.isReferenceNeighbor("volume", model.itemId)
-                        anchors.fill: parent
-                        radius: Kirigami.Units.cornerRadius
-                        color: "transparent"
-                        border.color: Kirigami.Theme.highlightColor
-                        border.width: 2
-                        z: 9
+                    onHeightChanged: {
+                        root.scheduleDropTargetRefresh()
+                        root.scheduleChapterReveal()
                     }
+                    onWidthChanged: root.scheduleDropTargetRefresh()
+                    onContentYChanged: root.scheduleDropTargetRefresh()
+                    onOriginYChanged: root.scheduleDropTargetRefresh()
+                    onContentHeightChanged: root.scheduleDropTargetRefresh()
+                    // Issue #842: 桌面鼠标左键不能按住空白处拖页面，
+                    // 保留滚轮/触摸板/滚动条/触屏滚动。
+                    acceptedButtons: Qt.NoButton
+                    // 行 delegate 只依赖模型字段与 root 状态，复用后滚动/刷新不必反复
+                    // 创建整棵行组件（卷头、章节行、菜单按钮）。
+                    reuseItems: true
+                    delegate: Item {
+                        width: treeListView.width
+                        height: model.rowType === "volume" ? root.volumeRowHeight
+                                                        : root.chapterRowHeight
 
-                    // ── 卷分组头 ──
-                    WritingTreeGroupHeader {
-                        visible: model.rowType === "volume"
-                        anchors.fill: parent
-                        dt: root.dt
-                        title: model.itemTitle || ""
-                        expanded: model.expanded
-                        selected: model.rowType === "volume"
-                                  && String(root.selectedVolumeId) === String(model.itemId)
-                        // 卷头右侧带「+ 新章节」
-                        showAddButton: true
-                        onToggleExpanded: root.toggleVolumeExpanded(model.itemId)
-                        onAddRequested: root.createChapterRequested(model.itemProjectId || root.workspaceProjectId, model.itemId)
-                    }
-
-                    // 卷头右键菜单（重命名 / 删除）。WritingTreeGroupHeader 内部
-                    // MouseArea 只吃左键，右键穿透到这里。
-                    MouseArea {
-                        objectName: "volumeContextRow-" + model.itemId
-                        visible: model.rowType === "volume"
-                        anchors.fill: parent
-                        acceptedButtons: Qt.RightButton
-                        z: 10
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton) {
-                                treeContextMenu.itemType = "volume"
-                                treeContextMenu.itemId = model.itemId
-                                treeContextMenu.itemTitle = model.itemTitle
-                                treeContextMenu.itemProjectId = model.itemProjectId || ""
-                                treeContextMenu.itemVolumeId = model.itemId || ""
-                                treeContextMenu.popup(this, mouse.x, mouse.y)
-                            }
-                        }
-                    }
-
-                    // ── 章节行 ──
-                    Rectangle {
-                        id: chapterDelegateBg
-                        visible: model.rowType === "chapter"
-                        anchors.fill: parent
-                        anchors.leftMargin: Kirigami.Units.gridUnit * 2
-                        anchors.rightMargin: Kirigami.Units.smallSpacing
-                        radius: Kirigami.Units.cornerRadius
-                        color: {
-                            if (isSelected) return Kirigami.Theme.highlightColor
-                            if (chapterHover.containsMouse)
-                                return Kirigami.ColorUtils.tintWithAlpha(
-                                            Kirigami.Theme.backgroundColor,
-                                            Kirigami.Theme.highlightColor, 0.1)
-                            return "transparent"
-                        }
-
-                        property bool isSelected: model.itemId === root.highlightedChapterId
-                        property bool isReferenceNeighbor:
-                            root.isReferenceNeighbor("chapter", model.itemId)
-
-                        border.color: Kirigami.Theme.highlightColor
-                        border.width: isReferenceNeighbor ? 2 : 0
-
-                        RowLayout {
+                        Rectangle {
+                            readonly property bool volumeSelected: model.rowType === "volume"
+                                    && String(root.selectedVolumeId) === String(model.itemId)
+                            visible: volumeSelected
                             anchors.fill: parent
-                            anchors.leftMargin: Kirigami.Units.smallSpacing
-                            spacing: Kirigami.Units.smallSpacing
+                            radius: Kirigami.Units.cornerRadius
+                            color: Kirigami.Theme.highlightColor
+                        }
 
-                            Rectangle {
-                                Layout.preferredWidth: 6
-                                Layout.preferredHeight: 6
-                                radius: 3
-                                color: chapterDelegateBg.isSelected ? Kirigami.Theme.highlightedTextColor
-                                                                    : Kirigami.Theme.disabledTextColor
-                                Layout.alignment: Qt.AlignVCenter
-                                opacity: 0.6
+                        Rectangle {
+                            visible: model.rowType === "volume"
+                                     && root.isReferenceNeighbor("volume", model.itemId)
+                            anchors.fill: parent
+                            radius: Kirigami.Units.cornerRadius
+                            color: "transparent"
+                            border.color: Kirigami.Theme.highlightColor
+                            border.width: 2
+                            z: 9
+                        }
+
+                        // ── 卷分组头 ──
+                        WritingTreeGroupHeader {
+                            visible: model.rowType === "volume"
+                            anchors.fill: parent
+                            dt: root.dt
+                            title: model.itemTitle || ""
+                            expanded: model.expanded
+                            selected: model.rowType === "volume"
+                                      && String(root.selectedVolumeId) === String(model.itemId)
+                            // 卷头右侧带「+ 新章节」
+                            showAddButton: true
+                            onToggleExpanded: root.toggleVolumeExpanded(model.itemId)
+                            onAddRequested: root.createChapterRequested(model.itemProjectId || root.workspaceProjectId, model.itemId)
+                        }
+
+                        // 卷头右键菜单（重命名 / 删除）。WritingTreeGroupHeader 内部
+                        // MouseArea 只吃左键，右键穿透到这里。
+                        MouseArea {
+                            objectName: "volumeContextRow-" + model.itemId
+                            visible: model.rowType === "volume"
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            z: 10
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: function(mouse) {
+                                if (mouse.button === Qt.RightButton) {
+                                    treeContextMenu.itemType = "volume"
+                                    treeContextMenu.itemId = model.itemId
+                                    treeContextMenu.itemTitle = model.itemTitle
+                                    treeContextMenu.itemProjectId = model.itemProjectId || ""
+                                    treeContextMenu.itemVolumeId = model.itemId || ""
+                                    treeContextMenu.popup(this, mouse.x, mouse.y)
+                                }
+                            }
+                        }
+
+                        // ── 章节行 ──
+                        Rectangle {
+                            id: chapterDelegateBg
+                            visible: model.rowType === "chapter"
+                            anchors.fill: parent
+                            anchors.leftMargin: Kirigami.Units.gridUnit * 2
+                            anchors.rightMargin: Kirigami.Units.smallSpacing
+                            radius: Kirigami.Units.cornerRadius
+                            color: {
+                                if (isSelected) return Kirigami.Theme.highlightColor
+                                if (chapterHover.containsMouse)
+                                    return Kirigami.ColorUtils.tintWithAlpha(
+                                                Kirigami.Theme.backgroundColor,
+                                                Kirigami.Theme.highlightColor, 0.1)
+                                return "transparent"
                             }
 
-                            Label {
-                                text: model.itemTitle || ""
-                                color: chapterDelegateBg.isSelected ? Kirigami.Theme.highlightedTextColor
-                                                                    : Kirigami.Theme.textColor
-                                font.family: Kirigami.Theme.defaultFont.family
-                                font.pointSize: Kirigami.Theme.defaultFont.pointSize
-                                font.bold: chapterDelegateBg.isSelected
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
+                            property bool isSelected: model.itemId === root.highlightedChapterId
+                            property bool isReferenceNeighbor:
+                                root.isReferenceNeighbor("chapter", model.itemId)
+
+                            border.color: Kirigami.Theme.highlightColor
+                            border.width: isReferenceNeighbor ? 2 : 0
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Kirigami.Units.smallSpacing
+                                spacing: Kirigami.Units.smallSpacing
+
+                                Rectangle {
+                                    Layout.preferredWidth: 6
+                                    Layout.preferredHeight: 6
+                                    radius: 3
+                                    color: chapterDelegateBg.isSelected ? Kirigami.Theme.highlightedTextColor
+                                                                        : Kirigami.Theme.disabledTextColor
+                                    Layout.alignment: Qt.AlignVCenter
+                                    opacity: 0.6
+                                }
+
+                                Label {
+                                    text: model.itemTitle || ""
+                                    color: chapterDelegateBg.isSelected ? Kirigami.Theme.highlightedTextColor
+                                                                        : Kirigami.Theme.textColor
+                                    font.family: Kirigami.Theme.defaultFont.family
+                                    font.pointSize: Kirigami.Theme.defaultFont.pointSize
+                                    font.bold: chapterDelegateBg.isSelected
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+
+                                // 章节操作菜单入口（Breeze overflow-menu 图标）
+                                ToolButton {
+                                    z: 10
+                                    icon.name: "overflow-menu"
+                                    icon.width: Kirigami.Units.iconSizes.smallMedium
+                                    icon.height: Kirigami.Units.iconSizes.smallMedium
+                                    display: AbstractButton.IconOnly
+                                    flat: true
+                                    // Issue #912：给「⋯」入口完整的可点区域，不再用偏小的 gridUnit*1.4。
+                                    implicitWidth: Math.max(Kirigami.Units.gridUnit * 1.8, Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 2)
+                                    implicitHeight: Math.max(Kirigami.Units.gridUnit * 1.8, Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 2)
+                                    Layout.alignment: Qt.AlignVCenter
+                                    onClicked: {
+                                        treeContextMenu.itemType = "chapter"
+                                        treeContextMenu.itemId = model.itemId
+                                        treeContextMenu.itemTitle = model.itemTitle
+                                        treeContextMenu.itemProjectId = model.itemProjectId || ""
+                                        treeContextMenu.itemVolumeId = model.itemVolumeId || ""
+                                        treeContextMenu.popup(this, 0, height)
+                                    }
+                                }
                             }
 
-                            // 章节操作菜单入口（Breeze overflow-menu 图标）
-                            ToolButton {
-                                z: 10
-                                icon.name: "overflow-menu"
-                                icon.width: Kirigami.Units.iconSizes.smallMedium
-                                icon.height: Kirigami.Units.iconSizes.smallMedium
-                                display: AbstractButton.IconOnly
-                                flat: true
-                                // Issue #912：给「⋯」入口完整的可点区域，不再用偏小的 gridUnit*1.4。
-                                implicitWidth: Math.max(Kirigami.Units.gridUnit * 1.8, Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 2)
-                                implicitHeight: Math.max(Kirigami.Units.gridUnit * 1.8, Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 2)
-                                Layout.alignment: Qt.AlignVCenter
-                                onClicked: {
+                            MouseArea {
+                                id: chapterHover
+                                objectName: "chapterRow-" + model.itemId
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.right: parent.right
+                                anchors.rightMargin: Math.round(Kirigami.Units.gridUnit * 2)
+                                hoverEnabled: true
+                                acceptedButtons: Qt.RightButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: function(mouse) {
                                     treeContextMenu.itemType = "chapter"
                                     treeContextMenu.itemId = model.itemId
                                     treeContextMenu.itemTitle = model.itemTitle
                                     treeContextMenu.itemProjectId = model.itemProjectId || ""
                                     treeContextMenu.itemVolumeId = model.itemVolumeId || ""
-                                    treeContextMenu.popup(this, 0, height)
+                                    treeContextMenu.popup(chapterHover, mouse.x, mouse.y)
                                 }
                             }
-                        }
 
-                        MouseArea {
-                            id: chapterHover
-                            objectName: "chapterRow-" + model.itemId
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            anchors.right: parent.right
-                            anchors.rightMargin: Math.round(Kirigami.Units.gridUnit * 2)
-                            hoverEnabled: true
-                            acceptedButtons: Qt.RightButton
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: function(mouse) {
-                                treeContextMenu.itemType = "chapter"
-                                treeContextMenu.itemId = model.itemId
-                                treeContextMenu.itemTitle = model.itemTitle
-                                treeContextMenu.itemProjectId = model.itemProjectId || ""
-                                treeContextMenu.itemVolumeId = model.itemVolumeId || ""
-                                treeContextMenu.popup(chapterHover, mouse.x, mouse.y)
+                        }
+                    }
+
+                    // 鼠标抓取留在视口；自动滚动使源行离开屏幕时，ListView 可回收该行。
+                    MouseArea {
+                        id: treeDragMouse
+                        parent: treeListView
+                        anchors.fill: parent
+                        anchors.rightMargin: Math.round(Kirigami.Units.gridUnit * 2)
+                        acceptedButtons: Qt.LeftButton
+                        z: 99
+                        cursorShape: Qt.PointingHandCursor
+                        property var pressedRow: null
+
+                        onPressed: function(mouse) {
+                            var p = mapToItem(treeListView.contentItem, mouse.x, mouse.y)
+                            var index = treeListView.indexAt(p.x, p.y)
+                            if (index < 0) {
+                                mouse.accepted = false
+                                return
+                            }
+                            var row = treeModel.get(index)
+                            var volume = row.rowType === "volume"
+                            if (!volume && mouse.x < Kirigami.Units.gridUnit * 2) {
+                                mouse.accepted = false
+                                return
+                            }
+                            pressedRow = {
+                                kind: row.rowType,
+                                id: row.itemId,
+                                volumeId: row.itemVolumeId,
+                                projectId: row.itemProjectId || root.workspaceProjectId,
+                                title: row.itemTitle || ""
+                            }
+                            var point = mapToItem(root, mouse.x, mouse.y)
+                            root.beginDragCandidate(row.rowType, row.itemId, row.itemVolumeId,
+                                                     row.itemTitle, point.x, point.y)
+                        }
+                        onPositionChanged: function(mouse) {
+                            if (!pressed) return
+                            var p = mapToItem(root, mouse.x, mouse.y)
+                            root.updateDrag(p.x, p.y)
+                        }
+                        onReleased: function(mouse) {
+                            var row = pressedRow
+                            pressedRow = null
+                            var wasDrag = root.dragActive
+                            var p = mapToItem(root, mouse.x, mouse.y)
+                            root.endDrag(p.x, p.y)
+                            if (wasDrag || !row || !containsMouse) return
+                            var contentPoint = mapToItem(treeListView.contentItem, mouse.x, mouse.y)
+                            var index = treeListView.indexAt(contentPoint.x, contentPoint.y)
+                            if (index < 0 || treeModel.get(index).itemId !== row.id) return
+                            if (row.kind === "volume") {
+                                root.selectedVolumeId = row.id
+                                root.toggleVolumeExpanded(row.id)
+                            } else {
+                                root.selectedVolumeId = ""
+                                root.openChapter(row.projectId, row.volumeId, row.id, row.title)
                             }
                         }
+                        onCanceled: {
+                            pressedRow = null
+                            root.resetDragState()
+                        }
+                        onPressAndHold: function(mouse) {
+                            if (root.dragActive || !pressedRow || pressedRow.kind !== "chapter") return
+                            var row = pressedRow
+                            pressedRow = null
+                            root.resetDragState()
+                            treeContextMenu.itemType = row.kind
+                            treeContextMenu.itemId = row.id
+                            treeContextMenu.itemTitle = row.title
+                            treeContextMenu.itemProjectId = row.projectId
+                            treeContextMenu.itemVolumeId = row.volumeId
+                            treeContextMenu.popup(treeDragMouse, mouse.x, mouse.y)
+                        }
+                    }
 
+                    // 首尾行部分可见时，仍需在视口边缘画出当前插入位置。
+                    Rectangle {
+                        id: dropIndicator
+                        objectName: "chapterDropIndicator"
+                        parent: treeListView
+                        visible: root.dragActive && root.dropTargetIndex >= 0
+                        x: Kirigami.Units.smallSpacing
+                        width: Math.max(0, treeListView.width - Kirigami.Units.smallSpacing * 2)
+                        height: 2
+                        y: Math.max(0, Math.min(treeListView.height - height,
+                                              root.dropLineY - treeListView.contentY - height / 2))
+                        radius: 1
+                        color: root.dropTargetValid ? Kirigami.Theme.highlightColor
+                                                    : Kirigami.Theme.disabledTextColor
+                        opacity: root.dropTargetValid ? 1.0 : 0.6
+                        z: 100
                     }
                 }
 
-                // 鼠标抓取留在视口；自动滚动使源行离开屏幕时，ListView 可回收该行。
-                MouseArea {
-                    id: treeDragMouse
-                    parent: treeListView
-                    anchors.fill: parent
-                    anchors.rightMargin: Math.round(Kirigami.Units.gridUnit * 2)
-                    acceptedButtons: Qt.LeftButton
-                    z: 99
-                    cursorShape: Qt.PointingHandCursor
-                    property var pressedRow: null
-
-                    onPressed: function(mouse) {
-                        var p = mapToItem(treeListView.contentItem, mouse.x, mouse.y)
-                        var index = treeListView.indexAt(p.x, p.y)
-                        if (index < 0) {
-                            mouse.accepted = false
-                            return
-                        }
-                        var row = treeModel.get(index)
-                        var volume = row.rowType === "volume"
-                        if (!volume && mouse.x < Kirigami.Units.gridUnit * 2) {
-                            mouse.accepted = false
-                            return
-                        }
-                        pressedRow = {
-                            kind: row.rowType,
-                            id: row.itemId,
-                            volumeId: row.itemVolumeId,
-                            projectId: row.itemProjectId || root.workspaceProjectId,
-                            title: row.itemTitle || ""
-                        }
-                        var point = mapToItem(root, mouse.x, mouse.y)
-                        root.beginDragCandidate(row.rowType, row.itemId, row.itemVolumeId,
-                                                 row.itemTitle, point.x, point.y)
-                    }
-                    onPositionChanged: function(mouse) {
-                        if (!pressed) return
-                        var p = mapToItem(root, mouse.x, mouse.y)
-                        root.updateDrag(p.x, p.y)
-                    }
-                    onReleased: function(mouse) {
-                        var row = pressedRow
-                        pressedRow = null
-                        var wasDrag = root.dragActive
-                        var p = mapToItem(root, mouse.x, mouse.y)
-                        root.endDrag(p.x, p.y)
-                        if (wasDrag || !row || !containsMouse) return
-                        var contentPoint = mapToItem(treeListView.contentItem, mouse.x, mouse.y)
-                        var index = treeListView.indexAt(contentPoint.x, contentPoint.y)
-                        if (index < 0 || treeModel.get(index).itemId !== row.id) return
-                        if (row.kind === "volume") {
-                            root.selectedVolumeId = row.id
-                            root.toggleVolumeExpanded(row.id)
-                        } else {
-                            root.selectedVolumeId = ""
-                            root.openChapter(row.projectId, row.volumeId, row.id, row.title)
-                        }
-                    }
-                    onCanceled: {
-                        pressedRow = null
-                        root.resetDragState()
-                    }
-                    onPressAndHold: function(mouse) {
-                        if (root.dragActive || !pressedRow || pressedRow.kind !== "chapter") return
-                        var row = pressedRow
-                        pressedRow = null
-                        root.resetDragState()
-                        treeContextMenu.itemType = row.kind
-                        treeContextMenu.itemId = row.id
-                        treeContextMenu.itemTitle = row.title
-                        treeContextMenu.itemProjectId = row.projectId
-                        treeContextMenu.itemVolumeId = row.volumeId
-                        treeContextMenu.popup(treeDragMouse, mouse.x, mouse.y)
-                    }
-                }
-
-                // 首尾行部分可见时，仍需在视口边缘画出当前插入位置。
-                Rectangle {
-                    id: dropIndicator
-                    objectName: "chapterDropIndicator"
-                    parent: treeListView
-                    visible: root.dragActive && root.dropTargetIndex >= 0
-                    x: Kirigami.Units.smallSpacing
-                    width: Math.max(0, treeListView.width - Kirigami.Units.smallSpacing * 2)
-                    height: 2
-                    y: Math.max(0, Math.min(treeListView.height - height,
-                                          root.dropLineY - treeListView.contentY - height / 2))
-                    radius: 1
-                    color: root.dropTargetValid ? Kirigami.Theme.highlightColor
-                                                : Kirigami.Theme.disabledTextColor
-                    opacity: root.dropTargetValid ? 1.0 : 0.6
-                    z: 100
-                }
+            }
+            // 行拖拽 MouseArea 覆盖整个列表并吞掉滚轮事件；单独在列表上方
+            // 接 wheel 直译为 contentY 位移，保证切章加载期间左栏也能即时滚动。
+            DesktopWheelScrollHandler {
+                targetFlickable: treeListView
+                lineSpacingPx: root.chapterRowHeight
+                anchors.fill: parent
+                z: 110
             }
         }
 

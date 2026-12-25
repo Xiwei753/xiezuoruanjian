@@ -210,7 +210,7 @@ QtObject {
     // 切章稳定后再做标注/纠错整章快照和实体名读取；连续点章时只在最后一章
     // 停稳后执行一次，避免每点一章都在 GUI 线程复制整章正文。
     property var chapterPostLoadRefreshTimer: Timer {
-        interval: 180
+        interval: 320
         repeat: false
         onTriggered: controller.runChapterPostLoadRefresh()
     }
@@ -666,14 +666,17 @@ QtObject {
         if (isLoadingChapter || !projectId || !chapterId || !targetEditorItem) return;
         if (loadedEditorDocumentIdentity() !== editorDocumentIdentity()) return;
         refreshCorrectionEntityNames(projectId);
-        requestCorrectionSnapshot();
+        // 纠错快照与标注快照都需要整章正文；同一轮刷新只从编辑器读一次，
+        // 避免切章后连续两次全文跨桥拷贝与归一化。
+        var chapterText = getEditorPlainText();
+        requestCorrectionSnapshot(chapterText);
         annotationRefreshTimer.stop();
-        refreshChapterAnnotations();
+        refreshChapterAnnotations(chapterText);
     }
 
     // Issue #1032 复审：标注快照也由后台 API 生成。请求带当前章节、正文
     // revision 和文档 epoch；返回后只有仍匹配当前文档的最新请求才更新显示。
-    function refreshChapterAnnotations() {
+    function refreshChapterAnnotations(knownText) {
         if (isLoadingChapter) return;
         if (!annotationBackendRef || !targetEditorItem || !projectId || !chapterId) {
             annotationDecorations = []
@@ -690,7 +693,7 @@ QtObject {
         if (annotationDocumentSessionId <= 0)
             beginAnnotationDocumentSession()
         var revision = Number(targetEditorItem.text_revision)
-        var text = getEditorPlainText()
+        var text = typeof knownText === "string" ? knownText : getEditorPlainText()
         annotationRequestSerial += 1
         if (annotationRequestSerial > 2147483000) annotationRequestSerial = 1
         var requestId = annotationRequestSerial
@@ -1291,7 +1294,7 @@ QtObject {
     // Issue #954/#1064：从 Core 缓存读取当前章节仍有效的校对结果，不重跑
     // 模型。开章、回前台、同步回流都只走这条 restore-only 路径；编辑事务
     // 连续性丢失时也只恢复显示，扫描交给周期或手动入口。
-    function requestCorrectionSnapshot() {
+    function requestCorrectionSnapshot(knownText) {
         if (!editorBackendRef || !targetEditorItem || !projectId || !chapterId) return;
         if (!editorBackendRef.request_correction_snapshot) return;
         if (isLoadingChapter || isApplyingFormat || saveGuardActive()) return;
@@ -1307,7 +1310,7 @@ QtObject {
             return;
         }
 
-        var snapshotText = getEditorPlainText();
+        var snapshotText = typeof knownText === "string" ? knownText : getEditorPlainText();
         var revision = Number(targetEditorItem.text_revision);
         if (!isFinite(revision) || revision < 0) return;
         ensureCorrectionTracking(revision);
@@ -3217,6 +3220,8 @@ QtObject {
         lastPotentialExplicitClearAtMs = 0;
         releaseCorrectionSession(controller.projectId, controller.chapterId);
         invalidateCorrectionResults();
+        // invalidateCorrectionResults 会重启 120ms 的标注刷新；切章期间它会在
+        // 稳定计时器之前先发一次旧/重复请求，这里统一留给切章稳定后的刷新入口。
         annotationRefreshTimer.stop();
         syncCorrectionTracking(Number(targetEditorItem.text_revision),
             loadedProjectId, loadedChapterId);

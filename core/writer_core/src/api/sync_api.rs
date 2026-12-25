@@ -241,7 +241,7 @@ struct SyncDiagnosticPhase {
 
 impl SyncDiagnosticPhase {
     fn start(operation_id: &str, phase: &str, target_digest: Option<String>) -> Self {
-        let guard = Self {
+        Self {
             operation_id: operation_id.to_string(),
             phase: phase.to_string(),
             target_digest,
@@ -249,9 +249,7 @@ impl SyncDiagnosticPhase {
             network_metrics_start: None,
             network_metrics_delta: None,
             finished: false,
-        };
-        guard.record("sync.phase.start", None);
-        guard
+        }
     }
 
     fn start_with_provider(
