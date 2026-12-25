@@ -473,12 +473,8 @@ Rectangle {
                 // ── 生涯顶部条：收起时只显示摘要；展开后原位显示「左纪录 / 右热力图」──
                 Kirigami.ShadowedRectangle {
                     id: lifetimeBox
-                    Layout.fillWidth: root.expandedPanel === "lifetime"
-                    Layout.preferredWidth: root.expandedPanel === "lifetime"
-                        ? pageFlick.width
-                        : Math.min(pageFlick.width,
-                                   Math.max(Kirigami.Units.gridUnit * 46, pageFlick.width * 0.70))
-                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: pageFlick.width
                     // 生涯展开时由 Layout 把余量分给这条主展示区。
                     Layout.fillHeight: root.expandedPanel === "lifetime"
                     Layout.minimumHeight: root.expandedPanel === "lifetime"
