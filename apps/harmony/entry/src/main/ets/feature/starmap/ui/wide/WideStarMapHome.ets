@@ -12,16 +12,14 @@
 import { StarMapMeta } from '../../../../corebridge/dto/StarMapDtos'
 import { CompactPageState, CompactPageStateKind } from '../../../../ui/components/CompactPageState'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
+import { WideStarMapCoverCard } from './WideStarMapCoverCard'
 
-// 宽屏内容区与卡片度量：全部按父容器宽度取百分比，卡片宽度由等分列决定。
-// 1244vp 窗口下内容区约 1056vp，4 列卡片约 247x163vp，与作品页同一套边距口径。
-const WIDE_STARMAP_COLUMNS: string = '1fr 1fr 1fr 1fr'
-const WIDE_CARD_ASPECT_RATIO: number = 1.52
-const WIDE_PAGE_PADDING_PERCENT: string = '2%'
-const WIDE_CARD_PADDING_PERCENT: string = '6%'
-// 与 WideProjectHome 同口径：卡片间距按网格实测宽度缩放。
+// 宽屏网格与作品页共用同一套规则：列数由主画布实测宽度和封面最小可读宽度决定。
+// 星图卡与作品卡同为竖向封面（宽:高 = 0.72），因此列线、行高和创建卡都能对上作品页。
+const MIN_STARMAP_COVER_WIDTH_VP: number = 140
+const WIDE_STARMAP_PAGE_PADDING_PERCENT: string = '2%'
+const WIDE_STARMAP_PAGE_PADDING_RATIO: number = 0.04
 const WIDE_STARMAP_CARD_GAP_RATIO: number = 0.011
-const WIDE_MORE_BUTTON_SIZE_VP: number = 32
 
 interface WideStarMapToolEntry {
   key: string
@@ -108,46 +106,37 @@ export struct WideStarMapHome {
   /** 重新加载列表：行为与现有 loadStarMaps 一致。 */
   @Param onRetry: () => void = (): void => {}
 
-  // 更多菜单上下文：与窄屏 StarMapListScreen.currentMenuStarMapId 同语义。
-  @Local currentMenuStarMapId: string = ''
-
-  // 网格实测宽度只用来换算百分比间距，卡片本身仍由等分列和宽高比决定。
+  // 网格实测宽度只用来换算列数和间距，卡片本身由等分列和封面比例决定。
   @Local gridWidthVp: number = 0
 
   private cardGapVp(): number {
     return this.gridWidthVp * WIDE_STARMAP_CARD_GAP_RATIO
   }
 
+  /** 列数与作品页同口径：去掉左右 2% 页边距后的可用宽度决定列数。 */
+  private starmapColumnCount(): number {
+    if (this.gridWidthVp <= 0) {
+      return 7
+    }
+    const contentWidth: number = this.gridWidthVp * (1 - WIDE_STARMAP_PAGE_PADDING_RATIO)
+    const gap: number = this.cardGapVp()
+    const fitCount: number = Math.floor((contentWidth + gap) / (MIN_STARMAP_COVER_WIDTH_VP + gap))
+    return Math.max(1, fitCount)
+  }
+
+  private starmapColumnsTemplate(): string {
+    const count: number = this.starmapColumnCount()
+    let template: string = '1fr'
+    for (let index: number = 1; index < count; index++) {
+      template += ' 1fr'
+    }
+    return template
+  }
+
   private onGridAreaChange(area: Area): void {
     const width: number = Number(area.width)
     if (width > 0 && width !== this.gridWidthVp) {
       this.gridWidthVp = width
-    }
-  }
-
-  // ─── 格式化工具（与窄屏列表保持同一时间口径） ───
-
-  private formatTimestamp(timestamp: number): string {
-    if (!timestamp || timestamp <= 0) {
-      return ''
-    }
-    const date = new Date(timestamp)
-    const now = new Date()
-    const diff = now.getTime() - date.getTime()
-    const minutes = Math.floor(diff / 60000)
-    const hours = Math.floor(diff / 3600000)
-    const days = Math.floor(diff / 86400000)
-
-    if (minutes < 1) {
-      return '刚刚'
-    } else if (minutes < 60) {
-      return `${minutes}分钟前`
-    } else if (hours < 24) {
-      return `${hours}小时前`
-    } else if (days < 7) {
-      return `${days}天前`
-    } else {
-      return `${date.getMonth() + 1}/${date.getDate()}`
     }
   }
 
@@ -178,8 +167,8 @@ export struct WideStarMapHome {
   }
 
   /**
-   * 星图卡片网格：与作品页一样不画页内标题，从内容区左上按等分列排列；
-   * 页边距、网格间距与 WideProjectHome 一致，卡片按列宽和 1.52 比例确定宽高。
+   * 星图封面网格：与作品页一样不画页内标题，从内容区左上按等分列排列；
+   * 页边距、列数、卡片间距和竖向封面比例与 WideProjectHome 完全一致。
    * 「新建星图」是网格里的最后一张同尺寸卡，不是悬浮按钮。
    */
   @Builder
@@ -187,7 +176,18 @@ export struct WideStarMapHome {
     Grid() {
       ForEach(this.starMaps, (starmap: StarMapMeta) => {
         GridItem() {
-          this.StarMapCard(starmap)
+          WideStarMapCoverCard({
+            starmap: starmap,
+            onOpen: (starmapId: string, starmapTitle: string): void => {
+              this.onOpenStarMap(starmapId, starmapTitle)
+            },
+            onRename: (target: StarMapMeta): void => {
+              this.onRename(target)
+            },
+            onDelete: (target: StarMapMeta): void => {
+              this.onDelete(target)
+            }
+          })
         }
       }, (starmap: StarMapMeta) => starmap.starmapId)
 
@@ -197,16 +197,16 @@ export struct WideStarMapHome {
         }
       }
     }
-    .columnsTemplate(WIDE_STARMAP_COLUMNS)
+    .columnsTemplate(this.starmapColumnsTemplate())
     .columnsGap(this.cardGapVp())
     .rowsGap(this.cardGapVp())
     .width('100%')
     .layoutWeight(1)
     .padding({
-      left: WIDE_PAGE_PADDING_PERCENT,
-      right: WIDE_PAGE_PADDING_PERCENT,
-      top: WIDE_PAGE_PADDING_PERCENT,
-      bottom: WIDE_PAGE_PADDING_PERCENT
+      left: WIDE_STARMAP_PAGE_PADDING_PERCENT,
+      right: WIDE_STARMAP_PAGE_PADDING_PERCENT,
+      top: WIDE_STARMAP_PAGE_PADDING_PERCENT,
+      bottom: WIDE_STARMAP_PAGE_PADDING_PERCENT
     })
     .onAreaChange((_oldArea: Area, newArea: Area): void => {
       this.onGridAreaChange(newArea)
@@ -214,109 +214,17 @@ export struct WideStarMapHome {
     .scrollBar(BarState.Off)
   }
 
-  /** 宽屏星图卡：标题 / 描述 / 更新时间 / 更多菜单，整卡点击进入画布。 */
-  @Builder
-  StarMapCard(starmap: StarMapMeta) {
-    Column() {
-      Row() {
-        if (starmap.accentColor.length > 0) {
-          Row()
-            .width(4)
-            .height(22)
-            .borderRadius(DesignTokens.radiusXs)
-            .backgroundColor(starmap.accentColor)
-            .margin({ right: 12 })
-        }
-
-        Column() {
-          Text(starmap.title)
-            .fontSize(18)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.font_primary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-            .textAlign(TextAlign.Start)
-
-          if (starmap.description.length > 0) {
-            Text(starmap.description)
-              .fontSize(13)
-              .fontColor($r('sys.color.font_secondary'))
-              .maxLines(3)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-              .textAlign(TextAlign.Start)
-              .margin({ top: 8 })
-          }
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        Row() {
-          Image($r('sys.media.ohos_ic_public_more'))
-            .width(20)
-            .height(20)
-            .fillColor($r('sys.color.icon_primary'))
-            .onClick(() => {
-              this.currentMenuStarMapId = starmap.starmapId
-            })
-            .bindMenu(this.StarMapMoreMenu)
-        }
-        .width(WIDE_MORE_BUTTON_SIZE_VP)
-        .height(WIDE_MORE_BUTTON_SIZE_VP)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .borderRadius(DesignTokens.radiusSm)
-        .margin({ left: 8 })
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Top)
-
-      Blank()
-
-      Row() {
-        Text(this.formatTimestamp(starmap.updatedAt))
-          .fontSize(12)
-          .fontColor($r('sys.color.font_tertiary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        Blank()
-
-        Text('打开')
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-    }
-    .width('100%')
-    .aspectRatio(WIDE_CARD_ASPECT_RATIO)
-    .padding(WIDE_CARD_PADDING_PERCENT)
-    .borderRadius(DesignTokens.cardRadius)
-    .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
-    .shadow({
-      radius: DesignTokens.shadowLight.radius,
-      color: DesignTokens.shadowLight.color,
-      offsetY: DesignTokens.shadowLight.offsetY
-    })
-    .onClick(() => this.onOpenStarMap(starmap.starmapId, starmap.title))
-  }
-
-  /** 新建卡：与星图卡同宽同高，跟在最后一张星图后面。 */
+  /** 新建卡：与星图封面同宽同高的竖向卡，跟在最后一张星图后面。 */
   @Builder
   CreateStarMapCard() {
-    Column({ space: 10 }) {
-      SymbolGlyph($r('sys.symbol.plus'))
-        .fontSize(30)
-        .fontColor([$r('sys.color.icon_secondary')])
-
-      Text('新建星图')
-        .fontSize(14)
-        .fontColor($r('sys.color.font_secondary'))
+    Column() {
+      Text('+')
+        .fontSize(40)
+        .fontWeight(FontWeight.Normal)
+        .fontColor($r('sys.color.icon_secondary'))
     }
     .width('100%')
-    .aspectRatio(WIDE_CARD_ASPECT_RATIO)
+    .aspectRatio(0.72)
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
     .borderRadius(DesignTokens.cardRadius)
@@ -358,28 +266,6 @@ export struct WideStarMapHome {
     .layoutWeight(1)
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
-    .padding(WIDE_PAGE_PADDING_PERCENT)
-  }
-
-  /** 卡片更多菜单：重命名 + 删除，最终仍调用页面现有的两个回调。 */
-  @Builder
-  StarMapMoreMenu() {
-    Menu() {
-      MenuItem({ content: '重命名' })
-        .onClick(() => {
-          const target = this.starMaps.find((s: StarMapMeta) => s.starmapId === this.currentMenuStarMapId)
-          if (target) {
-            this.onRename(target)
-          }
-        })
-
-      MenuItem({ content: '删除' })
-        .onClick(() => {
-          const target = this.starMaps.find((s: StarMapMeta) => s.starmapId === this.currentMenuStarMapId)
-          if (target) {
-            this.onDelete(target)
-          }
-        })
-    }
+    .padding(WIDE_STARMAP_PAGE_PADDING_PERCENT)
   }
 }
