@@ -29,8 +29,10 @@ Kirigami.ShadowedRectangle {
     property var periodSummary: null
     /// 是否处于展开态（左侧摘要条形态）。
     property bool expanded: false
+    /// 页面根节点；用于把点击位置换算成页面坐标，供展开后的防误触判断。
+    property var pageRoot: null
 
-    signal clicked()
+    signal clicked(real clickX, real clickY)
 
     // ── 数值补间：只在真实数值之间过渡；字段缺失/为 null 时保持 "—"，不伪造 0 ──
     property real _totalValue: 0
@@ -299,6 +301,13 @@ Kirigami.ShadowedRectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
+        onClicked: {
+            if (root.pageRoot) {
+                var p = hoverArea.mapToItem(root.pageRoot, hoverArea.mouseX, hoverArea.mouseY)
+                root.clicked(p.x, p.y)
+            } else {
+                root.clicked(hoverArea.mouseX, hoverArea.mouseY)
+            }
+        }
     }
 }

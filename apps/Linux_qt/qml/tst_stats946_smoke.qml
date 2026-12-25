@@ -85,6 +85,20 @@ TestCase {
         page.destroy()
     }
 
+    function test_repeat_click_near_open_point_collapses_period() {
+        let page = createPage()
+        page.openPeriod("last30Days", 200, 120)
+        compare(page.expandedPanel, "last30Days")
+        compare(page.collapseGuardArmed, true)
+        compare(page.collapseGuardPoint.x, 200)
+        compare(page.collapseGuardPoint.y, 120)
+        // 没移动鼠标、短时间内原地复点：应缩回四卡总览。
+        mouseClick(page, 200, 120)
+        compare(page.expandedPanel, "")
+        compare(page.collapseGuardArmed, false)
+        page.destroy()
+    }
+
     function test_custom_range_dialog_opens() {
         let page = createPage()
         page.openPeriod("custom")

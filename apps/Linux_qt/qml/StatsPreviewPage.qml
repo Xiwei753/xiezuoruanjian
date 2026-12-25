@@ -66,6 +66,12 @@ Rectangle {
     property string startDate: ""
     property string endDate: ""
 
+    // 点开时段卡后，短时间内原地再点一次应能缩回四卡总览；即使卡片展开后
+    // 鼠标落点已经不在左侧摘要卡上（例如点的是中间/右侧卡），也按原点击位置判断。
+    property point collapseGuardPoint: Qt.point(-1, -1)
+    property bool collapseGuardArmed: false
+    readonly property int collapseGuardRadius: Math.max(24, Math.round(Kirigami.Units.gridUnit * 1.5))
+
     MotionTokens { id: motion }
 
     // ── 数值补间：只在真实数值之间过渡；字段缺失/为 null 时保持 "—"，不伪造 0 ──
@@ -352,7 +358,19 @@ Rectangle {
         }
     }
 
-    function openPeriod(preset) {
+    function disarmCollapseGuard() {
+        collapseGuardTimer.stop()
+        root.collapseGuardArmed = false
+    }
+
+    function armCollapseGuardAt(x, y) {
+        root.collapseGuardPoint = Qt.point(x, y)
+        root.collapseGuardArmed = true
+        collapseGuardTimer.restart()
+    }
+
+    function openPeriod(preset, clickX, clickY) {
+        root.disarmCollapseGuard()
         if (preset === "custom") {
             // 手稿约定：自选卡点开先弹起止日期 Dialog，确认后才以实际区间展开。
             customRangeDialog.prepare(root.startDate, root.endDate)
@@ -361,14 +379,18 @@ Rectangle {
         }
         root.selectedPeriod = preset
         root.expandedPanel = preset
+        if (typeof clickX === "number" && typeof clickY === "number")
+            root.armCollapseGuardAt(clickX, clickY)
         root.requestStats()
     }
 
     function collapsePanel() {
+        root.disarmCollapseGuard()
         root.expandedPanel = ""
     }
 
     function toggleLifetime() {
+        root.disarmCollapseGuard()
         if (root.expandedPanel === "lifetime") {
             root.expandedPanel = ""
             return
@@ -378,6 +400,7 @@ Rectangle {
     }
 
     function applyCustomRange(startIso, endIso) {
+        root.disarmCollapseGuard()
         root.startDate = startIso
         root.endDate = endIso
         root.selectedPeriod = "custom"
@@ -701,7 +724,11 @@ Rectangle {
                                     Layout.preferredHeight: Kirigami.Units.gridUnit * 18
                                     periodSummary: root.periodCards[index] || null
                                     expanded: false
-                                    onClicked: root.openPeriod(periodSummary ? periodSummary.preset : "")
+                                    pageRoot: root
+                                    onClicked: function(clickX, clickY) {
+                                        root.openPeriod(periodSummary ? periodSummary.preset : "",
+                                                        clickX, clickY)
+                                    }
                                 }
                             }
                         }
@@ -750,6 +777,7 @@ Rectangle {
                                     Layout.preferredWidth: 24
                                     periodSummary: root.selected
                                     expanded: true
+                                    pageRoot: root
                                     onClicked: root.collapsePanel()
                                 }
 
@@ -804,6 +832,31 @@ Rectangle {
 
             }
         }
+    }
+
+    // 展开时段卡后的短时原地复点：鼠标没离开原落点附近时，第二次点击缩回总览。
+    // 覆盖区只占原点击点周围一小块，不拦截页面其他位置的点击。
+    MouseArea {
+        id: collapseGuardArea
+        visible: root.collapseGuardArmed
+        enabled: root.collapseGuardArmed
+        z: 1000
+        width: root.collapseGuardRadius * 2
+        height: root.collapseGuardRadius * 2
+        x: Math.round(root.collapseGuardPoint.x - width / 2)
+        y: Math.round(root.collapseGuardPoint.y - height / 2)
+        hoverEnabled: false
+        acceptedButtons: Qt.LeftButton
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.collapsePanel()
+    }
+
+    Timer {
+        id: collapseGuardTimer
+        // 「几秒内」的窗口；到期后不再把原落点附近的再次点击当作缩回操作。
+        interval: 3000
+        repeat: false
+        onTriggered: root.disarmCollapseGuard()
     }
 
     // ── 自选区间 Dialog：确认起止日期后按实际区间请求 ──
