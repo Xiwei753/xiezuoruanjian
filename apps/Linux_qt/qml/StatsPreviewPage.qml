@@ -681,19 +681,44 @@ Rectangle {
                 }
 
                 // ── 宽屏：四卡横排总览，点一张原位展开三栏（生涯展开在顶部条内）──
-                ColumnLayout {
+                Item {
+                    id: periodStage
                     Layout.fillWidth: true
                     // 总览/时段展开吃掉视口余量。
                     Layout.fillHeight: root.expandedPanel !== "lifetime"
+                    Layout.minimumHeight: root.expandedPanel === "" ? Kirigami.Units.gridUnit * 16
+                                                                      : root.detailMinHeight
+                    implicitHeight: root.expandedPanel === "" ? Kirigami.Units.gridUnit * 16
+                                                                : root.detailMinHeight
                     visible: root.expandedPanel !== "lifetime"
-                    spacing: Kirigami.Units.largeSpacing
+                    clip: true
+
+                    readonly property bool showDetail: root.expandedPanel !== ""
+                    property real overviewOpacity: showDetail ? 0 : 1
+                    property real detailOpacity: showDetail ? 1 : 0
+                    property real overviewScale: showDetail ? 0.985 : 1
+                    property real detailScale: showDetail ? 1 : 0.985
+
+                    Behavior on overviewOpacity {
+                        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
+                    }
+                    Behavior on detailOpacity {
+                        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
+                    }
+                    Behavior on overviewScale {
+                        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
+                    }
+                    Behavior on detailScale {
+                        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
+                    }
 
                     Flickable {
                         id: periodCardsFlick
-                        Layout.fillWidth: true
-                        Layout.fillHeight: root.expandedPanel === ""
-                        Layout.minimumHeight: Kirigami.Units.gridUnit * 16
-                        visible: root.expandedPanel === ""
+                        anchors.fill: parent
+                        visible: periodStage.overviewOpacity > 0
+                        opacity: periodStage.overviewOpacity
+                        scale: periodStage.overviewScale
+                        transformOrigin: Item.Center
                         clip: true
                         acceptedButtons: Qt.NoButton
                         contentWidth: Math.max(width, periodCardGrid.implicitWidth)
@@ -735,12 +760,11 @@ Rectangle {
                     }
 
                     Kirigami.ShadowedRectangle {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: root.expandedPanel !== ""
-                        Layout.minimumHeight: root.detailMinHeight
-                        Layout.preferredHeight: Math.max(root.detailMinHeight,
-                                                         Math.round(pageFlick.height * 0.48))
-                        visible: root.expandedPanel !== ""
+                        anchors.fill: parent
+                        visible: periodStage.detailOpacity > 0
+                        opacity: periodStage.detailOpacity
+                        scale: periodStage.detailScale
+                        transformOrigin: Item.Center
                         color: Kirigami.Theme.alternateBackgroundColor
                         radius: Kirigami.Units.cornerRadius
                         border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
