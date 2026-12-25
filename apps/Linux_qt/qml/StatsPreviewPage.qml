@@ -125,6 +125,23 @@ Rectangle {
     readonly property int detailMinHeight: Kirigami.Units.gridUnit * 20
     readonly property int lifetimeCollapsedHeight: Kirigami.Units.gridUnit * 7.5
 
+    // 生涯条的展开/收起高度补间；与时段卡的淡入缩放共同时长。
+    property real lifetimeReveal: root.expandedPanel === "lifetime" ? 1 : 0
+    Behavior on lifetimeReveal {
+        NumberAnimation { duration: motion.paneMs; easing.type: Easing.OutCubic }
+    }
+    readonly property real lifetimeCollapsedHeightPx: Math.max(root.lifetimeCollapsedHeight,
+        Math.round(lifetimeHeaderRow.implicitHeight + Kirigami.Units.largeSpacing * 2))
+    readonly property real lifetimeExpandedHeightPx: {
+        const columnHeight = pageFlick.height - Kirigami.Units.gridUnit * 4
+        const errorExtra = root.statsError.length > 0 ? 40 + Kirigami.Units.largeSpacing : 0
+        return Math.max(Kirigami.Units.gridUnit * 26,
+            Math.round(columnHeight - Kirigami.Units.gridUnit * 4
+                       - Kirigami.Units.largeSpacing - errorExtra))
+    }
+    readonly property real lifetimeBoxHeight: lifetimeCollapsedHeightPx
+        + (lifetimeExpandedHeightPx - lifetimeCollapsedHeightPx) * lifetimeReveal
+
     // ── 派生数据：字段缺失时退化为空，渲染层再决定显示 "—" ──
     readonly property var lifetime: explorer && explorer.lifetime ? explorer.lifetime : null
     // 总览可以保留最近快照，展开详情只消费自身时段的数据。
@@ -498,25 +515,20 @@ Rectangle {
                     id: lifetimeBox
                     Layout.fillWidth: true
                     Layout.preferredWidth: pageFlick.width
-                    // 生涯展开时由 Layout 把余量分给这条主展示区。
-                    Layout.fillHeight: root.expandedPanel === "lifetime"
-                    Layout.minimumHeight: root.expandedPanel === "lifetime"
-                        ? root.detailMinHeight : root.lifetimeCollapsedHeight
-                    Layout.preferredHeight: root.expandedPanel === "lifetime"
-                        ? Math.max(Kirigami.Units.gridUnit * 26, Math.round(pageFlick.height * 0.55))
-                        : Math.max(root.lifetimeCollapsedHeight,
-                                   lifetimeColumn.implicitHeight + Kirigami.Units.largeSpacing * 2)
+                    // 高度由 lifetimeReveal 驱动，收起与展开都要有完整的伸缩过渡。
+                    Layout.preferredHeight: root.lifetimeBoxHeight
+                    implicitHeight: root.lifetimeBoxHeight
                     radius: Kirigami.Units.cornerRadius
                     color: Kirigami.Theme.alternateBackgroundColor
-                    border.color: root.expandedPanel === "lifetime" ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
+                    border.color: root.lifetimeReveal > 0 ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
                     border.width: 1
-                    implicitHeight: lifetimeColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
 
                     ColumnLayout {
                         id: lifetimeColumn
                         anchors.fill: parent
                         anchors.margins: Kirigami.Units.largeSpacing
                         spacing: Kirigami.Units.largeSpacing
+                        clip: true
 
                         Item {
                             Layout.fillWidth: true
@@ -633,9 +645,10 @@ Rectangle {
                         Flickable {
                             id: lifetimeDetailFlick
                             Layout.fillWidth: true
-                            Layout.fillHeight: root.expandedPanel === "lifetime"
-                            Layout.minimumHeight: root.detailMinHeight
-                            visible: root.expandedPanel === "lifetime"
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: 0
+                            visible: root.lifetimeReveal > 0
+                            opacity: root.lifetimeReveal
                             clip: true
                             acceptedButtons: Qt.NoButton
                             contentWidth: Math.max(width, lifetimeDetailGrid.implicitWidth)
@@ -684,16 +697,18 @@ Rectangle {
                 Item {
                     id: periodStage
                     Layout.fillWidth: true
-                    // 总览/时段展开吃掉视口余量。
-                    Layout.fillHeight: root.expandedPanel !== "lifetime"
-                    Layout.minimumHeight: root.expandedPanel === "" ? Kirigami.Units.gridUnit * 16
-                                                                      : root.detailMinHeight
-                    implicitHeight: root.expandedPanel === "" ? Kirigami.Units.gridUnit * 16
-                                                                : root.detailMinHeight
-                    visible: root.expandedPanel !== "lifetime"
+                    // 总览/时段展开吃掉视口余量；生涯伸缩期间淡出并让出高度。
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: root.lifetimeReveal > 0 ? 0
+                        : (root.expandedPanel === "" ? Kirigami.Units.gridUnit * 16 : root.detailMinHeight)
+                    implicitHeight: root.lifetimeReveal > 0 ? 0
+                        : (root.expandedPanel === "" ? Kirigami.Units.gridUnit * 16 : root.detailMinHeight)
+                    visible: root.lifetimeReveal < 1
+                    opacity: 1 - root.lifetimeReveal
                     clip: true
 
                     readonly property bool showDetail: root.expandedPanel !== ""
+                        && root.expandedPanel !== "lifetime"
                     property real overviewOpacity: showDetail ? 0 : 1
                     property real detailOpacity: showDetail ? 1 : 0
                     property real overviewScale: showDetail ? 0.985 : 1

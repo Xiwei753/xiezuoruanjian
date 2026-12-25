@@ -85,6 +85,18 @@ TestCase {
         page.destroy()
     }
 
+    function test_lifetime_expand_changes_frame_height() {
+        let page = createPage()
+        let collapsedHeight = page.lifetimeBoxHeight
+        page.expandedPanel = "lifetime"
+        tryVerify(() => page.lifetimeReveal === 1)
+        verify(page.lifetimeBoxHeight > collapsedHeight + 10)
+        page.collapsePanel()
+        tryVerify(() => page.lifetimeReveal === 0)
+        compare(Math.round(page.lifetimeBoxHeight), Math.round(collapsedHeight))
+        page.destroy()
+    }
+
     function test_repeat_click_near_open_point_collapses_period() {
         let page = createPage()
         page.openPeriod("last30Days", 200, 120)
