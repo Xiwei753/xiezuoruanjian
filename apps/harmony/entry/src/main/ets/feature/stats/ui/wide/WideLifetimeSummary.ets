@@ -40,8 +40,7 @@ const LIFETIME_COLLAPSED_WIDTH: string = '67.5%'
 const WIDE_LIFETIME_EXPANDED_HEIGHT: number = 351
 const WIDE_LIFETIME_RECORDS_WEIGHT: number = 3.8
 const WIDE_LIFETIME_HEATMAP_WEIGHT: number = 4.0
-// 生涯横条与展开框切换：抽屉式纵向推拉，展开框从顶部滑出、收起时滑回顶部。
-const LIFETIME_PANEL_TRANSITION_DURATION_MS: number = 200
+// 生涯横条与展开框共用 geometryTransition id，收缩/展开时左右边界向外伸缩。
 
 @Component
 export struct WideLifetimeSummary {
@@ -56,13 +55,6 @@ export struct WideLifetimeSummary {
   onRetry: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
-
-  private panelTransition(edge: TransitionEdge): TransitionEffect {
-    return TransitionEffect.move(edge).animation({
-      duration: LIFETIME_PANEL_TRANSITION_DURATION_MS,
-      curve: Curve.EaseInOut
-    })
-  }
 
   private selected(): WritingStatsSelectedPeriod {
     return this.explorer.selected
@@ -116,7 +108,10 @@ export struct WideLifetimeSummary {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .transition(this.panelTransition(TransitionEdge.TOP))
+    .geometryTransition('stats-lifetime-card')
+    .onClick(() => {
+      this.onToggle()
+    })
   }
 
   /** 展开态：整内容宽，只保留生涯纪录，按内容自然定高。 */
@@ -170,7 +165,10 @@ export struct WideLifetimeSummary {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .transition(this.panelTransition(TransitionEdge.TOP))
+    .geometryTransition('stats-lifetime-card')
+    .onClick(() => {
+      this.onToggle()
+    })
   }
 
   /** 概览摘要：始终显示 lifetime 真值；点整条切换展开 / 收起。 */
@@ -225,16 +223,13 @@ export struct WideLifetimeSummary {
           .width(18)
           .height(18)
       }
-      SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+      SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_left') : $r('sys.symbol.chevron_right'))
         .fontSize(20)
         .fontColor([$r('sys.color.icon_secondary')])
     }
     .width('100%')
     .padding({ left: 24, right: 24, top: 18, bottom: 18 })
     .alignItems(VerticalAlign.Center)
-    .onClick(() => {
-      this.onToggle()
-    })
   }
 
   /** 展开态：生涯纪录占满卡片宽度；年度码字热力图位于页面下方独立全宽区域。 */

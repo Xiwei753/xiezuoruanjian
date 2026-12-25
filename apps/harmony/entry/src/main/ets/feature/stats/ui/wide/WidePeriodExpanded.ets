@@ -55,6 +55,11 @@ export struct WidePeriodExpanded {
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
 
+  private geometryId(): string {
+    const preset: string = this.selectionMatches ? this.selected.preset : this.selectedPeriod
+    return `stats-period-card-${preset}`
+  }
+
   private recordValueText(record: WritingStatsRecord, unit: string): string {
     if (record.value === null) {
       return '暂无纪录'
@@ -82,6 +87,10 @@ export struct WidePeriodExpanded {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
+    .geometryTransition(this.geometryId())
+    .onClick(() => {
+      this.onClose()
+    })
   }
 
   @Builder
@@ -112,15 +121,12 @@ export struct WidePeriodExpanded {
             .height(16)
             .margin({ right: 8 })
         }
-        SymbolGlyph($r('sys.symbol.chevron_down'))
+        SymbolGlyph($r('sys.symbol.chevron_left'))
           .fontSize(20)
           .fontColor([$r('sys.color.icon_secondary')])
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
-      .onClick(() => {
-        this.onClose()
-      })
 
       Blank()
 
@@ -250,14 +256,11 @@ export struct WidePeriodExpanded {
             .fontWeight(FontWeight.Medium)
             .fontColor($r('sys.color.font_primary'))
             .layoutWeight(1)
-          SymbolGlyph($r('sys.symbol.chevron_down'))
+          SymbolGlyph($r('sys.symbol.chevron_left'))
             .fontSize(20)
             .fontColor([$r('sys.color.icon_secondary')])
         }
         .width('100%')
-        .onClick(() => {
-          this.onClose()
-        })
       }
       .layoutWeight(WIDE_SUMMARY_WEIGHT)
       .height('100%')

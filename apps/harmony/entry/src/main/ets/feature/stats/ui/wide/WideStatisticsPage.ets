@@ -40,8 +40,7 @@ const WIDE_SECTION_GAP_ASPECT: number = 37.4
 // 比普通段间距大，参考图里这一段留白明显更宽。
 const WIDE_LIFETIME_EXPANDED_GAP_ASPECT: number = 17.7
 const WIDE_BOTTOM_INSET_ASPECT: number = 30.4
-// 四卡与展开框切换：抽屉式横向推拉，四卡向左退出、展开框从右侧推入。
-const STATS_PANEL_TRANSITION_DURATION_MS: number = 200
+// 四卡与展开框共用一个 geometryTransition id，由点击的卡 rectangle 向外伸缩成展开框。
 
 @Component
 export struct WideStatisticsPage {
@@ -64,13 +63,6 @@ export struct WideStatisticsPage {
   onRetry: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
-
-  private panelTransition(edge: TransitionEdge): TransitionEffect {
-    return TransitionEffect.move(edge).animation({
-      duration: STATS_PANEL_TRANSITION_DURATION_MS,
-      curve: Curve.EaseInOut
-    })
-  }
 
   build() {
     Column() {
@@ -142,7 +134,6 @@ export struct WideStatisticsPage {
                         this.onVisiblePeriodHeatmapYears(years)
                       }
                     })
-                      .transition(this.panelTransition(TransitionEdge.END))
                   } else {
                     this.PeriodCards()
                   }
@@ -196,7 +187,6 @@ export struct WideStatisticsPage {
         this.onRetry()
       }
     })
-      .transition(this.panelTransition(TransitionEdge.START))
   }
 
   /** 顶部留白：高度 = 内容宽度 / 42.3（约 23vp @973vp）。 */

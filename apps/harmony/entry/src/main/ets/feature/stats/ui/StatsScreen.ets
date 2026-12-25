@@ -613,10 +613,15 @@ export struct StatsScreen {
     this.pendingOpenRequest = ''
     this.isLoading = false
     this.errorMessage = ''
-    this.selectedPeriod = preset
-    this.explorer = explorer
-    this.applyCachedPeriodHeatmap(explorer.selected.range.startDate, explorer.selected.range.endDate)
-    this.expandedPanel = panel
+    this.getUIContext().animateTo({
+      duration: 260,
+      curve: Curve.EaseInOut
+    }, () => {
+      this.selectedPeriod = preset
+      this.explorer = explorer
+      this.applyCachedPeriodHeatmap(explorer.selected.range.startDate, explorer.selected.range.endDate)
+      this.expandedPanel = panel
+    })
     this.updateContinuationSnapshot()
   }
 
@@ -700,7 +705,12 @@ export struct StatsScreen {
   private async toggleLifetimePanel(): Promise<void> {
     if (this.expandedPanel === STATS_PANEL_LIFETIME) {
       this.pendingOpenRequest = ''
-      this.expandedPanel = STATS_PANEL_NONE
+      this.getUIContext().animateTo({
+        duration: 260,
+        curve: Curve.EaseInOut
+      }, () => {
+        this.expandedPanel = STATS_PANEL_NONE
+      })
       this.updateContinuationSnapshot()
       return
     }
@@ -728,7 +738,12 @@ export struct StatsScreen {
 
   private closeExpandedPanel(): void {
     this.pendingOpenRequest = ''
-    this.expandedPanel = STATS_PANEL_NONE
+    this.getUIContext().animateTo({
+      duration: 260,
+      curve: Curve.EaseInOut
+    }, () => {
+      this.expandedPanel = STATS_PANEL_NONE
+    })
     this.updateContinuationSnapshot()
   }
 
