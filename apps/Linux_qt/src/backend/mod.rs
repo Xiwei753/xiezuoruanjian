@@ -7,6 +7,8 @@ pub mod agent_cli_backend;
 /// Issue #1016：统一 Agent 会话运行时 QObject 后端。
 pub mod agent_runtime_backend;
 pub mod annotation_backend;
+/// Qt 客户端的应用导航事务层（路由 / 工作区切换 / appState 快照）。
+pub(crate) mod app_navigation;
 #[allow(clippy::misnamed_getters)]
 pub mod app_backend;
 pub(crate) mod chapter_draft;

@@ -202,6 +202,7 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/GlobalTopActions.qml" as "GlobalTopActions.qml",
     "qml/GlobalSearchOverlay.qml" as "GlobalSearchOverlay.qml",
     "qml/AppController.qml" as "AppController.qml",
+    "qml/SyncUiController.qml" as "SyncUiController.qml",
     "qml/ProjectController.qml" as "ProjectController.qml",
     "qml/StarMapController.qml" as "StarMapController.qml",
     "qml/WritingWorkspace.qml" as "WritingWorkspace.qml",

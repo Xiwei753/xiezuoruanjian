@@ -162,7 +162,7 @@ Rectangle {
                         font.weight: selected ? Font.DemiBold : Font.Normal
                         highlighted: selected
                         onClicked: {
-                            if (root.appControllerRef) root.appControllerRef.hubTab = modelData.idx
+                            if (root.appControllerRef) root.appControllerRef.setHubTab(modelData.idx)
                             else root.currentTab = modelData.idx
                         }
                     }

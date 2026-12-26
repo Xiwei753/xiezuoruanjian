@@ -24,6 +24,7 @@ use cxx_qt::CxxQtType;
 use super::*;
 use crate::backend::AppRef;
 use crate::backend::DomainSnapshot;
+use crate::backend::app_navigation::{self, AppTransactionState};
 
 type ConfigWriteJob = Box<dyn FnOnce() + Send + 'static>;
 
@@ -71,6 +72,38 @@ fn workspace_success_json(data: &str) -> QString {
         .into()
 }
 
+/// 将上次导航状态写入平台配置的后台队列。
+///
+/// 应用导航事务层调用；异步写队列保证写入顺序并避免阻塞 GUI 线程。
+pub(crate) fn save_last_navigation_state_async(
+    route: &str,
+    project_id: &str,
+    volume_id: &str,
+    chapter_id: &str,
+    starmap_id: &str,
+) {
+    let r = route.to_string();
+    let p = project_id.to_string();
+    let v = volume_id.to_string();
+    let c = chapter_id.to_string();
+    let s = starmap_id.to_string();
+    enqueue_config_write(move || {
+        if let Err(message) = writer_core::app_config::save_last_navigation_state(
+            &r,
+            if p.is_empty() { None } else { Some(&p) },
+            if v.is_empty() { None } else { Some(&v) },
+            if c.is_empty() { None } else { Some(&c) },
+            if s.is_empty() { None } else { Some(&s) },
+        ) {
+            crate::backend::app_backend::debug_warn_static(
+                "workspace_backend",
+                "NAVIGATION_STATE_SAVE_FAILED",
+                &message,
+            );
+        }
+    });
+}
+
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
@@ -96,9 +129,31 @@ pub mod qobject {
         #[qproperty(QString, workspace_path, READ = workspace_path, NOTIFY = workspace_opened)]
         #[qproperty(bool, has_workspace, READ = has_workspace, NOTIFY = workspace_state_changed)]
         #[qproperty(u64, workspace_generation_value, READ = workspace_generation_value, NOTIFY = workspace_state_changed)]
+        // 应用导航事务属性：状态由 app_navigation.rs 持有，QML 只绑定读取。
+        #[qproperty(QString, route, READ = route, NOTIFY = route_changed)]
+        #[qproperty(QString, writing_project_id, READ = writing_project_id, NOTIFY = writing_project_id_changed)]
+        #[qproperty(QString, writing_project_title, READ = writing_project_title, NOTIFY = writing_project_title_changed)]
+        #[qproperty(QString, starmap_id, READ = starmap_id, NOTIFY = starmap_id_changed)]
+        #[qproperty(QString, starmap_title, READ = starmap_title, NOTIFY = starmap_title_changed)]
+        #[qproperty(i32, hub_tab, READ = hub_tab, NOTIFY = hub_tab_changed)]
+        #[qproperty(QString, app_state_json, READ = app_state_json, NOTIFY = app_state_changed)]
         type WorkspaceBackend = super::WorkspaceBackendRust;
 
         fn workspace_path(self: &WorkspaceBackend) -> QString;
+
+        fn route(self: &WorkspaceBackend) -> QString;
+
+        fn writing_project_id(self: &WorkspaceBackend) -> QString;
+
+        fn writing_project_title(self: &WorkspaceBackend) -> QString;
+
+        fn starmap_id(self: &WorkspaceBackend) -> QString;
+
+        fn starmap_title(self: &WorkspaceBackend) -> QString;
+
+        fn hub_tab(self: &WorkspaceBackend) -> i32;
+
+        fn app_state_json(self: &WorkspaceBackend) -> QString;
 
         /// 将文件夹对话框返回的本地 URL 转为平台文件系统路径。
         #[qinvokable]
@@ -116,6 +171,44 @@ pub mod qobject {
 
         #[qsignal]
         fn workspace_state_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        #[cxx_name = "route_changed"]
+        fn route_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        #[cxx_name = "writing_project_id_changed"]
+        fn writing_project_id_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        #[cxx_name = "writing_project_title_changed"]
+        fn writing_project_title_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        #[cxx_name = "starmap_id_changed"]
+        fn starmap_id_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        #[cxx_name = "starmap_title_changed"]
+        fn starmap_title_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        #[cxx_name = "hub_tab_changed"]
+        fn hub_tab_changed(self: Pin<&mut WorkspaceBackend>);
+
+        #[qsignal]
+        #[cxx_name = "app_state_changed"]
+        fn app_state_changed(self: Pin<&mut WorkspaceBackend>);
+
+        /// 路由真正切换前发出：QML 适配层同步保存写作区视口与草稿。
+        #[qsignal]
+        #[cxx_name = "before_leave_writing_requested"]
+        fn before_leave_writing_requested(self: Pin<&mut WorkspaceBackend>);
+
+        /// 事务失败时发出：内容是由适配层传入的已翻译 fallback 或 Core messageKey。
+        #[qsignal]
+        #[cxx_name = "error_raised"]
+        fn error_raised(self: Pin<&mut WorkspaceBackend>, message: QString);
 
         #[qinvokable]
         fn try_restore_last_workspace(self: Pin<&mut WorkspaceBackend>);
@@ -216,6 +309,79 @@ pub mod qobject {
             self: Pin<&mut WorkspaceBackend>,
             project_id: QString,
         ) -> QString;
+
+        // ── 应用导航事务入口（由 AppController.qml 薄适配层调用） ──
+        #[qinvokable]
+        fn open_writing(
+            self: Pin<&mut WorkspaceBackend>,
+            project_id: QString,
+            project_title: QString,
+            fallback_message: QString,
+        );
+
+        #[qinvokable]
+        fn open_root_starmap(
+            self: Pin<&mut WorkspaceBackend>,
+            starmap_id: QString,
+            starmap_title: QString,
+        );
+
+        #[qinvokable]
+        fn open_hub(
+            self: Pin<&mut WorkspaceBackend>,
+            tab_index: i32,
+            fallback_message: QString,
+        );
+
+        #[qinvokable]
+        fn restore_workspace(
+            self: Pin<&mut WorkspaceBackend>,
+            fallback_workspace: QString,
+            fallback_chapter: QString,
+            fallback_workbench: QString,
+        );
+
+        #[qinvokable]
+        fn save_navigation_state(self: Pin<&mut WorkspaceBackend>);
+
+        #[qinvokable]
+        fn switch_workspace_transaction(
+            self: Pin<&mut WorkspaceBackend>,
+            fallback_message: QString,
+        );
+
+        #[qinvokable]
+        fn create_or_open_workspace_with_path(
+            self: Pin<&mut WorkspaceBackend>,
+            path: QString,
+            open_existing: bool,
+            fallback_message: QString,
+        );
+
+        #[qinvokable]
+        fn refresh_state_immediate(
+            self: Pin<&mut WorkspaceBackend>,
+            fallback_message: QString,
+        );
+
+        #[qinvokable]
+        fn refresh_selection_state(
+            self: Pin<&mut WorkspaceBackend>,
+            fallback_message: QString,
+        );
+
+        #[qinvokable]
+        fn apply_mutation_result(
+            self: Pin<&mut WorkspaceBackend>,
+            raw_json: QString,
+            fallback_message: QString,
+        ) -> bool;
+
+        #[qinvokable]
+        fn set_hub_tab(self: Pin<&mut WorkspaceBackend>, tab_index: i32);
+
+        #[qinvokable]
+        fn update_starmap_title(self: Pin<&mut WorkspaceBackend>, title: QString);
     }
 }
 
@@ -229,6 +395,8 @@ pub struct WorkspaceBackendRust {
     workspace_opened_pending: std::cell::Cell<bool>,
     workspace_content_changed_pending: std::cell::Cell<bool>,
     workspace_state_changed_pending: std::cell::Cell<bool>,
+    /// Qt 平台应用导航事务状态（route / 上次导航 / appState 快照）。
+    transaction: AppTransactionState,
 }
 
 impl WorkspaceBackendRust {
@@ -384,26 +552,13 @@ impl WorkspaceBackendRust {
         chapter_id: QString,
         starmap_id: QString,
     ) {
-        let r = route.to_string();
-        let p = project_id.to_string();
-        let v = volume_id.to_string();
-        let c = chapter_id.to_string();
-        let s = starmap_id.to_string();
-        enqueue_config_write(move || {
-            if let Err(message) = writer_core::app_config::save_last_navigation_state(
-                &r,
-                if p.is_empty() { None } else { Some(&p) },
-                if v.is_empty() { None } else { Some(&v) },
-                if c.is_empty() { None } else { Some(&c) },
-                if s.is_empty() { None } else { Some(&s) },
-            ) {
-                crate::backend::app_backend::debug_warn_static(
-                    "workspace_backend",
-                    "NAVIGATION_STATE_SAVE_FAILED",
-                    &message,
-                );
-            }
-        });
+        save_last_navigation_state_async(
+            &route.to_string(),
+            &project_id.to_string(),
+            &volume_id.to_string(),
+            &chapter_id.to_string(),
+            &starmap_id.to_string(),
+        );
     }
     fn get_last_navigation_state(&self) -> QString {
         let state = writer_core::app_config::get_last_navigation_state();
@@ -1015,6 +1170,82 @@ impl WorkspaceBackendRust {
     }
 }
 
+// ── 应用导航事务：业务状态在 AppTransactionState（app_navigation.rs） ──
+impl WorkspaceBackendRust {
+    fn refresh_state_transaction(&mut self, fallback_message: &str) -> Option<String> {
+        let app = self.app.clone();
+        app_navigation::refresh_state_immediate(&mut self.transaction, &app, fallback_message)
+    }
+
+    fn refresh_selection_transaction(&mut self, fallback_message: &str) -> Option<String> {
+        let app = self.app.clone();
+        app_navigation::refresh_selection_state(&mut self.transaction, &app, fallback_message)
+    }
+
+    /// 恢复上次工作区，随后按保存的导航恢复路由与 appState。
+    fn restore_workspace_transaction(
+        &mut self,
+        fallback_workspace: &str,
+        fallback_chapter: &str,
+        fallback_workbench: &str,
+    ) -> Option<String> {
+        self.try_restore_last_workspace();
+        let app = self.app.clone();
+        app_navigation::restore_workspace_after_open(
+            &mut self.transaction,
+            &app,
+            fallback_workspace,
+            fallback_chapter,
+            fallback_workbench,
+        )
+    }
+
+    /// 切换工作区：重置旧工作区状态、清掉导航并刷新 appState。
+    fn switch_workspace_transaction(&mut self, fallback_message: &str) -> Option<String> {
+        self.switch_workspace();
+        let app = self.app.clone();
+        app_navigation::switch_workspace_after_reset(&mut self.transaction, &app, fallback_message)
+    }
+
+    /// 以指定路径新建或打开工作区，随后刷新 appState。
+    fn open_or_create_workspace_transaction(
+        &mut self,
+        path: QString,
+        open_existing: bool,
+        fallback_message: &str,
+    ) -> Option<String> {
+        let result = if open_existing {
+            self.open_workspace_with_path(path)
+        } else {
+            self.create_workspace_with_path(path)
+        };
+        let result_text: String = result.into();
+        let ok = serde_json::from_str::<serde_json::Value>(&result_text)
+            .ok()
+            .and_then(|value| value.get("success").and_then(|item| item.as_bool()))
+            .unwrap_or(false);
+        let refresh_error = self.refresh_state_transaction(fallback_message);
+        if ok {
+            refresh_error
+        } else {
+            Some(fallback_message.to_string())
+        }
+    }
+
+    fn save_navigation_state_transaction(&mut self) {
+        let app = self.app.clone();
+        app_navigation::save_navigation_state(&self.transaction, &app);
+    }
+
+    fn set_hub_tab_transaction(&mut self, tab_index: i32) {
+        self.transaction.hub_tab = tab_index;
+    }
+
+    fn update_starmap_title_transaction(&mut self, title: &str) {
+        self.transaction.starmap_title = title.to_string();
+    }
+}
+
 /// 构造 QML 上下文属性用的后端实例，并注入 AppBackend 引用。
 pub fn new_backend(app: AppRef) -> cxx::UniquePtr<qobject::WorkspaceBackend> {
     let mut backend = qobject::workspace_backend_new();
@@ -1051,6 +1282,262 @@ impl qobject::WorkspaceBackend {
 
     fn workspace_generation_value(&self) -> u64 {
         self.rust().workspace_generation_value()
+    }
+
+    // ── 应用导航事务属性（app_navigation.rs） ──
+    fn route(&self) -> qobject::QString {
+        self.rust().transaction.route.clone().into()
+    }
+
+    fn writing_project_id(&self) -> qobject::QString {
+        self.rust().transaction.writing_project_id.clone().into()
+    }
+
+    fn writing_project_title(&self) -> qobject::QString {
+        self.rust().transaction.writing_project_title.clone().into()
+    }
+
+    fn starmap_id(&self) -> qobject::QString {
+        self.rust().transaction.starmap_id.clone().into()
+    }
+
+    fn starmap_title(&self) -> qobject::QString {
+        self.rust().transaction.starmap_title.clone().into()
+    }
+
+    fn hub_tab(&self) -> i32 {
+        self.rust().transaction.hub_tab
+    }
+
+    fn app_state_json(&self) -> qobject::QString {
+        self.rust().transaction.app_state_json.clone().into()
+    }
+
+    /// 比较事务状态变更并发出对应的属性通知信号。
+    fn notify_transaction_changes(mut self: Pin<&mut Self>, before: &AppTransactionState) {
+        let after = self.rust().transaction.clone();
+        if before.route != after.route {
+            self.as_mut().route_changed();
+        }
+        if before.writing_project_id != after.writing_project_id {
+            self.as_mut().writing_project_id_changed();
+        }
+        if before.writing_project_title != after.writing_project_title {
+            self.as_mut().writing_project_title_changed();
+        }
+        if before.starmap_id != after.starmap_id {
+            self.as_mut().starmap_id_changed();
+        }
+        if before.starmap_title != after.starmap_title {
+            self.as_mut().starmap_title_changed();
+        }
+        if before.hub_tab != after.hub_tab {
+            self.as_mut().hub_tab_changed();
+        }
+        if before.app_state_json != after.app_state_json {
+            self.as_mut().app_state_changed();
+        }
+    }
+
+    fn open_writing(
+        mut self: Pin<&mut Self>,
+        project_id: qobject::QString,
+        project_title: qobject::QString,
+        fallback_message: qobject::QString,
+    ) {
+        let before = self.rust().transaction.clone();
+        if before.route == "writing" {
+            self.as_mut().before_leave_writing_requested();
+        }
+        let app = self.rust().app.clone();
+        let project_id = String::from(&project_id);
+        let project_title = String::from(&project_title);
+        let fallback_message = String::from(&fallback_message);
+        let error = app_navigation::open_writing(
+            &mut self.as_mut().rust_mut().transaction,
+            &app,
+            &project_id,
+            &project_title,
+            &fallback_message,
+        );
+        self.as_mut().notify_transaction_changes(&before);
+        if let Some(message) = error {
+            self.as_mut().error_raised(message.into());
+        }
+    }
+
+    fn open_root_starmap(
+        mut self: Pin<&mut Self>,
+        starmap_id: qobject::QString,
+        starmap_title: qobject::QString,
+    ) {
+        let before = self.rust().transaction.clone();
+        if before.route == "writing" {
+            self.as_mut().before_leave_writing_requested();
+        }
+        let app = self.rust().app.clone();
+        let starmap_id = String::from(&starmap_id);
+        let starmap_title = String::from(&starmap_title);
+        app_navigation::open_root_starmap(
+            &mut self.as_mut().rust_mut().transaction,
+            &app,
+            &starmap_id,
+            &starmap_title,
+        );
+        self.as_mut().notify_transaction_changes(&before);
+    }
+
+    fn open_hub(
+        mut self: Pin<&mut Self>,
+        tab_index: i32,
+        fallback_message: qobject::QString,
+    ) {
+        let before = self.rust().transaction.clone();
+        if before.route == "writing" {
+            self.as_mut().before_leave_writing_requested();
+        }
+        let app = self.rust().app.clone();
+        let fallback_message = String::from(&fallback_message);
+        let tab = if tab_index >= 0 {
+            Some(tab_index)
+        } else {
+            None
+        };
+        let error = app_navigation::open_hub(
+            &mut self.as_mut().rust_mut().transaction,
+            &app,
+            tab,
+            &fallback_message,
+        );
+        self.as_mut().notify_transaction_changes(&before);
+        if let Some(message) = error {
+            self.as_mut().error_raised(message.into());
+        }
+    }
+
+    fn restore_workspace(
+        mut self: Pin<&mut Self>,
+        fallback_workspace: qobject::QString,
+        fallback_chapter: qobject::QString,
+        fallback_workbench: qobject::QString,
+    ) {
+        let before = self.rust().transaction.clone();
+        let fallback_workspace = String::from(&fallback_workspace);
+        let fallback_chapter = String::from(&fallback_chapter);
+        let fallback_workbench = String::from(&fallback_workbench);
+        let error = self.as_mut().rust_mut().restore_workspace_transaction(
+            &fallback_workspace,
+            &fallback_chapter,
+            &fallback_workbench,
+        );
+        self.as_mut().notify_transaction_changes(&before);
+        if let Some(message) = error {
+            self.as_mut().error_raised(message.into());
+        }
+        self.as_mut().flush_pending();
+    }
+
+    fn save_navigation_state(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().save_navigation_state_transaction();
+    }
+
+    fn switch_workspace_transaction(mut self: Pin<&mut Self>, fallback_message: qobject::QString) {
+        let before = self.rust().transaction.clone();
+        if before.route == "writing" {
+            self.as_mut().before_leave_writing_requested();
+        }
+        let fallback_message = String::from(&fallback_message);
+        let error = self
+            .as_mut()
+            .rust_mut()
+            .switch_workspace_transaction(&fallback_message);
+        self.as_mut().notify_transaction_changes(&before);
+        if let Some(message) = error {
+            self.as_mut().error_raised(message.into());
+        }
+        self.as_mut().flush_pending();
+    }
+
+    fn create_or_open_workspace_with_path(
+        mut self: Pin<&mut Self>,
+        path: qobject::QString,
+        open_existing: bool,
+        fallback_message: qobject::QString,
+    ) {
+        let before = self.rust().transaction.clone();
+        if before.route == "writing" {
+            self.as_mut().before_leave_writing_requested();
+        }
+        let path: qmetaobject::QString = String::from(&path).into();
+        let fallback_message = String::from(&fallback_message);
+        let error = self
+            .as_mut()
+            .rust_mut()
+            .open_or_create_workspace_transaction(path, open_existing, &fallback_message);
+        self.as_mut().notify_transaction_changes(&before);
+        if let Some(message) = error {
+            self.as_mut().error_raised(message.into());
+        }
+        self.as_mut().flush_pending();
+    }
+
+    fn refresh_state_immediate(mut self: Pin<&mut Self>, fallback_message: qobject::QString) {
+        let before = self.rust().transaction.clone();
+        let fallback_message = String::from(&fallback_message);
+        let error = self.rust().refresh_state_transaction(&fallback_message);
+        self.as_mut().notify_transaction_changes(&before);
+        if let Some(message) = error {
+            self.as_mut().error_raised(message.into());
+        }
+        self.as_mut().flush_pending();
+    }
+
+    fn refresh_selection_state(mut self: Pin<&mut Self>, fallback_message: qobject::QString) {
+        let before = self.rust().transaction.clone();
+        let fallback_message = String::from(&fallback_message);
+        let error = self.rust().refresh_selection_transaction(&fallback_message);
+        self.as_mut().notify_transaction_changes(&before);
+        if let Some(message) = error {
+            self.as_mut().error_raised(message.into());
+        }
+    }
+
+    fn apply_mutation_result(
+        mut self: Pin<&mut Self>,
+        raw_json: qobject::QString,
+        fallback_message: qobject::QString,
+    ) -> bool {
+        let before = self.rust().transaction.clone();
+        let app = self.rust().app.clone();
+        let raw_json = String::from(&raw_json);
+        let fallback_message = String::from(&fallback_message);
+        let (ok, error) = app_navigation::apply_mutation_result(
+            &mut self.as_mut().rust_mut().transaction,
+            &app,
+            &raw_json,
+            &fallback_message,
+        );
+        self.as_mut().notify_transaction_changes(&before);
+        // 失败由 QML 适配层按 fallback 弹错误避免重复；只有成功后刷新失败才在此上报。
+        if ok {
+            if let Some(message) = error {
+                self.as_mut().error_raised(message.into());
+            }
+        }
+        ok
+    }
+
+    fn set_hub_tab(mut self: Pin<&mut Self>, tab_index: i32) {
+        let before = self.rust().transaction.clone();
+        self.as_mut().rust_mut().set_hub_tab_transaction(tab_index);
+        self.as_mut().notify_transaction_changes(&before);
+    }
+
+    fn update_starmap_title(mut self: Pin<&mut Self>, title: qobject::QString) {
+        let before = self.rust().transaction.clone();
+        let title = String::from(&title);
+        self.as_mut().rust_mut().update_starmap_title_transaction(&title);
+        self.as_mut().notify_transaction_changes(&before);
     }
 
     fn try_restore_last_workspace(mut self: Pin<&mut Self>) {

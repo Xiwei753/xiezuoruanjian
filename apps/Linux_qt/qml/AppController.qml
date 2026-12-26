@@ -1,15 +1,14 @@
 // =============================================================================
-// AppController.qml — 应用状态控制器
+// AppController.qml — 应用导航薄适配层（业务状态已在 Rust）
 // =============================================================================
 //
-// 层级：Linux_qt UI 层（QML 逻辑控制器）
-// 职责：管理全局路由状态、工作区状态、JSON 解析、错误处理
+// 层级：Linux_qt UI 层
+// 职责：把 Rust 事务层（apps/Linux_qt/src/backend/app_navigation.rs）暴露的
+//       WorkspaceBackend 属性/信号/调用，适配成 QML 既有的 appController API。
 // 约束：
-//   - 纯状态管理，不包含 UI 渲染
-//   - 不直接调用 Core 层，通过领域 backendRef 委托
-//   - route 状态驱动页面切换（hub / writing / starmap）
-//
-// 状态流：领域 backendRef → appState → 各页面绑定
+//   - 不持有路由/选中/工作区状态；属性全部绑定后端
+//   - 只保留翻译表、错误发射、JSON 辅助与 100ms 刷新节流
+//   - 离开写作区前的同步保存由后端 before_leave_writing_requested 信号触发
 // =============================================================================
 
 import QtQuick
@@ -17,53 +16,70 @@ import QtQuick
 QtObject {
     id: controller
 
-    property var workspaceBackendRef: null
-    property var projectBackendRef: null
+    // 事务后端（WorkspaceBackend QObject）；由 main.qml 注入。
+    property var backend: null
+    // 仅用于启动恢复时查询系统颜色方案。
     property var appBackendRef: null
-    property var starmapBackendRef: null
-    property var appState: ({
-        hasWorkspace: false,
-        workspacePath: "",
-        saveStatus: "",
-        selected: { projectId: "", volumeId: "", chapterId: "" },
-        tree: [],
-        settings: { fontSize: 16, themeMode: "dark" },
-        sync: { status: "not_configured" }
-    })
-    property string route: "hub"
-    property string writingProjectId: ""
-    property string writingProjectTitle: ""
-    property string starmapId: ""
-    property string starmapTitle: ""
-    property string errorMessage: ""
-    // Issue #796 评论 5886483653: 持久的 hubTab 属性，记录 Hub 一级页要回到哪个 tab。
-    // 0=作品, 1=星图, 2=统计。Loader 重建后不会丢，避免永远回默认 0。
-    property int hubTab: 0
-    // Issue #1047 复审：离开写作路由前的同步回调。由 main.qml 注入，
-    // 在 route 真正改变、WritingWorkspace Loader 卸载之前即时抓取视口快照。
+    // 离开写作路由前的同步回调。main.qml 注入，在 Loader 卸载前抓取视口快照。
     property var beforeLeaveWriting: null
+
+    property string appStateJson: backend ? backend.app_state_json : ""
+    property var appState: parseAppState(appStateJson)
+    property string route: backend ? backend.route : "hub"
+    property string writingProjectId: backend ? backend.writing_project_id : ""
+    property string writingProjectTitle: backend ? backend.writing_project_title : ""
+    property string starmapId: backend ? backend.starmap_id : ""
+    property string starmapTitle: backend ? backend.starmap_title : ""
+    // 0=作品, 1=星图, 2=统计
+    property int hubTab: backend ? backend.hub_tab : 0
 
     readonly property bool inWriting: route === "writing"
     readonly property bool inStarmap: route === "starmap"
 
-    function notifyLeaveWriting() {
-        if (controller.route === "writing" && controller.beforeLeaveWriting)
-            controller.beforeLeaveWriting();
-    }
-
     signal errorRaised(string message)
-    signal stateChanged(var state)
 
     property var refreshDebounceTimer: Timer {
         interval: 100
         repeat: false
         onTriggered: {
-            // Issue #765：debounced refresh 只读 cached snapshot，不触发全量 Core 树扫描。
-            // Issue #1073：debounce 与 immediate 必须走同一个解析入口，不能一个
-            // JSON.parse、一个把 QString 直接赋给 appState。
-            var state = controller.readCachedAppState(qsTr("刷新作品状态失败"));
-            if (state) controller.applyState(state);
+            if (controller.backend)
+                controller.backend.refresh_state_immediate(qsTr("刷新作品状态失败"))
         }
+    }
+
+    property var backendConnections: Connections {
+        target: controller.backend
+        function onError_raised(message) {
+            controller.emitError(message)
+        }
+        function onBefore_leave_writing_requested() {
+            if (controller.beforeLeaveWriting)
+                controller.beforeLeaveWriting()
+        }
+    }
+
+    function defaultAppState() {
+        return {
+            hasWorkspace: false,
+            workspacePath: "",
+            saveStatus: "",
+            selected: { projectId: "", volumeId: "", chapterId: "" },
+            tree: [],
+            settings: { fontSize: 16, themeMode: "dark" },
+            sync: { status: "not_configured" }
+        }
+    }
+
+    function parseAppState(raw) {
+        if (!raw)
+            return defaultAppState()
+        try {
+            var value = JSON.parse(raw)
+            if (value && typeof value === "object")
+                return value
+        } catch (e) {
+        }
+        return defaultAppState()
     }
 
     function generateActionId() {
@@ -95,8 +111,7 @@ QtObject {
         if (message && message.startsWith("error.")) {
             message = resolveMessageKey(message);
         }
-        errorMessage = message || qsTr("操作失败");
-        errorRaised(errorMessage);
+        errorRaised(message || qsTr("操作失败"));
     }
 
     function parseJson(raw, fallbackMessage) {
@@ -108,239 +123,78 @@ QtObject {
         }
     }
 
-    function applyState(state) {
-        if (!state) return;
-        appState = state;
-        stateChanged(appState);
-    }
-
-    // Issue #1073：读取 cached app state 的唯一入口。成功快照必须是带
-    // `tree`/`selected` 的对象；Core 失败 envelope（success=false）必须把真实
-    // errorCode/rawError 报给用户并保留上一份权威状态，绝不能再把 QString
-    // 直接写进 appState（那样 tree 会变成字符串，作品页整页消失）。
-    function readCachedAppState(fallbackMessage) {
-        var projectApi = projectBackendRef;
-        if (!projectApi) return null;
-        // Issue #765：普通 UI 读取 appState 只拿现有 cached snapshot，不触发全量 Core 树扫描。
-        var state = parseJson(projectApi.get_app_state(), fallbackMessage || qsTr("读取作品状态失败"));
-        if (!state) return null;
-        if (state.success === false) {
-            var message = state.rawError
-                    || (state.messageKey ? resolveMessageKey(state.messageKey) : "")
-                    || fallbackMessage
-                    || qsTr("读取作品状态失败");
-            emitError(message);
-            return null;
-        }
-        if (!Array.isArray(state.tree)) {
-            emitError((fallbackMessage || qsTr("作品状态格式异常"))
-                + (state.errorCode ? " (" + state.errorCode + ")" : ": missing tree"));
-            return null;
-        }
-        return state;
-    }
-
     function refreshState(fallbackMessage) {
         refreshDebounceTimer.restart();
     }
 
     function refreshStateImmediate(fallbackMessage) {
-        var state = readCachedAppState(fallbackMessage);
-        if (state) applyState(state);
+        if (!backend) return;
+        backend.refresh_state_immediate(fallbackMessage || qsTr("刷新作品状态失败"));
     }
 
-    // 选中项变化（切章/切卷/选作品）只刷新 appState.selected：树内容没有变，
-    // 没必要重新序列化并解析整棵树。新增的轻量入口不可用时退回整状态刷新。
     function refreshSelectionState(fallbackMessage) {
-        var projectApi = projectBackendRef;
-        if (!projectApi) return;
-        if (!projectApi.get_selected_state) {
-            refreshStateImmediate(fallbackMessage);
-            return;
-        }
-        var selected = parseJson(projectApi.get_selected_state(),
-                                 fallbackMessage || qsTr("刷新当前选择失败"));
-        if (!selected) return;
-        var next = Object.assign({}, controller.appState);
-        next.selected = {
-            projectId: String(selected.projectId || ""),
-            volumeId: String(selected.volumeId || ""),
-            chapterId: String(selected.chapterId || "")
-        };
-        controller.applyState(next);
+        if (!backend) return;
+        backend.refresh_selection_state(fallbackMessage || qsTr("刷新当前选择失败"));
     }
 
     function restoreWorkspace() {
-        var workspaceApi = workspaceBackendRef;
-        var appApi = appBackendRef;
-        if (!workspaceApi) return;
-        if (appApi) appApi.query_system_color_scheme();
-        workspaceApi.try_restore_last_workspace();
-        // Issue #765 评论 5832424693：try_restore_last_workspace 内部已通过
-        // internal_open_data_root 调用 reload_tree 更新缓存，这里只读 snapshot 即可。
-        refreshStateImmediate(qsTr("恢复工作区失败"));
-
-        // 恢复上次导航状态
-        if (workspaceApi.has_workspace) {
-            var navState = JSON.parse(workspaceApi.get_last_navigation_state());
-            if (navState && navState.route) {
-                var route = navState.route;
-                if (route === "writing" && navState.projectId) {
-                    // 验证 project 仍存在
-                    var found = false;
-                    if (appState && appState.tree) {
-                        for (var i = 0; i < appState.tree.length; i++) {
-                            if (appState.tree[i].id === navState.projectId) {
-                                found = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (found) {
-                        writingProjectId = navState.projectId;
-                        writingProjectTitle = "";
-                        starmapId = "";
-                        starmapTitle = "";
-                        controller.route = "writing";
-                        // 如果有章节信息，设置选中章节
-                        if (navState.volumeId && navState.chapterId && projectBackendRef) {
-                            projectBackendRef.select_chapter(navState.projectId, navState.volumeId, navState.chapterId);
-                            refreshStateImmediate(qsTr("恢复章节状态失败"));
-                        }
-                    } else {
-                        // 章节不存在，退回 hub
-                        controller.route = "hub";
-                    }
-                } else if (route === "starmap" && navState.starmapId) {
-                    var result = starmapBackendRef
-                        ? JSON.parse(starmapBackendRef.get_starmap_json(navState.starmapId))
-                        : null;
-                    if (result && result.success === true && result.data) {
-                        controller.openRootStarmap(navState.starmapId, result.data.title);
-                    } else {
-                        // 上次的位置已无法打开，回星图列表，只更新界面导航。
-                        controller.openHub(1);
-                    }
-                } else {
-                    controller.route = "hub";
-                }
-            }
-        }
+        if (appBackendRef) appBackendRef.query_system_color_scheme();
+        if (!backend) return;
+        backend.restore_workspace(
+            qsTr("恢复工作区失败"),
+            qsTr("恢复章节状态失败"),
+            qsTr("返回工作台失败")
+        );
     }
 
     function saveNavigationState() {
-        var workspaceApi = workspaceBackendRef;
-        if (!workspaceApi) return;
-        var projectId = writingProjectId || "";
-        var sel = (appState && appState.selected) ? appState.selected : {};
-        var volumeId = sel.volumeId || "";
-        var chapterId = sel.chapterId || "";
-        var smId = starmapId || "";
-        workspaceApi.save_last_navigation_state(route, projectId, volumeId, chapterId, smId);
+        if (backend) backend.save_navigation_state();
     }
 
     function openWriting(projectId, projectTitle) {
-        if (!projectId || !projectBackendRef) return
-        // 已在写作区切换作品时，先让仍存活的 EditorViewport 保存当前章节视口。
-        if (route === "writing")
-            controller.notifyLeaveWriting();
-
-        projectBackendRef.select_project(projectId)
-        refreshSelectionState(qsTr("切换作品失败"))
-
-        writingProjectId = projectId
-        writingProjectTitle = projectTitle || qsTr("作品")
-        starmapId = ""
-        starmapTitle = ""
-        route = "writing"
-        saveNavigationState()
+        if (!projectId || !backend) return;
+        backend.open_writing(projectId, projectTitle || qsTr("作品"), qsTr("切换作品失败"));
     }
 
-    // Issue #796 评论 5887280405: 保留 openStarmap 兼容旧调用点，
-    // 内部委托 openRootStarmap 统一行为（进入根星图）。
+    // Issue #796: 保留 openStarmap 兼容旧调用点，统一委托 openRootStarmap。
     function openStarmap(id, title) {
         openRootStarmap(id, title)
     }
 
-    // Issue #801: 从 Hub 星图列表点卡片进入根星图。
-    // 星图内部层级由 StarMapWorkspace/Canvas 自己维护，AppController 只管 route。
     function openRootStarmap(id, title) {
-        // 作品写作区 → 星图：Loader 即将卸载，先即时保存阅读位置。
-        controller.notifyLeaveWriting();
-        starmapId = id || ""
-        starmapTitle = title || qsTr("星图编辑器")
-        writingProjectId = ""
-        writingProjectTitle = ""
-        route = "starmap"
-        saveNavigationState()
+        if (!backend) return;
+        backend.open_root_starmap(id || "", title || qsTr("星图编辑器"));
     }
 
-    // Issue #796 评论 5886483653: openHub(tabIndex) 可指定要回到作品/星图/统计哪个一级页。
-    // 不传参数时保持现有行为（回到 hub，tab 由 hubTab 属性驱动）。
     function openHub(tabIndex) {
-        if (tabIndex !== undefined && tabIndex !== null) {
-            hubTab = tabIndex;
-        }
-        // 写作 → Hub：保存当前章节视口后再让 Loader 卸载。
-        controller.notifyLeaveWriting();
-        resetHubNavigation();
-        saveNavigationState();
-        refreshStateImmediate(qsTr("返回工作台失败"));
-    }
-
-    function resetHubNavigation() {
-        route = "hub";
-        writingProjectId = "";
-        writingProjectTitle = "";
-        starmapId = "";
-        starmapTitle = "";
+        if (!backend) return;
+        var tab = (tabIndex !== undefined && tabIndex !== null) ? Number(tabIndex) : -1;
+        backend.open_hub(tab, qsTr("返回工作台失败"));
     }
 
     function switchWorkspace() {
-        var workspaceApi = workspaceBackendRef;
-        if (!workspaceApi) return;
-        // 关闭/切换工作区前保存写作区阅读位置。
-        controller.notifyLeaveWriting();
-        workspaceApi.switch_workspace();
-        resetHubNavigation();
-        workspaceApi.clear_last_navigation_state();
-        // Issue #765 评论 5832424693：switch_workspace 内部 reset_workspace_state
-        // 已清空树缓存为空数组，这里只读 snapshot 即可得到空工作区状态。
-        refreshStateImmediate(qsTr("切换工作区失败"));
+        if (backend) backend.switch_workspace_transaction(qsTr("切换工作区失败"));
     }
 
     function createWorkspaceWithPath(path, openExisting) {
-        var workspaceApi = workspaceBackendRef;
-        if (!workspaceApi) return;
-        var res = null;
-        if (openExisting) {
-            res = JSON.parse(workspaceApi.open_workspace_with_path(path));
-        } else {
-            res = JSON.parse(workspaceApi.create_workspace_with_path(path));
-        }
-        if (!res) { 
-            refreshStateImmediate(qsTr("解析结果失败")); 
-            return; 
-        }
-        if (res.success) {
-            // Issue #765 评论 5832424693：internal_open_data_root 成功后已 reload_tree，
-            // 这里只读 cached snapshot，不再重复全量扫描 Core 树。
-            refreshStateImmediate(qsTr("打开工作区成功"));
-        } else {
-            emitError(qsTr("打开工作区失败"));
-            refreshStateImmediate(qsTr("打开工作区失败"));
-        }
+        if (!backend) return;
+        backend.create_or_open_workspace_with_path(path, !!openExisting, qsTr("打开工作区失败"));
     }
 
     function handleMutationResult(res, fallbackMessage) {
         if (!res) return false;
-        if (res.success) {
-            if (res.state) applyState(res.state);
-            else refreshStateImmediate(qsTr("刷新操作结果失败"));
-            return true;
-        }
-        emitError(fallbackMessage || qsTr("操作失败"));
-        return false;
+        if (!backend) return res.success === true;
+        var message = fallbackMessage || qsTr("操作失败");
+        var ok = backend.apply_mutation_result(JSON.stringify(res), message);
+        if (!ok) emitError(message);
+        return ok;
     }
 
+    function setHubTab(tabIndex) {
+        if (backend) backend.set_hub_tab(Number(tabIndex));
+    }
+
+    function updateStarmapTitle(title) {
+        if (backend) backend.update_starmap_title(title || "");
+    }
 }
