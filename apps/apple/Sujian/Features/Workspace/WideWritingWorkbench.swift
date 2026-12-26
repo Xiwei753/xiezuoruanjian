@@ -196,11 +196,11 @@ struct WideWritingWorkbench: View {
     }
 
     private var fontSizeStep: Double {
-        max(Double(app.ranges?.fontSize?.step ?? 1), 0.5)
+        max(Double(app.ranges?.fontSize.step ?? 1), 0.5)
     }
 
     private var lineSpacingStep: Double {
-        max(Double(app.ranges?.lineSpacing?.step ?? 0.25), 0.05)
+        max(Double(app.ranges?.lineSpacing.step ?? 0.25), 0.05)
     }
 
     private func adjustFontSize(by delta: Double) {

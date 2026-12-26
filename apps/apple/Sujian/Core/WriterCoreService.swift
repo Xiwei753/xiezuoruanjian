@@ -105,7 +105,7 @@ final class WriterCoreService: @unchecked Sendable {
             let ranges = try? svc.getLocalSettingsRanges()
             let themes = svc.listBuiltinThemes()
             if let settings {
-                try? svc.setDiagnosticsConfig(enabled: settings.diagnosticsEnabled, verbose: settings.diagnosticsVerbose)
+                try? setDiagnosticsConfig(enabled: settings.diagnosticsEnabled, verbose: settings.diagnosticsVerbose)
             }
             return CoreSnapshot(
                 paths: paths,
@@ -142,9 +142,9 @@ final class WriterCoreService: @unchecked Sendable {
         }
     }
 
-    func setDiagnosticsConfig(enabled: Bool, verbose: Bool) async {
-        try? await perform { [self] in
-            try self.withService { try $0.setDiagnosticsConfig(enabled: enabled, verbose: verbose) }
+    func applyDiagnosticsConfig(enabled: Bool, verbose: Bool) async {
+        try? await perform {
+            try setDiagnosticsConfig(enabled: enabled, verbose: verbose)
         }
     }
 

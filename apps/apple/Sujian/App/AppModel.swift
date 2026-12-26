@@ -125,7 +125,7 @@ final class AppModel: ObservableObject {
         do {
             _ = try await core.saveLocalSettings(value)
             if generation == settingsSaveGeneration {
-                await core.setDiagnosticsConfig(
+                await core.applyDiagnosticsConfig(
                     enabled: value.diagnosticsEnabled,
                     verbose: value.diagnosticsVerbose
                 )
