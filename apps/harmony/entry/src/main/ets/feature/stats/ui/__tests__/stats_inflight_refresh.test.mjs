@@ -5,7 +5,7 @@ import test from 'node:test'
 
 const src = readFileSync(new URL('../StatsScreen.ets', import.meta.url), 'utf8')
 const from = src.indexOf('  private refreshStatsSnapshots(')
-const to = src.indexOf('  /** 切换热力图年份', from)
+const to = src.indexOf('  /** 窄屏顶部范围切换', from)
 const Stats = new Function('WideLayoutMode', 'STATS_PANEL_NONE', 'return ' + stripTypeScriptTypes(`class Stats {
   layoutMode = WideLayoutMode.Wide
   expandedPanel = STATS_PANEL_NONE

@@ -4,7 +4,7 @@
 // - 顶部居中的生涯概览条；点按原地展开成全宽纪录卡，展开时四卡隐藏；
 // - 默认四张高时段卡横排；点卡后原位置换成「左摘要 / 中纪录 / 右大图」三栏；
 // - 周期区之后是常驻陪伴横条；
-// - 总览保留独立的年度日历；生涯展开只显示生涯范围内的日历。
+// - 时段展开与生涯展开共用区间热力图，不单独加载年度日历。
 //
 // 尺寸不再按某块平板写死：内容列取可用宽度的 88.3% 居中，纵向留白和段间距
 // 用 aspectRatio 由内容宽度派生，卡片/展开框各自用宽高比自适应。
@@ -40,7 +40,7 @@ const WIDE_SECTION_GAP_ASPECT: number = 37.4
 // 比普通段间距大，参考图里这一段留白明显更宽。
 const WIDE_LIFETIME_EXPANDED_GAP_ASPECT: number = 17.7
 const WIDE_BOTTOM_INSET_ASPECT: number = 30.4
-// 四卡与展开框共用一个 geometryTransition id，由点击的卡 rectangle 向外伸缩成展开框。
+// 四卡与展开框是并列堆叠的抽屉面板，展开/收起用 translate 与淡入淡出过渡。
 
 @Component
 export struct WideStatisticsPage {
@@ -123,9 +123,6 @@ export struct WideStatisticsPage {
                       periodHeatmapError: this.periodHeatmapError,
                       onClose: (): void => {
                         this.onCloseExpanded()
-                      },
-                      onRetry: (): void => {
-                        this.onRetry()
                       },
                       onRetryPeriodHeatmap: (): void => {
                         this.onRetryPeriodHeatmap()

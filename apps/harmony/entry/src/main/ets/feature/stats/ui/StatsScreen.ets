@@ -13,18 +13,21 @@
 import hilog from '@ohos.hilog'
 import emitter from '@ohos.events.emitter'
 import { UIContext } from '@kit.ArkUI'
-import { NativeStatsBridge, StatsExplorerRequestResult, StatsHeatmapRequestResult } from '../../../corebridge/native/NativeStatsBridge'
 import { SYNC_CONTENT_CHANGED_EVENT_ID } from '../../settings/presentation/SyncOperationController'
-import { NativeCoreModule } from '../../../corebridge/native/NativeCoreModule'
-import { ResultEnvelope } from '../../../corebridge/dto/ResultEnvelope'
 import {
   WritingStatsExplorer,
-  WritingStatsHeatmap,
   WritingStatsHeatmapDay,
   STATS_PRESET_LAST_7_DAYS,
   STATS_PRESET_LIFETIME,
   STATS_PRESET_CUSTOM
 } from '../../../corebridge/dto/StatsDtos'
+import {
+  ExplorerLoadResult,
+  PeriodYearLoadResult,
+  PeriodHeatmapCacheEntry,
+  StatsTransactionService,
+  getStatsTransactionService
+} from '../../../platform/stats/StatsTransactionService'
 import { NavigationChromeStore } from '../../../app/navigation/NavigationChromeStore'
 import { ScreenRole, ActionSlot, resolveScreenPolicy } from '../../../app/navigation/ScreenSemantics'
 import { AdaptiveContext, AdaptiveState, AdaptiveObserver, SimpleAdaptiveObserver, getAdaptiveState } from '../../../ui/adaptive/AdaptiveContext'
@@ -42,31 +45,16 @@ import { Routes, StatsRouteParams } from '../../../app/navigation/Routes'
 import { AppContinuationService } from '../../../platform/continuity/AppContinuationService'
 import { ContinuationPayload } from '../../../platform/continuity/ContinuationPayload'
 
-interface PeriodHeatmapCacheEntry {
-  days: WritingStatsHeatmapDay[]
-  loadedYears: number[]
-}
-
 interface StatsUiCache {
   selectedPeriod: string
   customStartDate: string
   customEndDate: string
   expandedPanel: string
-  heatmapYear: number
   explorerKey: string
   explorer: WritingStatsExplorer | null
-  // 按周期缓存 Explorer 与时段热力图，重复展开/切换时段不再重新查询 Core。
-  explorers: Map<string, WritingStatsExplorer>
-  heatmapYearCached: number
-  heatmap: WritingStatsHeatmap | null
-  periodHeatmaps: Map<string, PeriodHeatmapCacheEntry>
 }
 
 let statsUiCache: StatsUiCache | null = null
-
-function statsExplorerCacheKey(period: string, customStart: string, customEnd: string): string {
-  return `${period}|${customStart}|${customEnd}`
-}
 
 @Component
 export struct StatsScreen {
@@ -84,10 +72,6 @@ export struct StatsScreen {
   @State customEndDate: string = ''
   @State isLoading: boolean = true
   @State errorMessage: string = ''
-  // 码字日历（#956）：独立年份维度，与 Explorer 选中时段并存。
-  @State heatmapYear: number = new Date().getFullYear()
-  @State heatmap: WritingStatsHeatmap | null = null
-  @State heatmapError: string = ''
   // 时段展开详情的每日真值，独立于全年日历快照和 Explorer 趋势桶。
   @State periodHeatmapDays: WritingStatsHeatmapDay[] = []
   @State periodHeatmapLoadedYears: number[] = []
@@ -103,7 +87,7 @@ export struct StatsScreen {
   // Issue #968：最近一次上报的宽窄分流签名，避免重复写诊断。
   private lastReportedLayoutMode: string = ''
   // 请求序号在 Bridge 内维护：旧范围的晚到结果由 isLatestExplorerRequest 过滤。
-  private statsBridge: NativeStatsBridge = new NativeStatsBridge(new NativeCoreModule())
+  private statsTransaction: StatsTransactionService = getStatsTransactionService()
   // 时段热力图只为横向可见的年份读取数据；滚动、切换范围会使旧年度请求立即失效。
   private periodHeatmapRequestSeq: number = 0
   private periodHeatmapVisibleYears: number[] = []
@@ -123,7 +107,6 @@ export struct StatsScreen {
       this.customStartDate = statsUiCache.customStartDate
       this.customEndDate = statsUiCache.customEndDate
       this.expandedPanel = statsUiCache.expandedPanel
-      this.heatmapYear = statsUiCache.heatmapYear
     }
     const paramsArr = this.navPathStack.getParamByName(Routes.Stats) as StatsRouteParams[]
     const params = paramsArr && paramsArr.length > 0 ? paramsArr[paramsArr.length - 1] : undefined
@@ -145,21 +128,16 @@ export struct StatsScreen {
       if (params.expandedPanel !== undefined) {
         this.expandedPanel = params.expandedPanel
       }
-      if (params.heatmapYear !== undefined) {
-        this.heatmapYear = params.heatmapYear
-      }
     }
     if (statsUiCache !== null) {
-      const cachedExplorerKey: string = statsExplorerCacheKey(this.selectedPeriod, this.customStartDate, this.customEndDate)
+      const cachedExplorerKey: string = this.statsTransaction.explorerCacheKey(
+        this.selectedPeriod, this.customStartDate, this.customEndDate)
       if (statsUiCache.explorer !== null && statsUiCache.explorerKey === cachedExplorerKey) {
         this.explorer = statsUiCache.explorer
         this.isLoading = false
         this.applyCachedPeriodHeatmap(
           statsUiCache.explorer.selected.range.startDate,
           statsUiCache.explorer.selected.range.endDate)
-      }
-      if (statsUiCache.heatmap !== null && statsUiCache.heatmapYearCached === this.heatmapYear) {
-        this.heatmap = statsUiCache.heatmap
       }
     }
     this.updateContinuationSnapshot()
@@ -196,13 +174,8 @@ export struct StatsScreen {
         customStartDate: this.customStartDate,
         customEndDate: this.customEndDate,
         expandedPanel: this.expandedPanel,
-        heatmapYear: this.heatmapYear,
         explorerKey: '',
-        explorer: null,
-        explorers: new Map<string, WritingStatsExplorer>(),
-        heatmapYearCached: -1,
-        heatmap: null,
-        periodHeatmaps: new Map<string, PeriodHeatmapCacheEntry>()
+        explorer: null
       }
       return
     }
@@ -210,10 +183,9 @@ export struct StatsScreen {
     statsUiCache.customStartDate = this.customStartDate
     statsUiCache.customEndDate = this.customEndDate
     statsUiCache.expandedPanel = this.expandedPanel
-    statsUiCache.heatmapYear = this.heatmapYear
   }
 
-  // Issue #988：统计 tab 接续恢复当前时段、宽屏展开位置和日历年份。
+  // Issue #988：统计 tab 接续恢复当前时段、宽屏展开位置。
   private updateContinuationSnapshot(): void {
     this.saveUiCache()
     const payload: ContinuationPayload = {
@@ -222,8 +194,7 @@ export struct StatsScreen {
       statsPeriod: this.selectedPeriod,
       statsCustomStartDate: this.customStartDate.length > 0 ? this.customStartDate : undefined,
       statsCustomEndDate: this.customEndDate.length > 0 ? this.customEndDate : undefined,
-      statsExpandedPanel: this.expandedPanel,
-      statsHeatmapYear: this.heatmapYear
+      statsExpandedPanel: this.expandedPanel
     }
     AppContinuationService.getInstance().updateCurrentScreen(payload)
   }
@@ -256,15 +227,6 @@ export struct StatsScreen {
     }
   }
 
-  private statsFailureMessage<T>(result: ResultEnvelope<T>, fallback: string): string {
-    const code = result.errorCode
-    if (code === 'NATIVE_ERROR' || code === 'PARSE_ERROR' || code === 'SCHEMA_MISMATCH') {
-      return fallback
-    }
-    const message = result.userMessage
-    return typeof message === 'string' && message.trim().length > 0 ? message : fallback
-  }
-
   /**
    * 请求一份 Explorer 快照。只请求 #944 的 Explorer DTO；
    * 旧范围晚到结果（请求序号已过期）直接丢弃，不覆盖当前时段。
@@ -275,53 +237,22 @@ export struct StatsScreen {
       this.isLoading = true
     }
     this.errorMessage = ''
-    const response: StatsExplorerRequestResult = await this.statsBridge.getWritingStatsExplorer(preset, customStart, customEnd)
-    if (!this.statsBridge.isLatestExplorerRequest(response.requestSeq)) {
+    const loaded: ExplorerLoadResult = await this.statsTransaction.loadExplorer(preset, customStart, customEnd)
+    if (loaded.stale) {
       return
     }
     this.isLoading = false
-    const result: ResultEnvelope<WritingStatsExplorer> = response.envelope
-    if (result.success && result.data !== undefined) {
+    if (loaded.explorer !== null) {
       // 先登记区间，再由新图表回报其可见年份。
-      this.loadPeriodHeatmap(result.data.selected.range.startDate, result.data.selected.range.endDate)
-      this.explorer = result.data
+      this.loadPeriodHeatmap(loaded.explorer.selected.range.startDate, loaded.explorer.selected.range.endDate)
+      this.explorer = loaded.explorer
       this.saveUiCache()
       if (statsUiCache !== null) {
-        const cacheKey: string = statsExplorerCacheKey(preset, customStart, customEnd)
-        statsUiCache.explorer = result.data
-        statsUiCache.explorerKey = cacheKey
-        statsUiCache.explorers.set(cacheKey, result.data)
+        statsUiCache.explorer = loaded.explorer
+        statsUiCache.explorerKey = this.statsTransaction.explorerCacheKey(preset, customStart, customEnd)
       }
     } else {
-      this.errorMessage = this.statsFailureMessage(result, '加载统计失败')
-    }
-  }
-
-  /**
-   * 请求指定年份的每日码字快照（#956）。与 Explorer 是两个独立维度：
-   * 只加载该年的每日列表，不重算折线；旧请求晚到结果由请求序号过滤。
-   */
-  private async loadHeatmap(year: number): Promise<void> {
-    this.heatmapError = ''
-    const response: StatsHeatmapRequestResult = await this.statsBridge.getWritingStatsHeatmap(year)
-    if (!this.statsBridge.isLatestHeatmapRequest(response.requestSeq)) {
-      return
-    }
-    const result: ResultEnvelope<WritingStatsHeatmap> = response.envelope
-    if (result.success && result.data !== undefined) {
-      this.heatmap = result.data
-      this.saveUiCache()
-      if (statsUiCache !== null) {
-        statsUiCache.heatmap = result.data
-        statsUiCache.heatmapYearCached = year
-      }
-    } else {
-      this.heatmap = null
-      if (statsUiCache !== null) {
-        statsUiCache.heatmap = null
-        statsUiCache.heatmapYearCached = -1
-      }
-      this.heatmapError = this.statsFailureMessage(result, '加载码字日历失败')
+      this.errorMessage = loaded.errorMessage
     }
   }
 
@@ -433,13 +364,12 @@ export struct StatsScreen {
       if (!isCurrent()) {
         return
       }
-      const result: ResultEnvelope<WritingStatsHeatmap> | null =
-        await this.statsBridge.getPeriodWritingStatsHeatmap(year, isCurrent)
-      if (!isCurrent() || result === null) {
+      const loaded: PeriodYearLoadResult = await this.statsTransaction.loadPeriodYear(year, isCurrent)
+      if (loaded.cancelled) {
         return
       }
-      if (result.success && result.data !== undefined) {
-        const visibleDays: WritingStatsHeatmapDay[] = result.data.days.filter((day: WritingStatsHeatmapDay) =>
+      if (loaded.days !== null) {
+        const visibleDays: WritingStatsHeatmapDay[] = loaded.days.filter((day: WritingStatsHeatmapDay) =>
           day.date >= startDate && day.date <= endDate)
         this.mergePeriodHeatmapDays(visibleDays)
         if (!this.periodHeatmapLoadedYears.includes(year)) {
@@ -447,7 +377,7 @@ export struct StatsScreen {
         }
         this.cachePeriodHeatmap(rangeKey, this.periodHeatmapDays, this.periodHeatmapLoadedYears)
       } else if (this.periodHeatmapError.length === 0) {
-        this.periodHeatmapError = this.statsFailureMessage(result, '加载时段日历失败')
+        this.periodHeatmapError = loaded.errorMessage
       }
     }
     if (requestSeq === this.periodHeatmapRequestSeq && this.periodHeatmapRangeKey === rangeKey) {
@@ -514,36 +444,30 @@ export struct StatsScreen {
   }
 
   private cachedExplorer(preset: string, customStart: string, customEnd: string): WritingStatsExplorer | null {
-    if (statsUiCache === null) {
-      return null
-    }
-    const cached: WritingStatsExplorer | undefined =
-      statsUiCache.explorers.get(statsExplorerCacheKey(preset, customStart, customEnd))
-    return cached !== undefined ? cached : null
+    return this.statsTransaction.cachedExplorer(preset, customStart, customEnd)
   }
 
   private cachedPeriodHeatmap(rangeKey: string): PeriodHeatmapCacheEntry | null {
-    if (statsUiCache === null) {
+    const separator: number = rangeKey.indexOf('/')
+    if (separator <= 0) {
       return null
     }
-    const cached: PeriodHeatmapCacheEntry | undefined = statsUiCache.periodHeatmaps.get(rangeKey)
-    return cached !== undefined ? cached : null
+    return this.statsTransaction.cachedPeriodHeatmap(rangeKey.substring(0, separator),
+      rangeKey.substring(separator + 1))
   }
 
   private cachePeriodHeatmap(rangeKey: string, days: WritingStatsHeatmapDay[], loadedYears: number[]): void {
-    if (statsUiCache === null) {
+    const separator: number = rangeKey.indexOf('/')
+    if (separator <= 0) {
       return
     }
-    statsUiCache.periodHeatmaps.set(rangeKey, {
-      days: days.slice(),
-      loadedYears: loadedYears.slice()
-    })
+    this.statsTransaction.cachePeriodHeatmap(rangeKey.substring(0, separator),
+      rangeKey.substring(separator + 1), days, loadedYears)
   }
 
   private clearStatsCaches(): void {
+    this.statsTransaction.clearCaches()
     if (statsUiCache !== null) {
-      statsUiCache.explorers.clear()
-      statsUiCache.periodHeatmaps.clear()
       statsUiCache.explorer = null
       statsUiCache.explorerKey = ''
     }
@@ -564,64 +488,20 @@ export struct StatsScreen {
     this.periodHeatmapError = ''
   }
 
-  /** 展开前把该区间所有年份的每日数据备齐，避免展开后才出现“每日数据加载中”。 */
-  private async ensurePeriodHeatmapForRange(startDate: string, endDate: string): Promise<void> {
-    const rangeKey: string = `${startDate}/${endDate}`
-    const start: Date | null = parseIsoDate(startDate)
-    const end: Date | null = parseIsoDate(endDate)
-    if (start === null || end === null || start.getTime() > end.getTime()) {
-      return
-    }
-    const cached: PeriodHeatmapCacheEntry | null = this.cachedPeriodHeatmap(rangeKey)
-    const days: WritingStatsHeatmapDay[] = cached !== null ? cached.days.slice() : []
-    const loadedYears: number[] = cached !== null ? cached.loadedYears.slice() : []
-    let changed: boolean = false
-    for (let year: number = start.getFullYear(); year <= end.getFullYear(); year++) {
-      if (loadedYears.includes(year)) {
-        continue
-      }
-      const result: ResultEnvelope<WritingStatsHeatmap> | null =
-        await this.statsBridge.getPeriodWritingStatsHeatmap(year, (): boolean => true)
-      if (result === null) {
-        continue
-      }
-      if (result.success && result.data !== undefined) {
-        for (const day of result.data.days) {
-          if (day.date < startDate || day.date > endDate) {
-            continue
-          }
-          const existingIndex: number = days.findIndex((existing: WritingStatsHeatmapDay) =>
-            existing.date === day.date)
-          if (existingIndex >= 0) {
-            days[existingIndex] = day
-          } else {
-            days.push(day)
-          }
-        }
-        days.sort((left: WritingStatsHeatmapDay, right: WritingStatsHeatmapDay) =>
-          left.date.localeCompare(right.date))
-        loadedYears.push(year)
-        changed = true
-      }
-    }
-    if (changed) {
-      this.cachePeriodHeatmap(rangeKey, days, loadedYears)
-    }
-  }
-
   private showExpandedPanel(panel: string, preset: string, explorer: WritingStatsExplorer): void {
     this.pendingOpenRequest = ''
     this.isLoading = false
     this.errorMessage = ''
-    this.getUIContext().animateTo({
-      duration: 260,
-      curve: Curve.EaseInOut
-    }, () => {
-      this.selectedPeriod = preset
-      this.explorer = explorer
-      this.applyCachedPeriodHeatmap(explorer.selected.range.startDate, explorer.selected.range.endDate)
-      this.expandedPanel = panel
-    })
+    this.selectedPeriod = preset
+    this.explorer = explorer
+    if (statsUiCache !== null) {
+      statsUiCache.explorer = explorer
+      statsUiCache.explorerKey = this.statsTransaction.explorerCacheKey(preset,
+        preset === STATS_PRESET_CUSTOM ? this.customStartDate : '',
+        preset === STATS_PRESET_CUSTOM ? this.customEndDate : '')
+    }
+    this.applyCachedPeriodHeatmap(explorer.selected.range.startDate, explorer.selected.range.endDate)
+    this.expandedPanel = panel
     this.updateContinuationSnapshot()
   }
 
@@ -633,28 +513,6 @@ export struct StatsScreen {
       return
     }
     this.refreshStatsSnapshots(this.explorer !== null)
-  }
-
-  /** 切换热力图年份：只加载该年快照，不改变 Explorer 选中时段。 */
-  private changeHeatmapYear(year: number): void {
-    if (year === this.heatmapYear) {
-      return
-    }
-    this.heatmapYear = year
-    // 先清空，避免短暂显示上一年数据；加载完成后写入新年份快照。
-    this.heatmap = null
-    this.loadHeatmap(year)
-    this.updateContinuationSnapshot()
-  }
-
-  /** 宽屏日历区查询失败后的原地重试：只重取当前年份日历，不打断 Explorer 时段。 */
-  private retryHeatmap(): void {
-    this.loadHeatmap(this.heatmapYear)
-  }
-
-  /** 热力图日格选择：页内文字由组件显示，这里记录选择用于诊断。 */
-  private onHeatmapSelectDay(date: string, chars: number): void {
-    hilog.debug(0x0000, 'StatsScreen', 'heatmap day selected date=%{public}s chars=%{public}d', date, chars)
   }
 
   /** 窄屏顶部范围切换：命中缓存立即切换，未命中才读取 Core。 */
@@ -693,7 +551,7 @@ export struct StatsScreen {
         return
       }
     }
-    await this.ensurePeriodHeatmapForRange(
+    await this.statsTransaction.preparePeriodPanel(
       cached.selected.range.startDate, cached.selected.range.endDate)
     if (this.pendingOpenRequest !== requestToken) {
       return
@@ -705,12 +563,7 @@ export struct StatsScreen {
   private async toggleLifetimePanel(): Promise<void> {
     if (this.expandedPanel === STATS_PANEL_LIFETIME) {
       this.pendingOpenRequest = ''
-      this.getUIContext().animateTo({
-        duration: 260,
-        curve: Curve.EaseInOut
-      }, () => {
-        this.expandedPanel = STATS_PANEL_NONE
-      })
+      this.expandedPanel = STATS_PANEL_NONE
       this.updateContinuationSnapshot()
       return
     }
@@ -728,7 +581,7 @@ export struct StatsScreen {
         return
       }
     }
-    await this.ensurePeriodHeatmapForRange(
+    await this.statsTransaction.preparePeriodPanel(
       cached.selected.range.startDate, cached.selected.range.endDate)
     if (this.pendingOpenRequest !== requestToken) {
       return
@@ -738,12 +591,7 @@ export struct StatsScreen {
 
   private closeExpandedPanel(): void {
     this.pendingOpenRequest = ''
-    this.getUIContext().animateTo({
-      duration: 260,
-      curve: Curve.EaseInOut
-    }, () => {
-      this.expandedPanel = STATS_PANEL_NONE
-    })
+    this.expandedPanel = STATS_PANEL_NONE
     this.updateContinuationSnapshot()
   }
 

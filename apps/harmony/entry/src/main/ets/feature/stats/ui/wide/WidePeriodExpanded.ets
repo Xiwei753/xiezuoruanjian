@@ -14,7 +14,6 @@ import {
 } from '../../../../corebridge/dto/StatsDtos'
 import { DesignTokens } from '../../../../ui/theme/DesignTokens'
 import {
-  COMPACT_CARD_SUPPORTING_FONT_VP,
   COMPACT_CARD_TITLE_FONT_VP
 } from '../../../../ui/theme/LayoutTokens'
 import {
@@ -38,6 +37,8 @@ const WIDE_EXPANDED_ASPECT: number = 2.78
 const WIDE_SUMMARY_WEIGHT: number = 2.2
 const WIDE_RECORDS_WEIGHT: number = 3.8
 const WIDE_HEATMAP_WEIGHT: number = 4.0
+const PANEL_SLIDE_DURATION_MS: number = 260
+const PANEL_SLIDE_OFFSET: string = '18%'
 
 @Component
 export struct WidePeriodExpanded {
@@ -51,13 +52,21 @@ export struct WidePeriodExpanded {
   @Prop periodHeatmapLoading: boolean = false
   @Prop periodHeatmapError: string = ''
   onClose: () => void = () => {}
-  onRetry: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
 
-  private geometryId(): string {
-    const preset: string = this.selectionMatches ? this.selected.preset : this.selectedPeriod
-    return `stats-period-card-${preset}`
+  private leftPanelTransition(): TransitionEffect {
+    return TransitionEffect.translate({ x: PANEL_SLIDE_OFFSET }).animation({
+      duration: PANEL_SLIDE_DURATION_MS,
+      curve: Curve.EaseOut
+    })
+  }
+
+  private rightPanelTransition(): TransitionEffect {
+    return TransitionEffect.translate({ x: `-${PANEL_SLIDE_OFFSET}` }).animation({
+      duration: PANEL_SLIDE_DURATION_MS,
+      curve: Curve.EaseOut
+    })
   }
 
   private recordValueText(record: WritingStatsRecord, unit: string): string {
@@ -78,8 +87,6 @@ export struct WidePeriodExpanded {
     Column() {
       if (this.selectionMatches) {
         this.ExpandedDetail()
-      } else {
-        this.ExpandedPlaceholder()
       }
     }
     .width('100%')
@@ -87,10 +94,13 @@ export struct WidePeriodExpanded {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .geometryTransition(this.geometryId())
     .onClick(() => {
       this.onClose()
     })
+    .transition(TransitionEffect.translate({ x: '8%' }).animation({
+      duration: 220,
+      curve: Curve.EaseOut
+    }))
   }
 
   @Builder
@@ -171,6 +181,7 @@ export struct WidePeriodExpanded {
     .height('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ left: '2.4%', right: '1.6%', top: '2%', bottom: '1.8%' })
+    .transition(this.leftPanelTransition())
   }
 
   /** 中列：最多 / 最快 / 最长 / 连续四项纪录，和原图一样只排标签与值。 */
@@ -243,54 +254,6 @@ export struct WidePeriodExpanded {
     .layoutWeight(WIDE_HEATMAP_WEIGHT)
     .height('100%')
     .padding({ left: '0.4%', right: '2.4%', top: '2%', bottom: '2%' })
-  }
-
-  /** 快照未到 / 加载失败：外框保持，中间给明确占位；失败时可原地重试。 */
-  @Builder
-  ExpandedPlaceholder() {
-    Row() {
-      Column() {
-        Row() {
-          Text(widePresetLabel(this.selectedPeriod))
-            .fontSize(COMPACT_CARD_TITLE_FONT_VP)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.font_primary'))
-            .layoutWeight(1)
-          SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(20)
-            .fontColor([$r('sys.color.icon_secondary')])
-        }
-        .width('100%')
-      }
-      .layoutWeight(WIDE_SUMMARY_WEIGHT)
-      .height('100%')
-      .padding({ left: '2.4%', right: '1.6%', top: '2%' })
-
-      Column({ space: 10 }) {
-        if (this.isLoading) {
-          LoadingProgress()
-            .width(22)
-            .height(22)
-          Text(`正在加载${widePresetLabel(this.selectedPeriod)}统计...`)
-            .fontSize(COMPACT_CARD_SUPPORTING_FONT_VP)
-            .fontColor($r('sys.color.font_tertiary'))
-        } else {
-          Text('该时段统计暂不可用')
-            .fontSize(COMPACT_CARD_SUPPORTING_FONT_VP)
-            .fontColor($r('sys.color.font_secondary'))
-          Button($r('app.string.retry'))
-            .fontSize(12)
-            .onClick(() => {
-              this.onRetry()
-            })
-        }
-      }
-      .layoutWeight(WIDE_RECORDS_WEIGHT + WIDE_HEATMAP_WEIGHT)
-      .height('100%')
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
-    }
-    .width('100%')
-    .layoutWeight(1)
+    .transition(this.rightPanelTransition())
   }
 }

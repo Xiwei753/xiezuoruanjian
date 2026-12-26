@@ -5,24 +5,16 @@ import test from 'node:test'
 
 const read = (name) => readFileSync(new URL(`../${name}.ets`, import.meta.url), 'utf8')
 const stats = read('StatsScreen')
-const failureMessage = stats.includes('  private statsFailureMessage')
-  ? stats.slice(stats.indexOf('  private statsFailureMessage'), stats.indexOf('  /**\n   * 请求一份 Explorer'))
-  : ''
-const load = stats.slice(stats.indexOf('  private async loadExplorer('), stats.indexOf('  /**\n   * 请求指定年份'))
+const load = stats.slice(stats.indexOf('  private async loadExplorer('), stats.indexOf('  /** 为当前区间'))
 const matches = stats.slice(
   stats.indexOf('  private explorerMatchesSelection(') >= 0 ? stats.indexOf('  private explorerMatchesSelection(')
     : stats.indexOf('  private periodHeatmapMatchesSelection('),
   stats.indexOf('  /**\n   * #936 统一刷新入口'),
 )
-const cacheKey = stats.slice(stats.indexOf('function statsExplorerCacheKey('), stats.indexOf('@Component'))
-const saveCache = stats.slice(stats.indexOf('  private saveUiCache(): void {'), stats.indexOf('  // Issue #988'))
 const Controller = new Function('return ' + stripTypeScriptTypes(`(() => {
   const STATS_PRESET_CUSTOM = 'custom'
   let statsUiCache = null
-  ${cacheKey}
   return class {
-    ${failureMessage}
-    ${saveCache}
     ${load}
     ${matches}
   }
@@ -37,21 +29,26 @@ test('while a new custom range loads or fails, its chart never receives the prev
   view.periodHeatmapRangeKey = `${old.startDate}/${old.endDate}`
   view.customStartDate = requested.startDate
   view.customEndDate = requested.endDate
+  view.saveUiCache = () => {}
   const pending = []
-  view.statsBridge = {
-    getWritingStatsExplorer: () => new Promise(resolve => pending.push(resolve)),
-    isLatestExplorerRequest: seq => seq === pending.length,
+  view.statsTransaction = {
+    explorerCacheKey: (preset, start, end) => `${preset}|${start}|${end}`,
+    loadExplorer: (preset, start, end) => new Promise(resolve => pending.push(resolve)),
   }
   view.loadPeriodHeatmap = (start, end) => { view.periodHeatmapRangeKey = `${start}/${end}` }
   const request = view.loadExplorer('custom', requested.startDate, requested.endDate)
   assert.equal(view.isLoading, true)
   assert.equal(view.periodHeatmapMatchesSelection(), false)
-  pending[0]({ requestSeq: 1, envelope: { success: false, userMessage: '无法加载' } })
+  pending[0]({ explorer: null, errorMessage: '无法加载', stale: false })
   await request
   assert.equal(view.errorMessage, '无法加载')
   assert.equal(view.periodHeatmapMatchesSelection(), false)
   const retry = view.loadExplorer('custom', requested.startDate, requested.endDate)
-  pending[1]({ requestSeq: 2, envelope: { success: true, data: { selected: { preset: 'custom', range: requested } } } })
+  pending[1]({
+    explorer: { selected: { preset: 'custom', range: requested } },
+    errorMessage: '',
+    stale: false,
+  })
   await retry
   assert.equal(view.periodHeatmapMatchesSelection(), true)
 })
@@ -71,17 +68,20 @@ test('repeated panel opens keep a unique request token', () => {
   assert.match(stats, /const requestToken: string = `lifetime:\$\{\+\+this\.openRequestSeq\}`/)
 })
 
-test('wide statistics expands and collapses with a shared drawer transition', () => {
+test('wide statistics expands and collapses with drawer motion', () => {
   const wide = read('wide/WideStatisticsPage')
   const cards = read('wide/WidePeriodCards')
   const expanded = read('wide/WidePeriodExpanded')
   const lifetime = read('wide/WideLifetimeSummary')
-  assert.doesNotMatch(wide, /TransitionEffect\.move/)
-  assert.doesNotMatch(lifetime, /TransitionEffect\.move/)
-  assert.ok(cards.includes('.geometryTransition(`stats-period-card-${card.preset}`)'))
-  assert.ok(expanded.includes('.geometryTransition(this.geometryId())'))
-  assert.equal(lifetime.split(".geometryTransition('stats-lifetime-card')").length - 1, 2)
-  assert.match(stats, /this\.getUIContext\(\)\.animateTo\(/)
+  assert.doesNotMatch(cards, /geometryTransition/)
+  assert.doesNotMatch(expanded, /geometryTransition/)
+  assert.doesNotMatch(lifetime, /geometryTransition/)
+  for (const source of [cards, expanded, lifetime, wide]) {
+    assert.doesNotMatch(source, /TransitionEffect\.opacity|TransitionEffect\.scale/)
+  }
+  assert.match(cards, /TransitionEffect\.translate/)
+  assert.match(expanded, /TransitionEffect\.translate/)
+  assert.match(lifetime, /TransitionEffect\.translate/)
   assert.ok(cards.includes('$r(\'sys.symbol.chevron_right\')'))
   assert.ok(expanded.includes('$r(\'sys.symbol.chevron_left\')'))
   assert.ok(lifetime.includes("this.expanded ? $r('sys.symbol.chevron_left') : $r('sys.symbol.chevron_right')"))

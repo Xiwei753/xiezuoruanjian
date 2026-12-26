@@ -89,6 +89,10 @@ export struct WidePeriodCards {
       }
     }
     .width('100%')
+    .transition(TransitionEffect.translate({ x: '8%' }).animation({
+      duration: 220,
+      curve: Curve.EaseOut
+    }))
   }
 
   /** Explorer 没有四卡时不留空白：占位与四卡整行保持同一比例，并保留重试入口。 */
@@ -203,7 +207,6 @@ export struct WidePeriodCards {
     .padding(WIDE_CARD_PADDING_PERCENT)
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
-    .geometryTransition(`stats-period-card-${card.preset}`)
     .onClick(() => {
       if (card.preset === STATS_PRESET_CUSTOM) {
         this.onPickCustomRange()

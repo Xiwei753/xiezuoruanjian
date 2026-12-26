@@ -40,7 +40,8 @@ const LIFETIME_COLLAPSED_WIDTH: string = '67.5%'
 const WIDE_LIFETIME_EXPANDED_HEIGHT: number = 351
 const WIDE_LIFETIME_RECORDS_WEIGHT: number = 3.8
 const WIDE_LIFETIME_HEATMAP_WEIGHT: number = 4.0
-// 生涯横条与展开框共用 geometryTransition id，收缩/展开时左右边界向外伸缩。
+const LIFETIME_DRAWER_DURATION_MS: number = 260
+const LIFETIME_DRAWER_OFFSET: string = '18%'
 
 @Component
 export struct WideLifetimeSummary {
@@ -55,6 +56,20 @@ export struct WideLifetimeSummary {
   onRetry: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
+
+  private leftPanelTransition(): TransitionEffect {
+    return TransitionEffect.translate({ x: LIFETIME_DRAWER_OFFSET }).animation({
+      duration: LIFETIME_DRAWER_DURATION_MS,
+      curve: Curve.EaseOut
+    })
+  }
+
+  private rightPanelTransition(): TransitionEffect {
+    return TransitionEffect.translate({ x: `-${LIFETIME_DRAWER_OFFSET}` }).animation({
+      duration: LIFETIME_DRAWER_DURATION_MS,
+      curve: Curve.EaseOut
+    })
+  }
 
   private selected(): WritingStatsSelectedPeriod {
     return this.explorer.selected
@@ -108,7 +123,10 @@ export struct WideLifetimeSummary {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .geometryTransition('stats-lifetime-card')
+    .transition(TransitionEffect.translate({ y: '6%' }).animation({
+      duration: 220,
+      curve: Curve.EaseOut
+    }))
     .onClick(() => {
       this.onToggle()
     })
@@ -130,6 +148,7 @@ export struct WideLifetimeSummary {
           }
           .layoutWeight(WIDE_LIFETIME_RECORDS_WEIGHT)
           .height('100%')
+          .transition(this.leftPanelTransition())
 
           Column() {
             WidePeriodHeatmap({
@@ -150,6 +169,7 @@ export struct WideLifetimeSummary {
           .layoutWeight(WIDE_LIFETIME_HEATMAP_WEIGHT)
           .height('100%')
           .padding({ left: '0.4%', right: '2.4%', top: '2%', bottom: '2%' })
+          .transition(this.rightPanelTransition())
         }
         .width('100%')
         .layoutWeight(1)
@@ -165,7 +185,10 @@ export struct WideLifetimeSummary {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .geometryTransition('stats-lifetime-card')
+    .transition(TransitionEffect.translate({ y: '6%' }).animation({
+      duration: 220,
+      curve: Curve.EaseOut
+    }))
     .onClick(() => {
       this.onToggle()
     })
