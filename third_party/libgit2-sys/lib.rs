@@ -4737,13 +4737,21 @@ pub fn init() {
     });
 }
 
-#[cfg(all(unix, feature = "https"))]
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios")),
+    feature = "https"
+))]
 #[doc(hidden)]
 pub fn openssl_init() {
     openssl_sys::init();
 }
 
-#[cfg(any(windows, not(feature = "https")))]
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios")),
+    feature = "https"
+)))]
 #[doc(hidden)]
 pub fn openssl_init() {}
 
