@@ -22,8 +22,9 @@ import { AnimatedStatsNumber } from '../AnimatedStatsNumber'
 // 四卡横排的间距与单卡宽高比：卡间距约为内容宽的 3.2%，单卡约 218 x 351vp。
 // 卡片宽度由 layoutWeight 等分，高度由 aspectRatio 派生，行高自然跟随卡片。
 // 四卡等分后单卡约占内容宽 23.65%，剩余 5.4%（每道约 1.8%）由 SpaceBetween 均分。
+export const WIDE_CARD_WIDTH_FRACTION: number = 0.2365
+export const WIDE_CARD_ASPECT: number = 0.647
 const WIDE_CARD_WIDTH_PERCENT: string = '23.65%'
-const WIDE_CARD_ASPECT: number = 0.647
 // 空态占位与四卡整行同 footprint（973 x 351vp，宽高比约 2.78）。
 const WIDE_CARD_ROW_ASPECT: number = 2.78
 // 卡内边距约为内容宽的 1.6%（参考约 16vp @973vp）。
@@ -64,7 +65,10 @@ function cardRangeText(card: WritingStatsPeriodCard): string {
 
 @Component
 export struct WidePeriodCards {
-  @Prop animateTransition: boolean = false
+  // 抽屉进度：选中的卡片原地被展开框覆盖，左侧卡片向左挤出、右侧卡片向右挤出。
+  @Prop dockReveal: number = 0
+  @Prop originIndex: number = -1
+  @Prop exitOffsetVp: number = 0
   @Prop cards: WritingStatsPeriodCard[] = []
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   @Prop openingPreset: string = ''
@@ -72,16 +76,6 @@ export struct WidePeriodCards {
   onOpenPeriod: (preset: string) => void = (_preset: string) => {}
   onPickCustomRange: () => void = () => {}
   onRetry: () => void = () => {}
-
-  private cardsTransition(): TransitionEffect {
-    if (!this.animateTransition) {
-      return TransitionEffect.IDENTITY
-    }
-    return TransitionEffect.translate({ x: '-100%' }).animation({
-      duration: 260,
-      curve: Curve.EaseInOut
-    })
-  }
 
   build() {
     Column() {
@@ -101,7 +95,6 @@ export struct WidePeriodCards {
       }
     }
     .width('100%')
-    .transition(this.cardsTransition())
   }
 
   /** Explorer 没有四卡时不留空白：占位与四卡整行保持同一比例，并保留重试入口。 */
@@ -127,13 +120,27 @@ export struct WidePeriodCards {
   @Builder
   PeriodSlot(index: number) {
     if (index < this.cards.length) {
-      this.PeriodCard(this.cards[index])
+      this.PeriodCard(this.cards[index], index)
     }
+  }
+
+  private cardDirection(index: number): number {
+    if (this.originIndex < 0 || index === this.originIndex) {
+      return 0
+    }
+    return index < this.originIndex ? -1 : 1
+  }
+
+  private cardOpacity(index: number): number {
+    if (this.cardDirection(index) === 0) {
+      return 1
+    }
+    return Math.max(0, 1 - this.dockReveal * 1.15)
   }
 
   /** 单张高卡：宽度由 layoutWeight 等分，高度按 0.62 宽高比派生。 */
   @Builder
-  PeriodCard(card: WritingStatsPeriodCard) {
+  PeriodCard(card: WritingStatsPeriodCard, index: number) {
     Column() {
       Row() {
         Text(widePresetLabel(card.preset))
@@ -217,8 +224,12 @@ export struct WidePeriodCards {
     .padding(WIDE_CARD_PADDING_PERCENT)
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
-    .geometryTransition(`stats-period-card-${card.preset}`)
+    .translate({ x: this.cardDirection(index) * this.exitOffsetVp * this.dockReveal })
+    .opacity(this.cardOpacity(index))
     .onClick(() => {
+      if (this.dockReveal > 0) {
+        return
+      }
       if (card.preset === STATS_PRESET_CUSTOM) {
         this.onPickCustomRange()
       } else if (this.openingPreset !== card.preset) {

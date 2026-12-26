@@ -26,8 +26,12 @@ import {
   STATS_PANEL_RANGE
 } from '../StatsFormat'
 import { WideLifetimeSummary } from './WideLifetimeSummary'
-import { WidePeriodCards } from './WidePeriodCards'
-import { WidePeriodExpanded } from './WidePeriodExpanded'
+import {
+  WIDE_CARD_ASPECT,
+  WIDE_CARD_WIDTH_FRACTION,
+  WidePeriodCards
+} from './WidePeriodCards'
+import { WIDE_EXPANDED_ASPECT, WidePeriodExpanded } from './WidePeriodExpanded'
 import { WideCompanionship } from './WideCompanionship'
 
 // 统计内容占宽屏正文可用宽度的比例（参考图约 973 / 1102vp）。
@@ -40,7 +44,8 @@ const WIDE_SECTION_GAP_ASPECT: number = 37.4
 // 比普通段间距大，参考图里这一段留白明显更宽。
 const WIDE_LIFETIME_EXPANDED_GAP_ASPECT: number = 17.7
 const WIDE_BOTTOM_INSET_ASPECT: number = 30.4
-// 四卡与展开框是并列堆叠的抽屉面板，展开/收起用 translate 与淡入淡出过渡。
+// 时段卡展开/收起：以点击卡片为起点，向左右两侧拉开（左缘左移、右缘右移）。
+const WIDE_DRAWER_DURATION_MS: number = 260
 
 @Component
 export struct WideStatisticsPage {
@@ -48,7 +53,7 @@ export struct WideStatisticsPage {
   @Prop openingPreset: string = ''
   @Prop explorer: WritingStatsExplorer = EMPTY_STATS_EXPLORER
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
-  @Prop expandedPanel: string = STATS_PANEL_NONE
+  @Prop @Watch('onExpandedPanelChanged') expandedPanel: string = STATS_PANEL_NONE
   @Prop selectionMatches: boolean = false
   @Prop isLoading: boolean = false
   @Prop errorMessage: string = ''
@@ -56,6 +61,9 @@ export struct WideStatisticsPage {
   @Prop periodHeatmapLoadedYears: number[] = []
   @Prop periodHeatmapLoading: boolean = false
   @Prop periodHeatmapError: string = ''
+  @State drawerReveal: number = 0
+  @State drawerClosing: boolean = false
+  @State stageWidthVp: number = 0
 
   onMounted: () => void = () => {}
   onOpenPeriod: (preset: string) => void = (_preset: string) => {}
@@ -65,6 +73,87 @@ export struct WideStatisticsPage {
   onRetry: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
+
+  aboutToAppear(): void {
+    this.drawerReveal = this.expandedPanel === STATS_PANEL_RANGE ? 1 : 0
+  }
+
+  onExpandedPanelChanged(): void {
+    if (this.expandedPanel === STATS_PANEL_RANGE) {
+      this.drawerClosing = false
+      return
+    }
+    if (this.drawerReveal > 0 || this.drawerClosing) {
+      this.drawerClosing = true
+      this.getUIContext().animateTo({
+        duration: WIDE_DRAWER_DURATION_MS,
+        curve: Curve.EaseInOut,
+        onFinish: (): void => {
+          this.drawerClosing = false
+        }
+      }, (): void => {
+        this.drawerReveal = 0
+      })
+    }
+  }
+
+  private startDrawerOpen(): void {
+    if (this.expandedPanel !== STATS_PANEL_RANGE || this.drawerReveal >= 1) {
+      return
+    }
+    this.drawerClosing = false
+    this.getUIContext().animateTo({
+      duration: WIDE_DRAWER_DURATION_MS,
+      curve: Curve.EaseInOut
+    }, (): void => {
+      this.drawerReveal = 1
+    })
+  }
+
+  private originIndex(): number {
+    const cards = this.explorer.periodCards
+    for (let index = 0; index < cards.length; index++) {
+      if (cards[index].preset === this.selectedPeriod) {
+        return index
+      }
+    }
+    return -1
+  }
+
+  private cardWidthVp(): number {
+    return this.stageWidthVp * WIDE_CARD_WIDTH_FRACTION
+  }
+
+  private cardHeightVp(): number {
+    return this.cardWidthVp() / WIDE_CARD_ASPECT
+  }
+
+  private cardGapVp(): number {
+    return Math.max(0, (this.stageWidthVp - this.cardWidthVp() * 4) / 3)
+  }
+
+  private exitOffsetVp(): number {
+    return this.cardWidthVp() * 0.35 + this.cardGapVp()
+  }
+
+  private drawerX(): number {
+    const origin: number = this.originIndex()
+    if (origin < 0) {
+      return 0
+    }
+    return origin * (this.cardWidthVp() + this.cardGapVp()) * (1 - this.drawerReveal)
+  }
+
+  private drawerWidth(): number {
+    const cardWidth: number = this.cardWidthVp()
+    return cardWidth + (this.stageWidthVp - cardWidth) * this.drawerReveal
+  }
+
+  private drawerHeight(): number {
+    const cardHeight: number = this.cardHeightVp()
+    const expandedHeight: number = this.stageWidthVp / WIDE_EXPANDED_ASPECT
+    return cardHeight + (expandedHeight - cardHeight) * this.drawerReveal
+  }
 
   build() {
     Column() {
@@ -114,29 +203,9 @@ export struct WideStatisticsPage {
 
               Stack({ alignContent: Alignment.TopStart }) {
                 if (this.selectionMatches) {
-                  if (this.expandedPanel === STATS_PANEL_RANGE) {
-                    WidePeriodExpanded({
-                      selectedPeriod: this.selectedPeriod,
-                      selected: this.explorer.selected,
-                      selectionMatches: this.selectionMatches,
-                      historyScope: this.explorer.historyScope,
-                      isLoading: this.isLoading,
-                      periodHeatmapDays: this.periodHeatmapDays,
-                      periodHeatmapLoadedYears: this.periodHeatmapLoadedYears,
-                      periodHeatmapLoading: this.periodHeatmapLoading,
-                      periodHeatmapError: this.periodHeatmapError,
-                      onClose: (): void => {
-                        this.onCloseExpanded()
-                      },
-                      onRetryPeriodHeatmap: (): void => {
-                        this.onRetryPeriodHeatmap()
-                      },
-                      onVisiblePeriodHeatmapYears: (years: number[]): void => {
-                        this.onVisiblePeriodHeatmapYears(years)
-                      }
-                    })
-                  } else {
-                    this.PeriodCards()
+                  this.PeriodCards()
+                  if (this.expandedPanel === STATS_PANEL_RANGE || this.drawerClosing) {
+                    this.PeriodDrawer()
                   }
                 } else {
                   this.PeriodCards()
@@ -144,6 +213,12 @@ export struct WideStatisticsPage {
               }
               .width('100%')
               .clip(true)
+              .onAreaChange((_oldArea: Area, newArea: Area): void => {
+                const width: number = Number(newArea.width)
+                if (width !== this.stageWidthVp) {
+                  this.stageWidthVp = width
+                }
+              })
               this.SectionGap()
             }
 
@@ -173,9 +248,44 @@ export struct WideStatisticsPage {
   }
 
   @Builder
+  PeriodDrawer() {
+    Column() {
+      WidePeriodExpanded({
+        selectedPeriod: this.selectedPeriod,
+        selected: this.explorer.selected,
+        selectionMatches: this.selectionMatches,
+        historyScope: this.explorer.historyScope,
+        isLoading: this.isLoading,
+        periodHeatmapDays: this.periodHeatmapDays,
+        periodHeatmapLoadedYears: this.periodHeatmapLoadedYears,
+        periodHeatmapLoading: this.periodHeatmapLoading,
+        periodHeatmapError: this.periodHeatmapError,
+        onClose: (): void => {
+          this.onCloseExpanded()
+        },
+        onRetryPeriodHeatmap: (): void => {
+          this.onRetryPeriodHeatmap()
+        },
+        onVisiblePeriodHeatmapYears: (years: number[]): void => {
+          this.onVisiblePeriodHeatmapYears(years)
+        }
+      })
+    }
+    .width(this.drawerWidth())
+    .height(this.drawerHeight())
+    .translate({ x: this.drawerX(), y: 0 })
+    .clip(true)
+    .onAppear((): void => {
+      this.startDrawerOpen()
+    })
+  }
+
+  @Builder
   PeriodCards() {
     WidePeriodCards({
-      animateTransition: this.animateTransition,
+      dockReveal: this.drawerReveal,
+      originIndex: this.originIndex(),
+      exitOffsetVp: this.exitOffsetVp(),
       cards: this.explorer.periodCards,
       selectedPeriod: this.selectedPeriod,
       openingPreset: this.openingPreset,

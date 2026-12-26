@@ -32,7 +32,7 @@ import { WidePeriodHeatmap } from './WidePeriodHeatmap'
 import { AnimatedStatsNumber } from '../AnimatedStatsNumber'
 
 // 展开大框宽高比（参考约 973 x 351vp）；高度由内容宽度派生，短窗口整体交给页面滚动。
-const WIDE_EXPANDED_ASPECT: number = 2.78
+export const WIDE_EXPANDED_ASPECT: number = 2.78
 // 参考图三列宽度约 218:373:382vp，换算为 2.2 : 3.8 : 4.0。
 const WIDE_SUMMARY_WEIGHT: number = 2.2
 const WIDE_RECORDS_WEIGHT: number = 3.8
@@ -67,11 +67,6 @@ export struct WidePeriodExpanded {
     return formatDurationHuman(record.value)
   }
 
-  /** 与点击的时段卡共用 geometryTransition，展开框从原卡片矩形向两侧扩开。 */
-  private geometryId(): string {
-    return `stats-period-card-${this.selectedPeriod}`
-  }
-
   build() {
     Column() {
       if (this.selectionMatches) {
@@ -79,11 +74,10 @@ export struct WidePeriodExpanded {
       }
     }
     .width('100%')
-    .aspectRatio(WIDE_EXPANDED_ASPECT)
+    .height('100%')
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .geometryTransition(this.geometryId())
   }
 
   @Builder

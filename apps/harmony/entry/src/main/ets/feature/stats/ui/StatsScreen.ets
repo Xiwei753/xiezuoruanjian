@@ -57,6 +57,8 @@ interface StatsUiCache {
 }
 
 let statsUiCache: StatsUiCache | null = null
+// 宽屏时段卡 / 展开框的抽屉展开时长。
+const STATS_PANEL_TRANSITION_DURATION_MS: number = 260
 
 @Component
 export struct StatsScreen {
@@ -517,8 +519,6 @@ export struct StatsScreen {
     this.openingPreset = ''
     this.isLoading = false
     this.errorMessage = ''
-    this.selectedPeriod = preset
-    this.explorer = explorer
     if (statsUiCache !== null) {
       statsUiCache.explorer = explorer
       statsUiCache.explorerKey = this.statsTransaction.explorerCacheKey(preset,
@@ -526,7 +526,20 @@ export struct StatsScreen {
         preset === STATS_PRESET_CUSTOM ? this.customEndDate : '')
     }
     this.applyCachedPeriodHeatmap(explorer.selected.range.startDate, explorer.selected.range.endDate)
-    this.expandedPanel = panel
+    if (panel === STATS_PANEL_LIFETIME) {
+      this.getUIContext().animateTo({
+        duration: STATS_PANEL_TRANSITION_DURATION_MS,
+        curve: Curve.EaseInOut
+      }, (): void => {
+        this.selectedPeriod = preset
+        this.explorer = explorer
+        this.expandedPanel = panel
+      })
+    } else {
+      this.selectedPeriod = preset
+      this.explorer = explorer
+      this.expandedPanel = panel
+    }
     this.updateContinuationSnapshot()
   }
 
@@ -597,7 +610,12 @@ export struct StatsScreen {
     this.openingPreset = ''
     if (this.expandedPanel === STATS_PANEL_LIFETIME) {
       this.pendingOpenRequest = ''
-      this.expandedPanel = STATS_PANEL_NONE
+      this.getUIContext().animateTo({
+        duration: STATS_PANEL_TRANSITION_DURATION_MS,
+        curve: Curve.EaseInOut
+      }, (): void => {
+        this.expandedPanel = STATS_PANEL_NONE
+      })
       this.updateContinuationSnapshot()
       return
     }
@@ -627,7 +645,16 @@ export struct StatsScreen {
     this.panelAnimationEnabled = true
     this.pendingOpenRequest = ''
     this.openingPreset = ''
-    this.expandedPanel = STATS_PANEL_NONE
+    if (this.expandedPanel === STATS_PANEL_LIFETIME) {
+      this.getUIContext().animateTo({
+        duration: STATS_PANEL_TRANSITION_DURATION_MS,
+        curve: Curve.EaseInOut
+      }, (): void => {
+        this.expandedPanel = STATS_PANEL_NONE
+      })
+    } else {
+      this.expandedPanel = STATS_PANEL_NONE
+    }
     this.updateContinuationSnapshot()
   }
 
