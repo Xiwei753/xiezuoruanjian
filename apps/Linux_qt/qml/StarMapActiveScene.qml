@@ -38,8 +38,12 @@ import QtQuick
 import QtQuick.Controls as Controls
 import org.kde.kirigami.platform as Kirigami
 import Sujian 1.0
-import "StarMapPathPlanner.js" as StarMapPathPlanner
 import "StarMapNodeMetrics.js" as StarMapNodeMetrics
+import "StarMapActiveScenePreview.js" as StarMapActiveScenePreview
+import "StarMapActiveSceneGeometry.js" as StarMapActiveSceneGeometry
+import "StarMapActiveScenePaths.js" as StarMapActiveScenePaths
+import "StarMapActiveSceneReferences.js" as StarMapActiveSceneReferences
+import "StarMapActiveSceneInteraction.js" as StarMapActiveSceneInteraction
 
 Item {
     id: scene
@@ -108,22 +112,7 @@ Item {
     // 有些旧关系存放在父图，但两个点都是同一个入口内的节点。
     // 按入口实例附加给预览；同一目标图的其他入口仍只用自己的共享快照。
     readonly property var previewInternalEdges: {
-        var byInstance = ({})
-        var edges = graphController.graphData ? graphController.graphData.edges : []
-        for (var i = 0; i < edges.length; ++i) {
-            var edge = edges[i]
-            var from = edge.from, to = edge.to
-            if (from.starmapId !== starmapId || to.starmapId !== starmapId
-                    || from.segments.length !== 1 || to.segments.length !== 1
-                    || !from.target.nodeId || !to.target.nodeId)
-                continue
-            var instanceId = StarMapPathPlanner.uiInstanceIdOfSegment(from.segments[0])
-            if (!instanceId || instanceId !== StarMapPathPlanner.uiInstanceIdOfSegment(to.segments[0]))
-                continue
-            if (!byInstance[instanceId]) byInstance[instanceId] = []
-            byInstance[instanceId].push({ id: edge.id, fromId: from.target.nodeId, toId: to.target.nodeId })
-        }
-        return byInstance
+        return StarMapActiveScenePreview.internalEdges(scene, graphController, starmapId)
     }
 
     // ── Issue #949：过渡的显示层开关（不参与命中 / 业务状态）──
@@ -438,11 +427,7 @@ Item {
     // ── 路径构造（StarMapTargetPathDto JS 对象，camelCase）──
     // 从根星图出发的绝对路径：rootStarmapId + 本画布完整 segments + 目标。
     function nodePath(nodeId) {
-        return {
-            starmapId: rootStarmapId,
-            segments: (pathSegments || []).slice(0),
-            target: { type: "node", nodeId: nodeId }
-        }
+        return StarMapActiveScenePaths.nodePath(scene, nodeId)
     }
     function embedPath(instanceId) {
         return {
@@ -454,92 +439,42 @@ Item {
 
     // ── 路径比较（Core DTO 的 null 字段不影响语义相等）──
     function _sameSegment(a, b) {
-        if (!a || !b || a.type !== b.type)
-            return false
-        if (a.type === "enterEmbed")
-            return (a.instanceId || "") === (b.instanceId || "")
-        if (a.type === "enterPortal")
-            return (a.nodeId || "") === (b.nodeId || "")
-        return false
+        return StarMapActiveScenePaths.sameSegment(a, b)
     }
     function _sameSegments(a, b) {
-        if (!a || !b || a.length !== b.length)
-            return false
-        for (var i = 0; i < a.length; i++) {
-            if (!_sameSegment(a[i], b[i]))
-                return false
-        }
-        return true
+        return StarMapActiveScenePaths.sameSegments(a, b)
     }
 
     // Link 没有独立位置：把 source path 解析成真正可画、可选的
     // 宿主对象（node 或 embed）。返回 null 表示该来源不是本画布可定位对象。
     function sourcePathOwner(sourcePath) {
-        if (!sourcePath)
-            return null
-        var target = sourcePath.target || {}
-        if (target.type === "node" && target.nodeId)
-            return { kind: "node", id: target.nodeId }
-        if (target.type === "anchor" && target.nodeId)
-            return { kind: "node", id: target.nodeId }
-        var segments = sourcePath.segments || []
-        for (var i = segments.length - 1; i >= 0; i--) {
-            if (segments[i].type === "enterEmbed" && segments[i].instanceId)
-                return { kind: "embed", id: segments[i].instanceId }
-        }
-        return null
+        return StarMapActiveScenePaths.sourcePathOwner(sourcePath)
     }
     function linkOwner(linkId) {
-        var items = graphController.listLinks()
-        for (var i = 0; i < items.length; i++) {
-            if (items[i].linkId === linkId)
-                return sourcePathOwner(items[i].source)
-        }
-        return null
+        return StarMapActiveScenePaths.linkOwner(graphController, linkId)
     }
 
     // ── 本画布可操作对象 ──
     function hitNode(nodeId) { return graphController.getNode(nodeId) }
     function hitEmbed(instanceId) { return graphController.getEmbed(instanceId) }
     function hitEdge(edgeId) {
-        for (var i = 0; i < graphController.edgesModel.length; i++) {
-            if (graphController.edgesModel[i].id === edgeId)
-                return graphController.edgesModel[i]
-        }
-        return null
+        return StarMapActiveScenePaths.hitEdge(graphController, edgeId)
     }
     // 连线没有独立 item；用 Core 渲染后的两端世界坐标取中点。
     function edgeCenterScene(edgeId) {
-        var renders = graphController.edgeRenders || []
-        for (var i = 0; i < renders.length; i++) {
-            if (renders[i].edgeId === edgeId) {
-                return {
-                    x: renders[i].labelX,
-                    y: renders[i].labelY
-                }
-            }
-        }
-        return null
+        return StarMapActiveScenePaths.edgeCenterScene(graphController, edgeId)
     }
     function itemOf(kind, id) {
-        return kind === "node" ? graphController.getNode(id) : graphController.getEmbed(id)
+        return StarMapActiveScenePaths.itemOf(graphController, kind, id)
     }
     // 命中对象在本画布 world 坐标里的中心 / 矩形（scene 坐标 == world 坐标）。
     function itemCenterScene(kind, id) {
-        if (kind === "edge")
-            return edgeCenterScene(id)
-        var item = itemOf(kind, id)
-        if (!item)
-            return null
-        return { x: item.x + item.width / 2, y: item.y + item.height / 2 }
+        return StarMapActiveScenePaths.itemCenterScene(graphController, kind, id)
     }
     readonly property real embedSpawnRadius: graphController._embedDiameter / 2
 
     function itemSceneRect(kind, id) {
-        var item = itemOf(kind, id)
-        if (!item)
-            return null
-        return { x: item.x, y: item.y, width: item.width, height: item.height }
+        return StarMapActiveScenePaths.itemSceneRect(graphController, kind, id)
     }
     function backlinkAnchorRect(kind, id) {
         if (kind === "node" && editingNodeId === id && nodePreviewOnly)
@@ -710,264 +645,66 @@ Item {
     }
 
     // ── 子图入口的进入连续性信息（Canvas 穿越子画布时用）──
-    // fitScale 是概览按当前父镜头把子图压进圆内接安全区的比例；
-    // 它同时就是"进入该子图后的子画布 zoom"，切画布前后画面连续。
-    //
-    // Issue #1032：预览快照由 Rust 固定后台队列共享构建；这里不在 GUI
-    // 同步读目标图 / 猜排版。QML 只用 StarMapNodeMeasurer 在数据加载阶段
-    // 实测一次整图布局，再交给后台算边与 bounds。
-    function _childEntryFacts(targetStarmapId, diameterPx) {
-        if (!targetStarmapId)
-            return { loaded: false, bounds: null, fitScale: 0 }
-        var snapshot = previewSnapshots[targetStarmapId]
-        if (!snapshot || previewDirty[targetStarmapId]) {
-            syncPreviewTargets(false)
-            return { loaded: false, bounds: null, fitScale: 0 }
-        }
-        var bounds = snapshot.bounds
-        return {
-            loaded: true,
-            bounds: bounds,
-            fitScale: bounds
-                    ? StarMapNodeMetrics.embedFitScale(bounds, diameterPx) : 0
-        }
-    }
-
+    // Issue #1032：预览快照由 Rust 固定后台队列共享构建；请求 / 标脏 /
+    // 过期丢弃与入口信息组装在 StarMapActiveScenePreview.js，状态仍留在本层。
     function previewTargetIds() {
-        var seen = {}
-        var out = []
-        var model = graphController.embedsModel || []
-        for (var i = 0; i < model.length; i++) {
-            var target = model[i] ? model[i].targetStarmapId : ""
-            if (!target || seen[target])
-                continue
-            seen[target] = true
-            out.push(target)
-        }
-        return out
+        return StarMapActiveScenePreview.previewTargetIds(graphController)
     }
 
     function isPreviewTarget(starmapId) {
-        var id = String(starmapId || "")
-        if (id === "") return false
-        var targets = previewTargetIds()
-        for (var i = 0; i < targets.length; i++)
-            if (targets[i] === id) return true
-        return false
+        return StarMapActiveScenePreview.isPreviewTarget(scene, starmapId, graphController)
     }
 
     function syncPreviewTargets(force) {
-        if (frozenRenderState || !previewSignalsReady || !starmapBackendRef)
-            return
-        var targets = previewTargetIds()
-        for (var i = 0; i < targets.length; i++) {
-            var target = targets[i]
-            if (!force && previewSnapshots[target] && !previewDirty[target])
-                continue
-            if (previewRequests[target] !== undefined)
-                continue
-            previewRequestSerial += 1
-            if (previewRequestSerial > 2147483000) previewRequestSerial = 1
-            var requestId = previewRequestSerial
-            previewRequests[target] = requestId
-            previewRequestGenerations[target] =
-                Number(previewGenerations[target] || 0)
-            starmapBackendRef.request_starmap_preview(requestId, target)
-        }
+        StarMapActiveScenePreview.syncPreviewTargets(scene, graphController, force)
     }
 
-    // QML 只做事件路由：按 event.starmapId / revision 精确标脏。后台服务收到
-    // invalidate 后递增该图 epoch；在途旧任务即使晚到也不会被当成当前几何。
     function invalidatePreviewTargets(events) {
-        if (!starmapBackendRef || !events)
-            return
-        var seen = ({})
-        for (var i = 0; i < events.length; i++) {
-            var event = events[i]
-            if (!event) continue
-            var id = String(event.starmapId || "")
-            if (id === "") continue
-            var revision = Number(event.revision || 0)
-            // 同一目标 + 同一修订在一个事件批次里只标脏一次；服务端再用
-            // 事件对象 / 时间身份去重多个 Scene 对同一事件的重复上报。
-            var dirtyKey = id + "\u001f" + String(revision)
-            if (seen[dirtyKey]) continue
-            seen[dirtyKey] = true
-            var eventKey = dirtyKey
-                    + "\u001f" + String(event.kind || "")
-                    + "\u001f" + String(event.objectType || "")
-                    + "\u001f" + String(event.objectId || "")
-                    + "\u001f" + String(event.occurredAtMs || 0)
-            starmapBackendRef.invalidate_starmap_preview(id, revision, eventKey)
-        }
+        StarMapActiveScenePreview.invalidatePreviewTargets(scene, events)
     }
 
     function discardStalePreviewRequest(starmapId) {
-        delete previewRequests[starmapId]
-        // dirty 保留到新快照真正就绪，避免旧 bounds 被当成当前几何。
-        syncPreviewTargets(false)
+        StarMapActiveScenePreview.discardStalePreviewRequest(scene, graphController, starmapId)
     }
 
-    // 后台先返回图数据；这里用 Qt 唯一真实的文本排版测量整张目标图。
     function receiveStarmapPreviewGraphReady(requestId, starmapId, graphRevision, graphJson) {
-        if (previewRequests[starmapId] !== requestId)
-            return
-        if (Number(previewRequestGenerations[starmapId] || 0)
-                !== Number(previewGenerations[starmapId] || 0)) {
-            discardStalePreviewRequest(starmapId)
-            return
-        }
-        var graph = null
-        try { graph = JSON.parse(String(graphJson || "{}")) } catch (error) {}
-        if (!graph || !graph.nodes) {
-            delete previewRequests[starmapId]
-            return
-        }
-        var sizes = StarMapNodeMetrics.snapshotFor(
-            starmapId, graph.nodes, nodeMeasurer.measureNode)
-        var layouts = []
-        for (var i = 0; i < graph.nodes.length; i++) {
-            var node = graph.nodes[i]
-            if (!node || !node.id) continue
-            var size = StarMapNodeMetrics.sizeFor(sizes, node)
-            layouts.push({
-                id: String(node.id),
-                width: Number(size.width),
-                height: Number(size.height)
-            })
-        }
-        starmapBackendRef.finalize_starmap_preview(
-            requestId, starmapId, String(graphRevision), JSON.stringify(layouts))
+        StarMapActiveScenePreview.receiveStarmapPreviewGraphReady(
+            scene, graphController, nodeMeasurer,
+            requestId, starmapId, graphRevision, graphJson)
     }
 
     function receiveStarmapPreviewReady(requestId, starmapId, graphRevision, snapshotJson) {
-        if (previewRequests[starmapId] !== requestId)
-            return
-        if (Number(previewRequestGenerations[starmapId] || 0)
-                !== Number(previewGenerations[starmapId] || 0)) {
-            discardStalePreviewRequest(starmapId)
-            return
-        }
-        delete previewRequests[starmapId]
-        delete previewRequestGenerations[starmapId]
-        var snapshot = null
-        try { snapshot = JSON.parse(String(snapshotJson || "{}")) } catch (error) {}
-        if (!snapshot || (snapshot.starmapId && snapshot.starmapId !== starmapId))
-            return
-        if (!snapshot.graphRevision)
-            snapshot.graphRevision = graphRevision
-        var current = previewSnapshots[starmapId]
-        if (current && current.graphRevision === snapshot.graphRevision) {
-            delete previewDirty[starmapId]
-            return
-        }
-        delete previewDirty[starmapId]
-        var next = {}
-        for (var key in previewSnapshots)
-            next[key] = previewSnapshots[key]
-        next[starmapId] = snapshot
-        previewSnapshots = next
+        StarMapActiveScenePreview.receiveStarmapPreviewReady(
+            scene, graphController, requestId, starmapId, graphRevision, snapshotJson)
     }
 
     function receiveStarmapPreviewFailed(requestId, starmapId, message) {
-        if (previewRequests[starmapId] === requestId) {
-            delete previewRequests[starmapId]
-            delete previewRequestGenerations[starmapId]
-            // 保留 dirty，确保旧 bounds 不会在失败后重新被当成当前几何。
-        }
+        StarMapActiveScenePreview.receiveStarmapPreviewFailed(
+            scene, requestId, starmapId, message)
     }
 
     function receiveStarmapPreviewInvalidated(starmapId, revision) {
-        if (!isPreviewTarget(starmapId))
-            return
-        previewDirty[starmapId] = Number(revision || 0)
-        previewGenerations[starmapId] =
-            Number(previewGenerations[starmapId] || 0) + 1
-        // 已有快照先保留显示，但下一次请求必须重新读图；在途请求由完成
-        // 回调检查 dirty 后丢弃并重发。
-        if (previewRequests[starmapId] === undefined)
-            syncPreviewTargets(false)
+        StarMapActiveScenePreview.receiveStarmapPreviewInvalidated(
+            scene, graphController, starmapId, revision)
     }
 
     function embedEntryInfo(instanceId) {
-        var m = graphController.getEmbed(instanceId)
-        if (!m)
-            return null
-        // 刷新时可以继续画旧概览；进入动画只能用未失效的几何。
-        var facts = _childEntryFacts(m.targetStarmapId,
-                                     Math.min(m.width, m.height) * _safeZoom)
-        return {
-            instanceId: instanceId,
-            targetStarmapId: m.targetStarmapId,
-            width: m.width,
-            height: m.height,
-            centerX: m.x + m.width / 2,
-            centerY: m.y + m.height / 2,
-            loaded: facts.loaded,
-            bounds: facts.bounds,
-            fitScale: facts.fitScale
-        }
+        return StarMapActiveScenePreview.embedEntryInfo(scene, graphController, instanceId)
     }
 
     function embedAtWorld(wx, wy) {
-        for (var i = 0; i < graphController.embedsModel.length; i++) {
-            var e = graphController.embedsModel[i]
-            if (_insideEmbedCircle(e, wx, wy))
-                return e
-        }
-        return null
+        return StarMapActiveSceneGeometry.embedAtWorld(
+            graphController.embedsModel, wx, wy)
     }
 
     // ── 命中测试（active canvas world 坐标）──
-    function _embedCircle(e) {
-        return { cx: e.x + e.width / 2, cy: e.y + e.height / 2,
-                 radius: Math.min(e.width, e.height) / 2 }
-    }
-    function _insideEmbedCircle(e, wx, wy) {
-        var c = _embedCircle(e)
-        var dx = wx - c.cx
-        var dy = wy - c.cy
-        return dx * dx + dy * dy <= c.radius * c.radius
-    }
-    // chrome 的几何阈值按屏幕口径折算成 world（activity canvas 里圆可以很大）。
-    function _embedTitleBandWorld(e) {
-        return Math.min(24 / _safeZoom, Math.min(e.width, e.height) * 0.4)
-    }
-    function _embedBorderRingWorld(e) {
-        return Math.min(6 / _safeZoom, Math.min(e.width, e.height) * 0.25)
-    }
     function findEmbedChromeAt(wx, wy) {
-        for (var i = 0; i < graphController.embedsModel.length; i++) {
-            var e = graphController.embedsModel[i]
-            if (!_insideEmbedCircle(e, wx, wy))
-                continue
-            if (wy <= e.y + _embedTitleBandWorld(e))
-                return e
-            var c = _embedCircle(e)
-            var dx = wx - c.cx
-            var dy = wy - c.cy
-            var inner = c.radius - _embedBorderRingWorld(e)
-            if (dx * dx + dy * dy >= inner * inner)
-                return e
-        }
-        return null
+        return StarMapActiveSceneGeometry.findEmbedChromeAt(
+            graphController.embedsModel, wx, wy, _safeZoom)
     }
     function findEmbedContentAt(wx, wy) {
-        for (var i = 0; i < graphController.embedsModel.length; i++) {
-            var e = graphController.embedsModel[i]
-            if (!_insideEmbedCircle(e, wx, wy))
-                continue
-            if (wy <= e.y + _embedTitleBandWorld(e))
-                continue
-            var c = _embedCircle(e)
-            var dx = wx - c.cx
-            var dy = wy - c.cy
-            var inner = c.radius - _embedBorderRingWorld(e)
-            if (dx * dx + dy * dy >= inner * inner)
-                continue
-            return e
-        }
-        return null
+        return StarMapActiveSceneGeometry.findEmbedContentAt(
+            graphController.embedsModel, wx, wy, _safeZoom)
     }
 
     // 命中顺序：节点 → 子星图 chrome → 子星图内容 → 连线 → 空白。
@@ -1078,83 +815,14 @@ Item {
             && interactionController.pointerMode === "connect"
             && interactionController.connectFromScenePathKey === scenePathKey ? _previewEdgeBatch : null
     function refreshConnectPreview() {
-        var ic = interactionController
-        if (!ic || ic.pointerMode !== "connect" || ic.connectFromKind === "")
-            return
-        ic.connectPreviewEndX = ic.connectMouseX
-        ic.connectPreviewEndY = ic.connectMouseY
-
-        var hit = connectTargetAtWorld(ic.connectMouseX, ic.connectMouseY)
-        if (hit && (hit.kind === "node" || hit.kind === "embed")) {
-            var plan = planCrossLayerConnection(ic.connectFromPath, hit.targetPath)
-            if (_planHostIsCurrent(plan)) {
-                var batch = prospectiveEdgeRenderForPlan(plan)
-                if (batch && batch.candidate) {
-                    if (_previewEdgeBatch !== batch)
-                        _previewEdgeBatch = batch
-                    ic.connectPreviewPoints = batch.candidate.points
-                    ic.connectFromSceneX = batch.candidate.startX
-                    ic.connectFromSceneY = batch.candidate.startY
-                    ic.connectPreviewEndX = batch.candidate.endX
-                    ic.connectPreviewEndY = batch.candidate.endY
-                    return
-                }
-            }
-        }
-
-        _previewEdgeBatch = null
-        ic.connectPreviewPoints = null
-        // 退回：源对象边界朝当前鼠标方向（本层 world 坐标）。
-        var item = ic.connectFromKind === "node"
-                ? graphController.getNode(ic.connectFromId)
-                : graphController.getEmbed(ic.connectFromId)
-        if (!item)
-            return
-        var boundary = boundaryPointWorld(item.x, item.y, item.width, item.height,
-                                          ic.connectFromKind === "embed",
-                                          ic.connectMouseX, ic.connectMouseY)
-        ic.connectFromSceneX = boundary.x
-        ic.connectFromSceneY = boundary.y
+        StarMapActiveSceneInteraction.refreshConnectPreview(scene, graphController)
     }
 
     // 源形状朝目标点的边界交点（world 坐标）。与 Rust edge_render 的
     // line_rect_entry / line_circle_entry 同一套语义。
     function boundaryPointWorld(x, y, width, height, isEmbed, tx, ty) {
-        var cx = x + width / 2
-        var cy = y + height / 2
-        var dx = tx - cx
-        var dy = ty - cy
-        var len = Math.sqrt(dx * dx + dy * dy)
-        if (len < 1e-6 || !(width > 0) || !(height > 0))
-            return { x: cx, y: cy }
-        var ux = dx / len
-        var uy = dy / len
-        if (isEmbed) {
-            var radius = Math.min(width, height) / 2
-            return { x: cx + ux * radius, y: cy + uy * radius }
-        }
-        var txMin = -Infinity
-        var txMax = Infinity
-        if (Math.abs(ux) > 1e-6) {
-            var ax = (x - cx) / ux
-            var bx = (x + width - cx) / ux
-            txMin = Math.min(ax, bx)
-            txMax = Math.max(ax, bx)
-        }
-        var tyMin = -Infinity
-        var tyMax = Infinity
-        if (Math.abs(uy) > 1e-6) {
-            var ay = (y - cy) / uy
-            var by = (y + height - cy) / uy
-            tyMin = Math.min(ay, by)
-            tyMax = Math.max(ay, by)
-        }
-        var tMin = Math.max(txMin, tyMin)
-        var tMax = Math.min(txMax, tyMax)
-        if (tMax < Math.max(tMin, 0))
-            return { x: cx, y: cy }
-        var t = tMin >= 0 ? tMin : tMax
-        return { x: cx + t * ux, y: cy + t * uy }
+        return StarMapActiveSceneGeometry.boundaryPointWorld(
+            x, y, width, height, isEmbed, tx, ty)
     }
 
     // ── Router API：唯一输入主人按 hit.owner 直接调用这里 ──
@@ -1289,56 +957,18 @@ Item {
     // 宿主感知的 Link 列表：本画布的 Link source 是 host-relative（segments 相对
     // starmapId），转成从根出发的绝对路径再与调用方的 sourcePath 比较。
     function listLinksForSource(sourcePath) {
-        var out = []
-        var items = graphController.listLinks()
-        for (var i = 0; i < items.length; i++) {
-            var absSource = {
-                starmapId: rootStarmapId,
-                segments: (pathSegments || []).concat(items[i].source.segments || []),
-                target: items[i].source.target
-            }
-            if (StarMapPathPlanner.isSameTargetPath(absSource, sourcePath))
-                out.push({ link: items[i], hostOwner: scene })
-        }
-        return out
+        return StarMapActiveScenePaths.listLinksForSource(scene, graphController, sourcePath)
     }
 
     // ── 空白右键新建（无限画布：不做安全区 clamp）──
     function findFreeSpawnPoint(wx, wy) {
-        var step = 24
-        var candidates = [{ x: wx, y: wy }]
-        for (var ring = 1; ring <= 8; ring++) {
-            for (var dx = -ring; dx <= ring; dx++) {
-                candidates.push({ x: wx + dx * step, y: wy - ring * step })
-                candidates.push({ x: wx + dx * step, y: wy + ring * step })
-            }
-            for (var dy = -ring + 1; dy <= ring - 1; dy++) {
-                candidates.push({ x: wx - ring * step, y: wy + dy * step })
-                candidates.push({ x: wx + ring * step, y: wy + dy * step })
-            }
-        }
-        for (var i = 0; i < candidates.length; i++) {
-            // Issue #984：新建节点也用统一卡片度量，不写死旧尺寸。
-            if (!overlapsExistingNode(candidates[i].x, candidates[i].y,
-                                      StarMapNodeMetrics.defaultNodeWidth(),
-                                      StarMapNodeMetrics.defaultNodeHeight(), 12))
-                return candidates[i]
-        }
-        return { x: wx, y: wy }
+        return StarMapActiveSceneGeometry.findFreeSpawnPoint(
+            graphController.nodesModel, wx, wy)
     }
 
     function overlapsExistingNode(x, y, w, h, padding) {
-        var nodes = graphController.nodesModel
-        for (var i = 0; i < nodes.count; i++) {
-            var n = nodes.get(i)
-            var nx = n.x - padding
-            var ny = n.y - padding
-            var nw = n.width + padding * 2
-            var nh = n.height + padding * 2
-            if (x < nx + nw && x + w > nx && y < ny + nh && y + h > ny)
-                return true
-        }
-        return false
+        return StarMapActiveSceneGeometry.overlapsExistingNode(
+            graphController.nodesModel, x, y, w, h, padding)
     }
 
     function createNodeWithName(name, sceneX, sceneY, kind, body) {
@@ -1352,25 +982,15 @@ Item {
 
     // ── 边重绘：本画布 edgeRenders 只画本画布连线；瞬时 move 用共享状态机 override ──
     function currentMoveOverride() {
-        if (graphController.pendingSceneMove)
-            return graphController.pendingSceneMove
-        if (!interactionController)
-            return null
-        var ic = interactionController
-        if (ic.pointerMode !== "move" || ic.moveScenePathKey !== scenePathKey)
-            return null
-        if (ic.moveKind !== "" && ic.moveId !== "")
-            return { kind: ic.moveKind, id: ic.moveId, x: ic.moveX, y: ic.moveY }
-        return null
+        return StarMapActiveSceneInteraction.currentMoveOverride(scene, graphController)
     }
 
     function refreshEdges() {
-        graphController.computeEdgeRenders(currentMoveOverride())
+        StarMapActiveSceneInteraction.refreshEdges(scene, graphController)
     }
 
     function refreshAllEdges() {
-        if (!graphController.pendingSceneMove)
-            graphController.computeEdgeRenders(null)
+        StarMapActiveSceneInteraction.refreshAllEdges(graphController)
     }
 
     Connections {
@@ -1420,24 +1040,8 @@ Item {
     readonly property var _paintEmbedRects: JSON.parse(graphController.objectEmbedsJson)
     // 引用对端所在的星图集合；当前画布之外的子星图入口也要随引用点亮。
     function collectAssetReferenceStarmaps(targets, assetId) {
-        if (!assetId || !starmapBackendRef
-                || !starmapBackendRef.list_starmap_asset_references_json)
-            return
-        try {
-            var value = JSON.parse(String(
-                starmapBackendRef.list_starmap_asset_references_json(
-                    JSON.stringify({ kind: "node", assetId: String(assetId) })) || "{}"))
-            var rows = value && value.success === true && Array.isArray(value.data)
-                    ? value.data : []
-            for (var i = 0; i < rows.length; ++i) {
-                var row = rows[i]
-                var type = String(row && row.referenceType || "")
-                if (!row || !row.starmapId) continue
-                if (type !== "node" && type !== "portal") continue
-                targets[String(row.starmapId)] = true
-            }
-        } catch (e) {
-        }
+        StarMapActiveSceneReferences.collectAssetReferenceStarmaps(
+            targets, assetId, starmapBackendRef)
     }
 
     function starmapSubtreeContainsAny(rootId, targets, memo, visiting) {
@@ -1491,33 +1095,7 @@ Item {
     }
 
     readonly property var _referenceEmbedTargets: {
-        var targets = _referenceTargetStarmapIds
-        var result = ({})
-        var hasTarget = false
-        for (var key in targets) {
-            if (targets[key]) {
-                hasTarget = true
-                break
-            }
-        }
-        if (!hasTarget)
-            return result
-        var embeds = graphController ? (graphController.embedsModel || []) : []
-        var memo = ({})
-        for (var i = 0; i < embeds.length; ++i) {
-            var embed = embeds[i]
-            if (!embed || !embed.instanceId) continue
-            var targetId = String(embed.targetStarmapId || "")
-            if (!targetId) continue
-            var matched = !!targets[targetId]
-            if (!matched) {
-                matched = scene.starmapSubtreeContainsAny(
-                    targetId, targets, memo, ({}))
-            }
-            if (matched)
-                result[String(embed.instanceId)] = true
-        }
-        return result
+        return StarMapActiveSceneReferences.referenceEmbedTargets(scene, graphController)
     }
 
     readonly property var _referenceHighlightRects: {
@@ -1622,145 +1200,19 @@ Item {
     }
 
     function cardInteriorFillsViewport() {
-        if (!scene.ready || !scene.interactive || scene.viewportTransitionActive
-                || scene.overviewDotsOnly || scene.ringVisible
-                || scene.editingNodeId !== "" || editOverlay._closingSnapshot
-                || scene.renderedMove
-                || !(scene.width > 0 && scene.height > 0)
-                || StarMapNodeMetrics.CARD_WIDTH * scene._safeZoom <= scene.width)
-            return false
-
-        var left = scene.screenToWorldX(0)
-        var right = scene.screenToWorldX(scene.width)
-        var top = scene.screenToWorldY(0)
-        var bottom = scene.screenToWorldY(scene.height)
-        var fringe = 4 / scene._safeZoom // 覆盖原生描边与抗锯齿的屏幕余量。
-        var corner = objectLayer.cornerRadius
-        var cover = false
-        function touches(rect) {
-            return rect.x < right + fringe && rect.x + rect.width > left - fringe
-                && rect.y < bottom + fringe && rect.y + rect.height > top - fringe
-        }
-        for (var i = 0; i < _paintNodeRects.length; ++i) {
-            var node = _paintNodeRects[i]
-            if (!touches(node))
-                continue
-            // 任何第二张可见卡片都保留原生层的叠放和抗锯齿顺序。
-            if (cover)
-                return false
-            var inset = Math.min(corner, node.width / 2, node.height / 2) + fringe
-            if (node.x + inset > left || node.x + node.width - inset < right
-                    || node.y + inset > top || node.y + node.height - inset < bottom)
-                return false
-            cover = true
-        }
-        if (!cover)
-            return false
-        for (var j = 0; j < _paintEmbedRects.length; ++j) {
-            if (touches(_paintEmbedRects[j]))
-                return false
-        }
-        // 视口完全位于唯一可见卡片的纯色内部，无圆角、描边或其他对象可见。
-        return true
+        return StarMapActiveSceneGeometry.cardInteriorFillsViewport(
+            scene, _paintNodeRects, _paintEmbedRects,
+            objectLayer.cornerRadius, editOverlay._closingSnapshot)
     }
     readonly property bool viewportCoveredByCard: cardInteriorFillsViewport()
 
     // ── 连线：原生场景图批量三角形（Issue #1029）──
     // 普通边共用一个 QSGGeometryNode，高亮边共用另一个；不再为每条边
     // 创建全屏 Item + ShapePath。相机变化只触发这一层的顶点更新。
-    StarMapEdgeLayer {
-        id: edgeLayer
-        anchors.fill: parent
-        visible: !scene.viewportCoveredByCard
-        z: 0
-        edgesJson: scene._livePreviewEdges
-                ? JSON.stringify(scene._livePreviewEdges.existing) : graphController.edgeRendersJson
-        // 原生图层已经按可见端点分批。拖动中把旧关联边放到透明批次，
-        // 不重传整张边表；下方临时层只绘制随被拖端点移动的那部分。
-        selectedEdgeId: graphController.dragAnchorId !== "" ? "" : scene._selectedEdgeId
-        highlightedAnchorId: graphController.dragAnchorId || scene._highlightedAnchorId
-        zoomLevel: scene.zoomLevel
-        panX: scene.panX
-        panY: scene.panY
-        anchorX: scene._worldAnchorX
-        anchorY: scene._worldAnchorY
-        reveal: scene._reveal
-        normalWidthPx: scene._edgeNormalScreenWidth
-        selectedWidthPx: scene._edgeSelectedScreenWidth
-        normalAlpha: scene._edgeNormalAlpha
-        selectedAlpha: graphController.dragAnchorId !== "" ? 0 : scene._edgeSelectedAlpha
-        normalColorHex: String(scene._border)
-        selectedColorHex: String(scene._accent)
-    }
-
-    // 拖动预览只替换关联边；静态边和静态标签不随每个指针事件重建。
-    StarMapEdgeLayer {
-        anchors.fill: parent
-        visible: graphController.dragAnchorId !== "" && !scene.viewportCoveredByCard
-        z: 0
-        edgesJson: graphController.dragEdgesJson
-        selectedEdgeId: scene._selectedEdgeId
-        highlightedAnchorId: scene._highlightedAnchorId
-        zoomLevel: scene.zoomLevel
-        panX: scene.panX
-        panY: scene.panY
-        anchorX: scene._worldAnchorX
-        anchorY: scene._worldAnchorY
-        reveal: scene._reveal
-        normalWidthPx: scene._edgeNormalScreenWidth
-        selectedWidthPx: scene._edgeSelectedScreenWidth
-        normalAlpha: scene._edgeNormalAlpha
-        selectedAlpha: scene._edgeSelectedAlpha
-        normalColorHex: String(scene._border)
-        selectedColorHex: String(scene._accent)
-    }
-
-    component EdgeLabelVisual: Item {
-        id: edgeLabelItem
-        required property var modelData
-        property bool dragPreview: false
-        readonly property bool replacedByDrag: !dragPreview && graphController.dragAnchorId !== ""
-            && (render.fromAnchorId === graphController.dragAnchorId
-                || render.toAnchorId === graphController.dragAnchorId)
-
-        readonly property var render: modelData
-        readonly property real screenX: scene.worldToScreenX(render.labelX)
-        readonly property real screenY: scene.worldToScreenY(render.labelY)
-        readonly property bool directlySelected: render.edgeId === scene._selectedEdgeId
-        readonly property bool incident: scene._highlightedAnchorId !== ""
-                && (render.fromAnchorId === scene._highlightedAnchorId
-                    || render.toAnchorId === scene._highlightedAnchorId)
-        readonly property bool highlighted: directlySelected || incident
-        readonly property bool labelVisible: (directlySelected
-                || (render.labelFits && scene._safeZoom >= 0.4))
-                && scene.screenRectVisible(x, y, width, height, 64)
-
-        x: screenX - width / 2
-        y: screenY - height / 2
-        width: edgeLabelText.implicitWidth + 10
-        height: edgeLabelText.implicitHeight + 4
-        visible: !replacedByDrag && labelVisible && !scene.viewportCoveredByCard && !scene.overviewDotsOnly
-        opacity: scene._reveal
-        z: directlySelected ? 0.8 : highlighted ? 0.6 : 0.5
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 3
-            border.width: edgeLabelItem.highlighted ? 1 : 0
-            border.color: scene._accent
-            // 实底遮住穿过文字的线段；线、箭头和标签描边共用强调色。
-            color: scene._surfaceContainer
-        }
-
-        // Native graph text: preserve the metrics and rendering of the canvas typography.
-        Text {
-            id: edgeLabelText
-            anchors.centerIn: parent
-            text: edgeLabelItem.render.label || ""
-            color: scene._textPrimary
-            font.pointSize: scene.dt.fontSmPt * scene._textScale
-            renderType: Text.CurveRendering
-        }
+    StarMapActiveSceneEdgeLayers {
+        id: edgeLayers
+        host: scene
+        graphController: graphController
     }
 
     Repeater {
@@ -1768,12 +1220,19 @@ Item {
         model: scene._livePreviewEdges
                 ? scene._livePreviewEdges.existing.filter(function(edge) { return !!edge.label })
                 : graphController.edgeLabels
-        delegate: EdgeLabelVisual {}
+        delegate: StarMapActiveSceneEdgeLabel {
+            host: scene
+            graphController: graphController
+        }
     }
 
     Repeater {
         model: graphController.dragEdgeLabels
-        delegate: EdgeLabelVisual { dragPreview: true }
+        delegate: StarMapActiveSceneEdgeLabel {
+            host: scene
+            graphController: graphController
+            dragPreview: true
+        }
     }
 
     // ── 节点：原生批量卡片 + 稳定世界坐标文字层（Issue #1035）──
@@ -1935,128 +1394,27 @@ Item {
                 // 只做完整视口可见性判断，不把交集写回对象尺寸。
                 readonly property real screenX: scene.worldToScreenX(worldX)
                 readonly property real screenY: scene.worldToScreenY(worldY)
-                readonly property bool inViewport: scene.screenRectVisible(
-                        screenX, screenY,
-                        cardWidth * scene._safeZoom,
-                        cardHeight * scene._safeZoom, 64)
-                readonly property real titleScreenPx:
-                    StarMapNodeMetrics.TITLE_FONT_SIZE * scene._safeZoom
-                readonly property real bodyScreenPx:
-                    StarMapNodeMetrics.BODY_FONT_SIZE * scene._safeZoom
-                readonly property bool textEligible:
-                    inViewport && !scene.overviewDotsOnly
-                    && cardHeight * scene._safeZoom >= 18
-                    && titleScreenPx >= scene._nodeTextMinScreenPx
-                readonly property bool bodyEligible:
-                    textEligible && cardHeight * scene._safeZoom >= 56
-                    && bodyScreenPx >= scene._nodeTextMinScreenPx
-
-                // 卡片在极大倍率下可覆盖整个视口，标题和正文却可能在屏幕外很远。
-                // 它们共享稳定的 world 排版，但独立决定是否提交矢量绘制。
-                // 常规倍率仍走卡片可见性，避免给每个可见节点增加逐文字投影。
-                readonly property bool needsTextCull:
-                    cardWidth * scene._safeZoom > scene.width
-                    || cardHeight * scene._safeZoom > scene.height
-
-                function textIntersectsViewport(label) {
-                    var textWidth = label.contentWidth
-                    var textHeight = label.contentHeight
-                    if (!(textWidth > 0 && textHeight > 0))
-                        return true // 第一次排版前还没有可用的文字边界。
-                    var offsetX = 0
-                    if (label.effectiveHorizontalAlignment === Text.AlignRight)
-                        offsetX = label.width - textWidth
-                    else if (label.effectiveHorizontalAlignment === Text.AlignHCenter)
-                        offsetX = (label.width - textWidth) / 2
-                    // contentWidth/Height 是排版尺寸，给外伸字形留出余量。
-                    var z = scene._safeZoom
-                    var overhang = label.font.pixelSize * z
-                    return scene.screenRectVisible(
-                        screenX + (displayLayer.x + offsetX) * z,
-                        screenY + (displayLayer.y + label.y) * z,
-                        textWidth * z, textHeight * z, overhang + 64)
-                }
-
-                readonly property bool titleVisible:
-                    textEligible && (!needsTextCull || textIntersectsViewport(titleLabel))
-                readonly property bool bodyTextVisible:
-                    bodyEligible && bodyText.length > 0
-                    && (!needsTextCull || textIntersectsViewport(bodyPreview))
-                readonly property int textInstanceTotal:
-                    (titleVisible ? 1 : 0) + (bodyTextVisible ? 1 : 0)
-
-                property int _reportedTextInstances: 0
-                function _syncTextInstanceCount() {
-                    if (_reportedTextInstances === textInstanceTotal)
-                        return
-                    scene.adjustVisibleText(textInstanceTotal - _reportedTextInstances)
-                    _reportedTextInstances = textInstanceTotal
-                }
 
                 x: worldX - scene._worldAnchorX
                 y: worldY - scene._worldAnchorY
                 width: cardWidth
                 height: cardHeight
-                visible: titleVisible || bodyTextVisible
+                visible: nodeText.textVisible
                 opacity: isEditing
                         ? Math.max(0, 1 - editOverlay.transitionProgress) : 1
 
-                Component.onCompleted: {
-                    objectLayer.note_text_created()
-                    _syncTextInstanceCount()
-                }
-                Component.onDestruction: {
-                    objectLayer.note_text_destroyed()
-                    scene.adjustVisibleText(-_reportedTextInstances)
-                }
-                onTextInstanceTotalChanged: _syncTextInstanceCount()
-
-                // 文字继续用完整 world 宽度排版。标题离开视口时正文也留在原位；
-                // 不用会跳过不可见子项的 Column，也不拿裁剪区域来重新折行。
-                Item {
-                    id: displayLayer
-                    x: StarMapNodeMetrics.PADDING
-                    y: StarMapNodeMetrics.PADDING
-                    width: Math.max(0, nodeItem.cardWidth
-                                    - StarMapNodeMetrics.PADDING * 2)
-                    height: Math.max(0, nodeItem.cardHeight
-                                     - StarMapNodeMetrics.PADDING * 2)
-
-                    // Native graph text: preserve the metrics and rendering of the canvas typography.
-                    Text {
-                        id: titleLabel
-                        width: parent.width
-                        visible: nodeItem.titleVisible
-                        text: nodeItem.titleText
-                        textFormat: Text.PlainText
-                        color: scene._textPrimary
-                        font.pixelSize: StarMapNodeMetrics.TITLE_FONT_SIZE
-                        font.weight: Font.DemiBold
-                        renderType: Text.CurveRendering
-                        wrapMode: Text.Wrap
-                        maximumLineCount: StarMapNodeMetrics.TITLE_MAX_LINES
-                        elide: Text.ElideRight
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: StarMapNodeMetrics.TITLE_LINE_HEIGHT
-                    }
-
-                    // Native graph text: preserve the metrics and rendering of the canvas typography.
-                    Text {
-                        id: bodyPreview
-                        y: titleLabel.height + StarMapNodeMetrics.TITLE_BODY_GAP
-                        width: parent.width
-                        text: nodeItem.bodyText
-                        textFormat: Text.PlainText
-                        visible: nodeItem.bodyTextVisible
-                        color: scene._textMuted
-                        font.pixelSize: StarMapNodeMetrics.BODY_FONT_SIZE
-                        renderType: Text.CurveRendering
-                        wrapMode: Text.Wrap
-                        maximumLineCount: StarMapNodeMetrics.PREVIEW_MAX_LINES
-                        elide: Text.ElideRight
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: StarMapNodeMetrics.BODY_LINE_HEIGHT
-                    }
+                // 文字排版与视口裁剪由独立组件承担；节点 delegate 只负责卡片锚点 /
+                // 移动覆盖 / 编辑关闭快照，坐标仍使用完整 authored world 尺寸。
+                StarMapActiveSceneNodeText {
+                    id: nodeText
+                    host: scene
+                    objectLayer: objectLayer
+                    screenX: nodeItem.screenX
+                    screenY: nodeItem.screenY
+                    cardWidth: nodeItem.cardWidth
+                    cardHeight: nodeItem.cardHeight
+                    titleText: nodeItem.titleText
+                    bodyText: nodeItem.bodyText
                 }
             }
         }

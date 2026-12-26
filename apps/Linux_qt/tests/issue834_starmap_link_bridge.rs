@@ -10,7 +10,8 @@
 //!    plan_cross_layer_connection。
 //! 6. 活动画布 StarMapActiveScene 有 finishLink/commitLinkWithPaths/listLinksForSource
 //!    （#929 取代 #822/#834：SceneContent 退化为只读微缩概览，链接提交跟活动画布走）。
-//! 7. Canvas：hyperlinkDialog 已删，linkDialog 已建；菜单有"内部链接"和"连线"；
+//! 7. Canvas：hyperlinkDialog 已删，星图菜单/弹窗拆到 CanvasMenus/CanvasDialogs；
+//!    菜单有"内部链接"和"连线"；
 //!    signal 改名 visualFocusChanged（无 focusChanged 撞名）。
 //! 8. 子星图入口圆壳由 StarMapObjectLayer 绘制：表面色、反色边框、强调色选中边框。
 //!    QML 只放圆内的内容，不绕回 FBO 遮罩。
@@ -43,6 +44,8 @@ const PLANNER: &str = "qml/StarMapPathPlanner.js";
 const CONTENT: &str = "qml/StarMapSceneContent.qml";
 const ACTIVE_SCENE: &str = "qml/StarMapActiveScene.qml";
 const CANVAS: &str = "qml/StarMapCanvas.qml";
+const CANVAS_MENUS: &str = "qml/StarMapCanvasMenus.qml";
+const CANVAS_DIALOGS: &str = "qml/StarMapCanvasDialogs.qml";
 const EMBED: &str = "qml/StarMapEmbed.qml";
 
 #[test]
@@ -184,19 +187,27 @@ fn active_canvas_link_commit_present() {
 #[test]
 fn canvas_link_dialog_and_menu_items_present() {
     let canvas = read_src(CANVAS);
+    let menus = read_src(CANVAS_MENUS);
+    let dialogs = read_src(CANVAS_DIALOGS);
     // hyperlinkDialog 已删
     assert!(
         !canvas.contains("hyperlinkDialog"),
         "Canvas 仍残留 hyperlinkDialog"
     );
-    // linkDialog 已建
-    assert!(canvas.contains("linkDialog"), "Canvas 缺 linkDialog");
-    // 菜单项
+    // linkDialog 已建（弹窗视觉层拆到 StarMapCanvasDialogs.qml）
     assert!(
-        canvas.contains(qstr_internal_link()),
-        "Canvas 菜单缺内部链接项"
+        dialogs.contains("linkDialog"),
+        "StarMapCanvasDialogs 缺 linkDialog"
     );
-    assert!(canvas.contains(qstr_connect_line()), "Canvas 菜单缺连线项");
+    // 菜单项（菜单视觉层拆到 StarMapCanvasMenus.qml）
+    assert!(
+        menus.contains(qstr_internal_link()),
+        "StarMapCanvasMenus 菜单缺内部链接项"
+    );
+    assert!(
+        menus.contains(qstr_connect_line()),
+        "StarMapCanvasMenus 菜单缺连线项"
+    );
     // signal 改名
     assert!(
         canvas.contains("signal visualFocusChanged()"),

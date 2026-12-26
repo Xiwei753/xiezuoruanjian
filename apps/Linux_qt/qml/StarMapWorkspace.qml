@@ -211,12 +211,7 @@ Item {
     }
 
     function insertLibraryAsset(kind, assetId, title, scopeJson, targetJson) {
-        void title
-        void scopeJson
-        void targetJson
-        if (!root.starmapBackendRef)
-            return
-        canvas.insertLibraryAssetAtScreen(kind, assetId)
+        libraryController.insertLibraryAsset(kind, assetId, title, scopeJson, targetJson)
     }
 
     function sameLibraryScope(scopeJson, scope) {
@@ -270,120 +265,40 @@ Item {
 
     // 右键显式登记素材；scopeJson 由当前根图的真实作品归属决定。
     function registerLibraryAsset(kind, assetId, scopeJson) {
-        if (!root.starmapBackendRef || !assetId || !scopeJson)
-            return
-        var targetJson = JSON.stringify({ kind: kind, assetId: assetId })
-        var shown = root.backendEnvelope(
-            root.starmapBackendRef.show_starmap_library_asset_json(targetJson))
-        if (!shown || shown.success !== true || !shown.data) {
-            root.showLibraryError(qsTr("注册素材失败"),
-                                  qsTr("无法将该对象注册为素材。"))
-            return
-        }
-        var entry = shown.data
-        if (!root.sameLibraryScope(scopeJson, entry.scope || {})) {
-            var moved = root.backendEnvelope(
-                root.starmapBackendRef.move_starmap_library_entry_json(
-                    String(entry.entryId || ""), scopeJson, ""))
-            if (!moved || moved.success !== true) {
-                root.showLibraryError(qsTr("注册素材失败"),
-                                      qsTr("无法把素材归入目标素材库。"))
-                return
-            }
-        }
-        root.reloadLibraryPanels()
-        root.requestToolPane("library")
+        libraryController.registerLibraryAsset(kind, assetId, scopeJson)
     }
 
     function registerTreeAsset(rowInfo, scopeJson) {
-        if (!rowInfo || !rowInfo.assetId)
-            return
-        const kind = rowInfo.rowKind === "root" || rowInfo.rowKind === "embed"
-            ? "starMap" : "node"
-        root.registerLibraryAsset(kind, rowInfo.assetId, scopeJson)
+        libraryController.registerTreeAsset(rowInfo, scopeJson)
     }
 
     // 单个画布实例改绑到独立本体；素材本身、其它引用和库归属都不动。
     function detachNodeInstance(starmapId, instanceId) {
-        if (!root.starmapBackendRef || !starmapId || !instanceId)
-            return
-        var envelope = root.backendEnvelope(
-            root.starmapBackendRef.detach_starmap_node_instance_json(
-                starmapId, instanceId))
-        if (!envelope || envelope.success !== true) {
-            root.showLibraryError(qsTr("取消同步失败"),
-                                  qsTr("无法让该节点独立，请刷新后重试。"))
-            return
-        }
-        canvas.refreshAfterAssetBinding()
-        root.refreshRegisteredAssets()
+        libraryController.detachNodeInstance(starmapId, instanceId)
     }
 
     function showLibraryError(title, text) {
-        libraryError.title = title
-        libraryError.text = text
-        libraryError.open()
+        libraryController.showLibraryError(title, text)
     }
 
     function copyLibraryAsset(targetJson, scopeJson, title) {
-        if (!root.starmapBackendRef || !scopeJson)
-            return
-        root.starmapBackendRef.copy_starmap_library_asset_json(
-                    targetJson, scopeJson, title)
-        root.reloadLibraryPanels()
+        libraryController.copyLibraryAsset(targetJson, scopeJson, title)
     }
 
     function libraryReferences(targetJson) {
-        if (!root.starmapBackendRef)
-            return []
-        try {
-            var value = JSON.parse(String(
-                        root.starmapBackendRef.list_starmap_asset_references_json(
-                            targetJson) || "{}"))
-            if (value && value.success === true && Array.isArray(value.data))
-                return value.data
-        } catch (e) {
-        }
-        return []
+        return libraryController.libraryReferences(targetJson)
     }
 
     function openLibraryAsset(kind, assetId, title, scopeJson, targetJson) {
-        void scopeJson
-        if (kind === "starmap") {
-            canvas.navigateToTreeRoute(assetId, "[]", "")
-            return
-        }
-        var refs = root.libraryReferences(targetJson)
-        for (var i = 0; i < refs.length; ++i) {
-            if (String(refs[i].starmapId || "") === canvas.currentStarmapId) {
-                root.jumpLibraryReference(refs[i])
-                return
-            }
-        }
-        globalLibraryPanel.showReferences(targetJson, title)
+        libraryController.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
     }
 
     function jumpLibraryReference(reference) {
-        if (!reference || !reference.starmapId || !reference.instanceId)
-            return false
-        var id = reference.instanceId
-        var target
-        switch (reference.referenceType) {
-        case "node": case "portal": target = { nodeId: id }; break
-        case "embed": target = { embedId: id }; break
-        case "edge": target = { edgeId: id }; break
-        case "link": target = { linkId: id }; break
-        default: return false
-        }
-        return canvas.revealLibraryReference(reference.starmapId, target)
+        return libraryController.jumpLibraryReference(reference)
     }
 
     function reloadLibraryPanels() {
-        if (globalLibraryPanel)
-            globalLibraryPanel.reload()
-        if (projectLibraryPanel)
-            projectLibraryPanel.reload()
-        root.refreshRegisteredAssets()
+        libraryController.reloadLibraryPanels()
     }
 
     Component.onCompleted: root.refreshRegisteredAssets()
@@ -661,11 +576,11 @@ Item {
     }
 
     function syncTreeRoute(rootStarmapId, segmentsJson, routeKey) {
-        if (!navigationTree)
+        if (!navigationPane)
             return
         var treeRoot = String(rootStarmapId || canvas.currentRoute.rootStarmapId
                               || root.starmapId || "")
-        navigationTree.syncRoute(treeRoot, segmentsJson, routeKey)
+        navigationPane.syncRoute(treeRoot, segmentsJson, routeKey)
     }
 
     function activateTreeRoute(rootStarmapId, segmentsJson, routeKey) {
@@ -682,155 +597,31 @@ Item {
     }
 
     function treeRowForConfirmation(rowInfo) {
-        if (!rowInfo || !root.starmapBackendRef || rowInfo.rowKind === "root")
-            return rowInfo
-        // 拖动和正文保存不会重载整个目录。只在确认操作前读取这一行所属的图，
-        // 用显示确认框时的版本做校验，弹框之后发生的更改仍会报冲突。
-        var result = backendEnvelope(
-            root.starmapBackendRef.get_starmap_graph_json(rowInfo.parentStarmapId))
-        var graph = result && result.success && result.data ? result.data.graph : null
-        var isEmbed = rowInfo.rowKind === "embed"
-        var objects = graph ? (isEmbed ? graph.embeds : graph.nodes) : []
-        var current = objects.find(function(item) {
-            return isEmbed ? item.instanceId === rowInfo.instanceId : item.id === rowInfo.nodeId
-        })
-        if (!current) {
-            canvas.routeError = qsTr("找不到这个星图对象，请刷新目录后重试")
-            navigationTree.reload()
-            return null
-        }
-        var missingDefinition = !isEmbed && (result.data.missingNodeDefinitionIds || []).includes(current.id)
-        var title = isEmbed ? current.label : missingDefinition ? qsTr("节点内容缺失") : current.title
-        return Object.assign({}, rowInfo, {
-            title: title || rowInfo.title,
-            revision: current.updatedAt,
-            definitionRevision: current.definitionRevision
-        })
+        return treeController.treeRowForConfirmation(rowInfo)
     }
 
     function finishTreeMutation(raw, fallback) {
-        var result = backendEnvelope(raw)
-        if (result && result.success) {
-            canvas.routeError = ""
-            return true
-        }
-        if (result && result.errorCode === "CONFLICT") {
-            canvas.routeError = qsTr("这个星图对象已更新，请重新确认后再试")
-            navigationTree.reload()
-        } else {
-            canvas.routeError = fallback
-        }
-        return false
+        return treeController.finishTreeMutation(raw, fallback)
     }
 
     function renameTreeRow(rowInfo, title) {
-        if (!rowInfo || !root.starmapBackendRef)
-            return
-        var trimmed = String(title || "").trim()
-        if (!trimmed)
-            return
-        var raw = ""
-        if (rowInfo.rowKind === "root") {
-            raw = root.starmapBackendRef.rename_starmap_json(rowInfo.starmapId, trimmed)
-        } else if (rowInfo.rowKind === "embed") {
-            raw = root.starmapBackendRef.update_starmap_embed_json(
-                        rowInfo.parentStarmapId, rowInfo.instanceId,
-                        JSON.stringify({ label: trimmed, expectedRevision: rowInfo.revision }))
-        } else if (rowInfo.rowKind === "portal" || rowInfo.rowKind === "node") {
-            raw = root.starmapBackendRef.update_starmap_node_json(
-                        rowInfo.parentStarmapId, rowInfo.nodeId,
-                        JSON.stringify({ title: trimmed,
-                                         expectedRevision: rowInfo.revision,
-                                         expectedDefinitionRevision: rowInfo.definitionRevision }))
-        }
-        if (!finishTreeMutation(raw, qsTr("重命名星图对象失败")))
-            return
-        navigationTree.reload()
-        starMapTools.refreshReferenceTitles()
+        treeController.renameTreeRow(rowInfo, title)
     }
 
     function activeEntranceIndex(rowInfo, route) {
-        var isEmbed = rowInfo.rowKind === "embed"
-        if (!isEmbed && rowInfo.rowKind !== "portal")
-            return -1
-        function matches(segment) {
-            return isEmbed
-                ? segment.type === "enterEmbed" && segment.instanceId === rowInfo.instanceId
-                : segment.type === "enterPortal" && segment.nodeId === rowInfo.nodeId
-        }
-        if (!route.segments.some(matches))
-            return -1
-        // 同一入口可能出现在目录的多个路径上；删的是所属画布里的实例。
-        var location = backendEnvelope(root.starmapBackendRef.resolve_starmap_navigation(
-                        route.rootStarmapId, JSON.stringify(route.segments)))
-        if (!location || !location.success)
-            return -1
-        var owners = location.data.traversedStarmapIds
-        return route.segments.findIndex(function(segment, index) {
-            return owners[index] === rowInfo.parentStarmapId && matches(segment)
-        })
+        return treeController.activeEntranceIndex(rowInfo, route)
     }
 
     function deleteTreeRow(rowInfo) {
-        if (!rowInfo || !root.starmapBackendRef)
-            return
-        var activeRoute = canvas.currentRoute
-        var entranceIndex = root.activeEntranceIndex(rowInfo, activeRoute)
-        var deletingActiveRoot = rowInfo.rowKind === "root"
-                && activeRoute.rootStarmapId === rowInfo.rootStarmapId
-        var activeRouteRemoved = deletingActiveRoot || entranceIndex >= 0
-        // 祖先入口删除后原路由就无法解析。先处理活动层的草稿，再删除入口。
-        if (activeRouteRemoved && !canvas.flushPendingNodeEdit())
-            return
-        var raw = ""
-        if (rowInfo.rowKind === "root") {
-            raw = root.starmapBackendRef.delete_starmap_json(rowInfo.starmapId)
-        } else if (rowInfo.rowKind === "embed") {
-            raw = root.starmapBackendRef.delete_starmap_embed_json(
-                        rowInfo.parentStarmapId, rowInfo.instanceId,
-                        Number(rowInfo.revision || 0))
-        } else if (rowInfo.rowKind === "portal" || rowInfo.rowKind === "node") {
-            raw = root.starmapBackendRef.delete_starmap_node_json(
-                        rowInfo.parentStarmapId, rowInfo.nodeId,
-                        Number(rowInfo.revision || 0))
-        }
-        if (!finishTreeMutation(raw, qsTr("删除星图对象失败")))
-            return
-
-        // 目录删除已经落盘。如果对象就在活动画布，立刻同步画布与其命中状态。
-        var scene = canvas.activeScene()
-        if (!activeRouteRemoved && scene && scene.starmapId === rowInfo.parentStarmapId)
-            scene.reloadActiveGraph(true)
-
-        // 普通节点不是可导航画布：删除它只需要刷新树，不能按 routeKey
-        // 把当前画布错误地导航到父级。
-        if (rowInfo.rowKind === "node") {
-            navigationTree.reload()
-            return
-        }
-        if (activeRouteRemoved) {
-            if (rowInfo.rowKind === "root") {
-                root.backClicked()
-                return
-            }
-            canvas.navigateToTreeRoute(activeRoute.rootStarmapId,
-                                       JSON.stringify(activeRoute.segments.slice(0, entranceIndex)), "")
-        }
-        navigationTree.reload()
+        treeController.deleteTreeRow(rowInfo)
     }
 
     function beginRenameTreeRow(rowInfo) {
-        root.pendingTreeRow = treeRowForConfirmation(rowInfo)
-        if (!root.pendingTreeRow)
-            return
-        treeRenameField.text = String(root.pendingTreeRow.title || "")
-        treeRenameDialog.open()
+        treeController.beginRenameTreeRow(rowInfo)
     }
 
     function beginDeleteTreeRow(rowInfo) {
-        root.pendingTreeRow = treeRowForConfirmation(rowInfo)
-        if (root.pendingTreeRow)
-            treeDeleteDialog.open()
+        treeController.beginDeleteTreeRow(rowInfo)
     }
 
     // Issue #814 评论 5935285879: 当前活动画布共享的唯一选中状态控制器。
@@ -839,105 +630,38 @@ Item {
         id: sharedSelectionController
     }
 
+    StarMapWorkspaceLibraryController {
+        id: libraryController
+        host: root
+        canvas: canvas
+        dialogs: workspaceDialogs
+        toolDrawer: starMapTools
+    }
+
+    StarMapWorkspaceTreeController {
+        id: treeController
+        host: root
+        canvas: canvas
+        navigationPane: navigationPane
+        dialogs: workspaceDialogs
+        toolDrawer: starMapTools
+    }
+
     Rectangle {
         anchors.fill: parent
         color: Kirigami.Theme.backgroundColor
 
         // ── 左栏：星图目录 ──
-        Rectangle {
-            id: leftPaneContainer
-            // 展开/收起用 revealWidth 过渡宽度；内容随容器裁剪显示，收起到底后再隐藏，
-            // 避免内容当帧消失、只剩空栏滑出。
-            readonly property real targetRevealWidth:
-                !root.embedded && !root.leftPaneCollapsed ? root.directoryDockWidth : 0
-            property real revealWidth: targetRevealWidth
-            visible: targetRevealWidth > 0 || revealWidth > 0.5
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: revealWidth
-            Behavior on revealWidth {
-                NumberAnimation {
-                    duration: motion.paneMs
-                    easing.type: Easing.OutCubic
-                }
-            }
-            onWidthChanged: root.reportRenderedPane("left", leftPaneContainer)
-            onVisibleChanged: root.reportRenderedPane("left", leftPaneContainer)
-            color: "transparent"
-            clip: true
-
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: 0
-
-                StarMapNavigationTree {
-                    id: navigationTree
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    dt: root.dt
-                    starmapBackendRef: root.starmapBackendRef
-                    treeBackendRef: root.treeBackendRef
-                    workspaceRootStarmapId: canvas.currentRoute.rootStarmapId || root.starmapId
-                    libraryProjectScopeJson: root.libraryProjectId !== ""
-                        ? root.projectLibraryScopeJson : ""
-                    selectedObjectKey: canvas.treeSelectionObjectKey
-                    onBeforeTreeSnapshot: root.primeWorkspaceEvents()
-                    onRowsChanged: {
-                        // 目录的根行已包含 Core 最新标题；只更新壳层显示，不重新打开画布。
-                        var entry = navigationTree.rows[0]
-                        if (entry && entry.starmapId === root.starmapId
-                                && entry.title && entry.title !== root.starmapTitle)
-                            root.rootStarmapTitleUpdated(entry.starmapId, entry.title)
-                    }
-                    onRouteActivated: function(rootStarmapId, segmentsJson, routeKey) {
-                        root.activateTreeRoute(rootStarmapId, segmentsJson, routeKey)
-                    }
-                    onObjectActivated: function(rootStarmapId, segmentsJson,
-                                                kind, objectId, objectKey) {
-                        canvas.revealTreeObject(rootStarmapId, segmentsJson,
-                                                kind, objectId, objectKey)
-                    }
-                    onCreateObjectRequested: function(mode) {
-                        root.createObject(mode)
-                    }
-                    onRegisterAssetRequested: function(rowInfo, scopeJson) {
-                        root.registerTreeAsset(rowInfo, scopeJson)
-                    }
-                    onRenameRequested: function(rowInfo) {
-                        root.beginRenameTreeRow(rowInfo)
-                    }
-                    onDeleteRequested: function(rowInfo) {
-                        root.beginDeleteTreeRow(rowInfo)
-                    }
-                }
-            }
-        }
-
-        Item {
-            id: directoryDivider
-            anchors.left: leftPaneContainer.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            // 分隔条随左侧目录宽度比例收放，避免收起完成时跳掉整条宽度。
-            width: leftPaneContainer.visible
-                ? Math.round(root.splitHandleWidth * Math.max(0, Math.min(1,
-                    leftPaneContainer.revealWidth / Math.max(1, root.directoryDockWidth))))
-                : 0
-            visible: width > 0
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: 1
-                height: parent.height
-                color: Kirigami.Theme.disabledTextColor
-                opacity: 0.3
-            }
+        StarMapWorkspaceNavigationPane {
+            id: navigationPane
+            anchors.fill: parent
+            host: root
+            canvas: canvas
         }
 
         SplitView {
             id: paneSplitView
-            anchors.left: directoryDivider.right
+            anchors.left: navigationPane.dividerRight
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -1019,7 +743,7 @@ Item {
                             root.rootStarmapNavigated(rootStarmapId)
                     }
                     onTreeStructureChanged: {
-                        Qt.callLater(navigationTree.reload)
+                        Qt.callLater(navigationPane.reloadTree)
                         Qt.callLater(starMapTools.refreshReferenceTitles)
                     }
                     onNavigationRootUnavailable: root.backClicked()
@@ -1050,7 +774,7 @@ Item {
                         if (action === "link") {
                             root.pendingLinkId = ""
                             root.pendingLinkTarget = null
-                            annotationLinkPicker.open()
+                            workspaceDialogs.openAnnotationLink()
                         } else if (root.embedded) {
                             root.annotationToolRequested("tags")
                         } else {
@@ -1212,152 +936,14 @@ Item {
                     anchors.fill: parent
                     spacing: 0
 
-                    StarMapToolDrawer {
+                    StarMapWorkspaceToolDrawer {
                         id: starMapTools
                         visible: rightPaneContainer.toolContentVisible
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         dt: root.dt
-                        selectedTool: root.selectedTool
-                        isOpen: visible
-                        aiAvailable: root.aiAvailable
-                        aiEnabled: root.aiEnabled
-                        agentCliBackendRef: root.agentCliBackendRef
-                        agentRuntimeBackendRef: root.agentRuntimeBackendRef
-                        // 绑定作品的星图与写作页共用同一作品会话；未绑定时
-                        // 以星图身份作为上下文 key，历史仍由 Core 保存。
-                        workspaceProjectId: root.annotationProjectId !== ""
-                            ? root.annotationProjectId : root.workspaceProjectId
-                        workspaceProjectTitle: root.workspaceProjectTitle !== ""
-                            ? root.workspaceProjectTitle : root.starmapTitle
-                        aiContextLabel: root.starmapTitle
-                        starmapRootId: root.aiStarmapRootId
-                        starmapActiveId: root.aiStarmapActiveId
-                        starmapPathJson: root.aiStarmapPathJson
-                        starmapRouteKey: root.aiStarmapRouteKey
-                        // 只有当前工作区可见且 AI 工具真正打开时才声明 scope。
-                        scopeActive: root.toolContentOpen && root.selectedTool === "ai"
-                        scopeOwner: root.aiScopeOwner
-                        annotationBackendRef: root.annotationBackendRef
-                        searchBackendRef: root.searchBackendRef
-                        projectId: root.annotationProjectId
-                        targetRef: root.annotationTargetRef
-                        targetLabel: root.annotationTargetRef
-                            ? (root.annotationTargetKindLabel(root.annotationTargetRef.kind)
-                               || root.starmapTitle)
-                            : qsTr("星图对象")
-                        materialPanels: [
-                            StarMapLibraryPanel {
-                                id: globalLibraryPanel
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.preferredHeight: 1
-                                starmapBackendRef: root.starmapBackendRef
-                                annotationBackendRef: root.annotationBackendRef
-                                libraryModel: root.globalLibraryModelRef
-                                header: qsTr("全局素材库")
-                                emptyText: qsTr("全局库暂无素材")
-                                workspaceGeneration: root.workspaceGeneration
-                                scopeJson: root.globalLibraryScopeJson
-                                otherScopeJson: root.projectLibraryScopeJson
-                                onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {
-                                    root.insertLibraryAsset(kind, assetId, title, scopeJson, targetJson)
-                                }
-                                onOpenAsset: function(kind, assetId, title, scopeJson, targetJson) {
-                                    root.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
-                                }
-                                onReferenceJumpRequested: function(reference) {
-                                    if (root.jumpLibraryReference(reference)) globalLibraryPanel.closeReferences()
-                                }
-                                onReferenceTargetActivated: function(target) {
-                                    if (canvas.flushPendingNodeEdit())
-                                        root.annotationTargetRequested(target)
-                                }
-                                onCopyRequested: function(targetJson, scopeJson, title) {
-                                    root.copyLibraryAsset(targetJson, scopeJson, title)
-                                }
-                                onLibraryChanged: root.reloadLibraryPanels()
-                            },
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 1
-                                color: Kirigami.Theme.disabledTextColor
-                                opacity: 0.25
-                            },
-
-                            StarMapLibraryPanel {
-                                id: projectLibraryPanel
-                                visible: root.libraryProjectId !== ""
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.preferredHeight: 1
-                                starmapBackendRef: root.starmapBackendRef
-                                annotationBackendRef: root.annotationBackendRef
-                                libraryModel: root.projectLibraryModelRef
-                                header: qsTr("当前作品素材库")
-                                emptyText: qsTr("作品库暂无素材")
-                                workspaceGeneration: root.workspaceGeneration
-                                scopeJson: root.projectLibraryScopeJson
-                                otherScopeJson: root.globalLibraryScopeJson
-                                onAssetActivated: function(kind, assetId, title, scopeJson, targetJson) {
-                                    root.insertLibraryAsset(kind, assetId, title, scopeJson, targetJson)
-                                }
-                                onOpenAsset: function(kind, assetId, title, scopeJson, targetJson) {
-                                    root.openLibraryAsset(kind, assetId, title, scopeJson, targetJson)
-                                }
-                                onReferenceJumpRequested: function(reference) {
-                                    if (root.jumpLibraryReference(reference)) projectLibraryPanel.closeReferences()
-                                }
-                                onReferenceTargetActivated: function(target) {
-                                    if (canvas.flushPendingNodeEdit())
-                                        root.annotationTargetRequested(target)
-                                }
-                                onCopyRequested: function(targetJson, scopeJson, title) {
-                                    root.copyLibraryAsset(targetJson, scopeJson, title)
-                                }
-                                onLibraryChanged: root.reloadLibraryPanels()
-                            },
-
-                            ColumnLayout {
-                                visible: root.libraryProjectId === ""
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.preferredHeight: 1
-                                Label {
-                                    Layout.leftMargin: 10
-                                    Layout.topMargin: 6
-                                    text: qsTr("当前星图素材")
-                                    font.bold: true
-                                }
-                                Label {
-                                    Layout.leftMargin: 10
-                                    visible: root.activeMaterialRows.length === 0
-                                    text: qsTr("当前星图暂无素材引用")
-                                }
-                                ListView {
-                                    id: activeMaterialList
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    clip: true
-                                    model: root.activeMaterialRows
-                                    delegate: ItemDelegate {
-                                        required property var modelData
-                                        width: activeMaterialList.width
-                                        text: modelData.title || qsTr("未命名")
-                                        onClicked: canvas.revealActiveSceneTarget(modelData.target)
-                                    }
-                                }
-                            }
-                        ]
-                        onCloseRequested: root.closeRightPane()
-                        onTargetActivated: function(target) { root.annotationTargetRequested(target) }
-                        onLinkPickerRequested: function(sourceRef, link) {
-                            root.pendingLinkSource = sourceRef
-                            root.pendingLinkId = link ? String(link.linkId || "") : ""
-                            root.pendingLinkTarget = link ? link.target : null
-                            annotationLinkPicker.open()
-                        }
+                        host: root
+                        dialogs: workspaceDialogs
                     }
 
                     StarMapToolRail {
@@ -1410,11 +996,11 @@ Item {
                                                         : Kirigami.Theme.disabledTextColor
         border.width: 1
         // 收起动画期间左栏仍可见，把手先跟随栏右缘，等栏真正收到 0 再贴回左边缘。
-        x: !leftPaneContainer.visible
+        x: !navigationPane.paneVisible
            ? Kirigami.Units.smallSpacing
            : Math.max(0, Math.min(root.width - width - Kirigami.Units.smallSpacing,
-                                  leftPaneContainer.x
-                                  + leftPaneContainer.width - width / 2))
+                                  navigationPane.paneX
+                                  + navigationPane.paneWidth - width / 2))
         y: Math.round((root.height - height) / 2)
 
         Behavior on color { ColorAnimation { duration: motion.hoverMs } }
@@ -1483,96 +1069,10 @@ Item {
         }
     }
 
-    MotionPopup {
-        id: annotationLinkPicker
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(620, Overlay.overlay ? Overlay.overlay.width - 48 : 620)
-        height: Math.min(560, Overlay.overlay ? Overlay.overlay.height - 48 : 560)
-        padding: 0
-        contentItem: AnnotationLinkPicker {
-            dt: root.dt
-            searchBackendRef: root.searchBackendRef
-            projectId: root.annotationProjectId
-            sourceRef: root.pendingLinkSource
-            initialTargets: root.pendingLinkTarget ? [root.pendingLinkTarget] : []
-            onCancelled: annotationLinkPicker.close()
-            onTargetsSelected: function(targets) {
-                if (!root.annotationBackendRef || !root.pendingLinkSource) return
-                for (var i = 0; i < targets.length; ++i) {
-                    if (i === 0 && root.pendingLinkId) {
-                        root.annotationBackendRef.update_link_json(
-                            String(root.pendingLinkSource.projectId), root.pendingLinkId,
-                            JSON.stringify(root.pendingLinkSource), JSON.stringify(targets[i]))
-                    } else {
-                        root.annotationBackendRef.create_link_json(
-                            JSON.stringify(root.pendingLinkSource), JSON.stringify(targets[i]))
-                    }
-                }
-                root.pendingLinkId = ""
-                root.pendingLinkTarget = null
-                annotationLinkPicker.close()
-                Qt.callLater(starMapTools.refresh)
-            }
-        }
-    }
-
-    MotionDialog {
-        id: libraryError
-        property string text: qsTr("无法将该对象注册为素材。")
-        title: qsTr("素材操作失败")
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        implicitWidth: 20 * Kirigami.Units.gridUnit
-        standardButtons: Dialog.Ok
-        contentItem: Label {
-            text: libraryError.text
-            wrapMode: Text.Wrap
-        }
-    }
-
-    MotionDialog {
-        id: treeRenameDialog
-        title: qsTr("重命名")
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        contentItem: TextField {
-            selectionColor: "transparent"
-            selectedTextColor: color
-            id: treeRenameField
-            placeholderText: qsTr("名称")
-            onAccepted: treeRenameDialog.accept()
-            RoundedTextSelection {
-                target: parent
-            }
-        }
-        onOpened: {
-            treeRenameField.forceActiveFocus()
-            treeRenameField.selectAll()
-        }
-        onAccepted: {
-            root.renameTreeRow(root.pendingTreeRow, treeRenameField.text)
-            root.pendingTreeRow = null
-        }
-    }
-
-    MotionDialog {
-        id: treeDeleteDialog
-        title: qsTr("删除")
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(420, Math.max(200, root.width - 32))
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        contentItem: Label {
-            text: root.pendingTreeRow
-                ? qsTr("确定删除“%1”？").arg(String(root.pendingTreeRow.title || ""))
-                : ""
-            wrapMode: Text.Wrap
-        }
-        onAccepted: {
-            root.deleteTreeRow(root.pendingTreeRow)
-            root.pendingTreeRow = null
-        }
+    StarMapWorkspaceDialogs {
+        id: workspaceDialogs
+        anchors.fill: parent
+        host: root
+        toolDrawer: starMapTools
     }
 }

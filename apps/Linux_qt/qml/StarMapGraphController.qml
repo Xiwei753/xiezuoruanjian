@@ -4,6 +4,9 @@
 //
 // 层级：Linux_qt UI 层（QML 逻辑控制器）
 // 职责：加载/保存星图图数据+布局、节点/边增删改、选区管理
+// 拆分：显示模型与几何在 StarMapGraphModel.js，编辑命令与链接操作在
+//       StarMapGraphCommands.js，拖动边预览在 StarMapGraphEdgePreview.js；
+//       本文件保留公开属性/方法/信号与事件编排。
 // 约束：
 //   - 纯状态管理，不包含 UI 渲染
 //   - 通过 starmapBackendRef 调用 AppBackend (Rust QObject)
@@ -14,7 +17,9 @@
 
 import QtQuick
 import QtQml.Models
-import "StarMapNodeMetrics.js" as StarMapNodeMetrics
+import "StarMapGraphModel.js" as StarMapGraphModel
+import "StarMapGraphCommands.js" as StarMapGraphCommands
+import "StarMapGraphEdgePreview.js" as StarMapGraphEdgePreview
 
 QtObject {
     id: controller
@@ -291,24 +296,15 @@ QtObject {
     }
 
     function revisionOfNode(nodeId) {
-        var nodes = graphData && graphData.nodes ? graphData.nodes : []
-        for (var i = 0; i < nodes.length; i++)
-            if (nodes[i].id === nodeId) return nodes[i].updatedAt
-        return undefined
+        return StarMapGraphCommands.revisionOfNode(controller, nodeId)
     }
 
     function revisionOfEdge(edgeId) {
-        var edges = graphData && graphData.edges ? graphData.edges : []
-        for (var i = 0; i < edges.length; i++)
-            if (edges[i].id === edgeId) return edges[i].updatedAt
-        return undefined
+        return StarMapGraphCommands.revisionOfEdge(controller, edgeId)
     }
 
     function revisionOfEmbed(instanceId) {
-        var embeds = graphData && graphData.embeds ? graphData.embeds : []
-        for (var i = 0; i < embeds.length; i++)
-            if (embeds[i].instanceId === instanceId) return embeds[i].updatedAt
-        return undefined
+        return StarMapGraphCommands.revisionOfEmbed(controller, instanceId)
     }
 
     function labelEditSnapshot(kind, id) {
@@ -331,44 +327,17 @@ QtObject {
     }
 
     function revisionOfLink(linkId) {
-        var links = graphData && graphData.links ? graphData.links : []
-        for (var i = 0; i < links.length; i++)
-            if (links[i].linkId === linkId) return links[i].updatedAt
-        return undefined
+        return StarMapGraphCommands.revisionOfLink(controller, linkId)
     }
 
     function withExpectedRevision(patch, revision) {
-        var next = copyObject(patch || {})
-        if (revision !== undefined && next.expectedRevision === undefined)
-            next.expectedRevision = revision
-        return next
+        return StarMapGraphCommands.withExpectedRevision(controller, patch, revision)
     }
 
     // 用 Core 返回的完整对象替换 graphData 中的规范对象。
     // 只改显示模型会留下旧的 updatedAt，下一次 expectedRevision 会误报冲突。
     function _replaceGraphObject(collection, idKey, objectId, updated) {
-        if (!graphData || !graphData[collection] || !updated) return false
-        var source = graphData[collection]
-        var nextItems = []
-        var replaced = false
-        for (var i = 0; i < source.length; i++) {
-            var item = source[i]
-            if (item && item[idKey] === objectId) {
-                nextItems.push(copyObject(updated))
-                replaced = true
-            } else {
-                nextItems.push(item)
-            }
-        }
-        if (!replaced) return false
-        var nextGraph = copyObject(graphData)
-        nextGraph[collection] = nextItems
-        graphData = nextGraph
-        if (graphDataCache)
-            graphDataCache[starmapId] = { graph: nextGraph, contentKey: _graphContentKey, stamp: {} }
-        _sceneCacheDirty = true
-        invalidatePreviewCache()
-        return true
+        return StarMapGraphCommands.replaceGraphObject(controller, collection, idKey, objectId, updated)
     }
 
     // 本地落到 Core 的图内容 / 位置变化也要让共享预览缓存失效；镜头、
@@ -534,133 +503,31 @@ QtObject {
     }
 
     function updateWorldAnchor() {
-        var minX = Infinity
-        var minY = Infinity
-        var maxX = -Infinity
-        var maxY = -Infinity
-        for (var i = 0; i < nodesModel.count; i++) {
-            var n = nodesModel.get(i)
-            var nw = n.width !== undefined ? n.width : 0
-            var nh = n.height !== undefined ? n.height : 0
-            minX = Math.min(minX, n.x)
-            minY = Math.min(minY, n.y)
-            maxX = Math.max(maxX, n.x + nw)
-            maxY = Math.max(maxY, n.y + nh)
-        }
-        for (var j = 0; j < embedsModel.length; j++) {
-            var e = embedsModel[j]
-            var ew = e.width !== undefined ? e.width : 0
-            var eh = e.height !== undefined ? e.height : 0
-            minX = Math.min(minX, e.x)
-            minY = Math.min(minY, e.y)
-            maxX = Math.max(maxX, e.x + ew)
-            maxY = Math.max(maxY, e.y + eh)
-        }
-        if (!isFinite(minX) || !isFinite(minY) || !isFinite(maxX) || !isFinite(maxY))
+        var anchor = StarMapGraphModel.worldAnchor(nodesModel, embedsModel)
+        if (!anchor)
             return
-        var ax = (minX + maxX) / 2
-        var ay = (minY + maxY) / 2
-        if (Math.abs(ax - worldAnchorX) > 0.01)
-            worldAnchorX = ax
-        if (Math.abs(ay - worldAnchorY) > 0.01)
-            worldAnchorY = ay
+        if (Math.abs(anchor.x - worldAnchorX) > 0.01)
+            worldAnchorX = anchor.x
+        if (Math.abs(anchor.y - worldAnchorY) > 0.01)
+            worldAnchorY = anchor.y
     }
 
     // Issue #1035：对象几何是完整 world 事实，和相机变换彻底分离。
     // 这里只在模型真正变化时发布一次；原生图层相机变化只切换矩阵。
     function publishObjectGeometry() {
-        var nodes = []
-        for (var i = 0; i < nodesModel.count; i++) {
-            var n = nodesModel.get(i)
-            nodes.push({
-                id: n.id,
-                x: n.x,
-                y: n.y,
-                width: n.width,
-                height: n.height
-            })
-        }
-        var embeds = []
-        for (var j = 0; j < embedsModel.length; j++) {
-            var e = embedsModel[j]
-            embeds.push({
-                instanceId: e.instanceId,
-                x: e.x,
-                y: e.y,
-                width: e.width,
-                height: e.height
-            })
-        }
-        var next = JSON.stringify({ nodes: nodes, embeds: embeds })
-        if (next !== objectGeometryJson) {
-            objectGeometryJson = next
-            objectNodesJson = JSON.stringify(nodes)
-            objectEmbedsJson = JSON.stringify(embeds)
-            objectGeometryChanged()
-        }
+        var snapshot = StarMapGraphModel.objectGeometry(nodesModel, embedsModel, objectGeometryJson)
+        if (!snapshot)
+            return
+        objectGeometryJson = snapshot.geometryJson
+        objectNodesJson = snapshot.nodesJson
+        objectEmbedsJson = snapshot.embedsJson
+        objectGeometryChanged()
     }
 
     function buildModels(notify) {
-        // graph.nodes[].position 是节点位置唯一真相，直接从 graph 派生平台显示模型。
-        // Issue #984：普通节点是「名称 + 正文」文字卡片，宽高统一由图级
-        // 布局快照提供；快照由平台文本排版器测量整张图（包括尚未打开的
-        // 子图），绘制 / 命中 / 连线 / Embed 概览共用这一份。
-        var desiredNodes = [];
-        // Issue #801 评论 5895625744: newEmbeds 提前声明，旧 portal Node 也往这里归一。
-        var newEmbeds = [];
-        var graphNodes = graphData && graphData.nodes ? graphData.nodes : [];
-        var missing = new Set(graphData && graphData.missingNodeDefinitionIds || []);
-        if (missing.size > 0) {
-            graphNodes = graphNodes.map(function(node) {
-                return missing.has(node.id)
-                        ? Object.assign({}, node, { title: qsTr("节点内容缺失") }) : node;
-            });
-        }
-        var layoutSizes = textMeasurer
-                ? StarMapNodeMetrics.snapshotFor(starmapId, graphNodes, textMeasurer.measureNode)
-                : StarMapNodeMetrics.snapshotSizes(starmapId);
-        for (var i = 0; i < graphNodes.length; i++) {
-            var gn = graphNodes[i];
-            var pos = gn.position || { x: 0, y: 0 };
-            // Issue #801 评论 5895625744: 旧 portal Node 在模型转换层归一到 Embed，
-            // 不作为普通 Node 下发给活动画布 delegate。保留旧节点的位置、标题和目标 starmap。
-            // Canvas 以后只有一种子星图语义：Embed。
-            if (gn.portal && gn.portal.destinationStarmapId) {
-                // Issue #801 评论 5896594591: 旧 portal 真实身份是 Node，操作必须走 Node API。
-                // instanceId 加前缀仅作 UI 唯一 key（不与真实 Embed instanceId 冲突），
-                // legacyPortalNodeId 保存真实 Node ID 供操作分流。
-                newEmbeds.push({
-                    instanceId: "legacy-portal:" + gn.id,
-                    legacyPortalNodeId: gn.id,
-                    legacyPortalAssetId: gn.assetId || "",
-                    targetStarmapId: gn.portal.destinationStarmapId,
-                    label: gn.title || qsTr("未命名"),
-                    x: pos.x,
-                    y: pos.y,
-                    width: _embedDiameter,
-                    height: _embedDiameter,
-                    hostPath: null
-                });
-            } else {
-                var size = StarMapNodeMetrics.sizeFor(layoutSizes, gn);
-                desiredNodes.push({
-                    id: gn.id,
-                    title: gn.title,
-                    missingDefinition: missing.has(gn.id),
-                    kind: gn.kind,
-                    // Issue #984：完整 content（type/summary/body 等）必须带给
-                    // delegate 与度量函数，不能只留标题。
-                    content: gn.content || { type: "empty" },
-                    x: pos.x,
-                    y: pos.y,
-                    width: size.width,
-                    height: size.height,
-                    // Issue #1060：节点不再携带 tags；标签由 annotations 关系查询投影。
-                    assetId: gn.assetId || "",
-                    definitionRevision: gn.definitionRevision || 0
-                });
-            }
-        }
+        var model = StarMapGraphModel.buildModelData(graphData, starmapId, textMeasurer,
+                _embedDiameter, qsTr("节点内容缺失"), qsTr("未命名"))
+        var desiredNodes = model.nodes
         _nodeRenderRows = desiredNodes;
         if (loadedStarmapId !== starmapId) {
             // 不同画布不需要维持旧委托；一次添加整批行，避免逐行同步。
@@ -670,36 +537,8 @@ QtObject {
         } else {
             syncNodeRows(desiredNodes);
         }
-
-        var newEdges = [];
-        var graphEdges = graphData && graphData.edges ? graphData.edges : [];
-        for (var j = 0; j < graphEdges.length; j++) {
-            var ge = graphEdges[j];
-            // from/to 现在是 StarMapTargetPathDto 路径对象，保留完整路径供 Core 统一解析。
-            newEdges.push({ id: ge.id, fromPath: ge.from, toPath: ge.to, kind: ge.kind, label: ge.label });
-        }
-        edgesModel = newEdges;
-
-        // Issue #796 评论 5886483653: 从 graphData.embeds 构造 embedsModel。
-        // 位置只读 embed.position，宽高继续属于 Linux 显示层（用默认值，和 node 一致）。
-        // Issue #801 评论 5895625744: 不再用"子星图"当 label fallback，改用未命名占位，
-        // 不再把对象类型当标题显示。newEmbeds 已在上方声明（旧 portal Node 也往里归一）。
-        var graphEmbeds = graphData && graphData.embeds ? graphData.embeds : [];
-        for (var k = 0; k < graphEmbeds.length; k++) {
-            var gem = graphEmbeds[k];
-            var epos = gem.position || { x: 0, y: 0 };
-            newEmbeds.push({
-                instanceId: gem.instanceId,
-                targetStarmapId: gem.targetStarmapId || "",
-                label: gem.label || qsTr("未命名"),
-                x: epos.x,
-                y: epos.y,
-                width: _embedDiameter,
-                height: _embedDiameter,
-                hostPath: gem.hostPath || null
-            });
-        }
-        embedsModel = newEmbeds;
+        edgesModel = model.edges;
+        embedsModel = model.embeds;
 
         updateWorldAnchor();
         publishObjectGeometry();
@@ -725,46 +564,13 @@ QtObject {
     }
 
     function _sameNodeRow(rowNode, desired) {
-        return rowNode.id === desired.id
-                && rowNode.missingDefinition === desired.missingDefinition
-                && rowNode.title === desired.title
-                && rowNode.kind === desired.kind
-                && rowNode.x === desired.x
-                && rowNode.y === desired.y
-                && rowNode.width === desired.width
-                && rowNode.height === desired.height
-                && JSON.stringify(rowNode.content) === JSON.stringify(desired.content)
-                // Issue #1060：素材本体内容变化只失效对应 asset 的实例视图。
-                && rowNode.assetId === desired.assetId
-                && rowNode.definitionRevision === desired.definitionRevision;
+        return StarMapGraphModel.sameNodeRow(rowNode, desired)
     }
 
     // 稳定行身份同步：已有节点只更新 row 的字段，只有新增/删除才增删行。
     // 这样 Repeater 的 delegate 在编辑保存、拖动落盘、文本重测时不会被重建。
     function syncNodeRows(desiredNodes) {
-        var seen = new Set();
-        var indexById = new Map();
-        for (var index = 0; index < nodesModel.count; index++)
-            indexById.set(nodesModel.get(index).id, index);
-        var added = [];
-        for (var i = 0; i < desiredNodes.length; i++) {
-            var node = desiredNodes[i];
-            seen.add(node.id);
-            var row = indexById.get(node.id);
-            if (row !== undefined) {
-                if (!_sameNodeRow(nodesModel.get(row), node))
-                    nodesModel.set(row, node);
-            } else {
-                added.push(node);
-            }
-        }
-        for (var j = nodesModel.count - 1; j >= 0; j--) {
-            var existingId = nodesModel.get(j).id;
-            if (!seen.has(existingId))
-                nodesModel.remove(j);
-        }
-        if (added.length > 0)
-            nodesModel.append(added);
+        StarMapGraphModel.syncNodeRows(nodesModel, desiredNodes)
     }
 
     function findNodeAt(wx, wy) {
@@ -943,354 +749,53 @@ QtObject {
 
     // Issue #793 评论 5884923277: createNode 接收 title，不再写死"新节点"。
     function createNode(title, wx, wy, kind, body) {
-        if (!ensureBackend()) return false;
-        const raw = (kind && kind !== "Note") || body
-            ? starmapBackendRef.create_starmap_node_json(starmapId, title, kind || "Note", body || "", wx, wy)
-            : starmapBackendRef.create_starmap_node(starmapId, title, "Note", wx, wy)
-        var res = normalizeBackendResult(raw, qsTr("创建节点失败"));
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            loadGraph(true);
-            selectNode(res.data.id);
-            structureChanged();
-            return true;
-        } else {
-            setError(backendErrorText(res, qsTr("创建节点失败")));
-            return false;
-        }
+        return StarMapGraphCommands.createNode(controller, title, wx, wy, kind, body)
     }
 
-    // Issue #796 评论 5887280405: 用 fromPath/toPath 建边（path 版），
-    // 支持 Node 和 Embed 作为端点。fromPath/toPath 是 StarMapTargetPathDto 的 JS 对象，
-    // 由 StarMapCanvas.nodePath()/embedPath() 构造，这里 JSON.stringify 后传给后端。
-    // Issue #814 评论 5945557717 问题 3: createEdgeWithPaths 返回 true/false，
-    // Canvas 的 connect_end.success 必须使用这个真实后端结果，不再无条件写 true。
+    // Issue #796 评论 5887280405: 用 fromPath/toPath 建边（path 版）。
     function createEdgeWithPaths(fromPath, toPath, reservedId) {
-        if (!ensureBackend()) return false;
-        var res = normalizeBackendResult(
-            starmapBackendRef.create_starmap_edge_with_paths(
-                starmapId,
-                JSON.stringify(fromPath),
-                JSON.stringify(toPath),
-                "RelatedTo",
-                "",
-                reservedId
-            ),
-            qsTr("创建连线失败")
-        );
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            loadGraph(true);
-            return true;
-        } else {
-            setError(backendErrorText(res, qsTr("创建连线失败")));
-            return false;
-        }
+        return StarMapGraphCommands.createEdgeWithPaths(controller, fromPath, toPath, reservedId)
     }
 
     // Issue #984：patch 原样交给后端（content 也是 patch 的一部分）。
-    // 成功后把 Core 返回的更新后 StarMapNodeDto 合并回 graphData，再按稳定
-    // 行身份刷新模型；delegate 不会因为一次保存被销毁，场景级编辑器可以
-    // 在拿到 success 后再退出。
-    // 返回 { success, message }：编辑层只有拿到 success 才退出，失败保留草稿。
+    // 返回 { success, message }：成功后才退出编辑，失败保留草稿。
     function updateNode(nodeId, patch) {
-        if (!ensureBackend())
-            return { success: false, message: errorMessage }
-        var res = normalizeBackendResult(starmapBackendRef.update_starmap_node(starmapId, nodeId, JSON.stringify(withExpectedRevision(patch, revisionOfNode(nodeId)))), qsTr("更新节点失败"));
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            var updated = res.data;
-            if (!updated || updated.id !== nodeId) {
-                // 返回结构不可用时退回全量加载，仍然不能只改 title。
-            noteHumanActivity();
-            loadGraph(true);
-                if (graphData === null)
-                    return { success: false, message: errorMessage || qsTr("更新节点失败") }
-                structureChanged()
-                return { success: true }
-            }
-
-            // graphData 是节点内容、边渲染与子图概览的事实输入，先替换为完整 DTO。
-            if (!_replaceGraphObject("nodes", "id", nodeId, updated)) {
-                loadGraph(true)
-                if (graphData === null)
-                    return { success: false, message: errorMessage || qsTr("更新节点失败") }
-                structureChanged()
-                return { success: true }
-            }
-
-            // 内容签名变化的节点会在 buildModels 里被重新排版测量；
-            // 模型只 set 对应 row，Repeater delegate 保持稳定。
-            buildModels();
-            computeEdgeRenders(null);
-            structureChanged()
-            return { success: true }
-        } else {
-            setError(backendErrorText(res, qsTr("更新节点失败")));
-            return { success: false, message: errorMessage }
-        }
+        return StarMapGraphCommands.updateNode(controller, nodeId, patch)
     }
 
     function deleteNode(nodeId) {
-        if (!ensureBackend()) return;
-        var res = normalizeBackendResult(starmapBackendRef.delete_starmap_node(starmapId, nodeId, revisionOfNode(nodeId) || 0), qsTr("删除节点失败"));
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            clearSelection();
-            pollWorkspaceChanges(true);
-        } else {
-            _reloadOnConflict(res);
-            setError(backendErrorText(res, qsTr("删除节点失败")));
-        }
+        StarMapGraphCommands.deleteNode(controller, nodeId)
     }
 
     function updateEdge(edgeId, patch) {
-        if (!ensureBackend()) return;
-        var res = normalizeBackendResult(starmapBackendRef.update_starmap_edge(starmapId, edgeId, JSON.stringify(withExpectedRevision(patch, revisionOfEdge(edgeId)))), qsTr("更新连线失败"));
-        if (res.success) {
-            clearError();
-            var updated = res.data;
-            if (!updated || updated.id !== edgeId
-                    || !_replaceGraphObject("edges", "id", edgeId, updated)) {
-            noteHumanActivity();
-            loadGraph(true);
-                return;
-            }
-            var nextEdges = [];
-            for (var i = 0; i < edgesModel.length; i++) {
-                var e = copyObject(edgesModel[i]);
-                if (e.id === edgeId) {
-                    e.label = updated.label;
-                    e.kind = updated.kind;
-                }
-                nextEdges.push(e);
-            }
-            edgesModel = nextEdges;
-            computeEdgeRenders(null);
-            graphChanged();
-        } else {
-            _reloadOnConflict(res);
-            setError(backendErrorText(res, qsTr("更新连线失败")));
-        }
+        StarMapGraphCommands.updateEdge(controller, edgeId, patch)
     }
 
     function deleteEdge(edgeId) {
-        if (!ensureBackend()) return;
-        var res = normalizeBackendResult(starmapBackendRef.delete_starmap_edge(starmapId, edgeId, revisionOfEdge(edgeId) || 0), qsTr("删除连线失败"));
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            loadGraph(true);
-            clearSelection();
-        } else {
-            _reloadOnConflict(res);
-            setError(backendErrorText(res, qsTr("删除连线失败")));
-        }
+        StarMapGraphCommands.deleteEdge(controller, edgeId)
     }
 
-    // Issue #796 评论 5886483653: Embed 增删改（后端 create_starmap_embed /
-    // update_starmap_embed / delete_starmap_embed 由 Canvas 在 createSubStarmapAt
-    // 里直接调，这里提供 update/delete 供右键菜单复用）。
+    // Issue #796 评论 5886483653: Embed 增删改（供右键菜单复用）。
     function updateEmbed(instanceId, patch) {
-        if (!ensureBackend()) return;
-        // Issue #801 评论 5896594591: 旧 portal 真实身份是 Node，操作分流到 Node API。
-        var embed = getEmbed(instanceId);
-        if (embed && embed.legacyPortalNodeId) {
-            var nodePatch = {};
-            if (patch.label !== undefined) nodePatch.title = patch.label;
-            if (patch.position !== undefined) nodePatch.position = patch.position;
-            if (patch.expectedRevision !== undefined) nodePatch.expectedRevision = patch.expectedRevision;
-            if (patch.expectedDefinitionRevision !== undefined) nodePatch.expectedDefinitionRevision = patch.expectedDefinitionRevision;
-            var nodeRes = normalizeBackendResult(starmapBackendRef.update_starmap_node(starmapId, embed.legacyPortalNodeId, JSON.stringify(withExpectedRevision(nodePatch, revisionOfNode(embed.legacyPortalNodeId)))), qsTr("更新节点失败"));
-            if (nodeRes.success) {
-                clearError();
-                noteHumanActivity();
-                var updatedNode = nodeRes.data;
-                if (!updatedNode || updatedNode.id !== embed.legacyPortalNodeId
-                        || !_replaceGraphObject("nodes", "id", embed.legacyPortalNodeId, updatedNode)) {
-                    // Core 已保存成功；即使返回 DTO 不完整、无法原地替换，
-                    // 重新载入图后也必须通知左栏刷新标题。
-            noteHumanActivity();
-            loadGraph(true);
-                    structureChanged();
-                    return;
-                }
-                var nextEmbeds = [];
-                for (var i = 0; i < embedsModel.length; i++) {
-                    var em = copyObject(embedsModel[i]);
-                    if (em.instanceId === instanceId) {
-                        if (updatedNode.title !== undefined) em.label = updatedNode.title;
-                        if (updatedNode.position !== undefined) {
-                            em.x = updatedNode.position.x;
-                            em.y = updatedNode.position.y;
-                        }
-                    }
-                    nextEmbeds.push(em);
-                }
-                embedsModel = nextEmbeds;
-                publishObjectGeometry();
-                computeEdgeRenders(null);
-                graphChanged();
-                structureChanged();
-            } else {
-                _reloadOnConflict(nodeRes);
-                setError(backendErrorText(nodeRes, qsTr("更新节点失败")));
-            }
-            return;
-        }
-        // 正式 Embed 继续走 Embed API（原逻辑不变）
-        var res = normalizeBackendResult(starmapBackendRef.update_starmap_embed(starmapId, instanceId, JSON.stringify(withExpectedRevision(patch, revisionOfEmbed(instanceId)))), qsTr("更新子星图入口失败"));
-        if (res.success) {
-            clearError();
-            var updated = res.data;
-            if (!updated || updated.instanceId !== instanceId
-                    || !_replaceGraphObject("embeds", "instanceId", instanceId, updated)) {
-                // 正式 Embed 同样已在 Core 保存成功，重载后补发结构变更。
-            noteHumanActivity();
-            loadGraph(true);
-                structureChanged();
-                return;
-            }
-            var nextEmbeds = [];
-            for (var i = 0; i < embedsModel.length; i++) {
-                var em = copyObject(embedsModel[i]);
-                if (em.instanceId === instanceId) {
-                    if (updated.label !== undefined) em.label = updated.label;
-                    if (updated.position !== undefined) {
-                        em.x = updated.position.x;
-                        em.y = updated.position.y;
-                    }
-                }
-                nextEmbeds.push(em);
-            }
-            embedsModel = nextEmbeds;
-            publishObjectGeometry();
-            computeEdgeRenders(null);
-            graphChanged();
-            structureChanged();
-        } else {
-            _reloadOnConflict(res);
-            setError(backendErrorText(res, qsTr("更新子星图入口失败")));
-        }
+        StarMapGraphCommands.updateEmbed(controller, instanceId, patch)
     }
 
     function deleteEmbed(instanceId) {
-        if (!ensureBackend()) return;
-        // Issue #801 评论 5896594591: 旧 portal 走 Node API。
-        var embed = getEmbed(instanceId);
-        if (embed && embed.legacyPortalNodeId) {
-            var nodeRes = normalizeBackendResult(starmapBackendRef.delete_starmap_node(
-                starmapId, embed.legacyPortalNodeId, revisionOfNode(embed.legacyPortalNodeId) || 0),
-                qsTr("删除节点失败"));
-            if (nodeRes.success) {
-                clearError();
-            noteHumanActivity();
-            loadGraph(true);
-                clearSelection();
-                structureChanged();
-            } else {
-                _reloadOnConflict(nodeRes);
-                setError(backendErrorText(nodeRes, qsTr("删除节点失败")));
-            }
-            return;
-        }
-        // 正式 Embed 继续走 Embed API（原逻辑不变）
-        var res = normalizeBackendResult(starmapBackendRef.delete_starmap_embed(
-            starmapId, instanceId, revisionOfEmbed(instanceId) || 0),
-            qsTr("删除子星图入口失败"));
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            loadGraph(true);
-            clearSelection();
-            structureChanged();
-        } else {
-            _reloadOnConflict(res);
-            setError(backendErrorText(res, qsTr("删除子星图入口失败")));
-        }
+        StarMapGraphCommands.deleteEmbed(controller, instanceId)
     }
 
-    // Issue #798: 从 StarMapCanvas 移入，Controller 成为图操作唯一入口。
-    // Issue #805 评论 5907045450 第 5 部分：改走 Core 原子接口
-    // create_starmap_child_embed，不再用 create_starmap → create_starmap_embed →
-    // 失败时 delete_starmap 的非原子拼接。Core 侧通过 starmap_child_embed
-    // journal 保证 crash-safe，QML 不再需要回滚。
+    // Issue #798: Controller 是图操作唯一入口；子星图走 Core 原子创建接口。
     function createSubStarmapAt(title, wx, wy) {
-        if (!ensureBackend()) return;
-        // 原子创建子星图并嵌入当前图，Core 一次性完成 meta + embed + history。
-        var res = normalizeBackendResult(
-            starmapBackendRef.create_starmap_child_embed(starmapId, title, wx, wy),
-            qsTr("创建子星图失败")
-        );
-        if (!res.success) {
-            setError(backendErrorText(res, qsTr("创建子星图失败")));
-            return;
-        }
-        var instanceId = res.data && res.data.embed && res.data.embed.instanceId
-            ? res.data.embed.instanceId : "";
-        // 成功，reload graph 并选中新 Embed
-        clearError();
-            noteHumanActivity();
-            loadGraph(true);
-        if (instanceId) {
-            selectEmbed(instanceId);
-        }
-        structureChanged();
+        StarMapGraphCommands.createSubStarmapAt(controller, title, wx, wy)
     }
 
     // 保留抬手位置的临时预览，直到后台收到真实写盘回执和正式排线路径。
     function queueSceneMove(kind, id, x, y, trajectory) {
-        if (pendingSceneMove || !ensureBackend())
-            return false
-        var embed = kind === "embed" ? getEmbed(id) : null
-        var portal = embed && embed.legacyPortalNodeId
-        var objectId = portal || id
-        var objectType = kind === "node" || portal ? "starmap_node" : "starmap_embed"
-        var revision = objectType === "starmap_node" ? revisionOfNode(objectId) : revisionOfEmbed(objectId)
-        var patch = { position: { x: x, y: y } }
-        if (trajectory && trajectory.length > 0)
-            patch.trajectory = trajectory
-        _nextMoveRequest = _nextMoveRequest >= 2147483647 ? 1 : _nextMoveRequest + 1
-        var request = { requestId: _nextMoveRequest, sceneKey: sceneCacheKey,
-                        kind: kind, id: id, x: x, y: y,
-                        objectId: objectId, objectType: objectType }
-        if (!starmapBackendRef.request_scene_move(sceneCacheKey, request.requestId, starmapId, kind, id,
-                JSON.stringify(withExpectedRevision(patch, revision)))) {
-            setError(kind === "embed" ? qsTr("更新子星图入口失败") : qsTr("更新节点位置失败"))
-            clearDragEdgePreview()
-            return false
-        }
-        pendingSceneMove = request
-        return true
+        return StarMapGraphCommands.queueSceneMove(controller, kind, id, x, y, trajectory)
     }
 
     function applySavedSceneMove(move, updated) {
-        var isNode = move.objectType === "starmap_node"
-        if (!updated || !updated.position || !_replaceGraphObject(
-                isNode ? "nodes" : "embeds", isNode ? "id" : "instanceId", move.objectId, updated))
-            return false
-        var pos = updated.position
-        if (move.kind === "node") {
-            var row = _nodeRowIndex(move.id)
-            if (row >= 0) {
-                nodesModel.setProperty(row, "x", pos.x)
-                nodesModel.setProperty(row, "y", pos.y)
-            }
-            _nodeRenderRows = _nodeRenderRows.map(function(node) {
-                return node.id === move.id ? Object.assign({}, node, { x: pos.x, y: pos.y }) : node
-            })
-        } else {
-            embedsModel = embedsModel.map(function(embed) {
-                return embed.instanceId === move.id
-                    ? Object.assign({}, embed, { x: pos.x, y: pos.y }) : embed
-            })
-        }
-        publishObjectGeometry()
-        return true
+        return StarMapGraphCommands.applySavedSceneMove(controller, move, updated)
     }
 
     property Connections sceneMoveReplies: Connections {
@@ -1331,46 +836,11 @@ QtObject {
     // 边端点解析用的本层 node layout（含旧 portal 归一条目）。
     // computeEdgeRenders 与候选边预览共用同一份几何，避免两处拼装漂移。
     function nodeLayoutEntries(moveOverride) {
-        var nodePos = [];
-        for (var j = 0; j < nodesModel.count; j++) {
-            var n = nodesModel.get(j);
-            var nx = n.x, ny = n.y;
-            if (moveOverride && moveOverride.kind === "node" && moveOverride.id === n.id) {
-                nx = moveOverride.x; ny = moveOverride.y;
-            }
-            nodePos.push({ id: n.id, x: nx, y: ny, width: n.width, height: n.height });
-        }
-        // Issue #801 评论 5895709352: 旧 portal Node 已归一到 embedsModel，不再出现在
-        // nodesModel，但边端点解析仍按 node id 查 layout（本地 Node 目标走
-        // node_layout_center，EnterPortal 段也要求 portal 节点在 layout 里）。
-        // 不补这份几何，连到旧 portal 节点的边会整条消失（LocalNodeMissing/PortalMissing）。
-        // 位置读归一条目，拖动中的位置用 embed move override 对齐。
-        var canonicalNodes = graphData && graphData.nodes ? graphData.nodes : [];
-        for (var p = 0; p < canonicalNodes.length; p++) {
-            var pn = canonicalNodes[p];
-            if (!pn.portal || !pn.portal.destinationStarmapId) continue;
-            var portalEntry = getEmbed("legacy-portal:" + pn.id);
-            if (!portalEntry) continue;
-            var px = portalEntry.x, py = portalEntry.y;
-            if (moveOverride && moveOverride.kind === "embed" && moveOverride.id === portalEntry.instanceId) {
-                px = moveOverride.x; py = moveOverride.y;
-            }
-            nodePos.push({ id: pn.id, x: px, y: py, width: portalEntry.width, height: portalEntry.height });
-        }
-        return nodePos;
+        return StarMapGraphModel.nodeLayoutEntries(nodesModel, embedsModel, graphData, moveOverride)
     }
 
     function embedLayoutEntries(moveOverride) {
-        var embedPos = [];
-        for (var k = 0; k < embedsModel.length; k++) {
-            var em = embedsModel[k];
-            var ex = em.x, ey = em.y;
-            if (moveOverride && moveOverride.kind === "embed" && moveOverride.id === em.instanceId) {
-                ex = moveOverride.x; ey = moveOverride.y;
-            }
-            embedPos.push({ instanceId: em.instanceId, x: ex, y: ey, width: em.width, height: em.height });
-        }
-        return embedPos;
+        return StarMapGraphModel.embedLayoutEntries(embedsModel, moveOverride)
     }
 
     function syncSceneCache() {
@@ -1421,90 +891,11 @@ QtObject {
     }
 
     function clearDragEdgePreview() {
-        if (dragAnchorId === "")
-            return
-        dragAnchorId = ""
-        dragEdgesJson = "[]"
-        dragEdgeLabels = []
-        _dragIncidentEdges = []
+        StarMapGraphEdgePreview.clearDragEdgePreview(controller)
     }
 
     function updateDragEdgePreview(move) {
-        var anchorId = move.kind + ":" + move.id
-        if (dragAnchorId !== anchorId) {
-            var object = move.kind === "node" ? getNode(move.id) : getEmbed(move.id)
-            if (!object) {
-                clearDragEdgePreview()
-                return
-            }
-            var incident = []
-            for (var i = 0; i < edgeRenders.length; i++) {
-                var edge = edgeRenders[i]
-                if (edge.fromAnchorId === anchorId || edge.toAnchorId === anchorId)
-                    incident.push(edge)
-            }
-            _dragOriginX = object.x
-            _dragOriginY = object.y
-            _dragIncidentEdges = incident
-            dragAnchorId = anchorId
-        }
-        var dx = move.x - _dragOriginX
-        var dy = move.y - _dragOriginY
-        var preview = []
-        var labels = []
-        for (var j = 0; j < _dragIncidentEdges.length; j++) {
-            var base = _dragIncidentEdges[j]
-            var from = base.fromAnchorId === anchorId
-            var to = base.toAnchorId === anchorId
-            var edge = Object.assign({}, base)
-            var fx = from ? dx : 0
-            var fy = from ? dy : 0
-            var tx = to ? dx : 0
-            var ty = to ? dy : 0
-            edge.startX += fx
-            edge.startY += fy
-            edge.endX += tx
-            edge.endY += ty
-            edge.fromCx += fx
-            edge.fromCy += fy
-            edge.toCx += tx
-            edge.toCy += ty
-            edge.arrowTipX += tx
-            edge.arrowTipY += ty
-            edge.arrowLeftX += tx
-            edge.arrowLeftY += ty
-            edge.arrowRightX += tx
-            edge.arrowRightY += ty
-            // 保留未移动一端和中间折线。拖动期间只做临时伸缩；
-            // 障碍绕行、标签避让及正式命中都由松手后的原路由重新计算。
-            var points = base.points || []
-            if (points.length >= 2) {
-                var tail = points.length - 1
-                edge.points = points.slice()
-                if (from && to) {
-                    edge.points = points.map(function(p) { return { x: p.x + dx, y: p.y + dy } })
-                    edge.labelX += dx
-                    edge.labelY += dy
-                } else {
-                    var k = from ? 0 : tail
-                    edge.points[k] = { x: points[k].x + (from ? dx : tx),
-                                       y: points[k].y + (from ? dy : ty) }
-                    // 原撞点在中间折线上的标签继续贴着折线，直线则跟踪两端中点。
-                    if (points.length === 2) {
-                        edge.labelX += dx / 2
-                        edge.labelY += dy / 2
-                    }
-                }
-            } else {
-                edge.labelX += (fx + tx) / 2
-                edge.labelY += (fy + ty) / 2
-            }
-            preview.push(edge)
-            if (edge.label)
-                labels.push(edge)
-        }
-        dragEdgesJson = JSON.stringify(preview)
-        dragEdgeLabels = labels
+        StarMapGraphEdgePreview.updateDragEdgePreview(controller, move)
     }
 
     function computeEdgeRenders(moveOverride) {
@@ -1573,92 +964,27 @@ QtObject {
 
     // ---------------------------------------------------------------------------
     // Issue #834：内部链接（StarMapLink）菜单（add/update/delete/list）。
-    // Link 是星图内部跳转（source/target 都是 StarMapTargetPathDto）。
-    // 后端 bridge 已注册 add/update/delete/list_starmap_link
-    // （starmap_backend/links.rs），这里只做 ensureBackend/normalizeBackendResult 包装。
+    // 命令实现位于 StarMapGraphCommands.js，本层只保留稳定公开入口。
     // ---------------------------------------------------------------------------
     function addLink(sourcePath, targetPath, label) {
-        if (!ensureBackend()) return null;
-        // bridge 层 StarMapLinkCreateInput（camelCase）：{source, target, label?}
-        var body = { source: sourcePath, target: targetPath, label: label || null };
-        var res = normalizeBackendResult(
-            starmapBackendRef.add_starmap_link(starmapId, JSON.stringify(body)),
-            qsTr("添加内部链接失败")
-        );
-        if (res.success) {
-            clearError();
-            return res.data;
-        }
-        setError(backendErrorText(res, qsTr("添加内部链接失败")));
-        return null;
+        return StarMapGraphCommands.addLink(controller, sourcePath, targetPath, label)
     }
 
-    // patch 遵循 StarMapLinkPatchInputDto（camelCase）：{source?, target?, label?, clearLabel}。
-    // 清空 label 由调用方传 clearLabel:true（不在此处隐式构造）。
     function updateLink(linkId, patch) {
-        if (!ensureBackend()) return false;
-        var res = normalizeBackendResult(
-            starmapBackendRef.update_starmap_link(starmapId, linkId, JSON.stringify(withExpectedRevision(patch, revisionOfLink(linkId)))),
-            qsTr("更新内部链接失败")
-        );
-        if (res.success) {
-            clearError();
-            var updated = res.data;
-            if (!updated || updated.linkId !== linkId
-                    || !_replaceGraphObject("links", "linkId", linkId, updated)) {
-            noteHumanActivity();
-            loadGraph(true);
-                return true;
-            }
-            graphChanged();
-            return true;
-        }
-        _reloadOnConflict(res);
-        setError(backendErrorText(res, qsTr("更新内部链接失败")));
-        return false;
+        return StarMapGraphCommands.updateLink(controller, linkId, patch)
     }
 
     function deleteLink(linkId) {
-        if (!ensureBackend()) return false;
-        var res = normalizeBackendResult(
-            starmapBackendRef.delete_starmap_link(starmapId, linkId, revisionOfLink(linkId) || 0),
-            qsTr("删除内部链接失败")
-        );
-        if (res.success) {
-            clearError();
-            noteHumanActivity();
-            loadGraph(true);
-            return true;
-        }
-        _reloadOnConflict(res);
-        setError(backendErrorText(res, qsTr("删除内部链接失败")));
-        return false;
+        return StarMapGraphCommands.deleteLink(controller, linkId)
     }
 
-    // 返回 StarMapLinkDto 数组（list_starmap_links 返回
-    // StarMapLinkListWithDiagnosticsDto，取 items）。
     function listLinks() {
-        if (!ensureBackend()) return [];
-        var res = normalizeBackendResult(
-            starmapBackendRef.list_starmap_links(starmapId),
-            qsTr("列出内部链接失败")
-        );
-        if (res.success && res.data && res.data.items) {
-            clearError();
-            return res.data.items;
-        }
-        return [];
+        return StarMapGraphCommands.listLinks(controller)
     }
 
     // Issue #834：与 createEdgeWithPaths 命名对称的 Link 版本，供
     // SceneContent.commitLinkWithPaths 调用。label 暂留空，后续可在菜单补编辑。
     function createLinkWithPaths(fromPath, toPath) {
-        var link = addLink(fromPath, toPath, "");
-        if (link !== null) {
-            noteHumanActivity();
-            loadGraph(true);
-            return true;
-        }
-        return false;
+        return StarMapGraphCommands.createLinkWithPaths(controller, fromPath, toPath)
     }
 }

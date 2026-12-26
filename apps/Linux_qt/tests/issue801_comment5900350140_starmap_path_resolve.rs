@@ -25,6 +25,7 @@ const CONTENT: &str = "qml/StarMapSceneContent.qml";
 const ACTIVE_SCENE: &str = "qml/StarMapActiveScene.qml";
 const WORKSPACE: &str = "qml/StarMapWorkspace.qml";
 const MAIN: &str = "qml/main.qml";
+const SEARCH_NAV: &str = "qml/SearchNavigationController.qml";
 const BRIDGE: &str = "src/starmap_bridge.rs";
 const QT_BACKEND: &str = "src/backend/starmap_backend.rs";
 const BACKEND_GRAPH: &str = "src/backend/starmap_backend/graph.rs";
@@ -421,33 +422,32 @@ fn leaving_starmap_commits_pending_node_edit_first() {
     );
 
     let main = strip_line_comments(&read_src(MAIN));
-    let flush = function_window(&main, "function flushStarmapBeforeRouteChange()", 900);
+    let search_nav = strip_line_comments(&read_src(SEARCH_NAV));
+    let flush = function_window(&search_nav, "function flushStarmapBeforeRouteChange()", 900);
     assert!(
-        flush.contains("appController.inStarmap")
-            && flush.contains("starmapWorkspaceLoader.item")
+        flush.contains("appControllerRef.inStarmap")
+            && flush.contains("starmapWorkspaceLoaderRef.item")
             && flush.contains("workspace.flushPendingNodeEdit()")
             && flush.contains("return false"),
         "窗口级离开星图入口必须统一委托 Workspace 保存，失败返回 false，实际窗口:\n{flush}"
     );
 
-    let search = function_window(&main, "function navigateToSearchResult(result)", 2600);
+    let search = function_window(&search_nav, "function navigateToSearchResult(result)", 2600);
     assert!(
-        search.contains("window.flushStarmapBeforeRouteChange()")
-            && search.contains("globalSearchOverlay.showMessage("),
+        search.contains("flushStarmapBeforeRouteChange()")
+            && search.contains("globalSearchOverlayRef.showMessage("),
         "搜索跳章节/根图前必须走窗口级保存入口并提示失败，实际窗口:\n{search}"
     );
     assert!(
-        search
-            .find("window.flushStarmapBeforeRouteChange()")
-            .unwrap()
-            < search.find("appController.openWriting(").unwrap(),
+        search.find("flushStarmapBeforeRouteChange()").unwrap()
+            < search.find("appControllerRef.openWriting(").unwrap(),
         "保存未确认前不得通过搜索切换工作区，实际窗口:\n{search}"
     );
 
     let switch_workspace = function_window(&main, "onSwitchWorkspaceRequested:", 900);
     assert!(
         switch_workspace.contains("window.flushStarmapBeforeRouteChange()")
-            && switch_workspace.contains("appController.switch_workspace()"),
+            && switch_workspace.contains("appController.switchWorkspace()"),
         "设置页切换工作区必须先提交星图节点编辑，实际窗口:\n{switch_workspace}"
     );
     assert!(
@@ -455,26 +455,24 @@ fn leaving_starmap_commits_pending_node_edit_first() {
             .find("window.flushStarmapBeforeRouteChange()")
             .unwrap()
             < switch_workspace
-                .find("appController.switch_workspace()")
+                .find("appController.switchWorkspace()")
                 .unwrap(),
         "保存失败时不得切换工作区，实际窗口:\n{switch_workspace}"
     );
 
     let conflict = function_window(
-        &main,
+        &search_nav,
         "function openConflictInProject(targetKind, projectId, path)",
         1200,
     );
     assert!(
-        conflict.contains("window.flushStarmapBeforeRouteChange()")
-            && conflict.contains("appController.openWriting(")
+        conflict.contains("flushStarmapBeforeRouteChange()")
+            && conflict.contains("appControllerRef.openWriting(")
             && conflict.contains("pendingConflictProjectId"),
         "从星图打开同步冲突前必须先提交节点编辑，实际窗口:\n{conflict}"
     );
     assert!(
-        conflict
-            .find("window.flushStarmapBeforeRouteChange()")
-            .unwrap()
+        conflict.find("flushStarmapBeforeRouteChange()").unwrap()
             < conflict.find("pendingConflictProjectId").unwrap(),
         "保存失败时不得写 pendingConflict 或打开作品，实际窗口:\n{conflict}"
     );

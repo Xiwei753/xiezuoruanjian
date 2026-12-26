@@ -165,17 +165,18 @@ fn writing_workspace_forwards_exit_request_and_shell_saves_before_route_switch()
     );
 
     let main = read_src("qml/main.qml");
+    let search_nav = read_src("qml/SearchNavigationController.qml");
     let exit_fn = slice_between(
-        &main,
+        &search_nav,
         "function exitWritingToStarmapPage(starmapId, title)",
         "function revealAnnotationMapObject",
     );
     assert!(
-        exit_fn.contains("window.preSyncBarrier(function(saved)"),
+        exit_fn.contains("windowRef.preSyncBarrier(function(saved)"),
         "退出到星图页面必须先走正文保存屏障：\n{exit_fn}"
     );
     assert!(
-        exit_fn.contains("window.showPassiveNotification("),
+        exit_fn.contains("windowRef.showPassiveNotification("),
         "保存未完成时必须提示并留在写作区：\n{exit_fn}"
     );
     assert!(
@@ -183,7 +184,7 @@ fn writing_workspace_forwards_exit_request_and_shell_saves_before_route_switch()
         "切 route 前必须再确认内嵌星图节点编辑已提交：\n{exit_fn}"
     );
     assert!(
-        exit_fn.contains("appController.openRootStarmap(id, title)"),
+        exit_fn.contains("appControllerRef.openRootStarmap(id, title)"),
         "保存屏障通过后才切换 route 进入完整星图页面：\n{exit_fn}"
     );
 

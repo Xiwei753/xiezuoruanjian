@@ -35,10 +35,16 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Sujian 1.0
 import org.kde.kirigami as Kirigami
+import "WritingChapterSession.js" as WritingChapterSession
 
 Rectangle {
     id: root
     required property var dt
+
+    // 章节会话逻辑已拆到 WritingChapterSession.js；这里透传内部对象引用。
+    readonly property var _editorControllerRef: editorController
+    readonly property var _editorViewportRef: editorViewport
+    readonly property var _chapterSidebarRef: sidebarRect
 
     MotionTokens { id: motion }
     property var editorBackendRef: null
@@ -237,31 +243,18 @@ Rectangle {
     // 撤销、重做、排版和格式设置收口成公开方法，壳层只负责转发点击。
     readonly property string saveStatus: editorController.saveStatus
 
-    Shortcut {
-        sequences: [StandardKey.Save]
-        enabled: root.visible && editorViewport.editorItem.activeFocus
-            && editorController.chapterId !== "" && !editorController.saveGuardActive()
-        autoRepeat: false
-        onActivated: {
+    // 键盘快捷键已拆到 WritingWorkspaceShortcuts.qml，这里保留动作接线。
+    WritingWorkspaceShortcuts {
+        hostVisible: root.visible
+        editorViewportRef: editorViewport
+        editorControllerRef: editorController
+        chapterFindRef: chapterFind
+        onSaveRequested: {
             editorController.commitActiveImeComposition("manual_save")
             editorController.saveCurrentChapter()
         }
-    }
-
-    Shortcut {
-        sequences: [StandardKey.Find]
-        enabled: root.visible && chapterFind.ready
-            && (editorViewport.editorItem.activeFocus || chapterFind.activeFocus)
-        autoRepeat: false
-        onActivated: chapterFind.openFind(false)
-    }
-
-    Shortcut {
-        sequences: [StandardKey.Replace]
-        enabled: root.visible && chapterFind.ready
-            && (editorViewport.editorItem.activeFocus || chapterFind.activeFocus)
-        autoRepeat: false
-        onActivated: chapterFind.openFind(true)
+        onFindRequested: chapterFind.openFind(false)
+        onReplaceRequested: chapterFind.openFind(true)
     }
 
     function undoActiveEditor() {
@@ -396,23 +389,6 @@ Rectangle {
     property int todayTypedChars: 0
     // 右段：HH:mm。定时器只做格式化，不碰任何业务状态。
     property string clockText: ""
-    Timer {
-        interval: 30000
-        repeat: true
-        running: true
-        onTriggered: {
-            root.updateClockText()
-            root.refreshWritingStatusData()
-        }
-    }
-
-    function updateClockText() {
-        var now = new Date()
-        var hh = ("0" + now.getHours()).slice(-2)
-        var mm = ("0" + now.getMinutes()).slice(-2)
-        root.clockText = hh + ":" + mm
-    }
-
     // 一次性刷新状态栏的左段（速度）和中段（今日进度）。
     // Issue #935：同样改为异步请求——计算在 stats worker 串行队列里完成，
     // 结果经 editorBackendRef 的 writing_status_ready / writing_status_failed
@@ -423,54 +399,15 @@ Rectangle {
     property int statusRequestSerial: 0
     property int pendingStatusRequestId: 0
 
-    // 连续切章只在最后一章停稳后刷新状态栏，避免每次点击都往 stats 队列
-    // 塞一次整日汇总查询。
-    Timer {
-        id: writingStatusRefreshTimer
-        interval: 320
-        repeat: false
-        onTriggered: root.refreshWritingStatusData()
+    // 状态栏时钟、统计请求与迟到结果过滤已拆到 WritingStatusController.qml。
+    WritingStatusController {
+        id: writingStatusController
+        host: root
     }
 
-    function scheduleWritingStatusRefresh() {
-        writingStatusRefreshTimer.restart()
-    }
-
-    function refreshWritingStatusData() {
-        var be = root.editorBackendRef
-        if (!be || !root.workspaceProjectId) return
-        root.statusRequestSerial += 1
-        root.pendingStatusRequestId = root.statusRequestSerial
-        // 只入队，不在 UI 线程等 result；worker 直接读 Core 已落盘统计生成
-        // 「会话平均 + 今日汇总」，不等待前台时间切片积压，也不把旧 pending
-        // proof map 当即时数据源（Issue #1075）。
-        be.request_writing_status(root.statusRequestSerial, root.workspaceProjectId)
-    }
-
-    Connections {
-        target: root.editorBackendRef
-        // Issue #1072：状态快照改为 JSON 文本，QML 侧解析一次。
-        function onWriting_status_ready(requestId, statusJson) {
-            if (requestId !== root.pendingStatusRequestId) return
-            var status = null
-            try {
-                status = JSON.parse(statusJson)
-            } catch (e) {
-                status = null
-            }
-            if (status && status.sessionPace !== undefined) {
-                root.sessionCharsPerHour = status.sessionPace ? (status.sessionPace.charsPerHour ?? null) : null
-            }
-            if (status && status.today && status.today.totalHumanTypedChars !== undefined) {
-                root.todayTypedChars = status.today.totalHumanTypedChars
-            }
-        }
-        function onWriting_status_failed(requestId, message) {
-            if (requestId !== root.pendingStatusRequestId) return
-            // 保留上一次的值，不清零；只记一笔便于诊断。
-            console.warn("writing status refresh failed:", message)
-        }
-    }
+    function updateClockText() { writingStatusController.updateClockText() }
+    function scheduleWritingStatusRefresh() { writingStatusController.scheduleWritingStatusRefresh() }
+    function refreshWritingStatusData() { writingStatusController.refreshWritingStatusData() }
 
     // 当前选中对象（卷选中优先；否则正文选区；否则当前章节）的引用关系。
     // 只展示 Core 返回的邻居，不修改正文或星图事实。
@@ -535,8 +472,7 @@ Rectangle {
                 sidebarRect.selectedVolumeId = ""
         }
         onEmptySaveBlocked: function(msg) {
-            emptySaveDialogText.text = msg;
-            emptySaveDialog.open();
+            emptySaveDialog.showMessage(msg)
         }
         onChapterSaveConflict: function(msg) {
             if (root.editorBackendRef)
@@ -565,36 +501,8 @@ Rectangle {
         }
     }
 
-    MotionDialog {
+    WritingEmptySaveDialog {
         id: emptySaveDialog
-        modal: true
-        width: 360
-        height: 180
-        anchors.centerIn: parent
-        header: null
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: Kirigami.Units.largeSpacing
-            spacing: Kirigami.Units.largeSpacing
-            Kirigami.Heading {
-                level: 4
-                text: qsTr("保存被阻止")
-            }
-            Label {
-                id: emptySaveDialogText
-                Layout.fillWidth: true
-                text: qsTr("空内容保存被阻止，请输入内容后重试")
-                color: Kirigami.Theme.textColor
-                wrapMode: Text.Wrap
-            }
-            Button {
-                text: qsTr("确定")
-                highlighted: true
-                Layout.alignment: Qt.AlignRight
-                onClicked: emptySaveDialog.close()
-            }
-        }
     }
 
     ProofReplayDialog {
@@ -620,9 +528,7 @@ Rectangle {
     // Issue #1062 1.3：离开作品 / 切路由前把最新正文 force 写进可恢复草稿。
     // 路由切换不等待 durable 保存，草稿是最后一道可恢复保障。
     function flushActiveChapterDraft() {
-        if (!editorController.chapterId)
-            return false
-        return editorController.flushActiveChapterDraftNow()
+        return WritingChapterSession.flushActiveChapterDraft(root)
     }
 
     // ── Issue #1062 1.3：项目进入时先恢复未提交草稿，再打开首个章节 ──
@@ -646,148 +552,24 @@ Rectangle {
     // “没有草稿”。项目级恢复保持未决，按退避重跑完整恢复；只有一次完整
     // 扫描确认后才允许进入编辑。
     property int draftRestoreRetryDelay: 1500
-    Timer {
-        id: draftRestoreRetryTimer
-        interval: root.draftRestoreRetryDelay
-        repeat: false
-        onTriggered: {
-            if (!root.draftRestoreProjectId) return
-            root.ensureProjectDraftsRestored(root.draftRestoreProjectId,
-                                             root.draftRestoreCallback)
-        }
-    }
 
-    Timer {
-        id: draftRestorePollTimer
-        interval: 100
-        repeat: true
-        running: false
-        onTriggered: root.pollProjectDraftRestore()
+    // 恢复请求、轮询/退避计时与按章结果收口已拆到 WritingDraftRestoreController.qml。
+    WritingDraftRestoreController {
+        id: draftRestoreController
+        host: root
     }
 
     function logWriterWarning(event, message) {
-        if (!root.editorBackendRef || !root.editorBackendRef.log_qml)
-            return
-        root.editorBackendRef.log_qml("warn", "editor", event, message)
+        draftRestoreController.logWriterWarning(event, message)
     }
-
     function ensureProjectDraftsRestored(pId, onReady) {
-        var ready = typeof onReady === "function" ? onReady : null
-        var pendingCount = 0
-        if (pId && root.editorBackendRef && root.editorBackendRef.restore_project_chapter_drafts) {
-            try {
-                pendingCount = Number(root.editorBackendRef.restore_project_chapter_drafts(pId) || 0)
-            } catch (e) {
-                pendingCount = 0
-                root.logWriterWarning("chapter_draft_restore_request_failed", String(e))
-            }
-        }
-        if (!pId || pendingCount <= 0 || !root.editorBackendRef
-                || !root.editorBackendRef.chapter_draft_restore_status) {
-            if (ready) ready()
-            return
-        }
-        draftRestorePollTimer.stop()
-        root.draftRestoreProjectId = pId
-        root.draftRestoreCallback = ready
-        draftRestorePollTimer.start()
+        draftRestoreController.ensureProjectDraftsRestored(pId, onReady)
     }
-
     function pollProjectDraftRestore() {
-        var pId = root.draftRestoreProjectId
-        if (!pId) {
-            root.finishProjectDraftRestore(null)
-            return
-        }
-        var status = null
-        try {
-            status = root.editorBackendRef.chapter_draft_restore_status(pId)
-        } catch (e) {
-            root.logWriterWarning("chapter_draft_restore_status_failed", String(e))
-        }
-        if (status && status.pending === true) return
-        root.finishProjectDraftRestore(status)
+        draftRestoreController.pollProjectDraftRestore()
     }
-
     function finishProjectDraftRestore(status) {
-        draftRestorePollTimer.stop()
-        var ready = root.draftRestoreCallback
-        var restoredProjectId = root.draftRestoreProjectId
-        root.draftRestoreCallback = null
-        root.draftRestoreProjectId = ""
-        // Issue #1062 评论 7195690539 第 1 项：恢复结果按章收口。
-        // - kept/archived：旧草稿已搬进独立归档区，本章可以安全新写；
-        // - retry：旧事务在独立槽位等待下次自动重试，新会话写新槽；
-        // - blocked：归档失败/新会话冲突，原目录仍可能被覆写，该章必须阻断。
-        var keptChapters = (status && status.keptChapters) ? status.keptChapters : []
-        var archivedChapters = (status && status.archivedChapters) ? status.archivedChapters : []
-        var retryChapters = (status && status.retryChapters) ? status.retryChapters : []
-        var blockedChapters = (status && status.blockedChapters) ? status.blockedChapters : []
-        root.draftKeptChapters = keptChapters
-        root.draftRetryChapters = retryChapters
-        root.draftBlockedChapters = blockedChapters
-        root.draftRestoreStateProjectId = restoredProjectId
-        if (keptChapters.length > 0 && root.editorBackendRef)
-            root.editorBackendRef.save_status = qsTr("部分未提交草稿已归档保留；本章编辑将从已保存正文开始")
-        if (keptChapters.length > 0) {
-            console.warn("chapter drafts archived (kept originals readable, new session uses a fresh slot): "
-                         + keptChapters.join(", "))
-            console.log("draft.kept", JSON.stringify(keptChapters))
-        }
-        if (retryChapters.length > 0)
-            console.log("draft.retry", JSON.stringify(retryChapters))
-        if (blockedChapters.length > 0) {
-            console.warn("chapter drafts could not be archived; chapters are blocked: "
-                         + blockedChapters.join(", "))
-            if (root.editorBackendRef)
-                root.editorBackendRef.save_status = qsTr("部分章节的未提交草稿未能隔离，已阻止打开这些章节，请查看日志与保留目录")
-        }
-        if (status) {
-            var restored = Number(status.restored || 0)
-            var failed = Number(status.failed || 0)
-            var kept = Number(status.kept || 0)
-            // Issue #1062 评论 #7213634487 第 B 项：pending=false 只代表本轮
-            // 结束；磁盘上可能仍有未决草稿等待下次入口，不能当成全部恢复完。
-            var remaining = Number(status.remaining || 0)
-            var deferred = Number(status.deferred || 0)
-            var conflicted = Number(status.conflicted || 0)
-            console.info("chapter draft restore finished: restored=" + restored
-                         + ", failed=" + failed + ", kept=" + kept
-                         + ", archived=" + archivedChapters.length
-                         + ", retry=" + retryChapters.length
-                         + ", blocked=" + blockedChapters.length
-                         + ", remaining=" + remaining + ", deferred=" + deferred
-                         + ", conflicted=" + conflicted)
-            if (remaining > 0 || deferred > 0 || conflicted > 0) {
-                root.logWriterWarning("chapter_draft_restore_incomplete",
-                    "remaining=" + remaining + ", deferred=" + deferred
-                    + ", conflicted=" + conflicted)
-                if (root.editorBackendRef)
-                    root.editorBackendRef.save_status = qsTr("仍有未提交草稿待恢复；本次只处理完当前可恢复的一部分")
-            }
-            if (failed > 0) {
-                root.logWriterWarning("chapter_draft_restore_failed",
-                    "restored=" + restored + ", failed=" + failed + ", kept=" + kept
-                    + ", message=" + String(status.message || ""))
-            }
-        }
-        if (status && status.scanIncomplete === true) {
-            root.logWriterWarning("chapter_draft_restore_scan_incomplete",
-                "draft discovery incomplete; project recovery stays unresolved: "
-                + String(status.message || ""))
-            if (root.editorBackendRef)
-                root.editorBackendRef.save_status = qsTr("草稿扫描不完整，正在重试完整恢复；完成前不会打开章节")
-            root.draftRestoreProjectId = restoredProjectId
-            root.draftRestoreCallback = ready
-            root.logWriterWarning("chapter_draft_restore_rescan",
-                "retry in " + root.draftRestoreRetryDelay + "ms")
-            draftRestoreRetryTimer.interval = root.draftRestoreRetryDelay
-            root.draftRestoreRetryDelay = Math.min(root.draftRestoreRetryDelay * 2, 30000)
-            draftRestoreRetryTimer.start()
-            return
-        }
-        root.draftRestoreRetryDelay = 1500
-        if (ready) ready()
+        draftRestoreController.finishProjectDraftRestore(status)
     }
 
     // Loader 卸载/切路由/关闭作品是最后一个收口点；只用缓存快照，
@@ -839,28 +621,9 @@ Rectangle {
         })
     }
 
+    // 章节会话流程已拆到 WritingChapterSession.js，这里保留原有公开方法名。
     function openInitialWorkspaceChapter(sel, initialProjectId) {
-        var savedChapter = root.readProjectLastChapter(initialProjectId)
-        function openAndReveal(pId, vId, cId) {
-            return root.openChapter(pId, vId, cId, "", function(ok) {
-                if (ok && editorController.projectId === pId && editorController.chapterId === cId)
-                    sidebarRect.revealRestoredChapter(cId)
-            })
-        }
-
-        var opened = false
-        if (savedChapter && savedChapter.volumeId && savedChapter.chapterId) {
-            opened = openAndReveal(initialProjectId, savedChapter.volumeId,
-                                   savedChapter.chapterId)
-        }
-        if (!opened
-                && sel
-                && sel.projectId === root.workspaceProjectId
-                && sel.chapterId) {
-            opened = openAndReveal(sel.projectId, sel.volumeId || "", sel.chapterId)
-        }
-        if (!opened)
-            editorController.clearActiveChapter()
+        WritingChapterSession.openInitialWorkspaceChapter(root, sel, initialProjectId)
     }
 
     // ── Issue #1047：作品/章节阅读位置书签（本机 UI 状态，不进正文与同步） ──
@@ -871,293 +634,61 @@ Rectangle {
     property var lastViewState: null
 
     function readProjectLastChapter(pId) {
-        if (!pId || !root.workspaceBackendRef)
-            return null
-        var raw = JSON.parse(root.workspaceBackendRef.get_project_last_chapter(pId))
-        if (!raw || raw.found !== true || !String(raw.chapterId || ""))
-            return null
-        return {
-            projectId: pId,
-            volumeId: String(raw.volumeId || ""),
-            chapterId: String(raw.chapterId || "")
-        }
+        return WritingChapterSession.readProjectLastChapter(root, pId)
     }
 
     function rememberProjectChapter(pId, vId, cId) {
-        if (!pId || !cId || !root.workspaceBackendRef)
-            return
-        var raw = JSON.parse(root.workspaceBackendRef.save_project_last_chapter(pId, vId || "", cId))
-        if (raw && raw.success !== true)
-            console.warn("save_project_last_chapter failed:", String(raw.rawError || ""))
+        WritingChapterSession.rememberProjectChapter(root, pId, vId, cId)
     }
 
     function saveChapterViewState(pId, cId, state) {
-        if (!pId || !cId || !state || !root.workspaceBackendRef)
-            return
-        root.lastViewProjectId = pId
-        root.lastViewChapterId = cId
-        root.lastViewState = state
-        var raw = JSON.parse(root.workspaceBackendRef.save_chapter_view_state(
-                    pId, cId,
-                    Math.max(0, Math.floor(Number(state.cursorCharIndex || 0))),
-                    Math.max(0, Number(state.scrollY || 0))))
-        if (raw && raw.success !== true)
-            console.warn("save_chapter_view_state failed:", String(raw.rawError || ""))
+        WritingChapterSession.saveChapterViewState(root, pId, cId, state)
     }
 
     // 立即保存当前章节视口快照；切章、离开路由、关闭窗口时调用。
     function saveActiveViewState() {
-        if (!editorController.projectId || !editorController.chapterId)
-            return
-        // Issue #1047 复审：恢复未完成时保存“待恢复目标书签”，不能用恢复中途
-        // 的临时 contentY/暂存光标覆盖原书签。
-        root.saveChapterViewState(editorController.projectId,
-                                  editorController.chapterId,
-                                  editorViewport.captureEffectiveViewState())
+        WritingChapterSession.saveActiveViewState(root)
     }
 
-    // Issue #1051 复审：跨卷移动的完整顺序是“保存正在编辑的正文 -> Core 原子
-    // 移动 -> 迁移编辑器卷身份”。保存失败时拒绝移动，避免磁盘旧正文被搬走、
-    // 内存新编辑丢失。
-    // Issue #1062 1.3：保存改为异步续接。返回值只表示“移动已发起”，最终
-    // 结果通过 onMoved(ok) 通知；失败时写入 save_status 供 UI 呈现。
+    // Issue #1051 / #1062 1.3：移动章节的保存/移动/身份迁移逻辑在
+    // WritingChapterSession.js；返回值与 onMoved 回调语义保持不变。
     function requestChapterMove(pId, sourceVolumeId, targetVolumeId, cId, targetIndex, onMoved) {
-        var finished = typeof onMoved === "function" ? onMoved : null
-        if (!root.projectBackendRef || !pId || !sourceVolumeId || !targetVolumeId || !cId) {
-            if (finished) finished(false)
-            return false
-        }
-        var movingActiveChapter = editorController.projectId === pId
-                && editorController.chapterId === cId
-        if (!movingActiveChapter) {
-            var movedDirectly = root.completeChapterMove(pId, sourceVolumeId,
-                targetVolumeId, cId, targetIndex, false)
-            if (finished) finished(movedDirectly)
-            return movedDirectly
-        }
-        var requestId = editorController.saveCurrentChapter(function(saved) {
-            if (saved !== true) {
-                if (root.editorBackendRef)
-                    root.editorBackendRef.save_status = qsTr("当前章节尚未成功保存，已阻止移动")
-                if (finished) finished(false)
-                return
-            }
-            var moved = root.completeChapterMove(pId, sourceVolumeId,
-                targetVolumeId, cId, targetIndex, true)
-            if (finished) finished(moved)
-        })
-        // saveCurrentChapter 的 onDone 一定回调一次（立即失败会延后），
-        // 这里只表达“已发起”。
-        return requestId > 0
+        return WritingChapterSession.requestChapterMove(root, pId, sourceVolumeId,
+            targetVolumeId, cId, targetIndex, onMoved)
     }
 
-    // Core 原子移动 + 编辑器卷身份迁移。只有文件事务已提交（data.moved === true）
-    // 才迁移身份；history 未补记不算移动失败，journal 会在下次启动补齐。
     function completeChapterMove(pId, sourceVolumeId, targetVolumeId, cId,
                                  targetIndex, movingActiveChapter) {
-        var moved = JSON.parse(root.projectBackendRef.move_chapter_to_volume(
-                    pId, sourceVolumeId, targetVolumeId, cId, targetIndex))
-        var outcome = (moved && moved.data) ? moved.data : null
-        if (!moved || moved.success !== true || !outcome || outcome.moved !== true)
-            return false
-        if (outcome.historyPending === true)
-            console.warn("chapter move history pending, journal:",
-                         String(outcome.journalToken || ""))
-        if (movingActiveChapter && editorController.projectId === pId
-                && editorController.volumeId === sourceVolumeId
-                && editorController.chapterId === cId) {
-            editorController.volumeId = targetVolumeId
-            // 同步编辑器文档身份，避免保存快照校验因旧卷 ID 拒绝落盘。
-            if (editorController.rebindEditorVolume)
-                editorController.rebindEditorVolume(pId, targetVolumeId, cId)
-            if (root.workspaceBackendRef)
-                root.workspaceBackendRef.save_project_last_chapter(
-                            pId, targetVolumeId, cId)
-        }
-        return true
+        return WritingChapterSession.completeChapterMove(root, pId, sourceVolumeId,
+            targetVolumeId, cId, targetIndex, movingActiveChapter)
     }
 
     // Issue #1062 1.3：打开章节支持“先保存当前章节再打开”。
     // onOpened(ok, result) 可选：立即打开 / 保存回执后续开都会恰好回调一次。
     // 返回值只表示“已发起或已打开”，最终失败通过 onOpened(false) 通知。
     function revealAnnotationVolume(volumeId) {
-        root.setPaneCollapsed("left", false)
-        return sidebarRect.revealVolume(volumeId)
+        return WritingChapterSession.revealAnnotationVolume(root, volumeId)
     }
 
     function openChapter(pId, vId, cId, cTitle, onOpened) {
-        var notify = typeof onOpened === "function" ? onOpened : null
-        if (!pId || !vId || !cId) {
-            if (notify) notify(false, null)
-            return false
-        }
-        // Issue #1062 评论 7195690539 第 1 项：归档失败时旧目录仍在可写槽位，
-        // 打开该章会让新会话覆写未能隔离的草稿。按章节身份阻断，其他章节正常。
-        if (root.draftRestoreStateProjectId === pId
-                && root.draftBlockedChapters.indexOf(cId) >= 0) {
-            if (root.editorBackendRef)
-                root.editorBackendRef.save_status = qsTr("该章节有未能隔离的未提交草稿，已阻止打开以免覆盖；请查看日志与保留目录")
-            root.logWriterWarning("chapter_draft_restore_blocked_chapter",
-                                  "chapter=" + cId + ", project=" + pId)
-            if (notify) notify(false, null)
-            return false
-        }
-        // Prevent re-opening the same chapter (anti-loop guard)
-        if (editorController.projectId === pId &&
-            editorController.volumeId === vId &&
-            editorController.chapterId === cId &&
-            !editorController.isLoadingChapter) {
-            if (root.pendingChapterId === cId) root.pendingChapterId = "";
-            if (notify) notify(true, null)
-            return true
-        }
-
-        // Issue #1047：载入新章节前先保存旧章节的位置，避免切章吞掉书签；
-        // 同时取消上一章尚未完成的延迟恢复，一个章节身份只允许一个待完成恢复。
-        // 点击发生时先提交高亮；连续点击由 Rust 后端队列只保留最新目标。
-        root.pendingChapterId = cId
-        root.saveActiveViewState()
-        // Issue #1047 复审：旧章的节流计时器不能跨章保存；先停掉，再取消
-        // 尚未完成的恢复。即时保存已用有效快照完成，不会丢 A 的书签。
-        editorViewport.flushOrCancelViewStateNotify()
-        editorViewport.cancelViewStateRestore()
-        editorViewport.snapNextCursorUpdate()
-        // 状态只在正文真正载入后提交；后端需要先保存当前章时，
-        // 保存成功并读到最新章后才回到成功分支。
-        var handled = false
-        var result = editorController.loadChapterContentWithIds(pId, vId, cId,
-            function(loaded) {
-                handled = true
-                if (!loaded) {
-                    // 被更新点击接替的旧请求失败时加载屏障仍在，保留最新目标高亮。
-                    if (!editorController.isLoadingChapter
-                            && root.pendingChapterId === cId)
-                        root.pendingChapterId = ""
-                    if (notify) notify(false, null)
-                    return
-                }
-                root.completeChapterOpen(pId, vId, cId, cTitle, loaded)
-                if (root.pendingChapterId === cId) root.pendingChapterId = ""
-                if (notify) notify(true, loaded)
-            })
-        if (handled) return result ? true : false
-        // 保存回执后才会真正打开；本轮先表达“已发起”。
-        if (result && result.queued === true) return true
-        if (root.pendingChapterId === cId) root.pendingChapterId = ""
-        if (notify) notify(false, null)
-        return false
+        return WritingChapterSession.openChapter(root, pId, vId, cId, cTitle, onOpened)
     }
 
     // 章节正文载入后的身份提交 / 书签恢复 / 成功信号收口。
     function completeChapterOpen(pId, vId, cId, cTitle, result) {
-        var d = result.data || {};
-        if (root.pendingChapterId === cId) root.pendingChapterId = "";
-        editorController.projectId = d.projectId || pId;
-        editorController.volumeId = d.volumeId || vId;
-        editorController.chapterId = d.chapterId || cId;
-        editorController.chapterTitle = d.title || cTitle || "";
-        editorViewport.snapNextCursorUpdate();
-        // Issue #1047 复审：书签恢复绑定到当前章节身份，定时器执行前复核；
-        // 同时清掉旧章可能残留的节流通知计时器。
-        editorViewport.beginViewIdentity(editorController.projectId,
-                                         editorController.chapterId)
-        // Issue #1047：恢复该章节上次的阅读位置；没有记录才回顶部。
-        // 旧行为是切章后无条件 resetScroll()，会丢掉每章独立书签。
-        var savedView = root.workspaceBackendRef
-                ? JSON.parse(root.workspaceBackendRef.get_chapter_view_state(
-                      editorController.projectId, editorController.chapterId))
-                : null
-        if (savedView && savedView.found === true) {
-            editorViewport.restoreViewState({
-                cursorCharIndex: Number(savedView.cursorCharIndex || 0),
-                scrollY: Number(savedView.scrollY || 0)
-            })
-        } else {
-            editorViewport.resetScroll()
-        }
-        if (root.projectBackendRef)
-            root.projectBackendRef.select_chapter(pId, vId, cId)
-        // Issue #1047：成功选中章节后更新这部作品自己的“上次章节”。
-        root.rememberProjectChapter(editorController.projectId,
-                                    editorController.volumeId,
-                                    editorController.chapterId)
-        root.requestEditorFocus();
-        // Issue #829：切章后重拉今日统计（统计按 writing event 落盘，
-        // 切章是天然的刷新点，不必逐键去查）；连续切章合并到最后一章停稳后。
-        root.scheduleWritingStatusRefresh();
-        // Issue #982 第三轮复核：身份、选中状态、视口和统计都提交完成后，
-        // 才宣布章节加载成功。搜索定位回调此时重入 requestSearchReveal(),
-        // 章节 ID 已一致，只会选中/滚动，不会再次打开同一章。
-        root.chapterLoaded(pId, vId, cId);
-        // 标注/纠错刷新由 EditorController 在切章稳定计时器里统一触发。
-        return true
+        return WritingChapterSession.completeChapterOpen(root, pId, vId, cId, cTitle, result)
     }
 
     // Issue #982：从全局搜索结果定位到当前作品的章节正文。需要时先打开章节，
     // 再把 Core 给出的原始 UTF-8 字节范围交给编辑器选中、滚动并高亮。
     function requestSearchReveal(pId, vId, cId, startByte, endByte, selectText) {
-        if (!pId || !vId || !cId) return false;
-        if (editorController.projectId !== pId
-                || editorController.volumeId !== vId
-                || editorController.chapterId !== cId) {
-            root.openChapter(pId, vId, cId, "");
-        }
-        if (editorController.projectId !== pId
-                || editorController.volumeId !== vId
-                || editorController.chapterId !== cId
-                || editorController.isLoadingChapter) {
-            return false;
-        }
-        if (selectText === false) return true;
-        // Issue #1047：搜索命中位置优先。取消章节书签的延迟滚动恢复，
-        // 否则 settle 计时器会把视口拉回书签，覆盖搜索结果定位。
-        editorViewport.cancelViewStateRestore();
-        return editorController.revealSearchRange(startByte, endByte);
+        return WritingChapterSession.requestSearchReveal(root, pId, vId, cId,
+            startByte, endByte, selectText)
     }
 
     // Issue #754 评论 5815901258: 外部内容变更（如同步）后的编辑器收口。
-    // 以权威 appState.selected 为准：选中章节存在则 reload/打开，不存在则清空编辑器，
-    // 避免同步删除当前章节/分卷/作品后编辑器仍残留已删除正文。
     function reconcileActiveChapter(selected, chapterChanges) {
-        if (!selected || !selected.chapterId) {
-            var removedRead = editorController.readEditorPlainText();
-            var removedText = removedRead ? String(removedRead.text || "") : "";
-            if (editorController.chapterId
-                    && removedText !== editorController.lastSavedEditorText) {
-                editorController.chapterSaveConflict(
-                    qsTr("当前章节已被删除，未保存的编辑已保留。"));
-                return;
-            }
-            editorController.clearActiveChapter();
-            return;
-        }
-
-        if (editorController.projectId !== selected.projectId
-                || editorController.volumeId !== selected.volumeId
-                || editorController.chapterId !== selected.chapterId) {
-            openChapter(
-                selected.projectId || "",
-                selected.volumeId || "",
-                selected.chapterId || "",
-                ""
-            );
-            return;
-        }
-
-        // Issue #1059：同章只在 Core 给出该章的 change receipt 且本地没有未保存
-        // 编辑时重载；没有 receipt（旧同步结果）才退化为版本探针。
-        var changes = chapterChanges || [];
-        for (var i = 0; i < changes.length; ++i) {
-            var receipt = changes[i];
-            if (receipt && receipt.projectId === selected.projectId
-                    && receipt.volumeId === selected.volumeId
-                    && receipt.chapterId === selected.chapterId) {
-                editorController.reconcileChapterVersion(receipt);
-                return;
-            }
-        }
-        if (changes.length === 0)
-            editorController.reconcileActiveChapterVersion();
+        WritingChapterSession.reconcileActiveChapter(root, selected, chapterChanges)
     }
 
     color: Kirigami.Theme.backgroundColor
@@ -1644,74 +1175,28 @@ Rectangle {
     // 宽屏折叠把手：贴边窄悬浮把手，收起后只剩把手本身，
     // 空 pane 由 SplitView 忽略不可见子项自然让出宽度，不留空占位。
     // 把手只改 Qt UI 布局，不进入 Core 编辑事务——编辑会话不受影响。
-    Rectangle {
+    WritingLeftPaneHandle {
         id: leftPaneHandle
-        z: 50
-        width: Kirigami.Units.gridUnit
-        height: Kirigami.Units.gridUnit * 3.5
-        radius: width / 2
-        color: leftPaneHandleHover.containsMouse || leftPaneHandleHover.pressed
-                   ? Kirigami.Theme.alternateBackgroundColor
-                   : Kirigami.Theme.backgroundColor
-        border.color: leftPaneHandleHover.containsMouse
-            ? Kirigami.Theme.focusColor
-            : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-        border.width: 1
-        x: root.chapterNavigationShown || root.sidebarRevealWidth > 0.5
-           ? Math.max(Kirigami.Units.smallSpacing,
-                      Math.min(root.width - width - Kirigami.Units.smallSpacing,
-                               sidebarRect.width - width / 2))
-           : Kirigami.Units.smallSpacing
-        y: Math.round((root.height - height) / 2)
-
-        Behavior on color { ColorAnimation { duration: motion.hoverMs } }
-        Behavior on border.color { ColorAnimation { duration: motion.hoverMs } }
-
-        Kirigami.Icon {
-            anchors.centerIn: parent
-            source: root.chapterNavigationShown ? "arrow-left" : "arrow-right"
-            color: Kirigami.Theme.textColor
-            implicitWidth: Kirigami.Units.iconSizes.smallMedium
-            implicitHeight: Kirigami.Units.iconSizes.smallMedium
-        }
-
-        MouseArea {
-            id: leftPaneHandleHover
-            anchors.fill: parent
-            anchors.margins: -Kirigami.Units.smallSpacing
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                if (root.chapterNavigationShown) {
-                    root.closeChapterNavigation();
-                    root.requestEditorFocus();
-                } else {
-                    root.requestChapterNavigationOpen();
-                }
+        chapterNavigationShown: root.chapterNavigationShown
+        sidebarRevealWidth: root.sidebarRevealWidth
+        hostWidth: root.width
+        hostHeight: root.height
+        sidebarWidth: sidebarRect.width
+        motionHoverMs: motion.hoverMs
+        onToggleRequested: {
+            if (root.chapterNavigationShown) {
+                root.closeChapterNavigation();
+                root.requestEditorFocus();
+            } else {
+                root.requestChapterNavigationOpen();
             }
         }
     }
 
-    ToolButton {
-        objectName: "writingToolRailRestore"
-        visible: root.toolRailHidden
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        // 与工具轨内竖直居中的缩回钮使用同一坐标与尺寸。
-        anchors.rightMargin: Math.round(Kirigami.Units.smallSpacing / 2)
-        z: 50
-        width: Math.round(root.toolRailWidth - Kirigami.Units.smallSpacing)
-        height: Math.max(Kirigami.Units.gridUnit * 2.4, implicitHeight)
-        text: qsTr("显示右侧工具栏")
-        display: AbstractButton.IconOnly
-        icon.name: "go-previous"
-        icon.source: "qrc:/icons/starmap-chevron-left.svg"
-        icon.color: Kirigami.Theme.textColor
-        icon.width: Kirigami.Units.iconSizes.smallMedium
-        icon.height: Kirigami.Units.iconSizes.smallMedium
-        ToolTip.visible: hovered
-        ToolTip.text: text
-        onClicked: root.toolRailHidden = false
+    WritingToolRailRestoreButton {
+        railHidden: root.toolRailHidden
+        railWidth: root.toolRailWidth
+        onRestoreRequested: root.toolRailHidden = false
     }
 
     // 正文页不再在正文上覆盖“引用关系”浮层：这里只保留邻居查询供正文/章节树描边

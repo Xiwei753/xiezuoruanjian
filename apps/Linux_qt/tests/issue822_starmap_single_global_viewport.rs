@@ -15,6 +15,7 @@ mod source_guard;
 use source_guard::{count_occurrences, function_window, linux_qt_root, read_src};
 
 const CANVAS: &str = "qml/StarMapCanvas.qml";
+const CANVAS_DIALOGS: &str = "qml/StarMapCanvasDialogs.qml";
 const ACTIVE_SCENE: &str = "qml/StarMapActiveScene.qml";
 const CONTENT: &str = "qml/StarMapSceneContent.qml";
 const EMBED: &str = "qml/StarMapEmbed.qml";
@@ -443,15 +444,15 @@ fn blank_right_click_creates_in_the_active_canvas_world_coords() {
             "活动画布 local == world，不得再保留 {forbidden}"
         );
     }
-    // Canvas 的右键新建菜单把 world 坐标交给命中归属层。
-    let canvas = strip_line_comments(&read_src(CANVAS));
+    // Canvas 的新建弹窗（拆到 StarMapCanvasDialogs.qml）把 world 坐标交给命中归属层。
+    let dialogs = strip_line_comments(&read_src(CANVAS_DIALOGS));
     assert!(
-        canvas.contains(
-            "menuOwnerContent.createNodeWithName(name, contextMenuSceneX, contextMenuSceneY)"
-        ) && canvas.contains(
+        dialogs.contains(
+            "menuOwnerContent.createNodeWithName(name, contextMenuSceneX, contextMenuSceneY,"
+        ) && dialogs.contains(
             "menuOwnerContent.createSubStarmapWithName(name, contextMenuSceneX, contextMenuSceneY)"
         ),
-        "Canvas 空白新建菜单必须把 world 坐标交给命中归属层"
+        "Canvas 空白新建弹窗必须把 world 坐标交给命中归属层"
     );
 }
 

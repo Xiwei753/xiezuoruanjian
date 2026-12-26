@@ -115,8 +115,13 @@ fn sub_starmap_entries_do_not_use_object_type_as_label() {
 
     let controller = strip_line_comments(&read_src(GRAPH_CONTROLLER));
     assert!(
-        controller.contains("label: gem.label || qsTr(\"未命名\")"),
-        "Embed label fallback 必须是 qsTr(\"未命名\")"
+        controller.contains("qsTr(\"未命名\")"),
+        "GraphController 必须把 qsTr(\"未命名\") 作为 Embed label fallback 传给模型"
+    );
+    let model = strip_line_comments(&read_src("qml/StarMapGraphModel.js"));
+    assert!(
+        model.contains("label: gem.label || unnamedLabel"),
+        "Embed label fallback 必须使用传入的 qsTr(\"未命名\") 文案，实际模型源码不符"
     );
 
     let embed = strip_line_comments(&read_src(EMBED));

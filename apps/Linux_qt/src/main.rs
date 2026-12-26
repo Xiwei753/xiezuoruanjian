@@ -151,6 +151,12 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/StarMapCard.qml" as "StarMapCard.qml",
     "qml/StarMapPage.qml" as "StarMapPage.qml",
     "qml/StarMapWorkspace.qml" as "StarMapWorkspace.qml",
+    "qml/StarMapWorkspaceNavigationPane.qml" as "StarMapWorkspaceNavigationPane.qml",
+    "qml/StarMapWorkspaceToolDrawer.qml" as "StarMapWorkspaceToolDrawer.qml",
+    "qml/StarMapWorkspaceLibraryPanels.qml" as "StarMapWorkspaceLibraryPanels.qml",
+    "qml/StarMapWorkspaceLibraryController.qml" as "StarMapWorkspaceLibraryController.qml",
+    "qml/StarMapWorkspaceTreeController.qml" as "StarMapWorkspaceTreeController.qml",
+    "qml/StarMapWorkspaceDialogs.qml" as "StarMapWorkspaceDialogs.qml",
     "qml/StarMapBacklinkOverlay.qml" as "StarMapBacklinkOverlay.qml",
     "qml/ReferenceOverlay.qml" as "ReferenceOverlay.qml",
     // Issue #1014：星图工作区左侧层级导航树；Issue #1048 起由 Rust 行快照
@@ -163,9 +169,19 @@ qmetaobject::qrc!(qml_resources, "/" {
     // 它"每个 Scene 实例自己有一套 panX/panY/zoomLevel"的定义正是要废掉的抽象。
     "qml/StarMapSceneContent.qml" as "StarMapSceneContent.qml",
     "qml/StarMapCanvas.qml" as "StarMapCanvas.qml",
+    "qml/StarMapCanvasMenus.qml" as "StarMapCanvasMenus.qml",
+    "qml/StarMapCanvasDialogs.qml" as "StarMapCanvasDialogs.qml",
     // Issue #929: 独立画布的活动场景（当前活动图的实时矢量渲染层）。
     // Canvas 直接实例化它，漏登记时开发目录碰巧能找到，打包后组件不存在。
     "qml/StarMapActiveScene.qml" as "StarMapActiveScene.qml",
+    "qml/StarMapActiveScenePreview.js" as "StarMapActiveScenePreview.js",
+    "qml/StarMapActiveSceneGeometry.js" as "StarMapActiveSceneGeometry.js",
+    "qml/StarMapActiveScenePaths.js" as "StarMapActiveScenePaths.js",
+    "qml/StarMapActiveSceneReferences.js" as "StarMapActiveSceneReferences.js",
+    "qml/StarMapActiveSceneInteraction.js" as "StarMapActiveSceneInteraction.js",
+    "qml/StarMapActiveSceneEdgeLayers.qml" as "StarMapActiveSceneEdgeLayers.qml",
+    "qml/StarMapActiveSceneEdgeLabel.qml" as "StarMapActiveSceneEdgeLabel.qml",
+    "qml/StarMapActiveSceneNodeText.qml" as "StarMapActiveSceneNodeText.qml",
     // Issue #949: 星图穿越过渡的演出状态（唯一时间线：镜头 / 圆环 / 节点展开）
     "qml/StarMapViewportMotion.qml" as "StarMapViewportMotion.qml",
     // Issue #832: 星图唯一原始输入路由（单击/双击/右键/拖动/长按/连线/捏合/滚轮）
@@ -184,6 +200,9 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/StarMapEmbed.qml" as "StarMapEmbed.qml",
     // Issue #822 评论 5972557963: 跨层连线的宿主规划（纯路径算法）
     "qml/StarMapPathPlanner.js" as "StarMapPathPlanner.js",
+    "qml/StarMapGraphModel.js" as "StarMapGraphModel.js",
+    "qml/StarMapGraphCommands.js" as "StarMapGraphCommands.js",
+    "qml/StarMapGraphEdgePreview.js" as "StarMapGraphEdgePreview.js",
     "qml/StatsPreviewPage.qml" as "StatsPreviewPage.qml",
     "qml/MotionDisclosure.qml" as "MotionDisclosure.qml",
     "qml/StatCard.qml" as "StatCard.qml",
@@ -203,15 +222,28 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/GlobalSearchOverlay.qml" as "GlobalSearchOverlay.qml",
     "qml/AppController.qml" as "AppController.qml",
     "qml/SyncUiController.qml" as "SyncUiController.qml",
+    "qml/SearchNavigationController.qml" as "SearchNavigationController.qml",
+    "qml/ProjectInputDialog.qml" as "ProjectInputDialog.qml",
+    "qml/SyncFeedbackBanner.qml" as "SyncFeedbackBanner.qml",
+    "qml/WindowCloseController.qml" as "WindowCloseController.qml",
     "qml/ProjectController.qml" as "ProjectController.qml",
     "qml/StarMapController.qml" as "StarMapController.qml",
     "qml/WritingWorkspace.qml" as "WritingWorkspace.qml",
+    "qml/WritingStatusController.qml" as "WritingStatusController.qml",
+    "qml/WritingDraftRestoreController.qml" as "WritingDraftRestoreController.qml",
+    "qml/WritingChapterSession.js" as "WritingChapterSession.js",
+    "qml/WritingEmptySaveDialog.qml" as "WritingEmptySaveDialog.qml",
+    "qml/WritingLeftPaneHandle.qml" as "WritingLeftPaneHandle.qml",
+    "qml/WritingToolRailRestoreButton.qml" as "WritingToolRailRestoreButton.qml",
+    "qml/WritingWorkspaceShortcuts.qml" as "WritingWorkspaceShortcuts.qml",
     "qml/ChapterFindBar.qml" as "ChapterFindBar.qml",
     "qml/WritingTreeController.qml" as "WritingTreeController.qml",
     // Issue #833 复核3：章节导航内容组件，WritingWorkspace 直接实例化，
     // 漏登记时开发目录碰巧能找到，打包后组件不存在。
     "qml/WritingChapterNavigation.qml" as "WritingChapterNavigation.qml",
     "qml/EditorController.qml" as "EditorController.qml",
+    "qml/EditorCorrectionController.qml" as "EditorCorrectionController.qml",
+    "qml/EditorSaveController.qml" as "EditorSaveController.qml",
     // Issue #904：编辑区视口层组件，WritingWorkspace 直接实例化，漏登记时开发目录碰巧能找到、打包后组件不存在。
     "qml/EditorViewport.qml" as "EditorViewport.qml",
     // Issue #977：顶栏上移到 main.qml 的 DesktopTopBar，旧工作台外壳组件已删除；

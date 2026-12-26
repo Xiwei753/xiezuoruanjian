@@ -244,17 +244,18 @@ fn main_qml_routes_open_conflict_to_workspace() {
         "main.qml 必须接住 SyncPage 的 openConflict 信号"
     );
 
+    let search_nav = read_src("qml/SearchNavigationController.qml");
     let route = window_from(
-        &src,
+        &search_nav,
         "function openConflictInProject(targetKind, projectId, path)",
         1500,
     );
     assert!(
-        route.contains("appController.openWriting("),
+        route.contains("appControllerRef.openWriting("),
         "openConflict 必须打开对应作品，实际窗口:\n{route}"
     );
     assert!(
-        route.contains("window.pendingConflictPath = path"),
+        route.contains("pendingConflictPath = path"),
         "openConflict 必须记住待选中的冲突路径，实际窗口:\n{route}"
     );
     assert!(
@@ -262,7 +263,7 @@ fn main_qml_routes_open_conflict_to_workspace() {
         "openConflict 必须尝试立即应用待选中路径，实际窗口:\n{route}"
     );
 
-    let apply = window_from(&src, "function applyPendingConflictPath()", 700);
+    let apply = window_from(&search_nav, "function applyPendingConflictPath()", 700);
     assert!(
         apply.contains("openConflictPath(pendingConflictPath)"),
         "待选中路径必须通过 WritingWorkspace.openConflictPath 交付，实际窗口:\n{apply}"
@@ -279,7 +280,7 @@ fn main_qml_applies_pending_path_when_loader_loads() {
     let src = read_src("qml/main.qml");
     let loader = window_from(&src, "id: writingWorkspaceLoader", 500);
     assert!(
-        loader.contains("onLoaded: window.applyPendingConflictPath()"),
+        loader.contains("onLoaded:") && loader.contains("window.applyPendingConflictPath()"),
         "writingWorkspaceLoader 加载完成后必须补交待选中的冲突路径，实际窗口:\n{loader}"
     );
 }
@@ -292,13 +293,14 @@ fn main_qml_resolves_project_title_for_conflict_navigation() {
         src.contains("function projectTitleById(projectId)"),
         "main.qml 必须能按 projectId 解析作品标题"
     );
+    let search_nav = read_src("qml/SearchNavigationController.qml");
     let route = window_from(
-        &src,
+        &search_nav,
         "function openConflictInProject(targetKind, projectId, path)",
         900,
     );
     assert!(
-        route.contains("window.projectTitleById(projectId)"),
+        route.contains("projectTitleById(projectId)"),
         "openWriting 必须带上真实作品标题，实际窗口:\n{route}"
     );
 }

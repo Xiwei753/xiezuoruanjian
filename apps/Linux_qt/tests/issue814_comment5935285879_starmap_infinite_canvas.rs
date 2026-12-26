@@ -464,9 +464,18 @@ fn embed_shell_is_a_circle() {
 #[test]
 fn controller_uses_embed_diameter_constant() {
     let src = read_src("qml/StarMapGraphController.qml");
+    // 模型构建从 GraphController 拆到 StarMapGraphModel.js 后，Embed 宽高
+    // 仍必须来自 GraphController._embedDiameter，两处（旧 portal 归一 + 正式
+    // Embed）都用这一份直径，不得退回矩形默认尺寸。
+    let model = read_src("qml/StarMapGraphModel.js");
     assert!(
         src.contains("readonly property int _embedDiameter: 200"),
         "GraphController 必须有 Embed 直径常量 _embedDiameter: 200（DEFAULT_EMBED_DIAMETER）"
+    );
+    assert!(
+        src.contains("_embedDiameter, qsTr(\"节点内容缺失\")")
+            || (src.contains("buildModelData(") && src.contains("_embedDiameter")),
+        "GraphController 必须把 _embedDiameter 传给 StarMapGraphModel.buildModelData"
     );
     assert!(
         !src.contains("_embedDefaultWidth") && !src.contains("_embedDefaultHeight"),
@@ -474,14 +483,14 @@ fn controller_uses_embed_diameter_constant() {
     );
     // buildModels 里 Embed 的 width/height 必须用直径常量。
     // 旧 portal Node 归一到 Embed 和正常 Embed 两处都用 _embedDiameter。
-    let embed_const_count = src.matches("width: _embedDiameter").count();
+    let embed_const_count = model.matches("width: embedDiameter").count();
     assert!(
         embed_const_count >= 2,
-        "GraphController buildModels 里 Embed（含旧 portal 归一）必须用 width: _embedDiameter，实际 {embed_const_count} 处"
+        "GraphController buildModels 里 Embed（含旧 portal 归一）必须用 width: embedDiameter，实际 {embed_const_count} 处"
     );
-    let embed_height_const_count = src.matches("height: _embedDiameter").count();
+    let embed_height_const_count = model.matches("height: embedDiameter").count();
     assert!(
         embed_height_const_count >= 2,
-        "GraphController buildModels 里 Embed（含旧 portal 归一）必须用 height: _embedDiameter，实际 {embed_height_const_count} 处"
+        "GraphController buildModels 里 Embed（含旧 portal 归一）必须用 height: embedDiameter，实际 {embed_height_const_count} 处"
     );
 }

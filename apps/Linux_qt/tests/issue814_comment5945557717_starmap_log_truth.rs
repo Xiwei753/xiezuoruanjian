@@ -177,7 +177,8 @@ fn active_scene_move_end_uses_commit_return_values() {
 
 #[test]
 fn controller_create_edge_with_paths_returns_bool() {
-    let src = read_src(CONTROLLER);
+    // createEdgeWithPaths 实现位于 StarMapGraphCommands.js，守卫同样检查该实现。
+    let src = read_src("qml/StarMapGraphCommands.js");
     let window = function_window(&src, "function createEdgeWithPaths(", 700);
     assert!(
         window.contains("return false") && window.contains("return true"),
@@ -185,7 +186,7 @@ fn controller_create_edge_with_paths_returns_bool() {
     );
     // ensureBackend 失败也要返回 false，不能裸 return
     assert!(
-        window.contains("if (!ensureBackend()) return false;"),
+        window.contains("if (!ctx.ensureBackend()) return false;"),
         "createEdgeWithPaths 的 ensureBackend 失败分支必须 return false，实际窗口:\n{window}"
     );
 }

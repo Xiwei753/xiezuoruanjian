@@ -132,6 +132,12 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/MotionDisclosure.qml");
     println!("cargo:rerun-if-changed=qml/StarMapPage.qml");
     println!("cargo:rerun-if-changed=qml/StarMapWorkspace.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapWorkspaceNavigationPane.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapWorkspaceToolDrawer.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapWorkspaceLibraryPanels.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapWorkspaceLibraryController.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapWorkspaceTreeController.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapWorkspaceDialogs.qml");
     println!("cargo:rerun-if-changed=qml/StarMapBacklinkOverlay.qml");
     println!("cargo:rerun-if-changed=qml/ReferenceOverlay.qml");
     // Issue #822: 递归内容容器，替代已删除的 StarMapScene.qml
@@ -139,6 +145,14 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/StarMapCanvas.qml");
     // Issue #929: 独立画布的活动场景
     println!("cargo:rerun-if-changed=qml/StarMapActiveScene.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapActiveScenePreview.js");
+    println!("cargo:rerun-if-changed=qml/StarMapActiveSceneGeometry.js");
+    println!("cargo:rerun-if-changed=qml/StarMapActiveScenePaths.js");
+    println!("cargo:rerun-if-changed=qml/StarMapActiveSceneReferences.js");
+    println!("cargo:rerun-if-changed=qml/StarMapActiveSceneInteraction.js");
+    println!("cargo:rerun-if-changed=qml/StarMapActiveSceneEdgeLayers.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapActiveSceneEdgeLabel.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapActiveSceneNodeText.qml");
     // Issue #949: 星图穿越过渡的演出状态（唯一时间线）
     println!("cargo:rerun-if-changed=qml/StarMapViewportMotion.qml");
     // Issue #832: 星图唯一原始输入路由
@@ -154,12 +168,32 @@ fn main() {
     println!("cargo:rerun-if-changed=qml/StarMapEmbed.qml");
     // Issue #822 评论 5972557963: 跨层连线的宿主规划（纯路径算法）
     println!("cargo:rerun-if-changed=qml/StarMapPathPlanner.js");
+    // 拆分出的星图 JS 模块与界面组件
+    println!("cargo:rerun-if-changed=qml/StarMapGraphModel.js");
+    println!("cargo:rerun-if-changed=qml/StarMapGraphCommands.js");
+    println!("cargo:rerun-if-changed=qml/StarMapGraphEdgePreview.js");
+    println!("cargo:rerun-if-changed=qml/StarMapCanvasMenus.qml");
+    println!("cargo:rerun-if-changed=qml/StarMapCanvasDialogs.qml");
     println!("cargo:rerun-if-changed=qml/WritingWorkspace.qml");
+    println!("cargo:rerun-if-changed=qml/WritingStatusController.qml");
+    println!("cargo:rerun-if-changed=qml/WritingDraftRestoreController.qml");
+    println!("cargo:rerun-if-changed=qml/WritingChapterSession.js");
+    println!("cargo:rerun-if-changed=qml/WritingEmptySaveDialog.qml");
+    println!("cargo:rerun-if-changed=qml/WritingLeftPaneHandle.qml");
+    println!("cargo:rerun-if-changed=qml/WritingToolRailRestoreButton.qml");
+    println!("cargo:rerun-if-changed=qml/WritingWorkspaceShortcuts.qml");
     println!("cargo:rerun-if-changed=qml/ChapterFindBar.qml");
     println!("cargo:rerun-if-changed=qml/WritingTreeController.qml");
     // Issue #833 复核3：章节导航内容组件，与 WritingWorkspace 同批重编译。
     println!("cargo:rerun-if-changed=qml/WritingChapterNavigation.qml");
     println!("cargo:rerun-if-changed=qml/EditorController.qml");
+    println!("cargo:rerun-if-changed=qml/EditorCorrectionController.qml");
+    println!("cargo:rerun-if-changed=qml/EditorSaveController.qml");
+    println!("cargo:rerun-if-changed=qml/SyncUiController.qml");
+    println!("cargo:rerun-if-changed=qml/SearchNavigationController.qml");
+    println!("cargo:rerun-if-changed=qml/ProjectInputDialog.qml");
+    println!("cargo:rerun-if-changed=qml/SyncFeedbackBanner.qml");
+    println!("cargo:rerun-if-changed=qml/WindowCloseController.qml");
     // Issue #977：全窗口桌面顶栏，与 main.qml 同批重编译；旧工作台外壳组件已删除。
     println!("cargo:rerun-if-changed=qml/DesktopTopBar.qml");
     println!("cargo:rerun-if-changed=qml/WritingFormatGroup.qml");

@@ -21,7 +21,9 @@ fn read_src(rel: &str) -> String {
 
 #[test]
 fn edits_are_forwarded_instead_of_cursor_sentence_scans() {
-    let controller = read_src("qml/EditorController.qml");
+    let controller = read_src("qml/EditorController.qml")
+        + "\n"
+        + &read_src("qml/EditorCorrectionController.qml");
     assert!(controller.contains("apply_correction_edits("));
     assert!(controller.contains("request_correction_pending("));
     assert!(controller
@@ -42,7 +44,9 @@ fn edits_are_forwarded_instead_of_cursor_sentence_scans() {
 
 #[test]
 fn chapter_open_restores_cache_and_manual_check_remains() {
-    let controller = read_src("qml/EditorController.qml");
+    let controller = read_src("qml/EditorController.qml")
+        + "\n"
+        + &read_src("qml/EditorCorrectionController.qml");
     assert!(controller.contains("requestCorrectionSnapshot();"));
     assert!(controller.contains("function requestCorrectionChapter()"));
     assert!(controller.contains("function jumpToCorrection(suggestion)"));

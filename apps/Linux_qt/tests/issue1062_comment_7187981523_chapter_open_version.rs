@@ -81,6 +81,7 @@ fn chapter_open_dto_carries_core_version() {
 #[test]
 fn qml_requires_complete_version_before_loading_document() {
     let qml = read_src("qml/EditorController.qml");
+    let chapter_open = read_src("qml/EditorSaveController.qml");
 
     let validate = window(
         &qml,
@@ -114,7 +115,7 @@ fn qml_requires_complete_version_before_loading_document() {
     );
 
     let open = window(
-        &qml,
+        &chapter_open,
         "function loadChapterContentWithIds(",
         "// Issue #754 评论 5815901258: 清空当前章节编辑器状态。",
     );
