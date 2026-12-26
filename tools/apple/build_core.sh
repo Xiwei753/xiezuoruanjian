@@ -106,7 +106,12 @@ mkdir -p "$BINDINGS_DIR"
 echo "==> 生成 UniFFI Swift 绑定"
 HOST_LIB="$WORKSPACE_ROOT/target/release/libuniffi_writer_core.dylib"
 if [ ! -f "$HOST_LIB" ]; then
+    # cargo rustc 额外的 --crate-type cdylib 产物由 rustc 写入 deps 并使用哈希文件名。
+    HOST_LIB="$(find "$WORKSPACE_ROOT/target/release/deps" -maxdepth 1 -type f -name 'libuniffi_writer_core-*.dylib' -print 2>/dev/null | head -n 1)"
+fi
+if [ -z "$HOST_LIB" ] || [ ! -f "$HOST_LIB" ]; then
     echo "错误: 未生成宿主元数据库 $HOST_LIB" >&2
+    find "$WORKSPACE_ROOT/target/release" -maxdepth 2 -name 'libuniffi_writer_core*' -print >&2 || true
     exit 1
 fi
 (
