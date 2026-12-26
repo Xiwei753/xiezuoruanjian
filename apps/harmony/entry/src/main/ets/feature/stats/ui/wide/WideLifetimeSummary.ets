@@ -40,11 +40,10 @@ const LIFETIME_COLLAPSED_WIDTH: string = '67.5%'
 const WIDE_LIFETIME_EXPANDED_HEIGHT: number = 351
 const WIDE_LIFETIME_RECORDS_WEIGHT: number = 3.8
 const WIDE_LIFETIME_HEATMAP_WEIGHT: number = 4.0
-const LIFETIME_DRAWER_DURATION_MS: number = 260
-const LIFETIME_DRAWER_OFFSET: string = '18%'
 
 @Component
 export struct WideLifetimeSummary {
+  @Prop animateTransition: boolean = false
   @Prop explorer: WritingStatsExplorer = EMPTY_STATS_EXPLORER
   @Prop expanded: boolean = false
   @Prop isLoading: boolean = false
@@ -57,17 +56,23 @@ export struct WideLifetimeSummary {
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
 
-  private leftPanelTransition(): TransitionEffect {
-    return TransitionEffect.translate({ x: LIFETIME_DRAWER_OFFSET }).animation({
-      duration: LIFETIME_DRAWER_DURATION_MS,
-      curve: Curve.EaseOut
+  private collapsedTransition(): TransitionEffect {
+    if (!this.animateTransition) {
+      return TransitionEffect.IDENTITY
+    }
+    return TransitionEffect.translate({ x: '-100%' }).animation({
+      duration: 260,
+      curve: Curve.EaseInOut
     })
   }
 
-  private rightPanelTransition(): TransitionEffect {
-    return TransitionEffect.translate({ x: `-${LIFETIME_DRAWER_OFFSET}` }).animation({
-      duration: LIFETIME_DRAWER_DURATION_MS,
-      curve: Curve.EaseOut
+  private expandedTransition(): TransitionEffect {
+    if (!this.animateTransition) {
+      return TransitionEffect.IDENTITY
+    }
+    return TransitionEffect.translate({ x: '100%' }).animation({
+      duration: 260,
+      curve: Curve.EaseInOut
     })
   }
 
@@ -123,13 +128,7 @@ export struct WideLifetimeSummary {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .transition(TransitionEffect.translate({ y: '6%' }).animation({
-      duration: 220,
-      curve: Curve.EaseOut
-    }))
-    .onClick(() => {
-      this.onToggle()
-    })
+    .transition(this.collapsedTransition())
   }
 
   /** 展开态：整内容宽，只保留生涯纪录，按内容自然定高。 */
@@ -148,7 +147,6 @@ export struct WideLifetimeSummary {
           }
           .layoutWeight(WIDE_LIFETIME_RECORDS_WEIGHT)
           .height('100%')
-          .transition(this.leftPanelTransition())
 
           Column() {
             WidePeriodHeatmap({
@@ -169,7 +167,6 @@ export struct WideLifetimeSummary {
           .layoutWeight(WIDE_LIFETIME_HEATMAP_WEIGHT)
           .height('100%')
           .padding({ left: '0.4%', right: '2.4%', top: '2%', bottom: '2%' })
-          .transition(this.rightPanelTransition())
         }
         .width('100%')
         .layoutWeight(1)
@@ -185,13 +182,7 @@ export struct WideLifetimeSummary {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .transition(TransitionEffect.translate({ y: '6%' }).animation({
-      duration: 220,
-      curve: Curve.EaseOut
-    }))
-    .onClick(() => {
-      this.onToggle()
-    })
+    .transition(this.expandedTransition())
   }
 
   /** 概览摘要：始终显示 lifetime 真值；点整条切换展开 / 收起。 */
@@ -253,6 +244,9 @@ export struct WideLifetimeSummary {
     .width('100%')
     .padding({ left: 24, right: 24, top: 18, bottom: 18 })
     .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.onToggle()
+    })
   }
 
   /** 展开态：生涯纪录占满卡片宽度；年度码字热力图位于页面下方独立全宽区域。 */

@@ -64,12 +64,23 @@ function cardRangeText(card: WritingStatsPeriodCard): string {
 
 @Component
 export struct WidePeriodCards {
+  @Prop animateTransition: boolean = false
   @Prop cards: WritingStatsPeriodCard[] = []
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   @Prop isLoading: boolean = false
   onOpenPeriod: (preset: string) => void = (_preset: string) => {}
   onPickCustomRange: () => void = () => {}
   onRetry: () => void = () => {}
+
+  private cardsTransition(): TransitionEffect {
+    if (!this.animateTransition) {
+      return TransitionEffect.IDENTITY
+    }
+    return TransitionEffect.translate({ x: '-100%' }).animation({
+      duration: 260,
+      curve: Curve.EaseInOut
+    })
+  }
 
   build() {
     Column() {
@@ -89,10 +100,7 @@ export struct WidePeriodCards {
       }
     }
     .width('100%')
-    .transition(TransitionEffect.translate({ x: '8%' }).animation({
-      duration: 220,
-      curve: Curve.EaseOut
-    }))
+    .transition(this.cardsTransition())
   }
 
   /** Explorer 没有四卡时不留空白：占位与四卡整行保持同一比例，并保留重试入口。 */

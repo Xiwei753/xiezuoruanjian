@@ -81,6 +81,8 @@ export struct StatsScreen {
   @State adaptiveState: AdaptiveState = getAdaptiveState()
   @State useHdsNav: boolean = false
   @State headerActions: ActionSlot[] = []
+  // 页面首次挂载不播放展开动画；用户点击卡片或摘要后再启用抽屉过渡。
+  @State panelAnimationEnabled: boolean = false
 
 
   private adaptiveObserver: AdaptiveObserver | null = null
@@ -537,6 +539,7 @@ export struct StatsScreen {
 
   /** 宽屏点时段卡：数据与热力图备齐后再展开，展开过程不出现加载占位。 */
   private async openPeriodInWide(preset: string): Promise<void> {
+    this.panelAnimationEnabled = true
     const requestToken: string = `range:${++this.openRequestSeq}:${preset}`
     this.pendingOpenRequest = requestToken
     let cached: WritingStatsExplorer | null = this.cachedExplorer(preset, '', '')
@@ -561,6 +564,7 @@ export struct StatsScreen {
 
   /** 宽屏点生涯横条：展开 / 收起，展开前同样先备齐缓存。 */
   private async toggleLifetimePanel(): Promise<void> {
+    this.panelAnimationEnabled = true
     if (this.expandedPanel === STATS_PANEL_LIFETIME) {
       this.pendingOpenRequest = ''
       this.expandedPanel = STATS_PANEL_NONE
@@ -590,6 +594,7 @@ export struct StatsScreen {
   }
 
   private closeExpandedPanel(): void {
+    this.panelAnimationEnabled = true
     this.pendingOpenRequest = ''
     this.expandedPanel = STATS_PANEL_NONE
     this.updateContinuationSnapshot()
@@ -686,6 +691,7 @@ export struct StatsScreen {
         }
       } else if (this.layoutMode === WideLayoutMode.Wide) {
         WideStatisticsPage({
+          animateTransition: this.panelAnimationEnabled,
           explorer: this.explorer,
           selectedPeriod: this.selectedPeriod,
           selectionMatches: this.explorerMatchesSelection(),

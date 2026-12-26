@@ -44,6 +44,7 @@ const WIDE_BOTTOM_INSET_ASPECT: number = 30.4
 
 @Component
 export struct WideStatisticsPage {
+  @Prop animateTransition: boolean = false
   @Prop explorer: WritingStatsExplorer = EMPTY_STATS_EXPLORER
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   @Prop expandedPanel: string = STATS_PANEL_NONE
@@ -78,6 +79,7 @@ export struct WideStatisticsPage {
 
             Row() {
               WideLifetimeSummary({
+                animateTransition: this.animateTransition,
                 explorer: this.explorer,
                 expanded: this.expandedPanel === STATS_PANEL_LIFETIME,
                 isLoading: this.isLoading,
@@ -101,6 +103,7 @@ export struct WideStatisticsPage {
             }
             .width('100%')
             .justifyContent(FlexAlign.Center)
+            .clip(true)
 
             if (this.expandedPanel === STATS_PANEL_LIFETIME) {
               // 生涯展开态没有四卡区，陪伴条直接跟在展开框后，但留白比普通段间距大。
@@ -112,6 +115,7 @@ export struct WideStatisticsPage {
                 if (this.selectionMatches) {
                   if (this.expandedPanel === STATS_PANEL_RANGE) {
                     WidePeriodExpanded({
+                      animateTransition: this.animateTransition,
                       selectedPeriod: this.selectedPeriod,
                       selected: this.explorer.selected,
                       selectionMatches: this.selectionMatches,
@@ -171,6 +175,7 @@ export struct WideStatisticsPage {
   @Builder
   PeriodCards() {
     WidePeriodCards({
+      animateTransition: this.animateTransition,
       cards: this.explorer.periodCards,
       selectedPeriod: this.selectedPeriod,
       isLoading: this.isLoading,

@@ -79,9 +79,20 @@ test('wide statistics expands and collapses with drawer motion', () => {
   for (const source of [cards, expanded, lifetime, wide]) {
     assert.doesNotMatch(source, /TransitionEffect\.opacity|TransitionEffect\.scale/)
   }
-  assert.match(cards, /TransitionEffect\.translate/)
-  assert.match(expanded, /TransitionEffect\.translate/)
-  assert.match(lifetime, /TransitionEffect\.translate/)
+  assert.match(cards, /TransitionEffect\.translate\(\{ x: '-100%' \}\)/)
+  assert.match(expanded, /TransitionEffect\.translate\(\{ x: '100%' \}\)/)
+  assert.match(lifetime, /TransitionEffect\.translate\(\{ x: '-100%' \}\)/)
+  assert.match(lifetime, /TransitionEffect\.translate\(\{ x: '100%' \}\)/)
+  for (const source of [cards, expanded, lifetime]) {
+    assert.match(source, /animateTransition: boolean = false/)
+    assert.match(source, /TransitionEffect\.IDENTITY/)
+    assert.match(source, /this\.animateTransition/)
+  }
+  assert.match(wide, /animateTransition: this\.animateTransition/)
+  assert.doesNotMatch(expanded, /leftPanelTransition|rightPanelTransition/)
+  assert.doesNotMatch(lifetime, /leftPanelTransition|rightPanelTransition/)
+  assert.equal((expanded.match(/this\.onClose\(\)/g) ?? []).length, 1)
+  assert.equal((lifetime.match(/this\.onToggle\(\)/g) ?? []).length, 1)
   assert.ok(cards.includes('$r(\'sys.symbol.chevron_right\')'))
   assert.ok(expanded.includes('$r(\'sys.symbol.chevron_left\')'))
   assert.ok(lifetime.includes("this.expanded ? $r('sys.symbol.chevron_left') : $r('sys.symbol.chevron_right')"))

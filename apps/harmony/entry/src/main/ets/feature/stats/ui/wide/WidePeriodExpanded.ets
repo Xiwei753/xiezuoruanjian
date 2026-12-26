@@ -37,11 +37,10 @@ const WIDE_EXPANDED_ASPECT: number = 2.78
 const WIDE_SUMMARY_WEIGHT: number = 2.2
 const WIDE_RECORDS_WEIGHT: number = 3.8
 const WIDE_HEATMAP_WEIGHT: number = 4.0
-const PANEL_SLIDE_DURATION_MS: number = 260
-const PANEL_SLIDE_OFFSET: string = '18%'
 
 @Component
 export struct WidePeriodExpanded {
+  @Prop animateTransition: boolean = false
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   @Prop selected: WritingStatsSelectedPeriod = EMPTY_STATS_EXPLORER.selected
   @Prop historyScope: string = 'localEvents'
@@ -54,20 +53,6 @@ export struct WidePeriodExpanded {
   onClose: () => void = () => {}
   onRetryPeriodHeatmap: () => void = () => {}
   onVisiblePeriodHeatmapYears: (years: number[]) => void = (_years: number[]) => {}
-
-  private leftPanelTransition(): TransitionEffect {
-    return TransitionEffect.translate({ x: PANEL_SLIDE_OFFSET }).animation({
-      duration: PANEL_SLIDE_DURATION_MS,
-      curve: Curve.EaseOut
-    })
-  }
-
-  private rightPanelTransition(): TransitionEffect {
-    return TransitionEffect.translate({ x: `-${PANEL_SLIDE_OFFSET}` }).animation({
-      duration: PANEL_SLIDE_DURATION_MS,
-      curve: Curve.EaseOut
-    })
-  }
 
   private recordValueText(record: WritingStatsRecord, unit: string): string {
     if (record.value === null) {
@@ -83,6 +68,16 @@ export struct WidePeriodExpanded {
     return formatDurationHuman(record.value)
   }
 
+  private expandedTransition(): TransitionEffect {
+    if (!this.animateTransition) {
+      return TransitionEffect.IDENTITY
+    }
+    return TransitionEffect.translate({ x: '100%' }).animation({
+      duration: 260,
+      curve: Curve.EaseInOut
+    })
+  }
+
   build() {
     Column() {
       if (this.selectionMatches) {
@@ -94,13 +89,7 @@ export struct WidePeriodExpanded {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .onClick(() => {
-      this.onClose()
-    })
-    .transition(TransitionEffect.translate({ x: '8%' }).animation({
-      duration: 220,
-      curve: Curve.EaseOut
-    }))
+    .transition(this.expandedTransition())
   }
 
   @Builder
@@ -181,7 +170,9 @@ export struct WidePeriodExpanded {
     .height('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ left: '2.4%', right: '1.6%', top: '2%', bottom: '1.8%' })
-    .transition(this.leftPanelTransition())
+    .onClick(() => {
+      this.onClose()
+    })
   }
 
   /** 中列：最多 / 最快 / 最长 / 连续四项纪录，和原图一样只排标签与值。 */
@@ -254,6 +245,5 @@ export struct WidePeriodExpanded {
     .layoutWeight(WIDE_HEATMAP_WEIGHT)
     .height('100%')
     .padding({ left: '0.4%', right: '2.4%', top: '2%', bottom: '2%' })
-    .transition(this.rightPanelTransition())
   }
 }
