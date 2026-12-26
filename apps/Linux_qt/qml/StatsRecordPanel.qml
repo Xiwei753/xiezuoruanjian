@@ -34,7 +34,8 @@ Kirigami.ShadowedRectangle {
     border.color: root.flat ? "transparent" : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     border.width: root.flat ? 0 : 1
 
-    // 窄屏自然高度按内容算；宽屏展开态由页面给 fillHeight。
+    // 高度按内容算；columns=1 的数据列在展开区滚动容器里随内容伸展，
+    // 不再用 fillHeight 撑高度，避免子项溢出到下面的统计区。
     implicitHeight: panelColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
 
     function recordValue(key) {
@@ -115,53 +116,48 @@ Kirigami.ShadowedRectangle {
             Layout.fillWidth: true
             text: root.title
             color: Kirigami.Theme.textColor
-            visible: !root.flat
+            font.weight: Font.DemiBold
+            visible: root.title.length > 0
         }
 
-        Item {
+        ColumnLayout {
             Layout.fillWidth: true
-            Layout.fillHeight: root.columns === 1
+            spacing: Kirigami.Units.smallSpacing
             visible: root.columns === 1
 
-            ColumnLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Kirigami.Units.smallSpacing
+            Repeater {
+                model: root.entries
 
-                Repeater {
-                    model: root.entries
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
 
-                    delegate: RowLayout {
-                        required property var modelData
+                    Label {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 7
+                        text: modelData.label
+                        color: Kirigami.Theme.disabledTextColor
+                        font: Kirigami.Theme.smallFont
+                    }
+
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: Kirigami.Units.largeSpacing
+                        spacing: 2
 
-                        Label {
-                            Layout.preferredWidth: Kirigami.Units.gridUnit * 7
-                            text: modelData.label
-                            color: Kirigami.Theme.disabledTextColor
+                        Kirigami.Heading {
+                            level: 3
+                            Layout.fillWidth: true
+                            text: modelData.value
+                            color: Kirigami.Theme.textColor
+                            wrapMode: Text.Wrap
                         }
 
-                        ColumnLayout {
+                        Label {
                             Layout.fillWidth: true
-                            spacing: 2
-
-                            Kirigami.Heading {
-                                level: 3
-                                Layout.fillWidth: true
-                                text: modelData.value
-                                color: Kirigami.Theme.textColor
-                                wrapMode: Text.Wrap
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.date.length ? modelData.date : qsTr("暂无记录")
-                                font: Kirigami.Theme.smallFont
-                                color: Kirigami.Theme.disabledTextColor
-                                wrapMode: Text.Wrap
-                            }
+                            text: modelData.date.length ? modelData.date : qsTr("暂无记录")
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.disabledTextColor
+                            wrapMode: Text.Wrap
                         }
                     }
                 }

@@ -2,8 +2,9 @@
 // StatsSourcePanel.qml — 统计详情的贡献来源与星图统计
 // =============================================================================
 //
-// 从 Explorer 快照里搬运 Core 已聚合好的来源/对象/AI/星图事实，只做格式化，
-// 不在端侧重算。区段与数值按粗细/字号分层：标题加粗、主指标突出、明细弱化。
+// 沿用常见统计页的「概览数字 + 分组列表」结构，不把 Core 的每个字段都
+// 直接铺成一句话；只展示能解释写作构成的汇总和排行，完整数据仍可从
+// Explorer 快照读取。纯展示组件，所有数字来自 Core，不在端侧聚合。
 // =============================================================================
 
 import QtQuick
@@ -25,49 +26,6 @@ ColumnLayout {
     readonly property bool hasContributions: contributions !== null && contributions !== undefined
     readonly property bool hasStarMap: starMap !== null && starMap !== undefined
 
-    readonly property var contributionLines: {
-        if (!hasContributions) return []
-        const t = totalCounts || ({})
-        return [
-            {
-                "label": qsTr("当前保留"),
-                "value": formatNum(contributions.retainedTotalChars) + " " + qsTr("字"),
-                "primary": true
-            },
-            {
-                "label": qsTr("历史操作"),
-                "value": formatNum(t.operations) + " " + qsTr("次")
-            },
-            {
-                "label": qsTr("增删改"),
-                "value": qsTr("新增 %1 · 删除 %2 · 修改 %3 字")
-                    .arg(formatNum(t.insertedChars))
-                    .arg(formatNum(t.deletedChars))
-                    .arg(formatNum(t.modifiedChars))
-            },
-            {
-                "label": qsTr("对象"),
-                "value": qsTr("创建 %1 · 更新 %2 · 删除 %3")
-                    .arg(formatNum(t.createdObjects))
-                    .arg(formatNum(t.updatedObjects))
-                    .arg(formatNum(t.deletedObjects))
-            },
-            {
-                "label": qsTr("连接"),
-                "value": qsTr("连接 %1 · 断开 %2")
-                    .arg(formatNum(t.linkedObjects))
-                    .arg(formatNum(t.unlinkedObjects))
-            },
-            {
-                "label": qsTr("AI 方向"),
-                "value": qsTr("输入 %1 · 输出 %2 字 · 事件 %3")
-                    .arg(formatNum(t.aiInputChars))
-                    .arg(formatNum(t.aiOutputChars))
-                    .arg(formatNum(t.aiDirectionOperations))
-            }
-        ]
-    }
-
     readonly property var actorRows: {
         var rows = []
         for (var i = 0; i < actors.length; i++) {
@@ -75,10 +33,8 @@ ColumnLayout {
             var counts = item.counts || ({})
             rows.push({
                 "title": actorLabel(item.actor),
-                "detail": qsTr("操作 %1 · 新增 %2 · 删除 %3 · 保留 %4 字")
+                "detail": qsTr("%1 次 · %2 字")
                     .arg(formatNum(counts.operations))
-                    .arg(formatNum(counts.insertedChars))
-                    .arg(formatNum(counts.deletedChars))
                     .arg(formatNum(item.retainedChars))
             })
         }
@@ -86,89 +42,49 @@ ColumnLayout {
     }
 
     readonly property var objectTypeRows: {
+        var sorted = objectTypes.slice()
+        sorted.sort(function(a, b) {
+            var aRetained = Number((a && a.retainedChars) || 0)
+            var bRetained = Number((b && b.retainedChars) || 0)
+            if (bRetained !== aRetained) return bRetained - aRetained
+            return Number(((b && b.counts) || {}).operations || 0)
+                - Number(((a && a.counts) || {}).operations || 0)
+        })
         var rows = []
-        for (var i = 0; i < objectTypes.length; i++) {
-            var item = objectTypes[i] || ({})
+        for (var i = 0; i < Math.min(sorted.length, 5); i++) {
+            var item = sorted[i] || ({})
             var counts = item.counts || ({})
             rows.push({
                 "title": objectTypeLabel(item.objectType),
-                "detail": qsTr("操作 %1 · 新增 %2 · 删除 %3 · 保留 %4 字")
+                "detail": qsTr("%1 次 · %2 字")
                     .arg(formatNum(counts.operations))
-                    .arg(formatNum(counts.insertedChars))
-                    .arg(formatNum(counts.deletedChars))
                     .arg(formatNum(item.retainedChars))
             })
         }
         return rows
     }
 
-    readonly property var deviceRows: {
-        var rows = []
-        for (var i = 0; i < devices.length; i++) {
-            var item = devices[i] || ({})
-            var counts = item.counts || ({})
-            rows.push({
-                "title": String(item.deviceId || qsTr("未知设备")),
-                "detail": qsTr("操作 %1 · 新增 %2 · 删除 %3 · 修改 %4 字")
-                    .arg(formatNum(counts.operations))
-                    .arg(formatNum(counts.insertedChars))
-                    .arg(formatNum(counts.deletedChars))
-                    .arg(formatNum(counts.modifiedChars))
-            })
-        }
-        return rows
-    }
-
-    readonly property var starMapLines: {
-        if (!hasStarMap) return []
-        const s = starMap || ({})
-        return [
-            {
-                "label": qsTr("当前保留"),
-                "value": formatNum(s.currentChars) + " " + qsTr("字"),
-                "primary": true
-            },
-            {
-                "label": qsTr("增删改"),
-                "value": qsTr("新增 %1 · 删除 %2 · 修改 %3 字")
-                    .arg(formatNum(s.insertedChars))
-                    .arg(formatNum(s.deletedChars))
-                    .arg(formatNum(s.modifiedChars))
-            },
-            {
-                "label": qsTr("操作"),
-                "value": qsTr("共 %1 次 · 人工 %2 · AI %3")
-                    .arg(formatNum(s.totalOperations))
-                    .arg(formatNum(s.humanOperations))
-                    .arg(formatNum(s.aiOperations))
-            },
-            {
-                "label": qsTr("活跃时长"),
-                "value": formatDuration(s.activeSeconds)
-            },
-            {
-                "label": qsTr("星图数"),
-                "value": formatNum(s.totalRecords) + " " + qsTr("个")
-            }
-        ]
-    }
+    readonly property int hiddenObjectTypes: Math.max(0, objectTypes.length - 5)
 
     readonly property var starMapRows: {
+        var sorted = starMaps.slice()
+        sorted.sort(function(a, b) {
+            return Number((b && b.currentChars) || 0) - Number((a && a.currentChars) || 0)
+        })
         var rows = []
-        for (var i = 0; i < starMaps.length; i++) {
-            var item = starMaps[i] || ({})
+        for (var i = 0; i < Math.min(sorted.length, 5); i++) {
+            var item = sorted[i] || ({})
             rows.push({
                 "title": String(item.title || qsTr("未命名星图")),
-                "detail": qsTr("当前 %1 字 · 操作 %2 · 活跃 %3")
-                    .arg(formatNum(item.currentChars))
-                    .arg(formatNum(item.totalOperations))
-                    .arg(formatDuration(item.activeSeconds))
+                "detail": formatNum(item.currentChars) + " " + qsTr("字")
             })
         }
         return rows
     }
 
-    spacing: Kirigami.Units.smallSpacing
+    readonly property int hiddenStarMaps: Math.max(0, starMaps.length - 5)
+
+    spacing: Kirigami.Units.largeSpacing
     visible: hasContributions || hasStarMap
 
     function formatNum(n) {
@@ -226,6 +142,46 @@ ColumnLayout {
         return String(type || qsTr("未知"))
     }
 
+    function contributionMetaLine() {
+        if (!hasContributions) return ""
+        const t = totalCounts || ({})
+        const parts = []
+        parts.push(qsTr("新增 %1 · 删除 %2 · 修改 %3 字")
+            .arg(formatNum(t.insertedChars))
+            .arg(formatNum(t.deletedChars))
+            .arg(formatNum(t.modifiedChars)))
+        if (t.createdObjects || t.updatedObjects || t.deletedObjects) {
+            parts.push(qsTr("对象 %1 创建 · %2 更新 · %3 删除")
+                .arg(formatNum(t.createdObjects))
+                .arg(formatNum(t.updatedObjects))
+                .arg(formatNum(t.deletedObjects)))
+        }
+        if (t.linkedObjects || t.unlinkedObjects) {
+            parts.push(qsTr("连接 %1 · 断开 %2")
+                .arg(formatNum(t.linkedObjects))
+                .arg(formatNum(t.unlinkedObjects)))
+        }
+        if (t.aiInputChars || t.aiOutputChars || t.aiDirectionOperations) {
+            parts.push(qsTr("AI 输入 %1 · 输出 %2 字")
+                .arg(formatNum(t.aiInputChars))
+                .arg(formatNum(t.aiOutputChars)))
+        }
+        if (devices.length > 0)
+            parts.push(qsTr("%1 台设备").arg(formatNum(devices.length)))
+        return parts.join("  ·  ")
+    }
+
+    function starMapMetaLine() {
+        if (!hasStarMap) return ""
+        const s = starMap || ({})
+        return qsTr("人工 %1 次 · AI %2 次 · 活跃 %3 · 共 %4 个星图")
+            .arg(formatNum(s.humanOperations))
+            .arg(formatNum(s.aiOperations))
+            .arg(formatDuration(s.activeSeconds))
+            .arg(formatNum(s.totalRecords))
+    }
+
+    // ── 贡献来源 ──
     RowLayout {
         Layout.fillWidth: true
         visible: root.hasContributions
@@ -247,38 +203,70 @@ ColumnLayout {
         }
     }
 
-    Repeater {
-        model: root.contributionLines
+    RowLayout {
+        Layout.fillWidth: true
+        visible: root.hasContributions
+        spacing: Kirigami.Units.largeSpacing
 
-        delegate: RowLayout {
-            required property var modelData
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: Kirigami.Units.largeSpacing
-
-            Label {
-                Layout.preferredWidth: Math.round(Kirigami.Units.gridUnit * 7)
-                text: modelData.label
-                color: Kirigami.Theme.disabledTextColor
-                font: Kirigami.Theme.smallFont
-                elide: Text.ElideRight
-            }
+            spacing: 0
 
             Label {
                 Layout.fillWidth: true
-                text: modelData.value
+                text: qsTr("当前保留")
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+            }
+
+            Kirigami.Heading {
+                level: 4
+                Layout.fillWidth: true
+                text: root.formatNum(root.contributions ? root.contributions.retainedTotalChars : null) + " " + qsTr("字")
                 color: Kirigami.Theme.textColor
-                font.weight: modelData.primary ? Font.DemiBold : Font.Normal
-                wrapMode: Text.Wrap
+                font.weight: Font.Bold
+                elide: Text.ElideRight
             }
         }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("历史操作")
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+            }
+
+            Kirigami.Heading {
+                level: 4
+                Layout.fillWidth: true
+                text: root.formatNum(root.totalCounts ? root.totalCounts.operations : null) + " " + qsTr("次")
+                color: Kirigami.Theme.textColor
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+            }
+        }
+    }
+
+    Label {
+        Layout.fillWidth: true
+        visible: root.hasContributions
+        text: root.contributionMetaLine()
+        color: Kirigami.Theme.disabledTextColor
+        font: Kirigami.Theme.smallFont
+        wrapMode: Text.WordWrap
     }
 
     ColumnLayout {
         Layout.fillWidth: true
         visible: root.actorRows.length > 0
-        spacing: 2
+        spacing: Kirigami.Units.smallSpacing
 
         Label {
+            Layout.fillWidth: true
             text: qsTr("按作者")
             color: Kirigami.Theme.disabledTextColor
             font: Kirigami.Theme.smallFont
@@ -286,13 +274,25 @@ ColumnLayout {
 
         Repeater {
             model: root.actorRows
-            delegate: Label {
+
+            delegate: RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                text: modelData.title + " · " + modelData.detail
-                color: Kirigami.Theme.textColor
-                font: Kirigami.Theme.smallFont
-                wrapMode: Text.Wrap
+                spacing: Kirigami.Units.smallSpacing
+
+                Label {
+                    Layout.fillWidth: true
+                    text: modelData.title
+                    color: Kirigami.Theme.textColor
+                    font: Kirigami.Theme.smallFont
+                    elide: Text.ElideRight
+                }
+
+                Label {
+                    text: modelData.detail
+                    color: Kirigami.Theme.textColor
+                    font: Kirigami.Theme.smallFont
+                }
             }
         }
     }
@@ -300,62 +300,58 @@ ColumnLayout {
     ColumnLayout {
         Layout.fillWidth: true
         visible: root.objectTypeRows.length > 0
-        spacing: 2
+        spacing: Kirigami.Units.smallSpacing
 
         Label {
-            text: qsTr("按对象类型")
+            Layout.fillWidth: true
+            text: qsTr("按对象")
             color: Kirigami.Theme.disabledTextColor
             font: Kirigami.Theme.smallFont
         }
 
         Repeater {
             model: root.objectTypeRows
-            delegate: Label {
+
+            delegate: RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                text: modelData.title + " · " + modelData.detail
-                color: Kirigami.Theme.textColor
-                font: Kirigami.Theme.smallFont
-                wrapMode: Text.Wrap
+                spacing: Kirigami.Units.smallSpacing
+
+                Label {
+                    Layout.fillWidth: true
+                    text: modelData.title
+                    color: Kirigami.Theme.textColor
+                    font: Kirigami.Theme.smallFont
+                    elide: Text.ElideRight
+                }
+
+                Label {
+                    text: modelData.detail
+                    color: Kirigami.Theme.textColor
+                    font: Kirigami.Theme.smallFont
+                }
             }
         }
-    }
-
-    ColumnLayout {
-        Layout.fillWidth: true
-        visible: root.deviceRows.length > 0
-        spacing: 2
 
         Label {
-            text: qsTr("设备")
+            Layout.fillWidth: true
+            visible: root.hiddenObjectTypes > 0
+            text: qsTr("另有 %1 类对象").arg(root.hiddenObjectTypes)
             color: Kirigami.Theme.disabledTextColor
             font: Kirigami.Theme.smallFont
-        }
-
-        Repeater {
-            model: root.deviceRows
-            delegate: Label {
-                required property var modelData
-                Layout.fillWidth: true
-                text: modelData.title + " · " + modelData.detail
-                color: Kirigami.Theme.textColor
-                font: Kirigami.Theme.smallFont
-                elide: Text.ElideMiddle
-            }
         }
     }
 
     Rectangle {
         Layout.fillWidth: true
-        Layout.topMargin: Kirigami.Units.smallSpacing
-        Layout.bottomMargin: Kirigami.Units.smallSpacing
         implicitHeight: 1
-        visible: root.hasContributions && root.hasStarMap
         color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor,
                                                        Kirigami.Theme.textColor,
                                                        Kirigami.Theme.frameContrast)
+        visible: root.hasContributions && root.hasStarMap
     }
 
+    // ── 星图统计 ──
     RowLayout {
         Layout.fillWidth: true
         visible: root.hasStarMap
@@ -377,53 +373,105 @@ ColumnLayout {
         }
     }
 
-    Repeater {
-        model: root.starMapLines
+    RowLayout {
+        Layout.fillWidth: true
+        visible: root.hasStarMap
+        spacing: Kirigami.Units.largeSpacing
 
-        delegate: RowLayout {
-            required property var modelData
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: Kirigami.Units.largeSpacing
-
-            Label {
-                Layout.preferredWidth: Math.round(Kirigami.Units.gridUnit * 7)
-                text: modelData.label
-                color: Kirigami.Theme.disabledTextColor
-                font: Kirigami.Theme.smallFont
-                elide: Text.ElideRight
-            }
+            spacing: 0
 
             Label {
                 Layout.fillWidth: true
-                text: modelData.value
+                text: qsTr("当前保留")
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+            }
+
+            Kirigami.Heading {
+                level: 4
+                Layout.fillWidth: true
+                text: root.formatNum(root.starMap ? root.starMap.currentChars : null) + " " + qsTr("字")
                 color: Kirigami.Theme.textColor
-                font.weight: modelData.primary ? Font.DemiBold : Font.Normal
-                wrapMode: Text.Wrap
+                font.weight: Font.Bold
+                elide: Text.ElideRight
             }
         }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("累计操作")
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+            }
+
+            Kirigami.Heading {
+                level: 4
+                Layout.fillWidth: true
+                text: root.formatNum(root.starMap ? root.starMap.totalOperations : null) + " " + qsTr("次")
+                color: Kirigami.Theme.textColor
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+            }
+        }
+    }
+
+    Label {
+        Layout.fillWidth: true
+        visible: root.hasStarMap
+        text: root.starMapMetaLine()
+        color: Kirigami.Theme.disabledTextColor
+        font: Kirigami.Theme.smallFont
+        wrapMode: Text.WordWrap
     }
 
     ColumnLayout {
         Layout.fillWidth: true
         visible: root.starMapRows.length > 0
-        spacing: 2
+        spacing: Kirigami.Units.smallSpacing
 
         Label {
-            text: qsTr("各星图")
+            Layout.fillWidth: true
+            text: qsTr("字数最多的星图")
             color: Kirigami.Theme.disabledTextColor
             font: Kirigami.Theme.smallFont
         }
 
         Repeater {
             model: root.starMapRows
-            delegate: Label {
+
+            delegate: RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                text: modelData.title + " · " + modelData.detail
-                color: Kirigami.Theme.textColor
-                font: Kirigami.Theme.smallFont
-                wrapMode: Text.Wrap
+                spacing: Kirigami.Units.smallSpacing
+
+                Label {
+                    Layout.fillWidth: true
+                    text: modelData.title
+                    color: Kirigami.Theme.textColor
+                    font: Kirigami.Theme.smallFont
+                    elide: Text.ElideRight
+                }
+
+                Label {
+                    text: modelData.detail
+                    color: Kirigami.Theme.textColor
+                    font: Kirigami.Theme.smallFont
+                }
             }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: root.hiddenStarMaps > 0
+            text: qsTr("另有 %1 个星图").arg(root.hiddenStarMaps)
+            color: Kirigami.Theme.disabledTextColor
+            font: Kirigami.Theme.smallFont
         }
     }
 }

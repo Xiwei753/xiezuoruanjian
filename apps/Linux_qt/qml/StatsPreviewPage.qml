@@ -30,6 +30,8 @@
 //   - Issue #980：移除页内追踪副标题，主体含底部陪伴条整体上移，横条下留白。
 //   - Issue #1014：移除独立「贡献来源」卡；逐日 actor 操作明细随
 //     contributions.dayActors 交给热力图，在选中日期后就地展示。
+//   - 2026-12-26：详情区重新展示贡献来源与星图统计，但按概览数字和分组
+//     排行收拢，只列 Top 项，避免把 Core 原始字段铺成整墙文字。
 // =============================================================================
 
 import QtQuick
@@ -587,11 +589,14 @@ Rectangle {
                                 ColumnLayout {
                                     Layout.preferredWidth: Math.min(parent.width * 0.58,
                                                                    Math.max(Kirigami.Units.gridUnit * 24, implicitWidth))
-                                    spacing: 1
+                                    spacing: 2
 
+                                    // 历史口径来自 Core：本机 / 已同步设备 / 同步不完整，不因打开同步开关就宣称全量。
                                     Label {
                                         Layout.fillWidth: true
                                         text: root.lifetimeRangeText()
+                                            + (root.historyScopeText().length > 0
+                                               ? " · " + root.historyScopeText() : "")
                                         color: Kirigami.Theme.textColor
                                         elide: Text.ElideRight
                                     }
@@ -606,44 +611,25 @@ Rectangle {
                                                                     ? root._lifetimeAvgDayValue
                                                                     : null))
                                         color: Kirigami.Theme.textColor
-                                        font.weight: Font.DemiBold
                                         elide: Text.ElideRight
                                     }
 
                                     Label {
                                         Layout.fillWidth: true
-                                        text: root.coverageTextFor(root.lifetime)
-                                        color: Kirigami.Theme.disabledTextColor
-                                        font: Kirigami.Theme.smallFont
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: qsTr("写作 %1 天 · 共计 %2 天")
+                                        text: qsTr("写作 %1 / %2 天 · 逐字验证 %3 字")
                                             .arg(root.formatNum(root.val(root.lifetime, "writingDays")))
                                             .arg(root.formatNum(root._lifetimeDaysValid
                                                                 ? Math.round(root._lifetimeDaysValue)
                                                                 : null))
-                                        color: Kirigami.Theme.disabledTextColor
-                                        font: Kirigami.Theme.smallFont
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: qsTr("逐字验证 %1 字")
                                             .arg(root.formatNum(root.val(root.lifetime, "verifiedTypedChars")))
                                         color: Kirigami.Theme.disabledTextColor
                                         font: Kirigami.Theme.smallFont
                                         elide: Text.ElideRight
                                     }
 
-                                    // 历史口径来自 Core：本机 / 已同步设备 / 同步不完整，不因打开同步开关就宣称全量。
                                     Label {
                                         Layout.fillWidth: true
-                                        visible: root.historyScopeText() !== ""
-                                        text: root.historyScopeText()
+                                        text: root.coverageTextFor(root.lifetime)
                                         color: Kirigami.Theme.disabledTextColor
                                         font: Kirigami.Theme.smallFont
                                         elide: Text.ElideRight

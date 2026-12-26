@@ -1613,6 +1613,10 @@
         <source>逐字验证 %1 字</source>
         <translation>逐字验证 %1 字</translation>
     </message>
+    <message>
+        <source>写作 %1 / %2 天 · 逐字验证 %3 字</source>
+        <translation>写作 %1 / %2 天 · 逐字验证 %3 字</translation>
+    </message>
 </context>
 <context>
     <name>SyncPage</name>
@@ -5728,92 +5732,16 @@
 <context>
     <name>StatsSourcePanel</name>
     <message>
-        <source>当前保留</source>
-        <translation>当前保留</translation>
-    </message>
-    <message>
-        <source>字</source>
-        <translation>字</translation>
-    </message>
-    <message>
-        <source>历史操作</source>
-        <translation>历史操作</translation>
-    </message>
-    <message>
-        <source>次</source>
-        <translation>次</translation>
-    </message>
-    <message>
-        <source>增删改</source>
-        <translation>增删改</translation>
-    </message>
-    <message>
-        <source>新增 %1 · 删除 %2 · 修改 %3 字</source>
-        <translation>新增 %1 · 删除 %2 · 修改 %3 字</translation>
-    </message>
-    <message>
-        <source>对象</source>
-        <translation>对象</translation>
-    </message>
-    <message>
-        <source>创建 %1 · 更新 %2 · 删除 %3</source>
-        <translation>创建 %1 · 更新 %2 · 删除 %3</translation>
-    </message>
-    <message>
-        <source>连接</source>
-        <translation>连接</translation>
-    </message>
-    <message>
-        <source>连接 %1 · 断开 %2</source>
-        <translation>连接 %1 · 断开 %2</translation>
-    </message>
-    <message>
-        <source>AI 方向</source>
-        <translation>AI 方向</translation>
-    </message>
-    <message>
-        <source>输入 %1 · 输出 %2 字 · 事件 %3</source>
-        <translation>输入 %1 · 输出 %2 字 · 事件 %3</translation>
-    </message>
-    <message>
-        <source>操作 %1 · 新增 %2 · 删除 %3 · 保留 %4 字</source>
-        <translation>操作 %1 · 新增 %2 · 删除 %3 · 保留 %4 字</translation>
-    </message>
-    <message>
-        <source>未知设备</source>
-        <translation>未知设备</translation>
-    </message>
-    <message>
-        <source>操作 %1 · 新增 %2 · 删除 %3 · 修改 %4 字</source>
-        <translation>操作 %1 · 新增 %2 · 删除 %3 · 修改 %4 字</translation>
-    </message>
-    <message>
-        <source>操作</source>
-        <translation>操作</translation>
-    </message>
-    <message>
-        <source>共 %1 次 · 人工 %2 · AI %3</source>
-        <translation>共 %1 次 · 人工 %2 · AI %3</translation>
-    </message>
-    <message>
-        <source>活跃时长</source>
-        <translation>活跃时长</translation>
-    </message>
-    <message>
-        <source>星图数</source>
-        <translation>星图数</translation>
-    </message>
-    <message>
-        <source>个</source>
-        <translation>个</translation>
+        <source>%1 次 · %2 字</source>
+        <translation>%1 次 · %2 字</translation>
     </message>
     <message>
         <source>未命名星图</source>
         <translation>未命名星图</translation>
     </message>
     <message>
-        <source>当前 %1 字 · 操作 %2 · 活跃 %3</source>
-        <translation>当前 %1 字 · 操作 %2 · 活跃 %3</translation>
+        <source>字</source>
+        <translation>字</translation>
     </message>
     <message>
         <source>时</source>
@@ -5892,28 +5820,72 @@
         <translation>命名条目</translation>
     </message>
     <message>
+        <source>新增 %1 · 删除 %2 · 修改 %3 字</source>
+        <translation>新增 %1 · 删除 %2 · 修改 %3 字</translation>
+    </message>
+    <message>
+        <source>对象 %1 创建 · %2 更新 · %3 删除</source>
+        <translation>对象 %1 创建 · %2 更新 · %3 删除</translation>
+    </message>
+    <message>
+        <source>连接 %1 · 断开 %2</source>
+        <translation>连接 %1 · 断开 %2</translation>
+    </message>
+    <message>
+        <source>AI 输入 %1 · 输出 %2 字</source>
+        <translation>AI 输入 %1 · 输出 %2 字</translation>
+    </message>
+    <message>
+        <source>%1 台设备</source>
+        <translation>%1 台设备</translation>
+    </message>
+    <message>
+        <source>人工 %1 次 · AI %2 次 · 活跃 %3 · 共 %4 个星图</source>
+        <translation>人工 %1 次 · AI %2 次 · 活跃 %3 · 共 %4 个星图</translation>
+    </message>
+    <message>
         <source>贡献来源</source>
         <translation>贡献来源</translation>
+    </message>
+    <message>
+        <source>当前保留</source>
+        <translation>当前保留</translation>
+    </message>
+    <message>
+        <source>历史操作</source>
+        <translation>历史操作</translation>
+    </message>
+    <message>
+        <source>次</source>
+        <translation>次</translation>
     </message>
     <message>
         <source>按作者</source>
         <translation>按作者</translation>
     </message>
     <message>
-        <source>按对象类型</source>
-        <translation>按对象类型</translation>
+        <source>按对象</source>
+        <translation>按对象</translation>
     </message>
     <message>
-        <source>设备</source>
-        <translation>设备</translation>
+        <source>另有 %1 类对象</source>
+        <translation>另有 %1 类对象</translation>
     </message>
     <message>
         <source>星图统计</source>
         <translation>星图统计</translation>
     </message>
     <message>
-        <source>各星图</source>
-        <translation>各星图</translation>
+        <source>累计操作</source>
+        <translation>累计操作</translation>
+    </message>
+    <message>
+        <source>字数最多的星图</source>
+        <translation>字数最多的星图</translation>
+    </message>
+    <message>
+        <source>另有 %1 个星图</source>
+        <translation>另有 %1 个星图</translation>
     </message>
 </context>
 </TS>
