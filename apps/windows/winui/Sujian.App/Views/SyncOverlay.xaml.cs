@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -33,7 +32,7 @@ public sealed partial class SyncOverlay : UserControl
     private bool _syncing;
     private bool _hasSecret;
     private JsonElement? _lastConflicts;
-    private DispatcherQueueTimer? _progressTimer;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _progressTimer;
 
     /// <summary>浮层关闭后触发；由壳层恢复覆盖前的页面状态。</summary>
     public event Action? Closed;
@@ -378,7 +377,7 @@ public sealed partial class SyncOverlay : UserControl
         _progressTimer = null;
     }
 
-    private async void OnProgressTick(DispatcherQueueTimer sender, object args)
+    private async void OnProgressTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
     {
         if (!_syncing || !AppState.Instance.IsReady)
         {
