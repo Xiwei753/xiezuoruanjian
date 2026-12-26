@@ -74,9 +74,9 @@ jobs:
           set -euo pipefail
           mkdir -p build
           IPAD_UDID="$(xcrun simctl list devices available --json | python3 -c 'import json,sys
-data = json.load(sys.stdin).get("devices", {})
-devices = [device for runtime, items in data.items() if "iOS" in runtime for device in items if device.get("isAvailable") and "iPad" in device.get("name", "")]
-print(devices[0]["udid"] if devices else "")')"
+          data = json.load(sys.stdin).get("devices", {})
+          devices = [device for runtime, items in data.items() if "iOS" in runtime for device in items if device.get("isAvailable") and "iPad" in device.get("name", "")]
+          print(devices[0]["udid"] if devices else "")')"
           if [ -z "${IPAD_UDID}" ]; then
             echo "未找到可用的 iPad 模拟器" >&2
             exit 1
