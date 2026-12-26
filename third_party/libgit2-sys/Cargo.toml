@@ -70,6 +70,6 @@ features = ["parallel"]
 [build-dependencies.pkg-config]
 version = "0.3.15"
 
-[target."cfg(unix)".dependencies.openssl-sys]
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))'.dependencies.openssl-sys]
 version = "0.9.45"
 optional = true

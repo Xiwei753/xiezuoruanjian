@@ -1,0 +1,40 @@
+[package]
+name = "git2"
+version = "0.21.0"
+authors = ["Josh Triplett <josh@joshtriplett.org>", "Alex Crichton <alex@alexcrichton.com>"]
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["git"]
+repository = "https://github.com/rust-lang/git2-rs"
+documentation = "https://docs.rs/git2"
+description = """
+Bindings to libgit2 for interoperating with git repositories. This library is
+both threadsafe and memory safe and allows both reading and writing git
+repositories.
+"""
+categories = ["api-bindings"]
+edition = "2021"
+
+[dependencies]
+url = { version = "2.5.4", optional = true }
+bitflags = "2.1.0"
+libc = "0.2"
+log = "0.4.8"
+libgit2-sys = { version = "0.18.4" }
+
+# Apple 平台由 libgit2 的 SecureTransport 提供 HTTPS，不需要也不应构建
+# openssl-sys / openssl-probe（iOS 缺少系统 OpenSSL，上游 cfg 仅排除了 macOS）。
+[target."cfg(all(unix, not(any(target_os = \"macos\", target_os = \"ios\"))))".dependencies]
+openssl-sys = { version = "0.9.45", optional = true }
+openssl-probe = { version = "0.1", optional = true }
+
+[features]
+unstable = []
+unstable-sha256 = ["libgit2-sys/unstable-sha256"]
+default = []
+ssh = ["libgit2-sys/ssh", "cred"]
+https = ["libgit2-sys/https", "openssl-sys", "openssl-probe", "cred"]
+cred = ["dep:url"]
+vendored-libgit2 = ["libgit2-sys/vendored"]
+vendored-openssl = ["openssl-sys/vendored", "libgit2-sys/vendored-openssl"]
+zlib-ng-compat = ["libgit2-sys/zlib-ng-compat"]

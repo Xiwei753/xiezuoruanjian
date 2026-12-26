@@ -1,0 +1,27 @@
+[package]
+name = "writer-platform-apple"
+version = "0.1.0"
+edition = "2021"
+
+[lints]
+workspace = true
+
+[lib]
+name = "uniffi_writer_core"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = ["github-api", "git-https"]
+ai = ["writer_uniffi/ai"]
+github-api = ["writer_uniffi/github-api", "dep:reqwest"]
+git-https = ["writer_uniffi/git-https"]
+git-https-vendored-openssl = ["writer_uniffi/git-https-vendored-openssl"]
+
+[dependencies]
+writer_core = { path = "../../../core/writer_core" }
+writer_platform_api = { path = "../../../core/writer_platform_api" }
+writer_uniffi = { path = "../../../core/writer_uniffi" }
+serde = "1"
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json", "gzip"], optional = true }
+ctor = "0.2"

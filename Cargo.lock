@@ -1495,8 +1495,6 @@ dependencies = [
 [[package]]
 name = "git2"
 version = "0.21.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddddbf932745a6be37109b6112d3ee09696106f848449069d3a57bba937ab82e"
 dependencies = [
  "bitflags",
  "libc",
@@ -4692,6 +4690,19 @@ dependencies = [
  "reqwest",
  "writer_core",
  "writer_diagnostics",
+ "writer_platform_api",
+ "writer_uniffi",
+]
+
+[[package]]
+name = "writer-platform-apple"
+version = "0.1.0"
+dependencies = [
+ "ctor",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "writer_core",
  "writer_platform_api",
  "writer_uniffi",
 ]
