@@ -1,0 +1,72 @@
+name: Sujian Windows WinUI 3 x64 Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/windows/winui/**'
+      - 'platform/rust/windows_winui/**'
+      - 'platform/rust/windows/**'
+      - 'platform/rust/shared/**'
+      - 'core/**'
+      - 'crates/**'
+      - 'third_party/libgit2-sys/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'tools/windows/**'
+      - '.github/workflows/windows_winui_build.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/windows/winui/**'
+      - 'platform/rust/windows_winui/**'
+      - 'platform/rust/windows/**'
+      - 'platform/rust/shared/**'
+      - 'core/**'
+      - 'crates/**'
+      - 'third_party/libgit2-sys/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'tools/windows/**'
+      - '.github/workflows/windows_winui_build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-winui:
+    name: Build Windows WinUI 3 x64
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust MSVC
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: sujian-windows-winui-x64
+          cache-on-failure: true
+
+      - name: Build WinUI 3 client
+        shell: pwsh
+        run: ./tools/windows/build_winui.ps1 -Configuration Release
+
+      - name: Upload WinUI 3 build output
+        uses: actions/upload-artifact@v7
+        with:
+          name: sujian-windows-winui3-x64
+          path: apps/windows/winui/Sujian.App/bin/x64/Release/net8.0-windows10.0.19041.0/win-x64/
+          if-no-files-found: error
