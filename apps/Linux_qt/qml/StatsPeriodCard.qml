@@ -234,8 +234,6 @@ Kirigami.ShadowedRectangle {
         }
 
         // 柔性间距只放在信息段之间，避免标题上方或日期下方出现大空洞。
-        Item { Layout.fillHeight: true }
-
         Kirigami.Heading {
             level: 1
             Layout.fillWidth: true
@@ -243,8 +241,6 @@ Kirigami.ShadowedRectangle {
             color: Kirigami.Theme.textColor
             elide: Text.ElideRight
         }
-
-        Item { Layout.fillHeight: true }
 
         Kirigami.Heading {
             level: 3
@@ -255,8 +251,6 @@ Kirigami.ShadowedRectangle {
             color: Kirigami.Theme.textColor
             elide: Text.ElideRight
         }
-
-        Item { Layout.fillHeight: true }
 
         Kirigami.Heading {
             level: 3
@@ -273,8 +267,6 @@ Kirigami.ShadowedRectangle {
             font: Kirigami.Theme.smallFont
             elide: Text.ElideRight
         }
-
-        Item { Layout.fillHeight: true }
 
         Label {
             Layout.fillWidth: true
