@@ -286,12 +286,6 @@ Rectangle {
             .arg(root.formatMeasuredDuration(root.val(obj, "measuredWritingSeconds")))
     }
 
-    function hasUncoveredHistory(obj) {
-        var timed = root.val(obj, "timedHumanTypedChars")
-        var total = root.val(obj, "totalHumanTypedChars")
-        return timed !== null && total !== null && timed < total
-    }
-
     function lifetimeRangeText() {
         if (!root.lifetime) return "—"
         var first = root.formatDate(root.lifetime.firstWritingDate)
@@ -616,15 +610,6 @@ Rectangle {
                                         Layout.fillWidth: true
                                         text: root.coverageTextFor(root.lifetime)
                                         color: Kirigami.Theme.disabledTextColor
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Label {
-                                        Layout.fillWidth: true
-                                        visible: root.hasUncoveredHistory(root.lifetime)
-                                        text: qsTr("平均时速仅计入有会话计时覆盖的输入")
-                                        color: Kirigami.Theme.disabledTextColor
-                                        font: Kirigami.Theme.smallFont
                                         elide: Text.ElideRight
                                     }
 

@@ -1570,10 +1570,6 @@
         <translation>取消</translation>
     </message>
     <message>
-        <source>平均时速仅计入有会话计时覆盖的输入</source>
-        <translation>平均时速仅计入有会话计时覆盖的输入</translation>
-    </message>
-    <message>
         <source>年份</source>
         <translation>年份</translation>
     </message>
@@ -3168,10 +3164,6 @@
     <message>
         <source>平均 %1 字/时</source>
         <translation>平均 %1 字/时</translation>
-    </message>
-    <message>
-        <source>平均时速仅计入有会话计时覆盖的输入</source>
-        <translation>平均时速仅计入有会话计时覆盖的输入</translation>
     </message>
     <message>
         <source>时</source>

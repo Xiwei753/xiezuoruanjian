@@ -188,12 +188,6 @@ Kirigami.ShadowedRectangle {
             .arg(root.formatMeasuredDuration(root.val(root.periodSummary, "measuredWritingSeconds")))
     }
 
-    function hasUncoveredHistory() {
-        var timed = root.val(root.periodSummary, "timedHumanTypedChars")
-        var total = root.val(root.periodSummary, "totalHumanTypedChars")
-        return timed !== null && total !== null && timed < total
-    }
-
     readonly property string title: {
         switch (preset) {
         case "last7Days": return qsTr("近七天")
@@ -275,15 +269,6 @@ Kirigami.ShadowedRectangle {
         Label {
             Layout.fillWidth: true
             text: root.coverageText()
-            color: Kirigami.Theme.disabledTextColor
-            font: Kirigami.Theme.smallFont
-            elide: Text.ElideRight
-        }
-
-        Label {
-            Layout.fillWidth: true
-            visible: root.hasUncoveredHistory()
-            text: qsTr("平均时速仅计入有会话计时覆盖的输入")
             color: Kirigami.Theme.disabledTextColor
             font: Kirigami.Theme.smallFont
             elide: Text.ElideRight
