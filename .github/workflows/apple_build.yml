@@ -1,0 +1,80 @@
+name: Sujian Apple Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: Build macOS and iOS Simulator
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: sujian-apple
+          cache-on-failure: true
+
+      - name: Install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      - name: Show toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+          rustc --version
+          xcodegen --version
+
+      - name: Bootstrap Apple core and Xcode project
+        run: bash tools/apple/bootstrap.sh
+
+      - name: Build macOS app
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project apps/apple/Sujian.xcodeproj \
+            -scheme Sujian-macOS \
+            -configuration Debug \
+            -derivedDataPath build/DerivedData-macOS \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee build/apple-macos.log
+
+      - name: Build iOS Simulator app
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project apps/apple/Sujian.xcodeproj \
+            -scheme Sujian-iOS \
+            -configuration Debug \
+            -derivedDataPath build/DerivedData-iOS \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee build/apple-ios.log
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-build-logs
+          path: |
+            build/apple-macos.log
+            build/apple-ios.log
+          if-no-files-found: ignore
