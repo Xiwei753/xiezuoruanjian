@@ -34,7 +34,7 @@ Kirigami.ShadowedRectangle {
     border.color: root.flat ? "transparent" : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
     border.width: root.flat ? 0 : 1
 
-    // 高度按内容算；columns=1 的数据列在展开区滚动容器里随内容伸展，
+    // 高度按内容算；columns=1 的数据列直接参与展开区垂直布局，
     // 不再用 fillHeight 撑高度，避免子项溢出到下面的统计区。
     implicitHeight: panelColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
 

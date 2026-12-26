@@ -297,7 +297,7 @@ Rectangle {
         if (first === "" && last === "") {
             return root.historyScope === "localEvents" ? qsTr("暂无本机记录") : qsTr("暂无记录")
         }
-        return first + " – " + last
+        return qsTr("%1 起写 · 最近 %2").arg(first).arg(last)
     }
 
     // 历史口径标注：Core 返回 localEvents / syncedDevices / partialSync，未知值不显示。
@@ -616,11 +616,8 @@ Rectangle {
 
                                     Label {
                                         Layout.fillWidth: true
-                                        text: qsTr("写作 %1 / %2 天 · 逐字验证 %3 字")
+                                        text: qsTr("写作 %1 天 · 逐字验证 %2 字")
                                             .arg(root.formatNum(root.val(root.lifetime, "writingDays")))
-                                            .arg(root.formatNum(root._lifetimeDaysValid
-                                                                ? Math.round(root._lifetimeDaysValue)
-                                                                : null))
                                             .arg(root.formatNum(root.val(root.lifetime, "verifiedTypedChars")))
                                         color: Kirigami.Theme.disabledTextColor
                                         font: Kirigami.Theme.smallFont
@@ -678,18 +675,15 @@ Rectangle {
                                 columnSpacing: Kirigami.Units.largeSpacing
                                 rowSpacing: Kirigami.Units.largeSpacing
 
-                                ScrollView {
-                                    id: lifetimeFactsScroll
+                                Item {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     Layout.minimumWidth: Kirigami.Units.gridUnit * 18
                                     Layout.preferredWidth: 42
                                     clip: true
-                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                                    ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
                                     ColumnLayout {
-                                        width: lifetimeFactsScroll.availableWidth
+                                        width: parent.width
                                         spacing: Kirigami.Units.largeSpacing
 
                                         StatsRecordPanel {
@@ -700,6 +694,8 @@ Rectangle {
 
                                         StatsSourcePanel {
                                             Layout.fillWidth: true
+                                            Layout.leftMargin: Kirigami.Units.largeSpacing
+                                            Layout.rightMargin: Kirigami.Units.largeSpacing
                                             contributions: root.contributions
                                             starMap: root.starMap
                                         }
@@ -860,18 +856,15 @@ Rectangle {
                                 }
 
                                 // 中：纪录 + 贡献来源 / 星图统计；背景与边界由整张展开卡统一提供。
-                                ScrollView {
-                                    id: periodFactsScroll
+                                Item {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     Layout.minimumWidth: Kirigami.Units.gridUnit * 21
                                     Layout.preferredWidth: 32
                                     clip: true
-                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                                    ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
                                     ColumnLayout {
-                                        width: periodFactsScroll.availableWidth
+                                        width: parent.width
                                         spacing: Kirigami.Units.largeSpacing
 
                                         StatsRecordPanel {
@@ -882,6 +875,8 @@ Rectangle {
 
                                         StatsSourcePanel {
                                             Layout.fillWidth: true
+                                            Layout.leftMargin: Kirigami.Units.largeSpacing
+                                            Layout.rightMargin: Kirigami.Units.largeSpacing
                                             contributions: root.contributions
                                             starMap: root.starMap
                                         }

@@ -1617,6 +1617,14 @@
         <source>写作 %1 / %2 天 · 逐字验证 %3 字</source>
         <translation>写作 %1 / %2 天 · 逐字验证 %3 字</translation>
     </message>
+    <message>
+        <source>%1 起写 · 最近 %2</source>
+        <translation>%1 起写 · 最近 %2</translation>
+    </message>
+    <message>
+        <source>写作 %1 天 · 逐字验证 %2 字</source>
+        <translation>写作 %1 天 · 逐字验证 %2 字</translation>
+    </message>
 </context>
 <context>
     <name>SyncPage</name>
