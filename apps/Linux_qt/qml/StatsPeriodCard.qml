@@ -283,7 +283,7 @@ Kirigami.ShadowedRectangle {
         Label {
             Layout.fillWidth: true
             visible: root.hasUncoveredHistory()
-            text: qsTr("平均时速仅计入本机已记录会话内的输入")
+            text: qsTr("平均时速仅计入有会话计时覆盖的输入")
             color: Kirigami.Theme.disabledTextColor
             font: Kirigami.Theme.smallFont
             elide: Text.ElideRight
