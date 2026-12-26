@@ -33,7 +33,18 @@ for tool in cargo xcodebuild lipo; do
     fi
 done
 
-TARGETS="aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios"
+DEFAULT_TARGETS="aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios"
+# SUJIAN_APPLE_TARGETS 可按需限制 slice（例如 CI 在 arm64 runner 上只验证宿主与模拟器）；默认构建全部。
+TARGETS="${SUJIAN_APPLE_TARGETS:-$DEFAULT_TARGETS}"
+for target in $TARGETS; do
+    case "$target" in
+        aarch64-apple-darwin|x86_64-apple-darwin|aarch64-apple-ios|aarch64-apple-ios-sim|x86_64-apple-ios) ;;
+        *)
+            echo "错误: 不支持的 Apple Rust target: $target" >&2
+            exit 1
+            ;;
+    esac
+done
 if command -v rustup >/dev/null 2>&1; then
     for target in $TARGETS; do
         if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
@@ -86,16 +97,45 @@ MACOS_X86_64="$WORKSPACE_ROOT/target/x86_64-apple-darwin/release/libuniffi_write
 IOS_DEVICE="$WORKSPACE_ROOT/target/aarch64-apple-ios/release/libuniffi_writer_core.a"
 IOS_SIM_ARM64="$WORKSPACE_ROOT/target/aarch64-apple-ios-sim/release/libuniffi_writer_core.a"
 IOS_SIM_X86_64="$WORKSPACE_ROOT/target/x86_64-apple-ios/release/libuniffi_writer_core.a"
-for archive in "$MACOS_ARM64" "$MACOS_X86_64" "$IOS_DEVICE" "$IOS_SIM_ARM64" "$IOS_SIM_X86_64"; do
+
+for target in $TARGETS; do
+    archive="$WORKSPACE_ROOT/target/$target/release/libuniffi_writer_core.a"
     if [ ! -f "$archive" ]; then
         echo "错误: 未生成静态库 $archive" >&2
         exit 1
     fi
 done
 
-lipo -create "$MACOS_ARM64" "$MACOS_X86_64" -output "$BUILD_DIR/macos/libuniffi_writer_core.a"
-cp "$IOS_DEVICE" "$BUILD_DIR/ios-device/libuniffi_writer_core.a"
-lipo -create "$IOS_SIM_ARM64" "$IOS_SIM_X86_64" -output "$BUILD_DIR/ios-sim/libuniffi_writer_core.a"
+target_enabled() {
+    case " $TARGETS " in
+        *" $1 "*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+rm -f "$BUILD_DIR/macos/libuniffi_writer_core.a" \
+      "$BUILD_DIR/ios-device/libuniffi_writer_core.a" \
+      "$BUILD_DIR/ios-sim/libuniffi_writer_core.a"
+
+if target_enabled aarch64-apple-darwin && target_enabled x86_64-apple-darwin; then
+    lipo -create "$MACOS_ARM64" "$MACOS_X86_64" -output "$BUILD_DIR/macos/libuniffi_writer_core.a"
+elif target_enabled aarch64-apple-darwin; then
+    cp "$MACOS_ARM64" "$BUILD_DIR/macos/libuniffi_writer_core.a"
+elif target_enabled x86_64-apple-darwin; then
+    cp "$MACOS_X86_64" "$BUILD_DIR/macos/libuniffi_writer_core.a"
+fi
+
+if target_enabled aarch64-apple-ios; then
+    cp "$IOS_DEVICE" "$BUILD_DIR/ios-device/libuniffi_writer_core.a"
+fi
+
+if target_enabled aarch64-apple-ios-sim && target_enabled x86_64-apple-ios; then
+    lipo -create "$IOS_SIM_ARM64" "$IOS_SIM_X86_64" -output "$BUILD_DIR/ios-sim/libuniffi_writer_core.a"
+elif target_enabled aarch64-apple-ios-sim; then
+    cp "$IOS_SIM_ARM64" "$BUILD_DIR/ios-sim/libuniffi_writer_core.a"
+elif target_enabled x86_64-apple-ios; then
+    cp "$IOS_SIM_X86_64" "$BUILD_DIR/ios-sim/libuniffi_writer_core.a"
+fi
 
 APPLE_OUT="$WORKSPACE_ROOT/apps/apple/Generated/WriterCore"
 BINDINGS_DIR="$APPLE_OUT/Bindings"
@@ -106,12 +146,24 @@ mkdir -p "$BINDINGS_DIR"
 echo "==> 生成 UniFFI Swift 绑定"
 HOST_LIB="$WORKSPACE_ROOT/target/release/libuniffi_writer_core.dylib"
 if [ ! -f "$HOST_LIB" ]; then
-    # cargo rustc 额外的 --crate-type cdylib 产物由 rustc 写入 deps 并使用哈希文件名。
-    HOST_LIB="$(find "$WORKSPACE_ROOT/target/release/deps" -maxdepth 1 -type f -name 'libuniffi_writer_core-*.dylib' -print 2>/dev/null | head -n 1)"
+    # cargo rustc 额外的 --crate-type cdylib 产物由 rustc 写入 deps 并使用哈希文件名；取最新一项。
+    HOST_LIB=""
+    for candidate in "$WORKSPACE_ROOT"/target/release/deps/libuniffi_writer_core-*.dylib; do
+        if [ ! -f "$candidate" ]; then
+            continue
+        fi
+        if [ -z "$HOST_LIB" ] || [ "$candidate" -nt "$HOST_LIB" ]; then
+            HOST_LIB="$candidate"
+        fi
+    done
 fi
 if [ -z "$HOST_LIB" ] || [ ! -f "$HOST_LIB" ]; then
-    echo "错误: 未生成宿主元数据库 $HOST_LIB" >&2
-    find "$WORKSPACE_ROOT/target/release" -maxdepth 2 -name 'libuniffi_writer_core*' -print >&2 || true
+    echo "错误: 未生成宿主元数据库（未找到 libuniffi_writer_core-*.dylib）" >&2
+    for candidate in "$WORKSPACE_ROOT"/target/release/deps/libuniffi_writer_core*; do
+        if [ -e "$candidate" ]; then
+            echo "  $candidate" >&2
+        fi
+    done
     exit 1
 fi
 (
@@ -129,11 +181,22 @@ if [ ! -f "$BINDINGS_DIR/writer_core.swift" ] || [ ! -f "$BINDINGS_DIR/writer_co
 fi
 
 echo "==> 组装 WriterCore.xcframework"
-xcodebuild -create-xcframework \
-    -library "$BUILD_DIR/macos/libuniffi_writer_core.a" \
-    -library "$BUILD_DIR/ios-device/libuniffi_writer_core.a" \
-    -library "$BUILD_DIR/ios-sim/libuniffi_writer_core.a" \
-    -output "$XCFRAMEWORK"
+XCF_ARGS=()
+XCF_LIB_COUNT=0
+for library in \
+    "$BUILD_DIR/macos/libuniffi_writer_core.a" \
+    "$BUILD_DIR/ios-device/libuniffi_writer_core.a" \
+    "$BUILD_DIR/ios-sim/libuniffi_writer_core.a"; do
+    if [ -f "$library" ]; then
+        XCF_ARGS+=(-library "$library")
+        XCF_LIB_COUNT=$((XCF_LIB_COUNT + 1))
+    fi
+done
+if [ "$XCF_LIB_COUNT" -eq 0 ]; then
+    echo "错误: 没有可组装的静态库" >&2
+    exit 1
+fi
+xcodebuild -create-xcframework "${XCF_ARGS[@]}" -output "$XCFRAMEWORK"
 
 echo "Apple Rust Core 构建完成："
 echo "  绑定: $BINDINGS_DIR"

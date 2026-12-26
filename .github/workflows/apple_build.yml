@@ -11,6 +11,9 @@ jobs:
     name: Build macOS, iOS and iPadOS Simulator
     runs-on: macos-15
     timeout-minutes: 360
+    env:
+      # arm64 runner 上只构建 macOS arm64 与 iOS Simulator arm64，覆盖 SwiftUI 客户端编译验证。
+      SUJIAN_APPLE_TARGETS: aarch64-apple-darwin aarch64-apple-ios-sim
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -51,6 +54,7 @@ jobs:
             -configuration Debug \
             -derivedDataPath build/DerivedData-macOS \
             -destination 'platform=macOS' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | tee build/apple-macos.log
@@ -65,6 +69,7 @@ jobs:
             -configuration Debug \
             -derivedDataPath build/DerivedData-iOS \
             -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | tee build/apple-ios.log
@@ -87,6 +92,7 @@ jobs:
             -configuration Debug \
             -derivedDataPath build/DerivedData-iOS \
             -destination "platform=iOS Simulator,id=${IPAD_UDID}" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | tee build/apple-ipados.log
