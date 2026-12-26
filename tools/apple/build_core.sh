@@ -28,7 +28,7 @@ fi
 export PATH="$HOME/.cargo/bin:$PATH"
 for tool in cargo xcodebuild lipo; do
     if ! command -v "$tool" >/dev/null 2>&1; then
-        echo "错误: 未找到 $tool。" >&2
+        echo "错误: 未找到 ${tool}。" >&2
         exit 1
     fi
 done
@@ -44,7 +44,7 @@ if command -v rustup >/dev/null 2>&1; then
     done
 fi
 
-echo "==> 编译 Apple Rust Core（ai=$USE_AI）"
+echo "==> 编译 Apple Rust Core（ai=${USE_AI}）"
 build_apple_core() {
     local target="$1"
     if [ -n "$target" ]; then
@@ -110,7 +110,7 @@ fi
 )
 
 if [ ! -f "$BINDINGS_DIR/writer_core.swift" ] || [ ! -f "$BINDINGS_DIR/writer_coreFFI.h" ] || [ ! -f "$BINDINGS_DIR/module.modulemap" ]; then
-    echo "错误: Swift 绑定生成不完整（$BINDINGS_DIR）" >&2
+    echo "错误: Swift 绑定生成不完整（${BINDINGS_DIR}）" >&2
     exit 1
 fi
 

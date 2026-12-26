@@ -5,16 +5,27 @@ enum EditorPresentation {
     case wide
 }
 
+/// 窄屏包装：自己持有编辑会话模型。
 struct EditorView: View {
-    @EnvironmentObject private var app: AppModel
-    @EnvironmentObject private var handdrawn: HanddrawnThemeModel
-    @Environment(\.appTheme) private var theme
-    @Environment(\.scenePhase) private var scenePhase
-
     let ref: ChapterRef
     var presentation: EditorPresentation = .compact
 
     @StateObject private var model = EditorModel()
+
+    var body: some View {
+        EditorSurface(ref: ref, presentation: presentation, model: model)
+    }
+}
+
+/// 编辑器表面：窄屏与宽屏共用同一套正文/保存实现；宽屏由写作工作台注入模型与顶栏。
+struct EditorSurface: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.appTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
+
+    let ref: ChapterRef
+    let presentation: EditorPresentation
+    @ObservedObject var model: EditorModel
 
     private var fontSize: CGFloat {
         CGFloat(app.settings?.editorFontSize ?? 16)
@@ -26,7 +37,7 @@ struct EditorView: View {
     }
 
     private var horizontalPadding: CGFloat {
-        presentation == .wide ? DesignTokens.pagePaddingWide : DesignTokens.pagePaddingCompact
+        presentation == .wide ? 24 : DesignTokens.pagePaddingCompact
     }
 
     private var textHorizontalPadding: CGFloat {
@@ -35,9 +46,6 @@ struct EditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if presentation == .wide {
-                wideHeader
-            }
             if let errorMessage = model.errorMessage {
                 ErrorBanner(
                     message: errorMessage,
@@ -47,6 +55,7 @@ struct EditorView: View {
                 .padding(.horizontal, horizontalPadding)
                 .padding(.top, 10)
             }
+
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $model.text)
                     .font(.system(size: fontSize))
@@ -77,11 +86,20 @@ struct EditorView: View {
                         .background(theme.palette.background.opacity(0.72))
                 }
             }
-            if presentation == .compact {
+
+            if presentation == .wide {
+                wideStatusBar
+            } else {
                 compactStatusBar
             }
         }
-        .background(theme.palette.background.ignoresSafeArea())
+        .background {
+            if presentation == .compact {
+                theme.palette.background.ignoresSafeArea()
+            } else {
+                Color.clear
+            }
+        }
         .navigationTitle(presentation == .compact ? ref.chapterTitle : "")
         .toolbar {
             if presentation == .compact {
@@ -99,7 +117,7 @@ struct EditorView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active {
-                Task { await model.save(manual: true) }
+                Task { await model.save(manual: false) }
             }
         }
     }
@@ -137,34 +155,27 @@ struct EditorView: View {
         }
     }
 
-    private var wideHeader: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(ref.chapterTitle)
-                    .font(.system(size: 24, weight: .semibold, design: .serif))
-                    .foregroundStyle(theme.palette.onBackground)
-                    .lineLimit(1)
-                Text("\(ref.projectTitle) · \(ref.volumeTitle)")
-                    .font(.system(size: 13))
-                    .foregroundStyle(theme.palette.onSurfaceVariant)
-                    .lineLimit(1)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("已保存 \(DisplayFormatters.compactNumber(model.wordCount)) 字 · 当前 \(model.characterCount) 字符")
-                    .font(.system(size: 12))
-                    .foregroundStyle(theme.palette.onSurfaceVariant)
+    /// 宽屏正文列底部状态条，只属于正文列，不承担页面导航。
+    private var wideStatusBar: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(theme.palette.outlineVariant.opacity(0.35))
+                .frame(height: 1)
+            HStack(spacing: 12) {
+                Text("已保存字数 \(DisplayFormatters.compactNumber(model.wordCount)) 字")
+                Spacer(minLength: 8)
+                Text("当前 \(model.characterCount) 字符")
+                Spacer(minLength: 8)
                 Text(model.statusText)
-                    .font(.system(size: 12))
-                    .foregroundStyle(model.statusText.contains("失败") ? theme.palette.error : theme.palette.onSurfaceVariant)
+                    .foregroundStyle(
+                        model.statusText.contains("失败") ? theme.palette.error : theme.palette.onSurfaceVariant
+                    )
             }
-            saveButton
+            .font(.system(size: 12))
+            .foregroundStyle(theme.palette.onSurfaceVariant)
+            .padding(.horizontal, 16)
+            .frame(height: 28)
         }
-        .padding(.horizontal, DesignTokens.pagePaddingWide)
-        .padding(.vertical, 16)
-        .background(theme.palette.surface)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(theme.palette.outlineVariant.opacity(0.35)).frame(height: 1)
-        }
+        .background(theme.palette.surfaceContainerLowest)
     }
 }

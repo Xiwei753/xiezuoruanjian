@@ -23,8 +23,12 @@ enum DesignTokens {
     static let fabSize: CGFloat = 56
     static let fabBottomInset: CGFloat = 112
     static let projectCardMinWidth: CGFloat = 180
-    static let wideRailWidth: CGFloat = 96
-    static let wideSidebarWidth: CGFloat = 320
+    static let wideRailWidth: CGFloat = 240
+    static let wideTopBarHeight: CGFloat = 64
+    static let wideSidebarWidth: CGFloat = 240
+    static let wideToolPanelWidth: CGFloat = 240
+    static let wideToolRailWidth: CGFloat = 56
+    static let wideCoverMinWidth: CGFloat = 140
     static let compactDialogMaxWidth: CGFloat = 420
     static let floatingBarHeight: CGFloat = 56
     static let floatingBarBottomMargin: CGFloat = 28

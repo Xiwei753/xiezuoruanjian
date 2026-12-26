@@ -7,60 +7,44 @@ struct WideStatsView: View {
     @ObservedObject var store: StatsStore
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                if let error = store.errorMessage {
-                    ErrorBanner(message: error, retryTitle: "重试") {
-                        guard let core = app.core else { return }
-                        Task { @MainActor in await store.refresh(core: core) }
+        GeometryReader { proxy in
+            let contentWidth = proxy.size.width * 0.883
+            let topInset = max(16, contentWidth / 42.3)
+            let sectionGap = max(14, contentWidth / 37.4)
+            let bottomInset = max(16, contentWidth / 30.4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: sectionGap) {
+                    if let error = store.errorMessage {
+                        ErrorBanner(message: error, retryTitle: "重试") {
+                            guard let core = app.core else { return }
+                            Task { @MainActor in await store.refresh(core: core) }
+                        }
+                    }
+                    if store.isLoading && store.today == nil {
+                        ProgressView("正在统计…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 80)
+                    } else {
+                        HStack(alignment: .top, spacing: 20) {
+                            todayPanel
+                            speedPanel
+                        }
+                        HStack(alignment: .top, spacing: 20) {
+                            breakdownPanel
+                            lifetimePanel
+                        }
                     }
                 }
-                if store.isLoading && store.today == nil {
-                    ProgressView("正在统计…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 80)
-                } else {
-                    HStack(alignment: .top, spacing: 20) {
-                        todayPanel
-                        speedPanel
-                    }
-                    HStack(alignment: .top, spacing: 20) {
-                        breakdownPanel
-                        lifetimePanel
-                    }
-                }
+                .padding(.horizontal, proxy.size.width * 0.0585)
+                .padding(.top, topInset)
+                .padding(.bottom, bottomInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, DesignTokens.pagePaddingWide)
-            .padding(.top, 28)
-            .padding(.bottom, 40)
         }
         .background(theme.palette.background.ignoresSafeArea())
         .task {
             guard let core = app.core else { return }
             await store.load(core: core)
-        }
-    }
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("统计")
-                    .font(.system(size: DesignTokens.pageTitleWide, weight: .semibold, design: .serif))
-                    .foregroundStyle(theme.palette.onBackground)
-                Text("今日写作、实时速度与单作品写作档案")
-                    .font(.system(size: 13))
-                    .foregroundStyle(theme.palette.onSurfaceVariant)
-            }
-            Spacer()
-            Button {
-                guard let core = app.core else { return }
-                Task { await store.refresh(core: core) }
-            } label: {
-                Label("刷新", systemImage: "arrow.clockwise")
-            }
-            .buttonStyle(.bordered)
-            .tint(theme.palette.onSurfaceVariant)
         }
     }
 

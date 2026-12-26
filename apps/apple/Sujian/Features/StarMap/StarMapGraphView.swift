@@ -97,24 +97,27 @@ struct StarMapGraphPanel: View {
     @ObservedObject var store: StarMapStore
     let ref: StarMapRef
     let meta: StarMapMetaDto?
+    var showHeader: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(meta?.title ?? ref.title)
-                        .font(.system(size: 24, weight: .semibold, design: .serif))
-                        .foregroundStyle(theme.palette.onBackground)
-                    if let desc = meta?.description, !desc.isEmpty {
-                        Text(desc)
-                            .font(.system(size: 13))
-                            .foregroundStyle(theme.palette.onSurfaceVariant)
-                            .lineLimit(2)
+            if showHeader {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(meta?.title ?? ref.title)
+                            .font(.system(size: 24, weight: .semibold, design: .serif))
+                            .foregroundStyle(theme.palette.onBackground)
+                        if let desc = meta?.description, !desc.isEmpty {
+                            Text(desc)
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                                .lineLimit(2)
+                        }
                     }
-                }
-                Spacer()
-                if store.graphStarmapId == ref.id, let graph = store.graph {
-                    PillLabel(text: "\(graph.nodes.count) 个节点 · \(graph.edges.count) 条连线")
+                    Spacer()
+                    if store.graphStarmapId == ref.id, let graph = store.graph {
+                        PillLabel(text: "\(graph.nodes.count) 个节点 · \(graph.edges.count) 条连线")
+                    }
                 }
             }
 
@@ -138,7 +141,7 @@ struct StarMapGraphPanel: View {
                 EmptyStateView(
                     systemImage: "sparkles",
                     title: "选择星图",
-                    message: "从左侧选择一张星图查看节点结构。"
+                    message: "选择一张星图查看节点结构。"
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   apple:
-    name: Build macOS and iOS Simulator
+    name: Build macOS, iOS and iPadOS Simulator
     runs-on: macos-15
     timeout-minutes: 360
     steps:
@@ -69,6 +69,28 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | tee build/apple-ios.log
 
+      - name: Build iPadOS Simulator app
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          IPAD_UDID="$(xcrun simctl list devices available --json | python3 -c 'import json,sys
+data = json.load(sys.stdin).get("devices", {})
+devices = [device for runtime, items in data.items() if "iOS" in runtime for device in items if device.get("isAvailable") and "iPad" in device.get("name", "")]
+print(devices[0]["udid"] if devices else "")')"
+          if [ -z "${IPAD_UDID}" ]; then
+            echo "未找到可用的 iPad 模拟器" >&2
+            exit 1
+          fi
+          xcodebuild \
+            -project apps/apple/Sujian.xcodeproj \
+            -scheme Sujian-iOS \
+            -configuration Debug \
+            -derivedDataPath build/DerivedData-iOS \
+            -destination "platform=iOS Simulator,id=${IPAD_UDID}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee build/apple-ipados.log
+
       - name: Upload build logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -77,4 +99,5 @@ jobs:
           path: |
             build/apple-macos.log
             build/apple-ios.log
+            build/apple-ipados.log
           if-no-files-found: ignore

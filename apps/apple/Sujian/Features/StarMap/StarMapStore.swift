@@ -13,8 +13,18 @@ final class StarMapStore: ObservableObject {
     @Published private(set) var graph: StarMapGraphDto?
     @Published private(set) var graphStarmapId: String?
     @Published private(set) var isLoadingGraph = false
+    @Published var searchText = ""
 
     private var loaded = false
+
+    var filteredStarmaps: [StarMapMetaDto] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return starmaps }
+        return starmaps.filter {
+            $0.title.localizedCaseInsensitiveContains(query) ||
+                $0.description.localizedCaseInsensitiveContains(query)
+        }
+    }
 
     func load(core: WriterCoreService, force: Bool = false) async {
         if loaded && !force {
