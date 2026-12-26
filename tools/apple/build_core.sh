@@ -77,9 +77,9 @@ build_apple_core() {
         echo "    host metadata library"
         export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
         if [ "$USE_AI" = "true" ]; then
-            (cd "$WORKSPACE_ROOT" && cargo rustc -p writer-platform-apple --lib --release --features ai -- --crate-type cdylib)
+            (cd "$WORKSPACE_ROOT" && cargo rustc -p writer-platform-apple --lib --release --features ai --crate-type cdylib)
         else
-            (cd "$WORKSPACE_ROOT" && cargo rustc -p writer-platform-apple --lib --release -- --crate-type cdylib)
+            (cd "$WORKSPACE_ROOT" && cargo rustc -p writer-platform-apple --lib --release --crate-type cdylib)
         fi
     fi
 }
@@ -146,7 +146,7 @@ mkdir -p "$BINDINGS_DIR"
 echo "==> 生成 UniFFI Swift 绑定"
 HOST_LIB="$WORKSPACE_ROOT/target/release/libuniffi_writer_core.dylib"
 if [ ! -f "$HOST_LIB" ]; then
-    # cargo rustc 额外的 --crate-type cdylib 产物由 rustc 写入 deps 并使用哈希文件名；取最新一项。
+    # cargo rustc --crate-type cdylib 若未提升到根路径，产物可能位于 deps 哈希名；取最新一项。
     HOST_LIB=""
     for candidate in "$WORKSPACE_ROOT"/target/release/deps/libuniffi_writer_core-*.dylib; do
         if [ ! -f "$candidate" ]; then
